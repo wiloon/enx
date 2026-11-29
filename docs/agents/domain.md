@@ -44,6 +44,8 @@ The repo follows the Matt skills, plus current-state docs for areas whose rules 
 | **GitHub issue** | The work itself: steps, acceptance, multi-phase checklists as the issue's task list or sub-issues (`docs/agents/issue-tracker.md`) |
 | **Current-state doc** (`docs/agents/<area>.md`) | An area's rules can only be read by replaying several ADRs or amendments in order |
 
+**ADRs and issues link both ways.** An ADR states its own context: it may cite the issue or PR that prompted it by number, as a reference, never as a stand-in for the context ("背景见 #N"). An ADR needs no issue of its own. Once the ADR merges, comment on the prompting issue with its path (`Decision recorded in docs/architecture/adr-NNN-….md`); an issue opened to implement the ADR links back to it.
+
 An ADR Decision plus `tdd` is enough to start coding. `docs/tasks/TASK-SPEC-*.md` files are history: when you touch their area, move anything still live into the ADR or an issue. An older ADR that says「配套 TASK-SPEC 留到编码阶段再写」 is satisfied by an issue.
 
 ### When a decision changes
