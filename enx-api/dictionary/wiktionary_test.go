@@ -359,6 +359,28 @@ func TestLemmaNoteOfSnapshotRows(t *testing.T) {
 	}
 }
 
+func TestResolveInEnglishNotesTheAlsoLemmaOverAWordsOwnSenses(t *testing.T) {
+	// The first form is the one a jump would explain; the note names the other.
+	svc, _, _, wiktionary := newEnglishService(map[string]WiktionaryRecords{
+		"y": {
+			LemmaAlso: "b",
+			Entries:   []WiktionaryEntry{{POS: "noun", IPA: IPA{US: "/waɪ/"}, Senses: []WiktionarySense{{Gloss: "Own."}}}},
+			Forms:     []WiktionaryForm{form("A", "alt-of"), form("B", "past")},
+		},
+		"b": {Entries: []WiktionaryEntry{entry("verb", "Lemma.")}},
+	})
+
+	res := resolveEnglish(t, svc, "y")
+
+	want := &EnglishDefinition{Senses: []Sense{{POS: "noun", Gloss: "Own."}}, LemmaNote: "also past tense of B", PronunciationUS: "/waɪ/"}
+	if !reflect.DeepEqual(res.Definition, want) {
+		t.Fatalf("definition %+v", res.Definition)
+	}
+	if !reflect.DeepEqual(wiktionary.read, []string{"y"}) {
+		t.Fatalf("read %v, want the lemma not read", wiktionary.read)
+	}
+}
+
 func TestResolveInEnglishTakesEachPronunciationFromEntriesThenForms(t *testing.T) {
 	svc, _, _, _ := newEnglishService(map[string]WiktionaryRecords{
 		"read": {

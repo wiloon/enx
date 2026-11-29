@@ -125,7 +125,7 @@ func TestRelationLabelsURLsAndCitationsAreNotExamples(t *testing.T) {
 		"2007 was a good year.",
 		"May 5 people join?")
 	assertRows(t, db, `SELECT value FROM meta WHERE key = 'examples_rows'`, "6")
-	assertRows(t, db, `SELECT value FROM meta WHERE key = 'builder_version'`, "2")
+	assertRows(t, db, `SELECT value FROM meta WHERE key = 'builder_version'`, "3")
 	// A sense whose examples were all dropped has none.
 	assertRows(t, db, `SELECT s.gloss FROM senses s WHERE NOT EXISTS (SELECT 1 FROM examples x WHERE x.sense_id = s.id)`,
 		"Only labels.")

@@ -24,9 +24,9 @@ const wiktionarySchema = "1"
 // migrated or edited.
 type Wiktionary struct {
 	db *sql.DB // nil: unavailable
-	// lemmaPreferred says the file has that table; one built before it marks
-	// no key.
-	lemmaPreferred bool
+	// lemmaPreferred and lemmaAlso say the file has those tables; one built
+	// before a table marks no key in it.
+	lemmaPreferred, lemmaAlso bool
 }
 
 // OpenWiktionary opens the file at path. An empty, missing or unreadable one
@@ -62,7 +62,9 @@ func openWiktionaryFile(path string) (*Wiktionary, error) {
 		err = fmt.Errorf("schema_version %q, want %q", version, wiktionarySchema)
 	}
 	if err == nil {
-		err = db.QueryRow(`SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lemma_preferred')`).Scan(&file.lemmaPreferred)
+		err = db.QueryRow(`SELECT
+			EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lemma_preferred'),
+			EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lemma_also')`).Scan(&file.lemmaPreferred, &file.lemmaAlso)
 	}
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
@@ -126,6 +128,14 @@ func (w *Wiktionary) Read(ctx context.Context, key string) (dictionary.Wiktionar
 		err = w.each(ctx, `SELECT 1 FROM lemma_preferred WHERE key = ?`, key, func(*sql.Rows) error {
 			records.LemmaPreferred = true
 			return nil
+		})
+		if err != nil {
+			return dictionary.WiktionaryRecords{}, err
+		}
+	}
+	if w.lemmaAlso {
+		err = w.each(ctx, `SELECT lemma_key FROM lemma_also WHERE key = ?`, key, func(rows *sql.Rows) error {
+			return rows.Scan(&records.LemmaAlso)
 		})
 		if err != nil {
 			return dictionary.WiktionaryRecords{}, err

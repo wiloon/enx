@@ -169,6 +169,82 @@ func TestWiktionaryReadsTheLemmaPreferredMark(t *testing.T) {
 	}
 }
 
+// alsoFile is a built file where "saw" has a sense of its own and ECDICT names
+// "see" as its lemma, "was" is only a form of "be", and ECDICT names no lemma
+// for "run".
+func alsoFile(t *testing.T) string {
+	t.Helper()
+	own := func(word, ipa, forms string) string {
+		return `{"word":"` + word + `","lang_code":"en","pos":"noun","sounds":[{"ipa":"` + ipa + `","tags":["US"]}],"senses":[{"glosses":["Own ` + word + `."]}],"forms":[` + forms + `]}`
+	}
+	return wiktionarytest.CreateWithECDICT(t, []ecdicttest.Row{
+		{Word: "saw", Translation: `n. 锯\nsee的过去式`, Exchange: "0:see/1:p"},
+		{Word: "was", Translation: "be的过去式", Exchange: "0:be/1:p"},
+		{Word: "run", Translation: "v. 跑", Exchange: "d:ran/p:ran"},
+	},
+		own("see", "/siː/", `{"form":"saw","tags":["past"]}`),
+		own("be", "/biː/", `{"form":"was","tags":["past"]}`),
+		own("rin", "/ɹɪn/", `{"form":"run","tags":["participle","past"]}`),
+		own("saw", "/sɔ/", ""),
+		own("was", "/wʌz/", ""),
+		own("run", "/ɹʌn/", ""),
+	)
+}
+
+func TestLookupNotesTheAlsoLemmaOfAWordWithItsOwnEntries(t *testing.T) {
+	setupWordsDB(t)
+	path := alsoFile(t)
+	openService := func(t *testing.T) *dictionary.Service {
+		t.Helper()
+		file := OpenWiktionary(path)
+		if !file.Available() {
+			t.Fatal("Wiktionary fixture is unavailable")
+		}
+		t.Cleanup(func() {
+			if err := file.db.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		return dictionary.NewService(WordsTable{}, Ecdict{}, nil, file)
+	}
+	check := func(t *testing.T, service *dictionary.Service, word, gloss, note, ipa string) {
+		t.Helper()
+		res, err := service.Resolve(context.Background(), word, "u1", dictionary.LanguageEnglish)
+		if err != nil {
+			t.Fatal(err)
+		}
+		def := res.Definition
+		if def == nil || len(def.Senses) != 1 || def.Senses[0].Gloss != gloss ||
+			def.LemmaNote != note || def.PronunciationUS != ipa {
+			t.Errorf("%s: definition %+v; want %q, note %q, IPA %s", word, def, gloss, note, ipa)
+		}
+	}
+
+	t.Run("with lemma_also", func(t *testing.T) {
+		service := openService(t)
+		check(t, service, "saw", "Own saw.", "also past tense of see", "/sɔ/")
+		check(t, service, "was", "Own be.", "past tense of be", "/wʌz/")
+		check(t, service, "run", "Own run.", "", "/ɹʌn/")
+	})
+
+	// A file built before the table existed: the own entries, and no note.
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, dropErr := db.Exec(`DROP TABLE lemma_also`)
+	closeErr := db.Close()
+	if dropErr != nil {
+		t.Fatal(dropErr)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	t.Run("without lemma_also", func(t *testing.T) {
+		check(t, openService(t), "saw", "Own saw.", "", "/sɔ/")
+	})
+}
+
 func TestWordsTableIDFindsAnyLiveRow(t *testing.T) {
 	setupWordsDB(t)
 	empty := seedEmptyWord(t, "don't")
