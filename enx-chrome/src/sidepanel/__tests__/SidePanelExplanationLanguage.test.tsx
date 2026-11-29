@@ -345,3 +345,113 @@ describe('an English word card', () => {
     ).toBeInTheDocument()
   })
 })
+
+// The definition each AI request carries to the model (ADR-098 Decision 7).
+describe('the dictionary definition sent with an AI request', () => {
+  const english = (word: string) => ({
+    English: word,
+    Chinese: '',
+    Pronunciation: '',
+    ExplanationLanguage: 'en',
+    LemmaNote: `form of ${word}`,
+    Senses: [
+      { pos: 'adj', gloss: `first ${word}.`, example: 'An example.' },
+      { pos: 'noun', gloss: `second ${word}.` },
+    ],
+  })
+
+  const text = (word: string) =>
+    `form of ${word}\nadj: first ${word}.\nnoun: second ${word}.`
+
+  const definitions = () =>
+    sentTypes('translateWordInContext').map(
+      ([message]) => message.dictionaryDefinition
+    )
+
+  beforeEach(() => {
+    assumed = 'en'
+    dictionary = message => ({ success: true, ecp: english(message.word!) })
+    context = () => ({ success: true, chinese: 'very good' })
+  })
+
+  it('is the formatted English text on the first request and on Retry', async () => {
+    context = () => ({ success: false, error: 'Translation failed' })
+    await openSentence()
+    selectWord('great')
+    await waitFor(() => expect(definitions()).toEqual([text('great')]))
+
+    fireEvent.click(
+      await screen.findByTestId('sidepanel-retry-context-great')
+    )
+
+    await waitFor(() =>
+      expect(definitions()).toEqual([text('great'), text('great')])
+    )
+  })
+
+  it('is the Chinese definition for a Chinese card', async () => {
+    assumed = 'zh-Hans'
+    dictionary = message => zhDefinition(message.word!)
+    await openSentence()
+    selectWord('great')
+
+    await waitFor(() => expect(definitions()).toEqual(['中文-great']))
+  })
+
+  // A page word card, then the sentence that absorbs it from the history.
+  const absorbCats = async () => {
+    render(<SidePanel />)
+    await screen.findByTestId('sidepanel-empty-state')
+    await page(
+      latestPageWordKey(TAB),
+      { word: 'cats', ecp: english('cats') },
+      'evt-page'
+    )
+    await screen.findByTestId('sidepanel-card-cats')
+    await page(
+      pendingSentenceKey(TAB),
+      { word: '', sentence: SENTENCE },
+      'evt-sentence'
+    )
+  }
+
+  it('is the formatted English text for each word of a sentence-with-words request, and for its fallback', async () => {
+    const respond = send.getMockImplementation()!
+    send.mockImplementation((message: Message) =>
+      message.type === 'translateSentenceWithWords'
+        ? Promise.resolve({ success: true, chinese: 'Cats.', words: [] })
+        : respond(message)
+    )
+
+    await absorbCats()
+
+    await waitFor(() =>
+      expect(sentTypes('translateSentenceWithWords')).toHaveLength(1)
+    )
+    expect(
+      sentTypes('translateSentenceWithWords')[0][0].sentenceWords
+    ).toEqual([{ word: 'cats', dictionaryDefinition: text('cats') }])
+    await waitFor(() => expect(definitions()).toEqual([text('cats')]))
+  })
+
+  it('is the formatted English text when a loaded sentence takes in another word card', async () => {
+    await openSentence()
+    await waitFor(() =>
+      expect(screen.getByText('猫是很棒的宠物。')).toBeInTheDocument()
+    )
+    await page(
+      latestPageWordKey(TAB),
+      { word: 'cats', ecp: english('cats') },
+      'evt-page'
+    )
+    await screen.findByTestId('sidepanel-card-cats')
+
+    await page(
+      pendingSentenceKey(TAB),
+      { word: '', sentence: SENTENCE },
+      'evt-again'
+    )
+
+    await waitFor(() => expect(definitions()).toEqual([text('cats')]))
+  })
+})
