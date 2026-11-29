@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"enx-api/dictionary"
 	"enx-api/middleware"
 	"enx-api/platform/httpjson"
 	"enx-api/platform/httpquery"
@@ -20,13 +21,27 @@ type entryResponse struct {
 	Known           bool   `json:"known"`
 	FirstLookedUpAt string `json:"firstLookedUpAt"`
 	LastLookedUpAt  string `json:"lastLookedUpAt"`
+	// Sense is the first English sense; null in Chinese, or with none to show.
+	Sense *Sense `json:"sense"`
 }
 
-// ListHandler handles GET /api/me/words?status=all|learning|known&sort=recent|lookups&q=&limit=&offset=.
+// Handler serves the word list.
+type Handler struct {
+	languages dictionary.ExplanationLanguages
+	senses    EnglishSenses
+}
+
+// NewHandler returns a Handler that explains each user's words in their
+// explanation language (ADR-098), reading the English senses from senses.
+func NewHandler(languages dictionary.ExplanationLanguages, senses EnglishSenses) *Handler {
+	return &Handler{languages: languages, senses: senses}
+}
+
+// List handles GET /api/me/words?status=all|learning|known&sort=recent|lookups&q=&limit=&offset=.
 //
 // Not on the metered path: it reads the user's own rows and looks nothing up,
 // so it sits outside ADR-018's single metering seam.
-func ListHandler(c *gin.Context) {
+func (h *Handler) List(c *gin.Context) {
 	status, err := ParseStatus(c.Query("status"))
 	if err != nil {
 		httpjson.Fail(c, http.StatusBadRequest, "status must be all, learning or known")
@@ -50,6 +65,12 @@ func ListHandler(c *gin.Context) {
 	}
 
 	userID := middleware.GetUserIDFromContext(c)
+	language, err := h.languages.ExplanationLanguage(c.Request.Context(), userID)
+	if err != nil {
+		logger.Errorf("wordlist: could not read the explanation language of user %s: %v", userID, err)
+		httpjson.Fail(c, http.StatusInternalServerError, "could not load your word list")
+		return
+	}
 	page, err := List(c.Request.Context(), userID, Query{
 		Status: status,
 		Search: c.Query("q"),
@@ -63,6 +84,12 @@ func ListHandler(c *gin.Context) {
 		return
 	}
 
+	if language == dictionary.LanguageEnglish {
+		if err := explainInEnglish(c.Request.Context(), page.Entries, h.senses); err != nil {
+			logger.Warnf("wordlist: some words of user %s have no English sense: %v", userID, err)
+		}
+	}
+
 	out := make([]entryResponse, len(page.Entries))
 	for i, e := range page.Entries {
 		out[i] = entryResponse{
@@ -73,13 +100,16 @@ func ListHandler(c *gin.Context) {
 			Known:           e.Known,
 			FirstLookedUpAt: e.FirstLookedUpAt.Format(time.RFC3339),
 			LastLookedUpAt:  e.LastLookedUpAt.Format(time.RFC3339),
+			Sense:           e.Sense,
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "total": page.Total, "words": out})
+	c.JSON(http.StatusOK, gin.H{
+		"success": true, "total": page.Total, "words": out, "explanationLanguage": language,
+	})
 }
 
-// RemoveHandler handles DELETE /api/me/words/:english.
-func RemoveHandler(c *gin.Context) {
+// Remove handles DELETE /api/me/words/:english.
+func (h *Handler) Remove(c *gin.Context) {
 	userID := middleware.GetUserIDFromContext(c)
 	english := c.Param("english")
 	if err := Remove(c.Request.Context(), userID, english); err != nil {

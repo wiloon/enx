@@ -85,3 +85,42 @@ test('cuts a long definition to two lines until the word is opened', async ({
 
   await expect.poll(lines).toBe(4)
 })
+
+// ADR-098: an English row holds one sense, its part of speech and gloss.
+test('cuts a long English gloss to two lines until the word is opened', async ({
+  page,
+}) => {
+  const gloss =
+    'To make something stronger or more solid, especially a position of power, influence or success that has already been gained, so that it is more likely to continue, or to join several things such as companies, debts or duties into a single, larger and more effective whole that is easier to manage and harder to break apart.'
+  const english: WordListEntry = {
+    ...word('consolidate', 6, false, ''),
+    pronunciation: 'kənˈsɑlɪdeɪt',
+    sense: { pos: 'verb', gloss },
+  }
+  await page.route('**/api/me/words**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        total: 1,
+        words: [english],
+        explanationLanguage: 'en',
+      }),
+    })
+  )
+  await page.reload()
+
+  const definition = page.getByText('To make something', { exact: false })
+  const lineHeight = await definition.evaluate((el) =>
+    parseFloat(getComputedStyle(el).lineHeight)
+  )
+  const lines = async () =>
+    Math.round((await definition.boundingBox())!.height / lineHeight)
+  await expect(page.getByText('/kənˈsɑlɪdeɪt/', { exact: true })).toBeVisible()
+  expect(await lines()).toBe(2)
+
+  await page.getByRole('button', { name: /^consolidate/ }).click()
+
+  await expect.poll(lines).toBeGreaterThan(2)
+})

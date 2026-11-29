@@ -53,8 +53,11 @@ export default function SettingsPage() {
       })
       return unwrap(resp, 'Could not save the setting')
     },
-    onSuccess: (next: PreferencesData) =>
-      queryClient.setQueryData(PREFERENCES_KEY, next),
+    onSuccess: (next: PreferencesData) => {
+      queryClient.setQueryData(PREFERENCES_KEY, next)
+      // The word list's definitions are in this language.
+      void queryClient.invalidateQueries({ queryKey: ['word-list'] })
+    },
     onError: () => queryClient.invalidateQueries({ queryKey: PREFERENCES_KEY }),
   })
 

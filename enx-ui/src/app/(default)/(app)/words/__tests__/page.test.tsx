@@ -190,6 +190,47 @@ it('shows the whole definition when a word is opened', async () => {
   expect(word).toHaveAttribute('aria-expanded', 'false')
 })
 
+// ADR-098: in English a row's definition is the first sense, not the Chinese.
+it('shows an English row’s part of speech and gloss as one clamped paragraph', async () => {
+  mockList.mockResolvedValue({
+    success: true,
+    data: {
+      total: 2,
+      explanationLanguage: 'en',
+      words: [
+        entry({
+          english: 'went',
+          chinese: '',
+          pronunciation: 'wɛnt',
+          sense: { pos: 'verb', gloss: 'To move.' },
+        }),
+        entry({
+          english: 'zzxqv',
+          chinese: '',
+          pronunciation: '',
+          sense: null,
+        }),
+      ],
+    },
+  })
+
+  renderPage()
+  await screen.findByText('went')
+
+  const toggle = within(row('went')).getByRole('button', { name: /^went/ })
+  expect(toggle).toHaveTextContent('/wɛnt/')
+  const definition = within(row('went')).getByText(/To move\./)
+  expect(definition).toHaveTextContent(/^verb To move\.$/)
+  expect(definition).toHaveClass('line-clamp-2')
+  fireEvent.click(toggle)
+  expect(definition).not.toHaveClass('line-clamp-2')
+  // A word with no definition in this language: the word alone, no error.
+  expect(
+    within(row('zzxqv')).getByRole('button', { name: /^zzxqv/ }).textContent
+  ).toBe('zzxqv')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
 it('searches once the user stops typing', async () => {
   mockList.mockResolvedValue({ success: true, data: { total: 0, words: [] } })
   renderPage()

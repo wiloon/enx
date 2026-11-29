@@ -41,6 +41,16 @@ func (s *Service) resolveEnglish(ctx context.Context, english, userID string) (R
 	}, nil
 }
 
+// ReadEnglish is how Wiktionary explains english, nil when it does not know
+// it. It only reads: unlike Resolve it gives the word no row (ADR-098), so
+// lists of words already looked up can use it.
+func (s *Service) ReadEnglish(ctx context.Context, english string) (*EnglishDefinition, error) {
+	if s.wiktionary == nil || !s.wiktionary.Available() {
+		return nil, ErrWiktionaryUnavailable
+	}
+	return s.englishDefinition(ctx, wordform.Key(english))
+}
+
 // englishDefinition is nil when Wiktionary does not know key. The senses are
 // the key's own, or its lemma's, with a note, when it is only a form of one:
 // it has no entries, or is marked LemmaPreferred. Own senses carry an "also"

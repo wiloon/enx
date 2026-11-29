@@ -439,6 +439,9 @@ export interface WordListEntry {
   firstLookedUpAt: string
   // Only a lookup moves it; marking a word known does not.
   lastLookedUpAt: string
+  // The first English sense, when explanations are in English (ADR-098); the
+  // Chinese is empty then.
+  sense?: { pos: string; gloss: string } | null
 }
 
 // POST /api/mark answers with the word after the toggle.
@@ -451,6 +454,7 @@ export interface MarkedWord {
 export interface WordListPage {
   total: number
   words: WordListEntry[]
+  explanationLanguage?: 'zh-Hans' | 'en'
 }
 
 // GET /api/saved-pages (ADR-032): a page the user saved from the extension
