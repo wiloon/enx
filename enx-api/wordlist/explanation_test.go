@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"testing"
 
 	"enx-api/dictionary"
@@ -36,39 +37,49 @@ func senses(wiktionary dictionary.Wiktionary) EnglishSenses {
 	return dictionary.NewService(adapters.WordsTable{}, adapters.Ecdict{}, nil, wiktionary)
 }
 
-type explainedJSON struct {
-	ExplanationLanguage string `json:"explanationLanguage"`
-	Words               []struct {
-		English       string `json:"english"`
-		Chinese       string `json:"chinese"`
-		Pronunciation string `json:"pronunciation"`
-		Sense         *struct {
-			POS   string `json:"pos"`
-			Gloss string `json:"gloss"`
-		} `json:"sense"`
-	} `json:"words"`
-}
-
-// explained lists userID's words by English spelling, one JSON object each.
-func explained(t *testing.T, h *Handler, userID string) (language string, words map[string]string) {
+// explained indexes the response rows by English spelling.
+func explained(t *testing.T, h *Handler, userID string) (language string, words map[string]map[string]any) {
 	t.Helper()
 	w := serveList(t, h, userID, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d body=%s, want 200", w.Code, w.Body.String())
 	}
-	var got explainedJSON
+	var got struct {
+		ExplanationLanguage string           `json:"explanationLanguage"`
+		Words               []map[string]any `json:"words"`
+	}
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatalf("unmarshal: %v body=%s", err, w.Body.String())
 	}
-	words = map[string]string{}
+	words = map[string]map[string]any{}
 	for _, word := range got.Words {
-		encoded, err := json.Marshal(word)
-		if err != nil {
-			t.Fatal(err)
+		english, ok := word["english"].(string)
+		if !ok {
+			t.Fatalf("response row has no English spelling: %v", word)
 		}
-		words[word.English] = string(encoded)
+		words[english] = word
 	}
 	return got.ExplanationLanguage, words
+}
+
+func assertExplanation(t *testing.T, english string, row map[string]any, wantJSON string) {
+	t.Helper()
+	var want map[string]any
+	if err := json.Unmarshal([]byte(wantJSON), &want); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]any{}
+	for key, value := range row {
+		switch key {
+		case "queryCount", "known", "firstLookedUpAt", "lastLookedUpAt":
+			// List metadata is covered by the handler tests.
+		default:
+			got[key] = value
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s = %v, want %s", english, got, wantJSON)
+	}
 }
 
 // pronounce gives the word's row ECDICT's pronunciation.
@@ -83,7 +94,7 @@ func TestListHandlerExplainsEachRowFromWiktionaryInEnglish(t *testing.T) {
 	wiktionary := adapters.OpenWiktionary(wiktionarytest.Create(t,
 		`{"word":"wlgo","lang_code":"en","pos":"verb","sounds":[{"ipa":"/ɡoʊ/","tags":["US"]}],"senses":[{"glosses":["To move."],"examples":[{"text":"Go home."}]},{"glosses":["To leave."]}],"forms":[{"form":"wlwent","tags":["past"]}]}`,
 		`{"word":"wlwent","lang_code":"en","pos":"verb","sounds":[{"ipa":"/wɛnt/","tags":["US"]},{"ipa":"/wɛnt-uk/","tags":["UK"]}],"senses":[{"glosses":["past of wlgo"],"form_of":[{"word":"wlgo"}],"tags":["form-of","past"]}]}`,
-		`{"word":"wltea","lang_code":"en","pos":"noun","sounds":[{"ipa":"/tiː/","tags":["UK"]}],"senses":[{"glosses":["A drink."]}]}`,
+		`{"word":"wltea","lang_code":"en","pos":"noun","sounds":[{"ipa":"[tiː]","tags":["UK"]}],"senses":[{"glosses":["A drink."]}]}`,
 		`{"word":"wlmute","lang_code":"en","pos":"adj","senses":[{"glosses":["Silent."]}]}`,
 	))
 	user := "u-" + t.Name()
@@ -106,9 +117,7 @@ func TestListHandlerExplainsEachRowFromWiktionaryInEnglish(t *testing.T) {
 		"wlmute":    `{"english":"wlmute","chinese":"","pronunciation":"","sense":{"pos":"adj","gloss":"Silent."}}`,
 		"wlunknown": `{"english":"wlunknown","chinese":"","pronunciation":"","sense":null}`,
 	} {
-		if words[english] != want {
-			t.Errorf("%s = %s, want %s", english, words[english], want)
-		}
+		assertExplanation(t, english, words[english], want)
 	}
 }
 
@@ -142,9 +151,7 @@ func TestListHandlerLeavesTheWordsRowsAloneInBothLanguages(t *testing.T) {
 		"wlrows":      `{"english":"wlrows","chinese":"划","pronunciation":"","sense":null}`,
 		"wlnochinese": `{"english":"wlnochinese","chinese":"","pronunciation":"","sense":null}`,
 	} {
-		if words[english] != want {
-			t.Errorf("%s = %s, want %s", english, words[english], want)
-		}
+		assertExplanation(t, english, words[english], want)
 	}
 	if after := snapshot(); !equal(after, before) {
 		t.Errorf("words rows = %v, want unchanged %v", after, before)
@@ -163,9 +170,7 @@ func TestListHandlerStillListsWhenWiktionaryCannotBeRead(t *testing.T) {
 			_, words := explained(t, NewHandler(speaks{lang: dictionary.LanguageEnglish}, senses(wiktionary)), user)
 
 			want := `{"english":"wlbroken","chinese":"","pronunciation":"","sense":null}`
-			if words["wlbroken"] != want {
-				t.Errorf("wlbroken = %s, want %s", words["wlbroken"], want)
-			}
+			assertExplanation(t, "wlbroken", words["wlbroken"], want)
 		})
 	}
 }
