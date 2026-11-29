@@ -92,16 +92,19 @@ func main() {
 	userStats := userstats.NewService(repo.UserStats{}, time.Now)
 	m.RegisterUserStats(userStats, time.Now)
 
+	// One credit ledger for the background jobs.
+	ledger := credit.NewLedger(application.DB())
+
 	tasks := &backgroundTasks{}
 	tasks.start("reader document cleanup", func() { runReaderDocumentCleanup(appCtx) })
 	tasks.start("stats and lookup cleanup", func() {
 		runStatsIngestLogCleanup(appCtx, application.DB(), cfg.Stats.Ingest.LogTTL(), cfg.Stats.LookupEvents.RetentionDays, userStats)
 	})
-	tasks.start("trial expiry", func() { runTrialExpiry(appCtx) })
+	tasks.start("trial expiry", func() { runTrialExpiry(appCtx, ledger) })
 	// Referrer rewards need Stripe to check each payment for a refund or
 	// dispute; without it they stay pending until it is configured.
 	if stripeClient != nil {
-		tasks.start("referral rewards", func() { runReferralRewards(appCtx, server.NewReferralService(cfg, stripeClient, m)) })
+		tasks.start("referral rewards", func() { runReferralRewards(appCtx, server.NewReferralService(cfg, ledger, stripeClient, m)) })
 	}
 
 	tasks.start("metrics listener", func() { serveMetrics(appCtx, cfg.Metrics.Addr, m) })
@@ -264,9 +267,9 @@ func runReferralRewards(ctx context.Context, svc *referral.Service) {
 // Decision 10), once on start and then hourly, so the ledger records an
 // expiry within the hour even when the user never writes again. An account
 // that fails is retried on the next run.
-func runTrialExpiry(ctx context.Context) {
+func runTrialExpiry(ctx context.Context, ledger *credit.Ledger) {
 	sweep := func(ctx context.Context) {
-		run, err := credit.ExpireTrials(ctx)
+		run, err := ledger.ExpireTrials(ctx)
 		reportTrialSweep(ctx, run, err)
 	}
 

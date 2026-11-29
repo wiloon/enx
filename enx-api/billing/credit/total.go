@@ -62,10 +62,10 @@ type TrialSweep struct {
 // run of it rather than at the user's next write (ADR-063 Decision 10). An
 // account a deletion fences is skipped, as grants skip it. One failed
 // account does not stop the others; the next run retries it.
-func ExpireTrials(ctx context.Context) (TrialSweep, error) {
+func (l *Ledger) ExpireTrials(ctx context.Context) (TrialSweep, error) {
 	at := now()
 	var userIDs []string
-	if err := sqlitex.DB.WithContext(ctx).Model(&sqlitex.CreditAccount{}).
+	if err := l.db.WithContext(ctx).Model(&sqlitex.CreditAccount{}).
 		Where("trial_expires_at <= ? AND trial_balance > 0", at.Unix()).
 		Order("user_id").Pluck("user_id", &userIDs).Error; err != nil {
 		return TrialSweep{}, fmt.Errorf("credit: list expired trials: %w", err)
@@ -76,7 +76,7 @@ func ExpireTrials(ctx context.Context) (TrialSweep, error) {
 			return run, err
 		}
 		expired := false
-		err := sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		err := l.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			if err := checkGrantTarget(tx, userID); err != nil {
 				return err
 			}

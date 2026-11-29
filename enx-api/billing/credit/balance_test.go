@@ -3,6 +3,8 @@ package credit
 import (
 	"context"
 	"testing"
+
+	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 // Balance is the pre-call affordability check for token-metered features
@@ -10,12 +12,14 @@ import (
 // negative after a Settle overran the top-up pool.
 
 func TestBalanceSumsBothPools(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 3, 4)
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 3, 4)
 
-	got, err := Balance(ctx, userID)
+	got, err := ledger.Balance(ctx, userID)
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -25,15 +29,17 @@ func TestBalanceSumsBothPools(t *testing.T) {
 }
 
 func TestBalanceCanBeNegative(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 1, 1)
-	if err := Settle(ctx, userID, "rephrase_to_english", 5); err != nil {
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 1, 1)
+	if err := ledger.Settle(ctx, userID, "rephrase_to_english", 5); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 
-	got, err := Balance(ctx, userID)
+	got, err := ledger.Balance(ctx, userID)
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -43,11 +49,13 @@ func TestBalanceCanBeNegative(t *testing.T) {
 }
 
 func TestBalanceBrandNewUserIsZero(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
+	seedCreditUser(t, db, userID)
 
-	got, err := Balance(ctx, userID)
+	got, err := ledger.Balance(ctx, userID)
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}

@@ -14,14 +14,15 @@ import (
 	"enx-api/billing/conflictadmin"
 	"enx-api/billing/webhookevent"
 	"enx-api/utils/sqlitex"
+
+	"gorm.io/gorm"
 )
 
 // newSubscriptionConflictDB initializes the current schema and billing-current fixtures.
-func newSubscriptionConflictDB(t *testing.T, fixtures ...string) {
+func newSubscriptionConflictDB(t *testing.T, fixtures ...string) *gorm.DB {
 	t.Helper()
 	previous := sqlitex.DB
-	sqlitex.Init(filepath.Join(t.TempDir(), "enx.db"))
-	db := sqlitex.DB
+	db := sqlitex.Init(filepath.Join(t.TempDir(), "enx.db"))
 	t.Cleanup(func() { raw, _ := db.DB(); _ = raw.Close(); sqlitex.DB = previous })
 	for _, name := range fixtures {
 		raw, err := os.ReadFile(filepath.Join("../testdata/billing-current", name))
@@ -54,9 +55,7 @@ func newSubscriptionConflictDB(t *testing.T, fixtures ...string) {
 	if _, err := sqlitex.MigrateDeletionGates(db); err != nil {
 		t.Fatal(err)
 	}
-	prev := sqlitex.DB
-	sqlitex.DB = db
-	t.Cleanup(func() { sqlitex.DB = prev })
+	return db
 }
 
 var discoveredT0 = time.Date(2026, 10, 23, 8, 0, 0, 0, time.UTC)

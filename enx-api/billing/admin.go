@@ -24,7 +24,7 @@ import (
 // production. Mount behind clerkAuth + RequireAdmin.
 // One grant is capped at credit.MaxAdminGrantAmount (#1098).
 func (h *Handler) GrantCredits(c *gin.Context) {
-	adjustCredits(c, "GrantCredits", "granted", credit.MaxAdminGrantAmount, credit.GrantAdmin)
+	h.adjustCredits(c, "GrantCredits", "granted", credit.MaxAdminGrantAmount, h.ledger.GrantAdmin)
 }
 
 // DeductCredits handles POST /api/admin/credits/deduct: an admin takes
@@ -32,7 +32,7 @@ func (h *Handler) GrantCredits(c *gin.Context) {
 // reason; the balance may go negative (ADR-049 Decision 3). Mount behind
 // clerkAuth + RequireAdmin.
 func (h *Handler) DeductCredits(c *gin.Context) {
-	adjustCredits(c, "DeductCredits", "deducted", noAmountLimit, credit.DeductAdmin)
+	h.adjustCredits(c, "DeductCredits", "deducted", noAmountLimit, h.ledger.DeductAdmin)
 }
 
 // noAmountLimit: the change takes any positive amount.
@@ -42,7 +42,7 @@ const noAmountLimit int64 = 0
 // the user by enx id or by email, apply the ledger change, answer with the
 // new balance. A maxAmount above zero refuses a larger amount with 400
 // before the user lookup, so bad input never answers 404 or 409.
-func adjustCredits(c *gin.Context, name, verb string, maxAmount int64, apply func(ctx context.Context, userID string, amount int64, note string) error) {
+func (h *Handler) adjustCredits(c *gin.Context, name, verb string, maxAmount int64, apply func(ctx context.Context, userID string, amount int64, note string) error) {
 	var req adjustCreditsRequest
 	err := c.ShouldBindJSON(&req)
 	req.UserID = strings.TrimSpace(req.UserID)
@@ -83,7 +83,7 @@ func adjustCredits(c *gin.Context, name, verb string, maxAmount int64, apply fun
 		return
 	}
 
-	balance, err := credit.Balance(ctx, user.Id)
+	balance, err := h.ledger.Balance(ctx, user.Id)
 	if err != nil {
 		logger.Errorf("admin %s: Balance(user=%s) failed: %v", name, user.Id, err)
 		httpjson.Fail(c, http.StatusInternalServerError, "credits updated, but failed to read new balance")

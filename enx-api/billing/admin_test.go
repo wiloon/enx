@@ -13,16 +13,18 @@ import (
 	"enx-api/billing/credit"
 	"enx-api/enx"
 	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // adminRequest drives the admin credit handler at path with the caller's
 // Clerk user id on the context (what middleware.ClerkAuth sets). The
 // RequireAdmin gate is tested at the router (admin_credits_test.go).
-func adminRequest(t *testing.T, path, body string) *httptest.ResponseRecorder {
+func adminRequest(t *testing.T, ledger *credit.Ledger, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	h := newTestBillingHandler(nil, "https://example.com", testStripe(), nil)
+	h := newTestBillingHandler(ledger, nil, "https://example.com", testStripe())
 	router := gin.New()
 	setCaller := func(c *gin.Context) {
 		c.Set("auth_subject", "user_admin")
@@ -43,21 +45,18 @@ const (
 	deductPath = "/api/admin/credits/deduct"
 )
 
-func seedGrantee(t *testing.T, id, email string) *enx.User {
+func seedGrantee(t *testing.T, db *gorm.DB, id, email string) *enx.User {
 	t.Helper()
 	u := &enx.User{Id: id, AuthSubject: "user_" + id, Name: id, Email: email, Status: "active"}
-	if err := sqlitex.DB.Create(u).Error; err != nil {
+	if err := db.Create(u).Error; err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
-	t.Cleanup(func() {
-		sqlitex.DB.Exec("DELETE FROM users WHERE id = ?", u.Id)
-		sqlitex.DB.Exec("DELETE FROM credit_accounts WHERE user_id = ?", u.Id)
-		sqlitex.DB.Exec("DELETE FROM credit_transactions WHERE user_id = ?", u.Id)
-	})
 	return u
 }
 
 func TestAdminCredits_BadRequest(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
 	for _, path := range []string{grantPath, deductPath} {
 		for _, body := range []string{
 			`{"amount":100,"reason":"r"}`,                                 // no selector
@@ -73,7 +72,7 @@ func TestAdminCredits_BadRequest(t *testing.T) {
 			`{"email":"a@b.com","amount":100,"reason":"  "}`,              // blank reason
 			`not json`,
 		} {
-			w := adminRequest(t, path, body)
+			w := adminRequest(t, ledger, path, body)
 			if w.Code != http.StatusBadRequest {
 				t.Fatalf("%s body %q: status = %d, want 400", path, body, w.Code)
 			}
@@ -82,8 +81,10 @@ func TestAdminCredits_BadRequest(t *testing.T) {
 }
 
 func TestAdminCredits_UserNotFound(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
 	for _, path := range []string{grantPath, deductPath} {
-		w := adminRequest(t, path, `{"email":"nobody@nowhere.example","amount":100,"reason":"r"}`)
+		w := adminRequest(t, ledger, path, `{"email":"nobody@nowhere.example","amount":100,"reason":"r"}`)
 		if w.Code != http.StatusNotFound {
 			t.Fatalf("%s: status = %d, want 404, body=%s", path, w.Code, w.Body.String())
 		}
@@ -91,9 +92,11 @@ func TestAdminCredits_UserNotFound(t *testing.T) {
 }
 
 func TestGrantCredits_RecordsGrantAdminWithReason(t *testing.T) {
-	u := seedGrantee(t, "admin-grant-target-1", "grantee@example.com")
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
+	u := seedGrantee(t, db, "admin-grant-target-1", "grantee@example.com")
 
-	w := adminRequest(t, grantPath, `{"email":"grantee@example.com","amount":2500,"reason":"homelab test"}`)
+	w := adminRequest(t, ledger, grantPath, `{"email":"grantee@example.com","amount":2500,"reason":"homelab test"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
 	}
@@ -112,7 +115,7 @@ func TestGrantCredits_RecordsGrantAdminWithReason(t *testing.T) {
 	}
 
 	var rows []sqlitex.CreditTransaction
-	if err := sqlitex.DB.Where("user_id = ?", u.Id).Find(&rows).Error; err != nil {
+	if err := db.Where("user_id = ?", u.Id).Find(&rows).Error; err != nil {
 		t.Fatalf("load credit_transactions: %v", err)
 	}
 	if len(rows) != 1 || rows[0].Type != credit.TypeGrantAdmin || rows[0].Note != "homelab test" {
@@ -121,12 +124,14 @@ func TestGrantCredits_RecordsGrantAdminWithReason(t *testing.T) {
 }
 
 func TestGrantCredits_RepeatedGrantsEachLand(t *testing.T) {
-	u := seedGrantee(t, "admin-grant-target-2", "grantee2@example.com")
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
+	u := seedGrantee(t, db, "admin-grant-target-2", "grantee2@example.com")
 
-	adminRequest(t, grantPath, `{"email":"grantee2@example.com","amount":100,"reason":"r"}`)
-	adminRequest(t, grantPath, `{"email":"grantee2@example.com","amount":100,"reason":"r"}`)
+	adminRequest(t, ledger, grantPath, `{"email":"grantee2@example.com","amount":100,"reason":"r"}`)
+	adminRequest(t, ledger, grantPath, `{"email":"grantee2@example.com","amount":100,"reason":"r"}`)
 
-	bal, err := credit.Balance(context.Background(), u.Id)
+	bal, err := ledger.Balance(context.Background(), u.Id)
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -136,9 +141,11 @@ func TestGrantCredits_RepeatedGrantsEachLand(t *testing.T) {
 }
 
 func TestDeductCredits_RecordsDeductAdminAndMayGoNegative(t *testing.T) {
-	u := seedGrantee(t, "admin-deduct-target-1", "deductee@example.com")
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
+	u := seedGrantee(t, db, "admin-deduct-target-1", "deductee@example.com")
 
-	w := adminRequest(t, deductPath, `{"email":"deductee@example.com","amount":40,"reason":"granted twice"}`)
+	w := adminRequest(t, ledger, deductPath, `{"email":"deductee@example.com","amount":40,"reason":"granted twice"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
 	}
@@ -154,7 +161,7 @@ func TestDeductCredits_RecordsDeductAdminAndMayGoNegative(t *testing.T) {
 	}
 
 	var rows []sqlitex.CreditTransaction
-	if err := sqlitex.DB.Where("user_id = ?", u.Id).Find(&rows).Error; err != nil {
+	if err := db.Where("user_id = ?", u.Id).Find(&rows).Error; err != nil {
 		t.Fatalf("load credit_transactions: %v", err)
 	}
 	if len(rows) != 1 || rows[0].Type != credit.TypeDeductAdmin || rows[0].Amount != -40 || rows[0].Note != "granted twice" {
@@ -164,9 +171,11 @@ func TestDeductCredits_RecordsDeductAdminAndMayGoNegative(t *testing.T) {
 
 // #1098: one grant is capped at credit.MaxAdminGrantAmount (10,000).
 func TestGrantCredits_OverTheLimitIsRefusedAndWritesNothing(t *testing.T) {
-	u := seedGrantee(t, "admin-grant-cap-1", "cap1@example.com")
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
+	u := seedGrantee(t, db, "admin-grant-cap-1", "cap1@example.com")
 
-	w := adminRequest(t, grantPath, `{"email":"cap1@example.com","amount":10001,"reason":"typo"}`)
+	w := adminRequest(t, ledger, grantPath, `{"email":"cap1@example.com","amount":10001,"reason":"typo"}`)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400, body=%s", w.Code, w.Body.String())
 	}
@@ -179,46 +188,52 @@ func TestGrantCredits_OverTheLimitIsRefusedAndWritesNothing(t *testing.T) {
 	if body.Message != "A single grant may be at most 10,000 credits." {
 		t.Fatalf("message = %q, want it to name the 10,000 limit", body.Message)
 	}
-	if rows := ledgerRows(t, u.Id); len(rows) != 0 {
+	if rows := ledgerRows(t, db, u.Id); len(rows) != 0 {
 		t.Fatalf("ledger rows = %+v, want none", rows)
 	}
 }
 
 func TestGrantCredits_OverTheLimitIsBadRequestEvenForAnUnknownUser(t *testing.T) {
-	w := adminRequest(t, grantPath, `{"email":"nobody@nowhere.example","amount":10001,"reason":"typo"}`)
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
+	w := adminRequest(t, ledger, grantPath, `{"email":"nobody@nowhere.example","amount":10001,"reason":"typo"}`)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400 (not 404), body=%s", w.Code, w.Body.String())
 	}
 }
 
 func TestGrantCredits_ExactlyTheLimitSucceeds(t *testing.T) {
-	u := seedGrantee(t, "admin-grant-cap-2", "cap2@example.com")
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
+	u := seedGrantee(t, db, "admin-grant-cap-2", "cap2@example.com")
 
-	w := adminRequest(t, grantPath, `{"email":"cap2@example.com","amount":10000,"reason":"largest single grant"}`)
+	w := adminRequest(t, ledger, grantPath, `{"email":"cap2@example.com","amount":10000,"reason":"largest single grant"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
 	}
-	if bal, err := credit.Balance(context.Background(), u.Id); err != nil || bal != 10000 {
+	if bal, err := ledger.Balance(context.Background(), u.Id); err != nil || bal != 10000 {
 		t.Fatalf("Balance = %d, %v; want 10000", bal, err)
 	}
 }
 
 func TestDeductCredits_IsNotCappedAtTheGrantLimit(t *testing.T) {
-	u := seedGrantee(t, "admin-deduct-cap-1", "cap3@example.com")
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
+	u := seedGrantee(t, db, "admin-deduct-cap-1", "cap3@example.com")
 
-	w := adminRequest(t, deductPath, `{"email":"cap3@example.com","amount":95000000,"reason":"undo a mistaken grant"}`)
+	w := adminRequest(t, ledger, deductPath, `{"email":"cap3@example.com","amount":95000000,"reason":"undo a mistaken grant"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
 	}
-	if bal, err := credit.Balance(context.Background(), u.Id); err != nil || bal != -95000000 {
+	if bal, err := ledger.Balance(context.Background(), u.Id); err != nil || bal != -95000000 {
 		t.Fatalf("Balance = %d, %v; want -95000000", bal, err)
 	}
 }
 
-func ledgerRows(t *testing.T, userID string) []sqlitex.CreditTransaction {
+func ledgerRows(t *testing.T, db *gorm.DB, userID string) []sqlitex.CreditTransaction {
 	t.Helper()
 	var rows []sqlitex.CreditTransaction
-	if err := sqlitex.DB.Where("user_id = ?", userID).Find(&rows).Error; err != nil {
+	if err := db.Where("user_id = ?", userID).Find(&rows).Error; err != nil {
 		t.Fatalf("load credit_transactions: %v", err)
 	}
 	return rows
@@ -227,15 +242,17 @@ func ledgerRows(t *testing.T, userID string) []sqlitex.CreditTransaction {
 // #211: users.email is not unique. An email shared by two users is refused
 // with the candidates, so the admin picks one by id; nothing is written.
 func TestAdminCredits_AmbiguousEmailIsRefusedWithCandidates(t *testing.T) {
-	stale := seedGrantee(t, "admin-dup-stale", "shared@example.com")
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
+	stale := seedGrantee(t, db, "admin-dup-stale", "shared@example.com")
 	login := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
-	if err := sqlitex.DB.Model(&enx.User{}).Where("id = ?", stale.Id).Updates(map[string]any{"status": "disabled", "last_login_time": login}).Error; err != nil {
+	if err := db.Model(&enx.User{}).Where("id = ?", stale.Id).Updates(map[string]any{"status": "disabled", "last_login_time": login}).Error; err != nil {
 		t.Fatal(err)
 	}
-	current := seedGrantee(t, "admin-dup-current", "shared@example.com")
+	current := seedGrantee(t, db, "admin-dup-current", "shared@example.com")
 
 	for _, path := range []string{grantPath, deductPath} {
-		w := adminRequest(t, path, `{"email":" shared@example.com ","amount":100,"reason":"r"}`)
+		w := adminRequest(t, ledger, path, `{"email":" shared@example.com ","amount":100,"reason":"r"}`)
 
 		var body struct {
 			Success    *bool  `json:"success"`
@@ -266,31 +283,33 @@ func TestAdminCredits_AmbiguousEmailIsRefusedWithCandidates(t *testing.T) {
 			t.Fatalf("%s: candidates %v, want %v", path, got, want)
 		}
 	}
-	if n := len(ledgerRows(t, stale.Id)) + len(ledgerRows(t, current.Id)); n != 0 {
+	if n := len(ledgerRows(t, db, stale.Id)) + len(ledgerRows(t, db, current.Id)); n != 0 {
 		t.Fatalf("%d ledger rows written, want none", n)
 	}
 }
 
 func TestAdminCredits_UserIDTargetsThatRowWhenEmailsCollide(t *testing.T) {
-	seedGrantee(t, "admin-byid-other", "twin@example.com")
-	target := seedGrantee(t, "admin-byid-target", "twin@example.com")
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
+	seedGrantee(t, db, "admin-byid-other", "twin@example.com")
+	target := seedGrantee(t, db, "admin-byid-target", "twin@example.com")
 
-	w := adminRequest(t, grantPath, `{"userId":" admin-byid-target ","amount":30,"reason":"comp"}`)
+	w := adminRequest(t, ledger, grantPath, `{"userId":" admin-byid-target ","amount":30,"reason":"comp"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("grant: status %d body %s", w.Code, w.Body.String())
 	}
-	w = adminRequest(t, deductPath, `{"userId":"admin-byid-target","amount":10,"reason":"oops"}`)
+	w = adminRequest(t, ledger, deductPath, `{"userId":"admin-byid-target","amount":10,"reason":"oops"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("deduct: status %d body %s", w.Code, w.Body.String())
 	}
 
-	if rows := ledgerRows(t, target.Id); len(rows) != 2 {
+	if rows := ledgerRows(t, db, target.Id); len(rows) != 2 {
 		t.Fatalf("target ledger = %+v, want the grant and the deduction", rows)
 	}
-	if rows := ledgerRows(t, "admin-byid-other"); len(rows) != 0 {
+	if rows := ledgerRows(t, db, "admin-byid-other"); len(rows) != 0 {
 		t.Fatalf("the other row got ledger rows %+v", rows)
 	}
-	if bal, err := credit.Balance(context.Background(), target.Id); err != nil || bal != 20 {
+	if bal, err := ledger.Balance(context.Background(), target.Id); err != nil || bal != 20 {
 		t.Fatalf("balance = %d, %v; want 20", bal, err)
 	}
 }
@@ -299,6 +318,8 @@ func TestAdminCredits_UserIDTargetsThatRowWhenEmailsCollide(t *testing.T) {
 // progress is a retryable 503, and a target deleted after the handler found
 // its row is a 404.
 func TestAdminCredits_AnswerTheDeletionGateTheLedgerReports(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
 	for _, op := range []string{"grant", "deduct"} {
 		path := "/api/admin/credits/" + op
 		for _, c := range []struct {
@@ -308,13 +329,12 @@ func TestAdminCredits_AnswerTheDeletionGateTheLedgerReports(t *testing.T) {
 			{gate: "in_progress", status: http.StatusServiceUnavailable, code: "deletion_in_progress"},
 			{gate: "deleted", status: http.StatusNotFound},
 		} {
-			u := seedGrantee(t, "admin-gate-"+c.gate+"-"+op, "")
-			if err := sqlitex.DB.Exec("INSERT INTO account_deletion_gates (user_id, state, started_at, updated_at) VALUES (?, ?, 1, 1)", u.Id, c.gate).Error; err != nil {
+			u := seedGrantee(t, db, "admin-gate-"+c.gate+"-"+op, "")
+			if err := db.Exec("INSERT INTO account_deletion_gates (user_id, state, started_at, updated_at) VALUES (?, ?, 1, 1)", u.Id, c.gate).Error; err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { sqlitex.DB.Exec("DELETE FROM account_deletion_gates WHERE user_id = ?", u.Id) })
 
-			w := adminRequest(t, path, `{"userId":"`+u.Id+`","amount":100,"reason":"r"}`)
+			w := adminRequest(t, ledger, path, `{"userId":"`+u.Id+`","amount":100,"reason":"r"}`)
 			var body struct {
 				Success *bool  `json:"success"`
 				Code    string `json:"code"`
@@ -328,7 +348,7 @@ func TestAdminCredits_AnswerTheDeletionGateTheLedgerReports(t *testing.T) {
 			if c.status == http.StatusServiceUnavailable && w.Header().Get("Retry-After") == "" {
 				t.Errorf("%s gate %s: no Retry-After header", path, c.gate)
 			}
-			if rows := ledgerRows(t, u.Id); len(rows) != 0 {
+			if rows := ledgerRows(t, db, u.Id); len(rows) != 0 {
 				t.Errorf("%s gate %s: ledger rows %+v, want none", path, c.gate, rows)
 			}
 		}
@@ -338,16 +358,18 @@ func TestAdminCredits_AnswerTheDeletionGateTheLedgerReports(t *testing.T) {
 // userId is the enx id only: a Clerk id, or an id that matches nobody, is a
 // 404, never a fallback to email.
 func TestAdminCredits_UnknownUserIDIsNotFound(t *testing.T) {
-	u := seedGrantee(t, "admin-byid-known", "known@example.com")
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
+	u := seedGrantee(t, db, "admin-byid-known", "known@example.com")
 	for _, path := range []string{grantPath, deductPath} {
 		for _, id := range []string{"no-such-user", u.AuthSubject, u.Email} {
-			w := adminRequest(t, path, `{"userId":"`+id+`","amount":100,"reason":"r"}`)
+			w := adminRequest(t, ledger, path, `{"userId":"`+id+`","amount":100,"reason":"r"}`)
 			if w.Code != http.StatusNotFound {
 				t.Fatalf("%s userId %q: status %d, want 404", path, id, w.Code)
 			}
 		}
 	}
-	if rows := ledgerRows(t, u.Id); len(rows) != 0 {
+	if rows := ledgerRows(t, db, u.Id); len(rows) != 0 {
 		t.Fatalf("ledger rows %+v, want none", rows)
 	}
 }

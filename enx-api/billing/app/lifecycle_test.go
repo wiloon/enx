@@ -20,14 +20,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stripe/stripe-go/v86/webhook"
+	"gorm.io/gorm"
 )
 
 // newBillingDB initializes the current schema with named billing-current fixtures.
-func newBillingDB(t *testing.T, fixtures ...string) {
+func newBillingDB(t *testing.T, fixtures ...string) *gorm.DB {
 	t.Helper()
 	previous := sqlitex.DB
-	sqlitex.Init(filepath.Join(t.TempDir(), "enx.db"))
-	db := sqlitex.DB
+	db := sqlitex.Init(filepath.Join(t.TempDir(), "enx.db"))
 	t.Cleanup(func() { raw, _ := db.DB(); _ = raw.Close(); sqlitex.DB = previous })
 	for _, name := range fixtures {
 		raw, err := os.ReadFile(filepath.Join("../../testdata/billing-current", name))
@@ -65,9 +65,7 @@ func newBillingDB(t *testing.T, fixtures ...string) {
 	if err := db.AutoMigrate(&sqlitex.Referral{}); err != nil {
 		t.Fatal(err)
 	}
-	prev := sqlitex.DB
-	sqlitex.DB = db
-	t.Cleanup(func() { sqlitex.DB = prev })
+	return db
 }
 
 // fakeStripe is the Stripe API as the startup sequence sees it; each flag
@@ -193,6 +191,7 @@ func (r *reports) count(step string) int {
 // rig is a started assembly over fake Stripe, a fake clock-less ticker set and a
 // migrated database.
 type rig struct {
+	db      *gorm.DB
 	stripe  *fakeStripe
 	tickers *fakeTickers
 	reports *reports
@@ -208,8 +207,8 @@ func newRig(t *testing.T, fixtures ...string) *rig {
 
 func newRigWithDeps(t *testing.T, configure func(*Deps), fixtures ...string) *rig {
 	t.Helper()
-	newBillingDB(t, fixtures...)
-	r := &rig{stripe: &fakeStripe{}, tickers: newFakeTickers(), reports: &reports{}}
+	db := newBillingDB(t, fixtures...)
+	r := &rig{db: db, stripe: &fakeStripe{}, tickers: newFakeTickers(), reports: &reports{}}
 	d := testDeps(newTestClient(t, r.stripe.ServeHTTP))
 	d.Ticker = r.tickers.Ticker
 	d.Report = r.reports.report

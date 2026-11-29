@@ -21,7 +21,7 @@ import (
 // trial pays part of the charge and the top-up pool holds nothing, the rest
 // is written off rather than left as debt on an account that never paid
 // (ADR-048 Decision 4). The SETTLE row records what was actually taken.
-func Settle(ctx context.Context, userID, feature string, cost int64) error {
+func (l *Ledger) Settle(ctx context.Context, userID, feature string, cost int64) error {
 	if cost < 0 {
 		return fmt.Errorf("credit: settle cost must not be negative, got %d", cost)
 	}
@@ -29,7 +29,7 @@ func Settle(ctx context.Context, userID, feature string, cost int64) error {
 		return nil
 	}
 
-	return sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return l.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		at := now()
 		nowMs := at.UnixMilli()
 		if err := ensureAccount(tx, userID, nowMs); err != nil {

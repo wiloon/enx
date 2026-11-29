@@ -17,9 +17,9 @@ type SubscriptionReader interface {
 	IsActiveSubscriber(context.Context, string) (bool, error)
 }
 
-// Billing reads subscriptions and credit_accounts. Only TopupBalance uses the
-// handle given to NewBilling: TrialBalance and IsActiveSubscriber still reach
-// the global database through billing/credit and repo.
+// Billing reads subscriptions and credit_accounts. TopupBalance and
+// TrialBalance use the handle given to NewBilling; IsActiveSubscriber still
+// reaches the global database through repo.
 type Billing struct {
 	db            *gorm.DB
 	Subscriptions SubscriptionReader
@@ -55,7 +55,7 @@ func (b Billing) TopupBalance(ctx context.Context, userID string) (int64, error)
 }
 
 // TrialBalance returns userID's spendable sign-up trial credit (ADR-048).
-func (Billing) TrialBalance(ctx context.Context, userID string) (int64, error) {
-	balance, _, err := credit.Trial(ctx, userID)
+func (b Billing) TrialBalance(ctx context.Context, userID string) (int64, error) {
+	balance, _, err := credit.NewLedger(b.db).Trial(ctx, userID)
 	return balance, err
 }

@@ -9,14 +9,14 @@ import (
 	"testing"
 
 	"enx-api/billing/credit"
-	"enx-api/utils/sqlitex"
 )
 
 func TestMountedDurableRefundAfterConsumptionAppliesCumulativeTopupClawbackOnce(t *testing.T) {
 	r := newRig(t, "topup-only.sql")
+	ledger := credit.NewLedger(r.db)
 	r.start(t)
 	eventually(t, "endpoint discovery", func() bool { return r.a.identity.Endpoint().AccountID != "" })
-	if err := credit.Settle(context.Background(), "u_topup", "word", 54); err != nil {
+	if err := ledger.Settle(context.Background(), "u_topup", "word", 54); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -31,7 +31,7 @@ func TestMountedDurableRefundAfterConsumptionAppliesCumulativeTopupClawbackOnce(
 		}
 		r.tickers.tick(testPoll)
 		eventually(t, "refund processed", func() bool { status, _ := eventStatus(t, tc.id); return status == "processed" })
-		balance, err := credit.Balance(context.Background(), "u_topup")
+		balance, err := ledger.Balance(context.Background(), "u_topup")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -40,7 +40,7 @@ func TestMountedDurableRefundAfterConsumptionAppliesCumulativeTopupClawbackOnce(
 		}
 	}
 	var n int64
-	if err := sqlitex.DB.Raw("SELECT count(*) FROM credit_transactions WHERE type='CLAWBACK'").Scan(&n).Error; err != nil {
+	if err := r.db.Raw("SELECT count(*) FROM credit_transactions WHERE type='CLAWBACK'").Scan(&n).Error; err != nil {
 		t.Fatal(err)
 	}
 	if n != 2 {
@@ -54,7 +54,7 @@ func TestMountedDurableSubscriptionRefundClawsBackItsPoolAndCancelsOnce(t *testi
 		"UPDATE credit_transactions SET grant_kind='normal_period',stripe_subscription_id='sub_subscribed',stripe_invoice_id='in_subscribed',period_start=1790000000,period_end=1800000000,purchased=500,applied=500 WHERE id='tx_subscribed_grant'",
 		"UPDATE credit_accounts SET topup_balance=42 WHERE user_id='u_subscribed'",
 	} {
-		if err := sqlitex.DB.Exec(stmt).Error; err != nil {
+		if err := r.db.Exec(stmt).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -75,7 +75,7 @@ func TestMountedDurableSubscriptionRefundClawsBackItsPoolAndCancelsOnce(t *testi
 		r.tickers.tick(testPoll)
 		eventually(t, "subscription refund processed", func() bool { status, _ := eventStatus(t, "evt_subscription_refund"); return status == "processed" })
 	}
-	balance, err := credit.Balance(context.Background(), "u_subscribed")
+	balance, err := credit.NewLedger(r.db).Balance(context.Background(), "u_subscribed")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestMountedDurableSubscriptionRefundClawsBackItsPoolAndCancelsOnce(t *testi
 	r.tickers.tick(testPoll)
 	eventually(t, "canceled subscription snapshot", func() bool { status, _ := eventStatus(t, "evt_subscription_deleted"); return status == "processed" })
 	var status string
-	if err := sqlitex.DB.Raw("SELECT status FROM subscriptions WHERE stripe_subscription_id='sub_subscribed'").Scan(&status).Error; err != nil {
+	if err := r.db.Raw("SELECT status FROM subscriptions WHERE stripe_subscription_id='sub_subscribed'").Scan(&status).Error; err != nil {
 		t.Fatal(err)
 	}
 	if status != "canceled" {

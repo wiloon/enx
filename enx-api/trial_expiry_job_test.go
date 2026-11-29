@@ -1,0 +1,51 @@
+package main
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"enx-api/billing/credit"
+	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
+)
+
+// The trial expiry job sweeps the ledger it is given as soon as it starts,
+// without waiting for the hourly tick.
+func TestTrialExpiryJobSweepsTheLedgerItIsGiven(t *testing.T) {
+	db := sqlitextest.Open(t)
+	for _, statement := range []string{
+		"INSERT INTO users (id) VALUES ('u-lapsed')",
+		"INSERT INTO credit_accounts (user_id, trial_balance, trial_expires_at, updated_at) VALUES ('u-lapsed', 30, 1, 1)",
+	} {
+		if err := db.Exec(statement).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runTrialExpiry(ctx, credit.NewLedger(db))
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var rows int64
+		if err := db.Model(&sqlitex.CreditTransaction{}).Where("user_id = ? AND type = ? AND amount = ?", "u-lapsed", credit.TypeExpire, -30).Count(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		if rows == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d EXPIRE rows, want 1 from the job's first sweep", rows)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	var account sqlitex.CreditAccount
+	if err := db.Where("user_id = ?", "u-lapsed").First(&account).Error; err != nil || account.TrialBalance != 0 {
+		t.Fatalf("trial balance = %d, %v; want 0", account.TrialBalance, err)
+	}
+}

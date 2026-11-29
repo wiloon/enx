@@ -57,8 +57,7 @@ type sentenceWithWordsRequest struct {
 // Settle by actual token usage (ADR-014). Same shape and semantics as the
 // rephrase handler's ledger -- any positive balance lets a call through, and
 // Settle afterwards may drive the balance negative; the next request is what
-// gets blocked. Injected so tests can fake it; production is
-// DefaultTokenLedger.
+// gets blocked. Injected so tests can fake it; production is *credit.Ledger.
 type TokenLedger interface {
 	Balance(ctx context.Context, userID string) (int64, error)
 	Settle(ctx context.Context, userID, feature string, cost int64) error

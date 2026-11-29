@@ -3,15 +3,15 @@ package credit
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"gorm.io/gorm"
-
 	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
+
+	"gorm.io/gorm"
 )
 
 // ADR-063 Decisions 7, 9 and 10: every ledger row records the three-pool
@@ -25,10 +25,10 @@ type totalRow struct {
 	Total   *int64
 }
 
-func ledgerTotals(t *testing.T, userID string) []totalRow {
+func ledgerTotals(t *testing.T, db *gorm.DB, userID string) []totalRow {
 	t.Helper()
 	var rows []totalRow
-	if err := sqlitex.DB.Raw("SELECT type, feature, amount, total_balance_after AS total FROM credit_transactions "+
+	if err := db.Raw("SELECT type, feature, amount, total_balance_after AS total FROM credit_transactions "+
 		"WHERE user_id = ? ORDER BY rowid", userID).Scan(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -73,17 +73,19 @@ func sameTypes(got []totalRow, want ...string) bool {
 }
 
 func TestAdminGrantAfterTrialExpiryWritesTheExpiryFirst(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	mustGrantTrial(t, userID, 30, time.Hour)
+	seedCreditUser(t, db, userID)
+	mustGrantTrial(t, db, userID, 30, time.Hour)
 	setClock(t, time.Now().Add(2*time.Hour))
 
-	if err := GrantAdmin(ctx, userID, 50, "goodwill"); err != nil {
+	if err := ledger.GrantAdmin(ctx, userID, 50, "goodwill"); err != nil {
 		t.Fatalf("GrantAdmin: %v", err)
 	}
 
-	rows := ledgerTotals(t, userID)
+	rows := ledgerTotals(t, db, userID)
 	if !sameTypes(rows, TypeGrantTrial, TypeExpire, TypeGrantAdmin) {
 		t.Fatalf("ledger = %v, want the trial, its expiry, then the admin grant", types(rows))
 	}
@@ -94,16 +96,18 @@ func TestAdminGrantAfterTrialExpiryWritesTheExpiryFirst(t *testing.T) {
 }
 
 func TestAdminDeductionRecordsTheTotalAcrossPools(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	mustGrantTrial(t, userID, 30, time.Hour)
+	seedCreditUser(t, db, userID)
+	mustGrantTrial(t, db, userID, 30, time.Hour)
 
-	if err := DeductAdmin(ctx, userID, 10, "correction"); err != nil {
+	if err := ledger.DeductAdmin(ctx, userID, 10, "correction"); err != nil {
 		t.Fatalf("DeductAdmin: %v", err)
 	}
 
-	rows := ledgerTotals(t, userID)
+	rows := ledgerTotals(t, db, userID)
 	assertReconciles(t, rows)
 	if got := *rows[len(rows)-1].Total; got != 20 {
 		t.Errorf("total after the deduction = %d, want the trial's 30 less 10", got)
@@ -113,18 +117,20 @@ func TestAdminDeductionRecordsTheTotalAcrossPools(t *testing.T) {
 // Owner decision 2026-11-06: a bonus on an expired trial does not revive
 // what was left of it.
 func TestReferralBonusOnAnExpiredTrialForfeitsTheLeftoverFirst(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	mustGrantTrial(t, userID, 30, time.Hour)
+	seedCreditUser(t, db, userID)
+	mustGrantTrial(t, db, userID, 30, time.Hour)
 	at := time.Now().Add(2 * time.Hour)
 	setClock(t, at)
 
-	if _, err := GrantReferralBonus(ctx, userID, ReferralBonus{Amount: 50, ExpiresAt: at.Add(24 * time.Hour)}); err != nil {
+	if _, err := ledger.GrantReferralBonus(ctx, userID, ReferralBonus{Amount: 50, ExpiresAt: at.Add(24 * time.Hour)}); err != nil {
 		t.Fatalf("GrantReferralBonus: %v", err)
 	}
 
-	rows := ledgerTotals(t, userID)
+	rows := ledgerTotals(t, db, userID)
 	if !sameTypes(rows, TypeGrantTrial, TypeExpire, TypeGrantReferralBonus) {
 		t.Fatalf("ledger = %v, want the trial, its expiry, then the bonus", types(rows))
 	}
@@ -132,24 +138,26 @@ func TestReferralBonusOnAnExpiredTrialForfeitsTheLeftoverFirst(t *testing.T) {
 		t.Errorf("expiry = %+v, want -30 of feature trial", rows[1])
 	}
 	assertReconciles(t, rows)
-	balance, _, err := Trial(ctx, userID)
+	balance, _, err := ledger.Trial(ctx, userID)
 	if err != nil || balance != 50 {
 		t.Errorf("spendable trial = %d, %v; want the bonus of 50 only", balance, err)
 	}
 }
 
 func TestReferralRewardAfterTrialExpiryForfeitsTheTrialFirst(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	mustGrantTrial(t, userID, 30, time.Hour)
+	seedCreditUser(t, db, userID)
+	mustGrantTrial(t, db, userID, 30, time.Hour)
 	setClock(t, time.Now().Add(2*time.Hour))
 
-	if err := GrantReferralReward(ctx, userID, 50, "referral-reward:"+userID); err != nil {
+	if err := ledger.GrantReferralReward(ctx, userID, 50, "referral-reward:"+userID); err != nil {
 		t.Fatalf("GrantReferralReward: %v", err)
 	}
 
-	rows := ledgerTotals(t, userID)
+	rows := ledgerTotals(t, db, userID)
 	if !sameTypes(rows, TypeGrantTrial, TypeExpire, TypeGrantReferralReward) {
 		t.Fatalf("ledger = %v, want the trial, its expiry, then the reward", types(rows))
 	}
@@ -157,44 +165,46 @@ func TestReferralRewardAfterTrialExpiryForfeitsTheTrialFirst(t *testing.T) {
 	if rows[1].Total == nil || *rows[1].Total != 0 || rows[2].Total == nil || *rows[2].Total != 50 {
 		t.Errorf("totals after expiry and reward = %v, %v; want 0, 50", rows[1].Total, rows[2].Total)
 	}
-	if acc := loadAccount(t, userID); acc.TrialBalance != 0 || acc.TopupBalance != 50 || acc.SubscriptionBalance != 0 {
+	if acc := loadAccount(t, db, userID); acc.TrialBalance != 0 || acc.TopupBalance != 50 || acc.SubscriptionBalance != 0 {
 		t.Errorf("persisted balances: trial %d, top-up %d, subscription %d; want 0, 50, 0", acc.TrialBalance, acc.TopupBalance, acc.SubscriptionBalance)
 	}
 }
 
 func TestSettleRecordsTheTotalAfterTheCharge(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	mustGrantTrial(t, userID, 30, time.Hour)
+	seedCreditUser(t, db, userID)
+	mustGrantTrial(t, db, userID, 30, time.Hour)
 	setClock(t, time.Now().Add(2*time.Hour))
-	if err := GrantAdmin(ctx, userID, 100, "seed"); err != nil {
+	if err := ledger.GrantAdmin(ctx, userID, 100, "seed"); err != nil {
 		t.Fatalf("GrantAdmin: %v", err)
 	}
 
-	if err := Settle(ctx, userID, "translate_sentence", 7); err != nil {
+	if err := ledger.Settle(ctx, userID, "translate_sentence", 7); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 
-	rows := ledgerTotals(t, userID)
+	rows := ledgerTotals(t, db, userID)
 	assertReconciles(t, rows)
 	if got := *rows[len(rows)-1].Total; got != 93 {
 		t.Errorf("total after the charge = %d, want 93", got)
 	}
 }
 
-func expireRows(t *testing.T, userID string) int64 {
+func expireRows(t *testing.T, db *gorm.DB, userID string) int64 {
 	t.Helper()
 	var n int64
-	if err := sqlitex.DB.Model(&sqlitex.CreditTransaction{}).Where("user_id = ? AND type = ?", userID, TypeExpire).Count(&n).Error; err != nil {
+	if err := db.Model(&sqlitex.CreditTransaction{}).Where("user_id = ? AND type = ?", userID, TypeExpire).Count(&n).Error; err != nil {
 		t.Fatal(err)
 	}
 	return n
 }
 
-func mustSweep(t *testing.T) TrialSweep {
+func mustSweep(t *testing.T, ledger *Ledger) TrialSweep {
 	t.Helper()
-	run, err := ExpireTrials(context.Background())
+	run, err := ledger.ExpireTrials(context.Background())
 	if err != nil {
 		t.Fatalf("ExpireTrials: %v", err)
 	}
@@ -202,75 +212,79 @@ func mustSweep(t *testing.T) TrialSweep {
 }
 
 func TestExpireTrialsForfeitsOnlyExpiredTrialsWithCreditsLeft(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	expired, live, empty, fenced := "u-"+t.Name()+"-expired", "u-"+t.Name()+"-live", "u-"+t.Name()+"-empty", "u-"+t.Name()+"-fenced"
 	for _, id := range []string{expired, live, empty, fenced} {
-		seedCreditUser(t, id)
+		seedCreditUser(t, db, id)
 	}
-	mustGrantTrial(t, expired, 30, time.Hour)
-	mustGrantTrial(t, empty, 30, time.Hour)
-	if err := Settle(ctx, empty, "translate_sentence", 30); err != nil {
+	mustGrantTrial(t, db, expired, 30, time.Hour)
+	mustGrantTrial(t, db, empty, 30, time.Hour)
+	if err := ledger.Settle(ctx, empty, "translate_sentence", 30); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
-	mustGrantTrial(t, fenced, 30, time.Hour)
-	mustGrantTrial(t, live, 30, 10*time.Hour)
-	if err := sqlitex.DB.Exec("INSERT INTO account_deletion_gates (user_id, state, started_at, updated_at) VALUES (?, 'in_progress', 1, 1)", fenced).Error; err != nil {
+	mustGrantTrial(t, db, fenced, 30, time.Hour)
+	mustGrantTrial(t, db, live, 30, 10*time.Hour)
+	if err := db.Exec("INSERT INTO account_deletion_gates (user_id, state, started_at, updated_at) VALUES (?, 'in_progress', 1, 1)", fenced).Error; err != nil {
 		t.Fatal(err)
 	}
 	setClock(t, time.Now().Add(2*time.Hour))
 
-	mustSweep(t)
-	mustSweep(t)
+	mustSweep(t, ledger)
+	mustSweep(t, ledger)
 
-	if n := expireRows(t, expired); n != 1 {
+	if n := expireRows(t, db, expired); n != 1 {
 		t.Errorf("EXPIRE rows of the expired trial = %d, want 1 across two runs", n)
 	}
-	rows := ledgerTotals(t, expired)
+	rows := ledgerTotals(t, db, expired)
 	assertReconciles(t, rows)
-	if acc := loadAccount(t, expired); acc.TrialBalance != 0 {
+	if acc := loadAccount(t, db, expired); acc.TrialBalance != 0 {
 		t.Errorf("expired trial balance = %d, want 0", acc.TrialBalance)
 	}
 	for _, id := range []string{live, empty, fenced} {
-		if n := expireRows(t, id); n != 0 {
+		if n := expireRows(t, db, id); n != 0 {
 			t.Errorf("EXPIRE rows of %s = %d, want none", id, n)
 		}
 	}
-	if acc := loadAccount(t, fenced); acc.TrialBalance != 30 {
+	if acc := loadAccount(t, db, fenced); acc.TrialBalance != 30 {
 		t.Errorf("fenced trial balance = %d, want 30 left alone during deletion", acc.TrialBalance)
 	}
 }
 
 func TestExpireTrialsContinuesPastAFailedAccountAndRetriesIt(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	failing, other := "u-"+t.Name()+"-failing", "u-"+t.Name()+"-other"
 	for _, id := range []string{failing, other} {
-		seedCreditUser(t, id)
-		mustGrantTrial(t, id, 30, time.Hour)
+		seedCreditUser(t, db, id)
+		mustGrantTrial(t, db, id, 30, time.Hour)
 	}
 	setClock(t, time.Now().Add(2*time.Hour))
-	if err := sqlitex.DB.Exec("CREATE TRIGGER fail_expire BEFORE INSERT ON credit_transactions " +
+	if err := db.Exec("CREATE TRIGGER fail_expire BEFORE INSERT ON credit_transactions " +
 		"WHEN NEW.user_id = '" + failing + "' AND NEW.type = 'EXPIRE' BEGIN SELECT RAISE(ABORT, 'injected failure'); END").Error; err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { sqlitex.DB.Exec("DROP TRIGGER IF EXISTS fail_expire") })
+	t.Cleanup(func() { db.Exec("DROP TRIGGER IF EXISTS fail_expire") })
 
-	run := mustSweep(t)
+	run := mustSweep(t, ledger)
 
 	if len(run.Errors) != 1 {
 		t.Errorf("errors = %v, want one for the failing account", run.Errors)
 	}
-	if n := expireRows(t, other); n != 1 {
+	if n := expireRows(t, db, other); n != 1 {
 		t.Errorf("EXPIRE rows of the other account = %d, want 1", n)
 	}
-	if acc := loadAccount(t, failing); acc.TrialBalance != 30 || expireRows(t, failing) != 0 {
+	if acc := loadAccount(t, db, failing); acc.TrialBalance != 30 || expireRows(t, db, failing) != 0 {
 		t.Errorf("failing account: trial %d, want 30 and no EXPIRE row", acc.TrialBalance)
 	}
 
-	if err := sqlitex.DB.Exec("DROP TRIGGER fail_expire").Error; err != nil {
+	if err := db.Exec("DROP TRIGGER fail_expire").Error; err != nil {
 		t.Fatal(err)
 	}
-	mustSweep(t)
+	mustSweep(t, ledger)
 
-	if n := expireRows(t, failing); n != 1 {
+	if n := expireRows(t, db, failing); n != 1 {
 		t.Errorf("EXPIRE rows of the failed account after the next run = %d, want 1", n)
 	}
 }
@@ -279,29 +293,18 @@ func TestExpireTrialsContinuesPastAFailedAccountAndRetriesIt(t *testing.T) {
 // context.Canceled. The sweep must stop there without recording it as an
 // account failure, keeping the account it already forfeited.
 func TestExpireTrialsStopsAtShutdownWithoutRecordingTheInterruptedAccount(t *testing.T) {
-	previousDB := sqlitex.DB
-	t.Cleanup(func() { sqlitex.DB = previousDB })
-	sqlitex.Init(filepath.Join(t.TempDir(), "trial-expiry.db"))
-	db, err := sqlitex.DB.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ids := []string{"u-" + t.Name() + "-1", "u-" + t.Name() + "-2", "u-" + t.Name() + "-3"}
 	for _, id := range ids {
-		seedCreditUser(t, id)
-		mustGrantTrial(t, id, 30, time.Hour)
+		seedCreditUser(t, db, id)
+		mustGrantTrial(t, db, id, 30, time.Hour)
 	}
 	setClock(t, time.Now().Add(2*time.Hour))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	const name = "test:interrupt_second_account"
-	err = sqlitex.DB.Callback().Raw().Before("gorm:raw").Register(name, func(tx *gorm.DB) {
+	err := db.Callback().Raw().Before("gorm:raw").Register(name, func(tx *gorm.DB) {
 		if strings.HasPrefix(tx.Statement.SQL.String(), "UPDATE users") &&
 			len(tx.Statement.Vars) == 1 && tx.Statement.Vars[0] == ids[1] {
 			cancel()
@@ -312,7 +315,7 @@ func TestExpireTrialsStopsAtShutdownWithoutRecordingTheInterruptedAccount(t *tes
 		t.Fatal(err)
 	}
 
-	run, err := ExpireTrials(ctx)
+	run, err := ledger.ExpireTrials(ctx)
 
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
@@ -320,22 +323,24 @@ func TestExpireTrialsStopsAtShutdownWithoutRecordingTheInterruptedAccount(t *tes
 	if run.Expired != 1 || len(run.Errors) != 0 {
 		t.Fatalf("run = %+v, want one expired and no errors", run)
 	}
-	if acc := loadAccount(t, ids[0]); acc.TrialBalance != 0 || expireRows(t, ids[0]) != 1 {
+	if acc := loadAccount(t, db, ids[0]); acc.TrialBalance != 0 || expireRows(t, db, ids[0]) != 1 {
 		t.Errorf("first account: trial %d, want 0 and one EXPIRE row", acc.TrialBalance)
 	}
 	for _, id := range ids[1:] {
-		if acc := loadAccount(t, id); acc.TrialBalance != 30 || expireRows(t, id) != 0 {
+		if acc := loadAccount(t, db, id); acc.TrialBalance != 30 || expireRows(t, db, id) != 0 {
 			t.Errorf("%s: trial %d, want 30 and no EXPIRE row", id, acc.TrialBalance)
 		}
 	}
 }
 
 func TestExpireTrialsRacingSettleWritesOneExpiry(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	mustGrantTrial(t, userID, 30, time.Hour)
-	if err := GrantAdmin(ctx, userID, 100, "seed"); err != nil {
+	seedCreditUser(t, db, userID)
+	mustGrantTrial(t, db, userID, 30, time.Hour)
+	if err := ledger.GrantAdmin(ctx, userID, 100, "seed"); err != nil {
 		t.Fatalf("GrantAdmin: %v", err)
 	}
 	setClock(t, time.Now().Add(2*time.Hour))
@@ -347,7 +352,7 @@ func TestExpireTrialsRacingSettleWritesOneExpiry(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			run, err := ExpireTrials(ctx)
+			run, err := ledger.ExpireTrials(ctx)
 			if err != nil {
 				errs <- err
 			}
@@ -355,7 +360,7 @@ func TestExpireTrialsRacingSettleWritesOneExpiry(t *testing.T) {
 		}()
 		go func() {
 			defer wg.Done()
-			if err := Settle(ctx, userID, "translate_sentence", 1); err != nil {
+			if err := ledger.Settle(ctx, userID, "translate_sentence", 1); err != nil {
 				errs <- err
 			}
 		}()
@@ -372,8 +377,8 @@ func TestExpireTrialsRacingSettleWritesOneExpiry(t *testing.T) {
 		t.Fatalf("racing write: %v", err)
 	}
 
-	if n := expireRows(t, userID); n != 1 {
+	if n := expireRows(t, db, userID); n != 1 {
 		t.Errorf("EXPIRE rows = %d, want exactly 1", n)
 	}
-	assertReconciles(t, ledgerTotals(t, userID))
+	assertReconciles(t, ledgerTotals(t, db, userID))
 }
