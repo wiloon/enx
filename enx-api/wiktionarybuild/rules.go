@@ -14,7 +14,7 @@ import (
 	"enx-api/dictionary/wordform"
 )
 
-const builderVersion = "2"
+const builderVersion = "3"
 
 var (
 	// An "example" Wiktextract did not mark as a quotation that still is not
@@ -59,6 +59,18 @@ func explainsLemma(translation string, onlyNames bool) bool {
 		said = true
 	}
 	return said || onlyNames
+}
+
+// ecdictLemma reads the lemma ECDICT names for a word from its exchange field
+// ("0:see/1:p" -> "see"), empty when it names none. The "1:" codes beside it
+// are not read: some are wrong.
+func ecdictLemma(exchange string) string {
+	for _, part := range strings.Split(exchange, "/") {
+		if lemma, ok := strings.CutPrefix(part, "0:"); ok {
+			return lemma
+		}
+	}
+	return ""
 }
 
 // wiktextractEntry holds the fields of an input line the builder reads.

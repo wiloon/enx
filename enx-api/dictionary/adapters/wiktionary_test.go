@@ -169,6 +169,64 @@ func TestWiktionaryReadsTheLemmaPreferredMark(t *testing.T) {
 	}
 }
 
+// alsoFile is a built file where "saw" has a sense of its own and ECDICT names
+// "see" as its lemma, "was" is only a form of "be", and ECDICT names no lemma
+// for "run".
+func alsoFile(t *testing.T) string {
+	t.Helper()
+	own := func(word, ipa, forms string) string {
+		return `{"word":"` + word + `","lang_code":"en","pos":"noun","sounds":[{"ipa":"` + ipa + `","tags":["US"]}],"senses":[{"glosses":["Own ` + word + `."]}],"forms":[` + forms + `]}`
+	}
+	return wiktionarytest.CreateWithECDICT(t, []ecdicttest.Row{
+		{Word: "saw", Translation: `n. 锯\nsee的过去式`, Exchange: "0:see/1:p"},
+		{Word: "was", Translation: "be的过去式", Exchange: "0:be/1:p"},
+		{Word: "run", Translation: "v. 跑", Exchange: "d:ran/p:ran"},
+	},
+		own("see", "/siː/", `{"form":"saw","tags":["past"]}`),
+		own("be", "/biː/", `{"form":"was","tags":["past"]}`),
+		own("rin", "/ɹɪn/", `{"form":"run","tags":["participle","past"]}`),
+		own("saw", "/sɔ/", ""),
+		own("was", "/wʌz/", ""),
+		own("run", "/ɹʌn/", ""),
+	)
+}
+
+func TestLookupNotesTheAlsoLemmaOfAWordWithItsOwnEntries(t *testing.T) {
+	setupWordsDB(t)
+	path := alsoFile(t)
+	check := func(word, gloss, note, ipa string) {
+		t.Helper()
+		// Each lookup opens the file as it is now.
+		service := dictionary.NewService(WordsTable{}, Ecdict{}, nil, OpenWiktionary(path))
+		res, err := service.Resolve(context.Background(), word, "u1", dictionary.LanguageEnglish)
+		if err != nil {
+			t.Fatal(err)
+		}
+		def := res.Definition
+		if def == nil || len(def.Senses) != 1 || def.Senses[0].Gloss != gloss ||
+			def.LemmaNote != note || def.PronunciationUS != ipa {
+			t.Errorf("%s: definition %+v; want %q, note %q, IPA %s", word, def, gloss, note, ipa)
+		}
+	}
+
+	check("saw", "Own saw.", "also past tense of see", "/sɔ/")
+	check("was", "Own be.", "past tense of be", "/wʌz/")
+	check("run", "Own run.", "", "/ɹʌn/")
+
+	// A file built before the table existed: the own entries, and no note.
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DROP TABLE lemma_also`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	check("saw", "Own saw.", "", "/sɔ/")
+}
+
 func TestWordsTableIDFindsAnyLiveRow(t *testing.T) {
 	setupWordsDB(t)
 	empty := seedEmptyWord(t, "don't")

@@ -23,6 +23,9 @@ type WiktionaryRecords struct {
 	// LemmaPreferred says the key has entries but is known only as a form, so
 	// its lemma's senses are shown instead.
 	LemmaPreferred bool
+	// LemmaAlso is the LemmaKey of the form a note beside the key's own
+	// entries names; empty when there is none.
+	LemmaAlso string
 }
 
 // IPA is a pronunciation, American and British; either may be empty.
@@ -54,8 +57,9 @@ type Sense struct {
 // EnglishDefinition is how a word is explained in English.
 type EnglishDefinition struct {
 	Senses []Sense
-	// LemmaNote says what the word is an inflection or alternative form of
-	// ("past tense of go"); empty when it is neither.
+	// LemmaNote says what the word is an inflection or alternative form of:
+	// "past tense of go" over go's senses, "also past tense of see" over the
+	// word's own. Empty when there is nothing to say.
 	LemmaNote                        string
 	PronunciationUS, PronunciationUK string
 }

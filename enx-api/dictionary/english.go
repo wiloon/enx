@@ -43,8 +43,8 @@ func (s *Service) resolveEnglish(ctx context.Context, english, userID string) (R
 
 // englishDefinition is nil when Wiktionary does not know key. The senses are
 // the key's own, or its lemma's, with a note, when it is only a form of one:
-// it has no entries, or is marked LemmaPreferred. The pronunciation is always
-// the key's own.
+// it has no entries, or is marked LemmaPreferred. Own senses carry an "also"
+// note when the key has a LemmaAlso. The pronunciation is always the key's own.
 func (s *Service) englishDefinition(ctx context.Context, key string) (*EnglishDefinition, error) {
 	records, err := s.wiktionary.Read(ctx, key)
 	if err != nil {
@@ -61,6 +61,9 @@ func (s *Service) englishDefinition(ctx context.Context, key string) (*EnglishDe
 			return nil, err
 		}
 		entries = lemmaRecords.Entries
+	} else if j := slices.IndexFunc(records.Forms, func(f WiktionaryForm) bool { return f.LemmaKey == records.LemmaAlso }); j >= 0 {
+		// "also": the senses below are the key's own, not the lemma's.
+		note = "also " + lemmaNote(records.Forms[j], records.Forms)
 	}
 	if len(entries) == 0 {
 		return nil, nil
