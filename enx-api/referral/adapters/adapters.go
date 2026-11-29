@@ -14,10 +14,11 @@ import (
 	stripeSDK "github.com/stripe/stripe-go/v86"
 )
 
-// Ledger is referral.CreditGranter over billing/credit. EmailHMAC looks up
-// the invitee's email HMAC (repo.TrialGrants.EmailHMACOf), which the trial
+// Ledger is referral.CreditGranter over Credit, the credit ledger. EmailHMAC
+// looks up the invitee's email HMAC (repo.TrialGrants.EmailHMACOf), which the trial
 // the bonus may issue first needs (ADR-062 Decision 3).
 type Ledger struct {
+	Credit    *credit.Ledger
 	EmailHMAC func(ctx context.Context, userID string) (string, error)
 }
 
@@ -28,7 +29,7 @@ func (l Ledger) GrantInviteeBonus(ctx context.Context, inviteeID string, b refer
 	if err != nil {
 		return time.Time{}, err
 	}
-	return credit.GrantReferralBonus(ctx, inviteeID, credit.ReferralBonus{
+	return l.Credit.GrantReferralBonus(ctx, inviteeID, credit.ReferralBonus{
 		Amount:      b.Amount,
 		ExpiresAt:   b.ExpiresAt,
 		TrialAmount: b.TrialAmount,
@@ -37,8 +38,8 @@ func (l Ledger) GrantInviteeBonus(ctx context.Context, inviteeID string, b refer
 	})
 }
 
-func (Ledger) GrantReferrerReward(ctx context.Context, referrerID string, amount int64, key string) error {
-	err := credit.GrantReferralReward(ctx, referrerID, amount, key)
+func (l Ledger) GrantReferrerReward(ctx context.Context, referrerID string, amount int64, key string) error {
+	err := l.Credit.GrantReferralReward(ctx, referrerID, amount, key)
 	if errors.Is(err, credit.ErrNoUser) {
 		return referral.ErrReferrerDeleted
 	}
@@ -61,6 +62,6 @@ func (s Stripe) Charge(ctx context.Context, paymentIntentID string) (referral.Ch
 	return referral.ChargeState{Refunded: refunded, Disputed: disputed}, err
 }
 
-func (Ledger) RewardGranted(ctx context.Context, key string) (bool, error) {
-	return credit.RewardGranted(ctx, key)
+func (l Ledger) RewardGranted(ctx context.Context, key string) (bool, error) {
+	return l.Credit.RewardGranted(ctx, key)
 }

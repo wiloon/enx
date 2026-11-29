@@ -91,7 +91,7 @@ func TestConcurrentFirstRequestsAllSeeTheTrial(t *testing.T) {
 				results <- provisionedTrial{err: err}
 				return
 			}
-			balance, _, err := credit.Trial(context.Background(), u.Id)
+			balance, _, err := credit.NewLedger(sqlitex.DB).Trial(context.Background(), u.Id)
 			results <- provisionedTrial{userID: u.Id, balance: balance, err: err}
 		}()
 	}
@@ -151,7 +151,7 @@ func TestFailedTrialGrantLeavesNoPartialGrant(t *testing.T) {
 	if err := sqlitex.DB.Model(&sqlitex.CreditTransaction{}).Where("user_id = ?", u.Id).Count(&ledger).Error; err != nil {
 		t.Fatal(err)
 	}
-	balance, _, err := credit.Trial(context.Background(), u.Id)
+	balance, _, err := credit.NewLedger(sqlitex.DB).Trial(context.Background(), u.Id)
 	if err != nil {
 		t.Fatal(err)
 	}

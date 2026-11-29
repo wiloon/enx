@@ -27,7 +27,7 @@ func TestTrialGrantGrantsOnceAndCountsIt(t *testing.T) {
 		}
 	}
 
-	got, err := credit.Balance(ctx, "u-trial-hook")
+	got, err := credit.NewLedger(sqlitex.DB).Balance(ctx, "u-trial-hook")
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestTrialGrantZeroAmountGrantsNothing(t *testing.T) {
 	if err := runNewUserHook(t, g, "u-trial-off", "off@example.com"); err != nil {
 		t.Fatalf("NewUser: %v", err)
 	}
-	got, err := credit.Balance(ctx, "u-trial-off")
+	got, err := credit.NewLedger(sqlitex.DB).Balance(ctx, "u-trial-off")
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestTrialGrantSkipsAnEmailThatAlreadyHadATrial(t *testing.T) {
 	if err := runNewUserHook(t, g, "u-trial-email-2", " Again@Example.com "); err != nil {
 		t.Fatalf("NewUser: %v", err)
 	}
-	got, err := credit.Balance(ctx, "u-trial-email-2")
+	got, err := credit.NewLedger(sqlitex.DB).Balance(ctx, "u-trial-email-2")
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestTrialGrantWithoutAnEmailGrantsNothing(t *testing.T) {
 	if err := runNewUserHook(t, g, "u-trial-no-email", ""); err != nil {
 		t.Fatalf("NewUser: %v", err)
 	}
-	got, err := credit.Balance(ctx, "u-trial-no-email")
+	got, err := credit.NewLedger(sqlitex.DB).Balance(ctx, "u-trial-no-email")
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}

@@ -124,15 +124,15 @@ func TestLedgerTotalsReconcileAcrossTheWholeCreditLifecycle(t *testing.T) {
 	topUp := topUpEffects(billingVersion(t, "u_topup"), "cs_seq")
 	topUp.FirstPayment = nil
 	must("top-up", applyLive(t, "evt_topup", topUp))
-	must("AI use", credit.Settle(ctx, "u_topup", "translate_sentence", 30))
+	must("AI use", credit.NewLedger(sqlitex.DB).Settle(ctx, "u_topup", "translate_sentence", 30))
 	first := subscriptionGrant(billingVersion(t, "u_topup"), 1, "", invoicepaid.NormalGrant, "in_1", periodOne, 1000)
 	first.Classification = &invoicepaid.Classification{To: acceptance.Accepted}
 	must("subscription grant", applyLive(t, "evt_in_1", first))
-	must("AI use into the subscription", credit.Settle(ctx, "u_topup", "translate_sentence", 100))
+	must("AI use into the subscription", credit.NewLedger(sqlitex.DB).Settle(ctx, "u_topup", "translate_sentence", 100))
 	must("renewal", applyLive(t, "evt_in_2", subscriptionGrant(billingVersion(t, "u_topup"), 2, "sub_new", invoicepaid.NormalGrant, "in_2", periodTwo, 1000)))
 	must("upgrade top-up", applyLive(t, "evt_in_up", subscriptionGrant(billingVersion(t, "u_topup"), 2, "sub_new", invoicepaid.UpgradeTopUp, "in_up", periodTwo, 500)))
 	must("zero-applied grant", applyLive(t, "evt_in_late", subscriptionGrant(billingVersion(t, "u_topup"), 2, "sub_new", invoicepaid.NormalGrant, "in_late", periodTwo, 0)))
-	must("admin deduction", credit.DeductAdmin(ctx, "u_topup", 200, "correction"))
+	must("admin deduction", credit.NewLedger(sqlitex.DB).DeductAdmin(ctx, "u_topup", 200, "correction"))
 	rows := ledgerTotals(t, "u_topup")
 	refund := chargerefunded.Effects{
 		Observed: chargerefunded.Observed{UserID: "u_topup", Revision: billingVersion(t, "u_topup"), GrantID: rows[1].ID},
@@ -211,7 +211,7 @@ func TestFirstWriteAfterTrialExpiryForfeitsTheTrialFirst(t *testing.T) {
 			})
 		}, "CLAWBACK", 200},
 		{"an admin grant", func(t *testing.T) error {
-			return credit.GrantAdmin(context.Background(), "u_topup", 50, "goodwill")
+			return credit.NewLedger(sqlitex.DB).GrantAdmin(context.Background(), "u_topup", 50, "goodwill")
 		}, "GRANT_ADMIN", 350},
 	}
 	for _, c := range cases {

@@ -33,10 +33,10 @@ func TestE2E_AdminUsers_ListDetailAndLedger(t *testing.T) {
 	base, adminToken, plainToken := adminDictEnv(t)
 	userID := signedInUserID(t, base, plainToken, nonAdminSub)
 	ctx := context.Background()
-	if err := credit.GrantAdmin(ctx, userID, 70, "support comp"); err != nil {
+	if err := credit.NewLedger(sqlitex.DB).GrantAdmin(ctx, userID, 70, "support comp"); err != nil {
 		t.Fatalf("GrantAdmin: %v", err)
 	}
-	if err := credit.Settle(ctx, userID, "translate_sentence", 40); err != nil {
+	if err := credit.NewLedger(sqlitex.DB).Settle(ctx, userID, "translate_sentence", 40); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 	if err := repo.AddLookupEvent(ctx, sqlitex.LookupEvent{UserID: userID, At: time.Now().UnixMilli(), Outcome: "allowed"}); err != nil {

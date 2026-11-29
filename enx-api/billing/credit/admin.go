@@ -32,7 +32,7 @@ var ErrAdminGrantExceedsLimit = errors.New("credit: admin grant exceeds MaxAdmin
 // GrantAdmin adds amount to userID's top-up pool (never expires) on an
 // admin's behalf; note records the admin's reason and is required. amount
 // may be at most MaxAdminGrantAmount.
-func GrantAdmin(ctx context.Context, userID string, amount int64, note string) error {
+func (l *Ledger) GrantAdmin(ctx context.Context, userID string, amount int64, note string) error {
 	if amount <= 0 {
 		return fmt.Errorf("credit: GrantAdmin amount must be positive, got %d", amount)
 	}
@@ -42,26 +42,26 @@ func GrantAdmin(ctx context.Context, userID string, amount int64, note string) e
 	if note == "" {
 		return fmt.Errorf("credit: GrantAdmin requires a reason")
 	}
-	return adjustTopup(ctx, userID, amount, TypeGrantAdmin, note)
+	return l.adjustTopup(ctx, userID, amount, TypeGrantAdmin, note)
 }
 
 // DeductAdmin takes amount from userID's top-up pool on an admin's behalf,
 // e.g. to correct a mistaken grant. Like Settle it may leave the pool
 // negative, which turns AI off until the user tops up again.
-func DeductAdmin(ctx context.Context, userID string, amount int64, note string) error {
+func (l *Ledger) DeductAdmin(ctx context.Context, userID string, amount int64, note string) error {
 	if amount <= 0 {
 		return fmt.Errorf("credit: DeductAdmin amount must be positive, got %d", amount)
 	}
 	if note == "" {
 		return fmt.Errorf("credit: DeductAdmin requires a reason")
 	}
-	return adjustTopup(ctx, userID, -amount, TypeDeductAdmin, note)
+	return l.adjustTopup(ctx, userID, -amount, TypeDeductAdmin, note)
 }
 
 // adjustTopup adds delta (negative to deduct) to the top-up pool and writes
 // the ledger row in the same transaction.
-func adjustTopup(ctx context.Context, userID string, delta int64, txnType, note string) error {
-	return sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+func (l *Ledger) adjustTopup(ctx context.Context, userID string, delta int64, txnType, note string) error {
+	return l.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := checkGrantTarget(tx, userID); err != nil {
 			return err
 		}

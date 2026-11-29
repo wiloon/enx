@@ -126,7 +126,7 @@ func TestGrantCredits_RepeatedGrantsEachLand(t *testing.T) {
 	adminRequest(t, grantPath, `{"email":"grantee2@example.com","amount":100,"reason":"r"}`)
 	adminRequest(t, grantPath, `{"email":"grantee2@example.com","amount":100,"reason":"r"}`)
 
-	bal, err := credit.Balance(context.Background(), u.Id)
+	bal, err := credit.NewLedger(sqlitex.DB).Balance(context.Background(), u.Id)
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestGrantCredits_ExactlyTheLimitSucceeds(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
 	}
-	if bal, err := credit.Balance(context.Background(), u.Id); err != nil || bal != 10000 {
+	if bal, err := credit.NewLedger(sqlitex.DB).Balance(context.Background(), u.Id); err != nil || bal != 10000 {
 		t.Fatalf("Balance = %d, %v; want 10000", bal, err)
 	}
 }
@@ -210,7 +210,7 @@ func TestDeductCredits_IsNotCappedAtTheGrantLimit(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body=%s", w.Code, w.Body.String())
 	}
-	if bal, err := credit.Balance(context.Background(), u.Id); err != nil || bal != -95000000 {
+	if bal, err := credit.NewLedger(sqlitex.DB).Balance(context.Background(), u.Id); err != nil || bal != -95000000 {
 		t.Fatalf("Balance = %d, %v; want -95000000", bal, err)
 	}
 }
@@ -290,7 +290,7 @@ func TestAdminCredits_UserIDTargetsThatRowWhenEmailsCollide(t *testing.T) {
 	if rows := ledgerRows(t, "admin-byid-other"); len(rows) != 0 {
 		t.Fatalf("the other row got ledger rows %+v", rows)
 	}
-	if bal, err := credit.Balance(context.Background(), target.Id); err != nil || bal != 20 {
+	if bal, err := credit.NewLedger(sqlitex.DB).Balance(context.Background(), target.Id); err != nil || bal != 20 {
 		t.Fatalf("balance = %d, %v; want 20", bal, err)
 	}
 }

@@ -16,7 +16,7 @@ func TestMountedDurableRefundAfterConsumptionAppliesCumulativeTopupClawbackOnce(
 	r := newRig(t, "topup-only.sql")
 	r.start(t)
 	eventually(t, "endpoint discovery", func() bool { return r.a.identity.Endpoint().AccountID != "" })
-	if err := credit.Settle(context.Background(), "u_topup", "word", 54); err != nil {
+	if err := credit.NewLedger(sqlitex.DB).Settle(context.Background(), "u_topup", "word", 54); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -31,7 +31,7 @@ func TestMountedDurableRefundAfterConsumptionAppliesCumulativeTopupClawbackOnce(
 		}
 		r.tickers.tick(testPoll)
 		eventually(t, "refund processed", func() bool { status, _ := eventStatus(t, tc.id); return status == "processed" })
-		balance, err := credit.Balance(context.Background(), "u_topup")
+		balance, err := credit.NewLedger(sqlitex.DB).Balance(context.Background(), "u_topup")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -75,7 +75,7 @@ func TestMountedDurableSubscriptionRefundClawsBackItsPoolAndCancelsOnce(t *testi
 		r.tickers.tick(testPoll)
 		eventually(t, "subscription refund processed", func() bool { status, _ := eventStatus(t, "evt_subscription_refund"); return status == "processed" })
 	}
-	balance, err := credit.Balance(context.Background(), "u_subscribed")
+	balance, err := credit.NewLedger(sqlitex.DB).Balance(context.Background(), "u_subscribed")
 	if err != nil {
 		t.Fatal(err)
 	}

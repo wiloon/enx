@@ -46,13 +46,13 @@ type ReferralBonus struct {
 // all in one transaction. Once per account: the ledger row's idempotency key
 // is "referral-bonus:<userID>", so a replay changes nothing. It returns the
 // trial's expiry after the call.
-func GrantReferralBonus(ctx context.Context, userID string, b ReferralBonus) (trialExpiresAt time.Time, err error) {
+func (l *Ledger) GrantReferralBonus(ctx context.Context, userID string, b ReferralBonus) (trialExpiresAt time.Time, err error) {
 	if b.Amount <= 0 {
 		return time.Time{}, fmt.Errorf("credit: GrantReferralBonus amount must be positive, got %d", b.Amount)
 	}
 	key := "referral-bonus:" + userID
 
-	err = sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = l.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		at := now()
 		already, err := eventAlreadyProcessed(tx, key)
 		if err != nil {
@@ -127,7 +127,7 @@ func GrantReferralBonus(ctx context.Context, userID string, b ReferralBonus) (tr
 // referrer. A referrer with no users row gets ErrNoUser and nothing is
 // written; the check runs inside the transaction so that it serializes with
 // the account's deletion.
-func GrantReferralReward(ctx context.Context, referrerID string, amount int64, key string) error {
+func (l *Ledger) GrantReferralReward(ctx context.Context, referrerID string, amount int64, key string) error {
 	if key == "" {
 		return fmt.Errorf("credit: GrantReferralReward requires a non-empty key")
 	}
@@ -135,7 +135,7 @@ func GrantReferralReward(ctx context.Context, referrerID string, amount int64, k
 		return fmt.Errorf("credit: GrantReferralReward amount must be positive, got %d", amount)
 	}
 
-	return sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return l.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		already, err := eventAlreadyProcessed(tx, key)
 		if err != nil || already {
 			return err
@@ -178,6 +178,6 @@ func GrantReferralReward(ctx context.Context, referrerID string, amount int64, k
 }
 
 // RewardGranted reports whether the ledger has processed key.
-func RewardGranted(ctx context.Context, key string) (bool, error) {
-	return eventAlreadyProcessed(sqlitex.DB.WithContext(ctx), key)
+func (l *Ledger) RewardGranted(ctx context.Context, key string) (bool, error) {
+	return eventAlreadyProcessed(l.db.WithContext(ctx), key)
 }

@@ -2,6 +2,7 @@ package billing
 
 import (
 	"enx-api/billing/checkout"
+	"enx-api/billing/credit"
 	billingstripe "enx-api/billing/stripe"
 	"enx-api/config"
 	"enx-api/repo"
@@ -34,5 +35,5 @@ func seedSubscription(t *testing.T, userID, customerID, subscriptionID, status s
 }
 
 func newTestBillingHandler(sc *stripeSDK.Client, frontend string, stripe config.Stripe, _ WebhookObserver) *Handler {
-	return NewHandler(sc, frontend, stripe.Price, repo.BillingSubscriptions{}, checkout.New(repo.PortalSessionOwners{}, billingstripe.NewPortalClient(sc, "", "", nil)), config.Default().Credits.LowBalanceThreshold)
+	return NewHandler(sc, frontend, stripe.Price, credit.NewLedger(sqlitex.DB), repo.BillingSubscriptions{}, checkout.New(repo.PortalSessionOwners{}, billingstripe.NewPortalClient(sc, "", "", nil)), config.Default().Credits.LowBalanceThreshold)
 }

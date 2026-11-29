@@ -137,6 +137,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// hides AI-made definitions from users who can't use AI, and for the
 	// preferences, whose editability follows the same rule.
 	readers := newBillingReaders(db)
+	ledger := credit.NewLedger(db)
 	quotaTiers := readers.quotaTiers
 	entitlements := readers.entitlements
 
@@ -205,6 +206,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 			dictionaryService.EnableAI(
 				adapters.AIDefiner{Definer: definer},
 				adapters.TokenBilling{
+					Ledger:  ledger,
 					Pricing: tokenPricing(cfg.Stripe.Costs.DefineWord),
 					Feature: dictionary.AIFeature,
 				},
@@ -235,7 +237,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 
 	sentenceHandler := aitranslate.NewHandler(
 		sentenceTranslator,
-		aitranslate.DefaultTokenLedger,
+		ledger,
 		tokenPricing(cfg.Stripe.Costs.Translate),
 	).WithTrialGate(trialGate).WithExplanationLanguages(explanationLanguages)
 
@@ -255,15 +257,15 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	}
 	rephraseHandler := aitranslate.NewRephraseHandler(
 		rephraser,
-		aitranslate.DefaultTokenLedger,
+		ledger,
 		tokenPricing(cfg.Stripe.Costs.Rephrase),
 	).WithTrialGate(trialGate)
 
 	// Invite links (ADR-051): the webhook reports each payment, the claim
 	// and summary endpoints sit behind clerkAuth, the offer is public.
-	referrals := NewReferralService(cfg, stripeClient, m)
+	referrals := NewReferralService(cfg, ledger, stripeClient, m)
 	referralHandler := handlers.NewReferralHandler(referrals, cfg.App.FrontendBaseURL)
-	billingHandler := billing.NewHandler(stripeClient, cfg.App.FrontendBaseURL, cfg.Stripe.Price, repo.BillingSubscriptions{}, checkout.New(repo.PortalSessionOwners{}, billingstripe.NewPortalClient(stripeClient, "", "", nil)), cfg.Credits.LowBalanceThreshold)
+	billingHandler := billing.NewHandler(stripeClient, cfg.App.FrontendBaseURL, cfg.Stripe.Price, ledger, repo.BillingSubscriptions{}, checkout.New(repo.PortalSessionOwners{}, billingstripe.NewPortalClient(stripeClient, "", "", nil)), cfg.Credits.LowBalanceThreshold)
 
 	// Authenticated APIs (Clerk session JWT). enx-chrome and enx-ui call only
 	// these /api routes; nothing is registered twice at the root.
@@ -501,7 +503,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 
 // NewReferralService builds the invite-link service (ADR-051). sc may be nil
 // (billing off): claims still work, rewards then stay pending.
-func NewReferralService(cfg *config.Config, sc *stripeSDK.Client, m *metrics.Metrics) *referral.Service {
+func NewReferralService(cfg *config.Config, ledger *credit.Ledger, sc *stripeSDK.Client, m *metrics.Metrics) *referral.Service {
 	var payments referral.PaymentChecker
 	if sc != nil {
 		payments = refadapters.Stripe{Client: sc}
@@ -511,7 +513,7 @@ func NewReferralService(cfg *config.Config, sc *stripeSDK.Client, m *metrics.Met
 	// Decision 3), judged by the trial grant record.
 	trials := repo.TrialGrants{Hash: account.NewEmailHMAC(cfg.Account.EmailHMACKey.Reveal()).Of}
 	return referral.NewService(repo.ReferralCodes{}, repo.Referrals{}, repo.ReferralAccounts{Trials: trials},
-		refadapters.Ledger{EmailHMAC: trials.EmailHMACOf}, payments, time.Now, policy).WithObserver(m)
+		refadapters.Ledger{Credit: ledger, EmailHMAC: trials.EmailHMACOf}, payments, time.Now, policy).WithObserver(m)
 }
 
 func newReferralPolicy(cfg *config.Config) referral.FixedPolicy {
