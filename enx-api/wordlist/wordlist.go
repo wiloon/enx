@@ -104,6 +104,7 @@ type Entry struct {
 	Known           bool
 	FirstLookedUpAt time.Time
 	LastLookedUpAt  time.Time
+	Sense           *Sense // set only by explainInEnglish
 }
 
 // Page is a slice of the list plus the size of the whole filtered list.

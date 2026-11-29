@@ -321,8 +321,9 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// The user's word list: every word they looked up in an article,
 	// including the ones marked known. Not on the metered path; removing a
 	// word puts it back to never looked up.
-	apiGroup.GET("/me/words", wordlist.ListHandler)
-	apiGroup.DELETE("/me/words/:english", wordlist.RemoveHandler)
+	wordListHandler := wordlist.NewHandler(explanationLanguages, dictionaryService)
+	apiGroup.GET("/me/words", wordListHandler.List)
+	apiGroup.DELETE("/me/words/:english", wordListHandler.Remove)
 	// Mark Known (#133): idempotent, so the extension can retry it.
 	// Lookups and Know it are also review signals (ADR-097).
 	reviews := review.NewService(reviewadapters.NewStore(db), time.Now)
