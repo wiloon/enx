@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"enx-api/platform/clerktest"
-	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -30,11 +29,13 @@ func TestE2E_SavedPageIsStored(t *testing.T) {
 		t.Fatalf("save: %d %v", code, saved)
 	}
 
-	var row sqlitex.SavedPage
-	if err := db.First(&row, "id = ?", page["id"]).Error; err != nil {
-		t.Fatal(err)
+	code, listed := doJSON(t, http.MethodGet, ts.URL+"/api/saved-pages", token)
+	pages, _ := listed["pages"].([]any)
+	if code != http.StatusOK || listed["success"] != true || len(pages) != 1 {
+		t.Fatalf("list: %d %v", code, listed)
 	}
-	if row.URL != "https://example.com/article" || row.Title != "Article" {
-		t.Fatalf("stored %+v", row)
+	got, _ := pages[0].(map[string]any)
+	if got["id"] != page["id"] || got["url"] != "https://example.com/article" || got["title"] != "Article" {
+		t.Fatalf("listed %+v, want id=%v url=https://example.com/article title=Article", got, page["id"])
 	}
 }

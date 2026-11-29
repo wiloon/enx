@@ -94,9 +94,9 @@ func TestUsersOnlySeeTheirOwnSavedPages(t *testing.T) {
 			t.Fatalf("List(%s): got %d pages err=%v, want exactly 1", user, len(pages), err)
 		}
 	}
-	carol, _ := store.List(ctx, "u-carol-"+t.Name())
-	if len(carol) != 0 {
-		t.Fatalf("a user who saved nothing sees %d pages", len(carol))
+	carol, err := store.List(ctx, "u-carol-"+t.Name())
+	if err != nil || len(carol) != 0 {
+		t.Fatalf("a user who saved nothing sees %d pages err=%v", len(carol), err)
 	}
 }
 
@@ -214,11 +214,11 @@ func TestDeleteAllRemovesOnlyThatUsersPages(t *testing.T) {
 	if err != nil || deleted != 3 {
 		t.Fatalf("DeleteAll: deleted=%d err=%v, want 3", deleted, err)
 	}
-	if pages, _ := store.List(ctx, alice); len(pages) != 0 {
-		t.Fatalf("alice still has %d pages", len(pages))
+	if pages, err := store.List(ctx, alice); err != nil || len(pages) != 0 {
+		t.Fatalf("alice still has %d pages err=%v", len(pages), err)
 	}
-	if pages, _ := store.List(ctx, bob); len(pages) != 1 {
-		t.Fatalf("bob has %d pages, want 1 (untouched)", len(pages))
+	if pages, err := store.List(ctx, bob); err != nil || len(pages) != 1 {
+		t.Fatalf("bob has %d pages err=%v, want 1 (untouched)", len(pages), err)
 	}
 }
 
@@ -335,8 +335,8 @@ func TestSavingSomethingThatIsNotAWebPageIsRejected(t *testing.T) {
 			t.Errorf("Save(%q): created=%v err=%v, want errInvalidURL", raw, created, err)
 		}
 	}
-	if pages, _ := store.List(ctx, user); len(pages) != 0 {
-		t.Fatalf("a rejected URL was stored: %+v", pages)
+	if pages, err := store.List(ctx, user); err != nil || len(pages) != 0 {
+		t.Fatalf("a rejected URL was stored: %+v err=%v", pages, err)
 	}
 }
 

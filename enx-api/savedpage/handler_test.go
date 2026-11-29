@@ -110,7 +110,9 @@ func TestListHandlerReturnsOnlyTheCallersPagesNewestFirst(t *testing.T) {
 		}
 		time.Sleep(2 * time.Millisecond) // created_at has millisecond resolution
 	}
-	request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", store.SaveHandler, bob, `{"url":"https://example.com/bobs","title":"t"}`)
+	if w := request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", store.SaveHandler, bob, `{"url":"https://example.com/bobs","title":"t"}`); w.Code != http.StatusCreated {
+		t.Fatalf("bob seed: status %d body=%s", w.Code, w.Body.String())
+	}
 
 	w := request(t, http.MethodGet, "/api/saved-pages", "/api/saved-pages", store.ListHandler, alice, "")
 	if w.Code != http.StatusOK {
@@ -212,14 +214,18 @@ func TestDeleteHandlerRemovesOnlyTheCallersPage(t *testing.T) {
 		t.Fatalf("own page: status %d body=%s, want 200", w.Code, w.Body.String())
 	}
 	w := request(t, http.MethodGet, "/api/saved-pages", "/api/saved-pages", store.ListHandler, alice, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("list after delete: status %d body=%s", w.Code, w.Body.String())
+	}
 	var resp struct {
-		Pages []pageJSON `json:"pages"`
+		Success bool       `json:"success"`
+		Pages   []pageJSON `json:"pages"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if len(resp.Pages) != 0 {
-		t.Fatalf("page still listed after delete: %+v", resp.Pages)
+	if !resp.Success || resp.Pages == nil || len(resp.Pages) != 0 {
+		t.Fatalf("page still listed after delete: %+v", resp)
 	}
 }
 

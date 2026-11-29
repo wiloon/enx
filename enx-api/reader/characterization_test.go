@@ -76,6 +76,19 @@ func failOn(t *testing.T, db *gorm.DB, operation string) {
 		" ON reader_documents BEGIN SELECT RAISE(ABORT, 'forced failure'); END")
 }
 
+// trackCreates returns a function that reports how many GORM Create calls ran
+// since tracking started. Used to prove eviction query errors abort before INSERT.
+func trackCreates(t *testing.T, db *gorm.DB) func() int {
+	t.Helper()
+	n := 0
+	name := "track_creates_" + t.Name()
+	if err := db.Callback().Create().Before("gorm:create").Register(name, func(*gorm.DB) { n++ }); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Callback().Create().Remove(name) })
+	return func() int { return n }
+}
+
 func storedRows(t *testing.T, db *gorm.DB) []sqlitex.ReaderDocument {
 	t.Helper()
 	var rows []sqlitex.ReaderDocument
@@ -147,6 +160,9 @@ func TestCreateHandlerResponses(t *testing.T) {
 	if len(rows) != 1 || rows[0].ID != created["id"] || rows[0].UserID != owner || rows[0].Content != "text" {
 		t.Fatalf("response %v, rows %+v", created, rows)
 	}
+
+	failOn(t, db, "INSERT")
+	wantFailure(t, post(`{"content":"more"}`), http.StatusBadRequest, "constraint failed: forced failure (1811)")
 }
 
 func TestListHandlerResponses(t *testing.T) {
@@ -271,9 +287,13 @@ func TestStoreFailuresAreReturned(t *testing.T) {
 	ctx := context.Background()
 	t.Run("counting at the cap", func(t *testing.T) {
 		db, s := openSubject(t)
+		creates := trackCreates(t, db)
 		dropDocuments(t, db)
 		if doc, err := s.create(ctx, owner, "text", time.Now()); err == nil || doc != nil {
 			t.Fatalf("got %v, %v", doc, err)
+		}
+		if n := creates(); n != 0 {
+			t.Fatalf("INSERT attempted %d times; count error must abort before Create", n)
 		}
 	})
 	t.Run("inserting", func(t *testing.T) {
@@ -289,9 +309,13 @@ func TestStoreFailuresAreReturned(t *testing.T) {
 	t.Run("finding the oldest", func(t *testing.T) {
 		db, s := openSubject(t)
 		fillToCap(t, s)
+		creates := trackCreates(t, db)
 		exec(t, db, "ALTER TABLE reader_documents RENAME COLUMN created_at TO renamed")
 		if doc, err := s.create(ctx, owner, "text", time.Now()); err == nil || doc != nil {
 			t.Fatalf("got %v, %v", doc, err)
+		}
+		if n := creates(); n != 0 {
+			t.Fatalf("INSERT attempted %d times; oldest-row query error must abort before Create", n)
 		}
 	})
 	t.Run("evicting the oldest", func(t *testing.T) {
