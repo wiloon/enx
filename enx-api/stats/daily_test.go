@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"enx-api/config"
 	"enx-api/utils/sqlitex"
 )
@@ -14,9 +16,16 @@ import (
 func TestMain(m *testing.M) {
 	dbPath := filepath.Join(os.TempDir(), "enx-stats-test.db")
 	_ = os.Remove(dbPath)
-	sqlitex.Init(dbPath)
+	testDB = sqlitex.Init(dbPath)
+	readingStats = NewReadingStats(testDB)
 	os.Exit(m.Run())
 }
+
+// testDB is the package's test database; readingStats reads and writes it.
+var (
+	testDB       *gorm.DB
+	readingStats ReadingStats
+)
 
 var now = time.Date(2026, 9, 16, 12, 0, 0, 0, time.UTC)
 
@@ -29,7 +38,7 @@ func report(id, date string, d Delta) Report {
 
 func mustIngest(t *testing.T, userID string, r Report) bool {
 	t.Helper()
-	applied, err := Ingest(context.Background(), userID, r, now, limits.MaxWordsPerReport)
+	applied, err := readingStats.Ingest(context.Background(), userID, r, now, limits.MaxWordsPerReport)
 	if err != nil {
 		t.Fatalf("Ingest(%s): %v", r.ClientEventID, err)
 	}
@@ -38,7 +47,7 @@ func mustIngest(t *testing.T, userID string, r Report) bool {
 
 func day(t *testing.T, userID, date string) Totals {
 	t.Helper()
-	totals, err := sumRange(context.Background(), userID, date, date)
+	totals, err := readingStats.sumRange(context.Background(), userID, date, date)
 	if err != nil {
 		t.Fatalf("sumRange: %v", err)
 	}
@@ -74,20 +83,20 @@ func TestIngestIsIdempotentPerClientEventID(t *testing.T) {
 func TestIngestRejectsImplausibleLocalDate(t *testing.T) {
 	user := "u-" + t.Name()
 	for _, date := range []string{"2026-09-20", "2026-09-01", "not-a-date", ""} {
-		if _, err := Ingest(context.Background(), user, report("x"+date, date, Delta{WordsRead: 1}), now, limits.MaxWordsPerReport); err == nil {
+		if _, err := readingStats.Ingest(context.Background(), user, report("x"+date, date, Delta{WordsRead: 1}), now, limits.MaxWordsPerReport); err == nil {
 			t.Fatalf("date %q should have been rejected", date)
 		}
 	}
 	// One day either side of the UTC date is a real timezone, not a forgery.
 	for _, date := range []string{"2026-09-15", "2026-09-17"} {
-		if _, err := Ingest(context.Background(), user, report("ok"+date, date, Delta{WordsRead: 1}), now, limits.MaxWordsPerReport); err != nil {
+		if _, err := readingStats.Ingest(context.Background(), user, report("ok"+date, date, Delta{WordsRead: 1}), now, limits.MaxWordsPerReport); err != nil {
 			t.Fatalf("date %q should have been accepted: %v", date, err)
 		}
 	}
 }
 
 func TestIngestRequiresEventID(t *testing.T) {
-	if _, err := Ingest(context.Background(), "u", report("", "2026-09-16", Delta{WordsRead: 1}), now, limits.MaxWordsPerReport); err != ErrMissingEventID {
+	if _, err := readingStats.Ingest(context.Background(), "u", report("", "2026-09-16", Delta{WordsRead: 1}), now, limits.MaxWordsPerReport); err != ErrMissingEventID {
 		t.Fatalf("want ErrMissingEventID, got %v", err)
 	}
 }
@@ -95,7 +104,7 @@ func TestIngestRequiresEventID(t *testing.T) {
 func TestIngestClampsAndDropsNegatives(t *testing.T) {
 	user := "u-" + t.Name()
 	const wordCap = 1000
-	if _, err := Ingest(context.Background(), user, report("huge", "2026-09-16", Delta{
+	if _, err := readingStats.Ingest(context.Background(), user, report("huge", "2026-09-16", Delta{
 		WordsRead:   wordCap + 1_000_000,
 		WordLookups: -5,
 	}), now, wordCap); err != nil {
@@ -128,18 +137,18 @@ func TestPurgeIngestLogKeepsRecentRows(t *testing.T) {
 	mustIngest(t, user, report("fresh-"+user, "2026-09-16", Delta{WordsRead: 10}))
 
 	// Nothing to purge yet.
-	if deleted, err := PurgeIngestLog(context.Background(), now, limits.LogTTL()); err != nil || deleted != 0 {
+	if deleted, err := readingStats.PurgeIngestLog(context.Background(), now, limits.LogTTL()); err != nil || deleted != 0 {
 		t.Fatalf("PurgeIngestLog early: deleted=%d err=%v", deleted, err)
 	}
 
 	// Past the TTL the dedup row goes, and a replay is applied again -- that
 	// is the accepted trade: the TTL only has to outlive the retry window.
 	later := now.Add(limits.LogTTL() + time.Hour)
-	if _, err := PurgeIngestLog(context.Background(), later, limits.LogTTL()); err != nil {
+	if _, err := readingStats.PurgeIngestLog(context.Background(), later, limits.LogTTL()); err != nil {
 		t.Fatalf("PurgeIngestLog late: %v", err)
 	}
 	var remaining int64
-	sqlitex.DB.Table("stats_ingest_log").Where("client_event_id = ?", "fresh-"+user).Count(&remaining)
+	testDB.Table("stats_ingest_log").Where("client_event_id = ?", "fresh-"+user).Count(&remaining)
 	if remaining != 0 {
 		t.Fatalf("expired dedup row survived the purge")
 	}

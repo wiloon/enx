@@ -15,7 +15,7 @@ import (
 // first day inside retention counts, in its MAU, a user whose only lookup is
 // about to expire (ADR-059 Decision 4).
 func TestLookupEventJobRollsUpActiveUsersBeforeDeleting(t *testing.T) {
-	sqlitex.Init(filepath.Join(t.TempDir(), "job.db"))
+	db := sqlitex.Init(filepath.Join(t.TempDir(), "job.db"))
 	now := time.Date(2026, 10, 16, 1, 30, 0, 0, time.UTC)
 	const retention = 31 // cutoff 2026-09-15 01:30; first full day 2026-09-16
 	ctx := context.Background()
@@ -29,7 +29,7 @@ func TestLookupEventJobRollsUpActiveUsersBeforeDeleting(t *testing.T) {
 	}
 
 	svc := userstats.NewService(repo.UserStats{}, func() time.Time { return now })
-	runLookupEventJob(ctx, now, retention, svc)
+	runLookupEventJob(ctx, db, now, retention, svc)
 
 	days, err := repo.UserStats{}.ActiveDays(ctx, "2026-09-16", "2026-09-16")
 	if err != nil {

@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-
-	"enx-api/utils/sqlitex"
 )
 
 // Status filters the list by the user's familiarity flag.
@@ -133,16 +131,22 @@ func orderBy(s Sort) string {
 // likeEscaper makes a search term literal inside LIKE ... ESCAPE '\'.
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
+// WordList is the users' word lists in db.
+type WordList struct{ db *gorm.DB }
+
+// NewWordList returns the word lists on db.
+func NewWordList(db *gorm.DB) WordList { return WordList{db: db} }
+
 // List returns one page of userID's word list, most recently looked up first.
 //
 // Definitions are shown for every row the user has, AI-made ones included,
 // as Home's "Recent words" already does: the user only has the row because
 // the definition was shown to them when they looked the word up.
-func List(ctx context.Context, userID string, q Query) (Page, error) {
+func (l WordList) List(ctx context.Context, userID string, q Query) (Page, error) {
 	q = q.normalize()
 
 	filtered := func() *gorm.DB {
-		db := sqlitex.DB.WithContext(ctx).
+		db := l.db.WithContext(ctx).
 			Table("user_dicts AS ud").
 			Joins("JOIN words w ON w.id = ud.word_id").
 			Where("ud.user_id = ? AND w.deleted_at IS NULL", userID)
@@ -203,8 +207,8 @@ var wordTables = []string{"user_dicts", "review_states", "review_logs"}
 // and its review state and logs (ADR-097), in one transaction, so the word is
 // back to never looked up: no lookup count, not known, not underlined, nothing
 // to review. Daily stats already reported for it stay as they were.
-func Remove(ctx context.Context, userID, english string) error {
-	return sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+func (l WordList) Remove(ctx context.Context, userID, english string) error {
+	return l.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, table := range wordTables {
 			err := tx.Exec("DELETE FROM "+table+`
 				WHERE user_id = ?

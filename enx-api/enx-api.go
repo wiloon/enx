@@ -181,14 +181,14 @@ func runStatsIngestLogCleanup(ctx context.Context, db *gorm.DB, ttl time.Duratio
 // anonymous_lookups_daily are history and are never deleted. Every step is
 // safe to rerun.
 func runStatsJobs(ctx context.Context, db *gorm.DB, now time.Time, ingestLogTTL time.Duration, lookupEventRetentionDays int, activeUsers *userstats.Service) {
-	deleted, err := stats.PurgeIngestLog(ctx, now, ingestLogTTL)
+	deleted, err := stats.NewReadingStats(db).PurgeIngestLog(ctx, now, ingestLogTTL)
 	if err != nil {
 		logJobFailure(ctx, "stats: purge ingest log", err)
 	} else if deleted > 0 {
 		logger.Infof("stats: purged %d expired ingest-log row(s)", deleted)
 	}
 
-	runLookupEventJob(ctx, now, lookupEventRetentionDays, activeUsers)
+	runLookupEventJob(ctx, db, now, lookupEventRetentionDays, activeUsers)
 
 	deleted, err = dictadapters.NewQuotaUsage(db).DeleteOutsideRetention(ctx, now, lookupEventRetentionDays)
 	if err != nil {
@@ -210,7 +210,7 @@ func runStatsJobs(ctx context.Context, db *gorm.DB, now time.Time, ingestLogTTL 
 // up into daily_stats.word_lookups and deletes the events past retention.
 // A failed active-users rollup skips the deletion, so no event leaves before
 // it has been counted.
-func runLookupEventJob(ctx context.Context, now time.Time, retentionDays int, activeUsers *userstats.Service) {
+func runLookupEventJob(ctx context.Context, db *gorm.DB, now time.Time, retentionDays int, activeUsers *userstats.Service) {
 	if days, err := activeUsers.Rollup(ctx, retentionDays); err != nil {
 		logJobFailure(ctx, "userstats: active users rollup, lookup events kept", err)
 		return
@@ -218,7 +218,7 @@ func runLookupEventJob(ctx context.Context, now time.Time, retentionDays int, ac
 		logger.Infof("userstats: rolled up active users for %d day(s)", days)
 	}
 
-	deleted, err := stats.RollupLookupEvents(ctx, now, retentionDays)
+	deleted, err := stats.NewReadingStats(db).RollupLookupEvents(ctx, now, retentionDays)
 	if err != nil {
 		logJobFailure(ctx, "stats: lookup event rollup", err)
 	} else if deleted > 0 {

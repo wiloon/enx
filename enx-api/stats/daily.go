@@ -47,6 +47,12 @@ var (
 	ErrMissingEventID = errors.New("stats: missing client event id")
 )
 
+// ReadingStats is the users' own reading statistics (ADR-028) in db.
+type ReadingStats struct{ db *gorm.DB }
+
+// NewReadingStats returns the reading statistics on db.
+func NewReadingStats(db *gorm.DB) ReadingStats { return ReadingStats{db: db} }
+
 // Delta is one session's contribution to a day. Every field is an increment,
 // never an absolute value: the client owns the session watermark and reports
 // only what it has not reported yet (ADR-028 Options C1).
@@ -121,7 +127,7 @@ func ValidateLocalDate(date string, now time.Time) (time.Time, error) {
 // they could commit separately, a crash between them would either lose a
 // session's data permanently (log written, counters not -- the retry would be
 // deduplicated away) or double-count it.
-func Ingest(ctx context.Context, userID string, r Report, now time.Time, maxWordsPerReport int64) (applied bool, err error) {
+func (s ReadingStats) Ingest(ctx context.Context, userID string, r Report, now time.Time, maxWordsPerReport int64) (applied bool, err error) {
 	if userID == "" {
 		return false, errors.New("stats: missing user id")
 	}
@@ -138,7 +144,7 @@ func Ingest(ctx context.Context, userID string, r Report, now time.Time, maxWord
 		return false, nil
 	}
 
-	err = sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		logRow := sqlitex.StatsIngestLog{
 			ClientEventID: r.ClientEventID,
 			UserID:        userID,
@@ -191,9 +197,9 @@ func Ingest(ctx context.Context, userID string, r Report, now time.Time, maxWord
 // PurgeIngestLog deletes deduplication rows older than the TTL and returns
 // how many went. daily_stats itself is never purged -- it is the user's own
 // history and is tiny (one row per day).
-func PurgeIngestLog(ctx context.Context, now time.Time, ttl time.Duration) (int64, error) {
+func (s ReadingStats) PurgeIngestLog(ctx context.Context, now time.Time, ttl time.Duration) (int64, error) {
 	cutoff := now.Add(-ttl).UnixMilli()
-	res := sqlitex.DB.WithContext(ctx).
+	res := s.db.WithContext(ctx).
 		Where("created_at < ?", cutoff).
 		Delete(&sqlitex.StatsIngestLog{})
 	return res.RowsAffected, res.Error
