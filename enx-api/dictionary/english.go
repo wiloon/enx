@@ -85,13 +85,15 @@ func (s *Service) englishDefinition(ctx context.Context, key string) (*EnglishDe
 	return definition, nil
 }
 
-// lemmaNote says how a word relates to lemma, from the tags of every forms
-// row naming it; the first matching rule wins. Past forms carry person and
-// number too ("past singular third-person"), so the third-person singular and
-// plural rules read only the rows not tagged past.
+// lemmaNote says how a word relates to lemma, from the tags of the forms rows
+// naming it; the first matching rule wins. Past forms carry person and number
+// too ("past singular third-person"), so the third-person singular and plural
+// rules read only the rows not tagged past. The third-person singular rule also
+// needs both tags on one row: pooled across rows, "singular" and "third-person"
+// may describe different forms, as for "are".
 func lemmaNote(lemma WiktionaryForm, forms []WiktionaryForm) string {
 	var tags, nonPastTags []string
-	pastTense := false
+	pastTense, thirdPersonSingular := false, false
 	for _, f := range forms {
 		if f.LemmaKey != lemma.LemmaKey {
 			continue
@@ -99,6 +101,7 @@ func lemmaNote(lemma WiktionaryForm, forms []WiktionaryForm) string {
 		tags = append(tags, f.Tags...)
 		if !slices.Contains(f.Tags, "past") {
 			nonPastTags = append(nonPastTags, f.Tags...)
+			thirdPersonSingular = thirdPersonSingular || slices.Contains(f.Tags, "third-person") && slices.Contains(f.Tags, "singular")
 		}
 		pastTense = pastTense || slices.Contains(f.Tags, "past") && !slices.Contains(f.Tags, "participle")
 	}
@@ -113,7 +116,7 @@ func lemmaNote(lemma WiktionaryForm, forms []WiktionaryForm) string {
 		relation = "abbreviation"
 	case has("alt-of", "alternative"):
 		relation = "alternative form"
-	case slices.Contains(nonPastTags, "third-person"):
+	case thirdPersonSingular:
 		relation = "third-person singular"
 	case slices.Contains(nonPastTags, "plural"):
 		relation = "plural"
