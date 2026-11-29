@@ -93,7 +93,7 @@ func main() {
 	m.RegisterUserStats(userStats, time.Now)
 
 	tasks := &backgroundTasks{}
-	tasks.start("reader document cleanup", func() { runReaderDocumentCleanup(appCtx) })
+	tasks.start("reader document cleanup", func() { runReaderDocumentCleanup(appCtx, reader.NewReaderDocuments(application.DB())) })
 	tasks.start("stats and lookup cleanup", func() {
 		runStatsIngestLogCleanup(appCtx, application.DB(), cfg.Stats.Ingest.LogTTL(), cfg.Stats.LookupEvents.RetentionDays, userStats)
 	})
@@ -144,13 +144,14 @@ func serveUntilStopped(cancel context.CancelFunc, grace time.Duration, work *bac
 
 // runReaderDocumentCleanup periodically hard-deletes expired reader
 // documents (ADR-022 Option A1). The 7-day retention is a promise to users,
-// not just an internal detail: read paths (reader.ListDocuments,
-// reader.GetDocument) already filter out expired rows on their own, but
-// this is what actually removes them from disk. Runs once immediately so a
-// restart doesn't leave stale rows sitting for up to an hour, then hourly.
-func runReaderDocumentCleanup(ctx context.Context) {
+// not just an internal detail: read paths
+// (reader.ReaderDocuments.ListDocuments and GetDocument) already filter out
+// expired rows on their own, but this is what actually removes them from disk.
+// Runs once immediately so a restart doesn't leave stale rows sitting for up
+// to an hour, then hourly.
+func runReaderDocumentCleanup(ctx context.Context, documents *reader.ReaderDocuments) {
 	purge := func(ctx context.Context) {
-		deleted, err := reader.PurgeExpired(ctx, time.Now())
+		deleted, err := documents.PurgeExpired(ctx, time.Now())
 		if err != nil {
 			logJobFailure(ctx, "reader: purge expired documents", err)
 			return

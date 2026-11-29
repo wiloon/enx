@@ -20,7 +20,7 @@ type createDocumentRequest struct {
 }
 
 // CreateDocumentHandler handles POST /api/reader/documents.
-func CreateDocumentHandler(c *gin.Context) {
+func (r *ReaderDocuments) CreateDocumentHandler(c *gin.Context) {
 	var req createDocumentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpjson.Fail(c, http.StatusBadRequest, "invalid request body")
@@ -28,7 +28,7 @@ func CreateDocumentHandler(c *gin.Context) {
 	}
 
 	userID := middleware.GetUserIDFromContext(c)
-	doc, err := CreateDocument(c.Request.Context(), userID, req.Content, time.Now())
+	doc, err := r.CreateDocument(c.Request.Context(), userID, req.Content, time.Now())
 	if err != nil {
 		httpjson.Fail(c, http.StatusBadRequest, err.Error())
 		return
@@ -45,9 +45,9 @@ type documentSummaryResponse struct {
 }
 
 // ListDocumentsHandler handles GET /api/reader/documents.
-func ListDocumentsHandler(c *gin.Context) {
+func (r *ReaderDocuments) ListDocumentsHandler(c *gin.Context) {
 	userID := middleware.GetUserIDFromContext(c)
-	docs, err := ListDocuments(c.Request.Context(), userID, time.Now())
+	docs, err := r.ListDocuments(c.Request.Context(), userID, time.Now())
 	if err != nil {
 		httpjson.Fail(c, http.StatusInternalServerError, "failed to list documents")
 		return
@@ -67,9 +67,9 @@ func ListDocumentsHandler(c *gin.Context) {
 }
 
 // GetDocumentHandler handles GET /api/reader/documents/:id.
-func GetDocumentHandler(c *gin.Context) {
+func (r *ReaderDocuments) GetDocumentHandler(c *gin.Context) {
 	userID := middleware.GetUserIDFromContext(c)
-	doc, err := GetDocument(c.Request.Context(), userID, c.Param("id"), time.Now())
+	doc, err := r.GetDocument(c.Request.Context(), userID, c.Param("id"), time.Now())
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		httpjson.Fail(c, http.StatusNotFound, "document not found")
 		return
@@ -90,19 +90,19 @@ func GetDocumentHandler(c *gin.Context) {
 }
 
 // UpdateDocumentHandler handles PUT /api/reader/documents/:id.
-func UpdateDocumentHandler(c *gin.Context) {
+func (r *ReaderDocuments) UpdateDocumentHandler(c *gin.Context) {
 	var req createDocumentRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpjson.Fail(c, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
-	legacyUpdateDocument(c, req.Content)
+	r.legacyUpdateDocument(c, req.Content)
 }
 
-func legacyUpdateDocument(c *gin.Context, content string) {
+func (r *ReaderDocuments) legacyUpdateDocument(c *gin.Context, content string) {
 	userID := middleware.GetUserIDFromContext(c)
-	doc, err := UpdateDocument(c.Request.Context(), userID, c.Param("id"), content, time.Now())
+	doc, err := r.UpdateDocument(c.Request.Context(), userID, c.Param("id"), content, time.Now())
 	if errors.Is(err, saving.ErrVersionConflict) {
 		httpjson.Fail(c, http.StatusConflict, readerConflictMessage)
 		return
@@ -128,9 +128,9 @@ func legacyUpdateDocument(c *gin.Context, content string) {
 }
 
 // DeleteDocumentHandler handles DELETE /api/reader/documents/:id.
-func DeleteDocumentHandler(c *gin.Context) {
+func (r *ReaderDocuments) DeleteDocumentHandler(c *gin.Context) {
 	userID := middleware.GetUserIDFromContext(c)
-	if err := DeleteDocument(c.Request.Context(), userID, c.Param("id")); err != nil {
+	if err := r.DeleteDocument(c.Request.Context(), userID, c.Param("id")); err != nil {
 		httpjson.Fail(c, http.StatusInternalServerError, "failed to delete document")
 		return
 	}
@@ -140,7 +140,7 @@ func DeleteDocumentHandler(c *gin.Context) {
 
 // NewSaveDocumentHandler accepts versioned saves and retains the legacy PUT
 // for old clients that have not yet loaded the versioned Reader.
-func NewSaveDocumentHandler(service *saving.SaveService) gin.HandlerFunc {
+func NewSaveDocumentHandler(documents *ReaderDocuments, service *saving.SaveService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req struct {
 			Content string `json:"content"`
@@ -152,7 +152,7 @@ func NewSaveDocumentHandler(service *saving.SaveService) gin.HandlerFunc {
 		}
 		if req.Version == nil {
 			// An old client may only edit documents that are still unversioned.
-			legacyUpdateDocument(c, req.Content)
+			documents.legacyUpdateDocument(c, req.Content)
 			return
 		}
 		doc, err := service.Save(c.Request.Context(), middleware.GetUserIDFromContext(c), c.Param("id"), req.Content, *req.Version, time.Now())

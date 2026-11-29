@@ -50,7 +50,7 @@ type saveRequest struct {
 //
 // Not on the metered path: it looks up no words, calls no model and touches
 // no credits, so it sits outside ADR-018's single metering seam.
-func SaveHandler(c *gin.Context) {
+func (s *SavedPages) SaveHandler(c *gin.Context) {
 	var req saveRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpjson.Fail(c, http.StatusBadRequest, "invalid request body")
@@ -58,7 +58,7 @@ func SaveHandler(c *gin.Context) {
 	}
 
 	userID := middleware.GetUserIDFromContext(c)
-	page, created, err := Save(c.Request.Context(), userID, Input{ //nolint:staticcheck // S1016: keep the request DTO decoupled from Input
+	page, created, err := s.Save(c.Request.Context(), userID, Input{ //nolint:staticcheck // S1016: keep the request DTO decoupled from Input
 		URL:   req.URL,
 		Title: req.Title,
 	}, time.Now())
@@ -88,9 +88,9 @@ func SaveHandler(c *gin.Context) {
 }
 
 // ListHandler handles GET /api/saved-pages.
-func ListHandler(c *gin.Context) {
+func (s *SavedPages) ListHandler(c *gin.Context) {
 	userID := middleware.GetUserIDFromContext(c)
-	pages, err := List(c.Request.Context(), userID)
+	pages, err := s.List(c.Request.Context(), userID)
 	if err != nil {
 		logger.Errorf("savedpage: list failed for user %s: %v", userID, err)
 		httpjson.Fail(c, http.StatusInternalServerError, "could not load saved pages")
@@ -113,7 +113,7 @@ type updateRequest struct {
 }
 
 // UpdateHandler handles PATCH /api/saved-pages/:id.
-func UpdateHandler(c *gin.Context) {
+func (s *SavedPages) UpdateHandler(c *gin.Context) {
 	var req updateRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpjson.Fail(c, http.StatusBadRequest, "invalid request body")
@@ -125,7 +125,7 @@ func UpdateHandler(c *gin.Context) {
 	}
 
 	userID := middleware.GetUserIDFromContext(c)
-	page, err := Update(c.Request.Context(), userID, c.Param("id"), Patch{URL: req.URL, Title: req.Title}) //nolint:staticcheck // S1016: keep the request DTO decoupled from Patch
+	page, err := s.Update(c.Request.Context(), userID, c.Param("id"), Patch{URL: req.URL, Title: req.Title}) //nolint:staticcheck // S1016: keep the request DTO decoupled from Patch
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrNotFound):
@@ -144,9 +144,9 @@ func UpdateHandler(c *gin.Context) {
 }
 
 // DeleteHandler handles DELETE /api/saved-pages/:id.
-func DeleteHandler(c *gin.Context) {
+func (s *SavedPages) DeleteHandler(c *gin.Context) {
 	userID := middleware.GetUserIDFromContext(c)
-	if err := Delete(c.Request.Context(), userID, c.Param("id")); err != nil {
+	if err := s.Delete(c.Request.Context(), userID, c.Param("id")); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			httpjson.Fail(c, http.StatusNotFound, "saved page not found")
 			return
@@ -159,9 +159,9 @@ func DeleteHandler(c *gin.Context) {
 }
 
 // DeleteAllHandler handles DELETE /api/saved-pages.
-func DeleteAllHandler(c *gin.Context) {
+func (s *SavedPages) DeleteAllHandler(c *gin.Context) {
 	userID := middleware.GetUserIDFromContext(c)
-	deleted, err := DeleteAll(c.Request.Context(), userID)
+	deleted, err := s.DeleteAll(c.Request.Context(), userID)
 	if err != nil {
 		logger.Errorf("savedpage: delete all failed for user %s: %v", userID, err)
 		httpjson.Fail(c, http.StatusInternalServerError, "could not delete your saved pages")
@@ -179,9 +179,9 @@ type exportItem struct {
 // ExportHandler handles GET /api/saved-pages/export: everything the caller
 // has saved, as a downloadable JSON file. Only what the user put in (URL,
 // title) and when -- no internal ids, no user id.
-func ExportHandler(c *gin.Context) {
+func (s *SavedPages) ExportHandler(c *gin.Context) {
 	userID := middleware.GetUserIDFromContext(c)
-	pages, err := List(c.Request.Context(), userID)
+	pages, err := s.List(c.Request.Context(), userID)
 	if err != nil {
 		logger.Errorf("savedpage: export failed for user %s: %v", userID, err)
 		httpjson.Fail(c, http.StatusInternalServerError, "could not export your saved pages")

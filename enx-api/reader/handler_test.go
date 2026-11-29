@@ -43,7 +43,7 @@ func doParamRequest(t *testing.T, method, routePattern, requestPath string, hand
 }
 
 func TestCreateDocumentHandlerCreatesDocument(t *testing.T) {
-	w := doRequest(t, http.MethodPost, "/api/reader/documents", CreateDocumentHandler,
+	w := doRequest(t, http.MethodPost, "/api/reader/documents", documents.CreateDocumentHandler,
 		"u-"+t.Name(), `{"content":"hello world"}`)
 
 	if w.Code != http.StatusCreated {
@@ -72,7 +72,7 @@ func TestCreateDocumentHandlerRejectsContentOverMaxLength(t *testing.T) {
 		t.Fatalf("marshal body: %v", err)
 	}
 
-	w := doRequest(t, http.MethodPost, "/api/reader/documents", CreateDocumentHandler,
+	w := doRequest(t, http.MethodPost, "/api/reader/documents", documents.CreateDocumentHandler,
 		"u-"+t.Name(), string(body))
 
 	if w.Code != http.StatusBadRequest {
@@ -83,12 +83,12 @@ func TestCreateDocumentHandlerRejectsContentOverMaxLength(t *testing.T) {
 func TestListDocumentsHandlerReturnsUsersDocuments(t *testing.T) {
 	userID := "u-" + t.Name()
 
-	create := doRequest(t, http.MethodPost, "/api/reader/documents", CreateDocumentHandler, userID, `{"content":"first"}`)
+	create := doRequest(t, http.MethodPost, "/api/reader/documents", documents.CreateDocumentHandler, userID, `{"content":"first"}`)
 	if create.Code != http.StatusCreated {
 		t.Fatalf("setup create status: got %d, body=%s", create.Code, create.Body.String())
 	}
 
-	w := doRequest(t, http.MethodGet, "/api/reader/documents", ListDocumentsHandler, userID, "")
+	w := doRequest(t, http.MethodGet, "/api/reader/documents", documents.ListDocumentsHandler, userID, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status: got %d want %d, body=%s", w.Code, http.StatusOK, w.Body.String())
 	}
@@ -114,7 +114,7 @@ func TestListDocumentsHandlerReturnsUsersDocuments(t *testing.T) {
 func TestGetDocumentHandlerReturnsFullContent(t *testing.T) {
 	userID := "u-" + t.Name()
 
-	created := doRequest(t, http.MethodPost, "/api/reader/documents", CreateDocumentHandler, userID, `{"content":"full text"}`)
+	created := doRequest(t, http.MethodPost, "/api/reader/documents", documents.CreateDocumentHandler, userID, `{"content":"full text"}`)
 	var createResp struct {
 		ID string `json:"id"`
 	}
@@ -122,7 +122,7 @@ func TestGetDocumentHandlerReturnsFullContent(t *testing.T) {
 		t.Fatalf("unmarshal create response: %v", err)
 	}
 
-	w := doParamRequest(t, http.MethodGet, "/api/reader/documents/:id", "/api/reader/documents/"+createResp.ID, GetDocumentHandler, userID, "")
+	w := doParamRequest(t, http.MethodGet, "/api/reader/documents/:id", "/api/reader/documents/"+createResp.ID, documents.GetDocumentHandler, userID, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status: got %d want %d, body=%s", w.Code, http.StatusOK, w.Body.String())
 	}
@@ -142,7 +142,7 @@ func TestGetDocumentHandlerReturnsFullContent(t *testing.T) {
 
 func TestGetDocumentHandlerReturns404WhenNotFound(t *testing.T) {
 	w := doParamRequest(t, http.MethodGet, "/api/reader/documents/:id", "/api/reader/documents/does-not-exist",
-		GetDocumentHandler, "u-"+t.Name(), "")
+		documents.GetDocumentHandler, "u-"+t.Name(), "")
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("status: got %d want %d, body=%s", w.Code, http.StatusNotFound, w.Body.String())
 	}
@@ -151,7 +151,7 @@ func TestGetDocumentHandlerReturns404WhenNotFound(t *testing.T) {
 func TestUpdateDocumentHandlerReplacesContent(t *testing.T) {
 	userID := "u-" + t.Name()
 
-	created := doRequest(t, http.MethodPost, "/api/reader/documents", CreateDocumentHandler, userID, `{"content":"original"}`)
+	created := doRequest(t, http.MethodPost, "/api/reader/documents", documents.CreateDocumentHandler, userID, `{"content":"original"}`)
 	var createResp struct {
 		ID string `json:"id"`
 	}
@@ -160,7 +160,7 @@ func TestUpdateDocumentHandlerReplacesContent(t *testing.T) {
 	}
 
 	w := doParamRequest(t, http.MethodPut, "/api/reader/documents/:id", "/api/reader/documents/"+createResp.ID,
-		UpdateDocumentHandler, userID, `{"content":"revised"}`)
+		documents.UpdateDocumentHandler, userID, `{"content":"revised"}`)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status: got %d want %d, body=%s", w.Code, http.StatusOK, w.Body.String())
 	}
@@ -178,7 +178,7 @@ func TestUpdateDocumentHandlerReplacesContent(t *testing.T) {
 	}
 
 	get := doParamRequest(t, http.MethodGet, "/api/reader/documents/:id", "/api/reader/documents/"+createResp.ID,
-		GetDocumentHandler, userID, "")
+		documents.GetDocumentHandler, userID, "")
 	var getResp struct {
 		Content string `json:"content"`
 	}
@@ -192,7 +192,7 @@ func TestUpdateDocumentHandlerReplacesContent(t *testing.T) {
 
 func TestUpdateDocumentHandlerReturns404WhenNotFound(t *testing.T) {
 	w := doParamRequest(t, http.MethodPut, "/api/reader/documents/:id", "/api/reader/documents/does-not-exist",
-		UpdateDocumentHandler, "u-"+t.Name(), `{"content":"revised"}`)
+		documents.UpdateDocumentHandler, "u-"+t.Name(), `{"content":"revised"}`)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("status: got %d want %d, body=%s", w.Code, http.StatusNotFound, w.Body.String())
 	}
@@ -201,7 +201,7 @@ func TestUpdateDocumentHandlerReturns404WhenNotFound(t *testing.T) {
 func TestUpdateDocumentHandlerRejectsContentOverMaxLength(t *testing.T) {
 	userID := "u-" + t.Name()
 
-	created := doRequest(t, http.MethodPost, "/api/reader/documents", CreateDocumentHandler, userID, `{"content":"original"}`)
+	created := doRequest(t, http.MethodPost, "/api/reader/documents", documents.CreateDocumentHandler, userID, `{"content":"original"}`)
 	var createResp struct {
 		ID string `json:"id"`
 	}
@@ -219,7 +219,7 @@ func TestUpdateDocumentHandlerRejectsContentOverMaxLength(t *testing.T) {
 	}
 
 	w := doParamRequest(t, http.MethodPut, "/api/reader/documents/:id", "/api/reader/documents/"+createResp.ID,
-		UpdateDocumentHandler, userID, string(body))
+		documents.UpdateDocumentHandler, userID, string(body))
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status: got %d want %d, body=%s", w.Code, http.StatusBadRequest, w.Body.String())
 	}
@@ -228,7 +228,7 @@ func TestUpdateDocumentHandlerRejectsContentOverMaxLength(t *testing.T) {
 func TestDeleteDocumentHandlerRemovesDocument(t *testing.T) {
 	userID := "u-" + t.Name()
 
-	created := doRequest(t, http.MethodPost, "/api/reader/documents", CreateDocumentHandler, userID, `{"content":"to delete"}`)
+	created := doRequest(t, http.MethodPost, "/api/reader/documents", documents.CreateDocumentHandler, userID, `{"content":"to delete"}`)
 	var createResp struct {
 		ID string `json:"id"`
 	}
@@ -237,13 +237,13 @@ func TestDeleteDocumentHandlerRemovesDocument(t *testing.T) {
 	}
 
 	del := doParamRequest(t, http.MethodDelete, "/api/reader/documents/:id", "/api/reader/documents/"+createResp.ID,
-		DeleteDocumentHandler, userID, "")
+		documents.DeleteDocumentHandler, userID, "")
 	if del.Code != http.StatusOK {
 		t.Fatalf("delete status: got %d want %d, body=%s", del.Code, http.StatusOK, del.Body.String())
 	}
 
 	get := doParamRequest(t, http.MethodGet, "/api/reader/documents/:id", "/api/reader/documents/"+createResp.ID,
-		GetDocumentHandler, userID, "")
+		documents.GetDocumentHandler, userID, "")
 	if get.Code != http.StatusNotFound {
 		t.Fatalf("get-after-delete status: got %d want %d (document should be gone)", get.Code, http.StatusNotFound)
 	}

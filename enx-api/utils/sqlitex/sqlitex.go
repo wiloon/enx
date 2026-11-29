@@ -289,7 +289,7 @@ func initDatabase(dbPath, level string) error {
 	// One-time data migration: reader_documents rows created before the
 	// updated_at column existed land on its `default:0` (see ReaderDocument)
 	// -- backfill them to created_at so they sort correctly in
-	// reader.ListDocuments (ORDER BY updated_at DESC) instead of all
+	// reader.ReaderDocuments.ListDocuments (ORDER BY updated_at DESC) instead of all
 	// bunching at the bottom.
 	if result := DB.Exec("UPDATE reader_documents SET updated_at = created_at WHERE updated_at = 0"); result.Error != nil {
 		zapLog.Errorf("failed to backfill reader_documents.updated_at: %v", result.Error)

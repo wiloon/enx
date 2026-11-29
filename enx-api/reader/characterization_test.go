@@ -36,18 +36,19 @@ type subject struct {
 }
 
 func newSubject(db *gorm.DB) subject {
+	d := reader.NewReaderDocuments(db)
 	return subject{
-		create: reader.CreateDocument,
-		list:   reader.ListDocuments,
-		update: reader.UpdateDocument,
-		purge:  reader.PurgeExpired,
+		create: d.CreateDocument,
+		list:   d.ListDocuments,
+		update: d.UpdateDocument,
+		purge:  d.PurgeExpired,
 
-		createHandler: reader.CreateDocumentHandler,
-		listHandler:   reader.ListDocumentsHandler,
-		getHandler:    reader.GetDocumentHandler,
-		updateHandler: reader.UpdateDocumentHandler,
-		deleteHandler: reader.DeleteDocumentHandler,
-		saveHandler:   reader.NewSaveDocumentHandler(saving.NewSaveService(repo.ReaderDocuments{DB: db})),
+		createHandler: d.CreateDocumentHandler,
+		listHandler:   d.ListDocumentsHandler,
+		getHandler:    d.GetDocumentHandler,
+		updateHandler: d.UpdateDocumentHandler,
+		deleteHandler: d.DeleteDocumentHandler,
+		saveHandler:   reader.NewSaveDocumentHandler(d, saving.NewSaveService(repo.ReaderDocuments{DB: db})),
 	}
 }
 

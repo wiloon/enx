@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"enx-api/utils/sqlitex"
 )
@@ -58,14 +59,24 @@ func pageFromRow(row sqlitex.SavedPage) Page {
 	}
 }
 
+// SavedPages stores and serves users' saved pages in the application database.
+type SavedPages struct {
+	db *gorm.DB
+}
+
+// NewSavedPages returns the saved pages held in db.
+func NewSavedPages(db *gorm.DB) *SavedPages {
+	return &SavedPages{db: db}
+}
+
 // Save stores in for userID.
-func Save(ctx context.Context, userID string, in Input, now time.Time) (page Page, created bool, err error) {
+func (s *SavedPages) Save(ctx context.Context, userID string, in Input, now time.Time) (page Page, created bool, err error) {
 	pageURL, host, err := forSave(in.URL)
 	if err != nil {
 		return Page{}, false, err
 	}
 	var existing sqlitex.SavedPage
-	res := sqlitex.DB.WithContext(ctx).
+	res := s.db.WithContext(ctx).
 		Where("user_id = ? AND url = ?", userID, pageURL).
 		Limit(1).Find(&existing)
 	if res.Error != nil {
@@ -76,7 +87,7 @@ func Save(ctx context.Context, userID string, in Input, now time.Time) (page Pag
 	}
 
 	var count int64
-	if err := sqlitex.DB.WithContext(ctx).Model(&sqlitex.SavedPage{}).
+	if err := s.db.WithContext(ctx).Model(&sqlitex.SavedPage{}).
 		Where("user_id = ?", userID).Count(&count).Error; err != nil {
 		return Page{}, false, err
 	}
@@ -92,16 +103,16 @@ func Save(ctx context.Context, userID string, in Input, now time.Time) (page Pag
 		Host:      host,
 		CreatedAt: now.UnixMilli(),
 	}
-	if err := sqlitex.DB.WithContext(ctx).Create(&row).Error; err != nil {
+	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
 		return Page{}, false, err
 	}
 	return pageFromRow(row), true, nil
 }
 
 // List returns userID's saved pages, newest first.
-func List(ctx context.Context, userID string) ([]Page, error) {
+func (s *SavedPages) List(ctx context.Context, userID string) ([]Page, error) {
 	var rows []sqlitex.SavedPage
-	if err := sqlitex.DB.WithContext(ctx).
+	if err := s.db.WithContext(ctx).
 		Where("user_id = ?", userID).
 		Order("created_at DESC, id DESC").
 		Find(&rows).Error; err != nil {
@@ -123,8 +134,8 @@ func truncateTitle(title string) string {
 }
 
 // Delete removes one of userID's pages.
-func Delete(ctx context.Context, userID, id string) error {
-	res := sqlitex.DB.WithContext(ctx).
+func (s *SavedPages) Delete(ctx context.Context, userID, id string) error {
+	res := s.db.WithContext(ctx).
 		Where("user_id = ? AND id = ?", userID, id).
 		Delete(&sqlitex.SavedPage{})
 	if res.Error != nil {
@@ -138,8 +149,8 @@ func Delete(ctx context.Context, userID, id string) error {
 
 // DeleteAll removes every page userID has saved and returns how many. It is
 // what account deletion will call (ADR-032 Decision 3).
-func DeleteAll(ctx context.Context, userID string) (int64, error) {
-	res := sqlitex.DB.WithContext(ctx).
+func (s *SavedPages) DeleteAll(ctx context.Context, userID string) (int64, error) {
+	res := s.db.WithContext(ctx).
 		Where("user_id = ?", userID).
 		Delete(&sqlitex.SavedPage{})
 	return res.RowsAffected, res.Error
@@ -152,9 +163,9 @@ type Patch struct {
 }
 
 // Update edits one of userID's pages.
-func Update(ctx context.Context, userID, id string, patch Patch) (Page, error) {
+func (s *SavedPages) Update(ctx context.Context, userID, id string, patch Patch) (Page, error) {
 	var row sqlitex.SavedPage
-	res := sqlitex.DB.WithContext(ctx).
+	res := s.db.WithContext(ctx).
 		Where("user_id = ? AND id = ?", userID, id).
 		Limit(1).Find(&row)
 	if res.Error != nil {
@@ -171,7 +182,7 @@ func Update(ctx context.Context, userID, id string, patch Patch) (Page, error) {
 		}
 		if pageURL != row.URL {
 			var clash int64
-			if err := sqlitex.DB.WithContext(ctx).Model(&sqlitex.SavedPage{}).
+			if err := s.db.WithContext(ctx).Model(&sqlitex.SavedPage{}).
 				Where("user_id = ? AND url = ? AND id <> ?", userID, pageURL, id).
 				Count(&clash).Error; err != nil {
 				return Page{}, err
@@ -186,7 +197,7 @@ func Update(ctx context.Context, userID, id string, patch Patch) (Page, error) {
 	if patch.Title != nil {
 		row.Title = truncateTitle(*patch.Title)
 	}
-	if err := sqlitex.DB.WithContext(ctx).Save(&row).Error; err != nil {
+	if err := s.db.WithContext(ctx).Save(&row).Error; err != nil {
 		return Page{}, err
 	}
 	return pageFromRow(row), nil

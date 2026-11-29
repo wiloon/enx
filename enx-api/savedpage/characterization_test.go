@@ -20,14 +20,15 @@ type handlers struct {
 	save, list, export, update, delete, deleteAll gin.HandlerFunc
 }
 
-func newHandlers(_ *gorm.DB) handlers {
+func newHandlers(db *gorm.DB) handlers {
+	s := savedpage.NewSavedPages(db)
 	return handlers{
-		save:      savedpage.SaveHandler,
-		list:      savedpage.ListHandler,
-		export:    savedpage.ExportHandler,
-		update:    savedpage.UpdateHandler,
-		delete:    savedpage.DeleteHandler,
-		deleteAll: savedpage.DeleteAllHandler,
+		save:      s.SaveHandler,
+		list:      s.ListHandler,
+		export:    s.ExportHandler,
+		update:    s.UpdateHandler,
+		delete:    s.DeleteHandler,
+		deleteAll: s.DeleteAllHandler,
 	}
 }
 

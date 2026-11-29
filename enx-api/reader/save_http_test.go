@@ -26,6 +26,12 @@ import (
 	"gorm.io/gorm"
 )
 
+// The database and Reader documents behind the router saveRouter last built.
+var (
+	testDB    *gorm.DB
+	documents *reader.ReaderDocuments
+)
+
 func saveRouter(t *testing.T) *gin.Engine {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "reader.db")), &gorm.Config{})
@@ -40,11 +46,10 @@ func saveRouter(t *testing.T) *gin.Engine {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	previousDB := sqlitex.DB
-	sqlitex.DB = db
-	t.Cleanup(func() { sqlitex.DB = previousDB })
+	testDB = db
+	documents = reader.NewReaderDocuments(db)
 	r := gin.New()
-	r.PUT("/documents/:id", func(c *gin.Context) { c.Set("user_id", c.GetHeader("X-Test-User")); c.Next() }, reader.NewSaveDocumentHandler(saving.NewSaveService(repo.ReaderDocuments{DB: db})))
+	r.PUT("/documents/:id", func(c *gin.Context) { c.Set("user_id", c.GetHeader("X-Test-User")); c.Next() }, reader.NewSaveDocumentHandler(documents, saving.NewSaveService(repo.ReaderDocuments{DB: db})))
 	return r
 }
 
@@ -105,7 +110,7 @@ func TestOutOfOrderSavesKeepHighestVersion(t *testing.T) {
 			t.Fatalf("version %d: %s", version, w.Body.String())
 		}
 	}
-	doc, err := reader.GetDocument(context.Background(), "owner", id, time.Now())
+	doc, err := documents.GetDocument(context.Background(), "owner", id, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +129,7 @@ func TestSaveHTTPRejectsOtherOwners(t *testing.T) {
 	if w.Code != 404 {
 		t.Fatalf("foreign owner: %d %s", w.Code, w.Body.String())
 	}
-	doc, err := reader.GetDocument(context.Background(), "owner", id, time.Now())
+	doc, err := documents.GetDocument(context.Background(), "owner", id, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +174,7 @@ func TestConcurrentSavesKeepHighestVersion(t *testing.T) {
 			t.Fatalf("concurrent save: %d %s", w.Code, w.Body.String())
 		}
 	}
-	doc, err := reader.GetDocument(context.Background(), "owner", id, time.Now())
+	doc, err := documents.GetDocument(context.Background(), "owner", id, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +194,7 @@ func TestOnlyNewDocumentsEvictAtTheCap(t *testing.T) {
 		}
 	}
 	// Set an unambiguous oldest creation time; fast inserts can share a millisecond.
-	if err := sqlitex.DB.Model(&sqlitex.ReaderDocument{}).Where("id = ?", ids[0]).Update("created_at", time.Now().Add(-time.Hour).UnixMilli()).Error; err != nil {
+	if err := testDB.Model(&sqlitex.ReaderDocument{}).Where("id = ?", ids[0]).Update("created_at", time.Now().Add(-time.Hour).UnixMilli()).Error; err != nil {
 		t.Fatal(err)
 	}
 	if w := save(t, r, ids[0], "owner", "updated", 2); w.Code != 200 {
@@ -198,7 +203,7 @@ func TestOnlyNewDocumentsEvictAtTheCap(t *testing.T) {
 	if w := save(t, r, ids[0], "owner", "updated", 2); w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
-	docs, err := reader.ListDocuments(context.Background(), "owner", time.Now())
+	docs, err := documents.ListDocuments(context.Background(), "owner", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,25 +213,25 @@ func TestOnlyNewDocumentsEvictAtTheCap(t *testing.T) {
 	if w := save(t, r, uuid.NewString(), "owner", "new", 1); w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
-	docs, err = reader.ListDocuments(context.Background(), "owner", time.Now())
+	docs, err = documents.ListDocuments(context.Background(), "owner", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(docs) != reader.MaxDocumentsPerUser {
 		t.Fatalf("cap not enforced: %d", len(docs))
 	}
-	if _, err = reader.GetDocument(context.Background(), "owner", ids[0], time.Now()); !errors.Is(err, gorm.ErrRecordNotFound) {
+	if _, err = documents.GetDocument(context.Background(), "owner", ids[0], time.Now()); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("oldest was not evicted: %v", err)
 	}
 }
 
 func TestLegacyDocumentCanBeOpenedAndSavedWithAVersion(t *testing.T) {
 	r := saveRouter(t)
-	old, err := reader.CreateDocument(context.Background(), "owner", "legacy text", time.Now())
+	old, err := documents.CreateDocument(context.Background(), "owner", "legacy text", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.GET("/documents/:id", func(c *gin.Context) { c.Set("user_id", "owner"); c.Next() }, reader.GetDocumentHandler)
+	r.GET("/documents/:id", func(c *gin.Context) { c.Set("user_id", "owner"); c.Next() }, documents.GetDocumentHandler)
 	open := func() map[string]any {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -254,29 +259,29 @@ func TestLegacyDocumentCanBeOpenedAndSavedWithAVersion(t *testing.T) {
 
 func TestFailedInsertRollsBackCapEviction(t *testing.T) {
 	r := saveRouter(t)
-	oldest, err := reader.CreateDocument(context.Background(), "owner", "keep oldest", time.Now().Add(-time.Hour))
+	oldest, err := documents.CreateDocument(context.Background(), "owner", "keep oldest", time.Now().Add(-time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i := 1; i < reader.MaxDocumentsPerUser; i++ {
-		if _, err := reader.CreateDocument(context.Background(), "owner", "other", time.Now()); err != nil {
+		if _, err := documents.CreateDocument(context.Background(), "owner", "other", time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := sqlitex.DB.Exec(`CREATE TRIGGER fail_reader_insert BEFORE INSERT ON reader_documents BEGIN SELECT RAISE(ABORT, 'test insert failure'); END`).Error; err != nil {
+	if err := testDB.Exec(`CREATE TRIGGER fail_reader_insert BEFORE INSERT ON reader_documents BEGIN SELECT RAISE(ABORT, 'test insert failure'); END`).Error; err != nil {
 		t.Fatal(err)
 	}
 	if w := save(t, r, uuid.NewString(), "owner", "cannot insert", 1); w.Code != 500 {
 		t.Fatalf("status=%d %s", w.Code, w.Body.String())
 	}
-	docs, err := reader.ListDocuments(context.Background(), "owner", time.Now())
+	docs, err := documents.ListDocuments(context.Background(), "owner", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(docs) != reader.MaxDocumentsPerUser {
 		t.Fatalf("failed save evicted a document: %d", len(docs))
 	}
-	if _, err := reader.GetDocument(context.Background(), "owner", oldest.ID, time.Now()); err != nil {
+	if _, err := documents.GetDocument(context.Background(), "owner", oldest.ID, time.Now()); err != nil {
 		t.Fatalf("oldest missing after rollback: %v", err)
 	}
 }
