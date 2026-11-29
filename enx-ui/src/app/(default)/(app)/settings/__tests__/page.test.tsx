@@ -38,10 +38,11 @@ const subscriber = prefs({ value: null, effective: true, editable: true })
 const topupOnly = prefs({ value: null, effective: false, editable: true })
 const free = prefs({ value: null, effective: false, editable: false })
 
-function renderPage() {
-  const client = new QueryClient({
+function renderPage(
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+) {
   return render(
     <QueryClientProvider client={client}>
       <SettingsPage />
@@ -285,6 +286,27 @@ describe('explanation language (ADR-098)', () => {
     answer()
     await waitFor(() => expect(select).toBeEnabled())
     expect(shown(select)).toBe('English')
+  })
+
+  it('has the word list loaded again in the saved language', async () => {
+    api.getPreferences.mockResolvedValue({
+      success: true,
+      data: withLanguage('zh-Hans'),
+    })
+    api.updatePreferences.mockResolvedValue({
+      success: true,
+      data: withLanguage('en'),
+    })
+    const client = new QueryClient()
+    const listKey = ['word-list', 'all', 'recent', '']
+    client.setQueryData(listKey, { pages: [], pageParams: [] })
+    renderPage(client)
+
+    fireEvent.change(await dropdown(), { target: { value: 'en' } })
+
+    await waitFor(() =>
+      expect(client.getQueryState(listKey)?.isInvalidated).toBe(true)
+    )
   })
 
   it('goes back and says so when saving fails', async () => {

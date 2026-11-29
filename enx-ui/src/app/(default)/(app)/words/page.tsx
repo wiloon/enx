@@ -379,7 +379,7 @@ function WordRow({
           )}
           {w.known && <Badge variant="secondary">Known</Badge>}
         </span>
-        {w.chinese && (
+        {(w.sense || w.chinese) && (
           <span
             // line-clamp brings its own display (-webkit-box); `block` would
             // override it and show every line.
@@ -387,7 +387,13 @@ function WordRow({
               expanded ? 'block' : 'line-clamp-2'
             }`}
           >
-            {w.chinese}
+            {w.sense ? (
+              <>
+                <span className="italic">{w.sense.pos}</span> {w.sense.gloss}
+              </>
+            ) : (
+              w.chinese
+            )}
           </span>
         )}
       </button>
