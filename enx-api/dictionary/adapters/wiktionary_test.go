@@ -194,10 +194,21 @@ func alsoFile(t *testing.T) string {
 func TestLookupNotesTheAlsoLemmaOfAWordWithItsOwnEntries(t *testing.T) {
 	setupWordsDB(t)
 	path := alsoFile(t)
-	check := func(word, gloss, note, ipa string) {
+	openService := func(t *testing.T) *dictionary.Service {
 		t.Helper()
-		// Each lookup opens the file as it is now.
-		service := dictionary.NewService(WordsTable{}, Ecdict{}, nil, OpenWiktionary(path))
+		file := OpenWiktionary(path)
+		if !file.Available() {
+			t.Fatal("Wiktionary fixture is unavailable")
+		}
+		t.Cleanup(func() {
+			if err := file.db.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		return dictionary.NewService(WordsTable{}, Ecdict{}, nil, file)
+	}
+	check := func(t *testing.T, service *dictionary.Service, word, gloss, note, ipa string) {
+		t.Helper()
 		res, err := service.Resolve(context.Background(), word, "u1", dictionary.LanguageEnglish)
 		if err != nil {
 			t.Fatal(err)
@@ -209,22 +220,29 @@ func TestLookupNotesTheAlsoLemmaOfAWordWithItsOwnEntries(t *testing.T) {
 		}
 	}
 
-	check("saw", "Own saw.", "also past tense of see", "/sɔ/")
-	check("was", "Own be.", "past tense of be", "/wʌz/")
-	check("run", "Own run.", "", "/ɹʌn/")
+	t.Run("with lemma_also", func(t *testing.T) {
+		service := openService(t)
+		check(t, service, "saw", "Own saw.", "also past tense of see", "/sɔ/")
+		check(t, service, "was", "Own be.", "past tense of be", "/wʌz/")
+		check(t, service, "run", "Own run.", "", "/ɹʌn/")
+	})
 
 	// A file built before the table existed: the own entries, and no note.
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`DROP TABLE lemma_also`); err != nil {
-		t.Fatal(err)
+	_, dropErr := db.Exec(`DROP TABLE lemma_also`)
+	closeErr := db.Close()
+	if dropErr != nil {
+		t.Fatal(dropErr)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
+	if closeErr != nil {
+		t.Fatal(closeErr)
 	}
-	check("saw", "Own saw.", "", "/sɔ/")
+	t.Run("without lemma_also", func(t *testing.T) {
+		check(t, openService(t), "saw", "Own saw.", "", "/sɔ/")
+	})
 }
 
 func TestWordsTableIDFindsAnyLiveRow(t *testing.T) {

@@ -18,7 +18,7 @@ import (
 func main() {
 	opts := wiktionarybuild.Options{Log: os.Stdout}
 	flag.StringVar(&opts.Input, "input", "", "raw-wiktextract-data.jsonl.gz from kaikki.org (required)")
-	flag.StringVar(&opts.ECDICT, "ecdict", "", "ECDICT stardict.db, read for POS ranking (required)")
+	flag.StringVar(&opts.ECDICT, "ecdict", "", "ECDICT stardict.db, read for POS ranking and lemma selection (required)")
 	flag.StringVar(&opts.Out, "out", "", "SQLite file to create; must not exist (required)")
 	flag.StringVar(&opts.SourceDate, "source-date", "", "kaikki extraction date, YYYY-MM-DD (required)")
 	flag.Parse()
