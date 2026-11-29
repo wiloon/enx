@@ -242,14 +242,15 @@ func TestResolveInEnglishExplainsALemmaPreferredKeyByItsLemma(t *testing.T) {
 
 func TestResolveInEnglishUsesTheFirstOfSeveralLemmas(t *testing.T) {
 	svc, _, _, _ := newEnglishService(map[string]WiktionaryRecords{
-		"axes": {Forms: []WiktionaryForm{form("axes", "alternative"), form("ax", "plural"), form("axis", "plural"), form("ax", "third-person")}},
+		"axes": {Forms: []WiktionaryForm{form("axes", "alternative"), form("ax", "plural"), form("axis", "plural"), form("ax", "present singular third-person")}},
 		"ax":   {Entries: []WiktionaryEntry{entry("noun", "A tool.")}},
 		"axis": {Entries: []WiktionaryEntry{entry("noun", "A line.")}},
 	})
 
 	res := resolveEnglish(t, svc, "axes")
 
-	// All tags of the chosen lemma count: third-person outranks plural.
+	// Every row of the chosen lemma counts: a later third-person singular row
+	// outranks an earlier plural one.
 	if res.Definition.LemmaNote != "third-person singular of ax" || len(res.Definition.Senses) != 1 || res.Definition.Senses[0].Gloss != "A tool." {
 		t.Fatalf("definition %+v", res.Definition)
 	}
@@ -267,6 +268,8 @@ func TestLemmaNoteTakesTheFirstMatchingRule(t *testing.T) {
 		{[]string{"alt-of plural"}, "alternative form of x"},
 		{[]string{"alternative"}, "alternative form of x"},
 		{[]string{"plural", "present singular third-person"}, "third-person singular of x"},
+		// "third-person" and "singular" must describe the same row.
+		{[]string{"plural present third-person"}, "plural of x"},
 		{[]string{"plural past"}, "past tense of x"},
 		// A past row's person and number say nothing about the relation: "ran",
 		// "was", "were" and "went".
@@ -298,6 +301,61 @@ func TestLemmaNoteTakesTheFirstMatchingRule(t *testing.T) {
 		if got := resolveEnglish(t, svc, "y").Definition.LemmaNote; got != tc.want {
 			t.Errorf("tags %q: note %q, want %q", tc.rows, got, tc.want)
 		}
+	}
+}
+
+// The forms rows of wiktionary-2026-10-30_r2.db, verbatim and in row order.
+func TestLemmaNoteOfSnapshotRows(t *testing.T) {
+	for _, tc := range []struct {
+		word, lemma string
+		// own is set for a word whose snapshot entry is marked LemmaPreferred.
+		// The other words are given no entries, so the lemma is explained.
+		own  bool
+		rows []string
+		want string
+	}{
+		{"are", "be", true, []string{
+			"present second-person singular",
+			"plural present",
+			"form-of present second-person singular",
+			"first-person form-of plural present",
+			"form-of plural present second-person",
+			"form-of plural present third-person",
+			"East Midlands Yorkshire form-of present",
+		}, "plural of be"},
+		{"is", "be", false, []string{
+			"present singular third-person",
+			"form-of indicative present singular third-person",
+			"dialectal form-of indicative present",
+		}, "third-person singular of be"},
+		{"has", "have", false, []string{
+			"present singular third-person",
+			"form-of indicative present singular third-person",
+		}, "third-person singular of have"},
+		{"runs", "run", false, []string{
+			"present singular third-person",
+			"plural",
+			"form-of plural",
+			"form-of indicative present singular third-person",
+		}, "third-person singular of run"},
+	} {
+		t.Run(tc.word, func(t *testing.T) {
+			records := WiktionaryRecords{LemmaPreferred: tc.own}
+			if tc.own {
+				records.Entries = []WiktionaryEntry{entry("noun", "Own.")}
+			}
+			for _, tags := range tc.rows {
+				records.Forms = append(records.Forms, form(tc.lemma, tags))
+			}
+			svc, _, _, _ := newEnglishService(map[string]WiktionaryRecords{
+				tc.word:  records,
+				tc.lemma: {Entries: []WiktionaryEntry{entry("verb", "g")}},
+			})
+
+			if got := resolveEnglish(t, svc, tc.word).Definition.LemmaNote; got != tc.want {
+				t.Fatalf("note %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 
