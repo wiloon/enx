@@ -67,6 +67,32 @@ func TestStatsJobDeletesQuotaUsageOutsideTheLookupEventRetention(t *testing.T) {
 	}
 }
 
+// ADR-028 Decision 5: the hourly job deletes the ingest-log rows older than
+// the TTL and keeps the fresh ones.
+func TestStatsJobPurgesExpiredIngestLogRows(t *testing.T) {
+	db := sqlitex.Init(filepath.Join(t.TempDir(), "job.db"))
+	now := time.Date(2026, 10, 16, 1, 30, 0, 0, time.UTC)
+	const ttl = 24 * time.Hour
+	for _, r := range []sqlitex.StatsIngestLog{
+		{ClientEventID: "expired", UserID: "u1", CreatedAt: now.Add(-ttl - time.Minute).UnixMilli()},
+		{ClientEventID: "fresh", UserID: "u1", CreatedAt: now.Add(-ttl + time.Minute).UnixMilli()},
+	} {
+		if err := db.Create(&r).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	runStatsJobs(context.Background(), db, now, ttl, 31, userstats.NewService(repo.UserStats{}, func() time.Time { return now }))
+
+	var left []string
+	if err := db.Model(&sqlitex.StatsIngestLog{}).Order("client_event_id").Pluck("client_event_id", &left).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 || left[0] != "fresh" {
+		t.Fatalf("ingest-log rows left %v, want [fresh]", left)
+	}
+}
+
 // ADR-095: the anonymous device rows of finished UTC days are rolled up and
 // deleted by the stats job, even when the active-users rollup (which makes
 // the lookup event job return early) fails.
