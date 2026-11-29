@@ -111,7 +111,7 @@ func TestE2E_AnonymousLookupWithoutCredentials(t *testing.T) {
 
 func TestE2E_AnonymousLookupHidesUneditedAIDefinitions(t *testing.T) {
 	base := anonEnv(t, nil)
-	if _, err := (adapters.WordsTable{}).Add(context.Background(), dictionary.Entry{
+	if _, err := adapters.NewWords(sqlitex.DB).Add(context.Background(), dictionary.Entry{
 		English: "rizzler", Chinese: "n. 很有魅力的人", Origin: dictionary.OriginAI, Quality: 9, PromptVersion: "v1",
 	}); err != nil {
 		t.Fatal(err)

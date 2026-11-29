@@ -15,7 +15,12 @@ import (
 
 // AIEnglishDefinitions is the dictionary.EnglishAIStore backed by the
 // ai_english_definitions table (ADR-098 Decision 5).
-type AIEnglishDefinitions struct{}
+type AIEnglishDefinitions struct{ db *gorm.DB }
+
+// NewAIEnglishDefinitions returns the English definition store on db.
+func NewAIEnglishDefinitions(db *gorm.DB) AIEnglishDefinitions {
+	return AIEnglishDefinitions{db: db}
+}
 
 type senseWire struct {
 	Pos     string `json:"pos"`
@@ -23,9 +28,9 @@ type senseWire struct {
 	Example string `json:"example,omitempty"`
 }
 
-func (AIEnglishDefinitions) Find(ctx context.Context, wordID string) (dictionary.EnglishAIRow, bool, error) {
+func (a AIEnglishDefinitions) Find(ctx context.Context, wordID string) (dictionary.EnglishAIRow, bool, error) {
 	var row sqlitex.AIEnglishDefinition
-	err := sqlitex.DB.WithContext(ctx).Where("word_id = ?", wordID).First(&row).Error
+	err := a.db.WithContext(ctx).Where("word_id = ?", wordID).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return dictionary.EnglishAIRow{}, false, nil
 	}
@@ -45,13 +50,13 @@ func (AIEnglishDefinitions) Find(ctx context.Context, wordID string) (dictionary
 }
 
 // Insert keeps the first row on conflict (concurrent misses of one word).
-func (AIEnglishDefinitions) Insert(ctx context.Context, row dictionary.EnglishAIRow) (bool, error) {
+func (a AIEnglishDefinitions) Insert(ctx context.Context, row dictionary.EnglishAIRow) (bool, error) {
 	raw, err := encodeSenses(row.Senses)
 	if err != nil {
 		return false, err
 	}
 	now := time.Now().UnixMilli()
-	result := sqlitex.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&sqlitex.AIEnglishDefinition{
+	result := a.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&sqlitex.AIEnglishDefinition{
 		WordID:        row.WordID,
 		Senses:        raw,
 		Quality:       row.Quality,

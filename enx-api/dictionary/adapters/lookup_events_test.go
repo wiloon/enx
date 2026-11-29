@@ -7,28 +7,18 @@ import (
 
 	"enx-api/dictionary"
 	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
 )
 
-func setupLookupEventsDB(t *testing.T) {
+func setupLookupEventsDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
-		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.AutoMigrate(&sqlitex.LookupEvent{}); err != nil {
-		t.Fatal(err)
-	}
-	sqlitex.DB = db
+	return sqlitextest.Open(t)
 }
 
 func TestLookupEventsAddStoresTheEvent(t *testing.T) {
-	setupLookupEventsDB(t)
+	db := setupLookupEventsDB(t)
 	at := time.Date(2026, 10, 15, 12, 0, 0, 123_000_000, time.UTC)
 
 	err := LookupEvents{}.Add(context.Background(), dictionary.LookupEvent{
@@ -39,7 +29,7 @@ func TestLookupEventsAddStoresTheEvent(t *testing.T) {
 	}
 
 	var rows []sqlitex.LookupEvent
-	sqlitex.DB.Find(&rows)
+	db.Find(&rows)
 	want := sqlitex.LookupEvent{UserID: "u1", At: at.UnixMilli(), TZOffsetMinutes: 480, Outcome: "allowed"}
 	if len(rows) != 1 || rows[0] != want {
 		t.Fatalf("rows %+v, want [%+v]", rows, want)

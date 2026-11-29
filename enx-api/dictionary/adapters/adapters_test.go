@@ -9,31 +9,21 @@ import (
 	"enx-api/ecdict"
 	"enx-api/ecdict/ecdicttest"
 	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 
-	"github.com/glebarez/sqlite"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
 )
 
-func setupWordsDB(t *testing.T) {
+func setupWordsDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
-		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.AutoMigrate(&sqlitex.Word{}); err != nil {
-		t.Fatal(err)
-	}
-	sqlitex.DB = db
+	return sqlitextest.Open(t)
 }
 
-func seedWord(t *testing.T, english, chinese string) string {
+func seedWord(t *testing.T, db *gorm.DB, english, chinese string) string {
 	t.Helper()
 	id := uuid.NewString()
-	if err := sqlitex.DB.Create(&sqlitex.Word{
+	if err := db.Create(&sqlitex.Word{
 		Id: id, English: english, Chinese: &chinese, CreatedAt: 1, UpdatedAt: 1,
 	}).Error; err != nil {
 		t.Fatal(err)
@@ -54,17 +44,17 @@ func setupEcdict(t *testing.T, rows ...[5]string) {
 }
 
 func TestWordsTableFind(t *testing.T) {
-	setupWordsDB(t)
-	id := seedWord(t, "serendipity", "机缘巧合")
+	db := setupWordsDB(t)
+	id := seedWord(t, db, "serendipity", "机缘巧合")
 	ctx := context.Background()
 
 	for _, english := range []string{"serendipity", "Serendipity"} {
-		gotID, entry, ok, err := WordsTable{}.Find(ctx, english, false)
+		gotID, entry, ok, err := NewWords(db).Find(ctx, english, false)
 		if err != nil || !ok || gotID != id || entry.Chinese != "机缘巧合" {
 			t.Fatalf("Find(%q) = %q, %+v, %v, %v; want row %s", english, gotID, entry, ok, err, id)
 		}
 	}
-	if _, _, ok, err := (WordsTable{}).Find(ctx, "zzxqv", false); ok || err != nil {
+	if _, _, ok, err := NewWords(db).Find(ctx, "zzxqv", false); ok || err != nil {
 		t.Fatalf("Find(zzxqv): ok=%v err=%v, want a clean miss", ok, err)
 	}
 }
@@ -72,9 +62,9 @@ func TestWordsTableFind(t *testing.T) {
 // #1037: a failed words read is an error, never a miss, or Resolve would go
 // on to ECDICT and paid AI fallback though the local dictionary was unread.
 func TestWordsTableFindReportsAFailedReadAsAnError(t *testing.T) {
-	setupWordsDB(t)
-	seedWord(t, "serendipity", "机缘巧合")
-	raw, err := sqlitex.DB.DB()
+	db := setupWordsDB(t)
+	seedWord(t, db, "serendipity", "机缘巧合")
+	raw, err := db.DB()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +73,7 @@ func TestWordsTableFindReportsAFailedReadAsAnError(t *testing.T) {
 	}
 
 	for _, includeAI := range []bool{false, true} {
-		id, _, ok, err := WordsTable{}.Find(context.Background(), "serendipity", includeAI)
+		id, _, ok, err := NewWords(db).Find(context.Background(), "serendipity", includeAI)
 		if err == nil || ok || id != "" {
 			t.Errorf("Find(includeAI=%v) on a closed database = %q, ok=%v, err=%v; want an error", includeAI, id, ok, err)
 		}
@@ -91,10 +81,10 @@ func TestWordsTableFindReportsAFailedReadAsAnError(t *testing.T) {
 }
 
 // seedWordFrom seeds a words row with an explicit source and admin-edit mark.
-func seedWordFrom(t *testing.T, english, chinese, source string, editedAt *int64) string {
+func seedWordFrom(t *testing.T, db *gorm.DB, english, chinese, source string, editedAt *int64) string {
 	t.Helper()
 	id := uuid.NewString()
-	if err := sqlitex.DB.Create(&sqlitex.Word{
+	if err := db.Create(&sqlitex.Word{
 		Id: id, English: english, Chinese: &chinese, CreatedAt: 1, UpdatedAt: 1,
 		Source: source, AdminEditedAt: editedAt,
 	}).Error; err != nil {
@@ -106,12 +96,12 @@ func seedWordFrom(t *testing.T, english, chinese, source string, editedAt *int64
 // ADR-045 Decision 6: AI-made rows are left out of the query for users who
 // can't use AI, until an admin has edited them.
 func TestWordsTableFindHidesUneditedAIRowsUnlessIncluded(t *testing.T) {
-	setupWordsDB(t)
+	db := setupWordsDB(t)
 	edited := int64(1700000000000)
-	ecdictID := seedWordFrom(t, "serendipity", "机缘巧合", "ecdict", nil)
-	aiID := seedWordFrom(t, "rizzler", "很有魅力的人", "ai", nil)
-	editedAIID := seedWordFrom(t, "doomscroll", "刷坏消息", "ai", &edited)
-	editedECDICTID := seedWordFrom(t, "gist", "要点", "ecdict", &edited)
+	ecdictID := seedWordFrom(t, db, "serendipity", "机缘巧合", "ecdict", nil)
+	aiID := seedWordFrom(t, db, "rizzler", "很有魅力的人", "ai", nil)
+	editedAIID := seedWordFrom(t, db, "doomscroll", "刷坏消息", "ai", &edited)
+	editedECDICTID := seedWordFrom(t, db, "gist", "要点", "ecdict", &edited)
 	ctx := context.Background()
 
 	for _, tc := range []struct {
@@ -129,7 +119,7 @@ func TestWordsTableFindHidesUneditedAIRowsUnlessIncluded(t *testing.T) {
 		{"doomscroll", true, editedAIID, true},
 		{"gist", false, editedECDICTID, false},
 	} {
-		id, entry, ok, err := WordsTable{}.Find(ctx, tc.word, tc.includeAI)
+		id, entry, ok, err := NewWords(db).Find(ctx, tc.word, tc.includeAI)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -144,14 +134,14 @@ func TestWordsTableFindHidesUneditedAIRowsUnlessIncluded(t *testing.T) {
 }
 
 func TestWordsTableAddReturnsExistingRowForCachedHeadword(t *testing.T) {
-	setupWordsDB(t)
+	db := setupWordsDB(t)
 	ctx := context.Background()
 
-	id, err := WordsTable{}.Add(ctx, dictionary.Entry{English: "run", Chinese: "v. 跑"})
+	id, err := NewWords(db).Add(ctx, dictionary.Entry{English: "run", Chinese: "v. 跑"})
 	if err != nil || id == "" {
 		t.Fatalf("first Add: %q, %v", id, err)
 	}
-	again, err := WordsTable{}.Add(ctx, dictionary.Entry{English: "run", Chinese: "v. 跑"})
+	again, err := NewWords(db).Add(ctx, dictionary.Entry{English: "run", Chinese: "v. 跑"})
 	if err != nil || again != id {
 		t.Fatalf("second Add: %q, %v; want the existing id %s", again, err, id)
 	}

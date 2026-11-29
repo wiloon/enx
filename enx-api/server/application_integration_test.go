@@ -64,6 +64,9 @@ func TestApplicationCutoverStartsFreshAndMountsDurableBilling(t *testing.T) {
 		}
 	})
 	assertBillingMigrationOrder(t)
+	if db := app.DB(); db == nil || db != sqlitex.DB {
+		t.Errorf("app.DB() = %p, want the handle opened at startup %p", db, sqlitex.DB)
+	}
 	routes := map[string]bool{}
 	for _, route := range app.router.Routes() {
 		routes[route.Method+" "+route.Path] = true

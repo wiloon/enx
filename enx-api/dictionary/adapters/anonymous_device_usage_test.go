@@ -7,13 +7,13 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/utils/sqlitex"
+	"gorm.io/gorm"
 )
 
-func deviceUsed(t *testing.T, hash, day string) int64 {
+func deviceUsed(t *testing.T, db *gorm.DB, hash, day string) int64 {
 	t.Helper()
 	var used int64
-	if err := sqlitex.DB.Raw("SELECT COALESCE(SUM(used), 0) FROM anonymous_device_usage WHERE device_hash = ? AND utc_day = ?",
+	if err := db.Raw("SELECT COALESCE(SUM(used), 0) FROM anonymous_device_usage WHERE device_hash = ? AND utc_day = ?",
 		hash, day).Scan(&used).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -21,9 +21,9 @@ func deviceUsed(t *testing.T, hash, day string) int64 {
 }
 
 func TestAnonymousDeviceUsageTakesUpToTheLimitPerUTCDay(t *testing.T) {
-	setupQuotaUsageDB(t)
+	db := setupQuotaUsageDB(t)
 	ctx := context.Background()
-	store := AnonymousDeviceUsage{}
+	store := NewAnonymousDeviceUsage(db)
 
 	for i := 0; i < 2; i++ {
 		if ok, err := store.Take(ctx, "h1", quotaNoon, 2); err != nil || !ok {
@@ -33,7 +33,7 @@ func TestAnonymousDeviceUsageTakesUpToTheLimitPerUTCDay(t *testing.T) {
 	if ok, err := store.Take(ctx, "h1", quotaNoon, 2); err != nil || ok {
 		t.Fatalf("third take: %v %v, want refused", ok, err)
 	}
-	if got := deviceUsed(t, "h1", "2026-11-10"); got != 2 {
+	if got := deviceUsed(t, db, "h1", "2026-11-10"); got != 2 {
 		t.Fatalf("used = %d, want 2: a refused take adds nothing", got)
 	}
 	if ok, err := store.Take(ctx, "h2", quotaNoon, 2); err != nil || !ok {
@@ -45,8 +45,8 @@ func TestAnonymousDeviceUsageTakesUpToTheLimitPerUTCDay(t *testing.T) {
 }
 
 func TestAnonymousDeviceUsageConcurrentTakesNeverPassTheLimit(t *testing.T) {
-	setupQuotaUsageDB(t)
-	store := AnonymousDeviceUsage{}
+	db := setupQuotaUsageDB(t)
+	store := NewAnonymousDeviceUsage(db)
 	var allowed atomic.Int64
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
@@ -63,7 +63,7 @@ func TestAnonymousDeviceUsageConcurrentTakesNeverPassTheLimit(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if allowed.Load() != 5 || deviceUsed(t, "h1", "2026-11-10") != 5 {
-		t.Fatalf("%d allowed, used %d; want 5 and 5", allowed.Load(), deviceUsed(t, "h1", "2026-11-10"))
+	if allowed.Load() != 5 || deviceUsed(t, db, "h1", "2026-11-10") != 5 {
+		t.Fatalf("%d allowed, used %d; want 5 and 5", allowed.Load(), deviceUsed(t, db, "h1", "2026-11-10"))
 	}
 }

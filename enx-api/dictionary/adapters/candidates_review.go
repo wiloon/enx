@@ -19,12 +19,12 @@ import (
 
 // ListCandidates returns the candidates with the given status, most hit first
 // then most recently hit, and the total number with that status.
-func (AICandidates) ListCandidates(ctx context.Context, status dictionary.CandidateStatus, limit, offset int) ([]dictionary.Candidate, int64, error) {
+func (s AICandidates) ListCandidates(ctx context.Context, status dictionary.CandidateStatus, limit, offset int) ([]dictionary.Candidate, int64, error) {
 	var total int64
 	var rows []sqlitex.AICandidate
 	// Read-only transactions take one snapshot without SQLite's immediate
 	// write lock.
-	err := sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		db := tx.Model(&sqlitex.AICandidate{}).Where("status = ?", string(status))
 		if err := db.Count(&total).Error; err != nil {
 			return err
@@ -52,17 +52,17 @@ func (AICandidates) ListCandidates(ctx context.Context, status dictionary.Candid
 }
 
 // RejectCandidate marks the candidate rejected.
-func (c AICandidates) RejectCandidate(ctx context.Context, english string) error {
-	return c.setStatus(ctx, english, dictionary.CandidateRejected)
+func (s AICandidates) RejectCandidate(ctx context.Context, english string) error {
+	return s.setStatus(ctx, english, dictionary.CandidateRejected)
 }
 
 // UnrejectCandidate puts a rejected candidate back to pending.
-func (c AICandidates) UnrejectCandidate(ctx context.Context, english string) error {
-	return c.setStatus(ctx, english, dictionary.CandidatePending)
+func (s AICandidates) UnrejectCandidate(ctx context.Context, english string) error {
+	return s.setStatus(ctx, english, dictionary.CandidatePending)
 }
 
-func (AICandidates) setStatus(ctx context.Context, english string, status dictionary.CandidateStatus) error {
-	res := sqlitex.DB.WithContext(ctx).Model(&sqlitex.AICandidate{}).
+func (s AICandidates) setStatus(ctx context.Context, english string, status dictionary.CandidateStatus) error {
+	res := s.db.WithContext(ctx).Model(&sqlitex.AICandidate{}).
 		Where("english = ?", repo.CanonicalEnglish(english)).Update("status", string(status))
 	if res.Error != nil {
 		return res.Error
@@ -78,9 +78,9 @@ func (AICandidates) setStatus(ctx context.Context, english string, status dictio
 // untouched (created false); one without is filled, and a soft-deleted row is
 // revived and overwritten. Any failure
 // rolls everything back.
-func (AICandidates) ApproveCandidate(ctx context.Context, english string) (created bool, err error) {
+func (s AICandidates) ApproveCandidate(ctx context.Context, english string) (created bool, err error) {
 	english = repo.CanonicalEnglish(english)
-	err = sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		created = false
 		var cand sqlitex.AICandidate
 		if err := tx.Where("english = ?", english).First(&cand).Error; err != nil {

@@ -3,56 +3,48 @@ package adapters
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	"enx-api/dictionary"
 	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
 )
 
 func strPtr(s string) *string { return &s }
 
-func setupFileCandidatesDB(t *testing.T, connections int) {
+func setupFileCandidatesDB(t *testing.T, connections int) *gorm.DB {
 	t.Helper()
-	previous := sqlitex.DB
-	t.Cleanup(func() { sqlitex.DB = previous })
-	if _, err := sqlitex.InitWithLogLevel(filepath.Join(t.TempDir(), "enx.db"), "warn"); err != nil {
-		t.Fatal(err)
-	}
-	pool, err := sqlitex.DB.DB()
+	db := sqlitextest.Open(t)
+	pool, err := db.DB()
 	if err != nil {
 		t.Fatal(err)
 	}
 	pool.SetMaxOpenConns(connections)
-	t.Cleanup(func() {
-		if err := pool.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	return db
 }
 
-func seedCandidate(t *testing.T, english string, status dictionary.CandidateStatus, hits int, lastHit int64) {
+func seedCandidate(t *testing.T, db *gorm.DB, english string, status dictionary.CandidateStatus, hits int, lastHit int64) {
 	t.Helper()
 	row := sqlitex.AICandidate{
 		English: english, Chinese: "n. 候选", Quality: 5, PromptVersion: "v1",
 		Status: string(status), HitCount: hits, FirstHitAt: 1, LastHitAt: lastHit,
 	}
-	if err := sqlitex.DB.Create(&row).Error; err != nil {
+	if err := db.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestListCandidatesFiltersByStatusOrdersAndPages(t *testing.T) {
-	setupCandidatesDB(t)
-	seedCandidate(t, "alpha", dictionary.CandidatePending, 1, 10)
-	seedCandidate(t, "beta", dictionary.CandidatePending, 5, 20)
-	seedCandidate(t, "gamma", dictionary.CandidatePending, 5, 30)
-	seedCandidate(t, "delta", dictionary.CandidateRejected, 9, 40)
-	store := AICandidates{}
+	db := setupCandidatesDB(t)
+	seedCandidate(t, db, "alpha", dictionary.CandidatePending, 1, 10)
+	seedCandidate(t, db, "beta", dictionary.CandidatePending, 5, 20)
+	seedCandidate(t, db, "gamma", dictionary.CandidatePending, 5, 30)
+	seedCandidate(t, db, "delta", dictionary.CandidateRejected, 9, 40)
+	store := NewAICandidates(db)
 	ctx := context.Background()
 
 	rows, total, err := store.ListCandidates(ctx, dictionary.CandidatePending, 10, 0)
@@ -87,22 +79,21 @@ func TestListCandidatesFiltersByStatusOrdersAndPages(t *testing.T) {
 }
 
 func TestListCandidatesUsesOneSnapshotDuringAnInsert(t *testing.T) {
-	setupFileCandidatesDB(t, 2)
-	db := sqlitex.DB
+	db := setupFileCandidatesDB(t, 2)
 	var insertOnce sync.Once
 	var inserted bool
 	// Commit a write on a separate connection after the first read, before
 	// the list can run its next query.
 	if err := db.Callback().Query().After("gorm:query").Register("insert_candidate", func(*gorm.DB) {
 		insertOnce.Do(func() {
-			seedCandidate(t, "alpha", dictionary.CandidatePending, 1, 10)
+			seedCandidate(t, db, "alpha", dictionary.CandidatePending, 1, 10)
 			inserted = true
 		})
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	store := AICandidates{}
+	store := NewAICandidates(db)
 	ctx := context.Background()
 	rows, total, err := store.ListCandidates(ctx, dictionary.CandidatePending, 1, 0)
 	if err != nil || !inserted || total != 0 || len(rows) != 0 {
@@ -115,21 +106,21 @@ func TestListCandidatesUsesOneSnapshotDuringAnInsert(t *testing.T) {
 }
 
 func TestRejectAndUnrejectCandidate(t *testing.T) {
-	setupCandidatesDB(t)
-	seedCandidate(t, "alpha", dictionary.CandidatePending, 1, 10)
-	store := AICandidates{}
+	db := setupCandidatesDB(t)
+	seedCandidate(t, db, "alpha", dictionary.CandidatePending, 1, 10)
+	store := NewAICandidates(db)
 	ctx := context.Background()
 
 	if err := store.RejectCandidate(ctx, "ALPHA"); err != nil {
 		t.Fatal(err)
 	}
-	if got := candidateRow(t, "alpha").Status; got != "rejected" {
+	if got := candidateRow(t, db, "alpha").Status; got != "rejected" {
 		t.Fatalf("status = %q, want rejected", got)
 	}
 	if err := store.UnrejectCandidate(ctx, "alpha"); err != nil {
 		t.Fatal(err)
 	}
-	if got := candidateRow(t, "alpha").Status; got != "pending" {
+	if got := candidateRow(t, db, "alpha").Status; got != "pending" {
 		t.Fatalf("status = %q, want pending", got)
 	}
 	if err := store.RejectCandidate(ctx, "missing"); !errors.Is(err, dictionary.ErrCandidateNotFound) {
@@ -141,14 +132,14 @@ func TestRejectAndUnrejectCandidate(t *testing.T) {
 }
 
 func TestApproveCandidateCreatesAnAdminReviewedAIRowAndDeletesTheCandidate(t *testing.T) {
-	setupCandidatesDB(t)
-	seedCandidate(t, "alpha", dictionary.CandidatePending, 3, 10)
-	created, err := AICandidates{}.ApproveCandidate(context.Background(), "Alpha")
+	db := setupCandidatesDB(t)
+	seedCandidate(t, db, "alpha", dictionary.CandidatePending, 3, 10)
+	created, err := NewAICandidates(db).ApproveCandidate(context.Background(), "Alpha")
 	if err != nil || !created {
 		t.Fatalf("approve created = %v, err = %v, want true", created, err)
 	}
 	var w sqlitex.Word
-	if err := sqlitex.DB.Where("english = ?", "alpha").First(&w).Error; err != nil {
+	if err := db.Where("english = ?", "alpha").First(&w).Error; err != nil {
 		t.Fatal(err)
 	}
 	if w.English != "alpha" || w.Source != "ai" || w.Chinese == nil || *w.Chinese != "n. 候选" || w.AIQuality == nil || *w.AIQuality != 5 ||
@@ -158,46 +149,46 @@ func TestApproveCandidateCreatesAnAdminReviewedAIRowAndDeletesTheCandidate(t *te
 	if w.AdminEditedAt == nil || *w.AdminEditedAt == 0 {
 		t.Fatalf("admin_edited_at = %v, want set", w.AdminEditedAt)
 	}
-	if candidateCount(t) != 0 {
+	if candidateCount(t, db) != 0 {
 		t.Fatal("candidate still there after approve")
 	}
 }
 
 func TestApproveCandidateLeavesALiveWordUntouched(t *testing.T) {
-	setupCandidatesDB(t)
-	seedCandidate(t, "alpha", dictionary.CandidatePending, 1, 10)
-	if err := sqlitex.DB.Create(&sqlitex.Word{Id: "w1", English: "alpha", Chinese: strPtr("existing"), Source: "ecdict"}).Error; err != nil {
+	db := setupCandidatesDB(t)
+	seedCandidate(t, db, "alpha", dictionary.CandidatePending, 1, 10)
+	if err := db.Create(&sqlitex.Word{Id: "w1", English: "alpha", Chinese: strPtr("existing"), Source: "ecdict"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	created, err := AICandidates{}.ApproveCandidate(context.Background(), "alpha")
+	created, err := NewAICandidates(db).ApproveCandidate(context.Background(), "alpha")
 	if err != nil || created {
 		t.Fatalf("approve created = %v, err = %v, want false and no error", created, err)
 	}
 	var w sqlitex.Word
-	if err := sqlitex.DB.Where("english = ?", "alpha").First(&w).Error; err != nil {
+	if err := db.Where("english = ?", "alpha").First(&w).Error; err != nil {
 		t.Fatal(err)
 	}
 	if w.Id != "w1" || w.Chinese == nil || *w.Chinese != "existing" || w.Source != "ecdict" || w.AdminEditedAt != nil {
 		t.Fatalf("word = %+v, want it unchanged", w)
 	}
-	if candidateCount(t) != 0 {
+	if candidateCount(t, db) != 0 {
 		t.Fatal("candidate still there")
 	}
 }
 
 func TestApproveCandidateRevivesASoftDeletedWord(t *testing.T) {
-	setupCandidatesDB(t)
-	seedCandidate(t, "alpha", dictionary.CandidatePending, 1, 10)
+	db := setupCandidatesDB(t)
+	seedCandidate(t, db, "alpha", dictionary.CandidatePending, 1, 10)
 	deleted := int64(5)
-	if err := sqlitex.DB.Create(&sqlitex.Word{Id: "w1", English: "ALPHA", Chinese: strPtr("old"), Source: "ecdict", DeletedAt: &deleted}).Error; err != nil {
+	if err := db.Create(&sqlitex.Word{Id: "w1", English: "ALPHA", Chinese: strPtr("old"), Source: "ecdict", DeletedAt: &deleted}).Error; err != nil {
 		t.Fatal(err)
 	}
-	created, err := AICandidates{}.ApproveCandidate(context.Background(), "Alpha")
+	created, err := NewAICandidates(db).ApproveCandidate(context.Background(), "Alpha")
 	if err != nil || !created {
 		t.Fatalf("approve created = %v, err = %v, want true", created, err)
 	}
 	var rows []sqlitex.Word
-	if err := sqlitex.DB.Where("english = ?", "alpha").Find(&rows).Error; err != nil {
+	if err := db.Where("english = ?", "alpha").Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) != 1 {
@@ -210,30 +201,30 @@ func TestApproveCandidateRevivesASoftDeletedWord(t *testing.T) {
 }
 
 func TestApproveCandidateMissingIsNotFound(t *testing.T) {
-	setupCandidatesDB(t)
-	_, err := AICandidates{}.ApproveCandidate(context.Background(), "nope")
+	db := setupCandidatesDB(t)
+	_, err := NewAICandidates(db).ApproveCandidate(context.Background(), "nope")
 	if !errors.Is(err, dictionary.ErrCandidateNotFound) {
 		t.Fatalf("err = %v, want ErrCandidateNotFound", err)
 	}
 }
 
 func TestApproveCandidateFailureRollsBack(t *testing.T) {
-	setupCandidatesDB(t)
-	seedCandidate(t, "alpha", dictionary.CandidatePending, 1, 10)
+	db := setupCandidatesDB(t)
+	seedCandidate(t, db, "alpha", dictionary.CandidatePending, 1, 10)
 	// FAIL leaves the inserted row in the transaction for rollback to remove.
-	if err := sqlitex.DB.Exec(`CREATE TRIGGER fail_word_insert AFTER INSERT ON words
+	if err := db.Exec(`CREATE TRIGGER fail_word_insert AFTER INSERT ON words
 		BEGIN SELECT RAISE(FAIL, 'approval write failed'); END`).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, err := AICandidates{}.ApproveCandidate(context.Background(), "alpha")
+	_, err := NewAICandidates(db).ApproveCandidate(context.Background(), "alpha")
 	if err == nil || !strings.Contains(err.Error(), "approval write failed") {
 		t.Fatalf("err = %v, want the injected insert failure", err)
 	}
-	if got := candidateRow(t, "alpha").Status; got != "pending" {
+	if got := candidateRow(t, db, "alpha").Status; got != "pending" {
 		t.Fatalf("status = %q, want the candidate to stay pending", got)
 	}
 	var count int64
-	if err := sqlitex.DB.Model(&sqlitex.Word{}).Where("english = ?", "alpha").Count(&count).Error; err != nil {
+	if err := db.Model(&sqlitex.Word{}).Where("english = ?", "alpha").Count(&count).Error; err != nil {
 		t.Fatal(err)
 	}
 	if count != 0 {
@@ -243,8 +234,8 @@ func TestApproveCandidateFailureRollsBack(t *testing.T) {
 
 func TestConcurrentApprovesOfOneCandidateSucceedOnce(t *testing.T) {
 	const n = 5
-	setupFileCandidatesDB(t, n)
-	seedCandidate(t, "alpha", dictionary.CandidatePending, 1, 10)
+	db := setupFileCandidatesDB(t, n)
+	seedCandidate(t, db, "alpha", dictionary.CandidatePending, 1, 10)
 	var ready, done sync.WaitGroup
 	ready.Add(n)
 	done.Add(n)
@@ -255,7 +246,7 @@ func TestConcurrentApprovesOfOneCandidateSucceedOnce(t *testing.T) {
 			defer done.Done()
 			ready.Done()
 			<-start
-			_, errs[i] = AICandidates{}.ApproveCandidate(context.Background(), "alpha")
+			_, errs[i] = NewAICandidates(db).ApproveCandidate(context.Background(), "alpha")
 		}(i)
 	}
 	ready.Wait()
@@ -276,7 +267,7 @@ func TestConcurrentApprovesOfOneCandidateSucceedOnce(t *testing.T) {
 		t.Fatalf("ok = %d, notFound = %d, want 1 and %d", ok, notFound, n-1)
 	}
 	var count int64
-	if err := sqlitex.DB.Model(&sqlitex.Word{}).Where("english = ?", "alpha").Count(&count).Error; err != nil {
+	if err := db.Model(&sqlitex.Word{}).Where("english = ?", "alpha").Count(&count).Error; err != nil {
 		t.Fatal(err)
 	}
 	if count != 1 {

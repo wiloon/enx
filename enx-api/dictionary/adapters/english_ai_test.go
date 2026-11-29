@@ -5,36 +5,26 @@ import (
 	"testing"
 
 	"enx-api/dictionary"
-	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
 )
 
-func setupEnglishAIDB(t *testing.T) {
+func setupEnglishAIDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
-		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
-	})
+	db := sqlitextest.Open(t)
+	pool, err := db.DB()
 	if err != nil {
 		t.Fatal(err)
 	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB.SetMaxOpenConns(1)
-	if err := db.AutoMigrate(&sqlitex.AIEnglishDefinition{}); err != nil {
-		t.Fatal(err)
-	}
-	sqlitex.DB = db
+	pool.SetMaxOpenConns(1)
+	return db
 }
 
 func TestAIEnglishDefinitionsKeepsTheFirstRowOnConflict(t *testing.T) {
-	setupEnglishAIDB(t)
+	db := setupEnglishAIDB(t)
 	ctx := context.Background()
-	store := AIEnglishDefinitions{}
+	store := NewAIEnglishDefinitions(db)
 	first := dictionary.EnglishAIRow{
 		WordID: "w1", Quality: 9, PromptVersion: "v1",
 		Senses: []dictionary.Sense{{POS: "noun", Gloss: "First.", Example: "The first."}},
