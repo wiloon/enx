@@ -148,7 +148,9 @@ func TestPurgeIngestLogKeepsRecentRows(t *testing.T) {
 		t.Fatalf("PurgeIngestLog late: %v", err)
 	}
 	var remaining int64
-	testDB.Table("stats_ingest_log").Where("client_event_id = ?", "fresh-"+user).Count(&remaining)
+	if err := testDB.Table("stats_ingest_log").Where("client_event_id = ?", "fresh-"+user).Count(&remaining).Error; err != nil {
+		t.Fatalf("count expired ingest-log rows: %v", err)
+	}
 	if remaining != 0 {
 		t.Fatalf("expired dedup row survived the purge")
 	}
