@@ -28,6 +28,7 @@ import {
   type PanelEntry,
   type WordCardData,
 } from './panelHistory'
+import { dictionaryDefinition } from './dictionaryDefinition'
 import type { ExplanationLanguage } from './assumedExplanationLanguage'
 
 export const PANEL_HISTORY_KEY_PREFIX = 'enx-panel-history'
@@ -69,7 +70,7 @@ export type CombinedWordRequest = {
   key: string
   word: string
   token: number
-  dictionaryChinese: string
+  dictionaryDefinition: string
 }
 
 export type PlannedRequest =
@@ -104,7 +105,7 @@ export type PlannedRequest =
       sentenceId: string | undefined
       key: string
       token: number
-      dictionaryChinese?: string
+      dictionaryDefinition?: string
     }
   | {
       type: 'fetchDictionary'
@@ -223,9 +224,9 @@ const retryCard = (
         sentenceId,
         key: card.key,
         token,
-        dictionaryChinese:
+        dictionaryDefinition:
           card.dictionaryStatus === 'loaded'
-            ? card.dictionaryChinese
+            ? dictionaryDefinition(card)
             : undefined,
       }
     : {
@@ -247,7 +248,7 @@ const combinedWord = (
   key: card.key,
   word: card.word,
   token,
-  dictionaryChinese: card.dictionaryChinese ?? '',
+  dictionaryDefinition: dictionaryDefinition(card) ?? '',
 })
 
 // An absorbed card whose context failed with its dictionary half loaded goes
@@ -534,7 +535,7 @@ const claimSentence = (
           sentenceId: id,
           key: card.key,
           token: card.token!,
-          dictionaryChinese: card.dictionaryChinese,
+          dictionaryDefinition: dictionaryDefinition(card),
         })
       }
     }
@@ -707,7 +708,7 @@ const applyCombined = (
         sentenceId: plan.sentenceId,
         key: request.key,
         token: request.token,
-        dictionaryChinese: request.dictionaryChinese,
+        dictionaryDefinition: request.dictionaryDefinition,
       })
     }
   }

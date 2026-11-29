@@ -647,7 +647,7 @@ describe('panelHistoryStore (ADR-090)', () => {
       expect(result.plan).toHaveLength(1)
       const combined = combinedOf(result.plan)
       expect(combined.sentenceId).toBe(SENTENCE_ID)
-      expect(combined.words.map(w => [w.key, w.dictionaryChinese])).toEqual([
+      expect(combined.words.map(w => [w.key, w.dictionaryDefinition])).toEqual([
         ['great', 'great-dict'],
         ['cats', 'cats-dict'],
       ])
@@ -764,7 +764,7 @@ describe('panelHistoryStore (ADR-090)', () => {
           key: 'are',
           word: 'are',
           token: expect.any(Number),
-          dictionaryChinese: 'are-dict',
+          dictionaryDefinition: 'are-dict',
         },
       ])
       expect(findSentence(again.state.entries, SENTENCE_ID)).toMatchObject({
@@ -892,7 +892,7 @@ describe('panelHistoryStore (ADR-090)', () => {
             sentenceId: SENTENCE_ID,
             key: 'cats',
             token: catsRequest.token,
-            dictionaryChinese: 'cats-dict',
+            dictionaryDefinition: 'cats-dict',
           },
         ])
       })

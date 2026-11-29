@@ -89,6 +89,7 @@ import {
   type WordCardData,
 } from '@/lib/panelHistory'
 import { assumedLanguage } from '@/lib/assumedLanguageQuery'
+import { dictionaryDefinition } from '@/lib/dictionaryDefinition'
 import { MAX_PANEL_SENSES } from '@/lib/englishSenses'
 import {
   BackgroundResponse,
@@ -1221,7 +1222,7 @@ function SidePanelContent() {
 
   // Fetches the dictionary half of a card (pronunciation + ECDICT Chinese +
   // Query Count) via the same getOneWord lookup the page's word popup uses,
-  // and resolves with the looked-up Chinese definition (or undefined on
+  // and resolves with the definition for the model (or undefined on
   // failure/no entry) so callers can feed it into a subsequent
   // dictionary-first AI call (see fetchWordContext below). getOneWord only
   // reads, so this may run as often as needed (ADR-059 Decision 7).
@@ -1236,7 +1237,7 @@ function SidePanelContent() {
       word: string,
       card: CardRequest,
       counts: boolean
-    ): Promise<{ current: boolean; chinese?: string }> => {
+    ): Promise<{ current: boolean; definition?: string }> => {
       const patch = (fields: Partial<WordCardData>) =>
         void patchEntries(prev =>
           patchCard(prev, card.sentenceId, card.key, fields, card.token)
@@ -1264,7 +1265,7 @@ function SidePanelContent() {
             const response = current(delivered)
             // The context call starts once there is a definition (or none),
             // without waiting for the count POST.
-            let shown!: (chinese?: string) => void
+            let shown!: (definition?: string) => void
             const definitionShown = new Promise<string | undefined>(resolve => {
               shown = resolve
             })
@@ -1321,7 +1322,7 @@ function SidePanelContent() {
                   )
                   if (!counts && ecp.LoadCount !== undefined)
                     recordWordLookup(word, ecp)
-                  shown(ecp.Chinese)
+                  shown(dictionaryDefinition(cardDefinition(ecp)))
                 },
                 onCounted: ecp => recordWordLookup(word, ecp),
                 onFailure: response => {
@@ -1331,11 +1332,13 @@ function SidePanelContent() {
                 onRecordFailure: showFailure,
               }
             )
-            const chinese = await Promise.race([
+            const definition = await Promise.race([
               definitionShown,
-              lookup.then(data => data?.Chinese),
+              lookup.then(
+                data => data && dictionaryDefinition(cardDefinition(data))
+              ),
             ])
-            return { current: true, chinese }
+            return { current: true, definition }
           })
         )
         .catch(() =>
@@ -1370,7 +1373,7 @@ function SidePanelContent() {
   // for a card that lost it while the dictionary half was in flight.
   const fetchWordContext = useCallback(
     (word: string, sentence: string, card: CardRequest, counts: boolean) => {
-      fetchDictionary(word, card, counts).then(({ current, chinese }) => {
+      fetchDictionary(word, card, counts).then(({ current, definition }) => {
         if (current) {
           // The context request re-records the card's startedAt as it is
           // sent (the 120 s runs from this request, not the dictionary one).
@@ -1383,7 +1386,7 @@ function SidePanelContent() {
               card.token
             )
             if (committed)
-              fetchContextTranslation(word, sentence, card, chinese)
+              fetchContextTranslation(word, sentence, card, definition)
           })
         }
       })
@@ -1471,7 +1474,7 @@ function SidePanelContent() {
                       request.word,
                       request.sentence,
                       request,
-                      request.dictionaryChinese
+                      request.dictionaryDefinition
                     )
                   },
                   state => {
@@ -1489,7 +1492,7 @@ function SidePanelContent() {
         sentence: combined.sentence,
         sentenceWords: combined.words.map(w => ({
           word: w.word,
-          dictionaryDefinition: w.dictionaryChinese,
+          dictionaryDefinition: w.dictionaryDefinition,
         })),
       } satisfies ContentMessage)
         .then(checkAccountFreshness)
@@ -1549,7 +1552,7 @@ function SidePanelContent() {
               key: req.key,
               token: req.token,
             },
-            req.dictionaryChinese
+            req.dictionaryDefinition
           )
         }
       }
