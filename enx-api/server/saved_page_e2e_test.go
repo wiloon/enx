@@ -28,6 +28,10 @@ func TestE2E_SavedPageIsStored(t *testing.T) {
 		page["url"] != "https://example.com/article" || page["title"] != "Article" {
 		t.Fatalf("save: %d %v", code, saved)
 	}
+	id, ok := page["id"].(string)
+	if !ok || id == "" {
+		t.Fatalf("save: got id %v, want a nonempty string", page["id"])
+	}
 
 	code, listed := doJSON(t, http.MethodGet, ts.URL+"/api/saved-pages", token)
 	pages, _ := listed["pages"].([]any)
@@ -35,7 +39,7 @@ func TestE2E_SavedPageIsStored(t *testing.T) {
 		t.Fatalf("list: %d %v", code, listed)
 	}
 	got, _ := pages[0].(map[string]any)
-	if got["id"] != page["id"] || got["url"] != "https://example.com/article" || got["title"] != "Article" {
-		t.Fatalf("listed %+v, want id=%v url=https://example.com/article title=Article", got, page["id"])
+	if got["id"] != id || got["url"] != "https://example.com/article" || got["title"] != "Article" {
+		t.Fatalf("listed %+v, want id=%s url=https://example.com/article title=Article", got, id)
 	}
 }
