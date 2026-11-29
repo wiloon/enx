@@ -74,12 +74,13 @@ func billingVersion(t *testing.T, userID string) int64 {
 	return v
 }
 
-func newCheckoutDB(t *testing.T, fixtures ...string) {
+func newCheckoutDB(t *testing.T, fixtures ...string) *gorm.DB {
 	t.Helper()
-	newSubscriptionConflictDB(t, fixtures...)
-	if err := sqlitex.DB.AutoMigrate(&sqlitex.Referral{}); err != nil {
+	db := newSubscriptionConflictDB(t, fixtures...)
+	if err := db.AutoMigrate(&sqlitex.Referral{}); err != nil {
 		t.Fatal(err)
 	}
+	return db
 }
 
 func TestCheckoutCompletedStoreReadsTheTopUpOfASessionAcrossEventIDsInTheEndpointScope(t *testing.T) {

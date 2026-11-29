@@ -9,25 +9,25 @@ import (
 	"time"
 
 	"enx-api/billing/credit"
-	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
 )
 
 func TestTrialGrantGrantsOnceAndCountsIt(t *testing.T) {
-	cleanupBillingUser(t, "u-trial-hook")
-	seedUser(t, "u-trial-hook")
+	db := sqlitextest.Open(t)
+	seedUser(t, db, "u-trial-hook")
 	ctx := context.Background()
 	grants := 0
 	g := TrialGrant{Amount: 100, TTL: 7 * 24 * time.Hour, EmailHMAC: fakeHMAC, Observe: func() { grants++ }}
 
 	for i := 0; i < 2; i++ {
-		if err := runNewUserHook(t, g, "u-trial-hook", "hook@example.com"); err != nil {
+		if err := runNewUserHook(t, db, g, "u-trial-hook", "hook@example.com"); err != nil {
 			t.Fatalf("NewUser: %v", err)
 		}
 	}
 
-	got, err := credit.NewLedger(sqlitex.DB).Balance(ctx, "u-trial-hook")
+	got, err := credit.NewLedger(db).Balance(ctx, "u-trial-hook")
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -40,13 +40,14 @@ func TestTrialGrantGrantsOnceAndCountsIt(t *testing.T) {
 }
 
 func TestTrialGrantZeroAmountGrantsNothing(t *testing.T) {
+	db := sqlitextest.Open(t)
 	ctx := context.Background()
 	g := TrialGrant{Amount: 0, TTL: time.Hour, EmailHMAC: fakeHMAC, Observe: func() { t.Fatal("a zero-amount trial must not be counted") }}
 
-	if err := runNewUserHook(t, g, "u-trial-off", "off@example.com"); err != nil {
+	if err := runNewUserHook(t, db, g, "u-trial-off", "off@example.com"); err != nil {
 		t.Fatalf("NewUser: %v", err)
 	}
-	got, err := credit.NewLedger(sqlitex.DB).Balance(ctx, "u-trial-off")
+	got, err := credit.NewLedger(db).Balance(ctx, "u-trial-off")
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -58,21 +59,20 @@ func TestTrialGrantZeroAmountGrantsNothing(t *testing.T) {
 // ADR-062 Decision 3: the email decides, so a second account with the same
 // email (case and spaces aside, which the HMAC folds) gets no trial.
 func TestTrialGrantSkipsAnEmailThatAlreadyHadATrial(t *testing.T) {
-	cleanupBillingUser(t, "u-trial-email-1")
-	cleanupBillingUser(t, "u-trial-email-2")
-	seedUser(t, "u-trial-email-1")
-	seedUser(t, "u-trial-email-2")
+	db := sqlitextest.Open(t)
+	seedUser(t, db, "u-trial-email-1")
+	seedUser(t, db, "u-trial-email-2")
 	ctx := context.Background()
 	hmac := func(email string) string { return "h:" + strings.ToLower(strings.TrimSpace(email)) }
 	g := TrialGrant{Amount: 100, TTL: time.Hour, EmailHMAC: hmac}
 
-	if err := runNewUserHook(t, g, "u-trial-email-1", "again@example.com"); err != nil {
+	if err := runNewUserHook(t, db, g, "u-trial-email-1", "again@example.com"); err != nil {
 		t.Fatalf("NewUser: %v", err)
 	}
-	if err := runNewUserHook(t, g, "u-trial-email-2", " Again@Example.com "); err != nil {
+	if err := runNewUserHook(t, db, g, "u-trial-email-2", " Again@Example.com "); err != nil {
 		t.Fatalf("NewUser: %v", err)
 	}
-	got, err := credit.NewLedger(sqlitex.DB).Balance(ctx, "u-trial-email-2")
+	got, err := credit.NewLedger(db).Balance(ctx, "u-trial-email-2")
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -82,14 +82,15 @@ func TestTrialGrantSkipsAnEmailThatAlreadyHadATrial(t *testing.T) {
 }
 
 func TestTrialGrantWithoutAnEmailGrantsNothing(t *testing.T) {
+	db := sqlitextest.Open(t)
 	ctx := context.Background()
 	g := TrialGrant{Amount: 100, TTL: time.Hour, EmailHMAC: fakeHMAC,
 		Observe: func() { t.Fatal("no email, no trial") }}
 
-	if err := runNewUserHook(t, g, "u-trial-no-email", ""); err != nil {
+	if err := runNewUserHook(t, db, g, "u-trial-no-email", ""); err != nil {
 		t.Fatalf("NewUser: %v", err)
 	}
-	got, err := credit.NewLedger(sqlitex.DB).Balance(ctx, "u-trial-no-email")
+	got, err := credit.NewLedger(db).Balance(ctx, "u-trial-no-email")
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -100,10 +101,10 @@ func TestTrialGrantWithoutAnEmailGrantsNothing(t *testing.T) {
 
 // runNewUserHook runs g as enx does: inside a transaction, calling the
 // after-commit callback once that transaction has committed.
-func runNewUserHook(t *testing.T, g TrialGrant, userID, email string) error {
+func runNewUserHook(t *testing.T, db *gorm.DB, g TrialGrant, userID, email string) error {
 	t.Helper()
 	var afterCommit func()
-	err := sqlitex.DB.Transaction(func(tx *gorm.DB) error {
+	err := db.Transaction(func(tx *gorm.DB) error {
 		var err error
 		afterCommit, err = g.NewUser(context.Background(), tx, userID, email)
 		return err
@@ -123,18 +124,20 @@ func fakeHMAC(email string) string {
 }
 
 func TestMeReportsTrial(t *testing.T) {
+	db := sqlitextest.Open(t)
 	userID := "u-me-trial"
-	seedUser(t, userID)
-	cleanupBillingUser(t, userID)
+	seedUser(t, db, userID)
 	before := time.Now()
-	if err := sqlitex.DB.Transaction(func(tx *gorm.DB) error {
+	if err := db.Transaction(func(tx *gorm.DB) error {
 		_, err := credit.GrantTrialTx(tx, userID, "h:"+userID, 100, 7*24*time.Hour)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	h := newTestBillingHandler(nil, "https://example.com", testStripe(), nil)
+	// Opening another fixture must not change which trial the handler reads.
+	sqlitextest.Open(t)
+	h := newTestBillingHandler(credit.NewLedger(db), nil, "https://example.com", testStripe())
 	w := doRequest(t, http.MethodGet, "/billing/me", h.Me, userID, ``)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status: got %d want 200, body=%s", w.Code, w.Body.String())
@@ -158,7 +161,8 @@ func TestMeReportsTrial(t *testing.T) {
 }
 
 func TestMeTrialExpiresAtIsNullWithoutTrial(t *testing.T) {
-	h := newTestBillingHandler(nil, "https://example.com", testStripe(), nil)
+	db := sqlitextest.Open(t)
+	h := newTestBillingHandler(credit.NewLedger(db), nil, "https://example.com", testStripe())
 	w := doRequest(t, http.MethodGet, "/billing/me", h.Me, "u-me-no-trial", ``)
 	var body struct {
 		Credits map[string]any `json:"credits"`

@@ -43,19 +43,20 @@ func noTrialConfig() *config.Config {
 // adminDictEnvWithConfig is adminDictEnv on the given config.
 func adminDictEnvWithConfig(t *testing.T, cfg *config.Config) (baseURL string, adminToken, plainToken string) {
 	t.Helper()
-	return adminDictEnvServed(t, cfg, e2eServer)
+	baseURL, adminToken, plainToken, _ = adminDictEnvServed(t, cfg, e2eServer)
+	return baseURL, adminToken, plainToken
 }
 
 // adminDictEnvServed is adminDictEnvWithConfig with the server started by
 // serve, for tests that wire the router differently (e.g. a fake Stripe).
-func adminDictEnvServed(t *testing.T, cfg *config.Config, serve func(*testing.T, *gorm.DB, *config.Config) (*httptest.Server, func())) (baseURL string, adminToken, plainToken string) {
+func adminDictEnvServed(t *testing.T, cfg *config.Config, serve func(*testing.T, *gorm.DB, *config.Config) (*httptest.Server, func())) (baseURL, adminToken, plainToken string, db *gorm.DB) {
 	t.Helper()
 
 	env := clerktest.NewEnv(t)
 	cfg.Clerk = env.Config()
 	cfg.Admin.AuthSubjects = []string{adminSub}
 
-	db := sqlitextest.Open(t)
+	db = sqlitextest.Open(t)
 	if db == nil {
 		t.Fatal("db is nil after Open")
 	}
@@ -71,7 +72,7 @@ func adminDictEnvServed(t *testing.T, cfg *config.Config, serve func(*testing.T,
 
 	adminToken = env.SignSessionToken(t, jwt.MapClaims{"sub": adminSub, "email": "admin@example.com", "name": "admin"})
 	plainToken = env.SignSessionToken(t, jwt.MapClaims{"sub": nonAdminSub, "email": "plain@example.com", "name": "plain"})
-	return ts.URL, adminToken, plainToken
+	return ts.URL, adminToken, plainToken, db
 }
 
 func seedEcdict(t *testing.T) {

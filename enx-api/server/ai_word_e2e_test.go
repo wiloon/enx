@@ -79,7 +79,7 @@ const confidentReply = `{"is_word": true, "quality": 9, "senses": [{"pos": "n.",
 
 func TestE2E_AIWordRecordsAnAttemptWithoutAProvider(t *testing.T) {
 	m := metrics.New()
-	base, _, token := adminDictEnvServed(t, noTrialConfig(), func(t *testing.T, db *gorm.DB, cfg *config.Config) (*httptest.Server, func()) {
+	base, _, token, _ := adminDictEnvServed(t, noTrialConfig(), func(t *testing.T, db *gorm.DB, cfg *config.Config) (*httptest.Server, func()) {
 		srv := httptest.NewServer(setupRouter(db, cfg, m))
 		return srv, srv.Close
 	})

@@ -25,7 +25,7 @@ type Status struct {
 type Source interface {
 	IsActiveSubscriber(ctx context.Context, userID string) (bool, error)
 	// TopupBalance is the user's top-up credit balance; it can be negative
-	// (billing/credit.Settle lets a settled call overdraw it).
+	// (credit.Ledger.Settle lets a settled call overdraw it).
 	TopupBalance(ctx context.Context, userID string) (int64, error)
 	// TrialBalance is the user's spendable trial credit: zero once the
 	// trial has expired.

@@ -30,13 +30,14 @@ func TestE2E_AdminUsers_RequiresAdmin(t *testing.T) {
 // ledger. The totals, usage window, sorts and status mapping are covered in
 // adminuser and repo.
 func TestE2E_AdminUsers_ListDetailAndLedger(t *testing.T) {
-	base, adminToken, plainToken := adminDictEnv(t)
+	base, adminToken, plainToken, db := adminDictEnvServed(t, noTrialConfig(), e2eServer)
+	ledger := credit.NewLedger(db)
 	userID := signedInUserID(t, base, plainToken, nonAdminSub)
 	ctx := context.Background()
-	if err := credit.NewLedger(sqlitex.DB).GrantAdmin(ctx, userID, 70, "support comp"); err != nil {
+	if err := ledger.GrantAdmin(ctx, userID, 70, "support comp"); err != nil {
 		t.Fatalf("GrantAdmin: %v", err)
 	}
-	if err := credit.NewLedger(sqlitex.DB).Settle(ctx, userID, "translate_sentence", 40); err != nil {
+	if err := ledger.Settle(ctx, userID, "translate_sentence", 40); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 	if err := repo.AddLookupEvent(ctx, sqlitex.LookupEvent{UserID: userID, At: time.Now().UnixMilli(), Outcome: "allowed"}); err != nil {

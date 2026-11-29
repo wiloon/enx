@@ -50,10 +50,11 @@ func normalGrantEffects(revision int64, invoiceID string) invoicepaid.Effects {
 
 // newInvoiceDB seeds u_topup with an unclassified, ownerless-checkout row of
 // sub_new (version 1) owned by u_topup.
-func newInvoiceDB(t *testing.T, fixtures ...string) {
+func newInvoiceDB(t *testing.T, fixtures ...string) *gorm.DB {
 	t.Helper()
-	newCheckoutDB(t, append([]string{"topup-only.sql"}, fixtures...)...)
+	db := newCheckoutDB(t, append([]string{"topup-only.sql"}, fixtures...)...)
 	seedSubscription(t, subscriptionRow{ID: "sub_new", UserID: "u_topup", CustomerID: "cus_topup", Status: "active"})
+	return db
 }
 
 func poolBalanceOf(t *testing.T, userID string) int64 {
