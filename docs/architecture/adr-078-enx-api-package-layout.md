@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-11-11
-related: AGENTS.md §enx-api（「SQL lives in `repo/`」）、docs/agents/enx-api-design.md §Layer Separation、PR #799、issue #1283（词典适配器的数据库句柄注入）
+related: AGENTS.md §enx-api（「SQL lives in `repo/`」）、docs/agents/enx-api-design.md §Layer Separation、PR #799、issue #1283（词典适配器的数据库句柄注入）、issue #1286（阅读统计和生词本的数据库句柄注入）
 ---
 
 # ADR-078：enx-api 的包布局——领域包自带 HTTP 与适配器，技术层包逐步退场
