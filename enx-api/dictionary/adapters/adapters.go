@@ -19,6 +19,8 @@ import (
 	"enx-api/repo"
 	"enx-api/utils/logger"
 	"enx-api/utils/sqlitex"
+
+	"gorm.io/gorm"
 )
 
 // WordLookupRecords is the dictionary.WordLookupRecords backed by the words
@@ -43,9 +45,14 @@ func (LookupEvents) Add(ctx context.Context, e dictionary.LookupEvent) error {
 }
 
 // WordsTable is the dictionary.WordStore backed by the words table.
-type WordsTable struct{}
+type WordsTable struct{ db *gorm.DB }
 
-func (WordsTable) Find(_ context.Context, english string, includeAI bool) (string, dictionary.Entry, bool, error) {
+// NewWords returns the word store on db, the application database. Find and
+// Add still go through the legacy repo, which uses the same database in
+// production.
+func NewWords(db *gorm.DB) WordsTable { return WordsTable{db: db} }
+
+func (t WordsTable) Find(_ context.Context, english string, includeAI bool) (string, dictionary.Entry, bool, error) {
 	w, err := repo.FindWordForLookup(english, includeAI)
 	if err != nil {
 		return "", dictionary.Entry{}, false, err
@@ -61,7 +68,7 @@ func (WordsTable) Find(_ context.Context, english string, includeAI bool) (strin
 	}, true, nil
 }
 
-func (WordsTable) Add(ctx context.Context, entry dictionary.Entry) (string, error) {
+func (t WordsTable) Add(ctx context.Context, entry dictionary.Entry) (string, error) {
 	row := repo.Word{
 		English:       entry.English,
 		Chinese:       entry.Chinese,
@@ -83,7 +90,7 @@ func (WordsTable) Add(ctx context.Context, entry dictionary.Entry) (string, erro
 		if existing.Id == "" {
 			return "", err
 		}
-		if err := fillEmptyWord(sqlitex.DB.WithContext(ctx), existing.Id, row); err != nil {
+		if err := fillEmptyWord(t.db.WithContext(ctx), existing.Id, row); err != nil {
 			return "", err
 		}
 		return existing.Id, nil
@@ -92,9 +99,9 @@ func (WordsTable) Add(ctx context.Context, entry dictionary.Entry) (string, erro
 }
 
 // ID finds the live row in any case and either apostrophe (ADR-043).
-func (WordsTable) ID(ctx context.Context, english string) (string, bool, error) {
+func (t WordsTable) ID(ctx context.Context, english string) (string, bool, error) {
 	var ids []string
-	err := sqlitex.DB.WithContext(ctx).Model(&repo.Word{}).
+	err := t.db.WithContext(ctx).Model(&repo.Word{}).
 		Where("english = ? AND deleted_at IS NULL", repo.CanonicalEnglish(english)).
 		Limit(1).Pluck("id", &ids).Error
 	if err != nil || len(ids) == 0 {

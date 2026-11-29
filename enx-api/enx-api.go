@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 const (
@@ -94,7 +95,7 @@ func main() {
 	tasks := &backgroundTasks{}
 	tasks.start("reader document cleanup", func() { runReaderDocumentCleanup(appCtx) })
 	tasks.start("stats and lookup cleanup", func() {
-		runStatsIngestLogCleanup(appCtx, cfg.Stats.Ingest.LogTTL(), cfg.Stats.LookupEvents.RetentionDays, userStats)
+		runStatsIngestLogCleanup(appCtx, application.DB(), cfg.Stats.Ingest.LogTTL(), cfg.Stats.LookupEvents.RetentionDays, userStats)
 	})
 	tasks.start("trial expiry", func() { runTrialExpiry(appCtx) })
 	// Referrer rewards need Stripe to check each payment for a refund or
@@ -164,9 +165,9 @@ func runReaderDocumentCleanup(ctx context.Context) {
 
 // runStatsIngestLogCleanup runs runStatsJobs once on start, so a restart
 // doesn't leave a backlog, then hourly, mirroring the reader cleanup.
-func runStatsIngestLogCleanup(ctx context.Context, ttl time.Duration, lookupEventRetentionDays int, activeUsers *userstats.Service) {
+func runStatsIngestLogCleanup(ctx context.Context, db *gorm.DB, ttl time.Duration, lookupEventRetentionDays int, activeUsers *userstats.Service) {
 	purge := func(ctx context.Context) {
-		runStatsJobs(ctx, time.Now(), ttl, lookupEventRetentionDays, activeUsers)
+		runStatsJobs(ctx, db, time.Now(), ttl, lookupEventRetentionDays, activeUsers)
 	}
 
 	runPeriodic(ctx, time.Hour, purge)
@@ -179,7 +180,7 @@ func runStatsIngestLogCleanup(ctx context.Context, ttl time.Duration, lookupEven
 // deleting them (ADR-095). daily_stats, active_users_daily and
 // anonymous_lookups_daily are history and are never deleted. Every step is
 // safe to rerun.
-func runStatsJobs(ctx context.Context, now time.Time, ingestLogTTL time.Duration, lookupEventRetentionDays int, activeUsers *userstats.Service) {
+func runStatsJobs(ctx context.Context, db *gorm.DB, now time.Time, ingestLogTTL time.Duration, lookupEventRetentionDays int, activeUsers *userstats.Service) {
 	deleted, err := stats.PurgeIngestLog(ctx, now, ingestLogTTL)
 	if err != nil {
 		logJobFailure(ctx, "stats: purge ingest log", err)
@@ -189,14 +190,14 @@ func runStatsJobs(ctx context.Context, now time.Time, ingestLogTTL time.Duration
 
 	runLookupEventJob(ctx, now, lookupEventRetentionDays, activeUsers)
 
-	deleted, err = dictadapters.QuotaUsage{}.DeleteOutsideRetention(ctx, now, lookupEventRetentionDays)
+	deleted, err = dictadapters.NewQuotaUsage(db).DeleteOutsideRetention(ctx, now, lookupEventRetentionDays)
 	if err != nil {
 		logJobFailure(ctx, "dictionary: lookup quota usage cleanup", err)
 	} else if deleted > 0 {
 		logger.Infof("dictionary: deleted %d lookup quota usage row(s) past retention", deleted)
 	}
 
-	days, err := dictadapters.AnonymousDeviceUsage{}.Rollup(ctx, now)
+	days, err := dictadapters.NewAnonymousDeviceUsage(db).Rollup(ctx, now)
 	if err != nil {
 		logJobFailure(ctx, "dictionary: anonymous lookup rollup", err)
 	} else if days > 0 {

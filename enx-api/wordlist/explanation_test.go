@@ -34,7 +34,7 @@ func (w brokenWiktionary) Read(context.Context, string) (dictionary.WiktionaryRe
 
 // senses is the production sense reader over wiktionary.
 func senses(wiktionary dictionary.Wiktionary) EnglishSenses {
-	return dictionary.NewService(adapters.WordsTable{}, adapters.Ecdict{}, nil, wiktionary)
+	return dictionary.NewService(adapters.NewWords(sqlitex.DB), adapters.Ecdict{}, nil, wiktionary)
 }
 
 // explained indexes the response rows by English spelling.

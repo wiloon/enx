@@ -34,7 +34,7 @@ var defaultLookupQuota = config.StripeQuota{DictionaryLookupDailyFree: 200, Dict
 // production wiring, metered with limits, and returns the recorder.
 func sendWordLookup(t *testing.T, limits config.StripeQuota, userID, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	meter := dictionary.NewQuotaMeter(adapters.QuotaUsage{}, entadapters.NewBilling(sqlitex.DB, nil), limits, time.Now)
+	meter := dictionary.NewQuotaMeter(adapters.NewQuotaUsage(sqlitex.DB), entadapters.NewBilling(sqlitex.DB, nil), limits, time.Now)
 	reviews := review.NewService(reviewadapters.NewStore(sqlitex.DB), time.Now)
 	h := NewWordLookupHandlerWithQuotaTiers(dictionary.NewWordLookups(adapters.WordLookupRecords{}, reviews, meter, adapters.LookupEvents{}, time.Now), entadapters.NewBilling(sqlitex.DB, nil))
 	router := gin.New()

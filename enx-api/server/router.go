@@ -159,8 +159,8 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 
 	// The daily lookup quota (ADR-079 Decision 5): each caller charges it
 	// before it resolves; dictionaryService itself never does.
-	lookupQuota := dictionary.NewQuotaMeter(adapters.QuotaUsage{}, quotaTiers, cfg.Stripe.Quota, time.Now)
-	dictionaryService := dictionary.NewService(adapters.WordsTable{}, adapters.Ecdict{}, entitlements,
+	lookupQuota := dictionary.NewQuotaMeter(adapters.NewQuotaUsage(db), quotaTiers, cfg.Stripe.Quota, time.Now)
+	dictionaryService := dictionary.NewService(adapters.NewWords(db), adapters.Ecdict{}, entitlements,
 		adapters.OpenWiktionary(cfg.Wiktionary.DBPath))
 	if m != nil {
 		dictionaryService.RecordAIWordOutcomes(m)
@@ -176,7 +176,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 		dictionaryService, aiPolicy,
 	).WithExplanationLanguages(explanationLanguages)
 	// Batch definitions (ADR-079 Decision 1): the quota, no lookup event.
-	entriesHandler := dictionaryhttp.NewHandler(dictionary.NewEntries(dictionaryService, lookupQuota, aiPolicy, adapters.LookedUpWords{}, explanationLanguages), quotaTiers)
+	entriesHandler := dictionaryhttp.NewHandler(dictionary.NewEntries(dictionaryService, lookupQuota, aiPolicy, adapters.NewLookedUpWords(db), explanationLanguages), quotaTiers)
 
 	// Sentence translation is an optional feature: if sentence-translate.provider
 	// is unset, it stays disabled (same "unconfigured but not fatal" pattern as
@@ -222,9 +222,9 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 			if eng, ok := aitranslate.AsEnglishWordDefiner(sentenceTranslator); ok {
 				dictionaryService.EnableEnglishAI(adapters.AIEnglishDefiner{Definer: eng}, wordeng.PromptVersion)
 			}
-			dictionaryService.UseEnglishAI(adapters.AIEnglishDefinitions{})
+			dictionaryService.UseEnglishAI(adapters.NewAIEnglishDefinitions(db))
 			dictionaryService.LimitTrial(trialGate)
-			dictionaryService.UseCandidates(adapters.AICandidates{})
+			dictionaryService.UseCandidates(adapters.NewAICandidates(db))
 			if !dictionaryService.AIConfigured() {
 				logger.Warnf("AI word lookup is off: define-word has no price; set a complete [stripe.costs.default] (STRIPE_COSTS_DEFAULT_WEIGHT_IN/_WEIGHT_OUT/_DIVISOR) or a complete [stripe.costs.define-word] block")
 			}
@@ -409,7 +409,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 		adminDict.PUT("/words/:word", handlers.AdminEditWord)
 		adminDict.DELETE("/words/:word", handlers.AdminDeleteWord)
 		// The AI candidate definition review queue (ADR-091).
-		candidatesHandler := dictionaryhttp.NewCandidatesHandler(adapters.AICandidates{})
+		candidatesHandler := dictionaryhttp.NewCandidatesHandler(adapters.NewAICandidates(db))
 		adminDict.GET("/ai-candidates", candidatesHandler.List)
 		adminDict.POST("/ai-candidates/:word/approve", candidatesHandler.Approve)
 		adminDict.POST("/ai-candidates/:word/reject", candidatesHandler.Reject)
@@ -476,7 +476,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 			RequestsPerSecond: cfg.RateLimit.RequestsPerSecond,
 			Burst:             cfg.RateLimit.Burst,
 		}, nil),
-		dictionary.NewMemoryIPDailyCounter(), adapters.AnonymousDeviceUsage{},
+		dictionary.NewMemoryIPDailyCounter(), adapters.NewAnonymousDeviceUsage(db),
 		dictionary.AnonymousLimits{
 			Enabled:     cfg.AnonymousLookup.Enabled,
 			DeviceDaily: cfg.AnonymousLookup.DeviceDailyLimit,

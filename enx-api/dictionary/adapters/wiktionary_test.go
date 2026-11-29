@@ -10,7 +10,6 @@ import (
 
 	"enx-api/dictionary"
 	"enx-api/ecdict/ecdicttest"
-	"enx-api/utils/sqlitex"
 	"enx-api/wiktionarybuild/wiktionarytest"
 )
 
@@ -111,8 +110,8 @@ func formsFile(t *testing.T) string {
 }
 
 func TestLookupExplainsTheLemmaOfAFormECDICTKnowsOnlyAsOne(t *testing.T) {
-	setupWordsDB(t)
-	service := dictionary.NewService(WordsTable{}, Ecdict{}, nil, OpenWiktionary(formsFile(t)))
+	db := setupWordsDB(t)
+	service := dictionary.NewService(NewWords(db), Ecdict{}, nil, OpenWiktionary(formsFile(t)))
 
 	for _, tc := range []struct{ word, gloss, note, ipa string }{
 		{"was", "To be.", "past tense of be", "/wʌz/"},
@@ -192,7 +191,7 @@ func alsoFile(t *testing.T) string {
 }
 
 func TestLookupNotesTheAlsoLemmaOfAWordWithItsOwnEntries(t *testing.T) {
-	setupWordsDB(t)
+	db := setupWordsDB(t)
 	path := alsoFile(t)
 	openService := func(t *testing.T) *dictionary.Service {
 		t.Helper()
@@ -205,7 +204,7 @@ func TestLookupNotesTheAlsoLemmaOfAWordWithItsOwnEntries(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		return dictionary.NewService(WordsTable{}, Ecdict{}, nil, file)
+		return dictionary.NewService(NewWords(db), Ecdict{}, nil, file)
 	}
 	check := func(t *testing.T, service *dictionary.Service, word, gloss, note, ipa string) {
 		t.Helper()
@@ -228,12 +227,12 @@ func TestLookupNotesTheAlsoLemmaOfAWordWithItsOwnEntries(t *testing.T) {
 	})
 
 	// A file built before the table existed: the own entries, and no note.
-	db, err := sql.Open("sqlite", path)
+	raw, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, dropErr := db.Exec(`DROP TABLE lemma_also`)
-	closeErr := db.Close()
+	_, dropErr := raw.Exec(`DROP TABLE lemma_also`)
+	closeErr := raw.Close()
 	if dropErr != nil {
 		t.Fatal(dropErr)
 	}
@@ -246,19 +245,19 @@ func TestLookupNotesTheAlsoLemmaOfAWordWithItsOwnEntries(t *testing.T) {
 }
 
 func TestWordsTableIDFindsAnyLiveRow(t *testing.T) {
-	setupWordsDB(t)
-	empty := seedEmptyWord(t, "don't")
-	ai := seedWord(t, "light", "光")
-	if err := sqlitex.DB.Exec("UPDATE words SET source = 'ai' WHERE id = ?", ai).Error; err != nil {
+	db := setupWordsDB(t)
+	empty := seedEmptyWord(t, db, "don't")
+	ai := seedWord(t, db, "light", "光")
+	if err := db.Exec("UPDATE words SET source = 'ai' WHERE id = ?", ai).Error; err != nil {
 		t.Fatal(err)
 	}
-	gone := seedWord(t, "gone", "走")
-	if err := sqlitex.DB.Exec("UPDATE words SET deleted_at = 2 WHERE id = ?", gone).Error; err != nil {
+	gone := seedWord(t, db, "gone", "走")
+	if err := db.Exec("UPDATE words SET deleted_at = 2 WHERE id = ?", gone).Error; err != nil {
 		t.Fatal(err)
 	}
 
 	for english, want := range map[string]string{"Don’t": empty, "Light": ai, "gone": "", "unknown": ""} {
-		id, ok, err := (WordsTable{}).ID(context.Background(), english)
+		id, ok, err := NewWords(db).ID(context.Background(), english)
 		if err != nil || id != want || ok != (want != "") {
 			t.Errorf("ID(%q) = %q, %v, %v; want %q", english, id, ok, err, want)
 		}
@@ -266,19 +265,19 @@ func TestWordsTableIDFindsAnyLiveRow(t *testing.T) {
 }
 
 func TestWordsTableAddStoresAWiktionaryRowWithoutChinese(t *testing.T) {
-	setupWordsDB(t)
+	db := setupWordsDB(t)
 	entry := dictionary.Entry{English: "went", Origin: dictionary.OriginWiktionary}
 
-	id, err := (WordsTable{}).Add(context.Background(), entry)
+	id, err := NewWords(db).Add(context.Background(), entry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if row := wordRow(t, id); row.Chinese != "" || row.Pronunciation != "" || row.Source != "wiktionary" {
+	if row := wordRow(t, db, id); row.Chinese != "" || row.Pronunciation != "" || row.Source != "wiktionary" {
 		t.Fatalf("row = %+v", row)
 	}
 
 	// A concurrent lookup that added it first keeps its row as it is.
-	again, err := (WordsTable{}).Add(context.Background(), entry)
+	again, err := NewWords(db).Add(context.Background(), entry)
 	if err != nil || again != id {
 		t.Fatalf("second Add = %q, %v; want %s", again, err, id)
 	}

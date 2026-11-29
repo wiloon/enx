@@ -14,10 +14,12 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	stripeSDK "github.com/stripe/stripe-go/v86"
+	"gorm.io/gorm"
 )
 
 // Application owns the HTTP router and the billing workers sharing its lifetime.
 type Application struct {
+	db      *gorm.DB
 	router  *gin.Engine
 	billing *billingLifecycle
 }
@@ -40,7 +42,7 @@ func Initialize(ctx context.Context, cfg *config.Config, m *metrics.Metrics, sc 
 	if err != nil {
 		return nil, err
 	}
-	a := &Application{router: setupRouterWithBilling(db, cfg, m, sc, clerkBackend(cfg.Clerk), assembly)}
+	a := &Application{db: db, router: setupRouterWithBilling(db, cfg, m, sc, clerkBackend(cfg.Clerk), assembly)}
 	if assembly != nil {
 		lifecycle, err := startBillingLifecycle(ctx, assembly)
 		if err != nil {
@@ -50,6 +52,10 @@ func Initialize(ctx context.Context, cfg *config.Config, m *metrics.Metrics, sc 
 	}
 	return a, nil
 }
+
+// DB is the application database handle Initialize opened, for the jobs that
+// run beside the router.
+func (a *Application) DB() *gorm.DB { return a.db }
 
 // Handler is the router that serves every HTTP route.
 func (a *Application) Handler() http.Handler { return a.router }

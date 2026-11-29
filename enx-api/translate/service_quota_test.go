@@ -51,8 +51,8 @@ func newHandler(dict dictionary.Resolver, meter dictionary.Meter, reviews WordCo
 
 func newTestHandlerWithQuota(limits config.StripeQuota) *Handler {
 	return newHandler(
-		dictionary.NewService(adapters.WordsTable{}, adapters.Ecdict{}, noAI{}, nil),
-		dictionary.NewQuotaMeter(adapters.QuotaUsage{}, entadapters.NewBilling(sqlitex.DB, nil), limits, time.Now),
+		dictionary.NewService(adapters.NewWords(sqlitex.DB), adapters.Ecdict{}, noAI{}, nil),
+		dictionary.NewQuotaMeter(adapters.NewQuotaUsage(sqlitex.DB), entadapters.NewBilling(sqlitex.DB, nil), limits, time.Now),
 		repo.WordCounts{},
 	)
 }
