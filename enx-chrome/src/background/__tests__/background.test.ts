@@ -1818,7 +1818,9 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
   const send = (request: unknown): Promise<unknown> =>
     new Promise(resolve => listener(request, {}, resolve))
 
-  it('POSTs the sentence and every word to /api/translate/sentence-with-words and maps the glosses', async () => {
+  it('POSTs the sentence with each full dictionary definition and maps the glosses', async () => {
+    const dictionaryDefinition =
+      'plural of cat\nnoun: a small domesticated feline.\nnoun: a member of the cat family.'
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(
       jsonResponse(200, {
         success: true,
@@ -1834,7 +1836,7 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
       type: 'translateSentenceWithWords',
       sentence: ' Cats are great pets. ',
       sentenceWords: [
-        { word: 'cats', dictionaryDefinition: '猫科动物' },
+        { word: 'cats', dictionaryDefinition },
         { word: 'great', dictionaryDefinition: '' },
       ],
     })
@@ -1849,31 +1851,35 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
     })
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
     expect(url).toContain('/api/translate/sentence-with-words')
+    expect(init.method).toBe('POST')
     expect(JSON.parse(init.body)).toEqual({
       sentence: 'Cats are great pets.',
       words: [
-        { word: 'cats', dictionaryDefinition: '猫科动物' },
+        { word: 'cats', dictionaryDefinition },
         { word: 'great', dictionaryDefinition: '' },
       ],
     })
   })
 
-  it('POSTs the word-in-context definition as dictionaryDefinition', async () => {
+  it('POSTs the full word-in-context definition as dictionaryDefinition', async () => {
+    const dictionaryDefinition =
+      'plural of pet\nnoun: an animal kept for companionship.\nnoun: a person treated with special favour.'
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(
-      jsonResponse(200, { success: true, chinese: '很棒的', why: '' })
+      jsonResponse(200, { success: true, chinese: '宠物', why: '' })
     )
     await send({
       type: 'translateWordInContext',
       sentence: 'Cats are great pets.',
-      word: 'great',
-      dictionaryDefinition: 'adj. 很棒的',
+      word: 'pets',
+      dictionaryDefinition,
     })
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
     expect(url).toContain('/api/translate/word-in-context')
+    expect(init.method).toBe('POST')
     expect(JSON.parse(init.body)).toEqual({
       sentence: 'Cats are great pets.',
-      word: 'great',
-      dictionaryDefinition: 'adj. 很棒的',
+      word: 'pets',
+      dictionaryDefinition,
     })
   })
 
