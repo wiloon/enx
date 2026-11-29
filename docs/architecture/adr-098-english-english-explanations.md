@@ -38,7 +38,8 @@ Catglish 的释义只有英→中。线上第一位真实用户（注册的免�
 - 专有名词（`pos = name`，约 20 万条，人名地名）**保留**。英文模式下音标用 Wiktionary 的 IPA（美式、英式各一个），不用 ECDICT 的音标。
 - 例句只保留真正的例句（#1295）：除带出处的引文外，整条丢掉（不截短）以关系标签加冒号开头的（`Synonym(s)`、`Near-synonym(s)`、`Antonym(s)`、`Hypernym(s)`、`Hyponym(s)`、`Meronym(s)`、`Holonym(s)`、`Coordinate term(s)`、`Alternative form(s)`、`See also`、`Former name(s)`、`Pitch contour`）、以 `http(s)://` 开头的，以及以日期加逗号开头的（年份、用连字符或短破折号连接的年份区间、`c. 1851`、日月年）。
 - **ECDICT 只在构建时用作「这个词只是变形」的信号**（#1295）：有自己词条、又是另一个词变形的键，如果它的 ECDICT `translation` 只含原形引用（`be的过去式`、`have的第三人称单数现在式`、`be的现在时复数或第二人称单数` 这类，可带词性前缀；任何其他文字都算它自己的义项），就记进 `lemma_preferred` 表；ECDICT 没有这个词或 `translation` 为空时，自己的词条全是专有名词（`pos = name`）才记。具体语法见 #1295。中文不写进文件。
-- `schema_version` 保持 1：读取方可以缺省的新增表不升版本号。服务端打开文件时检查一次有没有这张表，没有就当作没有任何标记；旧版服务端忽略这张表，回滚后仍能打开新文件。
+- **ECDICT 也在构建时决定「同时注明原形」**（#1318）：有自己词条、没记进 `lemma_preferred`、又有一条变形关系的键，如果 ECDICT 在这个词的 `exchange` 里记了原形（`0:<原形>`），并且和它某条变形关系的原形一致（不分大小写），就记进 `lemma_also` 表（键 → 原形）。ECDICT 没记原形的不记，所以 `run`、`get` 不会出现 rin、git 这类冷门原形。关系用词仍取 Wiktionary 的标签，不用 ECDICT 的 `1:` 字段（它把 `rose` 标成了过去分词）。
+- `schema_version` 保持 1：读取方可以缺省的新增表不升版本号（`lemma_preferred`、`lemma_also`）。服务端打开文件时检查一次有没有这两张表，没有就当作没有任何标记；旧版服务端忽略这张表，回滚后仍能打开新文件。
 - 过滤带 `archaic`、`obsolete`、`historical` 标签的义项。词性的先后顺序有 ECDICT 词性频率字段（`pos`）时按它排，没有时按 Wiktionary 原顺序。
 - 社区没有 Wiktextract 的标准 SQLite 格式，各工具自己定义。我们的表沿用 Wiktextract 的字段名：`meta`（数据来源、日期、版本、许可证、计数）、`entries`、`senses`、`examples`、`forms`（变形 → 原形）、`form_ipa`（只有变形义项、没有自己词条的词的音标，如 `went`）。具体表结构在 #1233。查询键的规则是 `wordform` 里的一个导出函数，构建程序和服务端查词调用同一个。
 - 音标总是**被点词形自己的**（所有者决定）：点 `went` 显示 `go` 的义项和 `went` 的音标；没有就不显示，不借原形的。浮层只显示一个音标：有美式用美式，否则用英式。
@@ -56,7 +57,7 @@ Catglish 的释义只有英→中。线上第一位真实用户（注册的免�
 
 - 解释语言为 `en` 时，`dictionary.Service.Resolve`（ADR-018）释义来自 Wiktionary 文件，不用 `words` / ECDICT 的释义（它们只用来确定词的身份，见下）。没有自己词条的变形词，或被记进 `lemma_preferred`（决策 3）的词，跳回原形：`was` 显示 `be` 的词条，标题下注明 "past tense of be"；有自己词条的词（如 `left`）显示自己的词条，见下。
 - **短语这一版仍走 AI**：浮层点词只接受单个词（`QUERY /api/dictionary/entries` 拒收带空格的条目），划选多个词走 ADR-008 的语境查询，本来就由 AI 解释；英英模式下 AI 用简单英文解释（#1237）。让短语先查内置词典（ECDICT / Wiktionary）以后单独做（#1241，P3）。
-- 被点的词自己有词条时显示它自己的词条，不加变形注记（所有者决定，#1295；`left` 只显示自己的词条）。只有变形关系时，或者它被记进 `lemma_preferred`（决策 3）时，才跳回原形并注明（`ran`："past tense of run"）；原形取第一条指向别的键的变形关系，音标仍是被点词形自己的。
+- 被点的词自己有词条时显示它自己的词条。一般不加变形注记（#1295 去掉了 `run` 下的 "also past participle of rin" 这类噪音），只有记进 `lemma_also`（决策 3）的词，在自己的词条上方注明 "also <关系> of <原形>"（所有者决定，#1318；`saw`："also past tense of see"，`left`："also past tense of leave"），不带出原形的义项。"also" 不能省：下面的义项是这个词自己的，写成 "past tense of see" 会被读成 see 的义项。只有变形关系时，或者它被记进 `lemma_preferred`（决策 3）时，才跳回原形并注明（`ran`："past tense of run"）；原形取第一条指向别的键的变形关系，音标仍是被点词形自己的。
 - **查不到时**走 AI 兜底，AI 输出英英释义和例句。资格沿用 ADR-045：订阅、充值余额或未过期的试用积分（ADR-048）都可以用；没有订阅的用户自动 AI 兜底默认关，需要手动点「用 AI 查询」。没有 AI 资格的免费用户看到「没有找到英文释义」和升级入口；#1170 的每日 AI 额度上线后，他们每天也能用几次。
 - **不退回显示中文释义**：选了英文的用户可能看不懂中文。
 - **AI 英文释义的共享和读取**：和中文 AI 兜底一样，所有可以用 AI 的用户共享，不论质量分（所有者决定）；质量分和提示词版本留给管理员复核（#1231）。因此英文路径不设 `MinQuality`，也不受 ADR-045 决策 8 的每用户每日写入上限约束（调用次数上限照旧）。Wiktionary 未命中时，第一次查词（`Resolve`）就读这张表，只对可以用 AI 的用户返回，规则同 ADR-045 决策 6；Wiktionary 命中优先于表里的 AI 释义。
