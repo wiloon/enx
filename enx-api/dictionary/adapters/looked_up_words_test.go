@@ -63,4 +63,9 @@ func TestLookedUpWordsReturnsOnlyRequestedLookedUpWordsCaseInsensitively(t *test
 	if !reflect.DeepEqual(got, []string{"Run", "hello"}) {
 		t.Fatalf("words %v, want [Run hello]", got)
 	}
+
+	got, err = (LookedUpWords{}).LookedUpWords(context.Background(), "u1", []string{})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("empty request: words %v, err %v, want no words and no error", got, err)
+	}
 }
