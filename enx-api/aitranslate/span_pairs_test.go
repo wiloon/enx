@@ -67,11 +67,13 @@ func asJSON(t *testing.T, v any) string {
 }
 
 var pairedLanguages = []struct {
-	lang       dictionary.Language
-	translated string
+	lang               dictionary.Language
+	translated         string
+	sentencePrompt     string
+	sentenceWordPrompt string
 }{
-	{dictionary.LanguageZhHans, "河岸很陡。"},
-	{dictionary.LanguageEnglish, "The side of the river went up fast."},
+	{dictionary.LanguageZhHans, "河岸很陡。", sentence.PairedSystemPrompt, sentenceword.PairedWordsSystemPrompt},
+	{dictionary.LanguageEnglish, "The side of the river went up fast.", sentence.EnglishPairedSystemPrompt, sentenceword.EnglishPairedWordsSystemPrompt},
 }
 
 func TestSpanPairsReachTheResponseInBothLanguages(t *testing.T) {
@@ -99,7 +101,14 @@ func TestSpanPairsReachTheResponseInBothLanguages(t *testing.T) {
 					}
 				}
 				if len(got.chat.Calls) != 1 {
-					t.Errorf("model calls = %d, want 1", len(got.chat.Calls))
+					t.Fatalf("model calls = %d, want 1", len(got.chat.Calls))
+				}
+				wantPrompt := l.sentencePrompt
+				if endpoint == withWords {
+					wantPrompt = l.sentenceWordPrompt
+				}
+				if got.chat.Calls[0].System != wantPrompt {
+					t.Errorf("system prompt = %q, want %q", got.chat.Calls[0].System, wantPrompt)
 				}
 			})
 		}
