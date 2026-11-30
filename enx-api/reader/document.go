@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"enx-api/reader/saving"
 	"enx-api/utils/sqlitex"
@@ -46,9 +47,20 @@ func documentFromRow(row sqlitex.ReaderDocument) *Document {
 	}
 }
 
+// ReaderDocuments stores and serves Reader documents in the application
+// database.
+type ReaderDocuments struct {
+	db *gorm.DB
+}
+
+// NewReaderDocuments returns the Reader documents held in db.
+func NewReaderDocuments(db *gorm.DB) *ReaderDocuments {
+	return &ReaderDocuments{db: db}
+}
+
 // CreateDocument stores content for userID and returns the created document,
 // expiring retentionPeriod (7 days) after now.
-func CreateDocument(ctx context.Context, userID, content string, now time.Time) (*Document, error) {
+func (r *ReaderDocuments) CreateDocument(ctx context.Context, userID, content string, now time.Time) (*Document, error) {
 	if content == "" {
 		return nil, ErrContentEmpty
 	}
@@ -56,7 +68,7 @@ func CreateDocument(ctx context.Context, userID, content string, now time.Time) 
 		return nil, ErrContentTooLong
 	}
 
-	if err := evictOldestIfAtCap(ctx, userID); err != nil {
+	if err := r.evictOldestIfAtCap(ctx, userID); err != nil {
 		return nil, err
 	}
 
@@ -69,7 +81,7 @@ func CreateDocument(ctx context.Context, userID, content string, now time.Time) 
 		ExpiresAt:    now.Add(retentionPeriod).UnixMilli(),
 	}
 
-	if err := sqlitex.DB.WithContext(ctx).Create(&row).Error; err != nil {
+	if err := r.db.WithContext(ctx).Create(&row).Error; err != nil {
 		return nil, err
 	}
 
@@ -89,9 +101,9 @@ type DocumentSummary struct {
 // ListDocuments returns userID's non-expired documents, most recently
 // created-or-edited first: editing a document (UpdateDocument) counts as
 // fresh activity and moves it back to the top.
-func ListDocuments(ctx context.Context, userID string, now time.Time) ([]DocumentSummary, error) {
+func (r *ReaderDocuments) ListDocuments(ctx context.Context, userID string, now time.Time) ([]DocumentSummary, error) {
 	var rows []sqlitex.ReaderDocument
-	if err := sqlitex.DB.WithContext(ctx).
+	if err := r.db.WithContext(ctx).
 		Where("user_id = ? AND expires_at > ?", userID, now.UnixMilli()).
 		Order("updated_at DESC").
 		Find(&rows).Error; err != nil {
@@ -112,9 +124,9 @@ func ListDocuments(ctx context.Context, userID string, now time.Time) ([]Documen
 
 // GetDocument returns userID's document id if it exists, belongs to userID,
 // and has not expired. Otherwise it returns gorm.ErrRecordNotFound.
-func GetDocument(ctx context.Context, userID, id string, now time.Time) (*Document, error) {
+func (r *ReaderDocuments) GetDocument(ctx context.Context, userID, id string, now time.Time) (*Document, error) {
 	var row sqlitex.ReaderDocument
-	if err := sqlitex.DB.WithContext(ctx).
+	if err := r.db.WithContext(ctx).
 		Where("id = ? AND user_id = ? AND expires_at > ?", id, userID, now.UnixMilli()).
 		First(&row).Error; err != nil {
 		return nil, err
@@ -130,7 +142,7 @@ func GetDocument(ctx context.Context, userID, id string, now time.Time) (*Docume
 // updated; otherwise this returns gorm.ErrRecordNotFound, same as
 // GetDocument. Does not touch the MaxDocumentsPerUser cap: it isn't creating
 // a new row.
-func UpdateDocument(ctx context.Context, userID, id, content string, now time.Time) (*Document, error) {
+func (r *ReaderDocuments) UpdateDocument(ctx context.Context, userID, id, content string, now time.Time) (*Document, error) {
 	if content == "" {
 		return nil, ErrContentEmpty
 	}
@@ -139,7 +151,7 @@ func UpdateDocument(ctx context.Context, userID, id, content string, now time.Ti
 	}
 
 	var row sqlitex.ReaderDocument
-	if err := sqlitex.DB.WithContext(ctx).
+	if err := r.db.WithContext(ctx).
 		Where("id = ? AND user_id = ? AND expires_at > ?", id, userID, now.UnixMilli()).
 		First(&row).Error; err != nil {
 		return nil, err
@@ -148,7 +160,7 @@ func UpdateDocument(ctx context.Context, userID, id, content string, now time.Ti
 	row.Content = content
 	row.LastEditedAt = now.UnixMilli()
 	row.ExpiresAt = now.Add(retentionPeriod).UnixMilli()
-	result := sqlitex.DB.WithContext(ctx).Model(&sqlitex.ReaderDocument{}).
+	result := r.db.WithContext(ctx).Model(&sqlitex.ReaderDocument{}).
 		Where("id = ? AND user_id = ? AND version = 0 AND expires_at > ?", id, userID, now.UnixMilli()).
 		Updates(map[string]any{"content": row.Content, "updated_at": row.LastEditedAt, "expires_at": row.ExpiresAt})
 	if result.Error != nil {
@@ -163,8 +175,8 @@ func UpdateDocument(ctx context.Context, userID, id, content string, now time.Ti
 
 // DeleteDocument deletes userID's document id. It is a no-op if the document
 // does not exist or does not belong to userID.
-func DeleteDocument(ctx context.Context, userID, id string) error {
-	return sqlitex.DB.WithContext(ctx).
+func (r *ReaderDocuments) DeleteDocument(ctx context.Context, userID, id string) error {
+	return r.db.WithContext(ctx).
 		Where("user_id = ?", userID).
 		Delete(&sqlitex.ReaderDocument{}, "id = ?", id).Error
 }
@@ -172,8 +184,8 @@ func DeleteDocument(ctx context.Context, userID, id string) error {
 // PurgeExpired physically deletes every document across all users whose TTL
 // has passed as of now, and returns how many rows were deleted. Called
 // periodically by the cleanup goroutine (ADR-022 Option A1).
-func PurgeExpired(ctx context.Context, now time.Time) (int64, error) {
-	res := sqlitex.DB.WithContext(ctx).
+func (r *ReaderDocuments) PurgeExpired(ctx context.Context, now time.Time) (int64, error) {
+	res := r.db.WithContext(ctx).
 		Where("expires_at < ?", now.UnixMilli()).
 		Delete(&sqlitex.ReaderDocument{})
 	if res.Error != nil {
@@ -207,9 +219,9 @@ func summarize(content string) string {
 
 // evictOldestIfAtCap deletes userID's oldest document when they are already
 // at MaxDocumentsPerUser, making room for the document about to be created.
-func evictOldestIfAtCap(ctx context.Context, userID string) error {
+func (r *ReaderDocuments) evictOldestIfAtCap(ctx context.Context, userID string) error {
 	var count int64
-	if err := sqlitex.DB.WithContext(ctx).Model(&sqlitex.ReaderDocument{}).
+	if err := r.db.WithContext(ctx).Model(&sqlitex.ReaderDocument{}).
 		Where("user_id = ?", userID).Count(&count).Error; err != nil {
 		return err
 	}
@@ -218,7 +230,7 @@ func evictOldestIfAtCap(ctx context.Context, userID string) error {
 	}
 
 	var oldest sqlitex.ReaderDocument
-	if err := sqlitex.DB.WithContext(ctx).
+	if err := r.db.WithContext(ctx).
 		Where("user_id = ?", userID).
 		Order("created_at ASC").
 		Limit(1).
@@ -229,5 +241,5 @@ func evictOldestIfAtCap(ctx context.Context, userID string) error {
 		return nil
 	}
 
-	return sqlitex.DB.WithContext(ctx).Delete(&sqlitex.ReaderDocument{}, "id = ?", oldest.ID).Error
+	return r.db.WithContext(ctx).Delete(&sqlitex.ReaderDocument{}, "id = ?", oldest.ID).Error
 }

@@ -366,12 +366,13 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// 50-document-per-user cap are enforced on creation; versioned saves
 	// are serialized by saving.SaveService and repo.ReaderDocuments. The 7-day
 	// TTL is enforced by runReaderDocumentCleanup plus the expiry filter
-	// baked into reader.ListDocuments / reader.GetDocument.
-	apiGroup.POST("/reader/documents", reader.CreateDocumentHandler)
-	apiGroup.GET("/reader/documents", reader.ListDocumentsHandler)
-	apiGroup.GET("/reader/documents/:id", reader.GetDocumentHandler)
-	apiGroup.PUT("/reader/documents/:id", reader.NewSaveDocumentHandler(saving.NewSaveService(repo.ReaderDocuments{DB: db})))
-	apiGroup.DELETE("/reader/documents/:id", reader.DeleteDocumentHandler)
+	// baked into reader.ReaderDocuments.ListDocuments and GetDocument.
+	readerDocuments := reader.NewReaderDocuments(db)
+	apiGroup.POST("/reader/documents", readerDocuments.CreateDocumentHandler)
+	apiGroup.GET("/reader/documents", readerDocuments.ListDocumentsHandler)
+	apiGroup.GET("/reader/documents/:id", readerDocuments.GetDocumentHandler)
+	apiGroup.PUT("/reader/documents/:id", reader.NewSaveDocumentHandler(readerDocuments, saving.NewSaveService(repo.ReaderDocuments{DB: db})))
+	apiGroup.DELETE("/reader/documents/:id", readerDocuments.DeleteDocumentHandler)
 
 	// Reading statistics (ADR-028). Deliberately NOT on the metered path:
 	// these look up no words, call no model and touch no credits, so they
@@ -391,12 +392,13 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// Pages the user chose to save (ADR-032): URL + title only, readable and
 	// editable by that user alone -- there is deliberately no admin route.
 	// Not on the metered path.
-	apiGroup.POST("/saved-pages", savedpage.SaveHandler)
-	apiGroup.GET("/saved-pages", savedpage.ListHandler)
-	apiGroup.GET("/saved-pages/export", savedpage.ExportHandler)
-	apiGroup.PATCH("/saved-pages/:id", savedpage.UpdateHandler)
-	apiGroup.DELETE("/saved-pages/:id", savedpage.DeleteHandler)
-	apiGroup.DELETE("/saved-pages", savedpage.DeleteAllHandler)
+	savedPages := savedpage.NewSavedPages(db)
+	apiGroup.POST("/saved-pages", savedPages.SaveHandler)
+	apiGroup.GET("/saved-pages", savedPages.ListHandler)
+	apiGroup.GET("/saved-pages/export", savedPages.ExportHandler)
+	apiGroup.PATCH("/saved-pages/:id", savedPages.UpdateHandler)
+	apiGroup.DELETE("/saved-pages/:id", savedPages.DeleteHandler)
+	apiGroup.DELETE("/saved-pages", savedPages.DeleteAllHandler)
 
 	// Admin routes, gated by RequireAdmin (ADMIN_AUTH_SUBJECTS allowlist).
 	adminDict := apiGroup.Group("/admin")
