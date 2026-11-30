@@ -210,6 +210,40 @@ test('shows an admin the lookup source on the id line, muted, on a phone', async
   ).toBeLessThanOrEqual(0)
 })
 
+test('fits the 中 / EN switch on a phone, in the brand colour, dimmed while it cannot run', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await lookUp(page, { ...scratchpad, ExplanationLanguage: 'zh-Hans' })
+  await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
+
+  const group = page.getByRole('group', { name: 'Explanation language' })
+  const zh = group.getByRole('button', { name: '中' })
+  const en = group.getByRole('button', { name: 'EN' })
+  await expect(zh).toHaveAttribute('aria-pressed', 'true')
+  for (const button of [zh, en]) {
+    // Each label on one line, inside its segment and on screen.
+    expect(
+      await button.evaluate((el) => el.scrollWidth - el.clientWidth)
+    ).toBeLessThanOrEqual(0)
+    const box = (await button.boundingBox())!
+    expect(box.height).toBeLessThan(2 * (await button.evaluate(lineHeightOf)))
+    expect(box.x + box.width).toBeLessThanOrEqual(375)
+  }
+  await expect
+    .poll(() => zh.evaluate((el) => getComputedStyle(el).backgroundColor))
+    .toBe(await tokenColour(page, '--brand'))
+  await expect(group).toHaveCSS('opacity', '1')
+
+  // A switch read that never answers holds the switch disabled.
+  await page.route('**/api/dictionary/entries{,/query}', () => {})
+  await en.click()
+
+  await expect(en).toBeDisabled()
+  await expect(zh).toBeDisabled()
+  await expect(group).toHaveCSS('opacity', '0.5')
+})
+
 test('shows Look Up pressed while the mouse is held down on it', async ({
   page,
 }) => {

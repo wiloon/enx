@@ -48,3 +48,33 @@ it.each([200, 400, 405, 415, 501, 'network', 401, 429, 500])(
     expect(result.success).toBe(status === 200 || fallback)
   }
 )
+
+// ADR-103 Decision 1: the override travels in the body of both methods.
+it.each(['en', 'zh-Hans'] as const)(
+  'sends the explanation language %s in the QUERY body and its POST fallback',
+  async (language) => {
+    const fetchMock = global.fetch as jest.Mock
+    fetchMock.mockResolvedValueOnce(reply(405)).mockResolvedValue(reply(200))
+
+    await new ApiService().dictionaryEntries('run', language)
+
+    expect(
+      fetchMock.mock.calls.map(([path, init]) => [
+        init.method,
+        path,
+        JSON.parse(init.body),
+      ])
+    ).toEqual([
+      [
+        'QUERY',
+        '/api/dictionary/entries',
+        { words: ['run'], explanationLanguage: language },
+      ],
+      [
+        'POST',
+        '/api/dictionary/entries/query',
+        { words: ['run'], explanationLanguage: language },
+      ],
+    ])
+  }
+)
