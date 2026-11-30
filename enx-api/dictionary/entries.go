@@ -58,6 +58,13 @@ type Resolver interface {
 	Resolve(ctx context.Context, english, userID string, lang Language) (Result, error)
 }
 
+// EntryResolver is the Resolver of a batch, which may also be asked for base
+// forms.
+type EntryResolver interface {
+	Resolver
+	ResolveWithLemma(ctx context.Context, english, userID string, lang Language) (Result, error)
+}
+
 // AIFallbackPolicy says what the AI fallback offers a user.
 type AIFallbackPolicy interface {
 	Fallback(ctx context.Context, userID string) (canUse, auto bool)
@@ -72,7 +79,7 @@ type LookedUpWords interface {
 // Entries reads batch definitions without lookup events or query counts.
 // Only words the user has not looked up consume quota (ADR-080).
 type Entries struct {
-	resolver Resolver
+	resolver EntryResolver
 	lookedUp LookedUpWords
 	meter    Meter
 	policy   AIFallbackPolicy // nil: misses offer no AI fallback
@@ -80,8 +87,19 @@ type Entries struct {
 	languages ExplanationLanguages
 }
 
-func NewEntries(resolver Resolver, meter Meter, policy AIFallbackPolicy, lookedUp LookedUpWords, languages ExplanationLanguages) *Entries {
+func NewEntries(resolver EntryResolver, meter Meter, policy AIFallbackPolicy, lookedUp LookedUpWords, languages ExplanationLanguages) *Entries {
 	return &Entries{resolver: resolver, meter: meter, policy: policy, lookedUp: lookedUp, languages: languages}
+}
+
+// LookupOption changes what one batch lookup answers.
+type LookupOption func(*lookupOptions)
+
+type lookupOptions struct{ includeLemma bool }
+
+// IncludeLemma asks for base forms. It is honoured only for a batch of one raw
+// entry, counted before duplicates are dropped (ADR-079 Decision 1).
+func IncludeLemma(include bool) LookupOption {
+	return func(o *lookupOptions) { o.includeLemma = include }
 }
 
 // Lookup normalizes raw like the lookup GET, drops exact duplicates, charges
@@ -94,7 +112,8 @@ func NewEntries(resolver Resolver, meter Meter, policy AIFallbackPolicy, lookedU
 // user's preference is not read (ADR-103). Otherwise the preference is read
 // once per batch; if it cannot be read, every word is EntryFailed rather than
 // answered in a language the user may not want (ADR-098).
-func (e *Entries) Lookup(ctx context.Context, userID string, raw []string, override Language) ([]EntryResult, error) {
+// With IncludeLemma and one raw entry, a found result also names its base form.
+func (e *Entries) Lookup(ctx context.Context, userID string, raw []string, override Language, opts ...LookupOption) ([]EntryResult, error) {
 	words, err := distinctWords(raw)
 	if err != nil {
 		return nil, err
@@ -136,9 +155,17 @@ func (e *Entries) Lookup(ctx context.Context, userID string, raw []string, overr
 			return results, nil
 		}
 	}
+	var options lookupOptions
+	for _, opt := range opts {
+		opt(&options)
+	}
+	resolve := e.resolver.Resolve
+	if options.includeLemma && len(raw) == 1 {
+		resolve = e.resolver.ResolveWithLemma
+	}
 	var offer *AIFallbackOffer
 	for i, word := range words {
-		results[i] = resolveEntry(ctx, e.resolver, word, userID, lang)
+		results[i] = resolveEntry(ctx, resolve, word, userID, lang)
 		if results[i].Status == EntryNotFound && e.policy != nil {
 			if offer == nil {
 				canUse, auto := e.policy.Fallback(ctx, userID)
@@ -152,14 +179,17 @@ func (e *Entries) Lookup(ctx context.Context, userID string, raw []string, overr
 
 // resolveEntry resolves one normalized word into its batch status: found,
 // not found, or failed (never passed off as not found).
-func resolveEntry(ctx context.Context, resolver Resolver, word, userID string, lang Language) EntryResult {
-	result := resolveStatus(ctx, resolver, word, userID, lang)
+func resolveEntry(ctx context.Context, resolve resolveFunc, word, userID string, lang Language) EntryResult {
+	result := resolveStatus(ctx, resolve, word, userID, lang)
 	result.Language = lang
 	return result
 }
 
-func resolveStatus(ctx context.Context, resolver Resolver, word, userID string, lang Language) EntryResult {
-	res, err := resolver.Resolve(ctx, word, userID, lang)
+// resolveFunc is Resolver.Resolve or EntryResolver.ResolveWithLemma.
+type resolveFunc func(ctx context.Context, english, userID string, lang Language) (Result, error)
+
+func resolveStatus(ctx context.Context, resolve resolveFunc, word, userID string, lang Language) EntryResult {
+	res, err := resolve(ctx, word, userID, lang)
 	switch {
 	case errors.Is(err, ErrEcdictUnavailable), errors.Is(err, ErrWiktionaryUnavailable):
 		return EntryResult{Word: word, Status: EntryFailed}
@@ -185,12 +215,9 @@ func distinctWords(raw []string) ([]string, error) {
 	seen := make(map[string]bool, len(raw))
 	words := make([]string, 0, len(raw))
 	for _, entry := range raw {
-		if strings.Contains(entry, " ") {
-			return nil, fmt.Errorf("%w: %q is not a single word", ErrInvalidBatch, entry)
-		}
-		word := wordform.Normalize(entry)
-		if word == "" {
-			return nil, fmt.Errorf("%w: %q has no letters", ErrInvalidBatch, entry)
+		word, err := singleWord(entry)
+		if err != nil {
+			return nil, err
 		}
 		if !seen[word] {
 			seen[word] = true
@@ -198,4 +225,17 @@ func distinctWords(raw []string) ([]string, error) {
 		}
 	}
 	return words, nil
+}
+
+// singleWord is entry normalized; a sentence, or nothing once normalized, is
+// ErrInvalidBatch.
+func singleWord(entry string) (string, error) {
+	if strings.Contains(entry, " ") {
+		return "", fmt.Errorf("%w: %q is not a single word", ErrInvalidBatch, entry)
+	}
+	word := wordform.Normalize(entry)
+	if word == "" {
+		return "", fmt.Errorf("%w: %q has no letters", ErrInvalidBatch, entry)
+	}
+	return word, nil
 }

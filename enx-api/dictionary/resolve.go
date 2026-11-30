@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"enx-api/dictionary/ecdictexchange"
+	"enx-api/dictionary/wordform"
 	"enx-api/dictsample"
 	"enx-api/utils/logger"
 )
@@ -53,6 +55,9 @@ type Entry struct {
 	// version that produced it, stored with the row (ADR-045).
 	Quality       int
 	PromptVersion string
+	// Exchange is ECDICT's exchange field, set on an external dictionary's
+	// answer only; it is not stored.
+	Exchange string
 }
 
 // Result is a resolved word lookup. ID is the words row id; it is empty on a
@@ -68,6 +73,12 @@ type Result struct {
 	// Definition is set on an English explanation only; Chinese and
 	// Pronunciation are then empty.
 	Definition *EnglishDefinition
+	// Lemma is the base form a client may link to, in either language. Only
+	// ResolveWithLemma sets it (ADR-079 Decision 1).
+	Lemma string
+	// ecdictLemma is the linkable lemma of the external row just read, kept for
+	// ResolveWithLemma.
+	ecdictLemma string
 }
 
 // WordStore is the application's own word cache: the words table.
@@ -201,6 +212,59 @@ func (s *Service) Resolve(ctx context.Context, english, userID string, lang Lang
 	return res, nil
 }
 
+// ResolveWithLemma is Resolve, also naming the word's base form where the
+// lookup can run it: the one the English explanation's note names, or the one
+// ECDICT's row for english names. A word answered from the words table costs
+// one more external read for it (ADR-079 Decision 1).
+func (s *Service) ResolveWithLemma(ctx context.Context, english, userID string, lang Language) (Result, error) {
+	res, err := s.Resolve(ctx, english, userID, lang)
+	switch {
+	case err != nil:
+	case res.Definition != nil:
+		res.Lemma = linkableLemma(english, res.Definition.Lemma)
+	case lang == LanguageEnglish:
+	case res.Source == SourceEcdict:
+		res.Lemma = res.ecdictLemma
+	case res.Source == SourceLocal:
+		res.Lemma = s.readECDICTLemma(ctx, english)
+	}
+	return res, err
+}
+
+// readECDICTLemma is best effort: the cached definition is answered without a
+// lemma when the external dictionary gives no row.
+func (s *Service) readECDICTLemma(ctx context.Context, english string) string {
+	if !s.external.Available() {
+		return ""
+	}
+	entry, err := s.external.Lookup(ctx, english)
+	if err != nil {
+		if !errors.Is(err, ErrNotInDictionary) {
+			logger.Warnf("dictionary: lemma read of %s failed: %v", english, err)
+		}
+		return ""
+	}
+	return entryLemma(english, entry)
+}
+
+// entryLemma is the lemma entry names for english. A row for another headword
+// (a strip-word fallback) names none.
+func entryLemma(english string, entry Entry) string {
+	if wordform.Key(entry.English) != wordform.Key(english) {
+		return ""
+	}
+	return linkableLemma(english, ecdictexchange.Lemma(entry.Exchange))
+}
+
+// linkableLemma is lemma when a lookup accepts it as a single word other than
+// english, else empty.
+func linkableLemma(english, lemma string) string {
+	if _, err := singleWord(lemma); err != nil || wordform.Key(lemma) == wordform.Key(english) {
+		return ""
+	}
+	return lemma
+}
+
 // fromExternal asks the external dictionary for english and turns the answer
 // into a Result: SourceEcdict (cached in the words table), SourceMiss, or --
 // when it could not answer -- SourceTimeout or SourceError. It does not meter
@@ -233,6 +297,7 @@ func (s *Service) fromExternal(ctx context.Context, english string) Result {
 		Pronunciation: entry.Pronunciation,
 		Source:        SourceEcdict,
 		Origin:        OriginECDICT,
+		ecdictLemma:   entryLemma(english, entry),
 	}
 }
 

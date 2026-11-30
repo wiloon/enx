@@ -22,7 +22,14 @@ func (s stubLanguages) ExplanationLanguage(context.Context, string) (dictionary.
 
 type stubResolver map[string]dictionary.Result
 
-func (s stubResolver) Resolve(_ context.Context, english, _ string, _ dictionary.Language) (dictionary.Result, error) {
+// Resolve answers without the lemma; only ResolveWithLemma keeps it.
+func (s stubResolver) Resolve(ctx context.Context, english, userID string, lang dictionary.Language) (dictionary.Result, error) {
+	res, err := s.ResolveWithLemma(ctx, english, userID, lang)
+	res.Lemma = ""
+	return res, err
+}
+
+func (s stubResolver) ResolveWithLemma(_ context.Context, english, _ string, _ dictionary.Language) (dictionary.Result, error) {
 	if res, ok := s[english]; ok {
 		return res, nil
 	}
@@ -332,6 +339,46 @@ func TestEntriesAnswersInTheRequestedExplanationLanguage(t *testing.T) {
 				}
 				if w.Code != http.StatusOK || len(got) != 1 || got[0]["Status"] != "found" || got[0]["ExplanationLanguage"] != tc.want {
 					t.Fatalf("got %d %s, want found in %s", w.Code, w.Body, tc.want)
+				}
+			})
+		}
+	}
+}
+
+// ADR-079 Decision 1: includeLemma asks for the base form, in either
+// language; a result without one has no Lemma field.
+func TestEntriesAnswersTheLemmaWhenAsked(t *testing.T) {
+	definitions := stubResolver{
+		"superseded": {ID: "w1", English: "superseded", Chinese: "v. 取代", Source: dictionary.SourceLocal, Lemma: "supersede"},
+		"ran":        {ID: "w2", English: "ran", Source: dictionary.SourceWiktionary, Definition: &dictionary.EnglishDefinition{LemmaNote: "past tense of run"}, Lemma: "run"},
+		"run":        {ID: "w3", English: "run", Chinese: "v. 跑", Source: dictionary.SourceLocal},
+	}
+	for _, method := range []string{"QUERY", http.MethodPost} {
+		for name, tc := range map[string]struct {
+			body string
+			want any // nil: no Lemma field
+		}{
+			"zh-Hans":       {body: `{"words":["superseded"],"includeLemma":true}`, want: "supersede"},
+			"en":            {body: `{"words":["ran"],"includeLemma":true,"explanationLanguage":"en"}`, want: "run"},
+			"no lemma":      {body: `{"words":["run"],"includeLemma":true}`},
+			"omitted":       {body: `{"words":["superseded"]}`},
+			"false":         {body: `{"words":["superseded"],"includeLemma":false}`},
+			"several words": {body: `{"words":["superseded","superseded"],"includeLemma":true}`},
+		} {
+			t.Run(method+" "+name, func(t *testing.T) {
+				entries := dictionary.NewEntries(definitions, &stubMeter{}, stubPolicy{}, nil, stubLanguages{})
+
+				w := serveLanguageEntries(entries, method, tc.body)
+
+				var got []map[string]any
+				if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+					t.Fatalf("decode %s: %v", w.Body, err)
+				}
+				if w.Code != http.StatusOK || len(got) != 1 || got[0]["Status"] != "found" {
+					t.Fatalf("got %d %s, want one found result", w.Code, w.Body)
+				}
+				if lemma, present := got[0]["Lemma"]; lemma != tc.want || present != (tc.want != nil) {
+					t.Fatalf("got %s, want Lemma %v", w.Body, tc.want)
 				}
 			})
 		}

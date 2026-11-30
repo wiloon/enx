@@ -171,7 +171,7 @@ func (a *AnonymousLookups) Lookup(ctx context.Context, req AnonymousRequest) (En
 		a.obs.ObserveAnonymousLookupAllowed()
 	}
 	// An anonymous lookup has no preference to read (ADR-098).
-	return resolveEntry(ctx, a.resolver, word, NoUser, LanguageZhHans), nil
+	return resolveEntry(ctx, a.resolver.Resolve, word, NoUser, LanguageZhHans), nil
 }
 
 func (a *AnonymousLookups) refuse(layer AnonymousLayer, retryAfter time.Duration) error {

@@ -129,6 +129,7 @@ func (Ecdict) Lookup(ctx context.Context, english string) (dictionary.Entry, err
 		English:       row.Word,
 		Chinese:       row.Translation,
 		Pronunciation: row.Phonetic,
+		Exchange:      row.Exchange,
 	}, nil
 }
 

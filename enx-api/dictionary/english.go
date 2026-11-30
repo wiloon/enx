@@ -60,12 +60,12 @@ func (s *Service) englishDefinition(ctx context.Context, key string) (*EnglishDe
 	if err != nil {
 		return nil, err
 	}
-	entries, note := records.Entries, ""
+	entries, note, noted := records.Entries, "", ""
 	// Of several lemmas ("axes"), the first one named is the one explained.
 	i := slices.IndexFunc(records.Forms, func(f WiktionaryForm) bool { return f.LemmaKey != key })
 	if i >= 0 && (len(entries) == 0 || records.LemmaPreferred) {
 		lemma := records.Forms[i]
-		note = lemmaNote(lemma, records.Forms)
+		note, noted = lemmaNote(lemma, records.Forms), lemma.Lemma
 		lemmaRecords, err := s.wiktionary.Read(ctx, lemma.LemmaKey)
 		if err != nil {
 			return nil, err
@@ -73,13 +73,13 @@ func (s *Service) englishDefinition(ctx context.Context, key string) (*EnglishDe
 		entries = lemmaRecords.Entries
 	} else if j := slices.IndexFunc(records.Forms, func(f WiktionaryForm) bool { return f.LemmaKey == records.LemmaAlso }); j >= 0 {
 		// "also": the senses below are the key's own, not the lemma's.
-		note = "also " + lemmaNote(records.Forms[j], records.Forms)
+		note, noted = "also "+lemmaNote(records.Forms[j], records.Forms), records.Forms[j].Lemma
 	}
 	if len(entries) == 0 {
 		return nil, nil
 	}
 
-	definition := &EnglishDefinition{LemmaNote: note}
+	definition := &EnglishDefinition{LemmaNote: note, Lemma: noted}
 	for _, e := range entries {
 		for _, sense := range e.Senses {
 			if len(definition.Senses) < maxSenses {

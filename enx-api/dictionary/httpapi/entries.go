@@ -18,7 +18,7 @@ import (
 // EntriesLookup reads a batch of definitions: dictionary.Entries in
 // production.
 type EntriesLookup interface {
-	Lookup(ctx context.Context, userID string, words []string, override dictionary.Language) ([]dictionary.EntryResult, error)
+	Lookup(ctx context.Context, userID string, words []string, override dictionary.Language, opts ...dictionary.LookupOption) ([]dictionary.EntryResult, error)
 }
 
 // Handler serves the batch definitions endpoint.
@@ -36,6 +36,8 @@ type entriesRequest struct {
 	// Raw, so a value that is not a string gets the same refusal as an
 	// unsupported one.
 	ExplanationLanguage json.RawMessage `json:"explanationLanguage"`
+	// Asks for the base form of a one-word request (ADR-079 Decision 1).
+	IncludeLemma bool `json:"includeLemma"`
 }
 
 // override is the explanation language the request names: empty when the field
@@ -75,6 +77,8 @@ type definitionJSON struct {
 	WordType      int
 	Origin        dictionary.Origin
 	Source        dictionary.Source
+	// The base form to link to, in either explanation language.
+	Lemma string `json:",omitempty"`
 	*englishJSON
 }
 
@@ -98,7 +102,8 @@ type senseJSON struct {
 // QUERY, ADR-041 C): the definitions of up to 100 words in a JSON body
 // {"words": [...]}, answered as an array in the order first named (ADR-079
 // Decision 1). An optional "explanationLanguage" overrides the user's
-// preference for this request (ADR-103). It charges the daily lookup quota
+// preference for this request (ADR-103); an optional "includeLemma" asks for a
+// one-word request's base form. It charges the daily lookup quota
 // once for the distinct words and writes no lookup event and no query count, so it may be
 // retried.
 func (h *Handler) Entries(c *gin.Context) {
@@ -127,7 +132,7 @@ func (h *Handler) Entries(c *gin.Context) {
 		return
 	}
 
-	results, err := h.entries.Lookup(c.Request.Context(), userID, req.Words, override)
+	results, err := h.entries.Lookup(c.Request.Context(), userID, req.Words, override, dictionary.IncludeLemma(req.IncludeLemma))
 	switch {
 	case errors.Is(err, dictionary.ErrInvalidBatch):
 		httpjson.Fail(c, http.StatusBadRequest,
@@ -162,6 +167,7 @@ func toEntryJSON(r dictionary.EntryResult) entryJSON {
 			Chinese:       r.Result.Chinese,
 			Origin:        r.Result.Origin,
 			Source:        r.Result.Source,
+			Lemma:         r.Result.Lemma,
 			englishJSON:   toEnglishJSON(r.Result.Definition),
 		}
 	}

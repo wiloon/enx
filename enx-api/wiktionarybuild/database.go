@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"enx-api/dictionary/ecdictexchange"
 	"enx-api/dictionary/wordform"
 
 	_ "github.com/glebarez/go-sqlite"
@@ -321,8 +322,8 @@ func (d *database) markLemmaPreferred(ctx context.Context, ecdict *sql.DB) error
 }
 
 // markLemmaAlso lists the keys whose own entries are shown with a note naming
-// a lemma: ECDICT's lemma for the key (ecdictLemma), where a forms row points
-// to it. It skips the lemma-preferred keys, so it runs after those are marked.
+// a lemma: ECDICT's lemma for the key (ecdictexchange.Lemma), where a forms row
+// points to it. It skips the lemma-preferred keys, so it runs after those are marked.
 func (d *database) markLemmaAlso(ctx context.Context, ecdict *sql.DB) error {
 	lookup, err := ecdict.PrepareContext(ctx, `SELECT COALESCE(exchange, '') FROM stardict WHERE word = ?`)
 	if err != nil {
@@ -352,7 +353,7 @@ func (d *database) markLemmaAlso(ctx context.Context, ecdict *sql.DB) error {
 		if err := lookup.QueryRowContext(ctx, key).Scan(&exchange); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		lemma := ecdictLemma(exchange)
+		lemma := ecdictexchange.Lemma(exchange)
 		if lemma == "" {
 			continue
 		}
