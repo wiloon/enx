@@ -239,7 +239,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 		sentenceTranslator,
 		ledger,
 		tokenPricing(cfg.Stripe.Costs.Translate),
-	).WithTrialGate(trialGate).WithExplanationLanguages(explanationLanguages)
+	).WithTrialGate(trialGate).WithExplanationLanguages(explanationLanguages).WithSentencePreferences(explanationLanguages)
 
 	// Rephrase (ADR-012) reuses the same provider as sentence translation,
 	// but the provider must also serve rephrase. Same

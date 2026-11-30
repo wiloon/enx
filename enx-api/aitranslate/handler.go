@@ -75,6 +75,24 @@ type Handler struct {
 	pricing   credit.TokenPricing
 	trialGate CallGate
 	languages dictionary.ExplanationLanguages // nil: everyone is zh-Hans
+	// sentencePrefs, when set, replaces languages on the two sentence
+	// endpoints.
+	sentencePrefs SentencePreferences
+}
+
+// SentencePreferences reads, in one go, what the two sentence endpoints need
+// from the user's preferences: the explanation language (ADR-098) and whether
+// to ask for span pairs (ADR-103 Decision 5). An error means the language
+// could not be read; a span-pair value that is unavailable reads as false.
+type SentencePreferences interface {
+	SentencePreferences(ctx context.Context, userID string) (lang dictionary.Language, spanPairs bool, err error)
+}
+
+// WithSentencePreferences makes the sentence endpoints follow the user's
+// explanation language and span-pair preference.
+func (h *Handler) WithSentencePreferences(prefs SentencePreferences) *Handler {
+	h.sentencePrefs = prefs
+	return h
 }
 
 // CallGate holds trial-only users to the trial's call rate (ADR-048
@@ -112,6 +130,23 @@ func (h *Handler) english(c *gin.Context) (english, ok bool) {
 		return false, false
 	}
 	return lang == dictionary.LanguageEnglish, true
+}
+
+// sentenceSettings is english plus whether to ask for span pairs, both from
+// one preference read; it fails like english does.
+func (h *Handler) sentenceSettings(c *gin.Context) (english, spanPairs, ok bool) {
+	if h.sentencePrefs == nil {
+		english, ok = h.english(c)
+		return english, false, ok
+	}
+	userID := middleware.GetUserIDFromContext(c)
+	lang, spanPairs, err := h.sentencePrefs.SentencePreferences(c.Request.Context(), userID)
+	if err != nil {
+		logger.Errorf("aitranslate: explanation language read failed (user=%s): %v", userID, err)
+		aifailure.Internal(c)
+		return false, false, false
+	}
+	return lang == dictionary.LanguageEnglish, spanPairs, true
 }
 
 // answeredIn is the explanation language a successful answer reports, so the
@@ -242,36 +277,53 @@ func (h *Handler) TranslateSentence(c *gin.Context) {
 		return
 	}
 
-	english, ok := h.english(c)
+	english, spanPairs, ok := h.sentenceSettings(c)
 	if !ok {
 		return
 	}
-	call := sentence.Call
-	if english {
-		call = sentence.CallEnglish
+	call := plainSentence(sentence.Call)
+	switch {
+	case english && spanPairs:
+		call = sentence.CallEnglishPaired
+	case spanPairs:
+		call = sentence.CallPaired
+	case english:
+		call = plainSentence(sentence.CallEnglish)
 	}
 
-	var chinese string
+	var res sentence.Paired
 	ok = h.billedCall(c, "translate_sentence", func(ctx context.Context) (Usage, error) {
 		var u Usage
 		var err error
-		chinese, u, err = observe(h.provider, "translate_sentence", func() (string, Usage, error) {
+		res, u, err = observe(h.provider, "translate_sentence", func() (sentence.Paired, Usage, error) {
 			return call(ctx, h.provider.Chat, req.Sentence)
 		})
 		// After the observed call: a reply that fails a check is still
 		// billed (ADR-094) and its metric outcome stays ok.
 		if err == nil {
-			err = sentence.Check(chinese)
+			err = sentence.Check(res.Sentence)
 		}
 		if err == nil && english {
-			err = sentence.CheckEnglish(chinese, req.Sentence)
+			err = sentence.CheckEnglish(res.Sentence, req.Sentence)
 		}
 		return u, err
 	})
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "chinese": chinese, "explanationLanguage": answeredIn(english)})
+	body := gin.H{"success": true, "chinese": res.Sentence, "explanationLanguage": answeredIn(english)}
+	if spanPairs {
+		body["pairs"] = res.Pairs
+	}
+	c.JSON(http.StatusOK, body)
+}
+
+// plainSentence gives a call without span pairs the paired calls' shape.
+func plainSentence(call func(context.Context, llm.Chat, string) (string, Usage, error)) func(context.Context, llm.Chat, string) (sentence.Paired, Usage, error) {
+	return func(ctx context.Context, chat llm.Chat, text string) (sentence.Paired, Usage, error) {
+		reply, u, err := call(ctx, chat, text)
+		return sentence.Paired{Sentence: reply}, u, err
+	}
 }
 
 // TranslateWordInContext handles POST /api/translate/word-in-context. It translates a single word using the
@@ -356,12 +408,17 @@ func (h *Handler) TranslateSentenceWithWords(c *gin.Context) {
 		return
 	}
 
-	english, ok := h.english(c)
+	english, spanPairs, ok := h.sentenceSettings(c)
 	if !ok {
 		return
 	}
 	call := sentenceword.CallWords
-	if english {
+	switch {
+	case english && spanPairs:
+		call = sentenceword.CallEnglishPairedWords
+	case spanPairs:
+		call = sentenceword.CallPairedWords
+	case english:
 		call = sentenceword.CallEnglishWords
 	}
 
@@ -384,5 +441,9 @@ func (h *Handler) TranslateSentenceWithWords(c *gin.Context) {
 	for i, w := range res.Words {
 		out[i] = gin.H{"word": w.Word, "chinese": w.Chinese, "why": w.Why}
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "chinese": res.SentenceChinese, "words": out, "explanationLanguage": answeredIn(english)})
+	body := gin.H{"success": true, "chinese": res.SentenceChinese, "words": out, "explanationLanguage": answeredIn(english)}
+	if spanPairs {
+		body["pairs"] = res.Pairs
+	}
+	c.JSON(http.StatusOK, body)
 }

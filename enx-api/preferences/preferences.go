@@ -33,6 +33,10 @@ const (
 	// (ADR-098 Decision 1). An enum, open to every signed-in user; more
 	// languages are added as values, not as new keys.
 	ExplanationLanguage Key = "explanationLanguage"
+	// SentenceSpanPairs: sentence translations also say which parts of the two
+	// sentences correspond (ADR-103 Decision 5), which uses more credit. Off by
+	// default; only changeable by users who may use AI.
+	SentenceSpanPairs Key = "sentenceSpanPairs"
 )
 
 // ExplanationLanguage values.
@@ -114,6 +118,11 @@ var registry = map[Key]definition{
 		allowed:      []string{ExplanationLanguageZhHans, ExplanationLanguageEnglish},
 		defaultValue: func(entitlement.Status) any { return ExplanationLanguageZhHans },
 		editable:     always,
+	},
+	SentenceSpanPairs: {
+		defaultValue:    off,
+		editable:        func(s entitlement.Status) bool { return s.CanUseAI },
+		gatedByEditable: true,
 	},
 }
 
