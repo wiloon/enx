@@ -417,7 +417,7 @@ func TestEntriesCountsAnEnglishHitAsFoundAndChargesAsInChinese(t *testing.T) {
 		meter := &fakeMeter{}
 		entries := NewEntries(svc, meter, nil, nil, &fakeLanguages{lang: lang})
 
-		results, err := entries.Lookup(context.Background(), "u1", []string{"run"})
+		results, err := entries.Lookup(context.Background(), "u1", []string{"run"}, "")
 
 		if err != nil {
 			t.Fatal(err)
