@@ -60,7 +60,7 @@ Catglish 要先做一期私有内测（邀请认识的早期用户，换他们�
 
 ## 决定 7：体验期内的账单行为
 
-- **付费档：** `trialing` 的已接受订阅算 ADR-093 的「生效中的已接受订阅」，体验期内是付费档。
+- **付费档：** `trialing` 的已接受订阅算 ADR-093 的「生效中的已接受订阅」，体验期内是付费档（所有者 2026-11-30 确认：体验订阅就是免费的 Pro 订阅，体验用户按付费用户对待，用 Pro 的积分使用全部 AI 功能）。实现时核对现有代码是否已经把 `trialing` 算进付费档。
 - **`/billing` 和 `/account`：** 显示 Pro 和「Trial ends <date>」，以及「Add a card to keep Pro」按钮，打开 Customer Portal。
 - **Checkout：** 体验期用户有 live accepted 订阅，不能再开新的订阅 Checkout（ADR-067 的购买阻断），各档位卡片走 Portal。`eligibility` 里把 `trialing` 当作可以进 Portal 改档的状态。
 - **Portal 绑卡：** Stripe 的免费体验期本来就允许在 Portal 里加付款方式；绑了卡，体验到期后自动转成付费 Pro（`subscription_cycle` 发票，正金额），照常发积分。
