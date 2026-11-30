@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-11-11
-related: AGENTS.md §enx-api（「SQL lives in `repo/`」）、docs/agents/enx-api-design.md §Layer Separation、PR #799、issue #1283（词典适配器的数据库句柄注入）、issue #1286（阅读统计和生词本的数据库句柄注入）、issue #1287（Reader 文档和收藏的数据库句柄注入）、issue #1288（积分账本的数据库句柄注入）
+related: AGENTS.md §enx-api（「SQL lives in `repo/`」）、docs/agents/enx-api-design.md §Layer Separation、PR #799、issue #805（拆除 `enx/`）、issue #1283（词典适配器的数据库句柄注入）、issue #1286（阅读统计和生词本的数据库句柄注入）、issue #1287（Reader 文档和收藏的数据库句柄注入）、issue #1288（积分账本的数据库句柄注入）
 ---
 
 # ADR-078：enx-api 的包布局——领域包自带 HTTP 与适配器，技术层包逐步退场
@@ -42,17 +42,17 @@ enx-api 根目录下现在有 42 个目录，其中 33 个是 Go 包（另有 `c
    | `handlers/credit_history.go` | `billing/httpapi`（`billing/creditledger` 是核心，只有 `ledger.go`，不放 handler） |
    | `handlers/ping.go`、`handlers/version.go` | `server/`（属于进程而不是领域） |
 
-   `paragraph` 包只有一个 handler，包着 `TextWords`（见第 5 条），并入后删除。
+   `paragraph` 包并入后删除。原先由 `TextWords` 实现的逻辑已不再通过该符号调用。
 
 4. **`repo/` 按领域拆进 adapters，然后删除。** `repo/` 已经依赖领域包而不是反过来，所以按文件搬迁不会产生循环依赖。按「这个文件实现的是哪个领域的接口」归属：
    - `account*.go` → `account/adapters`；`referral.go` → `referral/adapters`；`ecp*.go`、`review_words.go`、`lookup_events.go` → `dictionary/adapters`；`credit_ledger.go` → `billing/creditledger`；`reader_documents.go` → `reader`；`user_stats.go` → `userstats`；`admin_*.go` → `adminuser`。
    - **计费相关的全部进一个 `billing/adapters`**（`billing_*`、`subscription_*`、`invoice_paid`、`checkout_completed`、`charge_refunds`、`webhook_*`、`portal_session_owners`、`accepted_subscriptions`、`alerts`），包内按文件分。`repo/` 实现了 18 个 `billing/*` 子包的接口，按子域各建一个 `adapters` 会多出十几个只有一两个文件的包，跳转成本比现在还高。哪个子域的适配器真的长大了再单独拆。
 
 5. **`enx/` 拆散后删除。**
-   - `Dictionary` → `ecdict`。
-   - `User`、`GetOrCreateClerkUser`、`SetNewUserHook`、`ClerkProfile` → `account`（DB 部分进 `account/adapters`）。GLOSSARY 把「本地用户身份」「外部认证身份」「注销账号」「禁用账号」放在同一节「身份与账户」下，注销和禁用操作的就是这个 User；单独建 `identity` 包会把账户的生命周期拆在两个包里。
-   - `Word`、`AIFallback` → `dictionary`。直接读写 DB 的 `Save` / `FindId` / `FindQueryCount` 改成注入的适配器，放 `dictionary/adapters`；核心只留实体和规则。
-   - `TextWords` → `dictionary`，不放进它唯一的调用方 `paragraph`。它执行的都是查词规则：把一个 token 规整成词（`Word.SetEnglish`，ADR-043 的大小写与撇号折叠）、跳过数字开头的 token、按用户的复习状态标注每个词，返回的也是 `dictionary.Word`。`paragraph` 只是把它暴露成 HTTP 接口的边缘，按第 3 条并入 `dictionary/httpapi`。
+   - 删除没有调用方的 `Dictionary`。随它删除的还有 `ecdict` 中对它的注释引用。
+   - 本地用户身份沿用已有的 `account.User`。`account` 核心持有 `AuthProfile`、`ErrNoEmail` 和 `GetOrCreateAuthSubjectUser` 的身份开通与资料同步规则。GLOSSARY 把「本地用户身份」「外部认证身份」「注销账号」「禁用账号」放在同一节「身份与账户」下，注销和禁用针对同一个用户。
+   - `account/adapters` 映射用户表模型，封装冲突插入、重读获胜行、保存点与提交后回调。服务器将数据库句柄和实现了 `NewUserHook` 的 `billing.TrialGrant` 注入适配器，删除全局的 `SetNewUserHook`。试用发放仍使用创建用户的同一个事务，见第 9 条。删除无生产调用方的旧用户方法，保留表结构。
+   - `Word`、`AIFallback` 和词形规则移入 `dictionary`。删除无生产调用方的 `Save`、`FindId`、`FindQueryCount`。现有查词流程继续使用 `dictionary.WordStore` 和已有的复习状态读取接口。将 `dictionary` 核心加入 `domain-core-no-io`。
    - 删除 `enx/enx.db`，在 `enx-api/.gitignore` 加 `*.db`。
 
 6. **`utils/` 改名为 `platform/`，`sqlitex` 拆成两层。**
@@ -101,18 +101,18 @@ enx-api 根目录下现在有 42 个目录，其中 33 个是 Go 包（另有 `c
   - 之后每搬完一个领域的 HTTP 和 SQL，就把它加进规则的 `files` 列表（第 9 条的例外除外）。
   - 第 3 阶段改名为 `platform/` 时，把核心的禁用项 `enx-api/utils/sqlitex` 改为 `enx-api/platform/sqlitex`，同时开「`platform/**` 不得 import 领域包」。
   - 写法照 `.golangci.yml` 里已有的 `koanf-only-in-config`。
-- **测试：** 只移动文件、改 import 和 package 声明的阶段，由编译器和现有测试保证，不补特征测试。代码形状有变化的地方要先补测试、看它在旧代码上绿、搬完仍绿：`Word` 从 active-record 改成注入的适配器（第 5 阶段），`sqlitex` 拆出 `schema/`（第 3 阶段），各 `httpapi` 的 `Register` 替换 `server/router.go` 里的路由（第 4 阶段，用现有的 `server` 集成测试覆盖路由表）。
-- **搬迁 PR 的纪律：** 只移动文件，改 import、package 声明和测试里读 fixture 的相对路径（如 `repo/subscription_conflicts_test.go` 的 `../testdata/...`、`utils/sqlitex/billing_schema_check_test.go` 的 `../../testdata/...`，搬家后层级会变），不夹带任何其他修改，保证 `git log --follow` 能跟上；开 PR 前确认 `ready-for-agent` 队列里没有碰同一个领域的 issue；当天开、当天合，避免和无人值守 agent 的改动反复 rebase。
+- **测试：** 纯搬迁和死代码删除由编译、引用检查、现有测试和 depguard 验证。拆分用户开通与查询逻辑前先用特征测试覆盖现有行为，确认拆分前后均通过。核心测试经认证中间件所调用的入口验证身份和资料规则，适配器测试用迁移后的 SQLite 数据库验证争用、保存点与提交后回调（第 5 阶段）。`sqlitex` 拆出 `schema/`（第 3 阶段）以及各 `httpapi` 的 `Register` 替换 `server/router.go` 里的路由（第 4 阶段）也先固定现有行为，路由表用现有的 `server` 集成测试覆盖。
+- **搬迁 PR 的纪律：** 纯搬迁只移动文件，改 import、package 声明和测试里读 fixture 的相对路径（如 `repo/subscription_conflicts_test.go` 的 `../testdata/...`、`utils/sqlitex/billing_schema_check_test.go` 的 `../../testdata/...`，搬家后层级会变），保证 `git log --follow` 能跟上。需要拆分依赖的 PR 按各条决定限定范围。开 PR 前确认 `ready-for-agent` 队列里没有碰同一个领域的 issue；当天开、当天合，避免和无人值守 agent 的改动反复 rebase。
 
 ### 实施分阶段（接受后转为 GitHub issue 的任务列表）
 
-按风险从低到高，每一步一个 PR，都可以单独回滚：
+按风险从低到高分批提交 PR，每个 PR 都可以单独回滚：
 
 1. **清理与护栏**：删除 `enx/enx.db`，`.gitignore` 加 `*.db`；删除 `deploy/`；`examples/`、`test/` 和根目录的 md 文档移入 `docs/`；给 `account`、`referral`、`preferences`、`entitlement` 开 depguard 规则。
 2. **小包合并**：`urlnorm` → `savedpage`；`creditledger` → `billing/creditledger`；`clerktest` → `platform/clerktest`。
 3. **`utils/` → `platform/`，拆出 `schema/`**：先纯改名，再把模型和迁移搬进 `schema/`；开 `platform/**` 的 depguard 规则。
 4. **HTTP 进 `httpapi`**：按第 3 条，一个领域一个 PR（`account`、`referral`、`preferences`、`dictionary` 含 `paragraph`、`feedback`、`billing`），同时把该领域的路由从 `server/router.go` 移进它的 `Register`；`ping` / `version` 进 `server/`；`handlers/` 拆空后删除。
-5. **拆 `enx/`**：先 `Dictionary` → `ecdict`，再 `User` 系列 → `account`，最后 `Word` 系列和 `TextWords` → `dictionary`。
+5. **拆 `enx/`**：按 #805 分三个 PR，先删除 `Dictionary`，再迁移本地用户身份到 `account`，最后迁移 `Word` 与 `AIFallback` 到 `dictionary` 并删除 `enx/`。
 6. **拆 `repo/`**：按领域分批，`billing/adapters` 单独成一个或多个 PR。拆空后删除 `repo/`，并删掉 AGENTS.md 里「遗留」的说法。
 
 每个领域搬完，就把它加进 depguard 规则。
@@ -120,3 +120,4 @@ enx-api 根目录下现在有 42 个目录，其中 33 个是 Go 包（另有 `c
 ## 修订记录
 
 - 2026-11-19，issue #801：明确第 1 阶段 depguard 的文件范围和禁用项，并要求第 3 阶段同步更新 `sqlitex` 路径。原因是落实决定 1 的依赖方向，防止核心经 SQLite 驱动或遗留包引入 I/O，并在改名后继续拦截对 `sqlitex` 的导入。
+- 2026-11-29，issue #805：更新第 5 阶段的迁移清单与验证范围。删除没有生产调用方的旧类型和方法，账户适配器接管现有事务并通过构造函数接收开通钩子，以复用已有领域模型、避免重复存储并维持核心的依赖边界。
