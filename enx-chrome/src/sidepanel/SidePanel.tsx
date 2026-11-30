@@ -1,4 +1,5 @@
 import {
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   useCallback,
   useEffect,
@@ -20,6 +21,8 @@ import { formatPhonetic } from '@/lib/phonetic'
 import { playPronunciation } from '@/lib/pronunciation'
 import { cardHasSpeaker } from '@/lib/speaker'
 import { snapToWordBounds } from '@/lib/wordSegment'
+import { panelLookupAt, type PanelLookupOptions } from '@/lib/panelWordLookup'
+import { asExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import {
   HIGHLIGHT_NAME_PREFIX,
   reviewBucketHighlightCss,
@@ -218,6 +221,33 @@ const getSelectionCharRange = (root: HTMLElement): [number, number] | null => {
   return a <= b ? [a, b] : [b, a]
 }
 
+// A word clicked in panel text (ADR-103): `text` is the clicked surface,
+// `sourceId` the card it belongs to, if it is a card's.
+type WordClick = (
+  word: string,
+  text: string,
+  sentenceId: string | undefined,
+  sourceId?: string
+) => void
+
+// How long a card matched above the clicked one stays highlighted.
+const FLASH_MS = 1200
+
+// Looks up the one word selected on a reading surface other than a sentence
+// original; several words, Chinese or a number do nothing (ADR-103).
+const lookupOnMouseUp =
+  (
+    onWord: (word: string, context: string) => void,
+    options?: PanelLookupOptions
+  ) =>
+  (e: ReactMouseEvent<HTMLElement>) => {
+    const root = e.currentTarget
+    const range = getSelectionCharRange(root)
+    if (!range) return
+    const hit = panelLookupAt(root.textContent ?? '', ...range, options)
+    if (hit) onWord(hit.word, hit.context)
+  }
+
 // The confirm affordance for an in-panel phrase selection (ADR-017 D2): a
 // bare icon button pinned just below the selection -- the selected text is
 // its own label. Autofocuses so it can be confirmed with Enter / dismissed
@@ -303,6 +333,8 @@ function WordCard({
   onRetryDictionary,
   shownAbove,
   nested = false,
+  onWordClick,
+  flash = false,
 }: {
   card: WordCardData
   expanded: boolean
@@ -318,9 +350,14 @@ function WordCard({
   // sentence rather than a second card inside the sentence's card, so it
   // reads as "belongs to this sentence" and keeps the width (ADR-023).
   nested?: boolean
+  // A word clicked in this card's text. Phrase cards have no such surfaces.
+  onWordClick: (word: string, context: string) => void
+  flash?: boolean
 }) {
   const english =
     card.explanationLanguage === 'en' && card.dictionaryStatus !== 'none'
+  const wordCard = card.dictionaryStatus !== 'none'
+  const lookup = wordCard ? lookupOnMouseUp(onWordClick) : undefined
   // Wiktionary's IPA strings carry their own slashes (ADR-098).
   const phonetic = english
     ? [
@@ -372,12 +409,13 @@ function WordCard({
 
   return (
     <div
-      className={
+      className={`${
         nested
           ? 'group relative border-l-2 border-brand/60 py-0.5 pl-3 hover:border-brand'
           : 'group relative rounded-lg border border-border bg-background px-3 py-2.5 hover:bg-muted'
-      }
+      }${flash ? ' ring-2 ring-brand bg-brand-muted' : ''}`}
       data-testid={`sidepanel-card-${card.word}`}
+      data-flash={flash || undefined}
     >
       {/* Headline: word + phonetic + play + lookup count on one row. The
           contextual meaning is NOT here -- it's in the meaning block below
@@ -541,7 +579,14 @@ function WordCard({
               <span className="mr-1.5 rounded-sm bg-brand-muted px-1 py-0.5 text-[10px] font-medium text-brand">
                 in context
               </span>
-              <span className="font-medium">{card.contextChinese}</span>
+              <span
+                className="font-medium"
+                onMouseUp={
+                  card.contextLanguage === 'en' ? lookup : undefined
+                }
+              >
+                {card.contextChinese}
+              </span>
             </p>
           )}
           {card.contextStatus === 'loaded' && card.contextWhy && (
@@ -573,9 +618,12 @@ function WordCard({
                       <span className="rounded-sm bg-brand-muted px-1 py-0.5 text-[10px] font-medium text-brand">
                         {sense.pos}
                       </span>{' '}
-                      {sense.gloss}
+                      <span onMouseUp={lookup}>{sense.gloss}</span>
                       {sense.example && (
-                        <span className="block text-xs italic text-muted-foreground">
+                        <span
+                          className="block text-xs italic text-muted-foreground"
+                          onMouseUp={lookup}
+                        >
                           {sense.example}
                         </span>
                       )}
@@ -589,6 +637,11 @@ function WordCard({
               <div>
                 <p
                   className={`text-muted-foreground text-sm whitespace-pre-line ${expanded ? '' : 'line-clamp-3'}`}
+                  onMouseUp={
+                    wordCard
+                      ? lookupOnMouseUp(onWordClick, { definition: true })
+                      : undefined
+                  }
                 >
                   {card.dictionaryChinese}
                 </p>
@@ -643,12 +696,15 @@ function SentenceBlock({
   onRetryContext,
   onRetryDictionary,
   onRetrySentence,
+  flashKey,
 }: {
   entry: SentenceEntry
   // panelCardKey of every expanded card.
   expandedWords: Set<string>
   onToggleExpand: (cardKey: string) => void
-  onWordClick: (sentenceId: string, sentence: string, word: string) => void
+  onWordClick: WordClick
+  // panelCardKey of the card to flash, if any.
+  flashKey?: string
   onPhraseConfirm: (
     sentenceId: string,
     sentence: string,
@@ -704,7 +760,8 @@ function SentenceBlock({
     )
     if (wordCount === 0) return
     if (wordCount === 1) {
-      onWordClick(entry.id, entry.sentence, text)
+      const hit = panelLookupAt(entry.sentence, range[0], range[1])
+      if (hit) onWordClick(hit.word, hit.context, entry.id)
       return
     }
     // Whole sentence (or more) selected -- the status area already covers it.
@@ -808,7 +865,17 @@ function SentenceBlock({
             </div>
           )}
         {entry.status === 'loaded' && (
-          <p className="text-foreground" data-testid="sidepanel-chinese">
+          <p
+            className="text-foreground"
+            data-testid="sidepanel-chinese"
+            onMouseUp={
+              entry.chineseLanguage === 'en'
+                ? lookupOnMouseUp((word, context) =>
+                    onWordClick(word, context, entry.id)
+                  )
+                : undefined
+            }
+          >
             {entry.chinese}
           </p>
         )}
@@ -838,6 +905,10 @@ function SentenceBlock({
                 onRetryDictionary={() => onRetryDictionary(entry.id, id)}
                 shownAbove={sentenceErrorText}
                 nested
+                onWordClick={(word, context) =>
+                  onWordClick(word, context, entry.id, id)
+                }
+                flash={flashKey === panelCardKey(entry.id, id)}
               />
             )
           })}
@@ -1176,6 +1247,9 @@ function SidePanelContent() {
           patch({
             contextChinese: resolved ? response.chinese : undefined,
             contextWhy: resolved ? response.why || undefined : undefined,
+            contextLanguage: asExplanationLanguage(
+              response.explanationLanguage
+            ),
             contextError: resolved
               ? undefined
               : response.error || 'Translation failed',
@@ -1412,6 +1486,9 @@ function SidePanelContent() {
           if (response.success && response.chinese) {
             patch({
               chinese: response.chinese,
+              chineseLanguage: asExplanationLanguage(
+                response.explanationLanguage
+              ),
               status: 'loaded',
               sessionExpired: false,
               sessionUnverified: false,
@@ -1504,6 +1581,9 @@ function SidePanelContent() {
                   success: true,
                   chinese: response.chinese,
                   words: response.words ?? [],
+                  explanationLanguage: asExplanationLanguage(
+                    response.explanationLanguage
+                  ),
                 }
               : failure(response)
           )
@@ -1612,11 +1692,29 @@ function SidePanelContent() {
     [runAction, store]
   )
 
-  const handleWordClick = useCallback(
-    (rawWord: string, sentence: string, sentenceId: string) =>
-      runAction(id =>
-        store.clickWord(id, rawWord, sentence, sentenceId, assumedLanguage)
-      ),
+  // The card a click matched above its source (ADR-103): flashed, not moved.
+  const [flash, setFlash] = useState<{ key: string } | null>(null)
+  useEffect(() => {
+    if (!flash) return
+    const timer = setTimeout(() => setFlash(null), FLASH_MS)
+    return () => clearTimeout(timer)
+  }, [flash])
+
+  const handleWordClick = useCallback<WordClick>(
+    (rawWord, text, sentenceId, sourceId) =>
+      runAction(async id => {
+        const result = await store.clickWord(
+          id,
+          rawWord,
+          text,
+          sentenceId,
+          assumedLanguage,
+          sourceId
+        )
+        if (result.flash)
+          setFlash({ key: panelCardKey(sentenceId, result.flash) })
+        return result
+      }),
     [runAction, store]
   )
 
@@ -1719,9 +1817,8 @@ function SidePanelContent() {
               entry={entry}
               expandedWords={expandedWords}
               onToggleExpand={toggleExpanded}
-              onWordClick={(sentenceId, sentence, word) =>
-                handleWordClick(word, sentence, sentenceId)
-              }
+              onWordClick={handleWordClick}
+              flashKey={flash?.key}
               onPhraseConfirm={(sentenceId, sentence, phrase) =>
                 upsertPhraseCard(phrase, sentence, sentenceId)
               }
@@ -1747,6 +1844,10 @@ function SidePanelContent() {
               onRetryDictionary={() =>
                 handleRetryDictionary(undefined, cardId(entry))
               }
+              onWordClick={(word, context) =>
+                handleWordClick(word, context, undefined, cardId(entry))
+              }
+              flash={flash?.key === panelCardKey(undefined, cardId(entry))}
             />
           )
         )}

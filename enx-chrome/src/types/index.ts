@@ -179,6 +179,7 @@ export interface BackgroundResponse {
   queryCount?: number
   known?: boolean
   // From POST /api/me/word-lookups (ADR-098): updates the assumed language.
+  // From the translate endpoints: the language the answer is in (ADR-103).
   explanationLanguage?: string
   data?: unknown
   // Set by 'shouldAutoEnable' (adr-039): this page's site is one the user

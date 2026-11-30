@@ -65,6 +65,9 @@ export interface WordCardData {
   // or unset means no explanation was offered (ordinary sense, or the
   // fallback translateWordInContext call was used instead).
   contextWhy?: string
+  // The explanation language contextChinese was written in; none recorded
+  // means unknown, and the gloss is not clickable (ADR-103).
+  contextLanguage?: ExplanationLanguage
   contextError?: string
   // Set alongside contextError when contextStatus is 'error'. 402 means the
   // AI translation credit balance ran out (TASK-SPEC §4.1).
@@ -74,11 +77,11 @@ export interface WordCardData {
   contextStatus: FetchStatus | 'none'
   // A blank combined gloss is waiting for its first individual request.
   contextFallbackPending?: boolean
-  // The sentence text this card's context translation was fetched against,
-  // set only for a TOP-LEVEL card (ADR-023: a main-page phrase lookup,
-  // ADR-008, has no owning SentenceEntry to recall it from). A card nested
-  // inside a SentenceEntry's `words` instead reads its owning entry's
-  // `sentence` at retry time, so it's left unset there.
+  // The text this card's context translation is fetched against, preferred on
+  // every retry. Set on top-level cards (no owning sentence to read it from)
+  // and on nested cards whose lookup text is not the owning sentence: a word
+  // clicked in the restatement or in another card (ADR-103). A nested card
+  // without it uses its owning entry's `sentence`.
   contextSentence?: string
   // A nested card a sentence absorbed from the top level (ADR-023 Decision
   // 9): the sentence's Retry puts its failed context back in the combined
@@ -109,6 +112,9 @@ export interface SentenceEntry {
   clickedWord: string
   status: Status
   chinese: string
+  // The explanation language `chinese` was written in (ADR-103); 'en' makes
+  // it an English restatement whose words can be looked up.
+  chineseLanguage?: ExplanationLanguage
   errorMessage: string
   errorHttpStatus?: number
   sessionExpired?: boolean
@@ -254,10 +260,77 @@ export const reorderOrInsertCard = (
   })
 }
 
+// 'kept': already where it belongs. 'above': the match sits above the clicked
+// card and stays there. 'dropped': the click's source is gone.
+export type ClickPlacement =
+  'inserted' | 'moved' | 'kept' | 'above' | 'dropped'
+
+const placeAfter = <T>(
+  items: T[],
+  idOf: (item: T) => string | undefined,
+  sourceId: string | undefined,
+  id: string,
+  make: () => T
+): { items: T[]; placement: ClickPlacement } => {
+  let source = -1
+  if (sourceId !== undefined) {
+    source = items.findIndex(item => idOf(item) === sourceId)
+    if (source === -1) return { items, placement: 'dropped' }
+  }
+  const target = items.findIndex(item => idOf(item) === id)
+  const insert = (list: T[], item: T) => [
+    ...list.slice(0, source + 1),
+    item,
+    ...list.slice(source + 1),
+  ]
+  if (target === -1)
+    return { items: insert(items, make()), placement: 'inserted' }
+  if (target === source || target === source + 1)
+    return { items, placement: 'kept' }
+  if (target < source) return { items, placement: 'above' }
+  // The match is below the source, so removing it leaves `source` in place.
+  const rest = items.filter((_, i) => i !== target)
+  return { items: insert(rest, items[target]), placement: 'moved' }
+}
+
+// Where a word clicked inside the panel goes (ADR-103 Decision 4): directly
+// below the card it was clicked in (`sourceId`, a cardId), or, without one, at
+// the top of the sentence card whose own text was clicked.
+export const placeClickedCard = (
+  entries: PanelEntry[],
+  sentenceId: string | undefined,
+  sourceId: string | undefined,
+  id: string,
+  makeCard: () => WordCardData
+): { entries: PanelEntry[]; placement: ClickPlacement } => {
+  if (sentenceId === undefined) {
+    if (sourceId === undefined) return { entries, placement: 'dropped' }
+    const placed = placeAfter<PanelEntry>(
+      entries,
+      e => (e.kind === 'word' ? cardId(e) : undefined),
+      sourceId,
+      id,
+      () => ({ kind: 'word', ...makeCard() })
+    )
+    return { entries: placed.items, placement: placed.placement }
+  }
+  const sentence = findSentence(entries, sentenceId)
+  if (!sentence) return { entries, placement: 'dropped' }
+  const placed = placeAfter(sentence.words, cardId, sourceId, id, makeCard)
+  return {
+    entries: entries.map(e =>
+      e === sentence ? { ...sentence, words: placed.items } : e
+    ),
+    placement: placed.placement,
+  }
+}
+
 // A page popover lookup mirrored into the panel (ADR-006): it carries the
 // popover's latest dictionary data, so a top-level card already holding the
 // word in that language takes that data as it moves to the front -- a miss the AI fallback
-// later defined, or a newer lookup count. Nested cards are left alone.
+// later defined, or a newer lookup count. A card with a context half (one
+// clicked in another card, ADR-103) keeps it, with its request token. Nested
+// cards are left alone.
 export const upsertPageLookupCard = (
   entries: PanelEntry[],
   card: WordCardData
@@ -267,7 +340,11 @@ export const upsertPageLookupCard = (
   )
   if (index === -1) return [{ kind: 'word', ...card }, ...entries]
   const moved = toFront(entries, index)
-  return [{ ...moved[0], ...card } as WordEntry, ...moved.slice(1)]
+  const existing = moved[0] as WordEntry
+  const merged: WordEntry = { ...existing, ...card, kind: 'word' }
+  if (existing.contextStatus !== 'none')
+    merged.contextStatus = existing.contextStatus
+  return [merged, ...moved.slice(1)]
 }
 
 // Merges `patch` into the card. With `token` given (a response to the request

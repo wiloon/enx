@@ -17,6 +17,7 @@ import {
   moveSentenceToTop,
   patchCard,
   patchSentence,
+  placeClickedCard,
   removeCard,
   reorderOrInsertCard,
   sentenceCardId,
@@ -216,11 +217,13 @@ const retryCard = (
           dictionarySessionUnverified: false,
         }),
   })
+  // A card looked up from other text than its sentence keeps that context.
+  const context = card.contextSentence ?? sentence
   const request: PlannedRequest = contextOnly
     ? {
         type: 'fetchContextTranslation',
         word: card.word,
-        sentence,
+        sentence: context,
         sentenceId,
         key: card.key,
         token,
@@ -232,7 +235,7 @@ const retryCard = (
     : {
         type: 'fetchWordContext',
         word: card.word,
-        sentence,
+        sentence: context,
         sentenceId,
         key: card.key,
         token,
@@ -356,19 +359,21 @@ const claimSentence = (
       const alloc = allocateToken(state)
       state = {
         ...alloc.state,
-        entries: reorderOrInsertCard(
-          alloc.state.entries,
-          undefined,
-          keyForPhrase,
-          () => ({
-            word: event.phrase!,
-            key: keyForPhrase,
-            token: alloc.token,
-            startedAt: now,
-            dictionaryStatus: 'none',
-            contextStatus: 'loading',
-            contextSentence: event.sentence,
-          })
+        entries: trimToCap(
+          reorderOrInsertCard(
+            alloc.state.entries,
+            undefined,
+            keyForPhrase,
+            () => ({
+              word: event.phrase!,
+              key: keyForPhrase,
+              token: alloc.token,
+              startedAt: now,
+              dictionaryStatus: 'none',
+              contextStatus: 'loading',
+              contextSentence: event.sentence,
+            })
+          )
         ),
       }
       plan.push({
@@ -464,7 +469,7 @@ const claimSentence = (
     if (!existing) {
       state = {
         ...state,
-        entries: [
+        entries: trimToCap([
           {
             kind: 'sentence',
             id,
@@ -479,7 +484,7 @@ const claimSentence = (
             words: ordered,
           },
           ...rest,
-        ],
+        ]),
       }
     } else {
       state = {
@@ -603,6 +608,8 @@ export type CombinedResponse =
       success: true
       chinese: string
       words: { word: string; chinese: string; why: string }[]
+      // The language of `chinese` and of every gloss (ADR-103).
+      explanationLanguage?: ExplanationLanguage
     }
   | {
       success: false
@@ -636,6 +643,7 @@ const applyCombined = (
     response.success
       ? {
           chinese: response.chinese,
+          chineseLanguage: response.explanationLanguage,
           status: 'loaded',
           sessionExpired: false,
           sessionUnverified: false,
@@ -691,6 +699,9 @@ const applyCombined = (
         contextStatus: 'loaded',
         contextChinese: gloss.chinese,
         contextWhy: gloss.why || undefined,
+        contextLanguage: response.success
+          ? response.explanationLanguage
+          : undefined,
         contextError: undefined,
         contextErrorHttpStatus: undefined,
         contextSessionExpired: false,
@@ -748,24 +759,17 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       if (!(await deps.tabExists(tabId))) {
         return { committed: false, plan: [], state: base }
       }
-      const capped: StoredPanelHistory = {
-        ...drafted.state,
-        entries: trimToCap(drafted.state.entries),
-        cleared: drafted.state.cleared
-          ? {
-              ...drafted.state.cleared,
-              entries: trimToCap(drafted.state.cleared.entries),
-            }
-          : null,
-      }
+      // The cap is applied where a mutator inserts a top-level card, not here:
+      // a click-in-card insertion may leave one extra (ADR-103 Decision 4).
+      const next = drafted.state
       try {
-        await deps.storage.set(key, capped)
+        await deps.storage.set(key, next)
       } catch (error) {
         console.error('panelHistoryStore: failed to write panel history', error)
         return { committed: false, plan: [], state: base }
       }
       drafted.afterWrite?.()
-      return { committed: true, plan: drafted.plan ?? [], state: capped }
+      return { committed: true, plan: drafted.plan ?? [], state: next }
     })
 
   const fromDraft = (draft: Draft) => draft
@@ -809,18 +813,22 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
         )
         if (event.reread && !shown) return { state: claimed }
         const { loadCount, ...definition } = cardDefinition(event.ecp)
+        const entries = upsertPageLookupCard(state.entries, {
+          word,
+          key,
+          ...definition,
+          // A re-read without a count leaves the card's count alone.
+          ...((!event.reread || loadCount !== undefined) && { loadCount }),
+          dictionaryStatus: 'loaded',
+          contextStatus: 'none',
+        })
         return {
           state: {
             ...claimed,
-            entries: upsertPageLookupCard(state.entries, {
-              word,
-              key,
-              ...definition,
-              // A re-read without a count leaves the card's count alone.
-              ...((!event.reread || loadCount !== undefined) && { loadCount }),
-              dictionaryStatus: 'loaded',
-              contextStatus: 'none',
-            }),
+            entries:
+              entries.length > state.entries.length
+                ? trimToCap(entries)
+                : entries,
             cleared: null,
           },
         }
@@ -1135,24 +1143,25 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
           return { state: moved }
         }
         const alloc = allocateToken(start)
+        const entries = reorderOrInsertCard(
+          alloc.state.entries,
+          sentenceId,
+          key,
+          () => ({
+            word: phrase,
+            key,
+            token: alloc.token,
+            startedAt: now,
+            dictionaryStatus: 'none',
+            contextStatus: 'loading',
+            contextSentence: sentenceId === undefined ? sentence : undefined,
+          })
+        )
         return {
           state: {
             ...alloc.state,
-            entries: reorderOrInsertCard(
-              alloc.state.entries,
-              sentenceId,
-              key,
-              () => ({
-                word: phrase,
-                key,
-                token: alloc.token,
-                startedAt: now,
-                dictionaryStatus: 'none',
-                contextStatus: 'loading',
-                contextSentence:
-                  sentenceId === undefined ? sentence : undefined,
-              })
-            ),
+            // A nested card adds no top-level entry.
+            entries: sentenceId === undefined ? trimToCap(entries) : entries,
           },
           plan: [
             {
@@ -1167,58 +1176,58 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
         }
       }),
 
-    /** A word clicked in a sentence's own original (ADR-017). */
-    clickWord: (
+    /**
+     * A word clicked inside the panel (ADR-017, ADR-103 Decision 4): `text` is
+     * the whole clicked surface, `sourceId` the cardId of the word card it
+     * belongs to, absent for the sentence card's own text. An existing card is
+     * reused without a request; `flash` is the cardId of one left above the
+     * clicked card.
+     */
+    clickWord: async (
       tabId: number,
       rawWord: string,
-      sentence: string,
-      sentenceId: string,
-      languageQuery: LanguageQuery = assumeChinese
-    ) =>
-      transact(
+      text: string,
+      sentenceId: string | undefined,
+      languageQuery: LanguageQuery = assumeChinese,
+      sourceId?: string
+    ): Promise<TransactionOutcome & { flash?: string }> => {
+      let flash: string | undefined
+      const outcome = await transact(
         tabId,
         (start, now, language: ExplanationLanguage) => {
           const word = rawWord.toLowerCase()
           const key = wordCardKey(word)
           const id = wordCardId(key, language)
-          const existing = findCard(start.entries, sentenceId, id)
-          if (existing) {
-            return {
-              state: {
-                ...start,
-                entries: reorderOrInsertCard(
-                  start.entries,
-                  sentenceId,
-                  id,
-                  () => existing
-                ),
-              },
-            }
-          }
+          const owner = sentenceId
+            ? findSentence(start.entries, sentenceId)
+            : undefined
           const alloc = allocateToken(start)
+          const { entries, placement } = placeClickedCard(
+            alloc.state.entries,
+            sentenceId,
+            sourceId,
+            id,
+            () => ({
+              word,
+              key,
+              explanationLanguage: language,
+              token: alloc.token,
+              startedAt: now,
+              dictionaryStatus: 'loading',
+              contextStatus: 'loading',
+              contextSentence: text === owner?.sentence ? undefined : text,
+            })
+          )
+          if (placement === 'above') flash = id
+          if (placement === 'moved') return { state: { ...start, entries } }
+          if (placement !== 'inserted') return { state: start }
           return {
-            state: {
-              ...alloc.state,
-              entries: reorderOrInsertCard(
-                alloc.state.entries,
-                sentenceId,
-                id,
-                () => ({
-                  word,
-                  key,
-                  explanationLanguage: language,
-                  token: alloc.token,
-                  startedAt: now,
-                  dictionaryStatus: 'loading',
-                  contextStatus: 'loading',
-                })
-              ),
-            },
+            state: { ...alloc.state, entries },
             plan: [
               {
                 type: 'fetchWordContext',
                 word,
-                sentence,
+                sentence: text,
                 sentenceId,
                 key,
                 token: alloc.token,
@@ -1228,7 +1237,9 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
           }
         },
         languageQuery
-      ),
+      )
+      return { ...outcome, flash }
+    },
 
     /**
      * The context half of a dictionary-then-context chain is about to be
