@@ -10,7 +10,6 @@ import (
 
 	"enx-api/dictionary"
 	"enx-api/dictionary/adapters"
-	"enx-api/utils/sqlitex"
 	"enx-api/wiktionarybuild/wiktionarytest"
 )
 
@@ -34,7 +33,7 @@ func (w brokenWiktionary) Read(context.Context, string) (dictionary.WiktionaryRe
 
 // senses is the production sense reader over wiktionary.
 func senses(wiktionary dictionary.Wiktionary) EnglishSenses {
-	return dictionary.NewService(adapters.NewWords(sqlitex.DB), adapters.Ecdict{}, nil, wiktionary)
+	return dictionary.NewService(adapters.NewWords(testDB), adapters.Ecdict{}, nil, wiktionary)
 }
 
 // explained indexes the response rows by English spelling.
@@ -85,7 +84,7 @@ func assertExplanation(t *testing.T, english string, row map[string]any, wantJSO
 // pronounce gives the word's row ECDICT's pronunciation.
 func pronounce(t *testing.T, english, pronunciation string) {
 	t.Helper()
-	if err := sqlitex.DB.Exec("UPDATE words SET pronunciation = ? WHERE english = ?", pronunciation, english).Error; err != nil {
+	if err := testDB.Exec("UPDATE words SET pronunciation = ? WHERE english = ?", pronunciation, english).Error; err != nil {
 		t.Fatal(err)
 	}
 }
@@ -103,7 +102,7 @@ func TestListHandlerExplainsEachRowFromWiktionaryInEnglish(t *testing.T) {
 		pronounce(t, english, "ecdict-ipa")
 	}
 
-	language, words := explained(t, NewHandler(speaks{lang: dictionary.LanguageEnglish}, senses(wiktionary)), user)
+	language, words := explained(t, NewHandler(wordList, speaks{lang: dictionary.LanguageEnglish}, senses(wiktionary)), user)
 
 	if language != "en" {
 		t.Errorf("explanationLanguage = %q, want en", language)
@@ -130,19 +129,19 @@ func TestListHandlerLeavesTheWordsRowsAloneInBothLanguages(t *testing.T) {
 	user := "u-" + t.Name()
 	insert(t, user, seed{english: "wlrows", chinese: "划", count: 1, createdAt: day, updatedAt: day})
 	insert(t, user, seed{english: "wlnochinese", count: 1, createdAt: day, updatedAt: day})
-	if err := sqlitex.DB.Exec("UPDATE words SET chinese = NULL WHERE english = ?", "wlnochinese").Error; err != nil {
+	if err := testDB.Exec("UPDATE words SET chinese = NULL WHERE english = ?", "wlnochinese").Error; err != nil {
 		t.Fatal(err)
 	}
 	snapshot := func() (rows []string) {
-		if err := sqlitex.DB.Raw("SELECT english || '|' || COALESCE(chinese, 'NULL') || '|' || COALESCE(pronunciation, 'NULL') || '|' || updated_at FROM words ORDER BY english").Scan(&rows).Error; err != nil {
+		if err := testDB.Raw("SELECT english || '|' || COALESCE(chinese, 'NULL') || '|' || COALESCE(pronunciation, 'NULL') || '|' || updated_at FROM words ORDER BY english").Scan(&rows).Error; err != nil {
 			t.Fatal(err)
 		}
 		return rows
 	}
 	before := snapshot()
 
-	explained(t, NewHandler(speaks{lang: dictionary.LanguageEnglish}, senses(wiktionary)), user)
-	language, words := explained(t, NewHandler(speaks{lang: dictionary.LanguageZhHans}, senses(wiktionary)), user)
+	explained(t, NewHandler(wordList, speaks{lang: dictionary.LanguageEnglish}, senses(wiktionary)), user)
+	language, words := explained(t, NewHandler(wordList, speaks{lang: dictionary.LanguageZhHans}, senses(wiktionary)), user)
 
 	if language != "zh-Hans" {
 		t.Errorf("explanationLanguage = %q, want zh-Hans", language)
@@ -167,7 +166,7 @@ func TestListHandlerStillListsWhenWiktionaryCannotBeRead(t *testing.T) {
 		"failing":     brokenWiktionary{},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, words := explained(t, NewHandler(speaks{lang: dictionary.LanguageEnglish}, senses(wiktionary)), user)
+			_, words := explained(t, NewHandler(wordList, speaks{lang: dictionary.LanguageEnglish}, senses(wiktionary)), user)
 
 			want := `{"english":"wlbroken","chinese":"","pronunciation":"","sense":null}`
 			assertExplanation(t, "wlbroken", words["wlbroken"], want)
@@ -176,7 +175,7 @@ func TestListHandlerStillListsWhenWiktionaryCannotBeRead(t *testing.T) {
 }
 
 func TestListHandlerFailsWhenTheLanguageCannotBeRead(t *testing.T) {
-	w := serveList(t, NewHandler(speaks{err: errors.New("db down")}, nil), "u-"+t.Name(), "")
+	w := serveList(t, NewHandler(wordList, speaks{err: errors.New("db down")}, nil), "u-"+t.Name(), "")
 
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status %d body=%s, want 500", w.Code, w.Body.String())

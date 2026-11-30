@@ -30,12 +30,13 @@ type Handler struct {
 	subscriptions       subscription.Reader
 	checkout            *checkout.Service
 	lowBalanceThreshold int64
+	ledger              *credit.Ledger
 }
 
 // NewHandler injects accepted-subscription reads and live Checkout assessment.
 // lowBalanceThreshold is credits.low-balance-threshold (ADR-052 Decision 2a).
-func NewHandler(sc *stripeSDK.Client, frontendBaseURL string, prices config.StripePrice, subscriptions subscription.Reader, checkout *checkout.Service, lowBalanceThreshold int64) *Handler {
-	return &Handler{sc: sc, frontendBaseURL: frontendBaseURL, prices: prices, subscriptions: subscriptions, checkout: checkout, lowBalanceThreshold: lowBalanceThreshold}
+func NewHandler(sc *stripeSDK.Client, frontendBaseURL string, prices config.StripePrice, ledger *credit.Ledger, subscriptions subscription.Reader, checkout *checkout.Service, lowBalanceThreshold int64) *Handler {
+	return &Handler{sc: sc, frontendBaseURL: frontendBaseURL, prices: prices, ledger: ledger, subscriptions: subscriptions, checkout: checkout, lowBalanceThreshold: lowBalanceThreshold}
 }
 
 func (h *Handler) checkoutCustomer(c *gin.Context, userID, tier string) (string, bool) {
@@ -209,7 +210,7 @@ func (h *Handler) Me(c *gin.Context) {
 	// Three pools from one credit_accounts read (ADR-052 Decision 2b). A
 	// missing row is zeros; any other read error is the same 503 as a
 	// subscription read failure — never HTTP 200 with fabricated zeros.
-	subscriptionBalance, topupBalance, trialBalance, trialExpires, err := credit.Pools(c.Request.Context(), userID)
+	subscriptionBalance, topupBalance, trialBalance, trialExpires, err := h.ledger.Pools(c.Request.Context(), userID)
 	if err != nil {
 		logger.Errorf("billing: read credit pools for %s: %v", userID, err)
 		httpjson.Fail(c, http.StatusServiceUnavailable, "Billing information is unavailable right now. Please try again later.")

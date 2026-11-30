@@ -22,7 +22,7 @@ package sqlitex
 // could be reset by changing the device clock (ADR-029 Decision 6). Their
 // numbers are expected NOT to match.
 //
-// WordLookups is written only by stats.RollupLookupEvents, from
+// WordLookups is written only by stats.ReadingStats.RollupLookupEvents, from
 // lookup_events; the last two local days are read from the events directly
 // (ADR-059 Decision 4).
 type DailyStat struct {

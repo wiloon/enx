@@ -92,16 +92,19 @@ func main() {
 	userStats := userstats.NewService(repo.UserStats{}, time.Now)
 	m.RegisterUserStats(userStats, time.Now)
 
+	// One credit ledger for the background jobs.
+	ledger := credit.NewLedger(application.DB())
+
 	tasks := &backgroundTasks{}
 	tasks.start("reader document cleanup", func() { runReaderDocumentCleanup(appCtx, reader.NewReaderDocuments(application.DB())) })
 	tasks.start("stats and lookup cleanup", func() {
 		runStatsIngestLogCleanup(appCtx, application.DB(), cfg.Stats.Ingest.LogTTL(), cfg.Stats.LookupEvents.RetentionDays, userStats)
 	})
-	tasks.start("trial expiry", func() { runTrialExpiry(appCtx) })
+	tasks.start("trial expiry", func() { runTrialExpiry(appCtx, ledger) })
 	// Referrer rewards need Stripe to check each payment for a refund or
 	// dispute; without it they stay pending until it is configured.
 	if stripeClient != nil {
-		tasks.start("referral rewards", func() { runReferralRewards(appCtx, server.NewReferralService(cfg, stripeClient, m)) })
+		tasks.start("referral rewards", func() { runReferralRewards(appCtx, server.NewReferralService(cfg, ledger, stripeClient, m)) })
 	}
 
 	tasks.start("metrics listener", func() { serveMetrics(appCtx, cfg.Metrics.Addr, m) })
@@ -182,14 +185,14 @@ func runStatsIngestLogCleanup(ctx context.Context, db *gorm.DB, ttl time.Duratio
 // anonymous_lookups_daily are history and are never deleted. Every step is
 // safe to rerun.
 func runStatsJobs(ctx context.Context, db *gorm.DB, now time.Time, ingestLogTTL time.Duration, lookupEventRetentionDays int, activeUsers *userstats.Service) {
-	deleted, err := stats.PurgeIngestLog(ctx, now, ingestLogTTL)
+	deleted, err := stats.NewReadingStats(db).PurgeIngestLog(ctx, now, ingestLogTTL)
 	if err != nil {
 		logJobFailure(ctx, "stats: purge ingest log", err)
 	} else if deleted > 0 {
 		logger.Infof("stats: purged %d expired ingest-log row(s)", deleted)
 	}
 
-	runLookupEventJob(ctx, now, lookupEventRetentionDays, activeUsers)
+	runLookupEventJob(ctx, db, now, lookupEventRetentionDays, activeUsers)
 
 	deleted, err = dictadapters.NewQuotaUsage(db).DeleteOutsideRetention(ctx, now, lookupEventRetentionDays)
 	if err != nil {
@@ -211,7 +214,7 @@ func runStatsJobs(ctx context.Context, db *gorm.DB, now time.Time, ingestLogTTL 
 // up into daily_stats.word_lookups and deletes the events past retention.
 // A failed active-users rollup skips the deletion, so no event leaves before
 // it has been counted.
-func runLookupEventJob(ctx context.Context, now time.Time, retentionDays int, activeUsers *userstats.Service) {
+func runLookupEventJob(ctx context.Context, db *gorm.DB, now time.Time, retentionDays int, activeUsers *userstats.Service) {
 	if days, err := activeUsers.Rollup(ctx, retentionDays); err != nil {
 		logJobFailure(ctx, "userstats: active users rollup, lookup events kept", err)
 		return
@@ -219,7 +222,7 @@ func runLookupEventJob(ctx context.Context, now time.Time, retentionDays int, ac
 		logger.Infof("userstats: rolled up active users for %d day(s)", days)
 	}
 
-	deleted, err := stats.RollupLookupEvents(ctx, now, retentionDays)
+	deleted, err := stats.NewReadingStats(db).RollupLookupEvents(ctx, now, retentionDays)
 	if err != nil {
 		logJobFailure(ctx, "stats: lookup event rollup", err)
 	} else if deleted > 0 {
@@ -265,9 +268,9 @@ func runReferralRewards(ctx context.Context, svc *referral.Service) {
 // Decision 10), once on start and then hourly, so the ledger records an
 // expiry within the hour even when the user never writes again. An account
 // that fails is retried on the next run.
-func runTrialExpiry(ctx context.Context) {
+func runTrialExpiry(ctx context.Context, ledger *credit.Ledger) {
 	sweep := func(ctx context.Context) {
-		run, err := credit.ExpireTrials(ctx)
+		run, err := ledger.ExpireTrials(ctx)
 		reportTrialSweep(ctx, run, err)
 	}
 

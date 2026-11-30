@@ -11,7 +11,7 @@ import (
 // seedEvent writes one lookup event at the given UTC instant.
 func seedEvent(t *testing.T, userID string, at time.Time, offsetMinutes int, outcome string) {
 	t.Helper()
-	if err := sqlitex.DB.Create(&sqlitex.LookupEvent{
+	if err := testDB.Create(&sqlitex.LookupEvent{
 		UserID: userID, At: at.UnixMilli(), TZOffsetMinutes: offsetMinutes, Outcome: outcome,
 	}).Error; err != nil {
 		t.Fatalf("seed event: %v", err)
@@ -21,7 +21,7 @@ func seedEvent(t *testing.T, userID string, at time.Time, offsetMinutes int, out
 // seedLookups writes a day's word_lookups straight to daily_stats.
 func seedLookups(t *testing.T, userID, date string, lookups int64) {
 	t.Helper()
-	if err := sqlitex.DB.Exec(
+	if err := testDB.Exec(
 		`INSERT INTO daily_stats (user_id, date, word_lookups) VALUES (?, ?, ?)
 		 ON CONFLICT(user_id, date) DO UPDATE SET word_lookups = excluded.word_lookups`,
 		userID, date, lookups,
@@ -48,7 +48,7 @@ func TestOverviewLookupsAreLiveForTodayAndYesterday(t *testing.T) {
 	seedEvent(t, user, utc(2026, 9, 16, 2), 480, "rejected") // a 429 is not a lookup the user made
 	seedEvent(t, user, utc(2026, 9, 15, 3), 480, "allowed")  // yesterday
 
-	ov, err := GetOverview(context.Background(), user, "2026-09-16", now)
+	ov, err := readingStats.GetOverview(context.Background(), user, "2026-09-16", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestOverviewLeavesTheOtherMetricsAlone(t *testing.T) {
 	seedDay(t, user, "2026-09-16", 300)
 	seedEvent(t, user, utc(2026, 9, 16, 1), 0, "allowed")
 
-	ov, err := GetOverview(context.Background(), user, "2026-09-16", now)
+	ov, err := readingStats.GetOverview(context.Background(), user, "2026-09-16", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestSeriesLookupsAreLiveForTodayAndYesterday(t *testing.T) {
 	seedEvent(t, user, utc(2026, 9, 16, 3), 0, "allowed")
 	seedEvent(t, user, utc(2026, 9, 16, 4), 0, "allowed")
 
-	points, err := GetSeries(context.Background(), user, PeriodDay,
+	points, err := readingStats.GetSeries(context.Background(), user, PeriodDay,
 		utc(2026, 9, 14, 0), utc(2026, 9, 16, 0), "2026-09-16")
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestRollupOverwritesWithTheAllowedCountOfEachLocalDay(t *testing.T) {
 	seedEvent(t, user, utc(2026, 9, 10, 5), 480, "rejected")
 
 	for run := 1; run <= 2; run++ {
-		if _, err := RollupLookupEvents(ctx, now, 90); err != nil {
+		if _, err := readingStats.RollupLookupEvents(ctx, now, 90); err != nil {
 			t.Fatalf("run %d: %v", run, err)
 		}
 		if got := day(t, user, "2026-09-10"); got.WordLookups != 3 || got.WordsRead != 1000 {
@@ -129,12 +129,12 @@ func TestRollupDeletesOnlyEventsPastTheRetention(t *testing.T) {
 	seedEvent(t, user, now.AddDate(0, 0, -40).Add(time.Minute), 0, "allowed")
 	seedEvent(t, user, now.Add(-time.Hour), 0, "allowed")
 
-	if _, err := RollupLookupEvents(ctx, now, 40); err != nil {
+	if _, err := readingStats.RollupLookupEvents(ctx, now, 40); err != nil {
 		t.Fatal(err)
 	}
 
 	var left []int64
-	sqlitex.DB.Model(&sqlitex.LookupEvent{}).Where("user_id = ?", user).Order("at").Pluck("at", &left)
+	testDB.Model(&sqlitex.LookupEvent{}).Where("user_id = ?", user).Order("at").Pluck("at", &left)
 	want := []int64{now.AddDate(0, 0, -40).Add(time.Minute).UnixMilli(), now.Add(-time.Hour).UnixMilli()}
 	if len(left) != 2 || left[0] != want[0] || left[1] != want[1] {
 		t.Fatalf("events left at %v, want %v", left, want)
@@ -154,7 +154,7 @@ func TestRollupKeepsADayWhoseEventsAreBeingDeleted(t *testing.T) {
 	// The first run deletes the earlier event; the second must not roll the
 	// day up again from the one left.
 	for run := 1; run <= 2; run++ {
-		if _, err := RollupLookupEvents(ctx, now, 40); err != nil {
+		if _, err := readingStats.RollupLookupEvents(ctx, now, 40); err != nil {
 			t.Fatal(err)
 		}
 	}

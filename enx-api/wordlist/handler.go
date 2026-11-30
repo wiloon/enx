@@ -27,14 +27,15 @@ type entryResponse struct {
 
 // Handler serves the word list.
 type Handler struct {
+	wordList  WordList
 	languages dictionary.ExplanationLanguages
 	senses    EnglishSenses
 }
 
-// NewHandler returns a Handler that explains each user's words in their
-// explanation language (ADR-098), reading the English senses from senses.
-func NewHandler(languages dictionary.ExplanationLanguages, senses EnglishSenses) *Handler {
-	return &Handler{languages: languages, senses: senses}
+// NewHandler returns a Handler on wordList that explains each user's words in
+// their explanation language (ADR-098), reading the English senses from senses.
+func NewHandler(wordList WordList, languages dictionary.ExplanationLanguages, senses EnglishSenses) *Handler {
+	return &Handler{wordList: wordList, languages: languages, senses: senses}
 }
 
 // List handles GET /api/me/words?status=all|learning|known&sort=recent|lookups&q=&limit=&offset=.
@@ -71,7 +72,7 @@ func (h *Handler) List(c *gin.Context) {
 		httpjson.Fail(c, http.StatusInternalServerError, "could not load your word list")
 		return
 	}
-	page, err := List(c.Request.Context(), userID, Query{
+	page, err := h.wordList.List(c.Request.Context(), userID, Query{
 		Status: status,
 		Search: c.Query("q"),
 		Sort:   sort,
@@ -112,7 +113,7 @@ func (h *Handler) List(c *gin.Context) {
 func (h *Handler) Remove(c *gin.Context) {
 	userID := middleware.GetUserIDFromContext(c)
 	english := c.Param("english")
-	if err := Remove(c.Request.Context(), userID, english); err != nil {
+	if err := h.wordList.Remove(c.Request.Context(), userID, english); err != nil {
 		logger.Errorf("wordlist: remove %q failed for user %s: %v", english, userID, err)
 		httpjson.Fail(c, http.StatusInternalServerError, "could not remove the word")
 		return

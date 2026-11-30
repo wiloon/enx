@@ -80,6 +80,31 @@ func TestBillingTrialBalance(t *testing.T) {
 	}
 }
 
+func TestBillingTrialBalanceUsesTheHandleItWasBuiltOn(t *testing.T) {
+	first := sqlitextest.Open(t)
+	// Open points the global at the handle it opened last.
+	second := sqlitextest.Open(t)
+	for db, amount := range map[*gorm.DB]int64{first: 11, second: 22} {
+		if err := db.Exec("INSERT INTO users (id) VALUES ('u1')").Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			_, err := credit.GrantTrialTx(tx, "u1", "h:u1", amount, time.Hour)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := NewBilling(first, nil).TrialBalance(context.Background(), "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 11 {
+		t.Errorf("TrialBalance = %d, want 11 from the first database", got)
+	}
+}
+
 func TestBillingTopupBalanceUsesTheHandleItWasBuiltOn(t *testing.T) {
 	first := sqlitextest.Open(t)
 	// Open points the global at the handle it opened last.

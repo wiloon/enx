@@ -22,7 +22,7 @@ func init() {
 // what puts user_id on the context in production.
 func get(t *testing.T, userID, query string) *httptest.ResponseRecorder {
 	t.Helper()
-	return serveList(t, NewHandler(speaks{lang: dictionary.LanguageZhHans}, nil), userID, query)
+	return serveList(t, NewHandler(wordList, speaks{lang: dictionary.LanguageZhHans}, nil), userID, query)
 }
 
 func serveList(t *testing.T, h *Handler, userID, query string) *httptest.ResponseRecorder {
@@ -120,7 +120,7 @@ func remove(t *testing.T, userID, english string) *httptest.ResponseRecorder {
 	router.DELETE("/api/me/words/:english", func(c *gin.Context) {
 		c.Set("user_id", userID)
 		c.Next()
-	}, NewHandler(nil, nil).Remove)
+	}, NewHandler(wordList, nil, nil).Remove)
 
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/me/words/"+url.PathEscape(english), nil))
@@ -156,10 +156,10 @@ func TestRemoveHandlerLeavesOtherUsersAlone(t *testing.T) {
 	me, other := "u-"+t.Name(), "u-other-"+t.Name()
 	insert(t, me, seed{english: "wlr-shared", count: 2, createdAt: day, updatedAt: day})
 	var word sqlitex.Word
-	if err := sqlitex.DB.Where("english = ?", "wlr-shared").First(&word).Error; err != nil {
+	if err := testDB.Where("english = ?", "wlr-shared").First(&word).Error; err != nil {
 		t.Fatalf("find word: %v", err)
 	}
-	if err := sqlitex.DB.Create(&sqlitex.UserDict{
+	if err := testDB.Create(&sqlitex.UserDict{
 		UserId: other, WordId: word.Id, QueryCount: 5,
 		CreatedAt: day.UnixMilli(), UpdatedAt: day.UnixMilli(),
 	}).Error; err != nil {

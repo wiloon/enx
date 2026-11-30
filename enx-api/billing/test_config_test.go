@@ -1,14 +1,16 @@
 package billing
 
 import (
+	"testing"
+
 	"enx-api/billing/checkout"
+	"enx-api/billing/credit"
 	billingstripe "enx-api/billing/stripe"
 	"enx-api/config"
 	"enx-api/repo"
-	"enx-api/utils/sqlitex"
-	"testing"
 
 	stripeSDK "github.com/stripe/stripe-go/v86"
+	"gorm.io/gorm"
 )
 
 func testStripe() config.Stripe {
@@ -17,7 +19,7 @@ func testStripe() config.Stripe {
 	return stripe
 }
 
-func seedSubscription(t *testing.T, userID, customerID, subscriptionID, status string, periodEnd int64) {
+func seedSubscription(t *testing.T, db *gorm.DB, userID, customerID, subscriptionID, status string, periodEnd int64) {
 	t.Helper()
 	for _, stmt := range []struct {
 		sql  string
@@ -27,12 +29,12 @@ func seedSubscription(t *testing.T, userID, customerID, subscriptionID, status s
 		{"INSERT INTO stripe_customers (user_id,stripe_customer_id,created_at) VALUES (?,?,1)", []any{userID, customerID}},
 		{"UPDATE users SET accepted_subscription_id=? WHERE id=?", []any{subscriptionID, userID}},
 	} {
-		if err := sqlitex.DB.Exec(stmt.sql, stmt.args...).Error; err != nil {
+		if err := db.Exec(stmt.sql, stmt.args...).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
-func newTestBillingHandler(sc *stripeSDK.Client, frontend string, stripe config.Stripe, _ WebhookObserver) *Handler {
-	return NewHandler(sc, frontend, stripe.Price, repo.BillingSubscriptions{}, checkout.New(repo.PortalSessionOwners{}, billingstripe.NewPortalClient(sc, "", "", nil)), config.Default().Credits.LowBalanceThreshold)
+func newTestBillingHandler(ledger *credit.Ledger, sc *stripeSDK.Client, frontend string, stripe config.Stripe) *Handler {
+	return NewHandler(sc, frontend, stripe.Price, ledger, repo.BillingSubscriptions{}, checkout.New(repo.PortalSessionOwners{}, billingstripe.NewPortalClient(sc, "", "", nil)), config.Default().Credits.LowBalanceThreshold)
 }

@@ -78,7 +78,7 @@ func TestTokenBillingChargesTheLedgerByTokens(t *testing.T) {
 	if err := db.Create(&sqlitex.CreditAccount{UserId: "u1", TopupBalance: 10, UpdatedAt: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
-	billing := TokenBilling{Pricing: credit.TokenPricing{WeightIn: 1, WeightOut: 3, Divisor: 100}, Feature: "lookup_word_ai"}
+	billing := TokenBilling{Ledger: credit.NewLedger(db), Pricing: credit.TokenPricing{WeightIn: 1, WeightOut: 3, Divisor: 100}, Feature: "lookup_word_ai"}
 	ctx := context.Background()
 
 	if !billing.Priced() {
@@ -107,7 +107,7 @@ func TestTokenBillingReturnsTheCostWhenTheLedgerWriteFails(t *testing.T) {
 	if err := db.Migrator().DropTable(&sqlitex.CreditAccount{}, &sqlitex.CreditTransaction{}); err != nil {
 		t.Fatal(err)
 	}
-	billing := TokenBilling{Pricing: credit.TokenPricing{WeightIn: 1, WeightOut: 3, Divisor: 100}, Feature: "lookup_word_ai"}
+	billing := TokenBilling{Ledger: credit.NewLedger(db), Pricing: credit.TokenPricing{WeightIn: 1, WeightOut: 3, Divisor: 100}, Feature: "lookup_word_ai"}
 
 	cost, err := billing.Settle(context.Background(), "u1", dictionary.AIUsage{PromptTokens: 150, CompletionTokens: 40})
 	if err == nil || cost != 3 {

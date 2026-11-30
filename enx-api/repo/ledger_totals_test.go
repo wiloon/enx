@@ -16,7 +16,6 @@ import (
 	"enx-api/billing/invoice"
 	"enx-api/billing/invoicepaid"
 	"enx-api/billing/webhookevent"
-	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
 )
@@ -33,10 +32,10 @@ type totalRow struct {
 	Total   *int64
 }
 
-func ledgerTotals(t *testing.T, userID string) []totalRow {
+func ledgerTotals(t *testing.T, db *gorm.DB, userID string) []totalRow {
 	t.Helper()
 	var rows []totalRow
-	if err := sqlitex.DB.Raw("SELECT id, type, feature, amount, total_balance_after AS total FROM credit_transactions "+
+	if err := db.Raw("SELECT id, type, feature, amount, total_balance_after AS total FROM credit_transactions "+
 		"WHERE user_id = ? ORDER BY rowid", userID).Scan(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -85,9 +84,9 @@ func equalKinds(rows []totalRow, want ...string) bool {
 
 // applyLive applies with a clock of the real time, so the credit
 // functions' own clock and the webhook writers agree on the trial.
-func applyLive(t *testing.T, eventID string, effects webhookevent.Effects) error {
+func applyLive(t *testing.T, db *gorm.DB, eventID string, effects webhookevent.Effects) error {
 	t.Helper()
-	return sqlitex.DB.Transaction(func(tx *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
 		return WebhookEffects{Now: time.Now, Referral: referralTerms}.Apply(tx, eventScope(eventID), effects)
 	})
 }
@@ -107,9 +106,10 @@ func subscriptionGrant(revision, version int64, accepted string, kind invoicepai
 }
 
 func TestLedgerTotalsReconcileAcrossTheWholeCreditLifecycle(t *testing.T) {
-	newInvoiceDB(t)
+	db := newInvoiceDB(t)
 	execAll(t, "DELETE FROM credit_transactions WHERE user_id = 'u_topup'", "UPDATE credit_accounts SET topup_balance = 0 WHERE user_id = 'u_topup'")
 	ctx := context.Background()
+	ledger := credit.NewLedger(db)
 	must := func(step string, err error) {
 		t.Helper()
 		if err != nil {
@@ -117,23 +117,23 @@ func TestLedgerTotalsReconcileAcrossTheWholeCreditLifecycle(t *testing.T) {
 		}
 	}
 
-	must("trial", sqlitex.DB.Transaction(func(tx *gorm.DB) error {
+	must("trial", db.Transaction(func(tx *gorm.DB) error {
 		_, err := credit.GrantTrialTx(tx, "u_topup", "hmac_topup", 100, time.Hour)
 		return err
 	}))
 	topUp := topUpEffects(billingVersion(t, "u_topup"), "cs_seq")
 	topUp.FirstPayment = nil
-	must("top-up", applyLive(t, "evt_topup", topUp))
-	must("AI use", credit.Settle(ctx, "u_topup", "translate_sentence", 30))
+	must("top-up", applyLive(t, db, "evt_topup", topUp))
+	must("AI use", ledger.Settle(ctx, "u_topup", "translate_sentence", 30))
 	first := subscriptionGrant(billingVersion(t, "u_topup"), 1, "", invoicepaid.NormalGrant, "in_1", periodOne, 1000)
 	first.Classification = &invoicepaid.Classification{To: acceptance.Accepted}
-	must("subscription grant", applyLive(t, "evt_in_1", first))
-	must("AI use into the subscription", credit.Settle(ctx, "u_topup", "translate_sentence", 100))
-	must("renewal", applyLive(t, "evt_in_2", subscriptionGrant(billingVersion(t, "u_topup"), 2, "sub_new", invoicepaid.NormalGrant, "in_2", periodTwo, 1000)))
-	must("upgrade top-up", applyLive(t, "evt_in_up", subscriptionGrant(billingVersion(t, "u_topup"), 2, "sub_new", invoicepaid.UpgradeTopUp, "in_up", periodTwo, 500)))
-	must("zero-applied grant", applyLive(t, "evt_in_late", subscriptionGrant(billingVersion(t, "u_topup"), 2, "sub_new", invoicepaid.NormalGrant, "in_late", periodTwo, 0)))
-	must("admin deduction", credit.DeductAdmin(ctx, "u_topup", 200, "correction"))
-	rows := ledgerTotals(t, "u_topup")
+	must("subscription grant", applyLive(t, db, "evt_in_1", first))
+	must("AI use into the subscription", ledger.Settle(ctx, "u_topup", "translate_sentence", 100))
+	must("renewal", applyLive(t, db, "evt_in_2", subscriptionGrant(billingVersion(t, "u_topup"), 2, "sub_new", invoicepaid.NormalGrant, "in_2", periodTwo, 1000)))
+	must("upgrade top-up", applyLive(t, db, "evt_in_up", subscriptionGrant(billingVersion(t, "u_topup"), 2, "sub_new", invoicepaid.UpgradeTopUp, "in_up", periodTwo, 500)))
+	must("zero-applied grant", applyLive(t, db, "evt_in_late", subscriptionGrant(billingVersion(t, "u_topup"), 2, "sub_new", invoicepaid.NormalGrant, "in_late", periodTwo, 0)))
+	must("admin deduction", ledger.DeductAdmin(ctx, "u_topup", 200, "correction"))
+	rows := ledgerTotals(t, db, "u_topup")
 	refund := chargerefunded.Effects{
 		Observed: chargerefunded.Observed{UserID: "u_topup", Revision: billingVersion(t, "u_topup"), GrantID: rows[1].ID},
 		Clawback: &chargerefunded.Clawback{
@@ -141,9 +141,9 @@ func TestLedgerTotalsReconcileAcrossTheWholeCreditLifecycle(t *testing.T) {
 			ChargeID: "ch_seq", Refunded: 1000, Captured: 1000,
 		},
 	}
-	must("refund clawback", applyLive(t, "evt_refund", refund))
+	must("refund clawback", applyLive(t, db, "evt_refund", refund))
 
-	rows = ledgerTotals(t, "u_topup")
+	rows = ledgerTotals(t, db, "u_topup")
 	if !equalKinds(rows, "GRANT_TRIAL", "GRANT_TOPUP", "SETTLE:translate_sentence", "GRANT_SUBSCRIPTION",
 		"SETTLE:translate_sentence", "EXPIRE:subscription", "GRANT_SUBSCRIPTION", "GRANT_SUBSCRIPTION", "GRANT_SUBSCRIPTION",
 		"DEDUCT_ADMIN", "CLAWBACK") {
@@ -166,17 +166,17 @@ func TestLedgerTotalsReconcileAcrossTheWholeCreditLifecycle(t *testing.T) {
 }
 
 func TestRenewalWithNoLeftoverWritesNoSubscriptionExpiry(t *testing.T) {
-	newInvoiceDB(t)
-	if err := applyLive(t, "evt_in_1", subscriptionGrant(0, 1, "", invoicepaid.NormalGrant, "in_1", periodOne, 1000)); err != nil {
+	db := newInvoiceDB(t)
+	if err := applyLive(t, db, "evt_in_1", subscriptionGrant(0, 1, "", invoicepaid.NormalGrant, "in_1", periodOne, 1000)); err != nil {
 		t.Fatalf("first grant: %v", err)
 	}
 	execAll(t, "UPDATE credit_accounts SET subscription_balance = 0 WHERE user_id = 'u_topup'")
 
-	if err := applyLive(t, "evt_in_2", subscriptionGrant(1, 1, "", invoicepaid.NormalGrant, "in_2", periodTwo, 1000)); err != nil {
+	if err := applyLive(t, db, "evt_in_2", subscriptionGrant(1, 1, "", invoicepaid.NormalGrant, "in_2", periodTwo, 1000)); err != nil {
 		t.Fatalf("renewal: %v", err)
 	}
 
-	for _, r := range ledgerTotals(t, "u_topup") {
+	for _, r := range ledgerTotals(t, db, "u_topup") {
 		if r.Type == "EXPIRE" {
 			t.Errorf("ledger has %s:%s, want no expiry of an empty pool", r.Type, r.Feature)
 		}
@@ -193,37 +193,37 @@ func expireTrialOfTopUpUser(t *testing.T) {
 func TestFirstWriteAfterTrialExpiryForfeitsTheTrialFirst(t *testing.T) {
 	cases := []struct {
 		name  string
-		write func(t *testing.T) error
+		write func(t *testing.T, db *gorm.DB) error
 		kind  string
 		total int64
 	}{
-		{"a top-up", func(t *testing.T) error {
+		{"a top-up", func(t *testing.T, db *gorm.DB) error {
 			e := topUpEffects(0, "cs_after")
 			e.FirstPayment = nil
 			return applyCheckout(t, "evt_topup", e)
 		}, "GRANT_TOPUP", 800},
-		{"a subscription grant", func(t *testing.T) error {
+		{"a subscription grant", func(t *testing.T, db *gorm.DB) error {
 			return applyInvoice(t, "evt_in_1", subscriptionGrant(0, 1, "", invoicepaid.NormalGrant, "in_1", periodOne, 1000))
 		}, "GRANT_SUBSCRIPTION", 1300},
-		{"a refund clawback", func(t *testing.T) error {
-			return sqlitex.DB.Transaction(func(tx *gorm.DB) error {
+		{"a refund clawback", func(t *testing.T, db *gorm.DB) error {
+			return db.Transaction(func(tx *gorm.DB) error {
 				return WebhookEffects{Now: func() time.Time { return receiptT0 }}.Apply(tx, eventScope("evt_refund"), topUpClawback(100))
 			})
 		}, "CLAWBACK", 200},
-		{"an admin grant", func(t *testing.T) error {
-			return credit.GrantAdmin(context.Background(), "u_topup", 50, "goodwill")
+		{"an admin grant", func(t *testing.T, db *gorm.DB) error {
+			return credit.NewLedger(db).GrantAdmin(context.Background(), "u_topup", 50, "goodwill")
 		}, "GRANT_ADMIN", 350},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			newInvoiceDB(t)
+			db := newInvoiceDB(t)
 			expireTrialOfTopUpUser(t)
 
-			if err := c.write(t); err != nil {
+			if err := c.write(t, db); err != nil {
 				t.Fatalf("write: %v", err)
 			}
 
-			rows := ledgerTotals(t, "u_topup")[1:] // after the fixture's grant
+			rows := ledgerTotals(t, db, "u_topup")[1:] // after the fixture's grant
 			if !equalKinds(rows, "EXPIRE:trial", c.kind) {
 				t.Fatalf("ledger = %v, want the trial's expiry, then %s", rowKinds(rows), c.kind)
 			}
@@ -236,7 +236,7 @@ func TestFirstWriteAfterTrialExpiryForfeitsTheTrialFirst(t *testing.T) {
 }
 
 func TestAStaleWebhookWriteAfterTrialExpiryForfeitsNothing(t *testing.T) {
-	newInvoiceDB(t)
+	db := newInvoiceDB(t)
 	expireTrialOfTopUpUser(t)
 	execAll(t, "UPDATE users SET billing_version = 3 WHERE id = 'u_topup'")
 
@@ -249,17 +249,17 @@ func TestAStaleWebhookWriteAfterTrialExpiryForfeitsNothing(t *testing.T) {
 		t.Fatalf("apply top-up = %v, want ErrStale", err)
 	}
 
-	if rows := ledgerTotals(t, "u_topup"); len(rows) != 1 {
+	if rows := ledgerTotals(t, db, "u_topup"); len(rows) != 1 {
 		t.Errorf("ledger = %v, want only the fixture's grant", rowKinds(rows))
 	}
 	var trial int64
-	if err := sqlitex.DB.Raw("SELECT trial_balance FROM credit_accounts WHERE user_id = 'u_topup'").Scan(&trial).Error; err != nil || trial != 100 {
+	if err := db.Raw("SELECT trial_balance FROM credit_accounts WHERE user_id = 'u_topup'").Scan(&trial).Error; err != nil || trial != 100 {
 		t.Errorf("trial balance = %d, %v; want 100 untouched", trial, err)
 	}
 }
 
 func TestWebhookEventsSaveRollsTheTrialExpiryBackWithAFailedEffect(t *testing.T) {
-	newInvoiceDB(t)
+	db := newInvoiceDB(t)
 	expireTrialOfTopUpUser(t)
 	// The zero WebhookEffects has no referral policy, so the first-payment
 	// handoff fails after the expiry and the grant were written.
@@ -274,11 +274,11 @@ func TestWebhookEventsSaveRollsTheTrialExpiryBackWithAFailedEffect(t *testing.T)
 		t.Fatal("Save = nil, want the first-payment handoff to fail")
 	}
 
-	if rows := ledgerTotals(t, "u_topup"); len(rows) != 1 {
+	if rows := ledgerTotals(t, db, "u_topup"); len(rows) != 1 {
 		t.Errorf("ledger = %v, want the expiry and the grant rolled back", rowKinds(rows))
 	}
 	var trial int64
-	if err := sqlitex.DB.Raw("SELECT trial_balance FROM credit_accounts WHERE user_id = 'u_topup'").Scan(&trial).Error; err != nil || trial != 100 {
+	if err := db.Raw("SELECT trial_balance FROM credit_accounts WHERE user_id = 'u_topup'").Scan(&trial).Error; err != nil || trial != 100 {
 		t.Errorf("trial balance = %d, %v; want 100 restored", trial, err)
 	}
 }
@@ -287,7 +287,7 @@ func TestWebhookEventsSaveRollsTheTrialExpiryBackWithAFailedEffect(t *testing.T)
 // ledger row, so the refund after it starts again from 0 rather than from
 // the last retained total.
 func TestApplyClawbackAfterDeletionRecordsATotalOfZero(t *testing.T) {
-	newSubscriptionConflictDB(t, "deleted-user.sql")
+	db := newSubscriptionConflictDB(t, "deleted-user.sql")
 	execAll(t, "INSERT INTO credit_transactions (id, user_id, type, amount, balance_after, total_balance_after, feature, created_at) "+
 		"VALUES ('tx_deleted_settle', 'u_deleted', 'SETTLE', -10, 90, 90, 'translate_sentence', 1784000000000)")
 	e := chargerefunded.Effects{
@@ -302,7 +302,7 @@ func TestApplyClawbackAfterDeletionRecordsATotalOfZero(t *testing.T) {
 		t.Fatalf("ApplyClawback: %v", err)
 	}
 
-	rows := ledgerTotals(t, "u_deleted")
+	rows := ledgerTotals(t, db, "u_deleted")
 	last := rows[len(rows)-1]
 	if last.Type != "CLAWBACK" || last.Amount != 0 || last.Total == nil || *last.Total != 0 {
 		t.Fatalf("refund row = %+v, want a zero-effect CLAWBACK with a total of 0", last)
