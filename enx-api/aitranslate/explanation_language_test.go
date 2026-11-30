@@ -141,16 +141,21 @@ func TestAFailedExplanationLanguageReadIsAnInternalError(t *testing.T) {
 }
 
 func TestEnglishPromptsAskForB1AndNoChineseScriptRule(t *testing.T) {
-	for _, e := range languageEndpoints {
-		t.Run(e.endpoint, func(t *testing.T) {
-			if !strings.Contains(e.enPrompt, "CEFR B1") {
-				t.Errorf("prompt does not state CEFR B1: %q", e.enPrompt)
+	check := func(name, prompt string) {
+		t.Run(name, func(t *testing.T) {
+			if !strings.Contains(prompt, "CEFR B1") {
+				t.Errorf("prompt does not state CEFR B1: %q", prompt)
 			}
-			if strings.Contains(e.enPrompt, zh.SimplifiedRule) {
+			if strings.Contains(prompt, zh.SimplifiedRule) {
 				t.Error("prompt carries the Simplified Chinese rule")
 			}
 		})
 	}
+	for _, e := range languageEndpoints {
+		check(e.endpoint, e.enPrompt)
+	}
+	check(sentencePath+"/paired", sentence.EnglishPairedSystemPrompt)
+	check(withWords+"/paired", sentenceword.EnglishPairedWordsSystemPrompt)
 }
 
 func TestEnglishSentenceCardRestatesWithoutWordNotes(t *testing.T) {
