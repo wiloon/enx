@@ -59,6 +59,12 @@ export default function WordLookupPage() {
     void flow.submit(searchWord)
   }
 
+  // A base-form link is the same as typing the word and submitting it.
+  const lookUpBaseForm = (lemma: string) => {
+    setSearchWord(lemma)
+    void flow.submit(lemma)
+  }
+
   const handleClear = async () => {
     if (await flow.clear()) setSearchWord('')
   }
@@ -98,6 +104,7 @@ export default function WordLookupPage() {
       {answer?.kind === 'result' && (
         <WordResultCard
           data={answer.word}
+          onLookUp={lookUpBaseForm}
           onClear={isAdmin ? handleClear : undefined}
           clearing={view.clearing}
           source={isAdmin ? shownLookupSource(answer.word.Source) : null}

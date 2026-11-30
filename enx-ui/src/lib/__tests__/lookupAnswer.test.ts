@@ -41,6 +41,14 @@ it.each(['miss', 'timeout', 'error', undefined, '', 'Local', 'later'])(
   (source) => expect(shownLookupSource(source)).toBeNull()
 )
 
+it('carries the base form only when the entry names one', () => {
+  const found = { Status: 'found', Id: 'w1', English: 'superseded' }
+  expect(
+    lookupAnswer('superseded', [{ ...found, Lemma: 'supersede' }])
+  ).toHaveProperty('word.Lemma', 'supersede')
+  expect(lookupAnswer('superseded', [found])).not.toHaveProperty('word.Lemma')
+})
+
 it('passes English-English fields through', () => {
   expect(
     lookupAnswer('left', [

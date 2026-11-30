@@ -244,6 +244,69 @@ test('fits the 中 / EN switch on a phone, in the brand colour, dimmed while it 
   await expect(group).toHaveCSS('opacity', '0.5')
 })
 
+test('looks up the base form from its link, counting each lookup on its own word', async ({
+  page,
+}) => {
+  const words: Record<string, object> = {
+    superseded: {
+      Id: 'w-superseded',
+      English: 'superseded',
+      Chinese: 'v. 取代, 接替( supersede的过去式和过去分词 )',
+      Lemma: 'supersede',
+    },
+    supersede: {
+      Id: 'w-supersede',
+      English: 'supersede',
+      Chinese: 'vt. 代替, 接替',
+    },
+  }
+  const reads: unknown[] = []
+  const recorded: unknown[] = []
+  await stubLayoutApis(page)
+  await page.route('**/api/dictionary/entries{,/query}', (route) => {
+    const body = route.request().postDataJSON() as { words: string[] }
+    reads.push(body)
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([
+        { ...words[body.words[0]], Word: body.words[0], Status: 'found' },
+      ]),
+    })
+  })
+  await page.route('**/api/me/word-lookups', (route) => {
+    recorded.push(route.request().postDataJSON())
+    return route.fulfill(json({ queryCount: 1, known: false }))
+  })
+  await page.goto('/lookup')
+  const input = page.getByLabel('Enter English word')
+  await input.fill('superseded')
+  await page.getByRole('button', { name: 'Look Up' }).click()
+  await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
+
+  const link = page.getByRole('button', { name: 'supersede', exact: true })
+  expect(await link.evaluate((el) => getComputedStyle(el).color)).toBe(
+    await tokenColour(page, '--brand')
+  )
+  await link.focus()
+  await page.keyboard.press('Enter')
+
+  await expect(
+    page.getByRole('heading', { name: 'supersede', exact: true })
+  ).toBeVisible()
+  await expect(input).toHaveValue('supersede')
+  await expect(page.getByText('ID w-supersede', { exact: true })).toBeVisible()
+  await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
+  expect(reads).toEqual([
+    { words: ['superseded'], includeLemma: true },
+    { words: ['supersede'], includeLemma: true },
+  ])
+  expect(recorded).toEqual([
+    { wordId: 'w-superseded' },
+    { wordId: 'w-supersede' },
+  ])
+})
+
 test('shows Look Up pressed while the mouse is held down on it', async ({
   page,
 }) => {

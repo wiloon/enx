@@ -45,6 +45,7 @@ export const lookupAnswer = (
         : {}),
       ...(entry.Senses ? { Senses: entry.Senses } : {}),
       ...(entry.LemmaNote ? { LemmaNote: entry.LemmaNote } : {}),
+      ...(entry.Lemma ? { Lemma: entry.Lemma } : {}),
       ...(entry.PronunciationUS
         ? { PronunciationUS: entry.PronunciationUS }
         : {}),

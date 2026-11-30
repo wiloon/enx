@@ -40,9 +40,11 @@ export async function requestDictionaryEntries<
   send: EntriesTransport<R>,
   // Overrides the user's preference for this read (ADR-103); left out of the
   // body when undefined.
-  explanationLanguage?: ExplanationLanguage
+  explanationLanguage?: ExplanationLanguage,
+  // Asks for a single word's base form (ADR-079 Decision 1).
+  includeLemma?: boolean
 ): Promise<R> {
-  const body = JSON.stringify({ words, explanationLanguage })
+  const body = JSON.stringify({ words, explanationLanguage, includeLemma })
   const first = await send('QUERY', ENTRIES_PATH, body)
   if (!shouldFallBack(first)) return first
   return send('POST', ENTRIES_FALLBACK_PATH, body)
