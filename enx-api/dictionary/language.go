@@ -14,6 +14,15 @@ const (
 	LanguageEnglish Language = "en"
 )
 
+// ParseLanguage accepts exactly the explanation languages a request may name.
+func ParseLanguage(value string) (Language, bool) {
+	switch lang := Language(value); lang {
+	case LanguageZhHans, LanguageEnglish:
+		return lang, true
+	}
+	return "", false
+}
+
 // ErrWiktionaryUnavailable: an English explanation was asked for and there is
 // no Wiktionary dictionary to read it from.
 var ErrWiktionaryUnavailable = errors.New("dictionary: Wiktionary unavailable")

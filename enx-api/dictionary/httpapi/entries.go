@@ -3,6 +3,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -17,7 +18,7 @@ import (
 // EntriesLookup reads a batch of definitions: dictionary.Entries in
 // production.
 type EntriesLookup interface {
-	Lookup(ctx context.Context, userID string, words []string) ([]dictionary.EntryResult, error)
+	Lookup(ctx context.Context, userID string, words []string, override dictionary.Language) ([]dictionary.EntryResult, error)
 }
 
 // Handler serves the batch definitions endpoint.
@@ -32,6 +33,25 @@ func NewHandler(entries EntriesLookup, tiers dictionary.QuotaTierSource) *Handle
 
 type entriesRequest struct {
 	Words []string `json:"words"`
+	// Raw, so a value that is not a string gets the same refusal as an
+	// unsupported one.
+	ExplanationLanguage json.RawMessage `json:"explanationLanguage"`
+}
+
+// override is the explanation language the request names: empty when the field
+// is omitted or null, not ok when it is anything but a supported language.
+func (r entriesRequest) override() (dictionary.Language, bool) {
+	if len(r.ExplanationLanguage) == 0 {
+		return "", true
+	}
+	var value *string
+	if err := json.Unmarshal(r.ExplanationLanguage, &value); err != nil {
+		return "", false
+	}
+	if value == nil {
+		return "", true
+	}
+	return dictionary.ParseLanguage(*value)
 }
 
 // entryJSON is one result. A found word carries the dictionary fields the
@@ -77,8 +97,9 @@ type senseJSON struct {
 // /api/dictionary/entries/query (the fallback for networks that reject
 // QUERY, ADR-041 C): the definitions of up to 100 words in a JSON body
 // {"words": [...]}, answered as an array in the order first named (ADR-079
-// Decision 1). It charges the daily lookup quota once for the distinct
-// words and writes no lookup event and no query count, so it may be
+// Decision 1). An optional "explanationLanguage" overrides the user's
+// preference for this request (ADR-103). It charges the daily lookup quota
+// once for the distinct words and writes no lookup event and no query count, so it may be
 // retried.
 func (h *Handler) Entries(c *gin.Context) {
 	userID, ok := middleware.RequireUserID(c, "Invalid session")
@@ -100,7 +121,13 @@ func (h *Handler) Entries(c *gin.Context) {
 		return
 	}
 
-	results, err := h.entries.Lookup(c.Request.Context(), userID, req.Words)
+	override, ok := req.override()
+	if !ok {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_value", "message": `explanationLanguage must be "en" or "zh-Hans".`})
+		return
+	}
+
+	results, err := h.entries.Lookup(c.Request.Context(), userID, req.Words, override)
 	switch {
 	case errors.Is(err, dictionary.ErrInvalidBatch):
 		httpjson.Fail(c, http.StatusBadRequest,

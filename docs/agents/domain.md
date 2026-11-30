@@ -44,13 +44,15 @@ The repo follows the Matt skills, plus current-state docs for areas whose rules 
 | **GitHub issue** | The work itself: steps, acceptance, multi-phase checklists as the issue's task list or sub-issues (`docs/agents/issue-tracker.md`) |
 | **Current-state doc** (`docs/agents/<area>.md`) | An area's rules can only be read by replaying several ADRs or amendments in order |
 
+**Keep ADRs short.** A few sentences: the context, the decision and why. Name a rejected option only where a reader would ask "why not X?". Implementation detail (module split, interfaces, steps, acceptance) goes in the issue, which stays editable; the ADR keeps only the decision.
+
 **ADRs and issues link both ways.** An ADR states its own context: it may cite the issue or PR that prompted it by number, as a reference, never as a stand-in for the context ("背景见 #N"). An ADR needs no issue of its own. Once the ADR merges, comment on the prompting issue with its path (`Decision recorded in docs/architecture/adr-NNN-….md`); an issue opened to implement the ADR links back to it.
 
 An ADR Decision plus `tdd` is enough to start coding. `docs/tasks/TASK-SPEC-*.md` files are history: when you touch their area, move anything still live into the ADR or an issue. An older ADR that says「配套 TASK-SPEC 留到编码阶段再写」 is satisfied by an issue.
 
 ### When a decision changes
 
-An accepted ADR is a record: edit it only to fix a fact, add a link, or update its status. A changed decision is a **new ADR** that names what it replaces (`Supersedes ADR-034 Decision 3`) and says why; the old ADR's status becomes `Superseded by ADR-NNN` (or `Amended by` when only part of it changes). The old ADR stays as history.
+An accepted ADR is a record: edit it only to fix wording or a fact, add a link, or update its status. A changed decision is a **new ADR** that names what it replaces (`Supersedes ADR-034 Decision 3`) and says why; the old ADR's status becomes `Superseded by ADR-NNN` (or `Amended by` when only part of it changes). The old ADR stays as history.
 
 Many older ADRs carry `## 修订（日期）` sections appended in place. They stay as they are; new changes go in a new ADR.
 
