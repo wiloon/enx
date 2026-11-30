@@ -19,9 +19,10 @@ func newStatsRouter(userID string) *gin.Engine {
 		c.Set("user_id", userID)
 		c.Next()
 	})
-	r.POST("/api/stats/ingest", IngestHandler(limits))
-	r.GET("/api/stats/overview", OverviewHandler)
-	r.GET("/api/stats/series", SeriesHandler)
+	h := NewHandler(readingStats, limits)
+	r.POST("/api/stats/ingest", h.Ingest)
+	r.GET("/api/stats/overview", h.Overview)
+	r.GET("/api/stats/series", h.Series)
 	return r
 }
 

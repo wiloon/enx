@@ -323,7 +323,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// The user's word list: every word they looked up in an article,
 	// including the ones marked known. Not on the metered path; removing a
 	// word puts it back to never looked up.
-	wordListHandler := wordlist.NewHandler(explanationLanguages, dictionaryService)
+	wordListHandler := wordlist.NewHandler(wordlist.NewWordList(db), explanationLanguages, dictionaryService)
 	apiGroup.GET("/me/words", wordListHandler.List)
 	apiGroup.DELETE("/me/words/:english", wordListHandler.Remove)
 	// Mark Known (#133): idempotent, so the extension can retry it.
@@ -376,9 +376,10 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// Reading statistics (ADR-028). Deliberately NOT on the metered path:
 	// these look up no words, call no model and touch no credits, so they
 	// sit outside ADR-018's single metering seam (same as admin/ADR-021).
-	apiGroup.POST("/stats/ingest", stats.IngestHandler(cfg.Stats.Ingest))
-	apiGroup.GET("/stats/overview", stats.OverviewHandler)
-	apiGroup.GET("/stats/series", stats.SeriesHandler)
+	statsHandler := stats.NewHandler(stats.NewReadingStats(db), cfg.Stats.Ingest)
+	apiGroup.POST("/stats/ingest", statsHandler.Ingest)
+	apiGroup.GET("/stats/overview", statsHandler.Overview)
+	apiGroup.GET("/stats/series", statsHandler.Series)
 
 	// User feedback (ADR-076): records the user chose to send, such as a
 	// confirmed "this page didn't work" report. Stores a cleaned URL, so the

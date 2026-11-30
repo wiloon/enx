@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"enx-api/utils/sqlitex"
 )
 
 // SparklineDays is how many days of history Home's mini chart shows.
@@ -74,9 +72,9 @@ const sumColumns = `
 // sumRange totals the columns over [from, to] inclusive. An empty range is
 // not an error: a user with no rows gets zeros, which is what a new user's
 // Home renders from.
-func sumRange(ctx context.Context, userID, from, to string) (Totals, error) {
+func (s ReadingStats) sumRange(ctx context.Context, userID, from, to string) (Totals, error) {
 	var t Totals
-	err := sqlitex.DB.WithContext(ctx).
+	err := s.db.WithContext(ctx).
 		Table("daily_stats").
 		Select(sumColumns).
 		Where("user_id = ? AND date >= ? AND date <= ?", userID, from, to).
@@ -93,36 +91,36 @@ func weekStart(d time.Time) time.Time {
 }
 
 // GetOverview builds Home's payload for the user's local date.
-func GetOverview(ctx context.Context, userID, localDate string, now time.Time) (*Overview, error) {
+func (s ReadingStats) GetOverview(ctx context.Context, userID, localDate string, now time.Time) (*Overview, error) {
 	day, err := ValidateLocalDate(localDate, now)
 	if err != nil {
 		return nil, err
 	}
 
-	today, err := sumRange(ctx, userID, localDate, localDate)
+	today, err := s.sumRange(ctx, userID, localDate, localDate)
 	if err != nil {
 		return nil, err
 	}
-	if err := withLiveLookups(ctx, userID, localDate, localDate, localDate, &today); err != nil {
+	if err := s.withLiveLookups(ctx, userID, localDate, localDate, localDate, &today); err != nil {
 		return nil, err
 	}
 	monday := weekStart(day).Format(DateLayout)
-	week, err := sumRange(ctx, userID, monday, localDate)
+	week, err := s.sumRange(ctx, userID, monday, localDate)
 	if err != nil {
 		return nil, err
 	}
-	if err := withLiveLookups(ctx, userID, monday, localDate, localDate, &week); err != nil {
+	if err := s.withLiveLookups(ctx, userID, monday, localDate, localDate, &week); err != nil {
 		return nil, err
 	}
-	sparkline, err := getSparkline(ctx, userID, day)
+	sparkline, err := s.getSparkline(ctx, userID, day)
 	if err != nil {
 		return nil, err
 	}
-	vocab, err := getVocab(ctx, userID)
+	vocab, err := s.getVocab(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	recent, err := getRecentWords(ctx, userID)
+	recent, err := s.getRecentWords(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +137,7 @@ func GetOverview(ctx context.Context, userID, localDate string, now time.Time) (
 // getSparkline returns exactly SparklineDays words-read values ending on day.
 // Missing days are 0, never skipped: a gap-free axis is the whole point --
 // dropping the empty days would draw a broken streak as an unbroken one.
-func getSparkline(ctx context.Context, userID string, day time.Time) ([]int64, error) {
+func (s ReadingStats) getSparkline(ctx context.Context, userID string, day time.Time) ([]int64, error) {
 	start := day.AddDate(0, 0, -(SparklineDays - 1))
 
 	type row struct {
@@ -147,7 +145,7 @@ func getSparkline(ctx context.Context, userID string, day time.Time) ([]int64, e
 		WordsRead int64
 	}
 	var rows []row
-	if err := sqlitex.DB.WithContext(ctx).
+	if err := s.db.WithContext(ctx).
 		Table("daily_stats").
 		Select("date, words_read").
 		Where("user_id = ? AND date >= ? AND date <= ?",
@@ -168,9 +166,9 @@ func getSparkline(ctx context.Context, userID string, day time.Time) ([]int64, e
 	return out, nil
 }
 
-func getVocab(ctx context.Context, userID string) (Vocab, error) {
+func (s ReadingStats) getVocab(ctx context.Context, userID string) (Vocab, error) {
 	var v Vocab
-	err := sqlitex.DB.WithContext(ctx).
+	err := s.db.WithContext(ctx).
 		Table("user_dicts").
 		Select(`COUNT(*) AS total,
 		        COALESCE(SUM(CASE WHEN known = 1 THEN 1 ELSE 0 END), 0) AS mastered`).
@@ -179,9 +177,9 @@ func getVocab(ctx context.Context, userID string) (Vocab, error) {
 	return v, err
 }
 
-func getRecentWords(ctx context.Context, userID string) ([]RecentWord, error) {
+func (s ReadingStats) getRecentWords(ctx context.Context, userID string) ([]RecentWord, error) {
 	var rows []RecentWord
-	err := sqlitex.DB.WithContext(ctx).
+	err := s.db.WithContext(ctx).
 		Table("user_dicts AS ud").
 		Select(`w.english AS english,
 		        COALESCE(w.chinese, '') AS chinese,
@@ -258,7 +256,7 @@ func nextBucket(d time.Time, p Period) time.Time {
 // GetSeries returns one point per bucket between from and to, inclusive,
 // with empty buckets zero-filled (same reason as the sparkline). today is the
 // user's local date: its lookups and yesterday's are counted live.
-func GetSeries(ctx context.Context, userID string, p Period, from, to time.Time, today string) ([]Point, error) {
+func (s ReadingStats) GetSeries(ctx context.Context, userID string, p Period, from, to time.Time, today string) ([]Point, error) {
 	if to.Before(from) {
 		from, to = to, from
 	}
@@ -279,7 +277,7 @@ func GetSeries(ctx context.Context, userID string, p Period, from, to time.Time,
 		ContextLookups       int64
 	}
 	var rows []row
-	if err := sqlitex.DB.WithContext(ctx).
+	if err := s.db.WithContext(ctx).
 		Table("daily_stats").
 		Where("user_id = ? AND date >= ? AND date <= ?",
 			userID, start.Format(DateLayout), to.Format(DateLayout)).
@@ -330,7 +328,7 @@ func GetSeries(ctx context.Context, userID string, p Period, from, to time.Time,
 	}
 
 	if lastDay := to.Format(DateLayout); live <= lastDay {
-		counts, err := liveLookups(ctx, userID, max(live, start.Format(DateLayout)), lastDay)
+		counts, err := s.liveLookups(ctx, userID, max(live, start.Format(DateLayout)), lastDay)
 		if err != nil {
 			return nil, err
 		}

@@ -11,7 +11,7 @@ import (
 func seedWord(t *testing.T, userID, id, english, chinese string, updatedAt int64) {
 	t.Helper()
 	cn := chinese
-	if err := sqlitex.DB.Save(&sqlitex.Word{
+	if err := testDB.Save(&sqlitex.Word{
 		Id: id, English: english, Chinese: &cn, CreatedAt: updatedAt, UpdatedAt: updatedAt,
 	}).Error; err != nil {
 		t.Fatalf("seed word: %v", err)
@@ -21,7 +21,7 @@ func seedWord(t *testing.T, userID, id, english, chinese string, updatedAt int64
 	// would give every row the same timestamp and make the ordering this
 	// test is about untestable. (Same trap ReaderDocument documents by
 	// renaming its column-backing field to LastEditedAt.)
-	if err := sqlitex.DB.Exec(
+	if err := testDB.Exec(
 		`INSERT INTO user_dicts (user_id, word_id, query_count, known, created_at, updated_at)
 		 VALUES (?, ?, 2, 0, ?, ?)`,
 		userID, id, updatedAt, updatedAt,
@@ -34,7 +34,7 @@ func seedWord(t *testing.T, userID, id, english, chinese string, updatedAt int64
 // Ingest's plausibility window.
 func seedDay(t *testing.T, userID, date string, wordsRead int64) {
 	t.Helper()
-	if err := sqlitex.DB.Exec(
+	if err := testDB.Exec(
 		`INSERT INTO daily_stats (user_id, date, words_read) VALUES (?, ?, ?)
 		 ON CONFLICT(user_id, date) DO UPDATE SET words_read = words_read + excluded.words_read`,
 		userID, date, wordsRead,
@@ -46,7 +46,7 @@ func seedDay(t *testing.T, userID, date string, wordsRead int64) {
 // A brand-new user must get a complete, zeroed payload -- Home renders its
 // onboarding form from this, so a 500 or a null here is a blank first screen.
 func TestGetOverviewIsZeroedForANewUser(t *testing.T) {
-	ov, err := GetOverview(context.Background(), "u-"+t.Name(), "2026-09-16", now)
+	ov, err := readingStats.GetOverview(context.Background(), "u-"+t.Name(), "2026-09-16", now)
 	if err != nil {
 		t.Fatalf("GetOverview: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestGetOverviewSparklineIsGapFreeAndEndsToday(t *testing.T) {
 	mustIngest(t, user, report("s1", "2026-09-16", Delta{WordsRead: 100}))
 	mustIngest(t, user, report("s2", "2026-09-15", Delta{WordsRead: 50}))
 
-	ov, err := GetOverview(context.Background(), user, "2026-09-16", now)
+	ov, err := readingStats.GetOverview(context.Background(), user, "2026-09-16", now)
 	if err != nil {
 		t.Fatalf("GetOverview: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestGetOverviewWeekStartsMonday(t *testing.T) {
 	seedDay(t, user, "2026-09-14", 10)  // Monday, this week
 	mustIngest(t, user, report("w-wed", "2026-09-16", Delta{WordsRead: 5}))
 
-	ov, err := GetOverview(context.Background(), user, "2026-09-16", now)
+	ov, err := readingStats.GetOverview(context.Background(), user, "2026-09-16", now)
 	if err != nil {
 		t.Fatalf("GetOverview: %v", err)
 	}
@@ -111,13 +111,13 @@ func TestGetOverviewVocabAndRecentWords(t *testing.T) {
 	seedWord(t, user, "w-"+user+"-1", "serendipity-"+user, "机缘巧合", base-2000)
 	seedWord(t, user, "w-"+user+"-2", "obscure-"+user, "晦涩的", base-1000)
 
-	if err := sqlitex.DB.Model(&sqlitex.UserDict{}).
+	if err := testDB.Model(&sqlitex.UserDict{}).
 		Where("user_id = ? AND word_id = ?", user, "w-"+user+"-1").
 		Update("known", 1).Error; err != nil {
 		t.Fatalf("mark known: %v", err)
 	}
 
-	ov, err := GetOverview(context.Background(), user, "2026-09-16", now)
+	ov, err := readingStats.GetOverview(context.Background(), user, "2026-09-16", now)
 	if err != nil {
 		t.Fatalf("GetOverview: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestGetSeriesBucketsAndZeroFills(t *testing.T) {
 
 	from := time.Date(2026, 9, 14, 0, 0, 0, 0, time.UTC)
 	to := time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC)
-	points, err := GetSeries(ctx, user, PeriodWeek, from, to, "2026-09-28")
+	points, err := readingStats.GetSeries(ctx, user, PeriodWeek, from, to, "2026-09-28")
 	if err != nil {
 		t.Fatalf("GetSeries: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestGetSeriesBucketsAndZeroFills(t *testing.T) {
 func TestGetSeriesDayBuckets(t *testing.T) {
 	user := "u-" + t.Name()
 	seedDay(t, user, "2026-09-15", 42)
-	points, err := GetSeries(context.Background(), user, PeriodDay,
+	points, err := readingStats.GetSeries(context.Background(), user, PeriodDay,
 		time.Date(2026, 9, 14, 0, 0, 0, 0, time.UTC),
 		time.Date(2026, 9, 16, 0, 0, 0, 0, time.UTC), "2026-09-16")
 	if err != nil {

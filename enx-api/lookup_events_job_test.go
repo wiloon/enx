@@ -9,13 +9,14 @@ import (
 	"enx-api/repo"
 	"enx-api/userstats"
 	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 // Active users are rolled up before the expired events are deleted: the
 // first day inside retention counts, in its MAU, a user whose only lookup is
 // about to expire (ADR-059 Decision 4).
 func TestLookupEventJobRollsUpActiveUsersBeforeDeleting(t *testing.T) {
-	sqlitex.Init(filepath.Join(t.TempDir(), "job.db"))
+	db := sqlitex.Init(filepath.Join(t.TempDir(), "job.db"))
 	now := time.Date(2026, 10, 16, 1, 30, 0, 0, time.UTC)
 	const retention = 31 // cutoff 2026-09-15 01:30; first full day 2026-09-16
 	ctx := context.Background()
@@ -29,7 +30,7 @@ func TestLookupEventJobRollsUpActiveUsersBeforeDeleting(t *testing.T) {
 	}
 
 	svc := userstats.NewService(repo.UserStats{}, func() time.Time { return now })
-	runLookupEventJob(ctx, now, retention, svc)
+	runLookupEventJob(ctx, db, now, retention, svc)
 
 	days, err := repo.UserStats{}.ActiveDays(ctx, "2026-09-16", "2026-09-16")
 	if err != nil {
@@ -64,6 +65,32 @@ func TestStatsJobDeletesQuotaUsageOutsideTheLookupEventRetention(t *testing.T) {
 	db.Model(&sqlitex.DictionaryQuotaUsage{}).Order("utc_day").Pluck("utc_day", &days)
 	if len(days) != 2 || days[0] != "2026-09-15" || days[1] != "2026-10-16" {
 		t.Fatalf("days left %v, want [2026-09-15 2026-10-16]", days)
+	}
+}
+
+// ADR-028 Decision 5: the hourly job deletes the ingest-log rows older than
+// the TTL and keeps the fresh ones.
+func TestStatsJobPurgesExpiredIngestLogRows(t *testing.T) {
+	db := sqlitextest.Open(t)
+	now := time.Date(2026, 10, 16, 1, 30, 0, 0, time.UTC)
+	const ttl = 24 * time.Hour
+	for _, r := range []sqlitex.StatsIngestLog{
+		{ClientEventID: "expired", UserID: "u1", CreatedAt: now.Add(-ttl - time.Minute).UnixMilli()},
+		{ClientEventID: "fresh", UserID: "u1", CreatedAt: now.Add(-ttl + time.Minute).UnixMilli()},
+	} {
+		if err := db.Create(&r).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	runStatsJobs(context.Background(), db, now, ttl, 31, userstats.NewService(repo.UserStats{}, func() time.Time { return now }))
+
+	var left []string
+	if err := db.Model(&sqlitex.StatsIngestLog{}).Order("client_event_id").Pluck("client_event_id", &left).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 || left[0] != "fresh" {
+		t.Fatalf("ingest-log rows left %v, want [fresh]", left)
 	}
 }
 

@@ -14,13 +14,17 @@ func TestRemoveHandlerDeletesTheUsersReviewRowsForTheWord(t *testing.T) {
 	insert(t, me, seed{english: "wlr-reviewed", count: 1, createdAt: day, updatedAt: day})
 	insert(t, me, seed{english: "wlr-reviewed-kept", count: 1, createdAt: day, updatedAt: day})
 	var gone, kept sqlitex.Word
-	sqlitex.DB.Where("english = ?", "wlr-reviewed").First(&gone)
-	sqlitex.DB.Where("english = ?", "wlr-reviewed-kept").First(&kept)
+	if err := testDB.Where("english = ?", "wlr-reviewed").First(&gone).Error; err != nil {
+		t.Fatalf("load word to remove: %v", err)
+	}
+	if err := testDB.Where("english = ?", "wlr-reviewed-kept").First(&kept).Error; err != nil {
+		t.Fatalf("load word to keep: %v", err)
+	}
 	for _, row := range []struct{ user, word string }{{me, gone.Id}, {me, kept.Id}, {other, gone.Id}} {
-		if err := sqlitex.DB.Create(&sqlitex.ReviewState{UserID: row.user, WordID: row.word}).Error; err != nil {
+		if err := testDB.Create(&sqlitex.ReviewState{UserID: row.user, WordID: row.word}).Error; err != nil {
 			t.Fatal(err)
 		}
-		if err := sqlitex.DB.Create(&sqlitex.ReviewLog{UserID: row.user, WordID: row.word, Type: "lookup", Source: "unknown"}).Error; err != nil {
+		if err := testDB.Create(&sqlitex.ReviewLog{UserID: row.user, WordID: row.word, Type: "lookup", Source: "unknown"}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -31,12 +35,16 @@ func TestRemoveHandlerDeletesTheUsersReviewRowsForTheWord(t *testing.T) {
 
 	for _, table := range []string{"review_states", "review_logs"} {
 		count := func(user, word string) (n int64) {
-			sqlitex.DB.Table(table).Where("user_id = ? AND word_id = ?", user, word).Count(&n)
+			t.Helper()
+			if err := testDB.Table(table).Where("user_id = ? AND word_id = ?", user, word).Count(&n).Error; err != nil {
+				t.Fatalf("count %s for user %q and word %q: %v", table, user, word, err)
+			}
 			return n
 		}
-		if count(me, gone.Id) != 0 || count(me, kept.Id) != 1 || count(other, gone.Id) != 1 {
+		removedCount, keptCount, otherCount := count(me, gone.Id), count(me, kept.Id), count(other, gone.Id)
+		if removedCount != 0 || keptCount != 1 || otherCount != 1 {
 			t.Errorf("%s: left %d of the removed word, %d of the kept one, %d of the other user's; want 0, 1, 1",
-				table, count(me, gone.Id), count(me, kept.Id), count(other, gone.Id))
+				table, removedCount, keptCount, otherCount)
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"enx-api/review"
 	reviewadapters "enx-api/review/adapters"
@@ -18,9 +19,16 @@ import (
 func TestMain(m *testing.M) {
 	dbPath := filepath.Join(os.TempDir(), "enx-wordlist-test.db")
 	_ = os.Remove(dbPath)
-	sqlitex.Init(dbPath)
+	testDB = sqlitex.Init(dbPath)
+	wordList = NewWordList(testDB)
 	os.Exit(m.Run())
 }
+
+// testDB is the package's test database; wordList reads and writes it.
+var (
+	testDB   *gorm.DB
+	wordList WordList
+)
 
 // seed is one user_dicts row plus the words row it points at.
 type seed struct {
@@ -49,7 +57,7 @@ func insert(t *testing.T, userID string, s seed) {
 		at := s.updatedAt.UnixMilli()
 		word.DeletedAt = &at
 	}
-	if err := sqlitex.DB.Create(&word).Error; err != nil {
+	if err := testDB.Create(&word).Error; err != nil {
 		t.Fatalf("insert word %q: %v", s.english, err)
 	}
 	dict := sqlitex.UserDict{
@@ -60,7 +68,7 @@ func insert(t *testing.T, userID string, s seed) {
 		CreatedAt:  s.createdAt.UnixMilli(),
 		UpdatedAt:  s.updatedAt.UnixMilli(),
 	}
-	if err := sqlitex.DB.Create(&dict).Error; err != nil {
+	if err := testDB.Create(&dict).Error; err != nil {
 		t.Fatalf("insert user_dict %q: %v", s.english, err)
 	}
 }
@@ -93,7 +101,7 @@ func TestListReturnsTheUsersWordsMostRecentlyTouchedFirst(t *testing.T) {
 	insert(t, user, seed{english: "wl-new", chinese: "新", count: 1, createdAt: day, updatedAt: day.Add(2 * time.Hour)})
 	insert(t, user, seed{english: "wl-mid", chinese: "中", count: 7, known: true, createdAt: day, updatedAt: day.Add(time.Hour)})
 
-	got, err := List(context.Background(), user, Query{Status: StatusAll})
+	got, err := wordList.List(context.Background(), user, Query{Status: StatusAll})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -120,16 +128,16 @@ func TestMarkingAWordKnownLeavesItsLastLookupTime(t *testing.T) {
 	insert(t, user, seed{english: "wl-marked", count: 2, createdAt: day, updatedAt: day})
 	insert(t, user, seed{english: "wl-later", count: 1, createdAt: day, updatedAt: day.Add(time.Hour)})
 	var word sqlitex.Word
-	if err := sqlitex.DB.Where("english = ?", "wl-marked").First(&word).Error; err != nil {
+	if err := testDB.Where("english = ?", "wl-marked").First(&word).Error; err != nil {
 		t.Fatalf("find word: %v", err)
 	}
 
-	reviews := review.NewService(reviewadapters.NewStore(sqlitex.DB), time.Now)
+	reviews := review.NewService(reviewadapters.NewStore(testDB), time.Now)
 	if _, _, err := reviews.SetKnown(context.Background(), user, word.Id, true, ""); err != nil {
 		t.Fatalf("SetKnown: %v", err)
 	}
 
-	got, err := List(context.Background(), user, Query{Status: StatusAll})
+	got, err := wordList.List(context.Background(), user, Query{Status: StatusAll})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -147,7 +155,7 @@ func TestListFiltersByLearningOrKnown(t *testing.T) {
 	insert(t, user, seed{english: "wl-learning", count: 1, createdAt: day, updatedAt: day})
 	insert(t, user, seed{english: "wl-known", count: 5, known: true, createdAt: day, updatedAt: day})
 
-	learning, err := List(context.Background(), user, Query{Status: StatusLearning})
+	learning, err := wordList.List(context.Background(), user, Query{Status: StatusLearning})
 	if err != nil {
 		t.Fatalf("List learning: %v", err)
 	}
@@ -155,7 +163,7 @@ func TestListFiltersByLearningOrKnown(t *testing.T) {
 		t.Fatalf("learning = %v (total %d)", englishOf(learning.Entries), learning.Total)
 	}
 
-	known, err := List(context.Background(), user, Query{Status: StatusKnown})
+	known, err := wordList.List(context.Background(), user, Query{Status: StatusKnown})
 	if err != nil {
 		t.Fatalf("List known: %v", err)
 	}
@@ -169,7 +177,7 @@ func TestListNeverShowsAnotherUsersWords(t *testing.T) {
 	insert(t, me, seed{english: "wl-mine", count: 1, createdAt: day, updatedAt: day})
 	insert(t, other, seed{english: "wl-theirs", count: 1, createdAt: day, updatedAt: day})
 
-	got, err := List(context.Background(), me, Query{Status: StatusAll})
+	got, err := wordList.List(context.Background(), me, Query{Status: StatusAll})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -183,7 +191,7 @@ func TestListSkipsDeletedWords(t *testing.T) {
 	insert(t, user, seed{english: "wl-live", count: 1, createdAt: day, updatedAt: day})
 	insert(t, user, seed{english: "wl-gone", count: 1, createdAt: day, updatedAt: day, deleted: true})
 
-	got, err := List(context.Background(), user, Query{Status: StatusAll})
+	got, err := wordList.List(context.Background(), user, Query{Status: StatusAll})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -198,7 +206,7 @@ func TestListSearchMatchesTheStartOfTheWordIgnoringCase(t *testing.T) {
 	insert(t, user, seed{english: "wlsearch-meticulous", count: 1, createdAt: day, updatedAt: day})
 	insert(t, user, seed{english: "x-wlsearch-eph", count: 1, createdAt: day, updatedAt: day})
 
-	got, err := List(context.Background(), user, Query{Status: StatusAll, Search: "WLSEARCH-eph"})
+	got, err := wordList.List(context.Background(), user, Query{Status: StatusAll, Search: "WLSEARCH-eph"})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -211,7 +219,7 @@ func TestListSearchTreatsLikeWildcardsAsLiteralText(t *testing.T) {
 	user := "u-" + t.Name()
 	insert(t, user, seed{english: "wlwild-abc", count: 1, createdAt: day, updatedAt: day})
 
-	got, err := List(context.Background(), user, Query{Status: StatusAll, Search: "wlwild%"})
+	got, err := wordList.List(context.Background(), user, Query{Status: StatusAll, Search: "wlwild%"})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -226,7 +234,7 @@ func TestListPagesWithLimitAndOffsetWhileTotalCountsEverything(t *testing.T) {
 		insert(t, user, seed{english: w, count: 1, createdAt: day, updatedAt: day.Add(time.Duration(i) * time.Minute)})
 	}
 
-	got, err := List(context.Background(), user, Query{Status: StatusAll, Limit: 2, Offset: 1})
+	got, err := wordList.List(context.Background(), user, Query{Status: StatusAll, Limit: 2, Offset: 1})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
@@ -239,7 +247,7 @@ func TestListPagesWithLimitAndOffsetWhileTotalCountsEverything(t *testing.T) {
 }
 
 func TestListGivesANewUserAnEmptyNonNilPage(t *testing.T) {
-	got, err := List(context.Background(), "u-"+t.Name(), Query{Status: StatusAll})
+	got, err := wordList.List(context.Background(), "u-"+t.Name(), Query{Status: StatusAll})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
