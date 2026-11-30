@@ -386,7 +386,14 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// confirmed "this page didn't work" report. Stores a cleaned URL, so the
 	// extension only calls it after the user confirms. Not on the metered path.
 	feedbackHandler := feedback.NewHandler(feedback.NewService(feedbackadapters.NewTable(db),
-		feedbackadapters.Mail{Sender: email.NewSender(cfg.Resend)}, cfg.Feedback.DailyLimit, time.Now))
+		feedbackadapters.Mail{
+			Sender: email.NewSender(cfg.Resend),
+			// A missing user has the zero User, whose email is "".
+			Email: func(ctx context.Context, userID string) (string, error) {
+				user, _, err := repo.Accounts{}.Get(ctx, userID)
+				return user.Email, err
+			},
+		}, cfg.Feedback.DailyLimit, time.Now))
 	apiGroup.POST("/feedback", feedbackHandler.Submit)
 
 	// Pages the user chose to save (ADR-032): URL + title only, readable and

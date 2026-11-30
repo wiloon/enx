@@ -63,6 +63,9 @@ func TestSendAdminAlertDeliversThePlainTextMailToTheAdmin(t *testing.T) {
 	if to, _ := body["to"].([]any); len(to) != 1 || to[0] != "admin@example.com" {
 		t.Errorf("to = %v, want only the admin recipient", body["to"])
 	}
+	if v, ok := body["reply_to"]; ok {
+		t.Errorf("reply_to = %#v, want the key omitted", v)
+	}
 }
 
 func TestSendAdminAlertReportsMissingConfigurationWithoutSending(t *testing.T) {
