@@ -52,9 +52,11 @@ An ADR Decision plus `tdd` is enough to start coding. `docs/tasks/TASK-SPEC-*.md
 
 ### When a decision changes
 
+A proposed ADR is a draft: edit its decisions in place.
+
 An accepted ADR is a record: edit it only to fix wording or a fact, add a link, or update its status. A changed decision is a **new ADR** that names what it replaces (`Supersedes ADR-034 Decision 3`) and says why; the old ADR's status becomes `Superseded by ADR-NNN` (or `Amended by` when only part of it changes). The old ADR stays as history.
 
-Many older ADRs carry `## 修订（日期）` sections appended in place. They stay as they are; new changes go in a new ADR.
+At every status an ADR's body states only the decision as it stands. The history lives elsewhere: what changed in a draft and why goes in the PR description and commit message, and a changed accepted decision is told by the status line and the new ADR. So an ADR has no revision-record section (`## 修订记录`, `## 修订（日期）`). Older ADRs that already carry one keep it as it is.
 
 ### Current-state docs
 
