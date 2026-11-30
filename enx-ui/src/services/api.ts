@@ -16,6 +16,7 @@ import {
   CheckoutSessionData,
   CreditDirection,
   CreditTransactionPage,
+  ExplanationLanguage,
   FeedbackKind,
   FeedbackStatus,
   MeData,
@@ -492,15 +493,22 @@ export class ApiService {
     })
   }
 
-  async dictionaryEntries(word: string): Promise<ApiResponse<unknown>> {
-    return requestDictionaryEntries([word], async (method, path, body) => {
-      const result = await this.makeRequest<unknown>(path, { method, body })
-      return {
-        ...result,
-        networkError:
-          result.status === undefined && result.error === UNREACHABLE_MESSAGE,
-      }
-    })
+  async dictionaryEntries(
+    word: string,
+    explanationLanguage?: ExplanationLanguage
+  ): Promise<ApiResponse<unknown>> {
+    return requestDictionaryEntries(
+      [word],
+      async (method, path, body) => {
+        const result = await this.makeRequest<unknown>(path, { method, body })
+        return {
+          ...result,
+          networkError:
+            result.status === undefined && result.error === UNREACHABLE_MESSAGE,
+        }
+      },
+      explanationLanguage
+    )
   }
 
   // Records one lookup, charges daily quota and returns the server's query

@@ -43,6 +43,9 @@ export type Sense = {
   example?: string
 }
 
+// The language word explanations come in (ADR-098).
+export type ExplanationLanguage = 'zh-Hans' | 'en'
+
 export interface WordData {
   Id: string
   Key: string
@@ -57,7 +60,7 @@ export interface WordData {
   // values may arrive from a newer one.
   Source?: string
   // The language this definition was answered in (ADR-098).
-  ExplanationLanguage?: 'zh-Hans' | 'en'
+  ExplanationLanguage?: ExplanationLanguage
   // English-English fields (ADR-098); empty / absent in zh-Hans answers.
   Senses?: Sense[]
   LemmaNote?: string
