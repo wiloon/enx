@@ -166,6 +166,9 @@ _Avoid_: 词组翻译、idiom lookup
 翻译或重试一张**吸收**了单词卡的句子卡时，用**一次** AI 调用（`POST /api/translate/sentence-with-words`）同时拿到整句译文和每个被吸收的词「在这句里的含义」。某个词的释义为空时，只对那个词单独再查一次词义。见 adr-023 Decision 9（思路源自 adr-014；adr-014 的单词版 `sentence-with-word` 已于 #1135 删除）。
 _Avoid_: 合并翻译、combined translate
 
+**Span pair (片段对应)**:
+Two contiguous stretches of text that express the same meaning in a sentence card, one in the original and one in the translation or restatement. They can contain different numbers of words. See ADR-103 Decision 5.
+
 **Credit ledger (积分账本)**:
 The record of credit balances and movements across the trial, subscription and top-up pools. In code, `billing/credit` implements operations on the ledger, `billing/creditledger` reads its history, and `referral/adapters.Ledger` adapts it for referral operations. See adr-009, adr-048, adr-063.
 _Avoid_: wallet; credit history 或积分历史 when you mean the balances too (history is only the movements)
