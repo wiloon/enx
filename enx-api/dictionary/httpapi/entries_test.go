@@ -287,3 +287,80 @@ func TestEntriesOmitsAnUnreadableExplanationLanguage(t *testing.T) {
 		t.Fatalf("got %d %s, want failed with no ExplanationLanguage", w.Code, body)
 	}
 }
+
+// serveLanguageEntries sends body to Entries on the QUERY route or its POST
+// fallback.
+func serveLanguageEntries(entries EntriesLookup, method, body string) *httptest.ResponseRecorder {
+	gin.SetMode(gin.TestMode)
+	h := NewHandler(entries, freeTier{})
+	r := gin.New()
+	r.Use(func(c *gin.Context) { c.Set("user_id", "u1") })
+	path := "/api/dictionary/entries"
+	if method == http.MethodPost {
+		path += "/query"
+	}
+	r.Handle(method, path, h.Entries)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	return w
+}
+
+// ADR-103 Decision 1: a request may name the explanation language; omitted
+// and null keep the user's preference (zh-Hans here).
+func TestEntriesAnswersInTheRequestedExplanationLanguage(t *testing.T) {
+	for _, method := range []string{"QUERY", http.MethodPost} {
+		for _, tc := range []struct {
+			name, field, want string
+			preferenceErr     error
+		}{
+			{name: "omitted", field: ``, want: "zh-Hans"},
+			{name: "null", field: `,"explanationLanguage":null`, want: "zh-Hans"},
+			{name: "en", field: `,"explanationLanguage":"en"`, want: "en"},
+			{name: "zh-Hans", field: `,"explanationLanguage":"zh-Hans"`, want: "zh-Hans"},
+			{name: "en with an unreadable preference", field: `,"explanationLanguage":"en"`, want: "en", preferenceErr: errors.New("db down")},
+		} {
+			t.Run(method+" "+tc.name, func(t *testing.T) {
+				entries := dictionary.NewEntries(resolved, &stubMeter{}, stubPolicy{}, nil, stubLanguages{err: tc.preferenceErr})
+
+				w := serveLanguageEntries(entries, method, `{"words":["ran"]`+tc.field+`}`)
+
+				var got []map[string]any
+				if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+					t.Fatalf("decode %s: %v", w.Body, err)
+				}
+				if w.Code != http.StatusOK || len(got) != 1 || got[0]["Status"] != "found" || got[0]["ExplanationLanguage"] != tc.want {
+					t.Fatalf("got %d %s, want found in %s", w.Code, w.Body, tc.want)
+				}
+			})
+		}
+	}
+}
+
+// ADR-103 Decision 1: any other value is refused before the lookup starts, so
+// nothing is charged or resolved.
+func TestEntriesRejectsAnUnsupportedExplanationLanguage(t *testing.T) {
+	for _, method := range []string{"QUERY", http.MethodPost} {
+		for _, value := range []string{`"zh-Hant"`, `"EN"`, `""`, `1`, `true`, `["en"]`, `{}`} {
+			t.Run(method+" "+value, func(t *testing.T) {
+				meter := &stubMeter{}
+				entries := dictionary.NewEntries(resolved, meter, stubPolicy{}, nil, stubLanguages{})
+
+				w := serveLanguageEntries(entries, method, `{"words":["ran"],"explanationLanguage":`+value+`}`)
+
+				var got map[string]any
+				if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+					t.Fatalf("decode %s: %v", w.Body, err)
+				}
+				message, _ := got["message"].(string)
+				if w.Code != http.StatusBadRequest || got["success"] != false || got["code"] != "invalid_value" || message == "" {
+					t.Fatalf("got %d %s, want 400 invalid_value with a message", w.Code, w.Body)
+				}
+				if len(meter.charged) != 0 {
+					t.Fatalf("charges %v, want none", meter.charged)
+				}
+			})
+		}
+	}
+}

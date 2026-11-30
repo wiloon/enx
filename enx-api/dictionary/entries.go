@@ -90,10 +90,11 @@ func NewEntries(resolver Resolver, meter Meter, policy AIFallbackPolicy, lookedU
 // over-quota one ErrQuotaExceeded; neither is charged or resolved. Any other
 // meter error fails open (ADR-029 E2). Looked-up words match without case;
 // a failed read charges the whole batch. An all-looked-up batch skips the meter.
-// The explanation language is read once per batch; if it cannot be read, every
-// word is EntryFailed rather than answered in a language the user may not
-// want (ADR-098).
-func (e *Entries) Lookup(ctx context.Context, userID string, raw []string) ([]EntryResult, error) {
+// A non-empty override is the explanation language of the batch, and the
+// user's preference is not read (ADR-103). Otherwise the preference is read
+// once per batch; if it cannot be read, every word is EntryFailed rather than
+// answered in a language the user may not want (ADR-098).
+func (e *Entries) Lookup(ctx context.Context, userID string, raw []string, override Language) ([]EntryResult, error) {
 	words, err := distinctWords(raw)
 	if err != nil {
 		return nil, err
@@ -124,13 +125,16 @@ func (e *Entries) Lookup(ctx context.Context, userID string, raw []string) ([]En
 	}
 
 	results := make([]EntryResult, len(words))
-	lang, err := e.languages.ExplanationLanguage(ctx, userID)
-	if err != nil {
-		logger.Warnf("dictionary: explanation language read failed for user %s, failing the batch: %v", userID, err)
-		for i, word := range words {
-			results[i] = EntryResult{Word: word, Status: EntryFailed}
+	lang := override
+	if lang == "" {
+		lang, err = e.languages.ExplanationLanguage(ctx, userID)
+		if err != nil {
+			logger.Warnf("dictionary: explanation language read failed for user %s, failing the batch: %v", userID, err)
+			for i, word := range words {
+				results[i] = EntryResult{Word: word, Status: EntryFailed}
+			}
+			return results, nil
 		}
-		return results, nil
 	}
 	var offer *AIFallbackOffer
 	for i, word := range words {

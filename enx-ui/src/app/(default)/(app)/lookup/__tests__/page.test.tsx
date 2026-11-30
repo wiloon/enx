@@ -13,6 +13,8 @@ jest.mock('@/services/api', () => ({
     dictionaryEntries: jest.fn(),
     recordWordLookup: jest.fn(),
     deleteWord: jest.fn(),
+    getPreferences: jest.fn(),
+    updatePreferences: jest.fn(),
   },
 }))
 
@@ -531,4 +533,386 @@ it('ignores a recording response after Clear', async () => {
   await act(async () => settle(recorded))
   expect(screen.queryByText('v. 跑')).not.toBeInTheDocument()
   expect(screen.queryByTitle(/^Looked up/)).not.toBeInTheDocument()
+})
+
+// ADR-103 Decision 1: the 中 / EN switch.
+describe('explanation language switch', () => {
+  type Language = 'en' | 'zh-Hans'
+
+  const entry = (fields: Record<string, unknown>): ApiResponse<unknown> => ({
+    success: true,
+    data: [fields],
+  })
+  const definition = (
+    language: Language,
+    text: string,
+    extra: Record<string, unknown> = {}
+  ) =>
+    entry({
+      Status: 'found',
+      Id: 'w-run',
+      English: 'run',
+      ExplanationLanguage: language,
+      ...(language === 'en'
+        ? { Senses: [{ pos: 'verb', gloss: text }] }
+        : { Chinese: text }),
+      ...extra,
+    })
+  const english = definition('en', 'to move fast on foot')
+  const chinese = definition('zh-Hans', 'v. 跑')
+  const miss = (language?: Language) =>
+    entry({ Status: 'not_found', ExplanationLanguage: language })
+  const noAnswer = (language?: Language) =>
+    entry({ Status: 'failed', ExplanationLanguage: language })
+
+  const group = () =>
+    screen.queryByRole('group', { name: 'Explanation language' })
+  const zh = () => screen.getByRole('button', { name: '中' })
+  const en = () => screen.getByRole('button', { name: 'EN' })
+  const selected = () =>
+    [zh(), en()]
+      .filter((b) => b.getAttribute('aria-pressed') === 'true')
+      .map((b) => b.textContent)
+  const press = async (button: HTMLElement) => {
+    await act(async () => {
+      fireEvent.click(button)
+    })
+  }
+  const search = async (word: string) => {
+    await act(async () => submit(word))
+  }
+  const deferred = () => {
+    let resolve!: (r: unknown) => void
+    const promise = new Promise((r) => (resolve = r))
+    return { promise, resolve }
+  }
+  const expectBothDisabled = (disabled: boolean) => {
+    for (const button of [zh(), en()]) {
+      if (disabled) expect(button).toBeDisabled()
+      else expect(button).toBeEnabled()
+    }
+  }
+
+  it('shows no switch and reads no preference before the first search', async () => {
+    renderPage()
+    await act(async () => {})
+
+    expect(group()).not.toBeInTheDocument()
+    expect(apiService.getPreferences).not.toHaveBeenCalled()
+    expect(mockLookup).not.toHaveBeenCalled()
+  })
+
+  it('re-queries the submitted word in the chosen language without saving a preference', async () => {
+    mockLookup.mockResolvedValueOnce(english).mockResolvedValue(chinese)
+    renderPage()
+    await search('run')
+    expect(screen.getByText('to move fast on foot')).toBeInTheDocument()
+    expect(selected()).toEqual(['EN'])
+    fireEvent.change(screen.getByLabelText('Enter English word'), {
+      target: { value: 'walk' },
+    })
+
+    await press(zh())
+
+    expect(mockLookup).toHaveBeenLastCalledWith('run', 'zh-Hans')
+    expect(screen.getByText('v. 跑')).toBeInTheDocument()
+    expect(screen.queryByText('to move fast on foot')).not.toBeInTheDocument()
+    expect(selected()).toEqual(['中'])
+    expect(screen.getByLabelText('Enter English word')).toHaveValue('walk')
+    expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+    expect(mockRecord).toHaveBeenCalledWith('w-run')
+    expect(apiService.updatePreferences).not.toHaveBeenCalled()
+    expect(apiService.getPreferences).not.toHaveBeenCalled()
+  })
+
+  it('does not read again for the language already selected', async () => {
+    mockLookup.mockResolvedValue(english)
+    renderPage()
+    await search('run')
+
+    await press(en())
+
+    expect(mockLookup).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the chosen language for later submissions until the page is reloaded', async () => {
+    mockLookup.mockResolvedValueOnce(english).mockResolvedValue(chinese)
+    const { unmount } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WordLookupPage />
+      </QueryClientProvider>
+    )
+    await search('run')
+    await press(zh())
+
+    await search('walk')
+
+    expect(mockLookup).toHaveBeenLastCalledWith('walk', 'zh-Hans')
+    expect(selected()).toEqual(['中'])
+    expect(mockRecord).toHaveBeenCalledTimes(2)
+
+    unmount()
+    mockLookup.mockResolvedValue(english)
+    renderPage()
+    expect(group()).not.toBeInTheDocument()
+    await search('run')
+
+    expect(mockLookup.mock.calls.at(-1)).toEqual(['run'])
+    expect(selected()).toEqual(['EN'])
+  })
+
+  it('cannot switch while a definition or its recording is pending', async () => {
+    const read = deferred()
+    const recording = deferred()
+    const again = deferred()
+    mockLookup.mockResolvedValueOnce(english).mockReturnValueOnce(read.promise)
+    renderPage()
+    await search('run')
+    mockRecord.mockReturnValue(recording.promise)
+    mockLookup.mockReset()
+    mockLookup
+      .mockReturnValueOnce(read.promise)
+      .mockReturnValueOnce(again.promise)
+
+    // A form read.
+    await search('run')
+    expectBothDisabled(true)
+    await press(zh())
+    expect(mockLookup).toHaveBeenCalledTimes(1)
+
+    // Its recording.
+    await act(async () => read.resolve(english))
+    expectBothDisabled(true)
+    await press(zh())
+    expect(mockLookup).toHaveBeenCalledTimes(1)
+    await act(async () => recording.resolve(recorded))
+    expectBothDisabled(false)
+
+    // A switch read.
+    await press(zh())
+    expectBothDisabled(true)
+    expect(screen.getByTestId('word-result-skeleton')).toBeInTheDocument()
+    await press(en())
+    expect(mockLookup).toHaveBeenCalledTimes(2)
+    await act(async () => again.resolve(chinese))
+    expectBothDisabled(false)
+  })
+
+  it('cannot switch during Clear', async () => {
+    const removal = deferred()
+    mockIsAdmin.mockReturnValue({ isAdmin: true, isLoading: false })
+    mockLookup.mockResolvedValue(english)
+    mockDelete.mockReturnValue(removal.promise)
+    renderPage()
+    await search('run')
+
+    await press(screen.getByRole('button', { name: 'Clear' }))
+
+    expectBothDisabled(true)
+    await press(zh())
+    expect(mockLookup).toHaveBeenCalledTimes(1)
+    await act(async () => removal.resolve({ success: true }))
+    expect(group()).not.toBeInTheDocument()
+  })
+
+  it('lets a new search replace a pending switch read, and Clear it for good', async () => {
+    const late = deferred()
+    mockIsAdmin.mockReturnValue({ isAdmin: true, isLoading: false })
+    mockLookup
+      .mockResolvedValueOnce(english)
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce(definition('zh-Hans', 'v. 行走', { Id: 'w-walk' }))
+    mockDelete.mockResolvedValue({ success: true })
+    renderPage()
+    await search('run')
+    await press(zh())
+
+    await search('walk')
+
+    expect(mockLookup).toHaveBeenLastCalledWith('walk', 'zh-Hans')
+    expect(screen.getByText('v. 行走')).toBeInTheDocument()
+    await press(screen.getByRole('button', { name: 'Clear' }))
+    await act(async () => late.resolve(chinese))
+    expect(screen.queryByText('v. 跑')).not.toBeInTheDocument()
+    expect(screen.queryByText('v. 行走')).not.toBeInTheDocument()
+    expect(group()).not.toBeInTheDocument()
+    expect(mockRecord).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the quota refusal and its link across switches without recording again', async () => {
+    const message = 'Daily dictionary lookup limit reached.'
+    mockRecord.mockResolvedValue({
+      success: false,
+      status: 429,
+      error: message,
+      code: 'lookup_quota_exceeded',
+      upgrade: true,
+    })
+    mockLookup
+      .mockResolvedValueOnce(english)
+      .mockResolvedValueOnce(chinese)
+      .mockResolvedValueOnce(miss('en'))
+      .mockResolvedValueOnce(chinese)
+    renderPage()
+    await search('run')
+    const expectRefusal = () => {
+      expect(screen.getByText(message)).toBeInTheDocument()
+      expect(
+        screen.getByRole('link', { name: 'See plans' })
+      ).toBeInTheDocument()
+    }
+
+    await press(zh())
+    expectRefusal()
+    await press(en())
+    expect(screen.getByText('No data found for "run"')).toBeInTheDocument()
+    expect(selected()).toEqual(['EN'])
+    await press(zh())
+
+    expectRefusal()
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+  })
+
+  it.each<[string, ApiResponse<unknown>, string[]]>([
+    ['a miss', miss('en'), ['EN']],
+    ['a no-answer', noAnswer('en'), ['EN']],
+    ['a no-answer with no language', noAnswer(), []],
+    [
+      'a definition without an ID',
+      definition('en', 'uncached', { Id: undefined }),
+      ['EN'],
+    ],
+  ])(
+    'records the first recordable definition a switch yields after %s',
+    async (_, first, initially) => {
+      mockLookup
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(chinese)
+        .mockResolvedValueOnce(english)
+      renderPage()
+      await search('run')
+      expect(selected()).toEqual(initially)
+      expect(mockRecord).not.toHaveBeenCalled()
+
+      await press(zh())
+
+      expect(mockRecord).toHaveBeenCalledTimes(1)
+      expect(mockRecord).toHaveBeenCalledWith('w-run')
+      expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
+      await press(en())
+      expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
+      expect(mockRecord).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it.each([
+    ['refused', { success: false, status: 429, error: 'Too many requests' }],
+    ['a server error', { success: false, status: 500, error: 'Failed' }],
+    ['lost on the network', new Error('network')],
+  ])('sends a recording that was %s only once', async (_, outcome) => {
+    if (outcome instanceof Error) mockRecord.mockRejectedValue(outcome)
+    else mockRecord.mockResolvedValue(outcome)
+    mockLookup.mockResolvedValueOnce(english).mockResolvedValue(chinese)
+    renderPage()
+    await search('run')
+
+    await press(zh())
+
+    expect(screen.getByText('v. 跑')).toBeInTheDocument()
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+  })
+
+  const quota429 = {
+    success: false,
+    status: 429,
+    error: 'Daily dictionary lookup limit reached.',
+    code: 'lookup_quota_exceeded',
+    upgrade: true as const,
+  }
+
+  it.each<[string, ApiResponse<unknown> | Error, string, boolean]>([
+    ['a quota 429', quota429, quota429.error, true],
+    [
+      'a 500',
+      { success: false, status: 500, error: 'Dictionary lookup failed' },
+      'Dictionary lookup failed',
+      false,
+    ],
+    [
+      'a network failure',
+      { success: false, error: 'Cannot reach the server.' },
+      'Cannot reach the server.',
+      false,
+    ],
+    [
+      'a failure with no message',
+      { success: false },
+      'Failed to look up the word',
+      false,
+    ],
+    ['a rejected request', new Error('x'), 'Failed to look up the word', false],
+  ])(
+    'shows %s on a switch with nothing selected, then recovers the count',
+    async (_, failure, message, link) => {
+      mockLookup.mockResolvedValueOnce(english)
+      if (failure instanceof Error) mockLookup.mockRejectedValueOnce(failure)
+      else mockLookup.mockResolvedValueOnce(failure)
+      mockLookup.mockResolvedValueOnce(english)
+      renderPage()
+      await search('run')
+
+      await press(zh())
+
+      expect(screen.getByText(message)).toHaveClass('text-destructive')
+      expect(screen.queryByRole('link', { name: 'See plans' }) !== null).toBe(
+        link
+      )
+      expect(screen.queryByText('to move fast on foot')).not.toBeInTheDocument()
+      expect(screen.queryByTitle(/^Looked up/)).not.toBeInTheDocument()
+      expect(selected()).toEqual([])
+      expectBothDisabled(false)
+
+      await press(en())
+
+      expect(mockLookup).toHaveBeenLastCalledWith('run', 'en')
+      expect(screen.queryByText(message)).not.toBeInTheDocument()
+      expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
+      expect(mockRecord).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('recovers the recording refusal and its link after a failed switch', async () => {
+    mockRecord.mockResolvedValue({ ...quota429, error: 'Recording refused.' })
+    mockLookup
+      .mockResolvedValueOnce(english)
+      .mockResolvedValueOnce({ success: false, status: 500, error: 'Boom' })
+      .mockResolvedValueOnce(chinese)
+    renderPage()
+    await search('run')
+    await press(zh())
+    expect(screen.queryByText('Recording refused.')).not.toBeInTheDocument()
+
+    await press(zh())
+
+    expect(screen.getByText('Recording refused.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'See plans' })).toBeInTheDocument()
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends the chosen language after a failed switch, hiding the switch if that search fails', async () => {
+    mockLookup
+      .mockResolvedValueOnce(english)
+      .mockResolvedValueOnce({ success: false, status: 500, error: 'Boom' })
+      .mockResolvedValueOnce({ success: false, status: 500, error: 'Again' })
+    renderPage()
+    await search('run')
+    await press(zh())
+
+    await search('walk')
+
+    expect(mockLookup).toHaveBeenLastCalledWith('walk', 'zh-Hans')
+    expect(screen.getByText('Again')).toBeInTheDocument()
+    expect(group()).not.toBeInTheDocument()
+  })
 })

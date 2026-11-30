@@ -1,4 +1,4 @@
-import type { WordData } from '@/types'
+import type { ExplanationLanguage, WordData } from '@/types'
 
 // Definition reads carry no user state; only the recording response supplies it.
 export type LookupWord = Omit<WordData, 'LoadCount' | 'Known'> &
@@ -11,7 +11,9 @@ export type LookupAnswer =
       code?: string
       upgrade?: true
     }
-  | { kind: 'miss' | 'no-answer' }
+  // language: the explanation language the entry names, if it names one. A
+  // result carries it on its word.
+  | { kind: 'miss' | 'no-answer'; language?: ExplanationLanguage }
 
 // Only a quota refusal for a confirmed free-tier user earns the upgrade link;
 // a rate limit (too_many_requests) or a subscriber never does.
@@ -23,8 +25,11 @@ export const lookupAnswer = (
   data: unknown
 ): LookupAnswer => {
   const entry = Array.isArray(data) ? data[0] : undefined
-  if (entry?.Status === 'not_found') return { kind: 'miss' }
-  if (entry?.Status !== 'found') return { kind: 'no-answer' }
+  const language = entry?.ExplanationLanguage
+    ? { language: entry.ExplanationLanguage }
+    : {}
+  if (entry?.Status === 'not_found') return { kind: 'miss', ...language }
+  if (entry?.Status !== 'found') return { kind: 'no-answer', ...language }
   return {
     kind: 'result',
     word: {

@@ -116,7 +116,7 @@ func TestEntriesRejectsAnInvalidBatchBeforeCharging(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newEntriesFixture()
 
-			_, err := f.entries.Lookup(context.Background(), "u1", words)
+			_, err := f.entries.Lookup(context.Background(), "u1", words, "")
 
 			if !errors.Is(err, ErrInvalidBatch) {
 				t.Fatalf("err = %v, want ErrInvalidBatch", err)
@@ -132,7 +132,7 @@ func TestEntriesRejectsAnInvalidBatchBeforeCharging(t *testing.T) {
 func TestEntriesTakesOneHundredRawEntries(t *testing.T) {
 	f := newEntriesFixture()
 
-	results, err := f.entries.Lookup(context.Background(), "u1", repeat("run", 100))
+	results, err := f.entries.Lookup(context.Background(), "u1", repeat("run", 100), "")
 
 	if err != nil || len(results) != 1 {
 		t.Fatalf("got %d results, %v; want 1, nil", len(results), err)
@@ -147,8 +147,8 @@ func TestEntriesTakesOneHundredRawEntries(t *testing.T) {
 func TestEntriesNormalizesLikeTheLookupGETAndDedupesCaseSensitively(t *testing.T) {
 	f := newEntriesFixture()
 
-	results, err := f.entries.Lookup(context.Background(), "u1",
-		[]string{"Running", "running", "dog's", "don’t", "don't", "(Running)", "dog"})
+	results, err := f.entries.Lookup(context.Background(), "u1", []string{"Running", "running", "dog's", "don’t", "don't", "(Running)", "dog"}, "")
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestEntriesOverQuotaResolvesNothing(t *testing.T) {
 	f := newEntriesFixture()
 	f.meter.err = ErrQuotaExceeded
 
-	_, err := f.entries.Lookup(context.Background(), "u1", []string{"run", "walk"})
+	_, err := f.entries.Lookup(context.Background(), "u1", []string{"run", "walk"}, "")
 
 	if !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("err = %v, want ErrQuotaExceeded", err)
@@ -189,7 +189,7 @@ func TestEntriesFailsOpenWhenTheMeterErrors(t *testing.T) {
 	f := newEntriesFixture()
 	f.meter.err = errors.New("db down")
 
-	results, err := f.entries.Lookup(context.Background(), "u1", []string{"run"})
+	results, err := f.entries.Lookup(context.Background(), "u1", []string{"run"}, "")
 
 	if err != nil || len(results) != 1 {
 		t.Fatalf("got %v, %v; want one result", results, err)
@@ -206,8 +206,8 @@ func TestEntriesReportsFoundMissAndFailedPerWord(t *testing.T) {
 	f.resolver.errs["offline"] = ErrEcdictUnavailable
 	f.resolver.errs["locked"] = errors.New("database is locked")
 
-	results, err := f.entries.Lookup(context.Background(), "u1",
-		[]string{"ran", "uncached", "zzxqv", "slow", "broken", "offline", "locked", "qqzzx"})
+	results, err := f.entries.Lookup(context.Background(), "u1", []string{"ran", "uncached", "zzxqv", "slow", "broken", "offline", "locked", "qqzzx"}, "")
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestEntriesAsksTheAIPolicyOnlyForAMiss(t *testing.T) {
 	f := newEntriesFixture()
 	f.resolver.results["run"] = Result{ID: "w1", English: "run", Source: SourceLocal, Origin: OriginECDICT}
 
-	if _, err := f.entries.Lookup(context.Background(), "u1", []string{"run"}); err != nil {
+	if _, err := f.entries.Lookup(context.Background(), "u1", []string{"run"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if f.policy.calls != 0 {
@@ -253,8 +253,8 @@ func TestEntriesAIFallbackFollowsTheUser(t *testing.T) {
 	f := newEntriesFixture()
 	f.policy.can["paid"] = true
 
-	paid, _ := f.entries.Lookup(context.Background(), "paid", []string{"zzxqv"})
-	free, _ := f.entries.Lookup(context.Background(), "free", []string{"zzxqv"})
+	paid, _ := f.entries.Lookup(context.Background(), "paid", []string{"zzxqv"}, "")
+	free, _ := f.entries.Lookup(context.Background(), "free", []string{"zzxqv"}, "")
 
 	if !paid[0].AIFallback.CanUse || free[0].AIFallback.CanUse {
 		t.Fatalf("paid %+v, free %+v; want the fallback offered to paid only", paid[0].AIFallback, free[0].AIFallback)
@@ -269,7 +269,7 @@ func TestEntriesReturnsLocalHitsWhenECDICTIsUnavailable(t *testing.T) {
 	words.seed("w1", Entry{English: "serendipity", Chinese: "机缘巧合"})
 	entries := NewEntries(svc, &fakeMeter{}, &fakeAIPolicy{}, &fakeLookedUpWords{}, &fakeLanguages{})
 
-	results, err := entries.Lookup(context.Background(), "u1", []string{"serendipity", "run"})
+	results, err := entries.Lookup(context.Background(), "u1", []string{"serendipity", "run"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestEntriesWithoutAPolicyOffersNoAIFallback(t *testing.T) {
 	log := &callLog{}
 	entries := NewEntries(&fakeResolver{log: log}, &fakeMeter{}, nil, &fakeLookedUpWords{}, &fakeLanguages{})
 
-	results, err := entries.Lookup(context.Background(), "u1", []string{"zzxqv"})
+	results, err := entries.Lookup(context.Background(), "u1", []string{"zzxqv"}, "")
 
 	if err != nil || results[0].Status != EntryNotFound || results[0].AIFallback != nil {
 		t.Fatalf("got %+v, %v; want not_found without an AI fallback", results, err)
@@ -316,7 +316,7 @@ func TestEntriesLookedUpWordsAreFreeEvenOverQuota(t *testing.T) {
 	*f.lookedUp = fakeLookedUpWords{words: []string{"run", "hello"}}
 	f.resolver.results["run"] = Result{English: "run", Source: SourceLocal}
 	f.resolver.results["hello"] = Result{English: "hello", Source: SourceLocal}
-	results, err := f.entries.Lookup(context.Background(), "u1", []string{"run", "hello"})
+	results, err := f.entries.Lookup(context.Background(), "u1", []string{"run", "hello"}, "")
 	if err != nil || len(results) != 2 {
 		t.Fatalf("results %v, err %v; want both definitions even over quota", results, err)
 	}
@@ -333,7 +333,7 @@ func TestEntriesLookedUpWordsAreFreeEvenOverQuota(t *testing.T) {
 func TestEntriesMixedBatchChargesOnlyDistinctNewWordsCaseInsensitively(t *testing.T) {
 	f := newEntriesFixture()
 	*f.lookedUp = fakeLookedUpWords{words: []string{"Run", "hello"}}
-	results, err := f.entries.Lookup(context.Background(), "u1", []string{"run", "RUN", "hello", "walk", "(walk)", "new"})
+	results, err := f.entries.Lookup(context.Background(), "u1", []string{"run", "RUN", "hello", "walk", "(walk)", "new"}, "")
 	if err != nil || len(results) != 5 {
 		t.Fatalf("results %v, err %v; want five normalized distinct results", results, err)
 	}
@@ -348,7 +348,7 @@ func TestEntriesMixedBatchChargesOnlyDistinctNewWordsCaseInsensitively(t *testin
 func TestEntriesLookedUpWordsReadErrorChargesTheWholeBatch(t *testing.T) {
 	f := newEntriesFixture()
 	*f.lookedUp = fakeLookedUpWords{words: []string{"run"}, err: errors.New("read failed")}
-	_, err := f.entries.Lookup(context.Background(), "u1", []string{"run", "walk", "run"})
+	_, err := f.entries.Lookup(context.Background(), "u1", []string{"run", "walk", "run"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +364,7 @@ func TestEntriesWordsAbsentFromLookedUpWordsAreCharged(t *testing.T) {
 	for _, word := range []string{"never-looked-up", "deleted", "other-users-word"} {
 		t.Run(word, func(t *testing.T) {
 			f := newEntriesFixture()
-			_, err := f.entries.Lookup(context.Background(), "u1", []string{word})
+			_, err := f.entries.Lookup(context.Background(), "u1", []string{word}, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -377,7 +377,7 @@ func TestEntriesWordsAbsentFromLookedUpWordsAreCharged(t *testing.T) {
 
 func TestEntriesReadsOnlyNormalizedDistinctBatchWords(t *testing.T) {
 	f := newEntriesFixture()
-	_, err := f.entries.Lookup(context.Background(), "u1", []string{"(run)", "hello", "run"})
+	_, err := f.entries.Lookup(context.Background(), "u1", []string{"(run)", "hello", "run"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestEntriesReadsTheExplanationLanguageOncePerBatch(t *testing.T) {
 	f.resolver.errs["run"] = ErrWiktionaryUnavailable
 	f.policy.can["u1"] = true
 
-	results, err := f.entries.Lookup(context.Background(), "u1", []string{"run", "zzxqv"})
+	results, err := f.entries.Lookup(context.Background(), "u1", []string{"run", "zzxqv"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +417,7 @@ func TestEntriesFailsEveryWordWhenTheExplanationLanguageCannotBeRead(t *testing.
 	f := newEntriesFixture()
 	f.language.err = errors.New("db down")
 
-	results, err := f.entries.Lookup(context.Background(), "u1", []string{"run", "ran"})
+	results, err := f.entries.Lookup(context.Background(), "u1", []string{"run", "ran"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,5 +428,30 @@ func TestEntriesFailsEveryWordWhenTheExplanationLanguageCannotBeRead(t *testing.
 	}
 	if len(results) != 2 || len(f.resolver.asked) != 0 || !reflect.DeepEqual(*f.log, callLog{"charge"}) {
 		t.Fatalf("%d results, log %v; want the usual charge and no resolution", len(results), *f.log)
+	}
+}
+
+// ADR-103 Decision 1: an explicit language skips the preference read and is
+// the language of every result, whatever its status.
+func TestEntriesAnswersInAnExplicitLanguageWithoutReadingThePreference(t *testing.T) {
+	f := newEntriesFixture()
+	f.language.err = errors.New("db down")
+	f.resolver.results["run"] = Result{ID: "w-run", English: "run", Source: SourceLocal}
+	f.resolver.errs["broken"] = ErrWiktionaryUnavailable
+
+	results, err := f.entries.Lookup(context.Background(), "u1", []string{"run", "zzxqv", "broken"}, LanguageEnglish)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.language.reads != 0 {
+		t.Fatalf("preference reads %d, want none", f.language.reads)
+	}
+	if want := []Language{LanguageEnglish, LanguageEnglish, LanguageEnglish}; !reflect.DeepEqual(f.resolver.langs, want) {
+		t.Fatalf("resolved in %v, want %v", f.resolver.langs, want)
+	}
+	for i, status := range []EntryStatus{EntryFound, EntryNotFound, EntryFailed} {
+		if results[i].Status != status || results[i].Language != LanguageEnglish {
+			t.Fatalf("result %d = %+v, want %s in en", i, results[i], status)
+		}
 	}
 }
