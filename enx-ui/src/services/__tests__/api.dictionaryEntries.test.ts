@@ -43,7 +43,10 @@ it.each([200, 400, 405, 415, 501, 'network', 401, 429, 500])(
       expect(fetchMock).toHaveBeenNthCalledWith(
         2,
         '/api/dictionary/entries/query',
-        expect.objectContaining({ method: 'POST', body: '{"words":["run"],"includeLemma":true}' })
+        expect.objectContaining({
+          method: 'POST',
+          body: '{"words":["run"],"includeLemma":true}',
+        })
       )
     expect(result.success).toBe(status === 200 || fallback)
   }

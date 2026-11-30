@@ -48,8 +48,7 @@ export default function WordResultCard({
   const englishMode = data.ExplanationLanguage === 'en'
   const lemma = onLookUp && data.Lemma
   // An English answer links the lemma only where its note ends with it.
-  const noteLemma =
-    lemma && data.LemmaNote?.endsWith(lemma) ? lemma : undefined
+  const noteLemma = lemma && data.LemmaNote?.endsWith(lemma) ? lemma : undefined
   const phonetic = formatPhonetic(
     englishMode ? englishPronunciation(data) : data.Pronunciation
   )
