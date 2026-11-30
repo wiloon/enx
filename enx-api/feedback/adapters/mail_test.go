@@ -339,8 +339,17 @@ func TestSubmitRecordsTextFeedbackWhateverTheNotificationDoes(t *testing.T) {
 
 			submitText(t, feedback.NewService(table, mail, 10, time.Now))
 
-			if body := onlyBody(t, resend); body["reply_to"] != tc.replyTo {
+			body := onlyBody(t, resend)
+			if body["reply_to"] != tc.replyTo {
 				t.Errorf("reply_to = %#v, want %#v", body["reply_to"], tc.replyTo)
+			}
+			shown := "unknown"
+			if tc.replyTo != nil {
+				shown = replyAddress
+			}
+			htmlBody, _ := body["html"].(string)
+			if want := "<strong>Email:</strong> " + shown + "<"; !strings.Contains(htmlBody, want) {
+				t.Errorf("html %q lacks %q", htmlBody, want)
 			}
 			records, err := table.List(context.Background(), feedback.ListQuery{Limit: 10})
 			if err != nil {
