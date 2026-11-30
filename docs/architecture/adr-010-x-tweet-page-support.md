@@ -345,7 +345,7 @@ ADR-007 的划词整句翻译挂在 `document` 的 `mouseup` 冒泡阶段（`con
 Decision 8 只解决了「用户确认后写入 `page_reports`」。写入后若无人看见，上报等于黑盒。术语上这叫**页面上报（page report）**，与 adr-026 的**释义反馈（definition feedback）**分开，不要笼统叫「反馈」。
 
 11. **Admin 查看页**：`enx-ui` 在 `(app)/admin/` 下增加页面上报列表（复用 adr-021 的 `RequireAdmin` + `NAV_ADMIN`）。配套 `GET /api/admin/page-reports`（及按需的详情）；只读即可，一期不做「已处理」状态机。
-12. **通知管理员，不回执用户**：每次**新写入**成功（`recorded:true`）后，用 Resend 发一封短邮件给管理员（收件人走配置，如 `resend.admin-to` / env）。邮件内容：host、脱敏 URL、reason、adapter、扩展版本、时间。用户侧保持现有 `Thanks — report sent` 文案，**不**发确认信、**不**自动开 GitHub Issue。
+12. **通知管理员，不回执用户**：每次**新写入**成功（`recorded:true`）后，用 Resend 发一封短邮件给管理员（收件人走配置，如 `resend.admin-to` / env）。邮件内容：host、脱敏 URL、reason、adapter、扩展版本、时间，以及相邻的 `User ID:` 和 `Email:` 两行。用户 ID 是反馈记录里的本地用户 ID（[ADR-076](adr-076-user-feedback.md) 决定 2）。用户侧保持现有 `Thanks — report sent` 文案，**不**发确认信、**不**自动开 GitHub Issue。
 13. **`email/` 包用途收窄（修订 LAUNCH-CHECKLIST §2.5）**：自建注册/验证/重置密码的 handler 与对应邮件模板仍按清单删除（认证走 Clerk）。**保留** Resend 发送能力，改用于本 ADR 的管理员通知（以及日后 adr-026 释义反馈的同类通知）。认证邮件字符串（含历史 `ENX` 文案）随 handler 一并删掉，不再改名。
 
 ---
@@ -465,3 +465,7 @@ console.log('替换文本节点数:', count);
 // 然后手动：点 Show more 展开、点开图片、上下滚动、点赞 —— Console 不应出现 React 报错，
 // 高亮也不应消失
 ```
+
+## 修订记录
+
+- 2026-11-29，issue #1351：决定 12 补充页面上报通知中的用户 ID 和账号邮箱，方便管理员回复，也能按本地用户 ID 查找用户详情。
