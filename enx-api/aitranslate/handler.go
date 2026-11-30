@@ -114,6 +114,15 @@ func (h *Handler) english(c *gin.Context) (english, ok bool) {
 	return lang == dictionary.LanguageEnglish, true
 }
 
+// answeredIn is the explanation language a successful answer reports, so the
+// client can tell which language a stored result is in (ADR-103 Decision 4).
+func answeredIn(english bool) dictionary.Language {
+	if english {
+		return dictionary.LanguageEnglish
+	}
+	return dictionary.LanguageZhHans
+}
+
 // effectiveDefinition is the definition a request carries for one word.
 func effectiveDefinition(definition, chinese string) string {
 	if definition != "" {
@@ -262,7 +271,7 @@ func (h *Handler) TranslateSentence(c *gin.Context) {
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "chinese": chinese})
+	c.JSON(http.StatusOK, gin.H{"success": true, "chinese": chinese, "explanationLanguage": answeredIn(english)})
 }
 
 // TranslateWordInContext handles POST /api/translate/word-in-context. It translates a single word using the
@@ -311,7 +320,7 @@ func (h *Handler) TranslateWordInContext(c *gin.Context) {
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "chinese": res.WordChinese, "why": res.Why})
+	c.JSON(http.StatusOK, gin.H{"success": true, "chinese": res.WordChinese, "why": res.Why, "explanationLanguage": answeredIn(english)})
 }
 
 // TranslateSentenceWithWords handles POST /api/translate/sentence-with-words
@@ -375,5 +384,5 @@ func (h *Handler) TranslateSentenceWithWords(c *gin.Context) {
 	for i, w := range res.Words {
 		out[i] = gin.H{"word": w.Word, "chinese": w.Chinese, "why": w.Why}
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "chinese": res.SentenceChinese, "words": out})
+	c.JSON(http.StatusOK, gin.H{"success": true, "chinese": res.SentenceChinese, "words": out, "explanationLanguage": answeredIn(english)})
 }
