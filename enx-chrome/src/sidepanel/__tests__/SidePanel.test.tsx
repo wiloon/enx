@@ -2930,7 +2930,7 @@ describe('SidePanel', () => {
             success: true,
             ecp: {
               English: message.word,
-              Chinese: 'A long dictionary definition '.repeat(3),
+              Chinese: 'n. 大人物\nn. 伟人\nn. 名人',
             },
           }
         if (message.type === 'translateSentence')
@@ -4043,6 +4043,131 @@ describe('SidePanel', () => {
         expect(screen.getByTestId(PHRASE_CARD)).toHaveTextContent('好宠物')
         expect(callsOf('translateWordInContext')).toBe(1)
       })
+    })
+  })
+
+  // ADR-103 Decision 2: the card shows two senses and folds the rest.
+  describe('dictionary senses fold on a word card (ADR-103)', () => {
+    const english = (word: string, senses: [pos: string, gloss: string][]) => ({
+      English: word,
+      Chinese: '',
+      ExplanationLanguage: 'en',
+      Senses: senses.map(([pos, gloss]) => ({
+        pos,
+        gloss,
+        example: `Example of ${gloss}`,
+      })),
+    })
+
+    const mirror = (word: string, ecp: Record<string, unknown>) =>
+      act(() => {
+        fireStorageChange(
+          {
+            [LATEST_PAGE_WORD_STORAGE_KEY]: {
+              newValue: { word, ecp, createdAt: 1, eventId: nextEventId() },
+            },
+          },
+          'session'
+        )
+      })
+
+    const listed = (word: string) =>
+      within(screen.getByTestId(`sidepanel-card-${word}`))
+        .queryAllByTestId('sidepanel-sense')
+        .map(li => li.textContent)
+
+    const toggle = (word: string) =>
+      screen.queryByTestId(`sidepanel-toggle-meaning-${word}`)
+
+    const openEmpty = async () => {
+      render(<SidePanel />)
+      await screen.findByTestId('sidepanel-empty-state')
+    }
+
+    it('lists two English senses without the surname while the context reply is pending, and the rest on Expand', async () => {
+      const than = english('than', [
+        ['conj', 'in comparison.'],
+        ['conj', 'rather.'],
+        ['prep', 'compared to.'],
+        ['adv', 'then.'],
+        ['name', 'A surname.'],
+      ])
+      mockSendMessage.mockImplementation((message: { type: string }) => {
+        if (message.type === 'getOneWord')
+          return Promise.resolve({ success: true, ecp: than })
+        if (message.type === 'translateWordInContext')
+          return new Promise(() => {})
+        return Promise.resolve({ success: true, chinese: '译文' })
+      })
+      seedSession({
+        [PENDING_SENTENCE_STORAGE_KEY]: {
+          word: 'than',
+          sentence: 'Better late than never.',
+          createdAt: 1,
+          eventId: nextEventId(),
+        },
+      })
+      render(<SidePanel />)
+
+      await waitFor(() =>
+        expect(mockSendMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ type: 'translateWordInContext' })
+        )
+      )
+      expect(listed('than')).toEqual([
+        'conj in comparison.Example of in comparison.',
+        'prep compared to.Example of compared to.',
+      ])
+      expect(toggle('than')).toHaveTextContent('Expand')
+
+      fireEvent.click(toggle('than')!)
+
+      expect(listed('than')).toEqual([
+        'conj in comparison.Example of in comparison.',
+        'prep compared to.Example of compared to.',
+        'conj rather.Example of rather.',
+        'adv then.Example of then.',
+      ])
+      expect(toggle('than')).toHaveTextContent('Collapse')
+      expect(
+        screen.getByTestId('sidepanel-card-than')
+      ).not.toHaveTextContent('A surname.')
+
+      fireEvent.click(toggle('than')!)
+
+      expect(listed('than')).toHaveLength(2)
+    })
+
+    it('keeps the only, proper-noun sense of a word and offers no empty fold', async () => {
+      await openEmpty()
+
+      mirror('tokyo', english('tokyo', [['name', 'The capital of Japan.']]))
+      await screen.findByTestId('sidepanel-card-tokyo')
+
+      expect(listed('tokyo')).toEqual([
+        'name The capital of Japan.Example of The capital of Japan.',
+      ])
+      expect(toggle('tokyo')).toBeNull()
+    })
+
+    it('folds a Chinese definition by line, keeping semicolon-separated meanings together', async () => {
+      await openEmpty()
+
+      mirror('than', {
+        English: 'than',
+        Chinese:
+          'conj. 比; 除…外；与其\nconj. 就\n\nprep. 比；超过\nadv. 当时\nn. [人名] 坦',
+      })
+      await screen.findByTestId('sidepanel-card-than')
+
+      expect(listed('than')).toEqual(['conj. 比; 除…外；与其', 'prep. 比；超过'])
+      fireEvent.click(toggle('than')!)
+      expect(listed('than')).toEqual([
+        'conj. 比; 除…外；与其',
+        'prep. 比；超过',
+        'conj. 就',
+        'adv. 当时',
+      ])
     })
   })
 

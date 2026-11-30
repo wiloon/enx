@@ -318,6 +318,7 @@ describe('an English word card', () => {
     })
 
     const card = await screen.findByTestId('sidepanel-card-went')
+    fireEvent.click(within(card).getByTestId('sidepanel-toggle-meaning-went'))
     const senses = within(card).getAllByTestId('sidepanel-sense')
     expect(senses).toHaveLength(8)
     expect(senses[0]).toHaveTextContent('verb gloss 1.example 1.')
