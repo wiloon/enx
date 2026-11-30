@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-30
 related: adr-031（生产部署拓扑：发布走 tag）、adr-064（main 合并后自动部署 homelab）、#1338、#1344、wiloon/baton#412
 ---
