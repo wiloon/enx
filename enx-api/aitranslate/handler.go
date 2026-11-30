@@ -39,6 +39,12 @@ type wordInContextRequest struct {
 	DictionaryDefinition string `json:"dictionaryDefinition"`
 	// DictionaryChinese is what older extensions send in its place.
 	DictionaryChinese string `json:"dictionaryChinese"`
+	// DictionarySenses is the sense list the word card shows, in order
+	// (ADR-103 Decision 2). When non-empty it is the dictionary evidence, and
+	// the response may pick one of them by its 1-based number. LemmaNote is
+	// context sent with the list.
+	DictionarySenses []string `json:"dictionarySenses"`
+	LemmaNote        string   `json:"lemmaNote"`
 }
 
 type sentenceWithWordsRequest struct {
@@ -49,6 +55,9 @@ type sentenceWithWordsRequest struct {
 		// wordInContextRequest.
 		DictionaryDefinition string `json:"dictionaryDefinition"`
 		DictionaryChinese    string `json:"dictionaryChinese"`
+		// See wordInContextRequest.
+		DictionarySenses []string `json:"dictionarySenses"`
+		LemmaNote        string   `json:"lemmaNote"`
 	} `json:"words"`
 }
 
@@ -287,11 +296,11 @@ func (h *Handler) TranslateWordInContext(c *gin.Context) {
 	if !ok {
 		return
 	}
-	call := wordcontext.Call
-	if english {
-		call = wordcontext.CallEnglish
+	dict := wordcontext.Dictionary{
+		Definition: effectiveDefinition(req.DictionaryDefinition, req.DictionaryChinese),
+		Senses:     req.DictionarySenses,
+		LemmaNote:  req.LemmaNote,
 	}
-	definition := effectiveDefinition(req.DictionaryDefinition, req.DictionaryChinese)
 
 	var res wordcontext.Result
 	ok = h.billedCall(c, "translate_word_in_context", func(ctx context.Context) (Usage, error) {
@@ -299,7 +308,7 @@ func (h *Handler) TranslateWordInContext(c *gin.Context) {
 		var err error
 		res, u, err = observe(h.provider, "word_in_context", func() (wordcontext.Result, Usage, error) {
 			return retryParse(ctx, h.provider.ParseAttempts, h.provider.Chat, func(ctx context.Context, chat llm.Chat) (wordcontext.Result, Usage, error) {
-				return call(ctx, chat, req.Sentence, req.Word, definition)
+				return wordcontext.CallWith(ctx, chat, english, req.Sentence, req.Word, dict)
 			})
 		})
 		// After the retries: a Chinese reply is not asked for again.
@@ -311,7 +320,15 @@ func (h *Handler) TranslateWordInContext(c *gin.Context) {
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "chinese": res.WordChinese, "why": res.Why})
+	c.JSON(http.StatusOK, withSense(gin.H{"success": true, "chinese": res.WordChinese, "why": res.Why}, res.Sense))
+}
+
+// withSense adds the picked sense to a response object; no pick, no field.
+func withSense(out gin.H, pick int) gin.H {
+	if pick > 0 {
+		out["sense"] = pick
+	}
+	return out
 }
 
 // TranslateSentenceWithWords handles POST /api/translate/sentence-with-words
@@ -339,6 +356,8 @@ func (h *Handler) TranslateSentenceWithWords(c *gin.Context) {
 		inputs = append(inputs, sentenceword.WordInput{
 			Word:                 w.Word,
 			DictionaryDefinition: effectiveDefinition(w.DictionaryDefinition, w.DictionaryChinese),
+			Senses:               w.DictionarySenses,
+			LemmaNote:            w.LemmaNote,
 		})
 	}
 	words := sentenceword.DedupeWords(inputs)
@@ -373,7 +392,7 @@ func (h *Handler) TranslateSentenceWithWords(c *gin.Context) {
 	}
 	out := make([]gin.H, len(res.Words))
 	for i, w := range res.Words {
-		out[i] = gin.H{"word": w.Word, "chinese": w.Chinese, "why": w.Why}
+		out[i] = withSense(gin.H{"word": w.Word, "chinese": w.Chinese, "why": w.Why}, w.Sense)
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "chinese": res.SentenceChinese, "words": out})
 }

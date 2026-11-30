@@ -18,6 +18,7 @@ import (
 	"enx-api/aitranslate/aiusage"
 	"enx-api/aitranslate/en"
 	"enx-api/aitranslate/llm"
+	"enx-api/aitranslate/sense"
 	"enx-api/aitranslate/zh"
 
 	"golang.org/x/text/cases"
@@ -27,6 +28,11 @@ import (
 // Temperature matches plain translation's 0.3 -- one most-natural rendering,
 // not creative variety.
 const Temperature = 0.3
+
+// senseRule asks for each word's pick from its numbered list (ADR-103
+// Decision 2).
+const senseRule = `- A word's dictionary definition may instead be its numbered "Dictionary senses". For such a word you may add "sense" to its entry: the number of one of that word's listed senses, as a JSON integer, only when that sense is a direct match for the meaning in "chinese". Omit "sense" for a derived usage (figurative extension, part-of-speech shift, idiom, narrowing) and when no listed sense matches. A "Lemma note" is context, not a numbered sense.
+`
 
 // WordsSystemPrompt asks for the sentence translation plus one gloss entry
 // per listed word, applying the same "why" rule as wordcontext.SystemPrompt
@@ -48,7 +54,7 @@ Rules:
   - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
   - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
   - One short sentence, no pinyin, no quotes. Never mention or rule out dictionary senses that don't apply.
-` + zh.SimplifiedRule
+` + senseRule + zh.SimplifiedRule
 
 // EnglishWordsSystemPrompt is WordsSystemPrompt in plain English (ADR-098): a
 // restatement of the sentence in place of its translation. The "chinese" field
@@ -70,22 +76,35 @@ Rules:
   - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
   - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
   - One short sentence, no quotes. Never mention or rule out dictionary senses that don't apply.
-` + en.PlainRule
+` + senseRule + en.PlainRule
 
 // WordInput is one word to gloss with its dictionary definition (may be
 // empty), in whichever language the user's card shows it.
 type WordInput struct {
 	Word                 string
 	DictionaryDefinition string
+	// Senses, when non-empty, replaces DictionaryDefinition as the evidence.
+	Senses    []string
+	LemmaNote string
 }
 
 // WordGloss is one word's contextual meaning. Chinese and Why are both empty
 // when the model gave no usable gloss: the caller falls back to an individual
-// word-in-context call for that word.
+// word-in-context call for that word. Sense is the 1-based entry of that
+// word's sense list that directly matches the meaning, 0 for none.
 type WordGloss struct {
 	Word    string
 	Chinese string
 	Why     string
+	Sense   int
+}
+
+// wireGloss keeps sense raw, so a bad value does not cost the entry.
+type wireGloss struct {
+	Word    string          `json:"word"`
+	Chinese string          `json:"chinese"`
+	Why     string          `json:"why"`
+	Sense   json.RawMessage `json:"sense"`
 }
 
 // WordsResult is the parsed multi-word reply; Words is in request order.
@@ -133,7 +152,9 @@ func BuildWordsUserContent(sentence string, words []WordInput) string {
 	fmt.Fprintf(&b, "Sentence: %s\nWords:", sentence)
 	for i, w := range words {
 		fmt.Fprintf(&b, "\n%d. %s", i+1, w.Word)
-		if w.DictionaryDefinition != "" {
+		if len(w.Senses) > 0 {
+			sense.Write(&b, "   ", w.LemmaNote, w.Senses)
+		} else if w.DictionaryDefinition != "" {
 			fmt.Fprintf(&b, " | Dictionary definition: %s", w.DictionaryDefinition)
 		}
 	}
@@ -167,9 +188,9 @@ func ParseWordsResult(raw string, words []WordInput) (WordsResult, error) {
 	if sentence == "" {
 		return WordsResult{}, fmt.Errorf("sentenceword: reply has no sentence translation")
 	}
-	byKey := make(map[string]WordGloss, len(wire.Words))
+	byKey := make(map[string]wireGloss, len(wire.Words))
 	for _, entry := range wire.Words {
-		var gloss WordGloss
+		var gloss wireGloss
 		if err := json.Unmarshal(entry, &gloss); err != nil {
 			continue
 		}
@@ -179,16 +200,18 @@ func ParseWordsResult(raw string, words []WordInput) (WordsResult, error) {
 			continue
 		}
 		if _, exists := byKey[key]; !exists {
-			gloss.Why = strings.TrimSpace(gloss.Why)
 			byKey[key] = gloss
 		}
 	}
 	out := WordsResult{SentenceChinese: sentence, Words: make([]WordGloss, len(words))}
 	for i, w := range words {
-		gloss := byKey[NormalizeWord(w.Word)]
-		gloss.Word = w.Word
-		if strings.TrimSpace(w.DictionaryDefinition) == "" {
-			gloss.Why = ""
+		entry := byKey[NormalizeWord(w.Word)]
+		gloss := WordGloss{Word: w.Word, Chinese: strings.TrimSpace(entry.Chinese)}
+		if strings.TrimSpace(w.DictionaryDefinition) != "" || len(w.Senses) > 0 {
+			gloss.Why = strings.TrimSpace(entry.Why)
+		}
+		if gloss.Chinese != "" {
+			gloss.Sense = sense.Pick(entry.Sense, len(w.Senses))
 		}
 		out.Words[i] = gloss
 	}
@@ -209,7 +232,7 @@ func CheckEnglish(res WordsResult, sentence string) (WordsResult, error) {
 	words := make([]WordGloss, len(res.Words))
 	for i, w := range res.Words {
 		if en.IsChinese(w.Chinese, sources...) || en.IsChinese(w.Why, sources...) {
-			w.Chinese, w.Why = "", ""
+			w.Chinese, w.Why, w.Sense = "", "", 0
 		}
 		words[i] = w
 	}
