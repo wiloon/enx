@@ -52,7 +52,7 @@ function OptionsContent() {
               data-testid="word-highlight-toggle"
               checked={wordHighlightEnabled}
               onChange={e => setWordHighlightEnabled(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded-sm border-border text-brand focus:ring-brand"
+              className="mt-1 h-4 w-4 shrink-0 rounded-sm border-border accent-brand focus:ring-brand"
             />
             <span>
               <span className="block text-sm font-medium text-foreground">
@@ -71,7 +71,7 @@ function OptionsContent() {
               data-testid="hover-sentence-translate-toggle"
               checked={hoverTranslateEnabled}
               onChange={e => setHoverTranslateEnabled(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded-sm border-border text-brand focus:ring-brand"
+              className="mt-1 h-4 w-4 shrink-0 rounded-sm border-border accent-brand focus:ring-brand"
             />
             <span>
               <span className="block text-sm font-medium text-foreground">
@@ -95,7 +95,7 @@ function OptionsContent() {
               checked={hoverShadeEnabled}
               disabled={!hoverTranslateEnabled}
               onChange={e => setHoverShadeEnabled(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded-sm border-border text-brand focus:ring-brand disabled:cursor-not-allowed"
+              className="mt-1 h-4 w-4 shrink-0 rounded-sm border-border accent-brand focus:ring-brand disabled:cursor-not-allowed"
             />
             <span>
               <span className="block text-sm font-medium text-foreground">

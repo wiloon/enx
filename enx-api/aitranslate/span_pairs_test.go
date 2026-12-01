@@ -152,6 +152,31 @@ func TestMissingOrMalformedSpanPairsKeepTheSentence(t *testing.T) {
 	}
 }
 
+// A combined reply can keep a usable gloss when pairs are unusable. The cases
+// above only send empty glosses, so they would still pass if the handler
+// dropped every gloss whenever pairs were malformed.
+func TestMalformedPairsKeepAValidCombinedGloss(t *testing.T) {
+	reply := `{"sentence":"河岸很陡。","words":[{"word":"bank","chinese":"河岸"}],"pairs":"none"}`
+	got := callPaired(t, fakeSentencePreferences{lang: dictionary.LanguageZhHans, spanPairs: true}, withWords, reply)
+
+	if got.status != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %v", got.status, got.body)
+	}
+	if got.body["chinese"] != "河岸很陡。" {
+		t.Fatalf("chinese = %v, want 河岸很陡。", got.body["chinese"])
+	}
+	if asJSON(t, got.body["pairs"]) != `[]` {
+		t.Fatalf("pairs = %s, want []", asJSON(t, got.body["pairs"]))
+	}
+	wantWords := `[{"chinese":"河岸","why":"","word":"bank"}]`
+	if asJSON(t, got.body["words"]) != wantWords {
+		t.Fatalf("words = %s, want the preserved gloss %s", asJSON(t, got.body["words"]), wantWords)
+	}
+	if len(got.chat.Calls) != 1 {
+		t.Fatalf("model calls = %d, want 1", len(got.chat.Calls))
+	}
+}
+
 func TestUnusablePairedReplyIs502AndStillBilled(t *testing.T) {
 	cases := []struct {
 		name  string

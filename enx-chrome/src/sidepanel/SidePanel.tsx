@@ -1812,8 +1812,16 @@ function SidePanelContent() {
   // Highlight API Ranges, so they're rebuilt from `entries` against whatever
   // text nodes React just committed.
   const listRef = useRef<HTMLDivElement>(null)
+  // Last pointer hit inside a sentence card. Scroll can move other text under
+  // a stationary pointer without firing pointermove/leave, so we recheck it.
+  const lastPairPointerRef = useRef<{
+    sentenceId: string
+    side: SpanSide
+    at: { x: number; y: number }
+  } | null>(null)
   const handlePairPointer = useCallback<PairPointer>(
     (sentenceId, side, at) => {
+      lastPairPointerRef.current = at ? { sentenceId, side, at } : null
       const node = at && cardText(listRef.current, sentenceId, side)
       const pair =
         node &&
@@ -1834,6 +1842,15 @@ function SidePanelContent() {
     },
     [spanPairs]
   )
+  useEffect(() => {
+    const recheckOnScroll = () => {
+      const last = lastPairPointerRef.current
+      if (!last) return
+      handlePairPointer(last.sentenceId, last.side, last.at)
+    }
+    window.addEventListener('scroll', recheckOnScroll, true)
+    return () => window.removeEventListener('scroll', recheckOnScroll, true)
+  }, [handlePairPointer])
   useLayoutEffect(() => {
     const sentences: { node: Text; spans: SentenceHighlightSpans }[] = []
     for (const entry of entries) {

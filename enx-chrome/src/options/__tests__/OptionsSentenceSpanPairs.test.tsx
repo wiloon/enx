@@ -66,7 +66,10 @@ it('is not editable for a user who cannot use AI', async () => {
   serverSays(prefs({ value: null, effective: false, editable: false }))
   render(<Options />)
 
-  expect(await spanSwitch()).toBeDisabled()
+  const box = await spanSwitch()
+  expect(box).toBeDisabled()
+  expect(box).toHaveClass('disabled:cursor-not-allowed')
+  expect(box.closest('label')).toHaveClass('cursor-not-allowed', 'opacity-60')
 })
 
 it('sends the PUT on a toggle and shows what the server answers', async () => {
@@ -75,10 +78,12 @@ it('sends the PUT on a toggle and shows what the server answers', async () => {
 
   fireEvent.click(await spanSwitch())
 
-  expect(send).toHaveBeenCalledWith({
-    type: 'updatePreferences',
-    changes: { sentenceSpanPairs: true },
-  })
+  await waitFor(() =>
+    expect(send).toHaveBeenCalledWith({
+      type: 'updatePreferences',
+      changes: { sentenceSpanPairs: true },
+    })
+  )
   await waitFor(async () => expect(await spanSwitch()).toBeChecked())
 })
 
@@ -121,10 +126,12 @@ describe('a response or cached copy without the key', () => {
     expect(screen.queryByTestId('sentence-span-pairs-toggle')).toBeNull()
 
     fireEvent.click(await aiSwitch())
-    expect(send).toHaveBeenCalledWith({
-      type: 'updatePreferences',
-      changes: { aiWordFallback: true },
-    })
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith({
+        type: 'updatePreferences',
+        changes: { aiWordFallback: true },
+      })
+    )
   })
 
   it('still shows the cached existing settings when the server is unreachable', async () => {

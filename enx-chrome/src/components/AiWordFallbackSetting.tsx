@@ -40,7 +40,7 @@ export default function AiWordFallbackSetting() {
           checked={view.effective}
           disabled={!view.editable || unavailable || saving}
           onChange={e => setEnabled(e.target.checked)}
-          className="mt-1 h-4 w-4 rounded-sm border-border text-brand focus:ring-brand"
+          className="mt-1 h-4 w-4 shrink-0 rounded-sm border-border accent-brand focus:ring-brand disabled:cursor-not-allowed"
         />
         <span>
           <span className="block text-sm font-medium text-foreground">

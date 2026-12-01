@@ -12,17 +12,22 @@ export default function SentenceSpanPairsSetting() {
   const unavailable = state.status === 'unavailable'
   const view = unavailable ? state.cached : state.view
   if (!view) return null
+  const disabled = !view.editable || unavailable || saving
 
   return (
     <div className="mt-4 space-y-3">
-      <label className="flex items-start gap-3 cursor-pointer">
+      <label
+        className={`flex items-start gap-3 ${
+          disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+        }`}
+      >
         <input
           type="checkbox"
           data-testid="sentence-span-pairs-toggle"
           checked={view.effective}
-          disabled={!view.editable || unavailable || saving}
+          disabled={disabled}
           onChange={e => setEnabled(e.target.checked)}
-          className="mt-1 h-4 w-4 rounded-sm border-border text-brand focus:ring-brand"
+          className="mt-1 h-4 w-4 shrink-0 rounded-sm border-border accent-brand focus:ring-brand disabled:cursor-not-allowed"
         />
         <span>
           <span className="block text-sm font-medium text-foreground">

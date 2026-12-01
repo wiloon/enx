@@ -112,10 +112,23 @@ const toResult = async (
 export const fetchPreferences = (): Promise<PreferencesResult> =>
   toResult(sendMessageToBackground({ type: 'getPreferences' }))
 
+// One in-flight save at a time. The Options switches each call this on their
+// own; without a queue, two responses can land out of order and the slower
+// one's full snapshot replaces a newer value in the offline cache.
+let preferenceUpdates: Promise<unknown> = Promise.resolve()
+
 export const updatePreferences = (
   changes: PreferenceChanges
-): Promise<PreferencesResult> =>
-  toResult(sendMessageToBackground({ type: 'updatePreferences', changes }))
+): Promise<PreferencesResult> => {
+  const result = preferenceUpdates.then(() =>
+    toResult(sendMessageToBackground({ type: 'updatePreferences', changes }))
+  )
+  preferenceUpdates = result.then(
+    () => undefined,
+    () => undefined
+  )
+  return result
+}
 
 const writeCache = async (data: PreferencesData): Promise<void> => {
   try {

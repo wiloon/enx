@@ -219,6 +219,11 @@ test.describe('Side Panel sentence span pairs (ADR-103)', () => {
         await expect
           .poll(() => pairMarks(panel))
           .toEqual([{ side: SENTENCE, text: PHRASE }])
+        // Reverse hover puts the pair mark on the original, over the same
+        // review underlines the forward hover left registered.
+        await expect
+          .poll(async () => (await otherMarks(panel)).underlined)
+          .toEqual(expect.arrayContaining(['multinational', 'companies']))
         expect((await otherMarks(panel)).anchor).toEqual(path.anchor)
 
         await hover(panel, TRANSLATION, mode.unpaired)
@@ -235,6 +240,26 @@ test.describe('Side Panel sentence span pairs (ADR-103)', () => {
         await expect.poll(() => pairMarks(panel)).toEqual(marksCounterpart)
         await panel.mouse.move(1, 1)
         await expect.poll(() => pairMarks(panel)).toEqual([])
+
+        // Scroll can move the sentence out from under a stationary pointer
+        // without a pointer event; the mark must clear on the new hit.
+        await hover(panel, SENTENCE, PHRASE)
+        await expect.poll(() => pairMarks(panel)).toEqual(marksCounterpart)
+        const pointerY = (await boxOf(panel, SENTENCE, PHRASE)).y
+        const sentenceBottom = await panel
+          .getByTestId(SENTENCE)
+          .evaluate(el => el.getBoundingClientRect().bottom)
+        await panel.evaluate(dy => {
+          // One short card does not overflow the panel; make the page tall
+          // enough that scrollBy actually moves the text.
+          document.body.style.minHeight = '2000px'
+          window.scrollBy(0, dy)
+        }, sentenceBottom - pointerY + 24)
+        await expect.poll(() => pairMarks(panel)).toEqual([])
+        await panel.evaluate(() => {
+          window.scrollTo(0, 0)
+          document.body.style.minHeight = ''
+        })
 
         // A real drag across paired text still selects and looks it up.
         const word = await boxOf(panel, SENTENCE, 'salary')
