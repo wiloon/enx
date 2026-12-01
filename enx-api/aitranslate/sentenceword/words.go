@@ -66,7 +66,8 @@ Return ONLY a JSON object, no prose around it:
 {"sentence": "<one restatement of the whole sentence in simpler English>",
  "words": [{"word": "<the target word exactly as listed>",
             "chinese": "<what it means AS USED IN THIS SENTENCE, in plain English (the field name is fixed; write English), not a generic dictionary definition>",
-            "why": "<one short plain-English sentence relating that meaning to the dictionary, or an empty string; see the rules>"}]}
+            "why": "<one short plain-English sentence relating that meaning to the dictionary, or an empty string; see the rules>",
+            "synonym": "<optional: a simpler English word or phrase that could replace the target here; see the rules>"}]}
 
 Rules:
 - "sentence": say what the whole sentence says, in simpler English. One restatement, no notes on words, no quotes.
@@ -77,7 +78,7 @@ Rules:
   - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
   - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
   - One short sentence, no quotes. Never mention or rule out dictionary senses that don't apply.
-` + senseRule + en.PlainRule
+` + senseRule + en.SynonymRule + en.PlainRule
 
 // pairsAddendum asks for span pairs in the same reply (ADR-103 Decision 5).
 // "sentence" stays first so a truncated reply still yields it.
@@ -115,6 +116,9 @@ type WordGloss struct {
 	Chinese string
 	Why     string
 	Sense   int
+	// Synonym is the simpler English replacement for the word, "" for none. It
+	// is set only with a usable gloss; the handler sends it in English only.
+	Synonym string
 }
 
 // wireGloss keeps sense raw, so a bad value does not cost the entry.
@@ -123,6 +127,7 @@ type wireGloss struct {
 	Chinese string          `json:"chinese"`
 	Why     string          `json:"why"`
 	Sense   json.RawMessage `json:"sense"`
+	Synonym json.RawMessage `json:"synonym"`
 }
 
 // WordsResult is the parsed multi-word reply; Words is in request order.
@@ -233,6 +238,7 @@ func ParseWordsResult(raw string, words []WordInput) (WordsResult, error) {
 		}
 		if gloss.Chinese != "" {
 			gloss.Sense = sense.Pick(entry.Sense, len(w.Senses))
+			gloss.Synonym = en.Synonym(entry.Synonym, w.Word)
 		}
 		out.Words[i] = gloss
 	}
@@ -253,7 +259,9 @@ func CheckEnglish(res WordsResult, sentence string) (WordsResult, error) {
 	words := make([]WordGloss, len(res.Words))
 	for i, w := range res.Words {
 		if en.IsChinese(w.Chinese, sources...) || en.IsChinese(w.Why, sources...) {
-			w.Chinese, w.Why, w.Sense = "", "", 0
+			w.Chinese, w.Why, w.Sense, w.Synonym = "", "", 0, ""
+		} else if en.IsChinese(w.Synonym, sentence, w.Word) {
+			w.Synonym = ""
 		}
 		words[i] = w
 	}
