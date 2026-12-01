@@ -154,23 +154,9 @@ tasks:
           go install github.com/air-verse/air@latest
         fi
 
-        # AI features need a provider. Unless one is already set (shell or
-        # .env), take HomeLab's DeepSeek key from rbw into this process's
-        # environment only: no file is written and nothing is printed. With
-        # rbw missing or locked, enx-api still starts, AI features off.
-        if [ -z "${SENTENCE_TRANSLATE_PROVIDER:-}" ] && ! grep -qs '^SENTENCE_TRANSLATE_PROVIDER=.' .env; then
-          k=""
-          if command -v rbw >/dev/null 2>&1 && rbw unlocked >/dev/null 2>&1; then
-            k="$(rbw get deepseek/enx/homelab/api/key 2>/dev/null || true)"
-          fi
-          if [ -n "$k" ]; then
-            export SENTENCE_TRANSLATE_PROVIDER=deepseek DEEPSEEK_API_KEY="$k"
-            echo "🔑 AI provider: deepseek (key from rbw deepseek/enx/homelab/api/key)"
-          else
-            echo "⚠️  No AI provider: set SENTENCE_TRANSLATE_PROVIDER, or run 'rbw unlock' and restart. AI features answer 502."
-          fi
-          unset k
-        fi
+        # AI provider from rbw unless one is set (see the script).
+        enx_api_dotenv=.env
+        . ../scripts/dev-ai-provider.sh
 
         MODE="{{.MODE}}"
         if [ "$MODE" = "bg" ]; then

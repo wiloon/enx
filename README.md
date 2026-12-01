@@ -60,6 +60,8 @@ Each command builds **this checkout's** extension for one environment and opens 
 
 Options on all of them: `URL=/app` (a page on that environment's enx-ui) or `URL=https://…` (any site); `WATCH=true` rebuilds on change and keeps the terminal until Chromium closes (reload the extension in `chrome://extensions` after a rebuild). `chrome:run:prod REV=origin/main` (or a commit or tag) builds that commit in a clean worktree instead of this checkout.
 
+Local enx-api gets its AI provider from rbw (`deepseek/enx/homelab/api/key`) when neither the shell nor `enx-api/.env` sets `SENTENCE_TRANSLATE_PROVIDER`. If rbw is locked, AI features answer 502. `pr:run` with `TARGET=dev` gives each PR worktree its own empty database, so your first sign-in creates a new local user with the sign-up trial credits. Reruns keep that database, and `RESET=true` starts it again.
+
 They need Chromium (`brew install --cask chromium`): Google Chrome ignores `--load-extension` since version 137. Every checkout shares one Chromium profile (`~/.local/share/enx/chrome-dev-profile`; production uses its own, `chrome-prod-profile`), so you sign in once. The old names `dev:verify`, `dev:chrome`, `dev`, `chrome:verify:prod` and `pr:verify` are aliases for now.
 
 ## Development Environment

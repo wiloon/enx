@@ -298,7 +298,7 @@ tasks:
       - scripts/pr-worktree.sh '{{.PR}}'
 
   pr:run:
-    desc: "chrome:run:<TARGET> in PR's worktree (created by pr:worktree when needed). PR=718 [TARGET=dev|homelab|homelab-test|prod, default dev] [URL=/app or https://…] [WATCH=true]"
+    desc: "chrome:run:<TARGET> in PR's worktree (created by pr:worktree when needed). PR=718 [TARGET=dev|homelab|homelab-test|prod, default dev] [URL=/app or https://…] [WATCH=true] [RESET=true: start dev from an empty database again]"
     aliases: [pr:verify]
     requires:
       vars: [PR]
@@ -310,6 +310,23 @@ tasks:
     cmds:
       - |
         wt="$(scripts/pr-worktree.sh '{{.PR}}')"
+        if [ '{{.TARGET}}' = dev ]; then
+          # Each PR worktree gets its own database, so signing in creates a
+          # new local user with the sign-up trial (ADR-048) instead of using
+          # the shared dev database's old accounts that have no credits. It
+          # lives in the worktree's git admin dir: never tracked, and removed
+          # with the worktree. Reruns keep it; RESET=true starts it again.
+          db_dir="$(git -C "$wt" rev-parse --absolute-git-dir)/pr-verify"
+          if [ '{{.RESET}}' = true ]; then rm -rf "$db_dir"; fi
+          mkdir -p "$db_dir"
+          export DB_PATH="$db_dir/enx.db"
+          # The trial needs an email HMAC key (ADR-062); any fixed value
+          # does for a throwaway database.
+          export ACCOUNT_EMAIL_HMAC_KEY="${ACCOUNT_EMAIL_HMAC_KEY:-local-pr-verify}"
+          echo "🗄️  Database: $DB_PATH"
+          enx_api_dotenv="$wt/enx-api/.env"
+          . scripts/dev-ai-provider.sh
+        fi
         task -d "$wt" 'chrome:run:{{.TARGET}}' URL='{{.URL}}' WATCH='{{.WATCH}}'
 
   deps:ui:
