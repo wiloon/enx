@@ -2,8 +2,10 @@ package wordcontext
 
 import (
 	"context"
+	"strings"
 
 	"enx-api/aitranslate/aiusage"
+	"enx-api/aitranslate/en"
 	"enx-api/aitranslate/llm"
 )
 
@@ -33,5 +35,16 @@ func CallWith(ctx context.Context, chat llm.Chat, english bool, sentence, word s
 	if err != nil {
 		return Result{}, u, err
 	}
+	res.Synonym = usableSynonym(res.Synonym, english, sentence, word)
 	return res, u, nil
+}
+
+// usableSynonym keeps the synonym only for an English reply, when it is not the
+// lookup target and holds no Han character absent from the request. A synonym
+// that fails costs only itself.
+func usableSynonym(synonym string, english bool, sentence, word string) string {
+	if !english || strings.EqualFold(synonym, strings.TrimSpace(word)) || en.IsChinese(synonym, sentence, word) {
+		return ""
+	}
+	return synonym
 }

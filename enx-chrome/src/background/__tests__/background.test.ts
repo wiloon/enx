@@ -1906,6 +1906,59 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
     expect(response).toMatchObject({ success: true, sense: 2 })
   })
 
+  it('returns the simpler synonym of a standalone word and accepts a reply without one', async () => {
+    ;(global.fetch as jest.Mock)
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          chinese: 'in many countries',
+          why: '',
+          synonym: 'global',
+        })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, { success: true, chinese: '宠物', why: '' })
+      )
+    const request = {
+      type: 'translateWordInContext',
+      sentence: 'Cats are great pets.',
+      word: 'pets',
+      dictionaryDefinition: 'x',
+    }
+    expect(await send(request)).toMatchObject({
+      success: true,
+      synonym: 'global',
+    })
+    expect(await send(request)).not.toHaveProperty('synonym')
+  })
+
+  it('returns each combined word its synonym and accepts words without one', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+      jsonResponse(200, {
+        success: true,
+        chinese: 'Cats are good.',
+        words: [
+          { word: 'cats', chinese: 'felines', why: '', synonym: 'kittens' },
+          { word: 'great', chinese: 'good', why: '' },
+        ],
+      })
+    )
+    const response = await send({
+      type: 'translateSentenceWithWords',
+      sentence: 'Cats are great.',
+      sentenceWords: [
+        { word: 'cats', dictionaryDefinition: '' },
+        { word: 'great', dictionaryDefinition: '' },
+      ],
+    })
+    expect(response).toMatchObject({
+      words: [
+        expect.objectContaining({ synonym: 'kittens' }),
+        expect.not.objectContaining({ synonym: expect.anything() }),
+      ],
+    })
+  })
+
   it('POSTs the sense list of each combined word and returns each pick', async () => {
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(
       jsonResponse(200, {

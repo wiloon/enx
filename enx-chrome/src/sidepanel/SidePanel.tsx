@@ -721,6 +721,16 @@ function WordCard({
               {card.contextWhy}
             </p>
           )}
+          {card.contextStatus === 'loaded' &&
+            card.contextLanguage === 'en' &&
+            card.contextSynonym && (
+              <p
+                data-testid={`sidepanel-context-synonym-${card.word}`}
+                className="text-xs text-brand"
+              >
+                Simpler word: {card.contextSynonym}
+              </p>
+            )}
 
           {card.dictionaryStatus === 'loading' ? (
             <p className="text-muted-foreground text-xs">
@@ -1368,6 +1378,9 @@ function SidePanelContent() {
             {
               contextChinese: resolved ? response.chinese : undefined,
               contextWhy: resolved ? response.why || undefined : undefined,
+              contextSynonym: resolved
+                ? response.synonym || undefined
+                : undefined,
               contextLanguage: asExplanationLanguage(
                 response.explanationLanguage
               ),
@@ -1387,6 +1400,7 @@ function SidePanelContent() {
             contextStatus: 'error',
             contextChinese: undefined,
             contextWhy: undefined,
+            contextSynonym: undefined,
             contextError: 'Translation failed',
             contextErrorHttpStatus: undefined,
             contextSessionExpired: false,

@@ -381,13 +381,21 @@ func (h *Handler) TranslateWordInContext(c *gin.Context) {
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, withSense(gin.H{"success": true, "chinese": res.WordChinese, "why": res.Why, "explanationLanguage": answeredIn(english)}, res.Sense))
+	c.JSON(http.StatusOK, withSynonym(withSense(gin.H{"success": true, "chinese": res.WordChinese, "why": res.Why, "explanationLanguage": answeredIn(english)}, res.Sense), res.Synonym))
 }
 
 // withSense adds the picked sense to a response object; no pick, no field.
 func withSense(out gin.H, pick int) gin.H {
 	if pick > 0 {
 		out["sense"] = pick
+	}
+	return out
+}
+
+// withSynonym adds the simpler synonym to a response object; none, no field.
+func withSynonym(out gin.H, synonym string) gin.H {
+	if synonym != "" {
+		out["synonym"] = synonym
 	}
 	return out
 }
@@ -458,7 +466,11 @@ func (h *Handler) TranslateSentenceWithWords(c *gin.Context) {
 	}
 	out := make([]gin.H, len(res.Words))
 	for i, w := range res.Words {
-		out[i] = withSense(gin.H{"word": w.Word, "chinese": w.Chinese, "why": w.Why}, w.Sense)
+		synonym := w.Synonym
+		if !english {
+			synonym = ""
+		}
+		out[i] = withSynonym(withSense(gin.H{"word": w.Word, "chinese": w.Chinese, "why": w.Why}, w.Sense), synonym)
 	}
 	body := gin.H{"success": true, "chinese": res.SentenceChinese, "words": out, "explanationLanguage": answeredIn(english)}
 	if spanPairs {

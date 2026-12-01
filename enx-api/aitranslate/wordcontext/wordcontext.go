@@ -55,7 +55,8 @@ const EnglishSystemPrompt = `You help a learner of English. You are given an Eng
 
 Return ONLY a JSON object, no prose around it:
 {"word": "<what the target word means AS USED IN THIS SENTENCE, in plain English, not a generic dictionary definition>",
- "why": "<one short plain-English sentence relating that meaning to the dictionary, or an empty string; see the rules>"}
+ "why": "<one short plain-English sentence relating that meaning to the dictionary, or an empty string; see the rules>",
+ "synonym": "<optional: a simpler English word or phrase that could replace the target here; see the rules>"}
 
 Rules:
 - "word": just the contextual meaning, as a short phrase. No quotes, no explanation.
@@ -64,7 +65,7 @@ Rules:
   - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
   - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
   - One short sentence, no quotes. Never mention or rule out dictionary senses that don't apply.
-` + senseRule + en.PlainRule
+` + senseRule + en.SynonymRule + en.PlainRule
 
 // Temperature matches sentenceword's 0.3 -- one most-natural rendering, not
 // creative variety.
@@ -80,12 +81,17 @@ type Result struct {
 	WordChinese string
 	Why         string
 	Sense       int
+	// Synonym is the simpler English replacement, "" for none. CallWith sets
+	// it only for an English reply; a recovered reply carries none.
+	Synonym string
 }
 
+// wireResult keeps synonym raw, so a bad value does not cost the gloss.
 type wireResult struct {
-	Word  string          `json:"word"`
-	Why   string          `json:"why"`
-	Sense json.RawMessage `json:"sense"`
+	Word    string          `json:"word"`
+	Why     string          `json:"why"`
+	Sense   json.RawMessage `json:"sense"`
+	Synonym json.RawMessage `json:"synonym"`
 }
 
 // Dictionary is what a request carries of the word's dictionary entry. A
@@ -148,6 +154,7 @@ func ParseResult(raw string, senses ...string) (Result, error) {
 		res, err := newResult(wire.Word, wire.Why)
 		if err == nil {
 			res.Sense = sense.Pick(wire.Sense, len(senses))
+			res.Synonym = en.Synonym(wire.Synonym, "")
 		}
 		return res, err
 	}

@@ -74,6 +74,10 @@ export interface WordCardData {
   // or unset means no explanation was offered (ordinary sense, or the
   // fallback translateWordInContext call was used instead).
   contextWhy?: string
+  // A simpler English word or phrase that could replace the looked-up text in
+  // this sentence (ADR-103 Decision 3). Set only with an English gloss; unset
+  // means none was offered.
+  contextSynonym?: string
   // The dictionary sense the model picked for the sentence: its 1-based
   // number in `senses`, the list it was sent. Shown only while the card still
   // lists exactly those senses (ADR-103 Decision 2).
@@ -358,8 +362,11 @@ export const upsertPageLookupCard = (
   const moved = toFront(entries, index)
   const existing = moved[0] as WordEntry
   const merged: WordEntry = { ...existing, ...card, kind: 'word' }
-  if (existing.contextStatus !== 'none')
+  if (existing.contextStatus !== 'none') {
     merged.contextStatus = existing.contextStatus
+    // The gloss survives a dictionary refresh, and so does its synonym.
+    merged.contextSynonym = existing.contextSynonym
+  }
   // A pick belongs to the list it was made against.
   if (
     existing.contextSense &&
@@ -594,6 +601,7 @@ const timedOutCard = <C extends WordCardData>(
       ? {
           contextStatus: 'error' as const,
           contextSense: undefined,
+          contextSynonym: undefined,
           contextError: PANEL_TIMEOUT_ERROR_MESSAGE,
           contextErrorHttpStatus: undefined,
         }

@@ -213,6 +213,7 @@ const retryCard = (
     startedAt: now,
     contextStatus: 'loading',
     contextSense: undefined,
+    contextSynonym: undefined,
     contextError: undefined,
     contextErrorHttpStatus: undefined,
     contextSessionExpired: false,
@@ -291,6 +292,7 @@ const restartAbsorbed = (
         startedAt: now,
         contextStatus: 'loading',
         contextSense: undefined,
+        contextSynonym: undefined,
         contextError: undefined,
         contextErrorHttpStatus: undefined,
         contextSessionExpired: false,
@@ -620,7 +622,13 @@ export type CombinedResponse =
   | {
       success: true
       chinese: string
-      words: { word: string; chinese: string; why: string; sense?: number }[]
+      words: {
+        word: string
+        chinese: string
+        why: string
+        sense?: number
+        synonym?: string
+      }[]
       // The language of `chinese` and of every gloss (ADR-103).
       explanationLanguage?: ExplanationLanguage
       pairs?: SpanPair[]
@@ -674,7 +682,7 @@ const applyCombined = (
   )
   const glosses = new Map<
     string,
-    { chinese: string; why: string; sense?: number }
+    { chinese: string; why: string; sense?: number; synonym?: string }
   >()
   if (response.success) {
     for (const g of response.words) {
@@ -708,6 +716,7 @@ const applyCombined = (
         contextChinese: undefined,
         contextWhy: undefined,
         contextSense: undefined,
+        contextSynonym: undefined,
         contextError: message,
         contextErrorHttpStatus: failure.status,
         contextSessionExpired: failure.sessionExpired === true,
@@ -718,6 +727,7 @@ const applyCombined = (
         contextStatus: 'loaded',
         contextChinese: gloss.chinese,
         contextWhy: gloss.why || undefined,
+        contextSynonym: gloss.synonym || undefined,
         // Checked against the card as this same update finds it.
         // The API sends one entry per word, the first in plan order, so the
         // pick indexes that entry's senses even on a second-language card.

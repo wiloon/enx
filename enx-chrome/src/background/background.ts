@@ -2161,6 +2161,8 @@ const handleTranslateWordInContext = async (
       ...(typeof response.data.sense === 'number' && {
         sense: response.data.sense,
       }),
+      ...(typeof response.data.synonym === 'string' &&
+        response.data.synonym && { synonym: response.data.synonym }),
       ...answeredIn(response.data),
     }
   }
