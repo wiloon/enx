@@ -1396,10 +1396,8 @@ describe('panelHistoryStore (ADR-090)', () => {
                 ...findCard(entries, SID, THAN)!,
                 token: 999,
                 explanationLanguage: 'zh-Hans',
-                senses: OTHER.map(g => ({
-                  pos: g.split(': ')[0],
-                  gloss: g.split(': ')[1],
-                })),
+                senses: [],
+                dictionaryChinese: OTHER.join('\n'),
               },
             ],
           })
