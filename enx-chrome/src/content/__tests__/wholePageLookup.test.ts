@@ -536,6 +536,38 @@ describe('selection lookup exclusions (#664)', () => {
       }
     )
 
+    it.each([['input'], ['textarea']])(
+      'selecting a word in an <%s> opens nothing',
+      async tag => {
+        document.body.innerHTML = `<article><p>${prose(200)}</p><div id="box"><${tag} id="field"></${tag}></div></article>`
+        const field = document.querySelector<HTMLInputElement>('#field')!
+        field.value = 'superseded'
+        const send = await loadContentScript()
+        await send({ action: 'enxRun' })
+        // What Chrome reports for a double-click in a text field: the field's
+        // text, at a collapsed point in the field's parent.
+        const box = document.querySelector('#box')!
+        const range = document.createRange()
+        range.setStart(box, 0)
+        const selection = jest.spyOn(window, 'getSelection').mockReturnValue({
+          toString: () => 'superseded',
+          rangeCount: 1,
+          isCollapsed: true,
+          anchorNode: box,
+          anchorOffset: 0,
+          focusNode: box,
+          focusOffset: 0,
+          getRangeAt: () => range,
+        } as unknown as Selection)
+
+        field.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+        await settle()
+        selection.mockRestore()
+
+        expect(overlays()).toHaveLength(0)
+      }
+    )
+
     it('selecting a word inside a link still opens its popover', async () => {
       document.body.innerHTML = `<article><p>The <a href="/fox">quick fox</a> runs.</p></article>`
       const send = await loadContentScript()

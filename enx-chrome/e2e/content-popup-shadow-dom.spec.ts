@@ -362,6 +362,38 @@ test.describe('Word popup - Shadow DOM React implementation', () => {
     await expect(popup).toHaveAttribute('data-e2e-marker', 'first')
   })
 
+  for (const tag of ['input', 'textarea'] as const) {
+    test(`a double-click in an ${tag} keeps its word selected and looks nothing up`, async ({
+      context,
+      page,
+    }) => {
+      // Chrome puts a text field's selection in getSelection().toString(),
+      // so the mouseup used to look the word up and the popup took the
+      // selection away (enx-ui /lookup's search box).
+      await page.evaluate(tag => {
+        const field = document.createElement(tag)
+        field.id = 'e2e-text-field'
+        field.value = 'superseded'
+        field.style.cssText = 'font-size:24px;width:300px'
+        document.querySelector('article, main, body')!.prepend(field)
+      }, tag)
+      const field = page.locator('#e2e-text-field')
+      const box = (await field.boundingBox())!
+
+      await page.mouse.dblclick(box.x + 40, box.y + box.height / 2)
+      await page.waitForTimeout(500)
+
+      await expect(page.locator('#enx-anchored-overlay')).toHaveCount(0)
+      expect(await wordLookupPosts(context)).toEqual([])
+      expect(
+        await field.evaluate((el: HTMLInputElement | HTMLTextAreaElement) => [
+          el.selectionStart,
+          el.selectionEnd,
+        ])
+      ).toEqual([0, 'superseded'.length])
+    })
+  }
+
   // #686: the stub 401s while Clerk is still signed in, so the forced replay
   // carries a freshly minted token: an unverified session, not a sign-out.
   // The popup stays open with the unverified notice, learning mode keeps its
