@@ -9,6 +9,7 @@ import {
   storageLanguageForResponse,
   type ExplanationLanguage,
 } from './assumedExplanationLanguage'
+import { contextPick, requestSenses, sameSenses } from './cardSenses'
 import type { Sense } from './englishSenses'
 import type { SpanPair } from './spanPairs'
 import { tokenizeWords } from './wordHighlight'
@@ -17,6 +18,13 @@ import type { WordData } from '@/types'
 export type Status = 'idle' | 'loading' | 'loaded' | 'error'
 
 export type FetchStatus = 'loading' | 'loaded' | 'error'
+
+// The dictionary sense the model picked for a sentence: its 1-based number in
+// `senses`, the list of entries the request carried.
+export interface ContextSense {
+  pick: number
+  senses: string[]
+}
 
 // Word click in the Side Panel renders as a card (spec §3.9): dictionary
 // lookup (getOneWord) and AI contextual translation (translateWordInContext)
@@ -66,6 +74,10 @@ export interface WordCardData {
   // or unset means no explanation was offered (ordinary sense, or the
   // fallback translateWordInContext call was used instead).
   contextWhy?: string
+  // The dictionary sense the model picked for the sentence: its 1-based
+  // number in `senses`, the list it was sent. Shown only while the card still
+  // lists exactly those senses (ADR-103 Decision 2).
+  contextSense?: ContextSense
   // The explanation language contextChinese was written in; none recorded
   // means unknown, and the gloss is not clickable (ADR-103).
   contextLanguage?: ExplanationLanguage
@@ -348,6 +360,15 @@ export const upsertPageLookupCard = (
   const merged: WordEntry = { ...existing, ...card, kind: 'word' }
   if (existing.contextStatus !== 'none')
     merged.contextStatus = existing.contextStatus
+  // A pick belongs to the list it was made against.
+  if (
+    existing.contextSense &&
+    !sameSenses(
+      existing.contextSense.senses,
+      requestSenses(merged).dictionarySenses
+    )
+  )
+    merged.contextSense = undefined
   return [merged, ...moved.slice(1)]
 }
 
@@ -373,6 +394,32 @@ export const patchCard = (
     e.kind === 'sentence' && e.id === sentenceId
       ? { ...e, words: e.words.map(w => (w === card ? { ...w, ...patch } : w)) }
       : e
+  )
+}
+
+// The context answer of the request holding `token`. The card's pick is
+// decided in this same update: it is kept only if `sent`, the list the
+// request carried, is still exactly what the card lists. Without `sent`
+// (a failure, a restart) the pick is cleared.
+export const patchContext = (
+  entries: PanelEntry[],
+  sentenceId: string | undefined,
+  key: string,
+  token: number,
+  fields: Partial<WordCardData>,
+  answer?: { sent: readonly string[]; sense: number | undefined }
+): PanelEntry[] => {
+  const card = findCardByToken(entries, sentenceId, key, token)
+  if (!card) return entries
+  return patchCard(
+    entries,
+    sentenceId,
+    key,
+    {
+      ...fields,
+      contextSense: answer && contextPick(card, answer.sent, answer.sense),
+    },
+    token
   )
 }
 
@@ -546,6 +593,7 @@ const timedOutCard = <C extends WordCardData>(
     ...(card.contextStatus === 'loading'
       ? {
           contextStatus: 'error' as const,
+          contextSense: undefined,
           contextError: PANEL_TIMEOUT_ERROR_MESSAGE,
           contextErrorHttpStatus: undefined,
         }

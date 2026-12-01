@@ -3246,9 +3246,21 @@ describe('SidePanel', () => {
         )
         expect(combinedCalls()).toHaveLength(1)
         expect(combinedCalls()[0].sentenceWords).toEqual([
-          { word: 'great', dictionaryDefinition: 'great页面' },
-          { word: 'cats', dictionaryDefinition: 'cats页面' },
-          { word: 'pets', dictionaryDefinition: 'pets页面' },
+          {
+            word: 'great',
+            dictionaryDefinition: 'great页面',
+            dictionarySenses: ['great页面'],
+          },
+          {
+            word: 'cats',
+            dictionaryDefinition: 'cats页面',
+            dictionarySenses: ['cats页面'],
+          },
+          {
+            word: 'pets',
+            dictionaryDefinition: 'pets页面',
+            dictionarySenses: ['pets页面'],
+          },
         ])
         expect(callsOf('translateSentence')).toBe(0)
         expect(callsOf('getOneWord')).toBe(0)
@@ -3302,8 +3314,16 @@ describe('SidePanel', () => {
         expect(
           (pending[0].message as { sentenceWords?: Words }).sentenceWords
         ).toEqual([
-          { word: 'great', dictionaryDefinition: 'great页面' },
-          { word: 'cats', dictionaryDefinition: 'cats页面' },
+          {
+            word: 'great',
+            dictionaryDefinition: 'great页面',
+            dictionarySenses: ['great页面'],
+          },
+          {
+            word: 'cats',
+            dictionaryDefinition: 'cats页面',
+            dictionarySenses: ['cats页面'],
+          },
         ])
       })
 

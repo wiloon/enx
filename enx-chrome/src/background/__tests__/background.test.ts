@@ -1883,6 +1883,68 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
     })
   })
 
+  it('POSTs the sense list and lemma note of a standalone word and returns the pick', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+      jsonResponse(200, { success: true, chinese: '宠物', why: '', sense: 2 })
+    )
+    const response = await send({
+      type: 'translateWordInContext',
+      sentence: 'Cats are great pets.',
+      word: 'pets',
+      dictionaryDefinition: 'x',
+      dictionarySenses: ['noun: a.', 'noun: b.'],
+      lemmaNote: 'plural of pet',
+    })
+    const [, init] = (global.fetch as jest.Mock).mock.calls[0]
+    expect(JSON.parse(init.body)).toEqual({
+      sentence: 'Cats are great pets.',
+      word: 'pets',
+      dictionaryDefinition: 'x',
+      dictionarySenses: ['noun: a.', 'noun: b.'],
+      lemmaNote: 'plural of pet',
+    })
+    expect(response).toMatchObject({ success: true, sense: 2 })
+  })
+
+  it('POSTs the sense list of each combined word and returns each pick', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+      jsonResponse(200, {
+        success: true,
+        chinese: '猫很棒。',
+        words: [
+          { word: 'cats', chinese: '猫', why: '', sense: 1 },
+          { word: 'great', chinese: '棒', why: '' },
+        ],
+      })
+    )
+    const response = await send({
+      type: 'translateSentenceWithWords',
+      sentence: 'Cats are great.',
+      sentenceWords: [
+        {
+          word: 'cats',
+          dictionaryDefinition: 'd',
+          dictionarySenses: ['noun: a.'],
+          lemmaNote: 'plural of cat',
+        },
+        { word: 'great', dictionaryDefinition: '', dictionarySenses: [] },
+      ],
+    })
+    const [, init] = (global.fetch as jest.Mock).mock.calls[0]
+    expect(JSON.parse(init.body).words).toEqual([
+      {
+        word: 'cats',
+        dictionaryDefinition: 'd',
+        dictionarySenses: ['noun: a.'],
+        lemmaNote: 'plural of cat',
+      },
+      { word: 'great', dictionaryDefinition: '' },
+    ])
+    expect(response).toMatchObject({
+      words: [expect.objectContaining({ sense: 1 }), expect.anything()],
+    })
+  })
+
   it.each([
     'translateSentence',
     'translateWordInContext',
@@ -3904,4 +3966,3 @@ describe('handleGetPopupSummary', () => {
     expect(global.fetch).toHaveBeenCalledTimes(2)
   })
 })
-

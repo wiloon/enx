@@ -27,7 +27,12 @@ import type { ReadingAnchor } from '@/lib/readingPositions'
 import type { OpenResult, WriteResult } from '@/lib/readingPositionWriter'
 import type { PreferenceChanges } from '@/lib/serverPreferences'
 import type { SessionLossCause } from '@/lib/signedOut'
-import type { BackgroundResponse, ReadingStatsDelta, WordData } from '@/types'
+import type {
+  BackgroundResponse,
+  ReadingStatsDelta,
+  SentenceWordRequest,
+  WordData,
+} from '@/types'
 
 type NoPayload = Record<never, never>
 
@@ -143,7 +148,13 @@ export interface BackgroundExchanges {
   translateWordInContext: Exchange<
     ByType<
       'translateWordInContext',
-      { sentence: string; word: string; dictionaryDefinition: string }
+      {
+        sentence: string
+        word: string
+        dictionaryDefinition: string
+        dictionarySenses?: string[]
+        lemmaNote?: string
+      }
     >,
     BackgroundResponse
   >
@@ -152,7 +163,7 @@ export interface BackgroundExchanges {
       'translateSentenceWithWords',
       {
         sentence: string
-        sentenceWords: { word: string; dictionaryDefinition: string }[]
+        sentenceWords: SentenceWordRequest[]
       }
     >,
     BackgroundResponse

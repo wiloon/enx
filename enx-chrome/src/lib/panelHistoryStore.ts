@@ -29,6 +29,7 @@ import {
   type PanelEntry,
   type WordCardData,
 } from './panelHistory'
+import { contextPick, requestSenses } from './cardSenses'
 import { dictionaryDefinition } from './dictionaryDefinition'
 import type { ExplanationLanguage } from './assumedExplanationLanguage'
 import type { SpanPair } from './spanPairs'
@@ -73,6 +74,9 @@ export type CombinedWordRequest = {
   word: string
   token: number
   dictionaryDefinition: string
+  // The exact list sent with this word, for checking the model's pick.
+  dictionarySenses: string[]
+  lemmaNote?: string
 }
 
 export type PlannedRequest =
@@ -108,6 +112,9 @@ export type PlannedRequest =
       key: string
       token: number
       dictionaryDefinition?: string
+      // The exact list sent with the request; absent when none applies.
+      dictionarySenses?: string[]
+      lemmaNote?: string
     }
   | {
       type: 'fetchDictionary'
@@ -205,6 +212,7 @@ const retryCard = (
     token,
     startedAt: now,
     contextStatus: 'loading',
+    contextSense: undefined,
     contextError: undefined,
     contextErrorHttpStatus: undefined,
     contextSessionExpired: false,
@@ -232,6 +240,7 @@ const retryCard = (
           card.dictionaryStatus === 'loaded'
             ? dictionaryDefinition(card)
             : undefined,
+        ...(card.dictionaryStatus === 'loaded' && requestSenses(card)),
       }
     : {
         type: 'fetchWordContext',
@@ -253,6 +262,7 @@ const combinedWord = (
   word: card.word,
   token,
   dictionaryDefinition: dictionaryDefinition(card) ?? '',
+  ...requestSenses(card),
 })
 
 // An absorbed card whose context failed with its dictionary half loaded goes
@@ -280,6 +290,7 @@ const restartAbsorbed = (
         token: alloc.token,
         startedAt: now,
         contextStatus: 'loading',
+        contextSense: undefined,
         contextError: undefined,
         contextErrorHttpStatus: undefined,
         contextSessionExpired: false,
@@ -542,6 +553,7 @@ const claimSentence = (
           key: card.key,
           token: card.token!,
           dictionaryDefinition: dictionaryDefinition(card),
+          ...requestSenses(card),
         })
       }
     }
@@ -608,7 +620,7 @@ export type CombinedResponse =
   | {
       success: true
       chinese: string
-      words: { word: string; chinese: string; why: string }[]
+      words: { word: string; chinese: string; why: string; sense?: number }[]
       // The language of `chinese` and of every gloss (ADR-103).
       explanationLanguage?: ExplanationLanguage
       pairs?: SpanPair[]
@@ -660,7 +672,10 @@ const applyCombined = (
         },
     plan.token
   )
-  const glosses = new Map<string, { chinese: string; why: string }>()
+  const glosses = new Map<
+    string,
+    { chinese: string; why: string; sense?: number }
+  >()
   if (response.success) {
     for (const g of response.words) {
       const key = wordCardKey(g.word)
@@ -692,6 +707,7 @@ const applyCombined = (
         contextStatus: 'error',
         contextChinese: undefined,
         contextWhy: undefined,
+        contextSense: undefined,
         contextError: message,
         contextErrorHttpStatus: failure.status,
         contextSessionExpired: failure.sessionExpired === true,
@@ -702,6 +718,15 @@ const applyCombined = (
         contextStatus: 'loaded',
         contextChinese: gloss.chinese,
         contextWhy: gloss.why || undefined,
+        // Checked against the card as this same update finds it.
+        // The API sends one entry per word, the first in plan order, so the
+        // pick indexes that entry's senses even on a second-language card.
+        contextSense: contextPick(
+          card,
+          (plan.words.find(w => w.key === request.key) ?? request)
+            .dictionarySenses,
+          gloss.sense
+        ),
         contextLanguage: response.success
           ? response.explanationLanguage
           : undefined,
@@ -723,6 +748,8 @@ const applyCombined = (
         key: request.key,
         token: request.token,
         dictionaryDefinition: request.dictionaryDefinition,
+        dictionarySenses: request.dictionarySenses,
+        ...(request.lemmaNote && { lemmaNote: request.lemmaNote }),
       })
     }
   }
