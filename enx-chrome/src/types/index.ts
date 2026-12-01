@@ -186,6 +186,9 @@ export interface SentenceWordGloss {
   why: string
   // 1-based pick from the word's sent list (ADR-103 Decision 2).
   sense?: number
+  // A simpler English synonym for the word in this sentence (ADR-103
+  // Decision 3); absent in zh-Hans and when the model gave none.
+  synonym?: string
 }
 
 export interface BackgroundResponse {
@@ -257,6 +260,8 @@ export interface BackgroundResponse {
   // Set by the 'translateWordInContext' handler: the model's 1-based pick
   // from the sent dictionarySenses, when it directly matches the sentence.
   sense?: number
+  // Set by the 'translateWordInContext' handler: the simpler English synonym.
+  synonym?: string
 }
 
 // What a tab's Side Panel should show, stored in chrome.storage.session under
