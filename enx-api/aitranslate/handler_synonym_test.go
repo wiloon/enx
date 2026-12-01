@@ -82,7 +82,8 @@ var unusableSynonyms = []struct{ name, member string }{
 func TestWordInContextUnusableSynonymKeepsTheGloss(t *testing.T) {
 	for _, tc := range unusableSynonyms {
 		t.Run(tc.name, func(t *testing.T) {
-			got := callIn(t, dictionary.LanguageEnglish, inContext, synInContextBody,
+			got := callIn(t, dictionary.LanguageEnglish, inContext,
+				`{"sentence":"`+synSentence+`","word":"multinational","dictionarySenses":["a","b"]}`,
 				`{"word":"in many countries","why":"it is a compound","sense":1`+tc.member+`}`)
 			if got.status != http.StatusOK {
 				t.Fatalf("status = %d, body = %s", got.status, got.body)
@@ -94,6 +95,7 @@ func TestWordInContextUnusableSynonymKeepsTheGloss(t *testing.T) {
 			wantMember(t, resp, "synonym", "")
 			wantMember(t, resp, "chinese", `"in many countries"`)
 			wantMember(t, resp, "why", `"it is a compound"`)
+			wantMember(t, resp, "sense", "1")
 			if len(got.chat.Calls) != 1 {
 				t.Errorf("chat calls = %d, want 1 (no retry)", len(got.chat.Calls))
 			}
