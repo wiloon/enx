@@ -91,6 +91,7 @@ import {
   cardId,
   panelCardKey,
   patchCard,
+  patchContext,
   patchSentence,
   supersedeSessionRows,
   wordCardKey,
@@ -101,7 +102,14 @@ import {
 } from '@/lib/panelHistory'
 import { assumedLanguage } from '@/lib/assumedLanguageQuery'
 import { dictionaryDefinition } from '@/lib/dictionaryDefinition'
-import { cardSenses, foldSenses, type CardSense } from '@/lib/cardSenses'
+import {
+  cardSenses,
+  foldSenses,
+  requestSenses,
+  sameSenses,
+  type CardSense,
+  type RequestSenses,
+} from '@/lib/cardSenses'
 import {
   BackgroundResponse,
   ContentMessage,
@@ -383,11 +391,14 @@ function contextErrorDisplay(
 // example, or a whole line of the Chinese definition.
 function SenseItem({
   sense,
+  marked,
   english,
   onTextMouseUp,
   onExampleMouseUp,
 }: {
   sense: CardSense
+  // The sense the model picked for the sentence (ADR-103 Decision 2).
+  marked: boolean
   english: boolean
   // A word clicked in the sense or its example (ADR-103).
   onTextMouseUp?: (e: ReactMouseEvent<HTMLElement>) => void
@@ -396,8 +407,16 @@ function SenseItem({
   return (
     <li
       data-testid="sidepanel-sense"
-      className={`text-sm wrap-break-word ${english ? 'text-foreground' : 'text-muted-foreground'}`}
+      className={`text-sm wrap-break-word ${english ? 'text-foreground' : 'text-muted-foreground'} ${marked ? 'border-l-2 border-brand pl-1.5' : ''}`}
     >
+      {marked && (
+        <span
+          data-testid="sidepanel-sense-marker"
+          className="mr-1.5 rounded-sm bg-brand px-1 py-0.5 text-[10px] font-medium text-brand-foreground"
+        >
+          this fits
+        </span>
+      )}
       {english && (
         <>
           <span className="rounded-sm bg-brand-muted px-1 py-0.5 text-[10px] font-medium text-brand">
@@ -471,7 +490,14 @@ function WordCard({
         .join(' · ')
     : formatPhonetic(card.pronunciation)
   const senses = card.dictionaryStatus === 'none' ? [] : cardSenses(card)
-  const { shown, folded } = foldSenses(senses)
+  // The model's pick, while the card still lists what it was asked about.
+  const picked =
+    card.contextStatus === 'loaded' &&
+    card.contextSense &&
+    sameSenses(card.contextSense.senses, requestSenses(card).dictionarySenses)
+      ? card.contextSense.pick
+      : undefined
+  const { shown, folded } = foldSenses(senses, picked)
   const listedSenses = expanded ? [...shown, ...folded] : shown
   const lemmaNote = english ? card.lemmaNote : undefined
   const hasSpeaker = cardHasSpeaker(card)
@@ -711,6 +737,7 @@ function WordCard({
                     <SenseItem
                       key={sense.number}
                       sense={sense}
+                      marked={sense.number === picked}
                       english={english}
                       onTextMouseUp={english ? lookup : definitionLookup}
                       onExampleMouseUp={lookup}
@@ -1305,11 +1332,22 @@ function SidePanelContent() {
       word: string,
       sentence: string,
       card: CardRequest,
-      dictionaryDefinition?: string
+      dictionaryDefinition?: string,
+      senses?: Partial<RequestSenses>
     ) => {
-      const patch = (fields: Partial<WordCardData>) =>
+      // The list this request carries, kept to check the model's pick
+      // against the card as the reply is written.
+      const sent = senses?.dictionarySenses ?? []
+      const patch = (fields: Partial<WordCardData>, sense?: number) =>
         void patchEntries(prev =>
-          patchCard(prev, card.sentenceId, card.key, fields, card.token)
+          patchContext(
+            prev,
+            card.sentenceId,
+            card.key,
+            card.token,
+            fields,
+            sent.length > 0 ? { sent, sense } : undefined
+          )
         )
       const current = accountFence.capture()
       sendMessageToBackground<BackgroundResponse>({
@@ -1317,25 +1355,32 @@ function SidePanelContent() {
         word,
         sentence,
         dictionaryDefinition,
+        ...(sent.length > 0 && {
+          dictionarySenses: sent,
+          ...(senses?.lemmaNote && { lemmaNote: senses.lemmaNote }),
+        }),
       } satisfies ContentMessage)
         .then(checkAccountFreshness)
         .then(delivered => {
           const response = current(delivered)
           const resolved = response.success && response.chinese
-          patch({
-            contextChinese: resolved ? response.chinese : undefined,
-            contextWhy: resolved ? response.why || undefined : undefined,
-            contextLanguage: asExplanationLanguage(
-              response.explanationLanguage
-            ),
-            contextError: resolved
-              ? undefined
-              : response.error || 'Translation failed',
-            contextErrorHttpStatus: resolved ? undefined : response.status,
-            contextSessionExpired: isSignedOutFailure(response),
-            contextSessionUnverified: isUnverifiedFailure(response),
-            contextStatus: resolved ? 'loaded' : 'error',
-          })
+          patch(
+            {
+              contextChinese: resolved ? response.chinese : undefined,
+              contextWhy: resolved ? response.why || undefined : undefined,
+              contextLanguage: asExplanationLanguage(
+                response.explanationLanguage
+              ),
+              contextError: resolved
+                ? undefined
+                : response.error || 'Translation failed',
+              contextErrorHttpStatus: resolved ? undefined : response.status,
+              contextSessionExpired: isSignedOutFailure(response),
+              contextSessionUnverified: isUnverifiedFailure(response),
+              contextStatus: resolved ? 'loaded' : 'error',
+            },
+            resolved ? response.sense : undefined
+          )
         })
         .catch(() => {
           patch({
@@ -1389,7 +1434,11 @@ function SidePanelContent() {
       word: string,
       card: CardRequest,
       counts: boolean
-    ): Promise<{ current: boolean; definition?: string }> => {
+    ): Promise<{
+      current: boolean
+      definition?: string
+      senses?: RequestSenses
+    }> => {
       const patch = (fields: Partial<WordCardData>) =>
         void patchEntries(prev =>
           patchCard(prev, card.sentenceId, card.key, fields, card.token)
@@ -1417,10 +1466,12 @@ function SidePanelContent() {
             const response = current(delivered)
             // The context call starts once there is a definition (or none),
             // without waiting for the count POST.
-            let shown!: (definition?: string) => void
-            const definitionShown = new Promise<string | undefined>(resolve => {
-              shown = resolve
-            })
+            let shown!: (ecp?: WordData) => void
+            const definitionShown = new Promise<WordData | undefined>(
+              resolve => {
+                shown = resolve
+              }
+            )
             const lookup = runDictionaryLookup(
               word,
               { counts, state: wordStatesRef.current[wordKey(word)] },
@@ -1474,7 +1525,7 @@ function SidePanelContent() {
                   )
                   if (!counts && ecp.LoadCount !== undefined)
                     recordWordLookup(word, ecp)
-                  shown(dictionaryDefinition(cardDefinition(ecp)))
+                  shown(ecp)
                 },
                 onCounted: ecp => recordWordLookup(word, ecp),
                 onFailure: response => {
@@ -1484,13 +1535,16 @@ function SidePanelContent() {
                 onRecordFailure: showFailure,
               }
             )
-            const definition = await Promise.race([
+            const data = await Promise.race([
               definitionShown,
-              lookup.then(
-                data => data && dictionaryDefinition(cardDefinition(data))
-              ),
+              lookup.then(found => found ?? undefined),
             ])
-            return { current: true, definition }
+            const fields = data && cardDefinition(data)
+            return {
+              current: true,
+              definition: fields && dictionaryDefinition(fields),
+              senses: fields && requestSenses(fields),
+            }
           })
         )
         .catch(() =>
@@ -1525,23 +1579,31 @@ function SidePanelContent() {
   // for a card that lost it while the dictionary half was in flight.
   const fetchWordContext = useCallback(
     (word: string, sentence: string, card: CardRequest, counts: boolean) => {
-      fetchDictionary(word, card, counts).then(({ current, definition }) => {
-        if (current) {
-          // The context request re-records the card's startedAt as it is
-          // sent (the 120 s runs from this request, not the dictionary one).
-          void history.whenVisible(card, async () => {
-            if (tabId === undefined) return
-            const committed = await store.markContextSent(
-              tabId,
-              card.sentenceId,
-              card.key,
-              card.token
-            )
-            if (committed)
-              fetchContextTranslation(word, sentence, card, definition)
-          })
+      fetchDictionary(word, card, counts).then(
+        ({ current, definition, senses }) => {
+          if (current) {
+            // The context request re-records the card's startedAt as it is
+            // sent (the 120 s runs from this request, not the dictionary one).
+            void history.whenVisible(card, async () => {
+              if (tabId === undefined) return
+              const committed = await store.markContextSent(
+                tabId,
+                card.sentenceId,
+                card.key,
+                card.token
+              )
+              if (committed)
+                fetchContextTranslation(
+                  word,
+                  sentence,
+                  card,
+                  definition,
+                  senses
+                )
+            })
+          }
         }
-      })
+      )
     },
     [fetchDictionary, fetchContextTranslation, history, store, tabId]
   )
@@ -1630,7 +1692,8 @@ function SidePanelContent() {
                       request.word,
                       request.sentence,
                       request,
-                      request.dictionaryDefinition
+                      request.dictionaryDefinition,
+                      request
                     )
                   },
                   state => {
@@ -1649,6 +1712,10 @@ function SidePanelContent() {
         sentenceWords: combined.words.map(w => ({
           word: w.word,
           dictionaryDefinition: w.dictionaryDefinition,
+          ...(w.dictionarySenses.length > 0 && {
+            dictionarySenses: w.dictionarySenses,
+            ...(w.lemmaNote && { lemmaNote: w.lemmaNote }),
+          }),
         })),
       } satisfies ContentMessage)
         .then(checkAccountFreshness)
@@ -1712,7 +1779,8 @@ function SidePanelContent() {
               key: req.key,
               token: req.token,
             },
-            req.dictionaryDefinition
+            req.dictionaryDefinition,
+            req
           )
         }
       }

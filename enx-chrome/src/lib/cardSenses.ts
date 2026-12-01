@@ -3,7 +3,7 @@
 // mode; each line of the Chinese definition is one in zh-Hans mode.
 
 import { MAX_PANEL_SENSES } from './englishSenses'
-import type { WordCardData } from './panelHistory'
+import type { ContextSense, WordCardData } from './panelHistory'
 
 const MAX_SHOWN_SENSES = 2
 const CHINESE_PART_OF_SPEECH = /^[a-z]+\./i
@@ -55,15 +55,69 @@ export const cardSenses = (card: DictionaryFields): CardSense[] => {
 }
 
 // Shown: the first sense of each part of speech, up to two; a single part of
-// speech fills the second place with its next sense. The rest is folded.
+// speech fills the second place with its next sense. The rest is folded. A
+// folded `pick` (1-based) takes the second place; the displaced sense goes
+// back into the fold in source order.
 export const foldSenses = (
-  senses: readonly CardSense[]
+  senses: readonly CardSense[],
+  pick?: number
 ): { shown: CardSense[]; folded: CardSense[] } => {
   const firstOfEach = senses.filter(
     (sense, i) => senses.findIndex(s => s.pos === sense.pos) === i
   )
-  const shown = (
+  let shown = (
     firstOfEach.length < MAX_SHOWN_SENSES ? senses : firstOfEach
   ).slice(0, MAX_SHOWN_SENSES)
+  const picked = senses.find(sense => sense.number === pick)
+  if (picked && !shown.includes(picked) && shown.length === MAX_SHOWN_SENSES) {
+    shown = [shown[0], picked]
+  }
   return { shown, folded: senses.filter(sense => !shown.includes(sense)) }
+}
+
+export type RequestSenses = {
+  // The exact list the model numbers from 1: part of speech and gloss in
+  // English mode, the whole line in zh-Hans mode. Empty when there is none.
+  dictionarySenses: string[]
+  // Unnumbered context for the list; English only.
+  lemmaNote?: string
+}
+
+type RequestFields = DictionaryFields & Pick<WordCardData, 'lemmaNote'>
+
+export const requestSenses = (card: RequestFields): RequestSenses => {
+  const english = card.explanationLanguage === 'en'
+  const dictionarySenses = cardSenses(card).map(sense =>
+    english ? `${sense.pos}: ${sense.text}` : sense.text
+  )
+  return {
+    dictionarySenses,
+    ...(english && dictionarySenses.length > 0 && card.lemmaNote
+      ? { lemmaNote: card.lemmaNote }
+      : {}),
+  }
+}
+
+export const sameSenses = (
+  a: readonly string[],
+  b: readonly string[]
+): boolean => a.length === b.length && a.every((entry, i) => entry === b[i])
+
+// What a reply's pick becomes on the card: kept with the list it was made
+// against, and only if the card still lists exactly that.
+export const contextPick = (
+  card: RequestFields,
+  sent: readonly string[],
+  sense: number | undefined
+): ContextSense | undefined => {
+  if (
+    sense === undefined ||
+    !Number.isInteger(sense) ||
+    sense < 1 ||
+    sense > sent.length
+  )
+    return undefined
+  return sameSenses(requestSenses(card).dictionarySenses, sent)
+    ? { pick: sense, senses: [...sent] }
+    : undefined
 }

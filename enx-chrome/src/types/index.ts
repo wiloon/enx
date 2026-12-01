@@ -132,9 +132,13 @@ export interface ContentMessage {
   // so the model can explain a divergence instead of guessing blind. Empty
   // when the word has no dictionary entry or the lookup failed.
   dictionaryDefinition?: string
+  // Set on 'translateWordInContext' with the card's capped, filtered sense
+  // list (ADR-103 Decision 2), and the unnumbered note that goes with it.
+  dictionarySenses?: string[]
+  lemmaNote?: string
   // Set on 'translateSentenceWithWords' (ADR-023 Decision 9): the word cards a
   // sentence absorbed, each with its dictionary meaning ('' when none).
-  sentenceWords?: { word: string; dictionaryDefinition: string }[]
+  sentenceWords?: SentenceWordRequest[]
   // Set on 'reportReadingProgress' (ADR-028): one reading session's increment
   // to today's counters. Always a delta, never an absolute -- the content
   // script owns the watermark and reports only what it has not reported yet.
@@ -169,10 +173,19 @@ export interface ReadingStatsDelta {
   articlesRead?: number
 }
 
+export interface SentenceWordRequest {
+  word: string
+  dictionaryDefinition: string
+  dictionarySenses?: string[]
+  lemmaNote?: string
+}
+
 export interface SentenceWordGloss {
   word: string
   chinese: string
   why: string
+  // 1-based pick from the word's sent list (ADR-103 Decision 2).
+  sense?: number
 }
 
 export interface BackgroundResponse {
@@ -241,6 +254,9 @@ export interface BackgroundResponse {
   // definition was given, or the model judged the contextual meaning
   // unsurprising.
   why?: string
+  // Set by the 'translateWordInContext' handler: the model's 1-based pick
+  // from the sent dictionarySenses, when it directly matches the sentence.
+  sense?: number
 }
 
 // What a tab's Side Panel should show, stored in chrome.storage.session under

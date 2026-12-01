@@ -12,9 +12,12 @@ import {
   PANEL_TIMEOUT_ERROR_MESSAGE,
   findCard,
   findSentence,
+  patchCard,
+  patchContext,
   patchSentence,
   sentenceCardId,
   topLevelPhraseCardKey,
+  wordCardId,
   type PanelEntry,
 } from '@/lib/panelHistory'
 import { createFakePanelHistoryDeps } from '@/test/fakePanelHistoryDeps'
@@ -765,6 +768,7 @@ describe('panelHistoryStore (ADR-090)', () => {
           word: 'are',
           token: expect.any(Number),
           dictionaryDefinition: 'are-dict',
+          dictionarySenses: ['are-dict'],
         },
       ])
       expect(findSentence(again.state.entries, SENTENCE_ID)).toMatchObject({
@@ -946,6 +950,7 @@ describe('panelHistoryStore (ADR-090)', () => {
             key: 'cats',
             token: catsRequest.token,
             dictionaryDefinition: 'cats-dict',
+            dictionarySenses: ['cats-dict'],
           },
         ])
       })
@@ -1113,6 +1118,223 @@ describe('panelHistoryStore (ADR-090)', () => {
           expect(result.deferred).toEqual([])
         }
       )
+    })
+  })
+
+  describe('the in-context sense pick (ADR-103 Decision 2)', () => {
+    const thanEcp = (...senses: [pos: string, gloss: string][]) =>
+      ({
+        English: 'than',
+        Chinese: '',
+        ExplanationLanguage: 'en',
+        Senses: senses.map(([pos, gloss]) => ({ pos, gloss })),
+      }) as never
+    const THAN = wordCardId('than', 'en')
+    const FIRST = thanEcp(['conj', 'a.'], ['prep', 'b.'], ['adv', 'c.'])
+    const LIST = ['conj: a.', 'prep: b.', 'adv: c.']
+    const REORDERED = thanEcp(['conj', 'a.'], ['adv', 'c.'], ['prep', 'b.'])
+    const reply = (sent: string[], sense?: number) => ({
+      sent,
+      sense,
+    })
+
+    const look = (
+      store: ReturnType<typeof createPanelHistoryStore>,
+      ecp: never
+    ) =>
+      store.claimPageWordEvent(7, {
+        eventId: `lookup-${Math.random()}`,
+        word: 'than',
+        ecp,
+      })
+
+    // A top-level card with a context request in flight under `token`.
+    const pending = async (token = 40) => {
+      const store = createPanelHistoryStore(
+        createFakePanelHistoryDeps({ now: () => 1_000 })
+      )
+      await look(store, FIRST)
+      await store.patchEntries(7, entries =>
+        patchCard(entries, undefined, THAN, {
+          token,
+          contextStatus: 'loading',
+        })
+      )
+      return store
+    }
+    const deliver = (
+      store: ReturnType<typeof createPanelHistoryStore>,
+      token: number,
+      sent: string[],
+      sense?: number
+    ) =>
+      store.patchEntries(7, entries =>
+        patchContext(
+          entries,
+          undefined,
+          'than',
+          token,
+          { contextStatus: 'loaded', contextChinese: '比', contextWhy: 'why' },
+          reply(sent, sense)
+        )
+      )
+    const card = async (store: ReturnType<typeof createPanelHistoryStore>) =>
+      findCard((await store.read(7)).entries, undefined, THAN)!
+
+    it('stores the pick with the list it was made against', async () => {
+      const store = await pending()
+      await deliver(store, 40, LIST, 2)
+      expect(await card(store)).toMatchObject({
+        contextChinese: '比',
+        contextSense: { pick: 2, senses: LIST },
+      })
+    })
+
+    it('writes the gloss and why without a pick when a refresh changed the list, including a reorder', async () => {
+      const store = await pending()
+      await look(store, REORDERED)
+      await deliver(store, 40, LIST, 2)
+      const stored = await card(store)
+      expect(stored).toMatchObject({
+        contextStatus: 'loaded',
+        contextChinese: '比',
+        contextWhy: 'why',
+      })
+      expect(stored.contextSense).toBeUndefined()
+    })
+
+    it('stores the pick when the refresh left the list identical', async () => {
+      const store = await pending()
+      await look(store, FIRST)
+      await deliver(store, 40, LIST, 3)
+      expect((await card(store)).contextSense).toEqual({
+        pick: 3,
+        senses: LIST,
+      })
+    })
+
+    it('writes nothing for a stale token', async () => {
+      const store = await pending()
+      await deliver(store, 39, LIST, 2)
+      expect((await card(store)).contextStatus).toBe('loading')
+      expect((await card(store)).contextSense).toBeUndefined()
+    })
+
+    it('keeps a stored pick across a refresh with an identical list and clears it for a changed one', async () => {
+      const store = await pending()
+      await deliver(store, 40, LIST, 2)
+
+      await look(store, FIRST)
+      expect((await card(store)).contextSense).toEqual({
+        pick: 2,
+        senses: LIST,
+      })
+
+      await look(store, REORDERED)
+      expect((await card(store)).contextSense).toBeUndefined()
+      expect((await card(store)).contextChinese).toBe('比')
+    })
+
+    it('a failed or restarted context carries no pick', async () => {
+      const store = await pending()
+      await deliver(store, 40, LIST, 2)
+      await store.patchEntries(7, entries =>
+        patchContext(entries, undefined, 'than', 40, {
+          contextStatus: 'error',
+          contextChinese: undefined,
+        })
+      )
+      expect((await card(store)).contextSense).toBeUndefined()
+    })
+
+    describe('through the combined request', () => {
+      const setup = async () => {
+        const store = createPanelHistoryStore(
+          createFakePanelHistoryDeps({ now: () => 1_000 })
+        )
+        await look(store, FIRST)
+        const claimed = await store.claimSentenceEvent(
+          7,
+          { eventId: 's1', sentence: 'Better late than never.', word: '' },
+          async () => 'en'
+        )
+        const combined = claimed.plan.find(
+          p => p.type === 'translateSentenceWithWords'
+        ) as Extract<PlannedRequest, { type: 'translateSentenceWithWords' }>
+        return { store, combined }
+      }
+      const SID = sentenceCardId('Better late than never.')
+
+      it('sends each absorbed word its exact list, and applies a valid pick', async () => {
+        const { store, combined } = await setup()
+        expect(combined.words[0]).toMatchObject({
+          key: 'than',
+          dictionarySenses: LIST,
+        })
+        const result = await store.applySentenceWithWords(7, combined, {
+          success: true,
+          chinese: '宁迟勿无',
+          words: [{ word: 'than', chinese: '比', why: '', sense: 3 }],
+        })
+        expect(findCard(result.state.entries, SID, THAN)).toMatchObject({
+          contextChinese: '比',
+          contextSense: { pick: 3, senses: LIST },
+        })
+      })
+
+      it('hands the fallback its own list, and the fallback reply is checked against it', async () => {
+        const { store, combined } = await setup()
+        const result = await store.applySentenceWithWords(7, combined, {
+          success: true,
+          chinese: '宁迟勿无',
+          words: [{ word: 'than', chinese: '', why: '', sense: 2 }],
+        })
+        expect(result.plan).toEqual([
+          expect.objectContaining({
+            type: 'fetchContextTranslation',
+            key: 'than',
+            dictionarySenses: LIST,
+          }),
+        ])
+        const request = result.plan[0] as {
+          token: number
+          dictionarySenses: string[]
+        }
+        await store.patchEntries(7, entries =>
+          patchContext(
+            entries,
+            SID,
+            'than',
+            request.token,
+            { contextStatus: 'loaded', contextChinese: '比' },
+            reply(request.dictionarySenses, 2)
+          )
+        )
+        expect(
+          findCard((await store.read(7)).entries, SID, THAN)?.contextSense
+        ).toEqual({ pick: 2, senses: LIST })
+      })
+
+      it('stores the gloss without a pick when the list changed meanwhile', async () => {
+        const { store, combined } = await setup()
+        await store.patchEntries(7, entries =>
+          patchCard(
+            entries,
+            SID,
+            'than',
+            { senses: [{ pos: 'conj', gloss: 'other.' }] },
+            combined.words[0].token
+          )
+        )
+        const result = await store.applySentenceWithWords(7, combined, {
+          success: true,
+          chinese: '宁迟勿无',
+          words: [{ word: 'than', chinese: '比', why: 'w', sense: 1 }],
+        })
+        const stored = findCard(result.state.entries, SID, THAN)!
+        expect(stored.contextChinese).toBe('比')
+        expect(stored.contextSense).toBeUndefined()
+      })
     })
   })
 })

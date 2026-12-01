@@ -56,6 +56,7 @@ import {
   LatestPageWordLookup,
   PendingSentenceContext,
   SentenceWordGloss,
+  SentenceWordRequest,
   WordData,
 } from '@/types'
 import {
@@ -1441,7 +1442,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return await handleTranslateWordInContext(
             request.sentence || '',
             request.word || '',
-            request.dictionaryDefinition || ''
+            request.dictionaryDefinition || '',
+            request.dictionarySenses,
+            request.lemmaNote
           )
 
         case 'translateSentenceWithWords':
@@ -2042,6 +2045,13 @@ const answeredIn = (data: { explanationLanguage?: unknown }) => ({
 const spanPairsIn = (data: { pairs?: unknown }) =>
   data.pairs === undefined ? {} : { pairs: asSpanPairs(data.pairs) }
 
+// The sense list rides with a word only when there is one (ADR-103 Decision
+// 2); the server falls back to the definition text otherwise.
+const senseFields = (senses?: string[], lemmaNote?: string) =>
+  senses && senses.length > 0
+    ? { dictionarySenses: senses, ...(lemmaNote && { lemmaNote }) }
+    : {}
+
 // Handle whole-sentence AI translation for the Side Panel (spec §3.5/§3.7).
 const handleTranslateSentence = async (sentence: string) => {
   if (!sentence || sentence.trim() === '') {
@@ -2075,7 +2085,7 @@ const handleTranslateSentence = async (sentence: string) => {
 // `chinese`: SidePanel.tsx sends that one a standalone translateWordInContext.
 const handleTranslateSentenceWithWords = async (
   sentence: string,
-  words: { word: string; dictionaryDefinition: string }[]
+  words: SentenceWordRequest[]
 ) => {
   const requested = words.filter(w => w.word && w.word.trim() !== '')
   if (!sentence || sentence.trim() === '' || requested.length === 0) {
@@ -2089,6 +2099,7 @@ const handleTranslateSentenceWithWords = async (
       words: requested.map(w => ({
         word: w.word.trim(),
         dictionaryDefinition: w.dictionaryDefinition || '',
+        ...senseFields(w.dictionarySenses, w.lemmaNote),
       })),
     }),
   })
@@ -2124,7 +2135,9 @@ const handleTranslateSentenceWithWords = async (
 const handleTranslateWordInContext = async (
   sentence: string,
   word: string,
-  dictionaryDefinition: string
+  dictionaryDefinition: string,
+  dictionarySenses?: string[],
+  lemmaNote?: string
 ) => {
   if (!sentence || sentence.trim() === '' || !word || word.trim() === '') {
     return { success: false, error: 'sentence and word are required' }
@@ -2136,6 +2149,7 @@ const handleTranslateWordInContext = async (
       sentence: sentence.trim(),
       word: word.trim(),
       dictionaryDefinition,
+      ...senseFields(dictionarySenses, lemmaNote),
     }),
   })
 
@@ -2144,6 +2158,9 @@ const handleTranslateWordInContext = async (
       success: true,
       chinese: response.data.chinese as string,
       why: (response.data.why as string) || '',
+      ...(typeof response.data.sense === 'number' && {
+        sense: response.data.sense,
+      }),
       ...answeredIn(response.data),
     }
   }

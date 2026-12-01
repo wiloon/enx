@@ -431,7 +431,14 @@ describe('the dictionary definition sent with an AI request', () => {
     )
     expect(
       sentTypes('translateSentenceWithWords')[0][0].sentenceWords
-    ).toEqual([{ word: 'cats', dictionaryDefinition: text('cats') }])
+    ).toEqual([
+      {
+        word: 'cats',
+        dictionaryDefinition: text('cats'),
+        dictionarySenses: ['adj: first cats.', 'noun: second cats.'],
+        lemmaNote: 'form of cats',
+      },
+    ])
     await waitFor(() => expect(definitions()).toEqual([text('cats')]))
   })
 
