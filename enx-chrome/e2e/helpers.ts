@@ -378,9 +378,6 @@ export async function mockBackendFetch(
       LemmaNote: string
       PronunciationUS: string
       PronunciationUK: string
-      // An English-mode entry (ADR-098).
-      ExplanationLanguage: 'en'
-      Senses: { pos: string; gloss: string }[]
     }>
     /**
      * The GET /api/me/review-words answer, as [english, queryCount] pairs
