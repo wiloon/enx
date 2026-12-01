@@ -3,6 +3,7 @@
 import type { ArticleChoiceReport } from '@/lib/articleChoiceShare'
 import type { FeedbackSubmission } from '@/lib/feedback'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
+import type { SpanPair } from '@/lib/spanPairs'
 
 export type Sense = {
   pos: string
@@ -227,6 +228,9 @@ export interface BackgroundResponse {
   panelOpened?: boolean
   // Set by the 'translateSentence' handler on success.
   chinese?: string
+  // Set by both sentence handlers when the reply carries span pairs (ADR-103
+  // Decision 5): the account has `sentenceSpanPairs` on.
+  pairs?: SpanPair[]
   // Set by the 'translateSentenceWithWords' handler on success: one gloss per
   // requested word, in request order. An empty `chinese` means the model gave
   // none and that word needs an individual translateWordInContext call.

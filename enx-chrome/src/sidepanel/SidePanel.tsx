@@ -31,6 +31,14 @@ import {
   type CharSpan,
   type SentenceHighlightSpans,
 } from '@/lib/wordHighlight'
+import {
+  asSpanPairs,
+  pairAtPoint,
+  resolveSpanPairs,
+  samePair,
+  type ResolvedSpanPair,
+  type SpanSide,
+} from '@/lib/spanPairs'
 import { sendMessageToBackground } from '@/services/api'
 import {
   PanelHistorySession,
@@ -137,39 +145,85 @@ function UpgradeLink({ className }: { className?: string }) {
 // The anchor wash is brand, not the page's yellow sentence wash: each colour
 // has one job (ADR-054).
 const ANCHOR_HIGHLIGHT_NAME = 'enx-sp-anchor'
+// The counterpart of the hovered side of a span pair (ADR-103 Decision 5).
+const PAIR_HIGHLIGHT_NAME = 'enx-sp-pair'
 
 const sidePanelHighlightStyles = document.createElement('style')
 sidePanelHighlightStyles.setAttribute('data-enx-highlight-styles', 'true')
 sidePanelHighlightStyles.textContent =
   reviewBucketHighlightCss() +
   `\n::highlight(${ANCHOR_HIGHLIGHT_NAME}) {` +
-  ` background-color: color-mix(in oklab, var(--color-brand) 25%, transparent); }`
+  ` background-color: color-mix(in oklab, var(--color-brand) 25%, transparent); }` +
+  `\n::highlight(${PAIR_HIGHLIGHT_NAME}) {` +
+  ` background-color: var(--color-span-pair); }`
 if (!document.head.querySelector('style[data-enx-highlight-styles]')) {
   document.head.appendChild(sidePanelHighlightStyles)
 }
 
-// Replaces every sentence-original highlight in the panel with Ranges built
-// from `sentences` (each one's text node plus the spans to mark in it).
+// A span pair of a sentence card, and the side the pointer is on.
+type HoveredPair = {
+  sentenceId: string
+  side: SpanSide
+  pair: ResolvedSpanPair
+}
+
+// The pointer moved over one side of a sentence card, or left it (null).
+type PairPointer = (
+  sentenceId: string,
+  side: SpanSide,
+  at: { x: number; y: number } | null
+) => void
+
+const pairPointerProps = (
+  onPairPointer: PairPointer,
+  sentenceId: string,
+  side: SpanSide
+) => ({
+  onPointerMove: (e: { clientX: number; clientY: number }) =>
+    onPairPointer(sentenceId, side, { x: e.clientX, y: e.clientY }),
+  onPointerLeave: () => onPairPointer(sentenceId, side, null),
+})
+
+// The one text node of the sentence card paragraph showing `side` of a pair.
+const cardText = (
+  list: HTMLElement | null,
+  sentenceId: string,
+  side: SpanSide
+): Text | null => {
+  const attribute =
+    side === 'original' ? 'data-entry-id' : 'data-translation-id'
+  const node = list?.querySelector(
+    `[${attribute}="${CSS.escape(sentenceId)}"]`
+  )?.firstChild
+  return node instanceof Text ? node : null
+}
+
+const toRange = (node: Text, { start, end }: CharSpan): Range => {
+  const range = node.ownerDocument.createRange()
+  range.setStart(node, start)
+  range.setEnd(node, end)
+  return range
+}
+
+// Replaces every sentence-card highlight in the panel with Ranges built from
+// `sentences` (each one's text node plus the spans to mark in it) and from
+// the counterpart of the hovered span pair.
 // Rebuilt in full after each render: React may have swapped the text nodes,
 // which leaves any earlier Range pointing at a detached node.
 const applySentenceHighlights = (
-  sentences: { node: Text; spans: SentenceHighlightSpans }[]
+  sentences: { node: Text; spans: SentenceHighlightSpans }[],
+  counterpart: { node: Text; span: CharSpan } | null
 ) => {
   for (const name of [...CSS.highlights.keys()]) {
     if (
       name === ANCHOR_HIGHLIGHT_NAME ||
+      name === PAIR_HIGHLIGHT_NAME ||
       name.startsWith(HIGHLIGHT_NAME_PREFIX)
     ) {
       CSS.highlights.delete(name)
     }
   }
 
-  const toRange = (node: Text, { start, end }: CharSpan) => {
-    const range = document.createRange()
-    range.setStart(node, start)
-    range.setEnd(node, end)
-    return range
-  }
   const anchor: Range[] = []
   const buckets = new Map<number, Range[]>()
   for (const { node, spans } of sentences) {
@@ -189,6 +243,12 @@ const applySentenceHighlights = (
       `${HIGHLIGHT_NAME_PREFIX}${bucket}`,
       new Highlight(...ranges)
     )
+  }
+  if (counterpart) {
+    const highlight = new Highlight(toRange(counterpart.node, counterpart.span))
+    // Painted under the anchor wash, so that stays visible where they meet.
+    highlight.priority = -1
+    CSS.highlights.set(PAIR_HIGHLIGHT_NAME, highlight)
   }
 }
 
@@ -581,9 +641,7 @@ function WordCard({
               </span>
               <span
                 className="font-medium"
-                onMouseUp={
-                  card.contextLanguage === 'en' ? lookup : undefined
-                }
+                onMouseUp={card.contextLanguage === 'en' ? lookup : undefined}
               >
                 {card.contextChinese}
               </span>
@@ -696,9 +754,11 @@ function SentenceBlock({
   onRetryContext,
   onRetryDictionary,
   onRetrySentence,
+  onPairPointer,
   flashKey,
 }: {
   entry: SentenceEntry
+  onPairPointer: PairPointer
   // panelCardKey of every expanded card.
   expandedWords: Set<string>
   onToggleExpand: (cardKey: string) => void
@@ -803,6 +863,7 @@ function SentenceBlock({
           data-testid="sidepanel-sentence"
           data-entry-id={entry.id}
           onMouseUp={handleSentenceSelection}
+          {...pairPointerProps(onPairPointer, entry.id, 'original')}
         >
           {entry.sentence}
         </p>
@@ -868,6 +929,8 @@ function SentenceBlock({
           <p
             className="text-foreground"
             data-testid="sidepanel-chinese"
+            data-translation-id={entry.id}
+            {...pairPointerProps(onPairPointer, entry.id, 'translation')}
             onMouseUp={
               entry.chineseLanguage === 'en'
                 ? lookupOnMouseUp((word, context) =>
@@ -1489,6 +1552,7 @@ function SidePanelContent() {
               chineseLanguage: asExplanationLanguage(
                 response.explanationLanguage
               ),
+              pairs: asSpanPairs(response.pairs),
               status: 'loaded',
               sessionExpired: false,
               sessionUnverified: false,
@@ -1581,6 +1645,7 @@ function SidePanelContent() {
                   success: true,
                   chinese: response.chinese,
                   words: response.words ?? [],
+                  pairs: asSpanPairs(response.pairs),
                   explanationLanguage: asExplanationLanguage(
                     response.explanationLanguage
                   ),
@@ -1718,11 +1783,57 @@ function SidePanelContent() {
     [runAction, store]
   )
 
-  // Re-mark every sentence original after each render (ADR-053): the
-  // anchor word and the review-stage underlines are Highlight API Ranges,
-  // so they're rebuilt from `entries` against whatever text nodes React
-  // just committed.
+  // Where each loaded card's span pairs sit in its two texts. A card being
+  // retried is not loaded, so its pair marks are hidden.
+  const spanPairs = useMemo(
+    () =>
+      new Map(
+        entries.flatMap(entry =>
+          entry.kind === 'sentence' && entry.status === 'loaded'
+            ? [
+                [
+                  entry.id,
+                  resolveSpanPairs(
+                    entry.sentence,
+                    entry.chinese,
+                    asSpanPairs(entry.pairs)
+                  ),
+                ] as const,
+              ]
+            : []
+        )
+      ),
+    [entries]
+  )
+  const [hoveredPair, setHoveredPair] = useState<HoveredPair | null>(null)
+
+  // Re-mark every sentence card after each render (ADR-053): the anchor
+  // word, the review-stage underlines and the hovered pair's counterpart are
+  // Highlight API Ranges, so they're rebuilt from `entries` against whatever
+  // text nodes React just committed.
   const listRef = useRef<HTMLDivElement>(null)
+  const handlePairPointer = useCallback<PairPointer>(
+    (sentenceId, side, at) => {
+      const node = at && cardText(listRef.current, sentenceId, side)
+      const pair =
+        node &&
+        pairAtPoint(side, spanPairs.get(sentenceId) ?? [], at, span => {
+          const range = toRange(node, span)
+          // jsdom has no layout, so its ranges have no boxes.
+          return Array.from(range.getClientRects?.() ?? [])
+        })
+      setHoveredPair(previous => {
+        if (!pair) return null
+        // Same object while the pointer stays on the pair: no re-render.
+        return previous?.sentenceId === sentenceId &&
+          previous.side === side &&
+          samePair(previous.pair, pair)
+          ? previous
+          : { sentenceId, side, pair }
+      })
+    },
+    [spanPairs]
+  )
   useLayoutEffect(() => {
     const sentences: { node: Text; spans: SentenceHighlightSpans }[] = []
     for (const entry of entries) {
@@ -1742,8 +1853,18 @@ function SidePanelContent() {
         ),
       })
     }
-    applySentenceHighlights(sentences)
-  }, [entries, wordStates, underlinesOn])
+    // Only a pair the card still has: its texts may have been replaced.
+    let counterpart: { node: Text; span: CharSpan } | null = null
+    if (hoveredPair) {
+      const { sentenceId, side, pair } = hoveredPair
+      const other = side === 'original' ? 'translation' : 'original'
+      const node = cardText(listRef.current, sentenceId, other)
+      if (node && spanPairs.get(sentenceId)?.some(p => samePair(p, pair))) {
+        counterpart = { node, span: pair[other] }
+      }
+    }
+    applySentenceHighlights(sentences, counterpart)
+  }, [entries, wordStates, underlinesOn, spanPairs, hoveredPair])
 
   // The guided hint only makes sense when the panel has shown nothing at
   // all yet.
@@ -1826,6 +1947,7 @@ function SidePanelContent() {
               onRetryContext={handleRetryContextTranslation}
               onRetryDictionary={handleRetryDictionary}
               onRetrySentence={handleRetrySentence}
+              onPairPointer={handlePairPointer}
             />
           ) : (
             <WordCard

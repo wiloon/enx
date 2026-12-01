@@ -29,6 +29,7 @@ import {
   type PreferencesData,
 } from '@/lib/serverPreferences'
 import { wordKey } from '@/lib/wordHighlight'
+import { asSpanPairs } from '@/lib/spanPairs'
 import { isLookupQuotaExceeded, LOOKUP_QUOTA_MESSAGE } from '@/lib/rateLimit'
 import { createAccountSession, type Invalidation } from '@/lib/accountSession'
 import { createReadingPositionWriter } from '@/lib/readingPositionWriter'
@@ -2037,6 +2038,10 @@ const answeredIn = (data: { explanationLanguage?: unknown }) => ({
   explanationLanguage: asExplanationLanguage(data.explanationLanguage),
 })
 
+// Both sentence endpoints add `pairs` only with `sentenceSpanPairs` on.
+const spanPairsIn = (data: { pairs?: unknown }) =>
+  data.pairs === undefined ? {} : { pairs: asSpanPairs(data.pairs) }
+
 // Handle whole-sentence AI translation for the Side Panel (spec §3.5/§3.7).
 const handleTranslateSentence = async (sentence: string) => {
   if (!sentence || sentence.trim() === '') {
@@ -2052,6 +2057,7 @@ const handleTranslateSentence = async (sentence: string) => {
     return {
       success: true,
       chinese: response.data.chinese as string,
+      ...spanPairsIn(response.data),
       ...answeredIn(response.data),
     }
   }
@@ -2094,6 +2100,7 @@ const handleTranslateSentenceWithWords = async (
       words: Array.isArray(response.data.words)
         ? (response.data.words as SentenceWordGloss[])
         : [],
+      ...spanPairsIn(response.data),
       ...answeredIn(response.data),
     }
   }
