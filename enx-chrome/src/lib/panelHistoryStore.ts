@@ -29,7 +29,7 @@ import {
   type PanelEntry,
   type WordCardData,
 } from './panelHistory'
-import { contextPick, requestSenses, type RequestSenses } from './cardSenses'
+import { contextPick, requestSenses } from './cardSenses'
 import { dictionaryDefinition } from './dictionaryDefinition'
 import type { ExplanationLanguage } from './assumedExplanationLanguage'
 import type { SpanPair } from './spanPairs'
