@@ -241,23 +241,40 @@ test.describe('Side Panel sentence span pairs (ADR-103)', () => {
         await panel.mouse.move(1, 1)
         await expect.poll(() => pairMarks(panel)).toEqual([])
 
-        // Scroll can move the sentence out from under a stationary pointer
-        // without a pointer event; the mark must clear on the new hit.
-        await hover(panel, SENTENCE, PHRASE)
-        await expect.poll(() => pairMarks(panel)).toEqual(marksCounterpart)
-        const pointerY = (await boxOf(panel, SENTENCE, PHRASE)).y
-        const sentenceBottom = await panel
-          .getByTestId(SENTENCE)
-          .evaluate(el => el.getBoundingClientRect().bottom)
-        await panel.evaluate(dy => {
-          // One short card does not overflow the panel; make the page tall
-          // enough that scrollBy actually moves the text.
+        // Wrap the sentence so scrolling brings "that pay him" under the
+        // stationary pointer while it stays inside the same paragraph.
+        const sentence = await panel.getByTestId(SENTENCE).elementHandle()
+        await sentence.evaluate(el => {
+          el.style.fontFamily = 'monospace'
+          el.style.width = '25ch'
           document.body.style.minHeight = '2000px'
-          window.scrollBy(0, dy)
-        }, sentenceBottom - pointerY + 24)
+        })
+        const unpairedText = 'that pay him'
+        const paired = await boxOf(panel, SENTENCE, PHRASE)
+        const unpaired = await boxOf(panel, SENTENCE, unpairedText)
+        const left = Math.max(paired.left, unpaired.left)
+        const right = Math.min(paired.right, unpaired.right)
+        expect(right).toBeGreaterThan(left)
+        expect(unpaired.y).toBeGreaterThan(paired.y)
+        const pointer = { x: (left + right) / 2, y: paired.y }
+        await panel.mouse.move(pointer.x, pointer.y)
+        await expect.poll(() => pairMarks(panel)).toEqual(marksCounterpart)
+        await panel.evaluate(dy => window.scrollBy(0, dy), unpaired.y - paired.y)
+        expect(
+          await sentence.evaluate(
+            (el, { x, y }) => document.elementFromPoint(x, y) === el,
+            pointer
+          )
+        ).toBe(true)
+        expect((await boxOf(panel, SENTENCE, unpairedText)).y).toBeCloseTo(
+          pointer.y,
+          0
+        )
         await expect.poll(() => pairMarks(panel)).toEqual([])
-        await panel.evaluate(() => {
+        await sentence.evaluate(el => {
           window.scrollTo(0, 0)
+          el.style.fontFamily = ''
+          el.style.width = ''
           document.body.style.minHeight = ''
         })
 
