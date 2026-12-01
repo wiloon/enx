@@ -200,8 +200,8 @@ ADR-018 刚**删掉**了独立的 `GET /ecdict`（无客户端的死接口），
 ## Out of Scope（本次不做）
 
 - **泛化的 `words` 增删改查**：任意新建、自由编辑 `chinese`/`pronunciation`、删除条目。本期只有「从 ECDICT 同步」这一个写操作。
-- **修 `DELETE /api/word/:word` 的未授权问题**：现在任意登录用户可调用它硬删全局 `words` 行 + 级联硬删该词所有用户的 `user_dicts`（复习进度）。这是一个独立的安全 / 数据完整性问题，单独立 issue，不在本 ADR。
-- **动 `/lookup` 页**：它的 "Clear" 按钮正是在调上面那个未授权 delete。本 ADR 不改它。
+- **修复旧 `DELETE /api/word/:word` 的未授权问题**：该路由已移除。修复其鉴权问题属于独立变更。
+- **改动 `/lookup` 页**：该页的 `Clear` 按钮使用仅限管理员的 `DELETE /api/admin/words/:word`。查词页的改动由 #1382 跟踪。
 - **`words` 加 `source` / `manual` 标记列**：回填只创建不更新，当前不需要。
 - **Clerk 角色系统（`publicMetadata.role`）**：本期不引入。`RequireAdmin` 后续换成读角色只需改中间件一处（见 Revisit）。
 - **结构化审计表**：本期审计靠 `logger.Infof`，同 `GrantCredits`。
