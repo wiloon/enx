@@ -154,6 +154,10 @@ tasks:
           go install github.com/air-verse/air@latest
         fi
 
+        # AI provider from rbw unless one is set (see the script).
+        enx_api_dotenv=.env
+        . ../scripts/dev-ai-provider.sh
+
         MODE="{{.MODE}}"
         if [ "$MODE" = "bg" ]; then
           echo "🚀 Starting {{.APP_NAME}} in development mode (background)..."
