@@ -32,11 +32,12 @@ export type ExplanationLanguageView = {
 export type PreferencesData = Record<PreferenceKey, PreferenceView> & {
   // Missing from an older server's response or an older cached copy.
   explanationLanguage?: ExplanationLanguageView
+  sentenceSpanPairs?: PreferenceView
 }
 
 // null returns a key to its default.
 export type PreferenceChanges = Partial<
-  Record<PreferenceKey, boolean | null>
+  Record<PreferenceKey | 'sentenceSpanPairs', boolean | null>
 > & { explanationLanguage?: string | null }
 
 export type PreferencesResult =
@@ -111,10 +112,23 @@ const toResult = async (
 export const fetchPreferences = (): Promise<PreferencesResult> =>
   toResult(sendMessageToBackground({ type: 'getPreferences' }))
 
+// One in-flight save at a time. The Options switches each call this on their
+// own; without a queue, two responses can land out of order and the slower
+// one's full snapshot replaces a newer value in the offline cache.
+let preferenceUpdates: Promise<unknown> = Promise.resolve()
+
 export const updatePreferences = (
   changes: PreferenceChanges
-): Promise<PreferencesResult> =>
-  toResult(sendMessageToBackground({ type: 'updatePreferences', changes }))
+): Promise<PreferencesResult> => {
+  const result = preferenceUpdates.then(() =>
+    toResult(sendMessageToBackground({ type: 'updatePreferences', changes }))
+  )
+  preferenceUpdates = result.then(
+    () => undefined,
+    () => undefined
+  )
+  return result
+}
 
 const writeCache = async (data: PreferencesData): Promise<void> => {
   try {

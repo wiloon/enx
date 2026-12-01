@@ -143,6 +143,53 @@ describe('updatePreferences', () => {
         'This setting is available with a subscription or a credit balance.',
     })
   })
+
+  // Two Options switches can be toggled before either save returns. Without
+  // coordinating them, a slower first response can replace the cache and wipe
+  // the second switch's value for the next offline visit.
+  it('runs concurrent saves one at a time so a delayed first response cannot overwrite a later save in the cache', async () => {
+    const withPairs = {
+      ...prefs(false),
+      sentenceSpanPairs: view(true),
+    }
+    const withBoth = {
+      ...prefs(true),
+      sentenceSpanPairs: view(true),
+    }
+    const releases: Array<(value: unknown) => void> = []
+    send.mockImplementation(
+      () =>
+        new Promise(resolve => {
+          releases.push(resolve)
+        })
+    )
+
+    const pairsSave = updatePreferences({ sentenceSpanPairs: true })
+    const aiSave = updatePreferences({ aiWordFallback: true })
+    await Promise.resolve()
+
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenLastCalledWith({
+      type: 'updatePreferences',
+      changes: { sentenceSpanPairs: true },
+    })
+
+    releases[0]!({ success: true, data: withPairs })
+    await expect(pairsSave).resolves.toEqual({ ok: true, data: withPairs })
+    await Promise.resolve()
+
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(send).toHaveBeenLastCalledWith({
+      type: 'updatePreferences',
+      changes: { aiWordFallback: true },
+    })
+
+    releases[1]!({ success: true, data: withBoth })
+    await expect(aiSave).resolves.toEqual({ ok: true, data: withBoth })
+    expect(storage.set).toHaveBeenLastCalledWith({
+      [PREFERENCES_CACHE_KEY]: withBoth,
+    })
+  })
 })
 
 describe('readCachedPreferences', () => {

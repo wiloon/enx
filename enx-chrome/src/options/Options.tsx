@@ -2,6 +2,7 @@ import { config } from '@/config/env'
 import AiWordFallbackSetting from '@/components/AiWordFallbackSetting'
 import ArticleChoiceSharingSetting from '@/components/ArticleChoiceSharingSetting'
 import ExplanationLanguageSetting from '@/components/ExplanationLanguageSetting'
+import SentenceSpanPairsSetting from '@/components/SentenceSpanPairsSetting'
 import '@/index.css'
 import { initSentry } from '@/lib/sentry'
 import { useWordHighlightEnabled } from '@/hooks/useWordHighlightEnabled'
@@ -51,7 +52,7 @@ function OptionsContent() {
               data-testid="word-highlight-toggle"
               checked={wordHighlightEnabled}
               onChange={e => setWordHighlightEnabled(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded-sm border-border text-brand focus:ring-brand"
+              className="mt-1 h-4 w-4 shrink-0 rounded-sm border-border accent-brand focus:ring-brand"
             />
             <span>
               <span className="block text-sm font-medium text-foreground">
@@ -70,7 +71,7 @@ function OptionsContent() {
               data-testid="hover-sentence-translate-toggle"
               checked={hoverTranslateEnabled}
               onChange={e => setHoverTranslateEnabled(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded-sm border-border text-brand focus:ring-brand"
+              className="mt-1 h-4 w-4 shrink-0 rounded-sm border-border accent-brand focus:ring-brand"
             />
             <span>
               <span className="block text-sm font-medium text-foreground">
@@ -94,7 +95,7 @@ function OptionsContent() {
               checked={hoverShadeEnabled}
               disabled={!hoverTranslateEnabled}
               onChange={e => setHoverShadeEnabled(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded-sm border-border text-brand focus:ring-brand disabled:cursor-not-allowed"
+              className="mt-1 h-4 w-4 shrink-0 rounded-sm border-border accent-brand focus:ring-brand disabled:cursor-not-allowed"
             />
             <span>
               <span className="block text-sm font-medium text-foreground">
@@ -110,12 +111,13 @@ function OptionsContent() {
         {/* Explanation language (stored in the account, ADR-098) */}
         <ExplanationLanguageSetting />
 
-        {/* AI word lookup (stored in the account, ADR-044) */}
+        {/* AI settings (stored in the account, ADR-044) */}
         <div className="bg-background rounded-lg shadow-lg p-6 mb-6">
           <h2 className="text-xl font-semibold mb-4 text-foreground">
-            AI Word Lookup
+            AI Features
           </h2>
           <AiWordFallbackSetting />
+          <SentenceSpanPairsSetting />
         </div>
 
         {/* Article choice sharing (ADR-073), asked by the popup first */}
