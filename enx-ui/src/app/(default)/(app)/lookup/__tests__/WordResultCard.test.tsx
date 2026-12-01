@@ -104,3 +104,74 @@ it('renders an English-English answer with lemma note, senses and US IPA', () =>
   expect(senses).not.toHaveTextContent('A leftover.')
   expect(senses).not.toHaveTextContent('Past of leave.')
 })
+
+it('shows the base form of a Chinese result as a link below the pronunciation', () => {
+  const onLookUp = jest.fn()
+  render(
+    <WordResultCard
+      data={{ ...data, English: 'superseded', Lemma: 'supersede' }}
+      onLookUp={onLookUp}
+    />
+  )
+  const link = screen.getByRole('button', { name: 'supersede' })
+  expect(link.parentElement).toHaveTextContent(/^Base form: supersede$/)
+  expect(
+    screen
+      .getByRole('button', { name: 'Play pronunciation' })
+      .compareDocumentPosition(link)
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  fireEvent.click(link)
+  expect(onLookUp).toHaveBeenCalledWith('supersede')
+})
+
+it('shows no base-form line on a Chinese result without Lemma', () => {
+  render(<WordResultCard data={data} onLookUp={jest.fn()} />)
+  expect(screen.queryByText(/Base form/)).not.toBeInTheDocument()
+})
+
+const english: WordData = {
+  ...data,
+  Chinese: '',
+  ExplanationLanguage: 'en',
+  Senses: [{ pos: 'v', gloss: 'To move fast.' }],
+}
+
+it.each([
+  ['past tense of run', 'run'],
+  ['also past tense of see', 'see'],
+])('links the lemma within the note "%s"', (note, lemma) => {
+  const onLookUp = jest.fn()
+  render(
+    <WordResultCard
+      data={{ ...english, LemmaNote: note, Lemma: lemma }}
+      onLookUp={onLookUp}
+    />
+  )
+  const link = screen.getByRole('button', { name: lemma })
+  const line = screen.getByTestId('lookup-lemma-note')
+  expect(line).toContainElement(link)
+  expect(line.textContent).toBe(note)
+  expect(screen.queryByText(/Base form/)).not.toBeInTheDocument()
+  fireEvent.click(link)
+  expect(onLookUp).toHaveBeenCalledWith(lemma)
+})
+
+it('keeps a note without Lemma as plain text', () => {
+  render(
+    <WordResultCard
+      data={{ ...english, LemmaNote: 'abbreviation of as soon as possible' }}
+      onLookUp={jest.fn()}
+    />
+  )
+  const line = screen.getByTestId('lookup-lemma-note')
+  expect(line).toHaveTextContent('abbreviation of as soon as possible')
+  expect(line.querySelector('button')).toBeNull()
+})
+
+it('shows no base-form link on an English result without a note', () => {
+  render(
+    <WordResultCard data={{ ...english, Lemma: 'run' }} onLookUp={jest.fn()} />
+  )
+  expect(screen.queryByRole('button', { name: 'run' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/Base form/)).not.toBeInTheDocument()
+})

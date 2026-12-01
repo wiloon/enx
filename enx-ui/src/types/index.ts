@@ -64,6 +64,8 @@ export interface WordData {
   // English-English fields (ADR-098); empty / absent in zh-Hans answers.
   Senses?: Sense[]
   LemmaNote?: string
+  // The base form a lookup accepts, in either language (ADR-079 Decision 1).
+  Lemma?: string
   PronunciationUS?: string
   PronunciationUK?: string
 }

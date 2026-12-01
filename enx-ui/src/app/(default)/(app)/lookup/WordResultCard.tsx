@@ -14,6 +14,28 @@ interface WordResultCardProps {
   clearing?: boolean
   // Admin-only: the lookup source to show beside the id (ADR-040).
   source?: string | null
+  // Looks another word up: omit it and the base form is not linked.
+  onLookUp?: (word: string) => void
+}
+
+// The base form, looking it up on this page: a button, as it has no URL of its
+// own, dressed as a brand link.
+function BaseFormLink({
+  lemma,
+  onLookUp,
+}: {
+  lemma: string
+  onLookUp: (word: string) => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onLookUp(lemma)}
+      className="cursor-pointer rounded-sm font-medium text-brand underline underline-offset-4 outline-none hover:decoration-2 focus-visible:ring-2 focus-visible:ring-ring active:opacity-70"
+    >
+      {lemma}
+    </button>
+  )
 }
 
 export default function WordResultCard({
@@ -21,8 +43,12 @@ export default function WordResultCard({
   onClear,
   clearing = false,
   source,
+  onLookUp,
 }: WordResultCardProps) {
   const englishMode = data.ExplanationLanguage === 'en'
+  const lemma = onLookUp && data.Lemma
+  // An English answer links the lemma only where its note ends with it.
+  const noteLemma = lemma && data.LemmaNote?.endsWith(lemma) ? lemma : undefined
   const phonetic = formatPhonetic(
     englishMode ? englishPronunciation(data) : data.Pronunciation
   )
@@ -53,9 +79,21 @@ export default function WordResultCard({
           {englishMode && data.LemmaNote && (
             <p
               data-testid="lookup-lemma-note"
-              className="text-sm text-muted-foreground"
+              className="text-sm break-words text-muted-foreground"
             >
-              {data.LemmaNote}
+              {noteLemma ? (
+                <>
+                  {data.LemmaNote.slice(0, -noteLemma.length)}
+                  <BaseFormLink lemma={noteLemma} onLookUp={onLookUp!} />
+                </>
+              ) : (
+                data.LemmaNote
+              )}
+            </p>
+          )}
+          {!englishMode && lemma && (
+            <p className="text-sm break-words text-muted-foreground">
+              Base form: <BaseFormLink lemma={lemma} onLookUp={onLookUp!} />
             </p>
           )}
         </div>

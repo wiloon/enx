@@ -15,6 +15,16 @@ it.each([400, 405, 415, 501, undefined])(
     ])
   }
 )
+it('carries includeLemma and the language override into the POST fallback', async () => {
+  const send = jest.fn().mockResolvedValue({ success: false, status: 405 })
+  await requestDictionaryEntries(['run'], send, 'en', true)
+  const body =
+    '{"words":["run"],"explanationLanguage":"en","includeLemma":true}'
+  expect(send.mock.calls).toEqual([
+    ['QUERY', '/api/dictionary/entries', body],
+    ['POST', '/api/dictionary/entries/query', body],
+  ])
+})
 it.each([200, 401, 429, 500])('does not fall back on %s', async (status) => {
   const result = { success: status === 200, status }
   const send = jest.fn().mockResolvedValue(result)

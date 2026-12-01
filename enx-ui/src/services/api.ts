@@ -493,6 +493,7 @@ export class ApiService {
     })
   }
 
+  // The Word Lookup page's read: one word, with its base form.
   async dictionaryEntries(
     word: string,
     explanationLanguage?: ExplanationLanguage
@@ -507,7 +508,8 @@ export class ApiService {
             result.status === undefined && result.error === UNREACHABLE_MESSAGE,
         }
       },
-      explanationLanguage
+      explanationLanguage,
+      true
     )
   }
 

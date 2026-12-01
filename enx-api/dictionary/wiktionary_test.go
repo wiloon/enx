@@ -189,7 +189,7 @@ func TestResolveInEnglishExplainsAFormByItsLemma(t *testing.T) {
 	res := resolveEnglish(t, svc, "went")
 
 	// The headword and the pronunciation are the clicked word's own.
-	want := &EnglishDefinition{Senses: []Sense{{POS: "verb", Gloss: "To move."}}, LemmaNote: "past tense of go", PronunciationUS: "/wɛnt/"}
+	want := &EnglishDefinition{Senses: []Sense{{POS: "verb", Gloss: "To move."}}, LemmaNote: "past tense of go", Lemma: "go", PronunciationUS: "/wɛnt/"}
 	if res.English != "went" || !reflect.DeepEqual(res.Definition, want) {
 		t.Fatalf("result %+v, definition %+v", res, res.Definition)
 	}
@@ -234,7 +234,7 @@ func TestResolveInEnglishExplainsALemmaPreferredKeyByItsLemma(t *testing.T) {
 
 	res := resolveEnglish(t, svc, "ran")
 
-	want := &EnglishDefinition{Senses: []Sense{{POS: "verb", Gloss: "To move fast."}}, LemmaNote: "past tense of run", PronunciationUS: "/ræn/"}
+	want := &EnglishDefinition{Senses: []Sense{{POS: "verb", Gloss: "To move fast."}}, LemmaNote: "past tense of run", Lemma: "run", PronunciationUS: "/ræn/"}
 	if !reflect.DeepEqual(res.Definition, want) {
 		t.Fatalf("definition %+v", res.Definition)
 	}
@@ -372,7 +372,7 @@ func TestResolveInEnglishNotesTheAlsoLemmaOverAWordsOwnSenses(t *testing.T) {
 
 	res := resolveEnglish(t, svc, "y")
 
-	want := &EnglishDefinition{Senses: []Sense{{POS: "noun", Gloss: "Own."}}, LemmaNote: "also past tense of B", PronunciationUS: "/waɪ/"}
+	want := &EnglishDefinition{Senses: []Sense{{POS: "noun", Gloss: "Own."}}, LemmaNote: "also past tense of B", Lemma: "B", PronunciationUS: "/waɪ/"}
 	if !reflect.DeepEqual(res.Definition, want) {
 		t.Fatalf("definition %+v", res.Definition)
 	}

@@ -44,6 +44,10 @@ func (f *fakeResolver) Resolve(_ context.Context, english, _ string, lang Langua
 	return Result{English: english, Source: SourceMiss}, nil
 }
 
+func (f *fakeResolver) ResolveWithLemma(ctx context.Context, english, userID string, lang Language) (Result, error) {
+	return f.Resolve(ctx, english, userID, lang)
+}
+
 // fakeLanguages is everyone's explanation language, zh-Hans when unset,
 // counting reads.
 type fakeLanguages struct {

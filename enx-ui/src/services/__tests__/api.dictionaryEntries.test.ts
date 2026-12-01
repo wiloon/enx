@@ -31,7 +31,7 @@ it.each([200, 400, 405, 415, 501, 'network', 401, 429, 500])(
       '/api/dictionary/entries',
       expect.objectContaining({
         method: 'QUERY',
-        body: '{"words":["run"]}',
+        body: '{"words":["run"],"includeLemma":true}',
         headers: expect.objectContaining({
           'Content-Type': 'application/json',
           Authorization: 'Bearer token',
@@ -43,7 +43,10 @@ it.each([200, 400, 405, 415, 501, 'network', 401, 429, 500])(
       expect(fetchMock).toHaveBeenNthCalledWith(
         2,
         '/api/dictionary/entries/query',
-        expect.objectContaining({ method: 'POST', body: '{"words":["run"]}' })
+        expect.objectContaining({
+          method: 'POST',
+          body: '{"words":["run"],"includeLemma":true}',
+        })
       )
     expect(result.success).toBe(status === 200 || fallback)
   }
@@ -68,12 +71,12 @@ it.each(['en', 'zh-Hans'] as const)(
       [
         'QUERY',
         '/api/dictionary/entries',
-        { words: ['run'], explanationLanguage: language },
+        { words: ['run'], explanationLanguage: language, includeLemma: true },
       ],
       [
         'POST',
         '/api/dictionary/entries/query',
-        { words: ['run'], explanationLanguage: language },
+        { words: ['run'], explanationLanguage: language, includeLemma: true },
       ],
     ])
   }

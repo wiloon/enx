@@ -60,6 +60,8 @@ type EnglishDefinition struct {
 	// LemmaNote says what the word is an inflection or alternative form of:
 	// "past tense of go" over go's senses, "also past tense of see" over the
 	// word's own. Empty when there is nothing to say.
-	LemmaNote                        string
+	LemmaNote string
+	// Lemma is the base form LemmaNote ends with, as the dictionary spells it.
+	Lemma                            string
 	PronunciationUS, PronunciationUK string
 }

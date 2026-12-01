@@ -158,7 +158,7 @@ func TestEcdictLookup(t *testing.T) {
 	if !(Ecdict{}).Available() {
 		t.Fatal("Available() = false with a database configured")
 	}
-	wantRun := dictionary.Entry{English: "run", Chinese: "v. 跑", Pronunciation: "rʌn"}
+	wantRun := dictionary.Entry{English: "run", Chinese: "v. 跑", Pronunciation: "rʌn", Exchange: "p:ran/d:run/i:running/3:runs"}
 	for _, english := range []string{"run", "RUN"} {
 		if got, err := (Ecdict{}).Lookup(ctx, english); err != nil || got != wantRun {
 			t.Fatalf("Lookup(%q) = %+v, %v; want %+v", english, got, err, wantRun)
