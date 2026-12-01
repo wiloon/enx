@@ -1247,6 +1247,108 @@ describe('panelHistoryStore (ADR-090)', () => {
       expect((await card(store)).contextSense).toBeUndefined()
     })
 
+    it('retrying the context clears the pick, plans the senses, and a pre-retry reply cannot restore it', async () => {
+      const store = await pending()
+      await deliver(store, 40, LIST, 2)
+      await store.patchEntries(7, entries =>
+        patchCard(entries, undefined, THAN, {
+          contextSentence: 'Better late than never.',
+        })
+      )
+      const retried = await store.retryContext(7, undefined, THAN)
+      expect(retried.plan).toEqual([
+        expect.objectContaining({
+          type: 'fetchContextTranslation',
+          key: 'than',
+          dictionarySenses: LIST,
+        }),
+      ])
+      const stored = await card(store)
+      expect(stored.contextStatus).toBe('loading')
+      expect(stored.contextSense).toBeUndefined()
+      await deliver(store, 40, LIST, 2)
+      expect((await card(store)).contextSense).toBeUndefined()
+      expect((await card(store)).contextStatus).toBe('loading')
+    })
+
+    it('a timed-out context drops its pick, and a late reply cannot restore it', async () => {
+      let now = 1_000
+      const store = createPanelHistoryStore(
+        createFakePanelHistoryDeps({ now: () => now })
+      )
+      await look(store, FIRST)
+      await store.patchEntries(7, entries =>
+        patchCard(entries, undefined, THAN, {
+          token: 40,
+          startedAt: 1_000,
+          contextStatus: 'loading',
+          contextSense: { pick: 2, senses: LIST },
+        })
+      )
+      now += PANEL_REQUEST_TIMEOUT_MS
+      await store.sweep(7)
+      const stored = await card(store)
+      expect(stored.contextStatus).toBe('error')
+      expect(stored.contextSense).toBeUndefined()
+      await deliver(store, 40, LIST, 2)
+      expect((await card(store)).contextSense).toBeUndefined()
+      expect((await card(store)).contextStatus).toBe('error')
+    })
+
+    it('retrying a sentence restarts its absorbed word without the old pick', async () => {
+      const store = createPanelHistoryStore(
+        createFakePanelHistoryDeps({ now: () => 1_000 })
+      )
+      await look(store, FIRST)
+      const claimed = await store.claimSentenceEvent(
+        7,
+        { eventId: 's1', sentence: 'Better late than never.', word: '' },
+        async () => 'en'
+      )
+      const combined = claimed.plan.find(
+        p => p.type === 'translateSentenceWithWords'
+      ) as Extract<PlannedRequest, { type: 'translateSentenceWithWords' }>
+      const SID = sentenceCardId('Better late than never.')
+      await store.applySentenceWithWords(7, combined, {
+        success: true,
+        chinese: '宁迟勿无',
+        words: [{ word: 'than', chinese: '比', why: '', sense: 3 }],
+      })
+      await store.patchEntries(7, entries =>
+        patchCard(entries, SID, THAN, {
+          contextStatus: 'error',
+          contextSense: { pick: 3, senses: LIST },
+        })
+      )
+      await store.patchEntries(7, entries =>
+        patchSentence(entries, SID, { status: 'error' })
+      )
+      const retried = await store.retrySentence(7, SID)
+      const again = retried.plan.find(
+        p => p.type === 'translateSentenceWithWords'
+      ) as Extract<PlannedRequest, { type: 'translateSentenceWithWords' }>
+      expect(again.words[0]).toMatchObject({
+        key: 'than',
+        dictionarySenses: LIST,
+      })
+      const stored = findCard((await store.read(7)).entries, SID, THAN)!
+      expect(stored.contextStatus).toBe('loading')
+      expect(stored.contextSense).toBeUndefined()
+      await store.patchEntries(7, entries =>
+        patchContext(
+          entries,
+          SID,
+          'than',
+          combined.words[0].token,
+          { contextStatus: 'loaded', contextChinese: '比' },
+          reply(LIST, 3)
+        )
+      )
+      expect(
+        findCard((await store.read(7)).entries, SID, THAN)?.contextSense
+      ).toBeUndefined()
+    })
+
     describe('through the combined request', () => {
       const setup = async () => {
         const store = createPanelHistoryStore(
@@ -1280,6 +1382,44 @@ describe('panelHistoryStore (ADR-090)', () => {
           contextChinese: '比',
           contextSense: { pick: 3, senses: LIST },
         })
+      })
+
+      it('checks the pick against the first entry of a word sent in two languages', async () => {
+        const { store, combined } = await setup()
+        const OTHER = ['conj: x.', 'prep: y.', 'adv: z.']
+        const first = combined.words[0]
+        await store.patchEntries(7, entries =>
+          patchSentence(entries, SID, {
+            words: [
+              findCard(entries, SID, THAN)!,
+              {
+                ...findCard(entries, SID, THAN)!,
+                token: 999,
+                explanationLanguage: 'zh-Hans',
+                senses: OTHER.map(g => ({
+                  pos: g.split(': ')[0],
+                  gloss: g.split(': ')[1],
+                })),
+              },
+            ],
+          })
+        )
+        const result = await store.applySentenceWithWords(
+          7,
+          {
+            ...combined,
+            words: [first, { ...first, token: 999, dictionarySenses: OTHER }],
+          },
+          {
+            success: true,
+            chinese: '宁迟勿无',
+            words: [{ word: 'than', chinese: '比', why: '', sense: 3 }],
+          }
+        )
+        const cards = findSentence(result.state.entries, SID)!.words
+        expect(cards[0].contextSense).toEqual({ pick: 3, senses: LIST })
+        expect(cards[1].contextChinese).toBe('比')
+        expect(cards[1].contextSense).toBeUndefined()
       })
 
       it('hands the fallback its own list, and the fallback reply is checked against it', async () => {

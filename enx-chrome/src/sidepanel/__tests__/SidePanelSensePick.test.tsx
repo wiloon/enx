@@ -268,6 +268,123 @@ describe('the in-context sense mark', () => {
   })
 })
 
+const REORDERED = [SENSES[0], SENSES[2], SENSES[1], SENSES[3], SENSES[4]]
+
+describe('retry, timeout and live page refreshes', () => {
+  const refresh = (senses = SENSES, eventId = 'evt-refresh') =>
+    page(
+      latestPageWordKey(TAB),
+      { word: 'than', ecp: english(senses) },
+      eventId
+    )
+
+  it('a reply from before a timeout and retry cannot restore a mark', async () => {
+    const stale = hold()
+    const fresh = hold()
+    let calls = 0
+    context = () => (++calls === 1 ? stale.promise : fresh.promise)
+    const now = Date.now()
+    const { unmount } = render(<SidePanel />)
+    await page(
+      pendingSentenceKey(TAB),
+      { word: 'than', sentence: SENTENCE },
+      'evt-than'
+    )
+    await screen.findByTestId('sidepanel-card-than')
+    await waitFor(() => expect(calls).toBe(1))
+    unmount()
+
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now + 121_000)
+    try {
+      render(<SidePanel />)
+      fireEvent.click(await screen.findByTestId('sidepanel-retry-context-than'))
+      await waitFor(() => expect(calls).toBe(2))
+
+      await stale.reply({ success: true, chinese: '旧', why: '', sense: 3 })
+      expect(card()).not.toHaveTextContent('旧')
+      expect(marked()).toEqual([])
+
+      await fresh.reply({ success: true, chinese: '比', why: '', sense: 1 })
+      expect(card()).toHaveTextContent('比')
+      expect(marked()).toEqual(['conj in comparison.'])
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  // A top-level card, as a page lookup leaves it after its context ran.
+  const seedTop = (extra: Record<string, unknown>) =>
+    panelChrome.seedSession({
+      [panelHistoryKey(TAB)]: {
+        ...emptyPanelHistory(),
+        entries: [
+          {
+            kind: 'word',
+            word: 'than',
+            key: 'than',
+            explanationLanguage: 'en',
+            senses: SENSES.map(([pos, gloss]) => ({ pos, gloss })),
+            dictionaryStatus: 'loaded',
+            contextSentence: SENTENCE,
+            ...extra,
+          },
+        ],
+      },
+    })
+  const loaded = {
+    contextStatus: 'loaded',
+    contextChinese: '比',
+    contextWhy: '因为',
+    contextLanguage: 'en',
+    contextSense: { pick: 3, senses: LIST },
+  }
+
+  it('a pending reply after a refresh that changed the list shows the gloss and why with no mark', async () => {
+    seedTop({ contextStatus: 'error', contextError: 'AI unavailable' })
+    const reply = hold()
+    context = () => reply.promise
+    render(<SidePanel />)
+    fireEvent.click(await screen.findByTestId('sidepanel-retry-context-than'))
+    await waitFor(() =>
+      expect(sentTo('translateWordInContext')).toHaveLength(1)
+    )
+    await refresh(REORDERED)
+
+    await reply.reply({ success: true, chinese: '比', why: '因为', sense: 3 })
+
+    expect(card()).toHaveTextContent('比')
+    expect(card()).toHaveTextContent('因为')
+    expect(marked()).toEqual([])
+    expect(listed()).toHaveLength(2)
+  })
+
+  it('a loaded card keeps its mark across a refresh with the same list', async () => {
+    seedTop(loaded)
+    render(<SidePanel />)
+    await screen.findByTestId('sidepanel-card-than')
+    await waitFor(() => expect(marked()).toEqual(['prep compared to.']))
+
+    await refresh(SENSES)
+
+    expect(marked()).toEqual(['prep compared to.'])
+    expect(card()).toHaveTextContent('因为')
+  })
+
+  it('a loaded card keeps its gloss and why but drops the mark when a refresh changed the list', async () => {
+    seedTop(loaded)
+    render(<SidePanel />)
+    await screen.findByTestId('sidepanel-card-than')
+    await waitFor(() => expect(marked()).toEqual(['prep compared to.']))
+
+    await refresh(REORDERED)
+
+    await waitFor(() => expect(marked()).toEqual([]))
+    expect(card()).toHaveTextContent('比')
+    expect(card()).toHaveTextContent('因为')
+    expect(listed()).toHaveLength(2)
+  })
+})
+
 describe('the mark on a card a sentence absorbed', () => {
   // A page card for `than`, then the sentence that absorbs it.
   const absorb = async () => {

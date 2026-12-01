@@ -719,7 +719,14 @@ const applyCombined = (
         contextChinese: gloss.chinese,
         contextWhy: gloss.why || undefined,
         // Checked against the card as this same update finds it.
-        contextSense: contextPick(card, request.dictionarySenses, gloss.sense),
+        // The API sends one entry per word, the first in plan order, so the
+        // pick indexes that entry's senses even on a second-language card.
+        contextSense: contextPick(
+          card,
+          (plan.words.find(w => w.key === request.key) ?? request)
+            .dictionarySenses,
+          gloss.sense
+        ),
         contextLanguage: response.success
           ? response.explanationLanguage
           : undefined,

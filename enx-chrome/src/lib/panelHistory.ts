@@ -593,6 +593,7 @@ const timedOutCard = <C extends WordCardData>(
     ...(card.contextStatus === 'loading'
       ? {
           contextStatus: 'error' as const,
+          contextSense: undefined,
           contextError: PANEL_TIMEOUT_ERROR_MESSAGE,
           contextErrorHttpStatus: undefined,
         }
