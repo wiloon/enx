@@ -3,6 +3,7 @@
 import type { ArticleChoiceReport } from '@/lib/articleChoiceShare'
 import type { FeedbackSubmission } from '@/lib/feedback'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
+import type { SpanPair } from '@/lib/spanPairs'
 
 export type Sense = {
   pos: string
@@ -179,6 +180,7 @@ export interface BackgroundResponse {
   queryCount?: number
   known?: boolean
   // From POST /api/me/word-lookups (ADR-098): updates the assumed language.
+  // From the translate endpoints: the language the answer is in (ADR-103).
   explanationLanguage?: string
   data?: unknown
   // Set by 'shouldAutoEnable' (adr-039): this page's site is one the user
@@ -226,6 +228,9 @@ export interface BackgroundResponse {
   panelOpened?: boolean
   // Set by the 'translateSentence' handler on success.
   chinese?: string
+  // Set by both sentence handlers when the reply carries span pairs (ADR-103
+  // Decision 5): the account has `sentenceSpanPairs` on.
+  pairs?: SpanPair[]
   // Set by the 'translateSentenceWithWords' handler on success: one gloss per
   // requested word, in request order. An empty `chinese` means the model gave
   // none and that word needs an individual translateWordInContext call.

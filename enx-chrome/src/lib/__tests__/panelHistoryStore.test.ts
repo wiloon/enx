@@ -773,6 +773,59 @@ describe('panelHistoryStore (ADR-090)', () => {
       })
     })
 
+    const PAIRS = [{ original: 'great', translation: '很棒' }]
+
+    it.each([
+      ['the reply’s span pairs', { pairs: PAIRS }, PAIRS],
+      ['no span pairs for a reply without them', {}, []],
+    ])(
+      'a combined reply stores %s with its sentence (ADR-103)',
+      async (_name, extra, stored) => {
+        const { store } = await setup()
+        const claimed = await store.claimSentenceEvent(
+          7,
+          sentenceEvent('great')
+        )
+
+        await store.applySentenceWithWords(7, combinedOf(claimed.plan), {
+          success: true,
+          chinese: '很棒',
+          words: [],
+          ...extra,
+        })
+
+        const reloaded = (await store.read(7)).entries
+        expect(findSentence(reloaded, SENTENCE_ID)!.pairs).toEqual(stored)
+      }
+    )
+
+    it('a stale combined completion cannot restore span pairs (ADR-103)', async () => {
+      const { store } = await setup()
+      const claimed = await store.claimSentenceEvent(7, sentenceEvent('great'))
+      const stale = combinedOf(claimed.plan)
+      await store.applySentenceWithWords(7, stale, {
+        success: false,
+        error: 'boom',
+      })
+      const retry = await store.retrySentence(7, SENTENCE_ID)
+      await store.applySentenceWithWords(7, combinedOf(retry.plan), {
+        success: true,
+        chinese: '很棒',
+        words: [],
+      })
+
+      await store.applySentenceWithWords(7, stale, {
+        success: true,
+        chinese: '旧',
+        words: [],
+        pairs: PAIRS,
+      })
+
+      expect(
+        findSentence((await store.read(7)).entries, SENTENCE_ID)
+      ).toMatchObject({ chinese: '很棒', pairs: [] })
+    })
+
     const failSentence = (
       store: ReturnType<typeof createPanelHistoryStore>,
       combined: Combined

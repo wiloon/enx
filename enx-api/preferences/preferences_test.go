@@ -79,6 +79,31 @@ func TestAIWordFallbackDefaults(t *testing.T) {
 	}
 }
 
+// ADR-103 Decision 5: span pairs cost more credit, so everyone starts off.
+func TestSentenceSpanPairsIsOffUntilAnAIUserTurnsItOn(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   entitlement.Status
+		explicit any
+		want     View
+	}{
+		{"subscriber starts off", subscriber, nil, View{Effective: false, Editable: true}},
+		{"top-up-only user turns it on", topupOnly, true, View{Value: true, Effective: true, Editable: true}},
+		{"subscriber turns it off again", subscriber, false, View{Value: false, Effective: false, Editable: true}},
+		{"lapsed user's stored on is not effective", free, true, View{Value: true, Effective: false, Editable: false}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newFakeStore()
+			if tc.explicit != nil {
+				store.values["sentenceSpanPairs"] = tc.explicit
+			}
+			if got := get(t, store, tc.status, "sentenceSpanPairs"); got != tc.want {
+				t.Fatalf("view = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestAIWordFallbackExplicitChoice(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

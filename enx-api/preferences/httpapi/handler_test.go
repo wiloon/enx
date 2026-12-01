@@ -93,9 +93,27 @@ func TestGetWireShape(t *testing.T) {
 		"aiWordFallback":          `{"editable":true,"effective":true,"value":null}`,
 		"aiWordFallbackNoticeAck": `{"editable":true,"effective":true,"value":true}`,
 		"explanationLanguage":     `{"editable":true,"effective":"zh-Hans","value":null}`,
+		"sentenceSpanPairs":       `{"editable":true,"effective":false,"value":null}`,
 	} {
 		if got := wire(t, w, key); got != want {
 			t.Errorf("%s = %s, want %s", key, got, want)
+		}
+	}
+}
+
+func TestPutRoundTripsSentenceSpanPairs(t *testing.T) {
+	store := newStore()
+	h := handler(store, subscriber)
+
+	for _, on := range []string{"true", "false"} {
+		want := `{"editable":true,"effective":` + on + `,"value":` + on + `}`
+		put := request(h.Update, http.MethodPut, "u1", `{"sentenceSpanPairs":`+on+`}`)
+		if got := wire(t, put, "sentenceSpanPairs"); got != want {
+			t.Errorf("PUT %s: sentenceSpanPairs = %s, want %s", on, got, want)
+		}
+		got := wire(t, request(h.Get, http.MethodGet, "u1", ""), "sentenceSpanPairs")
+		if got != want {
+			t.Errorf("GET after PUT %s: sentenceSpanPairs = %s, want %s", on, got, want)
 		}
 	}
 }

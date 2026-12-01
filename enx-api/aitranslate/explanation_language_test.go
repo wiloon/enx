@@ -141,22 +141,27 @@ func TestAFailedExplanationLanguageReadIsAnInternalError(t *testing.T) {
 }
 
 func TestEnglishPromptsAskForB1AndNoChineseScriptRule(t *testing.T) {
-	for _, e := range languageEndpoints {
-		t.Run(e.endpoint, func(t *testing.T) {
-			if !strings.Contains(e.enPrompt, "CEFR B1") {
-				t.Errorf("prompt does not state CEFR B1: %q", e.enPrompt)
+	check := func(name, prompt string) {
+		t.Run(name, func(t *testing.T) {
+			if !strings.Contains(prompt, "CEFR B1") {
+				t.Errorf("prompt does not state CEFR B1: %q", prompt)
 			}
-			if strings.Contains(e.enPrompt, zh.SimplifiedRule) {
+			if strings.Contains(prompt, zh.SimplifiedRule) {
 				t.Error("prompt carries the Simplified Chinese rule")
 			}
 		})
 	}
+	for _, e := range languageEndpoints {
+		check(e.endpoint, e.enPrompt)
+	}
+	check(sentencePath+"/paired", sentence.EnglishPairedSystemPrompt)
+	check(withWords+"/paired", sentenceword.EnglishPairedWordsSystemPrompt)
 }
 
 func TestEnglishSentenceCardRestatesWithoutWordNotes(t *testing.T) {
 	got := callIn(t, dictionary.LanguageEnglish, sentencePath, `{"sentence":"The bank was steep."}`, "The side of the river went up fast.")
 
-	assertJSON(t, []byte(got.body), `{"success":true,"chinese":"The side of the river went up fast."}`)
+	assertJSON(t, []byte(got.body), `{"success":true,"explanationLanguage":"en","chinese":"The side of the river went up fast."}`)
 	system := got.chat.Calls[0].System
 	for _, want := range []string{"one restatement", "simpler English", "no notes on words"} {
 		if !strings.Contains(system, want) {
@@ -210,7 +215,7 @@ func TestChineseInOneWordBlanksOnlyThatWord(t *testing.T) {
 	if got.status != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", got.status, got.body)
 	}
-	assertJSON(t, []byte(got.body), `{"success":true,"chinese":"The side of the river went up fast.","words":[
+	assertJSON(t, []byte(got.body), `{"success":true,"explanationLanguage":"en","chinese":"The side of the river went up fast.","words":[
 		{"word":"bank","chinese":"","why":""},
 		{"word":"steep","chinese":"","why":""},
 		{"word":"was","chinese":"used to be","why":"past of be"}]}`)
@@ -226,12 +231,12 @@ func TestChineseEchoedFromTheRequestIsAccepted(t *testing.T) {
 		endpoint, request, reply, response string
 	}{
 		{sentencePath, `{"sentence":"The sign said 北京."}`, "The sign had the words 北京 on it.",
-			`{"success":true,"chinese":"The sign had the words 北京 on it."}`},
+			`{"success":true,"explanationLanguage":"en","chinese":"The sign had the words 北京 on it."}`},
 		{inContext, `{"sentence":"The sign said so.","word":"北京"}`, `{"word":"北京 is a city","why":"the sign names 北京"}`,
-			`{"success":true,"chinese":"北京 is a city","why":"the sign names 北京"}`},
+			`{"success":true,"explanationLanguage":"en","chinese":"北京 is a city","why":"the sign names 北京"}`},
 		{withWords, `{"sentence":"The sign said 北京.","words":[{"word":"sign","dictionaryDefinition":"n. board"}]}`,
 			`{"sentence":"A board showed 北京.","words":[{"word":"sign","chinese":"a board showing 北京","why":"it shows 北京"}]}`,
-			`{"success":true,"chinese":"A board showed 北京.","words":[{"word":"sign","chinese":"a board showing 北京","why":"it shows 北京"}]}`},
+			`{"success":true,"explanationLanguage":"en","chinese":"A board showed 北京.","words":[{"word":"sign","chinese":"a board showing 北京","why":"it shows 北京"}]}`},
 	} {
 		t.Run(tc.endpoint, func(t *testing.T) {
 			got := callIn(t, dictionary.LanguageEnglish, tc.endpoint, tc.request, tc.reply)
@@ -278,7 +283,7 @@ func TestSentenceWithWordsWhyFollowsTheEffectiveDefinition(t *testing.T) {
 			{"word":"bank","chinese":"the side of a river","why":"here it is about a river"},
 			{"word":"steep","chinese":"going up fast","why":"指很陡"}]}`)
 
-	assertJSON(t, []byte(got.body), `{"success":true,"chinese":"The side of the river went up fast.","words":[
+	assertJSON(t, []byte(got.body), `{"success":true,"explanationLanguage":"en","chinese":"The side of the river went up fast.","words":[
 		{"word":"bank","chinese":"the side of a river","why":"here it is about a river"},
 		{"word":"steep","chinese":"going up fast","why":""}]}`)
 }
@@ -288,5 +293,5 @@ func TestChineseRepliesAreUntouchedInZhHans(t *testing.T) {
 		`{"sentence":"The bank was steep.","words":[{"word":"bank","dictionaryChinese":"n. 水岸"}]}`,
 		`{"sentence":"河岸很陡。","words":[{"word":"bank","chinese":"河岸","why":"此处指河边"}]}`)
 
-	assertJSON(t, []byte(got.body), `{"success":true,"chinese":"河岸很陡。","words":[{"word":"bank","chinese":"河岸","why":"此处指河边"}]}`)
+	assertJSON(t, []byte(got.body), `{"success":true,"explanationLanguage":"zh-Hans","chinese":"河岸很陡。","words":[{"word":"bank","chinese":"河岸","why":"此处指河边"}]}`)
 }

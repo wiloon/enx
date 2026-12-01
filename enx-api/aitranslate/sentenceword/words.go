@@ -19,6 +19,7 @@ import (
 	"enx-api/aitranslate/en"
 	"enx-api/aitranslate/llm"
 	"enx-api/aitranslate/sense"
+	"enx-api/aitranslate/spanpair"
 	"enx-api/aitranslate/zh"
 
 	"golang.org/x/text/cases"
@@ -78,6 +79,23 @@ Rules:
   - One short sentence, no quotes. Never mention or rule out dictionary senses that don't apply.
 ` + senseRule + en.PlainRule
 
+// pairsAddendum asks for span pairs in the same reply (ADR-103 Decision 5).
+// "sentence" stays first so a truncated reply still yields it.
+const pairsAddendum = `
+
+Also say which parts of the two sentences correspond, in a third top-level field of the same JSON object, after "sentence" and "words":
+ "pairs": [{"original": "<excerpt of the English sentence>", "translation": "<excerpt of your sentence>"}]
+
+Rules for "pairs":
+` + spanpair.Rules
+
+// PairedWordsSystemPrompt and EnglishPairedWordsSystemPrompt are the two
+// prompts above with span pairs.
+const (
+	PairedWordsSystemPrompt        = WordsSystemPrompt + pairsAddendum
+	EnglishPairedWordsSystemPrompt = EnglishWordsSystemPrompt + pairsAddendum
+)
+
 // WordInput is one word to gloss with its dictionary definition (may be
 // empty), in whichever language the user's card shows it.
 type WordInput struct {
@@ -111,6 +129,8 @@ type wireGloss struct {
 type WordsResult struct {
 	SentenceChinese string
 	Words           []WordGloss
+	// Pairs is the reply's span pairs; empty (never nil) when it has none.
+	Pairs []spanpair.Pair
 }
 
 // NormalizeWord mirrors enx-chrome's normalizeCardText: trim, collapse
@@ -164,6 +184,7 @@ func BuildWordsUserContent(sentence string, words []WordInput) string {
 type wireWordsResult struct {
 	Sentence string            `json:"sentence"`
 	Words    []json.RawMessage `json:"words"`
+	Pairs    json.RawMessage   `json:"pairs"`
 }
 
 // ParseWordsResult turns a provider's raw reply into a WordsResult for the
@@ -181,7 +202,7 @@ func ParseWordsResult(raw string, words []WordInput) (WordsResult, error) {
 
 	var wire wireWordsResult
 	if end <= start || json.Unmarshal([]byte(raw[start:end+1]), &wire) != nil {
-		wire = wireWordsResult{Sentence: recoverWordsSentence(raw[start:])}
+		wire = wireWordsResult{Sentence: spanpair.RecoverSentence(raw[start:])}
 	}
 
 	sentence := strings.TrimSpace(wire.Sentence)
@@ -203,7 +224,7 @@ func ParseWordsResult(raw string, words []WordInput) (WordsResult, error) {
 			byKey[key] = gloss
 		}
 	}
-	out := WordsResult{SentenceChinese: sentence, Words: make([]WordGloss, len(words))}
+	out := WordsResult{SentenceChinese: sentence, Words: make([]WordGloss, len(words)), Pairs: spanpair.Decode(wire.Pairs)}
 	for i, w := range words {
 		entry := byKey[NormalizeWord(w.Word)]
 		gloss := WordGloss{Word: w.Word, Chinese: strings.TrimSpace(entry.Chinese)}
@@ -240,32 +261,6 @@ func CheckEnglish(res WordsResult, sentence string) (WordsResult, error) {
 	return res, nil
 }
 
-// Read complete top-level fields in order, stopping at the first syntax error.
-// Decoding each value as a unit keeps nested sentence fields out of recovery.
-func recoverWordsSentence(raw string) string {
-	dec := json.NewDecoder(strings.NewReader(raw))
-	if _, err := dec.Token(); err != nil {
-		return ""
-	}
-	for dec.More() {
-		key, err := dec.Token()
-		if err != nil {
-			return ""
-		}
-		var value json.RawMessage
-		if err := dec.Decode(&value); err != nil {
-			return ""
-		}
-		if key == "sentence" {
-			var sentence string
-			if json.Unmarshal(value, &sentence) == nil {
-				return strings.TrimSpace(sentence)
-			}
-		}
-	}
-	return ""
-}
-
 // CallWords is the multi-word combined translation on any provider: one
 // prompt, one chat call. The usage is returned on every path so the caller
 // bills by actual consumption.
@@ -277,6 +272,16 @@ func CallWords(ctx context.Context, chat llm.Chat, sentence string, words []Word
 // English.
 func CallEnglishWords(ctx context.Context, chat llm.Chat, sentence string, words []WordInput) (WordsResult, aiusage.Usage, error) {
 	return callWords(ctx, chat, EnglishWordsSystemPrompt, sentence, words)
+}
+
+// CallPairedWords is CallWords with span pairs.
+func CallPairedWords(ctx context.Context, chat llm.Chat, sentence string, words []WordInput) (WordsResult, aiusage.Usage, error) {
+	return callWords(ctx, chat, PairedWordsSystemPrompt, sentence, words)
+}
+
+// CallEnglishPairedWords is CallEnglishWords with span pairs.
+func CallEnglishPairedWords(ctx context.Context, chat llm.Chat, sentence string, words []WordInput) (WordsResult, aiusage.Usage, error) {
+	return callWords(ctx, chat, EnglishPairedWordsSystemPrompt, sentence, words)
 }
 
 func callWords(ctx context.Context, chat llm.Chat, system, sentence string, words []WordInput) (WordsResult, aiusage.Usage, error) {

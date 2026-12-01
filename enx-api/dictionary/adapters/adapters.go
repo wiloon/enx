@@ -197,8 +197,25 @@ func (b TokenBilling) Settle(ctx context.Context, userID string, usage dictionar
 // user's explanationLanguage preference.
 type ExplanationLanguages struct {
 	Preferences interface {
+		Get(ctx context.Context, userID string) (map[preferences.Key]preferences.View, error)
 		EffectiveEnum(ctx context.Context, userID string, key preferences.Key) (string, error)
 	}
+}
+
+// SentencePreferences is what sentence translation reads: the explanation
+// language and whether to ask for span pairs, from one preference read. An
+// unavailable span-pair value is off.
+func (l ExplanationLanguages) SentencePreferences(ctx context.Context, userID string) (dictionary.Language, bool, error) {
+	views, err := l.Preferences.Get(ctx, userID)
+	if err != nil {
+		return "", false, err
+	}
+	lang, ok := views[preferences.ExplanationLanguage].Effective.(string)
+	if !ok {
+		return "", false, errors.New("dictionary: no explanation language preference")
+	}
+	spanPairs, _ := views[preferences.SentenceSpanPairs].Effective.(bool)
+	return dictionary.Language(lang), spanPairs, nil
 }
 
 func (l ExplanationLanguages) ExplanationLanguage(ctx context.Context, userID string) (dictionary.Language, error) {

@@ -1883,6 +1883,51 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
     })
   })
 
+  it.each([
+    'translateSentence',
+    'translateWordInContext',
+    'translateSentenceWithWords',
+  ])(
+    'carries the explanation language of a %s answer (ADR-103)',
+    async type => {
+      ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          chinese: 'a small animal',
+          explanationLanguage: 'en',
+        })
+      )
+
+      const response = await send({
+        type,
+        sentence: 'Cats.',
+        word: 'cats',
+        sentenceWords: [{ word: 'cats', dictionaryDefinition: '' }],
+      })
+
+      expect(response).toMatchObject({
+        success: true,
+        explanationLanguage: 'en',
+      })
+    }
+  )
+
+  it.each(['translateSentence', 'translateSentenceWithWords'])(
+    'carries the span pairs of a %s answer (ADR-103)',
+    async type => {
+      const pairs = [{ original: 'cats', translation: '猫' }]
+      ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+        jsonResponse(200, { success: true, chinese: '猫。', pairs })
+      )
+      const response = await send({
+        type,
+        sentence: 'Cats.',
+        sentenceWords: [{ word: 'cats', dictionaryDefinition: '' }],
+      })
+      expect(response).toMatchObject({ success: true, pairs })
+    }
+  )
+
   it('normalizes a missing words array to an empty list', async () => {
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(
       jsonResponse(200, { success: true, chinese: '猫。' })
