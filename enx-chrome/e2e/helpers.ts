@@ -378,6 +378,9 @@ export async function mockBackendFetch(
       LemmaNote: string
       PronunciationUS: string
       PronunciationUK: string
+      // An English-mode entry (ADR-098).
+      ExplanationLanguage: 'en'
+      Senses: { pos: string; gloss: string }[]
     }>
     /**
      * The GET /api/me/review-words answer, as [english, queryCount] pairs
@@ -412,6 +415,11 @@ export async function mockBackendFetch(
      * language (ADR-098). Unset leaves preferences requests unstubbed.
      */
     explanationLanguage?: 'zh-Hans' | 'en'
+    /**
+     * Fields both sentence endpoints answer with, over the default
+     * `chinese` (e.g. `pairs`, ADR-103).
+     */
+    sentenceReply?: Record<string, unknown>
   } = {}
 ) {
   let [sw] = context.serviceWorkers()
@@ -442,6 +450,7 @@ export async function mockBackendFetch(
   const dailyQuotaLeft = options.dailyQuotaLeft ?? null
   const quotaUpgrade = options.quotaUpgrade ?? true
   const explanationLanguage = options.explanationLanguage ?? null
+  const sentenceReply = options.sentenceReply ?? {}
 
   await sw.evaluate(
     ({
@@ -456,6 +465,7 @@ export async function mockBackendFetch(
       dailyQuotaLeft,
       quotaUpgrade,
       explanationLanguage,
+      sentenceReply,
     }) => {
       let language = explanationLanguage
       let quotaLeft = dailyQuotaLeft ?? Number.MAX_SAFE_INTEGER
@@ -631,6 +641,7 @@ export async function mockBackendFetch(
                   chinese: `${w.word}义`,
                   why: '',
                 })),
+                ...sentenceReply,
               }),
               {
                 status: 200,
@@ -644,10 +655,10 @@ export async function mockBackendFetch(
               headers: { 'Content-Type': 'application/json' },
             })
           }
-          return new Response(JSON.stringify({ chinese: '译文' }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          })
+          return new Response(
+            JSON.stringify({ chinese: '译文', ...sentenceReply }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
         }
 
         return realFetch(input, init)
@@ -665,6 +676,7 @@ export async function mockBackendFetch(
       dailyQuotaLeft,
       quotaUpgrade,
       explanationLanguage,
+      sentenceReply,
     }
   )
 }
