@@ -225,11 +225,14 @@ describe('SidePanel click in the panel (ADR-103)', () => {
     const definition = 'n. 公司\nn. 拥有 subsidiary 的 2020 集团'
     await show(wordCard('multinational', { dictionaryChinese: definition }))
 
-    for (const token of ['公司', '2020', 'n']) clickWord(definition, token)
+    // Each line of the definition is a sense of its own (ADR-103 Decision 2).
+    const line = 'n. 拥有 subsidiary 的 2020 集团'
+    clickWord('n. 公司', '公司')
+    for (const token of ['2020', 'n']) clickWord(line, token)
     await settle()
     expect(mockSend).not.toHaveBeenCalled()
 
-    clickWord(definition, 'subsidiary')
+    clickWord(line, 'subsidiary')
     await expectLookup('subsidiary', 'n. 拥有 subsidiary 的 2020 集团')
   })
 

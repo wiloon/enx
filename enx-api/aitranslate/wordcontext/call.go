@@ -14,21 +14,22 @@ import (
 // missing why is tolerated, a missing word gloss is an error. The usage is
 // returned on every path so the caller bills by actual consumption.
 func Call(ctx context.Context, chat llm.Chat, sentence, word, definition string) (Result, aiusage.Usage, error) {
-	return call(ctx, chat, SystemPrompt, sentence, word, definition)
+	return CallWith(ctx, chat, false, sentence, word, Dictionary{Definition: definition})
 }
 
-// CallEnglish is Call with the gloss and its why in plain English.
-func CallEnglish(ctx context.Context, chat llm.Chat, sentence, word, definition string) (Result, aiusage.Usage, error) {
-	return call(ctx, chat, EnglishSystemPrompt, sentence, word, definition)
-}
-
-func call(ctx context.Context, chat llm.Chat, system, sentence, word, definition string) (Result, aiusage.Usage, error) {
+// CallWith is Call for either explanation language (english: the gloss and its
+// why in plain English) and a request that may carry the numbered sense list.
+func CallWith(ctx context.Context, chat llm.Chat, english bool, sentence, word string, dict Dictionary) (Result, aiusage.Usage, error) {
+	system := SystemPrompt
+	if english {
+		system = EnglishSystemPrompt
+	}
 	content, u, err := chat(ctx, "translate_word_in_context", Temperature, system,
-		BuildUserContent(sentence, word, definition))
+		BuildDictionaryContent(sentence, word, dict))
 	if err != nil {
 		return Result{}, u, err
 	}
-	res, err := ParseResult(content)
+	res, err := ParseResult(content, dict.Senses...)
 	if err != nil {
 		return Result{}, u, err
 	}

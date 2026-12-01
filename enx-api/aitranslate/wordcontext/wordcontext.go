@@ -18,8 +18,13 @@ import (
 	"strings"
 
 	"enx-api/aitranslate/en"
+	"enx-api/aitranslate/sense"
 	"enx-api/aitranslate/zh"
 )
+
+// senseRule asks for the pick from a numbered list (ADR-103 Decision 2).
+const senseRule = `- When the dictionary definition is given as numbered "Dictionary senses", you may add "sense": the number of one listed sense, as a JSON integer, only when that sense is a direct match for the meaning in "word". Omit "sense" for a derived usage (figurative extension, part-of-speech shift, idiom, narrowing) and when no listed sense matches. A "Lemma note" is context, not a numbered sense.
+`
 
 // SystemPrompt asks the model for the target word's meaning as used in THIS
 // sentence, then whether the supplied dictionary definition covers that
@@ -42,7 +47,7 @@ Rules:
   - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
   - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
   - One short sentence, no pinyin, no quotes. Never mention or rule out dictionary senses that don't apply.
-` + zh.SimplifiedRule
+` + senseRule + zh.SimplifiedRule
 
 // EnglishSystemPrompt is SystemPrompt for a reader who wants explanations in
 // plain English (ADR-098); the reply shape and the "why" rule are the same.
@@ -59,7 +64,7 @@ Rules:
   - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
   - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
   - One short sentence, no quotes. Never mention or rule out dictionary senses that don't apply.
-` + en.PlainRule
+` + senseRule + en.PlainRule
 
 // Temperature matches sentenceword's 0.3 -- one most-natural rendering, not
 // creative variety.
@@ -69,15 +74,26 @@ const Temperature = 0.3
 // contextual meaning covered by the dictionary definition, or no dictionary
 // definition was available to compare against. Otherwise it is one short
 // sentence on why the word means this here, naming at most the one
-// dictionary sense the meaning comes from.
+// dictionary sense the meaning comes from. Sense is the 1-based entry of the
+// sent sense list that directly matches the meaning, 0 for none.
 type Result struct {
 	WordChinese string
 	Why         string
+	Sense       int
 }
 
 type wireResult struct {
-	Word string `json:"word"`
-	Why  string `json:"why"`
+	Word  string          `json:"word"`
+	Why   string          `json:"why"`
+	Sense json.RawMessage `json:"sense"`
+}
+
+// Dictionary is what a request carries of the word's dictionary entry. A
+// non-empty Senses list replaces Definition as the evidence.
+type Dictionary struct {
+	Definition string
+	Senses     []string
+	LemmaNote  string
 }
 
 // BuildUserContent formats the user message every provider sends alongside
@@ -85,11 +101,20 @@ type wireResult struct {
 // definition is empty, so the prompt never references a missing dictionary
 // entry.
 func BuildUserContent(sentence, word, definition string) string {
-	content := fmt.Sprintf("Sentence: %s\nWord: %s", sentence, word)
-	if definition != "" {
-		content += fmt.Sprintf("\nDictionary definition: %s", definition)
+	return BuildDictionaryContent(sentence, word, Dictionary{Definition: definition})
+}
+
+// BuildDictionaryContent is BuildUserContent for a request that may carry the
+// numbered sense list.
+func BuildDictionaryContent(sentence, word string, dict Dictionary) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Sentence: %s\nWord: %s", sentence, word)
+	if len(dict.Senses) > 0 {
+		sense.Write(&b, "", dict.LemmaNote, dict.Senses)
+	} else if dict.Definition != "" {
+		fmt.Fprintf(&b, "\nDictionary definition: %s", dict.Definition)
 	}
-	return content
+	return b.String()
 }
 
 // CheckEnglish rejects an English-mode result written in Chinese. It is not
@@ -107,8 +132,10 @@ func CheckEnglish(res Result, sentence, word string) error {
 // reliably return a bare object even when told to, falling back to
 // fieldFallback when that span isn't valid JSON. Either way, word and why
 // come only from the reply's top-level object (#1136): a gloss nested
-// anywhere deeper is not the model's answer for this word.
-func ParseResult(raw string) (Result, error) {
+// anywhere deeper is not the model's answer for this word. senses is the list
+// the prompt numbered: Result.Sense is a pick from it, or 0. A reply that
+// needed fieldFallback carries no pick.
+func ParseResult(raw string, senses ...string) (Result, error) {
 	start := strings.IndexByte(raw, '{')
 	end := strings.LastIndexByte(raw, '}')
 	if start < 0 || end < start {
@@ -118,7 +145,11 @@ func ParseResult(raw string) (Result, error) {
 
 	var wire wireResult
 	if err := json.Unmarshal([]byte(obj), &wire); err == nil {
-		return newResult(wire.Word, wire.Why)
+		res, err := newResult(wire.Word, wire.Why)
+		if err == nil {
+			res.Sense = sense.Pick(wire.Sense, len(senses))
+		}
+		return res, err
 	}
 
 	return fieldFallback(obj)

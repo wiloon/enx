@@ -101,7 +101,7 @@ import {
 } from '@/lib/panelHistory'
 import { assumedLanguage } from '@/lib/assumedLanguageQuery'
 import { dictionaryDefinition } from '@/lib/dictionaryDefinition'
-import { MAX_PANEL_SENSES } from '@/lib/englishSenses'
+import { cardSenses, foldSenses, type CardSense } from '@/lib/cardSenses'
 import {
   BackgroundResponse,
   ContentMessage,
@@ -379,6 +379,45 @@ function contextErrorDisplay(
     : message
 }
 
+// One dictionary sense: a Wiktionary sense with its part of speech and
+// example, or a whole line of the Chinese definition.
+function SenseItem({
+  sense,
+  english,
+  onTextMouseUp,
+  onExampleMouseUp,
+}: {
+  sense: CardSense
+  english: boolean
+  // A word clicked in the sense or its example (ADR-103).
+  onTextMouseUp?: (e: ReactMouseEvent<HTMLElement>) => void
+  onExampleMouseUp?: (e: ReactMouseEvent<HTMLElement>) => void
+}) {
+  return (
+    <li
+      data-testid="sidepanel-sense"
+      className={`text-sm wrap-break-word ${english ? 'text-foreground' : 'text-muted-foreground'}`}
+    >
+      {english && (
+        <>
+          <span className="rounded-sm bg-brand-muted px-1 py-0.5 text-[10px] font-medium text-brand">
+            {sense.pos}
+          </span>{' '}
+        </>
+      )}
+      <span onMouseUp={onTextMouseUp}>{sense.text}</span>
+      {sense.example && (
+        <span
+          className="block text-xs italic text-muted-foreground"
+          onMouseUp={onExampleMouseUp}
+        >
+          {sense.example}
+        </span>
+      )}
+    </li>
+  )
+}
+
 // One word/phrase card: headline (word + phonetic + play + lookup count),
 // dismiss button, error rows, and the meaning block (AI in-context gloss over
 // the generic dictionary meaning). Shared by the top-level list and every
@@ -418,6 +457,10 @@ function WordCard({
     card.explanationLanguage === 'en' && card.dictionaryStatus !== 'none'
   const wordCard = card.dictionaryStatus !== 'none'
   const lookup = wordCard ? lookupOnMouseUp(onWordClick) : undefined
+  // A line of the Chinese definition (ADR-103).
+  const definitionLookup = wordCard
+    ? lookupOnMouseUp(onWordClick, { definition: true })
+    : undefined
   // Wiktionary's IPA strings carry their own slashes (ADR-098).
   const phonetic = english
     ? [
@@ -427,7 +470,9 @@ function WordCard({
         .filter(Boolean)
         .join(' · ')
     : formatPhonetic(card.pronunciation)
-  const senses = (english && card.senses?.slice(0, MAX_PANEL_SENSES)) || []
+  const senses = card.dictionaryStatus === 'none' ? [] : cardSenses(card)
+  const { shown, folded } = foldSenses(senses)
+  const listedSenses = expanded ? [...shown, ...folded] : shown
   const lemmaNote = english ? card.lemmaNote : undefined
   const hasSpeaker = cardHasSpeaker(card)
   // One failure (the API down for a moment) fails the dictionary and the AI
@@ -462,10 +507,6 @@ function WordCard({
     dictionaryErrorText !== undefined &&
     dictionaryErrorText !== shownAbove &&
     dictionaryErrorText !== contextErrorText
-  const dictLong =
-    !!card.dictionaryChinese &&
-    (card.dictionaryChinese.length > 40 ||
-      card.dictionaryChinese.includes('\n'))
 
   return (
     <div
@@ -622,12 +663,11 @@ function WordCard({
         )}
 
       {/* Meaning block: the AI in-sentence gloss (tagged 本句, blue) sits
-          above the generic dictionary meaning (gray, clamped to 3 lines --
-          ECDICT dumps can be very long). */}
+          above the generic dictionary senses, two shown and the rest folded
+          (ADR-103 Decision 2). */}
       {(card.contextStatus === 'loading' ||
         card.contextStatus === 'loaded' ||
         card.dictionaryStatus === 'loading' ||
-        card.dictionaryChinese ||
         lemmaNote ||
         senses.length > 0) && (
         <div className="mt-1.5 space-y-1">
@@ -660,61 +700,36 @@ function WordCard({
             <p className="text-muted-foreground text-xs">
               Loading dictionary definition...
             </p>
-          ) : english ? (
+          ) : (
             <>
               {lemmaNote && (
                 <p className="text-xs text-muted-foreground">{lemmaNote}</p>
               )}
               {senses.length > 0 && (
                 <ol className="space-y-1">
-                  {senses.map((sense, i) => (
-                    <li
-                      key={i}
-                      data-testid="sidepanel-sense"
-                      className="text-sm text-foreground wrap-break-word"
-                    >
-                      <span className="rounded-sm bg-brand-muted px-1 py-0.5 text-[10px] font-medium text-brand">
-                        {sense.pos}
-                      </span>{' '}
-                      <span onMouseUp={lookup}>{sense.gloss}</span>
-                      {sense.example && (
-                        <span
-                          className="block text-xs italic text-muted-foreground"
-                          onMouseUp={lookup}
-                        >
-                          {sense.example}
-                        </span>
-                      )}
-                    </li>
+                  {listedSenses.map(sense => (
+                    <SenseItem
+                      key={sense.number}
+                      sense={sense}
+                      english={english}
+                      onTextMouseUp={english ? lookup : definitionLookup}
+                      onExampleMouseUp={lookup}
+                    />
                   ))}
                 </ol>
               )}
-            </>
-          ) : (
-            card.dictionaryChinese && (
-              <div>
-                <p
-                  className={`text-muted-foreground text-sm whitespace-pre-line ${expanded ? '' : 'line-clamp-3'}`}
-                  onMouseUp={
-                    wordCard
-                      ? lookupOnMouseUp(onWordClick, { definition: true })
-                      : undefined
-                  }
+              {folded.length > 0 && (
+                <button
+                  type="button"
+                  data-testid={`sidepanel-toggle-meaning-${card.word}`}
+                  aria-expanded={expanded}
+                  onClick={onToggleExpand}
+                  className="rounded-sm text-xs text-brand hover:underline active:opacity-70 focus-visible:outline-2 focus-visible:outline-brand"
                 >
-                  {card.dictionaryChinese}
-                </p>
-                {dictLong && (
-                  <button
-                    type="button"
-                    data-testid={`sidepanel-toggle-meaning-${card.word}`}
-                    onClick={onToggleExpand}
-                    className="text-xs text-muted-foreground hover:text-brand mt-0.5"
-                  >
-                    {expanded ? 'Collapse' : 'Expand'}
-                  </button>
-                )}
-              </div>
-            )
+                  {expanded ? 'Collapse' : 'Expand'}
+                </button>
+              )}
+            </>
           )}
         </div>
       )}

@@ -2,6 +2,7 @@ package sentenceword
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -49,7 +50,7 @@ func TestDedupeWordsMatchesChromeCardKeys(t *testing.T) {
 		{Word: "ΟΣ"},
 		{Word: "\u0085bank"},
 	}
-	if !slices.Equal(got, want) {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+q, want %+q", got, want)
 	}
 }
