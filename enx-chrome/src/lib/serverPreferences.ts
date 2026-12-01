@@ -32,11 +32,12 @@ export type ExplanationLanguageView = {
 export type PreferencesData = Record<PreferenceKey, PreferenceView> & {
   // Missing from an older server's response or an older cached copy.
   explanationLanguage?: ExplanationLanguageView
+  sentenceSpanPairs?: PreferenceView
 }
 
 // null returns a key to its default.
 export type PreferenceChanges = Partial<
-  Record<PreferenceKey, boolean | null>
+  Record<PreferenceKey | 'sentenceSpanPairs', boolean | null>
 > & { explanationLanguage?: string | null }
 
 export type PreferencesResult =

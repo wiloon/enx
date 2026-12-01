@@ -2,6 +2,7 @@ import { config } from '@/config/env'
 import AiWordFallbackSetting from '@/components/AiWordFallbackSetting'
 import ArticleChoiceSharingSetting from '@/components/ArticleChoiceSharingSetting'
 import ExplanationLanguageSetting from '@/components/ExplanationLanguageSetting'
+import SentenceSpanPairsSetting from '@/components/SentenceSpanPairsSetting'
 import '@/index.css'
 import { initSentry } from '@/lib/sentry'
 import { useWordHighlightEnabled } from '@/hooks/useWordHighlightEnabled'
@@ -110,12 +111,13 @@ function OptionsContent() {
         {/* Explanation language (stored in the account, ADR-098) */}
         <ExplanationLanguageSetting />
 
-        {/* AI word lookup (stored in the account, ADR-044) */}
+        {/* AI settings (stored in the account, ADR-044) */}
         <div className="bg-background rounded-lg shadow-lg p-6 mb-6">
           <h2 className="text-xl font-semibold mb-4 text-foreground">
-            AI Word Lookup
+            AI Features
           </h2>
           <AiWordFallbackSetting />
+          <SentenceSpanPairsSetting />
         </div>
 
         {/* Article choice sharing (ADR-073), asked by the popup first */}
