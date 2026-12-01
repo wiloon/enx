@@ -121,12 +121,14 @@ describe('SidePanel span pairs (ADR-103)', () => {
     await show({ pairs: PAIRS })
 
     hover('sidepanel-sentence', 'Big')
+    expect(marked()).toEqual(['大公司'])
     hover('sidepanel-sentence', 'well')
-    expect(marked()).toEqual([])
+    expect(CSS.highlights.has('enx-sp-pair')).toBe(false)
 
     hover('sidepanel-sentence', 'Big')
+    expect(marked()).toEqual(['大公司'])
     fireEvent.pointerLeave(screen.getByTestId('sidepanel-sentence'))
-    expect(marked()).toEqual([])
+    expect(CSS.highlights.has('enx-sp-pair')).toBe(false)
   })
 
   it.each([
@@ -140,9 +142,9 @@ describe('SidePanel span pairs (ADR-103)', () => {
     await show(entry)
 
     hover('sidepanel-sentence', 'Big')
+    expect(CSS.highlights.has('enx-sp-pair')).toBe(false)
     hover('sidepanel-chinese', '大')
-
-    expect(marked()).toEqual([])
+    expect(CSS.highlights.has('enx-sp-pair')).toBe(false)
   })
 
   const sentencePage = () => {
@@ -173,6 +175,46 @@ describe('SidePanel span pairs (ADR-103)', () => {
     hover('sidepanel-chinese', '大')
 
     expect(marked()).toEqual(['Big firms'])
+  })
+
+  it('marks the pairs of a sentence-with-words reply after a history reload', async () => {
+    sessionBag[panelHistoryKey(TAB)] = {
+      ...emptyPanelHistory(),
+      entries: [
+        {
+          kind: 'word',
+          word: 'firms',
+          key: 'firms',
+          dictionaryStatus: 'loaded',
+          dictionaryChinese: '公司',
+          contextStatus: 'none',
+        },
+      ],
+    }
+    mockSend.mockImplementation(async ({ type }) =>
+      type === 'translateSentenceWithWords'
+        ? {
+            success: true,
+            chinese: CHINESE,
+            words: [{ word: 'firms', chinese: '企业', why: '' }],
+            pairs: PAIRS,
+          }
+        : { success: false }
+    )
+
+    const view = sentencePage()
+    await screen.findByText('企业')
+    view.unmount()
+    CSS.highlights.clear()
+    mockSend.mockClear()
+    render(<SidePanel />)
+    await screen.findByText(CHINESE)
+    hover('sidepanel-chinese', '大')
+
+    expect(marked()).toEqual(['Big firms'])
+    expect(mockSend).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'translateSentenceWithWords' })
+    )
   })
 
   it.each([

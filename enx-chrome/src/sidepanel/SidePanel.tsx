@@ -36,7 +36,6 @@ import {
   pairAtPoint,
   resolveSpanPairs,
   samePair,
-  toRange,
   type ResolvedSpanPair,
   type SpanSide,
 } from '@/lib/spanPairs'
@@ -197,6 +196,13 @@ const cardText = (
     `[${attribute}="${CSS.escape(sentenceId)}"]`
   )?.firstChild
   return node instanceof Text ? node : null
+}
+
+const toRange = (node: Text, { start, end }: CharSpan): Range => {
+  const range = node.ownerDocument.createRange()
+  range.setStart(node, start)
+  range.setEnd(node, end)
+  return range
 }
 
 // Replaces every sentence-card highlight in the panel with Ranges built from
@@ -1810,7 +1816,12 @@ function SidePanelContent() {
     (sentenceId, side, at) => {
       const node = at && cardText(listRef.current, sentenceId, side)
       const pair =
-        node && pairAtPoint(node, side, spanPairs.get(sentenceId) ?? [], at)
+        node &&
+        pairAtPoint(side, spanPairs.get(sentenceId) ?? [], at, span => {
+          const range = toRange(node, span)
+          // jsdom has no layout, so its ranges have no boxes.
+          return Array.from(range.getClientRects?.() ?? [])
+        })
       setHoveredPair(previous => {
         if (!pair) return null
         // Same object while the pointer stays on the pair: no re-render.

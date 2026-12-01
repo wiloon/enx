@@ -91,30 +91,22 @@ const finder = (display: string) => {
 const overlaps = (a: CharSpan, b: CharSpan): boolean =>
   a.start < b.end && b.start < a.end
 
-export const toRange = (node: Text, { start, end }: CharSpan): Range => {
-  const range = document.createRange()
-  range.setStart(node, start)
-  range.setEnd(node, end)
-  return range
-}
+type SpanRect = { left: number; right: number; top: number; bottom: number }
 
 // The pair whose text on `side` is drawn under the point (client
 // coordinates). The caret nearest a point can sit on text the pointer is not
 // on, so the ranges' own boxes decide.
 export const pairAtPoint = (
-  node: Text,
   side: SpanSide,
   pairs: readonly ResolvedSpanPair[],
-  { x, y }: { x: number; y: number }
+  { x, y }: { x: number; y: number },
+  rectsFor: (span: CharSpan) => readonly SpanRect[]
 ): ResolvedSpanPair | undefined =>
-  pairs.find(pair => {
-    const range = toRange(node, pair[side])
-    // jsdom has no layout, so its ranges have no boxes.
-    if (typeof range.getClientRects !== 'function') return false
-    return Array.from(range.getClientRects()).some(
+  pairs.find(pair =>
+    rectsFor(pair[side]).some(
       r => x >= r.left && x < r.right && y >= r.top && y < r.bottom
     )
-  })
+  )
 
 const sameSpan = (a: CharSpan, b: CharSpan): boolean =>
   a.start === b.start && a.end === b.end
