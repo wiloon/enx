@@ -31,6 +31,7 @@ import {
 } from './panelHistory'
 import { dictionaryDefinition } from './dictionaryDefinition'
 import type { ExplanationLanguage } from './assumedExplanationLanguage'
+import type { SpanPair } from './spanPairs'
 
 export const PANEL_HISTORY_KEY_PREFIX = 'enx-panel-history'
 export const PANEL_HISTORY_MAX_ENTRIES = 100
@@ -610,6 +611,7 @@ export type CombinedResponse =
       words: { word: string; chinese: string; why: string }[]
       // The language of `chinese` and of every gloss (ADR-103).
       explanationLanguage?: ExplanationLanguage
+      pairs?: SpanPair[]
     }
   | {
       success: false
@@ -644,6 +646,7 @@ const applyCombined = (
       ? {
           chinese: response.chinese,
           chineseLanguage: response.explanationLanguage,
+          pairs: response.pairs ?? [],
           status: 'loaded',
           sessionExpired: false,
           sessionUnverified: false,

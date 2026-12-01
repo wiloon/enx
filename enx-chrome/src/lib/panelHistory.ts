@@ -10,6 +10,7 @@ import {
   type ExplanationLanguage,
 } from './assumedExplanationLanguage'
 import type { Sense } from './englishSenses'
+import type { SpanPair } from './spanPairs'
 import { tokenizeWords } from './wordHighlight'
 import type { WordData } from '@/types'
 
@@ -115,6 +116,9 @@ export interface SentenceEntry {
   // The explanation language `chinese` was written in (ADR-103); 'en' makes
   // it an English restatement whose words can be looked up.
   chineseLanguage?: ExplanationLanguage
+  // The reply's raw span pairs between `sentence` and `chinese` (ADR-103
+  // Decision 5); absent on cards saved before they existed.
+  pairs?: SpanPair[]
   errorMessage: string
   errorHttpStatus?: number
   sessionExpired?: boolean
