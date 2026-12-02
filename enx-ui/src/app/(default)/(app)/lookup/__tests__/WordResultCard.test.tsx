@@ -16,20 +16,6 @@ const data: WordData = {
   WordType: 0,
 }
 
-it('hides Clear when no onClear is given (non-admins)', () => {
-  render(<WordResultCard data={data} />)
-  expect(
-    screen.queryByRole('button', { name: 'Clear' })
-  ).not.toBeInTheDocument()
-})
-
-it('shows Clear for admins and calls onClear', () => {
-  const onClear = jest.fn()
-  render(<WordResultCard data={data} onClear={onClear} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
-  expect(onClear).toHaveBeenCalledTimes(1)
-})
-
 it('plays the word when the speaker button is clicked', () => {
   render(<WordResultCard data={data} />)
   fireEvent.click(screen.getByRole('button', { name: 'Play pronunciation' }))

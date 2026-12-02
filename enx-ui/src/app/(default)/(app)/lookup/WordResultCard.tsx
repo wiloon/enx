@@ -9,9 +9,6 @@ import type { LookupWord } from '@/lib/lookupAnswer'
 
 interface WordResultCardProps {
   data: LookupWord
-  // Admin-only: omit it and the Clear button is not rendered.
-  onClear?: () => void
-  clearing?: boolean
   // Admin-only: the lookup source to show beside the id (ADR-040).
   source?: string | null
   // Looks another word up: omit it and the base form is not linked.
@@ -40,8 +37,6 @@ function BaseFormLink({
 
 export default function WordResultCard({
   data,
-  onClear,
-  clearing = false,
   source,
   onLookUp,
 }: WordResultCardProps) {
@@ -97,17 +92,6 @@ export default function WordResultCard({
             </p>
           )}
         </div>
-        {onClear && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onClear}
-            disabled={clearing}
-            className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-          >
-            {clearing ? 'Clearing...' : 'Clear'}
-          </Button>
-        )}
       </div>
 
       {englishMode ? (

@@ -44,7 +44,6 @@ export default function WordLookupPage() {
             ? apiService.dictionaryEntries(word, language)
             : apiService.dictionaryEntries(word),
         record: (id) => apiService.recordWordLookup(id),
-        remove: (word) => apiService.deleteWord(word),
         recorded: () => {
           void queryClient.invalidateQueries({ queryKey: ['word-list'] })
           void queryClient.invalidateQueries({ queryKey: ['stats-overview'] })
@@ -63,10 +62,6 @@ export default function WordLookupPage() {
   const lookUpBaseForm = (lemma: string) => {
     setSearchWord(lemma)
     void flow.submit(lemma)
-  }
-
-  const handleClear = async () => {
-    if (await flow.clear()) setSearchWord('')
   }
 
   const { answer, error } = view
@@ -105,8 +100,6 @@ export default function WordLookupPage() {
         <WordResultCard
           data={answer.word}
           onLookUp={lookUpBaseForm}
-          onClear={isAdmin ? handleClear : undefined}
-          clearing={view.clearing}
           source={isAdmin ? shownLookupSource(answer.word.Source) : null}
         />
       )}

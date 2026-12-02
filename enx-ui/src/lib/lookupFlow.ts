@@ -1,7 +1,7 @@
 // One visit to /lookup: form submissions, the explanation-language switch
-// (ADR-103 Decision 1) and Clear. A submission records at most one lookup,
-// whatever is read for it afterwards, and a response that arrives after a newer
-// read or a Clear is dropped.
+// (ADR-103 Decision 1). A submission records at most one lookup, whatever is
+// read for it afterwards, and a response that arrives after a newer submission
+// is dropped.
 
 import type {
   ApiResponse,
@@ -19,7 +19,6 @@ export interface LookupView {
   // A form submission or a switch is reading definitions.
   reading?: 'search' | 'switch'
   recording: boolean
-  clearing: boolean
   switchShown: boolean
   // The switch's selection; none when the last response named no language.
   language?: ExplanationLanguage
@@ -31,12 +30,11 @@ export interface LookupView {
 export const initialLookupView: LookupView = {
   word: '',
   recording: false,
-  clearing: false,
   switchShown: false,
 }
 
 export const canSwitch = (view: LookupView): boolean =>
-  view.switchShown && !view.reading && !view.recording && !view.clearing
+  view.switchShown && !view.reading && !view.recording
 
 export interface LookupFlowDeps {
   read: (
@@ -44,7 +42,6 @@ export interface LookupFlowDeps {
     language?: ExplanationLanguage
   ) => Promise<ApiResponse<unknown>>
   record: (wordId: string) => Promise<ApiResponse<WordLookupRecord>>
-  remove: (word: string) => Promise<unknown>
   // A recording request settled, so counts elsewhere may have changed.
   recorded: () => void
 }
@@ -76,8 +73,7 @@ export function createLookupFlow(
   show: (view: LookupView) => void
 ) {
   let view = initialLookupView
-  // Replaced by each submission and by Clear; work holding an older one is
-  // stale.
+  // Replaced by each submission; work holding an older one is stale.
   let submission: Submission | undefined
   // The language chosen with the switch, for the rest of the visit.
   let chosen: ExplanationLanguage | undefined
@@ -163,29 +159,6 @@ export function createLookupFlow(
       if (!submission || !canSwitch(view) || language === view.language) return
       chosen = language
       await read(submission, 'switch')
-    },
-
-    // Resolves to false when it left the view alone: there was no word to clear,
-    // or a newer search was submitted meanwhile.
-    async clear(): Promise<boolean> {
-      if (!view.word) return false
-      const cleared = submission && { ...submission }
-      submission = cleared
-      update({ reading: undefined, recording: false, clearing: true })
-      try {
-        await deps.remove(view.word)
-        if (submission !== cleared) return false
-        update({
-          word: '',
-          switchShown: false,
-          language: undefined,
-          answer: undefined,
-          error: undefined,
-        })
-        return true
-      } finally {
-        update({ clearing: false })
-      }
     },
   }
 }
