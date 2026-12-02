@@ -68,10 +68,6 @@ func (r *ReaderDocuments) CreateDocument(ctx context.Context, userID, content st
 		return nil, ErrContentTooLong
 	}
 
-	if err := r.evictOldestIfAtCap(ctx, userID); err != nil {
-		return nil, err
-	}
-
 	row := sqlitex.ReaderDocument{
 		ID:           uuid.NewString(),
 		UserID:       userID,
@@ -81,7 +77,15 @@ func (r *ReaderDocuments) CreateDocument(ctx context.Context, userID, content st
 		ExpiresAt:    now.Add(retentionPeriod).UnixMilli(),
 	}
 
-	if err := r.db.WithContext(ctx).Create(&row).Error; err != nil {
+	// Eviction and INSERT commit together: a failed INSERT must not cost the
+	// user their oldest document (ADR-022 Addendum 3).
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := evictOldestIfAtCap(tx, userID); err != nil {
+			return err
+		}
+		return tx.Create(&row).Error
+	})
+	if err != nil {
 		return nil, err
 	}
 
@@ -219,9 +223,10 @@ func summarize(content string) string {
 
 // evictOldestIfAtCap deletes userID's oldest document when they are already
 // at MaxDocumentsPerUser, making room for the document about to be created.
-func (r *ReaderDocuments) evictOldestIfAtCap(ctx context.Context, userID string) error {
+// It runs on tx so the caller can commit it together with the INSERT.
+func evictOldestIfAtCap(tx *gorm.DB, userID string) error {
 	var count int64
-	if err := r.db.WithContext(ctx).Model(&sqlitex.ReaderDocument{}).
+	if err := tx.Model(&sqlitex.ReaderDocument{}).
 		Where("user_id = ?", userID).Count(&count).Error; err != nil {
 		return err
 	}
@@ -230,7 +235,7 @@ func (r *ReaderDocuments) evictOldestIfAtCap(ctx context.Context, userID string)
 	}
 
 	var oldest sqlitex.ReaderDocument
-	if err := r.db.WithContext(ctx).
+	if err := tx.
 		Where("user_id = ?", userID).
 		Order("created_at ASC").
 		Limit(1).
@@ -241,5 +246,5 @@ func (r *ReaderDocuments) evictOldestIfAtCap(ctx context.Context, userID string)
 		return nil
 	}
 
-	return r.db.WithContext(ctx).Delete(&sqlitex.ReaderDocument{}, "id = ?", oldest.ID).Error
+	return tx.Delete(&sqlitex.ReaderDocument{}, "id = ?", oldest.ID).Error
 }
