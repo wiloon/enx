@@ -332,6 +332,16 @@ _Avoid_: 同期群、批次、cohort week（单说时指人还是指日期不清
 某个用户至少有一次成功查词的一个本地日期；只被每日查词配额拒绝的那天不算。按用户本地日期算，与按 UTC 日算的活跃用户不同。
 _Avoid_: 活跃日、登录日
 
+### 收款（enx-api / enx-ui）
+
+**收款渠道（payment channel）**：
+用户付钱的通道：Stripe、支付宝、微信支付。每个部署用配置开关决定启用哪些渠道，海外版是 Stripe，国内版是支付宝和微信支付。见 adr-104。
+_Avoid_: 支付方式（那是渠道内的形态，如扫码、手机网站支付）、provider（与 AI provider 混淆）
+
+**充值订单（top-up order）**：
+国内版收款渠道上的一次积分购买：本地先建、键是发给渠道的商户订单号，状态从 `pending` 到 `paid` 只转换一次，转换时发放充值积分。海外版的充值走 Stripe Checkout，没有充值订单。见 adr-104。
+_Avoid_: 支付记录、交易（单说时不清楚指本地订单还是渠道侧交易）
+
 ### Subscription acceptance (enx-api)
 
 **Accepted subscription**:
