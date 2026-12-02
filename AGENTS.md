@@ -48,7 +48,7 @@ These rules hold for all code: enx-api, enx-ui and enx-chrome alike.
 
 **Run one test.** Look the command up here; don't guess the runner.
 
-- **enx-ui and enx-chrome use Jest**, not Vitest. From the repo root: `pnpm --dir enx-ui exec jest --runTestsByPath '<path>' --verbose -t '<name pattern>'`; use `--dir enx-chrome` for the extension. Quote the exact path, written relative to the selected sub-project.
+- **enx-ui and enx-chrome use Jest**, not Vitest. From the repo root: `pnpm --dir enx-ui exec jest --runTestsByPath '<path>' --reporters=default --verbose -t '<name pattern>'`; use `--dir enx-chrome` for the extension. Quote the exact path, written relative to the selected sub-project.
 - **enx-api:** from `enx-api/`, `go test -v <package> -run '^<TestName>$'`. Use `.` for the root package and `./path/to/package` otherwise. Add `-tags=integration` for a file with `//go:build integration`.
 - **Confirm the intended test appears in the output as executed** before you count the result as red or green. Zero tests run is neither.
 

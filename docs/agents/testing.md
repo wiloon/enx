@@ -29,8 +29,8 @@ Each sub-project's `Taskfile.yml` and `package.json` are the source of truth. Th
 | Sub-project | Runner | Unit | One test | Other |
 |---|---|---|---|---|
 | enx-api | `go test` | `task test` | from `enx-api/`: `go test -v . -run '^TestName$'` (root package) or `go test -v ./path/to/pkg -run '^TestName$'`; add `-tags=integration` for a file with `//go:build integration` | `task test-integration`, `task test-coverage`, `task test-pkg PKG=./enx`; see `enx-api/docs/TESTING.md` |
-| enx-chrome | Jest | `pnpm test` | from the repo root: `pnpm --dir enx-chrome exec jest --runTestsByPath '<path>' --verbose -t '<name pattern>'` | `pnpm build:e2e && pnpm test:e2e`; see `enx-chrome/E2E_TESTING.md` |
-| enx-ui | Jest | `pnpm test` | from the repo root: `pnpm --dir enx-ui exec jest --runTestsByPath '<path>' --verbose -t '<name pattern>'` | `pnpm test:e2e` |
+| enx-chrome | Jest | `pnpm test` | from the repo root: `pnpm --dir enx-chrome exec jest --runTestsByPath '<path>' --reporters=default --verbose -t '<name pattern>'` | `pnpm build:e2e && pnpm test:e2e`; see `enx-chrome/E2E_TESTING.md` |
+| enx-ui | Jest | `pnpm test` | from the repo root: `pnpm --dir enx-ui exec jest --runTestsByPath '<path>' --reporters=default --verbose -t '<name pattern>'` | `pnpm test:e2e` |
 
 ### Selecting one test
 
@@ -41,7 +41,7 @@ Each sub-project's `Taskfile.yml` and `package.json` are the source of truth. Th
 
 ### Recognizing a run that executed nothing
 
-`[no tests to run]` (Go), `No tests found` (Jest), and a Jest run where every test is skipped all mean zero tests executed. Read the output before you count a run as red or green: the test you named must appear as `PASS`/`FAIL` (Go) or in the Jest summary as passed or failed, e.g. `Tests: 17 skipped, 1 passed, 18 total` for one selected test.
+`[no tests to run]` (Go), `No tests found` (Jest), and a Jest run where every test is skipped all mean zero tests executed. Read the output before you count a run as red or green: the test you named must appear as `PASS`/`FAIL` (Go) or as `✓`/`✕` in the Jest `--verbose` output (it lists skipped tests as `○ skipped`). The Jest summary has counts only, no names: use it to confirm exactly one test ran, e.g. `Tests: 17 skipped, 1 passed, 18 total`. This repo's Jest config prints only the summary unless you pass `--reporters=default`, so keep that flag in the command.
 
 ## E2E and Clerk sign-in
 
