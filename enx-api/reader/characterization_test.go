@@ -306,6 +306,25 @@ func TestStoreFailuresAreReturned(t *testing.T) {
 			t.Fatalf("rows %+v", rows)
 		}
 	})
+	t.Run("inserting at the cap", func(t *testing.T) {
+		db, s := openSubject(t)
+		fillToCap(t, s)
+		oldestID := storedRows(t, db)[0].ID
+		failOn(t, db, "INSERT")
+		if doc, err := s.create(ctx, owner, "text", time.Now()); err == nil || doc != nil {
+			t.Fatalf("got %v, %v", doc, err)
+		}
+		rows := storedRows(t, db)
+		if len(rows) != reader.MaxDocumentsPerUser {
+			t.Fatalf("got %d rows, want %d", len(rows), reader.MaxDocumentsPerUser)
+		}
+		for _, row := range rows {
+			if row.ID == oldestID {
+				return
+			}
+		}
+		t.Fatalf("oldest document %s was evicted by a failed create", oldestID)
+	})
 	t.Run("finding the oldest", func(t *testing.T) {
 		db, s := openSubject(t)
 		fillToCap(t, s)
