@@ -46,7 +46,13 @@ These rules hold for all code: enx-api, enx-ui and enx-chrome alike.
 - **jsdom locks logic only.** It has no layout, no painting and no colours. Layout, positioning, overflow, scrollbars, colour and animation need Playwright in a real browser. Where Playwright can't run them, the PR lists manual checks, and your reply says plainly what you did not see in a browser.
 - **Done means:** commit your changes, run `git fetch origin main`, then `task ci:changed` passes. It runs the CI code checks (suite, typecheck, lint, build) of every workflow your committed changes touch; uncommitted files are not considered, and the image builds stay CI-only. Every skipped test (e.g. e2e without Clerk credentials) is named in the PR.
 
-Test types, where tests live, commands and e2e sign-in: [docs/agents/testing.md](docs/agents/testing.md).
+**Run one test.** Look the command up here; don't guess the runner.
+
+- **enx-ui and enx-chrome use Jest**, not Vitest. From the repo root: `pnpm --dir enx-ui exec jest --runTestsByPath '<path>' --verbose -t '<name pattern>'`; use `--dir enx-chrome` for the extension. Quote the exact path, written relative to the selected sub-project.
+- **enx-api:** from `enx-api/`, `go test -v <package> -run '^<TestName>$'`. Use `.` for the root package and `./path/to/package` otherwise. Add `-tags=integration` for a file with `//go:build integration`.
+- **Confirm the intended test appears in the output as executed** before you count the result as red or green. Zero tests run is neither.
+
+Test types, where tests live, commands, single-test forms and e2e sign-in: [docs/agents/testing.md](docs/agents/testing.md).
 
 ## Domain-driven design: every sub-project
 
@@ -71,7 +77,7 @@ All three sub-projects keep the domain apart from the machinery around it:
 | File | Read it when |
 |------|--------------|
 | [docs/agents/principles.md](docs/agents/principles.md) | reviewing or revising an issue or ADR; deciding something an issue or ADR leaves open; the owner asks you to add a principle |
-| [docs/agents/testing.md](docs/agents/testing.md) | choosing a test type, running e2e, signing in for e2e, shooting screenshots for a PR's manual checks |
+| [docs/agents/testing.md](docs/agents/testing.md) | choosing a test type, running a single test, a suite or e2e, signing in for e2e, shooting screenshots for a PR's manual checks |
 | [docs/agents/enx-api-design.md](docs/agents/enx-api-design.md) | adding an enx-api domain service, repository or entity |
 | [docs/agents/logging.md](docs/agents/logging.md) | adding or changing enx-api log lines |
 | [docs/agents/adding-website-support.md](docs/agents/adding-website-support.md) | making the extension work on a new website |

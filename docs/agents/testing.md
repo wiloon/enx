@@ -26,11 +26,22 @@ Next to the code, in a `__tests__/` directory beside the file under test (`src/l
 
 Each sub-project's `Taskfile.yml` and `package.json` are the source of truth. The usual entry points:
 
-| Sub-project | Unit | Other |
-|---|---|---|
-| enx-api | `task test` | `task test-integration`, `task test-coverage`, `task test-pkg PKG=./enx`; see `enx-api/docs/TESTING.md` |
-| enx-chrome | `pnpm test` | `pnpm build:e2e && pnpm test:e2e`; see `enx-chrome/E2E_TESTING.md` |
-| enx-ui | `pnpm test` | `pnpm test:e2e` |
+| Sub-project | Runner | Unit | One test | Other |
+|---|---|---|---|---|
+| enx-api | `go test` | `task test` | from `enx-api/`: `go test -v . -run '^TestName$'` (root package) or `go test -v ./path/to/pkg -run '^TestName$'`; add `-tags=integration` for a file with `//go:build integration` | `task test-integration`, `task test-coverage`, `task test-pkg PKG=./enx`; see `enx-api/docs/TESTING.md` |
+| enx-chrome | Jest | `pnpm test` | from the repo root: `pnpm --dir enx-chrome exec jest --runTestsByPath '<path>' --verbose -t '<name pattern>'` | `pnpm build:e2e && pnpm test:e2e`; see `enx-chrome/E2E_TESTING.md` |
+| enx-ui | Jest | `pnpm test` | from the repo root: `pnpm --dir enx-ui exec jest --runTestsByPath '<path>' --verbose -t '<name pattern>'` | `pnpm test:e2e` |
+
+### Selecting one test
+
+- **Jest path.** Write the path relative to the sub-project and quote it. `--runTestsByPath` matches the exact file, so the parentheses and brackets of Next.js route groups and dynamic segments (`src/app/(default)/__tests__/pricing.test.tsx`) need no escaping. Without it, Jest reads the argument as a regex.
+- **Jest `-t`.** It is a regex over the full test name, enclosing `describe` names included. Anchor it (`'^Pricing page renders the plans$'`) and escape regex metacharacters in the name (`\(`, `\.`) to select exactly one test. Leave `-t` out to run the whole file.
+- **enx-chrome `pnpm test`** runs `node --test` scripts (`enx-fake-ai`, `scripts/__tests__`) before Jest. Those are not Jest tests; for one Jest test use `pnpm exec jest` as above.
+- **Go.** `-run` is also a regex: anchor it with `^…$`. A file tagged `integration` is invisible without `-tags=integration`.
+
+### Recognizing a run that executed nothing
+
+`[no tests to run]` (Go), `No tests found` (Jest), and a Jest run where every test is skipped all mean zero tests executed. Read the output before you count a run as red or green: the test you named must appear as `PASS`/`FAIL` (Go) or in the Jest summary as passed or failed, e.g. `Tests: 17 skipped, 1 passed, 18 total` for one selected test.
 
 ## E2E and Clerk sign-in
 
