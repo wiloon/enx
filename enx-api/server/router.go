@@ -505,7 +505,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// the OPS_STATS_TOKEN bearer instead; without the token the handler
 	// answers 404. Counts only, no user ids.
 	userStatsDaily := userstats.NewDailyHandler(
-		userstats.NewService(repo.UserStats{}, time.Now), cfg.Ops.StatsToken.Reveal(), time.Now)
+		userstats.NewService(userstats.UserStats{}, time.Now), cfg.Ops.StatsToken.Reveal(), time.Now)
 	router.GET("/api/ops/user-stats/daily", userStatsDaily.Serve)
 
 	return router

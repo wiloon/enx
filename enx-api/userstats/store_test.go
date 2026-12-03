@@ -1,4 +1,4 @@
-package repo
+package userstats
 
 import (
 	"context"
@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/userstats"
 	"enx-api/utils/sqlitex"
 
 	"github.com/glebarez/sqlite"
@@ -43,9 +42,9 @@ func seedUser(t *testing.T, clerkID string, createdAt time.Time) {
 
 func seedLookupEvent(t *testing.T, userID string, at time.Time, outcome string) {
 	t.Helper()
-	if err := AddLookupEvent(context.Background(), sqlitex.LookupEvent{
+	if err := sqlitex.DB.WithContext(context.Background()).Create(&sqlitex.LookupEvent{
 		UserID: userID, At: at.UnixMilli(), Outcome: outcome,
-	}); err != nil {
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 }
@@ -135,7 +134,7 @@ func TestSaveActiveDayReplacesTheRow(t *testing.T) {
 	newUserStatsDB(t)
 	ctx := context.Background()
 	store := UserStats{}
-	for _, d := range []userstats.ActiveDay{
+	for _, d := range []ActiveDay{
 		{Date: "2026-10-14", DAU: 1, WAU: 1, MAU: 1},
 		{Date: "2026-10-15", DAU: 1, WAU: 2, MAU: 3},
 		{Date: "2026-10-15", DAU: 4, WAU: 5, MAU: 6},
@@ -149,7 +148,7 @@ func TestSaveActiveDayReplacesTheRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := userstats.ActiveDay{Date: "2026-10-15", DAU: 4, WAU: 5, MAU: 6}
+	want := ActiveDay{Date: "2026-10-15", DAU: 4, WAU: 5, MAU: 6}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("ActiveDays = %+v, want [%+v]", got, want)
 	}

@@ -29,20 +29,20 @@ func TestLookupEventJobRollsUpActiveUsersBeforeDeleting(t *testing.T) {
 		}
 	}
 
-	svc := userstats.NewService(repo.UserStats{}, func() time.Time { return now })
+	svc := userstats.NewService(userstats.UserStats{}, func() time.Time { return now })
 	runLookupEventJob(ctx, db, now, retention, svc)
 
-	days, err := repo.UserStats{}.ActiveDays(ctx, "2026-09-16", "2026-09-16")
+	days, err := userstats.UserStats{}.ActiveDays(ctx, "2026-09-16", "2026-09-16")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(days) != 1 || days[0].MAU != 2 {
 		t.Fatalf("2026-09-16 = %+v, want MAU 2 (the expiring user still counted)", days)
 	}
-	if _, ok, _ := (repo.UserStats{}).FirstEvent(ctx); !ok {
+	if _, ok, _ := (userstats.UserStats{}).FirstEvent(ctx); !ok {
 		t.Fatal("every event was deleted")
 	}
-	if first, _, _ := (repo.UserStats{}).FirstEvent(ctx); first.Before(now.AddDate(0, 0, -retention)) {
+	if first, _, _ := (userstats.UserStats{}).FirstEvent(ctx); first.Before(now.AddDate(0, 0, -retention)) {
 		t.Errorf("an event past retention is still there: %v", first)
 	}
 }
@@ -59,7 +59,7 @@ func TestStatsJobDeletesQuotaUsageOutsideTheLookupEventRetention(t *testing.T) {
 		}
 	}
 
-	runStatsJobs(context.Background(), db, now, time.Hour, retention, userstats.NewService(repo.UserStats{}, func() time.Time { return now }))
+	runStatsJobs(context.Background(), db, now, time.Hour, retention, userstats.NewService(userstats.UserStats{}, func() time.Time { return now }))
 
 	var days []string
 	db.Model(&sqlitex.DictionaryQuotaUsage{}).Order("utc_day").Pluck("utc_day", &days)
@@ -83,7 +83,7 @@ func TestStatsJobPurgesExpiredIngestLogRows(t *testing.T) {
 		}
 	}
 
-	runStatsJobs(context.Background(), db, now, ttl, 31, userstats.NewService(repo.UserStats{}, func() time.Time { return now }))
+	runStatsJobs(context.Background(), db, now, ttl, 31, userstats.NewService(userstats.UserStats{}, func() time.Time { return now }))
 
 	var left []string
 	if err := db.Model(&sqlitex.StatsIngestLog{}).Order("client_event_id").Pluck("client_event_id", &left).Error; err != nil {
@@ -114,7 +114,7 @@ func TestStatsJobRollsUpAnonymousDeviceUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	runStatsJobs(context.Background(), db, now, time.Hour, 31, userstats.NewService(repo.UserStats{}, func() time.Time { return now }))
+	runStatsJobs(context.Background(), db, now, time.Hour, 31, userstats.NewService(userstats.UserStats{}, func() time.Time { return now }))
 
 	var got []sqlitex.AnonymousLookupsDay
 	db.Find(&got)
