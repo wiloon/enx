@@ -338,7 +338,7 @@ func readMeta(ctx context.Context, db *sql.DB) (map[string]string, error) {
 
 // counts are the meta rows that count rows of a table, plus the forms the
 // builder dropped; bad names the ones whose value is not a number.
-func counts(meta map[string]string) (out map[string]int64, bad []string) {
+func counts(meta map[string]string) (out map[string]int64, bad []badCount) {
 	out = map[string]int64{}
 	for k, v := range meta {
 		if !strings.HasSuffix(k, "_rows") && k != "forms_dropped_missing_lemma" {
@@ -346,15 +346,18 @@ func counts(meta map[string]string) (out map[string]int64, bad []string) {
 		}
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			bad = append(bad, fmt.Sprintf("%s %q", k, v))
+			bad = append(bad, badCount{key: k, value: v})
 			delete(out, k)
 			continue
 		}
 		out[k] = n
 	}
-	sort.Strings(bad)
+	sort.Slice(bad, func(i, j int) bool { return bad[i].key < bad[j].key })
 	return out, bad
 }
+
+// badCount is a count row whose value is not a number, key kept apart from value.
+type badCount struct{ key, value string }
 
 // compare prints one line per count, old → new, and fails a guarded count that
 // fell by more than maxDropPercent unless expectChange. Every other count is
@@ -366,12 +369,11 @@ func (c *checker) compare(oldPath string, oldMeta map[string]string, path string
 	skip := map[string]bool{}
 	for _, f := range []struct {
 		path string
-		bad  []string
+		bad  []badCount
 	}{{oldPath, oldBad}, {path, newBad}} {
 		for _, b := range f.bad {
-			c.operational("%s: meta count %s is not a number; its comparison is skipped", f.path, b)
-			key, _, _ := strings.Cut(b, " ")
-			skip[key] = true
+			c.operational("%s: meta count %s %q is not a number; its comparison is skipped", f.path, b.key, b.value)
+			skip[b.key] = true
 		}
 	}
 	for k := range skip {

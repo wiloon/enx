@@ -292,6 +292,20 @@ func TestAMalformedCountIsReportedNotTreatedAsAbsent(t *testing.T) {
 		}
 		wantContains(t, "stdout", stdout, "senses_rows: ")
 	})
+	t.Run("key with a space, malformed only in previous", func(t *testing.T) {
+		current := copyOf(t, good, "wiktionary-2026-10-30_r2.db")
+		previous := copyOf(t, good, "wiktionary-2026-10-30_r1.db")
+		execSQL(t, current, `INSERT INTO meta (key, value) VALUES ('custom count_rows', '5')`)
+		execSQL(t, previous, `INSERT INTO meta (key, value) VALUES ('custom count_rows', 'many')`)
+		code, stdout, stderr := runCheck(t, Expectations{}, "-file", current, "-previous", previous)
+		if code != 2 {
+			t.Fatalf("code %d, want 2; stderr %s", code, stderr)
+		}
+		wantContains(t, "stderr", stderr, previous, "custom count_rows")
+		if strings.Contains(stdout, "custom count_rows") {
+			t.Errorf("a count that could not be read was compared:\n%s", stdout)
+		}
+	})
 	t.Run("current", func(t *testing.T) {
 		current := copyOf(t, good, "wiktionary-2026-10-30_r2.db")
 		execSQL(t, current, `UPDATE meta SET value = '' WHERE key = 'examples_rows'`)
