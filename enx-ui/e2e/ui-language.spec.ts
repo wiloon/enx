@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { NAVIGATION_PROGRESS_SHOW_DELAY_MS } from '../src/lib/navigationProgress'
 
 // ADR-096 in a real browser: the legal pages in both languages under their
 // own URLs and <html lang>, the switch, and everything else staying English.
@@ -260,6 +261,8 @@ async function expectLogoScrollsToTopInPlace(page: Page) {
   await expect.poll(() => new URL(page.url()).hash).toBe('')
   expect(new URL(page.url()).pathname).toBe('/zh')
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  // Keep observing through the show delay, with time for the bar to render.
+  await page.waitForTimeout(NAVIGATION_PROGRESS_SHOW_DELAY_MS * 2)
   const state = await page.evaluate(() => {
     const w = window as unknown as Record<string, unknown>
     return { same: w.__sameDocument, saw: w.__sawProgress }
