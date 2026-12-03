@@ -334,7 +334,7 @@ describe('/pricing in Chinese', () => {
 
     const c = within(card('免费版'))
     expect(
-      c.getByText('点击任意单词查看词典释义,设有每日查词配额')
+      c.getByText('点击任意单词查看词典释义，设有每日查词配额')
     ).toBeInTheDocument()
     expect(c.queryByText(/\d.*试用积分/)).toBeNull()
   })
