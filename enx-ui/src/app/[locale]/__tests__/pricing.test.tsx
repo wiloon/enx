@@ -333,7 +333,9 @@ describe('/pricing in Chinese', () => {
     await renderPricing('zh')
 
     const c = within(card('免费版'))
-    expect(c.getByText(/每日查词配额/)).toBeInTheDocument()
+    expect(
+      c.getByText('点击任意单词查看词典释义,设有每日查词配额')
+    ).toBeInTheDocument()
     expect(c.queryByText(/\d.*试用积分/)).toBeNull()
   })
 
@@ -341,11 +343,12 @@ describe('/pricing in Chinese', () => {
     await renderPricing('zh')
 
     const note = screen.getByText(/美元/)
-    const links = within(note).getAllByRole('link')
-    expect(links.map((l) => l.getAttribute('href')).sort()).toEqual([
-      '/zh/refund',
-      '/zh/terms',
-    ])
+    expect(
+      within(note).getByRole('link', { name: '退款政策' })
+    ).toHaveAttribute('href', '/zh/refund')
+    expect(
+      within(note).getByRole('link', { name: '用户协议' })
+    ).toHaveAttribute('href', '/zh/terms')
   })
 
   it('labels the calls to action in Chinese', async () => {
@@ -357,26 +360,31 @@ describe('/pricing in Chinese', () => {
 })
 
 describe.each(['en', 'zh'] as const)('/pricing CTAs in %s', (locale) => {
-  it('sends a signed-out visitor to sign up, then on to /billing', async () => {
-    await renderPricing(locale)
+  const labels =
+    locale === 'en'
+      ? { free: 'Get started', sub: 'Subscribe', topup: 'Buy' }
+      : { free: '开始使用', sub: '订阅', topup: '购买' }
 
-    const ctas = await screen.findAllByRole('link', {
-      name: locale === 'en' ? 'Subscribe' : '订阅',
-    })
-    for (const cta of ctas) {
-      expect(cta).toHaveAttribute('href', '/sign-up?redirect_url=%2Fbilling')
+  it.each([
+    [false, '/sign-up?redirect_url=%2Fbilling'],
+    [true, '/billing'],
+  ])(
+    'points every Free, subscription and top-up CTA correctly (signed in: %s)',
+    async (isSignedIn, href) => {
+      mockUseAuth.mockReturnValue({ isSignedIn })
+      await renderPricing(locale)
+
+      for (const [name, count] of [
+        [labels.free, 1],
+        [labels.sub, 3],
+        [labels.topup, 3],
+      ] as const) {
+        const ctas = await screen.findAllByRole('link', { name })
+        expect(ctas).toHaveLength(count)
+        for (const cta of ctas) expect(cta).toHaveAttribute('href', href)
+      }
     }
-  })
-
-  it('sends a signed-in viewer straight to /billing', async () => {
-    mockUseAuth.mockReturnValue({ isSignedIn: true })
-    await renderPricing(locale)
-
-    const [cta] = await screen.findAllByRole('link', {
-      name: locale === 'en' ? 'Subscribe' : '订阅',
-    })
-    expect(cta).toHaveAttribute('href', '/billing')
-  })
+  )
 })
 
 describe('/pricing metadata', () => {
