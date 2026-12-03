@@ -25,6 +25,10 @@
     "en": "English",
     "zh": "简体中文"
   },
+  "UiLanguageBar": {
+    "offer": "View this page in English",
+    "close": "Close"
+  },
   "SiteFooter": {
     "tagline": "AI-assisted English reading in your browser.",
     "product": "Product",

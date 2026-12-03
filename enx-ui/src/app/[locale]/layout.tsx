@@ -1,6 +1,8 @@
 import { notFound } from 'next/navigation'
+import { getTranslations } from 'next-intl/server'
+import UiLanguageBar from '@/components/site/UiLanguageBar'
 import RootDocument, { rootMetadata } from '@/components/site/RootDocument'
-import { UI_LANGUAGES, isUiLanguage } from '@/lib/uiLanguage'
+import { UI_LANGUAGES, isUiLanguage, type UiLanguage } from '@/lib/uiLanguage'
 
 // Root layout of the public pages localised in the URL (ADR-096 Decision 3):
 // /privacy is English (proxy.ts rewrites it to /en/privacy), /zh/privacy
@@ -25,5 +27,23 @@ export default async function LocaleLayout({
 }: LayoutProps<'/[locale]'>) {
   const { locale } = await params
   if (!isUiLanguage(locale)) notFound()
-  return <RootDocument lang={locale}>{children}</RootDocument>
+  // Each prompt comes from the file of the language it offers; the close
+  // button speaks the current page's language.
+  const offer = async (language: UiLanguage) =>
+    (await getTranslations({ locale: language, namespace: 'UiLanguageBar' }))(
+      'offer'
+    )
+  const current = await getTranslations({
+    locale,
+    namespace: 'UiLanguageBar',
+  })
+  return (
+    <RootDocument lang={locale}>
+      {children}
+      <UiLanguageBar
+        prompts={{ en: await offer('en'), zh: await offer('zh') }}
+        closeLabel={current('close')}
+      />
+    </RootDocument>
+  )
 }

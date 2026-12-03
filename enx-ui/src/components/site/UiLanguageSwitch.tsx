@@ -11,7 +11,8 @@ import {
 } from '@/lib/uiLanguage'
 
 // The UI language switch (ADR-096 Decision 4), in the header bar and in the
-// mobile menu. It is the only writer of the choice cookie. A localised page
+// mobile menu. It writes the choice cookie, as does every localised page
+// visit (UiLanguageBar, ADR-106). A localised page
 // moves to its other-language URL; the change between root layouts is a full
 // page load. Any other page stays where it is: it is English whatever the
 // choice, until it is localised by choice.

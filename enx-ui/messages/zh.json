@@ -25,6 +25,10 @@
     "en": "English",
     "zh": "简体中文"
   },
+  "UiLanguageBar": {
+    "offer": "查看中文版",
+    "close": "关闭"
+  },
   "SiteFooter": {
     "tagline": "在浏览器里借助 AI 读英文。",
     "product": "产品",

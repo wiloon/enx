@@ -92,7 +92,8 @@ export function uiLanguageOutsideLocale({
   return isUiLanguage(deploymentDefault) ? deploymentDefault : 'en'
 }
 
-// Written only by the language switch; opening a /zh URL records nothing.
+// Written by the language switch and by every localised page visit
+// (UiLanguageBar, ADR-106), so the latest visit's language is the choice.
 export const UI_LANGUAGE_CHOICE_COOKIE = 'catglish_ui_language'
 const ONE_YEAR_SECONDS = 365 * 24 * 60 * 60
 
