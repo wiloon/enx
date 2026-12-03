@@ -10,10 +10,12 @@ import {
 export const dynamic = 'force-dynamic'
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const base = process.env.SITE_URL || 'https://enx.wiloon.lab'
+  const origin = new URL(process.env.SITE_URL || 'https://enx.wiloon.lab')
+    .origin
+  const absolute = (path: string) => new URL(path, origin).toString()
   return [
     ...['/help', ...HELP_GUIDES.map((guide) => guide.href)].map((path) => ({
-      url: `${base}${path}`,
+      url: absolute(path),
       changeFrequency: 'monthly' as const,
       priority: 0.6,
     })),
@@ -26,7 +28,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
       const languages = Object.fromEntries(
         UI_LANGUAGES.map((language) => [
           language,
-          `${base}${hrefInUiLanguage(path, language)}`,
+          absolute(hrefInUiLanguage(path, language)),
         ])
       )
       return UI_LANGUAGES.map((language) => ({

@@ -74,16 +74,17 @@ test.describe('navigation progress bar', () => {
     await page.goto('/privacy')
     await page.goto('/')
 
-    let sawBar = false
-    const watch = page.waitForSelector('[data-testid="navigation-progress"]', {
-      state: 'visible',
-      timeout: 2000,
+    // Observe in the page from before the click, so a bar shown at any moment
+    // is recorded; the marker proves the click stayed in this document.
+    await page.evaluate(() => {
+      const w = window as unknown as Record<string, unknown>
+      w.__sameDocument = true
+      w.__sawBar = false
+      const selector = '[data-testid="navigation-progress"]'
+      new MutationObserver(() => {
+        if (document.querySelector(selector)) w.__sawBar = true
+      }).observe(document.documentElement, { childList: true, subtree: true })
     })
-    watch
-      .then(() => {
-        sawBar = true
-      })
-      .catch(() => {})
 
     // / and the legal pages share one root layout, so this is a client
     // navigation. /pricing is not a fast target: it loads data from enx-api
@@ -93,9 +94,17 @@ test.describe('navigation progress bar', () => {
       .getByRole('link', { name: 'Privacy Policy' })
       .click()
     await expect(page).toHaveURL(/\/privacy/)
+    await expect(
+      page.getByRole('heading', { level: 1, name: /Privacy/ })
+    ).toBeVisible()
+    // Give a late-showing bar time to appear before asserting it never did.
+    await page.waitForTimeout(1000)
     await expect(bar(page)).toHaveCount(0)
-    await watch.catch(() => {})
-    expect(sawBar).toBe(false)
+    const state = await page.evaluate(() => {
+      const w = window as unknown as Record<string, unknown>
+      return { same: w.__sameDocument, saw: w.__sawBar }
+    })
+    expect(state).toEqual({ same: true, saw: false })
   })
 
   test('sweeps a brand-coloured segment across a fainter track', async ({

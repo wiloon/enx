@@ -136,9 +136,11 @@ test('/ is the English landing page and /zh the Chinese one', async ({
     'href',
     /^https?:\/\/[^/]+\/?$/
   )
-  await expect(
-    page.locator('link[rel="alternate"][hreflang="zh"]')
-  ).toHaveAttribute('href', /\/zh$/)
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+    'content',
+    /^Catglish keeps you reading English/
+  )
+  await expectLandingAlternates(page)
 
   await page.goto('/zh')
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
@@ -151,7 +153,22 @@ test('/ is the English landing page and /zh the Chinese one', async ({
     'href',
     /\/zh$/
   )
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+    'content',
+    /用英文读懂英文/
+  )
+  await expectLandingAlternates(page)
 })
+
+/** Both hreflang alternates are absolute URLs: the English root and /zh. */
+async function expectLandingAlternates(page: Page) {
+  await expect(
+    page.locator('link[rel="alternate"][hreflang="en"]')
+  ).toHaveAttribute('href', /^https?:\/\/[^/]+\/?$/)
+  await expect(
+    page.locator('link[rel="alternate"][hreflang="zh"]')
+  ).toHaveAttribute('href', /^https?:\/\/[^/]+\/zh$/)
+}
 
 test('/en redirects to /', async ({ page }) => {
   const response = await page.request.get('/en', { maxRedirects: 0 })
@@ -201,6 +218,41 @@ test('on /zh the section and pricing links keep /zh, Help does not, and the logo
 
   await nav.getByRole('link', { name: '功能' }).click()
   await expect(page).toHaveURL(/\/zh#features$/)
+  await expectLogoScrollsToTopInPlace(page)
+})
+
+test('on /zh at a narrow width the Chinese mobile menu reaches a section, and the logo returns to the top', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 800 })
+  await page.goto('/zh')
+  await page.getByRole('button', { name: '打开菜单' }).click()
+  await page
+    .getByRole('navigation', { name: '菜单' })
+    .getByRole('link', { name: '功能' })
+    .click()
+  await expect(page).toHaveURL(/\/zh#features$/)
+  await expectLogoScrollsToTopInPlace(page)
+})
+
+/**
+ * Click the header logo while a fragment is set: it must stay in the same
+ * document (no reload), clear the fragment, scroll to the top, and never show
+ * the navigation progress bar.
+ */
+async function expectLogoScrollsToTopInPlace(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(0)
+  await page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>
+    w.__sameDocument = true
+    w.__sawProgress = false
+    const selector = '[data-testid="navigation-progress"]'
+    new MutationObserver(() => {
+      if (document.querySelector(selector)) w.__sawProgress = true
+    }).observe(document.documentElement, { childList: true, subtree: true })
+  })
   await page
     .getByRole('banner')
     .getByRole('link', { name: 'Catglish Beta' })
@@ -208,7 +260,12 @@ test('on /zh the section and pricing links keep /zh, Help does not, and the logo
   await expect.poll(() => new URL(page.url()).hash).toBe('')
   expect(new URL(page.url()).pathname).toBe('/zh')
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
-})
+  const state = await page.evaluate(() => {
+    const w = window as unknown as Record<string, unknown>
+    return { same: w.__sameDocument, saw: w.__sawProgress }
+  })
+  expect(state).toEqual({ same: true, saw: false })
+}
 
 for (const path of ['/zh/help', '/en/help']) {
   test(`${path} is not a page`, async ({ page }) => {

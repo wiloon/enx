@@ -33,7 +33,13 @@ const eslintConfig = [
   // "/:locale" as a page matching every single-segment path and flags plain
   // <a> links (legal pages, test fixtures) to routes that do exist. The locale
   // prefix is next-intl's, not a real dynamic route.
+  // Scoped to the files whose plain <a> links are intentional (legal-page
+  // cross-references, and fixtures that test document navigation).
   {
+    files: [
+      'src/app/\\[locale\\]/**/*{En,Zh}.tsx',
+      'src/components/site/__tests__/NavigationProgressBar.test.tsx',
+    ],
     rules: { '@next/next/no-html-link-for-pages': 'off' },
   },
   // Registers the `prettier` plugin, enables `prettier/prettier: error`, and

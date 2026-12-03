@@ -69,7 +69,7 @@ describe('landing page metadata', () => {
     const metadata = await landing.generateMetadata(params('zh'))
 
     expect(metadata.title).toBe('Catglish — 用英文读懂英文')
-    expect(metadata.description).toMatch(/[一-龥]/)
+    expect(metadata.description).toMatch(/用英文读懂英文/)
     expect(metadata.alternates).toEqual({
       canonical: '/zh',
       languages: { en: '/', zh: '/zh' },

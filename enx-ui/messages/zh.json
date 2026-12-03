@@ -78,7 +78,7 @@
   },
   "Landing": {
     "title": "{siteName} — 用英文读懂英文",
-    "description": "{siteName} 让你一直读英文。只在卡住的单词或句子上给你帮助，告诉你单词在这句话里的意思，查过的词再遇到时会带着下划线。不做整页翻译。",
+    "description": "{siteName}，用英文读懂英文。让你一直读英文，只在卡住的单词或句子上给你帮助，告诉你单词在这句话里的意思，查过的词再遇到时会带着下划线。不做整页翻译。",
     "Hero": {
       "tagline": "Read English in English",
       "gloss": "用英文读懂英文",

@@ -66,3 +66,28 @@ it('lists a page that is not localised once, without a language prefix', () => {
   expect(urls).toContain('https://enx.wiloon.lab/help')
   expect(urls.filter((url) => url.includes('/zh/help'))).toEqual([])
 })
+
+describe('with a trailing slash in SITE_URL', () => {
+  const original = process.env.SITE_URL
+  beforeEach(() => {
+    process.env.SITE_URL = 'https://example.com/'
+  })
+  afterEach(() => {
+    if (original === undefined) delete process.env.SITE_URL
+    else process.env.SITE_URL = original
+  })
+
+  it('never produces a double slash, for either landing entry or its alternates', () => {
+    const entries = sitemap()
+    const languages = {
+      en: 'https://example.com/',
+      zh: 'https://example.com/zh',
+    }
+    for (const url of Object.values(languages)) {
+      expect(entries).toContainEqual(
+        expect.objectContaining({ url, alternates: { languages } })
+      )
+    }
+    expect(entries.filter((entry) => /\w\/\//.test(entry.url))).toEqual([])
+  })
+})
