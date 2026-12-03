@@ -149,9 +149,7 @@ for (const [url, locale, text, destination, destLang] of [
       destLang === 'zh' ? 'zh-Hans' : 'en'
     )
     await link.click()
-    await expect
-      .poll(() => new URL(page.url()).pathname)
-      .toBe(destination)
+    await expect.poll(() => new URL(page.url()).pathname).toBe(destination)
     await expect.poll(() => choiceOf(page)).toBe(destLang)
     // Suppressed on the destination and after a reload.
     await page.reload()

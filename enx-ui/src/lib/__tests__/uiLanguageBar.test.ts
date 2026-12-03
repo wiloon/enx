@@ -30,7 +30,11 @@ describe('languageBarOffer', () => {
 
   it('offers nothing for another base language, even if a later one qualifies', () => {
     expect(
-      languageBarOffer({ page: 'en', languages: ['fr-FR', 'zh-CN'], shown: false })
+      languageBarOffer({
+        page: 'en',
+        languages: ['fr-FR', 'zh-CN'],
+        shown: false,
+      })
     ).toBeNull()
     expect(
       languageBarOffer({ page: 'zh', languages: ['de', 'en-US'], shown: false })
@@ -47,7 +51,9 @@ describe('languageBarOffer', () => {
   })
 
   it('offers nothing for an empty list', () => {
-    expect(languageBarOffer({ page: 'en', languages: [], shown: false })).toBeNull()
+    expect(
+      languageBarOffer({ page: 'en', languages: [], shown: false })
+    ).toBeNull()
   })
 
   it('offers nothing once the bar has appeared', () => {

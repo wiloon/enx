@@ -68,6 +68,9 @@ export default function UiLanguageBar({
     })
     if (wanted === null || !claimFirstAppearance()) return
     shownOnPath.current = pathname
+    // Browser-only state (languages, storage) read after hydration, so the
+    // server HTML never carries the bar.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setOffer(wanted)
   }, [page, pathname])
 
