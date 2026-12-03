@@ -149,6 +149,25 @@ async function waitForHydration(page: Page) {
   )
 }
 
+// Fibre keys only show that hydration started. The bar records the visit in
+// the same effect pass that decides on the prompt, so drop the choice cookie,
+// navigate, and wait for it to be written again; then let React commit the state the
+// effects set (two frames) before a test asserts the bar's absence.
+async function waitForBarEvaluated(
+  page: Page,
+  navigate: () => Promise<unknown>
+) {
+  await page.context().clearCookies({ name: CHOICE })
+  await navigate()
+  await expect.poll(() => choiceOf(page)).toBeDefined()
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  )
+}
+
 // The language bar: each case uses a fresh context, so the once-only marker
 // in browser storage starts empty.
 const BAR_ZH = '查看中文版'
@@ -213,14 +232,11 @@ for (const c of BAR_CASES) {
 
     // Once only: reload the destination, then revisit a page whose language
     // still mismatches the preference. Neither shows the bar.
-    await page.reload()
-    await waitForHydration(page)
+    await waitForBarEvaluated(page, () => page.reload())
     await expect(page.locator(BAR)).toHaveCount(0)
-    await page.goto(c.url)
-    await waitForHydration(page)
+    await waitForBarEvaluated(page, () => page.goto(c.url))
     await expect(page.locator(BAR)).toHaveCount(0)
-    await page.reload()
-    await waitForHydration(page)
+    await waitForBarEvaluated(page, () => page.reload())
     await expect(page.locator(BAR)).toHaveCount(0)
     await context.close()
   })
@@ -236,8 +252,7 @@ test('a matching first preference gets no bar, even with a later one that would 
     })
   })
   const page = await context.newPage()
-  await page.goto('/privacy')
-  await waitForHydration(page)
+  await waitForBarEvaluated(page, () => page.goto('/privacy'))
   await expect.poll(() => choiceOf(page)).toBe('en')
   await expect(page.locator(BAR)).toHaveCount(0)
   await context.close()
@@ -255,12 +270,10 @@ test('closing hides the bar at once, keeps the choice, and suppresses later visi
   expect(await choiceOf(page)).toBe('en')
   // /terms is English: the preference (zh-CN) still mismatches, so only the
   // once-only marker keeps the bar away.
-  await page.goto('/terms')
-  await waitForHydration(page)
+  await waitForBarEvaluated(page, () => page.goto('/terms'))
   await expect.poll(() => choiceOf(page)).toBe('en')
   await expect(page.locator(BAR)).toHaveCount(0)
-  await page.reload()
-  await waitForHydration(page)
+  await waitForBarEvaluated(page, () => page.reload())
   await expect(page.locator(BAR)).toHaveCount(0)
   await context.close()
 })
@@ -278,9 +291,8 @@ test('ignoring the first bar hides it after client navigation and on later pages
     .click()
   await expect(page).toHaveURL(/\/terms$/)
   await expect(page.locator(BAR)).toHaveCount(0)
-  await page.goto('/')
+  await waitForBarEvaluated(page, () => page.goto('/'))
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-  await waitForHydration(page)
   await expect(page.locator(BAR)).toHaveCount(0)
   await context.close()
 })
