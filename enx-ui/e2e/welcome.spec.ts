@@ -77,12 +77,13 @@ test.describe('/welcome (signed out)', () => {
     await expect(
       page.getByRole('link', { name: 'Add to Chrome' })
     ).toBeVisible()
+    // ADR-107: a confirmed visitor reaches both account actions early.
     await expect(
       page.getByRole('link', { name: 'Create free account', exact: true })
-    ).toHaveCount(0)
+    ).toBeVisible()
     await expect(
       page.getByRole('link', { name: 'Sign in', exact: true })
-    ).toHaveCount(0)
+    ).toBeVisible()
     await expect(
       page.getByRole('region', { name: 'Sample article' })
     ).toHaveCount(0)
@@ -116,9 +117,10 @@ test.describe('/welcome (signed out)', () => {
     await expect(page).toHaveURL(/\/$/)
   })
 
-  test('asks a pinned installer to create a free account or sign in', async ({
+  test('lets a pinned installer try a lookup on the sample article before the account step', async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
     await page.addInitScript(() => {
       Object.defineProperty(window, 'chrome', {
         configurable: true,
@@ -136,42 +138,79 @@ test.describe('/welcome (signed out)', () => {
     await page.goto('/welcome?src=install')
 
     const current = page.locator('[aria-current="step"]')
-    await expect(current.locator('p').first()).toHaveText(
-      'Create your free account'
-    )
-    // Installed: the lone word-lookup illustration, not the walkthrough.
-    const illustration = page.getByRole('img', {
-      name: 'An English article: click a word and Catglish shows its meaning in a small card',
-    })
-    await expect(illustration).toBeVisible()
-    expect(
-      await illustration.evaluate((el) => (el as HTMLImageElement).naturalWidth)
-    ).toBeGreaterThan(0)
+    await expect(current.locator('p').first()).toHaveText('Turn on Catglish')
+    await expect(
+      page.getByRole('region', { name: 'Sample article' })
+    ).toBeVisible()
     await expect(
       page.getByRole('region', { name: 'How to install' })
     ).toHaveCount(0)
     await expect(
-      current.getByText('Look up words and translate sentences as you read.')
-    ).toBeVisible()
+      page.getByRole('img', {
+        name: 'An English article: click a word and Catglish shows its meaning in a small card',
+      })
+    ).toHaveCount(0)
+    const titles = page.locator('ol > li > div > p:first-child')
+    await expect(titles).toHaveText([
+      'Catglish extension installed',
+      'Pin the Catglish icon',
+      'Turn on Catglish',
+      'Click any word in the article',
+      'Create your free account',
+    ])
+
+    const account = page.locator('ol > li').nth(4)
+    const create = account.getByRole('link', {
+      name: 'Create free account',
+      exact: true,
+    })
+    const signInLink = account.getByRole('link', {
+      name: 'Sign in',
+      exact: true,
+    })
+    const returnTo = encodeURIComponent('/welcome?src=install')
+    await expect(create).toHaveAttribute(
+      'href',
+      `/sign-up?redirect_url=${returnTo}`
+    )
+    await expect(signInLink).toHaveAttribute(
+      'href',
+      `/sign-in?redirect_url=${returnTo}`
+    )
     // Stub API returns trial terms (#1238); amount and length from config.
     await expect(
-      current.getByText('100 free AI credits included, valid for 30 days.')
+      account.getByText('100 free AI credits included, valid for 30 days.')
     ).toBeVisible()
     await expect(
-      current.getByText('Free AI credits included to get you started.')
+      account.getByText('Free AI credits included to get you started.')
     ).toHaveCount(0)
-    await expect(current.getByText('Free to start.')).toHaveCount(0)
+    const outline = await create.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return { bg: style.backgroundColor, border: style.borderTopWidth }
+    })
+
+    // The extension marks the page after a successful lookup (#1187).
+    await page.evaluate(() => {
+      document.documentElement.setAttribute('data-enx-learning', 'on')
+      document.documentElement.setAttribute('data-enx-looked-up', '1')
+    })
+    await expect(current.locator('p').first()).toHaveText(
+      'Create your free account'
+    )
     await expect(current.getByRole('link')).toHaveCount(2)
-    const returnTo = encodeURIComponent('/welcome?src=install')
-    await expect(
-      current.getByRole('link', { name: 'Create free account', exact: true })
-    ).toHaveAttribute('href', `/sign-up?redirect_url=${returnTo}`)
-    await expect(
-      current.getByRole('link', { name: 'Sign in', exact: true })
-    ).toHaveAttribute('href', `/sign-in?redirect_url=${returnTo}`)
-    await expect(
-      page.getByRole('link', { name: 'Continue', exact: true })
-    ).toHaveCount(0)
+    const brand = await create.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return { bg: style.backgroundColor, border: style.borderTopWidth }
+    })
+    expect(brand.bg).not.toBe(outline.bg)
+    // Learning mode off again: both try items stay ticked.
+    await page.evaluate(() =>
+      document.documentElement.removeAttribute('data-enx-learning')
+    )
+    await expect(current.locator('p').first()).toHaveText(
+      'Create your free account'
+    )
+    await expect(account.getByLabel('Current step')).toBeVisible()
   })
 })
 
@@ -724,19 +763,13 @@ test('shows the checking state until the extension answers, and updates after in
   await expect(page.locator('ol > li')).toHaveCount(5)
   await expect(
     page.getByRole('region', { name: 'Sample article' })
-  ).toHaveCount(0)
+  ).toBeVisible()
   const done = page.locator('ol > li').first()
   await expect(done.getByLabel('Done')).toBeVisible()
   const current = page.locator('ol > li').nth(1)
   await expect(current.getByText('Pin the Catglish icon')).toBeVisible()
   const skipPin = current.getByRole('button', { name: 'Skip', exact: true })
   await expect(skipPin).toBeVisible()
-  await expect(
-    page.getByRole('link', { name: 'Create free account', exact: true })
-  ).toHaveCount(0)
-  await expect(
-    page.getByRole('link', { name: 'Sign in', exact: true })
-  ).toHaveCount(0)
   const styles = await page.locator('ol > li > div > p').evaluateAll((titles) =>
     titles.map((title) => ({
       color: getComputedStyle(title).color,
@@ -770,7 +803,7 @@ test('shows the checking state until the extension answers, and updates after in
   })
   await skipPin.click()
   await expect(current.getByLabel('Skipped')).toBeVisible()
-  const account = page.locator('ol > li').nth(2)
+  const account = page.locator('ol > li').nth(4)
   const createAccount = account.getByRole('link', {
     name: 'Create free account',
     exact: true,
@@ -779,6 +812,7 @@ test('shows the checking state until the extension answers, and updates after in
   await expect(createAccount).toBeVisible()
   await expect(signIn).toBeVisible()
   await expect(skipPin).toHaveCount(0)
+  await createAccount.scrollIntoViewIfNeeded()
   await expect(createAccount).toBeInViewport()
   await page.screenshot({
     animations: 'disabled',
