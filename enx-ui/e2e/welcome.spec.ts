@@ -184,12 +184,20 @@ test.describe('/welcome (signed out)', () => {
     await expect(
       account.getByText('Free AI credits included to get you started.')
     ).toHaveCount(0)
-    const outline = await create.evaluate((el) => {
-      const style = getComputedStyle(el)
-      return { bg: style.backgroundColor, border: style.borderTopWidth }
-    })
+    const outlineBorder = await create.evaluate(
+      (el) => getComputedStyle(el).borderTopWidth
+    )
     // Secondary style: a visible outline border before the try step is done.
-    expect(parseFloat(outline.border)).toBeGreaterThan(0)
+    expect(parseFloat(outlineBorder)).toBeGreaterThan(0)
+    // The resolved --brand colour, as the computed background will report it.
+    const brandBg = await page.evaluate(() => {
+      const probe = document.createElement('div')
+      probe.style.backgroundColor = 'var(--brand)'
+      document.body.appendChild(probe)
+      const colour = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return colour
+    })
 
     // The extension marks the page after a successful lookup (#1187).
     await page.evaluate(() => {
@@ -200,10 +208,8 @@ test.describe('/welcome (signed out)', () => {
       'Create your free account'
     )
     await expect(current.getByRole('link')).toHaveCount(2)
-    // The colour transition settles, so poll for the brand style.
-    await expect
-      .poll(() => create.evaluate((el) => getComputedStyle(el).backgroundColor))
-      .not.toBe(outline.bg)
+    // The colour transition settles, so retry until the brand background.
+    await expect(create).toHaveCSS('background-color', brandBg)
     // Learning mode off again: both try items stay ticked.
     await page.evaluate(() =>
       document.documentElement.removeAttribute('data-enx-learning')
