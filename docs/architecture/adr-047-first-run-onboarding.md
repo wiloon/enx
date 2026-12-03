@@ -1,5 +1,5 @@
 ---
-status: accepted (amended by ADR 095)
+status: accepted (amended by ADR 095, ADR 107)
 date: 2026-10-03
 revised: 2026-11-24
 related: adr-046（角标状态）、adr-027（Home 的 OnboardingChecklist，本 ADR 与它共用步骤模型）、adr-019 / adr-020（网页 → 扩展通道与登录回跳，本 ADR 加一个消息类型）、adr-039（站点自动启用）、adr-044（服务端偏好，存 `onboardingCompleted`）、adr-048（免费用户试用 AI 积分）
@@ -132,7 +132,7 @@ adr-046 去掉了正文里的「Article processed • Click words for translatio
 
 - 已安装在 `/welcome` 的步骤列表里显示为一个已完成的步骤（勾 + 弱化标题，无底色、无边框），不再单独放「Catglish extension installed」卡片；去掉「Next: finish setup」按钮及其聚焦 / `aria-current` 高亮：登录步骤本来就在按钮正下方并展开着。
 - `/welcome` 上安装步骤始终在列表里：已安装为已完成，未安装为当前步骤。Home 清单不变，仍只在未安装时显示安装。
-- 未登录的 `/welcome` 显示全部步骤，顺序见 [ADR-095](adr-095-anonymous-lookup.md) Decision 9。只有当前步骤（第一个未完成的）展开说明和按钮，之后的步骤灰显，只有标题。
+- 未登录的 `/welcome` 显示全部步骤，顺序见 [ADR-095](adr-095-anonymous-lookup.md) Decision 9。只有当前步骤（第一个未完成的）展开说明和按钮，之后的步骤灰显，只有标题。例外：未登录时创建账号这一步总是展开，见 [ADR-107](adr-107-welcome-account-entries-while-signed-out.md)。
 - 示例文章的显示规则见 #1101 和 [ADR-095](adr-095-anonymous-lookup.md) Decision 9。已确认未登录的用户装好扩展即可看到示例文章。
 - 未登录时标题与登录后一样，都是「Welcome to Catglish」，不再重复「sign in to get started」。
 
