@@ -539,7 +539,7 @@ describe('site footer', () => {
     )
     expect(screen.getByRole('link', { name: '价格' })).toHaveAttribute(
       'href',
-      '/pricing'
+      '/zh/pricing'
     )
   })
 })

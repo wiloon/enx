@@ -156,9 +156,9 @@ describe('proxy', () => {
       '/',
       '/app',
       '/sign-in',
-      '/pricing',
-      '/zh/pricing',
-      '/en/pricing',
+      '/help',
+      '/zh/help',
+      '/en/help',
     ])('hands %s to the auth adapter alone, as before', (path) => {
       const req = new NextRequest(`https://enx.example${path}`)
       proxy(req, event)

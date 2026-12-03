@@ -1,13 +1,14 @@
 import Link from 'next/link'
 import { SITE } from '@/lib/site'
-import { SUBSCRIPTION_PLANS } from '@/lib/plans'
 import ChromeStoreCta from './ChromeStoreCta'
 import HeroSecondaryCta from './HeroSecondaryCta'
+import { usePlanPresentation } from './usePlanPresentation'
 
 const PRIMARY =
   'w-full rounded-md bg-brand px-5 py-2.5 text-sm font-medium text-brand-foreground transition-opacity hover:opacity-90 sm:w-auto'
 
 export default function Hero() {
+  const { subscriptionPlans } = usePlanPresentation()
   return (
     <section className="mx-auto max-w-6xl px-4 pt-16 pb-10 text-center sm:px-6 sm:pt-24">
       <h1 className="mx-auto max-w-3xl text-4xl font-bold tracking-tight text-balance sm:text-5xl lg:max-w-none">
@@ -31,7 +32,7 @@ export default function Hero() {
       </div>
       <p className="mt-4 text-sm text-muted-foreground">
         Free to use · AI translation plans from{' '}
-        {SUBSCRIPTION_PLANS[0].priceLabel} ·{' '}
+        {subscriptionPlans[0].priceLabel} ·{' '}
         <Link href="/pricing" className="underline hover:text-foreground">
           See pricing
         </Link>

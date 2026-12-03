@@ -16,12 +16,8 @@ import {
 import PriceCard from '@/components/site/PriceCard'
 import { trialSummary } from '@/lib/credits'
 import { apiService, SubscriptionPlan, TopupTier } from '@/services/api'
+import { usePlanPresentation } from '@/components/site/usePlanPresentation'
 import {
-  CREDIT_COST_RULE,
-  SUBSCRIPTION_CREDITS_RULE,
-  SUBSCRIPTION_PLANS,
-  TOPUP_CREDITS_RULE,
-  TOPUP_TIERS,
   hasLiveSubscription,
   planCardAction,
   subscriptionBadgeVariant,
@@ -40,6 +36,7 @@ const TABS: { id: BillingTab; label: string }[] = [
 ]
 
 export default function BillingPage() {
+  const plans = usePlanPresentation()
   const [tab, setTab] = useState<BillingTab>('subscription')
   // Tracks which button (if any) triggered a checkout/portal redirect, so
   // only that button shows "Redirecting..." and every button disables while a
@@ -217,10 +214,11 @@ export default function BillingPage() {
           className="space-y-3"
         >
           <p className="text-sm text-muted-foreground">
-            {SUBSCRIPTION_CREDITS_RULE} {CREDIT_COST_RULE}
+            {plans.rules.subscriptionCredits} {plans.rules.creditCost}
           </p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {SUBSCRIPTION_PLANS.map((option) => {
+            {plans.subscriptionPlans.map((card) => {
+              const option = card.option
               const action = planCardAction(
                 status,
                 data?.subscription.plan ?? '',
@@ -229,10 +227,10 @@ export default function BillingPage() {
               return (
                 <PriceCard
                   key={option.plan}
-                  name={option.name}
-                  priceLabel={option.priceLabel}
-                  creditsLabel={option.creditsLabel}
-                  features={option.features}
+                  name={card.name}
+                  priceLabel={card.priceLabel}
+                  creditsLabel={card.creditsLabel}
+                  features={card.features}
                   action={
                     action === 'change' ? (
                       <PlanChangeButton
@@ -276,14 +274,16 @@ export default function BillingPage() {
           aria-labelledby="billing-tab-topup"
           className="space-y-3"
         >
-          <p className="text-sm text-muted-foreground">{TOPUP_CREDITS_RULE}</p>
+          <p className="text-sm text-muted-foreground">
+            {plans.rules.topupCredits}
+          </p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {TOPUP_TIERS.map((option) => (
+            {plans.topupTiers.map(({ option, name, priceLabel, creditsLabel }) => (
               <PriceCard
                 key={option.tier}
-                name={option.name}
-                priceLabel={option.priceLabel}
-                creditsLabel={option.creditsLabel}
+                name={name}
+                priceLabel={priceLabel}
+                creditsLabel={creditsLabel}
                 action={
                   <Button
                     className="w-full"

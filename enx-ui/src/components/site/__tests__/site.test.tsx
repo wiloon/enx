@@ -1,6 +1,5 @@
 import { fireEvent, screen, within } from '@testing-library/react'
 import { SITE } from '@/lib/site'
-import { SUBSCRIPTION_PLANS } from '@/lib/plans'
 import { renderWithIntl } from '@/test-utils/intl'
 
 // The header and footer read UI messages (ADR-096); English unless a test
@@ -59,6 +58,49 @@ it('speaks Chinese in the header on a Chinese page, with the language switch', (
     within(menu).getByRole('group', { name: '界面语言' })
   ).toBeInTheDocument()
   expect(screen.getByRole('button', { name: '关闭菜单' })).toBeInTheDocument()
+})
+
+// ADR-096: the Pricing link of every navigation surface keeps the page's
+// language; the other section links have one URL.
+describe.each([
+  ['en', 'Pricing', '/pricing', 'Open menu'],
+  ['zh', '价格', '/zh/pricing', '打开菜单'],
+] as const)('Pricing links in %s', (language, label, href, openMenu) => {
+  it('points the desktop header link at the same-language pricing page', () => {
+    renderWithIntl(<SiteHeader />, language)
+    const main = screen.getByRole('navigation', {
+      name: language === 'en' ? 'Main' : '主导航',
+    })
+    expect(within(main).getByRole('link', { name: label })).toHaveAttribute(
+      'href',
+      href
+    )
+    expect(
+      within(main).getByRole('link', {
+        name: language === 'en' ? 'Features' : '功能',
+      })
+    ).toHaveAttribute('href', '/#features')
+  })
+
+  it('points the mobile menu link at the same-language pricing page', () => {
+    renderWithIntl(<SiteHeader />, language)
+    fireEvent.click(screen.getByRole('button', { name: openMenu }))
+    const menu = screen.getByRole('navigation', {
+      name: language === 'en' ? 'Menu' : '菜单',
+    })
+    expect(within(menu).getByRole('link', { name: label })).toHaveAttribute(
+      'href',
+      href
+    )
+  })
+
+  it('points the footer link at the same-language pricing page', () => {
+    renderWithIntl(<SiteFooter />, language)
+    expect(screen.getByRole('link', { name: label })).toHaveAttribute(
+      'href',
+      href
+    )
+  })
 })
 
 it('offers public Help from the site header and footer', () => {
@@ -174,10 +216,10 @@ describe('Hero', () => {
     )
   })
 
-  it('quotes the cheapest plan from plans.ts and links to /pricing', () => {
+  it('quotes the cheapest plan in English and links to /pricing', () => {
     render(<Hero />)
     expect(screen.getByText(/plans from/)).toHaveTextContent(
-      `plans from ${SUBSCRIPTION_PLANS[0].priceLabel}`
+      'Free to use · AI translation plans from $3.99/mo · See pricing'
     )
     expect(screen.getByRole('link', { name: 'See pricing' })).toHaveAttribute(
       'href',

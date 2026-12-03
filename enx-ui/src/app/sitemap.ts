@@ -13,7 +13,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const base = process.env.SITE_URL || 'https://enx.wiloon.lab'
   return [
     { url: `${base}/`, changeFrequency: 'monthly', priority: 1 },
-    { url: `${base}/pricing`, changeFrequency: 'monthly', priority: 0.8 },
     ...['/help', ...HELP_GUIDES.map((guide) => guide.href)].map((path) => ({
       url: `${base}${path}`,
       changeFrequency: 'monthly' as const,
@@ -33,8 +32,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
       )
       return UI_LANGUAGES.map((language) => ({
         url: languages[language],
-        changeFrequency: 'yearly' as const,
-        priority: 0.3,
+        ...(path === '/pricing'
+          ? { changeFrequency: 'monthly' as const, priority: 0.8 }
+          : { changeFrequency: 'yearly' as const, priority: 0.3 }),
         alternates: { languages },
       }))
     }),

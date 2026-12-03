@@ -39,5 +39,41 @@
     "refund": "Refund Policy",
     "dataSources": "Data sources",
     "otherLanguageTerms": "中文条款"
+  },
+  "Plans": {
+    "nameFree": "Free",
+    "namePro": "Catglish Pro",
+    "nameProPlus": "Catglish Pro+",
+    "nameMax": "Catglish Max",
+    "nameSmall": "Small top-up",
+    "nameMedium": "Medium top-up",
+    "nameLarge": "Large top-up",
+    "priceMonthly": "{price}/mo",
+    "creditsMonthly": "{credits, number} credits/mo",
+    "creditsOnce": "{credits, number} credits",
+    "freeNote": "AI translation uses credits from a trial, a plan, or a top-up.",
+    "freeUnderlines": "Underlines the words you have looked up, on any English page",
+    "freeLookupsCapped": "Click any word for its dictionary meaning, up to {limit, number} lookups a day",
+    "freeLookupsLimited": "Click any word for its dictionary meaning, with a daily limit",
+    "freeWordList": "A word list built from what you look up",
+    "freeTrial": "New accounts get {amount, number} free AI credits, valid for {days} days",
+    "paidEverythingInFree": "Everything in Free",
+    "paidAiTranslation": "AI translation of sentences and in-context word meanings",
+    "subscriptionCreditsRule": "A fresh batch of AI translation credits every month. Unused subscription credits expire at the end of each period.",
+    "creditCostRule": "AI translation is charged by length, from 1 credit per request.",
+    "topupCreditsRule": "Buy AI translation credits once, no subscription needed. Top-up credits never expire and are used after your subscription credits."
+  },
+  "PricingPage": {
+    "title": "Pricing — {siteName}",
+    "description": "{siteName} is free to use. Paid plans add monthly AI translation credits.",
+    "heading": "Pricing",
+    "intro": "Reading, underlines and word lookups are free. Pay only if you want AI translation, monthly or as you go.",
+    "monthlyHeading": "Monthly plans",
+    "monthlyIntro": "{subscriptionRule} {costRule} Cancel any time.",
+    "topupHeading": "One-time credits",
+    "getStarted": "Get started",
+    "subscribe": "Subscribe",
+    "buy": "Buy",
+    "note": "Prices in US dollars. See the <refund>Refund Policy</refund> and <terms>Terms of Service</terms>."
   }
 }

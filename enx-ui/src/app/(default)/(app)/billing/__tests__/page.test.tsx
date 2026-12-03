@@ -1,7 +1,6 @@
 import {
   act,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -9,6 +8,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import BillingPage from '../page'
 import { apiService } from '@/services/api'
+import { renderWithIntl } from '@/test-utils/intl'
 
 jest.mock('@/services/api', () => ({
   apiService: {
@@ -27,10 +27,12 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return render(
+  // Billing stays English under the current request configuration (ADR-096).
+  return renderWithIntl(
     <QueryClientProvider client={client}>
       <BillingPage />
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    'en'
   )
 }
 
@@ -76,7 +78,57 @@ it('omits the daily lookup line from every paid plan card', async () => {
     })
     const card = title.closest('[data-slot="card"]') as HTMLElement
     expect(within(card).queryByText(/lookups? a day/i)).toBeNull()
+    // The rendered feature list is there, so the absence above is real.
+    expect(within(card).getByText('Everything in Free')).toBeInTheDocument()
+    expect(
+      within(card).getByText(
+        'AI translation of sentences and in-context word meanings'
+      )
+    ).toBeInTheDocument()
   }
+})
+
+// The plan cards keep their English labels and explanations on both tabs.
+it('shows the English plan labels and explanations on both tabs', async () => {
+  renderPage()
+  await waitFor(() => expect(screen.getByText('Free user')).toBeInTheDocument())
+
+  for (const [name, price, credits] of [
+    ['Catglish Pro', '$3.99/mo', '500 credits/mo'],
+    ['Catglish Pro+', '$9.99/mo', '1,500 credits/mo'],
+    ['Catglish Max', '$19.99/mo', '4,000 credits/mo'],
+  ]) {
+    const title = screen.getByText(name, {
+      selector: '[data-slot="card-title"]',
+    })
+    const card = title.closest('[data-slot="card"]') as HTMLElement
+    expect(within(card).getByText(price)).toBeInTheDocument()
+    expect(within(card).getByText(credits)).toBeInTheDocument()
+  }
+  expect(
+    screen.getByText(/A fresh batch of AI translation credits every month/)
+  ).toBeInTheDocument()
+  expect(
+    screen.getByText(/charged by length, from 1 credit per request/)
+  ).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('tab', { name: 'One-time credits' }))
+
+  for (const [name, price, credits] of [
+    ['Small top-up', '$2.99', '300 credits'],
+    ['Medium top-up', '$6.99', '750 credits'],
+    ['Large top-up', '$12.99', '1,500 credits'],
+  ]) {
+    const title = screen.getByText(name, {
+      selector: '[data-slot="card-title"]',
+    })
+    const card = title.closest('[data-slot="card"]') as HTMLElement
+    expect(within(card).getByText(price)).toBeInTheDocument()
+    expect(within(card).getByText(credits)).toBeInTheDocument()
+  }
+  expect(
+    screen.getByText(/Top-up credits never expire and are used after/)
+  ).toBeInTheDocument()
 })
 
 // ADR-063 Decision 4: the way in to the credit history, not a nav item.

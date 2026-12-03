@@ -4,7 +4,7 @@ import sitemap from '../sitemap'
 // names the other as its alternate.
 it('lists both language versions of each legal page, linked as alternates', () => {
   const entries = sitemap()
-  for (const path of ['/privacy', '/terms', '/refund', '/data-sources']) {
+  for (const path of ['/pricing', '/privacy', '/terms', '/refund', '/data-sources']) {
     const languages = {
       en: `https://enx.wiloon.lab${path}`,
       zh: `https://enx.wiloon.lab/zh${path}`,
@@ -17,8 +17,26 @@ it('lists both language versions of each legal page, linked as alternates', () =
   }
 })
 
+it('lists each pricing URL once, monthly at priority 0.8, with both language alternates', () => {
+  const languages = {
+    en: 'https://enx.wiloon.lab/pricing',
+    zh: 'https://enx.wiloon.lab/zh/pricing',
+  }
+  const entries = sitemap()
+  for (const url of Object.values(languages)) {
+    expect(entries.filter((entry) => entry.url === url)).toEqual([
+      {
+        url,
+        changeFrequency: 'monthly',
+        priority: 0.8,
+        alternates: { languages },
+      },
+    ])
+  }
+})
+
 it('lists a page that is not localised once, without a language prefix', () => {
   const urls = sitemap().map((entry) => entry.url)
-  expect(urls).toContain('https://enx.wiloon.lab/pricing')
-  expect(urls.filter((url) => url.includes('/zh/pricing'))).toEqual([])
+  expect(urls).toContain('https://enx.wiloon.lab/help')
+  expect(urls.filter((url) => url.includes('/zh/help'))).toEqual([])
 })
