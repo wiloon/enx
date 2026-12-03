@@ -13,6 +13,7 @@ import (
 	"enx-api/billing/checkoutcompleted"
 	"enx-api/billing/webhookevent"
 	"enx-api/referral"
+	"enx-api/referral/adapters"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -169,7 +170,7 @@ func TestCheckoutCompletedStoreReadsThePayersCustomerSubscriptionAndOwner(t *tes
 func TestApplyCheckoutCompletedGrantsATopUpOnceAndHandsTheFirstPaymentOver(t *testing.T) {
 	newCheckoutDB(t, "topup-only.sql")
 	execAll(t, "INSERT INTO users (id, auth_subject, name, email, status) VALUES ('u_ref', 'c_ref', 'Ref', 'r@example.com', 'active')")
-	if _, err := (Referrals{}).Insert(context.Background(), referral.Referral{
+	if _, err := (adapters.Referrals{}).Insert(context.Background(), referral.Referral{
 		InviteeID: "u_topup", ReferrerID: "u_ref", Code: "AAAAAAAA", ClaimedAt: receiptT0, Status: referral.StatusClaimed,
 	}); err != nil {
 		t.Fatal(err)
@@ -193,7 +194,7 @@ func TestApplyCheckoutCompletedGrantsATopUpOnceAndHandsTheFirstPaymentOver(t *te
 	if v := billingVersion(t, "u_topup"); v != 1 {
 		t.Errorf("billing_version = %d, want it advanced to 1", v)
 	}
-	r, ok, err := Referrals{}.Get(context.Background(), "u_topup")
+	r, ok, err := adapters.Referrals{}.Get(context.Background(), "u_topup")
 	if err != nil || !ok || r.FirstPayment == nil || r.FirstPayment.PaymentIntentID != "pi_cs_1" || r.Status != referral.StatusPending {
 		t.Errorf("referral = %+v, %t, %v; want the first payment recorded with a pending reward", r, ok, err)
 	}

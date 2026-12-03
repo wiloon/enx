@@ -1,4 +1,4 @@
-package repo
+package adapters
 
 import (
 	"context"
@@ -51,6 +51,10 @@ type Referrals struct {
 }
 
 var _ referral.ReferralRepo = Referrals{}
+
+// ReferralsInTx returns Referrals whose Get and RecordFirstPayment run in tx,
+// the webhook effects' transaction.
+func ReferralsInTx(tx *gorm.DB) Referrals { return Referrals{tx: tx} }
 
 func (r Referrals) conn(ctx context.Context) *gorm.DB {
 	if r.tx != nil {
@@ -223,7 +227,11 @@ func nullable(s string) any {
 // ReferralAccounts is referral.AccountRepo over users, the credit ledger and
 // trial_grants.
 type ReferralAccounts struct {
-	Trials TrialGrants
+	// Trials is the trial grant lookup (ADR-062 Decision 3); the claim path
+	// supplies it.
+	Trials interface {
+		TrialUsedByAnotherAccount(ctx context.Context, userID string) (bool, error)
+	}
 }
 
 func (a ReferralAccounts) TrialUsedByAnotherAccount(ctx context.Context, userID string) (bool, error) {

@@ -1,6 +1,6 @@
 //go:build integration
 
-package adapters
+package adapters_test
 
 import (
 	"context"
@@ -11,9 +11,20 @@ import (
 
 	"enx-api/billing/credit"
 	"enx-api/referral"
+	"enx-api/referral/adapters"
 	"enx-api/repo"
 	"enx-api/utils/sqlitex"
+
+	"gorm.io/gorm"
 )
+
+// testLedger looks every user's email HMAC up as "h:<user id>".
+func testLedger(db *gorm.DB) adapters.Ledger {
+	return adapters.Ledger{
+		Credit:    credit.NewLedger(db),
+		EmailHMAC: func(_ context.Context, userID string) (string, error) { return "h:" + userID, nil },
+	}
+}
 
 // Paying a reward races the referrer's account deletion (ADR-051 Decision 5,
 // ADR-062 Decision 1). These run the service over the real repositories and
@@ -58,7 +69,7 @@ func seedDueReward(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	refs := repo.Referrals{}
+	refs := adapters.Referrals{}
 	if _, err := refs.Insert(ctx, referral.Referral{
 		InviteeID: "bob", ReferrerID: "alice", Code: "AAAAAAAA", ClaimedAt: settleAt.Add(-30 * 24 * time.Hour), Status: referral.StatusClaimed,
 	}); err != nil {
@@ -73,7 +84,7 @@ func seedDueReward(t *testing.T) {
 
 func payDueRewards(t *testing.T, payments referral.PaymentChecker) referral.RewardRun {
 	t.Helper()
-	svc := referral.NewService(repo.ReferralCodes{}, repo.Referrals{}, repo.ReferralAccounts{}, testLedger(sqlitex.DB), payments,
+	svc := referral.NewService(adapters.ReferralCodes{}, adapters.Referrals{}, adapters.ReferralAccounts{}, testLedger(sqlitex.DB), payments,
 		func() time.Time { return settleAt }, referral.FixedPolicy{})
 	run, err := svc.PayDueRewards(context.Background())
 	if err != nil {
@@ -105,7 +116,7 @@ func TestAReferrerDeletedBeforeTheGrantCommitsForfeitsTheReward(t *testing.T) {
 	if run.Forfeited != 1 || run.Rewarded != 0 || run.Retry != 0 {
 		t.Fatalf("run = %+v, want one forfeited", run)
 	}
-	r, _, err := (repo.Referrals{}).Get(context.Background(), "bob")
+	r, _, err := (adapters.Referrals{}).Get(context.Background(), "bob")
 	if err != nil || r.Status != referral.StatusForfeited || r.ForfeitReason != "referrer_deleted" {
 		t.Fatalf("referral = %+v, %v; want forfeited (referrer_deleted)", r, err)
 	}
@@ -131,7 +142,7 @@ func TestAReferrerWhoseDeletionStartsBeforeTheGrantKeepsTheRewardPending(t *test
 	if run.Retry != 1 || run.Rewarded != 0 || run.Forfeited != 0 {
 		t.Fatalf("run = %+v, want one to retry", run)
 	}
-	r, _, err := (repo.Referrals{}).Get(context.Background(), "bob")
+	r, _, err := (adapters.Referrals{}).Get(context.Background(), "bob")
 	if err != nil || r.Status != referral.StatusPending {
 		t.Fatalf("referral = %+v, %v; want it still pending", r, err)
 	}
@@ -166,7 +177,7 @@ func TestOverlappingPassCanMarkAGrantedButForfeitedRewardAsRewarded(t *testing.T
 	newFileDB(t)
 	seedDueReward(t)
 	ctx := context.Background()
-	refs := repo.Referrals{}
+	refs := adapters.Referrals{}
 	// Both passes read pending before B grants; A then forfeits its stale row.
 	for range 2 {
 		rows, err := refs.DueRewards(ctx, settleAt, "referral-reward:")
@@ -206,7 +217,7 @@ func TestOverlappingPassIsReconciledOnTheNextRunAfterAStatusWriteFails(t *testin
 	newFileDB(t)
 	seedDueReward(t)
 	ctx := context.Background()
-	refs := repo.Referrals{}
+	refs := adapters.Referrals{}
 	for range 2 {
 		rows, err := refs.DueRewards(ctx, settleAt, "referral-reward:")
 		if err != nil || len(rows) != 1 {
@@ -228,7 +239,7 @@ func TestOverlappingPassIsReconciledOnTheNextRunAfterAStatusWriteFails(t *testin
 		t.Fatalf("reconciliation due = %+v, %v", rows, err)
 	}
 	refsWithFailure := &failingRewardWrites{ReferralRepo: refs, fail: true}
-	svc := referral.NewService(repo.ReferralCodes{}, refsWithFailure, repo.ReferralAccounts{}, testLedger(sqlitex.DB), cleanCharge{}, func() time.Time { return settleAt }, referral.FixedPolicy{})
+	svc := referral.NewService(adapters.ReferralCodes{}, refsWithFailure, adapters.ReferralAccounts{}, testLedger(sqlitex.DB), cleanCharge{}, func() time.Time { return settleAt }, referral.FixedPolicy{})
 	failed, err := svc.PayDueRewards(ctx)
 	if err != nil || failed.Retry != 1 || len(failed.Errors) != 1 || failed.Rewarded != 0 || failed.Forfeited != 0 {
 		t.Fatalf("failed reconciliation = %+v, %v", failed, err)
@@ -282,8 +293,8 @@ func TestCommittedLedgerRewardSurvivesRepeatedStatusWriteFailures(t *testing.T) 
 			newFileDB(t)
 			seedDueReward(t)
 			ctx := context.Background()
-			refs := &failingRewardWrites{ReferralRepo: repo.Referrals{}, fail: true}
-			svc := referral.NewService(repo.ReferralCodes{}, refs, repo.ReferralAccounts{}, testLedger(sqlitex.DB), cleanCharge{}, func() time.Time { return settleAt }, referral.FixedPolicy{})
+			refs := &failingRewardWrites{ReferralRepo: adapters.Referrals{}, fail: true}
+			svc := referral.NewService(adapters.ReferralCodes{}, refs, adapters.ReferralAccounts{}, testLedger(sqlitex.DB), cleanCharge{}, func() time.Time { return settleAt }, referral.FixedPolicy{})
 			run, err := svc.PayDueRewards(ctx)
 			if err != nil || run.Retry != 1 || len(run.Errors) != 1 {
 				t.Fatalf("first pass = %+v, %v", run, err)
@@ -299,7 +310,7 @@ func TestCommittedLedgerRewardSurvivesRepeatedStatusWriteFailures(t *testing.T) 
 			case "disputed":
 				state.Disputed = true
 			}
-			svc = referral.NewService(repo.ReferralCodes{}, refs, repo.ReferralAccounts{}, testLedger(sqlitex.DB), changedCharge{state}, func() time.Time { return settleAt }, referral.FixedPolicy{})
+			svc = referral.NewService(adapters.ReferralCodes{}, refs, adapters.ReferralAccounts{}, testLedger(sqlitex.DB), changedCharge{state}, func() time.Time { return settleAt }, referral.FixedPolicy{})
 			run, err = svc.PayDueRewards(ctx)
 			if err != nil || run.Retry != 1 || len(run.Errors) != 1 || run.Forfeited != 0 || run.Rewarded != 0 {
 				t.Fatalf("failed recovery = %+v, %v", run, err)

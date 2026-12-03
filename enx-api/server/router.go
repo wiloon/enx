@@ -522,7 +522,7 @@ func NewReferralService(cfg *config.Config, ledger *credit.Ledger, sc *stripeSDK
 	// A deleted account signed up again gets no invite rewards (ADR-062
 	// Decision 3), judged by the trial grant record.
 	trials := repo.TrialGrants{Hash: account.NewEmailHMAC(cfg.Account.EmailHMACKey.Reveal()).Of}
-	return referral.NewService(repo.ReferralCodes{}, repo.Referrals{}, repo.ReferralAccounts{Trials: trials},
+	return referral.NewService(refadapters.ReferralCodes{}, refadapters.Referrals{}, refadapters.ReferralAccounts{Trials: trials},
 		refadapters.Ledger{Credit: ledger, EmailHMAC: trials.EmailHMACOf}, payments, time.Now, policy).WithObserver(m)
 }
 

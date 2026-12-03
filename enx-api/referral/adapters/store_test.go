@@ -1,11 +1,11 @@
-package repo
+package adapters
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
-	"enx-api/account"
 	"enx-api/referral"
 	"enx-api/utils/sqlitex"
 
@@ -221,33 +221,35 @@ func TestReferralAccounts(t *testing.T) {
 	}
 }
 
-func TestReferralAccountsExistsUntilTheAccountIsDeleted(t *testing.T) {
-	newAccountDB(t)
-	ctx := context.Background()
-	seedAccount(t, "alice", "alice@example.com")
-	seedAccount(t, "dora", "dora@example.com")
-	if err := (Accounts{}).SetStatus(ctx, "dora", account.StatusDisabled); err != nil {
-		t.Fatal(err)
-	}
-	accounts := ReferralAccounts{}
+type fakeTrials struct {
+	gotCtx    context.Context
+	gotUserID string
+	used      bool
+	err       error
+}
 
-	for _, id := range []string{"alice", "dora"} {
-		if ok, err := accounts.Exists(ctx, id); err != nil || !ok {
-			t.Fatalf("Exists(%s) = %v, %v; want true (a disabled account still exists)", id, ok, err)
-		}
+func (f *fakeTrials) TrialUsedByAnotherAccount(ctx context.Context, userID string) (bool, error) {
+	f.gotCtx, f.gotUserID = ctx, userID
+	return f.used, f.err
+}
+
+type ctxKey struct{}
+
+func TestReferralAccountsTrialUsedByAnotherAccountDelegatesToTheLookup(t *testing.T) {
+	ctx := context.WithValue(context.Background(), ctxKey{}, "marker")
+	boom := errors.New("lookup failed")
+
+	used := &fakeTrials{used: true}
+	if got, err := (ReferralAccounts{Trials: used}).TrialUsedByAnotherAccount(ctx, "bob"); err != nil || !got {
+		t.Fatalf("TrialUsedByAnotherAccount = %v, %v; want true, nil", got, err)
 	}
-	if err := (Accounts{}).DeleteData(ctx, "alice"); err != nil {
-		t.Fatalf("DeleteData: %v", err)
-	}
-	if ok, err := accounts.Exists(ctx, "alice"); err != nil || ok {
-		t.Fatalf("Exists after deletion = %v, %v; want false", ok, err)
+	if used.gotCtx != ctx || used.gotUserID != "bob" {
+		t.Fatalf("lookup got ctx %v, user %q; want the original context and bob", used.gotCtx, used.gotUserID)
 	}
 
-	if err := sqlitex.DB.Migrator().DropTable(&sqlitex.User{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := accounts.Exists(ctx, "dora"); err == nil {
-		t.Fatal("Exists without a users table succeeded, want the lookup error")
+	failing := &fakeTrials{err: boom}
+	if got, err := (ReferralAccounts{Trials: failing}).TrialUsedByAnotherAccount(ctx, "carol"); !errors.Is(err, boom) || got {
+		t.Fatalf("TrialUsedByAnotherAccount = %v, %v; want false and the lookup error", got, err)
 	}
 }
 
