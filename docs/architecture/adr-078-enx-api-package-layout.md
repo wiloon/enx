@@ -44,7 +44,7 @@ enx-api 根目录下现在有 42 个目录，其中 33 个是 Go 包（另有 `c
 
    `paragraph` 包并入后删除。原先由 `TextWords` 实现的逻辑已不再通过该符号调用。
 
-4. **`repo/` 按领域拆进 adapters，然后删除。** `repo/` 已经依赖领域包而不是反过来，所以按文件搬迁不会产生循环依赖。按「这个文件实现的是哪个领域的接口」归属：
+4. **`repo/` 按领域拆进 adapters，然后删除。** `repo/` 中的文件可能相互依赖。按文件搬迁时，在同一批次拆开会形成循环依赖的引用。按「这个文件实现的是哪个领域的接口」归属：
    - `account*.go` → `account/adapters`；`referral.go` → `referral/adapters`；`ecp*.go`、`review_words.go`、`lookup_events.go` → `dictionary/adapters`；`credit_ledger.go` → `billing/creditledger`；`reader_documents.go` → `reader`；`user_stats.go` → `userstats`；`admin_*.go` → `adminuser`。
    - **计费相关的全部进一个 `billing/adapters`**（`billing_*`、`subscription_*`、`invoice_paid`、`checkout_completed`、`charge_refunds`、`webhook_*`、`portal_session_owners`、`accepted_subscriptions`、`alerts`），包内按文件分。`repo/` 实现了 18 个 `billing/*` 子包的接口，按子域各建一个 `adapters` 会多出十几个只有一两个文件的包，跳转成本比现在还高。哪个子域的适配器真的长大了再单独拆。
 
