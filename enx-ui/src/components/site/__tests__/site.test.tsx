@@ -471,8 +471,9 @@ describe('landing page in Chinese', () => {
     expect(screen.getByText('演示视频即将上线')).toBeInTheDocument()
     // The chip is the extension's own button label, so it keeps its name.
     expect(container.querySelector('#how-it-works')).toHaveTextContent(
-      '再点 Read with Catglish 按钮'
+      '再点 Read with Catglish（用 Catglish 阅读）按钮'
     )
+    expect(screen.getByText('Read with Catglish')).toHaveAttribute('lang', 'en')
   })
 })
 
