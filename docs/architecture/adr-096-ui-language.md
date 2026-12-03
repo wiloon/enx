@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted；Amended by ADR-105（Decision 5、6 里的静态渲染改为按请求渲染）
 date: 2026-11-27
 related: adr-012（地道表达的中文说明，属于学习内容，不受本 ADR 影响）、adr-019（示例文章与阅读器）、adr-035（国内版）、adr-036（登录适配层）、adr-047（新用户引导）、adr-087（主题偏好：网站与扩展同步的先例）、#891（本 ADR）、#1163（首页改版）、#1166（每周邮件）
 ---
