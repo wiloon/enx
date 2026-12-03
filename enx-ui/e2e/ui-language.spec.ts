@@ -92,7 +92,6 @@ test('the choice follows client navigation and survives a visit to Help', async 
   await page.goto('/help')
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
   expect(await choiceOf(page)).toBe('zh')
-
 })
 
 // Same layout, client navigation: seed the opposite choice after mount, so
@@ -172,7 +171,9 @@ const BAR_CASES = LOCALISED_URLS.map((url) => {
     url,
     locale: zh ? 'en-US' : 'zh-CN',
     text: zh ? BAR_EN : BAR_ZH,
-    destination: zh ? url.replace(/^\/zh/, '') || '/' : `/zh${url === '/' ? '' : url}`,
+    destination: zh
+      ? url.replace(/^\/zh/, '') || '/'
+      : `/zh${url === '/' ? '' : url}`,
     destLang: zh ? 'en' : 'zh',
   }
 })
@@ -298,7 +299,9 @@ for (const [url, locale, text] of [
     await page.setViewportSize({ width: 1440, height: 900 })
     let release!: () => void
     const released = new Promise<void>((resolve) => (release = resolve))
-    await page.route('**/_next/static/chunks/**', async (route) => {
+    // Scripts only: the bundler also serves stylesheets from chunks/, and
+    // those must load for the pre-hydration layout to be the styled one.
+    await page.route(/\/_next\/static\/chunks\/.*\.js(\?|$)/, async (route) => {
       await released
       await route.continue()
     })
