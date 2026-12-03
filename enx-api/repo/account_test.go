@@ -164,6 +164,19 @@ func TestTrialUsedByAnotherAccount(t *testing.T) {
 	}
 }
 
+func TestTrialUsedByAnotherAccountReturnsLookupFailure(t *testing.T) {
+	newAccountDB(t)
+	seedAccount(t, "alice", "alice@example.com")
+	if err := sqlitex.DB.Migrator().DropTable(&sqlitex.TrialGrant{}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := TrialGrants{Hash: testHash}.TrialUsedByAnotherAccount(context.Background(), "alice")
+	if err == nil || got {
+		t.Fatalf("TrialUsedByAnotherAccount = %v, %v; want false and the lookup error", got, err)
+	}
+}
+
 func TestTrialGrantsBackfillRecordsEveryEmailOnceAndKeepsExistingRecords(t *testing.T) {
 	newAccountDB(t)
 	ctx := context.Background()

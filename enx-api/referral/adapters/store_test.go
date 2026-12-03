@@ -1,11 +1,11 @@
-package repo
+package adapters
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
-	"enx-api/account"
 	"enx-api/referral"
 	"enx-api/utils/sqlitex"
 
@@ -154,16 +154,22 @@ func TestReferralsKeepRewardsBlocked(t *testing.T) {
 	newReferralDB(t)
 	ctx := context.Background()
 	refs := Referrals{}
-	_, _ = refs.Insert(ctx, referral.Referral{InviteeID: "bob", ReferrerID: "alice", Code: "A", ClaimedAt: refT0,
-		Status: referral.StatusClaimed, RewardsBlocked: true})
-	_, _ = refs.Insert(ctx, referral.Referral{InviteeID: "carol", ReferrerID: "alice", Code: "A", ClaimedAt: refT0,
-		Status: referral.StatusClaimed})
-
-	if got, _, _ := refs.Get(ctx, "bob"); !got.RewardsBlocked {
-		t.Fatalf("bob = %+v, want rewards blocked", got)
+	for _, r := range []referral.Referral{
+		{InviteeID: "bob", ReferrerID: "alice", Code: "A", ClaimedAt: refT0, Status: referral.StatusClaimed, RewardsBlocked: true},
+		{InviteeID: "carol", ReferrerID: "alice", Code: "A", ClaimedAt: refT0, Status: referral.StatusClaimed},
+	} {
+		if ok, err := refs.Insert(ctx, r); err != nil || !ok {
+			t.Fatalf("Insert %s = %v, %v", r.InviteeID, ok, err)
+		}
 	}
-	if got, _, _ := refs.Get(ctx, "carol"); got.RewardsBlocked {
-		t.Fatalf("carol = %+v, want rewards not blocked", got)
+
+	got, ok, err := refs.Get(ctx, "bob")
+	if err != nil || !ok || !got.RewardsBlocked {
+		t.Fatalf("bob = %+v, %v, %v; want rewards blocked", got, ok, err)
+	}
+	got, ok, err = refs.Get(ctx, "carol")
+	if err != nil || !ok || got.RewardsBlocked {
+		t.Fatalf("carol = %+v, %v, %v; want a stored row with rewards not blocked", got, ok, err)
 	}
 }
 
@@ -221,33 +227,39 @@ func TestReferralAccounts(t *testing.T) {
 	}
 }
 
-func TestReferralAccountsExistsUntilTheAccountIsDeleted(t *testing.T) {
-	newAccountDB(t)
-	ctx := context.Background()
-	seedAccount(t, "alice", "alice@example.com")
-	seedAccount(t, "dora", "dora@example.com")
-	if err := (Accounts{}).SetStatus(ctx, "dora", account.StatusDisabled); err != nil {
-		t.Fatal(err)
-	}
-	accounts := ReferralAccounts{}
+type fakeTrials struct {
+	gotCtx    context.Context
+	gotUserID string
+	used      bool
+	err       error
+}
 
-	for _, id := range []string{"alice", "dora"} {
-		if ok, err := accounts.Exists(ctx, id); err != nil || !ok {
-			t.Fatalf("Exists(%s) = %v, %v; want true (a disabled account still exists)", id, ok, err)
-		}
+func (f *fakeTrials) TrialUsedByAnotherAccount(ctx context.Context, userID string) (bool, error) {
+	f.gotCtx, f.gotUserID = ctx, userID
+	return f.used, f.err
+}
+
+type ctxKey struct{}
+
+func TestReferralAccountsTrialUsedByAnotherAccountDelegatesToTheLookup(t *testing.T) {
+	ctx := context.WithValue(context.Background(), ctxKey{}, "marker")
+	boom := errors.New("lookup failed")
+
+	used := &fakeTrials{used: true}
+	if got, err := (ReferralAccounts{Trials: used}).TrialUsedByAnotherAccount(ctx, "bob"); err != nil || !got {
+		t.Fatalf("TrialUsedByAnotherAccount = %v, %v; want true, nil", got, err)
 	}
-	if err := (Accounts{}).DeleteData(ctx, "alice"); err != nil {
-		t.Fatalf("DeleteData: %v", err)
-	}
-	if ok, err := accounts.Exists(ctx, "alice"); err != nil || ok {
-		t.Fatalf("Exists after deletion = %v, %v; want false", ok, err)
+	if used.gotCtx != ctx || used.gotUserID != "bob" {
+		t.Fatalf("lookup got ctx %v, user %q; want the original context and bob", used.gotCtx, used.gotUserID)
 	}
 
-	if err := sqlitex.DB.Migrator().DropTable(&sqlitex.User{}); err != nil {
-		t.Fatal(err)
+	failing := &fakeTrials{err: boom}
+	got, err := (ReferralAccounts{Trials: failing}).TrialUsedByAnotherAccount(ctx, "carol")
+	if err != boom || got {
+		t.Fatalf("TrialUsedByAnotherAccount = %v, %v; want false and the unwrapped lookup error", got, err)
 	}
-	if _, err := accounts.Exists(ctx, "dora"); err == nil {
-		t.Fatal("Exists without a users table succeeded, want the lookup error")
+	if failing.gotCtx != ctx || failing.gotUserID != "carol" {
+		t.Fatalf("failing lookup got ctx %v, user %q; want the original context and carol", failing.gotCtx, failing.gotUserID)
 	}
 }
 

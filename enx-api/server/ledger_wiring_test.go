@@ -11,7 +11,7 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/referral"
-	"enx-api/repo"
+	"enx-api/referral/adapters"
 	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
 
@@ -112,7 +112,7 @@ func TestReferralServicePaysADueRewardIntoTheLedger(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	refs := repo.Referrals{}
+	refs := adapters.Referrals{}
 	if _, err := refs.Insert(ctx, referral.Referral{
 		InviteeID: "bob", ReferrerID: "alice", Code: "AAAAAAAA", ClaimedAt: now.Add(-30 * 24 * time.Hour), Status: referral.StatusClaimed,
 	}); err != nil {
