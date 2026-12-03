@@ -188,6 +188,8 @@ test.describe('/welcome (signed out)', () => {
       const style = getComputedStyle(el)
       return { bg: style.backgroundColor, border: style.borderTopWidth }
     })
+    // Secondary style: a visible outline border before the try step is done.
+    expect(parseFloat(outline.border)).toBeGreaterThan(0)
 
     // The extension marks the page after a successful lookup (#1187).
     await page.evaluate(() => {
@@ -198,11 +200,10 @@ test.describe('/welcome (signed out)', () => {
       'Create your free account'
     )
     await expect(current.getByRole('link')).toHaveCount(2)
-    const brand = await create.evaluate((el) => {
-      const style = getComputedStyle(el)
-      return { bg: style.backgroundColor, border: style.borderTopWidth }
-    })
-    expect(brand.bg).not.toBe(outline.bg)
+    // The colour transition settles, so poll for the brand style.
+    await expect
+      .poll(() => create.evaluate((el) => getComputedStyle(el).backgroundColor))
+      .not.toBe(outline.bg)
     // Learning mode off again: both try items stay ticked.
     await page.evaluate(() =>
       document.documentElement.removeAttribute('data-enx-learning')

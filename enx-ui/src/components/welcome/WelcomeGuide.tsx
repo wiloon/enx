@@ -72,6 +72,14 @@ const readTried = () => {
   }
 }
 
+const clearSavedTried = () => {
+  try {
+    sessionStorage.removeItem(TRIED_KEY)
+  } catch {
+    // Nothing saved to clear.
+  }
+}
+
 const FINAL_LANDINGS: ReadonlySet<WelcomeLanding> = new Set([
   'steps',
   'done',
@@ -164,17 +172,19 @@ export default function WelcomeGuide({
   })
   const [locked, setLocked] = useState<WelcomeLanding | null>(null)
   if (locked === null && FINAL_LANDINGS.has(computed)) setLocked(computed)
-  const landing = locked ?? computed
+  // The locked landing only holds while the visitor stays signed in.
+  const landing = signedIn === true ? (locked ?? computed) : computed
 
   // Once finished, stays finished: turning learning mode off afterwards must
-  // not bring the steps back.
+  // not bring the steps back. Only a signed-in user can finish.
   const [reachedDone, setReachedDone] = useState(false)
   const complete = onboardingComplete({
     learningEnabled,
     hasLookedUp: lookedUp,
   })
-  if (!reachedDone && landing === 'steps' && complete) setReachedDone(true)
-  const finished = landing === 'done' || reachedDone
+  if (!reachedDone && signedIn === true && landing === 'steps' && complete)
+    setReachedDone(true)
+  const finished = signedIn === true && (landing === 'done' || reachedDone)
 
   // A visitor who has turned learning on and looked a word up keeps both try
   // items for this tab, even if learning mode goes off again.
@@ -194,7 +204,7 @@ export default function WelcomeGuide({
     watchToolbar: (landing === 'steps' || landing === 'sign-in') && !pinSkipped,
     intervalMs: pollMs,
     live: finished,
-    watchShortcut: signedIn === true && !learningEnabled,
+    watchShortcut: !learningEnabled,
   })
 
   const progress = onboardingSteps(
@@ -235,26 +245,25 @@ export default function WelcomeGuide({
       return resp
     },
     retry: 1,
+    // Cleared here, not in an effect: the guide may unmount while the write
+    // is pending, and the saved progress must still be spent on success.
+    onSuccess: clearSavedTried,
     onSettled: refreshPreferences,
   })
   const { mutate: record, isIdle: notYetRecorded } = recordCompleted
   useEffect(() => {
-    if (reachedDone && notYetRecorded) record()
-  }, [reachedDone, notYetRecorded, record])
+    if (reachedDone && signedIn === true && notYetRecorded) record()
+  }, [reachedDone, signedIn, notYetRecorded, record])
 
   // Saved try progress is spent once the completion write lands, or when the
   // account history already identifies a returning user.
   const clearTried =
     recordCompleted.isSuccess || landing === 'done' || landing === 'app'
   if (clearTried && !spent) setSpent(true)
+  const returningUser = landing === 'done' || landing === 'app'
   useEffect(() => {
-    if (!clearTried) return
-    try {
-      sessionStorage.removeItem(TRIED_KEY)
-    } catch {
-      // Nothing saved to clear.
-    }
-  }, [clearTried])
+    if (returningUser) clearSavedTried()
+  }, [returningUser])
 
   // Home's ExtensionBanner then reads "Catglish extension connected".
   useEffect(() => {

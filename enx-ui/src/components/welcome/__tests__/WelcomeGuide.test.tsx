@@ -238,6 +238,11 @@ it('shows signed-out visitors the sample article with the extension and the walk
   ).toBeInTheDocument()
   // Never auto-enables learning mode.
   expect(document.documentElement).not.toHaveAttribute('data-enx-learning')
+  expect(sendMessage).not.toHaveBeenCalledWith(
+    'test-ext-id',
+    expect.objectContaining({ type: 'enx:enable-reader' }),
+    expect.any(Function)
+  )
   unmount()
   ;(global as unknown as { chrome?: unknown }).chrome = undefined
   renderGuide()
@@ -698,7 +703,7 @@ it('advances a signed-out visitor from Pin to Turn on Catglish when the toolbar 
   ).not.toBeInTheDocument()
 })
 
-it('advances a signed-out visitor to Turn on Catglish and stops polling after skipping Pin', async () => {
+it('advances a signed-out visitor to Turn on Catglish and keeps polling for the shortcut after skipping Pin', async () => {
   installExtension()
   renderGuide()
 
@@ -712,7 +717,25 @@ it('advances a signed-out visitor to Turn on Catglish and stops polling after sk
   await settle()
   const afterSkip = statusCalls()
   await settle()
-  expect(statusCalls()).toBe(afterSkip)
+  expect(statusCalls()).toBeGreaterThan(afterSkip)
+})
+
+it('refreshes the shortcut hint for a signed-out visitor without remounting', async () => {
+  let shortcut: unknown = { bound: true, key: 'Alt+C' }
+  sendMessage = jest.fn((_id, _message, cb) =>
+    cb({ ok: true, isOnToolbar: true, shortcut })
+  )
+  ;(global as unknown as { chrome?: unknown }).chrome = {
+    runtime: { sendMessage },
+  }
+  renderGuide()
+  expect(await screen.findByText('Or press Alt+C')).toBeInTheDocument()
+  shortcut = { bound: true, key: 'Alt+X' }
+  expect(await screen.findByText('Or press Alt+X')).toBeInTheDocument()
+  shortcut = { bound: false }
+  await waitFor(() =>
+    expect(screen.queryByText(/Or press/)).not.toBeInTheDocument()
+  )
 })
 
 describe('setup status on the finished view (ADR-047 #873)', () => {
@@ -1658,5 +1681,67 @@ describe('try a lookup before creating an account (ADR-095)', () => {
     renderGuide(true)
     await screen.findByText('Turn on Catglish')
     expect(replace).not.toHaveBeenCalled()
+  })
+
+  it('restores both ticks on a fresh signed-out load after the guide saved progress', async () => {
+    installExtension({ isOnToolbar: true })
+    setMarks({ learning: true, lookedUp: true })
+    const first = renderGuide()
+    await waitFor(() => expect(sessionStorage.getItem(TRIED_KEY)).toBe('true'))
+    first.unmount()
+    setMarks({})
+    renderGuide()
+    await waitFor(() =>
+      expect(accountRow()).toHaveAttribute('aria-current', 'step')
+    )
+    expect(
+      within(step('Turn on Catglish')).getByLabelText('Done')
+    ).toBeInTheDocument()
+    expect(
+      within(step('Click any word in the article')).getByLabelText('Done')
+    ).toBeInTheDocument()
+  })
+
+  it('does not finish or write when auth drops after the steps landing locked', async () => {
+    signedIn()
+    installExtension({ isOnToolbar: true })
+    const client = newClient()
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <WelcomeGuide fromInstall={false} pollMs={POLL_MS} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(tree())
+    await screen.findByText('Turn on Catglish')
+    mockAuth.mockReturnValue({ isLoading: false, isAuthenticated: false })
+    rerender(tree())
+    act(() => setMarks({ learning: true, lookedUp: true }))
+    await screen.findByRole('link', { name: 'Create free account' })
+    await settle()
+    expect(
+      screen.queryByRole('heading', { name: "You're all set" })
+    ).not.toBeInTheDocument()
+    expect(mockUpdatePreferences).not.toHaveBeenCalled()
+  })
+
+  it('keeps saved progress while the completion write is pending and clears it on success after unmount', async () => {
+    sessionStorage.setItem(TRIED_KEY, 'true')
+    signedIn()
+    installExtension({ isOnToolbar: true })
+    let resolveWrite: (value: unknown) => void = () => {}
+    mockUpdatePreferences.mockReturnValue(
+      new Promise((resolve) => {
+        resolveWrite = resolve
+      })
+    )
+    const { unmount } = renderGuide()
+    await waitFor(() => expect(mockUpdatePreferences).toHaveBeenCalledTimes(1))
+    expect(sessionStorage.getItem(TRIED_KEY)).toBe('true')
+    unmount()
+    expect(sessionStorage.getItem(TRIED_KEY)).toBe('true')
+    await act(async () => {
+      resolveWrite(preferences(true))
+    })
+    await waitFor(() => expect(sessionStorage.getItem(TRIED_KEY)).toBeNull())
   })
 })
