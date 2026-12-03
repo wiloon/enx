@@ -668,12 +668,18 @@ test('never offers Add to Chrome to an installed extension while Clerk loads slo
 test('shows the checking state until the extension answers, and updates after installing', async ({
   page,
 }) => {
-  await page.clock.install()
   await page.addInitScript(() => {
     let installed: boolean | undefined
     window.addEventListener('test:extension-status', (event) => {
       installed = (event as CustomEvent<boolean>).detail
     })
+    const realSetTimeout = window.setTimeout.bind(window)
+    window.setTimeout = ((fn: TimerHandler, delay?: number, ...rest: unknown[]) =>
+      realSetTimeout(
+        fn,
+        installed === undefined && delay === 2000 ? 600_000 : delay,
+        ...rest
+      )) as typeof window.setTimeout
     Object.defineProperty(window, 'chrome', {
       configurable: true,
       value: {
@@ -696,15 +702,9 @@ test('shows the checking state until the extension answers, and updates after in
     })
   })
   // The checking state lasts as long as the status request, which a slow
-  // Clerk can outlast. Let Clerk load, then come back to /welcome in the same
-  // document with timers frozen, so the request stays pending until answered.
+  // Clerk can outlast. The request stays pending until answered because the
+  // page's 2s status timeout is pushed out of reach while unanswered.
   await page.goto('/welcome')
-  await expect(page.locator('ol > li')).toHaveCount(5)
-  await page.getByRole('button', { name: 'Skip setup', exact: true }).click()
-  await expect(page).toHaveURL(/\/$/)
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000)
-  await page.goBack()
-  await expect(page).toHaveURL(/\/welcome$/)
   await expect(
     page.getByRole('status', { name: 'Checking extension' })
   ).toBeVisible()
@@ -733,7 +733,6 @@ test('shows the checking state until the extension answers, and updates after in
   const answeredBox = (await heading.boundingBox())!
   expect(answeredBox.x).toBe(checkingBox.x)
   expect(answeredBox.y).toBe(checkingBox.y)
-  await page.clock.resume()
   await expect(install).toHaveAttribute('target', '_blank')
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme })
