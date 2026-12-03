@@ -45,6 +45,21 @@ func OpenWiktionary(path string) *Wiktionary {
 	return file
 }
 
+// OpenWiktionaryStrict is OpenWiktionary for a command-line tool: it returns
+// the error that OpenWiktionary only logs (a missing file, a schema_version
+// this adapter does not read). The caller closes the result.
+func OpenWiktionaryStrict(path string) (*Wiktionary, error) {
+	return openWiktionaryFile(path)
+}
+
+// Close releases the file; it is safe on an unavailable Wiktionary.
+func (w *Wiktionary) Close() error {
+	if w.db == nil {
+		return nil
+	}
+	return w.db.Close()
+}
+
 func openWiktionaryFile(path string) (*Wiktionary, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {

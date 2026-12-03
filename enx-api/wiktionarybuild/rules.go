@@ -1,7 +1,7 @@
 package wiktionarybuild
 
 // The rules that turn one Wiktextract object into the rows of the Wiktionary
-// file. No I/O here. Bump builderVersion on every change to these rules or to
+// file. No I/O here. Bump BuilderVersion on every change to these rules or to
 // the ones database.go applies after the load.
 
 import (
@@ -14,7 +14,11 @@ import (
 	"enx-api/dictionary/wordform"
 )
 
-const builderVersion = "3"
+// BuilderVersion marks the rules; SchemaVersion the file format readers check.
+const (
+	BuilderVersion = "3"
+	SchemaVersion  = "1"
+)
 
 var (
 	// An "example" Wiktextract did not mark as a quotation that still is not
@@ -26,8 +30,8 @@ var (
 
 const month = `(?:January|February|March|April|May|June|July|August|September|October|November|December)`
 
-// isSentence says whether an example's text is a real example sentence.
-func isSentence(text string) bool {
+// IsSentence says whether an example's text is a real example sentence.
+func IsSentence(text string) bool {
 	text = strings.TrimSpace(text)
 	return !relationLabel.MatchString(text) && !link.MatchString(text) && !citationDate.MatchString(text)
 }
@@ -169,7 +173,7 @@ func convert(w wiktextractEntry) converted {
 		}
 		kept := sense{gloss: s.Glosses[len(s.Glosses)-1], tags: strings.Join(s.Tags, " ")}
 		for _, x := range s.Examples {
-			if x.Ref == "" && x.Type != "quotation" && isSentence(x.Text) {
+			if x.Ref == "" && x.Type != "quotation" && IsSentence(x.Text) {
 				kept.examples = append(kept.examples, x.Text)
 			}
 		}

@@ -245,7 +245,7 @@ func TestMetaHoldsBuildFactsAndCounts(t *testing.T) {
 		"source_url":                  "https://kaikki.org/dictionary/rawdata.html",
 		"source_date":                 "2026-10-30",
 		"input_sha256":                hex.EncodeToString(sum[:]),
-		"builder_version":             builderVersion,
+		"builder_version":             BuilderVersion,
 		"licence":                     "CC BY-SA 4.0",
 		"entries_rows":                "1",
 		"senses_rows":                 "1",

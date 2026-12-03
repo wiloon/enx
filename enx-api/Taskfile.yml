@@ -86,6 +86,44 @@ tasks:
     cmds:
       - go run ./cmd/wiktionary-build -input="{{.INPUT}}" -source-date="{{.SOURCE_DATE}}" -out="{{.OUT}}" -ecdict="{{.ECDICT | default "$ECDICT_DB_PATH"}}"
 
+  wiktionary:check:
+    desc: |
+      Assert what a built Wiktionary file must hold (ADR-098, #1416).
+      Usage: task wiktionary:check FILE=/path/wiktionary-<date>[_rN].db [PREVIOUS=/path/older.db] [EXPECT_CHANGE=1]
+      Exit 0: all pass; nonzero: an expectation failed or a file was unreadable
+      (`go run` hides the code: run the built cmd/wiktionary-check for it).
+      EXPECT_CHANGE=1 waives only the relative count drop. Relative paths start at enx-api/.
+    requires:
+      vars: [FILE]
+    # The values reach the shell as environment variables, never as source.
+    env:
+      FILE: '{{.FILE}}'
+      PREVIOUS: '{{.PREVIOUS}}'
+      EXPECT_CHANGE: '{{if eq .EXPECT_CHANGE "1"}}1{{end}}'
+    cmds:
+      - |
+        set -- -file "$FILE"
+        if [ -n "$PREVIOUS" ]; then set -- "$@" -previous "$PREVIOUS"; fi
+        if [ -n "$EXPECT_CHANGE" ]; then set -- "$@" -expect-change; fi
+        go run ./cmd/wiktionary-check "$@"
+
+  wiktionary:spotcheck:
+    desc: |
+      Print definitions for the owner's quality review of a built Wiktionary file (ADR-098, #1416).
+      Usage: task wiktionary:spotcheck FILE=/path/wiktionary-<date>[_rN].db [WORDS="run,kick the bucket,Tokyo"]
+      WORDS is comma-separated; it defaults to the runbook list. Relative paths start at enx-api/.
+    requires:
+      vars: [FILE]
+    # The values reach the shell as environment variables, never as source.
+    env:
+      FILE: '{{.FILE}}'
+      WORDS: '{{.WORDS}}'
+    cmds:
+      - |
+        set -- -file "$FILE"
+        if [ -n "$WORDS" ]; then set -- "$@" -words "$WORDS"; fi
+        go run ./cmd/wiktionary-spotcheck "$@"
+
   deps:
     desc: Download Go module dependencies
     cmds:

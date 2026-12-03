@@ -101,11 +101,11 @@ func Run(ctx context.Context, opts Options) (err error) {
 	}
 
 	meta, err := db.finish(ctx, ecdict, []metaRow{
-		{"schema_version", "1"},
+		{"schema_version", SchemaVersion},
 		{"source_url", sourceURL},
 		{"source_date", opts.SourceDate},
 		{"input_sha256", gotSum},
-		{"builder_version", builderVersion},
+		{"builder_version", BuilderVersion},
 		{"built_at", time.Now().UTC().Format(time.RFC3339)},
 		{"licence", "CC BY-SA 4.0"},
 	})
