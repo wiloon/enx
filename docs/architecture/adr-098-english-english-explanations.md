@@ -43,7 +43,7 @@ Catglish 的释义只有英→中。线上第一位真实用户（注册的免�
 - 过滤带 `archaic`、`obsolete`、`historical` 标签的义项。词性的先后顺序有 ECDICT 词性频率字段（`pos`）时按它排，没有时按 Wiktionary 原顺序。
 - 社区没有 Wiktextract 的标准 SQLite 格式，各工具自己定义。我们的表沿用 Wiktextract 的字段名：`meta`（数据来源、日期、版本、许可证、计数）、`entries`、`senses`、`examples`、`forms`（变形 → 原形）、`form_ipa`（只有变形义项、没有自己词条的词的音标，如 `went`）。具体表结构在 #1233。查询键的规则是 `wordform` 里的一个导出函数，构建程序和服务端查词调用同一个。
 - 音标总是**被点词形自己的**（所有者决定）：点 `went` 显示 `go` 的义项和 `went` 的音标；没有就不显示，不借原形的。浮层只显示一个音标：有美式用美式，否则用英式。
-- **部署和 ECDICT 一样半自动**：文件在 ser8 上生成、本地验证后，手动或半自动复制到 HomeLab 和生产（w10n-config），文件名为 `wiktionary-<source_date>.db`（`YYYY-MM-DD`），同一份数据重新构建时依次叫 `wiktionary-<source_date>_r2.db` 到 `_r9`（旧文件留着回滚，#1295）；本地开发默认取 `~/.local/share/enx/wiktionary/` 里这两种名字按 `LC_ALL=C` 排序最后的一个；enx-api 以 `mode=ro` 打开。**不作为 GitHub release 附件发布。** 本地开发用一个 task 从 ser8 复制。大约每季度更新一次（#1239）。
+- **部署和 ECDICT 一样半自动**：文件在 ser8 上构建，通过自动检查（`wiktionary:check`）和 owner 抽查后，经 HomeLab NAS 的 S3 分发到 HomeLab 和本地开发环境；生产经阿里云 OSS 同步到 AWS S3，国内版和海外版共用同一份产物。具体步骤见 w10n-config `infra/homelab/k8s/enx/README.md` § Wiktionary。文件名为 `wiktionary-<source_date>.db`（`YYYY-MM-DD`），同一份数据重新构建时依次叫 `wiktionary-<source_date>_r2.db` 到 `_r9`（旧文件留着回滚，#1295）；本地开发默认取 `~/.local/share/enx/wiktionary/` 里这两种名字按 `LC_ALL=C` 排序最后的一个；enx-api 以 `mode=ro` 打开。**不作为 GitHub release 附件发布。** 大约每季度更新一次（#1239）。
 - 这个文件**只读**，从不写入。
 
 ### 4. 许可证：CC BY-SA 4.0，数据和我们自己的数据分开存放
