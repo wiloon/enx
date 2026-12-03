@@ -64,3 +64,30 @@ func TestReferralAccountsExistsUntilTheAccountIsDeleted(t *testing.T) {
 		t.Fatal("Exists without a users table succeeded, want the lookup error")
 	}
 }
+
+func TestReferralAccountsTrialUsedByAnotherAccountWithRealStore(t *testing.T) {
+	newAccountDB(t)
+	ctx := context.Background()
+	hash := account.NewEmailHMAC("adapters-test").Of
+	trials := repo.TrialGrants{Hash: hash}
+	accounts := adapters.ReferralAccounts{Trials: trials}
+	seedAccount(t, "fresh", "fresh@example.com")
+	seedAccount(t, "again", "Again@example.com")
+	if err := trials.Record(ctx, hash(" again@EXAMPLE.com"), "deleted-account", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, want := range map[string]bool{"fresh": false, "again": true} {
+		got, err := accounts.TrialUsedByAnotherAccount(ctx, id)
+		if err != nil || got != want {
+			t.Errorf("%s: TrialUsedByAnotherAccount = %v, %v; want %v", id, got, err, want)
+		}
+	}
+
+	if err := sqlitex.DB.Migrator().DropTable(&sqlitex.TrialGrant{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := accounts.TrialUsedByAnotherAccount(ctx, "again"); err == nil || got {
+		t.Fatalf("after dropping trial_grants = %v, %v; want false and the lookup error", got, err)
+	}
+}

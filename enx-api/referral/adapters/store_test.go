@@ -154,16 +154,22 @@ func TestReferralsKeepRewardsBlocked(t *testing.T) {
 	newReferralDB(t)
 	ctx := context.Background()
 	refs := Referrals{}
-	_, _ = refs.Insert(ctx, referral.Referral{InviteeID: "bob", ReferrerID: "alice", Code: "A", ClaimedAt: refT0,
-		Status: referral.StatusClaimed, RewardsBlocked: true})
-	_, _ = refs.Insert(ctx, referral.Referral{InviteeID: "carol", ReferrerID: "alice", Code: "A", ClaimedAt: refT0,
-		Status: referral.StatusClaimed})
-
-	if got, _, _ := refs.Get(ctx, "bob"); !got.RewardsBlocked {
-		t.Fatalf("bob = %+v, want rewards blocked", got)
+	for _, r := range []referral.Referral{
+		{InviteeID: "bob", ReferrerID: "alice", Code: "A", ClaimedAt: refT0, Status: referral.StatusClaimed, RewardsBlocked: true},
+		{InviteeID: "carol", ReferrerID: "alice", Code: "A", ClaimedAt: refT0, Status: referral.StatusClaimed},
+	} {
+		if ok, err := refs.Insert(ctx, r); err != nil || !ok {
+			t.Fatalf("Insert %s = %v, %v", r.InviteeID, ok, err)
+		}
 	}
-	if got, _, _ := refs.Get(ctx, "carol"); got.RewardsBlocked {
-		t.Fatalf("carol = %+v, want rewards not blocked", got)
+
+	got, ok, err := refs.Get(ctx, "bob")
+	if err != nil || !ok || !got.RewardsBlocked {
+		t.Fatalf("bob = %+v, %v, %v; want rewards blocked", got, ok, err)
+	}
+	got, ok, err = refs.Get(ctx, "carol")
+	if err != nil || !ok || got.RewardsBlocked {
+		t.Fatalf("carol = %+v, %v, %v; want a stored row with rewards not blocked", got, ok, err)
 	}
 }
 
@@ -248,8 +254,12 @@ func TestReferralAccountsTrialUsedByAnotherAccountDelegatesToTheLookup(t *testin
 	}
 
 	failing := &fakeTrials{err: boom}
-	if got, err := (ReferralAccounts{Trials: failing}).TrialUsedByAnotherAccount(ctx, "carol"); !errors.Is(err, boom) || got {
-		t.Fatalf("TrialUsedByAnotherAccount = %v, %v; want false and the lookup error", got, err)
+	got, err := (ReferralAccounts{Trials: failing}).TrialUsedByAnotherAccount(ctx, "carol")
+	if err != boom || got {
+		t.Fatalf("TrialUsedByAnotherAccount = %v, %v; want false and the unwrapped lookup error", got, err)
+	}
+	if failing.gotCtx != ctx || failing.gotUserID != "carol" {
+		t.Fatalf("failing lookup got ctx %v, user %q; want the original context and carol", failing.gotCtx, failing.gotUserID)
 	}
 }
 
