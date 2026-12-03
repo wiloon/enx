@@ -1,5 +1,5 @@
 ---
-status: accepted（Decision 2 的步骤顺序由 adr-095 修订）
+status: accepted (amended by ADR 095)
 date: 2026-10-03
 revised: 2026-11-24
 related: adr-046（角标状态）、adr-027（Home 的 OnboardingChecklist，本 ADR 与它共用步骤模型）、adr-019 / adr-020（网页 → 扩展通道与登录回跳，本 ADR 加一个消息类型）、adr-039（站点自动启用）、adr-044（服务端偏好，存 `onboardingCompleted`）、adr-048（免费用户试用 AI 积分）
@@ -26,7 +26,7 @@ adr-046 去掉了正文里的「Article processed • Click words for translatio
 - 只要**确定扩展未安装**，`/welcome` 右栏就是安装引导轮播，不论已登录、未登录还是登录状态未定，也包括完成页（扩展被卸载后从「Check setup」打开）。按 Chrome 的实际安装顺序共四张：① 商店页，点蓝色「Add to Chrome」；②（如果出现）「Proceed with caution」，点「Continue to install」（临时，#560 关闭时与 `ENHANCED_PROTECTION_NOTE` 一起删除）；③ `Add "Catglish"?`，点「Add extension」；④ 原有的查词示意图，说明装好后能做什么。
 - 前三张是手绘 SVG 示意图（`public/onboarding/install-*.svg`，480×360，与查词示意图同风格），不用截图：不用为截图准备全新的 Chrome 配置，也不会带出账号信息。不画 Google 和 Chrome Web Store 的 logo；Catglish 图标与商店图标相同。
 - 轮播每 5 秒切换一次，第 4 张后回到第 1 张；指针停在上面或焦点在里面时暂停；系统开了减少动态效果（`prefers-reduced-motion`）时不自动切换；用户点了 1–4 编号按钮后，本次访问不再自动切换。只有编号按钮，没有左右箭头。
-- 检测到已安装后恢复原规则：已登录显示示例文章（后面的开启学习模式和查词都在它上面完成），未登录或登录状态未定显示单独的查词示意图。
+- 检测到已安装后，已登录且账号历史已确定的用户与已确认未登录的用户均可在右栏试用示例文章（未登录时适用 [ADR-095](adr-095-anonymous-lookup.md) Decision 9）。登录状态未定时显示单独的查词示意图，但从安装进入的加载态仍不显示右栏。
 - 首次检测结果返回前（未安装时约 2 秒），右栏留空但保持两栏布局，不先闪出文章或示意图；`live` 切换（步骤页进入完成页）时沿用上一次的检测结果，示例文章不重新挂载，正在显示的查词浮层不会被打断。#846、#872 的「已登录但账号数据加载中保持单栏」与「从安装进入时加载中不显示右栏」不变。
 - 右栏选择规则在 `src/lib/onboarding.ts` 的 `welcomePanel`，组件只负责渲染。
 - 修订记录（#1101）：取代 #872「未登录右栏是静态示意图」和 #846「已登录右栏是示例文章」在扩展未安装时的情况。
@@ -82,7 +82,7 @@ adr-046 去掉了正文里的「Article processed • Click words for translatio
 
 - 问题：未登录时页面是单栏（#846 修订），只有一个窄列表，右边三分之二空着，也没有任何品牌标识；页面只说了「要做什么」，没说「做完能得到什么」。「Skip setup」是黑色、悬停才出下划线的链接按钮，看起来像小标题。未登录时点 Skip 去 `/app`，被带去登录，登录后新用户又被 #641 修订转回 `/welcome`，绕了一圈。
 - `/welcome` 左上角在所有状态下显示一个小的 Catglish logo 和名字，不是链接，也不加导航菜单：引导页不该邀请用户离开。（「不是链接」已被 2026-11-23 修订 #1100 取代。）
-- 未登录（以及确定登录状态前的加载中）改为与登录后相同的两栏，右栏是一张**静态示意图** `public/onboarding/word-lookup.svg`：一篇英文文章，点中的一个词弹出 Catglish 的释义卡（单词、音标、中文释义、✓ Know It），下面一行灰字「Click any word while you read — see its meaning in context.」。图不能点、没有链接，所以不和「Continue」抢注意力，同时回答了「为什么要登录」。#846 修订不在未登录时放可互动示例文章的理由仍然成立；登录后的步骤页和完成页右栏仍是示例文章；登录已确认但偏好或统计仍在加载时，沿用单栏加载态，不显示右栏（#872 澄清：区分两种加载态，保留 #846 等账号历史确定后才显示文章的规则）。
+- 确认登录状态前采用与登录后相同的两栏，右栏是一张**静态示意图** `public/onboarding/word-lookup.svg`：一篇英文文章，点中的一个词弹出 Catglish 的释义卡（单词、音标、中文释义、✓ Know It），下面一行灰字「Click any word while you read — see its meaning in context.」。已确认未登录时，按 [ADR-095](adr-095-anonymous-lookup.md) Decision 9 和 #1101 显示右栏。登录已确认但偏好或统计仍在加载时，沿用单栏加载态。
   - 选示意图而不是真实截图：截图缩到右栏宽度后释义小字看不清，带着浏览器和网站的杂乱元素，弹窗一改版就过时；示意图与固定图标那一步的 `pin-icon.svg` 同一风格（扁平、浅灰底、品牌色点缀）。也不用手绘风（与站点界面不搭）和动图 / 视频（抢注意力，首页已有演示视频）。
   - 释义卡底部的外部词典链接只画一个书本图标、不写「Youdao」：外部词典将来可能更换，示意图不和某个具体词典绑定。
 - 「Skip setup」改为灰色小字、常驻下划线；它要能找到，但不该被鼓励，所以不用品牌色、不做实心按钮。
@@ -132,8 +132,8 @@ adr-046 去掉了正文里的「Article processed • Click words for translatio
 
 - 已安装在 `/welcome` 的步骤列表里显示为一个已完成的步骤（勾 + 弱化标题，无底色、无边框），不再单独放「Catglish extension installed」卡片；去掉「Next: finish setup」按钮及其聚焦 / `aria-current` 高亮：登录步骤本来就在按钮正下方并展开着。
 - `/welcome` 上安装步骤始终在列表里：已安装为已完成，未安装为当前步骤。Home 清单不变，仍只在未安装时显示安装。
-- 未登录的 `/welcome` 显示全部步骤（安装、登录、固定图标、启用、点词），让用户看到还剩多少。只有当前步骤（第一个未完成的）展开说明和按钮：已安装时是登录，未安装时是安装；之后的步骤灰显，只有标题，没有按钮。
-- 示例文章只在登录之后出现（步骤页和完成页）；未登录时、以及登录状态和账号历史还没确定（加载中）时都不显示，页面为单栏，避免文章与唯一要做的「登录」争注意力，也避免对未登录用户闪一下。`/reader/sample` 不变：仍免登录、仍自动启用。
+- 未登录的 `/welcome` 显示全部步骤，顺序见 [ADR-095](adr-095-anonymous-lookup.md) Decision 9。只有当前步骤（第一个未完成的）展开说明和按钮，之后的步骤灰显，只有标题。
+- 示例文章的显示规则见 #1101 和 [ADR-095](adr-095-anonymous-lookup.md) Decision 9。已确认未登录的用户装好扩展即可看到示例文章。
 - 未登录时标题与登录后一样，都是「Welcome to Catglish」，不再重复「sign in to get started」。
 
 ## 用户从哪里进来
@@ -163,17 +163,17 @@ A、B 的区别只是「进来时扩展装没装」，页面能直接探测到�
    - **已完成标记**：adr-044 的服务端偏好加一个布尔键 `onboardingCompleted`（与 `aiWordFallbackNoticeAck` 同类，用户不可在设置里编辑）。引导到达完成态、或用户点「Skip setup」时写入 true。
    - **既有用户不需要迁移**：`onboardingCompleted` 为真，**或**累计查词数 > 0，都视为老用户。
    - **已登录、经安装进入 `/welcome?src=install`**（同一浏览器重装时网站登录态还在）：老用户直接跳到 `/app`，带一句「Catglish extension connected」，不显示步骤。
-   - **未登录进入 `/welcome`**（换电脑）：页面标题为「Welcome to Catglish」，列出全部步骤，第一个未完成的为当前步骤：已安装时第 0 步为已完成，第一个未完成的步骤（未固定时是固定图标，已固定时是登录，见 2026-11-12 #852 修订）为当前步骤并展开；未安装时（直接访问 `/welcome`，A 路径）第 0 步为当前步骤并展开安装说明，登录随后续步骤一起灰显。当前步骤之后的步骤只有标题、没有按钮；不显示示例文章，页面为单栏（2026-11-12 修订，#846）。这一屏对新老用户都成立，老用户本来也必须重新登录扩展；登录回跳后按上一条判断，老用户直接去 `/app`。
-   - 因此老用户最多看到一次本来就需要的登录页，看不到任何引导步骤。
+   - **未登录进入 `/welcome`**（换电脑）：页面标题为「Welcome to Catglish」。按 [ADR-095](adr-095-anonymous-lookup.md) Decision 9 列出全部步骤，第一个未完成的步骤按 #846 展开。装好扩展后右栏显示示例文章，未安装时按 #1101 显示安装引导。登录回跳后按上一条判断账号是否为老用户。
+   - 识别出老用户后不再显示引导步骤。
    - 判断不了的情况（例如用户换电脑后不登录、直接关掉）就让引导出现一次：这种情况概率低，代价只是多看一页。**每一步都显示「Skip setup」**，已登录时点了即写入 `onboardingCompleted` 并去 `/app`；未登录时去产品首页 `/`（2026-11-13 修订，#872）。
-2. **步骤**（全部按真实状态显示勾选，不按顺序锁定；文案全英文）：
+2. **步骤**（全部按真实状态显示勾选，不按顺序锁定，文案全英文）。实际顺序见 [ADR-095](adr-095-anonymous-lookup.md) Decision 9：
    0. **安装扩展**（`/welcome` 上始终在列表里：未安装时为当前步骤，已安装时显示为已完成的「Catglish extension installed」；Home 清单只在未安装时出现。2026-11-12 修订，#846）：「Add to Chrome」按钮在新标签页打开 Chrome Web Store。链接取现有的运行时配置 `ENX_EXTENSION_WEB_STORE_URL`；扩展上架前它为空，按钮显示为不可点的「Coming soon to the Chrome Web Store」（与 `OnboardingChecklist` 现有的空链接处理一致），上架后填上配置即可，不改代码。页面可见时每 2 秒发一次 `enx:status`，探测到安装后自动勾上（同时扩展会把用户切回这个标签页，见 Decision 1）。非 Chromium 浏览器给出「Catglish needs Chrome」说明。安装操作由商店页面完成；**2026-11-05 修订（#559，owner 确认）**：Enhanced protection 用户可能遇到额外警告，因此公开帮助中心 `/help` 提供商店搜索安装、ZIP 手动安装与首次使用手册，正文先上线并预留截图位置，不加视频。商店搜索说明按上线时 Public 发布编写，保留正式条目直达链接。`/welcome` 的安装步骤在商店按钮下解释该警告，并提供新标签页打开的 ZIP 安装帮助链接；检测到已安装后随安装步骤的说明一起隐藏（步骤本身变为已完成）。警告文案与商店安装手册共用一处定义，经 #560 实测确认警告消失后移除。帮助页从官网与 App 的 Help 菜单进入，免登录；安装后的状态判断与实际操作仍在 `/welcome`。产品名和仓库地址使用站点配置，离线包名示例从仓库名派生，并兼容旧发布使用产品名的附件。产品演示视频已在官网首页。
    1. **固定图标**（可跳过；2026-11-12 修订，#852：排在登录之前）：一张示意图，展示「点拼图图标 → 点 Catglish 旁的图钉」（静态图片，用本地构建的扩展截取，放在 enx-ui 的 `public/` 下；第一版先用手绘示意图 `public/onboarding/pin-icon.svg`，截图后替换）。页面在这一步可见、且未跳过时每 2 秒经 `enx:status` 查询 `isOnToolbar`，固定后自动勾上；进来时已固定（包括被 Chrome 自动固定的用户）则直接是勾上的。点「Skip」直接进入下一步；跳过的人之后由 adr-046 Decision 6 的固定提示最多再提醒两次，本 ADR 不另做计数。
    2. **登录**：已登录则勾上；未登录时标题为「Create your free account」。当前步骤展开用途、试用积分说明及两个账号入口（见 #1016 修订）。「Create free account」去 `/sign-up`，「Already have an account? Sign in」去 `/sign-in`。两个入口都用 Clerk 的 `redirect_url` 回到 `/welcome`，保留原有的 `?src=install`。adr-020 的 `src=extension` 回跳至 `/extension/connected`，供扩展发起的登录使用。
    3. **在示例文章上试一次**：`/welcome` 页内直接渲染示例文章（与 `/reader/sample` 同一份 `SAMPLE_ARTICLE`，容器同为 `#enx-reader-article`），**不调用 `requestReaderMode()`**。两个小项：
       - **启用**：提示「Click the Catglish icon in your toolbar, then *Read with Catglish*」（2026-11-12 修订，#862：标题改为「Turn on Catglish」，这句移到当前步骤展开的说明里；点词同样展开一句指向文章的说明）。扩展启用学习模式后在 `<html>` 上写 `data-enx-learning="on"`（Decision 4a），页面观察到即勾上，提示换成下一项。
       - **点一个词**：提示「Click any word in the article」。累计查词数 > 0 即勾上（现有 stats 接口 `/api/stats/overview` 的 `vocab.total`，即词表条目数，与 Home 同一信号；用户删过词时会少算。页面可见时每几秒重查一次，直到勾上）。
-      - 用户未登录扩展时点「Read with Catglish」会得到扩展自己的登录提示；登录（第 2 步）本来就在前面，不另做处理。
+      - 未登录扩展时的查词范围与登录提示见 [ADR-095](adr-095-anonymous-lookup.md) Decisions 1–2、5。
 3. **完成**：第 3 步两项都勾上后写入 `onboardingCompleted`，显示「You're all set」，然后放手。固定图标没做也没跳过不影响完成；完成态一旦出现就保持，之后关掉学习模式也不回到步骤列表：
    - 一句话：在任意英文文章页点 Catglish 图标 →「Read with Catglish」即可。
    - **推荐站点**：一组可以马上去读的英文站点链接（新标签页打开）。清单写在 enx-ui 一个常量里，按需增删；入选条件是**免登录、无付费墙、正文结构普通、实测学习模式可用**。初始候选：InfoQ（infoq.com）、Anthropic News（anthropic.com/news）、BBC News、The Guardian、AP News、NPR、Wikipedia（扩展有专门适配器）。实现时逐个在真实 Chrome 里验证，不能用的移出清单。
@@ -189,8 +189,8 @@ A、B 的区别只是「进来时扩展装没装」，页面能直接探测到�
 7. **不做的事**：不选母语；不演示侧边栏整句翻译；不做角标图例；不做产品导览式的页面遮罩高亮；不收集引导漏斗指标（需要时按 adr-040 再加）；不做 `setUninstallURL` 的卸载反馈页；不在引导里设置词汇水平或高亮偏好；不放视频（官网首页已有）。
 8. **示例文章是 enx-ui 内置的固定公开文章**（2026-10-13 修订）：
    - 正文是写在 enx-ui 代码里的一篇英文短文（`src/lib/sampleArticle.ts`，约 200 词，大众话题，几个中等难度的词，并自然带上撇号词、连字符词、句首大写词和多个段落，方便同时当测试素材）。全站只有这一篇。
-   - 两处渲染：独立页 `/reader/sample`（自动启用，给 `/reader` 的「Try a sample」和 `task dev:verify` 用），以及 `/welcome` 页内（不自动启用，Decision 2 第 3 步；只在登录后的步骤页和完成页出现，2026-11-12 修订，#846）。两处结构都与 `/reader` 的阅读态相同（`#enx-reader-article`）。
-   - **`/reader/sample` 不登录也能看**：两处页面都放在 `(app)` 布局之外，`/reader/sample` 未登录直接显示正文；`/welcome` 页本身免登录，但未登录时不渲染文章（2026-11-12 修订，#846）。查词仍要登录扩展，那是扩展自己的提示。
+   - 两处渲染：独立页 `/reader/sample`（自动启用，给 `/reader` 的「Try a sample」和 `task dev:verify` 用），以及 `/welcome` 页内（由用户启用学习模式，见 Decision 2 第 3 步）。两处结构都与 `/reader` 的阅读态相同（`#enx-reader-article`）。
+   - **未登录也能看**：`/reader/sample` 直接显示正文。`/welcome` 在已确认未登录且扩展已安装时显示正文，见 [ADR-095](adr-095-anonymous-lookup.md) Decision 9。
    - **不写后端**：不创建 Reader 文档，所以不受 adr-022 的 7 天删除影响，也不占「My Documents」的名额。
    - 否决的替代：让用户把 N 篇 Reader 文档标为永久保留——那是另一个面向用户的功能（配额、存储、UI），而且内容存在数据库里、各环境不同，做不到「固定、跟代码一起版本化」。
 
@@ -205,7 +205,9 @@ A、B 的区别只是「进来时扩展装没装」，页面能直接探测到�
 - enx-ui：
   - 公开路由 `/welcome`（未登录必须能看到登录步骤）；`src/lib/enxExtension.ts` 加 `extensionStatus()`；`src/lib/onboarding.ts` 放 `onboardingSteps` 纯函数，`OnboardingChecklist` 改用它并链到 `/welcome`；推荐站点常量；固定图标示意图放 `public/`。
   - 单测：`onboardingSteps` 各状态组合；`/welcome` 不发 `enx:enable-reader`；`data-enx-learning` 出现后第 3 步「启用」勾上；已登录 + 已固定 + 已查词时直接显示完成态；固定步骤可跳过；`extensionStatus` 超时返回未安装；老用户经 `src=install` 进入跳 `/app`；商店链接为空时安装按钮不可点。
-- e2e（adr-037 / enx-ui e2e）：已登录用户打开 `/welcome` 看到登录步骤已勾；未登录打开 `/welcome` 看到登录入口和全部步骤、没有示例文章（2026-11-12 修订，#846）；已登录打开 `/welcome` 看到示例文章；未登录打开 `/reader/sample` 直接看到文章正文，不跳登录页。
+- e2e（adr-037 / enx-ui e2e）：已登录用户打开 `/welcome` 看到登录步骤已勾；未登录且扩展已安装时打开 `/welcome` 看到全部步骤和示例文章（[ADR-095](adr-095-anonymous-lookup.md) Decision 9）；已登录打开 `/welcome` 看到示例文章；未登录打开 `/reader/sample` 直接看到文章正文，不跳登录页。
+
+[ADR-095](adr-095-anonymous-lookup.md) Decision 9 修订本 ADR 的引导步骤顺序和已确认未登录且扩展已安装时的示例文章显示规则。
 - **人工验证项**：真实 Chrome 中全新安装扩展 → 自动打开 `/welcome` → 固定图标后第 1 步自动勾上（或 Chrome 已自动固定、进来即勾上）→ 登录回跳回 `/welcome` → 点图标「Read with Catglish」，角标 `…` → `✓`、第 3 步「启用」勾上 → 点词出释义 → 完成页出现推荐站点；推荐站点逐个可用。
 
 ## Consequences
