@@ -18,7 +18,6 @@ function setup() {
       success: true,
       data: { queryCount: 4, known: true },
     }),
-    remove: jest.fn(),
     recorded: jest.fn(),
   }
   const flow = createLookupFlow(deps, (next) => (view = next))
@@ -76,24 +75,4 @@ it('refreshes after a recording that finishes for a replaced search, without sho
 
   expect(word()).toBeUndefined()
   expect(deps.recorded).toHaveBeenCalledTimes(1)
-})
-
-it('leaves a search submitted during Clear on screen when Clear finishes', async () => {
-  const { flow, deps, view } = setup()
-  let removed!: () => void
-  deps.read.mockResolvedValue(definition('en'))
-  deps.remove.mockReturnValueOnce(new Promise<void>((r) => (removed = r)))
-  await flow.submit('run')
-  const cleared = flow.clear()
-  await flow.submit('walk')
-
-  removed()
-
-  expect(await cleared).toBe(false)
-  expect(view()).toMatchObject({
-    word: 'walk',
-    switchShown: true,
-    clearing: false,
-    answer: { kind: 'result' },
-  })
 })

@@ -12,7 +12,6 @@ jest.mock('@/services/api', () => ({
   apiService: {
     dictionaryEntries: jest.fn(),
     recordWordLookup: jest.fn(),
-    deleteWord: jest.fn(),
     getPreferences: jest.fn(),
     updatePreferences: jest.fn(),
   },
@@ -23,7 +22,6 @@ jest.mock('@/hooks/useIsAdmin', () => ({ useIsAdmin: () => mockIsAdmin() }))
 
 const mockLookup = apiService.dictionaryEntries as jest.Mock
 const mockRecord = apiService.recordWordLookup as jest.Mock
-const mockDelete = apiService.deleteWord as jest.Mock
 
 const run: WordData = {
   Id: 'w-run',
@@ -289,9 +287,6 @@ it.each(['timeout', 'error'])(
     expect(shown).toHaveClass('text-destructive')
     expect(screen.queryByText(/No data found/)).not.toBeInTheDocument()
     expect(screen.queryByTitle(/^Looked up/)).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'Clear' })
-    ).not.toBeInTheDocument()
     expect(mockRecord).not.toHaveBeenCalled()
   }
 )
@@ -351,23 +346,15 @@ describe('lookup source', () => {
   )
 })
 
-it('removes the card after an admin clears the word', async () => {
+it('shows an admin a found result with no Clear button', async () => {
   mockIsAdmin.mockReturnValue({ isAdmin: true, isLoading: false })
   mockLookup.mockResolvedValue(found(run))
-  mockDelete.mockResolvedValue({
-    success: true,
-    data: { success: true, deleted: true },
-  })
   renderPage()
 
   submit('run')
-  fireEvent.click(await screen.findByRole('button', { name: 'Clear' }))
 
-  await waitFor(() =>
-    expect(screen.queryByText('v. 跑')).not.toBeInTheDocument()
-  )
-  expect(mockDelete).toHaveBeenCalledWith('run')
-  expect(screen.getByLabelText('Enter English word')).toHaveValue('')
+  expect(await screen.findByText('v. 跑')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /clear/i })).toBeNull()
 })
 
 it('shows the definition without a count while recording is pending', async () => {
@@ -513,26 +500,6 @@ it('ignores an earlier recording response after another submit', async () => {
   expect(screen.getByText('walk')).toBeInTheDocument()
   expect(screen.getByTitle('Looked up 8 times')).toBeInTheDocument()
   expect(screen.queryByTitle('Looked up 4 times')).not.toBeInTheDocument()
-})
-it('ignores a recording response after Clear', async () => {
-  let settle!: (r: unknown) => void
-  mockIsAdmin.mockReturnValue({ isAdmin: true, isLoading: false })
-  mockLookup.mockResolvedValue(found(run))
-  mockRecord.mockReturnValue(
-    new Promise((resolve) => {
-      settle = resolve
-    })
-  )
-  mockDelete.mockResolvedValue({ success: true })
-  renderPage()
-  submit('run')
-  fireEvent.click(await screen.findByRole('button', { name: 'Clear' }))
-  await waitFor(() =>
-    expect(screen.queryByText('v. 跑')).not.toBeInTheDocument()
-  )
-  await act(async () => settle(recorded))
-  expect(screen.queryByText('v. 跑')).not.toBeInTheDocument()
-  expect(screen.queryByTitle(/^Looked up/)).not.toBeInTheDocument()
 })
 
 // ADR-103 Decision 1: the 中 / EN switch.
@@ -699,31 +666,12 @@ describe('explanation language switch', () => {
     expectBothDisabled(false)
   })
 
-  it('cannot switch during Clear', async () => {
-    const removal = deferred()
-    mockIsAdmin.mockReturnValue({ isAdmin: true, isLoading: false })
-    mockLookup.mockResolvedValue(english)
-    mockDelete.mockReturnValue(removal.promise)
-    renderPage()
-    await search('run')
-
-    await press(screen.getByRole('button', { name: 'Clear' }))
-
-    expectBothDisabled(true)
-    await press(zh())
-    expect(mockLookup).toHaveBeenCalledTimes(1)
-    await act(async () => removal.resolve({ success: true }))
-    expect(group()).not.toBeInTheDocument()
-  })
-
-  it('lets a new search replace a pending switch read, and Clear it for good', async () => {
+  it('lets a new search replace a pending switch read', async () => {
     const late = deferred()
-    mockIsAdmin.mockReturnValue({ isAdmin: true, isLoading: false })
     mockLookup
       .mockResolvedValueOnce(english)
       .mockReturnValueOnce(late.promise)
       .mockResolvedValueOnce(definition('zh-Hans', 'v. 行走', { Id: 'w-walk' }))
-    mockDelete.mockResolvedValue({ success: true })
     renderPage()
     await search('run')
     await press(zh())
@@ -732,11 +680,9 @@ describe('explanation language switch', () => {
 
     expect(mockLookup).toHaveBeenLastCalledWith('walk', 'zh-Hans')
     expect(screen.getByText('v. 行走')).toBeInTheDocument()
-    await press(screen.getByRole('button', { name: 'Clear' }))
     await act(async () => late.resolve(chinese))
+    expect(screen.getByText('v. 行走')).toBeInTheDocument()
     expect(screen.queryByText('v. 跑')).not.toBeInTheDocument()
-    expect(screen.queryByText('v. 行走')).not.toBeInTheDocument()
-    expect(group()).not.toBeInTheDocument()
     expect(mockRecord).toHaveBeenCalledTimes(2)
   })
 
