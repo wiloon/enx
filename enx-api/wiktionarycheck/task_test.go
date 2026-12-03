@@ -6,8 +6,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
 
 // run executes name in dir and returns its stdout, stderr and exit code.
 func run(t *testing.T, dir, name string, args ...string) (stdout, stderr string, code int) {
@@ -91,6 +101,12 @@ func TestTheTaskWrappersMatchTheCommands(t *testing.T) {
 			t.Errorf("tables differ:\ngo run:\n%s\ntask:\n%s\nbuilt:\n%s", goOut, taskOut, builtOut)
 		}
 		wantContains(t, "table", builtOut, "entries_rows: 1000 → 13")
+		// EXPECT_CHANGE=1 must reach the command: the drop is not reported.
+		for name, got := range map[string]string{"go run": goErr, "task": taskErr, "built": builtErr} {
+			if strings.Contains(got, "entries_rows fell") {
+				t.Errorf("%s reported the waived drop:\n%s", name, got)
+			}
+		}
 	})
 
 	t.Run("check without EXPECT_CHANGE fails on the drop", func(t *testing.T) {
@@ -99,6 +115,42 @@ func TestTheTaskWrappersMatchTheCommands(t *testing.T) {
 			t.Error("task exit 0, want nonzero")
 		}
 		wantContains(t, "task stderr", taskErr, "entries_rows fell")
+	})
+
+	t.Run("shell characters stay literal", func(t *testing.T) {
+		tricky := filepath.Join(t.TempDir(), `a "quoted" $HOME $(echo x) `+"`id`")
+		if err := os.Mkdir(tricky, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		trickyFile := filepath.Join(tricky, "wiktionary-2026-10-30.db")
+		if err := os.WriteFile(trickyFile, mustRead(t, spacedFile), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		trickyPrevious := filepath.Join(tricky, "wiktionary-2026-10-30_r1.db")
+		if err := os.WriteFile(trickyPrevious, mustRead(t, previous), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		words := `multi,$HOME,"x",it's,$(echo y)`
+		builtOut, _, builtCode := run(t, api, filepath.Join(bin, "wiktionary-spotcheck"), "-file", trickyFile, "-words", words)
+		taskOut, taskErr, taskCode := run(t, api, "task", "wiktionary:spotcheck", "FILE="+trickyFile, "WORDS="+words)
+		if builtCode != 0 || taskCode != 0 {
+			t.Fatalf("codes: built %d, task %d; stderr %s", builtCode, taskCode, taskErr)
+		}
+		wantContains(t, "built output", builtOut, "### $HOME\n", "### \"x\"\n", "### it's\n", "### $(echo y)\n")
+		if taskOut != builtOut {
+			t.Errorf("outputs differ:\ntask:\n%s\nbuilt:\n%s", taskOut, builtOut)
+		}
+
+		_, builtErr, builtCode := run(t, api, filepath.Join(bin, "wiktionary-check"), "-file", trickyFile, "-previous", trickyPrevious)
+		_, taskErr, taskCode = run(t, api, "task", "wiktionary:check", "FILE="+trickyFile, "PREVIOUS="+trickyPrevious)
+		if builtCode != 1 || taskCode == 0 {
+			t.Fatalf("exit codes: built %d, task %d; want 1 and nonzero", builtCode, taskCode)
+		}
+		wantContains(t, "built stderr", builtErr, "entries_rows fell")
+		wantContains(t, "task stderr", taskErr, "entries_rows fell")
+		if strings.Contains(taskErr, "no such file") {
+			t.Errorf("task mangled a path:\n%s", taskErr)
+		}
 	})
 
 	t.Run("a missing file is exit 2", func(t *testing.T) {

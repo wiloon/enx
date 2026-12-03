@@ -95,8 +95,17 @@ tasks:
       EXPECT_CHANGE=1 waives only the relative count drop. Relative paths start at enx-api/.
     requires:
       vars: [FILE]
+    # The values reach the shell as environment variables, never as source.
+    env:
+      FILE: '{{.FILE}}'
+      PREVIOUS: '{{.PREVIOUS}}'
+      EXPECT_CHANGE: '{{if eq .EXPECT_CHANGE "1"}}1{{end}}'
     cmds:
-      - go run ./cmd/wiktionary-check -file="{{.FILE}}"{{if .PREVIOUS}} -previous="{{.PREVIOUS}}"{{end}}{{if eq .EXPECT_CHANGE "1"}} -expect-change{{end}}
+      - |
+        set -- -file "$FILE"
+        if [ -n "$PREVIOUS" ]; then set -- "$@" -previous "$PREVIOUS"; fi
+        if [ -n "$EXPECT_CHANGE" ]; then set -- "$@" -expect-change; fi
+        go run ./cmd/wiktionary-check "$@"
 
   wiktionary:spotcheck:
     desc: |
@@ -105,8 +114,15 @@ tasks:
       WORDS is comma-separated; it defaults to the runbook list. Relative paths start at enx-api/.
     requires:
       vars: [FILE]
+    # The values reach the shell as environment variables, never as source.
+    env:
+      FILE: '{{.FILE}}'
+      WORDS: '{{.WORDS}}'
     cmds:
-      - go run ./cmd/wiktionary-spotcheck -file="{{.FILE}}"{{if .WORDS}} -words="{{.WORDS}}"{{end}}
+      - |
+        set -- -file "$FILE"
+        if [ -n "$WORDS" ]; then set -- "$@" -words "$WORDS"; fi
+        go run ./cmd/wiktionary-spotcheck "$@"
 
   deps:
     desc: Download Go module dependencies

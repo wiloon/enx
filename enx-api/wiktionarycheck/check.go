@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"enx-api/dictionary"
 	"enx-api/wiktionarybuild"
 )
 
@@ -24,7 +25,22 @@ type WordExpectation struct {
 	NoNote bool
 	// Note and Lemma, when set, are the exact lemma note and lemma.
 	Note, Lemma string
+	// Senses is whose senses the word must show; it needs a lemma.
+	Senses SenseSource
 }
+
+// SenseSource says whose senses a word must show.
+type SenseSource int
+
+const (
+	// SensesAny does not check the source.
+	SensesAny SenseSource = iota
+	// SensesOfLemma: the senses are the lemma's ("was" shows "be"'s).
+	SensesOfLemma
+	// SensesOwn: the word keeps its own senses, not the lemma's ("left" with
+	// an "also" note).
+	SensesOwn
+)
 
 // Floor says the meta count Key must be above Min.
 type Floor struct {
@@ -50,12 +66,12 @@ func DefaultExpectations() Expectations {
 			{Word: "serendipity"},
 			{Word: "kick the bucket"},
 			{Word: "Tokyo"},
-			{Word: "was", Note: "past tense of be", Lemma: "be"},
-			{Word: "ran", Note: "past tense of run", Lemma: "run"},
+			{Word: "was", Note: "past tense of be", Lemma: "be", Senses: SensesOfLemma},
+			{Word: "ran", Note: "past tense of run", Lemma: "run", Senses: SensesOfLemma},
 			// "also": left keeps its own senses; the note is how Word Lookup
 			// links to the base form.
-			{Word: "left", Note: "also past tense of leave", Lemma: "leave"},
-			{Word: "saw", Note: "also past tense of see", Lemma: "see"},
+			{Word: "left", Note: "also past tense of leave", Lemma: "leave", Senses: SensesOwn},
+			{Word: "saw", Note: "also past tense of see", Lemma: "see", Senses: SensesOwn},
 			{Word: "don’t"},
 			{Word: "don't"},
 			{Word: "binge-watch"},
@@ -111,17 +127,14 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer, exp Exp
 	}
 
 	c := &checker{stdout: stdout, stderr: stderr}
-	var current map[string]string
-	if meta := c.checkFile(ctx, *file, exp); meta != nil {
-		current = meta
-	}
+	current := c.checkFile(ctx, *file, exp)
 	if *previous != "" {
 		old, err := readMetaFile(ctx, *previous)
 		switch {
 		case err != nil:
 			c.operational("%s", describe(*previous, err))
 		case current != nil:
-			c.compare(counts(old), counts(current), *expectChange)
+			c.compare(*previous, old, *file, current, *expectChange)
 		}
 	}
 	switch {
@@ -134,30 +147,39 @@ func check(ctx context.Context, args []string, stdout, stderr io.Writer, exp Exp
 }
 
 // checkFile runs every expectation about path and returns its meta, nil when
-// the file could not be opened.
+// the meta could not be read. The SQL handle, the meta and the adapter are
+// independent: one that fails is reported once and the checks that need only
+// the others still run.
 func (c *checker) checkFile(ctx context.Context, path string, exp Expectations) map[string]string {
-	english, closer, err := openEnglish(path)
-	if err != nil {
-		c.operational("%s", describe(path, err))
-		return nil
-	}
-	defer func() { _ = closer.Close() }()
 	db, err := openSQL(ctx, path)
 	if err != nil {
 		c.operational("%s", describe(path, err))
 		return nil
 	}
 	defer func() { _ = db.Close() }()
+
 	meta, err := readMeta(ctx, db)
 	if err != nil {
 		c.operational("%s", describe(path, err))
-		return nil
+		meta = nil
+	}
+	english, closer, err := openEnglish(path)
+	adapterOK := err == nil
+	if adapterOK {
+		defer func() { _ = closer.Close() }()
+	} else {
+		c.operational("%s", describe(path, err))
 	}
 
-	c.checkMeta(path, meta)
-	c.checkFloors(meta, exp.Floors)
-	for _, w := range exp.Words {
-		c.checkWord(ctx, english, w)
+	if meta != nil {
+		// A schema the adapter rejects is already reported by its error.
+		c.checkMeta(path, meta, adapterOK)
+		c.checkFloors(meta, exp.Floors)
+	}
+	if adapterOK {
+		for _, w := range exp.Words {
+			c.checkWord(ctx, english, w)
+		}
 	}
 	c.scan(ctx, db, path, `SELECT rowid, text FROM examples`, "examples", "rowid",
 		func(text string) bool { return !wiktionarybuild.IsSentence(text) }, "rows fail IsSentence")
@@ -166,8 +188,11 @@ func (c *checker) checkFile(ctx context.Context, path string, exp Expectations) 
 	return meta
 }
 
-func (c *checker) checkMeta(path string, meta map[string]string) {
+func (c *checker) checkMeta(path string, meta map[string]string, schemaChecked bool) {
 	for _, want := range [][2]string{{"schema_version", wiktionarybuild.SchemaVersion}, {"builder_version", wiktionarybuild.BuilderVersion}} {
+		if want[0] == "schema_version" && !schemaChecked {
+			continue
+		}
 		if got := meta[want[0]]; got != want[1] {
 			c.fail("meta %s: %q, want %q", want[0], got, want[1])
 		}
@@ -219,6 +244,34 @@ func (c *checker) checkWord(ctx context.Context, english Reader, w WordExpectati
 	}
 	if (w.NoNote || w.Lemma != "") && def.Lemma != w.Lemma {
 		c.fail("word %q: lemma %q, want %q", w.Word, def.Lemma, w.Lemma)
+	}
+	if w.Senses != SensesAny {
+		c.checkSenseSource(ctx, english, w, def)
+	}
+}
+
+// checkSenseSource compares the senses of def with those of its lemma: a form
+// explained by its lemma shows the same ones, a form that keeps its own does not.
+func (c *checker) checkSenseSource(ctx context.Context, english Reader, w WordExpectation, def *dictionary.EnglishDefinition) {
+	if def.Lemma == "" {
+		c.fail("word %q: no lemma to take senses from", w.Word)
+		return
+	}
+	base, err := english.ReadEnglish(ctx, def.Lemma)
+	if err != nil {
+		c.operational("word %q: lemma %q: read error: %v", w.Word, def.Lemma, err)
+		return
+	}
+	if base == nil || len(base.Senses) == 0 {
+		c.fail("word %q: lemma %q has no senses", w.Word, def.Lemma)
+		return
+	}
+	same := slices.Equal(def.Senses, base.Senses)
+	switch {
+	case w.Senses == SensesOfLemma && !same:
+		c.fail("word %q: senses are its own, want those of lemma %q", w.Word, def.Lemma)
+	case w.Senses == SensesOwn && same:
+		c.fail("word %q: senses are those of lemma %q, want its own", w.Word, def.Lemma)
 	}
 }
 
@@ -284,24 +337,51 @@ func readMeta(ctx context.Context, db *sql.DB) (map[string]string, error) {
 }
 
 // counts are the meta rows that count rows of a table, plus the forms the
-// builder dropped.
-func counts(meta map[string]string) map[string]int64 {
-	out := map[string]int64{}
+// builder dropped; bad names the ones whose value is not a number.
+func counts(meta map[string]string) (out map[string]int64, bad []string) {
+	out = map[string]int64{}
 	for k, v := range meta {
 		if !strings.HasSuffix(k, "_rows") && k != "forms_dropped_missing_lemma" {
 			continue
 		}
-		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-			out[k] = n
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			bad = append(bad, fmt.Sprintf("%s %q", k, v))
+			delete(out, k)
+			continue
 		}
+		out[k] = n
 	}
-	return out
+	sort.Strings(bad)
+	return out, bad
 }
 
 // compare prints one line per count, old → new, and fails a guarded count that
 // fell by more than maxDropPercent unless expectChange. Every other count is
-// report only, as is one present in only one file.
-func (c *checker) compare(old, current map[string]int64, expectChange bool) {
+// report only, as is one present in only one file. A count that is not a number
+// in either file is reported and left out of the table, not read as absent.
+func (c *checker) compare(oldPath string, oldMeta map[string]string, path string, meta map[string]string, expectChange bool) {
+	old, oldBad := counts(oldMeta)
+	current, newBad := counts(meta)
+	skip := map[string]bool{}
+	for _, f := range []struct {
+		path string
+		bad  []string
+	}{{oldPath, oldBad}, {path, newBad}} {
+		for _, b := range f.bad {
+			c.operational("%s: meta count %s is not a number; its comparison is skipped", f.path, b)
+			key, _, _ := strings.Cut(b, " ")
+			skip[key] = true
+		}
+	}
+	for k := range skip {
+		delete(old, k)
+		delete(current, k)
+	}
+	c.compareCounts(old, current, expectChange)
+}
+
+func (c *checker) compareCounts(old, current map[string]int64, expectChange bool) {
 	keys := make([]string, 0, len(old)+len(current))
 	for k := range old {
 		keys = append(keys, k)

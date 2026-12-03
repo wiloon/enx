@@ -1,0 +1,13 @@
+{"word":"run","lang_code":"en","pos":"verb","senses":[{"glosses":["To move fast."]}],"sounds":[{"ipa":"/rʌn-us/","tags":["US"]},{"ipa":"/rʌn-uk/","tags":["UK"]}],"forms":[{"form":"ran","tags":["past"]}]}
+{"word":"get","lang_code":"en","pos":"verb","senses":[{"glosses":["To obtain."]}]}
+{"word":"be","lang_code":"en","pos":"verb","senses":[{"glosses":["To exist."]}],"forms":[{"form":"was","tags":["past"]}]}
+{"word":"was","lang_code":"en","pos":"noun","senses":[{"glosses":["Own was gloss."]}]}
+{"word":"leave","lang_code":"en","pos":"verb","senses":[{"glosses":["To depart."]}],"forms":[{"form":"left","tags":["past"]}]}
+{"word":"left","lang_code":"en","pos":"adj","senses":[{"glosses":["Opposite of right."]}]}
+{"word":"see","lang_code":"en","pos":"verb","senses":[{"glosses":["To look."]}],"forms":[{"form":"saw","tags":["past"]}]}
+{"word":"saw","lang_code":"en","pos":"noun","senses":[{"glosses":["A cutting tool."]}]}
+{"word":"Tokyo","lang_code":"en","pos":"name","senses":[{"glosses":["A city."]}]}
+{"word":"multi","lang_code":"en","pos":"verb","senses":[{"glosses":["v1"],"examples":[{"text":"He v1ed."}]},{"glosses":["v2"]},{"glosses":["v3"]}]}
+{"word":"multi","lang_code":"en","pos":"noun","senses":[{"glosses":["n1"]}]}
+{"word":"multi","lang_code":"en","pos":"adj","senses":[{"glosses":["a1"]},{"glosses":["a2"]},{"glosses":["a3"]}]}
+{"word":"multi","lang_code":"en","pos":"adv","senses":[{"glosses":["d1"]},{"glosses":["d2"]},{"glosses":["d3"]}]}

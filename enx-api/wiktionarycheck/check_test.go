@@ -16,25 +16,17 @@ import (
 	_ "github.com/glebarez/go-sqlite"
 )
 
-// fixtureLines is a small Wiktionary input shaped like the real cases of
-// ADR-098 Decision 5: a form explained by its lemma (was, ran), a form that
-// keeps its own senses and links to its lemma (left, saw), and plain words.
-func fixtureLines() []string {
-	return []string{
-		`{"word":"run","lang_code":"en","pos":"verb","senses":[{"glosses":["To move fast."]}],"sounds":[{"ipa":"/rʌn-us/","tags":["US"]},{"ipa":"/rʌn-uk/","tags":["UK"]}],"forms":[{"form":"ran","tags":["past"]}]}`,
-		`{"word":"get","lang_code":"en","pos":"verb","senses":[{"glosses":["To obtain."]}]}`,
-		`{"word":"be","lang_code":"en","pos":"verb","senses":[{"glosses":["To exist."]}],"forms":[{"form":"was","tags":["past"]}]}`,
-		`{"word":"was","lang_code":"en","pos":"noun","senses":[{"glosses":["Own was gloss."]}]}`,
-		`{"word":"leave","lang_code":"en","pos":"verb","senses":[{"glosses":["To depart."]}],"forms":[{"form":"left","tags":["past"]}]}`,
-		`{"word":"left","lang_code":"en","pos":"adj","senses":[{"glosses":["Opposite of right."]}]}`,
-		`{"word":"see","lang_code":"en","pos":"verb","senses":[{"glosses":["To look."]}],"forms":[{"form":"saw","tags":["past"]}]}`,
-		`{"word":"saw","lang_code":"en","pos":"noun","senses":[{"glosses":["A cutting tool."]}]}`,
-		`{"word":"Tokyo","lang_code":"en","pos":"name","senses":[{"glosses":["A city."]}]}`,
-		`{"word":"multi","lang_code":"en","pos":"verb","senses":[{"glosses":["v1"],"examples":[{"text":"He v1ed."}]},{"glosses":["v2"]},{"glosses":["v3"]}]}`,
-		`{"word":"multi","lang_code":"en","pos":"noun","senses":[{"glosses":["n1"]}]}`,
-		`{"word":"multi","lang_code":"en","pos":"adj","senses":[{"glosses":["a1"]},{"glosses":["a2"]},{"glosses":["a3"]}]}`,
-		`{"word":"multi","lang_code":"en","pos":"adv","senses":[{"glosses":["d1"]},{"glosses":["d2"]},{"glosses":["d3"]}]}`,
+// fixtureLines reads testdata/fixture.jsonl, a small Wiktionary input shaped
+// like the real cases of ADR-098 Decision 5: a form explained by its lemma
+// (was, ran), a form that keeps its own senses and links to its lemma (left,
+// saw), and plain words. Headword and lemma glosses differ on purpose.
+func fixtureLines(t testing.TB) []string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "fixture.jsonl"))
+	if err != nil {
+		t.Fatal(err)
 	}
+	return strings.Split(strings.TrimSpace(string(data)), "\n")
 }
 
 func fixtureECDICT() []ecdicttest.Row {
@@ -47,7 +39,7 @@ func fixtureECDICT() []ecdicttest.Row {
 
 func fixtureFile(t testing.TB) string {
 	t.Helper()
-	return wiktionarytest.CreateWithECDICT(t, fixtureECDICT(), fixtureLines()...)
+	return wiktionarytest.CreateWithECDICT(t, fixtureECDICT(), fixtureLines(t)...)
 }
 
 // fixtureExpectations is the production rule set with the fixture's small
@@ -57,10 +49,10 @@ func fixtureExpectations() Expectations {
 		Words: []WordExpectation{
 			{Word: "run", BothIPA: true, NoNote: true},
 			{Word: "get", NoNote: true},
-			{Word: "was", Note: "past tense of be", Lemma: "be"},
-			{Word: "ran", Note: "past tense of run", Lemma: "run"},
-			{Word: "left", Note: "also past tense of leave", Lemma: "leave"},
-			{Word: "saw", Note: "also past tense of see", Lemma: "see"},
+			{Word: "was", Note: "past tense of be", Lemma: "be", Senses: SensesOfLemma},
+			{Word: "ran", Note: "past tense of run", Lemma: "run", Senses: SensesOfLemma},
+			{Word: "left", Note: "also past tense of leave", Lemma: "leave", Senses: SensesOwn},
+			{Word: "saw", Note: "also past tense of see", Lemma: "see", Senses: SensesOwn},
 			{Word: "Tokyo"},
 		},
 		Floors: []Floor{{"entries_rows", 5}, {"senses_rows", 5}, {"forms_rows", 2}},
@@ -126,6 +118,7 @@ func TestWordRulesNameEachFailedExpectation(t *testing.T) {
 		{Word: "run", Note: "oops"},
 		{Word: "get", NoNote: true, BothIPA: true},
 		{Word: "left", Note: "past tense of leave", Lemma: "leave"},
+		{Word: "ran", NoNote: true},
 	}}
 	code, _, stderr := runCheck(t, exp, "-file", file)
 	if code != 1 {
@@ -137,7 +130,9 @@ func TestWordRulesNameEachFailedExpectation(t *testing.T) {
 		`word "run": lemma note "", want "oops"`,
 		`word "get": missing US IPA`,
 		`word "get": missing UK IPA`,
-		`word "left": lemma note "also past tense of leave", want "past tense of leave"`)
+		`word "left": lemma note "also past tense of leave", want "past tense of leave"`,
+		`word "ran": lemma note "past tense of run", want ""`,
+		`word "ran": lemma "run", want ""`)
 	if strings.Contains(stderr, `word "run": missing`) {
 		t.Errorf("run has both IPA and was not checked for them:\n%s", stderr)
 	}
@@ -158,6 +153,27 @@ func TestAFormTakesItsLemmasSensesAndAnAlsoFormKeepsItsOwn(t *testing.T) {
 	if strings.Contains(got, "Own was gloss.") {
 		t.Errorf("was shows its own sense, not be's:\n%s", got)
 	}
+}
+
+func TestSensesComeFromTheExpectedWord(t *testing.T) {
+	file := fixtureFile(t)
+	exp := Expectations{Words: []WordExpectation{
+		{Word: "was", Note: "past tense of be", Lemma: "be", Senses: SensesOwn},
+		{Word: "ran", Note: "past tense of run", Lemma: "run", Senses: SensesOwn},
+		{Word: "left", Note: "also past tense of leave", Lemma: "leave", Senses: SensesOfLemma},
+		{Word: "saw", Note: "also past tense of see", Lemma: "see", Senses: SensesOfLemma},
+		{Word: "Tokyo", Senses: SensesOfLemma},
+	}}
+	code, _, stderr := runCheck(t, exp, "-file", file)
+	if code != 1 {
+		t.Fatalf("code %d, want 1", code)
+	}
+	wantContains(t, "stderr", stderr,
+		`word "was": senses are those of lemma "be", want its own`,
+		`word "ran": senses are those of lemma "run", want its own`,
+		`word "left": senses are its own, want those of lemma "leave"`,
+		`word "saw": senses are its own, want those of lemma "see"`,
+		`word "Tokyo": no lemma to take senses from`)
 }
 
 func TestMetadataIsComparedWithTheBuilder(t *testing.T) {
@@ -261,6 +277,75 @@ func TestAZeroBaselinePrintsZeroPercentWhenBothAreZero(t *testing.T) {
 	wantContains(t, "stdout", stdout, "forms_dropped_missing_lemma: 0 → 0 (0%)")
 }
 
+func TestAMalformedCountIsReportedNotTreatedAsAbsent(t *testing.T) {
+	good := fixtureFile(t)
+	t.Run("previous", func(t *testing.T) {
+		previous := copyOf(t, good, "wiktionary-2026-10-30_r1.db")
+		execSQL(t, previous, `UPDATE meta SET value = 'many' WHERE key = 'entries_rows'`)
+		code, stdout, stderr := runCheck(t, Expectations{}, "-file", good, "-previous", previous)
+		if code != 2 {
+			t.Fatalf("code %d, want 2; stderr %s", code, stderr)
+		}
+		wantContains(t, "stderr", stderr, previous, "entries_rows", `"many"`)
+		if strings.Contains(stdout, "entries_rows") {
+			t.Errorf("a count that could not be read was compared:\n%s", stdout)
+		}
+		wantContains(t, "stdout", stdout, "senses_rows: ")
+	})
+	t.Run("current", func(t *testing.T) {
+		current := copyOf(t, good, "wiktionary-2026-10-30_r2.db")
+		execSQL(t, current, `UPDATE meta SET value = '' WHERE key = 'examples_rows'`)
+		code, stdout, stderr := runCheck(t, Expectations{}, "-file", current, "-previous", good)
+		if code != 2 {
+			t.Fatalf("code %d, want 2; stderr %s", code, stderr)
+		}
+		wantContains(t, "stderr", stderr, current, "examples_rows")
+		if strings.Contains(stdout, "examples_rows") {
+			t.Errorf("a count that could not be read was compared:\n%s", stdout)
+		}
+	})
+}
+
+func TestAnUnusableAdapterOrMetaReadDoesNotHideTheRest(t *testing.T) {
+	good := fixtureFile(t)
+	t.Run("unsupported schema still compares counts", func(t *testing.T) {
+		current := copyOf(t, good, "wiktionary-2026-10-30_r2.db")
+		execSQL(t, current,
+			`UPDATE meta SET value = '9' WHERE key = 'schema_version'`,
+			`UPDATE senses SET gloss = ' ' WHERE id = 1`)
+		previous := copyOf(t, good, "wiktionary-2026-10-30_r1.db")
+		execSQL(t, previous, `UPDATE meta SET value = '1000' WHERE key = 'entries_rows'`)
+		code, stdout, stderr := runCheck(t, fixtureExpectations(), "-file", current, "-previous", previous)
+		if code != 2 {
+			t.Fatalf("code %d, want 2; stderr %s", code, stderr)
+		}
+		wantContains(t, "stdout", stdout, "entries_rows: 1000 → 13")
+		wantContains(t, "stderr", stderr, current, "schema_version", "glosses: 1 blank rows", "entries_rows fell")
+		if n := strings.Count(stderr, "schema_version"); n != 1 {
+			t.Errorf("%d schema diagnostics, want 1:\n%s", n, stderr)
+		}
+		if strings.Contains(stderr, "word ") {
+			t.Errorf("words were checked through a rejected adapter:\n%s", stderr)
+		}
+	})
+	t.Run("unreadable meta still checks words and scans", func(t *testing.T) {
+		file := copyOf(t, good, "wiktionary-2026-10-30.db")
+		execSQL(t, file,
+			`CREATE TABLE meta2 (key TEXT, value TEXT)`,
+			`INSERT INTO meta2 SELECT key, value FROM meta`,
+			`INSERT INTO meta2 VALUES ('broken', NULL)`,
+			`DROP TABLE meta`,
+			`ALTER TABLE meta2 RENAME TO meta`,
+			`UPDATE senses SET gloss = ' ' WHERE id = 1`)
+		exp := Expectations{Words: []WordExpectation{{Word: "absent"}}}
+		code, _, stderr := runCheck(t, exp, "-file", file)
+		if code != 2 {
+			t.Fatalf("code %d, want 2; stderr %s", code, stderr)
+		}
+		wantContains(t, "stderr", stderr, file, `word "absent": no senses`, "glosses: 1 blank rows")
+	})
+}
+
 func TestUsageAndFileErrorsReturnTwo(t *testing.T) {
 	good := fixtureFile(t)
 	missing := filepath.Join(t.TempDir(), "absent.db")
@@ -323,10 +408,10 @@ func TestTheProductionDefaultsMatchTheIssue(t *testing.T) {
 		{Word: "serendipity"},
 		{Word: "kick the bucket"},
 		{Word: "Tokyo"},
-		{Word: "was", Note: "past tense of be", Lemma: "be"},
-		{Word: "ran", Note: "past tense of run", Lemma: "run"},
-		{Word: "left", Note: "also past tense of leave", Lemma: "leave"},
-		{Word: "saw", Note: "also past tense of see", Lemma: "see"},
+		{Word: "was", Note: "past tense of be", Lemma: "be", Senses: SensesOfLemma},
+		{Word: "ran", Note: "past tense of run", Lemma: "run", Senses: SensesOfLemma},
+		{Word: "left", Note: "also past tense of leave", Lemma: "leave", Senses: SensesOwn},
+		{Word: "saw", Note: "also past tense of see", Lemma: "see", Senses: SensesOwn},
 		{Word: "don’t"},
 		{Word: "don't"},
 		{Word: "binge-watch"},
@@ -351,7 +436,9 @@ func TestCheckReadsTheFileThroughAReadOnlyConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runCheck(t, fixtureExpectations(), "-file", file)
+	if code, _, stderr := runCheck(t, fixtureExpectations(), "-file", file); code != 0 {
+		t.Fatalf("code %d; stderr %s", code, stderr)
+	}
 	after, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
@@ -359,10 +446,25 @@ func TestCheckReadsTheFileThroughAReadOnlyConnection(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Error("the check changed the file")
 	}
-	entries, _ := os.ReadDir(filepath.Dir(file))
+	entries, err := os.ReadDir(filepath.Dir(file))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, e := range entries {
 		if strings.HasSuffix(e.Name(), "-journal") || strings.HasSuffix(e.Name(), "-wal") {
 			t.Errorf("left %s behind", e.Name())
 		}
+	}
+	// The connection the command opens refuses writes.
+	db, err := openSQL(context.Background(), file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(`INSERT INTO meta VALUES ('x', 'y')`); err == nil {
+		t.Error("a write through the command's connection succeeded")
+	}
+	if _, err := db.Exec(`CREATE TABLE intruder (a)`); err == nil {
+		t.Error("a schema change through the command's connection succeeded")
 	}
 }
