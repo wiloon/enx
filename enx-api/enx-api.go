@@ -89,7 +89,7 @@ func main() {
 
 	// Users, new users and active users (ADR-058): the gauges read it live,
 	// the hourly job rolls finished days up.
-	userStats := userstats.NewService(repo.UserStats{}, time.Now)
+	userStats := userstats.NewService(userstats.UserStats{}, time.Now)
 	m.RegisterUserStats(userStats, time.Now)
 
 	// One credit ledger for the background jobs.

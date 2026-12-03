@@ -1,24 +1,23 @@
-package repo
+package userstats
 
 import (
 	"context"
 	"database/sql"
 	"time"
 
-	"enx-api/userstats"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm/clause"
 )
 
-// UserStats is userstats.Store over users, lookup_events and
+// UserStats is Store over users, lookup_events and
 // active_users_daily (ADR-058, ADR-059 Decision 4).
 //
 // users.created_at is stored as text with the writing server's UTC offset,
 // so it is compared through datetime(), which normalises it to UTC.
 type UserStats struct{}
 
-var _ userstats.Store = UserStats{}
+var _ Store = UserStats{}
 
 const sqlDateTime = "2006-01-02 15:04:05"
 
@@ -100,7 +99,7 @@ func (UserStats) FirstEvent(ctx context.Context) (time.Time, bool, error) {
 	return time.UnixMilli(first.Int64).UTC(), true, nil
 }
 
-func (UserStats) ActiveDays(ctx context.Context, from, to string) ([]userstats.ActiveDay, error) {
+func (UserStats) ActiveDays(ctx context.Context, from, to string) ([]ActiveDay, error) {
 	var rows []sqlitex.ActiveUsersDay
 	err := sqlitex.DB.WithContext(ctx).
 		Where("date >= ? AND date <= ?", from, to).
@@ -109,14 +108,14 @@ func (UserStats) ActiveDays(ctx context.Context, from, to string) ([]userstats.A
 	if err != nil {
 		return nil, err
 	}
-	out := make([]userstats.ActiveDay, len(rows))
+	out := make([]ActiveDay, len(rows))
 	for i, r := range rows {
-		out[i] = userstats.ActiveDay{Date: r.Date, DAU: r.DAU, WAU: r.WAU, MAU: r.MAU}
+		out[i] = ActiveDay{Date: r.Date, DAU: r.DAU, WAU: r.WAU, MAU: r.MAU}
 	}
 	return out, nil
 }
 
-func (UserStats) SaveActiveDay(ctx context.Context, d userstats.ActiveDay) error {
+func (UserStats) SaveActiveDay(ctx context.Context, d ActiveDay) error {
 	return sqlitex.DB.WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).
 		Create(&sqlitex.ActiveUsersDay{Date: d.Date, DAU: d.DAU, WAU: d.WAU, MAU: d.MAU}).Error
 }
