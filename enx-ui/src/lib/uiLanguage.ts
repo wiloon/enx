@@ -16,6 +16,7 @@ export function isUiLanguage(value: unknown): value is UiLanguage {
 // Public pages localised in the URL: English unprefixed, Chinese under /zh.
 // Each lives under app/[locale]/; add a path here when its page moves there.
 export const LOCALISED_PATHS: readonly string[] = [
+  '/pricing',
   '/privacy',
   '/terms',
   '/refund',

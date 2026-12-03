@@ -152,20 +152,16 @@ describe('proxy', () => {
   })
 
   describe('other pages', () => {
-    it.each([
-      '/',
-      '/app',
-      '/sign-in',
-      '/pricing',
-      '/zh/pricing',
-      '/en/pricing',
-    ])('hands %s to the auth adapter alone, as before', (path) => {
-      const req = new NextRequest(`https://enx.example${path}`)
-      proxy(req, event)
+    it.each(['/', '/app', '/sign-in', '/help', '/zh/help', '/en/help'])(
+      'hands %s to the auth adapter alone, as before',
+      (path) => {
+        const req = new NextRequest(`https://enx.example${path}`)
+        proxy(req, event)
 
-      expect(handle).toHaveBeenCalledTimes(1)
-      expect(handle.mock.calls[0]).toEqual([req, event])
-    })
+        expect(handle).toHaveBeenCalledTimes(1)
+        expect(handle.mock.calls[0]).toEqual([req, event])
+      }
+    )
 
     it('hands a signed-in request to the auth adapter with its session cookie', () => {
       const req = new NextRequest('https://enx.example/app', {

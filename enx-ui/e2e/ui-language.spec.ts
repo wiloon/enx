@@ -106,14 +106,14 @@ test('the mobile menu switch takes /terms to /zh/terms', async ({ page }) => {
   await expect(page.getByRole('button', { name: '打开菜单' })).toBeVisible()
 })
 
-test('with the choice set to Chinese, /pricing is still English', async ({
+test('with the choice set to Chinese, /help is still English', async ({
   page,
   baseURL,
 }) => {
   await page
     .context()
     .addCookies([{ name: CHOICE, value: 'zh', url: baseURL! }])
-  await page.goto('/pricing')
+  await page.goto('/help')
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
   await expect(
     page.getByRole('banner').getByRole('link', { name: 'Sign in' })
@@ -121,7 +121,7 @@ test('with the choice set to Chinese, /pricing is still English', async ({
   await expect(page.locator('footer')).toContainText('Privacy Policy')
 })
 
-for (const path of ['/zh/pricing', '/en/pricing']) {
+for (const path of ['/zh/help', '/en/help']) {
   test(`${path} is not a page`, async ({ page }) => {
     const response = await page.goto(path)
     expect(response!.status()).toBe(404)

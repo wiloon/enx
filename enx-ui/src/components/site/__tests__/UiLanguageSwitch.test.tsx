@@ -45,7 +45,7 @@ describe.each(['bar', 'menu'] as const)('UiLanguageSwitch (%s)', (variant) => {
   })
 
   it('records the choice but stays on a page that is not localised', () => {
-    pathname = '/pricing'
+    pathname = '/help'
     renderWithIntl(<UiLanguageSwitch variant={variant} />)
 
     fireEvent.click(screen.getByRole('button', { name: /简体中文/ }))

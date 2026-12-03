@@ -25,14 +25,6 @@ function configSection(section: string): Record<string, number> {
   return values
 }
 
-// "1,500 credits/mo" -> 1500
-function labelCredits(label: string): number {
-  const match = label.match(/^([\d,]+) credits/)
-  if (!match)
-    throw new Error(`no credit amount in label ${JSON.stringify(label)}`)
-  return Number(match[1].replace(/,/g, ''))
-}
-
 function configCredits(key: string): number {
   const value = configSection('stripe.credits')[key]
   if (value === undefined) {
@@ -42,17 +34,17 @@ function configCredits(key: string): number {
 }
 
 describe('plans.ts credits match enx-api/config.toml [stripe.credits]', () => {
-  it.each(SUBSCRIPTION_PLANS.map((p) => [p.plan, p.creditsLabel]))(
+  it.each(SUBSCRIPTION_PLANS.map((p) => [p.plan, p.credits] as const))(
     'subscription %s advertises what the ledger grants',
-    (plan, label) => {
-      expect(labelCredits(label)).toBe(configCredits(`subscription-${plan}`))
+    (plan, credits) => {
+      expect(credits).toBe(configCredits(`subscription-${plan}`))
     }
   )
 
-  it.each(TOPUP_TIERS.map((t) => [t.tier, t.creditsLabel]))(
+  it.each(TOPUP_TIERS.map((t) => [t.tier, t.credits] as const))(
     'top-up %s advertises what the ledger grants',
-    (tier, label) => {
-      expect(labelCredits(label)).toBe(configCredits(`topup-${tier}`))
+    (tier, credits) => {
+      expect(credits).toBe(configCredits(`topup-${tier}`))
     }
   )
 
@@ -67,13 +59,5 @@ describe('plans.ts credits match enx-api/config.toml [stripe.credits]', () => {
       'medium',
       'small',
     ])
-  })
-})
-
-describe('paid plan features', () => {
-  it('omit the daily lookup line; the subscribed ceiling protects the API only', () => {
-    for (const p of SUBSCRIPTION_PLANS) {
-      expect(p.features.join('\n')).not.toMatch(/lookups? a day/i)
-    }
   })
 })

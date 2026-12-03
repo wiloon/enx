@@ -1,5 +1,6 @@
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { SITE } from '@/lib/site'
+import { hrefInUiLanguage } from '@/lib/uiLanguage'
 import BrandMark from './BrandMark'
 import ChromeStoreCta from './ChromeStoreCta'
 import GitHubIcon from './GitHubIcon'
@@ -19,6 +20,7 @@ const quietLink =
 export default function SiteHeader() {
   const t = useTranslations('SiteHeader')
   const nav = useTranslations('SiteNav')
+  const language = useLocale()
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur">
       <div className="mx-auto flex min-h-14 max-w-6xl items-center gap-3 px-4 py-3 sm:gap-6 sm:px-6">
@@ -31,7 +33,11 @@ export default function SiteHeader() {
           className="hidden flex-1 items-center gap-6 lg:flex"
         >
           {SITE_NAV.map((item) => (
-            <a key={item.href} href={item.href} className={quietLink}>
+            <a
+              key={item.href}
+              href={hrefInUiLanguage(item.href, language)}
+              className={quietLink}
+            >
               {nav(item.key)}
             </a>
           ))}

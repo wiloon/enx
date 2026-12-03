@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Menu, X } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { SITE } from '@/lib/site'
+import { hrefInUiLanguage } from '@/lib/uiLanguage'
 import ChromeStoreCta from './ChromeStoreCta'
 import { SITE_NAV } from './siteNav'
 import UiLanguageSwitch from './UiLanguageSwitch'
@@ -18,6 +19,7 @@ export default function SiteMobileMenu() {
   const t = useTranslations('SiteMobileMenu')
   const nav = useTranslations('SiteNav')
   const header = useTranslations('SiteHeader')
+  const language = useLocale()
   const [open, setOpen] = useState(false)
   const toggleRef = useRef<HTMLButtonElement>(null)
 
@@ -63,7 +65,11 @@ export default function SiteMobileMenu() {
         <ul className="mx-auto max-w-6xl space-y-1 px-4 py-3 sm:px-6">
           {SITE_NAV.map((item) => (
             <li key={item.href}>
-              <a href={item.href} onClick={close} className={linkClass}>
+              <a
+                href={hrefInUiLanguage(item.href, language)}
+                onClick={close}
+                className={linkClass}
+              >
                 {nav(item.key)}
               </a>
             </li>

@@ -18,7 +18,7 @@ describe('isLocalisedPath', () => {
     }
   )
 
-  it.each(['/', '/pricing', '/zh/pricing', '/en/pricing', '/app', '/zh'])(
+  it.each(['/', '/help', '/zh/help', '/en/help', '/app', '/zh'])(
     'does not treat %s as localised',
     (path) => {
       expect(isLocalisedPath(path)).toBe(false)
@@ -47,7 +47,7 @@ describe('uiLanguageSwitch', () => {
   })
 
   it('stays on a page with no Chinese version yet', () => {
-    expect(uiLanguageSwitch('/pricing', 'zh')).toEqual({ kind: 'stay' })
+    expect(uiLanguageSwitch('/help', 'zh')).toEqual({ kind: 'stay' })
     expect(uiLanguageSwitch('/', 'zh')).toEqual({ kind: 'stay' })
   })
 })
@@ -137,7 +137,9 @@ describe('hrefInUiLanguage', () => {
   })
 
   it('leaves other paths unprefixed in either language', () => {
-    expect(hrefInUiLanguage('/pricing', 'zh')).toBe('/pricing')
+    expect(hrefInUiLanguage('/help', 'zh')).toBe('/help')
+    expect(hrefInUiLanguage('/pricing', 'zh')).toBe('/zh/pricing')
+    expect(hrefInUiLanguage('/pricing', 'en')).toBe('/pricing')
     expect(hrefInUiLanguage('/#features', 'zh')).toBe('/#features')
     expect(hrefInUiLanguage('/app', 'zh')).toBe('/app')
   })
