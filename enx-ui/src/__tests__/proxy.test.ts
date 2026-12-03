@@ -114,6 +114,25 @@ describe('proxy', () => {
       }
     )
 
+    it('serves / as the English landing page and /zh as the Chinese one', async () => {
+      const en = await run('/')
+      expect(en.res.status).toBe(200)
+      expect(en.res.headers.get('x-middleware-rewrite')).toBe(
+        'https://enx.example/en'
+      )
+
+      const zh = await run('/zh')
+      expect(zh.res.status).toBe(200)
+      expect(zh.res.headers.get('location')).toBeNull()
+    })
+
+    it('redirects /en to /', async () => {
+      const { res } = await run('/en')
+
+      expect([307, 308]).toContain(res.status)
+      expect(new URL(res.headers.get('location')!).pathname).toBe('/')
+    })
+
     it('redirects /en/privacy to the unprefixed URL', async () => {
       const { res } = await run('/en/privacy')
 
@@ -152,7 +171,7 @@ describe('proxy', () => {
   })
 
   describe('other pages', () => {
-    it.each(['/', '/app', '/sign-in', '/help', '/zh/help', '/en/help'])(
+    it.each(['/app', '/sign-in', '/help', '/zh/help', '/en/help'])(
       'hands %s to the auth adapter alone, as before',
       (path) => {
         const req = new NextRequest(`https://enx.example${path}`)

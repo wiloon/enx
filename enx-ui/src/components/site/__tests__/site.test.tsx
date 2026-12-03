@@ -29,7 +29,6 @@ import InstallCTA from '../InstallCTA'
 import HowItWorks from '../HowItWorks'
 import SiteFooter from '../SiteFooter'
 import SiteHeader from '../SiteHeader'
-import { dynamic, metadata } from '@/app/(default)/page'
 
 jest.mock('@/lib/site', () => {
   const actual = jest.requireActual('@/lib/site')
@@ -63,45 +62,59 @@ it('speaks Chinese in the header on a Chinese page, with the language switch', (
 // ADR-096: the Pricing link of every navigation surface keeps the page's
 // language; the other section links have one URL.
 describe.each([
-  ['en', 'Pricing', '/pricing', 'Open menu'],
-  ['zh', '价格', '/zh/pricing', '打开菜单'],
-] as const)('Pricing links in %s', (language, label, href, openMenu) => {
-  it('points the desktop header link at the same-language pricing page', () => {
-    renderWithIntl(<SiteHeader />, language)
-    const main = screen.getByRole('navigation', {
-      name: language === 'en' ? 'Main' : '主导航',
-    })
-    expect(within(main).getByRole('link', { name: label })).toHaveAttribute(
-      'href',
-      href
-    )
-    expect(
-      within(main).getByRole('link', {
-        name: language === 'en' ? 'Features' : '功能',
+  ['en', 'Pricing', '/pricing', 'Open menu', '/#features'],
+  ['zh', '价格', '/zh/pricing', '打开菜单', '/zh#features'],
+] as const)(
+  'Pricing links in %s',
+  (language, label, href, openMenu, features) => {
+    it('points the desktop header link at the same-language pricing page', () => {
+      renderWithIntl(<SiteHeader />, language)
+      const main = screen.getByRole('navigation', {
+        name: language === 'en' ? 'Main' : '主导航',
       })
-    ).toHaveAttribute('href', '/#features')
-  })
-
-  it('points the mobile menu link at the same-language pricing page', () => {
-    renderWithIntl(<SiteHeader />, language)
-    fireEvent.click(screen.getByRole('button', { name: openMenu }))
-    const menu = screen.getByRole('navigation', {
-      name: language === 'en' ? 'Menu' : '菜单',
+      expect(within(main).getByRole('link', { name: label })).toHaveAttribute(
+        'href',
+        href
+      )
+      expect(
+        within(main).getByRole('link', {
+          name: language === 'en' ? 'Features' : '功能',
+        })
+      ).toHaveAttribute('href', features)
+      // Help has no Chinese version yet: its URL is unprefixed on /zh pages.
+      expect(
+        within(main).getByRole('link', {
+          name: language === 'en' ? 'Help' : '帮助',
+        })
+      ).toHaveAttribute('href', '/help')
     })
-    expect(within(menu).getByRole('link', { name: label })).toHaveAttribute(
-      'href',
-      href
-    )
-  })
 
-  it('points the footer link at the same-language pricing page', () => {
-    renderWithIntl(<SiteFooter />, language)
-    expect(screen.getByRole('link', { name: label })).toHaveAttribute(
-      'href',
-      href
-    )
-  })
-})
+    it('points the mobile menu link at the same-language pricing page', () => {
+      renderWithIntl(<SiteHeader />, language)
+      fireEvent.click(screen.getByRole('button', { name: openMenu }))
+      const menu = screen.getByRole('navigation', {
+        name: language === 'en' ? 'Menu' : '菜单',
+      })
+      expect(within(menu).getByRole('link', { name: label })).toHaveAttribute(
+        'href',
+        href
+      )
+      expect(
+        within(menu).getByRole('link', {
+          name: language === 'en' ? 'Features' : '功能',
+        })
+      ).toHaveAttribute('href', features)
+    })
+
+    it('points the footer link at the same-language pricing page', () => {
+      renderWithIntl(<SiteFooter />, language)
+      expect(screen.getByRole('link', { name: label })).toHaveAttribute(
+        'href',
+        href
+      )
+    })
+  }
+)
 
 it('offers public Help from the site header and footer', () => {
   const { unmount } = render(<SiteHeader />)
@@ -188,9 +201,51 @@ describe('Hero', () => {
     ).toHaveAttribute('href', '/reader/sample')
   })
 
+  it('has no extra Chinese line on the English page', () => {
+    render(<Hero />)
+    expect(screen.queryByText('用英文读懂英文')).not.toBeInTheDocument()
+  })
+
+  it('keeps the English headline on the Chinese page, with the Chinese line under it', () => {
+    renderWithIntl(<Hero />, 'zh')
+    const h1 = screen.getByRole('heading', { level: 1 })
+    expect(h1).toHaveTextContent('Read English in English')
+    expect(h1).toHaveAttribute('lang', 'en')
+    const gloss = screen.getByText('用英文读懂英文')
+    expect(gloss).toHaveAttribute('lang', 'zh-Hans')
+    expect(gloss).not.toBe(h1)
+    // Directly under the heading, then the subtitle.
+    expect(h1.nextElementSibling).toBe(gloss)
+    expect(gloss.nextElementSibling).toHaveTextContent(
+      '只在卡住的地方给你帮助。查过的词，下次遇到会带着下划线。'
+    )
+  })
+
+  it('speaks Chinese in the Chinese hero, with the price on the same plan path and a /zh pricing link', () => {
+    renderWithIntl(<Hero />, 'zh')
+    expect(screen.getByText(/套餐/)).toHaveTextContent(
+      '免费使用 · AI 翻译套餐 US$3.99/月起 · 查看价格'
+    )
+    expect(screen.getByRole('link', { name: '查看价格' })).toHaveAttribute(
+      'href',
+      '/zh/pricing'
+    )
+    expect(
+      screen.getByRole('link', { name: /免费添加到 Chrome/ })
+    ).toHaveAttribute('href', SITE.chromeWebStoreUrl)
+    expect(screen.getByRole('link', { name: '看看怎么用' })).toHaveAttribute(
+      'href',
+      '#how-it-works'
+    )
+  })
+
   it('keeps the subtitle to one short line', () => {
     render(<Hero />)
-    expect(screen.getByText(SITE.subtitle).textContent!.length).toBeLessThan(80)
+    expect(
+      screen.getByText(
+        "Get help only where you're stuck. Looked-up words come back underlined."
+      ).textContent!.length
+    ).toBeLessThan(80)
   })
 
   it('offers neither the store CTA nor "Go to app" while extension detection is pending', () => {
@@ -376,16 +431,48 @@ describe('Comparison', () => {
   })
 })
 
-describe('landing page', () => {
-  it('describes reading English in English in its metadata', () => {
-    expect(metadata.title).toBe('Catglish — Read English in English')
-    expect(metadata.description).toBe(
-      'Catglish keeps you reading English. Get help with the one word or sentence you are stuck on, see what a word means in this sentence, and find the words you looked up underlined wherever they come back. No full-page translation.'
+describe('landing page in Chinese', () => {
+  it('translates the section copy and the image alt text, keeping the illustrations', () => {
+    mutableSite.demoVideoUrl = ''
+    mutableSite.edgeAddonUrl = ''
+    mutableSite.firefoxAddonUrl = ''
+    const { container } = renderWithIntl(
+      <>
+        <FeatureSection />
+        <Comparison />
+        <HowItWorks />
+        <InstallCTA />
+        <DemoVideo />
+      </>,
+      'zh'
     )
-  })
-
-  it('stays statically rendered', () => {
-    expect(dynamic).toBe('force-static')
+    expect(
+      screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+    ).toEqual([
+      '查过的词会带着下划线回来',
+      '这个词在这句话里是什么意思',
+      '点任意单词，看它的意思',
+      '选中句子，翻译它',
+      '不是查词插件',
+      '不是整页翻译器',
+      '添加扩展',
+      '用 Catglish 阅读',
+      '放心读',
+    ])
+    expect(
+      screen
+        .getAllByRole('img')
+        .map((img) => [img.getAttribute('src'), img.getAttribute('alt')])
+    ).toContainEqual([
+      '/landing/vs-full-page-translator.svg',
+      '整页翻译器把页面变成中文；Catglish 让页面保持英文，只翻译一句话',
+    ])
+    expect(screen.getByText('Edge和Firefox即将推出。')).toBeInTheDocument()
+    expect(screen.getByText('演示视频即将上线')).toBeInTheDocument()
+    // The chip is the extension's own button label, so it keeps its name.
+    expect(container.querySelector('#how-it-works')).toHaveTextContent(
+      '再点 Read with Catglish 按钮'
+    )
   })
 })
 

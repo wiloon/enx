@@ -5,7 +5,6 @@ import DataSourcesPage, { metadata as en } from './DataSourcesEn'
 import DataSourcesZhPage, { metadata as zh } from './DataSourcesZh'
 
 // /data-sources (English) and /zh/data-sources (Chinese), ADR-096 Decision 3.
-export const dynamic = 'force-static'
 
 export async function generateMetadata({
   params,

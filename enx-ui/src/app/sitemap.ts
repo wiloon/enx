@@ -12,7 +12,6 @@ export const dynamic = 'force-dynamic'
 export default function sitemap(): MetadataRoute.Sitemap {
   const base = process.env.SITE_URL || 'https://enx.wiloon.lab'
   return [
-    { url: `${base}/`, changeFrequency: 'monthly', priority: 1 },
     ...['/help', ...HELP_GUIDES.map((guide) => guide.href)].map((path) => ({
       url: `${base}${path}`,
       changeFrequency: 'monthly' as const,
@@ -32,9 +31,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
       )
       return UI_LANGUAGES.map((language) => ({
         url: languages[language],
-        ...(path === '/pricing'
-          ? { changeFrequency: 'monthly' as const, priority: 0.8 }
-          : { changeFrequency: 'yearly' as const, priority: 0.3 }),
+        ...(path === '/'
+          ? { changeFrequency: 'monthly' as const, priority: 1 }
+          : path === '/pricing'
+            ? { changeFrequency: 'monthly' as const, priority: 0.8 }
+            : { changeFrequency: 'yearly' as const, priority: 0.3 }),
         alternates: { languages },
       }))
     }),

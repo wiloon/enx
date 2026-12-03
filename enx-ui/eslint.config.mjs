@@ -29,6 +29,13 @@ const eslintConfig = [
     files: ['jest.config.js', 'jest.polyfills.js'],
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
+  // The landing page is app/[locale]/page.tsx (ADR-096/105), so the rule reads
+  // "/:locale" as a page matching every single-segment path and flags plain
+  // <a> links (legal pages, test fixtures) to routes that do exist. The locale
+  // prefix is next-intl's, not a real dynamic route.
+  {
+    rules: { '@next/next/no-html-link-for-pages': 'off' },
+  },
   // Registers the `prettier` plugin, enables `prettier/prettier: error`, and
   // applies eslint-config-prettier so formatting rules from the Next/TS
   // presets do not conflict with Prettier. Must come last.

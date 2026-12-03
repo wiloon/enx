@@ -69,6 +69,9 @@ test.describe('navigation progress bar', () => {
   })
 
   test('does not flash the bar on a fast navigation', async ({ page }) => {
+    // Every page renders per request (ADR-105) and next dev compiles on first
+    // visit, so warm the target: only a warm render is the "fast" case.
+    await page.goto('/privacy')
     await page.goto('/')
 
     let sawBar = false
@@ -82,8 +85,14 @@ test.describe('navigation progress bar', () => {
       })
       .catch(() => {})
 
-    await clickPricing(page)
-    await expect(page).toHaveURL(/\/pricing/)
+    // / and the legal pages share one root layout, so this is a client
+    // navigation. /pricing is not a fast target: it loads data from enx-api
+    // on each request.
+    await page
+      .getByRole('contentinfo')
+      .getByRole('link', { name: 'Privacy Policy' })
+      .click()
+    await expect(page).toHaveURL(/\/privacy/)
     await expect(bar(page)).toHaveCount(0)
     await watch.catch(() => {})
     expect(sawBar).toBe(false)

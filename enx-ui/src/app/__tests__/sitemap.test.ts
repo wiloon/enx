@@ -41,6 +41,26 @@ it('lists each pricing URL once, monthly at priority 0.8, with both language alt
   }
 })
 
+it('lists the two landing URLs once each, at priority 1, with reciprocal alternates', () => {
+  const languages = {
+    en: 'https://enx.wiloon.lab/',
+    zh: 'https://enx.wiloon.lab/zh',
+  }
+  const entries = sitemap()
+  for (const url of Object.values(languages)) {
+    expect(entries.filter((entry) => entry.url === url)).toEqual([
+      {
+        url,
+        changeFrequency: 'monthly',
+        priority: 1,
+        alternates: { languages },
+      },
+    ])
+  }
+  // The standalone root entry is gone: no entry duplicates the English URL.
+  expect(entries.filter((entry) => entry.url.endsWith('/zh/'))).toEqual([])
+})
+
 it('lists a page that is not localised once, without a language prefix', () => {
   const urls = sitemap().map((entry) => entry.url)
   expect(urls).toContain('https://enx.wiloon.lab/help')

@@ -75,5 +75,62 @@
     "subscribe": "Subscribe",
     "buy": "Buy",
     "note": "Prices in US dollars. See the <refund>Refund Policy</refund> and <terms>Terms of Service</terms>."
+  },
+  "Landing": {
+    "title": "{siteName} — Read English in English",
+    "description": "{siteName} keeps you reading English. Get help with the one word or sentence you are stuck on, see what a word means in this sentence, and find the words you looked up underlined wherever they come back. No full-page translation.",
+    "Hero": {
+      "tagline": "Read English in English",
+      "gloss": "用英文读懂英文",
+      "subtitle": "Get help only where you're stuck. Looked-up words come back underlined.",
+      "addToChrome": "Add to Chrome — it's free",
+      "goToApp": "Go to app",
+      "pricingLine": "Free to use · AI translation plans from {price} · <link>See pricing</link>",
+      "seeHow": "See how it works",
+      "trySample": "Try it on a sample article"
+    },
+    "DemoVideo": {
+      "comingSoon": "Demo coming soon"
+    },
+    "Features": {
+      "heading": "Read the web. Learn from it.",
+      "underlineTitle": "Looked-up words come back underlined",
+      "underlineBody": "Words you've looked up get a colored underline wherever they appear again, fading the more often you've looked each one up. It's a toggle — turn it off and the page is clean, click-to-look-up still works.",
+      "underlineAlt": "An article with looked-up words underlined in shades of one color",
+      "meaningTitle": "What a word means in this sentence",
+      "meaningBody": "A dictionary entry lists every meaning a word can have. Click a word and Catglish also tells you which one fits the sentence you are reading, so you don't have to guess.",
+      "meaningAlt": "A clicked word in a sentence, and the side panel showing the one meaning that fits this sentence",
+      "clickTitle": "Click any word for its meaning",
+      "clickBody": "Click a word in the text and a popup shows its definition, IPA, how many times you've looked it up, and whether you've marked it known. No setup — it works whenever Catglish is on.",
+      "clickAlt": "A word lookup popup over an English article",
+      "translateTitle": "Select a sentence to translate it",
+      "translateBody": "Drag-select a full sentence and Catglish translates it in the side panel, keeping the original in view. Select a short phrase instead and it explains the phrase in context.",
+      "translateAlt": "The side panel showing a sentence, its translation and the clicked word's meaning in context"
+    },
+    "Comparison": {
+      "heading": "How Catglish is different",
+      "lookupTitle": "Not a lookup extension",
+      "lookupBody": "A lookup extension shows a definition and forgets the word when the popup closes. Catglish remembers every word you look up and underlines it the next time it appears, on any page.",
+      "lookupAlt": "With a lookup extension the word looks like any other next time; with Catglish it comes back underlined",
+      "translatorTitle": "Not a full-page translator",
+      "translatorBody": "A full-page translator hands you a Chinese page, and you stop reading English. Catglish has no full-page translation, on purpose: the page stays in English and you translate only the sentence you are stuck on.",
+      "translatorAlt": "A full-page translator turns the page into Chinese; Catglish keeps it in English and translates one sentence"
+    },
+    "HowItWorks": {
+      "heading": "How it works",
+      "step1Title": "Add the extension",
+      "step1Body": "One click from the Chrome Web Store, then pin the Catglish icon to the toolbar.",
+      "step2Title": "Read with Catglish",
+      "step2Body": "On any English page, click the icon, then press the <chip></chip> button.",
+      "step3Title": "Just read",
+      "step3Body": "Click to look up, select to translate. Words you look up go into your word list and stay underlined wherever they reappear."
+    },
+    "InstallCTA": {
+      "heading": "Start reading with Catglish",
+      "intro": "Free to install. Your vocabulary, building itself as you read.",
+      "addToChrome": "Add to Chrome",
+      "goToApp": "Go to app",
+      "comingSoon": "{browsers} coming soon."
+    }
   }
 }

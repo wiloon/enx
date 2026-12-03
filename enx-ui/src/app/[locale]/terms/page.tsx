@@ -5,7 +5,6 @@ import TermsEnPage, { metadata as en } from './TermsEn'
 import TermsZhPage, { metadata as zh } from './TermsZh'
 
 // /terms (English) and /zh/terms (Chinese), ADR-096 Decision 3.
-export const dynamic = 'force-static'
 
 export async function generateMetadata({
   params,

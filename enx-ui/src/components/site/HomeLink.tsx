@@ -3,6 +3,7 @@
 import type { MouseEvent, ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { hrefInUiLanguage } from '@/lib/uiLanguage'
 
 // The header logo. Off the landing page it is a plain link home. On it,
 // Next sees "/#features" -> "/" as the same page and leaves the scroll
@@ -18,27 +19,36 @@ export default function HomeLink({
   onClick?: (e: MouseEvent<HTMLAnchorElement>) => void
 }) {
   const pathname = usePathname()
+  // The landing page in the current UI language: "/" or "/zh". Read from the
+  // URL, not next-intl: /welcome renders this link outside the intl provider.
+  const home = hrefInUiLanguage(
+    '/',
+    pathname === '/zh' || pathname.startsWith('/zh/') ? 'zh' : 'en'
+  )
 
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     beforeNavigate?.(e)
     if (e.defaultPrevented) return
     // Let modified clicks (new tab / window) through untouched.
-    if (pathname !== '/' || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
+    if (pathname !== home || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
       return
     e.preventDefault()
     const reduceMotion = window.matchMedia?.(
       '(prefers-reduced-motion: reduce)'
     ).matches
     window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })
-    if (window.location.hash) history.replaceState(history.state, '', '/')
+    if (window.location.hash) {
+      const { pathname: path, search } = window.location
+      history.replaceState(history.state, '', path + search)
+    }
   }
 
   return (
     <Link
-      href="/"
+      href={home}
       className={className}
       onClick={onClick}
-      {...(pathname === '/' ? { 'data-no-progress': true } : {})}
+      {...(pathname === home ? { 'data-no-progress': true } : {})}
     >
       {children}
     </Link>

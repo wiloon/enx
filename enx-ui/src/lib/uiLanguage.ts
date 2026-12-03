@@ -16,6 +16,7 @@ export function isUiLanguage(value: unknown): value is UiLanguage {
 // Public pages localised in the URL: English unprefixed, Chinese under /zh.
 // Each lives under app/[locale]/; add a path here when its page moves there.
 export const LOCALISED_PATHS: readonly string[] = [
+  '/',
   '/pricing',
   '/privacy',
   '/terms',
@@ -31,8 +32,8 @@ export const LOCALISED_BY_CHOICE_PATHS: readonly string[] = []
 // The unprefixed form of a localised path, accepting a /zh or /en prefix;
 // null for any other path.
 function localisedPathOf(pathname: string): string | null {
-  const match = /^\/(en|zh)(\/.*)$/.exec(pathname)
-  const path = match ? match[2] : pathname
+  const match = /^\/(en|zh)(\/.*)?$/.exec(pathname)
+  const path = match ? (match[2] ?? '/') : pathname
   return LOCALISED_PATHS.includes(path) ? path : null
 }
 
@@ -44,9 +45,13 @@ export function isLocalisedByChoice(pathname: string): boolean {
   return LOCALISED_BY_CHOICE_PATHS.includes(pathname)
 }
 
-// The URL of a localised path in a UI language.
+// The URL of a localised path in a UI language. The landing root is `/` and
+// `/zh`, with no trailing slash; a query or fragment rides along.
 function localisedHref(path: string, language: UiLanguage): string {
-  return language === UNPREFIXED_UI_LANGUAGE ? path : `/${language}${path}`
+  if (language === UNPREFIXED_UI_LANGUAGE) return path
+  const rest =
+    path.startsWith('/?') || path.startsWith('/#') ? path.slice(1) : path
+  return rest === '/' ? `/${language}` : `/${language}${rest}`
 }
 
 // A link on a page in `language`: localised paths keep the page's language,

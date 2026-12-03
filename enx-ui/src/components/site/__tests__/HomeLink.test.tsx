@@ -1,4 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, screen } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
+
+const render = (ui: React.ReactElement) => renderWithIntl(ui)
 
 const mockPathname = jest.fn(() => '/')
 jest.mock('next/navigation', () => ({
@@ -51,6 +54,41 @@ describe('HomeLink', () => {
     expect(clickLogo()).toBe(false)
     expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }))
     expect(window.location.hash).toBe('')
+  })
+
+  describe('on the Chinese landing page', () => {
+    beforeEach(() => mockPathname.mockReturnValue('/zh'))
+
+    it('links to /zh, and skips navigation progress', () => {
+      renderWithIntl(<HomeLink className="">Catglish</HomeLink>, 'zh')
+      const link = screen.getByRole('link', { name: 'Catglish' })
+      expect(link).toHaveAttribute('href', '/zh')
+      expect(link).toHaveAttribute('data-no-progress')
+    })
+
+    it('scrolls to the top and drops the fragment, keeping /zh', () => {
+      window.history.replaceState(null, '', '/zh#features')
+      renderWithIntl(<HomeLink className="">Catglish</HomeLink>, 'zh')
+      expect(
+        fireEvent.click(screen.getByRole('link', { name: 'Catglish' }))
+      ).toBe(false)
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }))
+      expect(window.location.pathname).toBe('/zh')
+      expect(window.location.hash).toBe('')
+    })
+
+    it('navigates normally from a Chinese page that is not the landing page', () => {
+      mockPathname.mockReturnValue('/zh/pricing')
+      renderWithIntl(
+        <HomeLink className="" onClick={(e) => e.preventDefault()}>
+          Catglish
+        </HomeLink>,
+        'zh'
+      )
+      const link = screen.getByRole('link', { name: 'Catglish' })
+      expect(link).toHaveAttribute('href', '/zh')
+      expect(link).not.toHaveAttribute('data-no-progress')
+    })
   })
 
   it('navigates normally from another page', () => {

@@ -1,3 +1,13 @@
+// The layout's document pulls in the auth adapter (Clerk, ESM-only), which the
+// metadata under test does not touch.
+jest.mock('@/components/site/RootDocument', () => ({
+  __esModule: true,
+  default: () => null,
+  rootMetadata: {},
+}))
+
+import * as layout from '../layout'
+import * as landing from '../page'
 import * as privacy from '../privacy/page'
 import * as terms from '../terms/page'
 import * as refund from '../refund/page'
@@ -17,10 +27,6 @@ describe.each([
   ['/refund', refund, /Refund Policy/, /退款政策/],
   ['/data-sources', dataSources, /Data sources/, /数据来源/],
 ])('%s metadata', (path, page, enTitle, zhTitle) => {
-  it('is prerendered', () => {
-    expect(page.dynamic).toBe('force-static')
-  })
-
   it('is the canonical English version without a prefix', async () => {
     const metadata = await page.generateMetadata(params('en'))
 
@@ -38,6 +44,35 @@ describe.each([
     expect(metadata.alternates).toEqual({
       canonical: `/zh${path}`,
       languages: { en: path, zh: `/zh${path}` },
+    })
+  })
+})
+
+// ADR-105: every public page under [locale] renders per request.
+it('renders every localised public page per request, from the layout', () => {
+  expect(layout.dynamic).toBe('force-dynamic')
+})
+
+describe('landing page metadata', () => {
+  it('is the English landing page at / with an English title and description', async () => {
+    const metadata = await landing.generateMetadata(params('en'))
+
+    expect(metadata.title).toBe('Catglish — Read English in English')
+    expect(metadata.description).toMatch(/^Catglish keeps you reading English/)
+    expect(metadata.alternates).toEqual({
+      canonical: '/',
+      languages: { en: '/', zh: '/zh' },
+    })
+  })
+
+  it('is the Chinese landing page at /zh, titled with the owner-approved line', async () => {
+    const metadata = await landing.generateMetadata(params('zh'))
+
+    expect(metadata.title).toBe('Catglish — 用英文读懂英文')
+    expect(metadata.description).toMatch(/[一-龥]/)
+    expect(metadata.alternates).toEqual({
+      canonical: '/zh',
+      languages: { en: '/', zh: '/zh' },
     })
   })
 })

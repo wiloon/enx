@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useTranslations } from 'next-intl'
 import { useExtensionStatus } from '@/hooks/useExtensionStatus'
 
 const OUTLINE =
@@ -12,12 +13,13 @@ const OUTLINE =
 // it holds an invisible stand-in while detection is pending, so the label
 // never flips under the cursor.
 export default function HeroSecondaryCta() {
+  const t = useTranslations('Landing.Hero')
   const status = useExtensionStatus()
 
   if (status === 'unknown') {
     return (
       <span aria-hidden="true" className={`${OUTLINE} invisible`}>
-        See how it works
+        {t('seeHow')}
       </span>
     )
   }
@@ -25,14 +27,14 @@ export default function HeroSecondaryCta() {
   if (status === 'installed') {
     return (
       <Link href="/reader/sample" className={OUTLINE}>
-        Try it on a sample article
+        {t('trySample')}
       </Link>
     )
   }
 
   return (
     <a href="#how-it-works" className={OUTLINE}>
-      See how it works
+      {t('seeHow')}
     </a>
   )
 }

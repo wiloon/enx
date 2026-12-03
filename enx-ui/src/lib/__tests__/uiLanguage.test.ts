@@ -18,7 +18,14 @@ describe('isLocalisedPath', () => {
     }
   )
 
-  it.each(['/', '/help', '/zh/help', '/en/help', '/app', '/zh'])(
+  it.each(['/', '/zh', '/en'])(
+    'treats the landing root %s as localised',
+    (path) => {
+      expect(isLocalisedPath(path)).toBe(true)
+    }
+  )
+
+  it.each(['/help', '/zh/help', '/en/help', '/app', '/zh/app', '/zhx'])(
     'does not treat %s as localised',
     (path) => {
       expect(isLocalisedPath(path)).toBe(false)
@@ -48,7 +55,17 @@ describe('uiLanguageSwitch', () => {
 
   it('stays on a page with no Chinese version yet', () => {
     expect(uiLanguageSwitch('/help', 'zh')).toEqual({ kind: 'stay' })
-    expect(uiLanguageSwitch('/', 'zh')).toEqual({ kind: 'stay' })
+  })
+
+  it('routes both ways between / and /zh', () => {
+    expect(uiLanguageSwitch('/', 'zh')).toEqual({
+      kind: 'navigate',
+      href: '/zh',
+    })
+    expect(uiLanguageSwitch('/zh', 'en')).toEqual({
+      kind: 'navigate',
+      href: '/',
+    })
   })
 })
 
@@ -140,12 +157,32 @@ describe('hrefInUiLanguage', () => {
     expect(hrefInUiLanguage('/help', 'zh')).toBe('/help')
     expect(hrefInUiLanguage('/pricing', 'zh')).toBe('/zh/pricing')
     expect(hrefInUiLanguage('/pricing', 'en')).toBe('/pricing')
-    expect(hrefInUiLanguage('/#features', 'zh')).toBe('/#features')
     expect(hrefInUiLanguage('/app', 'zh')).toBe('/app')
+  })
+
+  it('localises the landing root, keeping fragment and query, without a trailing slash', () => {
+    expect(hrefInUiLanguage('/', 'zh')).toBe('/zh')
+    expect(hrefInUiLanguage('/', 'en')).toBe('/')
+    expect(hrefInUiLanguage('/#features', 'zh')).toBe('/zh#features')
+    expect(hrefInUiLanguage('/#features', 'en')).toBe('/#features')
+    expect(hrefInUiLanguage('/?ref=x#compare', 'zh')).toBe('/zh?ref=x#compare')
+    expect(hrefInUiLanguage('/pricing?a=1#b', 'zh')).toBe('/zh/pricing?a=1#b')
   })
 })
 
 describe('localisedAlternates', () => {
+  it('gives the two landing URLs / and /zh', () => {
+    const languages = { en: '/', zh: '/zh' }
+    expect(localisedAlternates('/', 'en')).toEqual({
+      canonical: '/',
+      languages,
+    })
+    expect(localisedAlternates('/', 'zh')).toEqual({
+      canonical: '/zh',
+      languages,
+    })
+  })
+
   it('gives each version its own canonical and lists both languages', () => {
     const languages = { en: '/terms', zh: '/zh/terms' }
     expect(localisedAlternates('/terms', 'en')).toEqual({

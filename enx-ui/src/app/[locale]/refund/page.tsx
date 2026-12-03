@@ -5,7 +5,6 @@ import RefundPolicyPage, { metadata as en } from './RefundEn'
 import RefundPolicyZhPage, { metadata as zh } from './RefundZh'
 
 // /refund (English) and /zh/refund (Chinese), ADR-096 Decision 3.
-export const dynamic = 'force-static'
 
 export async function generateMetadata({
   params,
