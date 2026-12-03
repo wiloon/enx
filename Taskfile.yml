@@ -550,10 +550,8 @@ tasks:
 
   test:coverage:api:
     desc: Run enx-api tests with coverage
-    dir: enx-api
     cmds:
-      - go test -cover -coverprofile=coverage.out ./...
-      - go tool cover -html=coverage.out -o coverage.html
+      - task --dir enx-api test-coverage
 
   test:coverage:chrome:
     desc: Run enx-chrome tests with coverage
