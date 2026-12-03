@@ -92,6 +92,20 @@ function signedIn() {
   mockAuth.mockReturnValue({ isLoading: false, isAuthenticated: true })
 }
 
+const ACCOUNT_COPY =
+  /Words you look up while signed in appear underlined when you see them again, your Word List syncs across devices, and you get sentence translation and AI explanations\./
+
+function setMarks({ learning = false, lookedUp = false } = {}) {
+  const html = document.documentElement
+  for (const [name, on, value] of [
+    ['data-enx-learning', learning, 'on'],
+    ['data-enx-looked-up', lookedUp, '1'],
+  ] as const) {
+    if (on) html.setAttribute(name, value)
+    else html.removeAttribute(name)
+  }
+}
+
 // Polls run every 20 ms here instead of every 2 s.
 const POLL_MS = 20
 
@@ -131,61 +145,61 @@ beforeEach(() => {
   })
   ;(global as unknown as { chrome?: unknown }).chrome = undefined
   document.documentElement.removeAttribute('data-enx-learning')
+  document.documentElement.removeAttribute('data-enx-looked-up')
   document.documentElement.removeAttribute('data-enx-extension')
+  sessionStorage.clear()
   mockAuth.mockReturnValue({ isLoading: false, isAuthenticated: false })
   mockPreferences.mockResolvedValue(preferences(false))
   mockUpdatePreferences.mockResolvedValue(preferences(true))
   mockOverview.mockResolvedValue(overview(0))
 })
 
-it('shows signed-out pinned visitors one complete list with only sign-in expanded', async () => {
+it('shows signed-out pinned visitors the account row last, expanded, while Turn on Catglish is current', async () => {
   installExtension({ isOnToolbar: true })
   renderGuide()
 
-  await screen.findByRole('link', { name: 'Create free account' })
+  await screen.findByText('Catglish extension installed')
   expect(
     within(step('Catglish extension installed')).getByLabelText('Done')
   ).toBeInTheDocument()
-  expect(screen.getAllByRole('listitem')).toHaveLength(5)
+  const items = screen.getAllByRole('listitem')
+  expect(items).toHaveLength(5)
+  expect(items[4]).toBe(step('Create your free account'))
+  const enable = step('Turn on Catglish')
+  expect(enable).toHaveAttribute('aria-current', 'step')
+  expect(within(enable).getByLabelText('Current step')).toBeInTheDocument()
+
   const signIn = step('Create your free account')
-  expect(signIn).toHaveAttribute('aria-current', 'step')
-  expect(
-    within(signIn).getByText(
-      'Look up words and translate sentences as you read.'
-    )
-  ).toHaveClass('text-muted-foreground')
+  expect(signIn).not.toHaveAttribute('aria-current')
+  expect(within(signIn).getByLabelText('To do')).toBeInTheDocument()
+  expect(within(signIn).getByText(ACCOUNT_COPY)).toHaveClass(
+    'text-muted-foreground'
+  )
   // Unknown trial terms: keep the generic sentence (#1238).
   expect(
     within(signIn).getByText('Free AI credits included to get you started.')
   ).toBeInTheDocument()
-  expect(screen.queryByText('Free to start.')).not.toBeInTheDocument()
-  expect(
-    screen.queryByRole('link', { name: 'Continue' })
-  ).not.toBeInTheDocument()
   expect(within(signIn).getAllByRole('link')).toHaveLength(2)
-  expect(
-    screen.getByRole('link', { name: 'Create free account' })
-  ).toHaveAttribute('href', '/sign-up?redirect_url=%2Fwelcome')
+  const create = within(signIn).getByRole('link', {
+    name: 'Create free account',
+  })
+  expect(create).toHaveAttribute('href', '/sign-up?redirect_url=%2Fwelcome')
+  // Secondary style until the account step is current.
+  expect(create.className).toMatch(/border/)
+  expect(create.className).not.toMatch(/bg-brand/)
   const signInLink = within(signIn).getByRole('link', { name: 'Sign in' })
   expect(signInLink).toHaveAttribute('href', '/sign-in?redirect_url=%2Fwelcome')
   expect(signInLink.closest('p')).toHaveTextContent(
     /^Already have an account\? Sign in$/
   )
-  expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument()
-  expect(
-    screen.queryByRole('img', { name: /Chrome toolbar/ })
-  ).not.toBeInTheDocument()
-  expect(
-    screen.queryByRole('button', { name: 'Next: finish setup' })
-  ).not.toBeInTheDocument()
-  for (const title of ['Turn on Catglish', 'Click any word in the article']) {
-    expect(within(step(title)).getByLabelText('To do')).toBeInTheDocument()
-    expect(within(step(title)).queryByRole('button')).not.toBeInTheDocument()
-  }
+  // Signed-out visits make no stats request.
+  expect(mockOverview).not.toHaveBeenCalled()
+  expect(mockPreferences).not.toHaveBeenCalled()
 })
 
 it('names the trial amount and length on the sign-in step when terms are known', async () => {
   installExtension({ isOnToolbar: true })
+  setMarks({ learning: true, lookedUp: true })
   renderGuide(false, newClient(), {
     status: 'terms',
     amount: 100,
@@ -210,31 +224,32 @@ it('hides the credits line on the sign-in step when the trial is off', async () 
   const signIn = step('Create your free account')
   expect(within(signIn).queryByText(/free AI credits included/i)).toBeNull()
   expect(
-    within(signIn).getByText(
-      'Look up words and translate sentences as you read.'
-    )
-  ).toBeInTheDocument()
+    within(signIn).getByText(ACCOUNT_COPY)).toBeInTheDocument()
 })
 
-it.each([true, false])(
-  'hides the article and welcomes signed-out visitors (installed: %s)',
-  async (installed) => {
-    if (installed) installExtension()
-    renderGuide()
-    await screen.findByText(
-      installed ? 'Catglish extension installed' : 'Add Catglish to Chrome'
-    )
-    expect(
-      screen.getByRole('heading', { name: 'Welcome to Catglish' })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole('region', { name: 'Sample article' })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('heading', { name: 'The Quiet Power of a Short Walk' })
-    ).not.toBeInTheDocument()
-  }
-)
+it('shows signed-out visitors the sample article with the extension and the walkthrough without it', async () => {
+  installExtension()
+  const { unmount } = renderGuide()
+  await screen.findByText('Catglish extension installed')
+  expect(
+    screen.getByRole('heading', { name: 'Welcome to Catglish' })
+  ).toBeInTheDocument()
+  expect(
+    screen.getByRole('region', { name: 'Sample article' })
+  ).toBeInTheDocument()
+  // Never auto-enables learning mode.
+  expect(document.documentElement).not.toHaveAttribute('data-enx-learning')
+  unmount()
+  ;(global as unknown as { chrome?: unknown }).chrome = undefined
+  renderGuide()
+  await screen.findByText('Add Catglish to Chrome')
+  expect(
+    screen.queryByRole('region', { name: 'Sample article' })
+  ).not.toBeInTheDocument()
+  expect(
+    screen.getByRole('region', { name: 'How to install' })
+  ).toBeInTheDocument()
+})
 
 it('hides the article until authentication is resolved', async () => {
   mockAuth.mockReturnValue({ isLoading: true, isAuthenticated: false })
@@ -264,11 +279,11 @@ describe('word-lookup illustration', () => {
     ).not.toBeInTheDocument()
   }
 
-  it('shows a signed-out visitor with the extension the illustration instead of the article', async () => {
+  it('shows a confirmed signed-out visitor with the extension the sample article, not the illustration', async () => {
     installExtension()
     renderGuide()
-    await screen.findByText('Catglish extension installed')
-    expectIllustration()
+    await screen.findByRole('region', { name: 'Sample article' })
+    expect(screen.queryByRole('img', { name: ALT })).not.toBeInTheDocument()
   })
 
   it('shows the illustration while authentication is unresolved and the extension is in', async () => {
@@ -498,12 +513,14 @@ it('expands only installation for a signed-out visitor without the extension', a
   expect(
     within(step('Add Catglish to Chrome')).getByLabelText('Current step')
   ).toBeInTheDocument()
+  // The account row stays open beside the install step, in its secondary style.
   expect(
-    screen.queryByRole('link', { name: 'Create free account' })
-  ).not.toBeInTheDocument()
+    within(step('Create your free account')).getByLabelText('To do')
+  ).toBeInTheDocument()
   expect(
-    screen.queryByRole('link', { name: 'Sign in' })
-  ).not.toBeInTheDocument()
+    screen.getByRole('link', { name: 'Create free account' }).className
+  ).not.toMatch(/bg-brand/)
+  expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument()
 })
 
@@ -512,7 +529,7 @@ it('never flashes the install step at a visitor who has the extension', async ()
   renderGuide()
 
   expect(screen.queryByText('Add Catglish to Chrome')).not.toBeInTheDocument()
-  await screen.findByRole('link', { name: 'Create free account' })
+  await screen.findByText('Catglish extension installed')
   expect(screen.queryByText('Add Catglish to Chrome')).not.toBeInTheDocument()
 })
 
@@ -520,7 +537,7 @@ it('brings an installing visitor back to /welcome?src=install after sign-up or s
   installExtension({ isOnToolbar: true })
   renderGuide(true)
 
-  await screen.findByRole('link', { name: 'Create free account' })
+  await screen.findByText('Catglish extension installed')
   expect(
     screen.getByRole('link', { name: 'Create free account' })
   ).toHaveAttribute('href', '/sign-up?redirect_url=%2Fwelcome%3Fsrc%3Dinstall')
@@ -657,17 +674,12 @@ it('keeps asking the extension for its shortcut after a signed-in user skips pin
   expect(statusCalls()).toBeGreaterThan(afterSkip)
 })
 
-it('advances a signed-out visitor from Pin to sign-in when the toolbar status changes', async () => {
+it('advances a signed-out visitor from Pin to Turn on Catglish when the toolbar status changes', async () => {
   installExtension()
   renderGuide()
 
   await screen.findByRole('button', { name: 'Skip' })
-  expect(
-    screen.queryByRole('link', { name: 'Create free account' })
-  ).not.toBeInTheDocument()
-  expect(
-    screen.queryByRole('link', { name: 'Sign in' })
-  ).not.toBeInTheDocument()
+  expect(step('Pin the Catglish icon')).toHaveAttribute('aria-current', 'step')
   expect(
     screen.getByRole('img', { name: /Chrome toolbar/ })
   ).toBeInTheDocument()
@@ -675,8 +687,9 @@ it('advances a signed-out visitor from Pin to sign-in when the toolbar status ch
     cb({ ok: true, isOnToolbar: true })
   )
 
-  await screen.findByRole('link', { name: 'Create free account' })
-  expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+  await waitFor(() =>
+    expect(step('Turn on Catglish')).toHaveAttribute('aria-current', 'step')
+  )
   expect(
     within(step('Pin the Catglish icon')).getByLabelText('Done')
   ).toBeInTheDocument()
@@ -686,15 +699,14 @@ it('advances a signed-out visitor from Pin to sign-in when the toolbar status ch
   ).not.toBeInTheDocument()
 })
 
-it('advances a signed-out visitor to sign-in and stops polling after skipping Pin', async () => {
+it('advances a signed-out visitor to Turn on Catglish and stops polling after skipping Pin', async () => {
   installExtension()
   renderGuide()
 
   fireEvent.click(await screen.findByRole('button', { name: 'Skip' }))
-  expect(
-    await screen.findByRole('link', { name: 'Create free account' })
-  ).toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+  await waitFor(() =>
+    expect(step('Turn on Catglish')).toHaveAttribute('aria-current', 'step')
+  )
   expect(
     within(step('Pin the Catglish icon')).getByLabelText('Skipped')
   ).toBeInTheDocument()
@@ -1256,7 +1268,6 @@ it('removes installation guidance once the extension is detected', async () => {
 it.each([
   ['Add Catglish to Chrome', false, false, false, false],
   ['Pin the Catglish icon', true, false, false, false],
-  ['Create your free account', true, true, false, false],
   ['Turn on Catglish', true, true, true, false],
   ['Click any word in the article', true, true, true, true],
 ] as const)(
@@ -1476,3 +1487,174 @@ describe.each(['enable', 'finished'])(
     })
   }
 )
+
+describe('try a lookup before creating an account (ADR-095)', () => {
+  const TRIED_KEY = 'enx.onboarding.tried'
+  const accountRow = () => step('Create your free account')
+  const createLink = () =>
+    within(accountRow()).getByRole('link', { name: 'Create free account' })
+
+  it('ticks both try items and makes the account step current once both marks are seen', async () => {
+    installExtension({ isOnToolbar: true })
+    renderGuide()
+    await screen.findByRole('region', { name: 'Sample article' })
+    expect(step('Turn on Catglish')).toHaveAttribute('aria-current', 'step')
+
+    act(() => setMarks({ learning: true }))
+    await waitFor(() =>
+      expect(
+        within(step('Click any word in the article')).getByLabelText(
+          'Current step'
+        )
+      ).toBeInTheDocument()
+    )
+    act(() => setMarks({ learning: true, lookedUp: true }))
+    await waitFor(() =>
+      expect(accountRow()).toHaveAttribute('aria-current', 'step')
+    )
+    expect(within(accountRow()).getByLabelText('Current step')).toBeVisible()
+    expect(createLink().className).toMatch(/bg-brand/)
+    expect(
+      within(step('Turn on Catglish')).getByLabelText('Done')
+    ).toBeInTheDocument()
+    expect(
+      within(step('Click any word in the article')).getByLabelText('Done')
+    ).toBeInTheDocument()
+
+    // Turning learning mode off leaves both ticked.
+    act(() => setMarks({ lookedUp: true }))
+    await waitFor(() =>
+      expect(accountRow()).toHaveAttribute('aria-current', 'step')
+    )
+    expect(
+      within(step('Turn on Catglish')).getByLabelText('Done')
+    ).toBeInTheDocument()
+    expect(sessionStorage.getItem(TRIED_KEY)).toBe('true')
+    expect(mockOverview).not.toHaveBeenCalled()
+    expect(mockUpdatePreferences).not.toHaveBeenCalled()
+  })
+
+  it('keeps both ticks on this page when session storage is unavailable', async () => {
+    installExtension({ isOnToolbar: true })
+    const set = jest
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw new Error('blocked')
+      })
+    const get = jest
+      .spyOn(Storage.prototype, 'getItem')
+      .mockImplementation(() => {
+        throw new Error('blocked')
+      })
+    try {
+      setMarks({ learning: true, lookedUp: true })
+      renderGuide()
+      await screen.findByRole('region', { name: 'Sample article' })
+      act(() => setMarks({}))
+      await waitFor(() =>
+        expect(accountRow()).toHaveAttribute('aria-current', 'step')
+      )
+      expect(
+        within(step('Click any word in the article')).getByLabelText('Done')
+      ).toBeInTheDocument()
+    } finally {
+      set.mockRestore()
+      get.mockRestore()
+    }
+  })
+
+  it('shows the account entries beside the checking status while detection is pending', async () => {
+    ;(global as unknown as { chrome?: unknown }).chrome = {
+      runtime: { sendMessage: jest.fn() },
+    }
+    renderGuide()
+    await screen.findByRole('status', { name: 'Checking extension' })
+    const create = screen.getByRole('link', { name: 'Create free account' })
+    expect(create.className).not.toMatch(/bg-brand/)
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
+      'href',
+      '/sign-in?redirect_url=%2Fwelcome'
+    )
+  })
+
+  it('hides both account links while authentication is unresolved', async () => {
+    mockAuth.mockReturnValue({ isLoading: true, isAuthenticated: false })
+    installExtension({ isOnToolbar: true })
+    await act(async () => {
+      renderGuide()
+    })
+    expect(
+      screen.queryByRole('link', { name: 'Create free account' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'Sign in' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps ?src=install in both redirects on an early account row', async () => {
+    installExtension()
+    renderGuide(true)
+    await screen.findByText('Catglish extension installed')
+    expect(createLink()).toHaveAttribute(
+      'href',
+      '/sign-up?redirect_url=%2Fwelcome%3Fsrc%3Dinstall'
+    )
+    expect(
+      within(accountRow()).getByRole('link', { name: 'Sign in' })
+    ).toHaveAttribute('href', '/sign-in?redirect_url=%2Fwelcome%3Fsrc%3Dinstall')
+  })
+
+  it('finishes a signed-in new user with saved try progress, zero lookups and no marks, writing once', async () => {
+    sessionStorage.setItem(TRIED_KEY, 'true')
+    signedIn()
+    installExtension({ isOnToolbar: true })
+    renderGuide()
+    await screen.findByRole('heading', { name: "You're all set" })
+    await waitFor(() => expect(mockUpdatePreferences).toHaveBeenCalledTimes(1))
+    expect(mockUpdatePreferences).toHaveBeenCalledWith({
+      onboardingCompleted: true,
+    })
+    await waitFor(() => expect(sessionStorage.getItem(TRIED_KEY)).toBeNull())
+    expect(mockUpdatePreferences).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not finish a signed-in user with zero lookups and no saved progress', async () => {
+    signedIn()
+    installExtension({ isOnToolbar: true })
+    renderGuide()
+    await screen.findByText('Turn on Catglish')
+    expect(
+      screen.queryByRole('heading', { name: "You're all set" })
+    ).not.toBeInTheDocument()
+    expect(mockUpdatePreferences).not.toHaveBeenCalled()
+  })
+
+  it('finishes a signed-in new user through the page marks alone', async () => {
+    signedIn()
+    installExtension({ isOnToolbar: true })
+    setMarks({ learning: true, lookedUp: true })
+    renderGuide()
+    await screen.findByRole('heading', { name: "You're all set" })
+    await waitFor(() => expect(mockUpdatePreferences).toHaveBeenCalledTimes(1))
+  })
+
+  it('clears saved progress for a returning account and routes it as before', async () => {
+    sessionStorage.setItem(TRIED_KEY, 'true')
+    signedIn()
+    installExtension()
+    mockOverview.mockResolvedValue(overview(5))
+    renderGuide(true)
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/app'))
+    expect(sessionStorage.getItem(TRIED_KEY)).toBeNull()
+    expect(mockUpdatePreferences).not.toHaveBeenCalled()
+  })
+
+  it('does not count the page mark as account history for a returning check', async () => {
+    signedIn()
+    installExtension({ isOnToolbar: true })
+    setMarks({ lookedUp: true })
+    renderGuide(true)
+    await screen.findByText('Turn on Catglish')
+    expect(replace).not.toHaveBeenCalled()
+  })
+})

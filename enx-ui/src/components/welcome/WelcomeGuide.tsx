@@ -24,6 +24,7 @@ import {
 import { useAuth } from '@/hooks/useAuth'
 import { useExtensionStatusPoll } from '@/hooks/useExtensionStatusPoll'
 import { useLearningModeMark } from '@/hooks/useLearningModeMark'
+import { useLookedUpMark } from '@/hooks/useLookedUpMark'
 import { apiService } from '@/services/api'
 import { isChromium, webStoreUrl } from '@/lib/enxExtension'
 import {
@@ -60,6 +61,17 @@ const readPinSkipped = () => {
   }
 }
 
+// One boolean: the try step was completed in this tab. Guide progress only; it
+// holds no word or lookup history (ADR-095).
+const TRIED_KEY = 'enx.onboarding.tried'
+const readTried = () => {
+  try {
+    return sessionStorage.getItem(TRIED_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
 const FINAL_LANDINGS: ReadonlySet<WelcomeLanding> = new Set([
   'steps',
   'done',
@@ -83,7 +95,16 @@ export default function WelcomeGuide({
   const router = useRouter()
   const { isLoading, isAuthenticated } = useAuth()
   const signedIn = isLoading ? undefined : isAuthenticated
-  const learningEnabled = useLearningModeMark()
+  const learningMark = useLearningModeMark()
+  const lookedUpMark = useLookedUpMark()
+  const [latched, setLatched] = useState(false)
+  const savedTried = useSyncExternalStore(
+    subscribeToPinSkip,
+    readTried,
+    serverPinSkipped
+  )
+  const tried = latched || savedTried
+  const learningEnabled = learningMark || tried
   const [skippedThisVisit, setPinSkipped] = useState(false)
   const savedPinSkipped = useSyncExternalStore(
     subscribeToPinSkip,
@@ -128,6 +149,9 @@ export default function WelcomeGuide({
     : lookups.data
       ? lookups.data.vocab.total > 0
       : undefined
+  // Account history alone decides returning users; the page mark and saved
+  // progress only tick the guide's try items.
+  const lookedUp = (hasLookedUp ?? false) || lookedUpMark || tried
 
   // Decided once: a new user's first lookup must not turn them into a
   // "returning user" and bounce them to /app mid-guide.
@@ -146,10 +170,23 @@ export default function WelcomeGuide({
   const [reachedDone, setReachedDone] = useState(false)
   const complete = onboardingComplete({
     learningEnabled,
-    hasLookedUp: hasLookedUp ?? false,
+    hasLookedUp: lookedUp,
   })
   if (!reachedDone && landing === 'steps' && complete) setReachedDone(true)
   const finished = landing === 'done' || reachedDone
+
+  // A visitor who has turned learning on and looked a word up keeps both try
+  // items for this tab, even if learning mode goes off again.
+  const sawBothMarks = signedIn === false && learningMark && lookedUpMark
+  useEffect(() => {
+    if (!sawBothMarks) return
+    setLatched(true)
+    try {
+      sessionStorage.setItem(TRIED_KEY, 'true')
+    } catch {
+      // Keep the latch in memory for this page.
+    }
+  }, [sawBothMarks])
 
   const extension = useExtensionStatusPoll({
     enabled: landing !== 'app',
@@ -166,7 +203,7 @@ export default function WelcomeGuide({
       isOnToolbar: extension?.isOnToolbar ?? false,
       pinSkipped,
       learningEnabled,
-      hasLookedUp: hasLookedUp ?? false,
+      hasLookedUp: lookedUp,
     },
     landing === 'sign-in' ? 'signed-out' : 'full'
   )
@@ -203,6 +240,20 @@ export default function WelcomeGuide({
   useEffect(() => {
     if (reachedDone && notYetRecorded) record()
   }, [reachedDone, notYetRecorded, record])
+
+  // Saved try progress is spent once the completion write lands, or when the
+  // account history already identifies a returning user.
+  const clearTried =
+    recordCompleted.isSuccess || landing === 'done' || landing === 'app'
+  useEffect(() => {
+    if (!clearTried) return
+    setLatched(false)
+    try {
+      sessionStorage.removeItem(TRIED_KEY)
+    } catch {
+      // Nothing saved to clear.
+    }
+  }, [clearTried])
 
   // Home's ExtensionBanner then reads "Catglish extension connected".
   useEffect(() => {
@@ -246,19 +297,30 @@ export default function WelcomeGuide({
   const returnTo = fromInstall ? '/welcome?src=install' : '/welcome'
 
   // Until detection answers, do not guess whether installation is done.
+  // A confirmed visitor can always reach both account actions (ADR-107).
+  const accountEntries = signedIn === false
   const stepList = (steps: OnboardingStep[], onSkipPin?: () => void) =>
     extension === undefined ? (
-      <p
-        role="status"
-        aria-label="Checking extension"
-        className="flex items-center gap-2 text-sm text-muted-foreground"
-      >
-        <span
-          aria-hidden="true"
-          className="size-4 animate-spin rounded-full border-2 border-brand/20 border-t-brand motion-reduce:animate-none"
-        />
-        Checking extension…
-      </p>
+      <div className="space-y-5">
+        <p
+          role="status"
+          aria-label="Checking extension"
+          className="flex items-center gap-2 text-sm text-muted-foreground"
+        >
+          <span
+            aria-hidden="true"
+            className="size-4 animate-spin rounded-full border-2 border-brand/20 border-t-brand motion-reduce:animate-none"
+          />
+          Checking extension…
+        </p>
+        {accountEntries && (
+          <AccountEntries
+            returnTo={returnTo}
+            trialTerms={trialTerms}
+            current={false}
+          />
+        )}
+      </div>
     ) : (
       <StepList
         steps={steps}
@@ -266,6 +328,7 @@ export default function WelcomeGuide({
         onSkipPin={onSkipPin}
         shortcut={extension?.shortcut}
         trialTerms={trialTerms}
+        expandAccount={accountEntries}
       />
     )
   const skipPin = () => {
@@ -353,6 +416,7 @@ function StepList({
   onSkipPin,
   shortcut,
   trialTerms,
+  expandAccount = false,
 }: {
   steps: OnboardingStep[]
   returnTo: string
@@ -360,6 +424,8 @@ function StepList({
   onSkipPin?: () => void
   shortcut?: LearningModeShortcut
   trialTerms: TrialTerms
+  /** Keep the account row open before it is the current step. */
+  expandAccount?: boolean
 }) {
   const nextId = steps.find((step) => step.status === 'todo')?.id
   const [showSkippedPin, setShowSkippedPin] = useState(false)
@@ -396,12 +462,14 @@ function StepList({
               </p>
             )}
             {(step.id === nextId ||
+              (step.id === 'sign-in' && expandAccount) ||
               (step.id === 'pin' &&
                 step.status === 'skipped' &&
                 !onSkipPin &&
                 showSkippedPin)) && (
               <StepDetail
                 id={step.id}
+                current={step.id === nextId}
                 returnTo={returnTo}
                 onSkipPin={onSkipPin}
                 shortcut={shortcut}
@@ -452,12 +520,14 @@ function StepIcon({
 
 function StepDetail({
   id,
+  current,
   returnTo,
   onSkipPin,
   shortcut,
   trialTerms,
 }: {
   id: OnboardingStep['id']
+  current: boolean
   returnTo: string
   onSkipPin?: () => void
   shortcut?: LearningModeShortcut
@@ -466,42 +536,14 @@ function StepDetail({
   switch (id) {
     case 'install':
       return <InstallButton />
-    case 'sign-in': {
-      const redirect = encodeURIComponent(returnTo)
-      // Trial copy from GET /api/billing/trial-terms (#1238 / ADR-098 Decision
-      // 9): amount+length when known, the generic sentence when unknown, and
-      // no line when the trial is off (ADR-047 #1016, amended).
-      const creditsLine =
-        trialTerms.status === 'terms'
-          ? `${trialTerms.amount.toLocaleString('en-US')} free AI credits included, valid for ${trialTerms.ttlDays} days.`
-          : trialTerms.status === 'unknown'
-            ? 'Free AI credits included to get you started.'
-            : null
+    case 'sign-in':
       return (
-        <div className="space-y-2">
-          <p className="text-muted-foreground">
-            Look up words and translate sentences as you read.
-          </p>
-          {creditsLine ? (
-            <p className="text-muted-foreground">{creditsLine}</p>
-          ) : null}
-          <Button asChild variant="brand">
-            <Link href={`/sign-up?redirect_url=${redirect}`}>
-              Create free account
-            </Link>
-          </Button>
-          <p className="text-muted-foreground">
-            Already have an account?{' '}
-            <Link
-              href={`/sign-in?redirect_url=${redirect}`}
-              className="rounded-sm font-medium text-brand underline underline-offset-4 hover:decoration-2 active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-            >
-              Sign in
-            </Link>
-          </p>
-        </div>
+        <AccountEntries
+          returnTo={returnTo}
+          trialTerms={trialTerms}
+          current={current}
+        />
       )
-    }
     case 'pin':
       return (
         <div className="space-y-2">
@@ -555,6 +597,55 @@ function StepDetail({
     default:
       return null
   }
+}
+
+// "Create free account" and "Sign in" with the credits line (ADR-047 #1016,
+// #1238). Outline and secondary until the account step is current (ADR-107).
+function AccountEntries({
+  returnTo,
+  trialTerms,
+  current,
+}: {
+  returnTo: string
+  trialTerms: TrialTerms
+  current: boolean
+}) {
+  const redirect = encodeURIComponent(returnTo)
+  // Trial copy from GET /api/billing/trial-terms (#1238 / ADR-098 Decision
+  // 9): amount+length when known, the generic sentence when unknown, and
+  // no line when the trial is off.
+  const creditsLine =
+    trialTerms.status === 'terms'
+      ? `${trialTerms.amount.toLocaleString('en-US')} free AI credits included, valid for ${trialTerms.ttlDays} days.`
+      : trialTerms.status === 'unknown'
+        ? 'Free AI credits included to get you started.'
+        : null
+  return (
+    <div className="space-y-2 text-sm">
+      <p className="text-muted-foreground">
+        Words you look up while signed in appear underlined when you see them
+        again, your Word List syncs across devices, and you get sentence
+        translation and AI explanations.
+      </p>
+      {creditsLine ? (
+        <p className="text-muted-foreground">{creditsLine}</p>
+      ) : null}
+      <Button asChild variant={current ? 'brand' : 'outline'}>
+        <Link href={`/sign-up?redirect_url=${redirect}`}>
+          Create free account
+        </Link>
+      </Button>
+      <p className="text-muted-foreground">
+        Already have an account?{' '}
+        <Link
+          href={`/sign-in?redirect_url=${redirect}`}
+          className="rounded-sm font-medium text-brand underline underline-offset-4 hover:decoration-2 active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+        >
+          Sign in
+        </Link>
+      </p>
+    </div>
+  )
 }
 
 function InstallButton() {
