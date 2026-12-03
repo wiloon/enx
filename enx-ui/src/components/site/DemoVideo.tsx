@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef } from 'react'
+import { useTranslations } from 'next-intl'
 import { SITE } from '@/lib/site'
 
 // Demo-video slot (ADR-013 Decision 6). Empty demoVideoUrl => a 16:9 poster
@@ -9,6 +10,7 @@ import { SITE } from '@/lib/site'
 // paint: nothing is fetched until play() runs. Under prefers-reduced-motion
 // it stays on the poster and shows controls, so playing is the viewer's call.
 export default function DemoVideo() {
+  const t = useTranslations('Landing.DemoVideo')
   const url = SITE.demoVideoUrl
   const isFile = /\.(mp4|webm)(\?|$)/i.test(url)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -48,7 +50,7 @@ export default function DemoVideo() {
             style={{ backgroundImage: `url(${SITE.demoPoster})` }}
           >
             <span className="rounded-full bg-background/85 px-4 py-1.5 text-sm font-medium text-foreground shadow-sm">
-              Demo coming soon
+              {t('comingSoon')}
             </span>
           </div>
         )}

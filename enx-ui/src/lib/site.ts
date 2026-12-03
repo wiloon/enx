@@ -3,9 +3,6 @@
 
 export const SITE = {
   name: 'Catglish',
-  tagline: 'Read English in English',
-  subtitle:
-    "Get help only where you're stuck. Looked-up words come back underlined.",
 
   chromeExtensionId: 'combdcldlodkikjfhjbdbogjlfmnbjkf',
   chromeWebStoreUrl:

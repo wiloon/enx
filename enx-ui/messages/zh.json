@@ -75,5 +75,62 @@
     "subscribe": "订阅",
     "buy": "购买",
     "note": "价格以美元计。详见<refund>退款政策</refund>和<terms>用户协议</terms>。"
+  },
+  "Landing": {
+    "title": "{siteName} — 用英文读懂英文",
+    "description": "{siteName}，用英文读懂英文。让你一直读英文，只在卡住的单词或句子上给你帮助，告诉你单词在这句话里的意思，查过的词再遇到时会带着下划线。不做整页翻译。",
+    "Hero": {
+      "tagline": "Read English in English",
+      "gloss": "用英文读懂英文",
+      "subtitle": "只在卡住的地方给你帮助。查过的词，下次遇到会带着下划线。",
+      "addToChrome": "免费添加到 Chrome",
+      "goToApp": "进入应用",
+      "pricingLine": "免费使用 · AI 翻译套餐 {price}起 · <link>查看价格</link>",
+      "seeHow": "看看怎么用",
+      "trySample": "在示例文章上试试"
+    },
+    "DemoVideo": {
+      "comingSoon": "演示视频即将上线"
+    },
+    "Features": {
+      "heading": "读网页，也学英语。",
+      "underlineTitle": "查过的词会带着下划线回来",
+      "underlineBody": "你查过的词，再出现时会有彩色下划线。查得越多次，颜色越淡。这个功能可以关掉，关掉后页面是干净的，点击查词仍然可用。",
+      "underlineAlt": "一篇文章，查过的词带着同一种颜色的深浅下划线",
+      "meaningTitle": "这个词在这句话里是什么意思",
+      "meaningBody": "词典会列出一个词的所有意思。你点一个词，Catglish 还会告诉你哪个意思适合你正在读的这句话，不用再猜。",
+      "meaningAlt": "句子中被点击的词，侧边栏显示适合这句话的那一个意思",
+      "clickTitle": "点任意单词，看它的意思",
+      "clickBody": "点一下文中的单词，弹窗会显示释义、音标、你查过几次，以及你是否已标记为认识。不用设置，Catglish 开着就能用。",
+      "clickAlt": "英文文章上的查词弹窗",
+      "translateTitle": "选中句子，翻译它",
+      "translateBody": "拖选一整句，Catglish 在侧边栏翻译它，原文始终在眼前。如果只选一小段短语，它会结合上下文解释这段短语。",
+      "translateAlt": "侧边栏显示一个句子、它的译文，以及被点击的词在上下文中的意思"
+    },
+    "Comparison": {
+      "heading": "Catglish 有什么不同",
+      "lookupTitle": "不是查词插件",
+      "lookupBody": "查词插件只显示释义，弹窗一关，这个词就被忘了。Catglish 会记住你查过的每个词，下次它在任何网页出现时，都会加上下划线。",
+      "lookupAlt": "用查词插件，这个词下次看起来和别的词一样；用 Catglish，它会带着下划线回来",
+      "translatorTitle": "不是整页翻译器",
+      "translatorBody": "整页翻译器给你一个中文页面，你就不再读英文了。Catglish 故意不做整页翻译：页面保持英文，你只翻译卡住的那一句。",
+      "translatorAlt": "整页翻译器把页面变成中文；Catglish 让页面保持英文，只翻译一句话"
+    },
+    "HowItWorks": {
+      "heading": "怎么用",
+      "step1Title": "添加扩展",
+      "step1Body": "在 Chrome 应用商店点一下安装，然后把 Catglish 图标固定到工具栏。",
+      "step2Title": "用 Catglish 阅读",
+      "step2Body": "打开任意英文网页，点图标，再点 <chip></chip>（用 Catglish 阅读）按钮。",
+      "step3Title": "放心读",
+      "step3Body": "点一下查词，选中就翻译。查过的词会进入你的 Word List，在任何地方再出现时都带着下划线。"
+    },
+    "InstallCTA": {
+      "heading": "开始用 Catglish 阅读",
+      "intro": "免费安装。读得越多，词汇越多。",
+      "addToChrome": "添加到 Chrome",
+      "goToApp": "进入应用",
+      "comingSoon": "{browsers}即将推出。"
+    }
   }
 }

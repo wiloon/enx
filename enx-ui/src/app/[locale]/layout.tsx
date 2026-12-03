@@ -4,13 +4,13 @@ import { UI_LANGUAGES, isUiLanguage } from '@/lib/uiLanguage'
 
 // Root layout of the public pages localised in the URL (ADR-096 Decision 3):
 // /privacy is English (proxy.ts rewrites it to /en/privacy), /zh/privacy
-// Chinese. <html lang> comes from the URL, so the pages can be prerendered
-// for both languages; any other segment value is a 404.
+// Chinese. <html lang> comes from the URL; any other segment value is a 404.
 
-// Unlike app/(default)/layout.tsx this layout does not force every page to
-// render on demand: a force-dynamic layout keeps its pages dynamic even when
-// they ask for force-static. Each page here says which it is (the legal pages
-// are prerendered).
+// Every public page here renders per request (ADR-105): deployment
+// configuration (extension ID, Clerk key, site origin) is read at runtime
+// (ADR-031), so no page may be prerendered with build-time values. A page
+// need not say so itself, and a force-static export would not take effect.
+export const dynamic = 'force-dynamic'
 export const dynamicParams = false
 
 export const metadata = rootMetadata

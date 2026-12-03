@@ -5,7 +5,6 @@ import PrivacyPolicyPage, { metadata as en } from './PrivacyEn'
 import PrivacyPolicyZhPage, { metadata as zh } from './PrivacyZh'
 
 // /privacy (English) and /zh/privacy (Chinese), ADR-096 Decision 3.
-export const dynamic = 'force-static'
 
 export async function generateMetadata({
   params,

@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { renderWithIntl as render } from '@/test-utils/intl'
 import HowItWorks from '../HowItWorks'
 
 it('names the popup button with a decorative icon chip and no shortcut hint', () => {

@@ -14,6 +14,7 @@ jest.mock('next/navigation', () => ({
 
 import NavigationProgressBar from '../NavigationProgressBar'
 import HomeLink from '../HomeLink'
+import { renderWithIntl } from '@/test-utils/intl'
 
 function bar() {
   return document.querySelector('[data-testid="navigation-progress"]')
@@ -186,7 +187,7 @@ describe('NavigationProgressBar', () => {
   })
 
   it('shows no bar when HomeLink on / is clicked', () => {
-    render(
+    renderWithIntl(
       <>
         <NavigationProgressBar />
         <HomeLink className="">Catglish</HomeLink>
