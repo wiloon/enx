@@ -54,12 +54,181 @@ test('a browser that asks for Chinese still gets English, with no language redir
   await context.close()
 })
 
-test('opening /zh/privacy sets no language cookie', async ({ page }) => {
+async function choiceOf(page: Page) {
+  return (await page.context().cookies()).find((c) => c.name === CHOICE)?.value
+}
+
+const LOCALISED_URLS = [
+  '/',
+  '/zh',
+  ...['pricing', 'privacy', 'terms', 'refund', 'data-sources'].flatMap((p) => [
+    `/${p}`,
+    `/zh/${p}`,
+  ]),
+]
+
+for (const url of LOCALISED_URLS) {
+  test(`opening ${url} records its language, overwriting an earlier choice`, async ({
+    page,
+    baseURL,
+  }) => {
+    const language = url.startsWith('/zh') ? 'zh' : 'en'
+    const earlier = language === 'zh' ? 'en' : 'zh'
+    await page
+      .context()
+      .addCookies([{ name: CHOICE, value: earlier, url: baseURL! }])
+    await page.goto(url)
+    await expect(page.locator('html')).toHaveAttribute('lang', language)
+    await expect.poll(() => choiceOf(page)).toBe(language)
+    expect(await cookieNames(page)).not.toContain('NEXT_LOCALE')
+  })
+}
+
+test('the choice follows client navigation and survives a visit to Help', async ({
+  page,
+}) => {
   await page.goto('/zh/privacy')
-  await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
-  const names = await cookieNames(page)
-  expect(names).not.toContain(CHOICE)
-  expect(names).not.toContain('NEXT_LOCALE')
+  await expect.poll(() => choiceOf(page)).toBe('zh')
+  await page.goto('/help')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  expect(await choiceOf(page)).toBe('zh')
+
+  await page.goto('/privacy')
+  await expect.poll(() => choiceOf(page)).toBe('en')
+  // Same layout, client navigation: the footer link to /terms.
+  await page
+    .locator('footer')
+    .getByRole('link', { name: 'Terms of Service' })
+    .click()
+  await expect(page).toHaveURL(/\/terms$/)
+  await page.goto('/zh')
+  await expect.poll(() => choiceOf(page)).toBe('zh')
+  await page.locator('footer').getByRole('link', { name: '隐私政策' }).click()
+  await expect(page).toHaveURL(/\/zh\/privacy$/)
+  await expect.poll(() => choiceOf(page)).toBe('zh')
+})
+
+// The language bar: each case uses a fresh context, so the once-only marker
+// in browser storage starts empty.
+const BAR_ZH = '查看中文版'
+const BAR_EN = 'View this page in English'
+const BAR = '[data-testid="ui-language-bar"]'
+
+async function freshPage(
+  browser: import('@playwright/test').Browser,
+  locale: string
+) {
+  const context = await browser.newContext({ locale })
+  return { context, page: await context.newPage() }
+}
+
+test('the bar is absent from the server HTML', async ({ page }) => {
+  const response = await page.request.get('/privacy', {
+    headers: { 'accept-language': 'zh-CN' },
+  })
+  // The prompt texts travel in the page payload as props; the bar itself
+  // (its markup) is not rendered on the server.
+  expect(await response.text()).not.toContain('data-testid="ui-language-bar"')
+})
+
+for (const [url, locale, text, destination, destLang] of [
+  ['/privacy', 'zh-CN', BAR_ZH, '/zh/privacy', 'zh'],
+  ['/', 'zh-CN', BAR_ZH, '/zh', 'zh'],
+  ['/zh/terms', 'en-US', BAR_EN, '/terms', 'en'],
+  ['/zh', 'en-US', BAR_EN, '/', 'en'],
+] as const) {
+  test(`${url} with first preference ${locale} offers ${destination}; following it records ${destLang}`, async ({
+    browser,
+  }) => {
+    const { context, page } = await freshPage(browser, locale)
+    await page.goto(url)
+    const link = page.getByRole('link', { name: text })
+    await expect(link).toBeVisible()
+    await expect(link).toHaveAttribute(
+      'lang',
+      destLang === 'zh' ? 'zh-Hans' : 'en'
+    )
+    await link.click()
+    await expect
+      .poll(() => new URL(page.url()).pathname)
+      .toBe(destination)
+    await expect.poll(() => choiceOf(page)).toBe(destLang)
+    // Suppressed on the destination and after a reload.
+    await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('lang', destLang)
+    await page.waitForTimeout(500)
+    await expect(page.locator(BAR)).toHaveCount(0)
+    await context.close()
+  })
+}
+
+test('a matching first preference gets no bar, even with a later one that would qualify', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ locale: 'en-US' })
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', {
+      get: () => ['en-US', 'zh-CN'],
+    })
+  })
+  const page = await context.newPage()
+  await page.goto('/privacy')
+  await expect(page.locator('footer')).toBeVisible()
+  await page.waitForTimeout(500)
+  await expect(page.locator(BAR)).toHaveCount(0)
+  await context.close()
+})
+
+test('closing hides the bar at once, keeps the choice, and suppresses later visits', async ({
+  browser,
+}) => {
+  const { context, page } = await freshPage(browser, 'zh-CN')
+  await page.goto('/privacy')
+  await expect(page.getByRole('link', { name: BAR_ZH })).toBeVisible()
+  await expect.poll(() => choiceOf(page)).toBe('en')
+  await page.getByRole('button', { name: 'Close' }).click()
+  await expect(page.locator(BAR)).toHaveCount(0)
+  expect(await choiceOf(page)).toBe('en')
+  await page.goto('/zh/terms')
+  await expect(page.locator('footer')).toBeVisible()
+  await page.waitForTimeout(500)
+  await expect(page.locator(BAR)).toHaveCount(0)
+  await context.close()
+})
+
+test('ignoring the first bar hides it after client navigation and on later pages', async ({
+  browser,
+}) => {
+  const { context, page } = await freshPage(browser, 'zh-CN')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/privacy')
+  await expect(page.getByRole('link', { name: BAR_ZH })).toBeVisible()
+  await page
+    .locator('footer')
+    .getByRole('link', { name: 'Terms of Service' })
+    .click()
+  await expect(page).toHaveURL(/\/terms$/)
+  await expect(page.locator(BAR)).toHaveCount(0)
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await page.waitForTimeout(500)
+  await expect(page.locator(BAR)).toHaveCount(0)
+  await context.close()
+})
+
+test('the bar is a fixed overlay: the landing hero does not move when it goes', async ({
+  browser,
+}) => {
+  const { context, page } = await freshPage(browser, 'zh-CN')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  const heading = page.getByRole('heading', { level: 1 })
+  await expect(page.getByRole('link', { name: BAR_ZH })).toBeVisible()
+  const withBar = await heading.boundingBox()
+  await page.getByRole('button', { name: 'Close' }).click()
+  await expect(page.locator(BAR)).toHaveCount(0)
+  expect(await heading.boundingBox()).toEqual(withBar)
+  await context.close()
 })
 
 test('the header switch takes /privacy to /zh/privacy and back, recording the choice', async ({

@@ -115,6 +115,33 @@ fi
 
 echo "✅ smoke: GET / -> 200, runtime key and extension id served"
 
+# ADR-105: every localised public page renders per request, so each of the 12
+# URLs (English and Chinese landing, pricing, legal and data-source pages)
+# must serve the same runtime values from the one image, with absolute,
+# reciprocal canonical and hreflang URLs on the runtime site origin.
+check_localised() {
+  local path="$1" lang_en="$2" lang_zh="$3" code
+  code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}${path}" || true)"
+  [ "$code" = "200" ] || fail "GET ${path} returned HTTP ${code} (want 200)"
+  grep -q "\"ENX_EXTENSION_ID\":\"${EXT_ID}\"" "$BODY" \
+    || fail "${path}: HTML does not carry the runtime ENX_EXTENSION_ID"
+  grep -q "$PK" "$BODY" \
+    || fail "${path}: HTML does not carry the runtime CLERK_PUBLISHABLE_KEY"
+  grep -Eq "<link[^>]*rel=\"canonical\"[^>]*href=\"${SITE_URL}${path}\"" "$BODY" \
+    || fail "${path}: canonical is not ${SITE_URL}${path}"
+  grep -Eq "<link[^>]*hrefLang=\"en\"[^>]*href=\"${SITE_URL}${lang_en}\"" "$BODY" \
+    || fail "${path}: hreflang en is not ${SITE_URL}${lang_en}"
+  grep -Eq "<link[^>]*hrefLang=\"zh\"[^>]*href=\"${SITE_URL}${lang_zh}\"" "$BODY" \
+    || fail "${path}: hreflang zh is not ${SITE_URL}${lang_zh}"
+}
+check_localised / / /zh
+check_localised /zh / /zh
+for page in pricing privacy terms refund data-sources; do
+  check_localised "/${page}" "/${page}" "/zh/${page}"
+  check_localised "/zh/${page}" "/${page}" "/zh/${page}"
+done
+echo "✅ smoke: 12 localised URLs -> 200, runtime values, canonical and hreflang on ${SITE_URL}"
+
 if [ -n "${SMOKE_VERSION:-}" ]; then
   grep -q "\"ENX_VERSION\":\"${SMOKE_VERSION}\"" "$BODY" \
     || fail "HTML does not carry the image's ENX_VERSION (${SMOKE_VERSION})"
