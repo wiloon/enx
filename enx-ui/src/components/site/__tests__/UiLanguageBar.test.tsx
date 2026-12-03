@@ -85,6 +85,19 @@ describe('UiLanguageBar', () => {
     expect(screen.queryByRole('link')).toBeNull()
   })
 
+  it('on a back/forward cache restore, re-records the page and drops the seen prompt', () => {
+    renderBar()
+    expect(screen.getByRole('link')).toBeInTheDocument()
+    document.cookie = 'catglish_ui_language=zh; Path=/'
+    act(() => {
+      const event = new Event('pageshow') as PageTransitionEvent
+      Object.defineProperty(event, 'persisted', { value: true })
+      window.dispatchEvent(event)
+    })
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(choice()).toBe('en')
+  })
+
   it('keeps the bar on its page and hides it after navigating within the layout', () => {
     const { rerender } = renderBar()
     expect(screen.getByRole('link')).toBeInTheDocument()

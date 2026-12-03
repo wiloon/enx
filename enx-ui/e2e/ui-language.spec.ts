@@ -93,20 +93,62 @@ test('the choice follows client navigation and survives a visit to Help', async 
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
   expect(await choiceOf(page)).toBe('zh')
 
-  await page.goto('/privacy')
-  await expect.poll(() => choiceOf(page)).toBe('en')
-  // Same layout, client navigation: the footer link to /terms.
-  await page
-    .locator('footer')
-    .getByRole('link', { name: 'Terms of Service' })
-    .click()
-  await expect(page).toHaveURL(/\/terms$/)
-  await page.goto('/zh')
-  await expect.poll(() => choiceOf(page)).toBe('zh')
-  await page.locator('footer').getByRole('link', { name: '隐私政策' }).click()
-  await expect(page).toHaveURL(/\/zh\/privacy$/)
-  await expect.poll(() => choiceOf(page)).toBe('zh')
 })
+
+// Same layout, client navigation: seed the opposite choice after mount, so
+// only a visit recorded by the navigation itself can overwrite it, and mark
+// the document to prove no full page load happened.
+for (const [start, linkName, destination, language, opposite] of [
+  ['/privacy', 'Terms of Service', /\/terms$/, 'en', 'zh'],
+  ['/zh', '隐私政策', /\/zh\/privacy$/, 'zh', 'en'],
+] as const) {
+  test(`a client navigation from ${start} overwrites the choice with the new visit`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.goto(start)
+    await waitForHydration(page)
+    await expect.poll(() => choiceOf(page)).toBe(language)
+    await page.evaluate(() => {
+      ;(window as unknown as { __kept: boolean }).__kept = true
+    })
+    await page
+      .context()
+      .addCookies([{ name: CHOICE, value: opposite, url: baseURL! }])
+    expect(await choiceOf(page)).toBe(opposite)
+    await page.locator('footer').getByRole('link', { name: linkName }).click()
+    await expect(page).toHaveURL(destination)
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __kept?: boolean }).__kept
+      )
+    ).toBe(true)
+    await expect.poll(() => choiceOf(page)).toBe(language)
+  })
+}
+
+test('Help, outside the localised layouts, leaves a mismatching choice alone and shows no bar', async ({
+  browser,
+  baseURL,
+}) => {
+  const { context, page } = await freshPage(browser, 'zh-CN')
+  await context.addCookies([{ name: CHOICE, value: 'zh', url: baseURL! }])
+  await page.goto('/help')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await waitForHydration(page)
+  await expect(page.locator(BAR)).toHaveCount(0)
+  expect(await choiceOf(page)).toBe('zh')
+  await context.close()
+})
+
+// React attaches its fibre keys to DOM nodes once hydration has reached them.
+async function waitForHydration(page: Page) {
+  await page.waitForFunction(() =>
+    Array.from(document.body.querySelectorAll('*')).some((el) =>
+      Object.keys(el).some((k) => k.startsWith('__reactFiber$'))
+    )
+  )
+}
 
 // The language bar: each case uses a fresh context, so the once-only marker
 // in browser storage starts empty.
@@ -122,39 +164,62 @@ async function freshPage(
   return { context, page: await context.newPage() }
 }
 
-test('the bar is absent from the server HTML', async ({ page }) => {
-  const response = await page.request.get('/privacy', {
-    headers: { 'accept-language': 'zh-CN' },
-  })
-  // The prompt texts travel in the page payload as props; the bar itself
-  // (its markup) is not rendered on the server.
-  expect(await response.text()).not.toContain('data-testid="ui-language-bar"')
+// Every localised URL, with the first preference that mismatches it, and the
+// URL the bar must lead to.
+const BAR_CASES = LOCALISED_URLS.map((url) => {
+  const zh = url.startsWith('/zh')
+  return {
+    url,
+    locale: zh ? 'en-US' : 'zh-CN',
+    text: zh ? BAR_EN : BAR_ZH,
+    destination: zh ? url.replace(/^\/zh/, '') || '/' : `/zh${url === '/' ? '' : url}`,
+    destLang: zh ? 'en' : 'zh',
+  }
 })
 
-for (const [url, locale, text, destination, destLang] of [
-  ['/privacy', 'zh-CN', BAR_ZH, '/zh/privacy', 'zh'],
-  ['/', 'zh-CN', BAR_ZH, '/zh', 'zh'],
-  ['/zh/terms', 'en-US', BAR_EN, '/terms', 'en'],
-  ['/zh', 'en-US', BAR_EN, '/', 'en'],
-] as const) {
-  test(`${url} with first preference ${locale} offers ${destination}; following it records ${destLang}`, async ({
+for (const c of BAR_CASES) {
+  test(`${c.url} with first preference ${c.locale}: markup absent from the server HTML, offers ${c.destination}, follow records ${c.destLang}, a mismatching revisit stays quiet`, async ({
     browser,
+    baseURL,
   }) => {
-    const { context, page } = await freshPage(browser, locale)
-    await page.goto(url)
-    const link = page.getByRole('link', { name: text })
+    const { context, page } = await freshPage(browser, c.locale)
+    // The prompt texts travel in the page payload as props; the bar's own
+    // markup is not rendered on the server.
+    const served = await context.request.get(c.url, {
+      headers: { 'accept-language': c.locale },
+    })
+    expect(served.ok()).toBe(true)
+    expect(await served.text()).not.toContain('data-testid="ui-language-bar"')
+
+    // An existing choice cookie does not change the first appearance.
+    await context.addCookies([
+      { name: CHOICE, value: c.destLang, url: baseURL! },
+    ])
+    await page.goto(c.url)
+    const link = page.getByRole('link', { name: c.text })
     await expect(link).toBeVisible()
     await expect(link).toHaveAttribute(
       'lang',
-      destLang === 'zh' ? 'zh-Hans' : 'en'
+      c.destLang === 'zh' ? 'zh-Hans' : 'en'
     )
     await link.click()
-    await expect.poll(() => new URL(page.url()).pathname).toBe(destination)
-    await expect.poll(() => choiceOf(page)).toBe(destLang)
-    // Suppressed on the destination and after a reload.
+    await expect.poll(() => new URL(page.url()).pathname).toBe(c.destination)
+    await expect.poll(() => choiceOf(page)).toBe(c.destLang)
+    await expect(page.locator('html')).toHaveAttribute(
+      'lang',
+      c.destLang === 'zh' ? 'zh' : 'en'
+    )
+
+    // Once only: reload the destination, then revisit a page whose language
+    // still mismatches the preference. Neither shows the bar.
     await page.reload()
-    await expect(page.locator('html')).toHaveAttribute('lang', destLang)
-    await page.waitForTimeout(500)
+    await waitForHydration(page)
+    await expect(page.locator(BAR)).toHaveCount(0)
+    await page.goto(c.url)
+    await waitForHydration(page)
+    await expect(page.locator(BAR)).toHaveCount(0)
+    await page.reload()
+    await waitForHydration(page)
     await expect(page.locator(BAR)).toHaveCount(0)
     await context.close()
   })
@@ -171,8 +236,8 @@ test('a matching first preference gets no bar, even with a later one that would 
   })
   const page = await context.newPage()
   await page.goto('/privacy')
-  await expect(page.locator('footer')).toBeVisible()
-  await page.waitForTimeout(500)
+  await waitForHydration(page)
+  await expect.poll(() => choiceOf(page)).toBe('en')
   await expect(page.locator(BAR)).toHaveCount(0)
   await context.close()
 })
@@ -187,9 +252,14 @@ test('closing hides the bar at once, keeps the choice, and suppresses later visi
   await page.getByRole('button', { name: 'Close' }).click()
   await expect(page.locator(BAR)).toHaveCount(0)
   expect(await choiceOf(page)).toBe('en')
-  await page.goto('/zh/terms')
-  await expect(page.locator('footer')).toBeVisible()
-  await page.waitForTimeout(500)
+  // /terms is English: the preference (zh-CN) still mismatches, so only the
+  // once-only marker keeps the bar away.
+  await page.goto('/terms')
+  await waitForHydration(page)
+  await expect.poll(() => choiceOf(page)).toBe('en')
+  await expect(page.locator(BAR)).toHaveCount(0)
+  await page.reload()
+  await waitForHydration(page)
   await expect(page.locator(BAR)).toHaveCount(0)
   await context.close()
 })
@@ -209,25 +279,42 @@ test('ignoring the first bar hides it after client navigation and on later pages
   await expect(page.locator(BAR)).toHaveCount(0)
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-  await page.waitForTimeout(500)
+  await waitForHydration(page)
   await expect(page.locator(BAR)).toHaveCount(0)
   await context.close()
 })
 
-test('the bar is a fixed overlay: the landing hero does not move when it goes', async ({
-  browser,
-}) => {
-  const { context, page } = await freshPage(browser, 'zh-CN')
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/')
-  const heading = page.getByRole('heading', { level: 1 })
-  await expect(page.getByRole('link', { name: BAR_ZH })).toBeVisible()
-  const withBar = await heading.boundingBox()
-  await page.getByRole('button', { name: 'Close' }).click()
-  await expect(page.locator(BAR)).toHaveCount(0)
-  expect(await heading.boundingBox()).toEqual(withBar)
-  await context.close()
-})
+// Hold the script chunks so the server-rendered page is styled and laid out
+// before hydration, measure the heading, release hydration, and compare once
+// the bar has appeared.
+for (const [url, locale, text] of [
+  ['/', 'zh-CN', BAR_ZH],
+  ['/zh', 'en-US', BAR_EN],
+] as const) {
+  test(`the bar is a fixed overlay: the ${url} hero does not move when it appears`, async ({
+    browser,
+  }) => {
+    const { context, page } = await freshPage(browser, locale)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    let release!: () => void
+    const released = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/_next/static/chunks/**', async (route) => {
+      await released
+      await route.continue()
+    })
+    await page.goto(url, { waitUntil: 'commit' })
+    const heading = page.getByRole('heading', { level: 1 })
+    await expect(heading).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    await expect(page.locator(BAR)).toHaveCount(0)
+    const before = await heading.boundingBox()
+    expect(before).not.toBeNull()
+    release()
+    await expect(page.getByRole('link', { name: text })).toBeVisible()
+    expect(await heading.boundingBox()).toEqual(before)
+    await context.close()
+  })
+}
 
 test('the header switch takes /privacy to /zh/privacy and back, recording the choice', async ({
   page,

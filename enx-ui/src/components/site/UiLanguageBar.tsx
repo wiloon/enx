@@ -54,6 +54,19 @@ export default function UiLanguageBar({
     document.cookie = uiLanguageChoiceCookie(page)
   }, [page, pathname])
 
+  // Back/forward cache restore keeps this component mounted with its old
+  // pathname, so neither effect reruns: record the page again (an intervening
+  // page may have changed the cookie) and drop a prompt already seen.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      document.cookie = uiLanguageChoiceCookie(page)
+      setOffer(null)
+    }
+    window.addEventListener('pageshow', onPageShow)
+    return () => window.removeEventListener('pageshow', onPageShow)
+  }, [page])
+
   // First appearance: the pathname the first prompt belongs to stays in the
   // ref, so a later navigation hides it without running the rule again.
   useEffect(() => {
@@ -83,12 +96,12 @@ export default function UiLanguageBar({
       role="region"
       aria-label={prompts[offer]}
       data-testid="ui-language-bar"
-      className="fixed inset-x-3 bottom-3 z-50 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm text-card-foreground shadow-lg"
+      className="fixed inset-x-3 top-16 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm text-card-foreground shadow-lg"
     >
       <Link
         href={next.href}
         lang={LANG_ATTR[offer]}
-        className="font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="font-medium text-brand underline-offset-4 hover:underline active:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         {prompts[offer]}
       </Link>
@@ -96,7 +109,7 @@ export default function UiLanguageBar({
         type="button"
         aria-label={closeLabel}
         onClick={() => setOffer(null)}
-        className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:scale-[0.97] active:bg-accent/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <X aria-hidden className="h-4 w-4" />
       </button>

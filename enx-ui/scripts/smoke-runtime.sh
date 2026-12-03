@@ -119,6 +119,11 @@ echo "✅ smoke: GET / -> 200, runtime key and extension id served"
 # URLs (English and Chinese landing, pricing, legal and data-source pages)
 # must serve the same runtime values from the one image, with absolute,
 # reciprocal canonical and hreflang URLs on the runtime site origin.
+# Next.js emits the site root without a trailing slash; accept both forms of
+# the root and keep exact matches for every other path.
+url_re() {
+  if [ "$1" = "/" ]; then printf '%s/?' "$SITE_URL"; else printf '%s%s' "$SITE_URL" "$1"; fi
+}
 check_localised() {
   local path="$1" lang_en="$2" lang_zh="$3" code
   code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}${path}" || true)"
@@ -127,11 +132,11 @@ check_localised() {
     || fail "${path}: HTML does not carry the runtime ENX_EXTENSION_ID"
   grep -q "$PK" "$BODY" \
     || fail "${path}: HTML does not carry the runtime CLERK_PUBLISHABLE_KEY"
-  grep -Eq "<link[^>]*rel=\"canonical\"[^>]*href=\"${SITE_URL}${path}\"" "$BODY" \
+  grep -Eq "<link[^>]*rel=\"canonical\"[^>]*href=\"$(url_re "$path")\"" "$BODY" \
     || fail "${path}: canonical is not ${SITE_URL}${path}"
-  grep -Eq "<link[^>]*hrefLang=\"en\"[^>]*href=\"${SITE_URL}${lang_en}\"" "$BODY" \
+  grep -Eq "<link[^>]*hrefLang=\"en\"[^>]*href=\"$(url_re "$lang_en")\"" "$BODY" \
     || fail "${path}: hreflang en is not ${SITE_URL}${lang_en}"
-  grep -Eq "<link[^>]*hrefLang=\"zh\"[^>]*href=\"${SITE_URL}${lang_zh}\"" "$BODY" \
+  grep -Eq "<link[^>]*hrefLang=\"zh\"[^>]*href=\"$(url_re "$lang_zh")\"" "$BODY" \
     || fail "${path}: hreflang zh is not ${SITE_URL}${lang_zh}"
 }
 check_localised / / /zh
