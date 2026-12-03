@@ -132,7 +132,8 @@ describe('onboardingSteps (ADR-047 Decision 2)', () => {
     }
     expect(onboardingSteps(state, 'signed-out').current).toBe('sign-in')
     expect(
-      onboardingSteps({ ...state, learningEnabled: false }, 'signed-out').current
+      onboardingSteps({ ...state, learningEnabled: false }, 'signed-out')
+        .current
     ).toBe('enable')
   })
 

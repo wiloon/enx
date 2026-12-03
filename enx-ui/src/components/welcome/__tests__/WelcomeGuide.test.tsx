@@ -206,7 +206,7 @@ it('names the trial amount and length on the sign-in step when terms are known',
     ttlDays: 30,
   })
 
-  await screen.findByRole('link', { name: 'Create free account' })
+  await screen.findByText('Catglish extension installed')
   const signIn = step('Create your free account')
   expect(
     within(signIn).getByText('100 free AI credits included, valid for 30 days.')
@@ -220,11 +220,10 @@ it('hides the credits line on the sign-in step when the trial is off', async () 
   installExtension({ isOnToolbar: true })
   renderGuide(false, newClient(), { status: 'off' })
 
-  await screen.findByRole('link', { name: 'Create free account' })
+  await screen.findByText('Catglish extension installed')
   const signIn = step('Create your free account')
   expect(within(signIn).queryByText(/free AI credits included/i)).toBeNull()
-  expect(
-    within(signIn).getByText(ACCOUNT_COPY)).toBeInTheDocument()
+  expect(within(signIn).getByText(ACCOUNT_COPY)).toBeInTheDocument()
 })
 
 it('shows signed-out visitors the sample article with the extension and the walkthrough without it', async () => {
@@ -1601,7 +1600,10 @@ describe('try a lookup before creating an account (ADR-095)', () => {
     )
     expect(
       within(accountRow()).getByRole('link', { name: 'Sign in' })
-    ).toHaveAttribute('href', '/sign-in?redirect_url=%2Fwelcome%3Fsrc%3Dinstall')
+    ).toHaveAttribute(
+      'href',
+      '/sign-in?redirect_url=%2Fwelcome%3Fsrc%3Dinstall'
+    )
   })
 
   it('finishes a signed-in new user with saved try progress, zero lookups and no marks, writing once', async () => {

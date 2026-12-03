@@ -98,12 +98,13 @@ export default function WelcomeGuide({
   const learningMark = useLearningModeMark()
   const lookedUpMark = useLookedUpMark()
   const [latched, setLatched] = useState(false)
+  const [spent, setSpent] = useState(false)
   const savedTried = useSyncExternalStore(
     subscribeToPinSkip,
     readTried,
     serverPinSkipped
   )
-  const tried = latched || savedTried
+  const tried = (latched || savedTried) && !spent
   const learningEnabled = learningMark || tried
   const [skippedThisVisit, setPinSkipped] = useState(false)
   const savedPinSkipped = useSyncExternalStore(
@@ -178,9 +179,9 @@ export default function WelcomeGuide({
   // A visitor who has turned learning on and looked a word up keeps both try
   // items for this tab, even if learning mode goes off again.
   const sawBothMarks = signedIn === false && learningMark && lookedUpMark
+  if (sawBothMarks && !latched) setLatched(true)
   useEffect(() => {
     if (!sawBothMarks) return
-    setLatched(true)
     try {
       sessionStorage.setItem(TRIED_KEY, 'true')
     } catch {
@@ -245,9 +246,9 @@ export default function WelcomeGuide({
   // account history already identifies a returning user.
   const clearTried =
     recordCompleted.isSuccess || landing === 'done' || landing === 'app'
+  if (clearTried && !spent) setSpent(true)
   useEffect(() => {
     if (!clearTried) return
-    setLatched(false)
     try {
       sessionStorage.removeItem(TRIED_KEY)
     } catch {
