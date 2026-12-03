@@ -35,7 +35,8 @@ export function usePlanPresentation() {
   const format = useFormatter()
   const language = useLocale()
 
-  const price = (usd: number) => format.number(usd, usdFormatOptions(language, usd))
+  const price = (usd: number) =>
+    format.number(usd, usdFormatOptions(language, usd))
 
   const subscriptionPlans: SubscriptionCardCopy[] = SUBSCRIPTION_PLANS.map(
     (option) => ({

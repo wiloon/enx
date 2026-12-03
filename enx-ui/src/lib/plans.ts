@@ -120,7 +120,12 @@ export const TOPUP_TIERS: TopupOption[] = [
 export function usdFormatOptions(
   language: string,
   amount: number
-): Intl.NumberFormatOptions {
+): {
+  style: 'currency'
+  currency: 'USD'
+  minimumFractionDigits: number
+  maximumFractionDigits: number
+} {
   const whole = language === 'en' && Number.isInteger(amount)
   return {
     style: 'currency',

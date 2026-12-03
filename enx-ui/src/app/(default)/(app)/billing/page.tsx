@@ -278,26 +278,28 @@ export default function BillingPage() {
             {plans.rules.topupCredits}
           </p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {plans.topupTiers.map(({ option, name, priceLabel, creditsLabel }) => (
-              <PriceCard
-                key={option.tier}
-                name={name}
-                priceLabel={priceLabel}
-                creditsLabel={creditsLabel}
-                action={
-                  <Button
-                    className="w-full"
-                    variant="outline"
-                    onClick={() => handleTopup(option.tier)}
-                    disabled={redirecting !== null}
-                  >
-                    {redirecting === `topup-${option.tier}`
-                      ? 'Redirecting...'
-                      : 'Buy'}
-                  </Button>
-                }
-              />
-            ))}
+            {plans.topupTiers.map(
+              ({ option, name, priceLabel, creditsLabel }) => (
+                <PriceCard
+                  key={option.tier}
+                  name={name}
+                  priceLabel={priceLabel}
+                  creditsLabel={creditsLabel}
+                  action={
+                    <Button
+                      className="w-full"
+                      variant="outline"
+                      onClick={() => handleTopup(option.tier)}
+                      disabled={redirecting !== null}
+                    >
+                      {redirecting === `topup-${option.tier}`
+                        ? 'Redirecting...'
+                        : 'Buy'}
+                    </Button>
+                  }
+                />
+              )
+            )}
           </div>
         </section>
       )}

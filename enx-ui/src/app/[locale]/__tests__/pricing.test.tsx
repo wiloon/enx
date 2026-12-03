@@ -166,7 +166,9 @@ describe('/pricing in English', () => {
 
     const c = within(card('Free'))
     expect(
-      c.getByText('Underlines the words you have looked up, on any English page')
+      c.getByText(
+        'Underlines the words you have looked up, on any English page'
+      )
     ).toBeInTheDocument()
     expect(
       c.getByText(
@@ -269,9 +271,7 @@ describe('/pricing in English', () => {
       const c = within(card(name))
       expect(c.getByText('Everything in Free')).toBeInTheDocument()
       expect(
-        c.getByText(
-          'AI translation of sentences and in-context word meanings'
-        )
+        c.getByText('AI translation of sentences and in-context word meanings')
       ).toBeInTheDocument()
       expect(c.queryByText(/lookups? a day/i)).toBeNull()
     }
@@ -297,10 +297,9 @@ describe('/pricing in English', () => {
     await renderPricing('en')
 
     const note = screen.getByText(/Prices in US dollars/)
-    expect(within(note).getByRole('link', { name: 'Refund Policy' })).toHaveAttribute(
-      'href',
-      '/refund'
-    )
+    expect(
+      within(note).getByRole('link', { name: 'Refund Policy' })
+    ).toHaveAttribute('href', '/refund')
     expect(
       within(note).getByRole('link', { name: 'Terms of Service' })
     ).toHaveAttribute('href', '/terms')
