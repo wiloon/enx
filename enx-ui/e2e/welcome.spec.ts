@@ -674,7 +674,11 @@ test('shows the checking state until the extension answers, and updates after in
       installed = (event as CustomEvent<boolean>).detail
     })
     const realSetTimeout = window.setTimeout.bind(window)
-    window.setTimeout = ((fn: TimerHandler, delay?: number, ...rest: unknown[]) =>
+    window.setTimeout = ((
+      fn: TimerHandler,
+      delay?: number,
+      ...rest: unknown[]
+    ) =>
       realSetTimeout(
         fn,
         installed === undefined && delay === 2000 ? 600_000 : delay,
