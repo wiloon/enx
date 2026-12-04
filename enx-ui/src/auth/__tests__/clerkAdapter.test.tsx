@@ -48,13 +48,25 @@ jest.mock('@clerk/nextjs', () => ({
       {children}
     </div>
   ),
-  SignIn: ({ forceRedirectUrl }: { forceRedirectUrl?: string }) => (
+  SignIn: ({
+    forceRedirectUrl,
+    appearance,
+  }: {
+    forceRedirectUrl?: string
+    appearance?: unknown
+  }) => (
     <div
       data-testid="clerk-sign-in"
       data-force-redirect={forceRedirectUrl ?? ''}
+      data-appearance={JSON.stringify(appearance ?? null)}
     />
   ),
-  SignUp: () => <div data-testid="clerk-sign-up" />,
+  SignUp: ({ appearance }: { appearance?: unknown }) => (
+    <div
+      data-testid="clerk-sign-up"
+      data-appearance={JSON.stringify(appearance ?? null)}
+    />
+  ),
   RedirectToSignIn: () => <div data-testid="clerk-redirect" />,
 }))
 
@@ -239,6 +251,31 @@ describe('Clerk adapter pieces', () => {
       '/extension/connected'
     )
     expect(screen.getByTestId('clerk-sign-up')).toBeInTheDocument()
+  })
+
+  it('themes both forms, OAuth labels and fields included, with Catglish tokens', () => {
+    const { SignInBody, SignUpBody } = clerkAdapter
+    render(
+      <>
+        <SignInBody />
+        <SignUpBody />
+      </>
+    )
+    for (const id of ['clerk-sign-in', 'clerk-sign-up']) {
+      const appearance = JSON.parse(
+        screen.getByTestId(id).getAttribute('data-appearance')!
+      )
+      expect(appearance.variables.colorPrimary).toBe('var(--brand)')
+      expect(appearance.variables.colorInputForeground).toBe(
+        'var(--foreground)'
+      )
+      expect(appearance.elements.socialButtonsBlockButtonText.color).toBe(
+        'var(--foreground)'
+      )
+      expect(appearance.elements.formFieldInput.backgroundColor).toBe(
+        'var(--background)'
+      )
+    }
   })
 })
 

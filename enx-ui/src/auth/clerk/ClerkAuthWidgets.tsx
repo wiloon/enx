@@ -11,6 +11,22 @@ const appearance = {
     colorForeground: 'var(--card-foreground)',
     colorMutedForeground: 'var(--muted-foreground)',
     colorBorder: 'var(--border)',
+    colorNeutral: 'var(--foreground)',
+    colorInput: 'var(--background)',
+    colorInputForeground: 'var(--foreground)',
+  },
+  // The OAuth buttons and the fields derive their text and fill from colours
+  // Clerk computes itself, which stay light-theme in the dark theme.
+  elements: {
+    socialButtonsBlockButton: {
+      color: 'var(--foreground)',
+      backgroundColor: 'var(--card)',
+    },
+    socialButtonsBlockButtonText: { color: 'var(--foreground)' },
+    formFieldInput: {
+      color: 'var(--foreground)',
+      backgroundColor: 'var(--background)',
+    },
   },
 }
 
