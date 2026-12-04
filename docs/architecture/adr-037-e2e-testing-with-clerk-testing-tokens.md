@@ -19,7 +19,7 @@
 
 现有的 `enx-api/clerktest` 包（本地 JWKS + 自签 JWT）只服务 Go 单测，扩展这一侧没有对应物：扩展的 token 来自真实的 clerk-js，不是我们能在测试里替换的一个 HTTP 头。
 
-Clerk 官方给 E2E 的方案是 `@clerk/testing`：`clerkSetup()` 用 `CLERK_SECRET_KEY` 换一个 Testing Token（绕过 dev 实例的 bot 检测）；`clerk.signIn({ page, emailAddress })` 用 Backend API 给指定用户签发 sign-in token 并走 ticket 策略登录，跳过邮箱验证码和 MFA。自 2025-08 起 Testing Token 也支持生产实例（[changelog](https://clerk.com/changelog/2025-08-19-production-testing-tokens)、[生产测试指南](https://clerk.com/docs/guides/development/testing/test-against-production)），但要求部署后的生产域名和生产 secret key，官方推荐用 sign-in token 而非在生产开 test mode。ENX 的 E2E 仍只用 development 实例（Decision 4、Consequences），这是本项目的选择，不是 Clerk 的能力限制。
+Clerk 官方给 E2E 的方案是 `@clerk/testing`：`clerkSetup()` 用 `CLERK_SECRET_KEY` 换一个 Testing Token（绕过 dev 实例的 bot 检测）；`clerk.signIn({ page, emailAddress })` 用 Backend API 给指定用户签发 sign-in token 并走 ticket 策略登录，跳过第一因素验证（如邮箱验证码）；用户若启用了 MFA 或有待完成的 session task，仍需完成（[生产测试指南](https://clerk.com/docs/guides/development/testing/test-against-production)）。自 2025-08 起 Testing Token 也支持生产实例（[changelog](https://clerk.com/changelog/2025-08-19-production-testing-tokens)、[生产测试指南](https://clerk.com/docs/guides/development/testing/test-against-production)），但要求部署后的生产域名和生产 secret key，官方推荐用 sign-in token 而非在生产开 test mode。ENX 的 E2E 仍只用 development 实例（Decision 4、Consequences），这是本项目的选择，不是 Clerk 的能力限制。
 
 ## Options Considered
 
