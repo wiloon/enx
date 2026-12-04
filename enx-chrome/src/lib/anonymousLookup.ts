@@ -4,6 +4,7 @@
 
 import type { createStore } from 'jotai'
 import { entryToWordData } from '@/lib/dictionaryEntries'
+import { LOOKUP_FAILED_MESSAGE } from '@/lib/extensionContext'
 import { showSignedOut } from '@/lib/signedOut'
 import {
   anonymousNoticeAtom,
@@ -125,6 +126,32 @@ export const showAnonymousLookup = (
       store.set(currentWordAtom, null)
       store.set(errorAtom, result.error)
   }
+}
+
+export interface AnonymousClickDeps {
+  store: Store
+  // The one getAnonymousEntry request of this click.
+  get: (word: string) => Promise<unknown>
+  // False once the popup was closed or replaced.
+  isCurrent: () => boolean
+  // A successful lookup: the welcome page reads this on enx-ui only.
+  onFound: () => void
+}
+
+// One click in anonymous mode (ADR-095 Decisions 3 and 9): one request, shown
+// only in the popup that asked, never cached, counted or sent to the panel.
+export async function runAnonymousClick(
+  word: string,
+  deps: AnonymousClickDeps
+): Promise<void> {
+  const response = (await deps.get(word.trim())) as AnonymousLookup | undefined
+  if (!deps.isCurrent()) return
+  const result: AnonymousLookup =
+    response && 'outcome' in response
+      ? response
+      : { outcome: 'failed', error: LOOKUP_FAILED_MESSAGE }
+  showAnonymousLookup(deps.store, result)
+  if (result.outcome === 'found') deps.onFound()
 }
 
 // The open popup, in place of its contents, when an account-owned trigger
