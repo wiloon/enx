@@ -10,6 +10,7 @@ import Comparison from '@/components/site/Comparison'
 import InstallCTA from '@/components/site/InstallCTA'
 import SiteFooter from '@/components/site/SiteFooter'
 import { SITE } from '@/lib/site'
+import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
 import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
 
 // Marketing landing page (ADR-013): / (English) and /zh (Chinese), ADR-096
@@ -29,7 +30,7 @@ export async function generateMetadata({
   return {
     title: t('title', { siteName: SITE.name }),
     description: t('description', { siteName: SITE.name }),
-    alternates: localisedAlternates('/', locale),
+    alternates: localisedAlternates('/', locale, serverUiDefaultLanguage()),
   }
 }
 

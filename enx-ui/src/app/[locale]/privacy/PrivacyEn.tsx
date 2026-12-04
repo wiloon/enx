@@ -1,5 +1,11 @@
 import type { Metadata } from 'next'
-import { LegalPage, List, Section, Term } from '@/components/site/LegalPage'
+import {
+  LegalPage,
+  List,
+  Section,
+  Term,
+  legalHref,
+} from '@/components/site/LegalPage'
 import { AI_PROVIDER, LEGAL, SUBPROCESSORS } from '@/lib/legal'
 import { SITE } from '@/lib/site'
 
@@ -402,7 +408,7 @@ export default function PrivacyPolicyPage() {
           customer reference, your subscription status, and the last four digits
           for display. Refunds are covered by our{' '}
           <a
-            href="/refund"
+            href={legalHref('/refund', 'en')}
             className="underline underline-offset-4 hover:text-foreground"
           >
             Refund Policy
@@ -518,7 +524,7 @@ export default function PrivacyPolicyPage() {
         <p>
           Word definitions come from third-party dictionaries. The{' '}
           <a
-            href="/data-sources"
+            href={legalHref('/data-sources', 'en')}
             className="underline underline-offset-4 hover:text-foreground"
           >
             Data sources

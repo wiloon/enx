@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next'
 import { HELP_GUIDES } from '@/lib/help'
+import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
 import {
   LOCALISED_PATHS,
   UI_LANGUAGES,
@@ -13,6 +14,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const origin = new URL(process.env.SITE_URL || 'https://enx.wiloon.lab')
     .origin
   const absolute = (path: string) => new URL(path, origin).toString()
+  const defaultLanguage = serverUiDefaultLanguage()
   return [
     ...['/help', ...HELP_GUIDES.map((guide) => guide.href)].map((path) => ({
       url: absolute(path),
@@ -28,7 +30,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
       const languages = Object.fromEntries(
         UI_LANGUAGES.map((language) => [
           language,
-          absolute(hrefInUiLanguage(path, language)),
+          absolute(hrefInUiLanguage(path, language, defaultLanguage)),
         ])
       )
       return UI_LANGUAGES.map((language) => ({

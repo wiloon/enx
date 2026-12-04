@@ -1,4 +1,5 @@
 import { useLocale, useTranslations } from 'next-intl'
+import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
 import { hrefInUiLanguage } from '@/lib/uiLanguage'
 import BrandMark from './BrandMark'
@@ -35,7 +36,11 @@ export default function SiteHeader() {
           {SITE_NAV.map((item) => (
             <a
               key={item.href}
-              href={hrefInUiLanguage(item.href, language)}
+              href={hrefInUiLanguage(
+                item.href,
+                language,
+                currentUiDefaultLanguage()
+              )}
               className={quietLink}
             >
               {nav(item.key)}
