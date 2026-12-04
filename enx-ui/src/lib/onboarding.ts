@@ -103,8 +103,8 @@ export type OnboardingView =
   | 'check'
 
 const VIEW_STEPS: Record<OnboardingView, ReadonlySet<OnboardingStepId>> = {
-  full: new Set(['install', 'pin', 'sign-in', 'enable', 'look-up']),
-  'signed-out': new Set(['install', 'pin', 'sign-in', 'enable', 'look-up']),
+  full: new Set(['install', 'pin', 'enable', 'look-up', 'sign-in']),
+  'signed-out': new Set(['install', 'pin', 'enable', 'look-up', 'sign-in']),
   home: new Set(['install', 'enable', 'look-up']),
   check: new Set(['install', 'pin', 'sign-in']),
 }
@@ -115,9 +115,10 @@ export function onboardingSteps(
 ): OnboardingProgress {
   const entries: [OnboardingStepId, OnboardingStepStatus][] = [
     ['pin', stepStatus(state.isOnToolbar, state.pinSkipped)],
-    ['sign-in', stepStatus(state.signedIn)],
     ['enable', stepStatus(state.learningEnabled)],
     ['look-up', stepStatus(state.hasLookedUp)],
+    // Last: a visitor tries a lookup before creating an account (ADR-095).
+    ['sign-in', stepStatus(state.signedIn)],
   ]
   // Welcome keeps the completed install; Home only shows it when missing.
   if (view !== 'home' || !state.installed)
@@ -193,7 +194,9 @@ export function welcomePanel(input: {
   if (signedIn === true && landing === 'loading') return 'none'
   if (input.installed === undefined) return 'pending'
   if (!input.installed) return 'install-walkthrough'
-  return signedIn === true ? 'sample-article' : 'word-lookup-illustration'
+  // Confirmed visitors get the real article too (ADR-095); only a direct visit
+  // whose sign-in is still unresolved keeps the illustration.
+  return signedIn === undefined ? 'word-lookup-illustration' : 'sample-article'
 }
 
 // Decision 1a: a returning user (finished or skipped onboarding before, or

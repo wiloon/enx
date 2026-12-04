@@ -64,9 +64,9 @@ describe('onboardingSteps (ADR-047 Decision 2)', () => {
     expect(progress.steps.map((s) => s.id)).toEqual([
       'install',
       'pin',
-      'sign-in',
       'enable',
       'look-up',
+      'sign-in',
     ])
     expect(progress.current).toBe('install')
     expect(progress.complete).toBe(false)
@@ -97,13 +97,13 @@ describe('onboardingSteps (ADR-047 Decision 2)', () => {
   )
 
   it.each(['full', 'signed-out'] as const)(
-    'advances to sign-in when Pin is done or skipped in %s',
+    'advances to turning Catglish on when Pin is done or skipped in %s',
     (view) => {
       for (const pinState of [{ isOnToolbar: true }, { pinSkipped: true }]) {
         expect(
           onboardingSteps({ ...fresh, installed: true, ...pinState }, view)
             .current
-        ).toBe('sign-in')
+        ).toBe('enable')
       }
     }
   )
@@ -119,7 +119,22 @@ describe('onboardingSteps (ADR-047 Decision 2)', () => {
     })
     expect(
       onboardingSteps({ ...fresh, installed: true, isOnToolbar: true }).current
-    ).toBe('sign-in')
+    ).toBe('enable')
+  })
+
+  it('makes the account step current once install, pin and both try items are done', () => {
+    const state = {
+      ...fresh,
+      installed: true,
+      isOnToolbar: true,
+      learningEnabled: true,
+      hasLookedUp: true,
+    }
+    expect(onboardingSteps(state, 'signed-out').current).toBe('sign-in')
+    expect(
+      onboardingSteps({ ...state, learningEnabled: false }, 'signed-out')
+        .current
+    ).toBe('enable')
   })
 
   it('moves past a skipped pin step without ticking it', () => {
@@ -177,7 +192,7 @@ describe('onboardingSteps (ADR-047 Decision 2)', () => {
       learningEnabled: true,
     })
     expect(progress.complete).toBe(false)
-    expect(progress.current).toBe('sign-in')
+    expect(progress.current).toBe('look-up')
   })
 })
 
@@ -188,13 +203,13 @@ describe('the steps each screen shows', () => {
     expect(ids(onboardingSteps(fresh, 'signed-out').steps)).toEqual([
       'install',
       'pin',
-      'sign-in',
       'enable',
       'look-up',
+      'sign-in',
     ])
     expect(
       ids(onboardingSteps({ ...fresh, installed: true }, 'signed-out').steps)
-    ).toEqual(['install', 'pin', 'sign-in', 'enable', 'look-up'])
+    ).toEqual(['install', 'pin', 'enable', 'look-up', 'sign-in'])
   })
 
   it('leaves sign-in and pinning off the Home checklist (Decision 6)', () => {
@@ -310,10 +325,13 @@ describe('welcomePanel (#1101)', () => {
     expect(welcomePanel({ ...base, landing: 'done' })).toBe('sample-article')
   })
 
-  it('shows the word-lookup illustration to a visitor with the extension', () => {
+  it('shows the sample article to a confirmed visitor with the extension', () => {
     expect(welcomePanel({ ...base, signedIn: false, landing: 'sign-in' })).toBe(
-      'word-lookup-illustration'
+      'sample-article'
     )
+  })
+
+  it('shows the word-lookup illustration while sign-in is unresolved on a direct visit', () => {
     expect(
       welcomePanel({ ...base, signedIn: undefined, landing: 'loading' })
     ).toBe('word-lookup-illustration')
