@@ -22,6 +22,23 @@ jest.mock('@floating-ui/dom', () => {
   }
 })
 
+// Every React root the content script creates, with its real unmount()
+// wrapped so the test counts actual calls and the root still unmounts.
+const createdRoots: { container: Node; unmount: jest.Mock }[] = []
+jest.mock('react-dom/client', () => {
+  const actual = jest.requireActual('react-dom/client')
+  return {
+    ...actual,
+    createRoot: (container: Element, ...rest: unknown[]) => {
+      const root = actual.createRoot(container, ...rest)
+      const unmount = jest.fn(root.unmount.bind(root))
+      root.unmount = unmount
+      createdRoots.push({ container, unmount })
+      return root
+    },
+  }
+})
+
 type Callback = (response: unknown) => void
 
 const FOX = {
@@ -63,6 +80,16 @@ const paragraph = () => document.querySelector('article p')!
 const overlays = () =>
   Array.from(document.querySelectorAll<Overlay>('#enx-anchored-overlay'))
 
+// The root mounted in the shadow tree of `overlay`.
+const rootOf = (overlay: HTMLElement) => {
+  const owned = createdRoots.filter(({ container }) => {
+    const host = (container.getRootNode() as ShadowRoot).host
+    return host !== undefined && (host === overlay || overlay.contains(host))
+  })
+  expect(owned).toHaveLength(1)
+  return owned[0]
+}
+
 const clickWord = async (word: string) => {
   const text = paragraph().firstChild!
   const offset = text.textContent!.indexOf(word) + 1
@@ -102,6 +129,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   stopPositioning.length = 0
+  createdRoots.length = 0
   jest.spyOn(console, 'log').mockImplementation(() => {})
   jest.spyOn(console, 'debug').mockImplementation(() => {})
   ;(chrome.runtime as { id?: string }).id = 'abcdefghijklmnopqrstuvwxyzabcdef'
@@ -258,11 +286,6 @@ describe('replacing an anchored popover', () => {
       cancelled.push(id)
       realClear(id)
     })
-    const unmounts = () =>
-      (console.debug as jest.Mock).mock.calls.filter(
-        c => c[0] === '[enx] root unmounted'
-      ).length
-
     const send = await loadContentScript()
     await send({ action: 'enxRun' })
 
@@ -270,14 +293,17 @@ describe('replacing an anchored popover', () => {
     const [a] = overlays()
     expect(a).toBeDefined()
     expect(held).toHaveLength(1)
-    expect(unmounts()).toBe(0)
+    const aRoot = rootOf(a)
+    expect(aRoot.unmount).not.toHaveBeenCalled()
     clickAdds.length = 0
 
     await clickWord('lazy')
     const [b] = overlays()
     expect(b).not.toBe(a)
     // A's root unmounted exactly once, A's pending timer cancelled.
-    expect(unmounts()).toBe(1)
+    const bRoot = rootOf(b)
+    expect(aRoot.unmount).toHaveBeenCalledTimes(1)
+    expect(bRoot.unmount).not.toHaveBeenCalled()
     expect(cancelled).toContain(held[0].id)
 
     // A's delayed close leaves B's root and overlay intact.
@@ -285,6 +311,7 @@ describe('replacing an anchored popover', () => {
       Object.assign(new Event('toggle'), { newState: 'closed' })
     )
     expect(overlays()).toEqual([b])
-    expect(unmounts()).toBe(1)
+    expect(aRoot.unmount).toHaveBeenCalledTimes(1)
+    expect(bRoot.unmount).not.toHaveBeenCalled()
   })
 })
