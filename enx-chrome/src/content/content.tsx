@@ -891,12 +891,13 @@ const setupOverlayEventHandlers = (
   // via the §4.3 spike). This does NOT fire when an overlay is torn down by
   // the controller's direct .remove() (e.g. switching to a new word while
   // this one is still open) -- the controller's teardown covers that path.
-  overlay.addEventListener('toggle', (e: Event) => {
+  const handleToggle = (e: Event) => {
     const toggleEvent = e as ToggleEvent
     if (toggleEvent.newState === 'closed') {
       overlayController.closed(overlay)
     }
-  })
+  }
+  overlay.addEventListener('toggle', handleToggle)
 
   // ESC key handler
   const handleKeydown = (e: KeyboardEvent) => {
@@ -933,6 +934,7 @@ const setupOverlayEventHandlers = (
 
   return () => {
     window.clearTimeout(armClickOutside)
+    overlay.removeEventListener('toggle', handleToggle)
     document.removeEventListener('keydown', handleKeydown)
     document.removeEventListener('click', handleClickOutside)
   }
