@@ -6,6 +6,13 @@ jest.mock('@/components/site/UiLanguageSwitch', () => ({
   default: () => <div data-testid="ui-language-switch" />,
 }))
 
+jest.mock('@/components/site/ServerLanguageSync', () => ({
+  __esModule: true,
+  default: ({ language }: { language: string }) => (
+    <div data-testid="sync" data-language={language} />
+  ),
+}))
+
 jest.mock('@/components/site/UiLanguageBar', () => ({
   __esModule: true,
   default: (props: {
@@ -72,6 +79,10 @@ describe('AuthPageFrame', () => {
       render(await AuthPageFrame({ children: <div /> }))
       const bar = screen.getByTestId('ui-language-bar')
       expect(bar).toHaveAttribute('data-rendered', locale)
+      expect(screen.getByTestId('sync')).toHaveAttribute(
+        'data-language',
+        locale
+      )
       expect(bar).toHaveAttribute('data-en', 'View this page in English')
       expect(bar).toHaveAttribute('data-zh', '查看中文版')
       expect(bar).toHaveAttribute(

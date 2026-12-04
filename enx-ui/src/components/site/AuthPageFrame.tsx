@@ -1,5 +1,6 @@
 import { getLocale, getTranslations } from 'next-intl/server'
 import UiLanguageBar from '@/components/site/UiLanguageBar'
+import ServerLanguageSync from '@/components/site/ServerLanguageSync'
 import UiLanguageSwitch from '@/components/site/UiLanguageSwitch'
 import type { UiLanguage } from '@/lib/uiLanguage'
 
@@ -23,6 +24,7 @@ export default async function AuthPageFrame({
   })
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-4 p-8">
+      <ServerLanguageSync language={locale} />
       <div className="flex w-full max-w-md justify-end">
         <UiLanguageSwitch
           variant="bar"

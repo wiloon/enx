@@ -128,6 +128,8 @@ test.describe('sign-in and sign-up follow the UI language choice', () => {
     page,
   }) => {
     await page.goto('/zh/privacy')
+    // The visit is recorded after hydration (UiLanguageBar).
+    await expect.poll(() => choiceOf(page)).toBe('zh')
     await page
       .getByRole('banner')
       .locator('a[href="/app"]')
@@ -158,7 +160,7 @@ test.describe('sign-in and sign-up follow the UI language choice', () => {
     const url = new URL(page.url())
     expect(url.pathname).toBe('/sign-in')
     expect(url.search).toContain('redirect_url=%2Freader')
-    await page.getByRole('button', { name: 'English' }).click()
+    await page.getByRole('button', { name: 'English', exact: true }).click()
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
   })
 })
