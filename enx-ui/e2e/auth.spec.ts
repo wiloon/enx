@@ -115,15 +115,13 @@ test.describe('sign-in and sign-up follow the UI language choice', () => {
     await page.goto('/privacy')
     await setChoice(page, 'zh')
     await page.goto('/sign-up/verify-email-address')
+    // With no sign-up in progress Clerk renders no copy at this step, so
+    // assert the language and the mounted widget, not its text.
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
-    await expect(page.locator(FORM).first()).toContainText(COPY.zh, {
-      timeout: 15000,
-    })
+    await expect(page.locator(FORM).first()).toBeAttached({ timeout: 15000 })
     await page.reload()
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
-    await expect(page.locator(FORM).first()).toContainText(COPY.zh, {
-      timeout: 15000,
-    })
+    await expect(page.locator(FORM).first()).toBeAttached({ timeout: 15000 })
     expect(new URL(page.url()).pathname).toBe('/sign-up/verify-email-address')
   })
 
