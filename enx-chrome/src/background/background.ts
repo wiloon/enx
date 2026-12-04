@@ -37,11 +37,11 @@ import {
 } from '@/lib/apiRequestFailure'
 import {
   classifyStatus,
-  decideApiRequestRetry,
   GATEWAY_RETRY_DELAYS_MS,
   IDEMPOTENT_RETRY_DELAYS_MS,
-  type ApiRequestEvent,
 } from '@/lib/apiRequestRetry'
+import { createRetryWaiter } from '@/lib/apiRequestWaiter'
+import { decideSessionOutcome } from '@/lib/apiSessionOutcome'
 import { createAccountSession, type Invalidation } from '@/lib/accountSession'
 import { createReadingPositionWriter } from '@/lib/readingPositionWriter'
 import { createCoalescedSync } from '@/lib/coalescedSync'
@@ -601,26 +601,12 @@ export const makeApiRequest = async (
     return requestIsCurrent()
   }
   let forceRefresh = false
-  let retriesSpent = 0
-  // Waits and reports true while the policy allows another replay.
-  const waitToRetry = async (
-    event: ApiRequestEvent,
-    reason: string
-  ): Promise<boolean> => {
-    const decision = decideApiRequestRetry(
-      { retry, gatewayRetry },
-      retriesSpent,
-      event
-    )
-    if (decision === 'stop') return false
-    retriesSpent++
-    swlog(
-      `${reason} from ${endpoint}, retry ${retriesSpent} in ${decision.waitMs}ms`,
-      'warn'
-    )
-    await sleep(decision.waitMs)
-    return true
-  }
+  const waitToRetry = createRetryWaiter({
+    policy: { retry, gatewayRetry },
+    endpoint,
+    sleep,
+    log: swlog,
+  })
 
   try {
     for (let attempt = 1; ; attempt++) {
@@ -643,10 +629,13 @@ export const makeApiRequest = async (
         synced: attempt === 1 ? synced : undefined,
       })
       const token = session.token
-      const outcome = token
-        ? null
-        : outcomeWithoutToken(session.recheck ?? session.sync)
-      if (outcome) {
+      const withoutToken = outcomeWithoutToken(session.recheck ?? session.sync)
+      const outcome = decideSessionOutcome(
+        token
+          ? { phase: 'before-send', token: true }
+          : { phase: 'before-send', token: false, withoutToken }
+      )
+      if (outcome !== 'send') {
         swlog(
           `no session token for ${options.method ?? 'GET'} ${endpoint}: ` +
             `${session.failedMints} failed getToken() attempts` +
@@ -654,7 +643,7 @@ export const makeApiRequest = async (
               ? ` (last error: ${session.lastMintError})`
               : '') +
             `, sync=${session.sync}, recheck=${session.recheck ?? 'none'}, ` +
-            `forceRefresh=${forceRefresh} -> ${outcome}`,
+            `forceRefresh=${forceRefresh} -> ${withoutToken}`,
           'warn'
         )
       }
@@ -694,7 +683,12 @@ export const makeApiRequest = async (
       )
 
       if (!response.ok) {
-        if (response.status === 401) {
+        const sessionOutcome = decideSessionOutcome({
+          phase: 'after-response',
+          status: response.status,
+          forcedReplayBegan: forceRefresh,
+        })
+        if (sessionOutcome !== 'continue') {
           // Body tells stale-token ("token expired") from a config/signature
           // problem ("invalid token"); log it plus how long the worker has
           // been up (a real logout can 401 with a token too, but not right
@@ -708,7 +702,7 @@ export const makeApiRequest = async (
             'warn'
           )
 
-          if (!forceRefresh) {
+          if (sessionOutcome === 'replayWithFreshToken') {
             swlog('retrying once with a force-refreshed Clerk token', 'warn')
             forceRefresh = true
             continue
