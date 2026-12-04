@@ -1,4 +1,4 @@
-import { zhCN } from '@clerk/localizations'
+import { enUS, zhCN } from '@clerk/localizations'
 import { ClerkProvider } from '@clerk/nextjs'
 import { clerkMiddleware } from '@clerk/nextjs/server'
 import type { ComponentProps } from 'react'
@@ -34,10 +34,10 @@ function handle(
   return handler(req, event)
 }
 
-// English is Clerk's own default; Chinese uses Clerk's Simplified Chinese pack.
+// English is passed explicitly: dropping the prop on a language switch leaves the previous pack in place. Chinese uses Clerk's Simplified Chinese pack.
 type Localization = ComponentProps<typeof ClerkProvider>['localization']
 const CLERK_LOCALIZATION: Record<UiLanguage, Localization> = {
-  en: undefined,
+  en: enUS,
   zh: zhCN,
 }
 

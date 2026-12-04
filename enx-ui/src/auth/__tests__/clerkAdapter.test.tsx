@@ -1,5 +1,5 @@
 import { render, renderHook, screen } from '@testing-library/react'
-import { zhCN } from '@clerk/localizations'
+import { enUS, zhCN } from '@clerk/localizations'
 import { useAuth } from '@/hooks/useAuth'
 import HeaderAuthLinks from '@/components/site/HeaderAuthLinks'
 import PricingCta from '@/components/site/PricingCta'
@@ -234,7 +234,7 @@ describe('Clerk adapter pieces', () => {
     )
     expect(screen.getByTestId('clerk-provider')).toHaveAttribute(
       'data-localization',
-      ''
+      enUS.locale
     )
   })
 
@@ -254,7 +254,7 @@ describe('Clerk adapter pieces', () => {
   })
 
   it.each([
-    ['en', ''],
+    ['en', enUS.locale],
     ['zh', 'zh-CN'],
   ] as const)(
     'keeps the extension hand-off redirect under the %s provider',
