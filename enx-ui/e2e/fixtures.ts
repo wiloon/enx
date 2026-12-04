@@ -76,9 +76,7 @@ async function applyState(
   page: Page,
   state: StorageStateSnapshot
 ): Promise<void> {
-  await context.addCookies(
-    state.cookies as Parameters<BrowserContext['addCookies']>[0]
-  )
+  await context.addCookies(state.cookies)
   const origin = new URL(page.url()).origin
   const entries = state.origins.find((o) => o.origin === origin)?.localStorage
   if (entries?.length) {
@@ -163,10 +161,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
           `Fallback sign-in finished but window.Clerk.user is missing (pid ${process.pid})`
         )
       }
-      writeStateAtomically(
-        file,
-        (await context.storageState()) as StorageStateSnapshot
-      )
+      writeStateAtomically(file, await context.storageState())
     }
     await provide()
   },

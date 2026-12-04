@@ -4,6 +4,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import type { BrowserContext } from '@playwright/test'
 
 /** Tag that opts a test or describe into the `chromium-signed-in` project. */
 export const SIGNED_IN_TAG = '@signed-in'
@@ -44,13 +45,9 @@ export function authStatePath(): string {
   )
 }
 
-export type StorageStateSnapshot = {
-  cookies: Array<Record<string, unknown>>
-  origins: Array<{
-    origin: string
-    localStorage: Array<{ name: string; value: string }>
-  }>
-}
+export type StorageStateSnapshot = Awaited<
+  ReturnType<BrowserContext['storageState']>
+>
 
 /** The snapshot's raw text, or null when the file is missing or unreadable. */
 export function readStateText(file: string): string | null {
