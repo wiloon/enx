@@ -13,6 +13,87 @@ export function isUiLanguage(value: unknown): value is UiLanguage {
   return (UI_LANGUAGES as readonly unknown[]).includes(value)
 }
 
+export type UiLanguageConfig = {
+  // The UI languages this deployment offers (UI_LANGUAGES), in UI_LANGUAGES
+  // order. Both unless the rollout switch narrows it (ADR-108).
+  offered: readonly UiLanguage[]
+  defaultLanguage: UiLanguage
+}
+
+// Resolves UI_LANGUAGES and UI_DEFAULT_LANGUAGE (ADR-108) from plain values;
+// throws an Error naming the offending setting. Also run by the production
+// launcher (scripts/launch.mjs, via Node's type stripping): keep this file free
+// of imports and of syntax that needs a transform.
+export function resolveUiLanguageConfig({
+  languages,
+  defaultLanguage,
+}: {
+  languages: string | undefined
+  defaultLanguage: string | undefined
+}): UiLanguageConfig {
+  if (languages === undefined) {
+    return {
+      offered: UI_LANGUAGES,
+      defaultLanguage: isUiLanguage(defaultLanguage) ? defaultLanguage : 'en',
+    }
+  }
+  const entries = languages.split(',').map((entry) => entry.trim())
+  if (entries.some((entry) => entry === '')) {
+    throw new Error(
+      `UI_LANGUAGES=${JSON.stringify(languages)} has an empty entry; use a comma-separated list such as "en" or "en,zh"`
+    )
+  }
+  const unknown = entries.filter((entry) => !isUiLanguage(entry))
+  if (unknown.length > 0) {
+    throw new Error(
+      `UI_LANGUAGES has unknown language code(s) ${unknown.map((u) => JSON.stringify(u)).join(', ')}; known codes: ${UI_LANGUAGES.join(', ')}`
+    )
+  }
+  const offered = UI_LANGUAGES.filter((language) => entries.includes(language))
+  if (!offered.includes(UNPREFIXED_UI_LANGUAGE)) {
+    throw new Error(
+      `UI_LANGUAGES=${JSON.stringify(languages)} must include "${UNPREFIXED_UI_LANGUAGE}": untranslated pages render in English`
+    )
+  }
+  const chosenDefault = defaultLanguage === undefined ? 'en' : defaultLanguage
+  if (!isUiLanguage(chosenDefault) || !offered.includes(chosenDefault)) {
+    throw new Error(
+      `UI_DEFAULT_LANGUAGE=${JSON.stringify(defaultLanguage)} must be one of the languages UI_LANGUAGES offers (${offered.join(', ')})`
+    )
+  }
+  return { offered, defaultLanguage: chosenDefault }
+}
+
+// The offered languages as injected into the browser (runtimeEnv.ts); a
+// missing value means both.
+export function parseOfferedUiLanguages(
+  injected: string | undefined
+): readonly UiLanguage[] {
+  const offered = (injected ?? '').split(',').filter(isUiLanguage)
+  return offered.length > 0 ? offered : UI_LANGUAGES
+}
+
+// The language switch, the language bar and the other-language links exist
+// only when there is another language to go to.
+export function offersLanguageChoice(offered: readonly UiLanguage[]): boolean {
+  return offered.length > 1
+}
+
+// Where a request for a language this deployment does not offer goes: the same
+// page in the unprefixed language, the query string kept. null when the path
+// needs no redirect.
+export function redirectToOfferedLanguage(
+  pathname: string,
+  search: string,
+  offered: readonly UiLanguage[]
+): string | null {
+  const match = /^\/(en|zh)(\/.*)?$/.exec(pathname)
+  if (!match || offered.includes(match[1] as UiLanguage)) return null
+  const path = localisedPathOf(pathname)
+  if (path === null) return null
+  return `${path}${search}`
+}
+
 // Public pages localised in the URL: English unprefixed, Chinese under /zh.
 // Each lives under app/[locale]/; add a path here when its page moves there.
 export const LOCALISED_PATHS: readonly string[] = [
@@ -87,14 +168,19 @@ export function uiLanguageOutsideLocale({
   localisedByChoice,
   choice,
   deploymentDefault,
+  offered = UI_LANGUAGES,
 }: {
   localisedByChoice: boolean
   choice: string | undefined
   deploymentDefault: string | undefined
+  // A choice or default outside the offered languages is ignored (ADR-108).
+  offered?: readonly UiLanguage[]
 }): UiLanguage {
   if (!localisedByChoice) return 'en'
-  if (isUiLanguage(choice)) return choice
-  return isUiLanguage(deploymentDefault) ? deploymentDefault : 'en'
+  if (isUiLanguage(choice) && offered.includes(choice)) return choice
+  return isUiLanguage(deploymentDefault) && offered.includes(deploymentDefault)
+    ? deploymentDefault
+    : 'en'
 }
 
 // Written by the language switch and by every localised page visit
@@ -110,13 +196,16 @@ export function uiLanguageChoiceCookie(language: UiLanguage): string {
 // versions for hreflang.
 export function localisedAlternates(
   path: string,
-  language: UiLanguage
-): { canonical: string; languages: Record<UiLanguage, string> } {
+  language: UiLanguage,
+  offered: readonly UiLanguage[] = UI_LANGUAGES
+): { canonical: string; languages: Partial<Record<UiLanguage, string>> } {
   return {
     canonical: localisedHref(path, language),
-    languages: {
-      en: localisedHref(path, 'en'),
-      zh: localisedHref(path, 'zh'),
-    },
+    languages: Object.fromEntries(
+      offered.map((offeredLanguage) => [
+        offeredLanguage,
+        localisedHref(path, offeredLanguage),
+      ])
+    ),
   }
 }

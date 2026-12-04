@@ -4,6 +4,7 @@ import { createTranslator } from 'next-intl'
 import { loadFreeDailyLookupLimit } from '@/lib/freeDailyLookupLimit'
 import { SITE } from '@/lib/site'
 import { loadTrialTerms } from '@/lib/trialTerms'
+import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
 import PricingView from './PricingView'
 
@@ -27,7 +28,11 @@ export async function generateMetadata({
   return {
     title: t('title', { siteName: SITE.name }),
     description: t('description', { siteName: SITE.name }),
-    alternates: localisedAlternates('/pricing', locale),
+    alternates: localisedAlternates(
+      '/pricing',
+      locale,
+      serverUiLanguageConfig().offered
+    ),
   }
 }
 

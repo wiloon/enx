@@ -3,9 +3,10 @@
 import { Languages } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import { usePathname, useRouter } from 'next/navigation'
+import { offeredUiLanguages } from '@/lib/runtimeEnv'
 import {
-  UI_LANGUAGES,
   isLocalisedByChoice,
+  offersLanguageChoice,
   uiLanguageChoiceCookie,
   uiLanguageSwitch,
   type UiLanguage,
@@ -50,9 +51,13 @@ export default function UiLanguageSwitch({
     else if (isLocalisedByChoice(pathname)) router.refresh()
   }
 
+  // English-only rollout (ADR-108): nothing to switch to.
+  const offered = offeredUiLanguages()
+  if (!offersLanguageChoice(offered)) return null
+
   if (variant === 'bar') {
     // Two languages: the bar offers the other one.
-    const other = UI_LANGUAGES.find((l) => l !== current) ?? 'en'
+    const other = offered.find((l) => l !== current) ?? 'en'
     return (
       <button
         type="button"
@@ -72,7 +77,7 @@ export default function UiLanguageSwitch({
         {t('label')}
       </p>
       <div className="flex gap-1 px-1 pt-1">
-        {UI_LANGUAGES.map((language) => {
+        {offered.map((language) => {
           const isCurrent = language === current
           return (
             <button

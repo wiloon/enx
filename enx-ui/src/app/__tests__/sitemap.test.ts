@@ -67,6 +67,43 @@ it('lists a page that is not localised once, without a language prefix', () => {
   expect(urls.filter((url) => url.includes('/zh/help'))).toEqual([])
 })
 
+describe('with UI_LANGUAGES=en', () => {
+  beforeEach(() => {
+    process.env.UI_LANGUAGES = 'en'
+  })
+  afterEach(() => {
+    delete process.env.UI_LANGUAGES
+  })
+
+  it('lists English URLs and English alternates only', () => {
+    const entries = sitemap()
+    expect(entries.filter((entry) => entry.url.includes('/zh'))).toEqual([])
+    expect(JSON.stringify(entries)).not.toMatch(/\/zh|"zh"/)
+    expect(entries).toContainEqual({
+      url: 'https://enx.wiloon.lab/pricing',
+      changeFrequency: 'monthly',
+      priority: 0.8,
+      alternates: { languages: { en: 'https://enx.wiloon.lab/pricing' } },
+    })
+    expect(entries).toContainEqual(
+      expect.objectContaining({ url: 'https://enx.wiloon.lab/' })
+    )
+  })
+
+  it('lists both languages with reciprocal alternates for en,zh', () => {
+    process.env.UI_LANGUAGES = 'en,zh'
+    const languages = {
+      en: 'https://enx.wiloon.lab/terms',
+      zh: 'https://enx.wiloon.lab/zh/terms',
+    }
+    for (const url of Object.values(languages)) {
+      expect(sitemap()).toContainEqual(
+        expect.objectContaining({ url, alternates: { languages } })
+      )
+    }
+  })
+})
+
 describe('with a trailing slash in SITE_URL', () => {
   const original = process.env.SITE_URL
   beforeEach(() => {

@@ -61,46 +61,68 @@ if [ -n "${SMOKE_IMAGE:-}" ]; then
     CLI="$(command -v docker || command -v podman || true)"
     [ -n "$CLI" ] || { echo "❌ smoke: SMOKE_IMAGE set but neither docker nor podman found" >&2; exit 1; }
   fi
-  echo "▶ smoke: image ${SMOKE_IMAGE} (runtime env only)"
-  CID="$("$CLI" run -d -p "127.0.0.1:${PORT}:3000" \
-    -e CLERK_PUBLISHABLE_KEY="$PK" -e CLERK_SECRET_KEY="$SK" \
-    -e API_BASE_URL="$API_BASE_URL" -e SITE_URL="$SITE_URL" \
-    -e ENX_EXTENSION_ID="$EXT_ID" \
-    "$SMOKE_IMAGE")"
 else
   cd "$(dirname "$0")/.."
-  # The same launcher the image runs (ADR-036): it validates AUTH_PROVIDER, then
-  # loads server.js from the working directory.
+  # The same launcher the image runs (ADR-036, ADR-108): it validates
+  # AUTH_PROVIDER and the UI language settings, then loads server.js from the
+  # working directory.
   LAUNCHER="$PWD/scripts/launch.mjs"
   [ -f .next/standalone/server.js ] || { echo "❌ smoke: .next/standalone/server.js missing -- run 'pnpm build' first" >&2; exit 1; }
-  echo "▶ smoke: .next/standalone (runtime env only, scrubbed environment)"
-  # `env -i` + a cwd without any .env file: nothing but the variables below.
-  # HOSTNAME is left unset on purpose: pinning it to 127.0.0.1 makes Next's
-  # internal same-origin proxy fail (500 / connection refused) -- a quirk of
-  # this harness, not of the app.
-  (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
-    NODE_ENV=production PORT="$PORT" \
-    CLERK_PUBLISHABLE_KEY="$PK" CLERK_SECRET_KEY="$SK" \
-    API_BASE_URL="$API_BASE_URL" SITE_URL="$SITE_URL" \
-    ENX_EXTENSION_ID="$EXT_ID" ENX_VERSION="${SMOKE_VERSION:-}" \
-    node "$LAUNCHER") >"$LOG" 2>&1 &
-  PID=$!
 fi
+
+# Starts the server under test with the runtime variables below plus the extra
+# NAME=VALUE settings given as arguments (empty values included).
+start_server() {
+  if [ -n "${SMOKE_IMAGE:-}" ]; then
+    local extra=() kv
+    for kv in "$@"; do extra+=(-e "$kv"); done
+    echo "▶ smoke: image ${SMOKE_IMAGE} (runtime env only) $*"
+    CID="$("$CLI" run -d -p "127.0.0.1:${PORT}:3000" \
+      -e CLERK_PUBLISHABLE_KEY="$PK" -e CLERK_SECRET_KEY="$SK" \
+      -e API_BASE_URL="$API_BASE_URL" -e SITE_URL="$SITE_URL" \
+      -e ENX_EXTENSION_ID="$EXT_ID" \
+      ${extra[@]+"${extra[@]}"} \
+      "$SMOKE_IMAGE")"
+  else
+    echo "▶ smoke: .next/standalone (runtime env only, scrubbed environment) $*"
+    # `env -i` + a cwd without any .env file: nothing but the variables below.
+    # HOSTNAME is left unset on purpose: pinning it to 127.0.0.1 makes Next's
+    # internal same-origin proxy fail (500 / connection refused) -- a quirk of
+    # this harness, not of the app.
+    (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
+      NODE_ENV=production PORT="$PORT" \
+      CLERK_PUBLISHABLE_KEY="$PK" CLERK_SECRET_KEY="$SK" \
+      API_BASE_URL="$API_BASE_URL" SITE_URL="$SITE_URL" \
+      ENX_EXTENSION_ID="$EXT_ID" ENX_VERSION="${SMOKE_VERSION:-}" \
+      "$@" \
+      node "$LAUNCHER") >"$LOG" 2>&1 &
+    PID=$!
+  fi
+}
+
+stop_server() {
+  if [ -n "$PID" ]; then kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; PID=""; fi
+  if [ -n "$CID" ]; then "$CLI" rm -f "$CID" >/dev/null 2>&1 || true; CID=""; fi
+}
 
 # Wait for the first successful response. A 5xx is kept polling only until the
 # deadline: a server that is up but broken must fail, not hang.
-code="000"
-deadline=$((SECONDS + TIMEOUT))
-while [ "$SECONDS" -lt "$deadline" ]; do
-  if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
-    fail "server exited before answering"
-  fi
-  code="$(curl -s -o "$BODY" -w '%{http_code}' -m 10 "$URL" || true)"
-  [ "$code" = "200" ] && break
-  sleep 1
-done
+wait_for_server() {
+  code="000"
+  local deadline=$((SECONDS + TIMEOUT))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
+      fail "server exited before answering"
+    fi
+    code="$(curl -s -o "$BODY" -w '%{http_code}' -m 10 "$URL" || true)"
+    [ "$code" = "200" ] && break
+    sleep 1
+  done
+  [ "$code" = "200" ] || fail "GET / returned HTTP ${code} after ${TIMEOUT}s (want 200)"
+}
 
-[ "$code" = "200" ] || fail "GET / returned HTTP ${code} after ${TIMEOUT}s (want 200)"
+start_server
+wait_for_server
 
 # The extension id proves the runtime-env script serves the container's values;
 # the key proves ClerkProvider (and, by 200, the proxy) used the runtime key.
@@ -172,56 +194,147 @@ relayed \
 
 echo "✅ smoke: /api/* relayed to the runtime API_BASE_URL"
 
-# ADR-036: an unsupported AUTH_PROVIDER must stop the same artifact at start-up,
-# with a diagnostic naming the variable, before any HTTP request. The server
-# above ran with the variable unset (Clerk). Stop it first: the port is free.
-if [ -n "$PID" ]; then kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; PID=""; fi
-if [ -n "$CID" ]; then "$CLI" rm -f "$CID" >/dev/null 2>&1 || true; CID=""; fi
+# ADR-108: the same artifact with UI_LANGUAGES=en offers English only. Stop the
+# unset run first: the port is free.
+stop_server
+start_server UI_LANGUAGES=en
+wait_for_server
 
+# The Location of a request, without the origin: the host the server sees is
+# the harness's business, the path and query are the app's.
+location_of() {
+  curl -s -o /dev/null -D - -m 30 "http://127.0.0.1:${PORT}$1" \
+    | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }' \
+    | sed -E 's|^https?://[^/]+||'
+}
+status_of() {
+  curl -s -o /dev/null -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}$1" || true
+}
+
+# Each localised Chinese URL goes to its English counterpart with a 307 and the
+# query string intact.
+QUERY='?plan=pro&ref=smoke'
+for pair in "/zh:/" "/zh/pricing:/pricing" "/zh/privacy:/privacy" \
+  "/zh/terms:/terms" "/zh/refund:/refund" "/zh/data-sources:/data-sources"; do
+  from="${pair%%:*}"
+  to="${pair#*:}"
+  got="$(status_of "${from}${QUERY}")"
+  [ "$got" = "307" ] || fail "UI_LANGUAGES=en: GET ${from}${QUERY} returned HTTP ${got} (want 307)"
+  loc="$(location_of "${from}${QUERY}")"
+  [ "$loc" = "${to}${QUERY}" ] \
+    || fail "UI_LANGUAGES=en: ${from}${QUERY} redirects to '${loc}' (want ${to}${QUERY})"
+done
+echo "✅ smoke: UI_LANGUAGES=en redirects the six Chinese URLs with 307, query kept"
+
+# The English pages publish an English canonical and hreflang, and no zh.
+check_english_only() {
+  local path="$1" code
+  code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}${path}" || true)"
+  [ "$code" = "200" ] || fail "UI_LANGUAGES=en: GET ${path} returned HTTP ${code} (want 200)"
+  grep -Eq "<link[^>]*rel=\"canonical\"[^>]*href=\"$(url_re "$path")\"" "$BODY" \
+    || fail "UI_LANGUAGES=en: ${path}: canonical is not ${SITE_URL}${path}"
+  grep -Eq "<link[^>]*hrefLang=\"en\"[^>]*href=\"$(url_re "$path")\"" "$BODY" \
+    || fail "UI_LANGUAGES=en: ${path}: hreflang en is not ${SITE_URL}${path}"
+  if grep -Eq 'hrefLang="zh"' "$BODY"; then
+    fail "UI_LANGUAGES=en: ${path}: still carries hreflang zh"
+  fi
+  if grep -Eq "<link[^>]*href=\"[^\"]*/zh[/\"]" "$BODY"; then
+    fail "UI_LANGUAGES=en: ${path}: still links a Chinese URL"
+  fi
+}
+for path in / /pricing /privacy /terms /refund /data-sources; do
+  check_english_only "$path"
+done
+echo "✅ smoke: UI_LANGUAGES=en serves English canonical and hreflang without zh"
+
+# /welcome with a Chinese choice cookie is English, whatever the cookie says.
+code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 \
+  -H 'Cookie: catglish_ui_language=zh' "http://127.0.0.1:${PORT}/welcome" || true)"
+[ "$code" = "200" ] || fail "UI_LANGUAGES=en: GET /welcome returned HTTP ${code} (want 200)"
+grep -q '<html lang="en"' "$BODY" \
+  || fail "UI_LANGUAGES=en: /welcome with the zh cookie is not <html lang=\"en\">"
+if grep -q '欢迎使用' "$BODY"; then
+  fail "UI_LANGUAGES=en: /welcome with the zh cookie rendered Chinese copy"
+fi
+grep -q '"ENX_UI_LANGUAGES":"en"' "$BODY" \
+  || fail "UI_LANGUAGES=en: /welcome HTML does not carry ENX_UI_LANGUAGES=en"
+echo "✅ smoke: UI_LANGUAGES=en serves /welcome in English despite the zh cookie"
+
+curl -s -m 30 -o "$BODY" "http://127.0.0.1:${PORT}/sitemap.xml" || true
+if grep -q '/zh' "$BODY"; then
+  fail "UI_LANGUAGES=en: sitemap.xml lists a Chinese URL"
+fi
+echo "✅ smoke: UI_LANGUAGES=en sitemap lists no Chinese URL"
+
+stop_server
+
+# ADR-036, ADR-108: an unsupported AUTH_PROVIDER, UI_LANGUAGES or
+# UI_DEFAULT_LANGUAGE must stop the same artifact at start-up, with a
+# diagnostic naming the variable, before any HTTP request.
 BAD_LOG="$(mktemp)"
 trap 'rm -f "$BAD_LOG"; cleanup' EXIT
-if [ -n "${SMOKE_IMAGE:-}" ]; then
-  BAD_CID="$("$CLI" run -d -e AUTH_PROVIDER=logto \
-    -e CLERK_PUBLISHABLE_KEY="$PK" -e CLERK_SECRET_KEY="$SK" \
-    -e API_BASE_URL="$API_BASE_URL" -e SITE_URL="$SITE_URL" \
-    "$SMOKE_IMAGE")"
-  bad_alive() { [ "$("$CLI" inspect -f '{{.State.Running}}' "$BAD_CID")" = "true" ]; }
-  bad_code() { "$CLI" inspect -f '{{.State.ExitCode}}' "$BAD_CID"; }
-  bad_logs() { "$CLI" logs "$BAD_CID" 2>&1; }
-else
-  (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
-    NODE_ENV=production PORT="$PORT" AUTH_PROVIDER=logto \
-    CLERK_PUBLISHABLE_KEY="$PK" CLERK_SECRET_KEY="$SK" \
-    API_BASE_URL="$API_BASE_URL" SITE_URL="$SITE_URL" \
-    node "$LAUNCHER") >"$BAD_LOG" 2>&1 &
-  BAD_PID=$!
-  bad_alive() { kill -0 "$BAD_PID" 2>/dev/null; }
-  bad_code() { wait "$BAD_PID" 2>/dev/null && echo 0 || echo $?; }
-  bad_logs() { cat "$BAD_LOG"; }
-fi
 
-bad_deadline=$((SECONDS + TIMEOUT))
-while bad_alive && [ "$SECONDS" -lt "$bad_deadline" ]; do
-  sleep 1
-done
-if bad_alive; then
-  [ -n "${BAD_PID:-}" ] && kill "$BAD_PID" 2>/dev/null || true
-  [ -n "${BAD_CID:-}" ] && "$CLI" rm -f "$BAD_CID" >/dev/null 2>&1 || true
-  echo "❌ smoke: AUTH_PROVIDER=logto still running after ${TIMEOUT}s (want a start-up failure)" >&2
-  exit 1
-fi
-bad_exit="$(bad_code)"
-bad_out="$(bad_logs)"
-[ -n "${BAD_CID:-}" ] && "$CLI" rm -f "$BAD_CID" >/dev/null 2>&1 || true
-if [ "$bad_exit" = "0" ]; then
-  echo "❌ smoke: AUTH_PROVIDER=logto exited 0 (want nonzero)" >&2
-  echo "$bad_out" >&2
-  exit 1
-fi
-if [[ "$bad_out" != *AUTH_PROVIDER* ]]; then
-  echo "❌ smoke: AUTH_PROVIDER=logto exited ${bad_exit} without a diagnostic naming AUTH_PROVIDER" >&2
-  echo "$bad_out" >&2
-  exit 1
-fi
+# expect_start_failure <variable named in the diagnostic> NAME=VALUE...
+expect_start_failure() {
+  local named="$1" label BAD_PID="" BAD_CID="" bad_exit bad_out
+  shift
+  label="$*"
+  if [ -n "${SMOKE_IMAGE:-}" ]; then
+    local extra=() kv
+    for kv in "$@"; do extra+=(-e "$kv"); done
+    BAD_CID="$("$CLI" run -d "${extra[@]}" \
+      -e CLERK_PUBLISHABLE_KEY="$PK" -e CLERK_SECRET_KEY="$SK" \
+      -e API_BASE_URL="$API_BASE_URL" -e SITE_URL="$SITE_URL" \
+      "$SMOKE_IMAGE")"
+  else
+    (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
+      NODE_ENV=production PORT="$PORT" "$@" \
+      CLERK_PUBLISHABLE_KEY="$PK" CLERK_SECRET_KEY="$SK" \
+      API_BASE_URL="$API_BASE_URL" SITE_URL="$SITE_URL" \
+      node "$LAUNCHER") >"$BAD_LOG" 2>&1 &
+    BAD_PID=$!
+  fi
+  bad_alive() {
+    if [ -n "$BAD_CID" ]; then
+      [ "$("$CLI" inspect -f '{{.State.Running}}' "$BAD_CID")" = "true" ]
+    else
+      kill -0 "$BAD_PID" 2>/dev/null
+    fi
+  }
+  local bad_deadline=$((SECONDS + TIMEOUT))
+  while bad_alive && [ "$SECONDS" -lt "$bad_deadline" ]; do
+    sleep 1
+  done
+  if bad_alive; then
+    [ -n "$BAD_PID" ] && kill "$BAD_PID" 2>/dev/null || true
+    [ -n "$BAD_CID" ] && "$CLI" rm -f "$BAD_CID" >/dev/null 2>&1 || true
+    echo "❌ smoke: ${label} still running after ${TIMEOUT}s (want a start-up failure)" >&2
+    exit 1
+  fi
+  if [ -n "$BAD_CID" ]; then
+    bad_exit="$("$CLI" inspect -f '{{.State.ExitCode}}' "$BAD_CID")"
+    bad_out="$("$CLI" logs "$BAD_CID" 2>&1)"
+    "$CLI" rm -f "$BAD_CID" >/dev/null 2>&1 || true
+  else
+    bad_exit="$(wait "$BAD_PID" 2>/dev/null && echo 0 || echo $?)"
+    bad_out="$(cat "$BAD_LOG")"
+  fi
+  if [ "$bad_exit" = "0" ]; then
+    echo "❌ smoke: ${label} exited 0 (want nonzero)" >&2
+    echo "$bad_out" >&2
+    exit 1
+  fi
+  if [[ "$bad_out" != *"$named"* ]]; then
+    echo "❌ smoke: ${label} exited ${bad_exit} without a diagnostic naming ${named}" >&2
+    echo "$bad_out" >&2
+    exit 1
+  fi
+  echo "✅ smoke: ${label} exits ${bad_exit} at start-up with a diagnostic naming ${named}"
+}
 
-echo "✅ smoke: AUTH_PROVIDER=logto exits ${bad_exit} at start-up with a diagnostic"
+expect_start_failure AUTH_PROVIDER AUTH_PROVIDER=logto
+expect_start_failure UI_LANGUAGES UI_LANGUAGES=
+expect_start_failure UI_LANGUAGES UI_LANGUAGES=en,,zh
+expect_start_failure UI_LANGUAGES UI_LANGUAGES=fr
+expect_start_failure UI_LANGUAGES UI_LANGUAGES=zh
+expect_start_failure UI_DEFAULT_LANGUAGE UI_LANGUAGES=en UI_DEFAULT_LANGUAGE=zh

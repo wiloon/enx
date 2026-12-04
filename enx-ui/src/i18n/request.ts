@@ -1,6 +1,7 @@
 import { cookies, headers } from 'next/headers'
 import { locale as localeSegment } from 'next/root-params'
 import { getRequestConfig } from 'next-intl/server'
+import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import {
   PATHNAME_HEADER,
   UI_LANGUAGE_CHOICE_COOKIE,
@@ -29,9 +30,11 @@ export default getRequestConfig(async ({ locale: explicit }) => {
 async function uiLanguageOfPageOutsideLocale(): Promise<UiLanguage> {
   // proxy.ts forwards the pathname of every page outside [locale].
   const pathname = (await headers()).get(PATHNAME_HEADER) ?? ''
+  const config = serverUiLanguageConfig()
   return uiLanguageOutsideLocale({
     localisedByChoice: isLocalisedByChoice(pathname),
     choice: (await cookies()).get(UI_LANGUAGE_CHOICE_COOKIE)?.value,
-    deploymentDefault: process.env.UI_DEFAULT_LANGUAGE,
+    deploymentDefault: config.defaultLanguage,
+    offered: config.offered,
   })
 }

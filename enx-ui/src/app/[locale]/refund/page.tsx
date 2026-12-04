@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
 import RefundPolicyPage, { metadata as en } from './RefundEn'
 import RefundPolicyZhPage, { metadata as zh } from './RefundZh'
@@ -13,7 +14,11 @@ export async function generateMetadata({
   if (!isUiLanguage(locale)) notFound()
   return {
     ...(locale === 'zh' ? zh : en),
-    alternates: localisedAlternates('/refund', locale),
+    alternates: localisedAlternates(
+      '/refund',
+      locale,
+      serverUiLanguageConfig().offered
+    ),
   }
 }
 

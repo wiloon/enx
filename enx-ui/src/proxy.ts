@@ -7,7 +7,12 @@ import createMiddleware from 'next-intl/middleware'
 import { getAuthAdapter } from '@/auth'
 import { routing } from '@/i18n/routing'
 import { apiProxyUrl, isApiPath } from '@/lib/apiProxy'
-import { PATHNAME_HEADER, isLocalisedPath } from '@/lib/uiLanguage'
+import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
+import {
+  PATHNAME_HEADER,
+  isLocalisedPath,
+  redirectToOfferedLanguage,
+} from '@/lib/uiLanguage'
 
 // `/api/*` is relayed to the API named by API_BASE_URL, read on every request
 // (see lib/apiProxy.ts for why this cannot be next.config.ts `rewrites()`).
@@ -42,6 +47,16 @@ const handleI18nRouting = createMiddleware(routing)
 export default function proxy(req: NextRequest, event: NextFetchEvent) {
   const { pathname } = req.nextUrl
   if (isApiPath(pathname)) return relayToApi(req)
+  // UI_LANGUAGES=en (ADR-108): a Chinese URL goes, for now, to its English
+  // counterpart. Temporary, so 307 and never cached as moved.
+  const redirect = redirectToOfferedLanguage(
+    pathname,
+    req.nextUrl.search,
+    serverUiLanguageConfig().offered
+  )
+  if (redirect !== null) {
+    return NextResponse.redirect(new URL(redirect, req.nextUrl.origin), 307)
+  }
   if (isLocalisedPath(pathname)) {
     return getAuthAdapter().handle(req, event, handleI18nRouting)
   }

@@ -66,5 +66,7 @@ COPY --from=builder /app/public ./public
 # loads server.js from the working directory. Node strips the resolver's types.
 COPY --from=builder /app/scripts/launch.mjs ./scripts/launch.mjs
 COPY --from=builder /app/src/lib/authProvider.ts ./src/lib/authProvider.ts
+# Likewise for UI_LANGUAGES / UI_DEFAULT_LANGUAGE (ADR-108); the file has no imports.
+COPY --from=builder /app/src/lib/uiLanguage.ts ./src/lib/uiLanguage.ts
 EXPOSE 3000
 CMD ["node", "scripts/launch.mjs"]

@@ -3,6 +3,10 @@ import {
   hrefInUiLanguage,
   isLocalisedPath,
   localisedAlternates,
+  offersLanguageChoice,
+  parseOfferedUiLanguages,
+  redirectToOfferedLanguage,
+  resolveUiLanguageConfig,
   uiLanguageChoiceCookie,
   uiLanguageOutsideLocale,
   uiLanguageSwitch,
@@ -193,5 +197,118 @@ describe('localisedAlternates', () => {
       canonical: '/zh/terms',
       languages,
     })
+  })
+})
+
+describe('resolveUiLanguageConfig', () => {
+  const resolve = (languages: string | undefined, defaultLanguage?: string) =>
+    resolveUiLanguageConfig({ languages, defaultLanguage })
+
+  it('offers both languages when UI_LANGUAGES is unset', () => {
+    expect(resolve(undefined)).toEqual({
+      offered: ['en', 'zh'],
+      defaultLanguage: 'en',
+    })
+  })
+
+  it('keeps the existing default handling when UI_LANGUAGES is unset', () => {
+    expect(resolve(undefined, 'zh').defaultLanguage).toBe('zh')
+    expect(resolve(undefined, 'fr').defaultLanguage).toBe('en')
+    expect(resolve(undefined, '').defaultLanguage).toBe('en')
+  })
+
+  it.each(['en,zh', ' en , zh ', 'zh,en', 'en,en,zh'])(
+    'offers both languages for the list %j',
+    (value) => {
+      expect(resolve(value).offered).toEqual(['en', 'zh'])
+    }
+  )
+
+  it.each(['en', ' en '])('offers English only for %j', (value) => {
+    expect(resolve(value)).toEqual({ offered: ['en'], defaultLanguage: 'en' })
+  })
+
+  it('takes a default inside the offered list', () => {
+    expect(resolve('en,zh', 'zh').defaultLanguage).toBe('zh')
+    expect(resolve('en', 'en').defaultLanguage).toBe('en')
+  })
+
+  it.each([
+    '',
+    ' ',
+    'en,',
+    ',en',
+    'en,,zh',
+    'fr',
+    'en,fr',
+    'EN',
+    'zh',
+    'zh,zh',
+  ])('rejects UI_LANGUAGES=%j and names the setting', (value) => {
+    expect(() => resolve(value)).toThrow(/UI_LANGUAGES/)
+  })
+
+  it.each([
+    ['en', 'zh'],
+    ['en', 'fr'],
+    ['en', ''],
+    ['en,zh', 'fr'],
+  ])('rejects UI_LANGUAGES=%j with the default %j', (languages, fallback) => {
+    expect(() => resolve(languages, fallback)).toThrow(/UI_DEFAULT_LANGUAGE/)
+  })
+})
+
+describe('offered languages in the browser', () => {
+  it('parses the injected list, treating a missing one as both', () => {
+    expect(parseOfferedUiLanguages('en')).toEqual(['en'])
+    expect(parseOfferedUiLanguages('en,zh')).toEqual(['en', 'zh'])
+    expect(parseOfferedUiLanguages('')).toEqual(['en', 'zh'])
+  })
+
+  it('offers a language choice only with more than one language', () => {
+    expect(offersLanguageChoice(['en'])).toBe(false)
+    expect(offersLanguageChoice(['en', 'zh'])).toBe(true)
+  })
+})
+
+describe('redirectToOfferedLanguage', () => {
+  it.each([
+    ['/zh', '', '/'],
+    ['/zh', '?a=1', '/?a=1'],
+    ['/zh/pricing', '?plan=pro&x=1', '/pricing?plan=pro&x=1'],
+    ['/zh/privacy', '', '/privacy'],
+    ['/zh/terms', '', '/terms'],
+    ['/zh/refund', '', '/refund'],
+    ['/zh/data-sources', '?q=1', '/data-sources?q=1'],
+  ])('sends %s%s to %s when English only', (pathname, search, expected) => {
+    expect(redirectToOfferedLanguage(pathname, search, ['en'])).toBe(expected)
+  })
+
+  it('leaves other paths and both-language setups alone', () => {
+    expect(redirectToOfferedLanguage('/pricing', '', ['en'])).toBeNull()
+    expect(redirectToOfferedLanguage('/welcome', '', ['en'])).toBeNull()
+    expect(
+      redirectToOfferedLanguage('/zh/pricing', '', ['en', 'zh'])
+    ).toBeNull()
+  })
+})
+
+describe('with English only offered', () => {
+  it('publishes only the English canonical and hreflang', () => {
+    expect(localisedAlternates('/terms', 'en', ['en'])).toEqual({
+      canonical: '/terms',
+      languages: { en: '/terms' },
+    })
+  })
+
+  it('resolves a page outside [locale] to English despite a zh choice', () => {
+    expect(
+      uiLanguageOutsideLocale({
+        localisedByChoice: true,
+        choice: 'zh',
+        deploymentDefault: 'en',
+        offered: ['en'],
+      })
+    ).toBe('en')
   })
 })

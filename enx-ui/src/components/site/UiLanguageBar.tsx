@@ -4,7 +4,12 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { X } from 'lucide-react'
-import { uiLanguageChoiceCookie, uiLanguageSwitch } from '@/lib/uiLanguage'
+import { offeredUiLanguages } from '@/lib/runtimeEnv'
+import {
+  offersLanguageChoice,
+  uiLanguageChoiceCookie,
+  uiLanguageSwitch,
+} from '@/lib/uiLanguage'
 import type { UiLanguage } from '@/lib/uiLanguage'
 import {
   LANGUAGE_BAR_SHOWN_KEY,
@@ -54,6 +59,7 @@ export default function UiLanguageBar({
   const router = useRouter()
   const byChoice = renderedLocale !== undefined
   const page = renderedLocale ?? uiLanguageOfPathname(pathname)
+  const canOffer = offersLanguageChoice(offeredUiLanguages())
   const [offer, setOffer] = useState<UiLanguage | null>(null)
   const shownOnPath = useRef<string | null>(null)
 
@@ -81,6 +87,9 @@ export default function UiLanguageBar({
       if (shownOnPath.current !== pathname) setOffer(null)
       return
     }
+    // English-only rollout (ADR-108): no offer, and the once-only marker stays
+    // unclaimed so the bar can still appear after rollout.
+    if (!canOffer) return
     const wanted = languageBarOffer({
       page,
       languages: window.navigator.languages ?? [],
@@ -92,7 +101,7 @@ export default function UiLanguageBar({
     // server HTML never carries the bar.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setOffer(wanted)
-  }, [page, pathname])
+  }, [page, pathname, canOffer])
 
   // The header switch can reach the offered language without a navigation:
   // the offer is then redundant, and must not return when the page switches

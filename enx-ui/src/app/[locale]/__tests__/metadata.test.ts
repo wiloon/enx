@@ -8,6 +8,7 @@ jest.mock('@/components/site/RootDocument', () => ({
 
 import * as layout from '../layout'
 import * as landing from '../page'
+import * as pricing from '../pricing/page'
 import * as privacy from '../privacy/page'
 import * as terms from '../terms/page'
 import * as refund from '../refund/page'
@@ -51,6 +52,42 @@ describe.each([
 // ADR-105: every public page under [locale] renders per request.
 it('renders every localised public page per request, from the layout', () => {
   expect(layout.dynamic).toBe('force-dynamic')
+})
+
+// ADR-108: with UI_LANGUAGES=en only the English canonical and hreflang remain.
+describe('metadata with UI_LANGUAGES=en', () => {
+  beforeEach(() => {
+    process.env.UI_LANGUAGES = 'en'
+  })
+  afterEach(() => {
+    delete process.env.UI_LANGUAGES
+  })
+
+  it.each([
+    ['/', landing],
+    ['/pricing', pricing],
+    ['/privacy', privacy],
+    ['/terms', terms],
+    ['/refund', refund],
+    ['/data-sources', dataSources],
+  ])('%s names only its English URL', async (path, page) => {
+    const metadata = await page.generateMetadata(params('en'))
+
+    expect(metadata.alternates).toEqual({
+      canonical: path,
+      languages: { en: path },
+    })
+  })
+
+  it('also lists both languages again once UI_LANGUAGES offers them', async () => {
+    process.env.UI_LANGUAGES = 'en,zh'
+    const metadata = await terms.generateMetadata(params('en'))
+
+    expect(metadata.alternates?.languages).toEqual({
+      en: '/terms',
+      zh: '/zh/terms',
+    })
+  })
 })
 
 describe('landing page metadata', () => {
