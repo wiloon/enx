@@ -82,6 +82,33 @@ describe('UiLanguageSwitch on /welcome (localised by choice)', () => {
   })
 })
 
+// The auth routes sit outside [locale] and follow the choice like /welcome:
+// the server locale cannot be read from the pathname.
+describe.each(['/sign-in', '/sign-up', '/sign-in/factor-one'])(
+  'UiLanguageSwitch on %s (localised by choice)',
+  (path) => {
+    beforeEach(() => {
+      pathname = path
+      refresh.mockClear()
+    })
+
+    it('writes the choice and re-renders the current URL in place', () => {
+      renderWithIntl(<UiLanguageSwitch variant="bar" />)
+
+      fireEvent.click(screen.getByRole('button', { name: /简体中文/ }))
+
+      expect(document.cookie).toContain('catglish_ui_language=zh')
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(push).not.toHaveBeenCalled()
+    })
+
+    it('does not write the choice when only rendered', () => {
+      renderWithIntl(<UiLanguageSwitch variant="menu" />, 'zh')
+      expect(document.cookie).not.toContain('catglish_ui_language')
+    })
+  }
+)
+
 describe('UiLanguageSwitch in the menu', () => {
   it('lists both languages and marks the current one', () => {
     renderWithIntl(<UiLanguageSwitch variant="menu" />, 'zh')

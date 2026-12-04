@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 
 // Regression guard (ADR-015 / ADR-016): a signed-out visit to any app-area
 // route must redirect to the dedicated /sign-in route.
@@ -17,6 +18,11 @@ jest.mock('@/components/app/AppShell', () => ({
   default: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="app-shell">{children}</div>
   ),
+}))
+
+const refresh = jest.fn()
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ refresh }),
 }))
 
 const mockUseAuth = jest.fn()
@@ -49,10 +55,28 @@ it('shows a loading state while Clerk is still resolving', () => {
 it('renders the shell and children for a signed-in user', () => {
   mockUseAuth.mockReturnValue({ isAuthenticated: true, isLoading: false })
 
-  render(<AppLayout>protected content</AppLayout>)
+  renderWithIntl(<AppLayout>protected content</AppLayout>, 'en')
 
   expect(screen.getByTestId('app-shell')).toBeInTheDocument()
   expect(screen.getByText('protected content')).toBeInTheDocument()
+})
+
+// Clerk's client-side return from a Chinese sign-in keeps that page's root
+// layout (locale zh); the English app area must re-render it in English.
+it('refreshes a stale Chinese layout for a signed-in user', () => {
+  mockUseAuth.mockReturnValue({ isAuthenticated: true, isLoading: false })
+
+  renderWithIntl(<AppLayout>protected content</AppLayout>, 'zh')
+
+  expect(refresh).toHaveBeenCalledTimes(1)
+})
+
+it('does not refresh when the layout is already English', () => {
+  mockUseAuth.mockReturnValue({ isAuthenticated: true, isLoading: false })
+
+  renderWithIntl(<AppLayout>protected content</AppLayout>, 'en')
+
+  expect(refresh).not.toHaveBeenCalled()
 })
 
 // ADR-062 Decision 5: once enx-api says the account is disabled, the app
@@ -66,7 +90,7 @@ it('shows the disabled notice instead of the app for a disabled account', () => 
   })
   mockAccountDisabled.mockReturnValue(true)
 
-  render(<AppLayout>protected content</AppLayout>)
+  renderWithIntl(<AppLayout>protected content</AppLayout>, 'en')
 
   expect(
     screen.getByText('This account has been disabled.')
@@ -74,4 +98,17 @@ it('shows the disabled notice instead of the app for a disabled account', () => 
   expect(screen.queryByText('protected content')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
   expect(logout).toHaveBeenCalled()
+})
+
+it('refreshes a stale Chinese layout on the disabled notice too', () => {
+  mockUseAuth.mockReturnValue({
+    isAuthenticated: true,
+    isLoading: false,
+    logout: jest.fn(),
+  })
+  mockAccountDisabled.mockReturnValue(true)
+
+  renderWithIntl(<AppLayout>protected content</AppLayout>, 'zh')
+
+  expect(refresh).toHaveBeenCalledTimes(1)
 })

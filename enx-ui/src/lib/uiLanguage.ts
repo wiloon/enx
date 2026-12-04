@@ -27,7 +27,13 @@ export const LOCALISED_PATHS: readonly string[] = [
 // Pages without a language prefix that have been translated, so they follow
 // the UI language choice (ADR-096 Decision 4). Every other page outside
 // [locale] is English whatever the visitor chose.
-export const LOCALISED_BY_CHOICE_PATHS: readonly string[] = ['/welcome']
+// A root also covers its descendants (Clerk's catch-all steps under
+// /sign-in and /sign-up).
+export const LOCALISED_BY_CHOICE_PATHS: readonly string[] = [
+  '/welcome',
+  '/sign-in',
+  '/sign-up',
+]
 
 // Internal request header: proxy.ts sets it to the actual pathname of every
 // request outside [locale] and the API relay (overwriting any inbound value),
@@ -47,7 +53,9 @@ export function isLocalisedPath(pathname: string): boolean {
 }
 
 export function isLocalisedByChoice(pathname: string): boolean {
-  return LOCALISED_BY_CHOICE_PATHS.includes(pathname)
+  return LOCALISED_BY_CHOICE_PATHS.some(
+    (root) => pathname === root || pathname.startsWith(`${root}/`)
+  )
 }
 
 // The URL of a localised path in a UI language. The landing root is `/` and

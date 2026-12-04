@@ -207,3 +207,59 @@ describe('UiLanguageBar on a page localised by choice (/welcome)', () => {
     expect(screen.queryByTestId('ui-language-bar')).toBeNull()
   })
 })
+
+// The auth routes are unprefixed and follow the choice too: the bar offers
+// both directions from the rendered language, never from the pathname.
+describe('UiLanguageBar on an auth route', () => {
+  beforeEach(() => {
+    pathname = '/sign-in/factor-one'
+    refresh.mockClear()
+  })
+
+  it.each([
+    ['en', ['zh-CN'], '查看中文版', 'zh'],
+    ['zh', ['en-US'], 'View this page in English', 'en'],
+  ] as const)(
+    'on a %s form offers the other language, writes it and refreshes in place',
+    (rendered, languages, offer, written) => {
+      setLanguages([...languages])
+      render(
+        <UiLanguageBar
+          prompts={PROMPTS}
+          closeLabel="Close"
+          renderedLocale={rendered}
+        />
+      )
+      expect(choice()).toBeUndefined()
+      fireEvent.click(screen.getByRole('button', { name: offer }))
+      expect(choice()).toBe(written)
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(screen.queryByTestId('ui-language-bar')).toBeNull()
+    }
+  )
+
+  it('keeps a choice changed while the auth page was cached on a restore', () => {
+    setLanguages(['en-US'])
+    document.cookie = 'catglish_ui_language=zh; Path=/'
+    render(
+      <UiLanguageBar prompts={PROMPTS} closeLabel="Close" renderedLocale="zh" />
+    )
+    // Another tab switches to English while this page sits in the cache.
+    document.cookie = 'catglish_ui_language=en; Path=/'
+    act(() => {
+      const event = new Event('pageshow') as PageTransitionEvent
+      Object.defineProperty(event, 'persisted', { value: true })
+      window.dispatchEvent(event)
+    })
+    expect(choice()).toBe('en')
+  })
+
+  it('does not reappear after its first appearance on a public page', () => {
+    window.localStorage.setItem('catglish_language_bar_shown', '1')
+    setLanguages(['zh-CN'])
+    render(
+      <UiLanguageBar prompts={PROMPTS} closeLabel="Close" renderedLocale="en" />
+    )
+    expect(screen.queryByTestId('ui-language-bar')).toBeNull()
+  })
+})

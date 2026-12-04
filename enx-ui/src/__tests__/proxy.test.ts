@@ -164,6 +164,16 @@ describe('proxy', () => {
       )
     })
 
+    it('strips a pathname header supplied by the client', async () => {
+      const { res } = await run('/privacy', { [PATHNAME_HEADER]: '/sign-in' })
+
+      const overridden = res.headers.get('x-middleware-override-headers') ?? ''
+      expect(overridden.split(',')).not.toContain(PATHNAME_HEADER)
+      expect(
+        res.headers.get(`x-middleware-request-${PATHNAME_HEADER}`)
+      ).toBeNull()
+    })
+
     it('sets no cookie when /zh/privacy is opened', async () => {
       const { res } = await run('/zh/privacy')
 
@@ -195,6 +205,9 @@ describe('proxy', () => {
     it.each([
       ['/welcome', '/welcome'],
       ['/welcome?src=install', '/welcome'],
+      ['/sign-in?redirect_url=%2Fapp', '/sign-in'],
+      ['/sign-in/factor-one', '/sign-in/factor-one'],
+      ['/sign-up/verify-email-address', '/sign-up/verify-email-address'],
       ['/app', '/app'],
       ['/zh/help', '/zh/help'],
     ])(
@@ -208,6 +221,12 @@ describe('proxy', () => {
       expect(
         await forwardedPathname('/app', { [PATHNAME_HEADER]: '/welcome' })
       ).toBe('/app')
+    })
+
+    it('replaces a forged auth pathname on an English-only page', async () => {
+      expect(
+        await forwardedPathname('/help', { [PATHNAME_HEADER]: '/sign-in' })
+      ).toBe('/help')
     })
 
     it('hands the request to the adapter with a responder', () => {
