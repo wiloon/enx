@@ -4,6 +4,7 @@ import type { MouseEvent, ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { hrefInUiLanguage } from '@/lib/uiLanguage'
+import type { UiLanguage } from '@/lib/uiLanguage'
 
 // The header logo. Off the landing page it is a plain link home. On it,
 // Next sees "/#features" -> "/" as the same page and leaves the scroll
@@ -12,7 +13,10 @@ export default function HomeLink({
   className,
   children,
   onClick: beforeNavigate,
+  language,
 }: {
+  /** The language the page is rendered in, when the URL does not carry it. */
+  language?: UiLanguage
   className: string
   children: ReactNode
   /** Runs first; calling preventDefault takes over the navigation. */
@@ -23,7 +27,8 @@ export default function HomeLink({
   // URL, not next-intl: /welcome renders this link outside the intl provider.
   const home = hrefInUiLanguage(
     '/',
-    pathname === '/zh' || pathname.startsWith('/zh/') ? 'zh' : 'en'
+    language ??
+      (pathname === '/zh' || pathname.startsWith('/zh/') ? 'zh' : 'en')
   )
 
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {

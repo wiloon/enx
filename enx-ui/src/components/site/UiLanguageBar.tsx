@@ -94,7 +94,8 @@ export default function UiLanguageBar({
     setOffer(wanted)
   }, [page, pathname])
 
-  if (offer === null) return null
+  // The header switch can reach the offered language without a navigation.
+  if (offer === null || offer === page) return null
   const next = byChoice ? null : uiLanguageSwitch(pathname, offer)
   if (next !== null && next.kind !== 'navigate') return null
 

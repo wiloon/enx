@@ -9,7 +9,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -43,6 +43,8 @@ import InstallWalkthrough from './InstallWalkthrough'
 import WordLookupIllustration from './WordLookupIllustration'
 import BrandMark from '@/components/site/BrandMark'
 import HomeLink from '@/components/site/HomeLink'
+import { hrefInUiLanguage } from '@/lib/uiLanguage'
+import type { UiLanguage } from '@/lib/uiLanguage'
 import UiLanguageSwitch from '@/components/site/UiLanguageSwitch'
 import { Button } from '@/components/ui/button'
 import { unwrap } from '@/lib/apiResult'
@@ -103,6 +105,8 @@ export default function WelcomeGuide({
 }) {
   const router = useRouter()
   const t = useTranslations('Welcome')
+  const locale = useLocale() as UiLanguage
+  const home = hrefInUiLanguage('/', locale)
   const { isLoading, isAuthenticated } = useAuth()
   const signedIn = isLoading ? undefined : isAuthenticated
   const learningMark = useLearningModeMark()
@@ -291,7 +295,7 @@ export default function WelcomeGuide({
   // back here (ADR-047 #872). Unknown sign-in status counts as signed out.
   const skipSetup = async () => {
     if (signedIn !== true) {
-      router.push('/')
+      router.push(home)
       return
     }
     await recordSkipped()
@@ -304,7 +308,7 @@ export default function WelcomeGuide({
     if (signedIn !== true || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
       return
     e.preventDefault()
-    void recordSkipped().then(() => router.push('/'))
+    void recordSkipped().then(() => router.push(home))
   }
 
   const returnTo = fromInstall ? '/welcome?src=install' : '/welcome'
@@ -372,6 +376,7 @@ export default function WelcomeGuide({
         <HomeLink
           className="flex items-center gap-2 rounded-sm transition-opacity hover:opacity-80 active:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
           onClick={leaveByBrandMark}
+          language={locale}
         >
           <BrandMark />
         </HomeLink>

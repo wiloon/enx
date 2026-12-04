@@ -151,12 +151,25 @@ describe('UiLanguageBar on a page localised by choice (/welcome)', () => {
     document.cookie = 'catglish_ui_language=zh; Path=/'
     setLanguages(['en-US'])
     renderWelcomeBar('zh')
+    // Another tab changes the choice while this page sits in the cache.
+    document.cookie = 'catglish_ui_language=en; Path=/'
     act(() => {
       const event = new Event('pageshow') as PageTransitionEvent
       Object.defineProperty(event, 'persisted', { value: true })
       window.dispatchEvent(event)
     })
-    expect(choice()).toBe('zh')
+    expect(choice()).toBe('en')
+  })
+
+  it('drops the offer once the rendered language reaches the offered one', () => {
+    setLanguages(['zh-CN'])
+    const view = renderWelcomeBar('en')
+    expect(screen.getByTestId('ui-language-bar')).toBeInTheDocument()
+    // The header switch re-renders the same pathname in Chinese.
+    view.rerender(
+      <UiLanguageBar prompts={PROMPTS} closeLabel="Close" renderedLocale="zh" />
+    )
+    expect(screen.queryByTestId('ui-language-bar')).toBeNull()
   })
 
   it('sets no cookie when a visitor without a choice opens the page', () => {

@@ -28,9 +28,10 @@ jest.mock('@/lib/navigation', () => ({ navigateFully: jest.fn() }))
 const bridge: { setLanguage: (language: UiLanguage) => void } = {
   setLanguage: () => {},
 }
+const mockPush = jest.fn()
 jest.mock('next/navigation', () => ({
   useRouter: () => ({
-    push: jest.fn(),
+    push: mockPush,
     replace: jest.fn(),
     refresh: () => {
       const match = /catglish_ui_language=(\w+)/.exec(document.cookie)
@@ -85,6 +86,7 @@ const renderGuide = async (
 }
 
 beforeEach(() => {
+  mockPush.mockClear()
   setRuntimeEnv({
     ENX_EXTENSION_ID: 'test-ext-id',
     ENX_EXTENSION_WEB_STORE_URL: '',
@@ -109,6 +111,15 @@ const stepOf = (title: string) =>
   screen.getByText(title, { selector: 'li > div > p' }).closest('li')!
 
 describe('WelcomeGuide in Chinese', () => {
+  it('leaves by Skip setup to the Chinese home page and links the logo there, keeping the choice', async () => {
+    installExtension(false)
+    await renderGuide('zh')
+    fireEvent.click(screen.getByRole('button', { name: '跳过设置' }))
+    expect(mockPush).toHaveBeenLastCalledWith('/zh')
+    expect(document.querySelector('header a[href="/zh"]')).not.toBeNull()
+    expect(document.cookie).not.toContain('catglish_ui_language=en')
+  })
+
   it('shows the Chinese titles, status labels and Chrome control names', async () => {
     installExtension(false)
     await renderGuide('zh')
