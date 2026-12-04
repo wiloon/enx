@@ -12,7 +12,7 @@ related: Amends adr-025（当前句高亮只标整句）、adr-054（配色分�
 
 ## Decision
 
-1. **侧边栏确实打开了才关浮层。** 后台对 `openSentencePanel` 回 `success && panelOpened` 时，关掉查词浮层。回 `panelOpened: false`（用户手势没传到 `sidePanel.open()`）或者请求失败时，浮层保留，照常显示「Saved. Click or right-click the Catglish toolbar icon…」。这条提示就显示在浮层里，浮层关了用户就看不到它。「请求失败」以 `sendRuntimeMessage` 的约定为准：它从不 reject，运行时异常、没有回应、扩展已更新都变成 `success: false` 的回应（`extensionContext.ts`），所以任何 `success: false` 都按失败处理，跟 `panelOpened: false` 一样保留浮层并显示提示；`catch` 分支照旧保留。后台的回应要等一会儿，期间用户可能已经点了别的词或换了账号，所以关浮层和写提示之前都要确认这个浮层仍是当前浮层、账号没变（`currentOverlay === overlay && isCurrentAccount()`，与 adr-045 的 AI 查词同一个检查），否则什么都不做，免得旧回应关掉新浮层。
+1. **侧边栏确实打开了才关浮层。** 后台对 `openSentencePanel` 回 `success && panelOpened` 时，关掉查词浮层。回 `panelOpened: false`（用户手势没传到 `sidePanel.open()`）或者请求失败时，浮层保留，照常显示「Saved. Click or right-click the Catglish toolbar icon…」。这条提示就显示在浮层里，浮层关了用户就看不到它。「请求失败」以 `sendRuntimeMessage` 的约定为准：它从不 reject，运行时异常、没有回应、扩展已更新都变成 `success: false` 的回应（`extensionContext.ts`），所以任何 `success: false` 都按失败处理，跟 `panelOpened: false` 一样保留浮层并显示提示；`catch` 分支照旧保留。后台的回应要等一会儿，期间用户可能已经点了别的词或换了账号，所以关浮层和写提示之前都要确认这个浮层仍是当前浮层、账号没变（与 adr-045 的 AI 查词同一个检查），否则什么都不做，免得旧回应关掉新浮层。
 2. **被点的词在当前句高亮里加深一档。** 标当前句高亮的同时，把被点的那个词（点击查词时的那个 Range）再标一层，用同一种暖黄、更高的不透明度，叠在整句底色上。它跟当前句高亮同生同灭：一起设置，一起被替换，`click` / `keydown`、关闭学习模式、SPA 切页、失效脚本退场时一起清除（adr-025、adr-084）。
 3. **只标被点的这一处。** 同一句里同形的词不标。侧边栏标出所有同形词（adr-014），是为了在译文里对照意思；主窗口这层标记只为让用户找回刚才点的位置。
 4. **只适用于从查词浮层发起的整句翻译。** 划词整句翻译（adr-007）和短语路径（adr-008、adr-017）保持现状：只用浏览器原生选区，不加整句底色，也不加深任何词（adr-025）。跳到阅读位置（adr-084）没有被点的词，只有整句底色。悬停整句翻译（adr-068）尚未实现；实现时同样不加深词，它的回归测试随 adr-068 的实现一起写。
