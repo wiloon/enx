@@ -39,7 +39,9 @@ describe('Chinese welcome copy', () => {
   })
 
   it('names the English control and its Chinese gloss on first use', () => {
-    expect(zh.InstallWalkthrough.addCaption).toContain('Add extension（添加扩展程序）')
+    expect(zh.InstallWalkthrough.addCaption).toContain(
+      'Add extension（添加扩展程序）'
+    )
     expect(zh.Welcome.enhancedProtectionNote).toContain('Enhanced protection')
     expect(zh.Welcome.enableHelp).toContain('用 {site} 阅读')
   })
