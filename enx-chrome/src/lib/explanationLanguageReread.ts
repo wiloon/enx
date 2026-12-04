@@ -34,6 +34,8 @@ export type ExplanationLanguageRereadDeps = {
   // Shows the new definition in the side panel, counting nothing.
   mirror: (word: WordData) => void
   onMiss: (word: WordData) => void
+  // The re-read ended on the unverified notice: Retry must repeat it.
+  onUnverified?: () => void
 }
 
 // Invalidates an in-flight initial lookup when 中 / EN switches, and keeps
@@ -96,6 +98,7 @@ export async function rereadForExplanationLanguage(
           showSignedOut(store)
         } else if (isUnverifiedFailure(response)) {
           showSessionUnverified(store, 'lookup')
+          deps.onUnverified?.()
         } else {
           store.set(
             errorAtom,
