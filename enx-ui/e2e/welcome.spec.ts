@@ -254,6 +254,13 @@ async function keepPinSkipInMemory(page: import('@playwright/test').Page) {
   })
 }
 
+const SLIDE_SRC = [
+  '/onboarding/install-store-listing.svg',
+  '/onboarding/install-proceed-with-caution.svg',
+  '/onboarding/install-add-extension.svg',
+  '/onboarding/word-lookup.svg',
+]
+
 // ADR-106: /welcome follows the UI language choice cookie.
 test.describe('/welcome in Chinese (signed out)', () => {
   const CHOICE = 'catglish_ui_language'
@@ -294,6 +301,18 @@ test.describe('/welcome in Chinese (signed out)', () => {
         await walkthrough
           .getByRole('button', { name: `显示第 ${n} 张` })
           .click()
+        // The slide's own illustration, loaded, before it is photographed.
+        const picture = walkthrough.getByRole('img')
+        await expect(picture).toHaveAttribute('src', SLIDE_SRC[n - 1])
+        await expect
+          .poll(() =>
+            picture.evaluate(
+              (el) =>
+                (el as HTMLImageElement).complete &&
+                (el as HTMLImageElement).naturalWidth > 0
+            )
+          )
+          .toBe(true)
         await page.screenshot({
           path: `test-results/welcome-zh-walkthrough-${n}-${colorScheme}.png`,
           animations: 'disabled',
