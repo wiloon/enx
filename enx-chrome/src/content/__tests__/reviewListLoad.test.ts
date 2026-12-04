@@ -386,6 +386,85 @@ describe('reusing the list', () => {
   })
 })
 
+describe('article run outcomes before the review list', () => {
+  it('skips a Chinese article with not-english and requests no list', async () => {
+    document.body.innerHTML = `<article><p>${'中'.repeat(30)} fox</p></article>`
+    const send = await loadContentScript({ hanCharLimit: 20 } as never)
+
+    expect(await send({ action: 'enxRun' })).toMatchObject({
+      success: false,
+      reason: 'not-english',
+    })
+    expect(listRequests()).toEqual([])
+    showAllObserved()
+    expect(underlined()).toEqual({})
+  })
+
+  it('fails with no-words when the article has no words, and requests no list', async () => {
+    document.body.innerHTML = '<article><p>12 345 !!</p></article>'
+    const send = await loadContentScript()
+
+    expect(await send({ action: 'enxRun' })).toMatchObject({
+      success: false,
+      reason: 'no-words',
+    })
+    expect(listRequests()).toEqual([])
+  })
+})
+
+describe('a failed list that still lets the run continue', () => {
+  it.each([
+    ['lookup-failed', { success: false, error: 'boom' }],
+    [
+      'rate-limited',
+      {
+        success: false,
+        status: 429,
+        code: 'too_many_requests',
+        retryAfterMs: 1,
+      },
+    ],
+  ])('%s: paints cached words, allows click lookup, skips prefetch', async (reason, reply) => {
+    jest.useFakeTimers({
+      doNotFake: ['setTimeout', 'nextTick', 'setImmediate'],
+    })
+    reviewList = () => reply
+    const send = await loadContentScript()
+    await send({ action: 'panelWordLookup', word: 'fox', ecp: FOX })
+
+    expect(await send({ action: 'enxRun' })).toMatchObject({
+      success: false,
+      reason,
+    })
+    showAllObserved()
+    expect(underlined()).toEqual({ 'enx-hl-1': ['Fox', 'fox’s', "FOX'S"] })
+    await clickFox()
+    expect(overlays()).toHaveLength(1)
+    expect(sent.filter(m => m.type === 'prefetchDefinitions')).toEqual([])
+    jest.useRealTimers()
+  })
+})
+
+describe('a list failure that stops the run', () => {
+  it.each([
+    ['session-expired', { success: false, sessionExpired: true }],
+    ['account-disabled', { success: false, status: 403, code: 'account_disabled' }],
+    ['email-required', { success: false, status: 403, code: 'email_required' }],
+  ])('%s: no paint window and no click lookup', async (reason, reply) => {
+    reviewList = () => reply
+    const send = await loadContentScript()
+
+    expect(await send({ action: 'enxRun' })).toMatchObject({
+      success: false,
+      reason,
+    })
+    showAllObserved()
+    expect(underlined()).toEqual({})
+    await clickFox()
+    expect(overlays()).toHaveLength(0)
+  })
+})
+
 describe('a failed load', () => {
   it('is retried by the next enable, even with words already cached', async () => {
     const send = await loadContentScript()

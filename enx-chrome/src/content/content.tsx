@@ -128,7 +128,12 @@ import { bindPopoverAiLookupGate } from '@/lib/popoverAiLookupGate'
 import PinHint from '@/components/PinHint'
 import tailwindCss from '@/index.css?inline'
 import { config } from '@/config/env'
-import { isChineseArticle } from '@/lib/articleLanguage'
+import {
+  decideArticleText,
+  decideLookupArea,
+  decideReviewListResult,
+  decideWords,
+} from '@/lib/articleRunOutcome'
 import {
   LOOKUP_FAILED_MESSAGE,
   sendRuntimeMessage,
@@ -1121,9 +1126,10 @@ const processArticleContent = async (
     const wholePage = lookupArea.source === 'whole-page'
     const features = lookupAreaFeatures(lookupArea)
     const lookupExclusions = adapter.lookupExcludedSelectors ?? []
-    if (articleNodes.length === 0) {
+    const areaStep = decideLookupArea({ nodeCount: articleNodes.length })
+    if (!areaStep.proceed) {
       console.log('No article node found')
-      return failed('no-article-node')
+      return areaStep.outcome
     }
 
     console.log(`Article node(s) found: ${articleNodes.length}`, articleNodes)
@@ -1147,18 +1153,27 @@ const processArticleContent = async (
             .map(node => WordProcessor.cleanArticleText(node))
             .join(' ')
         : collectedTextNodes.map(n => n.textContent || '').join(' ')
-    if (isChineseArticle(textContent, config.hanCharLimit)) {
+    const textStep = decideArticleText({
+      text: textContent,
+      hanCharLimit: config.hanCharLimit,
+    })
+    if (!textStep.proceed) {
       console.log('Chinese article, not processed')
-      return failed('not-english')
+      return textStep.outcome
     }
 
     const words = WordProcessor.extractWords(textContent)
 
     // cleanArticleText counts link text too; a whole page of links and
     // widgets has nothing to click (adr-034 #563).
-    if (words.length === 0 || (wholePage && collectedTextNodes.length === 0)) {
+    const wordsStep = decideWords({
+      wordCount: words.length,
+      wholePage,
+      textNodeCount: collectedTextNodes.length,
+    })
+    if (!wordsStep.proceed) {
       console.log('No words found to process')
-      return failed('no-words')
+      return wordsStep.outcome
     }
 
     console.log(`Found ${words.length} words`)
@@ -1179,18 +1194,9 @@ const processArticleContent = async (
     // Superseded while the list loaded (a newer tweet switch, learning mode
     // turned off on an SPA, or this orphan standing down): not a failure.
     if (superseded()) return ENABLE_OK
-    if (!loaded.ok) {
-      console.log(`Review list not loaded: ${loaded.reason}`)
-      if (loaded.reason === 'session-expired') {
-        return failed('session-expired')
-      }
-      if (loaded.reason === 'account-disabled') {
-        return failed('account-disabled')
-      }
-      if (loaded.reason === 'email-required') {
-        return failed('email-required')
-      }
-    }
+    if (!loaded.ok) console.log(`Review list not loaded: ${loaded.reason}`)
+    const listStep = decideReviewListResult(loaded)
+    if (!listStep.proceed) return listStep.outcome
 
     // Read the highlight preference before the last stale check so the paint
     // block below stays synchronous (ADR-011 Decision 3: word-data lookup
@@ -1220,7 +1226,7 @@ const processArticleContent = async (
       }
     }
     // Every highlighted word on the page, not just the paint window's.
-    if (painting && loaded.ok && !readingAnonymously) {
+    if (painting && listStep.prefetchAllowed && !readingAnonymously) {
       pagePrefetch.request(words, wordCache)
     }
 
@@ -1257,7 +1263,7 @@ const processArticleContent = async (
     }
 
     console.log('✅ Article processing completed')
-    return loaded.ok ? ENABLE_OK : failed(loaded.reason)
+    return listStep.completion
   } catch (error) {
     console.error('Error processing article:', error)
     return failed('error')
