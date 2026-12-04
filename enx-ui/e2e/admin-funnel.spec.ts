@@ -46,45 +46,47 @@ async function stubApi(page: Page) {
   )
 }
 
-test.skip(!loginAvailable, LOGIN_SKIP_REASON)
-// A real Clerk sign-in plus a cold dev-server page can pass the 30s default.
-test.slow()
+test.describe('admin-funnel (signed in)', { tag: '@signed-in' }, () => {
+  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  // A real Clerk sign-in plus a cold dev-server page can pass the 30s default.
+  test.slow()
 
-test.beforeEach(async ({ page, signedIn }) => {
-  void signedIn
-  await stubApi(page)
-})
+  test.beforeEach(async ({ page, signedIn }) => {
+    void signedIn
+    await stubApi(page)
+  })
 
-for (const theme of ['light', 'dark'] as const) {
-  for (const width of [1440, 375]) {
-    test(`does not scroll the page sideways at ${width}px in ${theme}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 })
-      await page.goto('/admin/funnel')
-      // The app shell shows "Loading..." until clerk-js, fetched from the
-      // network on every load, is ready; that alone can pass the 5s default.
-      await expect(
-        page.getByRole('rowheader', { name: '2026-11-23' })
-      ).toBeVisible({ timeout: 15_000 })
-      await page.evaluate(
-        (dark) => document.documentElement.classList.toggle('dark', dark),
-        theme === 'dark'
-      )
-      const overflow = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth
-      )
-      expect(overflow).toBeLessThanOrEqual(0)
-      // The last step is reachable by scrolling the table.
-      const last = page.getByRole('columnheader', { name: 'First payment' })
-      await last.scrollIntoViewIfNeeded()
-      await expect(last).toBeInViewport()
-      await page.screenshot({
-        path: `test-results/admin-funnel-${width}-${theme}.png`,
-        fullPage: true,
+  for (const theme of ['light', 'dark'] as const) {
+    for (const width of [1440, 375]) {
+      test(`does not scroll the page sideways at ${width}px in ${theme}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto('/admin/funnel')
+        // The app shell shows "Loading..." until clerk-js, fetched from the
+        // network on every load, is ready; that alone can pass the 5s default.
+        await expect(
+          page.getByRole('rowheader', { name: '2026-11-23' })
+        ).toBeVisible({ timeout: 15_000 })
+        await page.evaluate(
+          (dark) => document.documentElement.classList.toggle('dark', dark),
+          theme === 'dark'
+        )
+        const overflow = await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth
+        )
+        expect(overflow).toBeLessThanOrEqual(0)
+        // The last step is reachable by scrolling the table.
+        const last = page.getByRole('columnheader', { name: 'First payment' })
+        await last.scrollIntoViewIfNeeded()
+        await expect(last).toBeInViewport()
+        await page.screenshot({
+          path: `test-results/admin-funnel-${width}-${theme}.png`,
+          fullPage: true,
+        })
       })
-    })
+    }
   }
-}
+})

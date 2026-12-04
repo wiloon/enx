@@ -19,313 +19,322 @@ const scratchpad: WordData = {
   WordType: 0,
 }
 
-test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
+  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
-test.beforeEach(async ({ signedIn }) => {
-  void signedIn
-})
-
-const viewer: MeData = {
-  id: 'user-e2e',
-  name: 'E2E Reader',
-  email: 'e2e+clerk_test@example.com',
-  status: 'active',
-  isAdmin: false,
-  avatarUrl: '',
-  createdAt: '2026-03-04T10:00:00Z',
-}
-
-const json = (body: unknown) => ({
-  status: 200,
-  contentType: 'application/json',
-  body: JSON.stringify({ success: true, ...(body as object) }),
-})
-
-// The app layout asks for the account and the API version on every page, so
-// both are stubbed: otherwise they reach the dev relay, fail, and leave
-// console noise and Next's error overlay in screenshots (#306).
-async function stubLayoutApis(page: Page, me: MeData = viewer) {
-  await page.route('**/api/me', (route) => route.fulfill(json(me)))
-  await page.route('**/api/version', (route) =>
-    route.fulfill(json({ version: 'e2e', commit: '', build_time: '' }))
-  )
-}
-
-// Looks the word up with the API mocked; returns the bodies of the
-// POST /api/me/word-lookups the page sent, so no request reaches a real API.
-async function lookUp(page: Page, word: WordData, me: MeData = viewer) {
-  const recorded: unknown[] = []
-  await stubLayoutApis(page, me)
-  await page.route('**/api/dictionary/entries{,/query}', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify([
-        {
-          ...word,
-          Word: word.Key,
-          Status:
-            word.Source === 'timeout'
-              ? 'failed'
-              : word.Chinese
-                ? 'found'
-                : 'not_found',
-        },
-      ]),
-    })
-  )
-  await page.route('**/api/me/word-lookups', (route) => {
-    recorded.push(route.request().postDataJSON())
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ queryCount: word.LoadCount + 1, known: false }),
-    })
-  })
-  await page.goto('/lookup')
-  await page.getByLabel('Enter English word').fill(word.English)
-  await page.getByRole('button', { name: 'Look Up' }).click()
-  return recorded
-}
-
-const lineHeightOf = (el: Element) =>
-  parseFloat(getComputedStyle(el).lineHeight)
-
-// Lines of text in an element: its content height, padding left out, over
-// its line height.
-const linesOf = (el: Element) => {
-  const style = getComputedStyle(el)
-  const content =
-    el.getBoundingClientRect().height -
-    parseFloat(style.paddingTop) -
-    parseFloat(style.paddingBottom)
-  return Math.round(content / parseFloat(style.lineHeight))
-}
-
-test('keeps the word id on one line on a phone', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 800 })
-  await lookUp(page, scratchpad)
-
-  const id = page.getByText(`ID ${scratchpad.Id}`)
-  await expect(id).toBeVisible()
-  const box = await id.boundingBox()
-  expect(box!.height).toBeLessThanOrEqual((await id.evaluate(lineHeightOf)) + 1)
-
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth
-  )
-  expect(overflow).toBeLessThanOrEqual(0)
-})
-
-test('shows each line of a translation on its own line', async ({ page }) => {
-  // ECDICT separates parts of speech with line breaks.
-  await lookUp(page, { ...scratchpad, Chinese: 'n. 便签簿\nn. 中间结果暂存器' })
-
-  const translation = page.getByText('n. 便签簿')
-  await expect(translation).toBeVisible()
-  expect(await translation.evaluate(linesOf)).toBe(2)
-})
-
-test('records the lookup once, by the word id the lookup answered with', async ({
-  page,
-}) => {
-  const recorded = await lookUp(page, scratchpad)
-
-  await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
-  expect(recorded).toEqual([{ wordId: scratchpad.Id }])
-})
-
-// The colour a theme token paints, resolved by the browser the same way it
-// resolves the element's own colour.
-const tokenColour = (page: Page, token: string) =>
-  page.evaluate((t) => {
-    const probe = document.createElement('span')
-    probe.style.color = `var(${t})`
-    document.body.appendChild(probe)
-    const colour = getComputedStyle(probe).color
-    probe.remove()
-    return colour
-  }, token)
-
-test('says the dictionary did not answer in the error colour, on a phone, with nothing to count', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 375, height: 800 })
-  const recorded = await lookUp(page, {
-    ...scratchpad,
-    Id: '',
-    Chinese: '',
-    Source: 'timeout',
+  test.beforeEach(async ({ signedIn }) => {
+    void signedIn
   })
 
-  const message = page.getByText(
-    "The dictionary didn't answer. Please look it up again."
-  )
-  await expect(message).toBeVisible()
-  expect(await message.evaluate((el) => getComputedStyle(el).color)).toBe(
-    await tokenColour(page, '--destructive')
-  )
-  expect(
-    await page.evaluate(
+  const viewer: MeData = {
+    id: 'user-e2e',
+    name: 'E2E Reader',
+    email: 'e2e+clerk_test@example.com',
+    status: 'active',
+    isAdmin: false,
+    avatarUrl: '',
+    createdAt: '2026-03-04T10:00:00Z',
+  }
+
+  const json = (body: unknown) => ({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ success: true, ...(body as object) }),
+  })
+
+  // The app layout asks for the account and the API version on every page, so
+  // both are stubbed: otherwise they reach the dev relay, fail, and leave
+  // console noise and Next's error overlay in screenshots (#306).
+  async function stubLayoutApis(page: Page, me: MeData = viewer) {
+    await page.route('**/api/me', (route) => route.fulfill(json(me)))
+    await page.route('**/api/version', (route) =>
+      route.fulfill(json({ version: 'e2e', commit: '', build_time: '' }))
+    )
+  }
+
+  // Looks the word up with the API mocked; returns the bodies of the
+  // POST /api/me/word-lookups the page sent, so no request reaches a real API.
+  async function lookUp(page: Page, word: WordData, me: MeData = viewer) {
+    const recorded: unknown[] = []
+    await stubLayoutApis(page, me)
+    await page.route('**/api/dictionary/entries{,/query}', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          {
+            ...word,
+            Word: word.Key,
+            Status:
+              word.Source === 'timeout'
+                ? 'failed'
+                : word.Chinese
+                  ? 'found'
+                  : 'not_found',
+          },
+        ]),
+      })
+    )
+    await page.route('**/api/me/word-lookups', (route) => {
+      recorded.push(route.request().postDataJSON())
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ queryCount: word.LoadCount + 1, known: false }),
+      })
+    })
+    await page.goto('/lookup')
+    await page.getByLabel('Enter English word').fill(word.English)
+    await page.getByRole('button', { name: 'Look Up' }).click()
+    return recorded
+  }
+
+  const lineHeightOf = (el: Element) =>
+    parseFloat(getComputedStyle(el).lineHeight)
+
+  // Lines of text in an element: its content height, padding left out, over
+  // its line height.
+  const linesOf = (el: Element) => {
+    const style = getComputedStyle(el)
+    const content =
+      el.getBoundingClientRect().height -
+      parseFloat(style.paddingTop) -
+      parseFloat(style.paddingBottom)
+    return Math.round(content / parseFloat(style.lineHeight))
+  }
+
+  test('keeps the word id on one line on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 })
+    await lookUp(page, scratchpad)
+
+    const id = page.getByText(`ID ${scratchpad.Id}`)
+    await expect(id).toBeVisible()
+    const box = await id.boundingBox()
+    expect(box!.height).toBeLessThanOrEqual(
+      (await id.evaluate(lineHeightOf)) + 1
+    )
+
+    const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth
     )
-  ).toBeLessThanOrEqual(0)
-  await expect(page.getByText(/No data found/)).toHaveCount(0)
-  await expect(page.getByTitle(/^Looked up/)).toHaveCount(0)
-  expect(recorded).toEqual([])
-})
+    expect(overflow).toBeLessThanOrEqual(0)
+  })
 
-test('shows an admin the lookup source on the id line, muted, on a phone', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 375, height: 800 })
-  await lookUp(
+  test('shows each line of a translation on its own line', async ({ page }) => {
+    // ECDICT separates parts of speech with line breaks.
+    await lookUp(page, {
+      ...scratchpad,
+      Chinese: 'n. 便签簿\nn. 中间结果暂存器',
+    })
+
+    const translation = page.getByText('n. 便签簿')
+    await expect(translation).toBeVisible()
+    expect(await translation.evaluate(linesOf)).toBe(2)
+  })
+
+  test('records the lookup once, by the word id the lookup answered with', async ({
     page,
-    { ...scratchpad, Source: 'local' },
-    {
-      ...viewer,
-      id: 'admin',
-      name: 'Admin',
-      email: 'admin@example.com',
-      isAdmin: true,
-    }
-  )
+  }) => {
+    const recorded = await lookUp(page, scratchpad)
 
-  const source = page.getByTitle('Lookup source')
-  const id = page.getByText(`ID ${scratchpad.Id}`)
-  await expect(source).toHaveText('local')
-  await expect(id).toBeVisible()
-  const [s, i] = [await source.boundingBox(), await id.boundingBox()]
-  expect(Math.abs(s!.y + s!.height / 2 - (i!.y + i!.height / 2))).toBeLessThan(
-    2
-  )
-  expect(s!.x).toBeLessThan(i!.x)
-  expect(await source.evaluate((el) => getComputedStyle(el).color)).toBe(
-    await tokenColour(page, '--muted-foreground')
-  )
-  expect(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth
+    await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
+    expect(recorded).toEqual([{ wordId: scratchpad.Id }])
+  })
+
+  // The colour a theme token paints, resolved by the browser the same way it
+  // resolves the element's own colour.
+  const tokenColour = (page: Page, token: string) =>
+    page.evaluate((t) => {
+      const probe = document.createElement('span')
+      probe.style.color = `var(${t})`
+      document.body.appendChild(probe)
+      const colour = getComputedStyle(probe).color
+      probe.remove()
+      return colour
+    }, token)
+
+  test('says the dictionary did not answer in the error colour, on a phone, with nothing to count', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 800 })
+    const recorded = await lookUp(page, {
+      ...scratchpad,
+      Id: '',
+      Chinese: '',
+      Source: 'timeout',
+    })
+
+    const message = page.getByText(
+      "The dictionary didn't answer. Please look it up again."
     )
-  ).toBeLessThanOrEqual(0)
-})
-
-test('fits the 中 / EN switch on a phone, in the brand colour, dimmed while it cannot run', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 375, height: 800 })
-  await lookUp(page, { ...scratchpad, ExplanationLanguage: 'zh-Hans' })
-  await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
-
-  const group = page.getByRole('group', { name: 'Explanation language' })
-  const zh = group.getByRole('button', { name: '中' })
-  const en = group.getByRole('button', { name: 'EN' })
-  await expect(zh).toHaveAttribute('aria-pressed', 'true')
-  for (const button of [zh, en]) {
-    // Each label on one line, inside its segment and on screen.
+    await expect(message).toBeVisible()
+    expect(await message.evaluate((el) => getComputedStyle(el).color)).toBe(
+      await tokenColour(page, '--destructive')
+    )
     expect(
-      await button.evaluate((el) => el.scrollWidth - el.clientWidth)
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      )
     ).toBeLessThanOrEqual(0)
-    const box = (await button.boundingBox())!
-    expect(box.height).toBeLessThan(2 * (await button.evaluate(lineHeightOf)))
-    expect(box.x + box.width).toBeLessThanOrEqual(375)
-  }
-  await expect
-    .poll(() => zh.evaluate((el) => getComputedStyle(el).backgroundColor))
-    .toBe(await tokenColour(page, '--brand'))
-  await expect(group).toHaveCSS('opacity', '1')
-
-  // A switch read that never answers holds the switch disabled.
-  await page.route('**/api/dictionary/entries{,/query}', () => {})
-  await en.click()
-
-  await expect(en).toBeDisabled()
-  await expect(zh).toBeDisabled()
-  await expect(group).toHaveCSS('opacity', '0.5')
-})
-
-test('looks up the base form from its link, counting each lookup on its own word', async ({
-  page,
-}) => {
-  const words: Record<string, object> = {
-    superseded: {
-      Id: 'w-superseded',
-      English: 'superseded',
-      Chinese: 'v. 取代, 接替( supersede的过去式和过去分词 )',
-      Lemma: 'supersede',
-    },
-    supersede: {
-      Id: 'w-supersede',
-      English: 'supersede',
-      Chinese: 'vt. 代替, 接替',
-    },
-  }
-  const reads: unknown[] = []
-  const recorded: unknown[] = []
-  await stubLayoutApis(page)
-  await page.route('**/api/dictionary/entries{,/query}', (route) => {
-    const body = route.request().postDataJSON() as { words: string[] }
-    reads.push(body)
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify([
-        { ...words[body.words[0]], Word: body.words[0], Status: 'found' },
-      ]),
-    })
+    await expect(page.getByText(/No data found/)).toHaveCount(0)
+    await expect(page.getByTitle(/^Looked up/)).toHaveCount(0)
+    expect(recorded).toEqual([])
   })
-  await page.route('**/api/me/word-lookups', (route) => {
-    recorded.push(route.request().postDataJSON())
-    return route.fulfill(json({ queryCount: 1, known: false }))
+
+  test('shows an admin the lookup source on the id line, muted, on a phone', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 800 })
+    await lookUp(
+      page,
+      { ...scratchpad, Source: 'local' },
+      {
+        ...viewer,
+        id: 'admin',
+        name: 'Admin',
+        email: 'admin@example.com',
+        isAdmin: true,
+      }
+    )
+
+    const source = page.getByTitle('Lookup source')
+    const id = page.getByText(`ID ${scratchpad.Id}`)
+    await expect(source).toHaveText('local')
+    await expect(id).toBeVisible()
+    const [s, i] = [await source.boundingBox(), await id.boundingBox()]
+    expect(
+      Math.abs(s!.y + s!.height / 2 - (i!.y + i!.height / 2))
+    ).toBeLessThan(2)
+    expect(s!.x).toBeLessThan(i!.x)
+    expect(await source.evaluate((el) => getComputedStyle(el).color)).toBe(
+      await tokenColour(page, '--muted-foreground')
+    )
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      )
+    ).toBeLessThanOrEqual(0)
   })
-  await page.goto('/lookup')
-  const input = page.getByLabel('Enter English word')
-  await input.fill('superseded')
-  await page.getByRole('button', { name: 'Look Up' }).click()
-  await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
 
-  const link = page.getByRole('button', { name: 'supersede', exact: true })
-  expect(await link.evaluate((el) => getComputedStyle(el).color)).toBe(
-    await tokenColour(page, '--brand')
-  )
-  await link.focus()
-  await page.keyboard.press('Enter')
+  test('fits the 中 / EN switch on a phone, in the brand colour, dimmed while it cannot run', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 800 })
+    await lookUp(page, { ...scratchpad, ExplanationLanguage: 'zh-Hans' })
+    await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
 
-  await expect(
-    page.getByRole('heading', { name: 'supersede', exact: true })
-  ).toBeVisible()
-  await expect(input).toHaveValue('supersede')
-  await expect(page.getByText('ID w-supersede', { exact: true })).toBeVisible()
-  await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
-  expect(reads).toEqual([
-    { words: ['superseded'], includeLemma: true },
-    { words: ['supersede'], includeLemma: true },
-  ])
-  expect(recorded).toEqual([
-    { wordId: 'w-superseded' },
-    { wordId: 'w-supersede' },
-  ])
-})
+    const group = page.getByRole('group', { name: 'Explanation language' })
+    const zh = group.getByRole('button', { name: '中' })
+    const en = group.getByRole('button', { name: 'EN' })
+    await expect(zh).toHaveAttribute('aria-pressed', 'true')
+    for (const button of [zh, en]) {
+      // Each label on one line, inside its segment and on screen.
+      expect(
+        await button.evaluate((el) => el.scrollWidth - el.clientWidth)
+      ).toBeLessThanOrEqual(0)
+      const box = (await button.boundingBox())!
+      expect(box.height).toBeLessThan(2 * (await button.evaluate(lineHeightOf)))
+      expect(box.x + box.width).toBeLessThanOrEqual(375)
+    }
+    await expect
+      .poll(() => zh.evaluate((el) => getComputedStyle(el).backgroundColor))
+      .toBe(await tokenColour(page, '--brand'))
+    await expect(group).toHaveCSS('opacity', '1')
 
-test('shows Look Up pressed while the mouse is held down on it', async ({
-  page,
-}) => {
-  await stubLayoutApis(page)
-  await page.goto('/lookup')
-  const button = page.getByRole('button', { name: 'Look Up' })
-  const pressed = () =>
-    button.evaluate((el) => {
-      const style = getComputedStyle(el)
-      return { scale: style.scale, filter: style.filter }
+    // A switch read that never answers holds the switch disabled.
+    await page.route('**/api/dictionary/entries{,/query}', () => {})
+    await en.click()
+
+    await expect(en).toBeDisabled()
+    await expect(zh).toBeDisabled()
+    await expect(group).toHaveCSS('opacity', '0.5')
+  })
+
+  test('looks up the base form from its link, counting each lookup on its own word', async ({
+    page,
+  }) => {
+    const words: Record<string, object> = {
+      superseded: {
+        Id: 'w-superseded',
+        English: 'superseded',
+        Chinese: 'v. 取代, 接替( supersede的过去式和过去分词 )',
+        Lemma: 'supersede',
+      },
+      supersede: {
+        Id: 'w-supersede',
+        English: 'supersede',
+        Chinese: 'vt. 代替, 接替',
+      },
+    }
+    const reads: unknown[] = []
+    const recorded: unknown[] = []
+    await stubLayoutApis(page)
+    await page.route('**/api/dictionary/entries{,/query}', (route) => {
+      const body = route.request().postDataJSON() as { words: string[] }
+      reads.push(body)
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([
+          { ...words[body.words[0]], Word: body.words[0], Status: 'found' },
+        ]),
+      })
     })
+    await page.route('**/api/me/word-lookups', (route) => {
+      recorded.push(route.request().postDataJSON())
+      return route.fulfill(json({ queryCount: 1, known: false }))
+    })
+    await page.goto('/lookup')
+    const input = page.getByLabel('Enter English word')
+    await input.fill('superseded')
+    await page.getByRole('button', { name: 'Look Up' }).click()
+    await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
 
-  // The input is empty, so releasing the button submits no lookup.
-  await button.hover()
-  await page.mouse.down()
-  await expect
-    .poll(pressed)
-    .toEqual({ scale: '0.97', filter: 'brightness(0.9)' })
+    const link = page.getByRole('button', { name: 'supersede', exact: true })
+    expect(await link.evaluate((el) => getComputedStyle(el).color)).toBe(
+      await tokenColour(page, '--brand')
+    )
+    await link.focus()
+    await page.keyboard.press('Enter')
 
-  await page.mouse.up()
-  await expect.poll(pressed).toEqual({ scale: 'none', filter: 'none' })
+    await expect(
+      page.getByRole('heading', { name: 'supersede', exact: true })
+    ).toBeVisible()
+    await expect(input).toHaveValue('supersede')
+    await expect(
+      page.getByText('ID w-supersede', { exact: true })
+    ).toBeVisible()
+    await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
+    expect(reads).toEqual([
+      { words: ['superseded'], includeLemma: true },
+      { words: ['supersede'], includeLemma: true },
+    ])
+    expect(recorded).toEqual([
+      { wordId: 'w-superseded' },
+      { wordId: 'w-supersede' },
+    ])
+  })
+
+  test('shows Look Up pressed while the mouse is held down on it', async ({
+    page,
+  }) => {
+    await stubLayoutApis(page)
+    await page.goto('/lookup')
+    const button = page.getByRole('button', { name: 'Look Up' })
+    const pressed = () =>
+      button.evaluate((el) => {
+        const style = getComputedStyle(el)
+        return { scale: style.scale, filter: style.filter }
+      })
+
+    // The input is empty, so releasing the button submits no lookup.
+    await button.hover()
+    await page.mouse.down()
+    await expect
+      .poll(pressed)
+      .toEqual({ scale: '0.97', filter: 'brightness(0.9)' })
+
+    await page.mouse.up()
+    await expect.poll(pressed).toEqual({ scale: 'none', filter: 'none' })
+  })
 })
