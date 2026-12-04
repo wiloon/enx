@@ -9,7 +9,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react'
-import Link from 'next/link'
+import { useTranslations } from 'next-intl'
 import { useRouter } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -37,12 +37,13 @@ import {
 } from '@/lib/onboarding'
 import { RECOMMENDED_SITES } from '@/lib/recommendedSites'
 import { SITE } from '@/lib/site'
-import { ENHANCED_PROTECTION_NOTE } from '@/lib/help'
+import { navigateFully } from '@/lib/navigation'
 import SampleArticle from '@/components/reader/SampleArticle'
 import InstallWalkthrough from './InstallWalkthrough'
 import WordLookupIllustration from './WordLookupIllustration'
 import BrandMark from '@/components/site/BrandMark'
 import HomeLink from '@/components/site/HomeLink'
+import UiLanguageSwitch from '@/components/site/UiLanguageSwitch'
 import { Button } from '@/components/ui/button'
 import { unwrap } from '@/lib/apiResult'
 import type { TrialTerms } from '@/lib/trialTerms'
@@ -101,6 +102,7 @@ export default function WelcomeGuide({
   trialTerms?: TrialTerms
 }) {
   const router = useRouter()
+  const t = useTranslations('Welcome')
   const { isLoading, isAuthenticated } = useAuth()
   const signedIn = isLoading ? undefined : isAuthenticated
   const learningMark = useLearningModeMark()
@@ -267,8 +269,9 @@ export default function WelcomeGuide({
 
   // Home's ExtensionBanner then reads "Catglish extension connected".
   useEffect(() => {
-    if (landing === 'app') router.replace('/app')
-  }, [landing, router])
+    // /app is English-only: a full page load gives it its own document.
+    if (landing === 'app') navigateFully('/app', 'replace')
+  }, [landing])
 
   // A failed write still leaves: the guide showing once more is the cheap
   // mistake (Decision 1a).
@@ -292,7 +295,7 @@ export default function WelcomeGuide({
       return
     }
     await recordSkipped()
-    router.push('/app')
+    navigateFully('/app')
   }
 
   // The brand mark counts as Skip setup but always lands home (ADR-047
@@ -314,14 +317,14 @@ export default function WelcomeGuide({
       <div className="space-y-5">
         <p
           role="status"
-          aria-label="Checking extension"
+          aria-label={t('checkingExtensionLabel')}
           className="flex items-center gap-2 text-sm text-muted-foreground"
         >
           <span
             aria-hidden="true"
             className="size-4 animate-spin rounded-full border-2 border-brand/20 border-t-brand motion-reduce:animate-none"
           />
-          Checking extension…
+          {t('checkingExtension')}
         </p>
         {accountEntries && (
           <AccountEntries
@@ -365,13 +368,17 @@ export default function WelcomeGuide({
 
   return (
     <>
-      <header className="mx-auto flex w-full max-w-6xl items-center px-6 pt-6 font-semibold md:px-10">
+      <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 pt-6 font-semibold md:px-10">
         <HomeLink
           className="flex items-center gap-2 rounded-sm transition-opacity hover:opacity-80 active:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
           onClick={leaveByBrandMark}
         >
           <BrandMark />
         </HomeLink>
+        <UiLanguageSwitch
+          variant="bar"
+          className="inline-flex rounded-sm text-sm font-medium text-muted-foreground transition-colors hover:text-foreground active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+        />
       </header>
       <div
         className={`mx-auto grid w-full gap-10 p-6 md:p-10 ${panel !== 'none' ? 'max-w-6xl md:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]' : 'max-w-xl'}`}
@@ -386,19 +393,25 @@ export default function WelcomeGuide({
             />
           ) : landing === 'sign-in' ? (
             <>
-              <h1 className="text-2xl font-bold">Welcome to {SITE.name}</h1>
+              <h1 className="text-2xl font-bold">
+                {t('title', { site: SITE.name })}
+              </h1>
               {stepList(progress.steps, skipPin)}
               <SkipSetup onClick={skipSetup} signedIn={signedIn === true} />
             </>
           ) : landing === 'steps' ? (
             <>
-              <h1 className="text-2xl font-bold">Welcome to {SITE.name}</h1>
+              <h1 className="text-2xl font-bold">
+                {t('title', { site: SITE.name })}
+              </h1>
               {stepList(progress.steps, skipPin)}
               <SkipSetup onClick={skipSetup} signedIn={signedIn === true} />
             </>
           ) : (
             <>
-              <h1 className="text-2xl font-bold">Welcome to {SITE.name}</h1>
+              <h1 className="text-2xl font-bold">
+                {t('title', { site: SITE.name })}
+              </h1>
               <Loading />
               <SkipSetup onClick={skipSetup} signedIn={signedIn === true} />
             </>
@@ -410,7 +423,10 @@ export default function WelcomeGuide({
         )}
         {panel === 'install-walkthrough' && <InstallWalkthrough />}
         {panel === 'sample-article' && (
-          <section className="space-y-4" aria-label="Sample article">
+          <section
+            className="space-y-4"
+            aria-label={t('sampleArticleLabel')}
+          >
             <SampleArticle titleAs="h2" />
           </section>
         )}
@@ -439,9 +455,12 @@ function StepList({
 }) {
   const nextId = steps.find((step) => step.status === 'todo')?.id
   const [showSkippedPin, setShowSkippedPin] = useState(false)
+  const t = useTranslations('Onboarding')
   return (
     <ol className="space-y-5">
-      {steps.map((step) => (
+      {steps.map((step) => {
+        const title = t(step.titleKey, { site: SITE.name })
+        return (
         <li
           key={step.id}
           className="flex gap-3 text-sm"
@@ -456,7 +475,7 @@ function StepList({
                 onClick={() => setShowSkippedPin((shown) => !shown)}
                 className="font-medium text-muted-foreground hover:text-foreground active:opacity-80 focus-visible:outline-2 focus-visible:outline-brand"
               >
-                {step.title}
+                {title}
               </button>
             ) : (
               <p
@@ -468,7 +487,7 @@ function StepList({
                       : 'text-muted-foreground'
                 }
               >
-                {step.title}
+                {title}
               </p>
             )}
             {(step.id === nextId ||
@@ -488,7 +507,8 @@ function StepList({
             )}
           </div>
         </li>
-      ))}
+        )
+      })}
     </ol>
   )
 }
@@ -500,29 +520,30 @@ function StepIcon({
   status: OnboardingStep['status']
   current: boolean
 }) {
+  const t = useTranslations('Welcome')
   if (status === 'done') {
     return (
-      <span className="mt-0.5 shrink-0" aria-label="Done">
+      <span className="mt-0.5 shrink-0" aria-label={t('stepDone')}>
         <Check aria-hidden className="size-4 text-brand" />
       </span>
     )
   }
   if (status === 'skipped') {
     return (
-      <span className="mt-0.5 shrink-0" aria-label="Skipped">
+      <span className="mt-0.5 shrink-0" aria-label={t('stepSkipped')}>
         <CircleSlash aria-hidden className="size-4 text-muted-foreground" />
       </span>
     )
   }
   if (current) {
     return (
-      <span className="mt-0.5 shrink-0" aria-label="Current step">
+      <span className="mt-0.5 shrink-0" aria-label={t('stepCurrent')}>
         <CircleDot aria-hidden className="size-4 text-brand" />
       </span>
     )
   }
   return (
-    <span className="mt-0.5 shrink-0" aria-label="To do">
+    <span className="mt-0.5 shrink-0" aria-label={t('stepTodo')}>
       <Circle aria-hidden className="size-4 text-muted-foreground" />
     </span>
   )
@@ -543,6 +564,7 @@ function StepDetail({
   shortcut?: LearningModeShortcut
   trialTerms: TrialTerms
 }) {
+  const t = useTranslations('Welcome')
   switch (id) {
     case 'install':
       return <InstallButton />
@@ -558,21 +580,20 @@ function StepDetail({
       return (
         <div className="space-y-2">
           <p className="text-muted-foreground">
-            Click the puzzle-piece icon in Chrome&apos;s toolbar, then the pin
-            next to {SITE.name}. Its badge shows when {SITE.name} is on.
+            {t('pinHelp', { site: SITE.name })}
           </p>
           {/* eslint-disable-next-line @next/next/no-img-element -- a static
               illustration from public/, nothing to optimize */}
           <img
             src="/onboarding/pin-icon.svg"
-            alt={`Chrome toolbar: click the puzzle-piece icon, then the pin next to ${SITE.name}`}
+            alt={t('pinAlt', { site: SITE.name })}
             width={360}
             height={200}
             className="w-full max-w-sm rounded-md border"
           />
           {onSkipPin && (
             <Button variant="ghost" size="sm" onClick={onSkipPin}>
-              Skip
+              {t('skipPin')}
             </Button>
           )}
         </div>
@@ -581,14 +602,16 @@ function StepDetail({
       return (
         <div className="space-y-3">
           <p className="text-muted-foreground">
-            Click the {SITE.name} icon in your toolbar, then press the{' '}
-            <ReadWithCatglishChip /> button.
+            {t.rich('enableHelp', {
+              site: SITE.name,
+              chip: () => <ReadWithCatglishChip />,
+            })}
           </p>
           <ShortcutHint shortcut={shortcut} />
           {/* eslint-disable-next-line @next/next/no-img-element -- static illustration */}
           <img
             src="/onboarding/read-with-catglish.svg"
-            alt="Catglish popup with the Read with Catglish button highlighted"
+            alt={t('enableAlt', { site: SITE.name })}
             width={360}
             height={200}
             className="w-full max-w-sm rounded-md border"
@@ -598,10 +621,8 @@ function StepDetail({
     case 'look-up':
       return (
         <p className="text-muted-foreground">
-          <span className="hidden md:inline">
-            Try any word in the article on the right →
-          </span>
-          <span className="md:hidden">Try any word in the article below ↓</span>
+          <span className="hidden md:inline">{t('lookUpRight')}</span>
+          <span className="md:hidden">{t('lookUpBelow')}</span>
         </p>
       )
     default:
@@ -620,45 +641,52 @@ function AccountEntries({
   trialTerms: TrialTerms
   current: boolean
 }) {
+  const t = useTranslations('Welcome')
   const redirect = encodeURIComponent(returnTo)
   // Trial copy from GET /api/billing/trial-terms (#1238 / ADR-098 Decision
   // 9): amount+length when known, the generic sentence when unknown, and
   // no line when the trial is off.
   const creditsLine =
     trialTerms.status === 'terms'
-      ? `${trialTerms.amount.toLocaleString('en-US')} free AI credits included, valid for ${trialTerms.ttlDays} days.`
+      ? t('creditsTerms', {
+          amount: trialTerms.amount,
+          days: trialTerms.ttlDays,
+        })
       : trialTerms.status === 'unknown'
-        ? 'Free AI credits included to get you started.'
+        ? t('creditsUnknown')
         : null
+  // The account pages are English-only: plain anchors give them a document
+  // of their own, with the right <html lang> (a client navigation would keep
+  // this page's).
   return (
     <div className="space-y-2 text-sm">
-      <p className="text-muted-foreground">
-        Words you look up while signed in appear underlined when you see them
-        again, your Word List syncs across devices, and you get sentence
-        translation and AI explanations.
-      </p>
+      <p className="text-muted-foreground">{t('accountIntro')}</p>
       {creditsLine ? (
         <p className="text-muted-foreground">{creditsLine}</p>
       ) : null}
       <Button asChild variant={current ? 'brand' : 'outline'}>
-        <Link href={`/sign-up?redirect_url=${redirect}`}>
-          Create free account
-        </Link>
+        <a href={`/sign-up?redirect_url=${redirect}`}>
+          {t('createAccountButton')}
+        </a>
       </Button>
       <p className="text-muted-foreground">
-        Already have an account?{' '}
-        <Link
-          href={`/sign-in?redirect_url=${redirect}`}
-          className="rounded-sm font-medium text-brand underline underline-offset-4 hover:decoration-2 active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-        >
-          Sign in
-        </Link>
+        {t.rich('haveAccount', {
+          link: (chunks) => (
+            <a
+              href={`/sign-in?redirect_url=${redirect}`}
+              className="rounded-sm font-medium text-brand underline underline-offset-4 hover:decoration-2 active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+            >
+              {chunks}
+            </a>
+          ),
+        })}
       </p>
     </div>
   )
 }
 
 function InstallButton() {
+  const t = useTranslations('Welcome')
   const storeUrl = webStoreUrl()
   const [chromium] = useState(
     () => typeof navigator === 'undefined' || isChromium(navigator.userAgent)
@@ -666,8 +694,7 @@ function InstallButton() {
   return (
     <div className="space-y-2">
       <p className="text-muted-foreground">
-        Install {SITE.name} to look up words while browsing English pages. After
-        installing, return here to continue setup.
+        {t('installIntro', { site: SITE.name })}
       </p>
       {storeUrl ? (
         <>
@@ -678,33 +705,35 @@ function InstallButton() {
             className="active:opacity-80"
           >
             <a href={storeUrl} target="_blank" rel="noopener noreferrer">
-              Add to Chrome
+              {t('addToChrome')}
             </a>
           </Button>
           <p className="rounded-md border border-warning bg-warning-muted p-3 text-warning-foreground">
-            {ENHANCED_PROTECTION_NOTE}
+            {t('enhancedProtectionNote', { site: SITE.name })}
           </p>
         </>
       ) : (
         <Button variant="brand" size="sm" disabled>
-          Coming soon to the Chrome Web Store
+          {t('comingSoon')}
         </Button>
       )}
       <p className="text-muted-foreground">
-        Can’t access the Chrome Web Store?{' '}
-        <Link
-          href="/help/install/offline"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="rounded-sm text-brand hover:underline active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-        >
-          Install manually from a ZIP file
-        </Link>
-        .
+        {t.rich('offlineHelp', {
+          link: (chunks) => (
+            <a
+              href="/help/install/offline"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-sm text-brand hover:underline active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+            >
+              {chunks}
+            </a>
+          ),
+        })}
       </p>
       {!chromium && (
         <p className="text-muted-foreground">
-          {SITE.name} needs Chrome (or another Chromium browser such as Edge).
+          {t('needsChromium', { site: SITE.name })}
         </p>
       )}
     </div>
@@ -712,8 +741,13 @@ function InstallButton() {
 }
 
 function LoadingSpinner() {
+  const t = useTranslations('Welcome')
   return (
-    <p role="status" aria-label="Loading" className="flex justify-center">
+    <p
+      role="status"
+      aria-label={t('loadingLabel')}
+      className="flex justify-center"
+    >
       <span
         aria-hidden="true"
         className="size-5 animate-spin rounded-full border-2 border-brand/20 border-t-brand motion-reduce:animate-none"
@@ -723,7 +757,8 @@ function LoadingSpinner() {
 }
 
 function Loading() {
-  return <p className="text-sm text-muted-foreground">Loading…</p>
+  const t = useTranslations('Welcome')
+  return <p className="text-sm text-muted-foreground">{t('loading')}</p>
 }
 
 // Findable but not encouraged: muted and always underlined, never brand
@@ -735,6 +770,7 @@ function SkipSetup({
   onClick: () => void
   signedIn: boolean
 }) {
+  const t = useTranslations('Welcome')
   return (
     <div className="space-y-1 text-sm text-muted-foreground">
       <button
@@ -742,20 +778,21 @@ function SkipSetup({
         onClick={onClick}
         className="rounded-sm underline underline-offset-4 transition-colors hover:text-foreground active:text-foreground/80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
       >
-        Skip setup
+        {t('skipSetup')}
       </button>
       {signedIn && (
-        <p className="text-muted-foreground">
-          You can finish it later from your dashboard.
-        </p>
+        <p className="text-muted-foreground">{t('finishLater')}</p>
       )}
     </div>
   )
 }
 
 function ShortcutHint({ shortcut }: { shortcut?: LearningModeShortcut }) {
+  const t = useTranslations('Welcome')
   return shortcut?.bound ? (
-    <p className="text-xs text-muted-foreground">Or press {shortcut.key}</p>
+    <p className="text-xs text-muted-foreground">
+      {t('shortcutHint', { key: shortcut.key })}
+    </p>
   ) : null
 }
 
@@ -767,6 +804,7 @@ function Finished({
   setupStatus: ReactNode
   shortcut?: LearningModeShortcut
 }) {
+  const t = useTranslations('Welcome')
   return (
     <>
       {setupStatus}
@@ -775,15 +813,17 @@ function Finished({
           className="size-6 shrink-0 text-brand"
           aria-hidden="true"
         />
-        You&apos;re all set
+        {t('allSet')}
       </h1>
       <p className="text-sm">
-        On any English article, click the {SITE.name} icon in your toolbar, then
-        press the <ReadWithCatglishChip /> button.
+        {t.rich('finishedHelp', {
+          site: SITE.name,
+          chip: () => <ReadWithCatglishChip />,
+        })}
       </p>
       <ShortcutHint shortcut={shortcut} />
       <div className="space-y-2">
-        <h2 className="text-sm font-semibold">Something to read</h2>
+        <h2 className="text-sm font-semibold">{t('somethingToRead')}</h2>
         <ul className="space-y-2 text-sm">
           {RECOMMENDED_SITES.map((site) => (
             <li key={site.url}>
@@ -798,7 +838,7 @@ function Finished({
                   className="ml-1 inline size-3.5"
                   aria-hidden="true"
                 />
-                <span className="sr-only"> (opens in a new tab)</span>
+                <span className="sr-only"> {t('opensInNewTab')}</span>
               </a>
               <span className="text-muted-foreground">
                 {' '}
@@ -809,10 +849,11 @@ function Finished({
         </ul>
       </div>
       <Button asChild variant="brand">
-        <Link href="/app">
-          Go to your dashboard
+        {/* English-only: a plain anchor loads its own document. */}
+        <a href="/app">
+          {t('dashboard')}
           <ArrowRight aria-hidden="true" />
-        </Link>
+        </a>
       </Button>
     </>
   )

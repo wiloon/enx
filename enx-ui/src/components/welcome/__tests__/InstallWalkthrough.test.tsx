@@ -1,5 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
 import InstallWalkthrough from '../InstallWalkthrough'
+import { renderWithIntl as render } from '@/test-utils/intl'
 
 const slideImage = () => screen.getByRole('img')
 const slideButton = (n: number) =>

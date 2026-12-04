@@ -1,11 +1,13 @@
 import {
   act,
   fireEvent,
-  render,
+  render as bareRender,
   screen,
   waitFor,
   within,
 } from '@testing-library/react'
+import type { RenderOptions } from '@testing-library/react'
+import { IntlWrapper } from '@/test-utils/intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import WelcomeGuide from '../WelcomeGuide'
 import AppHome from '@/app/(default)/(app)/app/page'
@@ -25,9 +27,19 @@ jest.mock('@/services/api', () => ({
 const replace = jest.fn()
 const push = jest.fn()
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ replace, push }),
+  useRouter: () => ({ replace, push, refresh: jest.fn() }),
   usePathname: () => '/welcome',
 }))
+// Full-page loads are recorded on the same spies the router used to take.
+jest.mock('@/lib/navigation', () => ({
+  navigateFully: (url: string, mode?: 'push' | 'replace') =>
+    (mode === 'replace' ? replace : push)(url),
+}))
+
+// Every render here is in English unless a test passes another language.
+function render(ui: React.ReactElement, options?: RenderOptions) {
+  return bareRender(ui, { wrapper: IntlWrapper('en'), ...options })
+}
 
 jest.mock('@/hooks/useExtensionStatus', () => ({
   useExtensionStatus: () => 'installed',

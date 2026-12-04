@@ -14,8 +14,9 @@ jest.mock('@/services/api', () => ({
 }))
 
 const replace = jest.fn()
-jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: jest.fn(), replace }),
+jest.mock('@/lib/navigation', () => ({
+  navigateFully: (url: string, mode?: 'push' | 'replace') =>
+    mode === 'replace' ? replace(url) : undefined,
 }))
 
 jest.mock('@/hooks/useAuth', () => ({

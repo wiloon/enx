@@ -3,8 +3,6 @@
 // which screen the user clicked through, so a user who already did a step
 // (signed in, or had Chrome pin the icon) sees it ticked on arrival.
 
-import { SITE } from './site'
-
 export interface OnboardingState {
   installed: boolean
   signedIn: boolean
@@ -25,7 +23,7 @@ export type OnboardingStepStatus = 'todo' | 'done' | 'skipped'
 export interface OnboardingStep {
   id: OnboardingStepId
   status: OnboardingStepStatus
-  title: string
+  titleKey: OnboardingTitleKey
 }
 
 export interface OnboardingProgress {
@@ -36,34 +34,50 @@ export interface OnboardingProgress {
   complete: boolean
 }
 
-// The only copy of the step titles (ADR-047 Decision 6), as /welcome words
-// them; Home overrides some below.
-export const ONBOARDING_STEP_TITLES: Record<OnboardingStepId, string> = {
-  install: `Add ${SITE.name} to Chrome`,
-  'sign-in': 'Sign in',
-  pin: `Pin the ${SITE.name} icon`,
-  enable: `Turn on ${SITE.name}`,
-  'look-up': 'Click any word in the article',
+// The step titles (ADR-047 Decision 6) as message keys: the Onboarding
+// namespace of the message files holds the words, so this module stays free of
+// the UI framework. /welcome and Home resolve them (Home always in English).
+export type OnboardingTitleKey =
+  | 'install'
+  | 'installDone'
+  | 'signIn'
+  | 'signedIn'
+  | 'createAccount'
+  | 'pin'
+  | 'pinDone'
+  | 'enable'
+  | 'enableHome'
+  | 'lookUp'
+  | 'lookUpHome'
+
+const ONBOARDING_STEP_TITLES: Record<OnboardingStepId, OnboardingTitleKey> = {
+  install: 'install',
+  'sign-in': 'signIn',
+  pin: 'pin',
+  enable: 'enable',
+  'look-up': 'lookUp',
 }
 
 // Home has no toolbar step to point at and no article on the page; its
 // steps say what happens on /welcome, where the card's button leads.
-const HOME_STEP_TITLES: Partial<Record<OnboardingStepId, string>> = {
-  enable: `Turn on ${SITE.name} for the article`,
-  'look-up': "Click any word you don't know",
-}
+const HOME_STEP_TITLES: Partial<Record<OnboardingStepId, OnboardingTitleKey>> =
+  {
+    enable: 'enableHome',
+    'look-up': 'lookUpHome',
+  }
 
 // The finished view's status list (#873) states what is in place.
-const CHECK_DONE_TITLES: Partial<Record<OnboardingStepId, string>> = {
-  pin: `${SITE.name} icon pinned`,
-  'sign-in': 'Signed in',
-}
+const CHECK_DONE_TITLES: Partial<Record<OnboardingStepId, OnboardingTitleKey>> =
+  {
+    pin: 'pinDone',
+    'sign-in': 'signedIn',
+  }
 
 const stepTitle = (
   id: OnboardingStepId,
   view: OnboardingView,
   status: OnboardingStepStatus
-): string =>
+): OnboardingTitleKey =>
   (view === 'home' ? HOME_STEP_TITLES[id] : undefined) ??
   (view === 'check' && status === 'done' ? CHECK_DONE_TITLES[id] : undefined) ??
   ONBOARDING_STEP_TITLES[id]
@@ -129,11 +143,11 @@ export function onboardingSteps(
     .map(([id, s]) => ({
       id,
       status: s,
-      title:
+      titleKey:
         id === 'install' && s === 'done'
-          ? `${SITE.name} extension installed`
+          ? ('installDone' as const)
           : id === 'sign-in' && s !== 'done'
-            ? 'Create your free account'
+            ? ('createAccount' as const)
             : stepTitle(id, view, s),
     }))
   const current = steps.find((step) => step.status === 'todo')?.id ?? null

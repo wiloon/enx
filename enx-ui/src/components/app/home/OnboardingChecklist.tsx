@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { useTranslations } from 'next-intl'
 import { ArrowRight, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { homeChecklistSteps } from '@/lib/onboarding'
@@ -15,6 +15,8 @@ export default function OnboardingChecklist({
 }: {
   status: ExtensionStatus
 }) {
+  // Home is an English-only page, so these titles resolve in English.
+  const t = useTranslations('Onboarding')
   // Until the extension check answers, the install step would flash in or out.
   if (status === 'unknown') return null
   const steps = homeChecklistSteps(status === 'installed')
@@ -49,7 +51,7 @@ export default function OnboardingChecklist({
               </span>
               <span className={isDone ? 'text-muted-foreground' : undefined}>
                 {isDone && <span className="sr-only">Done: </span>}
-                {step.title}
+                {t(step.titleKey, { site: SITE.name })}
               </span>
             </li>
           )
@@ -57,10 +59,12 @@ export default function OnboardingChecklist({
       </ol>
 
       <Button asChild variant="brand" className="mt-5">
-        <Link href="/welcome">
+        {/* /welcome follows the UI language choice: a plain anchor loads
+            its own document, with the right <html lang>. */}
+        <a href="/welcome">
           Start with a sample article
           <ArrowRight aria-hidden />
-        </Link>
+        </a>
       </Button>
     </section>
   )

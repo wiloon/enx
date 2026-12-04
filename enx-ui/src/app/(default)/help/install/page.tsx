@@ -108,7 +108,9 @@ export default function InstallPage() {
           sample article there.
         </p>
         <p>
-          <Link href="/welcome">Continue setup</Link> ·{' '}
+          {/* /welcome follows the UI language choice: a plain anchor loads
+              its own document. */}
+          <a href="/welcome">Continue setup</a> ·{' '}
           <Link href="/help/get-started">Read the getting-started guide</Link>
         </p>
       </section>
