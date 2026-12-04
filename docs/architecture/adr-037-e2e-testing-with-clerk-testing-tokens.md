@@ -2,7 +2,7 @@
 
 | 字段 | 值 |
 | --- | --- |
-| **状态** | Accepted — 2026-09-25。Decision 1-5 已实现（分支 `feat/e2e-clerk-testing`）。需要登录的用例尚未在真实凭据下跑通过一次：实现时 AI 会话无权读取 Clerk secret key，由维护者本地跑（见「验证」） |
+| **状态** | Accepted — 2026-09-25；Amended by ADR-109（Decision 3：每次运行只登录一次，用例复用保存的登录态）。Decision 1-5 已实现（分支 `feat/e2e-clerk-testing`）。需要登录的用例尚未在真实凭据下跑通过一次：实现时 AI 会话无权读取 Clerk secret key，由维护者本地跑（见「验证」） |
 | **日期** | 2026-09-25 |
 | **关联** | [`adr-015-cognito-to-clerk-auth-migration.md`](adr-015-cognito-to-clerk-auth-migration.md)（Clerk 取代 Cognito；扩展经 `syncHost` 同步网站会话）、[`adr-034-site-support-on-demand-injection-and-generic-content-detection.md`](adr-034-site-support-on-demand-injection-and-generic-content-detection.md)（`content_scripts.matches` 收窄）、`docs/tasks/BACKLOG-2026-09-24-preexisting-issues.md` §2 |
 
