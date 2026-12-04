@@ -49,7 +49,7 @@ For enx-chrome server startup failures, read `test-results/servers/*.log`; filte
 
 Signed-in e2e uses Clerk's official testing package, `@clerk/testing`, against the **development** instance (ADR-037): `clerkSetup()` gets a Testing Token that gets past bot detection, and `clerk.signIn()` signs a test user in with a sign-in ticket, skipping the email code. There is no test-only auth bypass in product code, by design (ADR-037 option A, rejected).
 
-- Needs `CLERK_SECRET_KEY` (dev instance, `sk_test_…`; `clerkSetup` refuses a production key) and `E2E_CLERK_USER_EMAIL=e2e+clerk_test@example.com` (already created in the dev instance).
+- Needs `CLERK_SECRET_KEY` (dev instance, `sk_test_…`; ENX's choice, not a Clerk limit: Clerk has supported production Testing Tokens since 2025-08, but ADR-037 keeps e2e on the development instance) and `E2E_CLERK_USER_EMAIL=e2e+clerk_test@example.com` (already created in the dev instance).
 - Agents run signed-in specs themselves: load the dev key from the main checkout's `enx-ui/.env.local` into the test process only (`set -a; . <main checkout>/enx-ui/.env.local; set +a`), never print it. The maintainer approved this for the dev key on 2026-10-13.
 - Without them, signed-in specs in the local lane are skipped with a stated reason, never faked. The HomeLab lane (`homelab-deployment.spec.ts`) fails instead of skipping. Specs that need no sign-in (options page, signed-out popup) run anywhere.
 - enx-chrome: `pnpm build:e2e`, then `CLERK_SECRET_KEY=… E2E_CLERK_USER_EMAIL=… pnpm test:e2e`. `E2E_CHROMIUM_PATH` points at an installed Chromium when Playwright's own build is missing (it must be Chromium; branded Chrome ignores `--load-extension`).
