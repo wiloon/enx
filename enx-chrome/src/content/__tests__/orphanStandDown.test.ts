@@ -4,6 +4,7 @@
 // One global `chrome` serves every loaded script, so an orphan is simulated by
 // removing the runtime id while the event is dispatched.
 
+import { PIN_HINT_DURATION_MS } from '@/components/PinHint'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import type { SiteOrigins } from '@/lib/siteAdapters'
 import {
@@ -319,19 +320,36 @@ describe('an orphan that is told to stand down', () => {
 
   it('stands down even when learning mode was already off', async () => {
     showPinHint = true
+    // The pin hint's auto-dismiss timer: remember its id, then watch for its
+    // cancellation.
+    const dismissTimers: unknown[] = []
+    const realSetTimeout = window.setTimeout.bind(window)
+    jest.spyOn(window, 'setTimeout').mockImplementation(((
+      fn: () => void,
+      ms?: number
+    ) => {
+      const id = realSetTimeout(fn, ms)
+      if (ms === PIN_HINT_DURATION_MS) dismissTimers.push(id)
+      return id
+    }) as typeof window.setTimeout)
+    const cleared = jest.spyOn(window, 'clearTimeout')
     const send = await loadContentScript()
     await send({ action: 'enxRun' })
     await clickFox() // the reading tracker now holds unreported progress
     await send({ action: 'enxStop' })
     await settle()
     expect(document.querySelector('.enx-pin-hint')).not.toBeNull()
+    expect(dismissTimers).toHaveLength(1)
+    expect(cleared).not.toHaveBeenCalledWith(dismissTimers[0])
 
     orphanAndAnnounce()
     setRuntimeId(LIVE_ID)
     sent = []
     window.dispatchEvent(new Event('pagehide'))
+    await settle()
 
     expect(document.querySelector('.enx-pin-hint')).toBeNull()
+    expect(cleared).toHaveBeenCalledWith(dismissTimers[0])
     expect(sent.filter(m => m.type === 'reportReadingProgress')).toEqual([])
   })
 
