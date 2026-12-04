@@ -30,7 +30,18 @@ import {
 } from '@/lib/serverPreferences'
 import { wordKey } from '@/lib/wordHighlight'
 import { asSpanPairs } from '@/lib/spanPairs'
-import { isLookupQuotaExceeded, LOOKUP_QUOTA_MESSAGE } from '@/lib/rateLimit'
+import {
+  mapApiRequestFailure,
+  NETWORK_ERROR_MESSAGE,
+  SERVICE_UNAVAILABLE_MESSAGE,
+} from '@/lib/apiRequestFailure'
+import {
+  classifyStatus,
+  decideApiRequestRetry,
+  GATEWAY_RETRY_DELAYS_MS,
+  IDEMPOTENT_RETRY_DELAYS_MS,
+  type ApiRequestEvent,
+} from '@/lib/apiRequestRetry'
 import { createAccountSession, type Invalidation } from '@/lib/accountSession'
 import { createReadingPositionWriter } from '@/lib/readingPositionWriter'
 import { createCoalescedSync } from '@/lib/coalescedSync'
@@ -646,34 +657,12 @@ const sessionFlags = (response: ApiRequestResult) => ({
   accountGeneration: response.accountGeneration,
 })
 
-// Retry-After in seconds (the only form enx-api sends), as milliseconds.
-const retryAfterMs = (response: Response): number | undefined => {
-  const seconds = Number(response.headers?.get('Retry-After'))
-  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined
+export {
+  SERVICE_UNAVAILABLE_MESSAGE,
+  NETWORK_ERROR_MESSAGE,
+  GATEWAY_RETRY_DELAYS_MS,
+  IDEMPOTENT_RETRY_DELAYS_MS,
 }
-
-const GATEWAY_ERROR_STATUSES = new Set([502, 503, 504])
-// Waits before replaying a request the gateway answered 503 on its own, e.g.
-// Kong with no ready enx-api pod during a Recreate redeploy (a few seconds).
-// Only 503: the request never reached enx-api, so a replay cannot charge AI
-// credit or bump a Query Count twice. A gateway 502/504 can come after
-// enx-api already handled the request, so those are not replayed.
-export const GATEWAY_RETRY_DELAYS_MS = [500, 1500]
-export const SERVICE_UNAVAILABLE_MESSAGE =
-  'Service temporarily unavailable. Please retry.'
-// Shown when fetch itself fails (offline, DNS, host unreachable). The target
-// URL and the Options hint are for developers, so they go to swlog instead.
-export const NETWORK_ERROR_MESSAGE =
-  "Couldn't connect to Catglish. Check your internet connection and try again."
-
-// Waits before replaying a call that opted in with `{ retry: true }` (#133).
-// Only calls safe to repeat may opt in: they can be replayed after a network
-// failure or any 5xx, even when enx-api already handled the first attempt.
-// The lookup GET qualifies: it only reads the Query Count, and a replay
-// costs at most one more lookup against the daily quota (ADR-059 Decision
-// 3). POST /api/me/word-lookups (adds to the Query Count) and AI calls
-// (spend credit) must not.
-export const IDEMPOTENT_RETRY_DELAYS_MS = [500, 1500]
 
 export interface ApiRequestPolicy {
   retry?: boolean
@@ -728,19 +717,24 @@ export const makeApiRequest = async (
     return requestIsCurrent()
   }
   let forceRefresh = false
-  let gatewayRetries = 0
-  let idempotentRetries = 0
-  // Waits and reports true while an opted-in call has retries left.
-  const waitToRetry = async (reason: string): Promise<boolean> => {
-    if (!retry || idempotentRetries >= IDEMPOTENT_RETRY_DELAYS_MS.length) {
-      return false
-    }
-    const delay = IDEMPOTENT_RETRY_DELAYS_MS[idempotentRetries++]
+  let retriesSpent = 0
+  // Waits and reports true while the policy allows another replay.
+  const waitToRetry = async (
+    event: ApiRequestEvent,
+    reason: string
+  ): Promise<boolean> => {
+    const decision = decideApiRequestRetry(
+      { retry, gatewayRetry },
+      retriesSpent,
+      event
+    )
+    if (decision === 'stop') return false
+    retriesSpent++
     swlog(
-      `${reason} from ${endpoint}, retry ${idempotentRetries} in ${delay}ms`,
+      `${reason} from ${endpoint}, retry ${retriesSpent} in ${decision.waitMs}ms`,
       'warn'
     )
-    await new Promise(resolve => setTimeout(resolve, delay))
+    await sleep(decision.waitMs)
     return true
   }
 
@@ -800,7 +794,10 @@ export const makeApiRequest = async (
           headers,
         })
       } catch (error) {
-        if (isNetworkFailure(error) && (await waitToRetry('network failure'))) {
+        if (
+          isNetworkFailure(error) &&
+          (await waitToRetry('network failure', 'network failure'))
+        ) {
           continue
         }
         throw error
@@ -847,76 +844,36 @@ export const makeApiRequest = async (
           }
         }
 
+        // An opted-in server error is replayed before its body is read.
         if (
-          response.status >= 500 &&
-          (await waitToRetry(`HTTP ${response.status}`))
+          await waitToRetry(
+            classifyStatus(response.status),
+            `HTTP ${response.status}`
+          )
         ) {
           continue
         }
 
-        // Try to get error details from response body
-        let errorMessage = `HTTP ${response.status}: ${response.statusText}`
-        let fromApi = false
-        let code: string | undefined
-        let upgrade = false
-        let worded = false
+        // A body that is not JSON is read as no body.
+        let body: unknown
         try {
-          const errorData = await response.json()
-          if (errorData.error || errorData.message) {
-            errorMessage = errorData.error || errorData.message
-            worded = true
-          }
-          if (typeof errorData.code === 'string') code = errorData.code
-          upgrade = errorData.upgrade === true
-          fromApi = 'success' in errorData || 'error' in errorData
+          body = await response.json()
         } catch {
-          // Ignore JSON parsing errors, use default message
+          body = undefined
         }
-        // The UI shows a quota refusal's own words, so a bare one needs some.
-        if (
-          !worded &&
-          isLookupQuotaExceeded({ status: response.status, code })
-        ) {
-          errorMessage = LOOKUP_QUOTA_MESSAGE
-        }
-
-        // A 502/503/504 that enx-api did not write itself came from the
-        // gateway in front of it (Kong's "failure to get a peer from the
-        // ring-balancer" during a homelab redeploy, a Cloudflare/nginx HTML
-        // page in production). Its text means nothing to a reader.
-        if (GATEWAY_ERROR_STATUSES.has(response.status) && !fromApi) {
-          // An opted-in call already spent its own retries above.
-          if (
-            !retry &&
-            gatewayRetry &&
-            response.status === 503 &&
-            gatewayRetries < GATEWAY_RETRY_DELAYS_MS.length
-          ) {
-            const delay = GATEWAY_RETRY_DELAYS_MS[gatewayRetries++]
-            swlog(
-              `gateway 503 from ${endpoint}, retry ${gatewayRetries} in ${delay}ms`,
-              'warn'
-            )
-            await new Promise(resolve => setTimeout(resolve, delay))
-            continue
-          }
-          errorMessage = SERVICE_UNAVAILABLE_MESSAGE
-        }
+        const { result, event } = mapApiRequestFailure({
+          status: response.status,
+          statusText: response.statusText,
+          body,
+          retryAfter: response.headers?.get('Retry-After') ?? null,
+        })
+        if (await waitToRetry(event, 'gateway 503')) continue
 
         // Returned directly (not thrown) so response.status survives into
         // ApiRequestResult -- the catch block below only handles genuine
         // exceptions (network failure, session expiry) that never got a
         // real HTTP status.
-        const failure: ApiRequestResult = {
-          success: false,
-          error: errorMessage,
-          status: response.status,
-        }
-        if (code) failure.code = code
-        if (upgrade) failure.upgrade = true
-        const wait = retryAfterMs(response)
-        if (wait !== undefined) failure.retryAfterMs = wait
-        return failure
+        return result
       }
 
       if (forceRefresh) {

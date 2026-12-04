@@ -242,6 +242,22 @@ describe('background makeApiRequest / Clerk session token', () => {
     expect(global.fetch).not.toHaveBeenCalled()
   })
 
+  it('refuses an account request from a browser that never signed in, with no fetch and no session-expired broadcast', async () => {
+    setClerkSession(null)
+    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(200, {}))
+
+    const result = await makeApiRequest('/api/me')
+
+    expect(result).toEqual({
+      success: false,
+      error: 'Your session has expired. Please login again.',
+      sessionExpired: true,
+    })
+    expect(global.fetch).not.toHaveBeenCalled()
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
+  })
+
   it('force-refreshes the token once on a 401, then reports session-expired when Clerk is signed out', async () => {
     expireOnForcedMint()
     ;(global.fetch as jest.Mock).mockResolvedValue(jsonResponse(401, {}))
@@ -846,13 +862,21 @@ describe('background makeApiRequest / Clerk session token', () => {
       const pending = makeApiRequest('/api/translate/sentence', {
         method: 'POST',
       })
-      await jest.runAllTimersAsync()
+      await jest.advanceTimersByTimeAsync(0)
+      expect(global.fetch).toHaveBeenCalledTimes(1)
+      await jest.advanceTimersByTimeAsync(499)
+      expect(global.fetch).toHaveBeenCalledTimes(1)
+      await jest.advanceTimersByTimeAsync(1)
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+      await jest.advanceTimersByTimeAsync(1499)
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+      await jest.advanceTimersByTimeAsync(1)
+      expect(global.fetch).toHaveBeenCalledTimes(3)
 
       expect(await pending).toEqual({
         success: true,
         data: { chinese: '缺点' },
       })
-      expect(global.fetch).toHaveBeenCalledTimes(3)
     })
 
     it('gives up after its retries with the readable message', async () => {
@@ -985,6 +1009,57 @@ describe('background makeApiRequest / Clerk session token', () => {
 
       expect(await run(true)).toEqual(want)
       expect(global.fetch).toHaveBeenCalledTimes(3)
+    })
+
+    it('starts the next fetch before an error body to be retried is read', async () => {
+      const first = jsonResponse(500, { success: false, message: 'x' }, false)
+      const read = jest.fn(first.json)
+      first.json = read
+      ;(global.fetch as jest.Mock)
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(jsonResponse(200, {}))
+
+      const pending = makeApiRequest(
+        '/api/me/words/cat/known',
+        { method: 'PUT' },
+        { retry: true }
+      )
+      await jest.advanceTimersByTimeAsync(500)
+
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+      expect(read).not.toHaveBeenCalled()
+      expect(await pending).toEqual({ success: true, data: {} })
+    })
+
+    it('keeps both timed retries after a 401 replay', async () => {
+      ;(global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse(401, {}))
+        .mockResolvedValueOnce(jsonResponse(500, { success: false }, false))
+        .mockResolvedValueOnce(jsonResponse(500, { success: false }, false))
+        .mockResolvedValueOnce(jsonResponse(200, { Known: true }))
+
+      expect(await run(true)).toEqual({
+        success: true,
+        data: { Known: true },
+      })
+      expect(global.fetch).toHaveBeenCalledTimes(4)
+    })
+
+    it.each([
+      ['malformed JSON', () => Promise.reject(new SyntaxError('bad'))],
+      ['null', async () => null],
+      ['a string', async () => 'oops'],
+      ['a number', async () => 7],
+    ])('reads %s as a missing body', async (_name, json) => {
+      const response = jsonResponse(502, {}, false)
+      response.json = json as typeof response.json
+      ;(global.fetch as jest.Mock).mockResolvedValue(response)
+
+      expect(await run(false)).toEqual({
+        success: false,
+        error: SERVICE_UNAVAILABLE_MESSAGE,
+        status: 502,
+      })
     })
 
     it('does not retry a 4xx answer', async () => {
