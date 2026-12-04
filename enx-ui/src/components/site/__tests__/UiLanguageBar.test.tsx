@@ -172,6 +172,22 @@ describe('UiLanguageBar on a page localised by choice (/welcome)', () => {
     expect(screen.queryByTestId('ui-language-bar')).toBeNull()
   })
 
+  it('keeps the offer gone when the header switch goes there and back', () => {
+    setLanguages(['zh-CN'])
+    const view = renderWelcomeBar('en')
+    expect(screen.getByTestId('ui-language-bar')).toBeInTheDocument()
+    const bar = (locale: 'en' | 'zh') => (
+      <UiLanguageBar
+        prompts={PROMPTS}
+        closeLabel="Close"
+        renderedLocale={locale}
+      />
+    )
+    view.rerender(bar('zh'))
+    view.rerender(bar('en'))
+    expect(screen.queryByTestId('ui-language-bar')).toBeNull()
+  })
+
   it('sets no cookie when a visitor without a choice opens the page', () => {
     renderWelcomeBar('en')
     expect(choice()).toBeUndefined()

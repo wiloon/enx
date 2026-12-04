@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { NextIntlClientProvider } from 'next-intl'
 import WelcomeGuide from '../WelcomeGuide'
 import { useAuth } from '@/hooks/useAuth'
+import { apiService } from '@/services/api'
 import en from '../../../../messages/en.json'
 import zh from '../../../../messages/zh.json'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
@@ -118,6 +119,41 @@ describe('WelcomeGuide in Chinese', () => {
     expect(mockPush).toHaveBeenLastCalledWith('/zh')
     expect(document.querySelector('header a[href="/zh"]')).not.toBeNull()
     expect(document.cookie).not.toContain('catglish_ui_language=en')
+  })
+
+  it('keeps an existing zh choice when leaving by Skip setup', async () => {
+    document.cookie = 'catglish_ui_language=zh; Path=/'
+    installExtension(false)
+    await renderGuide('zh')
+    fireEvent.click(screen.getByRole('button', { name: '跳过设置' }))
+    expect(document.cookie).toContain('catglish_ui_language=zh')
+  })
+
+  it('records the skip and lands on the Chinese home when a signed-in visitor clicks the logo', async () => {
+    document.cookie = 'catglish_ui_language=zh; Path=/'
+    ;(useAuth as jest.Mock).mockReturnValue({
+      isLoading: false,
+      isAuthenticated: true,
+    })
+    ;(apiService.getPreferences as jest.Mock).mockResolvedValue({
+      success: true,
+      data: { onboardingCompleted: false },
+    })
+    ;(apiService.updatePreferences as jest.Mock).mockResolvedValue({
+      success: true,
+      data: { onboardingCompleted: true },
+    })
+    installExtension(false)
+    await renderGuide('zh')
+    const logo = document.querySelector('header a[href="/zh"]')!
+    await act(async () => {
+      fireEvent.click(logo)
+    })
+    expect(apiService.updatePreferences).toHaveBeenCalledWith({
+      onboardingCompleted: true,
+    })
+    expect(mockPush).toHaveBeenLastCalledWith('/zh')
+    expect(document.cookie).toContain('catglish_ui_language=zh')
   })
 
   it('shows the Chinese titles, status labels and Chrome control names', async () => {

@@ -94,7 +94,14 @@ export default function UiLanguageBar({
     setOffer(wanted)
   }, [page, pathname])
 
-  // The header switch can reach the offered language without a navigation.
+  // The header switch can reach the offered language without a navigation:
+  // the offer is then redundant, and must not return when the page switches
+  // back, so it is dropped from state rather than only hidden.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (offer !== null && offer === page) setOffer(null)
+  }, [offer, page])
+
   if (offer === null || offer === page) return null
   const next = byChoice ? null : uiLanguageSwitch(pathname, offer)
   if (next !== null && next.kind !== 'navigate') return null
