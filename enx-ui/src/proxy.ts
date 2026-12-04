@@ -1,8 +1,4 @@
-import {
-  NextResponse,
-  type NextFetchEvent,
-  type NextRequest,
-} from 'next/server'
+import { NextRequest, NextResponse, type NextFetchEvent } from 'next/server'
 import createMiddleware from 'next-intl/middleware'
 import { getAuthAdapter } from '@/auth'
 import { routing } from '@/i18n/routing'
@@ -43,9 +39,18 @@ export default function proxy(req: NextRequest, event: NextFetchEvent) {
   const { pathname } = req.nextUrl
   if (isApiPath(pathname)) return relayToApi(req)
   if (isLocalisedPath(pathname)) {
-    return getAuthAdapter().handle(req, event, handleI18nRouting)
+    return getAuthAdapter().handle(req, event, routeLocalised)
   }
   return getAuthAdapter().handle(req, event, forwardPathname)
+}
+
+// Routes a localised public page through next-intl without the pathname header:
+// that header belongs to the pages outside [locale], and a client-supplied
+// value must not reach this page's request.
+function routeLocalised(req: NextRequest) {
+  const headers = new Headers(req.headers)
+  headers.delete(PATHNAME_HEADER)
+  return handleI18nRouting(new NextRequest(req, { headers }))
 }
 
 // Hands the page the pathname it was asked for, replacing any value the client

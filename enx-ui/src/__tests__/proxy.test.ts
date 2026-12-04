@@ -164,6 +164,16 @@ describe('proxy', () => {
       )
     })
 
+    it('strips a pathname header supplied by the client', async () => {
+      const { res } = await run('/privacy', { [PATHNAME_HEADER]: '/sign-in' })
+
+      const overridden = res.headers.get('x-middleware-override-headers') ?? ''
+      expect(overridden.split(',')).not.toContain(PATHNAME_HEADER)
+      expect(
+        res.headers.get(`x-middleware-request-${PATHNAME_HEADER}`)
+      ).toBeNull()
+    })
+
     it('sets no cookie when /zh/privacy is opened', async () => {
       const { res } = await run('/zh/privacy')
 
