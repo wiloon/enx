@@ -50,12 +50,12 @@ test.describe('Clerk sign in (ADR-015)', () => {
   // provider redirects back. See src/__tests__/clerk-routing.test.ts.
   test('/sign-in/sso-callback resolves (no 404)', async ({ page }) => {
     const res = await page.goto('/sign-in/sso-callback')
-    expect(res?.status()).not.toBe(404)
+    expect(res?.ok()).toBe(true)
   })
 
   test('/sign-up/verify-email-address resolves (no 404)', async ({ page }) => {
     const res = await page.goto('/sign-up/verify-email-address')
-    expect(res?.status()).not.toBe(404)
+    expect(res?.ok()).toBe(true)
   })
 
   test('/app/sso-callback is NOT a route (nothing should mount SignIn there)', async ({
@@ -116,6 +116,15 @@ test.describe('sign-in and sign-up follow the UI language choice', () => {
     await setChoice(page, 'zh')
     await page.goto('/sign-up/verify-email-address')
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    await expect(page.locator(FORM).first()).toContainText(COPY.zh, {
+      timeout: 15000,
+    })
+    await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    await expect(page.locator(FORM).first()).toContainText(COPY.zh, {
+      timeout: 15000,
+    })
+    expect(new URL(page.url()).pathname).toBe('/sign-up/verify-email-address')
   })
 
   test('visiting an auth route leaves the choice alone', async ({ page }) => {
@@ -136,7 +145,12 @@ test.describe('sign-in and sign-up follow the UI language choice', () => {
       .first()
       .click({ timeout: 15000 })
     await page.waitForURL(/\/sign-in(\/|\?|$)/, { timeout: 15000 })
-    expect(new URL(page.url()).search).toContain('redirect_url')
+    const destination = new URL(
+      new URL(page.url()).searchParams.get('redirect_url') ?? '',
+      page.url()
+    )
+    expect(destination.origin).toBe(new URL(page.url()).origin)
+    expect(destination.pathname).toBe('/app')
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
     await expect(page.locator(FORM).first()).toContainText(COPY.zh, {
       timeout: 15000,
@@ -162,5 +176,12 @@ test.describe('sign-in and sign-up follow the UI language choice', () => {
     expect(url.search).toContain('redirect_url=%2Freader')
     await page.getByRole('button', { name: 'English', exact: true }).click()
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await expect(page.locator(FORM).first()).toContainText(COPY.en, {
+      timeout: 15000,
+    })
+    expect(await choiceOf(page)).toBe('en')
+    const back = new URL(page.url())
+    expect(back.pathname).toBe('/sign-in')
+    expect(back.search).toContain('redirect_url=%2Freader')
   })
 })

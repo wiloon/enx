@@ -252,14 +252,37 @@ test('accepting the bar on /sign-in re-renders the form in Chinese at the same U
   expect(await choiceOf(page)).toBeUndefined()
   await page.getByRole('button', { name: BAR_ZH }).click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+  await expect(page.locator('.cl-signIn-root').first()).toContainText(
+    /继续|登录/,
+    { timeout: 15000 }
+  )
   await expect.poll(() => choiceOf(page)).toBe('zh')
   await expect(page.locator(BAR)).toHaveCount(0)
   expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(
     '/sign-in?redirect_url=%2Freader'
   )
   // The marker is shared: a public page no longer offers it.
-  await page.goto('/privacy')
+  await waitForBarEvaluated(page, () => page.goto('/privacy'))
+  await expect(page.locator(BAR)).toHaveCount(0)
+  await context.close()
+})
+
+test('accepting the bar on a Chinese /sign-up re-renders the form in English', async ({
+  browser,
+  baseURL,
+}) => {
+  const { context, page } = await freshPage(browser, 'en-US')
+  await context.addCookies([{ name: CHOICE, value: 'zh', url: baseURL! }])
+  await page.goto('/sign-up')
   await waitForHydration(page)
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+  await page.getByRole('button', { name: BAR_EN }).click()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await expect(page.locator('.cl-signUp-root').first()).toContainText(
+    /Continue|Sign up/,
+    { timeout: 15000 }
+  )
+  await expect.poll(() => choiceOf(page)).toBe('en')
   await expect(page.locator(BAR)).toHaveCount(0)
   await context.close()
 })
