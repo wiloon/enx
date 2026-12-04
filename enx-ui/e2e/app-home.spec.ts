@@ -69,7 +69,7 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
     )
 
   async function expectWithinViewport(page: Page, locator: Locator) {
-    await expect(locator).toBeVisible()
+    await expect(locator).toBeVisible({ timeout: 30_000 })
     await locator.scrollIntoViewIfNeeded()
     const box = (await locator.boundingBox())!
     const { width, height } = page.viewportSize()!
@@ -82,7 +82,9 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
   test('fits the onboarding card on a phone', async ({ page }) => {
     await openHome(page, 0)
 
-    await expect(page.getByText('0 of 3')).toBeVisible()
+    // The first load of /app compiles it under `next dev`, which can outlast
+    // the default 5 s expect timeout.
+    await expect(page.getByText('0 of 3')).toBeVisible({ timeout: 30_000 })
     await expectWithinViewport(
       page,
       page.getByRole('link', { name: 'Start with a sample article' })
