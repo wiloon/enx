@@ -18,6 +18,7 @@ import {
   partitionBlocks,
   type PaintWindow,
 } from '@/lib/paintWindow'
+import { createOverlayController } from '@/lib/overlayController'
 import { createHighlightPreference } from '@/lib/highlightPreference'
 import {
   hostPageHighlightCss,
@@ -214,8 +215,9 @@ stampExtensionPresence(
 
 // State management for content script
 let isEnxEnabled = false
-let currentOverlay: HTMLElement | null = null
-let currentRoot: Root | null = null
+// The overlay slots and their teardown (lib/overlayController.ts), alive for
+// the content script's lifetime.
+const overlayController = createOverlayController<HTMLElement>()
 // Word states keyed by wordKey: the review list plus every lookup since.
 const wordCache: Record<string, WordData> = {}
 // ADR-095: set by each run from the worker's answer; 'anonymous' only while
@@ -232,7 +234,6 @@ let articleRoots: Element[] = []
 // The site adapter's lookupExcludedSelectors for those roots, so a click
 // skips the same text the highlighter does.
 let articleLookupExclusions: readonly string[] = []
-let overlayEventCleanup: (() => void) | null = null
 
 // #561: once this script is orphaned and a fresh one announces itself, it
 // stops everything it does on the page (standDownOrphan, below), for good.
@@ -319,18 +320,12 @@ const mountShadowRoot = (host: HTMLElement, mountPointStyle = ''): Root => {
 
 // adr-046 Decision 6: "pin Catglish to your toolbar", in the top layer near
 // the toolbar side of the viewport -- never inside the article.
-let pinHintOverlay: OverlayElement | null = null
+const hidePinHint = () => overlayController.hidePinHint()
 
-const hidePinHint = () => {
-  const overlay = pinHintOverlay
-  if (!overlay) return
-  pinHintOverlay = null
-  overlay.hidePopover()
-  overlay.remove()
-}
+const showPinHint = () => overlayController.showPinHint(mountPinHint)
 
-const showPinHint = () => {
-  if (pinHintOverlay) return
+// Mounts the pin hint and returns its teardown.
+const mountPinHint = (): (() => void) => {
   const overlay = document.createElement('div') as OverlayElement
   overlay.popover = 'manual'
   overlay.className = 'enx-pin-hint'
@@ -343,10 +338,7 @@ const showPinHint = () => {
     margin: 0;
   `
   const root = mountShadowRoot(overlay)
-  const close = () => {
-    root.unmount()
-    hidePinHint()
-  }
+  const close = () => hidePinHint()
   root.render(
     <PinHint
       onClose={close}
@@ -358,7 +350,11 @@ const showPinHint = () => {
   )
   document.body.appendChild(overlay)
   overlay.showPopover()
-  pinHintOverlay = overlay
+  return () => {
+    root.unmount()
+    overlay.hidePopover()
+    overlay.remove()
+  }
 }
 
 // ADR-081 Decision 3: the reading-position prompt and its notices, in the
@@ -539,6 +535,30 @@ const createAnchoredOverlay = (
   return { overlay, root, mount, cleanup }
 }
 
+// Creates the anchored overlay and makes it the controller's current one,
+// tearing the previous one down. The teardown is bound to this overlay: it
+// unmounts its root, removes its element, drops its listeners and stops its
+// positioning, once. `armListeners` wires the Escape / click-outside
+// listeners after the overlay is mounted.
+const openAnchoredOverlay = (reference: Range) => {
+  const { overlay, root, mount, cleanup } = createAnchoredOverlay(reference)
+  let removeListeners: (() => void) | null = null
+  const handle = overlayController.showAnchored(overlay, () => {
+    root.unmount()
+    console.debug('[enx] root unmounted')
+    overlay.remove()
+    removeListeners?.()
+    removeListeners = null
+    cleanup()
+  })
+  const armListeners = () => {
+    if (handle.isCurrent()) {
+      removeListeners = setupOverlayEventHandlers(overlay, reference)
+    }
+  }
+  return { overlay, root, mount, armListeners, isCurrent: handle.isCurrent }
+}
+
 // Create and show word overlay using the Popover API + Floating UI, positioned
 // against `reference` -- a Range over the clicked word (or the drag-selection).
 const showWordPopover = async (word: string, reference: Range) => {
@@ -548,13 +568,12 @@ const showWordPopover = async (word: string, reference: Range) => {
   const isCurrentAccount = accountScope.capture()
   console.log('Showing overlay for word:', word)
 
-  // Remove existing overlay
-  hideCurrentOverlay()
   // A newer word popover supersedes any pending hover-panel hint.
   hoverSession.invalidatePendingFeedback()
 
-  const { overlay, root, mount, cleanup } = createAnchoredOverlay(reference)
-  currentRoot = root
+  // Replaces (and tears down) the existing overlay.
+  const { overlay, root, mount, armListeners, isCurrent } =
+    openAnchoredOverlay(reference)
 
   // Optimistic broadcast (ADR-053): the underline goes at once, here and --
   // because runtime.sendMessage reaches every extension page -- in the Side
@@ -624,7 +643,7 @@ const showWordPopover = async (word: string, reference: Range) => {
     // other outcome keeps it, with the hint in it. The reply can arrive
     // after the user opened another word or switched account, and then it
     // touches nothing.
-    const isCurrent = () => currentOverlay === overlay && isCurrentAccount()
+    const isCurrentReply = () => isCurrent() && isCurrentAccount()
     const showHint = () =>
       contentScriptStore.set(
         sentencePanelHintAtom,
@@ -637,7 +656,7 @@ const showWordPopover = async (word: string, reference: Range) => {
         sentence,
         wordStates: sentenceWordStates(sentence, wordCache),
       })
-      if (!isCurrent()) return
+      if (!isCurrentReply()) return
       if (response.success && response.panelOpened) {
         hideCurrentOverlay()
       } else {
@@ -645,7 +664,7 @@ const showWordPopover = async (word: string, reference: Range) => {
       }
     } catch (error) {
       console.error('Error opening sentence panel:', error)
-      if (isCurrent()) showHint()
+      if (isCurrentReply()) showHint()
     }
   }
 
@@ -663,7 +682,7 @@ const showWordPopover = async (word: string, reference: Range) => {
   // this popup is still the current one -- and the account it was asked for.
   const baseAiDeps: AiLookupDeps = {
     store: contentScriptStore,
-    isCurrent: () => currentOverlay === overlay && isCurrentAccount(),
+    isCurrent: () => isCurrent() && isCurrentAccount(),
     onDefined: defined => {
       wordCache[wordKey(word)] = defined
       wordChanged(word)
@@ -716,9 +735,7 @@ const showWordPopover = async (word: string, reference: Range) => {
       record: wordId => sendToBackground({ type: 'recordWordLookup', wordId }),
       isActive: isCurrentAccount,
       isCurrent: () =>
-        currentOverlay === overlay &&
-        isCurrentAccount() &&
-        switchGate.isCurrent(),
+        isCurrent() && isCurrentAccount() && switchGate.isCurrent(),
       mirror: wordData =>
         void sendRuntimeMessage({
           type: 'recordPageWordLookup',
@@ -759,9 +776,7 @@ const showWordPopover = async (word: string, reference: Range) => {
 
   // 6. Add to DOM, show Popover, start position tracking
   mount()
-  currentOverlay = overlay
-
-  setupOverlayEventHandlers(overlay, reference, root, cleanup)
+  armListeners()
 
   // 7. Fetch word translation
   await fetchTranslation()
@@ -773,7 +788,7 @@ const showWordPopover = async (word: string, reference: Range) => {
         type: 'getAnonymousEntry',
         word: word.trim(),
       })) as unknown as AnonymousLookup | undefined
-      if (currentOverlay !== overlay) return
+      if (!isCurrent()) return
       const result =
         response && 'outcome' in response
           ? response
@@ -800,9 +815,7 @@ const showWordPopover = async (word: string, reference: Range) => {
             sendToBackground({ type: 'recordWordLookup', wordId }),
           isActive: isCurrentAccount,
           isCurrent: () =>
-            currentOverlay === overlay &&
-            isCurrentAccount() &&
-            initialGate.isCurrent(),
+            isCurrent() && isCurrentAccount() && initialGate.isCurrent(),
           onDefinition: data => {
             contentScriptStore.set(currentWordAtom, data)
             contentScriptStore.set(isTranslatingAtom, false)
@@ -866,38 +879,22 @@ const pointInRange = (range: Range, x: number, y: number): boolean => {
   return false
 }
 
-// Setup event handlers for Popover overlay. `stopPositioning` is the Floating
-// UI autoUpdate cleanup from createAnchoredOverlay -- folded into
-// overlayEventCleanup so both close paths (the 'toggle' handler below and
-// hideCurrentOverlay()'s direct teardown) stop the scroll/resize listeners.
+// Setup event handlers for Popover overlay; returns the function that removes
+// the document listeners (the overlay's teardown in openAnchoredOverlay runs
+// it, along with the positioning stop, on every close path).
 const setupOverlayEventHandlers = (
   overlay: OverlayElement,
-  reference: Range,
-  root: Root,
-  stopPositioning: () => void
-) => {
-  // Cleanup when overlay is closed via hidePopover() (close button / ESC /
-  // click-outside all route through hidePopover(), which reliably fires
-  // 'toggle' -- confirmed via the §4.3 spike). This does NOT fire when a
-  // overlay is torn down by hideCurrentOverlay()'s direct .remove() call
-  // (e.g. switching to a new word while this one is still open) -- that path
-  // unmounts explicitly instead, see hideCurrentOverlay() below.
+  reference: Range
+): (() => void) => {
+  // Report a close to the controller (close button / ESC / click-outside all
+  // route through hidePopover(), which reliably fires 'toggle' -- confirmed
+  // via the §4.3 spike). This does NOT fire when an overlay is torn down by
+  // the controller's direct .remove() (e.g. switching to a new word while
+  // this one is still open) -- the controller's teardown covers that path.
   overlay.addEventListener('toggle', (e: Event) => {
     const toggleEvent = e as ToggleEvent
     if (toggleEvent.newState === 'closed') {
-      if (currentRoot === root) {
-        root.unmount()
-        currentRoot = null
-        console.debug('[enx] root unmounted')
-      }
-      overlay.remove()
-      if (currentOverlay === overlay) {
-        currentOverlay = null
-      }
-      if (overlayEventCleanup) {
-        overlayEventCleanup()
-        overlayEventCleanup = null
-      }
+      overlayController.closed(overlay)
     }
   })
 
@@ -934,35 +931,17 @@ const setupOverlayEventHandlers = (
     document.addEventListener('click', handleClickOutside)
   }, 0)
 
-  overlayEventCleanup = () => {
+  return () => {
     window.clearTimeout(armClickOutside)
     document.removeEventListener('keydown', handleKeydown)
     document.removeEventListener('click', handleClickOutside)
-    stopPositioning()
   }
 }
 
-// Hide word overlay
-const hideCurrentOverlay = () => {
-  // Direct DOM removal does not reliably fire the popover's 'toggle' event
-  // (confirmed via the §4.3 spike), so the React root is unmounted explicitly
-  // here rather than relying solely on the toggle handler above.
-  if (currentRoot) {
-    currentRoot.unmount()
-    currentRoot = null
-    console.debug('[enx] root unmounted')
-  }
-  if (currentOverlay) {
-    currentOverlay.remove()
-    currentOverlay = null
-  }
-
-  // Clean up event listeners
-  if (overlayEventCleanup) {
-    overlayEventCleanup()
-    overlayEventCleanup = null
-  }
-}
+// Hide word overlay. Direct DOM removal does not reliably fire the popover's
+// 'toggle' event (confirmed via the §4.3 spike); the controller's teardown
+// unmounts and cleans up regardless.
+const hideCurrentOverlay = () => overlayController.hideCurrent()
 
 // The paint window (ADR-069 Decision 2): underlines only for the blocks
 // within about one screen of the viewport. The blocks are partitioned once
@@ -1042,10 +1021,8 @@ const wordChanged = (word: string) => {
 // usually how the user goes looking for the mark on returning, and the
 // highlight is a Range, so it moves with the text anyway.
 const ACTIVE_SENTENCE_CLEAR_EVENTS = ['click', 'keydown'] as const
-let activeSentenceHighlightCleanup: (() => void) | null = null
-
 const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) => {
-  activeSentenceHighlightCleanup?.()
+  overlayController.clearSentenceHighlight()
 
   WordProcessor.setActiveSentenceHighlight(range, clickedWord)
 
@@ -1057,7 +1034,7 @@ const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) => {
       document.removeEventListener(type, clear, true)
     }
     window.clearTimeout(registerListenersId)
-    activeSentenceHighlightCleanup = null
+    overlayController.releaseSentenceHighlight(clear)
   }
 
   // Capture phase, so a page handler calling stopPropagation can't hide the
@@ -1071,7 +1048,7 @@ const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) => {
     }
   }, 0)
 
-  activeSentenceHighlightCleanup = clear
+  overlayController.setSentenceHighlight(clear)
 }
 
 // Browser events enter the article-choice controller; its core rules live in lib/.
@@ -1426,10 +1403,8 @@ const clearArticleRoots = () => {
 // triggered and the panel needs to be opened manually.
 const showSelectionHint = (hint: string, reference: Range) => {
   hoverSession.invalidatePendingFeedback()
-  hideCurrentOverlay()
 
-  const { overlay, root, mount, cleanup } = createAnchoredOverlay(reference)
-  currentRoot = root
+  const { overlay, root, mount, armListeners } = openAnchoredOverlay(reference)
 
   contentScriptStore.set(sentencePanelHintAtom, hint)
 
@@ -1446,19 +1421,15 @@ const showSelectionHint = (hint: string, reference: Range) => {
   )
 
   mount()
-  currentOverlay = overlay
-
-  setupOverlayEventHandlers(overlay, reference, root, cleanup)
+  armListeners()
 }
 
 // ADR-095: sentence / phrase / hover triggers in anonymous mode show Sign in
 // in the page's anchored overlay and send nothing.
 const showAnonymousSignInOverlay = (reference: Range) => {
   hoverSession.invalidatePendingFeedback()
-  hideCurrentOverlay()
 
-  const { overlay, root, mount, cleanup } = createAnchoredOverlay(reference)
-  currentRoot = root
+  const { overlay, root, mount, armListeners } = openAnchoredOverlay(reference)
   contentScriptStore.set(sentencePanelHintAtom, null)
   showAnonymousSentencePrompt(contentScriptStore)
 
@@ -1475,9 +1446,7 @@ const showAnonymousSignInOverlay = (reference: Range) => {
   )
 
   mount()
-  currentOverlay = overlay
-
-  setupOverlayEventHandlers(overlay, reference, root, cleanup)
+  armListeners()
 }
 
 // Drag-select translation (ADR-007): sends the selected text straight to
@@ -1579,16 +1548,8 @@ const triggerPhraseContextLookup = async (
 // the last word under the pointer and pop up a single-word lookup on top of
 // the phrase/sentence result (the two-overlays bug). Now nothing is sent
 // until the user deliberately clicks this icon.
-let selectionButtonOverlay: OverlayElement | null = null
-let selectionButtonCleanup: (() => void) | null = null
-
-const hideSelectionTranslateButton = () => {
-  if (selectionButtonCleanup) {
-    selectionButtonCleanup()
-    selectionButtonCleanup = null
-  }
-  selectionButtonOverlay = null
-}
+const hideSelectionTranslateButton = () =>
+  overlayController.hideSelectionButton()
 
 // Global mousedown handler (enableEnx/disableEnx) that dismisses a
 // still-showing button once a new selection gesture starts elsewhere on the
@@ -1599,7 +1560,7 @@ const hideSelectionTranslateButton = () => {
 // Side Panel.
 const handleGlobalMouseDown = (e: MouseEvent) => {
   const target = e.target as Node
-  if (selectionButtonOverlay && selectionButtonOverlay.contains(target)) return
+  if (overlayController.selectionButtonElement()?.contains(target)) return
   // Hover button: skip page gesture handlers so its click still fires (ADR-068).
   if (hoverSession.onDocumentMouseDown(e)) return
   hideSelectionTranslateButton()
@@ -1613,7 +1574,7 @@ const handleGlobalMouseDown = (e: MouseEvent) => {
 // second click. selectionchange fires regardless of what collapsed the
 // selection, so it's a more reliable signal here than mousedown.
 const handleSelectionChangeForButton = () => {
-  if (!selectionButtonOverlay) return
+  if (!overlayController.selectionButtonElement()) return
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || !selection.toString().trim()) {
     hideSelectionTranslateButton()
@@ -1661,8 +1622,7 @@ const showSelectionTranslateButton = (
     },
     onEscape: () => hideSelectionTranslateButton(),
   })
-  selectionButtonOverlay = handle.overlay
-  selectionButtonCleanup = handle.cleanup
+  overlayController.showSelectionButton(handle.overlay, handle.cleanup)
 }
 
 // ADR-007 tuning constants, kept together so they're easy to adjust without
@@ -1693,7 +1653,7 @@ const handleTextSelection = (event: MouseEvent) => {
   // right as it's about to run -- so the trailing 'click' lands on a button
   // node that was already replaced, and onTrigger never fires.
   const target = event.target as Node
-  if (selectionButtonOverlay && selectionButtonOverlay.contains(target)) return
+  if (overlayController.selectionButtonElement()?.contains(target)) return
   if (hoverSession.containsOverlay(target)) return
   // Same for a click inside the word overlay (its speaker, Mark Known, ...):
   // when the overlay was opened from a selection (double-click, drag over one
@@ -1701,7 +1661,7 @@ const handleTextSelection = (event: MouseEvent) => {
   // lookup (bumping the query count) and replace the overlay between mouseup
   // and click -- the button's onClick never runs, so the speaker stays silent.
   // Still clear hover pressed state; do not start a dwell from the control.
-  if (currentOverlay && currentOverlay.contains(target)) {
+  if (overlayController.currentElement()?.contains(target)) {
     hoverSession.onDocumentMouseUp(event, false)
     return
   }
@@ -1789,7 +1749,7 @@ const getSpaRebuilder = () => {
       clearArticleRoots()
       readingPositions.setArticle([])
       clearReadingPositionUi()
-      activeSentenceHighlightCleanup?.() // ADR-084: the jump's highlight too
+      overlayController.clearSentenceHighlight() // ADR-084: the jump's highlight too
       hideCurrentOverlay()
       reportStatus({ status: 'off' })
     },
@@ -1915,7 +1875,7 @@ const disableEnx = ({ keepPopover = false } = {}) => {
   // Drop the highlights and the click listener (ADR-011 Decision 1): no
   // element unwrapping, no reflow.
   dropArticleBlocks()
-  activeSentenceHighlightCleanup?.() // ADR-025: also drops its click/timeout listeners
+  overlayController.clearSentenceHighlight() // ADR-025: also drops its click/timeout listeners
   clearArticleRoots()
   readingPositions.setArticle([])
   clearReadingPositionUi()
@@ -1937,7 +1897,7 @@ const standDownOrphan = () => {
   hideSelectionTranslateButton()
   hoverSession.dispose()
   hideCurrentOverlay()
-  activeSentenceHighlightCleanup?.()
+  overlayController.clearSentenceHighlight()
   stopReading()
   clearArticleRoots()
   dropArticleBlocks()
@@ -2150,7 +2110,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       pagePrefetch.reset()
       const wasEnabled = isEnxEnabled
       disableEnx({ keepPopover: true })
-      if (currentOverlay) showSignedOut(contentScriptStore)
+      if (overlayController.currentElement()) showSignedOut(contentScriptStore)
       if (wasEnabled) reportStatus(statusAfterSessionLoss(cause))
       sendResponse({ success: true })
       break
