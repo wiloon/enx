@@ -225,4 +225,66 @@ describe('replacing an anchored popover', () => {
     const bToggle = toggles.get(b)
     expect(bToggle?.removed).toHaveLength(0)
   })
+
+  it("unmounts A's root once and cancels A's pending click-arming timer when B replaces it", async () => {
+    const clickAdds: unknown[] = []
+    const realAdd = document.addEventListener.bind(document)
+    let holdNext = false
+    const held: { id: number; fn: () => void }[] = []
+    const cancelled: unknown[] = []
+    jest
+      .spyOn(document, 'addEventListener')
+      .mockImplementation((type, handler, options) => {
+        if (type === 'click') clickAdds.push(handler)
+        // A's keydown listener is registered in the same synchronous run as
+        // the click-arming timer, so the next 0ms timer is that one.
+        if (type === 'keydown' && held.length === 0) holdNext = true
+        realAdd(type, handler as EventListener, options)
+      })
+    const realSetTimeout = window.setTimeout.bind(window)
+    jest
+      .spyOn(window, 'setTimeout')
+      .mockImplementation(((fn: () => void, ms?: number, ...rest: unknown[]) => {
+        if (holdNext && !ms) {
+          holdNext = false
+          const id = -1000 - held.length
+          held.push({ id, fn })
+          return id
+        }
+        return realSetTimeout(fn, ms, ...rest)
+      }) as unknown as typeof window.setTimeout)
+    const realClear = window.clearTimeout.bind(window)
+    jest.spyOn(window, 'clearTimeout').mockImplementation(id => {
+      cancelled.push(id)
+      realClear(id)
+    })
+    const unmounts = () =>
+      (console.debug as jest.Mock).mock.calls.filter(
+        c => c[0] === '[enx] root unmounted'
+      ).length
+
+    const send = await loadContentScript()
+    await send({ action: 'enxRun' })
+
+    await clickWord('quick')
+    const [a] = overlays()
+    expect(a).toBeDefined()
+    expect(held).toHaveLength(1)
+    expect(unmounts()).toBe(0)
+    clickAdds.length = 0
+
+    await clickWord('lazy')
+    const [b] = overlays()
+    expect(b).not.toBe(a)
+    // A's root unmounted exactly once, A's pending timer cancelled.
+    expect(unmounts()).toBe(1)
+    expect(cancelled).toContain(held[0].id)
+
+    // A's delayed close leaves B's root and overlay intact.
+    a.dispatchEvent(
+      Object.assign(new Event('toggle'), { newState: 'closed' })
+    )
+    expect(overlays()).toEqual([b])
+    expect(unmounts()).toBe(1)
+  })
 })
