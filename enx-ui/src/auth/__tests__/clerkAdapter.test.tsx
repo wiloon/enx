@@ -253,6 +253,29 @@ describe('Clerk adapter pieces', () => {
     expect(screen.getByTestId('clerk-sign-up')).toBeInTheDocument()
   })
 
+  it.each([
+    ['en', ''],
+    ['zh', 'zh-CN'],
+  ] as const)(
+    'keeps the extension hand-off redirect under the %s provider',
+    (language, locale) => {
+      const { Provider, SignInBody } = clerkAdapter
+      render(
+        <Provider language={language}>
+          <SignInBody forceRedirectUrl="/extension/connected" />
+        </Provider>
+      )
+      expect(screen.getByTestId('clerk-provider')).toHaveAttribute(
+        'data-localization',
+        locale
+      )
+      expect(screen.getByTestId('clerk-sign-in')).toHaveAttribute(
+        'data-force-redirect',
+        '/extension/connected'
+      )
+    }
+  )
+
   it('themes both forms, OAuth labels and fields included, with Catglish tokens', () => {
     const { SignInBody, SignUpBody } = clerkAdapter
     render(

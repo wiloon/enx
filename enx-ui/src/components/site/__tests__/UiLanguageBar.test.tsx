@@ -238,6 +238,22 @@ describe('UiLanguageBar on an auth route', () => {
     }
   )
 
+  it('keeps a choice changed while the auth page was cached on a restore', () => {
+    setLanguages(['en-US'])
+    document.cookie = 'catglish_ui_language=zh; Path=/'
+    render(
+      <UiLanguageBar prompts={PROMPTS} closeLabel="Close" renderedLocale="zh" />
+    )
+    // Another tab switches to English while this page sits in the cache.
+    document.cookie = 'catglish_ui_language=en; Path=/'
+    act(() => {
+      const event = new Event('pageshow') as PageTransitionEvent
+      Object.defineProperty(event, 'persisted', { value: true })
+      window.dispatchEvent(event)
+    })
+    expect(choice()).toBe('en')
+  })
+
   it('does not reappear after its first appearance on a public page', () => {
     window.localStorage.setItem('catglish_language_bar_shown', '1')
     setLanguages(['zh-CN'])
