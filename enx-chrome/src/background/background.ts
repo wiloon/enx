@@ -45,6 +45,10 @@ import {
 import { createAccountSession, type Invalidation } from '@/lib/accountSession'
 import { createReadingPositionWriter } from '@/lib/readingPositionWriter'
 import { createCoalescedSync } from '@/lib/coalescedSync'
+import {
+  createSessionTokenSource,
+  SessionChanged,
+} from '@/lib/sessionTokenSource'
 import { createSessionCookies } from '@/lib/sessionCookies'
 import type { FeedbackSubmission } from '@/lib/feedback'
 import type { ArticleChoiceReport } from '@/lib/articleChoiceShare'
@@ -54,11 +58,9 @@ import {
   type PanelAccountFreshness,
 } from '@/lib/panelAccountFence'
 import {
-  classifySessionSync,
   outcomeWithoutToken,
   SIGN_IN_SERVICE_UNREACHABLE_MESSAGE,
-  type SessionSync,
-} from '@/lib/sessionSync'
+}from '@/lib/sessionSync'
 import { SESSION_UNVERIFIED_MESSAGE } from '@/lib/signedOut'
 import type { AuthClient } from '@/lib/auth'
 import { selectWorkerAuth } from '@/lib/auth/selectWorkerAuth'
@@ -176,10 +178,10 @@ const getClerk = (): Promise<AuthClient> => {
 // starting point must flush it explicitly.
 export const __resetClerkClientCacheForTests = (): void => {
   resetClerkSession()
-  sessionRecheckInFlight = null
   clerkCookieSync = makeClerkCookieSync()
   sessionCookies = createSessionCookies()
   accountSession = makeAccountSession()
+  sessionTokenSource = makeSessionTokenSource()
   everSignedIn = createEverSignedIn(localStore)
   learningAccess = makeLearningAccess()
   anonymousDeviceId = createAnonymousDeviceId(localStore)
@@ -238,14 +240,6 @@ const resetClerkSession = () => {
 class SessionSyncUnconfirmed extends Error {
   constructor() {
     super('Clerk session sync unconfirmed')
-  }
-}
-
-// Thrown when a newer Clerk check or an account change superseded the one in
-// progress; callers join the latest check or fence the request.
-class SessionChanged extends Error {
-  constructor() {
-    super('Session changed')
   }
 }
 
@@ -378,134 +372,24 @@ const syncClerk = async (): Promise<AuthClient> => {
   return clerk
 }
 
-// getToken() can also fail transiently on its own: the session exists but the
-// short-lived JWT needs refreshing and that Frontend API call blips. Retry a
-// couple of times before giving up and rechecking the session (#688).
+// getToken() can also fail transiently on its own; the delays between mint
+// retries are chosen here by environment (#688).
 const GET_TOKEN_RETRY_DELAYS_MS =
   config.environment === 'test' ? [0, 0] : [300, 700]
 
-// What getSessionToken found: the first sync, and the recheck when every mint
-// failed. Without a token, the request decides on the latest of them (#688).
-type SessionToken = {
-  token: string | null
-  isCurrent: () => boolean
-  sync: SessionSync
-  failedMints: number
-  lastMintError: string | null
-  recheck: SessionSync | null
-}
+const makeSessionTokenSource = () =>
+  createSessionTokenSource({
+    getSyncedClerk,
+    resetClerkSession,
+    capture: () => accountSession.capture(),
+    sleep,
+    swlog,
+    getTokenRetryDelaysMs: GET_TOKEN_RETRY_DELAYS_MS,
+  })
+let sessionTokenSource = makeSessionTokenSource()
 
-// A session whose mints all failed is rechecked once from scratch: one
-// reset and sync, then one fresh mint, shared by every caller waiting on it.
-let sessionRecheckInFlight: Promise<{
-  sync: SessionSync
-  token: string | null
-}> | null = null
-
-const recheckSession = () => {
-  if (!sessionRecheckInFlight) {
-    const current = (async () => {
-      resetClerkSession()
-      let clerk: AuthClient
-      try {
-        clerk = await getSyncedClerk()
-      } catch (error) {
-        if (error instanceof SessionChanged) throw error
-        swlog(`session recheck failed: ${String(error)}`, 'warn')
-        return { sync: 'unconfirmed' as const, token: null }
-      }
-      if (!clerk.hasSession()) return { sync: 'absent' as const, token: null }
-      try {
-        const token = await clerk.getToken({ forceRefresh: true })
-        return { sync: 'present' as const, token }
-      } catch (error) {
-        swlog(`fresh getToken() after recheck threw: ${String(error)}`, 'warn')
-        return { sync: 'present' as const, token: null }
-      }
-    })().finally(() => {
-      if (sessionRecheckInFlight === current) sessionRecheckInFlight = null
-    })
-    sessionRecheckInFlight = current
-  }
-  return sessionRecheckInFlight
-}
-
-// A 401 can mean the worker was suspended while its cached token expired.
-// A forced refresh asks the provider for a fresh token before deciding
-// whether the session has ended.
-// `synced` is a client a cookie-change sync already settled on; its caller
-// waited for it, so it is not synced again.
-const getSessionToken = async (
-  opts: { forceRefresh?: boolean; synced?: AuthClient } = {}
-): Promise<SessionToken> => {
-  const noToken = {
-    token: null,
-    failedMints: 0,
-    lastMintError: null,
-    recheck: null,
-  }
-  let clerk: AuthClient
-  try {
-    clerk = opts.synced ?? (await getSyncedClerk())
-  } catch (error) {
-    if (error instanceof SessionChanged) throw error
-    swlog(`getSyncedClerk failed: ${String(error)}`, 'error')
-    return {
-      ...noToken,
-      isCurrent: accountSession.capture(),
-      sync: classifySessionSync({ loaded: false }),
-    }
-  }
-
-  const isCurrent = accountSession.capture()
-  if (!clerk.hasSession()) return { ...noToken, isCurrent, sync: 'absent' }
-
-  const getTokenOpts = opts.forceRefresh ? { forceRefresh: true } : undefined
-  let failedMints = 0
-  let lastMintError: string | null = null
-
-  for (
-    let attempt = 1;
-    attempt <= GET_TOKEN_RETRY_DELAYS_MS.length + 1;
-    attempt++
-  ) {
-    try {
-      const token = await clerk.getToken(getTokenOpts)
-      if (token) {
-        return {
-          token,
-          isCurrent,
-          sync: 'present',
-          failedMints,
-          lastMintError,
-          recheck: null,
-        }
-      }
-      lastMintError = 'returned null'
-      swlog(`clerk getToken() returned null (attempt ${attempt})`, 'warn')
-    } catch (error) {
-      lastMintError = String(error)
-      swlog(
-        `clerk getToken() threw (attempt ${attempt}): ${String(error)}`,
-        'warn'
-      )
-    }
-    failedMints++
-    if (attempt <= GET_TOKEN_RETRY_DELAYS_MS.length) {
-      await sleep(GET_TOKEN_RETRY_DELAYS_MS[attempt - 1])
-    }
-  }
-
-  const recheck = await recheckSession()
-  return {
-    token: recheck.token,
-    isCurrent,
-    sync: 'present',
-    failedMints,
-    lastMintError,
-    recheck: recheck.sync,
-  }
-}
+const getSessionToken = (opts?: { forceRefresh?: boolean; synced?: AuthClient }) =>
+  sessionTokenSource.getSessionToken(opts)
 
 const isSignedIn = async (): Promise<boolean> => {
   try {
