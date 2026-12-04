@@ -96,10 +96,10 @@ export function redirectToOfferedLanguage(
   } catch {
     return null
   }
-  const decoded = decodedFirst + (slash === -1 ? '' : pathname.slice(slash))
-  const match = /^\/(en|zh)(\/.*)?$/.exec(decoded)
-  if (!match || offered.includes(match[1] as UiLanguage)) return null
-  const path = localisedPathOf(decoded)
+  const locale = decodedFirst.slice(1)
+  if (!isUiLanguage(locale) || offered.includes(locale)) return null
+  const rest = slash === -1 ? '/' : pathname.slice(slash)
+  const path = localisedPathOf(`/${locale}${rest === '/' ? '' : rest}`)
   if (path === null) return null
   return `${path}${search}`
 }

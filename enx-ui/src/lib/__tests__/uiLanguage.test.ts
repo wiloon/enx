@@ -292,6 +292,10 @@ describe('redirectToOfferedLanguage', () => {
     expect(redirectToOfferedLanguage('/%E0%A4%A', '', ['en'])).toBeNull()
   })
 
+  it('does not treat an encoded slash as a route separator', () => {
+    expect(redirectToOfferedLanguage('/zh%2Fpricing', '', ['en'])).toBeNull()
+  })
+
   it('leaves other paths and both-language setups alone', () => {
     expect(redirectToOfferedLanguage('/pricing', '', ['en'])).toBeNull()
     expect(redirectToOfferedLanguage('/welcome', '', ['en'])).toBeNull()

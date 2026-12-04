@@ -169,6 +169,12 @@ for page in pricing privacy terms refund data-sources; do
 done
 echo "✅ smoke: 12 localised URLs -> 200, runtime values, canonical and hreflang on ${SITE_URL}"
 
+if [ -n "${SMOKE_VERSION:-}" ]; then
+  grep -q "\"ENX_VERSION\":\"${SMOKE_VERSION}\"" "$BODY" \
+    || fail "HTML does not carry the image's ENX_VERSION (${SMOKE_VERSION})"
+  echo "✅ smoke: image version ${SMOKE_VERSION} served"
+fi
+
 code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}/sitemap.xml" || true)"
 [ "$code" = "200" ] || fail "GET /sitemap.xml returned HTTP ${code} (want 200)"
 for want in "<loc>${SITE_URL}/pricing</loc>" "<loc>${SITE_URL}/zh/pricing</loc>" \
@@ -176,12 +182,6 @@ for want in "<loc>${SITE_URL}/pricing</loc>" "<loc>${SITE_URL}/zh/pricing</loc>"
   grep -q "$want" "$BODY" || fail "sitemap.xml lacks ${want}"
 done
 echo "✅ smoke: sitemap lists English and Chinese URLs with en and zh alternates"
-
-if [ -n "${SMOKE_VERSION:-}" ]; then
-  grep -q "\"ENX_VERSION\":\"${SMOKE_VERSION}\"" "$BODY" \
-    || fail "HTML does not carry the image's ENX_VERSION (${SMOKE_VERSION})"
-  echo "✅ smoke: image version ${SMOKE_VERSION} served"
-fi
 
 # The API relay must follow the container's API_BASE_URL, not a value frozen at
 # build time (next.config rewrites() froze it once: production would have
