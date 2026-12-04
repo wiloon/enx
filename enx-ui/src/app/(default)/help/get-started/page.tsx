@@ -45,6 +45,7 @@ export default function GetStartedPage() {
         <p>
           {/* /welcome follows the UI language choice: a plain anchor loads
               its own document. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
           <a href="/welcome">Open Welcome</a> and choose{' '}
           <strong>Create free account</strong> if you are new, or{' '}
           <strong>Sign in</strong> if you already have an account. After signing

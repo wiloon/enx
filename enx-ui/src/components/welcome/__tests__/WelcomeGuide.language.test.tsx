@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { NextIntlClientProvider } from 'next-intl'
 import WelcomeGuide from '../WelcomeGuide'
 import { useAuth } from '@/hooks/useAuth'
@@ -25,14 +25,16 @@ jest.mock('@/lib/navigation', () => ({ navigateFully: jest.fn() }))
 
 // The route refresh re-renders the page in the language the cookie now holds;
 // the harness below stands in for the server doing so.
-let setLanguage: (language: UiLanguage) => void = () => {}
+const bridge: { setLanguage: (language: UiLanguage) => void } = {
+  setLanguage: () => {},
+}
 jest.mock('next/navigation', () => ({
   useRouter: () => ({
     push: jest.fn(),
     replace: jest.fn(),
     refresh: () => {
       const match = /catglish_ui_language=(\w+)/.exec(document.cookie)
-      if (match) setLanguage(match[1] as UiLanguage)
+      if (match) bridge.setLanguage(match[1] as UiLanguage)
     },
   }),
   usePathname: () => '/welcome',
@@ -48,7 +50,9 @@ function Harness({
   trialTerms: TrialTerms
 }) {
   const [language, set] = useState<UiLanguage>(initial)
-  setLanguage = set
+  useEffect(() => {
+    bridge.setLanguage = set
+  }, [set])
   return (
     <NextIntlClientProvider locale={language} messages={MESSAGES[language]}>
       <QueryClientProvider client={new QueryClient()}>
@@ -114,8 +118,9 @@ describe('WelcomeGuide in Chinese', () => {
     ).toBeInTheDocument()
     const pin = stepOf('固定 Catglish 图标')
     expect(within(pin).getByLabelText('当前步骤')).toBeInTheDocument()
-    expect(within(stepOf('Catglish 扩展已安装')).getByLabelText('已完成'))
-      .toBeInTheDocument()
+    expect(
+      within(stepOf('Catglish 扩展已安装')).getByLabelText('已完成')
+    ).toBeInTheDocument()
   })
 
   it.each([
@@ -137,7 +142,9 @@ describe('WelcomeGuide in Chinese', () => {
     installExtension(true)
     await renderGuide('zh', { status: 'off' })
     await screen.findByText('Catglish 扩展已安装')
-    expect(within(stepOf('创建免费账号')).queryByText(/免费 AI 额度/)).toBeNull()
+    expect(
+      within(stepOf('创建免费账号')).queryByText(/免费 AI 额度/)
+    ).toBeNull()
   })
 })
 
@@ -149,9 +156,7 @@ describe('switching the language on /welcome', () => {
 
     // Skip the pin step: the guide moves on to turning Catglish on.
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
-    expect(
-      stepOf('Turn on Catglish')
-    ).toHaveAttribute('aria-current', 'step')
+    expect(stepOf('Turn on Catglish')).toHaveAttribute('aria-current', 'step')
 
     fireEvent.click(screen.getByRole('button', { name: /简体中文/ }))
 

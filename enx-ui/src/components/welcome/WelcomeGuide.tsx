@@ -423,10 +423,7 @@ export default function WelcomeGuide({
         )}
         {panel === 'install-walkthrough' && <InstallWalkthrough />}
         {panel === 'sample-article' && (
-          <section
-            className="space-y-4"
-            aria-label={t('sampleArticleLabel')}
-          >
+          <section className="space-y-4" aria-label={t('sampleArticleLabel')}>
             <SampleArticle titleAs="h2" />
           </section>
         )}
@@ -461,52 +458,52 @@ function StepList({
       {steps.map((step) => {
         const title = t(step.titleKey, { site: SITE.name })
         return (
-        <li
-          key={step.id}
-          className="flex gap-3 text-sm"
-          aria-current={step.id === nextId ? 'step' : undefined}
-        >
-          <StepIcon status={step.status} current={step.id === nextId} />
-          <div className="min-w-0 flex-1 space-y-2">
-            {step.id === 'pin' && step.status === 'skipped' && !onSkipPin ? (
-              <button
-                type="button"
-                aria-expanded={showSkippedPin}
-                onClick={() => setShowSkippedPin((shown) => !shown)}
-                className="font-medium text-muted-foreground hover:text-foreground active:opacity-80 focus-visible:outline-2 focus-visible:outline-brand"
-              >
-                {title}
-              </button>
-            ) : (
-              <p
-                className={
-                  step.id === nextId
-                    ? 'font-medium text-foreground'
-                    : step.status === 'skipped'
-                      ? 'font-medium text-muted-foreground'
-                      : 'text-muted-foreground'
-                }
-              >
-                {title}
-              </p>
-            )}
-            {(step.id === nextId ||
-              (step.id === 'sign-in' && expandAccount) ||
-              (step.id === 'pin' &&
-                step.status === 'skipped' &&
-                !onSkipPin &&
-                showSkippedPin)) && (
-              <StepDetail
-                id={step.id}
-                current={step.id === nextId}
-                returnTo={returnTo}
-                onSkipPin={onSkipPin}
-                shortcut={shortcut}
-                trialTerms={trialTerms}
-              />
-            )}
-          </div>
-        </li>
+          <li
+            key={step.id}
+            className="flex gap-3 text-sm"
+            aria-current={step.id === nextId ? 'step' : undefined}
+          >
+            <StepIcon status={step.status} current={step.id === nextId} />
+            <div className="min-w-0 flex-1 space-y-2">
+              {step.id === 'pin' && step.status === 'skipped' && !onSkipPin ? (
+                <button
+                  type="button"
+                  aria-expanded={showSkippedPin}
+                  onClick={() => setShowSkippedPin((shown) => !shown)}
+                  className="font-medium text-muted-foreground hover:text-foreground active:opacity-80 focus-visible:outline-2 focus-visible:outline-brand"
+                >
+                  {title}
+                </button>
+              ) : (
+                <p
+                  className={
+                    step.id === nextId
+                      ? 'font-medium text-foreground'
+                      : step.status === 'skipped'
+                        ? 'font-medium text-muted-foreground'
+                        : 'text-muted-foreground'
+                  }
+                >
+                  {title}
+                </p>
+              )}
+              {(step.id === nextId ||
+                (step.id === 'sign-in' && expandAccount) ||
+                (step.id === 'pin' &&
+                  step.status === 'skipped' &&
+                  !onSkipPin &&
+                  showSkippedPin)) && (
+                <StepDetail
+                  id={step.id}
+                  current={step.id === nextId}
+                  returnTo={returnTo}
+                  onSkipPin={onSkipPin}
+                  shortcut={shortcut}
+                  trialTerms={trialTerms}
+                />
+              )}
+            </div>
+          </li>
         )
       })}
     </ol>
@@ -780,9 +777,7 @@ function SkipSetup({
       >
         {t('skipSetup')}
       </button>
-      {signedIn && (
-        <p className="text-muted-foreground">{t('finishLater')}</p>
-      )}
+      {signedIn && <p className="text-muted-foreground">{t('finishLater')}</p>}
     </div>
   )
 }
@@ -850,6 +845,7 @@ function Finished({
       </div>
       <Button asChild variant="brand">
         {/* English-only: a plain anchor loads its own document. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a href="/app">
           {t('dashboard')}
           <ArrowRight aria-hidden="true" />

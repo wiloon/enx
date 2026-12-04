@@ -61,6 +61,7 @@ export default function OnboardingChecklist({
       <Button asChild variant="brand" className="mt-5">
         {/* /welcome follows the UI language choice: a plain anchor loads
             its own document, with the right <html lang>. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a href="/welcome">
           Start with a sample article
           <ArrowRight aria-hidden />

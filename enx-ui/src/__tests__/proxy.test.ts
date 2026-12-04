@@ -197,9 +197,12 @@ describe('proxy', () => {
       ['/welcome?src=install', '/welcome'],
       ['/app', '/app'],
       ['/zh/help', '/zh/help'],
-    ])('forwards the pathname of %s through the auth adapter', async (url, pathname) => {
-      expect(await forwardedPathname(url)).toBe(pathname)
-    })
+    ])(
+      'forwards the pathname of %s through the auth adapter',
+      async (url, pathname) => {
+        expect(await forwardedPathname(url)).toBe(pathname)
+      }
+    )
 
     it('replaces a pathname header supplied by the client', async () => {
       expect(

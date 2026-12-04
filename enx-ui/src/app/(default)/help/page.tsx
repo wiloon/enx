@@ -17,6 +17,7 @@ export default function HelpPage() {
         Something not working?{' '}
         {/* /welcome follows the UI language choice: a plain anchor loads its
             own document. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a
           href="/welcome"
           className="font-medium text-brand hover:underline active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"

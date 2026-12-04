@@ -6,13 +6,16 @@ import requestConfig from '../request'
 jest.mock('next-intl/server', () => ({
   getRequestConfig: (config: unknown) => config,
 }))
-jest.mock('next/root-params', () => ({ locale: jest.fn(async () => undefined) }))
+jest.mock('next/root-params', () => ({
+  locale: jest.fn(async () => undefined),
+}))
 
 let pathname: string | undefined
 let choice: string | undefined
 jest.mock('next/headers', () => ({
   headers: async () => ({
-    get: (name: string) => (name === PATHNAME_HEADER ? (pathname ?? null) : null),
+    get: (name: string) =>
+      name === PATHNAME_HEADER ? (pathname ?? null) : null,
   }),
   cookies: async () => ({
     get: (name: string) =>

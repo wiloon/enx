@@ -123,11 +123,7 @@ export default function UiLanguageBar({
           {prompts[offer]}
         </button>
       ) : (
-        <Link
-          href={next.href}
-          lang={LANG_ATTR[offer]}
-          className={offerClass}
-        >
+        <Link href={next.href} lang={LANG_ATTR[offer]} className={offerClass}>
           {prompts[offer]}
         </Link>
       )}

@@ -258,7 +258,9 @@ test.describe('/welcome in Chinese (signed out)', () => {
         colorScheme === 'dark'
       )
       for (const n of [1, 2, 3, 4]) {
-        await walkthrough.getByRole('button', { name: `显示第 ${n} 张` }).click()
+        await walkthrough
+          .getByRole('button', { name: `显示第 ${n} 张` })
+          .click()
         await page.screenshot({
           path: `test-results/welcome-zh-walkthrough-${n}-${colorScheme}.png`,
           animations: 'disabled',
@@ -301,7 +303,10 @@ test.describe('/welcome in Chinese (signed out)', () => {
       'Turn on Catglish'
     )
 
-    await page.getByRole('banner').getByRole('button', { name: /简体中文/ }).click()
+    await page
+      .getByRole('banner')
+      .getByRole('button', { name: /简体中文/ })
+      .click()
 
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
     await expect(page).toHaveURL(/\/welcome$/)
@@ -309,7 +314,10 @@ test.describe('/welcome in Chinese (signed out)', () => {
       '开启 Catglish'
     )
     await expect(
-      page.getByRole('listitem').filter({ hasText: '固定 Catglish 图标' }).getByLabel('已跳过')
+      page
+        .getByRole('listitem')
+        .filter({ hasText: '固定 Catglish 图标' })
+        .getByLabel('已跳过')
     ).toBeVisible()
     expect(await choiceCookie(page)).toBe('zh')
     await page.screenshot({
@@ -389,11 +397,17 @@ test.describe('/welcome (signed in)', () => {
     void signedIn
     await page
       .context()
-      .addCookies([{ name: 'catglish_ui_language', value: 'zh', url: baseURL! }])
+      .addCookies([
+        { name: 'catglish_ui_language', value: 'zh', url: baseURL! },
+      ])
     await page.route('**/api/me/preferences', (route) =>
       route.fulfill({
         json: {
-          onboardingCompleted: { value: true, effective: true, editable: false },
+          onboardingCompleted: {
+            value: true,
+            effective: true,
+            editable: false,
+          },
         },
       })
     )

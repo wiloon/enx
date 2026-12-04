@@ -238,7 +238,12 @@ describe('step titles per screen (Decision 6)', () => {
   })
 
   it('titles the finished view by what is in place', () => {
-    const state = { ...fresh, installed: true, signedIn: true, isOnToolbar: true }
+    const state = {
+      ...fresh,
+      installed: true,
+      signedIn: true,
+      isOnToolbar: true,
+    }
     expect(titles(onboardingSteps(state, 'check').steps)).toEqual({
       install: 'installDone',
       pin: 'pinDone',

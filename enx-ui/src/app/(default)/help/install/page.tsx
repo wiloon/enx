@@ -110,6 +110,7 @@ export default function InstallPage() {
         <p>
           {/* /welcome follows the UI language choice: a plain anchor loads
               its own document. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
           <a href="/welcome">Continue setup</a> ·{' '}
           <Link href="/help/get-started">Read the getting-started guide</Link>
         </p>
