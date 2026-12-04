@@ -78,7 +78,7 @@ describe('onboardingSteps (ADR-047 Decision 2)', () => {
       expect(onboardingSteps(fresh, view).steps[0]).toEqual({
         id: 'install',
         status: 'todo',
-        title: 'Add Catglish to Chrome',
+        titleKey: 'install',
       })
     }
   )
@@ -90,7 +90,7 @@ describe('onboardingSteps (ADR-047 Decision 2)', () => {
       expect(progress.steps[0]).toEqual({
         id: 'install',
         status: 'done',
-        title: 'Catglish extension installed',
+        titleKey: 'installDone',
       })
       expect(progress.current).toBe('pin')
     }
@@ -226,14 +226,28 @@ describe('the steps each screen shows', () => {
 })
 
 describe('step titles per screen (Decision 6)', () => {
-  const titles = (steps: { id: string; title: string }[]) =>
-    Object.fromEntries(steps.map((s) => [s.id, s.title]))
+  const titles = (steps: { id: string; titleKey: string }[]) =>
+    Object.fromEntries(steps.map((s) => [s.id, s.titleKey]))
 
   it('words the Home steps without a toolbar or an article on the page', () => {
     expect(titles(homeChecklistSteps(false))).toEqual({
-      install: 'Add Catglish to Chrome',
-      enable: 'Turn on Catglish for the article',
-      'look-up': "Click any word you don't know",
+      install: 'install',
+      enable: 'enableHome',
+      'look-up': 'lookUpHome',
+    })
+  })
+
+  it('titles the finished view by what is in place', () => {
+    const state = {
+      ...fresh,
+      installed: true,
+      signedIn: true,
+      isOnToolbar: true,
+    }
+    expect(titles(onboardingSteps(state, 'check').steps)).toEqual({
+      install: 'installDone',
+      pin: 'pinDone',
+      'sign-in': 'signedIn',
     })
   })
 
@@ -242,15 +256,15 @@ describe('step titles per screen (Decision 6)', () => {
       onboardingSteps({ ...fresh, installed: true, signedIn: true }, 'full')
         .steps
     )
-    expect(full.enable).toBe('Turn on Catglish')
-    expect(full['look-up']).toBe('Click any word in the article')
+    expect(full.enable).toBe('enable')
+    expect(full['look-up']).toBe('lookUp')
   })
 
   it('asks a signed-out visitor to create a free account', () => {
     const state = { ...fresh, installed: true, isOnToolbar: true }
     for (const view of ['full', 'signed-out'] as const) {
       expect(titles(onboardingSteps(state, view).steps)['sign-in']).toBe(
-        'Create your free account'
+        'createAccount'
       )
     }
   })
@@ -259,7 +273,7 @@ describe('step titles per screen (Decision 6)', () => {
     const state = { ...fresh, installed: true, signedIn: true }
     for (const view of ['full', 'signed-out'] as const) {
       expect(titles(onboardingSteps(state, view).steps)['sign-in']).toBe(
-        'Sign in'
+        'signIn'
       )
     }
   })

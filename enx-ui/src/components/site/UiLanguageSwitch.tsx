@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl'
 import { usePathname, useRouter } from 'next/navigation'
 import {
   UI_LANGUAGES,
+  isLocalisedByChoice,
   uiLanguageChoiceCookie,
   uiLanguageSwitch,
   type UiLanguage,
@@ -15,7 +16,8 @@ import {
 // visit (UiLanguageBar, ADR-106). A localised page
 // moves to its other-language URL; the change between root layouts is a full
 // page load. Any other page stays where it is: it is English whatever the
-// choice, until it is localised by choice.
+// choice, until it is localised by choice; a page that already is (/welcome)
+// is refreshed in place.
 
 // Each name is written in its own language, so it is marked as such.
 const LANG_ATTR: Record<UiLanguage, string> = { en: 'en', zh: 'zh-Hans' }
@@ -43,6 +45,9 @@ export default function UiLanguageSwitch({
     onSwitch?.()
     const next = uiLanguageSwitch(pathname, language)
     if (next.kind === 'navigate') router.push(next.href)
+    // A page localised by choice has one URL: re-render it in place, so the
+    // page keeps its state and the root layout re-reads the cookie.
+    else if (isLocalisedByChoice(pathname)) router.refresh()
   }
 
   if (variant === 'bar') {

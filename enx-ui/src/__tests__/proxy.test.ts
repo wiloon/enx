@@ -3,6 +3,7 @@
  */
 import { NextRequest, type NextFetchEvent } from 'next/server'
 import proxy from '../proxy'
+import { PATHNAME_HEADER } from '@/lib/uiLanguage'
 
 const handle = jest.fn()
 
@@ -64,7 +65,7 @@ describe('proxy', () => {
 
     const req = new NextRequest('https://enx.example/app')
     await expect(proxy(req, event)).resolves.toBe(sentinel)
-    expect(handle).toHaveBeenCalledWith(req, event)
+    expect(handle).toHaveBeenCalledWith(req, event, expect.any(Function))
   })
 
   it('does not treat /apiary as an API path', () => {
@@ -171,16 +172,51 @@ describe('proxy', () => {
   })
 
   describe('other pages', () => {
-    it.each(['/app', '/sign-in', '/help', '/zh/help', '/en/help'])(
-      'hands %s to the auth adapter alone, as before',
-      (path) => {
-        const req = new NextRequest(`https://enx.example${path}`)
-        proxy(req, event)
+    // Like Clerk: the adapter runs the responder it is given.
+    async function forwardedPathname(
+      path: string,
+      headers?: Record<string, string>
+    ) {
+      handle.mockImplementation(
+        (
+          req: NextRequest,
+          _event: unknown,
+          respond?: (r: NextRequest) => Response
+        ) => (respond ? respond(req) : new Response('adapter'))
+      )
+      const req = new NextRequest(`https://enx.example${path}`, { headers })
+      const res = (await proxy(req, event)) as Response
+      expect(res.headers.get('x-middleware-rewrite')).toBeNull()
+      const overridden = res.headers.get('x-middleware-override-headers') ?? ''
+      expect(overridden.split(',')).toContain(PATHNAME_HEADER)
+      return res.headers.get(`x-middleware-request-${PATHNAME_HEADER}`)
+    }
 
-        expect(handle).toHaveBeenCalledTimes(1)
-        expect(handle.mock.calls[0]).toEqual([req, event])
+    it.each([
+      ['/welcome', '/welcome'],
+      ['/welcome?src=install', '/welcome'],
+      ['/app', '/app'],
+      ['/zh/help', '/zh/help'],
+    ])(
+      'forwards the pathname of %s through the auth adapter',
+      async (url, pathname) => {
+        expect(await forwardedPathname(url)).toBe(pathname)
       }
     )
+
+    it('replaces a pathname header supplied by the client', async () => {
+      expect(
+        await forwardedPathname('/app', { [PATHNAME_HEADER]: '/welcome' })
+      ).toBe('/app')
+    })
+
+    it('hands the request to the adapter with a responder', () => {
+      const req = new NextRequest('https://enx.example/app')
+      proxy(req, event)
+
+      expect(handle).toHaveBeenCalledTimes(1)
+      expect(handle).toHaveBeenCalledWith(req, event, expect.any(Function))
+    })
 
     it('hands a signed-in request to the auth adapter with its session cookie', () => {
       const req = new NextRequest('https://enx.example/app', {

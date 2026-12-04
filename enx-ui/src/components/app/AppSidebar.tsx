@@ -27,8 +27,12 @@ function NavLink({
   onNavigate?: () => void
 }) {
   const Icon = item.icon
+  // A page localised by choice (/welcome) sits under the same root layout as
+  // the English-only app, so entering it needs a full page load for its own
+  // <html lang> and messages.
+  const Anchor = item.fullPage ? 'a' : Link
   return (
-    <Link
+    <Anchor
       href={item.href}
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
@@ -41,7 +45,7 @@ function NavLink({
     >
       <Icon aria-hidden className="h-4 w-4 shrink-0" />
       {item.label}
-    </Link>
+    </Anchor>
   )
 }
 

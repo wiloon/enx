@@ -1,4 +1,5 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { renderWithIntl } from '@/test-utils/intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AppHome from '../page'
 import { apiService } from '@/services/api'
@@ -14,8 +15,9 @@ jest.mock('@/services/api', () => ({
 }))
 
 const replace = jest.fn()
-jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: jest.fn(), replace }),
+jest.mock('@/lib/navigation', () => ({
+  navigateFully: (url: string, mode?: 'push' | 'replace') =>
+    mode === 'replace' ? replace(url) : undefined,
 }))
 
 jest.mock('@/hooks/useAuth', () => ({
@@ -65,7 +67,7 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return render(
+  return renderWithIntl(
     <QueryClientProvider client={client}>
       <AppHome />
     </QueryClientProvider>

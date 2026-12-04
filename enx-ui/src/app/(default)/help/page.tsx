@@ -15,12 +15,15 @@ export default function HelpPage() {
       {/* Shows whether the extension is installed and pinned (ADR-047 #873). */}
       <p className="text-muted-foreground">
         Something not working?{' '}
-        <Link
+        {/* /welcome follows the UI language choice: a plain anchor loads its
+            own document. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a
           href="/welcome"
           className="font-medium text-brand hover:underline active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
         >
           Check setup
-        </Link>
+        </a>
       </p>
       <section aria-labelledby="guides" className="space-y-5">
         <h2 id="guides" className="text-xl font-semibold">

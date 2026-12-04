@@ -3,6 +3,9 @@ import createNextIntlPlugin from 'next-intl/plugin'
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  // A second dev server on the same checkout (the e2e run with a Chinese
+  // deployment default) needs its own build directory.
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   // The standalone trace pulled in build-only tooling that the running server
   // never loads: typescript (9MB; reached via next.config.ts) and the whole
   // webpack tree (~650 files, plus terser and friends). Tracing them cost

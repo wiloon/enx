@@ -27,7 +27,12 @@ export const LOCALISED_PATHS: readonly string[] = [
 // Pages without a language prefix that have been translated, so they follow
 // the UI language choice (ADR-096 Decision 4). Every other page outside
 // [locale] is English whatever the visitor chose.
-export const LOCALISED_BY_CHOICE_PATHS: readonly string[] = []
+export const LOCALISED_BY_CHOICE_PATHS: readonly string[] = ['/welcome']
+
+// Internal request header: proxy.ts sets it to the actual pathname of every
+// request outside [locale] and the API relay (overwriting any inbound value),
+// so the request config can tell which page it is serving.
+export const PATHNAME_HEADER = 'x-enx-pathname'
 
 // The unprefixed form of a localised path, accepting a /zh or /en prefix;
 // null for any other path.

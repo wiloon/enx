@@ -3,11 +3,12 @@ import UiLanguageSwitch from '../UiLanguageSwitch'
 import { renderWithIntl } from '@/test-utils/intl'
 
 const push = jest.fn()
+const refresh = jest.fn()
 let pathname = '/privacy'
 
 jest.mock('next/navigation', () => ({
   usePathname: () => pathname,
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, refresh }),
 }))
 
 const clearChoice = () => {
@@ -52,6 +53,32 @@ describe.each(['bar', 'menu'] as const)('UiLanguageSwitch (%s)', (variant) => {
 
     expect(document.cookie).toContain('catglish_ui_language=zh')
     expect(push).not.toHaveBeenCalled()
+  })
+})
+
+describe('UiLanguageSwitch on /welcome (localised by choice)', () => {
+  beforeEach(() => {
+    pathname = '/welcome'
+    refresh.mockClear()
+  })
+
+  it('records the choice and refreshes the route in place', () => {
+    renderWithIntl(<UiLanguageSwitch variant="bar" />, 'zh')
+
+    fireEvent.click(screen.getByRole('button', { name: /English/ }))
+
+    expect(document.cookie).toContain('catglish_ui_language=en')
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('does not refresh a page with no Chinese version', () => {
+    pathname = '/help'
+    renderWithIntl(<UiLanguageSwitch variant="bar" />)
+
+    fireEvent.click(screen.getByRole('button', { name: /简体中文/ }))
+
+    expect(refresh).not.toHaveBeenCalled()
   })
 })
 

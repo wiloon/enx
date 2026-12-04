@@ -2,8 +2,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import UiLanguageBar from '../UiLanguageBar'
 
 let pathname = '/'
+const refresh = jest.fn()
 jest.mock('next/navigation', () => ({
   usePathname: () => pathname,
+  useRouter: () => ({ refresh }),
 }))
 jest.mock('next/link', () => ({
   __esModule: true,
@@ -106,5 +108,102 @@ describe('UiLanguageBar', () => {
       rerender(<UiLanguageBar prompts={PROMPTS} closeLabel="Close" />)
     })
     expect(screen.queryByRole('link')).toBeNull()
+  })
+})
+
+// /welcome: its language follows the choice cookie, not the URL, so the bar
+// is told the rendered language and only reads the cookie, never writes it.
+describe('UiLanguageBar on a page localised by choice (/welcome)', () => {
+  function renderWelcomeBar(rendered: 'en' | 'zh') {
+    return render(
+      <UiLanguageBar
+        prompts={PROMPTS}
+        closeLabel="Close"
+        renderedLocale={rendered}
+      />
+    )
+  }
+
+  beforeEach(() => {
+    pathname = '/welcome'
+    refresh.mockClear()
+  })
+
+  it.each([
+    ['en', ['zh-CN'], '查看中文版'],
+    ['zh', ['en-US'], 'View this page in English'],
+  ] as const)(
+    'offers the other language of a %s page to a browser preferring it',
+    (rendered, languages, offer) => {
+      setLanguages([...languages])
+      renderWelcomeBar(rendered)
+      expect(screen.getByRole('button', { name: offer })).toBeInTheDocument()
+    }
+  )
+
+  it('shows nothing when the browser matches the rendered language', () => {
+    setLanguages(['en-US'])
+    renderWelcomeBar('en')
+    expect(screen.queryByTestId('ui-language-bar')).toBeNull()
+  })
+
+  it('leaves the choice cookie untouched on mount and on a cache restore', () => {
+    document.cookie = 'catglish_ui_language=zh; Path=/'
+    setLanguages(['en-US'])
+    renderWelcomeBar('zh')
+    // Another tab changes the choice while this page sits in the cache.
+    document.cookie = 'catglish_ui_language=en; Path=/'
+    act(() => {
+      const event = new Event('pageshow') as PageTransitionEvent
+      Object.defineProperty(event, 'persisted', { value: true })
+      window.dispatchEvent(event)
+    })
+    expect(choice()).toBe('en')
+  })
+
+  it('drops the offer once the rendered language reaches the offered one', () => {
+    setLanguages(['zh-CN'])
+    const view = renderWelcomeBar('en')
+    expect(screen.getByTestId('ui-language-bar')).toBeInTheDocument()
+    // The header switch re-renders the same pathname in Chinese.
+    view.rerender(
+      <UiLanguageBar prompts={PROMPTS} closeLabel="Close" renderedLocale="zh" />
+    )
+    expect(screen.queryByTestId('ui-language-bar')).toBeNull()
+  })
+
+  it('keeps the offer gone when the header switch goes there and back', () => {
+    setLanguages(['zh-CN'])
+    const view = renderWelcomeBar('en')
+    expect(screen.getByTestId('ui-language-bar')).toBeInTheDocument()
+    const bar = (locale: 'en' | 'zh') => (
+      <UiLanguageBar
+        prompts={PROMPTS}
+        closeLabel="Close"
+        renderedLocale={locale}
+      />
+    )
+    view.rerender(bar('zh'))
+    view.rerender(bar('en'))
+    expect(screen.queryByTestId('ui-language-bar')).toBeNull()
+  })
+
+  it('sets no cookie when a visitor without a choice opens the page', () => {
+    renderWelcomeBar('en')
+    expect(choice()).toBeUndefined()
+  })
+
+  it('writes the choice and refreshes the route in place when activated', () => {
+    renderWelcomeBar('en')
+    fireEvent.click(screen.getByRole('button', { name: '查看中文版' }))
+    expect(choice()).toBe('zh')
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId('ui-language-bar')).toBeNull()
+  })
+
+  it('shares the once-per-browser marker with the localised pages', () => {
+    window.localStorage.setItem('catglish_language_bar_shown', '1')
+    renderWelcomeBar('en')
+    expect(screen.queryByTestId('ui-language-bar')).toBeNull()
   })
 })

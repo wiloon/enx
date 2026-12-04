@@ -4,6 +4,22 @@ import { SITE } from './src/lib/site'
 // Test-owned API stub for /pricing's server fetch (issue #1082). Fixed port
 // so Next can take the origin as API_BASE_URL when both webServers start.
 const E2E_API_STUB_ORIGIN = 'http://127.0.0.1:18091'
+const ZH_ORIGIN = 'http://localhost:3001'
+
+// Both Next servers share these (see the second server below for what differs).
+const NEXT_ENV = {
+  API_BASE_URL: E2E_API_STUB_ORIGIN,
+  ENX_EXTENSION_ID: SITE.chromeExtensionId,
+  ENX_EXTENSION_WEB_STORE_URL: SITE.chromeWebStoreUrl,
+  CLERK_PUBLISHABLE_KEY:
+    process.env.CLERK_PUBLISHABLE_KEY ||
+    'pk_test_cmF0aW9uYWwtZGVlci00NDUwLmNsZXJrLmFjY291bnRzLmRldiQ',
+  NEXT_PUBLIC_CLERK_SIGN_IN_URL: '/sign-in',
+  NEXT_PUBLIC_CLERK_SIGN_UP_URL: '/sign-up',
+  NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL: '/app',
+  NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL: '/app',
+  CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY || 'sk_test_placeholder',
+}
 
 export default defineConfig({
   testDir: './e2e',
@@ -19,7 +35,14 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      testIgnore: /ui-default-zh\.spec\.ts/,
       use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      // A server started with UI_DEFAULT_LANGUAGE=zh (ADR-106).
+      name: 'chromium-default-zh',
+      testMatch: /ui-default-zh\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], baseURL: ZH_ORIGIN },
     },
   ],
   webServer: [
@@ -37,23 +60,23 @@ export default defineConfig({
       command: './node_modules/.bin/next dev --turbopack',
       url: 'http://localhost:3000',
       reuseExistingServer: !process.env.CI,
+      // Server components (e.g. /pricing) fetch enx-api directly; the stub
+      // answers the free-limit endpoint. Force the stub origin so a developer
+      // API_BASE_URL from .env.local cannot bypass it. Browser-side specs
+      // still stub /api/** with page.route(). Clerk's dev publishable key
+      // (ADR-015) is non-secret.
+      env: NEXT_ENV,
+    },
+    {
+      // The runtime default language (ADR-106): the same app with
+      // UI_DEFAULT_LANGUAGE=zh, in its own build directory.
+      command: './node_modules/.bin/next dev --turbopack --port 3001',
+      url: ZH_ORIGIN,
+      reuseExistingServer: !process.env.CI,
       env: {
-        // Server components (e.g. /pricing) fetch enx-api directly; the stub
-        // answers the free-limit endpoint. Force the stub origin so a
-        // developer API_BASE_URL from .env.local cannot bypass it. Browser-
-        // side specs still stub /api/** with page.route().
-        API_BASE_URL: E2E_API_STUB_ORIGIN,
-        ENX_EXTENSION_ID: SITE.chromeExtensionId,
-        ENX_EXTENSION_WEB_STORE_URL: SITE.chromeWebStoreUrl,
-        // Clerk (ADR-015). Dev instance publishable key is non-secret.
-        CLERK_PUBLISHABLE_KEY:
-          process.env.CLERK_PUBLISHABLE_KEY ||
-          'pk_test_cmF0aW9uYWwtZGVlci00NDUwLmNsZXJrLmFjY291bnRzLmRldiQ',
-        NEXT_PUBLIC_CLERK_SIGN_IN_URL: '/sign-in',
-        NEXT_PUBLIC_CLERK_SIGN_UP_URL: '/sign-up',
-        NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL: '/app',
-        NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL: '/app',
-        CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY || 'sk_test_placeholder',
+        ...NEXT_ENV,
+        UI_DEFAULT_LANGUAGE: 'zh',
+        NEXT_DIST_DIR: '.next-zh',
       },
     },
   ],

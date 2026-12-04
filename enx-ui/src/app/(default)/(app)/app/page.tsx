@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { navigateFully } from '@/lib/navigation'
 import { welcomeLanding } from '@/lib/onboarding'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '@/hooks/useAuth'
@@ -25,7 +25,6 @@ import { unwrap } from '@/lib/apiResult'
 // the main one -- look like the product.
 export default function AppHome() {
   const { user } = useAuth()
-  const router = useRouter()
   const extensionStatus = useExtensionStatus()
 
   // Whether this user has done anything yet. The word list is the broadest
@@ -67,8 +66,10 @@ export default function AppHome() {
     hasLookedUp: isLoading || isError ? undefined : hasData,
   })
   useEffect(() => {
-    if (needsGuide && landing === 'steps') router.replace('/welcome')
-  }, [needsGuide, landing, router])
+    // /welcome follows the UI language choice, Home is English-only: a full
+    // page load gives each its own document language.
+    if (needsGuide && landing === 'steps') navigateFully('/welcome', 'replace')
+  }, [needsGuide, landing])
   const showOnboarding = needsGuide && landing === 'done'
   const name = user?.username ? `, ${user.username}` : ''
 

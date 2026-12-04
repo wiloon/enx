@@ -1,8 +1,10 @@
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { locale as localeSegment } from 'next/root-params'
 import { getRequestConfig } from 'next-intl/server'
 import {
+  PATHNAME_HEADER,
   UI_LANGUAGE_CHOICE_COOKIE,
+  isLocalisedByChoice,
   isUiLanguage,
   uiLanguageOutsideLocale,
   type UiLanguage,
@@ -25,11 +27,10 @@ export default getRequestConfig(async ({ locale: explicit }) => {
 })
 
 async function uiLanguageOfPageOutsideLocale(): Promise<UiLanguage> {
+  // proxy.ts forwards the pathname of every page outside [locale].
+  const pathname = (await headers()).get(PATHNAME_HEADER) ?? ''
   return uiLanguageOutsideLocale({
-    // No page is localised by choice yet (LOCALISED_BY_CHOICE_PATHS is
-    // empty). The first one, the sign-in page, also passes the current path
-    // here to look it up.
-    localisedByChoice: false,
+    localisedByChoice: isLocalisedByChoice(pathname),
     choice: (await cookies()).get(UI_LANGUAGE_CHOICE_COOKIE)?.value,
     deploymentDefault: process.env.UI_DEFAULT_LANGUAGE,
   })

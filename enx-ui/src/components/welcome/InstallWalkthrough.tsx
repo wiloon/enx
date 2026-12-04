@@ -1,32 +1,15 @@
 'use client'
 
 import { useEffect, useState, type FocusEvent } from 'react'
+import { useTranslations } from 'next-intl'
 import { SITE } from '@/lib/site'
-import { WORD_LOOKUP_ILLUSTRATION } from './WordLookupIllustration'
+import { useWordLookupIllustration } from './WordLookupIllustration'
 
 const ADVANCE_MS = 5000
 
 // Chrome's install order (#1101). The Proceed with caution slide goes when
 // #560 closes, together with ENHANCED_PROTECTION_NOTE and its SVG.
-const SLIDES = [
-  {
-    src: '/onboarding/install-store-listing.svg',
-    alt: `The ${SITE.name} page in the Chrome Web Store: click the blue Add to Chrome button at the top right`,
-    caption: 'On the store page, click the blue Add to Chrome button.',
-  },
-  {
-    src: '/onboarding/install-proceed-with-caution.svg',
-    alt: 'The Proceed with caution dialog: click Continue to install',
-    caption:
-      'If Chrome says “Proceed with caution”, click Continue to install.',
-  },
-  {
-    src: '/onboarding/install-add-extension.svg',
-    alt: `The Add “${SITE.name}”? dialog: click Add extension`,
-    caption: `Click Add extension, then come back to this page.`,
-  },
-  WORD_LOOKUP_ILLUSTRATION,
-]
+const SLIDE_COUNT = 4
 
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
@@ -35,6 +18,26 @@ const prefersReducedMotion = () =>
 // How to install, beside the steps while the extension is missing (#1101):
 // many first-time users never notice Add to Chrome on the store page.
 export default function InstallWalkthrough() {
+  const t = useTranslations('InstallWalkthrough')
+  const lookup = useWordLookupIllustration()
+  const slides = [
+    {
+      src: '/onboarding/install-store-listing.svg',
+      alt: t('storeAlt', { site: SITE.name }),
+      caption: t('storeCaption'),
+    },
+    {
+      src: '/onboarding/install-proceed-with-caution.svg',
+      alt: t('cautionAlt'),
+      caption: t('cautionCaption'),
+    },
+    {
+      src: '/onboarding/install-add-extension.svg',
+      alt: t('addAlt', { site: SITE.name }),
+      caption: t('addCaption'),
+    },
+    lookup,
+  ]
   const [current, setCurrent] = useState(0)
   const [chosen, setChosen] = useState(false)
   const [hovered, setHovered] = useState(false)
@@ -45,7 +48,7 @@ export default function InstallWalkthrough() {
   useEffect(() => {
     if (!running) return
     const timer = setInterval(
-      () => setCurrent((i) => (i + 1) % SLIDES.length),
+      () => setCurrent((i) => (i + 1) % SLIDE_COUNT),
       ADVANCE_MS
     )
     return () => clearInterval(timer)
@@ -56,11 +59,11 @@ export default function InstallWalkthrough() {
       setFocused(false)
   }
 
-  const slide = SLIDES[current]
+  const slide = slides[current]
   return (
     <section
-      aria-label="How to install"
-      aria-roledescription="carousel"
+      aria-label={t('label')}
+      aria-roledescription={t('roleDescription')}
       className="w-full max-w-xl space-y-3"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -71,6 +74,7 @@ export default function InstallWalkthrough() {
         {/* eslint-disable-next-line @next/next/no-img-element -- static
             illustrations from public/, nothing to optimize */}
         <img
+          key={slide.src}
           src={slide.src}
           alt={slide.alt}
           width={480}
@@ -81,12 +85,12 @@ export default function InstallWalkthrough() {
           {slide.caption}
         </figcaption>
       </figure>
-      <div role="group" aria-label="Slides" className="flex gap-2">
-        {SLIDES.map((s, i) => (
+      <div role="group" aria-label={t('slides')} className="flex gap-2">
+        {slides.map((s, i) => (
           <button
             key={s.src}
             type="button"
-            aria-label={`Show slide ${i + 1}`}
+            aria-label={t('showSlide', { n: i + 1 })}
             aria-current={i === current ? 'true' : undefined}
             onClick={() => {
               setCurrent(i)
