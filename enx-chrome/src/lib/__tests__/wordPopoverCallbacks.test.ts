@@ -493,6 +493,33 @@ describe('Retry', () => {
     )
   })
 
+  it('a newer switch clears a showing notice itself, and the earlier attempt answering unverified later leaves it clear', async () => {
+    const h = harness()
+    withState(h)
+    const seed = h.callbacks.explanationLanguageChanged('en') // #0
+    h.reply('getOneWord', UNVERIFIED)
+    await seed
+    expect(h.store.get(sessionUnverifiedAtom)).toBe('lookup')
+
+    const earlier = h.callbacks.explanationLanguageChanged('en') // #1
+    const newer = h.callbacks.explanationLanguageChanged('zh-Hans') // #2
+    expect(h.store.get(sessionUnverifiedAtom)).toBeNull()
+
+    h.reply('getOneWord', UNVERIFIED, 1)
+    await earlier
+    expect(h.store.get(sessionUnverifiedAtom)).toBeNull()
+
+    h.reply('getOneWord', found(dog({ ExplanationLanguage: 'zh-Hans' })), 2)
+    await newer
+    expect(h.store.get(sessionUnverifiedAtom)).toBeNull()
+    expect(h.store.get(currentWordAtom)).toMatchObject({
+      ExplanationLanguage: 'zh-Hans',
+    })
+    expect(h.sent.filter(m => m.type === 'recordPageWordLookup')).toHaveLength(
+      1
+    )
+  })
+
   it('still retries an unverified click as a counted lookup', async () => {
     const h = harness()
     const first = h.callbacks.lookUp()
