@@ -1,6 +1,9 @@
+import { zhCN } from '@clerk/localizations'
 import { ClerkProvider } from '@clerk/nextjs'
 import { clerkMiddleware } from '@clerk/nextjs/server'
+import type { ComponentProps } from 'react'
 import type { NextFetchEvent, NextMiddleware, NextRequest } from 'next/server'
+import type { UiLanguage } from '@/lib/uiLanguage'
 import type { AuthAdapter, PageResponder } from '../types'
 import ClerkAuthContext from './ClerkAuthContext'
 import { SignInBody, SignUpBody } from './ClerkAuthWidgets'
@@ -31,9 +34,19 @@ function handle(
   return handler(req, event)
 }
 
+// English is Clerk's own default; Chinese uses Clerk's Simplified Chinese pack.
+type Localization = ComponentProps<typeof ClerkProvider>['localization']
+const CLERK_LOCALIZATION: Record<UiLanguage, Localization> = {
+  en: undefined,
+  zh: zhCN,
+}
+
 export const clerkAdapter: AuthAdapter = {
-  Provider: ({ children }) => (
-    <ClerkProvider publishableKey={process.env.CLERK_PUBLISHABLE_KEY}>
+  Provider: ({ language, children }) => (
+    <ClerkProvider
+      publishableKey={process.env.CLERK_PUBLISHABLE_KEY}
+      localization={CLERK_LOCALIZATION[language]}
+    >
       <ClerkAuthContext>{children}</ClerkAuthContext>
     </ClerkProvider>
   ),

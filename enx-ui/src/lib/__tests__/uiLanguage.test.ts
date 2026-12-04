@@ -1,6 +1,7 @@
 import {
   UI_LANGUAGE_CHOICE_COOKIE,
   hrefInUiLanguage,
+  isLocalisedByChoice,
   isLocalisedPath,
   localisedAlternates,
   uiLanguageChoiceCookie,
@@ -36,6 +37,26 @@ describe('isLocalisedPath', () => {
     expect(isLocalisedPath('/privacyx')).toBe(false)
     expect(isLocalisedPath('/fr/privacy')).toBe(false)
   })
+})
+
+describe('isLocalisedByChoice', () => {
+  it.each([
+    '/welcome',
+    '/sign-in',
+    '/sign-up',
+    '/sign-in/factor-one',
+    '/sign-up/verify-email-address',
+    '/sign-in/sso-callback',
+  ])('follows the choice on %s', (path) => {
+    expect(isLocalisedByChoice(path)).toBe(true)
+  })
+
+  it.each(['/sign-in-extra', '/sign-upx','/help', '/app', '/'])(
+    'does not on %s',
+    (path) => {
+      expect(isLocalisedByChoice(path)).toBe(false)
+    }
+  )
 })
 
 describe('uiLanguageSwitch', () => {

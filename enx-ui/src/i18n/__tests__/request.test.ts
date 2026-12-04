@@ -23,7 +23,9 @@ jest.mock('next/headers', () => ({
   }),
 }))
 
-type Config = (args: { locale?: string }) => Promise<{ locale: string }>
+type Config = (args: {
+  locale?: string
+}) => Promise<{ locale: string; messages: unknown }>
 const configure = () => (requestConfig as unknown as Config)({})
 
 describe('request config outside [locale]', () => {
@@ -54,6 +56,23 @@ describe('request config outside [locale]', () => {
     delete process.env.UI_DEFAULT_LANGUAGE
     expect((await configure()).locale).toBe('en')
   })
+
+  it.each(['/sign-in', '/sign-up/verify-email-address', '/sign-in/sso-callback'])(
+    'follows the choice on the auth step %s, else the deployment default',
+    async (path) => {
+      pathname = path
+      choice = 'zh'
+      process.env.UI_DEFAULT_LANGUAGE = 'en'
+      const zh = await configure()
+      expect(zh.locale).toBe('zh')
+      expect(JSON.stringify(zh.messages)).toContain('简体中文')
+      choice = undefined
+      process.env.UI_DEFAULT_LANGUAGE = 'zh'
+      expect((await configure()).locale).toBe('zh')
+      process.env.UI_DEFAULT_LANGUAGE = 'en'
+      expect((await configure()).locale).toBe('en')
+    }
+  )
 
   it.each(['/app', '/help/install/offline', undefined])(
     'keeps %s in English even with choice zh',

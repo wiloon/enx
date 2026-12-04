@@ -31,7 +31,7 @@ export default function RootDocument({
 }>) {
   const { Provider: AuthProvider } = getAuthAdapter()
   return (
-    <AuthProvider>
+    <AuthProvider language={lang}>
       {/* The enx-chrome content script stamps <html data-enx-extension>
           before hydration (ADR-019), so <html>'s own attributes differ from
           the server's by design. This only covers <html> itself, not its

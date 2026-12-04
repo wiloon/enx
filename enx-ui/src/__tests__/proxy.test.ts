@@ -195,6 +195,9 @@ describe('proxy', () => {
     it.each([
       ['/welcome', '/welcome'],
       ['/welcome?src=install', '/welcome'],
+      ['/sign-in?redirect_url=%2Fapp', '/sign-in'],
+      ['/sign-in/factor-one', '/sign-in/factor-one'],
+      ['/sign-up/verify-email-address', '/sign-up/verify-email-address'],
       ['/app', '/app'],
       ['/zh/help', '/zh/help'],
     ])(
@@ -208,6 +211,12 @@ describe('proxy', () => {
       expect(
         await forwardedPathname('/app', { [PATHNAME_HEADER]: '/welcome' })
       ).toBe('/app')
+    })
+
+    it('replaces a forged auth pathname on an English-only page', async () => {
+      expect(
+        await forwardedPathname('/help', { [PATHNAME_HEADER]: '/sign-in' })
+      ).toBe('/help')
     })
 
     it('hands the request to the adapter with a responder', () => {

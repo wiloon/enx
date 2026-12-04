@@ -1,4 +1,5 @@
 import { render, renderHook, screen } from '@testing-library/react'
+import { zhCN } from '@clerk/localizations'
 import { useAuth } from '@/hooks/useAuth'
 import HeaderAuthLinks from '@/components/site/HeaderAuthLinks'
 import PricingCta from '@/components/site/PricingCta'
@@ -32,12 +33,18 @@ jest.mock('@clerk/nextjs', () => ({
   useClerk: () => ({ signOut, redirectToSignIn }),
   ClerkProvider: ({
     publishableKey,
+    localization,
     children,
   }: {
     publishableKey?: string
+    localization?: { locale?: string }
     children: React.ReactNode
   }) => (
-    <div data-testid="clerk-provider" data-key={publishableKey ?? ''}>
+    <div
+      data-testid="clerk-provider"
+      data-key={publishableKey ?? ''}
+      data-localization={localization?.locale ?? ''}
+    >
       {children}
     </div>
   ),
@@ -185,7 +192,7 @@ describe('Clerk adapter pieces', () => {
     process.env.CLERK_PUBLISHABLE_KEY = 'pk_test_runtime'
     const { Provider } = clerkAdapter
     render(
-      <Provider>
+      <Provider language="en">
         <span>child</span>
       </Provider>
     )
@@ -195,6 +202,28 @@ describe('Clerk adapter pieces', () => {
     )
     expect(screen.getByText('child')).toBeInTheDocument()
     delete process.env.CLERK_PUBLISHABLE_KEY
+  })
+
+  it('Provider gives Clerk the Chinese pack for zh and its default for en', () => {
+    const { Provider } = clerkAdapter
+    const { rerender } = render(
+      <Provider language="zh">
+        <span>child</span>
+      </Provider>
+    )
+    expect(screen.getByTestId('clerk-provider')).toHaveAttribute(
+      'data-localization',
+      zhCN.locale
+    )
+    rerender(
+      <Provider language="en">
+        <span>child</span>
+      </Provider>
+    )
+    expect(screen.getByTestId('clerk-provider')).toHaveAttribute(
+      'data-localization',
+      ''
+    )
   })
 
   it('SignInBody and SignUpBody render Clerk’s forms', () => {
