@@ -19,6 +19,10 @@ import {
   type PaintWindow,
 } from '@/lib/paintWindow'
 import { createOverlayController } from '@/lib/overlayController'
+import {
+  createLearningModeSession,
+  type LearningModeSession,
+} from '@/lib/learningModeSession'
 import { createHighlightPreference } from '@/lib/highlightPreference'
 import {
   hostPageHighlightCss,
@@ -168,22 +172,12 @@ const pageAdapter = () => {
 // ADR-086: host-page ::highlight() palette follows the article text colour.
 // The node last sampled for tone; prefers-color-scheme changes re-sample it.
 let currentToneNode: Element | null = null
-let colorSchemeMql: MediaQueryList | null = null
-let onColorSchemeChange: (() => void) | null = null
 
 const applyHostPageHighlightTone = (node: Element) => {
   currentToneNode = node
   const tone = pageToneFromComputedColor(getComputedStyle(node).color)
   const style = document.head.querySelector('style[data-enx-highlight-styles]')
   if (style) style.textContent = hostPageHighlightCss(tone)
-}
-
-const stopColorSchemeListener = () => {
-  if (colorSchemeMql && onColorSchemeChange) {
-    colorSchemeMql.removeEventListener('change', onColorSchemeChange)
-  }
-  colorSchemeMql = null
-  onColorSchemeChange = null
 }
 
 // Tailwind v4 declares its --tw-* variables with @property, and browsers ignore
@@ -214,7 +208,10 @@ stampExtensionPresence(
 )
 
 // State management for content script
-let isEnxEnabled = false
+// The active learning-mode session (lib/learningModeSession.ts), if any: its
+// resources live and die together. Everything else here lives as long as the
+// content script.
+let session: LearningModeSession | null = null
 // The overlay slots and their teardown (lib/overlayController.ts), alive for
 // the content script's lifetime.
 const overlayController = createOverlayController<HTMLElement>()
@@ -223,17 +220,6 @@ const wordCache: Record<string, WordData> = {}
 // ADR-095: set by each run from the worker's answer; 'anonymous' only while
 // the browser has never signed in.
 let runAccess: LearningAccess = 'signed-in'
-// Bumped whenever learning mode stops, so a processing run still in flight
-// abandons instead of painting.
-let learningModeLifecycle = 0
-// The lifecycle of the processing run in flight, if any.
-let processingLifecycle: number | null = null
-// Article roots ENX is currently operating on: the delegated click listener
-// is bound to each.
-let articleRoots: Element[] = []
-// The site adapter's lookupExcludedSelectors for those roots, so a click
-// skips the same text the highlighter does.
-let articleLookupExclusions: readonly string[] = []
 
 // #561: once this script is orphaned and a fresh one announces itself, it
 // stops everything it does on the page (standDownOrphan, below), for good.
@@ -1061,7 +1047,7 @@ const articleChoice = createPageArticleChoice({
     !standDown.isStoodDown() &&
     articleChoiceAvailable(window.location, siteOrigins),
   mode: {
-    isOn: () => isEnxEnabled,
+    isOn: () => session !== null,
     stop: () => {
       disableEnx()
       endReading()
@@ -1085,25 +1071,29 @@ const articleChoice = createPageArticleChoice({
 // stale content. A script that stood down (#561), or a run whose learning
 // mode was turned off meanwhile, abandons the same way.
 const processArticleContent = async (
-  opts: { isCurrent?: () => boolean; onArticleFound?: () => void } = {}
+  opts: {
+    session: LearningModeSession
+    isCurrent?: () => boolean
+    onArticleFound?: () => void
+  }
 ): Promise<EnableOutcome> => {
   const isSpaRebuild = opts.isCurrent !== undefined
-  const lifecycle = learningModeLifecycle
+  const { session: mine } = opts
   const superseded = () =>
     standDown.isStoodDown() || (isSpaRebuild && !opts.isCurrent!())
-  const stale = () => superseded() || lifecycle !== learningModeLifecycle
+  const stale = () => superseded() || !mine.isActive()
 
   // A user re-triggering enxRun on an already-processing page is a no-op; a
   // SPA rebuild for a newer tweet must NOT be blocked by an in-flight run
   // for the previous tweet -- that older run abandons at its next stale()
   // check, well before it paints anything. Neither is a run started after
   // learning mode was turned off and on: the older run is abandoning, and
-  // this one shares its review-list load.
-  if (processingLifecycle === lifecycle && !isSpaRebuild) {
+  // this one shares its review-list load. The guard belongs to the session.
+  if (mine.isProcessing() && !isSpaRebuild) {
     console.log('Already processing, skipping...')
     return ENABLE_OK
   }
-  processingLifecycle = lifecycle
+  mine.setProcessing(true)
 
   try {
     console.log('Processing article content...')
@@ -1123,7 +1113,7 @@ const processArticleContent = async (
     const articleNodes = lookupArea.nodes
     // ADR-086: pick the host-page palette from this run's article text colour
     // (or body when the list is empty / whole-page). A stale run never reaches
-    // here. Don't use articleRoots -- those exist only when clickLookup is on.
+    // here. Don't use the article roots -- those exist only when clickLookup is on.
     // Skip when body was detached (jsdom edge cases); empty nodes still fail
     // below with no-article-node.
     const toneNode = articleNodes[0] ?? document.body
@@ -1238,9 +1228,9 @@ const processArticleContent = async (
     // article root, replacing the per-word listeners. Bound even with no
     // highlights -- any English word is clickable.
     if (features.clickLookup) {
-      setArticleRoots(articleNodes, lookupExclusions)
+      mine.setArticleRoots(articleNodes, lookupExclusions)
     } else {
-      clearArticleRoots()
+      mine.clearArticleRoots()
     }
     if (readingAnonymously) {
       endReading()
@@ -1272,7 +1262,7 @@ const processArticleContent = async (
     console.error('Error processing article:', error)
     return failed('error')
   } finally {
-    if (processingLifecycle === lifecycle) processingLifecycle = null
+    mine.setProcessing(false)
   }
 }
 
@@ -1322,7 +1312,7 @@ const handleArticleClick = (event: Event) => {
   const wordRange = WordProcessor.expandToWordRange(
     caret.node,
     caret.offset,
-    articleLookupExclusions
+    session?.lookupExclusions ?? []
   )
   if (!wordRange) return
   if (!pointInRange(wordRange, clientX, clientY)) return
@@ -1340,8 +1330,8 @@ const handleArticleClick = (event: Event) => {
 const hoverSession = createHoverSentenceSession({
   caretFromPoint: (x, y) => caretFromPoint(x, y),
   pointInRange: (range, x, y) => pointInRange(range, x, y),
-  getLookupExclusions: () => articleLookupExclusions,
-  getArticleRoots: () => articleRoots,
+  getLookupExclusions: () => session?.lookupExclusions ?? [],
+  getArticleRoots: () => session?.articleRoots ?? [],
   getWordCache: () => wordCache,
   recordReadingPosition: range => readingPositions.record(range),
   setActiveSentenceHighlight: range => setActiveSentenceHighlight(range),
@@ -1356,28 +1346,11 @@ const hoverSession = createHoverSentenceSession({
   // ADR-095: hover sentence translation needs an account.
   mayOpenSidePanel: () => mayOpenAccountSidePanel(runAccess),
   showSignInInstead: range => showAnonymousSignInOverlay(range),
-  isCurrentArticle: () => isEnxEnabled && !standDown.isStoodDown(),
+  isCurrentArticle: () => session !== null && !standDown.isStoodDown(),
   captureAccount: () => accountScope.capture(),
   mountShadowRoot: host => mountShadowRoot(host),
   now: () => Date.now(),
 })
-
-// articleRoots + its click listeners are managed together: point ENX at a
-// fresh set of roots, or clear it entirely.
-const setArticleRoots = (
-  roots: Element[],
-  lookupExclusions: readonly string[]
-) => {
-  clearArticleRoots()
-  articleRoots = roots
-  articleLookupExclusions = lookupExclusions
-  if (articleRoots.length > 0) hoverSession.start()
-  articleRoots.forEach(root => {
-    root.addEventListener('click', handleArticleClick)
-    root.addEventListener('mousemove', hoverMouseMove)
-    root.addEventListener('mouseleave', hoverMouseLeave)
-  })
-}
 
 const hoverMouseMove = (event: Event) => {
   hoverSession.onArticleMouseMove(event as MouseEvent)
@@ -1385,17 +1358,6 @@ const hoverMouseMove = (event: Event) => {
 
 const hoverMouseLeave = () => {
   hoverSession.onArticleMouseLeave()
-}
-
-const clearArticleRoots = () => {
-  articleRoots.forEach(root => {
-    root.removeEventListener('click', handleArticleClick)
-    root.removeEventListener('mousemove', hoverMouseMove)
-    root.removeEventListener('mouseleave', hoverMouseLeave)
-  })
-  articleRoots = []
-  articleLookupExclusions = []
-  hoverSession.dispose()
 }
 
 // Shows a lightweight overlay carrying only the sentencePanelHint text, no
@@ -1728,98 +1690,105 @@ const initialRunner = createInitialRunner()
 const isSpaPage = () =>
   pageAdapter().contentVolatility === 'spa' && !!window.navigation
 
-let spaRebuilderInstance: ReturnType<typeof createSpaRebuilder> | null = null
-const getSpaRebuilder = () => {
-  spaRebuilderInstance ??= createSpaRebuilder({
-    isPageSupported: url => {
-      try {
-        const loc = new URL(url)
-        const adapter = resolveSiteAdapter(loc, siteOrigins, {
-          sticky: tomeshelfSticky ? 'tomeshelf' : undefined,
-        })
-        return !adapter.pageSupport?.(loc)
-      } catch {
-        return false
-      }
-    },
-    waitForContentReady: isCurrent =>
-      waitForContentReady(pageAdapter().readySelector, isCurrent),
-    teardown: () => {
-      initialRunner.cancel()
-      pagePrefetch.reset()
-      dropArticleBlocks()
-      clearArticleRoots()
-      readingPositions.setArticle([])
-      clearReadingPositionUi()
-      overlayController.clearSentenceHighlight() // ADR-084: the jump's highlight too
-      hideCurrentOverlay()
-      reportStatus({ status: 'off' })
-    },
-    rebuild: isCurrent =>
-      runWithStatus(
-        onArticleFound => processArticleContent({ isCurrent, onArticleFound }),
-        reportStatus,
-        isCurrent
-      ).then(() => {}),
-  })
-  return spaRebuilderInstance
-}
+const spaRebuilder = createSpaRebuilder({
+  isPageSupported: url => {
+    try {
+      const loc = new URL(url)
+      const adapter = resolveSiteAdapter(loc, siteOrigins, {
+        sticky: tomeshelfSticky ? 'tomeshelf' : undefined,
+      })
+      return !adapter.pageSupport?.(loc)
+    } catch {
+      return false
+    }
+  },
+  waitForContentReady: isCurrent =>
+    waitForContentReady(pageAdapter().readySelector, isCurrent),
+  teardown: () => {
+    initialRunner.cancel()
+    pagePrefetch.reset()
+    dropArticleBlocks()
+    session?.clearArticleRoots()
+    readingPositions.setArticle([])
+    clearReadingPositionUi()
+    overlayController.clearSentenceHighlight() // ADR-084: the jump's highlight too
+    hideCurrentOverlay()
+    reportStatus({ status: 'off' })
+  },
+  // A rebuild belongs to the session that subscribed the rebuilder; a session
+  // that has ended stopped it, so there is nothing to rebuild for.
+  rebuild: isCurrent => {
+    const mine = session
+    if (!mine) return Promise.resolve()
+    return runWithStatus(
+      onArticleFound =>
+        processArticleContent({ session: mine, isCurrent, onArticleFound }),
+      reportStatus,
+      isCurrent
+    ).then(() => {})
+  },
+})
 
-// Enable ENX functionality. `report` gets this run's status reports; later
-// SPA rebuilds always report through reportStatus.
+// Starts a learning-mode session. `report` gets this run's status reports;
+// later SPA rebuilds always report through reportStatus.
 const enableEnx = async (
   report: (status: LearningModeStatus) => void = reportStatus
 ): Promise<EnableOutcome> => {
   // Before anything paints: an orphan beside this script tears down now.
   standDown.announce()
   if (standDown.isStoodDown()) return ENABLE_OK
-  if (isEnxEnabled) {
+  if (session) {
     console.log('ENX already enabled')
     return ENABLE_OK
   }
 
   console.log('Enabling ENX functionality')
-  isEnxEnabled = true
-  const lifecycle = learningModeLifecycle
-  await articleChoice.ready
-  if (standDown.isStoodDown() || lifecycle !== learningModeLifecycle)
-    return ENABLE_OK
-
-  // ADR-086: system colour-scheme flips can change a page that follows it;
-  // re-sample the last tone node (or body before the first article run).
-  stopColorSchemeListener()
-  if (typeof window.matchMedia === 'function') {
-    colorSchemeMql = window.matchMedia('(prefers-color-scheme: dark)')
-    onColorSchemeChange = () => {
+  // Published before the first await: only this session, still active after
+  // the article-choice read, may attach anything.
+  const mine = createLearningModeSession({
+    document,
+    matchMedia:
+      typeof window.matchMedia === 'function'
+        ? query => window.matchMedia(query)
+        : undefined,
+    // ADR-086: system colour-scheme flips can change a page that follows it;
+    // re-sample the last tone node (or body before the first article run).
+    onColorSchemeChange: () => {
       applyHostPageHighlightTone(currentToneNode ?? document.body)
-    }
-    colorSchemeMql.addEventListener('change', onColorSchemeChange)
-  }
-
-  // Add mouseup listener for text selection, and mousedown to dismiss a
-  // still-showing selection-translate button as soon as a new selection
-  // gesture starts (ADR-007 Decision §3). Hover (ADR-068) shares these.
-  document.addEventListener('mouseup', handleTextSelection)
-  document.addEventListener('mousedown', handleGlobalMouseDown)
-  document.addEventListener('selectionchange', handleSelectionChangeForButton)
-  document.addEventListener('selectionchange', hoverSession.onSelectionChange)
-  document.addEventListener('keydown', hoverSession.onKeyDown)
+    },
+    // Mouseup for text selection, and mousedown to dismiss a still-showing
+    // selection-translate button as soon as a new selection gesture starts
+    // (ADR-007 Decision §3). Hover (ADR-068) shares these.
+    documentListeners: [
+      { type: 'mouseup', listener: handleTextSelection as EventListener },
+      { type: 'mousedown', listener: handleGlobalMouseDown as EventListener },
+      { type: 'selectionchange', listener: handleSelectionChangeForButton as EventListener },
+      { type: 'selectionchange', listener: hoverSession.onSelectionChange as EventListener },
+      { type: 'keydown', listener: hoverSession.onKeyDown as EventListener },
+    ],
+    rootListeners: [
+      { type: 'click', listener: handleArticleClick as EventListener },
+      { type: 'mousemove', listener: hoverMouseMove as EventListener },
+      { type: 'mouseleave', listener: hoverMouseLeave as EventListener },
+    ],
+    hover: hoverSession,
+    initialRunner,
+    spaRebuilder,
+    dropArticleBlocks,
+  })
+  session = mine
+  await articleChoice.ready
+  if (standDown.isStoodDown() || !mine.isActive()) return ENABLE_OK
 
   // On a 'spa' site (X, RSSX), re-run automatically when the user switches
   // content in-page (ADR-011 Decision 6). Static sites reload + re-inject.
-  const isSpa = isSpaPage()
-  if (isSpa) {
-    getSpaRebuilder().start(window.navigation!)
-  }
-
   // The initial processing run also rides the SPA generation counter so it
   // is abandoned if the user switches tweets before its backend call
   // returns (otherwise it could paint the old tweet after teardown).
-  const isCurrent = isSpa ? getSpaRebuilder().makeIsCurrent() : undefined
+  const isSpa = isSpaPage()
+  const isCurrent = mine.attach(isSpa ? window.navigation : undefined)
   const isRunCurrent = () =>
-    !standDown.isStoodDown() &&
-    lifecycle === learningModeLifecycle &&
-    (isCurrent?.() ?? true)
+    !standDown.isStoodDown() && mine.isActive() && (isCurrent?.() ?? true)
   // An adapter's content can render after document_end (the auto-enable
   // moment): wait for its readySelector first. Resolves at once without one.
   const outcome = await initialRunner.run({
@@ -1827,7 +1796,8 @@ const enableEnx = async (
     isCurrent: isRunCurrent,
     process: () =>
       runWithStatus(
-        onArticleFound => processArticleContent({ isCurrent, onArticleFound }),
+        onArticleFound =>
+          processArticleContent({ session: mine, isCurrent, onArticleFound }),
         report,
         isRunCurrent
       ),
@@ -1845,40 +1815,27 @@ const enableEnx = async (
   return outcome
 }
 
+// Ends the active session, if any, through its one dispose(). True if there
+// was one.
+const endSession = (): boolean => {
+  const ending = session
+  session = null
+  ending?.dispose()
+  return ending !== null
+}
+
 // Disable ENX functionality. A lost session keeps the open word popover, to
 // show the signed-out state in it (#236).
 const disableEnx = ({ keepPopover = false } = {}) => {
-  if (!isEnxEnabled) return
+  if (!endSession()) return
 
   console.log('Disabling ENX functionality')
-  isEnxEnabled = false
-  learningModeLifecycle++
-  initialRunner.cancel()
-  stopColorSchemeListener()
-
-  // Remove event listeners
-  document.removeEventListener('mouseup', handleTextSelection)
-  document.removeEventListener('mousedown', handleGlobalMouseDown)
-  document.removeEventListener(
-    'selectionchange',
-    handleSelectionChangeForButton
-  )
-  document.removeEventListener(
-    'selectionchange',
-    hoverSession.onSelectionChange
-  )
-  document.removeEventListener('keydown', hoverSession.onKeyDown)
   hideSelectionTranslateButton()
-  hoverSession.dispose()
-  spaRebuilderInstance?.stop()
-
   if (!keepPopover) hideCurrentOverlay()
 
-  // Drop the highlights and the click listener (ADR-011 Decision 1): no
-  // element unwrapping, no reflow.
-  dropArticleBlocks()
+  // The highlights and the click listener went with the session (ADR-011
+  // Decision 1): no element unwrapping, no reflow.
   overlayController.clearSentenceHighlight() // ADR-025: also drops its click/timeout listeners
-  clearArticleRoots()
   readingPositions.setArticle([])
   clearReadingPositionUi()
   reportStatus({ status: 'off' })
@@ -1893,18 +1850,15 @@ const standDownOrphan = () => {
   disconnectTomeshelfWatch()
   autoEnableEpoch++
   articleChoice.abandon()
-  disableEnx()
-  spaRebuilderInstance?.stop()
+  const hadSession = endSession()
   hidePinHint()
   hideSelectionTranslateButton()
-  hoverSession.dispose()
   hideCurrentOverlay()
   overlayController.clearSentenceHighlight()
   stopReading()
-  clearArticleRoots()
-  dropArticleBlocks()
   readingPositions.setArticle([])
   clearReadingPositionUi()
+  if (hadSession) reportStatus({ status: 'off' })
   document.removeEventListener(
     'visibilitychange',
     flushReadingPositionsWhenHidden
@@ -1919,9 +1873,9 @@ const runLearningMode = (
   // ADR-010 Decision 7 (G2): "enable once" becomes "re-arm". On an
   // already-enabled page (e.g. X after an in-page navigation swapped the
   // DOM), tear down and re-run instead of the old no-op early return.
-  // wordCache and the loaded review list are module-level and survive, so
-  // the re-run does not ask the backend again.
-  if (isEnxEnabled) {
+  // wordCache and the loaded review list are content-script state and
+  // survive, so the re-run does not ask the backend again.
+  if (session) {
     disableEnx()
   }
   return enableEnx(report)
@@ -1932,13 +1886,15 @@ const runAutoLearningMode = async (
   report: (status: LearningModeStatus) => void = reportStatus
 ): Promise<EnableOutcome> => {
   const run = runLearningMode(report)
-  const lifecycle = learningModeLifecycle
+  // The session this call started, captured in the same synchronous turn.
+  const mine = session
   const isCurrentNavigation = isSpaPage()
-    ? getSpaRebuilder().makeIsCurrent()
+    ? spaRebuilder.makeIsCurrent()
     : () => true
   const isCurrent = () =>
     !standDown.isStoodDown() &&
-    lifecycle === learningModeLifecycle &&
+    mine !== null &&
+    mine.isActive() &&
     isCurrentNavigation()
   try {
     const outcome = await run
@@ -2056,7 +2012,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       articleChoice.ready.then(() =>
         sendResponse(
           pageFeedbackContext({
-            learningMode: isEnxEnabled,
+            learningMode: session !== null,
             adapter: pageAdapter().name,
             choice: articleChoice.current()?.source ?? 'automatic',
           })
@@ -2068,7 +2024,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       sendResponse({
         title: document.title,
         url: window.location.href,
-        isEnxEnabled,
+        isEnxEnabled: session !== null,
       })
       break
 
@@ -2079,7 +2035,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       pagePrefetch.reset()
       // ADR-095: signing in while anonymous learning mode is on keeps it on
       // and re-runs under the account (review list, paint, reading tracker).
-      const resumeAfterAnonymous = isEnxEnabled && runAccess === 'anonymous'
+      const resumeAfterAnonymous = session !== null && runAccess === 'anonymous'
       hideCurrentOverlay()
       if (resumeAfterAnonymous) {
         void runLearningMode()
@@ -2093,7 +2049,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     // ADR-095: the browser's first sign-in. Only a tab reading anonymously
     // re-runs; the others are left as they are.
     case 'firstSignIn':
-      if (isEnxEnabled && runAccess === 'anonymous') {
+      if (session !== null && runAccess === 'anonymous') {
         hideCurrentOverlay()
         void runLearningMode()
       }
@@ -2110,7 +2066,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       // The next account must not see this one's words (ADR-069).
       reviewList.clear()
       pagePrefetch.reset()
-      const wasEnabled = isEnxEnabled
+      const wasEnabled = session !== null
       disableEnx({ keepPopover: true })
       if (overlayController.currentElement()) showSignedOut(contentScriptStore)
       if (wasEnabled) reportStatus(statusAfterSessionLoss(cause))
@@ -2144,7 +2100,7 @@ if (!document.head.querySelector('style[data-enx-highlight-styles]')) {
 // re-fetch (wordCache is untouched). click-to-lookup is unaffected. Off
 // keeps the article's blocks; on starts a new paint window over them.
 onWordHighlightEnabledChange(enabled => {
-  if (!isEnxEnabled || standDown.isStoodDown()) return
+  if (session === null || standDown.isStoodDown()) return
   highlightPreference.changed(enabled)
 })
 
@@ -2175,7 +2131,7 @@ const startAutoEnable = () => {
 const onTomeshelfRecognised = () => {
   if (standDown.isStoodDown()) return
   tomeshelfSticky = true
-  if (isEnxEnabled) {
+  if (session !== null) {
     autoEnableEpoch++
     void runLearningMode()
     return
