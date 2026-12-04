@@ -38,27 +38,28 @@ npm run lint       # 代码检查
 npm run format     # 代码格式化
 ```
 
-## 运行时界面语言配置
+## UI language configuration (runtime)
 
-界面语言（UI language）由两个运行时环境变量决定，每次请求读取，同一个镜像可在不同环境使用（ADR-108）。
+The UI language is set by two runtime environment variables, read on every request, so one image serves every environment (ADR-108).
 
-| 变量                          | 未设置时                       | 可接受的值                                             |
-|-------------------------------|--------------------------------|--------------------------------------------------------|
-| `UI_LANGUAGES`                | 同时提供 `en` 和 `zh`          | 逗号分隔的语言代码，必须包含 `en`：`en` 或 `en,zh`（含 `zh,en`）；代码两侧的空白会被去掉 |
-| `UI_DEFAULT_LANGUAGE`         | 视为 `en`                      | `en` 或 `zh`；设置了 `UI_LANGUAGES` 时必须在其列表内   |
+| Variable              | When unset                  | Accepted values                                                                                           |
+|-----------------------|-----------------------------|-----------------------------------------------------------------------------------------------------------|
+| `UI_LANGUAGES`        | Offers both `en` and `zh`   | Comma-separated language codes that include `en`: `en` or `en,zh` (`zh,en` too); whitespace around a code is trimmed |
+| `UI_DEFAULT_LANGUAGE` | Treated as `en`             | `en` or `zh`; must be in `UI_LANGUAGES` when that is set                                                  |
 
-- `UI_LANGUAGES=en`：只提供英文。隐藏语言切换（桌面页头、移动端菜单、`/welcome` 页头）、页脚和法律页的另一语言链接以及语言提示条（不写入 `catglish_language_bar_shown`）；`/zh`、`/zh/pricing`、`/zh/privacy`、`/zh/terms`、`/zh/refund`、`/zh/data-sources` 以 HTTP 307 跳转到对应的无前缀英文 URL 并保留查询串；`/welcome` 即使带 `catglish_ui_language=zh` 也渲染英文；canonical、hreflang 和 sitemap 只含英文 URL。
-- `UI_LANGUAGES` 未设置或为 `en,zh`：行为与之前一致。未设置 `UI_LANGUAGES` 时，无法识别的 `UI_DEFAULT_LANGUAGE` 仍回退为 `en`。
-- 说明语言（ADR-098）是独立的偏好，不受这两个变量影响。
+- `UI_LANGUAGES=en`: English only. Hides the language switch (desktop header, mobile menu, `/welcome` header), the other-language links in the footer and on legal pages, and the language bar (it does not write `catglish_language_bar_shown`). `/zh`, `/zh/pricing`, `/zh/privacy`, `/zh/terms`, `/zh/refund` and `/zh/data-sources` redirect with HTTP 307 to the unprefixed English URL, query string kept (a percent-encoded locale such as `/%7Ah` is matched too). `/welcome` renders English even with a `catglish_ui_language=zh` cookie. Canonical, hreflang and the sitemap list English URLs only.
+- `UI_LANGUAGES` unset or `en,zh`: behaviour is unchanged. With `UI_LANGUAGES` unset, an unrecognised `UI_DEFAULT_LANGUAGE` still falls back to `en`.
+- The explanation language (ADR-098) is a separate preference and is not affected.
 
-### 无效配置
+### Invalid configuration
 
-下列配置会让生产启动器报错并以非零状态退出，错误信息会指出出错的变量：
+These make the production launcher print an error naming the variable and exit non-zero:
 
-- `UI_LANGUAGES` 已设置但为空（`UI_LANGUAGES=`）、列表中有空项（如 `en,,zh`、`en,`）；
-- `UI_LANGUAGES` 含未知代码（如 `fr`、`EN`），或不含 `en`（如 `zh`）；
-- 设置了 `UI_LANGUAGES` 后，`UI_DEFAULT_LANGUAGE` 未知（含空字符串）或不在提供的语言列表内（如 `UI_LANGUAGES=en` 配 `UI_DEFAULT_LANGUAGE=zh`）。
+- `UI_LANGUAGES` set but empty (`UI_LANGUAGES=`) or with an empty entry (`en,,zh`, `en,`);
+- `UI_LANGUAGES` with an unknown code (`fr`, `EN`) or without `en` (`zh`);
+- with `UI_LANGUAGES` set, an unknown `UI_DEFAULT_LANGUAGE` (including the empty string) or one outside the offered languages (`UI_LANGUAGES=en` with `UI_DEFAULT_LANGUAGE=zh`).
 
-### 启动校验在哪里执行
+### Where start-up validation runs
 
-生产镜像的入口 `scripts/launch.mjs` 在启动 standalone 服务器之前，用 `src/lib/uiLanguage.ts` 中的同一个解析函数校验这些变量（Node 直接运行 TypeScript，`Containerfile` 复制了该文件）。`next dev` 和 `next start` 不经过启动器，因此跳过此启动校验；无效配置会在第一次请求时抛错。`scripts/smoke-runtime.sh` 对同一个构建产物分别在未设置和 `UI_LANGUAGES=en` 下运行，并检查上述无效配置会让产物在启动时失败。
+The production image is built by the Cloud Native Buildpack in `cnb/nextjs-standalone` (`bin/build`). It copies `scripts/launch.mjs` and `src/lib/uiLanguage.ts` into the image next to the standalone server, and the launcher validates the variables with that same resolver (Node runs the TypeScript directly) before starting the server. The `Containerfile` build copies the same two files. `next dev` and `next start` do not go through the launcher, so they skip this check; an invalid value throws on the first request instead. `scripts/smoke-runtime.sh` runs the same build artifact with the variable unset and with `UI_LANGUAGES=en`, and checks that each invalid configuration above stops the artifact at start-up. With `SMOKE_IMAGE` set it runs against the built image, which is how CI smoke-tests the CNB image.
+

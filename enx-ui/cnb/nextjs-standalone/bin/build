@@ -115,6 +115,7 @@ cp -r public "$OUT/public"
 mkdir -p "$OUT/scripts" "$OUT/src/lib"
 cp scripts/launch.mjs "$OUT/scripts/launch.mjs"
 cp src/lib/authProvider.ts "$OUT/src/lib/authProvider.ts"
+cp src/lib/uiLanguage.ts "$OUT/src/lib/uiLanguage.ts"
 # The runtime user (1002 in ubuntu-noble-run-tiny) differs from the build user:
 # let it write Next's runtime cache (image optimisation, ISR).
 mkdir -p "$OUT/.next/cache" && chmod 0777 "$OUT/.next/cache"

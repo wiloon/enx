@@ -284,6 +284,14 @@ describe('redirectToOfferedLanguage', () => {
     expect(redirectToOfferedLanguage(pathname, search, ['en'])).toBe(expected)
   })
 
+  it('matches the locale the way Next decodes it', () => {
+    expect(redirectToOfferedLanguage('/%7Ah/pricing', '?plan=pro', ['en'])).toBe(
+      '/pricing?plan=pro'
+    )
+    expect(redirectToOfferedLanguage('/%7Ah', '', ['en'])).toBe('/')
+    expect(redirectToOfferedLanguage('/%E0%A4%A', '', ['en'])).toBeNull()
+  })
+
   it('leaves other paths and both-language setups alone', () => {
     expect(redirectToOfferedLanguage('/pricing', '', ['en'])).toBeNull()
     expect(redirectToOfferedLanguage('/welcome', '', ['en'])).toBeNull()

@@ -169,6 +169,14 @@ for page in pricing privacy terms refund data-sources; do
 done
 echo "✅ smoke: 12 localised URLs -> 200, runtime values, canonical and hreflang on ${SITE_URL}"
 
+code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}/sitemap.xml" || true)"
+[ "$code" = "200" ] || fail "GET /sitemap.xml returned HTTP ${code} (want 200)"
+for want in "<loc>${SITE_URL}/pricing</loc>" "<loc>${SITE_URL}/zh/pricing</loc>" \
+  "hreflang=\"en\"" "hreflang=\"zh\""; do
+  grep -q "$want" "$BODY" || fail "sitemap.xml lacks ${want}"
+done
+echo "✅ smoke: sitemap lists English and Chinese URLs with en and zh alternates"
+
 if [ -n "${SMOKE_VERSION:-}" ]; then
   grep -q "\"ENX_VERSION\":\"${SMOKE_VERSION}\"" "$BODY" \
     || fail "HTML does not carry the image's ENX_VERSION (${SMOKE_VERSION})"
@@ -253,6 +261,8 @@ code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 \
 [ "$code" = "200" ] || fail "UI_LANGUAGES=en: GET /welcome returned HTTP ${code} (want 200)"
 grep -q '<html lang="en"' "$BODY" \
   || fail "UI_LANGUAGES=en: /welcome with the zh cookie is not <html lang=\"en\">"
+grep -q 'Welcome to Catglish' "$BODY" \
+  || fail "UI_LANGUAGES=en: /welcome with the zh cookie lacks the English heading 'Welcome to Catglish'"
 if grep -q '欢迎使用' "$BODY"; then
   fail "UI_LANGUAGES=en: /welcome with the zh cookie rendered Chinese copy"
 fi
@@ -260,11 +270,19 @@ grep -q '"ENX_UI_LANGUAGES":"en"' "$BODY" \
   || fail "UI_LANGUAGES=en: /welcome HTML does not carry ENX_UI_LANGUAGES=en"
 echo "✅ smoke: UI_LANGUAGES=en serves /welcome in English despite the zh cookie"
 
-curl -s -m 30 -o "$BODY" "http://127.0.0.1:${PORT}/sitemap.xml" || true
+code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}/sitemap.xml" || true)"
+[ "$code" = "200" ] || fail "UI_LANGUAGES=en: GET /sitemap.xml returned HTTP ${code} (want 200)"
+grep -Eq "<loc>${SITE_URL}/pricing</loc>" "$BODY" \
+  || fail "UI_LANGUAGES=en: sitemap.xml does not list ${SITE_URL}/pricing"
+grep -Eq "hreflang=\"en\"[^>]*href=\"${SITE_URL}/pricing\"" "$BODY" \
+  || fail "UI_LANGUAGES=en: sitemap.xml has no en alternate for ${SITE_URL}/pricing"
 if grep -q '/zh' "$BODY"; then
   fail "UI_LANGUAGES=en: sitemap.xml lists a Chinese URL"
 fi
-echo "✅ smoke: UI_LANGUAGES=en sitemap lists no Chinese URL"
+if grep -q 'hreflang="zh"' "$BODY"; then
+  fail "UI_LANGUAGES=en: sitemap.xml carries a zh alternate"
+fi
+echo "✅ smoke: UI_LANGUAGES=en sitemap lists English URLs with en alternates and no Chinese URL"
 
 stop_server
 

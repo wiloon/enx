@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { LegalPage } from '../LegalPage'
@@ -56,6 +56,15 @@ describe('with English only offered', () => {
     expect(screen.getByRole('navigation', { name: 'Menu' })).toBeInTheDocument()
     expect(screen.queryByRole('group', { name: 'Language' })).toBeNull()
     expect(screen.queryByText(/中文|简体/)).toBeNull()
+  })
+
+  it('leaves no empty list item in the open mobile menu', () => {
+    renderWithIntl(<SiteHeader />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+    const items = within(
+      screen.getByRole('navigation', { name: 'Menu' })
+    ).getAllByRole('listitem')
+    for (const item of items) expect(item).not.toBeEmptyDOMElement()
   })
 
   it('hides the footer link to the other-language terms', () => {

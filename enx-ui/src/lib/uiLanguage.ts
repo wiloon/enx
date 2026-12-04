@@ -87,9 +87,19 @@ export function redirectToOfferedLanguage(
   search: string,
   offered: readonly UiLanguage[]
 ): string | null {
-  const match = /^\/(en|zh)(\/.*)?$/.exec(pathname)
+  // Next decodes the [locale] segment, so "/%7Ah" is "/zh" to the page.
+  const slash = pathname.indexOf('/', 1)
+  const first = slash === -1 ? pathname : pathname.slice(0, slash)
+  let decodedFirst = first
+  try {
+    decodedFirst = decodeURIComponent(first)
+  } catch {
+    return null
+  }
+  const decoded = decodedFirst + (slash === -1 ? '' : pathname.slice(slash))
+  const match = /^\/(en|zh)(\/.*)?$/.exec(decoded)
   if (!match || offered.includes(match[1] as UiLanguage)) return null
-  const path = localisedPathOf(pathname)
+  const path = localisedPathOf(decoded)
   if (path === null) return null
   return `${path}${search}`
 }
