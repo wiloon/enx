@@ -441,6 +441,11 @@ describe('a failed list that still lets the run continue', () => {
     await clickFox()
     expect(overlays()).toHaveLength(1)
     expect(sent.filter(m => m.type === 'prefetchDefinitions')).toEqual([])
+    expect(sent.filter(m => m.type === 'openReadingPosition')).toHaveLength(1)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(
+      sent.filter(m => m.type === 'reportReadingProgress').length
+    ).toBeGreaterThan(0)
     jest.useRealTimers()
   })
 })
@@ -453,6 +458,8 @@ describe('a list failure that stops the run', () => {
   ])('%s: no paint window and no click lookup', async (reason, reply) => {
     reviewList = () => reply
     const send = await loadContentScript()
+    await send({ action: 'panelWordLookup', word: 'fox', ecp: FOX })
+    CSS.highlights.clear()
 
     expect(await send({ action: 'enxRun' })).toMatchObject({
       success: false,
@@ -462,6 +469,9 @@ describe('a list failure that stops the run', () => {
     expect(underlined()).toEqual({})
     await clickFox()
     expect(overlays()).toHaveLength(0)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(sent.filter(m => m.type === 'openReadingPosition')).toEqual([])
+    expect(sent.filter(m => m.type === 'reportReadingProgress')).toEqual([])
   })
 })
 
