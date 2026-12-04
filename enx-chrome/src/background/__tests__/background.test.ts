@@ -987,6 +987,50 @@ describe('background makeApiRequest / Clerk session token', () => {
       expect(global.fetch).toHaveBeenCalledTimes(3)
     })
 
+    it('starts the next fetch before an error body to be retried is read', async () => {
+      const first = jsonResponse(500, { success: false, message: 'x' }, false)
+      const read = jest.fn(first.json)
+      first.json = read
+      ;(global.fetch as jest.Mock)
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(jsonResponse(200, {}))
+
+      await run(true)
+
+      expect(read).not.toHaveBeenCalled()
+    })
+
+    it('keeps both timed retries after a 401 replay', async () => {
+      ;(global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse(401, {}))
+        .mockResolvedValueOnce(jsonResponse(500, { success: false }, false))
+        .mockResolvedValueOnce(jsonResponse(500, { success: false }, false))
+        .mockResolvedValueOnce(jsonResponse(200, { Known: true }))
+
+      expect(await run(true)).toEqual({
+        success: true,
+        data: { Known: true },
+      })
+      expect(global.fetch).toHaveBeenCalledTimes(4)
+    })
+
+    it.each([
+      ['malformed JSON', () => Promise.reject(new SyntaxError('bad'))],
+      ['null', async () => null],
+      ['a string', async () => 'oops'],
+      ['a number', async () => 7],
+    ])('reads %s as a missing body', async (_name, json) => {
+      const response = jsonResponse(502, {}, false)
+      response.json = json as typeof response.json
+      ;(global.fetch as jest.Mock).mockResolvedValue(response)
+
+      expect(await run(false)).toEqual({
+        success: false,
+        error: SERVICE_UNAVAILABLE_MESSAGE,
+        status: 502,
+      })
+    })
+
     it('does not retry a 4xx answer', async () => {
       ;(global.fetch as jest.Mock).mockResolvedValue(
         jsonResponse(404, { success: false, message: 'not found' }, false)
