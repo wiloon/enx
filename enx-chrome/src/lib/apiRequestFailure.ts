@@ -6,6 +6,11 @@ import { isLookupQuotaExceeded, LOOKUP_QUOTA_MESSAGE } from './rateLimit'
 export const SERVICE_UNAVAILABLE_MESSAGE =
   'Service temporarily unavailable. Please retry.'
 
+// Shown when fetch itself fails (offline, DNS, host unreachable). The target
+// URL and the Options hint are for developers, so they go to swlog instead.
+export const NETWORK_ERROR_MESSAGE =
+  "Couldn't connect to Catglish. Check your internet connection and try again."
+
 export interface ApiRequestFailure {
   success: false
   error: string

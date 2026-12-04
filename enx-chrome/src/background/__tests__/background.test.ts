@@ -242,6 +242,22 @@ describe('background makeApiRequest / Clerk session token', () => {
     expect(global.fetch).not.toHaveBeenCalled()
   })
 
+  it('refuses an account request from a browser that never signed in, with no fetch and no session-expired broadcast', async () => {
+    setClerkSession(null)
+    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(200, {}))
+
+    const result = await makeApiRequest('/api/me')
+
+    expect(result).toEqual({
+      success: false,
+      error: 'Your session has expired. Please login again.',
+      sessionExpired: true,
+    })
+    expect(global.fetch).not.toHaveBeenCalled()
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
+  })
+
   it('force-refreshes the token once on a 401, then reports session-expired when Clerk is signed out', async () => {
     expireOnForcedMint()
     ;(global.fetch as jest.Mock).mockResolvedValue(jsonResponse(401, {}))
@@ -846,13 +862,21 @@ describe('background makeApiRequest / Clerk session token', () => {
       const pending = makeApiRequest('/api/translate/sentence', {
         method: 'POST',
       })
-      await jest.runAllTimersAsync()
+      await jest.advanceTimersByTimeAsync(0)
+      expect(global.fetch).toHaveBeenCalledTimes(1)
+      await jest.advanceTimersByTimeAsync(499)
+      expect(global.fetch).toHaveBeenCalledTimes(1)
+      await jest.advanceTimersByTimeAsync(1)
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+      await jest.advanceTimersByTimeAsync(1499)
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+      await jest.advanceTimersByTimeAsync(1)
+      expect(global.fetch).toHaveBeenCalledTimes(3)
 
       expect(await pending).toEqual({
         success: true,
         data: { chinese: '缺点' },
       })
-      expect(global.fetch).toHaveBeenCalledTimes(3)
     })
 
     it('gives up after its retries with the readable message', async () => {
@@ -995,9 +1019,16 @@ describe('background makeApiRequest / Clerk session token', () => {
         .mockResolvedValueOnce(first)
         .mockResolvedValueOnce(jsonResponse(200, {}))
 
-      await run(true)
+      const pending = makeApiRequest(
+        '/api/me/words/cat/known',
+        { method: 'PUT' },
+        { retry: true }
+      )
+      await jest.advanceTimersByTimeAsync(500)
 
+      expect(global.fetch).toHaveBeenCalledTimes(2)
       expect(read).not.toHaveBeenCalled()
+      expect(await pending).toEqual({ success: true, data: {} })
     })
 
     it('keeps both timed retries after a 401 replay', async () => {
