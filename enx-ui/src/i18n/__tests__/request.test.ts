@@ -57,7 +57,11 @@ describe('request config outside [locale]', () => {
     expect((await configure()).locale).toBe('en')
   })
 
-  it.each(['/sign-in', '/sign-up/verify-email-address', '/sign-in/sso-callback'])(
+  it.each([
+    '/sign-in',
+    '/sign-up/verify-email-address',
+    '/sign-in/sso-callback',
+  ])(
     'follows the choice on the auth step %s, else the deployment default',
     async (path) => {
       pathname = path

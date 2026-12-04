@@ -51,7 +51,7 @@ describe('isLocalisedByChoice', () => {
     expect(isLocalisedByChoice(path)).toBe(true)
   })
 
-  it.each(['/sign-in-extra', '/sign-upx','/help', '/app', '/'])(
+  it.each(['/sign-in-extra', '/sign-upx', '/help', '/app', '/'])(
     'does not on %s',
     (path) => {
       expect(isLocalisedByChoice(path)).toBe(false)
