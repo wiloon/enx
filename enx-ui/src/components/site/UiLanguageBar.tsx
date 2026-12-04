@@ -112,7 +112,7 @@ export default function UiLanguageBar({
       role="region"
       aria-label={prompts[offer]}
       data-testid="ui-language-bar"
-      className="fixed inset-x-3 top-16 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm text-card-foreground shadow-lg"
+      className="fixed inset-x-3 bottom-4 z-30 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm text-card-foreground shadow-lg"
     >
       {next === null ? (
         <button

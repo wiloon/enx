@@ -842,7 +842,10 @@ function Finished({
               </a>
               <span className="text-muted-foreground">
                 {' '}
-                — {t(`siteDescriptions.${site.name}`)}
+                —{' '}
+                {t(
+                  `siteDescriptions.${site.name}` as Parameters<typeof t>[0]
+                )}
               </span>
             </li>
           ))}

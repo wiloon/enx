@@ -221,6 +221,39 @@ test.describe('/welcome (signed out)', () => {
   })
 })
 
+// The extension answers: installed, and pinned or not.
+async function stubUnpinnedExtension(
+  page: import('@playwright/test').Page,
+  isOnToolbar = false
+) {
+  await page.addInitScript((onToolbar) => {
+    Object.defineProperty(window, 'chrome', {
+      configurable: true,
+      value: {
+        runtime: {
+          sendMessage: (
+            _id: string,
+            _message: unknown,
+            callback: (response: unknown) => void
+          ) => callback({ ok: true, isOnToolbar: onToolbar }),
+        },
+      },
+    })
+  }, isOnToolbar)
+}
+
+// Drop the saved pin skip, so a Skip lives only in the page's memory: a
+// step state that survives is carried by the page, not read back from storage.
+async function keepPinSkipInMemory(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => {
+    const setItem = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === 'enx.onboarding.pinSkipped') return
+      setItem.call(this, key, value)
+    }
+  })
+}
+
 // ADR-106: /welcome follows the UI language choice cookie.
 test.describe('/welcome in Chinese (signed out)', () => {
   const CHOICE = 'catglish_ui_language'
@@ -269,6 +302,34 @@ test.describe('/welcome in Chinese (signed out)', () => {
     }
   })
 
+  test('runs through a successful lookup to the Chinese account step', async ({
+    page,
+    baseURL,
+  }) => {
+    await page
+      .context()
+      .addCookies([{ name: CHOICE, value: 'zh', url: baseURL! }])
+    await stubUnpinnedExtension(page, true)
+    await page.goto('/welcome?src=install')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    await page.evaluate(() => {
+      document.documentElement.setAttribute('data-enx-learning', 'on')
+      document.documentElement.setAttribute('data-enx-looked-up', '1')
+    })
+    const account = page.locator('ol > li').nth(4)
+    const returnTo = encodeURIComponent('/welcome?src=install')
+    await expect(account.locator('p').first()).toHaveText('创建免费账号')
+    await expect(account.getByLabel('当前步骤')).toBeVisible()
+    await expect(
+      account.getByRole('link', { name: '创建免费账号', exact: true })
+    ).toHaveAttribute('href', `/sign-up?redirect_url=${returnTo}`)
+    await expect(
+      account.getByRole('link', { name: '登录', exact: true })
+    ).toHaveAttribute('href', `/sign-in?redirect_url=${returnTo}`)
+    // The earlier steps read as done, in Chinese.
+    await expect(page.getByLabel('已完成')).not.toHaveCount(0)
+  })
+
   test('renders English with no choice and never sets the cookie', async ({
     page,
   }) => {
@@ -278,25 +339,16 @@ test.describe('/welcome in Chinese (signed out)', () => {
       page.getByRole('heading', { name: 'Welcome to Catglish', exact: true })
     ).toBeVisible()
     expect(await choiceCookie(page)).toBeUndefined()
+    // Global deployment, en-US browser: nothing to offer.
+    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('ui-language-bar')).toHaveCount(0)
   })
 
   test('the header switch changes language in place and keeps the step state', async ({
     page,
   }) => {
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'chrome', {
-        configurable: true,
-        value: {
-          runtime: {
-            sendMessage: (
-              _id: string,
-              _message: unknown,
-              callback: (response: unknown) => void
-            ) => callback({ ok: true, isOnToolbar: false }),
-          },
-        },
-      })
-    })
+    await stubUnpinnedExtension(page)
+    await keepPinSkipInMemory(page)
     await page.goto('/welcome')
     await page.getByRole('button', { name: 'Skip', exact: true }).click()
     await expect(page.locator('[aria-current="step"] p').first()).toHaveText(
@@ -336,7 +388,10 @@ test.describe('/welcome in Chinese (signed out)', () => {
       viewport: { width: 1280, height: 900 },
     })
     const page = await context.newPage()
+    await stubUnpinnedExtension(page)
+    await keepPinSkipInMemory(page)
     await page.goto('/welcome')
+    await page.getByRole('button', { name: 'Skip', exact: true }).click()
     const offer = page.getByRole('button', { name: '查看中文版' })
     await expect(offer).toBeVisible()
     expect(await choiceCookie(page)).toBeUndefined()
@@ -344,7 +399,22 @@ test.describe('/welcome in Chinese (signed out)', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
     await expect(page.getByTestId('ui-language-bar')).toHaveCount(0)
     expect(await choiceCookie(page)).toBe('zh')
+    // The in-place refresh kept the skipped pin step held in memory.
+    await expect(
+      page
+        .getByRole('listitem')
+        .filter({ hasText: '固定 Catglish 图标' })
+        .getByLabel('已跳过')
+    ).toBeVisible()
+    // A later visit that still qualifies (no choice, English rendering for a
+    // zh-CN browser) finds the once-only marker and stays quiet.
+    await context.clearCookies()
     await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await expect(
+      page.getByRole('heading', { name: 'Welcome to Catglish', exact: true })
+    ).toBeVisible()
+    await page.waitForLoadState('networkidle')
     await expect(page.getByTestId('ui-language-bar')).toHaveCount(0)
     await context.close()
   })
@@ -383,6 +453,12 @@ test.describe('/welcome in Chinese (signed out)', () => {
     const offline = await popup
     await expect(offline).toHaveURL(/\/help\/install\/offline$/)
     await expect(offline.locator('html')).toHaveAttribute('lang', 'en')
+    // The header and footer stay English (their only Chinese is the language
+    // switch's "简体中文" and the footer's "中文条款" link).
+    await expect(offline.getByRole('banner')).toContainText('How it works')
+    await expect(offline.getByRole('contentinfo')).toContainText(
+      'AI-assisted English reading in your browser.'
+    )
   })
 })
 
@@ -421,11 +497,19 @@ test.describe('/welcome (signed in)', () => {
         },
       })
     )
+    await stubUnpinnedExtension(page, true)
     await page.goto('/app')
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
     await page.getByRole('link', { name: 'Check setup', exact: true }).click()
     await expect(page).toHaveURL(/\/welcome$/)
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    // The live setup status and the recommendations, in Chinese.
+    await expect(
+      page.getByRole('heading', { name: '欢迎使用 Catglish', exact: true })
+    ).toBeVisible()
+    await expect(page.locator('ol > li').getByLabel('已完成')).toHaveCount(3)
+    await expect(page.getByText('软件工程文章')).toBeVisible()
+    await expect(page.getByText('Software engineering articles')).toHaveCount(0)
   })
 
   test('finishes with a primary dashboard exit after the recommended sites', async ({
