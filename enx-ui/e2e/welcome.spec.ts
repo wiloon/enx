@@ -221,8 +221,198 @@ test.describe('/welcome (signed out)', () => {
   })
 })
 
+// ADR-106: /welcome follows the UI language choice cookie.
+test.describe('/welcome in Chinese (signed out)', () => {
+  const CHOICE = 'catglish_ui_language'
+  const choiceCookie = async (page: import('@playwright/test').Page) =>
+    (await page.context().cookies()).find((c) => c.name === CHOICE)?.value
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
+  })
+
+  test('renders the install setup in Chinese for a visitor whose choice is zh, without touching the cookie', async ({
+    page,
+    baseURL,
+  }) => {
+    await page
+      .context()
+      .addCookies([{ name: CHOICE, value: 'zh', url: baseURL! }])
+    await page.goto('/welcome?src=install')
+
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    await expect(
+      page.getByRole('heading', { name: '欢迎使用 Catglish', exact: true })
+    ).toBeVisible()
+    const walkthrough = page.getByRole('region', { name: '安装方法' })
+    await expect(walkthrough).toBeVisible()
+    await expect(
+      page.getByRole('link', { name: /Add to Chrome（添加到 Chrome）/ })
+    ).toBeVisible()
+    await expect(page).toHaveURL(/\/welcome\?src=install$/)
+    expect(await choiceCookie(page)).toBe('zh')
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await page.evaluate(
+        (dark) => document.documentElement.classList.toggle('dark', dark),
+        colorScheme === 'dark'
+      )
+      for (const n of [1, 2, 3, 4]) {
+        await walkthrough.getByRole('button', { name: `显示第 ${n} 张` }).click()
+        await page.screenshot({
+          path: `test-results/welcome-zh-walkthrough-${n}-${colorScheme}.png`,
+          animations: 'disabled',
+        })
+      }
+    }
+  })
+
+  test('renders English with no choice and never sets the cookie', async ({
+    page,
+  }) => {
+    await page.goto('/welcome')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await expect(
+      page.getByRole('heading', { name: 'Welcome to Catglish', exact: true })
+    ).toBeVisible()
+    expect(await choiceCookie(page)).toBeUndefined()
+  })
+
+  test('the header switch changes language in place and keeps the step state', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'chrome', {
+        configurable: true,
+        value: {
+          runtime: {
+            sendMessage: (
+              _id: string,
+              _message: unknown,
+              callback: (response: unknown) => void
+            ) => callback({ ok: true, isOnToolbar: false }),
+          },
+        },
+      })
+    })
+    await page.goto('/welcome')
+    await page.getByRole('button', { name: 'Skip', exact: true }).click()
+    await expect(page.locator('[aria-current="step"] p').first()).toHaveText(
+      'Turn on Catglish'
+    )
+
+    await page.getByRole('banner').getByRole('button', { name: /简体中文/ }).click()
+
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    await expect(page).toHaveURL(/\/welcome$/)
+    await expect(page.locator('[aria-current="step"] p').first()).toHaveText(
+      '开启 Catglish'
+    )
+    await expect(
+      page.getByRole('listitem').filter({ hasText: '固定 Catglish 图标' }).getByLabel('已跳过')
+    ).toBeVisible()
+    expect(await choiceCookie(page)).toBe('zh')
+    await page.screenshot({
+      path: 'test-results/welcome-zh-enable-desktop.png',
+      animations: 'disabled',
+    })
+  })
+
+  test('offers Chinese once to a zh-CN browser, and accepting writes the choice', async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext({
+      baseURL,
+      locale: 'zh-CN',
+      viewport: { width: 1280, height: 900 },
+    })
+    const page = await context.newPage()
+    await page.goto('/welcome')
+    const offer = page.getByRole('button', { name: '查看中文版' })
+    await expect(offer).toBeVisible()
+    expect(await choiceCookie(page)).toBeUndefined()
+    await offer.click()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    await expect(page.getByTestId('ui-language-bar')).toHaveCount(0)
+    expect(await choiceCookie(page)).toBe('zh')
+    await page.reload()
+    await expect(page.getByTestId('ui-language-bar')).toHaveCount(0)
+    await context.close()
+  })
+
+  test('help → welcome → offline help keeps the choice across the layout boundary', async ({
+    page,
+    baseURL,
+  }) => {
+    await page
+      .context()
+      .addCookies([{ name: CHOICE, value: 'zh', url: baseURL! }])
+    // No extension answers, so the install step (with its offline link) shows.
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'chrome', {
+        configurable: true,
+        value: {
+          runtime: {
+            sendMessage: (
+              _id: string,
+              _message: unknown,
+              callback: (response: unknown) => void
+            ) => callback(undefined),
+          },
+        },
+      })
+    })
+    await page.goto('/help/install')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await page.locator('a[href="/welcome"]').first().click()
+    await expect(page).toHaveURL(/\/welcome$/)
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    await expect(page.getByRole('region', { name: '安装方法' })).toBeVisible()
+    // The offline help opens in a new tab: a fresh English document.
+    const popup = page.waitForEvent('popup')
+    await page.locator('a[href="/help/install/offline"]').first().click()
+    const offline = await popup
+    await expect(offline).toHaveURL(/\/help\/install\/offline$/)
+    await expect(offline.locator('html')).toHaveAttribute('lang', 'en')
+  })
+})
+
 test.describe('/welcome (signed in)', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+
+  test('Check setup opens a Chinese /welcome when the choice is zh', async ({
+    page,
+    signedIn,
+    baseURL,
+  }) => {
+    void signedIn
+    await page
+      .context()
+      .addCookies([{ name: 'catglish_ui_language', value: 'zh', url: baseURL! }])
+    await page.route('**/api/me/preferences', (route) =>
+      route.fulfill({
+        json: {
+          onboardingCompleted: { value: true, effective: true, editable: false },
+        },
+      })
+    )
+    await page.route('**/api/stats/overview**', (route) =>
+      route.fulfill({
+        json: {
+          vocab: { total: 12, mastered: 0 },
+          today: { wordsRead: 0, wordLookups: 0 },
+          week: { wordsRead: 0 },
+          sparkline: [],
+        },
+      })
+    )
+    await page.goto('/app')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await page.getByRole('link', { name: 'Check setup', exact: true }).click()
+    await expect(page).toHaveURL(/\/welcome$/)
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+  })
 
   test('finishes with a primary dashboard exit after the recommended sites', async ({
     page,
