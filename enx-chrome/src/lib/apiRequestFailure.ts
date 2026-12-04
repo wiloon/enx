@@ -2,7 +2,6 @@
 // Pure: the caller reads the response and passes the raw pieces in.
 
 import { isLookupQuotaExceeded, LOOKUP_QUOTA_MESSAGE } from './rateLimit'
-import type { ApiRequestEvent } from './apiRequestRetry'
 
 export const SERVICE_UNAVAILABLE_MESSAGE =
   'Service temporarily unavailable. Please retry.'
