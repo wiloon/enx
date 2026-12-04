@@ -26,6 +26,8 @@ jest.mock('next/headers', () => ({
 type Config = (args: {
   locale?: string
 }) => Promise<{ locale: string; messages: unknown }>
+const offer = (config: { messages: unknown }) =>
+  (config.messages as { UiLanguageBar: { offer: string } }).UiLanguageBar.offer
 const configure = () => (requestConfig as unknown as Config)({})
 
 describe('request config outside [locale]', () => {
@@ -69,12 +71,16 @@ describe('request config outside [locale]', () => {
       process.env.UI_DEFAULT_LANGUAGE = 'en'
       const zh = await configure()
       expect(zh.locale).toBe('zh')
-      expect(JSON.stringify(zh.messages)).toContain('简体中文')
+      expect(offer(zh)).toBe('查看中文版')
       choice = undefined
       process.env.UI_DEFAULT_LANGUAGE = 'zh'
-      expect((await configure()).locale).toBe('zh')
+      const fallbackZh = await configure()
+      expect(fallbackZh.locale).toBe('zh')
+      expect(offer(fallbackZh)).toBe('查看中文版')
       process.env.UI_DEFAULT_LANGUAGE = 'en'
-      expect((await configure()).locale).toBe('en')
+      const fallbackEn = await configure()
+      expect(fallbackEn.locale).toBe('en')
+      expect(offer(fallbackEn)).toBe('View this page in English')
     }
   )
 

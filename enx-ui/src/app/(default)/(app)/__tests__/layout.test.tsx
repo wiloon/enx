@@ -19,6 +19,13 @@ jest.mock('@/components/app/AppShell', () => ({
   ),
 }))
 
+jest.mock('@/components/site/ServerLanguageSync', () => ({
+  __esModule: true,
+  default: ({ language }: { language: string }) => (
+    <div data-testid="language-sync" data-language={language} />
+  ),
+}))
+
 const mockUseAuth = jest.fn()
 jest.mock('@/hooks/useAuth', () => ({ useAuth: () => mockUseAuth() }))
 
@@ -53,6 +60,19 @@ it('renders the shell and children for a signed-in user', () => {
 
   expect(screen.getByTestId('app-shell')).toBeInTheDocument()
   expect(screen.getByText('protected content')).toBeInTheDocument()
+})
+
+// Clerk's client-side return from a Chinese sign-in keeps that page's root
+// layout; the English app area re-renders it in English.
+it('syncs the layout language to English for a signed-in user', () => {
+  mockUseAuth.mockReturnValue({ isAuthenticated: true, isLoading: false })
+
+  render(<AppLayout>protected content</AppLayout>)
+
+  expect(screen.getByTestId('language-sync')).toHaveAttribute(
+    'data-language',
+    'en'
+  )
 })
 
 // ADR-062 Decision 5: once enx-api says the account is disabled, the app

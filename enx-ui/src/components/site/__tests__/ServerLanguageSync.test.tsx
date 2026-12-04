@@ -1,4 +1,3 @@
-import { render } from '@testing-library/react'
 import ServerLanguageSync from '../ServerLanguageSync'
 import { renderWithIntl } from '@/test-utils/intl'
 
@@ -9,9 +8,10 @@ jest.mock('next/navigation', () => ({
 
 beforeEach(() => refresh.mockClear())
 
-// A client navigation into an auth route (Clerk's redirect from /app) keeps
-// the root layout of the page it left, so the document and Clerk still speak
-// that page's language while the page itself is rendered in the right one.
+// A client navigation between an auth route and an English-only page (Clerk's
+// redirect from /app, or back to it after sign-in) keeps the root layout of
+// the page it left, so the document and Clerk still speak that page's
+// language while the page itself is rendered in the right one.
 describe('ServerLanguageSync', () => {
   it('re-renders the route when the layout language differs from the page’s', () => {
     renderWithIntl(<ServerLanguageSync language="zh" />, 'en')
@@ -24,8 +24,10 @@ describe('ServerLanguageSync', () => {
   })
 
   it('renders nothing', () => {
-    const { container } = render(<div />)
-    renderWithIntl(<ServerLanguageSync language="en" />, 'en')
+    const { container } = renderWithIntl(
+      <ServerLanguageSync language="en" />,
+      'en'
+    )
     expect(container.textContent).toBe('')
   })
 })
