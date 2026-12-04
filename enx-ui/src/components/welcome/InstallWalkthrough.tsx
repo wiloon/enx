@@ -63,7 +63,7 @@ export default function InstallWalkthrough() {
   return (
     <section
       aria-label={t('label')}
-      aria-roledescription="carousel"
+      aria-roledescription={t('roleDescription')}
       className="w-full max-w-xl space-y-3"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -74,6 +74,7 @@ export default function InstallWalkthrough() {
         {/* eslint-disable-next-line @next/next/no-img-element -- static
             illustrations from public/, nothing to optimize */}
         <img
+          key={slide.src}
           src={slide.src}
           alt={slide.alt}
           width={480}

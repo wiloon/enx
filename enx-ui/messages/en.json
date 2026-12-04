@@ -151,6 +151,14 @@
     "lookUpHome": "Click any word you don't know"
   },
   "Welcome": {
+    "siteDescriptions": {
+      "InfoQ": "Software engineering articles",
+      "Anthropic News": "AI research and product news",
+      "The Guardian": "News and long reads",
+      "AP News": "Short, plain news reports",
+      "NPR": "News and stories",
+      "Standard Ebooks": "Free classic books"
+    },
     "title": "Welcome to {site}",
     "checkingExtension": "Checking extension…",
     "checkingExtensionLabel": "Checking extension",
@@ -190,6 +198,7 @@
   },
   "InstallWalkthrough": {
     "label": "How to install",
+    "roleDescription": "carousel",
     "slides": "Slides",
     "showSlide": "Show slide {n}",
     "storeAlt": "The {site} page in the Chrome Web Store: click the blue Add to Chrome button at the top right",

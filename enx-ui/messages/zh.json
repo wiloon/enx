@@ -151,6 +151,14 @@
     "lookUpHome": "点击任何你不认识的单词"
   },
   "Welcome": {
+    "siteDescriptions": {
+      "InfoQ": "软件工程文章",
+      "Anthropic News": "AI 研究与产品动态",
+      "The Guardian": "新闻与长文",
+      "AP News": "简短、平实的新闻报道",
+      "NPR": "新闻与故事",
+      "Standard Ebooks": "免费的经典图书"
+    },
     "title": "欢迎使用 {site}",
     "checkingExtension": "正在检查扩展…",
     "checkingExtensionLabel": "正在检查扩展",
@@ -163,8 +171,8 @@
     "pinHelp": "点击 Chrome 工具栏中的拼图图标，再点击 {site} 旁边的图钉。{site} 开启时，图标上会显示徽标。",
     "pinAlt": "Chrome 工具栏：点击拼图图标，再点击 {site} 旁边的图钉",
     "skipPin": "跳过",
-    "enableHelp": "点击工具栏中的 {site} 图标，然后按下 <chip></chip> 按钮。",
-    "enableAlt": "{site} 弹窗，其中 Read with {site} 按钮被高亮",
+    "enableHelp": "点击工具栏中的 {site} 图标，然后按下 <chip></chip>（用 {site} 阅读）按钮。",
+    "enableAlt": "{site} 弹窗，其中 Read with {site}（用 {site} 阅读）按钮被高亮",
     "lookUpRight": "试试右边文章里的任意单词 →",
     "lookUpBelow": "试试下面文章里的任意单词 ↓",
     "accountIntro": "登录后查过的单词，下次再看到时会带下划线；你的单词表会在多台设备间同步，还能使用整句翻译和 AI 解释。",
@@ -175,7 +183,7 @@
     "installIntro": "安装 {site}，在浏览英文网页时即可查词。安装后请回到这里继续设置。",
     "addToChrome": "Add to Chrome（添加到 Chrome）",
     "comingSoon": "即将上架 Chrome 应用商店",
-    "enhancedProtectionNote": "开启“增强型保护”后，Chrome 可能会显示 “Proceed with caution”（谨慎操作），因为 Enhanced Safe Browsing（增强型安全浏览）尚未信任 {site}。要继续，请选择 “Continue to install”（继续安装）。",
+    "enhancedProtectionNote": "开启“增强型保护”（Enhanced protection）后，Chrome 可能会显示 “Proceed with caution”（谨慎操作），因为 Enhanced Safe Browsing（增强型安全浏览）尚未信任 {site}。要继续，请选择 “Continue to install”（继续安装）。",
     "offlineHelp": "无法访问 Chrome 应用商店？<link>通过 ZIP 文件手动安装</link>。",
     "needsChromium": "{site} 需要 Chrome（或 Edge 等其他 Chromium 内核浏览器）。",
     "skipSetup": "跳过设置",
@@ -190,14 +198,15 @@
   },
   "InstallWalkthrough": {
     "label": "安装方法",
+    "roleDescription": "轮播",
     "slides": "幻灯片",
     "showSlide": "显示第 {n} 张",
     "storeAlt": "Chrome 应用商店中的 {site} 页面：点击右上角蓝色的 Add to Chrome（添加到 Chrome）按钮",
     "storeCaption": "在商店页面，点击蓝色的 Add to Chrome（添加到 Chrome）按钮。",
     "cautionAlt": "Proceed with caution（谨慎操作）对话框：点击 Continue to install（继续安装）",
-    "cautionCaption": "如果 Chrome 提示 “Proceed with caution”，请点击 Continue to install。",
+    "cautionCaption": "如果 Chrome 提示 “Proceed with caution”，请点击 Continue to install（继续安装）。",
     "addAlt": "Add “{site}”?（添加“{site}”？）对话框：点击 Add extension（添加扩展程序）",
-    "addCaption": "点击 Add extension，然后回到这个页面。"
+    "addCaption": "点击 Add extension（添加扩展程序），然后回到这个页面。"
   },
   "WordLookupIllustration": {
     "alt": "一篇英文文章：点击一个单词，{site} 会在小卡片里显示它的释义",
