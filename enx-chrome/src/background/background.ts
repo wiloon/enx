@@ -58,11 +58,9 @@ import {
   type PanelAccountFreshness,
 } from '@/lib/panelAccountFence'
 import {
-  classifySessionSync,
   outcomeWithoutToken,
   SIGN_IN_SERVICE_UNREACHABLE_MESSAGE,
-  type SessionSync,
-} from '@/lib/sessionSync'
+}from '@/lib/sessionSync'
 import { SESSION_UNVERIFIED_MESSAGE } from '@/lib/signedOut'
 import type { AuthClient } from '@/lib/auth'
 import { selectWorkerAuth } from '@/lib/auth/selectWorkerAuth'
