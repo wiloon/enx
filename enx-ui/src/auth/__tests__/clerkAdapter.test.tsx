@@ -276,6 +276,29 @@ describe('Clerk adapter pieces', () => {
     }
   )
 
+  it.each([
+    ['en', enUS.locale],
+    ['zh', 'zh-CN'],
+  ] as const)(
+    'leaves the forced redirect unset on an ordinary sign-in under the %s provider',
+    (language, locale) => {
+      const { Provider, SignInBody } = clerkAdapter
+      render(
+        <Provider language={language}>
+          <SignInBody />
+        </Provider>
+      )
+      expect(screen.getByTestId('clerk-provider')).toHaveAttribute(
+        'data-localization',
+        locale
+      )
+      expect(screen.getByTestId('clerk-sign-in')).toHaveAttribute(
+        'data-force-redirect',
+        ''
+      )
+    }
+  )
+
   it('themes both forms, OAuth labels and fields included, with Catglish tokens', () => {
     const { SignInBody, SignUpBody } = clerkAdapter
     render(

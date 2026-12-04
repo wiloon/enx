@@ -38,6 +38,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   if (accountDisabled) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6">
+        <ServerLanguageSync language="en" />
         <div className="max-w-md space-y-4 text-center">
           <p role="alert" className="text-lg font-medium">
             {ACCOUNT_DISABLED_MESSAGE}
