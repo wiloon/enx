@@ -1,5 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react'
 import UiLanguageSwitch from '../UiLanguageSwitch'
+import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { renderWithIntl } from '@/test-utils/intl'
 
 const push = jest.fn()
@@ -53,6 +54,31 @@ describe.each(['bar', 'menu'] as const)('UiLanguageSwitch (%s)', (variant) => {
 
     expect(document.cookie).toContain('catglish_ui_language=zh')
     expect(push).not.toHaveBeenCalled()
+  })
+})
+
+describe('UiLanguageSwitch on a Chinese-default deployment', () => {
+  beforeEach(() => setRuntimeEnv({ UI_DEFAULT_LANGUAGE: 'zh' }))
+  afterEach(() => setRuntimeEnv({}))
+
+  it('takes the unprefixed Chinese pricing page to /en/pricing', () => {
+    pathname = '/pricing'
+    renderWithIntl(<UiLanguageSwitch variant="bar" />, 'zh')
+
+    fireEvent.click(screen.getByRole('button', { name: /English/ }))
+
+    expect(document.cookie).toContain('catglish_ui_language=en')
+    expect(push).toHaveBeenCalledWith('/en/pricing')
+  })
+
+  it('takes /en/pricing back to the unprefixed URL', () => {
+    pathname = '/en/pricing'
+    renderWithIntl(<UiLanguageSwitch variant="menu" />)
+
+    fireEvent.click(screen.getByRole('button', { name: /简体中文/ }))
+
+    expect(document.cookie).toContain('catglish_ui_language=zh')
+    expect(push).toHaveBeenCalledWith('/pricing')
   })
 })
 
