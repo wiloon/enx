@@ -1,6 +1,13 @@
 import { SITE } from './site'
 import { serverUiDefaultLanguage } from './uiDefaultLanguage'
-import { normaliseUiDefaultLanguage, type UiLanguage } from './uiLanguage'
+import {
+  UI_LANGUAGES,
+  normaliseUiDefaultLanguage,
+  parseOfferedUiLanguages,
+  resolveUiLanguageConfig,
+  type UiLanguage,
+  type UiLanguageConfig,
+} from './uiLanguage'
 
 // Deployment-specific values the BROWSER needs.
 //
@@ -22,21 +29,48 @@ export type RuntimeEnv = {
   ENX_VERSION: string
   ENX_GIT_COMMIT: string
   ENX_BUILD_TIME: string
+  // The resolved UI_LANGUAGES, comma-separated (ADR-108): "en" or "en,zh".
+  ENX_UI_LANGUAGES: string
   // The normalised deployment default UI language, "en" or "zh" (ADR-106).
   UI_DEFAULT_LANGUAGE: UiLanguage
 }
 
 export const RUNTIME_ENV_GLOBAL = '__ENX_ENV__'
 
+// The UI languages this deployment offers and its default, resolved from
+// UI_LANGUAGES / UI_DEFAULT_LANGUAGE on every call. The one reader the proxy,
+// the request config, the sitemap and the page metadata share; throws on an
+// invalid setting (the production launcher has already rejected it). When
+// UI_LANGUAGES is unset, the default goes through serverUiDefaultLanguage so
+// an invalid value still warns once (ADR-106).
+export function serverUiLanguageConfig(): UiLanguageConfig {
+  if (process.env.UI_LANGUAGES === undefined) {
+    return {
+      offered: UI_LANGUAGES,
+      defaultLanguage: serverUiDefaultLanguage(),
+    }
+  }
+  return resolveUiLanguageConfig({
+    languages: process.env.UI_LANGUAGES,
+    defaultLanguage: process.env.UI_DEFAULT_LANGUAGE,
+  })
+}
+
+// The offered UI languages, readable on the server and in the browser.
+export function offeredUiLanguages(): readonly UiLanguage[] {
+  return parseOfferedUiLanguages(runtimeEnv('ENX_UI_LANGUAGES'))
+}
+
 export function serverRuntimeEnv(): RuntimeEnv {
   return {
+    ENX_UI_LANGUAGES: serverUiLanguageConfig().offered.join(','),
     ENX_EXTENSION_ID: process.env.ENX_EXTENSION_ID ?? SITE.chromeExtensionId,
     ENX_EXTENSION_WEB_STORE_URL:
       process.env.ENX_EXTENSION_WEB_STORE_URL || SITE.chromeWebStoreUrl,
     ENX_VERSION: process.env.ENX_VERSION ?? '',
     ENX_GIT_COMMIT: process.env.ENX_GIT_COMMIT ?? '',
     ENX_BUILD_TIME: process.env.ENX_BUILD_TIME ?? '',
-    UI_DEFAULT_LANGUAGE: serverUiDefaultLanguage(),
+    UI_DEFAULT_LANGUAGE: serverUiLanguageConfig().defaultLanguage,
   }
 }
 

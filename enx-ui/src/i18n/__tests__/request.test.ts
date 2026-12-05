@@ -36,6 +36,7 @@ describe('request config outside [locale]', () => {
     pathname = undefined
     choice = undefined
     delete process.env.UI_DEFAULT_LANGUAGE
+    delete process.env.UI_LANGUAGES
   })
   afterAll(() => {
     process.env.UI_DEFAULT_LANGUAGE = saved
@@ -57,6 +58,55 @@ describe('request config outside [locale]', () => {
     expect((await configure()).locale).toBe('zh')
     delete process.env.UI_DEFAULT_LANGUAGE
     expect((await configure()).locale).toBe('en')
+  })
+
+  describe('with UI_LANGUAGES=en', () => {
+    beforeEach(() => {
+      process.env.UI_LANGUAGES = 'en'
+    })
+    afterEach(() => {
+      delete process.env.UI_LANGUAGES
+    })
+
+    it('serves /welcome in English and with English messages despite a zh choice', async () => {
+      pathname = '/welcome'
+      choice = 'zh'
+      const config = (await configure()) as {
+        locale: string
+        messages: Record<string, unknown>
+      }
+      const english = (await import('../../../messages/en.json')).default
+      expect(config.locale).toBe('en')
+      expect(config.messages).toEqual(english)
+    })
+
+    it('rejects a default outside the offered list', async () => {
+      pathname = '/welcome'
+      process.env.UI_DEFAULT_LANGUAGE = 'zh'
+      await expect(configure()).rejects.toThrow(/UI_DEFAULT_LANGUAGE/)
+    })
+  })
+
+  it('follows the zh choice on /welcome with UI_LANGUAGES=en,zh', async () => {
+    process.env.UI_LANGUAGES = 'en,zh'
+    try {
+      pathname = '/welcome'
+      choice = 'zh'
+      expect((await configure()).locale).toBe('zh')
+    } finally {
+      delete process.env.UI_LANGUAGES
+    }
+  })
+
+  it('serves /welcome in Chinese without a cookie when UI_LANGUAGES=en,zh and the default is zh', async () => {
+    process.env.UI_LANGUAGES = 'en,zh'
+    process.env.UI_DEFAULT_LANGUAGE = 'zh'
+    try {
+      pathname = '/welcome'
+      expect((await configure()).locale).toBe('zh')
+    } finally {
+      delete process.env.UI_LANGUAGES
+    }
   })
 
   it.each([

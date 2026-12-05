@@ -1,8 +1,8 @@
 import Link from 'next/link'
 import { useLocale, useTranslations } from 'next-intl'
-import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
+import { currentUiDefaultLanguage, offeredUiLanguages } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
-import { hrefInUiLanguage } from '@/lib/uiLanguage'
+import { hrefInUiLanguage, offersLanguageChoice } from '@/lib/uiLanguage'
 import LogoMark from './LogoMark'
 
 export default function SiteFooter() {
@@ -100,21 +100,23 @@ export default function SiteFooter() {
                 {t('dataSources')}
               </Link>
             </li>
-            <li>
-              {/* One link is enough: each legal page carries its own
-                  language switch, so this only has to get the reader to
-                  the set in the other language. */}
-              <Link
-                href={hrefInUiLanguage(
-                  '/terms',
-                  language === 'zh' ? 'en' : 'zh',
-                  defaultLanguage
-                )}
-                className="hover:text-foreground"
-              >
-                {t('otherLanguageTerms')}
-              </Link>
-            </li>
+            {offersLanguageChoice(offeredUiLanguages()) && (
+              <li>
+                {/* One link is enough: each legal page carries its own
+                    language switch, so this only has to get the reader to
+                    the set in the other language. */}
+                <Link
+                  href={hrefInUiLanguage(
+                    '/terms',
+                    language === 'zh' ? 'en' : 'zh',
+                    defaultLanguage
+                  )}
+                  className="hover:text-foreground"
+                >
+                  {t('otherLanguageTerms')}
+                </Link>
+              </li>
+            )}
           </ul>
         </div>
       </div>

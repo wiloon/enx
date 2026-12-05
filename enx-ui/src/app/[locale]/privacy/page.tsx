@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
+import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
 import PrivacyPolicyPage, { metadata as en } from './PrivacyEn'
 import PrivacyPolicyZhPage, { metadata as zh } from './PrivacyZh'
@@ -17,7 +17,8 @@ export async function generateMetadata({
     alternates: localisedAlternates(
       '/privacy',
       locale,
-      serverUiDefaultLanguage()
+      serverUiLanguageConfig().defaultLanguage,
+      serverUiLanguageConfig().offered
     ),
   }
 }

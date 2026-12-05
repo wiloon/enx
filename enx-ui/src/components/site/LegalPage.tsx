@@ -2,8 +2,8 @@ import Link from 'next/link'
 import SiteHeader from '@/components/site/SiteHeader'
 import SiteFooter from '@/components/site/SiteFooter'
 import { LEGAL } from '@/lib/legal'
-import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
-import { hrefInUiLanguage } from '@/lib/uiLanguage'
+import { currentUiDefaultLanguage, offeredUiLanguages } from '@/lib/runtimeEnv'
+import { hrefInUiLanguage, offersLanguageChoice } from '@/lib/uiLanguage'
 
 // Shared shell for the legal pages, in both languages. The prose is long, so
 // the typography lives here once rather than as the same dozen utility
@@ -65,13 +65,15 @@ export function LegalPage({
       >
         <div className="flex items-start justify-between gap-4">
           <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
-          <Link
-            href={otherHref}
-            aria-label={t.otherLanguageLabel}
-            className="mt-1.5 shrink-0 rounded-md border px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
-          >
-            {t.otherLanguage}
-          </Link>
+          {offersLanguageChoice(offeredUiLanguages()) && (
+            <Link
+              href={otherHref}
+              aria-label={t.otherLanguageLabel}
+              className="mt-1.5 shrink-0 rounded-md border px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
+            >
+              {t.otherLanguage}
+            </Link>
+          )}
         </div>
 
         <p className="mt-3 text-muted-foreground">{intro}</p>
