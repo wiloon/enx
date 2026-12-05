@@ -4,6 +4,7 @@ import (
 	"context"
 	"enx-api/account"
 	accountadapters "enx-api/account/adapters"
+	accounthttp "enx-api/account/httpapi"
 	"enx-api/adminuser"
 	"enx-api/ailimit"
 	"enx-api/aitranslate"
@@ -301,7 +302,13 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	}
 
 	// /api/me — requires authentication (Clerk session JWT)
-	apiGroup.GET("/me", handlers.GetMe(admins))
+	betaMemberships := betaadapters.NewMembershipQueries(db)
+	apiGroup.GET("/me", accounthttp.GetMe(admins, func(id string) accounthttp.Profile {
+		u := enx.GetUserByID(id)
+		return accounthttp.Profile{
+			ID: u.Id, Name: u.Name, Email: u.Email, AvatarURL: u.AvatarUrl, CreatedAt: u.CreateTime, Status: u.Status,
+		}
+	}, betaMemberships))
 
 	// Account deletion, disable and session revoke (ADR-062). One Delete
 	// serves the user's own (DELETE /api/me) and the admin's.
@@ -445,7 +452,8 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 		// Users and billing (ADR-049 Decision 11): accounts, balances and
 		// usage counts only, never saved pages or looked-up words.
 		adminUsers := adminuser.NewHandler(adminuser.NewService(readers.admin,
-			strings.HasPrefix(cfg.Stripe.SecretKey.Reveal(), "sk_live_"), time.Now))
+			strings.HasPrefix(cfg.Stripe.SecretKey.Reveal(), "sk_live_"), time.Now).
+			WithMemberships(adminMemberships{betaMemberships}))
 		// ADR-102 Decision 7: beta programs, links and members.
 		betahttpapi.NewAdminHandler(beta.NewAdmin(betaadapters.NewAdminStore(db), time.Now)).Register(adminDict)
 		adminDict.GET("/users", adminUsers.List)
