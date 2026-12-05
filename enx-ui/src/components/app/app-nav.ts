@@ -5,6 +5,7 @@ import {
   ClipboardCheck,
   FileText,
   Filter,
+  FlaskConical,
   Gift,
   Globe,
   Home,
@@ -78,6 +79,8 @@ export const NAV_ADMIN: NavItem[] = [
   { label: 'Users', href: '/admin/users', icon: Users },
   // Sign-up to first payment, per weekly sign-up cohort.
   { label: 'Funnel', href: '/admin/funnel', icon: Filter },
+  // Closed-beta programs, invite links and members (ADR-102).
+  { label: 'Beta', href: '/admin/beta', icon: FlaskConical },
 ]
 
 export const ALL_NAV: NavItem[] = [

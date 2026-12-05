@@ -174,6 +174,18 @@ it('shows the Admin group for an admin', () => {
     'href',
     '/admin/funnel'
   )
+  expect(screen.getByRole('link', { name: 'Beta' })).toHaveAttribute(
+    'href',
+    '/admin/beta'
+  )
+})
+
+it('hides the admin Beta item for a non-admin', () => {
+  mockPathname.mockReturnValue('/app')
+  mockUseIsAdmin.mockReturnValue({ isAdmin: false, isLoading: false })
+  render(<AppSidebar />)
+
+  expect(screen.queryByRole('link', { name: 'Beta' })).not.toBeInTheDocument()
 })
 
 it('marks the product as Beta and links to GitHub', () => {
