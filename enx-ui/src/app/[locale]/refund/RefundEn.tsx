@@ -1,5 +1,10 @@
 import type { Metadata } from 'next'
-import { LegalPage, Section, Term } from '@/components/site/LegalPage'
+import {
+  LegalPage,
+  Section,
+  Term,
+  legalHref,
+} from '@/components/site/LegalPage'
 import { LEGAL } from '@/lib/legal'
 import { SITE } from '@/lib/site'
 
@@ -115,7 +120,7 @@ export default function RefundPolicyPage() {
         <p>
           We may decline a refund where the account has breached the{' '}
           <a
-            href="/terms"
+            href={legalHref('/terms', 'en')}
             className="underline underline-offset-4 hover:text-foreground"
           >
             Terms of Service

@@ -1,5 +1,35 @@
 import { serverRuntimeEnv } from '../runtimeEnv'
 
+describe('UI_DEFAULT_LANGUAGE in the injected env', () => {
+  const original = process.env.UI_DEFAULT_LANGUAGE
+  afterEach(() => {
+    if (original === undefined) delete process.env.UI_DEFAULT_LANGUAGE
+    else process.env.UI_DEFAULT_LANGUAGE = original
+  })
+
+  it('injects zh when configured', () => {
+    process.env.UI_DEFAULT_LANGUAGE = 'zh'
+    expect(serverRuntimeEnv().UI_DEFAULT_LANGUAGE).toBe('zh')
+  })
+
+  it('injects en when unset', () => {
+    delete process.env.UI_DEFAULT_LANGUAGE
+    expect(serverRuntimeEnv().UI_DEFAULT_LANGUAGE).toBe('en')
+  })
+
+  it('injects en for an invalid value and warns once on the server', () => {
+    process.env.UI_DEFAULT_LANGUAGE = 'zh-TW'
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(serverRuntimeEnv().UI_DEFAULT_LANGUAGE).toBe('en')
+    expect(serverRuntimeEnv().UI_DEFAULT_LANGUAGE).toBe('en')
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('UI_DEFAULT_LANGUAGE')
+    )
+    warn.mockRestore()
+  })
+})
+
 it('provides the published extension ID and install link without deployment overrides', () => {
   const originalId = process.env.ENX_EXTENSION_ID
   const originalUrl = process.env.ENX_EXTENSION_WEB_STORE_URL

@@ -12,6 +12,7 @@ import {
   noticeOfPreview,
   type BetaNotice,
 } from '@/lib/betaJoin'
+import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage, type UiLanguage } from '@/lib/uiLanguage'
 import { apiService } from '@/services/api'
 import type { ApiResponse } from '@/types'
@@ -117,7 +118,14 @@ export default function BetaJoin({ token }: { token: string }) {
               {preview_.programName}
             </p>
             <p className="text-muted-foreground">{t('reward')}</p>
-            <a href={hrefInUiLanguage('/beta', locale)} className={linkClass}>
+            <a
+              href={hrefInUiLanguage(
+                '/beta',
+                locale,
+                currentUiDefaultLanguage()
+              )}
+              className={linkClass}
+            >
               {t('info')}
             </a>
           </div>

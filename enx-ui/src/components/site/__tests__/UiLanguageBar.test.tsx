@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import UiLanguageBar from '../UiLanguageBar'
+import { setRuntimeEnv } from '@/test/runtimeEnv'
 
 let pathname = '/'
 const refresh = jest.fn()
@@ -108,6 +109,40 @@ describe('UiLanguageBar', () => {
       rerender(<UiLanguageBar prompts={PROMPTS} closeLabel="Close" />)
     })
     expect(screen.queryByRole('link')).toBeNull()
+  })
+})
+
+describe('UiLanguageBar on a Chinese-default deployment', () => {
+  beforeEach(() => setRuntimeEnv({ UI_DEFAULT_LANGUAGE: 'zh' }))
+  afterEach(() => setRuntimeEnv({}))
+
+  it('records zh on the unprefixed page and en on its /en version', () => {
+    setLanguages(['fr'])
+    pathname = '/pricing'
+    const { rerender } = renderBar()
+    expect(choice()).toBe('zh')
+    pathname = '/en/pricing'
+    rerender(<UiLanguageBar prompts={PROMPTS} closeLabel="Close" />)
+    expect(choice()).toBe('en')
+  })
+
+  it('offers English on an unprefixed page, linking to /en', () => {
+    setLanguages(['en-US'])
+    pathname = '/pricing'
+    renderBar()
+    expect(
+      screen.getByRole('link', { name: 'View this page in English' })
+    ).toHaveAttribute('href', '/en/pricing')
+  })
+
+  it('offers Chinese on an /en page, linking to the unprefixed URL', () => {
+    setLanguages(['zh-CN'])
+    pathname = '/en/pricing'
+    renderBar()
+    expect(screen.getByRole('link', { name: '查看中文版' })).toHaveAttribute(
+      'href',
+      '/pricing'
+    )
   })
 })
 

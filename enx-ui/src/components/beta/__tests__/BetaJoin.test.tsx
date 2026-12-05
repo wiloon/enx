@@ -106,7 +106,7 @@ describe('claimable invite', () => {
   // for Chinese once #1323 registers /beta in LOCALISED_PATHS.
   it.each([
     ['en', en.BetaJoin, '/beta'],
-    ['zh', zh.BetaJoin, hrefInUiLanguage('/beta', 'zh')],
+    ['zh', zh.BetaJoin, hrefInUiLanguage('/beta', 'zh', 'en')],
   ] as const)(
     'shows the program, reward and info link in %s',
     async (language, copy, info) => {

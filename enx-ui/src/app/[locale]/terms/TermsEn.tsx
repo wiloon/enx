@@ -1,5 +1,11 @@
 import type { Metadata } from 'next'
-import { LegalPage, List, Section, Term } from '@/components/site/LegalPage'
+import {
+  LegalPage,
+  List,
+  Section,
+  Term,
+  legalHref,
+} from '@/components/site/LegalPage'
 import { LEGAL } from '@/lib/legal'
 import { SITE } from '@/lib/site'
 
@@ -36,7 +42,7 @@ export default function TermsPage() {
           company. Support is answered by that person, which means replies come
           when they come — see the response time in the{' '}
           <a
-            href="/refund"
+            href={legalHref('/refund', 'en')}
             className="underline underline-offset-4 hover:text-foreground"
           >
             Refund Policy
@@ -105,7 +111,7 @@ export default function TermsPage() {
           Credits have no cash value outside the service and cannot be
           transferred between accounts. Unused credits are refundable under our{' '}
           <a
-            href="/refund"
+            href={legalHref('/refund', 'en')}
             className="underline underline-offset-4 hover:text-foreground"
           >
             Refund Policy
@@ -119,7 +125,7 @@ export default function TermsPage() {
         <p>
           See the{' '}
           <a
-            href="/refund"
+            href={legalHref('/refund', 'en')}
             className="underline underline-offset-4 hover:text-foreground"
           >
             Refund Policy
@@ -137,7 +143,7 @@ export default function TermsPage() {
           <Term>frequently useful and sometimes wrong</Term>. An AI translation
           can be fluent and confident and still misrepresent the original. The{' '}
           <a
-            href="/data-sources"
+            href={legalHref('/data-sources', 'en')}
             className="underline underline-offset-4 hover:text-foreground"
           >
             Data sources
