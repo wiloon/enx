@@ -59,9 +59,9 @@ func TestAccountsDeleteDataRemovesPersonalRowsAndKeepsTheLedger(t *testing.T) {
 			&sqlitex.UserPreference{UserId: id, Key: "k", Value: "true", UpdatedAt: 1},
 			&sqlitex.ReferralCode{UserId: id, Code: id + "-code", CreatedAt: 1},
 			&sqlitex.CreditAccount{UserId: id, UpdatedAt: 1},
-				&sqlitex.CreditTransaction{Id: "beta:" + id, UserId: id, Type: "GRANT_BETA", Amount: 5, BalanceAfter: 5, CreatedAt: 1},
-				&sqlitex.BetaMembership{ProgramId: 1, UserId: id, InviteLinkId: 1, CreditsGranted: 5, StartedAt: 1},
-				&sqlitex.BetaClaimRecord{ProgramId: 1, IdentityHmac: id + "-hmac", CreatedAt: 1},
+			&sqlitex.CreditTransaction{Id: "beta:" + id, UserId: id, Type: "GRANT_BETA", Amount: 5, BalanceAfter: 5, CreatedAt: 1},
+			&sqlitex.BetaMembership{ProgramId: 1, UserId: id, InviteLinkId: 1, CreditsGranted: 5, StartedAt: 1},
+			&sqlitex.BetaClaimRecord{ProgramId: 1, IdentityHmac: id + "-hmac", CreatedAt: 1},
 			&sqlitex.CreditTransaction{Id: id + "-tx", UserId: id, Type: "GRANT_TOPUP", Amount: 5, BalanceAfter: 5, CreatedAt: 1},
 			&sqlitex.Subscription{UserId: id, StripeCustomerId: id + "-cus", StripeSubscriptionId: stringPointer(id + "-sub"), Status: "canceled", CreatedAt: 1, UpdatedAt: 1},
 		} {
