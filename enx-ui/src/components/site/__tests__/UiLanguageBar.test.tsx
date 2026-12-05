@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { LANGUAGE_BAR_SHOWN_KEY } from '@/lib/uiLanguageBar'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
 import UiLanguageBar from '../UiLanguageBar'
-import { setRuntimeEnv } from '@/test/runtimeEnv'
 
 let pathname = '/'
 const refresh = jest.fn()
