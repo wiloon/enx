@@ -93,6 +93,7 @@ function detail(): AdminUserDetail {
     },
     dailyLookups: [],
     aiSpend: [],
+    betaMemberships: [],
   } as unknown as AdminUserDetail
 }
 
