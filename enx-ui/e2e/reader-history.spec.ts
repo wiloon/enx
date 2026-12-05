@@ -46,7 +46,9 @@ test.describe('reader-history (signed in)', { tag: '@signed-in' }, () => {
     }, token)
 
   async function expectDestructive(page: Page, el: Locator) {
-    await expect(el).toBeVisible()
+    // The first load of /reader/history compiles it under `next dev`, which
+    // can outlast the default 5 s expect timeout.
+    await expect(el).toBeVisible({ timeout: 30_000 })
     await expect
       .poll(() => el.evaluate((node) => getComputedStyle(node).color))
       .toBe(await tokenColour(page, '--destructive'))
