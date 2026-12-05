@@ -52,7 +52,10 @@ test.describe('the unprefixed language is Chinese', () => {
     await page.goto('/privacy')
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
     await expect(
-      page.getByRole('banner').getByRole('link', { name: /Catglish/ }).first()
+      page
+        .getByRole('banner')
+        .getByRole('link', { name: /Catglish/ })
+        .first()
     ).toHaveAttribute('href', '/')
     await expect(
       page.getByRole('contentinfo').getByRole('link', { name: '数据来源' })
@@ -61,7 +64,10 @@ test.describe('the unprefixed language is Chinese', () => {
     await page.goto('/en/privacy')
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
     await expect(
-      page.getByRole('banner').getByRole('link', { name: /Catglish/ }).first()
+      page
+        .getByRole('banner')
+        .getByRole('link', { name: /Catglish/ })
+        .first()
     ).toHaveAttribute('href', '/en')
   })
 

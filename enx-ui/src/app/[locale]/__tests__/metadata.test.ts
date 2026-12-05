@@ -61,19 +61,22 @@ describe('metadata with UI_DEFAULT_LANGUAGE', () => {
     ['/terms', terms],
     ['/refund', refund],
     ['/data-sources', dataSources],
-  ])('%s is unprefixed in Chinese and under /en in English, with zh', async (path, page) => {
-    process.env.UI_DEFAULT_LANGUAGE = 'zh'
-    const languages = { en: `/en${path}`, zh: path }
+  ])(
+    '%s is unprefixed in Chinese and under /en in English, with zh',
+    async (path, page) => {
+      process.env.UI_DEFAULT_LANGUAGE = 'zh'
+      const languages = { en: `/en${path}`, zh: path }
 
-    expect((await page.generateMetadata(params('zh'))).alternates).toEqual({
-      canonical: path,
-      languages,
-    })
-    expect((await page.generateMetadata(params('en'))).alternates).toEqual({
-      canonical: `/en${path}`,
-      languages,
-    })
-  })
+      expect((await page.generateMetadata(params('zh'))).alternates).toEqual({
+        canonical: path,
+        languages,
+      })
+      expect((await page.generateMetadata(params('en'))).alternates).toEqual({
+        canonical: `/en${path}`,
+        languages,
+      })
+    }
+  )
 
   it('names / and /en for the landing page with zh', async () => {
     process.env.UI_DEFAULT_LANGUAGE = 'zh'
