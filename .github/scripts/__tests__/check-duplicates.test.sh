@@ -175,6 +175,116 @@ body A >"$repo/enx-ui/src/b.ts"
 run_check
 expect_pass
 
+# six_lines <tag> prints n statements of real code (about 15 jscpd tokens each).
+# Six of them are over 5 lines and 50 tokens, under the old 20 lines / 120.
+# A file wraps them in a head and a tail with its own tokens, so jscpd cannot
+# extend a match past the block.
+stmts() { # stmts <tag> <count>
+  local i
+  for i in $(seq 1 "$2"); do
+    echo "  total${1} += input.k${1}${i} * ${i} + Math.max(input.m${1}${i}, ${i})"
+  done
+}
+
+wrapped() { # wrapped <file tag> <body from stdin>
+  echo "export const head${1} = '${1}head'"
+  cat
+  echo "export const tail${1} = '${1}tail'"
+}
+
+expect_markers_help() {
+  local m
+  for m in jscpd:ignore-start jscpd:ignore-end reason narrow; do
+    [[ $out == *"$m"* || $err == *"$m"* ]] || fail "failure output lacks '$m': $out $err"
+  done
+}
+
+name="a copied six-line block in one sub-project fails and explains the inline markers"
+new_repo
+stmts Z 6 | wrapped A >"$repo/enx-ui/src/a.ts"
+commit_all original
+stmts Z 6 | wrapped B >"$repo/enx-ui/src/b.ts"
+commit_all copy
+run_check
+expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
+expect_markers_help
+
+name="a four-line repeat with at least 50 tokens passes"
+new_repo
+stmts Y 4 | wrapped A >"$repo/enx-ui/src/a.ts"
+commit_all original
+stmts Y 4 | wrapped B >"$repo/enx-ui/src/b.ts"
+commit_all copy
+run_check
+expect_pass
+
+name="a repeat of enough lines but under 50 tokens passes"
+new_repo
+seq -f 'a%g()' 1 6 | wrapped A >"$repo/enx-ui/src/a.ts"
+commit_all original
+seq -f 'a%g()' 1 6 | wrapped B >"$repo/enx-ui/src/b.ts"
+commit_all copy
+run_check
+expect_pass
+
+name="editing one token in the middle of one side of a clone passes"
+new_repo
+body A >"$repo/enx-ui/src/a.ts"
+body A >"$repo/enx-ui/src/b.ts"
+commit_all clone
+sed -i '15s/\* 13/* 99999/' "$repo/enx-ui/src/a.ts"
+commit_all edit
+run_check
+expect_pass
+
+name="appending a fresh occurrence of a surviving fragment fails"
+new_repo
+body A >"$repo/enx-ui/src/a.ts"
+body A >"$repo/enx-ui/src/b.ts"
+commit_all clone
+sed -i '15s/\* 13/* 99999/' "$repo/enx-ui/src/a.ts"
+commit_all edit
+sed -n '3,12p' "$repo/enx-ui/src/b.ts" >>"$repo/enx-ui/src/b.ts"
+commit_all append
+run_check
+expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
+
+name="a clone in a test file fails"
+new_repo
+stmts Z 6 | wrapped A >"$repo/enx-ui/src/a.test.ts"
+commit_all original
+stmts Z 6 | wrapped B >"$repo/enx-ui/src/b.test.ts"
+commit_all copy
+run_check
+expect_fail_naming enx-ui/src/a.test.ts enx-ui/src/b.test.ts
+
+name="a clone wrapped in inline markers with reasons passes"
+new_repo
+stmts Z 6 | wrapped A >"$repo/enx-ui/src/a.test.ts"
+commit_all original
+{
+  echo "// jscpd:ignore-start (fixture mirrors a.test.ts on purpose)"
+  stmts Z 6 | wrapped B
+  echo "// jscpd:ignore-end (end of the mirrored fixture)"
+} >"$repo/enx-ui/src/b.test.ts"
+commit_all marked
+run_check
+expect_pass
+
+name="a clone after the closing marker still fails and names both files"
+new_repo
+{ stmts Z 6; stmts Q 6; } | wrapped A >"$repo/enx-ui/src/a.test.ts"
+commit_all original
+{
+  echo "// jscpd:ignore-start (fixture mirrors a.test.ts on purpose)"
+  stmts Z 6
+  echo "// jscpd:ignore-end (end of the mirrored fixture)"
+  stmts Q 6
+} | wrapped B >"$repo/enx-ui/src/b.test.ts"
+commit_all marked
+run_check
+expect_fail_naming enx-ui/src/a.test.ts enx-ui/src/b.test.ts
+
 if [ "$failures" -ne 0 ]; then
   printf '%d test(s) failed\n' "$failures" >&2
   exit 1
