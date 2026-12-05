@@ -42,6 +42,7 @@ describe('isLocalisedPath', () => {
 describe('isLocalisedByChoice', () => {
   it.each([
     '/welcome',
+    '/join/abc',
     '/sign-in',
     '/sign-up',
     '/sign-in/factor-one',
@@ -124,6 +125,24 @@ describe('uiLanguageOutsideLocale', () => {
         deploymentDefault: 'zh',
       })
     ).toBe('en')
+  })
+
+  it('resolves a claim page by the choice, then the deployment default', () => {
+    const localisedByChoice = isLocalisedByChoice('/join/abc')
+    expect(
+      uiLanguageOutsideLocale({
+        localisedByChoice,
+        choice: 'zh',
+        deploymentDefault: 'en',
+      })
+    ).toBe('zh')
+    expect(
+      uiLanguageOutsideLocale({
+        localisedByChoice,
+        choice: undefined,
+        deploymentDefault: 'zh',
+      })
+    ).toBe('zh')
   })
 
   it('falls back to the deployment default without a valid choice', () => {
