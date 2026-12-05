@@ -66,8 +66,12 @@ export default function AdminBetaPage() {
             onChange={(e) => setName(e.target.value)}
           />
         </div>
-        <Button type="submit" disabled={create.isPending || !name.trim()}>
-          Create program
+        <Button
+          type="submit"
+          variant="brand"
+          disabled={create.isPending || !name.trim()}
+        >
+          {create.isPending ? 'Creating…' : 'Create program'}
         </Button>
       </form>
       {create.error && (
@@ -215,6 +219,7 @@ function LinksSection({ program }: { program: BetaProgram }) {
   const [expires, setExpires] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
   const [copied, setCopied] = useState<number | null>(null)
+  const [copyError, setCopyError] = useState<string | null>(null)
 
   const links = useQuery({
     queryKey: key,
@@ -264,14 +269,21 @@ function LinksSection({ program }: { program: BetaProgram }) {
     create.mutate(body)
   }
 
+  const joinUrl = (l: BetaLink) => `${window.location.origin}/join/${l.token}`
+
   const copy = async (l: BetaLink) => {
-    await navigator.clipboard.writeText(
-      `${window.location.origin}/join/${l.token}`
-    )
-    setCopied(l.id)
+    try {
+      await navigator.clipboard.writeText(joinUrl(l))
+      setCopyError(null)
+      setCopied(l.id)
+    } catch {
+      setCopied(null)
+      setCopyError('Could not copy. Select the link and copy it by hand.')
+    }
   }
 
-  const error = formError ?? (create.error ?? revoke.error)?.message ?? null
+  const error =
+    formError ?? copyError ?? (create.error ?? revoke.error)?.message ?? null
   const id = `beta-${program.id}`
 
   return (
@@ -288,17 +300,20 @@ function LinksSection({ program }: { program: BetaProgram }) {
       {links.data?.length === 0 && (
         <p className="text-sm text-muted-foreground">No invite links yet.</p>
       )}
-      <ul className="space-y-2">
+      <ul className="divide-y">
         {links.data?.map((l) => (
           <li
             key={l.id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
+            className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
           >
             <div className="min-w-0">
               <span className="font-medium">{l.state}</span>
               <span className="ml-2 text-muted-foreground">
                 {l.claim_count} / {l.max_claims} claimed
               </span>
+              <p className="break-all text-xs text-muted-foreground select-all">
+                {joinUrl(l)}
+              </p>
               {l.allowed_email && (
                 <p className="break-all text-xs text-muted-foreground">
                   Only {l.allowed_email}
@@ -370,8 +385,13 @@ function LinksSection({ program }: { program: BetaProgram }) {
             />
           </div>
           <div className="sm:col-span-3">
-            <Button type="submit" size="sm" disabled={create.isPending}>
-              Create link
+            <Button
+              type="submit"
+              size="sm"
+              variant="brand"
+              disabled={create.isPending}
+            >
+              {create.isPending ? 'Creating…' : 'Create link'}
             </Button>
           </div>
         </form>
@@ -425,11 +445,11 @@ function MembersSection({ program }: { program: BetaProgram }) {
       {members.data?.length === 0 && (
         <p className="text-sm text-muted-foreground">No members yet.</p>
       )}
-      <ul className="space-y-2">
+      <ul className="divide-y">
         {members.data?.map((m) => (
           <li
             key={m.id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
+            className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
           >
             <div className="min-w-0">
               <p className="break-all font-medium">{m.email}</p>

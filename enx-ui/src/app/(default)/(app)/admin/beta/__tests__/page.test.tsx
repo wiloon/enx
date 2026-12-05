@@ -242,6 +242,35 @@ it('copies the full invite link from the current origin', async () => {
   )
 })
 
+it('shows the invite URL, and an error when the copy fails', async () => {
+  const writeText = jest.fn().mockRejectedValue(new Error('denied'))
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText },
+    configurable: true,
+  })
+  renderPage()
+  expect(
+    await screen.findByText(`${window.location.origin}/join/tok-abc`)
+  ).toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Copy link' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not copy')
+  expect(screen.queryByText('Copied')).not.toBeInTheDocument()
+})
+
+it('shows the allowed email and the expiry of a link', async () => {
+  links[0] = {
+    ...link,
+    allowed_email: 'bob@example.com',
+    expires_at: Date.UTC(2027, 0, 2),
+  }
+  renderPage()
+
+  expect(await screen.findByText('Only bob@example.com')).toBeInTheDocument()
+  expect(screen.getByText(/^Expires /)).toBeInTheDocument()
+})
+
 it('revokes a link and refreshes its state', async () => {
   api.adminRevokeBetaLink.mockImplementation(async () => {
     links[0] = { ...link, state: 'revoked', revoked_at: 1 }
@@ -276,6 +305,8 @@ describe('ending a program', () => {
   it('confirm ends the program and refreshes the list', async () => {
     api.adminEndBetaProgram.mockImplementation(async () => {
       programs[0] = { ...program, ended_at: Date.UTC(2026, 10, 9) }
+      links[0] = { ...link, state: 'revoked', revoked_at: 1 }
+      members[0] = { ...member, ended_at: 1, end_reason: 'removed' }
       return ok({ program: programs[0] })
     })
     renderPage()
@@ -289,7 +320,9 @@ describe('ending a program', () => {
     )
 
     expect(api.adminEndBetaProgram).toHaveBeenCalledWith(7)
-    expect(await screen.findByText(/Ended /)).toBeInTheDocument()
+    expect(await screen.findByText('revoked')).toBeInTheDocument()
+    expect(await screen.findByText(/removed/)).toBeInTheDocument()
+    expect(screen.getAllByText(/Ended /).length).toBeGreaterThan(0)
     expect(
       screen.queryByRole('button', { name: 'End program' })
     ).not.toBeInTheDocument()
