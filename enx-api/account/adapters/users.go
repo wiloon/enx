@@ -1,0 +1,181 @@
+package adapters
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"enx-api/account"
+	"enx-api/utils/logger"
+	"enx-api/utils/sqlitex"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// NewUserHook runs once per provisioned user, inside the transaction that
+// creates the users row -- e.g. to grant the sign-up trial (ADR-048
+// Decision 3), which is once per email (ADR-062). main wires it, so this
+// package does not import billing.
+//
+// NewUser writes through tx only: a second connection would wait on the
+// outer transaction's write lock until busy_timeout. Users runs it in a
+// savepoint, so a returned error leaves none of its writes behind; the error
+// is logged and the user is still committed. afterCommit, when non-nil, is
+// called only if NewUser returned no error and the outer transaction
+// committed (ADR-078 Decision 9).
+type NewUserHook interface {
+	NewUser(ctx context.Context, tx *gorm.DB, userID, email string) (afterCommit func(), err error)
+}
+
+// Users is the users table as account.UserByID, account.UsersByEmail and
+// account.SignInStore. It reads the injected handle only, never sqlitex.DB.
+type Users struct {
+	db   *gorm.DB
+	hook NewUserHook
+}
+
+var (
+	_ account.UserByID     = (*Users)(nil)
+	_ account.UsersByEmail = (*Users)(nil)
+	_ account.SignInStore  = (*Users)(nil)
+)
+
+// NewUsers returns Users over db. hook, when not nil, runs for every user the
+// sign-in creates.
+func NewUsers(db *gorm.DB, hook NewUserHook) *Users {
+	return &Users{db: db, hook: hook}
+}
+
+// toUser is the one mapping from a users row to an account.User.
+func toUser(r sqlitex.User) account.User {
+	return account.User{
+		ID:            r.Id,
+		AuthSubject:   r.AuthSubject,
+		Email:         r.Email,
+		Status:        account.Status(r.Status),
+		Name:          r.Name,
+		AvatarURL:     r.AvatarUrl,
+		CreatedAt:     r.CreatedAt,
+		LastLoginTime: r.LastLoginTime,
+	}
+}
+
+func (u *Users) first(ctx context.Context, column, value string) (account.User, bool, error) {
+	var row sqlitex.User
+	err := u.db.WithContext(ctx).Where(column+" = ?", value).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return account.User{}, false, nil
+	}
+	if err != nil {
+		return account.User{}, false, err
+	}
+	return toUser(row), true, nil
+}
+
+// Get finds a user by local ID.
+func (u *Users) Get(ctx context.Context, id string) (account.User, bool, error) {
+	return u.first(ctx, "id", id)
+}
+
+// GetBySubject finds a user by external auth subject.
+func (u *Users) GetBySubject(ctx context.Context, authSubject string) (account.User, bool, error) {
+	return u.first(ctx, "auth_subject", authSubject)
+}
+
+// GetByEmail returns every user with exactly this email, oldest first.
+func (u *Users) GetByEmail(ctx context.Context, email string) ([]account.User, error) {
+	var rows []sqlitex.User
+	if err := u.db.WithContext(ctx).Where("email = ?", email).Order("created_at, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	users := make([]account.User, len(rows))
+	for i, r := range rows {
+		users[i] = toUser(r)
+	}
+	return users, nil
+}
+
+// Create stores a new user together with the hook's writes, so a concurrent
+// request never sees the user without them. A request that lost the race for
+// the same auth subject gets the winner back with created false.
+func (u *Users) Create(ctx context.Context, user account.User) (account.User, bool, error) {
+	row := sqlitex.User{
+		Id:            user.ID,
+		AuthSubject:   user.AuthSubject,
+		Name:          user.Name,
+		Email:         user.Email,
+		Status:        string(user.Status),
+		AvatarUrl:     user.AvatarURL,
+		CreatedAt:     user.CreatedAt,
+		UpdatedAt:     user.CreatedAt,
+		LastLoginTime: user.LastLoginTime,
+	}
+	var lost bool
+	var afterCommit func()
+	err := u.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// A concurrent first request may have provisioned the same subject
+		// since the caller's read. Only a clash on auth_subject is skipped;
+		// any other constraint failure still surfaces.
+		created := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "auth_subject"}},
+			DoNothing: true,
+		}).Create(&row)
+		if created.Error != nil {
+			return created.Error
+		}
+		if created.RowsAffected == 0 {
+			lost = true
+			return nil
+		}
+		if u.hook == nil {
+			return nil
+		}
+		// The account exists either way; a failed hook is rolled back to
+		// its savepoint and logged, never turned into a failed sign-in.
+		if err := tx.Transaction(func(sp *gorm.DB) error {
+			var err error
+			afterCommit, err = u.hook.NewUser(ctx, sp, user.ID, user.Email)
+			return err
+		}); err != nil {
+			afterCommit = nil
+			logger.Errorf("new-user hook failed for user %s: %v", user.ID, err)
+		}
+		return nil
+	})
+	if err != nil {
+		return account.User{}, false, err
+	}
+	if lost {
+		var winner sqlitex.User
+		if err := u.db.WithContext(ctx).Where("auth_subject = ?", user.AuthSubject).First(&winner).Error; err != nil {
+			return account.User{}, false, fmt.Errorf("re-read auth subject %s after a lost insert: %w", user.AuthSubject, err)
+		}
+		return toUser(winner), false, nil
+	}
+	logger.Infof("provisioned user auth_subject=%s id=%s name=%s", user.AuthSubject, user.ID, user.Name)
+	if afterCommit != nil {
+		afterCommit()
+	}
+	return toUser(row), true, nil
+}
+
+// UpdateProfile writes the profile fields. The statement's values stay out of
+// the SQL log: they are personal data.
+func (u *Users) UpdateProfile(ctx context.Context, userID, email, name, avatarURL string, at time.Time) error {
+	return sqlitex.WithoutLoggedValues(u.db).WithContext(ctx).Model(&sqlitex.User{}).Where("id = ?", userID).Updates(map[string]interface{}{
+		"email":      email,
+		"name":       name,
+		"avatar_url": avatarURL,
+		"updated_at": at,
+	}).Error
+}
+
+// UpdateLastLogin writes the last login time.
+func (u *Users) UpdateLastLogin(ctx context.Context, userID string, at time.Time) error {
+	return u.db.WithContext(ctx).Model(&sqlitex.User{}).Where("id = ?", userID).Updates(map[string]interface{}{
+		"last_login_time": at,
+		"updated_at":      at,
+	}).Error
+}

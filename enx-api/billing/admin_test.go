@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"enx-api/billing/credit"
-	"enx-api/enx"
 	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
 
@@ -45,9 +44,9 @@ const (
 	deductPath = "/api/admin/credits/deduct"
 )
 
-func seedGrantee(t *testing.T, db *gorm.DB, id, email string) *enx.User {
+func seedGrantee(t *testing.T, db *gorm.DB, id, email string) *sqlitex.User {
 	t.Helper()
-	u := &enx.User{Id: id, AuthSubject: "user_" + id, Name: id, Email: email, Status: "active"}
+	u := &sqlitex.User{Id: id, AuthSubject: "user_" + id, Name: id, Email: email, Status: "active"}
 	if err := db.Create(u).Error; err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
@@ -246,7 +245,7 @@ func TestAdminCredits_AmbiguousEmailIsRefusedWithCandidates(t *testing.T) {
 	ledger := credit.NewLedger(db)
 	stale := seedGrantee(t, db, "admin-dup-stale", "shared@example.com")
 	login := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
-	if err := db.Model(&enx.User{}).Where("id = ?", stale.Id).Updates(map[string]any{"status": "disabled", "last_login_time": login}).Error; err != nil {
+	if err := db.Model(&sqlitex.User{}).Where("id = ?", stale.Id).Updates(map[string]any{"status": "disabled", "last_login_time": login}).Error; err != nil {
 		t.Fatal(err)
 	}
 	current := seedGrantee(t, db, "admin-dup-current", "shared@example.com")

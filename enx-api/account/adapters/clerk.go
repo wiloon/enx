@@ -1,5 +1,5 @@
-// Package adapters binds the account domain to the Clerk Backend API and
-// Stripe.
+// Package adapters binds the account domain to the Clerk Backend API, Stripe
+// and the users table (Users: lookups and the sign-in store).
 package adapters
 
 import (
