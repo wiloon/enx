@@ -9,6 +9,9 @@ import (
 	"enx-api/aitranslate"
 	"enx-api/aitranslate/worddef"
 	"enx-api/aitranslate/wordeng"
+	"enx-api/beta"
+	betaadapters "enx-api/beta/adapters"
+	betahttpapi "enx-api/beta/httpapi"
 	"enx-api/billing"
 	billingapp "enx-api/billing/app"
 	"enx-api/billing/checkout"
@@ -361,6 +364,11 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// invite in the first hours after sign-up.
 	apiGroup.GET("/referral/me", referralHandler.Me)
 	apiGroup.POST("/referral/claim", referralHandler.Claim)
+
+	// Closed-beta invite links (ADR-102): status and claim of a link. The
+	// join credits are the configured Pro monthly amount.
+	betaService := beta.NewService(betaadapters.NewStore(db, emailHMAC), cfg.Stripe.Credits.Subscription("pro"), time.Now)
+	betahttpapi.NewHandler(betaService).Register(apiGroup)
 
 	// Reader (ADR-022): enx-ui's pasted-text documents. 20,000-char limit and
 	// 50-document-per-user cap are enforced on creation; versioned saves
