@@ -30,6 +30,12 @@ type User struct {
 	AuthSubject string
 	Email       string
 	Status      Status
+	// Name, AvatarURL, CreatedAt and LastLoginTime are the profile and
+	// timestamps the sign-in path, GET /api/me and the admin tools show.
+	Name          string
+	AvatarURL     string
+	CreatedAt     time.Time
+	LastLoginTime time.Time
 }
 
 var (
@@ -51,7 +57,7 @@ var (
 
 // Users is the users table and everything stored under a user id.
 type Users interface {
-	Get(ctx context.Context, userID string) (User, bool, error)
+	UserByID
 	SetStatus(ctx context.Context, userID string, status Status) error
 	// DeleteData deletes, in one transaction, the user's row and every row
 	// stored under their id, except the ledger: credit_transactions,
