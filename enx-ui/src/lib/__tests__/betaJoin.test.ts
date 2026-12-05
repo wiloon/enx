@@ -1,4 +1,8 @@
-import { betaJoinReturnPath, noticeOfFailure, noticeOfPreview } from '../betaJoin'
+import {
+  betaJoinReturnPath,
+  noticeOfFailure,
+  noticeOfPreview,
+} from '../betaJoin'
 
 describe('noticeOfPreview', () => {
   it('lets a claimable invite through', () => {
@@ -60,9 +64,9 @@ describe('noticeOfFailure', () => {
   })
 
   it('reports a missing email address', () => {
-    expect(
-      noticeOfFailure({ status: 403, code: 'email_required' }, none)
-    ).toBe('email_required')
+    expect(noticeOfFailure({ status: 403, code: 'email_required' }, none)).toBe(
+      'email_required'
+    )
   })
 
   it.each(['user_not_found', undefined])(

@@ -263,9 +263,7 @@ function BetaMemberships({
       </CardHeader>
       <CardContent>
         {memberships.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No beta memberships.
-          </p>
+          <p className="text-sm text-muted-foreground">No beta memberships.</p>
         ) : (
           <div className="overflow-x-auto">
             <table

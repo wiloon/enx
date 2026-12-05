@@ -28,7 +28,9 @@ const TRANSIENT: ReadonlySet<BetaNotice> = new Set([
 type Preview = { notice: 'claimable' | BetaNotice; programName?: string }
 
 function failureNotice(resp: ApiResponse<unknown>): BetaNotice {
-  return noticeOfFailure(resp, { accountDisabled: apiService.isAccountDisabled() })
+  return noticeOfFailure(resp, {
+    accountDisabled: apiService.isAccountDisabled(),
+  })
 }
 
 // The closed-beta claim page body (ADR-102 Decision 6). Nothing about the
@@ -105,9 +107,7 @@ export default function BetaJoin({ token }: { token: string }) {
   } else {
     const preview_ = preview.data ?? { notice: 'retry' as const }
     const notice: 'claimable' | BetaNotice =
-      postNotice && !TRANSIENT.has(postNotice)
-        ? postNotice
-        : preview_.notice
+      postNotice && !TRANSIENT.has(postNotice) ? postNotice : preview_.notice
     if (notice === 'claimable' || (postNotice && TRANSIENT.has(postNotice))) {
       // Still joinable: a transient POST failure keeps the button.
       body = (
@@ -139,9 +139,7 @@ export default function BetaJoin({ token }: { token: string }) {
       body = (
         <div className="space-y-3 text-sm">
           <p role="alert">{t(`notice.${notice}`)}</p>
-          {notice === 'already_member' && (
-            <AccountLink label={t('account')} />
-          )}
+          {notice === 'already_member' && <AccountLink label={t('account')} />}
           {TRANSIENT.has(notice) && (
             <Button
               variant="outline"
@@ -177,6 +175,7 @@ export default function BetaJoin({ token }: { token: string }) {
 // document with the right <html lang>.
 function AccountLink({ label }: { label: string }) {
   return (
+    // eslint-disable-next-line @next/next/no-html-link-for-pages
     <a href="/account" className={linkClass}>
       {label}
     </a>

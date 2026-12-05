@@ -53,7 +53,9 @@ function newClient() {
 // Stands for the account pages that share the ['me'] query.
 function MeProbe() {
   const { me } = useMe()
-  return <p data-testid="me">{me ? me.betaPrograms.join(',') || 'none' : '-'}</p>
+  return (
+    <p data-testid="me">{me ? me.betaPrograms.join(',') || 'none' : '-'}</p>
+  )
 }
 
 const claimable = {
@@ -90,10 +92,9 @@ describe('signed out', () => {
       'href',
       `/sign-in?redirect_url=${back}`
     )
-    expect(screen.getByRole('link', { name: 'Create account' })).toHaveAttribute(
-      'href',
-      `/sign-up?redirect_url=${back}`
-    )
+    expect(
+      screen.getByRole('link', { name: 'Create account' })
+    ).toHaveAttribute('href', `/sign-up?redirect_url=${back}`)
     expect(api.getBetaInvite).not.toHaveBeenCalled()
     expect(screen.queryByText('Spring beta')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
@@ -106,18 +107,21 @@ describe('claimable invite', () => {
   it.each([
     ['en', en.BetaJoin, '/beta'],
     ['zh', zh.BetaJoin, hrefInUiLanguage('/beta', 'zh')],
-  ] as const)('shows the program, reward and info link in %s', async (language, copy, info) => {
-    renderJoin(language)
+  ] as const)(
+    'shows the program, reward and info link in %s',
+    async (language, copy, info) => {
+      renderJoin(language)
 
-    expect(await screen.findByText('Spring beta')).toBeInTheDocument()
-    expect(screen.getByText(copy.reward)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: copy.info })).toHaveAttribute(
-      'href',
-      info
-    )
-    expect(screen.getByRole('button', { name: copy.join })).toBeEnabled()
-    expect(api.getBetaInvite).toHaveBeenCalledWith('abc')
-  })
+      expect(await screen.findByText('Spring beta')).toBeInTheDocument()
+      expect(screen.getByText(copy.reward)).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: copy.info })).toHaveAttribute(
+        'href',
+        info
+      )
+      expect(screen.getByRole('button', { name: copy.join })).toBeEnabled()
+      expect(api.getBetaInvite).toHaveBeenCalledWith('abc')
+    }
+  )
 
   it('disables Join while pending, then shows the credits, links to /account and reloads ["me"]', async () => {
     let finish!: (v: unknown) => void
@@ -129,8 +133,12 @@ describe('claimable invite', () => {
       await screen.findByText('none', { selector: '[data-testid=me]' })
     ).toBeInTheDocument()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Join the beta' }))
-    expect(await screen.findByRole('button', { name: 'Joining…' })).toBeDisabled()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Join the beta' })
+    )
+    expect(
+      await screen.findByRole('button', { name: 'Joining…' })
+    ).toBeDisabled()
     expect(api.claimBetaInvite).toHaveBeenCalledTimes(1)
     expect(api.claimBetaInvite).toHaveBeenCalledWith('abc')
 
@@ -152,8 +160,9 @@ describe('claimable invite', () => {
       screen.getByRole('link', { name: 'Go to your account' })
     ).toHaveAttribute('href', '/account')
     expect(screen.queryByRole('button', { name: /join/i })).toBeNull()
-    expect(await screen.findByText('Spring beta', { selector: '[data-testid=me]' }))
-      .toBeInTheDocument()
+    expect(
+      await screen.findByText('Spring beta', { selector: '[data-testid=me]' })
+    ).toBeInTheDocument()
   })
 })
 
@@ -168,26 +177,36 @@ describe('refusals', () => {
     'already_member',
     'already_claimed',
     'unavailable',
-  ] as const)('shows the localised GET state %s without a Join button', async (state) => {
-    api.getBetaInvite.mockResolvedValue({ success: true, data: { state } })
-    renderJoin()
+  ] as const)(
+    'shows the localised GET state %s without a Join button',
+    async (state) => {
+      api.getBetaInvite.mockResolvedValue({ success: true, data: { state } })
+      renderJoin()
 
-    expect(await screen.findByText(en.BetaJoin.notice[state])).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
-  })
+      expect(
+        await screen.findByText(en.BetaJoin.notice[state])
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
+    }
+  )
 
   it.each([
     ['account_disabled', { status: 403, code: 'account_disabled' }],
     ['email_required', { status: 403, code: 'email_required' }],
     ['sign_in_again', { status: 401, code: 'user_not_found' }],
     ['deletion_in_progress', { status: 503, code: 'deletion_in_progress' }],
-  ] as const)('shows the %s guidance for a failed GET without a Join button', async (key, resp) => {
-    api.getBetaInvite.mockResolvedValue({ success: false, ...resp })
-    renderJoin()
+  ] as const)(
+    'shows the %s guidance for a failed GET without a Join button',
+    async (key, resp) => {
+      api.getBetaInvite.mockResolvedValue({ success: false, ...resp })
+      renderJoin()
 
-    expect(await screen.findByText(en.BetaJoin.notice[key])).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
-  })
+      expect(
+        await screen.findByText(en.BetaJoin.notice[key])
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
+    }
+  )
 
   it('shows the Chinese reason for a GET refusal', async () => {
     api.getBetaInvite.mockResolvedValue({
@@ -196,7 +215,9 @@ describe('refusals', () => {
     })
     renderJoin('zh')
 
-    expect(await screen.findByText(zh.BetaJoin.notice.expired)).toBeInTheDocument()
+    expect(
+      await screen.findByText(zh.BetaJoin.notice.expired)
+    ).toBeInTheDocument()
   })
 
   it('replaces the claimable view with the refusal a POST returns', async () => {
@@ -208,7 +229,9 @@ describe('refusals', () => {
     })
     renderJoin()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Join the beta' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Join the beta' })
+    )
 
     expect(
       await screen.findByText('This invite link has no places left.')
@@ -225,7 +248,9 @@ describe('refusals', () => {
     })
     renderJoin()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Join the beta' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Join the beta' })
+    )
 
     expect(
       await screen.findByText('Beta sign-up is not available right now.')
@@ -235,7 +260,11 @@ describe('refusals', () => {
   it('links to /account for already_member', async () => {
     api.getBetaInvite.mockResolvedValue({
       success: true,
-      data: { state: 'already_member', programName: 'Spring beta', credits: 500 },
+      data: {
+        state: 'already_member',
+        programName: 'Spring beta',
+        credits: 500,
+      },
     })
     renderJoin()
 
@@ -256,9 +285,13 @@ describe('refusals', () => {
     })
     renderJoin()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Join the beta' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Join the beta' })
+    )
 
-    expect(await screen.findByText(en.BetaJoin.notice.wrong_email)).toBeInTheDocument()
+    expect(
+      await screen.findByText(en.BetaJoin.notice.wrong_email)
+    ).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent('secret@example.com')
   })
 })
@@ -282,7 +315,9 @@ describe('failures', () => {
     api.getBetaInvite.mockResolvedValueOnce({ success: false, status: 502 })
     renderJoin()
 
-    expect(await screen.findByText(en.BetaJoin.notice.retry)).toBeInTheDocument()
+    expect(
+      await screen.findByText(en.BetaJoin.notice.retry)
+    ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
     expect(api.getBetaInvite).toHaveBeenCalledTimes(1)
 
@@ -304,9 +339,13 @@ describe('failures', () => {
       })
     renderJoin()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Join the beta' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Join the beta' })
+    )
 
-    expect(await screen.findByText(en.BetaJoin.notice.retry)).toBeInTheDocument()
+    expect(
+      await screen.findByText(en.BetaJoin.notice.retry)
+    ).toBeInTheDocument()
     const join = screen.getByRole('button', { name: 'Join the beta' })
     expect(join).toBeEnabled()
     expect(api.claimBetaInvite).toHaveBeenCalledTimes(1)
@@ -327,7 +366,9 @@ describe('failures', () => {
     })
     renderJoin()
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Join the beta' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Join the beta' })
+    )
 
     expect(
       await screen.findByText(en.BetaJoin.notice.deletion_in_progress)
@@ -342,7 +383,11 @@ describe('failures', () => {
     })
     renderJoin()
 
-    expect(await screen.findByText(en.BetaJoin.notice.retry)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(
+      await screen.findByText(en.BetaJoin.notice.retry)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Try again' })
+    ).toBeInTheDocument()
   })
 })
