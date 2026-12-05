@@ -9,6 +9,7 @@ import RefundPolicyZhPage from '../refund/RefundZh'
 import DataSourcesZhPage from '../data-sources/DataSourcesZh'
 import SiteFooter from '@/components/site/SiteFooter'
 import { renderWithIntl } from '@/test-utils/intl'
+import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { AI_PROVIDER, LEGAL, SUBPROCESSORS } from '@/lib/legal'
 import { SITE } from '@/lib/site'
 
@@ -542,6 +543,81 @@ describe('site footer', () => {
       '/zh/pricing'
     )
   })
+})
+
+// ADR-106 Decision 4: with a Chinese default the Chinese pages are unprefixed
+// and every link to an English page goes under /en.
+describe('with a Chinese-default deployment', () => {
+  beforeEach(() => setRuntimeEnv({ UI_DEFAULT_LANGUAGE: 'zh' }))
+  afterEach(() => setRuntimeEnv({}))
+
+  it('links the Chinese footer to unprefixed pages and the English terms under /en', () => {
+    renderWithIntl(<SiteFooter />, 'zh')
+
+    expect(screen.getByRole('link', { name: '隐私政策' })).toHaveAttribute(
+      'href',
+      '/privacy'
+    )
+    expect(screen.getByRole('link', { name: '数据来源' })).toHaveAttribute(
+      'href',
+      '/data-sources'
+    )
+    expect(screen.getByRole('link', { name: '价格' })).toHaveAttribute(
+      'href',
+      '/pricing'
+    )
+    expect(screen.getByRole('link', { name: 'English terms' })).toHaveAttribute(
+      'href',
+      '/en/terms'
+    )
+  })
+
+  it('links the English footer under /en and the Chinese terms unprefixed', () => {
+    renderWithIntl(<SiteFooter />)
+
+    expect(
+      screen.getByRole('link', { name: 'Privacy Policy' })
+    ).toHaveAttribute('href', '/en/privacy')
+    expect(screen.getByRole('link', { name: '中文条款' })).toHaveAttribute(
+      'href',
+      '/terms'
+    )
+  })
+
+  it.each([
+    ['privacy', PrivacyPolicyPage, PrivacyPolicyZhPage],
+    ['terms', TermsPage, TermsZhPage],
+    ['refund', RefundPolicyPage, RefundPolicyZhPage],
+    ['data-sources', DataSourcesPage, DataSourcesZhPage],
+  ])(
+    '%s links straight to the other language and keeps its own links in language',
+    (name, En, Zh) => {
+      const en = render(<En />)
+      expect(screen.getByRole('link', { name: /Chinese/ })).toHaveAttribute(
+        'href',
+        `/${name}`
+      )
+      const enHrefs = Array.from(en.container.querySelectorAll('main a'))
+        .map((a) => a.getAttribute('href') ?? '')
+        .filter((href) => href.startsWith('/'))
+      expect(enHrefs.filter((href) => !href.startsWith('/en/'))).toEqual([
+        `/${name}`,
+      ])
+      en.unmount()
+
+      const zh = render(<Zh />)
+      expect(screen.getByRole('link', { name: /英文/ })).toHaveAttribute(
+        'href',
+        `/en/${name}`
+      )
+      const zhHrefs = Array.from(zh.container.querySelectorAll('main a'))
+        .map((a) => a.getAttribute('href') ?? '')
+        .filter((href) => href.startsWith('/'))
+      expect(zhHrefs.filter((href) => href.startsWith('/en/'))).toEqual([
+        `/en/${name}`,
+      ])
+    }
+  )
 })
 
 describe('launch blockers', () => {

@@ -17,6 +17,7 @@ export async function generateMetadata({
     alternates: localisedAlternates(
       '/refund',
       locale,
+      serverUiLanguageConfig().defaultLanguage,
       serverUiLanguageConfig().offered
     ),
   }

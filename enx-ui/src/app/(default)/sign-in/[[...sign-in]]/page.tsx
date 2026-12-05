@@ -1,4 +1,5 @@
 import { getAuthAdapter } from '@/auth'
+import AuthPageFrame from '@/components/site/AuthPageFrame'
 
 // ADR-020: when the sign-in is started from the ENX extension
 // (`/sign-in?src=extension`), send the user to /extension/connected
@@ -16,8 +17,8 @@ export default async function SignInPage({
   const { SignInBody } = getAuthAdapter()
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-8">
+    <AuthPageFrame>
       <SignInBody forceRedirectUrl={forceRedirectUrl} />
-    </div>
+    </AuthPageFrame>
   )
 }

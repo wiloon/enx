@@ -104,6 +104,47 @@ describe('with UI_LANGUAGES=en', () => {
   })
 })
 
+describe('UI_DEFAULT_LANGUAGE', () => {
+  const original = process.env.UI_DEFAULT_LANGUAGE
+  afterEach(() => {
+    if (original === undefined) delete process.env.UI_DEFAULT_LANGUAGE
+    else process.env.UI_DEFAULT_LANGUAGE = original
+  })
+
+  it('with zh lists Chinese unprefixed and English under /en, reciprocally', () => {
+    process.env.UI_DEFAULT_LANGUAGE = 'zh'
+    const entries = sitemap()
+    for (const [path, en, zh] of [
+      ['/', '/en', '/'],
+      ['/pricing', '/en/pricing', '/pricing'],
+      ['/terms', '/en/terms', '/terms'],
+    ]) {
+      const languages = {
+        en: `https://enx.wiloon.lab${en}`,
+        zh: `https://enx.wiloon.lab${zh}`,
+      }
+      for (const url of Object.values(languages)) {
+        expect(entries.filter((entry) => entry.url === url)).toEqual([
+          expect.objectContaining({ url, alternates: { languages } }),
+        ])
+      }
+      expect(path).toBeDefined()
+    }
+    expect(entries.map((entry) => entry.url)).not.toContain(
+      'https://enx.wiloon.lab/zh/pricing'
+    )
+  })
+
+  it('with an invalid value lists the English-default URLs', () => {
+    process.env.UI_DEFAULT_LANGUAGE = 'zh-CN'
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    const urls = sitemap().map((entry) => entry.url)
+    expect(urls).toContain('https://enx.wiloon.lab/pricing')
+    expect(urls).toContain('https://enx.wiloon.lab/zh/pricing')
+    warn.mockRestore()
+  })
+})
+
 describe('with a trailing slash in SITE_URL', () => {
   const original = process.env.SITE_URL
   beforeEach(() => {

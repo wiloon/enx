@@ -27,6 +27,7 @@ const me = (overrides: Partial<MeData> = {}): MeData => ({
   isAdmin: false,
   avatarUrl: AVATAR,
   createdAt: '2026-03-04T10:00:00Z',
+  betaPrograms: [],
   ...overrides,
 })
 

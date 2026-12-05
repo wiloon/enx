@@ -159,6 +159,7 @@ task ci:api           # enx-api-ci.yml: vet, test, golangci-lint
 task ci:ui            # enx-ui-ci.yml: install, typecheck, lint, test, plus a local build
 task ci:chrome        # enx-chrome-ci.yml: install, lint, test, build:prod
 task ci:copied-files  # copied-files.yml
+task ci:duplicates    # duplicates.yml: no new duplicated code against BASE
 
 # Only the tasks the branch needs: commit, fetch, then select by path filter
 git fetch origin main
@@ -257,8 +258,8 @@ task test
 task ci
 ```
 
-This runs `ci:scripts`, `ci:api`, `ci:ui`, `ci:chrome` and `ci:copied-files` in
-turn and stops at the first failure (see section 9). To run only what a branch's
+This runs `ci:scripts`, `ci:api`, `ci:ui`, `ci:chrome`, `ci:copied-files` and
+`ci:duplicates` in turn and stops at the first failure (see section 9). To run only what a branch's
 committed changes need: `git fetch origin main`, then `task ci:changed`.
 
 ### Fresh Start

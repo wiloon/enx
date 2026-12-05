@@ -17,6 +17,7 @@ export async function generateMetadata({
     alternates: localisedAlternates(
       '/terms',
       locale,
+      serverUiLanguageConfig().defaultLanguage,
       serverUiLanguageConfig().offered
     ),
   }

@@ -92,6 +92,7 @@ import { createClient, fakeSession, selectWorkerAuth } from '@/test/fakeWorkerAu
 import type { AuthClient } from '@/lib/auth'
 import { TOGGLE_LEARNING_MODE_COMMAND } from '@/lib/learningModeCommand'
 import { sanitizePageUrl } from '@/lib/pageReport'
+import { ACCOUNT_CHANGED_MESSAGE } from '@/lib/panelAccountFence'
 import {
   makeApiRequest,
   NETWORK_ERROR_MESSAGE,
@@ -753,6 +754,123 @@ describe('background makeApiRequest / Clerk session token', () => {
         expect(global.fetch).toHaveBeenCalledTimes(1)
       }
     )
+
+    // The body read is a second await after the first fence: an account
+    // switch that lands while the body is read still discards the reply.
+    it.each([
+      ['401 text', 401],
+      ['successful JSON', 200],
+    ])(
+      'discards a reply whose %s read straddles an account switch',
+      async (_name, status) => {
+        await makeApiRequest('/api/me')
+        ;(global.fetch as jest.Mock).mockClear()
+        let readBody: (value: unknown) => void = () => {}
+        const body = new Promise<unknown>(resolve => {
+          readBody = resolve
+        })
+        let reading: () => void = () => {}
+        const startedReading = new Promise<void>(resolve => {
+          reading = resolve
+        })
+        const response = {
+          ...jsonResponse(status, { ok: true }),
+          json: () => {
+            reading()
+            return body
+          },
+          text: () => {
+            reading()
+            return body as Promise<string>
+          },
+        }
+        ;(global.fetch as jest.Mock).mockResolvedValueOnce(response)
+        const pending = makeApiRequest('/api/me/review-words')
+        await startedReading
+        clerkUserId = 'user-b'
+        const check = changeSessionCookie()
+        await jest.advanceTimersByTimeAsync(1000)
+        await check
+        readBody(status === 401 ? 'token expired' : { ok: true })
+
+        const result = await pending
+        expect(result).toEqual({ success: false, error: ACCOUNT_CHANGED_MESSAGE })
+        // No forced replay on the 401 path.
+        expect(global.fetch).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    // The forced replay's 401 body read is a separate await from the first
+    // 401's: a switch landing there must not surface as sessionUnverified.
+    it('discards a forced replay whose 401 text read straddles an account switch', async () => {
+      await makeApiRequest('/api/me')
+      ;(global.fetch as jest.Mock).mockClear()
+      let readBody: (value: string) => void = () => {}
+      const body = new Promise<string>(resolve => {
+        readBody = resolve
+      })
+      let reading: () => void = () => {}
+      const startedReading = new Promise<void>(resolve => {
+        reading = resolve
+      })
+      const replay = {
+        ...jsonResponse(401, { error: 'still bad' }),
+        text: () => {
+          reading()
+          return body
+        },
+      }
+      ;(global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse(401, { error: 'token expired' }))
+        .mockResolvedValueOnce(replay)
+      const pending = makeApiRequest('/api/me/review-words')
+      await startedReading
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+      clerkUserId = 'user-b'
+      const check = changeSessionCookie()
+      await jest.advanceTimersByTimeAsync(1000)
+      await check
+      readBody('invalid token')
+
+      const result = await pending
+      expect(result).toEqual({ success: false, error: ACCOUNT_CHANGED_MESSAGE })
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+    })
+
+    describe('UTC offset header', () => {
+      let offsetSpy: jest.SpyInstance
+      beforeEach(() => {
+        // UTC+8 reports -480; the server expects +480.
+        offsetSpy = jest
+          .spyOn(Date.prototype, 'getTimezoneOffset')
+          .mockReturnValue(-480)
+      })
+      afterEach(() => offsetSpy.mockRestore())
+
+      it('sends the caller UTC offset in the server sign convention', async () => {
+        await makeApiRequest('/api/me', { headers: { 'X-Custom': 'yes' } })
+        const init = (global.fetch as jest.Mock).mock.calls.at(-1)[1]
+        expect(init.headers['X-Enx-Tz-Offset']).toBe('480')
+        expect(init.headers['X-Custom']).toBe('yes')
+        expect(init.headers['Authorization']).toMatch(/^Bearer /)
+      })
+
+      it('lets a caller-supplied header override it', async () => {
+        await makeApiRequest('/api/me', {
+          headers: { 'X-Enx-Tz-Offset': '-300' },
+        })
+        const init = (global.fetch as jest.Mock).mock.calls.at(-1)[1]
+        expect(init.headers['X-Enx-Tz-Offset']).toBe('-300')
+      })
+    })
+
+    it('refreshes the worker heartbeat at entry', async () => {
+      ;(chrome.storage.session.set as jest.Mock).mockClear()
+      await makeApiRequest('/api/me')
+      expect(chrome.storage.session.set).toHaveBeenCalledWith(
+        expect.objectContaining({ 'enxSwLastAliveAt': expect.any(Number) })
+      )
+    })
 
     it('lets a sign-in after a session loss turn an old request into an ordinary failure', async () => {
       await makeApiRequest('/api/me')

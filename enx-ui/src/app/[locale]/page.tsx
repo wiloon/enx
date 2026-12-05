@@ -33,6 +33,7 @@ export async function generateMetadata({
     alternates: localisedAlternates(
       '/',
       locale,
+      serverUiLanguageConfig().defaultLanguage,
       serverUiLanguageConfig().offered
     ),
   }

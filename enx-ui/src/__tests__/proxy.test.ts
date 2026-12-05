@@ -21,6 +21,8 @@ describe('proxy', () => {
   beforeEach(() => {
     handle.mockReset()
     process.env = { ...savedEnv }
+    delete process.env.UI_DEFAULT_LANGUAGE
+    delete process.env.UI_LANGUAGES
   })
 
   afterAll(() => {
@@ -164,6 +166,16 @@ describe('proxy', () => {
       )
     })
 
+    it('strips a pathname header supplied by the client', async () => {
+      const { res } = await run('/privacy', { [PATHNAME_HEADER]: '/sign-in' })
+
+      const overridden = res.headers.get('x-middleware-override-headers') ?? ''
+      expect(overridden.split(',')).not.toContain(PATHNAME_HEADER)
+      expect(
+        res.headers.get(`x-middleware-request-${PATHNAME_HEADER}`)
+      ).toBeNull()
+    })
+
     it('sets no cookie when /zh/privacy is opened', async () => {
       const { res } = await run('/zh/privacy')
 
@@ -220,6 +232,76 @@ describe('proxy', () => {
         expect(res.headers.get('location')).toBeNull()
       }
     )
+
+    describe('with UI_DEFAULT_LANGUAGE=zh', () => {
+      beforeEach(() => {
+        process.env.UI_DEFAULT_LANGUAGE = 'zh'
+      })
+
+      it('serves unprefixed URLs as the Chinese pages', async () => {
+        const home = await run('/')
+        expect(home.res.status).toBe(200)
+        expect(home.res.headers.get('x-middleware-rewrite')).toBe(
+          'https://enx.example/zh'
+        )
+        const pricing = await run('/pricing')
+        expect(pricing.res.headers.get('x-middleware-rewrite')).toBe(
+          'https://enx.example/zh/pricing'
+        )
+      })
+
+      it('serves /en/pricing as the English page with no redirect', async () => {
+        const { res } = await run('/en/pricing')
+
+        expect(res.status).toBe(200)
+        expect(res.headers.get('location')).toBeNull()
+        const rewrite = res.headers.get('x-middleware-rewrite')
+        if (rewrite) expect(new URL(rewrite).pathname).toBe('/en/pricing')
+      })
+
+      it('redirects /zh to / and /zh/pricing to /pricing, keeping the query', async () => {
+        const home = await run('/zh')
+        expect([307, 308]).toContain(home.res.status)
+        expect(new URL(home.res.headers.get('location')!).pathname).toBe('/')
+
+        const pricing = await run('/zh/pricing?ref=x')
+        expect([307, 308]).toContain(pricing.res.status)
+        expect(pricing.res.headers.get('location')).toBe(
+          'https://enx.example/pricing?ref=x'
+        )
+      })
+
+      it('ignores the choice cookie and the browser language', async () => {
+        const { res } = await run('/pricing', {
+          cookie: 'catglish_ui_language=en',
+          'accept-language': 'en-US',
+        })
+
+        expect(res.headers.get('location')).toBeNull()
+        expect(res.headers.get('x-middleware-rewrite')).toBe(
+          'https://enx.example/zh/pricing'
+        )
+      })
+    })
+
+    describe('with an invalid UI_DEFAULT_LANGUAGE', () => {
+      it('routes like English and warns about the configuration', async () => {
+        process.env.UI_DEFAULT_LANGUAGE = 'zh-CN'
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+
+        const privacy = await run('/privacy')
+        expect(privacy.res.headers.get('x-middleware-rewrite')).toBe(
+          'https://enx.example/en/privacy'
+        )
+        const zh = await run('/zh/privacy')
+        expect(zh.res.status).toBe(200)
+        expect(zh.res.headers.get('location')).toBeNull()
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('UI_DEFAULT_LANGUAGE')
+        )
+        warn.mockRestore()
+      })
+    })
   })
 
   describe('other pages', () => {
@@ -246,6 +328,9 @@ describe('proxy', () => {
     it.each([
       ['/welcome', '/welcome'],
       ['/welcome?src=install', '/welcome'],
+      ['/sign-in?redirect_url=%2Fapp', '/sign-in'],
+      ['/sign-in/factor-one', '/sign-in/factor-one'],
+      ['/sign-up/verify-email-address', '/sign-up/verify-email-address'],
       ['/app', '/app'],
       ['/zh/help', '/zh/help'],
     ])(
@@ -259,6 +344,12 @@ describe('proxy', () => {
       expect(
         await forwardedPathname('/app', { [PATHNAME_HEADER]: '/welcome' })
       ).toBe('/app')
+    })
+
+    it('replaces a forged auth pathname on an English-only page', async () => {
+      expect(
+        await forwardedPathname('/help', { [PATHNAME_HEADER]: '/sign-in' })
+      ).toBe('/help')
     })
 
     it('hands the request to the adapter with a responder', () => {

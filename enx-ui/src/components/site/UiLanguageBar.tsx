@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { X } from 'lucide-react'
-import { offeredUiLanguages } from '@/lib/runtimeEnv'
+import {
+  currentUiDefaultLanguage,
+  offeredUiLanguages,
+} from '@/lib/runtimeEnv'
 import {
   offersLanguageChoice,
   uiLanguageChoiceCookie,
@@ -58,7 +61,8 @@ export default function UiLanguageBar({
   const pathname = usePathname()
   const router = useRouter()
   const byChoice = renderedLocale !== undefined
-  const page = renderedLocale ?? uiLanguageOfPathname(pathname)
+  const defaultLanguage = currentUiDefaultLanguage()
+  const page = renderedLocale ?? uiLanguageOfPathname(pathname, defaultLanguage)
   const canOffer = offersLanguageChoice(offeredUiLanguages())
   const [offer, setOffer] = useState<UiLanguage | null>(null)
   const shownOnPath = useRef<string | null>(null)
@@ -112,7 +116,9 @@ export default function UiLanguageBar({
   }, [offer, page])
 
   if (offer === null || offer === page) return null
-  const next = byChoice ? null : uiLanguageSwitch(pathname, offer)
+  const next = byChoice
+    ? null
+    : uiLanguageSwitch(pathname, offer, defaultLanguage)
   if (next !== null && next.kind !== 'navigate') return null
 
   const offerClass =

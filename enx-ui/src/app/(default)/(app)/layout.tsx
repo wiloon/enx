@@ -4,6 +4,7 @@ import RedirectToSignIn from '@/auth/RedirectToSignIn'
 import { useAuth } from '@/hooks/useAuth'
 import { useAccountDisabled } from '@/hooks/useAccountDisabled'
 import AppShell from '@/components/app/AppShell'
+import ServerLanguageSync from '@/components/site/ServerLanguageSync'
 import { Button } from '@/components/ui/button'
 import { ACCOUNT_DISABLED_MESSAGE } from '@/lib/account'
 
@@ -37,6 +38,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   if (accountDisabled) {
     return (
       <div className="flex min-h-screen items-center justify-center p-6">
+        <ServerLanguageSync language="en" />
         <div className="max-w-md space-y-4 text-center">
           <p role="alert" className="text-lg font-medium">
             {ACCOUNT_DISABLED_MESSAGE}
@@ -49,5 +51,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     )
   }
 
-  return <AppShell>{children}</AppShell>
+  return (
+    <AppShell>
+      <ServerLanguageSync language="en" />
+      {children}
+    </AppShell>
+  )
 }

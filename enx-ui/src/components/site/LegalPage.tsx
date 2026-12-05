@@ -2,8 +2,11 @@ import Link from 'next/link'
 import SiteHeader from '@/components/site/SiteHeader'
 import SiteFooter from '@/components/site/SiteFooter'
 import { LEGAL } from '@/lib/legal'
-import { offeredUiLanguages } from '@/lib/runtimeEnv'
-import { offersLanguageChoice } from '@/lib/uiLanguage'
+import {
+  currentUiDefaultLanguage,
+  offeredUiLanguages,
+} from '@/lib/runtimeEnv'
+import { hrefInUiLanguage, offersLanguageChoice } from '@/lib/uiLanguage'
 
 // Shared shell for the legal pages, in both languages. The prose is long, so
 // the typography lives here once rather than as the same dozen utility
@@ -12,13 +15,14 @@ import { offersLanguageChoice } from '@/lib/uiLanguage'
 export type Locale = 'en' | 'zh'
 
 /**
- * The Chinese pages live under /zh/... rather than being a toggle on the
- * same URL, so each version has an address that can be linked, bookmarked
- * and cited. Which matters here more than on an ordinary page: "the terms
- * you agreed to" has to be a thing you can point at.
+ * Each language version of a legal page has its own URL rather than being a
+ * toggle on the same URL, so it can be linked, bookmarked and cited. Which
+ * matters here more than on an ordinary page: "the terms you agreed to" has
+ * to be a thing you can point at. The deployment's default language is
+ * unprefixed, the other one is under its prefix (ADR-106 Decision 4).
  */
-export function zhHref(enHref: string): string {
-  return `/zh${enHref}`
+export function legalHref(path: string, locale: Locale): string {
+  return hrefInUiLanguage(path, locale, currentUiDefaultLanguage())
 }
 
 const STRINGS = {
@@ -42,7 +46,7 @@ export function LegalPage({
   title,
   intro,
   locale,
-  /** The English path for this document, e.g. "/privacy". */
+  /** The unprefixed path of this document, e.g. "/privacy". */
   enHref,
   children,
 }: {
@@ -53,7 +57,7 @@ export function LegalPage({
   children: React.ReactNode
 }) {
   const t = STRINGS[locale]
-  const otherHref = locale === 'en' ? zhHref(enHref) : enHref
+  const otherHref = legalHref(enHref, locale === 'en' ? 'zh' : 'en')
 
   return (
     <>

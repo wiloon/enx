@@ -31,6 +31,7 @@ export async function generateMetadata({
     alternates: localisedAlternates(
       '/pricing',
       locale,
+      serverUiLanguageConfig().defaultLanguage,
       serverUiLanguageConfig().offered
     ),
   }

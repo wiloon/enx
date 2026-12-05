@@ -48,6 +48,16 @@ export default function AccountPage() {
               <AccountAvatar me={me} className="size-14 text-base" />
               <div className="min-w-0 space-y-0.5">
                 <p className="truncate font-medium">{me.name}</p>
+                {me.betaPrograms.length > 0 && (
+                  <p>
+                    <span
+                      className="inline-block rounded-full bg-brand/10 px-2 py-0.5 text-xs font-medium text-brand"
+                      title={me.betaPrograms.join(', ')}
+                    >
+                      Beta Tester
+                    </span>
+                  </p>
+                )}
                 <p className="truncate text-sm text-muted-foreground">
                   {me.email}
                 </p>

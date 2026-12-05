@@ -49,6 +49,60 @@ describe.each([
   })
 })
 
+// ADR-106 Decision 4: the deployment default language is the unprefixed one.
+describe('metadata with UI_DEFAULT_LANGUAGE', () => {
+  const original = process.env.UI_DEFAULT_LANGUAGE
+  afterEach(() => {
+    if (original === undefined) delete process.env.UI_DEFAULT_LANGUAGE
+    else process.env.UI_DEFAULT_LANGUAGE = original
+  })
+
+  it.each([
+    ['/privacy', privacy],
+    ['/terms', terms],
+    ['/refund', refund],
+    ['/data-sources', dataSources],
+  ])(
+    '%s is unprefixed in Chinese and under /en in English, with zh',
+    async (path, page) => {
+      process.env.UI_DEFAULT_LANGUAGE = 'zh'
+      const languages = { en: `/en${path}`, zh: path }
+
+      expect((await page.generateMetadata(params('zh'))).alternates).toEqual({
+        canonical: path,
+        languages,
+      })
+      expect((await page.generateMetadata(params('en'))).alternates).toEqual({
+        canonical: `/en${path}`,
+        languages,
+      })
+    }
+  )
+
+  it('names / and /en for the landing page with zh', async () => {
+    process.env.UI_DEFAULT_LANGUAGE = 'zh'
+    const languages = { en: '/en', zh: '/' }
+    expect((await landing.generateMetadata(params('zh'))).alternates).toEqual({
+      canonical: '/',
+      languages,
+    })
+    expect((await landing.generateMetadata(params('en'))).alternates).toEqual({
+      canonical: '/en',
+      languages,
+    })
+  })
+
+  it('uses the English-default URLs for an invalid value', async () => {
+    process.env.UI_DEFAULT_LANGUAGE = 'zh-CN'
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    expect((await privacy.generateMetadata(params('en'))).alternates).toEqual({
+      canonical: '/privacy',
+      languages: { en: '/privacy', zh: '/zh/privacy' },
+    })
+    warn.mockRestore()
+  })
+})
+
 // ADR-105: every public page under [locale] renders per request.
 it('renders every localised public page per request, from the layout', () => {
   expect(layout.dynamic).toBe('force-dynamic')

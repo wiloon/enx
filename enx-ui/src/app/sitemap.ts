@@ -10,7 +10,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const origin = new URL(process.env.SITE_URL || 'https://enx.wiloon.lab')
     .origin
   const absolute = (path: string) => new URL(path, origin).toString()
-  const { offered } = serverUiLanguageConfig()
+  const { offered, defaultLanguage } = serverUiLanguageConfig()
   return [
     ...['/help', ...HELP_GUIDES.map((guide) => guide.href)].map((path) => ({
       url: absolute(path),
@@ -26,7 +26,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
       const languages = Object.fromEntries(
         offered.map((language) => [
           language,
-          absolute(hrefInUiLanguage(path, language)),
+          absolute(hrefInUiLanguage(path, language, defaultLanguage)),
         ])
       )
       return offered.map((language) => ({

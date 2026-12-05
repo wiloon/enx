@@ -17,6 +17,7 @@ export async function generateMetadata({
     alternates: localisedAlternates(
       '/privacy',
       locale,
+      serverUiLanguageConfig().defaultLanguage,
       serverUiLanguageConfig().offered
     ),
   }

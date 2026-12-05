@@ -199,6 +199,9 @@ export interface MeData {
   avatarUrl: string
   // RFC 3339, UTC.
   createdAt: string
+  // Names of the closed-beta programs the user is an active member of
+  // (ADR-102); empty when none.
+  betaPrograms: string[]
 }
 
 // GET /api/admin/words/:word (ADR-021): the raw words-table row, tombstones
@@ -322,6 +325,47 @@ export interface AdminFunnelPage {
   cohorts: AdminFunnelCohort[]
 }
 
+// The admin beta endpoints (ADR-102 Decision 7). Times are Unix milliseconds,
+// null while unset.
+export interface BetaProgram {
+  id: number
+  name: string
+  created_at: number
+  ended_at: number | null
+}
+
+export type BetaLinkState = string
+
+export interface BetaLink {
+  id: number
+  program_id: number
+  token: string
+  state: BetaLinkState
+  max_claims: number
+  claim_count: number
+  allowed_email: string
+  expires_at: number | null
+  revoked_at: number | null
+  created_at: number
+}
+
+export interface BetaMember {
+  id: number
+  program_id: number
+  user_id: string
+  email: string
+  credits_granted: number
+  started_at: number
+  ended_at: number | null
+  end_reason: string
+}
+
+export interface BetaLinkInput {
+  max_claims: number
+  allowed_email?: string
+  expires_at?: number
+}
+
 // GET /api/admin/users/:id
 export interface AdminUserDetail {
   user: AdminUserSummary & {
@@ -332,6 +376,37 @@ export interface AdminUserDetail {
   dailyLookups: { date: string; count: number }[]
   // Last 30 days, most spent first.
   aiSpend: { feature: string; credits: number }[]
+  // Every closed-beta membership (ADR-102), ended ones included. The end
+  // fields are null while the membership is active. Times are RFC 3339.
+  betaMemberships: AdminBetaMembership[]
+}
+
+// GET /api/beta/invites/:token (ADR-102): always HTTP 200 for a decided
+// state. `programName` and `credits` come with a state that names a program.
+export interface BetaInvitePreview {
+  state: string
+  programName?: string
+  credits?: number
+}
+
+// POST /api/beta/invites/:token/claim, on success.
+export interface BetaClaimData {
+  creditsGranted: number
+  membership: {
+    id: string
+    programName: string
+    creditsGranted: number
+    startedAt: number
+  }
+}
+
+export interface AdminBetaMembership {
+  programId: string
+  program: string
+  startedAt: string
+  endedAt: string | null
+  endReason: string | null
+  creditsGranted: number
 }
 
 // GET /api/admin/users/:id/transactions, newest first. `next` is the cursor

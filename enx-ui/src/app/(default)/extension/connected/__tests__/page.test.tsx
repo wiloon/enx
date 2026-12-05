@@ -2,6 +2,22 @@ import { act, render, screen } from '@testing-library/react'
 import ExtensionConnectedPage from '../page'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
 
+jest.mock('@/components/site/ServerLanguageSync', () => ({
+  __esModule: true,
+  default: ({ language }: { language: string }) => (
+    <div data-testid="language-sync" data-language={language} />
+  ),
+}))
+
+it('syncs the layout language to English after a client-side return', () => {
+  render(<ExtensionConnectedPage />)
+
+  expect(screen.getByTestId('language-sync')).toHaveAttribute(
+    'data-language',
+    'en'
+  )
+})
+
 beforeEach(() => {
   setRuntimeEnv({ ENX_EXTENSION_ID: 'test-ext-id' })
   ;(global as unknown as { chrome?: unknown }).chrome = undefined

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { LANGUAGE_BAR_SHOWN_KEY } from '@/lib/uiLanguageBar'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
 import UiLanguageBar from '../UiLanguageBar'
+import { setRuntimeEnv } from '@/test/runtimeEnv'
 
 let pathname = '/'
 const refresh = jest.fn()
@@ -132,6 +133,40 @@ describe('UiLanguageBar', () => {
   })
 })
 
+describe('UiLanguageBar on a Chinese-default deployment', () => {
+  beforeEach(() => setRuntimeEnv({ UI_DEFAULT_LANGUAGE: 'zh' }))
+  afterEach(() => setRuntimeEnv({}))
+
+  it('records zh on the unprefixed page and en on its /en version', () => {
+    setLanguages(['fr'])
+    pathname = '/pricing'
+    const { rerender } = renderBar()
+    expect(choice()).toBe('zh')
+    pathname = '/en/pricing'
+    rerender(<UiLanguageBar prompts={PROMPTS} closeLabel="Close" />)
+    expect(choice()).toBe('en')
+  })
+
+  it('offers English on an unprefixed page, linking to /en', () => {
+    setLanguages(['en-US'])
+    pathname = '/pricing'
+    renderBar()
+    expect(
+      screen.getByRole('link', { name: 'View this page in English' })
+    ).toHaveAttribute('href', '/en/pricing')
+  })
+
+  it('offers Chinese on an /en page, linking to the unprefixed URL', () => {
+    setLanguages(['zh-CN'])
+    pathname = '/en/pricing'
+    renderBar()
+    expect(screen.getByRole('link', { name: '查看中文版' })).toHaveAttribute(
+      'href',
+      '/pricing'
+    )
+  })
+})
+
 // /welcome: its language follows the choice cookie, not the URL, so the bar
 // is told the rendered language and only reads the cookie, never writes it.
 describe('UiLanguageBar on a page localised by choice (/welcome)', () => {
@@ -225,6 +260,62 @@ describe('UiLanguageBar on a page localised by choice (/welcome)', () => {
   it('shares the once-per-browser marker with the localised pages', () => {
     window.localStorage.setItem('catglish_language_bar_shown', '1')
     renderWelcomeBar('en')
+    expect(screen.queryByTestId('ui-language-bar')).toBeNull()
+  })
+})
+
+// The auth routes are unprefixed and follow the choice too: the bar offers
+// both directions from the rendered language, never from the pathname.
+describe('UiLanguageBar on an auth route', () => {
+  beforeEach(() => {
+    pathname = '/sign-in/factor-one'
+    refresh.mockClear()
+  })
+
+  it.each([
+    ['en', ['zh-CN'], '查看中文版', 'zh'],
+    ['zh', ['en-US'], 'View this page in English', 'en'],
+  ] as const)(
+    'on a %s form offers the other language, writes it and refreshes in place',
+    (rendered, languages, offer, written) => {
+      setLanguages([...languages])
+      render(
+        <UiLanguageBar
+          prompts={PROMPTS}
+          closeLabel="Close"
+          renderedLocale={rendered}
+        />
+      )
+      expect(choice()).toBeUndefined()
+      fireEvent.click(screen.getByRole('button', { name: offer }))
+      expect(choice()).toBe(written)
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(screen.queryByTestId('ui-language-bar')).toBeNull()
+    }
+  )
+
+  it('keeps a choice changed while the auth page was cached on a restore', () => {
+    setLanguages(['en-US'])
+    document.cookie = 'catglish_ui_language=zh; Path=/'
+    render(
+      <UiLanguageBar prompts={PROMPTS} closeLabel="Close" renderedLocale="zh" />
+    )
+    // Another tab switches to English while this page sits in the cache.
+    document.cookie = 'catglish_ui_language=en; Path=/'
+    act(() => {
+      const event = new Event('pageshow') as PageTransitionEvent
+      Object.defineProperty(event, 'persisted', { value: true })
+      window.dispatchEvent(event)
+    })
+    expect(choice()).toBe('en')
+  })
+
+  it('does not reappear after its first appearance on a public page', () => {
+    window.localStorage.setItem('catglish_language_bar_shown', '1')
+    setLanguages(['zh-CN'])
+    render(
+      <UiLanguageBar prompts={PROMPTS} closeLabel="Close" renderedLocale="en" />
+    )
     expect(screen.queryByTestId('ui-language-bar')).toBeNull()
   })
 })

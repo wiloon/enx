@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import ServerLanguageSync from '@/components/site/ServerLanguageSync'
 import { notifySignedIn } from '@/lib/enxExtension'
 
 // Matches SIGNIN_RETURN_HOLD_MS in enx-chrome's background service worker: the
@@ -62,6 +63,7 @@ export default function ExtensionConnectedPage() {
 
   return (
     <div className="flex min-h-screen items-center justify-center p-8">
+      <ServerLanguageSync language="en" />
       <div className="max-w-sm text-center">
         <h1 className="text-xl font-semibold">You&apos;re signed in</h1>
         <p className="mt-2 text-sm text-muted-foreground">

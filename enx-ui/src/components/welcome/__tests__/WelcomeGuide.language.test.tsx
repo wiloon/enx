@@ -121,6 +121,25 @@ describe('WelcomeGuide in Chinese', () => {
     expect(document.cookie).not.toContain('catglish_ui_language=en')
   })
 
+  it.each([
+    ['zh', '/', '跳过设置'],
+    ['en', '/en', 'Skip setup'],
+  ] as const)(
+    'on a Chinese-default deployment rendered in %s, the logo and Skip setup go to %s',
+    async (language, home, skip) => {
+      setRuntimeEnv({
+        ENX_EXTENSION_ID: 'test-ext-id',
+        ENX_EXTENSION_WEB_STORE_URL: '',
+        UI_DEFAULT_LANGUAGE: 'zh',
+      })
+      installExtension(false)
+      await renderGuide(language)
+      expect(document.querySelector(`header a[href="${home}"]`)).not.toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: skip }))
+      expect(mockPush).toHaveBeenLastCalledWith(home)
+    }
+  )
+
   it('keeps an existing zh choice when leaving by Skip setup', async () => {
     document.cookie = 'catglish_ui_language=zh; Path=/'
     installExtension(false)

@@ -30,8 +30,15 @@ export function languageBarOffer({
   return first === page ? null : first
 }
 
-// The UI language of a localised page from the browser's URL: /zh and below
-// is Chinese, every other localised page is the unprefixed English.
-export function uiLanguageOfPathname(pathname: string): UiLanguage {
-  return pathname === '/zh' || pathname.startsWith('/zh/') ? 'zh' : 'en'
+// The UI language of a localised page from the browser's URL: the other
+// language's prefix means that language, every other localised page is in the
+// deployment default (ADR-106 Decision 4).
+export function uiLanguageOfPathname(
+  pathname: string,
+  defaultLanguage: UiLanguage
+): UiLanguage {
+  const other: UiLanguage = defaultLanguage === 'en' ? 'zh' : 'en'
+  return pathname === `/${other}` || pathname.startsWith(`/${other}/`)
+    ? other
+    : defaultLanguage
 }

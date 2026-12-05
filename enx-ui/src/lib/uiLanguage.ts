@@ -5,25 +5,38 @@
 export const UI_LANGUAGES = ['en', 'zh'] as const
 export type UiLanguage = (typeof UI_LANGUAGES)[number]
 
-// The UI language whose public pages have no URL prefix (ADR-096 Decision 3).
-// A constant: the deployment default (UI_DEFAULT_LANGUAGE) does not move it.
-export const UNPREFIXED_UI_LANGUAGE: UiLanguage = 'en'
-
 export function isUiLanguage(value: unknown): value is UiLanguage {
   return (UI_LANGUAGES as readonly unknown[]).includes(value)
+}
+
+// The deployment default UI language (UI_DEFAULT_LANGUAGE, ADR-106 Decision 4):
+// the one language whose public pages have no URL prefix. Unset or empty is
+// `en`; so is any value that is not a UI language, which is flagged `invalid`
+// so the caller can warn. The one place the setting is interpreted alone.
+export function normaliseUiDefaultLanguage(value: string | undefined): {
+  language: UiLanguage
+  invalid: boolean
+} {
+  if (value === undefined || value === '') {
+    return { language: 'en', invalid: false }
+  }
+  if (isUiLanguage(value)) return { language: value, invalid: false }
+  return { language: 'en', invalid: true }
 }
 
 export type UiLanguageConfig = {
   // The UI languages this deployment offers (UI_LANGUAGES), in UI_LANGUAGES
   // order. Both unless the rollout switch narrows it (ADR-108).
   offered: readonly UiLanguage[]
+  // The deployment default (UI_DEFAULT_LANGUAGE): its public pages are
+  // unprefixed (ADR-106 Decision 4).
   defaultLanguage: UiLanguage
 }
 
-// Resolves UI_LANGUAGES and UI_DEFAULT_LANGUAGE (ADR-108) from plain values;
-// throws an Error naming the offending setting. Also run by the production
-// launcher (scripts/launch.mjs, via Node's type stripping): keep this file free
-// of imports and of syntax that needs a transform.
+// Resolves UI_LANGUAGES and UI_DEFAULT_LANGUAGE (ADR-108, ADR-106) from plain
+// values; throws an Error naming the offending setting. Also run by the
+// production launcher (scripts/launch.mjs, via Node's type stripping): keep
+// this file free of imports and of syntax that needs a transform.
 export function resolveUiLanguageConfig({
   languages,
   defaultLanguage,
@@ -34,7 +47,7 @@ export function resolveUiLanguageConfig({
   if (languages === undefined) {
     return {
       offered: UI_LANGUAGES,
-      defaultLanguage: isUiLanguage(defaultLanguage) ? defaultLanguage : 'en',
+      defaultLanguage: normaliseUiDefaultLanguage(defaultLanguage).language,
     }
   }
   const entries = languages.split(',').map((entry) => entry.trim())
@@ -50,9 +63,10 @@ export function resolveUiLanguageConfig({
     )
   }
   const offered = UI_LANGUAGES.filter((language) => entries.includes(language))
-  if (!offered.includes(UNPREFIXED_UI_LANGUAGE)) {
+  // Untranslated pages always render in English, so English must stay offered.
+  if (!offered.includes('en')) {
     throw new Error(
-      `UI_LANGUAGES=${JSON.stringify(languages)} must include "${UNPREFIXED_UI_LANGUAGE}": untranslated pages render in English`
+      `UI_LANGUAGES=${JSON.stringify(languages)} must include "en": untranslated pages render in English`
     )
   }
   const chosenDefault = defaultLanguage === undefined ? 'en' : defaultLanguage
@@ -80,8 +94,8 @@ export function offersLanguageChoice(offered: readonly UiLanguage[]): boolean {
 }
 
 // Where a request for a language this deployment does not offer goes: the same
-// page in the unprefixed language, the query string kept. null when the path
-// needs no redirect.
+// page in the unprefixed (default) language, the query string kept. null when
+// the path needs no redirect.
 export function redirectToOfferedLanguage(
   pathname: string,
   search: string,
@@ -104,7 +118,8 @@ export function redirectToOfferedLanguage(
   return `${path}${search}`
 }
 
-// Public pages localised in the URL: English unprefixed, Chinese under /zh.
+// Public pages localised in the URL: the deployment default language
+// unprefixed, the other language under its prefix (/en or /zh).
 // Each lives under app/[locale]/; add a path here when its page moves there.
 export const LOCALISED_PATHS: readonly string[] = [
   '/',
@@ -118,7 +133,14 @@ export const LOCALISED_PATHS: readonly string[] = [
 // Pages without a language prefix that have been translated, so they follow
 // the UI language choice (ADR-096 Decision 4). Every other page outside
 // [locale] is English whatever the visitor chose.
-export const LOCALISED_BY_CHOICE_PATHS: readonly string[] = ['/welcome']
+// A root also covers its descendants (Clerk's catch-all steps under
+// /sign-in and /sign-up).
+export const LOCALISED_BY_CHOICE_PATHS: readonly string[] = [
+  '/welcome',
+  '/join',
+  '/sign-in',
+  '/sign-up',
+]
 
 // Internal request header: proxy.ts sets it to the actual pathname of every
 // request outside [locale] and the API relay (overwriting any inbound value),
@@ -138,13 +160,20 @@ export function isLocalisedPath(pathname: string): boolean {
 }
 
 export function isLocalisedByChoice(pathname: string): boolean {
-  return LOCALISED_BY_CHOICE_PATHS.includes(pathname)
+  return LOCALISED_BY_CHOICE_PATHS.some(
+    (root) => pathname === root || pathname.startsWith(`${root}/`)
+  )
 }
 
-// The URL of a localised path in a UI language. The landing root is `/` and
-// `/zh`, with no trailing slash; a query or fragment rides along.
-function localisedHref(path: string, language: UiLanguage): string {
-  if (language === UNPREFIXED_UI_LANGUAGE) return path
+// The URL of a localised path in a UI language, given the deployment default
+// (whose pages are unprefixed). The landing root is `/` and `/zh`, with no
+// trailing slash; a query or fragment rides along.
+function localisedHref(
+  path: string,
+  language: UiLanguage,
+  defaultLanguage: UiLanguage
+): string {
+  if (language === defaultLanguage) return path
   const rest =
     path.startsWith('/?') || path.startsWith('/#') ? path.slice(1) : path
   return rest === '/' ? `/${language}` : `/${language}${rest}`
@@ -152,9 +181,15 @@ function localisedHref(path: string, language: UiLanguage): string {
 
 // A link on a page in `language`: localised paths keep the page's language,
 // every other path stays unprefixed.
-export function hrefInUiLanguage(href: string, language: UiLanguage): string {
+export function hrefInUiLanguage(
+  href: string,
+  language: UiLanguage,
+  defaultLanguage: UiLanguage
+): string {
   const path = href.split(/[?#]/, 1)[0]
-  return LOCALISED_PATHS.includes(path) ? localisedHref(href, language) : href
+  return LOCALISED_PATHS.includes(path)
+    ? localisedHref(href, language, defaultLanguage)
+    : href
 }
 
 export type UiLanguageSwitch =
@@ -164,11 +199,15 @@ export type UiLanguageSwitch =
 // same page in that language, or nowhere on a page with no Chinese version.
 export function uiLanguageSwitch(
   pathname: string,
-  target: UiLanguage
+  target: UiLanguage,
+  defaultLanguage: UiLanguage
 ): UiLanguageSwitch {
   const path = localisedPathOf(pathname)
   if (path === null) return { kind: 'stay' }
-  return { kind: 'navigate', href: localisedHref(path, target) }
+  return {
+    kind: 'navigate',
+    href: localisedHref(path, target, defaultLanguage),
+  }
 }
 
 // The UI language of a page outside [locale]. Only a page localised by choice
@@ -188,9 +227,8 @@ export function uiLanguageOutsideLocale({
 }): UiLanguage {
   if (!localisedByChoice) return 'en'
   if (isUiLanguage(choice) && offered.includes(choice)) return choice
-  return isUiLanguage(deploymentDefault) && offered.includes(deploymentDefault)
-    ? deploymentDefault
-    : 'en'
+  const fallback = normaliseUiDefaultLanguage(deploymentDefault).language
+  return offered.includes(fallback) ? fallback : 'en'
 }
 
 // Written by the language switch and by every localised page visit
@@ -202,19 +240,20 @@ export function uiLanguageChoiceCookie(language: UiLanguage): string {
   return `${UI_LANGUAGE_CHOICE_COOKIE}=${language}; Max-Age=${ONE_YEAR_SECONDS}; Path=/; SameSite=Lax`
 }
 
-// Metadata `alternates` of a localised page: its own canonical, and both
-// versions for hreflang.
+// Metadata `alternates` of a localised page: its own canonical, and the
+// offered versions for hreflang.
 export function localisedAlternates(
   path: string,
   language: UiLanguage,
+  defaultLanguage: UiLanguage,
   offered: readonly UiLanguage[] = UI_LANGUAGES
 ): { canonical: string; languages: Partial<Record<UiLanguage, string>> } {
   return {
-    canonical: localisedHref(path, language),
+    canonical: localisedHref(path, language, defaultLanguage),
     languages: Object.fromEntries(
       offered.map((offeredLanguage) => [
         offeredLanguage,
-        localisedHref(path, offeredLanguage),
+        localisedHref(path, offeredLanguage, defaultLanguage),
       ])
     ),
   }

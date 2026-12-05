@@ -286,6 +286,61 @@ echo "✅ smoke: UI_LANGUAGES=en sitemap lists English URLs with en alternates a
 
 stop_server
 
+# ADR-106 Decision 4: the default UI language is a runtime setting, so the SAME
+# artifact started with UI_DEFAULT_LANGUAGE=zh serves Chinese unprefixed and
+# English under /en, with self-canonical and reciprocal hreflang URLs.
+if [ -n "${SMOKE_IMAGE:-}" ]; then
+  echo "▶ smoke: same image with UI_DEFAULT_LANGUAGE=zh"
+  CID="$("$CLI" run -d -p "127.0.0.1:${PORT}:3000" \
+    -e CLERK_PUBLISHABLE_KEY="$PK" -e CLERK_SECRET_KEY="$SK" \
+    -e API_BASE_URL="$API_BASE_URL" -e SITE_URL="$SITE_URL" \
+    -e ENX_EXTENSION_ID="$EXT_ID" -e UI_DEFAULT_LANGUAGE=zh \
+    "$SMOKE_IMAGE")"
+else
+  echo "▶ smoke: .next/standalone with UI_DEFAULT_LANGUAGE=zh"
+  (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
+    NODE_ENV=production PORT="$PORT" \
+    CLERK_PUBLISHABLE_KEY="$PK" CLERK_SECRET_KEY="$SK" \
+    API_BASE_URL="$API_BASE_URL" SITE_URL="$SITE_URL" \
+    ENX_EXTENSION_ID="$EXT_ID" UI_DEFAULT_LANGUAGE=zh \
+    node "$LAUNCHER") >"$LOG" 2>&1 &
+  PID=$!
+fi
+code="000"
+deadline=$((SECONDS + TIMEOUT))
+while [ "$SECONDS" -lt "$deadline" ]; do
+  if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
+    fail "zh-default server exited before answering"
+  fi
+  code="$(curl -s -o "$BODY" -w '%{http_code}' -m 10 "$URL" || true)"
+  [ "$code" = "200" ] && break
+  sleep 1
+done
+[ "$code" = "200" ] || fail "zh default: GET / returned HTTP ${code} after ${TIMEOUT}s (want 200)"
+
+# The unprefixed pages are Chinese, the /en pages English.
+grep -Eq '<html[^>]*lang="zh"' "$BODY" || fail "zh default: / is not rendered with <html lang=\"zh\">"
+check_localised / /en /
+check_localised /en /en /
+for page in pricing privacy terms refund data-sources; do
+  check_localised "/${page}" "/en/${page}" "/${page}"
+  check_localised "/en/${page}" "/en/${page}" "/${page}"
+done
+code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}/en/pricing" || true)"
+grep -Eq '<html[^>]*lang="en"' "$BODY" || fail "zh default: /en/pricing is not rendered with <html lang=\"en\">"
+
+# The default's own prefix redirects to the unprefixed URL, query kept.
+redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 30 "http://127.0.0.1:${PORT}/zh/pricing?ref=smoke" || true)"
+[[ "$redirect" =~ ^30[78]\ https?://[^/]+/pricing\?ref=smoke$ ]] \
+  || fail "zh default: /zh/pricing?ref=smoke redirected to '${redirect}' (want /pricing?ref=smoke)"
+redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 30 "http://127.0.0.1:${PORT}/zh" || true)"
+[[ "$redirect" =~ ^30[78]\ https?://[^/]+/$ ]] \
+  || fail "zh default: /zh redirected to '${redirect}' (want /)"
+echo "✅ smoke: UI_DEFAULT_LANGUAGE=zh serves Chinese unprefixed, English under /en, and /zh redirects"
+
+if [ -n "$PID" ]; then kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; PID=""; fi
+if [ -n "$CID" ]; then "$CLI" rm -f "$CID" >/dev/null 2>&1 || true; CID=""; fi
+
 # ADR-036, ADR-108: an unsupported AUTH_PROVIDER, UI_LANGUAGES or
 # UI_DEFAULT_LANGUAGE must stop the same artifact at start-up, with a
 # diagnostic naming the variable, before any HTTP request.

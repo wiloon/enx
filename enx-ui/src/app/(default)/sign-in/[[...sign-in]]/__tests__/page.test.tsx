@@ -11,6 +11,12 @@ jest.mock('@/auth', () => ({
   }),
 }))
 
+// The frame (language switch and bar) has its own test.
+jest.mock('@/components/site/AuthPageFrame', () => ({
+  __esModule: true,
+  default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}))
+
 async function renderPage(searchParams: { src?: string }) {
   render(await SignInPage({ searchParams: Promise.resolve(searchParams) }))
   return screen.getByTestId('sign-in')

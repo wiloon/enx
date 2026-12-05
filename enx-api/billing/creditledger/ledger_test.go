@@ -70,6 +70,12 @@ func TestPageSizeDefaultsAndIsCapped(t *testing.T) {
 	}
 }
 
+func TestSourceOfBetaGrant(t *testing.T) {
+	if got := sourceOf("GRANT_BETA", ""); got != SourceBeta || SourceBeta != "beta" {
+		t.Fatalf("sourceOf(GRANT_BETA) = %q, want beta", got)
+	}
+}
+
 // ADR-063 Decision 5: the user sees the admin's reason on an admin grant or
 // deduction, and no other note (a CLAWBACK's note is a Stripe charge id).
 func TestForUserKeepsOnlyAnAdminRowsNote(t *testing.T) {
@@ -81,6 +87,7 @@ func TestForUserKeepsOnlyAnAdminRowsNote(t *testing.T) {
 		{"DEDUCT_ADMIN", "duplicate grant", "duplicate grant"},
 		{"CLAWBACK", "ch_123", ""},
 		{"GRANT_TOPUP", "pi_123", ""},
+		{"GRANT_BETA", "Spring beta", ""},
 		{"SETTLE", "anything", ""},
 	} {
 		t.Run(tc.txnType, func(t *testing.T) {

@@ -17,6 +17,7 @@ export async function generateMetadata({
     alternates: localisedAlternates(
       '/data-sources',
       locale,
+      serverUiLanguageConfig().defaultLanguage,
       serverUiLanguageConfig().offered
     ),
   }
