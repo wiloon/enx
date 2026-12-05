@@ -15,6 +15,8 @@ import {
   BillingMeData,
   CheckoutSessionData,
   CreditDirection,
+  BetaClaimData,
+  BetaInvitePreview,
   CreditTransactionPage,
   ExplanationLanguage,
   FeedbackKind,
@@ -227,6 +229,19 @@ export class ApiService {
 
   async getMe(): Promise<ApiResponse<MeData>> {
     return this.makeRequest('/api/me')
+  }
+
+  // Closed-beta invite link (ADR-102): the read-only preview, and the claim.
+  // A refusal on claim comes back as a failure whose `code` is the state.
+  async getBetaInvite(token: string): Promise<ApiResponse<BetaInvitePreview>> {
+    return this.makeRequest(`/api/beta/invites/${encodeURIComponent(token)}`)
+  }
+
+  async claimBetaInvite(token: string): Promise<ApiResponse<BetaClaimData>> {
+    return this.makeRequest(
+      `/api/beta/invites/${encodeURIComponent(token)}/claim`,
+      { method: 'POST' }
+    )
   }
 
   // Deletes the signed-in user's account for good (ADR-062), confirmed by

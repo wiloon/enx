@@ -65,5 +65,5 @@ enx-ui 镜像一直由 `enx-ui/Containerfile` 构建：homelab 用 Tekton + Kani
 - **run image 没有 shell**：无法 `kubectl exec ... sh` 进容器排查，要用 `kubectl debug` 或临时 pod。
 - **升级流程**：
   - Node：改 `.node-version`；
-  - pnpm：改 `package.json` 的 `packageManager`；
+  - pnpm：仓库根、`enx-ui`、`enx-chrome` 三个 `package.json` 的 `packageManager` 和两个 `pnpm-lock.yaml` 一起改（Renovate 把它们放在同一个 PR）；镜像构建只读 `enx-ui/package.json`；
   - builder / run image：查新 digest，改 `images.conf`。run image 必须和 builder 是同一个 Ubuntu 版本。

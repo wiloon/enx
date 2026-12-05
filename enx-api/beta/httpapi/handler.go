@@ -1,0 +1,109 @@
+// Package httpapi serves the signed-in invite endpoints of the beta domain
+// (ADR-102 Decision 5).
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+
+	"enx-api/beta"
+	"enx-api/billing/credit"
+	"enx-api/middleware"
+	"enx-api/platform/httpjson"
+	"enx-api/utils/logger"
+
+	"github.com/gin-gonic/gin"
+)
+
+// Service is the slice of beta.Service the handlers use.
+type Service interface {
+	Preview(ctx context.Context, token, userID string) (beta.Preview, error)
+	Claim(ctx context.Context, token, userID string) (beta.ClaimResult, error)
+}
+
+// Handler serves GET /api/beta/invites/:token and
+// POST /api/beta/invites/:token/claim; both sit behind clerkAuth.
+type Handler struct{ svc Service }
+
+func NewHandler(svc Service) *Handler { return &Handler{svc: svc} }
+
+// Register mounts the invite endpoints on the authenticated /api group.
+func (h *Handler) Register(api gin.IRoutes) {
+	api.GET("/beta/invites/:token", h.Status)
+	api.POST("/beta/invites/:token/claim", h.Claim)
+}
+
+// refusals maps every state but claimable to its POST status and message.
+var refusals = map[beta.State]struct {
+	status  int
+	message string
+}{
+	beta.StateNotFound:       {http.StatusNotFound, "This invite link was not found."},
+	beta.StateProgramEnded:   {http.StatusConflict, "This beta has ended."},
+	beta.StateUnavailable:    {http.StatusServiceUnavailable, "Beta sign-up is not available right now."},
+	beta.StateAlreadyMember:  {http.StatusConflict, "You're already in this beta"},
+	beta.StateAlreadyClaimed: {http.StatusConflict, "You have already joined this beta."},
+	beta.StateRevoked:        {http.StatusConflict, "This invite link has been revoked."},
+	beta.StateExpired:        {http.StatusConflict, "This invite link has expired."},
+	beta.StateWrongEmail:     {http.StatusConflict, "This invite is for a different email address."},
+	beta.StateFull:           {http.StatusConflict, "This invite link has no places left."},
+}
+
+// Status handles the read-only GET: always 200 for a decided state.
+func (h *Handler) Status(c *gin.Context) {
+	p, err := h.svc.Preview(c.Request.Context(), c.Param("token"), middleware.GetUserIDFromContext(c))
+	if h.failed(c, "status", err) {
+		return
+	}
+	body := gin.H{"success": true, "state": p.State}
+	if p.ProgramName != "" {
+		body["programName"] = p.ProgramName
+		body["credits"] = p.Credits
+	}
+	c.JSON(http.StatusOK, body)
+}
+
+// Claim handles the POST: 200 with the membership, or the refusal's status,
+// state as `code` and an English `message`.
+func (h *Handler) Claim(c *gin.Context) {
+	res, err := h.svc.Claim(c.Request.Context(), c.Param("token"), middleware.GetUserIDFromContext(c))
+	if h.failed(c, "claim", err) {
+		return
+	}
+	if res.State != beta.StateClaimable {
+		r, ok := refusals[res.State]
+		if !ok {
+			logger.Errorf("beta: claim: unexpected state %q", res.State)
+			httpjson.Fail(c, http.StatusInternalServerError, "failed to join the beta")
+			return
+		}
+		c.JSON(r.status, gin.H{"success": false, "code": res.State, "message": r.message})
+		return
+	}
+	m := res.Membership
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"membership": gin.H{
+			"id": m.ID, "programName": m.ProgramName, "creditsGranted": m.CreditsGranted, "startedAt": m.StartedAt.UnixMilli(),
+		},
+		"creditsGranted": m.CreditsGranted,
+	})
+}
+
+// failed writes the error response for err and reports whether there was one.
+func (h *Handler) failed(c *gin.Context, op string, err error) bool {
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, credit.ErrDeletionInProgress):
+		c.Header("Retry-After", "60")
+		c.JSON(http.StatusServiceUnavailable, gin.H{"success": false, "code": "deletion_in_progress", "message": "Account deletion is in progress. Try again later."})
+	case errors.Is(err, credit.ErrNoUser):
+		c.JSON(http.StatusUnauthorized, gin.H{"success": false, "code": "user_not_found", "message": "User not found"})
+	default:
+		logger.Errorf("beta: %s: %v", op, err)
+		httpjson.Fail(c, http.StatusInternalServerError, "failed to load the invite")
+	}
+	return true
+}

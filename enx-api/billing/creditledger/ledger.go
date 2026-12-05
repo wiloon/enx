@@ -71,6 +71,7 @@ const (
 	SourceRefund   Source = "refund"   // a clawback after a Stripe refund
 	SourceTrial    Source = "trial"    // the sign-up trial, granted or expired
 	SourceReferral Source = "referral" // invite credits (ADR-051)
+	SourceBeta     Source = "beta"     // the closed-beta join credits (ADR-102)
 	SourceAI       Source = "ai"       // AI usage, or its refund after a failed call
 	SourceOther    Source = "other"
 )
@@ -92,6 +93,8 @@ func sourceOf(txnType, feature string) Source {
 		return SourceTrial
 	case "GRANT_TRIAL":
 		return SourceTrial
+	case "GRANT_BETA":
+		return SourceBeta
 	case "GRANT_REFERRAL_BONUS", "GRANT_REFERRAL_REWARD":
 		return SourceReferral
 	case "CONSUME", "SETTLE", "REFUND":

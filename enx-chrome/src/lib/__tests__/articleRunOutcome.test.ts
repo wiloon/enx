@@ -1,0 +1,91 @@
+import { ENABLE_OK, failed } from '@/lib/enableOutcome'
+import {
+  decideArticleText,
+  decideLookupArea,
+  decideReviewListResult,
+  decideWords,
+} from '@/lib/articleRunOutcome'
+
+describe('decideLookupArea', () => {
+  it('stops with no-article-node when there are no nodes', () => {
+    expect(decideLookupArea({ nodeCount: 0 })).toEqual({
+      proceed: false,
+      outcome: failed('no-article-node'),
+    })
+  })
+
+  it('continues when there are nodes', () => {
+    expect(decideLookupArea({ nodeCount: 2 })).toEqual({ proceed: true })
+  })
+})
+
+describe('decideArticleText', () => {
+  it('stops with not-english over the Han character limit', () => {
+    expect(decideArticleText({ text: '你好你好 hello', hanCharLimit: 3 })).toEqual(
+      { proceed: false, outcome: failed('not-english') }
+    )
+  })
+
+  it('continues at the Han character limit', () => {
+    expect(decideArticleText({ text: '你好你 hello', hanCharLimit: 3 })).toEqual({
+      proceed: true,
+    })
+  })
+})
+
+describe('decideWords', () => {
+  it('stops with no-words when no words were extracted', () => {
+    expect(
+      decideWords({ wordCount: 0, wholePage: false, textNodeCount: 3 })
+    ).toEqual({ proceed: false, outcome: failed('no-words') })
+  })
+
+  it('stops with no-words for a whole page with no text nodes', () => {
+    expect(
+      decideWords({ wordCount: 5, wholePage: true, textNodeCount: 0 })
+    ).toEqual({ proceed: false, outcome: failed('no-words') })
+  })
+
+  it('continues for an article with words, even with no text nodes', () => {
+    expect(
+      decideWords({ wordCount: 5, wholePage: false, textNodeCount: 0 })
+    ).toEqual({ proceed: true })
+  })
+
+  it('continues for a whole page with words and text nodes', () => {
+    expect(
+      decideWords({ wordCount: 5, wholePage: true, textNodeCount: 1 })
+    ).toEqual({ proceed: true })
+  })
+})
+
+describe('decideReviewListResult', () => {
+  it.each(['session-expired', 'account-disabled', 'email-required'] as const)(
+    'stops with %s',
+    reason => {
+      expect(decideReviewListResult({ ok: false, reason })).toEqual({
+        proceed: false,
+        outcome: failed(reason),
+      })
+    }
+  )
+
+  it.each(['lookup-failed', 'rate-limited'] as const)(
+    'continues after %s with prefetch suppressed and the failure as completion',
+    reason => {
+      expect(decideReviewListResult({ ok: false, reason })).toEqual({
+        proceed: true,
+        completion: failed(reason),
+        prefetchAllowed: false,
+      })
+    }
+  )
+
+  it('continues after a successful list with ENABLE_OK and prefetch allowed', () => {
+    expect(decideReviewListResult({ ok: true })).toEqual({
+      proceed: true,
+      completion: ENABLE_OK,
+      prefetchAllowed: true,
+    })
+  })
+})

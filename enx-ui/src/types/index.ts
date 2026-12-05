@@ -199,6 +199,9 @@ export interface MeData {
   avatarUrl: string
   // RFC 3339, UTC.
   createdAt: string
+  // Names of the closed-beta programs the user is an active member of
+  // (ADR-102); empty when none.
+  betaPrograms: string[]
 }
 
 // GET /api/admin/words/:word (ADR-021): the raw words-table row, tombstones
@@ -332,6 +335,37 @@ export interface AdminUserDetail {
   dailyLookups: { date: string; count: number }[]
   // Last 30 days, most spent first.
   aiSpend: { feature: string; credits: number }[]
+  // Every closed-beta membership (ADR-102), ended ones included. The end
+  // fields are null while the membership is active. Times are RFC 3339.
+  betaMemberships: AdminBetaMembership[]
+}
+
+// GET /api/beta/invites/:token (ADR-102): always HTTP 200 for a decided
+// state. `programName` and `credits` come with a state that names a program.
+export interface BetaInvitePreview {
+  state: string
+  programName?: string
+  credits?: number
+}
+
+// POST /api/beta/invites/:token/claim, on success.
+export interface BetaClaimData {
+  creditsGranted: number
+  membership: {
+    id: string
+    programName: string
+    creditsGranted: number
+    startedAt: number
+  }
+}
+
+export interface AdminBetaMembership {
+  programId: string
+  program: string
+  startedAt: string
+  endedAt: string | null
+  endReason: string | null
+  creditsGranted: number
 }
 
 // GET /api/admin/users/:id/transactions, newest first. `next` is the cursor

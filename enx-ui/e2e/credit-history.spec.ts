@@ -17,6 +17,7 @@ const me: MeData = {
   isAdmin: false,
   avatarUrl: '',
   createdAt: '2026-01-01T00:00:00Z',
+  betaPrograms: [],
 }
 
 const billing: BillingMeData = {
