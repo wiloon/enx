@@ -9,7 +9,9 @@ import (
 
 // adminMemberships feeds the admin user detail from the beta memberships
 // query (ADR-102 Decision 7).
-type adminMemberships struct{ q *betaadapters.MembershipQueries }
+type adminMemberships struct {
+	q *betaadapters.MembershipQueries
+}
 
 func (a adminMemberships) MembershipsOf(ctx context.Context, userID string) ([]adminuser.Membership, error) {
 	rows, err := a.q.MembershipsOf(ctx, userID)

@@ -253,8 +253,8 @@ func (s *Service) Detail(ctx context.Context, userID string) (Detail, error) {
 	}
 
 	d := Detail{
-		BetaMemberships: memberships,
-		UserSummary:       s.summarize(a, sums[userID]),
+		BetaMemberships:    memberships,
+		UserSummary:        s.summarize(a, sums[userID]),
 		StripeDashboardURL: s.stripeCustomerURL(a.StripeCustomerID),
 		DailyLookups:       make([]DayCount, UsageDays),
 		AISpend:            spend,
