@@ -162,7 +162,7 @@ describe('deleting the account (ADR-062)', () => {
     api.getPreferences.mockResolvedValue({ success: true, data: subscriber })
   })
 
-  const emailBox = () => screen.findByLabelText('Type your email to confirm')
+  const emailBox = () => screen.findByLabelText('Type DELETE to confirm')
   const deleteButton = () =>
     screen.getByRole('button', { name: 'Delete my account' })
 
@@ -186,16 +186,33 @@ describe('deleting the account (ADR-062)', () => {
     )
   })
 
-  it('stays disabled until the account email is typed', async () => {
+  it('is a single-line text field', async () => {
+    renderPage()
+    expect(await emailBox()).toHaveAttribute('type', 'text')
+  })
+
+  // A4 (CR LF around the word) is left out: a single-line input drops CR/LF.
+  it.each([
+    ['A1', 'DELETE', true],
+    ['A2', ' DELETE ', true],
+    ['A3', '\tDELETE\t', true],
+    ['R1', 'delete', false],
+    ['R2', '', false],
+    ['R3', 'me@example.com', false],
+    ['R4', ' DELETE', false],
+    ['R5', '﻿DELETE', false],
+    ['R6', 'DELETE\u0085', false],
+  ])('button state for %s', async (_name, value, enabled) => {
     renderPage()
     const box = await emailBox()
     expect(deleteButton()).toBeDisabled()
 
-    fireEvent.change(box, { target: { value: 'you@example.com' } })
-    expect(deleteButton()).toBeDisabled()
-
-    fireEvent.change(box, { target: { value: ' Me@Example.com ' } })
-    await waitFor(() => expect(deleteButton()).toBeEnabled())
+    fireEvent.change(box, { target: { value } })
+    if (enabled) {
+      await waitFor(() => expect(deleteButton()).toBeEnabled())
+    } else {
+      expect(deleteButton()).toBeDisabled()
+    }
   })
 
   it('deletes the account and signs out', async () => {
@@ -205,13 +222,13 @@ describe('deleting the account (ADR-062)', () => {
     })
     renderPage()
     const box = await emailBox()
-    fireEvent.change(box, { target: { value: 'me@example.com' } })
+    fireEvent.change(box, { target: { value: ' DELETE ' } })
     await waitFor(() => expect(deleteButton()).toBeEnabled())
 
     fireEvent.click(deleteButton())
 
     await waitFor(() =>
-      expect(api.deleteMyAccount).toHaveBeenCalledWith('me@example.com')
+      expect(api.deleteMyAccount).toHaveBeenCalledWith(' DELETE ')
     )
     await waitFor(() => expect(mockLogout).toHaveBeenCalled())
   })
@@ -224,7 +241,7 @@ describe('deleting the account (ADR-062)', () => {
     })
     renderPage()
     const box = await emailBox()
-    fireEvent.change(box, { target: { value: 'me@example.com' } })
+    fireEvent.change(box, { target: { value: 'DELETE' } })
     await waitFor(() => expect(deleteButton()).toBeEnabled())
 
     fireEvent.click(deleteButton())

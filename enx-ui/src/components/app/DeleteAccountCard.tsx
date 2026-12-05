@@ -2,35 +2,25 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuth } from '@/hooks/useAuth'
-import { emailMatches } from '@/lib/account'
+import { deleteConfirmed } from '@/lib/account'
 import { apiService } from '@/services/api'
-import { unwrap } from '@/lib/apiResult'
 
 // Self-serve account deletion (ADR-062 Decision 2): a hard delete, confirmed
-// by typing the account's email. A refusal (an active subscription) comes
+// by typing DELETE. A refusal (an active subscription) comes
 // back with enx-api's message.
 export default function DeleteAccountCard() {
   const { logout } = useAuth()
   const [typed, setTyped] = useState('')
 
-  // The email enx-api holds, the one it compares the confirmation with.
-  const { data: me } = useQuery({
-    queryKey: ['me'],
-    queryFn: async () => {
-      const resp = await apiService.getMe()
-      return unwrap(resp, 'Failed to load account')
-    },
-  })
-
   const remove = useMutation({
-    mutationFn: async (email: string) => {
-      const resp = await apiService.deleteMyAccount(email)
+    mutationFn: async (confirmation: string) => {
+      const resp = await apiService.deleteMyAccount(confirmation)
       if (resp.success) return
       throw new Error(resp.error || 'Could not delete the account')
     },
@@ -38,7 +28,7 @@ export default function DeleteAccountCard() {
     onSuccess: () => logout(),
   })
 
-  const confirmed = me !== undefined && emailMatches(typed, me.email)
+  const confirmed = deleteConfirmed(typed)
 
   return (
     <Card>
@@ -72,14 +62,14 @@ export default function DeleteAccountCard() {
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="delete-account-email">
-            Type your email to confirm
+          <Label htmlFor="delete-account-confirmation">
+            Type DELETE to confirm
           </Label>
           <Input
-            id="delete-account-email"
-            type="email"
+            id="delete-account-confirmation"
+            type="text"
             autoComplete="off"
-            placeholder={me?.email}
+            placeholder="DELETE"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             disabled={remove.isPending}
@@ -89,7 +79,7 @@ export default function DeleteAccountCard() {
         <Button
           variant="destructive"
           disabled={!confirmed || remove.isPending}
-          onClick={() => remove.mutate(typed.trim())}
+          onClick={() => remove.mutate(typed)}
         >
           {remove.isPending ? 'Deleting...' : 'Delete my account'}
         </Button>

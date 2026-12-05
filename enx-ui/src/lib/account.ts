@@ -31,13 +31,12 @@ export function isEmailRequired(
   return status === 403 && body?.code === EMAIL_REQUIRED_CODE
 }
 
-const normalizeEmail = (email: string) => email.trim().toLowerCase()
-
-// Whether the email typed to confirm a deletion is the account's own, the
-// same comparison enx-api makes (case and surrounding spaces aside).
-export function emailMatches(typed: string, accountEmail: string): boolean {
-  const t = normalizeEmail(typed)
-  return t !== '' && t === normalizeEmail(accountEmail)
+// Whether the text typed to confirm a deletion is the word DELETE, the same
+// rule enx-api applies (ADR-036 Decision 8): only ASCII space, tab, CR and LF
+// are trimmed from both ends, and the match is case-sensitive. Not trim():
+// its default set also covers U+00A0 and U+FEFF, which the server rejects.
+export function deleteConfirmed(typed: string): boolean {
+  return typed.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '') === 'DELETE'
 }
 
 export type AdminUserAction = 'disable' | 'enable' | 'revoke-sessions'
