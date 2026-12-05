@@ -268,7 +268,7 @@ it('shows the allowed email and the expiry of a link', async () => {
   renderPage()
 
   expect(await screen.findByText('Only bob@example.com')).toBeInTheDocument()
-  expect(screen.getByText(/^Expires /)).toBeInTheDocument()
+  expect(screen.getByText(/^Expires \d/)).toBeInTheDocument()
 })
 
 it('revokes a link and refreshes its state', async () => {
