@@ -446,6 +446,8 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 		// usage counts only, never saved pages or looked-up words.
 		adminUsers := adminuser.NewHandler(adminuser.NewService(readers.admin,
 			strings.HasPrefix(cfg.Stripe.SecretKey.Reveal(), "sk_live_"), time.Now))
+		// ADR-102 Decision 7: beta programs, links and members.
+		betahttpapi.NewAdminHandler(beta.NewAdmin(betaadapters.NewAdminStore(db), time.Now)).Register(adminDict)
 		adminDict.GET("/users", adminUsers.List)
 		adminDict.GET("/users/:id", adminUsers.Detail)
 		adminDict.GET("/users/:id/transactions", adminUsers.Transactions)
