@@ -31,6 +31,7 @@ export const LOCALISED_PATHS: readonly string[] = [
 // /sign-in and /sign-up).
 export const LOCALISED_BY_CHOICE_PATHS: readonly string[] = [
   '/welcome',
+  '/join',
   '/sign-in',
   '/sign-up',
 ]

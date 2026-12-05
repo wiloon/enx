@@ -340,6 +340,25 @@ export interface AdminUserDetail {
   betaMemberships: AdminBetaMembership[]
 }
 
+// GET /api/beta/invites/:token (ADR-102): always HTTP 200 for a decided
+// state. `programName` and `credits` come with a state that names a program.
+export interface BetaInvitePreview {
+  state: string
+  programName?: string
+  credits?: number
+}
+
+// POST /api/beta/invites/:token/claim, on success.
+export interface BetaClaimData {
+  creditsGranted: number
+  membership: {
+    id: string
+    programName: string
+    creditsGranted: number
+    startedAt: number
+  }
+}
+
 export interface AdminBetaMembership {
   programId: string
   program: string

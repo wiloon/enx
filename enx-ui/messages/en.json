@@ -196,6 +196,37 @@
     "dashboard": "Go to your dashboard",
     "sampleArticleLabel": "Sample article"
   },
+  "BetaJoin": {
+    "title": "Join the closed beta",
+    "loading": "Loading…",
+    "signedOutIntro": "Sign in or create a free account to join this beta.",
+    "signIn": "Sign in",
+    "signUp": "Create account",
+    "reward": "A month of Pro credits, which never expire",
+    "info": "About the beta",
+    "join": "Join the beta",
+    "joining": "Joining…",
+    "joinedTitle": "You're in",
+    "joined": "{credits, number} credits were added to your account.",
+    "account": "Go to your account",
+    "retryPreview": "Try again",
+    "notice": {
+      "not_found": "This invite link was not found.",
+      "revoked": "This invite link has been revoked.",
+      "expired": "This invite link has expired.",
+      "full": "This invite link has no places left.",
+      "program_ended": "This beta has ended.",
+      "wrong_email": "This invite is for a different email address. Sign in with the invited address to join.",
+      "already_member": "You're already in this beta.",
+      "already_claimed": "You have already joined this beta.",
+      "unavailable": "Beta sign-up is not available right now.",
+      "account_disabled": "This account has been disabled.",
+      "email_required": "Your account has no email address. Contact support to add one.",
+      "sign_in_again": "We couldn't verify your sign-in. Refresh the page and sign in again if needed.",
+      "deletion_in_progress": "Your account is being deleted. Try again later.",
+      "retry": "Something went wrong. Please try again."
+    }
+  },
   "InstallWalkthrough": {
     "label": "How to install",
     "roleDescription": "carousel",
