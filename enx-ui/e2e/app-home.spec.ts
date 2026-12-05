@@ -56,6 +56,15 @@ async function openHome(page: Page, vocabTotal: number) {
       body: JSON.stringify(billing),
     })
   )
+  // Without this the stub answers 404, Home reads onboarding as not completed
+  // and redirects a zero-lookup user to /welcome.
+  await page.route('**/api/me/preferences', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ onboardingCompleted: { effective: true } }),
+    })
+  )
   await page.setViewportSize({ width: 375, height: 800 })
   await page.goto('/app')
 }

@@ -31,11 +31,21 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(
           page.getByRole('navigation', { name: 'Help guides' })
         ).toBeVisible()
-        await expect(
-          page
-            .getByRole('banner')
-            .getByRole('link', { name: 'Help', exact: true })
-        ).toBeVisible()
+        // Below `lg` the section links live in the header menu.
+        if (width < 1024) {
+          await page.getByRole('button', { name: 'Open menu' }).click()
+          await expect(
+            page
+              .getByRole('navigation', { name: 'Menu' })
+              .getByRole('link', { name: 'Help', exact: true })
+          ).toBeVisible()
+        } else {
+          await expect(
+            page
+              .getByRole('banner')
+              .getByRole('link', { name: 'Help', exact: true })
+          ).toBeVisible()
+        }
         expect(
           await page.evaluate(
             () => document.documentElement.scrollWidth <= window.innerWidth
