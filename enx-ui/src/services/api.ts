@@ -17,6 +17,10 @@ import {
   CreditDirection,
   BetaClaimData,
   BetaInvitePreview,
+  BetaLink,
+  BetaLinkInput,
+  BetaMember,
+  BetaProgram,
   CreditTransactionPage,
   ExplanationLanguage,
   FeedbackKind,
@@ -437,6 +441,68 @@ export class ApiService {
   // Counts per weekly sign-up cohort, from sign-up to first payment.
   async adminGetFunnel(): Promise<ApiResponse<AdminFunnelPage>> {
     return this.makeRequest('/api/admin/funnel')
+  }
+
+  // Beta programs, invite links and memberships (ADR-102 Decision 7).
+  async adminListBetaPrograms(): Promise<
+    ApiResponse<{ success: boolean; programs: BetaProgram[] }>
+  > {
+    return this.makeRequest('/api/admin/beta/programs')
+  }
+
+  async adminCreateBetaProgram(
+    name: string
+  ): Promise<ApiResponse<{ success: boolean; program: BetaProgram }>> {
+    return this.makeRequest('/api/admin/beta/programs', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    })
+  }
+
+  async adminEndBetaProgram(
+    id: number
+  ): Promise<ApiResponse<{ success: boolean; program: BetaProgram }>> {
+    return this.makeRequest(`/api/admin/beta/programs/${id}/end`, {
+      method: 'POST',
+    })
+  }
+
+  async adminListBetaLinks(
+    programId: number
+  ): Promise<ApiResponse<{ success: boolean; links: BetaLink[] }>> {
+    return this.makeRequest(`/api/admin/beta/programs/${programId}/links`)
+  }
+
+  async adminCreateBetaLink(
+    programId: number,
+    body: BetaLinkInput
+  ): Promise<ApiResponse<{ success: boolean; link: BetaLink }>> {
+    return this.makeRequest(`/api/admin/beta/programs/${programId}/links`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+  }
+
+  async adminRevokeBetaLink(
+    id: number
+  ): Promise<ApiResponse<{ success: boolean; link: BetaLink }>> {
+    return this.makeRequest(`/api/admin/beta/links/${id}/revoke`, {
+      method: 'POST',
+    })
+  }
+
+  async adminListBetaMembers(
+    programId: number
+  ): Promise<ApiResponse<{ success: boolean; members: BetaMember[] }>> {
+    return this.makeRequest(`/api/admin/beta/programs/${programId}/members`)
+  }
+
+  async adminRemoveBetaMember(
+    id: number
+  ): Promise<ApiResponse<{ success: boolean }>> {
+    return this.makeRequest(`/api/admin/beta/members/${id}/remove`, {
+      method: 'POST',
+    })
   }
 
   // The users page (ADR-049 Decision 11): search by email, sort, page.

@@ -1,0 +1,481 @@
+'use client'
+
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import PageHeader from '@/components/app/PageHeader'
+import { apiService } from '@/services/api'
+import { unwrap } from '@/lib/apiResult'
+import type { BetaLink, BetaLinkInput, BetaMember, BetaProgram } from '@/types'
+
+const MIN_CLAIMS = 1
+const MAX_CLAIMS = 1000
+
+const date = (ms: number) => new Date(ms).toLocaleDateString()
+
+// Beta programs, their invite links and members (ADR-102 Decision 7).
+export default function AdminBetaPage() {
+  const queryClient = useQueryClient()
+  const [name, setName] = useState('')
+
+  const programs = useQuery({
+    queryKey: ['admin-beta-programs'],
+    queryFn: async () =>
+      unwrap(
+        await apiService.adminListBetaPrograms(),
+        'Failed to load beta programs'
+      ).programs,
+  })
+
+  const create = useMutation({
+    mutationFn: async (programName: string) =>
+      unwrap(
+        await apiService.adminCreateBetaProgram(programName),
+        'Failed to create program'
+      ),
+    onSuccess: () => {
+      setName('')
+      queryClient.invalidateQueries({ queryKey: ['admin-beta-programs'] })
+    },
+  })
+
+  return (
+    <div className="mx-auto max-w-4xl p-6 md:p-8">
+      <div className="mb-6">
+        <PageHeader
+          title="Beta"
+          description="Closed-beta programs, their invite links and members."
+        />
+      </div>
+
+      <form
+        className="mb-6 flex flex-wrap items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (name.trim()) create.mutate(name.trim())
+        }}
+      >
+        <div className="min-w-0 flex-1 space-y-1">
+          <Label htmlFor="beta-program-name">Program name</Label>
+          <Input
+            id="beta-program-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        <Button type="submit" disabled={create.isPending || !name.trim()}>
+          Create program
+        </Button>
+      </form>
+      {create.error && (
+        <p role="alert" className="mb-4 text-sm text-destructive">
+          {(create.error as Error).message}
+        </p>
+      )}
+
+      {programs.isLoading && (
+        <p className="text-muted-foreground">Loading…</p>
+      )}
+      {programs.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {(programs.error as Error).message}
+        </p>
+      )}
+      {programs.data?.length === 0 && (
+        <p className="text-muted-foreground">No beta programs yet.</p>
+      )}
+
+      <div className="space-y-6">
+        {programs.data?.map((p) => (
+          <ProgramCard key={p.id} program={p} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function ProgramCard({ program }: { program: BetaProgram }) {
+  const queryClient = useQueryClient()
+  const [confirmingEnd, setConfirmingEnd] = useState(false)
+  const ended = program.ended_at !== null
+
+  const end = useMutation({
+    mutationFn: async () =>
+      unwrap(
+        await apiService.adminEndBetaProgram(program.id),
+        'Failed to end program'
+      ),
+    onSuccess: () => {
+      setConfirmingEnd(false)
+      // Ending a program also ends its members and links.
+      queryClient.invalidateQueries({ queryKey: ['admin-beta-programs'] })
+      queryClient.invalidateQueries({
+        queryKey: ['admin-beta-links', program.id],
+      })
+      queryClient.invalidateQueries({
+        queryKey: ['admin-beta-members', program.id],
+      })
+    },
+  })
+
+  return (
+    <Card data-program={program.id}>
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <CardTitle className="text-lg break-words">{program.name}</CardTitle>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Created {date(program.created_at)}
+            {program.ended_at !== null && (
+              <> · Ended {date(program.ended_at)}</>
+            )}
+          </p>
+        </div>
+        {!ended && !confirmingEnd && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setConfirmingEnd(true)}
+          >
+            End program
+          </Button>
+        )}
+      </CardHeader>
+      <CardContent className="space-y-6">
+        {confirmingEnd && (
+          <Confirm
+            label={`End ${program.name}`}
+            message="End this program? Its active members lose their membership and its links stop working."
+            confirmLabel="Confirm end"
+            pending={end.isPending}
+            onConfirm={() => end.mutate()}
+            onCancel={() => {
+              setConfirmingEnd(false)
+              end.reset()
+            }}
+          />
+        )}
+        {end.error && (
+          <p role="alert" className="text-sm text-destructive">
+            {(end.error as Error).message}
+          </p>
+        )}
+        <LinksSection program={program} />
+        <MembersSection program={program} />
+      </CardContent>
+    </Card>
+  )
+}
+
+// The in-page confirmation for a destructive action (as /admin/ai-words).
+function Confirm({
+  label,
+  message,
+  confirmLabel,
+  pending,
+  onConfirm,
+  onCancel,
+}: {
+  label: string
+  message: string
+  confirmLabel: string
+  pending: boolean
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  return (
+    <div
+      role="alertdialog"
+      aria-label={label}
+      className="space-y-2 rounded-md border border-warning bg-warning-muted px-3 py-2 text-sm text-warning-foreground"
+    >
+      <p>{message}</p>
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          variant="destructive"
+          disabled={pending}
+          onClick={onConfirm}
+        >
+          {confirmLabel}
+        </Button>
+        <Button size="sm" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function LinksSection({ program }: { program: BetaProgram }) {
+  const queryClient = useQueryClient()
+  const key = ['admin-beta-links', program.id]
+  const [maxClaims, setMaxClaims] = useState('1')
+  const [email, setEmail] = useState('')
+  const [expires, setExpires] = useState('')
+  const [formError, setFormError] = useState<string | null>(null)
+  const [copied, setCopied] = useState<number | null>(null)
+
+  const links = useQuery({
+    queryKey: key,
+    queryFn: async () =>
+      unwrap(
+        await apiService.adminListBetaLinks(program.id),
+        'Failed to load links'
+      ).links,
+  })
+
+  const create = useMutation({
+    mutationFn: async (body: BetaLinkInput) =>
+      unwrap(
+        await apiService.adminCreateBetaLink(program.id, body),
+        'Failed to create link'
+      ),
+    onSuccess: () => {
+      setEmail('')
+      setExpires('')
+      queryClient.invalidateQueries({ queryKey: key })
+    },
+  })
+
+  const revoke = useMutation({
+    mutationFn: async (id: number) =>
+      unwrap(await apiService.adminRevokeBetaLink(id), 'Failed to revoke link'),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
+  })
+
+  const submit = () => {
+    const n = Number(maxClaims)
+    if (!Number.isInteger(n) || n < MIN_CLAIMS || n > MAX_CLAIMS) {
+      setFormError(`Claim limit must be a whole number between 1 and 1000.`)
+      return
+    }
+    const body: BetaLinkInput = { max_claims: n }
+    if (email.trim()) body.allowed_email = email.trim()
+    if (expires) {
+      const t = new Date(expires).getTime()
+      if (Number.isNaN(t)) {
+        setFormError('Expiry is not a valid date.')
+        return
+      }
+      body.expires_at = t
+    }
+    setFormError(null)
+    create.mutate(body)
+  }
+
+  const copy = async (l: BetaLink) => {
+    await navigator.clipboard.writeText(
+      `${window.location.origin}/join/${l.token}`
+    )
+    setCopied(l.id)
+  }
+
+  const error = formError ?? (create.error ?? revoke.error)?.message ?? null
+  const id = `beta-${program.id}`
+
+  return (
+    <section aria-label="Invite links" className="space-y-3">
+      <h3 className="text-sm font-semibold">Invite links</h3>
+      {links.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {links.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {(links.error as Error).message}
+        </p>
+      )}
+      {links.data?.length === 0 && (
+        <p className="text-sm text-muted-foreground">No invite links yet.</p>
+      )}
+      <ul className="space-y-2">
+        {links.data?.map((l) => (
+          <li
+            key={l.id}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
+          >
+            <div className="min-w-0">
+              <span className="font-medium">{l.state}</span>
+              <span className="ml-2 text-muted-foreground">
+                {l.claim_count} / {l.max_claims} claimed
+              </span>
+              {l.allowed_email && (
+                <p className="break-all text-xs text-muted-foreground">
+                  Only {l.allowed_email}
+                </p>
+              )}
+              {l.expires_at !== null && (
+                <p className="text-xs text-muted-foreground">
+                  Expires {new Date(l.expires_at).toLocaleString()}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 gap-2">
+              <Button size="sm" variant="outline" onClick={() => copy(l)}>
+                Copy link
+              </Button>
+              {copied === l.id && (
+                <span className="self-center text-xs text-muted-foreground">
+                  Copied
+                </span>
+              )}
+              {l.revoked_at === null && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={revoke.isPending}
+                  onClick={() => revoke.mutate(l.id)}
+                >
+                  Revoke
+                </Button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      {program.ended_at === null && (
+        <form
+          className="grid gap-3 sm:grid-cols-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            submit()
+          }}
+        >
+          <div className="space-y-1">
+            <Label htmlFor={`${id}-max`}>Claim limit</Label>
+            <Input
+              id={`${id}-max`}
+              inputMode="numeric"
+              value={maxClaims}
+              onChange={(e) => setMaxClaims(e.target.value)}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`${id}-email`}>Allowed email (optional)</Label>
+            <Input
+              id={`${id}-email`}
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`${id}-expires`}>Expires at (optional)</Label>
+            <Input
+              id={`${id}-expires`}
+              type="datetime-local"
+              value={expires}
+              onChange={(e) => setExpires(e.target.value)}
+            />
+          </div>
+          <div className="sm:col-span-3">
+            <Button type="submit" size="sm" disabled={create.isPending}>
+              Create link
+            </Button>
+          </div>
+        </form>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </section>
+  )
+}
+
+function MembersSection({ program }: { program: BetaProgram }) {
+  const queryClient = useQueryClient()
+  const key = ['admin-beta-members', program.id]
+  const [removing, setRemoving] = useState<BetaMember | null>(null)
+
+  const members = useQuery({
+    queryKey: key,
+    queryFn: async () =>
+      unwrap(
+        await apiService.adminListBetaMembers(program.id),
+        'Failed to load members'
+      ).members,
+  })
+
+  const remove = useMutation({
+    mutationFn: async (id: number) =>
+      unwrap(
+        await apiService.adminRemoveBetaMember(id),
+        'Failed to remove member'
+      ),
+    onSuccess: () => {
+      setRemoving(null)
+      queryClient.invalidateQueries({ queryKey: key })
+    },
+  })
+
+  return (
+    <section aria-label="Members" className="space-y-3">
+      <h3 className="text-sm font-semibold">Members</h3>
+      {members.isLoading && (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      )}
+      {members.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {(members.error as Error).message}
+        </p>
+      )}
+      {members.data?.length === 0 && (
+        <p className="text-sm text-muted-foreground">No members yet.</p>
+      )}
+      <ul className="space-y-2">
+        {members.data?.map((m) => (
+          <li
+            key={m.id}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
+          >
+            <div className="min-w-0">
+              <p className="break-all font-medium">{m.email}</p>
+              <p className="text-xs text-muted-foreground">
+                Joined {date(m.started_at)} ·{' '}
+                {m.credits_granted.toLocaleString('en-US')} credits
+              </p>
+              {m.ended_at !== null && (
+                <p className="text-xs text-muted-foreground">
+                  Ended {date(m.ended_at)}
+                  {m.end_reason && ` (${m.end_reason})`}
+                </p>
+              )}
+            </div>
+            {m.ended_at === null && removing?.id !== m.id && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setRemoving(m)}
+              >
+                Remove
+              </Button>
+            )}
+            {removing?.id === m.id && (
+              <div className="basis-full">
+                <Confirm
+                  label={`Remove ${m.email}`}
+                  message="Remove this member from the program? Credits already granted stay on their account."
+                  confirmLabel="Confirm remove"
+                  pending={remove.isPending}
+                  onConfirm={() => remove.mutate(m.id)}
+                  onCancel={() => {
+                    setRemoving(null)
+                    remove.reset()
+                  }}
+                />
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {remove.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {(remove.error as Error).message}
+        </p>
+      )}
+    </section>
+  )
+}
