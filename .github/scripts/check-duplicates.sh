@@ -164,7 +164,18 @@ const survivesFromBase = (d) => {
   const matches = (dir, o, baseDir, p) => {
     const h = matched(dir, o)
     const b = matched(baseDir, p)
-    return h !== null && b !== null && b.includes(h)
+    if (h === null || b === null || h === '') return false
+    // The stretch must start and end on token boundaries of the base text: a
+    // search that begins inside an identifier ("oldName" -> "Name") is a
+    // changed token, not a surviving one.
+    const word = /\w/
+    for (let i = b.indexOf(h); i !== -1; i = b.indexOf(h, i + 1)) {
+      const end = i + h.length
+      const cutStart = i > 0 && word.test(b[i - 1]) && word.test(h[0])
+      const cutEnd = end < b.length && word.test(b[end]) && word.test(h[h.length - 1])
+      if (!cutStart && !cutEnd) return true
+    }
+    return false
   }
   return baseDups.some((b) =>
     [[b.firstFile, b.secondFile], [b.secondFile, b.firstFile]].some(

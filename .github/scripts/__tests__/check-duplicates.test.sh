@@ -306,18 +306,33 @@ commit_all edit
 run_check
 expect_pass
 
+name="shortening the first identifier of both copies fails"
+new_repo
+body AB >"$repo/enx-ui/src/a.ts"
+body AB >"$repo/enx-ui/src/b.ts"
+sed -i '1s/.*/oldName(input: Record<string, number>): number {/' "$repo/enx-ui/src/a.ts"
+sed -i '1s/.*/oldName(input: Record<string, number>): number {/' "$repo/enx-ui/src/b.ts"
+commit_all clone
+sed -i '1s/oldName/Name/' "$repo/enx-ui/src/a.ts"
+sed -i '1s/oldName/Name/' "$repo/enx-ui/src/b.ts"
+commit_all shorten
+run_check
+expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
+
+# b gains a line that begins with '++ ' (a '+++ ' line in the diff) and then a
+# one-sided edit that adds a line. A parser that loses the later hunk shifts
+# the surviving fragment by one line, so it no longer fits the base clone.
 name="a source line starting with '++ ' does not hide later hunks of its file"
 new_repo
 body A >"$repo/enx-ui/src/a.ts"
 body A >"$repo/enx-ui/src/b.ts"
 commit_all clone
-for f in a b; do
-  sed -i '1i ++ seed' "$repo/enx-ui/src/$f.ts"
-  sed -i '22s/\* 19/* 99999/' "$repo/enx-ui/src/$f.ts"
-done
+sed -i '1i ++ seed' "$repo/enx-ui/src/b.ts"
+sed -i '23a\  extraCall()' "$repo/enx-ui/src/b.ts"
+sed -i '23s/\* 19/* 99999/' "$repo/enx-ui/src/b.ts"
 commit_all edit
 run_check
-expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
+expect_pass
 
 if [ "$failures" -ne 0 ]; then
   printf '%d test(s) failed\n' "$failures" >&2
