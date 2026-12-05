@@ -72,7 +72,7 @@ const (
 	SourceTrial    Source = "trial"    // the sign-up trial, granted or expired
 	SourceReferral Source = "referral" // invite credits (ADR-051)
 	SourceBeta     Source = "beta"     // the closed-beta join credits (ADR-102)
-	SourceAI       Source = "ai"      // AI usage, or its refund after a failed call
+	SourceAI       Source = "ai"       // AI usage, or its refund after a failed call
 	SourceOther    Source = "other"
 )
 
