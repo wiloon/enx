@@ -76,9 +76,7 @@ export default function AdminBetaPage() {
         </p>
       )}
 
-      {programs.isLoading && (
-        <p className="text-muted-foreground">Loading…</p>
-      )}
+      {programs.isLoading && <p className="text-muted-foreground">Loading…</p>}
       {programs.error && (
         <p role="alert" className="text-sm text-destructive">
           {(programs.error as Error).message}
@@ -279,7 +277,9 @@ function LinksSection({ program }: { program: BetaProgram }) {
   return (
     <section aria-label="Invite links" className="space-y-3">
       <h3 className="text-sm font-semibold">Invite links</h3>
-      {links.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
+      {links.isLoading && (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      )}
       {links.error && (
         <p role="alert" className="text-sm text-destructive">
           {(links.error as Error).message}

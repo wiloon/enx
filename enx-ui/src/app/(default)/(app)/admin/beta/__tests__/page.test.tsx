@@ -265,7 +265,9 @@ describe('ending a program', () => {
     const dialog = screen.getByRole('alertdialog', {
       name: 'End Spring beta',
     })
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    )
 
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(api.adminEndBetaProgram).not.toHaveBeenCalled()
@@ -303,7 +305,9 @@ describe('removing a member', () => {
     const dialog = screen.getByRole('alertdialog', {
       name: 'Remove ann@example.com',
     })
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    )
 
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(api.adminRemoveBetaMember).not.toHaveBeenCalled()
@@ -311,7 +315,11 @@ describe('removing a member', () => {
 
   it('confirm removes the member and refreshes the list', async () => {
     api.adminRemoveBetaMember.mockImplementation(async () => {
-      members[0] = { ...member, ended_at: Date.UTC(2026, 10, 9), end_reason: 'removed' }
+      members[0] = {
+        ...member,
+        ended_at: Date.UTC(2026, 10, 9),
+        end_reason: 'removed',
+      }
       return { success: true, data: { success: true } }
     })
     renderPage()
