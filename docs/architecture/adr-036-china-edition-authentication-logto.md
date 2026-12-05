@@ -2,7 +2,7 @@
 
 | 字段 | 值 |
 |---|---|
-| **状态** | Accepted（2026-11-19） |
+| **状态** | Accepted（2026-11-19）(amended by ADR 113) |
 | **日期** | 2026-09-24 起草；2026-11-19 修订并接受 |
 | **决策者** | wiloon |
 | **前提** | [`adr-035`](./adr-035-global-and-china-editions-dual-deployment.md)（海外版 / 国内版双部署，版本差异只允许以部署配置存在） |
@@ -81,6 +81,8 @@ Logto 与国内版的 enx-api / enx-ui 部署在同一个境内环境，使用�
 法规里的「等」字让边界不算绝对清楚，上线前向备案初审员或通管局口头确认一次。
 
 ### 3. 身份认证是一个 seam，IdP 由部署配置选择
+
+（amended by [ADR 113](adr-113-china-edition-review-without-idp.md)：国内版公开审核期可以用 `AUTH_PROVIDER=none`。）
 
 遵循 ADR-035 第 1、3、4 条：两个版本跑同一份代码，差异只在部署配置。**业务规则不知道用户是用哪个 IdP 登录的**：生词本、配额、积分、试用、注销都只认本地用户身份，IdP 的差异只在 adapter 里。
 
