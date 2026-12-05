@@ -3,13 +3,13 @@
 # default origin/main). `task ci:duplicates` and .github/workflows/duplicates.yml
 # call it, so both run the same pinned jscpd.
 #
-# What counts as new: jscpd scans a checkout of HEAD and a checkout of the
-# merge-base of BASE and HEAD (both made with `git worktree`, so uncommitted
-# files are never scanned). A clone is identified by its content (its
-# fragment without whitespace), not by path or line number: a clone whose
-# tokens are unchanged is the same clone after a line shift, and a clone that
-# turns up more often than at the merge-base is new. jscpd 5.0.x has no
-# --baseline-from-ref, so the comparison is done here.
+# What counts as new: jscpd scans a checkout of HEAD (made with `git
+# worktree`, so uncommitted files are never scanned) with --baseline-from-ref
+# set to the merge-base of BASE and HEAD, and reports `isNew` for each clone.
+# jscpd matches clones by a token fingerprint, not by path or line number,
+# so a clone whose tokens are unchanged is the same clone. (jscpd 5.1.1 still
+# treats a type-annotation-only edit of two .ts files as a new clone.)
+# --fail-on-new-clones stays off: its exit status would skip the filters below.
 #
 # A new clone fails when at least one side is in `git diff --name-only
 # BASE...HEAD`. A clone between exactly the two files of one PAIRS entry in
@@ -20,7 +20,7 @@
 # run `git fetch origin main` first when BASE is origin/main.
 set -euo pipefail
 
-JSCPD_VERSION=5.1.0
+JSCPD_VERSION=5.1.1
 # Exact clones only. 20 lines / 120 tokens is below what a 30-line function of
 # real statements gives and keeps `main` at a handful of known clones.
 MIN_LINES=20
@@ -45,7 +45,6 @@ merge_base=$(git merge-base "$base_id" "$head_id") ||
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-duplicates.XXXXXX")
 cleanup() {
   git -C "$root" worktree remove --force "$tmp/head" >/dev/null 2>&1 || true
-  git -C "$root" worktree remove --force "$tmp/base" >/dev/null 2>&1 || true
   git -C "$root" worktree prune >/dev/null 2>&1 || true
   rm -rf "$tmp"
 }
@@ -57,8 +56,9 @@ awk '/^PAIRS=\(/ { in_pairs = 1; next } in_pairs && /^\)/ { exit } in_pairs { gs
 
 git diff --name-only "$base_id...$head_id" >"$tmp/changed.txt"
 
-scan() { # scan <checkout> <report dir>
+scan() { # scan <checkout> <report dir> <baseline ref>
   (cd "$1" && npx --yes "jscpd@$JSCPD_VERSION" \
+    --baseline-from-ref "$3" \
     --min-lines "$MIN_LINES" --min-tokens "$MIN_TOKENS" \
     --format go,bash,javascript,jsx,typescript,tsx \
     --cross-formats js-ts \
@@ -69,30 +69,27 @@ scan() { # scan <checkout> <report dir>
 }
 
 git worktree add --detach --quiet "$tmp/head" "$head_id"
-git worktree add --detach --quiet "$tmp/base" "$merge_base"
-scan "$tmp/head" "$tmp/head-report"
-scan "$tmp/base" "$tmp/base-report"
+scan "$tmp/head" "$tmp/head-report" "$merge_base"
 
-node - "$tmp/head-report/jscpd-report.json" "$tmp/base-report/jscpd-report.json" \
+node - "$tmp/head-report/jscpd-report.json" \
   "$tmp/changed.txt" "$tmp/pairs.txt" "${GITHUB_ACTIONS:-}" <<'JS'
 const fs = require('fs')
-const [headPath, basePath, changedPath, pairsPath, inActions] = process.argv.slice(2)
+const [headPath, changedPath, pairsPath, inActions] = process.argv.slice(2)
 const read = (p) => JSON.parse(fs.readFileSync(p, 'utf8')).duplicates
 const lines = (p) => fs.readFileSync(p, 'utf8').split('\n').filter(Boolean)
-const key = (d) => d.fragment.replace(/\s+/g, '')
-const count = (clones) => {
-  const m = new Map()
-  for (const d of clones) m.set(key(d), (m.get(key(d)) || 0) + 1)
-  return m
-}
 const head = read(headPath)
-const baseCounts = count(read(basePath))
-const headCounts = count(head)
 const changed = new Set(lines(changedPath))
 const pairSets = lines(pairsPath).map((l) => l.trim().split(/\s+/).sort().join('\n'))
 
+// jscpd sets isNew on one clone of a group of identical fragments, and with a
+// higher multiplicity it may pick the old pair, not the one a change added. So
+// every clone sharing a new clone's fragment counts as new; the changed-file
+// filter below then drops the old pair.
+const key = (d) => d.fragment.replace(/\s+/g, '')
+const newKeys = new Set(head.filter((d) => d.isNew === true).map(key))
+
 const fresh = head.filter((d) => {
-  if ((headCounts.get(key(d)) || 0) <= (baseCounts.get(key(d)) || 0)) return false
+  if (!newKeys.has(key(d))) return false
   const a = d.firstFile.name
   const b = d.secondFile.name
   if (!changed.has(a) && !changed.has(b)) return false
