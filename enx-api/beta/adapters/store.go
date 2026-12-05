@@ -1,0 +1,172 @@
+// Package adapters binds the beta domain to SQLite and the credit ledger.
+package adapters
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"enx-api/account"
+	"enx-api/beta"
+	"enx-api/billing/credit"
+	"enx-api/utils/sqlitex"
+
+	"gorm.io/gorm"
+)
+
+// Store is beta.Repository over the application database. db must be opened
+// with _txlock=immediate, as sqlitex does, so a claim takes the write lock
+// before it reads.
+type Store struct {
+	db   *gorm.DB
+	hmac account.EmailHMAC
+}
+
+var _ beta.Repository = (*Store)(nil)
+
+// NewStore returns the Store over db. hmac derives the trial identity key
+// from the local account email.
+func NewStore(db *gorm.DB, hmac account.EmailHMAC) *Store {
+	return &Store{db: db, hmac: hmac}
+}
+
+type loaded struct {
+	snap      beta.Snapshot
+	linkID    int64
+	programID int64
+}
+
+// load reads the facts for token and userID through tx. A user with no users
+// row yields credit.ErrNoUser.
+func (s *Store) load(tx *gorm.DB, token, userID string) (loaded, error) {
+	var links []sqlitex.BetaInviteLink
+	if err := tx.Where("token = ?", token).Limit(1).Find(&links).Error; err != nil {
+		return loaded{}, err
+	}
+	if len(links) == 0 {
+		return loaded{}, nil
+	}
+	link := links[0]
+	var program sqlitex.BetaProgram
+	if err := tx.First(&program, link.ProgramId).Error; err != nil {
+		return loaded{}, err
+	}
+	var users []sqlitex.User
+	if err := tx.Select("email").Where("id = ?", userID).Limit(1).Find(&users).Error; err != nil {
+		return loaded{}, err
+	}
+	if len(users) == 0 {
+		return loaded{}, credit.ErrNoUser
+	}
+	email := users[0].Email
+	identity := s.hmac.Of(email)
+
+	snap := beta.Snapshot{
+		Found:        true,
+		ProgramName:  program.Name,
+		ProgramEnded: program.EndedAt != nil,
+		MaxClaims:    link.MaxClaims,
+		ClaimCount:   link.ClaimCount,
+		Revoked:      link.RevokedAt != nil,
+		AccountEmail: email,
+		IdentityKey:  identity,
+	}
+	if link.AllowedEmail != nil {
+		snap.AllowedEmail = *link.AllowedEmail
+	}
+	if link.ExpiresAt != nil {
+		t := time.UnixMilli(*link.ExpiresAt)
+		snap.ExpiresAt = &t
+	}
+	var memberships []sqlitex.BetaMembership
+	if err := tx.Where("program_id = ? AND user_id = ?", link.ProgramId, userID).Limit(1).Find(&memberships).Error; err != nil {
+		return loaded{}, err
+	}
+	if len(memberships) > 0 {
+		snap.ActiveMember = memberships[0].EndedAt == nil
+		snap.Claimed = !snap.ActiveMember
+	}
+	if identity != "" && !snap.Claimed {
+		var n int64
+		if err := tx.Model(&sqlitex.BetaClaimRecord{}).
+			Where("program_id = ? AND identity_hmac = ?", link.ProgramId, identity).Count(&n).Error; err != nil {
+			return loaded{}, err
+		}
+		snap.Claimed = n > 0
+	}
+	return loaded{snap: snap, linkID: link.Id, programID: link.ProgramId}, nil
+}
+
+// Snapshot is the read-only view of token for userID.
+func (s *Store) Snapshot(ctx context.Context, token, userID string) (beta.Snapshot, error) {
+	l, err := s.load(s.db.WithContext(ctx), token, userID)
+	return l.snap, err
+}
+
+// Claim runs the claim rules and writes in one transaction: it raises the
+// link's count while it is below the cap, inserts the membership and the
+// claim record, and grants the join credits. Any failure rolls all of it
+// back.
+func (s *Store) Claim(ctx context.Context, token, userID string, credits int64, at time.Time) (beta.ClaimResult, error) {
+	var res beta.ClaimResult
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		l, err := s.load(tx, token, userID)
+		if err != nil {
+			return err
+		}
+		if state := beta.Evaluate(l.snap, credits, at); state != beta.StateClaimable {
+			res = beta.ClaimResult{State: state}
+			return nil
+		}
+		raised := tx.Model(&sqlitex.BetaInviteLink{}).
+			Where("id = ? AND claim_count < max_claims", l.linkID).
+			Update("claim_count", gorm.Expr("claim_count + 1"))
+		if raised.Error != nil {
+			return raised.Error
+		}
+		if raised.RowsAffected == 0 {
+			res = beta.ClaimResult{State: beta.StateFull}
+			return nil
+		}
+		nowMs := at.UnixMilli()
+		member := sqlitex.BetaMembership{
+			ProgramId: l.programID, UserId: userID, InviteLinkId: l.linkID,
+			CreditsGranted: credits, StartedAt: nowMs,
+		}
+		if err := tx.Create(&member).Error; err != nil {
+			return err
+		}
+		if err := tx.Create(&sqlitex.BetaClaimRecord{
+			ProgramId: l.programID, IdentityHmac: l.snap.IdentityKey, CreatedAt: nowMs,
+		}).Error; err != nil {
+			return err
+		}
+		if err := credit.GrantBetaTx(tx, userID, member.Id, credits, l.snap.ProgramName, at); err != nil {
+			return err
+		}
+		res = beta.ClaimResult{State: beta.StateClaimable, Membership: beta.Membership{
+			ID: member.Id, ProgramName: l.snap.ProgramName, CreditsGranted: credits, StartedAt: at,
+		}}
+		return nil
+	})
+	if err != nil && isUniqueViolation(err) {
+		// A concurrent claim won; the transaction is rolled back, so
+		// classify from what is committed.
+		l, lerr := s.load(s.db.WithContext(ctx), token, userID)
+		if lerr != nil {
+			return beta.ClaimResult{}, lerr
+		}
+		if state := beta.Evaluate(l.snap, credits, at); state != beta.StateClaimable {
+			return beta.ClaimResult{State: state}, nil
+		}
+	}
+	if err != nil {
+		return beta.ClaimResult{}, err
+	}
+	return res, nil
+}
+
+func isUniqueViolation(err error) bool {
+	return err != nil && !errors.Is(err, context.Canceled) && strings.Contains(err.Error(), "UNIQUE constraint failed")
+}

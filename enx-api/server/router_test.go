@@ -241,6 +241,8 @@ func TestSignedInRoutesRequireASession(t *testing.T) {
 		{http.MethodPost, "/api/feedback"},
 		{http.MethodGet, "/api/admin/feedback"},
 		{http.MethodPatch, "/api/admin/feedback/f1"},
+		{http.MethodGet, "/api/beta/invites/tok"},
+		{http.MethodPost, "/api/beta/invites/tok/claim"},
 	} {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, httptest.NewRequest(route.method, route.path, strings.NewReader(`{}`)))
