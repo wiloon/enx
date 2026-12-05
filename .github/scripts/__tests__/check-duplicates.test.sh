@@ -45,15 +45,22 @@ PAIRS_EOF
   git_in commit -qm seed
 }
 
+# stmts <tag> <count> prints count statements of real code (about 15 jscpd
+# tokens each); body and the short fixtures below share it.
+stmts() {
+  local i
+  for i in $(seq 1 "$2"); do
+    echo "  total${1} += input.k${1}${i} * ${i} + Math.max(input.m${1}${i}, ${i})"
+  done
+}
+
 # body <tag> prints a 30-line TypeScript function of real statements. A
 # different tag gives different tokens.
 body() {
-  local tag=$1 i
+  local tag=$1
   echo "export function work${tag}(input: Record<string, number>): number {"
   echo "  let total${tag} = 0"
-  for i in $(seq 1 27); do
-    echo "  total${tag} += input.k${tag}${i} * ${i} + Math.max(input.m${tag}${i}, ${i})"
-  done
+  stmts "$tag" 27
   echo "  return total${tag}"
   echo "}"
 }
@@ -175,17 +182,9 @@ body A >"$repo/enx-ui/src/b.ts"
 run_check
 expect_pass
 
-# six_lines <tag> prints n statements of real code (about 15 jscpd tokens each).
 # Six of them are over 5 lines and 50 tokens, under the old 20 lines / 120.
 # A file wraps them in a head and a tail with its own tokens, so jscpd cannot
 # extend a match past the block.
-stmts() { # stmts <tag> <count>
-  local i
-  for i in $(seq 1 "$2"); do
-    echo "  total${1} += input.k${1}${i} * ${i} + Math.max(input.m${1}${i}, ${i})"
-  done
-}
-
 wrapped() { # wrapped <file tag> <body from stdin>
   echo "export const head${1} = '${1}head'"
   cat
@@ -283,7 +282,42 @@ commit_all original
 } | wrapped B >"$repo/enx-ui/src/b.test.ts"
 commit_all marked
 run_check
-expect_fail_naming enx-ui/src/a.test.ts enx-ui/src/b.test.ts
+expect_fail_naming enx-ui/src/a.test.ts:8-14 enx-ui/src/b.test.ts:10-16
+
+name="editing the function name on the first line of both copies fails"
+new_repo
+body A >"$repo/enx-ui/src/a.ts"
+body A >"$repo/enx-ui/src/b.ts"
+commit_all clone
+sed -i '1s/workA/workAA/' "$repo/enx-ui/src/a.ts"
+sed -i '1s/workA/workAA/' "$repo/enx-ui/src/b.ts"
+commit_all rename
+run_check
+expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
+
+name="a one-sided edit of a clone whose copies differ by a blank line passes"
+new_repo
+body A >"$repo/enx-ui/src/a.ts"
+body A >"$repo/enx-ui/src/b.ts"
+sed -i '10a\\' "$repo/enx-ui/src/a.ts"
+commit_all clone
+sed -i '21s/\* 19/* 99999/' "$repo/enx-ui/src/b.ts"
+commit_all edit
+run_check
+expect_pass
+
+name="a source line starting with '++ ' does not hide later hunks of its file"
+new_repo
+body A >"$repo/enx-ui/src/a.ts"
+body A >"$repo/enx-ui/src/b.ts"
+commit_all clone
+for f in a b; do
+  sed -i '1i ++ seed' "$repo/enx-ui/src/$f.ts"
+  sed -i '22s/\* 19/* 99999/' "$repo/enx-ui/src/$f.ts"
+done
+commit_all edit
+run_check
+expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
 
 if [ "$failures" -ne 0 ]; then
   printf '%d test(s) failed\n' "$failures" >&2

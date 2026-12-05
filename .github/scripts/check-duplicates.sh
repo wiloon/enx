@@ -81,9 +81,10 @@ git diff --no-renames --no-color -U0 "$merge_base" "$head_id" >"$tmp/line-diff.t
 
 node - "$tmp/head-report/jscpd-report.json" \
   "$tmp/changed.txt" "$tmp/pairs.txt" "${GITHUB_ACTIONS:-}" \
-  "$tmp/base-report/jscpd-report.json" "$tmp/line-diff.txt" <<'JS'
+  "$tmp/base-report/jscpd-report.json" "$tmp/line-diff.txt" "$tmp/head" "$tmp/base" <<'JS'
 const fs = require('fs')
-const [headPath, changedPath, pairsPath, inActions, basePath, diffPath] = process.argv.slice(2)
+const [headPath, changedPath, pairsPath, inActions, basePath, diffPath, headDir, baseDir] =
+  process.argv.slice(2)
 const read = (p) => JSON.parse(fs.readFileSync(p, 'utf8')).duplicates
 const lines = (p) => fs.readFileSync(p, 'utf8').split('\n').filter(Boolean)
 const head = read(headPath)
@@ -100,8 +101,18 @@ const baseDups = read(basePath)
 const hunks = new Map()
 {
   let file = null
+  let inHeader = false // between "diff --git" and the first hunk of a file
   for (const l of fs.readFileSync(diffPath, 'utf8').split('\n')) {
-    if (l.startsWith('+++ ')) file = l.startsWith('+++ b/') ? l.slice(6) : null
+    if (l.startsWith('diff --git ')) {
+      inHeader = true
+      file = null
+      continue
+    }
+    if (inHeader && l.startsWith('+++ ')) {
+      file = l.startsWith('+++ b/') ? l.slice(6) : null
+      continue
+    }
+    if (l.startsWith('@@')) inHeader = false
     const m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(l)
     if (m && file) {
       if (!hunks.has(file)) hunks.set(file, [])
@@ -131,14 +142,37 @@ const baseRange = (o) => {
   if (prev === null) return null
   return { name: o.name, first: prev - (o.end - o.start - 2) - 1, last: prev + 1 }
 }
+const matched = (dir, o) => {
+  try {
+    const text = fs.readFileSync(`${dir}/${o.name}`, 'utf8')
+    return text.slice(o.startLoc.position, o.endLoc.position).replace(/\s+/g, '')
+  } catch {
+    return null
+  }
+}
 const survivesFromBase = (d) => {
   const x = baseRange(d.firstFile)
   const y = baseRange(d.secondFile)
   if (!x || !y) return false
   const fits = (r, o) => r.name === o.name && r.first >= o.start && r.last <= o.end
+  // The first and last lines are only partly matched, so line offsets say
+  // nothing about token positions (a blank line in one base copy shifts them).
+  // The matched text of each head occurrence (cut at jscpd's start/end
+  // positions) must instead be a stretch of the matching base occurrence's
+  // text: an edit applied to both sides, even on a boundary line, adds tokens
+  // the base clone lacks.
+  const matches = (dir, o, baseDir, p) => {
+    const h = matched(dir, o)
+    const b = matched(baseDir, p)
+    return h !== null && b !== null && b.includes(h)
+  }
   return baseDups.some((b) =>
     [[b.firstFile, b.secondFile], [b.secondFile, b.firstFile]].some(
-      ([p, q]) => fits(x, p) && fits(y, q) && x.first - p.start === y.first - q.start,
+      ([p, q]) =>
+        fits(x, p) &&
+        fits(y, q) &&
+        matches(headDir, d.firstFile, baseDir, p) &&
+        matches(headDir, d.secondFile, baseDir, q),
     ),
   )
 }
