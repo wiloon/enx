@@ -43,14 +43,16 @@ type DeleteOptions struct {
 }
 
 // DeleteOwn is the user deleting their own account, confirmed by typing
-// their email.
-func (s *Service) DeleteOwn(ctx context.Context, userID, confirmEmail string) error {
+// DELETE (ADR-036 Decision 8). Only ASCII space, tab, CR and LF are trimmed
+// from both ends, the same rule as the UI; strings.TrimSpace would also trim
+// U+0085 and U+00A0.
+func (s *Service) DeleteOwn(ctx context.Context, userID, confirmation string) error {
 	u, err := s.target(ctx, userID)
 	if err != nil {
 		return err
 	}
-	if normalizeEmail(confirmEmail) != normalizeEmail(u.Email) {
-		return ErrEmailMismatch
+	if strings.Trim(confirmation, " \t\r\n") != "DELETE" {
+		return ErrConfirmationMismatch
 	}
 	return s.delete(ctx, u, DeleteOptions{})
 }

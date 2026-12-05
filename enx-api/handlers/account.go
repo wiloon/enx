@@ -20,18 +20,18 @@ type AccountHandler struct {
 
 func NewAccountHandler(svc *account.Service) *AccountHandler { return &AccountHandler{svc: svc} }
 
-// DeleteMe handles DELETE /api/me with {"email": "<their email>"}.
+// DeleteMe handles DELETE /api/me with {"confirmation": "DELETE"}.
 func (h *AccountHandler) DeleteMe(c *gin.Context) {
 	var req struct {
-		Email string `json:"email"`
+		Confirmation string `json:"confirmation"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "email_mismatch",
-			"message": "Type your email to confirm."})
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "confirmation_mismatch",
+			"message": "Type DELETE to confirm."})
 		return
 	}
 	userID := middleware.GetUserIDFromContext(c)
-	err := h.svc.DeleteOwn(c.Request.Context(), userID, req.Email)
+	err := h.svc.DeleteOwn(c.Request.Context(), userID, req.Confirmation)
 	h.respond(c, "delete_own", userID, err)
 }
 
@@ -88,8 +88,8 @@ func (h *AccountHandler) respond(c *gin.Context, action, targetUserID string, er
 	case errors.Is(err, account.ErrRenewingSubscription):
 		status, code, message = http.StatusConflict, "subscription_active",
 			"Cancel your subscription on the Billing page before deleting your account."
-	case errors.Is(err, account.ErrEmailMismatch):
-		status, code, message = http.StatusBadRequest, "email_mismatch", "That email does not match your account."
+	case errors.Is(err, account.ErrConfirmationMismatch):
+		status, code, message = http.StatusBadRequest, "confirmation_mismatch", "Type DELETE exactly to confirm."
 	default:
 		logger.Errorf("account action %s by %s on %s failed: %v", action, operator, targetUserID, err)
 	}
