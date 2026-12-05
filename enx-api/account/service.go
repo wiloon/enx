@@ -162,8 +162,6 @@ func (s *Service) target(ctx context.Context, userID string) (User, error) {
 	return u, nil
 }
 
-func normalizeEmail(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
-
 func (s *Service) checkDeletion(ctx context.Context, userID string) error {
 	if s.deletion != nil {
 		verdict, checkErr := s.deletion.Check(ctx, userID)
