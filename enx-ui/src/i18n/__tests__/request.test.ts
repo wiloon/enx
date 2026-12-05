@@ -98,6 +98,17 @@ describe('request config outside [locale]', () => {
     }
   })
 
+  it('serves /welcome in Chinese without a cookie when UI_LANGUAGES=en,zh and the default is zh', async () => {
+    process.env.UI_LANGUAGES = 'en,zh'
+    process.env.UI_DEFAULT_LANGUAGE = 'zh'
+    try {
+      pathname = '/welcome'
+      expect((await configure()).locale).toBe('zh')
+    } finally {
+      delete process.env.UI_LANGUAGES
+    }
+  })
+
   it.each([
     '/sign-in',
     '/sign-up/verify-email-address',
