@@ -253,8 +253,14 @@ tasks:
         echo "Reload the extension in chrome://extensions after a rebuild; close Chromium to stop."
         node dev-chrome.mjs --target {{.TARGET}} "$url"
 
+  release:check:
+    desc: 'Release preflight (ADR-110): list open needs-verify issues; exits non-zero when any are open or the lookup fails. Run before tagging v*'
+    dir: enx-chrome
+    cmds:
+      - fnm exec --using=.node-version -- node scripts/release-check.mjs
+
   chrome:release:
-    desc: 'Release the extension to production: tag origin/main as chrome-v<version> and push; GitHub Actions attaches the store zip to a GitHub Release (task chrome:release -- 0.1.2)'
+    desc: 'Release the extension to production: tag origin/main as chrome-v<version> and push; GitHub Actions attaches the store zip to a GitHub Release. Open needs-verify issues block it unless FORCE=true (task chrome:release -- 0.1.2)'
     dir: enx-chrome
     cmds:
       - task release -- {{.CLI_ARGS}}
