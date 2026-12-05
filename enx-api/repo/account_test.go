@@ -59,6 +59,9 @@ func TestAccountsDeleteDataRemovesPersonalRowsAndKeepsTheLedger(t *testing.T) {
 			&sqlitex.UserPreference{UserId: id, Key: "k", Value: "true", UpdatedAt: 1},
 			&sqlitex.ReferralCode{UserId: id, Code: id + "-code", CreatedAt: 1},
 			&sqlitex.CreditAccount{UserId: id, UpdatedAt: 1},
+				&sqlitex.CreditTransaction{Id: "beta:" + id, UserId: id, Type: "GRANT_BETA", Amount: 5, BalanceAfter: 5, CreatedAt: 1},
+				&sqlitex.BetaMembership{ProgramId: 1, UserId: id, InviteLinkId: 1, CreditsGranted: 5, StartedAt: 1},
+				&sqlitex.BetaClaimRecord{ProgramId: 1, IdentityHmac: id + "-hmac", CreatedAt: 1},
 			&sqlitex.CreditTransaction{Id: id + "-tx", UserId: id, Type: "GRANT_TOPUP", Amount: 5, BalanceAfter: 5, CreatedAt: 1},
 			&sqlitex.Subscription{UserId: id, StripeCustomerId: id + "-cus", StripeSubscriptionId: stringPointer(id + "-sub"), Status: "canceled", CreatedAt: 1, UpdatedAt: 1},
 		} {
@@ -82,10 +85,22 @@ func TestAccountsDeleteDataRemovesPersonalRowsAndKeepsTheLedger(t *testing.T) {
 			t.Errorf("%s: %d row(s) of alice and %d of bob, want 0 and 1", table, a, b)
 		}
 	}
-	for _, table := range []string{"credit_transactions", "subscriptions"} {
-		if n := countRows(t, table, "user_id", "alice"); n != 1 {
+	for table, want := range map[string]int64{"credit_transactions": 2, "subscriptions": 1} {
+		if n := countRows(t, table, "user_id", "alice"); n != want {
 			t.Errorf("%s: %d row(s) of alice, want the ledger row kept", table, n)
 		}
+	}
+	if n := countRows(t, "beta_memberships", "user_id", "alice"); n != 0 {
+		t.Errorf("beta_memberships: %d row(s) of alice left (ADR-102 Decision 4)", n)
+	}
+	if n := countRows(t, "beta_memberships", "user_id", "bob"); n != 1 {
+		t.Error("another user's beta membership must be untouched")
+	}
+	if n := countRows(t, "beta_claim_records", "identity_hmac", "alice-hmac"); n != 1 {
+		t.Errorf("beta_claim_records: %d row(s) of alice, want the claim record kept", n)
+	}
+	if n := countRows(t, "credit_transactions", "id", "beta:alice"); n != 1 {
+		t.Errorf("GRANT_BETA ledger rows of alice: %d, want kept", n)
 	}
 	if n := countRows(t, "users", "id", "bob"); n != 1 {
 		t.Fatal("another user's rows must be untouched")

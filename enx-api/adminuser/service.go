@@ -273,7 +273,7 @@ func (s *Service) summarize(a Account, sums map[string]LedgerSum) UserSummary {
 		Balance:        a.SubscriptionBalance + a.TopupBalance + trial,
 		Totals: Totals{
 			Paid:       sum("GRANT_TOPUP", "GRANT_SUBSCRIPTION"),
-			Gifted:     sum("GRANT_ADMIN", "DEDUCT_ADMIN", "GRANT_REFERRAL_BONUS", "GRANT_REFERRAL_REWARD"),
+			Gifted:     sum("GRANT_ADMIN", "DEDUCT_ADMIN", "GRANT_REFERRAL_BONUS", "GRANT_REFERRAL_REWARD", "GRANT_BETA"),
 			Trial:      sum("GRANT_TRIAL"),
 			Consumed:   -sum("CONSUME", "SETTLE", "REFUND"),
 			ClawedBack: -sum("CLAWBACK"),

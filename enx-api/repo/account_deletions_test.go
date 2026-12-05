@@ -286,6 +286,18 @@ func TestAccountDeletionsPrepareThatFailsLeavesTheAttemptReversible(t *testing.T
 func TestAccountDeletionsCompleteDeletesTheAccountAndKeepsADeletedGate(t *testing.T) {
 	newAccountDB(t)
 	seedAccount(t, "alice", "alice@example.com")
+	seedAccount(t, "bob", "bob@example.com")
+	for _, id := range []string{"alice", "bob"} {
+		for _, row := range []any{
+			&sqlitex.BetaMembership{ProgramId: 1, UserId: id, InviteLinkId: 1, CreditsGranted: 5, StartedAt: 1},
+			&sqlitex.BetaClaimRecord{ProgramId: 1, IdentityHmac: id + "-hmac", CreatedAt: 1},
+			&sqlitex.CreditTransaction{Id: "beta:" + id, UserId: id, Type: "GRANT_BETA", Amount: 5, BalanceAfter: 5, CreatedAt: 1},
+		} {
+			if err := sqlitex.DB.Create(row).Error; err != nil {
+				t.Fatalf("seed %T: %v", row, err)
+			}
+		}
+	}
 	ctx, now := context.Background(), time.Now()
 	deletions := AccountDeletions{}
 
@@ -298,6 +310,18 @@ func TestAccountDeletionsCompleteDeletesTheAccountAndKeepsADeletedGate(t *testin
 	}
 	if err := deletions.Complete(ctx, a, now); err != nil {
 		t.Fatalf("Complete: %v", err)
+	}
+
+	for table, want := range map[string][2]int64{"beta_memberships": {0, 1}} {
+		if a, b := countRows(t, table, "user_id", "alice"), countRows(t, table, "user_id", "bob"); a != want[0] || b != want[1] {
+			t.Errorf("%s: %d row(s) of alice and %d of bob, want %v", table, a, b, want)
+		}
+	}
+	if n := countRows(t, "beta_claim_records", "identity_hmac", "alice-hmac"); n != 1 {
+		t.Errorf("beta_claim_records of alice: %d, want kept", n)
+	}
+	if n := countRows(t, "credit_transactions", "id", "beta:alice"); n != 1 {
+		t.Errorf("GRANT_BETA rows of alice: %d, want kept", n)
 	}
 
 	if states := gateStates(t, "alice"); len(states) != 1 || states[0] != "deleted" {
