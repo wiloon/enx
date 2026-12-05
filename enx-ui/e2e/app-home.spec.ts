@@ -50,6 +50,21 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
         body: JSON.stringify(overview(vocabTotal)),
       })
     )
+    // A user with no words who finished setup stays on Home. Unanswered, the
+    // preferences read fails and Home sends the user to /welcome.
+    await page.route('**/api/me/preferences', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          onboardingCompleted: {
+            value: true,
+            effective: true,
+            editable: false,
+          },
+        }),
+      })
+    )
     await page.route('**/api/billing/me', (route) =>
       route.fulfill({
         status: 200,
