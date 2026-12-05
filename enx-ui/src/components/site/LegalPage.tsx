@@ -2,10 +2,7 @@ import Link from 'next/link'
 import SiteHeader from '@/components/site/SiteHeader'
 import SiteFooter from '@/components/site/SiteFooter'
 import { LEGAL } from '@/lib/legal'
-import {
-  currentUiDefaultLanguage,
-  offeredUiLanguages,
-} from '@/lib/runtimeEnv'
+import { currentUiDefaultLanguage, offeredUiLanguages } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage, offersLanguageChoice } from '@/lib/uiLanguage'
 
 // Shared shell for the legal pages, in both languages. The prose is long, so

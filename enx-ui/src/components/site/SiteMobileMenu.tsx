@@ -4,10 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Menu, X } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import { SITE } from '@/lib/site'
-import {
-  currentUiDefaultLanguage,
-  offeredUiLanguages,
-} from '@/lib/runtimeEnv'
+import { currentUiDefaultLanguage, offeredUiLanguages } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage, offersLanguageChoice } from '@/lib/uiLanguage'
 import ChromeStoreCta from './ChromeStoreCta'
 import { SITE_NAV } from './siteNav'

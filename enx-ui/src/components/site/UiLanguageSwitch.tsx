@@ -3,10 +3,7 @@
 import { Languages } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import { usePathname, useRouter } from 'next/navigation'
-import {
-  currentUiDefaultLanguage,
-  offeredUiLanguages,
-} from '@/lib/runtimeEnv'
+import { currentUiDefaultLanguage, offeredUiLanguages } from '@/lib/runtimeEnv'
 import {
   isLocalisedByChoice,
   offersLanguageChoice,

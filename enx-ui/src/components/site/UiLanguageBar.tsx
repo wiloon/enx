@@ -4,10 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { X } from 'lucide-react'
-import {
-  currentUiDefaultLanguage,
-  offeredUiLanguages,
-} from '@/lib/runtimeEnv'
+import { currentUiDefaultLanguage, offeredUiLanguages } from '@/lib/runtimeEnv'
 import {
   offersLanguageChoice,
   uiLanguageChoiceCookie,

@@ -1,9 +1,6 @@
 import Link from 'next/link'
 import { useLocale, useTranslations } from 'next-intl'
-import {
-  currentUiDefaultLanguage,
-  offeredUiLanguages,
-} from '@/lib/runtimeEnv'
+import { currentUiDefaultLanguage, offeredUiLanguages } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
 import { hrefInUiLanguage, offersLanguageChoice } from '@/lib/uiLanguage'
 import LogoMark from './LogoMark'
