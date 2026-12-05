@@ -23,13 +23,7 @@ const calls: Call[] = [
     { max_claims: 5, allowed_email: 'a@b.c' },
   ],
   ['adminRevokeBetaLink', [11], 'POST', `${base}/links/11/revoke`, undefined],
-  [
-    'adminListBetaMembers',
-    [7],
-    'GET',
-    `${base}/programs/7/members`,
-    undefined,
-  ],
+  ['adminListBetaMembers', [7], 'GET', `${base}/programs/7/members`, undefined],
   [
     'adminRemoveBetaMember',
     [21],
