@@ -65,6 +65,13 @@ All three sub-projects keep the domain apart from the machinery around it:
 - **Legacy files shrink as you touch them.** `content.tsx`, `SidePanel.tsx` and `background.ts` still mix rules with wiring. When a change lands in one, pin the behaviour you touch with tests, then move that rule into `src/lib/`; leave the rest for its own change.
 - **Plain stays plain.** A CRUD endpoint or a static view gets no service layer for its own sake.
 
+## Reuse before you write: every sub-project
+
+- **Search first.** Before adding a function, helper, hook, component or SQL query, search the repository for one that does the same job. Call it where it lives, or extend it there; don't copy it.
+- **Two copies in one sub-project become one.** Move the logic to the layer that kind of code already uses, and call it from both places. The layers are in "Domain-driven design" and "enx-api (Go)" above and in [ADR-078](docs/architecture/adr-078-enx-api-package-layout.md) Decision 1; this rule adds none and moves nothing across them. A plain CRUD package keeps its SQL and handler inside itself. A helper shared across handlers stays in `platform/` or `utils/`, never in one domain's `httpapi/`.
+- **enx-chrome and enx-ui share no import.** enx-ui's image builds from `enx-ui/` alone. Code both need is a deliberate copy: add the pair to `PAIRS` in `.github/scripts/check-copied-files.sh` and give both files the "change both together." header, as `pronunciation.ts` and `phonetic.ts` do.
+- **Reuse is not a reason for a seam.** Don't add an abstraction for a hypothetical caller. When a port or seam is warranted, see `codebase-design`.
+
 ## enx-api (Go)
 
 - **DDD layering.** Handlers do HTTP only. Business rules live in domain packages such as `dictionary/`, `account/`, `billing/`. New SQL goes in the domain's `adapters/` subpackage and new HTTP code in its `httpapi/` subpackage; a plain CRUD package keeps both inside itself. `repo/`, `handlers/` and `enx/` are legacy being emptied (ADR-078): move code out of them, never add to them. A domain service receives its repositories and data sources as interfaces through a constructor, so its unit tests run on fakes with no database. Plain CRUD stays plain. Examples: [docs/agents/enx-api-design.md](docs/agents/enx-api-design.md).
