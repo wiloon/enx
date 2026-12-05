@@ -136,12 +136,27 @@ func TestAdminProgramLifecycleKeepsCreditsAndHistory(t *testing.T) {
 		t.Fatalf("list links = %d %v", code, body)
 	}
 
+	listProgram := func() map[string]any {
+		code, body := e.admin(t, "GET", "/admin/beta/programs", nil)
+		progs, _ := body["programs"].([]any)
+		if code != 200 || len(progs) != 1 {
+			t.Fatalf("list programs = %d %v", code, body)
+		}
+		return progs[0].(map[string]any)
+	}
+	if p := listProgram(); p["id"] != float64(programID) || p["name"] == "" || p["ended_at"] != nil {
+		t.Fatalf("program before end = %v", p)
+	}
+
 	for _, u := range []string{"u1", "u2"} {
 		if code, body := e.call(t, "POST", "/beta/invites/"+token+"/claim", u, false, nil); code != 200 {
 			t.Fatalf("claim by %s = %d %v", u, code, body)
 		}
 	}
 	code, body = e.admin(t, "GET", fmt.Sprintf("/admin/beta/programs/%d/members", programID), nil)
+	if l := listLink(t, e, programID); l["claim_count"] != float64(2) || l["max_claims"] != float64(5) {
+		t.Fatalf("link counts = %v", l)
+	}
 	members := body["members"].([]any)
 	if code != 200 || len(members) != 2 || members[0].(map[string]any)["email"] != "u1@example.com" {
 		t.Fatalf("list members = %d %v", code, body)
@@ -175,6 +190,9 @@ func TestAdminProgramLifecycleKeepsCreditsAndHistory(t *testing.T) {
 	*e.clock = at.Add(4 * time.Hour)
 	if code, _ := e.admin(t, "POST", endPath, nil); code != 200 {
 		t.Fatalf("repeat end = %d", code)
+	}
+	if p := listProgram(); p["ended_at"] != float64(endAt.UnixMilli()) {
+		t.Fatalf("program after repeat end = %v", p)
 	}
 	var program sqlitex.BetaProgram
 	e.db.First(&program, programID)
@@ -216,6 +234,12 @@ func TestAdminProgramLifecycleKeepsCreditsAndHistory(t *testing.T) {
 	if strings.Contains(logs, token) || strings.Contains(logs, "example.com") {
 		t.Errorf("audit log leaks a token or email:\n%s", logs)
 	}
+}
+
+func listLink(t *testing.T, e adminEnv, programID int) map[string]any {
+	t.Helper()
+	_, body := e.admin(t, "GET", fmt.Sprintf("/admin/beta/programs/%d/links", programID), nil)
+	return body["links"].([]any)[0].(map[string]any)
 }
 
 func TestAdminRevokeLinkIsIdempotent(t *testing.T) {
