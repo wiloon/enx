@@ -275,10 +275,11 @@ func TestLookupMissOffersTheAIFallback(t *testing.T) {
 			h.TranslateByWord(c)
 
 			body := decode(t, w)
-			fallback, present := body["AIFallback"].(map[string]any)
+			raw, present := body["AIFallback"]
 			if present != tc.wantPresent {
 				t.Fatalf("AIFallback present = %v, want %v: %+v", present, tc.wantPresent, body)
 			}
+			fallback, _ := raw.(map[string]any)
 			if present && (fallback["CanUse"] != tc.wantCanUse || fallback["Auto"] != tc.wantAuto) {
 				t.Fatalf("AIFallback = %+v, want CanUse=%v Auto=%v", fallback, tc.wantCanUse, tc.wantAuto)
 			}
@@ -298,7 +299,8 @@ func TestLookupHitDoesNotMentionTheAIFallback(t *testing.T) {
 
 	h.TranslateByWord(c)
 
-	if body := decode(t, w); body["AIFallback"] != nil || body["Chinese"] != "v. 跑" {
+	body := decode(t, w)
+	if _, present := body["AIFallback"]; present || body["Chinese"] != "v. 跑" {
 		t.Fatalf("body = %+v, want a plain hit with no fallback offer", body)
 	}
 }
