@@ -144,7 +144,7 @@ func TestAdminProgramLifecycleKeepsCreditsAndHistory(t *testing.T) {
 		}
 		return progs[0].(map[string]any)
 	}
-	if p := listProgram(); p["id"] != float64(programID) || p["name"] == "" || p["ended_at"] != nil {
+	if p := listProgram(); p["id"] != float64(programID) || p["name"] != "Spring beta" || p["ended_at"] != nil {
 		t.Fatalf("program before end = %v", p)
 	}
 
