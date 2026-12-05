@@ -52,7 +52,7 @@ enx-api 根目录下现在有 42 个目录，其中 33 个是 Go 包（另有 `c
    - 删除没有调用方的 `Dictionary`。随它删除的还有 `ecdict` 中对它的注释引用。
    - 本地用户身份沿用已有的 `account.User`。`account` 核心持有 `AuthProfile`、`ErrNoEmail` 和 `GetOrCreateAuthSubjectUser` 的身份开通与资料同步规则。GLOSSARY 把「本地用户身份」「外部认证身份」「注销账号」「禁用账号」放在同一节「身份与账户」下，注销和禁用针对同一个用户。
    - `account/adapters` 映射用户表模型，封装冲突插入、重读获胜行、保存点与提交后回调。服务器将数据库句柄和实现了 `NewUserHook` 的 `billing.TrialGrant` 注入适配器，删除全局的 `SetNewUserHook`。试用发放仍使用创建用户的同一个事务，见第 9 条。删除无生产调用方的旧用户方法，保留表结构。
-   - `Word`、`AIFallback` 和词形规则移入 `dictionary`。删除无生产调用方的 `Save`、`FindId`、`FindQueryCount`。现有查词流程继续使用 `dictionary.WordStore` 和已有的复习状态读取接口。将 `dictionary` 核心加入 `domain-core-no-io`。
+   - `Word` 和词形规则归 `dictionary`，AI 查词回退沿用该包已有的 `AIFallbackOffer`。删除无生产调用方的 `Save`、`FindId`、`FindQueryCount`。现有查词流程继续使用 `dictionary.WordStore` 和已有的复习状态读取接口。将 `dictionary` 核心加入 `domain-core-no-io`。
    - 删除 `enx/enx.db`，在 `enx-api/.gitignore` 加 `*.db`。
 
 6. **`utils/` 改名为 `platform/`，`sqlitex` 拆成两层。**
@@ -112,7 +112,7 @@ enx-api 根目录下现在有 42 个目录，其中 33 个是 Go 包（另有 `c
 2. **小包合并**：`urlnorm` → `savedpage`；`creditledger` → `billing/creditledger`；`clerktest` → `platform/clerktest`。
 3. **`utils/` → `platform/`，拆出 `schema/`**：先纯改名，再把模型和迁移搬进 `schema/`；开 `platform/**` 的 depguard 规则。
 4. **HTTP 进 `httpapi`**：按第 3 条，一个领域一个 PR（`account`、`referral`、`preferences`、`dictionary` 含 `paragraph`、`feedback`、`billing`），同时把该领域的路由从 `server/router.go` 移进它的 `Register`；`ping` / `version` 进 `server/`；`handlers/` 拆空后删除。
-5. **拆 `enx/`**：按 #805 分三个 PR，先删除 `Dictionary`，再迁移本地用户身份到 `account`，最后迁移 `Word` 与 `AIFallback` 到 `dictionary` 并删除 `enx/`。
+5. **拆 `enx/`**：按 #805 分三个 PR，先删除 `Dictionary`，再迁移本地用户身份到 `account`，最后将查词相关类型归入 `dictionary` 并删除 `enx/`。
 6. **拆 `repo/`**：按领域分批，`billing/adapters` 单独成一个或多个 PR。拆空后删除 `repo/`，并删掉 AGENTS.md 里「遗留」的说法。
 
 每个领域搬完，就把它加进 depguard 规则。
