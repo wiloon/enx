@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted；Amended by ADR-110（决策 1：截图 review 验证不了的检查项不再挡合并，进 `needs-verify`；决策 2：发版前要处理完 `needs-verify` 队列）
 date: 2026-11-30
 related: adr-031（生产部署拓扑：发布走 tag）、adr-064（main 合并后自动部署 homelab）、#1338、#1344、wiloon/baton#412
 ---
