@@ -623,16 +623,17 @@ tasks:
   # (`fnm install` there) and Corepack enabled for that Node (`corepack enable`)
   # so pnpm resolves to the packageManager version in package.json.
   #
-  # `task ci` runs all five; `task ci:changed` runs only those a branch needs.
+  # `task ci` runs all six; `task ci:changed` runs only those a branch needs.
 
   ci:
-    desc: Run every CI code check locally (ci:scripts, ci:api, ci:ui, ci:chrome, ci:copied-files), stopping on the first failure
+    desc: Run every CI code check locally (ci:scripts, ci:api, ci:ui, ci:chrome, ci:copied-files, ci:duplicates), stopping on the first failure
     cmds:
       - task: ci:scripts
       - task: ci:api
       - task: ci:ui
       - task: ci:chrome
       - task: ci:copied-files
+      - task: ci:duplicates
 
   ci:changed:
     desc: "Run only the ci:* tasks whose workflow path filter matches the COMMITTED changes in BASE...HEAD (usage - task ci:changed [BASE=origin/main] [DRY_RUN=1 to only print the selection]). Uncommitted and untracked files are ignored; run `git fetch origin main` first, this task does not fetch"
@@ -649,6 +650,7 @@ tasks:
     # be added to the other.
     cmds:
       - bash .github/scripts/__tests__/ci-changed.test.sh
+      - bash .github/scripts/__tests__/check-duplicates.test.sh
 
   ci:api:
     desc: "Mirror .github/workflows/enx-api-ci.yml (vet, vet with integration tag, test with integration tag, golangci-lint with default then integration tags)"
@@ -712,6 +714,16 @@ tasks:
     # must be added to the other.
     cmds:
       - .github/scripts/check-copied-files.sh
+
+  ci:duplicates:
+    desc: "Mirror .github/workflows/duplicates.yml (no new duplicated code against BASE; usage - task ci:duplicates [BASE=origin/main])"
+    # Mirrors .github/workflows/duplicates.yml. A check added to one side must
+    # be added to the other. ci-changed.sh exports CI_BASE so this checks the
+    # same BASE that ci:changed was given.
+    env:
+      CI_BASE: '{{.BASE | default (env "CI_BASE") | default "origin/main"}}'
+    cmds:
+      - bash .github/scripts/check-duplicates.sh "$CI_BASE"
 
   # ===========================================
   # Database
