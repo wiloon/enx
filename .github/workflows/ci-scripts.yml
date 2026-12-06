@@ -11,10 +11,16 @@ on:
   pull_request:
     paths:
       - '.github/scripts/**'
+      - '.github/workflows/deploy-prod-cn.yml'
+      - '.github/workflows/deploy-prod.yml'
+      - '.github/workflows/ci-scripts.yml'
   push:
     branches: [main]
     paths:
       - '.github/scripts/**'
+      - '.github/workflows/deploy-prod-cn.yml'
+      - '.github/workflows/deploy-prod.yml'
+      - '.github/workflows/ci-scripts.yml'
 
 permissions:
   contents: read

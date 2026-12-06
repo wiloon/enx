@@ -12,7 +12,7 @@ name: Deploy to production (China edition)
 # CN_DEPLOY_ENABLED == 'true'.
 #
 # Flow: validate the tag -> wait for the overseas build-ui job to publish
-# $UI_IMAGE:<tag> in ECR (after its runtime smoke test) -> skopeo copy by
+# $CN_IMAGE:<tag> in ECR (after its runtime smoke test) -> skopeo copy by
 # digest into a docker-archive enx-ui:<tag> -> zstd -> upload to
 # oss://xingyue-dalian-enx-releases/enx-ui/enx-ui-<tag>.tar.zst -> one SSH
 # command; the host downloads over its intranet, checks the sha256, loads the
@@ -51,7 +51,6 @@ concurrency:
 env:
   AWS_REGION: ap-northeast-1
   AWS_ROLE_ARN: arn:aws:iam::881263273270:role/github-actions-enx-deploy
-  UI_IMAGE: 881263273270.dkr.ecr.ap-northeast-1.amazonaws.com/enx-ui
 
 jobs:
   deploy-cn:
@@ -63,7 +62,8 @@ jobs:
       contents: read
       id-token: write
     env:
-      CN_UI_IMAGE: 881263273270.dkr.ecr.ap-northeast-1.amazonaws.com/enx-ui
+      CN_COMPONENT: enx-ui
+      CN_IMAGE: 881263273270.dkr.ecr.ap-northeast-1.amazonaws.com/enx-ui
       # Budget inside the 20-minute job: ECR wait 7 min, upload 8 min, the rest
       # for setup, copy and the SSH deploy.
       CN_ECR_WAIT_SECONDS: '420'
@@ -111,7 +111,7 @@ jobs:
 
       - name: Install ossutil
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/ossutil.zip" https://gosspublic.alicdn.com/ossutil/v2/2.1.1/ossutil-2.1.1-linux-amd64.zip
+          curl -fsSL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/ossutil.zip" https://gosspublic.alicdn.com/ossutil/v2/2.1.1/ossutil-2.1.1-linux-amd64.zip
           unzip -q -j "$RUNNER_TEMP/ossutil.zip" '*/ossutil' -d "$RUNNER_TEMP/bin"
           chmod +x "$RUNNER_TEMP/bin/ossutil"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"

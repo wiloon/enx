@@ -9,17 +9,22 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 scripts="$root/.github/scripts/cn-release"
 workflow="$root/.github/workflows/deploy-prod-cn.yml"
+prod="$root/.github/workflows/deploy-prod.yml"
 
 failures=0
+before=0
 name=""
 tmp=""
 trap '[ -z "$tmp" ] || rm -rf "$tmp"' EXIT
 
 fail() { printf 'not ok - %s: %s\n' "$name" "$1" >&2; failures=$((failures + 1)); }
 pass() { printf 'ok - %s\n' "$name"; }
+# clean reports ok only when this test (since its fresh) recorded no failure.
+clean() { if [ "$failures" = "$before" ]; then pass; fi; }
 
 # fresh makes a sandbox with stub commands in $tmp/bin and an empty call log.
 fresh() {
+  before=$failures
   [ -z "$tmp" ] || rm -rf "$tmp"
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/cn-release-test.XXXXXX")
   mkdir -p "$tmp/bin" "$tmp/work"
@@ -74,7 +79,7 @@ $1
 STUB
   chmod +x "$tmp/bin/aws"
 }
-export CN_ECR_REPOSITORY=enx-ui
+export CN_COMPONENT=enx-ui
 
 name="wait-ecr: missing tag then manifest prints the digest once"; fresh
 aws_stub 'if [ "$n" -lt 2 ]; then echo "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" >&2; exit 254; fi; echo sha256:abc123'
@@ -83,7 +88,7 @@ out=$(CN_ECR_WAIT_SECONDS=600 CN_ECR_POLL_SECONDS=5 bash "$scripts/wait-ecr.sh" 
 [ "$(count '^aws ')" = 2 ] || fail "expected 2 aws calls"
 [ "$(count '^sleep 5')" = 1 ] || fail "expected one 5s poll"
 calls | grep -q 'imageTag=v0.2.0' || fail "exact tag not queried"
-[ "$(count '^aws ')" = 2 ] && pass
+clean
 
 name="wait-ecr: tag that stays absent fails at the deadline"; fresh
 aws_stub 'echo "An error occurred (ImageNotFoundException)" >&2; exit 254'
@@ -100,10 +105,9 @@ else fail "polled or hid the error: $(cat "$tmp/err")"; fi
 # ---- build-archive ---------------------------------------------------------
 name="build-archive: one copy of the digest into enx-ui:<tag>, sha of compressed bytes"; fresh
 aws_stub 'echo token123'
-behave skopeo 'for a; do last=$a; done; printf "image-bytes" >"${last#docker-archive:}"; :'
 # the archive destination is docker-archive:<path>:enx-ui:<tag>; strip to the path
 behave skopeo 'dest=${@: -1}; p=${dest#docker-archive:}; p=${p%%:*}; printf "image-bytes" >"$p"'
-out=$(cd "$tmp/work" && CN_ECR_REGISTRY=reg.example CN_UI_IMAGE=reg.example/enx-ui CN_ARCHIVE_DIR="$tmp/work" bash "$scripts/build-archive.sh" v0.2.0 sha256:abc123 2>/dev/null)
+out=$(cd "$tmp/work" && CN_IMAGE=reg.example/enx-ui CN_ARCHIVE_DIR="$tmp/work" bash "$scripts/build-archive.sh" v0.2.0 sha256:abc123 2>/dev/null)
 file="$tmp/work/enx-ui-v0.2.0.tar.zst"
 expected=$(sha256sum "$file" | cut -d' ' -f1)
 [ -f "$file" ] || fail "archive missing"
@@ -112,7 +116,7 @@ zstd -dc "$file" 2>/dev/null | grep -q image-bytes || fail "archive is not zstd 
 [ "$(count '^skopeo copy')" = 1 ] || fail "expected one skopeo copy"
 calls | grep -q 'docker://reg.example/enx-ui@sha256:abc123' || fail "digest source not used"
 calls | grep -q ':enx-ui:v0.2.0' || fail "archive tag not enx-ui:v0.2.0"
-[ "$(count '^skopeo copy')" = 1 ] && pass
+clean
 
 # ---- upload-and-deploy -----------------------------------------------------
 setup_release() {
@@ -128,13 +132,18 @@ line=$(grep '^ossutil' "$tmp/calls")
 case "$line" in *"cp "*"enx-ui-v0.2.0.tar.zst oss://xingyue-dalian-enx-releases/enx-ui/enx-ui-v0.2.0.tar.zst"*) ;; *) fail "wrong source/key: $line" ;; esac
 case "$line" in *"--endpoint https://oss-accelerate.aliyuncs.com"*) ;; *) fail "endpoint: $line" ;; esac
 case "$line" in *"--parallel"*) ;; *) fail "not parallel: $line" ;; esac
+case "$line" in *" --force"*) ;; *) fail "no --force (would HEAD the key first): $line" ;; esac
+case "$line" in *"--region cn-hangzhou"*) ;; *) fail "region: $line" ;; esac
 case "$line" in *" stat "*|*" ls "*) fail "reads before write: $line" ;; esac
 grep -q '^timeout 480 ' "$tmp/calls" || fail "upload deadline missing: $(calls)"
-[ "$(count '^ossutil')" = 1 ] && pass
+[ "$(count '^ossutil')" = 1 ] || fail "expected exactly one ossutil call"
+[ "$(count '^timeout')" = 1 ] || fail "expected exactly one timeout call"
+clean
 
 name="upload failure is a failure"; setup_release
 behave ossutil 'exit 3'
-bash "$scripts/upload-oss.sh" v0.2.0 >/dev/null 2>&1 && fail "succeeded" || pass
+bash "$scripts/upload-oss.sh" v0.2.0 >/dev/null 2>&1 && fail "succeeded"
+clean
 
 name="deploy: pinned host key, finite SSH options, tag and sha256"; setup_release
 sha=$(sha256sum "$tmp/work/enx-ui-v0.2.0.tar.zst" | cut -d' ' -f1)
@@ -147,56 +156,166 @@ for want in "BatchMode=yes" "StrictHostKeyChecking=yes" "ConnectTimeout=30" "Ser
 done
 case "$out" in *remote-output*) ;; *) fail "ssh output not printed" ;; esac
 grep -q '^121.43.31.225 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINKkoo7x65nyfWqbtW4J3Q9iq8RiPRrvDE7WWb+woEJo$' "$tmp/known_hosts" || fail "host key not pinned"
-[ "$failures" = 0 ] && pass
+clean
 
 name="deploy: failed ssh fails the job and shows output"; setup_release
 behave ssh 'echo rollback-happened; exit 7'
-out=$(bash "$scripts/deploy-ssh.sh" v0.2.0 2>&1) && fail "succeeded" || {
-  case "$out" in *rollback-happened*) pass ;; *) fail "output hidden: $out" ;; esac
-}
+out=$(bash "$scripts/deploy-ssh.sh" v0.2.0 2>&1) && fail "succeeded"
+case "$out" in *rollback-happened*) ;; *) fail "output hidden: $out" ;; esac
+clean
 
 name="deploy: ssh gets the checksum build-archive printed for the uploaded bytes"; setup_release
 behave ssh 'echo ok'
 behave skopeo 'dest=${@: -1}; p=${dest#docker-archive:}; p=${p%%:*}; printf "image-bytes" >"$p"'
 aws_stub 'echo token'
-printed=$(CN_UI_IMAGE=reg.example/enx-ui bash "$scripts/build-archive.sh" v0.2.0 sha256:d1 2>/dev/null)
+printed=$(CN_IMAGE=reg.example/enx-ui bash "$scripts/build-archive.sh" v0.2.0 sha256:d1 2>/dev/null)
 bash "$scripts/upload-oss.sh" v0.2.0 >/dev/null 2>&1 || fail "upload failed"
 bash "$scripts/deploy-ssh.sh" v0.2.0 >/dev/null 2>&1 || fail "deploy failed"
-grep -q "deploy v0.2.0 $printed\$" "$tmp/calls" && pass || fail "ssh did not get $printed: $(calls)"
+grep -q "deploy v0.2.0 $printed\$" "$tmp/calls" || fail "ssh did not get $printed: $(calls)"
+clean
 
 name="deploy: missing archive fails before ssh"; setup_release
 rm -f "$tmp/work/enx-ui-v0.2.0.tar.zst"
 bash "$scripts/deploy-ssh.sh" v0.2.0 >/dev/null 2>&1 && fail "succeeded"
-[ "$(count '^ssh')" = 0 ] && pass || fail "ssh ran"
+[ "$(count '^ssh')" = 0 ] || fail "ssh ran"
+clean
+
+# ---- phase 3 reuse: the same scripts for enx-api ---------------------------
+name="enx-api: CN_COMPONENT drives ECR repo, archive name, image tag and OSS key"; setup_release
+aws_stub 'if [ "$2" = describe-images ]; then echo sha256:api1; else echo token; fi'
+behave skopeo 'dest=${@: -1}; p=${dest#docker-archive:}; p=${p%%:*}; printf "api-bytes" >"$p"'
+behave ssh 'echo ok'
+export CN_COMPONENT=enx-api
+d=$(CN_ECR_WAIT_SECONDS=10 bash "$scripts/wait-ecr.sh" v0.2.0 2>/dev/null)
+[ "$d" = sha256:api1 ] || fail "digest: $d"
+calls | grep -q -- '--repository-name enx-api ' || fail "wrong ECR repository"
+printed=$(CN_IMAGE=reg.example/enx-api bash "$scripts/build-archive.sh" v0.2.0 "$d" 2>/dev/null)
+[ -f "$tmp/work/enx-api-v0.2.0.tar.zst" ] || fail "archive enx-api-v0.2.0.tar.zst missing"
+calls | grep -q 'docker://reg.example/enx-api@sha256:api1' || fail "wrong source image"
+calls | grep -q ':enx-api:v0.2.0' || fail "archive tag not enx-api:v0.2.0"
+bash "$scripts/upload-oss.sh" v0.2.0 >/dev/null 2>&1 || fail "upload failed"
+calls | grep '^ossutil' | grep -q 'enx-api-v0.2.0.tar.zst oss://xingyue-dalian-enx-releases/enx-api/enx-api-v0.2.0.tar.zst' || fail "wrong OSS key"
+bash "$scripts/deploy-ssh.sh" v0.2.0 >/dev/null 2>&1 || fail "deploy failed"
+grep -q "deploy v0.2.0 $printed\$" "$tmp/calls" || fail "ssh did not get $printed"
+export CN_COMPONENT=enx-ui
+clean
 
 # ---- workflow YAML ---------------------------------------------------------
-# Structure checks on the real file (PyYAML-free: plain greps on stable lines).
-wf() { grep -q -- "$1" "$workflow" || fail "workflow lacks: $1"; }
-name="workflow: trigger, gate, permissions, concurrency, timeout"; fresh
-wf "^      - 'v\*'"
-wf "if: github.event_name == 'push' && github.ref_type == 'tag' && vars.CN_DEPLOY_ENABLED == 'true'"
-wf "id-token: write"
-wf "group: production-cn"
-wf "cancel-in-progress: false"
-wf "timeout-minutes: 20"
-wf "role-to-assume: acs:ram::1531895061985946:role/enx-releases-uploader"
-wf "configure-aliyun-credentials-action@1e5248c8d5d93a8781ac344a68e19a43341e79e6"
-grep -q '^on:' "$workflow" && ! grep -q 'workflow_dispatch:' "$workflow" || fail "dispatch trigger present"
-grep -Eq '^\s+environment:' "$workflow" && fail "workflow sets environment:"
-grep -Eq '^\s+branches:' "$workflow" && fail "branch trigger present"
-[ "$failures" = 0 ] && pass
+# Structure checks on the real files (PyYAML-free: plain greps on stable lines).
+# YAML comment lines are dropped first so a commented-out line cannot satisfy
+# (or hide) an assertion.
+nocomment() { grep -vE '^[[:space:]]*#' "$1"; }
+wf() { nocomment "$workflow" | grep -qE -- "$1" || fail "workflow lacks: $1"; }
+wfp() { nocomment "$prod" | grep -qE -- "$1" || fail "deploy-prod.yml lacks: $1"; }
 
-# Step order in the job: tag validation precedes every credentials step and
-# script; upload and deploy are plain sequential steps (no always()/failure()
-# condition), so a failed upload skips SSH.
+name="workflow: trigger, gate, permissions, concurrency, timeout"; fresh
+wf "^      - 'v\*'$"
+wf "^    if: github.event_name == 'push' && github.ref_type == 'tag' && vars.CN_DEPLOY_ENABLED == 'true'$"
+wf "^      id-token: write$"
+wf "^  group: production-cn$"
+wf "^  cancel-in-progress: false$"
+wf "^    timeout-minutes: 20$"
+wf "role-to-assume: acs:ram::1531895061985946:role/enx-releases-uploader"
+wf "uses: aliyun/configure-aliyun-credentials-action@1e5248c8d5d93a8781ac344a68e19a43341e79e6"
+on_block=$(nocomment "$workflow" | awk '/^on:/{f=1; print; next} f&&/^[a-z]/{f=0} f' | grep -v '^$')
+want_on=$(printf "on:\n  push:\n    tags:\n      - 'v*'")
+[ "$on_block" = "$want_on" ] || fail "on: is not solely push.tags ['v*']: $on_block"
+if nocomment "$workflow" | grep -Eq '^\s+environment:'; then fail "workflow sets environment:"; fi
+clean
+
+name="workflow: ECR wait and upload deadlines fit the job timeout"; fresh
+wait_s=$(nocomment "$workflow" | sed -n "s/^      CN_ECR_WAIT_SECONDS: '\([0-9]*\)'$/\1/p")
+up_s=$(nocomment "$workflow" | sed -n "s/^      CN_UPLOAD_TIMEOUT_SECONDS: '\([0-9]*\)'$/\1/p")
+if [ -z "$wait_s" ] || [ -z "$up_s" ]; then fail "deadlines not configured (wait='$wait_s' upload='$up_s')"
+elif [ $((wait_s + up_s + 240)) -gt $((20 * 60)) ]; then fail "deadlines $wait_s+$up_s s leave under 4 minutes of the 20-minute job"; fi
+grep -q 'CN_ECR_WAIT_SECONDS:-420' "$scripts/wait-ecr.sh" || fail "wait-ecr default deadline is not 420"
+grep -q 'CN_UPLOAD_TIMEOUT_SECONDS:-480' "$scripts/upload-oss.sh" || fail "upload default deadline is not 480"
+clean
+
+name="deploy-prod.yml: overseas trigger, concurrency and job dependencies unchanged"; fresh
+wfp "^      - 'v\*'$"
+wfp "^  group: production$"
+wfp "^  cancel-in-progress: false$"
+wfp "^    needs: \[version, build-api, build-ui\]$"
+wfp "^    needs: \[version, deploy\]$"
+if nocomment "$prod" | grep -qE 'deploy-prod-cn|production-cn|cn-release'; then fail "overseas workflow refers to the China one"; fi
+clean
+
+# Step order: tag validation precedes every credentials step and script; upload
+# and deploy are plain sequential steps (no always()/failure() condition), so a
+# failed upload skips SSH.
 name="workflow: validation first, steps sequential, retry uses ref_name"; fresh
-steps=$(grep -nE '^ +(- )?uses: |cn-release/[a-z-]+\.sh' "$workflow")
+steps=$(nocomment "$workflow" | grep -E '^ +(- )?uses: |^ +(run: |digest=\$\(|sha=\$\()?.*bash \.github/scripts/cn-release/[a-z-]+\.sh')
 order=$(printf '%s\n' "$steps" | grep -oE 'validate-tag|configure-aws-credentials|wait-ecr|build-archive|configure-aliyun|upload-oss|deploy-ssh' | tr '\n' ' ')
 [ "$order" = "validate-tag configure-aws-credentials wait-ecr build-archive configure-aliyun upload-oss deploy-ssh " ] || fail "step order: $order"
-grep -Eq 'if: .*(always|failure|cancelled)\(\)' "$workflow" && fail "a step runs after failure"
-grep -q 'github.ref_name' "$workflow" || fail "tag not taken from github.ref_name"
-grep -q 'inputs.tag' "$workflow" && fail "workflow uses inputs.tag"
-grep -q 'ENX_CN_DEPLOY_SSH_KEY' "$workflow" || fail "ssh secret missing"
-[ "$failures" = 0 ] && pass
+if nocomment "$workflow" | grep -Eq 'if: .*(always|failure|cancelled)\(\)'; then fail "a step runs after failure"; fi
+nocomment "$workflow" | grep -q 'RELEASE_TAG: \${{ github.ref_name }}' || fail "tag not taken from github.ref_name"
+if nocomment "$workflow" | grep -q 'inputs.tag'; then fail "workflow uses inputs.tag"; fi
+nocomment "$workflow" | grep -q 'ENX_CN_DEPLOY_SSH_KEY' || fail "ssh secret missing"
+clean
+
+# ---- retry, run from the workflow's own step commands ----------------------
+# step_run prints the `run:` body of the named step of the deploy-cn job.
+step_run() {
+  nocomment "$workflow" | awk -v n="$1" '
+    /^      - name: / { cur=substr($0, index($0, "name: ") + 6); inrun=0; next }
+    /^      - / { cur=""; inrun=0; next }
+    cur == n && /^        run: \|$/ { inrun=1; next }
+    cur == n && /^        run: / { sub(/^        run: /, ""); print; next }
+    inrun { if ($0 ~ /^          / || $0 == "") { sub(/^          /, ""); print } else inrun=0 }'
+}
+# job_env exports the job-level CN_* env of the workflow.
+job_env() {
+  local l
+  while IFS= read -r l; do export "$l"; done < <(nocomment "$workflow" | sed -n "s/^      \(CN_[A-Z_]*\): '\{0,1\}\([^']*\)'\{0,1\}\$/\1=\2/p")
+}
+# attempt runs the workflow's steps in order, stopping at the first failure
+# like Actions does. $1 = tag (GITHUB_REF_NAME); output goes to $tmp/attempt.
+attempt() {
+  local tag=$1 s
+  : >"$tmp/genv"; : >"$tmp/gout"
+  (
+    cd "$root" || exit 99
+    unset CN_ARCHIVE_DIR
+    export RUNNER_TEMP="$tmp/work" GITHUB_ENV="$tmp/genv" GITHUB_OUTPUT="$tmp/gout" RELEASE_TAG="$tag" SSH_KEY=fake-key
+    job_env
+    for s in "Validate release tag" "Set archive directory"; do bash -e -c "$(step_run "$s")" || exit 1; done
+    set -a; . "$tmp/genv"; set +a
+    bash -e -c "$(step_run "Wait for the overseas image in ECR")" || exit 1
+    IMAGE_DIGEST=$(sed -n 's/^digest=//p' "$tmp/gout"); export IMAGE_DIGEST
+    for s in "Archive image (docker-archive, zstd)" "Upload archive to OSS" "Deploy on the China host"; do
+      bash -e -c "$(step_run "$s")" || exit 1
+    done
+  ) >"$tmp/attempt" 2>&1
+}
+
+name="retry: same tag, no build or overseas call beyond ECR, fresh archive checksum reaches ssh"; fresh
+tag=v0.2.0
+aws_stub 'case "$2" in describe-images) echo sha256:d1 ;; get-login-password) echo token ;; *) exit 9 ;; esac'
+# every copy writes different bytes, like a regenerated archive.
+behave skopeo 'echo x >>"'"$tmp"'/copies"; dest=${@: -1}; p=${dest#docker-archive:}; p=${p%%:*}; printf "image-bytes-%s" "$(wc -l <"'"$tmp"'/copies")" >"$p"'
+behave ossutil 'exit 3'
+behave ssh 'echo deployed'
+if attempt "$tag"; then fail "first attempt succeeded despite a failed upload"; fi
+[ "$(count '^ssh')" = 0 ] || fail "ssh ran after a failed upload: $(calls)"
+first=$(sed -n 's/^Archive sha256: //p' "$tmp/attempt")
+[ -n "$first" ] || fail "first attempt printed no archive checksum: $(cat "$tmp/attempt")"
+# Retry: same GITHUB_REF_NAME, the upload now works.
+behave ossutil 'exit 0'
+rm -f "$tmp/work/enx-ui-$tag.tar.zst"
+attempt "$tag" || fail "retry failed: $(cat "$tmp/attempt")"
+second=$(sed -n 's/^Archive sha256: //p' "$tmp/attempt")
+actual=$(sha256sum "$tmp/work/enx-ui-$tag.tar.zst" | cut -d' ' -f1)
+[ "$second" = "$actual" ] || fail "retry checksum '$second' is not that of the archive on disk '$actual'"
+[ "$first" != "$second" ] || fail "retry did not regenerate the archive bytes"
+[ "$(count '^ssh')" = 1 ] || fail "expected exactly one ssh call"
+grep -q "deploy $tag $actual\$" "$tmp/calls" || fail "ssh did not get the retry checksum $actual: $(calls)"
+[ "$(count '^ossutil')" = 2 ] || fail "expected one upload per attempt"
+[ "$(grep '^ossutil' "$tmp/calls" | grep -c "oss://xingyue-dalian-enx-releases/enx-ui/enx-ui-$tag.tar.zst ")" = 2 ] || fail "uploads did not target the same tag-derived key"
+[ "$(count '^skopeo copy')" = 2 ] || fail "expected one registry copy per attempt"
+[ "$(count '^aws ')" -ge 1 ] || fail "no aws calls recorded"
+if grep '^aws ' "$tmp/calls" | grep -qvE '^aws ecr (describe-images|get-login-password)'; then fail "overseas call other than ECR lookup/login"; fi
+if grep -qE '^(docker|podman|buildah) ' "$tmp/calls"; then fail "an image build ran"; fi
+clean
 
 if [ "$failures" -gt 0 ]; then printf '%d failure(s)\n' "$failures" >&2; exit 1; fi

@@ -3,12 +3,12 @@
 # Polls only while the tag is absent (ImageNotFoundException); any other
 # registry error fails at once, and so does the deadline.
 #   usage: wait-ecr.sh <tag>
-#   env:   CN_ECR_REPOSITORY (default enx-ui), CN_ECR_WAIT_SECONDS (default 420),
+#   env:   CN_ECR_REPOSITORY (default $CN_COMPONENT, else enx-ui), CN_ECR_WAIT_SECONDS (default 420),
 #          CN_ECR_POLL_SECONDS (default 15)
 set -uo pipefail
 
 tag="${1:?usage: wait-ecr.sh <tag>}"
-repo="${CN_ECR_REPOSITORY:-enx-ui}"
+repo="${CN_ECR_REPOSITORY:-${CN_COMPONENT:-enx-ui}}"
 wait_seconds="${CN_ECR_WAIT_SECONDS:-420}"
 poll="${CN_ECR_POLL_SECONDS:-15}"
 
