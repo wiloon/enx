@@ -319,6 +319,19 @@ commit_all shorten
 run_check
 expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
 
+name='changing the first identifier from $Name to Name in both copies fails'
+new_repo
+body AB >"$repo/enx-ui/src/a.ts"
+body AB >"$repo/enx-ui/src/b.ts"
+sed -i '1s/.*/$Name(input: Record<string, number>): number {/' "$repo/enx-ui/src/a.ts"
+sed -i '1s/.*/$Name(input: Record<string, number>): number {/' "$repo/enx-ui/src/b.ts"
+commit_all clone
+sed -i '1s/[$]Name/Name/' "$repo/enx-ui/src/a.ts"
+sed -i '1s/[$]Name/Name/' "$repo/enx-ui/src/b.ts"
+commit_all shorten
+run_check
+expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
+
 # b gains a line that begins with '++ ' (a '+++ ' line in the diff) and then a
 # one-sided edit that adds a line. A parser that loses the later hunk shifts
 # the surviving fragment by one line, so it no longer fits the base clone.

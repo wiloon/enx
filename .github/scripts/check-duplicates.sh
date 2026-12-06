@@ -166,9 +166,9 @@ const survivesFromBase = (d) => {
     const b = matched(baseDir, p)
     if (h === null || b === null || h === '') return false
     // The stretch must start and end on token boundaries of the base text: a
-    // search that begins inside an identifier ("oldName" -> "Name") is a
-    // changed token, not a surviving one.
-    const word = /\w/
+    // search that begins inside an identifier ("oldName" or "$Name" -> "Name")
+    // is a changed token, not a surviving one.
+    const word = /[A-Za-z0-9_$]/
     for (let i = b.indexOf(h); i !== -1; i = b.indexOf(h, i + 1)) {
       const end = i + h.length
       const cutStart = i > 0 && word.test(b[i - 1]) && word.test(h[0])
