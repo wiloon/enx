@@ -29,7 +29,12 @@ export async function generateMetadata({
   })
   return {
     title: t('title', { siteName: SITE.name }),
-    description: t('description', { siteName: SITE.name }),
+    description: t(
+      currentEdition() === 'cn' ? 'cnDescription' : 'description',
+      {
+        siteName: SITE.name,
+      }
+    ),
     alternates: localisedAlternates(
       '/pricing',
       locale,

@@ -29,9 +29,6 @@ export default function CnPricingView() {
           <h2 id="topup-heading" className="text-2xl font-semibold">
             {t('topupHeading')}
           </h2>
-          <p className="text-sm text-muted-foreground">
-            {plans('topupCreditsRule')}
-          </p>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             {cnTopupPreview().map(({ option, priceCny }) => (
               <PriceCard

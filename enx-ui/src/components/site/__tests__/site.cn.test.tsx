@@ -19,6 +19,7 @@ jest.mock('@/hooks/useExtensionStatus', () => ({
 import CnPricingView from '@/app/[locale]/pricing/CnPricingView'
 import DemoVideo from '../DemoVideo'
 import Hero from '../Hero'
+import HowItWorks from '../HowItWorks'
 import InstallCTA from '../InstallCTA'
 import SiteHeader from '../SiteHeader'
 
@@ -73,6 +74,36 @@ describe.each([
   })
 })
 
+describe('the China how-it-works steps', () => {
+  it.each([
+    ['en', /Chrome Web Store/],
+    ['zh', /Chrome 应用商店/],
+  ] as const)(
+    'do not send visitors to the web store (%s)',
+    (language, store) => {
+      const { container } = renderWithIntl(<HowItWorks />, language)
+      expect(container.textContent).not.toMatch(store)
+    }
+  )
+})
+
+describe('the China pricing metadata', () => {
+  it.each(['en', 'zh'] as const)(
+    'describes no free plan, trial or subscription (%s)',
+    async (language) => {
+      const { generateMetadata } = await import('@/app/[locale]/pricing/page')
+      const metadata = await generateMetadata({
+        params: Promise.resolve({ locale: language }),
+      } as never)
+      expect(metadata.description).toMatch(/Catglish/)
+      expect(metadata.description).toMatch(/¥|RMB|人民币/)
+      expect(metadata.description).not.toMatch(
+        /free|trial|subscription|monthly|免费|试用|订阅|每月/i
+      )
+    }
+  )
+})
+
 describe.each([
   ['en', 'Purchase opening soon'],
   ['zh', '即将开放购买'],
@@ -94,7 +125,7 @@ describe.each([
     expect(within(screen.getByRole('main')).queryByRole('button')).toBeNull()
     expect(hrefs(container).join(' ')).not.toMatch(/sign-up|sign-in|\/app/)
     expect(container.textContent).not.toMatch(
-      /\$|Free|trial|Subscribe|免费|试用/
+      /\$|Free|trial|Subscribe|subscription|订阅|免费|试用/
     )
   })
 })

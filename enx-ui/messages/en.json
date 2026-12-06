@@ -80,6 +80,7 @@
     "subscribe": "Subscribe",
     "buy": "Buy",
     "cnNote": "Prices in RMB. See the <refund>Refund Policy</refund> and <terms>Terms of Service</terms>.",
+    "cnDescription": "{siteName} top-up credits for AI translation, priced in RMB. Purchase opening soon.",
     "cnIntro": "Top-up credits for AI translation. Reading, underlines and word lookups need no credits.",
     "purchaseComingSoon": "Purchase opening soon. The prices shown are a preview.",
     "note": "Prices in US dollars. See the <refund>Refund Policy</refund> and <terms>Terms of Service</terms>."
@@ -129,6 +130,7 @@
       "heading": "How it works",
       "step1Title": "Add the extension",
       "step1Body": "One click from the Chrome Web Store, then pin the Catglish icon to the toolbar.",
+      "step1BodyCn": "The browser extension is coming soon. Once it opens, you add it and pin the Catglish icon to the toolbar.",
       "step2Title": "Read with Catglish",
       "step2Body": "On any English page, click the icon, then press the <chip></chip> button.",
       "step3Title": "Just read",

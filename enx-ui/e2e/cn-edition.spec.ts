@@ -135,7 +135,7 @@ test.describe('pricing page', () => {
       await expect(main).toContainText(text)
     }
     await expect(page.getByRole('status')).toContainText('即将开放购买')
-    await expect(main).not.toContainText(/\$|免费|试用/)
+    await expect(main).not.toContainText(/\$|免费|试用|订阅|subscription/i)
     await expect(main.getByRole('button')).toHaveCount(0)
     expect(await sentinelCount(page)).toBe(0)
   })
