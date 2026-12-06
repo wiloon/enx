@@ -63,7 +63,6 @@ jobs:
       contents: read
       id-token: write
     env:
-      CN_ARCHIVE_DIR: ${{ runner.temp }}
       CN_UI_IMAGE: 881263273270.dkr.ecr.ap-northeast-1.amazonaws.com/enx-ui
       # Budget inside the 20-minute job: ECR wait 7 min, upload 8 min, the rest
       # for setup, copy and the SSH deploy.
@@ -78,6 +77,9 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: bash .github/scripts/cn-release/validate-tag.sh "$RELEASE_TAG"
+
+      - name: Set archive directory
+        run: echo "CN_ARCHIVE_DIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6
