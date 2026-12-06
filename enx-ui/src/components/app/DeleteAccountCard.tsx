@@ -9,6 +9,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuth } from '@/hooks/useAuth'
 import { deleteConfirmed } from '@/lib/account'
+import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
+import { hrefInUiLanguage } from '@/lib/uiLanguage'
 import { apiService } from '@/services/api'
 
 // Self-serve account deletion (ADR-062 Decision 2): a hard delete, confirmed
@@ -46,7 +48,14 @@ export default function DeleteAccountCard() {
             Any remaining trial, subscription and top-up credits are lost.
             Deleting your account does not refund anything: to ask for a refund,
             follow the{' '}
-            <Link href="/refund" className="underline">
+            <Link
+              href={hrefInUiLanguage(
+                '/refund',
+                'en',
+                currentUiDefaultLanguage()
+              )}
+              className="underline"
+            >
               Refund Policy
             </Link>{' '}
             before you delete it. Cancel an active subscription on the{' '}

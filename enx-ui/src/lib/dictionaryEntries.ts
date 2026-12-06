@@ -4,6 +4,8 @@
 // the QUERY. ApiService supplies authentication and API error messages;
 // this module decides only whether to fall back.
 
+import type { ExplanationLanguage } from '@/types'
+
 export const ENTRIES_PATH = '/api/dictionary/entries'
 export const ENTRIES_FALLBACK_PATH = '/api/dictionary/entries/query'
 
@@ -33,8 +35,16 @@ const shouldFallBack = (result: EntriesTransportResult): boolean =>
 
 export async function requestDictionaryEntries<
   R extends EntriesTransportResult,
->(words: string[], send: EntriesTransport<R>): Promise<R> {
-  const body = JSON.stringify({ words })
+>(
+  words: string[],
+  send: EntriesTransport<R>,
+  // Overrides the user's preference for this read (ADR-103); left out of the
+  // body when undefined.
+  explanationLanguage?: ExplanationLanguage,
+  // Asks for a single word's base form (ADR-079 Decision 1).
+  includeLemma?: boolean
+): Promise<R> {
+  const body = JSON.stringify({ words, explanationLanguage, includeLemma })
   const first = await send('QUERY', ENTRIES_PATH, body)
   if (!shouldFallBack(first)) return first
   return send('POST', ENTRIES_FALLBACK_PATH, body)

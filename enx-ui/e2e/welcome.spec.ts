@@ -77,12 +77,13 @@ test.describe('/welcome (signed out)', () => {
     await expect(
       page.getByRole('link', { name: 'Add to Chrome' })
     ).toBeVisible()
+    // ADR-107: a confirmed visitor reaches both account actions early.
     await expect(
       page.getByRole('link', { name: 'Create free account', exact: true })
-    ).toHaveCount(0)
+    ).toBeVisible()
     await expect(
       page.getByRole('link', { name: 'Sign in', exact: true })
-    ).toHaveCount(0)
+    ).toBeVisible()
     await expect(
       page.getByRole('region', { name: 'Sample article' })
     ).toHaveCount(0)
@@ -116,9 +117,10 @@ test.describe('/welcome (signed out)', () => {
     await expect(page).toHaveURL(/\/$/)
   })
 
-  test('asks a pinned installer to create a free account or sign in', async ({
+  test('lets a pinned installer try a lookup on the sample article before the account step', async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
     await page.addInitScript(() => {
       Object.defineProperty(window, 'chrome', {
         configurable: true,
@@ -136,43 +138,398 @@ test.describe('/welcome (signed out)', () => {
     await page.goto('/welcome?src=install')
 
     const current = page.locator('[aria-current="step"]')
-    await expect(current.locator('p').first()).toHaveText(
-      'Create your free account'
-    )
-    // Installed: the lone word-lookup illustration, not the walkthrough.
-    const illustration = page.getByRole('img', {
-      name: 'An English article: click a word and Catglish shows its meaning in a small card',
-    })
-    await expect(illustration).toBeVisible()
-    expect(
-      await illustration.evaluate((el) => (el as HTMLImageElement).naturalWidth)
-    ).toBeGreaterThan(0)
+    await expect(current.locator('p').first()).toHaveText('Turn on Catglish')
+    await expect(
+      page.getByRole('region', { name: 'Sample article' })
+    ).toBeVisible()
     await expect(
       page.getByRole('region', { name: 'How to install' })
     ).toHaveCount(0)
     await expect(
-      current.getByText('Look up words and translate sentences as you read.')
-    ).toBeVisible()
-    await expect(
-      current.getByText('Free AI credits included to get you started.')
-    ).toBeVisible()
-    await expect(current.getByText('Free to start.')).toHaveCount(0)
-    await expect(current.getByRole('link')).toHaveCount(2)
-    const returnTo = encodeURIComponent('/welcome?src=install')
-    await expect(
-      current.getByRole('link', { name: 'Create free account', exact: true })
-    ).toHaveAttribute('href', `/sign-up?redirect_url=${returnTo}`)
-    await expect(
-      current.getByRole('link', { name: 'Sign in', exact: true })
-    ).toHaveAttribute('href', `/sign-in?redirect_url=${returnTo}`)
-    await expect(
-      page.getByRole('link', { name: 'Continue', exact: true })
+      page.getByRole('img', {
+        name: 'An English article: click a word and Catglish shows its meaning in a small card',
+      })
     ).toHaveCount(0)
+    const titles = page.locator('ol > li > div > p:first-child')
+    await expect(titles).toHaveText([
+      'Catglish extension installed',
+      'Pin the Catglish icon',
+      'Turn on Catglish',
+      'Click any word in the article',
+      'Create your free account',
+    ])
+
+    const account = page.locator('ol > li').nth(4)
+    const create = account.getByRole('link', {
+      name: 'Create free account',
+      exact: true,
+    })
+    const signInLink = account.getByRole('link', {
+      name: 'Sign in',
+      exact: true,
+    })
+    const returnTo = encodeURIComponent('/welcome?src=install')
+    await expect(create).toHaveAttribute(
+      'href',
+      `/sign-up?redirect_url=${returnTo}`
+    )
+    await expect(signInLink).toHaveAttribute(
+      'href',
+      `/sign-in?redirect_url=${returnTo}`
+    )
+    // Stub API returns trial terms (#1238); amount and length from config.
+    await expect(
+      account.getByText('100 free AI credits included, valid for 30 days.')
+    ).toBeVisible()
+    await expect(
+      account.getByText('Free AI credits included to get you started.')
+    ).toHaveCount(0)
+    const outlineBorder = await create.evaluate(
+      (el) => getComputedStyle(el).borderTopWidth
+    )
+    // Secondary style: a visible outline border before the try step is done.
+    expect(parseFloat(outlineBorder)).toBeGreaterThan(0)
+    // The resolved --brand colour, as the computed background will report it.
+    const brandBg = await page.evaluate(() => {
+      const probe = document.createElement('div')
+      probe.style.backgroundColor = 'var(--brand)'
+      document.body.appendChild(probe)
+      const colour = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return colour
+    })
+
+    // The extension marks the page after a successful lookup (#1187).
+    await page.evaluate(() => {
+      document.documentElement.setAttribute('data-enx-learning', 'on')
+      document.documentElement.setAttribute('data-enx-looked-up', '1')
+    })
+    await expect(current.locator('p').first()).toHaveText(
+      'Create your free account'
+    )
+    await expect(current.getByRole('link')).toHaveCount(2)
+    // The colour transition settles, so retry until the brand background.
+    await expect(create).toHaveCSS('background-color', brandBg)
+    // Learning mode off again: both try items stay ticked.
+    await page.evaluate(() =>
+      document.documentElement.removeAttribute('data-enx-learning')
+    )
+    await expect(current.locator('p').first()).toHaveText(
+      'Create your free account'
+    )
+    await expect(account.getByLabel('Current step')).toBeVisible()
   })
 })
 
-test.describe('/welcome (signed in)', () => {
+// The extension answers: installed, and pinned or not.
+async function stubUnpinnedExtension(
+  page: import('@playwright/test').Page,
+  isOnToolbar = false
+) {
+  await page.addInitScript((onToolbar) => {
+    Object.defineProperty(window, 'chrome', {
+      configurable: true,
+      value: {
+        runtime: {
+          sendMessage: (
+            _id: string,
+            _message: unknown,
+            callback: (response: unknown) => void
+          ) => callback({ ok: true, isOnToolbar: onToolbar }),
+        },
+      },
+    })
+  }, isOnToolbar)
+}
+
+// Drop the saved pin skip, so a Skip lives only in the page's memory: a
+// step state that survives is carried by the page, not read back from storage.
+async function keepPinSkipInMemory(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => {
+    const setItem = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === 'enx.onboarding.pinSkipped') return
+      setItem.call(this, key, value)
+    }
+  })
+}
+
+const SLIDE_SRC = [
+  '/onboarding/install-store-listing.svg',
+  '/onboarding/install-proceed-with-caution.svg',
+  '/onboarding/install-add-extension.svg',
+  '/onboarding/word-lookup.svg',
+]
+
+// ADR-106: /welcome follows the UI language choice cookie.
+test.describe('/welcome in Chinese (signed out)', () => {
+  const CHOICE = 'catglish_ui_language'
+  const choiceCookie = async (page: import('@playwright/test').Page) =>
+    (await page.context().cookies()).find((c) => c.name === CHOICE)?.value
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
+  })
+
+  test('renders the install setup in Chinese for a visitor whose choice is zh, without touching the cookie', async ({
+    page,
+    baseURL,
+  }) => {
+    await page
+      .context()
+      .addCookies([{ name: CHOICE, value: 'zh', url: baseURL! }])
+    await page.goto('/welcome?src=install')
+
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    await expect(
+      page.getByRole('heading', { name: '欢迎使用 Catglish', exact: true })
+    ).toBeVisible()
+    const walkthrough = page.getByRole('region', { name: '安装方法' })
+    await expect(walkthrough).toBeVisible()
+    await expect(
+      page.getByRole('link', { name: /Add to Chrome（添加到 Chrome）/ })
+    ).toBeVisible()
+    await expect(page).toHaveURL(/\/welcome\?src=install$/)
+    expect(await choiceCookie(page)).toBe('zh')
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await page.evaluate(
+        (dark) => document.documentElement.classList.toggle('dark', dark),
+        colorScheme === 'dark'
+      )
+      for (const n of [1, 2, 3, 4]) {
+        await walkthrough
+          .getByRole('button', { name: `显示第 ${n} 张` })
+          .click()
+        // The slide's own illustration, loaded, before it is photographed.
+        const picture = walkthrough.getByRole('img')
+        await expect(picture).toHaveAttribute('src', SLIDE_SRC[n - 1])
+        await expect
+          .poll(() =>
+            picture.evaluate(
+              (el) =>
+                (el as HTMLImageElement).complete &&
+                (el as HTMLImageElement).naturalWidth > 0
+            )
+          )
+          .toBe(true)
+        await page.screenshot({
+          path: `test-results/welcome-zh-walkthrough-${n}-${colorScheme}.png`,
+          animations: 'disabled',
+        })
+      }
+    }
+  })
+
+  test('runs through a successful lookup to the Chinese account step', async ({
+    page,
+    baseURL,
+  }) => {
+    await page
+      .context()
+      .addCookies([{ name: CHOICE, value: 'zh', url: baseURL! }])
+    await stubUnpinnedExtension(page, true)
+    await page.goto('/welcome?src=install')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    await page.evaluate(() => {
+      document.documentElement.setAttribute('data-enx-learning', 'on')
+      document.documentElement.setAttribute('data-enx-looked-up', '1')
+    })
+    const account = page.locator('ol > li').nth(4)
+    const returnTo = encodeURIComponent('/welcome?src=install')
+    await expect(account.locator('p').first()).toHaveText('创建免费账号')
+    await expect(account.getByLabel('当前步骤')).toBeVisible()
+    await expect(
+      account.getByRole('link', { name: '创建免费账号', exact: true })
+    ).toHaveAttribute('href', `/sign-up?redirect_url=${returnTo}`)
+    await expect(
+      account.getByRole('link', { name: '登录', exact: true })
+    ).toHaveAttribute('href', `/sign-in?redirect_url=${returnTo}`)
+    // The earlier steps read as done, in Chinese.
+    await expect(page.getByLabel('已完成')).not.toHaveCount(0)
+  })
+
+  test('renders English with no choice and never sets the cookie', async ({
+    page,
+  }) => {
+    await page.goto('/welcome')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await expect(
+      page.getByRole('heading', { name: 'Welcome to Catglish', exact: true })
+    ).toBeVisible()
+    expect(await choiceCookie(page)).toBeUndefined()
+    // Global deployment, en-US browser: nothing to offer.
+    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('ui-language-bar')).toHaveCount(0)
+  })
+
+  test('the header switch changes language in place and keeps the step state', async ({
+    page,
+  }) => {
+    await stubUnpinnedExtension(page)
+    await keepPinSkipInMemory(page)
+    await page.goto('/welcome')
+    await page.getByRole('button', { name: 'Skip', exact: true }).click()
+    await expect(page.locator('[aria-current="step"] p').first()).toHaveText(
+      'Turn on Catglish'
+    )
+
+    await page
+      .getByRole('banner')
+      .getByRole('button', { name: /简体中文/ })
+      .click()
+
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    await expect(page).toHaveURL(/\/welcome$/)
+    await expect(page.locator('[aria-current="step"] p').first()).toHaveText(
+      '开启 Catglish'
+    )
+    await expect(
+      page
+        .getByRole('listitem')
+        .filter({ hasText: '固定 Catglish 图标' })
+        .getByLabel('已跳过')
+    ).toBeVisible()
+    expect(await choiceCookie(page)).toBe('zh')
+    await page.screenshot({
+      path: 'test-results/welcome-zh-enable-desktop.png',
+      animations: 'disabled',
+    })
+  })
+
+  test('offers Chinese once to a zh-CN browser, and accepting writes the choice', async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext({
+      baseURL,
+      locale: 'zh-CN',
+      viewport: { width: 1280, height: 900 },
+    })
+    const page = await context.newPage()
+    await stubUnpinnedExtension(page)
+    await keepPinSkipInMemory(page)
+    await page.goto('/welcome')
+    await page.getByRole('button', { name: 'Skip', exact: true }).click()
+    const offer = page.getByRole('button', { name: '查看中文版' })
+    await expect(offer).toBeVisible()
+    expect(await choiceCookie(page)).toBeUndefined()
+    await offer.click()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    await expect(page.getByTestId('ui-language-bar')).toHaveCount(0)
+    expect(await choiceCookie(page)).toBe('zh')
+    // The in-place refresh kept the skipped pin step held in memory.
+    await expect(
+      page
+        .getByRole('listitem')
+        .filter({ hasText: '固定 Catglish 图标' })
+        .getByLabel('已跳过')
+    ).toBeVisible()
+    // A later visit that still qualifies (no choice, English rendering for a
+    // zh-CN browser) finds the once-only marker and stays quiet.
+    await context.clearCookies()
+    await page.reload()
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await expect(
+      page.getByRole('heading', { name: 'Welcome to Catglish', exact: true })
+    ).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('ui-language-bar')).toHaveCount(0)
+    await context.close()
+  })
+
+  test('help → welcome → offline help keeps the choice across the layout boundary', async ({
+    page,
+    baseURL,
+  }) => {
+    await page
+      .context()
+      .addCookies([{ name: CHOICE, value: 'zh', url: baseURL! }])
+    // No extension answers, so the install step (with its offline link) shows.
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'chrome', {
+        configurable: true,
+        value: {
+          runtime: {
+            sendMessage: (
+              _id: string,
+              _message: unknown,
+              callback: (response: unknown) => void
+            ) => callback(undefined),
+          },
+        },
+      })
+    })
+    await page.goto('/help/install')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await page.locator('a[href="/welcome"]').first().click()
+    await expect(page).toHaveURL(/\/welcome$/)
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    await expect(page.getByRole('region', { name: '安装方法' })).toBeVisible()
+    // The offline help opens in a new tab: a fresh English document.
+    const popup = page.waitForEvent('popup')
+    await page.locator('a[href="/help/install/offline"]').first().click()
+    const offline = await popup
+    await expect(offline).toHaveURL(/\/help\/install\/offline$/)
+    await expect(offline.locator('html')).toHaveAttribute('lang', 'en')
+    // The header and footer stay English (their only Chinese is the language
+    // switch's "简体中文" and the footer's "中文条款" link).
+    await expect(offline.getByRole('banner')).toContainText('How it works')
+    await expect(offline.getByRole('contentinfo')).toContainText(
+      'AI-assisted English reading in your browser.'
+    )
+  })
+})
+
+test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+
+  test('Check setup opens a Chinese /welcome when the choice is zh', async ({
+    page,
+    signedIn,
+    baseURL,
+  }) => {
+    void signedIn
+    await page
+      .context()
+      .addCookies([
+        { name: 'catglish_ui_language', value: 'zh', url: baseURL! },
+      ])
+    await page.route('**/api/me/preferences', (route) =>
+      route.fulfill({
+        json: {
+          onboardingCompleted: {
+            value: true,
+            effective: true,
+            editable: false,
+          },
+        },
+      })
+    )
+    await page.route('**/api/stats/overview**', (route) =>
+      route.fulfill({
+        json: {
+          vocab: { total: 12, mastered: 0 },
+          today: { wordsRead: 0, wordLookups: 0 },
+          week: { wordsRead: 0 },
+          sparkline: [],
+        },
+      })
+    )
+    await stubUnpinnedExtension(page, true)
+    await page.goto('/app')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+    await page.getByRole('link', { name: 'Check setup', exact: true }).click()
+    await expect(page).toHaveURL(/\/welcome$/)
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    // The live setup status and the recommendations, in Chinese.
+    await expect(
+      page.getByRole('heading', { name: '欢迎使用 Catglish', exact: true })
+    ).toBeVisible()
+    await expect(page.locator('ol > li').getByLabel('已完成')).toHaveCount(3)
+    await expect(page.getByText('软件工程文章')).toBeVisible()
+    await expect(page.getByText('Software engineering articles')).toHaveCount(0)
+  })
 
   test('finishes with a primary dashboard exit after the recommended sites', async ({
     page,
@@ -625,12 +982,22 @@ test('never offers Add to Chrome to an installed extension while Clerk loads slo
 test('shows the checking state until the extension answers, and updates after installing', async ({
   page,
 }) => {
-  await page.clock.install()
   await page.addInitScript(() => {
     let installed: boolean | undefined
     window.addEventListener('test:extension-status', (event) => {
       installed = (event as CustomEvent<boolean>).detail
     })
+    const realSetTimeout = window.setTimeout.bind(window)
+    window.setTimeout = ((
+      fn: TimerHandler,
+      delay?: number,
+      ...rest: unknown[]
+    ) =>
+      realSetTimeout(
+        fn,
+        installed === undefined && delay === 2000 ? 600_000 : delay,
+        ...rest
+      )) as typeof window.setTimeout
     Object.defineProperty(window, 'chrome', {
       configurable: true,
       value: {
@@ -653,15 +1020,9 @@ test('shows the checking state until the extension answers, and updates after in
     })
   })
   // The checking state lasts as long as the status request, which a slow
-  // Clerk can outlast. Let Clerk load, then come back to /welcome in the same
-  // document with timers frozen, so the request stays pending until answered.
+  // Clerk can outlast. The request stays pending until answered because the
+  // page's 2s status timeout is pushed out of reach while unanswered.
   await page.goto('/welcome')
-  await expect(page.locator('ol > li')).toHaveCount(5)
-  await page.getByRole('button', { name: 'Skip setup', exact: true }).click()
-  await expect(page).toHaveURL(/\/$/)
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000)
-  await page.goBack()
-  await expect(page).toHaveURL(/\/welcome$/)
   await expect(
     page.getByRole('status', { name: 'Checking extension' })
   ).toBeVisible()
@@ -690,7 +1051,6 @@ test('shows the checking state until the extension answers, and updates after in
   const answeredBox = (await heading.boundingBox())!
   expect(answeredBox.x).toBe(checkingBox.x)
   expect(answeredBox.y).toBe(checkingBox.y)
-  await page.clock.resume()
   await expect(install).toHaveAttribute('target', '_blank')
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme })
@@ -720,19 +1080,13 @@ test('shows the checking state until the extension answers, and updates after in
   await expect(page.locator('ol > li')).toHaveCount(5)
   await expect(
     page.getByRole('region', { name: 'Sample article' })
-  ).toHaveCount(0)
+  ).toBeVisible()
   const done = page.locator('ol > li').first()
   await expect(done.getByLabel('Done')).toBeVisible()
   const current = page.locator('ol > li').nth(1)
   await expect(current.getByText('Pin the Catglish icon')).toBeVisible()
   const skipPin = current.getByRole('button', { name: 'Skip', exact: true })
   await expect(skipPin).toBeVisible()
-  await expect(
-    page.getByRole('link', { name: 'Create free account', exact: true })
-  ).toHaveCount(0)
-  await expect(
-    page.getByRole('link', { name: 'Sign in', exact: true })
-  ).toHaveCount(0)
   const styles = await page.locator('ol > li > div > p').evaluateAll((titles) =>
     titles.map((title) => ({
       color: getComputedStyle(title).color,
@@ -766,7 +1120,7 @@ test('shows the checking state until the extension answers, and updates after in
   })
   await skipPin.click()
   await expect(current.getByLabel('Skipped')).toBeVisible()
-  const account = page.locator('ol > li').nth(2)
+  const account = page.locator('ol > li').nth(4)
   const createAccount = account.getByRole('link', {
     name: 'Create free account',
     exact: true,
@@ -775,6 +1129,7 @@ test('shows the checking state until the extension answers, and updates after in
   await expect(createAccount).toBeVisible()
   await expect(signIn).toBeVisible()
   await expect(skipPin).toHaveCount(0)
+  await createAccount.scrollIntoViewIfNeeded()
   await expect(createAccount).toBeInViewport()
   await page.screenshot({
     animations: 'disabled',
@@ -805,57 +1160,62 @@ test('shows the checking state until the extension answers, and updates after in
   })
 })
 
-test.describe('post-authentication Home destination', () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+test.describe(
+  'post-authentication Home destination',
+  { tag: '@signed-in' },
+  () => {
+    test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
-  for (const completed of [false, true]) {
-    test(
-      completed
-        ? 'keeps skipped setup on Home'
-        : 'takes a new user directly to Welcome',
-      async ({ page, signedIn }) => {
-        void signedIn
-        await page.route('**/api/me/preferences', (route) =>
-          route.fulfill({
-            json: {
-              onboardingCompleted: {
-                effective: completed,
-                value: completed,
-                editable: false,
+    for (const completed of [false, true]) {
+      test(
+        completed
+          ? 'keeps skipped setup on Home'
+          : 'takes a new user directly to Welcome',
+        async ({ page, signedIn }) => {
+          void signedIn
+          await page.route('**/api/me/preferences', (route) =>
+            route.fulfill({
+              json: {
+                onboardingCompleted: {
+                  effective: completed,
+                  value: completed,
+                  editable: false,
+                },
               },
-            },
-          })
-        )
-        await page.route('**/api/stats/overview**', (route) =>
-          route.fulfill({
-            json: { vocab: { total: 0, mastered: 0 } },
-          })
-        )
-        // The destination assertions wait for auth and routing to settle.
-        await page.goto('/app', { waitUntil: 'domcontentloaded' })
-        if (completed) {
-          await expect(
-            page.getByRole('heading', { name: 'Try Catglish in 1 minute' })
-          ).toBeVisible({ timeout: 15_000 })
-          await expect(page).toHaveURL(/\/app$/)
-        } else {
-          await expect(page).toHaveURL(/\/welcome$/, { timeout: 15_000 })
-          await expect(
-            page.getByRole('link', { name: 'Add to Chrome' })
-          ).toBeVisible()
-          for (const colorScheme of ['light', 'dark'] as const) {
-            await page.emulateMedia({ colorScheme })
-            await page.evaluate(
-              (dark) => document.documentElement.classList.toggle('dark', dark),
-              colorScheme === 'dark'
-            )
-            await page.setViewportSize({ width: 1280, height: 900 })
-            await page.screenshot({
-              path: `test-results/welcome-new-user-${colorScheme}.png`,
             })
+          )
+          await page.route('**/api/stats/overview**', (route) =>
+            route.fulfill({
+              json: { vocab: { total: 0, mastered: 0 } },
+            })
+          )
+          // The destination assertions wait for auth and routing to settle.
+          await page.goto('/app', { waitUntil: 'domcontentloaded' })
+          if (completed) {
+            await expect(
+              page.getByRole('heading', { name: 'Try Catglish in 1 minute' })
+            ).toBeVisible({ timeout: 15_000 })
+            await expect(page).toHaveURL(/\/app$/)
+          } else {
+            await expect(page).toHaveURL(/\/welcome$/, { timeout: 15_000 })
+            await expect(
+              page.getByRole('link', { name: 'Add to Chrome' })
+            ).toBeVisible()
+            for (const colorScheme of ['light', 'dark'] as const) {
+              await page.emulateMedia({ colorScheme })
+              await page.evaluate(
+                (dark) =>
+                  document.documentElement.classList.toggle('dark', dark),
+                colorScheme === 'dark'
+              )
+              await page.setViewportSize({ width: 1280, height: 900 })
+              await page.screenshot({
+                path: `test-results/welcome-new-user-${colorScheme}.png`,
+              })
+            }
           }
         }
-      }
-    )
+      )
+    }
   }
-})
+)

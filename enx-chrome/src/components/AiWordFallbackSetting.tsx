@@ -1,10 +1,12 @@
 import { config } from '@/config/env'
-import { useAiWordFallback } from '@/hooks/useAiWordFallback'
+import { useBooleanPreference } from '@/hooks/useBooleanPreference'
 
-// The setting is stored in the user's account, so the website's Settings page
-// shows the same value (ADR-044).
+// The "look up unknown words with AI automatically" setting (ADR-044,
+// ADR-045), stored in the user's account, so the website's Settings page shows
+// the same value.
 export default function AiWordFallbackSetting() {
-  const { state, saving, saveError, setEnabled } = useAiWordFallback()
+  const { state, saving, saveError, setEnabled } =
+    useBooleanPreference('aiWordFallback')
 
   if (state.status === 'loading') {
     return <p className="text-sm text-muted-foreground">Loading...</p>
@@ -38,7 +40,7 @@ export default function AiWordFallbackSetting() {
           checked={view.effective}
           disabled={!view.editable || unavailable || saving}
           onChange={e => setEnabled(e.target.checked)}
-          className="mt-1 h-4 w-4 rounded-sm border-border text-brand focus:ring-brand"
+          className="mt-1 h-4 w-4 shrink-0 rounded-sm border-border accent-brand focus:ring-brand disabled:cursor-not-allowed"
         />
         <span>
           <span className="block text-sm font-medium text-foreground">

@@ -7,10 +7,10 @@ import (
 	"errors"
 	"net/http"
 
+	"enx-api/account"
 	"enx-api/billing/checkout"
 	"enx-api/billing/credit"
 	"enx-api/billing/subscription"
-	"enx-api/enx"
 	"enx-api/middleware"
 	"enx-api/utils/logger"
 
@@ -30,12 +30,35 @@ type Handler struct {
 	subscriptions       subscription.Reader
 	checkout            *checkout.Service
 	lowBalanceThreshold int64
+	ledger              *credit.Ledger
+	users               UserLookups
+}
+
+// UserLookups is how the checkout and credit adjustment handlers find users:
+// by ID, and for the admin by email.
+type UserLookups interface {
+	account.UserByID
+	account.UsersByEmail
 }
 
 // NewHandler injects accepted-subscription reads and live Checkout assessment.
 // lowBalanceThreshold is credits.low-balance-threshold (ADR-052 Decision 2a).
-func NewHandler(sc *stripeSDK.Client, frontendBaseURL string, prices config.StripePrice, subscriptions subscription.Reader, checkout *checkout.Service, lowBalanceThreshold int64) *Handler {
-	return &Handler{sc: sc, frontendBaseURL: frontendBaseURL, prices: prices, subscriptions: subscriptions, checkout: checkout, lowBalanceThreshold: lowBalanceThreshold}
+func NewHandler(sc *stripeSDK.Client, frontendBaseURL string, prices config.StripePrice, ledger *credit.Ledger, subscriptions subscription.Reader, checkout *checkout.Service, lowBalanceThreshold int64, users UserLookups) *Handler {
+	return &Handler{sc: sc, frontendBaseURL: frontendBaseURL, prices: prices, ledger: ledger, subscriptions: subscriptions, checkout: checkout, lowBalanceThreshold: lowBalanceThreshold, users: users}
+}
+
+// checkoutUser is the signed-in user, or answers 401 for no row and for a
+// database error alike.
+func (h *Handler) checkoutUser(c *gin.Context, userID string) (account.User, bool) {
+	user, ok, err := h.users.Get(c.Request.Context(), userID)
+	if err != nil {
+		logger.Errorf("billing: look up user %s for checkout: %v", userID, err)
+	}
+	if err != nil || !ok {
+		httpjson.Fail(c, http.StatusUnauthorized, "user not found")
+		return account.User{}, false
+	}
+	return user, true
 }
 
 func (h *Handler) checkoutCustomer(c *gin.Context, userID, tier string) (string, bool) {
@@ -92,9 +115,8 @@ func (h *Handler) CheckoutSubscription(c *gin.Context) {
 	}
 
 	userID := middleware.GetUserIDFromContext(c)
-	user := enx.GetUserByID(userID)
-	if user.Id == "" {
-		httpjson.Fail(c, http.StatusUnauthorized, "user not found")
+	user, ok := h.checkoutUser(c, userID)
+	if !ok {
 		return
 	}
 
@@ -138,9 +160,8 @@ func (h *Handler) CheckoutTopup(c *gin.Context) {
 	}
 
 	userID := middleware.GetUserIDFromContext(c)
-	user := enx.GetUserByID(userID)
-	if user.Id == "" {
-		httpjson.Fail(c, http.StatusUnauthorized, "user not found")
+	user, ok := h.checkoutUser(c, userID)
+	if !ok {
 		return
 	}
 
@@ -209,7 +230,7 @@ func (h *Handler) Me(c *gin.Context) {
 	// Three pools from one credit_accounts read (ADR-052 Decision 2b). A
 	// missing row is zeros; any other read error is the same 503 as a
 	// subscription read failure — never HTTP 200 with fabricated zeros.
-	subscriptionBalance, topupBalance, trialBalance, trialExpires, err := credit.Pools(c.Request.Context(), userID)
+	subscriptionBalance, topupBalance, trialBalance, trialExpires, err := h.ledger.Pools(c.Request.Context(), userID)
 	if err != nil {
 		logger.Errorf("billing: read credit pools for %s: %v", userID, err)
 		httpjson.Fail(c, http.StatusServiceUnavailable, "Billing information is unavailable right now. Please try again later.")

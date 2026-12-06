@@ -15,6 +15,19 @@ import (
 	"gorm.io/gorm"
 )
 
+// Ledger is the credit ledger of one application database: the record of
+// credit balances and movements across the trial, subscription and top-up
+// pools. Writes that belong to a caller's own transaction are functions on
+// that tx instead (GrantTrialTx, LedgerWrite).
+type Ledger struct {
+	db *gorm.DB
+}
+
+// NewLedger returns the ledger held in db.
+func NewLedger(db *gorm.DB) *Ledger {
+	return &Ledger{db: db}
+}
+
 // ErrInsufficientCredit is returned by Consume when neither the
 // subscription nor the top-up pool covers cost. Callers should map this to
 // HTTP 402.

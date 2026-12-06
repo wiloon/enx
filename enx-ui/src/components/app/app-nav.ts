@@ -4,6 +4,8 @@ import {
   BookText,
   ClipboardCheck,
   FileText,
+  Filter,
+  FlaskConical,
   Gift,
   Globe,
   Home,
@@ -25,6 +27,8 @@ export type NavItem = {
   label: string
   href: string
   icon: LucideIcon
+  /** A plain anchor: the destination needs a document of its own. */
+  fullPage?: boolean
 }
 
 // Primary destinations.
@@ -55,7 +59,8 @@ export const NAV_FOOTER: NavItem[] = [
   { label: 'Help', href: '/help', icon: CircleHelp },
   // Back to /welcome, which shows a finished user their extension status
   // (ADR-047 #873).
-  { label: 'Check setup', href: '/welcome', icon: ListChecks },
+  // It follows the UI language choice, so it loads as its own document.
+  { label: 'Check setup', href: '/welcome', icon: ListChecks, fullPage: true },
   // Back to the marketing site (ADR-027 decision 4). Same Next.js app, so it
   // is a plain in-app link, not an external one.
   { label: 'Back to site', href: '/', icon: Globe },
@@ -72,6 +77,10 @@ export const NAV_ADMIN: NavItem[] = [
   { label: 'Feedback', href: '/admin/feedback', icon: MessageSquare },
   // Accounts, balances and the credit ledger (ADR-049).
   { label: 'Users', href: '/admin/users', icon: Users },
+  // Sign-up to first payment, per weekly sign-up cohort.
+  { label: 'Funnel', href: '/admin/funnel', icon: Filter },
+  // Closed-beta programs, invite links and members (ADR-102).
+  { label: 'Beta', href: '/admin/beta', icon: FlaskConical },
 ]
 
 export const ALL_NAV: NavItem[] = [

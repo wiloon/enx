@@ -14,6 +14,7 @@ import (
 	"enx-api/billing/snapshot"
 	"enx-api/billing/webhookevent"
 	"enx-api/referral"
+	"enx-api/referral/adapters"
 	"enx-api/utils/sqlitex"
 
 	"github.com/google/uuid"
@@ -298,7 +299,7 @@ func (w WebhookEffects) recordFirstPayment(tx *gorm.DB, userID string, p referra
 	if w.Referral == nil {
 		return ErrNoReferralTerms
 	}
-	svc := referral.NewService(nil, Referrals{tx: tx}, nil, nil, nil, w.now, w.Referral)
+	svc := referral.NewService(nil, adapters.ReferralsInTx(tx), nil, nil, nil, w.now, w.Referral)
 	if err := svc.RecordFirstPayment(tx.Statement.Context, userID, p); err != nil {
 		return fmt.Errorf("record first payment of %s: %w", userID, err)
 	}

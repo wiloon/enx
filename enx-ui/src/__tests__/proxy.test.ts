@@ -3,6 +3,7 @@
  */
 import { NextRequest, type NextFetchEvent } from 'next/server'
 import proxy from '../proxy'
+import { PATHNAME_HEADER } from '@/lib/uiLanguage'
 
 const handle = jest.fn()
 
@@ -20,6 +21,7 @@ describe('proxy', () => {
   beforeEach(() => {
     handle.mockReset()
     process.env = { ...savedEnv }
+    delete process.env.UI_DEFAULT_LANGUAGE
   })
 
   afterAll(() => {
@@ -64,7 +66,7 @@ describe('proxy', () => {
 
     const req = new NextRequest('https://enx.example/app')
     await expect(proxy(req, event)).resolves.toBe(sentinel)
-    expect(handle).toHaveBeenCalledWith(req, event)
+    expect(handle).toHaveBeenCalledWith(req, event, expect.any(Function))
   })
 
   it('does not treat /apiary as an API path', () => {
@@ -72,5 +74,248 @@ describe('proxy', () => {
 
     proxy(new NextRequest('https://enx.example/apiary'), event)
     expect(handle).toHaveBeenCalledTimes(1)
+  })
+
+  describe('localised public paths', () => {
+    // Like Clerk: the adapter runs the page responder it is given and
+    // returns its response.
+    beforeEach(() => {
+      handle.mockImplementation(
+        (req: NextRequest, _event: unknown, respond?: Responder) =>
+          respond ? respond(req) : new Response('adapter')
+      )
+    })
+
+    type Responder = (req: NextRequest) => Response | Promise<Response>
+
+    async function run(path: string, headers?: Record<string, string>) {
+      const req = new NextRequest(`https://enx.example${path}`, { headers })
+      const res = (await proxy(req, event)) as Response
+      return { req, res }
+    }
+
+    it('serves /privacy as the English page, through the auth adapter', async () => {
+      const { req, res } = await run('/privacy')
+
+      expect(handle).toHaveBeenCalledWith(req, event, expect.any(Function))
+      expect(res.status).toBe(200)
+      expect(res.headers.get('x-middleware-rewrite')).toBe(
+        'https://enx.example/en/privacy'
+      )
+    })
+
+    it.each(['/zh/privacy', '/zh/terms', '/zh/refund'])(
+      'serves %s as the Chinese page',
+      async (path) => {
+        const { res } = await run(path)
+
+        expect(res.status).toBe(200)
+        expect(res.headers.get('location')).toBeNull()
+        const rewrite = res.headers.get('x-middleware-rewrite')
+        if (rewrite) expect(new URL(rewrite).pathname).toBe(path)
+      }
+    )
+
+    it('serves / as the English landing page and /zh as the Chinese one', async () => {
+      const en = await run('/')
+      expect(en.res.status).toBe(200)
+      expect(en.res.headers.get('x-middleware-rewrite')).toBe(
+        'https://enx.example/en'
+      )
+
+      const zh = await run('/zh')
+      expect(zh.res.status).toBe(200)
+      expect(zh.res.headers.get('location')).toBeNull()
+    })
+
+    it('redirects /en to /', async () => {
+      const { res } = await run('/en')
+
+      expect([307, 308]).toContain(res.status)
+      expect(new URL(res.headers.get('location')!).pathname).toBe('/')
+    })
+
+    it('redirects /en/privacy to the unprefixed URL', async () => {
+      const { res } = await run('/en/privacy')
+
+      expect([307, 308]).toContain(res.status)
+      expect(res.headers.get('location')).toBe('https://enx.example/privacy')
+    })
+
+    it('does not redirect a Chinese browser away from /privacy', async () => {
+      const { res } = await run('/privacy', {
+        'accept-language': 'zh-CN,zh;q=0.9',
+      })
+
+      expect(res.status).toBe(200)
+      expect(res.headers.get('location')).toBeNull()
+      expect(res.headers.get('x-middleware-rewrite')).toBe(
+        'https://enx.example/en/privacy'
+      )
+    })
+
+    it('ignores a UI language choice cookie when routing a URL', async () => {
+      const { res } = await run('/privacy', {
+        cookie: 'catglish_ui_language=zh; NEXT_LOCALE=zh',
+      })
+
+      expect(res.headers.get('location')).toBeNull()
+      expect(res.headers.get('x-middleware-rewrite')).toBe(
+        'https://enx.example/en/privacy'
+      )
+    })
+
+    it('strips a pathname header supplied by the client', async () => {
+      const { res } = await run('/privacy', { [PATHNAME_HEADER]: '/sign-in' })
+
+      const overridden = res.headers.get('x-middleware-override-headers') ?? ''
+      expect(overridden.split(',')).not.toContain(PATHNAME_HEADER)
+      expect(
+        res.headers.get(`x-middleware-request-${PATHNAME_HEADER}`)
+      ).toBeNull()
+    })
+
+    it('sets no cookie when /zh/privacy is opened', async () => {
+      const { res } = await run('/zh/privacy')
+
+      expect(res.headers.get('set-cookie')).toBeNull()
+    })
+
+    describe('with UI_DEFAULT_LANGUAGE=zh', () => {
+      beforeEach(() => {
+        process.env.UI_DEFAULT_LANGUAGE = 'zh'
+      })
+
+      it('serves unprefixed URLs as the Chinese pages', async () => {
+        const home = await run('/')
+        expect(home.res.status).toBe(200)
+        expect(home.res.headers.get('x-middleware-rewrite')).toBe(
+          'https://enx.example/zh'
+        )
+        const pricing = await run('/pricing')
+        expect(pricing.res.headers.get('x-middleware-rewrite')).toBe(
+          'https://enx.example/zh/pricing'
+        )
+      })
+
+      it('serves /en/pricing as the English page with no redirect', async () => {
+        const { res } = await run('/en/pricing')
+
+        expect(res.status).toBe(200)
+        expect(res.headers.get('location')).toBeNull()
+        const rewrite = res.headers.get('x-middleware-rewrite')
+        if (rewrite) expect(new URL(rewrite).pathname).toBe('/en/pricing')
+      })
+
+      it('redirects /zh to / and /zh/pricing to /pricing, keeping the query', async () => {
+        const home = await run('/zh')
+        expect([307, 308]).toContain(home.res.status)
+        expect(new URL(home.res.headers.get('location')!).pathname).toBe('/')
+
+        const pricing = await run('/zh/pricing?ref=x')
+        expect([307, 308]).toContain(pricing.res.status)
+        expect(pricing.res.headers.get('location')).toBe(
+          'https://enx.example/pricing?ref=x'
+        )
+      })
+
+      it('ignores the choice cookie and the browser language', async () => {
+        const { res } = await run('/pricing', {
+          cookie: 'catglish_ui_language=en',
+          'accept-language': 'en-US',
+        })
+
+        expect(res.headers.get('location')).toBeNull()
+        expect(res.headers.get('x-middleware-rewrite')).toBe(
+          'https://enx.example/zh/pricing'
+        )
+      })
+    })
+
+    describe('with an invalid UI_DEFAULT_LANGUAGE', () => {
+      it('routes like English and warns about the configuration', async () => {
+        process.env.UI_DEFAULT_LANGUAGE = 'zh-CN'
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+
+        const privacy = await run('/privacy')
+        expect(privacy.res.headers.get('x-middleware-rewrite')).toBe(
+          'https://enx.example/en/privacy'
+        )
+        const zh = await run('/zh/privacy')
+        expect(zh.res.status).toBe(200)
+        expect(zh.res.headers.get('location')).toBeNull()
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('UI_DEFAULT_LANGUAGE')
+        )
+        warn.mockRestore()
+      })
+    })
+  })
+
+  describe('other pages', () => {
+    // Like Clerk: the adapter runs the responder it is given.
+    async function forwardedPathname(
+      path: string,
+      headers?: Record<string, string>
+    ) {
+      handle.mockImplementation(
+        (
+          req: NextRequest,
+          _event: unknown,
+          respond?: (r: NextRequest) => Response
+        ) => (respond ? respond(req) : new Response('adapter'))
+      )
+      const req = new NextRequest(`https://enx.example${path}`, { headers })
+      const res = (await proxy(req, event)) as Response
+      expect(res.headers.get('x-middleware-rewrite')).toBeNull()
+      const overridden = res.headers.get('x-middleware-override-headers') ?? ''
+      expect(overridden.split(',')).toContain(PATHNAME_HEADER)
+      return res.headers.get(`x-middleware-request-${PATHNAME_HEADER}`)
+    }
+
+    it.each([
+      ['/welcome', '/welcome'],
+      ['/welcome?src=install', '/welcome'],
+      ['/sign-in?redirect_url=%2Fapp', '/sign-in'],
+      ['/sign-in/factor-one', '/sign-in/factor-one'],
+      ['/sign-up/verify-email-address', '/sign-up/verify-email-address'],
+      ['/app', '/app'],
+      ['/zh/help', '/zh/help'],
+    ])(
+      'forwards the pathname of %s through the auth adapter',
+      async (url, pathname) => {
+        expect(await forwardedPathname(url)).toBe(pathname)
+      }
+    )
+
+    it('replaces a pathname header supplied by the client', async () => {
+      expect(
+        await forwardedPathname('/app', { [PATHNAME_HEADER]: '/welcome' })
+      ).toBe('/app')
+    })
+
+    it('replaces a forged auth pathname on an English-only page', async () => {
+      expect(
+        await forwardedPathname('/help', { [PATHNAME_HEADER]: '/sign-in' })
+      ).toBe('/help')
+    })
+
+    it('hands the request to the adapter with a responder', () => {
+      const req = new NextRequest('https://enx.example/app')
+      proxy(req, event)
+
+      expect(handle).toHaveBeenCalledTimes(1)
+      expect(handle).toHaveBeenCalledWith(req, event, expect.any(Function))
+    })
+
+    it('hands a signed-in request to the auth adapter with its session cookie', () => {
+      const req = new NextRequest('https://enx.example/app', {
+        headers: { cookie: '__session=signed-in-token' },
+      })
+      proxy(req, event)
+
+      const [received] = handle.mock.calls[0] as [NextRequest]
+      expect(received.cookies.get('__session')?.value).toBe('signed-in-token')
+    })
   })
 })

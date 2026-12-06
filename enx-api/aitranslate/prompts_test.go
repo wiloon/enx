@@ -17,6 +17,8 @@ func TestEveryPromptThatWritesChineseRequiresSimplifiedChinese(t *testing.T) {
 	prompts := map[string]string{
 		"sentence":     sentence.SystemPrompt,
 		"sentenceword": sentenceword.WordsSystemPrompt,
+		"paired":       sentence.PairedSystemPrompt,
+		"paired words": sentenceword.PairedWordsSystemPrompt,
 		"wordcontext":  wordcontext.SystemPrompt,
 		"worddef":      worddef.SystemPrompt,
 		"rephrase":     rephrase.SystemPrompt,

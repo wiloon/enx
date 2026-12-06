@@ -92,6 +92,7 @@ import { createClient, fakeSession, selectWorkerAuth } from '@/test/fakeWorkerAu
 import type { AuthClient } from '@/lib/auth'
 import { TOGGLE_LEARNING_MODE_COMMAND } from '@/lib/learningModeCommand'
 import { sanitizePageUrl } from '@/lib/pageReport'
+import { ACCOUNT_CHANGED_MESSAGE } from '@/lib/panelAccountFence'
 import {
   makeApiRequest,
   NETWORK_ERROR_MESSAGE,
@@ -153,10 +154,22 @@ describe('worker session calls reach the selected adapter', () => {
 
   it('creates the client and reads the subject through the adapter', async () => {
     const subject = jest.fn(() => 'user-a')
-    createClient.mockResolvedValue({ ...fakeSession('user-a'), subject })
-    await makeApiRequest('/api/me')
+    createClient.mockResolvedValue({
+      ...fakeSession('user-a', async () => 'clerk-session-jwt'),
+      subject,
+    })
+    const result = await makeApiRequest('/api/me')
     expect(createClient).toHaveBeenCalled()
     expect(subject).toHaveBeenCalled()
+    expect(result.success).toBe(true)
+    expect(global.fetch).toHaveBeenCalledWith(
+      'http://localhost:8090/api/me',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer clerk-session-jwt',
+        }),
+      })
+    )
   })
 })
 
@@ -185,6 +198,13 @@ function jsonResponse(
     text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
   }
 }
+
+// ADR-095: signed out means signed in before; a browser that never signed in
+// reads anonymously instead.
+const signedInBefore = () =>
+  (chrome.storage.local.get as jest.Mock).mockResolvedValue({
+    'enx-ever-signed-in': true,
+  })
 
 beforeEach(() => {
   __resetClerkClientCacheForTests()
@@ -221,6 +241,22 @@ describe('background makeApiRequest / Clerk session token', () => {
 
     expect(result).toMatchObject({ success: false, sessionExpired: true })
     expect(global.fetch).not.toHaveBeenCalled()
+  })
+
+  it('refuses an account request from a browser that never signed in, with no fetch and no session-expired broadcast', async () => {
+    setClerkSession(null)
+    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(200, {}))
+
+    const result = await makeApiRequest('/api/me')
+
+    expect(result).toEqual({
+      success: false,
+      error: 'Your session has expired. Please login again.',
+      sessionExpired: true,
+    })
+    expect(global.fetch).not.toHaveBeenCalled()
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
   })
 
   it('force-refreshes the token once on a 401, then reports session-expired when Clerk is signed out', async () => {
@@ -719,6 +755,123 @@ describe('background makeApiRequest / Clerk session token', () => {
       }
     )
 
+    // The body read is a second await after the first fence: an account
+    // switch that lands while the body is read still discards the reply.
+    it.each([
+      ['401 text', 401],
+      ['successful JSON', 200],
+    ])(
+      'discards a reply whose %s read straddles an account switch',
+      async (_name, status) => {
+        await makeApiRequest('/api/me')
+        ;(global.fetch as jest.Mock).mockClear()
+        let readBody: (value: unknown) => void = () => {}
+        const body = new Promise<unknown>(resolve => {
+          readBody = resolve
+        })
+        let reading: () => void = () => {}
+        const startedReading = new Promise<void>(resolve => {
+          reading = resolve
+        })
+        const response = {
+          ...jsonResponse(status, { ok: true }),
+          json: () => {
+            reading()
+            return body
+          },
+          text: () => {
+            reading()
+            return body as Promise<string>
+          },
+        }
+        ;(global.fetch as jest.Mock).mockResolvedValueOnce(response)
+        const pending = makeApiRequest('/api/me/review-words')
+        await startedReading
+        clerkUserId = 'user-b'
+        const check = changeSessionCookie()
+        await jest.advanceTimersByTimeAsync(1000)
+        await check
+        readBody(status === 401 ? 'token expired' : { ok: true })
+
+        const result = await pending
+        expect(result).toEqual({ success: false, error: ACCOUNT_CHANGED_MESSAGE })
+        // No forced replay on the 401 path.
+        expect(global.fetch).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    // The forced replay's 401 body read is a separate await from the first
+    // 401's: a switch landing there must not surface as sessionUnverified.
+    it('discards a forced replay whose 401 text read straddles an account switch', async () => {
+      await makeApiRequest('/api/me')
+      ;(global.fetch as jest.Mock).mockClear()
+      let readBody: (value: string) => void = () => {}
+      const body = new Promise<string>(resolve => {
+        readBody = resolve
+      })
+      let reading: () => void = () => {}
+      const startedReading = new Promise<void>(resolve => {
+        reading = resolve
+      })
+      const replay = {
+        ...jsonResponse(401, { error: 'still bad' }),
+        text: () => {
+          reading()
+          return body
+        },
+      }
+      ;(global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse(401, { error: 'token expired' }))
+        .mockResolvedValueOnce(replay)
+      const pending = makeApiRequest('/api/me/review-words')
+      await startedReading
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+      clerkUserId = 'user-b'
+      const check = changeSessionCookie()
+      await jest.advanceTimersByTimeAsync(1000)
+      await check
+      readBody('invalid token')
+
+      const result = await pending
+      expect(result).toEqual({ success: false, error: ACCOUNT_CHANGED_MESSAGE })
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+    })
+
+    describe('UTC offset header', () => {
+      let offsetSpy: jest.SpyInstance
+      beforeEach(() => {
+        // UTC+8 reports -480; the server expects +480.
+        offsetSpy = jest
+          .spyOn(Date.prototype, 'getTimezoneOffset')
+          .mockReturnValue(-480)
+      })
+      afterEach(() => offsetSpy.mockRestore())
+
+      it('sends the caller UTC offset in the server sign convention', async () => {
+        await makeApiRequest('/api/me', { headers: { 'X-Custom': 'yes' } })
+        const init = (global.fetch as jest.Mock).mock.calls.at(-1)[1]
+        expect(init.headers['X-Enx-Tz-Offset']).toBe('480')
+        expect(init.headers['X-Custom']).toBe('yes')
+        expect(init.headers['Authorization']).toMatch(/^Bearer /)
+      })
+
+      it('lets a caller-supplied header override it', async () => {
+        await makeApiRequest('/api/me', {
+          headers: { 'X-Enx-Tz-Offset': '-300' },
+        })
+        const init = (global.fetch as jest.Mock).mock.calls.at(-1)[1]
+        expect(init.headers['X-Enx-Tz-Offset']).toBe('-300')
+      })
+    })
+
+    it('refreshes the worker heartbeat at entry', async () => {
+      ;(chrome.storage.session.set as jest.Mock).mockClear()
+      await makeApiRequest('/api/me')
+      expect(chrome.storage.session.set).toHaveBeenCalledWith(
+        expect.objectContaining({ 'enxSwLastAliveAt': expect.any(Number) })
+      )
+    })
+
     it('lets a sign-in after a session loss turn an old request into an ordinary failure', async () => {
       await makeApiRequest('/api/me')
       const held = holdNextFetch()
@@ -827,13 +980,21 @@ describe('background makeApiRequest / Clerk session token', () => {
       const pending = makeApiRequest('/api/translate/sentence', {
         method: 'POST',
       })
-      await jest.runAllTimersAsync()
+      await jest.advanceTimersByTimeAsync(0)
+      expect(global.fetch).toHaveBeenCalledTimes(1)
+      await jest.advanceTimersByTimeAsync(499)
+      expect(global.fetch).toHaveBeenCalledTimes(1)
+      await jest.advanceTimersByTimeAsync(1)
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+      await jest.advanceTimersByTimeAsync(1499)
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+      await jest.advanceTimersByTimeAsync(1)
+      expect(global.fetch).toHaveBeenCalledTimes(3)
 
       expect(await pending).toEqual({
         success: true,
         data: { chinese: '缺点' },
       })
-      expect(global.fetch).toHaveBeenCalledTimes(3)
     })
 
     it('gives up after its retries with the readable message', async () => {
@@ -968,6 +1129,57 @@ describe('background makeApiRequest / Clerk session token', () => {
       expect(global.fetch).toHaveBeenCalledTimes(3)
     })
 
+    it('starts the next fetch before an error body to be retried is read', async () => {
+      const first = jsonResponse(500, { success: false, message: 'x' }, false)
+      const read = jest.fn(first.json)
+      first.json = read
+      ;(global.fetch as jest.Mock)
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(jsonResponse(200, {}))
+
+      const pending = makeApiRequest(
+        '/api/me/words/cat/known',
+        { method: 'PUT' },
+        { retry: true }
+      )
+      await jest.advanceTimersByTimeAsync(500)
+
+      expect(global.fetch).toHaveBeenCalledTimes(2)
+      expect(read).not.toHaveBeenCalled()
+      expect(await pending).toEqual({ success: true, data: {} })
+    })
+
+    it('keeps both timed retries after a 401 replay', async () => {
+      ;(global.fetch as jest.Mock)
+        .mockResolvedValueOnce(jsonResponse(401, {}))
+        .mockResolvedValueOnce(jsonResponse(500, { success: false }, false))
+        .mockResolvedValueOnce(jsonResponse(500, { success: false }, false))
+        .mockResolvedValueOnce(jsonResponse(200, { Known: true }))
+
+      expect(await run(true)).toEqual({
+        success: true,
+        data: { Known: true },
+      })
+      expect(global.fetch).toHaveBeenCalledTimes(4)
+    })
+
+    it.each([
+      ['malformed JSON', () => Promise.reject(new SyntaxError('bad'))],
+      ['null', async () => null],
+      ['a string', async () => 'oops'],
+      ['a number', async () => 7],
+    ])('reads %s as a missing body', async (_name, json) => {
+      const response = jsonResponse(502, {}, false)
+      response.json = json as typeof response.json
+      ;(global.fetch as jest.Mock).mockResolvedValue(response)
+
+      expect(await run(false)).toEqual({
+        success: false,
+        error: SERVICE_UNAVAILABLE_MESSAGE,
+        status: 502,
+      })
+    })
+
     it('does not retry a 4xx answer', async () => {
       ;(global.fetch as jest.Mock).mockResolvedValue(
         jsonResponse(404, { success: false, message: 'not found' }, false)
@@ -1073,6 +1285,7 @@ describe('background makeApiRequest / Clerk session token', () => {
     // The shared re-sync must not pin "signed out" forever: once it settles,
     // the next call gets its own attempt (e.g. the user signed in meanwhile).
     __resetClerkClientCacheForTests()
+    signedInBefore()
     let signedIn = false
     const laterSession = { getToken: jest.fn(async () => 'later-jwt') }
     // No user id either way, so the sign-in is not an account switch.
@@ -1798,7 +2011,9 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
   const send = (request: unknown): Promise<unknown> =>
     new Promise(resolve => listener(request, {}, resolve))
 
-  it('POSTs the sentence and every word to /api/translate/sentence-with-words and maps the glosses', async () => {
+  it('POSTs the sentence with each full dictionary definition and maps the glosses', async () => {
+    const dictionaryDefinition =
+      'plural of cat\nnoun: a small domesticated feline.\nnoun: a member of the cat family.'
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(
       jsonResponse(200, {
         success: true,
@@ -1814,8 +2029,8 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
       type: 'translateSentenceWithWords',
       sentence: ' Cats are great pets. ',
       sentenceWords: [
-        { word: 'cats', dictionaryChinese: '猫科动物' },
-        { word: 'great', dictionaryChinese: '' },
+        { word: 'cats', dictionaryDefinition },
+        { word: 'great', dictionaryDefinition: '' },
       ],
     })
 
@@ -1829,14 +2044,197 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
     })
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
     expect(url).toContain('/api/translate/sentence-with-words')
+    expect(init.method).toBe('POST')
     expect(JSON.parse(init.body)).toEqual({
       sentence: 'Cats are great pets.',
       words: [
-        { word: 'cats', dictionaryChinese: '猫科动物' },
-        { word: 'great', dictionaryChinese: '' },
+        { word: 'cats', dictionaryDefinition },
+        { word: 'great', dictionaryDefinition: '' },
       ],
     })
   })
+
+  it('POSTs the full word-in-context definition as dictionaryDefinition', async () => {
+    const dictionaryDefinition =
+      'plural of pet\nnoun: an animal kept for companionship.\nnoun: a person treated with special favour.'
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+      jsonResponse(200, { success: true, chinese: '宠物', why: '' })
+    )
+    await send({
+      type: 'translateWordInContext',
+      sentence: 'Cats are great pets.',
+      word: 'pets',
+      dictionaryDefinition,
+    })
+    const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
+    expect(url).toContain('/api/translate/word-in-context')
+    expect(init.method).toBe('POST')
+    expect(JSON.parse(init.body)).toEqual({
+      sentence: 'Cats are great pets.',
+      word: 'pets',
+      dictionaryDefinition,
+    })
+  })
+
+  it('POSTs the sense list and lemma note of a standalone word and returns the pick', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+      jsonResponse(200, { success: true, chinese: '宠物', why: '', sense: 2 })
+    )
+    const response = await send({
+      type: 'translateWordInContext',
+      sentence: 'Cats are great pets.',
+      word: 'pets',
+      dictionaryDefinition: 'x',
+      dictionarySenses: ['noun: a.', 'noun: b.'],
+      lemmaNote: 'plural of pet',
+    })
+    const [, init] = (global.fetch as jest.Mock).mock.calls[0]
+    expect(JSON.parse(init.body)).toEqual({
+      sentence: 'Cats are great pets.',
+      word: 'pets',
+      dictionaryDefinition: 'x',
+      dictionarySenses: ['noun: a.', 'noun: b.'],
+      lemmaNote: 'plural of pet',
+    })
+    expect(response).toMatchObject({ success: true, sense: 2 })
+  })
+
+  it('returns the simpler synonym of a standalone word and accepts a reply without one', async () => {
+    ;(global.fetch as jest.Mock)
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          chinese: 'in many countries',
+          why: '',
+          synonym: 'global',
+        })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(200, { success: true, chinese: '宠物', why: '' })
+      )
+    const request = {
+      type: 'translateWordInContext',
+      sentence: 'Cats are great pets.',
+      word: 'pets',
+      dictionaryDefinition: 'x',
+    }
+    expect(await send(request)).toMatchObject({
+      success: true,
+      synonym: 'global',
+    })
+    expect(await send(request)).not.toHaveProperty('synonym')
+  })
+
+  it('returns each combined word its synonym and accepts words without one', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+      jsonResponse(200, {
+        success: true,
+        chinese: 'Cats are good.',
+        words: [
+          { word: 'cats', chinese: 'felines', why: '', synonym: 'kittens' },
+          { word: 'great', chinese: 'good', why: '' },
+        ],
+      })
+    )
+    const response = await send({
+      type: 'translateSentenceWithWords',
+      sentence: 'Cats are great.',
+      sentenceWords: [
+        { word: 'cats', dictionaryDefinition: '' },
+        { word: 'great', dictionaryDefinition: '' },
+      ],
+    })
+    expect(response).toMatchObject({
+      words: [
+        expect.objectContaining({ synonym: 'kittens' }),
+        expect.not.objectContaining({ synonym: expect.anything() }),
+      ],
+    })
+  })
+
+  it('POSTs the sense list of each combined word and returns each pick', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+      jsonResponse(200, {
+        success: true,
+        chinese: '猫很棒。',
+        words: [
+          { word: 'cats', chinese: '猫', why: '', sense: 1 },
+          { word: 'great', chinese: '棒', why: '' },
+        ],
+      })
+    )
+    const response = await send({
+      type: 'translateSentenceWithWords',
+      sentence: 'Cats are great.',
+      sentenceWords: [
+        {
+          word: 'cats',
+          dictionaryDefinition: 'd',
+          dictionarySenses: ['noun: a.'],
+          lemmaNote: 'plural of cat',
+        },
+        { word: 'great', dictionaryDefinition: '', dictionarySenses: [] },
+      ],
+    })
+    const [, init] = (global.fetch as jest.Mock).mock.calls[0]
+    expect(JSON.parse(init.body).words).toEqual([
+      {
+        word: 'cats',
+        dictionaryDefinition: 'd',
+        dictionarySenses: ['noun: a.'],
+        lemmaNote: 'plural of cat',
+      },
+      { word: 'great', dictionaryDefinition: '' },
+    ])
+    expect(response).toMatchObject({
+      words: [expect.objectContaining({ sense: 1 }), expect.anything()],
+    })
+  })
+
+  it.each([
+    'translateSentence',
+    'translateWordInContext',
+    'translateSentenceWithWords',
+  ])(
+    'carries the explanation language of a %s answer (ADR-103)',
+    async type => {
+      ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+        jsonResponse(200, {
+          success: true,
+          chinese: 'a small animal',
+          explanationLanguage: 'en',
+        })
+      )
+
+      const response = await send({
+        type,
+        sentence: 'Cats.',
+        word: 'cats',
+        sentenceWords: [{ word: 'cats', dictionaryDefinition: '' }],
+      })
+
+      expect(response).toMatchObject({
+        success: true,
+        explanationLanguage: 'en',
+      })
+    }
+  )
+
+  it.each(['translateSentence', 'translateSentenceWithWords'])(
+    'carries the span pairs of a %s answer (ADR-103)',
+    async type => {
+      const pairs = [{ original: 'cats', translation: '猫' }]
+      ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+        jsonResponse(200, { success: true, chinese: '猫。', pairs })
+      )
+      const response = await send({
+        type,
+        sentence: 'Cats.',
+        sentenceWords: [{ word: 'cats', dictionaryDefinition: '' }],
+      })
+      expect(response).toMatchObject({ success: true, pairs })
+    }
+  )
 
   it('normalizes a missing words array to an empty list', async () => {
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(
@@ -1845,7 +2243,7 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
     const response = await send({
       type: 'translateSentenceWithWords',
       sentence: 'Cats.',
-      sentenceWords: [{ word: 'cats', dictionaryChinese: '' }],
+      sentenceWords: [{ word: 'cats', dictionaryDefinition: '' }],
     })
     expect(response).toEqual({ success: true, chinese: '猫。', words: [] })
   })
@@ -1857,7 +2255,7 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
     const response = (await send({
       type: 'translateSentenceWithWords',
       sentence: 'Cats.',
-      sentenceWords: [{ word: 'cats', dictionaryChinese: '' }],
+      sentenceWords: [{ word: 'cats', dictionaryDefinition: '' }],
     })) as { success: boolean; status?: number }
     expect(response.success).toBe(false)
     expect(response.status).toBe(402)
@@ -2374,6 +2772,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
   })
 
   it('refuses enx:enable-reader when signed out, without touching the tab', async () => {
+    signedInBefore()
     setClerkSession(null)
     const response = await call({ type: 'enx:enable-reader' })
     expect(response).toEqual({ ok: false, reason: 'signed-out' })
@@ -2660,6 +3059,7 @@ describe('background auto-enable wiring (adr-039)', () => {
   // every page of the site.
   it('answers false when signed out', async () => {
     granted('https://www.infoq.com/*')
+    signedInBefore()
     setClerkSession(null)
     expect(await ask({ origin: 'https://www.infoq.com' })).toEqual({
       success: true,
@@ -2670,6 +3070,7 @@ describe('background auto-enable wiring (adr-039)', () => {
   // adr-046 Decision 7: the page stays untouched, but the badge says why.
   it('marks the tab "!" when signed out on a granted site', async () => {
     granted('https://www.infoq.com/*')
+    signedInBefore()
     setClerkSession(null)
     expect(
       await ask({ origin: 'https://www.infoq.com', frameId: 0, tab: { id: 4 } })
@@ -3115,6 +3516,35 @@ describe('background tab-scoped Side Panel (ADR-050)', () => {
         eventId: expect.any(String),
       }),
     })
+  })
+
+  it.each([
+    ['stores the re-read mark', true],
+    ['stores no mark on a counted lookup', undefined],
+  ])('%s with the page word lookup', async (_name, reread) => {
+    await new Promise(resolve => {
+      listener(
+        {
+          type: 'recordPageWordLookup',
+          word: 'great',
+          ecp: { English: 'great' },
+          reread,
+        },
+        { tab: { id: 7 } },
+        resolve
+      )
+    })
+
+    const [items] = (chrome.storage.session.set as jest.Mock).mock.calls.at(-1)
+    expect(items['enx-latest-page-word:7'].reread).toBe(reread)
+  })
+
+  it('answers the assumed explanation language', async () => {
+    const response = await new Promise(resolve => {
+      listener({ type: 'getExplanationLanguage' }, { tab: { id: 7 } }, resolve)
+    })
+
+    expect(response).toEqual({ success: true, explanationLanguage: 'zh-Hans' })
   })
 
   it('drops a page word lookup from a sender without a tab', async () => {
@@ -3782,4 +4212,3 @@ describe('handleGetPopupSummary', () => {
     expect(global.fetch).toHaveBeenCalledTimes(2)
   })
 })
-

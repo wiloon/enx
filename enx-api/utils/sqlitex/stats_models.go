@@ -22,7 +22,7 @@ package sqlitex
 // could be reset by changing the device clock (ADR-029 Decision 6). Their
 // numbers are expected NOT to match.
 //
-// WordLookups is written only by stats.RollupLookupEvents, from
+// WordLookups is written only by stats.ReadingStats.RollupLookupEvents, from
 // lookup_events; the last two local days are read from the events directly
 // (ADR-059 Decision 4).
 type DailyStat struct {
@@ -105,6 +105,38 @@ type DictionaryQuotaUsage struct {
 
 func (DictionaryQuotaUsage) TableName() string {
 	return "dictionary_quota_usage"
+}
+
+// AnonymousDeviceUsage is one anonymous device's served lookups on one UTC
+// day, the per-device daily limit's counter (ADR-095 Decision 5). The device
+// id is stored only as its SHA-256; no word, URL, page or IP. A row is kept
+// at most 2 days (ADR-095 Decision 8, the privacy-policy promise).
+type AnonymousDeviceUsage struct {
+	// Hex SHA-256 of the anonymous device id.
+	DeviceHash string `gorm:"column:device_hash;primaryKey"`
+	// YYYY-MM-DD.
+	UTCDay string `gorm:"column:utc_day;primaryKey;index:idx_anonymous_device_usage_utc_day"`
+	Used   int64  `gorm:"column:used;not null;default:0"`
+}
+
+func (AnonymousDeviceUsage) TableName() string {
+	return "anonymous_device_usage"
+}
+
+// AnonymousLookupsDay is one finished UTC day's lookups without an account,
+// rolled up from anonymous_device_usage before its rows are deleted
+// (ADR-095). Only counts: no device hash. Kept indefinitely; a day's row is
+// written once and never overwritten.
+type AnonymousLookupsDay struct {
+	UTCDay string `gorm:"column:utc_day;primaryKey"` // YYYY-MM-DD
+	// Distinct device hashes with used > 0.
+	Devices int64 `gorm:"column:devices;not null"`
+	// Sum of used.
+	Lookups int64 `gorm:"column:lookups;not null"`
+}
+
+func (AnonymousLookupsDay) TableName() string {
+	return "anonymous_lookups_daily"
 }
 
 // ActiveUsersDay is one finished UTC day's site-wide active users, rolled up

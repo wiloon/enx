@@ -112,8 +112,8 @@ func TestNotifyAdminFeedbackReturnsAResendRejection(t *testing.T) {
 	})
 
 	err := NewSenderAt(alertResend, resend.URL).NotifyAdminFeedback(textFeedback)
-	if err == nil || !strings.Contains(err.Error(), "422") || !strings.Contains(err.Error(), "invalid from") {
-		t.Fatalf("err = %v, want the 422 status and Resend's message", err)
+	if err == nil || !strings.Contains(err.Error(), "422") || strings.Contains(err.Error(), "invalid from") {
+		t.Fatalf("err = %v, want the 422 status without Resend's response body", err)
 	}
 }
 

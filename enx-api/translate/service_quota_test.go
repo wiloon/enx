@@ -43,11 +43,17 @@ func newTestHandler() *Handler {
 	})
 }
 
+// newHandler is a Handler whose quota tiers come from the billing tables of
+// whatever sqlitex.DB the test has set up.
+func newHandler(dict dictionary.Resolver, meter dictionary.Meter, reviews WordCounts) *Handler {
+	return NewHandlerWithQuotaTiers(dict, meter, reviews, entadapters.NewBilling(sqlitex.DB, nil))
+}
+
 func newTestHandlerWithQuota(limits config.StripeQuota) *Handler {
-	return NewHandler(
-		dictionary.NewService(adapters.WordsTable{}, adapters.Ecdict{}, noAI{}),
-		dictionary.NewQuotaMeter(adapters.QuotaUsage{}, entadapters.Billing{}, limits, time.Now),
-		repo.ReviewLog{},
+	return newHandler(
+		dictionary.NewService(adapters.NewWords(sqlitex.DB), adapters.Ecdict{}, noAI{}, nil),
+		dictionary.NewQuotaMeter(adapters.NewQuotaUsage(sqlitex.DB), entadapters.NewBilling(sqlitex.DB, nil), limits, time.Now),
+		repo.WordCounts{},
 	)
 }
 

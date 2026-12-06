@@ -46,7 +46,7 @@ func TestSaveHandlerCreatesThenReportsAnExistingPage(t *testing.T) {
 	user := "u-" + t.Name()
 	body := `{"url":"https://www.infoq.com/articles/kube?utm_source=x","title":"Kube"}`
 
-	w := request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", SaveHandler, user, body)
+	w := request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", store.SaveHandler, user, body)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("first save: status %d body=%s, want 201", w.Code, w.Body.String())
 	}
@@ -64,7 +64,7 @@ func TestSaveHandlerCreatesThenReportsAnExistingPage(t *testing.T) {
 		t.Fatalf("unexpected response: %+v", created)
 	}
 
-	w = request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", SaveHandler, user, body)
+	w = request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", store.SaveHandler, user, body)
 	if w.Code != http.StatusOK {
 		t.Fatalf("saving again: status %d body=%s, want 200", w.Code, w.Body.String())
 	}
@@ -83,7 +83,7 @@ func TestSaveHandlerCreatesThenReportsAnExistingPage(t *testing.T) {
 func TestSaveHandlerRejectionsHaveSpecificStatusCodes(t *testing.T) {
 	user := "u-" + t.Name()
 	post := func(u, body string) *httptest.ResponseRecorder {
-		return request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", SaveHandler, u, body)
+		return request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", store.SaveHandler, u, body)
 	}
 
 	if w := post(user, `not json`); w.Code != http.StatusBadRequest {
@@ -104,15 +104,17 @@ func TestListHandlerReturnsOnlyTheCallersPagesNewestFirst(t *testing.T) {
 	alice, bob := "u-alice-"+t.Name(), "u-bob-"+t.Name()
 	for i, u := range []string{"https://example.com/old", "https://example.com/new"} {
 		body := `{"url":"` + u + `","title":"t"}`
-		w := request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", SaveHandler, alice, body)
+		w := request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", store.SaveHandler, alice, body)
 		if w.Code != http.StatusCreated {
 			t.Fatalf("seed %d: status %d", i, w.Code)
 		}
 		time.Sleep(2 * time.Millisecond) // created_at has millisecond resolution
 	}
-	request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", SaveHandler, bob, `{"url":"https://example.com/bobs","title":"t"}`)
+	if w := request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", store.SaveHandler, bob, `{"url":"https://example.com/bobs","title":"t"}`); w.Code != http.StatusCreated {
+		t.Fatalf("bob seed: status %d body=%s", w.Code, w.Body.String())
+	}
 
-	w := request(t, http.MethodGet, "/api/saved-pages", "/api/saved-pages", ListHandler, alice, "")
+	w := request(t, http.MethodGet, "/api/saved-pages", "/api/saved-pages", store.ListHandler, alice, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d body=%s", w.Code, w.Body.String())
 	}
@@ -130,7 +132,7 @@ func TestListHandlerReturnsOnlyTheCallersPagesNewestFirst(t *testing.T) {
 }
 
 func TestListHandlerReturnsAnEmptyArrayNotNull(t *testing.T) {
-	w := request(t, http.MethodGet, "/api/saved-pages", "/api/saved-pages", ListHandler, "u-"+t.Name(), "")
+	w := request(t, http.MethodGet, "/api/saved-pages", "/api/saved-pages", store.ListHandler, "u-"+t.Name(), "")
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
 		t.Fatalf("decode response: %v", err)
@@ -142,7 +144,7 @@ func TestListHandlerReturnsAnEmptyArrayNotNull(t *testing.T) {
 
 func savePage(t *testing.T, user, url string) pageJSON {
 	t.Helper()
-	w := request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", SaveHandler, user, `{"url":"`+url+`","title":"t"}`)
+	w := request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", store.SaveHandler, user, `{"url":"`+url+`","title":"t"}`)
 	var resp struct {
 		Page pageJSON `json:"page"`
 	}
@@ -154,7 +156,7 @@ func savePage(t *testing.T, user, url string) pageJSON {
 
 func patch(t *testing.T, user, id, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	return request(t, http.MethodPatch, "/api/saved-pages/:id", "/api/saved-pages/"+id, UpdateHandler, user, body)
+	return request(t, http.MethodPatch, "/api/saved-pages/:id", "/api/saved-pages/"+id, store.UpdateHandler, user, body)
 }
 
 func TestUpdateHandlerEditsAndMapsFailuresToStatusCodes(t *testing.T) {
@@ -199,7 +201,7 @@ func TestDeleteHandlerRemovesOnlyTheCallersPage(t *testing.T) {
 	alice, mallory := "u-alice-"+t.Name(), "u-mallory-"+t.Name()
 	page := savePage(t, alice, "https://example.com/a")
 	del := func(user, id string) *httptest.ResponseRecorder {
-		return request(t, http.MethodDelete, "/api/saved-pages/:id", "/api/saved-pages/"+id, DeleteHandler, user, "")
+		return request(t, http.MethodDelete, "/api/saved-pages/:id", "/api/saved-pages/"+id, store.DeleteHandler, user, "")
 	}
 
 	if w := del(mallory, page.ID); w.Code != http.StatusNotFound {
@@ -211,15 +213,19 @@ func TestDeleteHandlerRemovesOnlyTheCallersPage(t *testing.T) {
 	if w := del(alice, page.ID); w.Code != http.StatusOK {
 		t.Fatalf("own page: status %d body=%s, want 200", w.Code, w.Body.String())
 	}
-	w := request(t, http.MethodGet, "/api/saved-pages", "/api/saved-pages", ListHandler, alice, "")
+	w := request(t, http.MethodGet, "/api/saved-pages", "/api/saved-pages", store.ListHandler, alice, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("list after delete: status %d body=%s", w.Code, w.Body.String())
+	}
 	var resp struct {
-		Pages []pageJSON `json:"pages"`
+		Success bool       `json:"success"`
+		Pages   []pageJSON `json:"pages"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if len(resp.Pages) != 0 {
-		t.Fatalf("page still listed after delete: %+v", resp.Pages)
+	if !resp.Success || resp.Pages == nil || len(resp.Pages) != 0 {
+		t.Fatalf("page still listed after delete: %+v", resp)
 	}
 }
 
@@ -229,7 +235,7 @@ func TestDeleteAllHandlerClearsTheCallersListAndReportsHowMany(t *testing.T) {
 	savePage(t, alice, "https://example.com/a2")
 	savePage(t, bob, "https://example.com/b1")
 
-	w := request(t, http.MethodDelete, "/api/saved-pages", "/api/saved-pages", DeleteAllHandler, alice, "")
+	w := request(t, http.MethodDelete, "/api/saved-pages", "/api/saved-pages", store.DeleteAllHandler, alice, "")
 	var resp struct {
 		Success bool  `json:"success"`
 		Deleted int64 `json:"deleted"`
@@ -240,7 +246,7 @@ func TestDeleteAllHandlerClearsTheCallersListAndReportsHowMany(t *testing.T) {
 	if w.Code != http.StatusOK || !resp.Success || resp.Deleted != 2 {
 		t.Fatalf("status %d resp=%+v, want 200 and deleted=2", w.Code, resp)
 	}
-	if pages, _ := List(context.Background(), bob); len(pages) != 1 {
+	if pages, _ := store.List(context.Background(), bob); len(pages) != 1 {
 		t.Fatalf("bob has %d pages, want 1 (untouched)", len(pages))
 	}
 }
@@ -250,7 +256,7 @@ func TestExportHandlerDownloadsTheCallersPagesWithoutInternalIDs(t *testing.T) {
 	savePage(t, alice, "https://example.com/mine")
 	savePage(t, bob, "https://example.com/not-mine")
 
-	w := request(t, http.MethodGet, "/api/saved-pages/export", "/api/saved-pages/export", ExportHandler, alice, "")
+	w := request(t, http.MethodGet, "/api/saved-pages/export", "/api/saved-pages/export", store.ExportHandler, alice, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d body=%s", w.Code, w.Body.String())
 	}
@@ -292,7 +298,7 @@ func TestATooLongURLGetsAClearMessageOnSaveAndEdit(t *testing.T) {
 		return resp.Message
 	}
 
-	w := request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", SaveHandler, user, `{"url":"`+tooLong+`","title":"t"}`)
+	w := request(t, http.MethodPost, "/api/saved-pages", "/api/saved-pages", store.SaveHandler, user, `{"url":"`+tooLong+`","title":"t"}`)
 	if w.Code != http.StatusBadRequest || !strings.Contains(messageOf(w), "too long") {
 		t.Errorf("save: status %d message %q, want 400 saying the address is too long", w.Code, messageOf(w))
 	}

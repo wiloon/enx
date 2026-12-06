@@ -1,6 +1,14 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { SITE } from '@/lib/site'
-import { SUBSCRIPTION_PLANS } from '@/lib/plans'
+import { renderWithIntl } from '@/test-utils/intl'
+
+// The header and footer read UI messages (ADR-096); English unless a test
+// says otherwise.
+const render = (ui: React.ReactElement) => renderWithIntl(ui)
+
+jest.mock('next/navigation', () =>
+  jest.requireActual('@/test-utils/navigation')
+)
 
 const mockUseAuth = jest.fn(() => ({ isLoaded: true, isSignedIn: false }))
 jest.mock('@/auth/context', () => ({
@@ -31,6 +39,82 @@ jest.mock('@/lib/site', () => {
 // tests swap in other strings, so widen to `string` as well as dropping readonly.
 const mutableSite = SITE as unknown as Record<keyof typeof SITE, string>
 const original = { ...SITE }
+
+it('speaks Chinese in the header on a Chinese page, with the language switch', () => {
+  renderWithIntl(<SiteHeader />, 'zh')
+
+  const main = screen.getByRole('navigation', { name: '主导航' })
+  expect(within(main).getByRole('link', { name: '帮助' })).toHaveAttribute(
+    'href',
+    '/help'
+  )
+  expect(screen.getByRole('link', { name: '登录' })).toBeInTheDocument()
+  // The bar offers the other language; the menu lists both.
+  expect(screen.getByRole('button', { name: 'English' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '打开菜单' }))
+  const menu = screen.getByRole('navigation', { name: '菜单' })
+  expect(
+    within(menu).getByRole('group', { name: '界面语言' })
+  ).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '关闭菜单' })).toBeInTheDocument()
+})
+
+// ADR-096: the Pricing link of every navigation surface keeps the page's
+// language; the other section links have one URL.
+describe.each([
+  ['en', 'Pricing', '/pricing', 'Open menu', '/#features'],
+  ['zh', '价格', '/zh/pricing', '打开菜单', '/zh#features'],
+] as const)(
+  'Pricing links in %s',
+  (language, label, href, openMenu, features) => {
+    it('points the desktop header link at the same-language pricing page', () => {
+      renderWithIntl(<SiteHeader />, language)
+      const main = screen.getByRole('navigation', {
+        name: language === 'en' ? 'Main' : '主导航',
+      })
+      expect(within(main).getByRole('link', { name: label })).toHaveAttribute(
+        'href',
+        href
+      )
+      expect(
+        within(main).getByRole('link', {
+          name: language === 'en' ? 'Features' : '功能',
+        })
+      ).toHaveAttribute('href', features)
+      // Help has no Chinese version yet: its URL is unprefixed on /zh pages.
+      expect(
+        within(main).getByRole('link', {
+          name: language === 'en' ? 'Help' : '帮助',
+        })
+      ).toHaveAttribute('href', '/help')
+    })
+
+    it('points the mobile menu link at the same-language pricing page', () => {
+      renderWithIntl(<SiteHeader />, language)
+      fireEvent.click(screen.getByRole('button', { name: openMenu }))
+      const menu = screen.getByRole('navigation', {
+        name: language === 'en' ? 'Menu' : '菜单',
+      })
+      expect(within(menu).getByRole('link', { name: label })).toHaveAttribute(
+        'href',
+        href
+      )
+      expect(
+        within(menu).getByRole('link', {
+          name: language === 'en' ? 'Features' : '功能',
+        })
+      ).toHaveAttribute('href', features)
+    })
+
+    it('points the footer link at the same-language pricing page', () => {
+      renderWithIntl(<SiteFooter />, language)
+      expect(screen.getByRole('link', { name: label })).toHaveAttribute(
+        'href',
+        href
+      )
+    })
+  }
+)
 
 it('offers public Help from the site header and footer', () => {
   const { unmount } = render(<SiteHeader />)
@@ -80,6 +164,18 @@ describe('HeaderAuthLinks', () => {
 })
 
 describe('Hero', () => {
+  it('leads with reading English in English, and help only where stuck', () => {
+    render(<Hero />)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Read English in English'
+    )
+    expect(
+      screen.getByText(
+        "Get help only where you're stuck. Looked-up words come back underlined."
+      )
+    ).toBeInTheDocument()
+  })
+
   it('links the primary CTA to the Chrome Web Store', () => {
     render(<Hero />)
     const cta = screen.getByRole('link', { name: /add to chrome/i })
@@ -105,9 +201,51 @@ describe('Hero', () => {
     ).toHaveAttribute('href', '/reader/sample')
   })
 
-  it('keeps the subtitle to the two core actions, one short line', () => {
+  it('has no extra Chinese line on the English page', () => {
     render(<Hero />)
-    expect(screen.getByText(SITE.subtitle).textContent!.length).toBeLessThan(80)
+    expect(screen.queryByText('用英文读懂英文')).not.toBeInTheDocument()
+  })
+
+  it('keeps the English headline on the Chinese page, with the Chinese line under it', () => {
+    renderWithIntl(<Hero />, 'zh')
+    const h1 = screen.getByRole('heading', { level: 1 })
+    expect(h1).toHaveTextContent('Read English in English')
+    expect(h1).toHaveAttribute('lang', 'en')
+    const gloss = screen.getByText('用英文读懂英文')
+    expect(gloss).toHaveAttribute('lang', 'zh-Hans')
+    expect(gloss).not.toBe(h1)
+    // Directly under the heading, then the subtitle.
+    expect(h1.nextElementSibling).toBe(gloss)
+    expect(gloss.nextElementSibling).toHaveTextContent(
+      '只在卡住的地方给你帮助。查过的词，下次遇到会带着下划线。'
+    )
+  })
+
+  it('speaks Chinese in the Chinese hero, with the price on the same plan path and a /zh pricing link', () => {
+    renderWithIntl(<Hero />, 'zh')
+    expect(screen.getByText(/套餐/)).toHaveTextContent(
+      '免费使用 · AI 翻译套餐 US$3.99/月起 · 查看价格'
+    )
+    expect(screen.getByRole('link', { name: '查看价格' })).toHaveAttribute(
+      'href',
+      '/zh/pricing'
+    )
+    expect(
+      screen.getByRole('link', { name: /免费添加到 Chrome/ })
+    ).toHaveAttribute('href', SITE.chromeWebStoreUrl)
+    expect(screen.getByRole('link', { name: '看看怎么用' })).toHaveAttribute(
+      'href',
+      '#how-it-works'
+    )
+  })
+
+  it('keeps the subtitle to one short line', () => {
+    render(<Hero />)
+    expect(
+      screen.getByText(
+        "Get help only where you're stuck. Looked-up words come back underlined."
+      ).textContent!.length
+    ).toBeLessThan(80)
   })
 
   it('offers neither the store CTA nor "Go to app" while extension detection is pending', () => {
@@ -133,10 +271,10 @@ describe('Hero', () => {
     )
   })
 
-  it('quotes the cheapest plan from plans.ts and links to /pricing', () => {
+  it('quotes the cheapest plan in English and links to /pricing', () => {
     render(<Hero />)
     expect(screen.getByText(/plans from/)).toHaveTextContent(
-      `plans from ${SUBSCRIPTION_PLANS[0].priceLabel}`
+      'Free to use · AI translation plans from $3.99/mo · See pricing'
     )
     expect(screen.getByRole('link', { name: 'See pricing' })).toHaveAttribute(
       'href',
@@ -203,72 +341,139 @@ describe('DemoVideo', () => {
 })
 
 describe('FeatureSection', () => {
-  it('leads with click-to-look-up and covers only the reading features', () => {
+  it('leads with what sets Catglish apart and covers only the reading features', () => {
     render(<FeatureSection />)
     expect(
       screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
     ).toEqual([
+      'Looked-up words come back underlined',
+      'What a word means in this sentence',
       'Click any word for its meaning',
       'Select a sentence to translate it',
-      'Word highlight while you read',
     ])
     // Rephrase is a writing tool; it is explained in Help, not here.
     expect(screen.queryByText(/idiomatic/i)).not.toBeInTheDocument()
-    // Real screenshots, not the empty placeholder boxes.
     expect(
       screen.getAllByRole('img').map((img) => img.getAttribute('src'))
     ).toEqual([
+      '/landing/word-highlight.png',
+      '/landing/in-context-meaning.svg',
       '/landing/click-word.png',
       '/landing/translate-sentence.png',
-      '/landing/word-highlight.png',
     ])
+  })
+
+  it('explains the meaning in this sentence, with its illustration', () => {
+    render(<FeatureSection />)
+    expect(
+      screen.getByText(
+        "A dictionary entry lists every meaning a word can have. Click a word and Catglish also tells you which one fits the sentence you are reading, so you don't have to guess."
+      )
+    ).toBeInTheDocument()
+    const img = screen.getByRole('img', {
+      name: 'A clicked word in a sentence, and the side panel showing the one meaning that fits this sentence',
+    })
+    expect(img).toHaveAttribute('src', '/landing/in-context-meaning.svg')
+    expect(img).toHaveAttribute('width', '720')
+    expect(img).toHaveAttribute('height', '440')
   })
 })
 
 describe('Comparison', () => {
-  it('lists similar apps, including Sentiaread', () => {
+  it('says how Catglish differs from two categories of tool', () => {
+    render(<Comparison />)
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
+      'How Catglish is different'
+    )
+    expect(
+      screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+    ).toEqual(['Not a lookup extension', 'Not a full-page translator'])
+    expect(
+      screen.getByText(
+        'A lookup extension shows a definition and forgets the word when the popup closes. Catglish remembers every word you look up and underlines it the next time it appears, on any page.'
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'A full-page translator hands you a Chinese page, and you stop reading English. Catglish has no full-page translation, on purpose: the page stays in English and you translate only the sentence you are stuck on.'
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('illustrates each difference', () => {
     render(<Comparison />)
     expect(
-      screen.getByRole('link', { name: 'Immersive Translate' })
-    ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Sentiaread' })).toBeInTheDocument()
+      screen
+        .getAllByRole('img')
+        .map((img) => [img.getAttribute('src'), img.getAttribute('alt')])
+    ).toEqual([
+      [
+        '/landing/vs-lookup-extension.svg',
+        'With a lookup extension the word looks like any other next time; with Catglish it comes back underlined',
+      ],
+      [
+        '/landing/vs-full-page-translator.svg',
+        'A full-page translator turns the page into Chinese; Catglish keeps it in English and translates one sentence',
+      ],
+    ])
   })
 
-  it('ranks apps by users/stars descending', () => {
+  it('lists no other apps and sends nobody away', () => {
     render(<Comparison />)
-    const names = screen.getAllByRole('link').map((a) => a.textContent)
-    expect(names.indexOf('Immersive Translate')).toBeLessThan(
-      names.indexOf('Sentiaread')
+    expect(screen.queryByRole('list')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(screen.queryByText(/users|ranked by/i)).not.toBeInTheDocument()
+  })
+
+  it('is the #compare target the header links to', () => {
+    const { container } = render(<Comparison />)
+    expect(container.querySelector('section')).toHaveAttribute('id', 'compare')
+  })
+})
+
+describe('landing page in Chinese', () => {
+  it('translates the section copy and the image alt text, keeping the illustrations', () => {
+    mutableSite.demoVideoUrl = ''
+    mutableSite.edgeAddonUrl = ''
+    mutableSite.firefoxAddonUrl = ''
+    const { container } = renderWithIntl(
+      <>
+        <FeatureSection />
+        <Comparison />
+        <HowItWorks />
+        <InstallCTA />
+        <DemoVideo />
+      </>,
+      'zh'
     )
-  })
-
-  it('links open-source apps to their own website, in a new tab', () => {
-    render(<Comparison />)
-    const link = screen.getByRole('link', { name: 'Saladict' })
-    expect(link).toHaveAttribute('href', 'https://saladict.crimx.com')
-    expect(link).toHaveAttribute('target', '_blank')
-  })
-
-  it('lists Catglish itself, ranked by users like the others', () => {
-    render(<Comparison />)
-    const names = screen.getAllByRole('link').map((a) => a.textContent)
-    expect(names.at(-1)).toBe('Catglish')
-    expect(screen.getByRole('link', { name: 'Catglish' })).toHaveAttribute(
-      'href',
-      SITE.chromeWebStoreUrl
+    expect(
+      screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+    ).toEqual([
+      '查过的词会带着下划线回来',
+      '这个词在这句话里是什么意思',
+      '点任意单词，看它的意思',
+      '选中句子，翻译它',
+      '不是查词插件',
+      '不是整页翻译器',
+      '添加扩展',
+      '用 Catglish 阅读',
+      '放心读',
+    ])
+    expect(
+      screen
+        .getAllByRole('img')
+        .map((img) => [img.getAttribute('src'), img.getAttribute('alt')])
+    ).toContainEqual([
+      '/landing/vs-full-page-translator.svg',
+      '整页翻译器把页面变成中文；Catglish 让页面保持英文，只翻译一句话',
+    ])
+    expect(screen.getByText('Edge和Firefox即将推出。')).toBeInTheDocument()
+    expect(screen.getByText('演示视频即将上线')).toBeInTheDocument()
+    // The chip is the extension's own button label, so it keeps its name.
+    expect(container.querySelector('#how-it-works')).toHaveTextContent(
+      '再点 Read with Catglish（用 Catglish 阅读）按钮'
     )
-  })
-
-  it('shows Catglish as New instead of a user count', () => {
-    render(<Comparison />)
-    const row = screen.getByRole('link', { name: 'Catglish' }).closest('li')!
-    expect(row).toHaveTextContent(/\bNew\b/)
-    expect(row).not.toHaveTextContent(/users/)
-  })
-
-  it('shows the data-freshness disclaimer', () => {
-    render(<Comparison />)
-    expect(screen.getByText(/approximate as of/i)).toBeInTheDocument()
+    expect(screen.getByText('Read with Catglish')).toHaveAttribute('lang', 'en')
   })
 })
 
@@ -335,6 +540,14 @@ describe('SiteFooter', () => {
       '/pricing'
     )
   })
+
+  it('links to the data sources page', () => {
+    render(<SiteFooter />)
+    expect(screen.getByRole('link', { name: 'Data sources' })).toHaveAttribute(
+      'href',
+      '/data-sources'
+    )
+  })
 })
 
 describe('SiteHeader', () => {
@@ -388,7 +601,18 @@ describe('SiteHeader', () => {
       within(nav)
         .getAllByRole('link')
         .map((a) => a.textContent)
-    ).toEqual(['Features', 'How it works', 'Pricing', 'Similar apps', 'Help'])
+    ).toEqual(['Features', 'How it works', 'Pricing', 'Why Catglish', 'Help'])
+  })
+
+  it('points "Why Catglish" at the comparison section, in the bar and the menu', () => {
+    render(<SiteHeader />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+    for (const name of ['Main', 'Menu']) {
+      const nav = screen.getByRole('navigation', { name })
+      expect(
+        within(nav).getByRole('link', { name: 'Why Catglish' })
+      ).toHaveAttribute('href', '/#compare')
+    }
   })
 
   describe('mobile menu', () => {
@@ -412,7 +636,7 @@ describe('SiteHeader', () => {
         'Features',
         'How it works',
         'Pricing',
-        'Similar apps',
+        'Why Catglish',
         'Help',
         'GitHub',
         // The bar has no room for the CTA on a phone, so the menu carries it.

@@ -8,22 +8,31 @@
 import {
   PANEL_REQUEST_TIMEOUT_MS,
   absorbablePageCards,
+  cardDefinition,
+  cardId,
   findCard,
+  findCardByToken,
   findSentence,
   isCardLoading,
   moveSentenceToTop,
   patchCard,
   patchSentence,
+  placeClickedCard,
   removeCard,
   reorderOrInsertCard,
   sentenceCardId,
   sweepTimedOut,
   topLevelPhraseCardKey,
   upsertPageLookupCard,
+  wordCardId,
   wordCardKey,
   type PanelEntry,
   type WordCardData,
 } from './panelHistory'
+import { contextPick, requestSenses } from './cardSenses'
+import { dictionaryDefinition } from './dictionaryDefinition'
+import type { ExplanationLanguage } from './assumedExplanationLanguage'
+import type { SpanPair } from './spanPairs'
 
 export const PANEL_HISTORY_KEY_PREFIX = 'enx-panel-history'
 export const PANEL_HISTORY_MAX_ENTRIES = 100
@@ -64,7 +73,10 @@ export type CombinedWordRequest = {
   key: string
   word: string
   token: number
-  dictionaryChinese: string
+  dictionaryDefinition: string
+  // The exact list sent with this word, for checking the model's pick.
+  dictionarySenses: string[]
+  lemmaNote?: string
 }
 
 export type PlannedRequest =
@@ -99,7 +111,10 @@ export type PlannedRequest =
       sentenceId: string | undefined
       key: string
       token: number
-      dictionaryChinese?: string
+      dictionaryDefinition?: string
+      // The exact list sent with the request; absent when none applies.
+      dictionarySenses?: string[]
+      lemmaNote?: string
     }
   | {
       type: 'fetchDictionary'
@@ -136,9 +151,10 @@ export type PanelHistoryStoreDeps = {
   requestTimeoutMs?: number
 }
 
-export type Mutator = (
+export type Mutator<Input = void> = (
   state: StoredPanelHistory,
-  now: number
+  now: number,
+  input: Input
 ) => {
   /** Return the received state object itself for "nothing to change". */
   state: StoredPanelHistory
@@ -192,10 +208,12 @@ const retryCard = (
   const token = alloc.token
   const contextOnly =
     card.dictionaryStatus === 'none' || card.dictionaryStatus === 'loaded'
-  const entries = patchCard(alloc.state.entries, sentenceId, card.key, {
+  const entries = patchCard(alloc.state.entries, sentenceId, cardId(card), {
     token,
     startedAt: now,
     contextStatus: 'loading',
+    contextSense: undefined,
+    contextSynonym: undefined,
     contextError: undefined,
     contextErrorHttpStatus: undefined,
     contextSessionExpired: false,
@@ -209,23 +227,26 @@ const retryCard = (
           dictionarySessionUnverified: false,
         }),
   })
+  // A card looked up from other text than its sentence keeps that context.
+  const context = card.contextSentence ?? sentence
   const request: PlannedRequest = contextOnly
     ? {
         type: 'fetchContextTranslation',
         word: card.word,
-        sentence,
+        sentence: context,
         sentenceId,
         key: card.key,
         token,
-        dictionaryChinese:
+        dictionaryDefinition:
           card.dictionaryStatus === 'loaded'
-            ? card.dictionaryChinese
+            ? dictionaryDefinition(card)
             : undefined,
+        ...(card.dictionaryStatus === 'loaded' && requestSenses(card)),
       }
     : {
         type: 'fetchWordContext',
         word: card.word,
-        sentence,
+        sentence: context,
         sentenceId,
         key: card.key,
         token,
@@ -241,7 +262,8 @@ const combinedWord = (
   key: card.key,
   word: card.word,
   token,
-  dictionaryChinese: card.dictionaryChinese ?? '',
+  dictionaryDefinition: dictionaryDefinition(card) ?? '',
+  ...requestSenses(card),
 })
 
 // An absorbed card whose context failed with its dictionary half loaded goes
@@ -265,10 +287,12 @@ const restartAbsorbed = (
     const alloc = allocateToken(state)
     state = {
       ...alloc.state,
-      entries: patchCard(alloc.state.entries, sentenceId, card.key, {
+      entries: patchCard(alloc.state.entries, sentenceId, cardId(card), {
         token: alloc.token,
         startedAt: now,
         contextStatus: 'loading',
+        contextSense: undefined,
+        contextSynonym: undefined,
         contextError: undefined,
         contextErrorHttpStatus: undefined,
         contextSessionExpired: false,
@@ -288,15 +312,25 @@ export type SentenceEventInput = {
   wordStates?: Record<string, import('@/types').WordData>
 }
 
+// The background's assumed language for a new card (ADR-098). It is asked
+// inside the history lock, so a Clear pressed meanwhile queues behind the
+// action instead of overtaking it.
+export type LanguageQuery = () => Promise<ExplanationLanguage>
+
+const assumeChinese: LanguageQuery = async () => 'zh-Hans'
+
 export type PageWordEventInput = {
   eventId: string
   word: string
   ecp: import('@/types').WordData
+  // The popover re-read after an explanation-language switch, not a lookup.
+  reread?: boolean
 }
 
 const claimSentence = (
   start: StoredPanelHistory,
   event: SentenceEventInput,
+  language: ExplanationLanguage,
   now: number
 ): Draft => {
   if (start.claimedSentenceEventIds.includes(event.eventId)) {
@@ -339,19 +373,21 @@ const claimSentence = (
       const alloc = allocateToken(state)
       state = {
         ...alloc.state,
-        entries: reorderOrInsertCard(
-          alloc.state.entries,
-          undefined,
-          keyForPhrase,
-          () => ({
-            word: event.phrase!,
-            key: keyForPhrase,
-            token: alloc.token,
-            startedAt: now,
-            dictionaryStatus: 'none',
-            contextStatus: 'loading',
-            contextSentence: event.sentence,
-          })
+        entries: trimToCap(
+          reorderOrInsertCard(
+            alloc.state.entries,
+            undefined,
+            keyForPhrase,
+            () => ({
+              word: event.phrase!,
+              key: keyForPhrase,
+              token: alloc.token,
+              startedAt: now,
+              dictionaryStatus: 'none',
+              contextStatus: 'loading',
+              contextSentence: event.sentence,
+            })
+          )
         ),
       }
       plan.push({
@@ -368,6 +404,7 @@ const claimSentence = (
     const anchorWord = event.word?.trim() || ''
     const clickedWord = anchorWord.toLowerCase()
     const anchorKey = wordCardKey(clickedWord)
+    const anchorId = wordCardId(anchorKey, language)
     const needsSentence =
       !findSentence(state.entries, id) ||
       findSentence(state.entries, id)!.status === 'error'
@@ -387,18 +424,18 @@ const claimSentence = (
       restarted.push(...again.words)
     }
     const existing = findSentence(state.entries, id)
-    const nestedKeys = new Set(existing?.words.map(w => w.key))
+    const nestedIds = new Set(existing?.words.map(cardId))
     const nestedAnchor = clickedWord
-      ? existing?.words.find(w => w.key === anchorKey)
+      ? existing?.words.find(w => cardId(w) === anchorId)
       : undefined
 
     // The window above the first sentence card: matching cards leave the top
     // level; one the sentence already holds is dropped without copying data.
-    const reach = absorbablePageCards(state.entries, event.sentence)
+    const reach = absorbablePageCards(state.entries, event.sentence, language)
     const leaving = new Set<PanelEntry>(reach)
     const absorbedCards: WordCardData[] = []
     for (const card of reach) {
-      if (nestedKeys.has(card.key)) continue
+      if (nestedIds.has(cardId(card))) continue
       const alloc = allocateToken(state)
       state = alloc.state
       absorbedCards.push({
@@ -409,6 +446,11 @@ const claimSentence = (
         pronunciation: card.pronunciation,
         loadCount: card.loadCount,
         dictionaryChinese: card.dictionaryChinese,
+        explanationLanguage: card.explanationLanguage,
+        senses: card.senses,
+        lemmaNote: card.lemmaNote,
+        pronunciationUS: card.pronunciationUS,
+        pronunciationUK: card.pronunciationUK,
         dictionaryStatus: card.dictionaryStatus,
         contextStatus: 'loading',
         absorbed: true,
@@ -426,7 +468,7 @@ const claimSentence = (
     // then whatever the sentence already held.
     const words = [...absorbedCards, ...(existing?.words ?? [])]
     const anchorAt = clickedWord
-      ? words.findIndex(w => w.key === anchorKey)
+      ? words.findIndex(w => cardId(w) === anchorId)
       : -1
     const ordered =
       anchorAt > 0
@@ -441,7 +483,7 @@ const claimSentence = (
     if (!existing) {
       state = {
         ...state,
-        entries: [
+        entries: trimToCap([
           {
             kind: 'sentence',
             id,
@@ -456,7 +498,7 @@ const claimSentence = (
             words: ordered,
           },
           ...rest,
-        ],
+        ]),
       }
     } else {
       state = {
@@ -476,13 +518,14 @@ const claimSentence = (
       }
     }
 
+    // By token: the sentence may hold one word in both languages.
     const participants = new Set([
-      ...restarted.map(w => w.key),
-      ...absorbedCards.map(w => w.key),
+      ...restarted.map(w => w.token),
+      ...absorbedCards.map(w => w.token),
     ])
     if (sentenceToken !== undefined) {
       const combined = ordered
-        .filter(w => participants.has(w.key))
+        .filter(w => participants.has(w.token))
         .map(w => combinedWord(w, w.token!))
       plan.push(
         combined.length === 0
@@ -511,7 +554,8 @@ const claimSentence = (
           sentenceId: id,
           key: card.key,
           token: card.token!,
-          dictionaryChinese: card.dictionaryChinese,
+          dictionaryDefinition: dictionaryDefinition(card),
+          ...requestSenses(card),
         })
       }
     }
@@ -520,16 +564,16 @@ const claimSentence = (
       if (
         isFailedCard(nestedAnchor) &&
         !isCardLoading(nestedAnchor) &&
-        !participants.has(anchorKey)
+        !participants.has(nestedAnchor.token)
       ) {
         const retried = retryCard(state, id, nestedAnchor, event.sentence, now)
         state = retried.state
         plan.push(...retried.plan)
       }
-    } else if (absorbedCards.some(c => c.key === anchorKey)) {
+    } else if (absorbedCards.some(c => cardId(c) === anchorId)) {
       // Already planned above.
     } else if (anchorWord) {
-      const existingAnchor = findCard(state.entries, id, anchorKey)
+      const existingAnchor = findCard(state.entries, id, anchorId)
       if (!existingAnchor) {
         const alloc = allocateToken(state)
         state = {
@@ -537,10 +581,11 @@ const claimSentence = (
           entries: reorderOrInsertCard(
             alloc.state.entries,
             id,
-            anchorKey,
+            anchorId,
             () => ({
               word: clickedWord,
               key: anchorKey,
+              explanationLanguage: language,
               token: alloc.token,
               startedAt: now,
               dictionaryStatus: 'loading',
@@ -577,7 +622,16 @@ export type CombinedResponse =
   | {
       success: true
       chinese: string
-      words: { word: string; chinese: string; why: string }[]
+      words: {
+        word: string
+        chinese: string
+        why: string
+        sense?: number
+        synonym?: string
+      }[]
+      // The language of `chinese` and of every gloss (ADR-103).
+      explanationLanguage?: ExplanationLanguage
+      pairs?: SpanPair[]
     }
   | {
       success: false
@@ -611,6 +665,8 @@ const applyCombined = (
     response.success
       ? {
           chinese: response.chinese,
+          chineseLanguage: response.explanationLanguage,
+          pairs: response.pairs ?? [],
           status: 'loaded',
           sessionExpired: false,
           sessionUnverified: false,
@@ -624,7 +680,10 @@ const applyCombined = (
         },
     plan.token
   )
-  const glosses = new Map<string, { chinese: string; why: string }>()
+  const glosses = new Map<
+    string,
+    { chinese: string; why: string; sense?: number; synonym?: string }
+  >()
   if (response.success) {
     for (const g of response.words) {
       const key = wordCardKey(g.word)
@@ -634,31 +693,60 @@ const applyCombined = (
   const sentence = findSentence(entries, plan.sentenceId)
   const fallbacks: FallbackRequest[] = []
   for (const request of plan.words) {
-    const card = findCard(entries, plan.sentenceId, request.key)
-    if (!card || card.token !== request.token) continue
+    const card = findCardByToken(
+      entries,
+      plan.sentenceId,
+      request.key,
+      request.token
+    )
+    if (!card) continue
+    const write = (patch: Partial<WordCardData>) => {
+      entries = patchCard(
+        entries,
+        plan.sentenceId,
+        request.key,
+        patch,
+        request.token
+      )
+    }
     const gloss = glosses.get(request.key)
     if (failure) {
-      entries = patchCard(entries, plan.sentenceId, request.key, {
+      write({
         contextStatus: 'error',
         contextChinese: undefined,
         contextWhy: undefined,
+        contextSense: undefined,
+        contextSynonym: undefined,
         contextError: message,
         contextErrorHttpStatus: failure.status,
         contextSessionExpired: failure.sessionExpired === true,
         contextSessionUnverified: failure.sessionUnverified === true,
       })
     } else if (gloss) {
-      entries = patchCard(entries, plan.sentenceId, request.key, {
+      write({
         contextStatus: 'loaded',
         contextChinese: gloss.chinese,
         contextWhy: gloss.why || undefined,
+        contextSynonym: gloss.synonym || undefined,
+        // Checked against the card as this same update finds it.
+        // The API sends one entry per word, the first in plan order, so the
+        // pick indexes that entry's senses even on a second-language card.
+        contextSense: contextPick(
+          card,
+          (plan.words.find(w => w.key === request.key) ?? request)
+            .dictionarySenses,
+          gloss.sense
+        ),
+        contextLanguage: response.success
+          ? response.explanationLanguage
+          : undefined,
         contextError: undefined,
         contextErrorHttpStatus: undefined,
         contextSessionExpired: false,
         contextSessionUnverified: false,
       })
     } else if (sentence) {
-      entries = patchCard(entries, plan.sentenceId, request.key, {
+      write({
         contextFallbackPending: true,
         ...(refresh && { startedAt: now }),
       })
@@ -669,7 +757,9 @@ const applyCombined = (
         sentenceId: plan.sentenceId,
         key: request.key,
         token: request.token,
-        dictionaryChinese: request.dictionaryChinese,
+        dictionaryDefinition: request.dictionaryDefinition,
+        dictionarySenses: request.dictionarySenses,
+        ...(request.lemmaNote && { lemmaNote: request.lemmaNote }),
       })
     }
   }
@@ -688,11 +778,13 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
   // one with an expired Undo stash dropped and timed-out loading cards swept
   // (ADR-090 Decisions 5 and 7). A failed write commits nothing: no plan, the
   // error is logged, and the caller's event stays unclaimed.
-  const transact = (
+  const transact = <Input = void>(
     tabId: number,
-    mutator: Mutator
+    mutator: Mutator<Input>,
+    query?: () => Promise<Input>
   ): Promise<TransactionOutcome> =>
     deps.requestLock(panelHistoryLockName(tabId), async () => {
+      const input = (query ? await query() : undefined) as Input
       const key = panelHistoryKey(tabId)
       const now = deps.now()
       const base = (await deps.storage.get(key)) ?? emptyPanelHistory()
@@ -700,31 +792,24 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       const swept = sweepTimedOut(state.entries, now, timeoutMs)
       if (swept !== state.entries) state = { ...state, entries: swept }
 
-      const drafted = mutator(state, now)
+      const drafted = mutator(state, now, input)
       if (drafted.state === state && state === base) {
         return { committed: true, plan: [], state }
       }
       if (!(await deps.tabExists(tabId))) {
         return { committed: false, plan: [], state: base }
       }
-      const capped: StoredPanelHistory = {
-        ...drafted.state,
-        entries: trimToCap(drafted.state.entries),
-        cleared: drafted.state.cleared
-          ? {
-              ...drafted.state.cleared,
-              entries: trimToCap(drafted.state.cleared.entries),
-            }
-          : null,
-      }
+      // The cap is applied where a mutator inserts a top-level card, not here:
+      // a click-in-card insertion may leave one extra (ADR-103 Decision 4).
+      const next = drafted.state
       try {
-        await deps.storage.set(key, capped)
+        await deps.storage.set(key, next)
       } catch (error) {
         console.error('panelHistoryStore: failed to write panel history', error)
         return { committed: false, plan: [], state: base }
       }
       drafted.afterWrite?.()
-      return { committed: true, plan: drafted.plan ?? [], state: capped }
+      return { committed: true, plan: drafted.plan ?? [], state: next }
     })
 
   const fromDraft = (draft: Draft) => draft
@@ -736,9 +821,16 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
     /** Mount / timer sweep: persists timed-out cards as error (Decision 5). */
     sweep: (tabId: number) => transact(tabId, state => ({ state })),
 
-    claimSentenceEvent: (tabId: number, event: SentenceEventInput) =>
-      transact(tabId, (state, now) =>
-        fromDraft(claimSentence(state, event, now))
+    claimSentenceEvent: (
+      tabId: number,
+      event: SentenceEventInput,
+      languageQuery: LanguageQuery = assumeChinese
+    ) =>
+      transact(
+        tabId,
+        (state, now, language: ExplanationLanguage) =>
+          fromDraft(claimSentence(state, event, language, now)),
+        languageQuery
       ),
 
     claimPageWordEvent: (tabId: number, event: PageWordEventInput) =>
@@ -747,22 +839,36 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
           return { state }
         }
         const word = event.word.trim().toLowerCase()
+        const key = wordCardKey(word)
+        const claimed = {
+          ...state,
+          claimedPageWordEventIds: pushClaim(
+            state.claimedPageWordEventIds,
+            event.eventId
+          ),
+        }
+        // A re-read only follows a word the panel already shows (ADR-098).
+        const shown = state.entries.some(
+          e => e.kind === 'word' && e.key === key
+        )
+        if (event.reread && !shown) return { state: claimed }
+        const { loadCount, ...definition } = cardDefinition(event.ecp)
+        const entries = upsertPageLookupCard(state.entries, {
+          word,
+          key,
+          ...definition,
+          // A re-read without a count leaves the card's count alone.
+          ...((!event.reread || loadCount !== undefined) && { loadCount }),
+          dictionaryStatus: 'loaded',
+          contextStatus: 'none',
+        })
         return {
           state: {
-            ...state,
-            claimedPageWordEventIds: pushClaim(
-              state.claimedPageWordEventIds,
-              event.eventId
-            ),
-            entries: upsertPageLookupCard(state.entries, {
-              word,
-              key: wordCardKey(word),
-              pronunciation: event.ecp.Pronunciation,
-              loadCount: event.ecp.LoadCount,
-              dictionaryChinese: event.ecp.Chinese,
-              dictionaryStatus: 'loaded',
-              contextStatus: 'none',
-            }),
+            ...claimed,
+            entries:
+              entries.length > state.entries.length
+                ? trimToCap(entries)
+                : entries,
             cleared: null,
           },
         }
@@ -819,15 +925,11 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
           : { state }
       ),
 
-    removeCard: (
-      tabId: number,
-      sentenceId: string | undefined,
-      cardKey: string
-    ) =>
+    removeCard: (tabId: number, sentenceId: string | undefined, id: string) =>
       transact(tabId, state => ({
         state: {
           ...state,
-          entries: removeCard(state.entries, sentenceId, cardKey),
+          entries: removeCard(state.entries, sentenceId, id),
         },
       })),
 
@@ -870,8 +972,10 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
         const snapshot = state.cleared
           ? applyCombined(state.cleared.entries, combined, response, now, false)
           : undefined
-        const planned = new Set(active.fallbacks.map(f => f.key))
-        deferred = (snapshot?.fallbacks ?? []).filter(f => !planned.has(f.key))
+        const planned = new Set(active.fallbacks.map(f => f.token))
+        deferred = (snapshot?.fallbacks ?? []).filter(
+          f => !planned.has(f.token)
+        )
         return {
           state: {
             ...state,
@@ -896,9 +1000,9 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
     ) => {
       const { sentenceId, key, token } = request
       const holds = (entries: PanelEntry[]) => {
-        const card = findCard(entries, sentenceId, key)
+        const card = findCardByToken(entries, sentenceId, key, token)
         return (
-          card?.token === token &&
+          card !== undefined &&
           card.contextStatus === 'loading' &&
           card.contextFallbackPending === true
         )
@@ -992,13 +1096,9 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       }),
 
     /** Retry of a word/phrase card's context half (or its whole chain). */
-    retryContext: (
-      tabId: number,
-      sentenceId: string | undefined,
-      key: string
-    ) =>
+    retryContext: (tabId: number, sentenceId: string | undefined, id: string) =>
       transact(tabId, (state, now) => {
-        const card = findCard(state.entries, sentenceId, key)
+        const card = findCard(state.entries, sentenceId, id)
         const sentence = sentenceId
           ? findSentence(state.entries, sentenceId)?.sentence
           : card?.contextSentence
@@ -1010,10 +1110,10 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
     retryDictionary: (
       tabId: number,
       sentenceId: string | undefined,
-      key: string
+      id: string
     ) =>
       transact(tabId, (start, now) => {
-        const card = findCard(start.entries, sentenceId, key)
+        const card = findCard(start.entries, sentenceId, id)
         if (!card || card.dictionaryStatus === 'loading')
           return { state: start }
         const keepToken =
@@ -1024,7 +1124,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
         return {
           state: {
             ...alloc.state,
-            entries: patchCard(alloc.state.entries, sentenceId, key, {
+            entries: patchCard(alloc.state.entries, sentenceId, id, {
               token: alloc.token,
               startedAt: keepToken ? (card.startedAt ?? now) : now,
               dictionaryStatus: 'loading',
@@ -1041,7 +1141,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
               type: 'fetchDictionary',
               word: card.word,
               sentenceId,
-              key,
+              key: card.key,
               token: alloc.token,
             },
           ],
@@ -1083,24 +1183,25 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
           return { state: moved }
         }
         const alloc = allocateToken(start)
+        const entries = reorderOrInsertCard(
+          alloc.state.entries,
+          sentenceId,
+          key,
+          () => ({
+            word: phrase,
+            key,
+            token: alloc.token,
+            startedAt: now,
+            dictionaryStatus: 'none',
+            contextStatus: 'loading',
+            contextSentence: sentenceId === undefined ? sentence : undefined,
+          })
+        )
         return {
           state: {
             ...alloc.state,
-            entries: reorderOrInsertCard(
-              alloc.state.entries,
-              sentenceId,
-              key,
-              () => ({
-                word: phrase,
-                key,
-                token: alloc.token,
-                startedAt: now,
-                dictionaryStatus: 'none',
-                contextStatus: 'loading',
-                contextSentence:
-                  sentenceId === undefined ? sentence : undefined,
-              })
-            ),
+            // A nested card adds no top-level entry.
+            entries: sentenceId === undefined ? trimToCap(entries) : entries,
           },
           plan: [
             {
@@ -1115,61 +1216,70 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
         }
       }),
 
-    /** A word clicked in a sentence's own original (ADR-017). */
-    clickWord: (
+    /**
+     * A word clicked inside the panel (ADR-017, ADR-103 Decision 4): `text` is
+     * the whole clicked surface, `sourceId` the cardId of the word card it
+     * belongs to, absent for the sentence card's own text. An existing card is
+     * reused without a request; `flash` is the cardId of one left above the
+     * clicked card.
+     */
+    clickWord: async (
       tabId: number,
       rawWord: string,
-      sentence: string,
-      sentenceId: string
-    ) =>
-      transact(tabId, (start, now) => {
-        const word = rawWord.toLowerCase()
-        const key = wordCardKey(word)
-        const existing = findCard(start.entries, sentenceId, key)
-        if (existing) {
+      text: string,
+      sentenceId: string | undefined,
+      languageQuery: LanguageQuery = assumeChinese,
+      sourceId?: string
+    ): Promise<TransactionOutcome & { flash?: string }> => {
+      let flash: string | undefined
+      const outcome = await transact(
+        tabId,
+        (start, now, language: ExplanationLanguage) => {
+          const word = rawWord.toLowerCase()
+          const key = wordCardKey(word)
+          const id = wordCardId(key, language)
+          const owner = sentenceId
+            ? findSentence(start.entries, sentenceId)
+            : undefined
+          const alloc = allocateToken(start)
+          const { entries, placement } = placeClickedCard(
+            alloc.state.entries,
+            sentenceId,
+            sourceId,
+            id,
+            () => ({
+              word,
+              key,
+              explanationLanguage: language,
+              token: alloc.token,
+              startedAt: now,
+              dictionaryStatus: 'loading',
+              contextStatus: 'loading',
+              contextSentence: text === owner?.sentence ? undefined : text,
+            })
+          )
+          if (placement === 'above') flash = id
+          if (placement === 'moved') return { state: { ...start, entries } }
+          if (placement !== 'inserted') return { state: start }
           return {
-            state: {
-              ...start,
-              entries: reorderOrInsertCard(
-                start.entries,
+            state: { ...alloc.state, entries },
+            plan: [
+              {
+                type: 'fetchWordContext',
+                word,
+                sentence: text,
                 sentenceId,
                 key,
-                () => existing
-              ),
-            },
-          }
-        }
-        const alloc = allocateToken(start)
-        return {
-          state: {
-            ...alloc.state,
-            entries: reorderOrInsertCard(
-              alloc.state.entries,
-              sentenceId,
-              key,
-              () => ({
-                word,
-                key,
                 token: alloc.token,
-                startedAt: now,
-                dictionaryStatus: 'loading',
-                contextStatus: 'loading',
-              })
-            ),
-          },
-          plan: [
-            {
-              type: 'fetchWordContext',
-              word,
-              sentence,
-              sentenceId,
-              key,
-              token: alloc.token,
-              counts: true,
-            },
-          ],
-        }
-      }),
+                counts: true,
+              },
+            ],
+          }
+        },
+        languageQuery
+      )
+      return { ...outcome, flash }
+    },
 
     /**
      * The context half of a dictionary-then-context chain is about to be
@@ -1183,8 +1293,9 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       token: number
     ): Promise<boolean> => {
       const outcome = await transact(tabId, (state, now) => {
-        const card = findCard(state.entries, sentenceId, key)
-        if (!card || card.token !== token) return { state }
+        if (!findCardByToken(state.entries, sentenceId, key, token)) {
+          return { state }
+        }
         return {
           state: {
             ...state,
@@ -1200,7 +1311,8 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       })
       return (
         outcome.committed &&
-        findCard(outcome.state.entries, sentenceId, key)?.token === token
+        findCardByToken(outcome.state.entries, sentenceId, key, token) !==
+          undefined
       )
     },
 

@@ -16,6 +16,7 @@ import (
 	"enx-api/billing/invoicepaid"
 	"enx-api/billing/webhookevent"
 	"enx-api/referral"
+	"enx-api/referral/adapters"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -50,10 +51,11 @@ func normalGrantEffects(revision int64, invoiceID string) invoicepaid.Effects {
 
 // newInvoiceDB seeds u_topup with an unclassified, ownerless-checkout row of
 // sub_new (version 1) owned by u_topup.
-func newInvoiceDB(t *testing.T, fixtures ...string) {
+func newInvoiceDB(t *testing.T, fixtures ...string) *gorm.DB {
 	t.Helper()
-	newCheckoutDB(t, append([]string{"topup-only.sql"}, fixtures...)...)
+	db := newCheckoutDB(t, append([]string{"topup-only.sql"}, fixtures...)...)
 	seedSubscription(t, subscriptionRow{ID: "sub_new", UserID: "u_topup", CustomerID: "cus_topup", Status: "active"})
+	return db
 }
 
 func poolBalanceOf(t *testing.T, userID string) int64 {
@@ -175,7 +177,7 @@ func TestApplyInvoicePaidAcceptsAndGrantsANormalPeriodOnce(t *testing.T) {
 func TestApplyInvoicePaidHandsTheFirstPaymentOver(t *testing.T) {
 	newInvoiceDB(t)
 	execAll(t, "INSERT INTO users (id, auth_subject, name, email, status) VALUES ('u_ref', 'c_ref', 'Ref', 'r@example.com', 'active')")
-	if _, err := (Referrals{}).Insert(context.Background(), referral.Referral{
+	if _, err := (adapters.Referrals{}).Insert(context.Background(), referral.Referral{
 		InviteeID: "u_topup", ReferrerID: "u_ref", Code: "AAAAAAAA", ClaimedAt: receiptT0, Status: referral.StatusClaimed,
 	}); err != nil {
 		t.Fatal(err)
@@ -185,7 +187,7 @@ func TestApplyInvoicePaidHandsTheFirstPaymentOver(t *testing.T) {
 		t.Fatalf("apply: %v", err)
 	}
 
-	r, ok, err := Referrals{}.Get(context.Background(), "u_topup")
+	r, ok, err := adapters.Referrals{}.Get(context.Background(), "u_topup")
 	if err != nil || !ok || r.FirstPayment == nil || r.FirstPayment.InvoiceID != "in_1" {
 		t.Errorf("referral = %+v, %t, %v; want the first payment of in_1 recorded", r, ok, err)
 	}

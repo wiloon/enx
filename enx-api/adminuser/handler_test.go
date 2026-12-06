@@ -1,15 +1,65 @@
 package adminuser
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
+
+type fakeMemberships struct {
+	byUser map[string][]Membership
+	err    error
+}
+
+func (f fakeMemberships) MembershipsOf(_ context.Context, userID string) ([]Membership, error) {
+	return f.byUser[userID], f.err
+}
+
+// ADR-102 Decision 7: the detail shows every beta the user was in, ended or not.
+func TestDetailListsAllBetaMemberships(t *testing.T) {
+	ended := time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)
+	src := fakeMemberships{byUser: map[string][]Membership{"u1": {
+		{ProgramID: 2, Program: "Spring", StartedAt: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), CreditsGranted: 500},
+		{ProgramID: 1, Program: "Alpha", StartedAt: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndedAt: &ended, EndReason: "removed", CreditsGranted: 300},
+	}}}
+	store := &fakeStore{accounts: []Account{{UserID: "u1"}, {UserID: "u2"}}}
+	clock := func() time.Time { return now }
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/users/:id", NewHandler(NewService(store, false, clock).WithMemberships(src)).Detail)
+
+	w := get(r, "/users/u1")
+	var body struct {
+		BetaMemberships []map[string]any `json:"betaMemberships"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("got %d %s (%v)", w.Code, w.Body.String(), err)
+	}
+	want := `[map[creditsGranted:500 endReason:<nil> endedAt:<nil> program:Spring programId:2 startedAt:2026-10-01T00:00:00Z] ` +
+		`map[creditsGranted:300 endReason:removed endedAt:2026-10-10T00:00:00Z program:Alpha programId:1 startedAt:2026-09-01T00:00:00Z]]`
+	if got := fmt.Sprint(body.BetaMemberships); got != want {
+		t.Fatalf("betaMemberships = %s\nwant %s", got, want)
+	}
+
+	if w := get(r, "/users/u2"); !strings.Contains(w.Body.String(), `"betaMemberships":[]`) {
+		t.Fatalf("user without memberships: %s, want an empty betaMemberships array", w.Body.String())
+	}
+
+	src.err = errors.New("boom")
+	r2 := gin.New()
+	r2.GET("/users/:id", NewHandler(NewService(store, false, clock).WithMemberships(src)).Detail)
+	if w := get(r2, "/users/u1"); w.Code != http.StatusInternalServerError {
+		t.Fatalf("membership lookup failure: status %d, want 500", w.Code)
+	}
+}
 
 func adminUsersAPI(store Store) *gin.Engine {
 	gin.SetMode(gin.TestMode)

@@ -135,7 +135,9 @@ var ErrWordNotFound = errors.New("repo: no live words row for that word")
 // AdminEditWord replaces chinese/pronunciation on the live words row for
 // english (matched as AdminGetWord does) and records the edit in
 // admin_edited_at. The row's source is left alone -- an edited AI row is
-// still an AI-sourced row, now reviewed by a person (ADR-045 Decision 6).
+// still an AI-sourced row, now reviewed by a person (ADR-045 Decision 6) --
+// except that a row with no Chinese which the edit gives some becomes an
+// "ecdict" row (ADR-098 Decision 5).
 // A soft-deleted row is not edited: it returns ErrWordNotFound. Authz and
 // audit logging are the caller's responsibility (ADR-021).
 func AdminEditWord(english, chinese, pronunciation string) (*Word, error) {
@@ -144,13 +146,17 @@ func AdminEditWord(english, chinese, pronunciation string) (*Word, error) {
 		return nil, ErrWordNotFound
 	}
 	now := time.Now().UnixMilli()
-	err := sqlitex.DB.Model(&Word{}).Where("id = ?", existing.Id).Updates(map[string]any{
+	updates := map[string]any{
 		"chinese":         chinese,
 		"pronunciation":   pronunciation,
 		"updated_at":      now,
 		"admin_edited_at": now,
-	}).Error
-	if err != nil {
+	}
+	if existing.Chinese == "" && chinese != "" {
+		updates["source"] = WordSourceECDICT
+		existing.Source = WordSourceECDICT
+	}
+	if err := sqlitex.DB.Model(&Word{}).Where("id = ?", existing.Id).Updates(updates).Error; err != nil {
 		return nil, err
 	}
 	existing.Chinese = chinese
@@ -161,7 +167,8 @@ func AdminEditWord(english, chinese, pronunciation string) (*Word, error) {
 }
 
 // AdminDeleteWord removes the words row for english (exact match) and every
-// user's user_dicts row for it, in one transaction. The words table is a
+// user's user_dicts row, review state and review logs for it, in one
+// transaction. The words table is a
 // shared cache, so this resets that word for every user; the next lookup
 // re-fills it from ECDICT. deleted reports whether a words row existed.
 func AdminDeleteWord(english string) (deleted bool, err error) {
@@ -174,8 +181,10 @@ func AdminDeleteWord(english string) (deleted bool, err error) {
 		if w.Id == "" {
 			return nil
 		}
-		if err := tx.Where("word_id = ?", w.Id).Delete(&UserDict{}).Error; err != nil {
-			return err
+		for _, model := range []any{&UserDict{}, &sqlitex.ReviewState{}, &sqlitex.ReviewLog{}} {
+			if err := tx.Where("word_id = ?", w.Id).Delete(model).Error; err != nil {
+				return err
+			}
 		}
 		if err := tx.Where("id = ?", w.Id).Delete(&Word{}).Error; err != nil {
 			return err

@@ -17,8 +17,8 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-// The periodic jobs pass their shutdown context to GORM (reader.PurgeExpired
-// runs a DELETE, credit.ExpireTrials a Pluck). These tests characterize what
+// The periodic jobs pass their shutdown context to GORM (reader.ReaderDocuments.PurgeExpired
+// runs a DELETE, credit.Ledger.ExpireTrials a Pluck). These tests characterize what
 // the driver does when that context is cancelled while SQLite is mid-statement,
 // so logJobFailure's reliance on errors.Is(err, context.Canceled) is checked
 // against the real driver rather than assumed.
@@ -145,14 +145,14 @@ const probedAggregate = `WITH RECURSIVE c(n) AS (
     UNION ALL SELECT n+1 FROM c WHERE n < 2000000
 ) SELECT probe_done(max(n)) AS n FROM c`
 
-// execStatement mirrors reader.PurgeExpired: a DELETE through WithContext.
+// execStatement mirrors reader.ReaderDocuments.PurgeExpired: a DELETE through WithContext.
 func execStatement(db *gorm.DB) func(ctx context.Context) error {
 	return func(ctx context.Context) error {
 		return db.WithContext(ctx).Where("id = (" + probedAggregate + ")").Delete(&cancelJob{}).Error
 	}
 }
 
-// queryStatement mirrors credit.ExpireTrials's Pluck. Both probes run within
+// queryStatement mirrors credit.Ledger.ExpireTrials's Pluck. Both probes run within
 // the first Next call, before database/sql can stop requesting rows.
 func queryStatement(db *gorm.DB) func(ctx context.Context) error {
 	return func(ctx context.Context) error {

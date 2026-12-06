@@ -31,6 +31,10 @@
   --color-brand: oklch(0.55 0.13 var(--brand-hue));
   --color-brand-foreground: oklch(0.985 0 0);
   --color-brand-muted: oklch(0.96 0.02 var(--brand-hue));
+  /* The hovered span pair's counterpart in the side panel (ADR-103): lighter
+     than the foreground by enough to read through, and more saturated than the
+     anchor wash. Painted by a ::highlight rule, which reads this variable. */
+  --color-span-pair: oklch(0.89 0.11 var(--brand-hue));
 
   /* Amber for a warning (a signed-out state): the border, a background tint
      and the text on that tint. enx-ui's light-theme values. */

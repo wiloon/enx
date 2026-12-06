@@ -41,6 +41,7 @@ type resendRequest struct {
 	Subject string   `json:"subject"`
 	HTML    string   `json:"html,omitempty"`
 	Text    string   `json:"text,omitempty"`
+	ReplyTo string   `json:"reply_to,omitempty"`
 }
 
 // ErrAlertMailNotConfigured: resend.api-key, resend.from or resend.admin-to
@@ -87,7 +88,10 @@ func (s *Sender) SendAdminAlert(ctx context.Context, subject, text string) error
 	return nil
 }
 
-func (s *Sender) send(to, subject, htmlBody string) error {
+// send mails a feedback notification. replyTo is the submitting user's
+// address, "" to leave Reply on the system sender. Neither the log nor the
+// error carries it, so Resend's response body, which may echo it, is dropped.
+func (s *Sender) send(to, replyTo, subject, htmlBody string) error {
 	apiKey := s.cfg.APIKey.Reveal()
 	if apiKey == "" {
 		logger.Warnf("resend.api-key is not set, skipping email to %s", to)
@@ -105,6 +109,7 @@ func (s *Sender) send(to, subject, htmlBody string) error {
 			To:      []string{to},
 			Subject: subject,
 			HTML:    htmlBody,
+			ReplyTo: replyTo,
 		}).
 		Post(s.endpoint)
 
@@ -112,7 +117,7 @@ func (s *Sender) send(to, subject, htmlBody string) error {
 		return fmt.Errorf("resend HTTP request failed: %w", err)
 	}
 	if resp.StatusCode() != http.StatusOK && resp.StatusCode() != http.StatusCreated && resp.StatusCode() != http.StatusAccepted {
-		return fmt.Errorf("resend returned status %d: %s", resp.StatusCode(), resp.String())
+		return fmt.Errorf("resend returned status %d", resp.StatusCode())
 	}
 	logger.Infof("email sent to %s via Resend, status %d", to, resp.StatusCode())
 	return nil
@@ -127,7 +132,10 @@ type PageReportNotify struct {
 	Reason     string
 	Adapter    string
 	ExtVersion string
-	CreatedAt  time.Time
+	UserID     string
+	// Email is the submitting user's account email, "" when unknown.
+	Email     string
+	CreatedAt time.Time
 }
 
 // NotifyAdminPageReport emails the configured admin when a user records a
@@ -149,6 +157,8 @@ func (s *Sender) NotifyAdminPageReport(r PageReportNotify) error {
 			"<li><strong>Reason:</strong> %s</li>"+
 			"<li><strong>Adapter:</strong> %s</li>"+
 			"<li><strong>Extension:</strong> %s</li>"+
+			"<li><strong>User ID:</strong> %s</li>"+
+			"<li><strong>Email:</strong> %s</li>"+
 			"<li><strong>Time (UTC):</strong> %s</li>"+
 			"</ul>",
 		html.EscapeString(r.Host),
@@ -156,20 +166,24 @@ func (s *Sender) NotifyAdminPageReport(r PageReportNotify) error {
 		html.EscapeString(r.Reason),
 		html.EscapeString(r.Adapter),
 		html.EscapeString(r.ExtVersion),
+		html.EscapeString(r.UserID),
+		html.EscapeString(shownEmail(r.Email)),
 		html.EscapeString(when),
 	)
-	return s.send(to, subject, htmlBody)
+	return s.send(to, r.Email, subject, htmlBody)
 }
 
 // FeedbackNotify is the fields shown in the admin email for a new text or
 // definition feedback record (ADR-076 decision 7). Context and Details are
 // the record's raw JSON objects.
 type FeedbackNotify struct {
-	Kind      string
-	Text      string
-	URL       string
-	Host      string
-	UserID    string
+	Kind   string
+	Text   string
+	URL    string
+	Host   string
+	UserID string
+	// Email is the submitting user's account email, "" when unknown.
+	Email     string
 	RecordID  string
 	Context   []byte
 	Details   []byte
@@ -197,6 +211,7 @@ func (s *Sender) NotifyAdminFeedback(f FeedbackNotify) error {
 			"<li><strong>URL:</strong> %s</li>"+
 			"<li><strong>Host:</strong> %s</li>"+
 			"<li><strong>User ID:</strong> %s</li>"+
+			"<li><strong>Email:</strong> %s</li>"+
 			"<li><strong>Record ID:</strong> %s</li>"+
 			"<li><strong>Time (UTC):</strong> %s</li>"+
 			"<li><strong>Context:</strong><pre>%s</pre></li>"+
@@ -207,12 +222,21 @@ func (s *Sender) NotifyAdminFeedback(f FeedbackNotify) error {
 		html.EscapeString(f.URL),
 		html.EscapeString(f.Host),
 		html.EscapeString(f.UserID),
+		html.EscapeString(shownEmail(f.Email)),
 		html.EscapeString(f.RecordID),
 		html.EscapeString(f.CreatedAt.UTC().Format(time.RFC3339)),
 		html.EscapeString(indentedJSON(f.Context)),
 		html.EscapeString(indentedJSON(f.Details)),
 	)
-	return s.send(to, subject, htmlBody)
+	return s.send(to, f.Email, subject, htmlBody)
+}
+
+// shownEmail is the Email line of a notification.
+func shownEmail(address string) string {
+	if address == "" {
+		return "unknown"
+	}
+	return address
 }
 
 // indentedJSON shows an empty or invalid JSON value as {}.

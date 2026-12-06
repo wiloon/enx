@@ -11,10 +11,9 @@ import (
 	"enx-api/dictionary"
 	"enx-api/preferences"
 	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
 )
 
 type stubDefiner struct {
@@ -69,26 +68,17 @@ func TestAIDefinerTellsAnUnusableReplyFromAFailedCall(t *testing.T) {
 	}
 }
 
-func setupBillingDB(t *testing.T) {
+func setupBillingDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
-		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.AutoMigrate(&sqlitex.CreditAccount{}, &sqlitex.CreditTransaction{}); err != nil {
-		t.Fatal(err)
-	}
-	sqlitex.DB = db
+	return sqlitextest.Open(t)
 }
 
 func TestTokenBillingChargesTheLedgerByTokens(t *testing.T) {
-	setupBillingDB(t)
-	if err := sqlitex.DB.Create(&sqlitex.CreditAccount{UserId: "u1", TopupBalance: 10, UpdatedAt: 1}).Error; err != nil {
+	db := setupBillingDB(t)
+	if err := db.Create(&sqlitex.CreditAccount{UserId: "u1", TopupBalance: 10, UpdatedAt: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
-	billing := TokenBilling{Pricing: credit.TokenPricing{WeightIn: 1, WeightOut: 3, Divisor: 100}, Feature: "lookup_word_ai"}
+	billing := TokenBilling{Ledger: credit.NewLedger(db), Pricing: credit.TokenPricing{WeightIn: 1, WeightOut: 3, Divisor: 100}, Feature: "lookup_word_ai"}
 	ctx := context.Background()
 
 	if !billing.Priced() {
@@ -105,7 +95,7 @@ func TestTokenBillingChargesTheLedgerByTokens(t *testing.T) {
 		t.Fatalf("balance after settling = %d, want 7", balance)
 	}
 	var feature string
-	if err := sqlitex.DB.Raw("SELECT feature FROM credit_transactions WHERE user_id = ?", "u1").Scan(&feature).Error; err != nil || feature != "lookup_word_ai" {
+	if err := db.Raw("SELECT feature FROM credit_transactions WHERE user_id = ?", "u1").Scan(&feature).Error; err != nil || feature != "lookup_word_ai" {
 		t.Fatalf("ledger feature = %q, %v", feature, err)
 	}
 }
@@ -113,11 +103,11 @@ func TestTokenBillingChargesTheLedgerByTokens(t *testing.T) {
 // The cost is what the failure log reports (ADR-094), so it comes back even
 // when the ledger write does not happen.
 func TestTokenBillingReturnsTheCostWhenTheLedgerWriteFails(t *testing.T) {
-	setupBillingDB(t)
-	if err := sqlitex.DB.Migrator().DropTable(&sqlitex.CreditAccount{}, &sqlitex.CreditTransaction{}); err != nil {
+	db := setupBillingDB(t)
+	if err := db.Migrator().DropTable(&sqlitex.CreditAccount{}, &sqlitex.CreditTransaction{}); err != nil {
 		t.Fatal(err)
 	}
-	billing := TokenBilling{Pricing: credit.TokenPricing{WeightIn: 1, WeightOut: 3, Divisor: 100}, Feature: "lookup_word_ai"}
+	billing := TokenBilling{Ledger: credit.NewLedger(db), Pricing: credit.TokenPricing{WeightIn: 1, WeightOut: 3, Divisor: 100}, Feature: "lookup_word_ai"}
 
 	cost, err := billing.Settle(context.Background(), "u1", dictionary.AIUsage{PromptTokens: 150, CompletionTokens: 40})
 	if err == nil || cost != 3 {
@@ -192,10 +182,10 @@ func TestAIPolicyDoesNotConsultTheUserWhenAIIsNotConfigured(t *testing.T) {
 }
 
 func TestWordsTableAddStoresAnAIDefinitionWithItsProvenance(t *testing.T) {
-	setupWordsDB(t)
+	db := setupWordsDB(t)
 	ctx := context.Background()
 
-	id, err := WordsTable{}.Add(ctx, dictionary.Entry{
+	id, err := NewWords(db).Add(ctx, dictionary.Entry{
 		English: "rizzler", Chinese: "n. 很有魅力的人", Origin: dictionary.OriginAI, Quality: 9, PromptVersion: "v1",
 	})
 	if err != nil || id == "" {
@@ -203,7 +193,7 @@ func TestWordsTableAddStoresAnAIDefinitionWithItsProvenance(t *testing.T) {
 	}
 
 	var row sqlitex.Word
-	if err := sqlitex.DB.Where("id = ?", id).First(&row).Error; err != nil {
+	if err := db.Where("id = ?", id).First(&row).Error; err != nil {
 		t.Fatal(err)
 	}
 	if row.Source != "ai" || row.AdminEditedAt != nil || row.AIQuality == nil || *row.AIQuality != 9 ||
@@ -213,14 +203,14 @@ func TestWordsTableAddStoresAnAIDefinitionWithItsProvenance(t *testing.T) {
 }
 
 func TestWordsTableAddStoresAnECDICTEntryAsECDICT(t *testing.T) {
-	setupWordsDB(t)
+	db := setupWordsDB(t)
 
-	id, err := WordsTable{}.Add(context.Background(), dictionary.Entry{English: "run", Chinese: "v. 跑"})
+	id, err := NewWords(db).Add(context.Background(), dictionary.Entry{English: "run", Chinese: "v. 跑"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var row sqlitex.Word
-	if err := sqlitex.DB.Where("id = ?", id).First(&row).Error; err != nil {
+	if err := db.Where("id = ?", id).First(&row).Error; err != nil {
 		t.Fatal(err)
 	}
 	if row.Source != "ecdict" || row.AIQuality != nil || row.AIPromptVersion != nil {
@@ -231,14 +221,14 @@ func TestWordsTableAddStoresAnECDICTEntryAsECDICT(t *testing.T) {
 // Two users defining the same new word at once: the second Add loses the
 // UNIQUE race and must hand back the row that won, not fail.
 func TestWordsTableAddReturnsTheWinnersRowWhenAnAIDefinitionRaces(t *testing.T) {
-	setupWordsDB(t)
+	db := setupWordsDB(t)
 	ctx := context.Background()
-	first, err := WordsTable{}.Add(ctx, dictionary.Entry{English: "rizzler", Chinese: "n. 第一个", Origin: dictionary.OriginAI, Quality: 9, PromptVersion: "v1"})
+	first, err := NewWords(db).Add(ctx, dictionary.Entry{English: "rizzler", Chinese: "n. 第一个", Origin: dictionary.OriginAI, Quality: 9, PromptVersion: "v1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	second, err := WordsTable{}.Add(ctx, dictionary.Entry{English: "Rizzler", Chinese: "n. 第二个", Origin: dictionary.OriginAI, Quality: 9, PromptVersion: "v1"})
+	second, err := NewWords(db).Add(ctx, dictionary.Entry{English: "Rizzler", Chinese: "n. 第二个", Origin: dictionary.OriginAI, Quality: 9, PromptVersion: "v1"})
 	if err != nil || second != first {
 		t.Fatalf("second Add = %q, %v; want the first row %q", second, err, first)
 	}

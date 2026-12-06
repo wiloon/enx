@@ -1,6 +1,6 @@
 // Package wordform turns a token from a page into the form a word is looked
-// up under. It sits apart from package dictionary because enx, which
-// package dictionary depends on through stats and middleware, uses it too.
+// up under. It sits apart from package dictionary so that wiktionarybuild,
+// which package dictionary does not depend on, can use it too.
 package wordform
 
 import (
@@ -45,6 +45,9 @@ func Normalize(raw string) string {
 	}
 	return Canonical(english)
 }
+
+// Key is the key a word is stored and looked up under in the Wiktionary file.
+func Key(word string) string { return strings.ToLower(Canonical(word)) }
 
 // Canonical straightens curly apostrophes ("don’t" -> "don't", ADR-043) and
 // drops a possessive "'s" ("dog's" -> "dog").

@@ -1,4 +1,6 @@
 import Link from 'next/link'
+import { useFormatter, useTranslations } from 'next-intl'
+import { currentEdition } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
 import ChromeStoreCta from './ChromeStoreCta'
 
@@ -13,6 +15,9 @@ const OUTLINE =
 export default function InstallCTA() {
   // Read SITE at render time so tests (and a later store launch) see the
   // current urls.
+  const t = useTranslations('Landing.InstallCTA')
+  const hero = useTranslations('Landing.Hero')
+  const format = useFormatter()
   const browsers = [
     { name: 'Edge', url: SITE.edgeAddonUrl },
     { name: 'Firefox', url: SITE.firefoxAddonUrl },
@@ -26,23 +31,25 @@ export default function InstallCTA() {
       className="scroll-mt-16 border-y border-border/60 bg-brand/5"
     >
       <div className="mx-auto max-w-6xl px-4 py-16 text-center sm:px-6">
-        <h2 className="text-3xl font-bold tracking-tight">
-          Start reading with Catglish
-        </h2>
-        <p className="mt-3 text-muted-foreground">
-          Free to install. Your vocabulary, building itself as you read.
-        </p>
+        <h2 className="text-3xl font-bold tracking-tight">{t('heading')}</h2>
+        <p className="mt-3 text-muted-foreground">{t('intro')}</p>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          <ChromeStoreCta
-            className={PRIMARY}
-            installed={
-              <Link href={SITE.appPath} className={PRIMARY}>
-                Go to app <span aria-hidden="true">→</span>
-              </Link>
-            }
-          >
-            Add to Chrome
-          </ChromeStoreCta>
+          {currentEdition() === 'cn' ? (
+            <span className={`${PRIMARY} cursor-default opacity-70`}>
+              {hero('extensionComingSoon')}
+            </span>
+          ) : (
+            <ChromeStoreCta
+              className={PRIMARY}
+              installed={
+                <Link href={SITE.appPath} className={PRIMARY}>
+                  {t('goToApp')} <span aria-hidden="true">→</span>
+                </Link>
+              }
+            >
+              {t('addToChrome')}
+            </ChromeStoreCta>
+          )}
           {available.map((b) => (
             <a
               key={b.name}
@@ -57,7 +64,7 @@ export default function InstallCTA() {
         </div>
         {comingSoon.length > 0 && (
           <p className="mt-4 text-sm text-muted-foreground">
-            {comingSoon.join(' and ')} coming soon.
+            {t('comingSoon', { browsers: format.list(comingSoon) })}
           </p>
         )}
       </div>

@@ -4,9 +4,8 @@
 // one LLM call returns the sentence translation plus an in-context gloss for
 // every word card the Side Panel's sentence card absorbed.
 //
-// It is a leaf package -- both aitranslate and the provider packages import
-// it, so a provider's TranslateSentenceWithWords method can name WordsResult
-// as its return type without an import cycle. Mirrors aitranslate/rephrase.
+// It is a leaf package: it runs on any llm.Chat and knows no provider.
+// Mirrors aitranslate/rephrase.
 package sentenceword
 
 import (
@@ -17,7 +16,10 @@ import (
 	"unicode"
 
 	"enx-api/aitranslate/aiusage"
+	"enx-api/aitranslate/en"
 	"enx-api/aitranslate/llm"
+	"enx-api/aitranslate/sense"
+	"enx-api/aitranslate/spanpair"
 	"enx-api/aitranslate/zh"
 
 	"golang.org/x/text/cases"
@@ -27,6 +29,11 @@ import (
 // Temperature matches plain translation's 0.3 -- one most-natural rendering,
 // not creative variety.
 const Temperature = 0.3
+
+// senseRule asks for each word's pick from its numbered list (ADR-103
+// Decision 2).
+const senseRule = `- A word's dictionary definition may instead be its numbered "Dictionary senses". For such a word you may add "sense" to its entry: the number of one of that word's listed senses, as a JSON integer, only when that sense is a direct match for the meaning in "chinese". Omit "sense" for a derived usage (figurative extension, part-of-speech shift, idiom, narrowing) and when no listed sense matches. A "Lemma note" is context, not a numbered sense.
+`
 
 // WordsSystemPrompt asks for the sentence translation plus one gloss entry
 // per listed word, applying the same "why" rule as wordcontext.SystemPrompt
@@ -48,27 +55,87 @@ Rules:
   - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
   - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
   - One short sentence, no pinyin, no quotes. Never mention or rule out dictionary senses that don't apply.
-` + zh.SimplifiedRule
+` + senseRule + zh.SimplifiedRule
 
-// WordInput is one word to gloss with its dictionary meaning (may be empty).
+// EnglishWordsSystemPrompt is WordsSystemPrompt in plain English (ADR-098): a
+// restatement of the sentence in place of its translation. The "chinese" field
+// keeps its name on the wire.
+const EnglishWordsSystemPrompt = `You help a learner of English. You are given an English sentence and a numbered list of target words or short phrases taken from it, each with an optional dictionary definition.
+
+Return ONLY a JSON object, no prose around it:
+{"sentence": "<one restatement of the whole sentence in simpler English>",
+ "words": [{"word": "<the target word exactly as listed>",
+            "chinese": "<what it means AS USED IN THIS SENTENCE, in plain English (the field name is fixed; write English), not a generic dictionary definition>",
+            "why": "<one short plain-English sentence relating that meaning to the dictionary, or an empty string; see the rules>",
+            "synonym": "<optional: a simpler English word or phrase that could replace the target here; see the rules>"}]}
+
+Rules:
+- "sentence": say what the whole sentence says, in simpler English. One restatement, no notes on words, no quotes.
+- "words": one entry per listed word, in the listed order.
+- "chinese": just the contextual meaning, as a short phrase. No quotes, no explanation.
+- "why": first decide whether the word's dictionary definition covers the meaning in "chinese", then:
+  - No dictionary definition given, or the meaning is one of its senses or an ordinary sense it already covers: "".
+  - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
+  - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
+  - One short sentence, no quotes. Never mention or rule out dictionary senses that don't apply.
+` + senseRule + en.SynonymRule + en.PlainRule
+
+// pairsAddendum asks for span pairs in the same reply (ADR-103 Decision 5).
+// "sentence" stays first so a truncated reply still yields it.
+const pairsAddendum = `
+
+Also say which parts of the two sentences correspond, in a third top-level field of the same JSON object, after "sentence" and "words":
+ "pairs": [{"original": "<excerpt of the English sentence>", "translation": "<excerpt of your sentence>"}]
+
+Rules for "pairs":
+` + spanpair.Rules
+
+// PairedWordsSystemPrompt and EnglishPairedWordsSystemPrompt are the two
+// prompts above with span pairs.
+const (
+	PairedWordsSystemPrompt        = WordsSystemPrompt + pairsAddendum
+	EnglishPairedWordsSystemPrompt = EnglishWordsSystemPrompt + pairsAddendum
+)
+
+// WordInput is one word to gloss with its dictionary definition (may be
+// empty), in whichever language the user's card shows it.
 type WordInput struct {
-	Word              string
-	DictionaryChinese string
+	Word                 string
+	DictionaryDefinition string
+	// Senses, when non-empty, replaces DictionaryDefinition as the evidence.
+	Senses    []string
+	LemmaNote string
 }
 
 // WordGloss is one word's contextual meaning. Chinese and Why are both empty
 // when the model gave no usable gloss: the caller falls back to an individual
-// word-in-context call for that word.
+// word-in-context call for that word. Sense is the 1-based entry of that
+// word's sense list that directly matches the meaning, 0 for none.
 type WordGloss struct {
 	Word    string
 	Chinese string
 	Why     string
+	Sense   int
+	// Synonym is the simpler English replacement for the word, "" for none. It
+	// is set only with a usable gloss; the handler sends it in English only.
+	Synonym string
+}
+
+// wireGloss keeps sense raw, so a bad value does not cost the entry.
+type wireGloss struct {
+	Word    string          `json:"word"`
+	Chinese string          `json:"chinese"`
+	Why     string          `json:"why"`
+	Sense   json.RawMessage `json:"sense"`
+	Synonym json.RawMessage `json:"synonym"`
 }
 
 // WordsResult is the parsed multi-word reply; Words is in request order.
 type WordsResult struct {
 	SentenceChinese string
 	Words           []WordGloss
+	// Pairs is the reply's span pairs; empty (never nil) when it has none.
+	Pairs []spanpair.Pair
 }
 
 // NormalizeWord mirrors enx-chrome's normalizeCardText: trim, collapse
@@ -110,8 +177,10 @@ func BuildWordsUserContent(sentence string, words []WordInput) string {
 	fmt.Fprintf(&b, "Sentence: %s\nWords:", sentence)
 	for i, w := range words {
 		fmt.Fprintf(&b, "\n%d. %s", i+1, w.Word)
-		if w.DictionaryChinese != "" {
-			fmt.Fprintf(&b, " | Dictionary definition: %s", w.DictionaryChinese)
+		if len(w.Senses) > 0 {
+			sense.Write(&b, "   ", w.LemmaNote, w.Senses)
+		} else if w.DictionaryDefinition != "" {
+			fmt.Fprintf(&b, " | Dictionary definition: %s", w.DictionaryDefinition)
 		}
 	}
 	return b.String()
@@ -120,6 +189,7 @@ func BuildWordsUserContent(sentence string, words []WordInput) string {
 type wireWordsResult struct {
 	Sentence string            `json:"sentence"`
 	Words    []json.RawMessage `json:"words"`
+	Pairs    json.RawMessage   `json:"pairs"`
 }
 
 // ParseWordsResult turns a provider's raw reply into a WordsResult for the
@@ -137,16 +207,16 @@ func ParseWordsResult(raw string, words []WordInput) (WordsResult, error) {
 
 	var wire wireWordsResult
 	if end <= start || json.Unmarshal([]byte(raw[start:end+1]), &wire) != nil {
-		wire = wireWordsResult{Sentence: recoverWordsSentence(raw[start:])}
+		wire = wireWordsResult{Sentence: spanpair.RecoverSentence(raw[start:])}
 	}
 
 	sentence := strings.TrimSpace(wire.Sentence)
 	if sentence == "" {
 		return WordsResult{}, fmt.Errorf("sentenceword: reply has no sentence translation")
 	}
-	byKey := make(map[string]WordGloss, len(wire.Words))
+	byKey := make(map[string]wireGloss, len(wire.Words))
 	for _, entry := range wire.Words {
-		var gloss WordGloss
+		var gloss wireGloss
 		if err := json.Unmarshal(entry, &gloss); err != nil {
 			continue
 		}
@@ -156,53 +226,74 @@ func ParseWordsResult(raw string, words []WordInput) (WordsResult, error) {
 			continue
 		}
 		if _, exists := byKey[key]; !exists {
-			gloss.Why = strings.TrimSpace(gloss.Why)
 			byKey[key] = gloss
 		}
 	}
-	out := WordsResult{SentenceChinese: sentence, Words: make([]WordGloss, len(words))}
+	out := WordsResult{SentenceChinese: sentence, Words: make([]WordGloss, len(words)), Pairs: spanpair.Decode(wire.Pairs)}
 	for i, w := range words {
-		gloss := byKey[NormalizeWord(w.Word)]
-		gloss.Word = w.Word
-		if strings.TrimSpace(w.DictionaryChinese) == "" {
-			gloss.Why = ""
+		entry := byKey[NormalizeWord(w.Word)]
+		gloss := WordGloss{Word: w.Word, Chinese: strings.TrimSpace(entry.Chinese)}
+		if strings.TrimSpace(w.DictionaryDefinition) != "" || len(w.Senses) > 0 {
+			gloss.Why = strings.TrimSpace(entry.Why)
+		}
+		if gloss.Chinese != "" {
+			gloss.Sense = sense.Pick(entry.Sense, len(w.Senses))
+			gloss.Synonym = en.Synonym(entry.Synonym, w.Word)
 		}
 		out.Words[i] = gloss
 	}
 	return out, nil
 }
 
-// Read complete top-level fields in order, stopping at the first syntax error.
-// Decoding each value as a unit keeps nested sentence fields out of recovery.
-func recoverWordsSentence(raw string) string {
-	dec := json.NewDecoder(strings.NewReader(raw))
-	if _, err := dec.Token(); err != nil {
-		return ""
+// CheckEnglish applies the English-mode Chinese check to a parsed result. A
+// Chinese restatement rejects the whole reply. Chinese in one word's gloss or
+// why blanks both for that word only, so the caller falls back for it.
+func CheckEnglish(res WordsResult, sentence string) (WordsResult, error) {
+	sources := []string{sentence}
+	for _, w := range res.Words {
+		sources = append(sources, w.Word)
 	}
-	for dec.More() {
-		key, err := dec.Token()
-		if err != nil {
-			return ""
-		}
-		var value json.RawMessage
-		if err := dec.Decode(&value); err != nil {
-			return ""
-		}
-		if key == "sentence" {
-			var sentence string
-			if json.Unmarshal(value, &sentence) == nil {
-				return strings.TrimSpace(sentence)
-			}
-		}
+	if en.IsChinese(res.SentenceChinese, sources...) {
+		return WordsResult{}, en.ErrChineseReply
 	}
-	return ""
+	words := make([]WordGloss, len(res.Words))
+	for i, w := range res.Words {
+		if en.IsChinese(w.Chinese, sources...) || en.IsChinese(w.Why, sources...) {
+			w.Chinese, w.Why, w.Sense, w.Synonym = "", "", 0, ""
+		} else if en.IsChinese(w.Synonym, sentence, w.Word) {
+			w.Synonym = ""
+		}
+		words[i] = w
+	}
+	res.Words = words
+	return res, nil
 }
 
 // CallWords is the multi-word combined translation on any provider: one
 // prompt, one chat call. The usage is returned on every path so the caller
 // bills by actual consumption.
 func CallWords(ctx context.Context, chat llm.Chat, sentence string, words []WordInput) (WordsResult, aiusage.Usage, error) {
-	content, u, err := chat(ctx, "translate_sentence_with_word", Temperature, WordsSystemPrompt,
+	return callWords(ctx, chat, WordsSystemPrompt, sentence, words)
+}
+
+// CallEnglishWords is CallWords with the restatement and glosses in plain
+// English.
+func CallEnglishWords(ctx context.Context, chat llm.Chat, sentence string, words []WordInput) (WordsResult, aiusage.Usage, error) {
+	return callWords(ctx, chat, EnglishWordsSystemPrompt, sentence, words)
+}
+
+// CallPairedWords is CallWords with span pairs.
+func CallPairedWords(ctx context.Context, chat llm.Chat, sentence string, words []WordInput) (WordsResult, aiusage.Usage, error) {
+	return callWords(ctx, chat, PairedWordsSystemPrompt, sentence, words)
+}
+
+// CallEnglishPairedWords is CallEnglishWords with span pairs.
+func CallEnglishPairedWords(ctx context.Context, chat llm.Chat, sentence string, words []WordInput) (WordsResult, aiusage.Usage, error) {
+	return callWords(ctx, chat, EnglishPairedWordsSystemPrompt, sentence, words)
+}
+
+func callWords(ctx context.Context, chat llm.Chat, system, sentence string, words []WordInput) (WordsResult, aiusage.Usage, error) {
+	content, u, err := chat(ctx, "translate_sentence_with_word", Temperature, system,
 		BuildWordsUserContent(sentence, words))
 	if err != nil {
 		return WordsResult{}, u, err

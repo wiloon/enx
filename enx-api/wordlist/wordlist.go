@@ -1,7 +1,8 @@
 // Package wordlist reads back a user's word list: every word they have looked
 // up in an article (a user_dicts row), including the ones since marked known.
-// Rows are written by the lookup path (repo.RecordWordLookup) and by marking a
-// word known (PUT /api/me/words/:english/known); this package only reads them or removes them.
+// Rows are written by the review domain, on a lookup and on marking a word
+// known (PUT /api/me/words/:english/known); this package only reads them or
+// removes them.
 package wordlist
 
 import (
@@ -11,8 +12,6 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-
-	"enx-api/utils/sqlitex"
 )
 
 // Status filters the list by the user's familiarity flag.
@@ -103,6 +102,7 @@ type Entry struct {
 	Known           bool
 	FirstLookedUpAt time.Time
 	LastLookedUpAt  time.Time
+	Sense           *Sense // set only by explainInEnglish
 }
 
 // Page is a slice of the list plus the size of the whole filtered list.
@@ -131,16 +131,22 @@ func orderBy(s Sort) string {
 // likeEscaper makes a search term literal inside LIKE ... ESCAPE '\'.
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
+// WordList is the users' word lists in db.
+type WordList struct{ db *gorm.DB }
+
+// NewWordList returns the word lists on db.
+func NewWordList(db *gorm.DB) WordList { return WordList{db: db} }
+
 // List returns one page of userID's word list, most recently looked up first.
 //
 // Definitions are shown for every row the user has, AI-made ones included,
 // as Home's "Recent words" already does: the user only has the row because
 // the definition was shown to them when they looked the word up.
-func List(ctx context.Context, userID string, q Query) (Page, error) {
+func (l WordList) List(ctx context.Context, userID string, q Query) (Page, error) {
 	q = q.normalize()
 
 	filtered := func() *gorm.DB {
-		db := sqlitex.DB.WithContext(ctx).
+		db := l.db.WithContext(ctx).
 			Table("user_dicts AS ud").
 			Joins("JOIN words w ON w.id = ud.word_id").
 			Where("ud.user_id = ? AND w.deleted_at IS NULL", userID)
@@ -194,13 +200,24 @@ func List(ctx context.Context, userID string, q Query) (Page, error) {
 	return Page{Total: total, Entries: entries}, nil
 }
 
-// Remove takes english off userID's word list by deleting its user_dicts row,
-// so the word is back to never looked up: no lookup count, not known, not
-// underlined. Daily stats already reported for it stay as they were.
-func Remove(ctx context.Context, userID, english string) error {
-	return sqlitex.DB.WithContext(ctx).Exec(`
-		DELETE FROM user_dicts
-		WHERE user_id = ?
-		  AND word_id IN (SELECT id FROM words WHERE english = ?)`,
-		userID, english).Error
+// wordTables are the tables holding a user's rows for a word.
+var wordTables = []string{"user_dicts", "review_states", "review_logs"}
+
+// Remove takes english off userID's word list by deleting its user_dicts row
+// and its review state and logs (ADR-097), in one transaction, so the word is
+// back to never looked up: no lookup count, not known, not underlined, nothing
+// to review. Daily stats already reported for it stay as they were.
+func (l WordList) Remove(ctx context.Context, userID, english string) error {
+	return l.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, table := range wordTables {
+			err := tx.Exec("DELETE FROM "+table+`
+				WHERE user_id = ?
+				  AND word_id IN (SELECT id FROM words WHERE english = ?)`,
+				userID, english).Error
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

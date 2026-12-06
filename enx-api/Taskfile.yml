@@ -19,6 +19,11 @@ env:
   # without a .env. An ECDICT_DB_PATH already set in the shell wins.
   ECDICT_DB_PATH:
     sh: echo "${ECDICT_DB_PATH:-$HOME/.local/share/enx/ecdict/stardict.db}"
+  # The newest Wiktionary file by name (ADR-098): wiktionary-<source_date>.db,
+  # or _r2.db to _r9.db for a rebuild of the same dump, which sorts after it in
+  # the C locale. Empty when there is none: English-English is then unavailable.
+  WIKTIONARY_DB_PATH:
+    sh: echo "${WIKTIONARY_DB_PATH:-$(ls "$HOME"/.local/share/enx/wiktionary/wiktionary-????-??-??.db "$HOME"/.local/share/enx/wiktionary/wiktionary-????-??-??_r?.db 2>/dev/null | LC_ALL=C sort | tail -n 1)}"
 
 tasks:
   default:
@@ -69,6 +74,55 @@ tasks:
           -H "Content-Type: application/json" \
           -d '{"email":"{{.USER}}","amount":{{.AMOUNT}},"reason":"{{.REASON}}"}'
         echo
+
+  wiktionary:build:
+    desc: |
+      Build the Wiktionary SQLite file from kaikki.org's Wiktextract data (ADR-098).
+      Run by hand on ser8 or a Mac, never in CI.
+      Usage: task wiktionary:build INPUT=/path/raw-wiktextract-data.jsonl.gz SOURCE_DATE=YYYY-MM-DD OUT=/path/new.db [ECDICT=/path/stardict.db]
+      ECDICT defaults to ECDICT_DB_PATH. Relative paths start at enx-api/; OUT must not exist.
+    requires:
+      vars: [INPUT, SOURCE_DATE, OUT]
+    cmds:
+      - go run ./cmd/wiktionary-build -input="{{.INPUT}}" -source-date="{{.SOURCE_DATE}}" -out="{{.OUT}}" -ecdict="{{.ECDICT | default "$ECDICT_DB_PATH"}}"
+
+  wiktionary:check:
+    desc: |
+      Assert what a built Wiktionary file must hold (ADR-098, #1416).
+      Usage: task wiktionary:check FILE=/path/wiktionary-<date>[_rN].db [PREVIOUS=/path/older.db] [EXPECT_CHANGE=1]
+      Exit 0: all pass; nonzero: an expectation failed or a file was unreadable
+      (`go run` hides the code: run the built cmd/wiktionary-check for it).
+      EXPECT_CHANGE=1 waives only the relative count drop. Relative paths start at enx-api/.
+    requires:
+      vars: [FILE]
+    # The values reach the shell as environment variables, never as source.
+    env:
+      FILE: '{{.FILE}}'
+      PREVIOUS: '{{.PREVIOUS}}'
+      EXPECT_CHANGE: '{{if eq .EXPECT_CHANGE "1"}}1{{end}}'
+    cmds:
+      - |
+        set -- -file "$FILE"
+        if [ -n "$PREVIOUS" ]; then set -- "$@" -previous "$PREVIOUS"; fi
+        if [ -n "$EXPECT_CHANGE" ]; then set -- "$@" -expect-change; fi
+        go run ./cmd/wiktionary-check "$@"
+
+  wiktionary:spotcheck:
+    desc: |
+      Print definitions for the owner's quality review of a built Wiktionary file (ADR-098, #1416).
+      Usage: task wiktionary:spotcheck FILE=/path/wiktionary-<date>[_rN].db [WORDS="run,kick the bucket,Tokyo"]
+      WORDS is comma-separated; it defaults to the runbook list. Relative paths start at enx-api/.
+    requires:
+      vars: [FILE]
+    # The values reach the shell as environment variables, never as source.
+    env:
+      FILE: '{{.FILE}}'
+      WORDS: '{{.WORDS}}'
+    cmds:
+      - |
+        set -- -file "$FILE"
+        if [ -n "$WORDS" ]; then set -- "$@" -words "$WORDS"; fi
+        go run ./cmd/wiktionary-spotcheck "$@"
 
   deps:
     desc: Download Go module dependencies
@@ -138,6 +192,10 @@ tasks:
           go install github.com/air-verse/air@latest
         fi
 
+        # AI provider from rbw unless one is set (see the script).
+        enx_api_dotenv=.env
+        . ../scripts/dev-ai-provider.sh
+
         MODE="{{.MODE}}"
         if [ "$MODE" = "bg" ]; then
           echo "🚀 Starting {{.APP_NAME}} in development mode (background)..."
@@ -182,7 +240,7 @@ tasks:
     desc: Run tests with coverage
     cmds:
       - echo "Running tests with coverage..."
-      - go test -cover -coverprofile=coverage.out ./...
+      - go test -tags=integration -cover -coverprofile=coverage.out ./...
       - go tool cover -html=coverage.out -o coverage.html
       - echo "Coverage report generated coverage.html"
 

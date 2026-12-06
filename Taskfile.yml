@@ -253,8 +253,14 @@ tasks:
         echo "Reload the extension in chrome://extensions after a rebuild; close Chromium to stop."
         node dev-chrome.mjs --target {{.TARGET}} "$url"
 
+  release:check:
+    desc: 'Release preflight (ADR-110): list open needs-verify issues; exits non-zero when any are open or the lookup fails. Run before tagging v*'
+    dir: enx-chrome
+    cmds:
+      - fnm exec --using=.node-version -- node scripts/release-check.mjs
+
   chrome:release:
-    desc: 'Release the extension to production: tag origin/main as chrome-v<version> and push; GitHub Actions attaches the store zip to a GitHub Release (task chrome:release -- 0.1.2)'
+    desc: 'Release the extension to production: tag origin/main as chrome-v<version> and push; GitHub Actions attaches the store zip to a GitHub Release. Open needs-verify issues block it unless FORCE=true (task chrome:release -- 0.1.2)'
     dir: enx-chrome
     cmds:
       - task release -- {{.CLI_ARGS}}
@@ -298,7 +304,7 @@ tasks:
       - scripts/pr-worktree.sh '{{.PR}}'
 
   pr:run:
-    desc: "chrome:run:<TARGET> in PR's worktree (created by pr:worktree when needed). PR=718 [TARGET=dev|homelab|homelab-test|prod, default dev] [URL=/app or https://…] [WATCH=true]"
+    desc: "chrome:run:<TARGET> in PR's worktree (created by pr:worktree when needed). PR=718 [TARGET=dev|homelab|homelab-test|prod, default dev] [URL=/app or https://…] [WATCH=true] [RESET=true: start dev from an empty database again]"
     aliases: [pr:verify]
     requires:
       vars: [PR]
@@ -310,6 +316,23 @@ tasks:
     cmds:
       - |
         wt="$(scripts/pr-worktree.sh '{{.PR}}')"
+        if [ '{{.TARGET}}' = dev ]; then
+          # Each PR worktree gets its own database, so signing in creates a
+          # new local user with the sign-up trial (ADR-048) instead of using
+          # the shared dev database's old accounts that have no credits. It
+          # lives in the worktree's git admin dir: never tracked, and removed
+          # with the worktree. Reruns keep it; RESET=true starts it again.
+          db_dir="$(git -C "$wt" rev-parse --absolute-git-dir)/pr-verify"
+          if [ '{{.RESET}}' = true ]; then rm -rf "$db_dir"; fi
+          mkdir -p "$db_dir"
+          export DB_PATH="$db_dir/enx.db"
+          # The trial needs an email HMAC key (ADR-062); any fixed value
+          # does for a throwaway database.
+          export ACCOUNT_EMAIL_HMAC_KEY="${ACCOUNT_EMAIL_HMAC_KEY:-local-pr-verify}"
+          echo "🗄️  Database: $DB_PATH"
+          enx_api_dotenv="$wt/enx-api/.env"
+          . scripts/dev-ai-provider.sh
+        fi
         task -d "$wt" 'chrome:run:{{.TARGET}}' URL='{{.URL}}' WATCH='{{.WATCH}}'
 
   deps:ui:
@@ -533,10 +556,8 @@ tasks:
 
   test:coverage:api:
     desc: Run enx-api tests with coverage
-    dir: enx-api
     cmds:
-      - go test -cover -coverprofile=coverage.out ./...
-      - go tool cover -html=coverage.out -o coverage.html
+      - task --dir enx-api test-coverage
 
   test:coverage:chrome:
     desc: Run enx-chrome tests with coverage
@@ -602,16 +623,17 @@ tasks:
   # (`fnm install` there) and Corepack enabled for that Node (`corepack enable`)
   # so pnpm resolves to the packageManager version in package.json.
   #
-  # `task ci` runs all five; `task ci:changed` runs only those a branch needs.
+  # `task ci` runs all six; `task ci:changed` runs only those a branch needs.
 
   ci:
-    desc: Run every CI code check locally (ci:scripts, ci:api, ci:ui, ci:chrome, ci:copied-files), stopping on the first failure
+    desc: Run every CI code check locally (ci:scripts, ci:api, ci:ui, ci:chrome, ci:copied-files, ci:duplicates), stopping on the first failure
     cmds:
       - task: ci:scripts
       - task: ci:api
       - task: ci:ui
       - task: ci:chrome
       - task: ci:copied-files
+      - task: ci:duplicates
 
   ci:changed:
     desc: "Run only the ci:* tasks whose workflow path filter matches the COMMITTED changes in BASE...HEAD (usage - task ci:changed [BASE=origin/main] [DRY_RUN=1 to only print the selection]). Uncommitted and untracked files are ignored; run `git fetch origin main` first, this task does not fetch"
@@ -628,6 +650,7 @@ tasks:
     # be added to the other.
     cmds:
       - bash .github/scripts/__tests__/ci-changed.test.sh
+      - bash .github/scripts/__tests__/check-duplicates.test.sh
 
   ci:api:
     desc: "Mirror .github/workflows/enx-api-ci.yml (vet, vet with integration tag, test with integration tag, golangci-lint with default then integration tags)"
@@ -691,6 +714,16 @@ tasks:
     # must be added to the other.
     cmds:
       - .github/scripts/check-copied-files.sh
+
+  ci:duplicates:
+    desc: "Mirror .github/workflows/duplicates.yml (no new duplicated code against BASE; usage - task ci:duplicates [BASE=origin/main])"
+    # Mirrors .github/workflows/duplicates.yml. A check added to one side must
+    # be added to the other. ci-changed.sh exports CI_BASE so this checks the
+    # same BASE that ci:changed was given.
+    env:
+      CI_BASE: '{{.BASE | default (env "CI_BASE") | default "origin/main"}}'
+    cmds:
+      - bash .github/scripts/check-duplicates.sh "$CI_BASE"
 
   # ===========================================
   # Database

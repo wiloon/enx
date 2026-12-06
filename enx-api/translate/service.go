@@ -3,12 +3,11 @@ package translate
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 
 	"enx-api/dictionary"
 	dictionaryhttp "enx-api/dictionary/httpapi"
-	entadapters "enx-api/entitlement/adapters"
-	"enx-api/enx"
 	"enx-api/metrics"
 	"enx-api/middleware"
 	"enx-api/platform/httpjson"
@@ -17,17 +16,17 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// ReviewLog reads a user's review state for a word: repo.ReviewLog in
+// WordCounts reads a user's review state for a word: repo.WordCounts in
 // production. It is read-only on purpose: the lookup endpoints never change
 // the query count, POST /api/me/word-lookups does (ADR-059 Decision 3).
-type ReviewLog interface {
-	ReviewState(userID, wordID string) (queryCount int, known bool, err error)
+type WordCounts interface {
+	CountAndKnown(userID, wordID string) (queryCount int, known bool, err error)
 }
 
 // AIDefiner defines a word the dictionaries lack: dictionary.Service in
-// production (ADR-045).
+// production (ADR-045 / ADR-098).
 type AIDefiner interface {
-	DefineWithAI(ctx context.Context, english, userID string) (dictionary.Result, error)
+	DefineWithAI(ctx context.Context, english, userID string, lang dictionary.Language) (dictionary.Result, error)
 }
 
 // AIPolicy says what the AI fallback offers a user: adapters.AIPolicy in
@@ -41,13 +40,11 @@ type Handler struct {
 	tiers   dictionary.QuotaTierSource
 	dict    dictionary.Resolver
 	meter   dictionary.Meter
-	reviews ReviewLog
+	reviews WordCounts
 	ai      AIDefiner
 	policy  AIPolicy
-}
 
-func NewHandler(dict dictionary.Resolver, meter dictionary.Meter, reviews ReviewLog) *Handler {
-	return NewHandlerWithQuotaTiers(dict, meter, reviews, entadapters.Billing{})
+	languages dictionary.ExplanationLanguages // nil: everyone is zh-Hans
 }
 
 func (h *Handler) WithQuotaTiers(tiers dictionary.QuotaTierSource) *Handler {
@@ -55,7 +52,7 @@ func (h *Handler) WithQuotaTiers(tiers dictionary.QuotaTierSource) *Handler {
 	return h
 }
 
-func NewHandlerWithQuotaTiers(dict dictionary.Resolver, meter dictionary.Meter, reviews ReviewLog, tiers dictionary.QuotaTierSource) *Handler {
+func NewHandlerWithQuotaTiers(dict dictionary.Resolver, meter dictionary.Meter, reviews WordCounts, tiers dictionary.QuotaTierSource) *Handler {
 	return &Handler{dict: dict, meter: meter, reviews: reviews, tiers: tiers}
 }
 
@@ -65,6 +62,27 @@ func NewHandlerWithQuotaTiers(dict dictionary.Resolver, meter dictionary.Meter, 
 func (h *Handler) WithAI(ai AIDefiner, policy AIPolicy) *Handler {
 	h.ai, h.policy = ai, policy
 	return h
+}
+
+// WithExplanationLanguages makes the endpoints, whose responses carry Chinese
+// only, refuse users who want another explanation language (ADR-098).
+func (h *Handler) WithExplanationLanguages(languages dictionary.ExplanationLanguages) *Handler {
+	h.languages = languages
+	return h
+}
+
+// wantsChinese reports whether userID may be answered in Chinese. A failed
+// read is a no.
+func (h *Handler) wantsChinese(c *gin.Context, userID string) bool {
+	if h.languages == nil {
+		return true
+	}
+	lang, err := h.languages.ExplanationLanguage(c.Request.Context(), userID)
+	if err != nil {
+		logger.Warnf("explanation language read failed for user %s, refusing the lookup: %v", userID, err)
+		return false
+	}
+	return lang == dictionary.LanguageZhHans
 }
 
 // Translate handles GET /api/translate?word=
@@ -86,12 +104,18 @@ func (h *Handler) translateWord(c *gin.Context, raw string) {
 
 	logger.Debugf("translate word: %s, user_id: %s", raw, userId)
 
+	// Before the quota: a refused lookup costs nothing.
+	if !h.wantsChinese(c, userId) {
+		httpjson.Fail(c, http.StatusServiceUnavailable, "Please update Catglish to the latest version to look up words.")
+		return
+	}
+
 	if isSentence(raw) {
 		respondSentenceUnavailable(c, raw)
 		return
 	}
 
-	word := enx.Word{}
+	word := dictionary.Word{}
 	word.SetEnglish(raw)
 
 	// ADR-079 Decision 7: one word, one charge, before it is resolved; no
@@ -103,7 +127,7 @@ func (h *Handler) translateWord(c *gin.Context, raw string) {
 		logger.Warnf("lookup quota charge failed for user %s, allowing lookup: %v", userId, err)
 	}
 
-	res, err := h.dict.Resolve(c.Request.Context(), word.English, userId)
+	res, err := h.dict.Resolve(c.Request.Context(), word.English, userId, dictionary.LanguageZhHans)
 	switch {
 	case errors.Is(err, dictionary.ErrEcdictUnavailable):
 		dictionaryhttp.RespondUnavailable(c)
@@ -132,7 +156,7 @@ func (h *Handler) translateWord(c *gin.Context, raw string) {
 	// so it never adds to the query count (ADR-059 Decision 3). A miss has
 	// no persisted word and so no state.
 	if word.Id != "" {
-		qc, known, err := h.reviews.ReviewState(userId, word.Id)
+		qc, known, err := h.reviews.CountAndKnown(userId, word.Id)
 		if err != nil {
 			// The definition is still worth answering with; the counts
 			// stay at zero for this response.
@@ -147,7 +171,7 @@ func (h *Handler) translateWord(c *gin.Context, raw string) {
 	// offers this user, so it can run it, offer it, or point at billing.
 	if res.Source == dictionary.SourceMiss && h.policy != nil {
 		canUse, auto := h.policy.Fallback(c.Request.Context(), userId)
-		word.AIFallback = &enx.AIFallback{CanUse: canUse, Auto: auto}
+		word.AIFallback = &dictionary.AIFallbackOffer{CanUse: canUse, Auto: auto}
 	}
 
 	logger.Debugf("translate result: %+v", word)

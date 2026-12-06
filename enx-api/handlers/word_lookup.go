@@ -7,7 +7,6 @@ import (
 
 	"enx-api/dictionary"
 	dictionaryhttp "enx-api/dictionary/httpapi"
-	entadapters "enx-api/entitlement/adapters"
 	"enx-api/middleware"
 	"enx-api/platform/httpjson"
 	"enx-api/utils/logger"
@@ -19,30 +18,34 @@ import (
 // which no longer means anything (ADR-079 Decision 7) and is ignored.
 type wordLookupRequest struct {
 	WordID string `json:"wordId"`
+	// Source is where the lookup came from (ADR-097 Decision 4). It is any
+	// type so that a value the client gets wrong never fails the lookup.
+	Source any `json:"source"`
 }
 
 // WordLookupRecorder is the slice of dictionary.WordLookups the handler uses.
 type WordLookupRecorder interface {
-	Record(ctx context.Context, userID, wordID string) (queryCount int, known bool, err error)
+	Record(ctx context.Context, userID, wordID, source string) (queryCount int, known bool, err error)
 }
 
 // WordLookupHandler serves POST /api/me/word-lookups.
 type WordLookupHandler struct {
 	lookups WordLookupRecorder
 	tiers   dictionary.QuotaTierSource
-}
 
-func NewWordLookupHandler(lookups WordLookupRecorder) *WordLookupHandler {
-	return NewWordLookupHandlerWithQuotaTiers(lookups, entadapters.Billing{})
-}
-
-func (h *WordLookupHandler) WithQuotaTiers(tiers dictionary.QuotaTierSource) *WordLookupHandler {
-	h.tiers = tiers
-	return h
+	languages dictionary.ExplanationLanguages // nil: the response names none
 }
 
 func NewWordLookupHandlerWithQuotaTiers(lookups WordLookupRecorder, tiers dictionary.QuotaTierSource) *WordLookupHandler {
 	return &WordLookupHandler{lookups: lookups, tiers: tiers}
+}
+
+// WithExplanationLanguages adds the user's explanation language to the
+// response: a client answering from its cache sends no definitions request,
+// so this is how it learns of a change (ADR-098 Decision 8).
+func (h *WordLookupHandler) WithExplanationLanguages(languages dictionary.ExplanationLanguages) *WordLookupHandler {
+	h.languages = languages
+	return h
 }
 
 // Record handles POST /api/me/word-lookups: the caller looked up the word
@@ -67,7 +70,8 @@ func (h *WordLookupHandler) Record(c *gin.Context) {
 		return
 	}
 
-	qc, known, err := h.lookups.Record(c.Request.Context(), userId, req.WordID)
+	source, _ := req.Source.(string)
+	qc, known, err := h.lookups.Record(c.Request.Context(), userId, req.WordID, source)
 	switch {
 	case errors.Is(err, dictionary.ErrWordNotFound):
 		httpjson.Fail(c, http.StatusNotFound, "Word not found")
@@ -80,5 +84,14 @@ func (h *WordLookupHandler) Record(c *gin.Context) {
 		httpjson.Fail(c, http.StatusInternalServerError, "Failed to record the lookup")
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"queryCount": qc, "known": known})
+	body := gin.H{"queryCount": qc, "known": known}
+	if h.languages != nil {
+		// The lookup is recorded whether or not the language can be read.
+		if lang, err := h.languages.ExplanationLanguage(c.Request.Context(), userId); err != nil {
+			logger.Warnf("RecordWordLookup: explanation language read failed for %s: %v", userId, err)
+		} else {
+			body["explanationLanguage"] = lang
+		}
+	}
+	c.JSON(http.StatusOK, body)
 }

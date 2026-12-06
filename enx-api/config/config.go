@@ -34,6 +34,7 @@ type Config struct {
 	Log               Log               `mapstructure:"log"`
 	Metrics           Metrics           `mapstructure:"metrics"`
 	Ecdict            Ecdict            `mapstructure:"ecdict"`
+	Wiktionary        Wiktionary        `mapstructure:"wiktionary"`
 	Resend            Resend            `mapstructure:"resend"`
 	App               App               `mapstructure:"app"`
 	Clerk             Clerk             `mapstructure:"clerk"`
@@ -47,9 +48,11 @@ type Config struct {
 	Credits   Credits   `mapstructure:"credits"`
 	RateLimit RateLimit `mapstructure:"rate-limit"`
 	Feedback  Feedback  `mapstructure:"feedback"`
-	Stats     Stats     `mapstructure:"stats"`
-	User      User      `mapstructure:"user"`
-	Ops       Ops       `mapstructure:"ops"`
+	// AnonymousLookup is click-to-lookup without an account (ADR-095).
+	AnonymousLookup AnonymousLookup `mapstructure:"anonymous-lookup"`
+	Stats           Stats           `mapstructure:"stats"`
+	User            User            `mapstructure:"user"`
+	Ops             Ops             `mapstructure:"ops"`
 
 	// File is the config file that was read, "" when none was.
 	File string `mapstructure:"-"`
@@ -91,6 +94,12 @@ type Log struct {
 
 type Metrics struct {
 	Addr string `mapstructure:"addr"`
+}
+
+// Wiktionary is the read-only Wiktionary file English-English lookups read
+// (ADR-098). An empty DBPath leaves English-English unavailable.
+type Wiktionary struct {
+	DBPath string `mapstructure:"db_path"`
 }
 
 type Ecdict struct {
@@ -501,6 +510,18 @@ type Feedback struct {
 	DailyLimit int `mapstructure:"daily-limit"`
 }
 
+// AnonymousLookup configures POST /api/anonymous/dictionary/entry (ADR-095
+// Decisions 5-6). Enabled false answers every request 403. The two limits
+// are served lookups per UTC day and must be positive. ClientIPHeader names
+// the request header carrying the client IP (production: CF-Connecting-IP);
+// empty means the connection's remote address.
+type AnonymousLookup struct {
+	Enabled          bool   `mapstructure:"enabled"`
+	DeviceDailyLimit int64  `mapstructure:"device-daily-limit"`
+	IPDailyLimit     int64  `mapstructure:"ip-daily-limit"`
+	ClientIPHeader   string `mapstructure:"client-ip-header"`
+}
+
 type Credits struct {
 	Trial    Trial    `mapstructure:"trial"`
 	Referral Referral `mapstructure:"referral"`
@@ -863,6 +884,8 @@ func (c *Config) Validate() error {
 		positive("rate-limit.burst", rl.Burst > 0)
 	}
 	positive("feedback.daily-limit", c.Feedback.DailyLimit > 0)
+	positive("anonymous-lookup.device-daily-limit", c.AnonymousLookup.DeviceDailyLimit > 0)
+	positive("anonymous-lookup.ip-daily-limit", c.AnonymousLookup.IPDailyLimit > 0)
 
 	errs = append(errs, c.Clerk.validate()...)
 	errs = append(errs, c.EffectiveOIDC().validate()...)
@@ -899,6 +922,8 @@ func defaults() map[string]any {
 	// expiry date, and a deploy that forgets to disable it should cost
 	// nothing.
 	set("ecdict.sampling", false)
+
+	set("wiktionary.db_path", "")
 
 	set("resend.api-key", "")
 	set("resend.from", "Catglish <no-reply@catglish.com>")
@@ -957,7 +982,7 @@ func defaults() map[string]any {
 	// Sign-up trial (ADR-048): amount 0 switches trials off; the two call
 	// ceilings apply only to trial-only users, 0 = no ceiling.
 	set("credits.trial.amount", 100)
-	set("credits.trial.ttl-days", 7)
+	set("credits.trial.ttl-days", 30)
 	set("credits.trial.calls-per-minute", 5)
 	set("credits.trial.calls-per-day", 30)
 	// Popup / billing low-balance notice (ADR-052 Decision 2a). 0 turns
@@ -967,7 +992,7 @@ func defaults() map[string]any {
 	// Referral credits (ADR-051 Decision 7): estimated values, to be
 	// calibrated after internal testing. 0 switches each grant off.
 	set("credits.referral.invitee-bonus", 100)
-	set("credits.referral.invitee-ttl-days", 14)
+	set("credits.referral.invitee-ttl-days", 30)
 	set("credits.referral.referrer-reward-subscription", 300)
 	set("credits.referral.referrer-reward-topup-percent", 20)
 	set("credits.referral.reward-delay-days", 14)
@@ -981,6 +1006,13 @@ func defaults() map[string]any {
 	// New user feedback records per user per UTC day, all kinds together
 	// (ADR-076 Decision 5): a guard against flooding, never hit in normal use.
 	set("feedback.daily-limit", 50)
+
+	// Anonymous lookup (ADR-095 Decision 5): on, with the starting daily
+	// limits per device and per IP, to be tuned from real use.
+	set("anonymous-lookup.enabled", true)
+	set("anonymous-lookup.device-daily-limit", 100)
+	set("anonymous-lookup.ip-daily-limit", 1000)
+	set("anonymous-lookup.client-ip-header", "")
 
 	// Reading statistics ingest guards (ADR-028 Decision 9). The word cap
 	// bounds a single session report; the TTL is how long a deduplication
@@ -1028,6 +1060,8 @@ var envBindings = map[string]string{
 	"metrics.addr":    "METRICS_ADDR",
 	"ecdict.db_path":  "ECDICT_DB_PATH",
 	"ecdict.sampling": "ECDICT_SAMPLING",
+
+	"wiktionary.db_path": "WIKTIONARY_DB_PATH",
 
 	"resend.api-key":        "RESEND_API_KEY",
 	"resend.from":           "RESEND_FROM",
@@ -1153,6 +1187,11 @@ var envBindings = map[string]string{
 	"rate-limit.burst":               "RATE_LIMIT_BURST",
 
 	"feedback.daily-limit": "FEEDBACK_DAILY_LIMIT",
+
+	"anonymous-lookup.enabled":            "ANONYMOUS_LOOKUP_ENABLED",
+	"anonymous-lookup.device-daily-limit": "ANONYMOUS_LOOKUP_DEVICE_DAILY_LIMIT",
+	"anonymous-lookup.ip-daily-limit":     "ANONYMOUS_LOOKUP_IP_DAILY_LIMIT",
+	"anonymous-lookup.client-ip-header":   "ANONYMOUS_LOOKUP_CLIENT_IP_HEADER",
 
 	"stats.ingest.max-words-per-report":  "STATS_INGEST_MAX_WORDS_PER_REPORT",
 	"stats.ingest.log-ttl-days":          "STATS_INGEST_LOG_TTL_DAYS",

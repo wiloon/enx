@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"enx-api/dictionary"
 	"enx-api/utils/sqlitex"
 )
 
@@ -17,15 +18,20 @@ func init() {
 	gin.SetMode(gin.TestMode)
 }
 
-// get runs ListHandler behind a stand-in for middleware.ClerkAuth, which is
+// get runs the list handler, in Chinese, behind a stand-in for middleware.ClerkAuth, which is
 // what puts user_id on the context in production.
 func get(t *testing.T, userID, query string) *httptest.ResponseRecorder {
+	t.Helper()
+	return serveList(t, NewHandler(wordList, speaks{lang: dictionary.LanguageZhHans}, nil), userID, query)
+}
+
+func serveList(t *testing.T, h *Handler, userID, query string) *httptest.ResponseRecorder {
 	t.Helper()
 	router := gin.New()
 	router.GET("/api/me/words", func(c *gin.Context) {
 		c.Set("user_id", userID)
 		c.Next()
-	}, ListHandler)
+	}, h.List)
 
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/me/words"+query, nil))
@@ -75,7 +81,7 @@ func TestListHandlerEncodesAnEmptyListAsAnArray(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d, want 200", w.Code)
 	}
-	if body := w.Body.String(); body != `{"success":true,"total":0,"words":[]}` {
+	if body := w.Body.String(); body != `{"explanationLanguage":"zh-Hans","success":true,"total":0,"words":[]}` {
 		t.Fatalf("body = %s, want an empty words array", body)
 	}
 }
@@ -107,14 +113,14 @@ func TestListHandlerRejectsBadParameters(t *testing.T) {
 	}
 }
 
-// remove runs RemoveHandler the way get runs ListHandler.
+// remove runs the remove handler the way get runs the list one.
 func remove(t *testing.T, userID, english string) *httptest.ResponseRecorder {
 	t.Helper()
 	router := gin.New()
 	router.DELETE("/api/me/words/:english", func(c *gin.Context) {
 		c.Set("user_id", userID)
 		c.Next()
-	}, RemoveHandler)
+	}, NewHandler(wordList, nil, nil).Remove)
 
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/me/words/"+url.PathEscape(english), nil))
@@ -150,10 +156,10 @@ func TestRemoveHandlerLeavesOtherUsersAlone(t *testing.T) {
 	me, other := "u-"+t.Name(), "u-other-"+t.Name()
 	insert(t, me, seed{english: "wlr-shared", count: 2, createdAt: day, updatedAt: day})
 	var word sqlitex.Word
-	if err := sqlitex.DB.Where("english = ?", "wlr-shared").First(&word).Error; err != nil {
+	if err := testDB.Where("english = ?", "wlr-shared").First(&word).Error; err != nil {
 		t.Fatalf("find word: %v", err)
 	}
-	if err := sqlitex.DB.Create(&sqlitex.UserDict{
+	if err := testDB.Create(&sqlitex.UserDict{
 		UserId: other, WordId: word.Id, QueryCount: 5,
 		CreatedAt: day.UnixMilli(), UpdatedAt: day.UnixMilli(),
 	}).Error; err != nil {

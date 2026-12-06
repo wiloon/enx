@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"testing"
+
+	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 // Settle is the "post-hoc, pay for actual usage" primitive for token-metered
@@ -12,32 +14,36 @@ import (
 // top-up pool negative.
 
 func TestSettleDrawsFromSubscriptionPoolFirst(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 10, 5)
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 10, 5)
 
-	if err := Settle(ctx, userID, "rephrase_to_english", 3); err != nil {
+	if err := ledger.Settle(ctx, userID, "rephrase_to_english", 3); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 
-	acc := loadAccount(t, userID)
+	acc := loadAccount(t, db, userID)
 	if acc.SubscriptionBalance != 7 || acc.TopupBalance != 5 {
 		t.Fatalf("got subscription=%d topup=%d, want subscription=7 topup=5", acc.SubscriptionBalance, acc.TopupBalance)
 	}
 }
 
 func TestSettleRejectsNegativeCost(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 5, 5)
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 5, 5)
 
-	if err := Settle(ctx, userID, "rephrase_to_english", -1); err == nil {
+	if err := ledger.Settle(ctx, userID, "rephrase_to_english", -1); err == nil {
 		t.Fatal("expected an error for a negative cost")
 	}
 
-	acc := loadAccount(t, userID)
+	acc := loadAccount(t, db, userID)
 	if acc.SubscriptionBalance != 5 || acc.TopupBalance != 5 {
 		t.Fatalf("got subscription=%d topup=%d, want balances untouched 5/5", acc.SubscriptionBalance, acc.TopupBalance)
 	}
@@ -46,16 +52,18 @@ func TestSettleRejectsNegativeCost(t *testing.T) {
 // A zero cost is a no-op: ceil() in the cost formula floors at 1, but Settle
 // shouldn't blow up if a caller ever passes 0.
 func TestSettleZeroCostIsNoOp(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 5, 5)
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 5, 5)
 
-	if err := Settle(ctx, userID, "rephrase_to_english", 0); err != nil {
+	if err := ledger.Settle(ctx, userID, "rephrase_to_english", 0); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 
-	acc := loadAccount(t, userID)
+	acc := loadAccount(t, db, userID)
 	if acc.SubscriptionBalance != 5 || acc.TopupBalance != 5 {
 		t.Fatalf("got subscription=%d topup=%d, want balances untouched 5/5", acc.SubscriptionBalance, acc.TopupBalance)
 	}
@@ -65,16 +73,18 @@ func TestSettleZeroCostIsNoOp(t *testing.T) {
 // pool negative rather than failing. The next request's Balance pre-check is
 // what stops the user.
 func TestSettleDrivesTopupPoolNegativeWhenOverBudget(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 1, 1)
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 1, 1)
 
-	if err := Settle(ctx, userID, "rephrase_to_english", 5); err != nil {
+	if err := ledger.Settle(ctx, userID, "rephrase_to_english", 5); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 
-	acc := loadAccount(t, userID)
+	acc := loadAccount(t, db, userID)
 	if acc.SubscriptionBalance != 0 || acc.TopupBalance != -3 {
 		t.Fatalf("got subscription=%d topup=%d, want subscription=0 topup=-3", acc.SubscriptionBalance, acc.TopupBalance)
 	}
@@ -84,16 +94,18 @@ func TestSettleDrivesTopupPoolNegativeWhenOverBudget(t *testing.T) {
 // cost), Settle drains the subscription pool to zero and takes the rest from
 // top-up.
 func TestSettleSpillsRemainderToTopupPool(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 2, 5)
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 2, 5)
 
-	if err := Settle(ctx, userID, "rephrase_to_english", 3); err != nil {
+	if err := ledger.Settle(ctx, userID, "rephrase_to_english", 3); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 
-	acc := loadAccount(t, userID)
+	acc := loadAccount(t, db, userID)
 	if acc.SubscriptionBalance != 0 || acc.TopupBalance != 4 {
 		t.Fatalf("got subscription=%d topup=%d, want subscription=0 topup=4", acc.SubscriptionBalance, acc.TopupBalance)
 	}
@@ -103,10 +115,12 @@ func TestSettleSpillsRemainderToTopupPool(t *testing.T) {
 // deducted has to equal the sum of every call's cost, even as the balance
 // goes negative. Mirrors TestConsumeConcurrencyNoOverspend.
 func TestSettleConcurrentNoLostWrites(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 10, 100)
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 10, 100)
 
 	const (
 		goroutines = 50
@@ -119,7 +133,7 @@ func TestSettleConcurrentNoLostWrites(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := Settle(ctx, userID, "rephrase_to_english", costEach); err != nil {
+			if err := ledger.Settle(ctx, userID, "rephrase_to_english", costEach); err != nil {
 				errs <- err
 			}
 		}()
@@ -131,7 +145,7 @@ func TestSettleConcurrentNoLostWrites(t *testing.T) {
 	}
 
 	// The total deducted must be exact: no update may be lost.
-	got, err := Balance(ctx, userID)
+	got, err := ledger.Balance(ctx, userID)
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -147,10 +161,12 @@ func TestSettleConcurrentNoLostWrites(t *testing.T) {
 // Settle is what guarantees this; the earlier read-then-write version did
 // not.
 func TestSettleConcurrentKeepsSubscriptionNonNegative(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 5, 100)
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 5, 100)
 
 	const (
 		goroutines = 20
@@ -162,14 +178,14 @@ func TestSettleConcurrentKeepsSubscriptionNonNegative(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := Settle(ctx, userID, "rephrase_to_english", costEach); err != nil {
+			if err := ledger.Settle(ctx, userID, "rephrase_to_english", costEach); err != nil {
 				t.Errorf("Settle: %v", err)
 			}
 		}()
 	}
 	wg.Wait()
 
-	acc := loadAccount(t, userID)
+	acc := loadAccount(t, db, userID)
 	if acc.SubscriptionBalance != 0 {
 		t.Fatalf("subscription_balance = %d, want 0 (never negative)", acc.SubscriptionBalance)
 	}

@@ -1,4 +1,5 @@
 import {
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   useCallback,
   useEffect,
@@ -20,6 +21,8 @@ import { formatPhonetic } from '@/lib/phonetic'
 import { playPronunciation } from '@/lib/pronunciation'
 import { cardHasSpeaker } from '@/lib/speaker'
 import { snapToWordBounds } from '@/lib/wordSegment'
+import { panelLookupAt, type PanelLookupOptions } from '@/lib/panelWordLookup'
+import { asExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import {
   HIGHLIGHT_NAME_PREFIX,
   reviewBucketHighlightCss,
@@ -28,6 +31,14 @@ import {
   type CharSpan,
   type SentenceHighlightSpans,
 } from '@/lib/wordHighlight'
+import {
+  asSpanPairs,
+  pairAtPoint,
+  resolveSpanPairs,
+  samePair,
+  type ResolvedSpanPair,
+  type SpanSide,
+} from '@/lib/spanPairs'
 import { sendMessageToBackground } from '@/services/api'
 import {
   PanelHistorySession,
@@ -76,15 +87,29 @@ import {
 import {
   PANEL_REQUEST_TIMEOUT_MS,
   earliestLoadingStartedAt,
+  cardDefinition,
+  cardId,
   panelCardKey,
   patchCard,
+  patchContext,
   patchSentence,
   supersedeSessionRows,
   wordCardKey,
+  writeDefinition,
   type PanelEntry,
   type SentenceEntry,
   type WordCardData,
 } from '@/lib/panelHistory'
+import { assumedLanguage } from '@/lib/assumedLanguageQuery'
+import { dictionaryDefinition } from '@/lib/dictionaryDefinition'
+import {
+  cardSenses,
+  foldSenses,
+  requestSenses,
+  sameSenses,
+  type CardSense,
+  type RequestSenses,
+} from '@/lib/cardSenses'
 import {
   BackgroundResponse,
   ContentMessage,
@@ -128,39 +153,85 @@ function UpgradeLink({ className }: { className?: string }) {
 // The anchor wash is brand, not the page's yellow sentence wash: each colour
 // has one job (ADR-054).
 const ANCHOR_HIGHLIGHT_NAME = 'enx-sp-anchor'
+// The counterpart of the hovered side of a span pair (ADR-103 Decision 5).
+const PAIR_HIGHLIGHT_NAME = 'enx-sp-pair'
 
 const sidePanelHighlightStyles = document.createElement('style')
 sidePanelHighlightStyles.setAttribute('data-enx-highlight-styles', 'true')
 sidePanelHighlightStyles.textContent =
   reviewBucketHighlightCss() +
   `\n::highlight(${ANCHOR_HIGHLIGHT_NAME}) {` +
-  ` background-color: color-mix(in oklab, var(--color-brand) 25%, transparent); }`
+  ` background-color: color-mix(in oklab, var(--color-brand) 25%, transparent); }` +
+  `\n::highlight(${PAIR_HIGHLIGHT_NAME}) {` +
+  ` background-color: var(--color-span-pair); }`
 if (!document.head.querySelector('style[data-enx-highlight-styles]')) {
   document.head.appendChild(sidePanelHighlightStyles)
 }
 
-// Replaces every sentence-original highlight in the panel with Ranges built
-// from `sentences` (each one's text node plus the spans to mark in it).
+// A span pair of a sentence card, and the side the pointer is on.
+type HoveredPair = {
+  sentenceId: string
+  side: SpanSide
+  pair: ResolvedSpanPair
+}
+
+// The pointer moved over one side of a sentence card, or left it (null).
+type PairPointer = (
+  sentenceId: string,
+  side: SpanSide,
+  at: { x: number; y: number } | null
+) => void
+
+const pairPointerProps = (
+  onPairPointer: PairPointer,
+  sentenceId: string,
+  side: SpanSide
+) => ({
+  onPointerMove: (e: { clientX: number; clientY: number }) =>
+    onPairPointer(sentenceId, side, { x: e.clientX, y: e.clientY }),
+  onPointerLeave: () => onPairPointer(sentenceId, side, null),
+})
+
+// The one text node of the sentence card paragraph showing `side` of a pair.
+const cardText = (
+  list: HTMLElement | null,
+  sentenceId: string,
+  side: SpanSide
+): Text | null => {
+  const attribute =
+    side === 'original' ? 'data-entry-id' : 'data-translation-id'
+  const node = list?.querySelector(
+    `[${attribute}="${CSS.escape(sentenceId)}"]`
+  )?.firstChild
+  return node instanceof Text ? node : null
+}
+
+const toRange = (node: Text, { start, end }: CharSpan): Range => {
+  const range = node.ownerDocument.createRange()
+  range.setStart(node, start)
+  range.setEnd(node, end)
+  return range
+}
+
+// Replaces every sentence-card highlight in the panel with Ranges built from
+// `sentences` (each one's text node plus the spans to mark in it) and from
+// the counterpart of the hovered span pair.
 // Rebuilt in full after each render: React may have swapped the text nodes,
 // which leaves any earlier Range pointing at a detached node.
 const applySentenceHighlights = (
-  sentences: { node: Text; spans: SentenceHighlightSpans }[]
+  sentences: { node: Text; spans: SentenceHighlightSpans }[],
+  counterpart: { node: Text; span: CharSpan } | null
 ) => {
   for (const name of [...CSS.highlights.keys()]) {
     if (
       name === ANCHOR_HIGHLIGHT_NAME ||
+      name === PAIR_HIGHLIGHT_NAME ||
       name.startsWith(HIGHLIGHT_NAME_PREFIX)
     ) {
       CSS.highlights.delete(name)
     }
   }
 
-  const toRange = (node: Text, { start, end }: CharSpan) => {
-    const range = document.createRange()
-    range.setStart(node, start)
-    range.setEnd(node, end)
-    return range
-  }
   const anchor: Range[] = []
   const buckets = new Map<number, Range[]>()
   for (const { node, spans } of sentences) {
@@ -180,6 +251,12 @@ const applySentenceHighlights = (
       `${HIGHLIGHT_NAME_PREFIX}${bucket}`,
       new Highlight(...ranges)
     )
+  }
+  if (counterpart) {
+    const highlight = new Highlight(toRange(counterpart.node, counterpart.span))
+    // Painted under the anchor wash, so that stays visible where they meet.
+    highlight.priority = -1
+    CSS.highlights.set(PAIR_HIGHLIGHT_NAME, highlight)
   }
 }
 
@@ -211,6 +288,33 @@ const getSelectionCharRange = (root: HTMLElement): [number, number] | null => {
   const b = boundaryCharOffset(root, r.endContainer, r.endOffset)
   return a <= b ? [a, b] : [b, a]
 }
+
+// A word clicked in panel text (ADR-103): `text` is the clicked surface,
+// `sourceId` the card it belongs to, if it is a card's.
+type WordClick = (
+  word: string,
+  text: string,
+  sentenceId: string | undefined,
+  sourceId?: string
+) => void
+
+// How long a card matched above the clicked one stays highlighted.
+const FLASH_MS = 1200
+
+// Looks up the one word selected on a reading surface other than a sentence
+// original; several words, Chinese or a number do nothing (ADR-103).
+const lookupOnMouseUp =
+  (
+    onWord: (word: string, context: string) => void,
+    options?: PanelLookupOptions
+  ) =>
+  (e: ReactMouseEvent<HTMLElement>) => {
+    const root = e.currentTarget
+    const range = getSelectionCharRange(root)
+    if (!range) return
+    const hit = panelLookupAt(root.textContent ?? '', ...range, options)
+    if (hit) onWord(hit.word, hit.context)
+  }
 
 // The confirm affordance for an in-panel phrase selection (ADR-017 D2): a
 // bare icon button pinned just below the selection -- the selected text is
@@ -283,6 +387,56 @@ function contextErrorDisplay(
     : message
 }
 
+// One dictionary sense: a Wiktionary sense with its part of speech and
+// example, or a whole line of the Chinese definition.
+function SenseItem({
+  sense,
+  marked,
+  english,
+  onTextMouseUp,
+  onExampleMouseUp,
+}: {
+  sense: CardSense
+  // The sense the model picked for the sentence (ADR-103 Decision 2).
+  marked: boolean
+  english: boolean
+  // A word clicked in the sense or its example (ADR-103).
+  onTextMouseUp?: (e: ReactMouseEvent<HTMLElement>) => void
+  onExampleMouseUp?: (e: ReactMouseEvent<HTMLElement>) => void
+}) {
+  return (
+    <li
+      data-testid="sidepanel-sense"
+      className={`text-sm wrap-break-word ${english ? 'text-foreground' : 'text-muted-foreground'} ${marked ? 'border-l-2 border-brand pl-1.5' : ''}`}
+    >
+      {marked && (
+        <span
+          data-testid="sidepanel-sense-marker"
+          className="mr-1.5 rounded-sm bg-brand px-1 py-0.5 text-[10px] font-medium text-brand-foreground"
+        >
+          this fits
+        </span>
+      )}
+      {english && (
+        <>
+          <span className="rounded-sm bg-brand-muted px-1 py-0.5 text-[10px] font-medium text-brand">
+            {sense.pos}
+          </span>{' '}
+        </>
+      )}
+      <span onMouseUp={onTextMouseUp}>{sense.text}</span>
+      {sense.example && (
+        <span
+          className="block text-xs italic text-muted-foreground"
+          onMouseUp={onExampleMouseUp}
+        >
+          {sense.example}
+        </span>
+      )}
+    </li>
+  )
+}
+
 // One word/phrase card: headline (word + phonetic + play + lookup count),
 // dismiss button, error rows, and the meaning block (AI in-context gloss over
 // the generic dictionary meaning). Shared by the top-level list and every
@@ -297,6 +451,8 @@ function WordCard({
   onRetryDictionary,
   shownAbove,
   nested = false,
+  onWordClick,
+  flash = false,
 }: {
   card: WordCardData
   expanded: boolean
@@ -312,8 +468,38 @@ function WordCard({
   // sentence rather than a second card inside the sentence's card, so it
   // reads as "belongs to this sentence" and keeps the width (ADR-023).
   nested?: boolean
+  // A word clicked in this card's text. Phrase cards have no such surfaces.
+  onWordClick: (word: string, context: string) => void
+  flash?: boolean
 }) {
-  const phonetic = formatPhonetic(card.pronunciation)
+  const english =
+    card.explanationLanguage === 'en' && card.dictionaryStatus !== 'none'
+  const wordCard = card.dictionaryStatus !== 'none'
+  const lookup = wordCard ? lookupOnMouseUp(onWordClick) : undefined
+  // A line of the Chinese definition (ADR-103).
+  const definitionLookup = wordCard
+    ? lookupOnMouseUp(onWordClick, { definition: true })
+    : undefined
+  // Wiktionary's IPA strings carry their own slashes (ADR-098).
+  const phonetic = english
+    ? [
+        card.pronunciationUS && `US ${card.pronunciationUS}`,
+        card.pronunciationUK && `UK ${card.pronunciationUK}`,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : formatPhonetic(card.pronunciation)
+  const senses = card.dictionaryStatus === 'none' ? [] : cardSenses(card)
+  // The model's pick, while the card still lists what it was asked about.
+  const picked =
+    card.contextStatus === 'loaded' &&
+    card.contextSense &&
+    sameSenses(card.contextSense.senses, requestSenses(card).dictionarySenses)
+      ? card.contextSense.pick
+      : undefined
+  const { shown, folded } = foldSenses(senses, picked)
+  const listedSenses = expanded ? [...shown, ...folded] : shown
+  const lemmaNote = english ? card.lemmaNote : undefined
   const hasSpeaker = cardHasSpeaker(card)
   // One failure (the API down for a moment) fails the dictionary and the AI
   // halves alike; show its message once. The context row is the one kept:
@@ -347,19 +533,16 @@ function WordCard({
     dictionaryErrorText !== undefined &&
     dictionaryErrorText !== shownAbove &&
     dictionaryErrorText !== contextErrorText
-  const dictLong =
-    !!card.dictionaryChinese &&
-    (card.dictionaryChinese.length > 40 ||
-      card.dictionaryChinese.includes('\n'))
 
   return (
     <div
-      className={
+      className={`${
         nested
           ? 'group relative border-l-2 border-brand/60 py-0.5 pl-3 hover:border-brand'
           : 'group relative rounded-lg border border-border bg-background px-3 py-2.5 hover:bg-muted'
-      }
+      }${flash ? ' ring-2 ring-brand bg-brand-muted' : ''}`}
       data-testid={`sidepanel-card-${card.word}`}
+      data-flash={flash || undefined}
     >
       {/* Headline: word + phonetic + play + lookup count on one row. The
           contextual meaning is NOT here -- it's in the meaning block below
@@ -506,12 +689,13 @@ function WordCard({
         )}
 
       {/* Meaning block: the AI in-sentence gloss (tagged 本句, blue) sits
-          above the generic dictionary meaning (gray, clamped to 3 lines --
-          ECDICT dumps can be very long). */}
+          above the generic dictionary senses, two shown and the rest folded
+          (ADR-103 Decision 2). */}
       {(card.contextStatus === 'loading' ||
         card.contextStatus === 'loaded' ||
         card.dictionaryStatus === 'loading' ||
-        card.dictionaryChinese) && (
+        lemmaNote ||
+        senses.length > 0) && (
         <div className="mt-1.5 space-y-1">
           {card.contextStatus === 'loading' && (
             <LoadingSkeleton label="Translating..." lines={['w-2/3']} />
@@ -521,7 +705,12 @@ function WordCard({
               <span className="mr-1.5 rounded-sm bg-brand-muted px-1 py-0.5 text-[10px] font-medium text-brand">
                 in context
               </span>
-              <span className="font-medium">{card.contextChinese}</span>
+              <span
+                className="font-medium"
+                onMouseUp={card.contextLanguage === 'en' ? lookup : undefined}
+              >
+                {card.contextChinese}
+              </span>
             </p>
           )}
           {card.contextStatus === 'loaded' && card.contextWhy && (
@@ -532,31 +721,52 @@ function WordCard({
               {card.contextWhy}
             </p>
           )}
+          {card.contextStatus === 'loaded' &&
+            card.contextLanguage === 'en' &&
+            card.contextSynonym && (
+              <p
+                data-testid={`sidepanel-context-synonym-${card.word}`}
+                className="text-xs text-brand"
+              >
+                Simpler word: {card.contextSynonym}
+              </p>
+            )}
 
           {card.dictionaryStatus === 'loading' ? (
             <p className="text-muted-foreground text-xs">
               Loading dictionary definition...
             </p>
           ) : (
-            card.dictionaryChinese && (
-              <div>
-                <p
-                  className={`text-muted-foreground text-sm whitespace-pre-line ${expanded ? '' : 'line-clamp-3'}`}
+            <>
+              {lemmaNote && (
+                <p className="text-xs text-muted-foreground">{lemmaNote}</p>
+              )}
+              {senses.length > 0 && (
+                <ol className="space-y-1">
+                  {listedSenses.map(sense => (
+                    <SenseItem
+                      key={sense.number}
+                      sense={sense}
+                      marked={sense.number === picked}
+                      english={english}
+                      onTextMouseUp={english ? lookup : definitionLookup}
+                      onExampleMouseUp={lookup}
+                    />
+                  ))}
+                </ol>
+              )}
+              {folded.length > 0 && (
+                <button
+                  type="button"
+                  data-testid={`sidepanel-toggle-meaning-${card.word}`}
+                  aria-expanded={expanded}
+                  onClick={onToggleExpand}
+                  className="rounded-sm text-xs text-brand hover:underline active:opacity-70 focus-visible:outline-2 focus-visible:outline-brand"
                 >
-                  {card.dictionaryChinese}
-                </p>
-                {dictLong && (
-                  <button
-                    type="button"
-                    data-testid={`sidepanel-toggle-meaning-${card.word}`}
-                    onClick={onToggleExpand}
-                    className="text-xs text-muted-foreground hover:text-brand mt-0.5"
-                  >
-                    {expanded ? 'Collapse' : 'Expand'}
-                  </button>
-                )}
-              </div>
-            )
+                  {expanded ? 'Collapse' : 'Expand'}
+                </button>
+              )}
+            </>
           )}
         </div>
       )}
@@ -596,12 +806,17 @@ function SentenceBlock({
   onRetryContext,
   onRetryDictionary,
   onRetrySentence,
+  onPairPointer,
+  flashKey,
 }: {
   entry: SentenceEntry
+  onPairPointer: PairPointer
   // panelCardKey of every expanded card.
   expandedWords: Set<string>
   onToggleExpand: (cardKey: string) => void
-  onWordClick: (sentenceId: string, sentence: string, word: string) => void
+  onWordClick: WordClick
+  // panelCardKey of the card to flash, if any.
+  flashKey?: string
   onPhraseConfirm: (
     sentenceId: string,
     sentence: string,
@@ -657,7 +872,8 @@ function SentenceBlock({
     )
     if (wordCount === 0) return
     if (wordCount === 1) {
-      onWordClick(entry.id, entry.sentence, text)
+      const hit = panelLookupAt(entry.sentence, range[0], range[1])
+      if (hit) onWordClick(hit.word, hit.context, entry.id)
       return
     }
     // Whole sentence (or more) selected -- the status area already covers it.
@@ -699,6 +915,7 @@ function SentenceBlock({
           data-testid="sidepanel-sentence"
           data-entry-id={entry.id}
           onMouseUp={handleSentenceSelection}
+          {...pairPointerProps(onPairPointer, entry.id, 'original')}
         >
           {entry.sentence}
         </p>
@@ -761,7 +978,19 @@ function SentenceBlock({
             </div>
           )}
         {entry.status === 'loaded' && (
-          <p className="text-foreground" data-testid="sidepanel-chinese">
+          <p
+            className="text-foreground"
+            data-testid="sidepanel-chinese"
+            data-translation-id={entry.id}
+            {...pairPointerProps(onPairPointer, entry.id, 'translation')}
+            onMouseUp={
+              entry.chineseLanguage === 'en'
+                ? lookupOnMouseUp((word, context) =>
+                    onWordClick(word, context, entry.id)
+                  )
+                : undefined
+            }
+          >
             {entry.chinese}
           </p>
         )}
@@ -776,21 +1005,28 @@ function SentenceBlock({
           data-testid="sidepanel-sentence-words"
           className="space-y-2 pb-1.5"
         >
-          {entry.words.map(card => (
-            <WordCard
-              key={card.key}
-              card={card}
-              expanded={expandedWords.has(panelCardKey(entry.id, card.key))}
-              onToggleExpand={() =>
-                onToggleExpand(panelCardKey(entry.id, card.key))
-              }
-              onRemove={() => onRemoveWord(entry.id, card.key)}
-              onRetryContext={() => onRetryContext(entry.id, card.key)}
-              onRetryDictionary={() => onRetryDictionary(entry.id, card.key)}
-              shownAbove={sentenceErrorText}
-              nested
-            />
-          ))}
+          {entry.words.map(card => {
+            const id = cardId(card)
+            return (
+              <WordCard
+                key={id}
+                card={card}
+                expanded={expandedWords.has(panelCardKey(entry.id, id))}
+                onToggleExpand={() =>
+                  onToggleExpand(panelCardKey(entry.id, id))
+                }
+                onRemove={() => onRemoveWord(entry.id, id)}
+                onRetryContext={() => onRetryContext(entry.id, id)}
+                onRetryDictionary={() => onRetryDictionary(entry.id, id)}
+                shownAbove={sentenceErrorText}
+                nested
+                onWordClick={(word, context) =>
+                  onWordClick(word, context, entry.id, id)
+                }
+                flash={flashKey === panelCardKey(entry.id, id)}
+              />
+            )
+          })}
         </div>
       )}
     </div>
@@ -979,13 +1215,17 @@ function SidePanelContent() {
         wordStatesRef.current = { ...wordStatesRef.current, ...carriedStates }
         setWordStates(prev => ({ ...prev, ...carriedStates }))
       }
-      const result = await store.claimSentenceEvent(tabId, {
-        eventId: event.eventId,
-        sentence: event.sentence,
-        word: event.word,
-        phrase: event.phrase,
-        wordStates: event.wordStates,
-      })
+      const result = await store.claimSentenceEvent(
+        tabId,
+        {
+          eventId: event.eventId,
+          sentence: event.sentence,
+          word: event.word,
+          phrase: event.phrase,
+          wordStates: event.wordStates,
+        },
+        assumedLanguage
+      )
       if (!result.committed) return
       publish(result.state)
       dispatchPlanRef.current(result.plan)
@@ -997,11 +1237,15 @@ function SidePanelContent() {
     async (lookup: LatestPageWordLookup) => {
       if (tabId === undefined || !lookup.eventId) return
       const word = wordKey(lookup.word)
-      setWordStates(prev => ({ ...prev, [word]: lookup.ecp }))
+      // A re-read counted nothing, so it says nothing new about the word.
+      if (!lookup.reread) {
+        setWordStates(prev => ({ ...prev, [word]: lookup.ecp }))
+      }
       const result = await store.claimPageWordEvent(tabId, {
         eventId: lookup.eventId,
         word: lookup.word,
         ecp: lookup.ecp,
+        reread: lookup.reread,
       })
       if (!result.committed) return
       publish(result.state)
@@ -1088,7 +1332,7 @@ function SidePanelContent() {
   // Shared by every card-mutating callback below: fetches the word's meaning
   // in the given sentence and merges it into the matching card at `sentenceId`
   // (undefined = top-level), without touching the dictionary half.
-  // dictionaryChinese, when given, is that word's dictionary definition --
+  // dictionaryDefinition, when given, is that word's dictionary definition --
   // looked up by the caller BEFORE this call (dictionary-first) -- embedded
   // in the AI prompt so the response's `why` can explain a divergence.
   // Callers with no dictionary entry to offer (a phrase, ADR-008) just omit
@@ -1098,40 +1342,65 @@ function SidePanelContent() {
       word: string,
       sentence: string,
       card: CardRequest,
-      dictionaryChinese?: string
+      dictionaryDefinition?: string,
+      senses?: Partial<RequestSenses>
     ) => {
-      const patch = (fields: Partial<WordCardData>) =>
+      // The list this request carries, kept to check the model's pick
+      // against the card as the reply is written.
+      const sent = senses?.dictionarySenses ?? []
+      const patch = (fields: Partial<WordCardData>, sense?: number) =>
         void patchEntries(prev =>
-          patchCard(prev, card.sentenceId, card.key, fields, card.token)
+          patchContext(
+            prev,
+            card.sentenceId,
+            card.key,
+            card.token,
+            fields,
+            sent.length > 0 ? { sent, sense } : undefined
+          )
         )
       const current = accountFence.capture()
       sendMessageToBackground<BackgroundResponse>({
         type: 'translateWordInContext',
         word,
         sentence,
-        dictionaryChinese,
+        dictionaryDefinition,
+        ...(sent.length > 0 && {
+          dictionarySenses: sent,
+          ...(senses?.lemmaNote && { lemmaNote: senses.lemmaNote }),
+        }),
       } satisfies ContentMessage)
         .then(checkAccountFreshness)
         .then(delivered => {
           const response = current(delivered)
           const resolved = response.success && response.chinese
-          patch({
-            contextChinese: resolved ? response.chinese : undefined,
-            contextWhy: resolved ? response.why || undefined : undefined,
-            contextError: resolved
-              ? undefined
-              : response.error || 'Translation failed',
-            contextErrorHttpStatus: resolved ? undefined : response.status,
-            contextSessionExpired: isSignedOutFailure(response),
-            contextSessionUnverified: isUnverifiedFailure(response),
-            contextStatus: resolved ? 'loaded' : 'error',
-          })
+          patch(
+            {
+              contextChinese: resolved ? response.chinese : undefined,
+              contextWhy: resolved ? response.why || undefined : undefined,
+              contextSynonym: resolved
+                ? response.synonym || undefined
+                : undefined,
+              contextLanguage: asExplanationLanguage(
+                response.explanationLanguage
+              ),
+              contextError: resolved
+                ? undefined
+                : response.error || 'Translation failed',
+              contextErrorHttpStatus: resolved ? undefined : response.status,
+              contextSessionExpired: isSignedOutFailure(response),
+              contextSessionUnverified: isUnverifiedFailure(response),
+              contextStatus: resolved ? 'loaded' : 'error',
+            },
+            resolved ? response.sense : undefined
+          )
         })
         .catch(() => {
           patch({
             contextStatus: 'error',
             contextChinese: undefined,
             contextWhy: undefined,
+            contextSynonym: undefined,
             contextError: 'Translation failed',
             contextErrorHttpStatus: undefined,
             contextSessionExpired: false,
@@ -1164,7 +1433,7 @@ function SidePanelContent() {
 
   // Fetches the dictionary half of a card (pronunciation + ECDICT Chinese +
   // Query Count) via the same getOneWord lookup the page's word popup uses,
-  // and resolves with the looked-up Chinese definition (or undefined on
+  // and resolves with the definition for the model (or undefined on
   // failure/no entry) so callers can feed it into a subsequent
   // dictionary-first AI call (see fetchWordContext below). getOneWord only
   // reads, so this may run as often as needed (ADR-059 Decision 7).
@@ -1179,7 +1448,11 @@ function SidePanelContent() {
       word: string,
       card: CardRequest,
       counts: boolean
-    ): Promise<{ current: boolean; chinese?: string }> => {
+    ): Promise<{
+      current: boolean
+      definition?: string
+      senses?: RequestSenses
+    }> => {
       const patch = (fields: Partial<WordCardData>) =>
         void patchEntries(prev =>
           patchCard(prev, card.sentenceId, card.key, fields, card.token)
@@ -1207,10 +1480,12 @@ function SidePanelContent() {
             const response = current(delivered)
             // The context call starts once there is a definition (or none),
             // without waiting for the count POST.
-            let shown!: (chinese?: string) => void
-            const definitionShown = new Promise<string | undefined>(resolve => {
-              shown = resolve
-            })
+            let shown!: (ecp?: WordData) => void
+            const definitionShown = new Promise<WordData | undefined>(
+              resolve => {
+                shown = resolve
+              }
+            )
             const lookup = runDictionaryLookup(
               word,
               { counts, state: wordStatesRef.current[wordKey(word)] },
@@ -1241,10 +1516,8 @@ function SidePanelContent() {
                 isActive,
                 isCurrent: () => true,
                 onDefinition: ecp => {
-                  patch({
-                    pronunciation: ecp.Pronunciation,
-                    dictionaryChinese: ecp.Chinese,
-                    loadCount: ecp.LoadCount,
+                  const definition: Partial<WordCardData> = {
+                    ...cardDefinition(ecp),
                     dictionaryStatus: 'loaded',
                     dictionaryError: undefined,
                     dictionaryErrorHttpStatus: undefined,
@@ -1252,10 +1525,21 @@ function SidePanelContent() {
                     dictionaryErrorUpgrade: undefined,
                     dictionarySessionExpired: false,
                     dictionarySessionUnverified: false,
-                  })
+                  }
+                  // In another language than assumed, this card replaces
+                  // the older one of that language.
+                  void patchEntries(prev =>
+                    writeDefinition(
+                      prev,
+                      card.sentenceId,
+                      card.key,
+                      card.token,
+                      definition
+                    )
+                  )
                   if (!counts && ecp.LoadCount !== undefined)
                     recordWordLookup(word, ecp)
-                  shown(ecp.Chinese)
+                  shown(ecp)
                 },
                 onCounted: ecp => recordWordLookup(word, ecp),
                 onFailure: response => {
@@ -1265,11 +1549,16 @@ function SidePanelContent() {
                 onRecordFailure: showFailure,
               }
             )
-            const chinese = await Promise.race([
+            const data = await Promise.race([
               definitionShown,
-              lookup.then(data => data?.Chinese),
+              lookup.then(found => found ?? undefined),
             ])
-            return { current: true, chinese }
+            const fields = data && cardDefinition(data)
+            return {
+              current: true,
+              definition: fields && dictionaryDefinition(fields),
+              senses: fields && requestSenses(fields),
+            }
           })
         )
         .catch(() =>
@@ -1304,23 +1593,31 @@ function SidePanelContent() {
   // for a card that lost it while the dictionary half was in flight.
   const fetchWordContext = useCallback(
     (word: string, sentence: string, card: CardRequest, counts: boolean) => {
-      fetchDictionary(word, card, counts).then(({ current, chinese }) => {
-        if (current) {
-          // The context request re-records the card's startedAt as it is
-          // sent (the 120 s runs from this request, not the dictionary one).
-          void history.whenVisible(card, async () => {
-            if (tabId === undefined) return
-            const committed = await store.markContextSent(
-              tabId,
-              card.sentenceId,
-              card.key,
-              card.token
-            )
-            if (committed)
-              fetchContextTranslation(word, sentence, card, chinese)
-          })
+      fetchDictionary(word, card, counts).then(
+        ({ current, definition, senses }) => {
+          if (current) {
+            // The context request re-records the card's startedAt as it is
+            // sent (the 120 s runs from this request, not the dictionary one).
+            void history.whenVisible(card, async () => {
+              if (tabId === undefined) return
+              const committed = await store.markContextSent(
+                tabId,
+                card.sentenceId,
+                card.key,
+                card.token
+              )
+              if (committed)
+                fetchContextTranslation(
+                  word,
+                  sentence,
+                  card,
+                  definition,
+                  senses
+                )
+            })
+          }
         }
-      })
+      )
     },
     [fetchDictionary, fetchContextTranslation, history, store, tabId]
   )
@@ -1343,6 +1640,10 @@ function SidePanelContent() {
           if (response.success && response.chinese) {
             patch({
               chinese: response.chinese,
+              chineseLanguage: asExplanationLanguage(
+                response.explanationLanguage
+              ),
+              pairs: asSpanPairs(response.pairs),
               status: 'loaded',
               sessionExpired: false,
               sessionUnverified: false,
@@ -1405,7 +1706,8 @@ function SidePanelContent() {
                       request.word,
                       request.sentence,
                       request,
-                      request.dictionaryChinese
+                      request.dictionaryDefinition,
+                      request
                     )
                   },
                   state => {
@@ -1423,7 +1725,11 @@ function SidePanelContent() {
         sentence: combined.sentence,
         sentenceWords: combined.words.map(w => ({
           word: w.word,
-          dictionaryChinese: w.dictionaryChinese,
+          dictionaryDefinition: w.dictionaryDefinition,
+          ...(w.dictionarySenses.length > 0 && {
+            dictionarySenses: w.dictionarySenses,
+            ...(w.lemmaNote && { lemmaNote: w.lemmaNote }),
+          }),
         })),
       } satisfies ContentMessage)
         .then(checkAccountFreshness)
@@ -1435,6 +1741,10 @@ function SidePanelContent() {
                   success: true,
                   chinese: response.chinese,
                   words: response.words ?? [],
+                  pairs: asSpanPairs(response.pairs),
+                  explanationLanguage: asExplanationLanguage(
+                    response.explanationLanguage
+                  ),
                 }
               : failure(response)
           )
@@ -1483,7 +1793,8 @@ function SidePanelContent() {
               key: req.key,
               token: req.token,
             },
-            req.dictionaryChinese
+            req.dictionaryDefinition,
+            req
           )
         }
       }
@@ -1543,17 +1854,100 @@ function SidePanelContent() {
     [runAction, store]
   )
 
-  const handleWordClick = useCallback(
-    (rawWord: string, sentence: string, sentenceId: string) =>
-      runAction(id => store.clickWord(id, rawWord, sentence, sentenceId)),
+  // The card a click matched above its source (ADR-103): flashed, not moved.
+  const [flash, setFlash] = useState<{ key: string } | null>(null)
+  useEffect(() => {
+    if (!flash) return
+    const timer = setTimeout(() => setFlash(null), FLASH_MS)
+    return () => clearTimeout(timer)
+  }, [flash])
+
+  const handleWordClick = useCallback<WordClick>(
+    (rawWord, text, sentenceId, sourceId) =>
+      runAction(async id => {
+        const result = await store.clickWord(
+          id,
+          rawWord,
+          text,
+          sentenceId,
+          assumedLanguage,
+          sourceId
+        )
+        if (result.flash)
+          setFlash({ key: panelCardKey(sentenceId, result.flash) })
+        return result
+      }),
     [runAction, store]
   )
 
-  // Re-mark every sentence original after each render (ADR-053): the
-  // anchor word and the review-stage underlines are Highlight API Ranges,
-  // so they're rebuilt from `entries` against whatever text nodes React
-  // just committed.
+  // Where each loaded card's span pairs sit in its two texts. A card being
+  // retried is not loaded, so its pair marks are hidden.
+  const spanPairs = useMemo(
+    () =>
+      new Map(
+        entries.flatMap(entry =>
+          entry.kind === 'sentence' && entry.status === 'loaded'
+            ? [
+                [
+                  entry.id,
+                  resolveSpanPairs(
+                    entry.sentence,
+                    entry.chinese,
+                    asSpanPairs(entry.pairs)
+                  ),
+                ] as const,
+              ]
+            : []
+        )
+      ),
+    [entries]
+  )
+  const [hoveredPair, setHoveredPair] = useState<HoveredPair | null>(null)
+
+  // Re-mark every sentence card after each render (ADR-053): the anchor
+  // word, the review-stage underlines and the hovered pair's counterpart are
+  // Highlight API Ranges, so they're rebuilt from `entries` against whatever
+  // text nodes React just committed.
   const listRef = useRef<HTMLDivElement>(null)
+  // Last pointer hit inside a sentence card. Scroll can move other text under
+  // a stationary pointer without firing pointermove/leave, so we recheck it.
+  const lastPairPointerRef = useRef<{
+    sentenceId: string
+    side: SpanSide
+    at: { x: number; y: number }
+  } | null>(null)
+  const handlePairPointer = useCallback<PairPointer>(
+    (sentenceId, side, at) => {
+      lastPairPointerRef.current = at ? { sentenceId, side, at } : null
+      const node = at && cardText(listRef.current, sentenceId, side)
+      const pair =
+        node &&
+        pairAtPoint(side, spanPairs.get(sentenceId) ?? [], at, span => {
+          const range = toRange(node, span)
+          // jsdom has no layout, so its ranges have no boxes.
+          return Array.from(range.getClientRects?.() ?? [])
+        })
+      setHoveredPair(previous => {
+        if (!pair) return null
+        // Same object while the pointer stays on the pair: no re-render.
+        return previous?.sentenceId === sentenceId &&
+          previous.side === side &&
+          samePair(previous.pair, pair)
+          ? previous
+          : { sentenceId, side, pair }
+      })
+    },
+    [spanPairs]
+  )
+  useEffect(() => {
+    const recheckOnScroll = () => {
+      const last = lastPairPointerRef.current
+      if (!last) return
+      handlePairPointer(last.sentenceId, last.side, last.at)
+    }
+    window.addEventListener('scroll', recheckOnScroll, true)
+    return () => window.removeEventListener('scroll', recheckOnScroll, true)
+  }, [handlePairPointer])
   useLayoutEffect(() => {
     const sentences: { node: Text; spans: SentenceHighlightSpans }[] = []
     for (const entry of entries) {
@@ -1573,8 +1967,18 @@ function SidePanelContent() {
         ),
       })
     }
-    applySentenceHighlights(sentences)
-  }, [entries, wordStates, underlinesOn])
+    // Only a pair the card still has: its texts may have been replaced.
+    let counterpart: { node: Text; span: CharSpan } | null = null
+    if (hoveredPair) {
+      const { sentenceId, side, pair } = hoveredPair
+      const other = side === 'original' ? 'translation' : 'original'
+      const node = cardText(listRef.current, sentenceId, other)
+      if (node && spanPairs.get(sentenceId)?.some(p => samePair(p, pair))) {
+        counterpart = { node, span: pair[other] }
+      }
+    }
+    applySentenceHighlights(sentences, counterpart)
+  }, [entries, wordStates, underlinesOn, spanPairs, hoveredPair])
 
   // The guided hint only makes sense when the panel has shown nothing at
   // all yet.
@@ -1609,7 +2013,7 @@ function SidePanelContent() {
         >
           Click any highlighted word in the page text, then click the
           sentence-translation icon in the popup. The full English sentence and
-          its Chinese translation will appear here.
+          an explanation of it will appear here.
         </div>
       </div>
     )
@@ -1648,9 +2052,8 @@ function SidePanelContent() {
               entry={entry}
               expandedWords={expandedWords}
               onToggleExpand={toggleExpanded}
-              onWordClick={(sentenceId, sentence, word) =>
-                handleWordClick(word, sentence, sentenceId)
-              }
+              onWordClick={handleWordClick}
+              flashKey={flash?.key}
               onPhraseConfirm={(sentenceId, sentence, phrase) =>
                 upsertPhraseCard(phrase, sentence, sentenceId)
               }
@@ -1658,22 +2061,29 @@ function SidePanelContent() {
               onRetryContext={handleRetryContextTranslation}
               onRetryDictionary={handleRetryDictionary}
               onRetrySentence={handleRetrySentence}
+              onPairPointer={handlePairPointer}
             />
           ) : (
             <WordCard
-              key={entry.key}
+              key={cardId(entry)}
               card={entry}
-              expanded={expandedWords.has(panelCardKey(undefined, entry.key))}
+              expanded={expandedWords.has(
+                panelCardKey(undefined, cardId(entry))
+              )}
               onToggleExpand={() =>
-                toggleExpanded(panelCardKey(undefined, entry.key))
+                toggleExpanded(panelCardKey(undefined, cardId(entry)))
               }
-              onRemove={() => handleRemoveCard(undefined, entry.key)}
+              onRemove={() => handleRemoveCard(undefined, cardId(entry))}
               onRetryContext={() =>
-                handleRetryContextTranslation(undefined, entry.key)
+                handleRetryContextTranslation(undefined, cardId(entry))
               }
               onRetryDictionary={() =>
-                handleRetryDictionary(undefined, entry.key)
+                handleRetryDictionary(undefined, cardId(entry))
               }
+              onWordClick={(word, context) =>
+                handleWordClick(word, context, undefined, cardId(entry))
+              }
+              flash={flash?.key === panelCardKey(undefined, cardId(entry))}
             />
           )
         )}

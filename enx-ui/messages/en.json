@@ -1,0 +1,253 @@
+{
+  "SiteHeader": {
+    "mainNav": "Main",
+    "addToChrome": "Add to Chrome"
+  },
+  "SiteNav": {
+    "features": "Features",
+    "howItWorks": "How it works",
+    "pricing": "Pricing",
+    "whyCatglish": "Why Catglish",
+    "help": "Help"
+  },
+  "SiteMobileMenu": {
+    "menu": "Menu",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu"
+  },
+  "HeaderAuthLinks": {
+    "checking": "Checking sign-in status",
+    "signIn": "Sign in",
+    "goToApp": "Go to app"
+  },
+  "UiLanguageSwitch": {
+    "label": "Language",
+    "en": "English",
+    "zh": "简体中文"
+  },
+  "UiLanguageBar": {
+    "offer": "View this page in English",
+    "close": "Close"
+  },
+  "SiteFooter": {
+    "tagline": "AI-assisted English reading in your browser.",
+    "product": "Product",
+    "addToChrome": "Add to Chrome",
+    "pricing": "Pricing",
+    "goToApp": "Go to app",
+    "resources": "Resources",
+    "help": "Help",
+    "legal": "Legal",
+    "privacy": "Privacy Policy",
+    "terms": "Terms of Service",
+    "refund": "Refund Policy",
+    "dataSources": "Data sources",
+    "otherLanguageTerms": "中文条款"
+  },
+  "Plans": {
+    "nameFree": "Free",
+    "namePro": "Catglish Pro",
+    "nameProPlus": "Catglish Pro+",
+    "nameMax": "Catglish Max",
+    "nameSmall": "Small top-up",
+    "nameMedium": "Medium top-up",
+    "nameLarge": "Large top-up",
+    "priceMonthly": "{price}/mo",
+    "creditsMonthly": "{credits, number} credits/mo",
+    "creditsOnce": "{credits, number} credits",
+    "priceCny": "¥{price, number}",
+    "freeNote": "AI translation uses credits from a trial, a plan, or a top-up.",
+    "freeUnderlines": "Underlines the words you have looked up, on any English page",
+    "freeLookupsCapped": "Click any word for its dictionary meaning, up to {limit, number} lookups a day",
+    "freeLookupsLimited": "Click any word for its dictionary meaning, with a daily limit",
+    "freeWordList": "A word list built from what you look up",
+    "freeTrial": "New accounts get {amount, number} free AI credits, valid for {days} days",
+    "paidEverythingInFree": "Everything in Free",
+    "paidAiTranslation": "AI translation of sentences and in-context word meanings",
+    "subscriptionCreditsRule": "A fresh batch of AI translation credits every month. Unused subscription credits expire at the end of each period.",
+    "creditCostRule": "AI translation is charged by length, from 1 credit per request.",
+    "topupCreditsRule": "Buy AI translation credits once, no subscription needed. Top-up credits never expire and are used after your subscription credits."
+  },
+  "PricingPage": {
+    "title": "Pricing — {siteName}",
+    "description": "{siteName} is free to use. Paid plans add monthly AI translation credits.",
+    "heading": "Pricing",
+    "intro": "Reading, underlines and word lookups are free. Pay only if you want AI translation, monthly or as you go.",
+    "monthlyHeading": "Monthly plans",
+    "monthlyIntro": "{subscriptionRule} {costRule} Cancel any time.",
+    "topupHeading": "One-time credits",
+    "getStarted": "Get started",
+    "subscribe": "Subscribe",
+    "buy": "Buy",
+    "cnNote": "Prices in RMB. See the <refund>Refund Policy</refund> and <terms>Terms of Service</terms>.",
+    "cnDescription": "{siteName} top-up credits for AI translation, priced in RMB. Purchase opening soon.",
+    "cnIntro": "Top-up credits for AI translation. Reading, underlines and word lookups need no credits.",
+    "purchaseComingSoon": "Purchase opening soon. The prices shown are a preview.",
+    "note": "Prices in US dollars. See the <refund>Refund Policy</refund> and <terms>Terms of Service</terms>."
+  },
+  "Landing": {
+    "title": "{siteName} — Read English in English",
+    "description": "{siteName} keeps you reading English. Get help with the one word or sentence you are stuck on, see what a word means in this sentence, and find the words you looked up underlined wherever they come back. No full-page translation.",
+    "Hero": {
+      "tagline": "Read English in English",
+      "gloss": "用英文读懂英文",
+      "subtitle": "Get help only where you're stuck. Looked-up words come back underlined.",
+      "addToChrome": "Add to Chrome — it's free",
+      "goToApp": "Go to app",
+      "pricingLine": "Free to use · AI translation plans from {price} · <link>See pricing</link>",
+      "seeHow": "See how it works",
+      "trySample": "Try it on a sample article",
+      "extensionComingSoon": "Browser extension coming soon"
+    },
+    "DemoVideo": {
+      "comingSoon": "Demo coming soon"
+    },
+    "Features": {
+      "heading": "Read the web. Learn from it.",
+      "underlineTitle": "Looked-up words come back underlined",
+      "underlineBody": "Words you've looked up get a colored underline wherever they appear again, fading the more often you've looked each one up. It's a toggle — turn it off and the page is clean, click-to-look-up still works.",
+      "underlineAlt": "An article with looked-up words underlined in shades of one color",
+      "meaningTitle": "What a word means in this sentence",
+      "meaningBody": "A dictionary entry lists every meaning a word can have. Click a word and Catglish also tells you which one fits the sentence you are reading, so you don't have to guess.",
+      "meaningAlt": "A clicked word in a sentence, and the side panel showing the one meaning that fits this sentence",
+      "clickTitle": "Click any word for its meaning",
+      "clickBody": "Click a word in the text and a popup shows its definition, IPA, how many times you've looked it up, and whether you've marked it known. No setup — it works whenever Catglish is on.",
+      "clickAlt": "A word lookup popup over an English article",
+      "translateTitle": "Select a sentence to translate it",
+      "translateBody": "Drag-select a full sentence and Catglish translates it in the side panel, keeping the original in view. Select a short phrase instead and it explains the phrase in context.",
+      "translateAlt": "The side panel showing a sentence, its translation and the clicked word's meaning in context"
+    },
+    "Comparison": {
+      "heading": "How Catglish is different",
+      "lookupTitle": "Not a lookup extension",
+      "lookupBody": "A lookup extension shows a definition and forgets the word when the popup closes. Catglish remembers every word you look up and underlines it the next time it appears, on any page.",
+      "lookupAlt": "With a lookup extension the word looks like any other next time; with Catglish it comes back underlined",
+      "translatorTitle": "Not a full-page translator",
+      "translatorBody": "A full-page translator hands you a Chinese page, and you stop reading English. Catglish has no full-page translation, on purpose: the page stays in English and you translate only the sentence you are stuck on.",
+      "translatorAlt": "A full-page translator turns the page into Chinese; Catglish keeps it in English and translates one sentence"
+    },
+    "HowItWorks": {
+      "heading": "How it works",
+      "step1Title": "Add the extension",
+      "step1Body": "One click from the Chrome Web Store, then pin the Catglish icon to the toolbar.",
+      "step1BodyCn": "The browser extension is coming soon. Once it opens, you add it and pin the Catglish icon to the toolbar.",
+      "step2Title": "Read with Catglish",
+      "step2Body": "On any English page, click the icon, then press the <chip></chip> button.",
+      "step3Title": "Just read",
+      "step3Body": "Click to look up, select to translate. Words you look up go into your word list and stay underlined wherever they reappear."
+    },
+    "InstallCTA": {
+      "heading": "Start reading with Catglish",
+      "intro": "Free to install. Your vocabulary, building itself as you read.",
+      "addToChrome": "Add to Chrome",
+      "goToApp": "Go to app",
+      "comingSoon": "{browsers} coming soon."
+    }
+  },
+  "Onboarding": {
+    "install": "Add {site} to Chrome",
+    "installDone": "{site} extension installed",
+    "signIn": "Sign in",
+    "signedIn": "Signed in",
+    "createAccount": "Create your free account",
+    "pin": "Pin the {site} icon",
+    "pinDone": "{site} icon pinned",
+    "enable": "Turn on {site}",
+    "enableHome": "Turn on {site} for the article",
+    "lookUp": "Click any word in the article",
+    "lookUpHome": "Click any word you don't know"
+  },
+  "Welcome": {
+    "siteDescriptions": {
+      "InfoQ": "Software engineering articles",
+      "Anthropic News": "AI research and product news",
+      "The Guardian": "News and long reads",
+      "AP News": "Short, plain news reports",
+      "NPR": "News and stories",
+      "Standard Ebooks": "Free classic books"
+    },
+    "title": "Welcome to {site}",
+    "checkingExtension": "Checking extension…",
+    "checkingExtensionLabel": "Checking extension",
+    "loadingLabel": "Loading",
+    "loading": "Loading…",
+    "stepDone": "Done",
+    "stepSkipped": "Skipped",
+    "stepCurrent": "Current step",
+    "stepTodo": "To do",
+    "pinHelp": "Click the puzzle-piece icon in Chrome's toolbar, then the pin next to {site}. Its badge shows when {site} is on.",
+    "pinAlt": "Chrome toolbar: click the puzzle-piece icon, then the pin next to {site}",
+    "skipPin": "Skip",
+    "enableHelp": "Click the {site} icon in your toolbar, then press the <chip></chip> button.",
+    "enableAlt": "{site} popup with the Read with {site} button highlighted",
+    "lookUpRight": "Try any word in the article on the right →",
+    "lookUpBelow": "Try any word in the article below ↓",
+    "accountIntro": "Words you look up while signed in appear underlined when you see them again, your Word List syncs across devices, and you get sentence translation and AI explanations.",
+    "creditsTerms": "{amount, number} free AI credits included, valid for {days, plural, one {# day} other {# days}}.",
+    "creditsUnknown": "Free AI credits included to get you started.",
+    "createAccountButton": "Create free account",
+    "haveAccount": "Already have an account? <link>Sign in</link>",
+    "installIntro": "Install {site} to look up words while browsing English pages. After installing, return here to continue setup.",
+    "addToChrome": "Add to Chrome",
+    "comingSoon": "Coming soon to the Chrome Web Store",
+    "enhancedProtectionNote": "With Enhanced protection enabled, Chrome may show “Proceed with caution” because {site} is not yet trusted by Enhanced Safe Browsing. To proceed, select “Continue to install”.",
+    "offlineHelp": "Can’t access the Chrome Web Store? <link>Install manually from a ZIP file</link>.",
+    "needsChromium": "{site} needs Chrome (or another Chromium browser such as Edge).",
+    "skipSetup": "Skip setup",
+    "finishLater": "You can finish it later from your dashboard.",
+    "shortcutHint": "Or press {key}",
+    "allSet": "You're all set",
+    "finishedHelp": "On any English article, click the {site} icon in your toolbar, then press the <chip></chip> button.",
+    "somethingToRead": "Something to read",
+    "opensInNewTab": "(opens in a new tab)",
+    "dashboard": "Go to your dashboard",
+    "sampleArticleLabel": "Sample article"
+  },
+  "BetaJoin": {
+    "title": "Join the closed beta",
+    "loading": "Loading…",
+    "signedOutIntro": "Sign in or create a free account to join this beta.",
+    "signIn": "Sign in",
+    "signUp": "Create account",
+    "reward": "A month of Pro credits, which never expire",
+    "info": "About the beta",
+    "join": "Join the beta",
+    "joining": "Joining…",
+    "joinedTitle": "You're in",
+    "joined": "{credits, number} credits were added to your account.",
+    "account": "Go to your account",
+    "retryPreview": "Try again",
+    "notice": {
+      "not_found": "This invite link was not found.",
+      "revoked": "This invite link has been revoked.",
+      "expired": "This invite link has expired.",
+      "full": "This invite link has no places left.",
+      "program_ended": "This beta has ended.",
+      "wrong_email": "This invite is for a different email address. Sign in with the invited address to join.",
+      "already_member": "You're already in this beta.",
+      "already_claimed": "You have already joined this beta.",
+      "unavailable": "Beta sign-up is not available right now.",
+      "account_disabled": "This account has been disabled.",
+      "email_required": "Your account has no email address. Contact support to add one.",
+      "sign_in_again": "We couldn't verify your sign-in. Refresh the page and sign in again if needed.",
+      "deletion_in_progress": "Your account is being deleted. Try again later.",
+      "retry": "Something went wrong. Please try again."
+    }
+  },
+  "InstallWalkthrough": {
+    "label": "How to install",
+    "roleDescription": "carousel",
+    "slides": "Slides",
+    "showSlide": "Show slide {n}",
+    "storeAlt": "The {site} page in the Chrome Web Store: click the blue Add to Chrome button at the top right",
+    "storeCaption": "On the store page, click the blue Add to Chrome button.",
+    "cautionAlt": "The Proceed with caution dialog: click Continue to install",
+    "cautionCaption": "If Chrome says “Proceed with caution”, click Continue to install.",
+    "addAlt": "The Add “{site}”? dialog: click Add extension",
+    "addCaption": "Click Add extension, then come back to this page."
+  },
+  "WordLookupIllustration": {
+    "alt": "An English article: click a word and {site} shows its meaning in a small card",
+    "caption": "Click any word while you read — see its meaning in context."
+  }
+}

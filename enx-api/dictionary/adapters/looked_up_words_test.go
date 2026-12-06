@@ -9,31 +9,11 @@ import (
 	"testing"
 
 	"enx-api/utils/sqlitex"
-
-	"github.com/glebarez/sqlite"
-	"gorm.io/gorm"
+	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 func TestLookedUpWordsReturnsOnlyRequestedLookedUpWordsCaseInsensitively(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := sqlitex.DB
-	sqlitex.DB = db
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		sqlitex.DB = old
-		if err := sqlDB.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	if err := db.AutoMigrate(&sqlitex.Word{}, &sqlitex.UserDict{}); err != nil {
-		t.Fatal(err)
-	}
+	db := sqlitextest.Open(t)
 	deleted := int64(1)
 	words := []sqlitex.Word{
 		{Id: "w1", English: "Run"}, {Id: "w2", English: "hello"},
@@ -55,12 +35,17 @@ func TestLookedUpWordsReturnsOnlyRequestedLookedUpWordsCaseInsensitively(t *test
 	if err := db.Create(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
-	got, err := (LookedUpWords{}).LookedUpWords(context.Background(), "u1", []string{"run", "HELLO", "deleted", "unqueried", "other", "missing"})
+	got, err := NewLookedUpWords(db).LookedUpWords(context.Background(), "u1", []string{"run", "HELLO", "deleted", "unqueried", "other", "missing"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	sort.Strings(got)
 	if !reflect.DeepEqual(got, []string{"Run", "hello"}) {
 		t.Fatalf("words %v, want [Run hello]", got)
+	}
+
+	got, err = NewLookedUpWords(db).LookedUpWords(context.Background(), "u1", []string{})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("empty request: words %v, err %v, want no words and no error", got, err)
 	}
 }

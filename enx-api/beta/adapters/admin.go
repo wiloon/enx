@@ -1,0 +1,244 @@
+package adapters
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"enx-api/beta"
+	"enx-api/utils/sqlitex"
+
+	"gorm.io/gorm"
+)
+
+// AdminStore is beta.AdminRepository over the application database.
+type AdminStore struct{ db *gorm.DB }
+
+var _ beta.AdminRepository = (*AdminStore)(nil)
+
+func NewAdminStore(db *gorm.DB) *AdminStore { return &AdminStore{db: db} }
+
+func msPtr(ms *int64) *time.Time {
+	if ms == nil {
+		return nil
+	}
+	t := time.UnixMilli(*ms)
+	return &t
+}
+
+func programOf(p sqlitex.BetaProgram) beta.Program {
+	return beta.Program{ID: p.Id, Name: p.Name, CreatedAt: time.UnixMilli(p.CreatedAt), EndedAt: msPtr(p.EndedAt)}
+}
+
+func linkOf(l sqlitex.BetaInviteLink, programEnded bool, at time.Time) beta.Link {
+	out := beta.Link{
+		ID: l.Id, ProgramID: l.ProgramId, Token: l.Token, MaxClaims: l.MaxClaims, ClaimCount: l.ClaimCount,
+		ExpiresAt: msPtr(l.ExpiresAt), RevokedAt: msPtr(l.RevokedAt), CreatedAt: time.UnixMilli(l.CreatedAt),
+	}
+	if l.AllowedEmail != nil {
+		out.AllowedEmail = *l.AllowedEmail
+	}
+	out.State = beta.LinkState(programEnded, l.RevokedAt != nil, out.ExpiresAt, l.ClaimCount, l.MaxClaims, at)
+	return out
+}
+
+func memberOf(m sqlitex.BetaMembership, email string) beta.Member {
+	out := beta.Member{
+		ID: m.Id, ProgramID: m.ProgramId, UserID: m.UserId, Email: email, CreditsGranted: m.CreditsGranted,
+		StartedAt: time.UnixMilli(m.StartedAt), EndedAt: msPtr(m.EndedAt),
+	}
+	if m.EndReason != nil {
+		out.EndReason = *m.EndReason
+	}
+	return out
+}
+
+func (s *AdminStore) program(tx *gorm.DB, id int64) (sqlitex.BetaProgram, error) {
+	var p sqlitex.BetaProgram
+	err := tx.First(&p, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return p, beta.ErrNotFound
+	}
+	return p, err
+}
+
+func (s *AdminStore) ListPrograms(ctx context.Context) ([]beta.Program, error) {
+	var rows []sqlitex.BetaProgram
+	if err := s.db.WithContext(ctx).Order("id DESC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]beta.Program, len(rows))
+	for i, r := range rows {
+		out[i] = programOf(r)
+	}
+	return out, nil
+}
+
+func (s *AdminStore) CreateProgram(ctx context.Context, name string, at time.Time) (beta.Program, error) {
+	p := sqlitex.BetaProgram{Name: name, CreatedAt: at.UnixMilli()}
+	if err := s.db.WithContext(ctx).Create(&p).Error; err != nil {
+		return beta.Program{}, err
+	}
+	return programOf(p), nil
+}
+
+// EndProgram sets the program's ended_at and ends its still-active
+// memberships in one transaction; an ended program is returned unchanged.
+func (s *AdminStore) EndProgram(ctx context.Context, id int64, at time.Time) (beta.Program, error) {
+	var out beta.Program
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		p, err := s.program(tx, id)
+		if err != nil {
+			return err
+		}
+		if p.EndedAt == nil {
+			ms := at.UnixMilli()
+			if err := tx.Model(&sqlitex.BetaProgram{}).Where("id = ?", id).Update("ended_at", ms).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&sqlitex.BetaMembership{}).Where("program_id = ? AND ended_at IS NULL", id).
+				Updates(map[string]any{"ended_at": ms, "end_reason": beta.EndReasonProgramEnded}).Error; err != nil {
+				return err
+			}
+			p.EndedAt = &ms
+		}
+		out = programOf(p)
+		return nil
+	})
+	return out, err
+}
+
+func (s *AdminStore) CreateLink(ctx context.Context, in beta.LinkInput, at time.Time) (beta.Link, error) {
+	var out beta.Link
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		p, err := s.program(tx, in.ProgramID)
+		if err != nil {
+			return err
+		}
+		if p.EndedAt != nil {
+			return beta.ErrProgramEnded
+		}
+		l := sqlitex.BetaInviteLink{
+			ProgramId: in.ProgramID, Token: in.Token, MaxClaims: in.MaxClaims, CreatedAt: at.UnixMilli(),
+		}
+		if in.AllowedEmail != "" {
+			l.AllowedEmail = &in.AllowedEmail
+		}
+		if in.ExpiresAt != nil {
+			ms := in.ExpiresAt.UnixMilli()
+			l.ExpiresAt = &ms
+		}
+		if err := tx.Create(&l).Error; err != nil {
+			return err
+		}
+		out = linkOf(l, false, at)
+		return nil
+	})
+	return out, err
+}
+
+func (s *AdminStore) ListLinks(ctx context.Context, programID int64, at time.Time) ([]beta.Link, error) {
+	p, err := s.program(s.db.WithContext(ctx), programID)
+	if err != nil {
+		return nil, err
+	}
+	var rows []sqlitex.BetaInviteLink
+	if err := s.db.WithContext(ctx).Where("program_id = ?", programID).Order("id DESC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]beta.Link, len(rows))
+	for i, r := range rows {
+		out[i] = linkOf(r, p.EndedAt != nil, at)
+	}
+	return out, nil
+}
+
+// RevokeLink revokes the link; a revoked link keeps its first revoked_at.
+func (s *AdminStore) RevokeLink(ctx context.Context, id int64, at time.Time) (beta.Link, error) {
+	var out beta.Link
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var l sqlitex.BetaInviteLink
+		if err := tx.First(&l, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+			return beta.ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if l.RevokedAt == nil {
+			ms := at.UnixMilli()
+			if err := tx.Model(&sqlitex.BetaInviteLink{}).Where("id = ?", id).Update("revoked_at", ms).Error; err != nil {
+				return err
+			}
+			l.RevokedAt = &ms
+		}
+		p, err := s.program(tx, l.ProgramId)
+		if err != nil {
+			return err
+		}
+		out = linkOf(l, p.EndedAt != nil, at)
+		return nil
+	})
+	return out, err
+}
+
+func (s *AdminStore) ListMembers(ctx context.Context, programID int64) ([]beta.Member, error) {
+	if _, err := s.program(s.db.WithContext(ctx), programID); err != nil {
+		return nil, err
+	}
+	var rows []sqlitex.BetaMembership
+	if err := s.db.WithContext(ctx).Where("program_id = ?", programID).Order("id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	emails, err := s.emails(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]beta.Member, len(rows))
+	for i, r := range rows {
+		out[i] = memberOf(r, emails[r.UserId])
+	}
+	return out, nil
+}
+
+func (s *AdminStore) emails(ctx context.Context, rows []sqlitex.BetaMembership) (map[string]string, error) {
+	ids := make([]string, len(rows))
+	for i, r := range rows {
+		ids[i] = r.UserId
+	}
+	out := map[string]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var users []sqlitex.User
+	if err := s.db.WithContext(ctx).Select("id", "email").Where("id IN ?", ids).Find(&users).Error; err != nil {
+		return nil, err
+	}
+	for _, u := range users {
+		out[u.Id] = u.Email
+	}
+	return out, nil
+}
+
+// RemoveMember ends an active membership as removed; an ended one keeps its
+// timestamp and reason.
+func (s *AdminStore) RemoveMember(ctx context.Context, id int64, at time.Time) (beta.Member, error) {
+	var out beta.Member
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var m sqlitex.BetaMembership
+		if err := tx.First(&m, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+			return beta.ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if m.EndedAt == nil {
+			ms, reason := at.UnixMilli(), beta.EndReasonRemoved
+			if err := tx.Model(&sqlitex.BetaMembership{}).Where("id = ?", id).
+				Updates(map[string]any{"ended_at": ms, "end_reason": reason}).Error; err != nil {
+				return err
+			}
+			m.EndedAt, m.EndReason = &ms, &reason
+		}
+		out = memberOf(m, "")
+		return nil
+	})
+	return out, err
+}

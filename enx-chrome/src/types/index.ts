@@ -3,6 +3,13 @@
 import type { ArticleChoiceReport } from '@/lib/articleChoiceShare'
 import type { FeedbackSubmission } from '@/lib/feedback'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
+import type { SpanPair } from '@/lib/spanPairs'
+
+export type Sense = {
+  pos: string
+  gloss: string
+  example?: string
+}
 
 export interface WordData {
   // The words row id; absent on a miss, and on an AI definition that was not
@@ -18,7 +25,15 @@ export interface WordData {
   WordType: number
   // Where the definition first came from; absent on a miss (ADR-045). "ai"
   // marks a definition a model wrote rather than the dictionary.
-  Origin?: 'ecdict' | 'ai'
+  Origin?: 'ecdict' | 'ai' | 'wiktionary'
+  // The language this definition was answered in (ADR-098). Absent from an
+  // older server; the client then treats the answer as zh-Hans.
+  ExplanationLanguage?: 'zh-Hans' | 'en'
+  // English-English fields (ADR-098); empty / absent in zh-Hans answers.
+  Senses?: Sense[]
+  LemmaNote?: string
+  PronunciationUS?: string
+  PronunciationUK?: string
   // Present only on a lookup that found nothing, when the server has the AI
   // word fallback set up: CanUse = this user may use it (offer a button; if
   // not, point at billing), Auto = it should also start by itself.
@@ -81,6 +96,9 @@ export interface ContentMessage {
     | 'shouldAutoEnable'
     | 'learningModeStatus'
     | 'pinHintDismissed'
+    | 'learningAccess'
+    | 'getAnonymousEntry'
+    | 'getExplanationLanguage'
   word?: string
   // Set on 'recordWordLookup': the words row id the lookup answered with.
   wordId?: string
@@ -106,14 +124,21 @@ export interface ContentMessage {
   // mirror into the Side Panel (ADR-006). A mirrored card shows this lookup;
   // it never records it a second time.
   ecp?: WordData
+  // Set on 'recordPageWordLookup' when `ecp` is the popover's re-read after
+  // an explanation-language switch: no lookup was counted (ADR-098).
+  reread?: boolean
   // Set on 'translateWordInContext': that word's dictionary definition,
   // looked up by the caller BEFORE sending this message (dictionary-first),
   // so the model can explain a divergence instead of guessing blind. Empty
   // when the word has no dictionary entry or the lookup failed.
-  dictionaryChinese?: string
+  dictionaryDefinition?: string
+  // Set on 'translateWordInContext' with the card's capped, filtered sense
+  // list (ADR-103 Decision 2), and the unnumbered note that goes with it.
+  dictionarySenses?: string[]
+  lemmaNote?: string
   // Set on 'translateSentenceWithWords' (ADR-023 Decision 9): the word cards a
   // sentence absorbed, each with its dictionary meaning ('' when none).
-  sentenceWords?: { word: string; dictionaryChinese: string }[]
+  sentenceWords?: SentenceWordRequest[]
   // Set on 'reportReadingProgress' (ADR-028): one reading session's increment
   // to today's counters. Always a delta, never an absolute -- the content
   // script owns the watermark and reports only what it has not reported yet.
@@ -148,16 +173,31 @@ export interface ReadingStatsDelta {
   articlesRead?: number
 }
 
+export interface SentenceWordRequest {
+  word: string
+  dictionaryDefinition: string
+  dictionarySenses?: string[]
+  lemmaNote?: string
+}
+
 export interface SentenceWordGloss {
   word: string
   chinese: string
   why: string
+  // 1-based pick from the word's sent list (ADR-103 Decision 2).
+  sense?: number
+  // A simpler English synonym for the word in this sentence (ADR-103
+  // Decision 3); absent in zh-Hans and when the model gave none.
+  synonym?: string
 }
 
 export interface BackgroundResponse {
   success: boolean
   queryCount?: number
   known?: boolean
+  // From POST /api/me/word-lookups (ADR-098): updates the assumed language.
+  // From the translate endpoints: the language the answer is in (ADR-103).
+  explanationLanguage?: string
   data?: unknown
   // Set by 'shouldAutoEnable' (adr-039): this page's site is one the user
   // chose "Always enable on this site" for, and they are signed in.
@@ -204,6 +244,9 @@ export interface BackgroundResponse {
   panelOpened?: boolean
   // Set by the 'translateSentence' handler on success.
   chinese?: string
+  // Set by both sentence handlers when the reply carries span pairs (ADR-103
+  // Decision 5): the account has `sentenceSpanPairs` on.
+  pairs?: SpanPair[]
   // Set by the 'translateSentenceWithWords' handler on success: one gloss per
   // requested word, in request order. An empty `chinese` means the model gave
   // none and that word needs an individual translateWordInContext call.
@@ -214,6 +257,11 @@ export interface BackgroundResponse {
   // definition was given, or the model judged the contextual meaning
   // unsurprising.
   why?: string
+  // Set by the 'translateWordInContext' handler: the model's 1-based pick
+  // from the sent dictionarySenses, when it directly matches the sentence.
+  sense?: number
+  // Set by the 'translateWordInContext' handler: the simpler English synonym.
+  synonym?: string
 }
 
 // What a tab's Side Panel should show, stored in chrome.storage.session under
@@ -254,6 +302,8 @@ export interface PanelWordLookupMessage {
 // pending sentence, writing it never triggers sentence translation and never
 // forces the Side Panel open.
 export interface LatestPageWordLookup {
+  // The popover re-read after an explanation-language switch (ADR-098).
+  reread?: boolean
   word: string
   ecp: WordData
   createdAt: number

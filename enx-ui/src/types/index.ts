@@ -37,6 +37,15 @@ export interface WordLookupRecord {
   known: boolean
 }
 
+export type Sense = {
+  pos: string
+  gloss: string
+  example?: string
+}
+
+// The language word explanations come in (ADR-098).
+export type ExplanationLanguage = 'zh-Hans' | 'en'
+
 export interface WordData {
   Id: string
   Key: string
@@ -50,6 +59,15 @@ export interface WordData {
   // "miss", "timeout" or "error". Absent from an older API, and other
   // values may arrive from a newer one.
   Source?: string
+  // The language this definition was answered in (ADR-098).
+  ExplanationLanguage?: ExplanationLanguage
+  // English-English fields (ADR-098); empty / absent in zh-Hans answers.
+  Senses?: Sense[]
+  LemmaNote?: string
+  // The base form a lookup accepts, in either language (ADR-079 Decision 1).
+  Lemma?: string
+  PronunciationUS?: string
+  PronunciationUK?: string
 }
 
 // Mirrors GET /api/billing/me (enx-api/billing/handler.go Me). Status is
@@ -123,10 +141,23 @@ export type PreferenceKey =
   // ADR-047: written by /welcome, never shown on the settings page.
   | 'onboardingCompleted'
 
-export type PreferencesData = Record<PreferenceKey, PreferenceView>
+// The enum preference (ADR-098 Decision 1). Plain strings: the server may
+// hold a value this build doesn't know.
+export interface ExplanationLanguageView {
+  value: string | null
+  effective: string
+  editable: boolean
+}
+
+export type PreferencesData = Record<PreferenceKey, PreferenceView> & {
+  // Missing from an older server's response.
+  explanationLanguage?: ExplanationLanguageView
+}
 
 // A partial update: null returns the key to its default.
-export type PreferenceChanges = Partial<Record<PreferenceKey, boolean | null>>
+export type PreferenceChanges = Partial<
+  Record<PreferenceKey, boolean | null>
+> & { explanationLanguage?: string | null }
 
 export interface CheckoutSessionData {
   url: string
@@ -168,6 +199,9 @@ export interface MeData {
   avatarUrl: string
   // RFC 3339, UTC.
   createdAt: string
+  // Names of the closed-beta programs the user is an active member of
+  // (ADR-102); empty when none.
+  betaPrograms: string[]
 }
 
 // GET /api/admin/words/:word (ADR-021): the raw words-table row, tombstones
@@ -272,6 +306,66 @@ export interface AdminUsersPage {
   total: number
 }
 
+// GET /api/admin/funnel: counts per weekly sign-up cohort. A windowed step is
+// null until the week is old enough to measure it.
+export interface AdminFunnelCohort {
+  weekStart: string
+  signedUp: number
+  firstLookup: number
+  threeLookupDays: number | null
+  week2: number | null
+  week4: number | null
+  firstAiCall: number
+  trialEnded: number
+  firstPayment: number
+}
+
+export interface AdminFunnelPage {
+  // Newest first.
+  cohorts: AdminFunnelCohort[]
+}
+
+// The admin beta endpoints (ADR-102 Decision 7). Times are Unix milliseconds,
+// null while unset.
+export interface BetaProgram {
+  id: number
+  name: string
+  created_at: number
+  ended_at: number | null
+}
+
+export type BetaLinkState = string
+
+export interface BetaLink {
+  id: number
+  program_id: number
+  token: string
+  state: BetaLinkState
+  max_claims: number
+  claim_count: number
+  allowed_email: string
+  expires_at: number | null
+  revoked_at: number | null
+  created_at: number
+}
+
+export interface BetaMember {
+  id: number
+  program_id: number
+  user_id: string
+  email: string
+  credits_granted: number
+  started_at: number
+  ended_at: number | null
+  end_reason: string
+}
+
+export interface BetaLinkInput {
+  max_claims: number
+  allowed_email?: string
+  expires_at?: number
+}
+
 // GET /api/admin/users/:id
 export interface AdminUserDetail {
   user: AdminUserSummary & {
@@ -282,6 +376,37 @@ export interface AdminUserDetail {
   dailyLookups: { date: string; count: number }[]
   // Last 30 days, most spent first.
   aiSpend: { feature: string; credits: number }[]
+  // Every closed-beta membership (ADR-102), ended ones included. The end
+  // fields are null while the membership is active. Times are RFC 3339.
+  betaMemberships: AdminBetaMembership[]
+}
+
+// GET /api/beta/invites/:token (ADR-102): always HTTP 200 for a decided
+// state. `programName` and `credits` come with a state that names a program.
+export interface BetaInvitePreview {
+  state: string
+  programName?: string
+  credits?: number
+}
+
+// POST /api/beta/invites/:token/claim, on success.
+export interface BetaClaimData {
+  creditsGranted: number
+  membership: {
+    id: string
+    programName: string
+    creditsGranted: number
+    startedAt: number
+  }
+}
+
+export interface AdminBetaMembership {
+  programId: string
+  program: string
+  startedAt: string
+  endedAt: string | null
+  endReason: string | null
+  creditsGranted: number
 }
 
 // GET /api/admin/users/:id/transactions, newest first. `next` is the cursor
@@ -394,6 +519,9 @@ export interface WordListEntry {
   firstLookedUpAt: string
   // Only a lookup moves it; marking a word known does not.
   lastLookedUpAt: string
+  // The first English sense, when explanations are in English (ADR-098); the
+  // Chinese is empty then.
+  sense?: { pos: string; gloss: string } | null
 }
 
 // POST /api/mark answers with the word after the toggle.
@@ -406,6 +534,7 @@ export interface MarkedWord {
 export interface WordListPage {
   total: number
   words: WordListEntry[]
+  explanationLanguage?: 'zh-Hans' | 'en'
 }
 
 // GET /api/saved-pages (ADR-032): a page the user saved from the extension

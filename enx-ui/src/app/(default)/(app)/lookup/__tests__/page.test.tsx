@@ -1,0 +1,864 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  QueryClient,
+  QueryClientProvider,
+  focusManager,
+} from '@tanstack/react-query'
+import WordLookupPage from '../page'
+import { apiService } from '@/services/api'
+import type { ApiResponse, WordData, WordLookupRecord } from '@/types'
+
+jest.mock('@/services/api', () => ({
+  apiService: {
+    dictionaryEntries: jest.fn(),
+    recordWordLookup: jest.fn(),
+    getPreferences: jest.fn(),
+    updatePreferences: jest.fn(),
+  },
+}))
+
+const mockIsAdmin = jest.fn(() => ({ isAdmin: false, isLoading: false }))
+jest.mock('@/hooks/useIsAdmin', () => ({ useIsAdmin: () => mockIsAdmin() }))
+
+const mockLookup = apiService.dictionaryEntries as jest.Mock
+const mockRecord = apiService.recordWordLookup as jest.Mock
+
+const run: WordData = {
+  Id: 'w-run',
+  Key: 'run',
+  English: 'run',
+  Pronunciation: 'rʌn',
+  Chinese: 'v. 跑',
+  LoadCount: 3,
+  Known: true,
+  WordType: 0,
+}
+
+const found = (word: WordData): ApiResponse<unknown> => ({
+  success: true,
+  data: [
+    {
+      ...word,
+      Word: word.Key,
+      Status: word.Chinese
+        ? 'found'
+        : ['timeout', 'error'].includes(word.Source ?? '')
+          ? 'failed'
+          : 'not_found',
+    },
+  ],
+})
+
+const recorded: ApiResponse<WordLookupRecord> = {
+  success: true,
+  data: { queryCount: 4, known: false },
+}
+
+function renderPage(client = new QueryClient()) {
+  render(
+    <QueryClientProvider client={client}>
+      <WordLookupPage />
+    </QueryClientProvider>
+  )
+  return client
+}
+
+function submit(word: string) {
+  fireEvent.change(screen.getByLabelText('Enter English word'), {
+    target: { value: word },
+  })
+  fireEvent.submit(screen.getByLabelText('Enter English word').closest('form')!)
+}
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  mockLookup.mockReset()
+  mockIsAdmin.mockReturnValue({ isAdmin: false, isLoading: false })
+  mockRecord.mockResolvedValue(recorded)
+})
+
+it('looks the word up, records the lookup by the answer’s id and shows the count one on', async () => {
+  mockLookup.mockResolvedValue(found(run))
+  renderPage()
+
+  submit('Ran')
+
+  expect(await screen.findByTitle('Looked up 4 times')).toBeInTheDocument()
+  expect(mockLookup).toHaveBeenCalledTimes(1)
+  expect(mockLookup).toHaveBeenCalledWith('ran')
+  expect(mockRecord).toHaveBeenCalledTimes(1)
+  expect(mockRecord).toHaveBeenCalledWith('w-run')
+})
+
+it('looks the word up again and counts again when the same word is resubmitted', async () => {
+  mockLookup.mockResolvedValueOnce(found(run)).mockResolvedValueOnce(found(run))
+  mockRecord.mockResolvedValueOnce(recorded).mockResolvedValueOnce({
+    success: true,
+    data: { queryCount: 5, known: false },
+  })
+  renderPage()
+
+  submit('run')
+  expect(await screen.findByTitle('Looked up 4 times')).toBeInTheDocument()
+  submit('run')
+
+  expect(await screen.findByTitle('Looked up 5 times')).toBeInTheDocument()
+  expect(mockLookup).toHaveBeenCalledTimes(2)
+  expect(mockRecord).toHaveBeenCalledTimes(2)
+})
+
+it('sends one lookup for two submits while the first is pending', async () => {
+  let answer!: (r: ApiResponse<unknown>) => void
+  mockLookup.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+  renderPage()
+
+  submit('run')
+  await screen.findByRole('button', { name: 'Looking up…' })
+  submit('run')
+  await act(async () => answer(found(run)))
+
+  expect(await screen.findByTitle('Looked up 4 times')).toBeInTheDocument()
+  expect(mockLookup).toHaveBeenCalledTimes(1)
+  expect(mockRecord).toHaveBeenCalledTimes(1)
+})
+
+it('sends nothing on a re-render or when the window regains focus', async () => {
+  mockLookup.mockResolvedValue(found(run))
+  const client = new QueryClient()
+  const { rerender } = render(
+    <QueryClientProvider client={client}>
+      <WordLookupPage />
+    </QueryClientProvider>
+  )
+  submit('run')
+  expect(await screen.findByTitle('Looked up 4 times')).toBeInTheDocument()
+
+  rerender(
+    <QueryClientProvider client={client}>
+      <WordLookupPage />
+    </QueryClientProvider>
+  )
+  act(() => {
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+  })
+  await act(async () => {})
+  focusManager.setFocused(undefined)
+
+  expect(mockLookup).toHaveBeenCalledTimes(1)
+  expect(mockRecord).toHaveBeenCalledTimes(1)
+})
+
+it('says no data was found on a miss and counts nothing', async () => {
+  mockLookup.mockResolvedValue(found({ ...run, Chinese: '', Id: '' }))
+  renderPage()
+
+  submit('qwzx')
+
+  expect(
+    await screen.findByText('No data found for "qwzx"')
+  ).toBeInTheDocument()
+  expect(screen.queryByTitle(/^Looked up/)).not.toBeInTheDocument()
+  expect(mockRecord).not.toHaveBeenCalled()
+})
+
+it('shows a definition the API could not cache, without counting it', async () => {
+  mockLookup.mockResolvedValue(found({ ...run, Chinese: 'n. x', Id: '' }))
+  renderPage()
+
+  submit('run')
+
+  expect(await screen.findByText('n. x')).toBeInTheDocument()
+  expect(screen.queryByTitle(/^Looked up/)).not.toBeInTheDocument()
+  expect(mockRecord).not.toHaveBeenCalled()
+})
+
+it.each([
+  [
+    'a failed lookup',
+    { success: false, error: 'Failed to look up', status: 500 },
+  ],
+  [
+    'a 429',
+    {
+      success: false,
+      error: 'Daily lookup limit reached.',
+      status: 429,
+    },
+  ],
+])('shows the API message for %s and counts nothing', async (_, response) => {
+  mockLookup.mockResolvedValue(response)
+  renderPage()
+
+  submit('run')
+
+  const message = await screen.findByText(response.error)
+  expect(message).toHaveClass('text-destructive')
+  expect(message.textContent).toBe(response.error)
+  expect(mockRecord).not.toHaveBeenCalled()
+})
+
+it('still shows the definition when recording the lookup fails', async () => {
+  mockLookup.mockResolvedValue(found(run))
+  mockRecord.mockResolvedValue({
+    success: false,
+    error: 'Too many requests',
+    status: 429,
+  })
+  renderPage()
+
+  submit('run')
+
+  expect(await screen.findByText('v. 跑')).toBeInTheDocument()
+  expect(await screen.findByText('Too many requests')).toBeInTheDocument()
+})
+
+function seededClient() {
+  const client = new QueryClient()
+  client.setQueryData(['word-list', 'all', 'recent', ''], { total: 0 })
+  client.setQueryData(['stats-overview'], { vocabulary: 0 })
+  return client
+}
+
+const invalidated = (client: QueryClient, key: unknown[]) =>
+  client.getQueryState(key)?.isInvalidated
+
+it.each([
+  ['succeeds', recorded],
+  ['fails', { success: false, error: 'Too many requests', status: 429 }],
+])(
+  'refreshes the Word List and the stats once recording the lookup %s',
+  async (_, response) => {
+    let settle!: (r: unknown) => void
+    mockRecord.mockReturnValue(new Promise((resolve) => (settle = resolve)))
+    mockLookup.mockResolvedValue(found(run))
+    const client = renderPage(seededClient())
+
+    submit('run')
+    expect(await screen.findByText('v. 跑')).toBeInTheDocument()
+    expect(invalidated(client, ['word-list', 'all', 'recent', ''])).toBe(false)
+
+    await act(async () => settle(response))
+
+    await waitFor(() =>
+      expect(invalidated(client, ['word-list', 'all', 'recent', ''])).toBe(true)
+    )
+    expect(invalidated(client, ['stats-overview'])).toBe(true)
+  }
+)
+
+it('refreshes nothing after a miss', async () => {
+  mockLookup.mockResolvedValue(found({ ...run, Chinese: '', Id: '' }))
+  const client = renderPage(seededClient())
+
+  submit('qwzx')
+
+  expect(
+    await screen.findByText('No data found for "qwzx"')
+  ).toBeInTheDocument()
+  expect(invalidated(client, ['word-list', 'all', 'recent', ''])).toBe(false)
+  expect(invalidated(client, ['stats-overview'])).toBe(false)
+})
+
+it('holds the card’s place with a skeleton while the lookup is pending', async () => {
+  mockLookup.mockReturnValue(new Promise(() => {}))
+  renderPage()
+
+  submit('run')
+
+  const button = await screen.findByRole('button', { name: 'Looking up…' })
+  expect(button).toBeDisabled()
+  expect(screen.getByTestId('word-result-skeleton')).toBeInTheDocument()
+  expect(screen.queryByText('Looking up word...')).not.toBeInTheDocument()
+})
+
+it.each(['timeout', 'error'])(
+  'says the dictionary did not answer in the error colour after a 200 %s, with nothing to count',
+  async (Source) => {
+    mockIsAdmin.mockReturnValue({ isAdmin: true, isLoading: false })
+    mockLookup.mockResolvedValue(found({ ...run, Chinese: '', Id: '', Source }))
+    renderPage()
+
+    submit('run')
+
+    const shown = await screen.findByText(
+      "The dictionary didn't answer. Please look it up again."
+    )
+    expect(shown).toHaveClass('text-destructive')
+    expect(screen.queryByText(/No data found/)).not.toBeInTheDocument()
+    expect(screen.queryByTitle(/^Looked up/)).not.toBeInTheDocument()
+    expect(mockRecord).not.toHaveBeenCalled()
+  }
+)
+
+it.each(['miss', undefined, 'later', 'local'])(
+  'keeps "No data found" for a miss with Source %s',
+  async (Source) => {
+    mockLookup.mockResolvedValue(found({ ...run, Chinese: '', Id: '', Source }))
+    renderPage()
+
+    submit('qwzx')
+
+    expect(await screen.findByText('No data found for "qwzx"')).toHaveClass(
+      'text-muted-foreground'
+    )
+  }
+)
+
+describe('lookup source', () => {
+  it.each(['local', 'ecdict'])('shows %s to an admin', async (Source) => {
+    mockIsAdmin.mockReturnValue({ isAdmin: true, isLoading: false })
+    mockLookup.mockResolvedValue(found({ ...run, Source }))
+    renderPage()
+
+    submit('run')
+
+    expect(await screen.findByTitle('Lookup source')).toHaveTextContent(
+      new RegExp(`^${Source}$`)
+    )
+  })
+
+  it.each(['local', 'ecdict'])(
+    'does not show %s to an ordinary user',
+    async (Source) => {
+      mockLookup.mockResolvedValue(found({ ...run, Source }))
+      renderPage()
+
+      submit('run')
+
+      expect(await screen.findByText('v. 跑')).toBeInTheDocument()
+      expect(screen.queryByTitle('Lookup source')).not.toBeInTheDocument()
+    }
+  )
+
+  it.each([undefined, 'later', 'miss', 'timeout'])(
+    'shows nothing to an admin for Source %s',
+    async (Source) => {
+      mockIsAdmin.mockReturnValue({ isAdmin: true, isLoading: false })
+      mockLookup.mockResolvedValue(found({ ...run, Source }))
+      renderPage()
+
+      submit('run')
+
+      expect(await screen.findByText('v. 跑')).toBeInTheDocument()
+      expect(screen.queryByTitle('Lookup source')).not.toBeInTheDocument()
+    }
+  )
+})
+
+it('shows an admin a found result with no Clear button', async () => {
+  mockIsAdmin.mockReturnValue({ isAdmin: true, isLoading: false })
+  mockLookup.mockResolvedValue(found(run))
+  renderPage()
+
+  submit('run')
+
+  expect(await screen.findByText('v. 跑')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /clear/i })).toBeNull()
+})
+
+it('shows the definition without a count while recording is pending', async () => {
+  let settle!: (r: unknown) => void
+  mockLookup.mockResolvedValue(found(run))
+  mockRecord.mockReturnValue(
+    new Promise((resolve) => {
+      settle = resolve
+    })
+  )
+  renderPage()
+  submit('run')
+  expect(await screen.findByText('v. 跑')).toBeInTheDocument()
+  expect(screen.queryByTitle(/^Looked up/)).not.toBeInTheDocument()
+  await act(async () => settle(recorded))
+  expect(await screen.findByTitle('Looked up 4 times')).toBeInTheDocument()
+})
+it.each(['Daily lookup limit reached.', 'Too many requests'])(
+  'keeps the definition and shows POST 429 message %s',
+  async (error) => {
+    mockLookup.mockResolvedValue(found(run))
+    mockRecord.mockResolvedValue({ success: false, status: 429, error })
+    renderPage()
+    submit('run')
+    expect(await screen.findByText(error)).toBeInTheDocument()
+    expect(screen.getByText('v. 跑')).toBeInTheDocument()
+    expect(screen.queryByTitle(/^Looked up/)).not.toBeInTheDocument()
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+  }
+)
+const upgradeMessage =
+  'Daily dictionary lookup limit reached. Upgrade to Catglish Pro for a much higher daily limit.'
+const supportMessage =
+  'Daily dictionary lookup limit reached. That is unusually high for a subscription -- please contact support.'
+const rateLimitMessage =
+  'Too many requests. Please slow down and try again in a moment.'
+const upgradeCases: [
+  string,
+  { error: string; code: string; upgrade?: boolean },
+  boolean,
+][] = [
+  [
+    'a free-tier quota 429',
+    { code: 'lookup_quota_exceeded', error: upgradeMessage, upgrade: true },
+    true,
+  ],
+  [
+    'a subscriber quota 429',
+    { code: 'lookup_quota_exceeded', error: supportMessage },
+    false,
+  ],
+  [
+    'a quota 429 after a subscription lookup error',
+    { code: 'lookup_quota_exceeded', error: upgradeMessage },
+    false,
+  ],
+  [
+    'a quota 429 with upgrade false',
+    { code: 'lookup_quota_exceeded', error: upgradeMessage, upgrade: false },
+    false,
+  ],
+  [
+    'a rate-limit 429',
+    { code: 'too_many_requests', error: rateLimitMessage },
+    false,
+  ],
+  [
+    'a rate-limit 429 with upgrade true',
+    { code: 'too_many_requests', error: rateLimitMessage, upgrade: true },
+    false,
+  ],
+]
+describe.each([['definition'], ['recording']])(
+  'quota refusal on the %s',
+  (path) => {
+    it.each(upgradeCases)('for %s', async (_, extra, link) => {
+      const refusal = { success: false, status: 429, ...extra }
+      if (path === 'definition') mockLookup.mockResolvedValue(refusal)
+      else {
+        mockLookup.mockResolvedValue(found(run))
+        mockRecord.mockImplementation(async () => refusal)
+      }
+      renderPage()
+      submit('run')
+      expect(await screen.findByText(refusal.error)).toBeInTheDocument()
+      if (path === 'definition') expect(mockRecord).not.toHaveBeenCalled()
+      else {
+        expect(screen.getByText('v. 跑')).toBeInTheDocument()
+        expect(mockRecord).toHaveBeenCalledTimes(1)
+      }
+      const billing = screen.queryByRole('link', { name: 'See plans' })
+      if (link) expect(billing).toHaveAttribute('href', '/billing')
+      else expect(billing).not.toBeInTheDocument()
+    })
+  }
+)
+it.each([404, 500, 'network'])(
+  'silently retains the definition on recording failure %s',
+  async (status) => {
+    mockLookup.mockResolvedValue(found(run))
+    if (status === 'network') mockRecord.mockRejectedValue(new Error('network'))
+    else
+      mockRecord.mockResolvedValue({ success: false, status, error: 'Failed' })
+    const client = renderPage(seededClient())
+    submit('run')
+    expect(await screen.findByText('v. 跑')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(invalidated(client, ['stats-overview'])).toBe(true)
+    )
+    expect(screen.queryByTitle(/^Looked up/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Failed')).not.toBeInTheDocument()
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+  }
+)
+it('ignores an earlier recording response after another submit', async () => {
+  let first!: (r: unknown) => void
+  let second!: (r: unknown) => void
+  mockLookup
+    .mockResolvedValueOnce(found(run))
+    .mockResolvedValueOnce(
+      found({ ...run, Id: 'w-walk', English: 'walk', Chinese: 'v. 行走' })
+    )
+  mockRecord
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        first = resolve
+      })
+    )
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        second = resolve
+      })
+    )
+  renderPage()
+  submit('run')
+  await screen.findByText('v. 跑')
+  submit('walk')
+  await screen.findByText('v. 行走')
+  await act(async () =>
+    second({ success: true, data: { queryCount: 8, known: false } })
+  )
+  await act(async () => first(recorded))
+  expect(screen.getByText('walk')).toBeInTheDocument()
+  expect(screen.getByTitle('Looked up 8 times')).toBeInTheDocument()
+  expect(screen.queryByTitle('Looked up 4 times')).not.toBeInTheDocument()
+})
+
+// ADR-103 Decision 1: the 中 / EN switch.
+describe('explanation language switch', () => {
+  type Language = 'en' | 'zh-Hans'
+
+  const entry = (fields: Record<string, unknown>): ApiResponse<unknown> => ({
+    success: true,
+    data: [fields],
+  })
+  const definition = (
+    language: Language,
+    text: string,
+    extra: Record<string, unknown> = {}
+  ) =>
+    entry({
+      Status: 'found',
+      Id: 'w-run',
+      English: 'run',
+      ExplanationLanguage: language,
+      ...(language === 'en'
+        ? { Senses: [{ pos: 'verb', gloss: text }] }
+        : { Chinese: text }),
+      ...extra,
+    })
+  const english = definition('en', 'to move fast on foot')
+  const chinese = definition('zh-Hans', 'v. 跑')
+  const miss = (language?: Language) =>
+    entry({ Status: 'not_found', ExplanationLanguage: language })
+  const noAnswer = (language?: Language) =>
+    entry({ Status: 'failed', ExplanationLanguage: language })
+
+  const group = () =>
+    screen.queryByRole('group', { name: 'Explanation language' })
+  const zh = () => screen.getByRole('button', { name: '中' })
+  const en = () => screen.getByRole('button', { name: 'EN' })
+  const selected = () =>
+    [zh(), en()]
+      .filter((b) => b.getAttribute('aria-pressed') === 'true')
+      .map((b) => b.textContent)
+  const press = async (button: HTMLElement) => {
+    await act(async () => {
+      fireEvent.click(button)
+    })
+  }
+  const search = async (word: string) => {
+    await act(async () => submit(word))
+  }
+  const deferred = () => {
+    let resolve!: (r: unknown) => void
+    const promise = new Promise((r) => (resolve = r))
+    return { promise, resolve }
+  }
+  const expectBothDisabled = (disabled: boolean) => {
+    for (const button of [zh(), en()]) {
+      if (disabled) expect(button).toBeDisabled()
+      else expect(button).toBeEnabled()
+    }
+  }
+
+  it('shows no switch and reads no preference before the first search', async () => {
+    renderPage()
+    await act(async () => {})
+
+    expect(group()).not.toBeInTheDocument()
+    expect(apiService.getPreferences).not.toHaveBeenCalled()
+    expect(mockLookup).not.toHaveBeenCalled()
+  })
+
+  it('re-queries the submitted word in the chosen language without saving a preference', async () => {
+    mockLookup.mockResolvedValueOnce(english).mockResolvedValue(chinese)
+    renderPage()
+    await search('run')
+    expect(screen.getByText('to move fast on foot')).toBeInTheDocument()
+    expect(selected()).toEqual(['EN'])
+    fireEvent.change(screen.getByLabelText('Enter English word'), {
+      target: { value: 'walk' },
+    })
+
+    await press(zh())
+
+    expect(mockLookup).toHaveBeenLastCalledWith('run', 'zh-Hans')
+    expect(screen.getByText('v. 跑')).toBeInTheDocument()
+    expect(screen.queryByText('to move fast on foot')).not.toBeInTheDocument()
+    expect(selected()).toEqual(['中'])
+    expect(screen.getByLabelText('Enter English word')).toHaveValue('walk')
+    expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+    expect(mockRecord).toHaveBeenCalledWith('w-run')
+    expect(apiService.updatePreferences).not.toHaveBeenCalled()
+    expect(apiService.getPreferences).not.toHaveBeenCalled()
+  })
+
+  it('does not read again for the language already selected', async () => {
+    mockLookup.mockResolvedValue(english)
+    renderPage()
+    await search('run')
+
+    await press(en())
+
+    expect(mockLookup).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the chosen language for later submissions until the page is reloaded', async () => {
+    mockLookup.mockResolvedValueOnce(english).mockResolvedValue(chinese)
+    const { unmount } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WordLookupPage />
+      </QueryClientProvider>
+    )
+    await search('run')
+    await press(zh())
+
+    await search('walk')
+
+    expect(mockLookup).toHaveBeenLastCalledWith('walk', 'zh-Hans')
+    expect(selected()).toEqual(['中'])
+    expect(mockRecord).toHaveBeenCalledTimes(2)
+
+    unmount()
+    mockLookup.mockResolvedValue(english)
+    renderPage()
+    expect(group()).not.toBeInTheDocument()
+    await search('run')
+
+    expect(mockLookup.mock.calls.at(-1)).toEqual(['run'])
+    expect(selected()).toEqual(['EN'])
+  })
+
+  it('cannot switch while a definition or its recording is pending', async () => {
+    const read = deferred()
+    const recording = deferred()
+    const again = deferred()
+    mockLookup.mockResolvedValueOnce(english).mockReturnValueOnce(read.promise)
+    renderPage()
+    await search('run')
+    mockRecord.mockReturnValue(recording.promise)
+    mockLookup.mockReset()
+    mockLookup
+      .mockReturnValueOnce(read.promise)
+      .mockReturnValueOnce(again.promise)
+
+    // A form read.
+    await search('run')
+    expectBothDisabled(true)
+    await press(zh())
+    expect(mockLookup).toHaveBeenCalledTimes(1)
+
+    // Its recording.
+    await act(async () => read.resolve(english))
+    expectBothDisabled(true)
+    await press(zh())
+    expect(mockLookup).toHaveBeenCalledTimes(1)
+    await act(async () => recording.resolve(recorded))
+    expectBothDisabled(false)
+
+    // A switch read.
+    await press(zh())
+    expectBothDisabled(true)
+    expect(screen.getByTestId('word-result-skeleton')).toBeInTheDocument()
+    await press(en())
+    expect(mockLookup).toHaveBeenCalledTimes(2)
+    await act(async () => again.resolve(chinese))
+    expectBothDisabled(false)
+  })
+
+  it('lets a new search replace a pending switch read', async () => {
+    const late = deferred()
+    mockLookup
+      .mockResolvedValueOnce(english)
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce(definition('zh-Hans', 'v. 行走', { Id: 'w-walk' }))
+    renderPage()
+    await search('run')
+    await press(zh())
+
+    await search('walk')
+
+    expect(mockLookup).toHaveBeenLastCalledWith('walk', 'zh-Hans')
+    expect(screen.getByText('v. 行走')).toBeInTheDocument()
+    await act(async () => late.resolve(chinese))
+    expect(screen.getByText('v. 行走')).toBeInTheDocument()
+    expect(screen.queryByText('v. 跑')).not.toBeInTheDocument()
+    expect(mockRecord).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the quota refusal and its link across switches without recording again', async () => {
+    const message = 'Daily dictionary lookup limit reached.'
+    mockRecord.mockResolvedValue({
+      success: false,
+      status: 429,
+      error: message,
+      code: 'lookup_quota_exceeded',
+      upgrade: true,
+    })
+    mockLookup
+      .mockResolvedValueOnce(english)
+      .mockResolvedValueOnce(chinese)
+      .mockResolvedValueOnce(miss('en'))
+      .mockResolvedValueOnce(chinese)
+    renderPage()
+    await search('run')
+    const expectRefusal = () => {
+      expect(screen.getByText(message)).toBeInTheDocument()
+      expect(
+        screen.getByRole('link', { name: 'See plans' })
+      ).toBeInTheDocument()
+    }
+
+    await press(zh())
+    expectRefusal()
+    await press(en())
+    expect(screen.getByText('No data found for "run"')).toBeInTheDocument()
+    expect(selected()).toEqual(['EN'])
+    await press(zh())
+
+    expectRefusal()
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+  })
+
+  it.each<[string, ApiResponse<unknown>, string[]]>([
+    ['a miss', miss('en'), ['EN']],
+    ['a no-answer', noAnswer('en'), ['EN']],
+    ['a no-answer with no language', noAnswer(), []],
+    [
+      'a definition without an ID',
+      definition('en', 'uncached', { Id: undefined }),
+      ['EN'],
+    ],
+  ])(
+    'records the first recordable definition a switch yields after %s',
+    async (_, first, initially) => {
+      mockLookup
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(chinese)
+        .mockResolvedValueOnce(english)
+      renderPage()
+      await search('run')
+      expect(selected()).toEqual(initially)
+      expect(mockRecord).not.toHaveBeenCalled()
+
+      await press(zh())
+
+      expect(mockRecord).toHaveBeenCalledTimes(1)
+      expect(mockRecord).toHaveBeenCalledWith('w-run')
+      expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
+      await press(en())
+      expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
+      expect(mockRecord).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it.each([
+    ['refused', { success: false, status: 429, error: 'Too many requests' }],
+    ['a server error', { success: false, status: 500, error: 'Failed' }],
+    ['lost on the network', new Error('network')],
+  ])('sends a recording that was %s only once', async (_, outcome) => {
+    if (outcome instanceof Error) mockRecord.mockRejectedValue(outcome)
+    else mockRecord.mockResolvedValue(outcome)
+    mockLookup.mockResolvedValueOnce(english).mockResolvedValue(chinese)
+    renderPage()
+    await search('run')
+
+    await press(zh())
+
+    expect(screen.getByText('v. 跑')).toBeInTheDocument()
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+  })
+
+  const quota429 = {
+    success: false,
+    status: 429,
+    error: 'Daily dictionary lookup limit reached.',
+    code: 'lookup_quota_exceeded',
+    upgrade: true as const,
+  }
+
+  it.each<[string, ApiResponse<unknown> | Error, string, boolean]>([
+    ['a quota 429', quota429, quota429.error, true],
+    [
+      'a 500',
+      { success: false, status: 500, error: 'Dictionary lookup failed' },
+      'Dictionary lookup failed',
+      false,
+    ],
+    [
+      'a network failure',
+      { success: false, error: 'Cannot reach the server.' },
+      'Cannot reach the server.',
+      false,
+    ],
+    [
+      'a failure with no message',
+      { success: false },
+      'Failed to look up the word',
+      false,
+    ],
+    ['a rejected request', new Error('x'), 'Failed to look up the word', false],
+  ])(
+    'shows %s on a switch with nothing selected, then recovers the count',
+    async (_, failure, message, link) => {
+      mockLookup.mockResolvedValueOnce(english)
+      if (failure instanceof Error) mockLookup.mockRejectedValueOnce(failure)
+      else mockLookup.mockResolvedValueOnce(failure)
+      mockLookup.mockResolvedValueOnce(english)
+      renderPage()
+      await search('run')
+
+      await press(zh())
+
+      expect(screen.getByText(message)).toHaveClass('text-destructive')
+      expect(screen.queryByRole('link', { name: 'See plans' }) !== null).toBe(
+        link
+      )
+      expect(screen.queryByText('to move fast on foot')).not.toBeInTheDocument()
+      expect(screen.queryByTitle(/^Looked up/)).not.toBeInTheDocument()
+      expect(selected()).toEqual([])
+      expectBothDisabled(false)
+
+      await press(en())
+
+      expect(mockLookup).toHaveBeenLastCalledWith('run', 'en')
+      expect(screen.queryByText(message)).not.toBeInTheDocument()
+      expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
+      expect(mockRecord).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('recovers the recording refusal and its link after a failed switch', async () => {
+    mockRecord.mockResolvedValue({ ...quota429, error: 'Recording refused.' })
+    mockLookup
+      .mockResolvedValueOnce(english)
+      .mockResolvedValueOnce({ success: false, status: 500, error: 'Boom' })
+      .mockResolvedValueOnce(chinese)
+    renderPage()
+    await search('run')
+    await press(zh())
+    expect(screen.queryByText('Recording refused.')).not.toBeInTheDocument()
+
+    await press(zh())
+
+    expect(screen.getByText('Recording refused.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'See plans' })).toBeInTheDocument()
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends the chosen language after a failed switch, hiding the switch if that search fails', async () => {
+    mockLookup
+      .mockResolvedValueOnce(english)
+      .mockResolvedValueOnce({ success: false, status: 500, error: 'Boom' })
+      .mockResolvedValueOnce({ success: false, status: 500, error: 'Again' })
+    renderPage()
+    await search('run')
+    await press(zh())
+
+    await search('walk')
+
+    expect(mockLookup).toHaveBeenLastCalledWith('walk', 'zh-Hans')
+    expect(screen.getByText('Again')).toBeInTheDocument()
+    expect(group()).not.toBeInTheDocument()
+  })
+})

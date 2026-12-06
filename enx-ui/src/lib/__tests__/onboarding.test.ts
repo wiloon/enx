@@ -64,9 +64,9 @@ describe('onboardingSteps (ADR-047 Decision 2)', () => {
     expect(progress.steps.map((s) => s.id)).toEqual([
       'install',
       'pin',
-      'sign-in',
       'enable',
       'look-up',
+      'sign-in',
     ])
     expect(progress.current).toBe('install')
     expect(progress.complete).toBe(false)
@@ -78,7 +78,7 @@ describe('onboardingSteps (ADR-047 Decision 2)', () => {
       expect(onboardingSteps(fresh, view).steps[0]).toEqual({
         id: 'install',
         status: 'todo',
-        title: 'Add Catglish to Chrome',
+        titleKey: 'install',
       })
     }
   )
@@ -90,20 +90,20 @@ describe('onboardingSteps (ADR-047 Decision 2)', () => {
       expect(progress.steps[0]).toEqual({
         id: 'install',
         status: 'done',
-        title: 'Catglish extension installed',
+        titleKey: 'installDone',
       })
       expect(progress.current).toBe('pin')
     }
   )
 
   it.each(['full', 'signed-out'] as const)(
-    'advances to sign-in when Pin is done or skipped in %s',
+    'advances to turning Catglish on when Pin is done or skipped in %s',
     (view) => {
       for (const pinState of [{ isOnToolbar: true }, { pinSkipped: true }]) {
         expect(
           onboardingSteps({ ...fresh, installed: true, ...pinState }, view)
             .current
-        ).toBe('sign-in')
+        ).toBe('enable')
       }
     }
   )
@@ -119,7 +119,22 @@ describe('onboardingSteps (ADR-047 Decision 2)', () => {
     })
     expect(
       onboardingSteps({ ...fresh, installed: true, isOnToolbar: true }).current
-    ).toBe('sign-in')
+    ).toBe('enable')
+  })
+
+  it('makes the account step current once install, pin and both try items are done', () => {
+    const state = {
+      ...fresh,
+      installed: true,
+      isOnToolbar: true,
+      learningEnabled: true,
+      hasLookedUp: true,
+    }
+    expect(onboardingSteps(state, 'signed-out').current).toBe('sign-in')
+    expect(
+      onboardingSteps({ ...state, learningEnabled: false }, 'signed-out')
+        .current
+    ).toBe('enable')
   })
 
   it('moves past a skipped pin step without ticking it', () => {
@@ -177,7 +192,7 @@ describe('onboardingSteps (ADR-047 Decision 2)', () => {
       learningEnabled: true,
     })
     expect(progress.complete).toBe(false)
-    expect(progress.current).toBe('sign-in')
+    expect(progress.current).toBe('look-up')
   })
 })
 
@@ -188,13 +203,13 @@ describe('the steps each screen shows', () => {
     expect(ids(onboardingSteps(fresh, 'signed-out').steps)).toEqual([
       'install',
       'pin',
-      'sign-in',
       'enable',
       'look-up',
+      'sign-in',
     ])
     expect(
       ids(onboardingSteps({ ...fresh, installed: true }, 'signed-out').steps)
-    ).toEqual(['install', 'pin', 'sign-in', 'enable', 'look-up'])
+    ).toEqual(['install', 'pin', 'enable', 'look-up', 'sign-in'])
   })
 
   it('leaves sign-in and pinning off the Home checklist (Decision 6)', () => {
@@ -211,14 +226,28 @@ describe('the steps each screen shows', () => {
 })
 
 describe('step titles per screen (Decision 6)', () => {
-  const titles = (steps: { id: string; title: string }[]) =>
-    Object.fromEntries(steps.map((s) => [s.id, s.title]))
+  const titles = (steps: { id: string; titleKey: string }[]) =>
+    Object.fromEntries(steps.map((s) => [s.id, s.titleKey]))
 
   it('words the Home steps without a toolbar or an article on the page', () => {
     expect(titles(homeChecklistSteps(false))).toEqual({
-      install: 'Add Catglish to Chrome',
-      enable: 'Turn on Catglish for the article',
-      'look-up': "Click any word you don't know",
+      install: 'install',
+      enable: 'enableHome',
+      'look-up': 'lookUpHome',
+    })
+  })
+
+  it('titles the finished view by what is in place', () => {
+    const state = {
+      ...fresh,
+      installed: true,
+      signedIn: true,
+      isOnToolbar: true,
+    }
+    expect(titles(onboardingSteps(state, 'check').steps)).toEqual({
+      install: 'installDone',
+      pin: 'pinDone',
+      'sign-in': 'signedIn',
     })
   })
 
@@ -227,15 +256,15 @@ describe('step titles per screen (Decision 6)', () => {
       onboardingSteps({ ...fresh, installed: true, signedIn: true }, 'full')
         .steps
     )
-    expect(full.enable).toBe('Turn on Catglish')
-    expect(full['look-up']).toBe('Click any word in the article')
+    expect(full.enable).toBe('enable')
+    expect(full['look-up']).toBe('lookUp')
   })
 
   it('asks a signed-out visitor to create a free account', () => {
     const state = { ...fresh, installed: true, isOnToolbar: true }
     for (const view of ['full', 'signed-out'] as const) {
       expect(titles(onboardingSteps(state, view).steps)['sign-in']).toBe(
-        'Create your free account'
+        'createAccount'
       )
     }
   })
@@ -244,7 +273,7 @@ describe('step titles per screen (Decision 6)', () => {
     const state = { ...fresh, installed: true, signedIn: true }
     for (const view of ['full', 'signed-out'] as const) {
       expect(titles(onboardingSteps(state, view).steps)['sign-in']).toBe(
-        'Sign in'
+        'signIn'
       )
     }
   })
@@ -310,10 +339,13 @@ describe('welcomePanel (#1101)', () => {
     expect(welcomePanel({ ...base, landing: 'done' })).toBe('sample-article')
   })
 
-  it('shows the word-lookup illustration to a visitor with the extension', () => {
+  it('shows the sample article to a confirmed visitor with the extension', () => {
     expect(welcomePanel({ ...base, signedIn: false, landing: 'sign-in' })).toBe(
-      'word-lookup-illustration'
+      'sample-article'
     )
+  })
+
+  it('shows the word-lookup illustration while sign-in is unresolved on a direct visit', () => {
     expect(
       welcomePanel({ ...base, signedIn: undefined, landing: 'loading' })
     ).toBe('word-lookup-illustration')

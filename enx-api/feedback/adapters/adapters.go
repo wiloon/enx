@@ -4,25 +4,30 @@ package adapters
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
 	"enx-api/email"
 	"enx-api/feedback"
+	"enx-api/utils/logger"
 	"enx-api/utils/sqlitex"
 )
 
 // Table is feedback.Store over the feedback table (ADR-076).
-type Table struct{}
+type Table struct{ db *gorm.DB }
+
+// NewTable is the Table over db.
+func NewTable(db *gorm.DB) Table { return Table{db: db} }
 
 var _ feedback.Store = Table{}
 
 // Admit relies on the connection's _txlock=immediate: the transaction takes
 // the write lock at BEGIN, so concurrent admissions run one after another
 // and each sees the rows the previous one committed.
-func (Table) Admit(ctx context.Context, fn func(feedback.Admission) error) error {
-	return sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+func (t Table) Admit(ctx context.Context, fn func(feedback.Admission) error) error {
+	return t.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return fn(feedbackAdmission{tx: tx})
 	})
 }
@@ -63,8 +68,8 @@ func (a feedbackAdmission) Insert(r feedback.Record) error {
 	}).Error
 }
 
-func (Table) List(ctx context.Context, q feedback.ListQuery) ([]feedback.Record, error) {
-	db := sqlitex.DB.WithContext(ctx).Model(&sqlitex.Feedback{})
+func (t Table) List(ctx context.Context, q feedback.ListQuery) ([]feedback.Record, error) {
+	db := t.db.WithContext(ctx).Model(&sqlitex.Feedback{})
 	if q.Kind != "" {
 		db = db.Where("kind = ?", string(q.Kind))
 	}
@@ -86,8 +91,8 @@ func (Table) List(ctx context.Context, q feedback.ListQuery) ([]feedback.Record,
 	return out, nil
 }
 
-func (Table) SetStatus(ctx context.Context, id string, status feedback.Status) (bool, error) {
-	res := sqlitex.DB.WithContext(ctx).Model(&sqlitex.Feedback{}).Where("id = ?", id).Update("status", string(status))
+func (t Table) SetStatus(ctx context.Context, id string, status feedback.Status) (bool, error) {
+	res := t.db.WithContext(ctx).Model(&sqlitex.Feedback{}).Where("id = ?", id).Update("status", string(status))
 	return res.RowsAffected > 0, res.Error
 }
 
@@ -113,16 +118,16 @@ GROUP BY f.host, json_extract(f.details, '$.selector')
 ORDER BY count DESC, host, selector
 LIMIT @limit OFFSET @offset`
 
-func (Table) ArticleChoiceGroups(ctx context.Context, q feedback.GroupQuery) ([]feedback.ArticleChoiceGroup, error) {
+func (t Table) ArticleChoiceGroups(ctx context.Context, q feedback.GroupQuery) ([]feedback.ArticleChoiceGroup, error) {
 	var groups []feedback.ArticleChoiceGroup
-	err := sqlitex.DB.WithContext(ctx).Raw(articleChoiceGroupsSQL, map[string]any{
+	err := t.db.WithContext(ctx).Raw(articleChoiceGroupsSQL, map[string]any{
 		"kind": string(feedback.KindArticleChoice), "status": string(q.Status), "limit": q.Limit, "offset": q.Offset,
 	}).Scan(&groups).Error
 	return groups, err
 }
 
-func (Table) SetArticleChoiceGroupStatus(ctx context.Context, host, selector string, status feedback.Status) (int64, error) {
-	res := sqlitex.DB.WithContext(ctx).Model(&sqlitex.Feedback{}).
+func (t Table) SetArticleChoiceGroupStatus(ctx context.Context, host, selector string, status feedback.Status) (int64, error) {
+	res := t.db.WithContext(ctx).Model(&sqlitex.Feedback{}).
 		Where("kind = ? AND host = ? AND "+selectorExpr+" = ?", string(feedback.KindArticleChoice), host, selector).
 		Update("status", string(status))
 	return res.RowsAffected, res.Error
@@ -130,9 +135,13 @@ func (Table) SetArticleChoiceGroupStatus(ctx context.Context, host, selector str
 
 // Mail is feedback.Notifier over the Resend admin email (ADR-010 Decision
 // 12, ADR-076 decision 7): page reports keep their own email, text and
-// definition records share the generic feedback email.
+// definition records share the generic feedback email. A reply to either
+// goes to the submitting user.
 type Mail struct {
 	Sender *email.Sender
+	// Email looks up userID's account email, "" when there is no such user.
+	// A nil lookup means the email is unknown.
+	Email func(ctx context.Context, userID string) (string, error)
 }
 
 var _ feedback.Notifier = Mail{}
@@ -145,16 +154,37 @@ func (m Mail) NotifyNewFeedback(r feedback.Record) error {
 			return nil
 		}
 		return m.Sender.NotifyAdminPageReport(email.PageReportNotify{
-			URL: r.URL, Host: r.Host, Reason: pr.Reason, Adapter: pr.Adapter, ExtVersion: pr.ExtVersion, CreatedAt: r.CreatedAt,
+			URL: r.URL, Host: r.Host, Reason: pr.Reason, Adapter: pr.Adapter, ExtVersion: pr.ExtVersion,
+			UserID: r.UserID, Email: m.accountEmail(r.UserID), CreatedAt: r.CreatedAt,
 		})
 	case feedback.KindText, feedback.KindDefinition:
 		return m.Sender.NotifyAdminFeedback(email.FeedbackNotify{
-			Kind: string(r.Kind), Text: r.Text, URL: r.URL, Host: r.Host, UserID: r.UserID, RecordID: r.ID,
+			Kind: string(r.Kind), Text: r.Text, URL: r.URL, Host: r.Host, UserID: r.UserID,
+			Email: m.accountEmail(r.UserID), RecordID: r.ID,
 			Context: r.Context, Details: r.Details, CreatedAt: r.CreatedAt,
 		})
 	default:
 		return nil
 	}
+}
+
+// emailLookupTimeout bounds the lookup, which runs while the submission waits.
+const emailLookupTimeout = 2 * time.Second
+
+// accountEmail is userID's trimmed account email, "" when unknown. A failed
+// lookup is logged, and the notification goes out without the address.
+func (m Mail) accountEmail(userID string) string {
+	if m.Email == nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), emailLookupTimeout)
+	defer cancel()
+	address, err := m.Email(ctx, userID)
+	if err != nil {
+		logger.Warnf("⚠️  feedback: account email lookup failed (user_id=%s): %v", userID, err)
+		return ""
+	}
+	return strings.TrimSpace(address)
 }
 
 // jsonObject stores a missing object as {}.

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
 )
@@ -15,11 +16,13 @@ import (
 // Balance until it expires, and is drawn down before the paid pools.
 
 func TestGrantTrialCountsTowardBalance(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
+	seedCreditUser(t, db, userID)
 
-	granted, err := grantTrialInTx(t, userID, "email-"+userID, 100, 7*24*time.Hour)
+	granted, err := grantTrialInTx(t, db, userID, "email-"+userID, 100, 7*24*time.Hour)
 	if err != nil {
 		t.Fatalf("GrantTrialTx: %v", err)
 	}
@@ -27,7 +30,7 @@ func TestGrantTrialCountsTowardBalance(t *testing.T) {
 		t.Fatal("granted = false, want true for a first grant")
 	}
 
-	got, err := Balance(ctx, userID)
+	got, err := ledger.Balance(ctx, userID)
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -37,22 +40,24 @@ func TestGrantTrialCountsTowardBalance(t *testing.T) {
 }
 
 func TestGrantTrialOnlyOncePerAccount(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	mustGrantTrial(t, userID, 100, time.Hour)
-	if err := Settle(ctx, userID, "translate_sentence", 40); err != nil {
+	seedCreditUser(t, db, userID)
+	mustGrantTrial(t, db, userID, 100, time.Hour)
+	if err := ledger.Settle(ctx, userID, "translate_sentence", 40); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 
-	granted, err := grantTrialInTx(t, userID, "email-"+userID, 100, time.Hour)
+	granted, err := grantTrialInTx(t, db, userID, "email-"+userID, 100, time.Hour)
 	if err != nil {
 		t.Fatalf("second GrantTrialTx: %v", err)
 	}
 	if granted {
 		t.Fatal("granted = true on a second call, want false")
 	}
-	got, err := Balance(ctx, userID)
+	got, err := ledger.Balance(ctx, userID)
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -63,25 +68,27 @@ func TestGrantTrialOnlyOncePerAccount(t *testing.T) {
 
 // ADR-062 Decision 3: one trial per email, across deleted accounts.
 func TestGrantTrialRecordsTheEmailAndSkipsItForAnotherAccount(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	first, second := "u-"+t.Name()+"-1", "u-"+t.Name()+"-2"
-	seedCreditUser(t, first)
-	seedCreditUser(t, second)
+	seedCreditUser(t, db, first)
+	seedCreditUser(t, db, second)
 	email := "hmac-" + t.Name()
 
-	if granted, err := grantTrialInTx(t, first, email, 100, time.Hour); err != nil || !granted {
+	if granted, err := grantTrialInTx(t, db, first, email, 100, time.Hour); err != nil || !granted {
 		t.Fatalf("first GrantTrialTx = %v, %v; want true", granted, err)
 	}
 	var grant sqlitex.TrialGrant
-	if err := sqlitex.DB.Where("email_hmac = ?", email).First(&grant).Error; err != nil || grant.UserId != first {
+	if err := db.Where("email_hmac = ?", email).First(&grant).Error; err != nil || grant.UserId != first {
 		t.Fatalf("trial grant record = %+v, %v; want one for %s", grant, err, first)
 	}
 
-	granted, err := grantTrialInTx(t, second, email, 100, time.Hour)
+	granted, err := grantTrialInTx(t, db, second, email, 100, time.Hour)
 	if err != nil || granted {
 		t.Fatalf("GrantTrialTx for the same email = %v, %v; want false, nil", granted, err)
 	}
-	got, err := Balance(ctx, second)
+	got, err := ledger.Balance(ctx, second)
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -93,27 +100,30 @@ func TestGrantTrialRecordsTheEmailAndSkipsItForAnotherAccount(t *testing.T) {
 // The migration backfills a record for every existing user, including one
 // whose sign-up trial failed: that account still gets its own trial.
 func TestGrantTrialGrantsWhenTheRecordIsTheAccountsOwn(t *testing.T) {
+	db := sqlitextest.Open(t)
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
+	seedCreditUser(t, db, userID)
 	email := "hmac-" + t.Name()
-	if err := sqlitex.DB.Create(&sqlitex.TrialGrant{EmailHmac: email, UserId: userID, GrantedAt: 1}).Error; err != nil {
+	if err := db.Create(&sqlitex.TrialGrant{EmailHmac: email, UserId: userID, GrantedAt: 1}).Error; err != nil {
 		t.Fatalf("seed trial_grants: %v", err)
 	}
 
-	if granted, err := grantTrialInTx(t, userID, email, 100, time.Hour); err != nil || !granted {
+	if granted, err := grantTrialInTx(t, db, userID, email, 100, time.Hour); err != nil || !granted {
 		t.Fatalf("GrantTrialTx = %v, %v; want true for the record's own account", granted, err)
 	}
 }
 
 func TestGrantTrialWithoutAnEmailGrantsNothing(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	granted, err := grantTrialInTx(t, userID, "", 100, time.Hour)
+	seedCreditUser(t, db, userID)
+	granted, err := grantTrialInTx(t, db, userID, "", 100, time.Hour)
 	if err != nil || granted {
 		t.Fatalf("GrantTrialTx without an email = %v, %v; want false, nil", granted, err)
 	}
-	got, err := Balance(ctx, userID)
+	got, err := ledger.Balance(ctx, userID)
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -123,15 +133,17 @@ func TestGrantTrialWithoutAnEmailGrantsNothing(t *testing.T) {
 }
 
 func TestGrantTrialZeroAmountIsOff(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
+	seedCreditUser(t, db, userID)
 
-	granted, err := grantTrialInTx(t, userID, "email-"+userID, 0, time.Hour)
+	granted, err := grantTrialInTx(t, db, userID, "email-"+userID, 0, time.Hour)
 	if err != nil || granted {
 		t.Fatalf("GrantTrialTx(0) = %v, %v; want false, nil", granted, err)
 	}
-	got, err := Balance(ctx, userID)
+	got, err := ledger.Balance(ctx, userID)
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -144,34 +156,36 @@ func TestGrantTrialZeroAmountIsOff(t *testing.T) {
 // skipped (no email HMAC then); the later trial grant adds to that bonus and
 // keeps its later expiry (ADR-051 Decision 4).
 func TestGrantTrialAddsToABonusAlreadyInTheTrialPool(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 5, 0)
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 5, 0)
 	start := time.Now().Truncate(time.Second)
 	setClock(t, start)
 	bonusExpiry := start.Add(14 * 24 * time.Hour)
-	if _, err := GrantReferralBonus(ctx, userID, ReferralBonus{
+	if _, err := ledger.GrantReferralBonus(ctx, userID, ReferralBonus{
 		Amount: 50, ExpiresAt: bonusExpiry,
 		TrialAmount: 100, TrialTTL: 7 * 24 * time.Hour, EmailHMAC: "",
 	}); err != nil {
 		t.Fatalf("GrantReferralBonus: %v", err)
 	}
 
-	if granted, err := grantTrialInTx(t, userID, "email-"+userID, 100, 7*24*time.Hour); err != nil || !granted {
+	if granted, err := grantTrialInTx(t, db, userID, "email-"+userID, 100, 7*24*time.Hour); err != nil || !granted {
 		t.Fatalf("GrantTrialTx = %v, %v; want true", granted, err)
 	}
 
-	acc := loadAccount(t, userID)
+	acc := loadAccount(t, db, userID)
 	if acc.TrialBalance != 150 || acc.TrialExpiresAt == nil || *acc.TrialExpiresAt != bonusExpiry.Unix() {
 		t.Fatalf("got trial=%d expires=%v, want 150 / %d (the bonus's expiry)", acc.TrialBalance, acc.TrialExpiresAt, bonusExpiry.Unix())
 	}
-	total, err := Balance(ctx, userID)
+	total, err := ledger.Balance(ctx, userID)
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
 	var rows []sqlitex.CreditTransaction
-	if err := sqlitex.DB.Where("user_id = ? AND type = ?", userID, TypeGrantTrial).Find(&rows).Error; err != nil {
+	if err := db.Where("user_id = ? AND type = ?", userID, TypeGrantTrial).Find(&rows).Error; err != nil {
 		t.Fatalf("load GRANT_TRIAL rows: %v", err)
 	}
 	if len(rows) != 1 || rows[0].Amount != 100 || rows[0].BalanceAfter != 150 ||
@@ -183,27 +197,29 @@ func TestGrantTrialAddsToABonusAlreadyInTheTrialPool(t *testing.T) {
 // A bonus that expired with a leftover is forfeited first, so the trial pool
 // then holds exactly the trial, on the trial's own expiry.
 func TestGrantTrialForfeitsAnExpiredBonusFirst(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
+	seedCreditUser(t, db, userID)
 	start := time.Now().Truncate(time.Second)
 	setClock(t, start)
-	if _, err := GrantReferralBonus(ctx, userID, ReferralBonus{Amount: 50, ExpiresAt: start.Add(time.Hour)}); err != nil {
+	if _, err := ledger.GrantReferralBonus(ctx, userID, ReferralBonus{Amount: 50, ExpiresAt: start.Add(time.Hour)}); err != nil {
 		t.Fatalf("GrantReferralBonus: %v", err)
 	}
 	at := start.Add(2 * time.Hour)
 	setClock(t, at)
 
-	if granted, err := grantTrialInTx(t, userID, "email-"+userID, 100, 7*24*time.Hour); err != nil || !granted {
+	if granted, err := grantTrialInTx(t, db, userID, "email-"+userID, 100, 7*24*time.Hour); err != nil || !granted {
 		t.Fatalf("GrantTrialTx = %v, %v; want true", granted, err)
 	}
 
-	acc := loadAccount(t, userID)
+	acc := loadAccount(t, db, userID)
 	if want := at.Add(7 * 24 * time.Hour).Unix(); acc.TrialBalance != 100 || acc.TrialExpiresAt == nil || *acc.TrialExpiresAt != want {
 		t.Fatalf("got trial=%d expires=%v, want 100 / %d", acc.TrialBalance, acc.TrialExpiresAt, want)
 	}
 	var rows []sqlitex.CreditTransaction
-	if err := sqlitex.DB.Where("user_id = ? AND type IN ?", userID, []string{TypeExpire, TypeGrantTrial}).
+	if err := db.Where("user_id = ? AND type IN ?", userID, []string{TypeExpire, TypeGrantTrial}).
 		Order("rowid").Find(&rows).Error; err != nil {
 		t.Fatalf("load ledger rows: %v", err)
 	}
@@ -215,15 +231,17 @@ func TestGrantTrialForfeitsAnExpiredBonusFirst(t *testing.T) {
 }
 
 func TestBalanceIgnoresExpiredTrial(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 5, 0)
-	mustGrantTrial(t, userID, 100, time.Hour)
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 5, 0)
+	mustGrantTrial(t, db, userID, 100, time.Hour)
 
 	setClock(t, time.Now().Add(time.Hour+time.Second))
 
-	got, err := Balance(ctx, userID)
+	got, err := ledger.Balance(ctx, userID)
 	if err != nil {
 		t.Fatalf("Balance: %v", err)
 	}
@@ -233,34 +251,36 @@ func TestBalanceIgnoresExpiredTrial(t *testing.T) {
 }
 
 func TestSettleAfterExpiryForfeitsTrialAndRecordsExpire(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 10, 0)
-	mustGrantTrial(t, userID, 30, time.Hour)
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 10, 0)
+	mustGrantTrial(t, db, userID, 30, time.Hour)
 	setClock(t, time.Now().Add(2*time.Hour))
 
-	if err := Settle(ctx, userID, "translate_sentence", 4); err != nil {
+	if err := ledger.Settle(ctx, userID, "translate_sentence", 4); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 
-	acc := loadAccount(t, userID)
+	acc := loadAccount(t, db, userID)
 	if acc.TrialBalance != 0 || acc.SubscriptionBalance != 6 {
 		t.Fatalf("got trial=%d subscription=%d, want 0/6 (expired trial not spent)", acc.TrialBalance, acc.SubscriptionBalance)
 	}
 	var rows []sqlitex.CreditTransaction
-	if err := sqlitex.DB.Where("user_id = ? AND type = ?", userID, TypeExpire).Find(&rows).Error; err != nil {
+	if err := db.Where("user_id = ? AND type = ?", userID, TypeExpire).Find(&rows).Error; err != nil {
 		t.Fatalf("load EXPIRE rows: %v", err)
 	}
 	if len(rows) != 1 || rows[0].Amount != -30 {
 		t.Fatalf("EXPIRE rows = %+v, want one row of -30", rows)
 	}
 
-	if err := Settle(ctx, userID, "translate_sentence", 1); err != nil {
+	if err := ledger.Settle(ctx, userID, "translate_sentence", 1); err != nil {
 		t.Fatalf("second Settle: %v", err)
 	}
 	var count int64
-	if err := sqlitex.DB.Model(&sqlitex.CreditTransaction{}).Where("user_id = ? AND type = ?", userID, TypeExpire).Count(&count).Error; err != nil {
+	if err := db.Model(&sqlitex.CreditTransaction{}).Where("user_id = ? AND type = ?", userID, TypeExpire).Count(&count).Error; err != nil {
 		t.Fatalf("count EXPIRE rows: %v", err)
 	}
 	if count != 1 {
@@ -269,11 +289,13 @@ func TestSettleAfterExpiryForfeitsTrialAndRecordsExpire(t *testing.T) {
 }
 
 func TestSettleConcurrentKeepsTrialNonNegativeAndLosesNothing(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 10, 100)
-	mustGrantTrial(t, userID, 20, time.Hour)
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 10, 100)
+	mustGrantTrial(t, db, userID, 20, time.Hour)
 
 	const goroutines, costEach = 50, 3
 	var wg sync.WaitGroup
@@ -282,7 +304,7 @@ func TestSettleConcurrentKeepsTrialNonNegativeAndLosesNothing(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := Settle(ctx, userID, "translate_sentence", costEach); err != nil {
+			if err := ledger.Settle(ctx, userID, "translate_sentence", costEach); err != nil {
 				errs <- err
 			}
 		}()
@@ -293,7 +315,7 @@ func TestSettleConcurrentKeepsTrialNonNegativeAndLosesNothing(t *testing.T) {
 		t.Fatalf("Settle: %v", err)
 	}
 
-	acc := loadAccount(t, userID)
+	acc := loadAccount(t, db, userID)
 	if acc.TrialBalance != 0 || acc.SubscriptionBalance != 0 {
 		t.Fatalf("got trial=%d subscription=%d, want both drained to exactly 0", acc.TrialBalance, acc.SubscriptionBalance)
 	}
@@ -302,18 +324,18 @@ func TestSettleConcurrentKeepsTrialNonNegativeAndLosesNothing(t *testing.T) {
 	}
 }
 
-func mustGrantTrial(t *testing.T, userID string, amount int64, ttl time.Duration) {
+func mustGrantTrial(t *testing.T, db *gorm.DB, userID string, amount int64, ttl time.Duration) {
 	t.Helper()
-	if _, err := grantTrialInTx(t, userID, "email-"+userID, amount, ttl); err != nil {
+	if _, err := grantTrialInTx(t, db, userID, "email-"+userID, amount, ttl); err != nil {
 		t.Fatalf("setup GrantTrialTx: %v", err)
 	}
 }
 
 // grantTrialInTx grants the trial the way the sign-up hook does: through
 // GrantTrialTx inside a transaction of its own.
-func grantTrialInTx(t *testing.T, userID, emailHMAC string, amount int64, ttl time.Duration) (granted bool, err error) {
+func grantTrialInTx(t *testing.T, db *gorm.DB, userID, emailHMAC string, amount int64, ttl time.Duration) (granted bool, err error) {
 	t.Helper()
-	err = sqlitex.DB.Transaction(func(tx *gorm.DB) error {
+	err = db.Transaction(func(tx *gorm.DB) error {
 		granted, err = GrantTrialTx(tx, userID, emailHMAC, amount, ttl)
 		return err
 	})
@@ -329,17 +351,19 @@ func setClock(t *testing.T, at time.Time) {
 }
 
 func TestSettleDrawsTrialBeforeSubscriptionAndTopup(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 10, 10)
-	mustGrantTrial(t, userID, 5, time.Hour)
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 10, 10)
+	mustGrantTrial(t, db, userID, 5, time.Hour)
 
-	if err := Settle(ctx, userID, "translate_sentence", 8); err != nil {
+	if err := ledger.Settle(ctx, userID, "translate_sentence", 8); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 
-	acc := loadAccount(t, userID)
+	acc := loadAccount(t, db, userID)
 	if acc.TrialBalance != 0 || acc.SubscriptionBalance != 7 || acc.TopupBalance != 10 {
 		t.Fatalf("got trial=%d subscription=%d topup=%d, want 0/7/10",
 			acc.TrialBalance, acc.SubscriptionBalance, acc.TopupBalance)
@@ -347,17 +371,19 @@ func TestSettleDrawsTrialBeforeSubscriptionAndTopup(t *testing.T) {
 }
 
 func TestSettleOverrunSpillsFromTrialThroughToTopup(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	seedPaidPools(t, userID, 2, 1)
-	mustGrantTrial(t, userID, 3, time.Hour)
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 2, 1)
+	mustGrantTrial(t, db, userID, 3, time.Hour)
 
-	if err := Settle(ctx, userID, "translate_sentence", 10); err != nil {
+	if err := ledger.Settle(ctx, userID, "translate_sentence", 10); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 
-	acc := loadAccount(t, userID)
+	acc := loadAccount(t, db, userID)
 	if acc.TrialBalance != 0 || acc.SubscriptionBalance != 0 || acc.TopupBalance != -4 {
 		t.Fatalf("got trial=%d subscription=%d topup=%d, want 0/0/-4",
 			acc.TrialBalance, acc.SubscriptionBalance, acc.TopupBalance)
@@ -368,22 +394,24 @@ func TestSettleOverrunSpillsFromTrialThroughToTopup(t *testing.T) {
 // the part of a charge the trial can't cover is written off, so top-up stays
 // at zero and the ledger records only what was actually taken.
 func TestSettleWritesOffTrialOnlyOverrun(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
-	seedCreditUser(t, userID)
-	mustGrantTrial(t, userID, 3, time.Hour)
+	seedCreditUser(t, db, userID)
+	mustGrantTrial(t, db, userID, 3, time.Hour)
 
-	if err := Settle(ctx, userID, "translate_sentence", 10); err != nil {
+	if err := ledger.Settle(ctx, userID, "translate_sentence", 10); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 
-	acc := loadAccount(t, userID)
+	acc := loadAccount(t, db, userID)
 	if acc.TrialBalance != 0 || acc.SubscriptionBalance != 0 || acc.TopupBalance != 0 {
 		t.Fatalf("got trial=%d subscription=%d topup=%d, want 0/0/0",
 			acc.TrialBalance, acc.SubscriptionBalance, acc.TopupBalance)
 	}
 	var rows []sqlitex.CreditTransaction
-	if err := sqlitex.DB.Where("user_id = ? AND type = ?", userID, TypeSettle).Find(&rows).Error; err != nil {
+	if err := db.Where("user_id = ? AND type = ?", userID, TypeSettle).Find(&rows).Error; err != nil {
 		t.Fatalf("load SETTLE rows: %v", err)
 	}
 	if len(rows) != 1 || rows[0].Amount != -3 || rows[0].BalanceAfter != 0 {

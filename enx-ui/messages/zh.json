@@ -1,0 +1,253 @@
+{
+  "SiteHeader": {
+    "mainNav": "主导航",
+    "addToChrome": "添加到 Chrome"
+  },
+  "SiteNav": {
+    "features": "功能",
+    "howItWorks": "使用方法",
+    "pricing": "价格",
+    "whyCatglish": "为什么选 Catglish",
+    "help": "帮助"
+  },
+  "SiteMobileMenu": {
+    "menu": "菜单",
+    "openMenu": "打开菜单",
+    "closeMenu": "关闭菜单"
+  },
+  "HeaderAuthLinks": {
+    "checking": "正在检查登录状态",
+    "signIn": "登录",
+    "goToApp": "进入应用"
+  },
+  "UiLanguageSwitch": {
+    "label": "界面语言",
+    "en": "English",
+    "zh": "简体中文"
+  },
+  "UiLanguageBar": {
+    "offer": "查看中文版",
+    "close": "关闭"
+  },
+  "SiteFooter": {
+    "tagline": "在浏览器里借助 AI 读英文。",
+    "product": "产品",
+    "addToChrome": "添加到 Chrome",
+    "pricing": "价格",
+    "goToApp": "进入应用",
+    "resources": "资源",
+    "help": "帮助",
+    "legal": "法律",
+    "privacy": "隐私政策",
+    "terms": "用户协议",
+    "refund": "退款政策",
+    "dataSources": "数据来源",
+    "otherLanguageTerms": "English terms"
+  },
+  "Plans": {
+    "nameFree": "免费版",
+    "namePro": "Catglish Pro",
+    "nameProPlus": "Catglish Pro+",
+    "nameMax": "Catglish Max",
+    "nameSmall": "小额充值",
+    "nameMedium": "中额充值",
+    "nameLarge": "大额充值",
+    "priceMonthly": "{price}/月",
+    "creditsMonthly": "{credits, number} 积分/月",
+    "priceCny": "¥{price, number}",
+    "creditsOnce": "{credits, number} 积分",
+    "freeNote": "AI 翻译会消耗试用积分、订阅积分或充值积分。",
+    "freeUnderlines": "在任何英文网页上，为你查过的单词加下划线",
+    "freeLookupsCapped": "点击任意单词查看词典释义，每日查词配额 {limit, number} 次",
+    "freeLookupsLimited": "点击任意单词查看词典释义，设有每日查词配额",
+    "freeWordList": "根据你查过的词自动生成单词表",
+    "freeTrial": "新账户可获 {amount, number} 试用积分，有效期 {days} 天",
+    "paidEverythingInFree": "包含免费版的全部功能",
+    "paidAiTranslation": "AI 翻译句子和语境中的词义",
+    "subscriptionCreditsRule": "每月发放一批新的 AI 翻译积分。未用完的订阅积分在每个订阅周期结束时过期。",
+    "creditCostRule": "AI 翻译按长度计费，每次请求至少 1 积分。",
+    "topupCreditsRule": "一次性充值 AI 翻译积分，无需订阅。充值积分永不过期，并在订阅积分之后使用。"
+  },
+  "PricingPage": {
+    "title": "价格 — {siteName}",
+    "description": "{siteName} 可免费使用。付费订阅每月提供 AI 翻译积分。",
+    "heading": "价格",
+    "intro": "阅读、下划线和查词都是免费的。只有需要 AI 翻译时才需付费，可按月订阅，也可按需充值。",
+    "monthlyHeading": "订阅",
+    "monthlyIntro": "{subscriptionRule}{costRule}可随时取消。",
+    "topupHeading": "充值",
+    "getStarted": "开始使用",
+    "subscribe": "订阅",
+    "buy": "购买",
+    "cnNote": "价格以人民币计。详见<refund>退款政策</refund>和<terms>用户协议</terms>。",
+    "cnDescription": "{siteName} AI 翻译充值积分，以人民币计价。即将开放购买。",
+    "cnIntro": "为 AI 翻译充值积分。阅读、下划线和查词无需积分。",
+    "purchaseComingSoon": "即将开放购买。当前价格仅为预览。",
+    "note": "价格以美元计。详见<refund>退款政策</refund>和<terms>用户协议</terms>。"
+  },
+  "Landing": {
+    "title": "{siteName} — 用英文读懂英文",
+    "description": "{siteName}，用英文读懂英文。让你一直读英文，只在卡住的单词或句子上给你帮助，告诉你单词在这句话里的意思，查过的词再遇到时会带着下划线。不做整页翻译。",
+    "Hero": {
+      "tagline": "Read English in English",
+      "gloss": "用英文读懂英文",
+      "subtitle": "只在卡住的地方给你帮助。查过的词，下次遇到会带着下划线。",
+      "addToChrome": "免费添加到 Chrome",
+      "goToApp": "进入应用",
+      "pricingLine": "免费使用 · AI 翻译套餐 {price}起 · <link>查看价格</link>",
+      "seeHow": "看看怎么用",
+      "trySample": "在示例文章上试试",
+      "extensionComingSoon": "浏览器扩展即将上线"
+    },
+    "DemoVideo": {
+      "comingSoon": "演示视频即将上线"
+    },
+    "Features": {
+      "heading": "读网页，也学英语。",
+      "underlineTitle": "查过的词会带着下划线回来",
+      "underlineBody": "你查过的词，再出现时会有彩色下划线。查得越多次，颜色越淡。这个功能可以关掉，关掉后页面是干净的，点击查词仍然可用。",
+      "underlineAlt": "一篇文章，查过的词带着同一种颜色的深浅下划线",
+      "meaningTitle": "这个词在这句话里是什么意思",
+      "meaningBody": "词典会列出一个词的所有意思。你点一个词，Catglish 还会告诉你哪个意思适合你正在读的这句话，不用再猜。",
+      "meaningAlt": "句子中被点击的词，侧边栏显示适合这句话的那一个意思",
+      "clickTitle": "点任意单词，看它的意思",
+      "clickBody": "点一下文中的单词，弹窗会显示释义、音标、你查过几次，以及你是否已标记为认识。不用设置，Catglish 开着就能用。",
+      "clickAlt": "英文文章上的查词弹窗",
+      "translateTitle": "选中句子，翻译它",
+      "translateBody": "拖选一整句，Catglish 在侧边栏翻译它，原文始终在眼前。如果只选一小段短语，它会结合上下文解释这段短语。",
+      "translateAlt": "侧边栏显示一个句子、它的译文，以及被点击的词在上下文中的意思"
+    },
+    "Comparison": {
+      "heading": "Catglish 有什么不同",
+      "lookupTitle": "不是查词插件",
+      "lookupBody": "查词插件只显示释义，弹窗一关，这个词就被忘了。Catglish 会记住你查过的每个词，下次它在任何网页出现时，都会加上下划线。",
+      "lookupAlt": "用查词插件，这个词下次看起来和别的词一样；用 Catglish，它会带着下划线回来",
+      "translatorTitle": "不是整页翻译器",
+      "translatorBody": "整页翻译器给你一个中文页面，你就不再读英文了。Catglish 故意不做整页翻译：页面保持英文，你只翻译卡住的那一句。",
+      "translatorAlt": "整页翻译器把页面变成中文；Catglish 让页面保持英文，只翻译一句话"
+    },
+    "HowItWorks": {
+      "heading": "怎么用",
+      "step1Title": "添加扩展",
+      "step1Body": "在 Chrome 应用商店点一下安装，然后把 Catglish 图标固定到工具栏。",
+      "step1BodyCn": "浏览器扩展即将上线。上线后添加扩展，并把 Catglish 图标固定到工具栏。",
+      "step2Title": "用 Catglish 阅读",
+      "step2Body": "打开任意英文网页，点图标，再点 <chip></chip>（用 Catglish 阅读）按钮。",
+      "step3Title": "放心读",
+      "step3Body": "点一下查词，选中就翻译。查过的词会进入你的 Word List，在任何地方再出现时都带着下划线。"
+    },
+    "InstallCTA": {
+      "heading": "开始用 Catglish 阅读",
+      "intro": "免费安装。读得越多，词汇越多。",
+      "addToChrome": "添加到 Chrome",
+      "goToApp": "进入应用",
+      "comingSoon": "{browsers}即将推出。"
+    }
+  },
+  "Onboarding": {
+    "install": "把 {site} 添加到 Chrome",
+    "installDone": "{site} 扩展已安装",
+    "signIn": "登录",
+    "signedIn": "已登录",
+    "createAccount": "创建免费账号",
+    "pin": "固定 {site} 图标",
+    "pinDone": "{site} 图标已固定",
+    "enable": "开启 {site}",
+    "enableHome": "为文章开启 {site}",
+    "lookUp": "点击文章中的任意单词",
+    "lookUpHome": "点击任何你不认识的单词"
+  },
+  "Welcome": {
+    "siteDescriptions": {
+      "InfoQ": "软件工程文章",
+      "Anthropic News": "AI 研究与产品动态",
+      "The Guardian": "新闻与长文",
+      "AP News": "简短、平实的新闻报道",
+      "NPR": "新闻与故事",
+      "Standard Ebooks": "免费的经典图书"
+    },
+    "title": "欢迎使用 {site}",
+    "checkingExtension": "正在检查扩展…",
+    "checkingExtensionLabel": "正在检查扩展",
+    "loadingLabel": "加载中",
+    "loading": "加载中…",
+    "stepDone": "已完成",
+    "stepSkipped": "已跳过",
+    "stepCurrent": "当前步骤",
+    "stepTodo": "待完成",
+    "pinHelp": "点击 Chrome 工具栏中的拼图图标，再点击 {site} 旁边的图钉。{site} 开启时，图标上会显示徽标。",
+    "pinAlt": "Chrome 工具栏：点击拼图图标，再点击 {site} 旁边的图钉",
+    "skipPin": "跳过",
+    "enableHelp": "点击工具栏中的 {site} 图标，然后按下 <chip></chip>（用 {site} 阅读）按钮。",
+    "enableAlt": "{site} 弹窗，其中 Read with {site}（用 {site} 阅读）按钮被高亮",
+    "lookUpRight": "试试右边文章里的任意单词 →",
+    "lookUpBelow": "试试下面文章里的任意单词 ↓",
+    "accountIntro": "登录后查过的单词，下次再看到时会带下划线；你的单词表会在多台设备间同步，还能使用整句翻译和 AI 解释。",
+    "creditsTerms": "含 {amount, number} 个免费 AI 额度，有效期 {days} 天。",
+    "creditsUnknown": "含免费 AI 额度，助你快速上手。",
+    "createAccountButton": "创建免费账号",
+    "haveAccount": "已有账号？<link>登录</link>",
+    "installIntro": "安装 {site}，在浏览英文网页时即可查词。安装后请回到这里继续设置。",
+    "addToChrome": "Add to Chrome（添加到 Chrome）",
+    "comingSoon": "即将上架 Chrome 应用商店",
+    "enhancedProtectionNote": "开启“增强型保护”（Enhanced protection）后，Chrome 可能会显示 “Proceed with caution”（谨慎操作），因为 Enhanced Safe Browsing（增强型安全浏览）尚未信任 {site}。要继续，请选择 “Continue to install”（继续安装）。",
+    "offlineHelp": "无法访问 Chrome 应用商店？<link>通过 ZIP 文件手动安装</link>。",
+    "needsChromium": "{site} 需要 Chrome（或 Edge 等其他 Chromium 内核浏览器）。",
+    "skipSetup": "跳过设置",
+    "finishLater": "你可以稍后在控制台里完成设置。",
+    "shortcutHint": "或按 {key}",
+    "allSet": "一切就绪",
+    "finishedHelp": "在任意英文文章页面上，点击工具栏中的 {site} 图标，然后按下 <chip></chip> 按钮。",
+    "somethingToRead": "推荐阅读",
+    "opensInNewTab": "（在新标签页打开）",
+    "dashboard": "进入你的控制台",
+    "sampleArticleLabel": "示例文章"
+  },
+  "BetaJoin": {
+    "title": "加入内测",
+    "loading": "加载中…",
+    "signedOutIntro": "登录或注册免费账号，即可加入本次内测。",
+    "signIn": "登录",
+    "signUp": "注册账号",
+    "reward": "一个月的 Pro 额度，永不过期",
+    "info": "了解内测",
+    "join": "加入内测",
+    "joining": "加入中…",
+    "joinedTitle": "加入成功",
+    "joined": "已向你的账号添加 {credits, number} 点额度。",
+    "account": "前往我的账号",
+    "retryPreview": "重试",
+    "notice": {
+      "not_found": "找不到这个邀请链接。",
+      "revoked": "这个邀请链接已被撤销。",
+      "expired": "这个邀请链接已过期。",
+      "full": "这个邀请链接的名额已满。",
+      "program_ended": "本次内测已结束。",
+      "wrong_email": "这个邀请对应的是另一个邮箱地址。请使用被邀请的邮箱登录后再加入。",
+      "already_member": "你已经在本次内测中了。",
+      "already_claimed": "你已经加入过本次内测。",
+      "unavailable": "内测报名暂时不可用。",
+      "account_disabled": "此账号已被停用。",
+      "email_required": "你的账号没有邮箱地址，请联系客服添加。",
+      "sign_in_again": "无法验证你的登录。请刷新页面，必要时重新登录。",
+      "deletion_in_progress": "你的账号正在删除中，请稍后再试。",
+      "retry": "出了点问题，请重试。"
+    }
+  },
+  "InstallWalkthrough": {
+    "label": "安装方法",
+    "roleDescription": "轮播",
+    "slides": "幻灯片",
+    "showSlide": "显示第 {n} 张",
+    "storeAlt": "Chrome 应用商店中的 {site} 页面：点击右上角蓝色的 Add to Chrome（添加到 Chrome）按钮",
+    "storeCaption": "在商店页面，点击蓝色的 Add to Chrome（添加到 Chrome）按钮。",
+    "cautionAlt": "Proceed with caution（谨慎操作）对话框：点击 Continue to install（继续安装）",
+    "cautionCaption": "如果 Chrome 提示 “Proceed with caution”，请点击 Continue to install（继续安装）。",
+    "addAlt": "Add “{site}”?（添加“{site}”？）对话框：点击 Add extension（添加扩展程序）",
+    "addCaption": "点击 Add extension（添加扩展程序），然后回到这个页面。"
+  },
+  "WordLookupIllustration": {
+    "alt": "一篇英文文章：点击一个单词，{site} 会在小卡片里显示它的释义",
+    "caption": "阅读时点击任意单词，即可在语境中看到它的释义。"
+  }
+}

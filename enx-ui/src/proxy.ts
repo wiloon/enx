@@ -1,10 +1,15 @@
-import {
-  NextResponse,
-  type NextFetchEvent,
-  type NextRequest,
-} from 'next/server'
+import { NextRequest, NextResponse, type NextFetchEvent } from 'next/server'
+import createMiddleware from 'next-intl/middleware'
 import { getAuthAdapter } from '@/auth'
+import { routingFor } from '@/i18n/routing'
 import { apiProxyUrl, isApiPath } from '@/lib/apiProxy'
+import { isCnDisabledPath, resolveEdition } from '@/lib/edition'
+import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
+import {
+  PATHNAME_HEADER,
+  isLocalisedPath,
+  type UiLanguage,
+} from '@/lib/uiLanguage'
 
 // `/api/*` is relayed to the API named by API_BASE_URL, read on every request
 // (see lib/apiProxy.ts for why this cannot be next.config.ts `rewrites()`).
@@ -26,14 +31,65 @@ function relayToApi(req: NextRequest): NextResponse {
   return NextResponse.rewrite(target)
 }
 
+// One next-intl handler per default language, chosen on each request so one
+// image serves either deployment default (ADR-106 Decision 4).
+const i18nHandlers: Partial<
+  Record<UiLanguage, ReturnType<typeof createMiddleware>>
+> = {}
+
+function handleI18nRouting(req: NextRequest) {
+  const defaultLanguage = serverUiDefaultLanguage()
+  const handler = (i18nHandlers[defaultLanguage] ??= createMiddleware(
+    routingFor(defaultLanguage)
+  ))
+  return handler(req)
+}
+
 // Every other request goes to the auth adapter selected by AUTH_PROVIDER
 // (ADR-036 Decision 3). No routes are protected server-side: the app layout
-// gates signed-out visitors and enx-api verifies bearer tokens.
+// gates signed-out visitors and enx-api verifies bearer tokens. A localised
+// public page (lib/uiLanguage.ts) goes through next-intl's routing first,
+// which the adapter runs and returns (ADR-096 Decision 6); any other page
+// reaches the adapter with a responder that forwards the pathname.
 //
 // Next 16 renamed middleware.ts to proxy.ts (same role, Node.js runtime).
 export default function proxy(req: NextRequest, event: NextFetchEvent) {
-  if (isApiPath(req.nextUrl.pathname)) return relayToApi(req)
-  return getAuthAdapter().handle(req, event)
+  const { pathname } = req.nextUrl
+  if (isApiPath(pathname)) return relayToApi(req)
+  // The China public review deployment serves none of the app, sign-in,
+  // invite, hand-off, sample-reader or help routes (#1424). Redirect before
+  // the auth adapter, so no widget or hand-off code runs for them.
+  if (
+    resolveEdition(process.env.EDITION) === 'cn' &&
+    isCnDisabledPath(pathname)
+  ) {
+    const home = req.nextUrl.clone()
+    home.pathname = '/'
+    home.search = ''
+    return NextResponse.redirect(home)
+  }
+  if (isLocalisedPath(pathname)) {
+    return getAuthAdapter().handle(req, event, routeLocalised)
+  }
+  return getAuthAdapter().handle(req, event, forwardPathname)
+}
+
+// Routes a localised public page through next-intl without the pathname header:
+// that header belongs to the pages outside [locale], and a client-supplied
+// value must not reach this page's request.
+function routeLocalised(req: NextRequest) {
+  const headers = new Headers(req.headers)
+  headers.delete(PATHNAME_HEADER)
+  return handleI18nRouting(new NextRequest(req, { headers }))
+}
+
+// Hands the page the pathname it was asked for, replacing any value the client
+// sent: the request config needs it to pick the UI language of a page outside
+// [locale] (lib/uiLanguage.ts).
+function forwardPathname(req: NextRequest): NextResponse {
+  const headers = new Headers(req.headers)
+  headers.set(PATHNAME_HEADER, req.nextUrl.pathname)
+  return NextResponse.next({ request: { headers } })
 }
 
 export const config = {

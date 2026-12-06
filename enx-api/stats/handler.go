@@ -60,16 +60,23 @@ type ingestRequest struct {
 	} `json:"delta"`
 }
 
-// IngestHandler handles POST /api/stats/ingest.
+// Handler serves the signed-in user's reading statistics.
+type Handler struct {
+	readingStats ReadingStats
+	limits       config.StatsIngest
+}
+
+// NewHandler returns a Handler on readingStats that ingests within limits.
+func NewHandler(readingStats ReadingStats, limits config.StatsIngest) *Handler {
+	return &Handler{readingStats: readingStats, limits: limits}
+}
+
+// Ingest handles POST /api/stats/ingest.
 //
 // Not on the metered path: this endpoint looks up no words, calls no model
 // and touches no credits, so it sits outside ADR-018's single metering seam,
 // same as the admin (ADR-021) and feedback (ADR-026) endpoints.
-func IngestHandler(limits config.StatsIngest) gin.HandlerFunc {
-	return func(c *gin.Context) { ingest(c, limits) }
-}
-
-func ingest(c *gin.Context, limits config.StatsIngest) {
+func (h *Handler) Ingest(c *gin.Context) {
 	var req ingestRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpjson.Fail(c, http.StatusBadRequest, "invalid request body")
@@ -77,7 +84,7 @@ func ingest(c *gin.Context, limits config.StatsIngest) {
 	}
 
 	userID := middleware.GetUserIDFromContext(c)
-	applied, err := Ingest(c.Request.Context(), userID, Report{
+	applied, err := h.readingStats.Ingest(c.Request.Context(), userID, Report{
 		ClientEventID:    req.ClientEventID,
 		LocalDate:        req.LocalDate,
 		UTCOffsetMinutes: req.UTCOffsetMinutes,
@@ -91,7 +98,7 @@ func ingest(c *gin.Context, limits config.StatsIngest) {
 			SentenceTranslations: req.Delta.SentenceTranslations,
 			ContextLookups:       req.Delta.ContextLookups,
 		},
-	}, time.Now(), limits.MaxWordsPerReport)
+	}, time.Now(), h.limits.MaxWordsPerReport)
 	if err != nil {
 		if errors.Is(err, ErrInvalidDate) || errors.Is(err, ErrMissingEventID) {
 			httpjson.Fail(c, http.StatusBadRequest, err.Error())
@@ -108,10 +115,10 @@ func ingest(c *gin.Context, limits config.StatsIngest) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "applied": applied})
 }
 
-// OverviewHandler handles GET /api/stats/overview?date=YYYY-MM-DD.
+// Overview handles GET /api/stats/overview?date=YYYY-MM-DD.
 // The date is the caller's local day; without one the server uses the UTC
 // day, which is only right for UTC users and is a fallback, not a default.
-func OverviewHandler(c *gin.Context) {
+func (h *Handler) Overview(c *gin.Context) {
 	userID := middleware.GetUserIDFromContext(c)
 	now := time.Now()
 
@@ -120,7 +127,7 @@ func OverviewHandler(c *gin.Context) {
 		date = LocalDateFor(now, OffsetFromRequest(c))
 	}
 
-	overview, err := GetOverview(c.Request.Context(), userID, date, now)
+	overview, err := h.readingStats.GetOverview(c.Request.Context(), userID, date, now)
 	if err != nil {
 		if errors.Is(err, ErrInvalidDate) {
 			httpjson.Fail(c, http.StatusBadRequest, err.Error())
@@ -133,8 +140,8 @@ func OverviewHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, overview)
 }
 
-// SeriesHandler handles GET /api/stats/series?period=&from=&to=.
-func SeriesHandler(c *gin.Context) {
+// Series handles GET /api/stats/series?period=&from=&to=.
+func (h *Handler) Series(c *gin.Context) {
 	userID := middleware.GetUserIDFromContext(c)
 	now := time.Now()
 
@@ -155,7 +162,7 @@ func SeriesHandler(c *gin.Context) {
 		return
 	}
 
-	points, err := GetSeries(c.Request.Context(), userID, period, from, to, LocalDateFor(now, OffsetFromRequest(c)))
+	points, err := h.readingStats.GetSeries(c.Request.Context(), userID, period, from, to, LocalDateFor(now, OffsetFromRequest(c)))
 	if err != nil {
 		logger.Errorf("stats: series failed for user %s: %v", userID, err)
 		httpjson.Fail(c, http.StatusInternalServerError, "could not load statistics")

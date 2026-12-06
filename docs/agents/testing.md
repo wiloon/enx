@@ -26,11 +26,22 @@ Next to the code, in a `__tests__/` directory beside the file under test (`src/l
 
 Each sub-project's `Taskfile.yml` and `package.json` are the source of truth. The usual entry points:
 
-| Sub-project | Unit | Other |
-|---|---|---|
-| enx-api | `task test` | `task test-integration`, `task test-coverage`, `task test-pkg PKG=./enx`; see `enx-api/docs/TESTING.md` |
-| enx-chrome | `pnpm test` | `pnpm build:e2e && pnpm test:e2e`; see `enx-chrome/E2E_TESTING.md` |
-| enx-ui | `pnpm test` | `pnpm test:e2e` |
+| Sub-project | Runner | Unit | One test | Other |
+|---|---|---|---|---|
+| enx-api | `go test` | `task test` | from `enx-api/`: `go test -v . -run '^TestName$'` (root package) or `go test -v ./path/to/pkg -run '^TestName$'`; add `-tags=integration` for a file with `//go:build integration` | `task test-integration`, `task test-coverage`, `task test-pkg PKG=./enx`; see `enx-api/docs/TESTING.md` |
+| enx-chrome | Jest | `pnpm test` | from the repo root: `pnpm --dir enx-chrome exec jest --runTestsByPath '<path>' --reporters=default --verbose -t '<name pattern>'` | `pnpm build:e2e && pnpm test:e2e`; see `enx-chrome/E2E_TESTING.md` |
+| enx-ui | Jest | `pnpm test` | from the repo root: `pnpm --dir enx-ui exec jest --runTestsByPath '<path>' --reporters=default --verbose -t '<name pattern>'` | `pnpm test:e2e` |
+
+### Selecting one test
+
+- **Jest path.** Write the path relative to the sub-project and quote it. `--runTestsByPath` matches the exact file, so the parentheses and brackets of Next.js route groups and dynamic segments (`src/app/(default)/__tests__/pricing.test.tsx`) need no escaping. Without it, Jest reads the argument as a regex.
+- **Jest `-t`.** It is a regex over the full test name, enclosing `describe` names included. Anchor it (`'^Pricing page renders the plans$'`) and escape regex metacharacters in the name (`\(`, `\.`) to select exactly one test. Leave `-t` out to run the whole file.
+- **enx-chrome `pnpm test`** runs `node --test` scripts (`enx-fake-ai`, `scripts/__tests__`) before Jest. Those are not Jest tests; for one Jest test use `pnpm exec jest` as above.
+- **Go.** `-run` is also a regex: anchor it with `^…$`. A file tagged `integration` is invisible without `-tags=integration`.
+
+### Recognizing a run that executed nothing
+
+`[no tests to run]` (Go), `No tests found` (Jest), and a Jest run where every test is skipped all mean zero tests executed. Read the output before you count a run as red or green: the test you named must appear as `PASS`/`FAIL` (Go) or as `✓`/`✕` in the Jest `--verbose` output (it lists skipped tests as `○ skipped`). The Jest summary has counts only, no names: use it to confirm exactly one test ran, e.g. `Tests: 17 skipped, 1 passed, 18 total`. This repo's Jest config prints only the summary unless you pass `--reporters=default`, so keep that flag in the command.
 
 ## E2E and Clerk sign-in
 
@@ -38,9 +49,15 @@ For enx-chrome server startup failures, read `test-results/servers/*.log`; filte
 
 Signed-in e2e uses Clerk's official testing package, `@clerk/testing`, against the **development** instance (ADR-037): `clerkSetup()` gets a Testing Token that gets past bot detection, and `clerk.signIn()` signs a test user in with a sign-in ticket, skipping the email code. There is no test-only auth bypass in product code, by design (ADR-037 option A, rejected).
 
-- Needs `CLERK_SECRET_KEY` (dev instance, `sk_test_…`; `clerkSetup` refuses a production key) and `E2E_CLERK_USER_EMAIL=e2e+clerk_test@example.com` (already created in the dev instance).
+- Needs `CLERK_SECRET_KEY` (dev instance, `sk_test_…`; ENX's choice, not a Clerk limit: Clerk has supported production Testing Tokens since 2025-08, but ADR-037 keeps e2e on the development instance) and `E2E_CLERK_USER_EMAIL=e2e+clerk_test@example.com` (already created in the dev instance).
 - Agents run signed-in specs themselves: load the dev key from the main checkout's `enx-ui/.env.local` into the test process only (`set -a; . <main checkout>/enx-ui/.env.local; set +a`), never print it. The maintainer approved this for the dev key on 2026-10-13.
 - Without them, signed-in specs in the local lane are skipped with a stated reason, never faked. The HomeLab lane (`homelab-deployment.spec.ts`) fails instead of skipping. Specs that need no sign-in (options page, signed-out popup) run anywhere.
+- **enx-ui signs in once per run (ADR-109).** The `auth-setup` project (`e2e/auth.setup.ts`) calls `clerkSetup()` and `clerk.signIn()` once, with no retries, and saves the session to `enx-ui/test-results/auth/enx-ui-<run id>.json` (git-ignored with `test-results/`; temporary writes beside it end in `.tmp`). `E2E_AUTH_STATE_FILE` points a run at a disposable path.
+  - **Opt in** a test or describe with `{ tag: '@signed-in' }` and use the `signedIn` fixture. Tagged tests run in `chromium-signed-in`, which depends on `auth-setup` and loads the snapshot through `storageState`; the `chromium` project runs the rest, so a mixed file such as `welcome.spec.ts` runs each kind once. If setup fails, `chromium-signed-in` does not run and `chromium` still does.
+  - **No credentials:** `auth-setup` is left out and tagged tests skip with `LOGIN_SKIP_REASON`.
+  - **Fallback:** `signedIn` opens `/`, waits for Clerk and checks `window.Clerk.user`. If the snapshot is missing, malformed or stale, it tries a newer snapshot from disk, then signs in again once per worker process, verifies the user and replaces the file atomically. A second unusable session in the same worker fails the test. Each Node-side `clerk.signIn()` logs `[e2e-clerk-signin] kind=setup|fallback`; count those lines to measure a run.
+  - **Isolated tests:** a test that changes the Clerk session (sign-out, account switch) must not use the shared snapshot. No enx-ui spec does today.
+  - **HomeLab lane (enx-chrome):** unchanged by this; it keeps per-test sign-in against its deployed `uiOrigin`.
 - enx-chrome: `pnpm build:e2e`, then `CLERK_SECRET_KEY=… E2E_CLERK_USER_EMAIL=… pnpm test:e2e`. `E2E_CHROMIUM_PATH` points at an installed Chromium when Playwright's own build is missing (it must be Chromium; branded Chrome ignores `--load-extension`).
 - enx-ui: `set -a; . ./.env.local; set +a; E2E_CLERK_USER_EMAIL=… pnpm test:e2e` (the config's `webServer.env` overrides `.env.local`, so export first).
 

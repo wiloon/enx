@@ -92,6 +92,21 @@ func (AICandidate) TableName() string {
 	return "ai_candidates"
 }
 
+// AIEnglishDefinition is a shared English-English AI definition (ADR-098
+// Decision 5). word_id is words.id; senses is the JSON Sense list.
+type AIEnglishDefinition struct {
+	WordID        string `gorm:"column:word_id;primaryKey"`
+	Senses        string `gorm:"column:senses;not null"` // JSON array of {pos,gloss,example}
+	Quality       int    `gorm:"column:quality;not null"`
+	PromptVersion string `gorm:"column:prompt_version;not null"`
+	CreatedAt     int64  `gorm:"column:created_at;not null"` // Unix milliseconds
+	UpdatedAt     int64  `gorm:"column:updated_at;not null"` // Unix milliseconds
+}
+
+func (AIEnglishDefinition) TableName() string {
+	return "ai_english_definitions"
+}
+
 type UserDict struct {
 	UserId     string `gorm:"column:user_id;primaryKey"`
 	WordId     string `gorm:"column:word_id;primaryKey"`
@@ -128,24 +143,30 @@ func (SyncState) TableName() string {
 
 // Init opens the database at dbPath with full SQL logging, as tests and
 // tools expect. It panics when initialisation fails, so no caller carries on
-// with a broken database.
-func Init(dbPath string) {
-	if err := InitWithLogLevel(dbPath, "debug"); err != nil {
+// with a broken database. It returns the handle, which is also stored in DB.
+func Init(dbPath string) *gorm.DB {
+	db, err := InitWithLogLevel(dbPath, "debug")
+	if err != nil {
 		panic(err)
 	}
+	return db
 }
 
 // InitWithLogLevel opens the database at dbPath (config db.path), deriving
 // the SQL log level from the application log level (see SQLLogLevel), and
-// migrates it. An error means the database must not be used: main exits.
-func InitWithLogLevel(dbPath, level string) error {
+// migrates it. It returns the handle, which is also stored in DB. An error
+// comes with a nil handle and means the database must not be used: main exits.
+func InitWithLogLevel(dbPath, level string) (*gorm.DB, error) {
 	if err := CheckBillingSchema(dbPath); err != nil {
-		return err
+		return nil, err
 	}
 	if err := initDatabase(dbPath, level); err != nil {
-		return err
+		return nil, err
 	}
-	return InitializeBillingSchema(DB)
+	if err := InitializeBillingSchema(DB); err != nil {
+		return nil, err
+	}
+	return DB, nil
 }
 
 func initDatabase(dbPath, level string) error {
@@ -236,7 +257,10 @@ func initDatabase(dbPath, level string) error {
 	models := []any{&Word{}, &UserDict{}, &Session{}, &SyncState{}, &LookupEvent{},
 		&ReaderDocument{}, &DailyStat{}, &StatsIngestLog{}, &Feedback{}, &SavedPage{},
 		&UserPreference{}, &ActiveUsersDay{}, &ReferralCode{}, &Referral{}, &TrialGrant{},
-		&User{}, &CreditAccount{}, &CreditTransaction{}, &DictionaryQuotaUsage{}, &AICandidate{}}
+		&User{}, &CreditAccount{}, &CreditTransaction{}, &DictionaryQuotaUsage{}, &AICandidate{},
+		&AIEnglishDefinition{},
+		&AnonymousDeviceUsage{}, &AnonymousLookupsDay{}, &ReviewState{}, &ReviewLog{},
+		&BetaProgram{}, &BetaInviteLink{}, &BetaMembership{}, &BetaClaimRecord{}}
 	err = DB.AutoMigrate(models...)
 	if err != nil {
 		return fmt.Errorf("auto-migrate database: %w", err)
@@ -266,7 +290,7 @@ func initDatabase(dbPath, level string) error {
 	// One-time data migration: reader_documents rows created before the
 	// updated_at column existed land on its `default:0` (see ReaderDocument)
 	// -- backfill them to created_at so they sort correctly in
-	// reader.ListDocuments (ORDER BY updated_at DESC) instead of all
+	// reader.ReaderDocuments.ListDocuments (ORDER BY updated_at DESC) instead of all
 	// bunching at the bottom.
 	if result := DB.Exec("UPDATE reader_documents SET updated_at = created_at WHERE updated_at = 0"); result.Error != nil {
 		zapLog.Errorf("failed to backfill reader_documents.updated_at: %v", result.Error)

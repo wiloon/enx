@@ -3,9 +3,6 @@
 
 export const SITE = {
   name: 'Catglish',
-  tagline: 'Learn English while you read the web',
-  subtitle:
-    'Click any word for its meaning. Select a sentence to translate it.',
 
   chromeExtensionId: 'combdcldlodkikjfhjbdbogjlfmnbjkf',
   chromeWebStoreUrl:

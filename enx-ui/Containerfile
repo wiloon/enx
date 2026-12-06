@@ -66,5 +66,6 @@ COPY --from=builder /app/public ./public
 # loads server.js from the working directory. Node strips the resolver's types.
 COPY --from=builder /app/scripts/launch.mjs ./scripts/launch.mjs
 COPY --from=builder /app/src/lib/authProvider.ts ./src/lib/authProvider.ts
+COPY --from=builder /app/src/lib/edition.ts ./src/lib/edition.ts
 EXPOSE 3000
 CMD ["node", "scripts/launch.mjs"]

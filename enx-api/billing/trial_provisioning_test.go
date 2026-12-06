@@ -9,42 +9,21 @@ import (
 	"testing"
 	"time"
 
+	"enx-api/account"
+	accountadapters "enx-api/account/adapters"
 	"enx-api/billing/credit"
-	"enx-api/enx"
 	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
 )
 
 const provisionTrial = 100
 
-// installNewUserHook installs h as enx's new-user hook for this test.
-func installNewUserHook(t *testing.T, h enx.NewUserHook) {
-	t.Helper()
-	enx.SetNewUserHook(h)
-	t.Cleanup(func() { enx.SetNewUserHook(nil) })
-}
-
-// cleanupClerkUser removes the user provisioned for clerkUserID and its
-// trial and ledger rows.
-func cleanupClerkUser(t *testing.T, clerkUserID string) {
-	t.Helper()
-	t.Cleanup(func() {
-		var ids []string
-		if err := sqlitex.DB.Raw(`SELECT id FROM users WHERE auth_subject = ?`, clerkUserID).Scan(&ids).Error; err != nil {
-			t.Errorf("find %s: %v", clerkUserID, err)
-		}
-		for _, id := range ids {
-			for _, table := range []string{"credit_transactions", "credit_accounts", "trial_grants"} {
-				if err := sqlitex.DB.Exec("DELETE FROM "+table+" WHERE user_id = ?", id).Error; err != nil {
-					t.Errorf("clean up %s: %v", table, err)
-				}
-			}
-		}
-		if err := sqlitex.DB.Exec(`DELETE FROM users WHERE auth_subject = ?`, clerkUserID).Error; err != nil {
-			t.Errorf("clean up users: %v", err)
-		}
-	})
+// testSignIn is the production sign-in over the test database in sqlitex.DB
+// with h as the new-user hook.
+func testSignIn(h accountadapters.NewUserHook) func(context.Context, string, account.AuthProfile) (account.User, error) {
+	return account.NewSignIn(accountadapters.NewUsers(sqlitex.DB, h), time.Hour, nil, time.Now).SignIn
 }
 
 func trialGrantCounting(observed *atomic.Int32) TrialGrant {
@@ -72,12 +51,13 @@ type provisionedTrial struct {
 // #596: every overlapping first request of a new user reads the full trial
 // as soon as its own sign-in returns.
 func TestConcurrentFirstRequestsAllSeeTheTrial(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
 	const clerkID = "user_concurrent_trial"
-	cleanupClerkUser(t, clerkID)
 	var observed atomic.Int32
 	release := make(chan struct{})
-	installNewUserHook(t, pausedHook{grant: trialGrantCounting(&observed), release: release})
-	p := enx.AuthProfile{Email: "concurrent-trial@example.com"}
+	signIn := testSignIn(pausedHook{grant: trialGrantCounting(&observed), release: release})
+	p := account.AuthProfile{Email: "concurrent-trial@example.com"}
 
 	const callers = 4
 	results := make(chan provisionedTrial, callers)
@@ -86,13 +66,13 @@ func TestConcurrentFirstRequestsAllSeeTheTrial(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			u, err := enx.GetOrCreateAuthSubjectUser(clerkID, p, time.Hour)
+			u, err := signIn(context.Background(), clerkID, p)
 			if err != nil {
 				results <- provisionedTrial{err: err}
 				return
 			}
-			balance, _, err := credit.Trial(context.Background(), u.Id)
-			results <- provisionedTrial{userID: u.Id, balance: balance, err: err}
+			balance, _, err := ledger.Trial(context.Background(), u.ID)
+			results <- provisionedTrial{userID: u.ID, balance: balance, err: err}
 		}()
 	}
 	time.AfterFunc(300*time.Millisecond, func() { close(release) })
@@ -112,7 +92,7 @@ func TestConcurrentFirstRequestsAllSeeTheTrial(t *testing.T) {
 		}
 	}
 	var grants int64
-	if err := sqlitex.DB.Model(&sqlitex.CreditTransaction{}).
+	if err := db.Model(&sqlitex.CreditTransaction{}).
 		Where("user_id = ? AND type = ?", userID, credit.TypeGrantTrial).Count(&grants).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -124,39 +104,35 @@ func TestConcurrentFirstRequestsAllSeeTheTrial(t *testing.T) {
 // ADR-048: a failed grant is logged and never fails sign-in, and it leaves
 // none of its writes behind.
 func TestFailedTrialGrantLeavesNoPartialGrant(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ledger := credit.NewLedger(db)
 	const clerkID = "user_failed_trial"
-	cleanupClerkUser(t, clerkID)
-	if err := sqlitex.DB.Exec(`CREATE TRIGGER refuse_ledger BEFORE INSERT ON credit_transactions BEGIN SELECT RAISE(ABORT, 'ledger down'); END`).Error; err != nil {
+	if err := db.Exec(`CREATE TRIGGER refuse_ledger BEFORE INSERT ON credit_transactions BEGIN SELECT RAISE(ABORT, 'ledger down'); END`).Error; err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := sqlitex.DB.Exec(`DROP TRIGGER refuse_ledger`).Error; err != nil {
-			t.Errorf("drop trigger: %v", err)
-		}
-	})
 	var observed atomic.Int32
-	installNewUserHook(t, trialGrantCounting(&observed))
+	signIn := testSignIn(trialGrantCounting(&observed))
 
-	u, err := enx.GetOrCreateAuthSubjectUser(clerkID, enx.AuthProfile{Email: "failed-trial@example.com"}, time.Hour)
+	u, err := signIn(context.Background(), clerkID, account.AuthProfile{Email: "failed-trial@example.com"})
 	if err != nil {
 		t.Fatalf("a failed grant failed the sign-in: %v", err)
 	}
-	if stored := enx.GetUserByAuthSubject(clerkID); stored.Id != u.Id {
-		t.Fatalf("stored user %q, want %q", stored.Id, u.Id)
+	if stored, ok, err := accountadapters.NewUsers(db, nil).GetBySubject(context.Background(), clerkID); err != nil || !ok || stored.ID != u.ID {
+		t.Fatalf("stored user %q (found %v, err %v), want %q", stored.ID, ok, err, u.ID)
 	}
-	var trialGrants, ledger int64
-	if err := sqlitex.DB.Model(&sqlitex.TrialGrant{}).Where("user_id = ?", u.Id).Count(&trialGrants).Error; err != nil {
+	var trialGrants, ledgerRows int64
+	if err := db.Model(&sqlitex.TrialGrant{}).Where("user_id = ?", u.ID).Count(&trialGrants).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := sqlitex.DB.Model(&sqlitex.CreditTransaction{}).Where("user_id = ?", u.Id).Count(&ledger).Error; err != nil {
+	if err := db.Model(&sqlitex.CreditTransaction{}).Where("user_id = ?", u.ID).Count(&ledgerRows).Error; err != nil {
 		t.Fatal(err)
 	}
-	balance, _, err := credit.Trial(context.Background(), u.Id)
+	balance, _, err := ledger.Trial(context.Background(), u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if trialGrants != 0 || ledger != 0 || balance != 0 {
-		t.Fatalf("trial_grants=%d ledger=%d trial=%d, want no grant left behind", trialGrants, ledger, balance)
+	if trialGrants != 0 || ledgerRows != 0 || balance != 0 {
+		t.Fatalf("trial_grants=%d ledger=%d trial=%d, want no grant left behind", trialGrants, ledgerRows, balance)
 	}
 	if observed.Load() != 0 {
 		t.Fatalf("observed %d grants, want none", observed.Load())
@@ -180,19 +156,19 @@ func (h failingCommitHook) NewUser(ctx context.Context, tx *gorm.DB, userID, ema
 
 // enx_trial_grants_total counts committed grants only.
 func TestTrialGrantIsNotCountedWhenProvisioningFailsToCommit(t *testing.T) {
+	sqlitextest.Open(t)
 	const clerkID = "user_uncommitted_trial"
-	cleanupClerkUser(t, clerkID)
 	var observed atomic.Int32
-	installNewUserHook(t, failingCommitHook{grant: trialGrantCounting(&observed)})
+	signIn := testSignIn(failingCommitHook{grant: trialGrantCounting(&observed)})
 
-	got, err := enx.GetOrCreateAuthSubjectUser(clerkID, enx.AuthProfile{Email: "uncommitted-trial@example.com"}, time.Hour)
-	if !errors.Is(err, sql.ErrTxDone) || got != nil {
+	got, err := signIn(context.Background(), clerkID, account.AuthProfile{Email: "uncommitted-trial@example.com"})
+	if !errors.Is(err, sql.ErrTxDone) || got.ID != "" {
 		t.Fatalf("got user %+v, err %v; want no user and sql.ErrTxDone", got, err)
 	}
 	if observed.Load() != 0 {
 		t.Fatalf("observed %d grants for a provisioning that never committed", observed.Load())
 	}
-	if stored := enx.GetUserByAuthSubject(clerkID); stored.Id != "" {
-		t.Fatalf("user %s stored, want none", stored.Id)
+	if stored, ok, err := accountadapters.NewUsers(sqlitex.DB, nil).GetBySubject(context.Background(), clerkID); err != nil || ok {
+		t.Fatalf("user %s stored (found %v, err %v), want none", stored.ID, ok, err)
 	}
 }

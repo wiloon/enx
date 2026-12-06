@@ -11,10 +11,12 @@ import (
 
 	"enx-api/ailimit"
 	"enx-api/aitranslate/aifailure"
+	"enx-api/aitranslate/llm"
 	"enx-api/aitranslate/sentence"
 	"enx-api/aitranslate/sentenceword"
 	"enx-api/aitranslate/wordcontext"
 	"enx-api/billing/credit"
+	"enx-api/dictionary"
 	"enx-api/dictsample"
 	"enx-api/middleware"
 	"enx-api/platform/httpjson"
@@ -30,19 +32,32 @@ type sentenceRequest struct {
 type wordInContextRequest struct {
 	Sentence string `json:"sentence" binding:"required"`
 	Word     string `json:"word" binding:"required"`
-	// DictionaryChinese is the word's dictionary definition, looked up by
+	// DictionaryDefinition is the word's dictionary definition, looked up by
 	// the client BEFORE this call. Empty is valid -- no dictionary entry,
 	// or the lookup failed -- in which case the response's "why" is always
 	// empty too (nothing to compare the contextual meaning against).
+	DictionaryDefinition string `json:"dictionaryDefinition"`
+	// DictionaryChinese is what older extensions send in its place.
 	DictionaryChinese string `json:"dictionaryChinese"`
+	// DictionarySenses is the sense list the word card shows, in order
+	// (ADR-103 Decision 2). When non-empty it is the dictionary evidence, and
+	// the response may pick one of them by its 1-based number. LemmaNote is
+	// context sent with the list.
+	DictionarySenses []string `json:"dictionarySenses"`
+	LemmaNote        string   `json:"lemmaNote"`
 }
 
 type sentenceWithWordsRequest struct {
 	Sentence string `json:"sentence"`
 	Words    []struct {
 		Word string `json:"word"`
-		// DictionaryChinese may be empty (no entry, or the lookup failed).
-		DictionaryChinese string `json:"dictionaryChinese"`
+		// Both may be empty (no entry, or the lookup failed); see
+		// wordInContextRequest.
+		DictionaryDefinition string `json:"dictionaryDefinition"`
+		DictionaryChinese    string `json:"dictionaryChinese"`
+		// See wordInContextRequest.
+		DictionarySenses []string `json:"dictionarySenses"`
+		LemmaNote        string   `json:"lemmaNote"`
 	} `json:"words"`
 }
 
@@ -51,24 +66,42 @@ type sentenceWithWordsRequest struct {
 // Settle by actual token usage (ADR-014). Same shape and semantics as the
 // rephrase handler's ledger -- any positive balance lets a call through, and
 // Settle afterwards may drive the balance negative; the next request is what
-// gets blocked. Injected so tests can fake it; production is
-// DefaultTokenLedger.
+// gets blocked. Injected so tests can fake it; production is *credit.Ledger.
 type TokenLedger interface {
 	Balance(ctx context.Context, userID string) (int64, error)
 	Settle(ctx context.Context, userID, feature string, cost int64) error
 }
 
-// Handler wraps a Translator (which may be nil if sentence translation is
+// Handler wraps a Provider (which may be nil if sentence translation is
 // not configured, see New) so it can be registered as gin route handlers.
 // All three endpoints bill by actual token usage through the same
 // TokenPricing (ADR-014): translate_sentence, translate_word_in_context and
 // translate_sentence_with_word share one model and a near-identical token
 // profile, so one price fits all three.
 type Handler struct {
-	translator Translator
-	ledger     TokenLedger
-	pricing    credit.TokenPricing
-	trialGate  CallGate
+	provider  *Provider
+	ledger    TokenLedger
+	pricing   credit.TokenPricing
+	trialGate CallGate
+	languages dictionary.ExplanationLanguages // nil: everyone is zh-Hans
+	// sentencePrefs, when set, replaces languages on the two sentence
+	// endpoints.
+	sentencePrefs SentencePreferences
+}
+
+// SentencePreferences reads, in one go, what the two sentence endpoints need
+// from the user's preferences: the explanation language (ADR-098) and whether
+// to ask for span pairs (ADR-103 Decision 5). An error means the language
+// could not be read; a span-pair value that is unavailable reads as false.
+type SentencePreferences interface {
+	SentencePreferences(ctx context.Context, userID string) (lang dictionary.Language, spanPairs bool, err error)
+}
+
+// WithSentencePreferences makes the sentence endpoints follow the user's
+// explanation language and span-pair preference.
+func (h *Handler) WithSentencePreferences(prefs SentencePreferences) *Handler {
+	h.sentencePrefs = prefs
+	return h
 }
 
 // CallGate holds trial-only users to the trial's call rate (ADR-048
@@ -82,6 +115,64 @@ type CallGate interface {
 func (h *Handler) WithTrialGate(gate CallGate) *Handler {
 	h.trialGate = gate
 	return h
+}
+
+// WithExplanationLanguages makes the endpoints answer in each user's
+// explanation language (ADR-098). Without it they answer in zh-Hans.
+func (h *Handler) WithExplanationLanguages(languages dictionary.ExplanationLanguages) *Handler {
+	h.languages = languages
+	return h
+}
+
+// english reports whether the caller wants plain-English explanations. A
+// failed read is not taken as zh-Hans (ADR-098 Decision 5): it answers the
+// internal error and returns ok false, before anything is billed or counted.
+func (h *Handler) english(c *gin.Context) (english, ok bool) {
+	if h.languages == nil {
+		return false, true
+	}
+	userID := middleware.GetUserIDFromContext(c)
+	lang, err := h.languages.ExplanationLanguage(c.Request.Context(), userID)
+	if err != nil {
+		logger.Errorf("aitranslate: explanation language read failed (user=%s): %v", userID, err)
+		aifailure.Internal(c)
+		return false, false
+	}
+	return lang == dictionary.LanguageEnglish, true
+}
+
+// sentenceSettings is english plus whether to ask for span pairs, both from
+// one preference read; it fails like english does.
+func (h *Handler) sentenceSettings(c *gin.Context) (english, spanPairs, ok bool) {
+	if h.sentencePrefs == nil {
+		english, ok = h.english(c)
+		return english, false, ok
+	}
+	userID := middleware.GetUserIDFromContext(c)
+	lang, spanPairs, err := h.sentencePrefs.SentencePreferences(c.Request.Context(), userID)
+	if err != nil {
+		logger.Errorf("aitranslate: explanation language read failed (user=%s): %v", userID, err)
+		aifailure.Internal(c)
+		return false, false, false
+	}
+	return lang == dictionary.LanguageEnglish, spanPairs, true
+}
+
+// answeredIn is the explanation language a successful answer reports, so the
+// client can tell which language a stored result is in (ADR-103 Decision 4).
+func answeredIn(english bool) dictionary.Language {
+	if english {
+		return dictionary.LanguageEnglish
+	}
+	return dictionary.LanguageZhHans
+}
+
+// effectiveDefinition is the definition a request carries for one word.
+func effectiveDefinition(definition, chinese string) string {
+	if definition != "" {
+		return definition
+	}
+	return chinese
 }
 
 // refuseOverTrialLimit writes a 429 and returns true when gate refuses
@@ -102,8 +193,8 @@ func refuseOverTrialLimit(c *gin.Context, gate CallGate, userID string) bool {
 	return false
 }
 
-func NewHandler(translator Translator, ledger TokenLedger, pricing credit.TokenPricing) *Handler {
-	return &Handler{translator: translator, ledger: ledger, pricing: pricing}
+func NewHandler(provider *Provider, ledger TokenLedger, pricing credit.TokenPricing) *Handler {
+	return &Handler{provider: provider, ledger: ledger, pricing: pricing}
 }
 
 // billedCall runs the shared pre-flight for a token-billed translate call
@@ -115,7 +206,7 @@ func NewHandler(translator Translator, ledger TokenLedger, pricing credit.TokenP
 // Settle write never costs the user their result (ADR-014, same convention
 // as rephrase).
 func (h *Handler) billedCall(c *gin.Context, feature string, fn func(ctx context.Context) (Usage, error)) bool {
-	if h.translator == nil {
+	if h.provider == nil {
 		aifailure.Internal(c)
 		return false
 	}
@@ -195,20 +286,53 @@ func (h *Handler) TranslateSentence(c *gin.Context) {
 		return
 	}
 
-	var chinese string
-	ok := h.billedCall(c, "translate_sentence", func(ctx context.Context) (Usage, error) {
+	english, spanPairs, ok := h.sentenceSettings(c)
+	if !ok {
+		return
+	}
+	call := plainSentence(sentence.Call)
+	switch {
+	case english && spanPairs:
+		call = sentence.CallEnglishPaired
+	case spanPairs:
+		call = sentence.CallPaired
+	case english:
+		call = plainSentence(sentence.CallEnglish)
+	}
+
+	var res sentence.Paired
+	ok = h.billedCall(c, "translate_sentence", func(ctx context.Context) (Usage, error) {
 		var u Usage
 		var err error
-		chinese, u, err = h.translator.TranslateSentence(ctx, req.Sentence)
+		res, u, err = observe(h.provider, "translate_sentence", func() (sentence.Paired, Usage, error) {
+			return call(ctx, h.provider.Chat, req.Sentence)
+		})
+		// After the observed call: a reply that fails a check is still
+		// billed (ADR-094) and its metric outcome stays ok.
 		if err == nil {
-			err = sentence.Check(chinese)
+			err = sentence.Check(res.Sentence)
+		}
+		if err == nil && english {
+			err = sentence.CheckEnglish(res.Sentence, req.Sentence)
 		}
 		return u, err
 	})
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "chinese": chinese})
+	body := gin.H{"success": true, "chinese": res.Sentence, "explanationLanguage": answeredIn(english)}
+	if spanPairs {
+		body["pairs"] = res.Pairs
+	}
+	c.JSON(http.StatusOK, body)
+}
+
+// plainSentence gives a call without span pairs the paired calls' shape.
+func plainSentence(call func(context.Context, llm.Chat, string) (string, Usage, error)) func(context.Context, llm.Chat, string) (sentence.Paired, Usage, error) {
+	return func(ctx context.Context, chat llm.Chat, text string) (sentence.Paired, Usage, error) {
+		reply, u, err := call(ctx, chat, text)
+		return sentence.Paired{Sentence: reply}, u, err
+	}
 }
 
 // TranslateWordInContext handles POST /api/translate/word-in-context. It translates a single word using the
@@ -229,17 +353,51 @@ func (h *Handler) TranslateWordInContext(c *gin.Context) {
 	// they already went through the dictionary path.
 	dictsample.Phrase(req.Word)
 
+	english, ok := h.english(c)
+	if !ok {
+		return
+	}
+	dict := wordcontext.Dictionary{
+		Definition: effectiveDefinition(req.DictionaryDefinition, req.DictionaryChinese),
+		Senses:     req.DictionarySenses,
+		LemmaNote:  req.LemmaNote,
+	}
+
 	var res wordcontext.Result
-	ok := h.billedCall(c, "translate_word_in_context", func(ctx context.Context) (Usage, error) {
+	ok = h.billedCall(c, "translate_word_in_context", func(ctx context.Context) (Usage, error) {
 		var u Usage
 		var err error
-		res, u, err = h.translator.TranslateWordInContext(ctx, req.Sentence, req.Word, req.DictionaryChinese)
+		res, u, err = observe(h.provider, "word_in_context", func() (wordcontext.Result, Usage, error) {
+			return retryParse(ctx, h.provider.ParseAttempts, h.provider.Chat, func(ctx context.Context, chat llm.Chat) (wordcontext.Result, Usage, error) {
+				return wordcontext.CallWith(ctx, chat, english, req.Sentence, req.Word, dict)
+			})
+		})
+		// After the retries: a Chinese reply is not asked for again.
+		if err == nil && english {
+			err = wordcontext.CheckEnglish(res, req.Sentence, req.Word)
+		}
 		return u, err
 	})
 	if !ok {
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "chinese": res.WordChinese, "why": res.Why})
+	c.JSON(http.StatusOK, withSynonym(withSense(gin.H{"success": true, "chinese": res.WordChinese, "why": res.Why, "explanationLanguage": answeredIn(english)}, res.Sense), res.Synonym))
+}
+
+// withSense adds the picked sense to a response object; no pick, no field.
+func withSense(out gin.H, pick int) gin.H {
+	if pick > 0 {
+		out["sense"] = pick
+	}
+	return out
+}
+
+// withSynonym adds the simpler synonym to a response object; none, no field.
+func withSynonym(out gin.H, synonym string) gin.H {
+	if synonym != "" {
+		out["synonym"] = synonym
+	}
+	return out
 }
 
 // TranslateSentenceWithWords handles POST /api/translate/sentence-with-words
@@ -264,7 +422,12 @@ func (h *Handler) TranslateSentenceWithWords(c *gin.Context) {
 	}
 	inputs := make([]sentenceword.WordInput, 0, len(req.Words))
 	for _, w := range req.Words {
-		inputs = append(inputs, sentenceword.WordInput{Word: w.Word, DictionaryChinese: w.DictionaryChinese})
+		inputs = append(inputs, sentenceword.WordInput{
+			Word:                 w.Word,
+			DictionaryDefinition: effectiveDefinition(w.DictionaryDefinition, w.DictionaryChinese),
+			Senses:               w.DictionarySenses,
+			LemmaNote:            w.LemmaNote,
+		})
 	}
 	words := sentenceword.DedupeWords(inputs)
 	if len(words) == 0 {
@@ -272,11 +435,30 @@ func (h *Handler) TranslateSentenceWithWords(c *gin.Context) {
 		return
 	}
 
+	english, spanPairs, ok := h.sentenceSettings(c)
+	if !ok {
+		return
+	}
+	call := sentenceword.CallWords
+	switch {
+	case english && spanPairs:
+		call = sentenceword.CallEnglishPairedWords
+	case spanPairs:
+		call = sentenceword.CallPairedWords
+	case english:
+		call = sentenceword.CallEnglishWords
+	}
+
 	var res sentenceword.WordsResult
-	ok := h.billedCall(c, "translate_sentence_with_word", func(ctx context.Context) (Usage, error) {
+	ok = h.billedCall(c, "translate_sentence_with_word", func(ctx context.Context) (Usage, error) {
 		var u Usage
 		var err error
-		res, u, err = h.translator.TranslateSentenceWithWords(ctx, req.Sentence, words)
+		res, u, err = observe(h.provider, "sentence_with_words", func() (sentenceword.WordsResult, Usage, error) {
+			return call(ctx, h.provider.Chat, req.Sentence, words)
+		})
+		if err == nil && english {
+			res, err = sentenceword.CheckEnglish(res, req.Sentence)
+		}
 		return u, err
 	})
 	if !ok {
@@ -284,7 +466,15 @@ func (h *Handler) TranslateSentenceWithWords(c *gin.Context) {
 	}
 	out := make([]gin.H, len(res.Words))
 	for i, w := range res.Words {
-		out[i] = gin.H{"word": w.Word, "chinese": w.Chinese, "why": w.Why}
+		synonym := w.Synonym
+		if !english {
+			synonym = ""
+		}
+		out[i] = withSynonym(withSense(gin.H{"word": w.Word, "chinese": w.Chinese, "why": w.Why}, w.Sense), synonym)
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "chinese": res.SentenceChinese, "words": out})
+	body := gin.H{"success": true, "chinese": res.SentenceChinese, "words": out, "explanationLanguage": answeredIn(english)}
+	if spanPairs {
+		body["pairs"] = res.Pairs
+	}
+	c.JSON(http.StatusOK, body)
 }

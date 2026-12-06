@@ -18,9 +18,9 @@ import (
 //
 // A user with no credit_accounts row yet has a zero balance; Balance does
 // not create the row (it is a read).
-func Balance(ctx context.Context, userID string) (int64, error) {
+func (l *Ledger) Balance(ctx context.Context, userID string) (int64, error) {
 	var account sqlitex.CreditAccount
-	err := sqlitex.DB.WithContext(ctx).Where("user_id = ?", userID).First(&account).Error
+	err := l.db.WithContext(ctx).Where("user_id = ?", userID).First(&account).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return 0, nil
 	}

@@ -17,6 +17,7 @@ const me: MeData = {
   isAdmin: false,
   avatarUrl: '',
   createdAt: '2026-01-01T00:00:00Z',
+  betaPrograms: [],
 }
 
 const billing: BillingMeData = {
@@ -88,67 +89,71 @@ async function stubApi(page: Page, directions: string[]) {
   })
 }
 
-test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+test.describe('credit-history (signed in)', { tag: '@signed-in' }, () => {
+  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
-for (const width of [1280, 375]) {
-  test(`at ${width}px: /billing leads to the credit history, which filters on the server`, async ({
-    page,
-    signedIn,
-  }) => {
-    void signedIn
-    await page.setViewportSize({ width, height: 900 })
-    const directions: string[] = []
-    await stubApi(page, directions)
+  for (const width of [1280, 375]) {
+    test(`at ${width}px: /billing leads to the credit history, which filters on the server`, async ({
+      page,
+      signedIn,
+    }) => {
+      void signedIn
+      await page.setViewportSize({ width, height: 900 })
+      const directions: string[] = []
+      await stubApi(page, directions)
 
-    await page.goto('/billing')
-    await page.getByRole('link', { name: 'Credit history' }).click()
-    await expect(page).toHaveURL(/\/billing\/history$/)
-    await expect(
-      page.getByRole('heading', { level: 1, name: 'Credit history' })
-    ).toBeVisible()
+      await page.goto('/billing')
+      await page.getByRole('link', { name: 'Credit history' }).click()
+      await expect(page).toHaveURL(/\/billing\/history$/)
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'Credit history' })
+      ).toBeVisible()
 
-    const list = page.getByRole('list', { name: 'Credit transactions' })
-    const group = list.getByRole('button', { name: /Sentence translation ×2/ })
-    await expect(group).toBeVisible()
-    await expect(group).toContainText('Nov 5, 2026')
-    await expect(group).toContainText('-4')
-    await expect(list.getByText('Credits purchased')).toBeVisible()
-    await expect(list.getByText('Nov 5, 2026 · 17:30')).toBeVisible()
-    await expect(
-      list.getByText('Note from support: Sorry about the outage')
-    ).toBeVisible()
-    expect(directions).toEqual([''])
+      const list = page.getByRole('list', { name: 'Credit transactions' })
+      const group = list.getByRole('button', {
+        name: /Sentence translation ×2/,
+      })
+      await expect(group).toBeVisible()
+      await expect(group).toContainText('Nov 5, 2026')
+      await expect(group).toContainText('-4')
+      await expect(list.getByText('Credits purchased')).toBeVisible()
+      await expect(list.getByText('Nov 5, 2026 · 17:30')).toBeVisible()
+      await expect(
+        list.getByText('Note from support: Sorry about the outage')
+      ).toBeVisible()
+      expect(directions).toEqual([''])
 
-    const filters = page.getByRole('group', { name: 'Filter' })
-    for (const name of ['All', 'Added', 'Used']) {
-      await expect(filters.getByRole('button', { name })).toBeInViewport()
-    }
+      const filters = page.getByRole('group', { name: 'Filter' })
+      for (const name of ['All', 'Added', 'Used']) {
+        await expect(filters.getByRole('button', { name })).toBeInViewport()
+      }
 
-    const noOverflow = async () =>
-      expect(
-        await page.evaluate(
-          () =>
-            document.documentElement.scrollWidth -
-            document.documentElement.clientWidth
-        )
-      ).toBeLessThanOrEqual(0)
-    await noOverflow()
+      const noOverflow = async () =>
+        expect(
+          await page.evaluate(
+            () =>
+              document.documentElement.scrollWidth -
+              document.documentElement.clientWidth
+          )
+        ).toBeLessThanOrEqual(0)
+      await noOverflow()
 
-    await filters.getByRole('button', { name: 'Used' }).click()
-    await expect(group).toBeVisible()
-    await expect(list.getByText('Credits purchased')).toHaveCount(0)
-    expect(directions.at(-1)).toBe('out')
+      await filters.getByRole('button', { name: 'Used' }).click()
+      await expect(group).toBeVisible()
+      await expect(list.getByText('Credits purchased')).toHaveCount(0)
+      expect(directions.at(-1)).toBe('out')
 
-    await filters.getByRole('button', { name: 'Added' }).click()
-    await expect(list.getByText('Credits purchased')).toBeVisible()
-    await expect(group).toHaveCount(0)
-    expect(directions.at(-1)).toBe('in')
+      await filters.getByRole('button', { name: 'Added' }).click()
+      await expect(list.getByText('Credits purchased')).toBeVisible()
+      await expect(group).toHaveCount(0)
+      expect(directions.at(-1)).toBe('in')
 
-    await expect(list.getByText('Credits added by support')).toBeVisible()
-    await noOverflow()
-    await page.screenshot({
-      path: `test-results/credit-history-${width}.png`,
-      fullPage: true,
+      await expect(list.getByText('Credits added by support')).toBeVisible()
+      await noOverflow()
+      await page.screenshot({
+        path: `test-results/credit-history-${width}.png`,
+        fullPage: true,
+      })
     })
-  })
-}
+  }
+})

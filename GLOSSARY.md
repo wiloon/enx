@@ -34,6 +34,30 @@ _Avoid_: 封号、拉黑、ban（口头可以，代码里用 disabled）
 某个试用身份键领取过试用积分的记录，按键的 HMAC 存储，不随账号注销而删除，用来保证同一个人只领一次试用；已有记录的人重新注册后认领邀请码，邀请人和被邀请人都不得奖励。试用身份键按版本取：海外版是邮箱，国内版是微信 `unionid`。见 adr-062、adr-036。
 _Avoid_: trial claim（「认领」专指 adr-051 的邀请码认领）
 
+**内测计划（beta program）**：
+有名字的一期内测（私有内测或公开内测）。管理员创建、管理员结束；结束时它的所有内测成员资格一起结束，它的邀请链接全部失效。见 adr-102。
+_Avoid_: beta 活动、测试组
+
+**内测邀请链接（beta invite link）**：
+属于一个内测计划、带不可猜令牌的链接，设有领取上限，可以限定邮箱、设过期时间、撤销。用户点开、登录、点「Join the beta」即加入，并得到入组积分。见 adr-102。
+_Avoid_: 邀请码（那是 adr-051 的邀请积分）
+
+**内测成员资格（beta membership）**：
+一个本地用户在一个内测计划里的成员记录，从加入开始，到计划结束或被移除为止；结束后保留作留档，注销时删除。有效期间显示 Beta Tester 徽章。见 adr-102。
+_Avoid_: 内测用户（单说时分不清是否仍在组）
+
+**入组积分（beta join credits）**：
+用户用内测邀请链接加入内测计划时自动得到的积分，数量等于一个月 Pro 的积分，进充值积分池，永不过期。每期计划每人一次。见 adr-102。
+_Avoid_: 试用积分（那是注册时发的、会过期）、内测奖励（单说时分不清是入组积分还是反馈奖励）
+
+**反馈奖励（beta feedback reward）**：
+所有者每月评审内测成员的反馈，对带来真实改进的反馈用管理员补发发放的积分，进充值积分池，永不过期，每人每月最多 300。见 adr-111。
+_Avoid_: 内测奖励（单说时分不清是入组积分还是反馈奖励）
+
+**体验订阅（trial subscription）**：
+在 Stripe 建的 Pro 订阅，处在 Stripe 的体验期，不需要付款方式；到期没绑卡就取消、回到免费档，绑了卡就转成付费订阅。它的积分进订阅积分池，和试用积分无关。设计已留档，暂未启用。见 adr-100。
+_Avoid_: 试用（试用专指试用积分）、赠送订阅、comp
+
 **会话同步（session sync）**：
 用户在 Catseye 网站登录后，打开浏览器扩展即为登录态、无需在扩展里再登一次。靠 `@clerk/chrome-extension` 的 `syncHost` 实现：它指向 Clerk 会话 cookie 所在的源（开发实例是网站域名，生产实例是 Clerk Frontend API 域名 `clerk.catglish.com`）；登录 tab 本身开在网站上。见 adr-015。登录动作的收尾（扩展打开网站登录 tab、登完关掉中转页 `/extension/connected` 并把用户切回原来在读的页面）见 adr-020。
 _Avoid_: SSO、单点登录
@@ -56,11 +80,25 @@ _Avoid_: 订阅档（只买过充值的用户也在这一档）、付费用户�
 按用户限制已登录请求的**速度**，所有已登录接口共用一条宽松规则，不分套餐，只拦脚本、不拦正常阅读的人。超出时返回 429、`Retry-After`，错误码 `too_many_requests`。见 adr-060。
 _Avoid_: 配额、quota（那是上面的每日查词配额）、throttling
 
+**匿名查词（anonymous lookup）**：
+未登录时的点击查词：只显示词典释义，不记查词次数，不产生单词高亮，不进生词本，也不调用 AI。只在从未登录过的浏览器上出现；登录过之后未登录就是「请登录」。有自己的每日额度，按匿名设备标识和 IP 各算一层，与每日查词配额无关；不算活跃用户。见 adr-095。
+_Avoid_: 游客模式、试用（试用专指试用积分）、免登录查词配额（它不是每日查词配额的一档）
+
+**匿名设备标识（anonymous device ID）**：
+扩展为匿名查词随机生成的标识，存在扩展本地，重装即更换。只用来让共用一个 IP 的多台设备各有各的匿名额度，不与任何本地用户身份关联。见 adr-095。
+_Avoid_: 设备指纹（它是随机数，不从设备特征推导）、匿名用户 ID
+
 ### Reader documents
 
 **Reader document**: A user's saved passage in Reader. Editing continues the same document; New starts a separate document.
 
 **Reader document version**: An ordered revision of one Reader document. A later revision supersedes earlier revisions; the version is separate from the document's retention period.
+
+### 释义（跨组件）
+
+**解释语言（explanation language）**：
+用户选定的、用来解释英文的语言：释义、语境释义和整句翻译都用这种语言输出。默认简体中文；选英文时用英文解释英文（英英释义），不出现中文。是每个登录用户一个的服务端偏好，与界面语言（ADR-096）无关。见 adr-098。
+_Avoid_: 词典语言、翻译语言、界面语言（ADR-096 的另一件事）
 
 ### 阅读辅助功能（enx-chrome）
 
@@ -87,6 +125,9 @@ _Avoid_: 查词浮层、扩展面板、side panel
 **单词卡 / 短语卡 / 整句卡（word card / phrase card / sentence card）**：
 Side Panel 里那条会累积的卡片列表的三种条目（`WordCardData`，见 adr-006、adr-008）。查词浮层里查过的词会被「镜像」成列表里的一张单词卡。是 Side Panel 的概念，不是正文里的浮层。列表按所属标签页一份，存在 `chrome.storage.session`（`enx-panel-history:<tabId>`），同一标签页的多个面板实例共享这一份（ADR-090）；不是只活在某个面板页面的内存里。
 _Avoid_: 用「单词卡」指正文里的查词浮层
+
+**更简单的近义词（simpler synonym）**：
+在原句中可以替换被查单词或短语、且更常见、更易懂的英文表达。见 ADR-103 决策 3。
 
 **吸收（absorb）**：
 一句话发到 Side Panel 时，把它和上一张整句卡之间、这句话里出现过的词的单词卡，从顶层挪进这张整句卡的嵌套列表，并补上这些词在本句的释义。只在整句卡建立或再次发送时发生；正文点词本身从不归入任何整句卡。见 adr-023 Decision 9。
@@ -131,6 +172,13 @@ _Avoid_: 词组翻译、idiom lookup
 **整句+词义合并调用（sentence-with-words）**：
 翻译或重试一张**吸收**了单词卡的句子卡时，用**一次** AI 调用（`POST /api/translate/sentence-with-words`）同时拿到整句译文和每个被吸收的词「在这句里的含义」。某个词的释义为空时，只对那个词单独再查一次词义。见 adr-023 Decision 9（思路源自 adr-014；adr-014 的单词版 `sentence-with-word` 已于 #1135 删除）。
 _Avoid_: 合并翻译、combined translate
+
+**Span pair (片段对应)**:
+Two contiguous stretches of text that express the same meaning in a sentence card, one in the original and one in the translation or restatement. They can contain different numbers of words. See ADR-103 Decision 5.
+
+**Credit ledger (积分账本)**:
+The record of credit balances and movements across the trial, subscription and top-up pools. In code, `billing/credit` implements operations on the ledger, `billing/creditledger` reads its history, and `referral/adapters.Ledger` adapts it for referral operations. See adr-009, adr-048, adr-063.
+_Avoid_: wallet; credit history 或积分历史 when you mean the balances too (history is only the movements)
 
 **AI 翻译按 token 计费**：
 `aitranslate` 的整句翻译 / 上下文词义 / 整句+词义合并三个功能都按 provider 返回的实际 prompt/completion token 用量扣费（`Balance` 预检 + `Settle` 实扣，公式同「地道表达」），不再是固定 1 积分/次。默认都按 `[stripe.costs.default]` 一组权重计价；某个功能把 `[stripe.costs.<功能>]` 三个键都配齐时，才改用它单独定价。见 adr-014「默认 token 价格与按功能覆盖」（推翻 adr-009 Decision 4 翻译部分、adr-012 Decision 1）。 只要真实调用了模型（拿到了 token 用量）就扣费，结果不可用也扣；模型报错、拿不到用量时不扣。见 adr-094。
@@ -181,7 +229,7 @@ _Avoid_: 规则（它只是规则的候选）、上报
 _Avoid_: bug report、issue、错误报告 / crash report（那是 Sentry）、释义反馈（那是另一类）
 
 **释义反馈（definition feedback）**：
-用户认为某次查词的**词典释义和/或上下文释义**有问题，主动提交词、原句与释义快照，供管理员排查词典或 AI。是用户反馈的一种类型。见 adr-026（待实现）、adr-076。
+用户认为某次查词显示的释义有问题（释义不对、缺义项、释义语言不对），从查词浮层主动提交，附带词、释义来源、释义语言和当时显示的释义快照，不带原句，供管理员排查词典或 AI。是用户反馈的一种类型。见 adr-076 决定 9、adr-026。
 _Avoid_: 页面上报、查词反馈（含糊）、word report
 
 ### 外观（跨组件）
@@ -189,6 +237,10 @@ _Avoid_: 页面上报、查词反馈（含糊）、word report
 **主题偏好（theme preference）**：
 用户为 ENX 界面选的配色：浅色、暗色或跟随系统，默认跟随系统。网站和扩展在同一个浏览器里共用一个，只存在这个浏览器里。决定 enx-ui 全部页面和扩展自己的界面（弹窗、侧边栏、选项页、查词浮层）用哪种主题，不决定宿主网页上下划线的颜色（那看网页深浅）。见 adr-087、adr-086。
 _Avoid_: 深色模式开关（它有三个值）、皮肤、theme（单说时分不清偏好和最终用的主题）
+
+**界面语言（UI language）**：
+ENX 界面自己的文字用哪种语言：英文或简体中文，英文是基准。管导航、按钮、提示、报错、页面正文和邮件；不管学习内容（词典释义、AI 的解释和翻译、地道表达的说明、示例文章）。公开页面的界面语言由网址决定；其它页面跟随访客最后看的公开页面的语言或最后一次语言切换，都没有时用部署的默认语言。见 adr-096、adr-106。
+_Avoid_: 语言（单说时分不清界面语言和用户在学的语言）、locale、国际化、中文模式
 
 ### 界面功能（enx-ui）
 
@@ -222,6 +274,30 @@ _Avoid_: 词表、生词表
 某个用户一共查过某个词几次。决定这个词的复习档位，生词本按它排序。只在一次查词（扩展里的点击查词，或 enx-ui `/lookup` 的一次提交）拿到释义之后加一；已认识的词再被查一次时回到复习，次数照常累加、不清零。见 adr-059。
 _Avoid_: 查询次数（含糊，可能指配额）、load count、复习次数
 
+**复习（review）**：
+enx-ui 复习页上的一组卡片：先出词，用户回想后看释义，按想起来的难易程度回答四档之一，下次什么时候再出这个词由复习状态决定。标记认识的词不在复习范围内。见 adr-097。
+_Avoid_: 背单词、闪卡练习、review list（那是复习词表）
+
+**复习状态（review state）**：
+一个用户对一个词的记忆排期：多久后该再复习，以及复习过几次、遗忘过几次。复习页上的回答和阅读中的查词都会更新它。见 adr-097。
+_Avoid_: 熟练度、复习档位（那是下划线颜色的等级）
+
+**遗忘（lapse）**：
+一个已标记认识的词又被查了一次，说明用户以为会了，其实没记住。见 adr-097。
+_Avoid_: 回退、重新学习
+
+**原句复习（original-sentence review）**：
+复习时把词放在用户当初查它的那一句原文里显示。只在用户打开账号开关后、在没有被排除的站点上保存句子。见 adr-097。
+_Avoid_: 例句（例句指词典给的句子）、钉住的句子（那是 adr-081 的本地阅读位置）
+
+**保留的句子（kept sentence）**：
+原句复习里用户主动保留的一句，不会被同一个词后来查词时的新句子挤掉。见 adr-097。
+_Avoid_: 钉住（那是 adr-081）、收藏（那是收藏页面）
+
+**忽略的词（ignored word）**：
+用户不想再看到的词，只对这个用户隐藏：不画下划线、不在生词本默认视图里、不进复习，查词照样能查、照样计数。不是删除，删除词只有管理员能做。见 #1213。
+_Avoid_: 删除、屏蔽、拉黑
+
 **AI 候选释义（AI candidate definition）**：
 AI 兜底给出、但没有写进 `words` 的释义（分数不够，或用户当天的写入次数用完）。所有有资格使用 AI 兜底的用户都能看到，不进生词本，等管理员审核：通过后成为 `words` 里经管理员审阅的 AI 释义（对所有用户可见），拒绝后再查这个词回答没有释义。见 adr-091。
 _Avoid_: 待审核词、临时释义、低质量词
@@ -245,6 +321,30 @@ _Avoid_: 预加载（易误解为加载页面）、按页预取
 **活跃用户（active user）**：
 某个 UTC 日内至少有一条查词事件的用户（只被每日查词配额拒绝、没有一次成功查词的不算）。DAU / WAU / MAU 是截至某天（含当天）最近 1 / 7 / 30 个 UTC 日内的去重活跃用户数。只登录、只打开弹窗、只读文章不查词的不算。见 adr-058、adr-059。
 _Avoid_: 在线用户、登录用户（`last_login_time` 不是活跃口径）
+
+### 用户漏斗（enx-api / enx-ui）
+
+**漏斗（funnel）**：
+一串从注册到首次付费的步骤，每一步数出一个注册周里走到过它的人数，用来看新用户在哪一步流失最多。每一步单独判定，不要求走过前面的步骤。管理员账号和已注销的账号不计。
+_Avoid_: 转化率报表、留存表（留存只是其中几步）
+
+**注册周（sign-up cohort）**：
+在同一个 UTC 周（周一起）内注册的用户。
+_Avoid_: 同期群、批次、cohort week（单说时指人还是指日期不清）
+
+**查词日（lookup day）**：
+某个用户至少有一次成功查词的一个本地日期；只被每日查词配额拒绝的那天不算。按用户本地日期算，与按 UTC 日算的活跃用户不同。
+_Avoid_: 活跃日、登录日
+
+### 收款（enx-api / enx-ui）
+
+**收款渠道（payment channel）**：
+用户付钱的通道：Stripe、支付宝、微信支付。每个部署用配置开关决定启用哪些渠道，海外版是 Stripe，国内版是支付宝和微信支付。见 adr-104。
+_Avoid_: 支付方式（那是渠道内的形态，如扫码、手机网站支付）、provider（与 AI provider 混淆）
+
+**充值订单（top-up order）**：
+国内版收款渠道上的一次积分购买：本地先建、键是发给渠道的商户订单号，状态从 `pending` 到 `paid` 只转换一次，转换时发放充值积分。海外版的充值走 Stripe Checkout，没有充值订单。见 adr-104。
+_Avoid_: 支付记录、交易（单说时不清楚指本地订单还是渠道侧交易）
 
 ### Subscription acceptance (enx-api)
 

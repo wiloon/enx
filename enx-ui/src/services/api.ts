@@ -4,6 +4,7 @@ import {
   AdminCreditAdjustment,
   AdminEcdictRow,
   AdminFeedbackPage,
+  AdminFunnelPage,
   AdminLedgerPage,
   AdminUserDetail,
   AdminUserSort,
@@ -14,7 +15,14 @@ import {
   BillingMeData,
   CheckoutSessionData,
   CreditDirection,
+  BetaClaimData,
+  BetaInvitePreview,
+  BetaLink,
+  BetaLinkInput,
+  BetaMember,
+  BetaProgram,
   CreditTransactionPage,
+  ExplanationLanguage,
   FeedbackKind,
   FeedbackStatus,
   MeData,
@@ -227,6 +235,19 @@ export class ApiService {
     return this.makeRequest('/api/me')
   }
 
+  // Closed-beta invite link (ADR-102): the read-only preview, and the claim.
+  // A refusal on claim comes back as a failure whose `code` is the state.
+  async getBetaInvite(token: string): Promise<ApiResponse<BetaInvitePreview>> {
+    return this.makeRequest(`/api/beta/invites/${encodeURIComponent(token)}`)
+  }
+
+  async claimBetaInvite(token: string): Promise<ApiResponse<BetaClaimData>> {
+    return this.makeRequest(
+      `/api/beta/invites/${encodeURIComponent(token)}/claim`,
+      { method: 'POST' }
+    )
+  }
+
   // Deletes the signed-in user's account for good (ADR-062), confirmed by
   // typing DELETE; the typed string goes as is, the server trims it. A
   // refusal (an active subscription, a mismatched word) comes back as a
@@ -418,6 +439,73 @@ export class ApiService {
     })
   }
 
+  // Counts per weekly sign-up cohort, from sign-up to first payment.
+  async adminGetFunnel(): Promise<ApiResponse<AdminFunnelPage>> {
+    return this.makeRequest('/api/admin/funnel')
+  }
+
+  // Beta programs, invite links and memberships (ADR-102 Decision 7).
+  async adminListBetaPrograms(): Promise<
+    ApiResponse<{ success: boolean; programs: BetaProgram[] }>
+  > {
+    return this.makeRequest('/api/admin/beta/programs')
+  }
+
+  async adminCreateBetaProgram(
+    name: string
+  ): Promise<ApiResponse<{ success: boolean; program: BetaProgram }>> {
+    return this.makeRequest('/api/admin/beta/programs', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    })
+  }
+
+  async adminEndBetaProgram(
+    id: number
+  ): Promise<ApiResponse<{ success: boolean; program: BetaProgram }>> {
+    return this.makeRequest(`/api/admin/beta/programs/${id}/end`, {
+      method: 'POST',
+    })
+  }
+
+  async adminListBetaLinks(
+    programId: number
+  ): Promise<ApiResponse<{ success: boolean; links: BetaLink[] }>> {
+    return this.makeRequest(`/api/admin/beta/programs/${programId}/links`)
+  }
+
+  async adminCreateBetaLink(
+    programId: number,
+    body: BetaLinkInput
+  ): Promise<ApiResponse<{ success: boolean; link: BetaLink }>> {
+    return this.makeRequest(`/api/admin/beta/programs/${programId}/links`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    })
+  }
+
+  async adminRevokeBetaLink(
+    id: number
+  ): Promise<ApiResponse<{ success: boolean; link: BetaLink }>> {
+    return this.makeRequest(`/api/admin/beta/links/${id}/revoke`, {
+      method: 'POST',
+    })
+  }
+
+  async adminListBetaMembers(
+    programId: number
+  ): Promise<ApiResponse<{ success: boolean; members: BetaMember[] }>> {
+    return this.makeRequest(`/api/admin/beta/programs/${programId}/members`)
+  }
+
+  async adminRemoveBetaMember(
+    id: number
+  ): Promise<ApiResponse<{ success: boolean }>> {
+    return this.makeRequest(`/api/admin/beta/members/${id}/remove`, {
+      method: 'POST',
+    })
+  }
+
   // The users page (ADR-049 Decision 11): search by email, sort, page.
   async adminListUsers(query: {
     q: string
@@ -487,15 +575,24 @@ export class ApiService {
     })
   }
 
-  async dictionaryEntries(word: string): Promise<ApiResponse<unknown>> {
-    return requestDictionaryEntries([word], async (method, path, body) => {
-      const result = await this.makeRequest<unknown>(path, { method, body })
-      return {
-        ...result,
-        networkError:
-          result.status === undefined && result.error === UNREACHABLE_MESSAGE,
-      }
-    })
+  // The Word Lookup page's read: one word, with its base form.
+  async dictionaryEntries(
+    word: string,
+    explanationLanguage?: ExplanationLanguage
+  ): Promise<ApiResponse<unknown>> {
+    return requestDictionaryEntries(
+      [word],
+      async (method, path, body) => {
+        const result = await this.makeRequest<unknown>(path, { method, body })
+        return {
+          ...result,
+          networkError:
+            result.status === undefined && result.error === UNREACHABLE_MESSAGE,
+        }
+      },
+      explanationLanguage,
+      true
+    )
   }
 
   // Records one lookup, charges daily quota and returns the server's query

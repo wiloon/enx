@@ -7,14 +7,48 @@ import {
 } from '@/lib/dictionaryCache'
 import { createDefinitionPrefetcher } from '@/lib/definitionPrefetch'
 import {
+  asExplanationLanguage,
+  languageFromPreferences,
+  storageLanguageForResponse,
+  type ExplanationLanguage,
+} from '@/lib/assumedExplanationLanguage'
+import {
+  createAnonymousDeviceId,
+  createEverSignedIn,
+  createLearningAccess,
+  mayTurnOnLearningMode,
+  type KeyValueStorage,
+} from '@/lib/learningAccess'
+import { lookUpAnonymously } from '@/lib/anonymousLookup'
+import {
   definitionFromEntries,
   requestDictionaryEntries,
 } from '@/lib/dictionaryEntries'
+import {
+  PREFERENCES_CACHE_KEY,
+  type PreferencesData,
+} from '@/lib/serverPreferences'
 import { wordKey } from '@/lib/wordHighlight'
-import { isLookupQuotaExceeded, LOOKUP_QUOTA_MESSAGE } from '@/lib/rateLimit'
+import { asSpanPairs } from '@/lib/spanPairs'
+import {
+  mapApiRequestFailure,
+  NETWORK_ERROR_MESSAGE,
+  SERVICE_UNAVAILABLE_MESSAGE,
+} from '@/lib/apiRequestFailure'
+import {
+  classifyStatus,
+  GATEWAY_RETRY_DELAYS_MS,
+  IDEMPOTENT_RETRY_DELAYS_MS,
+} from '@/lib/apiRequestRetry'
+import { createRetryWaiter } from '@/lib/apiRequestWaiter'
+import { decideSessionOutcome } from '@/lib/apiSessionOutcome'
 import { createAccountSession, type Invalidation } from '@/lib/accountSession'
 import { createReadingPositionWriter } from '@/lib/readingPositionWriter'
 import { createCoalescedSync } from '@/lib/coalescedSync'
+import {
+  createSessionTokenSource,
+  SessionChanged,
+} from '@/lib/sessionTokenSource'
 import { createSessionCookies } from '@/lib/sessionCookies'
 import type { FeedbackSubmission } from '@/lib/feedback'
 import type { ArticleChoiceReport } from '@/lib/articleChoiceShare'
@@ -24,11 +58,9 @@ import {
   type PanelAccountFreshness,
 } from '@/lib/panelAccountFence'
 import {
-  classifySessionSync,
   outcomeWithoutToken,
   SIGN_IN_SERVICE_UNREACHABLE_MESSAGE,
-  type SessionSync,
-} from '@/lib/sessionSync'
+}from '@/lib/sessionSync'
 import { SESSION_UNVERIFIED_MESSAGE } from '@/lib/signedOut'
 import type { AuthClient } from '@/lib/auth'
 import { selectWorkerAuth } from '@/lib/auth/selectWorkerAuth'
@@ -37,6 +69,7 @@ import {
   LatestPageWordLookup,
   PendingSentenceContext,
   SentenceWordGloss,
+  SentenceWordRequest,
   WordData,
 } from '@/types'
 import {
@@ -109,6 +142,30 @@ const authAdapter = selectWorkerAuth(config.auth)
 let clerkGeneration = 0
 let clerkClientPromise: Promise<AuthClient> | null = null
 
+// ADR-095: chrome.storage.local as the key-value store the anonymous-mode
+// state lives in.
+const localStore: KeyValueStorage = {
+  get: async key => (await chrome.storage.local.get(key))?.[key],
+  set: async (key, value) => {
+    await chrome.storage.local.set({ [key]: value })
+  },
+}
+let everSignedIn = createEverSignedIn(localStore)
+const makeLearningAccess = () =>
+  createLearningAccess({
+    everSignedIn,
+    sessionState: async () => {
+      try {
+        return (await getSyncedClerk()).hasSession() ? 'present' : 'absent'
+      } catch {
+        return 'unknown'
+      }
+    },
+    generation: () => clerkGeneration,
+  })
+let learningAccess = makeLearningAccess()
+let anonymousDeviceId = createAnonymousDeviceId(localStore)
+
 const getClerk = (): Promise<AuthClient> => {
   if (!clerkClientPromise) {
     clerkClientPromise = authAdapter.createClient()
@@ -121,10 +178,14 @@ const getClerk = (): Promise<AuthClient> => {
 // starting point must flush it explicitly.
 export const __resetClerkClientCacheForTests = (): void => {
   resetClerkSession()
-  sessionRecheckInFlight = null
   clerkCookieSync = makeClerkCookieSync()
   sessionCookies = createSessionCookies()
   accountSession = makeAccountSession()
+  sessionTokenSource = makeSessionTokenSource()
+  everSignedIn = createEverSignedIn(localStore)
+  learningAccess = makeLearningAccess()
+  anonymousDeviceId = createAnonymousDeviceId(localStore)
+  resetAssumedExplanationLanguage()
 }
 
 // Test-only: a worker restart drops the writer's pending actions.
@@ -182,14 +243,6 @@ class SessionSyncUnconfirmed extends Error {
   }
 }
 
-// Thrown when a newer Clerk check or an account change superseded the one in
-// progress; callers join the latest check or fence the request.
-class SessionChanged extends Error {
-  constructor() {
-    super('Session changed')
-  }
-}
-
 const syncAndObserveClerk = async (): Promise<AuthClient> => {
   const requested = clerkGeneration
   const clerk = await syncClerk()
@@ -199,7 +252,41 @@ const syncAndObserveClerk = async (): Promise<AuthClient> => {
   if (sync === 'unconfirmed') throw new SessionSyncUnconfirmed()
   await accountSession.observe(clerk.subject())
   if (requested !== clerkGeneration) throw new SessionChanged()
+  if (clerk.hasSession()) await markSignedIn()
   return clerk
+}
+
+// Set once anyone was told to read anonymously; survives a worker restart.
+const ANONYMOUS_READER_KEY = 'enx-anonymous-reader'
+
+// ADR-095: a first sign-in is not always an account change (no owner is
+// recorded while the session is unconfirmed), so tabs reading anonymously are
+// told when the flag is first set. Not awaited: they ask for this very sync.
+const markSignedIn = async () => {
+  try {
+    const first = !(await everSignedIn.isSet())
+    await everSignedIn.mark()
+    const read = first
+      ? await chrome.storage.session.get(ANONYMOUS_READER_KEY)
+      : undefined
+    if (read?.[ANONYMOUS_READER_KEY]) {
+      void sendToAllTabs({ action: 'firstSignIn' }).catch(error => {
+        console.warn('[ENX] could not announce the sign-in:', error)
+      })
+    }
+  } catch (error) {
+    console.warn('[ENX] could not store the signed-in flag:', error)
+  }
+}
+
+// Tabs without an injected content script are tolerated.
+const sendToAllTabs = async (message: { action: string; cause?: string }) => {
+  const tabs = await chrome.tabs.query({})
+  await Promise.allSettled(
+    tabs
+      .filter(tab => tab.id !== undefined)
+      .map(tab => chrome.tabs.sendMessage(tab.id!, message))
+  )
 }
 
 // Cookie refreshes can supersede a check without changing accounts. Join the
@@ -285,134 +372,24 @@ const syncClerk = async (): Promise<AuthClient> => {
   return clerk
 }
 
-// getToken() can also fail transiently on its own: the session exists but the
-// short-lived JWT needs refreshing and that Frontend API call blips. Retry a
-// couple of times before giving up and rechecking the session (#688).
+// getToken() can also fail transiently on its own; the delays between mint
+// retries are chosen here by environment (#688).
 const GET_TOKEN_RETRY_DELAYS_MS =
   config.environment === 'test' ? [0, 0] : [300, 700]
 
-// What getSessionToken found: the first sync, and the recheck when every mint
-// failed. Without a token, the request decides on the latest of them (#688).
-type SessionToken = {
-  token: string | null
-  isCurrent: () => boolean
-  sync: SessionSync
-  failedMints: number
-  lastMintError: string | null
-  recheck: SessionSync | null
-}
+const makeSessionTokenSource = () =>
+  createSessionTokenSource({
+    getSyncedClerk,
+    resetClerkSession,
+    capture: () => accountSession.capture(),
+    sleep,
+    swlog,
+    getTokenRetryDelaysMs: GET_TOKEN_RETRY_DELAYS_MS,
+  })
+let sessionTokenSource = makeSessionTokenSource()
 
-// A session whose mints all failed is rechecked once from scratch: one
-// reset and sync, then one fresh mint, shared by every caller waiting on it.
-let sessionRecheckInFlight: Promise<{
-  sync: SessionSync
-  token: string | null
-}> | null = null
-
-const recheckSession = () => {
-  if (!sessionRecheckInFlight) {
-    const current = (async () => {
-      resetClerkSession()
-      let clerk: AuthClient
-      try {
-        clerk = await getSyncedClerk()
-      } catch (error) {
-        if (error instanceof SessionChanged) throw error
-        swlog(`session recheck failed: ${String(error)}`, 'warn')
-        return { sync: 'unconfirmed' as const, token: null }
-      }
-      if (!clerk.hasSession()) return { sync: 'absent' as const, token: null }
-      try {
-        const token = await clerk.getToken({ forceRefresh: true })
-        return { sync: 'present' as const, token }
-      } catch (error) {
-        swlog(`fresh getToken() after recheck threw: ${String(error)}`, 'warn')
-        return { sync: 'present' as const, token: null }
-      }
-    })().finally(() => {
-      if (sessionRecheckInFlight === current) sessionRecheckInFlight = null
-    })
-    sessionRecheckInFlight = current
-  }
-  return sessionRecheckInFlight
-}
-
-// A 401 can mean the worker was suspended while its cached token expired.
-// A forced refresh asks the provider for a fresh token before deciding
-// whether the session has ended.
-// `synced` is a client a cookie-change sync already settled on; its caller
-// waited for it, so it is not synced again.
-const getSessionToken = async (
-  opts: { forceRefresh?: boolean; synced?: AuthClient } = {}
-): Promise<SessionToken> => {
-  const noToken = {
-    token: null,
-    failedMints: 0,
-    lastMintError: null,
-    recheck: null,
-  }
-  let clerk: AuthClient
-  try {
-    clerk = opts.synced ?? (await getSyncedClerk())
-  } catch (error) {
-    if (error instanceof SessionChanged) throw error
-    swlog(`getSyncedClerk failed: ${String(error)}`, 'error')
-    return {
-      ...noToken,
-      isCurrent: accountSession.capture(),
-      sync: classifySessionSync({ loaded: false }),
-    }
-  }
-
-  const isCurrent = accountSession.capture()
-  if (!clerk.hasSession()) return { ...noToken, isCurrent, sync: 'absent' }
-
-  const getTokenOpts = opts.forceRefresh ? { forceRefresh: true } : undefined
-  let failedMints = 0
-  let lastMintError: string | null = null
-
-  for (
-    let attempt = 1;
-    attempt <= GET_TOKEN_RETRY_DELAYS_MS.length + 1;
-    attempt++
-  ) {
-    try {
-      const token = await clerk.getToken(getTokenOpts)
-      if (token) {
-        return {
-          token,
-          isCurrent,
-          sync: 'present',
-          failedMints,
-          lastMintError,
-          recheck: null,
-        }
-      }
-      lastMintError = 'returned null'
-      swlog(`clerk getToken() returned null (attempt ${attempt})`, 'warn')
-    } catch (error) {
-      lastMintError = String(error)
-      swlog(
-        `clerk getToken() threw (attempt ${attempt}): ${String(error)}`,
-        'warn'
-      )
-    }
-    failedMints++
-    if (attempt <= GET_TOKEN_RETRY_DELAYS_MS.length) {
-      await sleep(GET_TOKEN_RETRY_DELAYS_MS[attempt - 1])
-    }
-  }
-
-  const recheck = await recheckSession()
-  return {
-    token: recheck.token,
-    isCurrent,
-    sync: 'present',
-    failedMints,
-    lastMintError,
-    recheck: recheck.sync,
-  }
-}
+const getSessionToken = (opts?: { forceRefresh?: boolean; synced?: AuthClient }) =>
+  sessionTokenSource.getSessionToken(opts)
 
 const isSignedIn = async (): Promise<boolean> => {
   try {
@@ -468,13 +445,9 @@ const notifyAccountChange = async (cause: Invalidation) => {
   const notifyPages = Promise.resolve().then(() =>
     chrome.runtime.sendMessage(pages)
   )
-  const tabs = await chrome.tabs.query({})
-  const message = invalidationMessage(cause)
   await Promise.allSettled([
     notifyPages,
-    ...tabs
-      .filter(tab => tab.id !== undefined)
-      .map(tab => chrome.tabs.sendMessage(tab.id!, message)),
+    sendToAllTabs(invalidationMessage(cause)),
   ])
 }
 
@@ -568,34 +541,12 @@ const sessionFlags = (response: ApiRequestResult) => ({
   accountGeneration: response.accountGeneration,
 })
 
-// Retry-After in seconds (the only form enx-api sends), as milliseconds.
-const retryAfterMs = (response: Response): number | undefined => {
-  const seconds = Number(response.headers?.get('Retry-After'))
-  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : undefined
+export {
+  SERVICE_UNAVAILABLE_MESSAGE,
+  NETWORK_ERROR_MESSAGE,
+  GATEWAY_RETRY_DELAYS_MS,
+  IDEMPOTENT_RETRY_DELAYS_MS,
 }
-
-const GATEWAY_ERROR_STATUSES = new Set([502, 503, 504])
-// Waits before replaying a request the gateway answered 503 on its own, e.g.
-// Kong with no ready enx-api pod during a Recreate redeploy (a few seconds).
-// Only 503: the request never reached enx-api, so a replay cannot charge AI
-// credit or bump a Query Count twice. A gateway 502/504 can come after
-// enx-api already handled the request, so those are not replayed.
-export const GATEWAY_RETRY_DELAYS_MS = [500, 1500]
-export const SERVICE_UNAVAILABLE_MESSAGE =
-  'Service temporarily unavailable. Please retry.'
-// Shown when fetch itself fails (offline, DNS, host unreachable). The target
-// URL and the Options hint are for developers, so they go to swlog instead.
-export const NETWORK_ERROR_MESSAGE =
-  "Couldn't connect to Catglish. Check your internet connection and try again."
-
-// Waits before replaying a call that opted in with `{ retry: true }` (#133).
-// Only calls safe to repeat may opt in: they can be replayed after a network
-// failure or any 5xx, even when enx-api already handled the first attempt.
-// The lookup GET qualifies: it only reads the Query Count, and a replay
-// costs at most one more lookup against the daily quota (ADR-059 Decision
-// 3). POST /api/me/word-lookups (adds to the Query Count) and AI calls
-// (spend credit) must not.
-export const IDEMPOTENT_RETRY_DELAYS_MS = [500, 1500]
 
 export interface ApiRequestPolicy {
   retry?: boolean
@@ -616,6 +567,16 @@ export const makeApiRequest = async (
   // An API call proves the worker is alive; refresh the heartbeat so the next
   // cold boot can report how long this instance had been gone (swlog.ts).
   void heartbeat()
+
+  // ADR-095: a browser that never signed in has no session to lose, so an
+  // account request is refused quietly, with no session-expired broadcast.
+  if (await learningAccess.isAnonymous()) {
+    return {
+      success: false,
+      error: 'Your session has expired. Please login again.',
+      sessionExpired: true,
+    }
+  }
 
   // Two kinds of replay. A 401 is almost always an expired session JWT
   // served from clerk-js's cache (see getSessionToken) -- force a fresh mint
@@ -640,21 +601,12 @@ export const makeApiRequest = async (
     return requestIsCurrent()
   }
   let forceRefresh = false
-  let gatewayRetries = 0
-  let idempotentRetries = 0
-  // Waits and reports true while an opted-in call has retries left.
-  const waitToRetry = async (reason: string): Promise<boolean> => {
-    if (!retry || idempotentRetries >= IDEMPOTENT_RETRY_DELAYS_MS.length) {
-      return false
-    }
-    const delay = IDEMPOTENT_RETRY_DELAYS_MS[idempotentRetries++]
-    swlog(
-      `${reason} from ${endpoint}, retry ${idempotentRetries} in ${delay}ms`,
-      'warn'
-    )
-    await new Promise(resolve => setTimeout(resolve, delay))
-    return true
-  }
+  const waitToRetry = createRetryWaiter({
+    policy: { retry, gatewayRetry },
+    endpoint,
+    sleep,
+    log: swlog,
+  })
 
   try {
     for (let attempt = 1; ; attempt++) {
@@ -677,10 +629,13 @@ export const makeApiRequest = async (
         synced: attempt === 1 ? synced : undefined,
       })
       const token = session.token
-      const outcome = token
-        ? null
-        : outcomeWithoutToken(session.recheck ?? session.sync)
-      if (outcome) {
+      const withoutToken = outcomeWithoutToken(session.recheck ?? session.sync)
+      const outcome = decideSessionOutcome(
+        token
+          ? { phase: 'before-send', token: true }
+          : { phase: 'before-send', token: false, withoutToken }
+      )
+      if (outcome !== 'send') {
         swlog(
           `no session token for ${options.method ?? 'GET'} ${endpoint}: ` +
             `${session.failedMints} failed getToken() attempts` +
@@ -688,7 +643,7 @@ export const makeApiRequest = async (
               ? ` (last error: ${session.lastMintError})`
               : '') +
             `, sync=${session.sync}, recheck=${session.recheck ?? 'none'}, ` +
-            `forceRefresh=${forceRefresh} -> ${outcome}`,
+            `forceRefresh=${forceRefresh} -> ${withoutToken}`,
           'warn'
         )
       }
@@ -712,7 +667,10 @@ export const makeApiRequest = async (
           headers,
         })
       } catch (error) {
-        if (isNetworkFailure(error) && (await waitToRetry('network failure'))) {
+        if (
+          isNetworkFailure(error) &&
+          (await waitToRetry('network failure', 'network failure'))
+        ) {
           continue
         }
         throw error
@@ -725,7 +683,12 @@ export const makeApiRequest = async (
       )
 
       if (!response.ok) {
-        if (response.status === 401) {
+        const sessionOutcome = decideSessionOutcome({
+          phase: 'after-response',
+          status: response.status,
+          forcedReplayBegan: forceRefresh,
+        })
+        if (sessionOutcome !== 'continue') {
           // Body tells stale-token ("token expired") from a config/signature
           // problem ("invalid token"); log it plus how long the worker has
           // been up (a real logout can 401 with a token too, but not right
@@ -739,7 +702,7 @@ export const makeApiRequest = async (
             'warn'
           )
 
-          if (!forceRefresh) {
+          if (sessionOutcome === 'replayWithFreshToken') {
             swlog('retrying once with a force-refreshed Clerk token', 'warn')
             forceRefresh = true
             continue
@@ -759,76 +722,36 @@ export const makeApiRequest = async (
           }
         }
 
+        // An opted-in server error is replayed before its body is read.
         if (
-          response.status >= 500 &&
-          (await waitToRetry(`HTTP ${response.status}`))
+          await waitToRetry(
+            classifyStatus(response.status),
+            `HTTP ${response.status}`
+          )
         ) {
           continue
         }
 
-        // Try to get error details from response body
-        let errorMessage = `HTTP ${response.status}: ${response.statusText}`
-        let fromApi = false
-        let code: string | undefined
-        let upgrade = false
-        let worded = false
+        // A body that is not JSON is read as no body.
+        let body: unknown
         try {
-          const errorData = await response.json()
-          if (errorData.error || errorData.message) {
-            errorMessage = errorData.error || errorData.message
-            worded = true
-          }
-          if (typeof errorData.code === 'string') code = errorData.code
-          upgrade = errorData.upgrade === true
-          fromApi = 'success' in errorData || 'error' in errorData
+          body = await response.json()
         } catch {
-          // Ignore JSON parsing errors, use default message
+          body = undefined
         }
-        // The UI shows a quota refusal's own words, so a bare one needs some.
-        if (
-          !worded &&
-          isLookupQuotaExceeded({ status: response.status, code })
-        ) {
-          errorMessage = LOOKUP_QUOTA_MESSAGE
-        }
-
-        // A 502/503/504 that enx-api did not write itself came from the
-        // gateway in front of it (Kong's "failure to get a peer from the
-        // ring-balancer" during a homelab redeploy, a Cloudflare/nginx HTML
-        // page in production). Its text means nothing to a reader.
-        if (GATEWAY_ERROR_STATUSES.has(response.status) && !fromApi) {
-          // An opted-in call already spent its own retries above.
-          if (
-            !retry &&
-            gatewayRetry &&
-            response.status === 503 &&
-            gatewayRetries < GATEWAY_RETRY_DELAYS_MS.length
-          ) {
-            const delay = GATEWAY_RETRY_DELAYS_MS[gatewayRetries++]
-            swlog(
-              `gateway 503 from ${endpoint}, retry ${gatewayRetries} in ${delay}ms`,
-              'warn'
-            )
-            await new Promise(resolve => setTimeout(resolve, delay))
-            continue
-          }
-          errorMessage = SERVICE_UNAVAILABLE_MESSAGE
-        }
+        const { result, event } = mapApiRequestFailure({
+          status: response.status,
+          statusText: response.statusText,
+          body,
+          retryAfter: response.headers?.get('Retry-After') ?? null,
+        })
+        if (await waitToRetry(event, 'gateway 503')) continue
 
         // Returned directly (not thrown) so response.status survives into
         // ApiRequestResult -- the catch block below only handles genuine
         // exceptions (network failure, session expiry) that never got a
         // real HTTP status.
-        const failure: ApiRequestResult = {
-          success: false,
-          error: errorMessage,
-          status: response.status,
-        }
-        if (code) failure.code = code
-        if (upgrade) failure.upgrade = true
-        const wait = retryAfterMs(response)
-        if (wait !== undefined) failure.retryAfterMs = wait
-        return failure
+        return result
       }
 
       if (forceRefresh) {
@@ -955,7 +878,7 @@ const reconcileAutoEnable = () =>
 chrome.permissions.onAdded.addListener(async added => {
   await reconcileAutoEnable()
   await enableOnNewlyGrantedSite(added ?? {}, {
-    isSignedIn,
+    learningAccess: () => learningAccess.current(),
     getStatus: getLearningModeStatusOnTab,
     enable: enableLearningModeOnTab,
   }).catch(error =>
@@ -975,7 +898,7 @@ const handleShouldAutoEnable = async (
 ): Promise<boolean> => {
   const origin = sender.origin ?? sender.tab?.url
   if (!(await shouldAutoEnable(origin))) return false
-  if (await isSignedIn()) return true
+  if (mayTurnOnLearningMode(await learningAccess.current())) return true
   const tabId = topFrameTabId(sender)
   if (tabId !== undefined) {
     bumpBadgeGeneration(tabId)
@@ -1173,7 +1096,7 @@ chrome.sidePanel.onClosed?.addListener(info => {
 chrome.commands.onCommand.addListener((command, tab) =>
   runLearningModeCommand(command, tab?.id, {
     getStatus: getLearningModeStatusOnTab,
-    isSignedIn,
+    learningAccess: () => learningAccess.current(),
     enable: enableLearningModeOnTab,
     disable: disableLearningModeOnTab,
     showOnBadge: applyStatus,
@@ -1189,7 +1112,7 @@ chrome.action.onClicked.addListener(async tab => {
   console.log('ENX Extension icon clicked', tab)
 
   // Check if user is logged in (Clerk session synced from the website)
-  if (!(await isSignedIn())) {
+  if (!mayTurnOnLearningMode(await learningAccess.current())) {
     console.log('User not logged in, popup will handle this')
     return
   }
@@ -1227,7 +1150,33 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         case 'getOneWord':
           return await handleGetOneWord(request.word, request.refresh === true)
 
+        // ADR-095: the content script asks which mode it reads in.
+        case 'learningAccess': {
+          const access = await learningAccess.current()
+          if (access === 'anonymous') {
+            await chrome.storage.session
+              .set({ [ANONYMOUS_READER_KEY]: true })
+              ?.catch(error => {
+                console.warn('[ENX] could not store the reader mark:', error)
+              })
+          }
+          return { access }
+        }
+
+        // ADR-095 Decision 3: never cached, so every click is one request
+        // the server can count against the device's daily limit.
+        case 'getAnonymousEntry':
+          if (!(await learningAccess.isAnonymous())) {
+            return { outcome: 'switched-off' }
+          }
+          return await lookUpAnonymously(String(request.word ?? ''), {
+            fetch: (input, init) => fetch(input, init),
+            apiBaseUrl: config.apiBaseUrl,
+            deviceId: anonymousDeviceId,
+          })
+
         case 'prefetchDefinitions':
+          await ensureAssumedLanguage()
           await definitionPrefetcher.prefetch(
             Array.isArray(request.words) ? request.words : []
           )
@@ -1247,6 +1196,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           resetClerkSession()
           await accountSession.clear('signed-out')
           dictionaryCacheGeneration++
+          resetAssumedExplanationLanguage()
           try {
             await workerDictionaryCache().clear()
           } catch {
@@ -1280,8 +1230,17 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return await handleRecordPageWordLookup(
             sender.tab?.id,
             request.word || '',
-            request.ecp
+            request.ecp,
+            request.reread
           )
+
+        // The side panel makes its word cards in this language (ADR-098).
+        case 'getExplanationLanguage':
+          await ensureAssumedLanguage()
+          return {
+            success: true,
+            explanationLanguage: assumedExplanationLanguage,
+          }
 
         // ADR-081/082: tabs send each action at once; the writer debounces.
         case 'recordReadingPosition':
@@ -1318,7 +1277,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return await handleTranslateWordInContext(
             request.sentence || '',
             request.word || '',
-            request.dictionaryChinese || ''
+            request.dictionaryDefinition || '',
+            request.dictionarySenses,
+            request.lemmaNote
           )
 
         case 'translateSentenceWithWords':
@@ -1338,8 +1299,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         case 'defineWordWithAI':
           return await handleDefineWordWithAI(request.word)
 
-        case 'getPreferences':
-          return await makeApiRequest('/api/me/preferences')
+        case 'getPreferences': {
+          const response = await makeApiRequest('/api/me/preferences')
+          if (response.success && response.data) {
+            noteAssumedFromPreferences(response.data as PreferencesData)
+          }
+          return response
+        }
 
         case 'updatePreferences':
           return await handleUpdatePreferences(request.changes)
@@ -1569,7 +1535,7 @@ chrome.runtime.onMessageExternal.addListener(
 
     if (type === 'enx:enable-reader') {
       void (async () => {
-        if (!(await isSignedIn())) {
+        if (!mayTurnOnLearningMode(await learningAccess.current())) {
           sendResponse({ ok: false, reason: 'signed-out' })
           return
         }
@@ -1620,16 +1586,68 @@ const handleRecordWordLookup = async (wordId: string) => {
     swlog(`recordWordLookup ${wordId} failed: ${response.error}`, 'warn')
   }
   if (!response.success) return response
+  const explanationLanguage = (
+    response.data as { explanationLanguage?: unknown } | undefined
+  )?.explanationLanguage
+  noteAssumedLanguage(explanationLanguage)
   return {
     success: true,
     queryCount: response.data?.queryCount,
     known: response.data?.known,
+    ...(typeof explanationLanguage === 'string'
+      ? { explanationLanguage }
+      : {}),
   }
 }
 
 let dictionaryCacheInstance:
   ReturnType<typeof createDictionaryCache> | undefined
 let dictionaryCacheGeneration = 0
+// ADR-098 Decision 8: which language cache reads and writes use until a
+// preferences or entries answer says otherwise.
+let assumedExplanationLanguage: ExplanationLanguage = 'zh-Hans'
+let assumedLanguageReady: Promise<void> | undefined
+// Set when preferences or a response authoritatively notes the language, so a
+// slow chrome.storage read started earlier cannot overwrite it with a stale
+// cached copy.
+let assumedLanguageAuthoritative = false
+
+const resetAssumedExplanationLanguage = () => {
+  assumedExplanationLanguage = 'zh-Hans'
+  assumedLanguageReady = undefined
+  assumedLanguageAuthoritative = false
+}
+
+const noteAssumedLanguage = (value: unknown) => {
+  const parsed = asExplanationLanguage(value)
+  if (!parsed) return
+  assumedExplanationLanguage = parsed
+  assumedLanguageAuthoritative = true
+  assumedLanguageReady ??= Promise.resolve()
+}
+
+const noteAssumedFromPreferences = (data: PreferencesData | null) => {
+  assumedExplanationLanguage = languageFromPreferences(
+    data?.explanationLanguage?.effective
+  )
+  assumedLanguageAuthoritative = true
+  assumedLanguageReady ??= Promise.resolve()
+}
+
+const ensureAssumedLanguage = () =>
+  (assumedLanguageReady ??= (async () => {
+    try {
+      const stored = await chrome.storage.local.get(PREFERENCES_CACHE_KEY)
+      if (assumedLanguageAuthoritative) return
+      const cached = stored[PREFERENCES_CACHE_KEY]
+      if (cached && typeof cached === 'object') {
+        noteAssumedFromPreferences(cached as PreferencesData)
+      }
+    } catch {
+      /* Keep the default. */
+    }
+  })())
+
 const workerDictionaryCache = () =>
   (dictionaryCacheInstance ??= createDictionaryCache(
     openDictionaryCache(indexedDB),
@@ -1641,9 +1659,11 @@ const workerDictionaryCache = () =>
 // may repeat a prefetch request; the click reads anything it missed.
 const definitionPrefetcher = createDefinitionPrefetcher({
   cache: {
-    peek: word => workerDictionaryCache().peek(word),
-    put: (word, data) => workerDictionaryCache().put(word, data),
+    peek: (word, language) => workerDictionaryCache().peek(word, language),
+    put: (word, data, language) =>
+      workerDictionaryCache().put(word, data, language),
   },
+  language: () => assumedExplanationLanguage,
   send: (method, path, body) =>
     makeApiRequest(
       path,
@@ -1651,6 +1671,7 @@ const definitionPrefetcher = createDefinitionPrefetcher({
       { retry: false, gatewayRetry: false }
     ),
   generation: () => dictionaryCacheGeneration,
+  noteLanguage: noteAssumedLanguage,
 })
 
 const handleGetOneWord = async (word: string, refresh = false) => {
@@ -1658,16 +1679,23 @@ const handleGetOneWord = async (word: string, refresh = false) => {
     return { success: false, error: 'No word provided' }
   }
 
+  await ensureAssumedLanguage()
+  const language = assumedExplanationLanguage
   const generation = dictionaryCacheGeneration
   try {
     const cache = workerDictionaryCache()
-    if (refresh) await cache.delete(word)
+    if (refresh) await cache.delete(word, language)
     else {
-      const entry = await cache.get(word)
+      const entry = await cache.get(word, language)
       if (entry)
         return {
           success: true,
-          ecp: { ...entry, Key: wordKey(word.trim()) },
+          ecp: {
+            ...entry,
+            Key: wordKey(word.trim()),
+            ExplanationLanguage:
+              entry.ExplanationLanguage ?? language,
+          },
         }
     }
   } catch (error) {
@@ -1687,9 +1715,15 @@ const handleGetOneWord = async (word: string, refresh = false) => {
       swlog(`getOneWord ${word.trim()}: no definition in the answer`, 'warn')
       return { success: false, error: 'Dictionary lookup failed' }
     }
+    const responseLanguage = Array.isArray(response.data)
+      ? (response.data[0] as { ExplanationLanguage?: unknown } | undefined)
+          ?.ExplanationLanguage
+      : undefined
+    noteAssumedLanguage(responseLanguage)
+    const storeAs = storageLanguageForResponse(responseLanguage)
     if (generation === dictionaryCacheGeneration) {
       try {
-        await workerDictionaryCache().put(word, ecp)
+        await workerDictionaryCache().put(word, ecp, storeAs)
       } catch (error) {
         swlog(`Dictionary cache write failed: ${String(error)}`, 'warn')
       }
@@ -1697,9 +1731,9 @@ const handleGetOneWord = async (word: string, refresh = false) => {
     return { success: true, ecp }
   } else {
     console.error('API request failed:', response.error)
-    // Pass through the session flags, status, code (a 429 is the daily
-    // quota or the request rate limit, told apart by code -- ADR-060) and
-    // the upgrade flag
+  // Pass through the session flags, status, code (a 429 is the daily
+  // quota or the request rate limit, told apart by code -- ADR-060) and
+  // the upgrade flag
     return {
       success: false,
       error: response.error || 'Translation service error',
@@ -1836,6 +1870,23 @@ const handleMarkKnown = async (word: string, userId: number) => {
   }
 }
 
+// The language an AI answer was written in (ADR-103 Decision 4), kept with the
+// stored result; absent from an older server.
+const answeredIn = (data: { explanationLanguage?: unknown }) => ({
+  explanationLanguage: asExplanationLanguage(data.explanationLanguage),
+})
+
+// Both sentence endpoints add `pairs` only with `sentenceSpanPairs` on.
+const spanPairsIn = (data: { pairs?: unknown }) =>
+  data.pairs === undefined ? {} : { pairs: asSpanPairs(data.pairs) }
+
+// The sense list rides with a word only when there is one (ADR-103 Decision
+// 2); the server falls back to the definition text otherwise.
+const senseFields = (senses?: string[], lemmaNote?: string) =>
+  senses && senses.length > 0
+    ? { dictionarySenses: senses, ...(lemmaNote && { lemmaNote }) }
+    : {}
+
 // Handle whole-sentence AI translation for the Side Panel (spec §3.5/§3.7).
 const handleTranslateSentence = async (sentence: string) => {
   if (!sentence || sentence.trim() === '') {
@@ -1848,7 +1899,12 @@ const handleTranslateSentence = async (sentence: string) => {
   })
 
   if (response.success && response.data?.chinese) {
-    return { success: true, chinese: response.data.chinese as string }
+    return {
+      success: true,
+      chinese: response.data.chinese as string,
+      ...spanPairsIn(response.data),
+      ...answeredIn(response.data),
+    }
   }
 
   return {
@@ -1864,7 +1920,7 @@ const handleTranslateSentence = async (sentence: string) => {
 // `chinese`: SidePanel.tsx sends that one a standalone translateWordInContext.
 const handleTranslateSentenceWithWords = async (
   sentence: string,
-  words: { word: string; dictionaryChinese: string }[]
+  words: SentenceWordRequest[]
 ) => {
   const requested = words.filter(w => w.word && w.word.trim() !== '')
   if (!sentence || sentence.trim() === '' || requested.length === 0) {
@@ -1877,7 +1933,8 @@ const handleTranslateSentenceWithWords = async (
       sentence: sentence.trim(),
       words: requested.map(w => ({
         word: w.word.trim(),
-        dictionaryChinese: w.dictionaryChinese || '',
+        dictionaryDefinition: w.dictionaryDefinition || '',
+        ...senseFields(w.dictionarySenses, w.lemmaNote),
       })),
     }),
   })
@@ -1889,6 +1946,8 @@ const handleTranslateSentenceWithWords = async (
       words: Array.isArray(response.data.words)
         ? (response.data.words as SentenceWordGloss[])
         : [],
+      ...spanPairsIn(response.data),
+      ...answeredIn(response.data),
     }
   }
 
@@ -1903,7 +1962,7 @@ const handleTranslateSentenceWithWords = async (
 // Handle a single word's contextual translation for the Side Panel word-click
 // flow (spec §3.7/§3.8): unlike getOneWord/ECDICT, this returns the word's
 // meaning as used in the given sentence, not a generic dictionary gloss.
-// dictionaryChinese is that word's dictionary definition, looked up by the
+// dictionaryDefinition is that word's dictionary definition, looked up by the
 // Side Panel BEFORE sending this message (dictionary-first): it's embedded
 // in the AI prompt so the model can explain (`why`) a divergence instead of
 // guessing blind. Empty when the word has no dictionary entry or the lookup
@@ -1911,7 +1970,9 @@ const handleTranslateSentenceWithWords = async (
 const handleTranslateWordInContext = async (
   sentence: string,
   word: string,
-  dictionaryChinese: string
+  dictionaryDefinition: string,
+  dictionarySenses?: string[],
+  lemmaNote?: string
 ) => {
   if (!sentence || sentence.trim() === '' || !word || word.trim() === '') {
     return { success: false, error: 'sentence and word are required' }
@@ -1922,7 +1983,8 @@ const handleTranslateWordInContext = async (
     body: JSON.stringify({
       sentence: sentence.trim(),
       word: word.trim(),
-      dictionaryChinese,
+      dictionaryDefinition,
+      ...senseFields(dictionarySenses, lemmaNote),
     }),
   })
 
@@ -1931,6 +1993,12 @@ const handleTranslateWordInContext = async (
       success: true,
       chinese: response.data.chinese as string,
       why: (response.data.why as string) || '',
+      ...(typeof response.data.sense === 'number' && {
+        sense: response.data.sense,
+      }),
+      ...(typeof response.data.synonym === 'string' &&
+        response.data.synonym && { synonym: response.data.synonym }),
+      ...answeredIn(response.data),
     }
   }
 
@@ -2021,7 +2089,8 @@ const handleOpenSentencePanel = async (
 const handleRecordPageWordLookup = async (
   tabId: number | undefined,
   word: string,
-  ecp?: WordData
+  ecp?: WordData,
+  reread?: boolean
 ) => {
   if (tabId === undefined) return { success: false, error: 'No sender tab' }
   if (!word || !ecp)
@@ -2032,6 +2101,7 @@ const handleRecordPageWordLookup = async (
     ecp,
     createdAt: Date.now(),
     eventId: crypto.randomUUID(),
+    ...(reread && { reread: true }),
   }
   await chrome.storage.session.set({ [latestPageWordKey(tabId)]: lookup })
 
@@ -2151,10 +2221,14 @@ const handleUpdatePreferences = async (changes: unknown) => {
   if (!changes || typeof changes !== 'object' || Array.isArray(changes)) {
     return { success: false, error: 'No preference changes were provided' }
   }
-  return await makeApiRequest('/api/me/preferences', {
+  const response = await makeApiRequest('/api/me/preferences', {
     method: 'PUT',
     body: JSON.stringify(changes),
   })
+  if (response.success && response.data) {
+    noteAssumedFromPreferences(response.data as PreferencesData)
+  }
+  return response
 }
 
 const handleSavePage = async (page?: { url: string; title: string }) => {

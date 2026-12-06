@@ -15,11 +15,14 @@ import (
 
 // AICandidates is the dictionary.CandidateStore backed by the ai_candidates
 // table (ADR-091).
-type AICandidates struct{}
+type AICandidates struct{ db *gorm.DB }
 
-func (AICandidates) FindCandidate(ctx context.Context, english string) (dictionary.Candidate, bool, error) {
+// NewAICandidates returns the candidate store on db.
+func NewAICandidates(db *gorm.DB) AICandidates { return AICandidates{db: db} }
+
+func (s AICandidates) FindCandidate(ctx context.Context, english string) (dictionary.Candidate, bool, error) {
 	var row sqlitex.AICandidate
-	err := sqlitex.DB.WithContext(ctx).Where("english = ?", repo.CanonicalEnglish(english)).First(&row).Error
+	err := s.db.WithContext(ctx).Where("english = ?", repo.CanonicalEnglish(english)).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return dictionary.Candidate{}, false, nil
 	}
@@ -39,22 +42,22 @@ func (AICandidates) FindCandidate(ctx context.Context, english string) (dictiona
 }
 
 // HitCandidate is one atomic UPDATE, so concurrent hits never lose a count.
-func (AICandidates) HitCandidate(ctx context.Context, english string) error {
-	return sqlitex.DB.WithContext(ctx).Exec(
+func (s AICandidates) HitCandidate(ctx context.Context, english string) error {
+	return s.db.WithContext(ctx).Exec(
 		`UPDATE ai_candidates SET hit_count = hit_count + 1, last_hit_at = ? WHERE english = ?`,
 		time.Now().UnixMilli(), repo.CanonicalEnglish(english)).Error
 }
 
 // AddCandidate is one statement: it inserts the row unless words has a live
-// row for the word, and on a conflict with an existing candidate (pending or
+// row with Chinese for the word, and on a conflict with an existing candidate (pending or
 // rejected) it keeps that row's status and definition and only counts a hit.
-func (AICandidates) AddCandidate(ctx context.Context, c dictionary.Candidate) (bool, error) {
+func (s AICandidates) AddCandidate(ctx context.Context, c dictionary.Candidate) (bool, error) {
 	now := time.Now().UnixMilli()
 	english := repo.CanonicalEnglish(c.English)
-	result := sqlitex.DB.WithContext(ctx).Exec(
+	result := s.db.WithContext(ctx).Exec(
 		`INSERT INTO ai_candidates (english, chinese, quality, prompt_version, status, hit_count, first_hit_at, last_hit_at)
 		 SELECT ?, ?, ?, ?, ?, 1, ?, ?
-		 WHERE NOT EXISTS (SELECT 1 FROM words WHERE english = ? AND deleted_at IS NULL)
+		 WHERE NOT EXISTS (SELECT 1 FROM words WHERE english = ? AND deleted_at IS NULL AND COALESCE(chinese, '') <> '')
 		 ON CONFLICT(english) DO UPDATE SET hit_count = hit_count + 1, last_hit_at = excluded.last_hit_at`,
 		english, c.Chinese, c.Quality, c.PromptVersion, string(dictionary.CandidatePending), now, now, english)
 	return result.RowsAffected > 0, result.Error
@@ -65,15 +68,16 @@ func (AICandidates) AddCandidate(ctx context.Context, c dictionary.Candidate) (b
 //   - rejected candidate: nothing is written (stored false);
 //   - pending candidate: the words row is inserted and the candidate deleted;
 //   - no candidate: the words row is inserted;
-//   - a live words row already there: it is left unchanged and its id returned
-//     (a pending candidate is deleted, it has nothing left to add).
-func (AICandidates) AddAIWord(ctx context.Context, entry dictionary.Entry) (string, bool, error) {
+//   - a live words row already there: its id is returned, and it is filled
+//     if it has no Chinese, else left unchanged (either way a pending
+//     candidate is deleted).
+func (s AICandidates) AddAIWord(ctx context.Context, entry dictionary.Entry) (string, bool, error) {
 	english := repo.CanonicalEnglish(entry.English)
 	var (
 		id     string
 		stored bool
 	)
-	err := sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var cand sqlitex.AICandidate
 		hasCandidate := true
 		if err := tx.Where("english = ?", english).First(&cand).Error; err != nil {
@@ -104,6 +108,9 @@ func (AICandidates) AddAIWord(ctx context.Context, entry dictionary.Entry) (stri
 		switch {
 		case err == nil:
 			id = existing.Id
+			if err := fillEmptyWord(tx, id, row); err != nil {
+				return err
+			}
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			if err := tx.Create(&row).Error; err != nil {
 				return err

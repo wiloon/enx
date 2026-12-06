@@ -7,7 +7,7 @@ package sqlitex
 // LastEditedAt (not the gorm-magic field name "UpdatedAt") because gorm
 // unconditionally overwrites a real UpdatedAt field with wall-clock time on
 // every Save/Update, clobbering the caller-supplied `now` that
-// reader.UpdateDocument relies on for deterministic behavior and tests.
+// reader.ReaderDocuments.UpdateDocument relies on for deterministic behavior and tests.
 type ReaderDocument struct {
 	Version   int64  `gorm:"column:version;not null;default:0"`
 	ID        string `gorm:"column:id;primaryKey"`

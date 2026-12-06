@@ -1,8 +1,29 @@
 import Link from 'next/link'
+import { useLocale, useTranslations } from 'next-intl'
+import {
+  CN_EDITION_PROFILE,
+  publicSecurityQueryUrl,
+  type CnEditionProfile,
+} from '@/lib/cnEdition'
+import { currentEdition, currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
+import { hrefInUiLanguage } from '@/lib/uiLanguage'
 import LogoMark from './LogoMark'
 
-export default function SiteFooter() {
+// `profile` is the China edition's public profile (#1424); the deployment's
+// edition selects it unless a caller passes one.
+export default function SiteFooter({
+  profile = currentEdition() === 'cn' ? CN_EDITION_PROFILE : null,
+}: {
+  profile?: CnEditionProfile | null
+}) {
+  const t = useTranslations('SiteFooter')
+  const language = useLocale()
+  // Localised pages (the legal set) stay in the page's UI language; the rest
+  // have one URL (ADR-096).
+  const defaultLanguage = currentUiDefaultLanguage()
+  const href = (path: string) =>
+    hrefInUiLanguage(path, language, defaultLanguage)
   const year = new Date().getFullYear()
   return (
     <footer className="border-t border-border/60">
@@ -12,45 +33,52 @@ export default function SiteFooter() {
             <LogoMark className="h-5 w-5 shrink-0" />
             {SITE.name}
           </div>
-          <p className="mt-2 text-sm text-muted-foreground">
-            AI-assisted English reading in your browser.
-          </p>
+          <p className="mt-2 text-sm text-muted-foreground">{t('tagline')}</p>
         </div>
 
         <div>
-          <h3 className="text-sm font-medium">Product</h3>
+          <h3 className="text-sm font-medium">{t('product')}</h3>
           <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
+            {!profile && (
+              <li>
+                <a
+                  href={SITE.chromeWebStoreUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:text-foreground"
+                >
+                  {t('addToChrome')}
+                </a>
+              </li>
+            )}
             <li>
-              <a
-                href={SITE.chromeWebStoreUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="hover:text-foreground"
-              >
-                Add to Chrome
-              </a>
-            </li>
-            <li>
-              <Link href="/pricing" className="hover:text-foreground">
-                Pricing
+              <Link href={href('/pricing')} className="hover:text-foreground">
+                {t('pricing')}
               </Link>
             </li>
-            <li>
-              <Link href={SITE.appPath} className="hover:text-foreground">
-                Go to app
-              </Link>
-            </li>
+            {!profile && (
+              <li>
+                <Link
+                  href={href(SITE.appPath)}
+                  className="hover:text-foreground"
+                >
+                  {t('goToApp')}
+                </Link>
+              </li>
+            )}
           </ul>
         </div>
 
         <div>
-          <h3 className="text-sm font-medium">Resources</h3>
+          <h3 className="text-sm font-medium">{t('resources')}</h3>
           <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-            <li>
-              <Link href="/help" className="hover:text-foreground">
-                Help
-              </Link>
-            </li>
+            {!profile && (
+              <li>
+                <Link href={href('/help')} className="hover:text-foreground">
+                  {t('help')}
+                </Link>
+              </li>
+            )}
             <li>
               <a
                 href={SITE.githubUrl}
@@ -67,36 +95,87 @@ export default function SiteFooter() {
         {/* The Chrome Web Store listing and Stripe both link to these, and
             users look for them in exactly this corner. */}
         <div>
-          <h3 className="text-sm font-medium">Legal</h3>
+          <h3 className="text-sm font-medium">{t('legal')}</h3>
           <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
             <li>
-              <Link href="/privacy" className="hover:text-foreground">
-                Privacy Policy
+              <Link href={href('/privacy')} className="hover:text-foreground">
+                {t('privacy')}
               </Link>
             </li>
             <li>
-              <Link href="/terms" className="hover:text-foreground">
-                Terms of Service
+              <Link href={href('/terms')} className="hover:text-foreground">
+                {t('terms')}
               </Link>
             </li>
             <li>
-              <Link href="/refund" className="hover:text-foreground">
-                Refund Policy
+              <Link href={href('/refund')} className="hover:text-foreground">
+                {t('refund')}
+              </Link>
+            </li>
+            <li>
+              <Link
+                href={href('/data-sources')}
+                className="hover:text-foreground"
+              >
+                {t('dataSources')}
               </Link>
             </li>
             <li>
               {/* One link is enough: each legal page carries its own
                   language switch, so this only has to get the reader to
-                  the set. */}
-              <Link href="/zh/terms" className="hover:text-foreground">
-                中文条款
+                  the set in the other language. */}
+              <Link
+                href={hrefInUiLanguage(
+                  '/terms',
+                  language === 'zh' ? 'en' : 'zh',
+                  defaultLanguage
+                )}
+                className="hover:text-foreground"
+              >
+                {t('otherLanguageTerms')}
               </Link>
             </li>
           </ul>
         </div>
       </div>
-      <div className="border-t border-border/60 py-6 text-center text-xs text-muted-foreground">
-        © {year} {SITE.name}
+      <div className="border-t border-border/60 px-4 py-6 text-center text-xs text-muted-foreground">
+        {profile ? (
+          <p>
+            {profile.siteName} · © {year} {profile.operator} ·{' '}
+            <a
+              href={profile.icp.url}
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-foreground"
+            >
+              {profile.icp.number}
+            </a>
+            {profile.publicSecurityRecord && (
+              <>
+                {' · '}
+                <a
+                  href={publicSecurityQueryUrl(profile.publicSecurityRecord)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 hover:text-foreground"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={profile.publicSecurityBadge}
+                    alt=""
+                    width={14}
+                    height={14}
+                  />
+                  {profile.publicSecurityRecord.number}
+                </a>
+              </>
+            )}
+          </p>
+        ) : (
+          <>
+            © {year} {SITE.name}
+          </>
+        )}
       </div>
     </footer>
   )

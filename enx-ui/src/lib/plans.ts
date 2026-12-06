@@ -17,107 +17,123 @@ import { SubscriptionPlan, TopupTier } from '@/services/api'
 // request time; paid cards omit the subscribed ceiling, which only protects
 // the API.
 
-const fmt = (n: number) => n.toLocaleString('en-US')
+// Display copy lives in the message files (`Plans` namespace, ADR-096). This
+// module keeps the identifiers, the numbers, the message keys, and the rule
+// for which Free-card lines apply; components/site/usePlanPresentation turns
+// them into the strings a card shows. The copy for what a credit buys (AI
+// features are billed by tokens, [stripe.costs.*] in enx-api/config.toml,
+// ADR-014, with a floor of 1 credit per call) and for the two credit pools
+// (ADR-009 D2) is in the same namespace, shared by /pricing and /billing.
 
-// What every paid plan adds on top of Free; the plans differ only in credits.
-const PAID_FEATURES = [
-  'Everything in Free',
-  'AI translation of sentences and in-context word meanings',
-]
+/** Message keys under `Plans` that name a card. */
+export type PlanNameKey =
+  | 'nameFree'
+  | 'namePro'
+  | 'nameProPlus'
+  | 'nameMax'
+  | 'nameSmall'
+  | 'nameMedium'
+  | 'nameLarge'
+
+/** What every paid plan adds on top of Free; the plans differ only in credits. */
+export const PAID_FEATURE_KEYS = [
+  'paidEverythingInFree',
+  'paidAiTranslation',
+] as const
 
 export interface PlanOption {
   plan: SubscriptionPlan
-  name: string
-  priceLabel: string
-  creditsLabel: string
-  features: string[]
+  nameKey: PlanNameKey
+  /** US dollars per month. */
+  priceUsd: number
+  /** Credits granted every month. */
+  credits: number
 }
 
 export const SUBSCRIPTION_PLANS: PlanOption[] = [
-  {
-    plan: 'pro',
-    name: 'Catglish Pro',
-    priceLabel: '$3.99/mo',
-    creditsLabel: '500 credits/mo',
-    features: PAID_FEATURES,
-  },
-  {
-    plan: 'pro-plus',
-    name: 'Catglish Pro+',
-    priceLabel: '$9.99/mo',
-    creditsLabel: '1,500 credits/mo',
-    features: PAID_FEATURES,
-  },
-  {
-    plan: 'max',
-    name: 'Catglish Max',
-    priceLabel: '$19.99/mo',
-    creditsLabel: '4,000 credits/mo',
-    features: PAID_FEATURES,
-  },
+  { plan: 'pro', nameKey: 'namePro', priceUsd: 3.99, credits: 500 },
+  { plan: 'pro-plus', nameKey: 'nameProPlus', priceUsd: 9.99, credits: 1500 },
+  { plan: 'max', nameKey: 'nameMax', priceUsd: 19.99, credits: 4000 },
 ]
 
+/** One feature line of the Free card; the UI edge formats it. */
+export type FreeFeature =
+  | { key: 'freeUnderlines' }
+  | { key: 'freeLookupsCapped'; limit: number }
+  | { key: 'freeLookupsLimited' }
+  | { key: 'freeWordList' }
+  | { key: 'freeTrial'; amount: number; days: number }
+
 /** Free-card feature lines; `dailyLimit` null/unusable → no-number copy. */
-export function freePlanFeatures(dailyLimit: number | null): string[] {
-  const lookupLine =
+export function freePlanFeatures(
+  dailyLimit: number | null,
+  trial?: { amount: number; ttlDays: number } | null
+): FreeFeature[] {
+  const features: FreeFeature[] = [
+    { key: 'freeUnderlines' },
     dailyLimit !== null && Number.isSafeInteger(dailyLimit) && dailyLimit > 0
-      ? `Click any word for its dictionary meaning, up to ${fmt(dailyLimit)} lookups a day`
-      : 'Click any word for its dictionary meaning, with a daily limit'
-  return [
-    'Underlines the words you have looked up, on any English page',
-    lookupLine,
-    'A word list built from what you look up',
+      ? { key: 'freeLookupsCapped', limit: dailyLimit }
+      : { key: 'freeLookupsLimited' },
+    { key: 'freeWordList' },
   ]
+  if (
+    trial &&
+    Number.isSafeInteger(trial.amount) &&
+    trial.amount > 0 &&
+    Number.isSafeInteger(trial.ttlDays) &&
+    trial.ttlDays > 0
+  ) {
+    features.push({
+      key: 'freeTrial',
+      amount: trial.amount,
+      days: trial.ttlDays,
+    })
+  }
+  return features
 }
 
 // What a signed-in user gets without paying.
 export const FREE_PLAN = {
-  name: 'Free',
-  priceLabel: '$0',
-  note: 'AI translation uses credits, which come with a plan or a top-up.',
-} as const
-
-// What a credit buys. AI features are billed by tokens ([stripe.costs.*] in
-// enx-api/config.toml, ADR-014) with a floor of 1 credit per call, so "from 1"
-// holds whatever the weights are. Name a typical count only once they are
-// calibrated against real usage.
-export const CREDIT_COST_RULE =
-  'AI translation is charged by length, from 1 credit per request.'
-
-// The two credit pools (ADR-009 D2) expire under different rules; both
-// pages explain them in the same words.
-export const SUBSCRIPTION_CREDITS_RULE =
-  'A fresh batch of AI translation credits every month. Unused subscription credits expire at the end of each period.'
-export const TOPUP_CREDITS_RULE =
-  'Buy AI translation credits once, no subscription needed. Top-up credits never expire and are used after your subscription credits.'
+  nameKey: 'nameFree',
+  priceUsd: 0,
+} as const satisfies { nameKey: PlanNameKey; priceUsd: number }
 
 export interface TopupOption {
   tier: TopupTier
-  name: string
-  priceLabel: string
-  creditsLabel: string
+  nameKey: PlanNameKey
+  /** US dollars, once. */
+  priceUsd: number
+  credits: number
 }
 
 export const TOPUP_TIERS: TopupOption[] = [
-  {
-    tier: 'small',
-    name: 'Small top-up',
-    priceLabel: '$2.99',
-    creditsLabel: '300 credits',
-  },
-  {
-    tier: 'medium',
-    name: 'Medium top-up',
-    priceLabel: '$6.99',
-    creditsLabel: '750 credits',
-  },
-  {
-    tier: 'large',
-    name: 'Large top-up',
-    priceLabel: '$12.99',
-    creditsLabel: '1,500 credits',
-  },
+  { tier: 'small', nameKey: 'nameSmall', priceUsd: 2.99, credits: 300 },
+  { tier: 'medium', nameKey: 'nameMedium', priceUsd: 6.99, credits: 750 },
+  { tier: 'large', nameKey: 'nameLarge', priceUsd: 12.99, credits: 1500 },
 ]
+
+/**
+ * Format options for a US-dollar price in a UI language: English drops the
+ * decimals of a whole-dollar price ("$0"); Chinese keeps the default format
+ * ("US$0.00").
+ */
+export function usdFormatOptions(
+  language: string,
+  amount: number
+): {
+  style: 'currency'
+  currency: 'USD'
+  minimumFractionDigits: number
+  maximumFractionDigits: number
+} {
+  const whole = language === 'en' && Number.isInteger(amount)
+  return {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: whole ? 0 : 2,
+    maximumFractionDigits: 2,
+  }
+}
 
 // Stripe subscription statuses in which Stripe can still bill the user. Must
 // match enx-api/billing/subscription.go, which refuses a second subscription

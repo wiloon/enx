@@ -122,9 +122,9 @@ func grantTrial(tx *gorm.DB, userID, emailHMAC string, amount int64, ttl time.Du
 
 // Trial returns userID's spendable trial credit and when it expires; the
 // zero time when no trial was ever granted.
-func Trial(ctx context.Context, userID string) (balance int64, expiresAt time.Time, err error) {
+func (l *Ledger) Trial(ctx context.Context, userID string) (balance int64, expiresAt time.Time, err error) {
 	var account sqlitex.CreditAccount
-	err = sqlitex.DB.WithContext(ctx).Where("user_id = ?", userID).First(&account).Error
+	err = l.db.WithContext(ctx).Where("user_id = ?", userID).First(&account).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return 0, time.Time{}, nil
 	}

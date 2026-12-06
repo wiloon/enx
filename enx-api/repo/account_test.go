@@ -15,7 +15,7 @@ import (
 func newAccountDB(t *testing.T) {
 	t.Helper()
 	prev := sqlitex.DB
-	if err := sqlitex.InitWithLogLevel(filepath.Join(t.TempDir(), "account.db"), "warn"); err != nil {
+	if _, err := sqlitex.InitWithLogLevel(filepath.Join(t.TempDir(), "account.db"), "warn"); err != nil {
 		t.Fatal(err)
 	}
 	if sqlitex.DB == nil || sqlitex.DB == prev {
@@ -50,6 +50,8 @@ func TestAccountsDeleteDataRemovesPersonalRowsAndKeepsTheLedger(t *testing.T) {
 	for _, id := range []string{"alice", "bob"} {
 		for _, row := range []any{
 			&sqlitex.UserDict{UserId: id, WordId: "w1", CreatedAt: 1, UpdatedAt: 1},
+			&sqlitex.ReviewState{UserID: id, WordID: "w1"},
+			&sqlitex.ReviewLog{UserID: id, WordID: "w1", Type: "lookup", Source: "unknown"},
 			&sqlitex.LookupEvent{UserID: id, At: 1, Outcome: "hit"},
 			&sqlitex.DictionaryQuotaUsage{UserID: id, UTCDay: "2026-11-10", Used: 3, Rejected: 1},
 			&sqlitex.SavedPage{ID: id + "-p", UserID: id, URL: "https://x", Host: "x", CreatedAt: 1},
@@ -57,6 +59,9 @@ func TestAccountsDeleteDataRemovesPersonalRowsAndKeepsTheLedger(t *testing.T) {
 			&sqlitex.UserPreference{UserId: id, Key: "k", Value: "true", UpdatedAt: 1},
 			&sqlitex.ReferralCode{UserId: id, Code: id + "-code", CreatedAt: 1},
 			&sqlitex.CreditAccount{UserId: id, UpdatedAt: 1},
+			&sqlitex.CreditTransaction{Id: "beta:" + id, UserId: id, Type: "GRANT_BETA", Amount: 5, BalanceAfter: 5, CreatedAt: 1},
+			&sqlitex.BetaMembership{ProgramId: 1, UserId: id, InviteLinkId: 1, CreditsGranted: 5, StartedAt: 1},
+			&sqlitex.BetaClaimRecord{ProgramId: 1, IdentityHmac: id + "-hmac", CreatedAt: 1},
 			&sqlitex.CreditTransaction{Id: id + "-tx", UserId: id, Type: "GRANT_TOPUP", Amount: 5, BalanceAfter: 5, CreatedAt: 1},
 			&sqlitex.Subscription{UserId: id, StripeCustomerId: id + "-cus", StripeSubscriptionId: stringPointer(id + "-sub"), Status: "canceled", CreatedAt: 1, UpdatedAt: 1},
 		} {
@@ -75,10 +80,27 @@ func TestAccountsDeleteDataRemovesPersonalRowsAndKeepsTheLedger(t *testing.T) {
 			t.Errorf("%s: %d row(s) of alice left", tc.table, n)
 		}
 	}
-	for _, table := range []string{"credit_transactions", "subscriptions"} {
-		if n := countRows(t, table, "user_id", "alice"); n != 1 {
+	for _, table := range []string{"review_states", "review_logs"} {
+		if a, b := countRows(t, table, "user_id", "alice"), countRows(t, table, "user_id", "bob"); a != 0 || b != 1 {
+			t.Errorf("%s: %d row(s) of alice and %d of bob, want 0 and 1", table, a, b)
+		}
+	}
+	for table, want := range map[string]int64{"credit_transactions": 2, "subscriptions": 1} {
+		if n := countRows(t, table, "user_id", "alice"); n != want {
 			t.Errorf("%s: %d row(s) of alice, want the ledger row kept", table, n)
 		}
+	}
+	if n := countRows(t, "beta_memberships", "user_id", "alice"); n != 0 {
+		t.Errorf("beta_memberships: %d row(s) of alice left (ADR-102 Decision 4)", n)
+	}
+	if n := countRows(t, "beta_memberships", "user_id", "bob"); n != 1 {
+		t.Error("another user's beta membership must be untouched")
+	}
+	if n := countRows(t, "beta_claim_records", "identity_hmac", "alice-hmac"); n != 1 {
+		t.Errorf("beta_claim_records: %d row(s) of alice, want the claim record kept", n)
+	}
+	if n := countRows(t, "credit_transactions", "id", "beta:alice"); n != 1 {
+		t.Errorf("GRANT_BETA ledger rows of alice: %d, want kept", n)
 	}
 	if n := countRows(t, "users", "id", "bob"); n != 1 {
 		t.Fatal("another user's rows must be untouched")
@@ -154,6 +176,19 @@ func TestTrialUsedByAnotherAccount(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("%s: TrialUsedByAnotherAccount = %v, %v; want %v", id, got, err, want)
 		}
+	}
+}
+
+func TestTrialUsedByAnotherAccountReturnsLookupFailure(t *testing.T) {
+	newAccountDB(t)
+	seedAccount(t, "alice", "alice@example.com")
+	if err := sqlitex.DB.Migrator().DropTable(&sqlitex.TrialGrant{}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := TrialGrants{Hash: testHash}.TrialUsedByAnotherAccount(context.Background(), "alice")
+	if err == nil || got {
+		t.Fatalf("TrialUsedByAnotherAccount = %v, %v; want false and the lookup error", got, err)
 	}
 }
 

@@ -13,7 +13,7 @@ Another agent may be working in the main checkout at the same time. A session th
 ## Language
 
 - **Code, comments, config, docs:** English. ADRs in `docs/architecture/` are Chinese by convention; match the language of the doc you edit.
-- **UI copy in `enx-chrome` and `enx-ui`:** English, including every hint, toast and error, and the `message` strings enx-api returns for display. Chinese UI copy is a bug; fix it in place. The one exception is language-learning content aimed at the Chinese-speaking user (e.g. the notes from "地道表达", ADR-012).
+- **UI copy in `enx-chrome` and `enx-ui`:** write it in English, including every hint, toast and error, and the `message` strings enx-api returns for display. Pages localised under ADR-096 keep their copy in the message files, English and Simplified Chinese with identical keys. Chinese UI copy anywhere else is a bug; move it into the message files or replace it with English. Language-learning content aimed at the Chinese-speaking user (e.g. the notes from "地道表达", ADR-012) is not UI copy.
 - **Commit messages:** conventional, scoped by sub-project: `fix(enx-ui): …`, `feat(enx-api): …`, `docs(adr): …`.
 
 ## Changes across sub-projects
@@ -42,11 +42,17 @@ These rules hold for all code: enx-api, enx-ui and enx-chrome alike.
 - **Red, green, refactor, in small steps.** Write one failing test for the next behaviour, watch it go red, write the least code that turns it green, then refactor with the suite green. A bug fix starts with a test that reproduces the bug and is red on today's code.
 - **Prove the red.** A test that passes on the old code proves nothing. If you wrote the fix first, revert it temporarily and watch the new test fail before you finish.
 - **One test per behaviour, not per function.** Every behaviour a change adds or alters gets a test that asserts on outputs and visible effects, so a refactor that keeps the behaviour keeps the tests green. Config, build and docs-only changes need none.
-- **Coverage before refactoring.** Measure it first (`go test -cover`, `pnpm test -- --coverage`). Where behaviour is uncovered, write characterization tests that pin today's behaviour, then refactor. Precedent: #22 went in before the ADR-018 deep seam.
+- **Coverage before refactoring.** Measure it first: `task test-coverage` from `enx-api/` (it uses the integration tag), `pnpm test -- --coverage` for the UIs. In enx-api, code is covered only when a test in its own package or that package's external `_test` package executes it; keep Go's default per-package profile and never pass `-coverpkg`. Where behaviour is uncovered, write characterization tests that pin today's behaviour, then refactor. Precedent: #22 went in before the ADR-018 deep seam.
 - **jsdom locks logic only.** It has no layout, no painting and no colours. Layout, positioning, overflow, scrollbars, colour and animation need Playwright in a real browser. Where Playwright can't run them, the PR lists manual checks, and your reply says plainly what you did not see in a browser.
 - **Done means:** commit your changes, run `git fetch origin main`, then `task ci:changed` passes. It runs the CI code checks (suite, typecheck, lint, build) of every workflow your committed changes touch; uncommitted files are not considered, and the image builds stay CI-only. Every skipped test (e.g. e2e without Clerk credentials) is named in the PR.
 
-Test types, where tests live, commands and e2e sign-in: [docs/agents/testing.md](docs/agents/testing.md).
+**Run one test.** Look the command up here; don't guess the runner.
+
+- **enx-ui and enx-chrome use Jest**, not Vitest. From the repo root: `pnpm --dir enx-ui exec jest --runTestsByPath '<path>' --reporters=default --verbose -t '<name pattern>'`; use `--dir enx-chrome` for the extension. Quote the exact path, written relative to the selected sub-project.
+- **enx-api:** from `enx-api/`, `go test -v <package> -run '^<TestName>$'`. Use `.` for the root package and `./path/to/package` otherwise. Add `-tags=integration` for a file with `//go:build integration`.
+- **Confirm the intended test appears in the output as executed** before you count the result as red or green. Zero tests run is neither.
+
+Test types, where tests live, commands, single-test forms and e2e sign-in: [docs/agents/testing.md](docs/agents/testing.md).
 
 ## Domain-driven design: every sub-project
 
@@ -58,6 +64,13 @@ All three sub-projects keep the domain apart from the machinery around it:
 - **Edges stay thin.** Gin handlers, React components, the content script, the background worker and the side panel translate events into domain calls and results into responses or rendering. A rule found inside one is moved out into the core.
 - **Legacy files shrink as you touch them.** `content.tsx`, `SidePanel.tsx` and `background.ts` still mix rules with wiring. When a change lands in one, pin the behaviour you touch with tests, then move that rule into `src/lib/`; leave the rest for its own change.
 - **Plain stays plain.** A CRUD endpoint or a static view gets no service layer for its own sake.
+
+## Reuse before you write: every sub-project
+
+- **Search first.** Before adding a function, helper, hook, component or SQL query, search the repository for one that does the same job. Call it where it lives, or extend it there; don't copy it.
+- **Two copies in one sub-project become one.** Move the logic to the layer that kind of code already uses, and call it from both places. The layers are in "Domain-driven design" and "enx-api (Go)" above and in [ADR-078](docs/architecture/adr-078-enx-api-package-layout.md) Decision 1; this rule adds none and moves nothing across them. A plain CRUD package keeps its SQL and handler inside itself. A helper shared across handlers stays in `platform/` or `utils/`, never in one domain's `httpapi/`.
+- **enx-chrome and enx-ui share no import.** enx-ui's image builds from `enx-ui/` alone. Code both need is a deliberate copy: add the pair to `PAIRS` in `.github/scripts/check-copied-files.sh` and give both files the "change both together." header, as `pronunciation.ts` and `phonetic.ts` do.
+- **Reuse is not a reason for a seam.** Don't add an abstraction for a hypothetical caller. When a port or seam is warranted, see `codebase-design`.
 
 ## enx-api (Go)
 
@@ -71,13 +84,14 @@ All three sub-projects keep the domain apart from the machinery around it:
 | File | Read it when |
 |------|--------------|
 | [docs/agents/principles.md](docs/agents/principles.md) | reviewing or revising an issue or ADR; deciding something an issue or ADR leaves open; the owner asks you to add a principle |
-| [docs/agents/testing.md](docs/agents/testing.md) | choosing a test type, running e2e, signing in for e2e, shooting screenshots for a PR's manual checks |
+| [docs/agents/testing.md](docs/agents/testing.md) | choosing a test type, running a single test, a suite or e2e, signing in for e2e, shooting screenshots for a PR's manual checks |
 | [docs/agents/enx-api-design.md](docs/agents/enx-api-design.md) | adding an enx-api domain service, repository or entity |
 | [docs/agents/logging.md](docs/agents/logging.md) | adding or changing enx-api log lines |
 | [docs/agents/adding-website-support.md](docs/agents/adding-website-support.md) | making the extension work on a new website |
 | [docs/agents/article-detection.md](docs/agents/article-detection.md) | reading or changing how enx-chrome finds a page's article: injection, site adapters, selectors, fallbacks, lookup exclusions |
 | [docs/agents/icons.md](docs/agents/icons.md) | placing or changing an icon in enx-ui or enx-chrome |
 | [docs/agents/ui-design.md](docs/agents/ui-design.md) | building or restyling anything a user sees: an enx-ui page, the extension's popup, side panel or word popover |
+| [docs/agents/releasing.md](docs/agents/releasing.md) | preparing or advising on a `v*` or `chrome-v*` production tag; `task release:check`, `task chrome:release` |
 | [docs/agents/contributions.md](docs/agents/contributions.md) | a change touches an area whose past lessons matter; add an entry after significant work |
 
 ## Agent skills
