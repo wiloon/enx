@@ -418,6 +418,17 @@ describe('with English only offered', () => {
     })
   })
 
+  it('resolves the claim page to English despite a zh choice', () => {
+    expect(
+      uiLanguageOutsideLocale({
+        localisedByChoice: isLocalisedByChoice('/join/abc'),
+        choice: 'zh',
+        deploymentDefault: 'zh',
+        offered: ['en'],
+      })
+    ).toBe('en')
+  })
+
   it('resolves a page outside [locale] to English despite a zh choice', () => {
     expect(
       uiLanguageOutsideLocale({
