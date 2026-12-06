@@ -23,8 +23,8 @@ describe('deleteConfirmed (the deletion confirmation)', () => {
     ['R1', 'delete'],
     ['R2', ''],
     ['R3', 'me@example.com'],
-    ['R4', fixture(' DELETE', 0, 0xa0)],
-    ['R5', fixture('﻿DELETE', 0, 0xfeff)],
+    ['R4', fixture('\u00A0DELETE', 0, 0xa0)],
+    ['R5', fixture('\uFEFFDELETE', 0, 0xfeff)],
     ['R6', fixture('DELETE\u0085', 6, 0x85)],
   ])('refuses %s', (_name, typed) => {
     expect(deleteConfirmed(typed)).toBe(false)

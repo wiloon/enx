@@ -201,9 +201,6 @@ describe('deleting the account (ADR-062)', () => {
     ['R1', 'delete', false],
     ['R2', '', false],
     ['R3', 'me@example.com', false],
-    ['R4', ' DELETE', false],
-    ['R5', '﻿DELETE', false],
-    ['R6', 'DELETE\u0085', false],
   ])('button state for %s', async (_name, value, enabled) => {
     renderPage()
     const box = await emailBox()
@@ -215,6 +212,22 @@ describe('deleting the account (ADR-062)', () => {
     } else {
       expect(deleteButton()).toBeDisabled()
     }
+  })
+
+  // Built from code points so the file stays ASCII-only.
+  it.each([
+    ['R4', '\u00A0DELETE', 0, 0xa0],
+    ['R5', '\uFEFFDELETE', 0, 0xfeff],
+    ['R6', 'DELETE\u0085', 6, 0x85],
+  ])('button stays disabled for %s', async (_name, value, idx, code) => {
+    const cps = Array.from(value)
+    expect(cps).toHaveLength(7)
+    expect(cps[idx].codePointAt(0)).toBe(code)
+
+    renderPage()
+    const box = await emailBox()
+    fireEvent.change(box, { target: { value } })
+    expect(deleteButton()).toBeDisabled()
   })
 
   it('deletes the account and signs out', async () => {
