@@ -1,4 +1,5 @@
 import { clerk } from '@clerk/testing/playwright'
+import { signInMarked } from './clerk-signin'
 import { test, expect } from './new-user'
 import { loginAvailable, LOGIN_SKIP_REASON, UI_ORIGIN } from './auth'
 import {
@@ -70,7 +71,10 @@ test.describe('Account-owned review lists', () => {
         .poll(() => sendToPage(page.url(), 'getPageInfo'))
         .toMatchObject({ isEnxEnabled: false })
 
-      await clerk.signIn({ page: website, emailAddress: otherAccount.email })
+      await signInMarked('isolated', {
+        page: website,
+        emailAddress: otherAccount.email,
+      })
       await expect(async () => {
         const current = await control.evaluate(() =>
           chrome.runtime.sendMessage({ type: 'validateSession' })

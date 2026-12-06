@@ -1,5 +1,5 @@
 import { createClerkClient } from '@clerk/backend'
-import { clerk } from '@clerk/testing/playwright'
+import { signInMarked } from './clerk-signin'
 import type { TestInfo } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { test as extensionTest, expect } from './fixtures'
@@ -93,7 +93,7 @@ export const test = extensionTest.extend<{
     const user = await freshUsers.create()
     const site = await context.newPage()
     await site.goto(`${UI_ORIGIN}/welcome?src=install`)
-    await clerk.signIn({ page: site, emailAddress: user.email })
+    await signInMarked('isolated', { page: site, emailAddress: user.email })
     const popup = await context.newPage()
     await popup.goto(`chrome-extension://${extensionId}/popup.html`)
     let localUserId = ''

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test'
+import type { ExtensionOptions } from './e2e/fixtures'
 import { existsSync, mkdtempSync } from 'fs'
 import { homedir, tmpdir } from 'os'
 import { join } from 'path'
@@ -10,6 +11,32 @@ import {
   loginAvailable,
   UI_ORIGIN,
 } from './e2e/auth'
+import {
+  AUTH_SETUP_PROJECT,
+  authStatePath,
+  initAuthRunId,
+  sharedSessionSpecs,
+} from './e2e/session-state'
+
+// ADR-109: before workers fork, so every process agrees on the snapshot path.
+initAuthRunId()
+
+// Specs that reuse the run's saved Clerk session run in `chromium-signed-in`,
+// behind `auth-setup`. A setup failure blocks only them. The rest stay in
+// `chromium`, including the ISOLATED_SESSION_SPECS (account-switch and
+// popup-login), which sign the shared user out or switch accounts and so sign
+// in per test; the fresh-user specs (new-user-welcome, invite-link,
+// ai-word-and-credits) create their own users. Without Clerk credentials
+// there is no setup and everything stays in `chromium`, signed-in specs
+// skipping.
+//
+// Opt-in with E2E_SHARED_SESSION=1 until the extension's cookie and
+// localStorage injection is proven to sync in CI (ADR-109 probe); otherwise
+// the suite keeps its per-test sign-in.
+const sharedSession = loginAvailable && process.env.E2E_SHARED_SESSION === '1'
+const sharedSessionMatch = sharedSession
+  ? sharedSessionSpecs().map(name => `**/${name}`)
+  : []
 
 // ADR-037: a throwaway enx-api database per run, never the developer's own.
 // Set on process.env so workers (which re-load this file) see the same path.
@@ -45,7 +72,7 @@ const serverCommand = (name: string, command: string) => {
  * credentials are set -- a local enx-ui (:3000) to sign in on. Signed-in specs
  * skip without them. See https://playwright.dev/docs/test-configuration
  */
-export default defineConfig({
+export default defineConfig<ExtensionOptions>({
   testDir: './e2e',
 
   // Homelab specs run against a live deployment via playwright.homelab.config.ts
@@ -87,6 +114,8 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      // A project's testIgnore replaces the top-level one.
+      testIgnore: [/homelab-.*\.spec\.ts/, ...sharedSessionMatch],
       use: {
         ...devices['Desktop Chrome'],
         // Headless by default (Chromium's new headless mode loads extensions,
@@ -94,6 +123,27 @@ export default defineConfig({
         headless: true,
       },
     },
+    ...(sharedSession
+      ? [
+          {
+            name: AUTH_SETUP_PROJECT,
+            testMatch: /auth\.setup\.ts/,
+            // One shared sign-in: a retry would be a second one.
+            retries: 0,
+            use: { ...devices['Desktop Chrome'], headless: true },
+          },
+          {
+            name: 'chromium-signed-in',
+            testMatch: sharedSessionMatch,
+            dependencies: [AUTH_SETUP_PROJECT],
+            use: {
+              ...devices['Desktop Chrome'],
+              headless: true,
+              sharedSessionFile: authStatePath(),
+            },
+          },
+        ]
+      : []),
   ],
 
   // Folder for test artifacts such as screenshots, videos, traces, etc.
