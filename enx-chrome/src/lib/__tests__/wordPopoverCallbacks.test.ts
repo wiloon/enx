@@ -501,9 +501,9 @@ describe('Retry', () => {
     await seed
     expect(h.store.get(sessionUnverifiedAtom)).toBe('lookup')
 
-    const earlier = h.callbacks.explanationLanguageChanged('en') // #1
+    const earlier = h.callbacks.explanationLanguageChanged('zh-Hans') // #1
     expect(h.store.get(sessionUnverifiedAtom)).toBeNull()
-    const newer = h.callbacks.explanationLanguageChanged('zh-Hans') // #2
+    const newer = h.callbacks.explanationLanguageChanged('en') // #2
     expect(h.store.get(sessionUnverifiedAtom)).toBeNull()
 
     h.reply('getOneWord', UNVERIFIED, 1)
@@ -513,11 +513,11 @@ describe('Retry', () => {
       0
     )
 
-    h.reply('getOneWord', found(dog({ ExplanationLanguage: 'zh-Hans' })), 2)
+    h.reply('getOneWord', found(dog({ ExplanationLanguage: 'en' })), 2)
     await newer
     expect(h.store.get(sessionUnverifiedAtom)).toBeNull()
     expect(h.store.get(currentWordAtom)).toMatchObject({
-      ExplanationLanguage: 'zh-Hans',
+      ExplanationLanguage: 'en',
     })
     expect(h.sent.filter(m => m.type === 'recordPageWordLookup')).toHaveLength(
       1
