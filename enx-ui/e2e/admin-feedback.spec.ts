@@ -100,77 +100,81 @@ async function stubApi(page: Page) {
   )
 }
 
-test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+test.describe('admin-feedback (signed in)', { tag: '@signed-in' }, () => {
+  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
-test.beforeEach(async ({ page, signedIn }) => {
-  void signedIn
-  await stubApi(page)
-})
+  test.beforeEach(async ({ page, signedIn }) => {
+    void signedIn
+    await stubApi(page)
+  })
 
-test.describe('on a phone', () => {
-  test.use({ viewport: { width: 375, height: 812 } })
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 375, height: 812 } })
 
-  test('scrolls the table inside its card, not the page', async ({ page }) => {
-    await page.goto('/admin/feedback')
-    await expect(page.getByText(LONG_URL)).toBeVisible()
+    test('scrolls the table inside its card, not the page', async ({
+      page,
+    }) => {
+      await page.goto('/admin/feedback')
+      await expect(page.getByText(LONG_URL)).toBeVisible()
 
-    const overflow = await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth -
-        document.documentElement.clientWidth
-    )
-    expect(overflow).toBeLessThanOrEqual(0)
+      const overflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      )
+      expect(overflow).toBeLessThanOrEqual(0)
 
-    const scroller = page.locator('table').locator('xpath=..')
-    const { scrollWidth, clientWidth } = await scroller.evaluate((el) => ({
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-    }))
-    expect(scrollWidth).toBeGreaterThan(clientWidth)
+      const scroller = page.locator('table').locator('xpath=..')
+      const { scrollWidth, clientWidth } = await scroller.evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      }))
+      expect(scrollWidth).toBeGreaterThan(clientWidth)
 
-    await page.screenshot({
-      path: 'test-results/admin-feedback-phone.png',
-      fullPage: true,
+      await page.screenshot({
+        path: 'test-results/admin-feedback-phone.png',
+        fullPage: true,
+      })
     })
-  })
 
-  test('keeps every filter on screen', async ({ page }) => {
-    await page.goto('/admin/feedback')
-    for (const label of ['View', 'Kind', 'Status']) {
-      const box = await page.getByLabel(label).boundingBox()
-      expect(box).not.toBeNull()
-      expect(box!.x).toBeGreaterThanOrEqual(0)
-      expect(box!.x + box!.width).toBeLessThanOrEqual(375)
-    }
-  })
+    test('keeps every filter on screen', async ({ page }) => {
+      await page.goto('/admin/feedback')
+      for (const label of ['View', 'Kind', 'Status']) {
+        const box = await page.getByLabel(label).boundingBox()
+        expect(box).not.toBeNull()
+        expect(box!.x).toBeGreaterThanOrEqual(0)
+        expect(box!.x + box!.width).toBeLessThanOrEqual(375)
+      }
+    })
 
-  test('scrolls the article choice groups inside their card, not the page', async ({
-    page,
-  }) => {
-    await page.goto('/admin/feedback')
-    await page.getByLabel('View').selectOption('article-choice-groups')
-    await expect(page.getByText(LONG_SELECTOR)).toBeVisible()
-    await expect(
-      page.getByRole('button', { name: 'Resolve all 14' })
-    ).toBeAttached()
+    test('scrolls the article choice groups inside their card, not the page', async ({
+      page,
+    }) => {
+      await page.goto('/admin/feedback')
+      await page.getByLabel('View').selectOption('article-choice-groups')
+      await expect(page.getByText(LONG_SELECTOR)).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: 'Resolve all 14' })
+      ).toBeAttached()
 
-    const overflow = await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth -
-        document.documentElement.clientWidth
-    )
-    expect(overflow).toBeLessThanOrEqual(0)
+      const overflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      )
+      expect(overflow).toBeLessThanOrEqual(0)
 
-    const scroller = page.locator('table').locator('xpath=..')
-    const { scrollWidth, clientWidth } = await scroller.evaluate((el) => ({
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-    }))
-    expect(scrollWidth).toBeGreaterThan(clientWidth)
+      const scroller = page.locator('table').locator('xpath=..')
+      const { scrollWidth, clientWidth } = await scroller.evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      }))
+      expect(scrollWidth).toBeGreaterThan(clientWidth)
 
-    await page.screenshot({
-      path: 'test-results/admin-feedback-groups-phone.png',
-      fullPage: true,
+      await page.screenshot({
+        path: 'test-results/admin-feedback-groups-phone.png',
+        fullPage: true,
+      })
     })
   })
 })

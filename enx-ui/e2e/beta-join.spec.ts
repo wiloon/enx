@@ -35,7 +35,7 @@ test('a signed-out visitor is sent to sign-in with the exact claim return path',
   expect(inviteRequests).toBe(0)
 })
 
-test.describe('signed in', () => {
+test.describe('signed in', { tag: '@signed-in' }, () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   test('claims the invite, shows the credits and the badge on /account', async ({

@@ -125,92 +125,98 @@ async function stubApi(page: Page) {
   )
 }
 
-test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+test.describe('admin-users (signed in)', { tag: '@signed-in' }, () => {
+  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
-test.beforeEach(async ({ page, signedIn }) => {
-  void signedIn
-  await stubApi(page)
-})
-
-test('paints a negative balance red on the users list', async ({ page }) => {
-  await page.goto('/admin/users')
-  const negative = page.getByTitle('Negative balance')
-  await expect(negative).toBeVisible()
-  // The theme uses oklch(); paint it on a 1×1 canvas to read it back as RGB.
-  const rgb = (el: Element) => {
-    const ctx = document.createElement('canvas').getContext('2d')!
-    ctx.fillStyle = getComputedStyle(el).color
-    ctx.fillRect(0, 0, 1, 1)
-    return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3))
-  }
-  const [r, g, b] = await negative.evaluate(rgb)
-  const positive = await page
-    .getByRole('row', { name: /reader@example\.com/ })
-    .getByText('500', { exact: true })
-    .evaluate(rgb)
-  expect(r).toBeGreaterThan(g + 60)
-  expect(r).toBeGreaterThan(b + 60)
-  expect([r, g, b]).not.toEqual(positive)
-  await page.screenshot({ path: 'test-results/admin-users-list.png' })
-})
-
-test.describe('on a phone', () => {
-  test.use({ viewport: { width: 390, height: 844 } })
-
-  test('gives the email search a usable width', async ({ page }) => {
-    await page.goto('/admin/users')
-    const box = await page.getByLabel('Search by email').boundingBox()
-    expect(box!.width).toBeGreaterThan(200)
+  test.beforeEach(async ({ page, signedIn }) => {
+    void signedIn
+    await stubApi(page)
   })
 
-  for (const path of ['/admin/users', '/admin/users/u2']) {
-    test(`${path} does not scroll the page sideways`, async ({ page }) => {
-      await page.goto(path)
-      await expect(
-        page.getByText('a-much-longer-address-for-layout@example.com').first()
-      ).toBeVisible()
-      const overflow = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth
-      )
-      expect(overflow).toBeLessThanOrEqual(0)
-      await page.screenshot({
-        path: `test-results/admin-users-phone${path.replaceAll('/', '-')}.png`,
-        fullPage: true,
-      })
+  test('paints a negative balance red on the users list', async ({ page }) => {
+    await page.goto('/admin/users')
+    const negative = page.getByTitle('Negative balance')
+    await expect(negative).toBeVisible()
+    // The theme uses oklch(); paint it on a 1×1 canvas to read it back as RGB.
+    const rgb = (el: Element) => {
+      const ctx = document.createElement('canvas').getContext('2d')!
+      ctx.fillStyle = getComputedStyle(el).color
+      ctx.fillRect(0, 0, 1, 1)
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3))
+    }
+    const [r, g, b] = await negative.evaluate(rgb)
+    const positive = await page
+      .getByRole('row', { name: /reader@example\.com/ })
+      .getByText('500', { exact: true })
+      .evaluate(rgb)
+    expect(r).toBeGreaterThan(g + 60)
+    expect(r).toBeGreaterThan(b + 60)
+    expect([r, g, b]).not.toEqual(positive)
+    await page.screenshot({ path: 'test-results/admin-users-list.png' })
+  })
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } })
+
+    test('gives the email search a usable width', async ({ page }) => {
+      await page.goto('/admin/users')
+      const box = await page.getByLabel('Search by email').boundingBox()
+      expect(box!.width).toBeGreaterThan(200)
     })
-  }
-})
 
-test('draws the 30-day bars to scale', async ({ page }) => {
-  await page.goto('/admin/users/u2')
-  const peak = page.getByTitle('2026-10-16: 8 lookups')
-  const half = page.getByTitle('2026-10-14: 4 lookups')
-  const zero = page.getByTitle('2026-10-15: 0 lookups')
-  const height = async (l: typeof peak) => (await l.boundingBox())!.height
-  const [p, h, z] = [await height(peak), await height(half), await height(zero)]
-  expect(p).toBeGreaterThan(80)
-  expect(h / p).toBeCloseTo(0.5, 1)
-  expect(z).toBeLessThanOrEqual(2)
-})
+    for (const path of ['/admin/users', '/admin/users/u2']) {
+      test(`${path} does not scroll the page sideways`, async ({ page }) => {
+        await page.goto(path)
+        await expect(
+          page.getByText('a-much-longer-address-for-layout@example.com').first()
+        ).toBeVisible()
+        const overflow = await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth
+        )
+        expect(overflow).toBeLessThanOrEqual(0)
+        await page.screenshot({
+          path: `test-results/admin-users-phone${path.replaceAll('/', '-')}.png`,
+          fullPage: true,
+        })
+      })
+    }
+  })
 
-test('shows the deduct confirmation and its negative-balance warning', async ({
-  page,
-}) => {
-  await page.goto('/admin/users/u2')
-  await page.getByLabel('Credits', { exact: true }).fill('10')
-  await page.getByLabel('Reason', { exact: true }).fill('chargeback')
-  await page.getByRole('button', { name: 'Deduct credits' }).click()
+  test('draws the 30-day bars to scale', async ({ page }) => {
+    await page.goto('/admin/users/u2')
+    const peak = page.getByTitle('2026-10-16: 8 lookups')
+    const half = page.getByTitle('2026-10-14: 4 lookups')
+    const zero = page.getByTitle('2026-10-15: 0 lookups')
+    const height = async (l: typeof peak) => (await l.boundingBox())!.height
+    const [p, h, z] = [
+      await height(peak),
+      await height(half),
+      await height(zero),
+    ]
+    expect(p).toBeGreaterThan(80)
+    expect(h / p).toBeCloseTo(0.5, 1)
+    expect(z).toBeLessThanOrEqual(2)
+  })
 
-  await expect(
-    page.getByText('This leaves the top-up balance at -40 credits.')
-  ).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: 'Confirm deduction' })
-  ).toBeVisible()
-  await page.screenshot({
-    path: 'test-results/admin-user-deduct-confirm.png',
-    fullPage: true,
+  test('shows the deduct confirmation and its negative-balance warning', async ({
+    page,
+  }) => {
+    await page.goto('/admin/users/u2')
+    await page.getByLabel('Credits', { exact: true }).fill('10')
+    await page.getByLabel('Reason', { exact: true }).fill('chargeback')
+    await page.getByRole('button', { name: 'Deduct credits' }).click()
+
+    await expect(
+      page.getByText('This leaves the top-up balance at -40 credits.')
+    ).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: 'Confirm deduction' })
+    ).toBeVisible()
+    await page.screenshot({
+      path: 'test-results/admin-user-deduct-confirm.png',
+      fullPage: true,
+    })
   })
 })
