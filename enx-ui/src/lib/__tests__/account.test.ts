@@ -1,20 +1,33 @@
-import { emailMatches, isAccountDisabled, isEmailRequired } from '../account'
+import { deleteConfirmed, isAccountDisabled, isEmailRequired } from '../account'
 
-describe('emailMatches (the deletion confirmation)', () => {
+// Fixtures are built from code points: the file stays ASCII-only.
+const fixture = (s: string, idx: number, code: number) => {
+  const cps = Array.from(s)
+  if (cps.length !== 7 || cps[idx].codePointAt(0) !== code) {
+    throw new Error(`bad fixture: ${JSON.stringify(s)}`)
+  }
+  return s
+}
+
+describe('deleteConfirmed (the deletion confirmation)', () => {
   it.each([
-    ['me@example.com', 'me@example.com'],
-    ['  Me@Example.COM ', 'me@example.com'],
-  ])('accepts %j for %j', (typed, email) => {
-    expect(emailMatches(typed, email)).toBe(true)
+    ['A1', 'DELETE'],
+    ['A2', ' DELETE '],
+    ['A3', '\tDELETE\t'],
+    ['A4', '\r\nDELETE\r\n'],
+  ])('accepts %s', (_name, typed) => {
+    expect(deleteConfirmed(typed)).toBe(true)
   })
 
   it.each([
-    ['', 'me@example.com'],
-    ['you@example.com', 'me@example.com'],
-    ['me@example.co', 'me@example.com'],
-    ['', ''],
-  ])('refuses %j for %j', (typed, email) => {
-    expect(emailMatches(typed, email)).toBe(false)
+    ['R1', 'delete'],
+    ['R2', ''],
+    ['R3', 'me@example.com'],
+    ['R4', fixture('\u00A0DELETE', 0, 0xa0)],
+    ['R5', fixture('\uFEFFDELETE', 0, 0xfeff)],
+    ['R6', fixture('DELETE\u0085', 6, 0x85)],
+  ])('refuses %s', (_name, typed) => {
+    expect(deleteConfirmed(typed)).toBe(false)
   })
 })
 

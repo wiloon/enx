@@ -50,9 +50,9 @@ var (
 	// it must be canceled first (ADR-062 Decision 2).
 	ErrSubscriptionConflict = errors.New("account: open subscription conflict")
 	ErrRenewingSubscription = errors.New("account: cancel the subscription before deleting the account")
-	// ErrEmailMismatch: the user's own deletion was confirmed with an email
-	// that is not theirs.
-	ErrEmailMismatch = errors.New("account: the confirmation email does not match")
+	// ErrConfirmationMismatch: the user's own deletion was not confirmed by
+	// typing DELETE.
+	ErrConfirmationMismatch = errors.New("account: the confirmation word does not match")
 )
 
 // Users is the users table and everything stored under a user id.

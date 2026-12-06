@@ -119,7 +119,7 @@ func TestE2E_DeleteOwnAccountRemovesItAndTheEmailGetsNoSecondTrial(t *testing.T)
 	}
 	userID := e.userID(t, nonAdminSub)
 
-	code, body := doJSONBody(t, http.MethodDelete, e.base+"/api/me", token, map[string]string{"email": accountPlainEmail})
+	code, body := doJSONBody(t, http.MethodDelete, e.base+"/api/me", token, map[string]string{"confirmation": "DELETE"})
 	if code != http.StatusOK || body["success"] != true {
 		t.Fatalf("delete own account: %d %+v", code, body)
 	}

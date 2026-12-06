@@ -249,14 +249,15 @@ export class ApiService {
   }
 
   // Deletes the signed-in user's account for good (ADR-062), confirmed by
-  // their email. A refusal (an active subscription, a mismatched email)
-  // comes back as a failure with the server's message.
+  // typing DELETE; the typed string goes as is, the server trims it. A
+  // refusal (an active subscription, a mismatched word) comes back as a
+  // failure with the server's message.
   async deleteMyAccount(
-    email: string
+    confirmation: string
   ): Promise<ApiResponse<{ success: boolean }>> {
     return this.makeRequest('/api/me', {
       method: 'DELETE',
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ confirmation }),
     })
   }
 

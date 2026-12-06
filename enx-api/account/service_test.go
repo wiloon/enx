@@ -30,7 +30,7 @@ func hmacOf(email string) string { return NewEmailHMAC("test-key").Of(email) }
 
 func TestDeleteOwnRemovesTheUserDataAndTheClerkUserButKeepsTheLedger(t *testing.T) {
 	e := newEnv(alice)
-	if err := e.svc.DeleteOwn(context.Background(), alice.ID, " alice@EXAMPLE.com "); err != nil {
+	if err := e.svc.DeleteOwn(context.Background(), alice.ID, "DELETE"); err != nil {
 		t.Fatalf("DeleteOwn: %v", err)
 	}
 	if _, ok := e.store.users[alice.ID]; ok || len(e.store.data[alice.ID]) != 0 {
@@ -46,7 +46,7 @@ func TestDeleteOwnRemovesTheUserDataAndTheClerkUserButKeepsTheLedger(t *testing.
 
 func TestDeleteRecordsTheTrialGrantSoTheEmailGetsNoSecondTrial(t *testing.T) {
 	e := newEnv(alice)
-	if err := e.svc.DeleteOwn(context.Background(), alice.ID, alice.Email); err != nil {
+	if err := e.svc.DeleteOwn(context.Background(), alice.ID, "DELETE"); err != nil {
 		t.Fatalf("DeleteOwn: %v", err)
 	}
 	if got := e.store.grants[hmacOf(alice.Email)]; got != alice.ID {
@@ -79,20 +79,61 @@ func TestAdminDeleteWithResetTrialClearsTheTrialGrantRecord(t *testing.T) {
 	}
 }
 
-func TestDeleteOwnRefusesAnEmailThatIsNotTheirs(t *testing.T) {
-	e := newEnv(alice)
-	err := e.svc.DeleteOwn(context.Background(), alice.ID, "bob@example.com")
-	if !errors.Is(err, ErrEmailMismatch) {
-		t.Fatalf("err = %v, want ErrEmailMismatch", err)
+// fixture builds a confirmation from code points and checks it, so a
+// mis-encoded fixture fails loudly (the test file stays ASCII-only).
+func fixture(t *testing.T, s string, runes int, idx int, want rune) string {
+	t.Helper()
+	r := []rune(s)
+	if len(r) != runes || r[idx] != want {
+		t.Fatalf("bad fixture %q: %d code points, rune[%d]=%U", s, len(r), idx, r[idx])
 	}
-	if _, ok := e.store.users[alice.ID]; !ok || len(e.clerk.deleted) != 0 {
-		t.Fatal("a refused deletion must change nothing")
+	return s
+}
+
+func TestDeleteOwnAcceptsOnlyTheWordDELETEWithAsciiWhitespaceAround(t *testing.T) {
+	for name, word := range map[string]string{
+		"A1": "DELETE",
+		"A2": " DELETE ",
+		"A3": "\tDELETE\t",
+		"A4": "\r\nDELETE\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(alice)
+			if err := e.svc.DeleteOwn(context.Background(), alice.ID, word); err != nil {
+				t.Fatalf("DeleteOwn(%q): %v", word, err)
+			}
+			if _, ok := e.store.users[alice.ID]; ok {
+				t.Fatal("the user must be deleted")
+			}
+		})
+	}
+}
+
+func TestDeleteOwnRefusesAnythingElse(t *testing.T) {
+	for name, word := range map[string]string{
+		"R1 lower case": "delete",
+		"R2 empty":      "",
+		"R3 email":      alice.Email,
+		"R4 NBSP":       fixture(t, "\u00A0DELETE", 7, 0, 0xA0),
+		"R5 BOM":        fixture(t, "\uFEFFDELETE", 7, 0, 0xFEFF),
+		"R6 NEL":        fixture(t, "DELETE\u0085", 7, 6, 0x85),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(alice)
+			err := e.svc.DeleteOwn(context.Background(), alice.ID, word)
+			if !errors.Is(err, ErrConfirmationMismatch) {
+				t.Fatalf("err = %v, want ErrConfirmationMismatch", err)
+			}
+			if _, ok := e.store.users[alice.ID]; !ok || len(e.clerk.deleted) != 0 {
+				t.Fatal("a refused deletion must change nothing")
+			}
+		})
 	}
 }
 
 func TestDeleteRefusesARenewingSubscription(t *testing.T) {
 	for name, del := range map[string]func(*env) error{
-		"own":   func(e *env) error { return e.svc.DeleteOwn(context.Background(), alice.ID, alice.Email) },
+		"own":   func(e *env) error { return e.svc.DeleteOwn(context.Background(), alice.ID, "DELETE") },
 		"admin": func(e *env) error { return e.svc.Delete(context.Background(), alice.ID, DeleteOptions{}) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -121,7 +162,7 @@ func TestDeleteLeavesLocalDataWhenClerkFails(t *testing.T) {
 
 func TestProtectedAdminCannotBeDeletedOrDisabled(t *testing.T) {
 	for name, act := range map[string]func(*env) error{
-		"own delete":   func(e *env) error { return e.svc.DeleteOwn(context.Background(), admin.ID, admin.Email) },
+		"own delete":   func(e *env) error { return e.svc.DeleteOwn(context.Background(), admin.ID, "DELETE") },
 		"admin delete": func(e *env) error { return e.svc.Delete(context.Background(), admin.ID, DeleteOptions{}) },
 		"disable":      func(e *env) error { return e.svc.Disable(context.Background(), admin.ID) },
 	} {
@@ -202,7 +243,7 @@ func TestWithoutClerkEveryActionIsNotConfigured(t *testing.T) {
 	svc := NewService(store, store, nil, fakeSubscriptions{}, fakeAdmins{}, NewEmailHMAC("k"),
 		func() time.Time { return testNow })
 	for name, err := range map[string]error{
-		"own delete": svc.DeleteOwn(context.Background(), alice.ID, alice.Email),
+		"own delete": svc.DeleteOwn(context.Background(), alice.ID, "DELETE"),
 		"delete":     svc.Delete(context.Background(), alice.ID, DeleteOptions{}),
 		"disable":    svc.Disable(context.Background(), alice.ID),
 		"enable":     svc.Enable(context.Background(), alice.ID),

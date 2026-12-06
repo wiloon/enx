@@ -146,15 +146,16 @@ func TestDeleteMeAnswersEachOutcomeWithItsStatusAndCode(t *testing.T) {
 		status int
 		code   string
 	}{
-		"deleted":               {userID: accountAlice.ID, body: `{"email":"alice@example.com"}`, status: http.StatusOK},
-		"unreadable body":       {userID: accountAlice.ID, body: `not json`, status: http.StatusBadRequest, code: "email_mismatch"},
-		"wrong email":           {userID: accountAlice.ID, body: `{"email":"bob@example.com"}`, status: http.StatusBadRequest, code: "email_mismatch"},
-		"renewing subscription": {setup: accountSetup{renewing: true}, userID: accountAlice.ID, body: `{"email":"alice@example.com"}`, status: http.StatusConflict, code: "subscription_active"},
-		"subscription conflict": {setup: accountSetup{checker: deletionChecker{verdict: eligibility.DeletionBlockedOpenConflict}}, userID: accountAlice.ID, body: `{"email":"alice@example.com"}`, status: http.StatusConflict, code: "subscription_conflict"},
-		"protected admin":       {userID: accountAdmin.ID, body: `{"email":"admin@example.com"}`, status: http.StatusForbidden, code: "admin_account"},
-		"unknown user":          {userID: "u-ghost", body: `{"email":"ghost@example.com"}`, status: http.StatusNotFound, code: "not_found"},
-		"clerk not configured":  {setup: accountSetup{noClerk: true}, userID: accountAlice.ID, body: `{"email":"alice@example.com"}`, status: http.StatusServiceUnavailable, code: "not_configured"},
-		"clerk fails":           {setup: accountSetup{clerkErr: errors.New("clerk down")}, userID: accountAlice.ID, body: `{"email":"alice@example.com"}`, status: http.StatusInternalServerError, code: "failed"},
+		"deleted":               {userID: accountAlice.ID, body: `{"confirmation":"DELETE"}`, status: http.StatusOK},
+		"unreadable body":       {userID: accountAlice.ID, body: `not json`, status: http.StatusBadRequest, code: "confirmation_mismatch"},
+		"wrong word":            {userID: accountAlice.ID, body: `{"confirmation":"delete"}`, status: http.StatusBadRequest, code: "confirmation_mismatch"},
+		"renewing subscription": {setup: accountSetup{renewing: true}, userID: accountAlice.ID, body: `{"confirmation":"DELETE"}`, status: http.StatusConflict, code: "subscription_active"},
+		"subscription conflict": {setup: accountSetup{checker: deletionChecker{verdict: eligibility.DeletionBlockedOpenConflict}}, userID: accountAlice.ID, body: `{"confirmation":"DELETE"}`, status: http.StatusConflict, code: "subscription_conflict"},
+		"old email body":        {userID: accountAlice.ID, body: `{"email":"alice@example.com"}`, status: http.StatusBadRequest, code: "confirmation_mismatch"},
+		"protected admin":       {userID: accountAdmin.ID, body: `{"confirmation":"DELETE"}`, status: http.StatusForbidden, code: "admin_account"},
+		"unknown user":          {userID: "u-ghost", body: `{"confirmation":"DELETE"}`, status: http.StatusNotFound, code: "not_found"},
+		"clerk not configured":  {setup: accountSetup{noClerk: true}, userID: accountAlice.ID, body: `{"confirmation":"DELETE"}`, status: http.StatusServiceUnavailable, code: "not_configured"},
+		"clerk fails":           {setup: accountSetup{clerkErr: errors.New("clerk down")}, userID: accountAlice.ID, body: `{"confirmation":"DELETE"}`, status: http.StatusInternalServerError, code: "failed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := callAccount(t, newAccountHandler(tc.setup).DeleteMe, tc.userID, "", tc.body)
@@ -168,7 +169,7 @@ func TestDeleteMeAnswersEachOutcomeWithItsStatusAndCode(t *testing.T) {
 func TestBothDeletionRoutesAnswerABillingRefusalWithItsCodeAndMessage(t *testing.T) {
 	routes := map[string]func(*AccountHandler) accountResponse{
 		"own": func(h *AccountHandler) accountResponse {
-			return callAccount(t, h.DeleteMe, accountAlice.ID, "", `{"email":"alice@example.com"}`)
+			return callAccount(t, h.DeleteMe, accountAlice.ID, "", `{"confirmation":"DELETE"}`)
 		},
 		"admin": func(h *AccountHandler) accountResponse {
 			return callAccount(t, h.Delete, accountAdmin.ID, accountAlice.ID, "")
@@ -202,7 +203,7 @@ func TestBothDeletionRoutesAnswerABillingRefusalWithItsCodeAndMessage(t *testing
 
 func TestADeletionThatGoesThroughAnswersWithoutCodeOrMessage(t *testing.T) {
 	h := newAccountHandler(accountSetup{checker: deletionChecker{verdict: eligibility.DeletionAllowed}})
-	r := callAccount(t, h.DeleteMe, accountAlice.ID, "", `{"email":"alice@example.com"}`)
+	r := callAccount(t, h.DeleteMe, accountAlice.ID, "", `{"confirmation":"DELETE"}`)
 
 	if r.status != http.StatusOK || !r.body.Success || r.body.Code != "" || r.body.Message != "" {
 		t.Fatalf("got %d %+v, want 200 success with no code or message", r.status, r.body)
@@ -211,7 +212,7 @@ func TestADeletionThatGoesThroughAnswersWithoutCodeOrMessage(t *testing.T) {
 
 func TestDeleteMeDuringAnotherDeletionAsksTheClientToRetry(t *testing.T) {
 	h := newAccountHandler(accountSetup{coordinator: busyCoordinator{}})
-	r := callAccount(t, h.DeleteMe, accountAlice.ID, "", `{"email":"alice@example.com"}`)
+	r := callAccount(t, h.DeleteMe, accountAlice.ID, "", `{"confirmation":"DELETE"}`)
 
 	if r.status != http.StatusServiceUnavailable || r.body.Code != "deletion_in_progress" || r.retryAfter != "60" {
 		t.Fatalf("got %d %+v Retry-After %q, want 503 deletion_in_progress with Retry-After 60", r.status, r.body, r.retryAfter)
@@ -236,7 +237,7 @@ func TestARefusalWhoseGateWasTakenOverAsksTheClientToRetry(t *testing.T) {
 		checker:     deletionChecker{verdict: eligibility.DeletionBlockedRenewing},
 		coordinator: replacedCoordinator{},
 	})
-	r := callAccount(t, h.DeleteMe, accountAlice.ID, "", `{"email":"alice@example.com"}`)
+	r := callAccount(t, h.DeleteMe, accountAlice.ID, "", `{"confirmation":"DELETE"}`)
 
 	if r.status != http.StatusServiceUnavailable || r.body.Code != "deletion_in_progress" || r.retryAfter != "60" {
 		t.Fatalf("got %d %+v Retry-After %q, want 503 deletion_in_progress with Retry-After 60", r.status, r.body, r.retryAfter)
