@@ -11,7 +11,7 @@ Issues for this repo live as GitHub issues in `wiloon/enx`. Use the `gh` CLI for
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: `gh issue close <number> --comment "..."`
 - **Author marker**: end every issue body you draft or rewrite outside baton's spec loop with `<!-- baton-author: vendor=<vendor> model=<exact model id> -->` on its own line, replacing any existing marker. It steers baton's first spec review to another vendor and grants nothing.
-- **Parents and decisions are never `ready-for-agent`**: a parent or roadmap issue gets `tracking`; a decision issue gets `decision` and is closed by the ADR PR that records it. Label the children and the implementation issues instead.
+- **Parents, roadmaps and decisions**: under baton ADR 0021 the owner labels only a parent: sub-issues created by the owner or by baton inherit its `ready-for-agent`, and the parent waits until they are all closed, then gets a closing check. Until the deployed baton ships that (wiloon/baton#482, #483), a labelled parent would be developed as one issue, so label the sub-issues, not the parent. A roadmap that is never dispatched gets `tracking`, and a decision issue gets `decision` and is closed by its ADR PR; neither ever gets `ready-for-agent`.
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
