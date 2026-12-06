@@ -6,6 +6,10 @@ jest.mock('@/components/site/RootDocument', () => ({
   rootMetadata: {},
 }))
 
+jest.mock('next-intl/server', () =>
+  jest.requireActual('@/test-utils/serverIntl')
+)
+
 import * as layout from '../layout'
 import * as landing from '../page'
 import * as privacy from '../privacy/page'

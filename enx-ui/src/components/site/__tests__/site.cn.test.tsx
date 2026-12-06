@@ -10,6 +10,10 @@ jest.mock('@/auth/context', () =>
   jest.requireActual('@/test-utils/signedOutAuth')
 )
 
+jest.mock('next-intl/server', () =>
+  jest.requireActual('@/test-utils/serverIntl')
+)
+
 // The condition that exposes the sample-reader link on the global home page.
 jest.mock('@/hooks/useExtensionStatus', () => ({
   useExtensionStatus: () => 'installed',
