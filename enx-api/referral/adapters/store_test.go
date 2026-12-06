@@ -6,26 +6,14 @@ import (
 	"testing"
 	"time"
 
+	"enx-api/platform/sqlitetest"
 	"enx-api/referral"
 	"enx-api/utils/sqlitex"
-
-	"github.com/glebarez/sqlite"
-	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
 )
 
 func newReferralDB(t *testing.T) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
-		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.AutoMigrate(&sqlitex.User{}, &sqlitex.CreditTransaction{},
-		&sqlitex.ReferralCode{}, &sqlitex.Referral{}); err != nil {
-		t.Fatal(err)
-	}
+	db := sqlitetest.OpenMemory(t, &sqlitex.User{}, &sqlitex.CreditTransaction{}, &sqlitex.ReferralCode{}, &sqlitex.Referral{})
 	prev := sqlitex.DB
 	sqlitex.DB = db
 	t.Cleanup(func() { sqlitex.DB = prev })

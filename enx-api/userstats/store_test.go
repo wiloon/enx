@@ -6,24 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"enx-api/platform/sqlitetest"
 	"enx-api/utils/sqlitex"
-
-	"github.com/glebarez/sqlite"
-	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
 )
 
 func newUserStatsDB(t *testing.T) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
-		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.AutoMigrate(&sqlitex.User{}, &sqlitex.LookupEvent{}, &sqlitex.ActiveUsersDay{}); err != nil {
-		t.Fatal(err)
-	}
+	db := sqlitetest.OpenMemory(t, &sqlitex.User{}, &sqlitex.LookupEvent{}, &sqlitex.ActiveUsersDay{})
 	sqlitex.DB = db
 }
 

@@ -7,8 +7,10 @@ import { withServerEnv } from '@/test/serverEnv'
 
 // The selector module also imports the Clerk adapter; the SDK stays out of
 // these tests, which never select it.
+// jscpd:ignore-start (jest.mock is hoisted per file, and this node-environment file cannot merge with the jsdom noneAdapter.test.tsx)
 jest.mock('@clerk/nextjs/server', () => ({ clerkMiddleware: jest.fn() }))
 jest.mock('@clerk/nextjs', () => ({ ClerkProvider: jest.fn() }))
+// jscpd:ignore-end (only the two Clerk mocks are copied)
 
 // ADR-113: with no identity provider, `handle` is the route responder and
 // nothing else.
