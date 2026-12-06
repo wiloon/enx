@@ -75,6 +75,24 @@ function detail(
       { feature: 'translate_sentence', credits: 120 },
       { feature: 'idiom_notes', credits: 30 },
     ],
+    betaMemberships: [
+      {
+        programId: 'p1',
+        program: 'Spring beta',
+        startedAt: '2026-10-02T08:00:00Z',
+        endedAt: null,
+        endReason: null,
+        creditsGranted: 500,
+      },
+      {
+        programId: 'p0',
+        program: 'Winter beta',
+        startedAt: '2026-01-05T08:00:00Z',
+        endedAt: '2026-03-01T00:00:00Z',
+        endReason: 'program_ended',
+        creditsGranted: 300,
+      },
+    ],
   }
 }
 
@@ -146,6 +164,34 @@ it('shows lookups per UTC day and AI spend by feature over the last 30 days', as
   const first = within(spend).getAllByRole('row')[1]
   expect(first).toHaveTextContent('translate_sentence')
   expect(first).toHaveTextContent('120')
+})
+
+// ADR-102 Decision 7: every membership, ended ones included.
+it('lists active and ended beta memberships with their dates and credits', async () => {
+  renderPage()
+
+  const beta = await screen.findByRole('region', { name: 'Beta memberships' })
+  const rows = within(
+    within(beta).getByRole('table', { name: 'Beta memberships' })
+  ).getAllByRole('row')
+  expect(rows).toHaveLength(3)
+  expect(rows[1]).toHaveTextContent('Spring beta')
+  expect(rows[1]).toHaveTextContent('2026-10-02')
+  expect(rows[1]).toHaveTextContent('Active')
+  expect(rows[1]).toHaveTextContent('500')
+  expect(rows[2]).toHaveTextContent('Winter beta')
+  expect(rows[2]).toHaveTextContent('2026-01-05')
+  expect(rows[2]).toHaveTextContent('2026-03-01')
+  expect(rows[2]).toHaveTextContent('program_ended')
+  expect(rows[2]).toHaveTextContent('300')
+})
+
+it('says when the user has no beta memberships', async () => {
+  mockGetUser.mockResolvedValue(ok({ ...detail(), betaMemberships: [] }))
+  renderPage()
+
+  const beta = await screen.findByRole('region', { name: 'Beta memberships' })
+  expect(within(beta).getByText('No beta memberships.')).toBeInTheDocument()
 })
 
 it('says when there was no AI spend', async () => {

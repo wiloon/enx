@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Menu, X } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import { SITE } from '@/lib/site'
+import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage } from '@/lib/uiLanguage'
 import ChromeStoreCta from './ChromeStoreCta'
 import { SITE_NAV } from './siteNav'
@@ -66,7 +67,11 @@ export default function SiteMobileMenu() {
           {SITE_NAV.map((item) => (
             <li key={item.href}>
               <a
-                href={hrefInUiLanguage(item.href, language)}
+                href={hrefInUiLanguage(
+                  item.href,
+                  language,
+                  currentUiDefaultLanguage()
+                )}
                 onClick={close}
                 className={linkClass}
               >

@@ -17,6 +17,7 @@ describe('transactionLabel', () => {
     ['GRANT_TRIAL', '', 100, 'Free trial credits'],
     ['GRANT_REFERRAL_BONUS', '', 50, 'Invite bonus (trial credits)'],
     ['GRANT_REFERRAL_REWARD', '', 100, 'Referral reward'],
+    ['GRANT_BETA', '', 500, 'Beta join credits'],
     ['GRANT_ADMIN', '', 25, 'Credits added by support'],
     ['DEDUCT_ADMIN', '', -10, 'Credits removed by support'],
     ['CLAWBACK', '', -90, 'Credits removed after refund'],

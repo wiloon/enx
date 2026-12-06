@@ -10,6 +10,7 @@ import {
   E2E_USER_EMAIL,
   authStatePath,
   loginAvailable,
+  nextSignInStep,
   parseState,
   readStateText,
   writeStateAtomically,
@@ -132,21 +133,28 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     // The public landing page loads Clerk and does not redirect.
     await page.goto('/')
     let usable = await hasClerkUser(page)
+    let reloadedLatest = false
 
-    if (!usable) {
+    for (;;) {
       // A newer snapshot (another worker's fallback) may already be on disk.
       const latestText = readStateText(file)
       const latest = parseState(latestText)
-      if (latest && latestText !== loadedStateText) {
+      const step = nextSignInStep({
+        usable,
+        latestIsNewer: Boolean(latest) && latestText !== loadedStateText,
+        reloadedLatest,
+        fallbackSignIns,
+      })
+      if (step === 'ready') break
+      if (step === 'reload') {
+        reloadedLatest = true
         await resetState(context, page)
-        await applyState(context, page, latest)
+        await applyState(context, page, latest!)
         await page.reload()
         usable = await hasClerkUser(page)
+        continue
       }
-    }
-
-    if (!usable) {
-      if (fallbackSignIns >= 1) {
+      if (step === 'fail') {
         throw new Error(
           `Clerk session unusable and this worker (pid ${process.pid}) already used its fallback sign-in; state file: ${file}`
         )
@@ -162,6 +170,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         )
       }
       writeStateAtomically(file, await context.storageState())
+      break
     }
     await provide()
   },

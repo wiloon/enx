@@ -15,6 +15,7 @@ const me: MeData = {
   isAdmin: true,
   avatarUrl: '',
   createdAt: '2026-01-01T00:00:00Z',
+  betaPrograms: [],
 }
 
 const cohorts: AdminFunnelCohort[] = Array.from({ length: 12 }, (_, i) => ({

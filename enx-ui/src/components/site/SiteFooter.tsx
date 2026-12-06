@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { useLocale, useTranslations } from 'next-intl'
+import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
 import { hrefInUiLanguage } from '@/lib/uiLanguage'
 import LogoMark from './LogoMark'
@@ -9,7 +10,9 @@ export default function SiteFooter() {
   const language = useLocale()
   // Localised pages (the legal set) stay in the page's UI language; the rest
   // have one URL (ADR-096).
-  const href = (path: string) => hrefInUiLanguage(path, language)
+  const defaultLanguage = currentUiDefaultLanguage()
+  const href = (path: string) =>
+    hrefInUiLanguage(path, language, defaultLanguage)
   const year = new Date().getFullYear()
   return (
     <footer className="border-t border-border/60">
@@ -104,7 +107,8 @@ export default function SiteFooter() {
               <Link
                 href={hrefInUiLanguage(
                   '/terms',
-                  language === 'zh' ? 'en' : 'zh'
+                  language === 'zh' ? 'en' : 'zh',
+                  defaultLanguage
                 )}
                 className="hover:text-foreground"
               >

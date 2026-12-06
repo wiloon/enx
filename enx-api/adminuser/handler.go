@@ -79,7 +79,18 @@ func (h *Handler) Detail(c *gin.Context) {
 		}
 		return spend[i]["feature"].(string) < spend[j]["feature"].(string)
 	})
-	c.JSON(http.StatusOK, gin.H{"success": true, "user": user, "dailyLookups": days, "aiSpend": spend})
+	betas := make([]gin.H, len(d.BetaMemberships))
+	for i, m := range d.BetaMemberships {
+		var endedAt, endReason any
+		if m.EndedAt != nil {
+			endedAt, endReason = m.EndedAt.UTC().Format(time.RFC3339), m.EndReason
+		}
+		betas[i] = gin.H{
+			"programId": m.ProgramID, "program": m.Program, "startedAt": m.StartedAt.UTC().Format(time.RFC3339),
+			"endedAt": endedAt, "endReason": endReason, "creditsGranted": m.CreditsGranted,
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "user": user, "dailyLookups": days, "aiSpend": spend, "betaMemberships": betas})
 }
 
 // Transactions handles GET /api/admin/users/:id/transactions?limit=&before=&direction=.

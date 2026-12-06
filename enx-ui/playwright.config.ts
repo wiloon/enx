@@ -3,8 +3,13 @@ import { SITE } from './src/lib/site'
 import {
   AUTH_SETUP_PROJECT,
   SIGNED_IN_TAG,
+  initAuthRunId,
   loginAvailable,
 } from './e2e/auth-state'
+
+// Before Playwright forks workers, so auth-setup and every signed-in worker
+// share one snapshot path (ADR-109).
+initAuthRunId()
 
 // Test-owned API stub for /pricing's server fetch (issue #1082). Fixed port
 // so Next can take the origin as API_BASE_URL when both webServers start.

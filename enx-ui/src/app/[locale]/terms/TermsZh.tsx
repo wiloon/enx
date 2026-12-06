@@ -1,5 +1,11 @@
 import type { Metadata } from 'next'
-import { LegalPage, List, Section, Term } from '@/components/site/LegalPage'
+import {
+  LegalPage,
+  List,
+  Section,
+  Term,
+  legalHref,
+} from '@/components/site/LegalPage'
 import { LEGAL } from '@/lib/legal'
 import { SITE } from '@/lib/site'
 
@@ -35,7 +41,7 @@ export default function TermsZhPage() {
           它由<Term>一个人</Term>运营，{LEGAL.operatorRoleZh}，不是一家公司。
           客服也由这个人回复 —— 也就是说回复有多快就是多快，具体承诺见
           <a
-            href="/zh/refund"
+            href={legalHref('/refund', 'zh')}
             className="underline underline-offset-4 hover:text-foreground"
           >
             退款政策
@@ -96,7 +102,7 @@ export default function TermsZhPage() {
         <p>
           积分在服务之外没有现金价值，也不能在账号之间转让。 未消费的积分可按
           <a
-            href="/zh/refund"
+            href={legalHref('/refund', 'zh')}
             className="underline underline-offset-4 hover:text-foreground"
           >
             退款政策
@@ -109,7 +115,7 @@ export default function TermsZhPage() {
         <p>
           详见
           <a
-            href="/zh/refund"
+            href={legalHref('/refund', 'zh')}
             className="underline underline-offset-4 hover:text-foreground"
           >
             退款政策
@@ -125,7 +131,7 @@ export default function TermsZhPage() {
           <Term>经常有用，也时而出错</Term>。 一段 AI
           译文可以读起来流畅、笃定，同时仍然曲解了原文。词典来源与许可见
           <a
-            href="/zh/data-sources"
+            href={legalHref('/data-sources', 'zh')}
             className="underline underline-offset-4 hover:text-foreground"
           >
             数据来源

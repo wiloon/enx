@@ -17,6 +17,12 @@ import { execFileSync } from 'node:child_process'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
+  ReleaseCheckError,
+  checkNeedsVerify,
+  clockFromEnv,
+  formatIssues,
+} from './release-check.mjs'
+import {
   TAG_PREFIX,
   isChromeVersion,
   isNewerVersion,
@@ -41,6 +47,28 @@ if (!isChromeVersion(version)) {
     `"${version}" is not a Chrome extension version ` +
       '(1-4 dot-separated integers, no leading zeros, no suffix)'
   )
+}
+
+// ADR-110: any open needs-verify issue blocks the tag. FORCE=true is the
+// owner's decision to proceed after reading the list; it never overrides a
+// failed lookup.
+let openIssues
+try {
+  openIssues = checkNeedsVerify({ now: clockFromEnv() })
+} catch (error) {
+  if (!(error instanceof ReleaseCheckError)) throw error
+  fail(error.message)
+}
+if (openIssues.length > 0) {
+  console.log(formatIssues(openIssues))
+  if (process.env.FORCE !== 'true') {
+    fail(
+      'Release blocked by open needs-verify issues. After reviewing the list, ' +
+        'proceed with: FORCE=true task chrome:release -- ' +
+        version
+    )
+  }
+  console.log('FORCE=true: proceeding despite the open issues listed above.')
 }
 
 git(['fetch', '--quiet', '--tags', 'origin', 'main'])

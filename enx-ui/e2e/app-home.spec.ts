@@ -50,26 +50,20 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
         body: JSON.stringify(overview(vocabTotal)),
       })
     )
-    // A user with no words who finished setup stays on Home. Unanswered, the
-    // preferences read fails and Home sends the user to /welcome.
-    await page.route('**/api/me/preferences', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          onboardingCompleted: {
-            value: true,
-            effective: true,
-            editable: false,
-          },
-        }),
-      })
-    )
     await page.route('**/api/billing/me', (route) =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify(billing),
+      })
+    )
+    // Without this the stub answers 404, Home reads onboarding as not completed
+    // and redirects a zero-lookup user to /welcome.
+    await page.route('**/api/me/preferences', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ onboardingCompleted: { effective: true } }),
       })
     )
     await page.setViewportSize({ width: 375, height: 800 })
@@ -84,7 +78,7 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
     )
 
   async function expectWithinViewport(page: Page, locator: Locator) {
-    await expect(locator).toBeVisible({ timeout: 30_000 })
+    await expect(locator).toBeVisible()
     await locator.scrollIntoViewIfNeeded()
     const box = (await locator.boundingBox())!
     const { width, height } = page.viewportSize()!
@@ -97,9 +91,7 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
   test('fits the onboarding card on a phone', async ({ page }) => {
     await openHome(page, 0)
 
-    // The first load of /app compiles it under `next dev`, which can outlast
-    // the default 5 s expect timeout.
-    await expect(page.getByText('0 of 3')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText('0 of 3')).toBeVisible()
     await expectWithinViewport(
       page,
       page.getByRole('link', { name: 'Start with a sample article' })

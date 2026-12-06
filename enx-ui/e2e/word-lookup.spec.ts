@@ -34,6 +34,7 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     isAdmin: false,
     avatarUrl: '',
     createdAt: '2026-03-04T10:00:00Z',
+    betaPrograms: [],
   }
 
   const json = (body: unknown) => ({

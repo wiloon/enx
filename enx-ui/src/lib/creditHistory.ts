@@ -14,6 +14,7 @@ const TYPE_LABELS: Record<string, string> = {
   GRANT_TRIAL: 'Free trial credits',
   GRANT_REFERRAL_BONUS: 'Invite bonus (trial credits)',
   GRANT_REFERRAL_REWARD: 'Referral reward',
+  GRANT_BETA: 'Beta join credits',
   GRANT_ADMIN: 'Credits added by support',
   DEDUCT_ADMIN: 'Credits removed by support',
   CLAWBACK: 'Credits removed after refund',

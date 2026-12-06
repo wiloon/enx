@@ -3,7 +3,9 @@
 import type { MouseEvent, ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage } from '@/lib/uiLanguage'
+import { uiLanguageOfPathname } from '@/lib/uiLanguageBar'
 import type { UiLanguage } from '@/lib/uiLanguage'
 
 // The header logo. Off the landing page it is a plain link home. On it,
@@ -25,10 +27,11 @@ export default function HomeLink({
   const pathname = usePathname()
   // The landing page in the current UI language: "/" or "/zh". Read from the
   // URL, not next-intl: /welcome renders this link outside the intl provider.
+  const defaultLanguage = currentUiDefaultLanguage()
   const home = hrefInUiLanguage(
     '/',
-    language ??
-      (pathname === '/zh' || pathname.startsWith('/zh/') ? 'zh' : 'en')
+    language ?? uiLanguageOfPathname(pathname, defaultLanguage),
+    defaultLanguage
   )
 
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {

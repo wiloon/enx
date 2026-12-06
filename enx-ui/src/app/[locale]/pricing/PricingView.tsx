@@ -5,6 +5,7 @@ import SiteFooter from '@/components/site/SiteFooter'
 import PriceCard from '@/components/site/PriceCard'
 import PricingCta from '@/components/site/PricingCta'
 import { usePlanPresentation } from '@/components/site/usePlanPresentation'
+import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage } from '@/lib/uiLanguage'
 
 // Public pricing page (LAUNCH-CHECKLIST §7.3). Visitors decide before they
@@ -92,7 +93,11 @@ export default function PricingView({
           {t.rich('note', {
             refund: (chunks) => (
               <Link
-                href={hrefInUiLanguage('/refund', language)}
+                href={hrefInUiLanguage(
+                  '/refund',
+                  language,
+                  currentUiDefaultLanguage()
+                )}
                 className="underline hover:text-foreground"
               >
                 {chunks}
@@ -100,7 +105,11 @@ export default function PricingView({
             ),
             terms: (chunks) => (
               <Link
-                href={hrefInUiLanguage('/terms', language)}
+                href={hrefInUiLanguage(
+                  '/terms',
+                  language,
+                  currentUiDefaultLanguage()
+                )}
                 className="underline hover:text-foreground"
               >
                 {chunks}

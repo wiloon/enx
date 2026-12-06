@@ -29,7 +29,7 @@ new_repo() {
   trap 'rm -rf "$repo"' EXIT
   mkdir -p "$repo/.github/scripts" "$repo/.github/workflows"
   cp "$root/.github/scripts/ci-changed.sh" "$repo/.github/scripts/"
-  for workflow in ci-scripts enx-api-ci enx-ui-ci enx-chrome-ci copied-files; do
+  for workflow in ci-scripts enx-api-ci enx-ui-ci enx-chrome-ci copied-files duplicates; do
     write_filter "$workflow" 'docs/**'
   done
   git -C "$repo" init -q
@@ -83,6 +83,32 @@ elif [[ $out != *"No ci tasks selected"* ]]; then
 else
   pass
 fi
+
+# The real duplicates.yml filter must select ci:duplicates for a change under
+# each of the three sub-projects. The base commit holds the real workflow, so
+# only the new file is in each diff.
+name="the real duplicates.yml filter selects each sub-project tree"
+cp "$root/.github/workflows/duplicates.yml" "$repo/.github/workflows/duplicates.yml"
+git -C "$repo" add .
+git -C "$repo" -c user.name=Test -c user.email=test@example.com commit -qm "real duplicates workflow"
+before=$failures
+for tree in enx-api enx-ui enx-chrome; do
+  parent=$(git -C "$repo" rev-parse HEAD)
+  mkdir -p "$repo/$tree"
+  echo 'x' >"$repo/$tree/a.ts"
+  git -C "$repo" add .
+  git -C "$repo" -c user.name=Test -c user.email=test@example.com commit -qm "add $tree/a.ts"
+  set +e
+  out=$(cd "$repo" && CI_DRY_RUN=1 bash .github/scripts/ci-changed.sh "$parent" 2>&1)
+  status=$?
+  set -e
+  if [ "$status" -ne 0 ]; then
+    fail "$tree: exited $status: $out"
+  elif [[ $out != *"select ci:duplicates: $tree/a.ts (filter '$tree/**')"* ]]; then
+    fail "$tree: ci:duplicates not selected by its filter: $out"
+  fi
+done
+if [ "$failures" -eq "$before" ]; then pass; fi
 
 if [ "$failures" -ne 0 ]; then
   printf '%d test(s) failed\n' "$failures" >&2

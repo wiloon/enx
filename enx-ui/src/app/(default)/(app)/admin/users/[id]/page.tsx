@@ -12,7 +12,11 @@ import AdjustCreditsForm from '@/components/admin/AdjustCreditsForm'
 import CreditBalance from '@/components/admin/CreditBalance'
 import { utcDate } from '@/lib/adminUsers'
 import { apiService } from '@/services/api'
-import type { AdminUserDetail, CreditDirection } from '@/types'
+import type {
+  AdminBetaMembership,
+  AdminUserDetail,
+  CreditDirection,
+} from '@/types'
 import { unwrap } from '@/lib/apiResult'
 
 // One user's account, usage and credit ledger (ADR-049 Decision 11), with
@@ -153,6 +157,8 @@ function UserDetail({ detail }: { detail: AdminUserDetail }) {
 
       <Usage detail={detail} />
 
+      <BetaMemberships memberships={detail.betaMemberships} />
+
       <Card role="region" aria-labelledby="adjust-title">
         <CardHeader>
           <CardTitle id="adjust-title" className="text-base">
@@ -236,6 +242,77 @@ function Ledger({ userId }: { userId: string }) {
           load={load}
           admin
         />
+      </CardContent>
+    </Card>
+  )
+}
+
+// Every closed-beta membership of the user, ended ones included (ADR-102
+// Decision 7). The end fields are null while the membership is active.
+function BetaMemberships({
+  memberships,
+}: {
+  memberships: AdminBetaMembership[]
+}) {
+  return (
+    <Card role="region" aria-labelledby="beta-title">
+      <CardHeader>
+        <CardTitle id="beta-title" className="text-base">
+          Beta memberships
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {memberships.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No beta memberships.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table
+              aria-label="Beta memberships"
+              className="w-full text-left text-sm"
+            >
+              <thead>
+                <tr className="border-b text-muted-foreground">
+                  <th className="py-2 pr-3 font-medium">Program</th>
+                  <th className="py-2 pr-3 font-medium">Started</th>
+                  <th className="py-2 pr-3 font-medium">Ended</th>
+                  <th className="py-2 text-right font-medium">Credits</th>
+                </tr>
+              </thead>
+              <tbody>
+                {memberships.map((m) => (
+                  <tr
+                    key={`${m.programId}-${m.startedAt}`}
+                    className="border-b border-border/60"
+                  >
+                    <td className="py-2 pr-3">{m.program}</td>
+                    <td className="py-2 pr-3 tabular-nums">
+                      {utcDate(m.startedAt)}
+                    </td>
+                    <td className="py-2 pr-3">
+                      {m.endedAt ? (
+                        <>
+                          <span className="tabular-nums">
+                            {utcDate(m.endedAt)}
+                          </span>
+                          {m.endReason && (
+                            <span className="block font-mono text-xs text-muted-foreground">
+                              {m.endReason}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">Active</span>
+                      )}
+                    </td>
+                    <td className="py-2 text-right tabular-nums">
+                      {m.creditsGranted}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </CardContent>
     </Card>
   )

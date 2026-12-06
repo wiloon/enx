@@ -26,16 +26,23 @@ export const loginAvailable = Boolean(
 const RUN_ID_VAR = 'E2E_AUTH_RUN_ID'
 
 /**
- * Run-scoped snapshot path under the git-ignored `test-results/auth/`. The
- * first config load (the runner process) picks the run id; workers inherit it
- * through the process environment, so every process agrees on the file.
+ * Picks the run id if none is set. playwright.config.ts calls it at load, in
+ * the runner process before any worker forks, so workers inherit the id
+ * through the environment and every process agrees on the snapshot file.
+ */
+export function initAuthRunId(): void {
+  if (!process.env[RUN_ID_VAR]) {
+    process.env[RUN_ID_VAR] = `${process.pid}-${Date.now()}`
+  }
+}
+
+/**
+ * Run-scoped snapshot path under the git-ignored `test-results/auth/`.
  * `E2E_AUTH_STATE_FILE` points a run at a disposable path instead.
  */
 export function authStatePath(): string {
   if (process.env.E2E_AUTH_STATE_FILE) return process.env.E2E_AUTH_STATE_FILE
-  if (!process.env[RUN_ID_VAR]) {
-    process.env[RUN_ID_VAR] = `${process.pid}-${Date.now()}`
-  }
+  initAuthRunId()
   return path.join(
     __dirname,
     '..',
@@ -78,6 +85,24 @@ export function parseState(text: string | null): StorageStateSnapshot | null {
   } catch {
     return null
   }
+}
+
+export type SignInStep = 'ready' | 'reload' | 'fallback' | 'fail'
+
+/**
+ * ADR-109 recovery order for a test's session: use it when usable; else load
+ * a newer snapshot from disk (once); else sign in again, at most once per
+ * worker; else fail.
+ */
+export function nextSignInStep(s: {
+  usable: boolean
+  latestIsNewer: boolean
+  reloadedLatest: boolean
+  fallbackSignIns: number
+}): SignInStep {
+  if (s.usable) return 'ready'
+  if (s.latestIsNewer && !s.reloadedLatest) return 'reload'
+  return s.fallbackSignIns >= 1 ? 'fail' : 'fallback'
 }
 
 /** Writes via a unique temporary file beside the target, then renames it. */

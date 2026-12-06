@@ -1,0 +1,374 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import AdminBetaPage from '../page'
+import { apiService } from '@/services/api'
+import type { BetaLink, BetaMember, BetaProgram } from '@/types'
+
+jest.mock('@/services/api', () => ({
+  apiService: {
+    adminListBetaPrograms: jest.fn(),
+    adminCreateBetaProgram: jest.fn(),
+    adminEndBetaProgram: jest.fn(),
+    adminListBetaLinks: jest.fn(),
+    adminCreateBetaLink: jest.fn(),
+    adminRevokeBetaLink: jest.fn(),
+    adminListBetaMembers: jest.fn(),
+    adminRemoveBetaMember: jest.fn(),
+  },
+}))
+
+const api = apiService as unknown as Record<string, jest.Mock>
+
+// The few interactions the page needs; `type` replaces the field's value.
+const userEvent = {
+  click: async (el: HTMLElement) => {
+    await act(async () => {
+      fireEvent.click(el)
+    })
+  },
+  clear: async (el: HTMLElement) => {
+    fireEvent.change(el, { target: { value: '' } })
+  },
+  type: async (el: HTMLElement, text: string) => {
+    fireEvent.change(el, { target: { value: text } })
+  },
+}
+
+const program: BetaProgram = {
+  id: 7,
+  name: 'Spring beta',
+  created_at: Date.UTC(2026, 10, 1),
+  ended_at: null,
+}
+
+const link: BetaLink = {
+  id: 11,
+  program_id: 7,
+  token: 'tok-abc',
+  state: 'claimable',
+  max_claims: 20,
+  claim_count: 3,
+  allowed_email: '',
+  expires_at: null,
+  revoked_at: null,
+  created_at: Date.UTC(2026, 10, 2),
+}
+
+const member: BetaMember = {
+  id: 21,
+  program_id: 7,
+  user_id: 'u1',
+  email: 'ann@example.com',
+  credits_granted: 5000,
+  started_at: Date.UTC(2026, 10, 3),
+  ended_at: null,
+  end_reason: '',
+}
+
+function ok<T>(data: T) {
+  return { success: true, data: { success: true, ...data } }
+}
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={client}>
+      <AdminBetaPage />
+    </QueryClientProvider>
+  )
+}
+
+let programs: BetaProgram[]
+let links: BetaLink[]
+let members: BetaMember[]
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  programs = [program]
+  links = [link]
+  members = [member]
+  api.adminListBetaPrograms.mockImplementation(async () =>
+    ok({ programs: [...programs] })
+  )
+  api.adminListBetaLinks.mockImplementation(async () =>
+    ok({ links: [...links] })
+  )
+  api.adminListBetaMembers.mockImplementation(async () =>
+    ok({ members: [...members] })
+  )
+})
+
+it('lists the program, its links and its members', async () => {
+  renderPage()
+
+  expect(await screen.findByText('Spring beta')).toBeInTheDocument()
+  expect(await screen.findByText('3 / 20 claimed')).toBeInTheDocument()
+  expect(screen.getByText('claimable')).toBeInTheDocument()
+  expect(await screen.findByText('ann@example.com')).toBeInTheDocument()
+  expect(screen.getByText(/5,000 credits/)).toBeInTheDocument()
+})
+
+it('creates a program and refreshes the list', async () => {
+  api.adminCreateBetaProgram.mockImplementation(async (name: string) => {
+    programs.push({ ...program, id: 8, name })
+    return ok({ program: programs[1] })
+  })
+  renderPage()
+  await screen.findByText('Spring beta')
+
+  await userEvent.type(screen.getByLabelText('Program name'), 'Summer beta')
+  await userEvent.click(screen.getByRole('button', { name: 'Create program' }))
+
+  expect(api.adminCreateBetaProgram).toHaveBeenCalledWith('Summer beta')
+  expect(await screen.findByText('Summer beta')).toBeInTheDocument()
+})
+
+describe('create link', () => {
+  async function open() {
+    renderPage()
+    const card = (await screen.findByText('Spring beta')).closest(
+      '[data-program]'
+    ) as HTMLElement
+    await screen.findByText('3 / 20 claimed')
+    return within(card)
+  }
+
+  it('sends only max_claims when the optional fields are empty', async () => {
+    api.adminCreateBetaLink.mockResolvedValue(ok({ link }))
+    const card = await open()
+
+    await userEvent.clear(card.getByLabelText('Claim limit'))
+    await userEvent.type(card.getByLabelText('Claim limit'), '5')
+    await userEvent.click(card.getByRole('button', { name: 'Create link' }))
+
+    await waitFor(() =>
+      expect(api.adminCreateBetaLink).toHaveBeenCalledWith(7, {
+        max_claims: 5,
+      })
+    )
+  })
+
+  it('sends the allowed email and the expiry in milliseconds', async () => {
+    api.adminCreateBetaLink.mockResolvedValue(ok({ link }))
+    const card = await open()
+
+    await userEvent.type(
+      card.getByLabelText('Allowed email (optional)'),
+      'bob@example.com'
+    )
+    await userEvent.type(
+      card.getByLabelText('Expires at (optional)'),
+      '2027-01-02T03:04'
+    )
+    await userEvent.click(card.getByRole('button', { name: 'Create link' }))
+
+    await waitFor(() =>
+      expect(api.adminCreateBetaLink).toHaveBeenCalledWith(7, {
+        max_claims: 1,
+        allowed_email: 'bob@example.com',
+        expires_at: new Date('2027-01-02T03:04').getTime(),
+      })
+    )
+  })
+
+  it.each(['0', '1001'])('rejects a claim limit of %s', async (value) => {
+    const card = await open()
+
+    await userEvent.clear(card.getByLabelText('Claim limit'))
+    await userEvent.type(card.getByLabelText('Claim limit'), value)
+    await userEvent.click(card.getByRole('button', { name: 'Create link' }))
+
+    expect(api.adminCreateBetaLink).not.toHaveBeenCalled()
+    expect(card.getByRole('alert')).toHaveTextContent('between 1 and 1000')
+  })
+
+  it('accepts the bounds 1 and 1000', async () => {
+    api.adminCreateBetaLink.mockResolvedValue(ok({ link }))
+    const card = await open()
+
+    await userEvent.clear(card.getByLabelText('Claim limit'))
+    await userEvent.type(card.getByLabelText('Claim limit'), '1000')
+    await userEvent.click(card.getByRole('button', { name: 'Create link' }))
+
+    await waitFor(() =>
+      expect(api.adminCreateBetaLink).toHaveBeenCalledWith(7, {
+        max_claims: 1000,
+      })
+    )
+  })
+
+  it('refreshes the links after creating', async () => {
+    api.adminCreateBetaLink.mockImplementation(async () => {
+      links.push({
+        ...link,
+        id: 12,
+        token: 'tok-new',
+        max_claims: 1,
+        claim_count: 0,
+      })
+      return ok({ link: links[1] })
+    })
+    const card = await open()
+
+    await userEvent.click(card.getByRole('button', { name: 'Create link' }))
+
+    expect(await card.findByText('0 / 1 claimed')).toBeInTheDocument()
+  })
+})
+
+it('copies the full invite link from the current origin', async () => {
+  const writeText = jest.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText },
+    configurable: true,
+  })
+  renderPage()
+  await screen.findByText('3 / 20 claimed')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Copy link' }))
+
+  expect(await screen.findByText('Copied')).toBeInTheDocument()
+  expect(writeText).toHaveBeenCalledWith(
+    `${window.location.origin}/join/tok-abc`
+  )
+})
+
+it('shows the invite URL, and an error when the copy fails', async () => {
+  const writeText = jest.fn().mockRejectedValue(new Error('denied'))
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText },
+    configurable: true,
+  })
+  renderPage()
+  expect(
+    await screen.findByText(`${window.location.origin}/join/tok-abc`)
+  ).toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Copy link' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not copy')
+  expect(screen.queryByText('Copied')).not.toBeInTheDocument()
+})
+
+it('shows the allowed email and the expiry of a link', async () => {
+  links[0] = {
+    ...link,
+    allowed_email: 'bob@example.com',
+    expires_at: Date.UTC(2027, 0, 2),
+  }
+  renderPage()
+
+  expect(await screen.findByText('Only bob@example.com')).toBeInTheDocument()
+  expect(screen.getByText(/^Expires \d/)).toBeInTheDocument()
+})
+
+it('revokes a link and refreshes its state', async () => {
+  api.adminRevokeBetaLink.mockImplementation(async () => {
+    links[0] = { ...link, state: 'revoked', revoked_at: 1 }
+    return ok({ link: links[0] })
+  })
+  renderPage()
+  await screen.findByText('3 / 20 claimed')
+
+  await userEvent.click(screen.getByRole('button', { name: 'Revoke' }))
+
+  expect(api.adminRevokeBetaLink).toHaveBeenCalledWith(11)
+  expect(await screen.findByText('revoked')).toBeInTheDocument()
+})
+
+describe('ending a program', () => {
+  it('cancel leaves the program and the API untouched', async () => {
+    renderPage()
+    await screen.findByText('Spring beta')
+
+    await userEvent.click(screen.getByRole('button', { name: 'End program' }))
+    const dialog = screen.getByRole('alertdialog', {
+      name: 'End Spring beta',
+    })
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    )
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(api.adminEndBetaProgram).not.toHaveBeenCalled()
+  })
+
+  it('confirm ends the program and refreshes the list', async () => {
+    api.adminEndBetaProgram.mockImplementation(async () => {
+      programs[0] = { ...program, ended_at: Date.UTC(2026, 10, 9) }
+      links[0] = { ...link, state: 'revoked', revoked_at: 1 }
+      members[0] = { ...member, ended_at: 1, end_reason: 'removed' }
+      return ok({ program: programs[0] })
+    })
+    renderPage()
+    await screen.findByText('Spring beta')
+
+    await userEvent.click(screen.getByRole('button', { name: 'End program' }))
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Confirm end',
+      })
+    )
+
+    expect(api.adminEndBetaProgram).toHaveBeenCalledWith(7)
+    expect(await screen.findByText('revoked')).toBeInTheDocument()
+    expect(await screen.findByText(/removed/)).toBeInTheDocument()
+    expect(screen.getAllByText(/Ended /).length).toBeGreaterThan(0)
+    expect(
+      screen.queryByRole('button', { name: 'End program' })
+    ).not.toBeInTheDocument()
+  })
+})
+
+describe('removing a member', () => {
+  it('cancel leaves the member and the API untouched', async () => {
+    renderPage()
+    await screen.findByText('ann@example.com')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    const dialog = screen.getByRole('alertdialog', {
+      name: 'Remove ann@example.com',
+    })
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    )
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(api.adminRemoveBetaMember).not.toHaveBeenCalled()
+  })
+
+  it('confirm removes the member and refreshes the list', async () => {
+    api.adminRemoveBetaMember.mockImplementation(async () => {
+      members[0] = {
+        ...member,
+        ended_at: Date.UTC(2026, 10, 9),
+        end_reason: 'removed',
+      }
+      return { success: true, data: { success: true } }
+    })
+    renderPage()
+    await screen.findByText('ann@example.com')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: 'Confirm remove',
+      })
+    )
+
+    expect(api.adminRemoveBetaMember).toHaveBeenCalledWith(21)
+    expect(await screen.findByText(/removed/)).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Remove' })
+    ).not.toBeInTheDocument()
+  })
+})

@@ -29,6 +29,7 @@ const me: MeData = {
   isAdmin: false,
   avatarUrl: AVATAR,
   createdAt: '2026-03-04T10:00:00Z',
+  betaPrograms: [],
 }
 
 const billing: BillingMeData = {
@@ -85,6 +86,24 @@ it('shows the profile: avatar, name, email and join date', async () => {
   expect(profile.getByText('Alice Smith')).toBeInTheDocument()
   expect(profile.getByText('Joined March 4, 2026')).toBeInTheDocument()
   expect(card('Profile').querySelector('img')).toHaveAttribute('src', AVATAR)
+})
+
+it('shows the Beta Tester badge while the user is in an active beta program', async () => {
+  api.getMe.mockResolvedValue({
+    success: true,
+    data: { ...me, betaPrograms: ['Spring beta'] },
+  })
+  renderPage()
+
+  expect(await screen.findByText('Beta Tester')).toBeInTheDocument()
+  expect(within(card('Profile')).getByText('Beta Tester')).toBeInTheDocument()
+})
+
+it('shows no Beta Tester badge without an active beta program', async () => {
+  renderPage()
+
+  await screen.findByText('alice@example.com')
+  expect(screen.queryByText('Beta Tester')).not.toBeInTheDocument()
 })
 
 it('shows the enx user ID for support and copies it', async () => {

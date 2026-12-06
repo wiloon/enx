@@ -21,6 +21,7 @@ const me: MeData = {
   isAdmin: true,
   avatarUrl: '',
   createdAt: '2026-01-01T00:00:00Z',
+  betaPrograms: [],
 }
 
 function summary(over: Partial<AdminUserSummary>): AdminUserSummary {
@@ -75,6 +76,7 @@ const detail: AdminUserDetail = {
     count: i === 29 ? 8 : i === 27 ? 4 : 0,
   })),
   aiSpend: [{ feature: 'translate_sentence', credits: 120 }],
+  betaMemberships: [],
 }
 
 const ledger: AdminLedgerEntry[] = [
