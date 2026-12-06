@@ -26,15 +26,7 @@ func Open(t testing.TB) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open test database: %v", err)
 	}
-	t.Cleanup(func() {
-		sqlDB, err := db.DB()
-		if err == nil {
-			err = sqlDB.Close()
-		}
-		if err != nil {
-			t.Errorf("close test database: %v", err)
-		}
-	})
+	closeOnCleanup(t, db)
 	return db
 }
 
@@ -48,17 +40,23 @@ func OpenMemory(t testing.TB, models ...any) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open in-memory database: %v", err)
 	}
+	closeOnCleanup(t, db)
+	if err := db.AutoMigrate(models...); err != nil {
+		t.Fatalf("migrate in-memory database: %v", err)
+	}
+	return db
+}
+
+// closeOnCleanup closes db's connection when the test ends.
+func closeOnCleanup(t testing.TB, db *gorm.DB) {
+	t.Helper()
 	t.Cleanup(func() {
 		sqlDB, err := db.DB()
 		if err == nil {
 			err = sqlDB.Close()
 		}
 		if err != nil {
-			t.Errorf("close in-memory database: %v", err)
+			t.Errorf("close test database: %v", err)
 		}
 	})
-	if err := db.AutoMigrate(models...); err != nil {
-		t.Fatalf("migrate in-memory database: %v", err)
-	}
-	return db
 }

@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { setServerLocale } from '@/test-utils/serverIntl'
 import WelcomePage from '../welcome/page'
 
 jest.mock('@/components/welcome/WelcomeGuide', () => ({
@@ -42,29 +43,9 @@ jest.mock('@/components/site/UiLanguageBar', () => ({
   ),
 }))
 
-let renderedLocale = 'en'
-jest.mock('next-intl/server', () => {
-  /* eslint-disable @typescript-eslint/no-require-imports */
-  const messages = {
-    en: require('../../../../messages/en.json'),
-    zh: require('../../../../messages/zh.json'),
-  }
-  /* eslint-enable @typescript-eslint/no-require-imports */
-  return {
-    getLocale: async () => renderedLocale,
-    getTranslations: async ({
-      locale,
-      namespace,
-    }: {
-      locale?: 'en' | 'zh'
-      namespace: 'UiLanguageBar'
-    }) => {
-      const lang = (locale ?? renderedLocale) as 'en' | 'zh'
-      return (key: string) =>
-        (messages[lang][namespace] as Record<string, string>)[key]
-    },
-  }
-})
+jest.mock('next-intl/server', () =>
+  jest.requireActual('@/test-utils/serverIntl')
+)
 
 const mockLoadTrialTerms = jest.fn()
 jest.mock('@/lib/trialTerms', () => ({
@@ -98,7 +79,7 @@ describe('/welcome page', () => {
   it.each(['en', 'zh'])(
     'mounts the language bar with the rendered %s locale and both offers',
     async (locale) => {
-      renderedLocale = locale
+      setServerLocale(locale)
       render(await WelcomePage({ searchParams: Promise.resolve({}) }))
 
       const bar = screen.getByTestId('ui-language-bar')
