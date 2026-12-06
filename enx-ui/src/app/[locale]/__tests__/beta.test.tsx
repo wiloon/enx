@@ -33,6 +33,7 @@ const COPY = {
     title: 'Catglish Beta',
     credits: /A month's worth of Pro credits/,
     noExpiry: /They never expire/,
+    badge: /A Beta Tester badge shows on your account/,
     same: /Everyone who joins gets the same, whether or not they already subscribe/,
     reward: [
       /active beta members/,
@@ -41,7 +42,11 @@ const COPY = {
       /Bonus credits never expire/,
       /change or end the program at any time. You keep any credits already awarded/,
     ],
-    channels: [/extension's toolbar popup/, /account menu/, /Email/],
+    channels: [
+      /“Send feedback” in the extension's toolbar popup/,
+      /“Send feedback” in the website's account menu/,
+      /Email/,
+    ],
   },
   zh: {
     headings: [
@@ -54,7 +59,8 @@ const COPY = {
     title: 'Catglish 内测',
     credits: /相当于一个月的 Pro 积分/,
     noExpiry: /永不过期/,
-    same: /所有加入的人获得的相同，无论是否已经订阅/,
+    badge: /你的账户会显示 Beta Tester 徽章/,
+    same: /所有加入的人获得的内容都一样，无论是否已经订阅/,
     reward: [
       /活跃内测成员/,
       /每月一次/,
@@ -62,7 +68,11 @@ const COPY = {
       /额外积分永不过期/,
       /随时调整或终止该计划。已发放的积分你仍然保留/,
     ],
-    channels: [/工具栏弹窗/, /账户菜单/, /发送邮件/],
+    channels: [
+      /工具栏弹窗中的“Send feedback”/,
+      /账户菜单中的“Send feedback”/,
+      /发送邮件/,
+    ],
   },
 } as const
 
@@ -90,6 +100,7 @@ describe.each(['en', 'zh'] as const)('the beta page (%s)', (locale) => {
 
     expect(main).toHaveTextContent(copy.credits)
     expect(main).toHaveTextContent(copy.noExpiry)
+    expect(main).toHaveTextContent(copy.badge)
     expect(main).toHaveTextContent(copy.same)
     for (const rule of copy.reward) expect(main).toHaveTextContent(rule)
   })
