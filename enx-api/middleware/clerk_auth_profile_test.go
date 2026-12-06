@@ -12,29 +12,19 @@ import (
 
 	"enx-api/account"
 	"enx-api/account/adapters"
+	"enx-api/platform/sqlitetest"
 	"enx-api/utils/logger"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
-	"github.com/glebarez/sqlite"
 	"github.com/golang-jwt/jwt/v5"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
-	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
 )
 
 func newUsersDB(t *testing.T) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
-		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.AutoMigrate(&sqlitex.User{}); err != nil {
-		t.Fatal(err)
-	}
+	db := sqlitetest.OpenMemory(t, &sqlitex.User{})
 	prev := sqlitex.DB
 	sqlitex.DB = db
 	t.Cleanup(func() { sqlitex.DB = prev })
@@ -51,11 +41,7 @@ func TestClerkAuth_ProvisioningFailureAnswers500(t *testing.T) {
 	env, cfg := testClerkEnv(t)
 	token := env.SignSessionToken(t, jwt.MapClaims{"sub": "user_boom", "email": "boom@example.com"})
 	obs := &recordedAuth{}
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	c.Request.Header.Set("Authorization", "Bearer "+token)
+	c, w := bearerContext(token)
 	failing := func(context.Context, string, account.AuthProfile) (account.User, error) {
 		return account.User{}, errors.New("db down")
 	}
@@ -75,11 +61,7 @@ func TestClerkAuth_PutsTheLocalIDAndSubjectOnTheRequest(t *testing.T) {
 	newUsersDB(t)
 	env, cfg := testClerkEnv(t)
 	token := env.SignSessionToken(t, jwt.MapClaims{"sub": "user_ctx", "email": "ctx@example.com"})
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	c.Request.Header.Set("Authorization", "Bearer "+token)
+	c, _ := bearerContext(token)
 
 	ClerkAuth(cfg, testSignIn(), nil)(c)
 
@@ -89,6 +71,35 @@ func TestClerkAuth_PutsTheLocalIDAndSubjectOnTheRequest(t *testing.T) {
 	}
 	if c.GetString("user_id") != u.Id || c.GetString("auth_subject") != "user_ctx" || c.IsAborted() {
 		t.Fatalf("user_id=%q auth_subject=%q aborted=%v, want %q and user_ctx", c.GetString("user_id"), c.GetString("auth_subject"), c.IsAborted(), u.Id)
+	}
+}
+
+// bearerContext is a GET /api/me test context carrying the bearer token.
+func bearerContext(token string) (*gin.Context, *httptest.ResponseRecorder) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	c.Request.Header.Set("Authorization", "Bearer "+token)
+	return c, w
+}
+
+// expectRefused asserts a 403 with the code and message, an aborted request
+// and code as the one recorded outcome.
+func expectRefused(t *testing.T, w *httptest.ResponseRecorder, c *gin.Context, obs *recordedAuth, code, message string) {
+	t.Helper()
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusForbidden || body["success"] != false || body["code"] != code || body["message"] != message {
+		t.Fatalf("status %d body %+v, want 403 %s", w.Code, body, code)
+	}
+	if !c.IsAborted() {
+		t.Fatal("request was not aborted")
+	}
+	if len(obs.outcomes) != 1 || obs.outcomes[0] != code {
+		t.Fatalf("outcomes %v, want [%s]", obs.outcomes, code)
 	}
 }
 
@@ -112,29 +123,12 @@ func TestClerkAuth_NewUserWithoutEmailIsRefused(t *testing.T) {
 	token := env.SignSessionToken(t, jwt.MapClaims{"sub": "user_noemail", "name": "No Email"})
 
 	obs := &recordedAuth{}
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	c.Request.Header.Set("Authorization", "Bearer "+token)
+	c, w := bearerContext(token)
 	ClerkAuth(cfg, testSignIn(), obs)(c)
 
-	var body map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if w.Code != http.StatusForbidden || body["success"] != false || body["code"] != "email_required" ||
-		body["message"] != "Your account has no email address. Please contact support." {
-		t.Fatalf("status %d body %+v, want 403 email_required", w.Code, body)
-	}
-	if !c.IsAborted() {
-		t.Fatal("request was not aborted")
-	}
+	expectRefused(t, w, c, obs, "email_required", "Your account has no email address. Please contact support.")
 	if n := countUsers(t); n != 0 {
 		t.Fatalf("%d users created, want none", n)
-	}
-	if len(obs.outcomes) != 1 || obs.outcomes[0] != "email_required" {
-		t.Fatalf("outcomes %v, want [email_required]", obs.outcomes)
 	}
 	errs := logs.FilterLevelExact(zap.ErrorLevel).All()
 	if len(errs) != 1 || !strings.Contains(errs[0].Message, "user_noemail") {
@@ -172,27 +166,10 @@ func TestClerkAuth_DisabledUserIsRefusedWithAccountDisabled(t *testing.T) {
 	token := env.SignSessionToken(t, jwt.MapClaims{"sub": "user_off", "email": "off@example.com"})
 
 	obs := &recordedAuth{}
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	c.Request.Header.Set("Authorization", "Bearer "+token)
+	c, w := bearerContext(token)
 	ClerkAuth(cfg, testSignIn(), obs)(c)
 
-	var body map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
-	}
-	if w.Code != http.StatusForbidden || body["success"] != false || body["code"] != "account_disabled" ||
-		body["message"] != "This account has been disabled." {
-		t.Fatalf("status %d body %+v, want 403 account_disabled", w.Code, body)
-	}
-	if !c.IsAborted() {
-		t.Fatal("request was not aborted")
-	}
-	if len(obs.outcomes) != 1 || obs.outcomes[0] != "account_disabled" {
-		t.Fatalf("outcomes %v, want [account_disabled]", obs.outcomes)
-	}
+	expectRefused(t, w, c, obs, "account_disabled", "This account has been disabled.")
 }
 
 // The image_url claim (ADR-015 2026-10-20 note §1) lands in users.avatar_url.

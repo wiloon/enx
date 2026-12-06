@@ -4,11 +4,10 @@ import (
 	"testing"
 	"time"
 
+	"enx-api/platform/sqlitetest"
 	"enx-api/utils/sqlitex"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
 )
 
 // newTestDB spins up a fresh in-memory sqlite DB migrated for this package's
@@ -16,15 +15,7 @@ import (
 // ecp_lookup_test.go.
 func newTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
-		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.AutoMigrate(&Word{}, &UserDict{}, &sqlitex.ReviewState{}, &sqlitex.ReviewLog{}); err != nil {
-		t.Fatal(err)
-	}
+	db := sqlitetest.OpenMemory(t, &Word{}, &UserDict{}, &sqlitex.ReviewState{}, &sqlitex.ReviewLog{})
 	sqlitex.DB = db
 	return db
 }

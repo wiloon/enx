@@ -3,7 +3,6 @@
 package middleware
 
 import (
-	"enx-api/platform/clerktest"
 	"enx-api/utils/logger"
 	"enx-api/utils/sqlitex"
 	"net/http"
@@ -26,17 +25,23 @@ func initClerkIntegrationDB(t *testing.T) {
 	}
 }
 
-func clerkTestConfig(env *clerktest.Env) ClerkConfig {
-	return ClerkConfig{
-		Issuer:            env.Issuer,
-		AuthorizedParties: env.AuthorizedParties,
-		JWKSURL:           env.JWKSURL,
-	}
+// serveClerkMe sends GET /api/me with the bearer token through ClerkAuth to
+// handler.
+func serveClerkMe(cfg ClerkConfig, token string, handler gin.HandlerFunc) *httptest.ResponseRecorder {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.Use(ClerkAuth(cfg, testSignIn(), nil))
+	r.GET("/api/me", handler)
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	return w
 }
 
 func TestClerkAuth_ValidTokenProvisionsUser(t *testing.T) {
 	initClerkIntegrationDB(t)
-	env := clerktest.NewEnv(t)
+	env, cfg := testClerkEnv(t)
 
 	sub := "user_integrationclerk001"
 	t.Cleanup(func() {
@@ -50,10 +55,7 @@ func TestClerkAuth_ValidTokenProvisionsUser(t *testing.T) {
 		"name":  "Clerk MW",
 	})
 
-	gin.SetMode(gin.TestMode)
-	r := gin.New()
-	r.Use(ClerkAuth(clerkTestConfig(env), testSignIn(), nil))
-	r.GET("/api/me", func(c *gin.Context) {
+	w := serveClerkMe(cfg, token, func(c *gin.Context) {
 		if got, _ := c.Get("auth_subject"); got != sub {
 			t.Fatalf("auth_subject = %v, want %s", got, sub)
 		}
@@ -62,11 +64,6 @@ func TestClerkAuth_ValidTokenProvisionsUser(t *testing.T) {
 		}
 		c.Status(http.StatusOK)
 	})
-
-	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200, body: %s", w.Code, w.Body.String())
@@ -79,7 +76,7 @@ func TestClerkAuth_ValidTokenProvisionsUser(t *testing.T) {
 // clerkClockLeeway (60s) covers that.
 func TestClerkAuth_ExpiredWithinLeewayAccepted(t *testing.T) {
 	initClerkIntegrationDB(t)
-	env := clerktest.NewEnv(t)
+	env, cfg := testClerkEnv(t)
 
 	sub := "user_integrationclerk_leeway"
 	t.Cleanup(func() {
@@ -95,15 +92,7 @@ func TestClerkAuth_ExpiredWithinLeewayAccepted(t *testing.T) {
 		"exp":   now.Add(-30 * time.Second).Unix(),
 	})
 
-	gin.SetMode(gin.TestMode)
-	r := gin.New()
-	r.Use(ClerkAuth(clerkTestConfig(env), testSignIn(), nil))
-	r.GET("/api/me", func(c *gin.Context) { c.Status(http.StatusOK) })
-
-	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	w := serveClerkMe(cfg, token, func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (token 30s past exp is within leeway), body: %s", w.Code, w.Body.String())
