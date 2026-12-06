@@ -73,21 +73,28 @@ func (i *es384Issuer) config() ClerkConfig {
 	}
 }
 
-// protectedStatus sends token through the middleware in front of a protected
-// route and returns the status the client sees.
-func protectedStatus(t *testing.T, cfg ClerkConfig, token string) (int, *httptest.ResponseRecorder) {
-	t.Helper()
+// serveClerkMe sends GET /api/me with the bearer token through ClerkAuth to
+// handler.
+func serveClerkMe(cfg ClerkConfig, token string, handler gin.HandlerFunc) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	r.Use(ClerkAuth(cfg, testSignIn(), nil))
-	r.GET("/api/me", func(c *gin.Context) {
-		sub, _ := c.Get("auth_subject")
-		c.JSON(http.StatusOK, gin.H{"sub": sub})
-	})
+	r.GET("/api/me", handler)
 	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
+	return w
+}
+
+// protectedStatus sends token through the middleware in front of a protected
+// route and returns the status the client sees.
+func protectedStatus(t *testing.T, cfg ClerkConfig, token string) (int, *httptest.ResponseRecorder) {
+	t.Helper()
+	w := serveClerkMe(cfg, token, func(c *gin.Context) {
+		sub, _ := c.Get("auth_subject")
+		c.JSON(http.StatusOK, gin.H{"sub": sub})
+	})
 	return w.Code, w
 }
 

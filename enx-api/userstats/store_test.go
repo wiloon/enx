@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/platform/sqlitetest"
 	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 func newUserStatsDB(t *testing.T) {
 	t.Helper()
-	db := sqlitetest.OpenMemory(t, &sqlitex.User{}, &sqlitex.LookupEvent{}, &sqlitex.ActiveUsersDay{})
+	db := sqlitextest.OpenMemory(t, &sqlitex.User{}, &sqlitex.LookupEvent{}, &sqlitex.ActiveUsersDay{})
 	sqlitex.DB = db
 }
 

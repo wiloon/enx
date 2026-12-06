@@ -6,7 +6,6 @@ import (
 	"enx-api/utils/logger"
 	"enx-api/utils/sqlitex"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -23,20 +22,6 @@ func initClerkIntegrationDB(t *testing.T) {
 	if sqlitex.DB == nil {
 		t.Fatal("sqlitex.DB is nil after Init")
 	}
-}
-
-// serveClerkMe sends GET /api/me with the bearer token through ClerkAuth to
-// handler.
-func serveClerkMe(cfg ClerkConfig, token string, handler gin.HandlerFunc) *httptest.ResponseRecorder {
-	gin.SetMode(gin.TestMode)
-	r := gin.New()
-	r.Use(ClerkAuth(cfg, testSignIn(), nil))
-	r.GET("/api/me", handler)
-	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-	return w
 }
 
 func TestClerkAuth_ValidTokenProvisionsUser(t *testing.T) {

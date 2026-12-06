@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/platform/sqlitetest"
 	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
 )
@@ -15,7 +15,7 @@ import (
 // ecp_lookup_test.go.
 func newTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db := sqlitetest.OpenMemory(t, &Word{}, &UserDict{}, &sqlitex.ReviewState{}, &sqlitex.ReviewLog{})
+	db := sqlitextest.OpenMemory(t, &Word{}, &UserDict{}, &sqlitex.ReviewState{}, &sqlitex.ReviewLog{})
 	sqlitex.DB = db
 	return db
 }

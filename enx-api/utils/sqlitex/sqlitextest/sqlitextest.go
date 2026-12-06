@@ -7,7 +7,9 @@ import (
 
 	"enx-api/utils/sqlitex"
 
+	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
 )
 
 // Open opens a migrated database in a new t.TempDir() and returns its handle.
@@ -33,5 +35,30 @@ func Open(t testing.TB) *gorm.DB {
 			t.Errorf("close test database: %v", err)
 		}
 	})
+	return db
+}
+
+// OpenMemory opens a silent in-memory database migrated only for models and
+// closes it when the test ends. It leaves sqlitex.DB untouched.
+func OpenMemory(t testing.TB, models ...any) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
+		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("open in-memory database: %v", err)
+	}
+	t.Cleanup(func() {
+		sqlDB, err := db.DB()
+		if err == nil {
+			err = sqlDB.Close()
+		}
+		if err != nil {
+			t.Errorf("close in-memory database: %v", err)
+		}
+	})
+	if err := db.AutoMigrate(models...); err != nil {
+		t.Fatalf("migrate in-memory database: %v", err)
+	}
 	return db
 }

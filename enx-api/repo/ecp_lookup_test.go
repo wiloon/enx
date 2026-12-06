@@ -4,14 +4,14 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/platform/sqlitetest"
 	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 // ADR-043: one row per word whatever its case; a curly apostrophe finds the
 // straight one. One indexed query, no exact-then-LOWER fallback.
 func TestGetWordByEnglishAnyCaseAndApostrophe(t *testing.T) {
-	db := sqlitetest.OpenMemory(t, &Word{})
+	db := sqlitextest.OpenMemory(t, &Word{})
 	now := time.Now().UnixMilli()
 	for _, row := range []Word{
 		{Id: "id-hello", English: "Hello", Chinese: "你好", CreatedAt: now, UpdatedAt: now},

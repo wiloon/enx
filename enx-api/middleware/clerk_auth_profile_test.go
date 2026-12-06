@@ -12,9 +12,9 @@ import (
 
 	"enx-api/account"
 	"enx-api/account/adapters"
-	"enx-api/platform/sqlitetest"
 	"enx-api/utils/logger"
 	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -24,7 +24,7 @@ import (
 
 func newUsersDB(t *testing.T) {
 	t.Helper()
-	db := sqlitetest.OpenMemory(t, &sqlitex.User{})
+	db := sqlitextest.OpenMemory(t, &sqlitex.User{})
 	prev := sqlitex.DB
 	sqlitex.DB = db
 	t.Cleanup(func() { sqlitex.DB = prev })
