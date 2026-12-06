@@ -1,3 +1,4 @@
+import { resolveEdition, type Edition } from './edition'
 import { SITE } from './site'
 import { serverUiDefaultLanguage } from './uiDefaultLanguage'
 import {
@@ -33,6 +34,8 @@ export type RuntimeEnv = {
   ENX_UI_LANGUAGES: string
   // The normalised deployment default UI language, "en" or "zh" (ADR-106).
   UI_DEFAULT_LANGUAGE: UiLanguage
+  // The deployment edition, "global" or "cn" (#1424).
+  EDITION: Edition
 }
 
 export const RUNTIME_ENV_GLOBAL = '__ENX_ENV__'
@@ -71,6 +74,7 @@ export function serverRuntimeEnv(): RuntimeEnv {
     ENX_GIT_COMMIT: process.env.ENX_GIT_COMMIT ?? '',
     ENX_BUILD_TIME: process.env.ENX_BUILD_TIME ?? '',
     UI_DEFAULT_LANGUAGE: serverUiLanguageConfig().defaultLanguage,
+    EDITION: resolveEdition(process.env.EDITION),
   }
 }
 
@@ -78,6 +82,11 @@ export function serverRuntimeEnv(): RuntimeEnv {
 // Components pass it to the URL helpers in lib/uiLanguage.ts.
 export function currentUiDefaultLanguage(): UiLanguage {
   return normaliseUiDefaultLanguage(runtimeEnv('UI_DEFAULT_LANGUAGE')).language
+}
+
+// The deployment edition, on the server and in the browser alike.
+export function currentEdition(): Edition {
+  return runtimeEnv('EDITION') === 'cn' ? 'cn' : 'global'
 }
 
 export function runtimeEnv(key: keyof RuntimeEnv): string {

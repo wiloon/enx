@@ -8,7 +8,6 @@ import (
 
 	"enx-api/dictionary"
 	dictionaryhttp "enx-api/dictionary/httpapi"
-	"enx-api/enx"
 	"enx-api/metrics"
 	"enx-api/middleware"
 	"enx-api/platform/httpjson"
@@ -116,7 +115,7 @@ func (h *Handler) translateWord(c *gin.Context, raw string) {
 		return
 	}
 
-	word := enx.Word{}
+	word := dictionary.Word{}
 	word.SetEnglish(raw)
 
 	// ADR-079 Decision 7: one word, one charge, before it is resolved; no
@@ -172,7 +171,7 @@ func (h *Handler) translateWord(c *gin.Context, raw string) {
 	// offers this user, so it can run it, offer it, or point at billing.
 	if res.Source == dictionary.SourceMiss && h.policy != nil {
 		canUse, auto := h.policy.Fallback(c.Request.Context(), userId)
-		word.AIFallback = &enx.AIFallback{CanUse: canUse, Auto: auto}
+		word.AIFallback = &dictionary.AIFallbackOffer{CanUse: canUse, Auto: auto}
 	}
 
 	logger.Debugf("translate result: %+v", word)

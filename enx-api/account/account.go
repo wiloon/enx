@@ -30,6 +30,12 @@ type User struct {
 	AuthSubject string
 	Email       string
 	Status      Status
+	// Name, AvatarURL, CreatedAt and LastLoginTime are the profile and
+	// timestamps the sign-in path, GET /api/me and the admin tools show.
+	Name          string
+	AvatarURL     string
+	CreatedAt     time.Time
+	LastLoginTime time.Time
 }
 
 var (
@@ -44,14 +50,14 @@ var (
 	// it must be canceled first (ADR-062 Decision 2).
 	ErrSubscriptionConflict = errors.New("account: open subscription conflict")
 	ErrRenewingSubscription = errors.New("account: cancel the subscription before deleting the account")
-	// ErrEmailMismatch: the user's own deletion was confirmed with an email
-	// that is not theirs.
-	ErrEmailMismatch = errors.New("account: the confirmation email does not match")
+	// ErrConfirmationMismatch: the user's own deletion was not confirmed by
+	// typing DELETE.
+	ErrConfirmationMismatch = errors.New("account: the confirmation word does not match")
 )
 
 // Users is the users table and everything stored under a user id.
 type Users interface {
-	Get(ctx context.Context, userID string) (User, bool, error)
+	UserByID
 	SetStatus(ctx context.Context, userID string, status Status) error
 	// DeleteData deletes, in one transaction, the user's row and every row
 	// stored under their id, except the ledger: credit_transactions,

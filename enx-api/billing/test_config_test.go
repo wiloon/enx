@@ -3,11 +3,13 @@ package billing
 import (
 	"testing"
 
+	accountadapters "enx-api/account/adapters"
 	"enx-api/billing/checkout"
 	"enx-api/billing/credit"
 	billingstripe "enx-api/billing/stripe"
 	"enx-api/config"
 	"enx-api/repo"
+	"enx-api/utils/sqlitex"
 
 	stripeSDK "github.com/stripe/stripe-go/v86"
 	"gorm.io/gorm"
@@ -35,6 +37,10 @@ func seedSubscription(t *testing.T, db *gorm.DB, userID, customerID, subscriptio
 	}
 }
 
+// testUsers is the production user lookups over the test database in
+// sqlitex.DB (set by sqlitextest.Open).
+func testUsers() *accountadapters.Users { return accountadapters.NewUsers(sqlitex.DB, nil) }
+
 func newTestBillingHandler(ledger *credit.Ledger, sc *stripeSDK.Client, frontend string, stripe config.Stripe) *Handler {
-	return NewHandler(sc, frontend, stripe.Price, ledger, repo.BillingSubscriptions{}, checkout.New(repo.PortalSessionOwners{}, billingstripe.NewPortalClient(sc, "", "", nil)), config.Default().Credits.LowBalanceThreshold)
+	return NewHandler(sc, frontend, stripe.Price, ledger, repo.BillingSubscriptions{}, checkout.New(repo.PortalSessionOwners{}, billingstripe.NewPortalClient(sc, "", "", nil)), config.Default().Credits.LowBalanceThreshold, testUsers())
 }

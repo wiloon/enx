@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"enx-api/account"
+	"enx-api/account/adapters"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -19,15 +20,7 @@ type Accounts struct{}
 var _ account.Users = Accounts{}
 
 func (Accounts) Get(ctx context.Context, userID string) (account.User, bool, error) {
-	var u sqlitex.User
-	err := sqlitex.DB.WithContext(ctx).Where("id = ?", userID).First(&u).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return account.User{}, false, nil
-	}
-	if err != nil {
-		return account.User{}, false, err
-	}
-	return account.User{ID: u.Id, AuthSubject: u.AuthSubject, Email: u.Email, Status: account.Status(u.Status)}, true, nil
+	return adapters.NewUsers(sqlitex.DB, nil).Get(ctx, userID)
 }
 
 func (Accounts) SetStatus(ctx context.Context, userID string, status account.Status) error {

@@ -10,6 +10,7 @@ export function setRuntimeEnv(values: Partial<RuntimeEnv>): void {
     ENX_BUILD_TIME: '',
     ENX_UI_LANGUAGES: '',
     UI_DEFAULT_LANGUAGE: 'en',
+    EDITION: 'global',
     ...values,
   }
 }

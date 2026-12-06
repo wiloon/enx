@@ -55,7 +55,7 @@ func deletionRecoveryEnv(t *testing.T) (*gorm.DB, func(account.ExternalIdentity)
 			return doJSON(t, http.MethodDelete, server.URL+"/api/admin/users/target"+query, token)
 		}
 		token := jwks.SignSessionToken(t, jwt.MapClaims{"sub": nonAdminSub, "email": accountPlainEmail})
-		return doJSONBody(t, http.MethodDelete, server.URL+"/api/me", token, map[string]string{"email": accountPlainEmail})
+		return doJSONBody(t, http.MethodDelete, server.URL+"/api/me", token, map[string]string{"confirmation": "DELETE"})
 	}
 	return db, start, request
 }

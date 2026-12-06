@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { useFormatter, useTranslations } from 'next-intl'
+import { currentEdition } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
 import ChromeStoreCta from './ChromeStoreCta'
 
@@ -15,6 +16,7 @@ export default function InstallCTA() {
   // Read SITE at render time so tests (and a later store launch) see the
   // current urls.
   const t = useTranslations('Landing.InstallCTA')
+  const hero = useTranslations('Landing.Hero')
   const format = useFormatter()
   const browsers = [
     { name: 'Edge', url: SITE.edgeAddonUrl },
@@ -32,16 +34,22 @@ export default function InstallCTA() {
         <h2 className="text-3xl font-bold tracking-tight">{t('heading')}</h2>
         <p className="mt-3 text-muted-foreground">{t('intro')}</p>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          <ChromeStoreCta
-            className={PRIMARY}
-            installed={
-              <Link href={SITE.appPath} className={PRIMARY}>
-                {t('goToApp')} <span aria-hidden="true">→</span>
-              </Link>
-            }
-          >
-            {t('addToChrome')}
-          </ChromeStoreCta>
+          {currentEdition() === 'cn' ? (
+            <span className={`${PRIMARY} cursor-default opacity-70`}>
+              {hero('extensionComingSoon')}
+            </span>
+          ) : (
+            <ChromeStoreCta
+              className={PRIMARY}
+              installed={
+                <Link href={SITE.appPath} className={PRIMARY}>
+                  {t('goToApp')} <span aria-hidden="true">→</span>
+                </Link>
+              }
+            >
+              {t('addToChrome')}
+            </ChromeStoreCta>
+          )}
           {available.map((b) => (
             <a
               key={b.name}

@@ -35,75 +35,80 @@ const billing: BillingMeData = {
   },
 }
 
-test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
+  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
-test.beforeEach(async ({ signedIn }) => {
-  void signedIn
-})
+  test.beforeEach(async ({ signedIn }) => {
+    void signedIn
+  })
 
-async function openHome(page: Page, vocabTotal: number) {
-  await page.route('**/api/stats/overview**', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(overview(vocabTotal)),
-    })
-  )
-  await page.route('**/api/billing/me', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(billing),
-    })
-  )
-  // Without this the stub answers 404, Home reads onboarding as not completed
-  // and redirects a zero-lookup user to /welcome.
-  await page.route('**/api/me/preferences', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ onboardingCompleted: { effective: true } }),
-    })
-  )
-  await page.setViewportSize({ width: 375, height: 800 })
-  await page.goto('/app')
-}
+  async function openHome(page: Page, vocabTotal: number) {
+    await page.route('**/api/stats/overview**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(overview(vocabTotal)),
+      })
+    )
+    await page.route('**/api/billing/me', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(billing),
+      })
+    )
+    // Without this the stub answers 404, Home reads onboarding as not completed
+    // and redirects a zero-lookup user to /welcome.
+    await page.route('**/api/me/preferences', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ onboardingCompleted: { effective: true } }),
+      })
+    )
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.goto('/app')
+  }
 
-const noSidewaysScroll = (page: Page) =>
-  page.evaluate(
-    () =>
-      document.documentElement.scrollWidth <=
-      document.documentElement.clientWidth
-  )
+  const noSidewaysScroll = (page: Page) =>
+    page.evaluate(
+      () =>
+        document.documentElement.scrollWidth <=
+        document.documentElement.clientWidth
+    )
 
-async function expectWithinViewport(page: Page, locator: Locator) {
-  await expect(locator).toBeVisible()
-  await locator.scrollIntoViewIfNeeded()
-  const box = (await locator.boundingBox())!
-  const { width, height } = page.viewportSize()!
-  expect(box.x).toBeGreaterThanOrEqual(0)
-  expect(box.x + box.width).toBeLessThanOrEqual(width)
-  expect(box.y).toBeGreaterThanOrEqual(0)
-  expect(box.y + box.height).toBeLessThanOrEqual(height)
-}
+  async function expectWithinViewport(page: Page, locator: Locator) {
+    await expect(locator).toBeVisible()
+    await locator.scrollIntoViewIfNeeded()
+    const box = (await locator.boundingBox())!
+    const { width, height } = page.viewportSize()!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(width)
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.y + box.height).toBeLessThanOrEqual(height)
+  }
 
-test('fits the onboarding card on a phone', async ({ page }) => {
-  await openHome(page, 0)
+  test('fits the onboarding card on a phone', async ({ page }) => {
+    await openHome(page, 0)
 
-  await expect(page.getByText('0 of 3')).toBeVisible()
-  await expectWithinViewport(
+    await expect(page.getByText('0 of 3')).toBeVisible()
+    await expectWithinViewport(
+      page,
+      page.getByRole('link', { name: 'Start with a sample article' })
+    )
+    expect(await noSidewaysScroll(page)).toBe(true)
+  })
+
+  test("fits a returning user's numbers and plan on a phone", async ({
     page,
-    page.getByRole('link', { name: 'Start with a sample article' })
-  )
-  expect(await noSidewaysScroll(page)).toBe(true)
-})
+  }) => {
+    await openHome(page, 312)
 
-test("fits a returning user's numbers and plan on a phone", async ({
-  page,
-}) => {
-  await openHome(page, 312)
-
-  await expectWithinViewport(page, page.getByRole('link', { name: /Today/ }))
-  await expectWithinViewport(page, page.getByRole('link', { name: /credits/ }))
-  expect(await noSidewaysScroll(page)).toBe(true)
+    await expectWithinViewport(page, page.getByRole('link', { name: /Today/ }))
+    await expectWithinViewport(
+      page,
+      page.getByRole('link', { name: /credits/ })
+    )
+    expect(await noSidewaysScroll(page)).toBe(true)
+  })
 })

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"enx-api/enx"
+	"enx-api/dictionary"
 	"enx-api/middleware"
 	"enx-api/repo"
 	"enx-api/utils/logger"
@@ -46,7 +46,7 @@ func (h *KnownWordHandler) setKnown(c *gin.Context, known bool) {
 
 	english := c.Param("english")
 	row := repo.GetWordByEnglish(english)
-	word := enx.Word{
+	word := dictionary.Word{
 		Id:            row.Id,
 		English:       english,
 		Key:           strings.ToLower(english),

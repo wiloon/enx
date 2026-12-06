@@ -3,6 +3,7 @@ import createMiddleware from 'next-intl/middleware'
 import { getAuthAdapter } from '@/auth'
 import { routingFor } from '@/i18n/routing'
 import { apiProxyUrl, isApiPath } from '@/lib/apiProxy'
+import { isCnDisabledPath, resolveEdition } from '@/lib/edition'
 import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
 import {
@@ -57,6 +58,18 @@ function handleI18nRouting(req: NextRequest) {
 export default function proxy(req: NextRequest, event: NextFetchEvent) {
   const { pathname } = req.nextUrl
   if (isApiPath(pathname)) return relayToApi(req)
+  // The China public review deployment serves none of the app, sign-in,
+  // invite, hand-off, sample-reader or help routes (#1424). Redirect before
+  // the auth adapter, so no widget or hand-off code runs for them.
+  if (
+    resolveEdition(process.env.EDITION) === 'cn' &&
+    isCnDisabledPath(pathname)
+  ) {
+    const home = req.nextUrl.clone()
+    home.pathname = '/'
+    home.search = ''
+    return NextResponse.redirect(home)
+  }
   // UI_LANGUAGES=en (ADR-108): a Chinese URL goes, for now, to its English
   // counterpart. Temporary, so 307 and never cached as moved.
   const redirect = redirectToOfferedLanguage(

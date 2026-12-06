@@ -13,6 +13,7 @@ import * as privacy from '../privacy/page'
 import * as terms from '../terms/page'
 import * as refund from '../refund/page'
 import * as dataSources from '../data-sources/page'
+import * as beta from '../beta/page'
 
 // ADR-096: each language version of a legal page names itself as canonical
 // and lists both versions, so search engines treat them as translations.
@@ -27,6 +28,7 @@ describe.each([
   ['/terms', terms, /Terms of Service/, /用户协议/],
   ['/refund', refund, /Refund Policy/, /退款政策/],
   ['/data-sources', dataSources, /Data sources/, /数据来源/],
+  ['/beta', beta, /^Catglish Beta$/, /^Catglish 内测$/],
 ])('%s metadata', (path, page, enTitle, zhTitle) => {
   it('is the canonical English version without a prefix', async () => {
     const metadata = await page.generateMetadata(params('en'))
@@ -62,6 +64,7 @@ describe('metadata with UI_DEFAULT_LANGUAGE', () => {
     ['/terms', terms],
     ['/refund', refund],
     ['/data-sources', dataSources],
+    ['/beta', beta],
   ])(
     '%s is unprefixed in Chinese and under /en in English, with zh',
     async (path, page) => {
@@ -142,6 +145,15 @@ describe('metadata with UI_LANGUAGES=en', () => {
       zh: '/zh/terms',
     })
   })
+})
+
+it('describes the beta page in the page language', async () => {
+  expect((await beta.generateMetadata(params('en'))).description).toBe(
+    'What the Catglish beta is, what testers get, and how feedback is rewarded.'
+  )
+  expect((await beta.generateMetadata(params('zh'))).description).toMatch(
+    /内测/
+  )
 })
 
 describe('landing page metadata', () => {

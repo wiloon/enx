@@ -1,8 +1,9 @@
 package middleware
 
 import (
+	"context"
+	"enx-api/account"
 	"enx-api/config"
-	"enx-api/enx"
 	"enx-api/utils/logger"
 	"errors"
 	"net/http"
@@ -35,9 +36,6 @@ type ClerkConfig struct {
 	// JWKSURL is the deployment's configured key endpoint. The Clerk default
 	// is derived from the issuer as `<issuer>/.well-known/jwks.json`.
 	JWKSURL string
-	// LastLoginUpdateInterval throttles the last_login_time write for a
-	// returning user (user.last-login-update-interval).
-	LastLoginUpdateInterval time.Duration
 
 	// The fields below generalise the verifier beyond Clerk (ADR-036); a zero
 	// value is the Clerk behaviour.
@@ -54,14 +52,13 @@ type ClerkConfig struct {
 	SubjectClaim, EmailClaim, NameClaim, ImageURLClaim string
 }
 
-// ClerkConfigFrom maps the resolved oidc.* config (Config.EffectiveOIDC) and
-// user.* config onto ClerkConfig.
-func ClerkConfigFrom(o config.OIDC, u config.User) ClerkConfig {
+// ClerkConfigFrom maps the resolved oidc.* config (Config.EffectiveOIDC) onto
+// ClerkConfig.
+func ClerkConfigFrom(o config.OIDC) ClerkConfig {
 	return ClerkConfig{
 		Issuer:                   o.Issuer,
 		AuthorizedParties:        o.AuthorizedParties,
 		JWKSURL:                  o.JWKSURL,
-		LastLoginUpdateInterval:  u.LastLoginUpdateInterval,
 		Audience:                 o.Audience,
 		AuthorizedPartyClaim:     o.AuthorizedPartyClaim,
 		AllowedSigningAlgorithms: o.AllowedSigningAlgorithms,
@@ -139,13 +136,13 @@ const (
 	RejectedAZPKey  = "enx.rejected_azp"
 )
 
-// AccountDisabled is the users.status of an account the admin disabled
-// (ADR-062 Decision 5; account.StatusDisabled).
-const AccountDisabled = "disabled"
+// SignInFunc finds or provisions the local user of a verified token
+// (account.SignInService.SignIn in production).
+type SignInFunc func(ctx context.Context, authSubject string, p account.AuthProfile) (account.User, error)
 
-// ClerkAuth validates Clerk session-token JWTs and provisions local users.
-// obs, when not nil, hears how every check ended.
-func ClerkAuth(cfg ClerkConfig, obs AuthObserver) gin.HandlerFunc {
+// ClerkAuth validates Clerk session-token JWTs and provisions local users
+// through signIn. obs, when not nil, hears how every check ended.
+func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.HandlerFunc {
 	observe := func(outcome string, start time.Time) {
 		if obs != nil {
 			obs.ObserveAuth(outcome, time.Since(start))
@@ -226,8 +223,8 @@ func ClerkAuth(cfg ClerkConfig, obs AuthObserver) gin.HandlerFunc {
 		name, _ := claims[orDefault(cfg.NameClaim, "name")].(string)
 		imageURL, _ := claims[orDefault(cfg.ImageURLClaim, "image_url")].(string)
 
-		user, err := enx.GetOrCreateAuthSubjectUser(sub, enx.AuthProfile{Email: email, Name: name, ImageURL: imageURL}, cfg.LastLoginUpdateInterval)
-		if errors.Is(err, enx.ErrNoEmail) {
+		user, err := signIn(c.Request.Context(), sub, account.AuthProfile{Email: email, Name: name, ImageURL: imageURL})
+		if errors.Is(err, account.ErrNoEmail) {
 			// ADR-015 2026-10-20 note §3: the email claim is missing or
 			// broken. 403, not 401: both clients read 401 as an expired
 			// session and would never show this message.
@@ -250,10 +247,10 @@ func ClerkAuth(cfg ClerkConfig, obs AuthObserver) gin.HandlerFunc {
 		}
 
 		c.Set("auth_subject", sub)
-		c.Set("user_id", user.Id)
+		c.Set("user_id", user.ID)
 		// ADR-062 Decision 5: Clerk bans a disabled account, but a token
 		// minted before the ban (or a failed ban) still reaches us.
-		if user.Status == AccountDisabled {
+		if user.Status == account.StatusDisabled {
 			observe(authDisabled, start)
 			c.JSON(http.StatusForbidden, gin.H{
 				"success": false,
