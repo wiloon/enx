@@ -502,12 +502,16 @@ describe('Retry', () => {
     expect(h.store.get(sessionUnverifiedAtom)).toBe('lookup')
 
     const earlier = h.callbacks.explanationLanguageChanged('en') // #1
+    expect(h.store.get(sessionUnverifiedAtom)).toBeNull()
     const newer = h.callbacks.explanationLanguageChanged('zh-Hans') // #2
     expect(h.store.get(sessionUnverifiedAtom)).toBeNull()
 
     h.reply('getOneWord', UNVERIFIED, 1)
     await earlier
     expect(h.store.get(sessionUnverifiedAtom)).toBeNull()
+    expect(h.sent.filter(m => m.type === 'recordPageWordLookup')).toHaveLength(
+      0
+    )
 
     h.reply('getOneWord', found(dog({ ExplanationLanguage: 'zh-Hans' })), 2)
     await newer
