@@ -1,6 +1,4 @@
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
-import { createTranslator } from 'next-intl'
 import SiteHeader from '@/components/site/SiteHeader'
 import Hero from '@/components/site/Hero'
 import DemoVideo from '@/components/site/DemoVideo'
@@ -9,9 +7,11 @@ import HowItWorks from '@/components/site/HowItWorks'
 import Comparison from '@/components/site/Comparison'
 import InstallCTA from '@/components/site/InstallCTA'
 import SiteFooter from '@/components/site/SiteFooter'
+import { getTranslations } from 'next-intl/server'
 import { SITE } from '@/lib/site'
 import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
-import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
+import { localisedAlternates } from '@/lib/uiLanguage'
+import { pageUiLanguage } from './pageLocale'
 
 // Marketing landing page (ADR-013): / (English) and /zh (Chinese), ADR-096
 // Decision 3. No auth, no data fetching; it renders per request with the rest
@@ -20,13 +20,8 @@ import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
 export async function generateMetadata({
   params,
 }: PageProps<'/[locale]'>): Promise<Metadata> {
-  const { locale } = await params
-  if (!isUiLanguage(locale)) notFound()
-  const t = createTranslator({
-    locale,
-    messages: (await import(`../../../messages/${locale}.json`)).default,
-    namespace: 'Landing',
-  })
+  const locale = await pageUiLanguage(params)
+  const t = await getTranslations({ locale, namespace: 'Landing' })
   return {
     title: t('title', { siteName: SITE.name }),
     description: t('description', { siteName: SITE.name }),

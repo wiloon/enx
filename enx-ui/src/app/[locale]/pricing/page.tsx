@@ -1,12 +1,12 @@
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
-import { createTranslator } from 'next-intl'
+import { getTranslations } from 'next-intl/server'
 import { currentEdition } from '@/lib/runtimeEnv'
 import { loadFreeDailyLookupLimit } from '@/lib/freeDailyLookupLimit'
 import { SITE } from '@/lib/site'
 import { loadTrialTerms } from '@/lib/trialTerms'
 import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
-import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
+import { localisedAlternates } from '@/lib/uiLanguage'
+import { pageUiLanguage } from '../pageLocale'
 import CnPricingView from './CnPricingView'
 import PricingView from './PricingView'
 
@@ -20,13 +20,8 @@ export const dynamic = 'force-dynamic'
 export async function generateMetadata({
   params,
 }: PageProps<'/[locale]/pricing'>): Promise<Metadata> {
-  const { locale } = await params
-  if (!isUiLanguage(locale)) notFound()
-  const t = createTranslator({
-    locale,
-    messages: (await import(`../../../../messages/${locale}.json`)).default,
-    namespace: 'PricingPage',
-  })
+  const locale = await pageUiLanguage(params)
+  const t = await getTranslations({ locale, namespace: 'PricingPage' })
   return {
     title: t('title', { siteName: SITE.name }),
     description: t(
@@ -46,8 +41,7 @@ export async function generateMetadata({
 export default async function PricingPage({
   params,
 }: PageProps<'/[locale]/pricing'>) {
-  const { locale } = await params
-  if (!isUiLanguage(locale)) notFound()
+  await pageUiLanguage(params)
   // The China review deployment has no enx-api: render before any call to it.
   if (currentEdition() === 'cn') return <CnPricingView />
   const [freeDailyLookupLimit, trialTerms] = await Promise.all([

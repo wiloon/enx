@@ -56,6 +56,22 @@ fail() {
   exit 1
 }
 
+# Wait for the first successful response from <url>, leaving the last status
+# in $code. A 5xx is kept polling only until the deadline: a server that is up
+# but broken must fail, not hang.
+wait_for_200() { # wait_for_200 <url> <server, for the exit message>
+  code="000"
+  local deadline=$((SECONDS + TIMEOUT))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
+      fail "$2 exited before answering"
+    fi
+    code="$(curl -s -o "$BODY" -w '%{http_code}' -m 10 "$1" || true)"
+    [ "$code" = "200" ] && return 0
+    sleep 1
+  done
+}
+
 if [ -n "${SMOKE_IMAGE:-}" ]; then
   if [ -z "$CLI" ]; then
     CLI="$(command -v docker || command -v podman || true)"
@@ -87,18 +103,7 @@ else
   PID=$!
 fi
 
-# Wait for the first successful response. A 5xx is kept polling only until the
-# deadline: a server that is up but broken must fail, not hang.
-code="000"
-deadline=$((SECONDS + TIMEOUT))
-while [ "$SECONDS" -lt "$deadline" ]; do
-  if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
-    fail "server exited before answering"
-  fi
-  code="$(curl -s -o "$BODY" -w '%{http_code}' -m 10 "$URL" || true)"
-  [ "$code" = "200" ] && break
-  sleep 1
-done
+wait_for_200 "$URL" "server"
 
 [ "$code" = "200" ] || fail "GET / returned HTTP ${code} after ${TIMEOUT}s (want 200)"
 
@@ -206,16 +211,7 @@ else
     node "$LAUNCHER") >"$LOG" 2>&1 &
   PID=$!
 fi
-code="000"
-deadline=$((SECONDS + TIMEOUT))
-while [ "$SECONDS" -lt "$deadline" ]; do
-  if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
-    fail "zh-default server exited before answering"
-  fi
-  code="$(curl -s -o "$BODY" -w '%{http_code}' -m 10 "$URL" || true)"
-  [ "$code" = "200" ] && break
-  sleep 1
-done
+wait_for_200 "$URL" "zh-default server"
 [ "$code" = "200" ] || fail "zh default: GET / returned HTTP ${code} after ${TIMEOUT}s (want 200)"
 
 # The unprefixed pages are Chinese, the /en pages English.
@@ -321,16 +317,7 @@ else
     node "$LAUNCHER") >"$LOG" 2>&1 &
   PID=$!
 fi
-code="000"
-deadline=$((SECONDS + TIMEOUT))
-while [ "$SECONDS" -lt "$deadline" ]; do
-  if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
-    fail "EDITION=cn AUTH_PROVIDER=none server exited before answering"
-  fi
-  code="$(curl -s -o "$BODY" -w '%{http_code}' -m 10 "$CN_URL" || true)"
-  [ "$code" = "200" ] && break
-  sleep 1
-done
+wait_for_200 "$CN_URL" "EDITION=cn AUTH_PROVIDER=none server"
 [ "$code" = "200" ] || fail "EDITION=cn GET / returned HTTP ${code} (want 200)"
 grep -q "辽ICP备2026029069号-1" "$BODY" || fail "EDITION=cn home lacks the ICP record"
 grep -q "星钺（大连）科技有限公司" "$BODY" || fail "EDITION=cn home lacks the operator name"

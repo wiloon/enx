@@ -1,8 +1,8 @@
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
-import { createTranslator } from 'next-intl'
+import { getTranslations } from 'next-intl/server'
 import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
-import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
+import { localisedAlternates } from '@/lib/uiLanguage'
+import { pageUiLanguage } from '../pageLocale'
 import BetaView from './BetaView'
 
 // /beta and its other-language twin, ADR-096 Decision 3 and ADR-106
@@ -11,13 +11,8 @@ import BetaView from './BetaView'
 export async function generateMetadata({
   params,
 }: PageProps<'/[locale]/beta'>): Promise<Metadata> {
-  const { locale } = await params
-  if (!isUiLanguage(locale)) notFound()
-  const t = createTranslator({
-    locale,
-    messages: (await import(`../../../../messages/${locale}.json`)).default,
-    namespace: 'Beta',
-  })
+  const locale = await pageUiLanguage(params)
+  const t = await getTranslations({ locale, namespace: 'Beta' })
   return {
     title: t('title'),
     description: t('description'),
@@ -28,7 +23,6 @@ export async function generateMetadata({
 export default async function BetaPage({
   params,
 }: PageProps<'/[locale]/beta'>) {
-  const { locale } = await params
-  if (!isUiLanguage(locale)) notFound()
+  await pageUiLanguage(params)
   return <BetaView />
 }

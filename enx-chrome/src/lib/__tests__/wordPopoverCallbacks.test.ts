@@ -111,6 +111,10 @@ const harness = (overrides: Partial<WordPopoverEffects> = {}) => {
   }
 }
 
+// A dictionary miss the AI fallback answers, automatically or on request.
+const aiMiss = (auto: boolean) =>
+  dog({ Chinese: '', Id: undefined, AIFallback: { CanUse: true, Auto: auto } })
+
 const found = (word: WordData): BackgroundResponse => ({
   success: true,
   ecp: word,
@@ -313,11 +317,7 @@ describe('anonymous word click', () => {
 })
 
 describe('AI word fallback', () => {
-  const miss = dog({
-    Chinese: '',
-    Id: undefined,
-    AIFallback: { CanUse: true, Auto: true },
-  })
+  const miss = aiMiss(true)
 
   it('leaves the current UI and cache alone when the account changed before the AI answer', async () => {
     let answer: (value: unknown) => void = () => {}
@@ -363,16 +363,7 @@ describe('AI word fallback', () => {
     ;(lookupWithAi as jest.Mock).mockResolvedValue({ kind: 'none' })
     const h = harness()
     const done = h.callbacks.lookUp()
-    h.reply(
-      'getOneWord',
-      found(
-        dog({
-          Chinese: '',
-          Id: undefined,
-          AIFallback: { CanUse: true, Auto: false },
-        })
-      )
-    )
+    h.reply('getOneWord', found(aiMiss(false)))
     await done
     expect(h.store.get(aiLookupAtom)).toMatchObject({ status: 'offer' })
     h.callbacks.aiLookup()
@@ -544,16 +535,7 @@ describe('Retry', () => {
     ;(lookupWithAi as jest.Mock).mockResolvedValueOnce({ kind: 'none' })
     const h = harness()
     const done = h.callbacks.lookUp()
-    h.reply(
-      'getOneWord',
-      found(
-        dog({
-          Chinese: '',
-          Id: undefined,
-          AIFallback: { CanUse: true, Auto: true },
-        })
-      )
-    )
+    h.reply('getOneWord', found(aiMiss(true)))
     await done
     await h.flush()
     expect(h.store.get(sessionUnverifiedAtom)).toBe('ai-lookup')

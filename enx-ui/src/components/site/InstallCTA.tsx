@@ -1,8 +1,7 @@
-import Link from 'next/link'
 import { useFormatter, useTranslations } from 'next-intl'
 import { currentEdition } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
-import ChromeStoreCta from './ChromeStoreCta'
+import ChromeStoreOrAppCta from './ChromeStoreOrAppCta'
 
 const PRIMARY =
   'rounded-md bg-brand px-5 py-2.5 text-sm font-medium text-brand-foreground transition-opacity hover:opacity-90 active:opacity-80'
@@ -39,16 +38,9 @@ export default function InstallCTA() {
               {hero('extensionComingSoon')}
             </span>
           ) : (
-            <ChromeStoreCta
-              className={PRIMARY}
-              installed={
-                <Link href={SITE.appPath} className={PRIMARY}>
-                  {t('goToApp')} <span aria-hidden="true">→</span>
-                </Link>
-              }
-            >
+            <ChromeStoreOrAppCta className={PRIMARY} goToApp={t('goToApp')}>
               {t('addToChrome')}
-            </ChromeStoreCta>
+            </ChromeStoreOrAppCta>
           )}
           {available.map((b) => (
             <a

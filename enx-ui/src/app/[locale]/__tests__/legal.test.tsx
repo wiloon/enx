@@ -13,10 +13,9 @@ import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { AI_PROVIDER, LEGAL, SUBPROCESSORS } from '@/lib/legal'
 import { SITE } from '@/lib/site'
 
-// SiteHeader renders HeaderAuthLinks, which reads the auth context.
-jest.mock('@/auth/context', () => ({
-  useAuthContext: () => ({ isLoaded: true, isSignedIn: false }),
-}))
+jest.mock('@/auth/context', () =>
+  jest.requireActual('@/test-utils/signedOutAuth')
+)
 
 // The header's Chrome Store button asks whether the extension is installed;
 // the real check resolves after render and has nothing to do with these pages.

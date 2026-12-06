@@ -1,9 +1,8 @@
 import Link from 'next/link'
 import { useLocale, useTranslations } from 'next-intl'
-import { SITE } from '@/lib/site'
 import { currentEdition, currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage } from '@/lib/uiLanguage'
-import ChromeStoreCta from './ChromeStoreCta'
+import ChromeStoreOrAppCta from './ChromeStoreOrAppCta'
 import HeroSecondaryCta from './HeroSecondaryCta'
 import { usePlanPresentation } from './usePlanPresentation'
 
@@ -52,16 +51,9 @@ export default function Hero() {
           </>
         ) : (
           <>
-            <ChromeStoreCta
-              className={PRIMARY}
-              installed={
-                <Link href={SITE.appPath} className={PRIMARY}>
-                  {t('goToApp')} <span aria-hidden="true">→</span>
-                </Link>
-              }
-            >
+            <ChromeStoreOrAppCta className={PRIMARY} goToApp={t('goToApp')}>
               {t('addToChrome')}
-            </ChromeStoreCta>
+            </ChromeStoreOrAppCta>
             <HeroSecondaryCta />
           </>
         )}
