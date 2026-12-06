@@ -68,6 +68,9 @@ test.describe('Invite link', () => {
 
     // A signed-out invitee sees the offer, then signs up; ReferralClaimer
     // claims the stored code with no action on the page.
+    // Let the page settle first: a late client navigation would destroy the
+    // execution context signOut evaluates in.
+    await page.waitForLoadState('networkidle')
     await clerk.signOut({ page })
     await page.goto(link)
     await expect(
@@ -94,6 +97,7 @@ test.describe('Invite link', () => {
     // ADR-051 Decision 2: someone who signed up first claims the same code
     // by opening the link within the claim window; one code has no invitee
     // limit.
+    await page.waitForLoadState('networkidle')
     await clerk.signOut({ page })
     await signInAs(page, secondInvitee)
     await expectTrialBalance(page, trialAmount)
@@ -104,6 +108,7 @@ test.describe('Invite link', () => {
 
     // The referrer is paid only after an invitee's first payment, but both
     // claims reached them.
+    await page.waitForLoadState('networkidle')
     await clerk.signOut({ page })
     await signInAs(page, inviter)
     await expectTrialBalance(page, trialAmount)
