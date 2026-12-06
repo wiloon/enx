@@ -7,10 +7,11 @@ import HowItWorks from '@/components/site/HowItWorks'
 import Comparison from '@/components/site/Comparison'
 import InstallCTA from '@/components/site/InstallCTA'
 import SiteFooter from '@/components/site/SiteFooter'
+import { getTranslations } from 'next-intl/server'
 import { SITE } from '@/lib/site'
 import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
 import { localisedAlternates } from '@/lib/uiLanguage'
-import { pageTranslator, pageUiLanguage } from './pageLocale'
+import { pageUiLanguage } from './pageLocale'
 
 // Marketing landing page (ADR-013): / (English) and /zh (Chinese), ADR-096
 // Decision 3. No auth, no data fetching; it renders per request with the rest
@@ -20,7 +21,7 @@ export async function generateMetadata({
   params,
 }: PageProps<'/[locale]'>): Promise<Metadata> {
   const locale = await pageUiLanguage(params)
-  const t = await pageTranslator(locale, 'Landing')
+  const t = await getTranslations({ locale, namespace: 'Landing' })
   return {
     title: t('title', { siteName: SITE.name }),
     description: t('description', { siteName: SITE.name }),
