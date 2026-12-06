@@ -1,5 +1,5 @@
 import { useLocale, useTranslations } from 'next-intl'
-import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
+import { currentEdition, currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
 import { hrefInUiLanguage } from '@/lib/uiLanguage'
 import BrandMark from './BrandMark'
@@ -8,7 +8,7 @@ import GitHubIcon from './GitHubIcon'
 import HeaderAuthLinks from './HeaderAuthLinks'
 import HomeLink from './HomeLink'
 import SiteMobileMenu from './SiteMobileMenu'
-import { SITE_NAV } from './siteNav'
+import { siteNavFor } from './siteNav'
 import UiLanguageSwitch from './UiLanguageSwitch'
 
 // Left: the section links you read (SITE_NAV). Right: GitHub as an icon, the
@@ -22,6 +22,8 @@ export default function SiteHeader() {
   const t = useTranslations('SiteHeader')
   const nav = useTranslations('SiteNav')
   const language = useLocale()
+  const edition = currentEdition()
+  const cn = edition === 'cn'
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur">
       <div className="mx-auto flex min-h-14 max-w-6xl items-center gap-3 px-4 py-3 sm:gap-6 sm:px-6">
@@ -33,7 +35,7 @@ export default function SiteHeader() {
           aria-label={t('mainNav')}
           className="hidden flex-1 items-center gap-6 lg:flex"
         >
-          {SITE_NAV.map((item) => (
+          {siteNavFor(edition).map((item) => (
             <a
               key={item.href}
               href={hrefInUiLanguage(
@@ -63,10 +65,12 @@ export default function SiteHeader() {
             variant="bar"
             className={`hidden lg:inline-flex ${quietLink}`}
           />
-          <HeaderAuthLinks />
-          <ChromeStoreCta className="hidden whitespace-nowrap rounded-md sm:inline-block bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground transition-opacity hover:opacity-90 active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
-            {t('addToChrome')}
-          </ChromeStoreCta>
+          {!cn && <HeaderAuthLinks />}
+          {!cn && (
+            <ChromeStoreCta className="hidden whitespace-nowrap rounded-md sm:inline-block bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground transition-opacity hover:opacity-90 active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
+              {t('addToChrome')}
+            </ChromeStoreCta>
+          )}
           <SiteMobileMenu />
         </div>
       </div>

@@ -54,6 +54,7 @@
     "nameLarge": "大额充值",
     "priceMonthly": "{price}/月",
     "creditsMonthly": "{credits, number} 积分/月",
+    "priceCny": "¥{price, number}",
     "creditsOnce": "{credits, number} 积分",
     "freeNote": "AI 翻译会消耗试用积分、订阅积分或充值积分。",
     "freeUnderlines": "在任何英文网页上，为你查过的单词加下划线",
@@ -78,6 +79,9 @@
     "getStarted": "开始使用",
     "subscribe": "订阅",
     "buy": "购买",
+    "cnNote": "价格以人民币计。详见<refund>退款政策</refund>和<terms>用户协议</terms>。",
+    "cnIntro": "为 AI 翻译充值积分。阅读、下划线和查词无需积分。",
+    "purchaseComingSoon": "即将开放购买。当前价格仅为预览。",
     "note": "价格以美元计。详见<refund>退款政策</refund>和<terms>用户协议</terms>。"
   },
   "Landing": {
@@ -91,7 +95,8 @@
       "goToApp": "进入应用",
       "pricingLine": "免费使用 · AI 翻译套餐 {price}起 · <link>查看价格</link>",
       "seeHow": "看看怎么用",
-      "trySample": "在示例文章上试试"
+      "trySample": "在示例文章上试试",
+      "extensionComingSoon": "浏览器扩展即将上线"
     },
     "DemoVideo": {
       "comingSoon": "演示视频即将上线"
