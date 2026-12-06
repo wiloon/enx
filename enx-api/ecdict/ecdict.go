@@ -94,8 +94,7 @@ var (
 )
 
 // StardictRow is a raw row of the ECDICT `stardict` table. The admin
-// maintenance page (ADR-021) needs every column, unlike enx.Dictionary which
-// drops sw/exchange.
+// maintenance page (ADR-021) needs every column, including sw and exchange.
 type StardictRow struct {
 	Word        string `json:"word"`
 	Sw          string `json:"sw"`

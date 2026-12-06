@@ -34,6 +34,7 @@ export const LOCALISED_PATHS: readonly string[] = [
   '/terms',
   '/refund',
   '/data-sources',
+  '/beta',
 ]
 
 // Pages without a language prefix that have been translated, so they follow

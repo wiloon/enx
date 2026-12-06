@@ -481,7 +481,7 @@ test.describe('/welcome in Chinese (signed out)', () => {
   })
 })
 
-test.describe('/welcome (signed in)', () => {
+test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   test('Check setup opens a Chinese /welcome when the choice is zh', async ({
@@ -1160,57 +1160,62 @@ test('shows the checking state until the extension answers, and updates after in
   })
 })
 
-test.describe('post-authentication Home destination', () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+test.describe(
+  'post-authentication Home destination',
+  { tag: '@signed-in' },
+  () => {
+    test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
-  for (const completed of [false, true]) {
-    test(
-      completed
-        ? 'keeps skipped setup on Home'
-        : 'takes a new user directly to Welcome',
-      async ({ page, signedIn }) => {
-        void signedIn
-        await page.route('**/api/me/preferences', (route) =>
-          route.fulfill({
-            json: {
-              onboardingCompleted: {
-                effective: completed,
-                value: completed,
-                editable: false,
+    for (const completed of [false, true]) {
+      test(
+        completed
+          ? 'keeps skipped setup on Home'
+          : 'takes a new user directly to Welcome',
+        async ({ page, signedIn }) => {
+          void signedIn
+          await page.route('**/api/me/preferences', (route) =>
+            route.fulfill({
+              json: {
+                onboardingCompleted: {
+                  effective: completed,
+                  value: completed,
+                  editable: false,
+                },
               },
-            },
-          })
-        )
-        await page.route('**/api/stats/overview**', (route) =>
-          route.fulfill({
-            json: { vocab: { total: 0, mastered: 0 } },
-          })
-        )
-        // The destination assertions wait for auth and routing to settle.
-        await page.goto('/app', { waitUntil: 'domcontentloaded' })
-        if (completed) {
-          await expect(
-            page.getByRole('heading', { name: 'Try Catglish in 1 minute' })
-          ).toBeVisible({ timeout: 15_000 })
-          await expect(page).toHaveURL(/\/app$/)
-        } else {
-          await expect(page).toHaveURL(/\/welcome$/, { timeout: 15_000 })
-          await expect(
-            page.getByRole('link', { name: 'Add to Chrome' })
-          ).toBeVisible()
-          for (const colorScheme of ['light', 'dark'] as const) {
-            await page.emulateMedia({ colorScheme })
-            await page.evaluate(
-              (dark) => document.documentElement.classList.toggle('dark', dark),
-              colorScheme === 'dark'
-            )
-            await page.setViewportSize({ width: 1280, height: 900 })
-            await page.screenshot({
-              path: `test-results/welcome-new-user-${colorScheme}.png`,
             })
+          )
+          await page.route('**/api/stats/overview**', (route) =>
+            route.fulfill({
+              json: { vocab: { total: 0, mastered: 0 } },
+            })
+          )
+          // The destination assertions wait for auth and routing to settle.
+          await page.goto('/app', { waitUntil: 'domcontentloaded' })
+          if (completed) {
+            await expect(
+              page.getByRole('heading', { name: 'Try Catglish in 1 minute' })
+            ).toBeVisible({ timeout: 15_000 })
+            await expect(page).toHaveURL(/\/app$/)
+          } else {
+            await expect(page).toHaveURL(/\/welcome$/, { timeout: 15_000 })
+            await expect(
+              page.getByRole('link', { name: 'Add to Chrome' })
+            ).toBeVisible()
+            for (const colorScheme of ['light', 'dark'] as const) {
+              await page.emulateMedia({ colorScheme })
+              await page.evaluate(
+                (dark) =>
+                  document.documentElement.classList.toggle('dark', dark),
+                colorScheme === 'dark'
+              )
+              await page.setViewportSize({ width: 1280, height: 900 })
+              await page.screenshot({
+                path: `test-results/welcome-new-user-${colorScheme}.png`,
+              })
+            }
           }
         }
-      }
-    )
+      )
+    }
   }
-})
+)

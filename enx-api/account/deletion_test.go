@@ -71,7 +71,7 @@ func TestCoordinatedDeleteFencesClerkBetweenPrepareAndComplete(t *testing.T) {
 	c := &fakeCoordinator{}
 	e := newCoordinatedEnv(c, fakeDeletionChecker{verdict: eligibility.DeletionAllowed})
 
-	if err := e.svc.DeleteOwn(context.Background(), alice.ID, alice.Email); err != nil {
+	if err := e.svc.DeleteOwn(context.Background(), alice.ID, "DELETE"); err != nil {
 		t.Fatalf("DeleteOwn: %v", err)
 	}
 	if want := []string{"acquire", "prepare", "complete"}; !reflect.DeepEqual(c.calls, want) {

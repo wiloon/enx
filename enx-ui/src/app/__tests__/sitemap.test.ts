@@ -2,7 +2,7 @@ import sitemap from '../sitemap'
 
 // ADR-096: each localised page is listed in both languages, and each entry
 // names the other as its alternate.
-it('lists both language versions of each legal page, linked as alternates', () => {
+it('lists both language versions of each localised page, linked as alternates', () => {
   const entries = sitemap()
   for (const path of [
     '/pricing',
@@ -10,6 +10,7 @@ it('lists both language versions of each legal page, linked as alternates', () =
     '/terms',
     '/refund',
     '/data-sources',
+    '/beta',
   ]) {
     const languages = {
       en: `https://enx.wiloon.lab${path}`,
@@ -81,6 +82,7 @@ describe('UI_DEFAULT_LANGUAGE', () => {
       ['/', '/en', '/'],
       ['/pricing', '/en/pricing', '/pricing'],
       ['/terms', '/en/terms', '/terms'],
+      ['/beta', '/en/beta', '/beta'],
     ]) {
       const languages = {
         en: `https://enx.wiloon.lab${en}`,

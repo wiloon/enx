@@ -5,7 +5,8 @@ import { IntlWrapper } from '@/test-utils/intl'
 import { useMe } from '@/hooks/useMe'
 import { apiService } from '@/services/api'
 import { useAuth } from '@/hooks/useAuth'
-import { hrefInUiLanguage, type UiLanguage } from '@/lib/uiLanguage'
+import { setRuntimeEnv } from '@/test/runtimeEnv'
+import type { UiLanguage } from '@/lib/uiLanguage'
 import en from '../../../../messages/en.json'
 import zh from '../../../../messages/zh.json'
 
@@ -102,14 +103,19 @@ describe('signed out', () => {
 })
 
 describe('claimable invite', () => {
-  // The info link resolves through hrefInUiLanguage, so it becomes /zh/beta
-  // for Chinese once #1323 registers /beta in LOCALISED_PATHS.
+  afterEach(() => setRuntimeEnv({}))
+
+  // The info link resolves through hrefInUiLanguage: the deployment default
+  // language is unprefixed, the other one has a prefix (ADR-106 Decision 4).
   it.each([
-    ['en', en.BetaJoin, '/beta'],
-    ['zh', zh.BetaJoin, hrefInUiLanguage('/beta', 'zh', 'en')],
+    ['en', en.BetaJoin, 'en', '/beta'],
+    ['zh', zh.BetaJoin, 'en', '/zh/beta'],
+    ['en', en.BetaJoin, 'zh', '/en/beta'],
+    ['zh', zh.BetaJoin, 'zh', '/beta'],
   ] as const)(
-    'shows the program, reward and info link in %s',
-    async (language, copy, info) => {
+    'shows the program, reward and info link in %s on a %s-default deployment',
+    async (language, copy, defaultLanguage, info) => {
+      setRuntimeEnv({ UI_DEFAULT_LANGUAGE: defaultLanguage })
       renderJoin(language)
 
       expect(await screen.findByText('Spring beta')).toBeInTheDocument()

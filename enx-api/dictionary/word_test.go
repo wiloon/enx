@@ -1,8 +1,7 @@
-package enx
+package dictionary
 
 import (
 	"encoding/json"
-	"enx-api/repo"
 	"strings"
 	"testing"
 )
@@ -36,39 +35,6 @@ func TestTheyd(t *testing.T) {
 	word.SetEnglish("They'd")
 	if word.English != "They'd" {
 		t.Errorf("test failed")
-	}
-}
-
-func TestSetEnglishFieldStripsStraightApostropheS(t *testing.T) {
-	word := Word{}
-	word.SetEnglishField("dog's")
-	if word.English != "dog" {
-		t.Errorf("expected English=dog, got %q", word.English)
-	}
-	if word.Key != "dog" {
-		t.Errorf("expected Key=dog, got %q", word.Key)
-	}
-}
-
-func TestSetEnglishFieldStripsCurlyApostropheS(t *testing.T) {
-	word := Word{}
-	word.SetEnglishField("dog’s")
-	if word.English != "dog" {
-		t.Errorf("expected English=dog, got %q", word.English)
-	}
-	if word.Key != "dog" {
-		t.Errorf("expected Key=dog, got %q", word.Key)
-	}
-}
-
-func TestSetEnglishFieldLowercasesKey(t *testing.T) {
-	word := Word{}
-	word.SetEnglishField("Morning")
-	if word.English != "Morning" {
-		t.Errorf("expected English to keep original case, got %q", word.English)
-	}
-	if word.Key != "morning" {
-		t.Errorf("expected Key=morning, got %q", word.Key)
 	}
 }
 
@@ -129,17 +95,19 @@ func TestWordWithoutASourceOmitsIt(t *testing.T) {
 	}
 }
 
-func TestWordSaveStoresCanonicalEnglish(t *testing.T) {
-	db := newEcpTestDB(t)
-	w := Word{English: "won’t"}
-	if err := w.Save(); err != nil {
+func TestWordAIFallbackKeepsItsJSONKeys(t *testing.T) {
+	b, err := json.Marshal(Word{AIFallback: &AIFallbackOffer{CanUse: true, Auto: false}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	var stored repo.Word
-	if err := db.Where("id = ?", w.Id).First(&stored).Error; err != nil {
+	if !strings.Contains(string(b), `"AIFallback":{"CanUse":true,"Auto":false}`) {
+		t.Fatalf("got %s, want AIFallback with CanUse and Auto", b)
+	}
+	b, err = json.Marshal(Word{})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.English != "won't" {
-		t.Fatalf("stored english %q, want won't", stored.English)
+	if strings.Contains(string(b), `"AIFallback"`) {
+		t.Fatalf("got %s, want no AIFallback", b)
 	}
 }

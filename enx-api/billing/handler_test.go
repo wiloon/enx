@@ -301,7 +301,7 @@ func (f fakeSubscriptions) Subscription(context.Context, string) (portalsession.
 func checkoutHandler(t *testing.T, db *gorm.DB, owners fakeOwners, subs fakeSubscriptions) *Handler {
 	t.Helper()
 	sc := fakeStripeClient(t, db, func(url.Values) { t.Error("checkout session created") })
-	return NewHandler(sc, "https://example.com", testStripe().Price, credit.NewLedger(db), repo.BillingSubscriptions{}, checkout.New(owners, subs), 20)
+	return NewHandler(sc, "https://example.com", testStripe().Price, credit.NewLedger(db), repo.BillingSubscriptions{}, checkout.New(owners, subs), 20, testUsers())
 }
 
 func observeLogs(t *testing.T) *observer.ObservedLogs {
@@ -437,7 +437,7 @@ func failSubscriptionQueries(t *testing.T, db *gorm.DB) {
 	t.Cleanup(func() { _ = db.Callback().Row().Remove(name) })
 }
 
-// seedUser creates the minimal users row enx.GetUserByID needs -- CheckoutTopup
+// seedUser creates the minimal users row the user lookup needs -- CheckoutTopup
 // and CheckoutSubscription both 401 on an unknown user before reaching any
 // billing-specific logic.
 func seedUser(t *testing.T, db *gorm.DB, userID string) {
@@ -497,7 +497,7 @@ func TestMeReturnsConfiguredLowBalanceThreshold(t *testing.T) {
 			if cfg.Credits.LowBalanceThreshold != tc.want {
 				t.Fatalf("config LowBalanceThreshold = %d, want %d", cfg.Credits.LowBalanceThreshold, tc.want)
 			}
-			h := NewHandler(nil, "https://example.com", testStripe().Price, credit.NewLedger(db), repo.BillingSubscriptions{}, checkout.New(repo.PortalSessionOwners{}, nil), cfg.Credits.LowBalanceThreshold)
+			h := NewHandler(nil, "https://example.com", testStripe().Price, credit.NewLedger(db), repo.BillingSubscriptions{}, checkout.New(repo.PortalSessionOwners{}, nil), cfg.Credits.LowBalanceThreshold, testUsers())
 			w := doRequest(t, http.MethodGet, "/billing/me", h.Me, "u-threshold-"+tc.name, ``)
 			if w.Code != http.StatusOK {
 				t.Fatalf("status: got %d want 200, body=%s", w.Code, w.Body.String())
@@ -520,7 +520,7 @@ func TestMeAnswers503WhenCreditPoolsCannotBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h := NewHandler(nil, "https://example.com", testStripe().Price, credit.NewLedger(db), activeSubscriptionReader{}, nil, 20)
+	h := NewHandler(nil, "https://example.com", testStripe().Price, credit.NewLedger(db), activeSubscriptionReader{}, nil, 20, testUsers())
 	w := doRequest(t, http.MethodGet, "/billing/me", h.Me, "u-pools-down", ``)
 	if w.Code != http.StatusServiceUnavailable || !bytes.Contains(w.Body.Bytes(), []byte(`"success":false`)) {
 		t.Fatalf("got %d %s, want 503 with success false rather than zeros", w.Code, w.Body.String())
@@ -544,7 +544,7 @@ func (failingSubscriptionReader) Subscription(context.Context, string) (subscrip
 
 func TestMeAnswers503WhenTheSubscriptionCannotBeRead(t *testing.T) {
 	db := sqlitextest.Open(t)
-	h := NewHandler(nil, "https://example.com", testStripe().Price, credit.NewLedger(db), failingSubscriptionReader{}, nil, 20)
+	h := NewHandler(nil, "https://example.com", testStripe().Price, credit.NewLedger(db), failingSubscriptionReader{}, nil, 20, testUsers())
 	w := doRequest(t, http.MethodGet, "/billing/me", h.Me, "u-reader-down", ``)
 
 	if w.Code != http.StatusServiceUnavailable || !bytes.Contains(w.Body.Bytes(), []byte(`"success":false`)) {

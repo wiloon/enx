@@ -24,12 +24,12 @@ describe('ApiService account actions (ADR-062)', () => {
 
   const call = () => (global.fetch as jest.Mock).mock.calls[0]
 
-  it('DELETEs /api/me with the typed email', async () => {
-    await service.deleteMyAccount('me@example.com')
+  it('DELETEs /api/me with the typed confirmation', async () => {
+    await service.deleteMyAccount(' DELETE ')
     const [url, init] = call()
     expect(url).toBe('http://localhost:8090/api/me')
     expect(init.method).toBe('DELETE')
-    expect(JSON.parse(init.body)).toEqual({ email: 'me@example.com' })
+    expect(JSON.parse(init.body)).toEqual({ confirmation: ' DELETE ' })
   })
 
   it('surfaces the server message when the deletion is refused', async () => {
@@ -44,7 +44,7 @@ describe('ApiService account actions (ADR-062)', () => {
         409
       )
     )
-    const resp = await service.deleteMyAccount('me@example.com')
+    const resp = await service.deleteMyAccount(' DELETE ')
     expect(resp.success).toBe(false)
     expect(resp.error).toBe(
       'Cancel your subscription on the Billing page first.'

@@ -55,6 +55,7 @@
     "priceMonthly": "{price}/mo",
     "creditsMonthly": "{credits, number} credits/mo",
     "creditsOnce": "{credits, number} credits",
+    "priceCny": "¥{price, number}",
     "freeNote": "AI translation uses credits from a trial, a plan, or a top-up.",
     "freeUnderlines": "Underlines the words you have looked up, on any English page",
     "freeLookupsCapped": "Click any word for its dictionary meaning, up to {limit, number} lookups a day",
@@ -78,6 +79,10 @@
     "getStarted": "Get started",
     "subscribe": "Subscribe",
     "buy": "Buy",
+    "cnNote": "Prices in RMB. See the <refund>Refund Policy</refund> and <terms>Terms of Service</terms>.",
+    "cnDescription": "{siteName} top-up credits for AI translation, priced in RMB. Purchase opening soon.",
+    "cnIntro": "Top-up credits for AI translation. Reading, underlines and word lookups need no credits.",
+    "purchaseComingSoon": "Purchase opening soon. The prices shown are a preview.",
     "note": "Prices in US dollars. See the <refund>Refund Policy</refund> and <terms>Terms of Service</terms>."
   },
   "Landing": {
@@ -91,7 +96,8 @@
       "goToApp": "Go to app",
       "pricingLine": "Free to use · AI translation plans from {price} · <link>See pricing</link>",
       "seeHow": "See how it works",
-      "trySample": "Try it on a sample article"
+      "trySample": "Try it on a sample article",
+      "extensionComingSoon": "Browser extension coming soon"
     },
     "DemoVideo": {
       "comingSoon": "Demo coming soon"
@@ -124,6 +130,7 @@
       "heading": "How it works",
       "step1Title": "Add the extension",
       "step1Body": "One click from the Chrome Web Store, then pin the Catglish icon to the toolbar.",
+      "step1BodyCn": "The browser extension is coming soon. Once it opens, you add it and pin the Catglish icon to the toolbar.",
       "step2Title": "Read with Catglish",
       "step2Body": "On any English page, click the icon, then press the <chip></chip> button.",
       "step3Title": "Just read",
@@ -195,6 +202,25 @@
     "opensInNewTab": "(opens in a new tab)",
     "dashboard": "Go to your dashboard",
     "sampleArticleLabel": "Sample article"
+  },
+  "Beta": {
+    "title": "Catglish Beta",
+    "description": "What the Catglish beta is, what testers get, and how feedback is rewarded.",
+    "whatHeading": "What the beta is",
+    "whatBody": "Catglish is in beta. We invite a small group of readers to use it early, including new features before everyone else gets them. In return we ask for honest feedback.",
+    "getHeading": "What you get when you join",
+    "getCredits": "A month's worth of Pro credits, added to your account as soon as you join. They never expire, and you can use them for every AI feature.",
+    "getBadge": "A Beta Tester badge shows on your account while you're in the beta.",
+    "getSame": "Everyone who joins gets the same, whether or not they already subscribe. A later beta round may invite you again.",
+    "feedbackHeading": "How to send feedback",
+    "feedbackIntro": "In this order:",
+    "channelExtension": "“Send feedback” in the extension's toolbar popup.",
+    "channelWebsite": "“Send feedback” in the website's account menu.",
+    "channelEmail": "Email <mail></mail>.",
+    "rewardHeading": "How feedback is rewarded",
+    "rewardBody": "Once a month, we review feedback that active beta members submitted the previous month. We may award bonus credits for feedback that leads to a real improvement. We decide whether to award credits and how many, up to 300 credits per tester each month. Bonus credits never expire. We may change or end the program at any time. You keep any credits already awarded.",
+    "whoHeading": "Who can join",
+    "whoBody": "By invitation only. Each invite link works for the people it was made for, and it may expire or fill up."
   },
   "BetaJoin": {
     "title": "Join the closed beta",

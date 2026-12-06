@@ -66,7 +66,7 @@ func TestDeletionRoutesCheckBillingAndHoldTheDeletionGate(t *testing.T) {
 					status, body = doJSON(t, http.MethodDelete, server.URL+"/api/admin/users/target", token)
 				} else {
 					token := jwks.SignSessionToken(t, jwt.MapClaims{"sub": nonAdminSub, "email": accountPlainEmail})
-					status, body = doJSONBody(t, http.MethodDelete, server.URL+"/api/me", token, map[string]string{"email": accountPlainEmail})
+					status, body = doJSONBody(t, http.MethodDelete, server.URL+"/api/me", token, map[string]string{"confirmation": "DELETE"})
 				}
 				if status != tc.status || (tc.code != "" && body["code"] != tc.code) {
 					t.Fatalf("status %d body %v, want %d %s", status, body, tc.status, tc.code)

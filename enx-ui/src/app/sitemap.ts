@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next'
+import { resolveEdition } from '@/lib/edition'
 import { HELP_GUIDES } from '@/lib/help'
 import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
 import {
@@ -15,13 +16,18 @@ export default function sitemap(): MetadataRoute.Sitemap {
     .origin
   const absolute = (path: string) => new URL(path, origin).toString()
   const defaultLanguage = serverUiDefaultLanguage()
+  // The China review site serves no help guides (#1424).
+  const helpPaths =
+    resolveEdition(process.env.EDITION) === 'cn'
+      ? []
+      : ['/help', ...HELP_GUIDES.map((guide) => guide.href)]
   return [
-    ...['/help', ...HELP_GUIDES.map((guide) => guide.href)].map((path) => ({
+    ...helpPaths.map((path) => ({
       url: absolute(path),
       changeFrequency: 'monthly' as const,
       priority: 0.6,
     })),
-    // The legal pages are listed because two review processes (Chrome Web
+    // The localised pages (legal, beta) are listed because two review processes (Chrome Web
     // Store, Stripe) go looking for them, and because a policy nobody can
     // find is not published in any meaningful sense.
     // Each language version is a separate URL, not a toggle, so each one can

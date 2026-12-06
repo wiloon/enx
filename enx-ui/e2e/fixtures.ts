@@ -1,65 +1,177 @@
-// ADR-037: signed-in e2e uses a real Clerk *development* instance session,
-// created with @clerk/testing. There is no test-only auth bypass in enx-ui.
+// ADR-037 / ADR-109: signed-in e2e uses a real Clerk *development* instance
+// session, created with @clerk/testing. There is no test-only auth bypass in
+// enx-ui. The `auth-setup` project signs in once per run and saves the session;
+// the `chromium-signed-in` project loads it through `storageState`. A worker
+// whose snapshot turns out unusable signs in again, at most once.
 
 import { clerk, clerkSetup } from '@clerk/testing/playwright'
-import { test as base } from '@playwright/test'
+import { test as base, type BrowserContext, type Page } from '@playwright/test'
+import {
+  E2E_USER_EMAIL,
+  authStatePath,
+  loginAvailable,
+  nextSignInStep,
+  parseState,
+  readStateText,
+  writeStateAtomically,
+  type StorageStateSnapshot,
+} from './auth-state'
 
-/** Dev-instance user to sign in as, e.g. `e2e+clerk_test@example.com`. */
-export const E2E_USER_EMAIL = process.env.E2E_CLERK_USER_EMAIL ?? ''
-
-/**
- * Signed-in specs need a dev-instance secret key and a test user. Without them
- * they are skipped, never faked.
- */
-export const loginAvailable = Boolean(
-  process.env.CLERK_SECRET_KEY && E2E_USER_EMAIL
-)
+export { E2E_USER_EMAIL, loginAvailable }
 
 export const LOGIN_SKIP_REASON =
   'needs CLERK_SECRET_KEY (Clerk dev instance) and E2E_CLERK_USER_EMAIL -- see ADR-037'
 
+/** Fallback sign-ins this worker process has started (ADR-109: at most one). */
+let fallbackSignIns = 0
+
+/**
+ * The one Node-side `clerk.signIn()` call site. Logs a credential-free marker
+ * per call so a run's sign-in count can be read from its output.
+ */
+export async function signInOnce(
+  page: Page,
+  kind: 'setup' | 'fallback'
+): Promise<void> {
+  console.log(`[e2e-clerk-signin] kind=${kind} pid=${process.pid}`)
+  await clerk.signIn({ page, emailAddress: E2E_USER_EMAIL })
+}
+
+/** True once Clerk has loaded on `page` and reports a signed-in user. */
+export async function hasClerkUser(page: Page): Promise<boolean> {
+  try {
+    await clerk.loaded({ page })
+    return await page.evaluate(() =>
+      Boolean((window as unknown as { Clerk?: { user?: unknown } }).Clerk?.user)
+    )
+  } catch {
+    return false
+  }
+}
+
+async function acquireTestingToken(): Promise<void> {
+  try {
+    await clerkSetup()
+  } catch (error) {
+    // A failed fetch is wrapped without the status or code the SDK retries.
+    if (
+      !(error instanceof Error) ||
+      error.name !== 'ClerkAPIResponseError' ||
+      !('status' in error) ||
+      error.status !== undefined
+    ) {
+      throw error
+    }
+    await clerkSetup()
+  }
+}
+
+/** Empties cookies and localStorage so a snapshot can be applied cleanly. */
+async function resetState(context: BrowserContext, page: Page): Promise<void> {
+  await context.clearCookies()
+  await page.evaluate(() => window.localStorage.clear())
+}
+
+async function applyState(
+  context: BrowserContext,
+  page: Page,
+  state: StorageStateSnapshot
+): Promise<void> {
+  await context.addCookies(state.cookies)
+  const origin = new URL(page.url()).origin
+  const entries = state.origins.find((o) => o.origin === origin)?.localStorage
+  if (entries?.length) {
+    await page.evaluate((items) => {
+      for (const { name, value } of items)
+        window.localStorage.setItem(name, value)
+    }, entries)
+  }
+}
+
 type TestFixtures = {
   /** Depend on this to run the test with `page` signed in to Clerk. */
   signedIn: void
+  /** Raw text of the snapshot this test's context was created from. */
+  loadedStateText: string | null
 }
 
 type WorkerFixtures = {
-  /** Fetches a Clerk Testing Token once per worker (bot-detection bypass). */
-  clerkTesting: void
+  /**
+   * Fetches this worker's Clerk Testing Token (bot-detection bypass) on first
+   * call. CLERK_TESTING_TOKEN is process-local, so each worker that signs in
+   * itself calls it; workers that only load the snapshot never do.
+   */
+  clerkTesting: () => Promise<void>
 }
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({
   clerkTesting: [
     async ({}, provide) => {
-      // Worker-scoped rather than a setup project: it sets CLERK_TESTING_TOKEN
-      // on process.env, which only reaches the worker that ran it.
-      try {
-        await clerkSetup()
-      } catch (error) {
-        // A failed fetch is wrapped without the status or code the SDK retries.
-        if (
-          !(error instanceof Error) ||
-          error.name !== 'ClerkAPIResponseError' ||
-          !('status' in error) ||
-          error.status !== undefined
-        ) {
-          throw error
-        }
-        await clerkSetup()
-      }
-      await provide()
+      let pending: Promise<void> | null = null
+      await provide(() => (pending ??= acquireTestingToken()))
     },
     { scope: 'worker' },
   ],
 
+  // The signed-in project's contexts start from the latest valid snapshot,
+  // read per test so a worker's fallback replacement reaches the next test.
+  loadedStateText: async ({}, provide, testInfo) => {
+    const wantsState = Boolean(testInfo.project.metadata.loadsAuthState)
+    await provide(wantsState ? readStateText(authStatePath()) : null)
+  },
+  storageState: async ({ loadedStateText }, provide) => {
+    await provide(parseState(loadedStateText) ?? undefined)
+  },
+
   // `provide` is Playwright's fixture callback (usually named `use`), renamed
   // so react-hooks/rules-of-hooks does not mistake it for React's use().
-  signedIn: async ({ page, clerkTesting }, provide) => {
-    void clerkTesting
-    // clerk.signIn needs a page that has loaded Clerk; the public landing
-    // page does, and does not redirect.
+  signedIn: async (
+    { page, context, clerkTesting, loadedStateText },
+    provide
+  ) => {
+    const file = authStatePath()
+    // The public landing page loads Clerk and does not redirect.
     await page.goto('/')
-    await clerk.signIn({ page, emailAddress: E2E_USER_EMAIL })
+    let usable = await hasClerkUser(page)
+    let reloadedLatest = false
+
+    for (;;) {
+      // A newer snapshot (another worker's fallback) may already be on disk.
+      const latestText = readStateText(file)
+      const latest = parseState(latestText)
+      const step = nextSignInStep({
+        usable,
+        latestIsNewer: Boolean(latest) && latestText !== loadedStateText,
+        reloadedLatest,
+        fallbackSignIns,
+      })
+      if (step === 'ready') break
+      if (step === 'reload') {
+        reloadedLatest = true
+        await resetState(context, page)
+        await applyState(context, page, latest!)
+        await page.reload()
+        usable = await hasClerkUser(page)
+        continue
+      }
+      if (step === 'fail') {
+        throw new Error(
+          `Clerk session unusable and this worker (pid ${process.pid}) already used its fallback sign-in; state file: ${file}`
+        )
+      }
+      fallbackSignIns += 1
+      await clerkTesting()
+      await resetState(context, page)
+      await page.reload()
+      await signInOnce(page, 'fallback')
+      if (!(await hasClerkUser(page))) {
+        throw new Error(
+          `Fallback sign-in finished but window.Clerk.user is missing (pid ${process.pid})`
+        )
+      }
+      writeStateAtomically(file, await context.storageState())
+      break
+    }
     await provide()
   },
 })

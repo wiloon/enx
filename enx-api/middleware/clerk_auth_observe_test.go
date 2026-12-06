@@ -26,7 +26,7 @@ func observeClerkAuth(cfg ClerkConfig, authHeader string, obs AuthObserver) {
 	if authHeader != "" {
 		c.Request.Header.Set("Authorization", authHeader)
 	}
-	ClerkAuth(cfg, obs)(c)
+	ClerkAuth(cfg, testSignIn(), obs)(c)
 }
 
 // ADR-040: every token check reports how it ended, so "session expired"

@@ -10,7 +10,7 @@ This document explains the testing strategy and how to run different types of te
 - **Speed**: Fast (milliseconds)
 - **Dependencies**: None (no database, no config files)
 - **Examples**: 
-  - `enx/ecp_test.go` - Tests string processing logic like `SetEnglish()`
+  - `dictionary/word_test.go` - Tests string processing logic like `SetEnglish()`
   - `version/version_test.go` - Tests version formatting
   - `repo/redisx/redis_test.go` - Tests utility functions
 
@@ -20,7 +20,7 @@ This document explains the testing strategy and how to run different types of te
 - **Speed**: Slower (seconds)
 - **Dependencies**: None outside the test: each one opens its own SQLite file under `t.TempDir()`
 - **Examples**:
-  - `enx/ecp_integration_test.go` - Tests word save/translate with database
+  - `dictionary/adapters/looked_up_words_test.go` - Tests the looked-up words query against a SQLite database
   - `repo/repo_test.go` - Tests repository layer with database
   - `ecdict/ecdict_test.go` - Tests ECDICT lookup (exact, case-insensitive, sw; exchange-only forms are misses)
   - `dictionary/lookup_test.go` - Tests lookup unavailable without ECDICT
@@ -61,8 +61,8 @@ cd enx-api && task test-all
 
 ### Unit Test Example
 ```go
-// enx/ecp_test.go
-package enx
+// dictionary/word_test.go
+package dictionary
 
 import "testing"
 
@@ -77,32 +77,7 @@ func TestWordSuffix(t *testing.T) {
 ```
 
 ### Integration Test Example
-```go
-// enx/ecp_integration_test.go
-//go:build integration
-// +build integration
-
-package enx
-
-import (
-    "testing"
-    "enx-api/utils/sqlitex"
-    "enx-api/utils/logger"
-)
-
-func init() {
-    logger.Init("CONSOLE", "debug", "rssx-api")
-    sqlitex.Init()
-}
-
-func TestRemoveDuplcateWord(t *testing.T) {
-    word := Word{}
-    word.SetEnglish("Kehinde")
-    word.Save()              // Requires database
-    word.Translate(1)        // Requires database
-    // ... assertions
-}
-```
+See `dictionary/adapters/looked_up_words_test.go`: it carries the `//go:build integration` tag and opens its own SQLite database with `sqlitextest.Open(t)`.
 
 ## CI/CD Pipeline
 

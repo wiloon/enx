@@ -10,3 +10,10 @@ export const SITE_NAV = [
   { key: 'whyCatglish', href: '/#compare' },
   { key: 'help', href: '/help' },
 ] as const
+
+// The China public review deployment has no help guides (#1424).
+export function siteNavFor(edition: 'global' | 'cn') {
+  return edition === 'cn'
+    ? SITE_NAV.filter((item) => item.key !== 'help')
+    : SITE_NAV
+}
