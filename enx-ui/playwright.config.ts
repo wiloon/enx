@@ -15,6 +15,11 @@ initAuthRunId()
 // so Next can take the origin as API_BASE_URL when both webServers start.
 const E2E_API_STUB_ORIGIN = 'http://127.0.0.1:18091'
 const ZH_ORIGIN = 'http://localhost:3001'
+// The China edition server (#1424) and the request recorder its API_BASE_URL
+// points at: the shell must render without enx-api, so the recorder must see
+// nothing.
+const CN_ORIGIN = 'http://localhost:3002'
+const E2E_REQUEST_SENTINEL_ORIGIN = 'http://127.0.0.1:18092'
 
 // Both Next servers share these (see the second server below for what differs).
 const NEXT_ENV = {
@@ -61,14 +66,14 @@ export default defineConfig({
     {
       // Tests and describes tagged @signed-in run in `chromium-signed-in`.
       name: 'chromium',
-      testIgnore: /ui-default-zh\.spec\.ts/,
+      testIgnore: /ui-default-zh\.spec\.ts|cn-edition\.spec\.ts/,
       grepInvert: SIGNED_IN_TAG_PATTERN,
       use: { ...devices['Desktop Chrome'] },
     },
     {
       // Loads the saved session. A failed setup blocks this project only.
       name: 'chromium-signed-in',
-      testIgnore: /ui-default-zh\.spec\.ts/,
+      testIgnore: /ui-default-zh\.spec\.ts|cn-edition\.spec\.ts/,
       grep: SIGNED_IN_TAG_PATTERN,
       dependencies: loginAvailable ? [AUTH_SETUP_PROJECT] : [],
       metadata: { loadsAuthState: true },
@@ -80,8 +85,20 @@ export default defineConfig({
       testMatch: /ui-default-zh\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], baseURL: ZH_ORIGIN },
     },
+    {
+      // The China public review edition (#1424): EDITION=cn AUTH_PROVIDER=none
+      // UI_DEFAULT_LANGUAGE=zh, no Clerk credentials.
+      name: 'chromium-cn',
+      testMatch: /cn-edition\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], baseURL: CN_ORIGIN },
+    },
   ],
   webServer: [
+    {
+      command: 'node ./e2e/request-sentinel.mjs',
+      url: `${E2E_REQUEST_SENTINEL_ORIGIN}/__sentinel/requests`,
+      reuseExistingServer: !process.env.CI,
+    },
     {
       command: 'node ./e2e/free-daily-lookup-limit-stub.mjs',
       url: `${E2E_API_STUB_ORIGIN}/api/dictionary/free-daily-lookup-limit`,
@@ -113,6 +130,26 @@ export default defineConfig({
         ...NEXT_ENV,
         UI_DEFAULT_LANGUAGE: 'zh',
         NEXT_DIST_DIR: '.next-zh',
+      },
+    },
+    {
+      // EDITION=cn with no Clerk credentials at all, in its own build
+      // directory. API_BASE_URL points at the request recorder, a test-only
+      // override: production leaves it unset.
+      command: './node_modules/.bin/next dev --turbopack --port 3002',
+      url: CN_ORIGIN,
+      reuseExistingServer: !process.env.CI,
+      env: {
+        API_BASE_URL: E2E_REQUEST_SENTINEL_ORIGIN,
+        ENX_EXTENSION_ID: SITE.chromeExtensionId,
+        ENX_EXTENSION_WEB_STORE_URL: SITE.chromeWebStoreUrl,
+        CLERK_PUBLISHABLE_KEY: '',
+        CLERK_SECRET_KEY: '',
+        EDITION: 'cn',
+        AUTH_PROVIDER: 'none',
+        UI_DEFAULT_LANGUAGE: 'zh',
+        SITE_URL: CN_ORIGIN,
+        NEXT_DIST_DIR: '.next-cn',
       },
     },
   ],
