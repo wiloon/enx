@@ -1,5 +1,11 @@
 import type { Metadata } from 'next'
-import { LegalPage, List, Section, Term } from '@/components/site/LegalPage'
+import {
+  LegalPage,
+  List,
+  Section,
+  Term,
+  legalHref,
+} from '@/components/site/LegalPage'
 import { AI_PROVIDER, LEGAL, SUBPROCESSORS } from '@/lib/legal'
 import { SITE } from '@/lib/site'
 
@@ -334,7 +340,7 @@ export default function PrivacyPolicyZhPage() {
           处理它，只回传给我们一个客户编号、你的订阅状态，以及用于显示的后四位。
           退款事宜见{' '}
           <a
-            href="/zh/refund"
+            href={legalHref('/refund', 'zh')}
             className="underline underline-offset-4 hover:text-foreground"
           >
             退款政策
@@ -439,7 +445,7 @@ export default function PrivacyPolicyZhPage() {
         <p>
           单词释义来自第三方词典。各来源与许可见{' '}
           <a
-            href="/zh/data-sources"
+            href={legalHref('/data-sources', 'zh')}
             className="underline underline-offset-4 hover:text-foreground"
           >
             数据来源

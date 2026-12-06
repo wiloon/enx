@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { useLocale, useTranslations } from 'next-intl'
 import { SITE } from '@/lib/site'
+import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage } from '@/lib/uiLanguage'
 import ChromeStoreCta from './ChromeStoreCta'
 import HeroSecondaryCta from './HeroSecondaryCta'
@@ -52,7 +53,11 @@ export default function Hero() {
           price: subscriptionPlans[0].priceLabel,
           link: (chunks) => (
             <Link
-              href={hrefInUiLanguage('/pricing', language)}
+              href={hrefInUiLanguage(
+                '/pricing',
+                language,
+                currentUiDefaultLanguage()
+              )}
               className="underline hover:text-foreground"
             >
               {chunks}

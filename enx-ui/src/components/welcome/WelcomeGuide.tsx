@@ -43,6 +43,7 @@ import InstallWalkthrough from './InstallWalkthrough'
 import WordLookupIllustration from './WordLookupIllustration'
 import BrandMark from '@/components/site/BrandMark'
 import HomeLink from '@/components/site/HomeLink'
+import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage } from '@/lib/uiLanguage'
 import type { UiLanguage } from '@/lib/uiLanguage'
 import UiLanguageSwitch from '@/components/site/UiLanguageSwitch'
@@ -106,7 +107,7 @@ export default function WelcomeGuide({
   const router = useRouter()
   const t = useTranslations('Welcome')
   const locale = useLocale() as UiLanguage
-  const home = hrefInUiLanguage('/', locale)
+  const home = hrefInUiLanguage('/', locale, currentUiDefaultLanguage())
   const { isLoading, isAuthenticated } = useAuth()
   const signedIn = isLoading ? undefined : isAuthenticated
   const learningMark = useLearningModeMark()

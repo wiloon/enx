@@ -3,6 +3,7 @@
 import { Languages } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import { usePathname, useRouter } from 'next/navigation'
+import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import {
   UI_LANGUAGES,
   isLocalisedByChoice,
@@ -43,7 +44,11 @@ export default function UiLanguageSwitch({
   const choose = (language: UiLanguage) => {
     recordChoice(language)
     onSwitch?.()
-    const next = uiLanguageSwitch(pathname, language)
+    const next = uiLanguageSwitch(
+      pathname,
+      language,
+      currentUiDefaultLanguage()
+    )
     if (next.kind === 'navigate') router.push(next.href)
     // A page localised by choice has one URL: re-render it in place, so the
     // page keeps its state and the root layout re-reads the cookie.

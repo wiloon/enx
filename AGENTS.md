@@ -91,6 +91,7 @@ All three sub-projects keep the domain apart from the machinery around it:
 | [docs/agents/article-detection.md](docs/agents/article-detection.md) | reading or changing how enx-chrome finds a page's article: injection, site adapters, selectors, fallbacks, lookup exclusions |
 | [docs/agents/icons.md](docs/agents/icons.md) | placing or changing an icon in enx-ui or enx-chrome |
 | [docs/agents/ui-design.md](docs/agents/ui-design.md) | building or restyling anything a user sees: an enx-ui page, the extension's popup, side panel or word popover |
+| [docs/agents/releasing.md](docs/agents/releasing.md) | preparing or advising on a `v*` or `chrome-v*` production tag; `task release:check`, `task chrome:release` |
 | [docs/agents/contributions.md](docs/agents/contributions.md) | a change touches an area whose past lessons matter; add an entry after significant work |
 
 ## Agent skills

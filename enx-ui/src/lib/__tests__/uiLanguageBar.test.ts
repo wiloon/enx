@@ -70,7 +70,17 @@ describe('uiLanguageOfPathname', () => {
     ['/', 'en'],
     ['/privacy', 'en'],
     ['/zhuang', 'en'],
-  ])('reads %s as %s', (pathname, language) => {
-    expect(uiLanguageOfPathname(pathname)).toBe(language)
+  ])('reads %s as %s with an English default', (pathname, language) => {
+    expect(uiLanguageOfPathname(pathname, 'en')).toBe(language)
+  })
+
+  it.each([
+    ['/en', 'en'],
+    ['/en/pricing', 'en'],
+    ['/', 'zh'],
+    ['/pricing', 'zh'],
+    ['/entry', 'zh'],
+  ])('reads %s as %s with a Chinese default', (pathname, language) => {
+    expect(uiLanguageOfPathname(pathname, 'zh')).toBe(language)
   })
 })

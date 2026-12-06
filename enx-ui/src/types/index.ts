@@ -325,6 +325,47 @@ export interface AdminFunnelPage {
   cohorts: AdminFunnelCohort[]
 }
 
+// The admin beta endpoints (ADR-102 Decision 7). Times are Unix milliseconds,
+// null while unset.
+export interface BetaProgram {
+  id: number
+  name: string
+  created_at: number
+  ended_at: number | null
+}
+
+export type BetaLinkState = string
+
+export interface BetaLink {
+  id: number
+  program_id: number
+  token: string
+  state: BetaLinkState
+  max_claims: number
+  claim_count: number
+  allowed_email: string
+  expires_at: number | null
+  revoked_at: number | null
+  created_at: number
+}
+
+export interface BetaMember {
+  id: number
+  program_id: number
+  user_id: string
+  email: string
+  credits_granted: number
+  started_at: number
+  ended_at: number | null
+  end_reason: string
+}
+
+export interface BetaLinkInput {
+  max_claims: number
+  allowed_email?: string
+  expires_at?: number
+}
+
 // GET /api/admin/users/:id
 export interface AdminUserDetail {
   user: AdminUserSummary & {

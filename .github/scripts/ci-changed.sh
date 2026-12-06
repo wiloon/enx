@@ -23,6 +23,7 @@ MAPPING=(
   "ci:ui enx-ui-ci.yml"
   "ci:chrome enx-chrome-ci.yml"
   "ci:copied-files copied-files.yml"
+  "ci:duplicates duplicates.yml"
 )
 
 die() {
@@ -115,6 +116,9 @@ if [ "$dry_run" = 1 ]; then
   echo "Dry run: ${selected[*]} not run."
   exit 0
 fi
+
+# ci:duplicates reads this to check the same BASE.
+export CI_BASE="$base"
 
 for task in "${selected[@]}"; do
   echo "==> $task"

@@ -27,3 +27,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: bash .github/scripts/__tests__/ci-changed.test.sh
+      - run: bash .github/scripts/__tests__/check-duplicates.test.sh

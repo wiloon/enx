@@ -9,7 +9,6 @@ import (
 	"enx-api/aitranslate/aifailure"
 	"enx-api/dictionary"
 	dictionaryhttp "enx-api/dictionary/httpapi"
-	"enx-api/enx"
 	"enx-api/middleware"
 	"enx-api/utils/logger"
 
@@ -54,7 +53,7 @@ func (h *Handler) AIWord(c *gin.Context) {
 		return
 	}
 
-	word := enx.Word{}
+	word := dictionary.Word{}
 	word.SetEnglish(req.Word)
 
 	res, err := h.ai.DefineWithAI(c.Request.Context(), word.English, userID, lang)
@@ -102,7 +101,7 @@ func (h *Handler) AIWord(c *gin.Context) {
 	}
 
 	payload := struct {
-		enx.Word
+		dictionary.Word
 		LoadCount *int `json:"LoadCount,omitempty"`
 	}{Word: word, LoadCount: loadCount}
 	c.JSON(http.StatusOK, gin.H{"found": true, "word": payload})
@@ -110,7 +109,7 @@ func (h *Handler) AIWord(c *gin.Context) {
 
 // englishAIWordPayload is the en AI-word envelope: entries definition fields
 // plus ExplanationLanguage, with empty Chinese and Pronunciation.
-func englishAIWordPayload(word enx.Word, res dictionary.Result, loadCount *int, lang dictionary.Language) any {
+func englishAIWordPayload(word dictionary.Word, res dictionary.Result, loadCount *int, lang dictionary.Language) any {
 	type senseJSON struct {
 		Pos     string `json:"pos"`
 		Gloss   string `json:"gloss"`

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
 import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
 import DataSourcesPage, { metadata as en } from './DataSourcesEn'
 import DataSourcesZhPage, { metadata as zh } from './DataSourcesZh'
@@ -13,7 +14,11 @@ export async function generateMetadata({
   if (!isUiLanguage(locale)) notFound()
   return {
     ...(locale === 'zh' ? zh : en),
-    alternates: localisedAlternates('/data-sources', locale),
+    alternates: localisedAlternates(
+      '/data-sources',
+      locale,
+      serverUiDefaultLanguage()
+    ),
   }
 }
 
