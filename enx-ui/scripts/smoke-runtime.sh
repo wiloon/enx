@@ -115,7 +115,7 @@ fi
 
 echo "✅ smoke: GET / -> 200, runtime key and extension id served"
 
-# ADR-105: every localised public page renders per request, so each of the 12
+# ADR-105: every localised public page renders per request, so each of the 14
 # URLs (English and Chinese landing, pricing, legal and data-source pages)
 # must serve the same runtime values from the one image, with absolute,
 # reciprocal canonical and hreflang URLs on the runtime site origin.
@@ -139,13 +139,21 @@ check_localised() {
   grep -Eq "<link[^>]*hrefLang=\"zh\"[^>]*href=\"$(url_re "$lang_zh")\"" "$BODY" \
     || fail "${path}: hreflang zh is not ${SITE_URL}${lang_zh}"
 }
+# The beta page renders its content in <main lang>; check the page language on
+# the body fetched by the check_localised call just before.
+check_beta_lang() {
+  grep -Eq "<main[^>]*lang=\"$2\"" "$BODY" \
+    || fail "$1: beta content is not rendered with <main lang=\"$2\">"
+}
 check_localised / / /zh
 check_localised /zh / /zh
-for page in pricing privacy terms refund data-sources; do
+for page in pricing privacy terms refund data-sources beta; do
   check_localised "/${page}" "/${page}" "/zh/${page}"
+  [ "$page" != beta ] || check_beta_lang "/${page}" en
   check_localised "/zh/${page}" "/${page}" "/zh/${page}"
+  [ "$page" != beta ] || check_beta_lang "/zh/${page}" zh
 done
-echo "✅ smoke: 12 localised URLs -> 200, runtime values, canonical and hreflang on ${SITE_URL}"
+echo "✅ smoke: 14 localised URLs -> 200, runtime values, canonical and hreflang on ${SITE_URL}"
 
 if [ -n "${SMOKE_VERSION:-}" ]; then
   grep -q "\"ENX_VERSION\":\"${SMOKE_VERSION}\"" "$BODY" \
@@ -214,9 +222,11 @@ done
 grep -Eq '<html[^>]*lang="zh"' "$BODY" || fail "zh default: / is not rendered with <html lang=\"zh\">"
 check_localised / /en /
 check_localised /en /en /
-for page in pricing privacy terms refund data-sources; do
+for page in pricing privacy terms refund data-sources beta; do
   check_localised "/${page}" "/en/${page}" "/${page}"
+  [ "$page" != beta ] || check_beta_lang "/${page}" zh
   check_localised "/en/${page}" "/en/${page}" "/${page}"
+  [ "$page" != beta ] || check_beta_lang "/en/${page}" en
 done
 code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}/en/pricing" || true)"
 grep -Eq '<html[^>]*lang="en"' "$BODY" || fail "zh default: /en/pricing is not rendered with <html lang=\"en\">"

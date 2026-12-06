@@ -80,6 +80,38 @@ describe('UiLanguageSwitch on a Chinese-default deployment', () => {
     expect(document.cookie).toContain('catglish_ui_language=zh')
     expect(push).toHaveBeenCalledWith('/pricing')
   })
+
+  it.each([
+    ['/beta', 'zh', /English/, '/en/beta'],
+    ['/en/beta', 'en', /简体中文/, '/beta'],
+  ] as const)(
+    'takes %s to the other-language beta page',
+    (from, language, button, to) => {
+      pathname = from
+      renderWithIntl(<UiLanguageSwitch variant="bar" />, language)
+
+      fireEvent.click(screen.getByRole('button', { name: button }))
+
+      expect(push).toHaveBeenCalledWith(to)
+    }
+  )
+})
+
+describe('UiLanguageSwitch on the English-default beta page', () => {
+  it.each([
+    ['/beta', 'en', /简体中文/, '/zh/beta'],
+    ['/zh/beta', 'zh', /English/, '/beta'],
+  ] as const)(
+    'takes %s to the other-language beta page',
+    (from, language, button, to) => {
+      pathname = from
+      renderWithIntl(<UiLanguageSwitch variant="bar" />, language)
+
+      fireEvent.click(screen.getByRole('button', { name: button }))
+
+      expect(push).toHaveBeenCalledWith(to)
+    }
+  )
 })
 
 describe('UiLanguageSwitch on /welcome (localised by choice)', () => {

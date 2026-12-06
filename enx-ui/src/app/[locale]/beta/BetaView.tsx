@@ -1,0 +1,80 @@
+import { useLocale, useTranslations } from 'next-intl'
+import SiteHeader from '@/components/site/SiteHeader'
+import SiteFooter from '@/components/site/SiteFooter'
+import { LEGAL } from '@/lib/legal'
+
+// The /beta page (#1323): what the closed beta is, what testers get and how
+// feedback is rewarded. Plain prose in both languages from the same message
+// keys; not a LegalPage, so no effective date or translation notice.
+export default function BetaView() {
+  const t = useTranslations('Beta')
+  const locale = useLocale()
+  const sections = [
+    { id: 'what', heading: 'whatHeading', paragraphs: ['whatBody'] },
+    {
+      id: 'get',
+      heading: 'getHeading',
+      paragraphs: ['getCredits', 'getBadge', 'getSame'],
+    },
+  ] as const
+  const closing = [
+    { id: 'reward', heading: 'rewardHeading', paragraphs: ['rewardBody'] },
+    { id: 'who', heading: 'whoHeading', paragraphs: ['whoBody'] },
+  ] as const
+  const renderSection = (section: {
+    id: string
+    heading: string
+    paragraphs: readonly string[]
+  }) => (
+    <section
+      key={section.id}
+      aria-labelledby={`beta-${section.id}`}
+      className="space-y-3"
+    >
+      <h2 id={`beta-${section.id}`} className="text-2xl font-semibold">
+        {t(section.heading)}
+      </h2>
+      {section.paragraphs.map((key) => (
+        <p key={key} className="leading-relaxed">
+          {t(key)}
+        </p>
+      ))}
+    </section>
+  )
+  return (
+    <>
+      <SiteHeader />
+      <main
+        lang={locale}
+        className="mx-auto max-w-3xl space-y-10 px-4 py-16 sm:px-6"
+      >
+        <h1 className="text-4xl font-bold tracking-tight">{t('title')}</h1>
+        {sections.map(renderSection)}
+        <section aria-labelledby="beta-feedback" className="space-y-3">
+          <h2 id="beta-feedback" className="text-2xl font-semibold">
+            {t('feedbackHeading')}
+          </h2>
+          <p className="leading-relaxed">{t('feedbackIntro')}</p>
+          <ol className="list-decimal space-y-2 pl-6 leading-relaxed [overflow-wrap:anywhere]">
+            <li>{t('channelExtension')}</li>
+            <li>{t('channelWebsite')}</li>
+            <li>
+              {t.rich('channelEmail', {
+                mail: () => (
+                  <a
+                    href={`mailto:${LEGAL.contactEmail}`}
+                    className="underline hover:text-foreground"
+                  >
+                    {LEGAL.contactEmail}
+                  </a>
+                ),
+              })}
+            </li>
+          </ol>
+        </section>
+        {closing.map(renderSection)}
+      </main>
+      <SiteFooter />
+    </>
+  )
+}

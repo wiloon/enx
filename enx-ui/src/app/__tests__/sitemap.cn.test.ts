@@ -37,6 +37,8 @@ describe('the cn edition sitemap', () => {
         '/en/refund',
         '/data-sources',
         '/en/data-sources',
+        '/beta',
+        '/en/beta',
       ]
         .map((path) => `https://catglish.net${path || '/'}`)
         .sort()
