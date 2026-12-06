@@ -59,11 +59,7 @@ import {
   type LearningModeStatus,
 } from '@/lib/learningModeStatus'
 import { autoEnableOnSignInReturn, maybeAutoEnable } from './autoEnable'
-import { runDictionaryLookup } from '@/lib/dictionaryLookup'
-import {
-  createPopoverLookupGate,
-  rereadForExplanationLanguage,
-} from '@/lib/explanationLanguageReread'
+import { createWordPopoverCallbacks } from '@/lib/wordPopoverCallbacks'
 import { type RecordLookup } from '@/lib/queryCount'
 import { nearestElement, referenceLineHeight } from '@/lib/rangeUtils'
 import { createSpaRebuilder, waitForContentReady } from './spaRebuild'
@@ -90,41 +86,17 @@ import {
 } from './readingTracker'
 import { listenForStandDown } from '@/lib/orphanStandDown'
 import {
-  currentWordAtom,
-  isTranslatingAtom,
-  errorAtom,
-  lookupNoticeAtom,
-  errorNeedsReloadAtom,
-  sentencePanelHintAtom,
-  sessionUnverifiedAtom,
-  signedOutAtom,
-  anonymousNoticeAtom,
-} from '@/store/atoms'
-import {
   mayOpenAccountSidePanel,
   type LearningAccess,
 } from '@/lib/learningAccess'
+import { sentencePanelHintAtom } from '@/store/atoms'
+import { showAnonymousSentencePrompt } from '@/lib/anonymousLookup'
 import {
-  showAnonymousLookup,
-  showAnonymousSentencePrompt,
-  type AnonymousLookup,
-} from '@/lib/anonymousLookup'
-import {
-  isSignedOutFailure,
-  isUnverifiedFailure,
-  showSessionUnverified,
-  showSignedOut,
   statusAfterSessionLoss,
+  showSignedOut,
   type SessionLossCause,
 } from '@/lib/signedOut'
 import WordPopover from '@/components/WordPopover'
-import {
-  handleLookupMiss,
-  resetAiLookup,
-  runAiLookup,
-  type AiLookupDeps,
-} from '@/lib/aiLookupFlow'
-import { bindPopoverAiLookupGate } from '@/lib/popoverAiLookupGate'
 import PinHint from '@/components/PinHint'
 import tailwindCss from '@/index.css?inline'
 import { config } from '@/config/env'
@@ -134,10 +106,7 @@ import {
   decideReviewListResult,
   decideWords,
 } from '@/lib/articleRunOutcome'
-import {
-  LOOKUP_FAILED_MESSAGE,
-  sendRuntimeMessage,
-} from '@/lib/extensionContext'
+import { sendRuntimeMessage } from '@/lib/extensionContext'
 import {
   createReadingPositionRecorder,
   type ReadingPositionMessage,
@@ -552,11 +521,11 @@ const openAnchoredOverlay = (reference: Range) => {
 
 // Create and show word overlay using the Popover API + Floating UI, positioned
 // against `reference` -- a Range over the clicked word (or the drag-selection).
+// The callback rules live in lib/wordPopoverCallbacks.ts; this creates and
+// mounts the overlay and renders the popover.
 const showWordPopover = async (word: string, reference: Range) => {
   if (!word || word.trim() === '') return
   recordSentenceOf(reference, word)
-
-  const isCurrentAccount = accountScope.capture()
   console.log('Showing overlay for word:', word)
 
   // A newer word popover supersedes any pending hover-panel hint.
@@ -566,294 +535,46 @@ const showWordPopover = async (word: string, reference: Range) => {
   const { overlay, root, mount, armListeners, isCurrent } =
     openAnchoredOverlay(reference)
 
-  // Optimistic broadcast (ADR-053): the underline goes at once, here and --
-  // because runtime.sendMessage reaches every extension page -- in the Side
-  // Panel, which hears the same markKnown message. Background alone
-  // replies, once the API call (an idempotent PUT that background retries,
-  // #133) is done. A call that still fails is left as is: the word is simply
-  // underlined again on a later page, where the user can mark it again.
-  const handleMarkKnown = async (englishWord: string) => {
-    const cached = wordCache[wordKey(englishWord)]
-    const updated: WordData = cached
-      ? { ...cached, Known: true }
-      : {
-          Key: englishWord,
-          English: englishWord,
-          Pronunciation: '',
-          Chinese: '',
-          LoadCount: 0,
-          Known: true,
-          WordType: 0,
-        }
-    wordCache[wordKey(englishWord)] = updated
-    contentScriptStore.set(currentWordAtom, updated)
-    wordChanged(englishWord)
-    overlay.hidePopover()
-
-    try {
-      const response = await sendToBackground({
-        type: 'markKnown',
-        word: englishWord,
-      })
-      if (!response.success) {
-        console.warn('Marking word as known failed:', response.error)
-      }
-    } catch (error) {
-      console.error('Error marking word as known:', error)
-    }
-  }
-
-  // Trigger path③ (spec §3.2): best-effort direct panel open, falling back to
-  // "please click/right-click the toolbar icon" guidance if the click's user
-  // gesture didn't survive being forwarded through runtime.sendMessage.
-  const handleOpenSentencePanel = async () => {
-    // ADR-095: anonymous mode never opens the Side Panel; Sign in stays in
-    // this popover.
-    if (!mayOpenAccountSidePanel(runAccess)) {
-      showAnonymousSentencePrompt(contentScriptStore)
-      return
-    }
-    contentScriptStore.set(sentencePanelHintAtom, null)
-
-    const sentenceContext = WordProcessor.extractSentenceContext(
-      reference,
-      word
-    )
-    const sentence = sentenceContext?.sentence || word
-
-    // ADR-025: mark the sentence so it's findable again after the user
-    // returns from the side panel. Word-click path only -- drag-select
-    // (ADR-007) and phrase lookup (ADR-008/017) already leave the browser's
-    // own selection highlight in place. ADR-085: the clicked word gets its
-    // own, deeper mark inside it.
-    if (sentenceContext?.range) {
-      setActiveSentenceHighlight(sentenceContext.range, reference)
-    }
-
-    // ADR-085: the popover closes only once the panel really opened; any
-    // other outcome keeps it, with the hint in it. The reply can arrive
-    // after the user opened another word or switched account, and then it
-    // touches nothing.
-    const isCurrentReply = () => isCurrent() && isCurrentAccount()
-    const showHint = () =>
-      contentScriptStore.set(
-        sentencePanelHintAtom,
-        'Saved. Click or right-click the Catglish toolbar icon to view the sentence translation.'
-      )
-    try {
-      const response = await sendToBackground({
-        type: 'openSentencePanel',
-        word,
-        sentence,
-        wordStates: sentenceWordStates(sentence, wordCache),
-      })
-      if (!isCurrentReply()) return
-      if (response.success && response.panelOpened) {
-        hideCurrentOverlay()
-      } else {
-        showHint()
-      }
-    } catch (error) {
-      console.error('Error opening sentence panel:', error)
-      if (isCurrentReply()) showHint()
-    }
-  }
-
-  // ADR-098: after 中 / EN is saved, re-read this word with no count. A late
-  // answer for another word or the previous language is dropped by the gate.
-  // AI requests capture the same gate so a late answer from before a switch
-  // cannot write the popover or wordCache (#1236).
-  const lookupGate = createPopoverLookupGate()
-  let activeGate = lookupGate.beginInitial()
-  const initialGate = activeGate
-
-  // The AI word fallback (ADR-045): what a lookup that found nothing offers,
-  // and what to do with an AI-made definition. Its answer can arrive seconds
-  // later, after the user has clicked another word, so every step checks that
-  // this popup is still the current one -- and the account it was asked for.
-  const baseAiDeps: AiLookupDeps = {
+  const callbacks = createWordPopoverCallbacks(word, {
     store: contentScriptStore,
-    isCurrent: () => isCurrent() && isCurrentAccount(),
-    onDefined: defined => {
-      wordCache[wordKey(word)] = defined
-      wordChanged(word)
-      // A word the AI was confident enough to store is in the user's
-      // vocabulary like any other lookup; mirror it into the side panel.
-      sendToBackground({
-        type: 'recordPageWordLookup',
-        word: word.trim().toLowerCase(),
-        ecp: defined,
-      })
-    },
+    isCurrentOverlay: isCurrent,
+    captureAccount: accountScope.capture,
+    send: sendToBackground,
+    wordCache,
+    wordChanged,
     recordLookup,
-  }
-  const aiDepsFor = (gate: { isCurrent: () => boolean }) =>
-    bindPopoverAiLookupGate(baseAiDeps, gate)
-  const handleAiLookup = () => {
-    const current = contentScriptStore.get(currentWordAtom)
-    void runAiLookup(
-      current?.English || word,
-      { auto: false },
-      aiDepsFor(activeGate)
-    )
-  }
-  // Retry on the unverified notice (#686): the request that came back
-  // unverified is sent again as a fresh attempt with its own outcome.
-  const handleRetryUnverified = () => {
-    const request = contentScriptStore.get(sessionUnverifiedAtom)
-    contentScriptStore.set(lookupNoticeAtom, null)
-    contentScriptStore.set(sessionUnverifiedAtom, null)
-    if (request === 'ai-lookup') {
-      handleAiLookup()
-      return
-    }
-    contentScriptStore.set(isTranslatingAtom, true)
-    void fetchTranslation()
-  }
-
-  const handleExplanationLanguageChanged = (language: string) => {
-    activeGate = lookupGate.beginSwitch(language)
-    const switchGate = activeGate
-    void rereadForExplanationLanguage(word.trim(), language, {
-      store: contentScriptStore,
-      state: contentScriptStore.get(currentWordAtom) ?? undefined,
-      get: (w, refresh) =>
-        sendToBackground({
-          type: 'getOneWord',
-          word: w,
-          ...(refresh ? { refresh } : {}),
-        }),
-      record: wordId => sendToBackground({ type: 'recordWordLookup', wordId }),
-      isActive: isCurrentAccount,
-      isCurrent: () =>
-        isCurrent() && isCurrentAccount() && switchGate.isCurrent(),
-      mirror: wordData =>
-        void sendRuntimeMessage({
-          type: 'recordPageWordLookup',
-          word: word.trim().toLowerCase(),
-          ecp: wordData,
-          reread: true,
-        }),
-      onMiss: wordData => handleLookupMiss(wordData, aiDepsFor(switchGate)),
-    })
-  }
+    access: () => runAccess,
+    hidePopover: () => overlay.hidePopover(),
+    closeOverlay: hideCurrentOverlay,
+    sentenceContext: () =>
+      WordProcessor.extractSentenceContext(reference, word),
+    // ADR-085: the clicked word gets its own, deeper mark inside the sentence.
+    highlightSentence: range => setActiveSentenceHighlight(range, reference),
+    stampLookedUp: () =>
+      stampLookedUp(document, window.location, config.uiOrigins),
+  })
 
   root.render(
     <Provider store={contentScriptStore}>
       <WordPopover
         word={word}
         onClose={() => overlay.hidePopover()}
-        onMarkKnown={handleMarkKnown}
-        onOpenSentencePanel={handleOpenSentencePanel}
-        onAiLookup={handleAiLookup}
+        onMarkKnown={callbacks.markKnown}
+        onOpenSentencePanel={callbacks.openSentencePanel}
+        onAiLookup={callbacks.aiLookup}
         onSignIn={() => void sendRuntimeMessage({ action: 'openWebSignIn' })}
-        onRetryUnverified={handleRetryUnverified}
-        onExplanationLanguageChanged={handleExplanationLanguageChanged}
+        onRetryUnverified={callbacks.retryUnverified}
+        onExplanationLanguageChanged={callbacks.explanationLanguageChanged}
       />
     </Provider>
   )
 
-  // 5. Show loading state
-  contentScriptStore.set(currentWordAtom, null)
-  contentScriptStore.set(isTranslatingAtom, true)
-  contentScriptStore.set(errorAtom, null)
-  contentScriptStore.set(lookupNoticeAtom, null)
-  contentScriptStore.set(errorNeedsReloadAtom, false)
-  contentScriptStore.set(signedOutAtom, false)
-  contentScriptStore.set(sessionUnverifiedAtom, null)
-  contentScriptStore.set(anonymousNoticeAtom, null)
-  contentScriptStore.set(sentencePanelHintAtom, null)
-  resetAiLookup(contentScriptStore)
-
-  // 6. Add to DOM, show Popover, start position tracking
+  // Show the loading state, add to DOM, show Popover, start position
+  // tracking, then fetch the word.
+  callbacks.showLoading()
   mount()
   armListeners()
-
-  // 7. Fetch word translation
-  await fetchTranslation()
-
-  async function fetchTranslation() {
-    // ADR-095 Decision 3: one request per click, nothing cached or counted.
-    if (runAccess === 'anonymous') {
-      const response = (await sendToBackground({
-        type: 'getAnonymousEntry',
-        word: word.trim(),
-      })) as unknown as AnonymousLookup | undefined
-      if (!isCurrent()) return
-      const result =
-        response && 'outcome' in response
-          ? response
-          : { outcome: 'failed' as const, error: LOOKUP_FAILED_MESSAGE }
-      showAnonymousLookup(contentScriptStore, result)
-      // ADR-095 Decision 9: welcome reads this on enx-ui only.
-      if (result.outcome === 'found') {
-        stampLookedUp(document, window.location, config.uiOrigins)
-      }
-      return
-    }
-    try {
-      const wordData = await runDictionaryLookup(
-        word.trim(),
-        { counts: true },
-        {
-          get: (word, refresh) =>
-            sendToBackground({
-              type: 'getOneWord',
-              word,
-              ...(refresh ? { refresh } : {}),
-            }),
-          record: wordId =>
-            sendToBackground({ type: 'recordWordLookup', wordId }),
-          isActive: isCurrentAccount,
-          isCurrent: () =>
-            isCurrent() && isCurrentAccount() && initialGate.isCurrent(),
-          onDefinition: data => {
-            contentScriptStore.set(currentWordAtom, data)
-            contentScriptStore.set(isTranslatingAtom, false)
-            stampLookedUp(document, window.location, config.uiOrigins)
-          },
-          onCounted: data => {
-            wordCache[wordKey(word)] = data
-            wordChanged(word)
-            void sendToBackground({
-              type: 'recordPageWordLookup',
-              word: word.trim().toLowerCase(),
-              ecp: data,
-            })
-          },
-          onRecordFailure: response =>
-            contentScriptStore.set(lookupNoticeAtom, response),
-          onFailure: response => {
-            if (isSignedOutFailure(response)) {
-              showSignedOut(contentScriptStore)
-            } else if (isUnverifiedFailure(response)) {
-              showSessionUnverified(contentScriptStore, 'lookup')
-            } else {
-              contentScriptStore.set(
-                errorAtom,
-                response.error || 'Translation service unavailable'
-              )
-              contentScriptStore.set(
-                errorNeedsReloadAtom,
-                response.extensionUpdated === true
-              )
-              contentScriptStore.set(isTranslatingAtom, false)
-            }
-          },
-        }
-      )
-      {
-        const aiDeps = aiDepsFor(initialGate)
-        if (wordData && aiDeps.isCurrent()) handleLookupMiss(wordData, aiDeps)
-      }
-    } catch (error) {
-      console.error('Error fetching word translation:', error)
-      // sendToBackground never rejects, so this is a bug in handling the
-      // answer, not a network failure.
-      contentScriptStore.set(errorAtom, LOOKUP_FAILED_MESSAGE)
-      contentScriptStore.set(isTranslatingAtom, false)
-    }
-  }
+  await callbacks.lookUp()
 }
 
 // Does (x, y) fall inside a Range's own rendered box(es)? Used in two places
@@ -1075,13 +796,11 @@ const articleChoice = createPageArticleChoice({
 // run superseded by a newer tweet switch abandons instead of highlighting
 // stale content. A script that stood down (#561), or a run whose learning
 // mode was turned off meanwhile, abandons the same way.
-const processArticleContent = async (
-  opts: {
-    session: LearningModeSession
-    isCurrent?: () => boolean
-    onArticleFound?: () => void
-  }
-): Promise<EnableOutcome> => {
+const processArticleContent = async (opts: {
+  session: LearningModeSession
+  isCurrent?: () => boolean
+  onArticleFound?: () => void
+}): Promise<EnableOutcome> => {
   const isSpaRebuild = opts.isCurrent !== undefined
   const { session: mine } = opts
   const superseded = () =>
@@ -1768,8 +1487,14 @@ const enableEnx = async (
     documentListeners: [
       { type: 'mouseup', listener: handleTextSelection as EventListener },
       { type: 'mousedown', listener: handleGlobalMouseDown as EventListener },
-      { type: 'selectionchange', listener: handleSelectionChangeForButton as EventListener },
-      { type: 'selectionchange', listener: hoverSession.onSelectionChange as EventListener },
+      {
+        type: 'selectionchange',
+        listener: handleSelectionChangeForButton as EventListener,
+      },
+      {
+        type: 'selectionchange',
+        listener: hoverSession.onSelectionChange as EventListener,
+      },
       { type: 'keydown', listener: hoverSession.onKeyDown as EventListener },
     ],
     rootListeners: [
