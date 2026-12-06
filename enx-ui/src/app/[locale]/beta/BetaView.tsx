@@ -9,6 +9,7 @@ import { LEGAL } from '@/lib/legal'
 export default function BetaView() {
   const t = useTranslations('Beta')
   const locale = useLocale()
+  type BetaKey = Parameters<typeof t>[0]
   const sections = [
     { id: 'what', heading: 'whatHeading', paragraphs: ['whatBody'] },
     {
@@ -23,8 +24,8 @@ export default function BetaView() {
   ] as const
   const renderSection = (section: {
     id: string
-    heading: string
-    paragraphs: readonly string[]
+    heading: BetaKey
+    paragraphs: readonly BetaKey[]
   }) => (
     <section
       key={section.id}
