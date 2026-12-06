@@ -35,7 +35,7 @@
     "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {
-    "@clerk/testing": "2.3.11",
+    "@clerk/testing": "2.3.12",
     "@playwright/test": "^1.63.0",
     "@tailwindcss/postcss": "^4.3.3",
     "@testing-library/dom": "^10.4.1",

@@ -190,7 +190,7 @@ importers:
         version: 4.29.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@clerk/nextjs':
         specifier: ^7.9.5
-        version: 7.10.12(next@16.5.0(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.65.2)(@types/node@24.19.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 7.10.13(next@16.5.0(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.65.2)(@types/node@24.19.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-dropdown-menu':
         specifier: ^2.2.1
         version: 2.2.1(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -241,8 +241,8 @@ importers:
         version: 3.7.3
     devDependencies:
       '@clerk/testing':
-        specifier: 2.3.11
-        version: 2.3.11(@playwright/test@1.65.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 2.3.12
+        version: 2.3.12(@playwright/test@1.65.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@playwright/test':
         specifier: ^1.63.0
         version: 1.65.2
@@ -490,8 +490,8 @@ packages:
     resolution: {integrity: sha512-PkgB8XntjJNXpeByLJFRBNjQNOsrv3Iyj55BuGSwOp8ia9nR5v3aKYFkryfb2Df1EmtNY3/icyZGMvEGREZz5g==}
     engines: {node: '>=20.9.0'}
 
-  '@clerk/nextjs@7.10.12':
-    resolution: {integrity: sha512-hkNK/fJzI8HGO4ztG2kE2FOKS/L+nmXSKml9imFTTouvrxuNJDJTo9fFC/+0cXBcXlAZFbDdEUK2UutbDrsV2Q==}
+  '@clerk/nextjs@7.10.13':
+    resolution: {integrity: sha512-os35s/lpE382abKswKyuwRwaFvhL8BvR44fXYH/21lyeGTiMf0zRpM+opyTPslXO0o5wTN7lDANKVyVvsH23rw==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
       next: ^15.2.8 || ^15.3.8 || ^15.4.10 || ^15.5.9 || ^15.6.0-0 || ^16.0.10 || ^16.1.0-0
@@ -529,8 +529,8 @@ packages:
       react-dom:
         optional: true
 
-  '@clerk/testing@2.3.11':
-    resolution: {integrity: sha512-TA9aBKBd68QsVDqlN47GUpT/W+3N5/0NO0VB7KJQoLixdNKCTwE6pv7NQq/6pvZGV+iTO3Zreatr5J7UFwyCJw==}
+  '@clerk/testing@2.3.12':
+    resolution: {integrity: sha512-bbXCNSVZegXyAa1RbaJmKe5YyB9GN41g1z+CiIXWWbyYZD6TFQepGNNDl8DMY3f3ke8OlaShR/ZreS+3Ti2Fug==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
       '@playwright/test': ^1
@@ -5014,7 +5014,7 @@ snapshots:
       - react
       - react-dom
 
-  '@clerk/nextjs@7.10.12(next@16.5.0(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.65.2)(@types/node@24.19.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@clerk/nextjs@7.10.13(next@16.5.0(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.65.2)(@types/node@24.19.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@clerk/backend': 3.36.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@clerk/react': 6.20.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -5050,10 +5050,10 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@clerk/testing@2.3.11(@playwright/test@1.65.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@clerk/testing@2.3.12(@playwright/test@1.65.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@clerk/backend': 3.36.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@clerk/shared': 4.52.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@clerk/shared': 4.53.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       dotenv: 17.2.2
     optionalDependencies:
       '@playwright/test': 1.65.2
