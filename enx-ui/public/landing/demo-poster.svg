@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" role="img" aria-label="Catglish">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#eef2ff"/>
+      <stop offset="1" stop-color="#e0e7ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#bg)"/>
+  <text x="640" y="360" text-anchor="middle" font-family="sans-serif" font-size="72" font-weight="700" fill="#3730a3">Read English in English</text>
+  <text x="640" y="430" text-anchor="middle" font-family="sans-serif" font-size="36" fill="#4f46e5">Catglish</text>
+</svg>

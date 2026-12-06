@@ -9,6 +9,7 @@ export function setRuntimeEnv(values: Partial<RuntimeEnv>): void {
     ENX_GIT_COMMIT: '',
     ENX_BUILD_TIME: '',
     UI_DEFAULT_LANGUAGE: 'en',
+    EDITION: 'global',
     ...values,
   }
 }

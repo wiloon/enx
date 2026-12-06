@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from 'react'
 import { useTranslations } from 'next-intl'
+import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
+import { currentEdition } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
 
 // Demo-video slot (ADR-013 Decision 6). Empty demoVideoUrl => a 16:9 poster
@@ -28,6 +30,23 @@ export default function DemoVideo() {
     // A rejected play() (autoplay blocked) leaves the poster showing.
     video.play().catch(() => {})
   }, [])
+
+  // The China review site shows its own copy of the poster, no video and no
+  // request to another origin (#1424).
+  if (currentEdition() === 'cn') {
+    return (
+      <section className="mx-auto max-w-4xl px-4 pb-16 sm:px-6">
+        <div className="relative aspect-video w-full overflow-hidden rounded-xl border border-border bg-muted">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={CN_EDITION_PROFILE.demoPoster}
+            alt=""
+            className="h-full w-full object-cover"
+          />
+        </div>
+      </section>
+    )
+  }
 
   return (
     <section className="mx-auto max-w-4xl px-4 pb-16 sm:px-6">
