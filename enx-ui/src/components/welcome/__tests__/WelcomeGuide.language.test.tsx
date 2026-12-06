@@ -214,6 +214,27 @@ describe('WelcomeGuide in Chinese', () => {
   })
 })
 
+describe('the /welcome header switch', () => {
+  it('is offered when both languages are', async () => {
+    installExtension(false)
+    await renderGuide('en')
+    expect(document.querySelector('header button')).not.toBeNull()
+  })
+
+  it('is absent with English only offered', async () => {
+    setRuntimeEnv({
+      ENX_EXTENSION_ID: 'test-ext-id',
+      ENX_EXTENSION_WEB_STORE_URL: '',
+      ENX_UI_LANGUAGES: 'en',
+    })
+    installExtension(false)
+    await renderGuide('en')
+    await screen.findByText('Catglish extension installed')
+    expect(document.querySelector('header button')).toBeNull()
+    expect(screen.queryByText(/简体中文/)).toBeNull()
+  })
+})
+
 describe('switching the language on /welcome', () => {
   it('re-renders the same step in the other language and keeps the choice', async () => {
     installExtension(false)

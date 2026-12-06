@@ -22,6 +22,7 @@ describe('proxy', () => {
     handle.mockReset()
     process.env = { ...savedEnv }
     delete process.env.UI_DEFAULT_LANGUAGE
+    delete process.env.UI_LANGUAGES
   })
 
   afterAll(() => {
@@ -180,6 +181,57 @@ describe('proxy', () => {
 
       expect(res.headers.get('set-cookie')).toBeNull()
     })
+
+    describe.each(['en', ' en '])('with UI_LANGUAGES=%j', (setting) => {
+      beforeEach(() => {
+        process.env.UI_LANGUAGES = setting
+      })
+
+      it.each([
+        ['/zh', '/'],
+        ['/zh/pricing', '/pricing'],
+        ['/zh/privacy', '/privacy'],
+        ['/zh/terms', '/terms'],
+        ['/zh/refund', '/refund'],
+        ['/zh/data-sources', '/data-sources'],
+      ])('sends %s to %s with a 307, keeping the query', async (from, to) => {
+        const { res } = await run(`${from}?plan=pro&ref=a%20b`)
+
+        expect(res.status).toBe(307)
+        expect(res.headers.get('location')).toBe(
+          `https://enx.example${to}?plan=pro&ref=a%20b`
+        )
+        expect(handle).not.toHaveBeenCalled()
+      })
+
+      it('sends /zh without a query to the bare English URL', async () => {
+        const { res } = await run('/zh/pricing')
+
+        expect(res.status).toBe(307)
+        expect(res.headers.get('location')).toBe('https://enx.example/pricing')
+      })
+
+      it('still serves the English page', async () => {
+        const { res } = await run('/pricing')
+
+        expect(res.status).toBe(200)
+        expect(res.headers.get('x-middleware-rewrite')).toBe(
+          'https://enx.example/en/pricing'
+        )
+      })
+    })
+
+    it.each(['en,zh', undefined])(
+      'keeps serving /zh/pricing with UI_LANGUAGES=%s',
+      async (setting) => {
+        if (setting === undefined) delete process.env.UI_LANGUAGES
+        else process.env.UI_LANGUAGES = setting
+        const { res } = await run('/zh/pricing?plan=pro')
+
+        expect(res.status).toBe(200)
+        expect(res.headers.get('location')).toBeNull()
+      }
+    )
 
     describe('with UI_DEFAULT_LANGUAGE=zh', () => {
       beforeEach(() => {

@@ -4,8 +4,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Menu, X } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
 import { SITE } from '@/lib/site'
-import { currentEdition, currentUiDefaultLanguage } from '@/lib/runtimeEnv'
-import { hrefInUiLanguage } from '@/lib/uiLanguage'
+import {
+  currentEdition,
+  currentUiDefaultLanguage,
+  offeredUiLanguages,
+} from '@/lib/runtimeEnv'
+import { hrefInUiLanguage, offersLanguageChoice } from '@/lib/uiLanguage'
 import ChromeStoreCta from './ChromeStoreCta'
 import { siteNavFor } from './siteNav'
 import UiLanguageSwitch from './UiLanguageSwitch'
@@ -91,9 +95,11 @@ export default function SiteMobileMenu() {
               GitHub
             </a>
           </li>
-          <li>
-            <UiLanguageSwitch variant="menu" onSwitch={close} />
-          </li>
+          {offersLanguageChoice(offeredUiLanguages()) && (
+            <li>
+              <UiLanguageSwitch variant="menu" onSwitch={close} />
+            </li>
+          )}
           {/* Below sm the bar has no room for the CTA, so it moves here. */}
           {edition !== 'cn' && (
             <li className="pt-2 sm:hidden">

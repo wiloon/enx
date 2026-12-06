@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import UiLanguageBar from '../UiLanguageBar'
+import { LANGUAGE_BAR_SHOWN_KEY } from '@/lib/uiLanguageBar'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
+import UiLanguageBar from '../UiLanguageBar'
 
 let pathname = '/'
 const refresh = jest.fn()
@@ -37,6 +38,25 @@ beforeEach(() => {
   window.localStorage.clear()
   document.cookie = 'catglish_ui_language=; Max-Age=0; Path=/'
   setLanguages(['zh-CN'])
+})
+
+describe('UiLanguageBar with English only offered', () => {
+  afterEach(() => setRuntimeEnv({}))
+
+  it('shows no offer and leaves the once-only marker unclaimed', () => {
+    setRuntimeEnv({ ENX_UI_LANGUAGES: 'en' })
+    renderBar()
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(window.localStorage.getItem(LANGUAGE_BAR_SHOWN_KEY)).toBeNull()
+  })
+
+  it('offers the bar after rollout to a browser that never saw it', () => {
+    setRuntimeEnv({ ENX_UI_LANGUAGES: 'en' })
+    renderBar().unmount()
+    setRuntimeEnv({ ENX_UI_LANGUAGES: 'en,zh' })
+    renderBar()
+    expect(screen.getByRole('link', { name: '查看中文版' })).toBeInTheDocument()
+  })
 })
 
 describe('UiLanguageBar', () => {

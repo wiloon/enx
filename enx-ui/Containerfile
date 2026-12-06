@@ -67,5 +67,7 @@ COPY --from=builder /app/public ./public
 COPY --from=builder /app/scripts/launch.mjs ./scripts/launch.mjs
 COPY --from=builder /app/src/lib/authProvider.ts ./src/lib/authProvider.ts
 COPY --from=builder /app/src/lib/edition.ts ./src/lib/edition.ts
+# Likewise for UI_LANGUAGES / UI_DEFAULT_LANGUAGE (ADR-108); the file has no imports.
+COPY --from=builder /app/src/lib/uiLanguage.ts ./src/lib/uiLanguage.ts
 EXPOSE 3000
 CMD ["node", "scripts/launch.mjs"]

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { createTranslator } from 'next-intl'
-import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
+import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
 import BetaView from './BetaView'
 
@@ -13,6 +13,7 @@ export async function generateMetadata({
 }: PageProps<'/[locale]/beta'>): Promise<Metadata> {
   const { locale } = await params
   if (!isUiLanguage(locale)) notFound()
+  const config = serverUiLanguageConfig()
   const t = createTranslator({
     locale,
     messages: (await import(`../../../../messages/${locale}.json`)).default,
@@ -21,7 +22,12 @@ export async function generateMetadata({
   return {
     title: t('title'),
     description: t('description'),
-    alternates: localisedAlternates('/beta', locale, serverUiDefaultLanguage()),
+    alternates: localisedAlternates(
+      '/beta',
+      locale,
+      config.defaultLanguage,
+      config.offered
+    ),
   }
 }
 
