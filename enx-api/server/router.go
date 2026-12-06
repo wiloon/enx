@@ -26,7 +26,6 @@ import (
 	"enx-api/dictionary/adapters"
 	dictionaryhttp "enx-api/dictionary/httpapi"
 	"enx-api/email"
-	"enx-api/enx"
 	"enx-api/feedback"
 	feedbackadapters "enx-api/feedback/adapters"
 	"enx-api/funnel"
@@ -132,7 +131,6 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	router.GET("/api/version", handlers.GetVersionSimple)
 
 	admins := middleware.NewAdminAllowlist(cfg.Admin.AuthSubjects)
-	clerkAuth := middleware.ClerkAuth(middleware.ClerkConfigFrom(cfg.EffectiveOIDC(), cfg.User), m)
 
 	// Word lookup (ADR-018): the dictionary domain service over the words
 	// table and ECDICT, plus the per-user review log.
@@ -151,12 +149,18 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// The trial is once per email too (ADR-062 Decision 3), checked against
 	// the trial grant record by the email's HMAC.
 	emailHMAC := account.NewEmailHMAC(cfg.Account.EmailHMACKey.Reveal())
-	enx.SetNewUserHook(billing.TrialGrant{
+	users := accountadapters.NewUsers(db, billing.TrialGrant{
 		Amount:    cfg.Credits.Trial.Amount,
 		TTL:       time.Duration(cfg.Credits.Trial.TTLDays) * 24 * time.Hour,
 		EmailHMAC: emailHMAC.Of,
 		Observe:   m.ObserveTrialGrant,
 	})
+	// A failed last-login or profile write never fails sign-in; it is logged
+	// with the local user id and the error only, no profile values.
+	signIn := account.NewSignIn(users, cfg.User.LastLoginUpdateInterval, func(userID string, err error) {
+		logger.Errorf("sign-in: write user=%s: %v", userID, err)
+	}, time.Now)
+	clerkAuth := middleware.ClerkAuth(middleware.ClerkConfigFrom(cfg.EffectiveOIDC()), signIn.SignIn, m)
 	trialGate := ailimit.NewTrialGate(entitlements, ailimit.NewMemoryLimiter(ailimit.Limits{
 		CallsPerMinute: cfg.Credits.Trial.CallsPerMinute,
 		CallsPerDay:    cfg.Credits.Trial.CallsPerDay,
@@ -269,7 +273,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// and summary endpoints sit behind clerkAuth, the offer is public.
 	referrals := NewReferralService(cfg, ledger, stripeClient, m)
 	referralHandler := handlers.NewReferralHandler(referrals, cfg.App.FrontendBaseURL)
-	billingHandler := billing.NewHandler(stripeClient, cfg.App.FrontendBaseURL, cfg.Stripe.Price, ledger, repo.BillingSubscriptions{}, checkout.New(repo.PortalSessionOwners{}, billingstripe.NewPortalClient(stripeClient, "", "", nil)), cfg.Credits.LowBalanceThreshold)
+	billingHandler := billing.NewHandler(stripeClient, cfg.App.FrontendBaseURL, cfg.Stripe.Price, ledger, repo.BillingSubscriptions{}, checkout.New(repo.PortalSessionOwners{}, billingstripe.NewPortalClient(stripeClient, "", "", nil)), cfg.Credits.LowBalanceThreshold, users)
 
 	// Authenticated APIs (Clerk session JWT). enx-chrome and enx-ui call only
 	// these /api routes; nothing is registered twice at the root.
@@ -304,9 +308,12 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// /api/me — requires authentication (Clerk session JWT)
 	betaMemberships := betaadapters.NewMembershipQueries(db)
 	apiGroup.GET("/me", accounthttp.GetMe(admins, func(id string) accounthttp.Profile {
-		u := enx.GetUserByID(id)
+		u, ok, err := users.Get(context.Background(), id)
+		if err != nil || !ok {
+			return accounthttp.Profile{}
+		}
 		return accounthttp.Profile{
-			ID: u.Id, Name: u.Name, Email: u.Email, AvatarURL: u.AvatarUrl, CreatedAt: u.CreateTime, Status: u.Status,
+			ID: u.ID, Name: u.Name, Email: u.Email, AvatarURL: u.AvatarURL, CreatedAt: u.CreatedAt, Status: string(u.Status),
 		}
 	}, betaMemberships))
 

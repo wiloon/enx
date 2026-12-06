@@ -26,7 +26,7 @@ func testClerkEnv(t *testing.T) (*clerktest.Env, ClerkConfig) {
 func runClerkAuth(t *testing.T, cfg ClerkConfig, authHeader string) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	handler := ClerkAuth(cfg, nil)
+	handler := ClerkAuth(cfg, testSignIn(), nil)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
@@ -172,7 +172,7 @@ func TestClerkAuth_OPTIONSAllowed(t *testing.T) {
 	_, cfg := testClerkEnv(t)
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(ClerkAuth(cfg, nil))
+	r.Use(ClerkAuth(cfg, testSignIn(), nil))
 	called := false
 	r.OPTIONS("/api/me", func(c *gin.Context) {
 		called = true
@@ -205,13 +205,11 @@ func TestClerkConfigFrom(t *testing.T) {
 			NameClaim:                "display_name",
 			ImageURLClaim:            "avatar_url",
 		},
-		config.User{LastLoginUpdateInterval: 5 * time.Minute},
 	)
 	want := ClerkConfig{
 		Issuer:                   "https://iss",
 		AuthorizedParties:        []string{"a", "b"},
 		JWKSURL:                  "https://jwks",
-		LastLoginUpdateInterval:  5 * time.Minute,
 		Audience:                 "https://api.example",
 		AuthorizedPartyClaim:     "client_id",
 		AllowedSigningAlgorithms: []string{"ES384", "PS256"},
@@ -233,7 +231,7 @@ func authLogLine(t *testing.T, cfg ClerkConfig, authHeader string) map[string]in
 	var lines []logLine
 	r := gin.New()
 	r.Use(RequestLog(recordLog(&lines)))
-	r.Use(ClerkAuth(cfg, nil))
+	r.Use(ClerkAuth(cfg, testSignIn(), nil))
 	r.GET("/api/me", func(c *gin.Context) { c.Status(http.StatusOK) })
 	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
 	if authHeader != "" {
