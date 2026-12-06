@@ -68,13 +68,9 @@ test.describe('Invite link', () => {
 
     // A signed-out invitee sees the offer, then signs up; ReferralClaimer
     // claims the stored code with no action on the page.
-    // Let the page settle first: a late client navigation would destroy the
-    // execution context signOut evaluates in. Retry anyway: networkidle
-    // cannot rule out every late navigation.
-    await expect(async () => {
-      await page.waitForLoadState('networkidle')
-      await clerk.signOut({ page })
-    }).toPass({ timeout: 30_000 })
+    // Clear the session cookies instead of clerk.signOut: signOut evaluates in
+    // the page, and a navigation destroys that context on every retry.
+    await page.context().clearCookies()
     await page.goto(link)
     await expect(
       page.getByText(
