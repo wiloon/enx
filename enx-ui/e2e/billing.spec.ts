@@ -128,6 +128,15 @@ async function stubBilling(page: Page, stubs: BillingStubs) {
   })
 }
 
+// /billing for an active Pro+ subscriber, once the page has loaded.
+async function openBillingAsProPlus(page: Page) {
+  await stubBilling(page, {
+    me: () => ({ status: 200, body: activeProPlus }),
+  })
+  await page.goto('/billing')
+  await expect(page.getByText('Pro+ member')).toBeVisible()
+}
+
 // Fulfil the top-level navigation that window.location.href triggers, so a test
 // can assert the browser actually left for Stripe.
 async function stubStripeRedirects(page: Page) {
@@ -208,11 +217,7 @@ test.describe('billing (signed in)', { tag: '@signed-in' }, () => {
     test('Subscribe, the selected tab and the active badge are brand coloured', async ({
       page,
     }) => {
-      await stubBilling(page, {
-        me: () => ({ status: 200, body: activeProPlus }),
-      })
-      await page.goto('/billing')
-      await expect(page.getByText('Pro+ member')).toBeVisible()
+      await openBillingAsProPlus(page)
 
       const brand = await page.evaluate(() => {
         const probe = document.createElement('div')
@@ -250,12 +255,7 @@ test.describe('billing (signed in)', { tag: '@signed-in' }, () => {
     test('active subscriber sees balances, the portal button, and the current tier', async ({
       page,
     }) => {
-      await stubBilling(page, {
-        me: () => ({ status: 200, body: activeProPlus }),
-      })
-      await page.goto('/billing')
-
-      await expect(page.getByText('Pro+ member')).toBeVisible()
+      await openBillingAsProPlus(page)
       await expect(card(page, 'Subscription credit balance')).toContainText(
         '1200'
       )

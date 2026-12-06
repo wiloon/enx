@@ -1,4 +1,5 @@
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { applyColourScheme } from './theme'
 import { SITE } from '../src/lib/site'
 
 // First-run onboarding (ADR-047). /welcome must work signed out: a user who
@@ -92,11 +93,7 @@ test.describe('/welcome (signed out)', () => {
     ).toHaveCount(0)
     await expect(page).toHaveURL(/\/welcome$/)
     for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme })
-      await page.evaluate(
-        (dark) => document.documentElement.classList.toggle('dark', dark),
-        colorScheme === 'dark'
-      )
+      await applyColourScheme(page, colorScheme)
       // One shot per new install slide, so each is checked by eye.
       for (const n of [1, 2, 3]) {
         await walkthrough
@@ -292,11 +289,7 @@ test.describe('/welcome in Chinese (signed out)', () => {
     await expect(page).toHaveURL(/\/welcome\?src=install$/)
     expect(await choiceCookie(page)).toBe('zh')
     for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme })
-      await page.evaluate(
-        (dark) => document.documentElement.classList.toggle('dark', dark),
-        colorScheme === 'dark'
-      )
+      await applyColourScheme(page, colorScheme)
       for (const n of [1, 2, 3, 4]) {
         await walkthrough
           .getByRole('button', { name: `显示第 ${n} 张` })
@@ -602,11 +595,7 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
       await expect(link.locator('svg')).toBeVisible()
     }
     for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme })
-      await page.evaluate(
-        (dark) => document.documentElement.classList.toggle('dark', dark),
-        colorScheme === 'dark'
-      )
+      await applyColourScheme(page, colorScheme)
       await expect(dashboard).toBeInViewport()
       const buttonBox = await dashboard.boundingBox()
       const sitesBox = await sites.last().boundingBox()
@@ -702,11 +691,7 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
     const headingBox = (await heading.boundingBox())!
     expect(currentBox.y + currentBox.height).toBeLessThanOrEqual(headingBox.y)
     for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme })
-      await page.evaluate(
-        (dark) => document.documentElement.classList.toggle('dark', dark),
-        colorScheme === 'dark'
-      )
+      await applyColourScheme(page, colorScheme)
       await page.screenshot({
         path: `test-results/welcome-check-setup-missing-${colorScheme}.png`,
         animations: 'disabled',
@@ -725,11 +710,7 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
     ])
     await expect(current).toHaveCount(0)
     for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme })
-      await page.evaluate(
-        (dark) => document.documentElement.classList.toggle('dark', dark),
-        colorScheme === 'dark'
-      )
+      await applyColourScheme(page, colorScheme)
       await page.screenshot({
         path: `test-results/welcome-check-setup-ok-${colorScheme}.png`,
         animations: 'disabled',
@@ -810,11 +791,7 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
     expect(right).not.toBeNull()
     expect(right!.x).toBeGreaterThan(left!.x + left!.width)
     for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme })
-      await page.evaluate(
-        (dark) => document.documentElement.classList.toggle('dark', dark),
-        colorScheme === 'dark'
-      )
+      await applyColourScheme(page, colorScheme)
       await page.screenshot({
         path: `test-results/welcome-signed-in-desktop-${colorScheme}.png`,
         animations: 'disabled',
@@ -1053,11 +1030,7 @@ test('shows the checking state until the extension answers, and updates after in
   expect(answeredBox.y).toBe(checkingBox.y)
   await expect(install).toHaveAttribute('target', '_blank')
   for (const colorScheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme })
-    await page.evaluate(
-      (dark) => document.documentElement.classList.toggle('dark', dark),
-      colorScheme === 'dark'
-    )
+    await applyColourScheme(page, colorScheme)
     await page.setViewportSize({ width: 375, height: 812 })
     await expect(install).toBeInViewport()
     expect(
@@ -1202,12 +1175,7 @@ test.describe(
               page.getByRole('link', { name: 'Add to Chrome' })
             ).toBeVisible()
             for (const colorScheme of ['light', 'dark'] as const) {
-              await page.emulateMedia({ colorScheme })
-              await page.evaluate(
-                (dark) =>
-                  document.documentElement.classList.toggle('dark', dark),
-                colorScheme === 'dark'
-              )
+              await applyColourScheme(page, colorScheme)
               await page.setViewportSize({ width: 1280, height: 900 })
               await page.screenshot({
                 path: `test-results/welcome-new-user-${colorScheme}.png`,

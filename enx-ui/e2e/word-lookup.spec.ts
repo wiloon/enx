@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { tokenColour } from './theme'
 import type { MeData, WordData } from '@/types'
 
 // What jsdom cannot see on /lookup: the word id is a one-line footnote that
@@ -141,18 +142,6 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
     expect(recorded).toEqual([{ wordId: scratchpad.Id }])
   })
-
-  // The colour a theme token paints, resolved by the browser the same way it
-  // resolves the element's own colour.
-  const tokenColour = (page: Page, token: string) =>
-    page.evaluate((t) => {
-      const probe = document.createElement('span')
-      probe.style.color = `var(${t})`
-      document.body.appendChild(probe)
-      const colour = getComputedStyle(probe).color
-      probe.remove()
-      return colour
-    }, token)
 
   test('says the dictionary did not answer in the error colour, on a phone, with nothing to count', async ({
     page,

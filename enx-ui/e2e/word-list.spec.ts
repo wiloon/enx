@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
 import type { WordListEntry } from '@/types'
 
@@ -30,6 +31,15 @@ const words = [
   word('eligibility', 25),
   word('flex', 4, true),
 ]
+
+// Counts the rendered lines of a text element.
+async function lineCounter(definition: Locator) {
+  const lineHeight = await definition.evaluate((el) =>
+    parseFloat(getComputedStyle(el).lineHeight)
+  )
+  return async () =>
+    Math.round((await definition.boundingBox())!.height / lineHeight)
+}
 
 test.describe('word-list (signed in)', { tag: '@signed-in' }, () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
@@ -74,12 +84,9 @@ test.describe('word-list (signed in)', { tag: '@signed-in' }, () => {
   test('cuts a long definition to two lines until the word is opened', async ({
     page,
   }) => {
-    const definition = page.getByText('vt. 巩固', { exact: false })
-    const lineHeight = await definition.evaluate((el) =>
-      parseFloat(getComputedStyle(el).lineHeight)
+    const lines = await lineCounter(
+      page.getByText('vt. 巩固', { exact: false })
     )
-    const lines = async () =>
-      Math.round((await definition.boundingBox())!.height / lineHeight)
     expect(await lines()).toBe(2)
 
     await page.getByRole('button', { name: /^consolidate/ }).click()
@@ -112,12 +119,9 @@ test.describe('word-list (signed in)', { tag: '@signed-in' }, () => {
     )
     await page.reload()
 
-    const definition = page.getByText('To make something', { exact: false })
-    const lineHeight = await definition.evaluate((el) =>
-      parseFloat(getComputedStyle(el).lineHeight)
+    const lines = await lineCounter(
+      page.getByText('To make something', { exact: false })
     )
-    const lines = async () =>
-      Math.round((await definition.boundingBox())!.height / lineHeight)
     await expect(
       page.getByText('/kənˈsɑlɪdeɪt/', { exact: true })
     ).toBeVisible()

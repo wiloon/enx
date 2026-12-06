@@ -100,6 +100,23 @@ async function stubApi(page: Page) {
   )
 }
 
+// The page itself does not scroll sideways; the table's card does.
+async function expectTableScrollsInsideCard(page: Page) {
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth
+  )
+  expect(overflow).toBeLessThanOrEqual(0)
+
+  const scroller = page.locator('table').locator('xpath=..')
+  const { scrollWidth, clientWidth } = await scroller.evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }))
+  expect(scrollWidth).toBeGreaterThan(clientWidth)
+}
+
 test.describe('admin-feedback (signed in)', { tag: '@signed-in' }, () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
@@ -117,19 +134,7 @@ test.describe('admin-feedback (signed in)', { tag: '@signed-in' }, () => {
       await page.goto('/admin/feedback')
       await expect(page.getByText(LONG_URL)).toBeVisible()
 
-      const overflow = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth
-      )
-      expect(overflow).toBeLessThanOrEqual(0)
-
-      const scroller = page.locator('table').locator('xpath=..')
-      const { scrollWidth, clientWidth } = await scroller.evaluate((el) => ({
-        scrollWidth: el.scrollWidth,
-        clientWidth: el.clientWidth,
-      }))
-      expect(scrollWidth).toBeGreaterThan(clientWidth)
+      await expectTableScrollsInsideCard(page)
 
       await page.screenshot({
         path: 'test-results/admin-feedback-phone.png',
@@ -157,19 +162,7 @@ test.describe('admin-feedback (signed in)', { tag: '@signed-in' }, () => {
         page.getByRole('button', { name: 'Resolve all 14' })
       ).toBeAttached()
 
-      const overflow = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth
-      )
-      expect(overflow).toBeLessThanOrEqual(0)
-
-      const scroller = page.locator('table').locator('xpath=..')
-      const { scrollWidth, clientWidth } = await scroller.evaluate((el) => ({
-        scrollWidth: el.scrollWidth,
-        clientWidth: el.clientWidth,
-      }))
-      expect(scrollWidth).toBeGreaterThan(clientWidth)
+      await expectTableScrollsInsideCard(page)
 
       await page.screenshot({
         path: 'test-results/admin-feedback-groups-phone.png',
