@@ -203,6 +203,25 @@
     "dashboard": "Go to your dashboard",
     "sampleArticleLabel": "Sample article"
   },
+  "Beta": {
+    "title": "Catglish Beta",
+    "description": "What the Catglish beta is, what testers get, and how feedback is rewarded.",
+    "whatHeading": "What the beta is",
+    "whatBody": "Catglish is in beta. We invite a small group of readers to use it early, including new features before everyone else gets them. In return we ask for honest feedback.",
+    "getHeading": "What you get when you join",
+    "getCredits": "A month's worth of Pro credits, added to your account as soon as you join. They never expire, and you can use them for every AI feature.",
+    "getBadge": "A Beta Tester badge shows on your account while you're in the beta.",
+    "getSame": "Everyone who joins gets the same, whether or not they already subscribe. A later beta round may invite you again.",
+    "feedbackHeading": "How to send feedback",
+    "feedbackIntro": "In this order:",
+    "channelExtension": "“Send feedback” in the extension's toolbar popup.",
+    "channelWebsite": "“Send feedback” in the website's account menu.",
+    "channelEmail": "Email <mail></mail>.",
+    "rewardHeading": "How feedback is rewarded",
+    "rewardBody": "Once a month, we review feedback that active beta members submitted the previous month. We may award bonus credits for feedback that leads to a real improvement. We decide whether to award credits and how many, up to 300 credits per tester each month. Bonus credits never expire. We may change or end the program at any time. You keep any credits already awarded.",
+    "whoHeading": "Who can join",
+    "whoBody": "By invitation only. Each invite link works for the people it was made for, and it may expire or fill up."
+  },
   "BetaJoin": {
     "title": "Join the closed beta",
     "loading": "Loading…",

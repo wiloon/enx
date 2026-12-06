@@ -27,7 +27,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: 'monthly' as const,
       priority: 0.6,
     })),
-    // The legal pages are listed because two review processes (Chrome Web
+    // The localised pages (legal, beta) are listed because two review processes (Chrome Web
     // Store, Stripe) go looking for them, and because a policy nobody can
     // find is not published in any meaningful sense.
     // Each language version is a separate URL, not a toggle, so each one can
