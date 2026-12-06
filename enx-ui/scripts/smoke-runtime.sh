@@ -146,6 +146,8 @@ echo "✅ smoke: GET / -> 200, runtime key and extension id served"
 url_re() {
   if [ "$1" = "/" ]; then printf '%s/?' "$SITE_URL"; else printf '%s%s' "$SITE_URL" "$1"; fi
 }
+# An empty lang_zh means English only (UI_LANGUAGES=en): the page must then
+# publish no Chinese alternate and link no Chinese URL.
 check_localised() {
   local path="$1" lang_en="$2" lang_zh="$3" code
   code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}${path}" || true)"
@@ -158,8 +160,17 @@ check_localised() {
     || fail "${path}: canonical is not ${SITE_URL}${path}"
   grep -Eq "<link[^>]*hrefLang=\"en\"[^>]*href=\"$(url_re "$lang_en")\"" "$BODY" \
     || fail "${path}: hreflang en is not ${SITE_URL}${lang_en}"
-  grep -Eq "<link[^>]*hrefLang=\"zh\"[^>]*href=\"$(url_re "$lang_zh")\"" "$BODY" \
-    || fail "${path}: hreflang zh is not ${SITE_URL}${lang_zh}"
+  if [ -n "$lang_zh" ]; then
+    grep -Eq "<link[^>]*hrefLang=\"zh\"[^>]*href=\"$(url_re "$lang_zh")\"" "$BODY" \
+      || fail "${path}: hreflang zh is not ${SITE_URL}${lang_zh}"
+  else
+    if grep -Eq 'hrefLang="zh"' "$BODY"; then
+      fail "${path}: still carries hreflang zh"
+    fi
+    if grep -Eq "<link[^>]*href=\"[^\"]*/zh[/\"]" "$BODY"; then
+      fail "${path}: still links a Chinese URL"
+    fi
+  fi
 }
 # The beta page renders its content in <main lang>; check the page language on
 # the body fetched by the check_localised call just before.
@@ -216,17 +227,6 @@ stop_server
 start_server UI_LANGUAGES=en
 wait_for_server
 
-# The Location of a request, without the origin: the host the server sees is
-# the harness's business, the path and query are the app's.
-location_of() {
-  curl -s -o /dev/null -D - -m 30 "http://127.0.0.1:${PORT}$1" \
-    | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }' \
-    | sed -E 's|^https?://[^/]+||'
-}
-status_of() {
-  curl -s -o /dev/null -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}$1" || true
-}
-
 # Each localised Chinese URL goes to its English counterpart with a 307 and the
 # query string intact.
 QUERY='?plan=pro&ref=smoke'
@@ -234,32 +234,20 @@ for pair in "/zh:/" "/zh/pricing:/pricing" "/zh/privacy:/privacy" \
   "/zh/terms:/terms" "/zh/refund:/refund" "/zh/data-sources:/data-sources"; do
   from="${pair%%:*}"
   to="${pair#*:}"
-  got="$(status_of "${from}${QUERY}")"
+  redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 30 "http://127.0.0.1:${PORT}${from}${QUERY}" || true)"
+  got="${redirect%% *}"
   [ "$got" = "307" ] || fail "UI_LANGUAGES=en: GET ${from}${QUERY} returned HTTP ${got} (want 307)"
-  loc="$(location_of "${from}${QUERY}")"
+  # The host the server sees is the harness's business; the path and query are the app's.
+  loc="${redirect#* }"
+  [[ "$loc" =~ ^https?://[^/]+(.*)$ ]] && loc="${BASH_REMATCH[1]}"
   [ "$loc" = "${to}${QUERY}" ] \
     || fail "UI_LANGUAGES=en: ${from}${QUERY} redirects to '${loc}' (want ${to}${QUERY})"
 done
 echo "✅ smoke: UI_LANGUAGES=en redirects the six Chinese URLs with 307, query kept"
 
 # The English pages publish an English canonical and hreflang, and no zh.
-check_english_only() {
-  local path="$1" code
-  code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}${path}" || true)"
-  [ "$code" = "200" ] || fail "UI_LANGUAGES=en: GET ${path} returned HTTP ${code} (want 200)"
-  grep -Eq "<link[^>]*rel=\"canonical\"[^>]*href=\"$(url_re "$path")\"" "$BODY" \
-    || fail "UI_LANGUAGES=en: ${path}: canonical is not ${SITE_URL}${path}"
-  grep -Eq "<link[^>]*hrefLang=\"en\"[^>]*href=\"$(url_re "$path")\"" "$BODY" \
-    || fail "UI_LANGUAGES=en: ${path}: hreflang en is not ${SITE_URL}${path}"
-  if grep -Eq 'hrefLang="zh"' "$BODY"; then
-    fail "UI_LANGUAGES=en: ${path}: still carries hreflang zh"
-  fi
-  if grep -Eq "<link[^>]*href=\"[^\"]*/zh[/\"]" "$BODY"; then
-    fail "UI_LANGUAGES=en: ${path}: still links a Chinese URL"
-  fi
-}
-for path in / /pricing /privacy /terms /refund /data-sources; do
-  check_english_only "$path"
+for path in / /pricing /privacy /terms /refund /data-sources /beta; do
+  check_localised "$path" "$path" ""
 done
 echo "✅ smoke: UI_LANGUAGES=en serves English canonical and hreflang without zh"
 
@@ -395,6 +383,8 @@ expect_start_failure "UI_LANGUAGES=en,,zh" UI_LANGUAGES UI_LANGUAGES=en,,zh
 expect_start_failure "UI_LANGUAGES=fr" UI_LANGUAGES UI_LANGUAGES=fr
 expect_start_failure "UI_LANGUAGES=zh" UI_LANGUAGES UI_LANGUAGES=zh
 expect_start_failure "UI_LANGUAGES=en UI_DEFAULT_LANGUAGE=zh" UI_DEFAULT_LANGUAGE UI_LANGUAGES=en UI_DEFAULT_LANGUAGE=zh
+expect_start_failure "UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=fr" UI_DEFAULT_LANGUAGE UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=fr
+expect_start_failure "UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=" UI_DEFAULT_LANGUAGE UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=
 
 # #1424: EDITION=cn AUTH_PROVIDER=none starts with no Clerk credentials and
 # serves the China home page (operator footer record, Chinese by default).

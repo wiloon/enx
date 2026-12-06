@@ -5,7 +5,6 @@ import { routingFor } from '@/i18n/routing'
 import { apiProxyUrl, isApiPath } from '@/lib/apiProxy'
 import { isCnDisabledPath, resolveEdition } from '@/lib/edition'
 import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
-import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
 import {
   PATHNAME_HEADER,
   isLocalisedPath,
@@ -39,8 +38,7 @@ const i18nHandlers: Partial<
   Record<UiLanguage, ReturnType<typeof createMiddleware>>
 > = {}
 
-function handleI18nRouting(req: NextRequest) {
-  const defaultLanguage = serverUiDefaultLanguage()
+function handleI18nRouting(req: NextRequest, defaultLanguage: UiLanguage) {
   const handler = (i18nHandlers[defaultLanguage] ??= createMiddleware(
     routingFor(defaultLanguage)
   ))
@@ -72,16 +70,19 @@ export default function proxy(req: NextRequest, event: NextFetchEvent) {
   }
   // UI_LANGUAGES=en (ADR-108): a Chinese URL goes, for now, to its English
   // counterpart. Temporary, so 307 and never cached as moved.
+  const { offered, defaultLanguage } = serverUiLanguageConfig()
   const redirect = redirectToOfferedLanguage(
     pathname,
     req.nextUrl.search,
-    serverUiLanguageConfig().offered
+    offered
   )
   if (redirect !== null) {
     return NextResponse.redirect(new URL(redirect, req.nextUrl.origin), 307)
   }
   if (isLocalisedPath(pathname)) {
-    return getAuthAdapter().handle(req, event, routeLocalised)
+    return getAuthAdapter().handle(req, event, (request) =>
+      routeLocalised(request, defaultLanguage)
+    )
   }
   return getAuthAdapter().handle(req, event, forwardPathname)
 }
@@ -89,10 +90,10 @@ export default function proxy(req: NextRequest, event: NextFetchEvent) {
 // Routes a localised public page through next-intl without the pathname header:
 // that header belongs to the pages outside [locale], and a client-supplied
 // value must not reach this page's request.
-function routeLocalised(req: NextRequest) {
+function routeLocalised(req: NextRequest, defaultLanguage: UiLanguage) {
   const headers = new Headers(req.headers)
   headers.delete(PATHNAME_HEADER)
-  return handleI18nRouting(new NextRequest(req, { headers }))
+  return handleI18nRouting(new NextRequest(req, { headers }), defaultLanguage)
 }
 
 // Hands the page the pathname it was asked for, replacing any value the client

@@ -127,6 +127,7 @@ describe('metadata with UI_LANGUAGES=en', () => {
     ['/terms', terms],
     ['/refund', refund],
     ['/data-sources', dataSources],
+    ['/beta', beta],
   ])('%s names only its English URL', async (path, page) => {
     const metadata = await page.generateMetadata(params('en'))
 
