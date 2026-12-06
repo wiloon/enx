@@ -3,10 +3,9 @@ import BetaPage from '../beta/page'
 import { renderWithIntl } from '@/test-utils/intl'
 import { LEGAL } from '@/lib/legal'
 
-// SiteHeader renders HeaderAuthLinks, which reads the auth context.
-jest.mock('@/auth/context', () => ({
-  useAuthContext: () => ({ isLoaded: true, isSignedIn: false }),
-}))
+jest.mock('@/auth/context', () =>
+  jest.requireActual('@/test-utils/signedOutAuth')
+)
 
 jest.mock('@/hooks/useExtensionStatus', () => ({
   useExtensionStatus: () => 'not-installed',

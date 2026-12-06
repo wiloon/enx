@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import { useAuthContext } from '../context'
 import { getAuthAdapter } from '..'
+import { withServerEnv } from '@/test/serverEnv'
 
 // The selector module also imports the Clerk adapter; the SDK stays out of
 // these tests, which never select it.
@@ -11,16 +12,7 @@ jest.mock('@clerk/nextjs', () => ({ ClerkProvider: jest.fn() }))
 // ADR-113: the public review phase runs with no identity provider. The
 // adapter is selected the way production selects it, from the runtime
 // EDITION and AUTH_PROVIDER.
-const ORIGINAL = { ...process.env }
-
-beforeEach(() => {
-  process.env.EDITION = 'cn'
-  process.env.AUTH_PROVIDER = 'none'
-})
-
-afterEach(() => {
-  process.env = { ...ORIGINAL }
-})
+withServerEnv({ EDITION: 'cn', AUTH_PROVIDER: 'none' })
 
 function Consumer() {
   const auth = useAuthContext()

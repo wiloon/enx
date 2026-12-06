@@ -3,6 +3,7 @@
  */
 import { NextRequest, NextResponse, type NextFetchEvent } from 'next/server'
 import { getAuthAdapter } from '..'
+import { withServerEnv } from '@/test/serverEnv'
 
 // The selector module also imports the Clerk adapter; the SDK stays out of
 // these tests, which never select it.
@@ -11,16 +12,7 @@ jest.mock('@clerk/nextjs', () => ({ ClerkProvider: jest.fn() }))
 
 // ADR-113: with no identity provider, `handle` is the route responder and
 // nothing else.
-const ORIGINAL = { ...process.env }
-
-beforeEach(() => {
-  process.env.EDITION = 'cn'
-  process.env.AUTH_PROVIDER = 'none'
-})
-
-afterEach(() => {
-  process.env = { ...ORIGINAL }
-})
+withServerEnv({ EDITION: 'cn', AUTH_PROVIDER: 'none' })
 
 const req = () => new NextRequest('http://localhost/pricing')
 const event = {} as NextFetchEvent

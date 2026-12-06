@@ -2,9 +2,9 @@ import { screen, within } from '@testing-library/react'
 import HelpLayout from '../layout'
 import { renderWithIntl } from '@/test-utils/intl'
 
-jest.mock('@/auth/context', () => ({
-  useAuthContext: () => ({ isLoaded: true, isSignedIn: false }),
-}))
+jest.mock('@/auth/context', () =>
+  jest.requireActual('@/test-utils/signedOutAuth')
+)
 
 jest.mock('next/navigation', () =>
   jest.requireActual('@/test-utils/navigation')
