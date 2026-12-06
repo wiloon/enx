@@ -14,22 +14,9 @@ jest.mock('@/components/site/ServerLanguageSync', () => ({
   ),
 }))
 
-jest.mock('@/components/site/UiLanguageBar', () => ({
-  __esModule: true,
-  default: (props: {
-    prompts: Record<string, string>
-    closeLabel: string
-    renderedLocale: string
-  }) => (
-    <div
-      data-testid="ui-language-bar"
-      data-rendered={props.renderedLocale}
-      data-close={props.closeLabel}
-      data-en={props.prompts.en}
-      data-zh={props.prompts.zh}
-    />
-  ),
-}))
+jest.mock('@/components/site/UiLanguageBar', () =>
+  jest.requireActual('@/test-utils/uiLanguageBarStub')
+)
 
 jest.mock('next-intl/server', () =>
   jest.requireActual('@/test-utils/serverIntl')
