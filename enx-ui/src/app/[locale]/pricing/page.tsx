@@ -1,10 +1,13 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { createTranslator } from 'next-intl'
+import { currentEdition } from '@/lib/runtimeEnv'
 import { loadFreeDailyLookupLimit } from '@/lib/freeDailyLookupLimit'
 import { SITE } from '@/lib/site'
 import { loadTrialTerms } from '@/lib/trialTerms'
+import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
 import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
+import CnPricingView from './CnPricingView'
 import PricingView from './PricingView'
 
 // /pricing (English) and /zh/pricing (Chinese), ADR-096 Decision 3.
@@ -26,8 +29,17 @@ export async function generateMetadata({
   })
   return {
     title: t('title', { siteName: SITE.name }),
-    description: t('description', { siteName: SITE.name }),
-    alternates: localisedAlternates('/pricing', locale),
+    description: t(
+      currentEdition() === 'cn' ? 'cnDescription' : 'description',
+      {
+        siteName: SITE.name,
+      }
+    ),
+    alternates: localisedAlternates(
+      '/pricing',
+      locale,
+      serverUiDefaultLanguage()
+    ),
   }
 }
 
@@ -36,6 +48,8 @@ export default async function PricingPage({
 }: PageProps<'/[locale]/pricing'>) {
   const { locale } = await params
   if (!isUiLanguage(locale)) notFound()
+  // The China review deployment has no enx-api: render before any call to it.
+  if (currentEdition() === 'cn') return <CnPricingView />
   const [freeDailyLookupLimit, trialTerms] = await Promise.all([
     loadFreeDailyLookupLimit(),
     loadTrialTerms(),

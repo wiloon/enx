@@ -1,0 +1,185 @@
+package beta
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"net/mail"
+	"strings"
+	"time"
+)
+
+// Admin errors. ErrInvalid wraps a message fit for the admin's 400 response.
+var (
+	ErrNotFound     = errors.New("beta: not found")
+	ErrProgramEnded = errors.New("beta: program has ended")
+)
+
+// InvalidError is a request the admin must correct; Message is English.
+type InvalidError struct{ Message string }
+
+func (e *InvalidError) Error() string { return "beta: invalid: " + e.Message }
+
+// MaxLinkClaims bounds one link's claim cap (ADR-102 Decision 2).
+const MaxLinkClaims = 1000
+
+// End reasons recorded on a membership.
+const (
+	EndReasonProgramEnded = "program_ended"
+	EndReasonRemoved      = "removed"
+)
+
+// Program is one closed beta as the admin sees it.
+type Program struct {
+	ID        int64
+	Name      string
+	CreatedAt time.Time
+	EndedAt   *time.Time
+}
+
+// LinkInput is a new link's validated settings.
+type LinkInput struct {
+	ProgramID    int64
+	Token        string
+	MaxClaims    int64
+	AllowedEmail string
+	ExpiresAt    *time.Time
+}
+
+// Link is one invite link as the admin sees it; State is one of active,
+// revoked, expired, full or program_ended.
+type Link struct {
+	ID           int64
+	ProgramID    int64
+	Token        string
+	MaxClaims    int64
+	ClaimCount   int64
+	AllowedEmail string
+	ExpiresAt    *time.Time
+	RevokedAt    *time.Time
+	CreatedAt    time.Time
+	State        string
+}
+
+// Member is one membership as the admin sees it.
+type Member struct {
+	ID             int64
+	ProgramID      int64
+	UserID         string
+	Email          string
+	CreditsGranted int64
+	StartedAt      time.Time
+	EndedAt        *time.Time
+	EndReason      string
+}
+
+// AdminRepository is the admin's view of the beta tables. Ending and removal
+// are idempotent: a record that has already ended keeps its timestamp and
+// reason and is returned unchanged. Methods return ErrNotFound for a missing
+// program, link or member.
+type AdminRepository interface {
+	ListPrograms(ctx context.Context) ([]Program, error)
+	CreateProgram(ctx context.Context, name string, at time.Time) (Program, error)
+	// EndProgram ends the program and its active memberships in one
+	// transaction.
+	EndProgram(ctx context.Context, id int64, at time.Time) (Program, error)
+	// CreateLink returns ErrProgramEnded under an ended program.
+	CreateLink(ctx context.Context, in LinkInput, at time.Time) (Link, error)
+	ListLinks(ctx context.Context, programID int64, at time.Time) ([]Link, error)
+	RevokeLink(ctx context.Context, id int64, at time.Time) (Link, error)
+	ListMembers(ctx context.Context, programID int64) ([]Member, error)
+	RemoveMember(ctx context.Context, id int64, at time.Time) (Member, error)
+}
+
+// Admin is the admin operations of ADR-102 Decision 7.
+type Admin struct {
+	repo AdminRepository
+	now  func() time.Time
+}
+
+func NewAdmin(repo AdminRepository, now func() time.Time) *Admin {
+	return &Admin{repo: repo, now: now}
+}
+
+func (a *Admin) ListPrograms(ctx context.Context) ([]Program, error) {
+	return a.repo.ListPrograms(ctx)
+}
+
+func (a *Admin) CreateProgram(ctx context.Context, name string) (Program, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return Program{}, &InvalidError{"The program name is required."}
+	}
+	return a.repo.CreateProgram(ctx, name, a.now())
+}
+
+func (a *Admin) EndProgram(ctx context.Context, id int64) (Program, error) {
+	return a.repo.EndProgram(ctx, id, a.now())
+}
+
+// CreateLink validates the settings and stores a link with a fresh token.
+func (a *Admin) CreateLink(ctx context.Context, programID, maxClaims int64, allowedEmail string, expiresAt *time.Time) (Link, error) {
+	at := a.now()
+	if maxClaims < 1 || maxClaims > MaxLinkClaims {
+		return Link{}, &InvalidError{"max_claims must be between 1 and 1000."}
+	}
+	allowedEmail = strings.TrimSpace(allowedEmail)
+	if allowedEmail != "" {
+		addr, err := mail.ParseAddress(allowedEmail)
+		if err != nil || addr.Name != "" || addr.Address != allowedEmail {
+			return Link{}, &InvalidError{"allowed_email must be a single valid email address."}
+		}
+	}
+	if expiresAt != nil && !expiresAt.After(at) {
+		return Link{}, &InvalidError{"expires_at must be in the future."}
+	}
+	token, err := newToken()
+	if err != nil {
+		return Link{}, err
+	}
+	return a.repo.CreateLink(ctx, LinkInput{
+		ProgramID: programID, Token: token, MaxClaims: maxClaims, AllowedEmail: allowedEmail, ExpiresAt: expiresAt,
+	}, at)
+}
+
+func (a *Admin) ListLinks(ctx context.Context, programID int64) ([]Link, error) {
+	return a.repo.ListLinks(ctx, programID, a.now())
+}
+
+func (a *Admin) RevokeLink(ctx context.Context, id int64) (Link, error) {
+	return a.repo.RevokeLink(ctx, id, a.now())
+}
+
+func (a *Admin) ListMembers(ctx context.Context, programID int64) ([]Member, error) {
+	return a.repo.ListMembers(ctx, programID)
+}
+
+func (a *Admin) RemoveMember(ctx context.Context, id int64) (Member, error) {
+	return a.repo.RemoveMember(ctx, id, a.now())
+}
+
+// LinkState names a link's state for the admin list.
+func LinkState(programEnded bool, revoked bool, expiresAt *time.Time, claimCount, maxClaims int64, at time.Time) string {
+	switch {
+	case programEnded:
+		return "program_ended"
+	case revoked:
+		return "revoked"
+	case expiresAt != nil && !at.Before(*expiresAt):
+		return "expired"
+	case claimCount >= maxClaims:
+		return "full"
+	default:
+		return "active"
+	}
+}
+
+// newToken is 24 random bytes (192 bits) in URL-safe base64.
+func newToken() (string, error) {
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}

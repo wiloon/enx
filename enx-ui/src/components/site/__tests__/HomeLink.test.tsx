@@ -1,4 +1,5 @@
 import { fireEvent, screen } from '@testing-library/react'
+import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { renderWithIntl } from '@/test-utils/intl'
 
 const render = (ui: React.ReactElement) => renderWithIntl(ui)
@@ -88,6 +89,50 @@ describe('HomeLink', () => {
       const link = screen.getByRole('link', { name: 'Catglish' })
       expect(link).toHaveAttribute('href', '/zh')
       expect(link).not.toHaveAttribute('data-no-progress')
+    })
+  })
+
+  describe('on a Chinese-default deployment', () => {
+    beforeEach(() => setRuntimeEnv({ UI_DEFAULT_LANGUAGE: 'zh' }))
+    afterEach(() => setRuntimeEnv({}))
+
+    it('links the unprefixed Chinese pages to /, and skips navigation progress on it', () => {
+      mockPathname.mockReturnValue('/')
+      renderWithIntl(<HomeLink className="">Catglish</HomeLink>, 'zh')
+      const link = screen.getByRole('link', { name: 'Catglish' })
+      expect(link).toHaveAttribute('href', '/')
+      expect(link).toHaveAttribute('data-no-progress')
+    })
+
+    it('links the unprefixed Chinese pricing page home to /', () => {
+      mockPathname.mockReturnValue('/pricing')
+      render(<HomeLink className="">Catglish</HomeLink>)
+      expect(screen.getByRole('link', { name: 'Catglish' })).toHaveAttribute(
+        'href',
+        '/'
+      )
+    })
+
+    it('links the English pages home to /en', () => {
+      mockPathname.mockReturnValue('/en/pricing')
+      render(<HomeLink className="">Catglish</HomeLink>)
+      expect(screen.getByRole('link', { name: 'Catglish' })).toHaveAttribute(
+        'href',
+        '/en'
+      )
+    })
+
+    it('follows an explicit rendered language, as on /welcome', () => {
+      mockPathname.mockReturnValue('/welcome')
+      render(
+        <HomeLink className="" language="en">
+          Catglish
+        </HomeLink>
+      )
+      expect(screen.getByRole('link', { name: 'Catglish' })).toHaveAttribute(
+        'href',
+        '/en'
+      )
     })
   })
 

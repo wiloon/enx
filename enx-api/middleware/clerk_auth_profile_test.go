@@ -1,12 +1,17 @@
 package middleware
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"enx-api/account"
+	"enx-api/account/adapters"
 	"enx-api/utils/logger"
 	"enx-api/utils/sqlitex"
 
@@ -35,6 +40,58 @@ func newUsersDB(t *testing.T) {
 	t.Cleanup(func() { sqlitex.DB = prev })
 }
 
+// testSignIn is the production sign-in over the test database in sqlitex.DB.
+func testSignIn() SignInFunc {
+	return account.NewSignIn(adapters.NewUsers(sqlitex.DB, nil), 0, nil, time.Now).SignIn
+}
+
+// A provisioning failure answers 500 with the existing body, and the request
+// goes no further.
+func TestClerkAuth_ProvisioningFailureAnswers500(t *testing.T) {
+	env, cfg := testClerkEnv(t)
+	token := env.SignSessionToken(t, jwt.MapClaims{"sub": "user_boom", "email": "boom@example.com"})
+	obs := &recordedAuth{}
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	c.Request.Header.Set("Authorization", "Bearer "+token)
+	failing := func(context.Context, string, account.AuthProfile) (account.User, error) {
+		return account.User{}, errors.New("db down")
+	}
+
+	ClerkAuth(cfg, failing, obs)(c)
+
+	if w.Code != http.StatusInternalServerError || strings.TrimSpace(w.Body.String()) != `{"error":"internal server error"}` {
+		t.Fatalf("got %d %s, want 500 internal server error", w.Code, w.Body.String())
+	}
+	if !c.IsAborted() {
+		t.Fatal("the request went on")
+	}
+}
+
+// A verified token puts the local user id and the auth subject on the request.
+func TestClerkAuth_PutsTheLocalIDAndSubjectOnTheRequest(t *testing.T) {
+	newUsersDB(t)
+	env, cfg := testClerkEnv(t)
+	token := env.SignSessionToken(t, jwt.MapClaims{"sub": "user_ctx", "email": "ctx@example.com"})
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	c.Request.Header.Set("Authorization", "Bearer "+token)
+
+	ClerkAuth(cfg, testSignIn(), nil)(c)
+
+	var u sqlitex.User
+	if err := sqlitex.DB.First(&u, "auth_subject = ?", "user_ctx").Error; err != nil {
+		t.Fatal(err)
+	}
+	if c.GetString("user_id") != u.Id || c.GetString("auth_subject") != "user_ctx" || c.IsAborted() {
+		t.Fatalf("user_id=%q auth_subject=%q aborted=%v, want %q and user_ctx", c.GetString("user_id"), c.GetString("auth_subject"), c.IsAborted(), u.Id)
+	}
+}
+
 func countUsers(t *testing.T) int64 {
 	t.Helper()
 	var n int64
@@ -60,7 +117,7 @@ func TestClerkAuth_NewUserWithoutEmailIsRefused(t *testing.T) {
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodGet, "/api/me", nil)
 	c.Request.Header.Set("Authorization", "Bearer "+token)
-	ClerkAuth(cfg, obs)(c)
+	ClerkAuth(cfg, testSignIn(), obs)(c)
 
 	var body map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
@@ -109,7 +166,7 @@ func TestClerkAuth_ExistingUserWithoutEmailClaimGetsThrough(t *testing.T) {
 func TestClerkAuth_DisabledUserIsRefusedWithAccountDisabled(t *testing.T) {
 	newUsersDB(t)
 	env, cfg := testClerkEnv(t)
-	if err := sqlitex.DB.Create(&sqlitex.User{Id: "u1", AuthSubject: "user_off", Email: "off@example.com", Status: AccountDisabled}).Error; err != nil {
+	if err := sqlitex.DB.Create(&sqlitex.User{Id: "u1", AuthSubject: "user_off", Email: "off@example.com", Status: "disabled"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	token := env.SignSessionToken(t, jwt.MapClaims{"sub": "user_off", "email": "off@example.com"})
@@ -120,7 +177,7 @@ func TestClerkAuth_DisabledUserIsRefusedWithAccountDisabled(t *testing.T) {
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodGet, "/api/me", nil)
 	c.Request.Header.Set("Authorization", "Bearer "+token)
-	ClerkAuth(cfg, obs)(c)
+	ClerkAuth(cfg, testSignIn(), obs)(c)
 
 	var body map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {

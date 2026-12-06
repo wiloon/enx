@@ -374,13 +374,14 @@ func TestListTotalsCountReferralCreditsAsGifted(t *testing.T) {
 			row("u1", "GRANT_REFERRAL_BONUS", 100),
 			row("u1", "GRANT_REFERRAL_REWARD", 300),
 			row("u1", "GRANT_ADMIN", 5),
+			row("u1", "GRANT_BETA", 1000),
 		},
 	}
 	page, err := NewService(store, false, func() time.Time { return now }).List(context.Background(), ListParams{})
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}
-	if got, want := page.Users[0].Totals, (Totals{Gifted: 405, Trial: 100}); got != want {
+	if got, want := page.Users[0].Totals, (Totals{Gifted: 1405, Trial: 100}); got != want {
 		t.Fatalf("totals = %+v, want %+v", got, want)
 	}
 }

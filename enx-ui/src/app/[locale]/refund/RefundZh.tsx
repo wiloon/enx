@@ -1,5 +1,10 @@
 import type { Metadata } from 'next'
-import { LegalPage, Section, Term } from '@/components/site/LegalPage'
+import {
+  LegalPage,
+  Section,
+  Term,
+  legalHref,
+} from '@/components/site/LegalPage'
 import { LEGAL } from '@/lib/legal'
 import { SITE } from '@/lib/site'
 
@@ -95,7 +100,7 @@ export default function RefundPolicyZhPage() {
         <p>
           若账号违反了
           <a
-            href="/zh/terms"
+            href={legalHref('/terms', 'zh')}
             className="underline underline-offset-4 hover:text-foreground"
           >
             用户协议

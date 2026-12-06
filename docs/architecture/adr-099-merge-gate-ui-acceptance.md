@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted (amended by ADR 110)
 date: 2026-11-30
 related: adr-031（生产部署拓扑：发布走 tag）、adr-064（main 合并后自动部署 homelab）、#1338、#1344、wiloon/baton#412
 ---
@@ -33,3 +33,5 @@ PR 合进 main 后会自动部署到 HomeLab（ADR-064），打 `v*` tag 就会�
 
 - **生产修复的流程不在本 ADR 里。** 现在不考虑 hotfix：api、ui 和扩展都照常从 main 打 tag 发布。以后真要修生产 bug、又不能带上 main 上的新改动时，再另写 ADR。
 - **baton 的提示词要对上。** agent 没有 GitHub 权限，fetch 由 runner 来做。提示词里要写明 runner 已经 fetch 过 `origin/main`，免得 reviewer 反复要求 agent 自己去 fetch，#1338 就是因为这个被交给了所有者（wiloon/baton#412）。这条不改 enx 的 AGENTS.md。
+
+[ADR-110](adr-110-needs-verify-gates-production-tags.md) 修订决策 1 和 2 中关于未验证检查项的规则，规定其合并后的处理方式与生产发版门槛。

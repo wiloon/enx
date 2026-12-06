@@ -178,50 +178,153 @@ echo "✅ smoke: /api/* relayed to the runtime API_BASE_URL"
 if [ -n "$PID" ]; then kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; PID=""; fi
 if [ -n "$CID" ]; then "$CLI" rm -f "$CID" >/dev/null 2>&1 || true; CID=""; fi
 
-BAD_LOG="$(mktemp)"
-trap 'rm -f "$BAD_LOG"; cleanup' EXIT
+# ADR-106 Decision 4: the default UI language is a runtime setting, so the SAME
+# artifact started with UI_DEFAULT_LANGUAGE=zh serves Chinese unprefixed and
+# English under /en, with self-canonical and reciprocal hreflang URLs.
 if [ -n "${SMOKE_IMAGE:-}" ]; then
-  BAD_CID="$("$CLI" run -d -e AUTH_PROVIDER=logto \
+  echo "▶ smoke: same image with UI_DEFAULT_LANGUAGE=zh"
+  CID="$("$CLI" run -d -p "127.0.0.1:${PORT}:3000" \
     -e CLERK_PUBLISHABLE_KEY="$PK" -e CLERK_SECRET_KEY="$SK" \
     -e API_BASE_URL="$API_BASE_URL" -e SITE_URL="$SITE_URL" \
+    -e ENX_EXTENSION_ID="$EXT_ID" -e UI_DEFAULT_LANGUAGE=zh \
     "$SMOKE_IMAGE")"
-  bad_alive() { [ "$("$CLI" inspect -f '{{.State.Running}}' "$BAD_CID")" = "true" ]; }
-  bad_code() { "$CLI" inspect -f '{{.State.ExitCode}}' "$BAD_CID"; }
-  bad_logs() { "$CLI" logs "$BAD_CID" 2>&1; }
 else
+  echo "▶ smoke: .next/standalone with UI_DEFAULT_LANGUAGE=zh"
   (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
-    NODE_ENV=production PORT="$PORT" AUTH_PROVIDER=logto \
+    NODE_ENV=production PORT="$PORT" \
     CLERK_PUBLISHABLE_KEY="$PK" CLERK_SECRET_KEY="$SK" \
     API_BASE_URL="$API_BASE_URL" SITE_URL="$SITE_URL" \
-    node "$LAUNCHER") >"$BAD_LOG" 2>&1 &
-  BAD_PID=$!
-  bad_alive() { kill -0 "$BAD_PID" 2>/dev/null; }
-  bad_code() { wait "$BAD_PID" 2>/dev/null && echo 0 || echo $?; }
-  bad_logs() { cat "$BAD_LOG"; }
+    ENX_EXTENSION_ID="$EXT_ID" UI_DEFAULT_LANGUAGE=zh \
+    node "$LAUNCHER") >"$LOG" 2>&1 &
+  PID=$!
 fi
-
-bad_deadline=$((SECONDS + TIMEOUT))
-while bad_alive && [ "$SECONDS" -lt "$bad_deadline" ]; do
+code="000"
+deadline=$((SECONDS + TIMEOUT))
+while [ "$SECONDS" -lt "$deadline" ]; do
+  if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
+    fail "zh-default server exited before answering"
+  fi
+  code="$(curl -s -o "$BODY" -w '%{http_code}' -m 10 "$URL" || true)"
+  [ "$code" = "200" ] && break
   sleep 1
 done
-if bad_alive; then
-  [ -n "${BAD_PID:-}" ] && kill "$BAD_PID" 2>/dev/null || true
-  [ -n "${BAD_CID:-}" ] && "$CLI" rm -f "$BAD_CID" >/dev/null 2>&1 || true
-  echo "❌ smoke: AUTH_PROVIDER=logto still running after ${TIMEOUT}s (want a start-up failure)" >&2
-  exit 1
-fi
-bad_exit="$(bad_code)"
-bad_out="$(bad_logs)"
-[ -n "${BAD_CID:-}" ] && "$CLI" rm -f "$BAD_CID" >/dev/null 2>&1 || true
-if [ "$bad_exit" = "0" ]; then
-  echo "❌ smoke: AUTH_PROVIDER=logto exited 0 (want nonzero)" >&2
-  echo "$bad_out" >&2
-  exit 1
-fi
-if [[ "$bad_out" != *AUTH_PROVIDER* ]]; then
-  echo "❌ smoke: AUTH_PROVIDER=logto exited ${bad_exit} without a diagnostic naming AUTH_PROVIDER" >&2
-  echo "$bad_out" >&2
-  exit 1
-fi
+[ "$code" = "200" ] || fail "zh default: GET / returned HTTP ${code} after ${TIMEOUT}s (want 200)"
 
-echo "✅ smoke: AUTH_PROVIDER=logto exits ${bad_exit} at start-up with a diagnostic"
+# The unprefixed pages are Chinese, the /en pages English.
+grep -Eq '<html[^>]*lang="zh"' "$BODY" || fail "zh default: / is not rendered with <html lang=\"zh\">"
+check_localised / /en /
+check_localised /en /en /
+for page in pricing privacy terms refund data-sources; do
+  check_localised "/${page}" "/en/${page}" "/${page}"
+  check_localised "/en/${page}" "/en/${page}" "/${page}"
+done
+code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}/en/pricing" || true)"
+grep -Eq '<html[^>]*lang="en"' "$BODY" || fail "zh default: /en/pricing is not rendered with <html lang=\"en\">"
+
+# The default's own prefix redirects to the unprefixed URL, query kept.
+redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 30 "http://127.0.0.1:${PORT}/zh/pricing?ref=smoke" || true)"
+[[ "$redirect" =~ ^30[78]\ https?://[^/]+/pricing\?ref=smoke$ ]] \
+  || fail "zh default: /zh/pricing?ref=smoke redirected to '${redirect}' (want /pricing?ref=smoke)"
+redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 30 "http://127.0.0.1:${PORT}/zh" || true)"
+[[ "$redirect" =~ ^30[78]\ https?://[^/]+/$ ]] \
+  || fail "zh default: /zh redirected to '${redirect}' (want /)"
+echo "✅ smoke: UI_DEFAULT_LANGUAGE=zh serves Chinese unprefixed, English under /en, and /zh redirects"
+
+if [ -n "$PID" ]; then kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; PID=""; fi
+if [ -n "$CID" ]; then "$CLI" rm -f "$CID" >/dev/null 2>&1 || true; CID=""; fi
+
+BAD_LOG="$(mktemp)"
+trap 'rm -f "$BAD_LOG"; cleanup' EXIT
+# expect_start_failure LABEL NEEDLE VAR=value...: the same artifact must exit
+# nonzero at start-up with a diagnostic containing NEEDLE (ADR-036, #1424).
+expect_start_failure() {
+  local label="$1" needle="$2"
+  shift 2
+  local BAD_PID="" BAD_CID="" arg
+  if [ -n "${SMOKE_IMAGE:-}" ]; then
+    local envs=()
+    for arg in "$@"; do envs+=(-e "$arg"); done
+    BAD_CID="$("$CLI" run -d "${envs[@]}" \
+      -e CLERK_PUBLISHABLE_KEY="$PK" -e CLERK_SECRET_KEY="$SK" \
+      -e API_BASE_URL="$API_BASE_URL" -e SITE_URL="$SITE_URL" \
+      "$SMOKE_IMAGE")"
+    bad_alive() { [ "$("$CLI" inspect -f '{{.State.Running}}' "$BAD_CID")" = "true" ]; }
+    bad_code() { "$CLI" inspect -f '{{.State.ExitCode}}' "$BAD_CID"; }
+    bad_logs() { "$CLI" logs "$BAD_CID" 2>&1; }
+  else
+    (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
+      NODE_ENV=production PORT="$PORT" "$@" \
+      CLERK_PUBLISHABLE_KEY="$PK" CLERK_SECRET_KEY="$SK" \
+      API_BASE_URL="$API_BASE_URL" SITE_URL="$SITE_URL" \
+      node "$LAUNCHER") >"$BAD_LOG" 2>&1 &
+    BAD_PID=$!
+    bad_alive() { kill -0 "$BAD_PID" 2>/dev/null; }
+    bad_code() { wait "$BAD_PID" 2>/dev/null && echo 0 || echo $?; }
+    bad_logs() { cat "$BAD_LOG"; }
+  fi
+
+  local bad_deadline=$((SECONDS + TIMEOUT))
+  while bad_alive && [ "$SECONDS" -lt "$bad_deadline" ]; do
+    sleep 1
+  done
+  if bad_alive; then
+    [ -n "$BAD_PID" ] && kill "$BAD_PID" 2>/dev/null || true
+    [ -n "$BAD_CID" ] && "$CLI" rm -f "$BAD_CID" >/dev/null 2>&1 || true
+    echo "❌ smoke: ${label} still running after ${TIMEOUT}s (want a start-up failure)" >&2
+    exit 1
+  fi
+  local bad_exit bad_out
+  bad_exit="$(bad_code)"
+  bad_out="$(bad_logs)"
+  [ -n "$BAD_CID" ] && "$CLI" rm -f "$BAD_CID" >/dev/null 2>&1 || true
+  if [ "$bad_exit" = "0" ]; then
+    echo "❌ smoke: ${label} exited 0 (want nonzero)" >&2
+    echo "$bad_out" >&2
+    exit 1
+  fi
+  if [[ "$bad_out" != *"$needle"* ]]; then
+    echo "❌ smoke: ${label} exited ${bad_exit} without a diagnostic naming ${needle}" >&2
+    echo "$bad_out" >&2
+    exit 1
+  fi
+  echo "✅ smoke: ${label} exits ${bad_exit} at start-up with a diagnostic"
+}
+
+expect_start_failure "AUTH_PROVIDER=logto" AUTH_PROVIDER AUTH_PROVIDER=logto
+# #1424: the China edition's AUTH_PROVIDER=none is refused outside EDITION=cn,
+# and an unknown EDITION never falls back to global.
+expect_start_failure "AUTH_PROVIDER=none without EDITION=cn" AUTH_PROVIDER AUTH_PROVIDER=none
+expect_start_failure "AUTH_PROVIDER=none with EDITION=global" AUTH_PROVIDER EDITION=global AUTH_PROVIDER=none
+expect_start_failure "EDITION=bogus" EDITION EDITION=bogus
+
+# #1424: EDITION=cn AUTH_PROVIDER=none starts with no Clerk credentials and
+# serves the China home page (operator footer record, Chinese by default).
+CN_URL="http://127.0.0.1:${PORT}/"
+if [ -n "${SMOKE_IMAGE:-}" ]; then
+  CID="$("$CLI" run -d -p "127.0.0.1:${PORT}:3000" \
+    -e EDITION=cn -e AUTH_PROVIDER=none -e UI_DEFAULT_LANGUAGE=zh \
+    -e SITE_URL="$SITE_URL" "$SMOKE_IMAGE")"
+else
+  (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
+    NODE_ENV=production PORT="$PORT" \
+    EDITION=cn AUTH_PROVIDER=none UI_DEFAULT_LANGUAGE=zh SITE_URL="$SITE_URL" \
+    node "$LAUNCHER") >"$LOG" 2>&1 &
+  PID=$!
+fi
+code="000"
+deadline=$((SECONDS + TIMEOUT))
+while [ "$SECONDS" -lt "$deadline" ]; do
+  if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
+    fail "EDITION=cn AUTH_PROVIDER=none server exited before answering"
+  fi
+  code="$(curl -s -o "$BODY" -w '%{http_code}' -m 10 "$CN_URL" || true)"
+  [ "$code" = "200" ] && break
+  sleep 1
+done
+[ "$code" = "200" ] || fail "EDITION=cn GET / returned HTTP ${code} (want 200)"
+grep -q "辽ICP备2026029069号-1" "$BODY" || fail "EDITION=cn home lacks the ICP record"
+grep -q "星钺（大连）科技有限公司" "$BODY" || fail "EDITION=cn home lacks the operator name"
+redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 10 "${CN_URL}sign-in")"
+[[ "$redirect" == 30*" ${CN_URL}" ]] || fail "EDITION=cn /sign-in -> '${redirect}' (want a redirect to ${CN_URL})"
+
+echo "✅ smoke: EDITION=cn AUTH_PROVIDER=none starts without Clerk credentials, serves the ICP footer and redirects /sign-in"

@@ -4,11 +4,15 @@ import (
 	"context"
 	"enx-api/account"
 	accountadapters "enx-api/account/adapters"
+	accounthttp "enx-api/account/httpapi"
 	"enx-api/adminuser"
 	"enx-api/ailimit"
 	"enx-api/aitranslate"
 	"enx-api/aitranslate/worddef"
 	"enx-api/aitranslate/wordeng"
+	"enx-api/beta"
+	betaadapters "enx-api/beta/adapters"
+	betahttpapi "enx-api/beta/httpapi"
 	"enx-api/billing"
 	billingapp "enx-api/billing/app"
 	"enx-api/billing/checkout"
@@ -22,7 +26,6 @@ import (
 	"enx-api/dictionary/adapters"
 	dictionaryhttp "enx-api/dictionary/httpapi"
 	"enx-api/email"
-	"enx-api/enx"
 	"enx-api/feedback"
 	feedbackadapters "enx-api/feedback/adapters"
 	"enx-api/funnel"
@@ -128,7 +131,6 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	router.GET("/api/version", handlers.GetVersionSimple)
 
 	admins := middleware.NewAdminAllowlist(cfg.Admin.AuthSubjects)
-	clerkAuth := middleware.ClerkAuth(middleware.ClerkConfigFrom(cfg.EffectiveOIDC(), cfg.User), m)
 
 	// Word lookup (ADR-018): the dictionary domain service over the words
 	// table and ECDICT, plus the per-user review log.
@@ -147,12 +149,18 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// The trial is once per email too (ADR-062 Decision 3), checked against
 	// the trial grant record by the email's HMAC.
 	emailHMAC := account.NewEmailHMAC(cfg.Account.EmailHMACKey.Reveal())
-	enx.SetNewUserHook(billing.TrialGrant{
+	users := accountadapters.NewUsers(db, billing.TrialGrant{
 		Amount:    cfg.Credits.Trial.Amount,
 		TTL:       time.Duration(cfg.Credits.Trial.TTLDays) * 24 * time.Hour,
 		EmailHMAC: emailHMAC.Of,
 		Observe:   m.ObserveTrialGrant,
 	})
+	// A failed last-login or profile write never fails sign-in; it is logged
+	// with the local user id and the error only, no profile values.
+	signIn := account.NewSignIn(users, cfg.User.LastLoginUpdateInterval, func(userID string, err error) {
+		logger.Errorf("sign-in: write user=%s: %v", userID, err)
+	}, time.Now)
+	clerkAuth := middleware.ClerkAuth(middleware.ClerkConfigFrom(cfg.EffectiveOIDC()), signIn.SignIn, m)
 	trialGate := ailimit.NewTrialGate(entitlements, ailimit.NewMemoryLimiter(ailimit.Limits{
 		CallsPerMinute: cfg.Credits.Trial.CallsPerMinute,
 		CallsPerDay:    cfg.Credits.Trial.CallsPerDay,
@@ -265,7 +273,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// and summary endpoints sit behind clerkAuth, the offer is public.
 	referrals := NewReferralService(cfg, ledger, stripeClient, m)
 	referralHandler := handlers.NewReferralHandler(referrals, cfg.App.FrontendBaseURL)
-	billingHandler := billing.NewHandler(stripeClient, cfg.App.FrontendBaseURL, cfg.Stripe.Price, ledger, repo.BillingSubscriptions{}, checkout.New(repo.PortalSessionOwners{}, billingstripe.NewPortalClient(stripeClient, "", "", nil)), cfg.Credits.LowBalanceThreshold)
+	billingHandler := billing.NewHandler(stripeClient, cfg.App.FrontendBaseURL, cfg.Stripe.Price, ledger, repo.BillingSubscriptions{}, checkout.New(repo.PortalSessionOwners{}, billingstripe.NewPortalClient(stripeClient, "", "", nil)), cfg.Credits.LowBalanceThreshold, users)
 
 	// Authenticated APIs (Clerk session JWT). enx-chrome and enx-ui call only
 	// these /api routes; nothing is registered twice at the root.
@@ -298,7 +306,16 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	}
 
 	// /api/me — requires authentication (Clerk session JWT)
-	apiGroup.GET("/me", handlers.GetMe(admins))
+	betaMemberships := betaadapters.NewMembershipQueries(db)
+	apiGroup.GET("/me", accounthttp.GetMe(admins, func(id string) accounthttp.Profile {
+		u, ok, err := users.Get(context.Background(), id)
+		if err != nil || !ok {
+			return accounthttp.Profile{}
+		}
+		return accounthttp.Profile{
+			ID: u.ID, Name: u.Name, Email: u.Email, AvatarURL: u.AvatarURL, CreatedAt: u.CreatedAt, Status: string(u.Status),
+		}
+	}, betaMemberships))
 
 	// Account deletion, disable and session revoke (ADR-062). One Delete
 	// serves the user's own (DELETE /api/me) and the admin's.
@@ -361,6 +378,11 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// invite in the first hours after sign-up.
 	apiGroup.GET("/referral/me", referralHandler.Me)
 	apiGroup.POST("/referral/claim", referralHandler.Claim)
+
+	// Closed-beta invite links (ADR-102): status and claim of a link. The
+	// join credits are the configured Pro monthly amount.
+	betaService := beta.NewService(betaadapters.NewStore(db, emailHMAC), cfg.Stripe.Credits.Subscription("pro"), time.Now)
+	betahttpapi.NewHandler(betaService).Register(apiGroup)
 
 	// Reader (ADR-022): enx-ui's pasted-text documents. 20,000-char limit and
 	// 50-document-per-user cap are enforced on creation; versioned saves
@@ -437,7 +459,10 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 		// Users and billing (ADR-049 Decision 11): accounts, balances and
 		// usage counts only, never saved pages or looked-up words.
 		adminUsers := adminuser.NewHandler(adminuser.NewService(readers.admin,
-			strings.HasPrefix(cfg.Stripe.SecretKey.Reveal(), "sk_live_"), time.Now))
+			strings.HasPrefix(cfg.Stripe.SecretKey.Reveal(), "sk_live_"), time.Now).
+			WithMemberships(adminMemberships{betaMemberships}))
+		// ADR-102 Decision 7: beta programs, links and members.
+		betahttpapi.NewAdminHandler(beta.NewAdmin(betaadapters.NewAdminStore(db), time.Now)).Register(adminDict)
 		adminDict.GET("/users", adminUsers.List)
 		adminDict.GET("/users/:id", adminUsers.Detail)
 		adminDict.GET("/users/:id/transactions", adminUsers.Transactions)

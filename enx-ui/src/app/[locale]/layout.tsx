@@ -5,8 +5,9 @@ import RootDocument, { rootMetadata } from '@/components/site/RootDocument'
 import { UI_LANGUAGES, isUiLanguage, type UiLanguage } from '@/lib/uiLanguage'
 
 // Root layout of the public pages localised in the URL (ADR-096 Decision 3):
-// /privacy is English (proxy.ts rewrites it to /en/privacy), /zh/privacy
-// Chinese. <html lang> comes from the URL; any other segment value is a 404.
+// /privacy is in the deployment default language (proxy.ts rewrites it to
+// /<default>/privacy, e.g. /zh/privacy when UI_DEFAULT_LANGUAGE=zh), and
+// /en/privacy or /zh/privacy name a language outright. <html lang> comes from the URL; any other segment value is a 404.
 
 // Every public page here renders per request (ADR-105): deployment
 // configuration (extension ID, Clerk key, site origin) is read at runtime

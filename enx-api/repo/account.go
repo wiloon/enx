@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"enx-api/account"
+	"enx-api/account/adapters"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -19,15 +20,7 @@ type Accounts struct{}
 var _ account.Users = Accounts{}
 
 func (Accounts) Get(ctx context.Context, userID string) (account.User, bool, error) {
-	var u sqlitex.User
-	err := sqlitex.DB.WithContext(ctx).Where("id = ?", userID).First(&u).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return account.User{}, false, nil
-	}
-	if err != nil {
-		return account.User{}, false, err
-	}
-	return account.User{ID: u.Id, AuthSubject: u.AuthSubject, Email: u.Email, Status: account.Status(u.Status)}, true, nil
+	return adapters.NewUsers(sqlitex.DB, nil).Get(ctx, userID)
 }
 
 func (Accounts) SetStatus(ctx context.Context, userID string, status account.Status) error {
@@ -37,7 +30,7 @@ func (Accounts) SetStatus(ctx context.Context, userID string, status account.Sta
 
 // personalTables are the tables whose rows a deletion removes, each with its
 // user id column. Kept on purpose: credit_transactions, subscriptions and
-// referrals (the ledger), trial_grants (the email HMAC),
+// referrals (the ledger), beta_claim_records (the identity HMAC), trial_grants (the email HMAC),
 // account_deletion_gates (ADR-067's retained deletion gate), and
 // active_users_daily (counts, no user ids).
 var personalTables = []struct{ table, column string }{
@@ -54,6 +47,8 @@ var personalTables = []struct{ table, column string }{
 	{"feedback", "user_id"},
 	{"referral_codes", "user_id"},
 	{"sessions", "user_id"},
+	// The memberships; the claim records and GRANT_BETA rows stay (ADR-102).
+	{"beta_memberships", "user_id"},
 	// The balances: whatever was left is forfeited with the account.
 	{"credit_accounts", "user_id"},
 	{"users", "id"},

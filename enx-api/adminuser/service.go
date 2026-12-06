@@ -110,12 +110,35 @@ type Page struct {
 	Total int64
 }
 
+// Membership is one beta program a user joined (ADR-102), kept after the
+// membership ends.
+type Membership struct {
+	ProgramID      int64
+	Program        string
+	StartedAt      time.Time
+	EndedAt        *time.Time
+	EndReason      string // "program_ended" or "removed" once EndedAt is set
+	CreditsGranted int64
+}
+
+// MembershipSource lists all of a user's beta memberships, newest first.
+type MembershipSource interface {
+	MembershipsOf(ctx context.Context, userID string) ([]Membership, error)
+}
+
 // Service builds the admin users views.
 type Service struct {
-	store      Store
-	ledger     *creditledger.Reader
-	stripeLive bool
-	now        func() time.Time
+	store       Store
+	ledger      *creditledger.Reader
+	memberships MembershipSource
+	stripeLive  bool
+	now         func() time.Time
+}
+
+// WithMemberships makes Detail list the user's beta memberships.
+func (s *Service) WithMemberships(src MembershipSource) *Service {
+	s.memberships = src
+	return s
 }
 
 // NewService builds the service. stripeLive picks the Stripe Dashboard's live
@@ -193,6 +216,8 @@ type Detail struct {
 	DailyLookups []DayCount
 	// AISpend is the credits AI calls took over the same days, by feature.
 	AISpend map[string]int64
+	// BetaMemberships is every beta the user joined, ended ones included.
+	BetaMemberships []Membership
 }
 
 // Detail returns one user's summary, Stripe link and recent usage.
@@ -220,7 +245,15 @@ func (s *Service) Detail(ctx context.Context, userID string) (Detail, error) {
 		return Detail{}, err
 	}
 
+	var memberships []Membership
+	if s.memberships != nil {
+		if memberships, err = s.memberships.MembershipsOf(ctx, userID); err != nil {
+			return Detail{}, err
+		}
+	}
+
 	d := Detail{
+		BetaMemberships:    memberships,
 		UserSummary:        s.summarize(a, sums[userID]),
 		StripeDashboardURL: s.stripeCustomerURL(a.StripeCustomerID),
 		DailyLookups:       make([]DayCount, UsageDays),
@@ -273,7 +306,7 @@ func (s *Service) summarize(a Account, sums map[string]LedgerSum) UserSummary {
 		Balance:        a.SubscriptionBalance + a.TopupBalance + trial,
 		Totals: Totals{
 			Paid:       sum("GRANT_TOPUP", "GRANT_SUBSCRIPTION"),
-			Gifted:     sum("GRANT_ADMIN", "DEDUCT_ADMIN", "GRANT_REFERRAL_BONUS", "GRANT_REFERRAL_REWARD"),
+			Gifted:     sum("GRANT_ADMIN", "DEDUCT_ADMIN", "GRANT_REFERRAL_BONUS", "GRANT_REFERRAL_REWARD", "GRANT_BETA"),
 			Trial:      sum("GRANT_TRIAL"),
 			Consumed:   -sum("CONSUME", "SETTLE", "REFUND"),
 			ClawedBack: -sum("CLAWBACK"),

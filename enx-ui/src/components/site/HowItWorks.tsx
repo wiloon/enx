@@ -1,10 +1,15 @@
 import { useTranslations } from 'next-intl'
+import { currentEdition } from '@/lib/runtimeEnv'
 import { ReadWithCatglishChip } from '@/components/ReadWithCatglishChip'
 
 export default function HowItWorks() {
   const t = useTranslations('Landing.HowItWorks')
   const steps = [
-    { n: 1, title: t('step1Title'), body: t('step1Body') },
+    {
+      n: 1,
+      title: t('step1Title'),
+      body: t(currentEdition() === 'cn' ? 'step1BodyCn' : 'step1Body'),
+    },
     {
       n: 2,
       title: t('step2Title'),

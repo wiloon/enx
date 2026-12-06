@@ -1,8 +1,9 @@
 package translate
 
 import (
-	"enx-api/enx"
 	"strings"
+
+	"enx-api/dictionary"
 
 	"github.com/gin-gonic/gin"
 )
@@ -12,7 +13,7 @@ func isSentence(raw string) bool {
 }
 
 func respondSentenceUnavailable(c *gin.Context, raw string) {
-	word := enx.Word{}
+	word := dictionary.Word{}
 	word.English = raw
 	word.Key = strings.ToLower(raw)
 	word.Chinese = SentenceTranslationNotice

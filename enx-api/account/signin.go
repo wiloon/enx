@@ -1,0 +1,166 @@
+package account
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// UserByID finds a user by their local ID.
+type UserByID interface {
+	// Get returns (User{}, false, nil) for a missing row and
+	// (User{}, false, err) for a database error.
+	Get(ctx context.Context, id string) (User, bool, error)
+}
+
+// UsersByEmail finds users by their exact email: users.email is not unique
+// (ADR-015, 2026-10-20 note §4).
+type UsersByEmail interface {
+	// GetByEmail returns every match in created_at, id order, an empty result
+	// for no matches, or a query error.
+	GetByEmail(ctx context.Context, email string) ([]User, error)
+}
+
+// ErrNoEmail refuses to provision a user whose token carries no email: the
+// session token's email claim is missing or broken (ADR-015, 2026-10-20
+// note §3).
+var ErrNoEmail = errors.New("account: the session token carries no email")
+
+// AuthProfile is what a session token's custom claims say about the user:
+// email, name and image URL (ADR-015, 2026-10-20 note).
+type AuthProfile struct {
+	Email    string
+	Name     string
+	ImageURL string
+}
+
+// SignInStore is the users table as the sign-in path sees it.
+type SignInStore interface {
+	// GetBySubject finds the user of an external auth subject (`sub`).
+	GetBySubject(ctx context.Context, authSubject string) (User, bool, error)
+	// Create stores u as a new user. When another request has stored the
+	// same auth subject first, nothing is written and the winner comes back
+	// with created false. Users are told apart by auth subject only: an
+	// email another row already has is no conflict.
+	Create(ctx context.Context, u User) (stored User, created bool, err error)
+	UpdateProfile(ctx context.Context, userID, email, name, avatarURL string, at time.Time) error
+	UpdateLastLogin(ctx context.Context, userID string, at time.Time) error
+}
+
+// WriteFailureReporter hears about a write the sign-in carried on without.
+// err never carries profile values.
+type WriteFailureReporter func(userID string, err error)
+
+// SignInService finds or auto-provisions the local user of an external auth
+// subject on every authenticated request.
+type SignInService struct {
+	store    SignInStore
+	interval time.Duration
+	report   WriteFailureReporter
+	now      Clock
+}
+
+// NewSignIn returns a SignInService. An existing user's last login time is
+// re-written only when it is at least lastLoginInterval old
+// (user.last-login-update-interval), since this runs on every request
+// (docs/PERF_FIRST_QUERY_LATENCY.md).
+func NewSignIn(store SignInStore, lastLoginInterval time.Duration, report WriteFailureReporter, now Clock) *SignInService {
+	if report == nil {
+		report = func(string, error) {}
+	}
+	return &SignInService{store: store, interval: lastLoginInterval, report: report, now: now}
+}
+
+// SignIn returns the user of authSubject, provisioning one on the first
+// sign-in. It keeps an existing user's email, name and avatar in step with the
+// token (ADR-015, 2026-10-20 note §2) and refuses to create a user without an
+// email (ErrNoEmail). The auth subject is the identity key.
+func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthProfile) (User, error) {
+	if authSubject == "" {
+		return User{}, fmt.Errorf("empty auth subject")
+	}
+	p = AuthProfile{
+		Email:    strings.TrimSpace(p.Email),
+		Name:     strings.TrimSpace(p.Name),
+		ImageURL: strings.TrimSpace(p.ImageURL),
+	}
+	// A failed read is treated as a missing row: the insert below then either
+	// creates the user or hands back the winner.
+	if existing, ok, err := s.store.GetBySubject(ctx, authSubject); err == nil && ok {
+		return s.signInExisting(ctx, existing, p), nil
+	}
+
+	if p.Email == "" {
+		return User{}, ErrNoEmail
+	}
+	name := p.Name
+	if name == "" {
+		if at := strings.Index(p.Email, "@"); at > 0 {
+			name = p.Email[:at]
+		} else {
+			name = p.Email
+		}
+	}
+	now := s.now()
+	stored, created, err := s.store.Create(ctx, User{
+		ID:            uuid.New().String(),
+		AuthSubject:   authSubject,
+		Name:          name,
+		Email:         p.Email,
+		AvatarURL:     p.ImageURL,
+		Status:        StatusActive,
+		CreatedAt:     now,
+		LastLoginTime: now,
+	})
+	if err != nil {
+		return User{}, err
+	}
+	if !created {
+		return s.signInExisting(ctx, stored, p), nil
+	}
+	return stored, nil
+}
+
+// signInExisting is what every request of an already provisioned user does:
+// sync the profile and, when it is stale, re-write the last login time.
+func (s *SignInService) signInExisting(ctx context.Context, u User, p AuthProfile) User {
+	u = s.syncProfile(ctx, u, p)
+	now := s.now()
+	if now.Sub(u.LastLoginTime) >= s.interval {
+		// Best effort: a failed write leaves the stored time for the next request.
+		if err := s.store.UpdateLastLogin(ctx, u.ID, now); err == nil {
+			u.LastLoginTime = now
+		}
+	}
+	return u
+}
+
+// syncProfile writes each nonblank claim that differs from u's and returns u
+// to match. An empty claim never clears a stored value, and nothing is written
+// when nothing differs. A failed write is reported and leaves u as stored: the
+// next request compares again.
+func (s *SignInService) syncProfile(ctx context.Context, u User, p AuthProfile) User {
+	email, name, avatar := u.Email, u.Name, u.AvatarURL
+	if p.Email != "" {
+		email = p.Email
+	}
+	if p.Name != "" {
+		name = p.Name
+	}
+	if p.ImageURL != "" {
+		avatar = p.ImageURL
+	}
+	if email == u.Email && name == u.Name && avatar == u.AvatarURL {
+		return u
+	}
+	if err := s.store.UpdateProfile(ctx, u.ID, email, name, avatar, s.now()); err != nil {
+		s.report(u.ID, err)
+		return u
+	}
+	u.Email, u.Name, u.AvatarURL = email, name, avatar
+	return u
+}

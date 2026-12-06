@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse, type NextFetchEvent } from 'next/server'
 import createMiddleware from 'next-intl/middleware'
 import { getAuthAdapter } from '@/auth'
-import { routing } from '@/i18n/routing'
+import { routingFor } from '@/i18n/routing'
 import { apiProxyUrl, isApiPath } from '@/lib/apiProxy'
-import { PATHNAME_HEADER, isLocalisedPath } from '@/lib/uiLanguage'
+import { isCnDisabledPath, resolveEdition } from '@/lib/edition'
+import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
+import {
+  PATHNAME_HEADER,
+  isLocalisedPath,
+  type UiLanguage,
+} from '@/lib/uiLanguage'
 
 // `/api/*` is relayed to the API named by API_BASE_URL, read on every request
 // (see lib/apiProxy.ts for why this cannot be next.config.ts `rewrites()`).
@@ -25,7 +31,19 @@ function relayToApi(req: NextRequest): NextResponse {
   return NextResponse.rewrite(target)
 }
 
-const handleI18nRouting = createMiddleware(routing)
+// One next-intl handler per default language, chosen on each request so one
+// image serves either deployment default (ADR-106 Decision 4).
+const i18nHandlers: Partial<
+  Record<UiLanguage, ReturnType<typeof createMiddleware>>
+> = {}
+
+function handleI18nRouting(req: NextRequest) {
+  const defaultLanguage = serverUiDefaultLanguage()
+  const handler = (i18nHandlers[defaultLanguage] ??= createMiddleware(
+    routingFor(defaultLanguage)
+  ))
+  return handler(req)
+}
 
 // Every other request goes to the auth adapter selected by AUTH_PROVIDER
 // (ADR-036 Decision 3). No routes are protected server-side: the app layout
@@ -38,6 +56,18 @@ const handleI18nRouting = createMiddleware(routing)
 export default function proxy(req: NextRequest, event: NextFetchEvent) {
   const { pathname } = req.nextUrl
   if (isApiPath(pathname)) return relayToApi(req)
+  // The China public review deployment serves none of the app, sign-in,
+  // invite, hand-off, sample-reader or help routes (#1424). Redirect before
+  // the auth adapter, so no widget or hand-off code runs for them.
+  if (
+    resolveEdition(process.env.EDITION) === 'cn' &&
+    isCnDisabledPath(pathname)
+  ) {
+    const home = req.nextUrl.clone()
+    home.pathname = '/'
+    home.search = ''
+    return NextResponse.redirect(home)
+  }
   if (isLocalisedPath(pathname)) {
     return getAuthAdapter().handle(req, event, routeLocalised)
   }

@@ -84,6 +84,17 @@ describe('request config outside [locale]', () => {
     }
   )
 
+  it('treats an invalid deployment default as English and warns', async () => {
+    pathname = '/welcome'
+    process.env.UI_DEFAULT_LANGUAGE = 'zh-CN'
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+    expect((await configure()).locale).toBe('en')
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('UI_DEFAULT_LANGUAGE')
+    )
+    warn.mockRestore()
+  })
+
   it.each(['/app', '/help/install/offline', undefined])(
     'keeps %s in English even with choice zh',
     async (path) => {

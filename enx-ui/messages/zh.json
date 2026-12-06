@@ -54,6 +54,7 @@
     "nameLarge": "大额充值",
     "priceMonthly": "{price}/月",
     "creditsMonthly": "{credits, number} 积分/月",
+    "priceCny": "¥{price, number}",
     "creditsOnce": "{credits, number} 积分",
     "freeNote": "AI 翻译会消耗试用积分、订阅积分或充值积分。",
     "freeUnderlines": "在任何英文网页上，为你查过的单词加下划线",
@@ -78,6 +79,10 @@
     "getStarted": "开始使用",
     "subscribe": "订阅",
     "buy": "购买",
+    "cnNote": "价格以人民币计。详见<refund>退款政策</refund>和<terms>用户协议</terms>。",
+    "cnDescription": "{siteName} AI 翻译充值积分，以人民币计价。即将开放购买。",
+    "cnIntro": "为 AI 翻译充值积分。阅读、下划线和查词无需积分。",
+    "purchaseComingSoon": "即将开放购买。当前价格仅为预览。",
     "note": "价格以美元计。详见<refund>退款政策</refund>和<terms>用户协议</terms>。"
   },
   "Landing": {
@@ -91,7 +96,8 @@
       "goToApp": "进入应用",
       "pricingLine": "免费使用 · AI 翻译套餐 {price}起 · <link>查看价格</link>",
       "seeHow": "看看怎么用",
-      "trySample": "在示例文章上试试"
+      "trySample": "在示例文章上试试",
+      "extensionComingSoon": "浏览器扩展即将上线"
     },
     "DemoVideo": {
       "comingSoon": "演示视频即将上线"
@@ -124,6 +130,7 @@
       "heading": "怎么用",
       "step1Title": "添加扩展",
       "step1Body": "在 Chrome 应用商店点一下安装，然后把 Catglish 图标固定到工具栏。",
+      "step1BodyCn": "浏览器扩展即将上线。上线后添加扩展，并把 Catglish 图标固定到工具栏。",
       "step2Title": "用 Catglish 阅读",
       "step2Body": "打开任意英文网页，点图标，再点 <chip></chip>（用 Catglish 阅读）按钮。",
       "step3Title": "放心读",
@@ -195,6 +202,37 @@
     "opensInNewTab": "（在新标签页打开）",
     "dashboard": "进入你的控制台",
     "sampleArticleLabel": "示例文章"
+  },
+  "BetaJoin": {
+    "title": "加入内测",
+    "loading": "加载中…",
+    "signedOutIntro": "登录或注册免费账号，即可加入本次内测。",
+    "signIn": "登录",
+    "signUp": "注册账号",
+    "reward": "一个月的 Pro 额度，永不过期",
+    "info": "了解内测",
+    "join": "加入内测",
+    "joining": "加入中…",
+    "joinedTitle": "加入成功",
+    "joined": "已向你的账号添加 {credits, number} 点额度。",
+    "account": "前往我的账号",
+    "retryPreview": "重试",
+    "notice": {
+      "not_found": "找不到这个邀请链接。",
+      "revoked": "这个邀请链接已被撤销。",
+      "expired": "这个邀请链接已过期。",
+      "full": "这个邀请链接的名额已满。",
+      "program_ended": "本次内测已结束。",
+      "wrong_email": "这个邀请对应的是另一个邮箱地址。请使用被邀请的邮箱登录后再加入。",
+      "already_member": "你已经在本次内测中了。",
+      "already_claimed": "你已经加入过本次内测。",
+      "unavailable": "内测报名暂时不可用。",
+      "account_disabled": "此账号已被停用。",
+      "email_required": "你的账号没有邮箱地址，请联系客服添加。",
+      "sign_in_again": "无法验证你的登录。请刷新页面，必要时重新登录。",
+      "deletion_in_progress": "你的账号正在删除中，请稍后再试。",
+      "retry": "出了点问题，请重试。"
+    }
   },
   "InstallWalkthrough": {
     "label": "安装方法",

@@ -23,8 +23,10 @@ linters:
           files:
             - "**/enx-api/account/*.go"
             - "**/enx-api/referral/*.go"
+            - "**/enx-api/beta/*.go"
             - "**/enx-api/preferences/*.go"
             - "**/enx-api/entitlement/*.go"
+            - "**/enx-api/dictionary/*.go"
             - "!$test"
           deny:
             - pkg: github.com/gin-gonic/gin
