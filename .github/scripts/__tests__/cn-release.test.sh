@@ -149,6 +149,34 @@ grep -q '^timeout --kill-after=5 15 aws ' "$tmp/calls" || fail "first lookup (20
 grep -q '^timeout --kill-after=5 10 aws ' "$tmp/calls" || fail "second lookup (15s left) not term 10 + 5s grace: $(calls)"
 clean
 
+name="wait-ecr: with one second left no lookup starts (a zero kill grace would disable SIGKILL)"; fresh
+fake_clock
+aws_stub 'echo "An error occurred (ImageNotFoundException)" >&2; exit 254'
+if CN_ECR_WAIT_SECONDS=20 CN_ECR_POLL_SECONDS=19 bash "$scripts/wait-ecr.sh" v0.2.0 >/dev/null 2>"$tmp/err"; then fail "succeeded"
+elif ! grep -q 'did not appear' "$tmp/err"; then fail "no deadline message: $(cat "$tmp/err")"; fi
+[ "$(count '^aws ')" = 1 ] || fail "a lookup started with 1s left: $(calls)"
+if grep -q 'kill-after=0' "$tmp/calls"; then fail "zero kill grace: $(calls)"; fi
+clean
+
+name="wait-ecr: with two seconds left both timers are 1s"; fresh
+fake_clock
+aws_stub 'echo "An error occurred (ImageNotFoundException)" >&2; exit 254'
+CN_ECR_WAIT_SECONDS=20 CN_ECR_POLL_SECONDS=18 bash "$scripts/wait-ecr.sh" v0.2.0 >/dev/null 2>&1
+grep -q '^timeout --kill-after=1 1 aws ' "$tmp/calls" || fail "2s left not term 1 + 1s grace: $(calls)"
+clean
+
+# timeout exits 124 when SIGTERM ended the lookup in time.
+name="wait-ecr: a lookup ended by SIGTERM (exit 124) fails with a timeout error; no oss, no ssh"; fresh
+aws_stub 'echo sha256:d1'
+behave timeout 'exit 124'
+behave ossutil 'exit 0'
+behave ssh 'echo deployed'
+if CN_ECR_WAIT_SECONDS=600 bash "$scripts/wait-ecr.sh" v0.2.0 >"$tmp/out" 2>"$tmp/err"; then fail "succeeded"
+elif ! grep -q 'ECR lookup timed out' "$tmp/err"; then fail "no timeout error: $(cat "$tmp/err")"; fi
+[ "$(count '^ossutil')" = 0 ] || fail "upload ran after an ECR timeout"
+[ "$(count '^ssh')" = 0 ] || fail "ssh ran after an ECR timeout"
+clean
+
 # ---- build-archive ---------------------------------------------------------
 name="build-archive: one copy of the digest into enx-ui:<tag>, sha of compressed bytes"; fresh
 aws_stub 'echo token123'

@@ -31,8 +31,12 @@ while :; do
   [ "$remaining" -gt 0 ] || give_up
   # SIGTERM at remaining-grace, SIGKILL at remaining: termination, grace
   # included, ends inside the budget.
+  # Both timers must be positive (--kill-after=0 disables SIGKILL), so with
+  # under 2s left there is no room for a lookup: stop polling.
+  [ "$remaining" -ge 2 ] || give_up
   lookup_grace=$grace
   [ "$lookup_grace" -lt "$remaining" ] || lookup_grace=$((remaining / 2))
+  [ "$lookup_grace" -ge 1 ] || lookup_grace=1
   term=$((remaining - lookup_grace))
   [ "$term" -ge 1 ] || give_up
   out=$(timeout --kill-after="$lookup_grace" "$term" aws ecr describe-images --repository-name "$repo" \
