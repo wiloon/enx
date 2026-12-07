@@ -1,4 +1,3 @@
-import { clerk } from '@clerk/testing/playwright'
 import type { Page, Response } from '@playwright/test'
 import { signInMarked } from './clerk-signin'
 import { test, expect, type FreshUser } from './new-user'
@@ -96,8 +95,7 @@ test.describe('Invite link', () => {
     // ADR-051 Decision 2: someone who signed up first claims the same code
     // by opening the link within the claim window; one code has no invitee
     // limit.
-    await page.waitForLoadState('networkidle')
-    await clerk.signOut({ page })
+    await page.context().clearCookies()
     await signInAs(page, secondInvitee)
     await expectTrialBalance(page, trialAmount)
     const secondClaim = page.waitForResponse(isClaim)
@@ -107,8 +105,7 @@ test.describe('Invite link', () => {
 
     // The referrer is paid only after an invitee's first payment, but both
     // claims reached them.
-    await page.waitForLoadState('networkidle')
-    await clerk.signOut({ page })
+    await page.context().clearCookies()
     await signInAs(page, inviter)
     await expectTrialBalance(page, trialAmount)
     await page.goto(`${UI_ORIGIN}/invite`)
