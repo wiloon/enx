@@ -1,10 +1,27 @@
-import { clerk, clerkSetup } from '@clerk/testing/playwright'
-import { test as base, chromium, type BrowserContext } from '@playwright/test'
+import { clerk } from '@clerk/testing/playwright'
+import {
+  test as base,
+  chromium,
+  type BrowserContext,
+  type Page,
+} from '@playwright/test'
 import { existsSync } from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { E2E_USER_EMAIL, UI_ORIGIN } from './auth'
+import {
+  acquireTestingToken,
+  hasClerkUser,
+  signInMarked,
+} from './clerk-signin'
 import { seedVocabulary } from './seed'
+import {
+  nextSignInStep,
+  parseState,
+  readStateText,
+  writeStateAtomically,
+  type StorageStateSnapshot,
+} from './session-state'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -25,6 +42,11 @@ export type ExtensionOptions = {
    * Unset follows the machine's own locale.
    */
   uiLanguage: string | undefined
+  /**
+   * Run-scoped snapshot `signedIn` restores instead of signing in per test
+   * (ADR-109). Set only by the local config's `chromium-signed-in` project.
+   */
+  sharedSessionFile: string | undefined
 }
 
 type ExtensionFixtures = ExtensionOptions & {
@@ -42,6 +64,114 @@ type WorkerFixtures = {
   clerkTesting: void
 }
 
+/** sessionStorage flag: the init script must not reinstall the snapshot. */
+const NO_RESTORE_KEY = 'enx-e2e-no-snapshot-restore'
+
+function localStorageFor(
+  snapshot: StorageStateSnapshot,
+  uiOrigin: string
+): { name: string; value: string }[] {
+  const origin = new URL(uiOrigin).origin
+  return snapshot.origins.find(o => o.origin === origin)?.localStorage ?? []
+}
+
+/**
+ * Installs the saved snapshot into a fresh profile before Clerk starts on the
+ * first UI navigation: cookies through `addCookies`, localStorage through an
+ * init script that runs only on the exact `uiOrigin`. Returns the snapshot
+ * text it loaded, or null when the file is missing, empty or malformed.
+ */
+export async function restoreSharedSession(
+  context: BrowserContext,
+  uiOrigin: string,
+  file: string
+): Promise<string | null> {
+  const text = readStateText(file)
+  const snapshot = parseState(text)
+  if (!snapshot) return null
+  await context.addCookies(snapshot.cookies)
+  const items = localStorageFor(snapshot, uiOrigin)
+  if (items.length > 0) {
+    await context.addInitScript(
+      ({ origin, items, noRestoreKey }) => {
+        if (location.origin !== origin) return
+        if (sessionStorage.getItem(noRestoreKey) !== null) return
+        for (const { name, value } of items) {
+          if (localStorage.getItem(name) === null) {
+            localStorage.setItem(name, value)
+          }
+        }
+      },
+      { origin: new URL(uiOrigin).origin, items, noRestoreKey: NO_RESTORE_KEY }
+    )
+  }
+  return text
+}
+
+/** Fallback sign-ins this worker process has made (ADR-109: at most one). */
+let fallbackSignIns = 0
+
+/**
+ * Leaves `site` on the UI with a Clerk user, from the saved snapshot when it
+ * works. Recovery order is `nextSignInStep`: a newer snapshot on disk, then one
+ * fallback sign-in per worker, then a diagnostic failure.
+ */
+async function ensureSharedSession(
+  context: BrowserContext,
+  site: Page,
+  uiOrigin: string,
+  file: string
+): Promise<void> {
+  let loadedText = await restoreSharedSession(context, uiOrigin, file)
+  let reloadedLatest = false
+  for (;;) {
+    await site.goto(`${uiOrigin}/`)
+    await clerk.loaded({ page: site })
+    const usable = await hasClerkUser(site)
+    const latest = readStateText(file)
+    const step = nextSignInStep({
+      usable,
+      latestIsNewer:
+        latest !== null && latest !== loadedText && parseState(latest) !== null,
+      reloadedLatest,
+      fallbackSignIns,
+    })
+    if (step === 'ready') return
+    if (step === 'reload') {
+      const snapshot = parseState(latest)!
+      await context.clearCookies()
+      await context.addCookies(snapshot.cookies)
+      await site.evaluate(items => {
+        localStorage.clear()
+        for (const { name, value } of items) localStorage.setItem(name, value)
+      }, localStorageFor(snapshot, uiOrigin))
+      loadedText = latest
+      reloadedLatest = true
+      continue
+    }
+    if (step === 'fail') {
+      throw new Error(
+        `Shared Clerk session unusable after this worker's fallback sign-in (state file ${file}, loaded ${loadedText === null ? 'nothing' : `${loadedText.length} bytes`})`
+      )
+    }
+    fallbackSignIns++
+    // Start clean, and keep the init script from putting the old snapshot back.
+    await context.clearCookies()
+    await site.evaluate(noRestoreKey => {
+      sessionStorage.setItem(noRestoreKey, '1')
+      localStorage.clear()
+    }, NO_RESTORE_KEY)
+    await site.goto(`${uiOrigin}/`)
+    await clerk.loaded({ page: site })
+    await signInMarked('fallback', { page: site, emailAddress: E2E_USER_EMAIL })
+    if (!(await hasClerkUser(site))) {
+      throw new Error('Fallback sign-in finished but window.Clerk.user is missing')
+    }
+    writeStateAtomically(file, await context.storageState())
+    return
+  }
+}
+
 /**
  * Custom test fixture that loads the Chrome extension
  * Usage:
@@ -53,6 +183,7 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
   uiOrigin: [UI_ORIGIN, { option: true }],
   seedsVocabulary: [true, { option: true }],
   uiLanguage: [undefined, { option: true }],
+  sharedSessionFile: [undefined, { option: true }],
 
   // `viewport` is Playwright's built-in option. Default stays 1280×720; a
   // spec that needs the real window size (Split View innerWidth, ADR-089)
@@ -117,7 +248,7 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
     async ({}, use) => {
       // Worker-scoped rather than a setup project: it sets CLERK_TESTING_TOKEN
       // on process.env, which only reaches the worker that ran it.
-      await clerkSetup()
+      await acquireTestingToken()
       await use()
     },
     { scope: 'worker' },
@@ -128,26 +259,39 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
   // after its fixtures are set up.
   signedIn: [
     async (
-      { context, extensionId, uiOrigin, seedsVocabulary, clerkTesting: _ },
+      {
+        context,
+        extensionId,
+        uiOrigin,
+        seedsVocabulary,
+        sharedSessionFile,
+        clerkTesting: _,
+      },
       use
     ) => {
-      // Sign in on the website, exactly where a user would; the extension picks
-      // the session up through syncHost (ADR-015).
-      // clerk.signIn calls Clerk's Backend API and fails now and then with an
-      // empty "Failed to sign in" error, so a fresh page retries it.
       const site = await context.newPage()
-      await test
-        .expect(async () => {
-          await site.goto(`${uiOrigin}/`)
-          await clerk.loaded({ page: site })
-          const signedInAlready = await site.evaluate(
-            () => (window as { Clerk?: { user?: unknown } }).Clerk?.user != null
-          )
-          if (!signedInAlready) {
-            await clerk.signIn({ page: site, emailAddress: E2E_USER_EMAIL })
-          }
-        })
-        .toPass({ intervals: [1_000, 2_000, 5_000], timeout: 60_000 })
+      if (sharedSessionFile) {
+        // ADR-109: reuse the run's saved session; sign in again only when it
+        // is unusable, and at most once per worker process.
+        await ensureSharedSession(context, site, uiOrigin, sharedSessionFile)
+      } else {
+        // Sign in on the website, exactly where a user would; the extension
+        // picks the session up through syncHost (ADR-015).
+        // clerk.signIn calls Clerk's Backend API and fails now and then with
+        // an empty "Failed to sign in" error, so a fresh page retries it.
+        await test
+          .expect(async () => {
+            await site.goto(`${uiOrigin}/`)
+            await clerk.loaded({ page: site })
+            if (!(await hasClerkUser(site))) {
+              await signInMarked('per-test', {
+                page: site,
+                emailAddress: E2E_USER_EMAIL,
+              })
+            }
+          })
+          .toPass({ intervals: [1_000, 2_000, 5_000], timeout: 60_000 })
+      }
 
       // Done only when the extension has synced the session AND enx-api accepted
       // its JWT: validateSession is GET /api/me through the background.
