@@ -142,10 +142,14 @@ const baseRange = (o) => {
   if (prev === null) return null
   return { name: o.name, first: prev - (o.end - o.start - 2) - 1, last: prev + 1 }
 }
+// Tokens, not characters: dropping whitespace would glue "export" to
+// "function" and make "a + ++b" read the same as "a++ + b".
+const TOKEN =
+  /[A-Za-z0-9_$]+|>>>=|\.\.\.|===|!==|\*\*=|<<=|>>=|>>>|&&=|\|\|=|\?\?=|=>|==|!=|<=|>=|&&|\|\||\?\?|\+\+|--|\+=|-=|\*=|\/=|%=|&=|\|=|\^=|<<|>>|\*\*|\?\.|[^\s]/g
 const matched = (dir, o) => {
   try {
     const text = fs.readFileSync(`${dir}/${o.name}`, 'utf8')
-    return text.slice(o.startLoc.position, o.endLoc.position).replace(/\s+/g, '')
+    return text.slice(o.startLoc.position, o.endLoc.position).match(TOKEN) || []
   } catch {
     return null
   }
@@ -157,23 +161,17 @@ const survivesFromBase = (d) => {
   const fits = (r, o) => r.name === o.name && r.first >= o.start && r.last <= o.end
   // The first and last lines are only partly matched, so line offsets say
   // nothing about token positions (a blank line in one base copy shifts them).
-  // The matched text of each head occurrence (cut at jscpd's start/end
-  // positions) must instead be a stretch of the matching base occurrence's
-  // text: an edit applied to both sides, even on a boundary line, adds tokens
-  // the base clone lacks.
+  // The matched tokens of each head occurrence (cut at jscpd's start/end
+  // positions) must instead be a run of the matching base occurrence's tokens:
+  // an edit applied to both sides, even on a boundary line, adds tokens the
+  // base clone lacks.
   const matches = (dir, o, baseDir, p) => {
     const h = matched(dir, o)
     const b = matched(baseDir, p)
-    if (h === null || b === null || h === '') return false
-    // The stretch must start and end on token boundaries of the base text: a
-    // search that begins inside an identifier ("oldName" or "$Name" -> "Name")
-    // is a changed token, not a surviving one.
-    const word = /[A-Za-z0-9_$]/
-    for (let i = b.indexOf(h); i !== -1; i = b.indexOf(h, i + 1)) {
-      const end = i + h.length
-      const cutStart = i > 0 && word.test(b[i - 1]) && word.test(h[0])
-      const cutEnd = end < b.length && word.test(b[end]) && word.test(h[h.length - 1])
-      if (!cutStart && !cutEnd) return true
+    if (h === null || b === null || h.length === 0) return false
+    // The head tokens must be a run of whole base tokens, in order.
+    for (let i = 0; i + h.length <= b.length; i++) {
+      if (h.every((t, k) => b[i + k] === t)) return true
     }
     return false
   }

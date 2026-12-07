@@ -82,6 +82,24 @@ run_check() {
   rm -f "$errfile"
 }
 
+# clone_pair <tag> commits the same body in enx-ui/src/a.ts and b.ts.
+clone_pair() {
+  body "$1" >"$repo/enx-ui/src/a.ts"
+  body "$1" >"$repo/enx-ui/src/b.ts"
+  commit_all clone
+}
+
+# edit_first_line <file> <sed expression> edits line 1 of a file in enx-ui/src.
+edit_first_line() {
+  sed -i "1$2" "$repo/enx-ui/src/$1"
+}
+
+# lower_min <MIN_LINES|MIN_TOKENS> <value> lowers one threshold in the copy of
+# the check inside $repo; new_repo restores the production 5 / 50.
+lower_min() {
+  sed -i "s/^$1=.*/$1=$2/" "$repo/.github/scripts/check-duplicates.sh"
+}
+
 expect_pass() {
   if [ "$status" -ne 0 ]; then fail "exited $status: $out $err"; else pass; fi
 }
@@ -208,29 +226,49 @@ run_check
 expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
 expect_markers_help
 
+four_lines() { # the 4-line, 50+ token repeat in two files
+  stmts Y 4 | wrapped A >"$repo/enx-ui/src/a.ts"
+  commit_all original
+  stmts Y 4 | wrapped B >"$repo/enx-ui/src/b.ts"
+  commit_all copy
+}
+
+few_tokens() { # the 6-line, under-50-token repeat in two files
+  seq -f 'a%g()' 1 6 | wrapped A >"$repo/enx-ui/src/a.ts"
+  commit_all original
+  seq -f 'a%g()' 1 6 | wrapped B >"$repo/enx-ui/src/b.ts"
+  commit_all copy
+}
+
 name="a four-line repeat with at least 50 tokens passes"
 new_repo
-stmts Y 4 | wrapped A >"$repo/enx-ui/src/a.ts"
-commit_all original
-stmts Y 4 | wrapped B >"$repo/enx-ui/src/b.ts"
-commit_all copy
+four_lines
 run_check
 expect_pass
+
+name="the four-line repeat is detected once only MIN_LINES is lowered to 4"
+new_repo
+lower_min MIN_LINES 4
+four_lines
+run_check
+expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
 
 name="a repeat of enough lines but under 50 tokens passes"
 new_repo
-seq -f 'a%g()' 1 6 | wrapped A >"$repo/enx-ui/src/a.ts"
-commit_all original
-seq -f 'a%g()' 1 6 | wrapped B >"$repo/enx-ui/src/b.ts"
-commit_all copy
+few_tokens
 run_check
 expect_pass
 
+name="the few-token repeat is detected once only MIN_TOKENS is lowered to 20"
+new_repo
+lower_min MIN_TOKENS 20
+few_tokens
+run_check
+expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
+
 name="editing one token in the middle of one side of a clone passes"
 new_repo
-body A >"$repo/enx-ui/src/a.ts"
-body A >"$repo/enx-ui/src/b.ts"
-commit_all clone
+clone_pair A
 sed -i '15s/\* 13/* 99999/' "$repo/enx-ui/src/a.ts"
 commit_all edit
 run_check
@@ -238,15 +276,14 @@ expect_pass
 
 name="appending a fresh occurrence of a surviving fragment fails"
 new_repo
-body A >"$repo/enx-ui/src/a.ts"
-body A >"$repo/enx-ui/src/b.ts"
-commit_all clone
+clone_pair A
+clone_commit=$(git_in rev-parse HEAD)
 sed -i '15s/\* 13/* 99999/' "$repo/enx-ui/src/a.ts"
 commit_all edit
 sed -n '3,12p' "$repo/enx-ui/src/b.ts" >>"$repo/enx-ui/src/b.ts"
 commit_all append
-run_check
-expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
+run_check "$clone_commit"
+expect_fail_naming 'enx-ui/src/a.ts:3-12 duplicates enx-ui/src/b.ts:32-41'
 
 name="a clone in a test file fails"
 new_repo
@@ -286,11 +323,9 @@ expect_fail_naming enx-ui/src/a.test.ts:8-14 enx-ui/src/b.test.ts:10-16
 
 name="editing the function name on the first line of both copies fails"
 new_repo
-body A >"$repo/enx-ui/src/a.ts"
-body A >"$repo/enx-ui/src/b.ts"
-commit_all clone
-sed -i '1s/workA/workAA/' "$repo/enx-ui/src/a.ts"
-sed -i '1s/workA/workAA/' "$repo/enx-ui/src/b.ts"
+clone_pair A
+edit_first_line a.ts 's/workA/workAA/'
+edit_first_line b.ts 's/workA/workAA/'
 commit_all rename
 run_check
 expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
@@ -306,31 +341,40 @@ commit_all edit
 run_check
 expect_pass
 
-name="shortening the first identifier of both copies fails"
-new_repo
-body AB >"$repo/enx-ui/src/a.ts"
-body AB >"$repo/enx-ui/src/b.ts"
-sed -i '1s/.*/oldName(input: Record<string, number>): number {/' "$repo/enx-ui/src/a.ts"
-sed -i '1s/.*/oldName(input: Record<string, number>): number {/' "$repo/enx-ui/src/b.ts"
-commit_all clone
-sed -i '1s/oldName/Name/' "$repo/enx-ui/src/a.ts"
-sed -i '1s/oldName/Name/' "$repo/enx-ui/src/b.ts"
-commit_all shorten
-run_check
-expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
+# boundary_edit_both <name> <old first line> <new first line>: both copies
+# start with the old first line, then both change it to the new one.
+boundary_edit_both() {
+  name=$1
+  new_repo
+  body AB >"$repo/enx-ui/src/a.ts"
+  body AB >"$repo/enx-ui/src/b.ts"
+  edit_first_line a.ts "s/.*/$2/"
+  edit_first_line b.ts "s/.*/$2/"
+  commit_all clone
+  edit_first_line a.ts "s/.*/$3/"
+  edit_first_line b.ts "s/.*/$3/"
+  commit_all edit
+  run_check
+  expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
+}
 
-name='changing the first identifier from $Name to Name in both copies fails'
+boundary_edit_both "shortening the first identifier of both copies fails" \
+  'oldName(input: Record<string, number>): number {' \
+  'Name(input: Record<string, number>): number {'
+boundary_edit_both 'changing the first identifier from $Name to Name in both copies fails' \
+  '$Name(input: Record<string, number>): number {' \
+  'Name(input: Record<string, number>): number {'
+boundary_edit_both 'reordering a + ++b into a++ + b in both copies fails' \
+  'a + ++b + (input: Record<string, number>): number {' \
+  'a++ + b + (input: Record<string, number>): number {'
+
+name="adding 'default' to one copy of 'export function' passes"
 new_repo
-body AB >"$repo/enx-ui/src/a.ts"
-body AB >"$repo/enx-ui/src/b.ts"
-sed -i '1s/.*/$Name(input: Record<string, number>): number {/' "$repo/enx-ui/src/a.ts"
-sed -i '1s/.*/$Name(input: Record<string, number>): number {/' "$repo/enx-ui/src/b.ts"
-commit_all clone
-sed -i '1s/[$]Name/Name/' "$repo/enx-ui/src/a.ts"
-sed -i '1s/[$]Name/Name/' "$repo/enx-ui/src/b.ts"
-commit_all shorten
+clone_pair A
+edit_first_line a.ts 's/export function/export default function/'
+commit_all edit
 run_check
-expect_fail_naming enx-ui/src/a.ts enx-ui/src/b.ts
+expect_pass
 
 # b gains a line that begins with '++ ' (a '+++ ' line in the diff) and then a
 # one-sided edit that adds a line. A parser that loses the later hunk shifts
