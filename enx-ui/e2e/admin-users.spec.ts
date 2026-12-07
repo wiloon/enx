@@ -4,26 +4,15 @@ import type {
   AdminLedgerEntry,
   AdminUserDetail,
   AdminUserSummary,
-  MeData,
 } from '@/types'
 import { expectNoPageOverflow } from './layout'
+import { me } from './admin-me'
 
 // What jsdom cannot see on the admin users pages (ADR-049): a negative
 // balance is actually red, the wide users table scrolls inside its card
 // instead of widening the page on a phone, the 30-day bars have heights, and
 // the deduct confirmation is visible. Behaviour is covered by the jsdom
 // tests next to the pages; every /api call here is stubbed.
-
-const me: MeData = {
-  id: 'admin',
-  name: 'Admin',
-  email: 'admin@example.com',
-  status: 'active',
-  isAdmin: true,
-  avatarUrl: '',
-  createdAt: '2026-01-01T00:00:00Z',
-  betaPrograms: [],
-}
 
 function summary(over: Partial<AdminUserSummary>): AdminUserSummary {
   return {

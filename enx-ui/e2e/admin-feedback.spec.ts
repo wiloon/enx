@@ -1,29 +1,18 @@
 import { type Page } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
 import { expectNoPageOverflow } from './layout'
+import { me } from './admin-me'
 import type {
   AdminFeedback,
   AdminFeedbackPage,
   ArticleChoiceGroup,
   ArticleChoiceGroupPage,
-  MeData,
 } from '@/types'
 
 // What jsdom cannot see on the feedback queue (ADR-076): the wide table
 // scrolls inside its card instead of widening the page on a phone, and the
 // filters stay usable there. Behaviour is covered by the jsdom tests next to
 // the page; every /api call here is stubbed.
-
-const me: MeData = {
-  id: 'admin',
-  name: 'Admin',
-  email: 'admin@example.com',
-  status: 'active',
-  isAdmin: true,
-  avatarUrl: '',
-  createdAt: '2026-01-01T00:00:00Z',
-  betaPrograms: [],
-}
 
 const LONG_URL =
   'https://www.example-news-site-with-a-long-name.com/2026/11/09/an-article-slug-that-goes-on-and-on-for-layout'
