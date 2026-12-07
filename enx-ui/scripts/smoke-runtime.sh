@@ -56,56 +56,73 @@ fail() {
   exit 1
 }
 
-# Wait for the first successful response from <url>, leaving the last status
-# in $code. A 5xx is kept polling only until the deadline: a server that is up
-# but broken must fail, not hang.
-wait_for_200() { # wait_for_200 <url> <server, for the exit message>
-  code="000"
-  local deadline=$((SECONDS + TIMEOUT))
-  while [ "$SECONDS" -lt "$deadline" ]; do
-    if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
-      fail "$2 exited before answering"
-    fi
-    code="$(curl -s -o "$BODY" -w '%{http_code}' -m 10 "$1" || true)"
-    [ "$code" = "200" ] && return 0
-    sleep 1
-  done
-}
-
 if [ -n "${SMOKE_IMAGE:-}" ]; then
   if [ -z "$CLI" ]; then
     CLI="$(command -v docker || command -v podman || true)"
     [ -n "$CLI" ] || { echo "❌ smoke: SMOKE_IMAGE set but neither docker nor podman found" >&2; exit 1; }
   fi
-  echo "▶ smoke: image ${SMOKE_IMAGE} (runtime env only)"
-  CID="$("$CLI" run -d -p "127.0.0.1:${PORT}:3000" \
-    -e CLERK_PUBLISHABLE_KEY="$PK" -e CLERK_SECRET_KEY="$SK" \
-    -e API_BASE_URL="$API_BASE_URL" -e SITE_URL="$SITE_URL" \
-    -e ENX_EXTENSION_ID="$EXT_ID" \
-    "$SMOKE_IMAGE")"
 else
   cd "$(dirname "$0")/.."
-  # The same launcher the image runs (ADR-036): it validates AUTH_PROVIDER, then
-  # loads server.js from the working directory.
+  # The same launcher the image runs (ADR-036, ADR-108): it validates
+  # AUTH_PROVIDER and the UI language settings, then loads server.js from the
+  # working directory.
   LAUNCHER="$PWD/scripts/launch.mjs"
   [ -f .next/standalone/server.js ] || { echo "❌ smoke: .next/standalone/server.js missing -- run 'pnpm build' first" >&2; exit 1; }
-  echo "▶ smoke: .next/standalone (runtime env only, scrubbed environment)"
-  # `env -i` + a cwd without any .env file: nothing but the variables below.
-  # HOSTNAME is left unset on purpose: pinning it to 127.0.0.1 makes Next's
-  # internal same-origin proxy fail (500 / connection refused) -- a quirk of
-  # this harness, not of the app.
-  (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
-    NODE_ENV=production PORT="$PORT" \
-    CLERK_PUBLISHABLE_KEY="$PK" CLERK_SECRET_KEY="$SK" \
-    API_BASE_URL="$API_BASE_URL" SITE_URL="$SITE_URL" \
-    ENX_EXTENSION_ID="$EXT_ID" ENX_VERSION="${SMOKE_VERSION:-}" \
-    node "$LAUNCHER") >"$LOG" 2>&1 &
-  PID=$!
 fi
 
-wait_for_200 "$URL" "server"
+# Starts the server under test with the runtime variables below plus the extra
+# NAME=VALUE settings given as arguments (empty values included).
+start_server() {
+  if [ -n "${SMOKE_IMAGE:-}" ]; then
+    local extra=() kv
+    for kv in "$@"; do extra+=(-e "$kv"); done
+    echo "▶ smoke: image ${SMOKE_IMAGE} (runtime env only) $*"
+    CID="$("$CLI" run -d -p "127.0.0.1:${PORT}:3000" \
+      -e CLERK_PUBLISHABLE_KEY="$PK" -e CLERK_SECRET_KEY="$SK" \
+      -e API_BASE_URL="$API_BASE_URL" -e SITE_URL="$SITE_URL" \
+      -e ENX_EXTENSION_ID="$EXT_ID" \
+      ${extra[@]+"${extra[@]}"} \
+      "$SMOKE_IMAGE")"
+  else
+    echo "▶ smoke: .next/standalone (runtime env only, scrubbed environment) $*"
+    # `env -i` + a cwd without any .env file: nothing but the variables below.
+    # HOSTNAME is left unset on purpose: pinning it to 127.0.0.1 makes Next's
+    # internal same-origin proxy fail (500 / connection refused) -- a quirk of
+    # this harness, not of the app.
+    (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
+      NODE_ENV=production PORT="$PORT" \
+      CLERK_PUBLISHABLE_KEY="$PK" CLERK_SECRET_KEY="$SK" \
+      API_BASE_URL="$API_BASE_URL" SITE_URL="$SITE_URL" \
+      ENX_EXTENSION_ID="$EXT_ID" ENX_VERSION="${SMOKE_VERSION:-}" \
+      "$@" \
+      node "$LAUNCHER") >"$LOG" 2>&1 &
+    PID=$!
+  fi
+}
 
-[ "$code" = "200" ] || fail "GET / returned HTTP ${code} after ${TIMEOUT}s (want 200)"
+stop_server() {
+  if [ -n "$PID" ]; then kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; PID=""; fi
+  if [ -n "$CID" ]; then "$CLI" rm -f "$CID" >/dev/null 2>&1 || true; CID=""; fi
+}
+
+# Wait for the first successful response. A 5xx is kept polling only until the
+# deadline: a server that is up but broken must fail, not hang.
+wait_for_server() {
+  code="000"
+  local deadline=$((SECONDS + TIMEOUT))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
+      fail "server exited before answering"
+    fi
+    code="$(curl -s -o "$BODY" -w '%{http_code}' -m 10 "$URL" || true)"
+    [ "$code" = "200" ] && break
+    sleep 1
+  done
+  [ "$code" = "200" ] || fail "GET / returned HTTP ${code} after ${TIMEOUT}s (want 200)"
+}
+
+start_server
+wait_for_server
 
 # The extension id proves the runtime-env script serves the container's values;
 # the key proves ClerkProvider (and, by 200, the proxy) used the runtime key.
@@ -129,6 +146,8 @@ echo "✅ smoke: GET / -> 200, runtime key and extension id served"
 url_re() {
   if [ "$1" = "/" ]; then printf '%s/?' "$SITE_URL"; else printf '%s%s' "$SITE_URL" "$1"; fi
 }
+# An empty lang_zh means English only (UI_LANGUAGES=en): the page must then
+# publish no Chinese alternate and link no Chinese URL.
 check_localised() {
   local path="$1" lang_en="$2" lang_zh="$3" code
   code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}${path}" || true)"
@@ -141,8 +160,17 @@ check_localised() {
     || fail "${path}: canonical is not ${SITE_URL}${path}"
   grep -Eq "<link[^>]*hrefLang=\"en\"[^>]*href=\"$(url_re "$lang_en")\"" "$BODY" \
     || fail "${path}: hreflang en is not ${SITE_URL}${lang_en}"
-  grep -Eq "<link[^>]*hrefLang=\"zh\"[^>]*href=\"$(url_re "$lang_zh")\"" "$BODY" \
-    || fail "${path}: hreflang zh is not ${SITE_URL}${lang_zh}"
+  if [ -n "$lang_zh" ]; then
+    grep -Eq "<link[^>]*hrefLang=\"zh\"[^>]*href=\"$(url_re "$lang_zh")\"" "$BODY" \
+      || fail "${path}: hreflang zh is not ${SITE_URL}${lang_zh}"
+  else
+    if grep -Eq 'hrefLang="zh"' "$BODY"; then
+      fail "${path}: still carries hreflang zh"
+    fi
+    if grep -Eq "<link[^>]*href=\"[^\"]*/zh[/\"]" "$BODY"; then
+      fail "${path}: still links a Chinese URL"
+    fi
+  fi
 }
 # The beta page renders its content in <main lang>; check the page language on
 # the body fetched by the check_localised call just before.
@@ -166,6 +194,14 @@ if [ -n "${SMOKE_VERSION:-}" ]; then
   echo "✅ smoke: image version ${SMOKE_VERSION} served"
 fi
 
+code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}/sitemap.xml" || true)"
+[ "$code" = "200" ] || fail "GET /sitemap.xml returned HTTP ${code} (want 200)"
+for want in "<loc>${SITE_URL}/pricing</loc>" "<loc>${SITE_URL}/zh/pricing</loc>" \
+  "hreflang=\"en\"" "hreflang=\"zh\""; do
+  grep -q "$want" "$BODY" || fail "sitemap.xml lacks ${want}"
+done
+echo "✅ smoke: sitemap lists English and Chinese URLs with en and zh alternates"
+
 # The API relay must follow the container's API_BASE_URL, not a value frozen at
 # build time (next.config rewrites() froze it once: production would have
 # relayed to the homelab API). The host is unresolvable, so the request fails;
@@ -185,34 +221,72 @@ relayed \
 
 echo "✅ smoke: /api/* relayed to the runtime API_BASE_URL"
 
-# ADR-036: an unsupported AUTH_PROVIDER must stop the same artifact at start-up,
-# with a diagnostic naming the variable, before any HTTP request. The server
-# above ran with the variable unset (Clerk). Stop it first: the port is free.
-if [ -n "$PID" ]; then kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; PID=""; fi
-if [ -n "$CID" ]; then "$CLI" rm -f "$CID" >/dev/null 2>&1 || true; CID=""; fi
+# ADR-108: the same artifact with UI_LANGUAGES=en offers English only. Stop the
+# unset run first: the port is free.
+stop_server
+start_server UI_LANGUAGES=en
+wait_for_server
+
+# Each localised Chinese URL goes to its English counterpart with a 307 and the
+# query string intact.
+QUERY='?plan=pro&ref=smoke'
+for pair in "/zh:/" "/zh/pricing:/pricing" "/zh/privacy:/privacy" \
+  "/zh/terms:/terms" "/zh/refund:/refund" "/zh/data-sources:/data-sources"; do
+  from="${pair%%:*}"
+  to="${pair#*:}"
+  redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 30 "http://127.0.0.1:${PORT}${from}${QUERY}" || true)"
+  got="${redirect%% *}"
+  [ "$got" = "307" ] || fail "UI_LANGUAGES=en: GET ${from}${QUERY} returned HTTP ${got} (want 307)"
+  # The host the server sees is the harness's business; the path and query are the app's.
+  loc="${redirect#* }"
+  [[ "$loc" =~ ^https?://[^/]+(.*)$ ]] && loc="${BASH_REMATCH[1]}"
+  [ "$loc" = "${to}${QUERY}" ] \
+    || fail "UI_LANGUAGES=en: ${from}${QUERY} redirects to '${loc}' (want ${to}${QUERY})"
+done
+echo "✅ smoke: UI_LANGUAGES=en redirects the six Chinese URLs with 307, query kept"
+
+# The English pages publish an English canonical and hreflang, and no zh.
+for path in / /pricing /privacy /terms /refund /data-sources /beta; do
+  check_localised "$path" "$path" ""
+done
+echo "✅ smoke: UI_LANGUAGES=en serves English canonical and hreflang without zh"
+
+# /welcome with a Chinese choice cookie is English, whatever the cookie says.
+code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 \
+  -H 'Cookie: catglish_ui_language=zh' "http://127.0.0.1:${PORT}/welcome" || true)"
+[ "$code" = "200" ] || fail "UI_LANGUAGES=en: GET /welcome returned HTTP ${code} (want 200)"
+grep -q '<html lang="en"' "$BODY" \
+  || fail "UI_LANGUAGES=en: /welcome with the zh cookie is not <html lang=\"en\">"
+grep -q 'Welcome to Catglish' "$BODY" \
+  || fail "UI_LANGUAGES=en: /welcome with the zh cookie lacks the English heading 'Welcome to Catglish'"
+if grep -q '欢迎使用' "$BODY"; then
+  fail "UI_LANGUAGES=en: /welcome with the zh cookie rendered Chinese copy"
+fi
+grep -q '"ENX_UI_LANGUAGES":"en"' "$BODY" \
+  || fail "UI_LANGUAGES=en: /welcome HTML does not carry ENX_UI_LANGUAGES=en"
+echo "✅ smoke: UI_LANGUAGES=en serves /welcome in English despite the zh cookie"
+
+code="$(curl -s -o "$BODY" -w '%{http_code}' -m 30 "http://127.0.0.1:${PORT}/sitemap.xml" || true)"
+[ "$code" = "200" ] || fail "UI_LANGUAGES=en: GET /sitemap.xml returned HTTP ${code} (want 200)"
+grep -Eq "<loc>${SITE_URL}/pricing</loc>" "$BODY" \
+  || fail "UI_LANGUAGES=en: sitemap.xml does not list ${SITE_URL}/pricing"
+grep -Eq "hreflang=\"en\"[^>]*href=\"${SITE_URL}/pricing\"" "$BODY" \
+  || fail "UI_LANGUAGES=en: sitemap.xml has no en alternate for ${SITE_URL}/pricing"
+if grep -q '/zh' "$BODY"; then
+  fail "UI_LANGUAGES=en: sitemap.xml lists a Chinese URL"
+fi
+if grep -q 'hreflang="zh"' "$BODY"; then
+  fail "UI_LANGUAGES=en: sitemap.xml carries a zh alternate"
+fi
+echo "✅ smoke: UI_LANGUAGES=en sitemap lists English URLs with en alternates and no Chinese URL"
+
+stop_server
 
 # ADR-106 Decision 4: the default UI language is a runtime setting, so the SAME
 # artifact started with UI_DEFAULT_LANGUAGE=zh serves Chinese unprefixed and
 # English under /en, with self-canonical and reciprocal hreflang URLs.
-if [ -n "${SMOKE_IMAGE:-}" ]; then
-  echo "▶ smoke: same image with UI_DEFAULT_LANGUAGE=zh"
-  CID="$("$CLI" run -d -p "127.0.0.1:${PORT}:3000" \
-    -e CLERK_PUBLISHABLE_KEY="$PK" -e CLERK_SECRET_KEY="$SK" \
-    -e API_BASE_URL="$API_BASE_URL" -e SITE_URL="$SITE_URL" \
-    -e ENX_EXTENSION_ID="$EXT_ID" -e UI_DEFAULT_LANGUAGE=zh \
-    "$SMOKE_IMAGE")"
-else
-  echo "▶ smoke: .next/standalone with UI_DEFAULT_LANGUAGE=zh"
-  (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
-    NODE_ENV=production PORT="$PORT" \
-    CLERK_PUBLISHABLE_KEY="$PK" CLERK_SECRET_KEY="$SK" \
-    API_BASE_URL="$API_BASE_URL" SITE_URL="$SITE_URL" \
-    ENX_EXTENSION_ID="$EXT_ID" UI_DEFAULT_LANGUAGE=zh \
-    node "$LAUNCHER") >"$LOG" 2>&1 &
-  PID=$!
-fi
-wait_for_200 "$URL" "zh-default server"
-[ "$code" = "200" ] || fail "zh default: GET / returned HTTP ${code} after ${TIMEOUT}s (want 200)"
+start_server UI_DEFAULT_LANGUAGE=zh
+wait_for_server
 
 # The unprefixed pages are Chinese, the /en pages English.
 grep -Eq '<html[^>]*lang="zh"' "$BODY" || fail "zh default: / is not rendered with <html lang=\"zh\">"
@@ -236,9 +310,11 @@ redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 30 "http:/
   || fail "zh default: /zh redirected to '${redirect}' (want /)"
 echo "✅ smoke: UI_DEFAULT_LANGUAGE=zh serves Chinese unprefixed, English under /en, and /zh redirects"
 
-if [ -n "$PID" ]; then kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; PID=""; fi
-if [ -n "$CID" ]; then "$CLI" rm -f "$CID" >/dev/null 2>&1 || true; CID=""; fi
+stop_server
 
+# ADR-036, ADR-108: an unsupported AUTH_PROVIDER, UI_LANGUAGES or
+# UI_DEFAULT_LANGUAGE must stop the same artifact at start-up, with a
+# diagnostic naming the variable, before any HTTP request.
 BAD_LOG="$(mktemp)"
 trap 'rm -f "$BAD_LOG"; cleanup' EXIT
 # expect_start_failure LABEL NEEDLE VAR=value...: the same artifact must exit
@@ -302,6 +378,13 @@ expect_start_failure "AUTH_PROVIDER=logto" AUTH_PROVIDER AUTH_PROVIDER=logto
 expect_start_failure "AUTH_PROVIDER=none without EDITION=cn" AUTH_PROVIDER AUTH_PROVIDER=none
 expect_start_failure "AUTH_PROVIDER=none with EDITION=global" AUTH_PROVIDER EDITION=global AUTH_PROVIDER=none
 expect_start_failure "EDITION=bogus" EDITION EDITION=bogus
+expect_start_failure "UI_LANGUAGES=" UI_LANGUAGES UI_LANGUAGES=
+expect_start_failure "UI_LANGUAGES=en,,zh" UI_LANGUAGES UI_LANGUAGES=en,,zh
+expect_start_failure "UI_LANGUAGES=fr" UI_LANGUAGES UI_LANGUAGES=fr
+expect_start_failure "UI_LANGUAGES=zh" UI_LANGUAGES UI_LANGUAGES=zh
+expect_start_failure "UI_LANGUAGES=en UI_DEFAULT_LANGUAGE=zh" UI_DEFAULT_LANGUAGE UI_LANGUAGES=en UI_DEFAULT_LANGUAGE=zh
+expect_start_failure "UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=fr" UI_DEFAULT_LANGUAGE UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=fr
+expect_start_failure "UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=" UI_DEFAULT_LANGUAGE UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=
 
 # #1424: EDITION=cn AUTH_PROVIDER=none starts with no Clerk credentials and
 # serves the China home page (operator footer record, Chinese by default).
@@ -317,7 +400,16 @@ else
     node "$LAUNCHER") >"$LOG" 2>&1 &
   PID=$!
 fi
-wait_for_200 "$CN_URL" "EDITION=cn AUTH_PROVIDER=none server"
+code="000"
+deadline=$((SECONDS + TIMEOUT))
+while [ "$SECONDS" -lt "$deadline" ]; do
+  if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
+    fail "EDITION=cn AUTH_PROVIDER=none server exited before answering"
+  fi
+  code="$(curl -s -o "$BODY" -w '%{http_code}' -m 10 "$CN_URL" || true)"
+  [ "$code" = "200" ] && break
+  sleep 1
+done
 [ "$code" = "200" ] || fail "EDITION=cn GET / returned HTTP ${code} (want 200)"
 grep -q "辽ICP备2026029069号-1" "$BODY" || fail "EDITION=cn home lacks the ICP record"
 grep -q "星钺（大连）科技有限公司" "$BODY" || fail "EDITION=cn home lacks the operator name"

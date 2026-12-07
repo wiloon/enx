@@ -43,6 +43,21 @@ const eslintConfig = [
     ],
     rules: { '@next/next/no-html-link-for-pages': 'off' },
   },
+  // #1578: wait for the condition, not the clock (docs/agents/testing.md).
+  // Keep in sync with enx-chrome/eslint.config.mjs.
+  {
+    files: ['e2e/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.property.name='waitForTimeout']",
+          message:
+            'Wait for the condition the test needs (web-first expect, expect.poll, waitForURL). A wait that cannot be replaced takes `// eslint-disable-next-line no-restricted-syntax -- Fixed wait: <why>`.',
+        },
+      ],
+    },
+  },
   // Registers the `prettier` plugin, enables `prettier/prettier: error`, and
   // applies eslint-config-prettier so formatting rules from the Next/TS
   // presets do not conflict with Prettier. Must come last.

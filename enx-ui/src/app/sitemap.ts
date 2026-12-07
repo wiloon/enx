@@ -1,12 +1,8 @@
 import type { MetadataRoute } from 'next'
 import { resolveEdition } from '@/lib/edition'
 import { HELP_GUIDES } from '@/lib/help'
-import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
-import {
-  LOCALISED_PATHS,
-  UI_LANGUAGES,
-  hrefInUiLanguage,
-} from '@/lib/uiLanguage'
+import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
+import { LOCALISED_PATHS, hrefInUiLanguage } from '@/lib/uiLanguage'
 
 // Read per request: SITE_URL comes from the container, not from the build.
 export const dynamic = 'force-dynamic'
@@ -15,7 +11,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const origin = new URL(process.env.SITE_URL || 'https://enx.wiloon.lab')
     .origin
   const absolute = (path: string) => new URL(path, origin).toString()
-  const defaultLanguage = serverUiDefaultLanguage()
+  const { offered, defaultLanguage } = serverUiLanguageConfig()
   // The China review site serves no help guides (#1424).
   const helpPaths =
     resolveEdition(process.env.EDITION) === 'cn'
@@ -34,12 +30,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
     // be linked and cited -- and so each one is indexable (ADR-096).
     ...LOCALISED_PATHS.flatMap((path) => {
       const languages = Object.fromEntries(
-        UI_LANGUAGES.map((language) => [
+        offered.map((language) => [
           language,
           absolute(hrefInUiLanguage(path, language, defaultLanguage)),
         ])
       )
-      return UI_LANGUAGES.map((language) => ({
+      return offered.map((language) => ({
         url: languages[language],
         ...(path === '/'
           ? { changeFrequency: 'monthly' as const, priority: 1 }

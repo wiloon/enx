@@ -56,3 +56,7 @@ enx-api/.local-data/
 
 # Claude Code worktrees (AGENTS.md "Worktree by default")
 .claude/worktrees/
+
+# pnpm 12 writes a lockfile recording the packageManager pin whenever it runs at the
+# root, which has no dependencies (#1516). Only the sub-projects commit lockfiles.
+/pnpm-lock.yaml

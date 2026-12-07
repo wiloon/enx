@@ -1,8 +1,8 @@
 import type { Metadata } from 'next'
-import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
+import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import { localisedAlternates } from '@/lib/uiLanguage'
-import TermsEnPage, { metadata as en } from './TermsEn'
-import TermsZhPage, { metadata as zh } from './TermsZh'
+import TermsEnPage, { legalMetadata as en } from './TermsEn'
+import TermsZhPage, { legalMetadata as zh } from './TermsZh'
 import { pageUiLanguage } from '../pageLocale'
 
 // /terms (English) and /zh/terms (Chinese), ADR-096 Decision 3.
@@ -12,11 +12,12 @@ export async function generateMetadata({
 }: PageProps<'/[locale]/terms'>): Promise<Metadata> {
   const locale = await pageUiLanguage(params)
   return {
-    ...(locale === 'zh' ? zh : en),
+    ...(locale === 'zh' ? zh() : en()),
     alternates: localisedAlternates(
       '/terms',
       locale,
-      serverUiDefaultLanguage()
+      serverUiLanguageConfig().defaultLanguage,
+      serverUiLanguageConfig().offered
     ),
   }
 }

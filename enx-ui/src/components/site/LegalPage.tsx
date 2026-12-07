@@ -2,8 +2,12 @@ import Link from 'next/link'
 import SiteHeader from '@/components/site/SiteHeader'
 import SiteFooter from '@/components/site/SiteFooter'
 import { LEGAL } from '@/lib/legal'
-import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
-import { hrefInUiLanguage } from '@/lib/uiLanguage'
+import {
+  currentEdition,
+  currentUiDefaultLanguage,
+  offeredUiLanguages,
+} from '@/lib/runtimeEnv'
+import { hrefInUiLanguage, offersLanguageChoice } from '@/lib/uiLanguage'
 
 // Shared shell for the legal pages, in both languages. The prose is long, so
 // the typography lives here once rather than as the same dozen utility
@@ -39,21 +43,37 @@ const STRINGS = {
   },
 } as const
 
+const CN_TRANSLATION_NOTE_EN =
+  'This page is a translation of the Chinese version. If the two differ, the Chinese version governs.'
+
 export function LegalPage({
   title,
   intro,
   locale,
   /** The unprefixed path of this document, e.g. "/privacy". */
   enHref,
+  chineseGoverns = false,
   children,
 }: {
   title: string
   intro: string
   locale: Locale
   enHref: string
+  /**
+   * The China edition's privacy, terms and refund pages: the Chinese page is
+   * the authoritative text, so only the English page carries a note. Other
+   * pages and the global edition keep the note above.
+   */
+  chineseGoverns?: boolean
   children: React.ReactNode
 }) {
   const t = STRINGS[locale]
+  const translationNote =
+    chineseGoverns && currentEdition() === 'cn'
+      ? locale === 'en'
+        ? CN_TRANSLATION_NOTE_EN
+        : null
+      : t.translationNote
   const otherHref = legalHref(enHref, locale === 'en' ? 'zh' : 'en')
 
   return (
@@ -65,13 +85,15 @@ export function LegalPage({
       >
         <div className="flex items-start justify-between gap-4">
           <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
-          <Link
-            href={otherHref}
-            aria-label={t.otherLanguageLabel}
-            className="mt-1.5 shrink-0 rounded-md border px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
-          >
-            {t.otherLanguage}
-          </Link>
+          {offersLanguageChoice(offeredUiLanguages()) && (
+            <Link
+              href={otherHref}
+              aria-label={t.otherLanguageLabel}
+              className="mt-1.5 shrink-0 rounded-md border px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
+            >
+              {t.otherLanguage}
+            </Link>
+          )}
         </div>
 
         <p className="mt-3 text-muted-foreground">{intro}</p>
@@ -79,9 +101,9 @@ export function LegalPage({
           {t.lastUpdated}: {LEGAL.effectiveDate}
         </p>
 
-        {t.translationNote && (
+        {translationNote && (
           <p className="mt-4 rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
-            {t.translationNote}
+            {translationNote}
           </p>
         )}
 
@@ -117,6 +139,27 @@ export function List({ items }: { items: React.ReactNode[] }) {
       ))}
     </ul>
   )
+}
+
+/** Link to the refund policy in the given language. */
+export function RefundPolicyLink({ locale }: { locale: Locale }) {
+  return (
+    <a
+      href={legalHref('/refund', locale)}
+      className="underline underline-offset-4 hover:text-foreground"
+    >
+      {locale === 'en' ? 'Refund Policy' : '退款政策'}
+    </a>
+  )
+}
+
+/**
+ * Numbers headings in display order, so editions that drop a section still
+ * run 1..N without gaps. Call once per render.
+ */
+export function sectionNumberer(): (title: string) => string {
+  let count = 0
+  return (title) => `${++count}. ${title}`
 }
 
 /** A term being defined, or a value the reader should be able to spot. */

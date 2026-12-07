@@ -1,8 +1,8 @@
 import type { Metadata } from 'next'
-import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
+import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import { localisedAlternates } from '@/lib/uiLanguage'
-import PrivacyPolicyPage, { metadata as en } from './PrivacyEn'
-import PrivacyPolicyZhPage, { metadata as zh } from './PrivacyZh'
+import PrivacyPolicyPage, { legalMetadata as en } from './PrivacyEn'
+import PrivacyPolicyZhPage, { legalMetadata as zh } from './PrivacyZh'
 import { pageUiLanguage } from '../pageLocale'
 
 // /privacy (English) and /zh/privacy (Chinese), ADR-096 Decision 3.
@@ -12,11 +12,12 @@ export async function generateMetadata({
 }: PageProps<'/[locale]/privacy'>): Promise<Metadata> {
   const locale = await pageUiLanguage(params)
   return {
-    ...(locale === 'zh' ? zh : en),
+    ...(locale === 'zh' ? zh() : en()),
     alternates: localisedAlternates(
       '/privacy',
       locale,
-      serverUiDefaultLanguage()
+      serverUiLanguageConfig().defaultLanguage,
+      serverUiLanguageConfig().offered
     ),
   }
 }

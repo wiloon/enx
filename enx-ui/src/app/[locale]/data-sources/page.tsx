@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
+import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import { localisedAlternates } from '@/lib/uiLanguage'
 import DataSourcesPage, { metadata as en } from './DataSourcesEn'
 import DataSourcesZhPage, { metadata as zh } from './DataSourcesZh'
@@ -16,7 +16,8 @@ export async function generateMetadata({
     alternates: localisedAlternates(
       '/data-sources',
       locale,
-      serverUiDefaultLanguage()
+      serverUiLanguageConfig().defaultLanguage,
+      serverUiLanguageConfig().offered
     ),
   }
 }

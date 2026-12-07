@@ -13,8 +13,10 @@ name: Deploy to production
 #
 # Both ECR pushes and the SSM deploy trigger authenticate as the same OIDC
 # role (github-actions-enx-deploy, defined in w10n-config:
-# infra/aws/opentofu/ec2-tokyo/ecr.tf) -- no long-lived AWS keys or SSH
-# private key live in GitHub Secrets. Its trust policy only allows tag
+# infra/aws/opentofu/ec2-tokyo/ecr.tf) -- on this overseas AWS/SSM path no
+# long-lived AWS keys or SSH private key are used. (The China edition host has
+# its own workflow, deploy-prod-cn.yml, which does use a repository SSH key
+# secret.) Its trust policy only allows tag
 # pushes on this repo (matches the `on.push.tags` trigger below), so a
 # workflow_dispatch run against a branch ref cannot assume it.
 #
@@ -185,9 +187,10 @@ jobs:
   # rollback is `enx-deploy.sh <older-tag>` from an SSM session (or the AWS
   # console) and does not need GitHub to be up.
   #
-  # Triggered via SSM Run Command rather than SSH: no SSH private key lives
-  # in GitHub Secrets, and the host does not need port 22 open to GitHub's
-  # runner IP ranges. Auth is the same OIDC role used to push to ECR above.
+  # Triggered via SSM Run Command rather than SSH: this overseas AWS/SSM path
+  # needs no SSH private key, and the host does not need port 22 open to
+  # GitHub's runner IP ranges. Auth is the same OIDC role used to push to ECR
+  # above. (The China host is deployed by deploy-prod-cn.yml.)
   # ---------------------------------------------------------------------
   deploy:
     name: Deploy

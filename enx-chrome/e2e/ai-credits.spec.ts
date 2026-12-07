@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import {
   loginAvailable,
   LOGIN_SKIP_REASON,
@@ -29,7 +30,7 @@ test.describe('AI translation and trial credits', () => {
         await billing.goto(`${UI_ORIGIN}/billing`)
         await expect(trial).toBeVisible()
       })
-      .toPass({ intervals: [1_000, 2_000, 5_000], timeout: 60_000 })
+      .toPass({ intervals: [1_000, 2_000, 5_000], timeout: scaled(60_000) })
     const before = Number(
       (await trial.innerText()).split(' ')[0].replaceAll(',', '')
     )
@@ -62,7 +63,7 @@ test.describe('AI translation and trial credits', () => {
         await billing.reload()
         await expect(trial).toBeVisible()
       })
-      .toPass({ intervals: [1_000, 2_000, 5_000], timeout: 60_000 })
+      .toPass({ intervals: [1_000, 2_000, 5_000], timeout: scaled(60_000) })
     const after = Number(
       (await trial.innerText()).split(' ')[0].replaceAll(',', '')
     )

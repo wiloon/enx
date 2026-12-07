@@ -1,4 +1,7 @@
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
+import * as privacyRoute from '../privacy/page'
+import * as termsRoute from '../terms/page'
+import * as refundRoute from '../refund/page'
 import PrivacyPolicyPage from '../privacy/PrivacyEn'
 import TermsPage from '../terms/TermsEn'
 import RefundPolicyPage from '../refund/RefundEn'
@@ -10,7 +13,8 @@ import DataSourcesZhPage from '../data-sources/DataSourcesZh'
 import SiteFooter from '@/components/site/SiteFooter'
 import { renderWithIntl } from '@/test-utils/intl'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
-import { AI_PROVIDER, LEGAL, SUBPROCESSORS } from '@/lib/legal'
+import { AI_PROVIDER, CN_LEGAL, LEGAL, SUBPROCESSORS } from '@/lib/legal'
+import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
 import { SITE } from '@/lib/site'
 
 jest.mock('@/auth/context', () =>
@@ -833,5 +837,600 @@ describe('bilingual legal pages', () => {
     expect(
       screen.getByRole('heading', { name: /责任限制/ })
     ).toBeInTheDocument()
+  })
+})
+
+// --- the China edition (#1425, ADR-035, ADR-036, ADR-104, ADR-114) ----------
+//
+// The same route components, selected by EDITION. These tests render the
+// production routes and read the legal document (`main`), so the footer alone
+// cannot satisfy them.
+
+type LegalName = 'privacy' | 'terms' | 'refund'
+type PageLocale = 'zh' | 'en'
+
+const cnRoutes = {
+  privacy: privacyRoute,
+  terms: termsRoute,
+  refund: refundRoute,
+}
+
+const cnPages: [LegalName, PageLocale][] = [
+  ['privacy', 'zh'],
+  ['privacy', 'en'],
+  ['terms', 'zh'],
+  ['terms', 'en'],
+  ['refund', 'zh'],
+  ['refund', 'en'],
+]
+
+async function renderRoute(name: LegalName, locale: PageLocale) {
+  const element = await cnRoutes[name].default({
+    params: Promise.resolve({ locale }),
+  } as never)
+  const view = render(element)
+  const main = view.container.querySelector('main') as HTMLElement
+  return { ...view, main }
+}
+
+function sectionOf(main: HTMLElement, heading: RegExp): HTMLElement {
+  const h2 = Array.from(main.querySelectorAll('h2')).find((h) =>
+    heading.test(h.textContent ?? '')
+  )
+  expect(h2).toBeDefined()
+  return h2!.closest('section') as HTMLElement
+}
+
+describe('China edition legal pages', () => {
+  const operator = CN_EDITION_PROFILE.operator
+  const siteName = CN_EDITION_PROFILE.siteName
+
+  beforeEach(() => {
+    setRuntimeEnv({ EDITION: 'cn', UI_DEFAULT_LANGUAGE: 'zh' })
+    process.env.EDITION = 'cn'
+    process.env.UI_DEFAULT_LANGUAGE = 'zh'
+  })
+  afterEach(() => {
+    setRuntimeEnv({})
+    delete process.env.EDITION
+    delete process.env.UI_DEFAULT_LANGUAGE
+  })
+
+  it.each(cnPages)(
+    '%s (%s) names the registered company, the filed site name and the cn contacts',
+    async (name, locale) => {
+      const { main } = await renderRoute(name, locale)
+
+      expect(main).toHaveTextContent(operator)
+      expect(main).toHaveTextContent(siteName)
+      expect(main).not.toHaveTextContent(/Catglish|catglish\.com|YUE WANG/)
+      expect(main).toHaveTextContent(
+        name === 'privacy'
+          ? CN_EDITION_PROFILE.privacyEmail
+          : CN_EDITION_PROFILE.contactEmail
+      )
+      expect(main).not.toHaveTextContent(LEGAL.contactEmail)
+    }
+  )
+
+  it.each(cnPages)(
+    '%s (%s) leaves out the global edition providers, subscriptions and placeholders',
+    async (name, locale) => {
+      const { main } = await renderRoute(name, locale)
+
+      expect(main).not.toHaveTextContent(
+        /Clerk|Stripe|Sentry|OpenRouter|Cloudflare|Tokyo|东京|Amazon Web Services|subscription|订阅|中国境外|个人信息向境外提供|TODO|TBD|lorem/i
+      )
+      expect(main).not.toHaveTextContent(/\bAWS\b/)
+      expect(main).not.toHaveTextContent(
+        /by email|通过邮件|tell you by email|发送邮件通知/i
+      )
+    }
+  )
+
+  it.each(cnPages)(
+    '%s (%s) shows the translation notice on the English page only',
+    async (name, locale) => {
+      const { main } = await renderRoute(name, locale)
+
+      if (locale === 'en') {
+        expect(main).toHaveTextContent(
+          'This page is a translation of the Chinese version. If the two differ, the Chinese version governs.'
+        )
+      } else {
+        expect(main).not.toHaveTextContent(/本页为|以中文版为准/)
+      }
+    }
+  )
+
+  it.each(cnPages)(
+    '%s (%s) links straight to the other language',
+    async (name, locale) => {
+      const { main } = await renderRoute(name, locale)
+
+      if (locale === 'en') {
+        expect(
+          within(main).getByRole('link', { name: /Chinese/ })
+        ).toHaveAttribute('href', `/${name}`)
+      } else {
+        expect(
+          within(main).getByRole('link', { name: /英文/ })
+        ).toHaveAttribute('href', `/en/${name}`)
+      }
+    }
+  )
+
+  it.each(cnPages)(
+    '%s (%s) puts the filed site name in the metadata with canonical and alternates',
+    async (name, locale) => {
+      const metadata = await cnRoutes[name].generateMetadata({
+        params: Promise.resolve({ locale }),
+      } as never)
+
+      expect(String(metadata.title)).toContain(siteName)
+      expect(String(metadata.title)).not.toContain('Catglish')
+      expect(String(metadata.description)).toContain(siteName)
+      expect(String(metadata.description)).not.toContain('Catglish')
+      expect(metadata.alternates).toEqual({
+        canonical: locale === 'zh' ? `/${name}` : `/en/${name}`,
+        languages: { en: `/en/${name}`, zh: `/${name}` },
+      })
+    }
+  )
+
+  it('has the same section count in both languages for each cn page', async () => {
+    for (const name of ['privacy', 'terms', 'refund'] as const) {
+      const en = await renderRoute(name, 'en')
+      const enCount = en.main.querySelectorAll('h2').length
+      en.unmount()
+      const zh = await renderRoute(name, 'zh')
+      expect(zh.main.querySelectorAll('h2').length).toBe(enCount)
+      zh.unmount()
+    }
+  })
+
+  describe('privacy policy', () => {
+    const filing = 'Zhejiang-DeepSeek-2026-0001'
+
+    it.each([
+      ['en', 'Provider'],
+      ['zh', '服务商'],
+    ] as const)(
+      'lists the four cn sub-processors in the disclosure table (%s)',
+      async (locale, header) => {
+        const { main } = await renderRoute('privacy', locale)
+        const table = Array.from(main.querySelectorAll('table')).find((t) =>
+          t.textContent?.startsWith(header)
+        )
+
+        expect(table).toBeDefined()
+        expect(CN_LEGAL.subprocessors).toHaveLength(4)
+        expect(
+          Array.from(table!.querySelectorAll('tbody tr')).map(
+            (row) => row.querySelector('a')?.textContent
+          )
+        ).toEqual(CN_LEGAL.subprocessors.map((p) => p.name))
+        expect(table).toHaveTextContent(CN_EDITION_PROFILE.hosting.provider)
+        expect(table).toHaveTextContent(CN_EDITION_PROFILE.hosting.region)
+        expect(CN_LEGAL.ai.model).toBe('DeepSeek-V4.1-Flash')
+        expect(table).toHaveTextContent(/Tencent \/ WeChat/)
+        expect(table).toHaveTextContent(/Alipay/)
+        expect(table).toHaveTextContent(/DeepSeek/)
+      }
+    )
+
+    it('describes direct DeepSeek processing, sign-in, payments, hosting and PIPL rights in English', async () => {
+      const { main } = await renderRoute('privacy', 'en')
+
+      expect(main).toHaveTextContent(/sent directly to DeepSeek/)
+      expect(main).toHaveTextContent(CN_LEGAL.ai.model)
+      expect(main).toHaveTextContent(
+        /Account, AI, top-up and refund features apply only where they are available/
+      )
+      expect(main).toHaveTextContent(
+        /WeChat sign-in through our self-hosted Logto/
+      )
+      expect(main).toHaveTextContent(/WeChat unionid/)
+      expect(main).toHaveTextContent(
+        /WeChat sign-in gives us neither an email address nor a phone number/
+      )
+      expect(main).toHaveTextContent(/Alipay and WeChat Pay/)
+      expect(main).toHaveTextContent(
+        /Alibaba Cloud’s Hangzhou region \(cn-hangzhou\)/
+      )
+      expect(main).toHaveTextContent(/do not transfer it abroad/)
+      expect(main).toHaveTextContent(/Personal Information Protection Law/)
+      expect(main).toHaveTextContent(/PIPL/)
+      expect(main).toHaveTextContent(/under 14/)
+    })
+
+    it('describes direct DeepSeek processing, sign-in, payments, hosting and PIPL rights in Chinese', async () => {
+      const { main } = await renderRoute('privacy', 'zh')
+
+      expect(main).toHaveTextContent(/直接发送给 DeepSeek/)
+      expect(main).toHaveTextContent(CN_LEGAL.ai.model)
+      expect(main).toHaveTextContent(
+        /账号、AI、充值和退款功能仅在你所用的部署提供它们时适用/
+      )
+      expect(main).toHaveTextContent(/通过我们自建的 Logto 进行微信登录/)
+      expect(main).toHaveTextContent(/微信 unionid/)
+      expect(main).toHaveTextContent(/微信登录不会提供邮箱地址或手机号/)
+      expect(main).toHaveTextContent(/支付宝和微信支付/)
+      expect(main).toHaveTextContent(/阿里云杭州地域（cn-hangzhou）/)
+      expect(main).toHaveTextContent(/不涉及跨境传输/)
+      expect(main).toHaveTextContent(/《个人信息保护法》/)
+      expect(main).toHaveTextContent(/14 岁以下/)
+    })
+
+    it('covers what account deletion removes, forfeits and keeps in English', async () => {
+      const { main } = await renderRoute('privacy', 'en')
+      const section = sectionOf(main, /Deleting your account/)
+
+      expect(section).toHaveTextContent(
+        /on the Settings page by typing DELETE to confirm/
+      )
+      expect(section).toHaveTextContent(
+        /credits left in the account are forfeited/
+      )
+      expect(section).toHaveTextContent(
+        /ask for it under our Refund Policy before you delete the account/
+      )
+      expect(
+        within(section).getByRole('link', { name: 'Refund Policy' })
+      ).toHaveAttribute('href', '/en/refund')
+      expect(section).toHaveTextContent(/credit ledger/)
+      expect(section).toHaveTextContent(/top-up order records/)
+      expect(section).toHaveTextContent(
+        /keyed hash \(HMAC\) of your WeChat unionid/
+      )
+      expect(section).toHaveTextContent(
+        /Signing up again with the same WeChat account does not give a second free trial or invite reward/
+      )
+    })
+
+    it('covers what account deletion removes, forfeits and keeps in Chinese', async () => {
+      const { main } = await renderRoute('privacy', 'zh')
+      const section = sectionOf(main, /注销账号/)
+
+      expect(section).toHaveTextContent(/在设置页输入 DELETE 确认/)
+      expect(section).toHaveTextContent(/剩余的积分全部作废/)
+      expect(section).toHaveTextContent(/请在注销之前按退款政策申请/)
+      expect(
+        within(section).getByRole('link', { name: '退款政策' })
+      ).toHaveAttribute('href', '/refund')
+      expect(section).toHaveTextContent(/积分账本/)
+      expect(section).toHaveTextContent(/充值订单记录/)
+      expect(section).toHaveTextContent(/微信 unionid 的带密钥哈希（HMAC）/)
+      expect(section).toHaveTextContent(
+        /用同一个微信账号重新注册不会再获得免费试用或邀请奖励/
+      )
+    })
+
+    it('describes publication and the effective date of policy changes', async () => {
+      const en = await renderRoute('privacy', 'en')
+      expect(sectionOf(en.main, /Changes to this policy/)).toHaveTextContent(
+        /publish the revised policy on this page, with its effective date/
+      )
+      en.unmount()
+
+      const zh = await renderRoute('privacy', 'zh')
+      expect(sectionOf(zh.main, /本政策的变更/)).toHaveTextContent(
+        /在本页发布修订后的政策及其生效日期/
+      )
+    })
+
+    it('uses the Edge settings label and the cn website domain', async () => {
+      const en = await renderRoute('privacy', 'en')
+      expect(sectionOf(en.main, /What the extension does/)).toHaveTextContent(
+        /Microsoft Edge’s extension settings/
+      )
+      expect(sectionOf(en.main, /What we store/)).toHaveTextContent(
+        /saved list on catglish\.net/
+      )
+      en.unmount()
+
+      const zh = await renderRoute('privacy', 'zh')
+      expect(
+        sectionOf(zh.main, /扩展在你访问的网页上做了什么/)
+      ).toHaveTextContent(/Microsoft Edge 的扩展设置/)
+      expect(sectionOf(zh.main, /我们保存什么/)).toHaveTextContent(
+        /你在 catglish\.net 上的收藏列表/
+      )
+    })
+
+    it('shows the model filing number only when there is one', async () => {
+      const without = await renderRoute('privacy', 'en')
+      expect(without.main).not.toHaveTextContent(/filing number/i)
+      without.unmount()
+      const withoutZh = await renderRoute('privacy', 'zh')
+      expect(withoutZh.main).not.toHaveTextContent(/备案号/)
+      withoutZh.unmount()
+
+      const replaced = jest.replaceProperty(CN_LEGAL.ai, 'filingNumber', filing)
+      try {
+        const en = await renderRoute('privacy', 'en')
+        expect(en.main).toHaveTextContent(`Model filing number: ${filing}`)
+        en.unmount()
+        const zh = await renderRoute('privacy', 'zh')
+        expect(zh.main).toHaveTextContent(`模型备案号：${filing}`)
+      } finally {
+        replaced.restore()
+      }
+    })
+  })
+
+  describe('terms', () => {
+    it.each(['zh', 'en'] as const)(
+      'numbers the headings 1 to 14 in display order (%s)',
+      async (locale) => {
+        const { main } = await renderRoute('terms', locale)
+        const headings = Array.from(main.querySelectorAll('h2')).map(
+          (h) => h.textContent ?? ''
+        )
+
+        expect(headings).toHaveLength(14)
+        headings.forEach((heading, i) =>
+          expect(heading.startsWith(`${i + 1}. `)).toBe(true)
+        )
+      }
+    )
+
+    it('keeps the global headings 1 to 15 with EDITION unset', async () => {
+      setRuntimeEnv({})
+      delete process.env.EDITION
+      const { main } = await renderRoute('terms', 'en')
+
+      expect(main.querySelectorAll('h2')).toHaveLength(15)
+      expect(main).toHaveTextContent(/4\. Subscriptions/)
+    })
+
+    it('describes top-ups, deletion, mainland law and no designated forum in English', async () => {
+      const { main } = await renderRoute('terms', 'en')
+
+      expect(sectionOf(main, /Credits/)).toHaveTextContent(/top-ups/)
+      expect(sectionOf(main, /Ending the agreement/)).toHaveTextContent(
+        /delete your account yourself on the Settings page/
+      )
+      const law = sectionOf(main, /Governing law/)
+      expect(law).toHaveTextContent(
+        /laws of mainland China \(the People.s Republic of China\)/
+      )
+      expect(law).toHaveTextContent(/mandatory consumer protections/)
+      expect(main).not.toHaveTextContent(/court|venue|arbitrat/i)
+    })
+
+    it('describes top-ups, deletion, mainland law and no designated forum in Chinese', async () => {
+      const { main } = await renderRoute('terms', 'zh')
+
+      expect(sectionOf(main, /积分/)).toHaveTextContent(/充值/)
+      expect(sectionOf(main, /协议的终止/)).toHaveTextContent(
+        /在设置页自行注销账号/
+      )
+      const law = sectionOf(main, /适用法律/)
+      expect(law).toHaveTextContent(/中华人民共和国大陆法律/)
+      expect(law).toHaveTextContent(/强制性消费者保护规定/)
+      expect(main).not.toHaveTextContent(/法院|仲裁|管辖权/)
+    })
+
+    it.each([
+      ['en', /Refund Policy/, '/en/refund'],
+      ['zh', /退款政策/, '/refund'],
+    ] as const)(
+      'links to the same-language refund policy (%s)',
+      async (locale, name, href) => {
+        const { main } = await renderRoute('terms', locale)
+        const links = within(main).getAllByRole('link', { name })
+
+        expect(links.length).toBeGreaterThan(0)
+        for (const link of links) expect(link).toHaveAttribute('href', href)
+      }
+    )
+
+    it.each([
+      [
+        'en',
+        /Refunds/,
+        /Ending the agreement/,
+        [
+          /generally not refundable/,
+          /can be refunded in full if you ask within 7 × 24 hours of successful payment and your account’s top-up credit pool has had no spending deducted from the moment the payment succeeded until an administrator handles your request/,
+          /duplicate charge, an incorrect charge amount or a service failure[^.]*can be refunded in full, as an administrator determines, whatever the time elapsed or the credits spent/,
+          /stops the service/,
+        ],
+        /request a refund of your unused paid top-up credits/,
+      ],
+      [
+        'zh',
+        /退款/,
+        /协议的终止/,
+        [
+          /一般不予退款/,
+          /成功支付后 7 × 24 小时内申请，且从付款成功起到管理员处理申请为止，你账户的充值积分池没有发生过任何消费扣减的，可全额退款/,
+          /重复扣款、扣款金额错误或服务故障[^。]*经管理员判定可全额退款，不受时间和消耗限制/,
+          /停止服务/,
+        ],
+        /申请退还未使用的已付费充值积分/,
+      ],
+    ] as const)(
+      'summarises the three refund exceptions and the shutdown rule (%s)',
+      async (locale, refundHeading, endingHeading, claims, shutdown) => {
+        const { main } = await renderRoute('terms', locale)
+        const refunds = sectionOf(main, refundHeading)
+
+        for (const claim of claims) expect(refunds).toHaveTextContent(claim)
+        expect(sectionOf(main, endingHeading)).toHaveTextContent(shutdown)
+      }
+    )
+
+    it.each([
+      [
+        'en',
+        /Availability/,
+        /see the Refund Policy/,
+        /made up in credits|compensat/i,
+      ],
+      ['zh', /可用性/, /见退款政策/, /补发积分|补偿/],
+    ] as const)(
+      'refers service-failure loss to the refund policy without a separate promise (%s)',
+      async (locale, heading, referral, promise) => {
+        const { main } = await renderRoute('terms', locale)
+        const availability = sectionOf(main, heading)
+
+        expect(availability).toHaveTextContent(referral)
+        expect(availability).not.toHaveTextContent(promise)
+      }
+    )
+
+    it.each([
+      ['en', /The service/, /Changes/, /Refund Policy/, /refund/i],
+      ['zh', /服务内容/, /变更/, /退款政策/, /退款|退还/],
+    ] as const)(
+      'makes no separate refund promise for feature changes or new terms (%s)',
+      async (locale, service, changes, policy, anyRefund) => {
+        const { main } = await renderRoute('terms', locale)
+
+        expect(sectionOf(main, service)).toHaveTextContent(policy)
+        expect(sectionOf(main, changes)).not.toHaveTextContent(anyRefund)
+        expect(main).not.toHaveTextContent(
+          /refund the unused portion|退还.*未使用的部分/
+        )
+      }
+    )
+
+    it.each([
+      ['en', /Ending the agreement/, /Changes/, /rights you have by law/],
+      ['zh', /协议的终止/, /变更/, /你依法享有的权利/],
+    ] as const)(
+      'preserves statutory rights in ending and changes (%s)',
+      async (locale, ending, changes, statutory) => {
+        const { main } = await renderRoute('terms', locale)
+
+        expect(sectionOf(main, ending)).toHaveTextContent(statutory)
+        expect(sectionOf(main, changes)).toHaveTextContent(statutory)
+      }
+    )
+  })
+
+  describe('refund policy', () => {
+    it.each([
+      [
+        'en',
+        /Credits/,
+        [
+          /Top-up credits are generally not refundable/,
+          /qualifies for a full refund if you ask within 7 × 24 hours of successful payment and nothing is deducted from your account’s top-up pool from that payment until an administrator handles your request/,
+          /credit grants, later purchases and refund clawbacks are not spending/,
+          /reverse the credits that order granted/,
+          /qualifies for a full refund of the order, as an administrator determines, whatever the time elapsed or the credits spent/,
+          /duplicate charge, an incorrect charge amount or a service failure/,
+          /even if your balance becomes negative/,
+          /compensate you with credits/,
+          /announce it in advance/,
+          /request a refund of your unused paid top-up credits/,
+          /lesser of your top-up pool balance and the total credits issued by your paid top-up orders/,
+          /from your newest order to your oldest/,
+          /capped at each order’s original grant/,
+          /actual price you paid per credit/,
+          /through that order’s original payment channel/,
+          /the only case in which an order is refunded in part/,
+        ],
+      ],
+      [
+        'zh',
+        /积分/,
+        [
+          /充值积分一般不予退款/,
+          /成功支付后 7 × 24 小时内申请，且从该笔支付起直到管理员处理你的申请，你账户的充值积分池没有发生过消耗扣减，该订单可全额退款/,
+          /赠送、后续购买和退款扣回不算消耗/,
+          /冲回该订单发放的积分/,
+          /重复扣款、扣款金额错误或服务故障导致你无法正常使用积分的，经管理员判定可全额退还该订单，不受时间和消耗限制/,
+          /即使余额因此变为负数/,
+          /以积分补偿/,
+          /提前公告/,
+          /申请退还未使用的已付费充值积分/,
+          /充值积分池余额与你的已付费充值订单累计发放积分两者中的较小值/,
+          /从最新订单到最早订单/,
+          /不超过每笔订单的原始发放量/,
+          /实际支付的每积分单价/,
+          /该订单的原支付渠道/,
+          /这是唯一的部分退款情形/,
+        ],
+      ],
+    ] as const)(
+      'states the top-up refund rules (%s)',
+      async (locale, heading, claims) => {
+        const { main } = await renderRoute('refund', locale)
+        const credits = sectionOf(main, heading)
+
+        for (const claim of claims) expect(credits).toHaveTextContent(claim)
+      }
+    )
+
+    it.each([
+      [
+        'en',
+        /How to ask/,
+        [
+          /When refund requests are available in the feedback system for your account/,
+          /If they are not available, email support@/,
+          /refund_request/,
+          /order number and the reason/,
+          /An administrator handles the request/,
+          /original payment channel of each affected order/,
+        ],
+        /Disputes/,
+        [
+          /Alipay’s complaint process/,
+          /WeChat Pay’s complaint process/,
+          /the platform forwards your complaint to us, as the merchant, to handle/,
+        ],
+        /Abuse/,
+        /topping up/,
+        /Where your local law gives you more than this page does/,
+      ],
+      [
+        'zh',
+        /怎么申请/,
+        [
+          /反馈系统对你的账号提供退款申请时/,
+          /未提供时，请写信到/,
+          /refund_request/,
+          /订单号和理由/,
+          /由管理员处理/,
+          /每笔受影响订单的原支付渠道/,
+        ],
+        /争议/,
+        [
+          /支付宝的投诉流程/,
+          /微信支付的投诉流程/,
+          /平台都会转交给我们（商户）处理/,
+        ],
+        /滥用/,
+        /反复充值/,
+        /你所在地的法律给你的保护高于本页时/,
+      ],
+    ] as const)(
+      'explains how to ask, who handles it, disputes and abuse (%s)',
+      async (
+        locale,
+        askHeading,
+        askClaims,
+        disputeHeading,
+        disputeClaims,
+        abuseHeading,
+        abuseClaim,
+        localLaw
+      ) => {
+        const { main } = await renderRoute('refund', locale)
+        const ask = sectionOf(main, askHeading)
+        const disputes = sectionOf(main, disputeHeading)
+
+        for (const claim of askClaims) expect(ask).toHaveTextContent(claim)
+        for (const claim of disputeClaims)
+          expect(disputes).toHaveTextContent(claim)
+        expect(sectionOf(main, abuseHeading)).toHaveTextContent(abuseClaim)
+        expect(main).toHaveTextContent(localLaw)
+      }
+    )
   })
 })

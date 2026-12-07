@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import { test, expect, type Page } from '@playwright/test'
 import { NAVIGATION_PROGRESS_SHOW_DELAY_MS } from '../src/lib/navigationProgress'
 
@@ -254,7 +255,7 @@ test('accepting the bar on /sign-in re-renders the form in Chinese at the same U
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
   await expect(page.locator('.cl-signIn-root').first()).toContainText(
     /继续|登录/,
-    { timeout: 15000 }
+    { timeout: scaled(15000) }
   )
   await expect.poll(() => choiceOf(page)).toBe('zh')
   await expect(page.locator(BAR)).toHaveCount(0)
@@ -280,7 +281,7 @@ test('accepting the bar on a Chinese /sign-up re-renders the form in English', a
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
   await expect(page.locator('.cl-signUp-root').first()).toContainText(
     /Continue|Sign up/,
-    { timeout: 15000 }
+    { timeout: scaled(15000) }
   )
   await expect.poll(() => choiceOf(page)).toBe('en')
   await expect(page.locator(BAR)).toHaveCount(0)
@@ -576,6 +577,7 @@ async function expectLogoScrollsToTopInPlace(page: Page) {
   expect(new URL(page.url()).pathname).toBe('/zh')
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
   // Keep observing through the show delay, with time for the bar to render.
+  // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts the bar never shows; no event marks "won't".
   await page.waitForTimeout(NAVIGATION_PROGRESS_SHOW_DELAY_MS * 2)
   const state = await page.evaluate(() => {
     const w = window as unknown as Record<string, unknown>

@@ -73,6 +73,7 @@ async function expectClickOpens(page: Page, selector: string, word: string) {
 async function expectClickIgnored(page: Page, selector: string, word: string) {
   const point = await wordPoint(page, selector, word)
   await page.mouse.click(point.x, point.y)
+  // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts no popover opens; no event marks "won't".
   await page.waitForTimeout(500)
   await expect(page.locator('#enx-anchored-overlay')).toHaveCount(0)
 }

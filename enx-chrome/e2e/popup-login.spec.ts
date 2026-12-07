@@ -1,7 +1,9 @@
+import { scaled } from './timeout-scale'
 import { readFileSync } from 'fs'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import { openPopup } from './helpers'
+import { expectSharedUserStillSignedIn } from './shared-session-check'
 
 // ADR-015: the popup never signs in itself (OAuth can't finish in a popup that
 // closes on blur); it sends the user to the website and picks the session up
@@ -15,7 +17,7 @@ test.describe('Popup - Clerk sign-in', () => {
 
     await expect(
       page.getByRole('heading', { name: 'Sign in to Catglish' })
-    ).toBeVisible({ timeout: 15_000 })
+    ).toBeVisible({ timeout: scaled(15_000) })
     await expect(
       page.getByRole('button', { name: 'Sign in on the website' })
     ).toBeVisible()
@@ -80,7 +82,7 @@ test.describe('Popup - signed in', () => {
     await openPopup(page, extensionId)
 
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({
-      timeout: 15_000,
+      timeout: scaled(15_000),
     })
     await expect(
       page.getByRole('button', { name: 'Sign in on the website' })
@@ -100,7 +102,7 @@ test.describe('Popup - send feedback', () => {
     await openPopup(page, extensionId)
     await page
       .getByRole('button', { name: 'Send feedback' })
-      .click({ timeout: 15_000 })
+      .click({ timeout: scaled(15_000) })
 
     const text = page.getByRole('textbox', { name: 'Your feedback' })
     const send = page.getByRole('button', { name: 'Send', exact: true })
@@ -114,7 +116,7 @@ test.describe('Popup - send feedback', () => {
     const toast = page.getByRole('status').filter({
       hasText: 'Thanks — feedback sent',
     })
-    await expect(toast).toBeVisible({ timeout: 15_000 })
+    await expect(toast).toBeVisible({ timeout: scaled(15_000) })
     // Back on the main page, which still fits Chrome's 600px popup.
     await expect(text).toHaveCount(0)
     await expect(
@@ -124,21 +126,23 @@ test.describe('Popup - send feedback', () => {
       () => document.getElementById('root')!.getBoundingClientRect().height
     )
     expect(height).toBeLessThanOrEqual(600)
-    await expect(toast).toBeHidden({ timeout: 5_000 })
+    await expect(toast).toBeHidden({ timeout: scaled(5_000) })
   })
 })
 
-test.describe('Popup - sign out', () => {
+test.describe('Popup - sign out', { tag: '@isolated' }, () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   test('signs out in place, without reloading the popup', async ({
+    browser,
     page,
     extensionId,
+    uiOrigin,
     signedIn: _signedIn,
   }) => {
     await openPopup(page, extensionId)
     const signOut = page.getByRole('button', { name: 'Sign out' })
-    await expect(signOut).toBeVisible({ timeout: 15_000 })
+    await expect(signOut).toBeVisible({ timeout: scaled(15_000) })
 
     // A reload would make Clerk start over (reload clerk-js, refetch the
     // environment and client) before the sign-in card could show.
@@ -151,7 +155,10 @@ test.describe('Popup - sign out', () => {
 
     await expect(
       page.getByRole('button', { name: 'Sign in on the website' })
-    ).toBeVisible({ timeout: 15_000 })
+    ).toBeVisible({ timeout: scaled(15_000) })
     expect(navigations).toBe(0)
+
+    // This test's own session is gone; the shared user's saved one is not.
+    await expectSharedUserStillSignedIn(browser, uiOrigin)
   })
 })

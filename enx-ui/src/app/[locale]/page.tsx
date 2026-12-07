@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { createTranslator } from 'next-intl'
 import SiteHeader from '@/components/site/SiteHeader'
 import Hero from '@/components/site/Hero'
 import DemoVideo from '@/components/site/DemoVideo'
@@ -7,9 +8,8 @@ import HowItWorks from '@/components/site/HowItWorks'
 import Comparison from '@/components/site/Comparison'
 import InstallCTA from '@/components/site/InstallCTA'
 import SiteFooter from '@/components/site/SiteFooter'
-import { getTranslations } from 'next-intl/server'
 import { SITE } from '@/lib/site'
-import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
+import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import { localisedAlternates } from '@/lib/uiLanguage'
 import { pageUiLanguage } from './pageLocale'
 
@@ -21,11 +21,20 @@ export async function generateMetadata({
   params,
 }: PageProps<'/[locale]'>): Promise<Metadata> {
   const locale = await pageUiLanguage(params)
-  const t = await getTranslations({ locale, namespace: 'Landing' })
+  const t = createTranslator({
+    locale,
+    messages: (await import(`../../../messages/${locale}.json`)).default,
+    namespace: 'Landing',
+  })
   return {
     title: t('title', { siteName: SITE.name }),
     description: t('description', { siteName: SITE.name }),
-    alternates: localisedAlternates('/', locale, serverUiDefaultLanguage()),
+    alternates: localisedAlternates(
+      '/',
+      locale,
+      serverUiLanguageConfig().defaultLanguage,
+      serverUiLanguageConfig().offered
+    ),
   }
 }
 

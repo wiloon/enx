@@ -37,6 +37,14 @@
       matchUpdateTypes: ['minor', 'patch', 'digest'],
       groupName: 'enx-chrome dependencies',
     },
+    // The packageManager pin of the root, enx-ui and enx-chrome package.json
+    // files moves together. Keep this after the directory groups above: the
+    // later groupName wins.
+    {
+      matchManagers: ['npm'],
+      matchDepNames: ['pnpm'],
+      groupName: 'pnpm',
+    },
     {
       matchManagers: ['github-actions'],
       groupName: 'GitHub Actions',

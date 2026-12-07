@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
 import { applyColourScheme } from './theme'
 import { SITE } from '../src/lib/site'
@@ -942,11 +943,12 @@ test('never offers Add to Chrome to an installed extension while Clerk loads slo
     .toBeGreaterThan(0)
   const loading = page.getByText('Loading…')
   await expect(loading).toBeVisible()
+  // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts Loading… holds while Clerk is held; a duration.
   await page.waitForTimeout(2500)
   await expect(loading).toBeVisible()
   releaseClerk()
   // Releasing the route lets the real Clerk download and initialize.
-  await expect(loading).toBeHidden({ timeout: 15_000 })
+  await expect(loading).toBeHidden({ timeout: scaled(15_000) })
   await expect(page.getByText('Catglish extension installed')).toBeVisible()
   await expect(page.locator('ol > li').first().getByLabel('Done')).toBeVisible()
   expect(
@@ -1167,10 +1169,12 @@ test.describe(
           if (completed) {
             await expect(
               page.getByRole('heading', { name: 'Try Catglish in 1 minute' })
-            ).toBeVisible({ timeout: 15_000 })
+            ).toBeVisible({ timeout: scaled(15_000) })
             await expect(page).toHaveURL(/\/app$/)
           } else {
-            await expect(page).toHaveURL(/\/welcome$/, { timeout: 15_000 })
+            await expect(page).toHaveURL(/\/welcome$/, {
+              timeout: scaled(15_000),
+            })
             await expect(
               page.getByRole('link', { name: 'Add to Chrome' })
             ).toBeVisible()

@@ -1,10 +1,10 @@
 import type { Metadata } from 'next'
-import { getTranslations } from 'next-intl/server'
+import { createTranslator } from 'next-intl'
 import { currentEdition } from '@/lib/runtimeEnv'
 import { loadFreeDailyLookupLimit } from '@/lib/freeDailyLookupLimit'
 import { SITE } from '@/lib/site'
 import { loadTrialTerms } from '@/lib/trialTerms'
-import { serverUiDefaultLanguage } from '@/lib/uiDefaultLanguage'
+import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import { localisedAlternates } from '@/lib/uiLanguage'
 import { pageUiLanguage } from '../pageLocale'
 import CnPricingView from './CnPricingView'
@@ -21,7 +21,11 @@ export async function generateMetadata({
   params,
 }: PageProps<'/[locale]/pricing'>): Promise<Metadata> {
   const locale = await pageUiLanguage(params)
-  const t = await getTranslations({ locale, namespace: 'PricingPage' })
+  const t = createTranslator({
+    locale,
+    messages: (await import(`../../../../messages/${locale}.json`)).default,
+    namespace: 'PricingPage',
+  })
   return {
     title: t('title', { siteName: SITE.name }),
     description: t(
@@ -33,7 +37,8 @@ export async function generateMetadata({
     alternates: localisedAlternates(
       '/pricing',
       locale,
-      serverUiDefaultLanguage()
+      serverUiLanguageConfig().defaultLanguage,
+      serverUiLanguageConfig().offered
     ),
   }
 }
