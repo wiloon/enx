@@ -2,8 +2,8 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
-import TermsEnPage, { metadata as en } from './TermsEn'
-import TermsZhPage, { metadata as zh } from './TermsZh'
+import TermsEnPage, { legalMetadata as en } from './TermsEn'
+import TermsZhPage, { legalMetadata as zh } from './TermsZh'
 
 // /terms (English) and /zh/terms (Chinese), ADR-096 Decision 3.
 
@@ -13,7 +13,7 @@ export async function generateMetadata({
   const { locale } = await params
   if (!isUiLanguage(locale)) notFound()
   return {
-    ...(locale === 'zh' ? zh : en),
+    ...(locale === 'zh' ? zh() : en()),
     alternates: localisedAlternates(
       '/terms',
       locale,
