@@ -1,6 +1,7 @@
 // ADR-088 / #907: tomeshelf SPA rebuild, late recognition, and badge stay on
 // after an in-page document change.
 
+import { scaled } from './timeout-scale'
 import { loginAvailable, LOGIN_SKIP_REASON, FIXTURE_ORIGIN } from './auth'
 import { expect, test } from './fixtures'
 import {
@@ -113,7 +114,9 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
     ).toHaveText('zebra')
 
     await expect
-      .poll(() => badgeText(page, extensionId, page.url()), { timeout: 5000 })
+      .poll(() => badgeText(page, extensionId, page.url()), {
+        timeout: scaled(5000),
+      })
       .toBe('✓')
   })
 
@@ -186,7 +189,9 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
 
     await clickWord(page, 'zebra', '#tomeshelf-content p')
     await expect
-      .poll(() => badgeText(page, extensionId, page.url()), { timeout: 5000 })
+      .poll(() => badgeText(page, extensionId, page.url()), {
+        timeout: scaled(5000),
+      })
       .toBe('✓')
   })
 })

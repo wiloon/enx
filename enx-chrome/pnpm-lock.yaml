@@ -187,7 +187,7 @@ importers:
     dependencies:
       '@clerk/chrome-extension':
         specifier: ^3.1.85
-        version: 3.1.119(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@6.0.3)(zod@4.6.5)
+        version: 3.1.120(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@6.0.3)(zod@4.6.5)
       '@floating-ui/dom':
         specifier: ^1.8.0
         version: 1.8.0
@@ -211,11 +211,11 @@ importers:
         version: 19.3.1(react@19.3.1)
     devDependencies:
       '@clerk/backend':
-        specifier: 3.35.1
-        version: 3.35.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 3.36.0
+        version: 3.36.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@clerk/testing':
-        specifier: 2.3.12
-        version: 2.3.12(@playwright/test@1.65.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 2.3.13
+        version: 2.3.13(@playwright/test@1.65.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@crxjs/vite-plugin':
         specifier: ^3.0.0
         version: 3.0.0(supports-color@8.1.1)(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0))
@@ -502,12 +502,12 @@ packages:
   '@bcoe/v8-coverage@0.2.3':
     resolution: {integrity: sha512-0hYQ8SB4Db5zvZB4axdMHGwEaQjkZzFjQiN9LVYvIFB2nSUHW9tYpxWriPrWDASIxiaXax83REcLxuSdnGPZtw==}
 
-  '@clerk/backend@3.35.1':
-    resolution: {integrity: sha512-023lIczf4iwralH7QVkT0Mf0fRl+/YgaJ//malLp42k+7CuUE1vIA3qmLFqKQzqKGaa+Thw744woaxmiGi/aVA==}
+  '@clerk/backend@3.36.0':
+    resolution: {integrity: sha512-M0hdKNZflm2L6FtZ0aRyZIRypxVtnfuMQV44Y9/m8riyznpFrPCf02gNCOITthHzepChzFx4XuVOG5QHVLmFgw==}
     engines: {node: '>=20.9.0'}
 
-  '@clerk/chrome-extension@3.1.119':
-    resolution: {integrity: sha512-v2o/wviAC1Lv5/3QRstFxzcRMef3qZWOsJbIggdCz9jQZW7q0AT/hgU1L+uf/wZ3FK4yFMn9E5DPAqTVnMkcrg==}
+  '@clerk/chrome-extension@3.1.120':
+    resolution: {integrity: sha512-CIO/w75aJdpZ8UJmtMu9GB9FpSlNimv1z29CedETIa/+gPU7XRdcj2xaUBxOWHbudvKCeQnFQCMtAezGxjwe2A==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
       react: ^18.0.0 || ~19.0.3 || ~19.1.4 || ~19.2.3 || ~19.3.0-0
@@ -540,8 +540,8 @@ packages:
       react-dom:
         optional: true
 
-  '@clerk/testing@2.3.12':
-    resolution: {integrity: sha512-bbXCNSVZegXyAa1RbaJmKe5YyB9GN41g1z+CiIXWWbyYZD6TFQepGNNDl8DMY3f3ke8OlaShR/ZreS+3Ti2Fug==}
+  '@clerk/testing@2.3.13':
+    resolution: {integrity: sha512-2T+H28bsLdvoS2AVlz4kIKCuvqJ+j8pcMdia7vUjpOJzpPX+fSyaHLsOzHDvTo9eA+ryBSlqp31H0lufOIwvyg==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
       '@playwright/test': ^1
@@ -4301,7 +4301,7 @@ snapshots:
 
   '@bcoe/v8-coverage@0.2.3': {}
 
-  '@clerk/backend@3.35.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@clerk/backend@3.36.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@clerk/shared': 4.53.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       standardwebhooks: 1.1.1
@@ -4309,7 +4309,7 @@ snapshots:
       - react
       - react-dom
 
-  '@clerk/chrome-extension@3.1.119(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@6.0.3)(zod@4.6.5)':
+  '@clerk/chrome-extension@3.1.120(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@8.1.1)(typescript@6.0.3)(zod@4.6.5)':
     dependencies:
       '@clerk/clerk-js': 6.50.1(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(zod@4.6.5)
       '@clerk/react': 6.20.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -4379,9 +4379,9 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@clerk/testing@2.3.12(@playwright/test@1.65.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@clerk/testing@2.3.13(@playwright/test@1.65.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@clerk/backend': 3.35.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@clerk/backend': 3.36.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@clerk/shared': 4.53.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       dotenv: 17.2.2
     optionalDependencies:

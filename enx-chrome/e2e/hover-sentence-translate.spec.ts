@@ -111,7 +111,7 @@ test.describe('Hover sentence translate button', () => {
 
     await hoverWord(page, 'early', '#wrap')
     const button = page.locator('.enx-hover-sentence-translate-button')
-    await expect(button).toBeVisible({ timeout: 2000 })
+    await expect(button).toBeVisible()
 
     const wraps = await page.evaluate(() => {
       const range = document.createRange()
@@ -136,6 +136,7 @@ test.describe('Hover sentence translate button', () => {
     // Occupy the measured gap long enough that a hide/remount would show.
     const gap = await gapBetweenWords(page, 'harbor', 'waited', '#wrap')
     await page.mouse.move(gap.x, gap.y)
+    // eslint-disable-next-line no-restricted-syntax -- Fixed wait: outlasts the 700 ms grace (ADR-068); a duration, not an event.
     await page.waitForTimeout(750)
     await expect(button).toBeVisible()
 
@@ -145,7 +146,7 @@ test.describe('Hover sentence translate button', () => {
     // Leave the article entirely so grace expires (another sentence would
     // keep a button after its own dwell).
     await page.mouse.move(2, 2)
-    await expect(button).toBeHidden({ timeout: 2000 })
+    await expect(button).toBeHidden()
     expect(
       await page.evaluate(() => CSS.highlights.has('enx-hover-sentence'))
     ).toBe(false)
@@ -170,7 +171,7 @@ test.describe('Hover sentence translate button', () => {
       await hoverWord(page, 'Early', `#${scenario}`)
 
       const button = page.locator('.enx-hover-sentence-translate-button')
-      await expect(button).toBeVisible({ timeout: 2000 })
+      await expect(button).toBeVisible()
       const geometry = await hoveredSentenceGeometry(page)
       const box = (await button.boundingBox())!
       expectClearOfSentence(box, geometry.lines)
@@ -204,7 +205,7 @@ test.describe('Hover sentence translate button', () => {
     await hoverWord(page, 'early', '#wrap')
     await expect(
       page.locator('.enx-hover-sentence-translate-button')
-    ).toBeVisible({ timeout: 2000 })
+    ).toBeVisible()
 
     const css = await page.evaluate(() => {
       return (
@@ -221,7 +222,7 @@ test.describe('Hover sentence translate button', () => {
     await page.mouse.move(2, 2)
     await expect(
       page.locator('.enx-hover-sentence-translate-button')
-    ).toBeHidden({ timeout: 2000 })
+    ).toBeHidden()
     expect(
       await page.evaluate(() => CSS.highlights.has('enx-hover-sentence'))
     ).toBe(false)
@@ -239,7 +240,7 @@ test.describe('Hover sentence translate button', () => {
     await hoverWord(page, 'early', '#wrap')
     await expect(
       page.locator('.enx-hover-sentence-translate-button')
-    ).toBeVisible({ timeout: 2000 })
+    ).toBeVisible()
 
     const css = await page.evaluate(() => {
       return (
@@ -256,7 +257,7 @@ test.describe('Hover sentence translate button', () => {
     await page.mouse.move(2, 2)
     await expect(
       page.locator('.enx-hover-sentence-translate-button')
-    ).toBeHidden({ timeout: 2000 })
+    ).toBeHidden()
     expect(
       await page.evaluate(() => CSS.highlights.has('enx-hover-sentence'))
     ).toBe(false)

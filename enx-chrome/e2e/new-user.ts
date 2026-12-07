@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import { createClerkClient } from '@clerk/backend'
 import { signInMarked } from './clerk-signin'
 import type { TestInfo } from '@playwright/test'
@@ -104,7 +105,7 @@ export const test = extensionTest.extend<{
       expect(result?.success, JSON.stringify(result)).toBe(true)
       expect(result?.data?.id).toEqual(expect.any(String))
       localUserId = result.data.id
-    }).toPass({ timeout: 30_000 })
+    }).toPass({ timeout: scaled(30_000) })
     await popup.close()
     await site.close()
     await use({ ...user, localUserId })

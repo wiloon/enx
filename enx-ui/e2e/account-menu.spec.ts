@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import type { Page } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
 import type { BillingMeData, MeData, ReferralMeData } from '@/types'
@@ -116,7 +117,7 @@ test.describe('account-menu (signed in)', { tag: '@signed-in' }, () => {
     await expect(toast).toBeVisible()
     await expect(dialog).toBeHidden()
     await page.screenshot({ path: 'test-results/feedback-toast.png' })
-    await expect(toast).toBeHidden({ timeout: 5_000 })
+    await expect(toast).toBeHidden({ timeout: scaled(5_000) })
     expect(body).toMatchObject({
       kind: 'text',
       url: new URL('/app', page.url()).href,

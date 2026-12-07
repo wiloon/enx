@@ -47,6 +47,7 @@ test.describe('JSON-LD article with no selector match', () => {
 
     const outside = await wordPoint(page, '.site-footer', 'paper')
     await page.mouse.click(outside.x, outside.y)
+    // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts no popover opens; no event marks "won't".
     await page.waitForTimeout(500)
     await expect(popover).toHaveCount(0)
 

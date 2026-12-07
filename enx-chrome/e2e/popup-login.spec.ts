@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import { readFileSync } from 'fs'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
@@ -16,7 +17,7 @@ test.describe('Popup - Clerk sign-in', () => {
 
     await expect(
       page.getByRole('heading', { name: 'Sign in to Catglish' })
-    ).toBeVisible({ timeout: 15_000 })
+    ).toBeVisible({ timeout: scaled(15_000) })
     await expect(
       page.getByRole('button', { name: 'Sign in on the website' })
     ).toBeVisible()
@@ -80,7 +81,7 @@ test.describe('Popup - sign out', { tag: '@isolated' }, () => {
   }) => {
     await openPopup(page, extensionId)
     const signOut = page.getByRole('button', { name: 'Sign out' })
-    await expect(signOut).toBeVisible({ timeout: 15_000 })
+    await expect(signOut).toBeVisible({ timeout: scaled(15_000) })
 
     // A reload would make Clerk start over (reload clerk-js, refetch the
     // environment and client) before the sign-in card could show.
@@ -93,7 +94,7 @@ test.describe('Popup - sign out', { tag: '@isolated' }, () => {
 
     await expect(
       page.getByRole('button', { name: 'Sign in on the website' })
-    ).toBeVisible({ timeout: 15_000 })
+    ).toBeVisible({ timeout: scaled(15_000) })
     expect(navigations).toBe(0)
 
     // This test's own session is gone; the shared user's saved one is not.

@@ -1,6 +1,7 @@
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import { openPopup } from './helpers'
+import { scaled } from './timeout-scale'
 
 // These cases only read the signed-in session, so they reuse the run's shared
 // Clerk snapshot (ADR-109). The cases that sign out stay in popup-login.spec.ts.
@@ -17,7 +18,7 @@ test.describe('Popup - signed in', () => {
     await openPopup(page, extensionId)
 
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({
-      timeout: 15_000,
+      timeout: scaled(15_000),
     })
     await expect(
       page.getByRole('button', { name: 'Sign in on the website' })
@@ -37,7 +38,7 @@ test.describe('Popup - send feedback', () => {
     await openPopup(page, extensionId)
     await page
       .getByRole('button', { name: 'Send feedback' })
-      .click({ timeout: 15_000 })
+      .click({ timeout: scaled(15_000) })
 
     const text = page.getByRole('textbox', { name: 'Your feedback' })
     const send = page.getByRole('button', { name: 'Send', exact: true })
@@ -51,7 +52,7 @@ test.describe('Popup - send feedback', () => {
     const toast = page.getByRole('status').filter({
       hasText: 'Thanks — feedback sent',
     })
-    await expect(toast).toBeVisible({ timeout: 15_000 })
+    await expect(toast).toBeVisible({ timeout: scaled(15_000) })
     // Back on the main page, which still fits Chrome's 600px popup.
     await expect(text).toHaveCount(0)
     await expect(
@@ -61,6 +62,6 @@ test.describe('Popup - send feedback', () => {
       () => document.getElementById('root')!.getBoundingClientRect().height
     )
     expect(height).toBeLessThanOrEqual(600)
-    await expect(toast).toBeHidden({ timeout: 5_000 })
+    await expect(toast).toBeHidden({ timeout: scaled(5_000) })
   })
 })

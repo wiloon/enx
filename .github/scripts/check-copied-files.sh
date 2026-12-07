@@ -10,6 +10,7 @@ cd "$(dirname "$0")/../.."
 PAIRS=(
   "enx-chrome/src/lib/pronunciation.ts enx-ui/src/lib/pronunciation.ts"
   "enx-chrome/src/lib/phonetic.ts enx-ui/src/lib/phonetic.ts"
+  "enx-chrome/e2e/timeout-scale.ts enx-ui/e2e/timeout-scale.ts"
 )
 
 # Drops the header: every line up to the one that says "change both

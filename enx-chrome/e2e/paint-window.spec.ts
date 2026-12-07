@@ -4,6 +4,7 @@
 // a script, and the review list is stubbed, so every count below is computed
 // from the page itself.
 
+import { scaled } from './timeout-scale'
 import type { BrowserContext, Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
@@ -104,7 +105,7 @@ async function expectAreaPainted(page: Page, belowScroller = false) {
     expect(state.expected).toBeGreaterThan(0)
     expect(state.painted).toBe(state.expected)
     expect(state.wrong).toBe(0)
-  }).toPass({ timeout: 5000 })
+  }).toPass({ timeout: scaled(5000) })
 }
 
 /**
@@ -280,7 +281,7 @@ test.describe('Paint window', () => {
       page,
       extensionId,
     }) => {
-      test.setTimeout(120_000)
+      test.setTimeout(scaled(120_000))
       await openShape(context, page, extensionId, shape)
 
       const result = await page.evaluate(async prefix => {

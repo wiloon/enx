@@ -45,8 +45,17 @@ export async function setHighlightPref(
   await expect(toggle).toBeVisible()
   if (enabled) await toggle.check()
   else await toggle.uncheck()
-  // give chrome.storage.onChanged a beat to propagate to the content script
-  await optionsPage.waitForTimeout(200)
+  // The write is async: closing the page before it lands would drop it.
+  // Keep in sync with WORD_HIGHLIGHT_KEY (src/config/preferences.ts). Callers
+  // wait for the content script's repaint themselves.
+  await expect
+    .poll(() =>
+      optionsPage.evaluate(async key => {
+        const stored = await chrome.storage.local.get(key)
+        return stored[key] ?? true
+      }, 'enx-word-highlight-enabled')
+    )
+    .toBe(enabled)
   await optionsPage.close()
 }
 
@@ -149,8 +158,53 @@ export async function enableLearningMode(page: Page, extensionId: string) {
     )
   }
 
-  // Wait for processing
-  await page.waitForTimeout(2000)
+  // enxRun answers once processing finished; the paint window then paints
+  // from IntersectionObserver callbacks, which follow the next frames.
+  await afterNextFrames(page)
+}
+
+/**
+ * Resolve after two rendered frames and one more task: by then the page's
+ * IntersectionObserver callbacks, rAF work and `setTimeout(0)` deferrals
+ * (e.g. the overlay's click-outside listener) queued before this call have
+ * run. A wait on the page's own event loop, not on the clock, so it holds on a
+ * loaded host.
+ */
+export async function afterNextFrames(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>(resolve =>
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => setTimeout(resolve, 0))
+        )
+      )
+  )
+}
+
+/**
+ * The text of the sentence the content script marks after "translate this
+ * sentence" (ADR-025; WordProcessor.ACTIVE_SENTENCE_HIGHLIGHT_NAME), waiting
+ * until it is set. A word click clears the previous mark, so call this after
+ * the send that should set it. Lets a test tell a new sentence from one it
+ * already sent, and wait for that sentence's result instead of the clock.
+ */
+export async function activeSentenceText(page: Page): Promise<string> {
+  let text = ''
+  await expect
+    .poll(async () => {
+      text = await page.evaluate(() => {
+        const registry = (
+          CSS as unknown as { highlights: Map<string, Iterable<Range>> }
+        ).highlights
+        const highlight = registry.get('enx-active-sentence')
+        if (!highlight) return ''
+        for (const range of highlight) return range.toString()
+        return ''
+      })
+      return text
+    })
+    .not.toBe('')
+  return text.replace(/\s+/g, ' ').trim()
 }
 
 export interface HighlightedWord {
@@ -338,13 +392,13 @@ export async function clickWord(
 export async function clickWordAndWaitForPopup(page: Page, wordIndex = 0) {
   // Close any existing popup first by pressing Escape
   await page.keyboard.press('Escape')
-  await page.waitForTimeout(200) // Wait for popup to close
+  await expect(page.locator('#enx-anchored-overlay')).toHaveCount(0)
 
   await clickHighlightedWord(page, wordIndex)
 
   // Wait for translation popup (correct ID is enx-anchored-overlay). Not
   // waitForSelector: its unused ElementHandle would pin the overlay in memory.
-  await page.locator('#enx-anchored-overlay').waitFor({ timeout: 3000 })
+  await page.locator('#enx-anchored-overlay').waitFor()
 }
 
 /**

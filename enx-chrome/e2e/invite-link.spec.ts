@@ -1,4 +1,6 @@
+import { scaled } from './timeout-scale'
 import { clerk } from '@clerk/testing/playwright'
+import { signOutSettled } from './clerk-signin'
 import type { Page, Response } from '@playwright/test'
 import { test, expect, type FreshUser } from './new-user'
 import { loginAvailable, LOGIN_SKIP_REASON, UI_ORIGIN } from './auth'
@@ -9,7 +11,7 @@ const { trialAmount, inviteeBonus, inviteeTtlDays } = readCreditsConfig()
 const credits = (amount: number) => amount.toLocaleString('en-US')
 
 // `next dev` compiles a route on its first visit, well past expect's 5 s.
-const PAGE_LOAD = { timeout: 30_000 }
+const PAGE_LOAD = { timeout: scaled(30_000) }
 
 const isClaim = (response: Response) =>
   response.request().method() === 'POST' &&
@@ -26,9 +28,7 @@ async function signInAs(page: Page, user: FreshUser) {
 async function expectTrialBalance(page: Page, amount: number) {
   await page.goto(`${UI_ORIGIN}/billing`)
   await expect(
-    page.getByText(
-      new RegExp(`^${credits(amount)} trial credits · expires `)
-    )
+    page.getByText(new RegExp(`^${credits(amount)} trial credits · expires `))
   ).toBeVisible(PAGE_LOAD)
 }
 
@@ -47,7 +47,7 @@ async function expectInviteeBonus(claim: Response) {
 
 test.describe('Invite link', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
-  test.setTimeout(240_000)
+  test.setTimeout(scaled(240_000))
 
   test('invitees who claim one code get the bonus; the inviter is not paid before a payment', async ({
     page,
@@ -67,7 +67,7 @@ test.describe('Invite link', () => {
 
     // A signed-out invitee sees the offer, then signs up; ReferralClaimer
     // claims the stored code with no action on the page.
-    await clerk.signOut({ page })
+    await signOutSettled(page)
     await page.goto(link)
     await expect(
       page.getByText(
@@ -90,7 +90,7 @@ test.describe('Invite link', () => {
     // ADR-051 Decision 2: someone who signed up first claims the same code
     // by opening the link within the claim window; one code has no invitee
     // limit.
-    await clerk.signOut({ page })
+    await signOutSettled(page)
     await signInAs(page, secondInvitee)
     await expectTrialBalance(page, trialAmount)
     const secondClaim = page.waitForResponse(isClaim)
@@ -100,7 +100,7 @@ test.describe('Invite link', () => {
 
     // The referrer is paid only after an invitee's first payment, but both
     // claims reached them.
-    await clerk.signOut({ page })
+    await signOutSettled(page)
     await signInAs(page, inviter)
     await expectTrialBalance(page, trialAmount)
     await page.goto(`${UI_ORIGIN}/invite`)

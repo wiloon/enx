@@ -62,7 +62,8 @@ test.describe('Content Script - Word Highlighting', () => {
       waitUntil: 'domcontentloaded',
     })
 
-    // Don't enable learning mode
+    // Don't enable learning mode.
+    // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts nothing gets painted; no event marks "won't".
     await page.waitForTimeout(2000)
 
     // Should not have highlighted words

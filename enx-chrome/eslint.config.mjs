@@ -111,6 +111,16 @@ export default [
       // Playwright fixtures receive a `use` callback; the React Hooks plugin
       // reads every `use(...)` call as React's `use` hook and flags it.
       'react-hooks/rules-of-hooks': 'off',
+      // #1578: wait for the condition, not the clock (docs/agents/testing.md).
+      // Keep in sync with enx-ui/eslint.config.mjs.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.property.name='waitForTimeout']",
+          message:
+            'Wait for the condition the test needs (web-first expect, expect.poll, waitForURL, afterNextFrames). A wait that cannot be replaced takes `// eslint-disable-next-line no-restricted-syntax -- Fixed wait: <why>`.',
+        },
+      ],
     },
   },
   // Not source: build output, dependencies and local run artifacts. Flat config

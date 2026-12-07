@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import { type Page } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
 import type { AdminFunnelCohort, MeData } from '@/types'
@@ -68,7 +69,7 @@ test.describe('admin-funnel (signed in)', { tag: '@signed-in' }, () => {
         // network on every load, is ready; that alone can pass the 5s default.
         await expect(
           page.getByRole('rowheader', { name: '2026-11-23' })
-        ).toBeVisible({ timeout: 15_000 })
+        ).toBeVisible({ timeout: scaled(15_000) })
         await page.evaluate(
           (dark) => document.documentElement.classList.toggle('dark', dark),
           theme === 'dark'

@@ -11,6 +11,8 @@ on:
     paths:
       - 'enx-chrome/src/lib/**'
       - 'enx-ui/src/lib/**'
+      - 'enx-chrome/e2e/timeout-scale.ts'
+      - 'enx-ui/e2e/timeout-scale.ts'
       - '.github/scripts/check-copied-files.sh'
       - '.github/workflows/copied-files.yml'
   push:
@@ -18,6 +20,8 @@ on:
     paths:
       - 'enx-chrome/src/lib/**'
       - 'enx-ui/src/lib/**'
+      - 'enx-chrome/e2e/timeout-scale.ts'
+      - 'enx-ui/e2e/timeout-scale.ts'
       - '.github/scripts/check-copied-files.sh'
       - '.github/workflows/copied-files.yml'
 

@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import type { Locator, Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import {
@@ -47,7 +48,7 @@ async function trialCredits(trial: Locator): Promise<number> {
 
 test.describe('AI word fallback and running out of credits', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
-  test.setTimeout(90_000)
+  test.setTimeout(scaled(90_000))
   test.beforeEach(() => {
     if (!process.env.ECDICT_DB_PATH) {
       throw new Error(

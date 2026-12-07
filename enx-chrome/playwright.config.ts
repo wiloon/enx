@@ -20,6 +20,7 @@ import {
   sharedSessionRequested,
   sharedSessionSpecs,
 } from './e2e/session-state'
+import { scaled } from './e2e/timeout-scale'
 
 // ADR-109: before workers fork, so every process agrees on the snapshot path.
 initAuthRunId()
@@ -58,10 +59,7 @@ process.env.E2E_DB_PATH ??= join(
 
 // Same default as enx-api/Taskfile.yml. An explicit value wins; an empty one
 // runs without ECDICT.
-const defaultEcdictPath = join(
-  homedir(),
-  '.local/share/enx/ecdict/stardict.db'
-)
+const defaultEcdictPath = join(homedir(), '.local/share/enx/ecdict/stardict.db')
 if (process.env.ECDICT_DB_PATH === undefined && existsSync(defaultEcdictPath)) {
   process.env.ECDICT_DB_PATH = defaultEcdictPath
 }
@@ -69,7 +67,9 @@ if (process.env.ECDICT_DB_PATH === undefined && existsSync(defaultEcdictPath)) {
 // Keep server logs outside Playwright's per-run artifact cleanup.
 const serverCommand = (name: string, command: string) => {
   if (process.env.E2E_SERVER_LOGS === '1') return command
-  const log = fileURLToPath(new URL(`./test-results/servers/${name}.log`, import.meta.url))
+  const log = fileURLToPath(
+    new URL(`./test-results/servers/${name}.log`, import.meta.url)
+  )
   const quotedLog = `'${log.replaceAll("'", "'\\''")}'`
   return `mkdir -p "$(dirname ${quotedLog})" && ( ${command} ) >${quotedLog} 2>&1 || { status=$?; tail -n 50 ${quotedLog} >&2; exit $status; }`
 }
@@ -85,6 +85,10 @@ const serverCommand = (name: string, command: string) => {
  */
 export default defineConfig<ExtensionOptions>({
   testDir: './e2e',
+
+  // Load-aware (#1578): one scale, E2E_TIMEOUT_SCALE, for every timeout.
+  timeout: scaled(30_000),
+  expect: { timeout: scaled(5_000) },
 
   // Homelab specs run against a live deployment via playwright.homelab.config.ts
   testIgnore: /homelab-.*\.spec\.ts/,
@@ -126,10 +130,7 @@ export default defineConfig<ExtensionOptions>({
     {
       name: 'chromium',
       // A project's testIgnore replaces the top-level one.
-      testIgnore: [
-        /homelab-.*\.spec\.ts/,
-        ...sharedSessionMatch,
-      ],
+      testIgnore: [/homelab-.*\.spec\.ts/, ...sharedSessionMatch],
       grepInvert: sharedSession ? new RegExp(ISOLATED_TAG) : undefined,
       use: {
         ...devices['Desktop Chrome'],
@@ -176,16 +177,19 @@ export default defineConfig<ExtensionOptions>({
   // Run your local dev server before starting the tests
   webServer: [
     {
-      command: serverCommand('ai', 'HOST=127.0.0.1 node ../enx-fake-ai/server.mjs'),
+      command: serverCommand(
+        'ai',
+        'HOST=127.0.0.1 node ../enx-fake-ai/server.mjs'
+      ),
       url: 'http://127.0.0.1:12113/health',
       reuseExistingServer: false,
-      timeout: 10000,
+      timeout: scaled(10000),
     },
     {
       command: serverCommand('stripe', 'node e2e/fake-stripe/server.mjs'),
       url: 'http://127.0.0.1:12112/health',
       reuseExistingServer: false,
-      timeout: 10000,
+      timeout: scaled(10000),
     },
     {
       // Backend API server (enx-api); ECDICT_DB_PATH points at a local ECDICT
@@ -200,10 +204,13 @@ export default defineConfig<ExtensionOptions>({
       // production's is (ADR-079 Decision 8): a prefetch spends one per
       // highlighted word, and the shared test user would hit 200 in a few
       // page loads.
-      command: serverCommand('enx-api', `cd ../enx-api && ENX_PORT=${new URL(API_ORIGIN).port} ENX_DEV_MODE=true APP_FRONTEND_BASE_URL=${UI_ORIGIN} STRIPE_QUOTA_DICTIONARY_LOOKUP_DAILY_FREE=20000 SENTENCE_TRANSLATE_PROVIDER=deepseek SENTENCE_TRANSLATE_DEEPSEEK_BASE_URL=http://127.0.0.1:12113 DEEPSEEK_API_KEY=fake ACCOUNT_EMAIL_HMAC_KEY=local-e2e-email-hmac-key STRIPE_API_BASE_URL=http://127.0.0.1:12112 STRIPE_SECRET_KEY=sk_test_local_e2e STRIPE_WEBHOOK_SECRET=whsec_local_e2e STRIPE_PORTAL_CONFIGURATION_ID= STRIPE_PORTAL_RESTRICTED_CONFIGURATION_ID= DB_PATH=${process.env.E2E_DB_PATH} ECDICT_DB_PATH=\${ECDICT_DB_PATH:-} go run . -c config.toml`),
+      command: serverCommand(
+        'enx-api',
+        `cd ../enx-api && ENX_PORT=${new URL(API_ORIGIN).port} ENX_DEV_MODE=true APP_FRONTEND_BASE_URL=${UI_ORIGIN} STRIPE_QUOTA_DICTIONARY_LOOKUP_DAILY_FREE=20000 SENTENCE_TRANSLATE_PROVIDER=deepseek SENTENCE_TRANSLATE_DEEPSEEK_BASE_URL=http://127.0.0.1:12113 DEEPSEEK_API_KEY=fake ACCOUNT_EMAIL_HMAC_KEY=local-e2e-email-hmac-key STRIPE_API_BASE_URL=http://127.0.0.1:12112 STRIPE_SECRET_KEY=sk_test_local_e2e STRIPE_WEBHOOK_SECRET=whsec_local_e2e STRIPE_PORTAL_CONFIGURATION_ID= STRIPE_PORTAL_RESTRICTED_CONFIGURATION_ID= DB_PATH=${process.env.E2E_DB_PATH} ECDICT_DB_PATH=\${ECDICT_DB_PATH:-} go run . -c config.toml`
+      ),
       url: `${API_ORIGIN}/api/version`,
       reuseExistingServer: false,
-      timeout: 60000, // `go run` compiles first
+      timeout: scaled(60000), // `go run` compiles first
       stdout: 'pipe',
       stderr: 'pipe',
     },
@@ -218,20 +225,26 @@ export default defineConfig<ExtensionOptions>({
             // hung the run forever after the last test.
             // ENX_EXTENSION_ID is the one manifest.json's `key` fixes, so the
             // reader's web-to-extension channel (ADR-019) reaches dist-e2e.
-            command: serverCommand('enx-ui', `cd ../enx-ui && API_BASE_URL=${API_ORIGIN} ENX_EXTENSION_ID=${EXTENSION_ID} exec ./node_modules/.bin/next dev --turbopack`),
+            command: serverCommand(
+              'enx-ui',
+              `cd ../enx-ui && API_BASE_URL=${API_ORIGIN} ENX_EXTENSION_ID=${EXTENSION_ID} exec ./node_modules/.bin/next dev --turbopack`
+            ),
             url: UI_ORIGIN,
             reuseExistingServer: !process.env.CI,
-            timeout: 120000,
+            timeout: scaled(120000),
           },
         ]
       : []),
     {
       // Frontend test fixtures server
-      command: serverCommand('fixtures', `npx http-server e2e/test-fixtures -p ${new URL(FIXTURE_ORIGIN).port} --silent`),
+      command: serverCommand(
+        'fixtures',
+        `npx http-server e2e/test-fixtures -p ${new URL(FIXTURE_ORIGIN).port} --silent`
+      ),
       url: FIXTURE_ORIGIN,
       // Not reused: a busy port must fail loudly, not serve someone else's pages
       reuseExistingServer: false,
-      timeout: 10000,
+      timeout: scaled(10000),
     },
   ],
 })
