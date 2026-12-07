@@ -166,13 +166,13 @@ grep -q '^timeout --kill-after=1 1 aws ' "$tmp/calls" || fail "2s left not term 
 clean
 
 # timeout exits 124 when SIGTERM ended the lookup in time.
-name="wait-ecr: a lookup ended by SIGTERM (exit 124) fails with a timeout error; no oss, no ssh"; fresh
+name="workflow: a lookup ended by SIGTERM (exit 124) fails with a timeout error; no oss, no ssh"; fresh
 aws_stub 'echo sha256:d1'
 behave timeout 'exit 124'
 behave ossutil 'exit 0'
 behave ssh 'echo deployed'
-if CN_ECR_WAIT_SECONDS=600 bash "$scripts/wait-ecr.sh" v0.2.0 >"$tmp/out" 2>"$tmp/err"; then fail "succeeded"
-elif ! grep -q 'ECR lookup timed out' "$tmp/err"; then fail "no timeout error: $(cat "$tmp/err")"; fi
+ATTEMPT_ENV="CN_ECR_WAIT_SECONDS=600" attempt v0.2.0 && fail "attempt succeeded despite exit 124"
+grep -q 'ECR lookup timed out' "$tmp/attempt" || fail "no timeout error: $(cat "$tmp/attempt")"
 [ "$(count '^ossutil')" = 0 ] || fail "upload ran after an ECR timeout"
 [ "$(count '^ssh')" = 0 ] || fail "ssh ran after an ECR timeout"
 clean
