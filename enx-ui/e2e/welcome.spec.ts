@@ -660,9 +660,16 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
         },
       })
     )
-    // A disabled extension does not answer; the test flips it on later.
+    // A disabled extension does not answer; the test flips it on later. The
+    // flag lives in sessionStorage so it survives a full reload, which re-runs
+    // this script on a fresh window.
     await page.addInitScript(() => {
       const w = window as unknown as { enxEnabled?: boolean }
+      Object.defineProperty(w, 'enxEnabled', {
+        configurable: true,
+        get: () => sessionStorage.getItem('enxEnabled') === 'true',
+        set: (on: boolean) => sessionStorage.setItem('enxEnabled', String(on)),
+      })
       Object.defineProperty(window, 'chrome', {
         configurable: true,
         value: {
