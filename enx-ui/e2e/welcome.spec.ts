@@ -222,6 +222,32 @@ test.describe('/welcome (signed out)', () => {
   })
 })
 
+// A returning user: onboarding done and 12 words looked up, so /welcome lands
+// on the finished view.
+async function stubReturningUser(page: import('@playwright/test').Page) {
+  await page.route('**/api/me/preferences', (route) =>
+    route.fulfill({
+      json: {
+        onboardingCompleted: {
+          value: true,
+          effective: true,
+          editable: false,
+        },
+      },
+    })
+  )
+  await page.route('**/api/stats/overview**', (route) =>
+    route.fulfill({
+      json: {
+        vocab: { total: 12, mastered: 0 },
+        today: { wordsRead: 0, wordLookups: 0 },
+        week: { wordsRead: 0 },
+        sparkline: [],
+      },
+    })
+  )
+}
+
 // The extension answers: installed, and pinned or not.
 async function stubUnpinnedExtension(
   page: import('@playwright/test').Page,
@@ -537,41 +563,8 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
     signedIn,
   }) => {
     void signedIn
-    await page.route('**/api/me/preferences', (route) =>
-      route.fulfill({
-        json: {
-          onboardingCompleted: {
-            value: true,
-            effective: true,
-            editable: false,
-          },
-        },
-      })
-    )
-    await page.route('**/api/stats/overview**', (route) =>
-      route.fulfill({
-        json: {
-          vocab: { total: 12, mastered: 0 },
-          today: { wordsRead: 0, wordLookups: 0 },
-          week: { wordsRead: 0 },
-          sparkline: [],
-        },
-      })
-    )
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'chrome', {
-        configurable: true,
-        value: {
-          runtime: {
-            sendMessage: (
-              _id: string,
-              _message: unknown,
-              callback: (response: unknown) => void
-            ) => callback({ ok: true, isOnToolbar: true }),
-          },
-        },
-      })
-    })
+    await stubReturningUser(page)
+    await stubUnpinnedExtension(page, true)
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto('/welcome')
     const heading = page.getByRole('heading', {
@@ -639,27 +632,7 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
     signedIn,
   }) => {
     void signedIn
-    await page.route('**/api/me/preferences', (route) =>
-      route.fulfill({
-        json: {
-          onboardingCompleted: {
-            value: true,
-            effective: true,
-            editable: false,
-          },
-        },
-      })
-    )
-    await page.route('**/api/stats/overview**', (route) =>
-      route.fulfill({
-        json: {
-          vocab: { total: 12, mastered: 0 },
-          today: { wordsRead: 0, wordLookups: 0 },
-          week: { wordsRead: 0 },
-          sparkline: [],
-        },
-      })
-    )
+    await stubReturningUser(page)
     // A disabled extension does not answer; the test flips it on later. The
     // flag lives in sessionStorage so it survives a full reload, which re-runs
     // this script on a fresh window.
