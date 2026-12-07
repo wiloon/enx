@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: proposed (amended by ADR 114)
 date: 2026-12-02
 related: adr-035（双部署，本 ADR 是它留下的「国内版收款 ADR」）、adr-009（积分模型、充值池）、adr-049（退款扣回）、adr-067（Stripe webhook 流水线）、adr-076（用户反馈，本 ADR 修订其决定 1 的类型列表）、adr-093（付费档）、adr-114（修订本 ADR 决定 7 的退款范围）、#1221、#1222、#1030
 ---
