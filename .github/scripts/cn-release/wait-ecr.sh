@@ -4,13 +4,15 @@
 # registry error fails at once, and so does the deadline.
 #   usage: wait-ecr.sh <tag>
 #   env:   CN_ECR_REPOSITORY (default $CN_COMPONENT, else enx-ui), CN_ECR_WAIT_SECONDS (default 420),
-#          CN_ECR_POLL_SECONDS (default 15)
+#          CN_ECR_POLL_SECONDS (default 15), CN_ECR_KILL_GRACE_SECONDS (default 5,
+#          inside the remaining budget)
 set -uo pipefail
 
 tag="${1:?usage: wait-ecr.sh <tag>}"
 repo="${CN_ECR_REPOSITORY:-${CN_COMPONENT:-enx-ui}}"
 wait_seconds="${CN_ECR_WAIT_SECONDS:-420}"
 poll="${CN_ECR_POLL_SECONDS:-15}"
+grace="${CN_ECR_KILL_GRACE_SECONDS:-5}"
 
 # The deadline is wall-clock time from here, so slow AWS calls count too: each
 # lookup is bounded by the time left, and a digest that arrives after the
@@ -27,10 +29,20 @@ give_up() {
 while :; do
   remaining=$((deadline - $(date +%s)))
   [ "$remaining" -gt 0 ] || give_up
-  out=$(timeout "$remaining" aws ecr describe-images --repository-name "$repo" \
+  # SIGTERM at remaining-grace, SIGKILL at remaining: termination, grace
+  # included, ends inside the budget.
+  lookup_grace=$grace
+  [ "$lookup_grace" -lt "$remaining" ] || lookup_grace=$((remaining / 2))
+  term=$((remaining - lookup_grace))
+  [ "$term" -ge 1 ] || give_up
+  out=$(timeout --kill-after="$lookup_grace" "$term" aws ecr describe-images --repository-name "$repo" \
     --image-ids "imageTag=$tag" --query 'imageDetails[0].imageDigest' \
     --output text 2>"$err_file")
   status=$?
+  if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+    printf 'error: ECR lookup timed out for %s:%s (budget %ss)\n' "$repo" "$tag" "$wait_seconds" >&2
+    exit 1
+  fi
   [ "$(date +%s)" -le "$deadline" ] || give_up
   if [ "$status" -eq 0 ]; then
     case "$out" in

@@ -145,8 +145,8 @@ name="wait-ecr: each lookup is bounded by the time left"; fresh
 fake_clock
 aws_stub 'echo "An error occurred (ImageNotFoundException)" >&2; exit 254'
 CN_ECR_WAIT_SECONDS=20 CN_ECR_POLL_SECONDS=5 bash "$scripts/wait-ecr.sh" v0.2.0 >/dev/null 2>&1
-grep -q '^timeout 20 aws ' "$tmp/calls" || fail "first lookup not bounded by the 20s left: $(calls)"
-grep -q '^timeout 15 aws ' "$tmp/calls" || fail "second lookup not bounded by the 15s left: $(calls)"
+grep -q '^timeout --kill-after=5 15 aws ' "$tmp/calls" || fail "first lookup (20s left) not term 15 + 5s grace: $(calls)"
+grep -q '^timeout --kill-after=5 10 aws ' "$tmp/calls" || fail "second lookup (15s left) not term 10 + 5s grace: $(calls)"
 clean
 
 # ---- build-archive ---------------------------------------------------------
@@ -189,15 +189,6 @@ clean
 name="upload failure is a failure"; setup_release
 behave ossutil 'exit 3'
 bash "$scripts/upload-oss.sh" v0.2.0 >/dev/null 2>&1 && fail "succeeded"
-clean
-
-name="upload: an ossutil that ignores SIGTERM is killed within the budget, so ssh never runs"; setup_release
-rm -f "$tmp/behave-timeout" "$tmp/bin/timeout"
-ln -s "$(command -v -p timeout)" "$tmp/bin/timeout"
-behave ossutil 'trap "" TERM; exec /usr/bin/sleep 30'
-SECONDS=0
-CN_UPLOAD_TIMEOUT_SECONDS=4 CN_UPLOAD_KILL_GRACE_SECONDS=2 bash "$scripts/upload-oss.sh" v0.2.0 >/dev/null 2>&1 && fail "stalled upload succeeded"
-[ "$SECONDS" -le 6 ] || fail "upload outlived its 4s budget: ${SECONDS}s"
 clean
 
 name="deploy: pinned host key, finite SSH options, tag and sha256"; setup_release
@@ -260,7 +251,7 @@ clean
 # YAML comment lines are dropped first so a commented-out line cannot satisfy
 # (or hide) an assertion.
 nocomment() { grep -vE '^[[:space:]]*#' "$1"; }
-has() { nocomment "$1" | grep -qE -- "$2" || fail "$(basename "$1") lacks: $2"; }
+has() { grep -qE -- "$2" < <(nocomment "$1") || fail "$(basename "$1") lacks: $2"; }
 wf() { has "$workflow" "$1"; }
 wfp() { has "$prod" "$1"; }
 
@@ -382,8 +373,10 @@ attempt() {
     unset CN_ARCHIVE_DIR
     export RUNNER_TEMP="$tmp/work" GITHUB_ENV="$tmp/genv" GITHUB_OUTPUT="$tmp/gout" GITHUB_PATH="$tmp/gpath"
     job_env
+    # ATTEMPT_ENV ("NAME=value ...") overrides the job env, e.g. shorter deadlines.
+    for l in ${ATTEMPT_ENV:-}; do export "$l"; done
     while IFS= read -r s; do
-      case "$s" in Install\ *) continue ;; esac
+      case "$s" in 'Install skopeo and zstd'|'Install ossutil') continue ;; esac
       envs=$(step_env "$s" "$tag") || exit 1
       (
         while IFS= read -r l; do if [ -n "$l" ]; then export "$l"; fi; done <<<"$envs"
@@ -422,6 +415,42 @@ grep -q "deploy $tag $actual\$" "$tmp/calls" || fail "ssh did not get the retry 
 [ "$(count '^aws ')" -ge 1 ] || fail "no aws calls recorded"
 if grep '^aws ' "$tmp/calls" | grep -qvE '^aws ecr (describe-images|get-login-password)'; then fail "overseas call other than ECR lookup/login"; fi
 if grep -qE '^(docker|podman|buildah) ' "$tmp/calls"; then fail "an image build ran: $(grep -E '^(docker|podman|buildah) ' "$tmp/calls")"; fi
+clean
+
+# ---- stalled commands, run from the workflow's own steps -------------------
+# real_timeout swaps the timeout stub for the real one, so a command that
+# ignores SIGTERM is really killed.
+real_timeout() {
+  rm -f "$tmp/behave-timeout" "$tmp/bin/timeout"
+  ln -s "$(command -v -p timeout)" "$tmp/bin/timeout"
+}
+
+# The budget is 5s with a 3s grace: SIGTERM at 2s, SIGKILL at 5s. Grace added
+# after the budget would end at 8s, past the 6s allowed here (1s slack for the
+# whole-second SECONDS counter).
+name="workflow: an ECR lookup that ignores SIGTERM times out inside its budget; no upload, no ssh"; fresh
+real_timeout
+aws_stub 'case "$2" in describe-images) trap "" TERM; exec /usr/bin/sleep 30 ;; *) exit 9 ;; esac'
+behave ssh 'echo deployed'
+SECONDS=0
+ATTEMPT_ENV="CN_ECR_WAIT_SECONDS=5 CN_ECR_KILL_GRACE_SECONDS=3" attempt v0.2.0 && fail "attempt succeeded despite a stalled ECR lookup"
+[ "$SECONDS" -le 6 ] || fail "ECR lookup outlived its 5s budget: ${SECONDS}s"
+grep -q 'ECR lookup timed out' "$tmp/attempt" || fail "no explicit timeout error: $(cat "$tmp/attempt")"
+[ "$(count '^ossutil')" = 0 ] || fail "upload ran after an ECR timeout"
+[ "$(count '^ssh')" = 0 ] || fail "ssh ran after an ECR timeout"
+clean
+
+name="workflow: an ossutil that ignores SIGTERM is killed inside its budget; ssh never runs"; fresh
+real_timeout
+aws_stub 'case "$2" in describe-images) echo sha256:d1 ;; get-login-password) echo token ;; *) exit 9 ;; esac'
+skopeo_writes '"image-bytes"'
+behave ossutil 'trap "" TERM; exec /usr/bin/sleep 30'
+behave ssh 'echo deployed'
+SECONDS=0
+ATTEMPT_ENV="CN_UPLOAD_TIMEOUT_SECONDS=5 CN_UPLOAD_KILL_GRACE_SECONDS=3" attempt v0.2.0 && fail "attempt succeeded despite a stalled upload"
+[ "$SECONDS" -le 6 ] || fail "upload outlived its 5s budget: ${SECONDS}s"
+[ "$(count '^ossutil')" = 1 ] || fail "upload step did not run: $(cat "$tmp/attempt")"
+[ "$(count '^ssh')" = 0 ] || fail "ssh ran after a stalled upload"
 clean
 
 if [ "$failures" -gt 0 ]; then printf '%d failure(s)\n' "$failures" >&2; exit 1; fi
