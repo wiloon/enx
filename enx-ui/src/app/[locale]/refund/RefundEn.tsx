@@ -155,7 +155,8 @@ export default function RefundPolicyPage() {
         {cn ? (
           <>
             <p>
-              Submit a refund request in the feedback system (type{' '}
+              When top-ups and the feedback system are available to your
+              account, submit a refund request there (type{' '}
               <code>refund_request</code>) with the order number and the reason.
               An administrator handles the request.
             </p>
@@ -190,7 +191,9 @@ export default function RefundPolicyPage() {
             If you disagree with how we handled a request, write to us first.
             You can also use the complaint process of the payment platform you
             paid with: Alipay’s complaint process for an Alipay payment, and
-            WeChat Pay’s complaint process for a WeChat Pay payment.
+            WeChat Pay’s complaint process for a WeChat Pay payment. In both
+            cases the platform forwards your complaint to us, as the merchant,
+            to handle.
           </p>
         ) : (
           <p>

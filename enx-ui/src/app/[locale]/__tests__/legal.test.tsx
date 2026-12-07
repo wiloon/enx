@@ -1011,7 +1011,9 @@ describe('China edition legal pages', () => {
             (row) => row.querySelector('a')?.textContent
           )
         ).toEqual(CN_LEGAL.subprocessors.map((p) => p.name))
-        expect(table).toHaveTextContent(/Alibaba Cloud/)
+        expect(table).toHaveTextContent(CN_EDITION_PROFILE.hosting.provider)
+        expect(table).toHaveTextContent(CN_EDITION_PROFILE.hosting.region)
+        expect(CN_LEGAL.ai.model).toBe('DeepSeek-V4.1-Flash')
         expect(table).toHaveTextContent(/Tencent \/ WeChat/)
         expect(table).toHaveTextContent(/Alipay/)
         expect(table).toHaveTextContent(/DeepSeek/)
@@ -1023,6 +1025,9 @@ describe('China edition legal pages', () => {
 
       expect(main).toHaveTextContent(/sent directly to DeepSeek/)
       expect(main).toHaveTextContent(CN_LEGAL.ai.model)
+      expect(main).toHaveTextContent(
+        /Account, AI, top-up and refund features apply only where they are available/
+      )
       expect(main).toHaveTextContent(
         /WeChat sign-in through our self-hosted Logto/
       )
@@ -1045,6 +1050,9 @@ describe('China edition legal pages', () => {
 
       expect(main).toHaveTextContent(/直接发送给 DeepSeek/)
       expect(main).toHaveTextContent(CN_LEGAL.ai.model)
+      expect(main).toHaveTextContent(
+        /账号、AI、充值和退款功能仅在你所用的部署提供它们时适用/
+      )
       expect(main).toHaveTextContent(/通过我们自建的 Logto 进行微信登录/)
       expect(main).toHaveTextContent(/微信 unionid/)
       expect(main).toHaveTextContent(/微信登录不会提供邮箱地址或手机号/)
@@ -1068,6 +1076,9 @@ describe('China edition legal pages', () => {
       expect(section).toHaveTextContent(
         /ask for it under our Refund Policy before you delete the account/
       )
+      expect(
+        within(section).getByRole('link', { name: 'Refund Policy' })
+      ).toHaveAttribute('href', '/en/refund')
       expect(section).toHaveTextContent(/credit ledger/)
       expect(section).toHaveTextContent(/top-up order records/)
       expect(section).toHaveTextContent(
@@ -1085,6 +1096,9 @@ describe('China edition legal pages', () => {
       expect(section).toHaveTextContent(/在设置页输入 DELETE 确认/)
       expect(section).toHaveTextContent(/剩余的积分全部作废/)
       expect(section).toHaveTextContent(/请在注销之前按退款政策申请/)
+      expect(
+        within(section).getByRole('link', { name: '退款政策' })
+      ).toHaveAttribute('href', '/refund')
       expect(section).toHaveTextContent(/积分账本/)
       expect(section).toHaveTextContent(/充值订单记录/)
       expect(section).toHaveTextContent(/微信 unionid 的带密钥哈希（HMAC）/)
@@ -1213,35 +1227,60 @@ describe('China edition legal pages', () => {
       }
     )
 
-    it('summarises the three refund exceptions and the shutdown rule in English', async () => {
-      const { main } = await renderRoute('terms', 'en')
-      const refunds = sectionOf(main, /Refunds/)
+    it.each([
+      [
+        'en',
+        /Refunds/,
+        /Ending the agreement/,
+        [
+          /generally not refundable/,
+          /within 7 × 24 hours of successful payment and your account’s top-up credit pool has had no spending deducted from the moment the payment succeeded until an administrator handles your request/,
+          /duplicate charge, an incorrect charge amount or a service failure[^.]*can be refunded in full, as an administrator determines, whatever the time elapsed or the credits spent/,
+          /stops the service/,
+        ],
+        /request a refund of your unused paid top-up credits/,
+      ],
+      [
+        'zh',
+        /退款/,
+        /协议的终止/,
+        [
+          /一般不予退款/,
+          /成功支付后 7 × 24 小时内申请，且从付款成功起到管理员处理申请为止，你账户的充值积分池没有发生过任何消费扣减的，可全额退款/,
+          /重复扣款、扣款金额错误或服务故障[^。]*经管理员判定可全额退款，不受时间和消耗限制/,
+          /停止服务/,
+        ],
+        /申请退还未使用的已付费充值积分/,
+      ],
+    ] as const)(
+      'summarises the three refund exceptions and the shutdown rule (%s)',
+      async (locale, refundHeading, endingHeading, claims, shutdown) => {
+        const { main } = await renderRoute('terms', locale)
+        const refunds = sectionOf(main, refundHeading)
 
-      expect(refunds).toHaveTextContent(/generally not refundable/)
-      expect(refunds).toHaveTextContent(
-        /within 7 × 24 hours of successful payment/
-      )
-      expect(refunds).toHaveTextContent(
-        /duplicate charge, an incorrect charge amount or a service failure/
-      )
-      expect(refunds).toHaveTextContent(/stops the service/)
-      expect(sectionOf(main, /Ending the agreement/)).toHaveTextContent(
-        /request a refund of your unused paid top-up credits/
-      )
-    })
+        for (const claim of claims) expect(refunds).toHaveTextContent(claim)
+        expect(sectionOf(main, endingHeading)).toHaveTextContent(shutdown)
+      }
+    )
 
-    it('summarises the three refund exceptions and the shutdown rule in Chinese', async () => {
-      const { main } = await renderRoute('terms', 'zh')
-      const refunds = sectionOf(main, /退款/)
+    it.each([
+      [
+        'en',
+        /Availability/,
+        /see the Refund Policy/,
+        /made up in credits|compensat/i,
+      ],
+      ['zh', /可用性/, /见退款政策/, /补发积分|补偿/],
+    ] as const)(
+      'refers service-failure loss to the refund policy without a separate promise (%s)',
+      async (locale, heading, referral, promise) => {
+        const { main } = await renderRoute('terms', locale)
+        const availability = sectionOf(main, heading)
 
-      expect(refunds).toHaveTextContent(/一般不予退款/)
-      expect(refunds).toHaveTextContent(/成功支付后 7 × 24 小时内/)
-      expect(refunds).toHaveTextContent(/重复扣款、扣款金额错误或服务故障/)
-      expect(refunds).toHaveTextContent(/停止服务/)
-      expect(sectionOf(main, /协议的终止/)).toHaveTextContent(
-        /申请退还未使用的已付费充值积分/
-      )
-    })
+        expect(availability).toHaveTextContent(referral)
+        expect(availability).not.toHaveTextContent(promise)
+      }
+    )
 
     it.each([
       ['en', /The service/, /Changes/, /Refund Policy/, /refund/i],
@@ -1274,98 +1313,123 @@ describe('China edition legal pages', () => {
   })
 
   describe('refund policy', () => {
-    it('states the top-up refund rules in English', async () => {
-      const { main } = await renderRoute('refund', 'en')
-      const credits = sectionOf(main, /Credits/)
+    it.each([
+      [
+        'en',
+        /Credits/,
+        [
+          /Top-up credits are generally not refundable/,
+          /within 7 × 24 hours of successful payment and nothing is deducted from your account’s top-up pool from that payment until an administrator handles your request/,
+          /credit grants, later purchases and refund clawbacks are not spending/,
+          /reverse the credits that order granted/,
+          /qualifies for a full refund of the order, as an administrator determines, whatever the time elapsed or the credits spent/,
+          /duplicate charge, an incorrect charge amount or a service failure/,
+          /even if your balance becomes negative/,
+          /compensate you with credits/,
+          /announce it in advance/,
+          /request a refund of your unused paid top-up credits/,
+          /lesser of your top-up pool balance and the total credits issued by your paid top-up orders/,
+          /from your newest order to your oldest/,
+          /capped at each order’s original grant/,
+          /actual price you paid per credit/,
+          /through that order’s original payment channel/,
+          /the only case in which an order is refunded in part/,
+        ],
+      ],
+      [
+        'zh',
+        /积分/,
+        [
+          /充值积分一般不予退款/,
+          /成功支付后 7 × 24 小时内申请，且从该笔支付起直到管理员处理你的申请，你账户的充值积分池没有发生过消耗扣减，该订单可全额退款/,
+          /赠送、后续购买和退款扣回不算消耗/,
+          /冲回该订单发放的积分/,
+          /重复扣款、扣款金额错误或服务故障导致你无法正常使用积分的，经管理员判定可全额退还该订单，不受时间和消耗限制/,
+          /即使余额因此变为负数/,
+          /以积分补偿/,
+          /提前公告/,
+          /申请退还未使用的已付费充值积分/,
+          /充值积分池余额与你的已付费充值订单累计发放积分两者中的较小值/,
+          /从最新订单到最早订单/,
+          /不超过每笔订单的原始发放量/,
+          /实际支付的每积分单价/,
+          /该订单的原支付渠道/,
+          /这是唯一的部分退款情形/,
+        ],
+      ],
+    ] as const)(
+      'states the top-up refund rules (%s)',
+      async (locale, heading, claims) => {
+        const { main } = await renderRoute('refund', locale)
+        const credits = sectionOf(main, heading)
 
-      for (const claim of [
-        /Top-up credits are generally not refundable/,
-        /within 7 × 24 hours of successful payment/,
-        /top-up pool/,
-        /until an administrator handles your request/,
-        /credit grants, later purchases and refund clawbacks are not spending/,
-        /reverse the credits that order granted/,
-        /duplicate charge, an incorrect charge amount or a service failure/,
-        /whatever the time elapsed or the credits spent/,
-        /even if your balance becomes negative/,
-        /compensate you with credits/,
-        /announce it in advance/,
-        /request a refund of your unused paid top-up credits/,
-        /lesser of your top-up pool balance and the total credits issued by your paid top-up orders/,
-        /from your newest order to your oldest/,
-        /capped at each order’s original grant/,
-        /actual price you paid per credit/,
-        /through that order’s original payment channel/,
-        /the only case in which an order is refunded in part/,
-      ]) {
-        expect(credits).toHaveTextContent(claim)
+        for (const claim of claims) expect(credits).toHaveTextContent(claim)
       }
-    })
+    )
 
-    it('states the top-up refund rules in Chinese', async () => {
-      const { main } = await renderRoute('refund', 'zh')
-      const credits = sectionOf(main, /积分/)
+    it.each([
+      [
+        'en',
+        /How to ask/,
+        [
+          /When top-ups and the feedback system are available to your account/,
+          /refund_request/,
+          /order number and the reason/,
+          /An administrator handles the request/,
+          /original payment channel of each affected order/,
+        ],
+        /Disputes/,
+        [
+          /Alipay’s complaint process/,
+          /WeChat Pay’s complaint process/,
+          /the platform forwards your complaint to us, as the merchant, to handle/,
+        ],
+        /Abuse/,
+        /topping up/,
+        /Where your local law gives you more than this page does/,
+      ],
+      [
+        'zh',
+        /怎么申请/,
+        [
+          /充值和反馈系统对你的账号可用时/,
+          /refund_request/,
+          /订单号和理由/,
+          /由管理员处理/,
+          /每笔受影响订单的原支付渠道/,
+        ],
+        /争议/,
+        [
+          /支付宝的投诉流程/,
+          /微信支付的投诉流程/,
+          /平台都会转交给我们（商户）处理/,
+        ],
+        /滥用/,
+        /反复充值/,
+        /你所在地的法律给你的保护高于本页时/,
+      ],
+    ] as const)(
+      'explains how to ask, who handles it, disputes and abuse (%s)',
+      async (
+        locale,
+        askHeading,
+        askClaims,
+        disputeHeading,
+        disputeClaims,
+        abuseHeading,
+        abuseClaim,
+        localLaw
+      ) => {
+        const { main } = await renderRoute('refund', locale)
+        const ask = sectionOf(main, askHeading)
+        const disputes = sectionOf(main, disputeHeading)
 
-      for (const claim of [
-        /充值积分一般不予退款/,
-        /成功支付后 7 × 24 小时内/,
-        /充值积分池/,
-        /直到管理员处理你的申请/,
-        /赠送、后续购买和退款扣回不算消耗/,
-        /冲回该订单发放的积分/,
-        /重复扣款、扣款金额错误或服务故障/,
-        /不受时间和消耗限制/,
-        /即使余额因此变为负数/,
-        /以积分补偿/,
-        /提前公告/,
-        /申请退还未使用的已付费充值积分/,
-        /充值积分池余额与你的已付费充值订单累计发放积分两者中的较小值/,
-        /从最新订单到最早订单/,
-        /不超过每笔订单的原始发放量/,
-        /实际支付的每积分单价/,
-        /该订单的原支付渠道/,
-        /这是唯一的部分退款情形/,
-      ]) {
-        expect(credits).toHaveTextContent(claim)
+        for (const claim of askClaims) expect(ask).toHaveTextContent(claim)
+        for (const claim of disputeClaims)
+          expect(disputes).toHaveTextContent(claim)
+        expect(sectionOf(main, abuseHeading)).toHaveTextContent(abuseClaim)
+        expect(main).toHaveTextContent(localLaw)
       }
-    })
-
-    it('explains how to ask, who handles it, disputes and abuse in English', async () => {
-      const { main } = await renderRoute('refund', 'en')
-      const ask = sectionOf(main, /How to ask/)
-
-      expect(ask).toHaveTextContent(/feedback/)
-      expect(ask).toHaveTextContent(/refund_request/)
-      expect(ask).toHaveTextContent(/order number and the reason/)
-      expect(ask).toHaveTextContent(/An administrator handles the request/)
-      expect(ask).toHaveTextContent(
-        /original payment channel of each affected order/
-      )
-      const disputes = sectionOf(main, /Disputes/)
-      expect(disputes).toHaveTextContent(/Alipay/)
-      expect(disputes).toHaveTextContent(/WeChat Pay/)
-      expect(disputes).toHaveTextContent(/complaint/)
-      expect(sectionOf(main, /Abuse/)).toHaveTextContent(/topping up/)
-      expect(main).toHaveTextContent(
-        /Where your local law gives you more than this page does/
-      )
-    })
-
-    it('explains how to ask, who handles it, disputes and abuse in Chinese', async () => {
-      const { main } = await renderRoute('refund', 'zh')
-      const ask = sectionOf(main, /怎么申请/)
-
-      expect(ask).toHaveTextContent(/反馈/)
-      expect(ask).toHaveTextContent(/refund_request/)
-      expect(ask).toHaveTextContent(/订单号和理由/)
-      expect(ask).toHaveTextContent(/由管理员处理/)
-      expect(ask).toHaveTextContent(/每笔受影响订单的原支付渠道/)
-      const disputes = sectionOf(main, /争议/)
-      expect(disputes).toHaveTextContent(/支付宝/)
-      expect(disputes).toHaveTextContent(/微信支付/)
-      expect(disputes).toHaveTextContent(/投诉/)
-      expect(sectionOf(main, /滥用/)).toHaveTextContent(/反复充值/)
-      expect(main).toHaveTextContent(/你所在地的法律给你的保护高于本页时/)
-    })
+    )
   })
 })

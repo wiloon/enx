@@ -2,9 +2,11 @@ import type { Metadata } from 'next'
 import {
   LegalPage,
   List,
+  RefundPolicyLink,
   Section,
   Term,
   legalHref,
+  sectionNumberer,
 } from '@/components/site/LegalPage'
 import { LEGAL, editionLegal } from '@/lib/legal'
 
@@ -17,8 +19,9 @@ import { LEGAL, editionLegal } from '@/lib/legal'
 //
 // ⚠️ 与 /terms 逐节对应，app/[locale]/__tests__/legal.test.tsx 比对两版小节数量。
 //
-// 中国版（EDITION=cn，#1425）复用共享小节，替换有差异的小节。标题按显示顺序编号，
-// 所以中国版是 1–14，没有「订阅」一节。
+// The China edition (EDITION=cn, #1425) reuses the shared sections and swaps
+// the ones that differ. Headings are numbered in display order, so the cn
+// sequence runs 1-14 without the Subscriptions section.
 
 export function legalMetadata(): Metadata {
   const { siteName } = editionLegal()
@@ -28,22 +31,10 @@ export function legalMetadata(): Metadata {
   }
 }
 
-function RefundPolicyLink() {
-  return (
-    <a
-      href={legalHref('/refund', 'zh')}
-      className="underline underline-offset-4 hover:text-foreground"
-    >
-      退款政策
-    </a>
-  )
-}
-
 export default function TermsZhPage() {
   const L = editionLegal()
   const cn = L.edition === 'cn'
-  let count = 0
-  const numbered = (title: string) => `${++count}. ${title}`
+  const numbered = sectionNumberer()
 
   return (
     <LegalPage
@@ -75,14 +66,14 @@ export default function TermsZhPage() {
             </>
           )}
           客服由运营者回复 —— 也就是说回复有多快就是多快，具体承诺见
-          <RefundPolicyLink />
+          <RefundPolicyLink locale="zh" />
           里写明的响应时限。
         </p>
         <p>
           {cn ? (
             <>
               我们可能新增、修改或下线功能。功能变更时适用的退款，见
-              <RefundPolicyLink />。
+              <RefundPolicyLink locale="zh" />。
             </>
           ) : (
             '我们可能新增、修改或下线功能。如果我们下线了一项你正在付费使用的功能，我们会退还未使用的部分。'
@@ -145,12 +136,12 @@ export default function TermsZhPage() {
           {cn ? (
             <>
               充值能否退款，见
-              <RefundPolicyLink />。
+              <RefundPolicyLink locale="zh" />。
             </>
           ) : (
             <>
               未消费的积分可按
-              <RefundPolicyLink />
+              <RefundPolicyLink locale="zh" />
               退款；已消费的不退，因为对应的成本已经实际发生。
             </>
           )}
@@ -160,10 +151,10 @@ export default function TermsZhPage() {
       <Section heading={numbered('退款')}>
         <p>
           详见
-          <RefundPolicyLink />
+          <RefundPolicyLink locale="zh" />
           ，它是本协议的组成部分。简而言之：
           {cn
-            ? '充值积分一般不予退款。订单在成功支付后 7 × 24 小时内申请，且其间充值积分池没有发生过消耗的，可全额退款。重复扣款、扣款金额错误或服务故障导致你无法正常使用积分的，经管理员判定可全额退款，不受时间和消耗限制。如果运营者停止服务，你可以申请退还未使用的已付费充值积分。'
+            ? '充值积分一般不予退款。订单在成功支付后 7 × 24 小时内申请，且从付款成功起到管理员处理申请为止，你账户的充值积分池没有发生过任何消费扣减的，可全额退款。重复扣款、扣款金额错误或服务故障导致你无法正常使用积分的，经管理员判定可全额退款，不受时间和消耗限制。如果运营者停止服务，你可以申请退还未使用的已付费充值积分。'
             : `首次订阅扣费可在 ${LEGAL.subscriptionRefundDays} 天内全额退款，未消费的积分可随时退款。`}
         </p>
       </Section>
@@ -246,7 +237,7 @@ export default function TermsZhPage() {
             </p>
             <p>
               如果运营者停止服务，我们会提前公告，你可以按
-              <RefundPolicyLink />
+              <RefundPolicyLink locale="zh" />
               申请退还未使用的已付费充值积分。
             </p>
           </>

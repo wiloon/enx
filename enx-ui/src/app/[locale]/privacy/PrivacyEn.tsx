@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import {
   LegalPage,
   List,
+  RefundPolicyLink,
   Section,
   Term,
   legalHref,
@@ -281,7 +282,9 @@ export default function PrivacyPolicyPage() {
       <Section heading="What we store">
         {cn && (
           <p>
-            You sign in with{' '}
+            Account, AI, top-up and refund features apply only where they are
+            available in the deployment you use. Where sign-in is available, you
+            sign in with{' '}
             <Term>WeChat sign-in through our self-hosted Logto</Term>. It gives
             us your WeChat unionid, a stable identifier for your WeChat account.
             WeChat sign-in gives us neither an email address nor a phone number,
@@ -488,14 +491,7 @@ export default function PrivacyPolicyPage() {
             Top-ups are paid with <Term>Alipay and WeChat Pay</Term>. Your
             payment account details never reach our servers — the payment
             platform handles them and gives us back only the order result.
-            Refunds are covered by our{' '}
-            <a
-              href={legalHref('/refund', 'en')}
-              className="underline underline-offset-4 hover:text-foreground"
-            >
-              Refund Policy
-            </a>
-            .
+            Refunds are covered by our <RefundPolicyLink locale="en" />.
           </p>
         ) : (
           <p>
@@ -597,8 +593,9 @@ export default function PrivacyPolicyPage() {
             />
             <p>
               Any credits left in the account are forfeited when it is deleted.
-              If you want a refund, ask for it under our Refund Policy before
-              you delete the account.
+              If you want a refund, ask for it under our{' '}
+              <RefundPolicyLink locale="en" /> before you delete the account;
+              that page explains how to ask.
             </p>
           </>
         ) : (
@@ -643,8 +640,9 @@ export default function PrivacyPolicyPage() {
             />
             <p>
               Any credits left in the account are forfeited when it is deleted.
-              If you want a refund, ask for it under our Refund Policy before
-              you delete the account.
+              If you want a refund, ask for it under our{' '}
+              <RefundPolicyLink locale="en" /> before you delete the account;
+              that page explains how to ask.
             </p>
           </>
         )}

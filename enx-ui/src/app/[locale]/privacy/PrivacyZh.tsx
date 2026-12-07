@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import {
   LegalPage,
   List,
+  RefundPolicyLink,
   Section,
   Term,
   legalHref,
@@ -18,8 +19,8 @@ import { LEGAL, editionLegal } from '@/lib/legal'
 // 中国大陆、管辖写中国法、用户是中文用户，真出争议时法院看的就是用户实际读到
 // 的那一版。所以这里的措辞不是「译得差不多就行」。
 //
-// 中国版（EDITION=cn，#1425）复用共享小节，数值取自 editionLegal()；
-// 只有有差异的小节按 `cn` 分支。
+// The China edition (EDITION=cn, #1425) reuses the shared sections with values
+// from editionLegal(); only the sections that differ branch on `cn`.
 
 export function legalMetadata(): Metadata {
   const { siteName } = editionLegal()
@@ -235,7 +236,7 @@ export default function PrivacyPolicyZhPage() {
       <Section heading="我们保存什么">
         {cn && (
           <p>
-            你通过我们自建的 Logto 进行微信登录。它给我们的是你的微信
+            账号、AI、充值和退款功能仅在你所用的部署提供它们时适用。提供登录时，你通过我们自建的 Logto 进行微信登录。它给我们的是你的微信
             unionid，即你的微信账号的稳定标识。微信登录不会提供邮箱地址或手机号，我们也不会索取。
           </p>
         )}
@@ -416,13 +417,7 @@ export default function PrivacyPolicyZhPage() {
             充值通过<Term>支付宝和微信支付</Term>
             完成。你的支付账户信息从不到达我们的服务器 ——
             由支付平台处理，只回传给我们订单结果。 退款事宜见{' '}
-            <a
-              href={legalHref('/refund', 'zh')}
-              className="underline underline-offset-4 hover:text-foreground"
-            >
-              退款政策
-            </a>
-            。
+            <RefundPolicyLink locale="zh" />。
           </p>
         ) : (
           <p>
@@ -430,13 +425,7 @@ export default function PrivacyPolicyZhPage() {
             Stripe
             处理它，只回传给我们一个客户编号、你的订阅状态，以及用于显示的后四位。
             退款事宜见{' '}
-            <a
-              href={legalHref('/refund', 'zh')}
-              className="underline underline-offset-4 hover:text-foreground"
-            >
-              退款政策
-            </a>
-            。
+            <RefundPolicyLink locale="zh" />。
           </p>
         )}
       </Section>
@@ -513,7 +502,8 @@ export default function PrivacyPolicyZhPage() {
               ]}
             />
             <p>
-              注销时账号里剩余的积分全部作废。如需退款，请在注销之前按退款政策申请。
+              注销时账号里剩余的积分全部作废。如需退款，请在注销之前按
+              <RefundPolicyLink locale="zh" />申请，该页说明了如何申请。
             </p>
           </>
         ) : (
@@ -554,7 +544,8 @@ export default function PrivacyPolicyZhPage() {
               ]}
             />
             <p>
-              注销时账号里剩余的积分全部作废。如需退款，请在注销之前按退款政策申请。
+              注销时账号里剩余的积分全部作废。如需退款，请在注销之前按
+              <RefundPolicyLink locale="zh" />申请，该页说明了如何申请。
             </p>
           </>
         )}

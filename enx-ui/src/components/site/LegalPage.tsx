@@ -141,6 +141,27 @@ export function List({ items }: { items: React.ReactNode[] }) {
   )
 }
 
+/** Link to the refund policy in the given language. */
+export function RefundPolicyLink({ locale }: { locale: Locale }) {
+  return (
+    <a
+      href={legalHref('/refund', locale)}
+      className="underline underline-offset-4 hover:text-foreground"
+    >
+      {locale === 'en' ? 'Refund Policy' : '退款政策'}
+    </a>
+  )
+}
+
+/**
+ * Numbers headings in display order, so editions that drop a section still
+ * run 1..N without gaps. Call once per render.
+ */
+export function sectionNumberer(): (title: string) => string {
+  let count = 0
+  return (title) => `${++count}. ${title}`
+}
+
 /** A term being defined, or a value the reader should be able to spot. */
 export function Term({ children }: { children: React.ReactNode }) {
   return <strong className="font-medium text-foreground">{children}</strong>

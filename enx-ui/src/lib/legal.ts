@@ -208,20 +208,24 @@ export const CN_LEGAL = {
   // The AI provider the China edition calls directly (no aggregator).
   ai: {
     ...AI_PROVIDER,
-    // The model filing number; null until the owner confirms it before the
-    // public AI launch (ADR-035 Decision 5.3). The disclosure line is omitted
-    // while it is null.
+    // The model the direct deployment calls (the default of
+    // enx-api/aitranslate/deepseek). Kept apart from the global label so a
+    // global model change does not silently change this disclosure.
+    model: 'DeepSeek-V4.1-Flash',
+    // The model filing number, for the model above; null until the owner
+    // confirms both against the filing before the public AI launch (ADR-035
+    // Decision 5.3). The disclosure line is omitted while it is null.
     filingNumber: null as string | null,
   },
   subprocessors: [
     {
-      name: 'Alibaba Cloud',
+      name: CN_EDITION_PROFILE.hosting.provider,
       purpose: 'Hosting',
       purposeZh: '服务器托管',
       data: 'All data described in this policy',
       dataZh: '本政策中描述的全部数据',
-      location: 'Hangzhou, mainland China (cn-hangzhou)',
-      locationZh: '中国大陆杭州（cn-hangzhou）',
+      location: `Mainland China (${CN_EDITION_PROFILE.hosting.region})`,
+      locationZh: `中国大陆（${CN_EDITION_PROFILE.hosting.region}）`,
       url: 'https://www.alibabacloud.com/help/en/legal/latest/alibaba-cloud-international-website-privacy-policy',
     },
     {

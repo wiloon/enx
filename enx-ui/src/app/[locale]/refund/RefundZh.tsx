@@ -12,8 +12,9 @@ import { LEGAL, editionLegal } from '@/lib/legal'
 // 退款规则写在收费之前才有约束力 —— 这一页存在的意义就在于规则先于投诉存在。
 // 与 /refund 逐节对应。
 //
-// 中国版（EDITION=cn）：中文版是权威文本；充值退款规则见 CnCredits
-// （ADR-104 决定 7，经 ADR-114 修订），与 RefundEn 的 CnCredits 一一对应。
+// China edition (EDITION=cn): the Chinese text governs. The top-up refund
+// rules are in CnCredits (ADR-104 Decision 7, amended by ADR-114) and match
+// CnCredits in RefundEn one for one.
 
 export function legalMetadata(): Metadata {
   const { siteName } = editionLegal()
@@ -124,7 +125,7 @@ export default function RefundPolicyZhPage() {
         {cn ? (
           <>
             <p>
-              在反馈系统里提交退款申请（类型 <code>refund_request</code>
+              充值和反馈系统对你的账号可用时，在反馈系统里提交退款申请（类型 <code>refund_request</code>
               ），附上订单号和理由，由管理员处理。
             </p>
             <p>
@@ -151,7 +152,7 @@ export default function RefundPolicyZhPage() {
       <Section heading={cn ? '争议处理' : '拒付（Chargeback）'}>
         {cn ? (
           <p>
-            如果你不同意我们对申请的处理，请先写信给我们。你也可以通过所用支付平台的投诉流程：支付宝付款走支付宝的投诉流程，微信支付付款走微信支付的投诉流程。
+            如果你不同意我们对申请的处理，请先写信给我们。你也可以通过所用支付平台的投诉流程：支付宝付款走支付宝的投诉流程，微信支付付款走微信支付的投诉流程。两种渠道的投诉，平台都会转交给我们（商户）处理。
           </p>
         ) : (
           <p>
