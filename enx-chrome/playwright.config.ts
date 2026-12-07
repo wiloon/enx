@@ -17,6 +17,7 @@ import {
   initAuthRunId,
   ISOLATED_SESSION_SPECS,
   ISOLATED_TAG,
+  sharedSessionRequested,
   sharedSessionSpecs,
 } from './e2e/session-state'
 
@@ -34,10 +35,11 @@ initAuthRunId()
 // there is no setup and everything stays in `chromium`, signed-in specs
 // skipping.
 //
-// Opt-in with E2E_SHARED_SESSION=1 until the extension's cookie and
-// localStorage injection is proven to sync in CI (ADR-109 probe); otherwise
-// the suite keeps its per-test sign-in.
-const sharedSession = loginAvailable && process.env.E2E_SHARED_SESSION === '1'
+// On by default: the session-reuse probe proved that restoring the snapshot
+// syncs into the extension (ADR-109). E2E_SHARED_SESSION=0 returns to a
+// sign-in per test. The HomeLab config does not use this and keeps per-test
+// sign-in.
+const sharedSession = loginAvailable && sharedSessionRequested()
 const sharedSessionMatch = sharedSession
   ? sharedSessionSpecs().map(name => `**/${name}`)
   : []
