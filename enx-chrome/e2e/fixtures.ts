@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import { clerk } from '@clerk/testing/playwright'
 import {
   test as base,
@@ -9,11 +10,7 @@ import { existsSync } from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { E2E_USER_EMAIL, UI_ORIGIN } from './auth'
-import {
-  acquireTestingToken,
-  hasClerkUser,
-  signInMarked,
-} from './clerk-signin'
+import { acquireTestingToken, hasClerkUser, signInMarked } from './clerk-signin'
 import { seedVocabulary } from './seed'
 import {
   nextSignInStep,
@@ -141,10 +138,13 @@ async function ensureSharedSession(
       const snapshot = parseState(latest)!
       await context.clearCookies()
       await context.addCookies(snapshot.cookies)
-      await site.evaluate(items => {
-        localStorage.clear()
-        for (const { name, value } of items) localStorage.setItem(name, value)
-      }, localStorageFor(snapshot, uiOrigin))
+      await site.evaluate(
+        items => {
+          localStorage.clear()
+          for (const { name, value } of items) localStorage.setItem(name, value)
+        },
+        localStorageFor(snapshot, uiOrigin)
+      )
       loadedText = latest
       reloadedLatest = true
       continue
@@ -165,7 +165,9 @@ async function ensureSharedSession(
     await clerk.loaded({ page: site })
     await signInMarked('fallback', { page: site, emailAddress: E2E_USER_EMAIL })
     if (!(await hasClerkUser(site))) {
-      throw new Error('Fallback sign-in finished but window.Clerk.user is missing')
+      throw new Error(
+        'Fallback sign-in finished but window.Clerk.user is missing'
+      )
     }
     writeStateAtomically(file, await context.storageState())
     return
@@ -290,7 +292,7 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
               })
             }
           })
-          .toPass({ intervals: [1_000, 2_000, 5_000], timeout: 60_000 })
+          .toPass({ intervals: [1_000, 2_000, 5_000], timeout: scaled(60_000) })
       }
 
       // Done only when the extension has synced the session AND enx-api accepted
@@ -307,7 +309,7 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
           test.expect(result?.data?.id).toEqual(test.expect.any(String))
           localUserId = result.data.id
         })
-        .toPass({ timeout: 30_000 })
+        .toPass({ timeout: scaled(30_000) })
       await popup.close()
       await site.close()
 
@@ -316,7 +318,7 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
 
       await use()
     },
-    { timeout: 120_000 },
+    { timeout: scaled(120_000) },
   ],
 })
 

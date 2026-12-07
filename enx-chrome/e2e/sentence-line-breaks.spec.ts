@@ -38,7 +38,7 @@ test.describe('Sentence line breaks', () => {
 
     await expect(
       page.locator('.enx-hover-sentence-translate-button')
-    ).toBeVisible({ timeout: 2000 })
+    ).toBeVisible()
     expect(
       await page.evaluate(() => {
         const [sentence] = CSS.highlights.get('enx-hover-sentence')!

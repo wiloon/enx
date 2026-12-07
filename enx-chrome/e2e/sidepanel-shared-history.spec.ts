@@ -9,6 +9,7 @@ import type { BrowserContext, Page } from '@playwright/test'
 import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import {
+  activeSentenceText,
   clickWord,
   clickWordAndWaitForPopup,
   enableLearningMode,
@@ -45,13 +46,18 @@ async function openPanel(
   return panel
 }
 
-async function sendOneSentenceFromPage(page: Page, wordIndex = 0) {
+// Returns the sentence the send marked, so a loop can tell new from repeated.
+async function sendOneSentenceFromPage(
+  page: Page,
+  wordIndex = 0
+): Promise<string> {
   await clickWordAndWaitForPopup(page, wordIndex)
   await page
     .locator(
       '#enx-anchored-overlay [data-testid="word-popover-sentence-translation"]'
     )
     .click()
+  return activeSentenceText(page)
 }
 
 function sentenceTranslatePosts(
@@ -149,13 +155,18 @@ test.describe('Side Panel shared history (ADR-090)', () => {
     // Five translations: click highlighted words until five distinct
     // sentence cards exist (words in one sentence share a card).
     const cards = panelA.getByTestId('sidepanel-sentence')
-    for (let i = 0; i < 60 && (await cards.count()) < 5; i++) {
+    const sent = new Set<string>()
+    for (let i = 0; i < 60 && sent.size < 5; i++) {
+      let sentence: string
       try {
-        await sendOneSentenceFromPage(page, i)
+        sentence = await sendOneSentenceFromPage(page, i)
       } catch {
         break // ran out of highlighted words
       }
-      await page.waitForTimeout(300)
+      // A new sentence adds a card: wait for it before sending the next, so a
+      // slow panel can't make the loop overshoot five.
+      sent.add(sentence)
+      await expect(cards).toHaveCount(sent.size)
     }
     await expect(cards).toHaveCount(5)
     await expect(panelA.getByTestId('sidepanel-chinese')).toHaveCount(5)
@@ -165,6 +176,7 @@ test.describe('Side Panel shared history (ADR-090)', () => {
     const panelB = await openPanel(context, extensionId, tabId)
     await expect(panelB.getByTestId('sidepanel-sentence')).toHaveCount(5)
     await expect(panelB.getByTestId('sidepanel-chinese')).toHaveCount(5)
+    // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts a resend never happens; no event marks "won't".
     await page.waitForTimeout(500)
     expect(sentenceTranslatePosts(await translatePosts(context))).toHaveLength(
       5
@@ -255,6 +267,7 @@ test.describe('Side Panel shared history (ADR-090)', () => {
     await panel.screenshot({
       path: testInfo.outputPath('timed-out-card.png'),
     })
+    // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts a resend never happens; no event marks "won't".
     await page.waitForTimeout(500)
     expect(sentenceTranslatePosts(await translatePosts(context))).toHaveLength(
       0

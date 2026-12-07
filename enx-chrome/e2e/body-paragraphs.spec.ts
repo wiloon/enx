@@ -53,6 +53,7 @@ test.describe('Paragraphs directly under body', () => {
 
     const point = await wordPoint(page, 'sailor')
     await page.mouse.click(point.x, point.y)
+    // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts no popover and no lookup; no event marks "won't".
     await page.waitForTimeout(500)
     await expect(popover).toHaveCount(0)
     expect(await wordLookupPosts(context)).toHaveLength(0)
@@ -62,6 +63,7 @@ test.describe('Paragraphs directly under body', () => {
       popover.locator('[data-testid="word-popover-header"] h3')
     ).toHaveText('sailor')
     await expect.poll(() => wordLookupPosts(context)).toHaveLength(1)
+    // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts no second lookup; no event marks "won't".
     await page.waitForTimeout(500)
     expect(await wordLookupPosts(context)).toHaveLength(1)
   })

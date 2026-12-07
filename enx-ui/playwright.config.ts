@@ -6,6 +6,7 @@ import {
   initAuthRunId,
   loginAvailable,
 } from './e2e/auth-state'
+import { scaled } from './e2e/timeout-scale'
 
 // Before Playwright forks workers, so auth-setup and every signed-in worker
 // share one snapshot path (ADR-109).
@@ -40,6 +41,9 @@ const SIGNED_IN_TAG_PATTERN = new RegExp(SIGNED_IN_TAG)
 
 export default defineConfig({
   testDir: './e2e',
+  // Load-aware (#1578): one scale, E2E_TIMEOUT_SCALE, for every timeout.
+  timeout: scaled(30_000),
+  expect: { timeout: scaled(5_000) },
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
@@ -98,11 +102,13 @@ export default defineConfig({
       command: 'node ./e2e/request-sentinel.mjs',
       url: `${E2E_REQUEST_SENTINEL_ORIGIN}/__sentinel/requests`,
       reuseExistingServer: !process.env.CI,
+      timeout: scaled(60_000),
     },
     {
       command: 'node ./e2e/free-daily-lookup-limit-stub.mjs',
       url: `${E2E_API_STUB_ORIGIN}/api/dictionary/free-daily-lookup-limit`,
       reuseExistingServer: !process.env.CI,
+      timeout: scaled(60_000),
     },
     {
       // Same as `pnpm dev`, but without pnpm in between: pnpm 12's native
@@ -113,6 +119,7 @@ export default defineConfig({
       command: './node_modules/.bin/next dev --turbopack',
       url: 'http://localhost:3000',
       reuseExistingServer: !process.env.CI,
+      timeout: scaled(60_000),
       // Server components (e.g. /pricing) fetch enx-api directly; the stub
       // answers the free-limit endpoint. Force the stub origin so a developer
       // API_BASE_URL from .env.local cannot bypass it. Browser-side specs
@@ -126,6 +133,7 @@ export default defineConfig({
       command: './node_modules/.bin/next dev --turbopack --port 3001',
       url: ZH_ORIGIN,
       reuseExistingServer: !process.env.CI,
+      timeout: scaled(60_000),
       env: {
         ...NEXT_ENV,
         UI_DEFAULT_LANGUAGE: 'zh',
@@ -139,6 +147,7 @@ export default defineConfig({
       command: './node_modules/.bin/next dev --turbopack --port 3002',
       url: CN_ORIGIN,
       reuseExistingServer: !process.env.CI,
+      timeout: scaled(60_000),
       env: {
         API_BASE_URL: E2E_REQUEST_SENTINEL_ORIGIN,
         ENX_EXTENSION_ID: SITE.chromeExtensionId,

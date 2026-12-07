@@ -1,5 +1,6 @@
+import { scaled } from './timeout-scale'
 import { clerk } from '@clerk/testing/playwright'
-import { signInMarked } from './clerk-signin'
+import { signInMarked, signOutSettled } from './clerk-signin'
 import { test, expect } from './new-user'
 import { expectSharedUserStillSignedIn } from './shared-session-check'
 import { loginAvailable, LOGIN_SKIP_REASON, UI_ORIGIN } from './auth'
@@ -22,7 +23,7 @@ test.describe('Account-owned review lists', { tag: '@isolated' }, () => {
       signedIn: _signedIn,
       freshUsers,
     }) => {
-      test.setTimeout(120_000)
+      test.setTimeout(scaled(120_000))
       const otherAccount = await freshUsers.create()
       const stoppedPage = await context.newPage()
       await page.goto('/test-page.html?active')
@@ -56,18 +57,18 @@ test.describe('Account-owned review lists', { tag: '@isolated' }, () => {
           control.getByRole('button', { name: 'Sign in on the website' })
         ).toBeVisible()
       } else {
-        await clerk.signOut({ page: website })
+        await signOutSettled(website)
         // Live popup sync (ADR-036): the already-open control popup must show
         // the signed-out card without reopening or reloading that page.
         await expect(
           control.getByRole('button', { name: 'Sign in on the website' })
-        ).toBeVisible({ timeout: 30_000 })
+        ).toBeVisible({ timeout: scaled(30_000) })
       }
       // A website sign-out reaches the worker as a cookie burst: it waits for
       // the burst to settle, then retries the empty Clerk load with backoff
       // before it treats the session as gone, which can outlast 5s.
       await expect
-        .poll(() => getHighlightedWordsCount(page), { timeout: 30_000 })
+        .poll(() => getHighlightedWordsCount(page), { timeout: scaled(30_000) })
         .toBe(0)
       await expect
         .poll(() => sendToPage(page.url(), 'getPageInfo'))
@@ -86,12 +87,12 @@ test.describe('Account-owned review lists', { tag: '@isolated' }, () => {
         )
         expect(current?.success).toBe(true)
         expect(current?.data?.email).toBe(otherAccount.email)
-      }).toPass({ timeout: 30_000 })
+      }).toPass({ timeout: scaled(30_000) })
       if (signOutFrom === 'website') {
         // Same open popup: signed-in control returns without a reload.
         await expect(
           control.getByRole('button', { name: 'Sign out' })
-        ).toBeVisible({ timeout: 30_000 })
+        ).toBeVisible({ timeout: scaled(30_000) })
       }
 
       // Sign-in must leave both pages off. The new account has no review words.

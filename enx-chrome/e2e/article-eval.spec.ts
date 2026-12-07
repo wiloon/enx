@@ -2,6 +2,7 @@
 // pages. A plain page, no extension: the tool injects the extension's own
 // detection itself.
 
+import { scaled } from './timeout-scale'
 import { readFile } from 'node:fs/promises'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -28,7 +29,7 @@ const ARTICLE_LABEL =
 let probeScript: string
 
 test.beforeAll(async () => {
-  test.setTimeout(60_000)
+  test.setTimeout(scaled(60_000))
   probeScript = await buildProbe()
 })
 
@@ -369,7 +370,7 @@ test.describe('a probe that never returns', () => {
   })
 
   test('a dataset run closes the stuck pages and measures the next one', async () => {
-    test.setTimeout(60_000)
+    test.setTimeout(scaled(60_000))
     const html = await readFile(
       path.join(FIXTURES, 'article-eval-labelled.html'),
       'utf8'

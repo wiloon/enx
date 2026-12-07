@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import type { Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON, UI_ORIGIN } from './auth'
 import { expect, test } from './fixtures'
@@ -63,7 +64,7 @@ test.describe('A word across the article, Word List and Reading Stats', () => {
     extensionId,
     signedIn: _signedIn,
   }) => {
-    test.setTimeout(90_000)
+    test.setTimeout(scaled(90_000))
     const site = await context.newPage()
     const before = await displayedLookups(site)
 
