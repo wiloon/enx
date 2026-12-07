@@ -165,18 +165,6 @@ CN_ECR_WAIT_SECONDS=20 CN_ECR_POLL_SECONDS=18 bash "$scripts/wait-ecr.sh" v0.2.0
 grep -q '^timeout --kill-after=1 1 aws ' "$tmp/calls" || fail "2s left not term 1 + 1s grace: $(calls)"
 clean
 
-# timeout exits 124 when SIGTERM ended the lookup in time.
-name="workflow: a lookup ended by SIGTERM (exit 124) fails with a timeout error; no oss, no ssh"; fresh
-aws_stub 'echo sha256:d1'
-behave timeout 'exit 124'
-behave ossutil 'exit 0'
-behave ssh 'echo deployed'
-ATTEMPT_ENV="CN_ECR_WAIT_SECONDS=600" attempt v0.2.0 && fail "attempt succeeded despite exit 124"
-grep -q 'ECR lookup timed out' "$tmp/attempt" || fail "no timeout error: $(cat "$tmp/attempt")"
-[ "$(count '^ossutil')" = 0 ] || fail "upload ran after an ECR timeout"
-[ "$(count '^ssh')" = 0 ] || fail "ssh ran after an ECR timeout"
-clean
-
 # ---- build-archive ---------------------------------------------------------
 name="build-archive: one copy of the digest into enx-ui:<tag>, sha of compressed bytes"; fresh
 aws_stub 'echo token123'
@@ -464,6 +452,18 @@ SECONDS=0
 ATTEMPT_ENV="CN_ECR_WAIT_SECONDS=5 CN_ECR_KILL_GRACE_SECONDS=3" attempt v0.2.0 && fail "attempt succeeded despite a stalled ECR lookup"
 [ "$SECONDS" -le 6 ] || fail "ECR lookup outlived its 5s budget: ${SECONDS}s"
 grep -q 'ECR lookup timed out' "$tmp/attempt" || fail "no explicit timeout error: $(cat "$tmp/attempt")"
+[ "$(count '^ossutil')" = 0 ] || fail "upload ran after an ECR timeout"
+[ "$(count '^ssh')" = 0 ] || fail "ssh ran after an ECR timeout"
+clean
+
+# timeout exits 124 when SIGTERM ended the lookup in time.
+name="workflow: a lookup ended by SIGTERM (exit 124) fails with a timeout error; no oss, no ssh"; fresh
+aws_stub 'echo sha256:d1'
+behave timeout 'exit 124'
+behave ossutil 'exit 0'
+behave ssh 'echo deployed'
+ATTEMPT_ENV="CN_ECR_WAIT_SECONDS=600" attempt v0.2.0 && fail "attempt succeeded despite exit 124"
+grep -q 'ECR lookup timed out' "$tmp/attempt" || fail "no timeout error: $(cat "$tmp/attempt")"
 [ "$(count '^ossutil')" = 0 ] || fail "upload ran after an ECR timeout"
 [ "$(count '^ssh')" = 0 ] || fail "ssh ran after an ECR timeout"
 clean
