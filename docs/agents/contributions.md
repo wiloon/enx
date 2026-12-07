@@ -1,5 +1,12 @@
 # AI Contributions History
 
+## 2026-12-07: Baseline of existing duplication at 5 lines / 50 tokens — issue #1533
+
+**Agent**: Claude
+**Solution**: Measured raw jscpd 5.1.1 `duplicates` entries on a clean checkout of main (`0ba9e069`) with the check's own flags and no baseline ref: 779 entries. The largest are `enx-ui/src/types/index.ts` against itself, then test files copied between enx-chrome and enx-ui.
+
+**Lesson (measure the raw report)**: The check only reports copies a change adds, so existing duplication stays invisible until you run jscpd without `--baseline-from-ref` and count `jscpd-report.json` entries yourself.
+
 ## 2026-11-30: 中 / EN switch on `/lookup` — issue #1362
 
 **Agent**: Claude
