@@ -112,6 +112,9 @@ jobs:
       - name: Install ossutil
         run: |
           curl -fsSL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/ossutil.zip" https://gosspublic.alicdn.com/ossutil/v2/2.1.1/ossutil-2.1.1-linux-amd64.zip
+          # The binary runs with Aliyun credentials: refuse any archive other than
+          # the one pinned here (sha256 of the 2.1.1 linux-amd64 zip, taken 2026-12-06).
+          echo "60f3a808cbbdfd4b5269b8f967c6a66f564c9dacff52d93a5d21a588976ab5a2  $RUNNER_TEMP/ossutil.zip" | sha256sum -c -
           unzip -q -j "$RUNNER_TEMP/ossutil.zip" '*/ossutil' -d "$RUNNER_TEMP/bin"
           chmod +x "$RUNNER_TEMP/bin/ossutil"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"

@@ -232,6 +232,16 @@ grep -q 'CN_ECR_WAIT_SECONDS:-420' "$scripts/wait-ecr.sh" || fail "wait-ecr defa
 grep -q 'CN_UPLOAD_TIMEOUT_SECONDS:-480' "$scripts/upload-oss.sh" || fail "upload default deadline is not 480"
 clean
 
+# ossutil runs with Aliyun credentials, so its archive must match a pinned
+# sha256 before it is unpacked.
+name="workflow: ossutil archive is checked against a pinned sha256 before unzip"; fresh
+install=$(nocomment "$workflow" | sed -n '/- name: Install ossutil/,/- name: /p')
+check=$(printf '%s\n' "$install" | grep -n 'sha256sum -c' | cut -d: -f1 | head -1)
+unz=$(printf '%s\n' "$install" | grep -n 'unzip ' | cut -d: -f1 | head -1)
+printf '%s\n' "$install" | grep -qE '[0-9a-f]{64}  \$RUNNER_TEMP/ossutil\.zip' || fail "no pinned sha256 for the ossutil archive"
+if [ -z "$check" ] || [ -z "$unz" ] || [ "$check" -gt "$unz" ]; then fail "sha256sum -c does not run before unzip (check='$check' unzip='$unz')"; fi
+clean
+
 name="deploy-prod.yml: overseas trigger, concurrency and job dependencies unchanged"; fresh
 wfp "^      - 'v\*'$"
 wfp "^  group: production$"
