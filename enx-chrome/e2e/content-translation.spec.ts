@@ -82,8 +82,10 @@ test.describe('Content Script - Translation Popup', () => {
       .textContent()
 
     // Close popup (its click-outside listener is attached a task after it opens)
+    // Viewport coordinates: a position relative to the centred <body> landed
+    // inside the overlay, which then stayed open.
     await afterNextFrames(page)
-    await page.click('body', { position: { x: 10, y: 10 } })
+    await page.mouse.click(5, 5)
     await expect(page.locator('#enx-anchored-overlay')).toHaveCount(0)
 
     // Click the first highlighted word with different text: the page repeats

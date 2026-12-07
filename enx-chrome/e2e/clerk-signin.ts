@@ -22,19 +22,23 @@ export async function signInMarked(
  * of `clerk.signOut`, which awaits `Clerk.signOut()` inside the page: Clerk
  * ends the sign-out by navigating to its after-sign-out URL, and on a loaded
  * host that navigation lands first and destroys the evaluate's execution
- * context (#1489, #1578). This starts the sign-out without awaiting it in the
- * page, then waits from Node until whichever document is current has Clerk
- * loaded with no user.
+ * context (#1489, #1578). The user clears about a second before that
+ * navigation starts, so "no user" alone is not settled either: a `goto` in
+ * between is aborted by it. This starts the sign-out without awaiting it in
+ * the page, sends it to a marked URL, waits for that URL, then for Clerk
+ * loaded with no user in the new document.
  */
 export async function signOutSettled(page: Page): Promise<void> {
   await clerk.loaded({ page })
-  const navigated = page.waitForEvent('framenavigated', {
-    predicate: frame => frame === page.mainFrame(),
-  })
-  await page.evaluate(() => {
-    void (window as { Clerk?: { signOut(): Promise<void> } }).Clerk?.signOut()
-  })
-  await navigated
+  const marker = `e2e-signed-out=${Date.now()}`
+  await page.evaluate(redirectUrl => {
+    void (
+      window as {
+        Clerk?: { signOut(options: { redirectUrl: string }): Promise<void> }
+      }
+    ).Clerk?.signOut({ redirectUrl })
+  }, `/?${marker}`)
+  await page.waitForURL(url => url.search.includes(marker))
   await expect
     .poll(() =>
       page
