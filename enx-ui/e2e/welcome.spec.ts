@@ -522,27 +522,7 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
       .addCookies([
         { name: 'catglish_ui_language', value: 'zh', url: baseURL! },
       ])
-    await page.route('**/api/me/preferences', (route) =>
-      route.fulfill({
-        json: {
-          onboardingCompleted: {
-            value: true,
-            effective: true,
-            editable: false,
-          },
-        },
-      })
-    )
-    await page.route('**/api/stats/overview**', (route) =>
-      route.fulfill({
-        json: {
-          vocab: { total: 12, mastered: 0 },
-          today: { wordsRead: 0, wordLookups: 0 },
-          week: { wordsRead: 0 },
-          sparkline: [],
-        },
-      })
-    )
+    await stubReturningUser(page)
     await stubUnpinnedExtension(page, true)
     await page.goto('/app')
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
@@ -716,6 +696,13 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
         animations: 'disabled',
       })
     }
+
+    // A full reload (for example a dev-server recompile) re-runs the init
+    // script; the enabled fake must survive it and the rows stay ticked.
+    await page.reload()
+    await expect(heading).toBeVisible()
+    await expect(status.getByLabel('Done')).toHaveCount(3)
+    await expect(current).toHaveCount(0)
   })
 
   test('ticks the sign-in step', async ({ page, signedIn }) => {
