@@ -1,3 +1,4 @@
+import type { Frame } from '@playwright/test'
 import { scaled } from './timeout-scale'
 import { enableLearningMode } from './helpers'
 import { test, expect } from './new-user'
@@ -103,16 +104,30 @@ test.describe('New user onboarding', () => {
 
     // Check the next read too: the lookup count alone can show a returning
     // user's done view even if saving the completion preference broke.
-    const preferencesRead = page.waitForResponse(
-      response =>
-        new URL(response.url()).pathname === '/api/me/preferences' &&
-        response.request().method() === 'GET'
-    )
+    // Only a read the new document sends: the page being left can still have
+    // one in flight, and its body is gone once the document is replaced.
+    let committedAt = Infinity
+    const onNavigated = (frame: Frame) => {
+      if (frame === page.mainFrame()) committedAt = Date.now()
+    }
+    page.on('framenavigated', onNavigated)
+    const preferencesRead = page
+      .waitForResponse(
+        response =>
+          new URL(response.url()).pathname === '/api/me/preferences' &&
+          response.request().method() === 'GET' &&
+          response.request().timing().startTime >= committedAt
+      )
+      .then(async response => ({
+        status: response.status(),
+        body: await response.json(),
+      }))
     // A later normal visit stays done, and an install visit goes to /app.
     await page.goto(`${UI_ORIGIN}/welcome`)
     const preferences = await preferencesRead
-    expect(preferences.status()).toBe(200)
-    expect((await preferences.json()).onboardingCompleted.effective).toBe(true)
+    page.off('framenavigated', onNavigated)
+    expect(preferences.status).toBe(200)
+    expect(preferences.body.onboardingCompleted.effective).toBe(true)
     await expect(
       page.getByRole('heading', { name: "You're all set" })
     ).toBeVisible()
