@@ -1,5 +1,5 @@
+import { clerk } from '@clerk/testing/playwright'
 import type { Page, Response } from '@playwright/test'
-import { signInMarked } from './clerk-signin'
 import { test, expect, type FreshUser } from './new-user'
 import { loginAvailable, LOGIN_SKIP_REASON, UI_ORIGIN } from './auth'
 import { readCreditsConfig } from './product-config'
@@ -20,7 +20,7 @@ const isClaim = (response: Response) =>
 // extension's validateSession, which can still answer for the previous user.
 async function signInAs(page: Page, user: FreshUser) {
   await page.goto(`${UI_ORIGIN}/`)
-  await signInMarked('isolated', { page, emailAddress: user.email })
+  await clerk.signIn({ page, emailAddress: user.email })
 }
 
 async function expectTrialBalance(page: Page, amount: number) {
@@ -67,9 +67,7 @@ test.describe('Invite link', () => {
 
     // A signed-out invitee sees the offer, then signs up; ReferralClaimer
     // claims the stored code with no action on the page.
-    // Clear the session cookies instead of clerk.signOut: signOut evaluates in
-    // the page, and a navigation destroys that context on every retry.
-    await page.context().clearCookies()
+    await clerk.signOut({ page })
     await page.goto(link)
     await expect(
       page.getByText(
@@ -78,10 +76,7 @@ test.describe('Invite link', () => {
       )
     ).toBeVisible(PAGE_LOAD)
     const firstClaim = page.waitForResponse(isClaim)
-    await signInMarked('isolated', {
-      page,
-      emailAddress: firstInvitee.email,
-    })
+    await clerk.signIn({ page, emailAddress: firstInvitee.email })
     await expectInviteeBonus(await firstClaim)
     await expect(
       page.getByText(
@@ -95,7 +90,7 @@ test.describe('Invite link', () => {
     // ADR-051 Decision 2: someone who signed up first claims the same code
     // by opening the link within the claim window; one code has no invitee
     // limit.
-    await page.context().clearCookies()
+    await clerk.signOut({ page })
     await signInAs(page, secondInvitee)
     await expectTrialBalance(page, trialAmount)
     const secondClaim = page.waitForResponse(isClaim)
@@ -105,7 +100,7 @@ test.describe('Invite link', () => {
 
     // The referrer is paid only after an invitee's first payment, but both
     // claims reached them.
-    await page.context().clearCookies()
+    await clerk.signOut({ page })
     await signInAs(page, inviter)
     await expectTrialBalance(page, trialAmount)
     await page.goto(`${UI_ORIGIN}/invite`)

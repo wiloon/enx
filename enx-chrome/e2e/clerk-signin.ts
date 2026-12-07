@@ -1,4 +1,4 @@
-import { clerk } from '@clerk/testing/playwright'
+import { clerk, clerkSetup } from '@clerk/testing/playwright'
 import type { Page } from '@playwright/test'
 
 /** Why a Node-side sign-in happens, for the credential-free run marker. */
@@ -15,4 +15,31 @@ export async function signInMarked(
 ): Promise<void> {
   console.log(`[e2e-clerk-signin] kind=${kind}`)
   await clerk.signIn(params)
+}
+
+/** Whether Clerk has loaded on `page` with a signed-in user. */
+export async function hasClerkUser(page: Page): Promise<boolean> {
+  return page.evaluate(
+    () => (window as { Clerk?: { user?: unknown } }).Clerk?.user != null
+  )
+}
+
+/**
+ * `clerkSetup()` with one retry: a failed Testing Token fetch is wrapped
+ * without the status or code the SDK retries on (same as enx-ui's fixtures).
+ */
+export async function acquireTestingToken(): Promise<void> {
+  try {
+    await clerkSetup()
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      error.name !== 'ClerkAPIResponseError' ||
+      !('status' in error) ||
+      error.status !== undefined
+    ) {
+      throw error
+    }
+    await clerkSetup()
+  }
 }

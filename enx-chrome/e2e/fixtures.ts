@@ -1,4 +1,4 @@
-import { clerk, clerkSetup } from '@clerk/testing/playwright'
+import { clerk } from '@clerk/testing/playwright'
 import {
   test as base,
   chromium,
@@ -9,7 +9,11 @@ import { existsSync } from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { E2E_USER_EMAIL, UI_ORIGIN } from './auth'
-import { signInMarked } from './clerk-signin'
+import {
+  acquireTestingToken,
+  hasClerkUser,
+  signInMarked,
+} from './clerk-signin'
 import { seedVocabulary } from './seed'
 import {
   nextSignInStep,
@@ -60,11 +64,8 @@ type WorkerFixtures = {
   clerkTesting: void
 }
 
-async function hasClerkUser(page: Page): Promise<boolean> {
-  return page.evaluate(
-    () => (window as { Clerk?: { user?: unknown } }).Clerk?.user != null
-  )
-}
+/** sessionStorage flag: the init script must not reinstall the snapshot. */
+const NO_RESTORE_KEY = 'enx-e2e-no-snapshot-restore'
 
 function localStorageFor(
   snapshot: StorageStateSnapshot,
@@ -92,15 +93,16 @@ export async function restoreSharedSession(
   const items = localStorageFor(snapshot, uiOrigin)
   if (items.length > 0) {
     await context.addInitScript(
-      ({ origin, items }) => {
+      ({ origin, items, noRestoreKey }) => {
         if (location.origin !== origin) return
+        if (sessionStorage.getItem(noRestoreKey) !== null) return
         for (const { name, value } of items) {
           if (localStorage.getItem(name) === null) {
             localStorage.setItem(name, value)
           }
         }
       },
-      { origin: new URL(uiOrigin).origin, items }
+      { origin: new URL(uiOrigin).origin, items, noRestoreKey: NO_RESTORE_KEY }
     )
   }
   return text
@@ -153,18 +155,15 @@ async function ensureSharedSession(
       )
     }
     fallbackSignIns++
-    await test
-      .expect(async () => {
-        await site.goto(`${uiOrigin}/`)
-        await clerk.loaded({ page: site })
-        if (!(await hasClerkUser(site))) {
-          await signInMarked('fallback', {
-            page: site,
-            emailAddress: E2E_USER_EMAIL,
-          })
-        }
-      })
-      .toPass({ intervals: [1_000, 2_000, 5_000], timeout: 60_000 })
+    // Start clean, and keep the init script from putting the old snapshot back.
+    await context.clearCookies()
+    await site.evaluate(() => {
+      sessionStorage.setItem(NO_RESTORE_KEY, '1')
+      localStorage.clear()
+    })
+    await site.goto(`${uiOrigin}/`)
+    await clerk.loaded({ page: site })
+    await signInMarked('fallback', { page: site, emailAddress: E2E_USER_EMAIL })
     if (!(await hasClerkUser(site))) {
       throw new Error('Fallback sign-in finished but window.Clerk.user is missing')
     }
@@ -249,7 +248,7 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
     async ({}, use) => {
       // Worker-scoped rather than a setup project: it sets CLERK_TESTING_TOKEN
       // on process.env, which only reaches the worker that ran it.
-      await clerkSetup()
+      await acquireTestingToken()
       await use()
     },
     { scope: 'worker' },

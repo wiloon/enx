@@ -1,4 +1,5 @@
 import { clerk } from '@clerk/testing/playwright'
+import { hasClerkUser } from './clerk-signin'
 import { test, expect, restoreSharedSession } from './fixtures'
 import {
   E2E_USER_EMAIL,
@@ -29,11 +30,7 @@ test.describe('Shared Clerk session', () => {
     const site = await context.newPage()
     await site.goto(`${uiOrigin}/`)
     await clerk.loaded({ page: site })
-    expect(
-      await site.evaluate(
-        () => (window as { Clerk?: { user?: unknown } }).Clerk?.user != null
-      )
-    ).toBe(true)
+    expect(await hasClerkUser(site)).toBe(true)
 
     const popup = await context.newPage()
     await popup.goto(`chrome-extension://${extensionId}/popup.html`)
