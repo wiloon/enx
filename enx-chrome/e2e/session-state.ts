@@ -14,7 +14,7 @@ export const AUTH_SETUP_PROJECT = 'auth-setup'
 
 /**
  * Specs that change the shared user's Clerk session (sign out, switch account)
- * and so sign in on their own, per test, in the independent `chromium`
+ * and so sign in on their own, per test, in `chromium-isolated`
  * project. Everything else that uses `signedIn` reuses the shared snapshot.
  * The fresh-user specs (new-user-welcome, invite-link, ai-word-and-credits)
  * never use `signedIn`: they create and sign in their own users.

@@ -15,6 +15,7 @@ import {
   AUTH_SETUP_PROJECT,
   authStatePath,
   initAuthRunId,
+  ISOLATED_SESSION_SPECS,
   sharedSessionSpecs,
 } from './e2e/session-state'
 
@@ -36,6 +37,11 @@ initAuthRunId()
 const sharedSession = loginAvailable && process.env.E2E_SHARED_SESSION === '1'
 const sharedSessionMatch = sharedSession
   ? sharedSessionSpecs().map(name => `**/${name}`)
+  : []
+// The isolated specs sign in per test, but compare against the snapshot after
+// they sign out, so in a shared run they wait for `auth-setup` too.
+const isolatedMatch = sharedSession
+  ? ISOLATED_SESSION_SPECS.map(name => `**/${name}`)
   : []
 
 // ADR-037: a throwaway enx-api database per run, never the developer's own.
@@ -115,7 +121,11 @@ export default defineConfig<ExtensionOptions>({
     {
       name: 'chromium',
       // A project's testIgnore replaces the top-level one.
-      testIgnore: [/homelab-.*\.spec\.ts/, ...sharedSessionMatch],
+      testIgnore: [
+        /homelab-.*\.spec\.ts/,
+        ...sharedSessionMatch,
+        ...isolatedMatch,
+      ],
       use: {
         ...devices['Desktop Chrome'],
         // Headless by default (Chromium's new headless mode loads extensions,
@@ -130,6 +140,14 @@ export default defineConfig<ExtensionOptions>({
             testMatch: /auth\.setup\.ts/,
             // One shared sign-in: a retry would be a second one.
             retries: 0,
+            use: { ...devices['Desktop Chrome'], headless: true },
+          },
+          {
+            // Per-test sign-in (no sharedSessionFile), then a fresh context
+            // restored from the shared snapshot checks it survived.
+            name: 'chromium-isolated',
+            testMatch: isolatedMatch,
+            dependencies: [AUTH_SETUP_PROJECT],
             use: { ...devices['Desktop Chrome'], headless: true },
           },
           {

@@ -1,0 +1,51 @@
+import { clerk } from '@clerk/testing/playwright'
+import type { Browser } from '@playwright/test'
+import { E2E_USER_EMAIL } from './auth'
+import { hasClerkUser } from './clerk-signin'
+import { expect } from './fixtures'
+import { authStatePath, parseState, readStateText } from './session-state'
+
+/**
+ * ADR-109: whether this run signed in once and saved a snapshot. Only then do
+ * the isolated specs have a shared user to check.
+ */
+export function sharedSessionEnabled(): boolean {
+  return process.env.E2E_SHARED_SESSION === '1'
+}
+
+/**
+ * The isolated specs sign the shared user out (or switch accounts) in their
+ * own per-test session. Call this after that: a fresh browser context given
+ * only the snapshot `auth-setup` saved before the sign-out must still have the
+ * shared user, with no sign-in here. No-op when the run has no snapshot.
+ */
+export async function expectSharedUserStillSignedIn(
+  browser: Browser,
+  uiOrigin: string
+): Promise<void> {
+  if (!sharedSessionEnabled()) return
+  const file = authStatePath()
+  const snapshot = parseState(readStateText(file))
+  expect(snapshot, `shared snapshot ${file} must exist`).not.toBeNull()
+  const context = await browser.newContext({ storageState: snapshot! })
+  try {
+    const page = await context.newPage()
+    await page.goto(`${uiOrigin}/`)
+    await clerk.loaded({ page })
+    expect(await hasClerkUser(page)).toBe(true)
+    expect(
+      await page.evaluate(
+        () =>
+          (
+            window as {
+              Clerk?: {
+                user?: { primaryEmailAddress?: { emailAddress?: string } }
+              }
+            }
+          ).Clerk?.user?.primaryEmailAddress?.emailAddress
+      )
+    ).toBe(E2E_USER_EMAIL)
+  } finally {
+    await context.close()
+  }
+}
