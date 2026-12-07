@@ -1,0 +1,148 @@
+name: Deploy to production (China edition)
+
+# Ships the enx-ui image of a `v*` release to the China edition host (Aliyun
+# Hangzhou, xingyue-hz-icp) through OSS transfer acceleration (#1488, #1417,
+# ADR-035, ADR-112). It is a SEPARATE workflow from deploy-prod.yml: overseas
+# builds, deploys, smoke checks and rollback stay there under the `production`
+# concurrency group; this one has its own group and its own re-run path.
+#
+# Trigger: only a `v*` tag push, same as deploy-prod.yml. Branch pushes and
+# manual dispatch (including re-deploys of an existing tag) leave China idle;
+# this workflow has no dispatch trigger. The job also needs the repository variable
+# CN_DEPLOY_ENABLED == 'true'.
+#
+# Flow: validate the tag -> wait for the overseas build-ui job to publish
+# $CN_IMAGE:<tag> in ECR (after its runtime smoke test) -> skopeo copy by
+# digest into a docker-archive enx-ui:<tag> -> zstd -> upload to
+# oss://xingyue-dalian-enx-releases/enx-ui/enx-ui-<tag>.tar.zst -> one SSH
+# command; the host downloads over its intranet, checks the sha256, loads the
+# image, switches, health-checks and rolls back on failure.
+#
+# Retry: use "Re-run failed jobs" on this workflow's original tag-push run. It
+# reuses the same tag and the existing ECR image: nothing is rebuilt and no
+# overseas step runs. The upload rewrites the same tag-derived key and SSH
+# receives the checksum of that attempt's archive.
+#
+# Secrets and trust:
+# - ENX_CN_DEPLOY_SSH_KEY is a REPOSITORY Actions secret (OpenSSH private key
+#   of the host's `enx-deploy` user). The host pins it to a forced command that
+#   only accepts `deploy <tag> <sha256>` with a tag matching
+#   ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$, and the first step here checks
+#   the same pattern. The `production` environment secrets are not available
+#   to this job.
+# - The OSS upload role (enx-releases-uploader) trusts only the OIDC subject
+#   repo:wiloon/enx:ref:refs/tags/v*. A job with `environment:` gets a different
+#   subject and is refused, so this job MUST NOT set `environment:`.
+# - The AWS role is the same one deploy-prod.yml uses to push to ECR.
+#
+# Phase 3 will add enx-api under enx-api/enx-api-<tag>.tar.zst; the steps live
+# in .github/scripts/cn-release/ (tested by .github/scripts/__tests__/cn-release.test.sh).
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: production-cn
+  # Never cancel a half-finished China deploy; queue behind it instead.
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-northeast-1
+  AWS_ROLE_ARN: arn:aws:iam::881263273270:role/github-actions-enx-deploy
+
+jobs:
+  deploy-cn:
+    name: Deploy enx-ui to China host
+    if: github.event_name == 'push' && github.ref_type == 'tag' && vars.CN_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      CN_COMPONENT: enx-ui
+      CN_IMAGE: 881263273270.dkr.ecr.ap-northeast-1.amazonaws.com/enx-ui
+      # Budget inside the 20-minute job: ECR wait 7 min, upload 8 min, the rest
+      # for setup, copy and the SSH deploy.
+      CN_ECR_WAIT_SECONDS: '420'
+      CN_UPLOAD_TIMEOUT_SECONDS: '480'
+    steps:
+      - uses: actions/checkout@v7
+
+      # First step: the tag reaches the shell as data (env), never in the
+      # script source. Nothing below runs, and nothing authenticates, if this fails.
+      - name: Validate release tag
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: bash .github/scripts/cn-release/validate-tag.sh "$RELEASE_TAG"
+
+      - name: Set archive directory
+        run: echo "CN_ARCHIVE_DIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Wait for the overseas image in ECR
+        id: image
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          digest=$(bash .github/scripts/cn-release/wait-ecr.sh "$RELEASE_TAG")
+          echo "Resolved enx-ui:$RELEASE_TAG to $digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Install skopeo and zstd
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends skopeo zstd unzip
+
+      - name: Archive image (docker-archive, zstd)
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          sha=$(bash .github/scripts/cn-release/build-archive.sh "$RELEASE_TAG" "$IMAGE_DIGEST")
+          echo "Archive sha256: $sha"
+
+      - name: Install ossutil
+        run: |
+          curl -fsSL --retry 3 --retry-delay 5 -o "$RUNNER_TEMP/ossutil.zip" https://gosspublic.alicdn.com/ossutil/v2/2.1.1/ossutil-2.1.1-linux-amd64.zip
+          # The binary runs with Aliyun credentials: refuse any archive other than
+          # the one pinned here (sha256 of the 2.1.1 linux-amd64 zip, taken 2026-12-06).
+          echo "60f3a808cbbdfd4b5269b8f967c6a66f564c9dacff52d93a5d21a588976ab5a2  $RUNNER_TEMP/ossutil.zip" | sha256sum -c -
+          unzip -q -j "$RUNNER_TEMP/ossutil.zip" '*/ossutil' -d "$RUNNER_TEMP/bin"
+          chmod +x "$RUNNER_TEMP/bin/ossutil"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # No `environment:` on this job: the role's trust policy matches the
+      # tag-ref OIDC subject only.
+      - name: Configure Aliyun credentials
+        uses: aliyun/configure-aliyun-credentials-action@1e5248c8d5d93a8781ac344a68e19a43341e79e6 # v1.1.0
+        with:
+          oidc-provider-arn: acs:ram::1531895061985946:oidc-provider/github-actions
+          role-to-assume: acs:ram::1531895061985946:role/enx-releases-uploader
+
+      - name: Upload archive to OSS
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          OSS_ACCESS_KEY_ID: ${{ env.ALIBABA_CLOUD_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ env.ALIBABA_CLOUD_ACCESS_KEY_SECRET }}
+          OSS_SESSION_TOKEN: ${{ env.ALIBABA_CLOUD_SECURITY_TOKEN }}
+        run: bash .github/scripts/cn-release/upload-oss.sh "$RELEASE_TAG"
+
+      - name: Deploy on the China host
+        timeout-minutes: 8
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          SSH_KEY: ${{ secrets.ENX_CN_DEPLOY_SSH_KEY }}
+        run: |
+          umask 077
+          export CN_SSH_KEY_FILE="$RUNNER_TEMP/cn-deploy-key"
+          export CN_KNOWN_HOSTS_FILE="$RUNNER_TEMP/cn-known-hosts"
+          printf '%s\n' "$SSH_KEY" > "$CN_SSH_KEY_FILE"
+          bash .github/scripts/cn-release/deploy-ssh.sh "$RELEASE_TAG"

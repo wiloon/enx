@@ -651,6 +651,7 @@ tasks:
     cmds:
       - bash .github/scripts/__tests__/ci-changed.test.sh
       - bash .github/scripts/__tests__/check-duplicates.test.sh
+      - bash .github/scripts/__tests__/cn-release.test.sh
 
   ci:api:
     desc: "Mirror .github/workflows/enx-api-ci.yml (vet, vet with integration tag, test with integration tag, golangci-lint with default then integration tags)"
