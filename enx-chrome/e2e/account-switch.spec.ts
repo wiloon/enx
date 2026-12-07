@@ -10,7 +10,7 @@ import {
   waitForContentScript,
 } from './helpers'
 
-test.describe('Account-owned review lists', () => {
+test.describe('Account-owned review lists', { tag: '@isolated' }, () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   for (const signOutFrom of ['popup', 'website'] as const) {

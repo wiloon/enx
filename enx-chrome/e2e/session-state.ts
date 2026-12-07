@@ -25,6 +25,13 @@ export const ISOLATED_SESSION_SPECS = [
 ]
 
 /**
+ * Tag of the cases in ISOLATED_SESSION_SPECS that actually sign out. Only they
+ * need `auth-setup`; the rest of popup-login.spec.ts stays in `chromium`, so a
+ * setup failure does not skip its signed-out tests.
+ */
+export const ISOLATED_TAG = '@isolated'
+
+/**
  * Spec files that reuse the shared snapshot: they depend on the `signedIn`
  * fixture (or restore the snapshot themselves) and are not isolated.
  */

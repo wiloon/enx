@@ -129,7 +129,7 @@ test.describe('Popup - send feedback', () => {
   })
 })
 
-test.describe('Popup - sign out', () => {
+test.describe('Popup - sign out', { tag: '@isolated' }, () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   test('signs out in place, without reloading the popup', async ({
