@@ -9,6 +9,14 @@ import { fileURLToPath } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
+/**
+ * ADR-109: the local extension suite reuses one saved session by default.
+ * `E2E_SHARED_SESSION=0` returns to a sign-in per test.
+ */
+export function sharedSessionRequested(): boolean {
+  return process.env.E2E_SHARED_SESSION !== '0'
+}
+
 /** Name of the setup project that signs in once per run. */
 export const AUTH_SETUP_PROJECT = 'auth-setup'
 

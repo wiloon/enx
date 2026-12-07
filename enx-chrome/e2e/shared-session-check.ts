@@ -3,14 +3,19 @@ import type { Browser } from '@playwright/test'
 import { E2E_USER_EMAIL } from './auth'
 import { hasClerkUser } from './clerk-signin'
 import { expect } from './fixtures'
-import { authStatePath, parseState, readStateText } from './session-state'
+import {
+  authStatePath,
+  parseState,
+  readStateText,
+  sharedSessionRequested,
+} from './session-state'
 
 /**
  * ADR-109: whether this run signed in once and saved a snapshot. Only then do
  * the isolated specs have a shared user to check.
  */
 export function sharedSessionEnabled(): boolean {
-  return process.env.E2E_SHARED_SESSION === '1'
+  return sharedSessionRequested()
 }
 
 /**
