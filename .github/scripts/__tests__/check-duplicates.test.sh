@@ -367,6 +367,9 @@ boundary_edit_both 'changing the first identifier from $Name to Name in both cop
 boundary_edit_both 'reordering a + ++b into a++ + b in both copies fails' \
   'a + ++b + (input: Record<string, number>): number {' \
   'a++ + b + (input: Record<string, number>): number {'
+boundary_edit_both 'changing the spaces inside a string literal in both copies fails' \
+  'a("a b", input: Record<string, number>): number {' \
+  'a("a  b", input: Record<string, number>): number {'
 
 name="adding 'default' to one copy of 'export function' passes"
 new_repo

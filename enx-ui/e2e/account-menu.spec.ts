@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
 import type { BillingMeData, MeData, ReferralMeData } from '@/types'
+import { expectNoPageOverflow } from './layout'
 
 // What jsdom cannot see of the account menu and /account (#211): the menu
 // opens under its trigger and inside the viewport, the trigger stays on a
@@ -178,12 +179,7 @@ test.describe('account-menu (signed in)', { tag: '@signed-in' }, () => {
         expect(box.x).toBeGreaterThanOrEqual(0)
         expect(box.x + box.width).toBeLessThanOrEqual(375)
       }
-      const overflow = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth
-      )
-      expect(overflow).toBeLessThanOrEqual(0)
+      await expectNoPageOverflow(page)
     })
   })
 })

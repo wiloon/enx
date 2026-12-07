@@ -143,9 +143,10 @@ const baseRange = (o) => {
   return { name: o.name, first: prev - (o.end - o.start - 2) - 1, last: prev + 1 }
 }
 // Tokens, not characters: dropping whitespace would glue "export" to
-// "function" and make "a + ++b" read the same as "a++ + b".
+// "function" and make "a + ++b" read the same as "a++ + b". A quoted
+// literal is one token, so spaces inside it still count.
 const TOKEN =
-  /[A-Za-z0-9_$]+|>>>=|\.\.\.|===|!==|\*\*=|<<=|>>=|>>>|&&=|\|\|=|\?\?=|=>|==|!=|<=|>=|&&|\|\||\?\?|\+\+|--|\+=|-=|\*=|\/=|%=|&=|\|=|\^=|<<|>>|\*\*|\?\.|[^\s]/g
+  /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|[A-Za-z0-9_$]+|>>>=|\.\.\.|===|!==|\*\*=|<<=|>>=|>>>|&&=|\|\|=|\?\?=|=>|==|!=|<=|>=|&&|\|\||\?\?|\+\+|--|\+=|-=|\*=|\/=|%=|&=|\|=|\^=|<<|>>|\*\*|\?\.|[^\s]/g
 const matched = (dir, o) => {
   try {
     const text = fs.readFileSync(`${dir}/${o.name}`, 'utf8')

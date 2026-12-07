@@ -6,6 +6,7 @@ import type {
   AdminUserSummary,
   MeData,
 } from '@/types'
+import { expectNoPageOverflow } from './layout'
 
 // What jsdom cannot see on the admin users pages (ADR-049): a negative
 // balance is actually red, the wide users table scrolls inside its card
@@ -170,12 +171,7 @@ test.describe('admin-users (signed in)', { tag: '@signed-in' }, () => {
         await expect(
           page.getByText('a-much-longer-address-for-layout@example.com').first()
         ).toBeVisible()
-        const overflow = await page.evaluate(
-          () =>
-            document.documentElement.scrollWidth -
-            document.documentElement.clientWidth
-        )
-        expect(overflow).toBeLessThanOrEqual(0)
+        await expectNoPageOverflow(page)
         await page.screenshot({
           path: `test-results/admin-users-phone${path.replaceAll('/', '-')}.png`,
           fullPage: true,
