@@ -5,6 +5,7 @@
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import {
+  afterNextFrames,
   clickWordAndWaitForPopup,
   enableLearningMode,
   getHighlightedWords,
@@ -61,23 +62,14 @@ test.describe('Content Script - Translation Popup', () => {
     // Popup should be visible
     await expect(page.locator('#enx-anchored-overlay')).toBeVisible()
 
-    // Wait for click-outside handler to be attached (100ms timeout in content script)
-    await page.waitForTimeout(150)
+    // The click-outside listener is attached a task after the overlay opens.
+    await afterNextFrames(page)
 
     // Click on an empty area (header of page)
     const header = page.locator('h1').first()
     await header.click()
 
-    // Wait for popup to be removed
-    await page.waitForSelector('#enx-anchored-overlay', {
-      state: 'detached',
-      timeout: 2000,
-    })
-
-    // Double-check it's not visible
-    const popup = page.locator('#enx-anchored-overlay')
-    const exists = await popup.count()
-    expect(exists).toBe(0)
+    await expect(page.locator('#enx-anchored-overlay')).toHaveCount(0)
   })
 
   test('should show different translations for different words', async ({
@@ -89,9 +81,10 @@ test.describe('Content Script - Translation Popup', () => {
       .locator('#enx-anchored-overlay [data-testid="word-popover-header"] h3')
       .textContent()
 
-    // Close popup
+    // Close popup (its click-outside listener is attached a task after it opens)
+    await afterNextFrames(page)
     await page.click('body', { position: { x: 10, y: 10 } })
-    await page.waitForTimeout(300)
+    await expect(page.locator('#enx-anchored-overlay')).toHaveCount(0)
 
     // Click the first highlighted word with different text: the page repeats
     // words, so index 1 can be the same word again (e.g. a title and heading).

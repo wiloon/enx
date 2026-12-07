@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import { enableLearningMode } from './helpers'
 import { test, expect } from './new-user'
 import { loginAvailable, LOGIN_SKIP_REASON, UI_ORIGIN } from './auth'
@@ -7,7 +8,7 @@ const { trialAmount } = readCreditsConfig()
 
 test.describe('New user onboarding', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
-  test.setTimeout(90_000)
+  test.setTimeout(scaled(90_000))
   test('first sign-in grants the configured trial credits', async ({
     page,
     newUser: _,
@@ -94,7 +95,7 @@ test.describe('New user onboarding', () => {
     await expect(page.getByTestId('word-popover-content')).toBeVisible()
     await expect(
       page.getByRole('heading', { name: "You're all set" })
-    ).toBeVisible({ timeout: 15_000 })
+    ).toBeVisible({ timeout: scaled(15_000) })
 
     const saved = await completedWrite
     expect(saved.status(), 'save onboarding completion').toBe(200)

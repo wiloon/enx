@@ -7,6 +7,7 @@ import type { BrowserContext, Page } from '@playwright/test'
 import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import {
+  activeSentenceText,
   clickWordAndWaitForPopup,
   enableLearningMode,
   mockBackendFetch,
@@ -194,13 +195,18 @@ function sentenceTranslatePosts(
   )
 }
 
-async function sendOneSentenceFromPage(page: Page, wordIndex = 0) {
+// Returns the sentence the send marked, so a loop can tell new from repeated.
+async function sendOneSentenceFromPage(
+  page: Page,
+  wordIndex = 0
+): Promise<string> {
   await clickWordAndWaitForPopup(page, wordIndex)
   await page
     .locator(
       '#enx-anchored-overlay [data-testid="word-popover-sentence-translation"]'
     )
     .click()
+  return activeSentenceText(page)
 }
 
 test.describe('Split View shared side panel (ADR-089)', () => {
@@ -241,14 +247,17 @@ test.describe('Split View shared side panel (ADR-089)', () => {
 
     // Widths after the split but before any panel (baseline for collapse).
     await activateTab(context, extensionId, englishTabId)
-    await page.waitForTimeout(300)
+    // Each Split View pane is roughly half the window (spike: ~677 in 1400).
+    await expect
+      .poll(() => page.evaluate(() => window.innerWidth))
+      .toBeLessThan(900)
+    await expect
+      .poll(() => partnerPage.evaluate(() => window.innerWidth))
+      .toBeLessThan(900)
     const splitNoPanel = {
       english: await page.evaluate(() => window.innerWidth),
       partner: await partnerPage.evaluate(() => window.innerWidth),
     }
-    // Each Split View pane is roughly half the window (spike: ~677 in 1400).
-    expect(splitNoPanel.english).toBeLessThan(900)
-    expect(splitNoPanel.partner).toBeLessThan(900)
 
     await openEnxSidePanel(context, extensionId, englishTabId, partnerTabId)
     await activateTab(context, extensionId, englishTabId)
@@ -262,7 +271,7 @@ test.describe('Split View shared side panel (ADR-089)', () => {
     }
 
     // Send the first card before the mirror view is activated.
-    await sendOneSentenceFromPage(page)
+    const firstSentence = await sendOneSentenceFromPage(page)
     await expect
       .poll(async () => sentenceTranslatePosts(await translatePosts(context)))
       .toHaveLength(1)
@@ -271,6 +280,7 @@ test.describe('Split View shared side panel (ADR-089)', () => {
 
     // Switch to the partner view and back: widths must stay at panel-open.
     await activateTab(context, extensionId, partnerTabId)
+    // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts the widths do not change; no event marks "won't".
     await partnerPage.waitForTimeout(300)
     expect(await partnerPage.evaluate(() => window.innerWidth)).toBe(
       panelOpen.partner
@@ -278,6 +288,7 @@ test.describe('Split View shared side panel (ADR-089)', () => {
     expect(await page.evaluate(() => window.innerWidth)).toBe(panelOpen.english)
 
     await activateTab(context, extensionId, englishTabId)
+    // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts the widths do not change; no event marks "won't".
     await page.waitForTimeout(300)
     expect(await page.evaluate(() => window.innerWidth)).toBe(panelOpen.english)
     expect(await partnerPage.evaluate(() => window.innerWidth)).toBe(
@@ -287,16 +298,16 @@ test.describe('Split View shared side panel (ADR-089)', () => {
     // Cards sent while only the owner panel existed, then a new sentence
     // after the partner view was focused: one translate request per sentence.
     await activateTab(context, extensionId, partnerTabId)
-    await partnerPage.waitForTimeout(500)
-    // Partner panel document is created lazily on first activation; shared
-    // history (ADR-090) means no second translate for the prior card.
-    expect(sentenceTranslatePosts(await translatePosts(context))).toHaveLength(
-      1
-    )
-    const mirrorTarget = (await panelTargets(context, englishTabId)).find(
-      id => !ownerTargets.includes(id)
-    )
-    expect(mirrorTarget).toBeDefined()
+    // Partner panel document is created lazily on first activation.
+    let mirrorTarget: string | undefined
+    await expect
+      .poll(async () => {
+        mirrorTarget = (await panelTargets(context, englishTabId)).find(
+          id => !ownerTargets.includes(id)
+        )
+        return mirrorTarget
+      })
+      .toBeDefined()
     await expect
       .poll(() => panelContent(context, mirrorTarget!))
       .toMatchObject({
@@ -304,19 +315,22 @@ test.describe('Split View shared side panel (ADR-089)', () => {
         translation: '译文',
         word: expect.stringMatching(/\S/),
       })
+    // Shared history (ADR-090): the mirror showed the prior card without a
+    // second translate.
+    expect(sentenceTranslatePosts(await translatePosts(context))).toHaveLength(
+      1
+    )
 
     // A new sentence from the English tab: one more translate (not one per panel).
     await activateTab(context, extensionId, englishTabId)
-    for (let i = 1; i < 40; i++) {
-      if (sentenceTranslatePosts(await translatePosts(context)).length >= 2) {
-        break
-      }
+    // Index 0 sent the first sentence: send words until one marks another.
+    const sent = new Set([firstSentence])
+    for (let i = 1; i < 40 && sent.size < 2; i++) {
       try {
-        await sendOneSentenceFromPage(page, i)
+        sent.add(await sendOneSentenceFromPage(page, i))
       } catch {
         break
       }
-      await page.waitForTimeout(300)
     }
     await expect
       .poll(async () => sentenceTranslatePosts(await translatePosts(context)))
@@ -325,13 +339,12 @@ test.describe('Split View shared side panel (ADR-089)', () => {
     // Close from the partner side: both views return to no-panel width.
     await activateTab(context, extensionId, partnerTabId)
     await closePanelOnTab(context, extensionId, partnerTabId)
-    await partnerPage.waitForTimeout(500)
-    expect(await partnerPage.evaluate(() => window.innerWidth)).toBe(
-      splitNoPanel.partner
-    )
-    expect(await page.evaluate(() => window.innerWidth)).toBe(
-      splitNoPanel.english
-    )
+    await expect
+      .poll(() => partnerPage.evaluate(() => window.innerWidth))
+      .toBe(splitNoPanel.partner)
+    await expect
+      .poll(() => page.evaluate(() => window.innerWidth))
+      .toBe(splitNoPanel.english)
 
     // Reopen, then separate the tabs and check the former mirror is disabled.
     await openEnxSidePanel(context, extensionId, englishTabId, partnerTabId)

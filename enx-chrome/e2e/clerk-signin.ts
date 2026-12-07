@@ -1,5 +1,5 @@
 import { clerk, clerkSetup } from '@clerk/testing/playwright'
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 /** Why a Node-side sign-in happens, for the credential-free run marker. */
 export type SignInKind = 'setup' | 'fallback' | 'per-test' | 'isolated'
@@ -15,6 +15,39 @@ export async function signInMarked(
 ): Promise<void> {
   console.log(`[e2e-clerk-signin] kind=${kind}`)
   await clerk.signIn(params)
+}
+
+/**
+ * Sign the website out, safe across the navigation it causes. Use it instead
+ * of `clerk.signOut`, which awaits `Clerk.signOut()` inside the page: Clerk
+ * ends the sign-out by navigating to its after-sign-out URL, and on a loaded
+ * host that navigation lands first and destroys the evaluate's execution
+ * context (#1489, #1578). This starts the sign-out without awaiting it in the
+ * page, then waits from Node until whichever document is current has Clerk
+ * loaded with no user.
+ */
+export async function signOutSettled(page: Page): Promise<void> {
+  await clerk.loaded({ page })
+  const navigated = page.waitForEvent('framenavigated', {
+    predicate: frame => frame === page.mainFrame(),
+  })
+  await page.evaluate(() => {
+    void (window as { Clerk?: { signOut(): Promise<void> } }).Clerk?.signOut()
+  })
+  await navigated
+  await expect
+    .poll(() =>
+      page
+        .evaluate(() => {
+          const c = (window as { Clerk?: { loaded?: boolean; user?: unknown } })
+            .Clerk
+          return c?.loaded === true && c.user == null
+        })
+        // Mid-navigation: the old document is gone, the new one not ready.
+        .catch(() => false)
+    )
+    .toBe(true)
+  await page.waitForLoadState('load')
 }
 
 /** Whether Clerk has loaded on `page` with a signed-in user. */

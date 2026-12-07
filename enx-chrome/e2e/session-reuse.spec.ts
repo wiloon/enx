@@ -1,11 +1,8 @@
+import { scaled } from './timeout-scale'
 import { clerk } from '@clerk/testing/playwright'
 import { hasClerkUser } from './clerk-signin'
 import { test, expect, restoreSharedSession } from './fixtures'
-import {
-  E2E_USER_EMAIL,
-  loginAvailable,
-  LOGIN_SKIP_REASON,
-} from './auth'
+import { E2E_USER_EMAIL, loginAvailable, LOGIN_SKIP_REASON } from './auth'
 
 // ADR-109 probe: a brand-new persistent profile, given only the saved
 // snapshot, must reach a session the extension syncs and enx-api accepts --
@@ -24,7 +21,7 @@ test.describe('Shared Clerk session', () => {
       !sharedSessionFile,
       'runs in the chromium-signed-in project, after auth-setup'
     )
-    test.setTimeout(120_000)
+    test.setTimeout(scaled(120_000))
     await restoreSharedSession(context, uiOrigin, sharedSessionFile!)
 
     const site = await context.newPage()
@@ -40,6 +37,6 @@ test.describe('Shared Clerk session', () => {
       )
       expect(result?.success, JSON.stringify(result)).toBe(true)
       expect(result?.data?.email).toBe(E2E_USER_EMAIL)
-    }).toPass({ timeout: 30_000 })
+    }).toPass({ timeout: scaled(30_000) })
   })
 })

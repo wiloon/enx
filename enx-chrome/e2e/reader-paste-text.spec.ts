@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import type { Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON, UI_ORIGIN } from './auth'
 import { expect, test } from './fixtures'
@@ -38,13 +39,13 @@ async function readPastedText(page: Page, text: string) {
   await expect(async () => {
     await pasteBox.fill(text)
     await expect(startReading).toBeEnabled({ timeout: 1_000 })
-  }).toPass({ timeout: 15_000 })
+  }).toPass({ timeout: scaled(15_000) })
   await startReading.click()
 }
 
 test.describe('Paste-text reader with the extension', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
-  test.setTimeout(90_000)
+  test.setTimeout(scaled(90_000))
 
   test('the page turns on learning mode, and a seeded word looks up and the text saves', async ({
     page,
@@ -61,7 +62,7 @@ test.describe('Paste-text reader with the extension', () => {
     await expect
       .poll(() => isWordHighlighted(page, word), {
         message: `${word} must be highlighted after the page asks for learning mode`,
-        timeout: 15_000,
+        timeout: scaled(15_000),
       })
       .toBe(true)
     const words = await getHighlightedWords(page)

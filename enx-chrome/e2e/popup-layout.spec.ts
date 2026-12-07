@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import type { BrowserContext, Page } from '@playwright/test'
 import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
@@ -48,9 +49,7 @@ async function holdPopupSummary(popup: Page) {
       ) {
         return hold.promise
       }
-      return (
-        original as (...args: unknown[]) => unknown
-      )(message, ...rest)
+      return (original as (...args: unknown[]) => unknown)(message, ...rest)
     }) as typeof chrome.runtime.sendMessage
   })
 }
@@ -158,13 +157,11 @@ test.describe('Popup - layout', () => {
       // Every card a signed-in user can see on an ordinary article page.
       await expect(
         popup.getByRole('button', { name: 'Choose article' })
-      ).toBeVisible({ timeout: 15_000 })
+      ).toBeVisible({ timeout: scaled(15_000) })
       await expect(popup.getByTestId('popup-stats-card')).toBeVisible()
       await releasePopupSummary(popup, POPUP_SUMMARY_WITH_NOTICE)
       await expect(popup.getByText('1,200')).toBeVisible()
-      await expect(
-        popup.getByTestId('popup-stats-credit-notice')
-      ).toBeVisible()
+      await expect(popup.getByTestId('popup-stats-credit-notice')).toBeVisible()
       if (scenario === 'page-only choice') {
         await expect(
           popup.getByRole('button', { name: 'Use automatic' })
@@ -290,14 +287,12 @@ test.describe('Popup - layout', () => {
     await popup.goto(`chrome-extension://${extensionId}/popup.html`)
 
     await expect(popup.getByTestId('popup-stats-card')).toBeVisible({
-      timeout: 15_000,
+      timeout: scaled(15_000),
     })
-    await expect(popup.getByTestId('popup-stats-card').getByText('—')).toHaveCount(
-      2
-    )
     await expect(
-      popup.getByTestId('popup-stats-credit-notice')
-    ).toHaveCount(0)
+      popup.getByTestId('popup-stats-card').getByText('—')
+    ).toHaveCount(2)
+    await expect(popup.getByTestId('popup-stats-credit-notice')).toHaveCount(0)
 
     const before = await popup.evaluate(() => {
       const card = document
@@ -350,7 +345,7 @@ test('signed-out popup keeps the standalone version footer and hides the stats c
   // the sign-in card; stats / feedback stay signed-in only.
   await expect(
     popup.getByRole('button', { name: 'Read with Catglish' })
-  ).toBeVisible({ timeout: 15_000 })
+  ).toBeVisible({ timeout: scaled(15_000) })
   await expect(popup.getByTestId('popup-stats-card')).toHaveCount(0)
   await expect(popup.getByRole('button', { name: /^v\d/ })).toHaveCount(1)
   await expect(

@@ -187,6 +187,7 @@ test.describe('Reading position on a one-page book', () => {
     expect(await sidePanelsOpen(context)).toBe(0)
     // ADR-084: the highlight outlasts any brief flash and clears on the
     // user's next click, like ADR-025's active sentence.
+    // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts the highlight lasts; a duration, not an event.
     await page.waitForTimeout(3000)
     expect(await flashedText(page)).toEqual([SENTENCE])
     await page.mouse.click(5, 5)

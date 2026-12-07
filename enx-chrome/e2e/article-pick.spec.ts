@@ -360,9 +360,7 @@ test.describe('User-picked article', () => {
     await page.mouse.down()
     await page.mouse.up()
     await expect
-      .poll(() => action(context, page, 'getLearningModeStatus'), {
-        timeout: 3000,
-      })
+      .poll(() => action(context, page, 'getLearningModeStatus'))
       .toMatchObject({ status: { status: 'ready' } })
   })
 })

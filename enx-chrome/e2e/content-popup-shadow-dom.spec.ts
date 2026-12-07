@@ -3,10 +3,12 @@
 // is a Range in `CSS.highlights`; a lookup is a coordinate click on the word's
 // on-screen box (clickHighlightedWord / getHighlightedWordRects in helpers.ts).
 
+import { scaled } from './timeout-scale'
 import type { BrowserContext, Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import {
+  afterNextFrames,
   clickHighlightedWord,
   enableLearningMode,
   getHighlightedWords,
@@ -270,10 +272,10 @@ test.describe('Word popup - Shadow DOM React implementation', () => {
 
     for (const { label, index } of scenarios) {
       await page.keyboard.press('Escape')
-      await page.waitForTimeout(150)
+      await expect(page.locator('#enx-anchored-overlay')).toHaveCount(0)
 
       await clickHighlightedWord(page, index)
-      await page.waitForSelector('#enx-anchored-overlay', { timeout: 3000 })
+      await expect(page.locator('#enx-anchored-overlay')).toBeVisible()
 
       const popupBox = await page.locator('#enx-anchored-overlay').boundingBox()
       expect(
@@ -353,9 +355,9 @@ test.describe('Word popup - Shadow DOM React implementation', () => {
 
     await play.click()
 
-    await expect.poll(() => speech.spoken()).toEqual([
-      { text: word.text, lang: 'en-US', voice: STUB_VOICE_NAME },
-    ])
+    await expect
+      .poll(() => speech.spoken())
+      .toEqual([{ text: word.text, lang: 'en-US', voice: STUB_VOICE_NAME }])
     expect(await speech.cancels()).toBeGreaterThan(0)
     expect(mediaRequests).toEqual([])
     // Still the overlay the double-click opened, not a fresh lookup's.
@@ -381,6 +383,7 @@ test.describe('Word popup - Shadow DOM React implementation', () => {
       const box = (await field.boundingBox())!
 
       await page.mouse.dblclick(box.x + 40, box.y + box.height / 2)
+      // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts no popover and no lookup; no event marks "won't".
       await page.waitForTimeout(500)
 
       await expect(page.locator('#enx-anchored-overlay')).toHaveCount(0)
@@ -416,6 +419,7 @@ test.describe('Word popup - Shadow DOM React implementation', () => {
 
     // Nothing closes it a moment later: no account change follows.
     for (let i = 0; i < 6; i++) {
+      // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts the notice stays for 3 s; a duration, not an event.
       await page.waitForTimeout(500)
       await expect(notice).toBeVisible()
     }
@@ -514,7 +518,7 @@ test.describe('Word popup - Shadow DOM React implementation', () => {
 
     await clickHighlightedWord(page, 0)
     await expect(popup).toBeVisible()
-    await page.waitForTimeout(150) // click-outside listener attaches async, see helpers
+    await afterNextFrames(page) // the click-outside listener attaches a task later
     await page.locator('h1').click()
     await expect(popup).toHaveCount(0)
   })
@@ -535,12 +539,10 @@ test.describe('Word popup - Shadow DOM React implementation', () => {
     await markBtn.click()
     await expect(popup).toHaveCount(0)
 
-    await page.waitForTimeout(200)
-
     // ADR-011: a no-longer-reviewable word drops out of every highlight
     // bucket -- its Range disappears from CSS.highlights rather than the old
     // behaviour of the marker element's underline turning white.
-    expect(await isWordHighlighted(page, word)).toBe(false)
+    await expect.poll(() => isWordHighlighted(page, word)).toBe(false)
     expect(await getHighlightedWordsCount(page)).toBeLessThan(countBefore)
   })
 
@@ -607,7 +609,7 @@ test.describe('Word popup - Shadow DOM React implementation', () => {
     // listeners on it) in the heap, which read as a leak here.
     const openAndClose = async (i: number) => {
       await clickHighlightedWord(page, i % count)
-      await page.locator('#enx-anchored-overlay').waitFor({ timeout: 3000 })
+      await page.locator('#enx-anchored-overlay').waitFor()
       await page.evaluate(() => {
         const el = document.getElementById('enx-anchored-overlay') as
           (HTMLElement & { hidePopover: () => void }) | null
@@ -712,7 +714,7 @@ test.describe('Word popup - query count', () => {
 // pointer. Both the word card and the drag-select hint share the rule.
 test.describe('Anchored overlays hide when the reference scrolls off-screen (#523)', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
-  test.describe.configure({ timeout: 90_000 })
+  test.describe.configure({ timeout: scaled(90_000) })
 
   test.beforeEach(
     async ({ context, page, extensionId, signedIn: _signedIn }) => {
@@ -810,7 +812,7 @@ test.describe('Anchored overlays hide when the reference scrolls off-screen (#52
       const rect = article.getBoundingClientRect()
       window.scrollBy(0, rect.bottom - window.innerHeight + 80)
     })
-    await page.waitForTimeout(100)
+    await afterNextFrames(page)
 
     const viewport = page.viewportSize()!
     const words = await getHighlightedWords(page)
@@ -896,7 +898,11 @@ test.describe('Anchored overlays hide when the reference scrolls off-screen (#52
     await wheelWordAboveViewport(page, index, pointer)
     await expect(popup).toBeHidden()
 
-    await page.waitForTimeout(1400)
+    // The delayed lookup lands while the card is still hidden.
+    await expect(
+      popup.locator('[data-testid="word-popover-content"]')
+    ).toBeAttached()
+    await expect(popup).toBeHidden()
     await wheelWordIntoViewport(page, index, pointer)
 
     await expect(popup).toBeVisible()
@@ -968,7 +974,7 @@ test.describe('Anchored overlays hide when the reference scrolls off-screen (#52
     await expect(
       popup.locator('[data-testid="word-popover-content"]')
     ).toBeVisible()
-    await page.waitForTimeout(150)
+    await afterNextFrames(page) // the click-outside listener attaches a task later
 
     await wheelWordAboveViewport(page, index, pointer)
     await expect(popup).toBeHidden()
@@ -1082,7 +1088,7 @@ test.describe('Anchored overlays hide when the reference scrolls off-screen (#52
       const rect = p.getBoundingClientRect()
       window.scrollBy(0, rect.bottom - window.innerHeight + 40)
     })
-    await page.waitForTimeout(100)
+    await afterNextFrames(page)
 
     const points = await paragraphLineDragPoints(page, 4)
     await dragSelect(page, points.lastEnd, points.firstStart)

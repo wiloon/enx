@@ -37,7 +37,7 @@ test.describe('Word highlight preference toggle', () => {
     await setHighlightPref(page, extensionId, false)
 
     await expect
-      .poll(() => getHighlightedWordsCount(page), { timeout: 3000 })
+      .poll(() => getHighlightedWordsCount(page))
       .toBe(0)
   })
 
@@ -52,12 +52,12 @@ test.describe('Word highlight preference toggle', () => {
 
     await setHighlightPref(page, extensionId, false)
     await expect
-      .poll(() => getHighlightedWordsCount(page), { timeout: 3000 })
+      .poll(() => getHighlightedWordsCount(page))
       .toBe(0)
 
     // The delegated click-to-lookup listener is bound regardless of the paint.
     await page.mouse.click(target.x, target.y)
-    await page.waitForSelector('#enx-anchored-overlay', { timeout: 3000 })
+    await page.waitForSelector('#enx-anchored-overlay')
     await expect(page.locator('#enx-anchored-overlay')).toBeVisible()
   })
 
@@ -67,12 +67,12 @@ test.describe('Word highlight preference toggle', () => {
   }) => {
     await setHighlightPref(page, extensionId, false)
     await expect
-      .poll(() => getHighlightedWordsCount(page), { timeout: 3000 })
+      .poll(() => getHighlightedWordsCount(page))
       .toBe(0)
 
     await setHighlightPref(page, extensionId, true)
     await expect
-      .poll(() => getHighlightedWordsCount(page), { timeout: 3000 })
+      .poll(() => getHighlightedWordsCount(page))
       .toBeGreaterThan(0)
 
     // and the repainted words are clickable again
