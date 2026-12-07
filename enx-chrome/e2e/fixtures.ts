@@ -157,10 +157,10 @@ async function ensureSharedSession(
     fallbackSignIns++
     // Start clean, and keep the init script from putting the old snapshot back.
     await context.clearCookies()
-    await site.evaluate(() => {
-      sessionStorage.setItem(NO_RESTORE_KEY, '1')
+    await site.evaluate(noRestoreKey => {
+      sessionStorage.setItem(noRestoreKey, '1')
       localStorage.clear()
-    })
+    }, NO_RESTORE_KEY)
     await site.goto(`${uiOrigin}/`)
     await clerk.loaded({ page: site })
     await signInMarked('fallback', { page: site, emailAddress: E2E_USER_EMAIL })
