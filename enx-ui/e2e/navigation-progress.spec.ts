@@ -1,5 +1,6 @@
 import { scaled } from './timeout-scale'
 import { test, expect, type Page } from '@playwright/test'
+import { NAVIGATION_PROGRESS_SHOW_DELAY_MS } from '../src/lib/navigationProgress'
 
 const bar = (page: Page) => page.getByTestId('navigation-progress')
 
@@ -70,8 +71,13 @@ test.describe('navigation progress bar', () => {
   })
 
   test('does not flash the bar on a fast navigation', async ({ page }) => {
+    // "Fast" means the navigation finishes before the show delay elapses. On a
+    // loaded host a real navigation can take longer, so the clock is paused
+    // through it (#1578): the show timer cannot fire until the route changed,
+    // and running the clock past the delay afterwards proves it was cancelled.
+    await page.clock.install()
     // Every page renders per request (ADR-105) and next dev compiles on first
-    // visit, so warm the target: only a warm render is the "fast" case.
+    // visit, so warm the target.
     await page.goto('/privacy')
     await page.goto('/')
 
@@ -90,6 +96,7 @@ test.describe('navigation progress bar', () => {
     // / and the legal pages share one root layout, so this is a client
     // navigation. /pricing is not a fast target: it loads data from enx-api
     // on each request.
+    await page.clock.pauseAt(Date.now() + 1000)
     await page
       .getByRole('contentinfo')
       .getByRole('link', { name: 'Privacy Policy' })
@@ -98,9 +105,9 @@ test.describe('navigation progress bar', () => {
     await expect(
       page.getByRole('heading', { level: 1, name: /Privacy/ })
     ).toBeVisible()
-    // Give a late-showing bar time to appear before asserting it never did.
-    // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts the bar never shows; no event marks "won't".
-    await page.waitForTimeout(1000)
+    // Past the show delay: a show timer still armed would fire now.
+    await page.clock.runFor(NAVIGATION_PROGRESS_SHOW_DELAY_MS * 2)
+    await page.clock.resume()
     await expect(bar(page)).toHaveCount(0)
     const state = await page.evaluate(() => {
       const w = window as unknown as Record<string, unknown>
