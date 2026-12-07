@@ -2,6 +2,7 @@ import { readFileSync } from 'fs'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import { openPopup } from './helpers'
+import { expectSharedUserStillSignedIn } from './shared-session-check'
 
 // ADR-015: the popup never signs in itself (OAuth can't finish in a popup that
 // closes on blur); it sends the user to the website and picks the session up
@@ -128,12 +129,14 @@ test.describe('Popup - send feedback', () => {
   })
 })
 
-test.describe('Popup - sign out', () => {
+test.describe('Popup - sign out', { tag: '@isolated' }, () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   test('signs out in place, without reloading the popup', async ({
+    browser,
     page,
     extensionId,
+    uiOrigin,
     signedIn: _signedIn,
   }) => {
     await openPopup(page, extensionId)
@@ -153,5 +156,8 @@ test.describe('Popup - sign out', () => {
       page.getByRole('button', { name: 'Sign in on the website' })
     ).toBeVisible({ timeout: 15_000 })
     expect(navigations).toBe(0)
+
+    // This test's own session is gone; the shared user's saved one is not.
+    await expectSharedUserStillSignedIn(browser, uiOrigin)
   })
 })

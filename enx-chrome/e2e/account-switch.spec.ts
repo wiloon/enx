@@ -1,6 +1,7 @@
 import { clerk } from '@clerk/testing/playwright'
 import { signInMarked } from './clerk-signin'
 import { test, expect } from './new-user'
+import { expectSharedUserStillSignedIn } from './shared-session-check'
 import { loginAvailable, LOGIN_SKIP_REASON, UI_ORIGIN } from './auth'
 import {
   enableLearningMode,
@@ -9,11 +10,12 @@ import {
   waitForContentScript,
 } from './helpers'
 
-test.describe('Account-owned review lists', () => {
+test.describe('Account-owned review lists', { tag: '@isolated' }, () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   for (const signOutFrom of ['popup', 'website'] as const) {
     test(`${signOutFrom} sign-out clears active and stopped pages before another account signs in`, async ({
+      browser,
       context,
       page,
       extensionId,
@@ -70,6 +72,9 @@ test.describe('Account-owned review lists', () => {
       await expect
         .poll(() => sendToPage(page.url(), 'getPageInfo'))
         .toMatchObject({ isEnxEnabled: false })
+
+      // This test's own session is gone; the shared user's saved one is not.
+      await expectSharedUserStillSignedIn(browser, UI_ORIGIN)
 
       await signInMarked('isolated', {
         page: website,

@@ -15,6 +15,8 @@ import {
   AUTH_SETUP_PROJECT,
   authStatePath,
   initAuthRunId,
+  ISOLATED_SESSION_SPECS,
+  ISOLATED_TAG,
   sharedSessionSpecs,
 } from './e2e/session-state'
 
@@ -23,9 +25,11 @@ initAuthRunId()
 
 // Specs that reuse the run's saved Clerk session run in `chromium-signed-in`,
 // behind `auth-setup`. A setup failure blocks only them. The rest stay in
-// `chromium`, including the ISOLATED_SESSION_SPECS (account-switch and
-// popup-login), which sign the shared user out or switch accounts and so sign
-// in per test; the fresh-user specs (new-user-welcome, invite-link,
+// `chromium`. The cases tagged @isolated (account-switch, and popup-login's
+// sign-out) sign the shared user out or switch accounts, so they sign in per
+// test and compare against the snapshot: only they run in `chromium-isolated`,
+// behind `auth-setup`. The rest of popup-login stays in `chromium` and runs
+// when setup fails. The fresh-user specs (new-user-welcome, invite-link,
 // ai-word-and-credits) create their own users. Without Clerk credentials
 // there is no setup and everything stays in `chromium`, signed-in specs
 // skipping.
@@ -36,6 +40,11 @@ initAuthRunId()
 const sharedSession = loginAvailable && process.env.E2E_SHARED_SESSION === '1'
 const sharedSessionMatch = sharedSession
   ? sharedSessionSpecs().map(name => `**/${name}`)
+  : []
+// The @isolated cases sign in per test, but compare against the snapshot after
+// they sign out, so in a shared run they wait for `auth-setup` too.
+const isolatedMatch = sharedSession
+  ? ISOLATED_SESSION_SPECS.map(name => `**/${name}`)
   : []
 
 // ADR-037: a throwaway enx-api database per run, never the developer's own.
@@ -115,7 +124,11 @@ export default defineConfig<ExtensionOptions>({
     {
       name: 'chromium',
       // A project's testIgnore replaces the top-level one.
-      testIgnore: [/homelab-.*\.spec\.ts/, ...sharedSessionMatch],
+      testIgnore: [
+        /homelab-.*\.spec\.ts/,
+        ...sharedSessionMatch,
+      ],
+      grepInvert: sharedSession ? new RegExp(ISOLATED_TAG) : undefined,
       use: {
         ...devices['Desktop Chrome'],
         // Headless by default (Chromium's new headless mode loads extensions,
@@ -130,6 +143,15 @@ export default defineConfig<ExtensionOptions>({
             testMatch: /auth\.setup\.ts/,
             // One shared sign-in: a retry would be a second one.
             retries: 0,
+            use: { ...devices['Desktop Chrome'], headless: true },
+          },
+          {
+            // Per-test sign-in (no sharedSessionFile), then a fresh context
+            // restored from the shared snapshot checks it survived.
+            name: 'chromium-isolated',
+            testMatch: isolatedMatch,
+            grep: new RegExp(ISOLATED_TAG),
+            dependencies: [AUTH_SETUP_PROJECT],
             use: { ...devices['Desktop Chrome'], headless: true },
           },
           {
