@@ -526,6 +526,16 @@ tasks:
     cmds:
       - task: test:e2e
 
+  e2e:stress:
+    desc: "Run the e2e suites on a host loaded on purpose (#1578). SUITE=ui|chrome|all (all), ROUNDS (1), STRESS_CPUS (2), E2E_TIMEOUT_SCALE (3); args after -- go to playwright"
+    env:
+      ROUNDS: '{{.ROUNDS | default "1"}}'
+      STRESS_CPUS: '{{.STRESS_CPUS | default "2"}}'
+      STRESS_LOAD: '{{.STRESS_LOAD | default .STRESS_CPUS | default "2"}}'
+      E2E_TIMEOUT_SCALE: '{{.E2E_TIMEOUT_SCALE | default "3"}}'
+    cmds:
+      - bash scripts/e2e-stress.sh {{.SUITE | default "all"}} {{.CLI_ARGS}}
+
   test:ui:
     desc: Run enx-ui tests
     dir: enx-ui

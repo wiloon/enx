@@ -64,6 +64,16 @@ Signed-in e2e uses Clerk's official testing package, `@clerk/testing`, against t
 
 **E2E gate.** An acceptance item that needs a specific or repeated Playwright run goes in the issue as an `## E2E gate` section: one line of specs from one sub-project and an optional repeat. enx-chrome specs are written `e2e/invite-link.spec.ts` or `enx-chrome/e2e/invite-link.spec.ts`, enx-ui specs `enx-ui/e2e/welcome.spec.ts`; e.g. `enx-ui/e2e/welcome.spec.ts --repeat-each=15` (N up to 50, homelab specs excluded). On ser8 the runner runs it with no retries before each push of the slice that completes the issue, a red gate takes the repair loop, and the result lands on the PR. Before every push it also runs the `enx-chrome/e2e/` and `enx-ui/e2e/` specs the change adds or edits, minus the gate's.
 
+## E2E on a loaded host
+
+ser8 runs several tasks at once, so every e2e test must pass on a loaded host, not just an idle one (#1578).
+
+- **Wait for the condition.** Each wait names what the next step needs: a web-first `expect(...)`, `expect.poll`, `waitForURL`, `waitForResponse`, or in enx-chrome `afterNextFrames(page)` (the page's pending frames, observer callbacks and `setTimeout(0)` work, such as the overlay's click-outside listener) and `activeSentenceText(page)` (the sentence a send just marked). After a click that navigates, wait for the navigation before acting on the page.
+- **A fixed wait states why.** Lint rejects `waitForTimeout`. A wait that proves something does *not* happen, or lasts a duration, keeps it behind `// eslint-disable-next-line no-restricted-syntax -- Fixed wait: <why>`.
+- **One timeout scale.** `E2E_TIMEOUT_SCALE` (default 1) multiplies the per-test, `expect` and `webServer` timeouts in both `playwright.config.ts`. An explicit timeout in a spec goes through `scaled(ms)` from `e2e/timeout-scale.ts`; raise the default or the scale, not one test.
+- **Stress run.** `task e2e:stress SUITE=ui|chrome|all ROUNDS=3 -- <playwright args>` (`scripts/e2e-stress.sh`) pins the run to `STRESS_CPUS` cores with `taskset`, runs busy loops on those cores, and sets `E2E_TIMEOUT_SCALE=3`. It needs the usual Clerk env. Reproduce a suspected timing flake with it, e.g. `task e2e:stress SUITE=chrome -- e2e/invite-link.spec.ts --repeat-each=5`. `taskset` is Linux-only: on macOS the run is unpinned and milder, so use ser8 for evidence.
+- **Retries are no fix.** A test that needs a retry to pass under stress has a timing bug: fix it or file it.
+
 ## Screenshots for manual checks
 
 When a PR lists manual checks, shoot each item a human must look at:
