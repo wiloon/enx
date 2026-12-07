@@ -2,8 +2,8 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
-import RefundPolicyPage, { metadata as en } from './RefundEn'
-import RefundPolicyZhPage, { metadata as zh } from './RefundZh'
+import RefundPolicyPage, { legalMetadata as en } from './RefundEn'
+import RefundPolicyZhPage, { legalMetadata as zh } from './RefundZh'
 
 // /refund (English) and /zh/refund (Chinese), ADR-096 Decision 3.
 
@@ -13,7 +13,7 @@ export async function generateMetadata({
   const { locale } = await params
   if (!isUiLanguage(locale)) notFound()
   return {
-    ...(locale === 'zh' ? zh : en),
+    ...(locale === 'zh' ? zh() : en()),
     alternates: localisedAlternates(
       '/refund',
       locale,

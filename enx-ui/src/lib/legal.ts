@@ -7,6 +7,10 @@
 // A privacy policy naming the wrong entity, or no entity, is worse than
 // none: it is a representation to users and to two review processes.
 
+import { CN_EDITION_PROFILE } from './cnEdition'
+import { currentEdition } from './runtimeEnv'
+import { SITE } from './site'
+
 export const LEGAL = {
   // --- Who operates the service -------------------------------------------
   // Catglish is run by ONE PERSON, not a company (decided 2026-09-18). That
@@ -121,6 +125,17 @@ export const AI_PROVIDER = {
  * asks the same question in different words. Keeping the list in code means
  * adding an integration puts this file in the diff.
  */
+export type Subprocessor = {
+  name: string
+  purpose: string
+  purposeZh: string
+  data: string
+  dataZh: string
+  location: string
+  locationZh: string
+  url: string
+}
+
 export const SUBPROCESSORS = [
   {
     name: 'Clerk',
@@ -178,4 +193,111 @@ export const SUBPROCESSORS = [
     locationZh: LEGAL.hostingRegion,
     url: 'https://aws.amazon.com/privacy/',
   },
-] as const
+] as const satisfies readonly Subprocessor[]
+
+/**
+ * The China edition's legal data (#1425; ADR-035 Decisions 3 and 5, ADR-036,
+ * ADR-113). The operator, site name, addresses and hosting come from
+ * CN_EDITION_PROFILE; this holds what only the legal pages need.
+ */
+export const CN_LEGAL = {
+  // Independent of the mailbox addresses in the profile.
+  websiteDomain: 'catglish.net',
+  // The browser whose extension settings the privacy policy points to.
+  browser: 'Microsoft Edge',
+  // The AI provider the China edition calls directly (no aggregator).
+  ai: {
+    ...AI_PROVIDER,
+    // The model filing number; null until the owner confirms it before the
+    // public AI launch (ADR-035 Decision 5.3). The disclosure line is omitted
+    // while it is null.
+    filingNumber: null as string | null,
+  },
+  subprocessors: [
+    {
+      name: 'Alibaba Cloud',
+      purpose: 'Hosting',
+      purposeZh: '服务器托管',
+      data: 'All data described in this policy',
+      dataZh: '本政策中描述的全部数据',
+      location: 'Hangzhou, mainland China (cn-hangzhou)',
+      locationZh: '中国大陆杭州（cn-hangzhou）',
+      url: 'https://www.alibabacloud.com/help/en/legal/latest/alibaba-cloud-international-website-privacy-policy',
+    },
+    {
+      name: 'Tencent / WeChat',
+      purpose: 'WeChat sign-in and WeChat Pay',
+      purposeZh: '微信登录与微信支付',
+      data: 'Your WeChat unionid for sign-in, and the payment details of a WeChat Pay top-up',
+      dataZh: '用于登录的微信 unionid，以及微信支付充值的支付信息',
+      location: 'Mainland China',
+      locationZh: '中国大陆',
+      url: 'https://www.wechat.com/en/privacy_policy.html',
+    },
+    {
+      name: 'Alipay',
+      purpose: 'Payments',
+      purposeZh: '支付',
+      data: 'The payment details of an Alipay top-up',
+      dataZh: '支付宝充值的支付信息',
+      location: 'Mainland China',
+      locationZh: '中国大陆',
+      url: 'https://www.alipay.com/',
+    },
+    {
+      name: AI_PROVIDER.name,
+      purpose: 'Sentence and in-context translation',
+      purposeZh: '整句与语境内翻译',
+      data: 'The sentence or phrase you select, and the word you clicked',
+      dataZh: '你划选的句子或短语，以及你点击的那个词',
+      location: AI_PROVIDER.location,
+      locationZh: AI_PROVIDER.locationZh,
+      url: AI_PROVIDER.privacyUrl,
+    },
+  ] as const satisfies readonly Subprocessor[],
+}
+
+/** What the legal pages print for the running edition. */
+export type EditionLegal = {
+  edition: 'global' | 'cn'
+  operator: string
+  siteName: string
+  websiteDomain: string
+  browser: string
+  contactEmail: string
+  privacyEmail: string
+  ai: typeof CN_LEGAL.ai
+  subprocessors: readonly Subprocessor[]
+}
+
+/**
+ * The legal data of the deployment's edition, read per call (the edition is a
+ * runtime setting). The shared sections of each legal page print these values;
+ * the sections that differ by edition branch on `edition`.
+ */
+export function editionLegal(): EditionLegal {
+  if (currentEdition() === 'cn') {
+    return {
+      edition: 'cn',
+      operator: CN_EDITION_PROFILE.operator,
+      siteName: CN_EDITION_PROFILE.siteName,
+      websiteDomain: CN_LEGAL.websiteDomain,
+      browser: CN_LEGAL.browser,
+      contactEmail: CN_EDITION_PROFILE.contactEmail,
+      privacyEmail: CN_EDITION_PROFILE.privacyEmail,
+      ai: CN_LEGAL.ai,
+      subprocessors: CN_LEGAL.subprocessors,
+    }
+  }
+  return {
+    edition: 'global',
+    operator: LEGAL.operatorName,
+    siteName: SITE.name,
+    websiteDomain: 'catglish.com',
+    browser: 'Chrome',
+    contactEmail: LEGAL.contactEmail,
+    privacyEmail: LEGAL.privacyEmail,
+    ai: { ...AI_PROVIDER, filingNumber: null },
+    subprocessors: SUBPROCESSORS,
+  }
+}

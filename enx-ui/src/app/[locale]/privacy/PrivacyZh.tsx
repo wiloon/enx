@@ -6,8 +6,8 @@ import {
   Term,
   legalHref,
 } from '@/components/site/LegalPage'
-import { AI_PROVIDER, LEGAL, SUBPROCESSORS } from '@/lib/legal'
-import { SITE } from '@/lib/site'
+import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
+import { LEGAL, editionLegal } from '@/lib/legal'
 
 // 隐私政策（中文版）。LAUNCH-CHECKLIST §6.2b。
 //
@@ -17,31 +17,129 @@ import { SITE } from '@/lib/site'
 // ⚠️ 中文版声明「以中文版为准」（见 LegalPage 的 translationNote）。运营者常居
 // 中国大陆、管辖写中国法、用户是中文用户，真出争议时法院看的就是用户实际读到
 // 的那一版。所以这里的措辞不是「译得差不多就行」。
+//
+// 中国版（EDITION=cn，#1425）复用共享小节，数值取自 editionLegal()；
+// 只有有差异的小节按 `cn` 分支。
 
-export const metadata: Metadata = {
-  title: `隐私政策 — ${SITE.name}`,
-  description: `${SITE.name} 如何处理你的数据：收集什么、刻意不收集什么、还有谁会拿到。`,
+export function legalMetadata(): Metadata {
+  const { siteName } = editionLegal()
+  return {
+    title: `隐私政策 — ${siteName}`,
+    description: `${siteName} 如何处理你的数据：收集什么、刻意不收集什么、还有谁会拿到。`,
+  }
 }
 
 export default function PrivacyPolicyZhPage() {
+  const L = editionLegal()
+  const cn = L.edition === 'cn'
+  const name = L.siteName
+
+  const storedRows: string[][] = [
+    cn
+      ? ['你的微信 unionid 与账号标识', '用于登录你的账号', '账号存续期间']
+      : [
+          '邮箱地址与账号标识',
+          '用于登录，以及就账号事宜联系你',
+          '账号存续期间',
+        ],
+    [
+      '你查过的词、查询次数、以及你是否已标记为「认识」',
+      '这就是你的生词本和复习计划',
+      '账号存续期间',
+    ],
+    [
+      '你粘贴进阅读器的文本',
+      '方便你回头再读',
+      '7 天后自动删除（最多保留最近 50 篇）',
+    ],
+    [
+      '你保存的每个页面的网址和标题，以及保存时间',
+      `你在 ${L.websiteDomain} 上的收藏列表，方便你在任何设备上回到这个页面`,
+      '直到你删除为止（最多 1000 个页面）',
+    ],
+    [
+      '每日总量：阅读词数、文章数、查词次数',
+      '阅读统计页上的图表',
+      '账号存续期间',
+    ],
+    [
+      '查词事件：每次查词的时间和时区 —— 不含查的是哪个词，也不含在哪个页面',
+      `阅读统计页上的查词次数，以及统计每天有多少人在用 ${name}`,
+      '最多保留 100 天，之后自动删除，只保留按天的查词次数',
+    ],
+    [
+      '每日查词用量：每天一个计数，记录你用了多少每日查词上限、被拒了多少 —— 不含查的是哪些词，也不含在哪个页面',
+      '执行每日查词上限，并了解有多少人会用到上限',
+      '最多保留 100 天，之后自动删除',
+    ],
+    [
+      '免登录查词用量：不登录查词时，扩展生成的随机标识的哈希值，以及当天的查词次数 —— 不含查的是哪些词，不含在哪个页面，也不含你的 IP 地址',
+      '执行免登录查词的每日上限',
+      '最多保留 2 天，之后自动删除',
+    ],
+    [
+      `你发给我们的反馈：你用「Send feedback」写下的内容，或你在 ${name} 读不了的页面上点「Send report」时的页面。随之保存：页面地址（经过清理，发送前显示给你，可修改或清空）、出了什么问题、应用版本、浏览器名称和主版本号，以及从扩展发送时：学习模式是否开启、用哪个站点适配器读取页面、文章是自动识别还是你自己选的。如果你开启了正文选择分享，还有你确认的每个选择：清理后的页面地址、正文的选择器、自动识别的结果和扩展版本`,
+      '以便我们发现和修复问题',
+      '不会自动删除；注销账号时一并删除',
+    ],
+    cn
+      ? [
+          '积分余额、充值订单记录，以及每次 AI 调用的记录（哪个功能、花了多少）',
+          '计费，以及让你看到积分花在了哪里',
+          '账号存续期间；税务与会计法规要求的期限另计',
+        ]
+      : [
+          '订阅状态、积分余额，以及每次 AI 调用的记录（哪个功能、花了多少）',
+          '计费，以及让你看到积分花在了哪里',
+          '账号存续期间；税务与会计法规要求的期限另计',
+        ],
+    ...(cn
+      ? []
+      : [
+          [
+            '崩溃报告与错误诊断信息',
+            '用于发现和修复缺陷',
+            '按 Sentry 的保留期',
+          ],
+        ]),
+  ]
+
   return (
     <LegalPage
       locale="zh"
       enHref="/privacy"
       title="隐私政策"
-      intro={`${SITE.name} 是一个阅读工具，这意味着它会看到你在读什么。本页说清楚：这里面有多少被留下了，又有多少被刻意丢掉了。`}
+      chineseGoverns
+      intro={`${name} 是一个阅读工具，这意味着它会看到你在读什么。本页说清楚：这里面有多少被留下了，又有多少被刻意丢掉了。`}
     >
       <Section heading="我们是谁">
-        <p>
-          {SITE.name} 由 <Term>{LEGAL.operatorName}</Term> 一个人开发和运营，
-          {LEGAL.operatorRoleZh}，常居{LEGAL.jurisdictionZh}。
-          没有公司，也没有团队 —— 本页说「我们」的时候，指的是一个人。
-        </p>
-        <p>
-          这一点有实际意义：你的数据只经过这一个人和下面列出的服务商之手，再没有别人。
-          本政策相关的任何事情，包括要求删除你的数据，请写信到{' '}
-          <Term>{LEGAL.privacyEmail}</Term>。
-        </p>
+        {cn ? (
+          <>
+            <p>
+              {name} 由 <Term>{L.operator}</Term>{' '}
+              开发和运营，该公司注册于中国大陆。
+              本页说「我们」的时候，指的就是这家公司。
+            </p>
+            <p>
+              你的数据只经过运营者和下面列出的服务商之手，再没有别人。
+              本政策相关的任何事情，包括要求删除你的数据，请写信到{' '}
+              <Term>{L.privacyEmail}</Term>。
+            </p>
+          </>
+        ) : (
+          <>
+            <p>
+              {name} 由 <Term>{L.operator}</Term> 一个人开发和运营，
+              {LEGAL.operatorRoleZh}，常居{LEGAL.jurisdictionZh}。
+              没有公司，也没有团队 —— 本页说「我们」的时候，指的是一个人。
+            </p>
+            <p>
+              这一点有实际意义：你的数据只经过这一个人和下面列出的服务商之手，再没有别人。
+              本政策相关的任何事情，包括要求删除你的数据，请写信到{' '}
+              <Term>{L.privacyEmail}</Term>。
+            </p>
+          </>
+        )}
       </Section>
 
       <Section heading="一句话版本">
@@ -59,11 +157,19 @@ export default function PrivacyPolicyZhPage() {
               当你在某个页面上点<Term>「保存」</Term>
               时，我们把这个页面的网址和标题存进你的收藏列表，直到你删除为止。
             </>,
-            <>
-              当你要求翻译整句时，那句话会被发送到{' '}
-              <Term>{AI_PROVIDER.name}</Term> 运行的 AI 模型，处理位置在
-              {AI_PROVIDER.locationZh}。我们不留副本。
-            </>,
+            cn ? (
+              <>
+                当你要求翻译整句时，那句话会被直接发送给{' '}
+                <Term>{L.ai.name}</Term>，处理位置在{L.ai.locationZh}
+                。我们不留副本。
+              </>
+            ) : (
+              <>
+                当你要求翻译整句时，那句话会被发送到 <Term>{L.ai.name}</Term>{' '}
+                运行的 AI 模型，处理位置在
+                {L.ai.locationZh}。我们不留副本。
+              </>
+            ),
             <>我们不出售你的数据，也不用它做广告。</>,
           ]}
         />
@@ -101,19 +207,19 @@ export default function PrivacyPolicyZhPage() {
         <p>
           安装扩展并不会让它获得所有网站的访问权限。它
           <Term>一次只为一个网站</Term>
-          向你申请权限，而且只在你选择让 Catglish 在该网站上自动开启时才申请；
-          你随时可以在 Chrome 的扩展设置里收回。页面的全文
+          向你申请权限，而且只在你选择让 {name} 在该网站上自动开启时才申请；
+          你随时可以在 {L.browser} 的扩展设置里收回。页面的全文
           <Term>从不发送到我们的服务器</Term>
           。页面的网址和标题也从不发送、从不保存，除非你点「保存」收藏这个页面，或者把它作为反馈发给我们：在
-          Catglish 读不了的页面上点「Send
+          {name} 读不了的页面上点「Send
           report」，或者在扩展弹窗或账号菜单里点「Send
           feedback」——发送前你会看到清理后的地址，可以修改或清空；或者在你同意后分享你手动选择的正文（见下文）。
         </p>
       </Section>
 
-      <Section heading="不登录账号使用 Catglish">
+      <Section heading={`不登录账号使用 ${name}`}>
         <p>
-          不登录也可以点击单词查看词典释义。不登录账号使用 Catglish
+          不登录也可以点击单词查看词典释义。不登录账号使用 {name}{' '}
           时，我们会收到你点击的单词、扩展生成的随机设备标识，以及你的 IP
           地址。这个标识是随机生成的，不是从你的设备、浏览器或任何关于你的信息推算出来的。
         </p>
@@ -127,6 +233,12 @@ export default function PrivacyPolicyZhPage() {
       </Section>
 
       <Section heading="我们保存什么">
+        {cn && (
+          <p>
+            你通过我们自建的 Logto 进行微信登录。它给我们的是你的微信
+            unionid，即你的微信账号的稳定标识。微信登录不会提供邮箱地址或手机号，我们也不会索取。
+          </p>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="text-foreground">
@@ -137,63 +249,7 @@ export default function PrivacyPolicyZhPage() {
               </tr>
             </thead>
             <tbody>
-              {[
-                [
-                  '邮箱地址与账号标识',
-                  '用于登录，以及就账号事宜联系你',
-                  '账号存续期间',
-                ],
-                [
-                  '你查过的词、查询次数、以及你是否已标记为「认识」',
-                  '这就是你的生词本和复习计划',
-                  '账号存续期间',
-                ],
-                [
-                  '你粘贴进阅读器的文本',
-                  '方便你回头再读',
-                  '7 天后自动删除（最多保留最近 50 篇）',
-                ],
-                [
-                  '你保存的每个页面的网址和标题，以及保存时间',
-                  '你在 catglish.com 上的收藏列表，方便你在任何设备上回到这个页面',
-                  '直到你删除为止（最多 1000 个页面）',
-                ],
-                [
-                  '每日总量：阅读词数、文章数、查词次数',
-                  '阅读统计页上的图表',
-                  '账号存续期间',
-                ],
-                [
-                  '查词事件：每次查词的时间和时区 —— 不含查的是哪个词，也不含在哪个页面',
-                  '阅读统计页上的查词次数，以及统计每天有多少人在用 Catglish',
-                  '最多保留 100 天，之后自动删除，只保留按天的查词次数',
-                ],
-                [
-                  '每日查词用量：每天一个计数，记录你用了多少每日查词上限、被拒了多少 —— 不含查的是哪些词，也不含在哪个页面',
-                  '执行每日查词上限，并了解有多少人会用到上限',
-                  '最多保留 100 天，之后自动删除',
-                ],
-                [
-                  '免登录查词用量：不登录查词时，扩展生成的随机标识的哈希值，以及当天的查词次数 —— 不含查的是哪些词，不含在哪个页面，也不含你的 IP 地址',
-                  '执行免登录查词的每日上限',
-                  '最多保留 2 天，之后自动删除',
-                ],
-                [
-                  '你发给我们的反馈：你用「Send feedback」写下的内容，或你在 Catglish 读不了的页面上点「Send report」时的页面。随之保存：页面地址（经过清理，发送前显示给你，可修改或清空）、出了什么问题、应用版本、浏览器名称和主版本号，以及从扩展发送时：学习模式是否开启、用哪个站点适配器读取页面、文章是自动识别还是你自己选的。如果你开启了正文选择分享，还有你确认的每个选择：清理后的页面地址、正文的选择器、自动识别的结果和扩展版本',
-                  '以便我们发现和修复问题',
-                  '不会自动删除；注销账号时一并删除',
-                ],
-                [
-                  '订阅状态、积分余额，以及每次 AI 调用的记录（哪个功能、花了多少）',
-                  '计费，以及让你看到积分花在了哪里',
-                  '账号存续期间；税务与会计法规要求的期限另计',
-                ],
-                [
-                  '崩溃报告与错误诊断信息',
-                  '用于发现和修复缺陷',
-                  '按 Sentry 的保留期',
-                ],
-              ].map(([data, why, kept]) => (
+              {storedRows.map(([data, why, kept]) => (
                 <tr key={data} className="border-b border-border/60 align-top">
                   <td className="py-3 pr-4">{data}</td>
                   <td className="py-3 pr-4">{why}</td>
@@ -226,12 +282,12 @@ export default function PrivacyPolicyZhPage() {
           存之前，网址里的登录信息、「#」之后的部分和跟踪参数（例如{' '}
           <code>utm_source</code>）会被去掉。我们不保存页面的正文。
           我们的应用没有任何界面能让你以外的人浏览你的收藏列表。你可以在
-          catglish.com 的「Saved
+          {L.websiteDomain} 的「Saved
           Pages」页面编辑或删除任何一个收藏，删除之前它会一直保留。
           你只是读过、没有点「保存」的页面，我们这边不会留下任何记录：你的浏览记录从不上传。
         </p>
         <p>
-          第二种是你发给我们的反馈。当 Catglish
+          第二种是你发给我们的反馈。当 {name}{' '}
           无法处理某个页面时，扩展会询问是否把该页面的地址发给我们。
           它会完整显示将要发送的内容，你点击「Send
           report」之前不会发送任何东西。地址只保留站点和路径部分
@@ -240,7 +296,8 @@ export default function PrivacyPolicyZhPage() {
           它只用于发现和修复问题，不用于统计或用户画像。
         </p>
         <p>
-          你也可以用「Send feedback」给我们写信，入口在扩展弹窗和 catglish.com
+          你也可以用「Send feedback」给我们写信，入口在扩展弹窗和{' '}
+          {L.websiteDomain}{' '}
           的账号菜单里。我们保存你写的内容和你当时所在页面的地址，地址按同样的规则清理；发送前表单会显示这个地址，你可以修改或清空。
           随之保存的还有应用版本、浏览器名称和主版本号，以及从扩展发送时：学习模式是否开启、用哪个站点适配器读取页面、文章是自动识别还是你自己选的。
           我们从不发送页面的正文、标题或截图。
@@ -261,19 +318,32 @@ export default function PrivacyPolicyZhPage() {
 
       <Section heading="整句翻译与 AI">
         <p>
-          当你划选一个句子或短语并要求翻译时，这段文本 ——
-          以及你点击的那个词（如果有） —— 会被发送到{' '}
-          <Term>{AI_PROVIDER.name}</Term>（{AI_PROVIDER.entityZh}） 运行的{' '}
-          <Term>{AI_PROVIDER.model}</Term> 模型，处理位置在{' '}
-          <Term>{AI_PROVIDER.locationZh}</Term>。
+          {cn ? (
+            <>
+              当你划选一个句子或短语并要求翻译时，这段文本 ——
+              以及你点击的那个词（如果有） —— 会被直接发送给{' '}
+              <Term>{L.ai.name}</Term>（{L.ai.entityZh}），由其在{' '}
+              <Term>{L.ai.locationZh}</Term> 运行 <Term>{L.ai.model}</Term>{' '}
+              模型处理，中间没有其他 AI 服务商或聚合平台。
+            </>
+          ) : (
+            <>
+              当你划选一个句子或短语并要求翻译时，这段文本 ——
+              以及你点击的那个词（如果有） —— 会被发送到{' '}
+              <Term>{L.ai.name}</Term>（{L.ai.entityZh}） 运行的{' '}
+              <Term>{L.ai.model}</Term> 模型，处理位置在{' '}
+              <Term>{L.ai.locationZh}</Term>。
+            </>
+          )}
           这只在你明确划选文本时发生，不会在你阅读过程中发生。
         </p>
+        {cn && L.ai.filingNumber && <p>模型备案号：{L.ai.filingNumber}</p>}
         <p>
           我们不在服务器上保存这个句子或它的译文。我们保存的是一条计费记录：
           这次调用发生了、花了多少、在什么时候 —— 不包含内容。
-          {AI_PROVIDER.name} 对该文本的处理适用{' '}
+          {L.ai.name} 对该文本的处理适用{' '}
           <a
-            href={AI_PROVIDER.privacyUrl}
+            href={L.ai.privacyUrl}
             target="_blank"
             rel="noreferrer"
             className="underline underline-offset-4 hover:text-foreground"
@@ -297,7 +367,7 @@ export default function PrivacyPolicyZhPage() {
               </tr>
             </thead>
             <tbody>
-              {SUBPROCESSORS.map((p) => (
+              {L.subprocessors.map((p) => (
                 <tr
                   key={p.name}
                   className="border-b border-border/60 align-top"
@@ -321,41 +391,71 @@ export default function PrivacyPolicyZhPage() {
           </table>
         </div>
         <p>
-          这些服务商位于中国境外，因此使用 {SITE.name} 会涉及
-          <Term>个人信息向境外提供</Term>
-          。我们在此明确告知接收方、处理目的与数据类型；
-          你注册使用即表示对此单独同意。我们不出售个人信息，也不与广告商或数据经纪商共享。
-          仅在法律强制要求、或为防止服务被滥用时，我们才会披露数据。
+          {cn ? (
+            '我们不出售个人信息，也不与广告商或数据经纪商共享。仅在法律强制要求、或为防止服务被滥用时，我们才会披露数据。'
+          ) : (
+            <>
+              这些服务商位于中国境外，因此使用 {name} 会涉及
+              <Term>个人信息向境外提供</Term>
+              。我们在此明确告知接收方、处理目的与数据类型；
+              你注册使用即表示对此单独同意。我们不出售个人信息，也不与广告商或数据经纪商共享。
+              仅在法律强制要求、或为防止服务被滥用时，我们才会披露数据。
+            </>
+          )}
         </p>
         <p>
-          {SITE.name}{' '}
-          的运营方为客服和账务目的，可以查看你的账号与账单数据，包括邮箱、套餐、积分余额和积分流水。
+          {cn
+            ? `${name} 的运营方为客服和账务目的，可以查看你的账号与账单数据，包括微信 unionid、积分余额、充值订单和积分流水。`
+            : `${name} 的运营方为客服和账务目的，可以查看你的账号与账单数据，包括邮箱、套餐、积分余额和积分流水。`}
         </p>
       </Section>
 
       <Section heading="支付">
-        <p>
-          支付由 <Term>Stripe</Term> 处理。你的卡号从不到达我们的服务器 ——
-          Stripe
-          处理它，只回传给我们一个客户编号、你的订阅状态，以及用于显示的后四位。
-          退款事宜见{' '}
-          <a
-            href={legalHref('/refund', 'zh')}
-            className="underline underline-offset-4 hover:text-foreground"
-          >
-            退款政策
-          </a>
-          。
-        </p>
+        {cn ? (
+          <p>
+            充值通过<Term>支付宝和微信支付</Term>
+            完成。你的支付账户信息从不到达我们的服务器 ——
+            由支付平台处理，只回传给我们订单结果。 退款事宜见{' '}
+            <a
+              href={legalHref('/refund', 'zh')}
+              className="underline underline-offset-4 hover:text-foreground"
+            >
+              退款政策
+            </a>
+            。
+          </p>
+        ) : (
+          <p>
+            支付由 <Term>Stripe</Term> 处理。你的卡号从不到达我们的服务器 ——
+            Stripe
+            处理它，只回传给我们一个客户编号、你的订阅状态，以及用于显示的后四位。
+            退款事宜见{' '}
+            <a
+              href={legalHref('/refund', 'zh')}
+              className="underline underline-offset-4 hover:text-foreground"
+            >
+              退款政策
+            </a>
+            。
+          </p>
+        )}
       </Section>
 
       <Section heading="你的数据存放在哪里">
-        <p>
-          我们的服务器和数据库运行在 {LEGAL.hostingProvider} 的{' '}
-          <Term>{LEGAL.hostingRegion}</Term>
-          。上面列出的服务商各自运行在它们自己的区域， 因此使用 {SITE.name}{' '}
-          会涉及你的数据在不止一个国家或地区被处理。
-        </p>
+        {cn ? (
+          <p>
+            我们的服务器和数据库运行在{' '}
+            <Term>阿里云杭州地域（{CN_EDITION_PROFILE.hosting.region}）</Term>
+            ，位于中国大陆。上面列出的服务商也都在中国大陆运行，不涉及跨境传输。
+          </p>
+        ) : (
+          <p>
+            我们的服务器和数据库运行在 {LEGAL.hostingProvider} 的{' '}
+            <Term>{LEGAL.hostingRegion}</Term>
+            。上面列出的服务商各自运行在它们自己的区域， 因此使用 {name}{' '}
+            会涉及你的数据在不止一个国家或地区被处理。
+          </p>
+        )}
       </Section>
 
       <Section heading="你的选择和你的权利">
@@ -367,11 +467,11 @@ export default function PrivacyPolicyZhPage() {
             </>,
             <>
               <Term>删除你的数据。</Term>在设置页自己注销账号，或写信到{' '}
-              {LEGAL.privacyEmail}
+              {L.privacyEmail}
               ，由我们代为注销。删除和保留哪些数据，见下方「注销账号」。
             </>,
             <>
-              <Term>导出你的数据。</Term>写信到 {LEGAL.privacyEmail}，
+              <Term>导出你的数据。</Term>写信到 {L.privacyEmail}，
               我们会给你一份机器可读的副本。
             </>,
             <>
@@ -381,63 +481,98 @@ export default function PrivacyPolicyZhPage() {
           ]}
         />
         <p>
-          你还享有查阅、复制、更正、补充、限制或拒绝处理，以及撤回同意的权利；
-          撤回同意不影响此前基于同意已进行的处理。写信到 {LEGAL.privacyEmail}，
-          无论你身在何处，我们都会响应这些请求。
+          {cn
+            ? `依据《个人信息保护法》（PIPL），你享有查阅、复制、更正、补充、限制或拒绝处理、要求删除，以及撤回同意的权利；撤回同意不影响此前基于同意已进行的处理。写信到 ${L.privacyEmail}，我们会响应这些请求。`
+            : `你还享有查阅、复制、更正、补充、限制或拒绝处理，以及撤回同意的权利；撤回同意不影响此前基于同意已进行的处理。写信到 ${L.privacyEmail}，无论你身在何处，我们都会响应这些请求。`}
         </p>
       </Section>
 
       <Section heading="注销账号">
-        <p>
-          你可以随时在设置页注销账号。注销立即生效且无法撤销：你的登录账号、生词本、
-          阅读统计、查词记录、保存的页面、阅读器文档、你发送的反馈、设置和邀请码都会被删除，而不是隐藏。
-        </p>
-        <p lang="en">We keep the following records after account deletion:</p>
-        <p lang="en">
-          We retain the payment records Stripe sends us, including every webhook
-          delivery with its full payload, subscriptions, Stripe Customer
-          ownership records, and the credit ledger, for billing, refunds and
-          dispute handling, including after account deletion. These records can
-          contain personal data such as your name, email address and billing
-          details.
-        </p>
-        <List
-          items={[
-            <>
-              <Term>积分账本和订阅记录。</Term>
-              <span lang="en">
-                Financial records are retained for accounting and tax, as well
-                as the billing purposes described above.
-              </span>
-            </>,
-            <>
-              <Term>Stripe 的付款记录</Term>，由 Stripe 按其自己的政策保存。
-            </>,
-            <>
-              <Term>
-                邮箱地址的带密钥哈希（HMAC），以及它所属账号的随机标识。
-              </Term>
-              用同一邮箱重新注册不会再获得免费试用或邀请奖励，我们靠这个哈希来判断。它无法还原出你的邮箱地址。
-            </>,
-          ]}
-        />
-        <p>
-          注销时账号里剩余的积分全部作废。如需退款，请在注销之前按退款政策申请。
-        </p>
+        {cn ? (
+          <>
+            <p>
+              你可以随时在设置页输入 DELETE
+              确认，注销账号。注销立即生效且无法撤销：你的登录账号、生词本、
+              阅读统计、查词记录、保存的页面、阅读器文档、你发送的反馈、设置和邀请码都会被删除，而不是隐藏。
+            </p>
+            <p>注销账号之后，我们仍会保留以下记录：</p>
+            <List
+              items={[
+                <>
+                  <Term>积分账本和充值订单记录。</Term>
+                  财务记录因会计、税务，以及计费、退款和争议处理的需要而保留。
+                </>,
+                <>
+                  <Term>
+                    微信 unionid
+                    的带密钥哈希（HMAC），以及它所属账号的随机标识。
+                  </Term>
+                  用同一个微信账号重新注册不会再获得免费试用或邀请奖励，我们靠这个哈希来判断。它无法还原出你的微信
+                  unionid。
+                </>,
+              ]}
+            />
+            <p>
+              注销时账号里剩余的积分全部作废。如需退款，请在注销之前按退款政策申请。
+            </p>
+          </>
+        ) : (
+          <>
+            <p>
+              你可以随时在设置页注销账号。注销立即生效且无法撤销：你的登录账号、生词本、
+              阅读统计、查词记录、保存的页面、阅读器文档、你发送的反馈、设置和邀请码都会被删除，而不是隐藏。
+            </p>
+            <p lang="en">
+              We keep the following records after account deletion:
+            </p>
+            <p lang="en">
+              We retain the payment records Stripe sends us, including every
+              webhook delivery with its full payload, subscriptions, Stripe
+              Customer ownership records, and the credit ledger, for billing,
+              refunds and dispute handling, including after account deletion.
+              These records can contain personal data such as your name, email
+              address and billing details.
+            </p>
+            <List
+              items={[
+                <>
+                  <Term>积分账本和订阅记录。</Term>
+                  <span lang="en">
+                    Financial records are retained for accounting and tax, as
+                    well as the billing purposes described above.
+                  </span>
+                </>,
+                <>
+                  <Term>Stripe 的付款记录</Term>，由 Stripe 按其自己的政策保存。
+                </>,
+                <>
+                  <Term>
+                    邮箱地址的带密钥哈希（HMAC），以及它所属账号的随机标识。
+                  </Term>
+                  用同一邮箱重新注册不会再获得免费试用或邀请奖励，我们靠这个哈希来判断。它无法还原出你的邮箱地址。
+                </>,
+              ]}
+            />
+            <p>
+              注销时账号里剩余的积分全部作废。如需退款，请在注销之前按退款政策申请。
+            </p>
+          </>
+        )}
       </Section>
 
       <Section heading="未成年人">
         <p>
-          {SITE.name} 并非面向 14 岁以下儿童，我们也不会有意收集他们的数据。
-          若你认为有儿童注册了账号，请联系 {LEGAL.privacyEmail}
+          {name} 并非面向 14 岁以下儿童，我们也不会有意收集他们的数据。
+          若你认为有儿童注册了账号，请联系 {L.privacyEmail}
           ，我们会予以删除。
         </p>
       </Section>
 
       <Section heading="本政策的变更">
         <p>
-          如果我们改变了收集的内容或接收方，我们会更新本页及顶部的日期；
-          对你有实质影响的变更，会在生效前通过邮件通知你。
+          {cn
+            ? '如果我们改变了收集的内容或接收方，我们会在本页发布修订后的政策及其生效日期。'
+            : '如果我们改变了收集的内容或接收方，我们会更新本页及顶部的日期；对你有实质影响的变更，会在生效前通过邮件通知你。'}
         </p>
       </Section>
 
@@ -456,8 +591,8 @@ export default function PrivacyPolicyZhPage() {
 
       <Section heading="联系方式">
         <p>
-          隐私问题与数据请求：<Term>{LEGAL.privacyEmail}</Term>。 其他事宜：
-          <Term>{LEGAL.contactEmail}</Term>。
+          隐私问题与数据请求：<Term>{L.privacyEmail}</Term>。 其他事宜：
+          <Term>{L.contactEmail}</Term>。
         </p>
       </Section>
     </LegalPage>

@@ -6,12 +6,12 @@ import {
   Term,
   legalHref,
 } from '@/components/site/LegalPage'
-import { AI_PROVIDER, LEGAL, SUBPROCESSORS } from '@/lib/legal'
-import { SITE } from '@/lib/site'
+import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
+import { LEGAL, editionLegal } from '@/lib/legal'
 
 // Privacy Policy (LAUNCH-CHECKLIST §6.2). Required independently by the
 // Chrome Web Store (an extension that handles personal data must link one)
-// and by Stripe.
+// and by the payment processor.
 //
 // ⚠️ This is a drafted policy, not legal advice, and it is only true as long
 // as it matches the code. Every claim below was written against a specific
@@ -39,33 +39,137 @@ import { SITE } from '@/lib/site'
 //   - without an account: the IP is not written to our  -> enx-api
 //     database or logs                                     dictionary/anonymous.go
 //     (counted in memory only), ADR-095
+//
+// The China edition (EDITION=cn, #1425) reuses every shared section and
+// prints the edition's values from editionLegal(); only the sections that
+// differ branch on `cn`.
 
-export const metadata: Metadata = {
-  title: `Privacy Policy — ${SITE.name}`,
-  description: `How ${SITE.name} handles your data: what is collected, what is deliberately not collected, and who else receives it.`,
+export function legalMetadata(): Metadata {
+  const { siteName } = editionLegal()
+  return {
+    title: `Privacy Policy — ${siteName}`,
+    description: `How ${siteName} handles your data: what is collected, what is deliberately not collected, and who else receives it.`,
+  }
 }
 
 export default function PrivacyPolicyPage() {
+  const L = editionLegal()
+  const cn = L.edition === 'cn'
+  const name = L.siteName
+
+  const storedRows: string[][] = [
+    cn
+      ? [
+          'Your WeChat unionid and account identifier',
+          'To sign you in to your account',
+          'As long as your account exists',
+        ]
+      : [
+          'Email address and account identifier',
+          'To sign you in and to contact you about your account',
+          'As long as your account exists',
+        ],
+    [
+      'The words you look up, how many times, and whether you have marked each one as known',
+      'This is your vocabulary list and review schedule',
+      'As long as your account exists',
+    ],
+    [
+      'Text you paste into the Reader',
+      'So you can come back to it',
+      '7 days, then deleted automatically (most recent 50 documents)',
+    ],
+    [
+      'The address and title of each page you save, and when you saved it',
+      `Your saved list on ${L.websiteDomain}, so you can come back to a page on any device`,
+      'Until you delete it (at most 1,000 pages)',
+    ],
+    [
+      'Daily totals: words read, articles read, words looked up',
+      'The charts on your Reading Stats page',
+      'As long as your account exists',
+    ],
+    [
+      'Lookup events: the time and time zone of each word lookup — never which word, and never on which page',
+      `The lookup counts on your Reading Stats page, and counting how many people use ${name} each day`,
+      'At most 100 days, then deleted automatically; only the daily lookup counts remain',
+    ],
+    [
+      'Daily lookup usage: one count per day of how much of your daily lookup limit you used and how much was refused — never which words, and never on which page',
+      'To enforce your daily lookup limit, and to see how often people reach it',
+      'At most 100 days, then deleted automatically',
+    ],
+    [
+      'Anonymous lookup usage: when you look words up without an account, a hash of the random identifier the extension generated and a count of that day’s lookups — never which words, never on which page, and never your IP address',
+      'To enforce the daily limit for lookups without an account',
+      'At most 2 days, then deleted automatically',
+    ],
+    [
+      `Feedback you send us: what you write with "Send feedback", or a page ${name} could not read when you press "Send report". With it: the page address (cleaned, and shown to you to edit or clear before sending), what went wrong, the app version, your browser's name and major version, and, from the extension, whether learning mode was on, which site adapter read the page and whether you picked the article yourself. If you turned on sharing of article choices, each choice you confirm: its cleaned page address, the article's selector, what automatic detection found and the extension version`,
+      'So we can find and fix problems',
+      'Not deleted automatically; deleted when you delete your account',
+    ],
+    cn
+      ? [
+          'Credit balance, top-up order records, and a record of each AI call (which feature, how much it cost)',
+          'Billing, and showing you where your credits went',
+          'As long as your account exists, plus any period required for tax and accounting records',
+        ]
+      : [
+          'Subscription status, credit balance, and a record of each AI call (which feature, how much it cost)',
+          'Billing, and showing you where your credits went',
+          'As long as your account exists, plus any period required for tax and accounting records',
+        ],
+    ...(cn
+      ? []
+      : [
+          [
+            'Crash reports and error diagnostics',
+            'To find and fix bugs',
+            "Per Sentry's retention period",
+          ],
+        ]),
+  ]
+
   return (
     <LegalPage
       title="Privacy Policy"
-      intro={`${SITE.name} is a reading tool, which means it sees what you read. This page explains exactly how much of that we keep — and how much we deliberately throw away.`}
+      intro={`${name} is a reading tool, which means it sees what you read. This page explains exactly how much of that we keep — and how much we deliberately throw away.`}
       locale="en"
       enHref="/privacy"
+      chineseGoverns
     >
       <Section heading="Who we are">
-        <p>
-          {SITE.name} is built and run by <Term>{LEGAL.operatorName}</Term>,{' '}
-          {LEGAL.operatorRole} based in {LEGAL.jurisdiction}. There is no
-          company and no team — when this page says &ldquo;we&rdquo;, it means
-          one person.
-        </p>
-        <p>
-          That is worth knowing for a practical reason: your data is handled by
-          one individual and the providers listed below, and nobody else. For
-          anything in this policy, including a request to delete your data,
-          write to <Term>{LEGAL.privacyEmail}</Term>.
-        </p>
+        {cn ? (
+          <>
+            <p>
+              {name} is built and run by <Term>{L.operator}</Term>, a company
+              registered in mainland China. When this page says
+              &ldquo;we&rdquo;, it means that company.
+            </p>
+            <p>
+              Your data is handled by the operator and the providers listed
+              below, and nobody else. For anything in this policy, including a
+              request to delete your data, write to{' '}
+              <Term>{L.privacyEmail}</Term>.
+            </p>
+          </>
+        ) : (
+          <>
+            <p>
+              {name} is built and run by <Term>{L.operator}</Term>,{' '}
+              {LEGAL.operatorRole} based in {LEGAL.jurisdiction}. There is no
+              company and no team — when this page says &ldquo;we&rdquo;, it
+              means one person.
+            </p>
+            <p>
+              That is worth knowing for a practical reason: your data is handled
+              by one individual and the providers listed below, and nobody else.
+              For anything in this policy, including a request to delete your
+              data, write to <Term>{L.privacyEmail}</Term>.
+            </p>
+          </>
+        )}
       </Section>
 
       <Section heading="The short version">
@@ -84,11 +188,19 @@ export default function PrivacyPolicyPage() {
               page&rsquo;s address and title in your saved list, until you
               delete it.
             </>,
-            <>
-              When you ask for a sentence translation, that sentence is sent to
-              an AI model run by <Term>{AI_PROVIDER.name}</Term>, in{' '}
-              {AI_PROVIDER.location}. We do not keep a copy.
-            </>,
+            cn ? (
+              <>
+                When you ask for a sentence translation, that sentence is sent
+                directly to <Term>{L.ai.name}</Term>, which runs the model in{' '}
+                {L.ai.location}. We do not keep a copy.
+              </>
+            ) : (
+              <>
+                When you ask for a sentence translation, that sentence is sent
+                to an AI model run by <Term>{L.ai.name}</Term>, in{' '}
+                {L.ai.location}. We do not keep a copy.
+              </>
+            ),
             <>
               We do not sell your data, and we do not use it for advertising.
             </>,
@@ -134,12 +246,12 @@ export default function PrivacyPolicyPage() {
         <p>
           Installing the extension does not give it access to every website. It
           asks you for access <Term>one site at a time</Term>, and only when you
-          choose to have Catglish switch on automatically on that site; you can
-          take that access back at any time in Chrome&rsquo;s extension
+          choose to have {name} switch on automatically on that site; you can
+          take that access back at any time in {L.browser}&rsquo;s extension
           settings. The full text of a page is never sent to our servers. Its
           address and title are never sent or stored either, unless you press
           &ldquo;Save&rdquo; to keep the page, or send it to us as feedback:
-          &ldquo;Send report&rdquo; on a page Catglish could not read, or
+          &ldquo;Send report&rdquo; on a page {name} could not read, or
           &ldquo;Send feedback&rdquo; in the extension popup or the account
           menu, where you see the cleaned address and can edit or clear it
           before sending, or share an article you chose by hand after agreeing
@@ -147,10 +259,10 @@ export default function PrivacyPolicyPage() {
         </p>
       </Section>
 
-      <Section heading="Using Catglish without an account">
+      <Section heading={`Using ${name} without an account`}>
         <p>
           You can click a word to see its dictionary definition without signing
-          in. When you use Catglish without an account we receive the word you
+          in. When you use {name} without an account we receive the word you
           click, a random device identifier generated by the extension, and your
           IP address. The identifier is random: it is not derived from your
           device, your browser or anything about you.
@@ -167,6 +279,15 @@ export default function PrivacyPolicyPage() {
       </Section>
 
       <Section heading="What we store">
+        {cn && (
+          <p>
+            You sign in with{' '}
+            <Term>WeChat sign-in through our self-hosted Logto</Term>. It gives
+            us your WeChat unionid, a stable identifier for your WeChat account.
+            WeChat sign-in gives us neither an email address nor a phone number,
+            and we do not ask for either.
+          </p>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="text-foreground">
@@ -177,63 +298,7 @@ export default function PrivacyPolicyPage() {
               </tr>
             </thead>
             <tbody>
-              {[
-                [
-                  'Email address and account identifier',
-                  'To sign you in and to contact you about your account',
-                  'As long as your account exists',
-                ],
-                [
-                  'The words you look up, how many times, and whether you have marked each one as known',
-                  'This is your vocabulary list and review schedule',
-                  'As long as your account exists',
-                ],
-                [
-                  'Text you paste into the Reader',
-                  'So you can come back to it',
-                  '7 days, then deleted automatically (most recent 50 documents)',
-                ],
-                [
-                  'The address and title of each page you save, and when you saved it',
-                  'Your saved list on catglish.com, so you can come back to a page on any device',
-                  'Until you delete it (at most 1,000 pages)',
-                ],
-                [
-                  'Daily totals: words read, articles read, words looked up',
-                  'The charts on your Reading Stats page',
-                  'As long as your account exists',
-                ],
-                [
-                  'Lookup events: the time and time zone of each word lookup — never which word, and never on which page',
-                  'The lookup counts on your Reading Stats page, and counting how many people use Catglish each day',
-                  'At most 100 days, then deleted automatically; only the daily lookup counts remain',
-                ],
-                [
-                  'Daily lookup usage: one count per day of how much of your daily lookup limit you used and how much was refused — never which words, and never on which page',
-                  'To enforce your daily lookup limit, and to see how often people reach it',
-                  'At most 100 days, then deleted automatically',
-                ],
-                [
-                  'Anonymous lookup usage: when you look words up without an account, a hash of the random identifier the extension generated and a count of that day’s lookups — never which words, never on which page, and never your IP address',
-                  'To enforce the daily limit for lookups without an account',
-                  'At most 2 days, then deleted automatically',
-                ],
-                [
-                  'Feedback you send us: what you write with "Send feedback", or a page Catglish could not read when you press "Send report". With it: the page address (cleaned, and shown to you to edit or clear before sending), what went wrong, the app version, your browser\'s name and major version, and, from the extension, whether learning mode was on, which site adapter read the page and whether you picked the article yourself. If you turned on sharing of article choices, each choice you confirm: its cleaned page address, the article\'s selector, what automatic detection found and the extension version',
-                  'So we can find and fix problems',
-                  'Not deleted automatically; deleted when you delete your account',
-                ],
-                [
-                  'Subscription status, credit balance, and a record of each AI call (which feature, how much it cost)',
-                  'Billing, and showing you where your credits went',
-                  'As long as your account exists, plus any period required for tax and accounting records',
-                ],
-                [
-                  'Crash reports and error diagnostics',
-                  'To find and fix bugs',
-                  "Per Sentry's retention period",
-                ],
-              ].map(([data, why, kept]) => (
+              {storedRows.map(([data, why, kept]) => (
                 <tr key={data} className="border-b border-border/60 align-top">
                   <td className="py-3 pr-4">{data}</td>
                   <td className="py-3 pr-4">{why}</td>
@@ -270,13 +335,14 @@ export default function PrivacyPolicyPage() {
           <code>utm_source</code>) are removed from the address. We do not keep
           the page&rsquo;s text. Our app has no screen that lets anyone but you
           browse your saved list. You can edit or delete any saved page on the
-          Saved Pages page of catglish.com, and it is kept until you do. Pages
-          you only read, without pressing &ldquo;Save&rdquo;, are not recorded
-          anywhere on our side: your browsing history is never uploaded.
+          Saved Pages page of {L.websiteDomain}, and it is kept until you do.
+          Pages you only read, without pressing &ldquo;Save&rdquo;, are not
+          recorded anywhere on our side: your browsing history is never
+          uploaded.
         </p>
         <p>
-          The second is feedback you send yourself. When Catglish cannot process
-          a page, the extension offers to send us that page&apos;s address. It
+          The second is feedback you send yourself. When {name} cannot process a
+          page, the extension offers to send us that page&apos;s address. It
           shows you exactly what would be sent, and sends nothing unless you
           press &quot;Send report&quot;. The address is cut down to the site and
           path — no query string, no fragment, no login details — and parts of
@@ -287,10 +353,10 @@ export default function PrivacyPolicyPage() {
         </p>
         <p>
           You can also write to us with &ldquo;Send feedback&rdquo;, in the
-          extension popup or the account menu on catglish.com. We keep what you
-          write and the address of the page you were on, cleaned the same way;
-          the form shows that address before sending, and you can edit it or
-          clear it. With it we keep the app version and your browser&rsquo;s
+          extension popup or the account menu on {L.websiteDomain}. We keep what
+          you write and the address of the page you were on, cleaned the same
+          way; the form shows that address before sending, and you can edit it
+          or clear it. With it we keep the app version and your browser&rsquo;s
           name and major version, and, when you send from the extension, whether
           learning mode was on, which site adapter read the page and whether the
           article was found automatically or picked by you. We never send the
@@ -325,20 +391,35 @@ export default function PrivacyPolicyPage() {
 
       <Section heading="Sentence translation and AI">
         <p>
-          When you select a sentence or phrase and ask for a translation, that
-          text — and the word you clicked, if any — is sent to{' '}
-          <Term>{AI_PROVIDER.model}</Term>, run by{' '}
-          <Term>{AI_PROVIDER.name}</Term> ({AI_PROVIDER.entity}), in{' '}
-          <Term>{AI_PROVIDER.location}</Term>. This happens only for text you
-          explicitly select; it does not happen as you read.
+          {cn ? (
+            <>
+              When you select a sentence or phrase and ask for a translation,
+              that text — and the word you clicked, if any — is sent directly to{' '}
+              <Term>{L.ai.name}</Term> ({L.ai.entity}), which runs the{' '}
+              <Term>{L.ai.model}</Term> model in <Term>{L.ai.location}</Term>.
+              No other AI provider or aggregator sits in between.
+            </>
+          ) : (
+            <>
+              When you select a sentence or phrase and ask for a translation,
+              that text — and the word you clicked, if any — is sent to{' '}
+              <Term>{L.ai.model}</Term>, run by <Term>{L.ai.name}</Term> (
+              {L.ai.entity}), in <Term>{L.ai.location}</Term>.
+            </>
+          )}{' '}
+          This happens only for text you explicitly select; it does not happen
+          as you read.
         </p>
+        {cn && L.ai.filingNumber && (
+          <p>Model filing number: {L.ai.filingNumber}</p>
+        )}
         <p>
           We do not store the sentence or the translation on our servers. We do
           store a billing record that the call happened, what it cost, and when
-          — not what it contained. {AI_PROVIDER.name}&apos;s handling of the
-          text is governed by{' '}
+          — not what it contained. {L.ai.name}&apos;s handling of the text is
+          governed by{' '}
           <a
-            href={AI_PROVIDER.privacyUrl}
+            href={L.ai.privacyUrl}
             target="_blank"
             rel="noreferrer"
             className="underline underline-offset-4 hover:text-foreground"
@@ -366,7 +447,7 @@ export default function PrivacyPolicyPage() {
               </tr>
             </thead>
             <tbody>
-              {SUBPROCESSORS.map((p) => (
+              {L.subprocessors.map((p) => (
                 <tr
                   key={p.name}
                   className="border-b border-border/60 align-top"
@@ -395,35 +476,63 @@ export default function PrivacyPolicyPage() {
           or to protect the service against abuse.
         </p>
         <p>
-          The operator of {SITE.name} may view your account and billing data for
-          customer support and accounting: your email address, plan, credit
-          balance and credit history.
+          {cn
+            ? `The operator of ${name} may view your account and billing data for customer support and accounting: your WeChat unionid, credit balance, top-up orders and credit history.`
+            : `The operator of ${name} may view your account and billing data for customer support and accounting: your email address, plan, credit balance and credit history.`}
         </p>
       </Section>
 
       <Section heading="Payments">
-        <p>
-          Payments are processed by <Term>Stripe</Term>. Your card number never
-          reaches our servers — Stripe handles it and gives us back only a
-          customer reference, your subscription status, and the last four digits
-          for display. Refunds are covered by our{' '}
-          <a
-            href={legalHref('/refund', 'en')}
-            className="underline underline-offset-4 hover:text-foreground"
-          >
-            Refund Policy
-          </a>
-          .
-        </p>
+        {cn ? (
+          <p>
+            Top-ups are paid with <Term>Alipay and WeChat Pay</Term>. Your
+            payment account details never reach our servers — the payment
+            platform handles them and gives us back only the order result.
+            Refunds are covered by our{' '}
+            <a
+              href={legalHref('/refund', 'en')}
+              className="underline underline-offset-4 hover:text-foreground"
+            >
+              Refund Policy
+            </a>
+            .
+          </p>
+        ) : (
+          <p>
+            Payments are processed by <Term>Stripe</Term>. Your card number
+            never reaches our servers — Stripe handles it and gives us back only
+            a customer reference, your subscription status, and the last four
+            digits for display. Refunds are covered by our{' '}
+            <a
+              href={legalHref('/refund', 'en')}
+              className="underline underline-offset-4 hover:text-foreground"
+            >
+              Refund Policy
+            </a>
+            .
+          </p>
+        )}
       </Section>
 
       <Section heading="Where your data is stored">
-        <p>
-          Our servers and database run on {LEGAL.hostingProvider} in{' '}
-          <Term>{LEGAL.hostingRegion}</Term>. The providers listed above operate
-          in their own regions, so using {SITE.name} involves your data being
-          processed in more than one country.
-        </p>
+        {cn ? (
+          <p>
+            Our servers and database run in{' '}
+            <Term>
+              {CN_EDITION_PROFILE.hosting.provider}’s Hangzhou region (
+              {CN_EDITION_PROFILE.hosting.region})
+            </Term>
+            , in mainland China. The providers listed above also operate in
+            mainland China, so we do not transfer it abroad.
+          </p>
+        ) : (
+          <p>
+            Our servers and database run on {LEGAL.hostingProvider} in{' '}
+            <Term>{LEGAL.hostingRegion}</Term>. The providers listed above
+            operate in their own regions, so using {name} involves your data
+            being processed in more than one country.
+          </p>
+        )}
       </Section>
 
       <Section heading="Your choices and your rights">
@@ -435,13 +544,13 @@ export default function PrivacyPolicyPage() {
             </>,
             <>
               <Term>Delete your data.</Term> Delete your account yourself on the
-              Settings page, or email {LEGAL.privacyEmail} and we will do it for
+              Settings page, or email {L.privacyEmail} and we will do it for
               you. See &ldquo;Deleting your account&rdquo; below for what is
               removed and what is kept.
             </>,
             <>
-              <Term>Export your data.</Term> Ask at {LEGAL.privacyEmail} and we
-              will send you a machine-readable copy.
+              <Term>Export your data.</Term> Ask at {L.privacyEmail} and we will
+              send you a machine-readable copy.
             </>,
             <>
               <Term>Stop the extension.</Term> It only acts on pages you turn it
@@ -451,72 +560,109 @@ export default function PrivacyPolicyPage() {
           ]}
         />
         <p>
-          Depending on where you live, you may have additional rights —
-          including to correct your data, to object to processing, or to
-          complain to a data protection authority. Write to {LEGAL.privacyEmail}{' '}
-          and we will honour those requests regardless of where you are.
+          {cn
+            ? `Under the Personal Information Protection Law of the People’s Republic of China (the “PIPL”) you have the right to access, copy, correct and supplement your personal information, to restrict or object to its processing, to ask us to delete it, and to withdraw consent. Withdrawing consent does not affect processing already carried out on the basis of it. Write to ${L.privacyEmail} and we will honour these requests.`
+            : `Depending on where you live, you may have additional rights — including to correct your data, to object to processing, or to complain to a data protection authority. Write to ${L.privacyEmail} and we will honour those requests regardless of where you are.`}
         </p>
       </Section>
 
       <Section heading="Deleting your account">
-        <p>
-          You can delete your account at any time on the Settings page. The
-          deletion is immediate and permanent: your sign-in account, your word
-          list, reading statistics, lookup events, saved pages, reader
-          documents, feedback you sent, settings and invite code are erased, not
-          hidden.
-        </p>
-        <p>We keep the following records after account deletion:</p>
-        <p>
-          We retain the payment records Stripe sends us, including every webhook
-          delivery with its full payload, subscriptions, Stripe Customer
-          ownership records, and the credit ledger, for billing, refunds and
-          dispute handling, including after account deletion. These records can
-          contain personal data such as your name, email address and billing
-          details.
-        </p>
-        <List
-          items={[
-            <>
-              <Term>Your credit ledger and your subscription records.</Term>{' '}
-              Financial records are retained for accounting and tax, as well as
-              the billing purposes described above.
-            </>,
-            <>
-              <Term>Stripe&apos;s records</Term> of your payments, which Stripe
-              keeps under its own policy.
-            </>,
-            <>
-              <Term>
-                A keyed hash (HMAC) of your email address, and the random
-                identifier of the account it belonged to.
-              </Term>{' '}
-              Signing up again with the same email does not give a second free
-              trial or invite reward; this hash is how we tell. It cannot be
-              turned back into your email address.
-            </>,
-          ]}
-        />
-        <p>
-          Any credits left in the account are forfeited when it is deleted. If
-          you want a refund, ask for it under our Refund Policy before you
-          delete the account.
-        </p>
+        {cn ? (
+          <>
+            <p>
+              You can delete your account at any time on the Settings page by
+              typing DELETE to confirm. The deletion is immediate and permanent:
+              your sign-in account, your word list, reading statistics, lookup
+              events, saved pages, reader documents, feedback you sent, settings
+              and invite code are erased, not hidden.
+            </p>
+            <p>We keep the following records after account deletion:</p>
+            <List
+              items={[
+                <>
+                  <Term>Your credit ledger and your top-up order records.</Term>{' '}
+                  Financial records are retained for accounting and tax, as well
+                  as for billing, refunds and dispute handling.
+                </>,
+                <>
+                  <Term>
+                    A keyed hash (HMAC) of your WeChat unionid, and the random
+                    identifier of the account it belonged to.
+                  </Term>{' '}
+                  Signing up again with the same WeChat account does not give a
+                  second free trial or invite reward; this hash is how we tell.
+                  It cannot be turned back into your WeChat unionid.
+                </>,
+              ]}
+            />
+            <p>
+              Any credits left in the account are forfeited when it is deleted.
+              If you want a refund, ask for it under our Refund Policy before
+              you delete the account.
+            </p>
+          </>
+        ) : (
+          <>
+            <p>
+              You can delete your account at any time on the Settings page. The
+              deletion is immediate and permanent: your sign-in account, your
+              word list, reading statistics, lookup events, saved pages, reader
+              documents, feedback you sent, settings and invite code are erased,
+              not hidden.
+            </p>
+            <p>We keep the following records after account deletion:</p>
+            <p>
+              We retain the payment records Stripe sends us, including every
+              webhook delivery with its full payload, subscriptions, Stripe
+              Customer ownership records, and the credit ledger, for billing,
+              refunds and dispute handling, including after account deletion.
+              These records can contain personal data such as your name, email
+              address and billing details.
+            </p>
+            <List
+              items={[
+                <>
+                  <Term>Your credit ledger and your subscription records.</Term>{' '}
+                  Financial records are retained for accounting and tax, as well
+                  as the billing purposes described above.
+                </>,
+                <>
+                  <Term>Stripe&apos;s records</Term> of your payments, which
+                  Stripe keeps under its own policy.
+                </>,
+                <>
+                  <Term>
+                    A keyed hash (HMAC) of your email address, and the random
+                    identifier of the account it belonged to.
+                  </Term>{' '}
+                  Signing up again with the same email does not give a second
+                  free trial or invite reward; this hash is how we tell. It
+                  cannot be turned back into your email address.
+                </>,
+              ]}
+            />
+            <p>
+              Any credits left in the account are forfeited when it is deleted.
+              If you want a refund, ask for it under our Refund Policy before
+              you delete the account.
+            </p>
+          </>
+        )}
       </Section>
 
       <Section heading="Children">
         <p>
-          {SITE.name} is not directed at children under 14, and we do not
-          knowingly collect their data. If you believe a child has created an
-          account, contact {LEGAL.privacyEmail} and we will remove it.
+          {name} is not directed at children under 14, and we do not knowingly
+          collect their data. If you believe a child has created an account,
+          contact {L.privacyEmail} and we will remove it.
         </p>
       </Section>
 
       <Section heading="Changes to this policy">
         <p>
-          If we change what we collect or who receives it, we will update this
-          page and the date at the top, and — for a change that materially
-          affects you — tell you by email before it takes effect.
+          {cn
+            ? 'If we change what we collect or who receives it, we will publish the revised policy on this page, with its effective date.'
+            : 'If we change what we collect or who receives it, we will update this page and the date at the top, and — for a change that materially affects you — tell you by email before it takes effect.'}
         </p>
       </Section>
 
@@ -535,8 +681,8 @@ export default function PrivacyPolicyPage() {
 
       <Section heading="Contact">
         <p>
-          Privacy questions and data requests: <Term>{LEGAL.privacyEmail}</Term>
-          . Everything else: <Term>{LEGAL.contactEmail}</Term>.
+          Privacy questions and data requests: <Term>{L.privacyEmail}</Term>.
+          Everything else: <Term>{L.contactEmail}</Term>.
         </p>
       </Section>
     </LegalPage>

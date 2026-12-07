@@ -2,8 +2,8 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
-import PrivacyPolicyPage, { metadata as en } from './PrivacyEn'
-import PrivacyPolicyZhPage, { metadata as zh } from './PrivacyZh'
+import PrivacyPolicyPage, { legalMetadata as en } from './PrivacyEn'
+import PrivacyPolicyZhPage, { legalMetadata as zh } from './PrivacyZh'
 
 // /privacy (English) and /zh/privacy (Chinese), ADR-096 Decision 3.
 
@@ -13,7 +13,7 @@ export async function generateMetadata({
   const { locale } = await params
   if (!isUiLanguage(locale)) notFound()
   return {
-    ...(locale === 'zh' ? zh : en),
+    ...(locale === 'zh' ? zh() : en()),
     alternates: localisedAlternates(
       '/privacy',
       locale,
