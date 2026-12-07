@@ -80,10 +80,8 @@ func serveClerkMe(cfg ClerkConfig, token string, handler gin.HandlerFunc) *httpt
 	r := gin.New()
 	r.Use(ClerkAuth(cfg, testSignIn(), nil))
 	r.GET("/api/me", handler)
-	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
+	r.ServeHTTP(w, meRequest("Bearer "+token))
 	return w
 }
 

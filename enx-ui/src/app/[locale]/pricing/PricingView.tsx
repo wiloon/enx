@@ -2,7 +2,7 @@ import { useTranslations } from 'next-intl'
 import PriceCard from '@/components/site/PriceCard'
 import PricingCta from '@/components/site/PricingCta'
 import { usePlanPresentation } from '@/components/site/usePlanPresentation'
-import PricingShell, { usePolicyLinks } from './PricingShell'
+import PricingShell, { TopupSection, usePolicyLinks } from './PricingShell'
 
 // Public pricing page (LAUNCH-CHECKLIST §7.3). Visitors decide before they
 // sign up, and Stripe's review expects prices to be visible without an
@@ -58,25 +58,23 @@ export default function PricingView({
         </div>
       </section>
 
-      <section aria-labelledby="topup-heading" className="space-y-4">
-        <h2 id="topup-heading" className="text-2xl font-semibold">
-          {t('topupHeading')}
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          {plans.rules.topupCredits}
-        </p>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {plans.topupTiers.map((tier) => (
-            <PriceCard
-              key={tier.option.tier}
-              name={tier.name}
-              priceLabel={tier.priceLabel}
-              creditsLabel={tier.creditsLabel}
-              action={<PricingCta label={t('buy')} variant="outline" />}
-            />
-          ))}
-        </div>
-      </section>
+      <TopupSection
+        rule={
+          <p className="text-sm text-muted-foreground">
+            {plans.rules.topupCredits}
+          </p>
+        }
+      >
+        {plans.topupTiers.map((tier) => (
+          <PriceCard
+            key={tier.option.tier}
+            name={tier.name}
+            priceLabel={tier.priceLabel}
+            creditsLabel={tier.creditsLabel}
+            action={<PricingCta label={t('buy')} variant="outline" />}
+          />
+        ))}
+      </TopupSection>
     </PricingShell>
   )
 }

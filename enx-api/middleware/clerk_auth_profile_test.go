@@ -79,8 +79,7 @@ func bearerContext(token string) (*gin.Context, *httptest.ResponseRecorder) {
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	c.Request.Header.Set("Authorization", "Bearer "+token)
+	c.Request = meRequest("Bearer " + token)
 	return c, w
 }
 

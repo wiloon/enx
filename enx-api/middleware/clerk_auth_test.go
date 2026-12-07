@@ -23,17 +23,22 @@ func testClerkEnv(t *testing.T) (*clerktest.Env, ClerkConfig) {
 	}
 }
 
+// meRequest is GET /api/me with the Authorization header, left out when empty.
+func meRequest(authHeader string) *http.Request {
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	if authHeader != "" {
+		req.Header.Set("Authorization", authHeader)
+	}
+	return req
+}
+
 func runClerkAuth(t *testing.T, cfg ClerkConfig, authHeader string) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	handler := ClerkAuth(cfg, testSignIn(), nil)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	if authHeader != "" {
-		req.Header.Set("Authorization", authHeader)
-	}
-	c.Request = req
+	c.Request = meRequest(authHeader)
 	handler(c)
 	return w
 }

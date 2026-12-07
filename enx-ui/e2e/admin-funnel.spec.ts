@@ -1,6 +1,8 @@
 import { type Page } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
 import type { AdminFunnelCohort, MeData } from '@/types'
+import { expectNoPageOverflow } from './layout'
+import { setDark } from './theme'
 
 // What jsdom cannot see on the admin funnel page: the nine-column table scrolls
 // inside its card instead of widening the page on a phone, in light and dark.
@@ -69,16 +71,8 @@ test.describe('admin-funnel (signed in)', { tag: '@signed-in' }, () => {
         await expect(
           page.getByRole('rowheader', { name: '2026-11-23' })
         ).toBeVisible({ timeout: 15_000 })
-        await page.evaluate(
-          (dark) => document.documentElement.classList.toggle('dark', dark),
-          theme === 'dark'
-        )
-        const overflow = await page.evaluate(
-          () =>
-            document.documentElement.scrollWidth -
-            document.documentElement.clientWidth
-        )
-        expect(overflow).toBeLessThanOrEqual(0)
+        await setDark(page, theme === 'dark')
+        await expectNoPageOverflow(page)
         // The last step is reachable by scrolling the table.
         const last = page.getByRole('columnheader', { name: 'First payment' })
         await last.scrollIntoViewIfNeeded()

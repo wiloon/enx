@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"enx-api/utils/sqlitex/sqlitextest"
+
 	"github.com/gin-gonic/gin"
-	"github.com/glebarez/sqlite"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
 )
 
 func newTestRouter(m *Metrics) *gin.Engine {
@@ -266,14 +266,8 @@ func TestObserveAnonymousLookups(t *testing.T) {
 // A statement that fails because SQLite is busy is counted as a read or a
 // write; other errors are not.
 func TestInstrumentDBCountsBusyErrors(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: gormlogger.Default.LogMode(gormlogger.Silent)})
-	if err != nil {
-		t.Fatal(err)
-	}
 	type row struct{ ID int }
-	if err := db.AutoMigrate(&row{}); err != nil {
-		t.Fatal(err)
-	}
+	db := sqlitextest.OpenMemory(t, &row{})
 	m := New()
 	if err := m.InstrumentDB(db); err != nil {
 		t.Fatal(err)

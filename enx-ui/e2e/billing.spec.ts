@@ -1,6 +1,7 @@
 import { type Page, type Route } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
 import type { BillingMeData } from '@/types'
+import { setDark, tokenColour } from './theme'
 
 // Coverage for the three billing UI pages (/billing, /billing/success,
 // /billing/cancel). The Stripe-facing backend (enx-api/billing/**) already has
@@ -219,14 +220,7 @@ test.describe('billing (signed in)', { tag: '@signed-in' }, () => {
     }) => {
       await openBillingAsProPlus(page)
 
-      const brand = await page.evaluate(() => {
-        const probe = document.createElement('div')
-        probe.style.color = 'var(--brand)'
-        document.body.append(probe)
-        const colour = getComputedStyle(probe).color
-        probe.remove()
-        return colour
-      })
+      const brand = await tokenColour(page, '--brand')
       const css = (locator: ReturnType<Page['locator']>, prop: string) =>
         locator.evaluate(
           (el, p) => getComputedStyle(el).getPropertyValue(p),
@@ -521,11 +515,7 @@ test.describe('billing (signed in)', { tag: '@signed-in' }, () => {
           jsonResponse(route, 200, { version: 'test' })
         )
         await page.goto('/billing')
-        await page.evaluate(
-          (mode) =>
-            document.documentElement.classList.toggle('dark', mode === 'dark'),
-          theme
-        )
+        await setDark(page, theme === 'dark')
         await expect(page.locator('html')).toHaveClass(
           theme === 'dark' ? /dark/ : /^(?!.*dark)/
         )

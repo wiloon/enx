@@ -1,5 +1,6 @@
 import { type Page } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { expectNoPageOverflow } from './layout'
 import type {
   AdminFeedback,
   AdminFeedbackPage,
@@ -102,12 +103,7 @@ async function stubApi(page: Page) {
 
 // The page itself does not scroll sideways; the table's card does.
 async function expectTableScrollsInsideCard(page: Page) {
-  const overflow = await page.evaluate(
-    () =>
-      document.documentElement.scrollWidth -
-      document.documentElement.clientWidth
-  )
-  expect(overflow).toBeLessThanOrEqual(0)
+  await expectNoPageOverflow(page)
 
   const scroller = page.locator('table').locator('xpath=..')
   const { scrollWidth, clientWidth } = await scroller.evaluate((el) => ({

@@ -4,6 +4,7 @@
 import { NextRequest, type NextFetchEvent } from 'next/server'
 import proxy from '../proxy'
 import { PATHNAME_HEADER } from '@/lib/uiLanguage'
+import { withServerEnv } from '@/test/serverEnv'
 
 const handle = jest.fn()
 
@@ -324,16 +325,11 @@ describe('proxy', () => {
 // extension hand-off, sample reader or help routes. They redirect to `/`
 // before the auth adapter runs.
 describe('proxy in the cn edition', () => {
-  const savedEnv = { ...process.env }
+  withServerEnv({ EDITION: 'cn', AUTH_PROVIDER: 'none' })
 
   beforeEach(() => {
     handle.mockReset()
     handle.mockResolvedValue(new Response('adapter'))
-    process.env = { ...savedEnv, EDITION: 'cn', AUTH_PROVIDER: 'none' }
-  })
-
-  afterAll(() => {
-    process.env = savedEnv
   })
 
   it.each([

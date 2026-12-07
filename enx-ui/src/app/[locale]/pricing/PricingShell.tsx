@@ -34,6 +34,30 @@ export default function PricingShell({
   )
 }
 
+// The top-up section both editions show: heading, an optional rule above the
+// cards, the edition's cards, and an optional line below them.
+export function TopupSection({
+  rule,
+  after,
+  children,
+}: {
+  rule?: ReactNode
+  after?: ReactNode
+  children: ReactNode
+}) {
+  const t = useTranslations('PricingPage')
+  return (
+    <section aria-labelledby="topup-heading" className="space-y-4">
+      <h2 id="topup-heading" className="text-2xl font-semibold">
+        {t('topupHeading')}
+      </h2>
+      {rule}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">{children}</div>
+      {after}
+    </section>
+  )
+}
+
 // The `refund` and `terms` tags of a pricing note, linking to those pages in
 // the current UI language.
 export function usePolicyLinks() {

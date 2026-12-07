@@ -1,6 +1,7 @@
 import type { Locator } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
 import type { WordListEntry } from '@/types'
+import { renderedLines } from './layout'
 
 // What jsdom cannot see on /words: the row's "⋯" menu stays out of sight
 // until the row is hovered or the menu button has keyboard focus, and a long
@@ -34,11 +35,7 @@ const words = [
 
 // Counts the rendered lines of a text element.
 async function lineCounter(definition: Locator) {
-  const lineHeight = await definition.evaluate((el) =>
-    parseFloat(getComputedStyle(el).lineHeight)
-  )
-  return async () =>
-    Math.round((await definition.boundingBox())!.height / lineHeight)
+  return () => definition.evaluate(renderedLines, false)
 }
 
 test.describe('word-list (signed in)', { tag: '@signed-in' }, () => {
