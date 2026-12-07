@@ -9,11 +9,12 @@ set -euo pipefail
 tag="${1:?usage: build-archive.sh <tag> <digest>}"
 digest="${2:?usage: build-archive.sh <tag> <digest>}"
 image="${CN_IMAGE:?CN_IMAGE is required}"
-dir="${CN_ARCHIVE_DIR:-.}"
 component="${CN_COMPONENT:-enx-ui}"
 
-tar_file="$dir/$component-$tag.tar"
-out="$dir/$component-$tag.tar.zst"
+# shellcheck source=lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+out=$(archive_file "$tag")
+tar_file="${out%.zst}"
 rm -f "$tar_file" "$out"
 
 password=$(aws ecr get-login-password)

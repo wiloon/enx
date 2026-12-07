@@ -17,8 +17,8 @@ name=""
 tmp=""
 trap '[ -z "$tmp" ] || rm -rf "$tmp"' EXIT
 
-fail() { printf 'not ok - %s: %s\n' "$name" "$1" >&2; failures=$((failures + 1)); }
-pass() { printf 'ok - %s\n' "$name"; }
+# shellcheck source=assert.sh
+. "$here/assert.sh"
 # clean reports ok only when this test (since its fresh) recorded no failure.
 clean() { if [ "$failures" = "$before" ]; then pass; fi; }
 
@@ -29,7 +29,7 @@ fresh() {
   tmp=$(mktemp -d "${TMPDIR:-/tmp}/cn-release-test.XXXXXX")
   mkdir -p "$tmp/bin" "$tmp/work"
   : >"$tmp/calls"
-  for cmd in sleep skopeo ssh ossutil timeout; do
+  for cmd in sleep skopeo ssh ossutil timeout curl unzip; do
     cat >"$tmp/bin/$cmd" <<STUB
 #!/usr/bin/env bash
 printf '%s %s\n' "$cmd" "\$*" >>"$tmp/calls"
@@ -37,9 +37,25 @@ if [ -x "$tmp/behave-$cmd" ]; then exec "$tmp/behave-$cmd" "\$@"; fi
 STUB
     chmod +x "$tmp/bin/$cmd"
   done
-  # timeout runs the command after dropping its duration argument.
+  # An image build must never run: these log the call and fail.
+  for cmd in docker podman buildah; do
+    cat >"$tmp/bin/$cmd" <<STUB
+#!/usr/bin/env bash
+printf '%s %s\n' "$cmd" "\$*" >>"$tmp/calls"
+exit 1
+STUB
+    chmod +x "$tmp/bin/$cmd"
+  done
+  # date reads the fake clock when a test starts one (see fake_clock).
+  cat >"$tmp/bin/date" <<STUB
+#!/usr/bin/env bash
+if [ -f "$tmp/clock" ]; then cat "$tmp/clock"; else PATH=/usr/bin:/bin exec date "\$@"; fi
+STUB
+  chmod +x "$tmp/bin/date"
+  # timeout runs the command after dropping its options and duration argument.
   cat >"$tmp/behave-timeout" <<'STUB'
 #!/usr/bin/env bash
+while [ "${1#--}" != "$1" ]; do shift; done
 shift
 exec "$@"
 STUB
@@ -50,6 +66,18 @@ STUB
 behave() { # behave <cmd> <script body>
   printf '#!/usr/bin/env bash\n%s\n' "$2" >"$tmp/behave-$1"
   chmod +x "$tmp/behave-$1"
+}
+
+# fake_clock starts a fake clock; each stubbed sleep advances it by its argument.
+fake_clock() {
+  echo 1000 >"$tmp/clock"
+  behave sleep 'echo $(( $(cat "'"$tmp"'/clock") + $1 )) >"'"$tmp"'/clock"'
+}
+
+# skopeo_writes <bytes-expr> [pre-command]: a skopeo stub that printf's <bytes-expr>
+# into the archive path of its docker-archive:<path>:<image>:<tag> destination.
+skopeo_writes() {
+  behave skopeo "${2:-:}"'; dest=${@: -1}; p=${dest#docker-archive:}; p=${p%%:*}; printf "%s" '"$1"' >"$p"'
 }
 
 calls() { cat "$tmp/calls"; }
@@ -69,7 +97,7 @@ x' '' latest; do
 done
 
 # ---- wait-ecr --------------------------------------------------------------
-# aws stub: first call reports a missing image, then returns a digest.
+# aws stub: runs <body> with $n = the number of aws calls so far.
 aws_stub() { # aws_stub <body>
   cat >"$tmp/bin/aws" <<STUB
 #!/usr/bin/env bash
@@ -82,6 +110,7 @@ STUB
 export CN_COMPONENT=enx-ui
 
 name="wait-ecr: missing tag then manifest prints the digest once"; fresh
+fake_clock
 aws_stub 'if [ "$n" -lt 2 ]; then echo "An error occurred (ImageNotFoundException) when calling the DescribeImages operation" >&2; exit 254; fi; echo sha256:abc123'
 out=$(CN_ECR_WAIT_SECONDS=600 CN_ECR_POLL_SECONDS=5 bash "$scripts/wait-ecr.sh" v0.2.0 2>/dev/null)
 [ "$out" = "sha256:abc123" ] || fail "digest output: $out"
@@ -91,6 +120,7 @@ calls | grep -q 'imageTag=v0.2.0' || fail "exact tag not queried"
 clean
 
 name="wait-ecr: tag that stays absent fails at the deadline"; fresh
+fake_clock
 aws_stub 'echo "An error occurred (ImageNotFoundException)" >&2; exit 254'
 if CN_ECR_WAIT_SECONDS=20 CN_ECR_POLL_SECONDS=5 bash "$scripts/wait-ecr.sh" v0.2.0 >"$tmp/out" 2>"$tmp/err"; then fail "succeeded"
 elif grep -q 'did not appear' "$tmp/err" && [ "$(count '^sleep')" -ge 3 ] && [ "$(count '^sleep')" -le 5 ]; then pass
@@ -102,11 +132,27 @@ if CN_ECR_WAIT_SECONDS=600 CN_ECR_POLL_SECONDS=5 bash "$scripts/wait-ecr.sh" v0.
 elif [ "$(count '^sleep')" = 0 ] && grep -q 'AccessDenied' "$tmp/err"; then pass
 else fail "polled or hid the error: $(cat "$tmp/err")"; fi
 
+# The deadline is elapsed time: a slow AWS call counts against it.
+name="wait-ecr: a digest returned after the deadline is refused"; fresh
+fake_clock
+aws_stub 'echo $(( $(cat "'"$tmp"'/clock") + 30 )) >"'"$tmp"'/clock"; echo sha256:late'
+if CN_ECR_WAIT_SECONDS=20 CN_ECR_POLL_SECONDS=5 bash "$scripts/wait-ecr.sh" v0.2.0 >"$tmp/out" 2>"$tmp/err"; then fail "succeeded"
+elif [ -s "$tmp/out" ]; then fail "printed a digest: $(cat "$tmp/out")"
+elif ! grep -q 'did not appear' "$tmp/err"; then fail "no deadline message: $(cat "$tmp/err")"; fi
+clean
+
+name="wait-ecr: each lookup is bounded by the time left"; fresh
+fake_clock
+aws_stub 'echo "An error occurred (ImageNotFoundException)" >&2; exit 254'
+CN_ECR_WAIT_SECONDS=20 CN_ECR_POLL_SECONDS=5 bash "$scripts/wait-ecr.sh" v0.2.0 >/dev/null 2>&1
+grep -q '^timeout 20 aws ' "$tmp/calls" || fail "first lookup not bounded by the 20s left: $(calls)"
+grep -q '^timeout 15 aws ' "$tmp/calls" || fail "second lookup not bounded by the 15s left: $(calls)"
+clean
+
 # ---- build-archive ---------------------------------------------------------
 name="build-archive: one copy of the digest into enx-ui:<tag>, sha of compressed bytes"; fresh
 aws_stub 'echo token123'
-# the archive destination is docker-archive:<path>:enx-ui:<tag>; strip to the path
-behave skopeo 'dest=${@: -1}; p=${dest#docker-archive:}; p=${p%%:*}; printf "image-bytes" >"$p"'
+skopeo_writes '"image-bytes"'
 out=$(cd "$tmp/work" && CN_IMAGE=reg.example/enx-ui CN_ARCHIVE_DIR="$tmp/work" bash "$scripts/build-archive.sh" v0.2.0 sha256:abc123 2>/dev/null)
 file="$tmp/work/enx-ui-v0.2.0.tar.zst"
 expected=$(sha256sum "$file" | cut -d' ' -f1)
@@ -135,7 +181,7 @@ case "$line" in *"--parallel"*) ;; *) fail "not parallel: $line" ;; esac
 case "$line" in *" --force"*) ;; *) fail "no --force (would HEAD the key first): $line" ;; esac
 case "$line" in *"--region cn-hangzhou"*) ;; *) fail "region: $line" ;; esac
 case "$line" in *" stat "*|*" ls "*) fail "reads before write: $line" ;; esac
-grep -q '^timeout 480 ' "$tmp/calls" || fail "upload deadline missing: $(calls)"
+grep -q '^timeout --kill-after=15 465 ' "$tmp/calls" || fail "upload deadline (480s budget, 15s kill grace) missing: $(calls)"
 [ "$(count '^ossutil')" = 1 ] || fail "expected exactly one ossutil call"
 [ "$(count '^timeout')" = 1 ] || fail "expected exactly one timeout call"
 clean
@@ -143,6 +189,15 @@ clean
 name="upload failure is a failure"; setup_release
 behave ossutil 'exit 3'
 bash "$scripts/upload-oss.sh" v0.2.0 >/dev/null 2>&1 && fail "succeeded"
+clean
+
+name="upload: an ossutil that ignores SIGTERM is killed within the budget, so ssh never runs"; setup_release
+rm -f "$tmp/behave-timeout" "$tmp/bin/timeout"
+ln -s "$(command -v -p timeout)" "$tmp/bin/timeout"
+behave ossutil 'trap "" TERM; exec /usr/bin/sleep 30'
+SECONDS=0
+CN_UPLOAD_TIMEOUT_SECONDS=4 CN_UPLOAD_KILL_GRACE_SECONDS=2 bash "$scripts/upload-oss.sh" v0.2.0 >/dev/null 2>&1 && fail "stalled upload succeeded"
+[ "$SECONDS" -le 6 ] || fail "upload outlived its 4s budget: ${SECONDS}s"
 clean
 
 name="deploy: pinned host key, finite SSH options, tag and sha256"; setup_release
@@ -166,7 +221,7 @@ clean
 
 name="deploy: ssh gets the checksum build-archive printed for the uploaded bytes"; setup_release
 behave ssh 'echo ok'
-behave skopeo 'dest=${@: -1}; p=${dest#docker-archive:}; p=${p%%:*}; printf "image-bytes" >"$p"'
+skopeo_writes '"image-bytes"'
 aws_stub 'echo token'
 printed=$(CN_IMAGE=reg.example/enx-ui bash "$scripts/build-archive.sh" v0.2.0 sha256:d1 2>/dev/null)
 bash "$scripts/upload-oss.sh" v0.2.0 >/dev/null 2>&1 || fail "upload failed"
@@ -183,7 +238,7 @@ clean
 # ---- phase 3 reuse: the same scripts for enx-api ---------------------------
 name="enx-api: CN_COMPONENT drives ECR repo, archive name, image tag and OSS key"; setup_release
 aws_stub 'if [ "$2" = describe-images ]; then echo sha256:api1; else echo token; fi'
-behave skopeo 'dest=${@: -1}; p=${dest#docker-archive:}; p=${p%%:*}; printf "api-bytes" >"$p"'
+skopeo_writes '"api-bytes"'
 behave ssh 'echo ok'
 export CN_COMPONENT=enx-api
 d=$(CN_ECR_WAIT_SECONDS=10 bash "$scripts/wait-ecr.sh" v0.2.0 2>/dev/null)
@@ -205,8 +260,52 @@ clean
 # YAML comment lines are dropped first so a commented-out line cannot satisfy
 # (or hide) an assertion.
 nocomment() { grep -vE '^[[:space:]]*#' "$1"; }
-wf() { nocomment "$workflow" | grep -qE -- "$1" || fail "workflow lacks: $1"; }
-wfp() { nocomment "$prod" | grep -qE -- "$1" || fail "deploy-prod.yml lacks: $1"; }
+has() { nocomment "$1" | grep -qE -- "$2" || fail "$(basename "$1") lacks: $2"; }
+wf() { has "$workflow" "$1"; }
+wfp() { has "$prod" "$1"; }
+
+# step_names prints the names of the deploy-cn steps that have a `run:` body, in order.
+step_names() {
+  nocomment "$workflow" | awk '
+    /^      - name: / { cur=substr($0, index($0, "name: ") + 6); next }
+    /^      - / { cur=""; next }
+    cur != "" && /^        run: / { print cur; cur="" }'
+}
+# step_run prints the `run:` body of the named step.
+step_run() {
+  nocomment "$workflow" | awk -v n="$1" '
+    /^      - name: / { cur=substr($0, index($0, "name: ") + 6); inrun=0; next }
+    /^      - / { cur=""; inrun=0; next }
+    cur == n && /^        run: \|$/ { inrun=1; next }
+    cur == n && /^        run: / { sub(/^        run: /, ""); print; next }
+    inrun { if ($0 ~ /^          / || $0 == "") { sub(/^          /, ""); print } else inrun=0 }'
+}
+# step_env <step> <tag> prints NAME=value for the step's own env block, binding
+# the expressions the way Actions would. An expression it does not know fails.
+step_env() {
+  local l key val
+  while IFS= read -r l; do
+    key=${l%%: *}; val=${l#*: }
+    case "$val" in
+      '${{ github.ref_name }}') val=$2 ;;
+      '${{ steps.image.outputs.digest }}') val=$(sed -n 's/^digest=//p' "$tmp/gout") ;;
+      '${{ secrets.'*) val=fake-secret ;;
+      '${{ env.'*) val=fake-env ;;
+      *'${{'*) echo "unbound expression in step '$1': $l" >&2; return 1 ;;
+    esac
+    printf '%s=%s\n' "$key" "$val"
+  done < <(nocomment "$workflow" | awk -v n="$1" '
+    /^      - name: / { cur=substr($0, index($0, "name: ") + 6); inenv=0; next }
+    /^      - / { cur=""; inenv=0; next }
+    cur == n && /^        env:$/ { inenv=1; next }
+    inenv && /^          [A-Za-z_]+: / { sub(/^          /, ""); print; next }
+    { inenv=0 }')
+}
+# job_env exports the job-level CN_* env of the workflow.
+job_env() {
+  local l
+  while IFS= read -r l; do export "$l"; done < <(nocomment "$workflow" | sed -n "s/^      \(CN_[A-Z_]*\): '\{0,1\}\([^']*\)'\{0,1\}\$/\1=\2/p")
+}
 
 name="workflow: trigger, gate, permissions, concurrency, timeout"; fresh
 wf "^      - 'v\*'$"
@@ -233,13 +332,19 @@ grep -q 'CN_UPLOAD_TIMEOUT_SECONDS:-480' "$scripts/upload-oss.sh" || fail "uploa
 clean
 
 # ossutil runs with Aliyun credentials, so its archive must match a pinned
-# sha256 before it is unpacked.
-name="workflow: ossutil archive is checked against a pinned sha256 before unzip"; fresh
-install=$(nocomment "$workflow" | sed -n '/- name: Install ossutil/,/- name: /p')
-check=$(printf '%s\n' "$install" | grep -n 'sha256sum -c' | cut -d: -f1 | head -1)
-unz=$(printf '%s\n' "$install" | grep -n 'unzip ' | cut -d: -f1 | head -1)
-printf '%s\n' "$install" | grep -qE '[0-9a-f]{64}  \$RUNNER_TEMP/ossutil\.zip' || fail "no pinned sha256 for the ossutil archive"
-if [ -z "$check" ] || [ -z "$unz" ] || [ "$check" -gt "$unz" ]; then fail "sha256sum -c does not run before unzip (check='$check' unzip='$unz')"; fi
+# sha256 before it is unpacked. Run the workflow's own install step on an
+# archive that does not match.
+name="workflow: ossutil install refuses a mismatched archive before unpacking"; fresh
+export RUNNER_TEMP="$tmp/work"
+: >"$tmp/github_path"
+behave curl 'while [ $# -gt 0 ]; do if [ "$1" = -o ]; then printf tampered >"$2"; fi; shift; done'
+if [ -z "$(step_run 'Install ossutil')" ]; then fail "install step not found"; fi
+if GITHUB_PATH="$tmp/github_path" bash -eo pipefail -c "$(step_run 'Install ossutil')" >"$tmp/install.out" 2>&1; then fail "install succeeded on a tampered archive"; fi
+[ "$(count '^curl')" = 1 ] || fail "archive was not downloaded: $(calls)"
+[ "$(count '^unzip')" = 0 ] || fail "archive was unpacked despite the checksum mismatch"
+[ ! -s "$tmp/github_path" ] || fail "ossutil put on PATH: $(cat "$tmp/github_path")"
+[ ! -e "$RUNNER_TEMP/bin/ossutil" ] || fail "ossutil binary exposed"
+unset RUNNER_TEMP
 clean
 
 name="deploy-prod.yml: overseas trigger, concurrency and job dependencies unchanged"; fresh
@@ -264,38 +369,28 @@ if nocomment "$workflow" | grep -q 'inputs.tag'; then fail "workflow uses inputs
 nocomment "$workflow" | grep -q 'ENX_CN_DEPLOY_SSH_KEY' || fail "ssh secret missing"
 clean
 
-# ---- retry, run from the workflow's own step commands ----------------------
-# step_run prints the `run:` body of the named step of the deploy-cn job.
-step_run() {
-  nocomment "$workflow" | awk -v n="$1" '
-    /^      - name: / { cur=substr($0, index($0, "name: ") + 6); inrun=0; next }
-    /^      - / { cur=""; inrun=0; next }
-    cur == n && /^        run: \|$/ { inrun=1; next }
-    cur == n && /^        run: / { sub(/^        run: /, ""); print; next }
-    inrun { if ($0 ~ /^          / || $0 == "") { sub(/^          /, ""); print } else inrun=0 }'
-}
-# job_env exports the job-level CN_* env of the workflow.
-job_env() {
-  local l
-  while IFS= read -r l; do export "$l"; done < <(nocomment "$workflow" | sed -n "s/^      \(CN_[A-Z_]*\): '\{0,1\}\([^']*\)'\{0,1\}\$/\1=\2/p")
-}
-# attempt runs the workflow's steps in order, stopping at the first failure
-# like Actions does. $1 = tag (GITHUB_REF_NAME); output goes to $tmp/attempt.
+# ---- retry, run from the workflow's own steps ------------------------------
+# attempt runs every `run:` step of the workflow in order, with the step's own
+# env bound as Actions would (tag = ref_name, digest from the earlier step's
+# output), stopping at the first failure like Actions does. Only the package
+# installs are skipped (no network). Output goes to $tmp/attempt.
 attempt() {
-  local tag=$1 s
+  local tag=$1 s l envs
   : >"$tmp/genv"; : >"$tmp/gout"
   (
     cd "$root" || exit 99
     unset CN_ARCHIVE_DIR
-    export RUNNER_TEMP="$tmp/work" GITHUB_ENV="$tmp/genv" GITHUB_OUTPUT="$tmp/gout" RELEASE_TAG="$tag" SSH_KEY=fake-key
+    export RUNNER_TEMP="$tmp/work" GITHUB_ENV="$tmp/genv" GITHUB_OUTPUT="$tmp/gout" GITHUB_PATH="$tmp/gpath"
     job_env
-    for s in "Validate release tag" "Set archive directory"; do bash -e -c "$(step_run "$s")" || exit 1; done
-    set -a; . "$tmp/genv"; set +a
-    bash -e -c "$(step_run "Wait for the overseas image in ECR")" || exit 1
-    IMAGE_DIGEST=$(sed -n 's/^digest=//p' "$tmp/gout"); export IMAGE_DIGEST
-    for s in "Archive image (docker-archive, zstd)" "Upload archive to OSS" "Deploy on the China host"; do
-      bash -e -c "$(step_run "$s")" || exit 1
-    done
+    while IFS= read -r s; do
+      case "$s" in Install\ *) continue ;; esac
+      envs=$(step_env "$s" "$tag") || exit 1
+      (
+        while IFS= read -r l; do if [ -n "$l" ]; then export "$l"; fi; done <<<"$envs"
+        bash -e -c "$(step_run "$s")"
+      ) || exit 1
+      set -a; . "$tmp/genv"; set +a
+    done < <(step_names)
   ) >"$tmp/attempt" 2>&1
 }
 
@@ -303,9 +398,10 @@ name="retry: same tag, no build or overseas call beyond ECR, fresh archive check
 tag=v0.2.0
 aws_stub 'case "$2" in describe-images) echo sha256:d1 ;; get-login-password) echo token ;; *) exit 9 ;; esac'
 # every copy writes different bytes, like a regenerated archive.
-behave skopeo 'echo x >>"'"$tmp"'/copies"; dest=${@: -1}; p=${dest#docker-archive:}; p=${p%%:*}; printf "image-bytes-%s" "$(wc -l <"'"$tmp"'/copies")" >"$p"'
+skopeo_writes '"image-bytes-$(wc -l <"'"$tmp"'/copies")"' 'echo x >>"'"$tmp"'/copies"'
 behave ossutil 'exit 3'
 behave ssh 'echo deployed'
+[ -n "$(step_names)" ] || fail "no run steps found in the workflow"
 if attempt "$tag"; then fail "first attempt succeeded despite a failed upload"; fi
 [ "$(count '^ssh')" = 0 ] || fail "ssh ran after a failed upload: $(calls)"
 first=$(sed -n 's/^Archive sha256: //p' "$tmp/attempt")
@@ -325,7 +421,7 @@ grep -q "deploy $tag $actual\$" "$tmp/calls" || fail "ssh did not get the retry 
 [ "$(count '^skopeo copy')" = 2 ] || fail "expected one registry copy per attempt"
 [ "$(count '^aws ')" -ge 1 ] || fail "no aws calls recorded"
 if grep '^aws ' "$tmp/calls" | grep -qvE '^aws ecr (describe-images|get-login-password)'; then fail "overseas call other than ECR lookup/login"; fi
-if grep -qE '^(docker|podman|buildah) ' "$tmp/calls"; then fail "an image build ran"; fi
+if grep -qE '^(docker|podman|buildah) ' "$tmp/calls"; then fail "an image build ran: $(grep -E '^(docker|podman|buildah) ' "$tmp/calls")"; fi
 clean
 
 if [ "$failures" -gt 0 ]; then printf '%d failure(s)\n' "$failures" >&2; exit 1; fi

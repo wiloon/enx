@@ -12,28 +12,38 @@ repo="${CN_ECR_REPOSITORY:-${CN_COMPONENT:-enx-ui}}"
 wait_seconds="${CN_ECR_WAIT_SECONDS:-420}"
 poll="${CN_ECR_POLL_SECONDS:-15}"
 
-waited=0
+# The deadline is wall-clock time from here, so slow AWS calls count too: each
+# lookup is bounded by the time left, and a digest that arrives after the
+# deadline is refused.
+deadline=$(($(date +%s) + wait_seconds))
+err_file="${TMPDIR:-/tmp}/wait-ecr.$$.err"
+trap 'rm -f "$err_file"' EXIT
+
+give_up() {
+  printf 'error: image %s:%s did not appear in ECR within %ss; check the overseas build-ui job of this tag, then re-run failed jobs.\n' "$repo" "$tag" "$wait_seconds" >&2
+  exit 1
+}
+
 while :; do
-  if out=$(aws ecr describe-images --repository-name "$repo" \
+  remaining=$((deadline - $(date +%s)))
+  [ "$remaining" -gt 0 ] || give_up
+  out=$(timeout "$remaining" aws ecr describe-images --repository-name "$repo" \
     --image-ids "imageTag=$tag" --query 'imageDetails[0].imageDigest' \
-    --output text 2>"${TMPDIR:-/tmp}/wait-ecr.$$.err"); then
-    rm -f "${TMPDIR:-/tmp}/wait-ecr.$$.err"
+    --output text 2>"$err_file")
+  status=$?
+  [ "$(date +%s)" -le "$deadline" ] || give_up
+  if [ "$status" -eq 0 ]; then
     case "$out" in
       sha256:*) printf '%s\n' "$out"; exit 0 ;;
       *) echo "error: ECR returned no digest for $repo:$tag (got '$out')" >&2; exit 1 ;;
     esac
   fi
-  err=$(cat "${TMPDIR:-/tmp}/wait-ecr.$$.err")
-  rm -f "${TMPDIR:-/tmp}/wait-ecr.$$.err"
+  err=$(cat "$err_file")
   case "$err" in
     *ImageNotFoundException*) ;;
     *) printf 'error: ECR lookup of %s:%s failed: %s\n' "$repo" "$tag" "$err" >&2; exit 1 ;;
   esac
-  if [ $((waited + poll)) -gt "$wait_seconds" ]; then
-    printf 'error: image %s:%s did not appear in ECR within %ss; check the overseas build-ui job of this tag, then re-run failed jobs.\n' "$repo" "$tag" "$wait_seconds" >&2
-    exit 1
-  fi
-  echo "waiting for $repo:$tag to be published (${waited}s)" >&2
+  [ $(($(date +%s) + poll)) -le "$deadline" ] || give_up
+  echo "waiting for $repo:$tag to be published" >&2
   sleep "$poll"
-  waited=$((waited + poll))
 done

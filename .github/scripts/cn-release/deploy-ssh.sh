@@ -12,7 +12,9 @@ set -uo pipefail
 tag="${1:?usage: deploy-ssh.sh <tag>}"
 key="${CN_SSH_KEY_FILE:?CN_SSH_KEY_FILE is required}"
 known_hosts="${CN_KNOWN_HOSTS_FILE:?CN_KNOWN_HOSTS_FILE is required}"
-archive="${CN_ARCHIVE_DIR:-.}/${CN_COMPONENT:-enx-ui}-$tag.tar.zst"
+# shellcheck source=lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+archive=$(archive_file "$tag")
 host=121.43.31.225
 
 sha=$(sha256sum "$archive" | cut -d' ' -f1)

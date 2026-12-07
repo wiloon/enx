@@ -13,14 +13,8 @@ root=$(cd "$here/../../.." && pwd)
 failures=0
 name=""
 
-fail() {
-  printf 'not ok - %s: %s\n' "$name" "$1" >&2
-  failures=$((failures + 1))
-}
-
-pass() {
-  printf 'ok - %s\n' "$name"
-}
+# shellcheck source=assert.sh
+. "$here/assert.sh"
 
 # new_repo starts a repository holding the selector and one workflow per task,
 # each selecting docs/**, and commits it. Sets $repo.
