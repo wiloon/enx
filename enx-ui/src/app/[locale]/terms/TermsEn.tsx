@@ -62,14 +62,16 @@ export default function TermsPage() {
             </>
           )}{' '}
           Support is answered by the operator, which means replies come when
-          they come — see the response time in the <RefundPolicyLink locale="en" /> for the
-          commitment that is actually made.
+          they come — see the response time in the{' '}
+          <RefundPolicyLink locale="en" /> for the commitment that is actually
+          made.
         </p>
         <p>
           {cn ? (
             <>
               We may change, add or remove features. Any refund that applies
-              when a feature changes is set out in the <RefundPolicyLink locale="en" />.
+              when a feature changes is set out in the{' '}
+              <RefundPolicyLink locale="en" />.
             </>
           ) : (
             'We may change, add or remove features. If we discontinue a paid feature you are currently paying for, we will refund the unused portion.'
@@ -143,9 +145,9 @@ export default function TermsPage() {
             </>
           ) : (
             <>
-              Unused credits are refundable under our <RefundPolicyLink locale="en" />;
-              consumed credits are not, because the underlying cost has already
-              been incurred.
+              Unused credits are refundable under our{' '}
+              <RefundPolicyLink locale="en" />; consumed credits are not,
+              because the underlying cost has already been incurred.
             </>
           )}
         </p>
@@ -153,8 +155,8 @@ export default function TermsPage() {
 
       <Section heading={numbered('Refunds')}>
         <p>
-          See the <RefundPolicyLink locale="en" />, which forms part of these terms. In
-          short:{' '}
+          See the <RefundPolicyLink locale="en" />, which forms part of these
+          terms. In short:{' '}
           {cn
             ? 'top-up credits are generally not refundable. An order can be refunded in full if you ask within 7 × 24 hours of successful payment and your account’s top-up credit pool has had no spending deducted from the moment the payment succeeded until an administrator handles your request. A duplicate charge, an incorrect charge amount or a service failure that prevents normal use of your credits can be refunded in full, as an administrator determines, whatever the time elapsed or the credits spent. And if the operator stops the service you can request a refund of your unused paid top-up credits.'
             : `a first subscription charge can be refunded in full within ${LEGAL.subscriptionRefundDays} days, and unused credits can be refunded at any time.`}

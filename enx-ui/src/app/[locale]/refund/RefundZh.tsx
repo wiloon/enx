@@ -125,7 +125,8 @@ export default function RefundPolicyZhPage() {
         {cn ? (
           <>
             <p>
-              充值和反馈系统对你的账号可用时，在反馈系统里提交退款申请（类型 <code>refund_request</code>
+              充值和反馈系统对你的账号可用时，在反馈系统里提交退款申请（类型{' '}
+              <code>refund_request</code>
               ），附上订单号和理由，由管理员处理。
             </p>
             <p>
