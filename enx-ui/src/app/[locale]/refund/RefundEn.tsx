@@ -155,10 +155,12 @@ export default function RefundPolicyPage() {
         {cn ? (
           <>
             <p>
-              When top-ups and the feedback system are available to your
-              account, submit a refund request there (type{' '}
-              <code>refund_request</code>) with the order number and the reason.
-              An administrator handles the request.
+              When refund requests are available in the feedback system for your
+              account, submit one there (type <code>refund_request</code>) with
+              the order number and the reason. An administrator handles the
+              request. If they are not available, email{' '}
+              <Term>{L.contactEmail}</Term> with the order number and the
+              reason.
             </p>
             <p>
               Approved refunds go back through the original payment channel of

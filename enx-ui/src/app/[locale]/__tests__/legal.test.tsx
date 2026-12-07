@@ -1234,7 +1234,7 @@ describe('China edition legal pages', () => {
         /Ending the agreement/,
         [
           /generally not refundable/,
-          /within 7 × 24 hours of successful payment and your account’s top-up credit pool has had no spending deducted from the moment the payment succeeded until an administrator handles your request/,
+          /can be refunded in full if you ask within 7 × 24 hours of successful payment and your account’s top-up credit pool has had no spending deducted from the moment the payment succeeded until an administrator handles your request/,
           /duplicate charge, an incorrect charge amount or a service failure[^.]*can be refunded in full, as an administrator determines, whatever the time elapsed or the credits spent/,
           /stops the service/,
         ],
@@ -1319,7 +1319,7 @@ describe('China edition legal pages', () => {
         /Credits/,
         [
           /Top-up credits are generally not refundable/,
-          /within 7 × 24 hours of successful payment and nothing is deducted from your account’s top-up pool from that payment until an administrator handles your request/,
+          /qualifies for a full refund if you ask within 7 × 24 hours of successful payment and nothing is deducted from your account’s top-up pool from that payment until an administrator handles your request/,
           /credit grants, later purchases and refund clawbacks are not spending/,
           /reverse the credits that order granted/,
           /qualifies for a full refund of the order, as an administrator determines, whatever the time elapsed or the credits spent/,
@@ -1372,7 +1372,8 @@ describe('China edition legal pages', () => {
         'en',
         /How to ask/,
         [
-          /When top-ups and the feedback system are available to your account/,
+          /When refund requests are available in the feedback system for your account/,
+          /If they are not available, email support@/,
           /refund_request/,
           /order number and the reason/,
           /An administrator handles the request/,
@@ -1392,7 +1393,8 @@ describe('China edition legal pages', () => {
         'zh',
         /怎么申请/,
         [
-          /充值和反馈系统对你的账号可用时/,
+          /反馈系统对你的账号提供退款申请时/,
+          /未提供时，请写信到/,
           /refund_request/,
           /订单号和理由/,
           /由管理员处理/,

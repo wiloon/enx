@@ -640,9 +640,8 @@ export default function PrivacyPolicyPage() {
             />
             <p>
               Any credits left in the account are forfeited when it is deleted.
-              If you want a refund, ask for it under our{' '}
-              <RefundPolicyLink locale="en" /> before you delete the account;
-              that page explains how to ask.
+              If you want a refund, ask for it under our Refund Policy before
+              you delete the account.
             </p>
           </>
         )}

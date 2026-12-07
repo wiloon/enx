@@ -545,9 +545,7 @@ export default function PrivacyPolicyZhPage() {
               ]}
             />
             <p>
-              注销时账号里剩余的积分全部作废。如需退款，请在注销之前按
-              <RefundPolicyLink locale="zh" />
-              申请，该页说明了如何申请。
+              注销时账号里剩余的积分全部作废。如需退款，请在注销之前按退款政策申请。
             </p>
           </>
         )}
