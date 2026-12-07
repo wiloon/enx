@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import { test, expect, type Page } from '@playwright/test'
 
 const bar = (page: Page) => page.getByTestId('navigation-progress')
@@ -40,7 +41,7 @@ test.describe('navigation progress bar', () => {
     try {
       const navigation = clickPricing(page)
 
-      await expect(bar(page)).toBeVisible({ timeout: 5000 })
+      await expect(bar(page)).toBeVisible({ timeout: scaled(5000) })
       const box = await bar(page).boundingBox()
       expect(box).not.toBeNull()
       expect(box!.y).toBe(0)
@@ -98,6 +99,7 @@ test.describe('navigation progress bar', () => {
       page.getByRole('heading', { level: 1, name: /Privacy/ })
     ).toBeVisible()
     // Give a late-showing bar time to appear before asserting it never did.
+    // eslint-disable-next-line no-restricted-syntax -- Fixed wait: asserts the bar never shows; no event marks "won't".
     await page.waitForTimeout(1000)
     await expect(bar(page)).toHaveCount(0)
     const state = await page.evaluate(() => {
@@ -116,7 +118,7 @@ test.describe('navigation progress bar', () => {
     try {
       const navigation = clickPricing(page)
 
-      await expect(bar(page)).toBeVisible({ timeout: 5000 })
+      await expect(bar(page)).toBeVisible({ timeout: scaled(5000) })
       const colours = await bar(page).evaluate((el) => {
         const sweep = el.firstElementChild
         return {
@@ -147,7 +149,7 @@ test.describe('navigation progress bar', () => {
     try {
       const navigation = clickPricing(page)
 
-      await expect(bar(page)).toBeVisible({ timeout: 5000 })
+      await expect(bar(page)).toBeVisible({ timeout: scaled(5000) })
       const running = await bar(page).evaluate((el) =>
         el
           .getAnimations({ subtree: true })
@@ -172,7 +174,7 @@ test.describe('navigation progress bar', () => {
     try {
       const navigation = clickPricing(page)
 
-      await expect(bar(page)).toBeVisible({ timeout: 5000 })
+      await expect(bar(page)).toBeVisible({ timeout: scaled(5000) })
       const matchesBrand = await bar(page).evaluate((bar) => {
         const el = bar.firstElementChild
         if (!el) return false

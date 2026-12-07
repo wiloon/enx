@@ -1,3 +1,4 @@
+import { scaled } from './timeout-scale'
 import { test, expect, type Page } from '@playwright/test'
 
 test.describe('marketing landing', () => {
@@ -31,7 +32,7 @@ test.describe('marketing landing', () => {
 test.describe('Clerk sign in (ADR-015)', () => {
   test('/app redirects a signed-out visitor to /sign-in', async ({ page }) => {
     await page.goto('/app')
-    await page.waitForURL(/\/sign-in(\/|\?|$)/, { timeout: 15000 })
+    await page.waitForURL(/\/sign-in(\/|\?|$)/, { timeout: scaled(15000) })
     expect(new URL(page.url()).pathname).toMatch(/^\/sign-in/)
   })
 
@@ -40,7 +41,7 @@ test.describe('Clerk sign in (ADR-015)', () => {
     await expect(
       page.locator('.cl-signIn-root, .cl-rootBox').first()
     ).toBeVisible({
-      timeout: 15000,
+      timeout: scaled(15000),
     })
   })
 
@@ -99,7 +100,7 @@ test.describe('sign-in and sign-up follow the UI language choice', () => {
         await setChoice(page, language)
         await page.goto(route)
         await expect(page.locator(FORM).first()).toBeVisible({
-          timeout: 15000,
+          timeout: scaled(15000),
         })
         await expect(page.locator('html')).toHaveAttribute('lang', language)
         await expect(page.locator(FORM).first()).toContainText(COPY[language])
@@ -118,16 +119,22 @@ test.describe('sign-in and sign-up follow the UI language choice', () => {
     // With no sign-up in progress Clerk renders no copy at this step, so
     // assert the language and the mounted widget, not its text.
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
-    await expect(page.locator(FORM).first()).toBeAttached({ timeout: 15000 })
+    await expect(page.locator(FORM).first()).toBeAttached({
+      timeout: scaled(15000),
+    })
     await page.reload()
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
-    await expect(page.locator(FORM).first()).toBeAttached({ timeout: 15000 })
+    await expect(page.locator(FORM).first()).toBeAttached({
+      timeout: scaled(15000),
+    })
     expect(new URL(page.url()).pathname).toBe('/sign-up/verify-email-address')
   })
 
   test('visiting an auth route leaves the choice alone', async ({ page }) => {
     await page.goto('/sign-in')
-    await expect(page.locator(FORM).first()).toBeVisible({ timeout: 15000 })
+    await expect(page.locator(FORM).first()).toBeVisible({
+      timeout: scaled(15000),
+    })
     expect(await choiceOf(page)).toBeUndefined()
   })
 
@@ -141,8 +148,8 @@ test.describe('sign-in and sign-up follow the UI language choice', () => {
       .getByRole('banner')
       .locator('a[href="/app"]')
       .first()
-      .click({ timeout: 15000 })
-    await page.waitForURL(/\/sign-in(\/|\?|$)/, { timeout: 15000 })
+      .click({ timeout: scaled(15000) })
+    await page.waitForURL(/\/sign-in(\/|\?|$)/, { timeout: scaled(15000) })
     const destination = new URL(
       new URL(page.url()).searchParams.get('redirect_url') ?? '',
       page.url()
@@ -151,7 +158,7 @@ test.describe('sign-in and sign-up follow the UI language choice', () => {
     expect(destination.pathname).toBe('/app')
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
     await expect(page.locator(FORM).first()).toContainText(COPY.zh, {
-      timeout: 15000,
+      timeout: scaled(15000),
     })
     expect(await choiceOf(page)).toBe('zh')
   })
@@ -161,12 +168,12 @@ test.describe('sign-in and sign-up follow the UI language choice', () => {
   }) => {
     await page.goto('/sign-in?redirect_url=%2Freader')
     await expect(page.locator(FORM).first()).toContainText(COPY.en, {
-      timeout: 15000,
+      timeout: scaled(15000),
     })
     await page.getByRole('button', { name: '简体中文' }).click()
     await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
     await expect(page.locator(FORM).first()).toContainText(COPY.zh, {
-      timeout: 15000,
+      timeout: scaled(15000),
     })
     expect(await choiceOf(page)).toBe('zh')
     const url = new URL(page.url())
@@ -175,7 +182,7 @@ test.describe('sign-in and sign-up follow the UI language choice', () => {
     await page.getByRole('button', { name: 'English', exact: true }).click()
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
     await expect(page.locator(FORM).first()).toContainText(COPY.en, {
-      timeout: 15000,
+      timeout: scaled(15000),
     })
     expect(await choiceOf(page)).toBe('en')
     const back = new URL(page.url())
