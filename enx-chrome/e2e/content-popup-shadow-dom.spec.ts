@@ -23,6 +23,28 @@ import {
 const wordTop = (w: { y: number; height: number }) => w.y - w.height / 2
 const wordBottom = (w: { y: number; height: number }) => w.y + w.height / 2
 
+/**
+ * The highest highlighted word fully inside the viewport, and a wheel pointer
+ * just below it that stays over the page as the word scrolls away.
+ */
+async function topmostVisibleWord(page: Page) {
+  const viewport = page.viewportSize()!
+  const words = await getHighlightedWords(page)
+  let index = -1
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]
+    if (wordTop(w) >= 0 && wordBottom(w) <= viewport.height) {
+      if (index < 0 || w.y < words[index].y) index = i
+    }
+  }
+  expect(index).toBeGreaterThanOrEqual(0)
+  const pointer = {
+    x: words[index].x,
+    y: Math.min(words[index].y + 40, 400),
+  }
+  return { index, pointer }
+}
+
 /** Wheel until the word's box is fully above the viewport top. */
 async function wheelWordAboveViewport(
   page: Page,
@@ -739,20 +761,7 @@ test.describe('Anchored overlays hide when the reference scrolls off-screen (#52
     page,
   }) => {
     await page.locator('article').scrollIntoViewIfNeeded()
-    const viewport = page.viewportSize()!
-    const words = await getHighlightedWords(page)
-    let index = -1
-    for (let i = 0; i < words.length; i++) {
-      const w = words[i]
-      if (wordTop(w) >= 0 && wordBottom(w) <= viewport.height) {
-        if (index < 0 || w.y < words[index].y) index = i
-      }
-    }
-    expect(index).toBeGreaterThanOrEqual(0)
-    const pointer = {
-      x: words[index].x,
-      y: Math.min(words[index].y + 40, 400),
-    }
+    const { index, pointer } = await topmostVisibleWord(page)
 
     await clickHighlightedWord(page, index)
     const popup = page.locator('#enx-anchored-overlay')
@@ -873,20 +882,7 @@ test.describe('Anchored overlays hide when the reference scrolls off-screen (#52
     await waitForContentScript(page)
     await page.locator('article').scrollIntoViewIfNeeded()
 
-    const viewport = page.viewportSize()!
-    const words = await getHighlightedWords(page)
-    let index = -1
-    for (let i = 0; i < words.length; i++) {
-      const w = words[i]
-      if (wordTop(w) >= 0 && wordBottom(w) <= viewport.height) {
-        if (index < 0 || w.y < words[index].y) index = i
-      }
-    }
-    expect(index).toBeGreaterThanOrEqual(0)
-    const pointer = {
-      x: words[index].x,
-      y: Math.min(words[index].y + 40, 400),
-    }
+    const { index, pointer } = await topmostVisibleWord(page)
 
     await clickHighlightedWord(page, index)
     const popup = page.locator('#enx-anchored-overlay')
@@ -919,20 +915,7 @@ test.describe('Anchored overlays hide when the reference scrolls off-screen (#52
     page,
   }) => {
     await page.locator('article').scrollIntoViewIfNeeded()
-    const viewport = page.viewportSize()!
-    const words = await getHighlightedWords(page)
-    let index = -1
-    for (let i = 0; i < words.length; i++) {
-      const w = words[i]
-      if (wordTop(w) >= 0 && wordBottom(w) <= viewport.height) {
-        if (index < 0 || w.y < words[index].y) index = i
-      }
-    }
-    expect(index).toBeGreaterThanOrEqual(0)
-    const pointer = {
-      x: words[index].x,
-      y: Math.min(words[index].y + 40, 400),
-    }
+    const { index, pointer } = await topmostVisibleWord(page)
 
     await clickHighlightedWord(page, index)
     const popup = page.locator('#enx-anchored-overlay')
@@ -954,20 +937,7 @@ test.describe('Anchored overlays hide when the reference scrolls off-screen (#52
     page,
   }) => {
     await page.locator('article').scrollIntoViewIfNeeded()
-    const viewport = page.viewportSize()!
-    const words = await getHighlightedWords(page)
-    let index = -1
-    for (let i = 0; i < words.length; i++) {
-      const w = words[i]
-      if (wordTop(w) >= 0 && wordBottom(w) <= viewport.height) {
-        if (index < 0 || w.y < words[index].y) index = i
-      }
-    }
-    expect(index).toBeGreaterThanOrEqual(0)
-    const pointer = {
-      x: words[index].x,
-      y: Math.min(words[index].y + 40, 400),
-    }
+    const { index, pointer } = await topmostVisibleWord(page)
 
     await clickHighlightedWord(page, index)
     const popup = page.locator('#enx-anchored-overlay')
