@@ -1,6 +1,7 @@
 import { type Page } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
 import type { BillingMeData, CreditTransaction, MeData } from '@/types'
+import { expectNoPageOverflow } from './layout'
 
 // The user's credit history (ADR-063) through the production pages: /billing
 // links to /billing/history, the timeline renders, and the All / Added /
@@ -128,15 +129,7 @@ test.describe('credit-history (signed in)', { tag: '@signed-in' }, () => {
         await expect(filters.getByRole('button', { name })).toBeInViewport()
       }
 
-      const noOverflow = async () =>
-        expect(
-          await page.evaluate(
-            () =>
-              document.documentElement.scrollWidth -
-              document.documentElement.clientWidth
-          )
-        ).toBeLessThanOrEqual(0)
-      await noOverflow()
+      await expectNoPageOverflow(page)
 
       await filters.getByRole('button', { name: 'Used' }).click()
       await expect(group).toBeVisible()
@@ -149,7 +142,7 @@ test.describe('credit-history (signed in)', { tag: '@signed-in' }, () => {
       expect(directions.at(-1)).toBe('in')
 
       await expect(list.getByText('Credits added by support')).toBeVisible()
-      await noOverflow()
+      await expectNoPageOverflow(page)
       await page.screenshot({
         path: `test-results/credit-history-${width}.png`,
         fullPage: true,

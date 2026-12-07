@@ -17,10 +17,9 @@ import { AI_PROVIDER, CN_LEGAL, LEGAL, SUBPROCESSORS } from '@/lib/legal'
 import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
 import { SITE } from '@/lib/site'
 
-// SiteHeader renders HeaderAuthLinks, which reads the auth context.
-jest.mock('@/auth/context', () => ({
-  useAuthContext: () => ({ isLoaded: true, isSignedIn: false }),
-}))
+jest.mock('@/auth/context', () =>
+  jest.requireActual('@/test-utils/signedOutAuth')
+)
 
 // The header's Chrome Store button asks whether the extension is installed;
 // the real check resolves after render and has nothing to do with these pages.

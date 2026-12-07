@@ -28,11 +28,18 @@ func newEnv(users ...User) *env {
 
 func hmacOf(email string) string { return NewEmailHMAC("test-key").Of(email) }
 
-func TestDeleteOwnRemovesTheUserDataAndTheClerkUserButKeepsTheLedger(t *testing.T) {
+// aliceDeletedOwnAccount is the env after alice deleted her own account.
+func aliceDeletedOwnAccount(t *testing.T) *env {
+	t.Helper()
 	e := newEnv(alice)
 	if err := e.svc.DeleteOwn(context.Background(), alice.ID, "DELETE"); err != nil {
 		t.Fatalf("DeleteOwn: %v", err)
 	}
+	return e
+}
+
+func TestDeleteOwnRemovesTheUserDataAndTheClerkUserButKeepsTheLedger(t *testing.T) {
+	e := aliceDeletedOwnAccount(t)
 	if _, ok := e.store.users[alice.ID]; ok || len(e.store.data[alice.ID]) != 0 {
 		t.Fatalf("user data left behind: users=%v data=%v", e.store.users, e.store.data)
 	}
@@ -45,10 +52,7 @@ func TestDeleteOwnRemovesTheUserDataAndTheClerkUserButKeepsTheLedger(t *testing.
 }
 
 func TestDeleteRecordsTheTrialGrantSoTheEmailGetsNoSecondTrial(t *testing.T) {
-	e := newEnv(alice)
-	if err := e.svc.DeleteOwn(context.Background(), alice.ID, "DELETE"); err != nil {
-		t.Fatalf("DeleteOwn: %v", err)
-	}
+	e := aliceDeletedOwnAccount(t)
 	if got := e.store.grants[hmacOf(alice.Email)]; got != alice.ID {
 		t.Fatalf("trial grant record = %q, want %q", got, alice.ID)
 	}

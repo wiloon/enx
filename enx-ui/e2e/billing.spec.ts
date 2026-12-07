@@ -1,6 +1,7 @@
 import { type Page, type Route } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
 import type { BillingMeData } from '@/types'
+import { setDark, tokenColour } from './theme'
 
 // Coverage for the three billing UI pages (/billing, /billing/success,
 // /billing/cancel). The Stripe-facing backend (enx-api/billing/**) already has
@@ -128,6 +129,15 @@ async function stubBilling(page: Page, stubs: BillingStubs) {
   })
 }
 
+// /billing for an active Pro+ subscriber, once the page has loaded.
+async function openBillingAsProPlus(page: Page) {
+  await stubBilling(page, {
+    me: () => ({ status: 200, body: activeProPlus }),
+  })
+  await page.goto('/billing')
+  await expect(page.getByText('Pro+ member')).toBeVisible()
+}
+
 // Fulfil the top-level navigation that window.location.href triggers, so a test
 // can assert the browser actually left for Stripe.
 async function stubStripeRedirects(page: Page) {
@@ -208,20 +218,9 @@ test.describe('billing (signed in)', { tag: '@signed-in' }, () => {
     test('Subscribe, the selected tab and the active badge are brand coloured', async ({
       page,
     }) => {
-      await stubBilling(page, {
-        me: () => ({ status: 200, body: activeProPlus }),
-      })
-      await page.goto('/billing')
-      await expect(page.getByText('Pro+ member')).toBeVisible()
+      await openBillingAsProPlus(page)
 
-      const brand = await page.evaluate(() => {
-        const probe = document.createElement('div')
-        probe.style.color = 'var(--brand)'
-        document.body.append(probe)
-        const colour = getComputedStyle(probe).color
-        probe.remove()
-        return colour
-      })
+      const brand = await tokenColour(page, '--brand')
       const css = (locator: ReturnType<Page['locator']>, prop: string) =>
         locator.evaluate(
           (el, p) => getComputedStyle(el).getPropertyValue(p),
@@ -250,12 +249,7 @@ test.describe('billing (signed in)', { tag: '@signed-in' }, () => {
     test('active subscriber sees balances, the portal button, and the current tier', async ({
       page,
     }) => {
-      await stubBilling(page, {
-        me: () => ({ status: 200, body: activeProPlus }),
-      })
-      await page.goto('/billing')
-
-      await expect(page.getByText('Pro+ member')).toBeVisible()
+      await openBillingAsProPlus(page)
       await expect(card(page, 'Subscription credit balance')).toContainText(
         '1200'
       )
@@ -521,11 +515,7 @@ test.describe('billing (signed in)', { tag: '@signed-in' }, () => {
           jsonResponse(route, 200, { version: 'test' })
         )
         await page.goto('/billing')
-        await page.evaluate(
-          (mode) =>
-            document.documentElement.classList.toggle('dark', mode === 'dark'),
-          theme
-        )
+        await setDark(page, theme === 'dark')
         await expect(page.locator('html')).toHaveClass(
           theme === 'dark' ? /dark/ : /^(?!.*dark)/
         )

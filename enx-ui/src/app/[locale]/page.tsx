@@ -1,5 +1,4 @@
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
 import { createTranslator } from 'next-intl'
 import SiteHeader from '@/components/site/SiteHeader'
 import Hero from '@/components/site/Hero'
@@ -11,7 +10,8 @@ import InstallCTA from '@/components/site/InstallCTA'
 import SiteFooter from '@/components/site/SiteFooter'
 import { SITE } from '@/lib/site'
 import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
-import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
+import { localisedAlternates } from '@/lib/uiLanguage'
+import { pageUiLanguage } from './pageLocale'
 
 // Marketing landing page (ADR-013): / (English) and /zh (Chinese), ADR-096
 // Decision 3. No auth, no data fetching; it renders per request with the rest
@@ -20,8 +20,7 @@ import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
 export async function generateMetadata({
   params,
 }: PageProps<'/[locale]'>): Promise<Metadata> {
-  const { locale } = await params
-  if (!isUiLanguage(locale)) notFound()
+  const locale = await pageUiLanguage(params)
   const t = createTranslator({
     locale,
     messages: (await import(`../../../messages/${locale}.json`)).default,

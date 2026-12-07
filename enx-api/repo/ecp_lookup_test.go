@@ -5,24 +5,13 @@ import (
 	"time"
 
 	"enx-api/utils/sqlitex"
-
-	"github.com/glebarez/sqlite"
-	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
+	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 // ADR-043: one row per word whatever its case; a curly apostrophe finds the
 // straight one. One indexed query, no exact-then-LOWER fallback.
 func TestGetWordByEnglishAnyCaseAndApostrophe(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
-		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.AutoMigrate(&Word{}); err != nil {
-		t.Fatal(err)
-	}
+	db := sqlitextest.OpenMemory(t, &Word{})
 	now := time.Now().UnixMilli()
 	for _, row := range []Word{
 		{Id: "id-hello", English: "Hello", Chinese: "你好", CreatedAt: now, UpdatedAt: now},

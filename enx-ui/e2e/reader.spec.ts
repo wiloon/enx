@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { setDark, tokenColour } from './theme'
 
 // What jsdom cannot see on /reader: the paste page fits a phone, and the
 // primary action, the missing-extension warning and a failed save take the
@@ -48,24 +49,6 @@ test.describe('reader (signed in)', { tag: '@signed-in' }, () => {
       page.getByText(/Reader needs the Catglish Chrome extension/)
     ).toBeVisible()
   }
-
-  const setDark = (page: Page, dark: boolean) =>
-    page.evaluate(
-      (on) => document.documentElement.classList.toggle('dark', on),
-      dark
-    )
-
-  // The colour a theme token paints, resolved by the browser the same way it
-  // resolves the element's own colour.
-  const tokenColour = (page: Page, token: string) =>
-    page.evaluate((t) => {
-      const probe = document.createElement('span')
-      probe.style.color = `var(${t})`
-      document.body.appendChild(probe)
-      const colour = getComputedStyle(probe).color
-      probe.remove()
-      return colour
-    }, token)
 
   const sidewaysOverflow = (page: Page) =>
     page.evaluate(

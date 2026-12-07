@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { setDark, tokenColour } from './theme'
 
 // What jsdom cannot see on /reader/history: a failed list load and a failed
 // open or delete take the theme's destructive colour in light and dark mode.
@@ -26,24 +27,6 @@ test.describe('reader-history (signed in)', { tag: '@signed-in' }, () => {
     contentType: 'application/json',
     body: JSON.stringify({ message }),
   })
-
-  const setDark = (page: Page, dark: boolean) =>
-    page.evaluate(
-      (on) => document.documentElement.classList.toggle('dark', on),
-      dark
-    )
-
-  // The colour a theme token paints, resolved by the browser the same way it
-  // resolves the element's own colour.
-  const tokenColour = (page: Page, token: string) =>
-    page.evaluate((t) => {
-      const probe = document.createElement('span')
-      probe.style.color = `var(${t})`
-      document.body.appendChild(probe)
-      const colour = getComputedStyle(probe).color
-      probe.remove()
-      return colour
-    }, token)
 
   async function expectDestructive(page: Page, el: Locator) {
     await expect(el).toBeVisible()

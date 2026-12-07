@@ -212,8 +212,14 @@ func TestADeletionThatGoesThroughAnswersWithoutCodeOrMessage(t *testing.T) {
 
 func TestDeleteMeDuringAnotherDeletionAsksTheClientToRetry(t *testing.T) {
 	h := newAccountHandler(accountSetup{coordinator: busyCoordinator{}})
-	r := callAccount(t, h.DeleteMe, accountAlice.ID, "", `{"confirmation":"DELETE"}`)
+	expectDeleteMeRetry(t, h)
+}
 
+// expectDeleteMeRetry asserts that alice's confirmed deletion request is
+// answered with a 503 deletion_in_progress and Retry-After 60.
+func expectDeleteMeRetry(t *testing.T, h *AccountHandler) {
+	t.Helper()
+	r := callAccount(t, h.DeleteMe, accountAlice.ID, "", `{"confirmation":"DELETE"}`)
 	if r.status != http.StatusServiceUnavailable || r.body.Code != "deletion_in_progress" || r.retryAfter != "60" {
 		t.Fatalf("got %d %+v Retry-After %q, want 503 deletion_in_progress with Retry-After 60", r.status, r.body, r.retryAfter)
 	}
@@ -237,11 +243,7 @@ func TestARefusalWhoseGateWasTakenOverAsksTheClientToRetry(t *testing.T) {
 		checker:     deletionChecker{verdict: eligibility.DeletionBlockedRenewing},
 		coordinator: replacedCoordinator{},
 	})
-	r := callAccount(t, h.DeleteMe, accountAlice.ID, "", `{"confirmation":"DELETE"}`)
-
-	if r.status != http.StatusServiceUnavailable || r.body.Code != "deletion_in_progress" || r.retryAfter != "60" {
-		t.Fatalf("got %d %+v Retry-After %q, want 503 deletion_in_progress with Retry-After 60", r.status, r.body, r.retryAfter)
-	}
+	expectDeleteMeRetry(t, h)
 }
 
 // optionsCoordinator remembers the options a deletion was started with.

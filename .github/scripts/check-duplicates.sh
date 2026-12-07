@@ -21,10 +21,10 @@
 set -euo pipefail
 
 JSCPD_VERSION=5.1.1
-# Exact clones only. 20 lines / 120 tokens is below what a 30-line function of
-# real statements gives and keeps `main` at a handful of known clones.
-MIN_LINES=20
-MIN_TOKENS=120
+# Exact clones only, at the 5 lines / 50 tokens baton uses (wiloon/baton#597).
+# A clone that should stay is wrapped in jscpd:ignore-start/-end markers.
+MIN_LINES=5
+MIN_TOKENS=50
 
 die() {
   echo "check-duplicates: $*" >&2
@@ -45,6 +45,7 @@ merge_base=$(git merge-base "$base_id" "$head_id") ||
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/check-duplicates.XXXXXX")
 cleanup() {
   git -C "$root" worktree remove --force "$tmp/head" >/dev/null 2>&1 || true
+  git -C "$root" worktree remove --force "$tmp/base" >/dev/null 2>&1 || true
   git -C "$root" worktree prune >/dev/null 2>&1 || true
   rm -rf "$tmp"
 }
@@ -71,13 +72,120 @@ scan() { # scan <checkout> <report dir> <baseline ref>
 git worktree add --detach --quiet "$tmp/head" "$head_id"
 scan "$tmp/head" "$tmp/head-report" "$merge_base"
 
+# The merge-base scan at the same thresholds, and the line-level diff, let the
+# filter below recognise the surviving pieces of an old clone after a one-sided
+# edit (see "surviving fragments").
+git worktree add --detach --quiet "$tmp/base" "$merge_base"
+scan "$tmp/base" "$tmp/base-report" "$merge_base"
+git diff --no-renames --no-color -U0 "$merge_base" "$head_id" >"$tmp/line-diff.txt"
+
 node - "$tmp/head-report/jscpd-report.json" \
-  "$tmp/changed.txt" "$tmp/pairs.txt" "${GITHUB_ACTIONS:-}" <<'JS'
+  "$tmp/changed.txt" "$tmp/pairs.txt" "${GITHUB_ACTIONS:-}" \
+  "$tmp/base-report/jscpd-report.json" "$tmp/line-diff.txt" "$tmp/head" "$tmp/base" <<'JS'
 const fs = require('fs')
-const [headPath, changedPath, pairsPath, inActions] = process.argv.slice(2)
+const [headPath, changedPath, pairsPath, inActions, basePath, diffPath, headDir, baseDir] =
+  process.argv.slice(2)
 const read = (p) => JSON.parse(fs.readFileSync(p, 'utf8')).duplicates
 const lines = (p) => fs.readFileSync(p, 'utf8').split('\n').filter(Boolean)
 const head = read(headPath)
+const baseDups = read(basePath)
+
+// Surviving fragments: a one-sided edit in the middle of an old clone splits
+// it into two shorter clones that jscpd reports as new. A head clone is such a
+// piece when both occurrences map, line for line through the diff, onto the
+// corresponding occurrences of one merge-base clone. Interior lines must be
+// unchanged and contiguous in the base; the first and last line may be the
+// edited ones (the match ends mid-line there), so the base range is
+// extrapolated from the interior. A new file, an appended copy or an edit
+// applied to both sides has changed interior lines and is never suppressed.
+const hunks = new Map()
+{
+  let file = null
+  let inHeader = false // between "diff --git" and the first hunk of a file
+  for (const l of fs.readFileSync(diffPath, 'utf8').split('\n')) {
+    if (l.startsWith('diff --git ')) {
+      inHeader = true
+      file = null
+      continue
+    }
+    if (inHeader && l.startsWith('+++ ')) {
+      file = l.startsWith('+++ b/') ? l.slice(6) : null
+      continue
+    }
+    if (l.startsWith('@@')) inHeader = false
+    const m = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(l)
+    if (m && file) {
+      if (!hunks.has(file)) hunks.set(file, [])
+      hunks.get(file).push({
+        oldCount: m[2] === undefined ? 1 : +m[2],
+        newStart: +m[3],
+        newCount: m[4] === undefined ? 1 : +m[4],
+      })
+    }
+  }
+}
+const toBase = (file, n) => {
+  let delta = 0
+  for (const h of hunks.get(file) || []) {
+    if (h.newCount > 0 && n >= h.newStart && n < h.newStart + h.newCount) return null
+    if ((h.newCount > 0 ? h.newStart + h.newCount - 1 : h.newStart) < n) delta += h.oldCount - h.newCount
+  }
+  return n + delta
+}
+const baseRange = (o) => {
+  let prev = null
+  for (let n = o.start + 1; n < o.end; n++) {
+    const b = toBase(o.name, n)
+    if (b === null || (prev !== null && b !== prev + 1)) return null
+    prev = b
+  }
+  if (prev === null) return null
+  return { name: o.name, first: prev - (o.end - o.start - 2) - 1, last: prev + 1 }
+}
+// Tokens, not characters: dropping whitespace would glue "export" to
+// "function" and make "a + ++b" read the same as "a++ + b". A quoted
+// literal is one token, so spaces inside it still count.
+const TOKEN =
+  /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|[A-Za-z0-9_$]+|>>>=|\.\.\.|===|!==|\*\*=|<<=|>>=|>>>|&&=|\|\|=|\?\?=|=>|==|!=|<=|>=|&&|\|\||\?\?|\+\+|--|\+=|-=|\*=|\/=|%=|&=|\|=|\^=|<<|>>|\*\*|\?\.|[^\s]/g
+const matched = (dir, o) => {
+  try {
+    const text = fs.readFileSync(`${dir}/${o.name}`, 'utf8')
+    return text.slice(o.startLoc.position, o.endLoc.position).match(TOKEN) || []
+  } catch {
+    return null
+  }
+}
+const survivesFromBase = (d) => {
+  const x = baseRange(d.firstFile)
+  const y = baseRange(d.secondFile)
+  if (!x || !y) return false
+  const fits = (r, o) => r.name === o.name && r.first >= o.start && r.last <= o.end
+  // The first and last lines are only partly matched, so line offsets say
+  // nothing about token positions (a blank line in one base copy shifts them).
+  // The matched tokens of each head occurrence (cut at jscpd's start/end
+  // positions) must instead be a run of the matching base occurrence's tokens:
+  // an edit applied to both sides, even on a boundary line, adds tokens the
+  // base clone lacks.
+  const matches = (dir, o, baseDir, p) => {
+    const h = matched(dir, o)
+    const b = matched(baseDir, p)
+    if (h === null || b === null || h.length === 0) return false
+    // The head tokens must be a run of whole base tokens, in order.
+    for (let i = 0; i + h.length <= b.length; i++) {
+      if (h.every((t, k) => b[i + k] === t)) return true
+    }
+    return false
+  }
+  return baseDups.some((b) =>
+    [[b.firstFile, b.secondFile], [b.secondFile, b.firstFile]].some(
+      ([p, q]) =>
+        fits(x, p) &&
+        fits(y, q) &&
+        matches(headDir, d.firstFile, baseDir, p) &&
+        matches(headDir, d.secondFile, baseDir, q),
+    ),
+  )
+}
 const changed = new Set(lines(changedPath))
 const pairSets = lines(pairsPath).map((l) => l.trim().split(/\s+/).sort().join('\n'))
 
@@ -93,11 +201,14 @@ const fresh = head.filter((d) => {
   const a = d.firstFile.name
   const b = d.secondFile.name
   if (!changed.has(a) && !changed.has(b)) return false
-  return !pairSets.includes([a, b].sort().join('\n'))
+  if (pairSets.includes([a, b].sort().join('\n'))) return false
+  return !survivesFromBase(d)
 })
 
 const rule =
-  'AGENTS.md "Reuse before you write": call the existing code where it lives or move it to the shared layer; do not copy it.'
+  'AGENTS.md "Reuse before you write": call the existing code where it lives or move it to the shared layer; do not copy it. ' +
+  'If the copy must stay, wrap only its new occurrence in `jscpd:ignore-start (reason)` and `jscpd:ignore-end (reason)` comments: ' +
+  'give the reason in each marker comment and keep the range as narrow as the copied code.'
 for (const d of fresh) {
   const a = `${d.firstFile.name}:${d.firstFile.start}-${d.firstFile.end}`
   const b = `${d.secondFile.name}:${d.secondFile.start}-${d.secondFile.end}`

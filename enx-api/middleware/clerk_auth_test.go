@@ -23,17 +23,22 @@ func testClerkEnv(t *testing.T) (*clerktest.Env, ClerkConfig) {
 	}
 }
 
+// meRequest is GET /api/me with the Authorization header, left out when empty.
+func meRequest(authHeader string) *http.Request {
+	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
+	if authHeader != "" {
+		req.Header.Set("Authorization", authHeader)
+	}
+	return req
+}
+
 func runClerkAuth(t *testing.T, cfg ClerkConfig, authHeader string) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	handler := ClerkAuth(cfg, testSignIn(), nil)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	req := httptest.NewRequest(http.MethodGet, "/api/me", nil)
-	if authHeader != "" {
-		req.Header.Set("Authorization", authHeader)
-	}
-	c.Request = req
+	c.Request = meRequest(authHeader)
 	handler(c)
 	return w
 }
@@ -191,22 +196,10 @@ func TestClerkAuth_OPTIONSAllowed(t *testing.T) {
 	}
 }
 
+// ClerkConfigFrom copies each ClerkConfig field from the config.OIDC field of
+// the same name.
 func TestClerkConfigFrom(t *testing.T) {
-	got := ClerkConfigFrom(
-		config.OIDC{
-			Issuer:                   "https://iss",
-			AuthorizedParties:        []string{"a", "b"},
-			JWKSURL:                  "https://jwks",
-			Audience:                 "https://api.example",
-			AuthorizedPartyClaim:     "client_id",
-			AllowedSigningAlgorithms: []string{"ES384", "PS256"},
-			SubjectClaim:             "user_id",
-			EmailClaim:               "primary_email",
-			NameClaim:                "display_name",
-			ImageURLClaim:            "avatar_url",
-		},
-	)
-	want := ClerkConfig{
+	in := config.OIDC{
 		Issuer:                   "https://iss",
 		AuthorizedParties:        []string{"a", "b"},
 		JWKSURL:                  "https://jwks",
@@ -218,8 +211,17 @@ func TestClerkConfigFrom(t *testing.T) {
 		NameClaim:                "display_name",
 		ImageURLClaim:            "avatar_url",
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("ClerkConfigFrom() = %+v, want %+v", got, want)
+	got := reflect.ValueOf(ClerkConfigFrom(in))
+	src := reflect.ValueOf(in)
+	for i := 0; i < got.NumField(); i++ {
+		name := got.Type().Field(i).Name
+		from := src.FieldByName(name)
+		if !from.IsValid() || from.IsZero() {
+			t.Fatalf("config.OIDC input has no non-zero %s", name)
+		}
+		if !reflect.DeepEqual(got.Field(i).Interface(), from.Interface()) {
+			t.Errorf("ClerkConfigFrom().%s = %v, want %v", name, got.Field(i), from)
+		}
 	}
 }
 

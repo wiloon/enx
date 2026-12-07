@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { renderedLines } from './layout'
+import { tokenColour } from './theme'
 import type { MeData, WordData } from '@/types'
 
 // What jsdom cannot see on /lookup: the word id is a one-line footnote that
@@ -93,17 +95,6 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
   const lineHeightOf = (el: Element) =>
     parseFloat(getComputedStyle(el).lineHeight)
 
-  // Lines of text in an element: its content height, padding left out, over
-  // its line height.
-  const linesOf = (el: Element) => {
-    const style = getComputedStyle(el)
-    const content =
-      el.getBoundingClientRect().height -
-      parseFloat(style.paddingTop) -
-      parseFloat(style.paddingBottom)
-    return Math.round(content / parseFloat(style.lineHeight))
-  }
-
   test('keeps the word id on one line on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 800 })
     await lookUp(page, scratchpad)
@@ -130,7 +121,7 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
 
     const translation = page.getByText('n. 便签簿')
     await expect(translation).toBeVisible()
-    expect(await translation.evaluate(linesOf)).toBe(2)
+    expect(await translation.evaluate(renderedLines, true)).toBe(2)
   })
 
   test('records the lookup once, by the word id the lookup answered with', async ({
@@ -141,18 +132,6 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
     expect(recorded).toEqual([{ wordId: scratchpad.Id }])
   })
-
-  // The colour a theme token paints, resolved by the browser the same way it
-  // resolves the element's own colour.
-  const tokenColour = (page: Page, token: string) =>
-    page.evaluate((t) => {
-      const probe = document.createElement('span')
-      probe.style.color = `var(${t})`
-      document.body.appendChild(probe)
-      const colour = getComputedStyle(probe).color
-      probe.remove()
-      return colour
-    }, token)
 
   test('says the dictionary did not answer in the error colour, on a phone, with nothing to count', async ({
     page,
