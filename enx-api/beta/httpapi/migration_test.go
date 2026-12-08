@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"database/sql"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"enx-api/utils/sqlitex"
@@ -40,6 +41,10 @@ func TestPreChangeDatabaseMigratesAndKeepsHistory(t *testing.T) {
 	if err := db.Create(&sqlitex.CreditTransaction{UserId: "u1", Type: "GRANT_BETA", Amount: 700, BalanceAfter: 700, Note: "Old", CreatedAt: at.UnixMilli()}).Error; err != nil {
 		t.Fatal(err)
 	}
+	var ledgerBefore []sqlitex.CreditTransaction
+	if err := db.Find(&ledgerBefore).Error; err != nil || len(ledgerBefore) != 1 {
+		t.Fatalf("seeded ledger = %v, %v", ledgerBefore, err)
+	}
 	closeDB(t, db)
 
 	// Startup: reopen, which runs AutoMigrate.
@@ -61,13 +66,21 @@ func TestPreChangeDatabaseMigratesAndKeepsHistory(t *testing.T) {
 	}
 
 	var granted, members, accounts int64
-	db.Raw("SELECT credits_granted FROM beta_memberships WHERE id = 1").Scan(&granted)
-	db.Raw("SELECT COUNT(*) FROM beta_memberships").Scan(&members)
-	db.Raw("SELECT COUNT(*) FROM credit_accounts WHERE user_id = 'u2'").Scan(&accounts)
+	for query, dest := range map[string]*int64{
+		"SELECT credits_granted FROM beta_memberships WHERE id = 1": &granted,
+		"SELECT COUNT(*) FROM beta_memberships":                     &members,
+		"SELECT COUNT(*) FROM credit_accounts WHERE user_id = 'u2'": &accounts,
+	} {
+		if err := db.Raw(query).Scan(dest).Error; err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
 	var ledger []sqlitex.CreditTransaction
-	db.Find(&ledger)
-	if granted != 700 || len(ledger) != 1 || ledger[0].Amount != 700 || members != 1 || accounts != 0 {
-		t.Errorf("history changed: credits_granted %d, ledger %v, memberships %d, u2 accounts %d", granted, ledger, members, accounts)
+	if err := db.Find(&ledger).Error; err != nil {
+		t.Fatal(err)
+	}
+	if granted != 700 || !reflect.DeepEqual(ledger, ledgerBefore) || members != 1 || accounts != 0 {
+		t.Errorf("history changed: credits_granted %d, ledger %v (was %v), memberships %d, u2 accounts %d", granted, ledger, ledgerBefore, members, accounts)
 	}
 }
 
