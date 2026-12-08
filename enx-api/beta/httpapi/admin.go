@@ -2,8 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -96,19 +96,21 @@ func (h *AdminHandler) ListPrograms(c *gin.Context) {
 
 func (h *AdminHandler) CreateProgram(c *gin.Context) {
 	var req struct {
-		Name        string   `json:"name"`
-		JoinCredits *float64 `json:"join_credits"`
+		Name string `json:"name"`
+		// Kept as the request's own text so no float rounds it into range.
+		JoinCredits json.RawMessage `json:"join_credits"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpjson.Fail(c, http.StatusBadRequest, "Invalid request body.")
 		return
 	}
-	if req.JoinCredits == nil || *req.JoinCredits != math.Trunc(*req.JoinCredits) {
+	// Only a plain integer literal is a whole number of credits; the service
+	// rejects the out-of-range ones.
+	joinCredits, err := strconv.ParseInt(string(req.JoinCredits), 10, 64)
+	if err != nil {
 		httpjson.Fail(c, http.StatusBadRequest, "join_credits must be a whole number between 1 and 5000.")
 		return
 	}
-	// Out-of-range values (including huge floats) are rejected by the service.
-	joinCredits := int64(math.Max(-1, math.Min(*req.JoinCredits, beta.MaxJoinCredits+1)))
 	p, err := h.svc.CreateProgram(c.Request.Context(), req.Name, joinCredits)
 	if h.failed(c, "create program", err) {
 		return

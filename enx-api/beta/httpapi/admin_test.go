@@ -112,8 +112,15 @@ func obj(t *testing.T, m map[string]any, key string) map[string]any {
 
 func (e adminEnv) newProgramAndLink(t *testing.T, maxClaims int) (programID int, linkID int, token string) {
 	t.Helper()
-	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": " Spring beta ", "join_credits": 1000})
-	if code != 200 || obj(t, body, "program")["name"] != "Spring beta" {
+	return e.newProgramWithCreditsAndLink(t, " Spring beta ", 1000, maxClaims)
+}
+
+// newProgramWithCreditsAndLink creates a program named name (trimmed in the
+// response) that grants credits, and one invite link on it.
+func (e adminEnv) newProgramWithCreditsAndLink(t *testing.T, name string, credits, maxClaims int) (programID int, linkID int, token string) {
+	t.Helper()
+	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": name, "join_credits": credits})
+	if code != 200 || obj(t, body, "program")["name"] != strings.TrimSpace(name) {
 		t.Fatalf("create program = %d %v", code, body)
 	}
 	programID = int(obj(t, body, "program")["id"].(float64))
@@ -144,7 +151,7 @@ func TestAdminProgramLifecycleKeepsCreditsAndHistory(t *testing.T) {
 		code, body := e.admin(t, "GET", "/admin/beta/programs", nil)
 		progs, _ := body["programs"].([]any)
 		if code != 200 || len(progs) != 1 {
-			t.Fatalf("list programs = %d %v", code, body)
+			t.Fatalf("list programs = %d %v, want 200 with a programs array", code, body)
 		}
 		return progs[0].(map[string]any)
 	}
@@ -355,9 +362,9 @@ func TestBetaGrantInTheAdminTimelineAndUserHistory(t *testing.T) {
 func (e adminEnv) programs(t *testing.T) (map[string]any, []any) {
 	t.Helper()
 	code, body := e.admin(t, "GET", "/admin/beta/programs", nil)
-	progs, _ := body["programs"].([]any)
-	if code != 200 {
-		t.Fatalf("list programs = %d %v", code, body)
+	progs, isArray := body["programs"].([]any)
+	if code != 200 || !isArray {
+		t.Fatalf("list programs = %d %v, want 200 with a programs array", code, body)
 	}
 	return body, progs
 }
@@ -375,6 +382,8 @@ func TestCreateProgramStoresJoinCreditsAndRejectsInvalidOnes(t *testing.T) {
 	bad := map[string]any{
 		"missing": nil, "zero": 0, "over the cap": 5001, "negative": -5,
 		"fraction": 1.5, "string": "10", "huge": 1e30,
+		// float64 rounds this to 5000, so it must be judged on the original text.
+		"rounds to a whole number": json.RawMessage("5000.0000000000001"),
 	}
 	for name, v := range bad {
 		t.Run(name, func(t *testing.T) {
@@ -427,10 +436,7 @@ func TestEachProgramGrantsItsOwnJoinCredits(t *testing.T) {
 		user    string
 		credits int
 	}{{"u1", 100}, {"u2", 250}} {
-		_, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": fmt.Sprintf("P%d", i), "join_credits": tc.credits})
-		id := int(obj(t, body, "program")["id"].(float64))
-		_, body = e.admin(t, "POST", fmt.Sprintf("/admin/beta/programs/%d/links", id), map[string]any{"max_claims": 5})
-		token := obj(t, body, "link")["token"].(string)
+		_, _, token := e.newProgramWithCreditsAndLink(t, fmt.Sprintf("P%d", i), tc.credits, 5)
 
 		code, prev := e.call(t, "GET", "/beta/invites/"+token, tc.user, false, nil)
 		if code != 200 || prev["credits"] != float64(tc.credits) {
