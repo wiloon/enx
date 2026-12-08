@@ -1,28 +1,18 @@
 import { type Page } from '@playwright/test'
 import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { expectNoPageOverflow } from './layout'
+import { me } from './admin-me'
 import type {
   AdminFeedback,
   AdminFeedbackPage,
   ArticleChoiceGroup,
   ArticleChoiceGroupPage,
-  MeData,
 } from '@/types'
 
 // What jsdom cannot see on the feedback queue (ADR-076): the wide table
 // scrolls inside its card instead of widening the page on a phone, and the
 // filters stay usable there. Behaviour is covered by the jsdom tests next to
 // the page; every /api call here is stubbed.
-
-const me: MeData = {
-  id: 'admin',
-  name: 'Admin',
-  email: 'admin@example.com',
-  status: 'active',
-  isAdmin: true,
-  avatarUrl: '',
-  createdAt: '2026-01-01T00:00:00Z',
-  betaPrograms: [],
-}
 
 const LONG_URL =
   'https://www.example-news-site-with-a-long-name.com/2026/11/09/an-article-slug-that-goes-on-and-on-for-layout'
@@ -100,6 +90,18 @@ async function stubApi(page: Page) {
   )
 }
 
+// The page itself does not scroll sideways; the table's card does.
+async function expectTableScrollsInsideCard(page: Page) {
+  await expectNoPageOverflow(page)
+
+  const scroller = page.locator('table').locator('xpath=..')
+  const { scrollWidth, clientWidth } = await scroller.evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }))
+  expect(scrollWidth).toBeGreaterThan(clientWidth)
+}
+
 test.describe('admin-feedback (signed in)', { tag: '@signed-in' }, () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
@@ -117,19 +119,7 @@ test.describe('admin-feedback (signed in)', { tag: '@signed-in' }, () => {
       await page.goto('/admin/feedback')
       await expect(page.getByText(LONG_URL)).toBeVisible()
 
-      const overflow = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth
-      )
-      expect(overflow).toBeLessThanOrEqual(0)
-
-      const scroller = page.locator('table').locator('xpath=..')
-      const { scrollWidth, clientWidth } = await scroller.evaluate((el) => ({
-        scrollWidth: el.scrollWidth,
-        clientWidth: el.clientWidth,
-      }))
-      expect(scrollWidth).toBeGreaterThan(clientWidth)
+      await expectTableScrollsInsideCard(page)
 
       await page.screenshot({
         path: 'test-results/admin-feedback-phone.png',
@@ -157,19 +147,7 @@ test.describe('admin-feedback (signed in)', { tag: '@signed-in' }, () => {
         page.getByRole('button', { name: 'Resolve all 14' })
       ).toBeAttached()
 
-      const overflow = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth
-      )
-      expect(overflow).toBeLessThanOrEqual(0)
-
-      const scroller = page.locator('table').locator('xpath=..')
-      const { scrollWidth, clientWidth } = await scroller.evaluate((el) => ({
-        scrollWidth: el.scrollWidth,
-        clientWidth: el.clientWidth,
-      }))
-      expect(scrollWidth).toBeGreaterThan(clientWidth)
+      await expectTableScrollsInsideCard(page)
 
       await page.screenshot({
         path: 'test-results/admin-feedback-groups-phone.png',

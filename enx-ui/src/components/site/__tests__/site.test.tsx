@@ -10,7 +10,9 @@ jest.mock('next/navigation', () =>
   jest.requireActual('@/test-utils/navigation')
 )
 
-const mockUseAuth = jest.fn(() => ({ isLoaded: true, isSignedIn: false }))
+const mockUseAuth = jest.fn((): { isLoaded: boolean; isSignedIn: boolean } =>
+  jest.requireActual('@/test-utils/signedOutAuth').useAuthContext()
+)
 jest.mock('@/auth/context', () => ({
   useAuthContext: () => mockUseAuth(),
 }))

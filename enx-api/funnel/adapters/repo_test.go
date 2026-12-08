@@ -7,10 +7,9 @@ import (
 
 	"enx-api/funnel"
 	"enx-api/utils/sqlitex"
+	"enx-api/utils/sqlitex/sqlitextest"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 )
 
 var (
@@ -21,21 +20,14 @@ var (
 
 func newDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := sqlitextest.OpenMemory(t, &sqlitex.User{}, &sqlitex.DailyStat{}, &sqlitex.LookupEvent{},
+		&sqlitex.CreditTransaction{}, &sqlitex.CreditAccount{})
 	conn, err := db.DB()
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Each connection to :memory: is its own database.
 	conn.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = conn.Close() })
-	if err := db.AutoMigrate(&sqlitex.User{}, &sqlitex.DailyStat{}, &sqlitex.LookupEvent{},
-		&sqlitex.CreditTransaction{}, &sqlitex.CreditAccount{}); err != nil {
-		t.Fatal(err)
-	}
 	return db
 }
 

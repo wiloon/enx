@@ -24,6 +24,20 @@ beforeEach(() => {
 
 afterAll(clearChoice)
 
+const switchesBetaPage = (
+  from: string,
+  language: 'en' | 'zh',
+  button: RegExp,
+  to: string
+) => {
+  pathname = from
+  renderWithIntl(<UiLanguageSwitch variant="bar" />, language)
+
+  fireEvent.click(screen.getByRole('button', { name: button }))
+
+  expect(push).toHaveBeenCalledWith(to)
+}
+
 // ADR-096 Decision 4: the switch is the only thing that writes the choice
 // cookie, and it moves a localised page to its other-language URL.
 describe.each(['bar', 'menu'] as const)('UiLanguageSwitch (%s)', (variant) => {
@@ -84,34 +98,14 @@ describe('UiLanguageSwitch on a Chinese-default deployment', () => {
   it.each([
     ['/beta', 'zh', /English/, '/en/beta'],
     ['/en/beta', 'en', /简体中文/, '/beta'],
-  ] as const)(
-    'takes %s to the other-language beta page',
-    (from, language, button, to) => {
-      pathname = from
-      renderWithIntl(<UiLanguageSwitch variant="bar" />, language)
-
-      fireEvent.click(screen.getByRole('button', { name: button }))
-
-      expect(push).toHaveBeenCalledWith(to)
-    }
-  )
+  ] as const)('takes %s to the other-language beta page', switchesBetaPage)
 })
 
 describe('UiLanguageSwitch on the English-default beta page', () => {
   it.each([
     ['/beta', 'en', /简体中文/, '/zh/beta'],
     ['/zh/beta', 'zh', /English/, '/beta'],
-  ] as const)(
-    'takes %s to the other-language beta page',
-    (from, language, button, to) => {
-      pathname = from
-      renderWithIntl(<UiLanguageSwitch variant="bar" />, language)
-
-      fireEvent.click(screen.getByRole('button', { name: button }))
-
-      expect(push).toHaveBeenCalledWith(to)
-    }
-  )
+  ] as const)('takes %s to the other-language beta page', switchesBetaPage)
 })
 
 describe('UiLanguageSwitch on /welcome (localised by choice)', () => {

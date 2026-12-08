@@ -4,6 +4,7 @@
 import { NextRequest, type NextFetchEvent } from 'next/server'
 import proxy from '../proxy'
 import { PATHNAME_HEADER } from '@/lib/uiLanguage'
+import { withServerEnv } from '@/test/serverEnv'
 
 const handle = jest.fn()
 
@@ -369,5 +370,53 @@ describe('proxy', () => {
       const [received] = handle.mock.calls[0] as [NextRequest]
       expect(received.cookies.get('__session')?.value).toBe('signed-in-token')
     })
+  })
+})
+
+// #1424: the China public review deployment serves no app, sign-in, invite,
+// extension hand-off, sample reader or help routes. They redirect to `/`
+// before the auth adapter runs.
+describe('proxy in the cn edition', () => {
+  withServerEnv({ EDITION: 'cn', AUTH_PROVIDER: 'none' })
+
+  beforeEach(() => {
+    handle.mockReset()
+    handle.mockResolvedValue(new Response('adapter'))
+  })
+
+  it.each([
+    '/app',
+    '/billing/history',
+    '/welcome',
+    '/sign-in',
+    '/sign-in/factor-one',
+    '/sign-up/verify',
+    '/join/abc',
+    '/invite/abc',
+    '/extension/connected',
+    '/reader/sample',
+    '/help',
+    '/help/install/offline',
+  ])('redirects %s to / without running the auth adapter', async (path) => {
+    const res = (await proxy(
+      new NextRequest(`https://catglish.net${path}?x=1`),
+      event
+    )) as Response
+
+    expect(res.status).toBe(307)
+    expect(res.headers.get('location')).toBe('https://catglish.net/')
+    expect(handle).not.toHaveBeenCalled()
+  })
+
+  it('serves the public pages through the adapter', async () => {
+    await proxy(new NextRequest('https://catglish.net/en/pricing'), event)
+    expect(handle).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not redirect /app in the global edition', async () => {
+    delete process.env.EDITION
+    delete process.env.AUTH_PROVIDER
+    await proxy(new NextRequest('https://enx.example/app'), event)
+    expect(handle).toHaveBeenCalledTimes(1)
   })
 })

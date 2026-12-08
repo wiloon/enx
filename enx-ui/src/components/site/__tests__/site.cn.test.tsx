@@ -6,10 +6,13 @@ jest.mock('next/navigation', () =>
   jest.requireActual('@/test-utils/navigation')
 )
 
-const mockUseAuth = jest.fn(() => ({ isLoaded: true, isSignedIn: false }))
-jest.mock('@/auth/context', () => ({
-  useAuthContext: () => mockUseAuth(),
-}))
+jest.mock('@/auth/context', () =>
+  jest.requireActual('@/test-utils/signedOutAuth')
+)
+
+jest.mock('next-intl/server', () =>
+  jest.requireActual('@/test-utils/serverIntl')
+)
 
 // The condition that exposes the sample-reader link on the global home page.
 jest.mock('@/hooks/useExtensionStatus', () => ({

@@ -1,17 +1,16 @@
 import type { Metadata } from 'next'
-import { notFound } from 'next/navigation'
 import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
-import { isUiLanguage, localisedAlternates } from '@/lib/uiLanguage'
+import { localisedAlternates } from '@/lib/uiLanguage'
 import DataSourcesPage, { metadata as en } from './DataSourcesEn'
 import DataSourcesZhPage, { metadata as zh } from './DataSourcesZh'
+import { pageUiLanguage } from '../pageLocale'
 
 // /data-sources (English) and /zh/data-sources (Chinese), ADR-096 Decision 3.
 
 export async function generateMetadata({
   params,
 }: PageProps<'/[locale]/data-sources'>): Promise<Metadata> {
-  const { locale } = await params
-  if (!isUiLanguage(locale)) notFound()
+  const locale = await pageUiLanguage(params)
   return {
     ...(locale === 'zh' ? zh : en),
     alternates: localisedAlternates(
@@ -26,7 +25,6 @@ export async function generateMetadata({
 export default async function Page({
   params,
 }: PageProps<'/[locale]/data-sources'>) {
-  const { locale } = await params
-  if (!isUiLanguage(locale)) notFound()
+  const locale = await pageUiLanguage(params)
   return locale === 'zh' ? <DataSourcesZhPage /> : <DataSourcesPage />
 }

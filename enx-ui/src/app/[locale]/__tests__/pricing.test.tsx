@@ -11,6 +11,10 @@ jest.mock('@/auth/context', () => ({
 
 // The header's Chrome Store button asks whether the extension is installed;
 // the real check resolves after render and has nothing to do with pricing.
+jest.mock('next-intl/server', () =>
+  jest.requireActual('@/test-utils/serverIntl')
+)
+
 jest.mock('@/hooks/useExtensionStatus', () => ({
   useExtensionStatus: () => 'not-installed',
 }))
