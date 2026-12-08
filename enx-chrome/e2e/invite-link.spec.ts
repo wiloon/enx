@@ -1,6 +1,5 @@
 import { scaled } from './timeout-scale'
-import { clerk } from '@clerk/testing/playwright'
-import { signOutSettled } from './clerk-signin'
+import { signInMarked, signOutSettled } from './clerk-signin'
 import type { Page, Response } from '@playwright/test'
 import { test, expect, type FreshUser } from './new-user'
 import { loginAvailable, LOGIN_SKIP_REASON, UI_ORIGIN } from './auth'
@@ -22,7 +21,7 @@ const isClaim = (response: Response) =>
 // extension's validateSession, which can still answer for the previous user.
 async function signInAs(page: Page, user: FreshUser) {
   await page.goto(`${UI_ORIGIN}/`)
-  await clerk.signIn({ page, emailAddress: user.email })
+  await signInMarked('isolated', { page, emailAddress: user.email })
 }
 
 async function expectTrialBalance(page: Page, amount: number) {
@@ -76,7 +75,10 @@ test.describe('Invite link', () => {
       )
     ).toBeVisible(PAGE_LOAD)
     const firstClaim = page.waitForResponse(isClaim)
-    await clerk.signIn({ page, emailAddress: firstInvitee.email })
+    await signInMarked('isolated', {
+      page,
+      emailAddress: firstInvitee.email,
+    })
     await expectInviteeBonus(await firstClaim)
     await expect(
       page.getByText(
