@@ -2,7 +2,7 @@
 
 | 字段 | 值 |
 | --- | --- |
-| **状态** | Accepted — 2026-09-25；Amended by ADR-109（Decision 3：每次运行只登录一次，用例复用保存的登录态）。Decision 1-5 已实现（分支 `feat/e2e-clerk-testing`）。需要登录的用例尚未在真实凭据下跑通过一次：实现时 AI 会话无权读取 Clerk secret key，由维护者本地跑（见「验证」） |
+| **状态** | Accepted — 2026-09-25；Amended by ADR-109（Decision 3：每次运行只登录一次，用例复用保存的登录态）。Decision 1-5 已实现（分支 `feat/e2e-clerk-testing`）。需要登录的用例已在真实凭据下跑通（例如 2026-12-06 的 enx-ui 全量运行）；维护者 2026-10-13 起允许 agent 用开发实例的 key 自己跑，现行做法见 [`docs/agents/testing.md`](../agents/testing.md)「E2E and Clerk sign-in」 |
 | **日期** | 2026-09-25 |
 | **关联** | [`adr-015-cognito-to-clerk-auth-migration.md`](adr-015-cognito-to-clerk-auth-migration.md)（Clerk 取代 Cognito；扩展经 `syncHost` 同步网站会话）、[`adr-034-site-support-on-demand-injection-and-generic-content-detection.md`](adr-034-site-support-on-demand-injection-and-generic-content-detection.md)（`content_scripts.matches` 收窄）、`docs/tasks/BACKLOG-2026-09-24-preexisting-issues.md` §2 |
 
