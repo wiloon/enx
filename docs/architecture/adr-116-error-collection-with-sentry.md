@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-117
 date: 2026-12-08
 related: adr-040（服务指标）、adr-076（用户反馈，页面地址只留 origin + path）、adr-095（匿名查词，发 chrome-v* 前核对商店数据披露）、adr-115（封闭内测）、#1628
 ---
