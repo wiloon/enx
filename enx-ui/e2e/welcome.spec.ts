@@ -1,5 +1,5 @@
 import { scaled } from './timeout-scale'
-import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { test, expect, skipWithoutLogin } from './fixtures'
 import { applyColourScheme } from './theme'
 import { SITE } from '../src/lib/site'
 
@@ -119,20 +119,7 @@ test.describe('/welcome (signed out)', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 })
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'chrome', {
-        configurable: true,
-        value: {
-          runtime: {
-            sendMessage: (
-              _id: string,
-              _message: unknown,
-              callback: (response: unknown) => void
-            ) => callback({ ok: true, isOnToolbar: true }),
-          },
-        },
-      })
-    })
+    await stubUnpinnedExtension(page, true)
     await page.goto('/welcome?src=install')
 
     const current = page.locator('[aria-current="step"]')
@@ -218,6 +205,32 @@ test.describe('/welcome (signed out)', () => {
     await expect(account.getByLabel('Current step')).toBeVisible()
   })
 })
+
+// A returning user: onboarding done and 12 words looked up, so /welcome lands
+// on the finished view.
+async function stubReturningUser(page: import('@playwright/test').Page) {
+  await page.route('**/api/me/preferences', (route) =>
+    route.fulfill({
+      json: {
+        onboardingCompleted: {
+          value: true,
+          effective: true,
+          editable: false,
+        },
+      },
+    })
+  )
+  await page.route('**/api/stats/overview**', (route) =>
+    route.fulfill({
+      json: {
+        vocab: { total: 12, mastered: 0 },
+        today: { wordsRead: 0, wordLookups: 0 },
+        week: { wordsRead: 0 },
+        sparkline: [],
+      },
+    })
+  )
+}
 
 // The extension answers: installed, and pinned or not.
 async function stubUnpinnedExtension(
@@ -476,7 +489,7 @@ test.describe('/welcome in Chinese (signed out)', () => {
 })
 
 test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  skipWithoutLogin(test)
 
   test('Check setup opens a Chinese /welcome when the choice is zh', async ({
     page,
@@ -489,27 +502,7 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
       .addCookies([
         { name: 'catglish_ui_language', value: 'zh', url: baseURL! },
       ])
-    await page.route('**/api/me/preferences', (route) =>
-      route.fulfill({
-        json: {
-          onboardingCompleted: {
-            value: true,
-            effective: true,
-            editable: false,
-          },
-        },
-      })
-    )
-    await page.route('**/api/stats/overview**', (route) =>
-      route.fulfill({
-        json: {
-          vocab: { total: 12, mastered: 0 },
-          today: { wordsRead: 0, wordLookups: 0 },
-          week: { wordsRead: 0 },
-          sparkline: [],
-        },
-      })
-    )
+    await stubReturningUser(page)
     await stubUnpinnedExtension(page, true)
     await page.goto('/app')
     await expect(page.locator('html')).toHaveAttribute('lang', 'en')
@@ -530,41 +523,8 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
     signedIn,
   }) => {
     void signedIn
-    await page.route('**/api/me/preferences', (route) =>
-      route.fulfill({
-        json: {
-          onboardingCompleted: {
-            value: true,
-            effective: true,
-            editable: false,
-          },
-        },
-      })
-    )
-    await page.route('**/api/stats/overview**', (route) =>
-      route.fulfill({
-        json: {
-          vocab: { total: 12, mastered: 0 },
-          today: { wordsRead: 0, wordLookups: 0 },
-          week: { wordsRead: 0 },
-          sparkline: [],
-        },
-      })
-    )
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'chrome', {
-        configurable: true,
-        value: {
-          runtime: {
-            sendMessage: (
-              _id: string,
-              _message: unknown,
-              callback: (response: unknown) => void
-            ) => callback({ ok: true, isOnToolbar: true }),
-          },
-        },
-      })
-    })
+    await stubReturningUser(page)
+    await stubUnpinnedExtension(page, true)
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto('/welcome')
     const heading = page.getByRole('heading', {
@@ -628,30 +588,17 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
     signedIn,
   }) => {
     void signedIn
-    await page.route('**/api/me/preferences', (route) =>
-      route.fulfill({
-        json: {
-          onboardingCompleted: {
-            value: true,
-            effective: true,
-            editable: false,
-          },
-        },
-      })
-    )
-    await page.route('**/api/stats/overview**', (route) =>
-      route.fulfill({
-        json: {
-          vocab: { total: 12, mastered: 0 },
-          today: { wordsRead: 0, wordLookups: 0 },
-          week: { wordsRead: 0 },
-          sparkline: [],
-        },
-      })
-    )
-    // A disabled extension does not answer; the test flips it on later.
+    await stubReturningUser(page)
+    // A disabled extension does not answer; the test flips it on later. The
+    // flag lives in sessionStorage so it survives a full reload, which re-runs
+    // this script on a fresh window.
     await page.addInitScript(() => {
       const w = window as unknown as { enxEnabled?: boolean }
+      Object.defineProperty(w, 'enxEnabled', {
+        configurable: true,
+        get: () => sessionStorage.getItem('enxEnabled') === 'true',
+        set: (on: boolean) => sessionStorage.setItem('enxEnabled', String(on)),
+      })
       Object.defineProperty(window, 'chrome', {
         configurable: true,
         value: {
@@ -717,6 +664,13 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
         animations: 'disabled',
       })
     }
+
+    // A full reload (for example a dev-server recompile) re-runs the init
+    // script; the enabled fake must survive it and the rows stay ticked.
+    await page.reload()
+    await expect(heading).toBeVisible()
+    await expect(status.getByLabel('Done')).toHaveCount(3)
+    await expect(current).toHaveCount(0)
   })
 
   test('ticks the sign-in step', async ({ page, signedIn }) => {
@@ -743,20 +697,7 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
       })
     )
 
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'chrome', {
-        configurable: true,
-        value: {
-          runtime: {
-            sendMessage: (
-              _id: string,
-              _message: unknown,
-              callback: (response: unknown) => void
-            ) => callback({ ok: true, isOnToolbar: false }),
-          },
-        },
-      })
-    })
+    await stubUnpinnedExtension(page)
     await page.goto('/welcome')
 
     const signIn = page.getByRole('listitem').filter({ hasText: 'Sign in' })
@@ -830,20 +771,7 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
     await page.route('**/api/stats/overview**', (route) =>
       route.fulfill({ json: { vocab: { total: 0, mastered: 0 } } })
     )
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'chrome', {
-        configurable: true,
-        value: {
-          runtime: {
-            sendMessage: (
-              _id: string,
-              _message: unknown,
-              callback: (response: unknown) => void
-            ) => callback({ ok: true, isOnToolbar: true }),
-          },
-        },
-      })
-    })
+    await stubUnpinnedExtension(page, true)
     await page.goto('/welcome')
     const current = page.locator('[aria-current="step"]')
     await expect(current).toContainText('Turn on Catglish')
@@ -1139,7 +1067,7 @@ test.describe(
   'post-authentication Home destination',
   { tag: '@signed-in' },
   () => {
-    test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+    skipWithoutLogin(test)
 
     for (const completed of [false, true]) {
       test(

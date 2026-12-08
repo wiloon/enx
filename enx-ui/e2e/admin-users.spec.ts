@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { test, expect, skipWithoutLogin } from './fixtures'
 import type {
   AdminLedgerEntry,
   AdminUserDetail,
@@ -116,7 +116,7 @@ async function stubApi(page: Page) {
 }
 
 test.describe('admin-users (signed in)', { tag: '@signed-in' }, () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  skipWithoutLogin(test)
 
   test.beforeEach(async ({ page, signedIn }) => {
     void signedIn

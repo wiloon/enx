@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { test, expect, skipWithoutLogin } from './fixtures'
 import type { BillingMeData, CreditTransaction, MeData } from '@/types'
 import { expectNoPageOverflow } from './layout'
 
@@ -91,7 +91,7 @@ async function stubApi(page: Page, directions: string[]) {
 }
 
 test.describe('credit-history (signed in)', { tag: '@signed-in' }, () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  skipWithoutLogin(test)
 
   for (const width of [1280, 375]) {
     test(`at ${width}px: /billing leads to the credit history, which filters on the server`, async ({

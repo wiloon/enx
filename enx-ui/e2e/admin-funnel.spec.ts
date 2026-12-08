@@ -1,6 +1,6 @@
 import { scaled } from './timeout-scale'
 import { type Page } from '@playwright/test'
-import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { test, expect, skipWithoutLogin } from './fixtures'
 import type { AdminFunnelCohort } from '@/types'
 import { expectNoPageOverflow } from './layout'
 import { me } from './admin-me'
@@ -41,7 +41,7 @@ async function stubApi(page: Page) {
 }
 
 test.describe('admin-funnel (signed in)', { tag: '@signed-in' }, () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  skipWithoutLogin(test)
   // A real Clerk sign-in plus a cold dev-server page can pass the 30s default.
   test.slow()
 

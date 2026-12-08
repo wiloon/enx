@@ -1,5 +1,5 @@
 import type { Locator } from '@playwright/test'
-import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { test, expect, skipWithoutLogin } from './fixtures'
 import type { WordListEntry } from '@/types'
 import { renderedLines } from './layout'
 
@@ -39,7 +39,7 @@ async function lineCounter(definition: Locator) {
 }
 
 test.describe('word-list (signed in)', { tag: '@signed-in' }, () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  skipWithoutLogin(test)
 
   test.beforeEach(async ({ page, signedIn }) => {
     void signedIn
