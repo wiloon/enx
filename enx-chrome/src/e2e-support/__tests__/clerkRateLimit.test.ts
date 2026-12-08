@@ -94,37 +94,36 @@ describe('withUsersRateLimitRetry', () => {
     expect(waits).toEqual([1000])
   })
 
-  it('retries a rate-limited createUser with its arguments', async () => {
-    let calls = 0
-    const createUser = jest.fn(async (_params: unknown) => {
-      if (++calls === 1) throw limited(2)
-      return { id: 'user_1' }
-    })
-    const users = { createUser } as unknown as RetryingUsers
-    const { wait, waits } = fakeWait()
-    const params = { emailAddress: ['a@example.com'] }
-    await expect(
-      withUsersRateLimitRetry(users, wait).createUser(params)
-    ).resolves.toEqual({ id: 'user_1' })
-    expect(waits).toEqual([2000])
-    expect(createUser.mock.calls).toEqual([[params], [params]])
-  })
-
-  it('retries a rate-limited getUserList with its arguments', async () => {
-    let calls = 0
-    const getUserList = jest.fn(async (_params: unknown) => {
-      if (++calls === 1) throw limited(3)
-      return { data: [], totalCount: 0 }
-    })
-    const users = { getUserList } as unknown as RetryingUsers
-    const { wait, waits } = fakeWait()
-    const params = { userId: ['user_1'] }
-    await expect(
-      withUsersRateLimitRetry(users, wait).getUserList(params)
-    ).resolves.toEqual({ data: [], totalCount: 0 })
-    expect(waits).toEqual([3000])
-    expect(getUserList.mock.calls).toEqual([[params], [params]])
-  })
+  it.each([
+    {
+      method: 'createUser' as const,
+      params: { emailAddress: ['a@example.com'] },
+      result: { id: 'user_1' },
+    },
+    {
+      method: 'getUserList' as const,
+      params: { userId: ['user_1'] },
+      result: { data: [], totalCount: 0 },
+    },
+  ])(
+    'retries a rate-limited $method with its arguments',
+    async ({ method, params, result }) => {
+      let calls = 0
+      const operation = jest.fn(async (_params: unknown) => {
+        if (++calls === 1) throw limited(2)
+        return result
+      })
+      const users = { [method]: operation } as unknown as RetryingUsers
+      const { wait, waits } = fakeWait()
+      const retrying = withUsersRateLimitRetry(
+        users,
+        wait
+      ) as unknown as Record<typeof method, (p: unknown) => Promise<unknown>>
+      await expect(retrying[method](params)).resolves.toEqual(result)
+      expect(waits).toEqual([2000])
+      expect(operation.mock.calls).toEqual([[params], [params]])
+    }
+  )
 
   it('names the user path when deleteUser is rate-limited twice', async () => {
     const users = {
