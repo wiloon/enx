@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-115
 date: 2026-11-30
 related: adr-100（体验订阅，暂缓；启用时替换本 ADR 的入组积分）、adr-049（管理员补发、充值池）、adr-051（邀请码，`/invite` 路由已被它占用）、adr-062（注销、试用发放记录）、adr-076（用户反馈）、adr-093（付费档）、adr-106（界面语言）、#1328、#1320、#1321、#1323
 ---
