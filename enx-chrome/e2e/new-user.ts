@@ -1,6 +1,7 @@
 import { scaled } from './timeout-scale'
 import { createClerkClient } from '@clerk/backend'
 import { signInMarked } from './clerk-signin'
+import { withUsersRateLimitRetry, type RetryingUsers } from './clerk-rate-limit'
 import type { TestInfo } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { test as extensionTest, expect } from './fixtures'
@@ -20,14 +21,12 @@ export type FreshUsers = {
   create: () => Promise<FreshUser>
 }
 
-type ClerkClient = ReturnType<typeof createClerkClient>
-
 /**
  * Deletes every user and verifies it is gone, carrying on past failures.
  * Attaches one `clerk-user-cleanup` result per user; returns the errors.
  */
 async function deleteUsers(
-  client: ClerkClient,
+  users: RetryingUsers,
   ids: readonly string[],
   testInfo: TestInfo
 ): Promise<string[]> {
@@ -35,7 +34,7 @@ async function deleteUsers(
   for (const id of ids) {
     const result: Record<string, unknown> = { id }
     try {
-      await client.users.deleteUser(id)
+      await users.deleteUser(id)
       result.deleted = true
     } catch (err) {
       result.deleted = false
@@ -43,7 +42,7 @@ async function deleteUsers(
       errors.push(`delete ${id}: ${String(err)}`)
     }
     try {
-      const { data, totalCount } = await client.users.getUserList({
+      const { data, totalCount } = await users.getUserList({
         userId: [id],
       })
       result.remaining = totalCount
@@ -63,10 +62,20 @@ async function deleteUsers(
 }
 
 export const test = extensionTest.extend<{
+  /**
+   * Opt in (`test.use({ retryClerkRateLimits: true })`) to wrap the fresh-user
+   * Backend API calls in the 429 retry policy of `clerk-rate-limit.ts`.
+   */
+  retryClerkRateLimits: boolean
   freshUsers: FreshUsers
   newUser: SignedInFreshUser
 }>({
-  freshUsers: async ({ clerkTesting: _ }, use, testInfo) => {
+  retryClerkRateLimits: [false, { option: true }],
+  freshUsers: async (
+    { clerkTesting: _, retryClerkRateLimits },
+    use,
+    testInfo
+  ) => {
     const secretKey = process.env.CLERK_SECRET_KEY
     if (!secretKey?.startsWith('sk_test_')) {
       throw new Error(
@@ -74,16 +83,19 @@ export const test = extensionTest.extend<{
       )
     }
     const client = createClerkClient({ secretKey })
+    const users: RetryingUsers = retryClerkRateLimits
+      ? withUsersRateLimitRetry(client.users)
+      : client.users
     const created: string[] = []
     await use({
       create: async () => {
         const email = `e2e-new-${randomUUID()}+clerk_test@example.com`
-        const { id } = await client.users.createUser({ emailAddress: [email] })
+        const { id } = await users.createUser({ emailAddress: [email] })
         created.push(id)
         return { id, email }
       },
     })
-    const errors = await deleteUsers(client, created, testInfo)
+    const errors = await deleteUsers(users, created, testInfo)
     if (errors.length > 0) {
       throw new Error(`Clerk user cleanup failed:\n${errors.join('\n')}`)
     }
