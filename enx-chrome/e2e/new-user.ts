@@ -1,10 +1,10 @@
-import { scaled } from './timeout-scale'
 import { createClerkClient } from '@clerk/backend'
 import { signInMarked } from './clerk-signin'
 import { withUsersRateLimitRetry, type RetryingUsers } from './clerk-rate-limit'
 import type { TestInfo } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { test as extensionTest, expect } from './fixtures'
+import { test as extensionTest } from './fixtures'
+import { awaitValidSession } from './helpers'
 import { UI_ORIGIN } from './auth'
 
 /** A fresh external auth identity; no vocabulary or onboarding state is seeded. */
@@ -109,15 +109,7 @@ export const test = extensionTest.extend<{
     await signInMarked('isolated', { page: site, emailAddress: user.email })
     const popup = await context.newPage()
     await popup.goto(`chrome-extension://${extensionId}/popup.html`)
-    let localUserId = ''
-    await expect(async () => {
-      const result = await popup.evaluate(() =>
-        chrome.runtime.sendMessage({ type: 'validateSession' })
-      )
-      expect(result?.success, JSON.stringify(result)).toBe(true)
-      expect(result?.data?.id).toEqual(expect.any(String))
-      localUserId = result.data.id
-    }).toPass({ timeout: scaled(30_000) })
+    const { id: localUserId } = await awaitValidSession(popup)
     await popup.close()
     await site.close()
     await use({ ...user, localUserId })

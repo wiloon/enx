@@ -12,7 +12,7 @@ import {
   withObservedRateLimit,
   withRateLimitRetry,
 } from './clerk-rate-limit'
-import { openPopup } from './helpers'
+import { awaitValidSession, openPopup } from './helpers'
 import { test, expect } from './new-user'
 
 // ADR-020: the popup asks the service worker to open the website sign-in tab;
@@ -112,12 +112,6 @@ test.describe('Extension sign-in return', () => {
     await expect(popup.getByRole('button', { name: 'Sign out' })).toBeVisible({
       timeout: scaled(30_000),
     })
-    await expect(async () => {
-      const result = await popup.evaluate(() =>
-        chrome.runtime.sendMessage({ type: 'validateSession' })
-      )
-      expect(result?.success, JSON.stringify(result)).toBe(true)
-      expect(result?.data?.email).toBe(user.email)
-    }).toPass({ timeout: scaled(30_000) })
+    expect((await awaitValidSession(popup)).email).toBe(user.email)
   })
 })

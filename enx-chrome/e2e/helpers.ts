@@ -1,6 +1,7 @@
 import { BrowserContext, expect, Locator, Page } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { scaled } from './timeout-scale'
 
 /**
  * Helper utilities for E2E tests
@@ -20,6 +21,26 @@ export const HIGHLIGHT_NAME_PREFIX = 'enx-hl-'
 export async function openPopup(page: Page, extensionId: string) {
   await page.goto(`chrome-extension://${extensionId}/popup.html`)
   await page.waitForLoadState('domcontentloaded')
+}
+
+/**
+ * Polls `validateSession` (GET /api/me through the background) from an
+ * extension page until the extension has synced a Clerk session and enx-api
+ * accepted its JWT. Returns the user enx-api reports.
+ */
+export async function awaitValidSession(
+  popup: Page
+): Promise<{ id: string; email: string }> {
+  let user = { id: '', email: '' }
+  await expect(async () => {
+    const result = await popup.evaluate(() =>
+      chrome.runtime.sendMessage({ type: 'validateSession' })
+    )
+    expect(result?.success, JSON.stringify(result)).toBe(true)
+    expect(result?.data?.id).toEqual(expect.any(String))
+    user = result.data
+  }).toPass({ timeout: scaled(30_000) })
+  return user
 }
 
 /**
