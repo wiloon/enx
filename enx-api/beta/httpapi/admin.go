@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -18,7 +19,7 @@ import (
 // AdminService is the slice of beta.Admin the admin handlers use.
 type AdminService interface {
 	ListPrograms(ctx context.Context) ([]beta.Program, error)
-	CreateProgram(ctx context.Context, name string) (beta.Program, error)
+	CreateProgram(ctx context.Context, name string, joinCredits int64) (beta.Program, error)
 	EndProgram(ctx context.Context, id int64) (beta.Program, error)
 	CreateLink(ctx context.Context, programID, maxClaims int64, allowedEmail string, expiresAt *time.Time) (beta.Link, error)
 	ListLinks(ctx context.Context, programID int64) ([]beta.Link, error)
@@ -29,9 +30,18 @@ type AdminService interface {
 
 // AdminHandler serves the admin's beta operations (ADR-102 Decision 7). Mount
 // it on the group behind RequireAdmin.
-type AdminHandler struct{ svc AdminService }
+type AdminHandler struct {
+	svc AdminService
+	// defaultJoinCredits is the amount the create form prefills; nil when
+	// there is none.
+	defaultJoinCredits *int64
+}
 
-func NewAdminHandler(svc AdminService) *AdminHandler { return &AdminHandler{svc: svc} }
+// NewAdminHandler returns the handler. proCredits is the Pro monthly credits,
+// offered as the form's default join credits when it is a valid amount.
+func NewAdminHandler(svc AdminService, proCredits int64) *AdminHandler {
+	return &AdminHandler{svc: svc, defaultJoinCredits: beta.DefaultJoinCredits(proCredits)}
+}
 
 func (h *AdminHandler) Register(admin gin.IRoutes) {
 	admin.GET("/beta/programs", h.ListPrograms)
@@ -53,7 +63,7 @@ func ms(t *time.Time) *int64 {
 }
 
 func programJSON(p beta.Program) gin.H {
-	return gin.H{"id": p.ID, "name": p.Name, "created_at": p.CreatedAt.UnixMilli(), "ended_at": ms(p.EndedAt)}
+	return gin.H{"id": p.ID, "name": p.Name, "join_credits": p.JoinCredits, "created_at": p.CreatedAt.UnixMilli(), "ended_at": ms(p.EndedAt)}
 }
 
 func linkJSON(l beta.Link) gin.H {
@@ -81,18 +91,25 @@ func (h *AdminHandler) ListPrograms(c *gin.Context) {
 	for i, p := range ps {
 		out[i] = programJSON(p)
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "programs": out})
+	c.JSON(http.StatusOK, gin.H{"success": true, "programs": out, "default_join_credits": h.defaultJoinCredits})
 }
 
 func (h *AdminHandler) CreateProgram(c *gin.Context) {
 	var req struct {
-		Name string `json:"name"`
+		Name        string   `json:"name"`
+		JoinCredits *float64 `json:"join_credits"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpjson.Fail(c, http.StatusBadRequest, "Invalid request body.")
 		return
 	}
-	p, err := h.svc.CreateProgram(c.Request.Context(), req.Name)
+	if req.JoinCredits == nil || *req.JoinCredits != math.Trunc(*req.JoinCredits) {
+		httpjson.Fail(c, http.StatusBadRequest, "join_credits must be a whole number between 1 and 5000.")
+		return
+	}
+	// Out-of-range values (including huge floats) are rejected by the service.
+	joinCredits := int64(math.Max(-1, math.Min(*req.JoinCredits, beta.MaxJoinCredits+1)))
+	p, err := h.svc.CreateProgram(c.Request.Context(), req.Name, joinCredits)
 	if h.failed(c, "create program", err) {
 		return
 	}

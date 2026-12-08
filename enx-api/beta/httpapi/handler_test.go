@@ -27,12 +27,16 @@ type env struct {
 }
 
 // newEnv wires the handlers over the real store. key is the HMAC key and
-// credits the configured join amount.
-func newEnv(t *testing.T, key string, credits int64) env {
+func newEnv(t *testing.T, key string) env {
+	t.Helper()
+	return newEnvOn(t, sqlitextest.Open(t), key)
+}
+
+// newEnvOn is newEnv over an already opened database.
+func newEnvOn(t *testing.T, db *gorm.DB, key string) env {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	db := sqlitextest.Open(t)
-	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC(key)), credits, func() time.Time { return at })
+	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC(key)), func() time.Time { return at })
 	r := gin.New()
 	r.Use(func(c *gin.Context) { c.Set("user_id", c.GetHeader("X-User")) })
 	httpapi.NewHandler(svc).Register(r)
@@ -61,7 +65,7 @@ func (e env) user(t *testing.T, id, email string) {
 
 func (e env) link(t *testing.T, token string, mutate func(*sqlitex.BetaProgram, *sqlitex.BetaInviteLink)) sqlitex.BetaInviteLink {
 	t.Helper()
-	p := sqlitex.BetaProgram{Name: "Alpha " + token, CreatedAt: 1}
+	p := sqlitex.BetaProgram{Name: "Alpha " + token, JoinCredits: 500, CreatedAt: 1}
 	l := sqlitex.BetaInviteLink{Token: token, MaxClaims: 5, CreatedAt: 1}
 	if mutate != nil {
 		mutate(&p, &l)
@@ -99,7 +103,6 @@ func TestInviteStatesOverHTTP(t *testing.T) {
 		name   string
 		setup  func(e env)
 		key    string
-		credit int64
 		token  string
 		status int
 		state  string
@@ -110,7 +113,9 @@ func TestInviteStatesOverHTTP(t *testing.T) {
 			e.link(t, "tok", func(p *sqlitex.BetaProgram, _ *sqlitex.BetaInviteLink) { p.EndedAt = &ended })
 		}, status: 409, state: "program_ended"},
 		{name: "no HMAC key", setup: func(e env) { e.link(t, "tok", nil) }, key: "-", status: 503, state: "unavailable", msg: "Beta sign-up is not available right now."},
-		{name: "no credits", setup: func(e env) { e.link(t, "tok", nil) }, credit: -1, status: 503, state: "unavailable"},
+		{name: "no join credits", setup: func(e env) {
+			e.link(t, "tok", func(p *sqlitex.BetaProgram, _ *sqlitex.BetaInviteLink) { p.JoinCredits = 0 })
+		}, status: 503, state: "unavailable"},
 		{name: "revoked", setup: func(e env) {
 			e.link(t, "tok", func(_ *sqlitex.BetaProgram, l *sqlitex.BetaInviteLink) { l.RevokedAt = &ended })
 		}, status: 409, state: "revoked"},
@@ -141,14 +146,11 @@ func TestInviteStatesOverHTTP(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			key, credits := "k", int64(500)
+			key := "k"
 			if tc.key != "" {
 				key = ""
 			}
-			if tc.credit != 0 {
-				credits = tc.credit
-			}
-			e := newEnv(t, key, credits)
+			e := newEnv(t, key)
 			e.user(t, "u1", email)
 			if tc.setup != nil {
 				e.setup(t, tc.setup)
@@ -185,7 +187,7 @@ func (e env) setup(t *testing.T, f func(env)) { t.Helper(); f(e) }
 func toJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 func TestClaimableThenAlreadyMember(t *testing.T) {
-	e := newEnv(t, "k", 500)
+	e := newEnv(t, "k")
 	e.user(t, "u1", "a@example.com")
 	e.link(t, "tok", func(_ *sqlitex.BetaProgram, l *sqlitex.BetaInviteLink) { l.MaxClaims = 1 })
 
@@ -208,7 +210,7 @@ func TestClaimableThenAlreadyMember(t *testing.T) {
 }
 
 func TestDeletionRaceAndMissingUserMappings(t *testing.T) {
-	e := newEnv(t, "k", 500)
+	e := newEnv(t, "k")
 	e.user(t, "u1", "a@example.com")
 	e.link(t, "tok", nil)
 	e.db.Exec("INSERT INTO account_deletion_gates (user_id, state, started_at, updated_at) VALUES ('u1', 'in_progress', 1, 1)")

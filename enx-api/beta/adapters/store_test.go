@@ -41,7 +41,7 @@ func seedUser(t *testing.T, db *gorm.DB, id, email string) {
 func seedLink(t *testing.T, db *gorm.DB, program, token string, max int64) sqlitex.BetaInviteLink {
 	t.Helper()
 	var p sqlitex.BetaProgram
-	if err := db.Where("name = ?", program).FirstOrCreate(&p, sqlitex.BetaProgram{Name: program, CreatedAt: at.UnixMilli()}).Error; err != nil {
+	if err := db.Where("name = ?", program).FirstOrCreate(&p, sqlitex.BetaProgram{Name: program, JoinCredits: joinCredits, CreatedAt: at.UnixMilli()}).Error; err != nil {
 		t.Fatal(err)
 	}
 	l := sqlitex.BetaInviteLink{ProgramId: p.Id, Token: token, MaxClaims: max, CreatedAt: at.UnixMilli()}
@@ -88,7 +88,7 @@ func TestClaimWritesCountMembershipRecordAndGrant(t *testing.T) {
 		t.Fatalf("before: %+v %v", before, err)
 	}
 
-	res, err := store.Claim(ctx, "tok1", "u1", joinCredits, at)
+	res, err := store.Claim(ctx, "tok1", "u1", at)
 	if err != nil || res.State != beta.StateClaimable {
 		t.Fatalf("Claim = %+v, %v", res, err)
 	}
@@ -145,7 +145,7 @@ func TestRaceForTheLastSlot(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			res, err := store.Claim(context.Background(), "tok1", fmt.Sprintf("u%d", i), joinCredits, at)
+			res, err := store.Claim(context.Background(), "tok1", fmt.Sprintf("u%d", i), at)
 			if err != nil {
 				t.Errorf("u%d: %v", i, err)
 			}
@@ -189,7 +189,7 @@ func TestRaceDuplicateClaimsOfOneAccountAndOneIdentity(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			res, err := store.Claim(context.Background(), "tok1", id, joinCredits, at)
+			res, err := store.Claim(context.Background(), "tok1", id, at)
 			if err != nil {
 				t.Errorf("%s: %v", id, err)
 			}
@@ -228,7 +228,7 @@ func TestClaimRollsBackOnEveryWriteFailure(t *testing.T) {
 				" BEGIN SELECT RAISE(ABORT, 'injected'); END").Error; err != nil {
 				t.Fatal(err)
 			}
-			if _, err := store.Claim(context.Background(), "tok1", "u1", joinCredits, at); err == nil {
+			if _, err := store.Claim(context.Background(), "tok1", "u1", at); err == nil {
 				t.Fatal("Claim succeeded despite the injected failure")
 			}
 			untouched(t, db, link.Id)
@@ -243,7 +243,7 @@ func TestLateBalanceUpdateFailureRollsBack(t *testing.T) {
 	// The account row exists, so the failing write is the balance UPDATE.
 	db.Exec("INSERT INTO credit_accounts (user_id, updated_at) VALUES ('u1', 1)")
 	db.Exec("CREATE TRIGGER fail_write BEFORE UPDATE ON credit_accounts BEGIN SELECT RAISE(ABORT, 'injected'); END")
-	if _, err := store.Claim(context.Background(), "tok1", "u1", joinCredits, at); err == nil {
+	if _, err := store.Claim(context.Background(), "tok1", "u1", at); err == nil {
 		t.Fatal("Claim succeeded despite the injected failure")
 	}
 	var l sqlitex.BetaInviteLink
@@ -259,11 +259,11 @@ func TestClaimDuringDeletionAndForAMissingUser(t *testing.T) {
 	seedUser(t, db, "u1", "a@example.com")
 	link := seedLink(t, db, "Alpha", "tok1", 5)
 	db.Exec("INSERT INTO account_deletion_gates (user_id, state, started_at, updated_at) VALUES ('u1', 'in_progress', 1, 1)")
-	if _, err := store.Claim(context.Background(), "tok1", "u1", joinCredits, at); !errors.Is(err, credit.ErrDeletionInProgress) {
+	if _, err := store.Claim(context.Background(), "tok1", "u1", at); !errors.Is(err, credit.ErrDeletionInProgress) {
 		t.Fatalf("err = %v, want ErrDeletionInProgress", err)
 	}
 	untouched(t, db, link.Id)
-	if _, err := store.Claim(context.Background(), "tok1", "ghost", joinCredits, at); !errors.Is(err, credit.ErrNoUser) {
+	if _, err := store.Claim(context.Background(), "tok1", "ghost", at); !errors.Is(err, credit.ErrNoUser) {
 		t.Fatalf("err = %v, want ErrNoUser", err)
 	}
 	untouched(t, db, link.Id)
@@ -275,17 +275,17 @@ func TestIdentityStaysClaimedAfterAccountDeletionButNotInAnotherProgram(t *testi
 	seedLink(t, db, "Alpha", "tok1", 5)
 	seedLink(t, db, "Beta", "tok2", 5)
 	ctx := context.Background()
-	if res, err := store.Claim(ctx, "tok1", "u1", joinCredits, at); err != nil || res.State != beta.StateClaimable {
+	if res, err := store.Claim(ctx, "tok1", "u1", at); err != nil || res.State != beta.StateClaimable {
 		t.Fatalf("first claim: %+v %v", res, err)
 	}
 	db.Exec("DELETE FROM beta_memberships WHERE user_id = 'u1'")
 	db.Exec("DELETE FROM users WHERE id = 'u1'")
 	seedUser(t, db, "u2", "A@example.com")
 
-	if res, _ := store.Claim(ctx, "tok1", "u2", joinCredits, at); res.State != beta.StateAlreadyClaimed {
+	if res, _ := store.Claim(ctx, "tok1", "u2", at); res.State != beta.StateAlreadyClaimed {
 		t.Errorf("same program = %q, want already_claimed", res.State)
 	}
-	if res, _ := store.Claim(ctx, "tok2", "u2", joinCredits, at); res.State != beta.StateClaimable {
+	if res, _ := store.Claim(ctx, "tok2", "u2", at); res.State != beta.StateClaimable {
 		t.Errorf("other program = %q, want claimable", res.State)
 	}
 }
@@ -297,7 +297,7 @@ func TestEndedMembershipIsAlreadyClaimedAndRefusalsWriteNothing(t *testing.T) {
 	ended := at.UnixMilli()
 	reason := "removed"
 	db.Create(&sqlitex.BetaMembership{ProgramId: link.ProgramId, UserId: "u1", InviteLinkId: link.Id, StartedAt: 1, EndedAt: &ended, EndReason: &reason})
-	res, err := store.Claim(context.Background(), "tok1", "u1", joinCredits, at)
+	res, err := store.Claim(context.Background(), "tok1", "u1", at)
 	if err != nil || res.State != beta.StateAlreadyClaimed {
 		t.Fatalf("Claim = %+v, %v", res, err)
 	}

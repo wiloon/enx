@@ -381,7 +381,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 
 	// Closed-beta invite links (ADR-102): status and claim of a link. The
 	// join credits are the configured Pro monthly amount.
-	betaService := beta.NewService(betaadapters.NewStore(db, emailHMAC), cfg.Stripe.Credits.Subscription("pro"), time.Now)
+	betaService := beta.NewService(betaadapters.NewStore(db, emailHMAC), time.Now)
 	betahttpapi.NewHandler(betaService).Register(apiGroup)
 
 	// Reader (ADR-022): enx-ui's pasted-text documents. 20,000-char limit and
@@ -462,7 +462,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 			strings.HasPrefix(cfg.Stripe.SecretKey.Reveal(), "sk_live_"), time.Now).
 			WithMemberships(adminMemberships{betaMemberships}))
 		// ADR-102 Decision 7: beta programs, links and members.
-		betahttpapi.NewAdminHandler(beta.NewAdmin(betaadapters.NewAdminStore(db), time.Now)).Register(adminDict)
+		betahttpapi.NewAdminHandler(beta.NewAdmin(betaadapters.NewAdminStore(db), time.Now), cfg.Stripe.Credits.Subscription("pro")).Register(adminDict)
 		adminDict.GET("/users", adminUsers.List)
 		adminDict.GET("/users/:id", adminUsers.Detail)
 		adminDict.GET("/users/:id/transactions", adminUsers.Transactions)

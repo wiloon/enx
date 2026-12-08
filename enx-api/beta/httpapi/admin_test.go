@@ -36,13 +36,17 @@ type adminEnv struct {
 
 // newAdminEnv wires the admin, invite and credit-history handlers over the
 // real stores. The caller is an admin when X-Admin is "1".
-func newAdminEnv(t *testing.T) adminEnv {
+func newAdminEnv(t *testing.T) adminEnv { return newAdminEnvPro(t, 1000) }
+
+// newAdminEnvPro is newAdminEnv with proCredits as the Pro monthly credits the
+// admin handler offers as the default join credits, as router.go wires it.
+func newAdminEnvPro(t *testing.T, proCredits int64) adminEnv {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	db := sqlitextest.Open(t)
 	clock := at
 	now := func() time.Time { return clock }
-	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC("key")), 1000, now)
+	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC("key")), now)
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set("user_id", c.GetHeader("X-User"))
@@ -54,7 +58,7 @@ func newAdminEnv(t *testing.T) adminEnv {
 	r.GET("/history", handlers.NewCreditHistoryHandler(creditledger.NewReader(repo.CreditLedger{})).List)
 	g := r.Group("/admin")
 	g.Use(middleware.NewAdminAllowlist([]string{"admin_sub"}).Require())
-	httpapi.NewAdminHandler(beta.NewAdmin(adapters.NewAdminStore(db), now)).Register(g)
+	httpapi.NewAdminHandler(beta.NewAdmin(adapters.NewAdminStore(db), now), proCredits).Register(g)
 
 	logs := &bytes.Buffer{}
 	log.SetOutput(logs)
@@ -108,7 +112,7 @@ func obj(t *testing.T, m map[string]any, key string) map[string]any {
 
 func (e adminEnv) newProgramAndLink(t *testing.T, maxClaims int) (programID int, linkID int, token string) {
 	t.Helper()
-	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": " Spring beta "})
+	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": " Spring beta ", "join_credits": 1000})
 	if code != 200 || obj(t, body, "program")["name"] != "Spring beta" {
 		t.Fatalf("create program = %d %v", code, body)
 	}
@@ -262,7 +266,7 @@ func TestAdminRevokeLinkIsIdempotent(t *testing.T) {
 
 func TestAdminCreateLinkValidation(t *testing.T) {
 	e := newAdminEnv(t)
-	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "P"})
+	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "P", "join_credits": 1000})
 	if code != 200 {
 		t.Fatal(code, body)
 	}
@@ -345,5 +349,105 @@ func TestBetaGrantInTheAdminTimelineAndUserHistory(t *testing.T) {
 	}
 	if _, has := row["note"]; has {
 		t.Fatalf("history row %v exposes the admin-only note", row)
+	}
+}
+
+func (e adminEnv) programs(t *testing.T) (map[string]any, []any) {
+	t.Helper()
+	code, body := e.admin(t, "GET", "/admin/beta/programs", nil)
+	progs, _ := body["programs"].([]any)
+	if code != 200 {
+		t.Fatalf("list programs = %d %v", code, body)
+	}
+	return body, progs
+}
+
+func TestCreateProgramStoresJoinCreditsAndRejectsInvalidOnes(t *testing.T) {
+	e := newAdminEnv(t)
+	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Spring", "join_credits": 250})
+	if code != 200 || obj(t, body, "program")["join_credits"] != float64(250) {
+		t.Fatalf("create = %d %v", code, body)
+	}
+	_, progs := e.programs(t)
+	if len(progs) != 1 || progs[0].(map[string]any)["join_credits"] != float64(250) {
+		t.Fatalf("list = %v", progs)
+	}
+	bad := map[string]any{
+		"missing": nil, "zero": 0, "over the cap": 5001, "negative": -5,
+		"fraction": 1.5, "string": "10", "huge": 1e30,
+	}
+	for name, v := range bad {
+		t.Run(name, func(t *testing.T) {
+			req := map[string]any{"name": "Bad"}
+			if v != nil {
+				req["join_credits"] = v
+			}
+			if code, body := e.admin(t, "POST", "/admin/beta/programs", req); code != 400 {
+				t.Fatalf("create = %d %v, want 400", code, body)
+			}
+			if _, progs := e.programs(t); len(progs) != 1 {
+				t.Fatalf("programs = %d, want the one created before", len(progs))
+			}
+		})
+	}
+	for _, edge := range []int{1, 5000} {
+		if code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Edge", "join_credits": edge}); code != 200 {
+			t.Errorf("join_credits %d = %d %v, want 200", edge, code, body)
+		}
+	}
+}
+
+func TestListProgramsOffersTheProCreditsAsDefaultWhenValid(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		pro  int64
+		want any
+	}{
+		{"configured", 1000, float64(1000)},
+		{"lower bound", 1, float64(1)},
+		{"upper bound", 5000, float64(5000)},
+		{"zero", 0, nil},
+		{"over the cap", 6000, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, progs := newAdminEnvPro(t, tc.pro).programs(t)
+			v, present := body["default_join_credits"]
+			if !present || v != tc.want || len(progs) != 0 {
+				t.Errorf("default_join_credits = %v (present %v), programs %d; want %v with an empty list", v, present, len(progs), tc.want)
+			}
+		})
+	}
+}
+
+func TestEachProgramGrantsItsOwnJoinCredits(t *testing.T) {
+	e := newAdminEnv(t)
+	e.account(t, "u1", "u1@example.com")
+	e.account(t, "u2", "u2@example.com")
+	for i, tc := range []struct {
+		user    string
+		credits int
+	}{{"u1", 100}, {"u2", 250}} {
+		_, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": fmt.Sprintf("P%d", i), "join_credits": tc.credits})
+		id := int(obj(t, body, "program")["id"].(float64))
+		_, body = e.admin(t, "POST", fmt.Sprintf("/admin/beta/programs/%d/links", id), map[string]any{"max_claims": 5})
+		token := obj(t, body, "link")["token"].(string)
+
+		code, prev := e.call(t, "GET", "/beta/invites/"+token, tc.user, false, nil)
+		if code != 200 || prev["credits"] != float64(tc.credits) {
+			t.Errorf("preview %s = %d %v, want credits %d", tc.user, code, prev, tc.credits)
+		}
+		code, claim := e.call(t, "POST", "/beta/invites/"+token+"/claim", tc.user, false, nil)
+		if code != 200 || claim["creditsGranted"] != float64(tc.credits) {
+			t.Fatalf("claim %s = %d %v", tc.user, code, claim)
+		}
+		var m sqlitex.BetaMembership
+		var rows []sqlitex.CreditTransaction
+		var acct sqlitex.CreditAccount
+		e.db.Where("user_id = ?", tc.user).First(&m)
+		e.db.Where("user_id = ? AND type = ?", tc.user, "GRANT_BETA").Find(&rows)
+		e.db.Where("user_id = ?", tc.user).First(&acct)
+		if m.CreditsGranted != int64(tc.credits) || len(rows) != 1 || rows[0].Amount != int64(tc.credits) || acct.TopupBalance != int64(tc.credits) {
+			t.Errorf("%s: membership %d, ledger %v, topup %d; want %d", tc.user, m.CreditsGranted, rows, acct.TopupBalance, tc.credits)
+		}
 	}
 }
