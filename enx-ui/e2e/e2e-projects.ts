@@ -1,0 +1,58 @@
+// Config-time: the Playwright project list as a pure function of whether Clerk
+// credentials are available, so Jest can check both layouts.
+
+import { devices } from '@playwright/test'
+import { AUTH_SETUP_PROJECT, SIGNED_IN_TAG } from './auth-state'
+
+const ZH_ORIGIN = 'http://localhost:3001'
+// The China edition server (#1424).
+const CN_ORIGIN = 'http://localhost:3002'
+
+const SIGNED_IN_TAG_PATTERN = new RegExp(SIGNED_IN_TAG)
+
+export function e2eProjects({ loginAvailable }: { loginAvailable: boolean }) {
+  return [
+    // ADR-109: signs in once per run and saves the session. Left out without
+    // Clerk credentials; signed-in tests then skip with a stated reason.
+    // No retries: a second attempt would be a second shared sign-in.
+    ...(loginAvailable
+      ? [
+          {
+            name: AUTH_SETUP_PROJECT,
+            testMatch: /auth\.setup\.ts/,
+            retries: 0,
+            use: { ...devices['Desktop Chrome'] },
+          },
+        ]
+      : []),
+    {
+      // Tests and describes tagged @signed-in run in `chromium-signed-in`.
+      name: 'chromium',
+      testIgnore: /ui-default-zh\.spec\.ts|cn-edition\.spec\.ts/,
+      grepInvert: SIGNED_IN_TAG_PATTERN,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      // Loads the saved session. A failed setup blocks this project only.
+      name: 'chromium-signed-in',
+      testIgnore: /ui-default-zh\.spec\.ts|cn-edition\.spec\.ts/,
+      grep: SIGNED_IN_TAG_PATTERN,
+      dependencies: loginAvailable ? [AUTH_SETUP_PROJECT] : [],
+      metadata: { loadsAuthState: true },
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      // A server started with UI_DEFAULT_LANGUAGE=zh (ADR-106).
+      name: 'chromium-default-zh',
+      testMatch: /ui-default-zh\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], baseURL: ZH_ORIGIN },
+    },
+    {
+      // The China public review edition (#1424): EDITION=cn AUTH_PROVIDER=none
+      // UI_DEFAULT_LANGUAGE=zh, no Clerk credentials.
+      name: 'chromium-cn',
+      testMatch: /cn-edition\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], baseURL: CN_ORIGIN },
+    },
+  ]
+}

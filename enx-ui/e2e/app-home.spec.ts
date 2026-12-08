@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { test, expect, skipWithoutLogin } from './fixtures'
 import type { BillingMeData, StatsOverview } from '@/types'
 
 // What jsdom cannot see on Home (/app): on a phone neither form scrolls
@@ -36,7 +36,7 @@ const billing: BillingMeData = {
 }
 
 test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  skipWithoutLogin(test)
 
   test.beforeEach(async ({ signedIn }) => {
     void signedIn

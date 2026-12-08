@@ -1,11 +1,7 @@
-import { defineConfig, devices } from '@playwright/test'
+import { defineConfig } from '@playwright/test'
 import { SITE } from './src/lib/site'
-import {
-  AUTH_SETUP_PROJECT,
-  SIGNED_IN_TAG,
-  initAuthRunId,
-  loginAvailable,
-} from './e2e/auth-state'
+import { initAuthRunId, loginAvailable } from './e2e/auth-state'
+import { e2eProjects } from './e2e/e2e-projects'
 import { scaled } from './e2e/timeout-scale'
 
 // Before Playwright forks workers, so auth-setup and every signed-in worker
@@ -37,8 +33,6 @@ const NEXT_ENV = {
   CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY || 'sk_test_placeholder',
 }
 
-const SIGNED_IN_TAG_PATTERN = new RegExp(SIGNED_IN_TAG)
-
 export default defineConfig({
   testDir: './e2e',
   // Load-aware (#1578): one scale, E2E_TIMEOUT_SCALE, for every timeout.
@@ -53,50 +47,7 @@ export default defineConfig({
     baseURL: 'http://localhost:3000',
     trace: 'on-first-retry',
   },
-  projects: [
-    // ADR-109: signs in once per run and saves the session. Left out without
-    // Clerk credentials; signed-in tests then skip with a stated reason.
-    // No retries: a second attempt would be a second shared sign-in.
-    ...(loginAvailable
-      ? [
-          {
-            name: AUTH_SETUP_PROJECT,
-            testMatch: /auth\.setup\.ts/,
-            retries: 0,
-            use: { ...devices['Desktop Chrome'] },
-          },
-        ]
-      : []),
-    {
-      // Tests and describes tagged @signed-in run in `chromium-signed-in`.
-      name: 'chromium',
-      testIgnore: /ui-default-zh\.spec\.ts|cn-edition\.spec\.ts/,
-      grepInvert: SIGNED_IN_TAG_PATTERN,
-      use: { ...devices['Desktop Chrome'] },
-    },
-    {
-      // Loads the saved session. A failed setup blocks this project only.
-      name: 'chromium-signed-in',
-      testIgnore: /ui-default-zh\.spec\.ts|cn-edition\.spec\.ts/,
-      grep: SIGNED_IN_TAG_PATTERN,
-      dependencies: loginAvailable ? [AUTH_SETUP_PROJECT] : [],
-      metadata: { loadsAuthState: true },
-      use: { ...devices['Desktop Chrome'] },
-    },
-    {
-      // A server started with UI_DEFAULT_LANGUAGE=zh (ADR-106).
-      name: 'chromium-default-zh',
-      testMatch: /ui-default-zh\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], baseURL: ZH_ORIGIN },
-    },
-    {
-      // The China public review edition (#1424): EDITION=cn AUTH_PROVIDER=none
-      // UI_DEFAULT_LANGUAGE=zh, no Clerk credentials.
-      name: 'chromium-cn',
-      testMatch: /cn-edition\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], baseURL: CN_ORIGIN },
-    },
-  ],
+  projects: e2eProjects({ loginAvailable }),
   webServer: [
     {
       command: 'node ./e2e/request-sentinel.mjs',

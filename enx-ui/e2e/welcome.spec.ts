@@ -1,5 +1,5 @@
 import { scaled } from './timeout-scale'
-import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { test, expect, skipWithoutLogin } from './fixtures'
 import { applyColourScheme } from './theme'
 import { SITE } from '../src/lib/site'
 
@@ -489,7 +489,7 @@ test.describe('/welcome in Chinese (signed out)', () => {
 })
 
 test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  skipWithoutLogin(test)
 
   test('Check setup opens a Chinese /welcome when the choice is zh', async ({
     page,
@@ -1067,7 +1067,7 @@ test.describe(
   'post-authentication Home destination',
   { tag: '@signed-in' },
   () => {
-    test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+    skipWithoutLogin(test)
 
     for (const completed of [false, true]) {
       test(

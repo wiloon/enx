@@ -1,4 +1,4 @@
-import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { test, expect, skipWithoutLogin } from './fixtures'
 import type { MeData } from '@/types'
 
 // The closed-beta claim page (ADR-102 Decision 6) through the production
@@ -36,7 +36,7 @@ test('a signed-out visitor is sent to sign-in with the exact claim return path',
 })
 
 test.describe('signed in', { tag: '@signed-in' }, () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  skipWithoutLogin(test)
 
   test('claims the invite, shows the credits and the badge on /account', async ({
     page,

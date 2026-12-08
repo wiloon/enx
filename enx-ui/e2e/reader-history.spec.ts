@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test'
-import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { test, expect, skipWithoutLogin } from './fixtures'
 import { setDark, tokenColour } from './theme'
 
 // What jsdom cannot see on /reader/history: a failed list load and a failed
@@ -7,7 +7,7 @@ import { setDark, tokenColour } from './theme'
 // The page's behaviour is covered by the jsdom tests next to it.
 
 test.describe('reader-history (signed in)', { tag: '@signed-in' }, () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  skipWithoutLogin(test)
 
   test.beforeEach(async ({ signedIn }) => {
     void signedIn

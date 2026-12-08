@@ -9,18 +9,16 @@ import { test as base, type BrowserContext, type Page } from '@playwright/test'
 import {
   E2E_USER_EMAIL,
   authStatePath,
-  loginAvailable,
+  LOGIN_SKIP_REASON,
   nextSignInStep,
   parseState,
   readStateText,
+  skipWithoutLogin,
   writeStateAtomically,
   type StorageStateSnapshot,
 } from './auth-state'
 
-export { E2E_USER_EMAIL, loginAvailable }
-
-export const LOGIN_SKIP_REASON =
-  'needs CLERK_SECRET_KEY (Clerk dev instance) and E2E_CLERK_USER_EMAIL -- see ADR-037'
+export { E2E_USER_EMAIL, LOGIN_SKIP_REASON, skipWithoutLogin }
 
 /** Fallback sign-ins this worker process has started (ADR-109: at most one). */
 let fallbackSignIns = 0
