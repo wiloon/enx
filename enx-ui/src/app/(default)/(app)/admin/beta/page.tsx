@@ -77,7 +77,7 @@ export default function AdminBetaPage() {
             create.mutate({ name: name.trim(), joinCredits })
         }}
       >
-        <div className="min-w-0 flex-1 space-y-1">
+        <div className="min-w-48 flex-1 space-y-1">
           <Label htmlFor="beta-program-name">Program name</Label>
           <Input
             id="beta-program-name"
