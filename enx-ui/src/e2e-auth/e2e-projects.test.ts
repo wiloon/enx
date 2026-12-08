@@ -1,4 +1,6 @@
 /** @jest-environment node */
+import { readdirSync } from 'fs'
+import { join } from 'path'
 import { AUTH_SETUP_PROJECT } from '../../e2e/auth-state'
 import { e2eProjects } from '../../e2e/e2e-projects'
 
@@ -22,6 +24,15 @@ function must(projects: Project[], name: string): Project {
 
 function matches(re: unknown, text: string): boolean {
   return re instanceof RegExp && re.test(text)
+}
+
+const specFiles = readdirSync(join(__dirname, '../../e2e')).filter((f) =>
+  f.endsWith('.spec.ts')
+)
+
+// Every real E2E spec filename the project's testMatch selects.
+function matchedSpecs(p: Project): string[] {
+  return specFiles.filter((f) => matches(p.testMatch, f))
 }
 
 describe('e2eProjects without credentials', () => {
@@ -88,17 +99,13 @@ describe.each([false, true])(
 
     it('runs only ui-default-zh.spec.ts on :3001', () => {
       const p = must(projects, 'chromium-default-zh')
-      expect(matches(p.testMatch, 'ui-default-zh.spec.ts')).toBe(true)
-      expect(matches(p.testMatch, 'cn-edition.spec.ts')).toBe(false)
-      expect(matches(p.testMatch, 'welcome.spec.ts')).toBe(false)
+      expect(matchedSpecs(p)).toEqual(['ui-default-zh.spec.ts'])
       expect(p.use?.baseURL).toBe('http://localhost:3001')
     })
 
     it('runs only cn-edition.spec.ts on :3002', () => {
       const p = must(projects, 'chromium-cn')
-      expect(matches(p.testMatch, 'cn-edition.spec.ts')).toBe(true)
-      expect(matches(p.testMatch, 'ui-default-zh.spec.ts')).toBe(false)
-      expect(matches(p.testMatch, 'welcome.spec.ts')).toBe(false)
+      expect(matchedSpecs(p)).toEqual(['cn-edition.spec.ts'])
       expect(p.use?.baseURL).toBe('http://localhost:3002')
     })
   }
