@@ -45,6 +45,7 @@ import {
   WordListStatus,
   MarkedWord,
 } from '@/types'
+import type { AdminBetaProgram } from '@/types/adminBeta'
 import {
   ACCOUNT_DISABLED_MESSAGE,
   EMAIL_REQUIRED_MESSAGE,
@@ -448,7 +449,7 @@ export class ApiService {
   async adminListBetaPrograms(): Promise<
     ApiResponse<{
       success: boolean
-      programs: BetaProgram[]
+      programs: AdminBetaProgram[]
       default_join_credits: number | null
     }>
   > {
@@ -458,7 +459,7 @@ export class ApiService {
   async adminCreateBetaProgram(
     name: string,
     joinCredits: number
-  ): Promise<ApiResponse<{ success: boolean; program: BetaProgram }>> {
+  ): Promise<ApiResponse<{ success: boolean; program: AdminBetaProgram }>> {
     return this.makeRequest('/api/admin/beta/programs', {
       method: 'POST',
       body: JSON.stringify({ name, join_credits: joinCredits }),

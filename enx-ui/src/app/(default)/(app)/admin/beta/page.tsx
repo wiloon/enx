@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label'
 import PageHeader from '@/components/app/PageHeader'
 import { apiService } from '@/services/api'
 import { unwrap } from '@/lib/apiResult'
+import type { AdminBetaProgram } from '@/types/adminBeta'
 import type { BetaLink, BetaLinkInput, BetaMember, BetaProgram } from '@/types'
 
 const MIN_CLAIMS = 1
@@ -130,7 +131,7 @@ export default function AdminBetaPage() {
   )
 }
 
-function ProgramCard({ program }: { program: BetaProgram }) {
+function ProgramCard({ program }: { program: AdminBetaProgram }) {
   const queryClient = useQueryClient()
   const [confirmingEnd, setConfirmingEnd] = useState(false)
   const ended = program.ended_at !== null

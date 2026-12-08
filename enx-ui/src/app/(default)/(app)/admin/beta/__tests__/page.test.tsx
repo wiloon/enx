@@ -9,7 +9,8 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AdminBetaPage from '../page'
 import { apiService } from '@/services/api'
-import type { BetaLink, BetaMember, BetaProgram } from '@/types'
+import type { BetaLink, BetaMember } from '@/types'
+import type { AdminBetaProgram } from '@/types/adminBeta'
 
 jest.mock('@/services/api', () => ({
   apiService: {
@@ -41,7 +42,7 @@ const userEvent = {
   },
 }
 
-const program: BetaProgram = {
+const program: AdminBetaProgram = {
   id: 7,
   name: 'Spring beta',
   join_credits: 250,
@@ -88,7 +89,7 @@ function renderPage() {
   )
 }
 
-let programs: BetaProgram[]
+let programs: AdminBetaProgram[]
 let defaultJoinCredits: number | null
 let links: BetaLink[]
 let members: BetaMember[]

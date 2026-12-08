@@ -332,7 +332,6 @@ export interface BetaProgram {
   name: string
   created_at: number
   ended_at: number | null
-  join_credits: number
 }
 
 export type BetaLinkState = string
