@@ -3,6 +3,7 @@ import {
   ClerkRateLimit,
   frontendApiOrigin,
   parseRetryAfter,
+  signInWithTicket,
   withObservedRateLimit,
   withRateLimitRetry,
   withUsersRateLimitRetry,
@@ -93,6 +94,38 @@ describe('withUsersRateLimitRetry', () => {
     expect(waits).toEqual([1000])
   })
 
+  it('retries a rate-limited createUser with its arguments', async () => {
+    let calls = 0
+    const createUser = jest.fn(async (_params: unknown) => {
+      if (++calls === 1) throw limited(2)
+      return { id: 'user_1' }
+    })
+    const users = { createUser } as unknown as RetryingUsers
+    const { wait, waits } = fakeWait()
+    const params = { emailAddress: ['a@example.com'] }
+    await expect(
+      withUsersRateLimitRetry(users, wait).createUser(params)
+    ).resolves.toEqual({ id: 'user_1' })
+    expect(waits).toEqual([2000])
+    expect(createUser.mock.calls).toEqual([[params], [params]])
+  })
+
+  it('retries a rate-limited getUserList with its arguments', async () => {
+    let calls = 0
+    const getUserList = jest.fn(async (_params: unknown) => {
+      if (++calls === 1) throw limited(3)
+      return { data: [], totalCount: 0 }
+    })
+    const users = { getUserList } as unknown as RetryingUsers
+    const { wait, waits } = fakeWait()
+    const params = { userId: ['user_1'] }
+    await expect(
+      withUsersRateLimitRetry(users, wait).getUserList(params)
+    ).resolves.toEqual({ data: [], totalCount: 0 })
+    expect(waits).toEqual([3000])
+    expect(getUserList.mock.calls).toEqual([[params], [params]])
+  })
+
   it('names the user path when deleteUser is rate-limited twice', async () => {
     const users = {
       deleteUser: async () => {
@@ -104,6 +137,45 @@ describe('withUsersRateLimitRetry', () => {
     ).rejects.toThrow(
       'Clerk rate-limited (429): /v1/users/user_1, retry-after 1s'
     )
+  })
+})
+
+describe('signInWithTicket', () => {
+  const ORIGIN = 'https://fancy-cat-1.clerk.accounts.dev'
+
+  it('passes a ticket failure with no browser 429 through unchanged', async () => {
+    const original = Object.assign(new Error('Clerk API down'), { status: 500 })
+    const signIn = jest.fn(async (_ticket: string) => undefined)
+    await expect(
+      signInWithTicket(
+        new EventEmitter() as never,
+        ORIGIN,
+        async () => {
+          throw original
+        },
+        signIn,
+        fakeWait().wait
+      )
+    ).rejects.toBe(original)
+    expect(signIn).not.toHaveBeenCalled()
+  })
+
+  it('retries a rate-limited ticket request and signs in with its ticket', async () => {
+    let calls = 0
+    const signIn = jest.fn(async (_ticket: string) => undefined)
+    const { wait, waits } = fakeWait()
+    await signInWithTicket(
+      new EventEmitter() as never,
+      ORIGIN,
+      async () => {
+        if (++calls === 1) throw limited(5)
+        return 'tkn'
+      },
+      signIn,
+      wait
+    )
+    expect(waits).toEqual([5000])
+    expect(signIn.mock.calls).toEqual([['tkn']])
   })
 })
 

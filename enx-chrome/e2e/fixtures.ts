@@ -11,6 +11,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import { E2E_USER_EMAIL, UI_ORIGIN } from './auth'
 import { acquireTestingToken, hasClerkUser, signInMarked } from './clerk-signin'
+import { awaitValidSession } from './helpers'
 import { seedVocabulary } from './seed'
 import {
   nextSignInStep,
@@ -299,17 +300,7 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
       // its JWT: validateSession is GET /api/me through the background.
       const popup = await context.newPage()
       await popup.goto(`chrome-extension://${extensionId}/popup.html`)
-      let localUserId = ''
-      await test
-        .expect(async () => {
-          const result = await popup.evaluate(() =>
-            chrome.runtime.sendMessage({ type: 'validateSession' })
-          )
-          test.expect(result?.success, JSON.stringify(result)).toBe(true)
-          test.expect(result?.data?.id).toEqual(test.expect.any(String))
-          localUserId = result.data.id
-        })
-        .toPass({ timeout: scaled(30_000) })
+      const { id: localUserId } = await awaitValidSession(popup)
       await popup.close()
       await site.close()
 

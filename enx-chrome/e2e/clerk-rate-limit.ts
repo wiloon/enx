@@ -117,6 +117,31 @@ export function withUsersRateLimitRetry(
   }
 }
 
+/**
+ * Signs in with a Backend API sign-in ticket, each half under the 429 policy.
+ * The ticket request sits outside the browser observer, so its failure reaches
+ * the caller as the SDK threw it.
+ */
+export async function signInWithTicket(
+  page: Pick<Page, 'on' | 'off'>,
+  frontendOrigin: string,
+  createTicket: () => Promise<string>,
+  signIn: (ticket: string) => Promise<void>,
+  wait: Wait = realWait
+): Promise<void> {
+  const ticket = await withRateLimitRetry(
+    createTicket,
+    '/v1/sign_in_tokens',
+    wait
+  )
+  await withRateLimitRetry(
+    () =>
+      withObservedRateLimit(page, frontendOrigin, () => signIn(ticket)),
+    '/v1/client/sign_ins',
+    wait
+  )
+}
+
 /** The Frontend API origin a Clerk publishable key encodes. */
 export function frontendApiOrigin(publishableKey: string): string {
   const encoded = publishableKey.split('_')[2] ?? ''

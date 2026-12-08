@@ -32,6 +32,6 @@ test.describe('Shared Clerk session', () => {
 
     const popup = await context.newPage()
     await popup.goto(`chrome-extension://${extensionId}/popup.html`)
-    expect((await awaitValidSession(popup)).email).toBe(E2E_USER_EMAIL)
+    await awaitValidSession(popup, E2E_USER_EMAIL)
   })
 })

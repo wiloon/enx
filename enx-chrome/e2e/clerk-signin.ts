@@ -11,7 +11,7 @@ export type SignInKind = 'setup' | 'fallback' | 'per-test' | 'isolated'
  */
 export async function signInMarked(
   kind: SignInKind,
-  params: { page: Page; emailAddress: string }
+  params: Parameters<typeof clerk.signIn>[0]
 ): Promise<void> {
   console.log(`[e2e-clerk-signin] kind=${kind}`)
   await clerk.signIn(params)

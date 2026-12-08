@@ -26,10 +26,12 @@ export async function openPopup(page: Page, extensionId: string) {
 /**
  * Polls `validateSession` (GET /api/me through the background) from an
  * extension page until the extension has synced a Clerk session and enx-api
- * accepted its JWT. Returns the user enx-api reports.
+ * accepted its JWT. Returns the user enx-api reports. With `expectedEmail`,
+ * a session for another user keeps the poll going.
  */
 export async function awaitValidSession(
-  popup: Page
+  popup: Page,
+  expectedEmail?: string
 ): Promise<{ id: string; email: string }> {
   let user = { id: '', email: '' }
   await expect(async () => {
@@ -38,6 +40,9 @@ export async function awaitValidSession(
     )
     expect(result?.success, JSON.stringify(result)).toBe(true)
     expect(result?.data?.id).toEqual(expect.any(String))
+    if (expectedEmail !== undefined) {
+      expect(result.data.email).toBe(expectedEmail)
+    }
     user = result.data
   }).toPass({ timeout: scaled(30_000) })
   return user
