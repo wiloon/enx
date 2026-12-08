@@ -9,20 +9,16 @@ import { Label } from '@/components/ui/label'
 import PageHeader from '@/components/app/PageHeader'
 import { apiService } from '@/services/api'
 import { unwrap } from '@/lib/apiResult'
+import {
+  MAX_JOIN_CREDITS,
+  MIN_JOIN_CREDITS,
+  parseJoinCredits,
+} from '@/lib/adminBeta'
 import type { AdminBetaProgram } from '@/types/adminBeta'
 import type { BetaLink, BetaLinkInput, BetaMember, BetaProgram } from '@/types'
 
 const MIN_CLAIMS = 1
 const MAX_CLAIMS = 1000
-const MIN_JOIN_CREDITS = 1
-const MAX_JOIN_CREDITS = 5000
-
-// The amount typed in the form when it is a whole number in range, else null.
-function parseJoinCredits(text: string): number | null {
-  if (!/^\d+$/.test(text.trim())) return null
-  const n = Number(text)
-  return n >= MIN_JOIN_CREDITS && n <= MAX_JOIN_CREDITS ? n : null
-}
 
 const date = (ms: number) => new Date(ms).toLocaleDateString()
 
@@ -161,8 +157,11 @@ function ProgramCard({ program }: { program: AdminBetaProgram }) {
         <div className="min-w-0">
           <CardTitle className="text-lg break-words">{program.name}</CardTitle>
           <p className="mt-1 text-xs text-muted-foreground">
-            {program.join_credits.toLocaleString()} join credits · Created{' '}
-            {date(program.created_at)}
+            {/* An older API response has no amount; show none, not zero. */}
+            {program.join_credits !== undefined && (
+              <>{program.join_credits.toLocaleString()} join credits · </>
+            )}
+            Created {date(program.created_at)}
             {program.ended_at !== null && (
               <> · Ended {date(program.ended_at)}</>
             )}

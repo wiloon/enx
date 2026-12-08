@@ -194,6 +194,17 @@ describe('join credits field', () => {
     ) as HTMLElement
     expect(within(card).getByText(/250 join credits/)).toBeInTheDocument()
   })
+
+  it('lists a program from an older API without join credits, not as zero', async () => {
+    const { join_credits: _omitted, ...older } = program
+    programs = [older]
+    renderPage()
+    const card = (await screen.findByText('Spring beta')).closest(
+      '[data-program]'
+    ) as HTMLElement
+    expect(within(card).getByText(/Created/)).toBeInTheDocument()
+    expect(within(card).queryByText(/join credits/)).toBeNull()
+  })
 })
 
 describe('create link', () => {
