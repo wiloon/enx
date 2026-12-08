@@ -1,7 +1,7 @@
 // Config-time: the Playwright project list as a pure function of whether Clerk
 // credentials are available, so Jest can check both layouts.
 
-import { devices } from '@playwright/test'
+import { devices, type Project } from '@playwright/test'
 import { AUTH_SETUP_PROJECT, SIGNED_IN_TAG } from './auth-state'
 
 const ZH_ORIGIN = 'http://localhost:3001'
@@ -10,7 +10,11 @@ const CN_ORIGIN = 'http://localhost:3002'
 
 const SIGNED_IN_TAG_PATTERN = new RegExp(SIGNED_IN_TAG)
 
-export function e2eProjects({ loginAvailable }: { loginAvailable: boolean }) {
+export function e2eProjects({
+  loginAvailable,
+}: {
+  loginAvailable: boolean
+}): Project[] {
   return [
     // ADR-109: signs in once per run and saves the session. Left out without
     // Clerk credentials; signed-in tests then skip with a stated reason.
