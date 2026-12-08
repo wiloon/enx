@@ -119,20 +119,7 @@ test.describe('/welcome (signed out)', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 })
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'chrome', {
-        configurable: true,
-        value: {
-          runtime: {
-            sendMessage: (
-              _id: string,
-              _message: unknown,
-              callback: (response: unknown) => void
-            ) => callback({ ok: true, isOnToolbar: true }),
-          },
-        },
-      })
-    })
+    await stubUnpinnedExtension(page, true)
     await page.goto('/welcome?src=install')
 
     const current = page.locator('[aria-current="step"]')
@@ -710,20 +697,7 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
       })
     )
 
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'chrome', {
-        configurable: true,
-        value: {
-          runtime: {
-            sendMessage: (
-              _id: string,
-              _message: unknown,
-              callback: (response: unknown) => void
-            ) => callback({ ok: true, isOnToolbar: false }),
-          },
-        },
-      })
-    })
+    await stubUnpinnedExtension(page)
     await page.goto('/welcome')
 
     const signIn = page.getByRole('listitem').filter({ hasText: 'Sign in' })
@@ -797,20 +771,7 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
     await page.route('**/api/stats/overview**', (route) =>
       route.fulfill({ json: { vocab: { total: 0, mastered: 0 } } })
     )
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'chrome', {
-        configurable: true,
-        value: {
-          runtime: {
-            sendMessage: (
-              _id: string,
-              _message: unknown,
-              callback: (response: unknown) => void
-            ) => callback({ ok: true, isOnToolbar: true }),
-          },
-        },
-      })
-    })
+    await stubUnpinnedExtension(page, true)
     await page.goto('/welcome')
     const current = page.locator('[aria-current="step"]')
     await expect(current).toContainText('Turn on Catglish')
