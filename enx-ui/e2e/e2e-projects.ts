@@ -8,9 +8,11 @@ import {
 } from '@playwright/test'
 import { AUTH_SETUP_PROJECT, SIGNED_IN_TAG } from './auth-state'
 
-const ZH_ORIGIN = 'http://localhost:3001'
+// Shared with playwright.config.ts: the project baseURLs and the web servers
+// are the same origins.
+export const ZH_ORIGIN = 'http://localhost:3001'
 // The China edition server (#1424).
-const CN_ORIGIN = 'http://localhost:3002'
+export const CN_ORIGIN = 'http://localhost:3002'
 
 const SIGNED_IN_TAG_PATTERN = new RegExp(SIGNED_IN_TAG)
 

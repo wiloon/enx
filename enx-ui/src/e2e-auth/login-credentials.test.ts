@@ -33,21 +33,18 @@ describe('skipWithoutLogin, called as the signed-in describes call it', () => {
     return mod!
   }
 
-  it('skips the suite when credentials are missing', () => {
-    const { skipWithoutLogin, LOGIN_SKIP_REASON } = load({
-      CLERK_SECRET_KEY: 'sk_test_x',
-    })
+  it.each([
+    [
+      'skips the suite when credentials are missing',
+      { CLERK_SECRET_KEY: 'sk_test_x' },
+      true,
+    ],
+    ['keeps the suite enabled with full credentials', full, false],
+  ])('%s', (_name, env, expectedSkip) => {
+    const { skipWithoutLogin, LOGIN_SKIP_REASON } = load(env)
     const fakeTest = { skip: jest.fn() }
     skipWithoutLogin(fakeTest)
     expect(fakeTest.skip).toHaveBeenCalledTimes(1)
-    expect(fakeTest.skip).toHaveBeenCalledWith(true, LOGIN_SKIP_REASON)
-  })
-
-  it('keeps the suite enabled with full credentials', () => {
-    const { skipWithoutLogin, LOGIN_SKIP_REASON } = load(full)
-    const fakeTest = { skip: jest.fn() }
-    skipWithoutLogin(fakeTest)
-    expect(fakeTest.skip).toHaveBeenCalledTimes(1)
-    expect(fakeTest.skip).toHaveBeenCalledWith(false, LOGIN_SKIP_REASON)
+    expect(fakeTest.skip).toHaveBeenCalledWith(expectedSkip, LOGIN_SKIP_REASON)
   })
 })

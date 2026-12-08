@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test'
 import { SITE } from './src/lib/site'
 import { initAuthRunId, loginAvailable } from './e2e/auth-state'
-import { e2eProjects } from './e2e/e2e-projects'
+import { CN_ORIGIN, ZH_ORIGIN, e2eProjects } from './e2e/e2e-projects'
 import { scaled } from './e2e/timeout-scale'
 
 // Before Playwright forks workers, so auth-setup and every signed-in worker
@@ -11,11 +11,9 @@ initAuthRunId()
 // Test-owned API stub for /pricing's server fetch (issue #1082). Fixed port
 // so Next can take the origin as API_BASE_URL when both webServers start.
 const E2E_API_STUB_ORIGIN = 'http://127.0.0.1:18091'
-const ZH_ORIGIN = 'http://localhost:3001'
 // The China edition server (#1424) and the request recorder its API_BASE_URL
 // points at: the shell must render without enx-api, so the recorder must see
 // nothing.
-const CN_ORIGIN = 'http://localhost:3002'
 const E2E_REQUEST_SENTINEL_ORIGIN = 'http://127.0.0.1:18092'
 
 // Both Next servers share these (see the second server below for what differs).

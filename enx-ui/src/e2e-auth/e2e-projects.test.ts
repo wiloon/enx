@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { AUTH_SETUP_PROJECT, SIGNED_IN_TAG } from '../../e2e/auth-state'
+import { AUTH_SETUP_PROJECT } from '../../e2e/auth-state'
 import { e2eProjects } from '../../e2e/e2e-projects'
 
 // Playwright's runtime cannot load under Jest; the device descriptors are not
@@ -61,7 +61,8 @@ describe.each([false, true])(
   'e2eProjects routing (loginAvailable=%s)',
   (flag) => {
     const projects = e2eProjects({ loginAvailable: flag })
-    const signedInTitle = `a test ${SIGNED_IN_TAG}`
+    // The literal the specs use, not the constant the filters are built from.
+    const signedInTitle = 'a test @signed-in'
 
     it('keeps @signed-in titles out of chromium only', () => {
       const { grepInvert } = must(projects, 'chromium')
@@ -89,6 +90,7 @@ describe.each([false, true])(
       const p = must(projects, 'chromium-default-zh')
       expect(matches(p.testMatch, 'ui-default-zh.spec.ts')).toBe(true)
       expect(matches(p.testMatch, 'cn-edition.spec.ts')).toBe(false)
+      expect(matches(p.testMatch, 'welcome.spec.ts')).toBe(false)
       expect(p.use?.baseURL).toBe('http://localhost:3001')
     })
 
@@ -96,6 +98,7 @@ describe.each([false, true])(
       const p = must(projects, 'chromium-cn')
       expect(matches(p.testMatch, 'cn-edition.spec.ts')).toBe(true)
       expect(matches(p.testMatch, 'ui-default-zh.spec.ts')).toBe(false)
+      expect(matches(p.testMatch, 'welcome.spec.ts')).toBe(false)
       expect(p.use?.baseURL).toBe('http://localhost:3002')
     })
   }
