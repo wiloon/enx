@@ -116,3 +116,13 @@ export function writeStateAtomically(
   fs.writeFileSync(tmp, JSON.stringify(state))
   fs.renameSync(tmp, file)
 }
+
+/**
+ * Every signed-in describe calls `skipWithoutLogin(test)`. Reads the flag at
+ * call time, so Jest can swap it through the credentials module.
+ */
+export function skipWithoutLogin(t: {
+  skip(condition: boolean, description: string): void
+}): void {
+  t.skip(!credentials.loginAvailable, LOGIN_SKIP_REASON)
+}
