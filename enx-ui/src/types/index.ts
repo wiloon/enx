@@ -330,6 +330,7 @@ export interface AdminFunnelPage {
 export interface BetaProgram {
   id: number
   name: string
+  join_credits: number
   created_at: number
   ended_at: number | null
 }

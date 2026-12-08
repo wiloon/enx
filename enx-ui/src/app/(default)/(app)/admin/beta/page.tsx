@@ -13,6 +13,15 @@ import type { BetaLink, BetaLinkInput, BetaMember, BetaProgram } from '@/types'
 
 const MIN_CLAIMS = 1
 const MAX_CLAIMS = 1000
+const MIN_JOIN_CREDITS = 1
+const MAX_JOIN_CREDITS = 5000
+
+// The amount typed in the form when it is a whole number in range, else null.
+function parseJoinCredits(text: string): number | null {
+  if (!/^\d+$/.test(text.trim())) return null
+  const n = Number(text)
+  return n >= MIN_JOIN_CREDITS && n <= MAX_JOIN_CREDITS ? n : null
+}
 
 const date = (ms: number) => new Date(ms).toLocaleDateString()
 
@@ -20,6 +29,8 @@ const date = (ms: number) => new Date(ms).toLocaleDateString()
 export default function AdminBetaPage() {
   const queryClient = useQueryClient()
   const [name, setName] = useState('')
+  // null until the admin edits the field, so it shows the default meanwhile.
+  const [creditsText, setCreditsText] = useState<string | null>(null)
 
   const programs = useQuery({
     queryKey: ['admin-beta-programs'],
@@ -27,17 +38,23 @@ export default function AdminBetaPage() {
       unwrap(
         await apiService.adminListBetaPrograms(),
         'Failed to load beta programs'
-      ).programs,
+      ),
   })
+  const defaultJoinCredits = programs.data?.default_join_credits ?? null
+  const creditsValue =
+    creditsText ??
+    (defaultJoinCredits === null ? '' : String(defaultJoinCredits))
+  const joinCredits = parseJoinCredits(creditsValue)
 
   const create = useMutation({
-    mutationFn: async (programName: string) =>
+    mutationFn: async (input: { name: string; joinCredits: number }) =>
       unwrap(
-        await apiService.adminCreateBetaProgram(programName),
+        await apiService.adminCreateBetaProgram(input.name, input.joinCredits),
         'Failed to create program'
       ),
     onSuccess: () => {
       setName('')
+      setCreditsText(null)
       queryClient.invalidateQueries({ queryKey: ['admin-beta-programs'] })
     },
   })
@@ -55,7 +72,8 @@ export default function AdminBetaPage() {
         className="mb-6 flex flex-wrap items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault()
-          if (name.trim()) create.mutate(name.trim())
+          if (name.trim() && joinCredits !== null)
+            create.mutate({ name: name.trim(), joinCredits })
         }}
       >
         <div className="min-w-0 flex-1 space-y-1">
@@ -66,10 +84,23 @@ export default function AdminBetaPage() {
             onChange={(e) => setName(e.target.value)}
           />
         </div>
+        <div className="w-32 space-y-1">
+          <Label htmlFor="beta-join-credits">Join credits</Label>
+          <Input
+            id="beta-join-credits"
+            type="number"
+            inputMode="numeric"
+            min={MIN_JOIN_CREDITS}
+            max={MAX_JOIN_CREDITS}
+            step={1}
+            value={creditsValue}
+            onChange={(e) => setCreditsText(e.target.value)}
+          />
+        </div>
         <Button
           type="submit"
           variant="brand"
-          disabled={create.isPending || !name.trim()}
+          disabled={create.isPending || !name.trim() || joinCredits === null}
         >
           {create.isPending ? 'Creating…' : 'Create program'}
         </Button>
@@ -86,12 +117,12 @@ export default function AdminBetaPage() {
           {(programs.error as Error).message}
         </p>
       )}
-      {programs.data?.length === 0 && (
+      {programs.data?.programs.length === 0 && (
         <p className="text-muted-foreground">No beta programs yet.</p>
       )}
 
       <div className="space-y-6">
-        {programs.data?.map((p) => (
+        {programs.data?.programs.map((p) => (
           <ProgramCard key={p.id} program={p} />
         ))}
       </div>
@@ -129,7 +160,8 @@ function ProgramCard({ program }: { program: BetaProgram }) {
         <div className="min-w-0">
           <CardTitle className="text-lg break-words">{program.name}</CardTitle>
           <p className="mt-1 text-xs text-muted-foreground">
-            Created {date(program.created_at)}
+            {program.join_credits.toLocaleString()} join credits · Created{' '}
+            {date(program.created_at)}
             {program.ended_at !== null && (
               <> · Ended {date(program.ended_at)}</>
             )}

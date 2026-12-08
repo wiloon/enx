@@ -119,7 +119,13 @@ describe('claimable invite', () => {
       renderJoin(language)
 
       expect(await screen.findByText('Spring beta')).toBeInTheDocument()
-      expect(screen.getByText(copy.reward)).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          language === 'en'
+            ? '500 credits, which never expire'
+            : '500 积分，永不过期'
+        )
+      ).toBeInTheDocument()
       expect(screen.getByRole('link', { name: copy.info })).toHaveAttribute(
         'href',
         info

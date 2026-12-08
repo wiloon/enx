@@ -30,7 +30,7 @@ const COPY = {
       'Who can join',
     ],
     title: 'Catglish Beta',
-    credits: /A month's worth of Pro credits/,
+    credits: /Each beta round sets its own amount of credits/,
     noExpiry: /They never expire/,
     badge: /A Beta Tester badge shows on your account/,
     same: /Everyone who joins gets the same, whether or not they already subscribe/,
@@ -56,7 +56,7 @@ const COPY = {
       '谁可以加入',
     ],
     title: 'Catglish 内测',
-    credits: /相当于一个月的 Pro 积分/,
+    credits: /每一轮内测各自设定积分数量/,
     noExpiry: /永不过期/,
     badge: /你的账户会显示 Beta Tester 徽章/,
     same: /所有加入的人获得的内容都一样，无论是否已经订阅/,
@@ -98,6 +98,7 @@ describe.each(['en', 'zh'] as const)('the beta page (%s)', (locale) => {
     const main = screen.getByRole('main')
 
     expect(main).toHaveTextContent(copy.credits)
+    expect(main).not.toHaveTextContent(/Pro/)
     expect(main).toHaveTextContent(copy.noExpiry)
     expect(main).toHaveTextContent(copy.badge)
     expect(main).toHaveTextContent(copy.same)
