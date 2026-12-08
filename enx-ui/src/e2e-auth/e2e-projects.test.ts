@@ -57,43 +57,46 @@ describe('e2eProjects with credentials', () => {
   })
 })
 
-describe.each([false, true])('e2eProjects routing (loginAvailable=%s)', (flag) => {
-  const projects = e2eProjects({ loginAvailable: flag })
-  const signedInTitle = `a test ${SIGNED_IN_TAG}`
+describe.each([false, true])(
+  'e2eProjects routing (loginAvailable=%s)',
+  (flag) => {
+    const projects = e2eProjects({ loginAvailable: flag })
+    const signedInTitle = `a test ${SIGNED_IN_TAG}`
 
-  it('keeps @signed-in titles out of chromium only', () => {
-    const { grepInvert } = must(projects, 'chromium')
-    expect(matches(grepInvert, signedInTitle)).toBe(true)
-    expect(matches(grepInvert, 'a plain test')).toBe(false)
-  })
+    it('keeps @signed-in titles out of chromium only', () => {
+      const { grepInvert } = must(projects, 'chromium')
+      expect(matches(grepInvert, signedInTitle)).toBe(true)
+      expect(matches(grepInvert, 'a plain test')).toBe(false)
+    })
 
-  it('sends only @signed-in titles to chromium-signed-in', () => {
-    const { grep } = must(projects, 'chromium-signed-in')
-    expect(matches(grep, signedInTitle)).toBe(true)
-    expect(matches(grep, 'a plain test')).toBe(false)
-  })
+    it('sends only @signed-in titles to chromium-signed-in', () => {
+      const { grep } = must(projects, 'chromium-signed-in')
+      expect(matches(grep, signedInTitle)).toBe(true)
+      expect(matches(grep, 'a plain test')).toBe(false)
+    })
 
-  it.each(['chromium', 'chromium-signed-in'])(
-    'ignores the zh and cn specs in %s',
-    (name) => {
-      const { testIgnore } = must(projects, name)
-      expect(matches(testIgnore, 'ui-default-zh.spec.ts')).toBe(true)
-      expect(matches(testIgnore, 'cn-edition.spec.ts')).toBe(true)
-      expect(matches(testIgnore, 'welcome.spec.ts')).toBe(false)
-    }
-  )
+    it.each(['chromium', 'chromium-signed-in'])(
+      'ignores the zh and cn specs in %s',
+      (name) => {
+        const { testIgnore } = must(projects, name)
+        expect(matches(testIgnore, 'ui-default-zh.spec.ts')).toBe(true)
+        expect(matches(testIgnore, 'cn-edition.spec.ts')).toBe(true)
+        expect(matches(testIgnore, 'welcome.spec.ts')).toBe(false)
+      }
+    )
 
-  it('runs only ui-default-zh.spec.ts on :3001', () => {
-    const p = must(projects, 'chromium-default-zh')
-    expect(matches(p.testMatch, 'ui-default-zh.spec.ts')).toBe(true)
-    expect(matches(p.testMatch, 'cn-edition.spec.ts')).toBe(false)
-    expect(p.use?.baseURL).toBe('http://localhost:3001')
-  })
+    it('runs only ui-default-zh.spec.ts on :3001', () => {
+      const p = must(projects, 'chromium-default-zh')
+      expect(matches(p.testMatch, 'ui-default-zh.spec.ts')).toBe(true)
+      expect(matches(p.testMatch, 'cn-edition.spec.ts')).toBe(false)
+      expect(p.use?.baseURL).toBe('http://localhost:3001')
+    })
 
-  it('runs only cn-edition.spec.ts on :3002', () => {
-    const p = must(projects, 'chromium-cn')
-    expect(matches(p.testMatch, 'cn-edition.spec.ts')).toBe(true)
-    expect(matches(p.testMatch, 'ui-default-zh.spec.ts')).toBe(false)
-    expect(p.use?.baseURL).toBe('http://localhost:3002')
-  })
-})
+    it('runs only cn-edition.spec.ts on :3002', () => {
+      const p = must(projects, 'chromium-cn')
+      expect(matches(p.testMatch, 'cn-edition.spec.ts')).toBe(true)
+      expect(matches(p.testMatch, 'ui-default-zh.spec.ts')).toBe(false)
+      expect(p.use?.baseURL).toBe('http://localhost:3002')
+    })
+  }
+)
