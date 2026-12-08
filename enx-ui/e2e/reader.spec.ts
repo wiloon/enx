@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { test, expect, skipWithoutLogin } from './fixtures'
 import { setDark, tokenColour } from './theme'
 
 // What jsdom cannot see on /reader: the paste page fits a phone, and the
@@ -8,7 +8,7 @@ import { setDark, tokenColour } from './theme'
 // the jsdom tests next to it.
 
 test.describe('reader (signed in)', { tag: '@signed-in' }, () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  skipWithoutLogin(test)
 
   test.beforeEach(async ({ signedIn }) => {
     void signedIn

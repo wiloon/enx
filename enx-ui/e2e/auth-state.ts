@@ -5,6 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { BrowserContext } from '@playwright/test'
+import * as credentials from './login-credentials'
 
 /** Tag that opts a test or describe into the `chromium-signed-in` project. */
 export const SIGNED_IN_TAG = '@signed-in'
@@ -15,13 +16,12 @@ export const AUTH_SETUP_PROJECT = 'auth-setup'
 /** Dev-instance user to sign in as, e.g. `e2e+clerk_test@example.com`. */
 export const E2E_USER_EMAIL = process.env.E2E_CLERK_USER_EMAIL ?? ''
 
-/**
- * Signed-in specs need a dev-instance secret key and a test user. Without them
- * they are skipped, never faked, and the setup project stays out of the run.
- */
-export const loginAvailable = Boolean(
-  process.env.CLERK_SECRET_KEY && E2E_USER_EMAIL
-)
+/** The flag lives in its own module; specs and the config import it here. */
+export { loginAvailable, loginAvailableFrom } from './login-credentials'
+
+/** Why signed-in describes skip without Clerk credentials. */
+export const LOGIN_SKIP_REASON =
+  'needs CLERK_SECRET_KEY (Clerk dev instance) and E2E_CLERK_USER_EMAIL -- see ADR-037'
 
 const RUN_ID_VAR = 'E2E_AUTH_RUN_ID'
 
@@ -55,6 +55,16 @@ export function authStatePath(): string {
 export type StorageStateSnapshot = Awaited<
   ReturnType<BrowserContext['storageState']>
 >
+
+/**
+ * Every signed-in describe calls `skipWithoutLogin(test)`. Reads the flag at
+ * call time, so Jest can swap it through the credentials module.
+ */
+export function skipWithoutLogin(t: {
+  skip(condition: boolean, description: string): void
+}): void {
+  t.skip(!credentials.loginAvailable, LOGIN_SKIP_REASON)
+}
 
 /** The snapshot's raw text, or null when the file is missing or unreadable. */
 export function readStateText(file: string): string | null {

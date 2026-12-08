@@ -1,5 +1,5 @@
 import { type Page, type Route } from '@playwright/test'
-import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { test, expect, skipWithoutLogin } from './fixtures'
 import type { BillingMeData } from '@/types'
 import { setDark, tokenColour } from './theme'
 
@@ -158,7 +158,7 @@ async function stubStripeRedirects(page: Page) {
 // Every /billing* route sits behind Clerk, so each test signs in first as the
 // dev-instance test user (ADR-037); the billing API itself stays stubbed.
 test.describe('billing (signed in)', { tag: '@signed-in' }, () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  skipWithoutLogin(test)
   test.beforeEach(async ({ signedIn }) => signedIn)
 
   const card = (page: Page, text: string) =>

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { test, expect, skipWithoutLogin } from './fixtures'
 import { renderedLines } from './layout'
 import { tokenColour } from './theme'
 import type { MeData, WordData } from '@/types'
@@ -22,7 +22,7 @@ const scratchpad: WordData = {
 }
 
 test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  skipWithoutLogin(test)
 
   test.beforeEach(async ({ signedIn }) => {
     void signedIn

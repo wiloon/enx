@@ -1,6 +1,6 @@
 import { scaled } from './timeout-scale'
 import type { Page } from '@playwright/test'
-import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { test, expect, skipWithoutLogin } from './fixtures'
 import type { BillingMeData, MeData, ReferralMeData } from '@/types'
 import { expectNoPageOverflow } from './layout'
 
@@ -56,7 +56,7 @@ async function stubApi(page: Page) {
 }
 
 test.describe('account-menu (signed in)', { tag: '@signed-in' }, () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  skipWithoutLogin(test)
 
   test.beforeEach(async ({ page, signedIn }) => {
     void signedIn

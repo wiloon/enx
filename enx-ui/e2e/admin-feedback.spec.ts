@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test'
-import { test, expect, loginAvailable, LOGIN_SKIP_REASON } from './fixtures'
+import { test, expect, skipWithoutLogin } from './fixtures'
 import { expectNoPageOverflow } from './layout'
 import { me } from './admin-me'
 import type {
@@ -103,7 +103,7 @@ async function expectTableScrollsInsideCard(page: Page) {
 }
 
 test.describe('admin-feedback (signed in)', { tag: '@signed-in' }, () => {
-  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  skipWithoutLogin(test)
 
   test.beforeEach(async ({ page, signedIn }) => {
     void signedIn
