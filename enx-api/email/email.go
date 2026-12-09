@@ -68,16 +68,22 @@ func (s *Sender) SendAdminAlert(ctx context.Context, subject, text string) error
 		return fmt.Errorf("%w: %s unset", ErrAlertMailNotConfigured, strings.Join(missing, ", "))
 	}
 
+	return s.post(ctx, apiKey, resendRequest{
+		From:    s.cfg.From,
+		To:      []string{s.cfg.AdminTo},
+		Subject: subject,
+		Text:    text,
+	})
+}
+
+// post sends req within ctx. Only a 200, 201 or 202 reply is a nil return;
+// errors carry the status code but never the response body.
+func (s *Sender) post(ctx context.Context, apiKey string, req resendRequest) error {
 	resp, err := resty.New().R().
 		SetContext(ctx).
 		SetHeader("Authorization", "Bearer "+apiKey).
 		SetHeader("Content-Type", "application/json").
-		SetBody(resendRequest{
-			From:    s.cfg.From,
-			To:      []string{s.cfg.AdminTo},
-			Subject: subject,
-			Text:    text,
-		}).
+		SetBody(req).
 		Post(s.endpoint)
 	if err != nil {
 		return fmt.Errorf("resend HTTP request failed: %w", err)
@@ -112,25 +118,13 @@ func (s *Sender) SendBetaWelcome(ctx context.Context, w BetaWelcome) error {
 		return ErrWelcomeMailNotConfigured
 	}
 	subject, htmlBody := betaWelcomeContent(w)
-	resp, err := resty.New().R().
-		SetContext(ctx).
-		SetHeader("Authorization", "Bearer "+apiKey).
-		SetHeader("Content-Type", "application/json").
-		SetBody(resendRequest{
-			From:    s.cfg.From,
-			To:      []string{w.To},
-			Subject: subject,
-			HTML:    htmlBody,
-			ReplyTo: s.cfg.ReplyTo,
-		}).
-		Post(s.endpoint)
-	if err != nil {
-		return fmt.Errorf("resend HTTP request failed: %w", err)
-	}
-	if resp.StatusCode() < 200 || resp.StatusCode() > 299 {
-		return fmt.Errorf("resend returned status %d", resp.StatusCode())
-	}
-	return nil
+	return s.post(ctx, apiKey, resendRequest{
+		From:    s.cfg.From,
+		To:      []string{w.To},
+		Subject: subject,
+		HTML:    htmlBody,
+		ReplyTo: s.cfg.ReplyTo,
+	})
 }
 
 // betaWelcomeContent is the English subject and HTML body of the welcome email.
