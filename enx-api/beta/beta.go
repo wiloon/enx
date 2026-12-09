@@ -79,6 +79,28 @@ func Evaluate(s Snapshot, now time.Time) State {
 	return StateClaimable
 }
 
+// EvaluateLink applies only the link-level claim rules to s, in the order
+// Evaluate meets them: the account fields are ignored, so any account that
+// passes the account-level rules gets this state. It is kept apart from
+// Evaluate because that function's account cases sit between these ones.
+func EvaluateLink(s Snapshot, now time.Time) State {
+	switch {
+	case !s.Found:
+		return StateNotFound
+	case s.ProgramEnded:
+		return StateProgramEnded
+	case s.JoinCredits <= 0:
+		return StateUnavailable
+	case s.Revoked:
+		return StateRevoked
+	case s.ExpiresAt != nil && !now.Before(*s.ExpiresAt):
+		return StateExpired
+	case s.ClaimCount >= s.MaxClaims:
+		return StateFull
+	}
+	return StateClaimable
+}
+
 // Membership is a user's place in a program.
 type Membership struct {
 	ID             int64
@@ -106,6 +128,9 @@ type Preview struct {
 // one transaction, using Evaluate with now. The grant is the program's join credits.
 type Repository interface {
 	Snapshot(ctx context.Context, token, userID string) (Snapshot, error)
+	// Link reads the link and its program only: the account fields of the
+	// Snapshot stay empty.
+	Link(ctx context.Context, token string) (Snapshot, error)
 	Claim(ctx context.Context, token, userID string, now time.Time) (ClaimResult, error)
 }
 
@@ -126,11 +151,25 @@ func (s *Service) Preview(ctx context.Context, token, userID string) (Preview, e
 	if err != nil {
 		return Preview{}, err
 	}
-	p := Preview{State: Evaluate(snap, s.now())}
+	return newPreview(snap, Evaluate(snap, s.now())), nil
+}
+
+// PreviewLink reports the link-level state of token for any visitor, signed
+// in or not, without writing anything.
+func (s *Service) PreviewLink(ctx context.Context, token string) (Preview, error) {
+	snap, err := s.repo.Link(ctx, token)
+	if err != nil {
+		return Preview{}, err
+	}
+	return newPreview(snap, EvaluateLink(snap, s.now())), nil
+}
+
+func newPreview(snap Snapshot, state State) Preview {
+	p := Preview{State: state}
 	if snap.Found {
 		p.ProgramName, p.Credits = snap.ProgramName, snap.JoinCredits
 	}
-	return p, nil
+	return p
 }
 
 // Claim joins userID to the program of token when the rules allow it.
