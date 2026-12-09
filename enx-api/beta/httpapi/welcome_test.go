@@ -60,7 +60,7 @@ func newFakeResend(t *testing.T) *fakeResend {
 			return
 		}
 		w.WriteHeader(status)
-		fmt.Fprintf(w, `{"message":"provider says %s"}`, memberEmail)
+		_, _ = fmt.Fprintf(w, `{"message":"provider says %s"}`, memberEmail)
 	}))
 	t.Cleanup(func() { close(done); f.Close() })
 	return f
