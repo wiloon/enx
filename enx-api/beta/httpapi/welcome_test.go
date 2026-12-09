@@ -132,7 +132,7 @@ func TestClaimSendsOneWelcomeEmail(t *testing.T) {
 	text := fmt.Sprint(m["subject"], m["html"], m["text"])
 	for _, want := range []string{
 		"Alpha tok", "500", "These credits never expire.",
-		baseURL + "/welcome", baseURL + "/beta", telegram,
+		baseURL + "/welcome", baseURL + "/beta", telegram, "support@catglish.com",
 		"When Catglish launches paid plans, beta testers will get a founding-member thank-you.",
 	} {
 		if !strings.Contains(text, want) {
