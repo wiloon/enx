@@ -242,6 +242,15 @@ export class ApiService {
     return this.makeRequest(`/api/beta/invites/${encodeURIComponent(token)}`)
   }
 
+  // The public preview (ADR-115): link-level state only, no sign-in needed.
+  async getBetaInvitePreview(
+    token: string
+  ): Promise<ApiResponse<BetaInvitePreview>> {
+    return this.makeRequest(
+      `/api/beta/invite-previews/${encodeURIComponent(token)}`
+    )
+  }
+
   async claimBetaInvite(token: string): Promise<ApiResponse<BetaClaimData>> {
     return this.makeRequest(
       `/api/beta/invites/${encodeURIComponent(token)}/claim`,

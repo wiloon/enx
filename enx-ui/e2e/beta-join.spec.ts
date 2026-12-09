@@ -17,28 +17,49 @@ const me: MeData = {
   betaPrograms: [],
 }
 
-test('a signed-out visitor is sent to sign-in with the exact claim return path', async ({
+test('a signed-out visitor sees the invite and Create account carries the claim return path', async ({
   page,
 }) => {
-  let inviteRequests = 0
+  let signedInRequests = 0
   await page.route('**/api/beta/invites/**', (route) => {
-    inviteRequests++
+    signedInRequests++
     return route.abort()
   })
+  await page.route('**/api/beta/invite-previews/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        state: 'claimable',
+        programName: 'Spring beta',
+        credits: 1200,
+      }),
+    })
+  )
 
   await page.goto(RETURN_PATH)
-  await page.getByRole('link', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByText('Spring beta')).toBeVisible()
+  await expect(
+    page.getByText(
+      '1,200 credits that never expire and pay for the AI features'
+    )
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Join the beta' })).toHaveCount(
+    0
+  )
+  await page.getByRole('link', { name: 'Create account', exact: true }).click()
 
-  await expect(page).toHaveURL(/\/sign-in/)
+  await expect(page).toHaveURL(/\/sign-up/)
   const redirect = new URL(page.url()).searchParams.get('redirect_url')
   expect(redirect).toBe(RETURN_PATH)
-  expect(inviteRequests).toBe(0)
+  expect(signedInRequests).toBe(0)
 })
 
 test.describe('signed in', { tag: '@signed-in' }, () => {
   skipWithoutLogin(test)
 
-  test('claims the invite, shows the credits and the badge on /account', async ({
+  test('claims the invite, shows the credits and Set up Catglish reaches /welcome', async ({
     page,
     signedIn,
   }) => {
@@ -123,8 +144,7 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
       page.getByText('1,200 credits were added to your account.')
     ).toBeVisible()
 
-    await page.getByRole('link', { name: 'Go to your account' }).click()
-    await expect(page).toHaveURL(/\/account$/)
-    await expect(page.getByText('Beta Tester')).toBeVisible()
+    await page.getByRole('link', { name: 'Set up Catglish' }).click()
+    await expect(page).toHaveURL(/\/welcome$/)
   })
 })

@@ -13,6 +13,7 @@ import zh from '../../../../messages/zh.json'
 jest.mock('@/services/api', () => ({
   apiService: {
     getBetaInvite: jest.fn(),
+    getBetaInvitePreview: jest.fn(),
     claimBetaInvite: jest.fn(),
     getMe: jest.fn(),
     isAccountDisabled: jest.fn(),
@@ -76,17 +77,38 @@ beforeEach(() => {
 })
 
 describe('signed out', () => {
+  beforeEach(() => {
+    auth.mockReturnValue({ isAuthenticated: false, isLoading: false })
+    api.getBetaInvitePreview.mockResolvedValue(claimable)
+  })
+
   it('waits for Clerk without fetching or showing links', () => {
     auth.mockReturnValue({ isAuthenticated: false, isLoading: true })
     renderJoin()
 
     expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
+    expect(api.getBetaInvitePreview).not.toHaveBeenCalled()
     expect(api.getBetaInvite).not.toHaveBeenCalled()
   })
 
-  it('offers sign-in and sign-up back to the exact invite, with no request', () => {
-    auth.mockReturnValue({ isAuthenticated: false, isLoading: false })
+  it('shows the invite, the product, the benefits and auth links back to the exact invite', async () => {
     renderJoin()
+
+    expect(await screen.findByText('Spring beta')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { level: 1, name: en.BetaJoin.title })
+    ).toBeInTheDocument()
+    for (const point of Object.values(en.BetaJoin.points)) {
+      expect(screen.getByText(point)).toBeInTheDocument()
+    }
+    expect(
+      screen.getByText(
+        '500 credits that never expire and pay for the AI features'
+      )
+    ).toBeInTheDocument()
+    const details = screen.getByRole('link', { name: en.BetaJoin.info })
+    expect(details).toHaveAttribute('href', '/beta')
+    expect(details).toHaveAttribute('target', '_blank')
 
     const back = encodeURIComponent('/join/abc')
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
@@ -96,9 +118,60 @@ describe('signed out', () => {
     expect(
       screen.getByRole('link', { name: 'Create account' })
     ).toHaveAttribute('href', `/sign-up?redirect_url=${back}`)
-    expect(api.getBetaInvite).not.toHaveBeenCalled()
-    expect(screen.queryByText('Spring beta')).toBeNull()
+    expect(screen.getByText(en.BetaJoin.signedOutIntro)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
+    expect(api.getBetaInvitePreview).toHaveBeenCalledWith('abc')
+    expect(api.getBetaInvite).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    'not_found',
+    'revoked',
+    'expired',
+    'full',
+    'program_ended',
+    'unavailable',
+  ] as const)(
+    'shows the %s refusal, the product and no auth links',
+    async (state) => {
+      api.getBetaInvitePreview.mockResolvedValue({
+        success: true,
+        data: { state },
+      })
+      renderJoin()
+
+      expect(
+        await screen.findByText(en.BetaJoin.notice[state])
+      ).toBeInTheDocument()
+      expect(screen.getByText(en.BetaJoin.points.lookup)).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          'Credits that never expire and pay for the AI features'
+        )
+      ).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
+      expect(screen.queryByRole('link', { name: 'Create account' })).toBeNull()
+    }
+  )
+
+  it('shows retry for a failed preview, with no auth links, and Try again refetches it', async () => {
+    api.getBetaInvitePreview.mockResolvedValueOnce({
+      success: false,
+      status: 502,
+    })
+    renderJoin()
+
+    expect(
+      await screen.findByText(en.BetaJoin.notice.retry)
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Create account' })).toBeNull()
+    expect(api.getBetaInvitePreview).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+
+    expect(await screen.findByText('Spring beta')).toBeInTheDocument()
+    expect(api.getBetaInvitePreview).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -126,8 +199,8 @@ describe('claimable invite', () => {
       expect(
         screen.getByText(
           language === 'en'
-            ? `${credits.toLocaleString('en-US')} credits, which never expire`
-            : `${credits.toLocaleString('en-US')} 积分，永不过期`
+            ? `${credits.toLocaleString('en-US')} credits that never expire and pay for the AI features`
+            : `${credits.toLocaleString('en-US')} 积分，永不过期，可用于 AI 功能`
         )
       ).toBeInTheDocument()
       expect(screen.getByRole('link', { name: copy.info })).toHaveAttribute(
@@ -135,7 +208,15 @@ describe('claimable invite', () => {
         info
       )
       expect(screen.getByRole('button', { name: copy.join })).toBeEnabled()
+      expect(
+        await screen.findByText(
+          language === 'en'
+            ? 'Signed in as a@example.com'
+            : '已登录：a@example.com'
+        )
+      ).toBeInTheDocument()
       expect(api.getBetaInvite).toHaveBeenCalledWith('abc')
+      expect(api.getBetaInvitePreview).not.toHaveBeenCalled()
     }
   )
 
@@ -175,6 +256,9 @@ describe('claimable invite', () => {
     expect(
       screen.getByRole('link', { name: 'Go to your account' })
     ).toHaveAttribute('href', '/account')
+    expect(
+      screen.getByRole('link', { name: 'Set up Catglish' })
+    ).toHaveAttribute('href', '/welcome')
     expect(screen.queryByRole('button', { name: /join/i })).toBeNull()
     expect(
       await screen.findByText('Spring beta', { selector: '[data-testid=me]' })

@@ -1,4 +1,5 @@
 import { getLocale, getTranslations } from 'next-intl/server'
+import SiteHeader from '@/components/site/SiteHeader'
 import UiLanguageBar from '@/components/site/UiLanguageBar'
 import BetaJoin from '@/components/beta/BetaJoin'
 import type { UiLanguage } from '@/lib/uiLanguage'
@@ -34,6 +35,7 @@ export default async function JoinPage({
   })
   return (
     <>
+      <SiteHeader />
       <BetaJoin token={safeDecode(token)} />
       <UiLanguageBar
         prompts={{ en: await offer('en'), zh: await offer('zh') }}

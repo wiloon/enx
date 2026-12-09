@@ -33,6 +33,17 @@ describe('ApiService auth token', () => {
     expect(init.headers.Authorization).toBe('Bearer clerk-session-jwt')
   })
 
+  it('requests the public invite preview with the token percent-encoded', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+      jsonResponse(200, { state: 'claimable' })
+    )
+
+    await service.getBetaInvitePreview('a/b')
+
+    const [url] = (global.fetch as jest.Mock).mock.calls[0]
+    expect(url).toBe('http://localhost:8090/api/beta/invite-previews/a%2Fb')
+  })
+
   it('falls back to a statically supplied access token when no getter is set', async () => {
     service.setAccessToken('static-token')
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(200, {}))
