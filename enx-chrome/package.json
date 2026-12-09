@@ -17,7 +17,7 @@
     "test:watch": "jest --watch",
     "test:e2e": "playwright test",
     "test:e2e:ci": "pnpm build:e2e && playwright test --reporter=line",
-    "test:e2e:ui":"playwright test --ui",
+    "test:e2e:ui": "playwright test --ui",
     "test:e2e:debug": "playwright test --debug",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:homelab": "playwright test --config playwright.homelab.config.ts",
