@@ -184,6 +184,16 @@ export const SUBPROCESSORS = [
     url: 'https://sentry.io/privacy/',
   },
   {
+    name: 'Resend',
+    purpose: 'Transactional email',
+    purposeZh: '事务邮件',
+    data: 'Email address and the content of the email we send you',
+    dataZh: '邮箱地址和我们发给你的邮件内容',
+    location: 'United States',
+    locationZh: '美国',
+    url: 'https://resend.com/legal/privacy-policy',
+  },
+  {
     name: 'Amazon Web Services',
     purpose: 'Hosting',
     purposeZh: '服务器托管',

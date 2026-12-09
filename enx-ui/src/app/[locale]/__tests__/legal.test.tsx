@@ -332,6 +332,25 @@ describe('Privacy Policy', () => {
     }
   })
 
+  // The welcome and feedback emails go through Resend (#1627), which
+  // receives the user's email address.
+  it('lists Resend as the transactional email sub-processor, and the China list does not', () => {
+    render(<PrivacyPolicyPage />)
+
+    const resend = screen.getByRole('link', { name: 'Resend' })
+    expect(resend).toHaveAttribute(
+      'href',
+      'https://resend.com/legal/privacy-policy'
+    )
+    const row = resend.closest('tr')!
+    expect(row).toHaveTextContent('Transactional email')
+    expect(row).toHaveTextContent(
+      'Email address and the content of the email we send you'
+    )
+    expect(row).toHaveTextContent('United States')
+    expect(CN_LEGAL.subprocessors.map((p) => p.name)).not.toContain('Resend')
+  })
+
   it('states the "no URL, no title, no timestamp" boundary the code actually enforces', () => {
     render(<PrivacyPolicyPage />)
 
