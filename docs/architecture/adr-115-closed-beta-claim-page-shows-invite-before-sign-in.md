@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-123
 date: 2026-12-08
 related: adr-102（被本 ADR 替代）、adr-100（体验订阅，暂缓）、adr-047（首次引导 /welcome）、adr-049（管理员补发、充值池）、adr-051（邀请码，`/invite` 路由已被它占用）、adr-062（注销、试用发放记录）、adr-093（付费档）、adr-106（界面语言）、adr-111（反馈奖励）、#1617、#1328
 ---
