@@ -12,7 +12,8 @@
     "test:watch": "jest --watch",
     "format": "prettier --write .",
     "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui"
+    "test:e2e:ci": "playwright test --reporter=line --retries=0",
+    "test:e2e:ui":"playwright test --ui"
   },
   "dependencies": {
     "@clerk/localizations": "^4.29.1",

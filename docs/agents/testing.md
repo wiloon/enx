@@ -29,8 +29,8 @@ Each sub-project's `Taskfile.yml` and `package.json` are the source of truth. Th
 | Sub-project | Runner | Unit | One test | Other |
 |---|---|---|---|---|
 | enx-api | `go test` | `task test` | from `enx-api/`: `go test -v . -run '^TestName$'` (root package) or `go test -v ./path/to/pkg -run '^TestName$'`; add `-tags=integration` for a file with `//go:build integration` | `task test-integration`, `task test-coverage`, `task test-pkg PKG=./enx`; see `enx-api/docs/TESTING.md` |
-| enx-chrome | Jest | `pnpm test` | from the repo root: `pnpm --dir enx-chrome exec jest --runTestsByPath '<path>' --reporters=default --verbose -t '<name pattern>'` | `pnpm build:e2e && pnpm test:e2e`; see `enx-chrome/E2E_TESTING.md` |
-| enx-ui | Jest | `pnpm test` | from the repo root: `pnpm --dir enx-ui exec jest --runTestsByPath '<path>' --reporters=default --verbose -t '<name pattern>'` | `pnpm test:e2e` |
+| enx-chrome | Jest | `pnpm test` | from the repo root: `pnpm --dir enx-chrome exec jest --runTestsByPath '<path>' --reporters=default --verbose -t '<name pattern>'` | `pnpm build:e2e && pnpm test:e2e`; pipeline: `pnpm test:e2e:ci`; see `enx-chrome/E2E_TESTING.md` |
+| enx-ui | Jest | `pnpm test` | from the repo root: `pnpm --dir enx-ui exec jest --runTestsByPath '<path>' --reporters=default --verbose -t '<name pattern>'` | `pnpm test:e2e`; pipeline: `pnpm test:e2e:ci` |
 
 ### Selecting one test
 
