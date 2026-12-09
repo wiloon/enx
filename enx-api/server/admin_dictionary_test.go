@@ -105,17 +105,23 @@ func doJSONBody(t *testing.T, method, url, token string, payload any) (int, map[
 }
 
 func requestJSONBody(method, url, token string, payload any) (int, map[string]any, error) {
+	code, _, body, err := requestJSONHeader(method, url, token, payload)
+	return code, body, err
+}
+
+// requestJSONHeader is requestJSONBody that also returns the response headers.
+func requestJSONHeader(method, url, token string, payload any) (int, http.Header, map[string]any, error) {
 	var reader io.Reader
 	if payload != nil {
 		encoded, err := json.Marshal(payload)
 		if err != nil {
-			return 0, nil, fmt.Errorf("encode body: %w", err)
+			return 0, nil, nil, fmt.Errorf("encode body: %w", err)
 		}
 		reader = bytes.NewReader(encoded)
 	}
 	req, err := http.NewRequest(method, url, reader)
 	if err != nil {
-		return 0, nil, fmt.Errorf("new request: %w", err)
+		return 0, nil, nil, fmt.Errorf("new request: %w", err)
 	}
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -125,12 +131,12 @@ func requestJSONBody(method, url, token string, payload any) (int, map[string]an
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var body map[string]any
 	_ = json.NewDecoder(resp.Body).Decode(&body)
-	return resp.StatusCode, body, nil
+	return resp.StatusCode, resp.Header, body, nil
 }
 
 func TestE2E_AdminDictionary_RequiresAdmin(t *testing.T) {

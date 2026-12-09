@@ -382,7 +382,11 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// Closed-beta invite links (ADR-102): status and claim of a link. The
 	// join credits are the configured Pro monthly amount.
 	betaService := beta.NewService(betaadapters.NewStore(db, emailHMAC), time.Now)
-	betahttpapi.NewHandler(betaService).Register(apiGroup)
+	betaHandler := betahttpapi.NewHandler(betaService)
+	betaHandler.Register(apiGroup)
+	// ADR-115: the claim page previews a link before sign-in, so this one
+	// route sits on router, outside clerkAuth.
+	betaHandler.RegisterPublic(router)
 
 	// Reader (ADR-022): enx-ui's pasted-text documents. 20,000-char limit and
 	// 50-document-per-user cap are enforced on creation; versioned saves

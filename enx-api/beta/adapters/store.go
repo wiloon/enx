@@ -37,9 +37,9 @@ type loaded struct {
 	programID int64
 }
 
-// load reads the facts for token and userID through tx. A user with no users
-// row yields credit.ErrNoUser.
-func (s *Store) load(tx *gorm.DB, token, userID string) (loaded, error) {
+// loadLink reads the link of token and its program: the link-level part of the
+// Snapshot, with no account fields. An unknown token yields a zero loaded.
+func loadLink(tx *gorm.DB, token string) (loaded, error) {
 	var links []sqlitex.BetaInviteLink
 	if err := tx.Where("token = ?", token).Limit(1).Find(&links).Error; err != nil {
 		return loaded{}, err
@@ -52,6 +52,33 @@ func (s *Store) load(tx *gorm.DB, token, userID string) (loaded, error) {
 	if err := tx.First(&program, link.ProgramId).Error; err != nil {
 		return loaded{}, err
 	}
+	snap := beta.Snapshot{
+		Found:        true,
+		ProgramName:  program.Name,
+		ProgramEnded: program.EndedAt != nil,
+		JoinCredits:  program.JoinCredits,
+		MaxClaims:    link.MaxClaims,
+		ClaimCount:   link.ClaimCount,
+		Revoked:      link.RevokedAt != nil,
+	}
+	if link.AllowedEmail != nil {
+		snap.AllowedEmail = *link.AllowedEmail
+	}
+	if link.ExpiresAt != nil {
+		t := time.UnixMilli(*link.ExpiresAt)
+		snap.ExpiresAt = &t
+	}
+	return loaded{snap: snap, linkID: link.Id, programID: link.ProgramId}, nil
+}
+
+// load reads the facts for token and userID through tx. A user with no users
+// row yields credit.ErrNoUser.
+func (s *Store) load(tx *gorm.DB, token, userID string) (loaded, error) {
+	l, err := loadLink(tx, token)
+	if err != nil || !l.snap.Found {
+		return loaded{}, err
+	}
+	snap := l.snap
 	var users []sqlitex.User
 	if err := tx.Select("email").Where("id = ?", userID).Limit(1).Find(&users).Error; err != nil {
 		return loaded{}, err
@@ -61,27 +88,10 @@ func (s *Store) load(tx *gorm.DB, token, userID string) (loaded, error) {
 	}
 	email := users[0].Email
 	identity := s.hmac.Of(email)
+	snap.AccountEmail, snap.IdentityKey = email, identity
 
-	snap := beta.Snapshot{
-		Found:        true,
-		ProgramName:  program.Name,
-		ProgramEnded: program.EndedAt != nil,
-		JoinCredits:  program.JoinCredits,
-		MaxClaims:    link.MaxClaims,
-		ClaimCount:   link.ClaimCount,
-		Revoked:      link.RevokedAt != nil,
-		AccountEmail: email,
-		IdentityKey:  identity,
-	}
-	if link.AllowedEmail != nil {
-		snap.AllowedEmail = *link.AllowedEmail
-	}
-	if link.ExpiresAt != nil {
-		t := time.UnixMilli(*link.ExpiresAt)
-		snap.ExpiresAt = &t
-	}
 	var memberships []sqlitex.BetaMembership
-	if err := tx.Where("program_id = ? AND user_id = ?", link.ProgramId, userID).Limit(1).Find(&memberships).Error; err != nil {
+	if err := tx.Where("program_id = ? AND user_id = ?", l.programID, userID).Limit(1).Find(&memberships).Error; err != nil {
 		return loaded{}, err
 	}
 	if len(memberships) > 0 {
@@ -91,12 +101,18 @@ func (s *Store) load(tx *gorm.DB, token, userID string) (loaded, error) {
 	if identity != "" && !snap.Claimed {
 		var n int64
 		if err := tx.Model(&sqlitex.BetaClaimRecord{}).
-			Where("program_id = ? AND identity_hmac = ?", link.ProgramId, identity).Count(&n).Error; err != nil {
+			Where("program_id = ? AND identity_hmac = ?", l.programID, identity).Count(&n).Error; err != nil {
 			return loaded{}, err
 		}
 		snap.Claimed = n > 0
 	}
-	return loaded{snap: snap, linkID: link.Id, programID: link.ProgramId}, nil
+	return loaded{snap: snap, linkID: l.linkID, programID: l.programID}, nil
+}
+
+// Link is the read-only, account-free view of token.
+func (s *Store) Link(ctx context.Context, token string) (beta.Snapshot, error) {
+	l, err := loadLink(s.db.WithContext(ctx), token)
+	return l.snap, err
 }
 
 // Snapshot is the read-only view of token for userID.

@@ -20,6 +20,7 @@ import (
 type Service interface {
 	Preview(ctx context.Context, token, userID string) (beta.Preview, error)
 	Claim(ctx context.Context, token, userID string) (beta.ClaimResult, error)
+	PreviewLink(ctx context.Context, token string) (beta.Preview, error)
 }
 
 // Handler serves GET /api/beta/invites/:token and
@@ -32,6 +33,12 @@ func NewHandler(svc Service) *Handler { return &Handler{svc: svc} }
 func (h *Handler) Register(api gin.IRoutes) {
 	api.GET("/beta/invites/:token", h.Status)
 	api.POST("/beta/invites/:token/claim", h.Claim)
+}
+
+// RegisterPublic mounts the sign-in-free invite preview (ADR-115 Decision 2)
+// on a router with no auth middleware.
+func (h *Handler) RegisterPublic(r gin.IRoutes) {
+	r.GET("/api/beta/invite-previews/:token", h.LinkStatus)
 }
 
 // refusals maps every state but claimable to its POST status and message.
@@ -56,12 +63,29 @@ func (h *Handler) Status(c *gin.Context) {
 	if h.failed(c, "status", err) {
 		return
 	}
-	body := gin.H{"success": true, "state": p.State}
+	body := previewBody(p)
+	body["success"] = true
+	c.JSON(http.StatusOK, body)
+}
+
+// LinkStatus handles the public GET: the link-level state for any visitor. It
+// ignores who asks and is never cached, since a link's state changes.
+func (h *Handler) LinkStatus(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	p, err := h.svc.PreviewLink(c.Request.Context(), c.Param("token"))
+	if h.failed(c, "link status", err) {
+		return
+	}
+	c.JSON(http.StatusOK, previewBody(p))
+}
+
+func previewBody(p beta.Preview) gin.H {
+	body := gin.H{"state": p.State}
 	if p.ProgramName != "" {
 		body["programName"] = p.ProgramName
 		body["credits"] = p.Credits
 	}
-	c.JSON(http.StatusOK, body)
+	return body
 }
 
 // Claim handles the POST: 200 with the membership, or the refusal's status,
