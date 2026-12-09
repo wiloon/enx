@@ -8,10 +8,10 @@ const calls: Call[] = [
   ['adminListBetaPrograms', [], 'GET', `${base}/programs`, undefined],
   [
     'adminCreateBetaProgram',
-    ['Spring'],
+    ['Spring', 250],
     'POST',
     `${base}/programs`,
-    { name: 'Spring' },
+    { name: 'Spring', join_credits: 250 },
   ],
   ['adminEndBetaProgram', [7], 'POST', `${base}/programs/7/end`, undefined],
   ['adminListBetaLinks', [7], 'GET', `${base}/programs/7/links`, undefined],

@@ -27,7 +27,7 @@ func msPtr(ms *int64) *time.Time {
 }
 
 func programOf(p sqlitex.BetaProgram) beta.Program {
-	return beta.Program{ID: p.Id, Name: p.Name, CreatedAt: time.UnixMilli(p.CreatedAt), EndedAt: msPtr(p.EndedAt)}
+	return beta.Program{ID: p.Id, Name: p.Name, JoinCredits: p.JoinCredits, CreatedAt: time.UnixMilli(p.CreatedAt), EndedAt: msPtr(p.EndedAt)}
 }
 
 func linkOf(l sqlitex.BetaInviteLink, programEnded bool, at time.Time) beta.Link {
@@ -74,8 +74,8 @@ func (s *AdminStore) ListPrograms(ctx context.Context) ([]beta.Program, error) {
 	return out, nil
 }
 
-func (s *AdminStore) CreateProgram(ctx context.Context, name string, at time.Time) (beta.Program, error) {
-	p := sqlitex.BetaProgram{Name: name, CreatedAt: at.UnixMilli()}
+func (s *AdminStore) CreateProgram(ctx context.Context, name string, joinCredits int64, at time.Time) (beta.Program, error) {
+	p := sqlitex.BetaProgram{Name: name, JoinCredits: joinCredits, CreatedAt: at.UnixMilli()}
 	if err := s.db.WithContext(ctx).Create(&p).Error; err != nil {
 		return beta.Program{}, err
 	}

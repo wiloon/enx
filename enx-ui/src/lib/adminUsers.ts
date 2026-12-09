@@ -1,3 +1,5 @@
+import { parsePositiveWholeNumber } from '@/lib/wholeNumber'
+
 // Rules behind the admin users pages (ADR-049 Decisions 2, 3 and 11), kept
 // apart from React so they run in plain unit tests.
 
@@ -21,11 +23,11 @@ export function parseAdjustment(
   amount: string,
   reason: string
 ): Adjustment {
-  const trimmed = amount.trim()
-  if (!/^\d+$/.test(trimmed) || Number(trimmed) <= 0) {
+  const parsed = parsePositiveWholeNumber(amount)
+  if (parsed === null) {
     return { ok: false, error: 'Enter a whole number of credits above zero.' }
   }
-  if (direction === 'grant' && Number(trimmed) > MAX_ADMIN_GRANT_AMOUNT) {
+  if (direction === 'grant' && parsed > MAX_ADMIN_GRANT_AMOUNT) {
     return {
       ok: false,
       error: `A single grant may be at most ${MAX_ADMIN_GRANT_AMOUNT.toLocaleString('en-US')} credits.`,
@@ -34,7 +36,7 @@ export function parseAdjustment(
   if (reason.trim() === '') {
     return { ok: false, error: 'A reason is required.' }
   }
-  return { ok: true, amount: Number(trimmed), reason: reason.trim() }
+  return { ok: true, amount: parsed, reason: reason.trim() }
 }
 
 // The UTC calendar day of an RFC 3339 time from enx-api, or a dash when

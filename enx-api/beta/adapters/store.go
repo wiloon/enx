@@ -66,6 +66,7 @@ func (s *Store) load(tx *gorm.DB, token, userID string) (loaded, error) {
 		Found:        true,
 		ProgramName:  program.Name,
 		ProgramEnded: program.EndedAt != nil,
+		JoinCredits:  program.JoinCredits,
 		MaxClaims:    link.MaxClaims,
 		ClaimCount:   link.ClaimCount,
 		Revoked:      link.RevokedAt != nil,
@@ -108,14 +109,14 @@ func (s *Store) Snapshot(ctx context.Context, token, userID string) (beta.Snapsh
 // link's count while it is below the cap, inserts the membership and the
 // claim record, and grants the join credits. Any failure rolls all of it
 // back.
-func (s *Store) Claim(ctx context.Context, token, userID string, credits int64, at time.Time) (beta.ClaimResult, error) {
+func (s *Store) Claim(ctx context.Context, token, userID string, at time.Time) (beta.ClaimResult, error) {
 	var res beta.ClaimResult
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		l, err := s.load(tx, token, userID)
 		if err != nil {
 			return err
 		}
-		if state := beta.Evaluate(l.snap, credits, at); state != beta.StateClaimable {
+		if state := beta.Evaluate(l.snap, at); state != beta.StateClaimable {
 			res = beta.ClaimResult{State: state}
 			return nil
 		}
@@ -132,7 +133,7 @@ func (s *Store) Claim(ctx context.Context, token, userID string, credits int64, 
 		nowMs := at.UnixMilli()
 		member := sqlitex.BetaMembership{
 			ProgramId: l.programID, UserId: userID, InviteLinkId: l.linkID,
-			CreditsGranted: credits, StartedAt: nowMs,
+			CreditsGranted: l.snap.JoinCredits, StartedAt: nowMs,
 		}
 		if err := tx.Create(&member).Error; err != nil {
 			return err
@@ -142,11 +143,11 @@ func (s *Store) Claim(ctx context.Context, token, userID string, credits int64, 
 		}).Error; err != nil {
 			return err
 		}
-		if err := credit.GrantBetaTx(tx, userID, member.Id, credits, l.snap.ProgramName, at); err != nil {
+		if err := credit.GrantBetaTx(tx, userID, member.Id, l.snap.JoinCredits, l.snap.ProgramName, at); err != nil {
 			return err
 		}
 		res = beta.ClaimResult{State: beta.StateClaimable, Membership: beta.Membership{
-			ID: member.Id, ProgramName: l.snap.ProgramName, CreditsGranted: credits, StartedAt: at,
+			ID: member.Id, ProgramName: l.snap.ProgramName, CreditsGranted: l.snap.JoinCredits, StartedAt: at,
 		}}
 		return nil
 	})
@@ -157,7 +158,7 @@ func (s *Store) Claim(ctx context.Context, token, userID string, credits int64, 
 		if lerr != nil {
 			return beta.ClaimResult{}, lerr
 		}
-		if state := beta.Evaluate(l.snap, credits, at); state != beta.StateClaimable {
+		if state := beta.Evaluate(l.snap, at); state != beta.StateClaimable {
 			return beta.ClaimResult{State: state}, nil
 		}
 	}

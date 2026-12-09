@@ -21,6 +21,9 @@ type InvalidError struct{ Message string }
 
 func (e *InvalidError) Error() string { return "beta: invalid: " + e.Message }
 
+// MaxJoinCredits bounds a program's join credits (1 to MaxJoinCredits).
+const MaxJoinCredits = 5000
+
 // MaxLinkClaims bounds one link's claim cap (ADR-102 Decision 2).
 const MaxLinkClaims = 1000
 
@@ -32,10 +35,11 @@ const (
 
 // Program is one closed beta as the admin sees it.
 type Program struct {
-	ID        int64
-	Name      string
-	CreatedAt time.Time
-	EndedAt   *time.Time
+	ID          int64
+	Name        string
+	JoinCredits int64
+	CreatedAt   time.Time
+	EndedAt     *time.Time
 }
 
 // LinkInput is a new link's validated settings.
@@ -80,7 +84,7 @@ type Member struct {
 // program, link or member.
 type AdminRepository interface {
 	ListPrograms(ctx context.Context) ([]Program, error)
-	CreateProgram(ctx context.Context, name string, at time.Time) (Program, error)
+	CreateProgram(ctx context.Context, name string, joinCredits int64, at time.Time) (Program, error)
 	// EndProgram ends the program and its active memberships in one
 	// transaction.
 	EndProgram(ctx context.Context, id int64, at time.Time) (Program, error)
@@ -106,12 +110,24 @@ func (a *Admin) ListPrograms(ctx context.Context) ([]Program, error) {
 	return a.repo.ListPrograms(ctx)
 }
 
-func (a *Admin) CreateProgram(ctx context.Context, name string) (Program, error) {
+// DefaultJoinCredits is the amount the admin form prefills: the Pro monthly
+// credits when they are a valid join amount, otherwise nil.
+func DefaultJoinCredits(pro int64) *int64 {
+	if pro < 1 || pro > MaxJoinCredits {
+		return nil
+	}
+	return &pro
+}
+
+func (a *Admin) CreateProgram(ctx context.Context, name string, joinCredits int64) (Program, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Program{}, &InvalidError{"The program name is required."}
 	}
-	return a.repo.CreateProgram(ctx, name, a.now())
+	if joinCredits < 1 || joinCredits > MaxJoinCredits {
+		return Program{}, &InvalidError{"join_credits must be a whole number between 1 and 5000."}
+	}
+	return a.repo.CreateProgram(ctx, name, joinCredits, a.now())
 }
 
 func (a *Admin) EndProgram(ctx context.Context, id int64) (Program, error) {

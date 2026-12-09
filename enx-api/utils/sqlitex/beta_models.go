@@ -6,6 +6,9 @@ type BetaProgram struct {
 	Name      string `gorm:"column:name;not null"`
 	CreatedAt int64  `gorm:"column:created_at;not null"` // Unix milliseconds
 	EndedAt   *int64 `gorm:"column:ended_at"`            // Unix milliseconds; nil while running
+	// JoinCredits is what a claim grants (1-5000), fixed at creation. Rows from
+	// before the column existed hold 0 and cannot be claimed.
+	JoinCredits int64 `gorm:"column:join_credits;not null;default:0"`
 }
 
 func (BetaProgram) TableName() string { return "beta_programs" }

@@ -26,7 +26,11 @@ const TRANSIENT: ReadonlySet<BetaNotice> = new Set([
   'deletion_in_progress',
 ])
 
-type Preview = { notice: 'claimable' | BetaNotice; programName?: string }
+type Preview = {
+  notice: 'claimable' | BetaNotice
+  programName?: string
+  credits?: number
+}
 
 function failureNotice(resp: ApiResponse<unknown>): BetaNotice {
   return noticeOfFailure(resp, {
@@ -52,6 +56,7 @@ export default function BetaJoin({ token }: { token: string }) {
       return {
         notice: noticeOfPreview(resp.data.state),
         programName: resp.data.programName,
+        credits: resp.data.credits,
       }
     },
     enabled: isAuthenticated,
@@ -117,7 +122,9 @@ export default function BetaJoin({ token }: { token: string }) {
             <p className="break-words text-lg font-semibold">
               {preview_.programName}
             </p>
-            <p className="text-muted-foreground">{t('reward')}</p>
+            <p className="text-muted-foreground">
+              {t('reward', { credits: preview_.credits ?? 0 })}
+            </p>
             <a
               href={hrefInUiLanguage(
                 '/beta',

@@ -32,8 +32,11 @@ type Snapshot struct {
 	Found        bool
 	ProgramName  string
 	ProgramEnded bool
-	MaxClaims    int64
-	ClaimCount   int64
+	// JoinCredits is the program's own join amount; zero or less (a row from
+	// before the column existed) makes sign-up unavailable.
+	JoinCredits int64
+	MaxClaims   int64
+	ClaimCount  int64
 	// AllowedEmail restricts the link to one account email; "" is no
 	// restriction.
 	AllowedEmail string
@@ -50,15 +53,14 @@ type Snapshot struct {
 	Claimed      bool
 }
 
-// Evaluate applies the claim rules, in order, to s. credits is the
-// configured join amount; zero or less makes sign-up unavailable.
-func Evaluate(s Snapshot, credits int64, now time.Time) State {
+// Evaluate applies the claim rules, in order, to s.
+func Evaluate(s Snapshot, now time.Time) State {
 	switch {
 	case !s.Found:
 		return StateNotFound
 	case s.ProgramEnded:
 		return StateProgramEnded
-	case s.IdentityKey == "" || strings.TrimSpace(s.AccountEmail) == "" || credits <= 0:
+	case s.IdentityKey == "" || strings.TrimSpace(s.AccountEmail) == "" || s.JoinCredits <= 0:
 		return StateUnavailable
 	case s.ActiveMember:
 		return StateAlreadyMember
@@ -101,22 +103,21 @@ type Preview struct {
 }
 
 // Repository reads and writes beta data. Claim runs validation and writes in
-// one transaction, using Evaluate with credits and now.
+// one transaction, using Evaluate with now. The grant is the program's join credits.
 type Repository interface {
 	Snapshot(ctx context.Context, token, userID string) (Snapshot, error)
-	Claim(ctx context.Context, token, userID string, credits int64, now time.Time) (ClaimResult, error)
+	Claim(ctx context.Context, token, userID string, now time.Time) (ClaimResult, error)
 }
 
 // Service is the invite-link use cases.
 type Service struct {
-	repo    Repository
-	credits int64
-	now     func() time.Time
+	repo Repository
+	now  func() time.Time
 }
 
-// NewService returns a Service granting credits join credits per claim.
-func NewService(repo Repository, credits int64, now func() time.Time) *Service {
-	return &Service{repo: repo, credits: credits, now: now}
+// NewService returns a Service granting each program's own join credits.
+func NewService(repo Repository, now func() time.Time) *Service {
+	return &Service{repo: repo, now: now}
 }
 
 // Preview reports the state of token for userID without writing anything.
@@ -125,14 +126,14 @@ func (s *Service) Preview(ctx context.Context, token, userID string) (Preview, e
 	if err != nil {
 		return Preview{}, err
 	}
-	p := Preview{State: Evaluate(snap, s.credits, s.now())}
+	p := Preview{State: Evaluate(snap, s.now())}
 	if snap.Found {
-		p.ProgramName, p.Credits = snap.ProgramName, s.credits
+		p.ProgramName, p.Credits = snap.ProgramName, snap.JoinCredits
 	}
 	return p, nil
 }
 
 // Claim joins userID to the program of token when the rules allow it.
 func (s *Service) Claim(ctx context.Context, token, userID string) (ClaimResult, error) {
-	return s.repo.Claim(ctx, token, userID, s.credits, s.now())
+	return s.repo.Claim(ctx, token, userID, s.now())
 }

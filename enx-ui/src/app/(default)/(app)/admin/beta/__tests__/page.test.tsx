@@ -9,7 +9,8 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AdminBetaPage from '../page'
 import { apiService } from '@/services/api'
-import type { BetaLink, BetaMember, BetaProgram } from '@/types'
+import type { BetaLink, BetaMember } from '@/types'
+import type { AdminBetaProgram } from '@/types/adminBeta'
 
 jest.mock('@/services/api', () => ({
   apiService: {
@@ -41,9 +42,10 @@ const userEvent = {
   },
 }
 
-const program: BetaProgram = {
+const program: AdminBetaProgram = {
   id: 7,
   name: 'Spring beta',
+  join_credits: 250,
   created_at: Date.UTC(2026, 10, 1),
   ended_at: null,
 }
@@ -87,17 +89,22 @@ function renderPage() {
   )
 }
 
-let programs: BetaProgram[]
+let programs: AdminBetaProgram[]
+let defaultJoinCredits: number | null
 let links: BetaLink[]
 let members: BetaMember[]
 
 beforeEach(() => {
   jest.clearAllMocks()
   programs = [program]
+  defaultJoinCredits = 1000
   links = [link]
   members = [member]
   api.adminListBetaPrograms.mockImplementation(async () =>
-    ok({ programs: [...programs] })
+    ok({
+      programs: [...programs],
+      default_join_credits: defaultJoinCredits,
+    })
   )
   api.adminListBetaLinks.mockImplementation(async () =>
     ok({ links: [...links] })
@@ -118,18 +125,86 @@ it('lists the program, its links and its members', async () => {
 })
 
 it('creates a program and refreshes the list', async () => {
-  api.adminCreateBetaProgram.mockImplementation(async (name: string) => {
-    programs.push({ ...program, id: 8, name })
-    return ok({ program: programs[1] })
-  })
+  api.adminCreateBetaProgram.mockImplementation(
+    async (name: string, joinCredits: number) => {
+      programs.push({ ...program, id: 8, name, join_credits: joinCredits })
+      return ok({ program: programs[1] })
+    }
+  )
   renderPage()
   await screen.findByText('Spring beta')
 
   await userEvent.type(screen.getByLabelText('Program name'), 'Summer beta')
   await userEvent.click(screen.getByRole('button', { name: 'Create program' }))
 
-  expect(api.adminCreateBetaProgram).toHaveBeenCalledWith('Summer beta')
+  expect(api.adminCreateBetaProgram).toHaveBeenCalledWith('Summer beta', 1000)
   expect(await screen.findByText('Summer beta')).toBeInTheDocument()
+})
+
+describe('join credits field', () => {
+  const create = () => screen.getByRole('button', { name: 'Create program' })
+
+  async function openForm(defaultCredits: number | null) {
+    defaultJoinCredits = defaultCredits
+    renderPage()
+    await screen.findByText('Spring beta')
+    await userEvent.type(screen.getByLabelText('Program name'), 'Summer beta')
+    return screen.getByLabelText('Join credits') as HTMLInputElement
+  }
+
+  it('is prefilled with the default and sends an edited amount', async () => {
+    api.adminCreateBetaProgram.mockResolvedValue(ok({ program }))
+    const field = await openForm(1000)
+    expect(field.value).toBe('1000')
+
+    await userEvent.type(field, '750')
+    await userEvent.click(create())
+
+    expect(api.adminCreateBetaProgram).toHaveBeenCalledWith('Summer beta', 750)
+  })
+
+  it.each(['', '0', '5001', '1.5', '-3', 'abc'])(
+    'disables submit for %j',
+    async (value) => {
+      const field = await openForm(1000)
+      await userEvent.type(field, value)
+      expect(create()).toBeDisabled()
+    }
+  )
+
+  it.each(['1', '5000'])('allows the bound %s', async (value) => {
+    const field = await openForm(1000)
+    await userEvent.type(field, value)
+    expect(create()).toBeEnabled()
+  })
+
+  it('starts empty without a default and needs a valid value', async () => {
+    const field = await openForm(null)
+    expect(field.value).toBe('')
+    expect(create()).toBeDisabled()
+
+    await userEvent.type(field, '300')
+    expect(create()).toBeEnabled()
+  })
+
+  it("shows each program's stored join credits in the list", async () => {
+    renderPage()
+    const card = (await screen.findByText('Spring beta')).closest(
+      '[data-program]'
+    ) as HTMLElement
+    expect(within(card).getByText(/250 join credits/)).toBeInTheDocument()
+  })
+
+  it('lists a program from an older API without join credits, not as zero', async () => {
+    const { join_credits: _omitted, ...older } = program
+    programs = [older]
+    renderPage()
+    const card = (await screen.findByText('Spring beta')).closest(
+      '[data-program]'
+    ) as HTMLElement
+    expect(within(card).getByText(/Created/)).toBeInTheDocument()
+    expect(within(card).queryByText(/join credits/)).toBeNull()
+  })
 })
 
 describe('create link', () => {

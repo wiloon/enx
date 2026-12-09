@@ -108,18 +108,28 @@ describe('claimable invite', () => {
   // The info link resolves through hrefInUiLanguage: the deployment default
   // language is unprefixed, the other one has a prefix (ADR-106 Decision 4).
   it.each([
-    ['en', en.BetaJoin, 'en', '/beta'],
-    ['zh', zh.BetaJoin, 'en', '/zh/beta'],
-    ['en', en.BetaJoin, 'zh', '/en/beta'],
-    ['zh', zh.BetaJoin, 'zh', '/beta'],
+    ['en', en.BetaJoin, 'en', '/beta', 500],
+    ['zh', zh.BetaJoin, 'en', '/zh/beta', 250],
+    ['en', en.BetaJoin, 'zh', '/en/beta', 80],
+    ['zh', zh.BetaJoin, 'zh', '/beta', 1234],
   ] as const)(
     'shows the program, reward and info link in %s on a %s-default deployment',
-    async (language, copy, defaultLanguage, info) => {
+    async (language, copy, defaultLanguage, info, credits) => {
       setRuntimeEnv({ UI_DEFAULT_LANGUAGE: defaultLanguage })
+      api.getBetaInvite.mockResolvedValue({
+        ...claimable,
+        data: { ...claimable.data, credits },
+      })
       renderJoin(language)
 
       expect(await screen.findByText('Spring beta')).toBeInTheDocument()
-      expect(screen.getByText(copy.reward)).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          language === 'en'
+            ? `${credits.toLocaleString('en-US')} credits, which never expire`
+            : `${credits.toLocaleString('en-US')} 积分，永不过期`
+        )
+      ).toBeInTheDocument()
       expect(screen.getByRole('link', { name: copy.info })).toHaveAttribute(
         'href',
         info
