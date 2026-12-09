@@ -37,5 +37,9 @@ export default async function BetaPage({
   await pageUiLanguage(params)
   // Only a single non-empty ?invite= counts; an array or empty value is absent.
   const { invite } = (await searchParams) ?? {}
-  return <BetaView inviteToken={typeof invite === 'string' && invite ? invite : undefined} />
+  return (
+    <BetaView
+      inviteToken={typeof invite === 'string' && invite ? invite : undefined}
+    />
+  )
 }

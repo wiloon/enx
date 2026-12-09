@@ -14,7 +14,7 @@ export default function BetaView({ inviteToken }: { inviteToken?: string }) {
   const locale = useLocale() as UiLanguage
   const defaultLanguage = currentUiDefaultLanguage()
   type BetaKey = Parameters<typeof t>[0]
-  const link = (path: string) => (chunks: React.ReactNode) => (
+  const guideLink = (path: string, chunks: React.ReactNode) => (
     <a
       href={hrefInUiLanguage(path, locale, defaultLanguage)}
       className="underline hover:text-foreground"
@@ -75,8 +75,8 @@ export default function BetaView({ inviteToken }: { inviteToken?: string }) {
           </h2>
           <p className="leading-relaxed">
             {t.rich('installBody', {
-              welcome: link('/welcome'),
-              help: link('/help/install'),
+              welcome: (chunks) => guideLink('/welcome', chunks),
+              help: (chunks) => guideLink('/help/install', chunks),
             })}
           </p>
         </section>

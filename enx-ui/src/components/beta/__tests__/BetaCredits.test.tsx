@@ -12,7 +12,8 @@ jest.mock('@/services/api', () => ({
 const api = apiService as jest.Mocked<typeof apiService>
 
 const AMOUNT = /^300 free credits, added to your account/
-const NO_AMOUNT = /^Free credits, added to your account.*Your invite shows how many/
+const NO_AMOUNT =
+  /^Free credits, added to your account.*Your invite shows how many/
 
 function renderCredits(token?: string, language: UiLanguage = 'en') {
   const Wrapper = IntlWrapper(language)

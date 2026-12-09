@@ -5,7 +5,8 @@ import type { Page } from '@playwright/test'
 // call is stubbed.
 
 const AMOUNT = /^300 free credits, added to your account/
-const NO_AMOUNT = /^Free credits, added to your account.*Your invite shows how many/
+const NO_AMOUNT =
+  /^Free credits, added to your account.*Your invite shows how many/
 const AMOUNT_ZH = /^300 免费积分/
 const NO_AMOUNT_ZH = /^加入后立即发放免费积分到你的账户，具体数量见你的邀请/
 
