@@ -11,10 +11,17 @@ export type SignInKind = 'setup' | 'fallback' | 'per-test' | 'isolated'
  */
 export async function signInMarked(
   kind: SignInKind,
-  params: { page: Page; emailAddress: string }
+  params:
+    | { page: Page; emailAddress: string }
+    | {
+        page: Page
+        signInParams: { strategy: 'ticket'; ticket: string }
+      }
 ): Promise<void> {
   console.log(`[e2e-clerk-signin] kind=${kind}`)
-  await clerk.signIn(params)
+  // clerk.signIn is overloaded: a union argument matches neither overload.
+  if ('emailAddress' in params) await clerk.signIn(params)
+  else await clerk.signIn(params)
 }
 
 /**

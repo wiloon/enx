@@ -1,6 +1,7 @@
 import { scaled } from './timeout-scale'
 import { clerk } from '@clerk/testing/playwright'
 import { hasClerkUser } from './clerk-signin'
+import { awaitValidSession } from './helpers'
 import { test, expect, restoreSharedSession } from './fixtures'
 import { E2E_USER_EMAIL, loginAvailable, LOGIN_SKIP_REASON } from './auth'
 
@@ -31,12 +32,6 @@ test.describe('Shared Clerk session', () => {
 
     const popup = await context.newPage()
     await popup.goto(`chrome-extension://${extensionId}/popup.html`)
-    await expect(async () => {
-      const result = await popup.evaluate(() =>
-        chrome.runtime.sendMessage({ type: 'validateSession' })
-      )
-      expect(result?.success, JSON.stringify(result)).toBe(true)
-      expect(result?.data?.email).toBe(E2E_USER_EMAIL)
-    }).toPass({ timeout: scaled(30_000) })
+    await awaitValidSession(popup, E2E_USER_EMAIL)
   })
 })
