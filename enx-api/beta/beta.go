@@ -7,6 +7,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"enx-api/utils/logger"
 )
 
 // State is the outcome of checking an account against an invite link. The
@@ -114,7 +116,25 @@ type Membership struct {
 type ClaimResult struct {
 	State      State
 	Membership Membership
+	// AccountEmail is the local account email the claim read; set with
+	// Membership.
+	AccountEmail string
 }
+
+// Welcome is what the welcome email needs about a new membership (ADR-115).
+type Welcome struct {
+	To          string
+	ProgramName string
+	Credits     int64
+}
+
+// WelcomeMailer sends the welcome email once, without retrying.
+type WelcomeMailer interface {
+	SendWelcome(ctx context.Context, w Welcome) error
+}
+
+// WelcomeTimeout is the deadline of the one welcome email attempt.
+const WelcomeTimeout = 5 * time.Second
 
 // Preview is what the read-only status of a link shows. ProgramName and
 // Credits are empty for an unknown link.
@@ -136,8 +156,10 @@ type Repository interface {
 
 // Service is the invite-link use cases.
 type Service struct {
-	repo Repository
-	now  func() time.Time
+	repo           Repository
+	now            func() time.Time
+	welcome        WelcomeMailer
+	welcomeTimeout time.Duration
 }
 
 // NewService returns a Service granting each program's own join credits.
@@ -172,7 +194,27 @@ func newPreview(snap Snapshot, state State) Preview {
 	return p
 }
 
-// Claim joins userID to the program of token when the rules allow it.
+// WithWelcome makes a claim that creates a membership send the welcome email
+// through m, one attempt within timeout. A nil m leaves the email off.
+func (s *Service) WithWelcome(m WelcomeMailer, timeout time.Duration) *Service {
+	s.welcome, s.welcomeTimeout = m, timeout
+	return s
+}
+
+// Claim joins userID to the program of token when the rules allow it. Only
+// the call that created the membership sends the welcome email, after the
+// claim committed; a failed send is logged and never fails the claim.
 func (s *Service) Claim(ctx context.Context, token, userID string) (ClaimResult, error) {
-	return s.repo.Claim(ctx, token, userID, s.now())
+	res, err := s.repo.Claim(ctx, token, userID, s.now())
+	if err != nil || res.State != StateClaimable || s.welcome == nil {
+		return res, err
+	}
+	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.welcomeTimeout)
+	defer cancel()
+	if err := s.welcome.SendWelcome(sendCtx, Welcome{
+		To: res.AccountEmail, ProgramName: res.Membership.ProgramName, Credits: res.Membership.CreditsGranted,
+	}); err != nil {
+		logger.Errorf("❌ beta: welcome email not sent: %v", err)
+	}
+	return res, nil
 }

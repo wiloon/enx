@@ -88,6 +88,68 @@ func (s *Sender) SendAdminAlert(ctx context.Context, subject, text string) error
 	return nil
 }
 
+// ErrWelcomeMailNotConfigured: resend.api-key or resend.from is unset.
+var ErrWelcomeMailNotConfigured = errors.New("email: welcome mail is not configured")
+
+// BetaWelcome is the content of the email a tester gets after joining a beta
+// program (ADR-115). TelegramURL "" leaves the group line out.
+type BetaWelcome struct {
+	To          string
+	ProgramName string
+	Credits     int64
+	WelcomeURL  string
+	BetaURL     string
+	TelegramURL string
+}
+
+// SendBetaWelcome sends the welcome email once, with Reply-To
+// resend.reply-to. Missing configuration, a transport error, a timeout of ctx
+// and a non-2xx reply are errors that carry neither the recipient nor the
+// provider's response body.
+func (s *Sender) SendBetaWelcome(ctx context.Context, w BetaWelcome) error {
+	apiKey := s.cfg.APIKey.Reveal()
+	if apiKey == "" || s.cfg.From == "" {
+		return ErrWelcomeMailNotConfigured
+	}
+	subject, htmlBody := betaWelcomeContent(w)
+	resp, err := resty.New().R().
+		SetContext(ctx).
+		SetHeader("Authorization", "Bearer "+apiKey).
+		SetHeader("Content-Type", "application/json").
+		SetBody(resendRequest{
+			From:    s.cfg.From,
+			To:      []string{w.To},
+			Subject: subject,
+			HTML:    htmlBody,
+			ReplyTo: s.cfg.ReplyTo,
+		}).
+		Post(s.endpoint)
+	if err != nil {
+		return fmt.Errorf("resend HTTP request failed: %w", err)
+	}
+	if resp.StatusCode() < 200 || resp.StatusCode() > 299 {
+		return fmt.Errorf("resend returned status %d", resp.StatusCode())
+	}
+	return nil
+}
+
+// betaWelcomeContent is the English subject and HTML body of the welcome email.
+func betaWelcomeContent(w BetaWelcome) (subject, htmlBody string) {
+	program := html.EscapeString(w.ProgramName)
+	var b strings.Builder
+	fmt.Fprintf(&b, "<p>Welcome to the %s beta! We granted you %d credits. These credits never expire.</p>", program, w.Credits)
+	fmt.Fprintf(&b, "<p><strong>Next step:</strong> set up Catglish at <a href=\"%[1]s\">%[1]s</a>. "+
+		"The extension is unlisted in the Chrome Web Store during the beta, so that page walks you through installing it.</p>",
+		html.EscapeString(w.WelcomeURL))
+	if w.TelegramURL != "" {
+		fmt.Fprintf(&b, "<p><strong>Tester group:</strong> join us on Telegram at <a href=\"%[1]s\">%[1]s</a>.</p>", html.EscapeString(w.TelegramURL))
+	}
+	fmt.Fprintf(&b, "<p><strong>Feedback:</strong> use the feedback entries in Catglish, or reply to this email to reach support. "+
+		"Monthly feedback rewards are explained at <a href=\"%[1]s\">%[1]s</a>.</p>", html.EscapeString(w.BetaURL))
+	b.WriteString("<p>When Catglish launches paid plans, beta testers will get a founding-member thank-you.</p>")
+	return "Welcome to the " + w.ProgramName + " beta", b.String()
+}
+
 // send mails a feedback notification. replyTo is the submitting user's
 // address, "" to leave Reply on the system sender. Neither the log nor the
 // error carries it, so Resend's response body, which may echo it, is dropped.

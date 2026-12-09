@@ -164,7 +164,7 @@ func (s *Store) Claim(ctx context.Context, token, userID string, at time.Time) (
 		}
 		res = beta.ClaimResult{State: beta.StateClaimable, Membership: beta.Membership{
 			ID: member.Id, ProgramName: l.snap.ProgramName, CreditsGranted: l.snap.JoinCredits, StartedAt: at,
-		}}
+		}, AccountEmail: l.snap.AccountEmail}
 		return nil
 	})
 	if err != nil && isUniqueViolation(err) {

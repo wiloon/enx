@@ -36,6 +36,7 @@ type Config struct {
 	Ecdict            Ecdict            `mapstructure:"ecdict"`
 	Wiktionary        Wiktionary        `mapstructure:"wiktionary"`
 	Resend            Resend            `mapstructure:"resend"`
+	Beta              Beta              `mapstructure:"beta"`
 	App               App               `mapstructure:"app"`
 	Clerk             Clerk             `mapstructure:"clerk"`
 	OIDC              OIDC              `mapstructure:"oidc"`
@@ -111,6 +112,18 @@ type Resend struct {
 	APIKey  Secret `mapstructure:"api-key"`
 	From    string `mapstructure:"from"`
 	AdminTo string `mapstructure:"admin-to"`
+	// ReplyTo is the Reply-To of the welcome email: the support address.
+	ReplyTo string `mapstructure:"reply-to"`
+}
+
+// Beta is the closed-beta welcome email's settings (ADR-115).
+type Beta struct {
+	// WelcomeEmailEnabled turns the welcome email on. Only the global
+	// deployment sets it: ADR-035 Decision 2 keeps the China edition's user
+	// data away from Resend.
+	WelcomeEmailEnabled bool `mapstructure:"welcome-email-enabled"`
+	// TelegramGroupURL is the tester group link; "" leaves the line out.
+	TelegramGroupURL string `mapstructure:"telegram-group-url"`
 }
 
 type App struct {
@@ -928,6 +941,9 @@ func defaults() map[string]any {
 	set("resend.api-key", "")
 	set("resend.from", "Catglish <no-reply@catglish.com>")
 	set("resend.admin-to", "")
+	set("resend.reply-to", "support@catglish.com")
+	set("beta.welcome-email-enabled", false)
+	set("beta.telegram-group-url", "")
 	set("app.frontend-base-url", "https://enx.wiloon.lab")
 
 	set("sentence-translate.provider", "")
@@ -1063,10 +1079,13 @@ var envBindings = map[string]string{
 
 	"wiktionary.db_path": "WIKTIONARY_DB_PATH",
 
-	"resend.api-key":        "RESEND_API_KEY",
-	"resend.from":           "RESEND_FROM",
-	"resend.admin-to":       "RESEND_ADMIN_TO",
-	"app.frontend-base-url": "APP_FRONTEND_BASE_URL",
+	"resend.api-key":             "RESEND_API_KEY",
+	"resend.from":                "RESEND_FROM",
+	"resend.admin-to":            "RESEND_ADMIN_TO",
+	"resend.reply-to":            "RESEND_REPLY_TO",
+	"beta.welcome-email-enabled": "BETA_WELCOME_EMAIL_ENABLED",
+	"beta.telegram-group-url":    "BETA_TELEGRAM_GROUP_URL",
+	"app.frontend-base-url":      "APP_FRONTEND_BASE_URL",
 
 	// authorized-parties is space-separated, see splitOnWhitespace.
 	"clerk.issuer":             "CLERK_ISSUER",
