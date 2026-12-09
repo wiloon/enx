@@ -26,7 +26,7 @@ const __dirname = path.dirname(__filename)
 
 /** Set via `use` in a Playwright config (see playwright.homelab.config.ts). */
 export type ExtensionOptions = {
-  /** Built extension to load, relative to enx-chrome/ (ADR-037: dist-e2e). */
+  /** Built extension to load, relative to enx-chrome/ (ADR-119: dist-e2e). */
   extensionDir: string
   /** enx-ui origin `signedIn` signs in on; the build must sync from it. */
   uiOrigin: string
@@ -42,7 +42,7 @@ export type ExtensionOptions = {
   uiLanguage: string | undefined
   /**
    * Run-scoped snapshot `signedIn` restores instead of signing in per test
-   * (ADR-109). Set only by the local config's `chromium-signed-in` project.
+   * (ADR-120). Set only by the local config's `chromium-signed-in` project.
    */
   sharedSessionFile: string | undefined
 }
@@ -52,7 +52,7 @@ type ExtensionFixtures = ExtensionOptions & {
   extensionId: string
   /**
    * Depend on this to run the test with a real Clerk session that the
-   * extension has synced and enx-api has accepted (ADR-037 Decision 3).
+   * extension has synced and enx-api has accepted (ADR-120).
    */
   signedIn: void
 }
@@ -106,7 +106,7 @@ export async function restoreSharedSession(
   return text
 }
 
-/** Fallback sign-ins this worker process has made (ADR-109: at most one). */
+/** Fallback sign-ins this worker process has made (ADR-120: at most one). */
 let fallbackSignIns = 0
 
 /**
@@ -195,7 +195,7 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
     const pathToExtension = path.join(__dirname, '..', extensionDir)
     if (!existsSync(path.join(pathToExtension, 'manifest.json'))) {
       throw new Error(
-        `${extensionDir}/ is not built -- run \`pnpm build:e2e\` first (ADR-037)`
+        `${extensionDir}/ is not built -- run \`pnpm build:e2e\` first (ADR-119)`
       )
     }
 
@@ -274,7 +274,7 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
     ) => {
       const site = await context.newPage()
       if (sharedSessionFile) {
-        // ADR-109: reuse the run's saved session; sign in again only when it
+        // ADR-120: reuse the run's saved session; sign in again only when it
         // is unusable, and at most once per worker process.
         await ensureSharedSession(context, site, uiOrigin, sharedSessionFile)
       } else {

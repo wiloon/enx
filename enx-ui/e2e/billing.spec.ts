@@ -156,7 +156,7 @@ async function stubStripeRedirects(page: Page) {
 }
 
 // Every /billing* route sits behind Clerk, so each test signs in first as the
-// dev-instance test user (ADR-037); the billing API itself stays stubbed.
+// dev-instance test user (ADR-120); the billing API itself stays stubbed.
 test.describe('billing (signed in)', { tag: '@signed-in' }, () => {
   skipWithoutLogin(test)
   test.beforeEach(async ({ signedIn }) => signedIn)

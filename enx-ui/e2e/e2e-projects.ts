@@ -22,7 +22,7 @@ export function e2eProjects({
   loginAvailable: boolean
 }): Project<PlaywrightTestOptions>[] {
   return [
-    // ADR-109: signs in once per run and saves the session. Left out without
+    // ADR-120: signs in once per run and saves the session. Left out without
     // Clerk credentials; signed-in tests then skip with a stated reason.
     // No retries: a second attempt would be a second shared sign-in.
     ...(loginAvailable

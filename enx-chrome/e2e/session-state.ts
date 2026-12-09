@@ -1,4 +1,4 @@
-// ADR-109: the run-scoped Clerk session snapshot the local extension suite
+// ADR-120: the run-scoped Clerk session snapshot the local extension suite
 // reuses. Config-time helpers only (no Playwright test API), so
 // playwright.config.ts can import it. enx-ui keeps its own copy of the same
 // idea in enx-ui/e2e/auth-state.ts; the two sub-projects share no import.
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 const here = path.dirname(fileURLToPath(import.meta.url))
 
 /**
- * ADR-109: the local extension suite reuses one saved session by default.
+ * ADR-120: the local extension suite reuses one saved session by default.
  * `E2E_SHARED_SESSION=0` returns to a sign-in per test.
  */
 export function sharedSessionRequested(): boolean {
@@ -149,7 +149,7 @@ export function writeStateAtomically(
 export type SignInStep = 'ready' | 'reload' | 'fallback' | 'fail'
 
 /**
- * ADR-109 recovery order for a test's session: use it when usable; else try a
+ * ADR-120 recovery order for a test's session: use it when usable; else try a
  * newer snapshot from disk (once); else sign in again, at most once per
  * worker; else fail.
  */

@@ -236,14 +236,14 @@ async function stubContentScriptSpeech(
 // anchoring, close paths), §4.2 (style isolation) and §4.4 (resource
 // cleanup). Backend calls are stubbed (see mockBackendFetch in helpers.ts)
 // so these tests don't depend on enx-api's data -- see TASK-SPEC §4.4
-// discussion for why. They still need a real Clerk session (ADR-037): the
+// discussion for why. They still need a real Clerk session (ADR-120): the
 // background mints a token before every request, ahead of the stubbed fetch.
 // mockBackendFetch answers the review list with FIXTURE_REVIEW_WORDS and
 // reflects the clicked word back into the WordData a lookup returns (see
 // helpers.ts), so English always matches whatever word was clicked.
 
 test.describe('Word popup - Shadow DOM React implementation', () => {
-  // ADR-037: a real Clerk session; skipped (not faked) without credentials.
+  // ADR-121: a real Clerk session; skipped (not faked) without credentials.
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   test.beforeEach(

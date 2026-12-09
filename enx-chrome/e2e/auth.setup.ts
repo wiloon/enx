@@ -1,4 +1,4 @@
-// ADR-109: signs in once per run and saves the session the local extension
+// ADR-120: signs in once per run and saves the session the local extension
 // suite's `chromium-signed-in` project restores. Only in the run when Clerk
 // credentials exist; runs independently of the enx-ui suite's setup.
 

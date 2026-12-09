@@ -35,7 +35,7 @@ async function wordPoint(page: Page, word: string) {
 }
 
 test.describe('Paragraphs directly under body', () => {
-  // ADR-037: a real Clerk session; skipped (not faked) without credentials.
+  // ADR-121: a real Clerk session; skipped (not faked) without credentials.
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   test('a single click opens no popover; a double-click opens it and looks the word up once', async ({

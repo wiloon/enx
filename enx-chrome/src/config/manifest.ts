@@ -54,7 +54,7 @@ export function buildManifest(
     ...uiPatterns,
     `${cookieHost.origin}/*`,
     ...(clerkHost ? [`https://${clerkHost}/*`] : []),
-    // The E2E helpers read the fixture tab's URL (ADR-037); RSSX needs no
+    // The E2E helpers read the fixture tab's URL (ADR-119); RSSX needs no
     // host permission to receive the content script.
     ...sitePatterns,
   ])

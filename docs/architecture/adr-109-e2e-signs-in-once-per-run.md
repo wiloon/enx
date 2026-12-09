@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-120
 date: 2026-12-04
 related: adr-037（本 ADR 修订其 Decision 3「按用例登录、不用 storageState」）、#1482、#1489
 ---

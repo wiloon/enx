@@ -7,7 +7,7 @@
 // already in `words` is served locally and never reaches ECDICT.
 //
 // Written straight to SQLite rather than through a test-only endpoint:
-// ADR-037 keeps enx-api free of test bypasses, and the DB is per-run anyway.
+// ADR-120 keeps enx-api free of test bypasses, and the DB is per-run anyway.
 
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

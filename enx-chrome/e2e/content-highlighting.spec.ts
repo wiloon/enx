@@ -12,7 +12,7 @@ import {
 } from './helpers'
 
 test.describe('Content Script - Word Highlighting', () => {
-  // ADR-037: a real Clerk session; skipped (not faked) without credentials.
+  // ADR-121: a real Clerk session; skipped (not faked) without credentials.
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   // Sign in before every test; the tests themselves drive the page.

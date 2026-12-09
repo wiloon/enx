@@ -13,7 +13,7 @@ import {
 } from './helpers'
 
 test.describe('Content Script - Translation Popup', () => {
-  // ADR-037: a real Clerk session; skipped (not faked) without credentials.
+  // ADR-121: a real Clerk session; skipped (not faked) without credentials.
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   test.beforeEach(async ({ page, extensionId, signedIn: _signedIn }) => {

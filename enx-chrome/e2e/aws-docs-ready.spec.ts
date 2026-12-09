@@ -18,7 +18,7 @@ const FIXTURE = path.join(
 const PAGE = 'https://docs.aws.amazon.com/lambda/latest/dg/welcome.html'
 
 test.describe('AWS docs article column rendered after load', () => {
-  // ADR-037: a real Clerk session; skipped (not faked) without credentials.
+  // ADR-121: a real Clerk session; skipped (not faked) without credentials.
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   test('learning mode turned on before the column exists makes the column the article', async ({

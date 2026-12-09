@@ -22,7 +22,7 @@ import {
 } from './e2e/session-state'
 import { scaled } from './e2e/timeout-scale'
 
-// ADR-109: before workers fork, so every process agrees on the snapshot path.
+// ADR-120: before workers fork, so every process agrees on the snapshot path.
 initAuthRunId()
 
 // Specs that reuse the run's saved Clerk session run in `chromium-signed-in`,
@@ -37,7 +37,7 @@ initAuthRunId()
 // skipping.
 //
 // On by default: the session-reuse probe proved that restoring the snapshot
-// syncs into the extension (ADR-109). E2E_SHARED_SESSION=0 returns to a
+// syncs into the extension (ADR-120). E2E_SHARED_SESSION=0 returns to a
 // sign-in per test. The HomeLab config does not use this and keeps per-test
 // sign-in.
 const sharedSession = loginAvailable && sharedSessionRequested()
@@ -50,7 +50,7 @@ const isolatedMatch = sharedSession
   ? ISOLATED_SESSION_SPECS.map(name => `**/${name}`)
   : []
 
-// ADR-037: a throwaway enx-api database per run, never the developer's own.
+// ADR-119: a throwaway enx-api database per run, never the developer's own.
 // Set on process.env so workers (which re-load this file) see the same path.
 process.env.E2E_DB_PATH ??= join(
   mkdtempSync(join(tmpdir(), 'enx-e2e-')),
@@ -75,7 +75,7 @@ const serverCommand = (name: string, command: string) => {
 }
 
 /**
- * Playwright configuration for ENX Chrome Extension E2E tests (ADR-037).
+ * Playwright configuration for ENX Chrome Extension E2E tests (ADR-119).
  *
  *   pnpm build:e2e && pnpm test:e2e
  *

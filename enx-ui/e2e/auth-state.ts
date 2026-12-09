@@ -1,4 +1,4 @@
-// ADR-109: the run-scoped Clerk session snapshot shared by the signed-in
+// ADR-120: the run-scoped Clerk session snapshot shared by the signed-in
 // project. Config-time helpers only: no Playwright test API in here, so
 // playwright.config.ts can import it.
 
@@ -21,7 +21,7 @@ export { loginAvailable, loginAvailableFrom } from './login-credentials'
 
 /** Why signed-in describes skip without Clerk credentials. */
 export const LOGIN_SKIP_REASON =
-  'needs CLERK_SECRET_KEY (Clerk dev instance) and E2E_CLERK_USER_EMAIL -- see ADR-037'
+  'needs CLERK_SECRET_KEY (Clerk dev instance) and E2E_CLERK_USER_EMAIL -- see ADR-121'
 
 const RUN_ID_VAR = 'E2E_AUTH_RUN_ID'
 
@@ -100,7 +100,7 @@ export function parseState(text: string | null): StorageStateSnapshot | null {
 export type SignInStep = 'ready' | 'reload' | 'fallback' | 'fail'
 
 /**
- * ADR-109 recovery order for a test's session: use it when usable; else load
+ * ADR-120 recovery order for a test's session: use it when usable; else load
  * a newer snapshot from disk (once); else sign in again, at most once per
  * worker; else fail.
  */

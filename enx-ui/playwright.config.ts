@@ -5,7 +5,7 @@ import { CN_ORIGIN, ZH_ORIGIN, e2eProjects } from './e2e/e2e-projects'
 import { scaled } from './e2e/timeout-scale'
 
 // Before Playwright forks workers, so auth-setup and every signed-in worker
-// share one snapshot path (ADR-109).
+// share one snapshot path (ADR-120).
 initAuthRunId()
 
 // Test-owned API stub for /pricing's server fetch (issue #1082). Fixed port
