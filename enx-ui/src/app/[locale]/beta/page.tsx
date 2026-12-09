@@ -32,7 +32,14 @@ export async function generateMetadata({
 
 export default async function BetaPage({
   params,
+  searchParams,
 }: PageProps<'/[locale]/beta'>) {
   await pageUiLanguage(params)
-  return <BetaView />
+  // Only a single non-empty ?invite= counts; an array or empty value is absent.
+  const { invite } = (await searchParams) ?? {}
+  return (
+    <BetaView
+      inviteToken={typeof invite === 'string' && invite ? invite : undefined}
+    />
+  )
 }
