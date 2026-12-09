@@ -1,22 +1,29 @@
 import { useLocale, useTranslations } from 'next-intl'
 import SiteHeader from '@/components/site/SiteHeader'
 import SiteFooter from '@/components/site/SiteFooter'
+import BetaCredits from '@/components/beta/BetaCredits'
 import { LEGAL } from '@/lib/legal'
+import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
+import { hrefInUiLanguage, type UiLanguage } from '@/lib/uiLanguage'
 
 // The /beta page (#1323): what the closed beta is, what testers get and how
 // feedback is rewarded. Plain prose in both languages from the same message
 // keys; not a LegalPage, so no effective date or translation notice.
-export default function BetaView() {
+export default function BetaView({ inviteToken }: { inviteToken?: string }) {
   const t = useTranslations('Beta')
-  const locale = useLocale()
+  const locale = useLocale() as UiLanguage
+  const defaultLanguage = currentUiDefaultLanguage()
   type BetaKey = Parameters<typeof t>[0]
+  const link = (path: string) => (chunks: React.ReactNode) => (
+    <a
+      href={hrefInUiLanguage(path, locale, defaultLanguage)}
+      className="underline hover:text-foreground"
+    >
+      {chunks}
+    </a>
+  )
   const sections = [
     { id: 'what', heading: 'whatHeading', paragraphs: ['whatBody'] },
-    {
-      id: 'get',
-      heading: 'getHeading',
-      paragraphs: ['getCredits', 'getBadge', 'getSame'],
-    },
   ] as const
   const closing = [
     { id: 'reward', heading: 'rewardHeading', paragraphs: ['rewardBody'] },
@@ -51,6 +58,28 @@ export default function BetaView() {
       >
         <h1 className="text-4xl font-bold tracking-tight">{t('title')}</h1>
         {sections.map(renderSection)}
+        <section aria-labelledby="beta-get" className="space-y-3">
+          <h2 id="beta-get" className="text-2xl font-semibold">
+            {t('getHeading')}
+          </h2>
+          <BetaCredits token={inviteToken} />
+          {(['getBadge', 'getSame', 'getFounding'] as const).map((key) => (
+            <p key={key} className="leading-relaxed">
+              {t(key)}
+            </p>
+          ))}
+        </section>
+        <section aria-labelledby="beta-install" className="space-y-3">
+          <h2 id="beta-install" className="text-2xl font-semibold">
+            {t('installHeading')}
+          </h2>
+          <p className="leading-relaxed">
+            {t.rich('installBody', {
+              welcome: link('/welcome'),
+              help: link('/help/install'),
+            })}
+          </p>
+        </section>
         <section aria-labelledby="beta-feedback" className="space-y-3">
           <h2 id="beta-feedback" className="text-2xl font-semibold">
             {t('feedbackHeading')}
@@ -72,6 +101,7 @@ export default function BetaView() {
               })}
             </li>
           </ol>
+          <p className="leading-relaxed">{t('feedbackTelegram')}</p>
         </section>
         {closing.map(renderSection)}
       </main>

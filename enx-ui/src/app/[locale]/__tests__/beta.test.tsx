@@ -25,13 +25,17 @@ const COPY = {
     headings: [
       'What the beta is',
       'What you get when you join',
+      'How to install the extension',
       'How to send feedback',
       'How feedback is rewarded',
       'Who can join',
     ],
     title: 'Catglish Beta',
-    credits: /Each beta round sets its own amount of credits/,
-    noExpiry: /They never expire/,
+    credits: /Free credits, added to your account as soon as you join/,
+    founding: /beta testers will get a founding-member thank-you/,
+    telegram: /you'll get an email with a link to the tester group on Telegram/,
+    install: "can't be found by searching the Chrome Web Store",
+    installLinks: ['setup guide', 'install help page'],
     badge: /A Beta Tester badge shows on your account/,
     same: /Everyone who joins gets the same, whether or not they already subscribe/,
     reward: [
@@ -51,13 +55,17 @@ const COPY = {
     headings: [
       '内测是什么',
       '加入后你能获得什么',
+      '如何安装扩展',
       '如何提交反馈',
       '反馈如何获得奖励',
       '谁可以加入',
     ],
     title: 'Catglish 内测',
-    credits: /每一轮内测各自设定积分数量/,
-    noExpiry: /永不过期/,
+    credits: /加入后立即发放免费积分到你的账户/,
+    founding: /内测用户将获得创始成员致谢/,
+    telegram: /内含测试者 Telegram 群的链接/,
+    install: '在 Chrome 应用商店搜索不到 Catglish',
+    installLinks: ['安装指南', '安装帮助页'],
     badge: /你的账户会显示 Beta Tester 徽章/,
     same: /所有加入的人获得的内容都一样，无论是否已经订阅/,
     reward: [
@@ -99,7 +107,9 @@ describe.each(['en', 'zh'] as const)('the beta page (%s)', (locale) => {
 
     expect(main).toHaveTextContent(copy.credits)
     expect(main).not.toHaveTextContent(/Pro/)
-    expect(main).toHaveTextContent(copy.noExpiry)
+    expect(main).not.toHaveTextContent(/Each beta round|每一轮内测各自/)
+    expect(main).not.toHaveTextContent(/They never expire|这些积分永不过期/)
+    expect(main).toHaveTextContent(copy.founding)
     expect(main).toHaveTextContent(copy.badge)
     expect(main).toHaveTextContent(copy.same)
     for (const rule of copy.reward) expect(main).toHaveTextContent(rule)
@@ -117,6 +127,30 @@ describe.each(['en', 'zh'] as const)('the beta page (%s)', (locale) => {
     expect(
       within(items[2]).getByRole('link', { name: LEGAL.contactEmail })
     ).toHaveAttribute('href', `mailto:${LEGAL.contactEmail}`)
+  })
+
+  // /welcome and /help/install have no language prefix (they follow the
+  // visitor's language choice, ADR-096 Decision 4), so hrefInUiLanguage
+  // leaves both paths as they are in either language.
+  it('explains where to install the unlisted extension, linking the guides', async () => {
+    await renderBeta(locale)
+    const main = screen.getByRole('main')
+    const prefix = ''
+
+    expect(main).toHaveTextContent(copy.install)
+    const [welcome, help] = copy.installLinks.map((name) =>
+      within(main).getByRole('link', { name })
+    )
+    expect(welcome).toHaveAttribute('href', `${prefix}/welcome`)
+    expect(help).toHaveAttribute('href', `${prefix}/help/install`)
+  })
+
+  it('tells the tester about the Telegram group by email, without a group link', async () => {
+    await renderBeta(locale)
+    const main = screen.getByRole('main')
+
+    expect(main).toHaveTextContent(copy.telegram)
+    expect(main.querySelector('a[href*="t.me"]')).toBeNull()
   })
 
   it('carries no number but the monthly feedback cap', async () => {
