@@ -1,10 +1,7 @@
 package server
 
 import (
-	"encoding/json"
-	"io"
 	"net/http"
-	"net/url"
 	"sort"
 	"strings"
 	"testing"
@@ -19,34 +16,11 @@ import (
 // token is set, and returns the status, Cache-Control and decoded body.
 func previewGET(t *testing.T, base, linkToken, token string) (int, string, map[string]any) {
 	t.Helper()
-	header := http.Header{}
-	if token != "" {
-		header.Set("Authorization", "Bearer "+token)
-	}
-	url := base + "/api/beta/invite-previews/" + linkToken
-	resp, err := http.DefaultClient.Do(&http.Request{Method: http.MethodGet, Header: header, URL: mustParseURL(t, url)})
+	code, header, body, err := requestJSONHeader(http.MethodGet, base+"/api/beta/invite-previews/"+linkToken, token, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var body map[string]any
-	if err := json.Unmarshal(raw, &body); err != nil {
-		t.Fatalf("body %q: %v", raw, err)
-	}
-	return resp.StatusCode, resp.Header.Get("Cache-Control"), body
-}
-
-func mustParseURL(t *testing.T, raw string) *url.URL {
-	t.Helper()
-	u, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return u
+	return code, header.Get("Cache-Control"), body
 }
 
 func sortedKeys(m map[string]any) string {
@@ -147,8 +121,12 @@ func TestE2E_BetaInvitePreviewWritesNothing(t *testing.T) {
 		if err := db.Where("token = ?", token).First(&l).Error; err != nil {
 			t.Fatal(err)
 		}
-		db.Model(&sqlitex.BetaMembership{}).Count(&memberships)
-		db.Model(&sqlitex.BetaClaimRecord{}).Count(&records)
+		if err := db.Model(&sqlitex.BetaMembership{}).Count(&memberships).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Model(&sqlitex.BetaClaimRecord{}).Count(&records).Error; err != nil {
+			t.Fatal(err)
+		}
 		return l.ClaimCount, memberships, records
 	}
 	c0, m0, r0 := counts()
