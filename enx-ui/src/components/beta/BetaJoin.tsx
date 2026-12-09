@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -126,7 +127,7 @@ export default function BetaJoin({ token }: { token: string }) {
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <Button asChild variant="brand">
-            <a href="/welcome">{t('setUp')}</a>
+            <Link href="/welcome">{t('setUp')}</Link>
           </Button>
           <AccountLink label={t('account')} />
         </div>

@@ -256,10 +256,9 @@ describe('claimable invite', () => {
     expect(
       screen.getByRole('link', { name: 'Go to your account' })
     ).toHaveAttribute('href', '/account')
-    expect(screen.getByRole('link', { name: 'Set up Catglish' })).toHaveAttribute(
-      'href',
-      '/welcome'
-    )
+    expect(
+      screen.getByRole('link', { name: 'Set up Catglish' })
+    ).toHaveAttribute('href', '/welcome')
     expect(screen.queryByRole('button', { name: /join/i })).toBeNull()
     expect(
       await screen.findByText('Spring beta', { selector: '[data-testid=me]' })
