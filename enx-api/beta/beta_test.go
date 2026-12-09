@@ -14,13 +14,29 @@ func open() beta.Snapshot {
 	return beta.Snapshot{Found: true, JoinCredits: 500, MaxClaims: 2, AccountEmail: "a@example.com", IdentityKey: "k"}
 }
 
+type stateCase struct {
+	name   string
+	mutate func(*beta.Snapshot)
+	want   beta.State
+}
+
+// runStateCases applies each case's mutation to open() and checks eval.
+func runStateCases(t *testing.T, fn string, eval func(beta.Snapshot, time.Time) beta.State, cases []stateCase) {
+	t.Helper()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := open()
+			tc.mutate(&s)
+			if got := eval(s, now); got != tc.want {
+				t.Errorf("%s = %q, want %q", fn, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestEvaluateStatesInPrecedenceOrder(t *testing.T) {
 	past := now.Add(-time.Second)
-	tests := []struct {
-		name   string
-		mutate func(*beta.Snapshot)
-		want   beta.State
-	}{
+	runStateCases(t, "Evaluate", beta.Evaluate, []stateCase{
 		{"claimable", func(*beta.Snapshot) {}, beta.StateClaimable},
 		{"not found beats all", func(s *beta.Snapshot) { *s = beta.Snapshot{ProgramEnded: true} }, beta.StateNotFound},
 		{"program ended beats unavailable", func(s *beta.Snapshot) { s.ProgramEnded = true; s.IdentityKey = "" }, beta.StateProgramEnded},
@@ -35,25 +51,12 @@ func TestEvaluateStatesInPrecedenceOrder(t *testing.T) {
 		{"wrong email beats full", func(s *beta.Snapshot) { s.AllowedEmail = "b@example.com"; s.ClaimCount = 2 }, beta.StateWrongEmail},
 		{"email restriction ignores case and spaces", func(s *beta.Snapshot) { s.AllowedEmail = " A@Example.COM " }, beta.StateClaimable},
 		{"full", func(s *beta.Snapshot) { s.ClaimCount = 2 }, beta.StateFull},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			s := open()
-			tc.mutate(&s)
-			if got := beta.Evaluate(s, now); got != tc.want {
-				t.Errorf("Evaluate = %q, want %q", got, tc.want)
-			}
-		})
-	}
+	})
 }
 
 func TestEvaluateLinkStatesInPrecedenceOrder(t *testing.T) {
 	past := now.Add(-time.Second)
-	tests := []struct {
-		name   string
-		mutate func(*beta.Snapshot)
-		want   beta.State
-	}{
+	runStateCases(t, "EvaluateLink", beta.EvaluateLink, []stateCase{
 		{"claimable", func(*beta.Snapshot) {}, beta.StateClaimable},
 		{"not found beats program ended", func(s *beta.Snapshot) { *s = beta.Snapshot{ProgramEnded: true} }, beta.StateNotFound},
 		{"program ended beats unavailable", func(s *beta.Snapshot) { s.ProgramEnded = true; s.JoinCredits = 0 }, beta.StateProgramEnded},
@@ -64,16 +67,7 @@ func TestEvaluateLinkStatesInPrecedenceOrder(t *testing.T) {
 		{"expired beats full", func(s *beta.Snapshot) { s.ExpiresAt = &past; s.ClaimCount = 2 }, beta.StateExpired},
 		{"full", func(s *beta.Snapshot) { s.ClaimCount = 2 }, beta.StateFull},
 		{"email restriction is not a link-level state", func(s *beta.Snapshot) { s.AllowedEmail = "b@example.com" }, beta.StateClaimable},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			s := open()
-			tc.mutate(&s)
-			if got := beta.EvaluateLink(s, now); got != tc.want {
-				t.Errorf("EvaluateLink = %q, want %q", got, tc.want)
-			}
-		})
-	}
+	})
 }
 
 // With a clean account part (no restriction, not a member, not claimed),
