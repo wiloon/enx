@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import BetaCredits from '../BetaCredits'
 import { IntlWrapper } from '@/test-utils/intl'
@@ -20,17 +20,25 @@ function renderCredits(token?: string, language: UiLanguage = 'en') {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <Wrapper>
         <BetaCredits token={token} />
       </Wrapper>
     </QueryClientProvider>
   )
+  return client
 }
 
-// Lets the stubbed request resolve and the query settle.
-const settle = () => act(async () => {})
+// Waits until the preview request ran and the query left 'pending'.
+async function settled(client: QueryClient) {
+  expect(api.getBetaInvitePreview).toHaveBeenCalledWith('abc')
+  await waitFor(() =>
+    expect(
+      client.getQueryState(['beta-credits-preview', 'abc'])?.status
+    ).not.toBe('pending')
+  )
+}
 
 beforeEach(() => jest.resetAllMocks())
 
@@ -78,9 +86,9 @@ it.each([
   ['full', { state: 'full', credits: 300 }],
 ])('shows no amount when the invite is %s', async (_name, data) => {
   api.getBetaInvitePreview.mockResolvedValue({ success: true, data })
-  renderCredits('abc')
+  const client = renderCredits('abc')
 
-  await settle()
+  await settled(client)
   expect(screen.queryByText(AMOUNT)).not.toBeInTheDocument()
   expect(screen.getByText(NO_AMOUNT)).toBeInTheDocument()
 })
@@ -90,9 +98,9 @@ it('shows no amount when the request fails', async () => {
     success: false,
     error: 'network',
   })
-  renderCredits('abc')
+  const client = renderCredits('abc')
 
-  await settle()
+  await settled(client)
   expect(screen.getByText(NO_AMOUNT)).toBeInTheDocument()
   expect(screen.queryByText(AMOUNT)).not.toBeInTheDocument()
 })

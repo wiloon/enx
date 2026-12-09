@@ -56,7 +56,14 @@ for (const { path, amount, none } of PAGES) {
     ] as const) {
       test(`shows no amount for ${name}`, async ({ page }) => {
         await stubPreview(page, body)
+        const answered =
+          body === 'abort'
+            ? page.waitForEvent('requestfailed', (r) =>
+                r.url().includes('/api/beta/invite-previews/')
+              )
+            : page.waitForResponse('**/api/beta/invite-previews/**')
         await page.goto(`${path}?invite=abc`)
+        await answered
         await expect(page.getByText(none)).toBeVisible()
         await expect(page.getByText(amount)).toHaveCount(0)
       })
