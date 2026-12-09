@@ -276,7 +276,7 @@ The unit test setup includes:
 ### E2E Tests
 
 Playwright drives a dedicated build (`dist-e2e/`) against a **local** stack,
-never homelab (ADR-037): enx-api on :8091 with a throwaway database, static
+never homelab (ADR-119): enx-api on :8091 with a throwaway database, static
 test pages on :8765, and, for signed-in specs, enx-ui on :3000.
 
 ```bash

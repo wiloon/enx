@@ -205,7 +205,7 @@ A、B 的区别只是「进来时扩展装没装」，页面能直接探测到�
 - enx-ui：
   - 公开路由 `/welcome`（未登录必须能看到登录步骤）；`src/lib/enxExtension.ts` 加 `extensionStatus()`；`src/lib/onboarding.ts` 放 `onboardingSteps` 纯函数，`OnboardingChecklist` 改用它并链到 `/welcome`；推荐站点常量；固定图标示意图放 `public/`。
   - 单测：`onboardingSteps` 各状态组合；`/welcome` 不发 `enx:enable-reader`；`data-enx-learning` 出现后第 3 步「启用」勾上；已登录 + 已固定 + 已查词时直接显示完成态；固定步骤可跳过；`extensionStatus` 超时返回未安装；老用户经 `src=install` 进入跳 `/app`；商店链接为空时安装按钮不可点。
-- e2e（adr-037 / enx-ui e2e）：已登录用户打开 `/welcome` 看到登录步骤已勾；未登录且扩展已安装时打开 `/welcome` 看到全部步骤和示例文章（[ADR-095](adr-095-anonymous-lookup.md) Decision 9）；已登录打开 `/welcome` 看到示例文章；未登录打开 `/reader/sample` 直接看到文章正文，不跳登录页。
+- e2e（adr-120 / enx-ui e2e）：已登录用户打开 `/welcome` 看到登录步骤已勾；未登录且扩展已安装时打开 `/welcome` 看到全部步骤和示例文章（[ADR-095](adr-095-anonymous-lookup.md) Decision 9）；已登录打开 `/welcome` 看到示例文章；未登录打开 `/reader/sample` 直接看到文章正文，不跳登录页。
 
 [ADR-095](adr-095-anonymous-lookup.md) Decision 9 修订本 ADR 的引导步骤顺序和已确认未登录且扩展已安装时的示例文章显示规则。
 - **人工验证项**：真实 Chrome 中全新安装扩展 → 自动打开 `/welcome` → 固定图标后第 1 步自动勾上（或 Chrome 已自动固定、进来即勾上）→ 登录回跳回 `/welcome` → 点图标「Read with Catglish」，角标 `…` → `✓`、第 3 步「启用」勾上 → 点词出释义 → 完成页出现推荐站点；推荐站点逐个可用。

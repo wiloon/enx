@@ -1,4 +1,4 @@
-// ADR-037 / ADR-109: signed-in e2e uses a real Clerk *development* instance
+// ADR-120: signed-in e2e uses a real Clerk *development* instance
 // session, created with @clerk/testing. There is no test-only auth bypass in
 // enx-ui. The `auth-setup` project signs in once per run and saves the session;
 // the `chromium-signed-in` project loads it through `storageState`. A worker
@@ -20,7 +20,7 @@ import {
 
 export { E2E_USER_EMAIL, LOGIN_SKIP_REASON, skipWithoutLogin }
 
-/** Fallback sign-ins this worker process has started (ADR-109: at most one). */
+/** Fallback sign-ins this worker process has started (ADR-120: at most one). */
 let fallbackSignIns = 0
 
 /**

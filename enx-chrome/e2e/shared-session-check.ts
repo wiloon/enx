@@ -11,7 +11,7 @@ import {
 } from './session-state'
 
 /**
- * ADR-109: whether this run signed in once and saved a snapshot. Only then do
+ * ADR-120: whether this run signed in once and saved a snapshot. Only then do
  * the isolated specs have a shared user to check.
  */
 export function sharedSessionEnabled(): boolean {

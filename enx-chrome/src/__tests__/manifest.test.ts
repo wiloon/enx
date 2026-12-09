@@ -223,7 +223,7 @@ describe('manifest stamping (ADR-019)', () => {
     }
   )
 
-  // ADR-037: the E2E build injects into the fixture origin through
+  // ADR-119: the E2E build injects into the fixture origin through
   // VITE_CONTENT_SCRIPT_ORIGINS. Its helpers read tab URLs there, so it keeps
   // a host permission, but it is never an enx-ui origin.
   it('injects into and grants a generic content-script origin without an external channel', () => {

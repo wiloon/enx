@@ -6,7 +6,7 @@ import { expect, test } from './fixtures'
 import { clickWord, enableLearningMode, openPopup } from './helpers'
 
 /**
- * The HomeLab lane (ADR-037 Decision 6): run by hand before the internal beta
+ * The HomeLab lane (ADR-122): run by hand before the internal beta
  * and before a release, against HomeLab's automated-test copy (enx-test) with
  * the dist-homelab-test build. It checks only what the local stack cannot see: deployed config and
  * secrets, ingress and TLS, the real extension ID and its CORS, the

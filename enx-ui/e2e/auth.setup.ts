@@ -1,4 +1,4 @@
-// ADR-109: signs in once per run and saves the session for the
+// ADR-120: signs in once per run and saves the session for the
 // `chromium-signed-in` project. Only in the run when Clerk credentials exist.
 
 import { authStatePath, writeStateAtomically } from './auth-state'

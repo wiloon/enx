@@ -4,7 +4,7 @@ import { openPopup } from './helpers'
 import { scaled } from './timeout-scale'
 
 // These cases only read the signed-in session, so they reuse the run's shared
-// Clerk snapshot (ADR-109). The cases that sign out stay in popup-login.spec.ts.
+// Clerk snapshot (ADR-120). The cases that sign out stay in popup-login.spec.ts.
 test.describe('Popup - signed in', () => {
   // Skipped at describe level so the signedIn fixture never runs without
   // credentials (a skip inside the test body would run after fixtures).

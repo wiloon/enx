@@ -3,7 +3,7 @@ import type { ExtensionOptions } from './e2e/fixtures'
 import { TARGETS } from './src/config/targets'
 
 /**
- * Playwright config for the HomeLab lane (ADR-037 Decision 6), run by hand.
+ * Playwright config for the HomeLab lane (ADR-122), run by hand.
  *
  * Unlike playwright.config.ts this starts NO local servers -- it drives the
  * built extension (dist-homelab-test/) against https://enx-test.wiloon.lab and
@@ -25,7 +25,7 @@ export default defineConfig<ExtensionOptions>({
   timeout: 60_000,
 
   use: {
-    // e2e/fixtures.ts defaults to dist-e2e and the local stack (ADR-037)
+    // e2e/fixtures.ts defaults to dist-e2e and the local stack (ADR-119)
     extensionDir: 'dist-homelab-test',
     uiOrigin: TARGETS['homelab-test'].frontendBaseUrl,
     // seedVocabulary writes SQLite directly; HomeLab's database is not reachable

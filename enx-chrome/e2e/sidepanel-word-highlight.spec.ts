@@ -56,7 +56,7 @@ async function selectWordInPanel(panel: Page, word: string) {
 }
 
 test.describe('Side Panel word underlines (ADR-053)', () => {
-  // ADR-037: a real Clerk session; skipped (not faked) without credentials.
+  // ADR-121: a real Clerk session; skipped (not faked) without credentials.
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   let panel: Page

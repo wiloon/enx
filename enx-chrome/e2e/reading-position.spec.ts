@@ -133,7 +133,7 @@ async function readDeepAndHide(context: BrowserContext, page: Page) {
 }
 
 test.describe('Reading position on a one-page book', () => {
-  // ADR-037: a real Clerk session; skipped (not faked) without credentials.
+  // ADR-121: a real Clerk session; skipped (not faked) without credentials.
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   test.beforeEach(async ({ context, signedIn: _signedIn }) => {

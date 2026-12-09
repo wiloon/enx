@@ -41,7 +41,7 @@ export interface Target {
    * Generic sites that get the content script (and a host permission) in this
    * build only. They stay ordinary sites: no Reader or RSSX adapter, no
    * enx-ui stamps. Empty in every declared target; the E2E build fills it
-   * through VITE_CONTENT_SCRIPT_ORIGINS (ADR-037).
+   * through VITE_CONTENT_SCRIPT_ORIGINS (ADR-119).
    */
   contentScriptOrigins: string[]
 }

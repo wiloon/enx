@@ -23,7 +23,7 @@ import {
  *   ENX_X_TWEET_URL='https://x.com/<user>/status/<id>' \
  *     pnpm test:e2e:homelab
  *
- * NOTE: the ENX_ACCESS_TOKEN seeding above predates Clerk (ADR-037) and the
+ * NOTE: the ENX_ACCESS_TOKEN seeding above predates Clerk (ADR-120) and the
  * token smoke script is gone; update these instructions when this spec is next
  * revived.
  *

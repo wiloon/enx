@@ -114,7 +114,7 @@ async function readingDeltas(context: BrowserContext) {
 }
 
 test.describe('Standard Ebooks body matter', () => {
-  // ADR-037: a real Clerk session; skipped (not faked) without credentials.
+  // ADR-121: a real Clerk session; skipped (not faked) without credentials.
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   test('a single-page novel: chapters are the article, front and back matter keep selection lookup', async ({

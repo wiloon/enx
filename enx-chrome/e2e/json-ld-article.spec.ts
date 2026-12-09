@@ -29,7 +29,7 @@ async function wordPoint(page: Page, selector: string, word: string) {
 }
 
 test.describe('JSON-LD article with no selector match', () => {
-  // ADR-037: a real Clerk session; skipped (not faked) without credentials.
+  // ADR-121: a real Clerk session; skipped (not faked) without credentials.
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
   test('a single click in the story opens the popover; a click outside it does not', async ({

@@ -2,7 +2,7 @@
 
 | 字段 | 值 |
 | --- | --- |
-| **状态** | Accepted — 2026-09-25；Amended by ADR-109（Decision 3：每次运行只登录一次，用例复用保存的登录态） |
+| **状态** | superseded by ADR-119, ADR-120, ADR-121, ADR-122 |
 | **日期** | 2026-09-25 |
 | **关联** | [`adr-015-cognito-to-clerk-auth-migration.md`](adr-015-cognito-to-clerk-auth-migration.md)（Clerk 取代 Cognito；扩展经 `syncHost` 同步网站会话）、[`adr-034-site-support-on-demand-injection-and-generic-content-detection.md`](adr-034-site-support-on-demand-injection-and-generic-content-detection.md)（`content_scripts.matches` 收窄）、`docs/tasks/BACKLOG-2026-09-24-preexisting-issues.md` §2 |
 

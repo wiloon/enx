@@ -8,7 +8,7 @@ The e2e suite loads the built extension into Playwright's Chromium and drives
 it the way a user does: the popup, the options page, the content script on
 static fixture pages, the side panel, and the enx-ui website it syncs its
 session from. The design is in
-[ADR-037](../docs/architecture/adr-037-e2e-testing-with-clerk-testing-tokens.md);
+[ADR-119](../docs/architecture/adr-119-e2e-build-variant-and-local-stack.md);
 which test type to pick, and the Clerk credentials, are in
 [docs/agents/testing.md](../docs/agents/testing.md).
 
@@ -54,7 +54,7 @@ export E2E_CLERK_USER_EMAIL=e2e+clerk_test@example.com
 pnpm test:e2e
 ```
 
-Two fixtures in `e2e/fixtures.ts` do the work (ADR-037 Decision 3):
+Two fixtures in `e2e/fixtures.ts` do the work (ADR-120):
 
 - `clerkTesting` is **worker-scoped**. It calls `clerkSetup()` once per
   worker, which fetches a Testing Token (past the dev instance's bot
@@ -116,7 +116,7 @@ instead. Playwright test artifacts are in `test-results/artifacts/`.
 
 `playwright.homelab.config.ts` drives the `dist-homelab-test` build against
 HomeLab's automated-test copy, `https://enx-test.wiloon.lab` and
-`https://enx-api-test.wiloon.lab` (ADR-037 Decision 6; w10n-config ADR-0007).
+`https://enx-api-test.wiloon.lab` (ADR-122; w10n-config ADR-0007).
 That copy answers AI requests with `enx-fake-ai`, has its own database and is
 the only one with Stripe webhooks. `enx.wiloon.lab` is the copy on the real AI
 for manual checks; the lane never touches it (grant credits there through the

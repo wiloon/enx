@@ -5,7 +5,7 @@ import { awaitValidSession } from './helpers'
 import { test, expect, restoreSharedSession } from './fixtures'
 import { E2E_USER_EMAIL, loginAvailable, LOGIN_SKIP_REASON } from './auth'
 
-// ADR-109 probe: a brand-new persistent profile, given only the saved
+// ADR-120 probe: a brand-new persistent profile, given only the saved
 // snapshot, must reach a session the extension syncs and enx-api accepts --
 // no Clerk sign-in in this test.
 test.describe('Shared Clerk session', () => {
