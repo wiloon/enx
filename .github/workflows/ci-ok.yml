@@ -1,0 +1,33 @@
+name: CI ok
+
+# One check that reports on every pull request, so the main ruleset can require
+# it: it succeeds when every CI workflow the PR triggered has succeeded, and
+# when the PR triggered none. The job name is the check context: `ci-ok`.
+# No paths filter on purpose. See .github/scripts/ci-ok.sh.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ci-ok-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ci-ok:
+    name: ci-ok
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - run: bash .github/scripts/ci-ok.sh wait "$BASE_SHA" "$HEAD_SHA"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}

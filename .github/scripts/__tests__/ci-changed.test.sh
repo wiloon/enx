@@ -104,6 +104,44 @@ for tree in enx-api enx-ui enx-chrome; do
 done
 if [ "$failures" -eq "$before" ]; then pass; fi
 
+# List mode prints the selected workflow paths on stdout and nothing else
+# there, and an empty selection prints nothing.
+name="list mode prints the selected workflow paths on stdout"
+parent=$(git -C "$repo" rev-parse HEAD)
+mkdir -p "$repo/docs"
+echo 'x' >"$repo/docs/a.md"
+git -C "$repo" add .
+git -C "$repo" -c user.name=Test -c user.email=test@example.com commit -qm "add docs/a.md"
+want=$(printf '.github/workflows/%s.yml\n' ci-scripts enx-api-ci enx-ui-ci enx-chrome-ci copied-files)
+set +e
+out=$(cd "$repo" && CI_LIST_WORKFLOWS=1 bash .github/scripts/ci-changed.sh "$parent" 2>/dev/null)
+status=$?
+set -e
+if [ "$status" -ne 0 ]; then
+  fail "exited $status: $out"
+elif [ "$out" != "$want" ]; then
+  fail "stdout was: $out"
+else
+  pass
+fi
+
+name="list mode prints nothing for a docs-only change"
+parent=$(git -C "$repo" rev-parse HEAD)
+echo 'x' >"$repo/README.md"
+git -C "$repo" add .
+git -C "$repo" -c user.name=Test -c user.email=test@example.com commit -qm "add README"
+set +e
+out=$(cd "$repo" && CI_LIST_WORKFLOWS=1 bash .github/scripts/ci-changed.sh "$parent" 2>/dev/null)
+status=$?
+set -e
+if [ "$status" -ne 0 ]; then
+  fail "exited $status: $out"
+elif [ -n "$out" ]; then
+  fail "stdout was: $out"
+else
+  pass
+fi
+
 if [ "$failures" -ne 0 ]; then
   printf '%d test(s) failed\n' "$failures" >&2
   exit 1
