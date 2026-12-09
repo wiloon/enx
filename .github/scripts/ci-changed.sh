@@ -13,6 +13,9 @@
 # syntax is what the workflows use today: exact paths and `dir/**`, as
 # single-quoted list items. Anything else fails instead of selecting nothing.
 #
+# With CI_LIST_WORKFLOWS=1 it prints the selected workflow paths
+# (.github/workflows/<file>.yml), one per line, on stdout and runs nothing.
+#
 # Needs git, bash and awk; no yq.
 set -euo pipefail
 
@@ -42,9 +45,16 @@ head_id=$(git rev-parse --verify HEAD)
 merge_base=$(git merge-base "$base_id" "$head_id") ||
   die "no merge-base between BASE '$base' and HEAD. Rebase or pick a related BASE."
 
-echo "BASE:       $base ($base_id)"
-echo "HEAD:       $head_id"
-echo "merge-base: $merge_base"
+# With CI_LIST_WORKFLOWS=1 only the selected workflow paths go to stdout, one
+# per line; everything else goes to stderr and nothing runs (ci-ok.sh uses it).
+list_mode="${CI_LIST_WORKFLOWS:-0}"
+info() {
+  if [ "$list_mode" = 1 ]; then echo "$@" >&2; else echo "$@"; fi
+}
+
+info "BASE:       $base ($base_id)"
+info "HEAD:       $head_id"
+info "merge-base: $merge_base"
 
 changed=()
 while IFS= read -r -d '' path; do
@@ -82,6 +92,7 @@ read_filters() {
 }
 
 selected=()
+selected_workflows=()
 for entry in "${MAPPING[@]}"; do
   task=${entry%% *}
   workflow=.github/workflows/${entry#* }
@@ -102,10 +113,16 @@ for entry in "${MAPPING[@]}"; do
     done <<<"$filters"
   done
   if [ -n "$match" ]; then
-    echo "select $task: $match"
+    info "select $task: $match"
     selected+=("$task")
+    selected_workflows+=("$workflow")
   fi
 done
+
+if [ "$list_mode" = 1 ]; then
+  [ ${#selected_workflows[@]} -eq 0 ] || printf '%s\n' "${selected_workflows[@]}"
+  exit 0
+fi
 
 if [ ${#selected[@]} -eq 0 ]; then
   echo "No ci tasks selected: no changed path matches a workflow filter."
