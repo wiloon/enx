@@ -4,8 +4,9 @@ import { useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { useAuth } from '@/hooks/useAuth'
+import { useMe } from '@/hooks/useMe'
 import {
   betaJoinReturnPath,
   noticeOfFailure,
@@ -15,7 +16,7 @@ import {
 import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage, type UiLanguage } from '@/lib/uiLanguage'
 import { apiService } from '@/services/api'
-import type { ApiResponse } from '@/types'
+import type { ApiResponse, BetaInvitePreview } from '@/types'
 
 const linkClass =
   'rounded-sm font-medium text-brand underline underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring'
@@ -25,6 +26,8 @@ const TRANSIENT: ReadonlySet<BetaNotice> = new Set([
   'retry',
   'deletion_in_progress',
 ])
+
+const POINTS = ['lookup', 'translate', 'vocabulary'] as const
 
 type Preview = {
   notice: 'claimable' | BetaNotice
@@ -38,34 +41,56 @@ function failureNotice(resp: ApiResponse<unknown>): BetaNotice {
   })
 }
 
-// The closed-beta claim page body (ADR-102 Decision 6). Nothing about the
-// invite is fetched until Clerk says the visitor is signed in.
+// One query function for both reads: the signed-in GET and the public preview
+// answer the same shape.
+function previewLoader(
+  fetchInvite: () => Promise<ApiResponse<BetaInvitePreview>>
+) {
+  return async (): Promise<Preview> => {
+    const resp = await fetchInvite()
+    if (!resp.success || !resp.data) return { notice: failureNotice(resp) }
+    return {
+      notice: noticeOfPreview(resp.data.state),
+      programName: resp.data.programName,
+      credits: resp.data.credits,
+    }
+  }
+}
+
+// Retries are the visitor's: no automatic refetch of an invite.
+const QUERY_OPTIONS = {
+  retry: false,
+  staleTime: Infinity,
+  gcTime: 0,
+  refetchOnWindowFocus: false,
+} as const
+
+// The closed-beta claim page body (ADR-102 Decision 6, ADR-115). Signed out it
+// reads the public preview; signed in it reads the signed-in GET only, so the
+// two never disagree. Nothing is claimed without a click.
 export default function BetaJoin({ token }: { token: string }) {
   const t = useTranslations('BetaJoin')
   const locale = useLocale() as UiLanguage
   const queryClient = useQueryClient()
   const { isLoading, isAuthenticated } = useAuth()
+  const { me } = useMe()
   const [claimed, setClaimed] = useState<number | null>(null)
   const [postNotice, setPostNotice] = useState<BetaNotice | null>(null)
 
-  const preview = useQuery<Preview>({
+  // Opposite `enabled` conditions: exactly one of the two runs.
+  const invite = useQuery<Preview>({
     queryKey: ['beta-invite', token],
-    queryFn: async () => {
-      const resp = await apiService.getBetaInvite(token)
-      if (!resp.success || !resp.data) return { notice: failureNotice(resp) }
-      return {
-        notice: noticeOfPreview(resp.data.state),
-        programName: resp.data.programName,
-        credits: resp.data.credits,
-      }
-    },
+    queryFn: previewLoader(() => apiService.getBetaInvite(token)),
     enabled: isAuthenticated,
-    // Retries are the visitor's: no automatic refetch of an invite.
-    retry: false,
-    staleTime: Infinity,
-    gcTime: 0,
-    refetchOnWindowFocus: false,
+    ...QUERY_OPTIONS,
   })
+  const publicPreview = useQuery<Preview>({
+    queryKey: ['beta-invite-preview', token],
+    queryFn: previewLoader(() => apiService.getBetaInvitePreview(token)),
+    enabled: !isLoading && !isAuthenticated,
+    ...QUERY_OPTIONS,
+  })
+  const preview = isAuthenticated ? invite : publicPreview
 
   const claim = useMutation({
     mutationFn: async () => apiService.claimBetaInvite(token),
@@ -82,13 +107,34 @@ export default function BetaJoin({ token }: { token: string }) {
   })
 
   const back = encodeURIComponent(betaJoinReturnPath(token))
+  const loaded: Preview = preview.data ?? { notice: 'retry' }
+  const notice: 'claimable' | BetaNotice =
+    postNotice && !TRANSIENT.has(postNotice) ? postNotice : loaded.notice
+  // A refusal the claim returned replaces what the GET said about the program.
+  const known: Preview = notice === loaded.notice ? loaded : { notice }
 
-  let body: React.ReactNode
-  if (isLoading || (isAuthenticated && preview.isPending)) {
-    body = <p className="text-muted-foreground">{t('loading')}</p>
-  } else if (!isAuthenticated) {
-    body = (
-      <div className="space-y-3 text-sm">
+  const pending = isLoading || preview.isPending
+  let action: React.ReactNode
+  if (pending) {
+    action = <p className="text-muted-foreground">{t('loading')}</p>
+  } else if (claimed !== null) {
+    action = (
+      <div className="space-y-3">
+        <p className="font-medium">{t('joinedTitle')}</p>
+        <p className="text-muted-foreground">
+          {t('joined', { credits: claimed })}
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button asChild variant="brand">
+            <a href="/welcome">{t('setUp')}</a>
+          </Button>
+          <AccountLink label={t('account')} />
+        </div>
+      </div>
+    )
+  } else if (!isAuthenticated && notice === 'claimable') {
+    action = (
+      <div className="space-y-3">
         <p className="text-muted-foreground">{t('signedOutIntro')}</p>
         <div className="flex flex-wrap items-center gap-3">
           <Button asChild variant="brand">
@@ -100,87 +146,106 @@ export default function BetaJoin({ token }: { token: string }) {
         </div>
       </div>
     )
-  } else if (claimed !== null) {
-    body = (
-      <div className="space-y-3 text-sm">
-        <p className="font-medium">{t('joinedTitle')}</p>
-        <p className="text-muted-foreground">
-          {t('joined', { credits: claimed })}
-        </p>
-        <AccountLink label={t('account')} />
+  } else if (
+    isAuthenticated &&
+    (notice === 'claimable' || (postNotice && TRANSIENT.has(postNotice)))
+  ) {
+    // Still joinable: a transient POST failure keeps the button.
+    action = (
+      <div className="space-y-3">
+        {me?.email && (
+          <p className="break-words text-muted-foreground">
+            {t('signedInAs', { email: me.email })}
+          </p>
+        )}
+        {postNotice && (
+          <p role="alert" className="text-destructive">
+            {t(`notice.${postNotice}`)}
+          </p>
+        )}
+        <Button
+          variant="brand"
+          disabled={claim.isPending}
+          onClick={() => claim.mutate()}
+        >
+          {claim.isPending ? t('joining') : t('join')}
+        </Button>
       </div>
     )
   } else {
-    const preview_ = preview.data ?? { notice: 'retry' as const }
-    const notice: 'claimable' | BetaNotice =
-      postNotice && !TRANSIENT.has(postNotice) ? postNotice : preview_.notice
-    if (notice === 'claimable' || (postNotice && TRANSIENT.has(postNotice))) {
-      // Still joinable: a transient POST failure keeps the button.
-      body = (
-        <div className="space-y-4 text-sm">
-          <div className="space-y-1">
-            <p className="break-words text-lg font-semibold">
-              {preview_.programName}
-            </p>
-            <p className="text-muted-foreground">
-              {t('reward', { credits: preview_.credits ?? 0 })}
-            </p>
+    // A claimable answer never reaches here; `retry` keeps the types honest.
+    const shown = notice === 'claimable' ? 'retry' : notice
+    action = (
+      <div className="space-y-3">
+        <p role="alert">{t(`notice.${shown}`)}</p>
+        {shown === 'already_member' && <AccountLink label={t('account')} />}
+        {TRANSIENT.has(shown) && (
+          <Button
+            variant="outline"
+            disabled={preview.isFetching}
+            onClick={() => {
+              setPostNotice(null)
+              preview.refetch()
+            }}
+          >
+            {t('retryPreview')}
+          </Button>
+        )}
+      </div>
+    )
+  }
+
+  const showInvite = !pending && claimed === null
+  return (
+    <main className="mx-auto w-full max-w-2xl space-y-6 p-4 sm:p-6">
+      <div className="space-y-1">
+        <h1 className="text-2xl font-semibold">{t('title')}</h1>
+        {showInvite && known.programName && (
+          <p className="break-words text-lg text-muted-foreground">
+            {known.programName}
+          </p>
+        )}
+      </div>
+      {showInvite && (
+        <>
+          <section className="space-y-2 text-sm">
+            <h2 className="font-semibold">{t('pointsHeading')}</h2>
+            <ul className="list-disc space-y-1 pl-5">
+              {POINTS.map((key) => (
+                <li key={key}>{t(`points.${key}`)}</li>
+              ))}
+            </ul>
+          </section>
+          <section className="space-y-2 text-sm">
+            <h2 className="font-semibold">{t('benefitsHeading')}</h2>
+            <ul className="list-disc space-y-1 pl-5">
+              <li>
+                {t('benefitCredits', {
+                  amount: known.credits === undefined ? 'unknown' : 'known',
+                  credits: known.credits ?? 0,
+                })}
+              </li>
+              <li>{t('benefitFeatures')}</li>
+              <li>{t('benefitBadge')}</li>
+              <li>{t('benefitFeedback')}</li>
+            </ul>
             <a
               href={hrefInUiLanguage(
                 '/beta',
                 locale,
                 currentUiDefaultLanguage()
               )}
+              target="_blank"
+              rel="noreferrer"
               className={linkClass}
             >
               {t('info')}
             </a>
-          </div>
-          {postNotice && (
-            <p role="alert" className="text-destructive">
-              {t(`notice.${postNotice}`)}
-            </p>
-          )}
-          <Button
-            variant="brand"
-            disabled={claim.isPending}
-            onClick={() => claim.mutate()}
-          >
-            {claim.isPending ? t('joining') : t('join')}
-          </Button>
-        </div>
-      )
-    } else {
-      body = (
-        <div className="space-y-3 text-sm">
-          <p role="alert">{t(`notice.${notice}`)}</p>
-          {notice === 'already_member' && <AccountLink label={t('account')} />}
-          {TRANSIENT.has(notice) && (
-            <Button
-              variant="outline"
-              disabled={preview.isFetching}
-              onClick={() => {
-                setPostNotice(null)
-                preview.refetch()
-              }}
-            >
-              {t('retryPreview')}
-            </Button>
-          )}
-        </div>
-      )
-    }
-  }
-
-  return (
-    <main className="mx-auto w-full max-w-md p-4 sm:p-6">
+          </section>
+        </>
+      )}
       <Card>
-        <CardHeader>
-          <CardTitle role="heading" aria-level={1}>
-            {t('title')}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>{body}</CardContent>
+        <CardContent className="pt-6 text-sm">{action}</CardContent>
       </Card>
     </main>
   )

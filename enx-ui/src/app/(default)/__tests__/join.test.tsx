@@ -10,6 +10,11 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: jest.fn() }),
 }))
 
+jest.mock('@/components/site/SiteHeader', () => ({
+  __esModule: true,
+  default: () => <header data-testid="site-header" />,
+}))
+
 jest.mock('@/components/beta/BetaJoin', () => ({
   __esModule: true,
   default: ({ token }: { token: string }) => (
@@ -59,6 +64,11 @@ describe('/join/[token] page', () => {
   it('passes the decoded token to the claim page', async () => {
     await renderJoin('a%20b')
     expect(screen.getByTestId('beta-join')).toHaveAttribute('data-token', 'a b')
+  })
+
+  it('shows the site header', async () => {
+    await renderJoin()
+    expect(screen.getByTestId('site-header')).toBeInTheDocument()
   })
 
   it('offers Chinese to a Chinese browser when both languages are offered', async () => {
