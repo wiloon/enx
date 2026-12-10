@@ -263,8 +263,8 @@ export default function PrivacyPolicyPage() {
           address and title are never sent or stored either, unless you press
           &ldquo;Save&rdquo; to keep the page,
           {cn
-            ? ' or send it to us as feedback:'
-            : ' an error report to Sentry carries the cleaned address (never the title) when something breaks, or you send it to us as feedback:'}
+            ? ' or send it to us as feedback: '
+            : ' an error report to Sentry carries the cleaned address (never the title) when something breaks, or you send it to us as feedback: '}
           &ldquo;Send report&rdquo; on a page {name} could not read, or
           &ldquo;Send feedback&rdquo; in the extension popup or the account
           menu, where you see the cleaned address and can edit or clear it

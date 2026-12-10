@@ -1564,6 +1564,26 @@ describe('global edition privacy policy: error reports', () => {
     }
   )
 
+  it('keeps a space before “Send report” in the global edition', async () => {
+    const { main } = await renderRoute('privacy', 'en')
+    expect(
+      paragraphWith(main, /never sent or stored either/)
+    ).toHaveTextContent('feedback: “Send report”')
+  })
+
+  it('keeps a space before “Send report” in the China edition', async () => {
+    setRuntimeEnv({ EDITION: 'cn', UI_DEFAULT_LANGUAGE: 'zh' })
+    process.env.EDITION = 'cn'
+    try {
+      const { main } = await renderRoute('privacy', 'en')
+      expect(
+        paragraphWith(main, /never sent or stored either/)
+      ).toHaveTextContent('feedback: “Send report”')
+    } finally {
+      delete process.env.EDITION
+    }
+  })
+
   it.each(['en', 'zh'] as const)(
     'shows the privacy policy date on the global privacy page, effectiveDate on terms (%s)',
     async (locale) => {
