@@ -114,13 +114,14 @@ func setupRouterWithClients(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics, stripeClient *stripeSDK.Client, clerk account.ExternalIdentity, assembly *billingapp.Assembly) *gin.Engine {
 	router := gin.New()
 
-	// Metrics and the request log wrap Recovery, so a recovered panic is
-	// recorded as the 500 Recovery writes (ADR-040).
+	// Metrics and the request log wrap middleware.Recovery, so a recovered
+	// panic is recorded as the 500 Recovery writes (ADR-040).
 	router.Use(m.Middleware())
 	// One structured line per request (route template, status, duration,
 	// user) instead of free-text request logging.
 	router.Use(middleware.RequestLog(logger.Infow))
-	router.Use(gin.Recovery())
+	// One `panic` line (Go type and frames only, no request data), ADR-118.
+	router.Use(middleware.Recovery(logger.Errorw))
 
 	router.Use(middleware.CORS(cfg.Clerk.AuthorizedParties))
 

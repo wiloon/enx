@@ -8,7 +8,7 @@ Use appropriate log levels consistently:
 
 | Level | Usage | Examples |
 |-------|-------|----------|
-| **Debug** | Development details, verbose internal state | `logger.Debugf("📋 Headers: %v", headers)` |
+| **Debug** | Development details, verbose internal state | `logger.Debugf("📋 Cache entries: %d", n)` |
 | **Info** | Normal operations, important events | `logger.Infof("🔵 POST /api/login from 192.168.1.1")` |
 | **Warn** | Recoverable issues, degraded functionality | `logger.Warnf("⚠️  Retry attempt 2/3 for API call")` |
 | **Error** | Errors requiring attention | `logger.Errorf("❌ Database connection failed: %v", err)` |
@@ -23,8 +23,10 @@ logger.Infof("🔵 %s %s from %s", method, path, clientIP)
 logger.Infof("✅ %d %s %s", status, method, path)
 logger.Errorf("❌ Failed to connect to database: %v", err)
 logger.Warnf("⚠️  Deprecated API endpoint called: %s", path)
-logger.Debugf("📋 Request headers: %+v", headers)
+logger.Debugf("📋 Query parameter count: %d", len(params))
 ```
+
+No log line carries request headers (ADR-118 Decision 3).
 
 **❌ Avoid (Old Style):**
 ```go
@@ -99,6 +101,27 @@ returns:
   `ClerkAuth` outcome, e.g. `missing_token`, `expired`,
   `unauthorized_party`) on a 401, with `azp` when the token came from an
   origin missing from `CLERK_AUTHORIZED_PARTIES`.
+
+A recovered handler panic writes **one `panic` line** at error level, from
+`middleware.Recovery` (registered after `RequestLog`; ADR-118):
+
+```
+2026-12-10 14:01:40.631	error	panic	{"error": "*fmt.wrapError", "stack": "runtime.gopanic …/panic.go:859\nenx-api/server.handler …/x.go:87\n…"}
+```
+
+- `error` is the recovered value's Go type only, never its text:
+  `string`, `*errors.errorString`, `runtime.boundsError`,
+  `*runtime.TypeAssertionError`. An unnamed type reduces to its kind
+  (`struct`, `map`).
+- `stack` is the panicking goroutine's frames as metadata, `function
+  file:line` per frame joined by `\n` (escaped inside the JSON, so the line
+  stays one physical line). No argument values.
+- No method, route, path, query, headers, body, client IP or user ID. The
+  route and status are on the `request` line of the same request, which is
+  how a panic is tied to its route.
+- A broken connection (`http.ErrAbortHandler`, `EPIPE`, `ECONNRESET`) is
+  not a panic: no `panic` line.
+- The alert query matches message `panic` at error level.
 
 Handlers do not log the request or response themselves; they log only
 what the request line cannot show (a failed dependency, an admin action).
