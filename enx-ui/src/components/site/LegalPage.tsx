@@ -53,6 +53,7 @@ export function LegalPage({
   /** The unprefixed path of this document, e.g. "/privacy". */
   enHref,
   chineseGoverns = false,
+  lastUpdated = LEGAL.effectiveDate,
   children,
 }: {
   title: string
@@ -65,6 +66,8 @@ export function LegalPage({
    * pages and the global edition keep the note above.
    */
   chineseGoverns?: boolean
+  /** The "Last updated" date; defaults to `LEGAL.effectiveDate`. */
+  lastUpdated?: string
   children: React.ReactNode
 }) {
   const t = STRINGS[locale]
@@ -98,7 +101,7 @@ export function LegalPage({
 
         <p className="mt-3 text-muted-foreground">{intro}</p>
         <p className="mt-2 text-sm text-muted-foreground">
-          {t.lastUpdated}: {LEGAL.effectiveDate}
+          {t.lastUpdated}: {lastUpdated}
         </p>
 
         {translationNote && (

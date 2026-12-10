@@ -58,6 +58,9 @@ export const LEGAL = {
   // "Last updated" is load-bearing: a policy with no date cannot be shown to
   // have been in force when a given user signed up.
   effectiveDate: '2026-11-26',
+  // The global edition's privacy page shows this date instead (error reports
+  // to Sentry, ADR-117). The other legal pages keep `effectiveDate`.
+  privacyPolicyDate: '2026-12-10',
 
   // --- Commercial terms referenced by the pages ---------------------------
   /** No-questions-asked window for a first subscription charge. */
@@ -169,16 +172,14 @@ export const SUBPROCESSORS = [
   },
   {
     name: 'Sentry',
-    purpose: 'Crash reporting and performance monitoring',
-    // Deliberately mentions the API request URLs: performance traces record
-    // calls like /api/word/<word>, so a looked-up word reaches Sentry. That
-    // is the same vocabulary the policy already says we store, but it is a
-    // second copy in a second country, which is exactly the kind of thing a
-    // sub-processor list exists to surface.
-    purposeZh: '崩溃报告与性能监控',
-    data: 'Error messages, stack traces, browser and version information, and the URLs of requests made to our own API (which can include a word you looked up)',
+    purpose: 'Error reporting',
+    // This entry must match the filtering of ADR-117 Decision 3: errors only,
+    // no tracing, a cleaned page address (ADR-076 Decision 3), and none of
+    // the excluded content. Change the filtering and this text together.
+    purposeZh: '错误报告',
+    data: 'Error message and stack trace, app version, browser name and version, the address of the page where the error happened (cleaned: origin and path only, with the query, fragment and login details removed, and path segments that look like tokens, email addresses or IDs replaced), and your user ID when the app has one. A report never includes the page’s text, its title, text you select, the words or sentences you look up, screenshots, your email address or your IP address',
     dataZh:
-      '错误信息、调用栈、浏览器与版本信息，以及对我们自己 API 的请求地址（其中可能包含你查过的某个词）',
+      '错误信息和调用栈、应用版本、浏览器名称和版本、出错页面的地址（经过清理：只保留来源和路径，去掉查询参数、片段和登录信息，路径中像令牌、邮箱或 ID 的部分会被替换），以及你的用户 ID（应用有用户 ID 时才带上）。报告从不包含页面的正文、页面的标题、你划选的文字、你查询的单词或句子、截图、你的邮箱或你的 IP 地址',
     location: 'United States',
     locationZh: '美国',
     url: 'https://sentry.io/privacy/',

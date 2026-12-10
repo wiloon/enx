@@ -98,7 +98,7 @@ export default function PrivacyPolicyZhPage() {
       ? []
       : [
           [
-            '崩溃报告与错误诊断信息',
+            '网站和扩展在出错时发给 Sentry 的错误报告：错误信息和调用栈、应用版本、你的浏览器名称和版本、出错页面的地址（经过清理：只保留来源和路径，去掉查询参数、片段和登录信息，路径中像令牌、邮箱或 ID 的部分会被替换），以及你的用户 ID（应用有用户 ID 时才带上）。从不包含页面的正文、页面的标题、你划选的文字、你查询的单词或句子、截图、你的邮箱或你的 IP 地址',
             '用于发现和修复缺陷',
             '按 Sentry 的保留期',
           ],
@@ -111,6 +111,7 @@ export default function PrivacyPolicyZhPage() {
       enHref="/privacy"
       title="隐私政策"
       chineseGoverns
+      lastUpdated={cn ? LEGAL.effectiveDate : LEGAL.privacyPolicyDate}
       intro={`${name} 是一个阅读工具，这意味着它会看到你在读什么。本页说清楚：这里面有多少被留下了，又有多少被刻意丢掉了。`}
     >
       <Section heading="我们是谁">
@@ -201,8 +202,16 @@ export default function PrivacyPolicyZhPage() {
             </>,
             <>
               页面的网址和标题，仅当你点<Term>「保存」</Term>
-              把它存进收藏列表时。
+              把它存进收藏列表时{cn ? '。' : '；'}
             </>,
+            ...(cn
+              ? []
+              : [
+                  <>
+                    出错时发给 Sentry 的<Term>错误报告</Term>
+                    ，其中带有清理后的页面地址（见下文「还有谁会收到你的数据」）。
+                  </>,
+                ]),
           ]}
         />
         <p>
@@ -211,7 +220,11 @@ export default function PrivacyPolicyZhPage() {
           向你申请权限，而且只在你选择让 {name} 在该网站上自动开启时才申请；
           你随时可以在 {L.browser} 的扩展设置里收回。页面的全文
           <Term>从不发送到我们的服务器</Term>
-          。页面的网址和标题也从不发送、从不保存，除非你点「保存」收藏这个页面，或者把它作为反馈发给我们：在
+          。页面的网址和标题也从不发送、从不保存，除非你点「保存」收藏这个页面，
+          {cn
+            ? ''
+            : '或者出错时发给 Sentry 的错误报告带上清理后的页面地址（不含标题），'}
+          或者把它作为反馈发给我们：在
           {name} 读不了的页面上点「Send
           report」，或者在扩展弹窗或账号菜单里点「Send
           feedback」——发送前你会看到清理后的地址，可以修改或清空；或者在你同意后分享你手动选择的正文（见下文）。
@@ -286,7 +299,11 @@ export default function PrivacyPolicyZhPage() {
           我们的应用没有任何界面能让你以外的人浏览你的收藏列表。你可以在
           {L.websiteDomain} 的「Saved
           Pages」页面编辑或删除任何一个收藏，删除之前它会一直保留。
-          你只是读过、没有点「保存」的页面，我们这边不会留下任何记录：你的浏览记录从不上传。
+          你只是读过、没有点「保存」的页面，我们这边不会留下任何记录
+          {cn
+            ? ''
+            : '（出错时发给 Sentry 的错误报告可能带有出错页面清理后的地址）'}
+          ：你的浏览记录从不上传。
         </p>
         <p>
           第二种是你发给我们的反馈。当 {name}{' '}

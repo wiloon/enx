@@ -1453,3 +1453,164 @@ describe('China edition legal pages', () => {
     )
   })
 })
+
+// --- error reports to Sentry in the global edition (ADR-117 Decision 3, 5) ---
+
+describe('global edition privacy policy: error reports', () => {
+  beforeEach(() => {
+    setRuntimeEnv({})
+    delete process.env.EDITION
+  })
+
+  const words = {
+    en: {
+      stored: /What we store/,
+      providers: /Who else receives your data/,
+      extension: /What the extension does/,
+      purpose: 'Error reporting',
+      reports: /error report/i,
+      cleaned: /origin and path only/i,
+      excluded: [
+        /page’s text/,
+        /its title/,
+        /text you select/,
+        /words or sentences you look up/,
+        /screenshots/,
+        /your email address/,
+        /your IP address/,
+      ],
+      forbidden: /performance|\/api\/|request URLs/i,
+      neverSent: /never sent or stored either/,
+      readOnly: /Pages you only read/,
+      extensionWord: /extension/,
+    },
+    zh: {
+      stored: /我们保存什么/,
+      providers: /还有谁会收到你的数据/,
+      extension: /扩展在你访问的网页上做了什么/,
+      purpose: '错误报告',
+      reports: /错误报告/,
+      cleaned: /只保留来源和路径/,
+      excluded: [
+        /页面的正文/,
+        /页面的标题/,
+        /你划选的文字/,
+        /你查询的单词或句子/,
+        /截图/,
+        /你的邮箱/,
+        /你的 IP 地址/,
+      ],
+      forbidden: /性能|\/api\/|请求地址/,
+      neverSent: /也从不发送、从不保存/,
+      readOnly: /你只是读过/,
+      extensionWord: /扩展/,
+    },
+  }
+
+  const rowWith = (section: HTMLElement, text: RegExp): HTMLElement => {
+    const row = Array.from(section.querySelectorAll('tr')).find((r) =>
+      text.test(r.textContent ?? '')
+    )
+    expect(row).toBeDefined()
+    return row as HTMLElement
+  }
+
+  const paragraphWith = (main: HTMLElement, text: RegExp): HTMLElement => {
+    const p = Array.from(main.querySelectorAll('p')).find((e) =>
+      text.test(e.textContent ?? '')
+    )
+    expect(p).toBeDefined()
+    return p as HTMLElement
+  }
+
+  it.each(['en', 'zh'] as const)(
+    'describes the Sentry sub-processor entry as error reporting (%s)',
+    async (locale) => {
+      const w = words[locale]
+      const { main } = await renderRoute('privacy', locale)
+      const row = rowWith(sectionOf(main, w.providers), /Sentry/)
+
+      expect(row).toHaveTextContent(w.purpose)
+      expect(row).toHaveTextContent(w.cleaned)
+      for (const excluded of w.excluded) expect(row).toHaveTextContent(excluded)
+      expect(row).not.toHaveTextContent(w.forbidden)
+    }
+  )
+
+  it.each(['en', 'zh'] as const)(
+    'describes the error report data row for the website and the extension (%s)',
+    async (locale) => {
+      const w = words[locale]
+      const { main } = await renderRoute('privacy', locale)
+      const row = rowWith(sectionOf(main, w.stored), w.reports)
+
+      expect(row).toHaveTextContent(w.cleaned)
+      for (const excluded of w.excluded) expect(row).toHaveTextContent(excluded)
+      expect(row).not.toHaveTextContent(w.forbidden)
+      expect(row).toHaveTextContent(w.extensionWord)
+    }
+  )
+
+  it.each(['en', 'zh'] as const)(
+    'lets the three passages about what leaves the browser allow for error reports (%s)',
+    async (locale) => {
+      const w = words[locale]
+      const { main } = await renderRoute('privacy', locale)
+
+      const list = sectionOf(main, w.extension).querySelector('ul')
+      expect(list).toHaveTextContent(w.reports)
+      expect(paragraphWith(main, w.neverSent)).toHaveTextContent(w.reports)
+      expect(paragraphWith(main, w.readOnly)).toHaveTextContent(w.reports)
+    }
+  )
+
+  it('keeps a space before “Send report” in the global edition', async () => {
+    const { main } = await renderRoute('privacy', 'en')
+    expect(
+      paragraphWith(main, /never sent or stored either/)
+    ).toHaveTextContent('feedback: “Send report”')
+  })
+
+  it('keeps a space before “Send report” in the China edition', async () => {
+    setRuntimeEnv({ EDITION: 'cn', UI_DEFAULT_LANGUAGE: 'zh' })
+    process.env.EDITION = 'cn'
+    try {
+      const { main } = await renderRoute('privacy', 'en')
+      expect(
+        paragraphWith(main, /never sent or stored either/)
+      ).toHaveTextContent('feedback: “Send report”')
+    } finally {
+      delete process.env.EDITION
+    }
+  })
+
+  it.each(['en', 'zh'] as const)(
+    'shows the privacy policy date on the global privacy page, effectiveDate on terms (%s)',
+    async (locale) => {
+      const privacy = await renderRoute('privacy', locale)
+      expect(privacy.main).toHaveTextContent(LEGAL.privacyPolicyDate)
+      expect(privacy.main).not.toHaveTextContent(LEGAL.effectiveDate)
+      privacy.unmount()
+
+      const terms = await renderRoute('terms', locale)
+      expect(terms.main).toHaveTextContent(LEGAL.effectiveDate)
+      expect(terms.main).not.toHaveTextContent(LEGAL.privacyPolicyDate)
+    }
+  )
+
+  it.each(['en', 'zh'] as const)(
+    'keeps effectiveDate on the China edition privacy page (%s)',
+    async (locale) => {
+      setRuntimeEnv({ EDITION: 'cn', UI_DEFAULT_LANGUAGE: 'zh' })
+      process.env.EDITION = 'cn'
+      try {
+        const { main } = await renderRoute('privacy', locale)
+        expect(main).toHaveTextContent(LEGAL.effectiveDate)
+        expect(main).not.toHaveTextContent(LEGAL.privacyPolicyDate)
+      } finally {
+        setRuntimeEnv({})
+        delete process.env.EDITION
+      }
+    }
+  )
+})
