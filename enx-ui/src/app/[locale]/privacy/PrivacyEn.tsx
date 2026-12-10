@@ -353,8 +353,11 @@ export default function PrivacyPolicyPage() {
           browse your saved list. You can edit or delete any saved page on the
           Saved Pages page of {L.websiteDomain}, and it is kept until you do.
           Pages you only read, without pressing &ldquo;Save&rdquo;, are not
-          recorded anywhere on our side{cn ? '' : ', except that an error report to Sentry can carry the cleaned address of the page where something broke'}:
-          your browsing history is never uploaded.
+          recorded anywhere on our side
+          {cn
+            ? ''
+            : ', except that an error report to Sentry can carry the cleaned address of the page where something broke'}
+          : your browsing history is never uploaded.
         </p>
         <p>
           The second is feedback you send yourself. When {name} cannot process a
