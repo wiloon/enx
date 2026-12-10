@@ -125,7 +125,7 @@ export default function PrivacyPolicyPage() {
       ? []
       : [
           [
-            'Crash reports and error diagnostics',
+            'Error reports from the website and the extension, sent to Sentry when something breaks: the error message and stack trace, the app version, your browser’s name and version, the address of the page where it happened (cleaned: origin and path only, with the query, fragment and login details removed, and path segments that look like tokens, email addresses or IDs replaced) and your user ID when the app has one. Never the page’s text, its title, text you select, the words or sentences you look up, screenshots, your email address or your IP address',
             'To find and fix bugs',
             "Per Sentry's retention period",
           ],
@@ -139,6 +139,7 @@ export default function PrivacyPolicyPage() {
       locale="en"
       enHref="/privacy"
       chineseGoverns
+      lastUpdated={cn ? LEGAL.effectiveDate : LEGAL.privacyPolicyDate}
     >
       <Section heading="Who we are">
         {cn ? (
@@ -240,8 +241,17 @@ export default function PrivacyPolicyPage() {
             </>,
             <>
               the address and title of the page, only when you press{' '}
-              <Term>Save</Term> to keep it in your saved list.
+              <Term>Save</Term> to keep it in your saved list{cn ? '.' : ';'}
             </>,
+            ...(cn
+              ? []
+              : [
+                  <>
+                    if something breaks, an <Term>error report</Term> to Sentry,
+                    with the cleaned address of the page (see &ldquo;Who else
+                    receives your data&rdquo; below).
+                  </>,
+                ]),
           ]}
         />
         <p>
@@ -251,7 +261,10 @@ export default function PrivacyPolicyPage() {
           take that access back at any time in {L.browser}&rsquo;s extension
           settings. The full text of a page is never sent to our servers. Its
           address and title are never sent or stored either, unless you press
-          &ldquo;Save&rdquo; to keep the page, or send it to us as feedback:
+          &ldquo;Save&rdquo; to keep the page,
+          {cn
+            ? ' or send it to us as feedback:'
+            : ' an error report to Sentry carries the cleaned address (never the title) when something breaks, or you send it to us as feedback:'}
           &ldquo;Send report&rdquo; on a page {name} could not read, or
           &ldquo;Send feedback&rdquo; in the extension popup or the account
           menu, where you see the cleaned address and can edit or clear it
@@ -340,8 +353,8 @@ export default function PrivacyPolicyPage() {
           browse your saved list. You can edit or delete any saved page on the
           Saved Pages page of {L.websiteDomain}, and it is kept until you do.
           Pages you only read, without pressing &ldquo;Save&rdquo;, are not
-          recorded anywhere on our side: your browsing history is never
-          uploaded.
+          recorded anywhere on our side{cn ? '' : ', except that an error report to Sentry can carry the cleaned address of the page where something broke'}:
+          your browsing history is never uploaded.
         </p>
         <p>
           The second is feedback you send yourself. When {name} cannot process a
