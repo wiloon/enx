@@ -135,8 +135,8 @@ func (m *Metrics) Handler() http.Handler {
 }
 
 // Middleware times every request and counts it by route template, method and
-// status. Register it before gin.Recovery so a panic is recorded as the 500
-// Recovery writes. CORS preflights are not recorded.
+// status. Register it before middleware.Recovery so a panic is recorded as the
+// 500 Recovery writes. CORS preflights are not recorded.
 func (m *Metrics) Middleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if c.Request.Method == http.MethodOptions {

@@ -2,6 +2,7 @@ package logger
 
 import (
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"runtime"
@@ -68,6 +69,13 @@ func Swap(l Logger) (restore func()) {
 	prev := sugaredLogger
 	sugaredLogger = l
 	return func() { sugaredLogger = prev }
+}
+
+// NewConsole builds a logger on the production console encoder writing to w,
+// so a test sees the bytes production writes.
+func NewConsole(w io.Writer) Logger {
+	core := zapcore.NewCore(getEncoder(), zapcore.AddSync(w), zapcore.DebugLevel)
+	return zap.New(core).Sugar()
 }
 
 func GetLogger() Logger {
