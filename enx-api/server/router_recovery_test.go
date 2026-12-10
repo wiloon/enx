@@ -124,7 +124,7 @@ func TestPanicErrorIsTheGoTypeOnly(t *testing.T) {
 		{"wrapped runtime.Error", func(*gin.Context) { panic(fmt.Errorf("ctx: %w", sentinelRuntimeError{})) }, "*fmt.wrapError"},
 		{"index out of range", func(*gin.Context) { s := []int{1}; _ = s[panicIndex] }, "runtime.boundsError"},
 		{"failed type assertion", func(*gin.Context) {
-			var x any = reflect.New(sentinelStructType()).Elem().Interface()
+			x := reflect.New(sentinelStructType()).Elem().Interface()
 			_ = x.(int)
 		}, "*runtime.TypeAssertionError"},
 		{"zero TypeAssertionError", func(*gin.Context) { panic(&runtime.TypeAssertionError{}) }, "*runtime.TypeAssertionError"},

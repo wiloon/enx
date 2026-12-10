@@ -81,7 +81,7 @@ func panicTypeName(v any) string {
 		return "nil"
 	}
 	stars := 0
-	for t.Kind() == reflect.Ptr {
+	for t.Kind() == reflect.Pointer {
 		stars++
 		t = t.Elem()
 	}
