@@ -69,6 +69,7 @@ describe('with a DSN', () => {
       beforeSend,
       beforeBreadcrumb,
     })
+    // jscpd:ignore-start (the test spells the expected object out on purpose, independent of init.ts)
     expect(options.dataCollection).toEqual({
       userInfo: false,
       cookies: false,
@@ -83,6 +84,7 @@ describe('with a DSN', () => {
       stackFrameVariables: false,
       frameContextLines: 0,
     })
+    // jscpd:ignore-end (the expected dataCollection object ends here)
     expect(options).not.toHaveProperty('sendDefaultPii')
     expect(options).not.toHaveProperty('enableLogs')
     expect(options).not.toHaveProperty('replaysSessionSampleRate')
