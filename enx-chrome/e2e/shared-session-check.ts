@@ -1,8 +1,13 @@
 import { clerk } from '@clerk/testing/playwright'
 import type { Browser } from '@playwright/test'
 import { E2E_USER_EMAIL } from './auth'
+import {
+  CLERK_REQUESTS_ATTACHMENT,
+  countClerkRequests,
+  type ClerkRequestCounter,
+} from './clerk-requests'
 import { hasClerkUser } from './clerk-signin'
-import { expect } from './fixtures'
+import { expect, test } from './fixtures'
 import {
   authStatePath,
   parseState,
@@ -33,6 +38,8 @@ export async function expectSharedUserStillSignedIn(
   const snapshot = parseState(readStateText(file))
   expect(snapshot, `shared snapshot ${file} must exist`).not.toBeNull()
   const context = await browser.newContext({ storageState: snapshot! })
+  const requests: ClerkRequestCounter = { count: 0 }
+  countClerkRequests(context, requests)
   try {
     const page = await context.newPage()
     await page.goto(`${uiOrigin}/`)
@@ -51,6 +58,11 @@ export async function expectSharedUserStillSignedIn(
       )
     ).toBe(E2E_USER_EMAIL)
   } finally {
+    // A second attachment: the reporter sums every one with this name.
+    await test.info().attach(CLERK_REQUESTS_ATTACHMENT, {
+      body: JSON.stringify({ count: requests.count }),
+      contentType: 'application/json',
+    })
     await context.close()
   }
 }
