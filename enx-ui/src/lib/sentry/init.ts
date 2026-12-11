@@ -52,7 +52,9 @@ export function initSentry(env: SentryEnv): void {
         dsn,
         ...(release !== '' && { release }),
         environment: env.EDITION === 'cn' ? 'cn' : 'global',
-        tracesSampleRate: 0,
+        // No tracesSampleRate: any value (even 0) enables spans and adds the
+        // tracing integrations. No OTel setup either (ADR-117 Decision 1).
+        enableOpenTelemetrySetup: false,
         dataCollection: DATA_COLLECTION,
         integrations: (defaults) =>
           defaults.filter((i) => !DROPPED_INTEGRATIONS.has(i.name)),

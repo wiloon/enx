@@ -87,6 +87,23 @@ describe('instrumentation.ts', () => {
       expect(JSON.stringify(event)).not.toContain('secret-token-123')
       expect(JSON.stringify(event)).not.toContain('a@b.com')
     })
+
+    it('runs the real client with tracing off', async () => {
+      const { register } = await import('../instrumentation')
+
+      register()
+      const { getClient, flush } = await import('@sentry/nextjs')
+      await flush(2000)
+
+      const client = getClient()
+      const options = client?.getOptions()
+      expect(options?.tracesSampleRate).toBeUndefined()
+      expect(options?.tracesSampler).toBeUndefined()
+      expect(options?.enableOpenTelemetrySetup).toBe(false)
+      for (const name of ['Prisma', 'BrowserTracing']) {
+        expect(client?.getIntegrationByName(name)).toBeUndefined()
+      }
+    })
   })
 
   describe('without a DSN', () => {

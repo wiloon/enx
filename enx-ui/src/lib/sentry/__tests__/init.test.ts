@@ -65,7 +65,7 @@ describe('with a DSN', () => {
       dsn: DSN,
       release: '1.2.3',
       environment: 'cn',
-      tracesSampleRate: 0,
+      enableOpenTelemetrySetup: false,
       beforeSend,
       beforeBreadcrumb,
     })
@@ -85,6 +85,7 @@ describe('with a DSN', () => {
       frameContextLines: 0,
     })
     // jscpd:ignore-end (the expected dataCollection object ends here)
+    expect(options).not.toHaveProperty('tracesSampleRate')
     expect(options).not.toHaveProperty('sendDefaultPii')
     expect(options).not.toHaveProperty('enableLogs')
     expect(options).not.toHaveProperty('replaysSessionSampleRate')
