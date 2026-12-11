@@ -3,6 +3,7 @@
 // build and the bundle check cannot disagree.
 
 import { resolveBuildTarget } from './targets.ts'
+import { TAG_PREFIX } from './version.ts'
 
 type Env = Record<string, string | undefined>
 
@@ -37,6 +38,49 @@ export function sentryDefine(config: SentryBuildConfig): Record<string, string> 
     'import.meta.env.VITE_SENTRY_DSN':
       config.dsn === undefined ? 'undefined' : JSON.stringify(config.dsn),
     __SENTRY_ENABLED__: JSON.stringify(config.enabled),
+  }
+}
+
+export interface SentryUploadConfig {
+  /** Options for `sentryVitePlugin`; undefined when nothing is uploaded. */
+  plugin:
+    | {
+        org: string
+        project: string
+        authToken: string
+        release: { name: string }
+        sourcemaps: { filesToDeleteAfterUpload: string[] }
+      }
+    | undefined
+  /** `build.sourcemap`: maps exist only when they are uploaded. */
+  sourcemap: 'hidden' | false
+}
+
+/**
+ * Source map upload (ADR-117 Decision 1): on for the production target when
+ * an auth token is present. The release name is the one errorReporting.ts
+ * reports, TAG_PREFIX + the stamped version.
+ */
+export function sentryUploadConfig(
+  target: { name: string },
+  env: Env,
+  version: string
+): SentryUploadConfig {
+  const authToken = env.SENTRY_AUTH_TOKEN
+  if (target.name !== 'production' || typeof authToken !== 'string' || authToken === '') {
+    return { plugin: undefined, sourcemap: false }
+  }
+  return {
+    plugin: {
+      org: 'starlabrys',
+      project: 'enx-chrome',
+      authToken,
+      release: { name: `${TAG_PREFIX}${version}` },
+      sourcemaps: {
+        filesToDeleteAfterUpload: ['./dist-production/**/*.map'],
+      },
+    },
+    sourcemap: 'hidden',
   }
 }
 

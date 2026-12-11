@@ -6,7 +6,11 @@ import { defineConfig, loadEnv } from 'vite'
 import manifest from './manifest.json' with { type: 'json' }
 import { gitCommit, gitVersion } from './scripts/version.mjs'
 import { buildManifest } from './src/config/manifest.ts'
-import { sentryBuildConfig, sentryDefine } from './src/config/sentryBuildConfig.ts'
+import {
+  sentryBuildConfig,
+  sentryDefine,
+  sentryUploadConfig,
+} from './src/config/sentryBuildConfig.ts'
 import { resolveBuildTarget, stampedEnv } from './src/config/targets.ts'
 
 // The extension version comes from the nearest chrome-v* git tag (ADR-031
@@ -17,7 +21,7 @@ const version = gitVersion()
 const commit = gitCommit()
 const builtAt = new Date().toISOString()
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(async ({ mode }) => {
   // Load env file based on `mode` in the current working directory.
   // Vite automatically loads .env, .env.local, .env.[mode], .env.[mode].local files
   const env = loadEnv(mode, process.cwd(), '')
@@ -28,6 +32,10 @@ export default defineConfig(({ mode }) => {
   // below, so the bundle carries only this target -- never the whole table.
   const target = resolveBuildTarget(mode, env)
   const targetName = target.name
+
+  // Source maps are built and uploaded only for a production build with a
+  // SENTRY_AUTH_TOKEN (ADR-117 Decision 1); otherwise the plugin isn't loaded.
+  const upload = sentryUploadConfig(target, env, version)
 
   console.log('🔧 Vite Config - mode:', mode)
   console.log('🔧 Vite Config - target:', targetName)
@@ -47,6 +55,9 @@ export default defineConfig(({ mode }) => {
           version
         ) as unknown as ManifestV3Export,
       }),
+      ...(upload.plugin
+        ? [(await import('@sentry/vite-plugin')).sentryVitePlugin(upload.plugin)]
+        : []),
     ],
     define: {
       __APP_VERSION__: JSON.stringify(version),
@@ -93,6 +104,7 @@ export default defineConfig(({ mode }) => {
       // can sit on disk at the same time -- each gets loaded unpacked into its
       // own Chrome profile instead of one overwriting the other.
       outDir: `dist-${targetName}`,
+      sourcemap: upload.sourcemap,
       // The large chunks are vendor code that's already appropriately code-split
       // and mostly lazy-loaded (Clerk's clerk-js + its per-feature chunks, incl.
       // the never-used Web3 wallet buttons behind a dynamic import; Sentry). The
