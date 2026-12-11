@@ -1470,7 +1470,10 @@ describe('global edition privacy policy: error reports', () => {
       purpose: 'Error reporting',
       reports: /error report/i,
       cleaned: /origin and path only/i,
+      sent: /error type and stack-trace positions/i,
+      oldMessage: /error message and stack trace/,
       excluded: [
+        /error message text/,
         /page’s text/,
         /its title/,
         /text you select/,
@@ -1491,7 +1494,10 @@ describe('global edition privacy policy: error reports', () => {
       purpose: '错误报告',
       reports: /错误报告/,
       cleaned: /只保留来源和路径/,
+      sent: /错误类型和调用栈位置/,
+      oldMessage: /错误信息和调用栈/,
       excluded: [
+        /错误信息文字/,
         /页面的正文/,
         /页面的标题/,
         /你划选的文字/,
@@ -1515,6 +1521,17 @@ describe('global edition privacy policy: error reports', () => {
     return row as HTMLElement
   }
 
+  const expectReportDisclosure = (
+    row: HTMLElement,
+    w: (typeof words)[keyof typeof words]
+  ) => {
+    expect(row).toHaveTextContent(w.cleaned)
+    for (const excluded of w.excluded) expect(row).toHaveTextContent(excluded)
+    expect(row).toHaveTextContent(w.sent)
+    expect(row).not.toHaveTextContent(w.oldMessage)
+    expect(row).not.toHaveTextContent(w.forbidden)
+  }
+
   const paragraphWith = (main: HTMLElement, text: RegExp): HTMLElement => {
     const p = Array.from(main.querySelectorAll('p')).find((e) =>
       text.test(e.textContent ?? '')
@@ -1531,9 +1548,7 @@ describe('global edition privacy policy: error reports', () => {
       const row = rowWith(sectionOf(main, w.providers), /Sentry/)
 
       expect(row).toHaveTextContent(w.purpose)
-      expect(row).toHaveTextContent(w.cleaned)
-      for (const excluded of w.excluded) expect(row).toHaveTextContent(excluded)
-      expect(row).not.toHaveTextContent(w.forbidden)
+      expectReportDisclosure(row, w)
     }
   )
 
@@ -1544,9 +1559,7 @@ describe('global edition privacy policy: error reports', () => {
       const { main } = await renderRoute('privacy', locale)
       const row = rowWith(sectionOf(main, w.stored), w.reports)
 
-      expect(row).toHaveTextContent(w.cleaned)
-      for (const excluded of w.excluded) expect(row).toHaveTextContent(excluded)
-      expect(row).not.toHaveTextContent(w.forbidden)
+      expectReportDisclosure(row, w)
       expect(row).toHaveTextContent(w.extensionWord)
     }
   )

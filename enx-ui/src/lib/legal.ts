@@ -177,9 +177,9 @@ export const SUBPROCESSORS = [
     // no tracing, a cleaned page address (ADR-076 Decision 3), and none of
     // the excluded content. Change the filtering and this text together.
     purposeZh: '错误报告',
-    data: 'Error message and stack trace, app version, browser name and version, the address of the page where the error happened (cleaned: origin and path only, with the query, fragment and login details removed, and path segments that look like tokens, email addresses or IDs replaced), and your user ID when the app has one. A report never includes the page’s text, its title, text you select, the words or sentences you look up, screenshots, your email address or your IP address',
+    data: 'Error type and stack-trace positions, app version, browser name and version, the address of the page where the error happened (cleaned: origin and path only, with the query, fragment and login details removed, and path segments that look like tokens, email addresses or IDs replaced), and your user ID when the app has one. A report never includes the error message text, the page’s text, its title, text you select, the words or sentences you look up, screenshots, your email address or your IP address',
     dataZh:
-      '错误信息和调用栈、应用版本、浏览器名称和版本、出错页面的地址（经过清理：只保留来源和路径，去掉查询参数、片段和登录信息，路径中像令牌、邮箱或 ID 的部分会被替换），以及你的用户 ID（应用有用户 ID 时才带上）。报告从不包含页面的正文、页面的标题、你划选的文字、你查询的单词或句子、截图、你的邮箱或你的 IP 地址',
+      '错误类型和调用栈位置、应用版本、浏览器名称和版本、出错页面的地址（经过清理：只保留来源和路径，去掉查询参数、片段和登录信息，路径中像令牌、邮箱或 ID 的部分会被替换），以及你的用户 ID（应用有用户 ID 时才带上）。报告从不包含错误信息文字、页面的正文、页面的标题、你划选的文字、你查询的单词或句子、截图、你的邮箱或你的 IP 地址',
     location: 'United States',
     locationZh: '美国',
     url: 'https://sentry.io/privacy/',
