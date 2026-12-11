@@ -125,7 +125,7 @@ export default function PrivacyPolicyPage() {
       ? []
       : [
           [
-            'Error reports from the website and the extension, sent to Sentry when something breaks: the error message and stack trace, the app version, your browser’s name and version, the address of the page where it happened (cleaned: origin and path only, with the query, fragment and login details removed, and path segments that look like tokens, email addresses or IDs replaced) and your user ID when the app has one. Never the page’s text, its title, text you select, the words or sentences you look up, screenshots, your email address or your IP address',
+            'Error reports from the website and the extension, sent to Sentry when something breaks: the error type and stack-trace positions, the app version, your browser’s name and version, the address of the page where it happened (cleaned: origin and path only, with the query, fragment and login details removed, and path segments that look like tokens, email addresses or IDs replaced) and your user ID when the app has one. Never the error message text, the page’s text, its title, text you select, the words or sentences you look up, screenshots, your email address or your IP address',
             'To find and fix bugs',
             "Per Sentry's retention period",
           ],
