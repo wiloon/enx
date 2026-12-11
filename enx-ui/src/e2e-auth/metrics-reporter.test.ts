@@ -59,14 +59,13 @@ function run(dir: string) {
     { configFile: path.join(dir, 'playwright.config.ts') } as FullConfig,
     { allTests: () => all } as Suite
   )
-  reporter.onStdOut('[e2e-clerk-signin] kind=setup pid=1\n', passing, undefined)
+  reporter.onStdOut('[e2e-clerk-signin] kind=setup pid=1\n', passing)
   reporter.onStdOut(
     '[e2e-clerk-signin] kind=fallback pid=2\nnoise\n[e2e-clerk-signin] kind=setup pid=2\n',
-    flaky,
-    undefined
+    flaky
   )
-  reporter.onStdOut(Buffer.from('[e2e-clerk-signin] kind=odd\n'), undefined, undefined)
-  reporter.onStdOut('other output\n', passing, undefined)
+  reporter.onStdOut(Buffer.from('[e2e-clerk-signin] kind=odd\n'))
+  reporter.onStdOut('other output\n', passing)
   reporter.onTestEnd(passing, result('passed', 2))
   reporter.onTestEnd(flaky, result('failed', 3))
   reporter.onTestEnd(flaky, result('passed', 4, 1))
