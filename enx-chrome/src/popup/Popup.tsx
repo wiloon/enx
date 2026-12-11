@@ -44,7 +44,6 @@ import {
   sanitizePageUrl,
   sendPageReport,
 } from '@/lib/pageReport'
-import { initSentry } from '@/lib/sentry'
 import { useAuthSession } from '@/lib/auth'
 import { selectPopupAuth } from '@/lib/auth/selectPopupAuth'
 import { errorAtom, userAtom } from '@/store/atoms'
@@ -57,8 +56,6 @@ import { Provider, useAtom, useSetAtom } from 'jotai'
 import { type ReactNode, useEffect, useState } from 'react'
 
 const popupAuth = selectPopupAuth(config.auth)
-
-initSentry()
 
 // heroicons has no side-panel glyph: a window whose right column is filled,
 // drawn in the same 24px / 1.5 stroke style as the outline set.

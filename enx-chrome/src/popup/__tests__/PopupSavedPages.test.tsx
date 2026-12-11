@@ -34,7 +34,6 @@ jest.mock('@/config/env', () => ({
   },
 }))
 
-jest.mock('@/lib/sentry', () => ({ initSentry: jest.fn() }))
 jest.mock('@/components/CatglishLogo', () => {
   function MockCatglishLogo() {
     return <div data-testid="catglish-logo" />

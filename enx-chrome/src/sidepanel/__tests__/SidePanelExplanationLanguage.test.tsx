@@ -10,7 +10,6 @@ import {
   within,
 } from '@testing-library/react'
 
-jest.mock('@/lib/sentry', () => ({ initSentry: jest.fn() }))
 jest.mock('@/config/env', () => ({
   config: { frontendBaseUrl: 'http://localhost:3000' },
 }))

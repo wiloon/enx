@@ -17,8 +17,13 @@ function fixture(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }))
   return root
 }
-function run(root) {
-  return spawnSync(process.execPath, [checker, root], { encoding: 'utf8' })
+// The checker decides "a DSN was stamped" from the build environment, as
+// vite.config.ts does; an empty VITE_SENTRY_DSN means none.
+function run(root, dsn = '') {
+  return spawnSync(process.execPath, [checker, root], {
+    encoding: 'utf8',
+    env: { ...process.env, VITE_SENTRY_DSN: dsn, VITE_ENV: 'production' },
+  })
 }
 
 test('rejects an unquoted env object key in a nested bundle', t => {
@@ -88,6 +93,22 @@ test('accepts a clean JavaScript bundle', t => {
   const result = run(root)
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /Checked 1 JavaScript bundles/)
+})
+
+for (const sdk of ['const n = "sentry.javascript.react"', 'import "@sentry/core"']) {
+  test(`rejects Sentry SDK code (${sdk}) when no DSN was stamped`, t => {
+    const root = fixture(t)
+    writeFileSync(join(root, 'bundle.js'), sdk)
+    const result = run(root)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /bundle\.js.*Sentry SDK/)
+  })
+}
+test('accepts Sentry SDK code when a DSN was stamped', t => {
+  const root = fixture(t)
+  writeFileSync(join(root, 'bundle.js'), 'const n = "sentry.javascript.react"')
+  const result = run(root, 'https://key@o1.ingest.sentry.io/2')
+  assert.equal(result.status, 0, result.stderr)
 })
 
 test('TypeScript rejects build env keys outside the shared allowlist', () => {

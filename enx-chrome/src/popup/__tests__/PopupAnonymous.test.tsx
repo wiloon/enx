@@ -4,7 +4,6 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 
 jest.mock('@/config/env')
-jest.mock('@/lib/sentry', () => ({ initSentry: jest.fn() }))
 jest.mock('@/lib/enableLearningMode', () => ({
   disableLearningModeOnTab: jest.fn(),
   enableLearningModeOnTab: jest.fn(async () => ({

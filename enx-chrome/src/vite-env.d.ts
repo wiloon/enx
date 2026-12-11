@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 
 declare const __APP_VERSION__: string
+// true only in a build that stamped a Sentry DSN (src/config/sentryBuildConfig.ts).
+declare const __SENTRY_ENABLED__: boolean
 
 interface ImportMetaEnv {
   readonly VITE_SENTRY_DSN: string
