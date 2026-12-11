@@ -1,5 +1,5 @@
 ---
-status: superseded by ADR-129, ADR-130, ADR-131, ADR-132, ADR-133, ADR-134, ADR-135, ADR-136, ADR-137, ADR-138, ADR-139, ADR-140
+status: superseded by ADR-129, ADR-130, ADR-131, ADR-132, ADR-133, ADR-134, ADR-135, ADR-136, ADR-137, ADR-138, ADR-139, ADR-140, ADR-141
 date: 2026-11-27
 related: adr-030（查词 provider 链；本 ADR 推翻其 Options B1，改写 Wiktionary 的形态和许可证版本）、adr-044（服务端偏好；本 ADR 让它支持枚举）、adr-045 / adr-091（AI 兜底与 AI 候选释义；本 ADR 加英文版）、adr-024（语境释义）、adr-079（批量释义预取与缓存）、adr-018（`Resolve` 是唯一查词入口）、adr-021（管理员词典页）、adr-048（试用积分）、adr-076（用户反馈）、adr-095（匿名查词，不在范围内）、#1103、#1230、#1170、#672、#1229、#1231、#1233、#1238、#1239、#1241
 ---
@@ -17,6 +17,7 @@ related: adr-030（查词 provider 链；本 ADR 推翻其 Options B1，改写 W
 > | 决策 5 查词 | 查词路径和变形词在 [ADR-133](adr-133-english-lookup.md)，`words` 行是词的身份在 [ADR-134](adr-134-words-row-is-word-identity.md)，英文 AI 兜底在 [ADR-135](adr-135-english-ai-word-fallback.md) |
 > | 决策 6 例句 | [ADR-136](adr-136-examples-from-dictionary-only.md) |
 > | 决策 7 显示 | 浮层、`/lookup`、单词列表在 [ADR-137](adr-137-english-definitions-display.md)，侧边栏卡片在 [ADR-138](adr-138-sidepanel-cards-keep-lookup-language.md)，语境释义和整句在 [ADR-139](adr-139-ai-explanations-follow-explanation-language.md)，单词卡义项折叠在 ADR-103 |
+> | 决策 7 复习卡 | [ADR-141](adr-141-review-cards-chinese-only-for-now.md) |
 > | 决策 8 缓存按语言区分 | [ADR-140](adr-140-dictionary-cache-per-explanation-language.md) |
 > | 决策 9 试用有效期 30 天 | ADR-048（试用）和 ADR-051（被邀请人），两份正文已是 30 天 |
 > | 不在范围内：匿名查词的英英释义 | ADR-129 决定 4 |
