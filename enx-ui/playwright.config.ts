@@ -2,6 +2,7 @@ import { defineConfig } from '@playwright/test'
 import { SITE } from './src/lib/site'
 import { initAuthRunId, loginAvailable } from './e2e/auth-state'
 import { CN_ORIGIN, ZH_ORIGIN, e2eProjects } from './e2e/e2e-projects'
+import { clerkPublishableKey } from './e2e/clerk-publishable-key'
 import { scaled } from './e2e/timeout-scale'
 
 // Before Playwright forks workers, so auth-setup and every signed-in worker
@@ -21,9 +22,7 @@ const NEXT_ENV = {
   API_BASE_URL: E2E_API_STUB_ORIGIN,
   ENX_EXTENSION_ID: SITE.chromeExtensionId,
   ENX_EXTENSION_WEB_STORE_URL: SITE.chromeWebStoreUrl,
-  CLERK_PUBLISHABLE_KEY:
-    process.env.CLERK_PUBLISHABLE_KEY ||
-    'pk_test_cmF0aW9uYWwtZGVlci00NDUwLmNsZXJrLmFjY291bnRzLmRldiQ',
+  CLERK_PUBLISHABLE_KEY: clerkPublishableKey(),
   NEXT_PUBLIC_CLERK_SIGN_IN_URL: '/sign-in',
   NEXT_PUBLIC_CLERK_SIGN_UP_URL: '/sign-up',
   NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL: '/app',
@@ -40,7 +39,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: process.env.CI ? 1 : undefined,
-  reporter: 'html',
+  reporter: [['html'], ['./e2e/metrics-reporter.ts']],
   use: {
     baseURL: 'http://localhost:3000',
     trace: 'on-first-retry',
