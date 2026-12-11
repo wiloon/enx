@@ -104,6 +104,13 @@ export default defineConfig(({ mode }) => {
         // page -- opened per tab via chrome.sidePanel.setOptions -- is listed
         // here instead.
         input: { sidepanel: 'sidepanel.html' },
+        // Hash-only JS names so the Sentry filter's BUILD_ASSET_PATTERN can
+        // accept only `assets/<8-char hash>.js` (#1693); a crafted sourceURL
+        // cannot smuggle a secret into a kept frame filename.
+        output: {
+          entryFileNames: 'assets/[hash].js',
+          chunkFileNames: 'assets/[hash].js',
+        },
       },
     },
   }

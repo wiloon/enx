@@ -1,12 +1,14 @@
 import { sanitizePageUrl } from '../pageReport'
 import { createEventFilter } from './eventFilter'
 
-// The JavaScript the build emits: entry and chunk files under assets/ (crxjs
-// and Rollup name them `<name>-<8-char hash>.js`). A path must match exactly
-// to keep its name in an event, so an unhashed name such as
-// `assets/enx-secret-phrase.js` is not a build asset.
+// The JavaScript the build emits under assets/: hash-only entry/chunk files
+// (`vite.config.ts` sets entryFileNames/chunkFileNames to `assets/[hash].js`)
+// plus crxjs's content-script loader, which keeps a fixed name prefix
+// (`content.tsx-loader-<8-char hash>.js`). The name part is that closed set;
+// only the hash varies. A crafted sourceURL such as `assets/enx-secret-phrase.js`
+// or `assets/enx-secret-phrase-Ab1_x9Zq.js` is not a build asset.
 export const BUILD_ASSET_PATTERN =
-  /^assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.js$/
+  /^assets\/(?:[A-Za-z0-9_-]{8}|content\.tsx-loader-[A-Za-z0-9_-]{8})\.js$/
 
 export interface ChromeEventFilterOptions {
   /** This extension's id (chrome.runtime.id). */

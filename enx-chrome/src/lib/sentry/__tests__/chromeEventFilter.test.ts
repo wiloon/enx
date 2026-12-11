@@ -53,10 +53,12 @@ describe('sanitizeEvent', () => {
       `${OWN}/assets/${SECRET}.html?x=1`,
       `${OWN}/${SECRET}/popup-1.js#frag`,
       `${OWN}/assets/popup-1.js/${SECRET}`,
-      `${OWN}/assets/${SECRET}.js`
+      `${OWN}/assets/${SECRET}.js`,
+      `${OWN}/assets/${SECRET}-Ab1_x9Zq.js`
     )
     const out = sanitizeEvent(event)
     expect(framesOf(out).map(frame => frame.filename)).toEqual([
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -68,9 +70,16 @@ describe('sanitizeEvent', () => {
 
   it('keeps a known build asset without its query and fragment', () => {
     const out = sanitizeEvent(
-      eventWithFrames(`${OWN}/assets/popup-Ab1_x9Zq.js?v=${SECRET}#${SECRET}`)
+      eventWithFrames(
+        `${OWN}/assets/Ab1_x9Zq.js?v=${SECRET}#${SECRET}`,
+        `${OWN}/assets/content.tsx-loader-Ab1_x9Zq.js?v=${SECRET}#${SECRET}`
+      )
     )
-    expect(framesOf(out)[0].filename).toBe(`${OWN}/assets/popup-Ab1_x9Zq.js`)
+    expect(framesOf(out).map(frame => frame.filename)).toEqual([
+      `${OWN}/assets/Ab1_x9Zq.js`,
+      `${OWN}/assets/content.tsx-loader-Ab1_x9Zq.js`,
+    ])
+    expect(JSON.stringify(out)).not.toContain(SECRET)
   })
 
   it('reduces a host-page frame URL to origin and redacted path', () => {
