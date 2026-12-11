@@ -1,7 +1,9 @@
 // ENX Background Script - Handles API communication and message routing
 // Error reporting is src/lib/errorReporting.ts: a scoped client, never Sentry.init.
 
+import { SENTRY_ENABLED } from '@/config/sentryBuild'
 import { createErrorReporter } from '@/lib/errorReporting'
+import { loadWorkerSdk } from './sentrySdk'
 import {
   createDictionaryCache,
   openDictionaryCache,
@@ -411,7 +413,11 @@ const signedInUserId = async (): Promise<string | null> => {
 
 // ADR-117: errors from the worker go to Sentry when the build carries it. The
 // user is whoever Clerk says is signed in at the moment of the error.
-const errorReporter = createErrorReporter('worker', signedInUserId)
+const errorReporter = createErrorReporter(
+  'worker',
+  signedInUserId,
+  SENTRY_ENABLED ? loadWorkerSdk : undefined
+)
 
 const makeReadingPositionWriter = () =>
   createReadingPositionWriter({

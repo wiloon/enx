@@ -18,6 +18,8 @@ import {
   createChromeEventFilter,
 } from './sentry/chromeEventFilter'
 
+export type SentrySdk = typeof import('@sentry/browser')
+
 export type ReportContext = 'worker' | 'sidepanel' | 'popup' | 'options'
 
 /** Where an error was caught; becomes the event's `mechanism.type`. */
@@ -33,7 +35,6 @@ export interface ErrorReporter {
 }
 
 const NO_REPORTER: ErrorReporter = { report() {} }
-
 /** The account-session owner the worker writes (background.ts). */
 export const ACCOUNT_SESSION_OWNER_KEY = 'enx-account-session-owner'
 
@@ -43,13 +44,17 @@ export const ACCOUNT_SESSION_OWNER_KEY = 'enx-account-session-owner'
  */
 export function createErrorReporter(
   context: ReportContext,
-  userId: () => Promise<string | null> | string | null
+  userId: () => Promise<string | null> | string | null,
+  loadSdk?: () => Promise<SentrySdk>
 ): ErrorReporter {
   if (!SENTRY_ENABLED) return NO_REPORTER
   const dsn = readBuildEnv('VITE_SENTRY_DSN')
   if (!dsn) return NO_REPORTER
 
-  const scope = import('@sentry/browser').then(sentry => {
+  // A service worker cannot import() (HTML spec), so the worker passes a
+  // loader over a static import; pages take the lazy chunk.
+  const load = loadSdk ?? (() => import('@sentry/browser'))
+  const scope = load().then(sentry => {
     const { sanitizeEvent, beforeBreadcrumb } = createChromeEventFilter({
       extensionId: chrome.runtime.id,
       assetPattern: BUILD_ASSET_PATTERN,
@@ -58,7 +63,6 @@ export function createErrorReporter(
       dsn,
       release: `${TAG_PREFIX}${APP_VERSION}`,
       environment: config.environment,
-      sendDefaultPii: false,
       stackParser: sentry.defaultStackParser,
       // Resolves fetch when sending, from the extension's own origin.
       transport: options =>
