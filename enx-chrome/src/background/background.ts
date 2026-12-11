@@ -1,6 +1,7 @@
 // ENX Background Script - Handles API communication and message routing
-// Note: Sentry initialization is skipped in service worker context to avoid import issues
+// Error reporting is src/lib/errorReporting.ts: a scoped client, never Sentry.init.
 
+import { createErrorReporter } from '@/lib/errorReporting'
 import {
   createDictionaryCache,
   openDictionaryCache,
@@ -407,6 +408,10 @@ const signedInUserId = async (): Promise<string | null> => {
     return null
   }
 }
+
+// ADR-117: errors from the worker go to Sentry when the build carries it. The
+// user is whoever Clerk says is signed in at the moment of the error.
+const errorReporter = createErrorReporter('worker', signedInUserId)
 
 const makeReadingPositionWriter = () =>
   createReadingPositionWriter({
@@ -1353,6 +1358,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       }
     } catch (error) {
       console.error('Error handling message:', error)
+      errorReporter.report(error, 'auto.worker.onmessage')
       return { success: false, error: 'Internal error' }
     }
   }
@@ -2249,11 +2255,13 @@ const handleRemoveSavedPage = async (id?: string) => {
 // Handle service worker errors
 self.addEventListener('error', event => {
   console.error('ENX Service worker error:', event.error)
+  errorReporter.report(event.error, 'auto.browser.onerror')
 })
 
 // Handle unhandled promise rejections
 self.addEventListener('unhandledrejection', event => {
   console.error('ENX Unhandled promise rejection:', event.reason)
+  errorReporter.report(event.reason, 'auto.browser.unhandledrejection')
 })
 
 // Initialize background script

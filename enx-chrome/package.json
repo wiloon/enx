@@ -31,6 +31,7 @@
     "@clerk/chrome-extension": "^3.1.85",
     "@floating-ui/dom": "^1.8.0",
     "@heroicons/react": "^2.2.0",
+    "@sentry/browser": "^11.24.0",
     "@sentry/react": "^11.0.0",
     "idb": "^8.0.4",
     "jotai": "^3.0.0",
