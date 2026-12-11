@@ -145,6 +145,75 @@ describe('page error reporting, enabled', () => {
     const both = await sentEvents(reporting!.fetchMock, 2)
     expect(both[1].user).toBeUndefined()
   })
+
+  describe('user lookup deadline', () => {
+    const DEADLINE_MS = 2000
+
+    // Holds back the 2s deadline timer so the test fires it by hand; every
+    // other timer (the SDK's, sentEvents' polling) stays real.
+    function holdDeadline() {
+      const realSetTimeout = globalThis.setTimeout
+      let fire: (() => void) | undefined
+      jest.spyOn(globalThis, 'setTimeout').mockImplementation(((
+        handler: () => void,
+        delay?: number,
+        ...rest: unknown[]
+      ) => {
+        if (delay === DEADLINE_MS) {
+          fire = handler
+          return 0 as unknown as ReturnType<typeof setTimeout>
+        }
+        return realSetTimeout(handler, delay, ...rest)
+      }) as typeof setTimeout)
+      return {
+        async armed() {
+          for (let i = 0; i < 200 && !fire; i++) {
+            await new Promise(resolve => realSetTimeout(resolve, 5))
+          }
+          expect(fire).toBeDefined()
+        },
+        fire: () => fire!(),
+      }
+    }
+
+    it('sends the event without a user when the lookup never settles', async () => {
+      const { createErrorReporter } = await load()
+      const deadline = holdDeadline()
+      const reporter = createErrorReporter(
+        'worker',
+        () => new Promise<string | null>(() => {}),
+        () => import('@sentry/browser')
+      )
+
+      reporter.report(new Error('x'), 'auto.worker.onmessage')
+      await deadline.armed()
+      deadline.fire()
+
+      const events = await sentEvents(reporting!.fetchMock, 1)
+      expect(events).toHaveLength(1)
+      expect(events[0].user).toBeUndefined()
+    })
+
+    it('keeps the user when the lookup settles before the deadline', async () => {
+      const { createErrorReporter } = await load()
+      const deadline = holdDeadline()
+      let settle!: (id: string) => void
+      const reporter = createErrorReporter(
+        'worker',
+        () => new Promise<string | null>(resolve => (settle = resolve)),
+        () => import('@sentry/browser')
+      )
+
+      reporter.report(new Error('x'), 'auto.worker.onmessage')
+      await deadline.armed()
+      settle('user-a')
+      deadline.fire()
+
+      const events = await sentEvents(reporting!.fetchMock, 1)
+      expect(events).toHaveLength(1)
+      expect(events[0].user).toEqual({ id: 'user-a' })
+    })
+  })
 })
 
 describe('page error reporting, disabled', () => {
