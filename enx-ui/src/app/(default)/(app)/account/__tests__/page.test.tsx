@@ -15,6 +15,9 @@ jest.mock('@/services/api', () => ({
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ isAuthenticated: true, isLoading: false }),
 }))
+jest.mock('@/auth/context', () => ({
+  useAuthContext: () => ({ subject: 'clerk-user' }),
+}))
 
 const api = apiService as jest.Mocked<typeof apiService>
 

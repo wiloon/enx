@@ -9,6 +9,7 @@ import NavigationProgressBar from '@/components/site/NavigationProgressBar'
 import QueryProvider from '@/providers/QueryProvider'
 import ApiAuthBridge from '@/providers/ApiAuthBridge'
 import ReferralClaimer from '@/providers/ReferralClaimer'
+import SentryUser from '@/providers/SentryUser'
 import RuntimeEnvScript from '@/providers/RuntimeEnvScript'
 import type { UiLanguage } from '@/lib/uiLanguage'
 
@@ -50,6 +51,7 @@ export default function RootDocument({
             <QueryProvider>
               <ApiAuthBridge />
               <ReferralClaimer />
+              <SentryUser />
               <Suspense fallback={null}>
                 <NavigationProgressBar />
               </Suspense>

@@ -20,6 +20,15 @@ jest.mock('@/services/api', () => ({
   },
 }))
 jest.mock('@/hooks/useAuth', () => ({ useAuth: jest.fn() }))
+// useMe keys its query by the session subject: a signed-in test account when
+// the mocked useAuth says so.
+jest.mock('@/auth/context', () => ({
+  useAuthContext: () => ({
+    subject: jest.requireMock('@/hooks/useAuth').useAuth().isAuthenticated
+      ? 'u1'
+      : null,
+  }),
+}))
 
 const api = apiService as jest.Mocked<typeof apiService>
 const auth = useAuth as jest.Mock

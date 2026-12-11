@@ -9,6 +9,7 @@ const value: AuthContextValue = {
   isLoaded: true,
   isSignedIn: false,
   user: null,
+  subject: null,
   signIn: () => undefined,
   logout: () => undefined,
   getToken: async () => null,
