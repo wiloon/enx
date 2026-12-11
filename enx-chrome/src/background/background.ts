@@ -4,6 +4,8 @@
 import { SENTRY_ENABLED } from '@/config/sentryBuild'
 import { createErrorReporter } from '@/lib/errorReporting'
 import { loadWorkerSdk } from './sentrySdk'
+import { createEnvelopeForwarder } from './sentryForwarder'
+import { readBuildEnv } from '@/config/buildEnv'
 import {
   createDictionaryCache,
   openDictionaryCache,
@@ -413,10 +415,16 @@ const signedInUserId = async (): Promise<string | null> => {
 
 // ADR-117: errors from the worker go to Sentry when the build carries it. The
 // user is whoever Clerk says is signed in at the moment of the error.
+const workerSdkLoader = SENTRY_ENABLED ? loadWorkerSdk : undefined
 const errorReporter = createErrorReporter(
   'worker',
   signedInUserId,
-  SENTRY_ENABLED ? loadWorkerSdk : undefined
+  workerSdkLoader
+)
+// Content scripts hand their error envelopes to the worker to post.
+const forwardSentryEnvelope = createEnvelopeForwarder(
+  readBuildEnv('VITE_SENTRY_DSN'),
+  workerSdkLoader
 )
 
 const makeReadingPositionWriter = () =>
@@ -1351,6 +1359,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         case 'pinHintDismissed':
           await dismissPinHint()
+          return { success: true }
+
+        case 'SENTRY_ENVELOPE':
+          await forwardSentryEnvelope(request.envelope)
           return { success: true }
 
         case 'hello':

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sentry host page</title>
+    <!-- The page's own Sentry, a different project from the extension's. The
+         bundle is served from node_modules by the e2e spec (page.route). -->
+    <script src="/sentry-host-bundle.js"></script>
+    <script>
+      Sentry.init({ dsn: 'http://host@localhost:8766/2' })
+      setTimeout(() => {
+        throw new Error('enx-host-page-error')
+      }, 0)
+    </script>
+  </head>
+  <body>
+    <article>
+      <p>
+        The harbour pilot keeps a lantern on the quay, and
+        <span id="target">enxselectedword</span> is the only word anyone
+        selects here, while the host page text stays on the host page.
+      </p>
+    </article>
+  </body>
+</html>
