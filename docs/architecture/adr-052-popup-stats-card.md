@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-126
 date: 2026-10-09
 related: adr-028（阅读统计；本 ADR 复用它的 `GET /api/stats/overview`）、adr-009 / adr-048（积分池与 `GET /api/billing/me`）、adr-032（弹窗布局）
 ---
