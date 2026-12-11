@@ -5,7 +5,7 @@
 ## 技术栈
 
 | 类别     | 技术                                                                       | 版本   |
-|----------|----------------------------------------------------------------------------|--------|
+| -------- | -------------------------------------------------------------------------- | ------ |
 | 框架     | [Next.js](https://nextjs.org)                                              | 15.4.4 |
 | 构建工具 | [Turbopack](https://turbo.build/pack)                                      | 内置   |
 | UI 库    | [React](https://react.dev)                                                 | 19.2.6 |
@@ -15,7 +15,7 @@
 | 状态管理 | [Jotai](https://jotai.org)                                                 | ^2     |
 | 数据请求 | [TanStack Query](https://tanstack.com/query)                               | ^5     |
 | 图标     | [Lucide React](https://lucide.dev)                                         | -      |
-| 错误监控 | [Sentry](https://sentry.io)                                                | ^9     |
+| 错误监控 | [Sentry](https://sentry.io)（运行时 `SENTRY_DSN`，ADR-117）                | ^11    |
 | 测试     | [Jest](https://jestjs.io) + [Testing Library](https://testing-library.com) | -      |
 | 代码格式 | [Prettier](https://prettier.io) + [ESLint](https://eslint.org)             | -      |
 
@@ -42,10 +42,10 @@ npm run format     # 代码格式化
 
 The UI language is set by two runtime environment variables, read on every request, so one image serves every environment (ADR-108).
 
-| Variable              | When unset                  | Accepted values                                                                                           |
-|-----------------------|-----------------------------|-----------------------------------------------------------------------------------------------------------|
-| `UI_LANGUAGES`        | Offers both `en` and `zh`   | Comma-separated language codes that include `en`: `en` or `en,zh` (`zh,en` too); whitespace around a code is trimmed |
-| `UI_DEFAULT_LANGUAGE` | Treated as `en`             | `en` or `zh`; must be in `UI_LANGUAGES` when that is set                                                  |
+| Variable              | When unset                | Accepted values                                                                                                      |
+| --------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `UI_LANGUAGES`        | Offers both `en` and `zh` | Comma-separated language codes that include `en`: `en` or `en,zh` (`zh,en` too); whitespace around a code is trimmed |
+| `UI_DEFAULT_LANGUAGE` | Treated as `en`           | `en` or `zh`; must be in `UI_LANGUAGES` when that is set                                                             |
 
 - `UI_LANGUAGES=en`: English only. Hides the language switch (desktop header, mobile menu, `/welcome` header), the other-language links in the footer and on legal pages, and the language bar (it does not write `catglish_language_bar_shown`). `/zh`, `/zh/pricing`, `/zh/privacy`, `/zh/terms`, `/zh/refund` and `/zh/data-sources` redirect with HTTP 307 to the unprefixed English URL, query string kept (a percent-encoded locale such as `/%7Ah` is matched too). `/welcome` renders English even with a `catglish_ui_language=zh` cookie. Canonical, hreflang and the sitemap list English URLs only.
 - `UI_LANGUAGES` unset or `en,zh`: behaviour is unchanged. With `UI_LANGUAGES` unset, an unrecognised `UI_DEFAULT_LANGUAGE` still falls back to `en`.
@@ -67,9 +67,9 @@ The production image is built by the Cloud Native Buildpack in `cnb/nextjs-stand
 
 同一个镜像通过运行时环境变量选择版本，不需要重新构建（ADR-031）。启动器 `scripts/launch.mjs` 在启动时校验，非法值会直接退出并在日志中指出变量名。
 
-| 变量            | 取值                    | 说明                                                                 |
-|-----------------|-------------------------|----------------------------------------------------------------------|
-| `EDITION`       | 未设置 / `global` / `cn` | 默认 `global`。`cn` 为中国公开审查版站点外壳（#1424）；其他值启动失败。 |
+| 变量            | 取值                      | 说明                                                                           |
+| --------------- | ------------------------- | ------------------------------------------------------------------------------ |
+| `EDITION`       | 未设置 / `global` / `cn`  | 默认 `global`。`cn` 为中国公开审查版站点外壳（#1424）；其他值启动失败。        |
 | `AUTH_PROVIDER` | 未设置 / `clerk` / `none` | 默认 `clerk`。`none` 仅允许与 `EDITION=cn` 同时使用（ADR-113），否则启动失败。 |
 
 `EDITION=cn AUTH_PROVIDER=none` 的行为：
@@ -87,4 +87,3 @@ The production image is built by the Cloud Native Buildpack in `cnb/nextjs-stand
 审查环境推荐配置：`EDITION=cn AUTH_PROVIDER=none UI_DEFAULT_LANGUAGE=zh SITE_URL=https://catglish.net`。`API_BASE_URL` 保持未设置；ADR-108 的上线过渡语言配置（限定只提供某一种界面语言）也保持未设置，中英文两种界面都提供。
 
 本地验证：`pnpm exec playwright test --project=chromium-cn`（`e2e/cn-edition.spec.ts`，使用独立端口 3002 与 `.next-cn` 构建目录），以及 `task test:ui:smoke`（启动器的失败与成功用例）。
-

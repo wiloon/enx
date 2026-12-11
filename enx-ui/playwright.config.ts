@@ -1,7 +1,12 @@
 import { defineConfig } from '@playwright/test'
 import { SITE } from './src/lib/site'
 import { initAuthRunId, loginAvailable } from './e2e/auth-state'
-import { CN_ORIGIN, ZH_ORIGIN, e2eProjects } from './e2e/e2e-projects'
+import {
+  CN_ORIGIN,
+  SENTRY_ORIGIN,
+  ZH_ORIGIN,
+  e2eProjects,
+} from './e2e/e2e-projects'
 import { clerkPublishableKey } from './e2e/clerk-publishable-key'
 import { scaled } from './e2e/timeout-scale'
 
@@ -16,8 +21,11 @@ const E2E_API_STUB_ORIGIN = 'http://127.0.0.1:18091'
 // points at: the shell must render without enx-api, so the recorder must see
 // nothing.
 const E2E_REQUEST_SENTINEL_ORIGIN = 'http://127.0.0.1:18092'
+// The fake Sentry ingest the :3003 server's SENTRY_DSN points at (#1651).
+const E2E_SENTRY_INGEST_ORIGIN = 'http://127.0.0.1:18093'
 
-// Both Next servers share these (see the second server below for what differs).
+// The Next servers on :3000 and :3003 share these (see the servers below for
+// what differs).
 const NEXT_ENV = {
   API_BASE_URL: E2E_API_STUB_ORIGIN,
   ENX_EXTENSION_ID: SITE.chromeExtensionId,
@@ -49,6 +57,12 @@ export default defineConfig({
     {
       command: 'node ./e2e/request-sentinel.mjs',
       url: `${E2E_REQUEST_SENTINEL_ORIGIN}/__sentinel/requests`,
+      reuseExistingServer: !process.env.CI,
+      timeout: scaled(60_000),
+    },
+    {
+      command: 'node ./e2e/sentry-ingest.mjs',
+      url: `${E2E_SENTRY_INGEST_ORIGIN}/__ingest/events`,
       reuseExistingServer: !process.env.CI,
       timeout: scaled(60_000),
     },
@@ -107,6 +121,21 @@ export default defineConfig({
         UI_DEFAULT_LANGUAGE: 'zh',
         SITE_URL: CN_ORIGIN,
         NEXT_DIST_DIR: '.next-cn',
+      },
+    },
+    {
+      // Error reporting on (#1651): the :3000 app with SENTRY_DSN pointing at
+      // the fake ingest. Only sentry.spec.ts talks to it; the other servers
+      // leave SENTRY_DSN and ENX_VERSION unset.
+      command: './node_modules/.bin/next dev --turbopack --port 3003',
+      url: SENTRY_ORIGIN,
+      reuseExistingServer: !process.env.CI,
+      timeout: scaled(60_000),
+      env: {
+        ...NEXT_ENV,
+        SENTRY_DSN: `http://key@${new URL(E2E_SENTRY_INGEST_ORIGIN).host}/1`,
+        ENX_VERSION: 'e2e-sentry',
+        NEXT_DIST_DIR: '.next-sentry',
       },
     },
   ],

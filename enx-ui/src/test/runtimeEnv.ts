@@ -11,6 +11,7 @@ export function setRuntimeEnv(values: Partial<RuntimeEnv>): void {
     ENX_UI_LANGUAGES: '',
     UI_DEFAULT_LANGUAGE: 'en',
     EDITION: 'global',
+    SENTRY_DSN: '',
     ...values,
   }
 }
