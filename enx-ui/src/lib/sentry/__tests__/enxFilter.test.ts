@@ -225,7 +225,8 @@ describe('enx Sentry beforeBreadcrumb', () => {
   it.each(['console', 'ui.click', 'navigation', 'fetch'])(
     'drops %s breadcrumbs',
     (category) => {
-      expect(beforeBreadcrumb({ category, message: MARKER })).toBeNull()
+      const hook = beforeBreadcrumb as (breadcrumb: Ev) => null
+      expect(hook({ category, message: MARKER })).toBeNull()
     }
   )
 })

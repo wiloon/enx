@@ -231,7 +231,7 @@ export function createEventFilter(options: EventFilterOptions) {
   }
 
   // Breadcrumbs carry console output, clicked text and URLs: none is sent.
-  function beforeBreadcrumb(_breadcrumb?: unknown): null {
+  function beforeBreadcrumb(): null {
     return null
   }
 
