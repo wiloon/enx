@@ -12,6 +12,7 @@ import { readBuildEnv } from '@/config/buildEnv'
 import { config } from '@/config/env'
 import { APP_VERSION, SENTRY_ENABLED, loadSentrySdk } from '@/config/sentryBuild'
 import { TAG_PREFIX } from '@/config/version'
+import type { BrowserOptions } from '@sentry/browser'
 import { createRoot, type Root } from 'react-dom/client'
 import {
   BUILD_ASSET_PATTERN,
@@ -20,7 +21,17 @@ import {
 
 export type SentrySdk = typeof import('@sentry/browser')
 
-export type ReportContext = 'worker' | 'sidepanel' | 'popup' | 'options'
+export type ReportContext =
+  | 'worker'
+  | 'sidepanel'
+  | 'popup'
+  | 'options'
+  | 'content'
+
+/** How a client's envelopes leave; the default posts with fetch. */
+export type TransportFactory = (
+  sentry: SentrySdk
+) => NonNullable<BrowserOptions['transport']>
 
 /** Where an error was caught; becomes the event's `mechanism.type`. */
 export type ReportMechanism =
@@ -34,8 +45,14 @@ export interface ErrorReporter {
   report(error: unknown, mechanism: ReportMechanism): void
 }
 
+// Resolves fetch when sending, from the extension's own origin.
+const fetchTransport: TransportFactory = sentry => options =>
+  sentry.makeFetchTransport(options, (input, init) =>
+    globalThis.fetch(input, init)
+  )
+
 const USER_LOOKUP_TIMEOUT_MS = 2000
-const NO_REPORTER: ErrorReporter = { report() {} }
+export const NO_REPORTER: ErrorReporter = { report() {} }
 /** The account-session owner the worker writes (background.ts). */
 export const ACCOUNT_SESSION_OWNER_KEY = 'enx-account-session-owner'
 
@@ -46,7 +63,8 @@ export const ACCOUNT_SESSION_OWNER_KEY = 'enx-account-session-owner'
 export function createErrorReporter(
   context: ReportContext,
   userId: () => Promise<string | null> | string | null,
-  loadSdk?: () => Promise<SentrySdk>
+  loadSdk?: () => Promise<SentrySdk>,
+  makeTransport: TransportFactory = fetchTransport
 ): ErrorReporter {
   // A service worker cannot import() (HTML spec), so the worker passes a
   // loader over a static import; pages take the lazy chunk.
@@ -54,7 +72,7 @@ export function createErrorReporter(
   const dsn = readBuildEnv('VITE_SENTRY_DSN')
   if (!SENTRY_ENABLED || !load || !dsn) return NO_REPORTER
 
-  const scope = load().then(sentry => {
+  const buildScope = () => load().then(sentry => {
     const { sanitizeEvent, beforeBreadcrumb } = createChromeEventFilter({
       extensionId: chrome.runtime.id,
       assetPattern: BUILD_ASSET_PATTERN,
@@ -64,11 +82,7 @@ export function createErrorReporter(
       release: `${TAG_PREFIX}${APP_VERSION}`,
       environment: config.environment,
       stackParser: sentry.defaultStackParser,
-      // Resolves fetch when sending, from the extension's own origin.
-      transport: options =>
-        sentry.makeFetchTransport(options, (input, init) =>
-          globalThis.fetch(input, init)
-        ),
+      transport: makeTransport(sentry),
       integrations: [],
       // Default true makes the SDK send infer_ip "auto", so Relay stores the
       // connection IP (ADR-117 decision 3: no IP).
@@ -82,12 +96,16 @@ export function createErrorReporter(
     client.init()
     return scope
   })
+  // Built on the first report: a content script runs on every page, and most
+  // pages never raise an error of the extension's.
+  let scopePromise: ReturnType<typeof buildScope> | undefined
+  const scope = () => (scopePromise ??= buildScope())
 
   return {
     report(error, mechanism) {
       void (async () => {
         try {
-          const ready = await scope
+          const ready = await scope()
           // A slow user lookup (the worker asks Clerk) must not hold the
           // report back: after the wait the event goes out without a user.
           let timer: ReturnType<typeof setTimeout> | undefined
@@ -114,7 +132,9 @@ export function createErrorReporter(
  * chrome.storage.session: read at start, refreshed on every change, so a
  * sign-out or account switch applies while the page stays open.
  */
-export function createPageReporter(context: ReportContext): ErrorReporter {
+export function createPageReporter(
+  context: Exclude<ReportContext, 'worker' | 'content'>
+): ErrorReporter {
   if (!SENTRY_ENABLED) return NO_REPORTER
   let owner: string | null = null
   const initial = Promise.resolve(
@@ -143,7 +163,7 @@ export function createPageReporter(context: ReportContext): ErrorReporter {
  */
 export function createReportingRoot(
   container: Element,
-  context: Exclude<ReportContext, 'worker'>
+  context: Exclude<ReportContext, 'worker' | 'content'>
 ): Root {
   const reporter = createPageReporter(context)
   if (reporter === NO_REPORTER) return createRoot(container)

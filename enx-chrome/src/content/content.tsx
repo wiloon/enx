@@ -7,7 +7,8 @@ import { resolveLookupArea } from '@/lib/lookupArea'
 import { createAccountScope } from '@/lib/accountSession'
 
 import type { ReactNode } from 'react'
-import { createRoot, type Root } from 'react-dom/client'
+import type { Root } from 'react-dom/client'
+import { startContentErrorReporting } from '@/lib/contentErrorReporting'
 import { Provider } from 'jotai'
 import { autoUpdate } from '@floating-ui/dom'
 import { positionAnchoredOverlay } from '@/lib/overlayPositioning'
@@ -263,6 +264,10 @@ type OverlayElement = HTMLElement & {
   hidePopover: () => void
 }
 
+// ADR-117: the listeners exist from here on, before the highlight style tag
+// is appended at the end of this file; every root below comes from it.
+const contentErrorReporting = startContentErrorReporting()
+
 // Content is rendered inside a shadow root so Tailwind classes can't leak
 // into (or be overridden by) the host page's styles.
 const mountShadowRoot = (host: HTMLElement, mountPointStyle = ''): Root => {
@@ -275,7 +280,7 @@ const mountShadowRoot = (host: HTMLElement, mountPointStyle = ''): Root => {
   const mountPoint = document.createElement('div')
   mountPoint.style.cssText = mountPointStyle
   shadowRoot.appendChild(mountPoint)
-  return createRoot(mountPoint)
+  return contentErrorReporting.createRoot(mountPoint)
 }
 
 // adr-046 Decision 6: "pin Catglish to your toolbar", in the top layer near

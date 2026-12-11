@@ -66,5 +66,36 @@ export async function sentEvents(
   return eventsIn(fetchMock)
 }
 
+/**
+ * Like `sentEvents`, for the content script: its client never fetches, it
+ * hands each envelope to the worker as a `SENTRY_ENVELOPE` message. `messages`
+ * returns every message sent so far; the envelopes in them are read as the
+ * fetch calls the worker would make.
+ */
+export async function sentEnvelopeEvents(
+  messages: () => unknown[],
+  count: number
+): Promise<SentEvent[]> {
+  const asFetchCalls = () => {
+    const fetchLike = jest.fn()
+    for (const message of messages()) {
+      const { type, envelope } = message as { type?: string; envelope?: unknown }
+      if (type !== 'SENTRY_ENVELOPE') continue
+      const [headers, items] = envelope as [unknown, [unknown, unknown][]]
+      const lines = [JSON.stringify(headers)]
+      for (const [itemHeader, payload] of items) {
+        lines.push(JSON.stringify(itemHeader), JSON.stringify(payload))
+      }
+      fetchLike('', { body: lines.join('\n') })
+    }
+    return fetchLike
+  }
+  for (let i = 0; i < 200 && eventsIn(asFetchCalls()).length < count; i++) {
+    await new Promise(resolve => setTimeout(resolve, 5))
+  }
+  await new Promise(resolve => setTimeout(resolve, 20))
+  return eventsIn(asFetchCalls())
+}
+
 export const mechanismOf = (event: SentEvent) =>
   event.exception?.values[0]?.mechanism?.type

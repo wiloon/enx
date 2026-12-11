@@ -34,9 +34,10 @@ type Listener = (
 let reporting: ReturnType<typeof enableReporting>
 let added: [string, EventListener][] = []
 
-async function loadWorker(subject: string | null) {
+async function loadWorker(subject: string | null, dsn?: string) {
   jest.resetModules()
   reporting = enableReporting()
+  if (dsn !== undefined) process.env.VITE_SENTRY_DSN = dsn
   const realAdd = self.addEventListener.bind(self)
   jest.spyOn(self, 'addEventListener').mockImplementation(((
     type: string,
@@ -68,6 +69,73 @@ afterEach(() => {
   jest.restoreAllMocks()
   for (const [type, listener] of added) self.removeEventListener(type, listener)
   added = []
+})
+
+describe('service worker envelope forwarder (content script errors)', () => {
+  const ENVELOPE = [
+    { sent_at: '2026-01-01T00:00:00.000Z' },
+    [[{ type: 'event' }, { message: 'from the content script' }]],
+  ]
+
+  const forward = (listener: Listener, message: Record<string, unknown>) =>
+    new Promise(resolve => {
+      listener({ type: 'SENTRY_ENVELOPE', ...message }, {}, resolve)
+    })
+
+  const posts = () =>
+    reporting.fetchMock.mock.calls as unknown as [
+      string,
+      { body: string },
+    ][]
+
+  it('posts the envelope to the endpoint derived from the DSN, ignoring a url in the message', async () => {
+    const listener = await loadWorker('user-a')
+
+    await forward(listener, {
+      envelope: ENVELOPE,
+      url: 'https://evil.example/api/9/envelope/',
+      dsn: 'https://k@evil.example/9',
+    })
+
+    await sentEvents(reporting.fetchMock, 1)
+    expect(posts()).toHaveLength(1)
+    const [url, init] = posts()[0]
+    expect(url).toMatch(/^http:\/\/localhost:8766\/api\/1\/envelope\/\?/)
+    expect(url).toContain('sentry_key=test')
+    expect(init.body).toContain('from the content script')
+  })
+
+  it('drops an envelope over 200 KB', async () => {
+    const listener = await loadWorker('user-a')
+    const big = [
+      ENVELOPE[0],
+      [[{ type: 'event' }, { message: 'x'.repeat(200 * 1024) }]],
+    ]
+
+    await forward(listener, { envelope: big })
+
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(reporting.fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('ignores a message that carries no envelope', async () => {
+    const listener = await loadWorker('user-a')
+
+    await forward(listener, { envelope: 'not an envelope' })
+    await forward(listener, {})
+
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(reporting.fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when the build carries no DSN', async () => {
+    const listener = await loadWorker('user-a', '')
+
+    await forward(listener, { envelope: ENVELOPE })
+
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(reporting.fetchMock).not.toHaveBeenCalled()
+  })
 })
 
 describe('service worker error reporting', () => {

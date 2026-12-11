@@ -184,6 +184,11 @@ export interface BackgroundExchanges {
     BackgroundResponse
   >
   pinHintDismissed: Exchange<ByType<'pinHintDismissed'>, BackgroundResponse>
+  // ADR-117: a content-script error envelope for the worker to post to Sentry.
+  SENTRY_ENVELOPE: Exchange<
+    ByType<'SENTRY_ENVELOPE', { envelope: unknown }>,
+    BackgroundResponse
+  >
 
   // No sender in src/: typed by hand in DevTools when debugging.
   validateSession: Exchange<ByType<'validateSession'>, ApiRequestResult>
@@ -312,6 +317,7 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'shouldAutoEnable',
   'learningModeStatus',
   'pinHintDismissed',
+  'SENTRY_ENVELOPE',
   'hello',
 ] as const satisfies readonly BackgroundMessageName[]
 
