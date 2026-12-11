@@ -9,6 +9,7 @@ export interface SentEvent {
   user?: { id: string }
   release?: string
   environment?: string
+  sdk?: { settings?: { infer_ip?: string } }
   exception?: {
     values: { mechanism?: { type: string }; value: string }[]
   }

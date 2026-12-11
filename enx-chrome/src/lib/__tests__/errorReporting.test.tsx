@@ -88,6 +88,16 @@ describe('page error reporting, enabled', () => {
     expect(JSON.stringify(events)).not.toContain('enx-secret-phrase')
   })
 
+  it('asks Sentry not to infer the sender IP (ADR-117)', async () => {
+    const { createReportingRoot } = await load('user-a')
+    const root = createReportingRoot(container, 'popup')
+
+    await act(async () => root.render(<Throws />))
+
+    const events = await sentEvents(reporting!.fetchMock, 1)
+    expect(events[0].sdk?.settings?.infer_ip).toBe('never')
+  })
+
   it('reports an error a boundary caught through onCaughtError', async () => {
     const { createReportingRoot } = await load('user-a')
     const root = createReportingRoot(container, 'sidepanel')

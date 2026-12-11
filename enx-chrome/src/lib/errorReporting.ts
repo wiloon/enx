@@ -69,6 +69,9 @@ export function createErrorReporter(
           globalThis.fetch(input, init)
         ),
       integrations: [],
+      // Default true makes the SDK send infer_ip "auto", so Relay stores the
+      // connection IP (ADR-117 decision 3: no IP).
+      dataCollection: { userInfo: false },
       beforeSend: sanitizeEvent,
       beforeBreadcrumb,
     })
