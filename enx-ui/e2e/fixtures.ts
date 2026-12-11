@@ -17,6 +17,11 @@ import {
   writeStateAtomically,
   type StorageStateSnapshot,
 } from './auth-state'
+import {
+  CLERK_REQUESTS_ATTACHMENT,
+  countClerkRequests,
+  type ClerkRequestCounter,
+} from './clerk-requests'
 
 export { E2E_USER_EMAIL, LOGIN_SKIP_REASON, skipWithoutLogin }
 
@@ -91,6 +96,11 @@ type TestFixtures = {
   signedIn: void
   /** Raw text of the snapshot this test's context was created from. */
   loadedStateText: string | null
+  /**
+   * Running count of Clerk `GET /v1/client` requests in this test's context
+   * (auto fixture). Register extra contexts with `countClerkRequests`.
+   */
+  clerkRequests: ClerkRequestCounter
 }
 
 type WorkerFixtures = {
@@ -111,6 +121,20 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     { scope: 'worker' },
   ],
 
+  // Counts only. Attached at teardown, so a failed attempt keeps its count.
+  clerkRequests: [
+    async ({ context }, provide, testInfo) => {
+      const counter: ClerkRequestCounter = { count: 0 }
+      countClerkRequests(context, counter)
+      await provide(counter)
+      await testInfo.attach(CLERK_REQUESTS_ATTACHMENT, {
+        body: JSON.stringify({ count: counter.count }),
+        contentType: 'application/json',
+      })
+    },
+    { auto: true },
+  ],
+
   // The signed-in project's contexts start from the latest valid snapshot,
   // read per test so a worker's fallback replacement reaches the next test.
   loadedStateText: async ({}, provide, testInfo) => {
@@ -124,9 +148,11 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   // `provide` is Playwright's fixture callback (usually named `use`), renamed
   // so react-hooks/rules-of-hooks does not mistake it for React's use().
   signedIn: async (
-    { page, context, clerkTesting, loadedStateText },
+    { page, context, clerkTesting, loadedStateText, clerkRequests },
     provide
   ) => {
+    // Depend on the counter so its listener is in place before page.goto.
+    void clerkRequests
     const file = authStatePath()
     // The public landing page loads Clerk and does not redirect.
     await page.goto('/')

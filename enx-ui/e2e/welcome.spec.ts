@@ -1,5 +1,6 @@
 import { scaled } from './timeout-scale'
 import { test, expect, skipWithoutLogin } from './fixtures'
+import { countClerkRequests } from './clerk-requests'
 import { applyColourScheme } from './theme'
 import { SITE } from '../src/lib/site'
 
@@ -407,12 +408,14 @@ test.describe('/welcome in Chinese (signed out)', () => {
   test('offers Chinese once to a zh-CN browser, and accepting writes the choice', async ({
     browser,
     baseURL,
+    clerkRequests,
   }) => {
     const context = await browser.newContext({
       baseURL,
       locale: 'zh-CN',
       viewport: { width: 1280, height: 900 },
     })
+    countClerkRequests(context, clerkRequests)
     const page = await context.newPage()
     await stubUnpinnedExtension(page)
     await keepPinSkipInMemory(page)
