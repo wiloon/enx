@@ -30,6 +30,7 @@ async function eventsSent(count: number): Promise<SentEvent[]> {
 
 async function start(): Promise<Started> {
   jest.resetModules()
+  // jscpd:ignore-start (window listener recorder so afterEach can remove them; same as errorReporting.test.tsx)
   const realAdd = window.addEventListener.bind(window)
   jest.spyOn(window, 'addEventListener').mockImplementation(((
     type: string,
@@ -38,6 +39,7 @@ async function start(): Promise<Started> {
     added.push([type, listener])
     realAdd(type, listener)
   }) as typeof window.addEventListener)
+  // jscpd:ignore-end (window listener recorder so afterEach can remove them; same as errorReporting.test.tsx)
   jest.spyOn(console, 'error').mockImplementation(() => {})
   const { startContentErrorReporting } = await import('../contentErrorReporting')
   return startContentErrorReporting()
@@ -84,10 +86,12 @@ describe('content script error reporting, enabled', () => {
     const events = await eventsSent(1)
     expect(events).toHaveLength(1)
     expect(events[0].tags?.context).toBe('content')
+    // jscpd:ignore-start (ADR-117 privacy assertions, same release/no-IP/no-secret contract as the page reporter test)
     expect(events[0].release).toBe('chrome-v1.2.3')
     // ADR-117: no IP, so the SDK must not ask Relay to infer it.
     expect(events[0].sdk?.settings?.infer_ip).toBe('never')
     expect(JSON.stringify(events)).not.toContain('enx-secret-phrase')
+    // jscpd:ignore-end (ADR-117 privacy assertions, same release/no-IP/no-secret contract as the page reporter test)
   })
 
   it('reports an error event that has an own-extension frame', async () => {
