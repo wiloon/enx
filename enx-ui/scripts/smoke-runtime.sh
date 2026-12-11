@@ -121,6 +121,34 @@ wait_for_server() {
   [ "$code" = "200" ] || fail "GET / returned HTTP ${code} after ${TIMEOUT}s (want 200)"
 }
 
+# ADR-117: the source map upload token is build-only, and neither the maps nor
+# the build-only Sentry tooling may ship in the image. Checked on the image
+# itself, before any server starts.
+if [ -n "${SMOKE_IMAGE:-}" ]; then
+  if "$CLI" image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$SMOKE_IMAGE" \
+    | grep -q '^SENTRY_AUTH_TOKEN='; then
+    fail "the image env carries SENTRY_AUTH_TOKEN"
+  fi
+  # The run image has no `find` (ADR-055), so the filesystem is listed from the
+  # host: create (never start) a container, export it and list the tar. Any
+  # failure of that listing fails the script; it is never read as "empty".
+  # The app lives in /workspace/app (ENX_APP_DIR in cnb/docker-build.sh).
+  listing="$(mktemp)"
+  lcid="$("$CLI" create "$SMOKE_IMAGE" /bin/true)" \
+    || fail "could not create a container from ${SMOKE_IMAGE} to list its files"
+  if ! "$CLI" export "$lcid" | tar -t >"$listing"; then
+    "$CLI" rm -f "$lcid" >/dev/null 2>&1 || true
+    rm -f "$listing"
+    fail "could not list the filesystem of ${SMOKE_IMAGE}"
+  fi
+  "$CLI" rm -f "$lcid" >/dev/null 2>&1 || true
+  [ -s "$listing" ] || { rm -f "$listing"; fail "image filesystem listing is empty"; }
+  found="$(grep -E '(^|/)workspace/app/.*\.next/static/.*\.map$|node_modules/@sentry/(cli|bundler-plugins)(/|$)' "$listing" | head -n 20 || true)"
+  rm -f "$listing"
+  [ -z "$found" ] || fail "the image carries source maps or build-only Sentry tooling: ${found}"
+  echo "✅ smoke: image has no SENTRY_AUTH_TOKEN, no source maps, no @sentry/cli or bundler-plugins"
+fi
+
 start_server
 wait_for_server
 

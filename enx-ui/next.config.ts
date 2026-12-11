@@ -1,5 +1,7 @@
 import type { NextConfig } from 'next'
+import { withSentryConfig } from '@sentry/nextjs/config'
 import createNextIntlPlugin from 'next-intl/plugin'
+import { sentryBuildOptions } from './src/lib/sentryBuildOptions'
 
 const nextConfig: NextConfig = {
   output: 'standalone',
@@ -13,8 +15,12 @@ const nextConfig: NextConfig = {
   // shipped ~17MB of dead weight in the image. Excluding the roots is enough:
   // nft does not follow imports out of an ignored file, so their dependency
   // trees drop out as well. scripts/smoke-runtime.sh guards the runtime side.
+  // withSentryConfig is imported here too, so nft would pull in @sentry/cli
+  // and the bundler plugins (build-only; @sentry/nextjs itself stays).
   outputFileTracingExcludes: {
     '*': [
+      '**/node_modules/@sentry/cli/**',
+      '**/node_modules/@sentry/bundler-plugins/**',
       '**/node_modules/typescript/**',
       '**/node_modules/webpack/**',
       '**/node_modules/terser/**',
@@ -29,4 +35,8 @@ const nextConfig: NextConfig = {
 // next-intl's request config: which UI language and messages a page gets.
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts')
 
-export default withNextIntl(nextConfig)
+// Outermost: uploads source maps at release build (ADR-117).
+export default withSentryConfig(
+  withNextIntl(nextConfig),
+  sentryBuildOptions(process.env)
+)
