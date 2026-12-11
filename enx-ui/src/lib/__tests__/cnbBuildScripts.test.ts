@@ -19,13 +19,22 @@ function runBuildScript(token: string | undefined) {
     ENX_IMAGE: 'example.invalid/enx-ui:test',
   }
   if (token !== undefined) env.SENTRY_AUTH_TOKEN = token
-  const result = spawnSync('bash', [path.join(CNB_DIR, 'build.sh')], { env, encoding: 'utf8' })
-  return { work, result, tokenFile: path.join(work, 'platform/env/SENTRY_AUTH_TOKEN') }
+  const result = spawnSync('bash', [path.join(CNB_DIR, 'build.sh')], {
+    env: env as NodeJS.ProcessEnv,
+    encoding: 'utf8',
+  })
+  return {
+    work,
+    result,
+    tokenFile: path.join(work, 'platform/env/SENTRY_AUTH_TOKEN'),
+  }
 }
 
 describe('cnb/build.sh SENTRY_AUTH_TOKEN', () => {
   const dirs: string[] = []
-  afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
+  afterAll(() =>
+    dirs.forEach((d) => rmSync(d, { recursive: true, force: true }))
+  )
 
   it('writes a set token to the platform env and never logs it', () => {
     const { work, result, tokenFile } = runBuildScript('sntrys_secret_value')

@@ -4,7 +4,9 @@ import type { SentryBuildOptions } from '@sentry/nextjs/config'
 // to Sentry at release build, errors only, nothing inlined, nothing leaves the
 // build without a token. Kept apart from next.config.ts so Jest can import it
 // without Next. Every @sentry/nextjs default this build would hit is set here.
-export function sentryBuildOptions(env: Record<string, string | undefined>): SentryBuildOptions {
+export function sentryBuildOptions(
+  env: Record<string, string | undefined>
+): SentryBuildOptions {
   const version = env.ENX_VERSION ?? ''
   return {
     org: 'starlabrys',

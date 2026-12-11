@@ -36,4 +36,7 @@ const nextConfig: NextConfig = {
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts')
 
 // Outermost: uploads source maps at release build (ADR-117).
-export default withSentryConfig(withNextIntl(nextConfig), sentryBuildOptions(process.env))
+export default withSentryConfig(
+  withNextIntl(nextConfig),
+  sentryBuildOptions(process.env)
+)
