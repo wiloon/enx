@@ -42,17 +42,9 @@ func TestE2E_AITextRoutesChargeTheLedger(t *testing.T) {
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			model := fakeDeepSeek(t, c.reply)
-			cfg := noTrialConfig()
-			cfg.Stripe.Costs.Translate = config.TokenPrice{WeightIn: 1, WeightOut: 3, Divisor: 100}
-			cfg.Stripe.Costs.Rephrase = config.TokenPrice{WeightIn: 1, WeightOut: 3, Divisor: 54}
-			cfg.SentenceTranslate.Provider = "deepseek"
-			cfg.SentenceTranslate.DeepSeek = config.OpenAICompatible{APIKey: "test-key", BaseURL: model.URL}
-			base, _, token := adminDictEnvWithConfig(t, cfg)
-			userID := signedInUserID(t, base, token, nonAdminSub)
-			if err := sqlitex.DB.Create(&sqlitex.CreditAccount{UserId: userID, TopupBalance: 25, UpdatedAt: 1}).Error; err != nil {
-				t.Fatal(err)
-			}
+			base, token, userID := creditedSentenceEnv(t, c.reply, func(cfg *config.Config) {
+				cfg.Stripe.Costs.Rephrase = config.TokenPrice{WeightIn: 1, WeightOut: 3, Divisor: 54}
+			})
 
 			code, body := doJSONBody(t, http.MethodPost, base+c.path, token, c.body)
 			if code != http.StatusOK {

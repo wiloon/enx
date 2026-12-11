@@ -13,14 +13,17 @@ import (
 // through the production wiring (ADR-103 Decision 5).
 // creditedSentenceEnv serves the sentence endpoints from a stub model that
 // answers reply, and returns the server, a signed-in user's token and that
-// user's id; the user holds 25 credit.
-func creditedSentenceEnv(t *testing.T, reply string) (base, token, userID string) {
+// user's id; the user holds 25 credit. edit adjusts the config first.
+func creditedSentenceEnv(t *testing.T, reply string, edit ...func(*config.Config)) (base, token, userID string) {
 	t.Helper()
 	model := fakeDeepSeek(t, reply)
 	cfg := noTrialConfig()
 	cfg.Stripe.Costs.Translate = config.TokenPrice{WeightIn: 1, WeightOut: 3, Divisor: 100}
 	cfg.SentenceTranslate.Provider = "deepseek"
 	cfg.SentenceTranslate.DeepSeek = config.OpenAICompatible{APIKey: "test-key", BaseURL: model.URL}
+	for _, apply := range edit {
+		apply(cfg)
+	}
 	base, _, token = adminDictEnvWithConfig(t, cfg)
 	userID = signedInUserID(t, base, token, nonAdminSub)
 	if err := sqlitex.DB.Create(&sqlitex.CreditAccount{UserId: userID, TopupBalance: 25, UpdatedAt: 1}).Error; err != nil {
