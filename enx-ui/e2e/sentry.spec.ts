@@ -78,6 +78,7 @@ test.describe('error reporting', () => {
     await page.waitForLoadState('networkidle')
     await throwUncaught(page, marker)
     // Long enough for a reporting browser to have sent it.
+    // eslint-disable-next-line no-restricted-syntax -- Fixed wait: proving nothing is sent has no event to wait for.
     await page.waitForTimeout(1500)
 
     expect(sentryUrls).toEqual([])
