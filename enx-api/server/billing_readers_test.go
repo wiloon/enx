@@ -80,6 +80,7 @@ func TestQuotaRoutesUseCutoverReader(t *testing.T) {
 	}
 	useQuota := func() { setUsed("target", 1) }
 	useQuota()
+	defaultToChineseBrowser(t)
 	server := httptest.NewServer(setupRouterWithClients(db, cfg, metrics.New(), nil, nil))
 	defer server.Close()
 	token := jwks.SignSessionToken(t, jwt.MapClaims{"sub": "clerk_target", "email": "target@example.com"})
