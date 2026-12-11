@@ -172,6 +172,7 @@ test.describe('error reporting', () => {
     await expect
       .poll(() => envelopes.filter(e => e.projectId === '2').length)
       .toBeGreaterThan(0)
+    // eslint-disable-next-line no-restricted-syntax -- Fixed wait: "no second envelope" has no event to wait for
     await page.waitForTimeout(500)
 
     expect(eventsFor('content')).toHaveLength(1)
