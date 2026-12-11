@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"testing"
 
-	"enx-api/config"
 	"enx-api/utils/sqlitex"
 )
 
@@ -112,16 +111,7 @@ func TestE2E_FirstSentenceTranslationInfersFromTheHeader(t *testing.T) {
 		{"no usable header", `{"sentence":"Greetings to the world.","words":[]}`, "", "en", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			model := fakeDeepSeek(t, tc.reply)
-			cfg := noTrialConfig()
-			cfg.Stripe.Costs.Translate = config.TokenPrice{WeightIn: 1, WeightOut: 3, Divisor: 100}
-			cfg.SentenceTranslate.Provider = "deepseek"
-			cfg.SentenceTranslate.DeepSeek = config.OpenAICompatible{APIKey: "test-key", BaseURL: model.URL}
-			base, _, token := adminDictEnvWithConfig(t, cfg)
-			userID := signedInUserID(t, base, token, nonAdminSub)
-			if err := sqlitex.DB.Create(&sqlitex.CreditAccount{UserId: userID, TopupBalance: 25, UpdatedAt: 1}).Error; err != nil {
-				t.Fatal(err)
-			}
+			base, token, userID := creditedSentenceEnv(t, tc.reply)
 			code, body := requestAccepting(t, http.MethodPost, base+"/api/translate/sentence", token, tc.header, map[string]any{"sentence": "Hello world."})
 			if code != http.StatusOK || body["explanationLanguage"] != tc.want {
 				t.Fatalf("POST: %d %v, want 200 explanationLanguage %q", code, body, tc.want)
