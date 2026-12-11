@@ -34,6 +34,7 @@ export interface ErrorReporter {
   report(error: unknown, mechanism: ReportMechanism): void
 }
 
+const USER_LOOKUP_TIMEOUT_MS = 2000
 const NO_REPORTER: ErrorReporter = { report() {} }
 /** The account-session owner the worker writes (background.ts). */
 export const ACCOUNT_SESSION_OWNER_KEY = 'enx-account-session-owner'
@@ -87,7 +88,15 @@ export function createErrorReporter(
       void (async () => {
         try {
           const ready = await scope
-          const id = await userId()
+          // A slow user lookup (the worker asks Clerk) must not hold the
+          // report back: after the wait the event goes out without a user.
+          let timer: ReturnType<typeof setTimeout> | undefined
+          const id = await Promise.race([
+            Promise.resolve(userId()),
+            new Promise<null>(resolve => {
+              timer = setTimeout(() => resolve(null), USER_LOOKUP_TIMEOUT_MS)
+            }),
+          ]).finally(() => clearTimeout(timer))
           ready.setUser(id === null ? null : { id })
           ready.captureException(error, {
             mechanism: { type: mechanism, handled: false },
