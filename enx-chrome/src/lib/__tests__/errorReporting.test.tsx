@@ -85,17 +85,9 @@ describe('page error reporting, enabled', () => {
     expect(mechanismOf(events[0])).toBe('auto.react.on_uncaught_error')
     expect(events[0].tags?.context).toBe('popup')
     expect(events[0].release).toBe('chrome-v1.2.3')
-    expect(JSON.stringify(events)).not.toContain('enx-secret-phrase')
-  })
-
-  it('asks Sentry not to infer the sender IP (ADR-117)', async () => {
-    const { createReportingRoot } = await load('user-a')
-    const root = createReportingRoot(container, 'popup')
-
-    await act(async () => root.render(<Throws />))
-
-    const events = await sentEvents(reporting!.fetchMock, 1)
+    // ADR-117: no IP, so the SDK must not ask Relay to infer it.
     expect(events[0].sdk?.settings?.infer_ip).toBe('never')
+    expect(JSON.stringify(events)).not.toContain('enx-secret-phrase')
   })
 
   it('reports an error a boundary caught through onCaughtError', async () => {
