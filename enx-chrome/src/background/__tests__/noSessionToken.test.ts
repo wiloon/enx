@@ -2,6 +2,7 @@
 // locally and never sends the request to enx-api without one. A confirmed
 // signed-out Clerk sync ends the session; anything else is an ordinary
 // failure that leaves the account session alone.
+// jscpd:ignore-start (each test file mocks the config it needs; a jest.mock factory cannot be shared)
 jest.mock('@/config/env', () => ({
   config: {
     apiBaseUrl: 'http://localhost:8090',
@@ -20,6 +21,7 @@ jest.mock('@/lib/auth/selectWorkerAuth', () =>
 )
 
 import { createClient, fakeSession } from '@/test/fakeWorkerAuth'
+// jscpd:ignore-end (the mocked config block ends here)
 import type { AuthClient } from '@/lib/auth'
 import { makeApiRequest, __resetClerkClientCacheForTests } from '../background'
 import { ACCOUNT_CHANGED_MESSAGE } from '@/lib/panelAccountFence'

@@ -1,6 +1,7 @@
 // Reading positions (ADR-081, ADR-082, ADR-083; #897): the background's one
 // writer, driven through the real message handler on a fake
 // chrome.storage.local. Clerk decides whose position a message records.
+// jscpd:ignore-start (each test file mocks the config it needs; a jest.mock factory cannot be shared)
 jest.mock('@/config/env', () => ({
   config: {
     apiBaseUrl: 'http://localhost:8090',
@@ -19,6 +20,7 @@ jest.mock('@/lib/auth/selectWorkerAuth', () =>
 )
 
 import { createClient } from '@/test/fakeWorkerAuth'
+// jscpd:ignore-end (the mocked config block ends here)
 import {
   __resetClerkClientCacheForTests,
   __restartReadingPositionWriterForTests,

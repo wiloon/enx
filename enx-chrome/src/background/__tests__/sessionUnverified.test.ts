@@ -1,6 +1,7 @@
 // #686: a 401 on the forced replay, which carried a freshly minted Clerk
 // token, means Clerk still holds the session. The real makeApiRequest and
 // message handlers leave the account session alone and flag the one request.
+// jscpd:ignore-start (each test file mocks the config it needs; a jest.mock factory cannot be shared)
 jest.mock('@/config/env', () => ({
   config: {
     apiBaseUrl: 'http://localhost:8090',
@@ -21,6 +22,7 @@ jest.mock('@/lib/auth/selectWorkerAuth', () =>
 import { createClient, fakeSession } from '@/test/fakeWorkerAuth'
 import { makeApiRequest, __resetClerkClientCacheForTests } from '../background'
 import { SESSION_UNVERIFIED_MESSAGE } from '@/lib/signedOut'
+// jscpd:ignore-end (the mocked config block ends here)
 
 const onMessage = (chrome.runtime.onMessage.addListener as jest.Mock).mock
   .calls[0][0] as (

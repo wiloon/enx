@@ -1,5 +1,6 @@
 import { waitFor } from '@testing-library/dom'
 
+// jscpd:ignore-start (each test file mocks the config it needs; a jest.mock factory cannot be shared)
 jest.mock('@/config/env', () => ({
   config: {
     apiBaseUrl: 'http://localhost:8090',
@@ -16,6 +17,7 @@ jest.mock('@/config/env', () => ({
 jest.mock('@/lib/auth/selectWorkerAuth', () =>
   jest.requireActual('@/test/fakeWorkerAuth')
 )
+// jscpd:ignore-end (the mocked config block ends here)
 import { createClient, fakeSession } from '@/test/fakeWorkerAuth'
 
 it('invalidates pages from account A when a cold worker syncs account B', async () => {

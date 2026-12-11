@@ -2,6 +2,7 @@
 // Driven as the browser drives it: a DOM selection and a mouseup on a rendered
 // surface, observed through the messages sent to the background.
 
+// jscpd:ignore-start (each test file mocks the config it needs; a jest.mock factory cannot be shared)
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 jest.mock('@/config/env', () => ({
@@ -19,6 +20,7 @@ import { sentenceCardId, type PanelEntry } from '@/lib/panelHistory'
 import {
   emptyPanelHistory,
   panelHistoryKey,
+// jscpd:ignore-end (the shared test header ends here)
 } from '@/lib/panelHistoryStore'
 import { pendingSentenceKey } from '@/lib/sidePanel'
 import SidePanel from '../SidePanel'

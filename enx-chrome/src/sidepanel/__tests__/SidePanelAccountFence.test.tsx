@@ -2,6 +2,7 @@
 // whose session was lost renders the signed-out row with Sign in; a request
 // that a signed-in account superseded, before or after it was classified,
 // renders an ordinary failure (Retry where the row has one).
+// jscpd:ignore-start (each test file mocks the config it needs; a jest.mock factory cannot be shared)
 import {
   act,
   fireEvent,
@@ -34,6 +35,7 @@ jest.mock('@/lib/assumedLanguageQuery', () => ({
 jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
 
 import { createClient } from '@/test/fakeWorkerAuth'
+// jscpd:ignore-end (the shared test header ends here)
 import { sendMessageToBackground } from '@/services/api'
 import { __resetClerkClientCacheForTests } from '@/background/background'
 import { pendingSentenceKey } from '@/lib/sidePanel'
