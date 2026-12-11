@@ -13,7 +13,9 @@ export function clerkPublishableKey(): string {
 /** The frontend API host a publishable key encodes: `pk_<env>_<base64(host$)>`. */
 export function clerkFrontendHost(key: string = clerkPublishableKey()): string {
   const payload = key.replace(/^pk_(test|live)_/, '')
-  const host = Buffer.from(payload, 'base64').toString('utf8').replace(/\$$/, '')
+  const host = Buffer.from(payload, 'base64')
+    .toString('utf8')
+    .replace(/\$$/, '')
   if (!host) throw new Error('Cannot decode a Clerk frontend host from the key')
   return host
 }

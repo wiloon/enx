@@ -107,7 +107,9 @@ describe('metrics reporter', () => {
     expect(m.clerkClientRequests).toBe(10)
     expect(m.uncountedTests).toBe(2)
     expect(m.note).toMatch(/Node-side requests/)
-    const flaky = m.tests.find((t: { title: string }) => t.title.includes('flaky'))
+    const flaky = m.tests.find((t: { title: string }) =>
+      t.title.includes('flaky')
+    )
     expect(flaky).toMatchObject({
       project: 'chromium',
       attempts: 2,
@@ -134,8 +136,12 @@ describe('metrics reporter', () => {
       path.join(dir, 'test-results/e2e-metrics.md'),
       'utf8'
     )
-    expect(md).toContain('| `clerk.signIn()` calls | 4 (setup 2, fallback 1, odd 1) |')
-    expect(md).toContain('| Clerk `GET /v1/client` requests (browser contexts only) | 10 |')
+    expect(md).toContain(
+      '| `clerk.signIn()` calls | 4 (setup 2, fallback 1, odd 1) |'
+    )
+    expect(md).toContain(
+      '| Clerk `GET /v1/client` requests (browser contexts only) | 10 |'
+    )
     expect(md).toContain('| Elapsed | 125.0 s |')
     expect(md).toContain('| Flaky | 1 |')
     expect(md).toMatch(/Node-side requests/)
