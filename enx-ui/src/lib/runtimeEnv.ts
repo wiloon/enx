@@ -36,6 +36,9 @@ export type RuntimeEnv = {
   UI_DEFAULT_LANGUAGE: UiLanguage
   // The deployment edition, "global" or "cn" (#1424).
   EDITION: Edition
+  // The Sentry DSN of this deployment (ADR-117), trimmed; empty means error
+  // reporting is off (the China edition stays off).
+  SENTRY_DSN: string
 }
 
 export const RUNTIME_ENV_GLOBAL = '__ENX_ENV__'
@@ -75,6 +78,7 @@ export function serverRuntimeEnv(): RuntimeEnv {
     ENX_BUILD_TIME: process.env.ENX_BUILD_TIME ?? '',
     UI_DEFAULT_LANGUAGE: serverUiLanguageConfig().defaultLanguage,
     EDITION: resolveEdition(process.env.EDITION),
+    SENTRY_DSN: (process.env.SENTRY_DSN ?? '').trim(),
   }
 }
 

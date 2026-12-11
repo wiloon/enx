@@ -13,6 +13,8 @@ import { AUTH_SETUP_PROJECT, SIGNED_IN_TAG } from './auth-state'
 export const ZH_ORIGIN = 'http://localhost:3001'
 // The China edition server (#1424).
 export const CN_ORIGIN = 'http://localhost:3002'
+// The server with SENTRY_DSN set (#1651); only sentry.spec.ts uses it.
+export const SENTRY_ORIGIN = 'http://localhost:3003'
 
 const SIGNED_IN_TAG_PATTERN = new RegExp(SIGNED_IN_TAG)
 

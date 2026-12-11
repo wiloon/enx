@@ -50,6 +50,26 @@ it('provides the published extension ID and install link without deployment over
   }
 })
 
+describe('SENTRY_DSN in the injected env', () => {
+  const original = process.env.SENTRY_DSN
+  afterEach(() => {
+    if (original === undefined) delete process.env.SENTRY_DSN
+    else process.env.SENTRY_DSN = original
+  })
+
+  it('is read at runtime and trimmed', () => {
+    process.env.SENTRY_DSN = '  https://key@o1.ingest.sentry.io/2 \n'
+    expect(serverRuntimeEnv().SENTRY_DSN).toBe(
+      'https://key@o1.ingest.sentry.io/2'
+    )
+  })
+
+  it('is empty when unset', () => {
+    delete process.env.SENTRY_DSN
+    expect(serverRuntimeEnv().SENTRY_DSN).toBe('')
+  })
+})
+
 it('uses the published install link when deployment configuration is empty', () => {
   const originalUrl = process.env.ENX_EXTENSION_WEB_STORE_URL
   process.env.ENX_EXTENSION_WEB_STORE_URL = ''
