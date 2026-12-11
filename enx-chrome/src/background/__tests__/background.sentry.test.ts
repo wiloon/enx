@@ -6,6 +6,7 @@ import {
   sentEvents,
 } from '@/test/sentryProbe'
 
+// jscpd:ignore-start (jest.mock factories are hoisted, so each suite spells out its own env)
 jest.mock('@/config/env', () => ({
   config: {
     apiBaseUrl: 'http://localhost:8090',
@@ -19,6 +20,7 @@ jest.mock('@/config/env', () => ({
     environment: 'test',
   },
 }))
+// jscpd:ignore-end (end of the env mock factory)
 jest.mock('@/lib/auth/selectWorkerAuth', () =>
   jest.requireActual('@/test/fakeWorkerAuth')
 )
