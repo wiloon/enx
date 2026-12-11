@@ -8,10 +8,12 @@ import { DEV_CLERK_PUBLISHABLE_KEY } from '../src/config/targets'
 export function clerkFrontendHost(
   key: string = process.env.CLERK_PUBLISHABLE_KEY || DEV_CLERK_PUBLISHABLE_KEY
 ): string {
+  // jscpd:ignore-start (decoding the key is the same in enx-ui; the two share no import)
   const payload = key.replace(/^pk_(test|live)_/, '')
   const host = Buffer.from(payload, 'base64')
     .toString('utf8')
     .replace(/\$$/, '')
   if (!host) throw new Error('Cannot decode a Clerk frontend host from the key')
   return host
+  // jscpd:ignore-end (end of the key decoding)
 }
