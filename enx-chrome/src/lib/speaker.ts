@@ -1,4 +1,4 @@
-// When the word popover and the side panel offer the speaker (#557, ADR-098).
+// When the word popover and the side panel offer the speaker (#557, ADR-133).
 // Playback needs only the spelling, never a phonetic, so every single word
 // gets the speaker whatever its definition (Chinese, English, AI or a miss).
 // A lookup still loading or one that failed, and a phrase, do not.

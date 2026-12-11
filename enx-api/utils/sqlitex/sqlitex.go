@@ -92,8 +92,8 @@ func (AICandidate) TableName() string {
 	return "ai_candidates"
 }
 
-// AIEnglishDefinition is a shared English-English AI definition (ADR-098
-// Decision 5). word_id is words.id; senses is the JSON Sense list.
+// AIEnglishDefinition is a shared English-English AI definition
+// (ADR-135). word_id is words.id; senses is the JSON Sense list.
 type AIEnglishDefinition struct {
 	WordID        string `gorm:"column:word_id;primaryKey"`
 	Senses        string `gorm:"column:senses;not null"` // JSON array of {pos,gloss,example}

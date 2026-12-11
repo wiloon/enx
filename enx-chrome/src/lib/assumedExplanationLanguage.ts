@@ -1,4 +1,4 @@
-// The explanation language the extension currently assumes (ADR-098 Decision 8).
+// The explanation language the extension currently assumes (ADR-140).
 // Learned from cached preferences and from server answers; a missing value on
 // an older server is treated as zh-Hans for storage and does not change it.
 

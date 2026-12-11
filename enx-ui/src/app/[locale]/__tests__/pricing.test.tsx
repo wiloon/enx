@@ -231,7 +231,7 @@ describe('/pricing in English', () => {
     ).toBeInTheDocument()
   })
 
-  // ADR-098 Decision 9 / #1238: Free card shows trial amount and length from
+  // ADR-048 / #1238: Free card shows trial amount and length from
   // enx-api; no trial line when the endpoint fails or the trial is off.
   it('names the sign-up trial credits and length from the trial-terms endpoint', async () => {
     stubApiResponses({

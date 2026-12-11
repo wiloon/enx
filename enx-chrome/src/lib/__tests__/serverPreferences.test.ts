@@ -90,7 +90,7 @@ describe('fetchPreferences', () => {
   })
 })
 
-// ADR-098: the explanation language is optional on the wire and in the cache,
+// ADR-129: the explanation language is optional on the wire and in the cache,
 // so an older server or cached copy keeps the other preferences working.
 describe('explanationLanguage', () => {
   const withLanguage: PreferencesData = {

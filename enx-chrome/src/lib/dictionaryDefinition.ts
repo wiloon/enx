@@ -1,5 +1,5 @@
 // The dictionary definition the side panel sends to the model with an AI
-// request (ADR-098 Decision 7): what its word card holds.
+// request (ADR-139): what its word card holds.
 
 import { MAX_PANEL_SENSES } from './englishSenses'
 import type { WordCardData } from './panelHistory'

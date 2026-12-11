@@ -8,7 +8,7 @@ import (
 	"enx-api/wiktionarybuild/wiktionarytest"
 )
 
-// ADR-098: with a Wiktionary file configured, an English-explanation user's
+// ADR-133: with a Wiktionary file configured, an English-explanation user's
 // lookup answers from it, never in Chinese, and gives the word an id.
 func TestE2E_EnglishExplanationsAnswerFromWiktionary(t *testing.T) {
 	cfg := noTrialConfig()
@@ -45,7 +45,7 @@ func TestE2E_EnglishExplanationsAnswerFromWiktionary(t *testing.T) {
 		t.Errorf("words row = %+v, answered id %v", row, left["Id"])
 	}
 
-	// ADR-098 Decision 5 / #1236: an en miss offers the AI fallback.
+	// ADR-135 / #1236: an en miss offers the AI fallback.
 	if miss := results[2]; miss["Status"] != "not_found" || miss["ExplanationLanguage"] != "en" || miss["AIFallback"] == nil || miss["Chinese"] != nil {
 		t.Errorf("miss = %v, want not_found with an AI offer", miss)
 	}

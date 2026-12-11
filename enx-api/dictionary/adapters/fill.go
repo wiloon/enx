@@ -9,7 +9,7 @@ import (
 )
 
 // fillEmptyWord writes row's definition onto the live words row id, in place,
-// if that row has no Chinese (ADR-098 Decision 5). A row with Chinese is left
+// if that row has no Chinese (ADR-134). A row with Chinese is left
 // unchanged. The condition is part of the UPDATE, so of two concurrent fills
 // only the first writes.
 func fillEmptyWord(db *gorm.DB, id string, row repo.Word) error {

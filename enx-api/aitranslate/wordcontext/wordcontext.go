@@ -50,7 +50,7 @@ Rules:
 ` + senseRule + zh.SimplifiedRule
 
 // EnglishSystemPrompt is SystemPrompt for a reader who wants explanations in
-// plain English (ADR-098); the reply shape and the "why" rule are the same.
+// plain English (ADR-139); the reply shape and the "why" rule are the same.
 const EnglishSystemPrompt = `You help a learner of English. You are given an English sentence, one target word or short phrase taken from it, and (optionally) that word's dictionary definition.
 
 Return ONLY a JSON object, no prose around it:

@@ -268,7 +268,7 @@ describe('deleting the account (ADR-062)', () => {
   })
 })
 
-describe('explanation language (ADR-098)', () => {
+describe('explanation language (ADR-129)', () => {
   const withLanguage = (language: string): PreferencesData => ({
     ...subscriber,
     explanationLanguage: {

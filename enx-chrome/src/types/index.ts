@@ -26,10 +26,10 @@ export interface WordData {
   // Where the definition first came from; absent on a miss (ADR-045). "ai"
   // marks a definition a model wrote rather than the dictionary.
   Origin?: 'ecdict' | 'ai' | 'wiktionary'
-  // The language this definition was answered in (ADR-098). Absent from an
+  // The language this definition was answered in (ADR-133). Absent from an
   // older server; the client then treats the answer as zh-Hans.
   ExplanationLanguage?: 'zh-Hans' | 'en'
-  // English-English fields (ADR-098); empty / absent in zh-Hans answers.
+  // English-English fields (ADR-133); empty / absent in zh-Hans answers.
   Senses?: Sense[]
   LemmaNote?: string
   PronunciationUS?: string
@@ -125,7 +125,7 @@ export interface ContentMessage {
   // it never records it a second time.
   ecp?: WordData
   // Set on 'recordPageWordLookup' when `ecp` is the popover's re-read after
-  // an explanation-language switch: no lookup was counted (ADR-098).
+  // an explanation-language switch: no lookup was counted (ADR-138).
   reread?: boolean
   // Set on 'translateWordInContext': that word's dictionary definition,
   // looked up by the caller BEFORE sending this message (dictionary-first),
@@ -195,7 +195,7 @@ export interface BackgroundResponse {
   success: boolean
   queryCount?: number
   known?: boolean
-  // From POST /api/me/word-lookups (ADR-098): updates the assumed language.
+  // From POST /api/me/word-lookups (ADR-140): updates the assumed language.
   // From the translate endpoints: the language the answer is in (ADR-103).
   explanationLanguage?: string
   data?: unknown
@@ -302,7 +302,7 @@ export interface PanelWordLookupMessage {
 // pending sentence, writing it never triggers sentence translation and never
 // forces the Side Panel open.
 export interface LatestPageWordLookup {
-  // The popover re-read after an explanation-language switch (ADR-098).
+  // The popover re-read after an explanation-language switch (ADR-138).
   reread?: boolean
   word: string
   ecp: WordData

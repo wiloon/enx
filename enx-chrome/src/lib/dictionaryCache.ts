@@ -39,7 +39,7 @@ interface CacheSchema extends DBSchema {
 }
 
 // Entries are keyed by (explanation language, wordKey of the trimmed page
-// form) (ADR-061 Decision 1, ADR-098 Decision 8). Version 2 keyed by word
+// form) (ADR-061 Decision 1, ADR-140). Version 2 keyed by word
 // alone; an upgrade drops every old entry.
 const cacheKey = (language: ExplanationLanguage, word: string): string =>
   `${language}:${wordKey(word.trim())}`

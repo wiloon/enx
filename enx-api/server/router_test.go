@@ -119,7 +119,7 @@ func TestReferralRoutes(t *testing.T) {
 	}
 }
 
-// ADR-098 Decision 9 / #1238: pricing and /welcome read the sign-up trial
+// ADR-048 / #1238: pricing and /welcome read the sign-up trial
 // terms without a session. Off is amount=0 or ttl-days=0 → both fields 0.
 func TestTrialTermsRoute(t *testing.T) {
 	gin.SetMode(gin.TestMode)

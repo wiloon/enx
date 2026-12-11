@@ -101,7 +101,7 @@ beforeEach(() => {
   cacheMock.mockResolvedValue(null)
 })
 
-describe('the explanation language switch on the word popover (ADR-098)', () => {
+describe('the explanation language switch on the word popover (ADR-129)', () => {
   it('shows the cached value, disabled, until the server answers', async () => {
     cacheMock.mockResolvedValue(prefs('zh-Hans'))
     const read = pending()

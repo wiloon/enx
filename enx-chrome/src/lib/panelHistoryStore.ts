@@ -312,7 +312,7 @@ export type SentenceEventInput = {
   wordStates?: Record<string, import('@/types').WordData>
 }
 
-// The background's assumed language for a new card (ADR-098). It is asked
+// The background's assumed language for a new card (ADR-138). It is asked
 // inside the history lock, so a Clear pressed meanwhile queues behind the
 // action instead of overtaking it.
 export type LanguageQuery = () => Promise<ExplanationLanguage>
@@ -847,7 +847,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
             event.eventId
           ),
         }
-        // A re-read only follows a word the panel already shows (ADR-098).
+        // A re-read only follows a word the panel already shows (ADR-138).
         const shown = state.entries.some(
           e => e.kind === 'word' && e.key === key
         )

@@ -13,7 +13,7 @@ import (
 const maxSenses = 10
 
 // resolveEnglish explains english from Wiktionary, then the shared English AI
-// table for users who may use AI (ADR-098): never from the words table or
+// table for users who may use AI (ADR-133): never from the words table or
 // ECDICT for the definition. A miss is SourceMiss and a read failure
 // SourceError; the AI table read writes nothing.
 func (s *Service) resolveEnglish(ctx context.Context, english, userID string) (Result, error) {
@@ -42,7 +42,7 @@ func (s *Service) resolveEnglish(ctx context.Context, english, userID string) (R
 }
 
 // ReadEnglish is how Wiktionary explains english, nil when it does not know
-// it. It only reads: unlike Resolve it gives the word no row (ADR-098), so
+// it. It only reads: unlike Resolve it gives the word no row (ADR-133), so
 // lists of words already looked up can use it.
 func (s *Service) ReadEnglish(ctx context.Context, english string) (*EnglishDefinition, error) {
 	if s.wiktionary == nil || !s.wiktionary.Available() {
@@ -149,7 +149,7 @@ func lemmaNote(lemma WiktionaryForm, forms []WiktionaryForm) string {
 	return relation + " of " + lemma.Lemma
 }
 
-// wordID gives a Wiktionary hit its words row (ADR-098 Decision 5): the
+// wordID gives a Wiktionary hit its words row (ADR-134): the
 // clicked word's live row, else the row ECDICT's answer creates, else one with
 // no Chinese under key. It is empty when no row can be read or stored.
 func (s *Service) wordID(ctx context.Context, english, key string) string {

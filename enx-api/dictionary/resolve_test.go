@@ -429,7 +429,7 @@ func TestResolveForNoUserHidesAIDefinitionWithoutAnEntitlementCheck(t *testing.T
 	}
 }
 
-// ADR-098: an English explanation is never answered from the words table or
+// ADR-133: an English explanation is never answered from the words table or
 // ECDICT, which hold Chinese, and nothing is cached.
 func TestResolveInEnglishWithoutWiktionaryReadsAndWritesNothing(t *testing.T) {
 	svc, words, external := newTestService()

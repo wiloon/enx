@@ -85,7 +85,7 @@ type Definition struct {
 }
 
 // EnglishModelDefinition is a model's checked English-English answer for one
-// word (ADR-098 Decision 5).
+// word (ADR-135).
 type EnglishModelDefinition struct {
 	IsWord  bool
 	Quality int
@@ -101,7 +101,7 @@ type WordDefiner interface {
 }
 
 // EnglishWordDefiner asks a model for an English-English definition with no
-// sentence (ADR-098 Decision 5).
+// sentence (ADR-135).
 type EnglishWordDefiner interface {
 	DefineEnglishWord(ctx context.Context, word string) (EnglishModelDefinition, AIUsage, error)
 }
@@ -349,7 +349,7 @@ func (s *Service) defineWithAI(ctx context.Context, english, userID string, lang
 	return res, outcome, nil
 }
 
-// defineWithAIEnglish is the en path (ADR-098 Decision 5): re-check Wiktionary
+// defineWithAIEnglish is the en path (ADR-135): re-check Wiktionary
 // then the AI English table; only a clean miss calls the English model. words
 // and ECDICT play no part in the definition. Neither MinQuality nor the daily
 // cache-write limit applies.

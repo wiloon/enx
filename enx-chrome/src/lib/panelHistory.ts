@@ -48,7 +48,7 @@ export interface WordCardData {
   pronunciation?: string
   loadCount?: number
   dictionaryChinese?: string
-  // The language the card was looked up in (ADR-098); none recorded means
+  // The language the card was looked up in (ADR-138); none recorded means
   // zh-Hans. A card keeps it: switching the preference rewrites no card.
   explanationLanguage?: ExplanationLanguage
   senses?: Sense[]

@@ -43,7 +43,7 @@ export type Sense = {
   example?: string
 }
 
-// The language word explanations come in (ADR-098).
+// The language word explanations come in (ADR-129).
 export type ExplanationLanguage = 'zh-Hans' | 'en'
 
 export interface WordData {
@@ -59,9 +59,9 @@ export interface WordData {
   // "miss", "timeout" or "error". Absent from an older API, and other
   // values may arrive from a newer one.
   Source?: string
-  // The language this definition was answered in (ADR-098).
+  // The language this definition was answered in (ADR-133).
   ExplanationLanguage?: ExplanationLanguage
-  // English-English fields (ADR-098); empty / absent in zh-Hans answers.
+  // English-English fields (ADR-133); empty / absent in zh-Hans answers.
   Senses?: Sense[]
   LemmaNote?: string
   // The base form a lookup accepts, in either language (ADR-079 Decision 1).
@@ -141,7 +141,7 @@ export type PreferenceKey =
   // ADR-047: written by /welcome, never shown on the settings page.
   | 'onboardingCompleted'
 
-// The enum preference (ADR-098 Decision 1). Plain strings: the server may
+// The enum preference (ADR-129). Plain strings: the server may
 // hold a value this build doesn't know.
 export interface ExplanationLanguageView {
   value: string | null
@@ -519,7 +519,7 @@ export interface WordListEntry {
   firstLookedUpAt: string
   // Only a lookup moves it; marking a word known does not.
   lastLookedUpAt: string
-  // The first English sense, when explanations are in English (ADR-098); the
+  // The first English sense, when explanations are in English (ADR-137); the
   // Chinese is empty then.
   sense?: { pos: string; gloss: string } | null
 }

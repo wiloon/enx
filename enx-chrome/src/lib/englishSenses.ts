@@ -1,4 +1,4 @@
-// Which English-English senses the word popover and /lookup show (ADR-098).
+// Which English-English senses the word popover and /lookup show (ADR-137).
 // The server may return up to 10; the surfaces keep at most 4, and at most
 // 2 per part of speech, in the server's order.
 
@@ -10,7 +10,7 @@ export type Sense = {
 
 export const MAX_POPOVER_SENSES = 4
 export const MAX_SENSES_PER_POS = 2
-// The side panel's word card has more room than the popover (ADR-098).
+// The side panel's word card has more room than the popover (ADR-103 Decision 2).
 export const MAX_PANEL_SENSES = 8
 
 export const selectPopoverSenses = (

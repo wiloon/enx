@@ -1253,7 +1253,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             request.reread
           )
 
-        // The side panel makes its word cards in this language (ADR-098).
+        // The side panel makes its word cards in this language (ADR-138).
         case 'getExplanationLanguage':
           await ensureAssumedLanguage()
           return {
@@ -1627,7 +1627,7 @@ const handleRecordWordLookup = async (wordId: string) => {
 let dictionaryCacheInstance:
   ReturnType<typeof createDictionaryCache> | undefined
 let dictionaryCacheGeneration = 0
-// ADR-098 Decision 8: which language cache reads and writes use until a
+// ADR-140: which language cache reads and writes use until a
 // preferences or entries answer says otherwise.
 let assumedExplanationLanguage: ExplanationLanguage = 'zh-Hans'
 let assumedLanguageReady: Promise<void> | undefined

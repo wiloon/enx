@@ -14,7 +14,7 @@ import (
 )
 
 // AIEnglishDefinitions is the dictionary.EnglishAIStore backed by the
-// ai_english_definitions table (ADR-098 Decision 5).
+// ai_english_definitions table (ADR-135).
 type AIEnglishDefinitions struct{ db *gorm.DB }
 
 // NewAIEnglishDefinitions returns the English definition store on db.

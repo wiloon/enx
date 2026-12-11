@@ -17,7 +17,7 @@ import (
 )
 
 // The three in-context AI calls follow the user's explanation language
-// (ADR-098 Decision 7).
+// (ADR-139).
 
 type fakeLanguages struct {
 	lang dictionary.Language

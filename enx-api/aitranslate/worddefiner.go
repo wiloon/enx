@@ -15,7 +15,7 @@ type WordDefiner interface {
 }
 
 // EnglishWordDefiner defines one English word in English with no sentence
-// (ADR-098 Decision 5). Same providers as WordDefiner.
+// (ADR-135). Same providers as WordDefiner.
 type EnglishWordDefiner interface {
 	DefineEnglishWord(ctx context.Context, word string) (wordeng.Result, Usage, error)
 }

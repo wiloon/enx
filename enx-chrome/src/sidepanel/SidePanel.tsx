@@ -477,7 +477,7 @@ function WordCard({
   const definitionLookup = wordCard
     ? lookupOnMouseUp(onWordClick, { definition: true })
     : undefined
-  // Wiktionary's IPA strings carry their own slashes (ADR-098).
+  // Wiktionary's IPA strings carry their own slashes (ADR-138).
   const phonetic = english
     ? [
         card.pronunciationUS && `US ${card.pronunciationUS}`,

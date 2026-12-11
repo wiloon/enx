@@ -20,7 +20,7 @@ import (
 const wiktionarySchema = "1"
 
 // Wiktionary is the dictionary.Wiktionary backed by the Wiktionary file
-// (ADR-098): a third-party file like ECDICT, opened read-only and never
+// (ADR-131): a third-party file like ECDICT, opened read-only and never
 // migrated or edited.
 type Wiktionary struct {
 	db *sql.DB // nil: unavailable

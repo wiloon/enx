@@ -19,7 +19,7 @@ env:
   # without a .env. An ECDICT_DB_PATH already set in the shell wins.
   ECDICT_DB_PATH:
     sh: echo "${ECDICT_DB_PATH:-$HOME/.local/share/enx/ecdict/stardict.db}"
-  # The newest Wiktionary file by name (ADR-098): wiktionary-<source_date>.db,
+  # The newest Wiktionary file by name (ADR-131): wiktionary-<source_date>.db,
   # or _r2.db to _r9.db for a rebuild of the same dump, which sorts after it in
   # the C locale. Empty when there is none: English-English is then unavailable.
   WIKTIONARY_DB_PATH:
@@ -77,7 +77,7 @@ tasks:
 
   wiktionary:build:
     desc: |
-      Build the Wiktionary SQLite file from kaikki.org's Wiktextract data (ADR-098).
+      Build the Wiktionary SQLite file from kaikki.org's Wiktextract data (ADR-131).
       Run by hand on ser8 or a Mac, never in CI.
       Usage: task wiktionary:build INPUT=/path/raw-wiktextract-data.jsonl.gz SOURCE_DATE=YYYY-MM-DD OUT=/path/new.db [ECDICT=/path/stardict.db]
       ECDICT defaults to ECDICT_DB_PATH. Relative paths start at enx-api/; OUT must not exist.
@@ -88,7 +88,7 @@ tasks:
 
   wiktionary:check:
     desc: |
-      Assert what a built Wiktionary file must hold (ADR-098, #1416).
+      Assert what a built Wiktionary file must hold (ADR-131, #1416).
       Usage: task wiktionary:check FILE=/path/wiktionary-<date>[_rN].db [PREVIOUS=/path/older.db] [EXPECT_CHANGE=1]
       Exit 0: all pass; nonzero: an expectation failed or a file was unreadable
       (`go run` hides the code: run the built cmd/wiktionary-check for it).
@@ -109,7 +109,7 @@ tasks:
 
   wiktionary:spotcheck:
     desc: |
-      Print definitions for the owner's quality review of a built Wiktionary file (ADR-098, #1416).
+      Print definitions for the owner's quality review of a built Wiktionary file (ADR-131, #1416).
       Usage: task wiktionary:spotcheck FILE=/path/wiktionary-<date>[_rN].db [WORDS="run,kick the bucket,Tokyo"]
       WORDS is comma-separated; it defaults to the runbook list. Relative paths start at enx-api/.
     requires:

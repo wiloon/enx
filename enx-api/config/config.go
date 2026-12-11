@@ -98,7 +98,7 @@ type Metrics struct {
 }
 
 // Wiktionary is the read-only Wiktionary file English-English lookups read
-// (ADR-098). An empty DBPath leaves English-English unavailable.
+// (ADR-131). An empty DBPath leaves English-English unavailable.
 type Wiktionary struct {
 	DBPath string `mapstructure:"db_path"`
 }

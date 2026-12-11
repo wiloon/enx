@@ -693,7 +693,7 @@ describe('bilingual legal pages', () => {
     expect(screen.getByRole('link', { name: /英文/ })).toBeInTheDocument()
   })
 
-  // ADR-098: Wiktionary CC BY-SA 4.0 attribution on /data-sources.
+  // ADR-132: Wiktionary CC BY-SA 4.0 attribution on /data-sources.
   it.each([
     [
       'English',

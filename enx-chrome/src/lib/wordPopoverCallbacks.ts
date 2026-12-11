@@ -214,7 +214,7 @@ export function createWordPopoverCallbacks(
     )
   }
 
-  // ADR-098: after 中 / EN is saved, re-read this word with no count.
+  // ADR-138: after 中 / EN is saved, re-read this word with no count.
   const explanationLanguageChanged = (language: string) => {
     activeGate = lookupGate.beginSwitch(language)
     const switchGate = activeGate

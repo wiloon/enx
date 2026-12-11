@@ -235,7 +235,7 @@ func (failingLanguages) ExplanationLanguage(context.Context, string) (dictionary
 	return "", errors.New("db down")
 }
 
-// ADR-098: a user who may want English is not answered in Chinese, and the
+// ADR-133: a user who may want English is not answered in Chinese, and the
 // refusal costs no quota.
 func TestHandlerRefusesWhenTheExplanationLanguageCannotBeRead(t *testing.T) {
 	meter := &fakeMeter{}

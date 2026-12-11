@@ -30,7 +30,7 @@ const (
 	// the settings page. Not tied to payment state.
 	OnboardingCompleted Key = "onboardingCompleted"
 	// ExplanationLanguage: which language word explanations come in
-	// (ADR-098 Decision 1). An enum, open to every signed-in user; more
+	// (ADR-129). An enum, open to every signed-in user; more
 	// languages are added as values, not as new keys.
 	ExplanationLanguage Key = "explanationLanguage"
 	// SentenceSpanPairs: sentence translations also say which parts of the two

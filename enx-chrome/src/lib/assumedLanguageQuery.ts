@@ -1,5 +1,5 @@
 // The language a card made now is assumed to get: the background's own
-// assumption for getOneWord (ADR-098). The definition corrects it.
+// assumption for getOneWord (ADR-140). The definition corrects it.
 
 import { sendMessageToBackground } from '@/services/api'
 import type { BackgroundResponse, ContentMessage } from '@/types'

@@ -1,5 +1,5 @@
 // Package wiktionarycheck is the automated check and the spot-check of the
-// built Wiktionary file (ADR-098, #1416). cmd/wiktionary-check and
+// built Wiktionary file (ADR-131, #1416). cmd/wiktionary-check and
 // cmd/wiktionary-spotcheck only call Check and Spotcheck.
 package wiktionarycheck
 

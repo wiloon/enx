@@ -4,7 +4,7 @@ import {
   SAVE_FAILED_MESSAGE,
 } from '@/lib/explanationLanguage'
 
-// The word popover's 中 / EN switch (ADR-098 Decision 1): saves on click.
+// The word popover's 中 / EN switch (ADR-129): saves on click.
 // Rendered into the header row; the error wraps onto its own line below.
 export default function ExplanationLanguageSwitch({
   onSaved,

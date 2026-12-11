@@ -91,7 +91,7 @@ test.describe('word-list (signed in)', { tag: '@signed-in' }, () => {
     await expect.poll(lines).toBe(4)
   })
 
-  // ADR-098: an English row holds one sense, its part of speech and gloss.
+  // ADR-137: an English row holds one sense, its part of speech and gloss.
   test('cuts a long English gloss to two lines until the word is opened', async ({
     page,
   }) => {

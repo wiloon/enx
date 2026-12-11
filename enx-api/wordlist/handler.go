@@ -33,7 +33,7 @@ type Handler struct {
 }
 
 // NewHandler returns a Handler on wordList that explains each user's words in
-// their explanation language (ADR-098), reading the English senses from senses.
+// their explanation language (ADR-137), reading the English senses from senses.
 func NewHandler(wordList WordList, languages dictionary.ExplanationLanguages, senses EnglishSenses) *Handler {
 	return &Handler{wordList: wordList, languages: languages, senses: senses}
 }

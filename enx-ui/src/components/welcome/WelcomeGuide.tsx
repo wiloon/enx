@@ -101,7 +101,7 @@ export default function WelcomeGuide({
 }: {
   fromInstall: boolean
   pollMs?: number
-  /** Sign-up trial copy for the sign-in step (#1238 / ADR-098 Decision 9). */
+  /** Sign-up trial copy for the sign-in step (#1238 / ADR-048). */
   trialTerms?: TrialTerms
 }) {
   const router = useRouter()
@@ -646,8 +646,8 @@ function AccountEntries({
 }) {
   const t = useTranslations('Welcome')
   const redirect = encodeURIComponent(returnTo)
-  // Trial copy from GET /api/billing/trial-terms (#1238 / ADR-098 Decision
-  // 9): amount+length when known, the generic sentence when unknown, and
+  // Trial copy from GET /api/billing/trial-terms (#1238 /
+  // ADR-048): amount+length when known, the generic sentence when unknown, and
   // no line when the trial is off.
   const creditsLine =
     trialTerms.status === 'terms'

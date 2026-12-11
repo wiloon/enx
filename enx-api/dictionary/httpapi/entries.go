@@ -97,7 +97,7 @@ type definitionJSON struct {
 }
 
 // englishJSON is what a word explained in English carries besides
-// definitionJSON, whose Chinese and Pronunciation are then empty (ADR-098).
+// definitionJSON, whose Chinese and Pronunciation are then empty (ADR-133).
 type englishJSON struct {
 	Senses          []senseJSON
 	LemmaNote       string `json:",omitempty"`

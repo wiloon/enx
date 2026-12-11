@@ -1,5 +1,5 @@
 // Word cards follow the explanation language they were looked up in
-// (ADR-098 Decision 7, ADR-023 Decision 8; #1235).
+// (ADR-138, ADR-023 Decision 8; #1235).
 
 // jscpd:ignore-start (each test file mocks the config it needs; a jest.mock factory cannot be shared)
 import {
@@ -348,7 +348,7 @@ describe('an English word card', () => {
   })
 })
 
-// The definition each AI request carries to the model (ADR-098 Decision 7).
+// The definition each AI request carries to the model (ADR-139).
 describe('the dictionary definition sent with an AI request', () => {
   const english = (word: string) => ({
     English: word,

@@ -39,7 +39,7 @@ const (
 	OriginECDICT Origin = "ecdict"
 	OriginAI     Origin = "ai"
 	// OriginWiktionary is also the source of a words row an English lookup
-	// created with no Chinese (ADR-098 Decision 5).
+	// created with no Chinese (ADR-134).
 	OriginWiktionary Origin = "wiktionary"
 )
 

@@ -13,8 +13,8 @@ import PricingView from './PricingView'
 // /pricing (English) and /zh/pricing (Chinese), ADR-096 Decision 3.
 //
 // Dynamic: the Free card reads the effective free daily lookup ceiling and
-// sign-up trial terms from enx-api on each request (ADR-029, ADR-098 Decision
-// 9), including deployment env overrides.
+// sign-up trial terms from enx-api on each request (ADR-029,
+// ADR-048), including deployment env overrides.
 export const dynamic = 'force-dynamic'
 
 export async function generateMetadata({

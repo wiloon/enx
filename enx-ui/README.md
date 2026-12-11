@@ -49,7 +49,7 @@ The UI language is set by two runtime environment variables, read on every reque
 
 - `UI_LANGUAGES=en`: English only. Hides the language switch (desktop header, mobile menu, `/welcome` header), the other-language links in the footer and on legal pages, and the language bar (it does not write `catglish_language_bar_shown`). `/zh`, `/zh/pricing`, `/zh/privacy`, `/zh/terms`, `/zh/refund` and `/zh/data-sources` redirect with HTTP 307 to the unprefixed English URL, query string kept (a percent-encoded locale such as `/%7Ah` is matched too). `/welcome` renders English even with a `catglish_ui_language=zh` cookie. Canonical, hreflang and the sitemap list English URLs only.
 - `UI_LANGUAGES` unset or `en,zh`: behaviour is unchanged. With `UI_LANGUAGES` unset, an unrecognised `UI_DEFAULT_LANGUAGE` still falls back to `en`.
-- The explanation language (ADR-098) is a separate preference and is not affected.
+- The explanation language (ADR-129) is a separate preference and is not affected.
 
 ### Invalid configuration
 

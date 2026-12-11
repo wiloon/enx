@@ -277,7 +277,7 @@ func TestEntriesFoundSource(t *testing.T) {
 	}
 }
 
-// ADR-098: ExplanationLanguage is left out only when it could not be read.
+// ADR-129: ExplanationLanguage is left out only when it could not be read.
 func TestEntriesOmitsAnUnreadableExplanationLanguage(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := NewHandler(dictionary.NewEntries(resolved, &stubMeter{}, stubPolicy{}, nil, stubLanguages{err: errors.New("db down")}), freeTier{})

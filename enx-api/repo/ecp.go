@@ -111,7 +111,7 @@ func InsertWord(row *Word) error {
 // in the query rather than applied after reading, so a hidden row is never
 // loaded and cannot leak through a caller that forgets to filter it.
 //
-// A row with no Chinese is a miss (ADR-098 Decision 5): the caller goes on to
+// A row with no Chinese is a miss (ADR-134): the caller goes on to
 // the dictionaries and fills it.
 //
 // A miss returns an empty Word and no error. Any other failure is returned,

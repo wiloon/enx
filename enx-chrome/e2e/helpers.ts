@@ -489,7 +489,7 @@ export async function mockBackendFetch(
     quotaUpgrade?: boolean
     /**
      * Set it to stub GET and PUT /api/me/preferences with this explanation
-     * language (ADR-098). Unset leaves preferences requests unstubbed.
+     * language (ADR-129). Unset leaves preferences requests unstubbed.
      */
     explanationLanguage?: 'zh-Hans' | 'en'
     /**

@@ -1,4 +1,4 @@
-// Which English-English senses /lookup shows (ADR-098). Same rule as the
+// Which English-English senses /lookup shows (ADR-137). Same rule as the
 // extension popover: at most 4, at most 2 per part of speech, server order.
 
 export type Sense = {

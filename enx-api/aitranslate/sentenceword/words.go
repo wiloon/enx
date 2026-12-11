@@ -57,7 +57,7 @@ Rules:
   - One short sentence, no pinyin, no quotes. Never mention or rule out dictionary senses that don't apply.
 ` + senseRule + zh.SimplifiedRule
 
-// EnglishWordsSystemPrompt is WordsSystemPrompt in plain English (ADR-098): a
+// EnglishWordsSystemPrompt is WordsSystemPrompt in plain English (ADR-139): a
 // restatement of the sentence in place of its translation. The "chinese" field
 // keeps its name on the wire.
 const EnglishWordsSystemPrompt = `You help a learner of English. You are given an English sentence and a numbered list of target words or short phrases taken from it, each with an optional dictionary definition.

@@ -42,7 +42,7 @@ func NewWordLookupHandlerWithQuotaTiers(lookups WordLookupRecorder, tiers dictio
 
 // WithExplanationLanguages adds the user's explanation language to the
 // response: a client answering from its cache sends no definitions request,
-// so this is how it learns of a change (ADR-098 Decision 8).
+// so this is how it learns of a change (ADR-140).
 func (h *WordLookupHandler) WithExplanationLanguages(languages dictionary.ExplanationLanguages) *WordLookupHandler {
 	h.languages = languages
 	return h
