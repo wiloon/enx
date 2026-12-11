@@ -1,10 +1,25 @@
 ---
-status: proposed；2026-11-30 Amended by adr-103（决策 7：侧边栏单词卡义项折叠、英英近义词；并决定「不在范围内」的语境义项高亮）；2026-12-11 Amended by ADR-129：决策 1 的解释语言偏好改由 ADR-129 定义
+status: superseded by ADR-129, ADR-130, ADR-131, ADR-132, ADR-133, ADR-134, ADR-135, ADR-136, ADR-137, ADR-138, ADR-139, ADR-140
 date: 2026-11-27
 related: adr-030（查词 provider 链；本 ADR 推翻其 Options B1，改写 Wiktionary 的形态和许可证版本）、adr-044（服务端偏好；本 ADR 让它支持枚举）、adr-045 / adr-091（AI 兜底与 AI 候选释义；本 ADR 加英文版）、adr-024（语境释义）、adr-079（批量释义预取与缓存）、adr-018（`Resolve` 是唯一查词入口）、adr-021（管理员词典页）、adr-048（试用积分）、adr-076（用户反馈）、adr-095（匿名查词，不在范围内）、#1103、#1230、#1170、#672、#1229、#1231、#1233、#1238、#1239、#1241
 ---
 
 # ADR-098：英英释义：Wiktionary（kaikki 离线数据）做数据源，用户用「解释语言」偏好在中文和英文之间切换
+
+> 2026-12-11 起本 ADR 已被拆开取代（#1764），下文仅存历史，不再更新。各条规则现在在：
+>
+> | 本 ADR | 现在在 |
+> | --- | --- |
+> | 决策 1 解释语言偏好 | [ADR-129](adr-129-explanation-language-preference.md) |
+> | 决策 2 数据源 | [ADR-130](adr-130-english-definitions-from-wiktionary-kaikki.md) |
+> | 决策 3 数据文件（构建、格式、部署） | [ADR-131](adr-131-wiktionary-data-file.md)；音标取被点词形自己的在 ADR-133 |
+> | 决策 4 许可证 | [ADR-132](adr-132-wiktionary-licence-attribution.md) |
+> | 决策 5 查词 | 查词路径和变形词在 [ADR-133](adr-133-english-lookup.md)，`words` 行是词的身份在 [ADR-134](adr-134-words-row-is-word-identity.md)，英文 AI 兜底在 [ADR-135](adr-135-english-ai-word-fallback.md) |
+> | 决策 6 例句 | [ADR-136](adr-136-examples-from-dictionary-only.md) |
+> | 决策 7 显示 | 浮层、`/lookup`、单词列表在 [ADR-137](adr-137-english-definitions-display.md)，侧边栏卡片在 [ADR-138](adr-138-sidepanel-cards-keep-lookup-language.md)，语境释义和整句在 [ADR-139](adr-139-ai-explanations-follow-explanation-language.md)，单词卡义项折叠在 ADR-103 |
+> | 决策 8 缓存按语言区分 | [ADR-140](adr-140-dictionary-cache-per-explanation-language.md) |
+> | 决策 9 试用有效期 30 天 | ADR-048（试用）和 ADR-051（被邀请人），两份正文已是 30 天 |
+> | 不在范围内：匿名查词的英英释义 | ADR-129 决定 4 |
 
 Catglish 的释义只有英→中。线上第一位真实用户（注册的免费用户，母语看起来既不是中文也不是英语）来信要英英释义：词义、词性和例句（#1103）。所有者决定支持英英释义：用户选择**解释语言**（ADR-129），选了英文以后，浮层、侧边栏和 AI 功能都用英文解释英文，**不再出现中文**。数据源是 Wiktionary，用 kaikki.org 发布的 Wiktextract 解析结果，在本地整理成只读 SQLite 文件，和 ECDICT 同一层部署。
 
