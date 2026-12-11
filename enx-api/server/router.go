@@ -291,6 +291,9 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// it on each lookup event so the event's local day is known (ADR-059
 	// Decision 1).
 	apiGroup.Use(stats.TZOffsetMiddleware())
+	// Carries Accept-Language down to the preference read, which infers a
+	// first-time user's explanation language from it (ADR-129 Decision 2).
+	apiGroup.Use(middleware.AcceptLanguage())
 	{
 		// translate
 		apiGroup.GET("/translate", lookupHandler.Translate)

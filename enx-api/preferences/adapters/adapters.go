@@ -44,14 +44,24 @@ func (t Table) Load(ctx context.Context, userID string) (map[preferences.Key]any
 
 // Save upserts one explicit value.
 func (t Table) Save(ctx context.Context, userID string, key preferences.Key, value any) error {
+	return t.insert(ctx, userID, key, value, clause.OnConflict{
+		Columns:   []clause.Column{{Name: "user_id"}, {Name: "key"}},
+		DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
+	})
+}
+
+// SaveIfAbsent inserts one explicit value unless the user already has a row
+// for the key.
+func (t Table) SaveIfAbsent(ctx context.Context, userID string, key preferences.Key, value any) error {
+	return t.insert(ctx, userID, key, value, clause.OnConflict{DoNothing: true})
+}
+
+func (t Table) insert(ctx context.Context, userID string, key preferences.Key, value any, onConflict clause.OnConflict) error {
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	return t.db.WithContext(ctx).Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "user_id"}, {Name: "key"}},
-		DoUpdates: clause.AssignmentColumns([]string{"value", "updated_at"}),
-	}).Create(&sqlitex.UserPreference{
+	return t.db.WithContext(ctx).Clauses(onConflict).Create(&sqlitex.UserPreference{
 		UserId:    userID,
 		Key:       string(key),
 		Value:     string(encoded),

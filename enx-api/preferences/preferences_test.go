@@ -3,12 +3,14 @@ package preferences
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"enx-api/entitlement"
 )
 
 type fakeStore struct {
+	mu     sync.Mutex
 	values map[Key]any
 	err    error
 }
@@ -16,6 +18,8 @@ type fakeStore struct {
 func newFakeStore() *fakeStore { return &fakeStore{values: map[Key]any{}} }
 
 func (f *fakeStore) Load(context.Context, string) (map[Key]any, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	out := make(map[Key]any, len(f.values))
 	for k, v := range f.values {
 		out[k] = v
@@ -23,7 +27,21 @@ func (f *fakeStore) Load(context.Context, string) (map[Key]any, error) {
 	return out, f.err
 }
 
+func (f *fakeStore) SaveIfAbsent(_ context.Context, _ string, key Key, value any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	if _, ok := f.values[key]; !ok {
+		f.values[key] = value
+	}
+	return nil
+}
+
 func (f *fakeStore) Save(_ context.Context, _ string, key Key, value any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.err != nil {
 		return f.err
 	}
@@ -32,6 +50,8 @@ func (f *fakeStore) Save(_ context.Context, _ string, key Key, value any) error 
 }
 
 func (f *fakeStore) Clear(_ context.Context, _ string, key Key) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.err != nil {
 		return f.err
 	}
@@ -250,10 +270,10 @@ func TestErrorsFromDependenciesSurface(t *testing.T) {
 	}
 }
 
-func TestExplanationLanguageDefaultsToChineseForEveryone(t *testing.T) {
+func TestExplanationLanguageDefaultsToEnglishForEveryone(t *testing.T) {
 	for _, status := range []entitlement.Status{subscriber, topupOnly, free} {
 		got := get(t, newFakeStore(), status, ExplanationLanguage)
-		want := View{Effective: "zh-Hans", Editable: true}
+		want := View{Effective: "en", Editable: true}
 		if got != want {
 			t.Fatalf("status %+v: view = %+v, want %+v", status, got, want)
 		}
@@ -274,7 +294,7 @@ func TestExplanationLanguageIsStoredReadBackAndCleared(t *testing.T) {
 	if err := svc.Update(ctx, "u1", map[string]any{"explanationLanguage": nil}); err != nil {
 		t.Fatal(err)
 	}
-	if got := get(t, store, free, ExplanationLanguage); got.Value != nil || got.Effective != "zh-Hans" {
+	if got := get(t, store, free, ExplanationLanguage); got.Value != nil || got.Effective != "en" {
 		t.Fatalf("view after null = %+v, want the default", got)
 	}
 }
@@ -328,8 +348,8 @@ func TestStoredValueNoLongerAllowedReadsAsUnset(t *testing.T) {
 		stored any
 		want   View
 	}{
-		{"a language no longer allowed", ExplanationLanguage, "fr", View{Effective: "zh-Hans", Editable: true}},
-		{"a boolean under the enum key", ExplanationLanguage, true, View{Effective: "zh-Hans", Editable: true}},
+		{"a language no longer allowed", ExplanationLanguage, "fr", View{Effective: "en", Editable: true}},
+		{"a boolean under the enum key", ExplanationLanguage, true, View{Effective: "en", Editable: true}},
 		{"a string under a boolean key", AIWordFallback, "yes", View{Effective: true, Editable: true}},
 		{"a JSON null row", OnboardingCompleted, nil, View{Effective: false, Editable: true}},
 	} {
@@ -355,8 +375,8 @@ func TestEffectiveEnum(t *testing.T) {
 	store := newFakeStore()
 	svc := NewService(store, fakeEnt{status: free})
 
-	if got, err := svc.EffectiveEnum(ctx, "u1", ExplanationLanguage); err != nil || got != ExplanationLanguageZhHans {
-		t.Fatalf("unset = %q, %v; want zh-Hans", got, err)
+	if got, err := svc.EffectiveEnum(ctx, "u1", ExplanationLanguage); err != nil || got != ExplanationLanguageEnglish {
+		t.Fatalf("unset = %q, %v; want en", got, err)
 	}
 	if err := svc.Update(ctx, "u1", map[string]any{string(ExplanationLanguage): ExplanationLanguageEnglish}); err != nil {
 		t.Fatal(err)

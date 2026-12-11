@@ -62,6 +62,9 @@ var (
 type Store interface {
 	Load(ctx context.Context, userID string) (map[Key]any, error)
 	Save(ctx context.Context, userID string, key Key, value any) error
+	// SaveIfAbsent stores value only when the user has no row for key, so two
+	// concurrent first requests leave one value and neither fails.
+	SaveIfAbsent(ctx context.Context, userID string, key Key, value any) error
 	Clear(ctx context.Context, userID string, key Key) error
 }
 
@@ -116,7 +119,7 @@ var registry = map[Key]definition{
 	},
 	ExplanationLanguage: {
 		allowed:      []string{ExplanationLanguageZhHans, ExplanationLanguageEnglish},
-		defaultValue: func(entitlement.Status) any { return ExplanationLanguageZhHans },
+		defaultValue: func(entitlement.Status) any { return ExplanationLanguageEnglish },
 		editable:     always,
 	},
 	SentenceSpanPairs: {
@@ -171,11 +174,33 @@ func (s *Service) Get(ctx context.Context, userID string) (map[Key]View, error) 
 	if err != nil {
 		return nil, err
 	}
+	if stored, err = s.inferExplanationLanguage(ctx, userID, stored); err != nil {
+		return nil, err
+	}
 	views := make(map[Key]View, len(registry))
 	for key, def := range registry {
 		views[key] = def.view(status, stored[key])
 	}
 	return views, nil
+}
+
+// inferExplanationLanguage settles a user who has no explanationLanguage row
+// from the request's Accept-Language, once (ADR-129 Decision 2). A request
+// with no usable header infers nothing. The write is insert-if-absent and the
+// values are read again, so concurrent first requests all answer with the one
+// stored value.
+func (s *Service) inferExplanationLanguage(ctx context.Context, userID string, stored map[Key]any) (map[Key]any, error) {
+	if _, set := stored[ExplanationLanguage]; set {
+		return stored, nil
+	}
+	language, ok := ExplanationLanguageFromAcceptLanguage(acceptLanguageFrom(ctx))
+	if !ok {
+		return stored, nil
+	}
+	if err := s.store.SaveIfAbsent(ctx, userID, ExplanationLanguage, language); err != nil {
+		return nil, err
+	}
+	return s.store.Load(ctx, userID)
 }
 
 // Effective returns the value the server should act on for one boolean key.

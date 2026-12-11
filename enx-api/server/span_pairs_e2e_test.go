@@ -11,17 +11,31 @@ import (
 
 // The stored sentenceSpanPairs preference reaches both sentence endpoints
 // through the production wiring (ADR-103 Decision 5).
-func TestE2E_SentenceSpanPairsFollowTheStoredPreference(t *testing.T) {
-	model := fakeDeepSeek(t, `{"sentence":"你好，世界。","words":[],"pairs":[{"original":"Hello","translation":"你好"}]}`)
+// creditedSentenceEnv serves the sentence endpoints from a stub model that
+// answers reply, and returns the server, a signed-in user's token and that
+// user's id; the user holds 25 credit. edit adjusts the config first.
+func creditedSentenceEnv(t *testing.T, reply string, edit ...func(*config.Config)) (base, token, userID string) {
+	t.Helper()
+	model := fakeDeepSeek(t, reply)
 	cfg := noTrialConfig()
 	cfg.Stripe.Costs.Translate = config.TokenPrice{WeightIn: 1, WeightOut: 3, Divisor: 100}
 	cfg.SentenceTranslate.Provider = "deepseek"
 	cfg.SentenceTranslate.DeepSeek = config.OpenAICompatible{APIKey: "test-key", BaseURL: model.URL}
-	base, _, token := adminDictEnvWithConfig(t, cfg)
-	userID := signedInUserID(t, base, token, nonAdminSub)
+	for _, apply := range edit {
+		apply(cfg)
+	}
+	base, _, token = adminDictEnvWithConfig(t, cfg)
+	userID = signedInUserID(t, base, token, nonAdminSub)
 	if err := sqlitex.DB.Create(&sqlitex.CreditAccount{UserId: userID, TopupBalance: 25, UpdatedAt: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
+	return base, token, userID
+}
+
+func TestE2E_SentenceSpanPairsFollowTheStoredPreference(t *testing.T) {
+	base, token, _ := creditedSentenceEnv(t, `{"sentence":"你好，世界。","words":[],"pairs":[{"original":"Hello","translation":"你好"}]}`)
+	// The model's reply is Chinese, so the user explains in Chinese.
+	setExplanationLanguage(t, base, token, "zh-Hans")
 	endpoints := map[string]map[string]any{
 		"/api/translate/sentence":            {"sentence": "Hello world."},
 		"/api/translate/sentence-with-words": {"sentence": "Hello world.", "words": []map[string]string{{"word": "world"}}},

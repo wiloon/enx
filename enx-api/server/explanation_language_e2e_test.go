@@ -20,12 +20,21 @@ func setExplanationLanguage(t *testing.T, base, token, language string) {
 // test can tell an omitted field from an empty one.
 func entriesRaw(t *testing.T, base, token, body string) []map[string]any {
 	t.Helper()
+	return entriesRawAccepting(t, base, token, "", body)
+}
+
+// entriesRawAccepting is entriesRaw sending an Accept-Language header ("" sends none).
+func entriesRawAccepting(t *testing.T, base, token, acceptLanguage, body string) []map[string]any {
+	t.Helper()
 	req, err := http.NewRequest("QUERY", base+"/api/dictionary/entries", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
+	if acceptLanguage != "" {
+		req.Header.Set("Accept-Language", acceptLanguage)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -46,9 +55,9 @@ func entriesRaw(t *testing.T, base, token, body string) []map[string]any {
 func TestE2E_EnglishExplanationsNeverAnswerInChinese(t *testing.T) {
 	base, _, token := adminDictEnv(t)
 
-	before := entriesRaw(t, base, token, `{"words":["hello"]}`)
+	before := entriesRawAccepting(t, base, token, "zh-CN", `{"words":["hello"]}`)
 	if before[0]["ExplanationLanguage"] != "zh-Hans" || before[0]["Status"] != "found" {
-		t.Errorf("default language: %v, want found in zh-Hans", before[0])
+		t.Errorf("inferred language: %v, want found in zh-Hans", before[0])
 	}
 	wordID, _ := before[0]["Id"].(string)
 
