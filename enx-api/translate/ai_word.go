@@ -1,6 +1,7 @@
 package translate
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -17,6 +18,8 @@ import (
 
 type aiWordRequest struct {
 	Word string `json:"word"`
+	// Raw, so a value that is not a string is refused like an unsupported one.
+	ExplanationLanguage json.RawMessage `json:"explanationLanguage"`
 }
 
 // AIWord handles POST /api/dictionary/ai-word, the second request of the AI
@@ -29,8 +32,9 @@ type aiWordRequest struct {
 // The lookup request already counted against the daily lookup quota, so this
 // one does not.
 //
-// The explanation language is read on the server: zh-Hans gets a Chinese
-// definition, en an English-English one. A failed language read is 503
+// The explanation language is the request's optional "explanationLanguage"
+// (ADR-128 Decision 3), else the user's preference read on the server: zh-Hans
+// gets a Chinese definition, en an English-English one. A failed language read is 503
 // ai_unavailable, never a Chinese answer by default (ADR-098).
 func (h *Handler) AIWord(c *gin.Context) {
 	userID, ok := middleware.RequireUserID(c, "Invalid session")
@@ -47,10 +51,19 @@ func (h *Handler) AIWord(c *gin.Context) {
 		return
 	}
 
-	lang, err := h.explanationLanguage(c, userID)
-	if err != nil {
-		respondAIError(c, dictionary.ErrAIUnavailable)
+	override, ok := dictionaryhttp.ParseExplanationLanguageOverride(req.ExplanationLanguage)
+	if !ok {
+		dictionaryhttp.RespondInvalidExplanationLanguage(c)
 		return
+	}
+	lang := override
+	if lang == "" {
+		var err error
+		lang, err = h.explanationLanguage(c, userID)
+		if err != nil {
+			respondAIError(c, dictionary.ErrAIUnavailable)
+			return
+		}
 	}
 
 	word := dictionary.Word{}
@@ -102,8 +115,9 @@ func (h *Handler) AIWord(c *gin.Context) {
 
 	payload := struct {
 		dictionary.Word
-		LoadCount *int `json:"LoadCount,omitempty"`
-	}{Word: word, LoadCount: loadCount}
+		ExplanationLanguage dictionary.Language
+		LoadCount           *int `json:"LoadCount,omitempty"`
+	}{Word: word, ExplanationLanguage: lang, LoadCount: loadCount}
 	c.JSON(http.StatusOK, gin.H{"found": true, "word": payload})
 }
 

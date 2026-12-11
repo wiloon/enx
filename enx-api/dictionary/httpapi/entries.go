@@ -43,17 +43,31 @@ type entriesRequest struct {
 // override is the explanation language the request names: empty when the field
 // is omitted or null, not ok when it is anything but a supported language.
 func (r entriesRequest) override() (dictionary.Language, bool) {
-	if len(r.ExplanationLanguage) == 0 {
+	return ParseExplanationLanguageOverride(r.ExplanationLanguage)
+}
+
+// ParseExplanationLanguageOverride reads a request body's raw
+// "explanationLanguage": empty when the field is omitted or null, not ok when
+// it is anything but a supported language. Endpoints that accept the override
+// share it, with RespondInvalidExplanationLanguage for the refusal.
+func ParseExplanationLanguageOverride(raw json.RawMessage) (dictionary.Language, bool) {
+	if len(raw) == 0 {
 		return "", true
 	}
 	var value *string
-	if err := json.Unmarshal(r.ExplanationLanguage, &value); err != nil {
+	if err := json.Unmarshal(raw, &value); err != nil {
 		return "", false
 	}
 	if value == nil {
 		return "", true
 	}
 	return dictionary.ParseLanguage(*value)
+}
+
+// RespondInvalidExplanationLanguage answers 400 invalid_value for an
+// unsupported request-level explanationLanguage.
+func RespondInvalidExplanationLanguage(c *gin.Context) {
+	c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_value", "message": `explanationLanguage must be "en" or "zh-Hans".`})
 }
 
 // entryJSON is one result. A found word carries the dictionary fields the
@@ -128,7 +142,7 @@ func (h *Handler) Entries(c *gin.Context) {
 
 	override, ok := req.override()
 	if !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_value", "message": `explanationLanguage must be "en" or "zh-Hans".`})
+		RespondInvalidExplanationLanguage(c)
 		return
 	}
 
