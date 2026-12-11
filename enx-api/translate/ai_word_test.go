@@ -355,6 +355,52 @@ func TestAIWordInEnglishReturnsSensesAndExplanationLanguage(t *testing.T) {
 	}
 }
 
+// ADR-128 Decision 3: a request-level explanationLanguage overrides the
+// preference for this request, and the word names the language actually used.
+func TestAIWordExplanationLanguageOverridesThePreference(t *testing.T) {
+	cases := []struct {
+		name, body string
+		preferred  dictionary.Language
+		want       dictionary.Language
+	}{
+		{"en over zh-Hans", `{"word":"rizzler","explanationLanguage":"en"}`, dictionary.LanguageZhHans, dictionary.LanguageEnglish},
+		{"zh-Hans over en", `{"word":"rizzler","explanationLanguage":"zh-Hans"}`, dictionary.LanguageEnglish, dictionary.LanguageZhHans},
+		{"absent follows zh-Hans", `{"word":"rizzler"}`, dictionary.LanguageZhHans, dictionary.LanguageZhHans},
+		{"absent follows en", `{"word":"rizzler"}`, dictionary.LanguageEnglish, dictionary.LanguageEnglish},
+		{"null follows the preference", `{"word":"rizzler","explanationLanguage":null}`, dictionary.LanguageEnglish, dictionary.LanguageEnglish},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ai := &fakeAI{res: dictionary.Result{ID: "w1", English: "rizzler", Chinese: "n. 很有魅力的人", Source: dictionary.SourceAI, Origin: dictionary.OriginAI}}
+			h := newHandler(nil, nil, &fakeReviews{}).WithAI(ai, fakePolicy{}).
+				WithExplanationLanguages(fixedLanguages{lang: tc.preferred})
+
+			w := post(t, h.AIWord, "u1", tc.body)
+
+			word, _ := decode(t, w)["word"].(map[string]any)
+			if w.Code != http.StatusOK || word["ExplanationLanguage"] != string(tc.want) {
+				t.Fatalf("status %d body %s; want ExplanationLanguage %q", w.Code, w.Body, tc.want)
+			}
+			if len(ai.langs) != 1 || ai.langs[0] != tc.want {
+				t.Fatalf("AI asked in %v, want %q", ai.langs, tc.want)
+			}
+		})
+	}
+}
+
+func TestAIWordRejectsAnUnsupportedExplanationLanguage(t *testing.T) {
+	for _, value := range []string{`"fr"`, `true`} {
+		ai := &fakeAI{}
+		h := newHandler(nil, nil, &fakeReviews{}).WithAI(ai, fakePolicy{})
+
+		w := post(t, h.AIWord, "u1", `{"word":"rizzler","explanationLanguage":`+value+`}`)
+
+		if w.Code != http.StatusBadRequest || decode(t, w)["code"] != "invalid_value" || len(ai.words) != 0 {
+			t.Fatalf("%s: status %d body %s, asked %v; want 400 invalid_value and no AI call", value, w.Code, w.Body, ai.words)
+		}
+	}
+}
+
 func TestAIWordInEnglishReturnsAWiktionaryReCheckHit(t *testing.T) {
 	ai := &fakeAI{res: dictionary.Result{
 		ID: "w1", English: "run", Source: dictionary.SourceWiktionary, Origin: dictionary.OriginWiktionary,
