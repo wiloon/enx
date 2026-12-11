@@ -2,9 +2,11 @@ import { sanitizePageUrl } from '../pageReport'
 import { createEventFilter } from './eventFilter'
 
 // The JavaScript the build emits: entry and chunk files under assets/ (crxjs
-// and Rollup name them `<name>-<hash>.js`). A path must match exactly to keep
-// its name in an event.
-export const BUILD_ASSET_PATTERN = /^assets\/[A-Za-z0-9_.-]+\.js$/
+// and Rollup name them `<name>-<8-char hash>.js`). A path must match exactly
+// to keep its name in an event, so an unhashed name such as
+// `assets/enx-secret-phrase.js` is not a build asset.
+export const BUILD_ASSET_PATTERN =
+  /^assets\/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.js$/
 
 export interface ChromeEventFilterOptions {
   /** This extension's id (chrome.runtime.id). */

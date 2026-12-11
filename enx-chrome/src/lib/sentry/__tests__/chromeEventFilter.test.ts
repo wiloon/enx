@@ -52,10 +52,12 @@ describe('sanitizeEvent', () => {
       `${OWN}/${SECRET}.js`,
       `${OWN}/assets/${SECRET}.html?x=1`,
       `${OWN}/${SECRET}/popup-1.js#frag`,
-      `${OWN}/assets/popup-1.js/${SECRET}`
+      `${OWN}/assets/popup-1.js/${SECRET}`,
+      `${OWN}/assets/${SECRET}.js`
     )
     const out = sanitizeEvent(event)
     expect(framesOf(out).map(frame => frame.filename)).toEqual([
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -66,9 +68,9 @@ describe('sanitizeEvent', () => {
 
   it('keeps a known build asset without its query and fragment', () => {
     const out = sanitizeEvent(
-      eventWithFrames(`${OWN}/assets/popup-Ab1_.js?v=${SECRET}#${SECRET}`)
+      eventWithFrames(`${OWN}/assets/popup-Ab1_x9Zq.js?v=${SECRET}#${SECRET}`)
     )
-    expect(framesOf(out)[0].filename).toBe(`${OWN}/assets/popup-Ab1_.js`)
+    expect(framesOf(out)[0].filename).toBe(`${OWN}/assets/popup-Ab1_x9Zq.js`)
   })
 
   it('reduces a host-page frame URL to origin and redacted path', () => {
