@@ -17,7 +17,7 @@ import (
 )
 
 // fixtureLines reads testdata/fixture.jsonl, a small Wiktionary input shaped
-// like the real cases of ADR-098 Decision 5: a form explained by its lemma
+// like the real cases of ADR-133 Decision 2: a form explained by its lemma
 // (was, ran), a form that keeps its own senses and links to its lemma (left,
 // saw), and plain words. Headword and lemma glosses differ on purpose.
 func fixtureLines(t testing.TB) []string {

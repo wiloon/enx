@@ -3,7 +3,7 @@ import { apiProxyUrl } from '@/lib/apiProxy'
 const DEFAULT_TIMEOUT_MS = 3000
 
 /**
- * Sign-up trial offer from GET /api/billing/trial-terms (ADR-098 Decision 9).
+ * Sign-up trial offer from GET /api/billing/trial-terms (ADR-048).
  * - terms: both amount and ttl_days are positive safe integers
  * - off: either field is 0 (trial switched off; do not advertise)
  * - unknown: missing base URL, non-OK response, timeout, or unusable body

@@ -1,5 +1,5 @@
 // Command wiktionary-build turns kaikki.org's Wiktextract data into the
-// read-only SQLite file English-English lookups read (ADR-098, #1233). It is
+// read-only SQLite file English-English lookups read (ADR-131, #1233). It is
 // run by hand (`task wiktionary:build`), never in CI, and is not part of the
 // server image.
 package main

@@ -393,7 +393,7 @@ func TestEntriesReadsOnlyNormalizedDistinctBatchWords(t *testing.T) {
 	}
 }
 
-// ADR-098: the explanation language is read once for the whole batch, passed
+// ADR-129: the explanation language is read once for the whole batch, passed
 // to every resolution and named on every result.
 func TestEntriesReadsTheExplanationLanguageOncePerBatch(t *testing.T) {
 	f := newEntriesFixture()
@@ -411,7 +411,7 @@ func TestEntriesReadsTheExplanationLanguageOncePerBatch(t *testing.T) {
 	if results[0].Status != EntryFailed || results[0].Language != LanguageEnglish {
 		t.Fatalf("unavailable Wiktionary: %+v, want failed in en", results[0])
 	}
-	// ADR-098 Decision 5: an en miss offers the AI fallback too.
+	// ADR-135: an en miss offers the AI fallback too.
 	if results[1].Status != EntryNotFound || results[1].AIFallback == nil || !results[1].AIFallback.CanUse {
 		t.Fatalf("en miss: %+v, want an AI offer", results[1])
 	}

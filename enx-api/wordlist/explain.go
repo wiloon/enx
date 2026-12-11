@@ -21,7 +21,7 @@ type Sense struct {
 }
 
 // explainInEnglish turns entries into what an English-explanation user sees
-// (ADR-098): no Chinese, the first English sense, and Wiktionary's
+// (ADR-137): no Chinese, the first English sense, and Wiktionary's
 // pronunciation, American else British, never ECDICT's. A word that is unknown
 // or cannot be read keeps neither; the first read error is returned.
 func explainInEnglish(ctx context.Context, entries []Entry, senses EnglishSenses) error {

@@ -6,7 +6,7 @@ import (
 	"enx-api/utils/logger"
 )
 
-// EnglishAIRow is one shared English-English AI definition (ADR-098 Decision 5).
+// EnglishAIRow is one shared English-English AI definition (ADR-135).
 // word_id points at words.id; senses match the Wiktionary Sense shape.
 type EnglishAIRow struct {
 	WordID        string
@@ -32,7 +32,7 @@ func (s *Service) UseEnglishAI(store EnglishAIStore) {
 }
 
 // findEnglishAI is the first-lookup read of a stored English AI row
-// (ADR-098 Decision 5 / ADR-079 Decision 2 for Chinese): only when CanUseAI
+// (ADR-135 / ADR-079 Decision 2 for Chinese): only when CanUseAI
 // is true; NoUser or an entitlement error hides the row (the result stays a
 // miss); a table read failure is SourceError. The read writes nothing.
 func (s *Service) findEnglishAI(ctx context.Context, english, key, userID string) (Result, bool, error) {

@@ -1,6 +1,6 @@
 // Package wordeng holds the contract for the English-English "define one
 // word, with no sentence" call behind the AI word fallback in explanation
-// language en (ADR-098 Decision 5): the prompt, and a strict parser for the
+// language en (ADR-135): the prompt, and a strict parser for the
 // reply.
 //
 // The reply ends up in the shared ai_english_definitions table, where every

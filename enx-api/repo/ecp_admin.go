@@ -137,7 +137,7 @@ var ErrWordNotFound = errors.New("repo: no live words row for that word")
 // admin_edited_at. The row's source is left alone -- an edited AI row is
 // still an AI-sourced row, now reviewed by a person (ADR-045 Decision 6) --
 // except that a row with no Chinese which the edit gives some becomes an
-// "ecdict" row (ADR-098 Decision 5).
+// "ecdict" row (ADR-134).
 // A soft-deleted row is not edited: it returns ErrWordNotFound. Authz and
 // audit logging are the caller's responsibility (ADR-021).
 func AdminEditWord(english, chinese, pronunciation string) (*Word, error) {

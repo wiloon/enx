@@ -24,7 +24,7 @@ type WordCounts interface {
 }
 
 // AIDefiner defines a word the dictionaries lack: dictionary.Service in
-// production (ADR-045 / ADR-098).
+// production (ADR-045 / ADR-135).
 type AIDefiner interface {
 	DefineWithAI(ctx context.Context, english, userID string, lang dictionary.Language) (dictionary.Result, error)
 }
@@ -65,7 +65,7 @@ func (h *Handler) WithAI(ai AIDefiner, policy AIPolicy) *Handler {
 }
 
 // WithExplanationLanguages makes the endpoints, whose responses carry Chinese
-// only, refuse users who want another explanation language (ADR-098).
+// only, refuse users who want another explanation language (ADR-133).
 func (h *Handler) WithExplanationLanguages(languages dictionary.ExplanationLanguages) *Handler {
 	h.languages = languages
 	return h

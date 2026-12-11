@@ -7,7 +7,7 @@ import {
   waitForContentScript,
 } from './helpers'
 
-// ADR-098: in a short viewport, whole English senses are dropped from the
+// ADR-137: in a short viewport, whole English senses are dropped from the
 // end so the header and actions stay in view. At least one sense remains;
 // anything still overflowing scrolls as today.
 

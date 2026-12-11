@@ -190,7 +190,7 @@ it('shows the whole definition when a word is opened', async () => {
   expect(word).toHaveAttribute('aria-expanded', 'false')
 })
 
-// ADR-098: in English a row's definition is the first sense, not the Chinese.
+// ADR-137: in English a row's definition is the first sense, not the Chinese.
 it('shows an English row’s part of speech and gloss as one clamped paragraph', async () => {
   mockList.mockResolvedValue({
     success: true,

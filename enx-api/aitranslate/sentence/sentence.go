@@ -1,5 +1,5 @@
 // Package sentence holds the "say what one English sentence says" call, as a
-// Chinese translation or as a restatement in simpler English (ADR-098): its
+// Chinese translation or as a restatement in simpler English (ADR-139): its
 // prompts and temperature, Call and CallEnglish, and the checks on the reply.
 package sentence
 

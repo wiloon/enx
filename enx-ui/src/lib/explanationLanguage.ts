@@ -1,4 +1,4 @@
-// The explanation language dropdown on the settings page (ADR-098 Decision 1).
+// The explanation language dropdown on the settings page (ADR-129).
 
 import type { ExplanationLanguageView } from '@/types'
 

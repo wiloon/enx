@@ -21,7 +21,7 @@ export type PreferenceView = {
 
 export type PreferenceKey = 'aiWordFallback' | 'aiWordFallbackNoticeAck'
 
-// The enum preference (ADR-098 Decision 1). Plain strings: the server may
+// The enum preference (ADR-129). Plain strings: the server may
 // hold a value this version doesn't know.
 export type ExplanationLanguageView = {
   value: string | null

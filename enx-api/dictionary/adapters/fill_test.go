@@ -11,7 +11,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// seedEmptyWord seeds a live words row with no Chinese (ADR-098 Decision 5).
+// seedEmptyWord seeds a live words row with no Chinese (ADR-134).
 func seedEmptyWord(t *testing.T, db *gorm.DB, english string) string {
 	t.Helper()
 	id := seedWord(t, db, english, "")

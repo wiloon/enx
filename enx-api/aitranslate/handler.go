@@ -90,7 +90,7 @@ type Handler struct {
 }
 
 // SentencePreferences reads, in one go, what the two sentence endpoints need
-// from the user's preferences: the explanation language (ADR-098) and whether
+// from the user's preferences: the explanation language (ADR-129) and whether
 // to ask for span pairs (ADR-103 Decision 5). An error means the language
 // could not be read; a span-pair value that is unavailable reads as false.
 type SentencePreferences interface {
@@ -118,14 +118,14 @@ func (h *Handler) WithTrialGate(gate CallGate) *Handler {
 }
 
 // WithExplanationLanguages makes the endpoints answer in each user's
-// explanation language (ADR-098). Without it they answer in zh-Hans.
+// explanation language (ADR-129). Without it they answer in zh-Hans.
 func (h *Handler) WithExplanationLanguages(languages dictionary.ExplanationLanguages) *Handler {
 	h.languages = languages
 	return h
 }
 
 // english reports whether the caller wants plain-English explanations. A
-// failed read is not taken as zh-Hans (ADR-098 Decision 5): it answers the
+// failed read is not taken as zh-Hans (ADR-133): it answers the
 // internal error and returns ok false, before anything is billed or counted.
 func (h *Handler) english(c *gin.Context) (english, ok bool) {
 	if h.languages == nil {

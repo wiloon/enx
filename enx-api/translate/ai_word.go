@@ -23,7 +23,7 @@ type aiWordRequest struct {
 }
 
 // AIWord handles POST /api/dictionary/ai-word, the second request of the AI
-// word fallback (ADR-045 / ADR-098): the client sends it after a lookup missed
+// word fallback (ADR-045 / ADR-135): the client sends it after a lookup missed
 // and told it the fallback is on. It answers 200 {"found": true, "word": {...}}
 // with the same word payload as a lookup, or 200 {"found": false, ...} when the
 // AI says it is not a word (or its candidate definition was rejected);
@@ -33,9 +33,9 @@ type aiWordRequest struct {
 // one does not.
 //
 // The explanation language is the request's optional "explanationLanguage"
-// (ADR-128 Decision 3), else the user's preference read on the server: zh-Hans
+// (ADR-129 Decision 3), else the user's preference read on the server: zh-Hans
 // gets a Chinese definition, en an English-English one. A failed language read is 503
-// ai_unavailable, never a Chinese answer by default (ADR-098).
+// ai_unavailable, never a Chinese answer by default (ADR-133).
 func (h *Handler) AIWord(c *gin.Context) {
 	userID, ok := middleware.RequireUserID(c, "Invalid session")
 	if !ok {

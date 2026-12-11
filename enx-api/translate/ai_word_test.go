@@ -305,7 +305,7 @@ func TestLookupHitDoesNotMentionTheAIFallback(t *testing.T) {
 	}
 }
 
-// ADR-098: a failed language read is 503, never a Chinese answer by default.
+// ADR-133: a failed language read is 503, never a Chinese answer by default.
 func TestAIWordRefusesWhenTheExplanationLanguageCannotBeRead(t *testing.T) {
 	ai := &fakeAI{}
 	h := newHandler(nil, nil, &fakeReviews{}).WithAI(ai, nil).WithExplanationLanguages(failingLanguages{})
@@ -355,7 +355,7 @@ func TestAIWordInEnglishReturnsSensesAndExplanationLanguage(t *testing.T) {
 	}
 }
 
-// ADR-128 Decision 3: a request-level explanationLanguage overrides the
+// ADR-129 Decision 3: a request-level explanationLanguage overrides the
 // preference for this request, and the word names the language actually used.
 func TestAIWordExplanationLanguageOverridesThePreference(t *testing.T) {
 	cases := []struct {

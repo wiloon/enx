@@ -105,7 +105,7 @@ function OptionsContent() {
           </label>
         </div>
 
-        {/* Explanation language (stored in the account, ADR-098) */}
+        {/* Explanation language (stored in the account, ADR-129) */}
         <ExplanationLanguageSetting />
 
         {/* AI settings (stored in the account, ADR-044) */}

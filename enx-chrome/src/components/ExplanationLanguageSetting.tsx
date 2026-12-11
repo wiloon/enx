@@ -1,4 +1,4 @@
-// The Options page's "Explanation language" dropdown (ADR-098 Decision 1),
+// The Options page's "Explanation language" dropdown (ADR-129),
 // the same server preference as the word popover's switch.
 
 import { useExplanationLanguage } from '@/hooks/useExplanationLanguage'

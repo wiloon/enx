@@ -1,4 +1,4 @@
-// The definition sent to the model with an AI request (ADR-098 Decision 7).
+// The definition sent to the model with an AI request (ADR-139).
 
 import { dictionaryDefinition } from '../dictionaryDefinition'
 

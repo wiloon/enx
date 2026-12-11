@@ -10,7 +10,7 @@ import (
 	"enx-api/wiktionarybuild/wiktionarytest"
 )
 
-// ADR-098 Decision 5 end to end: Wiktionary misses a word that has a words row,
+// ADR-135 end to end: Wiktionary misses a word that has a words row,
 // the AI defines it in English, and the senses are cached under the row's id, so
 // asking again answers from the application database without the model.
 func TestE2E_EnglishAIWordCachesDefinition(t *testing.T) {

@@ -1,6 +1,6 @@
 // Package en holds what every AI call that explains in plain English shares:
 // the reading level its prompt asks for and the check that the reply is not
-// Chinese (ADR-098). It is a leaf package, mirroring aitranslate/zh.
+// Chinese (ADR-139). It is a leaf package, mirroring aitranslate/zh.
 package en
 
 import (

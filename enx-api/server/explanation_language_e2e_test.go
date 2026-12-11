@@ -41,7 +41,7 @@ func entriesRaw(t *testing.T, base, token, body string) []map[string]any {
 	return results
 }
 
-// ADR-098: a user whose explanation language is English is never answered in
+// ADR-133: a user whose explanation language is English is never answered in
 // Chinese. With no Wiktionary file the lookup fails and writes no words row.
 func TestE2E_EnglishExplanationsNeverAnswerInChinese(t *testing.T) {
 	base, _, token := adminDictEnv(t)
@@ -80,7 +80,7 @@ func TestE2E_EnglishExplanationsNeverAnswerInChinese(t *testing.T) {
 		t.Errorf("refused GETs used quota: %d, want %d", got, used)
 	}
 
-	// No Wiktionary file: the en AI path refuses before the model (ADR-098).
+	// No Wiktionary file: the en AI path refuses before the model (ADR-133).
 	code, body := doJSONBody(t, http.MethodPost, base+"/api/dictionary/ai-word", token, map[string]any{"word": "hello"})
 	if code != http.StatusServiceUnavailable || body["code"] != "ai_unavailable" {
 		t.Errorf("ai-word in en without Wiktionary: %d %v, want ai_unavailable", code, body)

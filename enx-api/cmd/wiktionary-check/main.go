@@ -1,5 +1,5 @@
 // Command wiktionary-check asserts what the built Wiktionary file must hold
-// (ADR-098, #1416). Run by hand (`task wiktionary:check`) after a build, never
+// (ADR-131, #1416). Run by hand (`task wiktionary:check`) after a build, never
 // in CI. Exit 0: all expectations pass; 1: one failed; 2: usage or a file
 // that could not be read.
 package main

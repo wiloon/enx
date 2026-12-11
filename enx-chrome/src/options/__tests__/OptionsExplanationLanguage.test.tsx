@@ -66,7 +66,7 @@ beforeEach(() => {
   cacheMock.mockResolvedValue(null)
 })
 
-describe('Explanation language on the Options page (ADR-098)', () => {
+describe('Explanation language on the Options page (ADR-129)', () => {
   it('shows the server value and saves a change', async () => {
     fetchMock.mockResolvedValue(ok('zh-Hans'))
     updateMock.mockResolvedValue(ok('en'))

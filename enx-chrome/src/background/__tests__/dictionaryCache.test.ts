@@ -432,7 +432,7 @@ it('still serves the cached definition when updating its last-used timestamp fai
   }
 })
 
-describe('per-language dictionary cache (ADR-098)', () => {
+describe('per-language dictionary cache (ADR-140)', () => {
   const flag = { value: null, effective: false, editable: true }
   const prefs = (language: string) => ({
     aiWordFallback: flag,

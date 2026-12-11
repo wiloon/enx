@@ -1,4 +1,4 @@
-// The explanation language controls (ADR-098 Decision 1): what the word
+// The explanation language controls (ADR-129): what the word
 // popover's switch and the Options dropdown show for a given cached copy,
 // read result and save result. The value itself lives on the server.
 
@@ -10,7 +10,7 @@ import type {
 // The languages this version of the extension understands. The server may
 // hold one it doesn't; that selects nothing and is never rewritten.
 export const EXPLANATION_LANGUAGES = [
-  // 中 is the language's own mark (ADR-098), not Chinese UI copy.
+  // 中 is the language's own mark (ADR-129), not Chinese UI copy.
   { value: 'zh-Hans', mark: '中', name: 'Simplified Chinese' },
   { value: 'en', mark: 'EN', name: 'English' },
 ] as const

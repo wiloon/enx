@@ -79,7 +79,7 @@ export async function runDictionaryLookup(
     data = { ...data, LoadCount: counted.queryCount, Known: counted.known }
     // A cache hit sends no entries request, so the count answer may be the
     // first to say the preference moved; re-read under the new language
-    // without a second count (ADR-098 Decision 8).
+    // without a second count (ADR-140).
     const countedLanguage = asExplanationLanguage(counted.explanationLanguage)
     const shownLanguage =
       asExplanationLanguage(data.ExplanationLanguage) ?? 'zh-Hans'

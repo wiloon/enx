@@ -46,7 +46,7 @@ type EntryResult struct {
 	// ECDICT hit could not be cached.
 	Result Result
 	// AIFallback is set when Status is EntryNotFound and a policy exists
-	// (zh-Hans and en; ADR-098 Decision 5).
+	// (zh-Hans and en; ADR-135).
 	AIFallback *AIFallbackOffer
 	// Language is the explanation language the word was answered in; empty
 	// when the user's could not be read.
@@ -111,7 +111,7 @@ func IncludeLemma(include bool) LookupOption {
 // A non-empty override is the explanation language of the batch, and the
 // user's preference is not read (ADR-103). Otherwise the preference is read
 // once per batch; if it cannot be read, every word is EntryFailed rather than
-// answered in a language the user may not want (ADR-098).
+// answered in a language the user may not want (ADR-133).
 // With IncludeLemma and one raw entry, a found result also names its base form.
 func (e *Entries) Lookup(ctx context.Context, userID string, raw []string, override Language, opts ...LookupOption) ([]EntryResult, error) {
 	words, err := distinctWords(raw)

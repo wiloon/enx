@@ -1,4 +1,4 @@
-// Re-reading the open popover's word after 中 / EN is saved (ADR-098): same
+// Re-reading the open popover's word after 中 / EN is saved (ADR-138): same
 // word, no count, keep LoadCount/Known, drop late answers for another language
 // or a replaced popover, and run the miss / auth-failure handlers as a click
 // would. The content script owns the overlay; this owns the decision flow.

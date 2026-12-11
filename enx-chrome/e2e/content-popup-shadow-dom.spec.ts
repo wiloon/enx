@@ -483,7 +483,7 @@ test.describe('Word popup - Shadow DOM React implementation', () => {
     ).toBeVisible()
   })
 
-  test('ADR-098: a long word keeps the language switch and close button clear of it', async ({
+  test('ADR-129: a long word keeps the language switch and close button clear of it', async ({
     context,
     page,
   }) => {

@@ -170,7 +170,7 @@ func (a *AnonymousLookups) Lookup(ctx context.Context, req AnonymousRequest) (En
 	if a.obs != nil {
 		a.obs.ObserveAnonymousLookupAllowed()
 	}
-	// An anonymous lookup has no preference to read (ADR-098).
+	// An anonymous lookup has no preference to read (ADR-129).
 	return resolveEntry(ctx, a.resolver.Resolve, word, NoUser, LanguageZhHans), nil
 }
 

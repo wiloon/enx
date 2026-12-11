@@ -1,4 +1,4 @@
-// Bind an AI lookup's deps to a popover lookup gate (ADR-098 / #1236): an
+// Bind an AI lookup's deps to a popover lookup gate (ADR-135 / #1236): an
 // answer started before 中 / EN switches is dropped after beginSwitch; an
 // answer started from that switch's own re-read (onMiss) belongs to it.
 

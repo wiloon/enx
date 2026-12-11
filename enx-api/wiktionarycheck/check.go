@@ -56,7 +56,7 @@ type Expectations struct {
 }
 
 // DefaultExpectations are the decisions of #1239, #1295 and #1318 and
-// ADR-098 Decision 5. Add one whenever the owner corrects a rule.
+// ADR-133 Decision 2. Add one whenever the owner corrects a rule.
 func DefaultExpectations() Expectations {
 	return Expectations{
 		Words: []WordExpectation{

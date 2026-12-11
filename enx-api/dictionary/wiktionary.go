@@ -3,7 +3,7 @@ package dictionary
 import "context"
 
 // Wiktionary is the English-English dictionary consulted when the explanation
-// language is English (ADR-098). A layer of admin corrections (#1231) can sit
+// language is English (ADR-133). A layer of admin corrections (#1231) can sit
 // in front of the file without Resolve changing.
 type Wiktionary interface {
 	Available() bool

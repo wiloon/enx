@@ -256,7 +256,7 @@ describe('SidePanel', () => {
     ).toBeInTheDocument()
   })
 
-  it('says in the empty state what will appear, in either explanation language (ADR-098)', async () => {
+  it('says in the empty state what will appear, in either explanation language (ADR-138)', async () => {
     render(<SidePanel />)
     expect(
       await screen.findByTestId('sidepanel-empty-state')

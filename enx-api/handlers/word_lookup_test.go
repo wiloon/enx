@@ -137,7 +137,7 @@ func (okRecorder) Record(context.Context, string, string, string) (int, bool, er
 	return 2, false, nil
 }
 
-// ADR-098: the lookup is recorded even when the explanation language cannot be
+// ADR-129: the lookup is recorded even when the explanation language cannot be
 // read; the response then names none.
 func TestWordLookupOmitsAnUnreadableExplanationLanguage(t *testing.T) {
 	h := NewWordLookupHandlerWithQuotaTiers(okRecorder{}, entadapters.NewBilling(sqlitex.DB, nil)).WithExplanationLanguages(failingLanguages{})

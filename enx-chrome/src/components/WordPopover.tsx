@@ -44,7 +44,7 @@ import { playPronunciation } from '@/lib/pronunciation'
 import { popoverHasSpeaker } from '@/lib/speaker'
 
 // Renders the selected English senses and drops whole ones from the end
-// when the scroll area is short of room (ADR-098). Remount via `key` when
+// when the scroll area is short of room (ADR-137). Remount via `key` when
 // the senses change so the fit count starts fresh.
 function EnglishSensesList({
   senses,
@@ -105,7 +105,7 @@ interface WordPopoverProps {
   // or AI lookup that came back unverified.
   onRetryUnverified?: () => void
   // After 中 / EN is saved: re-read the open word in the new language with
-  // no recordWordLookup (ADR-098).
+  // no recordWordLookup (ADR-138).
   onExplanationLanguageChanged?: (language: string) => void
   // 'hint': renders only the sentencePanelHint text, no dictionary UI.
   // Used by the drag-select translation flow (ADR-007 Decision §4) when

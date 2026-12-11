@@ -18,7 +18,7 @@ import {
 const PREFERENCES_KEY = ['preferences']
 
 // Settings that live on the server (ADR-044), so the Chrome extension shows
-// the same values: the explanation language (ADR-098) and the AI fallback for
+// the same values: the explanation language (ADR-129) and the AI fallback for
 // words the dictionaries don't have (ADR-045).
 export default function SettingsPage() {
   const queryClient = useQueryClient()

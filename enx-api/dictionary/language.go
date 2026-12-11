@@ -6,7 +6,7 @@ import (
 )
 
 // Language is the explanation language: the language word definitions are
-// given in (ADR-098).
+// given in (ADR-129).
 type Language string
 
 const (
