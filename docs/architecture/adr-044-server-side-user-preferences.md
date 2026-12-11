@@ -2,7 +2,7 @@
 
 | 字段 | 值 |
 | --- | --- |
-| **状态** | Accepted — 2026-10-01（维护者审阅全文通过；维护者在讨论中确认了方向：偏好存服务端、Web 与扩展都能改、订阅用户默认开、仅充值用户默认关但可开、两者都没有则不可开、浮层里就地关闭；本文是据此起草的设计，待维护者审阅） |
+| **状态** | Accepted — 2026-10-01（维护者审阅全文通过；维护者在讨论中确认了方向：偏好存服务端、Web 与扩展都能改、订阅用户默认开、仅充值用户默认关但可开、两者都没有则不可开、浮层里就地关闭；本文是据此起草的设计，待维护者审阅）。**2026-12-11** Amended by [ADR-124](adr-124-ai-access-status.md)：Decision 2 的 `editable` / `effective` 改由 AI 访问状态判断，开关始终可改 |
 | **日期** | 2026-09-30 |
 | **关联** | [`adr-045-ai-word-fallback-for-paid-users.md`](adr-045-ai-word-fallback-for-paid-users.md)（第一个使用者）、[`adr-029-lookup-quota-tiered-limits-and-count-gate-split.md`](adr-029-lookup-quota-tiered-limits-and-count-gate-split.md)（`isActiveSubscriber` 的订阅判断）、[`adr-011-word-highlight-css-highlight-api-and-feature-split.md`](adr-011-word-highlight-css-highlight-api-and-feature-split.md)（现有的本地偏好） |
 
@@ -57,7 +57,7 @@ ADR-045 的 AI 兜底需要一个**随套餐变默认值、服务端也要读**�
 
    **补充（#1230）：key 的值类型可以是布尔，也可以是枚举**（字符串，注册表里列出允许值和默认值）。第一个枚举 key 是 `explanationLanguage`（ADR-098 Decision 1）。值类型由注册表检查，handler 只解 JSON 对象；类型不对或不在允许列表里返回 400 `invalid_value`。SQL 在 `preferences/adapters/`，HTTP 在 `preferences/httpapi/`。
 
-2. **生效值由服务端算，客户端不重复实现规则。**
+2. **生效值由服务端算，客户端不重复实现规则。**（`editable` 与「有资格」自 2026-12-11 起由 [ADR-124](adr-124-ai-access-status.md) 的 AI 访问状态接管。）
 
    ```
    aiWordFallback:

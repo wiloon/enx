@@ -11,7 +11,7 @@
 
 | 字段 | 值 |
 | --- | --- |
-| **状态** | Accepted — 2026-10-01（维护者审阅全文通过；维护者在讨论中逐条确认了下列决定；本文据此起草，待维护者审阅。**它部分取代 ADR-030 的 Decision 5、Decision 6 与 Options D2**，见 Decision 0） |
+| **状态** | Accepted — 2026-10-01（维护者审阅全文通过；维护者在讨论中逐条确认了下列决定；本文据此起草，待维护者审阅。**它部分取代 ADR-030 的 Decision 5、Decision 6 与 Options D2**，见 Decision 0）。**2026-12-11** Amended by [ADR-124](adr-124-ai-access-status.md)：Decision 14 的「有资格」改由 AI 访问状态判断 |
 | **修订（2026-11-17）** | [ADR-091](adr-091-ai-candidate-definitions.md) 修订本文：Decision 6「分数不够：展示给当事用户，**不入库**」一支，以及分数达标但当天写入次数用完时的同样处理，改为存入共享的候选表，有资格的用户从这里命中、不再重复调 AI，管理员审核后才进 `words`；Decision 0 表中「无独立候选表」一句随之不再成立；Options B1 的否决理由不再成立；Decision 13 的结果计数由 ADR-091 Decision 8 落地并加上候选命中。其余决定（含 Decision 6 的可见性规则、Decision 11）不变。见 ADR-091「与 ADR-045 的关系」。 |
 | **日期** | 2026-09-30 |
 | **关联** | [`adr-030-dictionary-provider-chain-and-fallback-sources.md`](adr-030-dictionary-provider-chain-and-fallback-sources.md)（provider 链；本文取代其中 AI 兜底的存储与计费部分）、[`adr-044-server-side-user-preferences.md`](adr-044-server-side-user-preferences.md)（开关）、[`adr-018-dictionary-lookup-single-metered-seam.md`](adr-018-dictionary-lookup-single-metered-seam.md)（`Resolve` 是唯一查词入口）、[`adr-024-word-context-dictionary-first-why.md`](adr-024-word-context-dictionary-first-why.md)（句内释义，不变）、[`adr-014-sidepanel-clicked-word-and-token-billing.md`](adr-014-sidepanel-clicked-word-and-token-billing.md)（按 token 计费）、[`adr-021-enx-ui-admin-dictionary-maintenance.md`](adr-021-enx-ui-admin-dictionary-maintenance.md)、[`adr-026-user-reported-definition-issues.md`](adr-026-user-reported-definition-issues.md)、[`adr-043-words-english-case-insensitive-unique.md`](adr-043-words-english-case-insensitive-unique.md) |
@@ -194,7 +194,7 @@ ADR-030 早就把「AI 兜底」设计成链尾，但它的存储与计费方案
 
 13. **观测。** 沿用 ADR-040 的指标：按结果（命中缓存、AI 成功入库、AI 成功未入库、非词、解析失败、限流、402）计数，并给 `dictsample` 增加 `SourceAI`，使 miss 率口径里「AI 兜住了多少」可见。
 
-14. **资格：谁能用 AI 兜底、谁能看到 AI 释义。** 一个判断管三件事（能不能调、能不能看缓存、设置里的开关能不能改）：
+14. （2026-12-11 起由 [ADR-124](adr-124-ai-access-status.md) 的 AI 访问状态接管，下文仅存历史。）**资格：谁能用 AI 兜底、谁能看到 AI 释义。** 一个判断管三件事（能不能调、能不能看缓存、设置里的开关能不能改）：
 
     ```
     有资格 = 订阅有效  或  充值余额（credit_accounts.topup_balance）> 0
