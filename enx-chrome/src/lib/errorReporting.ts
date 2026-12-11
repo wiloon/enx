@@ -10,7 +10,7 @@
 
 import { readBuildEnv } from '@/config/buildEnv'
 import { config } from '@/config/env'
-import { APP_VERSION, SENTRY_ENABLED } from '@/config/sentryBuild'
+import { APP_VERSION, SENTRY_ENABLED, loadSentrySdk } from '@/config/sentryBuild'
 import { TAG_PREFIX } from '@/config/version'
 import { createRoot, type Root } from 'react-dom/client'
 import {
@@ -47,13 +47,12 @@ export function createErrorReporter(
   userId: () => Promise<string | null> | string | null,
   loadSdk?: () => Promise<SentrySdk>
 ): ErrorReporter {
-  if (!SENTRY_ENABLED) return NO_REPORTER
-  const dsn = readBuildEnv('VITE_SENTRY_DSN')
-  if (!dsn) return NO_REPORTER
-
   // A service worker cannot import() (HTML spec), so the worker passes a
   // loader over a static import; pages take the lazy chunk.
-  const load = loadSdk ?? (() => import('@sentry/browser'))
+  const load = loadSdk ?? loadSentrySdk
+  const dsn = readBuildEnv('VITE_SENTRY_DSN')
+  if (!SENTRY_ENABLED || !load || !dsn) return NO_REPORTER
+
   const scope = load().then(sentry => {
     const { sanitizeEvent, beforeBreadcrumb } = createChromeEventFilter({
       extensionId: chrome.runtime.id,
