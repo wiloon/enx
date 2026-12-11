@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-129
 date: 2026-12-11
 related: adr-098（英英释义；本 ADR 接管其决策 1）、adr-103（`/lookup` 的临时切换；其中关于谁保存偏好的说法改由本 ADR 定义）、adr-044（服务端偏好）、adr-096（界面语言，是另一件事）、adr-047（`/welcome`）、adr-095（匿名查词，不在范围内）、#1103、#1750
 ---
