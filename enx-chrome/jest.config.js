@@ -9,6 +9,8 @@ export default {
     '\\.css$': '<rootDir>/src/test/styleMock.js',
     // Vite-only import.meta.env reader -> process.env stub (see buildEnv.ts)
     '^(\\.|@/config)/buildEnv$': '<rootDir>/src/test/buildEnvStub.ts',
+    // Vite define globals -> Jest stub (see sentryBuild.ts)
+    '^(\\.|@/config)/sentryBuild$': '<rootDir>/src/test/sentryBuildStub.ts',
     '^@/(.*)$': '<rootDir>/src/$1',
   },
   testMatch: [
