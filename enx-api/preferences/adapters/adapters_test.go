@@ -125,3 +125,30 @@ func TestTableUsesTheHandleItWasBuiltOn(t *testing.T) {
 		t.Errorf("after Clear: %d rows in the first database, want 0", rows)
 	}
 }
+
+func TestTableSaveIfAbsentKeepsTheFirstValueUnderConcurrency(t *testing.T) {
+	ctx := context.Background()
+	tbl := NewTable(sqlitextest.Open(t))
+
+	values := []string{"zh-Hans", "en", "en", "zh-Hans", "en", "zh-Hans"}
+	errs := make(chan error, len(values))
+	for _, value := range values {
+		go func() { errs <- tbl.SaveIfAbsent(ctx, "u1", preferences.ExplanationLanguage, value) }()
+	}
+	for range values {
+		if err := <-errs; err != nil {
+			t.Fatalf("SaveIfAbsent: %v", err)
+		}
+	}
+	first, err := tbl.Load(ctx, "u1")
+	if err != nil || len(first) != 1 {
+		t.Fatalf("Load = %v, %v; want one row", first, err)
+	}
+
+	if err := tbl.SaveIfAbsent(ctx, "u1", preferences.ExplanationLanguage, "fr"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := tbl.Load(ctx, "u1"); got[preferences.ExplanationLanguage] != first[preferences.ExplanationLanguage] {
+		t.Fatalf("SaveIfAbsent overwrote %v with %v", first, got)
+	}
+}

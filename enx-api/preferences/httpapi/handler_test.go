@@ -34,6 +34,13 @@ func (m *memStore) Save(_ context.Context, _ string, key preferences.Key, value 
 	return nil
 }
 
+func (m *memStore) SaveIfAbsent(ctx context.Context, userID string, key preferences.Key, value any) error {
+	if _, ok := m.values[key]; ok {
+		return nil
+	}
+	return m.Save(ctx, userID, key, value)
+}
+
 func (m *memStore) Clear(_ context.Context, _ string, key preferences.Key) error {
 	delete(m.values, key)
 	return nil
@@ -92,7 +99,7 @@ func TestGetWireShape(t *testing.T) {
 		// An unset preference is null, not omitted: clients rely on the key.
 		"aiWordFallback":          `{"editable":true,"effective":true,"value":null}`,
 		"aiWordFallbackNoticeAck": `{"editable":true,"effective":true,"value":true}`,
-		"explanationLanguage":     `{"editable":true,"effective":"zh-Hans","value":null}`,
+		"explanationLanguage":     `{"editable":true,"effective":"en","value":null}`,
 		"sentenceSpanPairs":       `{"editable":true,"effective":false,"value":null}`,
 	} {
 		if got := wire(t, w, key); got != want {
@@ -131,7 +138,7 @@ func TestPutStoresAndClears(t *testing.T) {
 	}
 
 	w = request(h.Update, http.MethodPut, "u1", `{"explanationLanguage":null}`)
-	if got, want := wire(t, w, "explanationLanguage"), `{"editable":true,"effective":"zh-Hans","value":null}`; got != want {
+	if got, want := wire(t, w, "explanationLanguage"), `{"editable":true,"effective":"en","value":null}`; got != want {
 		t.Fatalf("explanationLanguage after null = %s, want %s", got, want)
 	}
 	if _, ok := store.values[preferences.ExplanationLanguage]; ok {

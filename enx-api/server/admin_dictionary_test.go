@@ -66,6 +66,7 @@ func adminDictEnvServed(t *testing.T, cfg *config.Config, serve func(*testing.T,
 	})
 
 	seedEcdict(t)
+	defaultToChineseBrowser(t)
 
 	ts, done := serve(t, db, cfg)
 	t.Cleanup(done)
@@ -73,6 +74,31 @@ func adminDictEnvServed(t *testing.T, cfg *config.Config, serve func(*testing.T,
 	adminToken = env.SignSessionToken(t, jwt.MapClaims{"sub": adminSub, "email": "admin@example.com", "name": "admin"})
 	plainToken = env.SignSessionToken(t, jwt.MapClaims{"sub": nonAdminSub, "email": "plain@example.com", "name": "plain"})
 	return ts.URL, adminToken, plainToken, db
+}
+
+// browserLanguage stands in for a Chinese browser: it adds Accept-Language
+// zh-CN to every request that carries none, so a user's first request infers
+// zh-Hans (ADR-129) and tests of the Chinese path need no header of their own.
+// A test of the inference sends its own header, or uses its own client for none.
+type browserLanguage struct{ next http.RoundTripper }
+
+func (b browserLanguage) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Header.Get("Accept-Language") == "" {
+		req = req.Clone(req.Context())
+		req.Header.Set("Accept-Language", "zh-CN")
+	}
+	return b.next.RoundTrip(req)
+}
+
+func defaultToChineseBrowser(t *testing.T) {
+	t.Helper()
+	previous := http.DefaultClient.Transport
+	next := previous
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	http.DefaultClient.Transport = browserLanguage{next: next}
+	t.Cleanup(func() { http.DefaultClient.Transport = previous })
 }
 
 func seedEcdict(t *testing.T) {

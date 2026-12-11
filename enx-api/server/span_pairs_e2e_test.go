@@ -22,6 +22,8 @@ func TestE2E_SentenceSpanPairsFollowTheStoredPreference(t *testing.T) {
 	if err := sqlitex.DB.Create(&sqlitex.CreditAccount{UserId: userID, TopupBalance: 25, UpdatedAt: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
+	// The model's reply is Chinese, so the user explains in Chinese.
+	setExplanationLanguage(t, base, token, "zh-Hans")
 	endpoints := map[string]map[string]any{
 		"/api/translate/sentence":            {"sentence": "Hello world."},
 		"/api/translate/sentence-with-words": {"sentence": "Hello world.", "words": []map[string]string{{"word": "world"}}},

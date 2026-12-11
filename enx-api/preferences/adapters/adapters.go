@@ -59,6 +59,21 @@ func (t Table) Save(ctx context.Context, userID string, key preferences.Key, val
 	}).Error
 }
 
+// SaveIfAbsent inserts one explicit value unless the user already has a row
+// for the key.
+func (t Table) SaveIfAbsent(ctx context.Context, userID string, key preferences.Key, value any) error {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return t.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&sqlitex.UserPreference{
+		UserId:    userID,
+		Key:       string(key),
+		Value:     string(encoded),
+		UpdatedAt: time.Now().UnixMilli(),
+	}).Error
+}
+
 // Clear deletes an explicit value, returning the key to its default. Clearing
 // a key that has no row is not an error.
 func (t Table) Clear(ctx context.Context, userID string, key preferences.Key) error {

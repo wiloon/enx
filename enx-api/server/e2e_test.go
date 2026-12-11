@@ -238,6 +238,7 @@ func TestE2E_LookupMetrics(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/word/hello", nil)
 		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Accept-Language", "zh-CN")
 		resp, err := ts.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
