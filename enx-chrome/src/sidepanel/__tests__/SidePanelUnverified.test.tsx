@@ -24,7 +24,6 @@ jest.mock('@/config/env', () => ({
     environment: 'test',
   },
 }))
-jest.mock('@/lib/sentry', () => ({ initSentry: jest.fn() }))
 jest.mock('@/lib/auth/selectWorkerAuth', () =>
   jest.requireActual('@/test/fakeWorkerAuth')
 )

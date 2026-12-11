@@ -8,7 +8,6 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-jest.mock('@/lib/sentry', () => ({ initSentry: jest.fn() }))
 jest.mock('@/config/env', () => ({
   config: { frontendBaseUrl: 'http://localhost:3000' },
 }))

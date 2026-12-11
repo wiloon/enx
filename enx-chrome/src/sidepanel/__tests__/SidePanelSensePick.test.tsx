@@ -8,10 +8,10 @@ import {
   render,
   screen,
   waitFor,
+// jscpd:ignore-start (each test file mocks the config it needs; a jest.mock factory cannot be shared)
   within,
 } from '@testing-library/react'
 
-jest.mock('@/lib/sentry', () => ({ initSentry: jest.fn() }))
 jest.mock('@/config/env', () => ({
   config: { frontendBaseUrl: 'http://localhost:3000' },
 }))
@@ -25,6 +25,7 @@ import SidePanel from '../SidePanel'
 
 const TAB = 7
 const SENTENCE = 'Better late than never.'
+// jscpd:ignore-end (the shared test header ends here)
 
 const send = sendMessageToBackground as jest.Mock
 

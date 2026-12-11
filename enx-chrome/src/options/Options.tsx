@@ -4,12 +4,9 @@ import ArticleChoiceSharingSetting from '@/components/ArticleChoiceSharingSettin
 import ExplanationLanguageSetting from '@/components/ExplanationLanguageSetting'
 import SentenceSpanPairsSetting from '@/components/SentenceSpanPairsSetting'
 import '@/index.css'
-import { initSentry } from '@/lib/sentry'
 import { useWordHighlightEnabled } from '@/hooks/useWordHighlightEnabled'
 import { useHoverSentenceTranslate } from '@/hooks/useHoverSentenceTranslate'
 import { Provider } from 'jotai'
-
-initSentry()
 
 function OptionsContent() {
   const { enabled: wordHighlightEnabled, setEnabled: setWordHighlightEnabled } =

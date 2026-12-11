@@ -8,14 +8,8 @@ import {
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
-// Avoid loading the real sentry.ts (uses `import.meta`, which ts-jest can't
-// parse under CommonJS) -- same reasoning as background.test.ts's env.ts mock.
-jest.mock('@/lib/sentry', () => ({
-  initSentry: jest.fn(),
-}))
-
 // SidePanel now links to enx-ui's billing page (config.frontendBaseUrl) from
-// its 402/429 error UI -- same import.meta issue as the sentry mock above.
+// its 402/429 error UI.
 jest.mock('@/config/env', () => ({
   config: {
     frontendBaseUrl: 'http://localhost:3000',

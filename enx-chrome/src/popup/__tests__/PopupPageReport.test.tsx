@@ -23,7 +23,6 @@ jest.mock('@/config/env', () => ({
   },
 }))
 
-jest.mock('@/lib/sentry', () => ({ initSentry: jest.fn() }))
 jest.mock('@/components/ArticleChoiceControl', () => () => null)
 jest.mock('@/components/DebugPanel', () => () => null)
 jest.mock('@/components/PopupStatsSection', () => () => null)

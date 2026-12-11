@@ -6,6 +6,7 @@ import { defineConfig, loadEnv } from 'vite'
 import manifest from './manifest.json' with { type: 'json' }
 import { gitCommit, gitVersion } from './scripts/version.mjs'
 import { buildManifest } from './src/config/manifest.ts'
+import { sentryBuildConfig, sentryDefine } from './src/config/sentryBuildConfig.ts'
 import { resolveBuildTarget, stampedEnv } from './src/config/targets.ts'
 
 // The extension version comes from the nearest chrome-v* git tag (ADR-031
@@ -61,10 +62,9 @@ export default defineConfig(({ mode }) => {
       // No git, no commit: leave it undefined rather than stamp "null".
       'import.meta.env.VITE_BUILD_COMMIT':
         commit === null ? 'undefined' : JSON.stringify(commit),
-      'import.meta.env.VITE_SENTRY_DSN':
-        env.VITE_SENTRY_DSN === undefined
-          ? 'undefined'
-          : JSON.stringify(env.VITE_SENTRY_DSN),
+      // The DSN and the on/off switch come from one function, so a build
+      // without a stamped DSN carries no Sentry code (ADR-117 Decision 2).
+      ...sentryDefine(sentryBuildConfig(target, env)),
       'import.meta.env.VITE_HAN_CHAR_LIMIT':
         env.VITE_HAN_CHAR_LIMIT === undefined
           ? 'undefined'
@@ -104,6 +104,13 @@ export default defineConfig(({ mode }) => {
         // page -- opened per tab via chrome.sidePanel.setOptions -- is listed
         // here instead.
         input: { sidepanel: 'sidepanel.html' },
+        // Hash-only JS names so the Sentry filter's BUILD_ASSET_PATTERN can
+        // accept only `assets/<8-char hash>.js` (#1693); a crafted sourceURL
+        // cannot smuggle a secret into a kept frame filename.
+        output: {
+          entryFileNames: 'assets/[hash].js',
+          chunkFileNames: 'assets/[hash].js',
+        },
       },
     },
   }

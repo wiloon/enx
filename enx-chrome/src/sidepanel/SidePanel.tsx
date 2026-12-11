@@ -15,7 +15,6 @@ import {
   SpeakerWaveIcon,
   XMarkIcon,
 } from '@heroicons/react/20/solid'
-import { initSentry } from '@/lib/sentry'
 import { lookupCountLabel } from '@/lib/lookupCount'
 import { formatPhonetic } from '@/lib/phonetic'
 import { playPronunciation } from '@/lib/pronunciation'
@@ -118,8 +117,6 @@ import {
   PendingSentenceContext,
   WordData,
 } from '@/types'
-
-initSentry()
 
 // Billing-related HTTP statuses the backend can return from the AI
 // translate and dictionary lookup endpoints (see billing/handler.go and

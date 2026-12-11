@@ -1,3 +1,5 @@
+// enx-chrome/src/lib/sentry/eventFilter.ts is a copy of this file; change both together.
+
 // The one privacy policy for Sentry events (ADR-117 Decisions 3 and 5): a
 // filter that turns any event into one that carries no user content. Every
 // string that survives is fixed, from a closed list, or a cleaned URL.

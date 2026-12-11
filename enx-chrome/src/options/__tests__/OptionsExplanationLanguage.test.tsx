@@ -15,7 +15,6 @@ jest.mock('@/config/env', () => ({
     environment: 'homelab',
   },
 }))
-jest.mock('@/lib/sentry', () => ({ initSentry: jest.fn() }))
 jest.mock('@/lib/serverPreferences', () => ({
   fetchPreferences: jest.fn(),
   updatePreferences: jest.fn(),

@@ -1,6 +1,7 @@
 // Word cards follow the explanation language they were looked up in
 // (ADR-098 Decision 7, ADR-023 Decision 8; #1235).
 
+// jscpd:ignore-start (each test file mocks the config it needs; a jest.mock factory cannot be shared)
 import {
   act,
   fireEvent,
@@ -10,7 +11,6 @@ import {
   within,
 } from '@testing-library/react'
 
-jest.mock('@/lib/sentry', () => ({ initSentry: jest.fn() }))
 jest.mock('@/config/env', () => ({
   config: { frontendBaseUrl: 'http://localhost:3000' },
 }))
@@ -26,6 +26,7 @@ const TAB = 7
 const SENTENCE = 'Cats are great pets.'
 
 const send = sendMessageToBackground as jest.Mock
+// jscpd:ignore-end (the shared test header ends here)
 
 type Message = { type: string; word?: string }
 

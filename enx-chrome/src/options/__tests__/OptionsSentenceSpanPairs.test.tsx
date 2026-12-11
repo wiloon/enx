@@ -11,7 +11,6 @@ jest.mock('@/config/env', () => ({
     environment: 'homelab',
   },
 }))
-jest.mock('@/lib/sentry', () => ({ initSentry: jest.fn() }))
 jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
 
 const send = sendMessageToBackground as jest.Mock
