@@ -9,8 +9,10 @@ name: enx-chrome release
 # attaches it to a GitHub Release named after the tag. Uploading the zip to
 # the Chrome Web Store is done by hand from that release.
 #
-# No secrets: the production Clerk publishable key is public and committed in
-# enx-chrome/.env.production.
+# The package step alone receives the Sentry auth token (secret, uploads the
+# source maps) and the DSN (repository variable ENX_CHROME_SENTRY_DSN; a DSN is
+# public). No upload without the token. The production Clerk publishable key is
+# public and committed in enx-chrome/.env.production.
 
 on:
   push:
@@ -62,7 +64,19 @@ jobs:
         run: pnpm test
 
       - name: Build the production zip
+        env:
+          VITE_SENTRY_DSN: ${{ vars.ENX_CHROME_SENTRY_DSN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: pnpm package:prod
+
+      - name: Check the zip carries no source maps
+        run: |
+          version="${GITHUB_REF_NAME#chrome-v}"
+          zip="dist-webstore/catglish-${version}.zip"
+          if unzip -Z1 "$zip" | grep -E '\.map$'; then
+            echo "::error::$zip contains source maps"
+            exit 1
+          fi
 
       - name: Publish the GitHub Release
         env:

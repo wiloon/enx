@@ -45,86 +45,143 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
   cpSync,
 } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { releaseVersion } from './version.mjs'
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const dist = join(root, 'dist-production')
-const outDir = join(root, 'dist-webstore')
-const stageDir = join(outDir, 'package')
+const isMap = name => name.endsWith('.map')
 
-if (!existsSync(dist)) {
-  console.error('dist-production/ not found. Run `pnpm build:prod` first.')
-  process.exit(1)
+function mapFiles(dir) {
+  return readdirSync(dir, { recursive: true })
+    .map(String)
+    .filter(isMap)
+    .map(file => join(dir, file))
 }
 
-const manifestPath = join(dist, 'manifest.json')
-if (!existsSync(manifestPath)) {
-  console.error(`No manifest.json in dist-production/. Did the build finish?`)
-  process.exit(1)
+/**
+ * Source maps go to Sentry, never to the store (ADR-117 Decision 1).
+ * crxjs lists every emitted .map in web_accessible_resources and the upload
+ * plugin leaves the manifest alone, so remove the files and their entries from
+ * the staged tree; a group left with no resources is dropped.
+ */
+export function stripSourceMaps(stage) {
+  for (const file of mapFiles(stage)) rmSync(file)
+  const path = join(stage, 'manifest.json')
+  const manifest = JSON.parse(readFileSync(path, 'utf8'))
+  if (Array.isArray(manifest.web_accessible_resources)) {
+    manifest.web_accessible_resources = manifest.web_accessible_resources
+      .map(group => ({
+        ...group,
+        resources: (group.resources ?? []).filter(name => !isMap(name)),
+      }))
+      .filter(group => group.resources.length > 0)
+  }
+  writeFileSync(path, `${JSON.stringify(manifest, null, 2)}\n`)
 }
 
-rmSync(outDir, { recursive: true, force: true })
-mkdirSync(stageDir, { recursive: true })
-cpSync(dist, stageDir, { recursive: true })
-
-const manifest = JSON.parse(
-  readFileSync(join(stageDir, 'manifest.json'), 'utf8')
-)
-const release = releaseVersion()
-if (!release) {
-  console.error('HEAD is not on a chrome-v* tag; only releases are packaged.')
-  console.error('Tag the release first, e.g. git tag chrome-v0.1.2')
-  process.exit(1)
-}
-if (manifest.version !== release) {
-  console.error(
-    `dist-production/ is version ${manifest.version}, but HEAD is tagged ` +
-      `chrome-v${release}. Rebuild with \`pnpm build:prod\`.`
+/** Throws when the staged tree still has a .map file or names one. */
+export function assertNoSourceMaps(stage) {
+  const found = mapFiles(stage).map(file => relative(stage, file))
+  const manifest = JSON.parse(
+    readFileSync(join(stage, 'manifest.json'), 'utf8')
   )
-  process.exit(1)
+  for (const group of manifest.web_accessible_resources ?? []) {
+    found.push(...(group.resources ?? []).filter(isMap))
+  }
+  if (found.length > 0) {
+    throw new Error(`Source maps must not ship: ${found.join(', ')}`)
+  }
 }
 
-const hadKey = Object.prototype.hasOwnProperty.call(manifest, 'key')
-delete manifest.key
-writeFileSync(
-  join(stageDir, 'manifest.json'),
-  `${JSON.stringify(manifest, null, 2)}\n`
-)
+function main() {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const dist = join(root, 'dist-production')
+  const outDir = join(root, 'dist-webstore')
+  const stageDir = join(outDir, 'package')
 
-const zipName = `catglish-${manifest.version}.zip`
-// -r recurse, -q quiet, -X drop macOS extended attributes (the store rejects
-// packages containing __MACOSX/ and friends).
-execFileSync('zip', ['-r', '-q', '-X', join('..', zipName), '.'], {
-  cwd: stageDir,
-})
-rmSync(stageDir, { recursive: true, force: true })
+  if (!existsSync(dist)) {
+    console.error('dist-production/ not found. Run `pnpm build:prod` first.')
+    process.exit(1)
+  }
 
-console.log(`Wrote ${join('dist-webstore', zipName)}`)
-console.log(`  name:    ${manifest.name}`)
-console.log(`  version: ${manifest.version}`)
-console.log(
-  `  key:     ${hadKey ? 'stripped (required for the FIRST upload)' : 'was not present'}`
-)
+  const manifestPath = join(dist, 'manifest.json')
+  if (!existsSync(manifestPath)) {
+    console.error(`No manifest.json in dist-production/. Did the build finish?`)
+    process.exit(1)
+  }
 
-const broad = (manifest.host_permissions ?? []).filter(
-  p => p === 'http://*/*' || p === 'https://*/*'
-)
-if (broad.length > 0) {
-  console.log('')
+  rmSync(outDir, { recursive: true, force: true })
+  mkdirSync(stageDir, { recursive: true })
+  cpSync(dist, stageDir, { recursive: true })
+  stripSourceMaps(stageDir)
+
+  const manifest = JSON.parse(
+    readFileSync(join(stageDir, 'manifest.json'), 'utf8')
+  )
+  const release = releaseVersion()
+  if (!release) {
+    console.error('HEAD is not on a chrome-v* tag; only releases are packaged.')
+    console.error('Tag the release first, e.g. git tag chrome-v0.1.2')
+    process.exit(1)
+  }
+  if (manifest.version !== release) {
+    console.error(
+      `dist-production/ is version ${manifest.version}, but HEAD is tagged ` +
+        `chrome-v${release}. Rebuild with \`pnpm build:prod\`.`
+    )
+    process.exit(1)
+  }
+
+  const hadKey = Object.prototype.hasOwnProperty.call(manifest, 'key')
+  delete manifest.key
+  writeFileSync(
+    join(stageDir, 'manifest.json'),
+    `${JSON.stringify(manifest, null, 2)}\n`
+  )
+
+  try {
+    assertNoSourceMaps(stageDir)
+  } catch (error) {
+    console.error(error.message)
+    process.exit(1)
+  }
+
+  const zipName = `catglish-${manifest.version}.zip`
+  // -r recurse, -q quiet, -X drop macOS extended attributes (the store rejects
+  // packages containing __MACOSX/ and friends).
+  execFileSync('zip', ['-r', '-q', '-X', join('..', zipName), '.'], {
+    cwd: stageDir,
+  })
+  rmSync(stageDir, { recursive: true, force: true })
+
+  console.log(`Wrote ${join('dist-webstore', zipName)}`)
+  console.log(`  name:    ${manifest.name}`)
+  console.log(`  version: ${manifest.version}`)
   console.log(
-    `  NOTE: host_permissions requests all-URLs (${broad.join(', ')}).`
+    `  key:     ${hadKey ? 'stripped (required for the FIRST upload)' : 'was not present'}`
   )
-  console.log(
-    '  That is fine for getting an id from a draft, but when you actually'
+
+  const broad = (manifest.host_permissions ?? []).filter(
+    p => p === 'http://*/*' || p === 'https://*/*'
   )
-  console.log(
-    '  submit for review it triggers the broad-permissions justification'
-  )
-  console.log('  path and noticeably slows approval.')
+  if (broad.length > 0) {
+    console.log('')
+    console.log(
+      `  NOTE: host_permissions requests all-URLs (${broad.join(', ')}).`
+    )
+    console.log(
+      '  That is fine for getting an id from a draft, but when you actually'
+    )
+    console.log(
+      '  submit for review it triggers the broad-permissions justification'
+    )
+    console.log('  path and noticeably slows approval.')
+  }
 }
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) main()
