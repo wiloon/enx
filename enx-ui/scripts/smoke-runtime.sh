@@ -129,13 +129,22 @@ if [ -n "${SMOKE_IMAGE:-}" ]; then
     | grep -q '^SENTRY_AUTH_TOKEN='; then
     fail "the image env carries SENTRY_AUTH_TOKEN"
   fi
-  # `find` runs in a throwaway container from the image (the app lives in the
-  # buildpack's default /workspace); the entrypoint override skips the server.
-  found="$("$CLI" run --rm --entrypoint find "$SMOKE_IMAGE" /workspace \
-    \( \( -path '*/.next/static/*' -name '*.map' \)
-    -o -path '*/node_modules/@sentry/cli' \
-    -o -path '*/node_modules/@sentry/bundler-plugins' \) \
-    2>/dev/null || true)"
+  # The run image has no `find` (ADR-055), so the filesystem is listed from the
+  # host: create (never start) a container, export it and list the tar. Any
+  # failure of that listing fails the script; it is never read as "empty".
+  # The app lives in /workspace/app (ENX_APP_DIR in cnb/docker-build.sh).
+  listing="$(mktemp)"
+  lcid="$("$CLI" create "$SMOKE_IMAGE" /bin/true)" \
+    || fail "could not create a container from ${SMOKE_IMAGE} to list its files"
+  if ! "$CLI" export "$lcid" | tar -t >"$listing"; then
+    "$CLI" rm -f "$lcid" >/dev/null 2>&1 || true
+    rm -f "$listing"
+    fail "could not list the filesystem of ${SMOKE_IMAGE}"
+  fi
+  "$CLI" rm -f "$lcid" >/dev/null 2>&1 || true
+  [ -s "$listing" ] || { rm -f "$listing"; fail "image filesystem listing is empty"; }
+  found="$(grep -E '(^|/)workspace/app/.*\.next/static/.*\.map$|node_modules/@sentry/(cli|bundler-plugins)(/|$)' "$listing" | head -n 20 || true)"
+  rm -f "$listing"
   [ -z "$found" ] || fail "the image carries source maps or build-only Sentry tooling: ${found}"
   echo "✅ smoke: image has no SENTRY_AUTH_TOKEN, no source maps, no @sentry/cli or bundler-plugins"
 fi
