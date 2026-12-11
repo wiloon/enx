@@ -10,6 +10,11 @@ import { existsSync } from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { E2E_USER_EMAIL, UI_ORIGIN } from './auth'
+import {
+  CLERK_REQUESTS_ATTACHMENT,
+  countClerkRequests,
+  type ClerkRequestCounter,
+} from './clerk-requests'
 import { acquireTestingToken, hasClerkUser, signInMarked } from './clerk-signin'
 import { awaitValidSession } from './helpers'
 import { seedVocabulary } from './seed'
@@ -55,6 +60,11 @@ type ExtensionFixtures = ExtensionOptions & {
    * extension has synced and enx-api has accepted (ADR-120).
    */
   signedIn: void
+  /**
+   * Running count of Clerk `GET /v1/client` requests in this test's persistent
+   * context (auto fixture). Register extra contexts with `countClerkRequests`.
+   */
+  clerkRequests: ClerkRequestCounter
 }
 
 type WorkerFixtures = {
@@ -232,6 +242,20 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
     await use(context)
     await context.close()
   },
+
+  // Counts only. Attached at teardown, so a failed attempt keeps its count.
+  clerkRequests: [
+    async ({ context }, use, testInfo) => {
+      const counter: ClerkRequestCounter = { count: 0 }
+      countClerkRequests(context, counter)
+      await use(counter)
+      await testInfo.attach(CLERK_REQUESTS_ATTACHMENT, {
+        body: JSON.stringify({ count: counter.count }),
+        contentType: 'application/json',
+      })
+    },
+    { auto: true },
+  ],
 
   extensionId: async ({ context }, use) => {
     // Wait for service worker (background script)

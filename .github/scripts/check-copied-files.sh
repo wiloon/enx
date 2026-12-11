@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# enx-ui can't import enx-chrome's code (its image builds from enx-ui/ alone),
-# so a few enx-chrome modules are copied into enx-ui. Fails when a copy and
-# its original differ anywhere past the header comment that names the twin.
+# enx-ui and enx-chrome share no import (enx-ui's image builds from enx-ui/
+# alone), so a few modules are copied from one into the other, in either
+# direction. Fails when a copy and its original differ anywhere past the header
+# comment that names the twin.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -11,6 +12,8 @@ PAIRS=(
   "enx-chrome/src/lib/pronunciation.ts enx-ui/src/lib/pronunciation.ts"
   "enx-chrome/src/lib/phonetic.ts enx-ui/src/lib/phonetic.ts"
   "enx-chrome/e2e/timeout-scale.ts enx-ui/e2e/timeout-scale.ts"
+  "enx-ui/e2e/metrics-reporter.ts enx-chrome/e2e/metrics-reporter.ts"
+  "enx-ui/e2e/clerk-requests.ts enx-chrome/e2e/clerk-requests.ts"
 )
 
 # Drops the header: every line up to the one that says "change both

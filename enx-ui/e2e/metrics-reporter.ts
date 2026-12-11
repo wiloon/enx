@@ -1,3 +1,5 @@
+// Copied in enx-chrome/e2e/metrics-reporter.ts; change both together.
+//
 // Playwright reporter: the run's Clerk sign-in and request counts, so PRs paste
 // measurements instead of retyping them. Writes test-results/e2e-metrics.json
 // and .md beside the config (not outputDir, which a launcher may redirect) and

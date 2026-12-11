@@ -1,3 +1,5 @@
+// Copied in enx-chrome/e2e/clerk-requests.ts; change both together.
+//
 // Counts the browser's Clerk `GET /v1/client` requests (ADR-109 measurements).
 // Counting only: nothing here changes a request.
 

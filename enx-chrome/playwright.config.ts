@@ -107,7 +107,10 @@ export default defineConfig<ExtensionOptions>({
 
   // Reporter to use
   // 'list' for terminal output, 'html' for interactive HTML report
-  reporter: process.env.CI ? 'github' : 'list',
+  reporter: [
+    [process.env.CI ? 'github' : 'list'],
+    ['./e2e/metrics-reporter.ts'],
+  ],
 
   // Shared settings for all the projects below
   use: {

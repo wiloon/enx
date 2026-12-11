@@ -1,6 +1,7 @@
 import type { createClerkClient } from '@clerk/backend'
 import type { Page, Response } from '@playwright/test'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { clerkFrontendHost } from './clerk-publishable-key'
 
 /** Longest `Retry-After` the spec waits out; anything longer fails at once. */
 export const MAX_RETRY_AFTER_SECONDS = 30
@@ -144,11 +145,7 @@ export async function signInWithTicket(
 
 /** The Frontend API origin a Clerk publishable key encodes. */
 export function frontendApiOrigin(publishableKey: string): string {
-  const encoded = publishableKey.split('_')[2] ?? ''
-  const host = Buffer.from(encoded, 'base64')
-    .toString('utf8')
-    .replace(/\$$/, '')
-  return `https://${host}`
+  return `https://${clerkFrontendHost(publishableKey)}`
 }
 
 /**
