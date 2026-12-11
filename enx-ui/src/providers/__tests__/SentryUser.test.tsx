@@ -63,10 +63,7 @@ async function renderWith(me: { id: string } | undefined, isLoading = false) {
   })
   return {
     view,
-    update: async (
-      next: { id: string } | undefined,
-      loading = false
-    ) => {
+    update: async (next: { id: string } | undefined, loading = false) => {
       mockMe = { me: next, isLoading: loading }
       view.rerender(<SentryUser />)
       await act(async () => {

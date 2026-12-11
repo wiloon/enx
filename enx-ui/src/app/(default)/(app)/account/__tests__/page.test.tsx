@@ -19,7 +19,7 @@ jest.mock('@/auth/context', () => ({
   useAuthContext: () => ({ subject: 'clerk-user' }),
 }))
 
-const api =apiService as jest.Mocked<typeof apiService>
+const api = apiService as jest.Mocked<typeof apiService>
 
 const AVATAR = 'https://img.clerk.com/alice.png'
 const INVITE = 'https://catglish.app/r/ALICE42'
