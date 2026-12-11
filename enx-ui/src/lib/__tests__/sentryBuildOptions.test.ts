@@ -10,7 +10,7 @@ const FORBIDDEN_KEYS = [
   '_experiments',
 ]
 
-const cases: Record<string, NodeJS.ProcessEnv> = {
+const cases: Record<string, Record<string, string | undefined>> = {
   'no env': {},
   'token only': { SENTRY_AUTH_TOKEN: 'sntrys_token' },
   'version only': { ENX_VERSION: 'v1.2.3' },

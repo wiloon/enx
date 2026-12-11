@@ -11,7 +11,7 @@ const APP_DIR = path.resolve(__dirname, '../../..')
 
 function runBuildScript(token: string | undefined) {
   const work = mkdtempSync(path.join(tmpdir(), 'enx-cnb-test-'))
-  const env: NodeJS.ProcessEnv = {
+  const env: Record<string, string | undefined> = {
     PATH: process.env.PATH,
     ENX_CNB_SKIP_CREATOR: '1',
     ENX_WORK_DIR: work,
