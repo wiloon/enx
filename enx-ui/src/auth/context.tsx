@@ -10,6 +10,9 @@ export type AuthContextValue = {
   isLoaded: boolean
   isSignedIn: boolean
   user: User | null
+  // An opaque id of the signed-in account, null when signed out. A cache key
+  // only: never sent to Sentry or the API, and not part of useAuth().
+  subject: string | null
   signIn: () => unknown
   logout: () => unknown
   getToken: () => Promise<string | null>

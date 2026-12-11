@@ -3,6 +3,7 @@ const DSN = 'https://key@o1.ingest.sentry.io/2'
 type Sdk = {
   init: jest.Mock
   captureException: jest.Mock
+  setUser: jest.Mock
 }
 
 // A fresh init module (its state is module-level) against a fresh mocked SDK.
@@ -10,7 +11,11 @@ type Sdk = {
 // stands for a failed import.
 async function load(factory?: () => void) {
   jest.resetModules()
-  const sdk: Sdk = { init: jest.fn(), captureException: jest.fn() }
+  const sdk: Sdk = {
+    init: jest.fn(),
+    captureException: jest.fn(),
+    setUser: jest.fn(),
+  }
   const sdkFactory = jest.fn(() => {
     factory?.()
     return sdk
@@ -39,6 +44,18 @@ describe.each([
     expect(sdkFactory).not.toHaveBeenCalled()
     expect(sdk.init).not.toHaveBeenCalled()
     expect(sdk.captureException).not.toHaveBeenCalled()
+  })
+
+  it('never loads the SDK to set a user', async () => {
+    const { initSentry, setUserIfEnabled, sdk, sdkFactory } = await load()
+
+    initSentry({ SENTRY_DSN: dsn })
+    await setUserIfEnabled({ id: 'user-a' })
+    await setUserIfEnabled(null)
+    await flush()
+
+    expect(sdkFactory).not.toHaveBeenCalled()
+    expect(sdk.setUser).not.toHaveBeenCalled()
   })
 })
 

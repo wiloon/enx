@@ -34,6 +34,7 @@ export default function ClerkAuthContext({
           isLoggedIn: true,
         }
       : null,
+    subject: isSignedIn && clerkUser ? clerkUser.id : null,
     signIn: () => clerk.redirectToSignIn(),
     logout: () => clerk.signOut({ redirectUrl: '/' }),
     getToken: () => getToken(),

@@ -72,6 +72,14 @@ export async function captureIfEnabled(error: unknown): Promise<void> {
   loaded?.captureException(error)
 }
 
+// The enx user ID only (ADR-117 Decision 3); null clears it.
+export async function setUserIfEnabled(
+  user: { id: string } | null
+): Promise<void> {
+  const loaded = await sdk
+  loaded?.setUser(user)
+}
+
 // `onRequestError` of instrumentation.ts: forwards only once the SDK is up.
 export async function captureRequestErrorIfEnabled(
   ...args: Parameters<Sdk['captureRequestError']>
