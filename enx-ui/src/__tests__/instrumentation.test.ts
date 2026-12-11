@@ -99,7 +99,8 @@ describe('instrumentation.ts', () => {
       const options = client?.getOptions()
       expect(options?.tracesSampleRate).toBeUndefined()
       expect(options?.tracesSampler).toBeUndefined()
-      expect(options?.enableOpenTelemetrySetup).toBe(false)
+      // Set by the SDK only when it installs its OpenTelemetry tracer.
+      expect(process.env.NEXT_OTEL_FETCH_DISABLED).toBeUndefined()
       for (const name of ['Prisma', 'BrowserTracing']) {
         expect(client?.getIntegrationByName(name)).toBeUndefined()
       }
