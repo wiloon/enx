@@ -42,7 +42,9 @@
     ".next-zh/types/**/*.ts",
     ".next-zh/dev/types/**/*.ts",
     ".next-cn/types/**/*.ts",
-    ".next-cn/dev/types/**/*.ts"
+    ".next-cn/dev/types/**/*.ts",
+    ".next-sentry/types/**/*.ts",
+    ".next-sentry/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"
