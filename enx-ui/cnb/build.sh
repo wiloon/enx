@@ -23,6 +23,8 @@
 #   ENX_VERSION, ENX_GIT_COMMIT, ENX_BUILD_TIME  this build's tag, commit and
 #                     time (default: now), baked into the image's launch env
 #                     and shown in the app sidebar (#51)
+#   SENTRY_AUTH_TOKEN source map upload token, build phase only (ADR-117)
+#   ENX_CNB_SKIP_CREATOR=1  stop after writing the platform env files (tests)
 #   ENX_WORK_DIR      scratch dir for layers/platform (default: /tmp/enx-cnb)
 set -euo pipefail
 
@@ -70,6 +72,16 @@ for name in ENX_VERSION ENX_GIT_COMMIT ENX_BUILD_TIME; do
     echo "build env: $name = ${!name}"
   fi
 done
+
+# Source map upload (ADR-117): build-only, so it goes to the platform env for
+# the build phase only and is never logged.
+if [ -n "${SENTRY_AUTH_TOKEN:-}" ]; then
+  printf '%s' "$SENTRY_AUTH_TOKEN" > "$PLATFORM/env/SENTRY_AUTH_TOKEN"
+  echo "build env: SENTRY_AUTH_TOKEN is set"
+fi
+
+# Test seam: stop before the lifecycle, which exists only in the builder image.
+[ "${ENX_CNB_SKIP_CREATOR:-}" = 1 ] && exit 0
 
 # The repo's buildpack, laid out as the lifecycle expects
 # (<dir>/<id with / -> _>/<version>/), as the only group in the order.

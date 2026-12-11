@@ -164,6 +164,8 @@ jobs:
           # Shown in the app sidebar (#51).
           ENX_VERSION: ${{ needs.version.outputs.tag }}
           ENX_GIT_COMMIT: ${{ github.sha }}
+          # Source map upload (ADR-117); build-only, not in the image.
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
           # The lifecycle reads registry credentials itself, not ~/.docker.
           token=$(aws ecr get-login-password --region "$AWS_REGION")

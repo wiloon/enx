@@ -121,6 +121,25 @@ wait_for_server() {
   [ "$code" = "200" ] || fail "GET / returned HTTP ${code} after ${TIMEOUT}s (want 200)"
 }
 
+# ADR-117: the source map upload token is build-only, and neither the maps nor
+# the build-only Sentry tooling may ship in the image. Checked on the image
+# itself, before any server starts.
+if [ -n "${SMOKE_IMAGE:-}" ]; then
+  if "$CLI" image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$SMOKE_IMAGE" \
+    | grep -q '^SENTRY_AUTH_TOKEN='; then
+    fail "the image env carries SENTRY_AUTH_TOKEN"
+  fi
+  # `find` runs in a throwaway container from the image (the app lives in the
+  # buildpack's default /workspace); the entrypoint override skips the server.
+  found="$("$CLI" run --rm --entrypoint find "$SMOKE_IMAGE" /workspace \
+    \( \( -path '*/.next/static/*' -name '*.map' \)
+    -o -path '*/node_modules/@sentry/cli' \
+    -o -path '*/node_modules/@sentry/bundler-plugins' \) \
+    2>/dev/null || true)"
+  [ -z "$found" ] || fail "the image carries source maps or build-only Sentry tooling: ${found}"
+  echo "✅ smoke: image has no SENTRY_AUTH_TOKEN, no source maps, no @sentry/cli or bundler-plugins"
+fi
+
 start_server
 wait_for_server
 
