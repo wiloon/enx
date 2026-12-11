@@ -90,6 +90,7 @@ describe('enx Sentry beforeSend', () => {
     expect(exceptionOf(MARKER).type).toBe('Error')
     expect(exceptionOf('TypeError').type).toBe('TypeError')
     expect(exceptionOf('ChunkLoadError').type).toBe('ChunkLoadError')
+    expect(exceptionOf('AbortError').type).toBe('AbortError')
     expect(exceptionOf('UnhandledRejection').type).toBe('UnhandledRejection')
   })
 
