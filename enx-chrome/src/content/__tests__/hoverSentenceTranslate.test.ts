@@ -133,6 +133,7 @@ const BOX = {
   y: 0,
 }
 
+// jscpd:ignore-start (jsdom popover stub kept local: BOX is also used by this suite)
 const popoverProto = HTMLElement.prototype as HTMLElement & {
   showPopover?: () => void
   hidePopover?: () => void
@@ -144,6 +145,7 @@ beforeAll(() => {
   Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
   Range.prototype.getBoundingClientRect = () => BOX as DOMRect
 })
+// jscpd:ignore-end (jsdom popover stub kept local: BOX is also used by this suite)
 
 beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})

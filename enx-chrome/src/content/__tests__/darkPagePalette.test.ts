@@ -35,6 +35,7 @@ const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
 
 let sent: Message[]
 
+// jscpd:ignore-start (canned page responses; each suite answers its own messages)
 const respond = (message: Message): unknown => {
   switch (message.type) {
     case 'getReviewWords':
@@ -45,6 +46,7 @@ const respond = (message: Message): unknown => {
       return { success: true }
   }
 }
+// jscpd:ignore-end (canned page responses; each suite answers its own messages)
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 const settle = async () => {

@@ -5,6 +5,7 @@
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { deferred } from '@/test/deferred'
 import {
+// jscpd:ignore-start (suite-local mock wiring and message types, as in the sibling content suites)
   clickWord as pageClickWord,
   installPageStubs,
   settle,
@@ -38,6 +39,7 @@ const ARTICLE_TEXT =
   'The quick fox jumps over the lazy dog while the patient reader keeps ' +
   'reading this paragraph about animals.'
 const SAVE_PROMPT = 'Sign in to save this word and see it underlined next time.'
+// jscpd:ignore-end (suite-local mock wiring and message types, as in the sibling content suites)
 const NOT_FOUND = 'No definition found. Sign in to get an AI explanation.'
 const LIMIT =
   "You've reached today's limit for lookups without an account. Sign in to keep going."
