@@ -181,45 +181,37 @@ func TestExpireTrialsForfeitsABetaPoolWithOneRowAndReconciles(t *testing.T) {
 	}
 }
 
+// The beta pool expires first here, yet the trial is still drawn before it.
 func TestSettleDrawsTrialThenBetaThenSubscriptionThenTopup(t *testing.T) {
-	db := sqlitextest.Open(t)
-	userID := "u-" + t.Name()
-	seedCreditUser(t, db, userID)
-	seedPaidPools(t, db, userID, 10, 10)
-	start := time.Now()
-	soon := start.Add(time.Hour)
-	mustGrantBeta(t, db, userID, 1, 6, start, &soon) // expires before the trial
-	mustGrantTrial(t, db, userID, 5, 10*time.Hour)
+	for _, tc := range []struct {
+		name                             string
+		cost                             int64
+		trial, beta, subscription, topup int64
+	}{
+		{"all of trial and beta, then subscription", 14, 0, 0, 7, 10},
+		{"trial emptied, beta only partly drawn", 8, 0, 3, 10, 10},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := sqlitextest.Open(t)
+			userID := "u-" + t.Name()
+			seedCreditUser(t, db, userID)
+			seedPaidPools(t, db, userID, 10, 10)
+			start := time.Now()
+			soon := start.Add(time.Hour)
+			mustGrantBeta(t, db, userID, 1, 6, start, &soon) // expires before the trial
+			mustGrantTrial(t, db, userID, 5, 10*time.Hour)
 
-	if err := NewLedger(db).Settle(context.Background(), userID, "translate_sentence", 14); err != nil {
-		t.Fatalf("Settle: %v", err)
-	}
+			if err := NewLedger(db).Settle(context.Background(), userID, "translate_sentence", tc.cost); err != nil {
+				t.Fatalf("Settle: %v", err)
+			}
 
-	acc := loadAccount(t, db, userID)
-	if acc.TrialBalance != 0 || acc.BetaBalance != 0 || acc.SubscriptionBalance != 7 || acc.TopupBalance != 10 {
-		t.Fatalf("got trial=%d beta=%d subscription=%d topup=%d, want 0/0/7/10",
-			acc.TrialBalance, acc.BetaBalance, acc.SubscriptionBalance, acc.TopupBalance)
-	}
-}
-
-func TestSettleSpendsTrialBeforeAPartlyLeftBetaPoolThatExpiresFirst(t *testing.T) {
-	db := sqlitextest.Open(t)
-	userID := "u-" + t.Name()
-	seedCreditUser(t, db, userID)
-	seedPaidPools(t, db, userID, 10, 10)
-	start := time.Now()
-	soon := start.Add(time.Hour)
-	mustGrantBeta(t, db, userID, 1, 6, start, &soon)
-	mustGrantTrial(t, db, userID, 5, 10*time.Hour)
-
-	if err := NewLedger(db).Settle(context.Background(), userID, "translate_sentence", 8); err != nil {
-		t.Fatalf("Settle: %v", err)
-	}
-
-	acc := loadAccount(t, db, userID)
-	if acc.TrialBalance != 0 || acc.BetaBalance != 3 || acc.SubscriptionBalance != 10 || acc.TopupBalance != 10 {
-		t.Fatalf("got trial=%d beta=%d subscription=%d topup=%d, want 0/3/10/10",
-			acc.TrialBalance, acc.BetaBalance, acc.SubscriptionBalance, acc.TopupBalance)
+			acc := loadAccount(t, db, userID)
+			if acc.TrialBalance != tc.trial || acc.BetaBalance != tc.beta || acc.SubscriptionBalance != tc.subscription || acc.TopupBalance != tc.topup {
+				t.Fatalf("got trial=%d beta=%d subscription=%d topup=%d, want %d/%d/%d/%d",
+					acc.TrialBalance, acc.BetaBalance, acc.SubscriptionBalance, acc.TopupBalance,
+					tc.trial, tc.beta, tc.subscription, tc.topup)
+			}
+		})
 	}
 }
 
