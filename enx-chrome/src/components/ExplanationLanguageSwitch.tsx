@@ -9,9 +9,12 @@ import { EXPLANATION_LANGUAGES } from '@/lib/explanationLanguage'
 export default function ExplanationLanguageSwitch({
   shown,
   onChoose,
+  disabled = false,
 }: {
   // The language of the definition on screen; null while none shows.
   shown: ExplanationLanguage | null
+  // Held off from outside, e.g. while an anonymous lookup is pending.
+  disabled?: boolean
   onChoose: (language: ExplanationLanguage) => Promise<void> | void
 }) {
   const [rereading, setRereading] = useState(false)
@@ -37,7 +40,7 @@ export default function ExplanationLanguageSwitch({
             aria-label={name}
             aria-pressed={selected}
             title={`Explanation language: ${name}`}
-            disabled={rereading}
+            disabled={rereading || disabled}
             onClick={() => choose(value)}
             className={`min-w-7 px-1.5 py-1 text-xs font-medium leading-none first:rounded-l-[3px] last:rounded-r-[3px] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand disabled:cursor-default disabled:opacity-60 ${
               selected

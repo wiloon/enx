@@ -1192,11 +1192,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           if (!(await learningAccess.isAnonymous())) {
             return { outcome: 'switched-off' }
           }
-          return await lookUpAnonymously(String(request.word ?? ''), {
-            fetch: (input, init) => fetch(input, init),
-            apiBaseUrl: config.apiBaseUrl,
-            deviceId: anonymousDeviceId,
-          })
+          return await lookUpAnonymously(
+            String(request.word ?? ''),
+            {
+              fetch: (input, init) => fetch(input, init),
+              apiBaseUrl: config.apiBaseUrl,
+              deviceId: anonymousDeviceId,
+            },
+            asExplanationLanguage(request.explanationLanguage)
+          )
 
         case 'prefetchDefinitions':
           await ensureAssumedLanguage()

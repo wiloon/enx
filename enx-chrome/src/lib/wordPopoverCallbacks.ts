@@ -37,6 +37,7 @@ import {
 import { LOOKUP_FAILED_MESSAGE } from '@/lib/extensionContext'
 import { sentenceWordStates, wordKey } from '@/lib/wordHighlight'
 import {
+  anonymousMissLanguageAtom,
   anonymousNoticeAtom,
   currentWordAtom,
   errorAtom,
@@ -235,6 +236,7 @@ export function createWordPopoverCallbacks(
     fx.visitLanguage.set(language)
     activeGate = lookupGate.beginSwitch(language)
     const switchGate = activeGate
+    if (fx.access() === 'anonymous') return anonymousSwitch(language, switchGate)
     unverifiedReread = null
     // A newer switch dismisses the earlier attempt's Retry notice.
     store.set(sessionUnverifiedAtom, null)
@@ -254,13 +256,39 @@ export function createWordPopoverCallbacks(
   }
 
   // ADR-095 Decision 3: one request per click, nothing cached or counted.
+  // The language is the page's chosen one, or none for the server to infer.
+  const anonymousRequest = (
+    language: ExplanationLanguage | undefined,
+    gate: { isCurrent: () => boolean }
+  ) =>
+    runAnonymousClick(
+      word,
+      {
+        store,
+        get: (w, l) =>
+          fx.send({
+            type: 'getAnonymousEntry',
+            word: w,
+            ...(l ? { explanationLanguage: l } : {}),
+          }),
+        isCurrent: fresh.gated(gate),
+        onFound: fx.stampLookedUp,
+      },
+      language
+    )
   const anonymousClick = () =>
-    runAnonymousClick(word, {
-      store,
-      get: w => fx.send({ type: 'getAnonymousEntry', word: w }),
-      isCurrent: fresh.popover,
-      onFound: fx.stampLookedUp,
-    })
+    anonymousRequest(fx.visitLanguage.get(), initialGate)
+
+  // ADR-129 Decision 4: the switch re-requests the word once, uncached.
+  const anonymousSwitch = (
+    language: ExplanationLanguage,
+    gate: { isCurrent: () => boolean }
+  ) => {
+    store.set(isTranslatingAtom, true)
+    store.set(errorAtom, null)
+    store.set(anonymousNoticeAtom, null)
+    return anonymousRequest(language, gate)
+  }
 
   const signedInClick = async () => {
     const popoverGate = fresh.gated(initialGate)
@@ -337,6 +365,7 @@ export function createWordPopoverCallbacks(
     store.set(signedOutAtom, false)
     store.set(sessionUnverifiedAtom, null)
     store.set(anonymousNoticeAtom, null)
+    store.set(anonymousMissLanguageAtom, null)
     store.set(sentencePanelHintAtom, null)
     resetAiLookup(store)
   }
@@ -349,7 +378,8 @@ export function createWordPopoverCallbacks(
     aiLookup,
     retryUnverified,
     explanationLanguageChanged,
-    // The 中 / EN switch is for signed-in users only.
-    offersLanguageSwitch: fx.access() !== 'anonymous',
+    // "Always explain in …" saves to the account: signed-in users only. The
+    // 中 / EN switch itself is offered to everyone.
+    offersSaveControl: fx.access() !== 'anonymous',
   }
 }
