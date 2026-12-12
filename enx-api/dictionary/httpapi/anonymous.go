@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"enx-api/dictionary"
 	"enx-api/middleware"
 	"enx-api/platform/httpjson"
+	"enx-api/preferences"
 
 	"github.com/gin-gonic/gin"
 )
@@ -30,6 +32,23 @@ func NewAnonymousHandler(lookups *dictionary.AnonymousLookups, clientIPHeader st
 
 type anonymousRequest struct {
 	Word string `json:"word"`
+	// Raw, as in entriesRequest: an optional override of the inferred language.
+	ExplanationLanguage json.RawMessage `json:"explanationLanguage"`
+}
+
+// language is the explanation language of this request: the body's override,
+// else the one this request's own Accept-Language infers, else English, the
+// preference default. Nothing is stored (ADR-129 Decision 4). ok is false for
+// an unsupported override.
+func (r anonymousRequest) language(acceptLanguage string) (dictionary.Language, bool) {
+	override, ok := ParseExplanationLanguageOverride(r.ExplanationLanguage)
+	if !ok || override != "" {
+		return override, ok
+	}
+	if inferred, ok := preferences.ExplanationLanguageFromAcceptLanguage(acceptLanguage); ok {
+		return dictionary.Language(inferred), true
+	}
+	return dictionary.LanguageEnglish, true
 }
 
 // Entry handles POST /api/anonymous/dictionary/entry: one word's dictionary
@@ -50,10 +69,17 @@ func (h *AnonymousHandler) Entry(c *gin.Context) {
 		return
 	}
 
+	language, ok := req.language(c.GetHeader("Accept-Language"))
+	if !ok {
+		RespondInvalidExplanationLanguage(c)
+		return
+	}
+
 	result, err := h.lookups.Lookup(c.Request.Context(), dictionary.AnonymousRequest{
 		DeviceID: c.GetHeader(DeviceIDHeader),
 		ClientIP: h.clientIP(c),
 		Word:     req.Word,
+		Language: language,
 	})
 	var refusal *dictionary.AnonymousRefusal
 	switch {

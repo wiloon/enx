@@ -95,11 +95,13 @@ type AnonymousObserver interface {
 }
 
 // AnonymousRequest is one anonymous lookup as received: the raw device id,
-// the client IP ("" when unknown) and the word as sent.
+// the client IP ("" when unknown), the word as sent and the explanation
+// language this request chose (ADR-129; nothing is stored for it).
 type AnonymousRequest struct {
 	DeviceID string
 	ClientIP string
 	Word     string
+	Language Language
 }
 
 // AnonymousLookups serves anonymous lookups through the one lookup seam
@@ -170,8 +172,7 @@ func (a *AnonymousLookups) Lookup(ctx context.Context, req AnonymousRequest) (En
 	if a.obs != nil {
 		a.obs.ObserveAnonymousLookupAllowed()
 	}
-	// An anonymous lookup has no preference to read (ADR-129).
-	return resolveEntry(ctx, a.resolver.Resolve, word, NoUser, LanguageZhHans), nil
+	return resolveEntry(ctx, a.resolver.Resolve, word, NoUser, req.Language), nil
 }
 
 func (a *AnonymousLookups) refuse(layer AnonymousLayer, retryAfter time.Duration) error {

@@ -144,7 +144,7 @@ func limits(device, ip int64) AnonymousLimits {
 }
 
 func (f *anonFixture) lookup(device, ip, word string) (EntryResult, error) {
-	return f.svc.Lookup(context.Background(), AnonymousRequest{DeviceID: device, ClientIP: ip, Word: word})
+	return f.svc.Lookup(context.Background(), AnonymousRequest{DeviceID: device, ClientIP: ip, Word: word, Language: LanguageZhHans})
 }
 
 func refusalOf(t *testing.T, err error) *AnonymousRefusal {
@@ -169,7 +169,7 @@ func TestAnonymousLookupResolvesForNoUser(t *testing.T) {
 	if len(f.resolver.users) != 1 || f.resolver.users[0] != NoUser {
 		t.Fatalf("resolved for %q, want once for NoUser", f.resolver.users)
 	}
-	// With no preference to read, an anonymous lookup is zh-Hans (ADR-129).
+	// The language the request carries is the one resolved and answered (ADR-129).
 	if got.Language != LanguageZhHans || f.resolver.langs[0] != LanguageZhHans {
 		t.Fatalf("answered in %q, resolved in %q; want zh-Hans", got.Language, f.resolver.langs)
 	}
