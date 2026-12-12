@@ -48,14 +48,57 @@ export function isFeedbackBlank(text: string): boolean {
   return /^\p{White_Space}*$/u.test(text)
 }
 
+// The copy of the feedback flow on a localised page (ADR-096): plain strings
+// the server-side footer resolves from the message files. `charactersLeft`
+// is raw, with a `{count}` placeholder the client fills in.
+export interface FeedbackCopy {
+  title: string
+  intro: string
+  close: string
+  label: string
+  placeholder: string
+  charactersLeft: string
+  send: string
+  sending: string
+  pageUrlLabel: string
+  noPage: string
+  urlHelp: string
+  sent: string
+  signIn: string
+  emailUs: string
+  dailyLimit: string
+  rateLimited: string
+  invalidUrl: string
+  failed: string
+}
+
+export function feedbackCharactersLeft(
+  template: string,
+  remaining: number
+): string {
+  return template.replace('{count}', remaining.toLocaleString('en-US'))
+}
+
 /**
  * The message for a failed send: the API's own for a refusal (400, 429),
- * the fallback for a server or network failure.
+ * the fallback for a server or network failure. With the footer's copy, the
+ * refusals it has words for are told in the page's language and a server or
+ * network failure uses its failed message; any other answer keeps the API
+ * service's English message (ADR-096 Decision 9).
  */
 export function feedbackFailureMessage(
   status: number | undefined,
-  error: string | undefined
+  error: string | undefined,
+  code?: string,
+  copy?: FeedbackCopy
 ): string {
+  if (copy) {
+    if (status === 429 && code === 'feedback_limit_exceeded')
+      return copy.dailyLimit
+    if (status === 429 && code === 'too_many_requests') return copy.rateLimited
+    if (status === 400 && code === 'invalid_page_url') return copy.invalidUrl
+    if (!status || status >= 500) return copy.failed
+  }
   if (status && status >= 400 && status < 500 && error) return error
   return FEEDBACK_FAILED_MESSAGE
 }

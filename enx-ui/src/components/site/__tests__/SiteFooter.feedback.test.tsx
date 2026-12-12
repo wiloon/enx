@@ -3,6 +3,7 @@ import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
 import { LEGAL } from '@/lib/legal'
 import { renderWithIntl } from '@/test-utils/intl'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
+import FeedbackEntry from '../FeedbackEntry'
 import SiteFooter from '../SiteFooter'
 
 let mockPathname = '/zh/privacy'
@@ -23,6 +24,8 @@ jest.mock('@/auth/context', () => ({
 const fetchMock = jest.fn()
 
 beforeEach(() => {
+  // A refused send is logged by the API service.
+  jest.spyOn(console, 'error').mockImplementation(() => {})
   mockPathname = '/zh/privacy'
   mockAuth = { isLoaded: true, isSignedIn: false }
   fetchMock.mockReset().mockResolvedValue({
@@ -69,6 +72,194 @@ describe('signed in', () => {
     expect(JSON.parse(init.body).url).toBe('http://localhost/zh/privacy')
     expect(await screen.findByRole('status')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+const URL_MESSAGE =
+  'invalid feedback: the page URL must be a web address starting with http:// or https://'
+
+const COPY = {
+  en: {
+    title: 'Send feedback',
+    intro: 'Tell us what went wrong or what could be better.',
+    close: 'Close',
+    label: 'Your feedback',
+    counter: '1,990 characters left',
+    send: 'Send',
+    sending: 'Sending…',
+    pageUrl: 'Page URL',
+    noPage: 'No page',
+    urlHelp:
+      'Only the site and path are sent. Clear it to send without a page.',
+    sent: 'Thanks — feedback sent',
+    signIn: 'Sign in to send feedback',
+    emailUs: 'Email us',
+    invalidUrl:
+      'The page URL must start with http:// or https://. Or clear the field to send without a page.',
+  },
+  zh: {
+    title: '发送反馈',
+    intro: '告诉我们哪里出了问题，或哪里可以做得更好。',
+    close: '关闭',
+    label: '你的反馈',
+    counter: '还可输入 1,990 个字符',
+    send: '发送',
+    sending: '发送中…',
+    pageUrl: '页面网址',
+    noPage: '不附页面',
+    urlHelp: '只会发送网站和路径。清空后将不附页面发送。',
+    sent: '谢谢——反馈已发送',
+    signIn: '登录后发送反馈',
+    emailUs: '给我们发邮件',
+    invalidUrl:
+      '页面网址必须以 http:// 或 https:// 开头；也可以清空该栏，不附页面发送。',
+  },
+} as const
+
+describe.each(['en', 'zh'] as const)(
+  'the feedback flow on a %s page',
+  (language) => {
+    const c = COPY[language]
+
+    it('shows the signed-out dialog in the page language', () => {
+      renderWithIntl(<SiteFooter />, language)
+      fireEvent.click(trigger(c.title))
+      const dialog = screen.getByRole('dialog', { name: c.title })
+      expect(within(dialog).getByRole('heading')).toHaveTextContent(c.title)
+      const close = within(dialog).getByRole('button', { name: c.close })
+      expect(close).toHaveAttribute('title', c.close)
+      expect(
+        within(dialog).getByRole('link', { name: c.signIn })
+      ).toBeInTheDocument()
+      expect(
+        within(dialog).getByRole('link', { name: c.emailUs })
+      ).toBeInTheDocument()
+    })
+
+    it('shows the feedback dialog and the toast in the page language', async () => {
+      mockAuth = { isLoaded: true, isSignedIn: true }
+      renderWithIntl(<SiteFooter />, language)
+      fireEvent.click(trigger(c.title))
+      const dialog = screen.getByRole('dialog', { name: c.title })
+      expect(within(dialog).getByText(c.intro)).toBeInTheDocument()
+      const close = within(dialog).getByRole('button', { name: c.close })
+      expect(close).toHaveAttribute('title', c.close)
+      const box = within(dialog).getByRole('textbox', { name: c.label })
+      expect(box).toHaveAttribute('placeholder', c.label)
+      expect(within(dialog).getByLabelText(c.pageUrl)).toHaveAttribute(
+        'placeholder',
+        c.noPage
+      )
+      expect(within(dialog).getByText(c.urlHelp)).toBeInTheDocument()
+      fireEvent.change(box, { target: { value: 'x'.repeat(10) } })
+      expect(within(dialog).getByText(c.counter)).toBeInTheDocument()
+      fireEvent.click(within(dialog).getByRole('button', { name: c.send }))
+      expect(
+        await within(dialog).findByRole('button', { name: c.sending })
+      ).toBeDisabled()
+      expect(await screen.findByRole('status')).toHaveTextContent(c.sent)
+    })
+
+    it('tells the footer URL guidance for an invalid_page_url answer', async () => {
+      await refuse(language, 400, {
+        code: 'invalid_page_url',
+        message: URL_MESSAGE,
+      })
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        new RegExp(`^${c.invalidUrl}$`)
+      )
+    })
+  }
+)
+
+async function refuse(
+  language: 'en' | 'zh',
+  status: number | null,
+  body: Record<string, string> = {}
+) {
+  mockAuth = { isLoaded: true, isSignedIn: true }
+  if (status === null) fetchMock.mockRejectedValue(new TypeError('offline'))
+  else
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status,
+      statusText: '',
+      json: async () => ({ success: false, ...body }),
+    })
+  renderWithIntl(<SiteFooter />, language)
+  fireEvent.click(trigger(COPY[language].title))
+  const dialog = screen.getByRole('dialog')
+  fireEvent.change(within(dialog).getAllByRole('textbox')[0], {
+    target: { value: 'hi' },
+  })
+  fireEvent.click(
+    within(dialog).getByRole('button', { name: /^(send|发送)$/i })
+  )
+  await screen.findByRole('alert')
+}
+
+describe('refusals in the Chinese footer dialog', () => {
+  it.each([
+    [
+      'the daily limit',
+      429,
+      {
+        code: 'feedback_limit_exceeded',
+        message: 'Daily feedback limit reached. Please try again tomorrow.',
+      },
+      '今天的反馈次数已用完，请明天再试。',
+    ],
+    [
+      'the shared rate limiter',
+      429,
+      { code: 'too_many_requests', message: 'Too many requests' },
+      '操作太频繁，请稍后再试。',
+    ],
+    [
+      'a server error',
+      500,
+      { message: 'database is locked' },
+      '反馈未能发送，请重试。',
+    ],
+    ['a network failure', null, {}, '反馈未能发送，请重试。'],
+  ])('shows the Chinese message for %s', async (_name, status, body, text) => {
+    await refuse('zh', status, body)
+    expect(screen.getByRole('alert')).toHaveTextContent(new RegExp(`^${text}$`))
+  })
+
+  it('keeps the API message for an uncoded 400', async () => {
+    await refuse('zh', 400, { message: 'invalid feedback: malformed context' })
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /^invalid feedback: malformed context$/
+    )
+  })
+
+  it('keeps the English sign-in guidance for a 401', async () => {
+    await refuse('zh', 401, { error: 'unauthorized' })
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /^We couldn't verify your sign-in/
+    )
+  })
+})
+
+describe('FeedbackEntry without copy (the help layout)', () => {
+  it('keeps the English dialogs', () => {
+    renderWithIntl(
+      <FeedbackEntry
+        label="Send feedback"
+        signInOffered
+        contactEmail="a@b.c"
+      />,
+      'zh'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }))
+    const dialog = screen.getByRole('dialog', { name: 'Send feedback' })
+    expect(
+      within(dialog).getByRole('link', { name: 'Sign in to send feedback' })
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByRole('link', { name: 'Email us' })
+    ).toBeInTheDocument()
   })
 })
 
