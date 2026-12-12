@@ -32,6 +32,13 @@ type anonReply struct {
 // device sends no X-Enx-Device-Id; headers are added as given.
 func sendAnon(t *testing.T, base, contentType, device, body string, headers ...string) anonReply {
 	t.Helper()
+	return sendAnonWith(t, http.DefaultClient, base, contentType, device, body, headers...)
+}
+
+// sendAnonWith is sendAnon through client: a test of a missing Accept-Language
+// passes a client whose transport adds nothing.
+func sendAnonWith(t *testing.T, client *http.Client, base, contentType, device, body string, headers ...string) anonReply {
+	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, base+anonPath, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +52,7 @@ func sendAnon(t *testing.T, base, contentType, device, body string, headers ...s
 	for i := 0; i+1 < len(headers); i += 2 {
 		req.Header.Set(headers[i], headers[i+1])
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

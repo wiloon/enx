@@ -29,7 +29,7 @@ Who may use AI, and what AI calls cost, is not here: see [credits-and-ai-access.
 
 **Request rate limit.** `middleware.RateLimit` sits on the `/api` group right after the sign-in check. It takes one token from the caller's own bucket (keyed on the local user id): the bucket holds `burst` tokens and refills `requests-per-second` a second. A refused request takes no token, never reaches the handler (so no quota, no count, no event), is counted per route template in metrics, is marked `rate_limited=true` on its request-log line, and gets `Retry-After` in whole seconds, at least 1. A request with no user id passes. A rate of 0 switches the limit off.
 
-**Anonymous lookup.** `POST /api/anonymous/dictionary/entry` sits outside the `/api` group. `AnonymousLookups.Lookup` checks in order: the on/off switch, the device id (a plain UUID in `X-Enx-Device-Id`), the word (at most 64 characters, one word), the IP request rate, the IP's daily count, then the device's daily count. Only a lookup that passes every check adds to the daily counts, so a device past its limit cannot use up a shared IP's allowance. It then resolves the word as no user in `zh-Hans`, and never offers AI. A failed device store is logged and the lookup is served; the IP layers are the defence. The client IP comes from the header named in `anonymous-lookup.client-ip-header`, or the connection's address when that is empty; a missing or non-IP value falls into one shared bucket whose limits still apply. An IPv4 address is its own key and an IPv6 address is keyed by its /64 prefix.
+**Anonymous lookup.** `POST /api/anonymous/dictionary/entry` sits outside the `/api` group. `AnonymousLookups.Lookup` checks in order: the on/off switch, the device id (a plain UUID in `X-Enx-Device-Id`), the word (at most 64 characters, one word), the IP request rate, the IP's daily count, then the device's daily count. Only a lookup that passes every check adds to the daily counts, so a device past its limit cannot use up a shared IP's allowance. It then resolves the word as no user in the request's explanation language (see [explanation-language.md](explanation-language.md); a request counts once whatever its language), and never offers AI. A failed device store is logged and the lookup is served; the IP layers are the defence. The client IP comes from the header named in `anonymous-lookup.client-ip-header`, or the connection's address when that is empty; a missing or non-IP value falls into one shared bucket whose limits still apply. An IPv4 address is its own key and an IPv6 address is keyed by its /64 prefix.
 
 **What each client shows.** Clients tell the 429s apart by `code`, not by status.
 
@@ -66,6 +66,7 @@ Error responses:
 | Anonymous daily limit (IP or device) | 429 | `anonymous_lookup_limit_exceeded` | `Retry-After` is the seconds to the next UTC midnight. |
 | Anonymous lookup switched off | 403 | `anonymous_lookup_disabled` | |
 | Bad device id or word (anonymous) | 400 | none | |
+| Unsupported `explanationLanguage` (anonymous) | 400 | `invalid_value` | Answered before any count is taken. |
 
 ## 4. Rules
 
