@@ -60,6 +60,7 @@ import {
   type LearningModeStatus,
 } from '@/lib/learningModeStatus'
 import { autoEnableOnSignInReturn, maybeAutoEnable } from './autoEnable'
+import { createVisitLanguage } from '@/lib/explanationLanguage'
 import { createWordPopoverCallbacks } from '@/lib/wordPopoverCallbacks'
 import { type RecordLookup } from '@/lib/queryCount'
 import { nearestElement, referenceLineHeight } from '@/lib/rangeUtils'
@@ -192,6 +193,10 @@ let session: LearningModeSession | null = null
 const overlayController = createOverlayController<HTMLElement>()
 // Word states keyed by wordKey: the review list plus every lookup since.
 const wordCache: Record<string, WordData> = {}
+// The language a 中 / EN switch chose for this page visit (ADR-129). Memory
+// only, so it outlives runLearningMode's re-arm like wordCache and is gone
+// with the document.
+const visitLanguage = createVisitLanguage()
 // ADR-095: set by each run from the worker's answer; 'anonymous' only while
 // the browser has never signed in.
 let runAccess: LearningAccess = 'signed-in'
@@ -548,6 +553,7 @@ const showWordPopover = async (word: string, reference: Range) => {
     wordCache,
     wordChanged,
     recordLookup,
+    visitLanguage,
     access: () => runAccess,
     hidePopover: () => overlay.hidePopover(),
     closeOverlay: hideCurrentOverlay,
@@ -569,7 +575,11 @@ const showWordPopover = async (word: string, reference: Range) => {
         onAiLookup={callbacks.aiLookup}
         onSignIn={() => void sendRuntimeMessage({ action: 'openWebSignIn' })}
         onRetryUnverified={callbacks.retryUnverified}
-        onExplanationLanguageChanged={callbacks.explanationLanguageChanged}
+        onExplanationLanguageChanged={
+          callbacks.offersLanguageSwitch
+            ? callbacks.explanationLanguageChanged
+            : undefined
+        }
       />
     </Provider>
   )

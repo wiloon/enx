@@ -3,6 +3,7 @@
 // what each outcome does to that store, so it can be tested without a DOM.
 
 import type { createStore } from 'jotai'
+import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import { aiLookupAtom, aiNoticeAtom, currentWordAtom } from '@/store/atoms'
 import {
   acknowledgeAiNotice,
@@ -26,6 +27,8 @@ export type AiLookupDeps = {
   onDefined: (word: WordData) => void
   // Sends the one POST that counts this click-to-lookup (ADR-059).
   recordLookup: RecordLookup
+  // The page's visit language, if any, asked for on the AI word request.
+  visitLanguage?: () => ExplanationLanguage | undefined
 }
 
 // Called with the response to a lookup. A miss that carries AIFallback either
@@ -54,7 +57,7 @@ export const runAiLookup = async (
   const { store } = deps
   store.set(aiLookupAtom, { status: 'loading' })
 
-  const outcome = await lookupWithAi(english)
+  const outcome = await lookupWithAi(english, deps.visitLanguage?.())
   if (!deps.isCurrent()) return
 
   switch (outcome.kind) {

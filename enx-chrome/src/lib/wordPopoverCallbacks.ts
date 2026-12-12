@@ -15,7 +15,9 @@ import {
   runAnonymousClick,
   showAnonymousSentencePrompt,
 } from '@/lib/anonymousLookup'
+import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import { runDictionaryLookup } from '@/lib/dictionaryLookup'
+import type { VisitLanguage } from '@/lib/explanationLanguage'
 import {
   createPopoverLookupGate,
   rereadForExplanationLanguage,
@@ -72,6 +74,9 @@ export type WordPopoverEffects = {
   highlightSentence: (range: Range) => void
   // The welcome page reads this on enx-ui only.
   stampLookedUp: () => void
+  // The page's visit language (ADR-129), shared by every popover of this
+  // content script.
+  visitLanguage: VisitLanguage
 }
 
 // The freshness checks of one popover, built once from the controller's
@@ -103,10 +108,19 @@ export function createWordPopoverCallbacks(
   let activeGate = lookupGate.beginInitial()
   const initialGate = activeGate
   // The language of a re-read that ended unverified, for Retry.
-  let unverifiedReread: string | null = null
+  let unverifiedReread: ExplanationLanguage | null = null
 
-  const getWord = (w: string, refresh?: boolean) =>
-    fx.send({ type: 'getOneWord', word: w, ...(refresh ? { refresh } : {}) })
+  const getWord = (
+    w: string,
+    refresh?: boolean,
+    explanationLanguage?: ExplanationLanguage
+  ) =>
+    fx.send({
+      type: 'getOneWord',
+      word: w,
+      ...(refresh ? { refresh } : {}),
+      ...(explanationLanguage ? { explanationLanguage } : {}),
+    })
   const mirror = (data: WordData, reread = false) =>
     fx.send({
       type: 'recordPageWordLookup',
@@ -126,6 +140,7 @@ export function createWordPopoverCallbacks(
       void mirror(defined)
     },
     recordLookup: fx.recordLookup,
+    visitLanguage: fx.visitLanguage.get,
   }
   const aiDepsFor = (gate: { isCurrent: () => boolean }) =>
     bindPopoverAiLookupGate(baseAiDeps, gate)
@@ -214,8 +229,10 @@ export function createWordPopoverCallbacks(
     )
   }
 
-  // ADR-138: after 中 / EN is saved, re-read this word with no count.
-  const explanationLanguageChanged = (language: string) => {
+  // ADR-129 / ADR-138: 中 / EN re-reads this word in the chosen language with
+  // no count and saves nothing; the choice is the page's visit language.
+  const explanationLanguageChanged = (language: ExplanationLanguage) => {
+    fx.visitLanguage.set(language)
     activeGate = lookupGate.beginSwitch(language)
     const switchGate = activeGate
     unverifiedReread = null
@@ -249,7 +266,7 @@ export function createWordPopoverCallbacks(
     const popoverGate = fresh.gated(initialGate)
     const wordData = await runDictionaryLookup(
       word.trim(),
-      { counts: true },
+      { counts: true, visitLanguage: fx.visitLanguage.get() },
       {
         get: getWord,
         // Recording needs only the account: a request not yet sent is
@@ -332,5 +349,7 @@ export function createWordPopoverCallbacks(
     aiLookup,
     retryUnverified,
     explanationLanguageChanged,
+    // The 中 / EN switch is for signed-in users only.
+    offersLanguageSwitch: fx.access() !== 'anonymous',
   }
 }

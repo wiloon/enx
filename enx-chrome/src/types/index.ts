@@ -104,6 +104,10 @@ export interface ContentMessage {
   wordId?: string
   // A stale cached id was refused: invalidate it and fetch again.
   refresh?: boolean
+  // Set on 'getOneWord' and 'defineWordWithAI' while the page has a visit
+  // language (ADR-129): the request-level explanationLanguage, which never
+  // becomes the worker's assumed language.
+  explanationLanguage?: 'zh-Hans' | 'en'
   // Set on 'prefetchDefinitions': the page's highlighted words, by wordKey.
   words?: string[]
   userId?: number

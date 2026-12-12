@@ -17,6 +17,7 @@ import { AiDefinition, AiMissPanel, AiNotice } from '@/components/AiLookup'
 import ExplanationLanguageSwitch from '@/components/ExplanationLanguageSwitch'
 import LoadingSkeleton from '@/components/LoadingSkeleton'
 import { billingUrl } from '@/lib/aiLookup'
+import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import { splitDefinition } from '@/lib/definitionParts'
 import { externalDictionaryUrl } from '@/lib/externalDictionary'
 import { offersUpgrade } from '@/lib/rateLimit'
@@ -104,9 +105,12 @@ interface WordPopoverProps {
   // The "Retry" button of the unverified state (#686): re-sends the lookup
   // or AI lookup that came back unverified.
   onRetryUnverified?: () => void
-  // After 中 / EN is saved: re-read the open word in the new language with
-  // no recordWordLookup (ADR-138).
-  onExplanationLanguageChanged?: (language: string) => void
+  // 中 / EN: re-read the open word in the chosen language with no
+  // recordWordLookup, saving nothing (ADR-129, ADR-138). Absent: no switch
+  // (anonymous mode). The promise settles when the re-read ends.
+  onExplanationLanguageChanged?: (
+    language: ExplanationLanguage
+  ) => Promise<void> | void
   // 'hint': renders only the sentencePanelHint text, no dictionary UI.
   // Used by the drag-select translation flow (ADR-007 Decision §4) when
   // there's nothing to define -- either the selection was rejected for
@@ -281,8 +285,13 @@ export default function WordPopover({
             </span>
           )}
         </div>
-        {showLanguageSwitch && (
-          <ExplanationLanguageSwitch onSaved={onExplanationLanguageChanged} />
+        {showLanguageSwitch && onExplanationLanguageChanged && (
+          <ExplanationLanguageSwitch
+            shown={
+              currentWord ? (currentWord.ExplanationLanguage ?? 'zh-Hans') : null
+            }
+            onChoose={onExplanationLanguageChanged}
+          />
         )}
         <button
           data-testid="word-popover-close"

@@ -1,10 +1,17 @@
-import { asExplanationLanguage } from '@/lib/assumedExplanationLanguage'
+import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
+import { countedAnswerNeedsReread } from '@/lib/explanationLanguage'
 import type { BackgroundResponse, WordData } from '@/types'
 
 export interface DictionaryLookupDeps {
   // The definition, from the local cache or a QUERY; `refresh` drops the
   // cached entry first.
-  get: (word: string, refresh?: boolean) => Promise<BackgroundResponse>
+  // `language` is the page's visit language (ADR-129), asked for as the
+  // request-level explanationLanguage.
+  get: (
+    word: string,
+    refresh?: boolean,
+    language?: ExplanationLanguage
+  ) => Promise<BackgroundResponse>
   // POST /api/me/word-lookups: the one request that counts a lookup.
   record: (wordId: string) => Promise<BackgroundResponse>
   isActive: () => boolean
@@ -24,10 +31,16 @@ export interface DictionaryLookupDeps {
 // effects; a replaced popover only discards rendering.
 export async function runDictionaryLookup(
   word: string,
-  options: { counts: boolean; state?: WordData },
+  options: {
+    counts: boolean
+    state?: WordData
+    // Set while the page has a visit language: every read asks for it.
+    visitLanguage?: ExplanationLanguage
+  },
   deps: DictionaryLookupDeps
 ): Promise<WordData | undefined> {
-  const response = await deps.get(word)
+  const { visitLanguage } = options
+  const response = await deps.get(word, undefined, visitLanguage)
   if (!response.success || !response.ecp) {
     if (deps.isCurrent()) deps.onFailure(response)
     return
@@ -56,7 +69,7 @@ export async function runDictionaryLookup(
     return data
   }
   if (deps.isActive() && counted.status === 404) {
-    const fresh = await deps.get(word, true)
+    const fresh = await deps.get(word, true, visitLanguage)
     if (!deps.isActive()) return data
     if (!fresh.success || !fresh.ecp) {
       if (deps.isCurrent()) deps.onRecordFailure(fresh)
@@ -79,12 +92,16 @@ export async function runDictionaryLookup(
     data = { ...data, LoadCount: counted.queryCount, Known: counted.known }
     // A cache hit sends no entries request, so the count answer may be the
     // first to say the preference moved; re-read under the new language
-    // without a second count (ADR-140).
-    const countedLanguage = asExplanationLanguage(counted.explanationLanguage)
-    const shownLanguage =
-      asExplanationLanguage(data.ExplanationLanguage) ?? 'zh-Hans'
-    if (countedLanguage && countedLanguage !== shownLanguage) {
-      const fresh = await deps.get(word)
+    // without a second count (ADR-140). Not under a visit language: the
+    // preference differing from it is expected (ADR-129).
+    if (
+      countedAnswerNeedsReread(
+        counted.explanationLanguage,
+        data.ExplanationLanguage,
+        visitLanguage
+      )
+    ) {
+      const fresh = await deps.get(word, undefined, visitLanguage)
       if (deps.isActive() && fresh.success && fresh.ecp) {
         data = {
           ...fresh.ecp,

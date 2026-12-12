@@ -4,6 +4,7 @@
 // the QUERY. The transport carries its own retry policy and token refresh;
 // this decides only whether to fall back and what an answer means.
 
+import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import { wordKey } from '@/lib/wordHighlight'
 import type { WordData } from '@/types'
 
@@ -36,8 +37,17 @@ const shouldFallBack = (result: EntriesTransportResult): boolean =>
 
 export async function requestDictionaryEntries<
   R extends EntriesTransportResult,
->(words: string[], send: EntriesTransport<R>): Promise<R> {
-  const body = JSON.stringify({ words })
+>(
+  words: string[],
+  send: EntriesTransport<R>,
+  // The request-level language (ADR-103 Decision 1); omitted, the server
+  // answers in the saved preference.
+  explanationLanguage?: ExplanationLanguage
+): Promise<R> {
+  const body = JSON.stringify({
+    words,
+    ...(explanationLanguage ? { explanationLanguage } : {}),
+  })
   const first = await send('QUERY', ENTRIES_PATH, body)
   if (!shouldFallBack(first)) return first
   return send('POST', ENTRIES_FALLBACK_PATH, body)

@@ -4,6 +4,7 @@
 // that the word is sent to an AI provider.
 
 import { config } from '@/config/env'
+import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import { fetchPreferences, updatePreferences } from '@/lib/serverPreferences'
 import { sendMessageToBackground } from '@/services/api'
 import type { BackgroundResponse, WordData } from '@/types'
@@ -27,12 +28,18 @@ export type AiLookupOutcome =
 // Defines `word` with AI. Only the word is sent -- never the sentence or the
 // page (the server accepts nothing else). The request cannot be cancelled: once
 // sent it is billed and cached however the popover is used afterwards.
-export const lookupWithAi = async (word: string): Promise<AiLookupOutcome> => {
+// `explanationLanguage` is the page's visit language (ADR-129), sent as the
+// request-level language; without it the server uses the saved preference.
+export const lookupWithAi = async (
+  word: string,
+  explanationLanguage?: ExplanationLanguage
+): Promise<AiLookupOutcome> => {
   let response: BackgroundResponse | undefined
   try {
     response = await sendMessageToBackground({
       type: 'defineWordWithAI',
       word,
+      ...(explanationLanguage ? { explanationLanguage } : {}),
     })
   } catch {
     return { kind: 'error', reason: 'unavailable' }

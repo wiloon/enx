@@ -78,7 +78,7 @@ describe('handleLookupMiss', () => {
     expect(store.get(aiLookupAtom)).toEqual({ status: 'loading' })
     await settle()
 
-    expect(lookup).toHaveBeenCalledWith('rizzler')
+    expect(lookup).toHaveBeenCalledWith('rizzler', undefined)
     expect(store.get(aiLookupAtom)).toEqual({ status: 'found' })
   })
 
@@ -132,7 +132,7 @@ describe('handleLookupMiss', () => {
     )
     await settle()
 
-    expect(lookup).toHaveBeenCalledWith('rizzler')
+    expect(lookup).toHaveBeenCalledWith('rizzler', undefined)
     expect(store.get(aiLookupAtom)).toEqual({ status: 'found' })
   })
 

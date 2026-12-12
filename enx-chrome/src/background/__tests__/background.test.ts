@@ -1686,6 +1686,21 @@ describe('background onMessage / defineWordWithAI (ADR-045)', () => {
     expect(init.headers.Authorization).toBe('Bearer clerk-session-jwt')
   })
 
+  it('forwards a request explanationLanguage and ignores an unknown one (#1753)', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue(
+      jsonResponse(200, { found: false })
+    )
+    await call({ type: 'defineWordWithAI', word: 'rizzler', explanationLanguage: 'en' })
+    await call({ type: 'defineWordWithAI', word: 'rizzler', explanationLanguage: 'fr' })
+    const bodies = (global.fetch as jest.Mock).mock.calls.map(([, init]) =>
+      JSON.parse(init.body)
+    )
+    expect(bodies).toEqual([
+      { word: 'rizzler', explanationLanguage: 'en' },
+      { word: 'rizzler' },
+    ])
+  })
+
   it.each([
     ['missing', undefined],
     ['empty', ''],
