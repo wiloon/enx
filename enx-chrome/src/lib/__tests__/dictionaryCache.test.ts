@@ -13,6 +13,7 @@ const definition: WordData = {
   Pronunciation: 'rʌn',
   Chinese: '跑',
   WordType: 0,
+  Origin: 'ecdict',
   LoadCount: 7,
   Known: true,
   AIFallback: { CanUse: true, Auto: true },
@@ -77,6 +78,7 @@ it('reuses a clicked inflection across cache instances without persisting user s
     Pronunciation: 'rʌn',
     Chinese: '跑',
     WordType: 0,
+    Origin: 'ecdict',
   })
   expect(await cache().get('run', 'zh-Hans')).toBeUndefined()
 })
@@ -218,4 +220,18 @@ it('clears all definitions on explicit sign-out', async () => {
   await store.clear()
   expect(await store.get('ran')).toBeUndefined()
   expect(await store.get('run')).toBeUndefined()
+})
+
+it('keeps the origin a definition report needs', async () => {
+  const store = cache()
+  await store.put('run', englishDefinition, 'en')
+  expect(await store.get('run', 'en')).toMatchObject({ Origin: 'wiktionary' })
+})
+
+it('treats a row cached before origins were kept as a miss, so it is fetched again', async () => {
+  const { Origin: _origin, ...legacy } = definition
+  const store = cache()
+  await store.put('ran', legacy)
+  expect(await store.get('ran')).toBeUndefined()
+  expect(await store.peek('ran')).toBeUndefined()
 })

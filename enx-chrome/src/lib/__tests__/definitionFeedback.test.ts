@@ -84,8 +84,6 @@ describe('buildDefinitionSubmission', () => {
     senses: [],
     text: '  hello  ',
     url: 'https://example.com/a',
-    appVersion: '1.2.3',
-    browser: 'Chrome',
   }
 
   it.each([
@@ -103,12 +101,7 @@ describe('buildDefinitionSubmission', () => {
       category: 'wrong_language',
       page,
     })
-    expect(submission.context).toEqual({
-      appVersion: '1.2.3',
-      browser: 'Chrome',
-      ...page,
-    })
-    expect(submission.context.browser).toBeTruthy()
+    expect(submission.context).toEqual(page)
   })
 
   it('carries the details, trimmed text and url', () => {
@@ -131,7 +124,7 @@ describe('buildDefinitionSubmission', () => {
         definition: '银行',
         category: 'wrong_meaning',
       },
-      context: { appVersion: '1.2.3', browser: 'Chrome', learningMode: false },
+      context: { learningMode: false },
     })
   })
 

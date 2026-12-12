@@ -533,6 +533,17 @@ const openAnchoredOverlay = (reference: Range) => {
 // against `reference` -- a Range over the clicked word (or the drag-selection).
 // The callback rules live in lib/wordPopoverCallbacks.ts; this creates and
 // mounts the overlay and renders the popover.
+// ADR-076: the page's half of a feedback context (the popup's "Send
+// feedback" asks for it by message; the popover's "Report a problem" calls it).
+const currentPageFeedbackContext = () =>
+  articleChoice.ready.then(() =>
+    pageFeedbackContext({
+      learningMode: session !== null,
+      adapter: pageAdapter().name,
+      choice: articleChoice.current()?.source ?? 'automatic',
+    })
+  )
+
 const showWordPopover = async (word: string, reference: Range) => {
   if (!word || word.trim() === '') return
   recordSentenceOf(reference, word)
@@ -577,6 +588,7 @@ const showWordPopover = async (word: string, reference: Range) => {
         onRetryUnverified={callbacks.retryUnverified}
         onExplanationLanguageChanged={callbacks.explanationLanguageChanged}
         anonymous={!callbacks.offersSaveControl}
+        getPageContext={currentPageFeedbackContext}
       />
     </Provider>
   )
@@ -1752,15 +1764,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
 
     // ADR-076: the page's half of the popup's "Send feedback" context.
     case 'getFeedbackContext':
-      articleChoice.ready.then(() =>
-        sendResponse(
-          pageFeedbackContext({
-            learningMode: session !== null,
-            adapter: pageAdapter().name,
-            choice: articleChoice.current()?.source ?? 'automatic',
-          })
-        )
-      )
+      currentPageFeedbackContext().then(sendResponse)
       return true
 
     case 'getPageInfo':

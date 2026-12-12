@@ -1,0 +1,158 @@
+import { useFeedbackSend } from '@/components/useFeedbackSend'
+import {
+  buildDefinitionSubmission,
+  canSendDefinitionReport,
+  type DefinitionReportCategory,
+} from '@/lib/definitionFeedback'
+import {
+  clampFeedbackText,
+  feedbackRemaining,
+  sendFeedback,
+  type PageFeedbackContext,
+} from '@/lib/feedback'
+import { sendToBackground } from '@/lib/messaging'
+import { sanitizePageUrl } from '@/lib/pageReport'
+import type { Sense, WordData } from '@/types'
+import { ArrowLeftIcon } from '@heroicons/react/24/outline'
+import { useId, useState } from 'react'
+
+const CATEGORIES: { value: DefinitionReportCategory; label: string }[] = [
+  { value: 'wrong_meaning', label: 'The meaning is wrong or missing' },
+  {
+    value: 'wrong_language',
+    label: 'The explanation is in the wrong language',
+  },
+  { value: 'other', label: 'Something else' },
+]
+
+// "Report a problem" in the word popover (ADR-076 Decision 9): replaces the
+// popover's content in place. `word` and `senses` are the snapshot taken when
+// the form opened: the definition that was on screen. Back waits for a send
+// in flight, so the form that sent is the one that reports success.
+export default function DefinitionReportForm({
+  word,
+  senses,
+  getPageContext,
+  onBack,
+  onSent,
+}: {
+  word: WordData
+  senses: Sense[]
+  getPageContext: () => Promise<PageFeedbackContext>
+  onBack: () => void
+  onSent: () => void
+}) {
+  const [category, setCategory] = useState<DefinitionReportCategory>()
+  const [text, setText] = useState('')
+  const [url, setUrl] = useState(() => sanitizePageUrl(location.href) ?? '')
+  const { pending, error, run } = useFeedbackSend()
+  const urlId = useId()
+
+  const canSend = canSendDefinitionReport({ category, text })
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!canSend) return
+    const sent = await run(async () =>
+      sendFeedback(message => sendToBackground(message), {
+        ...buildDefinitionSubmission({
+          word,
+          senses,
+          category,
+          text,
+          url,
+          page: await getPageContext(),
+        }),
+      })
+    )
+    if (sent) onSent()
+  }
+
+  return (
+    <form
+      data-testid="definition-report-form"
+      className="space-y-2"
+      onSubmit={submit}
+    >
+      {/* Send sits in the header so it stays in view when the popover is
+          short of room and the form scrolls. */}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          aria-label="Back"
+          onClick={onBack}
+          disabled={pending}
+          className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <h4 className="flex-1 text-sm font-semibold text-foreground">
+          Report a problem
+        </h4>
+        <button
+          type="submit"
+          disabled={!canSend || pending}
+          className="rounded-lg bg-brand px-3 py-1 text-xs font-medium text-brand-foreground hover:bg-brand/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {pending ? 'Sending…' : 'Send'}
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+      <fieldset disabled={pending} className="space-y-1">
+        <legend className="sr-only">What is wrong</legend>
+        {CATEGORIES.map(({ value, label }) => (
+          <label
+            key={value}
+            className="flex items-center gap-2 text-xs text-foreground"
+          >
+            <input
+              type="radio"
+              className="accent-brand"
+              name="definition-report-category"
+              checked={category === value}
+              onChange={() => setCategory(value)}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      <div className="rounded-lg border border-border bg-card focus-within:ring-2 focus-within:ring-brand">
+        <textarea
+          aria-label="Tell us more (optional)"
+          placeholder="Tell us more (optional)"
+          value={text}
+          onChange={e => setText(clampFeedbackText(e.target.value))}
+          disabled={pending}
+          rows={2}
+          className="block max-h-20 w-full resize-none border-0 bg-transparent px-2 py-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground"
+        />
+        <div className="px-2 pb-1 text-right text-[11px] text-muted-foreground">
+          <span aria-live="polite">
+            {feedbackRemaining(text).toLocaleString('en-US')} characters left
+          </span>
+        </div>
+      </div>
+      <div className="space-y-0.5">
+        <label
+          htmlFor={urlId}
+          className="block text-[11px] font-medium text-foreground"
+        >
+          Page URL
+        </label>
+        <input
+          id={urlId}
+          type="text"
+          value={url}
+          onChange={e => setUrl(e.target.value)}
+          disabled={pending}
+          placeholder="No page"
+          className="block w-full rounded-lg border border-border bg-card px-2 py-1 text-xs text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-brand"
+        />
+      </div>
+    </form>
+  )
+}

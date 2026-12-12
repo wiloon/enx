@@ -13,6 +13,7 @@ export type DictionaryEntry = Pick<
   | 'Pronunciation'
   | 'Chinese'
   | 'WordType'
+  | 'Origin'
   | 'ExplanationLanguage'
   | 'Senses'
   | 'LemmaNote'
@@ -78,6 +79,11 @@ export function createDictionaryCache(
   now: () => number,
   onWriteError: (error: unknown) => void = () => {}
 ) {
+  // A row cached before origins were kept has none, and a definition report
+  // needs one (ADR-076 Decision 9): it counts as a miss, so the lookup
+  // fetches it again and stores the origin. The origin is never guessed.
+  const isUsable = (row: { cachedAt: number; entry: DictionaryEntry }) =>
+    now() - row.cachedAt < MAX_AGE_MS && row.entry.Origin !== undefined
   return {
     async clear(): Promise<void> {
       await (await database).clear('entries')
@@ -94,7 +100,7 @@ export function createDictionaryCache(
     ): Promise<DictionaryEntry | undefined> {
       const tx = (await database).transaction('entries', 'readwrite')
       const row = await tx.store.get(cacheKey(language, word))
-      if (!row || now() - row.cachedAt >= MAX_AGE_MS) {
+      if (!row || !isUsable(row)) {
         await tx.done
         return undefined
       }
@@ -114,7 +120,7 @@ export function createDictionaryCache(
       language: ExplanationLanguage = DEFAULT_EXPLANATION_LANGUAGE
     ): Promise<DictionaryEntry | undefined> {
       const row = await (await database).get('entries', cacheKey(language, word))
-      return row && now() - row.cachedAt < MAX_AGE_MS ? row.entry : undefined
+      return row && isUsable(row) ? row.entry : undefined
     },
     async put(
       word: string,
@@ -127,6 +133,7 @@ export function createDictionaryCache(
         Pronunciation,
         Chinese,
         WordType,
+        Origin,
         ExplanationLanguage,
         Senses,
         LemmaNote,
@@ -140,6 +147,7 @@ export function createDictionaryCache(
         Pronunciation,
         Chinese,
         WordType,
+        ...(Origin ? { Origin } : {}),
         ...(ExplanationLanguage ? { ExplanationLanguage } : {}),
         ...(Senses ? { Senses } : {}),
         ...(LemmaNote ? { LemmaNote } : {}),

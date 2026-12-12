@@ -8,6 +8,9 @@ import type { ArticleChoiceStatus } from '@/lib/articleChoice'
 
 export const FEEDBACK_MAX_LENGTH = 2000
 
+// How long the "feedback sent" toast stays on screen.
+export const FEEDBACK_TOAST_MS = 3_000
+
 export const FEEDBACK_SENT_MESSAGE = 'Thanks — feedback sent'
 
 export const FEEDBACK_FAILED_MESSAGE =
@@ -20,12 +23,18 @@ export interface PageFeedbackContext {
   articleSource?: 'auto' | 'user'
 }
 
-/** What the popup sends; the background worker adds appVersion. */
+/**
+ * What the popup sends; the background worker adds appVersion. A definition
+ * report leaves `browser` out: the worker names it.
+ */
 export interface FeedbackContext extends PageFeedbackContext {
-  browser: string
+  browser?: string
 }
 
 export interface FeedbackSubmission {
+  /** Absent means a text feedback. A definition report may have empty text. */
+  kind?: 'text' | 'definition'
+  details?: Record<string, unknown>
   text: string
   url: string
   context: FeedbackContext
