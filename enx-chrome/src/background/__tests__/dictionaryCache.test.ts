@@ -90,6 +90,7 @@ it('reads a cache miss with one JSON QUERY and serves the next lookup from the c
       Chinese: '猫',
       Pronunciation: 'kæt',
       WordType: 0,
+      Origin: 'ecdict',
       ExplanationLanguage: 'zh-Hans',
     },
   })
