@@ -115,7 +115,6 @@ const paragraph = () =>
 const overlays = () => document.querySelectorAll('#enx-anchored-overlay')
 const inPopover = (testId: string) =>
   overlays()[0]?.shadowRoot?.querySelector(`[data-testid="${testId}"]`) ?? null
-// jscpd:ignore-start (existing page-driving helpers of this file, shifted by the new switch tests)
 const underlined = () =>
   [...CSS.highlights]
     .filter(([name]) => name.startsWith('enx-hl-'))
@@ -123,11 +122,9 @@ const underlined = () =>
       [...(h as unknown as Iterable<Range>)].map(r => r.toString())
     )
 
-const clickFox = () => clickWordInArticle('fox')
-
-const clickWordInArticle = async (word: string) => {
+const clickFox = async () => {
   const text = paragraph().firstChild!
-  const offset = text.textContent!.indexOf(word) + 1
+  const offset = text.textContent!.indexOf('fox') + 1
   ;(
     document as unknown as {
       caretPositionFromPoint: (x: number, y: number) => unknown
@@ -138,7 +135,6 @@ const clickWordInArticle = async (word: string) => {
   )
   await settle()
 }
-// jscpd:ignore-end (end of the shifted page-driving helpers)
 
 const popoverProto = HTMLElement.prototype as HTMLElement & {
   showPopover?: () => void
@@ -389,6 +385,17 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
   })
   const answerByLanguage = (request: AnonymousRequest) =>
     found(request.word, (request.explanationLanguage as 'en') ?? 'en')
+  const clickWordInArticle = async (word: string) => {
+    const caret = {
+      offsetNode: paragraph().firstChild!,
+      offset: ARTICLE_TEXT.indexOf(word) + 1,
+    }
+    Object.assign(document, { caretPositionFromPoint: () => caret })
+    paragraph().dispatchEvent(
+      new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
+    )
+    await settle()
+  }
   const requests = () =>
     anonymousFetches().map(([, init]) => JSON.parse(String(init.body)))
   const switchButton = (name: 'English' | 'Simplified Chinese') =>
