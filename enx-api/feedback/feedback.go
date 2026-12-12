@@ -28,6 +28,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"enx-api/dictionary"
 	"enx-api/utils/logger"
 )
 
@@ -207,17 +208,13 @@ func NewService(store Store, notifier Notifier, dailyLimit int, now func() time.
 
 // Submit validates and stores one record for userID. recorded is false when
 // it repeats a page report or an article choice already stored, which is a
-// normal outcome, not an error; text records are never deduplicated.
+// normal outcome, not an error. Text and definition records are never deduplicated.
 // A repeat is answered before the daily limit is checked, so it never
 // counts against it.
 func (s *Service) Submit(ctx context.Context, userID string, sub Submission) (recorded bool, err error) {
 	if userID == "" {
 		return false, errors.New("feedback: missing user id")
 	}
-	if !sub.Kind.known() {
-		return false, invalid("unknown kind %q", sub.Kind)
-	}
-	// Each kind is accepted once its submitter and validation exist (ADR-076).
 	var rec Record
 	switch sub.Kind {
 	case KindPageReport:
@@ -226,8 +223,10 @@ func (s *Service) Submit(ctx context.Context, userID string, sub Submission) (re
 		rec, err = textRecord(sub)
 	case KindArticleChoice:
 		rec, err = articleChoiceRecord(sub)
+	case KindDefinition:
+		rec, err = definitionRecord(sub)
 	default:
-		return false, invalid("kind %q is not accepted yet", sub.Kind)
+		return false, invalid("unknown kind %q", sub.Kind)
 	}
 	if err != nil {
 		return false, err
@@ -315,6 +314,84 @@ type textContext struct {
 // browserPattern is a browser's name and major version, e.g. "Chrome 142",
 // never a raw user-agent.
 var browserPattern = regexp.MustCompile(`^([A-Za-z]+( [A-Za-z]+)? [0-9]{1,4})?$`)
+
+const (
+	// MaxDefinitionWordLength limits the word shown in the popover, in code points.
+	MaxDefinitionWordLength = 100
+	// MaxDefinitionWordIDLength limits the optional word ID, in code points.
+	MaxDefinitionWordIDLength = 36
+	// MaxDefinitionLength limits the shown definition snapshot, in code points.
+	MaxDefinitionLength = 4000
+)
+
+type definitionDetails struct {
+	Word                string                   `json:"word"`
+	WordID              optionalDefinitionString `json:"wordId,omitempty"`
+	Origin              string                   `json:"origin"`
+	ExplanationLanguage string                   `json:"explanationLanguage"`
+	Definition          string                   `json:"definition"`
+	Category            optionalDefinitionString `json:"category,omitempty"`
+}
+
+// optionalDefinitionString represents an omittable field that must be a
+// string if sent. JSON null is otherwise accepted silently by encoding/json.
+type optionalDefinitionString string
+
+func (s *optionalDefinitionString) UnmarshalJSON(raw []byte) error {
+	var value *string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return err
+	}
+	if value == nil {
+		return errors.New("expected a string")
+	}
+	*s = optionalDefinitionString(strings.TrimSpace(*value))
+	return nil
+}
+
+func definitionRecord(sub Submission) (Record, error) {
+	var details *definitionDetails
+	if err := decodeObject(sub.Details, &details); err != nil || details == nil {
+		return Record{}, invalid("malformed definition details")
+	}
+	details.Word = strings.TrimSpace(details.Word)
+	details.Origin = strings.TrimSpace(details.Origin)
+	details.ExplanationLanguage = strings.TrimSpace(details.ExplanationLanguage)
+	details.Definition = strings.TrimSpace(details.Definition)
+
+	if details.Word == "" || utf8.RuneCountInString(details.Word) > MaxDefinitionWordLength {
+		return Record{}, invalid("the word must be between 1 and %d characters", MaxDefinitionWordLength)
+	}
+	if utf8.RuneCountInString(string(details.WordID)) > MaxDefinitionWordIDLength {
+		return Record{}, invalid("the word ID is limited to %d characters", MaxDefinitionWordIDLength)
+	}
+	switch dictionary.Origin(details.Origin) {
+	case dictionary.OriginECDICT, dictionary.OriginWiktionary, dictionary.OriginAI:
+	default:
+		return Record{}, invalid("invalid definition origin")
+	}
+	if _, ok := dictionary.ParseLanguage(details.ExplanationLanguage); !ok {
+		return Record{}, invalid("invalid explanation language")
+	}
+	if details.Definition == "" || utf8.RuneCountInString(details.Definition) > MaxDefinitionLength {
+		return Record{}, invalid("the definition must be between 1 and %d characters", MaxDefinitionLength)
+	}
+	switch details.Category {
+	case "", "wrong_meaning", "wrong_language", "other":
+	default:
+		return Record{}, invalid("invalid definition feedback category")
+	}
+
+	rec, err := writtenRecord(sub, false)
+	if err != nil {
+		return Record{}, err
+	}
+	if details.Category == "" && rec.Text == "" {
+		return Record{}, invalid("choose a category or write some feedback before sending")
+	}
+	rec.Details, _ = json.Marshal(details)
+	return rec, nil
+}
 
 // textRecord validates written feedback into the fields of its record. The
 // page URL is optional: a user may write from a page that has none.
