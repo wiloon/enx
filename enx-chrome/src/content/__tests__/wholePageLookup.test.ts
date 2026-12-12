@@ -6,6 +6,7 @@
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { IDLE_FLUSH_MS } from '@/content/readingTracker'
+import { installPageStubs, PAGE_BOX } from '@/test/contentPageDriver'
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
 
 jest.mock('@/config/env')
@@ -145,7 +146,7 @@ const underlined = (): string[] => {
 const giveElementsABox = () =>
   jest
     .spyOn(Element.prototype, 'getBoundingClientRect')
-    .mockReturnValue({ ...BOX, top: -500 } as DOMRect)
+    .mockReturnValue({ ...PAGE_BOX.toJSON(), top: -500 } as DOMRect)
 
 const progressReports = () =>
   sent.filter(m => m.type === 'reportReadingProgress')
@@ -166,28 +167,7 @@ const TITLE_PAGE = `
   </main>
   <footer><a href="/about">About</a></footer>`
 
-const popoverProto = HTMLElement.prototype as HTMLElement & {
-  showPopover?: () => void
-  hidePopover?: () => void
-}
-popoverProto.showPopover ??= () => {}
-popoverProto.hidePopover ??= () => {}
-
-const BOX = {
-  left: 0,
-  top: 0,
-  right: 1000,
-  bottom: 1000,
-  width: 1000,
-  height: 1000,
-  x: 0,
-  y: 0,
-}
-
-beforeAll(() => {
-  Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
-  Range.prototype.getBoundingClientRect = () => BOX as DOMRect
-})
+installPageStubs()
 
 beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})
