@@ -36,3 +36,4 @@ jobs:
       - run: bash .github/scripts/__tests__/check-duplicates.test.sh
       - run: bash .github/scripts/__tests__/cn-release.test.sh
       - run: bash .github/scripts/__tests__/ci-ok.test.sh
+      - run: bash .github/scripts/__tests__/check-module-doc-refs.test.sh

@@ -76,6 +76,8 @@ Conflicts: doc vs code, the code wins and the doc is a bug. Doc vs ADR, behaviou
 
 **Same-PR upkeep.** A PR that changes a rule in a module doc updates that doc. Other docs link to a module doc rather than restating its rules.
 
+**Reference check.** A PR that adds or edits a module doc runs `task docs:check-refs DOC=docs/modules/<module>.md` until it exits 0, and pastes that command and its full output into the PR as the reference evidence. The check reads repo-relative paths and symbols cited with their file (`` `Name` in `path` ``, `` `path` (`Name`) ``), so write citations that way.
+
 ## Flag ADR conflicts
 
 If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
