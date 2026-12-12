@@ -1,3 +1,5 @@
+> Historical: not kept current. The code and docs/modules/ describe current behaviour.
+
 # Taskfile Guide for ENX Monorepo
 
 This document describes the root-level Taskfile for managing all ENX projects.
@@ -145,40 +147,7 @@ task migrate
 
 ### 9. CI/CD
 
-Each `ci:*` task runs the code checks of one CI workflow, in CI's order and
-with CI's flags. A check added to a workflow must be added to its task, and the
-other way round.
-
-```bash
-# Every CI code check, stopping on the first failure
-task ci
-
-# One workflow at a time
-task ci:scripts       # ci-scripts.yml: tests of the .github scripts
-task ci:api           # enx-api-ci.yml: vet, test, golangci-lint
-task ci:ui            # enx-ui-ci.yml: install, typecheck, lint, test, plus a local build
-task ci:chrome        # enx-chrome-ci.yml: install, lint, test, build:prod
-task ci:copied-files  # copied-files.yml
-task ci:duplicates    # duplicates.yml: no new duplicated code against BASE
-
-# Only the tasks the branch needs: commit, fetch, then select by path filter
-git fetch origin main
-task ci:changed                  # BASE defaults to origin/main
-task ci:changed BASE=origin/main
-```
-
-- `ci:changed` reads each workflow's `on.pull_request.paths` filter and diffs
-  `BASE...HEAD`. Only **committed** changes count; uncommitted and untracked
-  files are ignored. It does not fetch, so a stale `origin/main` selects from
-  a stale base. It prints BASE, HEAD and their merge-base first.
-- Container image builds (enx-api `build/docker-build.sh`, enx-ui CNB build
-  and smoke test) are CI-only because they need Docker. `ci:ui` runs
-  `pnpm build` as a local stand-in for the compilation inside the image build,
-  not as equivalent coverage (ADR-055, ADR-056).
-- Needs `go`, `fnm` with each project's `.node-version` installed, and
-  Corepack enabled (`corepack enable`) so pnpm matches `packageManager`.
-- The extension has no `task ci` of its own: run `task ci:chrome` from the
-  repository root.
+Moved to the "CI checks" section of `docs/agents/testing.md`.
 
 ## How It Works
 
@@ -351,8 +320,8 @@ This hierarchical Taskfile structure provides:
 ## References
 
 - [Task Documentation](https://taskfile.dev/)
-- [enx-api Taskfile](../enx-api/docs/TASKFILE_README.md)
-- [enx-chrome Taskfile](enx-chrome/TASKFILE_README.md)
+- [enx-api Taskfile](../../enx-api/docs/TASKFILE_README.md)
+- [enx-chrome Taskfile](../../enx-chrome/TASKFILE_README.md)
 
 ---
 

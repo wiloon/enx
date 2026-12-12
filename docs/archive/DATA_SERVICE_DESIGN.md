@@ -1,3 +1,5 @@
+> Historical: not kept current. The code and docs/modules/ describe current behaviour.
+
 # Generic SQLite P2P Sync Service (ENX Sync)
 
 **📌 Quick Summary**: This document designs a **universal, reusable SQLite synchronization service** with P2P capabilities. While originally designed for the ENX vocabulary learning app, the service is completely **generic and table-agnostic**, making it suitable for any SQLite-based application that needs multi-device data synchronization.

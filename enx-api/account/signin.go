@@ -67,7 +67,7 @@ type SignInService struct {
 // NewSignIn returns a SignInService. An existing user's last login time is
 // re-written only when it is at least lastLoginInterval old
 // (user.last-login-update-interval), since this runs on every request
-// (docs/PERF_FIRST_QUERY_LATENCY.md).
+// (docs/archive/PERF_FIRST_QUERY_LATENCY.md).
 func NewSignIn(store SignInStore, lastLoginInterval time.Duration, report WriteFailureReporter, now Clock) *SignInService {
 	if report == nil {
 		report = func(string, error) {}
