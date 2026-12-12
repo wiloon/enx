@@ -56,6 +56,7 @@ const settle = async () => {
   for (let i = 0; i < 10; i++) await flush()
 }
 
+// jscpd:ignore-start (suite-local content-script loader mirroring the sibling suites)
 const loadContentScript = async (origins: Partial<SiteOrigins> = {}) => {
   await jest.isolateModulesAsync(async () => {
     const { config } = await import('@/config/env')
@@ -69,6 +70,7 @@ const loadContentScript = async (origins: Partial<SiteOrigins> = {}) => {
     sendResponse: (r: unknown) => void
   ) => unknown
   return (request: unknown) =>
+// jscpd:ignore-end (suite-local content-script loader mirroring the sibling suites)
     new Promise(resolve => {
       listener(request, {}, resolve as (r: unknown) => void)
     })
