@@ -85,7 +85,7 @@ The languages the clients understand are `zh-Hans` and `en`. A value the server 
 | Anonymous lookup | `enx-api/dictionary/anonymous.go` | `enx-api/dictionary/anonymous_test.go` (`TestAnonymousLookupResolvesForNoUser` pins `zh-Hans`) |
 | AI word fallback | `enx-api/translate/ai_word.go` | `enx-api/translate/ai_word_test.go` (`TestAIWordExplanationLanguageOverridesThePreference`, `TestAIWordRefusesWhenTheExplanationLanguageCannotBeRead`) |
 | AI explanations | `enx-api/aitranslate/handler.go` | `enx-api/aitranslate/explanation_language_test.go` (`TestEachCallSendsThePromptOfTheExplanationLanguage`, `TestAFailedExplanationLanguageReadIsAnInternalError`) |
-| English definitions | `enx-api/dictionary/resolve.go`, `enx-api/dictionary/english.go`, `enx-api/dictionary/english_ai.go` | `enx-api/dictionary/wiktionary_test.go`, `enx-api/dictionary/english_ai_test.go` (`TestResolveInEnglishPrefersWiktionary`) |
+| English definitions | `enx-api/dictionary/resolve.go`, `enx-api/dictionary/english.go`, `enx-api/dictionary/english_ai.go` | `enx-api/dictionary/wiktionary_test.go`, `enx-api/dictionary/english_ai_test.go` (`TestResolveInEnglishPrefersWiktionaryOverAStoredAIRow`) |
 | Word-lookup record | `enx-api/handlers/word_lookup.go` | `enx-api/handlers/word_lookup_test.go` (`TestWordLookupOmitsAnUnreadableExplanationLanguage`) |
 | Legacy translate | `enx-api/translate/service.go` | `enx-api/translate/handler_test.go` (`TestHandlerRefusesWhenTheExplanationLanguageCannotBeRead`) |
 | Word list | `enx-api/wordlist/handler.go` | `enx-api/wordlist/explanation_test.go` (`TestListHandlerFailsWhenTheLanguageCannotBeRead`) |
