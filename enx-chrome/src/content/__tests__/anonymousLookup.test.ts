@@ -115,6 +115,7 @@ const paragraph = () =>
 const overlays = () => document.querySelectorAll('#enx-anchored-overlay')
 const inPopover = (testId: string) =>
   overlays()[0]?.shadowRoot?.querySelector(`[data-testid="${testId}"]`) ?? null
+// jscpd:ignore-start (existing page-driving helpers of this file, shifted by the new switch tests)
 const underlined = () =>
   [...CSS.highlights]
     .filter(([name]) => name.startsWith('enx-hl-'))
@@ -137,6 +138,7 @@ const clickWordInArticle = async (word: string) => {
   )
   await settle()
 }
+// jscpd:ignore-end (end of the shifted page-driving helpers)
 
 const popoverProto = HTMLElement.prototype as HTMLElement & {
   showPopover?: () => void
