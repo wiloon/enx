@@ -1,6 +1,7 @@
 // The rules of a definition report (ADR-076 Decision 9): what the user saw,
 // when the report can be sent, and the submission. Pure: the caller passes
-// the senses on screen, the tab URL, the app version and the browser name.
+// the senses on screen and the tab URL. The worker names the extension version
+// and the browser.
 
 import {
   feedbackRemaining,
@@ -61,7 +62,7 @@ export interface DefinitionSubmission {
     definition: string
     category?: DefinitionReportCategory
   }
-  context: PageFeedbackContext & { appVersion: string; browser: string }
+  context: PageFeedbackContext
 }
 
 export function buildDefinitionSubmission({
@@ -70,8 +71,6 @@ export function buildDefinitionSubmission({
   category,
   text,
   url,
-  appVersion,
-  browser,
   page,
 }: {
   word: WordData
@@ -79,8 +78,6 @@ export function buildDefinitionSubmission({
   category?: DefinitionReportCategory
   text: string
   url: string
-  appVersion: string
-  browser: string
   page: PageFeedbackContext
 }): DefinitionSubmission {
   return {
@@ -95,6 +92,6 @@ export function buildDefinitionSubmission({
       definition: definitionSnapshot(word, senses),
       ...(category ? { category } : {}),
     },
-    context: { appVersion, browser, ...page },
+    context: page,
   }
 }

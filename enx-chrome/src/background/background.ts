@@ -2,6 +2,7 @@
 // Error reporting is src/lib/errorReporting.ts: a scoped client, never Sentry.init.
 
 import { SENTRY_ENABLED } from '@/config/sentryBuild'
+import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import { createErrorReporter } from '@/lib/errorReporting'
 import { loadWorkerSdk } from './sentrySdk'
 import { createEnvelopeForwarder } from './sentryForwarder'
@@ -2187,28 +2188,35 @@ const handleSubmitPageReport = async (report?: {
   })
 }
 
-// The popup's "Send feedback" (ADR-076), sent as a text feedback record. An
+// The popup's "Send feedback" (ADR-076), sent as a text feedback record, and
+// the popover's definition report (kind "definition", ADR-076 Decision 9),
+// which may have empty text and carries its details. An
 // empty URL means the user sends it without a page. The context is copied
 // field by field, so nothing else the message carries reaches the server.
 // A failure keeps the API's status and message: the popup shows a 400's or
 // 429's message and its own fallback for anything else.
 const handleSubmitFeedback = async (feedback?: FeedbackSubmission) => {
-  if (!feedback?.text) return { success: false, error: 'Missing feedback' }
+  const kind = feedback?.kind ?? 'text'
+  if (!feedback || (kind === 'text' && !feedback.text))
+    return { success: false, error: 'Missing feedback' }
   const { context } = feedback
   return await makeApiRequest('/api/feedback', {
     method: 'POST',
     body: JSON.stringify({
-      kind: 'text',
+      kind,
       url: feedback.url ?? '',
-      text: feedback.text,
+      text: feedback.text ?? '',
       context: {
         appVersion: chrome.runtime.getManifest().version,
-        browser: context?.browser,
+        browser:
+          kind === 'definition'
+            ? browserName(navigator as unknown as BrowserIdentity)
+            : context?.browser,
         learningMode: context?.learningMode,
         adapter: context?.adapter,
         articleSource: context?.articleSource,
       },
-      details: {},
+      details: feedback.details ?? {},
     }),
   })
 }
