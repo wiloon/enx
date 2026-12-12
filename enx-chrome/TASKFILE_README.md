@@ -261,7 +261,7 @@ task ci:chrome
 It mirrors `.github/workflows/enx-chrome-ci.yml`: install (frozen lockfile) →
 lint → test → `pnpm build:prod`, under the Node in `.node-version`. To run
 only the checks your committed changes need, commit, `git fetch origin main`,
-then `task ci:changed` (see `docs/TASKFILE_README.md`).
+then `task ci:changed` (see `docs/agents/testing.md`).
 
 ## Tips
 

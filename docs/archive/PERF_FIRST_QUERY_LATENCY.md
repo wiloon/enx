@@ -1,3 +1,5 @@
+> Historical: not kept current. The code and docs/modules/ describe current behaviour.
+
 # 首次查词延迟偏高问题记录
 
 ## 现象

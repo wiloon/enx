@@ -1040,7 +1040,7 @@ func defaults() map[string]any {
 	set("stats.lookup-events.retention-days", 90)
 
 	// Throttle for last_login_time/updated_at writes on every authenticated
-	// request (see docs/PERF_FIRST_QUERY_LATENCY.md) — only re-write when the
+	// request (see docs/archive/PERF_FIRST_QUERY_LATENCY.md) — only re-write when the
 	// previous value is older than this interval.
 	set("user.last-login-update-interval", "5m")
 

@@ -1,3 +1,5 @@
+> Historical: not kept current. The code and docs/modules/ describe current behaviour.
+
 # TreeWalker Word Highlighting Optimization Summary
 
 ## 🎯 Optimization Goal
