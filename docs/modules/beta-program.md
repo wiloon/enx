@@ -82,6 +82,14 @@ Limits: join credits 1 to 5000 (`MaxJoinCredits`), claim cap 1 to 1000 (`MaxLink
 | The welcome email is sent once, after commit, with one attempt; failure never fails the claim; off unless configured | convention, no ADR (ADR-115 Decision 4 only says what the email says about credit expiry; timing, retry and configuration are the implementation's) | `Service.Claim` in `enx-api/beta/beta.go`, `NewWelcomeMailer` in `enx-api/beta/adapters/welcome.go` |
 | Feedback rewards are issued by hand as an admin grant; the owner keeps the 300-a-month cap and reviews monthly | ADR-111 (Decisions 1–3) | no code path; the grant is `GrantAdmin` in `enx-api/billing/credit/admin.go` (pool and ledger: [credits-and-ai-access.md](credits-and-ai-access.md)) |
 
+**Where the code and an ADR disagree** (the code is described above; none of these is decided here):
+
+- ADR-123 Decisions 6 and 8: a program has a required end date, ends on its own and can be extended. The code ends a program only by hand (see End a program above).
+- ADR-123 Decisions 4 and 8: join credits can expire, chosen per program. The code has no expiry setting, and `GrantBetaTx` in `enx-api/billing/credit/beta.go` grants to the pool described in [credits-and-ai-access.md](credits-and-ai-access.md).
+- ADR-123 Decision 4: the credits' expiry is stated wherever they are offered. `/beta?invite=<token>` shows only the amount (`getCreditsAmount` in `enx-ui/src/components/beta/BetaCredits.tsx`, copy in `enx-ui/messages/en.json` and `enx-ui/messages/zh.json`), with no expiry copy.
+- ADR-123 Decision 2: the public preview carries the credits' expiry mode. `previewBody` in `enx-api/beta/httpapi/handler.go` returns only `state`, `programName` and `credits`.
+- ADR-123 Decision 7: the member sees their own beta history and keeps a participant mark after it ends. The history is on the admin user page only, and `/account` shows only the active-member badge.
+
 ## 5. Code map and tests
 
 | Part | Code | Tests that pin it (`Test…` names, in the file named) |
@@ -100,12 +108,6 @@ Limits: join credits 1 to 5000 (`MaxJoinCredits`), claim cap 1 to 1000 (`MaxLink
 
 Feedback rewards have no code and so no tests.
 
-## 6. Not built from ADR-123
-
-- Decision 2: the public preview body (`previewBody` in `enx-api/beta/httpapi/handler.go`) has `state`, `programName` and `credits` only; it omits the credits' expiry mode the ADR requires.
-- Decision 4: `/beta?invite=<token>` shows the amount through `getCreditsAmount` in `enx-ui/src/components/beta/BetaCredits.tsx` (copy in `enx-ui/messages/en.json` and `zh.json`), with no expiry copy at all. Programs have no expiry setting either.
-- The program end date, extending it and the scheduled end are not built; see section 2 (End a program).
-
-## 7. Work in progress
+## 6. Work in progress
 
 - [#1777](https://github.com/wiloon/enx/issues/1777): module docs (ADR-142).
