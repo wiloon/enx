@@ -457,11 +457,11 @@ describe('visit-language switch (ADR-129)', () => {
     expect(lookupWithAi).toHaveBeenCalledWith('dog', 'en')
   })
 
-  it('offers the switch to signed-in users only', () => {
+  it('offers the save control to signed-in users only', () => {
     expect(
-      harness({ access: () => 'anonymous' }).callbacks.offersLanguageSwitch
+      harness({ access: () => 'anonymous' }).callbacks.offersSaveControl
     ).toBe(false)
-    expect(harness().callbacks.offersLanguageSwitch).toBe(true)
+    expect(harness().callbacks.offersSaveControl).toBe(true)
   })
 
   it('re-reads without counting, keeps LoadCount and Known, and mirrors with reread', async () => {

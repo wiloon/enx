@@ -70,7 +70,10 @@ export interface BackgroundExchanges {
   >
   learningAccess: Exchange<ByType<'learningAccess'>, { access: LearningAccess }>
   getAnonymousEntry: Exchange<
-    ByType<'getAnonymousEntry', { word: string }>,
+    ByType<
+      'getAnonymousEntry',
+      { word: string; explanationLanguage?: ExplanationLanguage }
+    >,
     AnonymousLookup
   >
   prefetchDefinitions: Exchange<

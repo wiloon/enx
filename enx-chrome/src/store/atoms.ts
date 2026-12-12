@@ -39,6 +39,10 @@ export const signedOutAtom = atom(false)
 // or in place of one. Null when the popup was not looked up anonymously.
 export const anonymousNoticeAtom = atom<string | null>(null)
 
+// The language an anonymous miss was answered in (ADR-129): with no
+// definition on screen, it keeps that 中 / EN button pressed.
+export const anonymousMissLanguageAtom = atom<'zh-Hans' | 'en' | null>(null)
+
 // The word popup's lookup or AI lookup came back unverified (#686): it shows
 // the unverified notice with Retry and Sign in, and Retry re-sends this
 // request. Null when the popup is not in that state.

@@ -3,10 +3,15 @@
 // token; the popup shows the dictionary definition only.
 
 import type { createStore } from 'jotai'
+import {
+  asExplanationLanguage,
+  type ExplanationLanguage,
+} from '@/lib/assumedExplanationLanguage'
 import { entryToWordData } from '@/lib/dictionaryEntries'
 import { LOOKUP_FAILED_MESSAGE } from '@/lib/extensionContext'
 import { showSignedOut } from '@/lib/signedOut'
 import {
+  anonymousMissLanguageAtom,
   anonymousNoticeAtom,
   currentWordAtom,
   errorAtom,
@@ -32,7 +37,8 @@ const ANONYMOUS_LOOKUP_FAILED = "Couldn't look this word up. Please try again."
 
 export type AnonymousLookup =
   | { outcome: 'found'; ecp: WordData }
-  | { outcome: 'not-found' }
+  // The language the miss was answered in (ADR-129), so the switch keeps it.
+  | { outcome: 'not-found'; language?: ExplanationLanguage }
   | { outcome: 'limit-reached'; message: string }
   | { outcome: 'switched-off' }
   | { outcome: 'failed'; error: string }
@@ -56,7 +62,9 @@ const readJson = async (
 
 export async function lookUpAnonymously(
   word: string,
-  deps: AnonymousLookupDeps
+  deps: AnonymousLookupDeps,
+  // Absent: the server infers the language from the browser (ADR-129).
+  language?: ExplanationLanguage
 ): Promise<AnonymousLookup> {
   const requested = word.trim()
   let response: Response
@@ -67,7 +75,10 @@ export async function lookUpAnonymously(
         'Content-Type': 'application/json',
         [ANONYMOUS_DEVICE_ID_HEADER]: await deps.deviceId(),
       },
-      body: JSON.stringify({ word: requested }),
+      body: JSON.stringify({
+        word: requested,
+        ...(language ? { explanationLanguage: language } : {}),
+      }),
     })
   } catch {
     return { outcome: 'failed', error: ANONYMOUS_LOOKUP_FAILED }
@@ -88,7 +99,13 @@ export async function lookUpAnonymously(
   if (!response.ok) {
     return { outcome: 'failed', error: message ?? ANONYMOUS_LOOKUP_FAILED }
   }
-  if (body.Status === 'not_found') return { outcome: 'not-found' }
+  if (body.Status === 'not_found') {
+    const missLanguage = asExplanationLanguage(body.ExplanationLanguage)
+    return {
+      outcome: 'not-found',
+      ...(missLanguage ? { language: missLanguage } : {}),
+    }
+  }
   const found = body.Status === 'found' && entryToWordData(requested, body)
   if (!found) return { outcome: 'failed', error: ANONYMOUS_LOOKUP_FAILED }
   // No id: nothing is counted, marked known or kept for this word.
@@ -111,18 +128,22 @@ export const showAnonymousLookup = (
   store.set(isTranslatingAtom, false)
   switch (result.outcome) {
     case 'found':
+      store.set(anonymousMissLanguageAtom, null)
       store.set(currentWordAtom, result.ecp)
       store.set(anonymousNoticeAtom, ANONYMOUS_SAVE_PROMPT)
       return
     case 'not-found':
+      store.set(anonymousMissLanguageAtom, result.language ?? null)
       store.set(currentWordAtom, null)
       store.set(anonymousNoticeAtom, ANONYMOUS_NOT_FOUND_MESSAGE)
       return
     case 'limit-reached':
+      store.set(anonymousMissLanguageAtom, null)
       store.set(currentWordAtom, null)
       store.set(anonymousNoticeAtom, result.message)
       return
     case 'failed':
+      store.set(anonymousMissLanguageAtom, null)
       store.set(currentWordAtom, null)
       store.set(errorAtom, result.error)
   }
@@ -131,7 +152,7 @@ export const showAnonymousLookup = (
 export interface AnonymousClickDeps {
   store: Store
   // The one getAnonymousEntry request of this click.
-  get: (word: string) => Promise<unknown>
+  get: (word: string, language?: ExplanationLanguage) => Promise<unknown>
   // False once the popup was closed or replaced.
   isCurrent: () => boolean
   // A successful lookup: the welcome page reads this on enx-ui only.
@@ -142,9 +163,12 @@ export interface AnonymousClickDeps {
 // only in the popup that asked, never cached, counted or sent to the panel.
 export async function runAnonymousClick(
   word: string,
-  deps: AnonymousClickDeps
+  deps: AnonymousClickDeps,
+  language?: ExplanationLanguage
 ): Promise<void> {
-  const response = (await deps.get(word.trim())) as AnonymousLookup | undefined
+  const response = (await deps.get(word.trim(), language)) as
+    | AnonymousLookup
+    | undefined
   if (!deps.isCurrent()) return
   const result: AnonymousLookup =
     response && 'outcome' in response

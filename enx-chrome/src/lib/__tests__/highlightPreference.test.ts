@@ -1,12 +1,5 @@
 import { createHighlightPreference } from '@/lib/highlightPreference'
-
-const deferred = <T>() => {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>(r => {
-    resolve = r
-  })
-  return { promise, resolve }
-}
+import { deferred } from '@/test/deferred'
 
 // A page with the blocks of one processing run at a time and at most one
 // paint window, over the blocks that were current when it started.

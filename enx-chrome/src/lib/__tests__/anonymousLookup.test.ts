@@ -49,6 +49,31 @@ describe('lookUpAnonymously (ADR-095 Decision 7)', () => {
     )
   })
 
+  it('sends the requested explanation language in the body', async () => {
+    const fetch = respond(200, { Word: 'fox', Status: 'found', Chinese: 'x' })
+
+    await lookUpAnonymously('fox', deps(fetch), 'zh-Hans')
+
+    const init = fetch.mock.calls[0][1] as RequestInit
+    expect(JSON.parse(init.body as string)).toEqual({
+      word: 'fox',
+      explanationLanguage: 'zh-Hans',
+    })
+  })
+
+  it('keeps the language a not_found response names', async () => {
+    const fetch = respond(200, {
+      Word: 'zzq',
+      Status: 'not_found',
+      ExplanationLanguage: 'en',
+    })
+
+    expect(await lookUpAnonymously('zzq', deps(fetch))).toEqual({
+      outcome: 'not-found',
+      language: 'en',
+    })
+  })
+
   it('answers a found entry as a definition with no id, count or known state', async () => {
     const fetch = respond(200, {
       Word: 'fox',

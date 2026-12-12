@@ -43,6 +43,7 @@ import {
   sentencePanelHintAtom,
   sessionUnverifiedAtom,
   signedOutAtom,
+  anonymousMissLanguageAtom,
   anonymousNoticeAtom,
 } from '@/store/atoms'
 import SignedOutNotice from '@/components/SignedOutNotice'
@@ -125,11 +126,15 @@ interface WordPopoverProps {
   // or AI lookup that came back unverified.
   onRetryUnverified?: () => void
   // 中 / EN: re-read the open word in the chosen language with no
-  // recordWordLookup, saving nothing (ADR-129, ADR-138). Absent: no switch
-  // (anonymous mode). The promise settles when the re-read ends.
+  // recordWordLookup, saving nothing (ADR-129, ADR-138). Absent: no switch.
+  // The promise settles when the re-read ends.
   onExplanationLanguageChanged?: (
     language: ExplanationLanguage
   ) => Promise<void> | void
+  // An anonymous reader (ADR-129 Decision 4): the switch stays, the
+  // "Always explain in …" save control and its preferences read do not, and
+  // the switch waits while the lookup is pending.
+  anonymous?: boolean
   // 'hint': renders only the sentencePanelHint text, no dictionary UI.
   // Used by the drag-select translation flow (ADR-007 Decision §4) when
   // there's nothing to define -- either the selection was rejected for
@@ -150,6 +155,7 @@ export default function WordPopover({
   onSignIn = () => {},
   onRetryUnverified = () => {},
   onExplanationLanguageChanged,
+  anonymous = false,
   variant = 'dictionary',
   getPageContext = async () => ({ learningMode: false }),
 }: WordPopoverProps) {
@@ -161,6 +167,7 @@ export default function WordPopover({
   const [signedOut] = useAtom(signedOutAtom)
   const [sessionUnverified] = useAtom(sessionUnverifiedAtom)
   const [anonymousNotice] = useAtom(anonymousNoticeAtom)
+  const [anonymousMissLanguage] = useAtom(anonymousMissLanguageAtom)
   const [sentencePanelHint] = useAtom(sentencePanelHintAtom)
   const rootRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -400,8 +407,11 @@ export default function WordPopover({
         {showLanguageSwitch && onExplanationLanguageChanged && (
           <ExplanationLanguageSwitch
             shown={
-              currentWord ? (currentWord.ExplanationLanguage ?? 'zh-Hans') : null
+              currentWord
+                ? (currentWord.ExplanationLanguage ?? 'zh-Hans')
+                : anonymousMissLanguage
             }
+            disabled={anonymous && isTranslating}
             onChoose={onExplanationLanguageChanged}
           />
         )}
@@ -418,7 +428,7 @@ export default function WordPopover({
 
       {/* Appears under the header only after a 中 / EN switch away from the
           saved language; nothing takes room in the common state. */}
-      {showLanguageSwitch && onExplanationLanguageChanged && (
+      {showLanguageSwitch && onExplanationLanguageChanged && !anonymous && (
         <SaveExplanationLanguage
           shown={
             currentWord && !isTranslating && !error
