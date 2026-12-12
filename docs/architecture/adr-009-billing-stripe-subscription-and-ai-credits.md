@@ -2,7 +2,7 @@
 
 | 字段 | 值 |
 | --- | --- |
-| **状态** | Proposed — 2026-08-12 |
+| **状态** | Proposed — 2026-08-12；Amended by [ADR-014](adr-014-sidepanel-clicked-word-and-token-billing.md)（Decision 4：翻译不再按固定积分成本计费，改按 token 计费） |
 | **日期** | 2026-08-12 |
 | **关联 Spec** | [`TASK-SPEC-enx-billing-stripe-subscription.md`](../tasks/TASK-SPEC-enx-billing-stripe-subscription.md)（历史实现记录；当前 webhook 与订阅改造见 [#297](https://github.com/wiloon/enx/issues/297) 和 ADR-067） |
 | **关联 ADR** | [`adr-004-no-aws-amplify-hand-rolled-cognito.md`](adr-004-no-aws-amplify-hand-rolled-cognito.md)（本决策复用 Cognito `sub` 作为用户身份，与现有 `users.cognito_sub` 映射一致） |

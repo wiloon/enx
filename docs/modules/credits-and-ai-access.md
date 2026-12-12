@@ -2,7 +2,7 @@
 
 How enx-api keeps a user's AI credits, who may use AI, what an AI call costs, and what enx-chrome shows when AI is refused, as the code on `main` does it today. This is a **module doc** ([what goes in one](../agents/domain.md#module-docs)): it says what the code does, not why or how it got here. It covers the three credit pools and the order they are spent in, the credit ledger and the credit history, the sign-up trial, referral credits, how AI calls are billed, the three gates that can refuse an AI call, and the credit line on the popup stats card. The reasons and the history are in the ADRs listed in the rules table. The code is the final authority; where this doc and the code disagree, the doc is the bug. A PR that changes a rule described here updates this doc in the same PR.
 
-Not here: Stripe checkout, webhooks, refunds and the China payments (they appear below only where they grant or remove credits; see [ADR-049](../architecture/adr-049-admin-users-billing-and-stripe-refund-clawback.md) and [ADR-104](../architecture/adr-104-cn-edition-payments-alipay-wechat-topups.md)). The beta programme's rules are in [ADR-123](../architecture/adr-123-beta-program-end-date-and-membership-history.md); only the join credits are described here. The daily lookup quota is in [lookup-quota.md](lookup-quota.md). The language of an AI explanation is in [explanation-language.md](explanation-language.md).
+Not here: Stripe checkout, webhooks, refunds and the China payments (they appear below only where they grant or remove credits; see [ADR-049](../architecture/adr-049-admin-users-billing-and-stripe-refund-clawback.md) and [ADR-104](../architecture/adr-104-cn-edition-payments-alipay-wechat-topups.md)). The beta program is in [beta-program.md](beta-program.md) (rules in [ADR-123](../architecture/adr-123-beta-program-end-date-and-membership-history.md)); only the join credits are described here. The daily lookup quota is in [lookup-quota.md](lookup-quota.md). The language of an AI explanation is in [explanation-language.md](explanation-language.md).
 
 ## 1. What it does for the user
 
@@ -48,7 +48,7 @@ Not here: Stripe checkout, webhooks, refunds and the China payments (they appear
 
 **Referral credits.** `GrantReferralBonus` adds the invitee's bonus to the **trial** pool (later expiry of the two, a missing trial is issued first, once per invitee). `GrantReferralReward` adds the referrer's reward to the **top-up** pool; it never expires, carries no payment intent and is granted once per invitee. Both are called from `referral/adapters`.
 
-**Beta join credits.** `GrantBetaTx` adds a beta member's join credits to the **top-up** pool, once per membership, inside the claim transaction. They never expire and are not clawed back.
+**Beta join credits.** The claim that triggers the grant is in [beta-program.md](beta-program.md). `GrantBetaTx` adds a beta member's join credits to the **top-up** pool, once per membership, inside the claim transaction. They never expire and are not clawed back.
 
 **Admin adjustments.** `GrantAdmin` adds to the top-up pool (at most 10,000 a grant, a reason is required); `DeductAdmin` takes from it, with no cap, and may drive it negative.
 
