@@ -188,6 +188,8 @@ export default function WordPopover({
   // retry, a preference re-read) cannot change what is reported; null: form
   // closed.
   const [report, setReport] = useState<{
+    // The `word` prop it opened on: another word leaves the form behind.
+    requested: string
     word: WordData
     senses: Sense[]
   } | null>(null)
@@ -205,11 +207,6 @@ export default function WordPopover({
     !signedOut &&
     !sessionUnverified &&
     !anonymousNotice
-
-  // Another word closes the form: it reports the word it opened on.
-  useEffect(() => {
-    setReport(null)
-  }, [word])
 
   useEffect(() => {
     // Auto-focus for keyboard navigation. Uses a ref rather than
@@ -275,7 +272,7 @@ export default function WordPopover({
     )
   }
 
-  if (report && variant === 'dictionary') {
+  if (report && report.requested === word && variant === 'dictionary') {
     return (
       <div
         ref={rootRef}
@@ -601,6 +598,7 @@ export default function WordPopover({
                 type="button"
                 onClick={() =>
                   setReport({
+                    requested: word,
                     word: currentWord,
                     senses: renderedSensesRef.current,
                   })
