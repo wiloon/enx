@@ -23,9 +23,12 @@ export interface PageFeedbackContext {
   articleSource?: 'auto' | 'user'
 }
 
-/** What the popup sends; the background worker adds appVersion. */
+/**
+ * What the popup sends; the background worker adds appVersion. A definition
+ * report leaves `browser` out: the worker names it.
+ */
 export interface FeedbackContext extends PageFeedbackContext {
-  browser: string
+  browser?: string
 }
 
 export interface FeedbackSubmission {

@@ -11,6 +11,7 @@ import {
 import { sendToBackground } from '@/lib/messaging'
 import { sanitizePageUrl } from '@/lib/pageReport'
 import { ArrowLeftIcon, CheckCircleIcon } from '@heroicons/react/24/outline'
+import { useFeedbackSend, useFeedbackToast } from '@/components/useFeedbackSend'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 
 export { FEEDBACK_TOAST_MS }
@@ -28,15 +29,12 @@ export default function SendFeedback({
   footerEnd?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
-  const [toast, setToast] = useState(false)
+  const [toast, showToast] = useFeedbackToast()
   const [tabId, setTabId] = useState<number>()
   const [defaultUrl, setDefaultUrl] = useState('')
   const [text, setText] = useState('')
   const [url, setUrl] = useState('')
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string>()
-  // State lags a click; the ref stops a second one in the same tick.
-  const inFlight = useRef(false)
+  const { pending, error, run } = useFeedbackSend()
   const urlId = useId()
 
   // The tab is read once, on the first open; later opens keep what the user
@@ -58,26 +56,17 @@ export default function SendFeedback({
       .catch(() => {})
   }, [open])
 
-  useEffect(() => {
-    if (!toast) return
-    const timer = setTimeout(() => setToast(false), FEEDBACK_TOAST_MS)
-    return () => clearTimeout(timer)
-  }, [toast])
-
   const blank = isFeedbackBlank(text)
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (inFlight.current || blank) return
-    inFlight.current = true
-    setPending(true)
-    setError(undefined)
-    try {
+    if (blank) return
+    const sent = await run(async () => {
       const page =
         tabId === undefined
           ? { learningMode: false }
           : await getFeedbackContextOnTab(tabId)
-      const outcome = await sendFeedback(message => sendToBackground(message), {
+      return sendFeedback(message => sendToBackground(message), {
         text,
         url,
         context: {
@@ -85,17 +74,12 @@ export default function SendFeedback({
           ...page,
         },
       })
-      if (outcome.sent) {
-        setText('')
-        setUrl(defaultUrl)
-        setOpen(false)
-        setToast(true)
-      } else {
-        setError(outcome.message)
-      }
-    } finally {
-      inFlight.current = false
-      setPending(false)
+    })
+    if (sent) {
+      setText('')
+      setUrl(defaultUrl)
+      setOpen(false)
+      showToast()
     }
   }
 

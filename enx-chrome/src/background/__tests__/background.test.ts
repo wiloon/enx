@@ -2503,6 +2503,9 @@ describe('background onMessage / submitFeedback (ADR-076)', () => {
       category: 'wrong_meaning',
     }
 
+    const agent = jest
+      .spyOn(navigator, 'userAgent', 'get')
+      .mockReturnValue('Mozilla/5.0 AppleWebKit/537.36 Chrome/142.0.0.0 Safari/537.36')
     const response = await send({
       type: 'submitFeedback',
       feedback: {
@@ -2510,9 +2513,10 @@ describe('background onMessage / submitFeedback (ADR-076)', () => {
         text: '',
         url: 'https://example.com/a',
         details,
-        context,
+        context: { learningMode: true },
       },
     })
+    agent.mockRestore()
 
     expect(response).toMatchObject({ success: true })
     const [, init] = (global.fetch as jest.Mock).mock.calls[0]
@@ -2520,9 +2524,56 @@ describe('background onMessage / submitFeedback (ADR-076)', () => {
       kind: 'definition',
       url: 'https://example.com/a',
       text: '',
-      context: { appVersion: '1.0.1', ...context },
+      context: {
+        appVersion: '1.0.1',
+        browser: 'Chrome 142',
+        learningMode: true,
+      },
       details,
     })
+  })
+
+  it("names the browser itself for a definition report, whatever the caller's context says", async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+      jsonResponse(200, { success: true, recorded: true })
+    )
+    const agent = jest
+      .spyOn(navigator, 'userAgent', 'get')
+      .mockReturnValue(
+        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36'
+      )
+    try {
+      await send({
+        type: 'submitFeedback',
+        feedback: {
+          kind: 'definition',
+          text: '',
+          url: '',
+          details: { word: 'run' },
+          context: { browser: 'Spoofed 1', learningMode: false },
+        },
+      })
+      await send({
+        type: 'submitFeedback',
+        feedback: {
+          kind: 'definition',
+          text: '',
+          url: '',
+          details: { word: 'run' },
+          context: { learningMode: false },
+        },
+      })
+    } finally {
+      agent.mockRestore()
+    }
+
+    const bodies = (global.fetch as jest.Mock).mock.calls.map(([, init]) =>
+      JSON.parse(init.body)
+    )
+    expect(bodies.map(body => body.context.browser)).toEqual([
+      'Chrome 142',
+      'Chrome 142',
+    ])
   })
 })
 

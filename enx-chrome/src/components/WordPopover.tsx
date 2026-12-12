@@ -11,23 +11,21 @@ import {
   ArrowPathRoundedSquareIcon,
   BookOpenIcon,
   CheckCircleIcon,
-  FlagIcon,
   SpeakerWaveIcon,
   XMarkIcon,
 } from '@heroicons/react/20/solid'
+import { ChatBubbleLeftEllipsisIcon } from '@heroicons/react/24/outline'
 import SidePanelTranslateIcon from '@/components/icons/SidePanelTranslateIcon'
 import { AiDefinition, AiMissPanel, AiNotice } from '@/components/AiLookup'
 import DefinitionReportForm from '@/components/DefinitionReportForm'
-import {
-  FEEDBACK_SENT_MESSAGE,
-  FEEDBACK_TOAST_MS,
-  type PageFeedbackContext,
-} from '@/lib/feedback'
+import { useFeedbackToast } from '@/components/useFeedbackSend'
+import { FEEDBACK_SENT_MESSAGE, type PageFeedbackContext } from '@/lib/feedback'
 import ExplanationLanguageSwitch from '@/components/ExplanationLanguageSwitch'
 import SaveExplanationLanguage from '@/components/SaveExplanationLanguage'
 import LoadingSkeleton from '@/components/LoadingSkeleton'
 import { billingUrl } from '@/lib/aiLookup'
 import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
+import type { WordData } from '@/types'
 import { splitDefinition } from '@/lib/definitionParts'
 import { externalDictionaryUrl } from '@/lib/externalDictionary'
 import { offersUpgrade } from '@/lib/rateLimit'
@@ -185,9 +183,15 @@ export default function WordPopover({
     : []
   // The senses EnglishSensesList rendered; read when the report form opens.
   const renderedSensesRef = useRef<Sense[]>([])
-  // The senses on screen when the report form opened; null: form closed.
-  const [reportSenses, setReportSenses] = useState<Sense[] | null>(null)
-  const [sentToast, setSentToast] = useState(false)
+  // The definition on screen when the report form opened, word and senses
+  // together, so a lookup that lands while the form is open (a stale-cache
+  // retry, a preference re-read) cannot change what is reported; null: form
+  // closed.
+  const [report, setReport] = useState<{
+    word: WordData
+    senses: Sense[]
+  } | null>(null)
+  const [sentToast, showSentToast] = useFeedbackToast()
   // A signed-in user looking at a word's definition (the signed-out view is
   // a separate entry). The unverified screen keeps currentWord, so it is
   // checked on its own; a count-failure notice leaves the definition on
@@ -202,11 +206,10 @@ export default function WordPopover({
     !sessionUnverified &&
     !anonymousNotice
 
+  // Another word closes the form: it reports the word it opened on.
   useEffect(() => {
-    if (!sentToast) return
-    const timer = setTimeout(() => setSentToast(false), FEEDBACK_TOAST_MS)
-    return () => clearTimeout(timer)
-  }, [sentToast])
+    setReport(null)
+  }, [word])
 
   useEffect(() => {
     // Auto-focus for keyboard navigation. Uses a ref rather than
@@ -272,7 +275,7 @@ export default function WordPopover({
     )
   }
 
-  if (reportSenses && canReport && currentWord) {
+  if (report && variant === 'dictionary') {
     return (
       <div
         ref={rootRef}
@@ -281,13 +284,13 @@ export default function WordPopover({
         onKeyDown={handleKeyDown}
       >
         <DefinitionReportForm
-          word={currentWord}
-          senses={reportSenses}
+          word={report.word}
+          senses={report.senses}
           getPageContext={getPageContext}
-          onBack={() => setReportSenses(null)}
+          onBack={() => setReport(null)}
           onSent={() => {
-            setReportSenses(null)
-            setSentToast(true)
+            setReport(null)
+            showSentToast()
           }}
         />
       </div>
@@ -596,12 +599,20 @@ export default function WordPopover({
               <button
                 data-testid="word-popover-report"
                 type="button"
-                onClick={() => setReportSenses(renderedSensesRef.current)}
+                onClick={() =>
+                  setReport({
+                    word: currentWord,
+                    senses: renderedSensesRef.current,
+                  })
+                }
                 className="inline-flex items-center text-brand hover:text-brand/80 active:text-brand/70 focus-visible:outline-2 focus-visible:outline-brand"
                 title="Report a problem"
                 aria-label="Report a problem"
               >
-                <FlagIcon className="h-4 w-4" aria-hidden="true" />
+                <ChatBubbleLeftEllipsisIcon
+                  className="h-4 w-4"
+                  aria-hidden="true"
+                />
               </button>
             )}
           </div>

@@ -2,6 +2,7 @@
 // Error reporting is src/lib/errorReporting.ts: a scoped client, never Sentry.init.
 
 import { SENTRY_ENABLED } from '@/config/sentryBuild'
+import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import { createErrorReporter } from '@/lib/errorReporting'
 import { loadWorkerSdk } from './sentrySdk'
 import { createEnvelopeForwarder } from './sentryForwarder'
@@ -2207,7 +2208,10 @@ const handleSubmitFeedback = async (feedback?: FeedbackSubmission) => {
       text: feedback.text ?? '',
       context: {
         appVersion: chrome.runtime.getManifest().version,
-        browser: context?.browser,
+        browser:
+          kind === 'definition'
+            ? browserName(navigator as unknown as BrowserIdentity)
+            : context?.browser,
         learningMode: context?.learningMode,
         adapter: context?.adapter,
         articleSource: context?.articleSource,

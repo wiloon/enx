@@ -1,4 +1,4 @@
-import { browserName, type BrowserIdentity } from '@/lib/browserName'
+import { useFeedbackSend } from '@/components/useFeedbackSend'
 import {
   buildDefinitionSubmission,
   canSendDefinitionReport,
@@ -13,8 +13,8 @@ import {
 import { sendToBackground } from '@/lib/messaging'
 import { sanitizePageUrl } from '@/lib/pageReport'
 import type { Sense, WordData } from '@/types'
-import { ArrowLeftIcon } from '@heroicons/react/20/solid'
-import { useId, useRef, useState } from 'react'
+import { ArrowLeftIcon } from '@heroicons/react/24/outline'
+import { useId, useState } from 'react'
 
 const CATEGORIES: { value: DefinitionReportCategory; label: string }[] = [
   { value: 'wrong_meaning', label: 'The meaning is wrong or missing' },
@@ -26,8 +26,9 @@ const CATEGORIES: { value: DefinitionReportCategory; label: string }[] = [
 ]
 
 // "Report a problem" in the word popover (ADR-076 Decision 9): replaces the
-// popover's content in place. `senses` is the snapshot taken when the form
-// opened: the senses that were on screen.
+// popover's content in place. `word` and `senses` are the snapshot taken when
+// the form opened: the definition that was on screen. Back waits for a send
+// in flight, so the form that sent is the one that reports success.
 export default function DefinitionReportForm({
   word,
   senses,
@@ -44,40 +45,27 @@ export default function DefinitionReportForm({
   const [category, setCategory] = useState<DefinitionReportCategory>()
   const [text, setText] = useState('')
   const [url, setUrl] = useState(() => sanitizePageUrl(location.href) ?? '')
-  const [pending, setPending] = useState(false)
-  const [error, setError] = useState<string>()
-  // State lags a click; the ref stops a second one in the same tick.
-  const inFlight = useRef(false)
+  const { pending, error, run } = useFeedbackSend()
   const urlId = useId()
 
   const canSend = canSendDefinitionReport({ category, text })
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (inFlight.current || !canSend) return
-    inFlight.current = true
-    setPending(true)
-    setError(undefined)
-    try {
-      const submission = buildDefinitionSubmission({
-        word,
-        senses,
-        category,
-        text,
-        url,
-        appVersion: chrome.runtime.getManifest?.().version ?? '',
-        browser: browserName(navigator as unknown as BrowserIdentity),
-        page: await getPageContext(),
+    if (!canSend) return
+    const sent = await run(async () =>
+      sendFeedback(message => sendToBackground(message), {
+        ...buildDefinitionSubmission({
+          word,
+          senses,
+          category,
+          text,
+          url,
+          page: await getPageContext(),
+        }),
       })
-      const outcome = await sendFeedback(message => sendToBackground(message), {
-        ...submission,
-      })
-      if (outcome.sent) onSent()
-      else setError(outcome.message)
-    } finally {
-      inFlight.current = false
-      setPending(false)
-    }
+    )
+    if (sent) onSent()
   }
 
   return (
@@ -93,7 +81,8 @@ export default function DefinitionReportForm({
           type="button"
           aria-label="Back"
           onClick={onBack}
-          className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-brand"
+          disabled={pending}
+          className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
         >
           <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -122,6 +111,7 @@ export default function DefinitionReportForm({
           >
             <input
               type="radio"
+              className="accent-brand"
               name="definition-report-category"
               checked={category === value}
               onChange={() => setCategory(value)}
