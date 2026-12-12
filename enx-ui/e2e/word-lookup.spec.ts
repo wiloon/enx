@@ -200,8 +200,41 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     page,
   }) => {
     await page.setViewportSize({ width: 375, height: 800 })
+    // A saved English preference makes "Always explain in Chinese" appear.
+    await page.route('**/api/me/preferences', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          explanationLanguage: { value: 'en', effective: 'en', editable: true },
+        }),
+      })
+    )
     await lookUp(page, { ...scratchpad, ExplanationLanguage: 'zh-Hans' })
     await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
+
+    const save = page.getByRole('button', { name: 'Always explain in Chinese' })
+    await expect(save).toBeVisible()
+    const saveBox = (await save.boundingBox())!
+    const switchBox = (await page
+      .getByRole('group', { name: 'Explanation language' })
+      .boundingBox())!
+    // Beside the switch, inside the screen, in the brand colour.
+    expect(saveBox.x + saveBox.width).toBeLessThanOrEqual(switchBox.x)
+    expect(switchBox.x + switchBox.width).toBeLessThanOrEqual(375)
+    expect(
+      Math.abs(
+        saveBox.y + saveBox.height / 2 - (switchBox.y + switchBox.height / 2)
+      )
+    ).toBeLessThan(switchBox.height)
+    expect(await save.evaluate((el) => getComputedStyle(el).color)).toBe(
+      await tokenColour(page, '--brand')
+    )
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      )
+    ).toBeLessThanOrEqual(0)
 
     const group = page.getByRole('group', { name: 'Explanation language' })
     const zh = group.getByRole('button', { name: '中' })

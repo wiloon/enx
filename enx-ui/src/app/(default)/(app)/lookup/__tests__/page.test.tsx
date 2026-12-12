@@ -73,6 +73,8 @@ function submit(word: string) {
 beforeEach(() => {
   jest.clearAllMocks()
   mockLookup.mockReset()
+  ;(apiService.getPreferences as jest.Mock).mockReset()
+  ;(apiService.updatePreferences as jest.Mock).mockReset()
   mockIsAdmin.mockReturnValue({ isAdmin: false, isLoading: false })
   mockRecord.mockResolvedValue(recorded)
 })
@@ -590,7 +592,8 @@ describe('explanation language switch', () => {
     expect(mockRecord).toHaveBeenCalledTimes(1)
     expect(mockRecord).toHaveBeenCalledWith('w-run')
     expect(apiService.updatePreferences).not.toHaveBeenCalled()
-    expect(apiService.getPreferences).not.toHaveBeenCalled()
+    // Only the one post-result read that decides the save control.
+    expect(apiService.getPreferences).toHaveBeenCalledTimes(1)
   })
 
   it('does not read again for the language already selected', async () => {
@@ -860,5 +863,161 @@ describe('explanation language switch', () => {
     expect(mockLookup).toHaveBeenLastCalledWith('walk', 'zh-Hans')
     expect(screen.getByText('Again')).toBeInTheDocument()
     expect(group()).not.toBeInTheDocument()
+  })
+
+  // ADR-129 Decision 3: saving the shown language as the preference.
+  describe('save the shown language', () => {
+    const prefs = (effective: string): ApiResponse<unknown> => ({
+      success: true,
+      data: {
+        explanationLanguage: { value: effective, effective, editable: true },
+      },
+    })
+    const withCachedPreference = (effective: string) => {
+      const client = new QueryClient()
+      client.setQueryData(
+        ['preferences'],
+        (prefs(effective) as { data: unknown }).data
+      )
+      return client
+    }
+    const saveButton = (name: string) => screen.queryByRole('button', { name })
+    const SAVE_EN = 'Always explain in English'
+    const SAVE_ZH = 'Always explain in Chinese'
+    const mockGet = apiService.getPreferences as jest.Mock
+    const mockPut = apiService.updatePreferences as jest.Mock
+
+    it('reads the preference only after the first definition and offers the shown language when it differs', async () => {
+      const answer = deferred()
+      mockLookup.mockReturnValueOnce(answer.promise).mockResolvedValue(english)
+      mockGet.mockResolvedValue(prefs('zh-Hans'))
+      renderPage()
+
+      await search('run')
+      expect(mockGet).not.toHaveBeenCalled()
+      await act(async () => answer.resolve(chinese))
+
+      expect(mockGet).toHaveBeenCalledTimes(1)
+      expect(saveButton(SAVE_EN)).not.toBeInTheDocument()
+      await press(en())
+      expect(await screen.findByRole('button', { name: SAVE_EN })).toBeVisible()
+      expect(saveButton(SAVE_ZH)).not.toBeInTheDocument()
+    })
+
+    it('offers Chinese when the preference is English and a Chinese definition is shown', async () => {
+      mockLookup.mockResolvedValue(chinese)
+      mockGet.mockResolvedValue(prefs('en'))
+      renderPage()
+
+      await search('run')
+
+      expect(await screen.findByRole('button', { name: SAVE_ZH })).toBeVisible()
+    })
+
+    it('is hidden on a miss and on a failed read', async () => {
+      mockGet.mockResolvedValue(prefs('zh-Hans'))
+      mockLookup.mockResolvedValueOnce(miss('en'))
+      renderPage()
+      await search('xyz')
+      await act(async () => {})
+      expect(saveButton(SAVE_EN)).not.toBeInTheDocument()
+
+      mockLookup.mockResolvedValueOnce({
+        success: false,
+        status: 500,
+        error: 'Boom',
+      })
+      await search('abc')
+      await act(async () => {})
+      expect(saveButton(SAVE_EN)).not.toBeInTheDocument()
+    })
+
+    it('stays hidden while the fresh read is pending, whatever a cached entry says', async () => {
+      const read = deferred()
+      mockLookup.mockResolvedValue(english)
+      mockGet.mockReturnValue(read.promise)
+      renderPage(withCachedPreference('zh-Hans'))
+
+      await search('run')
+      await act(async () => {})
+      expect(mockGet).toHaveBeenCalledTimes(1)
+      expect(saveButton(SAVE_EN)).not.toBeInTheDocument()
+
+      await act(async () => read.resolve(prefs('zh-Hans')))
+      expect(await screen.findByRole('button', { name: SAVE_EN })).toBeVisible()
+    })
+
+    it('stays hidden when the fresh read fails', async () => {
+      mockLookup.mockResolvedValue(english)
+      mockGet.mockResolvedValue({ success: false, status: 500, error: 'Boom' })
+      renderPage(withCachedPreference('zh-Hans'))
+
+      await search('run')
+      await act(async () => {})
+
+      expect(mockGet).toHaveBeenCalledTimes(1)
+      expect(saveButton(SAVE_EN)).not.toBeInTheDocument()
+    })
+
+    it('saves the shown language once, disabled meanwhile, without reading or recording again', async () => {
+      const saving = deferred()
+      mockLookup.mockResolvedValueOnce(chinese).mockResolvedValue(english)
+      mockGet.mockResolvedValue(prefs('zh-Hans'))
+      mockPut.mockReturnValue(saving.promise)
+      const client = renderPage()
+      const invalidate = jest.spyOn(client, 'invalidateQueries')
+      await search('run')
+      await press(en())
+      const button = await screen.findByRole('button', { name: SAVE_EN })
+      const reads = mockLookup.mock.calls.length
+      const recordings = mockRecord.mock.calls.length
+      const wordListInvalidations = () =>
+        invalidate.mock.calls.filter(
+          ([filters]) =>
+            JSON.stringify(filters?.queryKey) === JSON.stringify(['word-list'])
+        ).length
+
+      await press(button)
+      await waitFor(() => expect(button).toBeDisabled())
+      await press(button)
+
+      expect(mockPut).toHaveBeenCalledTimes(1)
+      expect(mockPut).toHaveBeenCalledWith({ explanationLanguage: 'en' })
+      const before = wordListInvalidations()
+
+      const saved = prefs('en')
+      await act(async () => saving.resolve(saved))
+
+      await waitFor(() => expect(saveButton(SAVE_EN)).not.toBeInTheDocument())
+      expect(client.getQueryData(['preferences'])).toEqual(
+        (saved as { data: unknown }).data
+      )
+      expect(wordListInvalidations()).toBe(before + 1)
+      expect(mockLookup).toHaveBeenCalledTimes(reads)
+      expect(mockRecord).toHaveBeenCalledTimes(recordings)
+    })
+
+    it('keeps the control enabled with an error when the save fails, and retries', async () => {
+      mockLookup.mockResolvedValueOnce(chinese).mockResolvedValue(english)
+      mockGet.mockResolvedValue(prefs('zh-Hans'))
+      mockPut
+        .mockResolvedValueOnce({ success: false, status: 500, error: 'Boom' })
+        .mockResolvedValueOnce(prefs('en'))
+      renderPage()
+      await search('run')
+      await press(en())
+      await press(await screen.findByRole('button', { name: SAVE_EN }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        "Couldn't save the explanation language."
+      )
+      expect(screen.getByRole('button', { name: SAVE_EN })).toBeEnabled()
+
+      await press(screen.getByRole('button', { name: SAVE_EN }))
+
+      expect(mockPut).toHaveBeenCalledTimes(2)
+      await waitFor(() => expect(saveButton(SAVE_EN)).not.toBeInTheDocument())
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
   })
 })

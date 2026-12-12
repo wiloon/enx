@@ -12,6 +12,7 @@ import DeleteAccountCard from '@/components/app/DeleteAccountCard'
 import { unwrap } from '@/lib/apiResult'
 import {
   EXPLANATION_LANGUAGES,
+  SAVE_FAILED_MESSAGE,
   selectedExplanationLanguage,
 } from '@/lib/explanationLanguage'
 
@@ -104,7 +105,7 @@ export default function SettingsPage() {
             </div>
             {saveLanguage.isError && (
               <p role="alert" className="text-sm text-destructive">
-                Couldn&apos;t save the explanation language.
+                {SAVE_FAILED_MESSAGE}
               </p>
             )}
           </CardContent>
