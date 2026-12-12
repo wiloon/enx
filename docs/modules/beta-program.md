@@ -17,7 +17,7 @@ How credits are held, spent and granted in general, including the join-credit le
 
 ## 2. Main flows
 
-**Create a program.** On `/admin/beta` the admin enters a name and join credits (1 to 5000; the field is prefilled with the Pro monthly credits when that is a valid amount). `Admin.CreateProgram` validates, `AdminStore.CreateProgram` stores it. The join credits are fixed at creation: no endpoint edits them. A program has no end date and no expiry setting for its credits.
+**Create a program.** On `/admin/beta` the admin enters a name and join credits (1 to 5000; the field is prefilled with the Pro monthly credits when that is a valid amount). `Admin.CreateProgram` validates, `AdminStore.CreateProgram` stores it. The join credits are fixed at creation: no endpoint edits them. The admin also enters an end date (`ends_at`, required, at most 367 days ahead): the program counts as ended from that instant. There is no expiry setting for its credits.
 
 **Create and revoke a link.** `Admin.CreateLink` takes a claim cap (1 to 1000), an optional single allowed email and an optional expiry in the future, and gives the link a fresh 24-byte random URL-safe token. A program that has ended refuses new links (`ErrProgramEnded`). The admin page copies the full `/join/<token>` URL. `RevokeLink` sets `revoked_at` once; a second revoke keeps the first timestamp. The link list shows each link's state: `active`, `revoked`, `expired`, `full` or `program_ended` (`LinkState`).
 
@@ -73,8 +73,8 @@ Limits: join credits 1 to 5000 (`MaxJoinCredits`), claim cap 1 to 1000 (`MaxLink
 | The claim page shows no join button until sign-in, and claims only on click | ADR-123 (Decision 2) | `BetaJoin` in `enx-ui/src/components/beta/BetaJoin.tsx` |
 | A successful claim offers `/welcome` and `/account`, with no redirect | ADR-123 (Decision 3) | `BetaJoin` in `enx-ui/src/components/beta/BetaJoin.tsx` |
 | Ending a program ends its active memberships with `program_ended` and invalidates its links; credits are not taken back | ADR-123 (Decisions 1, 4, 6) | `AdminStore.EndProgram` in `enx-api/beta/adapters/admin.go`, `LinkState` in `enx-api/beta/admin.go` |
-| A program is ended only by an admin; ended programs cannot restart or take new links | ADR-123 (Decision 6, for programs without an end date) | `AdminStore.EndProgram`, `AdminStore.CreateLink` in `enx-api/beta/adapters/admin.go` |
-| Removing a member sets `removed`; an already-ended membership is unchanged | ADR-123 (Decision 6) | `AdminStore.RemoveMember` in `enx-api/beta/adapters/admin.go` |
+| A program ends by hand or at its `ends_at` (programs without one end by hand only); ended programs cannot restart or take new links | ADR-123 (Decisions 4 and 6) | `AdminStore.EndProgram`, `AdminStore.CreateLink` in `enx-api/beta/adapters/admin.go` |
+| Removing a member sets `removed`; an already-ended membership is unchanged; a membership still open in a program past its `ends_at` gets that end and `program_ended` | ADR-123 (Decision 6) | `AdminStore.RemoveMember` in `enx-api/beta/adapters/admin.go` |
 | Admin beta actions are audited by identifiers only | ADR-123 (Decision 6) | `audit` in `enx-api/beta/httpapi/admin.go` |
 | `/account` shows a Beta Tester badge while the user has an active membership | ADR-123 (Decision 7) | `ActiveProgramNames` in `enx-api/beta/adapters/memberships.go`, `GetMe` in `enx-api/account/httpapi/me.go`, `enx-ui/src/app/(default)/(app)/account/page.tsx` |
 | The admin user page lists all of a user's memberships, ended ones included | ADR-123 (Decision 7) | `MembershipsOf` in `enx-api/beta/adapters/memberships.go`, `BetaMemberships` in `enx-ui/src/app/(default)/(app)/admin/users/[id]/page.tsx` |
@@ -84,7 +84,7 @@ Limits: join credits 1 to 5000 (`MaxJoinCredits`), claim cap 1 to 1000 (`MaxLink
 
 **Where the code and an ADR disagree** (the code is described above; none of these is decided here):
 
-- ADR-123 Decisions 6 and 8: a program has a required end date, ends on its own and can be extended. The code ends a program only by hand (see End a program above).
+- ADR-123 Decisions 6 and 8: a program has a required end date, ends on its own and can be extended. The code stores the end date and treats a program as ended from it (see End a program above); the sweep that stores the end and the extension are outstanding (#1680).
 - ADR-123 Decisions 4 and 8: join credits can expire, chosen per program. The code has no expiry setting, and `GrantBetaTx` in `enx-api/billing/credit/beta.go` grants to the pool described in [credits-and-ai-access.md](credits-and-ai-access.md).
 - ADR-123 Decision 4: the credits' expiry is stated wherever they are offered. `/beta?invite=<token>` shows only the amount (`getCreditsAmount` in `enx-ui/src/components/beta/BetaCredits.tsx`, copy in `enx-ui/messages/en.json` and `enx-ui/messages/zh.json`), with no expiry copy.
 - ADR-123 Decision 2: the public preview carries the credits' expiry mode. `previewBody` in `enx-api/beta/httpapi/handler.go` returns only `state`, `programName` and `credits`.
