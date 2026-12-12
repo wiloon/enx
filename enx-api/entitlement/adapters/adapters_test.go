@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"enx-api/billing/credit"
+	"enx-api/dictionary"
+	"enx-api/entitlement"
 	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
 
@@ -121,5 +123,57 @@ func TestBillingTopupBalanceUsesTheHandleItWasBuiltOn(t *testing.T) {
 	}
 	if got != 11 {
 		t.Errorf("TopupBalance = %d, want 11 from the first database", got)
+	}
+}
+
+type noSubscriptions struct{}
+
+func (noSubscriptions) IsActiveSubscriber(context.Context, string) (bool, error) { return false, nil }
+
+// ADR-123 Decision 4: through the production adapter, an unexpired beta pool
+// makes a paid quota tier and lets the user on AI without the trial limits,
+// whatever the top-up pool holds; an expired one counts as nothing, before
+// any sweep.
+func TestBetaPoolDecidesTierAndAIAccessUntilItExpires(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ctx := context.Background()
+	live, past := time.Now().Add(time.Hour).Unix(), time.Now().Add(-time.Second).Unix()
+	for _, a := range []sqlitex.CreditAccount{
+		{UserId: "beta-debt", TopupBalance: -5, BetaBalance: 10, BetaExpiresAt: &live, UpdatedAt: 1},
+		{UserId: "beta-expired", TopupBalance: -5, BetaBalance: 10, BetaExpiresAt: &past, UpdatedAt: 1},
+	} {
+		if err := db.Create(&a).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	billing := NewBilling(db, noSubscriptions{})
+
+	for user, want := range map[string]struct {
+		tier dictionary.QuotaTier
+		ai   entitlement.Status
+	}{
+		"beta-debt":    {dictionary.TierPaid, entitlement.Status{CanUseAI: true}},
+		"beta-expired": {dictionary.TierFree, entitlement.Status{}},
+	} {
+		tier, err := dictionary.QuotaTierOf(ctx, billing, user)
+		if err != nil || tier != want.tier {
+			t.Errorf("%s: tier = %v, %v, want %v", user, tier, err, want.tier)
+		}
+		status, err := entitlement.NewService(billing).Status(ctx, user)
+		if err != nil || status != want.ai {
+			t.Errorf("%s: status = %+v, %v, want %+v", user, status, err, want.ai)
+		}
+	}
+}
+
+func TestFailedBetaReadLeavesTheTierUnknown(t *testing.T) {
+	db := sqlitextest.Open(t)
+	if err := db.Migrator().DropTable(&sqlitex.CreditAccount{}); err != nil {
+		t.Fatal(err)
+	}
+
+	tier, err := dictionary.QuotaTierOf(context.Background(), NewBilling(db, noSubscriptions{}), "u1")
+	if err == nil || tier != dictionary.TierUnknown {
+		t.Fatalf("tier = %v, %v, want TierUnknown and the error", tier, err)
 	}
 }

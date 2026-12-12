@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"enx-api/billing/credit"
+	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
@@ -157,6 +158,45 @@ func TestMeReportsTrial(t *testing.T) {
 	want := before.Add(7 * 24 * time.Hour).Unix()
 	if body.Credits.TrialExpiresAt == nil || *body.Credits.TrialExpiresAt < want || *body.Credits.TrialExpiresAt > want+5 {
 		t.Fatalf("trialExpiresAt = %v, want about %d", body.Credits.TrialExpiresAt, want)
+	}
+}
+
+// ADR-123 Decision 4: /billing/me reports the unexpired beta pool and its
+// expiry, and 0 / null once the pool is expired or when there is none.
+func TestMeReportsBetaPool(t *testing.T) {
+	db := sqlitextest.Open(t)
+	live, past := time.Now().Add(time.Hour).Unix(), time.Now().Add(-time.Second).Unix()
+	for _, a := range []sqlitex.CreditAccount{
+		{UserId: "u-me-beta", BetaBalance: 30, BetaExpiresAt: &live, UpdatedAt: 1},
+		{UserId: "u-me-beta-expired", BetaBalance: 30, BetaExpiresAt: &past, UpdatedAt: 1},
+	} {
+		if err := db.Create(&a).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := newTestBillingHandler(credit.NewLedger(db), nil, "https://example.com", testStripe())
+
+	for user, want := range map[string]struct {
+		balance float64
+		expires any
+	}{
+		"u-me-beta":         {30, float64(live)},
+		"u-me-beta-expired": {0, nil},
+		"u-me-no-beta":      {0, nil},
+	} {
+		w := doRequest(t, http.MethodGet, "/billing/me", h.Me, user, ``)
+		var body struct {
+			Credits map[string]any `json:"credits"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if v, ok := body.Credits["betaExpiresAt"]; !ok || v != want.expires {
+			t.Errorf("%s: betaExpiresAt = %v (present=%v), want %v", user, v, ok, want.expires)
+		}
+		if body.Credits["betaBalance"] != want.balance {
+			t.Errorf("%s: betaBalance = %v, want %v", user, body.Credits["betaBalance"], want.balance)
+		}
 	}
 }
 

@@ -159,3 +159,4 @@ func TestQuotaUsageDeleteOutsideRetentionKeepsTheWindow(t *testing.T) {
 		t.Fatalf("deleted %d, left %v; want 1 deleted and [2026-10-10 2026-11-10] kept", deleted, days)
 	}
 }
+func (freeUser) BetaBalance(context.Context, string) (int64, error) { return 0, nil }

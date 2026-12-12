@@ -411,3 +411,6 @@ func TestEntriesRejectsAnUnsupportedExplanationLanguage(t *testing.T) {
 		}
 	}
 }
+func (freeTier) BetaBalance(context.Context, string) (int64, error)    { return 0, nil }
+func (unknownTier) BetaBalance(context.Context, string) (int64, error) { return 0, nil }
+func (topupTier) BetaBalance(context.Context, string) (int64, error)   { return 0, nil }

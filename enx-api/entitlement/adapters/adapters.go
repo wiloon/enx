@@ -54,6 +54,13 @@ func (b Billing) TopupBalance(ctx context.Context, userID string) (int64, error)
 	return account.TopupBalance, nil
 }
 
+// BetaBalance returns userID's spendable beta pool credit (ADR-123 Decision 4):
+// 0 once the pool has expired.
+func (b Billing) BetaBalance(ctx context.Context, userID string) (int64, error) {
+	set, err := credit.NewLedger(b.db).PoolSet(ctx, userID)
+	return set.Beta, err
+}
+
 // TrialBalance returns userID's spendable sign-up trial credit (ADR-048).
 func (b Billing) TrialBalance(ctx context.Context, userID string) (int64, error) {
 	balance, _, err := credit.NewLedger(b.db).Trial(ctx, userID)

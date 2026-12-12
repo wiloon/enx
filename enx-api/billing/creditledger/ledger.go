@@ -77,7 +77,8 @@ const (
 )
 
 // sourceOf maps a row to its source. An EXPIRE is the trial's unless its
-// feature says it forfeited a subscription period's leftover (ADR-063).
+// feature says it forfeited a subscription period's leftover (ADR-063) or the
+// beta pool (ADR-123).
 func sourceOf(txnType, feature string) Source {
 	switch txnType {
 	case "GRANT_TOPUP", "GRANT_SUBSCRIPTION":
@@ -87,8 +88,11 @@ func sourceOf(txnType, feature string) Source {
 	case "CLAWBACK":
 		return SourceRefund
 	case "EXPIRE":
-		if feature == "subscription" {
+		switch feature {
+		case "subscription":
 			return SourceStripe
+		case "beta":
+			return SourceBeta
 		}
 		return SourceTrial
 	case "GRANT_TRIAL":

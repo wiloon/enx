@@ -133,3 +133,4 @@ func TestQuotaMeterFailsOpenWhenTheStoreFails(t *testing.T) {
 		t.Fatalf("got %v, want allowed", err)
 	}
 }
+func (fakeSubscriptions) BetaBalance(context.Context, string) (int64, error) { return 0, nil }

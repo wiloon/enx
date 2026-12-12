@@ -411,3 +411,4 @@ func TestWordLookupRecorderFailureReturns500WithoutLeakingTheError(t *testing.T)
 		t.Fatalf("raw error leaked into the response: %s", w.Body.String())
 	}
 }
+func (quotaSubscriber) BetaBalance(context.Context, string) (int64, error) { return 0, nil }
