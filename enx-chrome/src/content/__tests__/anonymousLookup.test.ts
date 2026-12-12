@@ -5,7 +5,6 @@
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { deferred } from '@/test/deferred'
 import {
-// jscpd:ignore-start (suite-local mock wiring and message types, as in the sibling content suites)
   clickWord as pageClickWord,
   installPageStubs,
   settle,
@@ -39,7 +38,6 @@ const ARTICLE_TEXT =
   'The quick fox jumps over the lazy dog while the patient reader keeps ' +
   'reading this paragraph about animals.'
 const SAVE_PROMPT = 'Sign in to save this word and see it underlined next time.'
-// jscpd:ignore-end (suite-local mock wiring and message types, as in the sibling content suites)
 const NOT_FOUND = 'No definition found. Sign in to get an AI explanation.'
 const LIMIT =
   "You've reached today's limit for lookups without an account. Sign in to keep going."
@@ -94,8 +92,6 @@ const canned = (message: Message): unknown =>
     ? { success: true, autoEnable: false }
     : { success: true }
 
-
-// jscpd:ignore-start (suite-local content-script loader mirroring the sibling suites)
 const loadContentScript = async () => {
   await jest.isolateModulesAsync(async () => {
     const { config } = await import('@/config/env')
@@ -110,7 +106,6 @@ const loadContentScript = async () => {
       listener(request, {}, resolve as Callback)
     })
 }
-// jscpd:ignore-end (suite-local content-script loader mirroring the sibling suites)
 
 const fetches = () =>
   (global.fetch as jest.Mock).mock.calls as [string, RequestInit][]
