@@ -78,7 +78,7 @@ const COPY = {
     ],
     channels: [
       /工具栏弹窗中的“Send feedback”/,
-      /账户菜单、页脚和每个帮助页末尾的“Send feedback”/,
+      /账户菜单中的“Send feedback”/,
       /发送邮件/,
     ],
   },
@@ -87,14 +87,27 @@ const COPY = {
 // The website line depends on the edition: the China deployment redirects
 // /account and /help to /, so there it names only the footer. Its default
 // language is unprefixed (zh), so /beta is Chinese and /en/beta English.
+const LOCATIONS = {
+  en: {
+    account: /account menu/i,
+    footer: /footer/i,
+    help: /help page/i,
+  },
+  zh: {
+    account: /账户菜单中的“Send feedback”/,
+    footer: /页脚中的“发送反馈”/,
+    help: /帮助页末尾的“Send feedback”/,
+  },
+} as const
+
 describe.each([
-  ['global', 'en', /account menu.*footer.*help page/i],
-  ['global', 'zh', /账户菜单.*页脚.*帮助页/],
-  ['cn', 'zh', /页脚/],
-  ['cn', 'en', /footer/i],
+  ['global', 'en', { account: true, footer: true, help: true }],
+  ['global', 'zh', { account: true, footer: true, help: true }],
+  ['cn', 'zh', { account: false, footer: true, help: false }],
+  ['cn', 'en', { account: false, footer: true, help: false }],
 ] as const)(
   'the website feedback line (%s edition, %s)',
-  (edition, locale, line) => {
+  (edition, locale, expected) => {
     beforeEach(() =>
       setRuntimeEnv(
         edition === 'cn'
@@ -104,14 +117,16 @@ describe.each([
     )
     afterEach(() => setRuntimeEnv({}))
 
-    it('names exactly the locations the edition serves', async () => {
-      await renderBeta(locale)
-      const item = within(screen.getByRole('main')).getAllByRole('listitem')[1]
-      const text = item.textContent ?? ''
-
-      expect(text).toMatch(line)
-      expect(/account menu|账户菜单/i.test(text)).toBe(edition === 'global')
-      expect(/help page|帮助页/i.test(text)).toBe(edition === 'global')
+    describe.each(['account', 'footer', 'help'] as const)('%s', (where) => {
+      it(expected[where] ? 'is named' : 'is not named', async () => {
+        await renderBeta(locale)
+        const item = within(screen.getByRole('main')).getAllByRole(
+          'listitem'
+        )[1]
+        expect(LOCATIONS[locale][where].test(item.textContent ?? '')).toBe(
+          expected[where]
+        )
+      })
     })
   }
 )
