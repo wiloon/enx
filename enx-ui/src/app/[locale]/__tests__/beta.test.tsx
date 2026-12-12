@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react'
 import BetaPage from '../beta/page'
 import { renderWithIntl } from '@/test-utils/intl'
 import { LEGAL } from '@/lib/legal'
+import { setRuntimeEnv } from '@/test/runtimeEnv'
 
 jest.mock('@/auth/context', () =>
   jest.requireActual('@/test-utils/signedOutAuth')
@@ -82,6 +83,53 @@ const COPY = {
     ],
   },
 } as const
+
+// The website line depends on the edition: the China deployment redirects
+// /account and /help to /, so there it names only the footer. Its default
+// language is unprefixed (zh), so /beta is Chinese and /en/beta English.
+const LOCATIONS = {
+  en: {
+    account: /account menu/i,
+    footer: /footer/i,
+    help: /help page/i,
+  },
+  zh: {
+    account: /账户菜单/,
+    footer: /页脚/,
+    help: /帮助页/,
+  },
+} as const
+
+describe.each([
+  ['global', 'en', { account: true, footer: true, help: true }],
+  ['global', 'zh', { account: true, footer: true, help: true }],
+  ['cn', 'zh', { account: false, footer: true, help: false }],
+  ['cn', 'en', { account: false, footer: true, help: false }],
+] as const)(
+  'the website feedback line (%s edition, %s)',
+  (edition, locale, expected) => {
+    beforeEach(() =>
+      setRuntimeEnv(
+        edition === 'cn'
+          ? { EDITION: 'cn', UI_DEFAULT_LANGUAGE: 'zh' }
+          : { EDITION: 'global' }
+      )
+    )
+    afterEach(() => setRuntimeEnv({}))
+
+    describe.each(['account', 'footer', 'help'] as const)('%s', (where) => {
+      it(expected[where] ? 'is named' : 'is not named', async () => {
+        await renderBeta(locale)
+        const item = within(screen.getByRole('main')).getAllByRole(
+          'listitem'
+        )[1]
+        expect(LOCATIONS[locale][where].test(item.textContent ?? '')).toBe(
+          expected[where]
+        )
+      })
+    })
+  }
+)
 
 describe.each(['en', 'zh'] as const)('the beta page (%s)', (locale) => {
   const copy = COPY[locale]

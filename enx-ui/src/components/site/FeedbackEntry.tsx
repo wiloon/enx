@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { usePathname } from 'next/navigation'
 import { X } from 'lucide-react'
@@ -9,6 +9,8 @@ import FeedbackSentToast from '@/components/app/FeedbackSentToast'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/hooks/useAuth'
 import { useEscapeKey } from '@/hooks/useEscapeKey'
+
+let dialogOpen = false
 
 // The footer's "Send feedback" (ADR-076 Decision 10). Signed in, it opens the
 // account menu's FeedbackDialog; signed out, nothing goes to enx-api and a
@@ -30,13 +32,23 @@ export default function FeedbackEntry({
   const [sent, setSent] = useState(false)
   const close = () => setOpen(false)
 
+  // The page has several triggers (help page end, footer); a modal dialog
+  // leaves the others keyboard-reachable, so only one may be open at a time.
+  useEffect(() => {
+    if (!open) return
+    dialogOpen = true
+    return () => {
+      dialogOpen = false
+    }
+  }, [open])
+
   return (
     <>
       <button
         type="button"
         className="hover:text-foreground"
         onClick={() => {
-          if (!isLoading) setOpen(true)
+          if (!isLoading && !dialogOpen) setOpen(true)
         }}
       >
         {label}

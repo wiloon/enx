@@ -2,6 +2,8 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import SiteHeader from '@/components/site/SiteHeader'
 import SiteFooter from '@/components/site/SiteFooter'
+import FeedbackEntry from '@/components/site/FeedbackEntry'
+import { editionLegal } from '@/lib/legal'
 import { SITE } from '@/lib/site'
 
 const links = [
@@ -35,6 +37,16 @@ export default function HelpLayout({ children }: { children: ReactNode }) {
       </div>
       <main className="mx-auto min-h-[60vh] max-w-3xl space-y-8 p-6 leading-relaxed [overflow-wrap:anywhere] md:py-12 [&_a]:rounded-sm [&_a]:text-brand [&_a]:underline-offset-4 [&_a:hover]:underline [&_a:active]:opacity-80 [&_a:focus-visible]:outline-2 [&_a:focus-visible]:outline-offset-4 [&_a:focus-visible]:outline-ring [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-sm">
         {children}
+        <p className="flex flex-wrap items-center gap-x-2 border-t pt-6 text-sm text-muted-foreground">
+          <span>Something unclear or broken?</span>
+          <span className="[&_button]:font-medium [&_button]:text-brand [&_button]:underline-offset-4 [&_button:hover]:underline">
+            <FeedbackEntry
+              label="Send feedback"
+              signInOffered
+              contactEmail={editionLegal().contactEmail}
+            />
+          </span>
+        </p>
       </main>
       <SiteFooter />
     </>
