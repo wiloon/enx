@@ -4,11 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"enx-api/utils/sqlitex"
+
+	"gorm.io/gorm"
 )
 
 // endsAt is a valid scheduled end for the programs the tests create.
@@ -35,20 +36,7 @@ func TestCreateProgramRequiresAnEndWithinTheSafetyBound(t *testing.T) {
 		"over 367 days":  at.Add(367*24*time.Hour + time.Millisecond).UnixMilli(),
 		"a year and one": at.Add(368 * 24 * time.Hour).UnixMilli(),
 	}
-	for name, v := range bad {
-		t.Run(name, func(t *testing.T) {
-			req := map[string]any{"name": "Bad", "join_credits": 250}
-			if v != nil {
-				req["ends_at"] = v
-			}
-			if code, body := e.admin(t, "POST", "/admin/beta/programs", req); code != 400 {
-				t.Fatalf("create = %d %v, want 400", code, body)
-			}
-			if _, progs := e.programs(t); len(progs) != 1 {
-				t.Fatalf("programs = %d, want only the valid one", len(progs))
-			}
-		})
-	}
+	e.rejectsEachProgram(t, "ends_at", map[string]any{"join_credits": 250}, bad)
 	if code, _ := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Edge", "join_credits": 250, "ends_at": at.Add(367 * 24 * time.Hour).UnixMilli()}); code != 200 {
 		t.Errorf("exactly 367 days = %d, want 200", code)
 	}
@@ -61,11 +49,7 @@ func TestAdminTreatsAProgramPastItsEndAsEndedBeforeAnySweep(t *testing.T) {
 	e.account(t, "u1", "u1@example.com")
 	e.account(t, "u2", "u2@example.com")
 	programID, linkID, token := e.newProgramAndLink(t, 5)
-	for _, u := range []string{"u1", "u2"} {
-		if code, body := e.call(t, "POST", "/beta/invites/"+token+"/claim", u, false, nil); code != 200 {
-			t.Fatalf("claim by %s = %d %v", u, code, body)
-		}
-	}
+	e.claimAll(t, token, "u1", "u2")
 	*e.clock = time.UnixMilli(endsAt).Add(2 * time.Hour)
 
 	if _, progs := e.programs(t); progs[0].(map[string]any)["ended_at"] != float64(endsAt) {
@@ -139,32 +123,17 @@ func TestInviteIsEndedAtTheScheduledInstant(t *testing.T) {
 // A program from before ends_at existed has no scheduled end: it migrates,
 // lists ends_at null, can be claimed, and is refused once ended by hand.
 func TestPreChangeProgramHasNoEndDateAndIsEndedByHandOnly(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "enx.db")
-	previous := sqlitex.DB
-	t.Cleanup(func() { sqlitex.DB = previous })
-	db, err := sqlitex.InitWithLogLevel(path, "warn")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Exec("ALTER TABLE beta_programs DROP COLUMN ends_at").Error; err != nil {
-		t.Fatal(err)
-	}
-	for _, q := range []string{
-		"INSERT INTO users (id, auth_subject, email, status, created_at) VALUES ('u1', 'sub_u1', 'a@example.com', 'active', 1)",
-		"INSERT INTO beta_programs (id, name, created_at, join_credits) VALUES (1, 'Old', 1, 400)",
-		"INSERT INTO beta_invite_links (program_id, token, max_claims, claim_count, created_at) VALUES (1, 'old-tok', 5, 0, 1)",
-	} {
-		if err := db.Exec(q).Error; err != nil {
-			t.Fatalf("%s: %v", q, err)
+	db := openPreChange(t, "ends_at", func(db *gorm.DB) {
+		for _, q := range []string{
+			"INSERT INTO users (id, auth_subject, email, status, created_at) VALUES ('u1', 'sub_u1', 'a@example.com', 'active', 1)",
+			"INSERT INTO beta_programs (id, name, created_at, join_credits) VALUES (1, 'Old', 1, 400)",
+			"INSERT INTO beta_invite_links (program_id, token, max_claims, claim_count, created_at) VALUES (1, 'old-tok', 5, 0, 1)",
+		} {
+			if err := db.Exec(q).Error; err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
 		}
-	}
-	closeDB(t, db)
-
-	db, err = sqlitex.InitWithLogLevel(path, "warn")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { closeDB(t, db) })
+	})
 	e := newAdminEnvOn(t, db, 1000)
 
 	if _, progs := e.programs(t); len(progs) != 1 || progs[0].(map[string]any)["ends_at"] != nil || progs[0].(map[string]any)["ended_at"] != nil {

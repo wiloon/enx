@@ -164,11 +164,7 @@ func TestAdminProgramLifecycleKeepsCreditsAndHistory(t *testing.T) {
 		t.Fatalf("program before end = %v", p)
 	}
 
-	for _, u := range []string{"u1", "u2"} {
-		if code, body := e.call(t, "POST", "/beta/invites/"+token+"/claim", u, false, nil); code != 200 {
-			t.Fatalf("claim by %s = %d %v", u, code, body)
-		}
-	}
+	e.claimAll(t, token, "u1", "u2")
 	code, body = e.admin(t, "GET", fmt.Sprintf("/admin/beta/programs/%d/members", programID), nil)
 	if l := listLink(t, e, programID); l["claim_count"] != float64(2) || l["max_claims"] != float64(5) {
 		t.Fatalf("link counts = %v", l)
@@ -249,6 +245,40 @@ func TestAdminProgramLifecycleKeepsCreditsAndHistory(t *testing.T) {
 	}
 	if strings.Contains(logs, token) || strings.Contains(logs, "example.com") {
 		t.Errorf("audit log leaks a token or email:\n%s", logs)
+	}
+}
+
+// claimAll has each user claim the link token.
+func (e adminEnv) claimAll(t *testing.T, token string, users ...string) {
+	t.Helper()
+	for _, u := range users {
+		if code, body := e.call(t, "POST", "/beta/invites/"+token+"/claim", u, false, nil); code != 200 {
+			t.Fatalf("claim by %s = %d %v", u, code, body)
+		}
+	}
+}
+
+// rejectsEachProgram posts a program for every bad value of field, merged into
+// base, and expects 400 with only the one stored program left. A nil value
+// leaves the field out.
+func (e adminEnv) rejectsEachProgram(t *testing.T, field string, base map[string]any, bad map[string]any) {
+	t.Helper()
+	for name, v := range bad {
+		t.Run(name, func(t *testing.T) {
+			req := map[string]any{"name": "Bad"}
+			for k, bv := range base {
+				req[k] = bv
+			}
+			if v != nil {
+				req[field] = v
+			}
+			if code, body := e.admin(t, "POST", "/admin/beta/programs", req); code != 400 {
+				t.Fatalf("create = %d %v, want 400", code, body)
+			}
+			if _, progs := e.programs(t); len(progs) != 1 {
+				t.Fatalf("programs = %d, want the one created before", len(progs))
+			}
+		})
 	}
 }
 
@@ -390,20 +420,7 @@ func TestCreateProgramStoresJoinCreditsAndRejectsInvalidOnes(t *testing.T) {
 		// float64 rounds this to 5000, so it must be judged on the original text.
 		"rounds to a whole number": json.RawMessage("5000.0000000000001"),
 	}
-	for name, v := range bad {
-		t.Run(name, func(t *testing.T) {
-			req := map[string]any{"name": "Bad", "ends_at": endsAt}
-			if v != nil {
-				req["join_credits"] = v
-			}
-			if code, body := e.admin(t, "POST", "/admin/beta/programs", req); code != 400 {
-				t.Fatalf("create = %d %v, want 400", code, body)
-			}
-			if _, progs := e.programs(t); len(progs) != 1 {
-				t.Fatalf("programs = %d, want the one created before", len(progs))
-			}
-		})
-	}
+	e.rejectsEachProgram(t, "join_credits", map[string]any{"ends_at": endsAt}, bad)
 	for _, edge := range []int{1, 5000} {
 		if code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Edge", "join_credits": edge, "ends_at": endsAt}); code != 200 {
 			t.Errorf("join_credits %d = %d %v, want 200", edge, code, body)
