@@ -873,6 +873,14 @@ describe('explanation language switch', () => {
         explanationLanguage: { value: effective, effective, editable: true },
       },
     })
+    const withCachedPreference = (effective: string) => {
+      const client = new QueryClient()
+      client.setQueryData(
+        ['preferences'],
+        (prefs(effective) as { data: unknown }).data
+      )
+      return client
+    }
     const saveButton = (name: string) => screen.queryByRole('button', { name })
     const SAVE_EN = 'Always explain in English'
     const SAVE_ZH = 'Always explain in Chinese'
@@ -928,15 +936,7 @@ describe('explanation language switch', () => {
       const read = deferred()
       mockLookup.mockResolvedValue(english)
       mockGet.mockReturnValue(read.promise)
-      const client = new QueryClient()
-      client.setQueryData(['preferences'], {
-        explanationLanguage: {
-          value: 'en',
-          effective: 'en',
-          editable: true,
-        },
-      })
-      renderPage(client)
+      renderPage(withCachedPreference('en'))
 
       await search('run')
       await act(async () => {})
@@ -950,15 +950,7 @@ describe('explanation language switch', () => {
     it('stays hidden when the fresh read fails', async () => {
       mockLookup.mockResolvedValue(english)
       mockGet.mockResolvedValue({ success: false, status: 500, error: 'Boom' })
-      const client = new QueryClient()
-      client.setQueryData(['preferences'], {
-        explanationLanguage: {
-          value: 'zh-Hans',
-          effective: 'zh-Hans',
-          editable: true,
-        },
-      })
-      renderPage(client)
+      renderPage(withCachedPreference('zh-Hans'))
 
       await search('run')
       await act(async () => {})
