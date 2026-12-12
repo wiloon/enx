@@ -116,6 +116,7 @@ const paragraph = () =>
 const overlays = () => document.querySelectorAll('#enx-anchored-overlay')
 const inPopover = (testId: string) =>
   overlays()[0]?.shadowRoot?.querySelector(`[data-testid="${testId}"]`) ?? null
+// jscpd:ignore-start (existing page-driving helpers of this file, shifted by the new switch tests)
 const underlined = () =>
   [...CSS.highlights]
     .filter(([name]) => name.startsWith('enx-hl-'))
@@ -160,6 +161,7 @@ beforeAll(() => {
   Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
   Range.prototype.getBoundingClientRect = () => BOX as DOMRect
 })
+// jscpd:ignore-end (end of the shifted page-driving helpers)
 
 beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})
@@ -567,9 +569,7 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
       request.explanationLanguage
         ? {
             status: 429,
-            body: { code: 'too_many_requests',
-              message: RATE_MESSAGE,
-            },
+            body: { code: 'too_many_requests', message: RATE_MESSAGE },
           }
         : found(request.word, 'en')
     await startReading()
