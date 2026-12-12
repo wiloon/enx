@@ -575,11 +575,8 @@ const showWordPopover = async (word: string, reference: Range) => {
         onAiLookup={callbacks.aiLookup}
         onSignIn={() => void sendRuntimeMessage({ action: 'openWebSignIn' })}
         onRetryUnverified={callbacks.retryUnverified}
-        onExplanationLanguageChanged={
-          callbacks.offersLanguageSwitch
-            ? callbacks.explanationLanguageChanged
-            : undefined
-        }
+        onExplanationLanguageChanged={callbacks.explanationLanguageChanged}
+        anonymous={!callbacks.offersSaveControl}
       />
     </Provider>
   )

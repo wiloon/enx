@@ -16,6 +16,7 @@ jest.mock('@/services/api', () => ({
 
 import { sendMessageToBackground } from '@/services/api'
 import { pendingSentenceKey } from '@/lib/sidePanel'
+import { deferred } from '@/test/deferred'
 import {
   emptyPanelHistory,
   panelHistoryKey,
@@ -307,13 +308,6 @@ describe('SidePanel shared history (ADR-090)', () => {
     const SENTENCE = 'Cats are great pets.'
     const countOf = (type: string) =>
       mockSendMessage.mock.calls.filter(([m]) => m?.type === type).length
-    const deferred = <T,>() => {
-      let resolve!: (value: T) => void
-      const promise = new Promise<T>(r => {
-        resolve = r
-      })
-      return { promise, resolve }
-    }
     const fireSentence = (eventId: string, word = '') =>
       fireStorageChange(
         {
