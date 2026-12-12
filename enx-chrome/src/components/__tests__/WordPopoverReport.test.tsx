@@ -80,6 +80,7 @@ const renderPopover = (
       />
     </Provider>
   )
+  return store
 }
 
 const showing = (word: WordData) => (store: ReturnType<typeof createStore>) =>
@@ -178,15 +179,13 @@ describe('WordPopover report form', () => {
     expect(sendButton()).toBeEnabled()
   })
 
-  it('sends the builder submission once for a double click, with the senses shown when the form opened', async () => {
+  it('sends the builder submission with the senses shown when the form opened', async () => {
     renderPopover(showing(EN))
     open()
     fireEvent.click(
       screen.getByLabelText('The explanation is in the wrong language')
     )
-    const send = sendButton()
-    fireEvent.click(send)
-    fireEvent.click(send)
+    fireEvent.click(sendButton())
 
     await waitFor(() => expect(submitted()).toHaveLength(1))
     expect(submitted()[0]).toMatchObject({
@@ -202,6 +201,135 @@ describe('WordPopover report form', () => {
       },
       context: { learningMode: true, adapter: 'default', articleSource: 'auto' },
     })
+    // The worker names the extension version and the browser.
+    expect(submitted()[0].context).not.toHaveProperty('browser')
+  })
+
+  it('submits only the senses that fit on screen when the popover is short', async () => {
+    // jsdom has no layout: the content overflows while more than one sense
+    // is rendered, as it does in a short viewport.
+    const scrollHeight = jest
+      .spyOn(Element.prototype, 'scrollHeight', 'get')
+      .mockImplementation(function (this: Element) {
+        return this.querySelectorAll('[data-testid="word-popover-sense"]')
+          .length > 1
+          ? 500
+          : 100
+      })
+    const clientHeight = jest
+      .spyOn(Element.prototype, 'clientHeight', 'get')
+      .mockReturnValue(100)
+    try {
+      // The lookup lands after the popover mounted, as it does for a click:
+      // only then is the content element there to measure.
+      const store = renderPopover(() => {})
+      act(() => store.set(currentWordAtom, EN))
+      expect(screen.getAllByTestId('word-popover-sense')).toHaveLength(1)
+      open()
+      fireEvent.click(screen.getByLabelText('Something else'))
+      fireEvent.click(sendButton())
+
+      await waitFor(() => expect(submitted()).toHaveLength(1))
+      expect(submitted()[0].details.definition).toBe(
+        'v To move fast. — I run daily.'
+      )
+    } finally {
+      scrollHeight.mockRestore()
+      clientHeight.mockRestore()
+    }
+  })
+
+  it('sends once when two submissions arrive before React commits the pending state', async () => {
+    let finish: (value: unknown) => void = () => {}
+    runtimeSend.mockImplementation(
+      () => new Promise(resolve => (finish = resolve))
+    )
+    renderPopover(showing(ZH))
+    open()
+    fireEvent.click(screen.getByLabelText('Something else'))
+    const form = screen.getByTestId('definition-report-form')
+    act(() => {
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+    })
+    await act(async () => finish({ success: true }))
+
+    expect(submitted()).toHaveLength(1)
+  })
+
+  it('reports the definition the form opened on when a lookup lands before Send', async () => {
+    const store = renderPopover(showing(EN))
+    open()
+    fireEvent.click(screen.getByLabelText('Something else'))
+    act(() => {
+      store.set(currentWordAtom, {
+        ...ZH,
+        Id: 'w-other',
+        Chinese: '别的释义',
+        Origin: 'ai',
+      })
+    })
+    fireEvent.click(sendButton())
+
+    await waitFor(() => expect(submitted()).toHaveLength(1))
+    expect(submitted()[0].details).toMatchObject({
+      wordId: 'w-run',
+      origin: 'wiktionary',
+      explanationLanguage: 'en',
+      definition: 'v To move fast. — I run daily.\nn An act of running.',
+    })
+  })
+
+  it('keeps Back off while a report is sending, so the form that sent is the one that closes', async () => {
+    let finish: (value: unknown) => void = () => {}
+    runtimeSend.mockImplementation(
+      () => new Promise(resolve => (finish = resolve))
+    )
+    renderPopover(showing(ZH))
+    open()
+    fireEvent.click(screen.getByLabelText('Something else'))
+    fireEvent.click(sendButton())
+
+    const back = await screen.findByRole('button', { name: 'Back' })
+    expect(back).toBeDisabled()
+    fireEvent.click(back)
+    expect(screen.getByTestId('definition-report-form')).toBeInTheDocument()
+
+    await act(async () => finish({ success: true }))
+    expect(screen.queryByTestId('definition-report-form')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Thanks — feedback sent'
+    )
+  })
+
+  it('counts and caps the text in code points, not UTF-16 units', async () => {
+    renderPopover(showing(ZH))
+    open()
+    const box = screen.getByLabelText('Tell us more (optional)')
+    fireEvent.change(box, { target: { value: `${'a'.repeat(1998)}😀😀😀` } })
+
+    expect([...(box as HTMLTextAreaElement).value]).toHaveLength(2000)
+    expect(screen.getByText('0 characters left')).toBeInTheDocument()
+    fireEvent.click(sendButton())
+
+    await waitFor(() => expect(submitted()).toHaveLength(1))
+    expect([...submitted()[0].text]).toHaveLength(2000)
+  })
+
+  it.each([
+    ['an edited URL', 'https://example.com/edited', 'https://example.com/edited'],
+    ['a cleared URL', '', ''],
+  ])('sends %s', async (_name, typed, sent) => {
+    renderPopover(showing(ZH))
+    open()
+    fireEvent.click(screen.getByLabelText('Something else'))
+    fireEvent.change(screen.getByLabelText('Page URL'), {
+      target: { value: typed },
+    })
+    fireEvent.click(sendButton())
+
+    await waitFor(() => expect(submitted()).toHaveLength(1))
+    expect(submitted()[0].url).toBe(sent)
   })
 
   it('returns to the definition with a toast that goes away after 3 seconds', async () => {

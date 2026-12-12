@@ -22,6 +22,9 @@ import { createClient, fakeSession } from '@/test/fakeWorkerAuth'
 
 createClient.mockResolvedValue(fakeSession('cache-user', async () => 'token'))
 import { __resetClerkClientCacheForTests } from '../background'
+import { openDictionaryCache } from '@/lib/dictionaryCache'
+import { buildDefinitionSubmission } from '@/lib/definitionFeedback'
+import type { WordData } from '@/types'
 
 const listener = (chrome.runtime.onMessage.addListener as jest.Mock).mock
   .calls[0][0]
@@ -622,4 +625,44 @@ describe('per-language dictionary cache (ADR-140)', () => {
       ;(chrome.storage.local.get as jest.Mock).mockReset()
     }
   })
+})
+
+it('serves a cached definition with the origin a definition report needs', async () => {
+  await send({ type: 'getOneWord', word: 'cat' })
+  const hit = (await send({ type: 'getOneWord', word: 'cat' })) as {
+    ecp: WordData
+  }
+
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(
+    buildDefinitionSubmission({
+      word: hit.ecp,
+      senses: [],
+      text: '',
+      url: '',
+      category: 'other',
+      page: { learningMode: false },
+    }).details.origin
+  ).toBe('ecdict')
+})
+
+it('fetches again a definition cached before origins were kept', async () => {
+  const { Origin: _origin, ...legacy } = definition
+  const db = await openDictionaryCache(indexedDB)
+  await db.put('entries', {
+    key: 'zh-Hans:cat',
+    language: 'zh-Hans',
+    word: 'cat',
+    entry: legacy,
+    cachedAt: Date.now(),
+    lastUsedAt: Date.now(),
+  })
+  db.close()
+
+  const first = (await send({ type: 'getOneWord', word: 'cat' })) as {
+    ecp: WordData
+  }
+
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(first.ecp.Origin).toBe('ecdict')
 })
