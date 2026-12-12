@@ -2,7 +2,7 @@
 
 How enx-api keeps a user's AI credits, who may use AI, what an AI call costs, and what enx-chrome shows when AI is refused, as the code on `main` does it today. This is a **module doc** ([what goes in one](../agents/domain.md#module-docs)): it says what the code does, not why or how it got here. It covers the three credit pools and the order they are spent in, the credit ledger and the credit history, the sign-up trial, referral credits, how AI calls are billed, the three gates that can refuse an AI call, and the credit line on the popup stats card. The reasons and the history are in the ADRs listed in the rules table. The code is the final authority; where this doc and the code disagree, the doc is the bug. A PR that changes a rule described here updates this doc in the same PR.
 
-Not here: Stripe checkout, webhooks, refunds and the China payments (they appear below only where they grant or remove credits; see [ADR-049](../architecture/adr-049-admin-users-billing-and-stripe-refund-clawback.md) and [ADR-104](../architecture/adr-104-cn-edition-payments-alipay-wechat-topups.md)). The beta programme's rules are in [ADR-123](../architecture/adr-123-beta-program-end-date-and-membership-history.md) and [ADR-102](../architecture/adr-102-closed-beta-invite-links-and-join-credits.md); only the join credits are described here. The daily lookup quota is in [lookup-quota.md](lookup-quota.md). The language of an AI explanation is in [explanation-language.md](explanation-language.md).
+Not here: Stripe checkout, webhooks, refunds and the China payments (they appear below only where they grant or remove credits; see [ADR-049](../architecture/adr-049-admin-users-billing-and-stripe-refund-clawback.md) and [ADR-104](../architecture/adr-104-cn-edition-payments-alipay-wechat-topups.md)). The beta programme's rules are in [ADR-123](../architecture/adr-123-beta-program-end-date-and-membership-history.md); only the join credits are described here. The daily lookup quota is in [lookup-quota.md](lookup-quota.md). The language of an AI explanation is in [explanation-language.md](explanation-language.md).
 
 ## 1. What it does for the user
 
@@ -25,16 +25,16 @@ Not here: Stripe checkout, webhooks, refunds and the China payments (they appear
 
 **Pricing a call.** `TokenPricing.Cost` is `ceil((prompt tokens × weight-in + completion tokens × weight-out) / divisor)`, at least 1. A feature is **priced** when its divisor is above 0 and one weight is not 0. The default is weight-in 1, weight-out 3, divisor 3000; the `translate`, `rephrase` and `define-word` blocks under `[stripe.costs]` replace the whole default for their feature and must set all three keys, otherwise the feature is unpriced. An unpriced translate or rephrase answers 502, and the AI word fallback does not run.
 
-**An AI call, in order** (translate and rephrase handlers, `billedCall`):
+**An AI call, in order** (translate: `billedCall`; rephrase: its own handler with the same steps):
 
-1. no provider, or an unpriced feature: 500.
-2. read the balance; a read error is 500; **a balance below 1 is 402** ("Insufficient credit...").
+1. no provider, or an unpriced feature: 502 `internal_error` (`aifailure.Internal`).
+2. read the balance; a read error is 502 `internal_error`; **a balance below 1 is 402**. Translate says "Insufficient credit. Please add credit or subscribe."; rephrase says "Insufficient credits. Top up or subscribe to continue."
 3. the trial gate (below); over a trial limit is 429 with `trial_limit_day` or `trial_limit_minute`.
 4. the model call.
 5. on success, price the tokens and `Settle`; a failed settle is only logged.
 6. on failure, bill what was used: with no tokens nothing is charged (`ai_call_failed_unbilled`, unless the client cancelled); with tokens the call is settled anyway (`ai_call_billed_on_failure`).
 
-**The AI word fallback** (`dictionary.defineWithAI`): AI configured and the word valid; then **`CanUseAI`** (`ErrNotEntitled`, 403 `not_entitled`); then a dictionary re-check and the candidate definitions (a candidate hit is answered without a charge); then `gateAICall`: the fallback's own per-user call limiter (`[ai-word]`, 429 `rate_limited`), the balance check (below 1 is 402 `insufficient_credit`) and the trial gate (429); then the model call, which keeps running if the client leaves, and the settle. Unpriced: 503 `ai_unavailable`; an upstream failure: 502.
+**The AI word fallback** (`dictionary.defineWithAI`): AI configured and the word valid; then **`CanUseAI`** (`ErrNotEntitled`, 403 `not_entitled`); then the lookup differs by language. On the Chinese path: a dictionary re-check, then the AI candidate definitions (a candidate hit is answered without a charge). On the English path (`defineWithAIEnglish`): a re-check of Wiktionary and the English AI table, with no candidate lookup. Then `gateAICall`: the fallback's own per-user call limiter (`[ai-word]`, 429 `rate_limited`), the balance check (below 1 is 402 `insufficient_credit`) and the trial gate (429); then the model call, which keeps running if the client leaves, and the settle. Unpriced: 503 `ai_unavailable`; an upstream failure: 502.
 
 **The three gates.** They are separate checks with separate answers:
 
@@ -54,12 +54,13 @@ Not here: Stripe checkout, webhooks, refunds and the China payments (they appear
 
 **Paid credits (for reference).** A paid invoice writes an `EXPIRE` row for any subscription credits left, then **resets** the subscription pool to the plan's grant (`GRANT_SUBSCRIPTION`); a top-up purchase adds to the top-up pool (`GRANT_TOPUP`); a refund writes a `CLAWBACK` row against the pool the grant went to. Nothing clears the subscription pool when the subscription ends.
 
-**Reading the credit history.** `GET /api/me/credits/transactions` returns the user's ledger rows, newest first, 50 by default and at most 200, with a cursor and an optional `in` or `out` direction. Each row has a **source** (stripe, admin, refund, trial, beta, referral, ai, other) derived from its type; the note is shown only for admin rows. `GET /api/billing/me` returns the subscription and the three pools (the trial pool as its effective value, with its expiry) and the low-balance threshold.
+**Reading the credit history.** `GET /api/me/credits/transactions` returns the user's ledger rows, newest first, 50 by default and at most 200, with a cursor and an optional `in` or `out` direction. Each row carries `createdAt`, `type`, `feature`, `amount` and `totalBalanceAfter`, and a `note` only for admin rows (`GRANT_ADMIN`, `DEDUCT_ADMIN`). It has no source: the derived **source** (stripe, admin, refund, trial, beta, referral, ai, other) is attached in `creditledger.Page` and is returned only on the admin user timeline. `GET /api/billing/me` returns the subscription and the three pools (the trial pool as its effective value, with its expiry) and the low-balance threshold.
 
 **What the clients show when AI is refused.**
 
 - enx-chrome's word popover (`lookupWithAi`): 402 is "Not enough credit for an AI lookup." and 403 is "AI lookup is available with a subscription or a credit balance." (both offer a link to the billing page); 429 shows the server's message (or "Too many AI lookups. Try again in a moment."); anything else, including 502, is "AI lookup isn't available right now." (the server's message is kept for 502). The last two offer the lookup button again.
-- The side panel shows "Not enough AI translation credit" for a 402 on a sentence or word translation.
+- The side panel shows "Not enough AI translation credit" for a 402 on a sentence or word translation; every other status shows the server's message.
+- enx-ui's rephrase page shows the server's `message` as it is, for every status.
 - **The popup stats card** reads `/api/billing/me` together with the day's stats and shows at most one line (`creditNotice`). In order: a trial-only user whose trial ends within 48 hours ("Trial credits expire in N hours" or "...tomorrow"); an active or past-due subscriber whose balance is 0 or less ("Out of AI credits · Get more"); a balance above 0 and at most the low-balance threshold ("Only N AI credits left · Get more"). Otherwise no line. The card has no line for a cooling-down state or a free allowance.
 
 ## 3. Data and state
@@ -93,18 +94,18 @@ Configuration (`enx-api/config.toml`, defaults as shipped):
 | The `SETTLE` row records the credits actually removed | ADR-048 (Decision 4) | `Ledger.Settle` in `enx-api/billing/credit/settle.go` |
 | An expired trial counts as 0 and is forfeited with an `EXPIRE` row, on the next charge or by the sweep | [ADR-063](../architecture/adr-063-user-credit-history.md) (Decisions 7, 9, 10) | `LedgerWrite`, `ExpireTrials` in `enx-api/billing/credit/total.go` |
 | One trial per account and per email; amount 0 turns it off | ADR-048 (Decision 3), [ADR-062](../architecture/adr-062-account-deletion-and-disable.md) (Decision 3) | `GrantTrialTx` in `enx-api/billing/credit/trial.go`, `TrialGrant` in `enx-api/billing/trial.go` |
-| `CanUseAI`: subscriber, or top-up above 0, or effective trial above 0 | ADR-048 (Decision 5) | `Status` in `enx-api/entitlement/entitlement.go` |
-| A call is refused with 402 when the balance is below 1, before any trial limit | ADR-048 (Decisions 5, 7) | `billedCall` in `enx-api/aitranslate/handler.go`, `gateAICall` in `enx-api/dictionary/ai.go` |
+| `CanUseAI`: subscriber, or top-up above 0, or effective trial above 0 | convention, no ADR | `Status` in `enx-api/entitlement/entitlement.go` |
+| A call is refused with 402 when the balance is below 1, before any trial limit | ADR-048 (Decision 7) | `billedCall` in `enx-api/aitranslate/handler.go`, `gateAICall` in `enx-api/dictionary/ai.go` |
 | Only a trial-only user is rate limited, per minute and per UTC day; unreadable status allows | ADR-048 (Decision 7) | `TrialGate.Check` in `enx-api/ailimit/trial.go`, `MemoryLimiter` in `enx-api/ailimit/limiter.go` |
-| The AI word fallback needs `CanUseAI` and is shown only to such users | [ADR-045](../architecture/adr-045-ai-word-fallback-for-paid-users.md) | `defineWithAI` in `enx-api/dictionary/ai.go`, `AIPolicy.Fallback` in `enx-api/dictionary/adapters/adapters.go` |
+| The AI word fallback needs `CanUseAI` and is shown only to such users | convention, no ADR | `defineWithAI` in `enx-api/dictionary/ai.go`, `AIPolicy.Fallback` in `enx-api/dictionary/adapters/adapters.go` |
 | An AI call costs `ceil(tokens weighted / divisor)`, at least 1, priced per feature | [ADR-014](../architecture/adr-014-sidepanel-clicked-word-and-token-billing.md) | `TokenPricing` in `enx-api/billing/credit/pricing.go` |
 | A call that reached the model is billed even when it fails; none with zero tokens | [ADR-094](../architecture/adr-094-bill-ai-calls-that-reached-the-model.md) | `settleFailedCall` in `enx-api/aitranslate/handler.go`, `settleFailedAICall` in `enx-api/dictionary/ai.go` |
 | An invitee's bonus goes to the trial pool, the referrer's reward to top-up | [ADR-051](../architecture/adr-051-referral-credits.md) (Decisions 4, 5) | `enx-api/billing/credit/referral.go` |
 | Admin grant is capped at 10,000 with a reason; deduct is uncapped | ADR-049 | `enx-api/billing/credit/admin.go` |
-| Beta join credits go to the top-up pool, once per membership | ADR-123 (Decision 4), ADR-102 | `GrantBetaTx` in `enx-api/billing/credit/beta.go` |
-| The credit history lists the user's own ledger rows with a derived source; notes only for admin rows | ADR-063 | `enx-api/billing/creditledger/ledger.go`, `enx-api/handlers/credit_history.go` |
+| Beta join credits go to the top-up pool, once per membership | ADR-123 (Decision 4) | `GrantBetaTx` in `enx-api/billing/credit/beta.go` |
+| The user's credit history lists their own ledger rows without a source; notes only for admin rows (the derived source is on the admin timeline) | [ADR-063](../architecture/adr-063-user-credit-history.md) | `enx-api/billing/creditledger/ledger.go`, `enx-api/handlers/credit_history.go` |
 | The popup stats card shows one credit line: trial expiring, subscriber out, low balance | [ADR-126](../architecture/adr-126-popup-stats-card.md) | `creditNotice` in `enx-chrome/src/lib/creditNotice.ts` |
-| The preferences `AIWordFallback` and `SentenceSpanPairs` are editable only when `CanUseAI` | [ADR-044](../architecture/adr-044-server-side-user-preferences.md) | `enx-api/preferences/preferences.go` |
+| The preferences `AIWordFallback` and `SentenceSpanPairs` are editable only when `CanUseAI` | convention, no ADR | `enx-api/preferences/preferences.go` |
 
 ## 5. Code map and tests
 
