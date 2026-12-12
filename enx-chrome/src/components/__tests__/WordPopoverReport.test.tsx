@@ -12,6 +12,7 @@ import {
 } from '@/store/atoms'
 import type { WordData } from '@/types'
 
+// jscpd:ignore-start (the module mocks every WordPopover test file repeats)
 jest.mock('@/lib/aiLookup', () => ({
   billingUrl: (src: string) => `https://enx.example.test/billing?src=${src}`,
   stopAutomaticAiLookup: jest.fn(),
@@ -30,6 +31,7 @@ jest.mock('@/components/ExplanationLanguageSwitch', () => ({
   __esModule: true,
   default: () => null,
 }))
+// jscpd:ignore-end (the mocks end here)
 
 const runtimeSend = chrome.runtime.sendMessage as jest.Mock
 

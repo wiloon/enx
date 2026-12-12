@@ -30,12 +30,14 @@ test.describe('Report a problem from the word popover', () => {
         Known: false,
       },
     })
+    // jscpd:ignore-start (the page setup every popover spec repeats)
     await page.goto('/test-page.html', { waitUntil: 'domcontentloaded' })
     await enableLearningMode(page, extensionId)
     await page.bringToFront()
     await waitForContentScript(page)
 
     await clickWordAndWaitForPopup(page, 0)
+    // jscpd:ignore-end (the setup ends here)
     const popover = page.locator('#enx-anchored-overlay')
     await popover.getByRole('button', { name: 'Report a problem' }).click()
     await popover.getByLabel('The meaning is wrong or missing').check()
