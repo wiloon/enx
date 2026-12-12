@@ -106,7 +106,7 @@ export default function PrivacyPolicyPage() {
       'At most 2 days, then deleted automatically',
     ],
     [
-      `Feedback you send us: what you write with "Send feedback", or a page ${name} could not read when you press "Send report". With it: the page address (cleaned, and shown to you to edit or clear before sending), what went wrong, the app version, your browser's name and major version, and, from the extension, whether learning mode was on, which site adapter read the page and whether you picked the article yourself. If you turned on sharing of article choices, each choice you confirm: its cleaned page address, the article's selector, what automatic detection found and the extension version`,
+      `Feedback you send us: what you write with "Send feedback", a page ${name} could not read when you press "Send report", or, when you report a definition problem, the word, its definition source and language, and the definition you saw. With it: the page address (cleaned, and shown to you to edit or clear before sending), what went wrong, the app version, your browser's name and major version, and, from the extension, whether learning mode was on, which site adapter read the page and whether you picked the article yourself. If you turned on sharing of article choices, each choice you confirm: its cleaned page address, the article's selector, what automatic detection found and the extension version`,
       'So we can find and fix problems',
       'Not deleted automatically; deleted when you delete your account',
     ],
@@ -139,7 +139,7 @@ export default function PrivacyPolicyPage() {
       locale="en"
       enHref="/privacy"
       chineseGoverns
-      lastUpdated={cn ? LEGAL.effectiveDate : LEGAL.privacyPolicyDate}
+      lastUpdated={LEGAL.privacyPolicyDate}
     >
       <Section heading="Who we are">
         {cn ? (
@@ -267,9 +267,10 @@ export default function PrivacyPolicyPage() {
             : ' an error report to Sentry carries the cleaned address (never the title) when something breaks, or you send it to us as feedback: '}
           &ldquo;Send report&rdquo; on a page {name} could not read, or
           &ldquo;Send feedback&rdquo; in the extension popup or the account
-          menu, where you see the cleaned address and can edit or clear it
-          before sending, or share an article you chose by hand after agreeing
-          to (see below).
+          menu, or &ldquo;Report a problem&rdquo; on a word&rsquo;s definition,
+          where you see the cleaned address and can edit or clear it before
+          sending, or share an article you chose by hand after agreeing to (see
+          below).
         </p>
       </Section>
 

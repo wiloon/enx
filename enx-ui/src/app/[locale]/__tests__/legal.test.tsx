@@ -200,6 +200,40 @@ describe('Privacy Policy', () => {
     }
   )
 
+  // ADR-076 Decision 9: a definition report carries the word, its source and
+  // language and the definition seen, and may send the cleaned address.
+  it.each([
+    [
+      'English',
+      PrivacyPolicyPage,
+      /^Feedback you send us/,
+      [
+        /report a definition problem/,
+        /the word, its definition source and language, and the definition you saw/,
+      ],
+      /never sent or stored either/,
+      [/Report a problem/, /edit or clear it/],
+    ],
+    [
+      'Chinese route',
+      PrivacyPolicyZhPage,
+      /^你发给我们的反馈/,
+      [/报告释义问题/, /单词、释义来源和语言，以及你看到的释义/],
+      /页面的网址和标题也从不发送/,
+      [/Report a problem/, /修改或清空/],
+    ],
+  ])(
+    'discloses definition reports in the feedback row and the address paragraph, on the %s page',
+    (_locale, Page, row, rowClaims, intro, introClaims) => {
+      render(<Page />)
+
+      for (const claim of rowClaims)
+        expect(screen.getByText(row)).toHaveTextContent(claim)
+      for (const claim of introClaims)
+        expect(screen.getByText(intro)).toHaveTextContent(claim)
+    }
+  )
+
   // ADR-073 decision 5: article-choice sharing is released, so the policy
   // describes what it sends, why, the default-off consent and what stays.
   it.each([
@@ -1597,29 +1631,27 @@ describe('global edition privacy policy: error reports', () => {
     }
   })
 
-  it.each(['en', 'zh'] as const)(
-    'shows the privacy policy date on the global privacy page, effectiveDate on terms (%s)',
-    async (locale) => {
-      const privacy = await renderRoute('privacy', locale)
-      expect(privacy.main).toHaveTextContent(LEGAL.privacyPolicyDate)
-      expect(privacy.main).not.toHaveTextContent(LEGAL.effectiveDate)
-      privacy.unmount()
-
-      const terms = await renderRoute('terms', locale)
-      expect(terms.main).toHaveTextContent(LEGAL.effectiveDate)
-      expect(terms.main).not.toHaveTextContent(LEGAL.privacyPolicyDate)
-    }
-  )
-
-  it.each(['en', 'zh'] as const)(
-    'keeps effectiveDate on the China edition privacy page (%s)',
-    async (locale) => {
-      setRuntimeEnv({ EDITION: 'cn', UI_DEFAULT_LANGUAGE: 'zh' })
-      process.env.EDITION = 'cn'
+  it.each([
+    ['global', 'en'],
+    ['global', 'zh'],
+    ['cn', 'en'],
+    ['cn', 'zh'],
+  ] as const)(
+    'shows the privacy policy date on the privacy page, effectiveDate on terms (%s edition, %s)',
+    async (edition, locale) => {
+      if (edition === 'cn') {
+        setRuntimeEnv({ EDITION: 'cn', UI_DEFAULT_LANGUAGE: 'zh' })
+        process.env.EDITION = 'cn'
+      }
       try {
-        const { main } = await renderRoute('privacy', locale)
-        expect(main).toHaveTextContent(LEGAL.effectiveDate)
-        expect(main).not.toHaveTextContent(LEGAL.privacyPolicyDate)
+        const privacy = await renderRoute('privacy', locale)
+        expect(privacy.main).toHaveTextContent(LEGAL.privacyPolicyDate)
+        expect(privacy.main).not.toHaveTextContent(LEGAL.effectiveDate)
+        privacy.unmount()
+
+        const terms = await renderRoute('terms', locale)
+        expect(terms.main).toHaveTextContent(LEGAL.effectiveDate)
+        expect(terms.main).not.toHaveTextContent(LEGAL.privacyPolicyDate)
       } finally {
         setRuntimeEnv({})
         delete process.env.EDITION

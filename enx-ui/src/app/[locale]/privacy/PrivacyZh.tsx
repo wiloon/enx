@@ -79,7 +79,7 @@ export default function PrivacyPolicyZhPage() {
       '最多保留 2 天，之后自动删除',
     ],
     [
-      `你发给我们的反馈：你用「Send feedback」写下的内容，或你在 ${name} 读不了的页面上点「Send report」时的页面。随之保存：页面地址（经过清理，发送前显示给你，可修改或清空）、出了什么问题、应用版本、浏览器名称和主版本号，以及从扩展发送时：学习模式是否开启、用哪个站点适配器读取页面、文章是自动识别还是你自己选的。如果你开启了正文选择分享，还有你确认的每个选择：清理后的页面地址、正文的选择器、自动识别的结果和扩展版本`,
+      `你发给我们的反馈：你用「Send feedback」写下的内容，你在 ${name} 读不了的页面上点「Send report」时的页面，或者你报告释义问题时的单词、释义来源和语言，以及你看到的释义。随之保存：页面地址（经过清理，发送前显示给你，可修改或清空）、出了什么问题、应用版本、浏览器名称和主版本号，以及从扩展发送时：学习模式是否开启、用哪个站点适配器读取页面、文章是自动识别还是你自己选的。如果你开启了正文选择分享，还有你确认的每个选择：清理后的页面地址、正文的选择器、自动识别的结果和扩展版本`,
       '以便我们发现和修复问题',
       '不会自动删除；注销账号时一并删除',
     ],
@@ -111,7 +111,7 @@ export default function PrivacyPolicyZhPage() {
       enHref="/privacy"
       title="隐私政策"
       chineseGoverns
-      lastUpdated={cn ? LEGAL.effectiveDate : LEGAL.privacyPolicyDate}
+      lastUpdated={LEGAL.privacyPolicyDate}
       intro={`${name} 是一个阅读工具，这意味着它会看到你在读什么。本页说清楚：这里面有多少被留下了，又有多少被刻意丢掉了。`}
     >
       <Section heading="我们是谁">
@@ -227,7 +227,8 @@ export default function PrivacyPolicyZhPage() {
           或者把它作为反馈发给我们：在
           {name} 读不了的页面上点「Send
           report」，或者在扩展弹窗或账号菜单里点「Send
-          feedback」——发送前你会看到清理后的地址，可以修改或清空；或者在你同意后分享你手动选择的正文（见下文）。
+          feedback」，或者在单词释义上点「Report a
+          problem」——发送前你会看到清理后的地址，可以修改或清空；或者在你同意后分享你手动选择的正文（见下文）。
         </p>
       </Section>
 
