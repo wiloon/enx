@@ -414,11 +414,7 @@ func TestSubmitCodesAnInvalidPageURLAndNothingElse(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status %d body=%s, want 400", w.Code, w.Body.String())
 	}
-	var raw map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
-		t.Fatalf("decode: %v body=%s", err, w.Body.String())
-	}
-	if _, ok := raw["code"]; ok {
+	if _, ok := decode[map[string]any](t, w)["code"]; ok {
 		t.Fatalf("response %s carries a code for a malformed context, want the key omitted", w.Body.String())
 	}
 }
