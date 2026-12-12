@@ -170,19 +170,19 @@ const TITLE_PAGE = `
   <footer><a href="/about">About</a></footer>`
 
 beforeEach(() => {
-  jest.spyOn(console, 'log').mockImplementation(() => {})
-  jest.spyOn(console, 'debug').mockImplementation(() => {})
   sent = []
   ;(chrome.runtime as { id?: string }).id = LIVE_ID
+  document.head.innerHTML = ''
+  document.body.innerHTML = ''
+  jest.spyOn(console, 'log').mockImplementation(() => {})
+  jest.spyOn(console, 'debug').mockImplementation(() => {})
+  ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
   ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
     (message: Message, callback?: Callback) => {
       sent.push(message)
       if (callback) callback(respond(message))
     }
   )
-  ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
-  document.head.innerHTML = ''
-  document.body.innerHTML = ''
 })
 
 afterEach(() => {

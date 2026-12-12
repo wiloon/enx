@@ -76,24 +76,13 @@ const BACKGROUND_TYPES = new Set(['getOneWord', 'defineWordWithAI'])
 const canned = (message: Message): unknown => {
   switch (message.type) {
     case 'getReviewWords':
-      return { success: true, reviewWords: [['fox', 1]] }
+      return { success: true, reviewWords: [[FOX.Key, 1]] }
     case 'shouldAutoEnable':
       return { success: true, autoEnable: false }
     default:
       return { success: true }
   }
 }
-
-const paragraph = () => document.querySelector('article p')!
-const overlays = () => document.querySelectorAll('#enx-anchored-overlay')
-const inPopover = (testId: string) =>
-  overlays()[0]?.shadowRoot?.querySelector(`[data-testid="${testId}"]`) ?? null
-const lookups = () => sent.filter(m => m.type === 'getOneWord')
-const statusReports = () =>
-  sent
-    .filter(m => m.type === 'learningModeStatus')
-    .map(m => (m as { status?: unknown }).status)
-const clickFox = () => clickWord(paragraph(), 'fox')
 
 installPageStubs()
 
@@ -110,6 +99,17 @@ const loadContentScript = async () => {
       listener(request, {}, resolve as Callback)
     })
 }
+
+const paragraph = () => document.querySelector('article p')!
+const overlays = () => document.querySelectorAll('#enx-anchored-overlay')
+const inPopover = (testId: string) =>
+  overlays()[0]?.shadowRoot?.querySelector(`[data-testid="${testId}"]`) ?? null
+const lookups = () => sent.filter(m => m.type === 'getOneWord')
+const statusReports = () =>
+  sent
+    .filter(m => m.type === 'learningModeStatus')
+    .map(m => (m as { status?: unknown }).status)
+const clickFox = () => clickWord(paragraph(), 'fox')
 
 beforeEach(() => {
   silenceConsole()
