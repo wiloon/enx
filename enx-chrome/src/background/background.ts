@@ -1605,8 +1605,9 @@ chrome.runtime.onMessageExternal.addListener(
 
 // Handle get one word translation
 // One click-to-lookup's +1 to the word's Query Count (ADR-059 Decision 3).
-// Never retried: it is not idempotent, and a lost one only leaves the count
-// one short. Every click uses its authoritative count (ADR-079 Decision 2).
+// Uses the default retry policy, so only a gateway 503 is replayed; the
+// idempotent retry stays off: it is not idempotent, and a lost one only leaves
+// the count one short. Every click uses its authoritative count (ADR-079 Decision 2).
 const handleRecordWordLookup = async (wordId: string) => {
   if (!wordId) return { success: false, error: 'No word id provided' }
   const response = await makeApiRequest('/api/me/word-lookups', {
