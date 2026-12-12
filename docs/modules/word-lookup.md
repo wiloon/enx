@@ -113,7 +113,7 @@ Routes: `GET /api/translate`, `GET /api/word/:word` (legacy), `QUERY /api/dictio
 **Where the code and an ADR disagree** (the code is described above; none of these is decided here):
 
 - [ADR-092](../architecture/adr-092-modifier-key-triggers.md) Decision 5 specifies a lookup mode of click or modifier plus click. The code has a plain click and a single-word selection and no modifier-key check in `enx-chrome/src`.
-- [ADR-129](../architecture/adr-129-explanation-language-preference.md) Decision 4 specifies a language switch in the anonymous popover; `WordPopover.tsx` hides it when signed out (`showLanguageSwitch`). Decision 3 specifies a save-language action on `/lookup`; the page renders only the temporary switch (`ExplanationLanguageSwitch`). Both are owned by [explanation-language.md](explanation-language.md).
+- [ADR-129](../architecture/adr-129-explanation-language-preference.md) Decision 4 specifies a language switch in the anonymous popover; `WordPopover.tsx` hides it when signed out (`showLanguageSwitch`). This is owned by [explanation-language.md](explanation-language.md), which also describes the save-language control beside the `/lookup` switch (`SaveExplanationLanguage`, ADR-129 Decision 3).
 - ADR-059 Decision 3 and ADR-060 Decision 4 say the lookup-recording POST is not retried; `background.ts` replays it on a gateway 503. Recorded in [lookup-quota.md](lookup-quota.md).
 - ADR-137 Decision 3 says the Word List server reads the Wiktionary file and the English AI definitions table. The code reads Wiktionary alone (`ReadEnglish`, `explainInEnglish`).
 

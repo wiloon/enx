@@ -15,6 +15,7 @@ import WordSearchForm from './WordSearchForm'
 import WordResultCard from './WordResultCard'
 import WordResultCardSkeleton from './WordResultCardSkeleton'
 import ExplanationLanguageSwitch from './ExplanationLanguageSwitch'
+import SaveExplanationLanguage from './SaveExplanationLanguage'
 import PageHeader from '@/components/app/PageHeader'
 
 function PlansLink() {
@@ -80,11 +81,17 @@ export default function WordLookupPage() {
       />
 
       {view.switchShown && (
-        <ExplanationLanguageSwitch
-          value={view.language}
-          disabled={!canSwitch(view)}
-          onChange={(language) => void flow.switchTo(language)}
-        />
+        <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          <SaveExplanationLanguage
+            shown={answer?.kind === 'result' && answer.word.ExplanationLanguage}
+            definitionShown={answer?.kind === 'result'}
+          />
+          <ExplanationLanguageSwitch
+            value={view.language}
+            disabled={!canSwitch(view)}
+            onChange={(language) => void flow.switchTo(language)}
+          />
+        </div>
       )}
 
       {view.reading && <WordResultCardSkeleton />}
