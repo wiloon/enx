@@ -125,7 +125,7 @@ var (
 	ErrInvalid = errors.New("invalid feedback")
 	// ErrInvalidPageURL is the ErrInvalid case for a page URL that is not a web
 	// address; the handler answers it with its own code.
-	ErrInvalidPageURL = fmt.Errorf("%w: the page URL must be a web address starting with http:// or https://", ErrInvalid)
+	ErrInvalidPageURL = invalid("the page URL must be a web address starting with http:// or https://")
 	// ErrDailyLimit is returned once a user has used up today's records.
 	ErrDailyLimit = errors.New("daily feedback limit reached")
 	// ErrNotFound is returned for an id no record has.

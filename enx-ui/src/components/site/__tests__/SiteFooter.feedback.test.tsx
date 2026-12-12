@@ -43,6 +43,19 @@ afterEach(() => setRuntimeEnv({}))
 const trigger = (name: string) =>
   within(screen.getByRole('contentinfo')).getByRole('button', { name })
 
+function openSignedInDialog(title: string, language?: 'en' | 'zh') {
+  mockAuth = { isLoaded: true, isSignedIn: true }
+  renderWithIntl(<SiteFooter />, language)
+  fireEvent.click(trigger(title))
+  return screen.getByRole('dialog', { name: title })
+}
+
+function fillFeedback(dialog: HTMLElement, label: string, text: string) {
+  const box = within(dialog).getByRole('textbox', { name: label })
+  fireEvent.change(box, { target: { value: text } })
+  return box
+}
+
 describe.each([
   ['en', 'Send feedback'],
   ['zh', '发送反馈'],
@@ -55,16 +68,8 @@ describe.each([
 
 describe('signed in', () => {
   it('opens the feedback dialog with the cleaned page URL and thanks the user after sending', async () => {
-    mockAuth = { isLoaded: true, isSignedIn: true }
-    renderWithIntl(<SiteFooter />)
-    fireEvent.click(trigger('Send feedback'))
-    const dialog = screen.getByRole('dialog', { name: 'Send feedback' })
-    fireEvent.change(
-      within(dialog).getByRole('textbox', { name: 'Your feedback' }),
-      {
-        target: { value: 'Great site' },
-      }
-    )
+    const dialog = openSignedInDialog('Send feedback')
+    fillFeedback(dialog, 'Your feedback', 'Great site')
     fireEvent.click(within(dialog).getByRole('button', { name: /^send/i }))
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     const [url, init] = fetchMock.mock.calls[0]
@@ -137,21 +142,17 @@ describe.each(['en', 'zh'] as const)(
     })
 
     it('shows the feedback dialog and the toast in the page language', async () => {
-      mockAuth = { isLoaded: true, isSignedIn: true }
-      renderWithIntl(<SiteFooter />, language)
-      fireEvent.click(trigger(c.title))
-      const dialog = screen.getByRole('dialog', { name: c.title })
+      const dialog = openSignedInDialog(c.title, language)
       expect(within(dialog).getByText(c.intro)).toBeInTheDocument()
       const close = within(dialog).getByRole('button', { name: c.close })
       expect(close).toHaveAttribute('title', c.close)
-      const box = within(dialog).getByRole('textbox', { name: c.label })
+      const box = fillFeedback(dialog, c.label, 'x'.repeat(10))
       expect(box).toHaveAttribute('placeholder', c.label)
       expect(within(dialog).getByLabelText(c.pageUrl)).toHaveAttribute(
         'placeholder',
         c.noPage
       )
       expect(within(dialog).getByText(c.urlHelp)).toBeInTheDocument()
-      fireEvent.change(box, { target: { value: 'x'.repeat(10) } })
       expect(within(dialog).getByText(c.counter)).toBeInTheDocument()
       fireEvent.click(within(dialog).getByRole('button', { name: c.send }))
       expect(
@@ -177,7 +178,6 @@ async function refuse(
   status: number | null,
   body: Record<string, string> = {}
 ) {
-  mockAuth = { isLoaded: true, isSignedIn: true }
   if (status === null) fetchMock.mockRejectedValue(new TypeError('offline'))
   else
     fetchMock.mockResolvedValue({
@@ -186,12 +186,8 @@ async function refuse(
       statusText: '',
       json: async () => ({ success: false, ...body }),
     })
-  renderWithIntl(<SiteFooter />, language)
-  fireEvent.click(trigger(COPY[language].title))
-  const dialog = screen.getByRole('dialog')
-  fireEvent.change(within(dialog).getAllByRole('textbox')[0], {
-    target: { value: 'hi' },
-  })
+  const dialog = openSignedInDialog(COPY[language].title, language)
+  fillFeedback(dialog, COPY[language].label, 'hi')
   fireEvent.click(
     within(dialog).getByRole('button', { name: /^(send|发送)$/i })
   )
@@ -260,6 +256,17 @@ describe('FeedbackEntry without copy (the help layout)', () => {
     expect(
       within(dialog).getByRole('link', { name: 'Email us' })
     ).toBeInTheDocument()
+  })
+
+  it('keeps the English signed-in dialog', () => {
+    mockAuth = { isLoaded: true, isSignedIn: true }
+    renderWithIntl(<FeedbackEntry label="Send feedback" />, 'zh')
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }))
+    const dialog = screen.getByRole('dialog', { name: 'Send feedback' })
+    expect(
+      within(dialog).getByRole('textbox', { name: 'Your feedback' })
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText(COPY.en.intro)).toBeInTheDocument()
   })
 })
 
