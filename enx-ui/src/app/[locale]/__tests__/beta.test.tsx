@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react'
 import BetaPage from '../beta/page'
 import { renderWithIntl } from '@/test-utils/intl'
 import { LEGAL } from '@/lib/legal'
+import { setRuntimeEnv } from '@/test/runtimeEnv'
 
 jest.mock('@/auth/context', () =>
   jest.requireActual('@/test-utils/signedOutAuth')
@@ -77,11 +78,43 @@ const COPY = {
     ],
     channels: [
       /工具栏弹窗中的“Send feedback”/,
-      /账户菜单中的“Send feedback”/,
+      /账户菜单、页脚和每个帮助页末尾的“Send feedback”/,
       /发送邮件/,
     ],
   },
 } as const
+
+// The website line depends on the edition: the China deployment redirects
+// /account and /help to /, so there it names only the footer. Its default
+// language is unprefixed (zh), so /beta is Chinese and /en/beta English.
+describe.each([
+  ['global', 'en', /account menu.*footer.*help page/is],
+  ['global', 'zh', /账户菜单.*页脚.*帮助页/s],
+  ['cn', 'zh', /页脚/],
+  ['cn', 'en', /footer/i],
+] as const)(
+  'the website feedback line (%s edition, %s)',
+  (edition, locale, line) => {
+    beforeEach(() =>
+      setRuntimeEnv(
+        edition === 'cn'
+          ? { EDITION: 'cn', UI_DEFAULT_LANGUAGE: 'zh' }
+          : { EDITION: 'global' }
+      )
+    )
+    afterEach(() => setRuntimeEnv({}))
+
+    it('names exactly the locations the edition serves', async () => {
+      await renderBeta(locale)
+      const item = within(screen.getByRole('main')).getAllByRole('listitem')[1]
+      const text = item.textContent ?? ''
+
+      expect(text).toMatch(line)
+      expect(/account menu|账户菜单/i.test(text)).toBe(edition === 'global')
+      expect(/help page|帮助页/i.test(text)).toBe(edition === 'global')
+    })
+  }
+)
 
 describe.each(['en', 'zh'] as const)('the beta page (%s)', (locale) => {
   const copy = COPY[locale]

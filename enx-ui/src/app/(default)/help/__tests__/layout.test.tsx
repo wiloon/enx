@@ -36,3 +36,22 @@ it('keeps guides and the app reachable from the public help shell', async () => 
     '/app'
   )
 })
+
+it('ends the page content with the feedback prompt and its entry', async () => {
+  renderWithIntl(
+    <HelpLayout>
+      <h1>Test guide</h1>
+    </HelpLayout>
+  )
+  await screen.findByRole('link', { name: 'Add to Chrome' })
+  const main = screen.getByRole('main')
+  const prompt = within(main).getByText('Something unclear or broken?')
+  const entry = within(main).getByRole('button', { name: 'Send feedback' })
+  const heading = within(main).getByRole('heading', { name: 'Test guide' })
+  expect(
+    heading.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
+  expect(
+    prompt.compareDocumentPosition(entry) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
+})

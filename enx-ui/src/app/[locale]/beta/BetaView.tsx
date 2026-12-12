@@ -3,7 +3,7 @@ import SiteHeader from '@/components/site/SiteHeader'
 import SiteFooter from '@/components/site/SiteFooter'
 import BetaCredits from '@/components/beta/BetaCredits'
 import { LEGAL } from '@/lib/legal'
-import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
+import { currentEdition, currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage, type UiLanguage } from '@/lib/uiLanguage'
 
 // The /beta page (#1323): what the closed beta is, what testers get and how
@@ -87,7 +87,9 @@ export default function BetaView({ inviteToken }: { inviteToken?: string }) {
           <p className="leading-relaxed">{t('feedbackIntro')}</p>
           <ol className="list-decimal space-y-2 pl-6 leading-relaxed [overflow-wrap:anywhere]">
             <li>{t('channelExtension')}</li>
-            <li>{t('channelWebsite')}</li>
+            <li>
+              {t(currentEdition() === 'cn' ? 'channelWebsiteCn' : 'channelWebsite')}
+            </li>
             <li>
               {t.rich('channelEmail', {
                 mail: () => (
