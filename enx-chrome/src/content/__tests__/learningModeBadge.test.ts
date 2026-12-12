@@ -17,6 +17,7 @@ let respond: Responder
 const statuses = () =>
   sent.filter(m => m.type === 'learningModeStatus').map(m => m.status)
 
+// jscpd:ignore-start (canned page responses; each suite answers its own messages)
 const defaultRespond: Responder = message => {
   switch (message.type) {
     case 'getReviewWords':
@@ -27,6 +28,7 @@ const defaultRespond: Responder = message => {
       return { success: true }
   }
 }
+// jscpd:ignore-end (canned page responses; each suite answers its own messages)
 
 // Loads content.tsx fresh and returns its runtime.onMessage listener.
 const loadContentScript = async () => {
