@@ -62,7 +62,7 @@ At every status an ADR's body states only the decision as it stands. The history
 
 A module doc (ADR-142) says what one module's code does now, in one place, with no history and no rationale. A **module** is one user-visible capability with its own entry points and code area, and either about 5+ ADRs or more than one sub-project. A cross-cutting dimension (e.g. the explanation language) gets its own doc only when its behaviour outgrows a glossary entry; that doc owns the cross-cutting rules and capability docs link to it. One fact has one owning doc.
 
-Layout, following [article-detection.md](article-detection.md) (moving to `docs/modules/`):
+Layout, following [article-detection.md](../modules/article-detection.md):
 
 1. A header: this is a module doc, the code is the final authority, and the PR that changes a rule updates this doc in the same PR.
 2. What the module does for the user.

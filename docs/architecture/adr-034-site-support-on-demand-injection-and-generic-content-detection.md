@@ -1,6 +1,6 @@
 # ADR-034：站点支持范围从「常驻域名白名单」改为「用户触发的按需注入 + 正文结构打分识别」——X / RSSX / enx-ui 三类需要专属常驻行为的站点保留现有白名单机制
 
-> **当前行为见 [`docs/agents/article-detection.md`](../agents/article-detection.md)。** 本 ADR 是历史记录：Decision 3 已被文末四节修订依次改写，要知道现在的规则请读那份文档，不必按顺序回放修订。本 ADR 不再追加修订，以后的改动另立新 ADR（见 [`docs/agents/domain.md`](../agents/domain.md) §When a decision changes）。2026-11-07 修订第 1 条「正文只来自 selector」已被 [ADR-077](adr-077-article-detection-stage-2-json-ld-gated-readability-fallback.md) 修订：selector 都没命中时，页面在 JSON-LD 里声明为文章，第 6 层可以用 Readability 选出的节点作正文。
+> **当前行为见 [`docs/modules/article-detection.md`](../modules/article-detection.md)。** 本 ADR 是历史记录：Decision 3 已被文末四节修订依次改写，要知道现在的规则请读那份文档，不必按顺序回放修订。本 ADR 不再追加修订，以后的改动另立新 ADR（见 [`docs/agents/domain.md`](../agents/domain.md) §When a decision changes）。2026-11-07 修订第 1 条「正文只来自 selector」已被 [ADR-077](adr-077-article-detection-stage-2-json-ld-gated-readability-fallback.md) 修订：selector 都没命中时，页面在 JSON-LD 里声明为文章，第 6 层可以用 Readability 选出的节点作正文。
 
 | 字段 | 值 |
 | --- | --- |
