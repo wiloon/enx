@@ -258,7 +258,7 @@ The extension has no `task ci` of its own. From the **repository root** run:
 task ci:chrome
 ```
 
-It mirrors `.github/workflows/enx-chrome-ci.yml`: install (frozen lockfile) →
+It mirrors `.github/workflows/enx-chrome-ci.yml`: install (frozen lockfile) → `pnpm typecheck` →
 lint → test → `pnpm build:prod`, under the Node in `.node-version`. To run
 only the checks your committed changes need, commit, `git fetch origin main`,
 then `task ci:changed` (see `docs/agents/testing.md`).

@@ -45,7 +45,7 @@ Each sub-project's `Taskfile.yml` and `package.json` are the source of truth. Th
 
 ## CI checks
 
-Each `ci:*` task in the root `Taskfile.yml` runs the code checks of one CI workflow, in CI's order and with CI's flags. A check added to a workflow must be added to its task, and the other way round.
+Each of the six workflow-specific `ci:*` tasks (`ci:scripts`, `ci:api`, `ci:ui`, `ci:chrome`, `ci:copied-files`, `ci:duplicates`) in the root `Taskfile.yml` runs the code checks of one CI workflow, in the workflow's step order and with its flags. `ci:changed` is not one of them: it selects and runs those tasks by path filter. CI runs jobs of a workflow (for example the API lint and test jobs) independently, while the local task runs them in sequence. A check added to a workflow must be added to its task, and the other way round.
 
 ```bash
 # Every CI code check, stopping on the first failure
