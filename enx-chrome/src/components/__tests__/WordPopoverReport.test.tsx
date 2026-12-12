@@ -1,14 +1,16 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Provider, createStore } from 'jotai'
 import WordPopover from '@/components/WordPopover'
+import { showAnonymousLookup } from '@/lib/anonymousLookup'
+import { SUPPORT_EMAIL } from '@/lib/definitionFeedback'
 import { FEEDBACK_TOAST_MS } from '@/lib/feedback'
 import {
-  anonymousNoticeAtom,
   currentWordAtom,
   errorAtom,
   isTranslatingAtom,
   lookupNoticeAtom,
   sessionUnverifiedAtom,
+  signedOutAtom,
 } from '@/store/atoms'
 import type { WordData } from '@/types'
 
@@ -60,7 +62,7 @@ const MISS: WordData = { ...ZH, Id: undefined, Chinese: '' }
 
 const renderPopover = (
   setUp: (store: ReturnType<typeof createStore>) => void,
-  props: { variant?: 'dictionary' | 'hint' } = {}
+  props: { variant?: 'dictionary' | 'hint'; onSignIn?: () => void } = {}
 ) => {
   const store = createStore()
   setUp(store)
@@ -130,11 +132,24 @@ describe('WordPopover "Report a problem" entry', () => {
       },
     ],
     [
-      'an anonymous lookup',
+      'the signed-out screen',
       (store: ReturnType<typeof createStore>) => {
         store.set(currentWordAtom, ZH)
-        store.set(anonymousNoticeAtom, 'Sign in to save words')
+        store.set(signedOutAtom, true)
       },
+    ],
+    [
+      'an anonymous not-found',
+      (store: ReturnType<typeof createStore>) =>
+        showAnonymousLookup(store, { outcome: 'not-found' }),
+    ],
+    [
+      'an anonymous daily limit',
+      (store: ReturnType<typeof createStore>) =>
+        showAnonymousLookup(store, {
+          outcome: 'limit-reached',
+          message: 'Daily limit reached',
+        }),
     ],
     [
       'the unverified screen that still holds a definition',
@@ -151,6 +166,40 @@ describe('WordPopover "Report a problem" entry', () => {
   it('is absent in the hint variant', () => {
     renderPopover(showing(ZH), { variant: 'hint' })
     expect(entry()).toBeNull()
+  })
+})
+
+describe('WordPopover "Report a problem" for a found anonymous lookup', () => {
+  const found = (store: ReturnType<typeof createStore>) =>
+    showAnonymousLookup(store, { outcome: 'found', ecp: ZH } as never)
+
+  it('shows the entry, and opens the two paths instead of the form', () => {
+    const onSignIn = jest.fn()
+    renderPopover(found, { onSignIn })
+    fireEvent.click(entry()!)
+    expect(screen.queryByLabelText('Tell us more (optional)')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Email us' })).toHaveAttribute(
+      'href',
+      `mailto:${SUPPORT_EMAIL}`
+    )
+    expect(SUPPORT_EMAIL).toBe('support@catglish.com')
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Sign in to send feedback' })
+    )
+    expect(onSignIn).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns to the definition on Back and sends nothing', () => {
+    renderPopover(found)
+    fireEvent.click(entry()!)
+    expect(screen.queryByText('跑', { exact: false })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByText('跑', { exact: false })).toBeInTheDocument()
+    expect(
+      runtimeSend.mock.calls.filter(
+        ([message]) => message.type === 'submitFeedback'
+      )
+    ).toHaveLength(0)
   })
 })
 
