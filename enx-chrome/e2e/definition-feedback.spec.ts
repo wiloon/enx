@@ -87,18 +87,37 @@ test.describe('Report a problem from the word popover', () => {
     await popover.getByRole('button', { name: 'Report a problem' }).click()
 
     const viewport = page.viewportSize()!
-    const send = await popover
-      .getByRole('button', { name: 'Send' })
-      .evaluate(node => node.getBoundingClientRect().toJSON())
-    expect(send.top).toBeGreaterThanOrEqual(0)
-    expect(send.bottom).toBeLessThanOrEqual(viewport.height)
-    // The form scrolls inside the popover: the last field comes into view.
-    const url = popover.getByLabel('Page URL')
-    await url.scrollIntoViewIfNeeded()
-    await expect(url).toBeInViewport({ ratio: 1 })
+    // The popover stays inside the viewport and under its 60vh height cap.
     const popoverBox = (await popover.boundingBox())!
+    expect(popoverBox.y).toBeGreaterThanOrEqual(0)
     expect(popoverBox.y + popoverBox.height).toBeLessThanOrEqual(
       viewport.height
     )
+    expect(popoverBox.height).toBeLessThanOrEqual(viewport.height * 0.6 + 1)
+    // The form overflows the cap, so something inside it scrolls.
+    const scrolls = await popover.evaluate(root =>
+      [
+        root,
+        ...root.querySelectorAll('*'),
+        ...(root.shadowRoot?.querySelectorAll('*') ?? []),
+      ].some(
+        el =>
+          el.scrollHeight > el.clientHeight + 1 &&
+          /auto|scroll/.test(getComputedStyle(el).overflowY)
+      )
+    )
+    expect(scrolls).toBe(true)
+    // Scrolling brings the last field and Send into view, unclipped by the
+    // popover (a bounding rect alone is not clipping-aware).
+    const url = popover.getByLabel('Page URL')
+    await url.scrollIntoViewIfNeeded()
+    await expect(url).toBeInViewport({ ratio: 1 })
+    const sendButton = popover.getByRole('button', { name: 'Send' })
+    await sendButton.scrollIntoViewIfNeeded()
+    await expect(sendButton).toBeInViewport({ ratio: 1 })
+    const box = (await popover.boundingBox())!
+    const send = (await sendButton.boundingBox())!
+    expect(send.y).toBeGreaterThanOrEqual(box.y)
+    expect(send.y + send.height).toBeLessThanOrEqual(box.y + box.height)
   })
 })
