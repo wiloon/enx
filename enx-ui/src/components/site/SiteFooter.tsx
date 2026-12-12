@@ -10,8 +10,10 @@ import {
   currentUiDefaultLanguage,
   offeredUiLanguages,
 } from '@/lib/runtimeEnv'
+import { editionLegal } from '@/lib/legal'
 import { SITE } from '@/lib/site'
 import { hrefInUiLanguage, offersLanguageChoice } from '@/lib/uiLanguage'
+import FeedbackEntry from './FeedbackEntry'
 import LogoMark from './LogoMark'
 
 // `profile` is the China edition's public profile (#1424); the deployment's
@@ -83,6 +85,13 @@ export default function SiteFooter({
                 </Link>
               </li>
             )}
+            <li>
+              <FeedbackEntry
+                label={t('sendFeedback')}
+                signInOffered={!profile}
+                contactEmail={editionLegal().contactEmail}
+              />
+            </li>
             <li>
               <a
                 href={SITE.githubUrl}
