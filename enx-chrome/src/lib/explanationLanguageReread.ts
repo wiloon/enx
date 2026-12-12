@@ -1,11 +1,16 @@
-// Re-reading the open popover's word after 中 / EN is saved (ADR-138): same
+// Re-reading the open popover's word after 中 / EN is chosen (ADR-129,
+// ADR-138): same
 // word, no count, keep LoadCount/Known, drop late answers for another language
 // or a replaced popover, and run the miss / auth-failure handlers as a click
 // would. The content script owns the overlay; this owns the decision flow.
 
 import type { createStore } from 'jotai'
 import { resetAiLookup } from '@/lib/aiLookupFlow'
-import { runDictionaryLookup } from '@/lib/dictionaryLookup'
+import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
+import {
+  runDictionaryLookup,
+  type DictionaryLookupDeps,
+} from '@/lib/dictionaryLookup'
 import {
   isSignedOutFailure,
   isUnverifiedFailure,
@@ -27,7 +32,7 @@ export type ExplanationLanguageRereadDeps = {
   store: Store
   // Page state carried across the re-read so the count badge and Known stay.
   state?: WordData
-  get: (word: string, refresh?: boolean) => Promise<BackgroundResponse>
+  get: DictionaryLookupDeps['get']
   record: (wordId: string) => Promise<BackgroundResponse>
   isActive: () => boolean
   isCurrent: () => boolean
@@ -47,7 +52,7 @@ export function createPopoverLookupGate() {
       const g = generation
       return { isCurrent: () => generation === g }
     },
-    beginSwitch(language: string) {
+    beginSwitch(language: ExplanationLanguage) {
       generation += 1
       const g = generation
       return {
@@ -60,7 +65,7 @@ export function createPopoverLookupGate() {
 
 export async function rereadForExplanationLanguage(
   word: string,
-  language: string,
+  language: ExplanationLanguage,
   deps: ExplanationLanguageRereadDeps
 ): Promise<void> {
   const { store } = deps
@@ -72,7 +77,9 @@ export async function rereadForExplanationLanguage(
   let accepted = false
   const wordData = await runDictionaryLookup(
     word,
-    { counts: false, state: deps.state },
+    // The chosen language is asked for as the request-level language, never
+    // saved (ADR-129).
+    { counts: false, state: deps.state, visitLanguage: language },
     {
       get: deps.get,
       record: deps.record,

@@ -4,6 +4,7 @@
 
 import { createStore } from 'jotai'
 import { createAccountScope } from '@/lib/accountSession'
+import { createVisitLanguage } from '@/lib/explanationLanguage'
 import {
   createWordPopoverCallbacks,
   type WordPopoverEffects,
@@ -54,6 +55,7 @@ const UNVERIFIED: BackgroundResponse = {
 const harness = (overrides: Partial<WordPopoverEffects> = {}) => {
   const store = createStore()
   const account = createAccountScope()
+  const visitLanguage = createVisitLanguage()
   const overlay = { current: true }
   const pending: Pending[] = []
   const sent: Message[] = []
@@ -83,9 +85,12 @@ const harness = (overrides: Partial<WordPopoverEffects> = {}) => {
     sentenceContext: () => null,
     highlightSentence: () => {},
     stampLookedUp: () => stamps.push(1),
+    visitLanguage,
     ...overrides,
   }
   const callbacks = createWordPopoverCallbacks('dog', fx)
+  // Another popover on the same page, sharing the visit language.
+  const reopen = () => createWordPopoverCallbacks('dog', fx)
   const reply = (type: string, response: BackgroundResponse, nth = 0) => {
     const matches = pending.filter(p => p.message.type === type)
     matches[nth].reply(response)
@@ -105,6 +110,8 @@ const harness = (overrides: Partial<WordPopoverEffects> = {}) => {
     hidden,
     closed,
     callbacks,
+    reopen,
+    visitLanguage,
     reply,
     types,
     flush,
@@ -330,7 +337,7 @@ describe('AI word fallback', () => {
     const done = h.callbacks.lookUp()
     h.reply('getOneWord', found(miss))
     await h.flush()
-    expect(lookupWithAi).toHaveBeenCalledWith('dog')
+    expect(lookupWithAi).toHaveBeenCalledWith('dog', undefined)
     h.account.clear()
     h.store.set(currentWordAtom, dog({ Chinese: '别人' }))
     answer({ kind: 'found', word: dog({ Chinese: 'AI 词' }) })
@@ -373,10 +380,89 @@ describe('AI word fallback', () => {
   })
 })
 
-describe('saved explanation-language switch', () => {
+describe('visit-language switch (ADR-129)', () => {
   const withState = (h: ReturnType<typeof harness>) => {
     h.store.set(currentWordAtom, dog({ LoadCount: 7, Known: true }))
   }
+
+  it('asks for the chosen language, saves nothing and counts nothing', async () => {
+    const h = harness()
+    withState(h)
+    const done = h.callbacks.explanationLanguageChanged('en')
+    expect(h.sent[0]).toEqual({
+      type: 'getOneWord',
+      word: 'dog',
+      explanationLanguage: 'en',
+    })
+    h.reply('getOneWord', found(dog({ ExplanationLanguage: 'en' })))
+    await done
+    expect(h.types()).toEqual(['getOneWord', 'recordPageWordLookup'])
+  })
+
+  it('opens later popovers in the visit language and counts that click once', async () => {
+    const h = harness()
+    withState(h)
+    const done = h.callbacks.explanationLanguageChanged('en')
+    h.reply('getOneWord', found(dog({ ExplanationLanguage: 'en' })))
+    await done
+
+    const next = h.reopen()
+    h.sent.length = 0
+    const click = next.lookUp()
+    expect(h.sent).toEqual([
+      { type: 'getOneWord', word: 'dog', explanationLanguage: 'en' },
+    ])
+    h.reply(
+      'getOneWord',
+      found(dog({ ExplanationLanguage: 'en' })),
+      1
+    )
+    await h.flush()
+    h.reply('recordWordLookup', {
+      success: true,
+      queryCount: 2,
+      known: false,
+      explanationLanguage: 'zh-Hans',
+    })
+    await click
+    expect(h.types()).toEqual(['getOneWord', 'recordWordLookup', 'recordPageWordLookup'])
+    expect(h.store.get(currentWordAtom)).toMatchObject({
+      ExplanationLanguage: 'en',
+      LoadCount: 2,
+    })
+  })
+
+  it('opens in the saved preference when no switch happened', () => {
+    const h = harness()
+    void h.callbacks.lookUp()
+    expect(h.sent[0]).toEqual({ type: 'getOneWord', word: 'dog' })
+  })
+
+  it('sends the AI word request in the switched language after a miss', async () => {
+    ;(lookupWithAi as jest.Mock).mockResolvedValue({ kind: 'none' })
+    const h = harness()
+    withState(h)
+    const done = h.callbacks.explanationLanguageChanged('en')
+    h.reply('getOneWord', found(aiMiss(true)))
+    await done
+    expect(lookupWithAi).toHaveBeenCalledWith('dog', 'en')
+  })
+
+  it('sends the manual Ask AI request in the visit language', async () => {
+    ;(lookupWithAi as jest.Mock).mockResolvedValue({ kind: 'none' })
+    const h = harness()
+    h.visitLanguage.set('en')
+    h.callbacks.aiLookup()
+    await h.flush()
+    expect(lookupWithAi).toHaveBeenCalledWith('dog', 'en')
+  })
+
+  it('offers the switch to signed-in users only', () => {
+    expect(
+      harness({ access: () => 'anonymous' }).callbacks.offersLanguageSwitch
+    ).toBe(false)
+    expect(harness().callbacks.offersLanguageSwitch).toBe(true)
+  })
 
   it('re-reads without counting, keeps LoadCount and Known, and mirrors with reread', async () => {
     const h = harness()

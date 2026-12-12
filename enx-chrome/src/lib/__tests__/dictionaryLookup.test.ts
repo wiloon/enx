@@ -1,3 +1,4 @@
+import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import { runDictionaryLookup } from '@/lib/dictionaryLookup'
 import type { BackgroundResponse, WordData } from '@/types'
 
@@ -13,7 +14,11 @@ const word: WordData = {
 }
 const setup = () => ({
   get: jest.fn(
-    async (_word: string, _refresh?: boolean): Promise<BackgroundResponse> => ({
+    async (
+      _word: string,
+      _refresh?: boolean,
+      _language?: ExplanationLanguage
+    ): Promise<BackgroundResponse> => ({
       success: true,
       ecp: word,
     })
@@ -89,7 +94,7 @@ it('recovers a deleted id through a fresh read and one more POST', async () => {
       ecp: { ...word, Id: 'new-cat-id', Chinese: '新释义' },
     })
   await runDictionaryLookup('cat', { counts: true }, deps)
-  expect(deps.get).toHaveBeenLastCalledWith('cat', true)
+  expect(deps.get).toHaveBeenLastCalledWith('cat', true, undefined)
   expect(deps.record.mock.calls).toEqual([['cat-id'], ['new-cat-id']])
   expect(deps.onCounted).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -204,6 +209,49 @@ it('re-reads when recordWordLookup answers in another language, without a second
       LoadCount: 5,
     })
   )
+})
+
+describe('with a visit language (ADR-129)', () => {
+  const english: WordData = {
+    ...word,
+    Chinese: '',
+    ExplanationLanguage: 'en',
+    Senses: [{ pos: 'n', gloss: 'A small animal.' }],
+  }
+  const preferenceMoved = (deps: ReturnType<typeof setup>) => {
+    deps.get.mockResolvedValue({ success: true, ecp: english })
+    deps.record.mockResolvedValue({
+      success: true,
+      queryCount: 5,
+      known: false,
+      explanationLanguage: 'zh-Hans',
+    })
+  }
+
+  it('asks for the visit language and does not re-read when the count answer reports the preference', async () => {
+    const deps = setup()
+    preferenceMoved(deps)
+
+    const result = await runDictionaryLookup(
+      'cat',
+      { counts: true, visitLanguage: 'en' },
+      deps
+    )
+
+    expect(deps.record).toHaveBeenCalledTimes(1)
+    expect(deps.get.mock.calls).toEqual([['cat', undefined, 'en']])
+    expect(result).toMatchObject({ ExplanationLanguage: 'en', LoadCount: 5 })
+  })
+
+  it('still re-reads on the same count answer with no visit language', async () => {
+    const deps = setup()
+    preferenceMoved(deps)
+
+    await runDictionaryLookup('cat', { counts: true }, deps)
+
+    expect(deps.record).toHaveBeenCalledTimes(1)
+    expect(deps.get).toHaveBeenCalledTimes(2)
+  })
 })
 
 it('reports a failed read in place of the definition, with no AI offer to return', async () => {

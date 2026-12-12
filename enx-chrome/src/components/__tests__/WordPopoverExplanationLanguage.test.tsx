@@ -1,21 +1,17 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { Provider, createStore } from 'jotai'
 import WordPopover from '@/components/WordPopover'
+import { updatePreferences } from '@/lib/serverPreferences'
 import {
-  fetchPreferences,
-  readCachedPreferences,
-  updatePreferences,
-  type PreferencesData,
-  type PreferencesResult,
-} from '@/lib/serverPreferences'
-import {
+  currentWordAtom,
   lookupNoticeAtom,
   sessionUnverifiedAtom,
   signedOutAtom,
 } from '@/store/atoms'
+import type { WordData } from '@/types'
 
 jest.mock('@/lib/aiLookup', () => ({
-  billingUrl: (src: string) => `https://enx.example.test/billing?src=${src}`,
+  billingUrl: () => 'https://enx.example.test/billing',
   stopAutomaticAiLookup: jest.fn(),
 }))
 jest.mock('@/lib/serverPreferences', () => ({
@@ -24,49 +20,36 @@ jest.mock('@/lib/serverPreferences', () => ({
   updatePreferences: jest.fn(),
 }))
 
-const fetchMock = fetchPreferences as jest.Mock
-const cacheMock = readCachedPreferences as jest.Mock
-const updateMock = updatePreferences as jest.Mock
-
-const flag = { value: null, effective: false, editable: true }
-
-const prefs = (language?: string): PreferencesData => ({
-  aiWordFallback: flag,
-  aiWordFallbackNoticeAck: flag,
-  ...(language
-    ? {
-        explanationLanguage: {
-          value: language,
-          effective: language,
-          editable: true,
-        },
-      }
-    : {}),
+const light = (language?: 'zh-Hans' | 'en'): WordData => ({
+  Id: 'w-light',
+  Key: 'light',
+  English: 'light',
+  Pronunciation: '',
+  Chinese: '光',
+  WordType: 0,
+  ...(language ? { ExplanationLanguage: language } : {}),
 })
 
-const ok = (language?: string): PreferencesResult => ({
-  ok: true,
-  data: prefs(language),
-})
-const unavailable: PreferencesResult = {
-  ok: false,
-  reason: 'unavailable',
-  error: 'HTTP 500',
-}
-
-// A request the test answers by hand.
+// A re-read the test answers by hand.
 const pending = () => {
-  let answer: (result: PreferencesResult) => void = () => {}
-  const promise = new Promise<PreferencesResult>(resolve => {
-    answer = resolve
+  let finish: () => void = () => {}
+  const promise = new Promise<void>(resolve => {
+    finish = resolve
   })
-  return { promise, answer: (r: PreferencesResult) => act(async () => answer(r)) }
+  return { promise, finish: () => act(async () => finish()) }
 }
 
 const open = async (
-  setUp: (store: ReturnType<typeof createStore>) => void = () => {},
-  variant: 'dictionary' | 'hint' = 'dictionary'
+  options: {
+    setUp?: (store: ReturnType<typeof createStore>) => void
+    variant?: 'dictionary' | 'hint'
+    onChange?: ((language: 'zh-Hans' | 'en') => Promise<void> | void) | null
+  } = {}
 ) => {
+  const { setUp = () => {}, variant = 'dictionary' } = options
+  // null: no handler at all, as in anonymous mode.
+  const onChange =
+    options.onChange === null ? undefined : (options.onChange ?? jest.fn())
   const store = createStore()
   setUp(store)
   await act(async () => {
@@ -78,10 +61,12 @@ const open = async (
           onClose={jest.fn()}
           onMarkKnown={jest.fn()}
           onOpenSentencePanel={jest.fn()}
+          onExplanationLanguageChanged={onChange}
         />
       </Provider>
     )
   })
+  return store
 }
 
 const chinese = () =>
@@ -98,128 +83,68 @@ const selected = () =>
 
 beforeEach(() => {
   jest.resetAllMocks()
-  cacheMock.mockResolvedValue(null)
 })
 
 describe('the explanation language switch on the word popover (ADR-129)', () => {
-  it('shows the cached value, disabled, until the server answers', async () => {
-    cacheMock.mockResolvedValue(prefs('zh-Hans'))
-    const read = pending()
-    fetchMock.mockReturnValue(read.promise)
-    await open()
+  it.each([
+    ['English', light('en'), ['EN']],
+    ['Chinese', light('zh-Hans'), ['中']],
+    ['a definition without a language (zh-Hans)', light(), ['中']],
+    ['nothing before a definition shows', null, []],
+  ])('presses the language on screen: %s', async (_name, word, pressed) => {
+    await open({ setUp: store => store.set(currentWordAtom, word) })
 
-    expect(chinese()).toHaveTextContent('中')
-    expect(english()).toHaveTextContent('EN')
-    expect(selected()).toEqual(['中'])
-    expect(chinese()).toBeDisabled()
-    expect(english()).toBeDisabled()
-
-    await read.answer(ok('en'))
-
-    expect(selected()).toEqual(['EN'])
+    expect(selected()).toEqual(pressed)
     expect(chinese()).toBeEnabled()
-    expect(updateMock).not.toHaveBeenCalled()
+    expect(english()).toBeEnabled()
   })
 
-  it('saves the other side on click, disabled while saving', async () => {
-    fetchMock.mockResolvedValue(ok('zh-Hans'))
-    const save = pending()
-    updateMock.mockReturnValue(save.promise)
-    const onSaved = jest.fn()
-    const store = createStore()
-    await act(async () => {
-      render(
-        <Provider store={store}>
-          <WordPopover
-            word="light"
-            onClose={jest.fn()}
-            onMarkKnown={jest.fn()}
-            onOpenSentencePanel={jest.fn()}
-            onExplanationLanguageChanged={onSaved}
-          />
-        </Provider>
-      )
+  it('re-reads in the chosen language, saves nothing, and is disabled until the re-read ends', async () => {
+    const reread = pending()
+    const onChange = jest.fn(() => reread.promise)
+    await open({
+      setUp: store => store.set(currentWordAtom, light('zh-Hans')),
+      onChange,
     })
 
     fireEvent.click(english())
 
-    expect(updateMock).toHaveBeenCalledWith({ explanationLanguage: 'en' })
-    expect(selected()).toEqual(['EN'])
+    expect(onChange).toHaveBeenCalledWith('en')
+    expect(updatePreferences).not.toHaveBeenCalled()
     expect(chinese()).toBeDisabled()
     expect(english()).toBeDisabled()
-    expect(onSaved).not.toHaveBeenCalled()
 
-    await save.answer(ok('en'))
+    await reread.finish()
 
-    expect(selected()).toEqual(['EN'])
+    expect(chinese()).toBeEnabled()
     expect(english()).toBeEnabled()
-    expect(onSaved).toHaveBeenCalledWith('en')
+    expect(updatePreferences).not.toHaveBeenCalled()
   })
 
-  it('sends nothing when the selected side is clicked', async () => {
-    fetchMock.mockResolvedValue(ok('zh-Hans'))
-    await open()
+  it('follows the definition that arrives, not the click', async () => {
+    const store = await open({
+      setUp: s => s.set(currentWordAtom, light('zh-Hans')),
+    })
+
+    await act(async () => store.set(currentWordAtom, light('en')))
+
+    expect(selected()).toEqual(['EN'])
+  })
+
+  it('does nothing when the pressed side is clicked', async () => {
+    const onChange = jest.fn()
+    await open({
+      setUp: store => store.set(currentWordAtom, light('zh-Hans')),
+      onChange,
+    })
 
     fireEvent.click(chinese())
 
-    expect(updateMock).not.toHaveBeenCalled()
+    expect(onChange).not.toHaveBeenCalled()
   })
 
-  it('goes back and says so when saving fails', async () => {
-    fetchMock.mockResolvedValue(ok('zh-Hans'))
-    updateMock.mockResolvedValue(unavailable)
-    await open()
-
-    await act(async () => {
-      fireEvent.click(english())
-    })
-
-    expect(selected()).toEqual(['中'])
-    expect(english()).toBeEnabled()
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      "Couldn't save the explanation language."
-    )
-  })
-
-  it('selects nothing for a value it does not know, and writes nothing', async () => {
-    fetchMock.mockResolvedValue(ok('zh-Hant'))
-    await open()
-
-    expect(selected()).toEqual([])
-    expect(english()).toBeEnabled()
-    expect(updateMock).not.toHaveBeenCalled()
-  })
-
-  it.each([
-    ['a known value', 'en', ['EN']],
-    ['a value it does not know', 'zh-Hant', []],
-  ])(
-    'keeps %s from the cache, disabled, when the read fails',
-    async (_name, cached, shown) => {
-      cacheMock.mockResolvedValue(prefs(cached))
-      fetchMock.mockResolvedValue(unavailable)
-      await open()
-
-      expect(selected()).toEqual(shown)
-      expect(chinese()).toBeDisabled()
-      expect(english()).toBeDisabled()
-      expect(screen.queryByRole('alert')).toBeNull()
-    }
-  )
-
-  it.each([
-    ['the read fails with nothing cached', null, unavailable],
-    ['the server does not send the preference', null, ok()],
-    ['an older server answers over a cached value', prefs('en'), ok()],
-    [
-      'the session is signed out',
-      prefs('en'),
-      { ok: false, reason: 'signed-out', error: 'Not signed in' },
-    ],
-  ])('is hidden when %s', async (_name, cached, result) => {
-    cacheMock.mockResolvedValue(cached)
-    fetchMock.mockResolvedValue(result)
-    await open()
+  it('is hidden without a handler (anonymous mode)', async () => {
+    await open({ onChange: null })
 
     noSwitch()
   })
@@ -234,22 +159,20 @@ describe('the explanation language switch on the word popover (ADR-129)', () => 
       'a signed-out lookup notice',
       store =>
         store.set(lookupNoticeAtom, {
+          success: false,
           error: 'Session expired',
           sessionExpired: true,
         }),
     ],
   ])('is hidden next to %s', async (_name, setUp) => {
-    fetchMock.mockResolvedValue(ok('en'))
-    await open(setUp)
+    await open({ setUp })
 
     noSwitch()
   })
 
   it('is not part of the hint variant', async () => {
-    fetchMock.mockResolvedValue(ok('en'))
-    await open(() => {}, 'hint')
+    await open({ variant: 'hint' })
 
     noSwitch()
-    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

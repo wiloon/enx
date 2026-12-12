@@ -12,6 +12,7 @@
 
 import type { ApiRequestResult } from '@/background/background'
 import type { AnonymousLookup } from '@/lib/anonymousLookup'
+import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import type { ArticleChoiceReport } from '@/lib/articleChoiceShare'
 import type { PageActionResponse } from '@/lib/enableLearningMode'
 import type { FeedbackSubmission, PageFeedbackContext } from '@/lib/feedback'
@@ -57,7 +58,14 @@ type Acknowledged = { success: boolean }
 
 export interface BackgroundExchanges {
   getOneWord: Exchange<
-    ByType<'getOneWord', { word: string; refresh?: boolean }>,
+    ByType<
+      'getOneWord',
+      {
+        word: string
+        refresh?: boolean
+        explanationLanguage?: ExplanationLanguage
+      }
+    >,
     BackgroundResponse
   >
   learningAccess: Exchange<ByType<'learningAccess'>, { access: LearningAccess }>
@@ -169,7 +177,10 @@ export interface BackgroundExchanges {
     BackgroundResponse
   >
   defineWordWithAI: Exchange<
-    ByType<'defineWordWithAI', { word: string }>,
+    ByType<
+      'defineWordWithAI',
+      { word: string; explanationLanguage?: ExplanationLanguage }
+    >,
     BackgroundResponse
   >
   getPreferences: Exchange<ByType<'getPreferences'>, BackgroundResponse>

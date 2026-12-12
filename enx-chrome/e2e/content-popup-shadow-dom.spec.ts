@@ -15,6 +15,7 @@ import {
   getHighlightedWordsCount,
   isWordHighlighted,
   mockBackendFetch,
+  preferencePuts,
   waitForContentScript,
   wordLookupPosts,
 } from './helpers'
@@ -521,6 +522,8 @@ test.describe('Word popup - Shadow DOM React implementation', () => {
       languages.getByRole('button', { name: 'English' })
     ).toHaveAttribute('aria-pressed', 'true')
     await expect(popup).toBeVisible()
+    // ADR-129: the switch lasts for the page visit and saves nothing.
+    expect(await preferencePuts(context)).toEqual([])
   })
 
   test('§4.1: close button / ESC / click-outside all close the popup', async ({

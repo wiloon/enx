@@ -576,6 +576,10 @@ export async function mockBackendFetch(
         if (language && url.includes('/api/me/preferences')) {
           if (init?.method === 'PUT') {
             language = JSON.parse(String(init.body)).explanationLanguage
+            const puts = ((
+              self as unknown as Record<string, unknown>
+            ).__enxPreferencePuts ??= []) as unknown[]
+            puts.push(language)
           }
           const off = { value: null, effective: false, editable: true }
           return new Response(
@@ -635,6 +639,9 @@ export async function mockBackendFetch(
           const requested: string[] = body.words ?? [wordData.English]
           const refused = quotaRefusal(requested.length)
           if (refused) return refused
+          // The answer follows the request-level language, else the stubbed
+          // preference (ADR-129).
+          const answered = body.explanationLanguage ?? language
           return new Response(
             JSON.stringify(
               requested.map(word => ({
@@ -642,6 +649,7 @@ export async function mockBackendFetch(
                 Status: 'found',
                 ...wordData,
                 English: word,
+                ...(answered ? { ExplanationLanguage: answered } : {}),
               }))
             ),
             { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -905,6 +913,18 @@ export async function clearStorage(page: Page) {
     }
     return Promise.resolve()
   })
+}
+
+/** The explanation languages the worker saved through PUT /api/me/preferences. */
+export async function preferencePuts(
+  context: BrowserContext
+): Promise<unknown[]> {
+  const [sw] = context.serviceWorkers()
+  return sw.evaluate(
+    () =>
+      ((self as unknown as Record<string, unknown>).__enxPreferencePuts ??
+        []) as unknown[]
+  )
 }
 
 /** The definitions reads (QUERY or its POST fallback) the worker sent. */

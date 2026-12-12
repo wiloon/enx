@@ -4,9 +4,11 @@
 // the QUERY. The transport carries its own retry policy and token refresh;
 // this decides only whether to fall back and what an answer means.
 
+import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import { wordKey } from '@/lib/wordHighlight'
 import type { WordData } from '@/types'
 
+// jscpd:ignore-start (the entries transport mirrors enx-ui/src/lib/dictionaryEntries.ts: the extension and the web app share no package, so the request shape is a deliberate copy)
 export const ENTRIES_PATH = '/api/dictionary/entries'
 export const ENTRIES_FALLBACK_PATH = '/api/dictionary/entries/query'
 
@@ -36,12 +38,20 @@ const shouldFallBack = (result: EntriesTransportResult): boolean =>
 
 export async function requestDictionaryEntries<
   R extends EntriesTransportResult,
->(words: string[], send: EntriesTransport<R>): Promise<R> {
-  const body = JSON.stringify({ words })
+>(
+  words: string[],
+  send: EntriesTransport<R>,
+  // The request-level language (ADR-103 Decision 1); omitted, the server
+  // answers in the saved preference.
+  language?: ExplanationLanguage
+): Promise<R> {
+  // JSON.stringify leaves an undefined language out of the body.
+  const body = JSON.stringify({ words, explanationLanguage: language })
   const first = await send('QUERY', ENTRIES_PATH, body)
   if (!shouldFallBack(first)) return first
   return send('POST', ENTRIES_FALLBACK_PATH, body)
 }
+// jscpd:ignore-end (the entries transport mirrors enx-ui/src/lib/dictionaryEntries.ts: the extension and the web app share no package, so the request shape is a deliberate copy)
 
 interface EntryItem {
   Word?: string

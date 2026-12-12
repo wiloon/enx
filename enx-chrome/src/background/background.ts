@@ -1167,7 +1167,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     try {
       switch (request.type || request.action) {
         case 'getOneWord':
-          return await handleGetOneWord(request.word, request.refresh === true)
+          return await handleGetOneWord(
+            request.word,
+            request.refresh === true,
+            asExplanationLanguage(request.explanationLanguage)
+          )
 
         // ADR-095: the content script asks which mode it reads in.
         case 'learningAccess': {
@@ -1316,7 +1320,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         // The AI word fallback's second request (ADR-045): define a word the
         // dictionaries lack. Sent only after a lookup missed.
         case 'defineWordWithAI':
-          return await handleDefineWordWithAI(request.word)
+          return await handleDefineWordWithAI(
+            request.word,
+            asExplanationLanguage(request.explanationLanguage)
+          )
 
         case 'getPreferences': {
           const response = await makeApiRequest('/api/me/preferences')
@@ -1698,13 +1705,19 @@ const definitionPrefetcher = createDefinitionPrefetcher({
   noteLanguage: noteAssumedLanguage,
 })
 
-const handleGetOneWord = async (word: string, refresh = false) => {
+// `requestLanguage` is a page's visit language (ADR-129): it asks, caches and
+// answers in that language and never becomes the assumed one.
+const handleGetOneWord = async (
+  word: string,
+  refresh = false,
+  requestLanguage?: ExplanationLanguage
+) => {
   if (!word || word.trim() === '') {
     return { success: false, error: 'No word provided' }
   }
 
   await ensureAssumedLanguage()
-  const language = assumedExplanationLanguage
+  const language = requestLanguage ?? assumedExplanationLanguage
   const generation = dictionaryCacheGeneration
   try {
     const cache = workerDictionaryCache()
@@ -1730,7 +1743,8 @@ const handleGetOneWord = async (word: string, refresh = false) => {
   const response = await requestDictionaryEntries(
     [word.trim()],
     (method, path, body) =>
-      makeApiRequest(path, { method, body }, { retry: true })
+      makeApiRequest(path, { method, body }, { retry: true }),
+    requestLanguage
   )
 
   if (response.success) {
@@ -1743,8 +1757,10 @@ const handleGetOneWord = async (word: string, refresh = false) => {
       ? (response.data[0] as { ExplanationLanguage?: unknown } | undefined)
           ?.ExplanationLanguage
       : undefined
-    noteAssumedLanguage(responseLanguage)
-    const storeAs = storageLanguageForResponse(responseLanguage)
+    if (!requestLanguage) noteAssumedLanguage(responseLanguage)
+    const storeAs = requestLanguage
+      ? (asExplanationLanguage(responseLanguage) ?? requestLanguage)
+      : storageLanguageForResponse(responseLanguage)
     if (generation === dictionaryCacheGeneration) {
       try {
         await workerDictionaryCache().put(word, ecp, storeAs)
@@ -2227,13 +2243,19 @@ const handleSubmitArticleChoice = async (choice?: ArticleChoiceReport) => {
 // POST /api/dictionary/ai-word. The server validates the word, the user's
 // entitlement and credit, and does the billing; this only refuses a message
 // with no usable word so it never becomes a request.
-const handleDefineWordWithAI = async (word: unknown) => {
+const handleDefineWordWithAI = async (
+  word: unknown,
+  explanationLanguage?: ExplanationLanguage
+) => {
   if (typeof word !== 'string' || word.trim() === '') {
     return { success: false, error: 'No word provided' }
   }
   return await makeApiRequest('/api/dictionary/ai-word', {
     method: 'POST',
-    body: JSON.stringify({ word: word.trim() }),
+    body: JSON.stringify({
+      word: word.trim(),
+      ...(explanationLanguage ? { explanationLanguage } : {}),
+    }),
   })
 }
 

@@ -1,7 +1,12 @@
-// The explanation language controls (ADR-129): what the word
-// popover's switch and the Options dropdown show for a given cached copy,
-// read result and save result. The value itself lives on the server.
+// The explanation language rules (ADR-129). The Options dropdown shows, for a
+// given cached copy, read result and save result, the saved preference, which
+// lives on the server. The word popover's 中 / EN switch saves nothing: it
+// shows the language on screen and keeps a visit language in memory.
 
+import {
+  asExplanationLanguage,
+  type ExplanationLanguage,
+} from '@/lib/assumedExplanationLanguage'
 import type {
   PreferencesData,
   PreferencesResult,
@@ -84,5 +89,37 @@ export const explanationLanguageControl = ({
   return {
     selected: EXPLANATION_LANGUAGES.some(l => l.value === value) ? value : null,
     disabled: read !== 'ready' || saving !== null || !member.editable,
+  }
+}
+
+// The count answer carries the saved preference. When it differs from the
+// definition shown, the shown one is re-read under the preference (ADR-140),
+// except under a visit language, where the difference is expected (ADR-129).
+export const countedAnswerNeedsReread = (
+  countedLanguage: unknown,
+  shownLanguage: unknown,
+  visitLanguage: ExplanationLanguage | undefined
+): boolean => {
+  if (visitLanguage) return false
+  const counted = asExplanationLanguage(countedLanguage)
+  const shown = asExplanationLanguage(shownLanguage) ?? 'zh-Hans'
+  return counted !== undefined && counted !== shown
+}
+
+// The language the page's popovers open in after a 中 / EN switch (ADR-129).
+// Held in the content script's memory: not saved, not shared with other tabs
+// or the worker, and kept across a learning-mode re-arm.
+export type VisitLanguage = {
+  get: () => ExplanationLanguage | undefined
+  set: (language: unknown) => void
+}
+
+export const createVisitLanguage = (): VisitLanguage => {
+  let current: ExplanationLanguage | undefined
+  return {
+    get: () => current,
+    set: language => {
+      current = asExplanationLanguage(language) ?? current
+    },
   }
 }

@@ -354,3 +354,42 @@ describe('an AI lookup whose session is unverified', () => {
     expect(inPopover('word-popover-content')).toHaveTextContent('n. 狐狸（AI）')
   })
 })
+
+// ADR-129 / #1754: the 中 / EN choice lives in content-script memory for the
+// page visit, so it survives runLearningMode's re-arm. Same page and worker.
+describe('the popover language switch across a re-arm', () => {
+  const entriesBodies = () =>
+    (global.fetch as jest.Mock).mock.calls
+      .filter(([url]) => String(url).includes('/api/dictionary/entries'))
+      .map(([, init]) => JSON.parse(String(init.body)))
+
+  it('keeps asking for the chosen language and saves nothing', async () => {
+    api = () => ({ status: 200, body: FOX_FOUND })
+    const send = await startReading()
+    await clickFox()
+    ;(
+      overlays()[0].shadowRoot!.querySelector(
+        '[role="group"] button[aria-label="English"]'
+      ) as HTMLButtonElement
+    ).click()
+    await settle()
+    expect(entriesBodies().at(-1)).toMatchObject({ explanationLanguage: 'en' })
+
+    // enxRun on an enabled page tears down and re-runs (ADR-010 Decision 7).
+    await send({ action: 'enxRun' })
+    showAllObserved()
+    await settle()
+    const before = entriesBodies().length
+    await clickFox()
+
+    expect(entriesBodies().slice(before)).toEqual([
+      { words: ['fox'], explanationLanguage: 'en' },
+    ])
+    expect(
+      (global.fetch as jest.Mock).mock.calls.filter(
+        ([url, init]) =>
+          String(url).includes('/api/me/preferences') && init?.method === 'PUT'
+      )
+    ).toEqual([])
+  })
+})

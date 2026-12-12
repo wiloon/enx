@@ -479,6 +479,56 @@ describe('per-language dictionary cache (ADR-140)', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  it('serves a request language without touching the assumed language (ADR-129)', async () => {
+    ;(fetch as jest.Mock).mockResolvedValueOnce(reply(200, prefs('zh-Hans')))
+    await send({
+      type: 'updatePreferences',
+      changes: { explanationLanguage: 'zh-Hans' },
+    })
+    ;(fetch as jest.Mock).mockClear()
+    ;(fetch as jest.Mock).mockResolvedValueOnce(reply(200, [enEntry]))
+
+    expect(
+      await send({ type: 'getOneWord', word: 'cat', explanationLanguage: 'en' })
+    ).toMatchObject({ ecp: { ExplanationLanguage: 'en' } })
+    expect(calls().map(({ method, body }) => [method, body])).toEqual([
+      ['QUERY', { words: ['cat'], explanationLanguage: 'en' }],
+    ])
+    expect(await send({ type: 'getExplanationLanguage' })).toMatchObject({
+      explanationLanguage: 'zh-Hans',
+    })
+
+    // The en entry is cached under en: a repeat asks nothing.
+    ;(fetch as jest.Mock).mockClear()
+    expect(
+      await send({ type: 'getOneWord', word: 'cat', explanationLanguage: 'en' })
+    ).toMatchObject({ ecp: { ExplanationLanguage: 'en' } })
+    expect(fetch).not.toHaveBeenCalled()
+
+    // No request language: the assumed zh-Hans, queried and cached on its own.
+    ;(fetch as jest.Mock).mockResolvedValueOnce(reply(200, [entry]))
+    expect(await send({ type: 'getOneWord', word: 'cat' })).toMatchObject({
+      ecp: { Chinese: '猫' },
+    })
+    expect(calls().map(({ body }) => body)).toEqual([{ words: ['cat'] }])
+    ;(fetch as jest.Mock).mockClear()
+    expect(await send({ type: 'getOneWord', word: 'cat' })).toMatchObject({
+      ecp: { ExplanationLanguage: 'zh-Hans' },
+    })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('sends the request language on the POST fallback too', async () => {
+    ;(fetch as jest.Mock)
+      .mockResolvedValueOnce(reply(405, {}))
+      .mockResolvedValueOnce(reply(200, [enEntry]))
+    await send({ type: 'getOneWord', word: 'cat', explanationLanguage: 'en' })
+    expect(calls().map(({ method, body }) => [method, body])).toEqual([
+      ['QUERY', { words: ['cat'], explanationLanguage: 'en' }],
+      ['POST', { words: ['cat'], explanationLanguage: 'en' }],
+    ])
+  })
+
   it('updates the assumed language from a recordWordLookup answer', async () => {
     ;(fetch as jest.Mock)
       .mockResolvedValueOnce(
