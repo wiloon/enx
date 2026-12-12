@@ -161,13 +161,13 @@ beforeAll(() => {
   Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
   Range.prototype.getBoundingClientRect = () => BOX as DOMRect
 })
-// jscpd:ignore-end (end of the shifted page-driving helpers)
 
 beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})
   jest.spyOn(console, 'debug').mockImplementation(() => {})
   jest.spyOn(console, 'warn').mockImplementation(() => {})
   jest.spyOn(console, 'error').mockImplementation(() => {})
+  // jscpd:ignore-end (end of the shifted page-driving helpers)
   sent = []
   localStorage = {}
   sessionStorage = {}
