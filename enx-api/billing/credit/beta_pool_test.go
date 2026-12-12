@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
@@ -36,15 +35,6 @@ func betaUser(t *testing.T) (db *gorm.DB, userID string, start, exp time.Time) {
 	return db, userID, start, start.Add(time.Hour)
 }
 
-func lastRow(t *testing.T, db *gorm.DB, userID, typ string) sqlitex.CreditTransaction {
-	t.Helper()
-	var row sqlitex.CreditTransaction
-	if err := db.Where("user_id = ? AND type = ?", userID, typ).Order("rowid DESC").First(&row).Error; err != nil {
-		t.Fatalf("load %s row: %v", typ, err)
-	}
-	return row
-}
-
 func TestGrantBetaWithoutExpiryCreditsTopup(t *testing.T) {
 	db := sqlitextest.Open(t)
 	userID := "u-" + t.Name()
@@ -55,7 +45,7 @@ func TestGrantBetaWithoutExpiryCreditsTopup(t *testing.T) {
 	if acc.TopupBalance != 50 || acc.BetaBalance != 0 || acc.BetaExpiresAt != nil {
 		t.Fatalf("got topup=%d beta=%d expires=%v, want 50/0/nil", acc.TopupBalance, acc.BetaBalance, acc.BetaExpiresAt)
 	}
-	if row := lastRow(t, db, userID, TypeGrantBeta); row.BalanceAfter != 50 {
+	if row := lastLedgerRow(t, db, userID, TypeGrantBeta); row.BalanceAfter != 50 {
 		t.Errorf("balance_after = %d, want the top-up balance 50", row.BalanceAfter)
 	}
 }
@@ -68,7 +58,7 @@ func TestGrantBetaWithExpiryCreditsTheBetaPoolAndKeepsTheLaterExpiry(t *testing.
 	later, sooner := at.Add(48*time.Hour), at.Add(24*time.Hour)
 
 	mustGrantBeta(t, db, userID, 1, 50, at, &later)
-	if row := lastRow(t, db, userID, TypeGrantBeta); row.BalanceAfter != 50 {
+	if row := lastLedgerRow(t, db, userID, TypeGrantBeta); row.BalanceAfter != 50 {
 		t.Errorf("first balance_after = %d, want the beta balance 50", row.BalanceAfter)
 	}
 	mustGrantBeta(t, db, userID, 2, 20, at, &sooner)
@@ -78,13 +68,32 @@ func TestGrantBetaWithExpiryCreditsTheBetaPoolAndKeepsTheLaterExpiry(t *testing.
 	if acc.BetaBalance != 70 || acc.TopupBalance != 0 || acc.BetaExpiresAt == nil || *acc.BetaExpiresAt != later.Unix() {
 		t.Fatalf("got beta=%d topup=%d expires=%v, want 70/0/%d", acc.BetaBalance, acc.TopupBalance, acc.BetaExpiresAt, later.Unix())
 	}
-	if row := lastRow(t, db, userID, TypeGrantBeta); row.BalanceAfter != 70 {
+	if row := lastLedgerRow(t, db, userID, TypeGrantBeta); row.BalanceAfter != 70 {
 		t.Errorf("second balance_after = %d, want 70", row.BalanceAfter)
 	}
 	rows := ledgerTotals(t, db, userID)
 	assertReconciles(t, rows)
 	if len(rows) != 2 {
 		t.Errorf("rows = %v, want two grants (the repeat is a no-op)", types(rows))
+	}
+}
+
+func TestGrantBetaToASpentPoolTakesTheNewExpiry(t *testing.T) {
+	db := sqlitextest.Open(t)
+	userID := "u-" + t.Name()
+	seedCreditUser(t, db, userID)
+	start := time.Now()
+	long, short := start.Add(90*24*time.Hour), start.Add(30*24*time.Hour)
+	mustGrantBeta(t, db, userID, 1, 10, start, &long)
+	if err := NewLedger(db).Settle(context.Background(), userID, "translate_sentence", 10); err != nil {
+		t.Fatalf("Settle: %v", err)
+	}
+
+	mustGrantBeta(t, db, userID, 2, 5, start, &short)
+
+	acc := loadAccount(t, db, userID)
+	if acc.BetaBalance != 5 || acc.BetaExpiresAt == nil || *acc.BetaExpiresAt != short.Unix() {
+		t.Fatalf("got beta=%d expires=%v, want 5/%d (the spent pool's old expiry must not carry over)", acc.BetaBalance, acc.BetaExpiresAt, short.Unix())
 	}
 }
 
@@ -193,6 +202,27 @@ func TestSettleDrawsTrialThenBetaThenSubscriptionThenTopup(t *testing.T) {
 	}
 }
 
+func TestSettleSpendsTrialBeforeAPartlyLeftBetaPoolThatExpiresFirst(t *testing.T) {
+	db := sqlitextest.Open(t)
+	userID := "u-" + t.Name()
+	seedCreditUser(t, db, userID)
+	seedPaidPools(t, db, userID, 10, 10)
+	start := time.Now()
+	soon := start.Add(time.Hour)
+	mustGrantBeta(t, db, userID, 1, 6, start, &soon)
+	mustGrantTrial(t, db, userID, 5, 10*time.Hour)
+
+	if err := NewLedger(db).Settle(context.Background(), userID, "translate_sentence", 8); err != nil {
+		t.Fatalf("Settle: %v", err)
+	}
+
+	acc := loadAccount(t, db, userID)
+	if acc.TrialBalance != 0 || acc.BetaBalance != 3 || acc.SubscriptionBalance != 10 || acc.TopupBalance != 10 {
+		t.Fatalf("got trial=%d beta=%d subscription=%d topup=%d, want 0/3/10/10",
+			acc.TrialBalance, acc.BetaBalance, acc.SubscriptionBalance, acc.TopupBalance)
+	}
+}
+
 func TestSettleOverrunWithBetaOverdrawsTopupOrWritesOffAfterTrial(t *testing.T) {
 	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
@@ -214,17 +244,19 @@ func TestSettleOverrunWithBetaOverdrawsTopupOrWritesOffAfterTrial(t *testing.T) 
 	// The trial pays part and top-up is empty: the remainder is written off.
 	off := "u-" + t.Name() + "-off"
 	seedCreditUser(t, db, off)
+	seedPaidPools(t, db, off, 2, -1)
 	mustGrantTrial(t, db, off, 3, time.Hour)
 	mustGrantBeta(t, db, off, 2, 4, start, &exp)
 	if err := ledger.Settle(ctx, off, "translate_sentence", 20); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
 	acc := loadAccount(t, db, off)
-	if acc.TrialBalance != 0 || acc.BetaBalance != 0 || acc.TopupBalance != 0 {
-		t.Errorf("write-off: trial=%d beta=%d topup=%d, want 0/0/0", acc.TrialBalance, acc.BetaBalance, acc.TopupBalance)
+	if acc.TrialBalance != 0 || acc.BetaBalance != 0 || acc.SubscriptionBalance != 0 || acc.TopupBalance != -1 {
+		t.Errorf("write-off: trial=%d beta=%d subscription=%d topup=%d, want 0/0/0/-1",
+			acc.TrialBalance, acc.BetaBalance, acc.SubscriptionBalance, acc.TopupBalance)
 	}
-	if row := lastRow(t, db, off, TypeSettle); row.Amount != -7 {
-		t.Errorf("SETTLE amount = %d, want -7 (what was removed)", row.Amount)
+	if row := lastLedgerRow(t, db, off, TypeSettle); row.Amount != -9 {
+		t.Errorf("SETTLE amount = %d, want -9 (trial, beta and subscription removed)", row.Amount)
 	}
 }
 
@@ -241,7 +273,7 @@ func TestSettlePartialBetaSpendRecordsRemainingBalances(t *testing.T) {
 		t.Fatalf("Settle: %v", err)
 	}
 
-	row := lastRow(t, db, userID, TypeSettle)
+	row := lastLedgerRow(t, db, userID, TypeSettle)
 	if row.Amount != -8 || row.BalanceAfter != 24 || row.TotalBalanceAfter == nil || *row.TotalBalanceAfter != 24 {
 		t.Fatalf("SETTLE row = amount %d balance_after %d total %v, want -8/24/24", row.Amount, row.BalanceAfter, row.TotalBalanceAfter)
 	}

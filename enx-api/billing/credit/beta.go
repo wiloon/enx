@@ -63,7 +63,9 @@ func GrantBetaTx(tx *gorm.DB, userID string, membershipID, amount int64, note st
 			return err
 		}
 		expires := expiresAt.Unix()
-		if account.BetaExpiresAt != nil && *account.BetaExpiresAt > expires {
+		// Only a pool that still holds credits keeps its later expiry; a spent
+		// one takes the new grant's.
+		if account.BetaExpiresAt != nil && account.BetaBalance > 0 && *account.BetaExpiresAt > expires {
 			expires = *account.BetaExpiresAt
 		}
 		return tx.Model(&sqlitex.CreditAccount{}).

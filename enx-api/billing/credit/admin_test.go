@@ -136,10 +136,15 @@ func TestDeductAdminRejectsNonPositiveAmountOrEmptyReason(t *testing.T) {
 	}
 }
 
-func lastLedgerRow(t *testing.T, db *gorm.DB, userID string) sqlitex.CreditTransaction {
+// lastLedgerRow is userID's newest ledger row, of type typ when one is given.
+func lastLedgerRow(t *testing.T, db *gorm.DB, userID string, typ ...string) sqlitex.CreditTransaction {
 	t.Helper()
 	var row sqlitex.CreditTransaction
-	if err := db.Where("user_id = ?", userID).Order("created_at DESC, rowid DESC").First(&row).Error; err != nil {
+	q := db.Where("user_id = ?", userID)
+	if len(typ) > 0 {
+		q = q.Where("type = ?", typ[0])
+	}
+	if err := q.Order("created_at DESC, rowid DESC").First(&row).Error; err != nil {
 		t.Fatalf("load last ledger row: %v", err)
 	}
 	return row
