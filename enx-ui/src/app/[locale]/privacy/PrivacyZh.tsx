@@ -227,7 +227,8 @@ export default function PrivacyPolicyZhPage() {
           或者把它作为反馈发给我们：在
           {name} 读不了的页面上点「Send
           report」，或者在扩展弹窗或账号菜单里点「Send
-          feedback」，或者在单词释义上点「Report a problem」——发送前你会看到清理后的地址，可以修改或清空；或者在你同意后分享你手动选择的正文（见下文）。
+          feedback」，或者在单词释义上点「Report a
+          problem」——发送前你会看到清理后的地址，可以修改或清空；或者在你同意后分享你手动选择的正文（见下文）。
         </p>
       </Section>
 

@@ -267,10 +267,10 @@ export default function PrivacyPolicyPage() {
             : ' an error report to Sentry carries the cleaned address (never the title) when something breaks, or you send it to us as feedback: '}
           &ldquo;Send report&rdquo; on a page {name} could not read, or
           &ldquo;Send feedback&rdquo; in the extension popup or the account
-          menu, or &ldquo;Report a problem&rdquo; on a word&rsquo;s
-          definition, where you see the cleaned address and can edit or clear it
-          before sending, or share an article you chose by hand after agreeing
-          to (see below).
+          menu, or &ldquo;Report a problem&rdquo; on a word&rsquo;s definition,
+          where you see the cleaned address and can edit or clear it before
+          sending, or share an article you chose by hand after agreeing to (see
+          below).
         </p>
       </Section>
 
