@@ -17,6 +17,25 @@ import type {
 const LONG_URL =
   'https://www.example-news-site-with-a-long-name.com/2026/11/09/an-article-slug-that-goes-on-and-on-for-layout'
 
+function definitionRecord(
+  id: string,
+  word: string,
+  definition: string
+): AdminFeedback {
+  return {
+    id,
+    userId: 'u1',
+    kind: 'definition',
+    url: 'https://x.com/a/status/2',
+    host: 'x.com',
+    text: '',
+    context: {},
+    details: { word, origin: 'ecdict', explanationLanguage: 'en', definition },
+    status: 'new',
+    createdAt: Date.UTC(2026, 10, 7, 9, 30),
+  }
+}
+
 const feedback: AdminFeedback[] = [
   {
     id: 'f2',
@@ -42,6 +61,15 @@ const feedback: AdminFeedback[] = [
     status: 'resolved',
     createdAt: Date.UTC(2026, 10, 8, 9, 30),
   },
+  definitionRecord('f3', 'rock', 'n. a stone\nv. to sway'),
+  definitionRecord(
+    'f4',
+    'granite',
+    'n. ' +
+      'a very hard igneous rock made of crystals of several minerals, '.repeat(
+        4
+      )
+  ),
 ]
 
 const LONG_SELECTOR =
@@ -102,6 +130,49 @@ async function expectTableScrollsInsideCard(page: Page) {
   expect(scrollWidth).toBeGreaterThan(clientWidth)
 }
 
+// The definition snapshot keeps its explicit line breaks and wraps a long
+// sense inside 24rem (ADR-076 Decision 9). Run at every viewport it is called in.
+function definitionSnapshotTests() {
+  test('keeps the snapshot line break', async ({ page }) => {
+    await page.goto('/admin/feedback')
+    const snapshot = page
+      .getByTestId('definition-snapshot')
+      .filter({ hasText: 'v. to sway' })
+    await expect(snapshot).toBeVisible()
+    const tops = await snapshot.evaluate((el) => {
+      const node = el.firstChild as Text
+      const text = node.data
+      const split = text.indexOf('\n')
+      const topOf = (start: number, end: number) => {
+        const range = document.createRange()
+        range.setStart(node, start)
+        range.setEnd(node, end)
+        return range.getBoundingClientRect().top
+      }
+      return [topOf(0, split), topOf(split + 1, text.length)]
+    })
+    expect(tops[1]).toBeGreaterThan(tops[0])
+  })
+
+  test('wraps a long sense inside the column', async ({ page }) => {
+    await page.goto('/admin/feedback')
+    const snapshot = page
+      .getByTestId('definition-snapshot')
+      .filter({ hasText: 'igneous rock' })
+    await expect(snapshot).toBeVisible()
+    const m = await snapshot.evaluate((el) => ({
+      width: el.getBoundingClientRect().width,
+      height: el.getBoundingClientRect().height,
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      lineHeight: parseFloat(getComputedStyle(el).lineHeight),
+    }))
+    expect(m.width).toBeLessThanOrEqual(384)
+    expect(m.scrollWidth).toBeLessThanOrEqual(m.clientWidth)
+    expect(m.height).toBeGreaterThan(1.5 * m.lineHeight)
+  })
+}
+
 test.describe('admin-feedback (signed in)', { tag: '@signed-in' }, () => {
   skipWithoutLogin(test)
 
@@ -110,8 +181,12 @@ test.describe('admin-feedback (signed in)', { tag: '@signed-in' }, () => {
     await stubApi(page)
   })
 
+  definitionSnapshotTests()
+
   test.describe('on a phone', () => {
     test.use({ viewport: { width: 375, height: 812 } })
+
+    definitionSnapshotTests()
 
     test('scrolls the table inside its card, not the page', async ({
       page,

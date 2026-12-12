@@ -189,6 +189,91 @@ it('shows an empty state when nothing matches', async () => {
   expect(await screen.findByText('No feedback matches.')).toBeInTheDocument()
 })
 
+describe('definition reports (ADR-076 Decision 9)', () => {
+  function definition(
+    word: string,
+    overrides: Partial<AdminFeedback> = {}
+  ): AdminFeedback {
+    return record({
+      kind: 'definition',
+      details: {
+        word,
+        origin: 'ecdict',
+        explanationLanguage: 'zh-CN',
+        definition: 'n. a stone\nv. to sway',
+      },
+      ...overrides,
+    })
+  }
+
+  it('shows a text-only report as labelled fields, keeping the snapshot line break', async () => {
+    mockList.mockResolvedValue(
+      page([definition('rock', { text: 'second sense is odd' })])
+    )
+    renderPage()
+
+    const row = (await screen.findAllByRole('row'))[1]
+    expect(within(row).getByTestId('definition-word')).toHaveTextContent('rock')
+    expect(within(row).getByTestId('definition-origin')).toHaveTextContent(
+      'ecdict'
+    )
+    expect(within(row).getByTestId('definition-language')).toHaveTextContent(
+      'zh-CN'
+    )
+    expect(within(row).getByTestId('definition-category')).toHaveTextContent(
+      /^Category:\s*$/
+    )
+    const snapshot = within(row).getByTestId('definition-snapshot')
+    expect(snapshot.textContent).toBe('n. a stone\nv. to sway')
+    expect(snapshot).toHaveClass(
+      'whitespace-pre-wrap',
+      'break-words',
+      'max-w-sm'
+    )
+    expect(within(row).getByText('second sense is odd')).toBeInTheDocument()
+    expect(within(row).queryByText(/explanationLanguage:/)).toBeNull()
+  })
+
+  it('shows a category-only report with the category and no text paragraph', async () => {
+    mockList.mockResolvedValue(
+      page([
+        definition('rock', {
+          text: '',
+          details: {
+            word: 'rock',
+            origin: 'ai',
+            explanationLanguage: 'en',
+            definition: 'n. a stone',
+            category: 'wrong_meaning',
+          },
+        }),
+      ])
+    )
+    renderPage()
+
+    const row = (await screen.findAllByRole('row'))[1]
+    expect(within(row).getByTestId('definition-category')).toHaveTextContent(
+      'wrong_meaning'
+    )
+    expect(row.querySelectorAll('p.whitespace-pre-wrap:not([data-testid])')).toHaveLength(0)
+  })
+
+  it('links each report to the dictionary admin with the encoded word, with no wordId', async () => {
+    mockList.mockResolvedValue(
+      page([definition('rock & roll', { id: 'f2' }), record({ id: 'f3' })])
+    )
+    renderPage()
+
+    const rows = await screen.findAllByRole('row')
+    expect(
+      within(rows[1]).getByRole('link', { name: 'Open in dictionary admin' })
+    ).toHaveAttribute('href', '/admin/dictionary?word=rock%20%26%20roll')
+    expect(
+      within(rows[2]).queryByRole('link', { name: 'Open in dictionary admin' })
+    ).toBeNull()
+  })
+})
+
 describe('article choice groups (ADR-073)', () => {
   function group(overrides: Partial<ArticleChoiceGroup> = {}) {
     return {

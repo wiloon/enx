@@ -407,6 +407,49 @@ function ArticleChoiceGroupRow({ group: g }: { group: ArticleChoiceGroup }) {
   )
 }
 
+function str(v: unknown): string {
+  return typeof v === 'string' ? v : ''
+}
+
+// A definition report's snapshot as labelled fields (ADR-076 Decision 9). The
+// snapshot keeps its line breaks and wraps inside 24rem; the link opens the
+// word in the dictionary admin, whether or not the record has a wordId.
+function DefinitionDetails({ details }: { details: Record<string, unknown> }) {
+  const word = str(details.word)
+  const rows: [string, string, string][] = [
+    ['Word', 'definition-word', word],
+    ['Origin', 'definition-origin', str(details.origin)],
+    [
+      'Explanation language',
+      'definition-language',
+      str(details.explanationLanguage),
+    ],
+    ['Category', 'definition-category', str(details.category)],
+  ]
+  return (
+    <div className="space-y-1">
+      {rows.map(([label, testId, value]) => (
+        <p key={testId} data-testid={testId} className="font-mono">
+          <span className="text-muted-foreground">{label}: </span>
+          {value}
+        </p>
+      ))}
+      <p
+        data-testid="definition-snapshot"
+        className="font-mono whitespace-pre-wrap break-words max-w-sm"
+      >
+        {str(details.definition)}
+      </p>
+      <Link
+        href={`/admin/dictionary?word=${encodeURIComponent(word)}`}
+        className="inline-block hover:underline active:opacity-70 focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+      >
+        Open in dictionary admin
+      </Link>
+    </div>
+  )
+}
+
 function FeedbackRow({ record: f }: { record: AdminFeedback }) {
   const queryClient = useQueryClient()
   const resolve = useMutation({
@@ -440,7 +483,11 @@ function FeedbackRow({ record: f }: { record: AdminFeedback }) {
       </td>
       <td className="py-2 pr-3 min-w-40 space-y-1 text-xs">
         {f.text && <p className="whitespace-pre-wrap">{f.text}</p>}
-        {details && <p className="font-mono">{details}</p>}
+        {f.kind === 'definition' ? (
+          <DefinitionDetails details={f.details} />
+        ) : (
+          details && <p className="font-mono">{details}</p>
+        )}
         {context && (
           <p className="font-mono text-muted-foreground">{context}</p>
         )}
