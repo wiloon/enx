@@ -3,6 +3,7 @@
 // messages go through the real background handlers.
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
+import { deferred } from '@/test/deferred'
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
 
 jest.mock('@/config/env')
@@ -122,9 +123,9 @@ const underlined = () =>
       [...(h as unknown as Iterable<Range>)].map(r => r.toString())
     )
 
-const clickFox = async () => {
+const clickWord = async (word: string) => {
   const text = paragraph().firstChild!
-  const offset = text.textContent!.indexOf('fox') + 1
+  const offset = text.textContent!.indexOf(word) + 1
   ;(
     document as unknown as {
       caretPositionFromPoint: (x: number, y: number) => unknown
@@ -135,6 +136,7 @@ const clickFox = async () => {
   )
   await settle()
 }
+const clickFox = () => clickWord('fox')
 
 const popoverProto = HTMLElement.prototype as HTMLElement & {
   showPopover?: () => void
@@ -370,6 +372,9 @@ describe('anonymous mode: signed out in a browser that never signed in', () => {
 })
 
 describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
+  // enx-api/middleware/ratelimit.go RateLimitedMessage
+  const RATE_MESSAGE =
+    'Too many requests. Please slow down and try again in a moment.'
   const found = (word: string, language: 'en' | 'zh-Hans', text?: string) => ({
     status: 200,
     body: {
@@ -383,19 +388,12 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
         : { Chinese: text ?? `${word} in zh` }),
     },
   })
+  const miss = (word: string, language: 'en' | 'zh-Hans') => ({
+    status: 200,
+    body: { Word: word, Status: 'not_found', ExplanationLanguage: language },
+  })
   const answerByLanguage = (request: AnonymousRequest) =>
     found(request.word, (request.explanationLanguage as 'en') ?? 'en')
-  const clickWordInArticle = async (word: string) => {
-    const caret = {
-      offsetNode: paragraph().firstChild!,
-      offset: ARTICLE_TEXT.indexOf(word) + 1,
-    }
-    Object.assign(document, { caretPositionFromPoint: () => caret })
-    paragraph().dispatchEvent(
-      new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
-    )
-    await settle()
-  }
   const requests = () =>
     anonymousFetches().map(([, init]) => JSON.parse(String(init.body)))
   const switchButton = (name: 'English' | 'Simplified Chinese') =>
@@ -405,11 +403,6 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
   const choose = async (name: 'English' | 'Simplified Chinese') => {
     switchButton(name)!.click()
     await settle()
-  }
-  const deferred = () => {
-    let resolve!: (answer: AnonymousAnswer) => void
-    const promise = new Promise<AnonymousAnswer>(r => (resolve = r))
-    return { promise, resolve }
   }
 
   it('shows the language the answer names as the pressed button', async () => {
@@ -449,7 +442,7 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
     )
     expect(inPopover('word-popover-anonymous')).toHaveTextContent(SAVE_PROMPT)
 
-    await clickWordInArticle('lazy')
+    await clickWord('lazy')
     expect(requests()[2]).toEqual({
       word: 'lazy',
       explanationLanguage: 'zh-Hans',
@@ -465,14 +458,7 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
   })
 
   it('keeps the response language and the other button on a miss, with no AI offer', async () => {
-    anonymous = request => ({
-      status: 200,
-      body: {
-        Word: request.word,
-        Status: 'not_found',
-        ExplanationLanguage: 'en',
-      },
-    })
+    anonymous = request => miss(request.word, 'en')
     await startReading()
 
     await clickFox()
@@ -482,14 +468,7 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
     expect(switchButton('English')).toHaveAttribute('aria-pressed', 'true')
     expect(switchButton('Simplified Chinese')).not.toBeDisabled()
 
-    anonymous = request => ({
-      status: 200,
-      body: {
-        Word: request.word,
-        Status: 'not_found',
-        ExplanationLanguage: 'zh-Hans',
-      },
-    })
+    anonymous = request => miss(request.word, 'zh-Hans')
     await choose('Simplified Chinese')
     expect(requests()[1]).toEqual({
       word: 'fox',
@@ -503,7 +482,7 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
   })
 
   it('disables the switch while a lookup is pending', async () => {
-    const first = deferred()
+    const first = deferred<AnonymousAnswer>()
     anonymous = () => first.promise
     await startReading()
     await clickFox()
@@ -514,7 +493,7 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
     await settle()
     expect(switchButton('Simplified Chinese')).not.toBeDisabled()
 
-    const second = deferred()
+    const second = deferred<AnonymousAnswer>()
     anonymous = () => second.promise
     await choose('Simplified Chinese')
     expect(switchButton('English')).toBeDisabled()
@@ -525,16 +504,16 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
   })
 
   it('drops a switch response that arrives after another word was opened', async () => {
-    const stale = deferred()
+    const stale = deferred<AnonymousAnswer>()
     anonymous = request =>
       request.explanationLanguage === 'zh-Hans' && request.word === 'fox'
         ? stale.promise
-        : found(request.word, (request.explanationLanguage as 'en') ?? 'en')
+        : answerByLanguage(request)
     await startReading()
     await clickFox()
     await choose('Simplified Chinese')
 
-    await clickWordInArticle('lazy')
+    await clickWord('lazy')
     expect(requests()[2]).toEqual({
       word: 'lazy',
       explanationLanguage: 'zh-Hans',
@@ -560,7 +539,11 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
     )
     expectNoAccountTraffic()
     expect(fetches().some(([url]) => url.includes('preferences'))).toBe(false)
-    expect(sent.filter(m => m.type === 'getPreferences')).toEqual([])
+    expect(
+      sent.filter(
+        m => m.type === 'getPreferences' || m.type === 'updatePreferences'
+      )
+    ).toEqual([])
   })
 
   it('shows the limit notice for a switch refused by the daily limit', async () => {
@@ -584,7 +567,9 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
       request.explanationLanguage
         ? {
             status: 429,
-            body: { code: 'rate_limited', message: 'Too many requests' },
+            body: { code: 'too_many_requests',
+              message: RATE_MESSAGE,
+            },
           }
         : found(request.word, 'en')
     await startReading()
@@ -592,9 +577,7 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
 
     await choose('Simplified Chinese')
 
-    expect(inPopover('word-popover-error')).toHaveTextContent(
-      'Too many requests'
-    )
+    expect(inPopover('word-popover-error')).toHaveTextContent(RATE_MESSAGE)
     expect(inPopover('word-popover-anonymous')).toBeNull()
   })
 })
