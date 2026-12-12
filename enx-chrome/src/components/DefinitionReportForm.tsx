@@ -18,7 +18,10 @@ import { useId, useRef, useState } from 'react'
 
 const CATEGORIES: { value: DefinitionReportCategory; label: string }[] = [
   { value: 'wrong_meaning', label: 'The meaning is wrong or missing' },
-  { value: 'wrong_language', label: 'The explanation is in the wrong language' },
+  {
+    value: 'wrong_language',
+    label: 'The explanation is in the wrong language',
+  },
   { value: 'other', label: 'Something else' },
 ]
 
@@ -78,7 +81,13 @@ export default function DefinitionReportForm({
   }
 
   return (
-    <div data-testid="definition-report-form" className="space-y-2">
+    <form
+      data-testid="definition-report-form"
+      className="space-y-2"
+      onSubmit={submit}
+    >
+      {/* Send sits in the header so it stays in view when the popover is
+          short of room and the form scrolls. */}
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -88,76 +97,72 @@ export default function DefinitionReportForm({
         >
           <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
         </button>
-        <h4 className="text-sm font-semibold text-foreground">
+        <h4 className="flex-1 text-sm font-semibold text-foreground">
           Report a problem
         </h4>
+        <button
+          type="submit"
+          disabled={!canSend || pending}
+          className="rounded-lg bg-brand px-3 py-1 text-xs font-medium text-brand-foreground hover:bg-brand/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {pending ? 'Sending…' : 'Send'}
+        </button>
       </div>
-      <form className="space-y-2" onSubmit={submit}>
-        <fieldset disabled={pending} className="space-y-1">
-          <legend className="sr-only">What is wrong</legend>
-          {CATEGORIES.map(({ value, label }) => (
-            <label
-              key={value}
-              className="flex items-center gap-2 text-xs text-foreground"
-            >
-              <input
-                type="radio"
-                name="definition-report-category"
-                checked={category === value}
-                onChange={() => setCategory(value)}
-              />
-              {label}
-            </label>
-          ))}
-        </fieldset>
-        <div className="rounded-lg border border-border bg-card focus-within:ring-2 focus-within:ring-brand">
-          <textarea
-            aria-label="Tell us more (optional)"
-            placeholder="Tell us more (optional)"
-            value={text}
-            onChange={e => setText(clampFeedbackText(e.target.value))}
-            disabled={pending}
-            rows={2}
-            className="block max-h-20 w-full resize-none border-0 bg-transparent px-2 py-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground"
-          />
-          <div className="px-2 pb-1 text-right text-[11px] text-muted-foreground">
-            <span aria-live="polite">
-              {feedbackRemaining(text).toLocaleString('en-US')} characters left
-            </span>
-          </div>
-        </div>
-        <div className="space-y-0.5">
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+      <fieldset disabled={pending} className="space-y-1">
+        <legend className="sr-only">What is wrong</legend>
+        {CATEGORIES.map(({ value, label }) => (
           <label
-            htmlFor={urlId}
-            className="block text-[11px] font-medium text-foreground"
+            key={value}
+            className="flex items-center gap-2 text-xs text-foreground"
           >
-            Page URL
+            <input
+              type="radio"
+              name="definition-report-category"
+              checked={category === value}
+              onChange={() => setCategory(value)}
+            />
+            {label}
           </label>
-          <input
-            id={urlId}
-            type="text"
-            value={url}
-            onChange={e => setUrl(e.target.value)}
-            disabled={pending}
-            placeholder="No page"
-            className="block w-full rounded-lg border border-border bg-card px-2 py-1 text-xs text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-brand"
-          />
+        ))}
+      </fieldset>
+      <div className="rounded-lg border border-border bg-card focus-within:ring-2 focus-within:ring-brand">
+        <textarea
+          aria-label="Tell us more (optional)"
+          placeholder="Tell us more (optional)"
+          value={text}
+          onChange={e => setText(clampFeedbackText(e.target.value))}
+          disabled={pending}
+          rows={2}
+          className="block max-h-20 w-full resize-none border-0 bg-transparent px-2 py-1.5 text-xs text-foreground outline-none placeholder:text-muted-foreground"
+        />
+        <div className="px-2 pb-1 text-right text-[11px] text-muted-foreground">
+          <span aria-live="polite">
+            {feedbackRemaining(text).toLocaleString('en-US')} characters left
+          </span>
         </div>
-        {error && (
-          <p role="alert" className="text-xs text-destructive">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            disabled={!canSend || pending}
-            className="rounded-lg bg-brand px-3 py-1 text-xs font-medium text-brand-foreground hover:bg-brand/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {pending ? 'Sending…' : 'Send'}
-          </button>
-        </div>
-      </form>
-    </div>
+      </div>
+      <div className="space-y-0.5">
+        <label
+          htmlFor={urlId}
+          className="block text-[11px] font-medium text-foreground"
+        >
+          Page URL
+        </label>
+        <input
+          id={urlId}
+          type="text"
+          value={url}
+          onChange={e => setUrl(e.target.value)}
+          disabled={pending}
+          placeholder="No page"
+          className="block w-full rounded-lg border border-border bg-card px-2 py-1 text-xs text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-brand"
+        />
+      </div>
+    </form>
   )
 }
