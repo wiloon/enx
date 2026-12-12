@@ -184,36 +184,37 @@ func TestMeReportsBetaPool(t *testing.T) {
 		"u-me-beta-expired": {0, nil},
 		"u-me-no-beta":      {0, nil},
 	} {
-		w := doRequest(t, http.MethodGet, "/billing/me", h.Me, user, ``)
-		var body struct {
-			Credits map[string]any `json:"credits"`
-		}
-		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-			t.Fatal(err)
-		}
-		if v, ok := body.Credits["betaExpiresAt"]; !ok || v != want.expires {
+		credits := meCredits(t, h, user)
+		if v, ok := credits["betaExpiresAt"]; !ok || v != want.expires {
 			t.Errorf("%s: betaExpiresAt = %v (present=%v), want %v", user, v, ok, want.expires)
 		}
-		if body.Credits["betaBalance"] != want.balance {
-			t.Errorf("%s: betaBalance = %v, want %v", user, body.Credits["betaBalance"], want.balance)
+		if credits["betaBalance"] != want.balance {
+			t.Errorf("%s: betaBalance = %v, want %v", user, credits["betaBalance"], want.balance)
 		}
 	}
 }
 
-func TestMeTrialExpiresAtIsNullWithoutTrial(t *testing.T) {
-	db := sqlitextest.Open(t)
-	h := newTestBillingHandler(credit.NewLedger(db), nil, "https://example.com", testStripe())
-	w := doRequest(t, http.MethodGet, "/billing/me", h.Me, "u-me-no-trial", ``)
+// meCredits returns the credits object of /billing/me for user.
+func meCredits(t *testing.T, h *Handler, user string) map[string]any {
+	t.Helper()
+	w := doRequest(t, http.MethodGet, "/billing/me", h.Me, user, ``)
 	var body struct {
 		Credits map[string]any `json:"credits"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if v, ok := body.Credits["trialExpiresAt"]; !ok || v != nil {
+	return body.Credits
+}
+
+func TestMeTrialExpiresAtIsNullWithoutTrial(t *testing.T) {
+	db := sqlitextest.Open(t)
+	h := newTestBillingHandler(credit.NewLedger(db), nil, "https://example.com", testStripe())
+	credits := meCredits(t, h, "u-me-no-trial")
+	if v, ok := credits["trialExpiresAt"]; !ok || v != nil {
 		t.Fatalf("trialExpiresAt = %v (present=%v), want null", v, ok)
 	}
-	if body.Credits["trialBalance"] != float64(0) {
-		t.Fatalf("trialBalance = %v, want 0", body.Credits["trialBalance"])
+	if credits["trialBalance"] != float64(0) {
+		t.Fatalf("trialBalance = %v, want 0", credits["trialBalance"])
 	}
 }

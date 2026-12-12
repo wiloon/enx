@@ -25,6 +25,17 @@ func mustGrantBeta(t *testing.T, db *gorm.DB, userID string, membershipID, amoun
 	}
 }
 
+// betaUser opens a database with one seeded account and returns the
+// current time and a beta expiry an hour after it.
+func betaUser(t *testing.T) (db *gorm.DB, userID string, start, exp time.Time) {
+	t.Helper()
+	db = sqlitextest.Open(t)
+	userID = "u-" + t.Name()
+	seedCreditUser(t, db, userID)
+	start = time.Now()
+	return db, userID, start, start.Add(time.Hour)
+}
+
 func lastRow(t *testing.T, db *gorm.DB, userID, typ string) sqlitex.CreditTransaction {
 	t.Helper()
 	var row sqlitex.CreditTransaction
@@ -78,11 +89,7 @@ func TestGrantBetaWithExpiryCreditsTheBetaPoolAndKeepsTheLaterExpiry(t *testing.
 }
 
 func TestGrantAfterBetaExpiryWritesOneBetaExpireFirst(t *testing.T) {
-	db := sqlitextest.Open(t)
-	userID := "u-" + t.Name()
-	seedCreditUser(t, db, userID)
-	start := time.Now()
-	exp := start.Add(time.Hour)
+	db, userID, start, exp := betaUser(t)
 	mustGrantBeta(t, db, userID, 1, 40, start, &exp)
 	later := start.Add(2 * time.Hour)
 	exp2 := later.Add(time.Hour)
@@ -105,11 +112,7 @@ func TestGrantAfterBetaExpiryWritesOneBetaExpireFirst(t *testing.T) {
 }
 
 func TestSettleAfterTrialAndBetaExpiryWritesOneExpireEach(t *testing.T) {
-	db := sqlitextest.Open(t)
-	userID := "u-" + t.Name()
-	seedCreditUser(t, db, userID)
-	start := time.Now()
-	exp := start.Add(time.Hour)
+	db, userID, start, exp := betaUser(t)
 	mustGrantTrial(t, db, userID, 30, time.Hour)
 	mustGrantBeta(t, db, userID, 1, 40, start, &exp)
 	setClock(t, start.Add(2*time.Hour))
@@ -245,13 +248,9 @@ func TestSettlePartialBetaSpendRecordsRemainingBalances(t *testing.T) {
 }
 
 func TestBalanceAndPoolsCountBetaUntilItsExpiry(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db, userID, start, exp := betaUser(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
-	userID := "u-" + t.Name()
-	seedCreditUser(t, db, userID)
-	start := time.Now()
-	exp := start.Add(time.Hour)
 	mustGrantBeta(t, db, userID, 1, 30, start, &exp)
 
 	setClock(t, exp.Add(-time.Second))
