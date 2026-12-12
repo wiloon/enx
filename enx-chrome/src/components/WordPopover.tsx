@@ -14,7 +14,10 @@ import {
   SpeakerWaveIcon,
   XMarkIcon,
 } from '@heroicons/react/20/solid'
-import { ChatBubbleLeftEllipsisIcon } from '@heroicons/react/24/outline'
+import {
+  ArrowLeftIcon,
+  ChatBubbleLeftEllipsisIcon,
+} from '@heroicons/react/24/outline'
 import SidePanelTranslateIcon from '@/components/icons/SidePanelTranslateIcon'
 import { AiDefinition, AiMissPanel, AiNotice } from '@/components/AiLookup'
 import DefinitionReportForm from '@/components/DefinitionReportForm'
@@ -26,6 +29,7 @@ import LoadingSkeleton from '@/components/LoadingSkeleton'
 import { billingUrl } from '@/lib/aiLookup'
 import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import type { WordData } from '@/types'
+import { SUPPORT_EMAIL } from '@/lib/definitionFeedback'
 import { splitDefinition } from '@/lib/definitionParts'
 import { externalDictionaryUrl } from '@/lib/externalDictionary'
 import { offersUpgrade } from '@/lib/rateLimit'
@@ -192,10 +196,13 @@ export default function WordPopover({
     requested: string
     word: WordData
     senses: Sense[]
+    // A found anonymous lookup: sign-in and email paths, no form.
+    anonymous: boolean
   } | null>(null)
   const [sentToast, showSentToast] = useFeedbackToast()
-  // A signed-in user looking at a word's definition (the signed-out view is
-  // a separate entry). The unverified screen keeps currentWord, so it is
+  // A word's definition on screen: a signed-in one opens the form, a found
+  // anonymous lookup (anonymousNotice set with the word) the sign-in view.
+  // The unverified screen keeps currentWord, so it is
   // checked on its own; a count-failure notice leaves the definition on
   // screen and keeps the entry.
   const canReport =
@@ -205,8 +212,7 @@ export default function WordPopover({
     !isTranslating &&
     !error &&
     !signedOut &&
-    !sessionUnverified &&
-    !anonymousNotice
+    !sessionUnverified
 
   useEffect(() => {
     // Auto-focus for keyboard navigation. Uses a ref rather than
@@ -273,6 +279,45 @@ export default function WordPopover({
   }
 
   if (report && report.requested === word && variant === 'dictionary') {
+    if (report.anonymous) {
+      return (
+        <div
+          ref={rootRef}
+          className="bg-background rounded-lg shadow-xl border border-border p-3 w-full outline-hidden flex flex-col min-h-0"
+          tabIndex={-1}
+          onKeyDown={handleKeyDown}
+        >
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-label="Back"
+              onClick={() => setReport(null)}
+              className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-brand"
+            >
+              <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <h4 className="flex-1 text-sm font-semibold text-foreground">
+              Report a problem
+            </h4>
+          </div>
+          <div className="mt-2 flex flex-col items-start gap-2 text-xs">
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="rounded-lg bg-brand px-3 py-1 font-medium text-brand-foreground hover:bg-brand/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            >
+              Sign in to send feedback
+            </button>
+            <a
+              href={`mailto:${SUPPORT_EMAIL}`}
+              className="text-brand hover:text-brand/80 focus-visible:outline-2 focus-visible:outline-brand"
+            >
+              Email us
+            </a>
+          </div>
+        </div>
+      )
+    }
     return (
       <div
         ref={rootRef}
@@ -601,6 +646,7 @@ export default function WordPopover({
                     requested: word,
                     word: currentWord,
                     senses: renderedSensesRef.current,
+                    anonymous: !!anonymousNotice,
                   })
                 }
                 className="inline-flex items-center text-brand hover:text-brand/80 active:text-brand/70 focus-visible:outline-2 focus-visible:outline-brand"
