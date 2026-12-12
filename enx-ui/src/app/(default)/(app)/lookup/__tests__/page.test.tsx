@@ -936,7 +936,7 @@ describe('explanation language switch', () => {
       const read = deferred()
       mockLookup.mockResolvedValue(english)
       mockGet.mockReturnValue(read.promise)
-      renderPage(withCachedPreference('en'))
+      renderPage(withCachedPreference('zh-Hans'))
 
       await search('run')
       await act(async () => {})
@@ -971,6 +971,11 @@ describe('explanation language switch', () => {
       const button = await screen.findByRole('button', { name: SAVE_EN })
       const reads = mockLookup.mock.calls.length
       const recordings = mockRecord.mock.calls.length
+      const wordListInvalidations = () =>
+        invalidate.mock.calls.filter(
+          ([filters]) =>
+            JSON.stringify(filters?.queryKey) === JSON.stringify(['word-list'])
+        ).length
 
       await press(button)
       await waitFor(() => expect(button).toBeDisabled())
@@ -978,6 +983,7 @@ describe('explanation language switch', () => {
 
       expect(mockPut).toHaveBeenCalledTimes(1)
       expect(mockPut).toHaveBeenCalledWith({ explanationLanguage: 'en' })
+      const before = wordListInvalidations()
 
       const saved = prefs('en')
       await act(async () => saving.resolve(saved))
@@ -986,7 +992,7 @@ describe('explanation language switch', () => {
       expect(client.getQueryData(['preferences'])).toEqual(
         (saved as { data: unknown }).data
       )
-      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['word-list'] })
+      expect(wordListInvalidations()).toBe(before + 1)
       expect(mockLookup).toHaveBeenCalledTimes(reads)
       expect(mockRecord).toHaveBeenCalledTimes(recordings)
     })
