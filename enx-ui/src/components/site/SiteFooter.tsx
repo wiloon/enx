@@ -90,6 +90,26 @@ export default function SiteFooter({
                 label={t('sendFeedback')}
                 signInOffered={!profile}
                 contactEmail={editionLegal().contactEmail}
+                copy={{
+                  title: t('feedbackTitle'),
+                  intro: t('feedbackIntro'),
+                  close: t('feedbackClose'),
+                  label: t('feedbackLabel'),
+                  placeholder: t('feedbackPlaceholder'),
+                  charactersLeft: t.raw('feedbackCharactersLeft'),
+                  send: t('feedbackSend'),
+                  sending: t('feedbackSending'),
+                  pageUrlLabel: t('feedbackPageUrlLabel'),
+                  noPage: t('feedbackNoPage'),
+                  urlHelp: t('feedbackUrlHelp'),
+                  sent: t('feedbackSent'),
+                  signIn: t('feedbackSignIn'),
+                  emailUs: t('feedbackEmailUs'),
+                  dailyLimit: t('feedbackDailyLimit'),
+                  rateLimited: t('feedbackRateLimited'),
+                  invalidUrl: t('feedbackInvalidUrl'),
+                  failed: t('feedbackFailed'),
+                }}
               />
             </li>
             <li>

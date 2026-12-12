@@ -11,9 +11,11 @@ import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import {
   clampFeedbackText,
   feedbackContext,
-  feedbackFailureMessage,
+  feedbackCharactersLeft,
+  feedbackRefusalMessage,
   feedbackRemaining,
   isFeedbackBlank,
+  type FeedbackCopy,
 } from '@/lib/feedback'
 import { sanitizePageUrl } from '@/lib/pageUrl'
 import { runtimeEnv } from '@/lib/runtimeEnv'
@@ -26,9 +28,13 @@ import { apiService } from '@/services/api'
 export default function FeedbackDialog({
   onClose,
   onSent,
+  copy,
 }: {
   onClose: () => void
   onSent: () => void
+  // The localised copy (the footer passes it); without it the dialog is the
+  // English one of the account menu.
+  copy?: FeedbackCopy
 }) {
   const [text, setText] = useState('')
   const [url, setUrl] = useState(
@@ -68,7 +74,9 @@ export default function FeedbackDialog({
       if (resp.success) {
         onSent()
       } else {
-        setError(feedbackFailureMessage(resp.status, resp.error))
+        setError(
+          feedbackRefusalMessage(resp.status, resp.error, resp.code, copy)
+        )
       }
     } finally {
       inFlight.current = false
@@ -94,18 +102,19 @@ export default function FeedbackDialog({
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
             <h2 id="feedback-dialog-title" className="text-lg font-semibold">
-              Send feedback
+              {copy?.title ?? 'Send feedback'}
             </h2>
             <p className="text-sm text-muted-foreground">
-              Tell us what went wrong or what could be better.
+              {copy?.intro ??
+                'Tell us what went wrong or what could be better.'}
             </p>
           </div>
           <Button
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="Close"
-            title="Close"
+            aria-label={copy?.close ?? 'Close'}
+            title={copy?.close ?? 'Close'}
             className="active:scale-[0.97]"
             onClick={onClose}
           >
@@ -115,7 +124,7 @@ export default function FeedbackDialog({
 
         <form className="space-y-3" onSubmit={submit}>
           <Label htmlFor="feedback-text" className="sr-only">
-            Your feedback
+            {copy?.label ?? 'Your feedback'}
           </Label>
           <div className="rounded-xl border bg-card shadow-xs focus-within:ring-2 focus-within:ring-ring">
             <textarea
@@ -126,7 +135,7 @@ export default function FeedbackDialog({
                 setText(clampFeedbackText(e.target.value))
               }}
               disabled={pending}
-              placeholder="Your feedback"
+              placeholder={copy?.placeholder ?? 'Your feedback'}
               className="field-sizing-content max-h-[50vh] min-h-32 w-full resize-none overflow-y-auto border-0 bg-transparent px-3 py-2 text-base outline-none"
             />
             <div className="flex flex-wrap items-center justify-end gap-3 px-3 pb-3">
@@ -134,8 +143,10 @@ export default function FeedbackDialog({
                 className="text-xs text-muted-foreground"
                 aria-live="polite"
               >
-                {feedbackRemaining(text).toLocaleString('en-US')} characters
-                left
+                {feedbackCharactersLeft(
+                  copy?.charactersLeft ?? '{count} characters left',
+                  feedbackRemaining(text)
+                )}
               </span>
               <Button
                 className="active:scale-[0.97]"
@@ -143,22 +154,27 @@ export default function FeedbackDialog({
                 type="submit"
                 disabled={blank || pending}
               >
-                {pending ? 'Sending…' : 'Send'}
+                {pending
+                  ? (copy?.sending ?? 'Sending…')
+                  : (copy?.send ?? 'Send')}
               </Button>
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="feedback-url">Page URL</Label>
+            <Label htmlFor="feedback-url">
+              {copy?.pageUrlLabel ?? 'Page URL'}
+            </Label>
             <Input
               id="feedback-url"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               disabled={pending}
-              placeholder="No page"
+              placeholder={copy?.noPage ?? 'No page'}
             />
             <p className="text-xs text-muted-foreground">
-              Only the site and path are sent. Clear it to send without a page.
+              {copy?.urlHelp ??
+                'Only the site and path are sent. Clear it to send without a page.'}
             </p>
           </div>
 

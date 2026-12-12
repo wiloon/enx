@@ -207,8 +207,13 @@ it.each([
   ],
   [
     400,
-    { success: false, message: 'invalid feedback: bad page URL' },
-    'invalid feedback: bad page URL',
+    {
+      success: false,
+      code: 'invalid_page_url',
+      message:
+        'invalid feedback: the page URL must be a web address starting with http:// or https://',
+    },
+    'invalid feedback: the page URL must be a web address starting with http:// or https://',
   ],
   [
     500,

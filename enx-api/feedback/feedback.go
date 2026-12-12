@@ -123,6 +123,9 @@ type Submission struct {
 var (
 	// ErrInvalid wraps every reason a submission or an admin query is refused.
 	ErrInvalid = errors.New("invalid feedback")
+	// ErrInvalidPageURL is the ErrInvalid case for a page URL that is not a web
+	// address; the handler answers it with its own code.
+	ErrInvalidPageURL = invalid("the page URL must be a web address starting with http:// or https://")
 	// ErrDailyLimit is returned once a user has used up today's records.
 	ErrDailyLimit = errors.New("daily feedback limit reached")
 	// ErrNotFound is returned for an id no record has.
@@ -422,7 +425,7 @@ func writtenRecord(sub Submission, requireText bool) (Record, error) {
 	if sub.URL != "" {
 		pageURL, host, err := SanitizeURL(sub.URL)
 		if err != nil {
-			return Record{}, invalid("the page URL must be a web address starting with http:// or https://")
+			return Record{}, ErrInvalidPageURL
 		}
 		rec.URL, rec.Host = pageURL, host
 	}
