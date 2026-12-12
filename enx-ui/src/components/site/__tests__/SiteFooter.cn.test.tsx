@@ -3,6 +3,14 @@ import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
 import { renderWithIntl } from '@/test-utils/intl'
 import SiteFooter from '../SiteFooter'
 
+// The footer's feedback entry reads the router and the auth context.
+jest.mock('next/navigation', () =>
+  jest.requireActual('@/test-utils/navigation')
+)
+jest.mock('@/auth/context', () =>
+  jest.requireActual('@/test-utils/signedOutAuth')
+)
+
 const YEAR = new Date().getFullYear()
 const RECORD_LINE = `星钺英语阅读 · © ${YEAR} 星钺（大连）科技有限公司 · 辽ICP备2026029069号-1`
 

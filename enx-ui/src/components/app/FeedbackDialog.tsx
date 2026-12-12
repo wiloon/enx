@@ -6,6 +6,7 @@ import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useEscapeKey } from '@/hooks/useEscapeKey'
 import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import {
   clampFeedbackText,
@@ -45,13 +46,7 @@ export default function FeedbackDialog({
     return () => clearTimeout(id)
   }, [])
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  useEscapeKey(onClose)
 
   const blank = isFeedbackBlank(text)
 
