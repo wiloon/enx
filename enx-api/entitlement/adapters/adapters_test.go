@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -137,15 +138,7 @@ func (noSubscriptions) IsActiveSubscriber(context.Context, string) (bool, error)
 func TestBetaPoolDecidesTierAndAIAccessUntilItExpires(t *testing.T) {
 	db := sqlitextest.Open(t)
 	ctx := context.Background()
-	live, past := time.Now().Add(time.Hour).Unix(), time.Now().Add(-time.Second).Unix()
-	for _, a := range []sqlitex.CreditAccount{
-		{UserId: "beta-debt", TopupBalance: -5, BetaBalance: 10, BetaExpiresAt: &live, UpdatedAt: 1},
-		{UserId: "beta-expired", TopupBalance: -5, BetaBalance: 10, BetaExpiresAt: &past, UpdatedAt: 1},
-	} {
-		if err := db.Create(&a).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
+	sqlitextest.SeedBetaAccounts(t, db, "beta-debt", "beta-expired", -5, 10)
 	billing := NewBilling(db, noSubscriptions{})
 
 	for user, want := range map[string]struct {
@@ -166,14 +159,45 @@ func TestBetaPoolDecidesTierAndAIAccessUntilItExpires(t *testing.T) {
 	}
 }
 
+// The same account flips from paid to free at the expiry second itself, with
+// no sweep in between.
+func TestBetaPoolStopsCountingAtItsExpiryInstant(t *testing.T) {
+	db := sqlitextest.Open(t)
+	ctx := context.Background()
+	live, _ := sqlitextest.SeedBetaAccounts(t, db, "beta", "unused", 0, 10)
+	billing := NewBilling(db, noSubscriptions{})
+
+	if tier, err := dictionary.QuotaTierOf(ctx, billing, "beta"); err != nil || tier != dictionary.TierPaid {
+		t.Fatalf("before expiry: tier = %v, %v (expiry %d), want paid", tier, err, live)
+	}
+	expiry := time.Now().Unix()
+	if err := db.Model(&sqlitex.CreditAccount{}).Where("user_id = ?", "beta").Update("beta_expires_at", expiry).Error; err != nil {
+		t.Fatal(err)
+	}
+	if tier, err := dictionary.QuotaTierOf(ctx, billing, "beta"); err != nil || tier != dictionary.TierFree {
+		t.Fatalf("at expiry: tier = %v, %v, want free", tier, err)
+	}
+}
+
 func TestFailedBetaReadLeavesTheTierUnknown(t *testing.T) {
 	db := sqlitextest.Open(t)
-	if err := db.Migrator().DropTable(&sqlitex.CreditAccount{}); err != nil {
+	sqlitextest.SeedBetaAccounts(t, db, "u1", "unused", 0, 10)
+	boom := errors.New("beta read failed")
+	reads := 0
+	// The top-up read is the first account read; the beta read is the second.
+	if err := db.Callback().Query().Before("gorm:query").Register("test:fail_second_read", func(tx *gorm.DB) {
+		if reads++; reads >= 2 {
+			_ = tx.AddError(boom)
+		}
+	}); err != nil {
 		t.Fatal(err)
 	}
 
 	tier, err := dictionary.QuotaTierOf(context.Background(), NewBilling(db, noSubscriptions{}), "u1")
-	if err == nil || tier != dictionary.TierUnknown {
-		t.Fatalf("tier = %v, %v, want TierUnknown and the error", tier, err)
+	if !errors.Is(err, boom) || tier != dictionary.TierUnknown {
+		t.Fatalf("tier = %v, %v, want TierUnknown and the beta read error", tier, err)
+	}
+	if reads != 2 {
+		t.Errorf("account reads = %d, want 2 (top-up succeeded, beta failed)", reads)
 	}
 }

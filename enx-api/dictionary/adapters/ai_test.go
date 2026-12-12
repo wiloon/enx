@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"enx-api/aitranslate"
 	"enx-api/aitranslate/worddef"
@@ -186,15 +185,7 @@ func (noSubscriptions) IsActiveSubscriber(context.Context, string) (bool, error)
 // afterwards, and the beta credits do not make it trial-only.
 func TestAIPolicyFallbackOffersABetaOnlyAccountUntilItsPoolExpires(t *testing.T) {
 	db := setupBillingDB(t)
-	live, past := time.Now().Add(time.Hour).Unix(), time.Now().Add(-time.Second).Unix()
-	for _, a := range []sqlitex.CreditAccount{
-		{UserId: "beta-live", BetaBalance: 10, BetaExpiresAt: &live, UpdatedAt: 1},
-		{UserId: "beta-expired", BetaBalance: 10, BetaExpiresAt: &past, UpdatedAt: 1},
-	} {
-		if err := db.Create(&a).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
+	sqlitextest.SeedBetaAccounts(t, db, "beta-live", "beta-expired", 0, 10)
 	entitlements := entitlement.NewService(entitlementadapters.NewBilling(db, noSubscriptions{}))
 	policy := AIPolicy{aiService(true), entitlements, stubPrefs{on: true}}
 

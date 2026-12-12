@@ -6,7 +6,7 @@ Not here: Stripe checkout, webhooks, refunds and the China payments (they appear
 
 ## 1. What it does for the user
 
-- Every account has **AI credits**, held in four pools: **trial credits** (granted once at sign-up, they expire), **beta credits** (a beta join grant that carries its own expiry), **subscription credits** (reset each paid period) and **top-up credits** (bought, or granted by an admin, a referral reward or a beta join without an expiry; they never expire). The balance the user sees is the sum of the four, an expired pool counting as 0.
+- Every account has **AI credits**, held in four pools: **trial credits** (granted once at sign-up, they expire), **beta credits** (a beta join grant that carries its own expiry), **subscription credits** (reset each paid period) and **top-up credits** (bought, or granted by an admin, a referral reward or a beta join without an expiry; they never expire). The server balance (`Ledger.Balance`, the 402 check) is the sum of the four, an expired pool counting as 0. The totals the web app and the popup show still add up only the other three pools; they do not yet include beta credits.
 - Each AI call costs credits, by the number of tokens the model used. Credits are taken from the trial first, then the beta pool, then the subscription, then the top-up.
 - AI is used by three features: translating a sentence or a word in context, rephrasing to English, and the **AI word fallback** (an AI definition when the dictionary has none).
 - A new account gets a **trial** once per email address. An invited friend who signs up gets a **referral bonus** added to the trial; the person who invited them gets a **referral reward** later.
@@ -48,7 +48,7 @@ Not here: Stripe checkout, webhooks, refunds and the China payments (they appear
 
 **Referral credits.** `GrantReferralBonus` adds the invitee's bonus to the **trial** pool (later expiry of the two, a missing trial is issued first, once per invitee). `GrantReferralReward` adds the referrer's reward to the **top-up** pool; it never expires, carries no payment intent and is granted once per invitee. Both are called from `referral/adapters`.
 
-**Beta join credits.** The claim that triggers the grant is in [beta-program.md](beta-program.md). `GrantBetaTx` adds a beta member's join credits once per membership, inside the claim transaction. Without an expiry they go to the **top-up** pool and never expire; with one they go to the **beta** pool, added to an unexpired balance whose expiry becomes the later of the two. The `GRANT_BETA` row's balance is the destination pool's. No caller passes an expiry yet. They are not clawed back.
+**Beta join credits.** The claim that triggers the grant is in [beta-program.md](beta-program.md). `GrantBetaTx` adds a beta member's join credits once per membership, inside the claim transaction. Without an expiry they go to the **top-up** pool and never expire; with one they go to the **beta** pool, added to an unexpired, non-empty balance whose expiry becomes the later of the two (a spent pool takes the new grant's expiry). The `GRANT_BETA` row's balance is the destination pool's. No caller passes an expiry yet. They are not clawed back.
 
 **Admin adjustments.** `GrantAdmin` adds to the top-up pool (at most 10,000 a grant, a reason is required); `DeductAdmin` takes from it, with no cap, and may drive it negative.
 

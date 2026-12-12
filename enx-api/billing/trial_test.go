@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"enx-api/billing/credit"
-	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
@@ -165,15 +164,7 @@ func TestMeReportsTrial(t *testing.T) {
 // expiry, and 0 / null once the pool is expired or when there is none.
 func TestMeReportsBetaPool(t *testing.T) {
 	db := sqlitextest.Open(t)
-	live, past := time.Now().Add(time.Hour).Unix(), time.Now().Add(-time.Second).Unix()
-	for _, a := range []sqlitex.CreditAccount{
-		{UserId: "u-me-beta", BetaBalance: 30, BetaExpiresAt: &live, UpdatedAt: 1},
-		{UserId: "u-me-beta-expired", BetaBalance: 30, BetaExpiresAt: &past, UpdatedAt: 1},
-	} {
-		if err := db.Create(&a).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
+	live, _ := sqlitextest.SeedBetaAccounts(t, db, "u-me-beta", "u-me-beta-expired", 0, 30)
 	h := newTestBillingHandler(credit.NewLedger(db), nil, "https://example.com", testStripe())
 
 	for user, want := range map[string]struct {
