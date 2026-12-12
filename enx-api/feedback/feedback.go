@@ -319,10 +319,18 @@ var browserPattern = regexp.MustCompile(`^([A-Za-z]+( [A-Za-z]+)? [0-9]{1,4})?$`
 // textRecord validates written feedback into the fields of its record. The
 // page URL is optional: a user may write from a page that has none.
 func textRecord(sub Submission) (Record, error) {
-	if sub.Text == nil || strings.TrimSpace(*sub.Text) == "" {
+	return writtenRecord(sub, true)
+}
+
+// writtenRecord handles the text, scene and optional URL shared by written feedback kinds.
+func writtenRecord(sub Submission, requireText bool) (Record, error) {
+	var text string
+	if sub.Text != nil {
+		text = strings.TrimSpace(*sub.Text)
+	}
+	if requireText && text == "" {
 		return Record{}, invalid("write some feedback before sending")
 	}
-	text := strings.TrimSpace(*sub.Text)
 	if utf8.RuneCountInString(text) > MaxTextLength {
 		return Record{}, invalid("feedback is limited to %d characters", MaxTextLength)
 	}
