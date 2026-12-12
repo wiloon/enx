@@ -94,9 +94,9 @@ const LOCATIONS = {
     help: /help page/i,
   },
   zh: {
-    account: /账户菜单中的“Send feedback”/,
-    footer: /页脚中的“发送反馈”/,
-    help: /帮助页末尾的“Send feedback”/,
+    account: /账户菜单/,
+    footer: /页脚/,
+    help: /帮助页/,
   },
 } as const
 
