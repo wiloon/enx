@@ -8,6 +8,7 @@ import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import { wordKey } from '@/lib/wordHighlight'
 import type { WordData } from '@/types'
 
+// jscpd:ignore-start (the entries transport mirrors enx-ui/src/lib/dictionaryEntries.ts: the extension and the web app share no package, so the request shape is a deliberate copy)
 export const ENTRIES_PATH = '/api/dictionary/entries'
 export const ENTRIES_FALLBACK_PATH = '/api/dictionary/entries/query'
 
@@ -50,6 +51,7 @@ export async function requestDictionaryEntries<
   if (!shouldFallBack(first)) return first
   return send('POST', ENTRIES_FALLBACK_PATH, body)
 }
+// jscpd:ignore-end (the entries transport mirrors enx-ui/src/lib/dictionaryEntries.ts: the extension and the web app share no package, so the request shape is a deliberate copy)
 
 interface EntryItem {
   Word?: string
