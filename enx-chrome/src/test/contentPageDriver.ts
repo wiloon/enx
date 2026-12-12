@@ -42,6 +42,7 @@ const BOX = {
 // Call at module level of a suite: stubs the popover API and, before all
 // tests, the range geometry.
 export const installPageStubs = () => {
+// jscpd:ignore-start (popover stub mirrors suites that keep their own BOX)
   const popoverProto = HTMLElement.prototype as HTMLElement & {
     showPopover?: () => void
     hidePopover?: () => void
@@ -52,6 +53,7 @@ export const installPageStubs = () => {
     Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
     Range.prototype.getBoundingClientRect = () => BOX as DOMRect
   })
+// jscpd:ignore-end (popover stub mirrors suites that keep their own BOX)
 }
 
 export const silenceConsole = () => {

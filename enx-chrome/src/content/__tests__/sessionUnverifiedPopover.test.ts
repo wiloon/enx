@@ -73,6 +73,7 @@ const jsonResponse = (status: number, body: unknown) => ({
 // Lookups go to the real background; the page's other requests get canned
 // answers.
 const BACKGROUND_TYPES = new Set(['getOneWord', 'defineWordWithAI'])
+// jscpd:ignore-start (canned page responses; each suite answers its own messages)
 const canned = (message: Message): unknown => {
   switch (message.type) {
     case 'getReviewWords':
@@ -87,6 +88,7 @@ const canned = (message: Message): unknown => {
 
 const loadContentScript = async () => {
   await jest.isolateModulesAsync(async () => {
+// jscpd:ignore-end (canned page responses; each suite answers its own messages)
     const { config } = await import('@/config/env')
     Object.assign(config, { rssxOrigins: [] })
     await import('../content')
