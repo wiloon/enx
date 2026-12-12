@@ -1,7 +1,11 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { Provider, createStore } from 'jotai'
 import WordPopover from '@/components/WordPopover'
-import { updatePreferences } from '@/lib/serverPreferences'
+import {
+  fetchPreferences,
+  readCachedPreferences,
+  updatePreferences,
+} from '@/lib/serverPreferences'
 import {
   currentWordAtom,
   lookupNoticeAtom,
@@ -83,6 +87,11 @@ const selected = () =>
 
 beforeEach(() => {
   jest.resetAllMocks()
+  jest.mocked(readCachedPreferences).mockResolvedValue(null)
+  jest.mocked(fetchPreferences).mockResolvedValue({
+    ok: false,
+    reason: 'unavailable',
+  })
 })
 
 describe('the explanation language switch on the word popover (ADR-129)', () => {

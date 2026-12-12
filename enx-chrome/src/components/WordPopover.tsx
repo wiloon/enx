@@ -15,6 +15,7 @@ import {
 import SidePanelTranslateIcon from '@/components/icons/SidePanelTranslateIcon'
 import { AiDefinition, AiMissPanel, AiNotice } from '@/components/AiLookup'
 import ExplanationLanguageSwitch from '@/components/ExplanationLanguageSwitch'
+import SaveExplanationLanguage from '@/components/SaveExplanationLanguage'
 import LoadingSkeleton from '@/components/LoadingSkeleton'
 import { billingUrl } from '@/lib/aiLookup'
 import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
@@ -303,6 +304,18 @@ export default function WordPopover({
           <XMarkIcon className="h-4 w-4" aria-hidden="true" />
         </button>
       </div>
+
+      {/* Appears under the header only after a 中 / EN switch away from the
+          saved language; nothing takes room in the common state. */}
+      {showLanguageSwitch && onExplanationLanguageChanged && (
+        <SaveExplanationLanguage
+          shown={
+            currentWord && !isTranslating && !error
+              ? (currentWord.ExplanationLanguage ?? 'zh-Hans')
+              : null
+          }
+        />
+      )}
 
       {/* Only this part scrolls when the overlay is short of room; the
           header above and the actions below always stay in view. */}
