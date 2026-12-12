@@ -38,13 +38,8 @@ func newEnvOn(t *testing.T, db *gorm.DB, key string) env {
 	return newEnvClocks(t, db, key, func() time.Time { return at }, func() time.Time { return at })
 }
 
-// newEnvSplitClock is newEnv where the service and the store, which reads its
+// newEnvClocks is newEnvOn where the service and the store, which reads its
 // clock inside the claim transaction, have their own clocks.
-func newEnvSplitClock(t *testing.T, serviceNow, storeNow func() time.Time) env {
-	t.Helper()
-	return newEnvClocks(t, sqlitextest.Open(t), "k", serviceNow, storeNow)
-}
-
 func newEnvClocks(t *testing.T, db *gorm.DB, key string, serviceNow, storeNow func() time.Time) env {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -97,11 +92,15 @@ func (e env) writes(t *testing.T) int64 {
 	t.Helper()
 	var total, n int64
 	for _, m := range []any{&sqlitex.BetaMembership{}, &sqlitex.BetaClaimRecord{}, &sqlitex.CreditTransaction{}} {
-		e.db.Model(m).Count(&n)
+		if err := e.db.Model(m).Count(&n).Error; err != nil {
+			t.Fatal(err)
+		}
 		total += n
 	}
 	var links []sqlitex.BetaInviteLink
-	e.db.Find(&links)
+	if err := e.db.Find(&links).Error; err != nil {
+		t.Fatal(err)
+	}
 	for _, l := range links {
 		total += l.ClaimCount
 	}

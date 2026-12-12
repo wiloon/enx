@@ -96,9 +96,10 @@ func (s *AdminStore) CreateProgram(ctx context.Context, name string, joinCredits
 // EndProgram sets the program's ended_at and ends its still-active
 // memberships in one transaction; an ended program is returned unchanged. A
 // program past its scheduled end keeps that instant, not the later click time.
-func (s *AdminStore) EndProgram(ctx context.Context, id int64, at time.Time) (beta.Program, error) {
+func (s *AdminStore) EndProgram(ctx context.Context, id int64, now func() time.Time) (beta.Program, error) {
 	var out beta.Program
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		at := now()
 		p, err := s.program(tx, id)
 		if err != nil {
 			return err
@@ -123,9 +124,10 @@ func (s *AdminStore) EndProgram(ctx context.Context, id int64, at time.Time) (be
 	return out, err
 }
 
-func (s *AdminStore) CreateLink(ctx context.Context, in beta.LinkInput, at time.Time) (beta.Link, error) {
+func (s *AdminStore) CreateLink(ctx context.Context, in beta.LinkInput, now func() time.Time) (beta.Link, error) {
 	var out beta.Link
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		at := now()
 		p, err := s.program(tx, in.ProgramID)
 		if err != nil {
 			return err
@@ -169,9 +171,10 @@ func (s *AdminStore) ListLinks(ctx context.Context, programID int64, at time.Tim
 }
 
 // RevokeLink revokes the link; a revoked link keeps its first revoked_at.
-func (s *AdminStore) RevokeLink(ctx context.Context, id int64, at time.Time) (beta.Link, error) {
+func (s *AdminStore) RevokeLink(ctx context.Context, id int64, now func() time.Time) (beta.Link, error) {
 	var out beta.Link
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		at := now()
 		var l sqlitex.BetaInviteLink
 		if err := tx.First(&l, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			return beta.ErrNotFound
@@ -236,9 +239,10 @@ func (s *AdminStore) emails(ctx context.Context, rows []sqlitex.BetaMembership) 
 // RemoveMember ends an active membership as removed; an ended one keeps its
 // timestamp and reason. A membership still open in a program past its
 // scheduled end gets that end and program_ended instead (ADR-123 Decision 6).
-func (s *AdminStore) RemoveMember(ctx context.Context, id int64, at time.Time) (beta.Member, error) {
+func (s *AdminStore) RemoveMember(ctx context.Context, id int64, now func() time.Time) (beta.Member, error) {
 	var out beta.Member
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		at := now()
 		var m sqlitex.BetaMembership
 		if err := tx.First(&m, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			return beta.ErrNotFound

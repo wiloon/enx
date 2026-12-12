@@ -59,22 +59,33 @@ func closeDB(t *testing.T, db interface{ DB() (*sql.DB, error) }) {
 	}
 }
 
+// execSQL runs each statement on db, failing the test on the first error.
+func execSQL(t *testing.T, db *gorm.DB, queries ...string) {
+	t.Helper()
+	for _, q := range queries {
+		if err := db.Exec(q).Error; err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+}
+
+// insertUserSQL inserts an active account for a pre-change schema.
+func insertUserSQL(id, email string) string {
+	return "INSERT INTO users (id, auth_subject, email, status, created_at) VALUES ('" + id + "', 'sub_" + id + "', '" + email + "', 'active', 1)"
+}
+
 // seedOldBeta seeds the pre-change beta rows and records the ledger it wrote.
 func seedOldBeta(t *testing.T, db *gorm.DB, ledgerBefore *[]sqlitex.CreditTransaction) {
 	t.Helper()
-	for _, q := range []string{
-		"INSERT INTO users (id, auth_subject, email, status, created_at) VALUES ('u1', 'sub_u1', 'a@example.com', 'active', 1)",
-		"INSERT INTO users (id, auth_subject, email, status, created_at) VALUES ('u2', 'sub_u2', 'b@example.com', 'active', 1)",
+	execSQL(t, db,
+		insertUserSQL("u1", "a@example.com"),
+		insertUserSQL("u2", "b@example.com"),
 		"INSERT INTO beta_programs (id, name, created_at, ended_at) VALUES (1, 'Old', 1, 5)",
 		"INSERT INTO beta_programs (id, name, created_at) VALUES (2, 'Live', 1)",
 		"INSERT INTO beta_invite_links (program_id, token, max_claims, claim_count, created_at) VALUES (1, 'old-tok', 5, 1, 1)",
 		"INSERT INTO beta_invite_links (program_id, token, max_claims, claim_count, created_at) VALUES (2, 'live-tok', 5, 0, 1)",
 		"INSERT INTO beta_memberships (id, program_id, user_id, invite_link_id, credits_granted, started_at, ended_at, end_reason) VALUES (1, 1, 'u1', 1, 700, 1, 5, 'program_ended')",
-	} {
-		if err := db.Exec(q).Error; err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
+	)
 	if err := db.Create(&sqlitex.CreditTransaction{UserId: "u1", Type: "GRANT_BETA", Amount: 700, BalanceAfter: 700, Note: "Old", CreatedAt: at.UnixMilli()}).Error; err != nil {
 		t.Fatal(err)
 	}

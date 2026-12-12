@@ -105,13 +105,13 @@ type AdminRepository interface {
 	CreateProgram(ctx context.Context, name string, joinCredits int64, endsAt, at time.Time) (Program, error)
 	// EndProgram ends the program and its active memberships in one
 	// transaction.
-	EndProgram(ctx context.Context, id int64, at time.Time) (Program, error)
+	EndProgram(ctx context.Context, id int64, now func() time.Time) (Program, error)
 	// CreateLink returns ErrProgramEnded under an ended program.
-	CreateLink(ctx context.Context, in LinkInput, at time.Time) (Link, error)
+	CreateLink(ctx context.Context, in LinkInput, now func() time.Time) (Link, error)
 	ListLinks(ctx context.Context, programID int64, at time.Time) ([]Link, error)
-	RevokeLink(ctx context.Context, id int64, at time.Time) (Link, error)
+	RevokeLink(ctx context.Context, id int64, now func() time.Time) (Link, error)
 	ListMembers(ctx context.Context, programID int64) ([]Member, error)
-	RemoveMember(ctx context.Context, id int64, at time.Time) (Member, error)
+	RemoveMember(ctx context.Context, id int64, now func() time.Time) (Member, error)
 }
 
 // Admin is the admin operations of ADR-102 Decision 7.
@@ -163,7 +163,7 @@ func (a *Admin) CreateProgram(ctx context.Context, name string, joinCredits int6
 }
 
 func (a *Admin) EndProgram(ctx context.Context, id int64) (Program, error) {
-	return a.repo.EndProgram(ctx, id, a.now())
+	return a.repo.EndProgram(ctx, id, a.now)
 }
 
 // CreateLink validates the settings and stores a link with a fresh token.
@@ -188,7 +188,7 @@ func (a *Admin) CreateLink(ctx context.Context, programID, maxClaims int64, allo
 	}
 	return a.repo.CreateLink(ctx, LinkInput{
 		ProgramID: programID, Token: token, MaxClaims: maxClaims, AllowedEmail: allowedEmail, ExpiresAt: expiresAt,
-	}, at)
+	}, a.now)
 }
 
 func (a *Admin) ListLinks(ctx context.Context, programID int64) ([]Link, error) {
@@ -196,7 +196,7 @@ func (a *Admin) ListLinks(ctx context.Context, programID int64) ([]Link, error) 
 }
 
 func (a *Admin) RevokeLink(ctx context.Context, id int64) (Link, error) {
-	return a.repo.RevokeLink(ctx, id, a.now())
+	return a.repo.RevokeLink(ctx, id, a.now)
 }
 
 func (a *Admin) ListMembers(ctx context.Context, programID int64) ([]Member, error) {
@@ -204,7 +204,7 @@ func (a *Admin) ListMembers(ctx context.Context, programID int64) ([]Member, err
 }
 
 func (a *Admin) RemoveMember(ctx context.Context, id int64) (Member, error) {
-	return a.repo.RemoveMember(ctx, id, a.now())
+	return a.repo.RemoveMember(ctx, id, a.now)
 }
 
 // LinkState names a link's state for the admin list.

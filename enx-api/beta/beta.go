@@ -60,7 +60,7 @@ type Snapshot struct {
 
 // ended reports whether the program has ended at now, by hand or by schedule.
 func (s Snapshot) ended(now time.Time) bool {
-	return s.ProgramEnded || (s.ProgramEndsAt != nil && !now.Before(*s.ProgramEndsAt))
+	return s.ProgramEnded || EffectiveEnd(nil, s.ProgramEndsAt, now) != nil
 }
 
 // Evaluate applies the claim rules, in order, to s.

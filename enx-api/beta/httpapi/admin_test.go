@@ -48,9 +48,17 @@ func newAdminEnvPro(t *testing.T, proCredits int64) adminEnv {
 // newAdminEnvOn is newAdminEnvPro over an already opened database.
 func newAdminEnvOn(t *testing.T, db *gorm.DB, proCredits int64) adminEnv {
 	t.Helper()
-	gin.SetMode(gin.TestMode)
 	clock := at
-	now := func() time.Time { return clock }
+	e := newAdminEnvClock(t, db, proCredits, func() time.Time { return clock })
+	e.clock = &clock
+	return e
+}
+
+// newAdminEnvClock is newAdminEnvOn with the given clock for every layer; its
+// env has no clock pointer.
+func newAdminEnvClock(t *testing.T, db *gorm.DB, proCredits int64, now func() time.Time) adminEnv {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
 	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC("key"), now), now)
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
@@ -68,7 +76,7 @@ func newAdminEnvOn(t *testing.T, db *gorm.DB, proCredits int64) adminEnv {
 	logs := &bytes.Buffer{}
 	log.SetOutput(logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	return adminEnv{db: db, router: r, clock: &clock, logs: logs}
+	return adminEnv{db: db, router: r, logs: logs}
 }
 
 func (e adminEnv) call(t *testing.T, method, path, user string, admin bool, body any) (int, map[string]any) {

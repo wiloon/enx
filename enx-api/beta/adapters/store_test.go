@@ -27,14 +27,8 @@ var at = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 
 func newStore(t *testing.T) (*adapters.Store, *gorm.DB) {
 	t.Helper()
-	return newStoreClock(t, func() time.Time { return at })
-}
-
-// newStoreClock is newStore reading now inside each claim transaction.
-func newStoreClock(t *testing.T, now func() time.Time) (*adapters.Store, *gorm.DB) {
-	t.Helper()
 	db := sqlitextest.Open(t)
-	return adapters.NewStore(db, account.NewEmailHMAC("test-key"), now), db
+	return adapters.NewStore(db, account.NewEmailHMAC("test-key"), func() time.Time { return at }), db
 }
 
 func seedUser(t *testing.T, db *gorm.DB, id, email string) {
@@ -316,23 +310,18 @@ func TestEndedMembershipIsAlreadyClaimedAndRefusalsWriteNothing(t *testing.T) {
 
 // The scheduled end is judged on the clock read once the claim transaction
 // has started, not on an earlier sample (ADR-123 Decision 4): the clock below
-// is before ends_at for its first read and at ends_at after that.
+// is before ends_at until the claim's transaction holds the writer lock and at
+// ends_at after that, so a read moved ahead of the transaction sees "before".
 func TestClaimIsRefusedWhenTheTransactionStartsAtTheScheduledEnd(t *testing.T) {
 	ends := at.Add(time.Hour)
-	reads := 0
-	clock := func() time.Time {
-		reads++
-		if reads == 1 {
-			return ends.Add(-time.Second)
-		}
-		return ends
-	}
-	store, db := newStoreClock(t, clock)
+	db := sqlitextest.Open(t)
+	clock, arm := sqlitextest.ClockCrossingAtBegin(db, ends.Add(-time.Second), ends)
+	store := adapters.NewStore(db, account.NewEmailHMAC("test-key"), clock)
 	seedUser(t, db, "u1", "a@example.com")
 	link := seedLink(t, db, "Alpha", "tok1", 5)
 	db.Model(&sqlitex.BetaProgram{}).Where("id = ?", link.ProgramId).Update("ends_at", ends.UnixMilli())
 
-	clock() // an earlier sample, as a service would take before the writer lock
+	arm()
 	res, err := store.Claim(context.Background(), "tok1", "u1")
 	if err != nil || res.State != beta.StateProgramEnded {
 		t.Fatalf("Claim = %+v, %v, want program_ended", res, err)
