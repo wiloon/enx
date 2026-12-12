@@ -192,6 +192,7 @@ export default function AdminDictionaryPage() {
   useEffect(() => {
     const linked = new URLSearchParams(window.location.search).get('word')
     if (linked?.trim()) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the URL is an external system read once on load
       setInput(linked)
       search(linked)
     }

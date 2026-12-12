@@ -255,7 +255,9 @@ describe('definition reports (ADR-076 Decision 9)', () => {
     expect(within(row).getByTestId('definition-category')).toHaveTextContent(
       'wrong_meaning'
     )
-    expect(row.querySelectorAll('p.whitespace-pre-wrap:not([data-testid])')).toHaveLength(0)
+    expect(
+      row.querySelectorAll('p.whitespace-pre-wrap:not([data-testid])')
+    ).toHaveLength(0)
   })
 
   it('links each report to the dictionary admin with the encoded word, with no wordId', async () => {
