@@ -88,6 +88,7 @@ func seedOldBeta(t *testing.T, db *gorm.DB, ledgerBefore *[]sqlitex.CreditTransa
 // file as startup does, which runs the migration.
 func openPreChange(t *testing.T, column string, seed func(db *gorm.DB)) *gorm.DB {
 	t.Helper()
+	// jscpd:ignore-start (sqlitextest.Open hides the file path, which this test must reopen)
 	path := filepath.Join(t.TempDir(), "enx.db")
 	previous := sqlitex.DB
 	t.Cleanup(func() { sqlitex.DB = previous })
@@ -95,6 +96,7 @@ func openPreChange(t *testing.T, column string, seed func(db *gorm.DB)) *gorm.DB
 	if err != nil {
 		t.Fatal(err)
 	}
+	// jscpd:ignore-end (the copy of sqlitextest.Open ends here)
 	if err := db.Exec("ALTER TABLE beta_programs DROP COLUMN " + column).Error; err != nil {
 		t.Fatal(err)
 	}
