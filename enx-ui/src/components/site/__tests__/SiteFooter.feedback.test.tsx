@@ -239,7 +239,7 @@ describe('refusals in the Chinese footer dialog', () => {
 })
 
 describe('FeedbackEntry without copy (the help layout)', () => {
-  it('keeps the English dialogs', () => {
+  function openNoCopyDialog() {
     renderWithIntl(
       <FeedbackEntry
         label="Send feedback"
@@ -249,7 +249,11 @@ describe('FeedbackEntry without copy (the help layout)', () => {
       'zh'
     )
     fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }))
-    const dialog = screen.getByRole('dialog', { name: 'Send feedback' })
+    return screen.getByRole('dialog', { name: 'Send feedback' })
+  }
+
+  it('keeps the English dialogs', () => {
+    const dialog = openNoCopyDialog()
     expect(
       within(dialog).getByRole('link', { name: 'Sign in to send feedback' })
     ).toBeInTheDocument()
@@ -260,16 +264,7 @@ describe('FeedbackEntry without copy (the help layout)', () => {
 
   it('keeps the English signed-in dialog', () => {
     mockAuth = { isLoaded: true, isSignedIn: true }
-    renderWithIntl(
-      <FeedbackEntry
-        label="Send feedback"
-        signInOffered
-        contactEmail="a@b.c"
-      />,
-      'zh'
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }))
-    const dialog = screen.getByRole('dialog', { name: 'Send feedback' })
+    const dialog = openNoCopyDialog()
     expect(
       within(dialog).getByRole('textbox', { name: 'Your feedback' })
     ).toBeInTheDocument()
