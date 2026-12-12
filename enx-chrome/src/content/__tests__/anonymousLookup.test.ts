@@ -4,6 +4,13 @@
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { deferred } from '@/test/deferred'
+import {
+  clickWord as pageClickWord,
+  installPageStubs,
+  settle,
+  silenceConsole,
+  underlined,
+} from '@/test/contentPageDriver'
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
 
 jest.mock('@/config/env')
@@ -85,10 +92,6 @@ const canned = (message: Message): unknown =>
     ? { success: true, autoEnable: false }
     : { success: true }
 
-const flush = () => new Promise(resolve => setTimeout(resolve, 0))
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await flush()
-}
 
 const loadContentScript = async () => {
   await jest.isolateModulesAsync(async () => {
@@ -116,58 +119,13 @@ const paragraph = () =>
 const overlays = () => document.querySelectorAll('#enx-anchored-overlay')
 const inPopover = (testId: string) =>
   overlays()[0]?.shadowRoot?.querySelector(`[data-testid="${testId}"]`) ?? null
-// jscpd:ignore-start (existing page-driving helpers of this file, shifted by the new switch tests)
-const underlined = () =>
-  [...CSS.highlights]
-    .filter(([name]) => name.startsWith('enx-hl-'))
-    .flatMap(([, h]) =>
-      [...(h as unknown as Iterable<Range>)].map(r => r.toString())
-    )
-
-const clickWord = async (word: string) => {
-  const text = paragraph().firstChild!
-  const offset = text.textContent!.indexOf(word) + 1
-  ;(
-    document as unknown as {
-      caretPositionFromPoint: (x: number, y: number) => unknown
-    }
-  ).caretPositionFromPoint = () => ({ offsetNode: text, offset })
-  paragraph().dispatchEvent(
-    new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
-  )
-  await settle()
-}
+const clickWord = (word: string) => pageClickWord(paragraph(), word)
 const clickFox = () => clickWord('fox')
 
-const popoverProto = HTMLElement.prototype as HTMLElement & {
-  showPopover?: () => void
-  hidePopover?: () => void
-}
-popoverProto.showPopover ??= () => {}
-popoverProto.hidePopover ??= () => {}
-
-const BOX = {
-  left: 0,
-  top: 0,
-  right: 1000,
-  bottom: 1000,
-  width: 1000,
-  height: 1000,
-  x: 0,
-  y: 0,
-}
-
-beforeAll(() => {
-  Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
-  Range.prototype.getBoundingClientRect = () => BOX as DOMRect
-})
+installPageStubs()
 
 beforeEach(() => {
-  jest.spyOn(console, 'log').mockImplementation(() => {})
-  jest.spyOn(console, 'debug').mockImplementation(() => {})
-  jest.spyOn(console, 'warn').mockImplementation(() => {})
-  jest.spyOn(console, 'error').mockImplementation(() => {})
-  // jscpd:ignore-end (end of the shifted page-driving helpers)
+  silenceConsole()
   sent = []
   localStorage = {}
   sessionStorage = {}

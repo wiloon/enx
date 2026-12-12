@@ -3,6 +3,13 @@
 // jsdom page, and its lookups go through the real background handlers.
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
+import {
+  clickWord,
+  installPageStubs,
+  settle,
+  silenceConsole,
+  underlined,
+} from '@/test/contentPageDriver'
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
 
 jest.mock('@/config/env')
@@ -77,10 +84,6 @@ const canned = (message: Message): unknown => {
   }
 }
 
-const flush = () => new Promise(resolve => setTimeout(resolve, 0))
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await flush()
-}
 
 const loadContentScript = async () => {
   await jest.isolateModulesAsync(async () => {
@@ -105,55 +108,12 @@ const statusReports = () =>
   sent
     .filter(m => m.type === 'learningModeStatus')
     .map(m => (m as { status?: unknown }).status)
-const underlined = () =>
-  [...CSS.highlights]
-    .filter(([name]) => name.startsWith('enx-hl-'))
-    .flatMap(([, h]) =>
-      [...(h as unknown as Iterable<Range>)].map(r => r.toString())
-    )
+const clickFox = () => clickWord(paragraph(), 'fox')
 
-const clickFox = async () => {
-  const text = paragraph().firstChild!
-  const offset = text.textContent!.indexOf('fox') + 1
-  ;(
-    document as unknown as {
-      caretPositionFromPoint: (x: number, y: number) => unknown
-    }
-  ).caretPositionFromPoint = () => ({ offsetNode: text, offset })
-  paragraph().dispatchEvent(
-    new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
-  )
-  await settle()
-}
-
-const popoverProto = HTMLElement.prototype as HTMLElement & {
-  showPopover?: () => void
-  hidePopover?: () => void
-}
-popoverProto.showPopover ??= () => {}
-popoverProto.hidePopover ??= () => {}
-
-const BOX = {
-  left: 0,
-  top: 0,
-  right: 1000,
-  bottom: 1000,
-  width: 1000,
-  height: 1000,
-  x: 0,
-  y: 0,
-}
-
-beforeAll(() => {
-  Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
-  Range.prototype.getBoundingClientRect = () => BOX as DOMRect
-})
+installPageStubs()
 
 beforeEach(() => {
-  jest.spyOn(console, 'log').mockImplementation(() => {})
-  jest.spyOn(console, 'debug').mockImplementation(() => {})
-  jest.spyOn(console, 'warn').mockImplementation(() => {})
-  jest.spyOn(console, 'error').mockImplementation(() => {})
+  silenceConsole()
   __resetClerkClientCacheForTests()
   sent = []
   sessionStorage = {}
