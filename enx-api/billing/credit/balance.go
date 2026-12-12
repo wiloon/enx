@@ -27,6 +27,5 @@ func (l *Ledger) Balance(ctx context.Context, userID string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	at := now()
-	return account.SubscriptionBalance + account.TopupBalance + effectiveTrial(account, at) + effectiveBeta(account, at), nil
+	return poolTotal(account, now()), nil
 }

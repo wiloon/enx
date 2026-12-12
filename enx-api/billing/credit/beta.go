@@ -15,13 +15,8 @@ import (
 // and ADR-051 first-payment rewards ignore it.
 const TypeGrantBeta = "GRANT_BETA"
 
-// effectiveBeta is the part of the beta pool that is still spendable: the
-// balance (never below zero) until it expires, then nothing.
 func effectiveBeta(account sqlitex.CreditAccount, at time.Time) int64 {
-	if account.BetaExpiresAt == nil || at.Unix() >= *account.BetaExpiresAt || account.BetaBalance < 0 {
-		return 0
-	}
-	return account.BetaBalance
+	return effectivePool(account.BetaBalance, account.BetaExpiresAt, at)
 }
 
 // GrantBetaTx adds amount to userID's pool inside the caller's transaction tx,

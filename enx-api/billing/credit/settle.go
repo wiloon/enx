@@ -58,7 +58,7 @@ func (l *Ledger) Settle(ctx context.Context, userID, feature string, cost int64)
 			UserId:            userID,
 			Type:              TypeSettle,
 			Amount:            total - spendable(before, at),
-			BalanceAfter:      account.SubscriptionBalance + account.TopupBalance + effectiveTrial(account, at) + effectiveBeta(account, at),
+			BalanceAfter:      poolTotal(account, at),
 			TotalBalanceAfter: &total,
 			Feature:           feature,
 			CreatedAt:         nowMs,
@@ -87,8 +87,8 @@ func settleUpdate(tx *gorm.DB, userID string, at time.Time, cost int64) error {
 	//                           unchanged when from_trial > 0 and
 	//                           topup_balance <= 0 (trial-only write-off)
 	nowSec := at.Unix()
-	effTrial := fmt.Sprintf("(CASE WHEN trial_expires_at > %d THEN MAX(trial_balance, 0) ELSE 0 END)", nowSec)
-	effBeta := fmt.Sprintf("(CASE WHEN beta_expires_at > %d THEN MAX(beta_balance, 0) ELSE 0 END)", nowSec)
+	effTrial := effectivePoolSQL("trial_balance", "trial_expires_at", nowSec)
+	effBeta := effectivePoolSQL("beta_balance", "beta_expires_at", nowSec)
 	fromTrial := fmt.Sprintf("MIN(%s, %d)", effTrial, cost)
 	afterTrial := fmt.Sprintf("(%d - %s)", cost, fromTrial)
 	fromBeta := fmt.Sprintf("MIN(%s, %s)", effBeta, afterTrial)
