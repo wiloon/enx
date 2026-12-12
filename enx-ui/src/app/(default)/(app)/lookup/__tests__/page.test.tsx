@@ -873,8 +873,7 @@ describe('explanation language switch', () => {
         explanationLanguage: { value: effective, effective, editable: true },
       },
     })
-    const saveButton = (name: string) =>
-      screen.queryByRole('button', { name })
+    const saveButton = (name: string) => screen.queryByRole('button', { name })
     const SAVE_EN = 'Always explain in English'
     const SAVE_ZH = 'Always explain in Chinese'
     const mockGet = apiService.getPreferences as jest.Mock
@@ -904,9 +903,7 @@ describe('explanation language switch', () => {
 
       await search('run')
 
-      expect(
-        await screen.findByRole('button', { name: SAVE_ZH })
-      ).toBeVisible()
+      expect(await screen.findByRole('button', { name: SAVE_ZH })).toBeVisible()
     })
 
     it('is hidden on a miss and on a failed read', async () => {

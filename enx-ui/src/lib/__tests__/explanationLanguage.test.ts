@@ -7,15 +7,12 @@ describe('saveShownLanguageOffer', () => {
   it.each([
     ['en', 'zh-Hans', 'Always explain in English'],
     ['zh-Hans', 'en', 'Always explain in Chinese'],
-  ])(
-    'offers to save %s over the preference %s',
-    (shown, preference, label) => {
-      expect(saveShownLanguageOffer(shown, preference)).toEqual({
-        language: shown,
-        label,
-      })
-    }
-  )
+  ])('offers to save %s over the preference %s', (shown, preference, label) => {
+    expect(saveShownLanguageOffer(shown, preference)).toEqual({
+      language: shown,
+      label,
+    })
+  })
 
   it.each([
     ['equal languages', 'en', 'en'],
