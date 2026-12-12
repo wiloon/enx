@@ -1,10 +1,11 @@
-import type { BrowserContext, Page } from '@playwright/test'
+import type { BrowserContext, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import {
   clickWordAndWaitForPopup,
   enableLearningMode,
   feedbackPosts,
+  getHighlightedWords,
   mockBackendFetch,
   waitForContentScript,
 } from './helpers'
@@ -12,7 +13,7 @@ import {
 // ADR-076 Decision 9: report a definition problem from the word popover.
 
 // jscpd:ignore-start (the mock and page setup every popover spec repeats)
-async function openWordPopover({
+async function prepareLookupPage({
   context,
   page,
   extensionId,
@@ -36,13 +37,53 @@ async function openWordPopover({
   await enableLearningMode(page, extensionId)
   await page.bringToFront()
   await waitForContentScript(page)
-
-  await clickWordAndWaitForPopup(page, 0)
 }
 // jscpd:ignore-end (the setup ends here)
 
+type Box = { x: number; y: number; width: number; height: number }
+
+function expectInside(inner: Box, outer: Box) {
+  expect(inner.x).toBeGreaterThanOrEqual(outer.x)
+  expect(inner.y).toBeGreaterThanOrEqual(outer.y)
+  expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width)
+  expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height)
+}
+
+async function expectReachable(control: Locator, popover: Locator) {
+  await control.scrollIntoViewIfNeeded()
+  await expect(control).toBeInViewport({ ratio: 1 })
+  expectInside((await control.boundingBox())!, (await popover.boundingBox())!)
+}
+
+async function expectReportFormReachable(popover: Locator, viewport: Box) {
+  await popover.getByRole('button', { name: 'Report a problem' }).click()
+
+  const url = popover.getByLabel('Page URL')
+  await expect(url).toBeVisible()
+  const popoverBox = (await popover.boundingBox())!
+  expectInside(popoverBox, viewport)
+  expect(popoverBox.height).toBeLessThanOrEqual(viewport.height * 0.6 + 1)
+
+  await expectReachable(url, popover)
+  const scrolled = await url.evaluate(input => {
+    for (let el = input.parentElement; el; el = el.parentElement) {
+      if (
+        el.scrollTop > 0 &&
+        /auto|scroll/.test(getComputedStyle(el).overflowY)
+      ) {
+        return true
+      }
+    }
+    return false
+  })
+  expect(scrolled).toBe(true)
+  await expectReachable(popover.getByRole('button', { name: 'Send' }), popover)
+}
+
 test.describe('Report a problem from the word popover', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  const shortViewport = { width: 1280, height: 280 }
+  const viewportBox = { x: 0, y: 0, ...shortViewport }
 
   test('sends a definition report with the category, word, snapshot and URL', async ({
     context,
@@ -50,7 +91,8 @@ test.describe('Report a problem from the word popover', () => {
     extensionId,
     signedIn: _signedIn,
   }) => {
-    await openWordPopover({ context, page, extensionId })
+    await prepareLookupPage({ context, page, extensionId })
+    await clickWordAndWaitForPopup(page)
     const popover = page.locator('#enx-anchored-overlay')
     await popover.getByRole('button', { name: 'Report a problem' }).click()
     await popover.getByLabel('The meaning is wrong or missing').check()
@@ -81,43 +123,50 @@ test.describe('Report a problem from the word popover', () => {
     extensionId,
     signedIn: _signedIn,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 280 })
-    await openWordPopover({ context, page, extensionId })
-    const popover = page.locator('#enx-anchored-overlay')
-    await popover.getByRole('button', { name: 'Report a problem' }).click()
+    await page.setViewportSize(shortViewport)
+    await prepareLookupPage({ context, page, extensionId })
+    await clickWordAndWaitForPopup(page)
+    await expectReportFormReachable(
+      page.locator('#enx-anchored-overlay'),
+      viewportBox
+    )
+  })
 
-    const viewport = page.viewportSize()!
-    // The popover stays inside the viewport and under its 60vh height cap.
-    const popoverBox = (await popover.boundingBox())!
-    expect(popoverBox.y).toBeGreaterThanOrEqual(0)
-    expect(popoverBox.y + popoverBox.height).toBeLessThanOrEqual(
-      viewport.height
+  test('keeps the report reachable above a near-bottom word in light theme', async ({
+    context,
+    page,
+    extensionId,
+    signedIn: _signedIn,
+  }) => {
+    await page.setViewportSize(shortViewport)
+    await page.emulateMedia({ colorScheme: 'light' })
+    await prepareLookupPage({ context, page, extensionId })
+
+    // Leave enough space above the article to scroll the word to the target.
+    await page.addStyleTag({ content: 'article { margin-top: 100vh; }' })
+    const [word] = await getHighlightedWords(page)
+    await page.evaluate(
+      offset => window.scrollBy(0, offset),
+      word.y - (shortViewport.height - 40)
     )
-    expect(popoverBox.height).toBeLessThanOrEqual(viewport.height * 0.6 + 1)
-    // The form overflows the cap, so something inside it scrolls.
-    const scrolls = await popover.evaluate(root =>
-      [
-        root,
-        ...root.querySelectorAll('*'),
-        ...(root.shadowRoot?.querySelectorAll('*') ?? []),
-      ].some(
-        el =>
-          el.scrollHeight > el.clientHeight + 1 &&
-          /auto|scroll/.test(getComputedStyle(el).overflowY)
-      )
+    const [anchor] = await getHighlightedWords(page)
+    const anchorTop = anchor.y - anchor.height / 2
+    expect(anchorTop).toBeGreaterThanOrEqual(shortViewport.height - 80)
+    expect(anchor.y + anchor.height / 2).toBeLessThanOrEqual(
+      shortViewport.height
     )
-    expect(scrolls).toBe(true)
-    // Scrolling brings the last field and Send into view, unclipped by the
-    // popover (a bounding rect alone is not clipping-aware).
-    const url = popover.getByLabel('Page URL')
-    await url.scrollIntoViewIfNeeded()
-    await expect(url).toBeInViewport({ ratio: 1 })
-    const sendButton = popover.getByRole('button', { name: 'Send' })
-    await sendButton.scrollIntoViewIfNeeded()
-    await expect(sendButton).toBeInViewport({ ratio: 1 })
+    await page.mouse.click(anchor.x, anchor.y)
+
+    const popover = page.locator('#enx-anchored-overlay')
+    await expect(
+      popover.getByRole('button', { name: 'Report a problem' })
+    ).toBeVisible()
     const box = (await popover.boundingBox())!
-    const send = (await sendButton.boundingBox())!
-    expect(send.y).toBeGreaterThanOrEqual(box.y)
-    expect(send.y + send.height).toBeLessThanOrEqual(box.y + box.height)
+    expectInside(box, viewportBox)
+    expect(box.y + box.height).toBeLessThanOrEqual(anchorTop)
+
+    await expectReportFormReachable(popover, viewportBox)
+    const reportBox = (await popover.boundingBox())!
+    expect(reportBox.y + reportBox.height).toBeLessThanOrEqual(anchorTop)
   })
 })
