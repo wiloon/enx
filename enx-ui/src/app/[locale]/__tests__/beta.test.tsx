@@ -88,8 +88,8 @@ const COPY = {
 // /account and /help to /, so there it names only the footer. Its default
 // language is unprefixed (zh), so /beta is Chinese and /en/beta English.
 describe.each([
-  ['global', 'en', /account menu.*footer.*help page/is],
-  ['global', 'zh', /账户菜单.*页脚.*帮助页/s],
+  ['global', 'en', /account menu.*footer.*help page/i],
+  ['global', 'zh', /账户菜单.*页脚.*帮助页/],
   ['cn', 'zh', /页脚/],
   ['cn', 'en', /footer/i],
 ] as const)(
