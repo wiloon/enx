@@ -12,7 +12,7 @@ import {
   clampFeedbackText,
   feedbackContext,
   feedbackCharactersLeft,
-  feedbackFailureMessage,
+  feedbackRefusalMessage,
   feedbackRemaining,
   isFeedbackBlank,
   type FeedbackCopy,
@@ -75,7 +75,7 @@ export default function FeedbackDialog({
         onSent()
       } else {
         setError(
-          feedbackFailureMessage(resp.status, resp.error, resp.code, copy)
+          feedbackRefusalMessage(resp.status, resp.error, resp.code, copy)
         )
       }
     } finally {

@@ -50,24 +50,12 @@ export function isFeedbackBlank(text: string): boolean {
 
 /**
  * The message for a failed send: the API's own for a refusal (400, 429),
- * the fallback for a server or network failure. With the footer's copy, the
- * refusals it has words for are told in the page's language and a server or
- * network failure uses its failed message; any other answer keeps the API
- * service's English message (ADR-096 Decision 9).
+ * the fallback for a server or network failure.
  */
 export function feedbackFailureMessage(
   status: number | undefined,
-  error: string | undefined,
-  code?: string,
-  copy?: FeedbackCopy
+  error: string | undefined
 ): string {
-  if (copy) {
-    if (status === 429 && code === 'feedback_limit_exceeded')
-      return copy.dailyLimit
-    if (status === 429 && code === 'too_many_requests') return copy.rateLimited
-    if (status === 400 && code === 'invalid_page_url') return copy.invalidUrl
-    if (!status || status >= 500) return copy.failed
-  }
   if (status && status >= 400 && status < 500 && error) return error
   return FEEDBACK_FAILED_MESSAGE
 }
@@ -94,6 +82,28 @@ export interface FeedbackCopy {
   rateLimited: string
   invalidUrl: string
   failed: string
+}
+
+/**
+ * The message for a failed send. With the footer's copy, the refusals it has
+ * words for are told in the page's language and a server or network failure
+ * uses its failed message; any other answer keeps the API service's English
+ * message (ADR-096 Decision 9). Without copy it is feedbackFailureMessage.
+ */
+export function feedbackRefusalMessage(
+  status: number | undefined,
+  error: string | undefined,
+  code: string | undefined,
+  copy: FeedbackCopy | undefined
+): string {
+  if (copy) {
+    if (status === 429 && code === 'feedback_limit_exceeded')
+      return copy.dailyLimit
+    if (status === 429 && code === 'too_many_requests') return copy.rateLimited
+    if (status === 400 && code === 'invalid_page_url') return copy.invalidUrl
+    if (!status || status >= 500) return copy.failed
+  }
+  return feedbackFailureMessage(status, error)
 }
 
 export function feedbackCharactersLeft(
