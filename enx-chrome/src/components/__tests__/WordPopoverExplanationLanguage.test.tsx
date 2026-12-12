@@ -11,7 +11,7 @@ import {
 import type { WordData } from '@/types'
 
 jest.mock('@/lib/aiLookup', () => ({
-  billingUrl: (src: string) => `https://enx.example.test/billing?src=${src}`,
+  billingUrl: () => 'https://enx.example.test/billing',
   stopAutomaticAiLookup: jest.fn(),
 }))
 jest.mock('@/lib/serverPreferences', () => ({

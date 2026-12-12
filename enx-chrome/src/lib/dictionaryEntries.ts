@@ -42,12 +42,10 @@ export async function requestDictionaryEntries<
   send: EntriesTransport<R>,
   // The request-level language (ADR-103 Decision 1); omitted, the server
   // answers in the saved preference.
-  explanationLanguage?: ExplanationLanguage
+  language?: ExplanationLanguage
 ): Promise<R> {
-  const body = JSON.stringify({
-    words,
-    ...(explanationLanguage ? { explanationLanguage } : {}),
-  })
+  // JSON.stringify leaves an undefined language out of the body.
+  const body = JSON.stringify({ words, explanationLanguage: language })
   const first = await send('QUERY', ENTRIES_PATH, body)
   if (!shouldFallBack(first)) return first
   return send('POST', ENTRIES_FALLBACK_PATH, body)
