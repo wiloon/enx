@@ -126,8 +126,7 @@ func rows(t *testing.T, user string) []sqlitex.Feedback {
 	return out
 }
 
-// seed inserts records directly, standing in for kinds whose submitters have
-// not shipped yet.
+// seed inserts records directly to set up admission and admin queue tests.
 func seed(t *testing.T, user, kind string, at time.Time, n int) {
 	t.Helper()
 	for i := 0; i < n; i++ {
@@ -168,7 +167,6 @@ func TestSubmitRejectsInvalidInput(t *testing.T) {
 		"not json":                `nope`,
 		"no kind":                 `{"url":"https://x.com/a","details":{"reason":"error"}}`,
 		"unknown kind":            `{"kind":"bug","url":"https://x.com/a"}`,
-		"definition not yet":      `{"kind":"definition","url":"https://x.com/a","details":{"word":"run"}}`,
 		"page report with text":   `{"kind":"page_report","url":"https://x.com/a","text":"hi","details":{"reason":"error"}}`,
 		"not http":                pageReport("chrome://extensions", "error"),
 		"raw url over 4096 bytes": pageReport("https://x.com/a?"+strings.Repeat("q", 4097), "error"),
