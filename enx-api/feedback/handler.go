@@ -43,6 +43,8 @@ func (h *Handler) Submit(c *gin.Context) {
 	userID := middleware.GetUserIDFromContext(c)
 	recorded, err := h.svc.Submit(c.Request.Context(), userID, Submission(req))
 	switch {
+	case errors.Is(err, ErrInvalidPageURL):
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_page_url", "message": err.Error()})
 	case errors.Is(err, ErrInvalid):
 		httpjson.Fail(c, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrDailyLimit):

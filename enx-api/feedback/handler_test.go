@@ -398,6 +398,27 @@ func TestSubmitRejectsInvalidTextFeedback(t *testing.T) {
 	}
 }
 
+func TestSubmitCodesAnInvalidPageURLAndNothingElse(t *testing.T) {
+	e := newEnv(t)
+	const urlMessage = "invalid feedback: the page URL must be a web address starting with http:// or https://"
+
+	w := e.submit("u1", textFeedback("foo", "hi", `{}`))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status %d body=%s, want 400", w.Code, w.Body.String())
+	}
+	if r := decode[submitResponse](t, w); r.Code != "invalid_page_url" || r.Message != urlMessage {
+		t.Fatalf("response = %+v, want code invalid_page_url and the unchanged message", r)
+	}
+
+	w = e.submit("u1", textFeedback("https://x.com/a", "hi", `{"articleSource":"guess"}`))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status %d body=%s, want 400", w.Code, w.Body.String())
+	}
+	if r := decode[submitResponse](t, w); r.Code != "" {
+		t.Fatalf("code = %q for a malformed context, want none", r.Code)
+	}
+}
+
 func TestSubmitStoresEveryRepeatOfTextFeedback(t *testing.T) {
 	e := newEnv(t)
 	body := textFeedback("https://x.com/a", "Same again", `{}`)
