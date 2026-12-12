@@ -64,7 +64,9 @@ func count(t *testing.T, db *gorm.DB, model any, where string, args ...any) int6
 func untouched(t *testing.T, db *gorm.DB, linkID int64) {
 	t.Helper()
 	var l sqlitex.BetaInviteLink
-	db.First(&l, linkID)
+	if err := db.First(&l, linkID).Error; err != nil {
+		t.Fatal(err)
+	}
 	if l.ClaimCount != 0 || count(t, db, &sqlitex.BetaMembership{}, "1=1") != 0 ||
 		count(t, db, &sqlitex.BetaClaimRecord{}, "1=1") != 0 ||
 		count(t, db, &sqlitex.CreditAccount{}, "1=1") != 0 ||
