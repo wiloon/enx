@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -172,9 +172,8 @@ export default function AdminDictionaryPage() {
     },
   })
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault()
-    const next = input.trim().toLowerCase()
+  const search = (raw: string) => {
+    const next = raw.trim().toLowerCase()
     if (next) {
       setWord(next)
       setEditing(false)
@@ -182,6 +181,23 @@ export default function AdminDictionaryPage() {
       save.reset()
     }
   }
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    search(input)
+  }
+
+  // A link from the feedback queue opens with ?word=; read it once on load and
+  // run the same search a submit runs. It only searches (ADR-076 Decision 9).
+  useEffect(() => {
+    const linked = new URLSearchParams(window.location.search).get('word')
+    if (linked?.trim()) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the URL is an external system read once on load
+      setInput(linked)
+      search(linked)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once on load
+  }, [])
 
   const consistency = assess(wordQuery.data, ecdictQuery.data)
   const canSync = ecdictQuery.data?.found === true && !sync.isPending

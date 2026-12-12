@@ -103,6 +103,34 @@ it.each([
   }
 )
 
+describe('?word= prefill (ADR-076 Decision 9)', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('fills the input with the decoded word and runs the same search as a manual submit', async () => {
+    window.history.replaceState(null, '', '/?word=rock%20%26%20Roll')
+    mockGetWord.mockResolvedValue({ success: true, data: { found: false } })
+    mockGetEcdict.mockResolvedValue({ success: true, data: { found: false } })
+    renderPage()
+
+    await waitFor(() => expect(mockGetWord).toHaveBeenCalledWith('rock & roll'))
+    expect(mockGetEcdict).toHaveBeenCalledWith('rock & roll')
+    expect(screen.getByLabelText('English word')).toHaveValue('rock & Roll')
+  })
+
+  it.each([['/'], ['/?word=%20%20']])(
+    'starts no read and leaves the input empty for %s',
+    async (url) => {
+      window.history.replaceState(null, '', url)
+      renderPage()
+      await screen.findByText('No pending candidates.')
+
+      expect(mockGetWord).not.toHaveBeenCalled()
+      expect(mockGetEcdict).not.toHaveBeenCalled()
+      expect(screen.getByLabelText('English word')).toHaveValue('')
+    }
+  )
+})
+
 it('reports "in sync" when the words row matches ECDICT', async () => {
   mockGetWord.mockResolvedValue({
     success: true,
