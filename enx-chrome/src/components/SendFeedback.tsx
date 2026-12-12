@@ -2,6 +2,7 @@ import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import { getFeedbackContextOnTab } from '@/lib/enableLearningMode'
 import {
   FEEDBACK_SENT_MESSAGE,
+  FEEDBACK_TOAST_MS,
   clampFeedbackText,
   feedbackRemaining,
   isFeedbackBlank,
@@ -12,8 +13,7 @@ import { sanitizePageUrl } from '@/lib/pageReport'
 import { ArrowLeftIcon, CheckCircleIcon } from '@heroicons/react/24/outline'
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 
-// How long the "feedback sent" toast stays on screen.
-export const FEEDBACK_TOAST_MS = 3_000
+export { FEEDBACK_TOAST_MS }
 
 // "Send feedback" in the popup (ADR-076): the user's own words, with the
 // current tab's cleaned URL, which they may edit or clear. The form is a page

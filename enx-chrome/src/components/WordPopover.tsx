@@ -3,17 +3,26 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type MutableRefObject,
   type RefObject,
 } from 'react'
 import { useAtom } from 'jotai'
 import {
   ArrowPathRoundedSquareIcon,
   BookOpenIcon,
+  CheckCircleIcon,
+  FlagIcon,
   SpeakerWaveIcon,
   XMarkIcon,
 } from '@heroicons/react/20/solid'
 import SidePanelTranslateIcon from '@/components/icons/SidePanelTranslateIcon'
 import { AiDefinition, AiMissPanel, AiNotice } from '@/components/AiLookup'
+import DefinitionReportForm from '@/components/DefinitionReportForm'
+import {
+  FEEDBACK_SENT_MESSAGE,
+  FEEDBACK_TOAST_MS,
+  type PageFeedbackContext,
+} from '@/lib/feedback'
 import ExplanationLanguageSwitch from '@/components/ExplanationLanguageSwitch'
 import SaveExplanationLanguage from '@/components/SaveExplanationLanguage'
 import LoadingSkeleton from '@/components/LoadingSkeleton'
@@ -51,9 +60,12 @@ import { popoverHasSpeaker } from '@/lib/speaker'
 function EnglishSensesList({
   senses,
   contentRef,
+  renderedRef,
 }: {
   senses: Sense[]
   contentRef: RefObject<HTMLDivElement | null>
+  // Receives the senses actually on screen, for a definition report.
+  renderedRef: MutableRefObject<Sense[]>
 }) {
   const [visibleCount, setVisibleCount] = useState(senses.length)
 
@@ -64,6 +76,10 @@ function EnglishSensesList({
       setVisibleCount(count => Math.max(1, count - 1))
     }
   }, [visibleCount, contentRef, senses])
+
+  useLayoutEffect(() => {
+    renderedRef.current = senses.slice(0, visibleCount)
+  }, [renderedRef, senses, visibleCount])
 
   const visible = senses.slice(0, visibleCount)
   if (visible.length === 0) return null
@@ -117,6 +133,9 @@ interface WordPopoverProps {
   // there's nothing to define -- either the selection was rejected for
   // being too long, or chrome.sidePanel.open() needs a manual fallback.
   variant?: 'dictionary' | 'hint'
+  // The page's half of a definition report's context, from the content
+  // script's own session, adapter and article choice.
+  getPageContext?: () => Promise<PageFeedbackContext>
 }
 
 export default function WordPopover({
@@ -130,6 +149,7 @@ export default function WordPopover({
   onRetryUnverified = () => {},
   onExplanationLanguageChanged,
   variant = 'dictionary',
+  getPageContext = async () => ({ learningMode: false }),
 }: WordPopoverProps) {
   const [currentWord] = useAtom(currentWordAtom)
   const [isTranslating] = useAtom(isTranslatingAtom)
@@ -163,6 +183,30 @@ export default function WordPopover({
   const englishSenses = englishMode
     ? selectPopoverSenses(currentWord?.Senses ?? [])
     : []
+  // The senses EnglishSensesList rendered; read when the report form opens.
+  const renderedSensesRef = useRef<Sense[]>([])
+  // The senses on screen when the report form opened; null: form closed.
+  const [reportSenses, setReportSenses] = useState<Sense[] | null>(null)
+  const [sentToast, setSentToast] = useState(false)
+  // A signed-in user looking at a word's definition (the signed-out view is
+  // a separate entry). The unverified screen keeps currentWord, so it is
+  // checked on its own; a count-failure notice leaves the definition on
+  // screen and keeps the entry.
+  const canReport =
+    variant === 'dictionary' &&
+    !!currentWord &&
+    (englishMode ? englishSenses.length > 0 : !!currentWord.Chinese) &&
+    !isTranslating &&
+    !error &&
+    !signedOut &&
+    !sessionUnverified &&
+    !anonymousNotice
+
+  useEffect(() => {
+    if (!sentToast) return
+    const timer = setTimeout(() => setSentToast(false), FEEDBACK_TOAST_MS)
+    return () => clearTimeout(timer)
+  }, [sentToast])
 
   useEffect(() => {
     // Auto-focus for keyboard navigation. Uses a ref rather than
@@ -228,10 +272,32 @@ export default function WordPopover({
     )
   }
 
+  if (reportSenses && canReport && currentWord) {
+    return (
+      <div
+        ref={rootRef}
+        className="bg-background rounded-lg shadow-xl border border-border p-3 w-full outline-hidden flex flex-col min-h-0 overflow-y-auto"
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
+      >
+        <DefinitionReportForm
+          word={currentWord}
+          senses={reportSenses}
+          getPageContext={getPageContext}
+          onBack={() => setReportSenses(null)}
+          onSent={() => {
+            setReportSenses(null)
+            setSentToast(true)
+          }}
+        />
+      </div>
+    )
+  }
+
   return (
     <div
       ref={rootRef}
-      className="bg-background rounded-lg shadow-xl border border-border p-3 w-full outline-hidden flex flex-col min-h-0"
+      className="relative bg-background rounded-lg shadow-xl border border-border p-3 w-full outline-hidden flex flex-col min-h-0"
       tabIndex={-1}
       onKeyDown={handleKeyDown}
     >
@@ -324,6 +390,19 @@ export default function WordPopover({
         data-testid="word-popover-content"
         className="min-h-0 overflow-y-auto"
       >
+        {sentToast && (
+          <div
+            role="status"
+            className="absolute inset-x-3 top-3 z-10 flex items-center gap-2 rounded-lg bg-foreground px-3 py-2 text-sm font-medium text-background shadow-lg"
+          >
+            <CheckCircleIcon
+              className="h-4 w-4 shrink-0 text-brand"
+              aria-hidden="true"
+            />
+            {FEEDBACK_SENT_MESSAGE}
+          </div>
+        )}
+
         {/* The session ended: the signed-out state replaces the definition. */}
         {signedOut && (
           <SignedOutNotice
@@ -404,6 +483,7 @@ export default function WordPopover({
                         key={`${currentWord?.LemmaNote ?? ''}:${englishSenses.map(s => s.gloss).join('|')}`}
                         senses={englishSenses}
                         contentRef={contentRef}
+                        renderedRef={renderedSensesRef}
                       />
                     </AiDefinition>
                   ) : (
@@ -411,6 +491,7 @@ export default function WordPopover({
                       key={`${currentWord?.LemmaNote ?? ''}:${englishSenses.map(s => s.gloss).join('|')}`}
                       senses={englishSenses}
                       contentRef={contentRef}
+                      renderedRef={renderedSensesRef}
                     />
                   )
                 ) : anonymousNotice ? null : (
@@ -511,6 +592,18 @@ export default function WordPopover({
               <SidePanelTranslateIcon className="h-5 w-5 shrink-0" />
               Translate sentence
             </button>
+            {canReport && (
+              <button
+                data-testid="word-popover-report"
+                type="button"
+                onClick={() => setReportSenses(renderedSensesRef.current)}
+                className="inline-flex items-center text-brand hover:text-brand/80 active:text-brand/70 focus-visible:outline-2 focus-visible:outline-brand"
+                title="Report a problem"
+                aria-label="Report a problem"
+              >
+                <FlagIcon className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
 
           {currentWord?.Id && !currentWord.Known && (

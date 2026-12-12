@@ -2481,6 +2481,49 @@ describe('background onMessage / submitFeedback (ADR-076)', () => {
     expect(response).toEqual({ success: false, error: 'Missing feedback' })
     expect(global.fetch).not.toHaveBeenCalled()
   })
+
+  it('still refuses a kind "text" message with empty text', async () => {
+    const response = await send({
+      type: 'submitFeedback',
+      feedback: { kind: 'text', text: '', url: '', context },
+    })
+
+    expect(response).toEqual({ success: false, error: 'Missing feedback' })
+    expect(global.fetch).not.toHaveBeenCalled()
+  })
+
+  it('POSTs a definition report with its kind, details and empty text', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+      jsonResponse(200, { success: true, recorded: true })
+    )
+    const details = {
+      word: 'run',
+      explanationLanguage: 'en',
+      definition: 'v. to move fast',
+      category: 'wrong_meaning',
+    }
+
+    const response = await send({
+      type: 'submitFeedback',
+      feedback: {
+        kind: 'definition',
+        text: '',
+        url: 'https://example.com/a',
+        details,
+        context,
+      },
+    })
+
+    expect(response).toMatchObject({ success: true })
+    const [, init] = (global.fetch as jest.Mock).mock.calls[0]
+    expect(JSON.parse(init.body)).toEqual({
+      kind: 'definition',
+      url: 'https://example.com/a',
+      text: '',
+      context: { appVersion: '1.0.1', ...context },
+      details,
+    })
+  })
 })
 
 describe('background onMessage / submitArticleChoice (ADR-073)', () => {
