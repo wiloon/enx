@@ -159,23 +159,28 @@ func TestBetaPoolDecidesTierAndAIAccessUntilItExpires(t *testing.T) {
 	}
 }
 
-// The same account flips from paid to free at the expiry second itself, with
-// no sweep in between.
+// The same account (a negative top-up pool, so only the beta pool can make it
+// paid) is paid one second before its fixed expiry and free at the expiry
+// second itself, with no sweep in between.
 func TestBetaPoolStopsCountingAtItsExpiryInstant(t *testing.T) {
 	db := sqlitextest.Open(t)
 	ctx := context.Background()
-	live, _ := sqlitextest.SeedBetaAccounts(t, db, "beta", "unused", 0, 10)
+	expiry, _ := sqlitextest.SeedBetaAccounts(t, db, "beta", "unused", -5, 10)
 	billing := NewBilling(db, noSubscriptions{})
 
-	if tier, err := dictionary.QuotaTierOf(ctx, billing, "beta"); err != nil || tier != dictionary.TierPaid {
-		t.Fatalf("before expiry: tier = %v, %v (expiry %d), want paid", tier, err, live)
-	}
-	expiry := time.Now().Unix()
-	if err := db.Model(&sqlitex.CreditAccount{}).Where("user_id = ?", "beta").Update("beta_expires_at", expiry).Error; err != nil {
-		t.Fatal(err)
-	}
-	if tier, err := dictionary.QuotaTierOf(ctx, billing, "beta"); err != nil || tier != dictionary.TierFree {
-		t.Fatalf("at expiry: tier = %v, %v, want free", tier, err)
+	for _, c := range []struct {
+		at   time.Time
+		want dictionary.QuotaTier
+	}{
+		{time.Unix(expiry-1, 0), dictionary.TierPaid},
+		{time.Unix(expiry, 0), dictionary.TierFree},
+	} {
+		restore := credit.UseClock(func() time.Time { return c.at })
+		tier, err := dictionary.QuotaTierOf(ctx, billing, "beta")
+		restore()
+		if err != nil || tier != c.want {
+			t.Errorf("at %d (expiry %d): tier = %v, %v, want %v", c.at.Unix(), expiry, tier, err, c.want)
+		}
 	}
 }
 

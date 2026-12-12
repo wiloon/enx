@@ -19,6 +19,15 @@ const TypeGrantTrial = "GRANT_TRIAL"
 // now is the ledger's clock for trial expiry; tests replace it.
 var now = time.Now
 
+// UseClock replaces the ledger's clock with clock and returns a function that
+// restores the previous one. It exists so tests of callers (which cannot reach
+// now) can pin the expiry instant; production code must not call it.
+func UseClock(clock func() time.Time) (restore func()) {
+	prev := now
+	now = clock
+	return func() { now = prev }
+}
+
 // effectivePool is the part of an expiring pool that is still spendable: the
 // balance (never below zero) until it expires, then nothing. The trial and beta
 // pools share it so they agree on the expiry boundary.
