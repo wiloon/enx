@@ -654,6 +654,13 @@ tasks:
     cmds:
       - bash .github/scripts/ci-changed.sh "$CI_BASE"
 
+  docs:check-refs:
+    desc: 'Check a module doc''s references (ADR-142): paths, relative links, symbols and tests in their cited files. Usage: task docs:check-refs DOC=docs/modules/<module>.md'
+    requires:
+      vars: [DOC]
+    cmds:
+      - python3 -I .github/scripts/check-module-doc-refs.py "{{.DOC}}"
+
   ci:scripts:
     desc: "Mirror .github/workflows/ci-scripts.yml (tests of the .github scripts)"
     # Mirrors .github/workflows/ci-scripts.yml. A check added to one side must
@@ -663,6 +670,7 @@ tasks:
       - bash .github/scripts/__tests__/check-duplicates.test.sh
       - bash .github/scripts/__tests__/cn-release.test.sh
       - bash .github/scripts/__tests__/ci-ok.test.sh
+      - bash .github/scripts/__tests__/check-module-doc-refs.test.sh
 
   ci:api:
     desc: "Mirror .github/workflows/enx-api-ci.yml (vet, vet with integration tag, test with integration tag, golangci-lint with default then integration tags)"
