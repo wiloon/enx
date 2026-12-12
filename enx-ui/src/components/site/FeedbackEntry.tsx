@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { usePathname } from 'next/navigation'
 import { X } from 'lucide-react'
@@ -8,6 +8,7 @@ import FeedbackDialog from '@/components/app/FeedbackDialog'
 import FeedbackSentToast from '@/components/app/FeedbackSentToast'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/hooks/useAuth'
+import { useEscapeKey } from '@/hooks/useEscapeKey'
 
 // The footer's "Send feedback" (ADR-076 Decision 10). Signed in, it opens the
 // account menu's FeedbackDialog; signed out, nothing goes to enx-api and a
@@ -74,13 +75,7 @@ function SignedOutDialog({
   signInHref: string | null
   contactEmail: string
 }) {
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  useEscapeKey(onClose)
 
   return createPortal(
     <div
