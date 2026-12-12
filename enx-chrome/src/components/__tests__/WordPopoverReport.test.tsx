@@ -157,6 +157,14 @@ describe('WordPopover "Report a problem" entry', () => {
 describe('WordPopover report form', () => {
   const open = () => fireEvent.click(entry()!)
   const sendButton = () => screen.getByRole('button', { name: 'Send' })
+  // The worker's answer waits until the returned function is called.
+  const holdTheReply = () => {
+    let finish: (value: unknown) => void = () => {}
+    runtimeSend.mockImplementation(
+      () => new Promise(resolve => (finish = resolve))
+    )
+    return (value: unknown) => finish(value)
+  }
   const submitted = () =>
     runtimeSend.mock.calls
       .filter(([message]) => message.type === 'submitFeedback')
@@ -240,10 +248,7 @@ describe('WordPopover report form', () => {
   })
 
   it('sends once when two submissions arrive before React commits the pending state', async () => {
-    let finish: (value: unknown) => void = () => {}
-    runtimeSend.mockImplementation(
-      () => new Promise(resolve => (finish = resolve))
-    )
+    const finish = holdTheReply()
     renderPopover(showing(ZH))
     open()
     fireEvent.click(screen.getByLabelText('Something else'))
@@ -281,10 +286,7 @@ describe('WordPopover report form', () => {
   })
 
   it('keeps Back off while a report is sending, so the form that sent is the one that closes', async () => {
-    let finish: (value: unknown) => void = () => {}
-    runtimeSend.mockImplementation(
-      () => new Promise(resolve => (finish = resolve))
-    )
+    const finish = holdTheReply()
     renderPopover(showing(ZH))
     open()
     fireEvent.click(screen.getByLabelText('Something else'))
