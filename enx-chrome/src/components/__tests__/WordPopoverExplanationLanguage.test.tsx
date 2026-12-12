@@ -1,9 +1,18 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { Provider, createStore } from 'jotai'
 import WordPopover from '@/components/WordPopover'
-import { updatePreferences } from '@/lib/serverPreferences'
+import { SAVE_FAILED_MESSAGE } from '@/lib/explanationLanguage'
+import {
+  fetchPreferences,
+  readCachedPreferences,
+  updatePreferences,
+  type PreferencesData,
+  type PreferencesResult,
+} from '@/lib/serverPreferences'
 import {
   currentWordAtom,
+  errorAtom,
+  isTranslatingAtom,
   lookupNoticeAtom,
   sessionUnverifiedAtom,
   signedOutAtom,
@@ -30,13 +39,13 @@ const light = (language?: 'zh-Hans' | 'en'): WordData => ({
   ...(language ? { ExplanationLanguage: language } : {}),
 })
 
-// A re-read the test answers by hand.
-const pending = () => {
-  let finish: () => void = () => {}
-  const promise = new Promise<void>(resolve => {
+// A re-read (or a save) the test answers by hand.
+const pending = <T = void,>() => {
+  let finish: (value: T) => void = () => {}
+  const promise = new Promise<T>(resolve => {
     finish = resolve
   })
-  return { promise, finish: () => act(async () => finish()) }
+  return { promise, finish: (value?: T) => act(async () => finish(value as T)) }
 }
 
 const open = async (
@@ -83,6 +92,11 @@ const selected = () =>
 
 beforeEach(() => {
   jest.resetAllMocks()
+  jest.mocked(readCachedPreferences).mockResolvedValue(null)
+  jest.mocked(fetchPreferences).mockResolvedValue({
+    ok: false,
+    reason: 'unavailable',
+  })
 })
 
 describe('the explanation language switch on the word popover (ADR-129)', () => {
@@ -174,5 +188,139 @@ describe('the explanation language switch on the word popover (ADR-129)', () => 
     await open({ variant: 'hint' })
 
     noSwitch()
+  })
+})
+
+const preferences = (effective: unknown): PreferencesData =>
+  ({
+    explanationLanguage: { effective, editable: true },
+  }) as unknown as PreferencesData
+
+const ok = (effective: unknown): PreferencesResult => ({
+  ok: true,
+  data: preferences(effective),
+})
+
+const keepEnglish = () =>
+  screen.queryByRole('button', { name: 'Always explain in English' })
+const keepChinese = () =>
+  screen.queryByRole('button', { name: 'Always explain in Chinese' })
+
+// English on screen, as after a switch away from a zh-Hans preference.
+const openShowingEnglish = (
+  options: Parameters<typeof open>[0] = {}
+) =>
+  open({
+    ...options,
+    setUp: store => {
+      store.set(currentWordAtom, light('en'))
+      options.setUp?.(store)
+    },
+  })
+
+describe('"Always explain in …" on the word popover (ADR-129)', () => {
+  beforeEach(() => {
+    jest.mocked(fetchPreferences).mockResolvedValue(ok('zh-Hans'))
+  })
+
+  it('is offered for English over a zh-Hans preference, and not before or after the switch back', async () => {
+    const store = await open({
+      setUp: s => s.set(currentWordAtom, light('zh-Hans')),
+    })
+    expect(keepEnglish()).toBeNull()
+
+    await act(async () => store.set(currentWordAtom, light('en')))
+    expect(keepEnglish()).toBeEnabled()
+
+    await act(async () => store.set(currentWordAtom, light('zh-Hans')))
+    expect(keepEnglish()).toBeNull()
+    expect(keepChinese()).toBeNull()
+  })
+
+  it('offers Chinese over an en preference', async () => {
+    jest.mocked(fetchPreferences).mockResolvedValue(ok('en'))
+
+    await open({ setUp: s => s.set(currentWordAtom, light('zh-Hans')) })
+
+    expect(keepChinese()).toBeEnabled()
+    expect(keepEnglish()).toBeNull()
+  })
+
+  it('waits for a successful read, not the cached copy', async () => {
+    jest.mocked(readCachedPreferences).mockResolvedValue(preferences('zh-Hans'))
+    const read = pending<PreferencesResult>()
+    jest.mocked(fetchPreferences).mockReturnValue(read.promise)
+
+    await openShowingEnglish()
+    expect(keepEnglish()).toBeNull()
+
+    await read.finish(ok('zh-Hans'))
+    expect(keepEnglish()).toBeEnabled()
+  })
+
+  it.each([
+    ['the read failed', { ok: false, reason: 'unavailable' }],
+    ['effective is missing', { ok: true, data: {} }],
+    ['effective is unrecognized', ok('fr')],
+  ])('is hidden when %s', async (_name, result) => {
+    jest.mocked(fetchPreferences).mockResolvedValue(result as PreferencesResult)
+
+    await openShowingEnglish()
+
+    expect(keepEnglish()).toBeNull()
+  })
+
+  it('is hidden for anonymous access', async () => {
+    await openShowingEnglish({ onChange: null })
+
+    expect(keepEnglish()).toBeNull()
+  })
+
+  it.each<[string, (store: ReturnType<typeof createStore>) => void]>([
+    ['translating', s => s.set(isTranslatingAtom, true)],
+    ['an error', s => s.set(errorAtom, 'Something went wrong')],
+    ['no definition', s => s.set(currentWordAtom, null)],
+    ['the signed-out notice', s => s.set(signedOutAtom, true)],
+    ['the unverified notice', s => s.set(sessionUnverifiedAtom, 'lookup')],
+  ])('is hidden while %s', async (_name, setUp) => {
+    await openShowingEnglish({ setUp })
+
+    expect(keepEnglish()).toBeNull()
+  })
+
+  it('is hidden on the hint variant', async () => {
+    await openShowingEnglish({ variant: 'hint' })
+
+    expect(keepEnglish()).toBeNull()
+  })
+
+  it('saves once, is disabled in flight, then disappears without a re-read', async () => {
+    const save = pending<PreferencesResult>()
+    jest.mocked(updatePreferences).mockReturnValue(save.promise)
+    const onChange = jest.fn()
+    await openShowingEnglish({ onChange })
+
+    fireEvent.click(keepEnglish()!)
+
+    expect(updatePreferences).toHaveBeenCalledTimes(1)
+    expect(updatePreferences).toHaveBeenCalledWith({ explanationLanguage: 'en' })
+    expect(keepEnglish()).toBeDisabled()
+
+    await save.finish(ok('en'))
+
+    expect(keepEnglish()).toBeNull()
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('stays, enabled again, with the failure message when the save fails', async () => {
+    jest
+      .mocked(updatePreferences)
+      .mockResolvedValue({ ok: false, reason: 'unavailable' })
+    await openShowingEnglish()
+
+    await act(async () => fireEvent.click(keepEnglish()!))
+
+    expect(keepEnglish()).toBeEnabled()
+    expect(screen.getByText(SAVE_FAILED_MESSAGE)).toBeInTheDocument()
   })
 })

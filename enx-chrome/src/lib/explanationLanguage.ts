@@ -92,6 +92,33 @@ export const explanationLanguageControl = ({
   }
 }
 
+export type SaveShownLanguageOffer = {
+  language: ExplanationLanguage
+  label: string
+  disabled: boolean
+}
+
+// The popover's "Always explain in …" control (ADR-129 Decision 3). `shown` is
+// the language of the definition on screen: null when none shows, undefined
+// for a definition without a language (zh-Hans). Offered only when a server
+// read succeeded and the saved preference differs from what is shown; null
+// means no control. Unlike explanationLanguageControl, a save in flight does
+// not count as the preference, so the offer stays (disabled) during it.
+export const saveShownLanguageOffer = (
+  { read, preferences, saving }: ExplanationLanguageState,
+  shown: unknown
+): SaveShownLanguageOffer | null => {
+  if (shown === null || read !== 'ready') return null
+  const saved = asExplanationLanguage(preferences?.explanationLanguage?.effective)
+  const language = asExplanationLanguage(shown) ?? 'zh-Hans'
+  if (!saved || saved === language) return null
+  return {
+    language,
+    label: `Always explain in ${language === 'en' ? 'English' : 'Chinese'}`,
+    disabled: saving !== null,
+  }
+}
+
 // The count answer carries the saved preference. When it differs from the
 // definition shown, the shown one is re-read under the preference (ADR-140),
 // except under a visit language, where the difference is expected (ADR-129).
