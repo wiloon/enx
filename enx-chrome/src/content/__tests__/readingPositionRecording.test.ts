@@ -48,7 +48,6 @@ const settle = async () => {
   for (let i = 0; i < 10; i++) await flush()
 }
 
-// jscpd:ignore-start (suite-local loader and click helpers mirroring the sibling suites)
 const loadContentScript = async () => {
   await jest.isolateModulesAsync(async () => {
     await import('../content')
@@ -89,7 +88,6 @@ const clickWord = async (selector: string, word: string) => {
   )
   await settle()
 }
-// jscpd:ignore-end (suite-local loader and click helpers mirroring the sibling suites)
 
 // Selects from the start of `from` to the end of `to` and releases the mouse.
 const select = async (

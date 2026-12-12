@@ -80,7 +80,6 @@ const loadContentScript = async (spa = false) => {
       const { config } = await import('@/config/env')
       config.rssxOrigins = ['http://localhost']
     }
-// jscpd:ignore-start (suite-local loader and pointer helpers mirroring the sibling suites)
     await import('../content')
   })
   const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
@@ -133,9 +132,7 @@ const BOX = {
   x: 0,
   y: 0,
 }
-// jscpd:ignore-end (suite-local loader and pointer helpers mirroring the sibling suites)
 
-// jscpd:ignore-start (jsdom popover stub kept local: BOX is also used by this suite)
 const popoverProto = HTMLElement.prototype as HTMLElement & {
   showPopover?: () => void
   hidePopover?: () => void
@@ -147,7 +144,6 @@ beforeAll(() => {
   Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
   Range.prototype.getBoundingClientRect = () => BOX as DOMRect
 })
-// jscpd:ignore-end (jsdom popover stub kept local: BOX is also used by this suite)
 
 beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})

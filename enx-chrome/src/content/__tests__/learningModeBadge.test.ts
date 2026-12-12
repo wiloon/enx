@@ -17,7 +17,6 @@ let respond: Responder
 const statuses = () =>
   sent.filter(m => m.type === 'learningModeStatus').map(m => m.status)
 
-// jscpd:ignore-start (canned page responses; each suite answers its own messages)
 const defaultRespond: Responder = message => {
   switch (message.type) {
     case 'getReviewWords':
@@ -28,9 +27,7 @@ const defaultRespond: Responder = message => {
       return { success: true }
   }
 }
-// jscpd:ignore-end (canned page responses; each suite answers its own messages)
 
-// jscpd:ignore-start (suite-local page setup mirroring the sibling content suites)
 // Loads content.tsx fresh and returns its runtime.onMessage listener.
 const loadContentScript = async () => {
   await jest.isolateModulesAsync(async () => {
@@ -77,7 +74,6 @@ beforeEach(() => {
     version: '0.0.0-test',
   })
   ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
-// jscpd:ignore-end (suite-local page setup mirroring the sibling content suites)
   ;(chrome.storage.local.set as jest.Mock).mockResolvedValue(undefined)
   document.head.innerHTML = ''
 })
