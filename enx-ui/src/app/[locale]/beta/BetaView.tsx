@@ -88,7 +88,11 @@ export default function BetaView({ inviteToken }: { inviteToken?: string }) {
           <ol className="list-decimal space-y-2 pl-6 leading-relaxed [overflow-wrap:anywhere]">
             <li>{t('channelExtension')}</li>
             <li>
-              {t(currentEdition() === 'cn' ? 'channelWebsiteCn' : 'channelWebsite')}
+              {t(
+                currentEdition() === 'cn'
+                  ? 'channelWebsiteCn'
+                  : 'channelWebsite'
+              )}
             </li>
             <li>
               {t.rich('channelEmail', {

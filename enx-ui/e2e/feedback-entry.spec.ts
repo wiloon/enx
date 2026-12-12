@@ -45,7 +45,10 @@ test.describe('feedback entry (signed out)', () => {
     const main = page.getByRole('main')
     await expect(main.getByText('Something unclear or broken?')).toBeVisible()
     await openEntry(page, main)
-    await expectSignedOutActions(page, '/sign-in?redirect_url=%2Fhelp%2Finstall')
+    await expectSignedOutActions(
+      page,
+      '/sign-in?redirect_url=%2Fhelp%2Finstall'
+    )
   })
 })
 
