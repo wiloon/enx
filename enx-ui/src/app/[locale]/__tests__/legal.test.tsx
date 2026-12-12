@@ -1631,25 +1631,18 @@ describe('global edition privacy policy: error reports', () => {
     }
   })
 
-  it.each(['en', 'zh'] as const)(
-    'shows the privacy policy date on the global privacy page, effectiveDate on terms (%s)',
-    async (locale) => {
-      const privacy = await renderRoute('privacy', locale)
-      expect(privacy.main).toHaveTextContent(LEGAL.privacyPolicyDate)
-      expect(privacy.main).not.toHaveTextContent(LEGAL.effectiveDate)
-      privacy.unmount()
-
-      const terms = await renderRoute('terms', locale)
-      expect(terms.main).toHaveTextContent(LEGAL.effectiveDate)
-      expect(terms.main).not.toHaveTextContent(LEGAL.privacyPolicyDate)
-    }
-  )
-
-  it.each(['en', 'zh'] as const)(
-    'shows the privacy policy date on the China edition privacy page, effectiveDate on terms (%s)',
-    async (locale) => {
-      setRuntimeEnv({ EDITION: 'cn', UI_DEFAULT_LANGUAGE: 'zh' })
-      process.env.EDITION = 'cn'
+  it.each([
+    ['global', 'en'],
+    ['global', 'zh'],
+    ['cn', 'en'],
+    ['cn', 'zh'],
+  ] as const)(
+    'shows the privacy policy date on the privacy page, effectiveDate on terms (%s edition, %s)',
+    async (edition, locale) => {
+      if (edition === 'cn') {
+        setRuntimeEnv({ EDITION: 'cn', UI_DEFAULT_LANGUAGE: 'zh' })
+        process.env.EDITION = 'cn'
+      }
       try {
         const privacy = await renderRoute('privacy', locale)
         expect(privacy.main).toHaveTextContent(LEGAL.privacyPolicyDate)
