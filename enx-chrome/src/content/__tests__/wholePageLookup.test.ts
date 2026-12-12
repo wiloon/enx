@@ -11,6 +11,8 @@ import { showAllObserved } from '@/test/fakeIntersectionObserver'
 
 jest.mock('@/config/env')
 
+installPageStubs()
+
 type Message = { type?: string; action?: string; sentence?: string }
 type Callback = (response: unknown) => void
 
@@ -166,8 +168,6 @@ const TITLE_PAGE = `
     </section>
   </main>
   <footer><a href="/about">About</a></footer>`
-
-installPageStubs()
 
 beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})

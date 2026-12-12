@@ -4,13 +4,6 @@
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { deferred } from '@/test/deferred'
-import {
-  clickWord as pageClickWord,
-  installPageStubs,
-  settle,
-  silenceConsole,
-  underlined,
-} from '@/test/contentPageDriver'
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
 
 jest.mock('@/config/env')
@@ -21,6 +14,13 @@ jest.mock('@/lib/auth/selectWorkerAuth', () =>
 import { createClient, fakeSession } from '@/test/fakeWorkerAuth'
 import { __resetClerkClientCacheForTests } from '@/background/background'
 import type { AuthClient } from '@/lib/auth/types'
+import {
+  clickWord as pageClickWord,
+  installPageStubs,
+  settle,
+  silenceConsole,
+  underlined,
+} from '@/test/contentPageDriver'
 
 type Message = { type?: string; action?: string }
 type Callback = (response: unknown) => void

@@ -84,6 +84,19 @@ const canned = (message: Message): unknown => {
   }
 }
 
+const paragraph = () => document.querySelector('article p')!
+const overlays = () => document.querySelectorAll('#enx-anchored-overlay')
+const inPopover = (testId: string) =>
+  overlays()[0]?.shadowRoot?.querySelector(`[data-testid="${testId}"]`) ?? null
+const lookups = () => sent.filter(m => m.type === 'getOneWord')
+const statusReports = () =>
+  sent
+    .filter(m => m.type === 'learningModeStatus')
+    .map(m => (m as { status?: unknown }).status)
+const clickFox = () => clickWord(paragraph(), 'fox')
+
+installPageStubs()
+
 const loadContentScript = async () => {
   await jest.isolateModulesAsync(async () => {
     const { config } = await import('@/config/env')
@@ -97,19 +110,6 @@ const loadContentScript = async () => {
       listener(request, {}, resolve as Callback)
     })
 }
-
-const paragraph = () => document.querySelector('article p')!
-const overlays = () => document.querySelectorAll('#enx-anchored-overlay')
-const inPopover = (testId: string) =>
-  overlays()[0]?.shadowRoot?.querySelector(`[data-testid="${testId}"]`) ?? null
-const lookups = () => sent.filter(m => m.type === 'getOneWord')
-const statusReports = () =>
-  sent
-    .filter(m => m.type === 'learningModeStatus')
-    .map(m => (m as { status?: unknown }).status)
-const clickFox = () => clickWord(paragraph(), 'fox')
-
-installPageStubs()
 
 beforeEach(() => {
   silenceConsole()
