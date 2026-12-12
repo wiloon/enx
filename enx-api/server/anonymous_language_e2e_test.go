@@ -97,3 +97,27 @@ func TestE2E_AnonymousLookupEnglishMissIsNotFoundWithoutAI(t *testing.T) {
 		t.Errorf("model calls = %d, want 0", calls)
 	}
 }
+
+func TestE2E_AnonymousLookupLimitsCountEnglishAsChinese(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		edit        func(*config.Config)
+		thirdDevice string
+	}{
+		{"device", func(cfg *config.Config) { cfg.AnonymousLookup.DeviceDailyLimit = 2 }, anonDeviceA},
+		{"ip", func(cfg *config.Config) { cfg.AnonymousLookup.IPDailyLimit = 2 }, anonDeviceB},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base, _ := anonLanguageEnv(t, tc.edit)
+			for _, language := range []string{"en-US", "zh-CN"} {
+				if got := lookupAnon(t, base, anonDeviceA, "hello", "Accept-Language", language); got.status != http.StatusOK {
+					t.Fatalf("%s: %d %v", language, got.status, got.body)
+				}
+			}
+			got := lookupAnon(t, base, tc.thirdDevice, "hello", "Accept-Language", "en-US")
+			if got.status != http.StatusTooManyRequests || got.body["code"] != "anonymous_lookup_limit_exceeded" {
+				t.Fatalf("third = %d %v, want 429 anonymous_lookup_limit_exceeded", got.status, got.body)
+			}
+		})
+	}
+}
