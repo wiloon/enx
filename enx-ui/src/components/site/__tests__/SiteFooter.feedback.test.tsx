@@ -260,7 +260,14 @@ describe('FeedbackEntry without copy (the help layout)', () => {
 
   it('keeps the English signed-in dialog', () => {
     mockAuth = { isLoaded: true, isSignedIn: true }
-    renderWithIntl(<FeedbackEntry label="Send feedback" />, 'zh')
+    renderWithIntl(
+      <FeedbackEntry
+        label="Send feedback"
+        signInOffered
+        contactEmail="a@b.c"
+      />,
+      'zh'
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }))
     const dialog = screen.getByRole('dialog', { name: 'Send feedback' })
     expect(
