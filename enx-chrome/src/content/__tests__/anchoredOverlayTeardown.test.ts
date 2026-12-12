@@ -70,11 +70,11 @@ const loadContentScript = async (origins: Partial<SiteOrigins> = {}) => {
     sendResponse: (r: unknown) => void
   ) => unknown
   return (request: unknown) =>
-// jscpd:ignore-end (suite-local content-script loader mirroring the sibling suites)
     new Promise(resolve => {
       listener(request, {}, resolve as (r: unknown) => void)
     })
 }
+// jscpd:ignore-end (suite-local content-script loader mirroring the sibling suites)
 
 type Overlay = HTMLElement & { hidePopover: () => void }
 
@@ -92,6 +92,7 @@ const rootOf = (overlay: HTMLElement) => {
   return owned[0]
 }
 
+// jscpd:ignore-start (suite-local click and popover stubs mirroring the sibling suites)
 const clickWord = async (word: string) => {
   const text = paragraph().firstChild!
   const offset = text.textContent!.indexOf(word) + 1
@@ -128,6 +129,7 @@ beforeAll(() => {
   Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
   Range.prototype.getBoundingClientRect = () => BOX as DOMRect
 })
+// jscpd:ignore-end (suite-local click and popover stubs mirroring the sibling suites)
 
 beforeEach(() => {
   stopPositioning.length = 0

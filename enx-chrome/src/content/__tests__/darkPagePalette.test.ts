@@ -59,6 +59,7 @@ const spaSettle = async () => {
 type Send = (request: unknown) => Promise<Record<string, unknown>>
 // jscpd:ignore-end (canned responses and settle helpers kept suite-local)
 
+// jscpd:ignore-start (suite-local loader and navigation fake mirroring the sibling suites)
 const loadContentScript = async (
   origins: Partial<SiteOrigins> = {}
 ): Promise<Send> => {
@@ -99,6 +100,7 @@ class FakeNavigation {
 }
 
 const SPA_ORIGINS = { rssxOrigins: ['http://localhost'] }
+// jscpd:ignore-end (suite-local loader and navigation fake mirroring the sibling suites)
 
 const loadSpaScript = async () => {
   const navigation = new FakeNavigation()

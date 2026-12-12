@@ -95,6 +95,7 @@ const canned = (message: Message): unknown =>
     : { success: true }
 
 
+// jscpd:ignore-start (suite-local content-script loader mirroring the sibling suites)
 const loadContentScript = async () => {
   await jest.isolateModulesAsync(async () => {
     const { config } = await import('@/config/env')
@@ -109,6 +110,7 @@ const loadContentScript = async () => {
       listener(request, {}, resolve as Callback)
     })
 }
+// jscpd:ignore-end (suite-local content-script loader mirroring the sibling suites)
 
 const fetches = () =>
   (global.fetch as jest.Mock).mock.calls as [string, RequestInit][]
