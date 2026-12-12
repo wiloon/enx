@@ -35,14 +35,14 @@ If the concept you need isn't in the glossary yet, that's a signal: either you'r
 
 ## Where things get written
 
-The repo follows the Matt skills, plus current-state docs for areas whose rules span several ADRs.
+The repo follows the Matt skills, plus module docs for modules whose rules span several ADRs (ADR-142).
 
 | Artifact | When |
 | --- | --- |
 | **`GLOSSARY.md` term** | A word got sharp; write it down |
 | **ADR** (`domain-modeling`) | Hard to reverse + surprising without context + real trade-off (all three) |
 | **GitHub issue** | The work itself: steps, acceptance, multi-phase checklists as the issue's task list or sub-issues (`docs/agents/issue-tracker.md`) |
-| **Current-state doc** (`docs/agents/<area>.md`) | An area's rules can only be read by replaying several ADRs or amendments in order |
+| **Module doc** (`docs/modules/<module>.md`) | A module's current behaviour can only be read by replaying several ADRs or amendments in order |
 
 **Keep ADRs short.** A few sentences: the context, the decision and why. Name a rejected option only where a reader would ask "why not X?". Implementation detail (module split, interfaces, steps, acceptance) goes in the issue, which stays editable; the ADR keeps only the decision.
 
@@ -58,9 +58,23 @@ An accepted ADR is a record: edit it only to fix wording or a fact, add a link, 
 
 At every status an ADR's body states only the decision as it stands. The history lives elsewhere: what changed in a draft and why goes in the PR description and commit message, and a changed accepted decision is told by the status line and the new ADR. So an ADR has no revision-record section (`## 修订记录`, `## 修订（日期）`). Older ADRs that already carry one keep it as it is.
 
-### Current-state docs
+### Module docs
 
-A current-state doc says what the code does now, in one place, with no history and no rationale; it links to the ADRs for the why and to the code and tests as the final authority. The PR that changes a rule updates the doc in the same PR. Other docs link to it rather than restating the rules. Existing ones: [article-detection.md](article-detection.md).
+A module doc (ADR-142) says what one module's code does now, in one place, with no history and no rationale. A **module** is one user-visible capability with its own entry points and code area, and either about 5+ ADRs or more than one sub-project. A cross-cutting dimension (e.g. the explanation language) gets its own doc only when its behaviour outgrows a glossary entry; that doc owns the cross-cutting rules and capability docs link to it. One fact has one owning doc.
+
+Layout, following [article-detection.md](article-detection.md) (moving to `docs/modules/`):
+
+1. A header: this is a module doc, the code is the final authority, and the PR that changes a rule updates this doc in the same PR.
+2. What the module does for the user.
+3. Main flows.
+4. Data and state: tables, caches, config, limits.
+5. A rules table: rule, owning ADR (or "convention, no ADR"), code.
+6. A code map with the tests that pin each part.
+7. Work in progress: links to parent issues only.
+
+Conflicts: doc vs code, the code wins and the doc is a bug. Doc vs ADR, behaviour changed without a recorded decision: write a new ADR if the code follows the doc, fix the doc if the code follows the ADR.
+
+**Same-PR upkeep.** A PR that changes a rule in a module doc updates that doc. Other docs link to a module doc rather than restating its rules.
 
 ## Flag ADR conflicts
 

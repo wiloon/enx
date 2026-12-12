@@ -411,3 +411,13 @@ _Avoid_: 扣回、clawback（那是 adr-049 对已发放积分的操作）
 **原生阅读视图（native reader view）**：
 iOS App 在 WKWebView 打开目标页之后，由用户点击按钮触发本机只读抽正文，再用 **UIKit `UITextView` + TextKit 2**（经 `UIViewRepresentable` 嵌在 SwiftUI 里）展示正文的界面。高亮与**点击查词**在原生层完成，不在 WebView 内完成；不以本地 WebView 渲染抽出的正文。与桌面扩展的「学习模式」不是同一概念；也不等同于 Safari 等系统 Reader View 产品。见 adr-042 Decision 11。
 _Avoid_: 学习模式（那是 enx-chrome 术语）、阅读模式（口语；指的就是本词条，文档里不用）、reader mode、查词浮层（那是扩展组件）、点词翻译（应说点击查词）
+
+### 项目文档（仓库）
+
+**模块文档（module doc）**：
+`docs/modules/` 下描述一个**模块**今天行为的文档：做什么、代码在哪、哪些测试钉住它，每条规则链接拥有它的 ADR。只描述，不做决定；与代码不一致时以代码为准。见 adr-142。
+_Avoid_: 设计文档（`docs/*_DESIGN.md` 那种写完不再更新的）、规格、current-state doc（旧称，指的就是本词条）
+
+**模块（module）**：
+一个用户看得见的能力，有自己的入口和代码区域，有大约 5 份以上 ADR 或跨不止一个子项目；一个**模块文档**只描述一个模块。横切维度（如**解释语言**）只在一条术语装不下时才单独成文。见 adr-142。
+_Avoid_: 子项目（enx-api / enx-ui / enx-chrome 是子项目，不是模块）、Go 包
