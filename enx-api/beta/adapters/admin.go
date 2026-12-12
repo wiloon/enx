@@ -27,7 +27,7 @@ func msPtr(ms *int64) *time.Time {
 }
 
 func programOf(p sqlitex.BetaProgram) beta.Program {
-	return beta.Program{ID: p.Id, Name: p.Name, JoinCredits: p.JoinCredits, CreatedAt: time.UnixMilli(p.CreatedAt), EndedAt: msPtr(p.EndedAt)}
+	return beta.Program{ID: p.Id, Name: p.Name, JoinCredits: p.JoinCredits, CreatedAt: time.UnixMilli(p.CreatedAt), EndedAt: msPtr(p.EndedAt), EndsAt: msPtr(p.EndsAt)}
 }
 
 func linkOf(l sqlitex.BetaInviteLink, programEnded bool, at time.Time) beta.Link {
@@ -53,6 +53,16 @@ func memberOf(m sqlitex.BetaMembership, email string) beta.Member {
 	return out
 }
 
+// endedAtMs is when p ended as of at (ADR-123): its stored end, else its
+// scheduled end once passed, else nil.
+func endedAtMs(p sqlitex.BetaProgram, at time.Time) *int64 {
+	if end := beta.EffectiveEnd(msPtr(p.EndedAt), msPtr(p.EndsAt), at); end != nil {
+		ms := end.UnixMilli()
+		return &ms
+	}
+	return nil
+}
+
 func (s *AdminStore) program(tx *gorm.DB, id int64) (sqlitex.BetaProgram, error) {
 	var p sqlitex.BetaProgram
 	err := tx.First(&p, id).Error
@@ -74,8 +84,9 @@ func (s *AdminStore) ListPrograms(ctx context.Context) ([]beta.Program, error) {
 	return out, nil
 }
 
-func (s *AdminStore) CreateProgram(ctx context.Context, name string, joinCredits int64, at time.Time) (beta.Program, error) {
-	p := sqlitex.BetaProgram{Name: name, JoinCredits: joinCredits, CreatedAt: at.UnixMilli()}
+func (s *AdminStore) CreateProgram(ctx context.Context, name string, joinCredits int64, endsAt, at time.Time) (beta.Program, error) {
+	endsMs := endsAt.UnixMilli()
+	p := sqlitex.BetaProgram{Name: name, JoinCredits: joinCredits, CreatedAt: at.UnixMilli(), EndsAt: &endsMs}
 	if err := s.db.WithContext(ctx).Create(&p).Error; err != nil {
 		return beta.Program{}, err
 	}
@@ -83,7 +94,8 @@ func (s *AdminStore) CreateProgram(ctx context.Context, name string, joinCredits
 }
 
 // EndProgram sets the program's ended_at and ends its still-active
-// memberships in one transaction; an ended program is returned unchanged.
+// memberships in one transaction; an ended program is returned unchanged. A
+// program past its scheduled end keeps that instant, not the later click time.
 func (s *AdminStore) EndProgram(ctx context.Context, id int64, at time.Time) (beta.Program, error) {
 	var out beta.Program
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -93,6 +105,9 @@ func (s *AdminStore) EndProgram(ctx context.Context, id int64, at time.Time) (be
 		}
 		if p.EndedAt == nil {
 			ms := at.UnixMilli()
+			if end := endedAtMs(p, at); end != nil {
+				ms = *end
+			}
 			if err := tx.Model(&sqlitex.BetaProgram{}).Where("id = ?", id).Update("ended_at", ms).Error; err != nil {
 				return err
 			}
@@ -115,7 +130,7 @@ func (s *AdminStore) CreateLink(ctx context.Context, in beta.LinkInput, at time.
 		if err != nil {
 			return err
 		}
-		if p.EndedAt != nil {
+		if endedAtMs(p, at) != nil {
 			return beta.ErrProgramEnded
 		}
 		l := sqlitex.BetaInviteLink{
@@ -148,7 +163,7 @@ func (s *AdminStore) ListLinks(ctx context.Context, programID int64, at time.Tim
 	}
 	out := make([]beta.Link, len(rows))
 	for i, r := range rows {
-		out[i] = linkOf(r, p.EndedAt != nil, at)
+		out[i] = linkOf(r, endedAtMs(p, at) != nil, at)
 	}
 	return out, nil
 }
@@ -174,7 +189,7 @@ func (s *AdminStore) RevokeLink(ctx context.Context, id int64, at time.Time) (be
 		if err != nil {
 			return err
 		}
-		out = linkOf(l, p.EndedAt != nil, at)
+		out = linkOf(l, endedAtMs(p, at) != nil, at)
 		return nil
 	})
 	return out, err
@@ -219,7 +234,8 @@ func (s *AdminStore) emails(ctx context.Context, rows []sqlitex.BetaMembership) 
 }
 
 // RemoveMember ends an active membership as removed; an ended one keeps its
-// timestamp and reason.
+// timestamp and reason. A membership still open in a program past its
+// scheduled end gets that end and program_ended instead (ADR-123 Decision 6).
 func (s *AdminStore) RemoveMember(ctx context.Context, id int64, at time.Time) (beta.Member, error) {
 	var out beta.Member
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -230,7 +246,14 @@ func (s *AdminStore) RemoveMember(ctx context.Context, id int64, at time.Time) (
 			return err
 		}
 		if m.EndedAt == nil {
+			p, err := s.program(tx, m.ProgramId)
+			if err != nil {
+				return err
+			}
 			ms, reason := at.UnixMilli(), beta.EndReasonRemoved
+			if end := endedAtMs(p, at); end != nil {
+				ms, reason = *end, beta.EndReasonProgramEnded
+			}
 			if err := tx.Model(&sqlitex.BetaMembership{}).Where("id = ?", id).
 				Updates(map[string]any{"ended_at": ms, "end_reason": reason}).Error; err != nil {
 				return err

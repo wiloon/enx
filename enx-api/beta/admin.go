@@ -40,6 +40,24 @@ type Program struct {
 	JoinCredits int64
 	CreatedAt   time.Time
 	EndedAt     *time.Time
+	// EndsAt is the scheduled end; nil for a program created before it existed.
+	EndsAt *time.Time
+}
+
+// MaxProgramSpan bounds how far ahead a program's end may lie: a loose safety
+// bound of 367 days, not the calendar rule the date picker enforces.
+const MaxProgramSpan = 367 * 24 * time.Hour
+
+// EffectiveEnd is when the program ended as of at: the stored end, else the
+// scheduled end once it has passed, else nil.
+func EffectiveEnd(endedAt, endsAt *time.Time, at time.Time) *time.Time {
+	if endedAt != nil {
+		return endedAt
+	}
+	if endsAt != nil && !at.Before(*endsAt) {
+		return endsAt
+	}
+	return nil
 }
 
 // LinkInput is a new link's validated settings.
@@ -84,7 +102,7 @@ type Member struct {
 // program, link or member.
 type AdminRepository interface {
 	ListPrograms(ctx context.Context) ([]Program, error)
-	CreateProgram(ctx context.Context, name string, joinCredits int64, at time.Time) (Program, error)
+	CreateProgram(ctx context.Context, name string, joinCredits int64, endsAt, at time.Time) (Program, error)
 	// EndProgram ends the program and its active memberships in one
 	// transaction.
 	EndProgram(ctx context.Context, id int64, at time.Time) (Program, error)
@@ -106,8 +124,18 @@ func NewAdmin(repo AdminRepository, now func() time.Time) *Admin {
 	return &Admin{repo: repo, now: now}
 }
 
+// ListPrograms reports a program past its scheduled end as ended at that
+// instant, even before a sweep has stored it.
 func (a *Admin) ListPrograms(ctx context.Context) ([]Program, error) {
-	return a.repo.ListPrograms(ctx)
+	ps, err := a.repo.ListPrograms(ctx)
+	if err != nil {
+		return nil, err
+	}
+	at := a.now()
+	for i := range ps {
+		ps[i].EndedAt = EffectiveEnd(ps[i].EndedAt, ps[i].EndsAt, at)
+	}
+	return ps, nil
 }
 
 // DefaultJoinCredits is the amount the admin form prefills: the Pro monthly
@@ -119,7 +147,7 @@ func DefaultJoinCredits(pro int64) *int64 {
 	return &pro
 }
 
-func (a *Admin) CreateProgram(ctx context.Context, name string, joinCredits int64) (Program, error) {
+func (a *Admin) CreateProgram(ctx context.Context, name string, joinCredits int64, endsAt time.Time) (Program, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Program{}, &InvalidError{"The program name is required."}
@@ -127,7 +155,11 @@ func (a *Admin) CreateProgram(ctx context.Context, name string, joinCredits int6
 	if joinCredits < 1 || joinCredits > MaxJoinCredits {
 		return Program{}, &InvalidError{"join_credits must be a whole number between 1 and 5000."}
 	}
-	return a.repo.CreateProgram(ctx, name, joinCredits, a.now())
+	at := a.now()
+	if !endsAt.After(at) || endsAt.After(at.Add(MaxProgramSpan)) {
+		return Program{}, &InvalidError{"ends_at must be in the future and at most 367 days ahead."}
+	}
+	return a.repo.CreateProgram(ctx, name, joinCredits, endsAt, at)
 }
 
 func (a *Admin) EndProgram(ctx context.Context, id int64) (Program, error) {

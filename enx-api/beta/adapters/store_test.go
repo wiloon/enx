@@ -27,8 +27,14 @@ var at = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 
 func newStore(t *testing.T) (*adapters.Store, *gorm.DB) {
 	t.Helper()
+	return newStoreClock(t, func() time.Time { return at })
+}
+
+// newStoreClock is newStore reading now inside each claim transaction.
+func newStoreClock(t *testing.T, now func() time.Time) (*adapters.Store, *gorm.DB) {
+	t.Helper()
 	db := sqlitextest.Open(t)
-	return adapters.NewStore(db, account.NewEmailHMAC("test-key")), db
+	return adapters.NewStore(db, account.NewEmailHMAC("test-key"), now), db
 }
 
 func seedUser(t *testing.T, db *gorm.DB, id, email string) {
@@ -88,7 +94,7 @@ func TestClaimWritesCountMembershipRecordAndGrant(t *testing.T) {
 		t.Fatalf("before: %+v %v", before, err)
 	}
 
-	res, err := store.Claim(ctx, "tok1", "u1", at)
+	res, err := store.Claim(ctx, "tok1", "u1")
 	if err != nil || res.State != beta.StateClaimable {
 		t.Fatalf("Claim = %+v, %v", res, err)
 	}
@@ -145,7 +151,7 @@ func TestRaceForTheLastSlot(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			res, err := store.Claim(context.Background(), "tok1", fmt.Sprintf("u%d", i), at)
+			res, err := store.Claim(context.Background(), "tok1", fmt.Sprintf("u%d", i))
 			if err != nil {
 				t.Errorf("u%d: %v", i, err)
 			}
@@ -189,7 +195,7 @@ func TestRaceDuplicateClaimsOfOneAccountAndOneIdentity(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			res, err := store.Claim(context.Background(), "tok1", id, at)
+			res, err := store.Claim(context.Background(), "tok1", id)
 			if err != nil {
 				t.Errorf("%s: %v", id, err)
 			}
@@ -228,7 +234,7 @@ func TestClaimRollsBackOnEveryWriteFailure(t *testing.T) {
 				" BEGIN SELECT RAISE(ABORT, 'injected'); END").Error; err != nil {
 				t.Fatal(err)
 			}
-			if _, err := store.Claim(context.Background(), "tok1", "u1", at); err == nil {
+			if _, err := store.Claim(context.Background(), "tok1", "u1"); err == nil {
 				t.Fatal("Claim succeeded despite the injected failure")
 			}
 			untouched(t, db, link.Id)
@@ -243,7 +249,7 @@ func TestLateBalanceUpdateFailureRollsBack(t *testing.T) {
 	// The account row exists, so the failing write is the balance UPDATE.
 	db.Exec("INSERT INTO credit_accounts (user_id, updated_at) VALUES ('u1', 1)")
 	db.Exec("CREATE TRIGGER fail_write BEFORE UPDATE ON credit_accounts BEGIN SELECT RAISE(ABORT, 'injected'); END")
-	if _, err := store.Claim(context.Background(), "tok1", "u1", at); err == nil {
+	if _, err := store.Claim(context.Background(), "tok1", "u1"); err == nil {
 		t.Fatal("Claim succeeded despite the injected failure")
 	}
 	var l sqlitex.BetaInviteLink
@@ -259,11 +265,11 @@ func TestClaimDuringDeletionAndForAMissingUser(t *testing.T) {
 	seedUser(t, db, "u1", "a@example.com")
 	link := seedLink(t, db, "Alpha", "tok1", 5)
 	db.Exec("INSERT INTO account_deletion_gates (user_id, state, started_at, updated_at) VALUES ('u1', 'in_progress', 1, 1)")
-	if _, err := store.Claim(context.Background(), "tok1", "u1", at); !errors.Is(err, credit.ErrDeletionInProgress) {
+	if _, err := store.Claim(context.Background(), "tok1", "u1"); !errors.Is(err, credit.ErrDeletionInProgress) {
 		t.Fatalf("err = %v, want ErrDeletionInProgress", err)
 	}
 	untouched(t, db, link.Id)
-	if _, err := store.Claim(context.Background(), "tok1", "ghost", at); !errors.Is(err, credit.ErrNoUser) {
+	if _, err := store.Claim(context.Background(), "tok1", "ghost"); !errors.Is(err, credit.ErrNoUser) {
 		t.Fatalf("err = %v, want ErrNoUser", err)
 	}
 	untouched(t, db, link.Id)
@@ -275,17 +281,17 @@ func TestIdentityStaysClaimedAfterAccountDeletionButNotInAnotherProgram(t *testi
 	seedLink(t, db, "Alpha", "tok1", 5)
 	seedLink(t, db, "Beta", "tok2", 5)
 	ctx := context.Background()
-	if res, err := store.Claim(ctx, "tok1", "u1", at); err != nil || res.State != beta.StateClaimable {
+	if res, err := store.Claim(ctx, "tok1", "u1"); err != nil || res.State != beta.StateClaimable {
 		t.Fatalf("first claim: %+v %v", res, err)
 	}
 	db.Exec("DELETE FROM beta_memberships WHERE user_id = 'u1'")
 	db.Exec("DELETE FROM users WHERE id = 'u1'")
 	seedUser(t, db, "u2", "A@example.com")
 
-	if res, _ := store.Claim(ctx, "tok1", "u2", at); res.State != beta.StateAlreadyClaimed {
+	if res, _ := store.Claim(ctx, "tok1", "u2"); res.State != beta.StateAlreadyClaimed {
 		t.Errorf("same program = %q, want already_claimed", res.State)
 	}
-	if res, _ := store.Claim(ctx, "tok2", "u2", at); res.State != beta.StateClaimable {
+	if res, _ := store.Claim(ctx, "tok2", "u2"); res.State != beta.StateClaimable {
 		t.Errorf("other program = %q, want claimable", res.State)
 	}
 }
@@ -297,7 +303,7 @@ func TestEndedMembershipIsAlreadyClaimedAndRefusalsWriteNothing(t *testing.T) {
 	ended := at.UnixMilli()
 	reason := "removed"
 	db.Create(&sqlitex.BetaMembership{ProgramId: link.ProgramId, UserId: "u1", InviteLinkId: link.Id, StartedAt: 1, EndedAt: &ended, EndReason: &reason})
-	res, err := store.Claim(context.Background(), "tok1", "u1", at)
+	res, err := store.Claim(context.Background(), "tok1", "u1")
 	if err != nil || res.State != beta.StateAlreadyClaimed {
 		t.Fatalf("Claim = %+v, %v", res, err)
 	}
@@ -306,4 +312,30 @@ func TestEndedMembershipIsAlreadyClaimedAndRefusalsWriteNothing(t *testing.T) {
 	if l.ClaimCount != 0 || count(t, db, &sqlitex.CreditTransaction{}, "1=1") != 0 || count(t, db, &sqlitex.BetaClaimRecord{}, "1=1") != 0 {
 		t.Fatal("a refusal wrote")
 	}
+}
+
+// The scheduled end is judged on the clock read once the claim transaction
+// has started, not on an earlier sample (ADR-123 Decision 4): the clock below
+// is before ends_at for its first read and at ends_at after that.
+func TestClaimIsRefusedWhenTheTransactionStartsAtTheScheduledEnd(t *testing.T) {
+	ends := at.Add(time.Hour)
+	reads := 0
+	clock := func() time.Time {
+		reads++
+		if reads == 1 {
+			return ends.Add(-time.Second)
+		}
+		return ends
+	}
+	store, db := newStoreClock(t, clock)
+	seedUser(t, db, "u1", "a@example.com")
+	link := seedLink(t, db, "Alpha", "tok1", 5)
+	db.Model(&sqlitex.BetaProgram{}).Where("id = ?", link.ProgramId).Update("ends_at", ends.UnixMilli())
+
+	clock() // an earlier sample, as a service would take before the writer lock
+	res, err := store.Claim(context.Background(), "tok1", "u1")
+	if err != nil || res.State != beta.StateProgramEnded {
+		t.Fatalf("Claim = %+v, %v, want program_ended", res, err)
+	}
+	untouched(t, db, link.Id)
 }

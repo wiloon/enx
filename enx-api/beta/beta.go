@@ -34,6 +34,9 @@ type Snapshot struct {
 	Found        bool
 	ProgramName  string
 	ProgramEnded bool
+	// ProgramEndsAt is the program's scheduled end (ADR-123); from that instant
+	// the program counts as ended even while ProgramEnded is false. Nil: none.
+	ProgramEndsAt *time.Time
 	// JoinCredits is the program's own join amount; zero or less (a row from
 	// before the column existed) makes sign-up unavailable.
 	JoinCredits int64
@@ -55,12 +58,17 @@ type Snapshot struct {
 	Claimed      bool
 }
 
+// ended reports whether the program has ended at now, by hand or by schedule.
+func (s Snapshot) ended(now time.Time) bool {
+	return s.ProgramEnded || (s.ProgramEndsAt != nil && !now.Before(*s.ProgramEndsAt))
+}
+
 // Evaluate applies the claim rules, in order, to s.
 func Evaluate(s Snapshot, now time.Time) State {
 	switch {
 	case !s.Found:
 		return StateNotFound
-	case s.ProgramEnded:
+	case s.ended(now):
 		return StateProgramEnded
 	case s.IdentityKey == "" || strings.TrimSpace(s.AccountEmail) == "" || s.JoinCredits <= 0:
 		return StateUnavailable
@@ -89,7 +97,7 @@ func EvaluateLink(s Snapshot, now time.Time) State {
 	switch {
 	case !s.Found:
 		return StateNotFound
-	case s.ProgramEnded:
+	case s.ended(now):
 		return StateProgramEnded
 	case s.JoinCredits <= 0:
 		return StateUnavailable
@@ -145,13 +153,14 @@ type Preview struct {
 }
 
 // Repository reads and writes beta data. Claim runs validation and writes in
-// one transaction, using Evaluate with now. The grant is the program's join credits.
+// one transaction, using Evaluate with a clock read once that transaction has
+// started (ADR-123 Decision 4). The grant is the program's join credits.
 type Repository interface {
 	Snapshot(ctx context.Context, token, userID string) (Snapshot, error)
 	// Link reads the link and its program only: the account fields of the
 	// Snapshot stay empty.
 	Link(ctx context.Context, token string) (Snapshot, error)
-	Claim(ctx context.Context, token, userID string, now time.Time) (ClaimResult, error)
+	Claim(ctx context.Context, token, userID string) (ClaimResult, error)
 }
 
 // Service is the invite-link use cases.
@@ -205,7 +214,7 @@ func (s *Service) WithWelcome(m WelcomeMailer, timeout time.Duration) *Service {
 // the call that created the membership sends the welcome email, after the
 // claim committed; a failed send is logged and never fails the claim.
 func (s *Service) Claim(ctx context.Context, token, userID string) (ClaimResult, error) {
-	res, err := s.repo.Claim(ctx, token, userID, s.now())
+	res, err := s.repo.Claim(ctx, token, userID)
 	if err != nil || res.State != StateClaimable || s.welcome == nil {
 		return res, err
 	}
