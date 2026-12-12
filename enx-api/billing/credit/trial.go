@@ -3,6 +3,7 @@ package credit
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"enx-api/utils/sqlitex"
@@ -18,13 +19,40 @@ const TypeGrantTrial = "GRANT_TRIAL"
 // now is the ledger's clock for trial expiry; tests replace it.
 var now = time.Now
 
-// effectiveTrial is the part of the trial pool that is still spendable: the
-// balance (never below zero) until it expires, then nothing.
-func effectiveTrial(account sqlitex.CreditAccount, at time.Time) int64 {
-	if account.TrialExpiresAt == nil || at.Unix() >= *account.TrialExpiresAt || account.TrialBalance < 0 {
+// UseClock replaces the ledger's clock with clock and returns a function that
+// restores the previous one. It exists so tests of callers (which cannot reach
+// now) can pin the expiry instant; production code must not call it.
+func UseClock(clock func() time.Time) (restore func()) {
+	prev := now
+	now = clock
+	return func() { now = prev }
+}
+
+// effectivePool is the part of an expiring pool that is still spendable: the
+// balance (never below zero) until it expires, then nothing. The trial and beta
+// pools share it so they agree on the expiry boundary.
+func effectivePool(balance int64, expiresAt *int64, at time.Time) int64 {
+	if expiresAt == nil || at.Unix() >= *expiresAt || balance < 0 {
 		return 0
 	}
-	return account.TrialBalance
+	return balance
+}
+
+// effectivePoolSQL is effectivePool as a SQL expression over the two columns,
+// at the time whose Unix seconds are nowSec.
+func effectivePoolSQL(balanceCol, expiresCol string, nowSec int64) string {
+	return fmt.Sprintf("(CASE WHEN %s > %d THEN MAX(%s, 0) ELSE 0 END)", expiresCol, nowSec, balanceCol)
+}
+
+func effectiveTrial(account sqlitex.CreditAccount, at time.Time) int64 {
+	return effectivePool(account.TrialBalance, account.TrialExpiresAt, at)
+}
+
+// poolTotal is the account's total balance: the subscription and top-up
+// balances as they stand (either can be negative) plus the spendable trial and
+// beta pools.
+func poolTotal(account sqlitex.CreditAccount, at time.Time) int64 {
+	return account.SubscriptionBalance + account.TopupBalance + effectiveTrial(account, at) + effectiveBeta(account, at)
 }
 
 // GrantTrialTx gives userID the sign-up trial inside the caller's
@@ -135,39 +163,4 @@ func (l *Ledger) Trial(ctx context.Context, userID string) (balance int64, expir
 		expiresAt = time.Unix(*account.TrialExpiresAt, 0)
 	}
 	return effectiveTrial(account, now()), expiresAt, nil
-}
-
-// expireTrial zeroes a trial pool that has expired with credits left and
-// records the forfeit as an EXPIRE row; expired reports whether it did. The
-// UPDATE is conditional on the balance just read, so of two racing writers
-// only one writes the row. A user with no credit account has nothing to
-// expire.
-func expireTrial(tx *gorm.DB, userID string, at time.Time) (expired bool, err error) {
-	account, found, err := findAccount(tx, userID)
-	if err != nil || !found {
-		return false, err
-	}
-	if account.TrialExpiresAt == nil || at.Unix() < *account.TrialExpiresAt || account.TrialBalance <= 0 {
-		return false, nil
-	}
-	res := tx.Model(&sqlitex.CreditAccount{}).
-		Where("user_id = ? AND trial_balance = ?", userID, account.TrialBalance).
-		Update("trial_balance", 0)
-	if res.Error != nil || res.RowsAffected == 0 {
-		return false, res.Error
-	}
-	total, err := totalBalance(tx, userID, at)
-	if err != nil {
-		return false, err
-	}
-	return true, insertLedgerRow(tx, sqlitex.CreditTransaction{
-		Id:                uuid.New().String(),
-		UserId:            userID,
-		Type:              TypeExpire,
-		Amount:            -account.TrialBalance,
-		BalanceAfter:      0,
-		TotalBalanceAfter: &total,
-		Feature:           "trial",
-		CreatedAt:         at.UnixMilli(),
-	})
 }

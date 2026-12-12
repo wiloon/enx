@@ -11,8 +11,8 @@ type Status struct {
 	// tier).
 	Subscribed bool
 	// CanUseAI: the user may use AI features -- an active subscription, a
-	// top-up balance above zero, or an unexpired sign-up trial with credits
-	// left (ADR-048). This matches how the existing AI features are gated:
+	// top-up balance above zero, an unexpired beta pool with credits left
+	// (ADR-123), or an unexpired sign-up trial with credits left (ADR-048). This matches how the existing AI features are gated:
 	// they look at credit, not at the subscription.
 	CanUseAI bool
 	// TrialOnly: the user's AI access comes from the trial alone -- no
@@ -27,6 +27,9 @@ type Source interface {
 	// TopupBalance is the user's top-up credit balance; it can be negative
 	// (credit.Ledger.Settle lets a settled call overdraw it).
 	TopupBalance(ctx context.Context, userID string) (int64, error)
+	// BetaBalance is the user's spendable beta pool credit: zero once the
+	// pool has expired (ADR-123 Decision 4).
+	BetaBalance(ctx context.Context, userID string) (int64, error)
 	// TrialBalance is the user's spendable trial credit: zero once the
 	// trial has expired.
 	TrialBalance(ctx context.Context, userID string) (int64, error)
@@ -63,6 +66,13 @@ func (s *Service) Status(ctx context.Context, userID string) (Status, error) {
 		return Status{}, err
 	}
 	if topup > 0 {
+		return Status{CanUseAI: true}, nil
+	}
+	beta, err := s.source.BetaBalance(ctx, userID)
+	if err != nil {
+		return Status{}, err
+	}
+	if beta > 0 {
 		return Status{CanUseAI: true}, nil
 	}
 	trial, err := s.source.TrialBalance(ctx, userID)

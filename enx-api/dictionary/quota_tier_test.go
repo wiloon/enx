@@ -14,6 +14,12 @@ type fakeTierSource struct {
 	topup        int64
 	topupErr     error
 	balanceReads int
+	beta         int64
+	betaErr      error
+}
+
+func (f *fakeTierSource) BetaBalance(context.Context, string) (int64, error) {
+	return f.beta, f.betaErr
 }
 
 func (f *fakeTierSource) IsActiveSubscriber(context.Context, string) (bool, error) {
@@ -41,6 +47,9 @@ func TestQuotaTierOf(t *testing.T) {
 		{"both", fakeTierSource{subscribed: true, topup: 1}, TierPaid, nil, 0},
 		{"neither, top-up balance 0", fakeTierSource{}, TierFree, nil, 1},
 		{"negative top-up balance", fakeTierSource{topup: -1}, TierFree, nil, 1},
+		{"beta pool with negative top-up", fakeTierSource{topup: -5, beta: 3}, TierPaid, nil, 1},
+		{"beta pool spent", fakeTierSource{beta: 0}, TierFree, nil, 1},
+		{"beta read fails", fakeTierSource{betaErr: dbDown}, TierUnknown, dbDown, 1},
 		{"subscription read fails", fakeTierSource{subErr: dbDown, topup: 1}, TierUnknown, dbDown, 0},
 		{"balance read fails", fakeTierSource{topupErr: dbDown}, TierUnknown, dbDown, 1},
 	} {

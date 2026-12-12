@@ -247,3 +247,4 @@ func TestHandlerRefusesWhenTheExplanationLanguageCannotBeRead(t *testing.T) {
 		t.Fatalf("got %d, charges %v, %d resolutions; want 503 and nothing done", code, meter.charges, resolver.calls)
 	}
 }
+func (subscriberForQuota) BetaBalance(context.Context, string) (int64, error) { return 0, nil }

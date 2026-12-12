@@ -230,16 +230,21 @@ func (h *Handler) Me(c *gin.Context) {
 	// Three pools from one credit_accounts read (ADR-052 Decision 2b). A
 	// missing row is zeros; any other read error is the same 503 as a
 	// subscription read failure — never HTTP 200 with fabricated zeros.
-	subscriptionBalance, topupBalance, trialBalance, trialExpires, err := h.ledger.Pools(c.Request.Context(), userID)
+	pools, err := h.ledger.PoolSet(c.Request.Context(), userID)
 	if err != nil {
 		logger.Errorf("billing: read credit pools for %s: %v", userID, err)
 		httpjson.Fail(c, http.StatusServiceUnavailable, "Billing information is unavailable right now. Please try again later.")
 		return
 	}
 	var trialExpiresAt *int64
-	if !trialExpires.IsZero() {
-		unix := trialExpires.Unix()
+	if !pools.TrialExpiresAt.IsZero() {
+		unix := pools.TrialExpiresAt.Unix()
 		trialExpiresAt = &unix
+	}
+	var betaExpiresAt *int64
+	if !pools.BetaExpiresAt.IsZero() {
+		unix := pools.BetaExpiresAt.Unix()
+		betaExpiresAt = &unix
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -250,10 +255,12 @@ func (h *Handler) Me(c *gin.Context) {
 			"currentPeriodEnd": sub.CurrentPeriodEnd,
 		},
 		"credits": gin.H{
-			"subscriptionBalance": subscriptionBalance,
-			"topupBalance":        topupBalance,
-			"trialBalance":        trialBalance,
+			"subscriptionBalance": pools.Subscription,
+			"topupBalance":        pools.Topup,
+			"trialBalance":        pools.Trial,
 			"trialExpiresAt":      trialExpiresAt,
+			"betaBalance":         pools.Beta,
+			"betaExpiresAt":       betaExpiresAt,
 			"lowBalanceThreshold": h.lowBalanceThreshold,
 		},
 	})

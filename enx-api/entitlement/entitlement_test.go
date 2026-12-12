@@ -14,6 +14,12 @@ type fakeSource struct {
 	topupReads    int
 	trial         int64
 	trialErr      error
+	beta          int64
+	betaErr       error
+}
+
+func (f *fakeSource) BetaBalance(context.Context, string) (int64, error) {
+	return f.beta, f.betaErr
 }
 
 func (f *fakeSource) IsActiveSubscriber(context.Context, string) (bool, error) {
@@ -44,6 +50,9 @@ func TestStatus(t *testing.T) {
 		{"trial and top-up", fakeSource{trial: 100, topup: 5}, Status{CanUseAI: true}},
 		{"trial and subscription", fakeSource{subscribed: true, trial: 100}, Status{Subscribed: true, CanUseAI: true}},
 		{"expired or spent trial", fakeSource{trial: 0}, Status{}},
+		{"beta only", fakeSource{beta: 20}, Status{CanUseAI: true}},
+		{"beta and trial is not trial-only", fakeSource{beta: 20, trial: 5}, Status{CanUseAI: true}},
+		{"expired or spent beta", fakeSource{beta: 0}, Status{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := tc.src
@@ -73,6 +82,7 @@ func TestStatusReturnsSourceErrors(t *testing.T) {
 	for name, src := range map[string]*fakeSource{
 		"subscription read fails": {subscribedErr: boom},
 		"top-up read fails":       {topupErr: boom},
+		"beta read fails":         {betaErr: boom},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := NewService(src).Status(context.Background(), "u1"); !errors.Is(err, boom) {

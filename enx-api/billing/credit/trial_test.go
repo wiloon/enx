@@ -345,9 +345,7 @@ func grantTrialInTx(t *testing.T, db *gorm.DB, userID, emailHMAC string, amount 
 // setClock moves the ledger's trial clock to at for the rest of the test.
 func setClock(t *testing.T, at time.Time) {
 	t.Helper()
-	prev := now
-	now = func() time.Time { return at }
-	t.Cleanup(func() { now = prev })
+	t.Cleanup(UseClock(func() time.Time { return at }))
 }
 
 func TestSettleDrawsTrialBeforeSubscriptionAndTopup(t *testing.T) {

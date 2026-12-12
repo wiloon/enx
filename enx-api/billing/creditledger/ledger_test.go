@@ -76,6 +76,14 @@ func TestSourceOfBetaGrant(t *testing.T) {
 	}
 }
 
+func TestSourceOfBetaExpire(t *testing.T) {
+	for feature, want := range map[string]Source{"beta": SourceBeta, "trial": SourceTrial, "": SourceTrial, "subscription": SourceStripe} {
+		if got := sourceOf("EXPIRE", feature); got != want {
+			t.Errorf("sourceOf(EXPIRE, %q) = %q, want %q", feature, got, want)
+		}
+	}
+}
+
 // ADR-063 Decision 5: the user sees the admin's reason on an admin grant or
 // deduction, and no other note (a CLAWBACK's note is a Stripe charge id).
 func TestForUserKeepsOnlyAnAdminRowsNote(t *testing.T) {

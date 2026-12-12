@@ -15,13 +15,21 @@ import (
 // and ADR-051 first-payment rewards ignore it.
 const TypeGrantBeta = "GRANT_BETA"
 
-// GrantBetaTx adds amount to userID's non-expiring top-up pool inside the
-// caller's transaction tx, the one that creates membershipID, and writes the
-// GRANT_BETA row with note (the program name). The row's idempotency key is
+func effectiveBeta(account sqlitex.CreditAccount, at time.Time) int64 {
+	return effectivePool(account.BetaBalance, account.BetaExpiresAt, at)
+}
+
+// GrantBetaTx adds amount to userID's pool inside the caller's transaction tx,
+// the one that creates membershipID, and writes the GRANT_BETA row with note
+// (the program name). Without an expiry (nil) the credits go to the
+// non-expiring top-up pool. With one they go to the beta pool: added to an
+// unexpired beta balance, whose expiry becomes the later of the two (ADR-123
+// Decision 4; LedgerWrite forfeits an expired leftover first). The row's
+// balance_after is the destination pool's balance. The row's idempotency key is
 // "beta:<membershipID>", so a repeated call does nothing. A user that is gone
 // or being deleted fails the grant (ErrNoUser, ErrDeletionInProgress) and the
 // caller rolls tx back.
-func GrantBetaTx(tx *gorm.DB, userID string, membershipID, amount int64, note string, at time.Time) error {
+func GrantBetaTx(tx *gorm.DB, userID string, membershipID, amount int64, note string, at time.Time, expiresAt *time.Time) error {
 	if amount <= 0 {
 		return fmt.Errorf("credit: GrantBetaTx amount must be positive, got %d", amount)
 	}
@@ -36,27 +44,49 @@ func GrantBetaTx(tx *gorm.DB, userID string, membershipID, amount int64, note st
 	if err := ensureAccount(tx, userID, nowMs); err != nil {
 		return err
 	}
+	var account sqlitex.CreditAccount
 	total, err := LedgerWrite(tx, userID, at, func() error {
+		if expiresAt == nil {
+			return tx.Model(&sqlitex.CreditAccount{}).
+				Where("user_id = ?", userID).
+				Updates(map[string]interface{}{
+					"topup_balance": gorm.Expr("topup_balance + ?", amount),
+					"updated_at":    nowMs,
+				}).Error
+		}
+		if err := tx.Where("user_id = ?", userID).First(&account).Error; err != nil {
+			return err
+		}
+		expires := expiresAt.Unix()
+		// Only a pool that still holds credits keeps its later expiry; a spent
+		// one takes the new grant's.
+		if account.BetaExpiresAt != nil && account.BetaBalance > 0 && *account.BetaExpiresAt > expires {
+			expires = *account.BetaExpiresAt
+		}
 		return tx.Model(&sqlitex.CreditAccount{}).
 			Where("user_id = ?", userID).
 			Updates(map[string]interface{}{
-				"topup_balance": gorm.Expr("topup_balance + ?", amount),
-				"updated_at":    nowMs,
+				"beta_balance":    gorm.Expr("beta_balance + ?", amount),
+				"beta_expires_at": expires,
+				"updated_at":      nowMs,
 			}).Error
 	})
 	if err != nil {
 		return err
 	}
-	var account sqlitex.CreditAccount
 	if err := tx.Where("user_id = ?", userID).First(&account).Error; err != nil {
 		return err
+	}
+	balanceAfter := account.TopupBalance
+	if expiresAt != nil {
+		balanceAfter = account.BetaBalance
 	}
 	return insertLedgerRow(tx, sqlitex.CreditTransaction{
 		Id:                uuid.New().String(),
 		UserId:            userID,
 		Type:              TypeGrantBeta,
 		Amount:            amount,
-		BalanceAfter:      account.TopupBalance,
+		BalanceAfter:      balanceAfter,
 		TotalBalanceAfter: &total,
 		StripeEventId:     &key,
 		Note:              note,

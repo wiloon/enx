@@ -30,7 +30,11 @@ type CreditAccount struct {
 	// while now < TrialExpiresAt; nil means no trial was ever granted.
 	TrialBalance   int64  `gorm:"column:trial_balance;not null;default:0"`
 	TrialExpiresAt *int64 `gorm:"column:trial_expires_at"` // Unix seconds
-	UpdatedAt      int64  `gorm:"column:updated_at;not null"`
+	// BetaBalance is the closed-beta pool (ADR-123 Decision 4) with its own
+	// expiry; it counts only while now < BetaExpiresAt, nil means none.
+	BetaBalance   int64  `gorm:"column:beta_balance;not null;default:0"`
+	BetaExpiresAt *int64 `gorm:"column:beta_expires_at"` // Unix seconds
+	UpdatedAt     int64  `gorm:"column:updated_at;not null"`
 }
 
 func (CreditAccount) TableName() string {

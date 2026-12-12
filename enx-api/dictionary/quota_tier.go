@@ -25,11 +25,15 @@ type QuotaTierSource interface {
 	// TopupBalance is the user's top-up credit pool balance, which can be
 	// negative. The trial pool is not part of it.
 	TopupBalance(ctx context.Context, userID string) (int64, error)
+	// BetaBalance is the user's spendable beta pool credit: 0 once the pool
+	// has expired (ADR-123 Decision 4).
+	BetaBalance(ctx context.Context, userID string) (int64, error)
 }
 
 // QuotaTierOf decides userID's quota tier: paid with an active accepted
-// subscription or a top-up balance above 0, free otherwise (ADR-093). A
-// subscriber's balance is not read. When a read fails it returns TierUnknown
+// subscription, a top-up balance above 0 or an effective beta balance above
+// 0, free otherwise (ADR-093, ADR-123 Decision 4). A subscriber's balance is
+// not read. When a read fails it returns TierUnknown
 // and the error.
 func QuotaTierOf(ctx context.Context, source QuotaTierSource, userID string) (QuotaTier, error) {
 	subscribed, err := source.IsActiveSubscriber(ctx, userID)
@@ -44,6 +48,13 @@ func QuotaTierOf(ctx context.Context, source QuotaTierSource, userID string) (Qu
 		return TierUnknown, fmt.Errorf("read top-up balance: %w", err)
 	}
 	if topup > 0 {
+		return TierPaid, nil
+	}
+	beta, err := source.BetaBalance(ctx, userID)
+	if err != nil {
+		return TierUnknown, fmt.Errorf("read beta balance: %w", err)
+	}
+	if beta > 0 {
 		return TierPaid, nil
 	}
 	return TierFree, nil

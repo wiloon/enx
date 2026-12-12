@@ -9,6 +9,8 @@ import (
 	"enx-api/aitranslate/worddef"
 	"enx-api/billing/credit"
 	"enx-api/dictionary"
+	"enx-api/entitlement"
+	entitlementadapters "enx-api/entitlement/adapters"
 	"enx-api/preferences"
 	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
@@ -171,6 +173,30 @@ func TestAIPolicyFallback(t *testing.T) {
 				t.Fatalf("Fallback = (%v, %v), want (%v, %v)", canUse, auto, tc.canUse, tc.auto)
 			}
 		})
+	}
+}
+
+type noSubscriptions struct{}
+
+func (noSubscriptions) IsActiveSubscriber(context.Context, string) (bool, error) { return false, nil }
+
+// ADR-123 Decision 4: through the production entitlement adapter, a beta-only
+// account is offered the AI fallback while its pool is unexpired and none
+// afterwards, and the beta credits do not make it trial-only.
+func TestAIPolicyFallbackOffersABetaOnlyAccountUntilItsPoolExpires(t *testing.T) {
+	db := setupBillingDB(t)
+	sqlitextest.SeedBetaAccounts(t, db, "beta-live", "beta-expired", 0, 10)
+	entitlements := entitlement.NewService(entitlementadapters.NewBilling(db, noSubscriptions{}))
+	policy := AIPolicy{aiService(true), entitlements, stubPrefs{on: true}}
+
+	if canUse, auto := policy.Fallback(context.Background(), "beta-live"); !canUse || !auto {
+		t.Errorf("unexpired beta: Fallback = (%v, %v), want offered", canUse, auto)
+	}
+	if status, err := entitlements.Status(context.Background(), "beta-live"); err != nil || status.TrialOnly {
+		t.Errorf("unexpired beta: status = %+v, %v, want not trial-only", status, err)
+	}
+	if canUse, auto := policy.Fallback(context.Background(), "beta-expired"); canUse || auto {
+		t.Errorf("expired beta: Fallback = (%v, %v), want nothing offered", canUse, auto)
 	}
 }
 

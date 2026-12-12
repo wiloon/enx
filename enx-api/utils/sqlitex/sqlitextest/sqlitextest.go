@@ -4,6 +4,7 @@ package sqlitextest
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"enx-api/utils/sqlitex"
 
@@ -11,6 +12,23 @@ import (
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 )
+
+// SeedBetaAccounts creates two accounts that each hold beta credits: liveUser's
+// pool expires an hour from now, expiredUser's a second ago. Both carry the
+// given top-up balance. It returns the two expiries in Unix seconds.
+func SeedBetaAccounts(t testing.TB, db *gorm.DB, liveUser, expiredUser string, topup, beta int64) (live, past int64) {
+	t.Helper()
+	live, past = time.Now().Add(time.Hour).Unix(), time.Now().Add(-time.Second).Unix()
+	for _, a := range []sqlitex.CreditAccount{
+		{UserId: liveUser, TopupBalance: topup, BetaBalance: beta, BetaExpiresAt: &live, UpdatedAt: 1},
+		{UserId: expiredUser, TopupBalance: topup, BetaBalance: beta, BetaExpiresAt: &past, UpdatedAt: 1},
+	} {
+		if err := db.Create(&a).Error; err != nil {
+			t.Fatalf("seed beta account %s: %v", a.UserId, err)
+		}
+	}
+	return live, past
+}
 
 // Open opens a migrated database in a new t.TempDir() and returns its handle.
 // Code not yet converted to take a handle reads sqlitex.DB, so Open sets that
