@@ -168,6 +168,8 @@ func TestAdminUsersListAccountsSortsByBalanceAndLastLogin(t *testing.T) {
 		{"b", now.Add(-1 * time.Hour), &sqlitex.CreditAccount{TrialBalance: 100, TrialExpiresAt: &expired}},
 		{"c", now.Add(-4 * time.Hour), &sqlitex.CreditAccount{TrialBalance: 30, TrialExpiresAt: &live}},
 		{"d", now.Add(-2 * time.Hour), nil},
+		{"e", now.Add(-5 * time.Hour), &sqlitex.CreditAccount{BetaBalance: 40, BetaExpiresAt: &live}},
+		{"f", now.Add(-6 * time.Hour), &sqlitex.CreditAccount{BetaBalance: 500, BetaExpiresAt: &expired}},
 	} {
 		if err := sqlitex.DB.Create(&sqlitex.User{
 			Id: u.id, AuthSubject: "user_" + u.id, Email: u.id + "@example.com", Status: "active", CreatedAt: now, LastLoginTime: u.lastLogin,
@@ -186,8 +188,8 @@ func TestAdminUsersListAccountsSortsByBalanceAndLastLogin(t *testing.T) {
 		sort adminuser.Sort
 		want string
 	}{
-		{adminuser.SortBalance, "[c a b d]"},
-		{adminuser.SortLastLogin, "[b d a c]"},
+		{adminuser.SortBalance, "[e c a b d f]"},
+		{adminuser.SortLastLogin, "[b d a c e f]"},
 	} {
 		accounts, _, err := AdminUsers{Now: func() time.Time { return now }}.ListAccounts(context.Background(), adminuser.ListQuery{Sort: tc.sort, Limit: 50})
 		if err != nil {

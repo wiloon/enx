@@ -132,6 +132,11 @@ func summaryJSON(u UserSummary) gin.H {
 	if u.TrialExpiresAt != nil {
 		trialExpiresAt = u.TrialExpiresAt.UTC().Format(time.RFC3339)
 	}
+	// betaExpiresAt is Unix seconds, null while the pool is empty or expired.
+	var betaExpiresAt any
+	if u.BetaSpendable > 0 {
+		betaExpiresAt = u.BetaExpiresAt.Unix()
+	}
 	return gin.H{
 		"id":                 u.UserID,
 		"email":              u.Email,
@@ -146,6 +151,8 @@ func summaryJSON(u UserSummary) gin.H {
 			"topup":          u.TopupBalance,
 			"trial":          u.TrialSpendable,
 			"trialExpiresAt": trialExpiresAt,
+			"beta":           u.BetaSpendable,
+			"betaExpiresAt":  betaExpiresAt,
 			"total":          u.Balance,
 		},
 		"totals": gin.H{

@@ -120,6 +120,8 @@ type accountRow struct {
 	TopupBalance        sql.NullInt64
 	TrialBalance        sql.NullInt64
 	TrialExpiresAt      sql.NullInt64 // Unix seconds
+	BetaBalance         sql.NullInt64
+	BetaExpiresAt       sql.NullInt64 // Unix seconds
 }
 
 func (r accountRow) account() adminuser.Account {
@@ -136,10 +138,15 @@ func (r accountRow) account() adminuser.Account {
 		SubscriptionBalance: r.SubscriptionBalance.Int64,
 		TopupBalance:        r.TopupBalance.Int64,
 		TrialBalance:        r.TrialBalance.Int64,
+		BetaBalance:         r.BetaBalance.Int64,
 	}
 	if r.TrialExpiresAt.Valid {
 		at := time.Unix(r.TrialExpiresAt.Int64, 0)
 		a.TrialExpiresAt = &at
+	}
+	if r.BetaExpiresAt.Valid {
+		at := time.Unix(r.BetaExpiresAt.Int64, 0)
+		a.BetaExpiresAt = &at
 	}
 	return a
 }

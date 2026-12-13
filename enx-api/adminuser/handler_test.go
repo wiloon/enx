@@ -92,12 +92,68 @@ func TestListAnswersEachUserWithBalancesAndTotals(t *testing.T) {
 	w := get(adminUsersAPI(store), "/users")
 
 	want := `{"success":true,"total":1,"users":[{` +
-		`"balances":{"subscription":100,"topup":20,"total":170,"trial":50,"trialExpiresAt":"2026-10-16T13:00:00Z"},` +
+		`"balances":{"beta":0,"betaExpiresAt":null,"subscription":100,"topup":20,"total":170,"trial":50,"trialExpiresAt":"2026-10-16T13:00:00Z"},` +
 		`"createdAt":"2026-10-01T00:00:00Z","email":"a@example.com","hadClawback":true,"id":"u1","lastLoginAt":null,` +
 		`"name":"Ann","plan":"pro","status":"active","subscriptionStatus":"active",` +
 		`"totals":{"clawedBack":90,"consumed":0,"gifted":0,"paid":300,"trial":0}}]}`
 	if w.Code != http.StatusOK || w.Body.String() != want {
 		t.Fatalf("got %d %s\nwant 200 %s", w.Code, w.Body.String(), want)
+	}
+}
+
+// ADR-123 Decision 4: the beta credit pool counts in the total until its expiry,
+// before any sweep, the way the trial does.
+func TestBalancesCountTheBetaPoolOnlyUntilItExpires(t *testing.T) {
+	later, earlier := now.Add(time.Hour), now.Add(-time.Hour)
+	store := &fakeStore{accounts: []Account{
+		{UserID: "live", TopupBalance: 10, BetaBalance: 40, BetaExpiresAt: &later},
+		{UserID: "expired", TopupBalance: 10, BetaBalance: 40, BetaExpiresAt: &earlier},
+		{UserID: "none", TopupBalance: 10},
+	}}
+	r := adminUsersAPI(store)
+
+	type balances struct {
+		Beta          int64  `json:"beta"`
+		BetaExpiresAt *int64 `json:"betaExpiresAt"`
+		Total         int64  `json:"total"`
+	}
+	unix := later.Unix()
+	for id, want := range map[string]balances{
+		"live":    {Beta: 40, BetaExpiresAt: &unix, Total: 50},
+		"expired": {Total: 10},
+		"none":    {Total: 10},
+	} {
+		var detail struct {
+			User struct {
+				Balances balances `json:"balances"`
+			} `json:"user"`
+		}
+		w := get(r, "/users/"+id)
+		if err := json.Unmarshal(w.Body.Bytes(), &detail); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("detail %s: %d %s (%v)", id, w.Code, w.Body.String(), err)
+		}
+		got := detail.User.Balances
+		if got.Beta != want.Beta || got.Total != want.Total || (got.BetaExpiresAt == nil) != (want.BetaExpiresAt == nil) ||
+			(want.BetaExpiresAt != nil && *got.BetaExpiresAt != *want.BetaExpiresAt) {
+			t.Errorf("detail %s: balances %+v, want %+v", id, got, want)
+		}
+	}
+
+	var list struct {
+		Users []struct {
+			ID       string   `json:"id"`
+			Balances balances `json:"balances"`
+		} `json:"users"`
+	}
+	if err := json.Unmarshal(get(r, "/users").Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	totals := map[string]int64{}
+	for _, u := range list.Users {
+		totals[u.ID] = u.Balances.Total
+	}
+	if fmt.Sprint(totals) != "map[expired:10 live:50 none:10]" {
+		t.Errorf("list totals = %v", totals)
 	}
 }
 
