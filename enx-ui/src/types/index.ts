@@ -617,11 +617,3 @@ export interface StatsSeries {
   period: StatsPeriod
   points: StatsPoint[]
 }
-
-// The beta credit pool (ADR-123), merged into BillingCredits above: 0 once
-// spent or expired. An older API sends neither field, which counts as 0.
-export interface BillingCredits {
-  betaBalance?: number
-  // Unix seconds; null or absent when there is no live pool.
-  betaExpiresAt?: number | null
-}

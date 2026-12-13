@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import BillingPage from '../page'
 import { apiService } from '@/services/api'
 import { renderWithIntl } from '@/test-utils/intl'
+import type { CreditPools } from '@/lib/credits'
 
 jest.mock('@/services/api', () => ({
   apiService: {
@@ -332,18 +333,19 @@ describe('beta summary', () => {
   const week = 7 * 24 * 60 * 60
 
   function respondWithBeta(betaBalance: number, betaExpiresAt: number | null) {
+    const credits: CreditPools = {
+      subscriptionBalance: 0,
+      topupBalance: 0,
+      trialBalance: 0,
+      trialExpiresAt: null,
+      betaBalance,
+      betaExpiresAt,
+    }
     api.getBillingMe.mockResolvedValue({
       success: true,
       data: {
         subscription: { status: 'none', plan: '', currentPeriodEnd: 0 },
-        credits: {
-          subscriptionBalance: 0,
-          topupBalance: 0,
-          trialBalance: 0,
-          trialExpiresAt: null,
-          betaBalance,
-          betaExpiresAt,
-        },
+        credits,
       },
     })
   }

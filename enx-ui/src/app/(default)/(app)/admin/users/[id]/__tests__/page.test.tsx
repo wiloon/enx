@@ -8,7 +8,6 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AdminUserPage from '../page'
 import { apiService } from '@/services/api'
-import type { AdminBalances } from '@/lib/adminUsers'
 import type { AdminLedgerEntry, AdminUserDetail } from '@/types'
 
 const mockPush = jest.fn()
@@ -154,7 +153,7 @@ it('shows the account, its balances by pool and where credits came from', async 
 })
 
 async function renderBeta(beta: number, betaExpiresAt: number | null) {
-  const balances: AdminBalances = {
+  const balances = {
     ...detail().user.balances,
     beta,
     betaExpiresAt,

@@ -1,11 +1,15 @@
-import { betaSummary, totalCredits, trialSummary } from '../credits'
-import type { BillingCredits } from '@/types'
+import {
+  betaSummary,
+  totalCredits,
+  trialSummary,
+  type CreditPools,
+} from '../credits'
 
 const NOW = new Date(2026, 9, 8, 12, 0, 0)
 const inDays = (days: number) =>
   Math.floor(NOW.getTime() / 1000) + days * 24 * 60 * 60
 
-function credits(over: Partial<BillingCredits> = {}): BillingCredits {
+function credits(over: Partial<CreditPools> = {}): CreditPools {
   return {
     subscriptionBalance: 0,
     topupBalance: 0,
