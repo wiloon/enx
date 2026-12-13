@@ -19,12 +19,14 @@ const run = async (): Promise<Record<string, unknown>> => {
     Object.assign(config, { rssxOrigins: [] })
     await import('../content')
   })
+  // jscpd:ignore-start (the page URL is x.com, set per file by the docblock, so this file cannot share the other harnesses)
   const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
   const listener = calls[calls.length - 1][0] as (
     request: unknown,
     sender: unknown,
     sendResponse: (r: unknown) => void
   ) => unknown
+  // jscpd:ignore-end (end of the copied listener lookup)
   return new Promise(resolve => {
     listener({ action: 'enxRun' }, {}, resolve as (r: unknown) => void)
   })
