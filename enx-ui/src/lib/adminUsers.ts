@@ -45,6 +45,13 @@ export function utcDate(at: string | null): string {
   return at ? at.slice(0, 10) : '—'
 }
 
+// The UTC date of a Unix-seconds timestamp, as utcDate shows RFC 3339 ones.
+export function utcDateFromUnix(seconds: number | null): string {
+  return seconds === null
+    ? '—'
+    : new Date(seconds * 1000).toISOString().slice(0, 10)
+}
+
 // A deduction comes out of the top-up pool only, which may go negative
 // (ADR-049 Decision 3). Returns the warning to show before confirming, or
 // null when the pool covers it.

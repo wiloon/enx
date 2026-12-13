@@ -10,7 +10,7 @@ import CreditTimeline from '@/components/app/CreditTimeline'
 import AccountActions from '@/components/admin/AccountActions'
 import AdjustCreditsForm from '@/components/admin/AdjustCreditsForm'
 import CreditBalance from '@/components/admin/CreditBalance'
-import { utcDate } from '@/lib/adminUsers'
+import { utcDate, utcDateFromUnix } from '@/lib/adminUsers'
 import { apiService } from '@/services/api'
 import type {
   AdminBetaMembership,
@@ -123,6 +123,18 @@ function UserDetail({ detail }: { detail: AdminUserDetail }) {
               </dt>
               <dd className="text-right">
                 <CreditBalance value={user.balances.trial} />
+              </dd>
+              <dt className="text-muted-foreground">
+                Beta
+                {user.balances.beta > 0 &&
+                  user.balances.betaExpiresAt !== null && (
+                    <span className="block text-xs">
+                      expires {utcDateFromUnix(user.balances.betaExpiresAt)}
+                    </span>
+                  )}
+              </dt>
+              <dd className="text-right">
+                <CreditBalance value={user.balances.beta} />
               </dd>
             </dl>
           </CardContent>

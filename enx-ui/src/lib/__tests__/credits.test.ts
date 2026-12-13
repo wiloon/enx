@@ -1,4 +1,4 @@
-import { totalCredits, trialSummary } from '../credits'
+import { betaSummary, totalCredits, trialSummary } from '../credits'
 import type { BillingCredits } from '@/types'
 
 const NOW = new Date(2026, 9, 8, 12, 0, 0)
@@ -53,5 +53,35 @@ describe('totalCredits', () => {
         })
       )
     ).toBe(620)
+  })
+
+  it('adds the beta pool', () => {
+    expect(
+      totalCredits(credits({ subscriptionBalance: 500, betaBalance: 200 }))
+    ).toBe(700)
+  })
+
+  it('gives the same total for a response without the beta fields', () => {
+    expect(totalCredits(credits({ topupBalance: 20, trialBalance: 5 }))).toBe(
+      25
+    )
+  })
+})
+
+describe('betaSummary', () => {
+  it('names the beta credits and their expiry date', () => {
+    expect(
+      betaSummary(credits({ betaBalance: 500, betaExpiresAt: inDays(7) }), NOW)
+    ).toBe('500 beta credits · expires Oct 15')
+  })
+
+  it('is empty without a pool, when spent, or once expired', () => {
+    expect(betaSummary(credits(), NOW)).toBeNull()
+    expect(
+      betaSummary(credits({ betaBalance: 0, betaExpiresAt: inDays(3) }), NOW)
+    ).toBeNull()
+    expect(
+      betaSummary(credits({ betaBalance: 40, betaExpiresAt: inDays(-1) }), NOW)
+    ).toBeNull()
   })
 })

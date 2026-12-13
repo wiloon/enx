@@ -23,6 +23,7 @@ describe('transactionLabel', () => {
     ['CLAWBACK', '', -90, 'Credits removed after refund'],
     ['REFUND', 'translate_sentence', 2, 'AI request failed, credits returned'],
     ['EXPIRE', 'trial', -40, 'Trial credits expired'],
+    ['EXPIRE', 'beta', -300, 'Beta credits expired'],
     ['EXPIRE', 'subscription', -200, 'Unused subscription credits expired'],
     ['EXPIRE', '', -5, 'Credits expired'],
   ])('calls %s (feature %p) "%s"', (type, feature, amount, label) => {

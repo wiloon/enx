@@ -328,6 +328,50 @@ it('shows the sign-up trial and when it expires', async () => {
   ).toBeInTheDocument()
 })
 
+describe('beta summary', () => {
+  const week = 7 * 24 * 60 * 60
+
+  function respondWithBeta(betaBalance: number, betaExpiresAt: number | null) {
+    api.getBillingMe.mockResolvedValue({
+      success: true,
+      data: {
+        subscription: { status: 'none', plan: '', currentPeriodEnd: 0 },
+        credits: {
+          subscriptionBalance: 0,
+          topupBalance: 0,
+          trialBalance: 0,
+          trialExpiresAt: null,
+          betaBalance,
+          betaExpiresAt,
+        },
+      },
+    })
+  }
+
+  it('shows the beta pool and when it expires', async () => {
+    respondWithBeta(500, Math.floor(Date.now() / 1000) + week)
+    renderPage()
+
+    expect(
+      await screen.findByText(/^500 beta credits · expires /)
+    ).toBeInTheDocument()
+  })
+
+  it('shows nothing for an empty or expired pool', async () => {
+    respondWithBeta(0, Math.floor(Date.now() / 1000) + week)
+    renderPage()
+    await screen.findByText('Credit history')
+    expect(screen.queryByText(/beta credits/)).not.toBeInTheDocument()
+  })
+
+  it('shows nothing for an expired pool', async () => {
+    respondWithBeta(500, Math.floor(Date.now() / 1000) - week)
+    renderPage()
+    await screen.findByText('Credit history')
+    expect(screen.queryByText(/beta credits/)).not.toBeInTheDocument()
+  })
+})
+
 it('keeps the current tier disabled and opens plan changes for the selected other tier', async () => {
   respondWithStatus('active')
   api.createPlanChangeSession.mockResolvedValue({

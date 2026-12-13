@@ -56,6 +56,8 @@ function detail(
         topup: 120,
         trial: 60,
         trialExpiresAt: '2026-10-20T00:00:00Z',
+        beta: 0,
+        betaExpiresAt: null,
         total: 580,
       },
       totals: {
@@ -150,6 +152,39 @@ it('shows the account, its balances by pool and where credits came from', async 
   expect(within(totals).getByText('385')).toBeInTheDocument()
   expect(within(totals).getByText('90')).toBeInTheDocument()
   expect(mockGetUser).toHaveBeenCalledWith('u1')
+})
+
+it('shows the Beta balance with its UTC expiry date', async () => {
+  const base = detail().user.balances
+  mockGetUser.mockResolvedValue(
+    ok(
+      detail({
+        balances: {
+          ...base,
+          beta: 500,
+          // 2026-11-05T23:30:00Z: a local-time date could differ.
+          betaExpiresAt: Date.UTC(2026, 10, 5, 23, 30) / 1000,
+        },
+      })
+    )
+  )
+  renderPage()
+
+  await screen.findByRole('heading', { name: 'reader@example.com' })
+  const balances = screen.getByRole('region', { name: 'Balances' })
+  expect(within(balances).getByText('Beta')).toBeInTheDocument()
+  expect(within(balances).getByText('500')).toBeInTheDocument()
+  expect(within(balances).getByText('expires 2026-11-05')).toBeInTheDocument()
+})
+
+it('shows Beta 0 and no expiry when the pool is empty or expired', async () => {
+  renderPage()
+
+  await screen.findByRole('heading', { name: 'reader@example.com' })
+  const balances = screen.getByRole('region', { name: 'Balances' })
+  expect(within(balances).getByText('Beta')).toBeInTheDocument()
+  expect(within(balances).getByText('0')).toBeInTheDocument()
+  expect(within(balances).getAllByText(/^expires /)).toHaveLength(1)
 })
 
 // ADR-049 Decision 12: counts only, never the words or pages themselves.
