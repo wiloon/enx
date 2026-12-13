@@ -16,7 +16,7 @@ import (
 const TypeGrantBeta = "GRANT_BETA"
 
 func effectiveBeta(account sqlitex.CreditAccount, at time.Time) int64 {
-	return effectivePool(account.BetaBalance, account.BetaExpiresAt, at)
+	return EffectivePool(account.BetaBalance, account.BetaExpiresAt, at)
 }
 
 // GrantBetaTx adds amount to userID's pool inside the caller's transaction tx,

@@ -87,8 +87,8 @@ func settleUpdate(tx *gorm.DB, userID string, at time.Time, cost int64) error {
 	//                           unchanged when from_trial > 0 and
 	//                           topup_balance <= 0 (trial-only write-off)
 	nowSec := at.Unix()
-	effTrial := effectivePoolSQL("trial_balance", "trial_expires_at", nowSec)
-	effBeta := effectivePoolSQL("beta_balance", "beta_expires_at", nowSec)
+	effTrial := EffectivePoolSQL("trial_balance", "trial_expires_at", nowSec)
+	effBeta := EffectivePoolSQL("beta_balance", "beta_expires_at", nowSec)
 	fromTrial := fmt.Sprintf("MIN(%s, %d)", effTrial, cost)
 	afterTrial := fmt.Sprintf("(%d - %s)", cost, fromTrial)
 	fromBeta := fmt.Sprintf("MIN(%s, %s)", effBeta, afterTrial)

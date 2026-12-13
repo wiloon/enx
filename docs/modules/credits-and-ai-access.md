@@ -54,6 +54,8 @@ Not here: Stripe checkout, webhooks, refunds and the China payments (they appear
 
 **Paid credits (for reference).** A paid invoice writes an `EXPIRE` row for any subscription credits left, then **resets** the subscription pool to the plan's grant (`GRANT_SUBSCRIPTION`); a top-up purchase adds to the top-up pool (`GRANT_TOPUP`); a refund writes a `CLAWBACK` row against the pool the grant went to. Nothing clears the subscription pool when the subscription ends.
 
+**Admin user balances.** The admin user list and detail (`balances`) add the beta pool's effective value to `total` and return it as `beta` with `betaExpiresAt` (Unix seconds): the beta pool is 0 and `betaExpiresAt` null once it expired or while it is empty, before any sweep. An expired trial likewise adds nothing to `total` (its `trialExpiresAt` stays the stored date). `sort=balance` orders by that same total. Both use the ledger's `credit.EffectivePool` rule.
+
 **Reading the credit history.** `GET /api/me/credits/transactions` returns the user's ledger rows, newest first, 50 by default and at most 200, with a cursor and an optional `in` or `out` direction. Each row carries `createdAt`, `type`, `feature`, `amount` and `totalBalanceAfter`, and a `note` only for admin rows (`GRANT_ADMIN`, `DEDUCT_ADMIN`). It has no source: the derived **source** (stripe, admin, refund, trial, beta, referral, ai, other) is attached in `creditledger.Page` and is returned only on the admin user timeline. `GET /api/billing/me` returns the subscription and the pools (the trial and beta pools as their effective values, with their expiries: `betaBalance` is 0 and `betaExpiresAt` null when the beta pool is expired or absent) and the low-balance threshold.
 
 **What the clients show when AI is refused.**
