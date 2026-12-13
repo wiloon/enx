@@ -10,6 +10,7 @@ import {
   FakeNavigation,
   installPageStubs,
   loadContentScript,
+  silenceConsole,
   SPA_ORIGINS,
 } from '@/test/contentPageDriver'
 import {
@@ -118,10 +119,7 @@ const selectionButtons = () =>
 
 installPageStubs()
 
-beforeAll(() => {
-  jest.spyOn(console, 'log').mockImplementation(() => {})
-  jest.spyOn(console, 'debug').mockImplementation(() => {})
-})
+beforeAll(silenceConsole)
 
 beforeEach(() => {
   sent = []

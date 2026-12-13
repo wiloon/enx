@@ -3,7 +3,12 @@
 // load the real content script against a jsdom page and a fake background.
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
-import { loadContentScript, loadSpaScript } from '@/test/contentPageDriver'
+import {
+  loadContentScript,
+  loadSpaScript,
+  settle,
+  spaSettle,
+} from '@/test/contentPageDriver'
 import { WORD_HIGHLIGHT_KEY } from '@/config/preferences'
 
 jest.mock('@/config/env')
@@ -32,14 +37,6 @@ const respond = (message: Message): unknown => {
   }
 }
 
-const flush = () => new Promise(resolve => setTimeout(resolve, 0))
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await flush()
-}
-const spaSettle = async () => {
-  await new Promise(resolve => setTimeout(resolve, 150)) // ready debounce
-  await settle()
-}
 const releaseList = async () => {
   const pending = heldList
   heldList = []

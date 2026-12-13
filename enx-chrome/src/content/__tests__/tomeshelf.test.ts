@@ -6,6 +6,7 @@ import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { buildReadingAnchor } from '@/lib/readingAnchor'
 import type { ReadingAnchor } from '@/lib/readingPositions'
 import { tomeshelfBookKey } from '@/lib/siteAdapters'
+import { FakeNavigation } from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
 
@@ -105,25 +106,6 @@ const loadContentScript = async (): Promise<Send> => {
     new Promise(resolve => {
       listener(request, {}, resolve as (r: unknown) => void)
     })
-}
-
-class FakeNavigation {
-  listeners: ((event: NavigateEvent) => void)[] = []
-  addEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
-    this.listeners.push(l)
-  }
-  removeEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
-    this.listeners = this.listeners.filter(x => x !== l)
-  }
-  navigate(url: string) {
-    const event = {
-      destination: { url },
-      navigationType: 'push',
-      hashChange: false,
-      downloadRequest: null,
-    } as unknown as NavigateEvent
-    this.listeners.forEach(l => l(event))
-  }
 }
 
 const statuses = () =>

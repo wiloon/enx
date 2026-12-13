@@ -2,6 +2,8 @@
 // badge and no longer writes a status notice into the article. These tests
 // load the real content script against a jsdom page and a fake background.
 
+import { silenceConsole } from '@/test/contentPageDriver'
+
 jest.mock('@/config/env')
 
 type Message = { type?: string; action?: string; status?: unknown }
@@ -55,11 +57,8 @@ const popoverProto = HTMLElement.prototype as HTMLElement & {
 popoverProto.showPopover ??= () => {}
 popoverProto.hidePopover ??= () => {}
 
-beforeAll(() => {
-  // The content script narrates every step; keep the test output readable.
-  jest.spyOn(console, 'log').mockImplementation(() => {})
-  jest.spyOn(console, 'debug').mockImplementation(() => {})
-})
+// The content script narrates every step; keep the test output readable.
+beforeAll(silenceConsole)
 
 beforeEach(() => {
   sent = []
