@@ -159,8 +159,15 @@ func TestBalancesCountTheBetaPoolOnlyUntilItExpires(t *testing.T) {
 	if len(list.Users) != len(want) {
 		t.Fatalf("list has %d users, want %d", len(list.Users), len(want))
 	}
+	seen := map[string]int{}
 	for _, u := range list.Users {
+		seen[u.ID]++
 		check("list", u.ID, u.Balances)
+	}
+	for id := range want {
+		if seen[id] != 1 {
+			t.Errorf("list has user %s %d times, want exactly once", id, seen[id])
+		}
 	}
 }
 
