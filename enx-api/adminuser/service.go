@@ -59,6 +59,9 @@ type ListQuery struct {
 	Sort   Sort
 	Limit  int
 	Offset int
+	// At is the one clock read for the request: the balance sort and every
+	// row's total both drop the pools expired at At.
+	At time.Time
 }
 
 // Store is what the service reads.
@@ -182,7 +185,8 @@ func (s *Service) List(ctx context.Context, p ListParams) (Page, error) {
 	default:
 		return Page{}, ErrInvalidSort
 	}
-	q := ListQuery{Query: p.Query, Sort: p.Sort, Limit: clampLimit(p.Limit), Offset: max(p.Offset, 0)}
+	at := s.now()
+	q := ListQuery{Query: p.Query, Sort: p.Sort, Limit: clampLimit(p.Limit), Offset: max(p.Offset, 0), At: at}
 	accounts, total, err := s.store.ListAccounts(ctx, q)
 	if err != nil {
 		return Page{}, err
@@ -197,7 +201,7 @@ func (s *Service) List(ctx context.Context, p ListParams) (Page, error) {
 	}
 	page := Page{Users: make([]UserSummary, len(accounts)), Total: total}
 	for i, a := range accounts {
-		page.Users[i] = s.summarize(a, sums[a.UserID])
+		page.Users[i] = s.summarize(a, sums[a.UserID], at)
 	}
 	return page, nil
 }
@@ -260,7 +264,7 @@ func (s *Service) Detail(ctx context.Context, userID string) (Detail, error) {
 
 	d := Detail{
 		BetaMemberships:    memberships,
-		UserSummary:        s.summarize(a, sums[userID]),
+		UserSummary:        s.summarize(a, sums[userID], s.now()),
 		StripeDashboardURL: s.stripeCustomerURL(a.StripeCustomerID),
 		DailyLookups:       make([]DayCount, UsageDays),
 		AISpend:            spend,
@@ -297,7 +301,7 @@ func (s *Service) stripeCustomerURL(customerID string) string {
 	return "https://dashboard.stripe.com/test/customers/" + customerID
 }
 
-func (s *Service) summarize(a Account, sums map[string]LedgerSum) UserSummary {
+func (s *Service) summarize(a Account, sums map[string]LedgerSum, at time.Time) UserSummary {
 	sum := func(types ...string) int64 {
 		var n int64
 		for _, t := range types {
@@ -305,7 +309,6 @@ func (s *Service) summarize(a Account, sums map[string]LedgerSum) UserSummary {
 		}
 		return n
 	}
-	at := s.now()
 	trial := spendablePool(a.TrialBalance, a.TrialExpiresAt, at)
 	beta := spendablePool(a.BetaBalance, a.BetaExpiresAt, at)
 	return UserSummary{

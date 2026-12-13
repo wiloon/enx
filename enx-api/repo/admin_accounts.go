@@ -8,6 +8,7 @@ import (
 
 	"enx-api/adminuser"
 	"enx-api/billing/attribution"
+	"enx-api/billing/credit"
 	"enx-api/utils/sqlitex"
 )
 
@@ -73,11 +74,12 @@ func (s AcceptedAdminUsers) ListAccounts(ctx context.Context, q adminuser.ListQu
 	case adminuser.SortLastLogin:
 		order = "datetime(u.last_login_time) DESC, u.id"
 	case adminuser.SortBalance:
-		order = `COALESCE(a.subscription_balance, 0) + COALESCE(a.topup_balance, 0) +
-			CASE WHEN a.trial_expires_at > ? AND a.trial_balance > 0 THEN a.trial_balance ELSE 0 END +
-			CASE WHEN a.beta_expires_at > ? AND a.beta_balance > 0 THEN a.beta_balance ELSE 0 END DESC, u.id`
-		nowSec := s.Now().Unix()
-		args = append(args, nowSec, nowSec)
+		// The pools are zero for a user without a credit account: the
+		// expiry is NULL then, so the expiry test fails.
+		nowSec := q.At.Unix()
+		order = "COALESCE(a.subscription_balance, 0) + COALESCE(a.topup_balance, 0) + " +
+			credit.EffectivePoolSQL("a.trial_balance", "a.trial_expires_at", nowSec) + " + " +
+			credit.EffectivePoolSQL("a.beta_balance", "a.beta_expires_at", nowSec) + " DESC, u.id"
 	}
 	args = append(args, q.Limit, q.Offset)
 

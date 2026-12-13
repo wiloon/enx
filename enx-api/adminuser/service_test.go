@@ -110,10 +110,10 @@ func TestListPageBounds(t *testing.T) {
 		in   ListParams
 		want ListQuery
 	}{
-		{"defaults", ListParams{}, ListQuery{Sort: SortCreated, Limit: 50}},
-		{"limit capped", ListParams{Limit: 500}, ListQuery{Sort: SortCreated, Limit: 200}},
-		{"negative offset", ListParams{Offset: -3, Limit: 10}, ListQuery{Sort: SortCreated, Limit: 10}},
-		{"query and sort pass through", ListParams{Query: "ex", Sort: SortBalance, Offset: 50}, ListQuery{Query: "ex", Sort: SortBalance, Limit: 50, Offset: 50}},
+		{"defaults", ListParams{}, ListQuery{Sort: SortCreated, Limit: 50, At: now}},
+		{"limit capped", ListParams{Limit: 500}, ListQuery{Sort: SortCreated, Limit: 200, At: now}},
+		{"negative offset", ListParams{Offset: -3, Limit: 10}, ListQuery{Sort: SortCreated, Limit: 10, At: now}},
+		{"query and sort pass through", ListParams{Query: "ex", Sort: SortBalance, Offset: 50}, ListQuery{Query: "ex", Sort: SortBalance, Limit: 50, Offset: 50, At: now}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := &recordingStore{}

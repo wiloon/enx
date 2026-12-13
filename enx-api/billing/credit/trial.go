@@ -38,9 +38,9 @@ func EffectivePool(balance int64, expiresAt *int64, at time.Time) int64 {
 	return balance
 }
 
-// effectivePoolSQL is EffectivePool as a SQL expression over the two columns,
+// EffectivePoolSQL is EffectivePool as a SQL expression over the two columns,
 // at the time whose Unix seconds are nowSec.
-func effectivePoolSQL(balanceCol, expiresCol string, nowSec int64) string {
+func EffectivePoolSQL(balanceCol, expiresCol string, nowSec int64) string {
 	return fmt.Sprintf("(CASE WHEN %s > %d THEN MAX(%s, 0) ELSE 0 END)", expiresCol, nowSec, balanceCol)
 }
 
