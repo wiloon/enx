@@ -7,6 +7,15 @@
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { buildReadingAnchor } from '@/lib/readingAnchor'
 import type { ReadingAnchor } from '@/lib/readingPositions'
+import {
+  clickWordIn as clickWord,
+  installPageStubs,
+  loadContentScript as loadDriverScript,
+  settle,
+  backgroundAnswer,
+  type Send,
+  textHolding,
+} from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
 
@@ -45,55 +54,16 @@ let stored: ReadingAnchor | null
 let recordReply: unknown
 let openReply: () => unknown
 
-const respond = (message: Message & { word?: string }): unknown => {
-  switch (message.type) {
-    case 'getReviewWords':
-      return { success: true, reviewWords: [] }
-    case 'getOneWord':
-      return {
-        success: true,
-        ecp: {
-          Key: message.word,
-          English: message.word,
-          Chinese: '词',
-          Pronunciation: '',
-          LoadCount: 1,
-          Known: false,
-          WordType: 0,
-        },
-      }
-    case 'shouldAutoEnable':
-      return { success: true, autoEnable: false }
-    case 'openReadingPosition':
-      return openReply()
-    case 'recordReadingPosition':
-      return recordReply
-    default:
-      return { success: true }
-  }
-}
+const respond = (message: Message & { word?: string }): unknown =>
+  backgroundAnswer(message, {
+    openReadingPosition: () => openReply(),
+    recordReadingPosition: () => recordReply,
+  })
 
-const flush = () => new Promise(resolve => setTimeout(resolve, 0))
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await flush()
-}
-
-let sendToContent: (request: unknown) => Promise<Record<string, unknown>>
+let sendToContent: Send
 
 const loadContentScript = async () => {
-  await jest.isolateModulesAsync(async () => {
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  sendToContent = request =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
+  sendToContent = await loadDriverScript()
 }
 
 const enable = async () => {
@@ -129,53 +99,7 @@ const flashed = () =>
 
 let scrolled: Element[]
 
-const textHolding = (selector: string, text: string): Text => {
-  const walker = document.createTreeWalker(
-    document.querySelector(selector)!,
-    NodeFilter.SHOW_TEXT
-  )
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if ((node as Text).data.includes(text)) return node as Text
-  }
-  throw new Error(`no text "${text}" under ${selector}`)
-}
-
-const clickWord = async (selector: string, word: string) => {
-  const text = textHolding(selector, word)
-  const offset = text.data.indexOf(word) + 1
-  ;(
-    document as unknown as {
-      caretPositionFromPoint: (x: number, y: number) => unknown
-    }
-  ).caretPositionFromPoint = () => ({ offsetNode: text, offset })
-  text.parentElement!.dispatchEvent(
-    new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
-  )
-  await settle()
-}
-
-const popoverProto = HTMLElement.prototype as HTMLElement & {
-  showPopover?: () => void
-  hidePopover?: () => void
-}
-popoverProto.showPopover ??= () => {}
-popoverProto.hidePopover ??= () => {}
-
-const BOX = {
-  left: 0,
-  top: 0,
-  right: 1000,
-  bottom: 1000,
-  width: 1000,
-  height: 1000,
-  x: 0,
-  y: 0,
-}
-
-beforeAll(() => {
-  Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
-  Range.prototype.getBoundingClientRect = () => BOX as DOMRect
-})
+installPageStubs()
 
 beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})

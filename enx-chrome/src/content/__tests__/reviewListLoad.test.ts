@@ -3,13 +3,23 @@
 // script against a jsdom page and a fake background.
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
-import type { SiteOrigins } from '@/lib/siteAdapters'
 import { WORD_HIGHLIGHT_KEY } from '@/config/preferences'
 import {
   intersectionObservers,
   liveIntersectionObservers,
   showAllObserved,
 } from '@/test/fakeIntersectionObserver'
+
+import {
+  LIVE_ID,
+  installPageStubs,
+  loadContentScript,
+  loadSpaScript,
+  settle,
+  spaSettle,
+  type Send,
+  standDownContentScripts,
+} from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
 
@@ -19,7 +29,6 @@ type Callback = (response: unknown) => void
 const ARTICLE_TEXT =
   "The Fox and the fox’s den and FOX'S tail, while the lazy dog sleeps " +
   'and the patient reader keeps reading this paragraph about animals.'
-const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
 
 const FOX = {
   Id: 'w-fox',
@@ -53,42 +62,11 @@ const respond = (message: Message): unknown => {
   }
 }
 
-const flush = () => new Promise(resolve => setTimeout(resolve, 0))
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await flush()
-}
-const spaSettle = async () => {
-  await new Promise(resolve => setTimeout(resolve, 150)) // ready debounce
-  await settle()
-}
-
 const releaseList = async () => {
   const pending = heldList
   heldList = []
   pending.forEach(callback => callback(respond({ type: 'getReviewWords' })))
   await settle()
-}
-
-type Send = (request: unknown) => Promise<Record<string, unknown>>
-
-const loadContentScript = async (
-  origins: Partial<SiteOrigins> = {}
-): Promise<Send> => {
-  await jest.isolateModulesAsync(async () => {
-    const { config } = await import('@/config/env')
-    Object.assign(config, { rssxOrigins: [], ...origins })
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return request =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
 }
 
 const listRequests = () => sent.filter(m => m.type === 'getReviewWords')
@@ -148,57 +126,7 @@ const markKnownInPopover = async () => {
   await settle()
 }
 
-class FakeNavigation {
-  listeners: ((event: NavigateEvent) => void)[] = []
-  addEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
-    this.listeners.push(l)
-  }
-  removeEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
-    this.listeners = this.listeners.filter(x => x !== l)
-  }
-  navigate(url: string) {
-    const event = {
-      destination: { url },
-      navigationType: 'push',
-      hashChange: false,
-      downloadRequest: null,
-    } as unknown as NavigateEvent
-    this.listeners.forEach(l => l(event))
-  }
-}
-
-// The jsdom page is http://localhost/; as an RSSX origin it is an SPA site.
-const SPA_ORIGINS = { rssxOrigins: ['http://localhost'] }
-
-const loadSpaScript = async () => {
-  const navigation = new FakeNavigation()
-  ;(window as { navigation?: unknown }).navigation = navigation
-  const send = await loadContentScript(SPA_ORIGINS)
-  return { send, navigation }
-}
-
-const popoverProto = HTMLElement.prototype as HTMLElement & {
-  showPopover?: () => void
-  hidePopover?: () => void
-}
-popoverProto.showPopover ??= () => {}
-popoverProto.hidePopover ??= () => {}
-
-const BOX = {
-  left: 0,
-  top: 0,
-  right: 1000,
-  bottom: 1000,
-  width: 1000,
-  height: 1000,
-  x: 0,
-  y: 0,
-}
-
-beforeAll(() => {
-  Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
-  Range.prototype.getBoundingClientRect = () => BOX as DOMRect
-})
+installPageStubs()
 
 beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})
@@ -225,9 +153,7 @@ beforeEach(() => {
 
 afterEach(() => {
   // Every script loaded so far stands down, so none leaks into the next test.
-  ;(chrome.runtime as { id?: string }).id = undefined
-  document.dispatchEvent(new Event(STAND_DOWN_EVENT))
-  ;(chrome.runtime as { id?: string }).id = LIVE_ID
+  standDownContentScripts()
   CSS.highlights.clear()
   jest.restoreAllMocks()
 })
@@ -389,7 +315,7 @@ describe('reusing the list', () => {
 describe('article run outcomes before the review list', () => {
   it('skips a Chinese article with not-english and requests no list', async () => {
     document.body.innerHTML = `<article><p>${'中'.repeat(30)} fox</p></article>`
-    const send = await loadContentScript({ hanCharLimit: 20 } as never)
+    const send = await loadContentScript()
 
     expect(await send({ action: 'enxRun' })).toMatchObject({
       success: false,
@@ -398,6 +324,14 @@ describe('article run outcomes before the review list', () => {
     expect(listRequests()).toEqual([])
     showAllObserved()
     expect(underlined()).toEqual({})
+  })
+
+  it('counts blocks apart: three one-word paragraphs outweigh a two-character one', async () => {
+    document.body.innerHTML =
+      '<article><p>one</p><p>two</p><p>three</p><p>你好</p></article>'
+    const send = await loadContentScript()
+
+    expect(await send({ action: 'enxRun' })).toMatchObject({ success: true })
   })
 
   it('fails with no-words when the article has no words, and requests no list', async () => {

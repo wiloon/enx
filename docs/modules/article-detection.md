@@ -100,7 +100,7 @@ Inside the lookup area, text under these is never looked up or highlighted:
 
 ## Failure reasons
 
-After the lookup area is chosen, `enxRun` fails with `no-article-node` (empty area), `not-english` (too much Han text, `config.hanCharLimit`), or `no-words`.
+After the lookup area is chosen, `enxRun` fails with `no-article-node` (empty area), `not-english` (more Han characters than English words, ADR-144; both counted over every text node of the lookup area except `script`, `style` and `noscript` subtrees (any tag-name case, so inline SVG too), with block boundaries kept, `countingText` in `articleLanguage.ts`, on every adapter), or `no-words`.
 
 ## Measuring
 

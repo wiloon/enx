@@ -6,6 +6,13 @@ import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { buildReadingAnchor } from '@/lib/readingAnchor'
 import type { ReadingAnchor } from '@/lib/readingPositions'
 import { tomeshelfBookKey } from '@/lib/siteAdapters'
+import {
+  clickWordIn as clickWord,
+  FakeNavigation,
+  installPageStubs,
+  loadContentScript,
+  lookupAnswer,
+} from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
 
@@ -57,18 +64,7 @@ const respond = (message: Message): unknown => {
             ],
           }
     case 'getOneWord':
-      return {
-        success: true,
-        ecp: {
-          Key: message.word,
-          English: message.word,
-          Chinese: '词',
-          Pronunciation: '',
-          LoadCount: 1,
-          Known: false,
-          WordType: 0,
-        },
-      }
+      return lookupAnswer(message.word)
     case 'shouldAutoEnable':
       return { success: true, autoEnable }
     case 'openReadingPosition':
@@ -87,43 +83,6 @@ const settle = async () => {
 const spaSettle = async () => {
   await new Promise(resolve => setTimeout(resolve, 150))
   await settle()
-}
-
-type Send = (request: unknown) => Promise<Record<string, unknown>>
-
-const loadContentScript = async (): Promise<Send> => {
-  await jest.isolateModulesAsync(async () => {
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return request =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
-}
-
-class FakeNavigation {
-  listeners: ((event: NavigateEvent) => void)[] = []
-  addEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
-    this.listeners.push(l)
-  }
-  removeEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
-    this.listeners = this.listeners.filter(x => x !== l)
-  }
-  navigate(url: string) {
-    const event = {
-      destination: { url },
-      navigationType: 'push',
-      hashChange: false,
-      downloadRequest: null,
-    } as unknown as NavigateEvent
-    this.listeners.forEach(l => l(event))
-  }
 }
 
 const statuses = () =>
@@ -155,31 +114,6 @@ const insertTomeshelf = (
   document.body.innerHTML = `<article id="tomeshelf-content" data-tomeshelf-block="1"><p id="one">${opts.body ?? DOC1}</p></article>`
 }
 
-const textHolding = (selector: string, word: string): Text => {
-  const walker = document.createTreeWalker(
-    document.querySelector(selector)!,
-    NodeFilter.SHOW_TEXT
-  )
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if ((node as Text).data.includes(word)) return node as Text
-  }
-  throw new Error(`no text "${word}" under ${selector}`)
-}
-
-const clickWord = async (selector: string, word: string) => {
-  const text = textHolding(selector, word)
-  const offset = text.data.indexOf(word) + 1
-  ;(
-    document as unknown as {
-      caretPositionFromPoint: (x: number, y: number) => unknown
-    }
-  ).caretPositionFromPoint = () => ({ offsetNode: text, offset })
-  text.parentElement!.dispatchEvent(
-    new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
-  )
-  await settle()
-}
-
 const prompt = () =>
   document
     .querySelector('.enx-reading-position-prompt')
@@ -187,28 +121,7 @@ const prompt = () =>
       '[data-testid="reading-position-prompt"]'
     ) ?? null
 
-const popoverProto = HTMLElement.prototype as HTMLElement & {
-  showPopover?: () => void
-  hidePopover?: () => void
-}
-popoverProto.showPopover ??= () => {}
-popoverProto.hidePopover ??= () => {}
-
-const BOX = {
-  left: 0,
-  top: 0,
-  right: 1000,
-  bottom: 1000,
-  width: 1000,
-  height: 1000,
-  x: 0,
-  y: 0,
-}
-
-beforeAll(() => {
-  Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
-  Range.prototype.getBoundingClientRect = () => BOX as DOMRect
-})
+installPageStubs()
 
 beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})

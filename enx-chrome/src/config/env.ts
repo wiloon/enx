@@ -5,7 +5,6 @@
 // stamps only that one into the bundle; this module reads the stamped values.
 // It must not import TARGETS, or every target ships in every build (#231).
 
-import { parseHanCharLimit } from '@/lib/articleLanguage'
 import type { AuthConfig, AuthProviderId } from '@/lib/auth/config'
 import { readBuildEnv, type BuildEnvKey } from './buildEnv'
 import { resolveTargetName, type TargetName } from './targets'
@@ -24,8 +23,6 @@ export interface EnvConfig {
   uiOrigins: string[]
   // RSSX Reader origins (ADR-033) that get the RSSX site adapter.
   rssxOrigins: string[]
-  // An article body with more Chinese characters than this is not processed.
-  hanCharLimit: number
   environment: TargetName
   // Stamped by vite.config.ts for the popup footer; absent under Jest.
   buildCommit?: string
@@ -68,7 +65,6 @@ export const config: EnvConfig = {
   auth,
   uiOrigins: stamped('VITE_ENX_UI_ORIGINS').split(',').filter(Boolean),
   rssxOrigins: stamped('VITE_RSSX_ORIGINS').split(',').filter(Boolean),
-  hanCharLimit: parseHanCharLimit(readBuildEnv('VITE_HAN_CHAR_LIMIT')),
   environment,
   buildCommit: readBuildEnv('VITE_BUILD_COMMIT'),
   builtAt: readBuildEnv('VITE_BUILD_TIME'),

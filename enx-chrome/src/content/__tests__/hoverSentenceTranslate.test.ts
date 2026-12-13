@@ -7,6 +7,12 @@ import { HOVER_SENTENCE_HIGHLIGHT_NAME } from '@/lib/wordHighlight'
 import { LOOKUP_FAILED_MESSAGE } from '@/lib/extensionContext'
 import { WordProcessor } from '@/lib/wordProcessor'
 import {
+  loadContentScript,
+  lookupAnswer,
+  SPA_ORIGINS,
+  textHolding,
+} from '@/test/contentPageDriver'
+import {
   HOVER_SENTENCE_SHADE_KEY,
   HOVER_SENTENCE_TRANSLATE_KEY,
 } from '@/config/preferences'
@@ -45,18 +51,7 @@ const respond = (message: Message): unknown => {
     case 'getReviewWords':
       return { success: true, reviewWords: [['residence', 1]] }
     case 'getOneWord':
-      return {
-        success: true,
-        ecp: {
-          Key: message.word,
-          English: message.word,
-          Chinese: '词',
-          Pronunciation: '',
-          LoadCount: 1,
-          Known: false,
-          WordType: 0,
-        },
-      }
+      return lookupAnswer(message.word)
     case 'shouldAutoEnable':
       return { success: true, autoEnable: false }
     case 'openReadingPosition':
@@ -70,42 +65,12 @@ const respond = (message: Message): unknown => {
   }
 }
 
+// Fake timers here, so the settle advances the clock instead of waiting on it.
 const settle = async () => {
   for (let i = 0; i < 20; i++) await jest.advanceTimersByTimeAsync(1)
 }
 
-const loadContentScript = async (spa = false) => {
-  await jest.isolateModulesAsync(async () => {
-    if (spa) {
-      const { config } = await import('@/config/env')
-      config.rssxOrigins = ['http://localhost']
-    }
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return (request: unknown) =>
-    new Promise<Record<string, unknown>>(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
-}
-
-const textHolding = (selector: string, text: string): Text => {
-  const walker = document.createTreeWalker(
-    document.querySelector(selector)!,
-    NodeFilter.SHOW_TEXT
-  )
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if ((node as Text).data.includes(text)) return node as Text
-  }
-  throw new Error(`no text "${text}" under ${selector}`)
-}
-
-const pointAtWord = (selector: string, word: string) => {
+const pointAtWord =(selector: string, word: string) => {
   const text = textHolding(selector, word)
   const offset = text.data.indexOf(word) + 1
   ;(
@@ -181,7 +146,7 @@ afterEach(() => {
 })
 
 const enable = async (spa = false) => {
-  const send = await loadContentScript(spa)
+  const send = await loadContentScript(spa ? SPA_ORIGINS : {})
   const done = send({ action: 'enxRun' })
   if (spa) await jest.advanceTimersByTimeAsync(150)
   await settle()

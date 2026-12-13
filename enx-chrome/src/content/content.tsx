@@ -102,6 +102,7 @@ import WordPopover from '@/components/WordPopover'
 import PinHint from '@/components/PinHint'
 import tailwindCss from '@/index.css?inline'
 import { config } from '@/config/env'
+import { countingText } from '@/lib/articleLanguage'
 import {
   decideArticleText,
   decideLookupArea,
@@ -896,10 +897,9 @@ const processArticleContent = async (opts: {
             .map(node => WordProcessor.cleanArticleText(node))
             .join(' ')
         : collectedTextNodes.map(n => n.textContent || '').join(' ')
-    const textStep = decideArticleText({
-      text: textContent,
-      hanCharLimit: config.hanCharLimit,
-    })
+    // The language rule counts every text node, block boundaries kept, on
+    // every adapter (ADR-144); extractWords below keeps its own input.
+    const textStep = decideArticleText({ text: countingText(articleNodes) })
     if (!textStep.proceed) {
       console.log('Chinese article, not processed')
       return textStep.outcome

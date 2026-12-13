@@ -6,7 +6,13 @@
 
 import { PIN_HINT_DURATION_MS } from '@/components/PinHint'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
-import type { SiteOrigins } from '@/lib/siteAdapters'
+import {
+  FakeNavigation,
+  installPageStubs,
+  loadContentScript,
+  silenceConsole,
+  SPA_ORIGINS,
+} from '@/test/contentPageDriver'
 import {
   intersectionObservers,
   showAllObserved,
@@ -69,29 +75,6 @@ const settle = async () => {
   for (let i = 0; i < 10; i++) await flush()
 }
 
-type Send = (request: unknown) => Promise<Record<string, unknown>>
-
-// Loads content.tsx fresh and returns a sender for its runtime.onMessage.
-const loadContentScript = async (
-  origins: Partial<SiteOrigins> = {}
-): Promise<Send> => {
-  await jest.isolateModulesAsync(async () => {
-    const { config } = await import('@/config/env')
-    Object.assign(config, { rssxOrigins: [], ...origins })
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return request =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
-}
-
 const setRuntimeId = (id: string | undefined) => {
   ;(chrome.runtime as { id?: string }).id = id
 }
@@ -134,52 +117,9 @@ const selectSentence = () => {
 const selectionButtons = () =>
   document.querySelectorAll('.enx-selection-translate-button')
 
-class FakeNavigation {
-  listeners: ((event: NavigateEvent) => void)[] = []
-  addEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
-    this.listeners.push(l)
-  }
-  removeEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
-    this.listeners = this.listeners.filter(x => x !== l)
-  }
-  navigate(url: string) {
-    const event = {
-      destination: { url },
-      navigationType: 'push',
-      hashChange: false,
-      downloadRequest: null,
-    } as unknown as NavigateEvent
-    this.listeners.forEach(l => l(event))
-  }
-}
+installPageStubs()
 
-// The jsdom page is http://localhost/; as an RSSX origin it is an SPA site.
-const SPA_ORIGINS = { rssxOrigins: ['http://localhost'] }
-
-const popoverProto = HTMLElement.prototype as HTMLElement & {
-  showPopover?: () => void
-  hidePopover?: () => void
-}
-popoverProto.showPopover ??= () => {}
-popoverProto.hidePopover ??= () => {}
-
-const BOX = {
-  left: 0,
-  top: 0,
-  right: 1000,
-  bottom: 1000,
-  width: 1000,
-  height: 1000,
-  x: 0,
-  y: 0,
-}
-
-beforeAll(() => {
-  jest.spyOn(console, 'log').mockImplementation(() => {})
-  jest.spyOn(console, 'debug').mockImplementation(() => {})
-  Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
-  Range.prototype.getBoundingClientRect = () => BOX as DOMRect
-})
+beforeAll(silenceConsole)
 
 beforeEach(() => {
   sent = []

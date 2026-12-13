@@ -2,9 +2,118 @@
 // in jsdom, reading the CSS highlights, and the geometry/popover stubs a
 // jsdom page lacks.
 
+import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
+import type { SiteOrigins } from '@/lib/siteAdapters'
+
+export const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
+
+export type Send = (request: unknown) => Promise<Record<string, unknown>>
+
+// Loads the real content script in an isolated module registry (the suite
+// must jest.mock('@/config/env')) and returns a sender for its message
+// listener. `inside` runs in the same isolated registry, for a suite that needs
+// a module instance the script shares.
+export const loadContentScript = async (
+  origins: Partial<SiteOrigins> = {},
+  inside?: () => Promise<void>
+): Promise<Send> => {
+  await jest.isolateModulesAsync(async () => {
+    const { config } = await import('@/config/env')
+    Object.assign(config, { rssxOrigins: [], ...origins })
+    await import('../content/content')
+    await inside?.()
+  })
+  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
+  const listener = calls[calls.length - 1][0] as (
+    request: unknown,
+    sender: unknown,
+    sendResponse: (r: unknown) => void
+  ) => unknown
+  return request =>
+    new Promise(resolve => {
+      listener(request, {}, resolve as (r: unknown) => void)
+    })
+}
+
+// The background's answer to a getOneWord lookup of `word`.
+export const lookupAnswer = (word?: string) => ({
+  success: true,
+  ecp: {
+    Key: word,
+    English: word,
+    Chinese: '词',
+    Pronunciation: '',
+    LoadCount: 1,
+    Known: false,
+    WordType: 0,
+  },
+})
+
+// A fake background that answers the messages every page needs; `overrides`
+// replaces the answer for a message type.
+export const backgroundAnswer = (
+  message: { type?: string; word?: string },
+  overrides: Record<string, () => unknown> = {}
+): unknown => {
+  const override = message.type && overrides[message.type]
+  if (override) return override()
+  switch (message.type) {
+    case 'getReviewWords':
+      return { success: true, reviewWords: [] }
+    case 'getOneWord':
+      return lookupAnswer(message.word)
+    case 'shouldAutoEnable':
+      return { success: true, autoEnable: false }
+    case 'openReadingPosition':
+      return { ok: true, position: null }
+    default:
+      return { success: true }
+  }
+}
+
+export class FakeNavigation {
+  listeners: ((event: NavigateEvent) => void)[] = []
+  addEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
+    this.listeners.push(l)
+  }
+  removeEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
+    this.listeners = this.listeners.filter(x => x !== l)
+  }
+  navigate(url: string) {
+    const event = {
+      destination: { url },
+      navigationType: 'push',
+      hashChange: false,
+      downloadRequest: null,
+    } as unknown as NavigateEvent
+    this.listeners.forEach(l => l(event))
+  }
+}
+
+// The jsdom page is http://localhost/; as an RSSX origin it is an SPA site.
+export const SPA_ORIGINS = { rssxOrigins: ['http://localhost'] }
+
+export const loadSpaScript = async () => {
+  const navigation = new FakeNavigation()
+  ;(window as { navigation?: unknown }).navigation = navigation
+  const send = await loadContentScript(SPA_ORIGINS)
+  return { send, navigation }
+}
+
+// Every script loaded so far stands down, so none leaks into the next test.
+export const standDownContentScripts = () => {
+  ;(chrome.runtime as { id?: string }).id = undefined
+  document.dispatchEvent(new Event(STAND_DOWN_EVENT))
+  ;(chrome.runtime as { id?: string }).id = LIVE_ID
+}
+
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 export const settle = async () => {
   for (let i = 0; i < 20; i++) await flush()
+}
+export const spaSettle = async () => {
+  await new Promise(resolve => setTimeout(resolve, 150)) // ready debounce
+  await settle()
 }
 
 export const underlined = () =>
@@ -14,18 +123,49 @@ export const underlined = () =>
       [...(h as unknown as Iterable<Range>)].map(r => r.toString())
     )
 
-export const clickWord = async (paragraph: Element, word: string) => {
-  const text = paragraph.firstChild!
+// jsdom has no layout: resolve the caret lookup to `word` inside `text`, then
+// click `target`.
+const clickInText = async (
+  text: Node,
+  target: Element,
+  word: string,
+  wait: () => Promise<unknown>
+) => {
   const offset = text.textContent!.indexOf(word) + 1
   ;(
     document as unknown as {
       caretPositionFromPoint: (x: number, y: number) => unknown
     }
   ).caretPositionFromPoint = () => ({ offsetNode: text, offset })
-  paragraph.dispatchEvent(
+  target.dispatchEvent(
     new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
   )
-  await settle()
+  await wait()
+}
+
+export const clickWord = (paragraph: Element, word: string) =>
+  clickInText(paragraph.firstChild!, paragraph, word, settle)
+
+// The first text node under `selector` holding `word`.
+export const textHolding = (selector: string, word: string): Text => {
+  const walker = document.createTreeWalker(
+    document.querySelector(selector)!,
+    NodeFilter.SHOW_TEXT
+  )
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if ((node as Text).data.includes(word)) return node as Text
+  }
+  throw new Error(`no text "${word}" under ${selector}`)
+}
+
+// Clicks `word` inside the first text node under `selector`.
+export const clickWordIn = (
+  selector: string,
+  word: string,
+  wait: () => Promise<unknown> = settle
+) => {
+  const text = textHolding(selector, word)
+  return clickInText(text, text.parentElement!, word, wait)
 }
 
 export const PAGE_BOX = new DOMRect(0, 0, 1000, 1000)

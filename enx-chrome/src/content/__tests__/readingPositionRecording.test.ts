@@ -4,6 +4,13 @@
 // content script against a jsdom page and a fake background.
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
+import {
+  clickWordIn as clickWord,
+  installPageStubs,
+  loadContentScript,
+  settle,
+  textHolding,
+} from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
 
@@ -41,52 +48,6 @@ const respond = (message: Message & { word?: string }): unknown => {
     default:
       return { success: true }
   }
-}
-
-const flush = () => new Promise(resolve => setTimeout(resolve, 0))
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await flush()
-}
-
-const loadContentScript = async () => {
-  await jest.isolateModulesAsync(async () => {
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return (request: unknown) =>
-    new Promise<Record<string, unknown>>(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
-}
-
-const textHolding = (selector: string, text: string): Text => {
-  const walker = document.createTreeWalker(
-    document.querySelector(selector)!,
-    NodeFilter.SHOW_TEXT
-  )
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if ((node as Text).data.includes(text)) return node as Text
-  }
-  throw new Error(`no text "${text}" under ${selector}`)
-}
-
-const clickWord = async (selector: string, word: string) => {
-  const text = textHolding(selector, word)
-  const offset = text.data.indexOf(word) + 1
-  ;(
-    document as unknown as {
-      caretPositionFromPoint: (x: number, y: number) => unknown
-    }
-  ).caretPositionFromPoint = () => ({ offsetNode: text, offset })
-  text.parentElement!.dispatchEvent(
-    new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
-  )
-  await settle()
 }
 
 // Selects from the start of `from` to the end of `to` and releases the mouse.
@@ -128,28 +89,7 @@ const BOOK_PAGE = `
 
 const ARTICLE = `Sense and Sensibility The family of Dashwood had long been settled in Sussex. Their estate was large, and their residence was at Norland Park, in the centre of their property. ${STORY.trim()}`
 
-const popoverProto = HTMLElement.prototype as HTMLElement & {
-  showPopover?: () => void
-  hidePopover?: () => void
-}
-popoverProto.showPopover ??= () => {}
-popoverProto.hidePopover ??= () => {}
-
-const BOX = {
-  left: 0,
-  top: 0,
-  right: 1000,
-  bottom: 1000,
-  width: 1000,
-  height: 1000,
-  x: 0,
-  y: 0,
-}
-
-beforeAll(() => {
-  Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
-  Range.prototype.getBoundingClientRect = () => BOX as DOMRect
-})
+installPageStubs()
 
 beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})

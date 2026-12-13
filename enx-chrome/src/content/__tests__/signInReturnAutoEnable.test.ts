@@ -4,8 +4,16 @@
 // against a jsdom page and a fake background.
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
-import type { SiteOrigins } from '@/lib/siteAdapters'
 import { WORD_HIGHLIGHT_KEY } from '@/config/preferences'
+import {
+  FakeNavigation,
+  loadContentScript,
+  loadSpaScript,
+  SPA_ORIGINS,
+  settle,
+  spaSettle,
+  type Send,
+} from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
 
@@ -34,66 +42,6 @@ const respond = (message: Message): unknown => {
     default:
       return { success: true }
   }
-}
-
-const flush = () => new Promise(resolve => setTimeout(resolve, 0))
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await flush()
-}
-const spaSettle = async () => {
-  await new Promise(resolve => setTimeout(resolve, 150)) // ready debounce
-  await settle()
-}
-
-type Send = (request: unknown) => Promise<Record<string, unknown>>
-
-const loadContentScript = async (
-  origins: Partial<SiteOrigins> = {}
-): Promise<Send> => {
-  await jest.isolateModulesAsync(async () => {
-    const { config } = await import('@/config/env')
-    Object.assign(config, { rssxOrigins: [], ...origins })
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return request =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
-}
-
-class FakeNavigation {
-  listeners: ((event: NavigateEvent) => void)[] = []
-  addEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
-    this.listeners.push(l)
-  }
-  removeEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
-    this.listeners = this.listeners.filter(x => x !== l)
-  }
-  navigate(url: string) {
-    const event = {
-      destination: { url },
-      navigationType: 'push',
-      hashChange: false,
-      downloadRequest: null,
-    } as unknown as NavigateEvent
-    this.listeners.forEach(l => l(event))
-  }
-}
-
-// The jsdom page is http://localhost/; as an RSSX origin it is an SPA site.
-const SPA_ORIGINS = { rssxOrigins: ['http://localhost'] }
-
-const loadSpaScript = async () => {
-  const navigation = new FakeNavigation()
-  ;(window as { navigation?: unknown }).navigation = navigation
-  const send = await loadContentScript(SPA_ORIGINS)
-  return { send, navigation }
 }
 
 const statuses = () =>

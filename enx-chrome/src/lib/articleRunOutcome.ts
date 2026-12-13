@@ -22,9 +22,8 @@ export function decideLookupArea(facts: {
 /** Step 2: the article text's language. */
 export function decideArticleText(facts: {
   text: string
-  hanCharLimit: number
 }): Stop | Continue {
-  return isChineseArticle(facts.text, facts.hanCharLimit)
+  return isChineseArticle(facts.text)
     ? stop(failed('not-english'))
     : CONTINUE
 }

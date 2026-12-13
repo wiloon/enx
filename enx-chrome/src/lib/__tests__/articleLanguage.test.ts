@@ -1,9 +1,14 @@
 import {
-  DEFAULT_HAN_CHAR_LIMIT,
+  countEnglishWords,
   countHanChars,
-  isChineseArticle,
-  parseHanCharLimit,
+  countingText,
 } from '@/lib/articleLanguage'
+
+const root = (html: string): Element => {
+  const el = document.createElement('div')
+  el.innerHTML = html
+  return el
+}
 
 describe('countHanChars', () => {
   it('counts Chinese characters and ignores Latin letters, digits and punctuation', () => {
@@ -12,39 +17,60 @@ describe('countHanChars', () => {
   })
 })
 
-describe('isChineseArticle', () => {
-  const han = (n: number) => '字'.repeat(n)
-
-  // An English article may gloss a name or a term in Chinese.
-  it('keeps an English article with a few Chinese characters', () => {
-    expect(isChineseArticle(`The word ${han(20)} means ...`, 20)).toBe(false)
-  })
-
-  it('skips an article with more Chinese characters than the limit', () => {
-    expect(isChineseArticle(`Kubernetes ${han(21)}`, 20)).toBe(true)
-  })
-
-  it('with a limit of 0, any Chinese character skips the article', () => {
-    expect(isChineseArticle(`An English article ${han(1)}`, 0)).toBe(true)
+describe('countEnglishWords', () => {
+  it('counts runs of Latin letters', () => {
+    expect(countEnglishWords("Hello, world 42 don't 你好")).toBe(4)
+    expect(countEnglishWords('')).toBe(0)
   })
 })
 
-describe('parseHanCharLimit', () => {
-  it('defaults to 20 when unset or empty', () => {
-    expect(DEFAULT_HAN_CHAR_LIMIT).toBe(20)
-    expect(parseHanCharLimit(undefined)).toBe(20)
-    expect(parseHanCharLimit('')).toBe(20)
+describe('countingText', () => {
+  it('keeps inline fragments of one word together', () => {
+    expect(countEnglishWords(countingText([root('<p><b>Hel</b>lo</p>')]))).toBe(
+      1
+    )
   })
 
-  it('accepts a non-negative integer', () => {
-    expect(parseHanCharLimit('0')).toBe(0)
-    expect(parseHanCharLimit(' 50 ')).toBe(50)
+  it('separates adjacent blocks', () => {
+    const text = countingText([root('<p>one</p><p>two</p><p>three</p>')])
+    expect(countEnglishWords(text)).toBe(3)
   })
 
-  it('falls back to the default for anything else', () => {
-    jest.spyOn(console, 'warn').mockImplementation(() => {})
-    for (const raw of ['-1', '2.5', 'abc', '20x']) {
-      expect(parseHanCharLimit(raw)).toBe(20)
-    }
+  it('separates at <br>', () => {
+    expect(countEnglishWords(countingText([root('<p>one<br>two</p>')]))).toBe(2)
+  })
+
+  it('includes Han-only nodes', () => {
+    const text = countingText([root('<p>Hi <b>你好你好</b></p>')])
+    expect(countHanChars(text)).toBe(4)
+  })
+
+  it('skips script, style and noscript', () => {
+    const text = countingText([
+      root(
+        '<p>one</p><script>var abc</script><style>p{}</style><noscript>x</noscript>'
+      ),
+    ])
+    expect(countEnglishWords(text)).toBe(1)
+  })
+
+  it('keeps the space between inline elements', () => {
+    const text = countingText([root('<p><b>one</b> <i>two</i> 你好</p>')])
+    expect(countEnglishWords(text)).toBe(2)
+    expect(countHanChars(text)).toBe(2)
+  })
+
+  it('skips an inline SVG stylesheet and script', () => {
+    const text = countingText([
+      root(
+        '<p>one</p><svg><style>a b c d e f</style><script>g h i</script></svg>'
+      ),
+    ])
+    expect(countEnglishWords(text)).toBe(1)
+  })
+
+  it('joins several roots with a space', () => {
+    const text = countingText([root('<p>one</p>'), root('<p>two</p>')])
+    expect(countEnglishWords(text)).toBe(2)
   })
 })

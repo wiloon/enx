@@ -20,14 +20,23 @@ describe('decideLookupArea', () => {
 })
 
 describe('decideArticleText', () => {
-  it('stops with not-english over the Han character limit', () => {
-    expect(decideArticleText({ text: '你好你好 hello', hanCharLimit: 3 })).toEqual(
-      { proceed: false, outcome: failed('not-english') }
-    )
+  const words = (n: number) => Array.from({ length: n }, () => 'word').join(' ')
+
+  it('proceeds on a few hundred English words with 40 Han characters', () => {
+    expect(
+      decideArticleText({ text: `${words(300)} ${'字'.repeat(40)}` })
+    ).toEqual({ proceed: true })
   })
 
-  it('continues at the Han character limit', () => {
-    expect(decideArticleText({ text: '你好你 hello', hanCharLimit: 3 })).toEqual({
+  it('stops with not-english on 300 Han characters and 10 English words', () => {
+    expect(
+      decideArticleText({ text: `${'字'.repeat(300)} ${words(10)}` })
+    ).toEqual({ proceed: false, outcome: failed('not-english') })
+  })
+
+  it('proceeds with no Han characters, and with equal counts', () => {
+    expect(decideArticleText({ text: words(5) })).toEqual({ proceed: true })
+    expect(decideArticleText({ text: `${words(3)} 你好吗` })).toEqual({
       proceed: true,
     })
   })

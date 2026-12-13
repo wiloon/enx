@@ -3,13 +3,17 @@
 // hold that read open and stop or restart learning mode meanwhile.
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
+import {
+  loadContentScript,
+  SPA_ORIGINS,
+  type Send,
+} from '@/test/contentPageDriver'
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
 
 jest.mock('@/config/env')
 
 type Message = { type?: string }
 type Callback = (response: unknown) => void
-type Send = (request: unknown) => Promise<Record<string, unknown>>
 
 const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
 const LEARNING_DOCUMENT_EVENTS = ['mouseup', 'mousedown', 'keydown']
@@ -34,25 +38,7 @@ class FakeNavigation {
   }
 }
 
-const load = async (): Promise<Send> => {
-  await jest.isolateModulesAsync(async () => {
-    const { config } = await import('@/config/env')
-    Object.assign(config, {
-      rssxOrigins: ['http://localhost'],
-    })
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return request =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
-}
+const load = (): Promise<Send> => loadContentScript(SPA_ORIGINS)
 
 let navigation: FakeNavigation
 let colorSchemeAdds: number
