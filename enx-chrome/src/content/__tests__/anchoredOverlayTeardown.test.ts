@@ -7,7 +7,6 @@ import {
   clickWord as clickWordInParagraph,
   installPageStubs,
   loadContentScript,
-  settle,
 } from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
