@@ -145,7 +145,7 @@ func withSelectedCustomers(ctx context.Context, rows []acceptedAccountRow) ([]ad
 			})},
 			SubscriptionBalance: r.SubscriptionBalance, TopupBalance: r.TopupBalance,
 			TrialBalance: r.TrialBalance, TrialExpiresAt: r.TrialExpiresAt,
-				BetaBalance: r.BetaBalance, BetaExpiresAt: r.BetaExpiresAt,
+			BetaBalance: r.BetaBalance, BetaExpiresAt: r.BetaExpiresAt,
 		}.account()
 	}
 	return accounts, nil
