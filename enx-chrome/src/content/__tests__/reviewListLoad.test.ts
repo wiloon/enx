@@ -62,7 +62,6 @@ const respond = (message: Message): unknown => {
   }
 }
 
-
 const releaseList = async () => {
   const pending = heldList
   heldList = []

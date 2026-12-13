@@ -26,6 +26,7 @@ let reviewList: () => unknown
 let holdList: boolean
 let heldList: Callback[]
 
+// jscpd:ignore-start (this suite's fake background answers only the messages it asserts on, and its held-list release reads that responder)
 const respond = (message: Message): unknown => {
   switch (message.type) {
     case 'getReviewWords':
@@ -43,6 +44,7 @@ const releaseList = async () => {
   pending.forEach(callback => callback(respond({ type: 'getReviewWords' })))
   await settle()
 }
+// jscpd:ignore-end (this suite's fake background answers only the messages it asserts on, and its held-list release reads that responder)
 
 const prefetches = () =>
   sent.filter(m => m.type === 'prefetchDefinitions').map(m => m.words)

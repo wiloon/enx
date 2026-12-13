@@ -6,7 +6,11 @@ import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { buildReadingAnchor } from '@/lib/readingAnchor'
 import type { ReadingAnchor } from '@/lib/readingPositions'
 import { tomeshelfBookKey } from '@/lib/siteAdapters'
-import { FakeNavigation } from '@/test/contentPageDriver'
+import {
+  FakeNavigation,
+  installPageStubs,
+  loadContentScript,
+} from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
 
@@ -90,24 +94,6 @@ const spaSettle = async () => {
   await settle()
 }
 
-type Send = (request: unknown) => Promise<Record<string, unknown>>
-
-const loadContentScript = async (): Promise<Send> => {
-  await jest.isolateModulesAsync(async () => {
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return request =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
-}
-
 const statuses = () =>
   sent.filter(m => m.type === 'learningModeStatus').map(m => m.status)
 
@@ -169,28 +155,7 @@ const prompt = () =>
       '[data-testid="reading-position-prompt"]'
     ) ?? null
 
-const popoverProto = HTMLElement.prototype as HTMLElement & {
-  showPopover?: () => void
-  hidePopover?: () => void
-}
-popoverProto.showPopover ??= () => {}
-popoverProto.hidePopover ??= () => {}
-
-const BOX = {
-  left: 0,
-  top: 0,
-  right: 1000,
-  bottom: 1000,
-  width: 1000,
-  height: 1000,
-  x: 0,
-  y: 0,
-}
-
-beforeAll(() => {
-  Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
-  Range.prototype.getBoundingClientRect = () => BOX as DOMRect
-})
+installPageStubs()
 
 beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})
