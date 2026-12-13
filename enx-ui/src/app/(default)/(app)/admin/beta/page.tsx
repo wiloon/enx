@@ -87,8 +87,15 @@ export default function AdminBetaPage() {
         className="mb-6 flex flex-wrap items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault()
-          if (name.trim() && joinCredits !== null && endsAt !== null)
-            create.mutate({ name: name.trim(), joinCredits, endsAt })
+          // Revalidate against the clock now: the form may have stayed open
+          // past midnight since the last render.
+          const submitEndsAt = endOfDayMs(endDateValue, new Date())
+          if (name.trim() && joinCredits !== null && submitEndsAt !== null)
+            create.mutate({
+              name: name.trim(),
+              joinCredits,
+              endsAt: submitEndsAt,
+            })
         }}
       >
         <div className="min-w-48 flex-1 space-y-1">
@@ -197,16 +204,10 @@ function ProgramCard({ program }: { program: AdminBetaProgram }) {
               <>{program.join_credits.toLocaleString()} join credits · </>
             )}
             Created {date(program.created_at)}
-            {program.ended_at !== null ? (
+            {program.ended_at === null && <> · Running</>}
+            {program.ends_at != null && <> · Ends {date(program.ends_at)}</>}
+            {program.ended_at !== null && (
               <> · Ended {date(program.ended_at)}</>
-            ) : (
-              <>
-                {' '}
-                · Running
-                {program.ends_at != null && (
-                  <> · Ends {date(program.ends_at)}</>
-                )}
-              </>
             )}
           </p>
         </div>

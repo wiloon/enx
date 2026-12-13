@@ -1,4 +1,5 @@
 import { parsePositiveWholeNumber } from '@/lib/wholeNumber'
+import { fromLocalISODate, toLocalISODate } from '@/lib/statsWindow'
 
 // A program's join credits are a whole number in this range; enx-api's
 // beta.MaxJoinCredits is the source of truth (ADR-115).
@@ -15,20 +16,13 @@ export function parseJoinCredits(text: string): number | null {
 // from today up to and including today + MAX_END_DAYS.
 export const MAX_END_DAYS = 365
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
-// A local date as the `YYYY-MM-DD` an <input type="date"> uses.
-export function toDateInputValue(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
-
 // The same day of next month, clamped to the last day of next month when that
 // day does not exist (31 Jan gives 28 or 29 Feb), never the month after.
 export function defaultEndDate(now: Date): string {
   const y = now.getFullYear()
   const m = now.getMonth()
   const lastOfNext = new Date(y, m + 2, 0).getDate()
-  return toDateInputValue(
+  return toLocalISODate(
     new Date(y, m + 1, Math.min(now.getDate(), lastOfNext))
   )
 }
@@ -39,8 +33,8 @@ export function endDateRange(now: Date): { min: string; max: string } {
   const m = now.getMonth()
   const d = now.getDate()
   return {
-    min: toDateInputValue(new Date(y, m, d)),
-    max: toDateInputValue(new Date(y, m, d + MAX_END_DAYS)),
+    min: toLocalISODate(new Date(y, m, d)),
+    max: toLocalISODate(new Date(y, m, d + MAX_END_DAYS)),
   }
 }
 
@@ -49,12 +43,17 @@ export function endDateRange(now: Date): { min: string; max: string } {
 export function endOfDayMs(value: string, now: Date): number | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
   if (!match) return null
-  const y = Number(match[1])
-  const m = Number(match[2])
-  const d = Number(match[3])
-  const day = new Date(y, m - 1, d)
-  if (toDateInputValue(day) !== value) return null
+  const day = fromLocalISODate(value)
+  if (toLocalISODate(day) !== value) return null
   const { min, max } = endDateRange(now)
   if (value < min || value > max) return null
-  return new Date(y, m - 1, d, 23, 59, 59, 999).getTime()
+  return new Date(
+    day.getFullYear(),
+    day.getMonth(),
+    day.getDate(),
+    23,
+    59,
+    59,
+    999
+  ).getTime()
 }

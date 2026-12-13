@@ -146,14 +146,19 @@ it('creates a program and refreshes the list', async () => {
   expect(await screen.findByText('Summer beta')).toBeInTheDocument()
 })
 
-describe('join credits field', () => {
-  const create = () => screen.getByRole('button', { name: 'Create program' })
+const create = () => screen.getByRole('button', { name: 'Create program' })
 
+// Renders the page and names the new program, ready for the field under test.
+async function openCreateForm() {
+  renderPage()
+  await screen.findByText('Spring beta')
+  await userEvent.type(screen.getByLabelText('Program name'), 'Summer beta')
+}
+
+describe('join credits field', () => {
   async function openForm(defaultCredits: number | null) {
     defaultJoinCredits = defaultCredits
-    renderPage()
-    await screen.findByText('Spring beta')
-    await userEvent.type(screen.getByLabelText('Program name'), 'Summer beta')
+    await openCreateForm()
     return screen.getByLabelText('Join credits') as HTMLInputElement
   }
 
@@ -223,14 +228,8 @@ describe('end date field', () => {
       now: new Date(y, m, d, 12),
       advanceTimers: true,
     })
-  const create = () => screen.getByRole('button', { name: 'Create program' })
   const field = () => screen.getByLabelText('End date') as HTMLInputElement
-
-  async function openForm() {
-    renderPage()
-    await screen.findByText('Spring beta')
-    await userEvent.type(screen.getByLabelText('Program name'), 'Summer beta')
-  }
+  const openForm = openCreateForm
 
   afterEach(() => jest.useRealTimers())
 
@@ -291,6 +290,29 @@ describe('end date field', () => {
       new Date(2026, 7, 20, 23, 59, 59, 999).getTime()
     )
   })
+
+  it('revalidates on submit when the form stayed open past midnight', async () => {
+    setClock(2026, 5, 15)
+    await openForm()
+    await userEvent.type(field(), '2026-06-15')
+    expect(create()).toBeEnabled()
+
+    // Midnight passes with no rerender: the page still holds the old range.
+    jest.setSystemTime(new Date(2026, 5, 16, 0, 1))
+    fireEvent.submit(create().closest('form') as HTMLFormElement)
+
+    expect(api.adminCreateBetaProgram).not.toHaveBeenCalled()
+  })
+
+  it('restores the default date after a successful create', async () => {
+    setClock(2026, 5, 15)
+    api.adminCreateBetaProgram.mockResolvedValue(ok({ program }))
+    await openForm()
+    await userEvent.type(field(), '2026-08-20')
+    await userEvent.click(create())
+
+    await waitFor(() => expect(field().value).toBe('2026-07-15'))
+  })
 })
 
 describe('program card end date and status', () => {
@@ -311,7 +333,7 @@ describe('program card end date and status', () => {
     ).toBeInTheDocument()
   })
 
-  it('shows a manually ended program on its ended_at date', async () => {
+  it('shows a manually ended program with its scheduled and actual end', async () => {
     programs = [
       {
         ...program,
@@ -324,7 +346,9 @@ describe('program card end date and status', () => {
     expect(text).toContain(
       `Ended ${new Date(day(2026, 10, 9)).toLocaleDateString()}`
     )
-    expect(text).not.toContain(new Date(day(2026, 11, 20)).toLocaleDateString())
+    expect(text).toContain(
+      `Ends ${new Date(day(2026, 11, 20)).toLocaleDateString()}`
+    )
     expect(text).not.toContain('Running')
   })
 
