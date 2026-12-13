@@ -11,4 +11,7 @@ type UserMembership struct {
 	EndedAt        *time.Time
 	EndReason      string // "program_ended" or "removed" once EndedAt is set
 	CreditsGranted int64
+	// ProgramEndsAt is the program's scheduled end, nil for a legacy program
+	// with none (ADR-123).
+	ProgramEndsAt *time.Time
 }
