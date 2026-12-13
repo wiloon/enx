@@ -2,6 +2,11 @@
 // the same server preference as the word popover's switch.
 
 import { useExplanationLanguage } from '@/hooks/useExplanationLanguage'
+import { config } from '@/config/env'
+import {
+  EXPLANATION_LANGUAGE_HELP_PATH,
+  helpArticleUrl,
+} from '@/lib/helpArticles'
 import {
   EXPLANATION_LANGUAGES,
   SAVE_FAILED_MESSAGE,
@@ -57,6 +62,19 @@ export default function ExplanationLanguageSetting() {
       {note && (
         <p className="mt-2 text-sm text-muted-foreground">{note}</p>
       )}
+      <p className="mt-2 text-sm">
+        <a
+          href={helpArticleUrl(
+            config.frontendBaseUrl,
+            EXPLANATION_LANGUAGE_HELP_PATH
+          )}
+          target="_blank"
+          rel="noreferrer"
+          className="text-brand underline"
+        >
+          How explanation languages work
+        </a>
+      </p>
       {state.saveFailed && (
         <p role="alert" className="mt-2 text-sm text-destructive">
           {SAVE_FAILED_MESSAGE}
