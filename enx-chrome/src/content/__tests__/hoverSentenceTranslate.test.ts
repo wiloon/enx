@@ -45,6 +45,7 @@ const PAGE = `
 let sent: Message[]
 let openSentencePanel: (callback: Callback) => void
 
+// jscpd:ignore-start (this suite's fake background pairs its own openSentencePanel hook with the canned lookup answers)
 const respond = (message: Message): unknown => {
   switch (message.type) {
     case 'getReviewWords':
@@ -74,6 +75,7 @@ const respond = (message: Message): unknown => {
       return { success: true }
   }
 }
+// jscpd:ignore-end (this suite's fake background pairs its own openSentencePanel hook with the canned lookup answers)
 
 // Fake timers here, so the settle advances the clock instead of waiting on it.
 const settle = async () => {
