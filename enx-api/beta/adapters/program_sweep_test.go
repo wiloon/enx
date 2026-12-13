@@ -43,6 +43,10 @@ func seedMember(t *testing.T, db *gorm.DB, programID int64, userID string, ended
 	}
 }
 
+func newSweeper(db *gorm.DB) *adapters.ProgramSweeper {
+	return adapters.NewProgramSweeper(db, func() time.Time { return at })
+}
+
 func program(t *testing.T, db *gorm.DB, id int64) sqlitex.BetaProgram {
 	t.Helper()
 	var p sqlitex.BetaProgram
@@ -83,7 +87,7 @@ func TestSweepEndsDueProgramsAtTheirScheduledEnd(t *testing.T) {
 	if err := db.Create(&sqlitex.CreditAccount{UserId: "a", BetaBalance: 77}).Error; err != nil {
 		t.Fatal(err)
 	}
-	sweeper := adapters.NewProgramSweeper(db, func() time.Time { return at })
+	sweeper := newSweeper(db)
 
 	run, err := sweeper.EndDuePrograms(context.Background())
 	if err != nil || len(run.Ended) != 1 || run.Ended[0].ProgramID != dueID || run.Ended[0].Memberships != 1 || len(run.Errors) != 0 {
@@ -123,8 +127,7 @@ func TestSweepSkipsAProgramExtendedAfterSelection(t *testing.T) {
 	due := at.Add(-time.Hour)
 	id := seedProgram(t, db, "Due", &due)
 	seedMember(t, db, id, "a", nil, "")
-	now := func() time.Time { return at }
-	sweeper := adapters.NewProgramSweeper(db, now)
+	sweeper := newSweeper(db)
 
 	candidates, err := sweeper.DueProgramIDs(context.Background())
 	if err != nil || len(candidates) != 1 || candidates[0] != id {
@@ -159,9 +162,8 @@ func TestSweepFailureRollsBackThatProgramAndContinues(t *testing.T) {
 	if err := db.Exec(trigger).Error; err != nil {
 		t.Fatal(err)
 	}
-	sweeper := adapters.NewProgramSweeper(db, func() time.Time { return at })
 
-	run, err := sweeper.EndDuePrograms(context.Background())
+	run, err := newSweeper(db).EndDuePrograms(context.Background())
 	if err != nil {
 		t.Fatalf("sweep = %v, want the failure reported in the run, not aborting it", err)
 	}

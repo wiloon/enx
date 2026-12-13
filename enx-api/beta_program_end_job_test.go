@@ -25,13 +25,9 @@ func TestBetaProgramEndJobEndsAnOverdueProgramInItsStartupPass(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
+	startJob(t, func(ctx context.Context) {
 		runBetaProgramEnd(ctx, adapters.NewProgramSweeper(db, func() time.Time { return now }))
-	}()
-	t.Cleanup(func() { cancel(); <-done })
+	})
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {

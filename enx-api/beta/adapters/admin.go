@@ -114,16 +114,10 @@ func (s *AdminStore) CreateProgram(ctx context.Context, name string, joinCredits
 // memberships in one transaction; an ended program is returned unchanged. A
 // program past its scheduled end keeps that instant, not the later click time.
 func (s *AdminStore) EndProgram(ctx context.Context, id int64, now func() time.Time) (beta.Program, error) {
-	var out beta.Program
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		at := now()
-		p, err := s.program(tx, id)
-		if err != nil {
-			return err
-		}
+	return s.changeProgram(ctx, id, now, func(tx *gorm.DB, p *sqlitex.BetaProgram, at time.Time) error {
 		if p.EndedAt == nil {
 			ms := at.UnixMilli()
-			if end := endedAtMs(p, at); end != nil {
+			if end := endedAtMs(*p, at); end != nil {
 				ms = *end
 			}
 			if err := tx.Model(&sqlitex.BetaProgram{}).Where("id = ?", id).Update("ended_at", ms).Error; err != nil {
@@ -134,6 +128,24 @@ func (s *AdminStore) EndProgram(ctx context.Context, id int64, now func() time.T
 				return err
 			}
 			p.EndedAt = &ms
+		}
+		return nil
+	})
+}
+
+// changeProgram reads program id inside a writer transaction, lets change
+// update it and its rows, and returns the program as changed. now is sampled
+// once the transaction holds the lock.
+func (s *AdminStore) changeProgram(ctx context.Context, id int64, now func() time.Time, change func(tx *gorm.DB, p *sqlitex.BetaProgram, at time.Time) error) (beta.Program, error) {
+	var out beta.Program
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		at := now()
+		p, err := s.program(tx, id)
+		if err != nil {
+			return err
+		}
+		if err := change(tx, &p, at); err != nil {
+			return err
 		}
 		out = programOf(p)
 		return nil
@@ -146,13 +158,7 @@ func (s *AdminStore) EndProgram(ctx context.Context, id int64, now func() time.T
 // the lock across ends_at is refused as ended, and the new end must be strictly
 // later than the stored one and inside the safety bound (ADR-123 Decision 6).
 func (s *AdminStore) ExtendProgram(ctx context.Context, id int64, endsAt time.Time, now func() time.Time) (beta.Program, error) {
-	var out beta.Program
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		at := now()
-		p, err := s.program(tx, id)
-		if err != nil {
-			return err
-		}
+	return s.changeProgram(ctx, id, now, func(tx *gorm.DB, p *sqlitex.BetaProgram, at time.Time) error {
 		switch {
 		case p.EndedAt != nil || (p.EndsAt != nil && !at.Before(time.UnixMilli(*p.EndsAt))):
 			return beta.ErrProgramEnded
@@ -168,10 +174,8 @@ func (s *AdminStore) ExtendProgram(ctx context.Context, id int64, endsAt time.Ti
 			return err
 		}
 		p.EndsAt = &ms
-		out = programOf(p)
 		return nil
 	})
-	return out, err
 }
 
 func (s *AdminStore) CreateLink(ctx context.Context, in beta.LinkInput, now func() time.Time) (beta.Link, error) {
