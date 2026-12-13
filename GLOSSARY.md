@@ -77,11 +77,11 @@ _Avoid_: 登录成功页、callback 页
 ### 用量与防护（enx-api）
 
 **每日查词配额（daily lookup quota）**：
-一个用户一个 UTC 日内能用多少词典用量：每记一次查词算 1；读释义时，该用户没查过的词每个算 1，查过的词（生词本里查词次数大于 0 的，已认识的也算）不算，所以预取通常不占配额。分免费档和付费档两档。对大多数免费用户很宽、正常阅读碰不到；高频使用的免费用户偶尔撞到，兼作引导付费；对付费档用户是保护 API 的总量兜底。管总量，不管速度（速度是请求限流的事）。单独计数，不从查词事件推导。超出时返回 429，错误码 `lookup_quota_exceeded`。见 adr-029、adr-079、adr-080、adr-093。
+一个用户一个 UTC 日内能用多少词典用量：每记一次查词算 1；读释义时，该用户没查过的词每个算 1，查过的词（生词本里查词次数大于 0 的，已认识的也算）不算，所以预取通常不占配额。分免费档和付费档两档。对大多数免费用户很宽、正常阅读碰不到；高频使用的免费用户偶尔撞到，兼作引导付费；对付费档用户是保护 API 的总量兜底。管总量，不管速度（速度是请求限流的事）。单独计数，不从查词事件推导。超出时返回 429，错误码 `lookup_quota_exceeded`。见 adr-029、adr-079、adr-080、adr-143。
 _Avoid_: 配额（单说时可能指 AI 积分）、限流、rate limit（那是下面的请求限流）；不要拿它当「今天查了几个词」
 
 **付费档（paid quota tier）**：
-每日查词配额的高档。此刻有生效中的已接受订阅，或充值积分池、内测积分池余额大于 0 的用户适用（内测积分池见 adr-123）；余额用完、透支或被扣回到 0 及以下，就回到免费档。充值积分池里的积分不分来源（购买、邀请人奖励、管理员补发）。试用积分池里的积分（注册试用、被邀请人的邀请积分）不算。见 adr-093。
+每日查词配额的高档。此刻有生效中的已接受订阅，或充值积分池、内测积分池有效余额大于 0 的用户适用（内测积分池见 adr-123）；余额用完、透支、被扣回到 0 及以下或内测积分池过期，就回到免费档。充值积分池里的积分不分来源（购买、邀请人奖励、管理员补发）。试用积分池里的积分（注册试用、被邀请人的邀请积分）不算。见 adr-143。
 _Avoid_: 订阅档（只买过充值的用户也在这一档）、付费用户（单说时不清楚指付过钱还是现在付费）、订阅档位（那是 Pro / Pro+ / Max）
 
 **AI 访问状态（AI access status）**：
@@ -201,7 +201,7 @@ _Avoid_: 合并翻译、combined translate
 Two contiguous stretches of text that express the same meaning in a sentence card, one in the original and one in the translation or restatement. They can contain different numbers of words. See ADR-103 Decision 5.
 
 **Credit ledger (积分账本)**:
-The record of credit balances and movements across the trial, subscription and top-up pools. In code, `billing/credit` implements operations on the ledger, `billing/creditledger` reads its history, and `referral/adapters.Ledger` adapts it for referral operations. See adr-009, adr-048, adr-063.
+The record of credit balances and movements across the trial, beta, subscription and top-up pools. In code, `billing/credit` implements operations on the ledger, `billing/creditledger` reads its history, and `referral/adapters.Ledger` adapts it for referral operations. See adr-009, adr-048, adr-063, adr-123.
 _Avoid_: wallet; credit history 或积分历史 when you mean the balances too (history is only the movements)
 
 **AI 翻译按 token 计费**：
