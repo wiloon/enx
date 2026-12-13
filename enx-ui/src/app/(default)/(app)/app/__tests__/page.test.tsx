@@ -386,6 +386,16 @@ describe('plan card beta pool', () => {
     await screen.findByText(/from plan/)
     expect(screen.queryByText(/beta credits/)).not.toBeInTheDocument()
   })
+
+  it('shows no beta line for an empty pool that has not expired', async () => {
+    mockOverview.mockResolvedValue(
+      overview({ vocab: { total: 5, mastered: 0 } })
+    )
+    billingWithBeta(0, Math.floor(Date.now() / 1000) + week)
+    renderPage()
+    await screen.findByText(/from plan/)
+    expect(screen.queryByText(/beta credits/)).not.toBeInTheDocument()
+  })
 })
 
 it('keeps legacy users with lookups on Home even without a completion flag', async () => {

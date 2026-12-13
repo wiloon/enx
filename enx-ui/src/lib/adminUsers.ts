@@ -55,10 +55,8 @@ export function utcDate(at: string | null): string {
 }
 
 // The UTC date of a Unix-seconds timestamp, as utcDate shows RFC 3339 ones.
-export function utcDateFromUnix(seconds: number | null): string {
-  return seconds === null
-    ? '—'
-    : new Date(seconds * 1000).toISOString().slice(0, 10)
+export function utcDateFromUnix(seconds: number): string {
+  return new Date(seconds * 1000).toISOString().slice(0, 10)
 }
 
 // A deduction comes out of the top-up pool only, which may go negative
