@@ -305,7 +305,6 @@ describe('end date field', () => {
     expect(api.adminCreateBetaProgram).not.toHaveBeenCalled()
   })
 })
-})
 
 describe('program card end date and status', () => {
   const card = async (name: string) =>
