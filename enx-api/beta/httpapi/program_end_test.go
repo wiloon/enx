@@ -58,6 +58,16 @@ func TestAdminTreatsAProgramPastItsEndAsEndedBeforeAnySweep(t *testing.T) {
 	if _, progs := e.programs(t); progs[0].(map[string]any)["ended_at"] != float64(endsAt) {
 		t.Errorf("list = %v, want ended_at = ends_at", progs)
 	}
+	listCode, listBody := e.admin(t, "GET", fmt.Sprintf("/admin/beta/programs/%d/members", programID), nil)
+	members, _ := listBody["members"].([]any)
+	if listCode != 200 || len(members) != 2 {
+		t.Fatalf("list members = %d %v, want 2 members", listCode, listBody)
+	}
+	for _, m := range members {
+		if m := m.(map[string]any); m["ended_at"] != float64(endsAt) || m["end_reason"] != "program_ended" {
+			t.Errorf("listed member = %v, want ended at ends_at with program_ended", m)
+		}
+	}
 	if code, body := e.admin(t, "POST", fmt.Sprintf("/admin/beta/programs/%d/links", programID), map[string]any{"max_claims": 1}); code != 400 {
 		t.Errorf("create link = %d %v, want refused", code, body)
 	}
