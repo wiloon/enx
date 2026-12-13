@@ -10,7 +10,7 @@ import CreditTimeline from '@/components/app/CreditTimeline'
 import AccountActions from '@/components/admin/AccountActions'
 import AdjustCreditsForm from '@/components/admin/AdjustCreditsForm'
 import CreditBalance from '@/components/admin/CreditBalance'
-import { utcDate, utcDateFromUnix } from '@/lib/adminUsers'
+import { utcDate, utcDateFromUnix, type AdminBalances } from '@/lib/adminUsers'
 import { apiService } from '@/services/api'
 import type {
   AdminBetaMembership,
@@ -59,7 +59,7 @@ export default function AdminUserPage() {
 function UserDetail({ detail }: { detail: AdminUserDetail }) {
   const { user } = detail
   const queryClient = useQueryClient()
-  const { beta = 0, betaExpiresAt = null } = user.balances
+  const { beta = 0, betaExpiresAt = null }: AdminBalances = user.balances
   const plan = user.plan ? `${user.plan} · ${user.subscriptionStatus}` : 'Free'
 
   return (

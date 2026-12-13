@@ -1,7 +1,16 @@
 import { parsePositiveWholeNumber } from '@/lib/wholeNumber'
+import type { AdminUserSummary } from '@/types'
 
 // Rules behind the admin users pages (ADR-049 Decisions 2, 3 and 11), kept
 // apart from React so they run in plain unit tests.
+
+// A user's balances with the beta pool (ADR-123). beta is the spendable
+// amount, 0 once empty or expired; betaExpiresAt is Unix seconds (unlike the
+// trial's RFC 3339 string), null when there is no live pool.
+export type AdminBalances = AdminUserSummary['balances'] & {
+  beta?: number
+  betaExpiresAt?: number | null
+}
 
 export type Adjustment =
   { ok: true; amount: number; reason: string } | { ok: false; error: string }

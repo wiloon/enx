@@ -8,6 +8,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AdminUserPage from '../page'
 import { apiService } from '@/services/api'
+import type { AdminBalances } from '@/lib/adminUsers'
 import type { AdminLedgerEntry, AdminUserDetail } from '@/types'
 
 const mockPush = jest.fn()
@@ -56,8 +57,6 @@ function detail(
         topup: 120,
         trial: 60,
         trialExpiresAt: '2026-10-20T00:00:00Z',
-        beta: 0,
-        betaExpiresAt: null,
         total: 580,
       },
       totals: {
@@ -155,10 +154,12 @@ it('shows the account, its balances by pool and where credits came from', async 
 })
 
 async function renderBeta(beta: number, betaExpiresAt: number | null) {
-  const base = detail().user.balances
-  mockGetUser.mockResolvedValue(
-    ok(detail({ balances: { ...base, beta, betaExpiresAt } }))
-  )
+  const balances: AdminBalances = {
+    ...detail().user.balances,
+    beta,
+    betaExpiresAt,
+  }
+  mockGetUser.mockResolvedValue(ok(detail({ balances })))
   renderPage()
   await screen.findByRole('heading', { name: 'reader@example.com' })
   return within(screen.getByRole('region', { name: 'Balances' }))
