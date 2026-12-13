@@ -11,6 +11,7 @@ import {
   installPageStubs,
   loadContentScript,
   PAGE_BOX,
+  settle,
   textHolding,
 } from '@/test/contentPageDriver'
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
@@ -54,11 +55,6 @@ const respond = (message: Message & { word?: string }): unknown => {
     default:
       return { success: true }
   }
-}
-
-const flush = () => new Promise(resolve => setTimeout(resolve, 0))
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await flush()
 }
 
 const overlays = () => document.querySelectorAll('#enx-anchored-overlay')

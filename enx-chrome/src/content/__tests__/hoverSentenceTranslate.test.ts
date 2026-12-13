@@ -6,6 +6,7 @@ import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { HOVER_SENTENCE_HIGHLIGHT_NAME } from '@/lib/wordHighlight'
 import { LOOKUP_FAILED_MESSAGE } from '@/lib/extensionContext'
 import { WordProcessor } from '@/lib/wordProcessor'
+import { textHolding } from '@/test/contentPageDriver'
 import {
   HOVER_SENTENCE_SHADE_KEY,
   HOVER_SENTENCE_TRANSLATE_KEY,
@@ -92,17 +93,6 @@ const loadContentScript = async (spa = false) => {
     new Promise<Record<string, unknown>>(resolve => {
       listener(request, {}, resolve as (r: unknown) => void)
     })
-}
-
-const textHolding = (selector: string, text: string): Text => {
-  const walker = document.createTreeWalker(
-    document.querySelector(selector)!,
-    NodeFilter.SHOW_TEXT
-  )
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if ((node as Text).data.includes(text)) return node as Text
-  }
-  throw new Error(`no text "${text}" under ${selector}`)
 }
 
 const pointAtWord = (selector: string, word: string) => {
