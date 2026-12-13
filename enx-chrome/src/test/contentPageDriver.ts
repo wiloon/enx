@@ -11,14 +11,17 @@ export type Send = (request: unknown) => Promise<Record<string, unknown>>
 
 // Loads the real content script in an isolated module registry (the suite
 // must jest.mock('@/config/env')) and returns a sender for its message
-// listener.
+// listener. `inside` runs in the same isolated registry, for a suite that needs
+// a module instance the script shares.
 export const loadContentScript = async (
-  origins: Partial<SiteOrigins> = {}
+  origins: Partial<SiteOrigins> = {},
+  inside?: () => Promise<void>
 ): Promise<Send> => {
   await jest.isolateModulesAsync(async () => {
     const { config } = await import('@/config/env')
     Object.assign(config, { rssxOrigins: [], ...origins })
     await import('../content/content')
+    await inside?.()
   })
   const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
   const listener = calls[calls.length - 1][0] as (

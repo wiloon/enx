@@ -6,7 +6,12 @@ import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { HOVER_SENTENCE_HIGHLIGHT_NAME } from '@/lib/wordHighlight'
 import { LOOKUP_FAILED_MESSAGE } from '@/lib/extensionContext'
 import { WordProcessor } from '@/lib/wordProcessor'
-import { textHolding } from '@/test/contentPageDriver'
+import {
+  loadContentScript,
+  settle,
+  SPA_ORIGINS,
+  textHolding,
+} from '@/test/contentPageDriver'
 import {
   HOVER_SENTENCE_SHADE_KEY,
   HOVER_SENTENCE_TRANSLATE_KEY,
@@ -69,30 +74,6 @@ const respond = (message: Message): unknown => {
     default:
       return { success: true }
   }
-}
-
-const settle = async () => {
-  for (let i = 0; i < 20; i++) await jest.advanceTimersByTimeAsync(1)
-}
-
-const loadContentScript = async (spa = false) => {
-  await jest.isolateModulesAsync(async () => {
-    if (spa) {
-      const { config } = await import('@/config/env')
-      config.rssxOrigins = ['http://localhost']
-    }
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return (request: unknown) =>
-    new Promise<Record<string, unknown>>(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
 }
 
 const pointAtWord = (selector: string, word: string) => {
@@ -171,7 +152,7 @@ afterEach(() => {
 })
 
 const enable = async (spa = false) => {
-  const send = await loadContentScript(spa)
+  const send = await loadContentScript(spa ? SPA_ORIGINS : {})
   const done = send({ action: 'enxRun' })
   if (spa) await jest.advanceTimersByTimeAsync(150)
   await settle()

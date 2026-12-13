@@ -1,15 +1,6 @@
 import { readArticleText } from '@/lib/articleText'
 
-const textIn = (selector: string, holding: string): Text => {
-  const walker = document.createTreeWalker(
-    document.querySelector(selector)!,
-    NodeFilter.SHOW_TEXT
-  )
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if ((node as Text).data.includes(holding)) return node as Text
-  }
-  throw new Error(`no "${holding}" under ${selector}`)
-}
+import { textHolding as textIn } from '@/test/contentPageDriver'
 
 beforeEach(() => {
   document.body.innerHTML = `

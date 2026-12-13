@@ -17,6 +17,7 @@ import type { AuthClient } from '@/lib/auth/types'
 import {
   clickWord as pageClickWord,
   installPageStubs,
+  loadContentScript as loadDriverScript,
   settle,
   silenceConsole,
   underlined,
@@ -92,20 +93,10 @@ const canned = (message: Message): unknown =>
     ? { success: true, autoEnable: false }
     : { success: true }
 
-const loadContentScript = async () => {
-  await jest.isolateModulesAsync(async () => {
-    const { config } = await import('@/config/env')
-    Object.assign(config, { rssxOrigins: [] })
-    await import('../content')
+const loadContentScript = () =>
+  loadDriverScript({}, async () => {
     tracker = await import('@/content/readingTracker')
   })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as Listener
-  return (request: unknown) =>
-    new Promise<Record<string, unknown>>(resolve => {
-      listener(request, {}, resolve as Callback)
-    })
-}
 
 const fetches = () =>
   (global.fetch as jest.Mock).mock.calls as [string, RequestInit][]
