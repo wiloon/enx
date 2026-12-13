@@ -13,6 +13,8 @@ import {
 import {
   LIVE_ID,
   loadContentScript,
+  settle,
+  spaSettle,
   standDownContentScripts,
 } from '@/test/contentPageDriver'
 
@@ -42,7 +44,6 @@ let lookup: () => unknown
 let holdList: boolean
 let heldList: Callback[]
 
-// jscpd:ignore-start (per-suite fake background and settle helpers, same shape as the sibling content-script suites)
 const respond = (message: Message): unknown => {
   switch (message.type) {
     case 'getReviewWords':
@@ -58,15 +59,6 @@ const respond = (message: Message): unknown => {
   }
 }
 
-const flush = () => new Promise(resolve => setTimeout(resolve, 0))
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await flush()
-}
-const spaSettle = async () => {
-  await new Promise(resolve => setTimeout(resolve, 150)) // ready debounce
-  await settle()
-}
-// jscpd:ignore-end (per-suite fake background and settle helpers, same shape as the sibling content-script suites)
 
 const releaseList = async () => {
   const pending = heldList

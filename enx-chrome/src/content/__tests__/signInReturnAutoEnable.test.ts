@@ -4,8 +4,13 @@
 // against a jsdom page and a fake background.
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
-import type { SiteOrigins } from '@/lib/siteAdapters'
 import { WORD_HIGHLIGHT_KEY } from '@/config/preferences'
+import {
+  loadContentScript,
+  settle,
+  spaSettle,
+  type Send,
+} from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
 
@@ -34,37 +39,6 @@ const respond = (message: Message): unknown => {
     default:
       return { success: true }
   }
-}
-
-const flush = () => new Promise(resolve => setTimeout(resolve, 0))
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await flush()
-}
-const spaSettle = async () => {
-  await new Promise(resolve => setTimeout(resolve, 150)) // ready debounce
-  await settle()
-}
-
-type Send = (request: unknown) => Promise<Record<string, unknown>>
-
-const loadContentScript = async (
-  origins: Partial<SiteOrigins> = {}
-): Promise<Send> => {
-  await jest.isolateModulesAsync(async () => {
-    const { config } = await import('@/config/env')
-    Object.assign(config, { rssxOrigins: [], ...origins })
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return request =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
 }
 
 class FakeNavigation {

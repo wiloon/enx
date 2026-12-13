@@ -12,7 +12,6 @@ export type Send = (request: unknown) => Promise<Record<string, unknown>>
 // Loads the real content script in an isolated module registry (the suite
 // must jest.mock('@/config/env')) and returns a sender for its message
 // listener.
-// jscpd:ignore-start (the loader the per-suite copies still carry until they move onto this driver)
 export const loadContentScript = async (
   origins: Partial<SiteOrigins> = {}
 ): Promise<Send> => {
@@ -32,7 +31,6 @@ export const loadContentScript = async (
       listener(request, {}, resolve as (r: unknown) => void)
     })
 }
-// jscpd:ignore-end (the loader the per-suite copies still carry until they move onto this driver)
 
 // Every script loaded so far stands down, so none leaks into the next test.
 export const standDownContentScripts = () => {
@@ -44,6 +42,10 @@ export const standDownContentScripts = () => {
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 export const settle = async () => {
   for (let i = 0; i < 20; i++) await flush()
+}
+export const spaSettle = async () => {
+  await new Promise(resolve => setTimeout(resolve, 150)) // ready debounce
+  await settle()
 }
 
 export const underlined = () =>

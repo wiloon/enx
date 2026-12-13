@@ -6,7 +6,7 @@
 
 import { PIN_HINT_DURATION_MS } from '@/components/PinHint'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
-import type { SiteOrigins } from '@/lib/siteAdapters'
+import { loadContentScript } from '@/test/contentPageDriver'
 import {
   intersectionObservers,
   showAllObserved,
@@ -67,29 +67,6 @@ const releaseWords = async () => {
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 const settle = async () => {
   for (let i = 0; i < 10; i++) await flush()
-}
-
-type Send = (request: unknown) => Promise<Record<string, unknown>>
-
-// Loads content.tsx fresh and returns a sender for its runtime.onMessage.
-const loadContentScript = async (
-  origins: Partial<SiteOrigins> = {}
-): Promise<Send> => {
-  await jest.isolateModulesAsync(async () => {
-    const { config } = await import('@/config/env')
-    Object.assign(config, { rssxOrigins: [], ...origins })
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return request =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
 }
 
 const setRuntimeId = (id: string | undefined) => {
