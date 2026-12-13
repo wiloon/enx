@@ -32,6 +32,35 @@ export const loadContentScript = async (
     })
 }
 
+export class FakeNavigation {
+  listeners: ((event: NavigateEvent) => void)[] = []
+  addEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
+    this.listeners.push(l)
+  }
+  removeEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
+    this.listeners = this.listeners.filter(x => x !== l)
+  }
+  navigate(url: string) {
+    const event = {
+      destination: { url },
+      navigationType: 'push',
+      hashChange: false,
+      downloadRequest: null,
+    } as unknown as NavigateEvent
+    this.listeners.forEach(l => l(event))
+  }
+}
+
+// The jsdom page is http://localhost/; as an RSSX origin it is an SPA site.
+export const SPA_ORIGINS = { rssxOrigins: ['http://localhost'] }
+
+export const loadSpaScript = async () => {
+  const navigation = new FakeNavigation()
+  ;(window as { navigation?: unknown }).navigation = navigation
+  const send = await loadContentScript(SPA_ORIGINS)
+  return { send, navigation }
+}
+
 // Every script loaded so far stands down, so none leaks into the next test.
 export const standDownContentScripts = () => {
   ;(chrome.runtime as { id?: string }).id = undefined
