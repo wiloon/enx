@@ -154,37 +154,32 @@ it('shows the account, its balances by pool and where credits came from', async 
   expect(mockGetUser).toHaveBeenCalledWith('u1')
 })
 
-it('shows the Beta balance with its UTC expiry date', async () => {
+async function renderBeta(beta: number, betaExpiresAt: number | null) {
   const base = detail().user.balances
   mockGetUser.mockResolvedValue(
-    ok(
-      detail({
-        balances: {
-          ...base,
-          beta: 500,
-          // 2026-11-05T23:30:00Z: a local-time date could differ.
-          betaExpiresAt: Date.UTC(2026, 10, 5, 23, 30) / 1000,
-        },
-      })
-    )
+    ok(detail({ balances: { ...base, beta, betaExpiresAt } }))
   )
   renderPage()
-
   await screen.findByRole('heading', { name: 'reader@example.com' })
-  const balances = screen.getByRole('region', { name: 'Balances' })
-  expect(within(balances).getByText('Beta')).toBeInTheDocument()
-  expect(within(balances).getByText('500')).toBeInTheDocument()
-  expect(within(balances).getByText('expires 2026-11-05')).toBeInTheDocument()
+  return within(screen.getByRole('region', { name: 'Balances' }))
+}
+
+it('shows the Beta balance with its UTC expiry date', async () => {
+  // 2026-11-05T23:30:00Z: a local-time date could differ.
+  const balances = await renderBeta(500, Date.UTC(2026, 10, 5, 23, 30) / 1000)
+
+  expect(balances.getByText('Beta')).toBeInTheDocument()
+  expect(balances.getByText('500')).toBeInTheDocument()
+  expect(balances.getByText('expires 2026-11-05')).toBeInTheDocument()
 })
 
 it('shows Beta 0 and no expiry when the pool is empty or expired', async () => {
-  renderPage()
+  const balances = await renderBeta(0, null)
 
-  await screen.findByRole('heading', { name: 'reader@example.com' })
-  const balances = screen.getByRole('region', { name: 'Balances' })
-  expect(within(balances).getByText('Beta')).toBeInTheDocument()
-  expect(within(balances).getByText('0')).toBeInTheDocument()
-  expect(within(balances).getAllByText(/^expires /)).toHaveLength(1)
+  expect(balances.getByText('Beta')).toBeInTheDocument()
+  expect(balances.getByText('0')).toBeInTheDocument()
+  // Only the trial row still shows its expiry.
+  expect(balances.getAllByText(/^expires /)).toHaveLength(1)
 })
 
 // ADR-049 Decision 12: counts only, never the words or pages themselves.

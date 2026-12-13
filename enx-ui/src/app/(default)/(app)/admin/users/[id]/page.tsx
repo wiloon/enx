@@ -59,6 +59,7 @@ export default function AdminUserPage() {
 function UserDetail({ detail }: { detail: AdminUserDetail }) {
   const { user } = detail
   const queryClient = useQueryClient()
+  const { beta = 0, betaExpiresAt = null } = user.balances
   const plan = user.plan ? `${user.plan} · ${user.subscriptionStatus}` : 'Free'
 
   return (
@@ -126,15 +127,14 @@ function UserDetail({ detail }: { detail: AdminUserDetail }) {
               </dd>
               <dt className="text-muted-foreground">
                 Beta
-                {user.balances.beta > 0 &&
-                  user.balances.betaExpiresAt !== null && (
-                    <span className="block text-xs">
-                      expires {utcDateFromUnix(user.balances.betaExpiresAt)}
-                    </span>
-                  )}
+                {beta > 0 && betaExpiresAt != null && (
+                  <span className="block text-xs">
+                    expires {utcDateFromUnix(betaExpiresAt)}
+                  </span>
+                )}
               </dt>
               <dd className="text-right">
-                <CreditBalance value={user.balances.beta} />
+                <CreditBalance value={beta} />
               </dd>
             </dl>
           </CardContent>

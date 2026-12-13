@@ -295,9 +295,9 @@ export interface AdminUserSummary {
     trial: number
     trialExpiresAt: string | null
     // Spendable beta pool (ADR-123): 0 once empty or expired.
-    beta: number
+    beta?: number
     // Unix seconds, unlike trialExpiresAt; null when beta is 0.
-    betaExpiresAt: number | null
+    betaExpiresAt?: number | null
     total: number
   }
   totals: {
