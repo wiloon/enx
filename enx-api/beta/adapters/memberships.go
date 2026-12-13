@@ -52,6 +52,9 @@ func (q *MembershipQueries) MembershipsOf(ctx context.Context, userID string) ([
 			ProgramID: r.ProgramId, Program: r.Name, StartedAt: time.UnixMilli(r.StartedAt), CreditsGranted: r.CreditsGranted,
 		}
 		out[i].EndedAt, out[i].EndReason = membershipEnd(r.EndedAt, r.EndReason, r.ProgramEndsAt, at)
+		if out[i].EndedAt == nil {
+			out[i].ProgramEndsAt = msPtr(r.ProgramEndsAt)
+		}
 	}
 	return out, nil
 }

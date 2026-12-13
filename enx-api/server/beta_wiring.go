@@ -20,7 +20,10 @@ func (a adminMemberships) MembershipsOf(ctx context.Context, userID string) ([]a
 	}
 	out := make([]adminuser.Membership, len(rows))
 	for i, r := range rows {
-		out[i] = adminuser.Membership(r)
+		out[i] = adminuser.Membership{
+			ProgramID: r.ProgramID, Program: r.Program, StartedAt: r.StartedAt,
+			EndedAt: r.EndedAt, EndReason: r.EndReason, CreditsGranted: r.CreditsGranted,
+		}
 	}
 	return out, nil
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"enx-api/beta"
 	"enx-api/middleware"
 	"enx-api/platform/httpjson"
 	"enx-api/utils/logger"
@@ -27,9 +28,45 @@ type Profile struct {
 // ProfileLookup finds an account's profile by user id.
 type ProfileLookup func(userID string) Profile
 
-// BetaPrograms answers which beta programs a user is in now (ADR-102).
+// BetaPrograms answers which beta programs a user is in now (ADR-102) and the
+// user's whole membership history, newest first (ADR-123).
 type BetaPrograms interface {
 	ActiveProgramNames(ctx context.Context, userID string) ([]string, error)
+	MembershipsOf(ctx context.Context, userID string) ([]beta.UserMembership, error)
+}
+
+// betaMembershipJSON is one item of betaMemberships; the nullable fields
+// marshal as null.
+type betaMembershipJSON struct {
+	Program       string  `json:"program"`
+	StartedAt     string  `json:"startedAt"`
+	EndedAt       *string `json:"endedAt"`
+	EndReason     *string `json:"endReason"`
+	ProgramEndsAt *string `json:"programEndsAt"`
+}
+
+func rfc3339Ptr(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.UTC().Format(time.RFC3339)
+	return &s
+}
+
+func betaMembershipsJSON(rows []beta.UserMembership) []betaMembershipJSON {
+	out := make([]betaMembershipJSON, len(rows))
+	for i, m := range rows {
+		item := betaMembershipJSON{
+			Program: m.Program, StartedAt: m.StartedAt.UTC().Format(time.RFC3339),
+			EndedAt: rfc3339Ptr(m.EndedAt), ProgramEndsAt: rfc3339Ptr(m.ProgramEndsAt),
+		}
+		if m.EndedAt != nil {
+			reason := m.EndReason
+			item.EndReason = &reason
+		}
+		out[i] = item
+	}
+	return out
 }
 
 // GetMe returns the current user's public fields including status. isAdmin
@@ -57,15 +94,22 @@ func GetMe(admins middleware.AdminAllowlist, profiles ProfileLookup, betas BetaP
 		if programs == nil {
 			programs = []string{}
 		}
+		memberships, err := betas.MembershipsOf(c.Request.Context(), userID)
+		if err != nil {
+			logger.Errorf("me: beta memberships of %s: %v", userID, err)
+			httpjson.Fail(c, http.StatusInternalServerError, "Failed to load account")
+			return
+		}
 		c.JSON(http.StatusOK, gin.H{
-			"id":           user.ID,
-			"name":         user.Name,
-			"email":        user.Email,
-			"avatarUrl":    user.AvatarURL,
-			"createdAt":    user.CreatedAt.UTC().Format(time.RFC3339),
-			"status":       user.Status,
-			"isAdmin":      admins.Contains(c.GetString("auth_subject")),
-			"betaPrograms": programs,
+			"id":              user.ID,
+			"name":            user.Name,
+			"email":           user.Email,
+			"avatarUrl":       user.AvatarURL,
+			"createdAt":       user.CreatedAt.UTC().Format(time.RFC3339),
+			"status":          user.Status,
+			"isAdmin":         admins.Contains(c.GetString("auth_subject")),
+			"betaPrograms":    programs,
+			"betaMemberships": betaMembershipsJSON(memberships),
 		})
 	}
 }

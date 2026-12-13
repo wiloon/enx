@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"enx-api/account/httpapi"
+	"enx-api/beta"
 	"enx-api/middleware"
 
 	"github.com/gin-gonic/gin"
@@ -23,6 +24,10 @@ type fakeBeta struct {
 
 func (f fakeBeta) ActiveProgramNames(context.Context, string) ([]string, error) {
 	return f.names, f.err
+}
+
+func (f fakeBeta) MembershipsOf(context.Context, string) ([]beta.UserMembership, error) {
+	return nil, nil
 }
 
 func profiles(m map[string]httpapi.Profile) httpapi.ProfileLookup {
