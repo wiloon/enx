@@ -31,6 +31,7 @@ const AI_FEATURE_LABELS: Record<string, string> = {
 
 const EXPIRE_LABELS: Record<string, string> = {
   trial: 'Trial credits expired',
+  beta: 'Beta credits expired',
   subscription: 'Unused subscription credits expired',
 }
 

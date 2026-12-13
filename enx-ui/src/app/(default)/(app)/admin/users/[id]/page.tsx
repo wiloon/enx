@@ -10,7 +10,7 @@ import CreditTimeline from '@/components/app/CreditTimeline'
 import AccountActions from '@/components/admin/AccountActions'
 import AdjustCreditsForm from '@/components/admin/AdjustCreditsForm'
 import CreditBalance from '@/components/admin/CreditBalance'
-import { utcDate } from '@/lib/adminUsers'
+import { utcDate, utcDateFromUnix, type AdminBalances } from '@/lib/adminUsers'
 import { apiService } from '@/services/api'
 import type {
   AdminBetaMembership,
@@ -59,6 +59,7 @@ export default function AdminUserPage() {
 function UserDetail({ detail }: { detail: AdminUserDetail }) {
   const { user } = detail
   const queryClient = useQueryClient()
+  const { beta = 0, betaExpiresAt = null }: AdminBalances = user.balances
   const plan = user.plan ? `${user.plan} · ${user.subscriptionStatus}` : 'Free'
 
   return (
@@ -123,6 +124,17 @@ function UserDetail({ detail }: { detail: AdminUserDetail }) {
               </dt>
               <dd className="text-right">
                 <CreditBalance value={user.balances.trial} />
+              </dd>
+              <dt className="text-muted-foreground">
+                Beta
+                {beta > 0 && betaExpiresAt != null && (
+                  <span className="block text-xs">
+                    expires {utcDateFromUnix(betaExpiresAt)}
+                  </span>
+                )}
+              </dt>
+              <dd className="text-right">
+                <CreditBalance value={beta} />
               </dd>
             </dl>
           </CardContent>
