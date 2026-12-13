@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -138,8 +139,8 @@ func (h *AdminHandler) CreateProgram(c *gin.Context) {
 func joinExpiryOf(raw json.RawMessage) (beta.JoinExpiry, error) {
 	// A map keeps key matching exact (a struct would accept "Kind") and shows
 	// any field beyond kind and days.
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
+	fields, err := uniqueFields(raw)
+	if err != nil {
 		return beta.NewJoinExpiry("", 0, false)
 	}
 	var kind string
@@ -158,6 +159,35 @@ func joinExpiryOf(raw json.RawMessage) (beta.JoinExpiry, error) {
 		return beta.NewJoinExpiry("", 0, false)
 	}
 	return beta.NewJoinExpiry(kind, days, true)
+}
+
+// uniqueFields decodes a JSON object into its raw fields and rejects a repeated
+// key, which a plain map decode would resolve silently to the last value.
+func uniqueFields(raw json.RawMessage) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, errors.New("not an object")
+	}
+	fields := map[string]json.RawMessage{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		key := tok.(string)
+		if _, dup := fields[key]; dup {
+			return nil, errors.New("duplicate key " + key)
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, err
+		}
+		fields[key] = v
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, err
+	}
+	return fields, nil
 }
 
 // expiryJSON is the wire form of a join credit expiry, shared by the admin

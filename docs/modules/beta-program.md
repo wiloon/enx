@@ -29,7 +29,7 @@ How credits are held, spent and granted in general, including the join-credit le
 1. `Evaluate` decides the state, in this order: not found, program ended, unavailable (no identity HMAC, no account email, or the program's join credits are 0 or less), already a member, already claimed, revoked, expired, wrong email (compared without case, trimmed), full.
 2. If claimable, it raises the link's `claim_count` with a conditional update that only succeeds below `max_claims`; a failed update answers `full`.
 3. It inserts the `beta_memberships` row and a `beta_claim_records` row (the identity HMAC of the account email, kept per program).
-4. It grants the join credits with `GrantBetaTx` in the same transaction. Any failure rolls back everything, including the count. The ledger rules for the grant are in [credits-and-ai-access.md](credits-and-ai-access.md).
+4. It grants the join credits with `GrantBetaTx` in the same transaction. The program's join credit expiry (`never` or 1 to 365 days, chosen at creation) decides the pool: `never` passes no expiry, so the credits go to the top-up pool; `days` passes the claim clock plus N × 24 hours, so they go to the beta pool and expire then. Any failure rolls back everything, including the count. The ledger rules for the grant are in [credits-and-ai-access.md](credits-and-ai-access.md).
 
 A refused claim answers with the state as `code` and an English message: 404 not found, 503 unavailable, 409 for every other refusal. A unique-key conflict from a concurrent claim is re-classified from committed data. A user in deletion or without a users row fails with `deletion_in_progress` (503, `Retry-After: 60`) or `user_not_found` (401).
 
@@ -89,7 +89,6 @@ Limits: join credits 1 to 5000 (`MaxJoinCredits`), claim cap 1 to 1000 (`MaxLink
 
 **Where the code and an ADR disagree** (the code is described above; none of these is decided here):
 
-- ADR-123 Decisions 4 and 8: join credits can expire, chosen per program (`never` or 1 to 365 days after the claim). `Store.Claim` computes the instant and passes it to `GrantBetaTx` in `enx-api/billing/credit/beta.go` grants to the pool described in [credits-and-ai-access.md](credits-and-ai-access.md).
 - ADR-123 Decision 4: the credits' expiry is stated wherever they are offered. `/beta?invite=<token>` shows only the amount (`getCreditsAmount` in `enx-ui/src/components/beta/BetaCredits.tsx`, copy in `enx-ui/messages/en.json` and `enx-ui/messages/zh.json`), with no expiry copy.
 - ADR-123 Decision 2: the public preview carries the credits' expiry mode; `previewBody` in `enx-api/beta/httpapi/handler.go` returns it as `joinCreditsExpiry`, but the invite page does not show it yet (#1631).
 
