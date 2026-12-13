@@ -12,6 +12,7 @@ import {
   installPageStubs,
   loadContentScript as loadDriverScript,
   settle,
+  lookupAnswer,
   type Send,
   textHolding,
 } from '@/test/contentPageDriver'
@@ -58,18 +59,7 @@ const respond = (message: Message & { word?: string }): unknown => {
     case 'getReviewWords':
       return { success: true, reviewWords: [] }
     case 'getOneWord':
-      return {
-        success: true,
-        ecp: {
-          Key: message.word,
-          English: message.word,
-          Chinese: '词',
-          Pronunciation: '',
-          LoadCount: 1,
-          Known: false,
-          WordType: 0,
-        },
-      }
+      return lookupAnswer(message.word)
     case 'shouldAutoEnable':
       return { success: true, autoEnable: false }
     case 'openReadingPosition':

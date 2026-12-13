@@ -35,6 +35,20 @@ export const loadContentScript = async (
     })
 }
 
+// The background's answer to a getOneWord lookup of `word`.
+export const lookupAnswer = (word?: string) => ({
+  success: true,
+  ecp: {
+    Key: word,
+    English: word,
+    Chinese: '词',
+    Pronunciation: '',
+    LoadCount: 1,
+    Known: false,
+    WordType: 0,
+  },
+})
+
 export class FakeNavigation {
   listeners: ((event: NavigateEvent) => void)[] = []
   addEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
