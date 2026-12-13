@@ -22,9 +22,7 @@ export function defaultEndDate(now: Date): string {
   const y = now.getFullYear()
   const m = now.getMonth()
   const lastOfNext = new Date(y, m + 2, 0).getDate()
-  return toLocalISODate(
-    new Date(y, m + 1, Math.min(now.getDate(), lastOfNext))
-  )
+  return toLocalISODate(new Date(y, m + 1, Math.min(now.getDate(), lastOfNext)))
 }
 
 // The first and last allowed `YYYY-MM-DD` for a program created at `now`.
