@@ -11,6 +11,7 @@ import {
   FakeNavigation,
   installPageStubs,
   loadContentScript,
+  lookupAnswer,
 } from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
@@ -63,18 +64,7 @@ const respond = (message: Message): unknown => {
             ],
           }
     case 'getOneWord':
-      return {
-        success: true,
-        ecp: {
-          Key: message.word,
-          English: message.word,
-          Chinese: '词',
-          Pronunciation: '',
-          LoadCount: 1,
-          Known: false,
-          WordType: 0,
-        },
-      }
+      return lookupAnswer(message.word)
     case 'shouldAutoEnable':
       return { success: true, autoEnable }
     case 'openReadingPosition':

@@ -8,6 +8,7 @@ import { LOOKUP_FAILED_MESSAGE } from '@/lib/extensionContext'
 import { WordProcessor } from '@/lib/wordProcessor'
 import {
   loadContentScript,
+  lookupAnswer,
   SPA_ORIGINS,
   textHolding,
 } from '@/test/contentPageDriver'
@@ -45,24 +46,12 @@ const PAGE = `
 let sent: Message[]
 let openSentencePanel: (callback: Callback) => void
 
-// jscpd:ignore-start (this suite's fake background pairs its own openSentencePanel hook with the canned lookup answers)
 const respond = (message: Message): unknown => {
   switch (message.type) {
     case 'getReviewWords':
       return { success: true, reviewWords: [['residence', 1]] }
     case 'getOneWord':
-      return {
-        success: true,
-        ecp: {
-          Key: message.word,
-          English: message.word,
-          Chinese: '词',
-          Pronunciation: '',
-          LoadCount: 1,
-          Known: false,
-          WordType: 0,
-        },
-      }
+      return lookupAnswer(message.word)
     case 'shouldAutoEnable':
       return { success: true, autoEnable: false }
     case 'openReadingPosition':
@@ -75,7 +64,6 @@ const respond = (message: Message): unknown => {
       return { success: true }
   }
 }
-// jscpd:ignore-end (this suite's fake background pairs its own openSentencePanel hook with the canned lookup answers)
 
 // Fake timers here, so the settle advances the clock instead of waiting on it.
 const settle = async () => {
