@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"enx-api/utils/sqlitex"
+
+	"gorm.io/gorm"
 )
 
 // ADR-102 over the production routes: /api/me lists only the active beta
@@ -31,9 +33,7 @@ func TestE2E_BetaMembershipsOnMeAndAdminDetail(t *testing.T) {
 		{ProgramId: alpha.Id, UserId: userID, InviteLinkId: 1, CreditsGranted: 300, StartedAt: now, EndedAt: &ended, EndReason: &reason},
 		{ProgramId: spring.Id, UserId: userID, InviteLinkId: 2, CreditsGranted: 500, StartedAt: now + 1},
 	} {
-		if err := db.Create(&m).Error; err != nil {
-			t.Fatal(err)
-		}
+		createMembership(t, db, m)
 	}
 
 	if code, body := doJSON(t, http.MethodGet, base+"/api/me", plainToken); code != http.StatusOK || string(mustJSON(t, body["betaPrograms"])) != `["Spring"]` {
@@ -68,14 +68,18 @@ func TestE2E_BetaBadgeOmitsAnOverduePrograms(t *testing.T) {
 		}
 	}
 	for i, p := range []sqlitex.BetaProgram{overdue, running} {
-		m := sqlitex.BetaMembership{ProgramId: p.Id, UserId: userID, InviteLinkId: int64(i + 1), CreditsGranted: 100, StartedAt: now - 4000}
-		if err := db.Create(&m).Error; err != nil {
-			t.Fatal(err)
-		}
+		createMembership(t, db, sqlitex.BetaMembership{ProgramId: p.Id, UserId: userID, InviteLinkId: int64(i + 1), CreditsGranted: 100, StartedAt: now - 4000})
 	}
 
 	if code, body := doJSON(t, http.MethodGet, base+"/api/me", plainToken); code != http.StatusOK || string(mustJSON(t, body["betaPrograms"])) != `["Running"]` {
 		t.Fatalf("me: status %d betaPrograms %v, want [Running] without the overdue program", code, body["betaPrograms"])
+	}
+}
+
+func createMembership(t *testing.T, db *gorm.DB, m sqlitex.BetaMembership) {
+	t.Helper()
+	if err := db.Create(&m).Error; err != nil {
+		t.Fatal(err)
 	}
 }
 
