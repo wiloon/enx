@@ -1,7 +1,9 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import HelpScreenshot from '@/components/help/HelpScreenshot'
+import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
+import { hrefInUiLanguage } from '@/lib/uiLanguage'
 
 export const metadata: Metadata = {
   title: `Explanation language — ${SITE.name}`,
@@ -48,12 +50,12 @@ export default function ExplanationLanguageHelpPage() {
             <strong>Always explain in Chinese</strong> to save it.
           </li>
           <li>
-            In the extension’s Options page, open <strong>Explanations</strong>{' '}
-            and set <strong>Explanation language</strong>.
+            In the extension’s Options page, under <strong>Explanations</strong>
+            , set <strong>Explanation language</strong>.
           </li>
           <li>
-            On the website’s <Link href="/settings">Settings</Link> page, open{' '}
-            <strong>Explanations</strong> and set{' '}
+            On the website’s <Link href="/settings">Settings</Link> page, under{' '}
+            <strong>Explanations</strong>, set{' '}
             <strong>Explanation language</strong>.
           </li>
         </ul>
@@ -118,7 +120,16 @@ export default function ExplanationLanguageHelpPage() {
         </h2>
         <p>
           English definitions come from Wiktionary; see{' '}
-          <Link href="/data-sources">Data sources</Link> for the attribution.
+          <Link
+            href={hrefInUiLanguage(
+              '/data-sources',
+              'en',
+              currentUiDefaultLanguage()
+            )}
+          >
+            Data sources
+          </Link>{' '}
+          for the attribution.
         </p>
       </section>
     </article>
