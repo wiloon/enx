@@ -48,6 +48,7 @@ const program: AdminBetaProgram = {
   join_credits: 250,
   created_at: Date.UTC(2026, 10, 1),
   ended_at: null,
+  ends_at: null,
 }
 
 const link: BetaLink = {
@@ -137,7 +138,11 @@ it('creates a program and refreshes the list', async () => {
   await userEvent.type(screen.getByLabelText('Program name'), 'Summer beta')
   await userEvent.click(screen.getByRole('button', { name: 'Create program' }))
 
-  expect(api.adminCreateBetaProgram).toHaveBeenCalledWith('Summer beta', 1000)
+  expect(api.adminCreateBetaProgram).toHaveBeenCalledWith(
+    'Summer beta',
+    1000,
+    expect.any(Number)
+  )
   expect(await screen.findByText('Summer beta')).toBeInTheDocument()
 })
 
@@ -160,7 +165,11 @@ describe('join credits field', () => {
     await userEvent.type(field, '750')
     await userEvent.click(create())
 
-    expect(api.adminCreateBetaProgram).toHaveBeenCalledWith('Summer beta', 750)
+    expect(api.adminCreateBetaProgram).toHaveBeenCalledWith(
+      'Summer beta',
+      750,
+      expect.any(Number)
+    )
   })
 
   it.each(['', '0', '5001', '1.5', '-3', 'abc'])(
@@ -204,6 +213,126 @@ describe('join credits field', () => {
     ) as HTMLElement
     expect(within(card).getByText(/Created/)).toBeInTheDocument()
     expect(within(card).queryByText(/join credits/)).toBeNull()
+  })
+})
+
+describe('end date field', () => {
+  // Noon on 15 June 2026 in the test time zone (jest.config.js sets TZ).
+  const setClock = (y: number, m: number, d: number) =>
+    jest.useFakeTimers({
+      now: new Date(y, m, d, 12),
+      advanceTimers: true,
+    })
+  const create = () => screen.getByRole('button', { name: 'Create program' })
+  const field = () => screen.getByLabelText('End date') as HTMLInputElement
+
+  async function openForm() {
+    renderPage()
+    await screen.findByText('Spring beta')
+    await userEvent.type(screen.getByLabelText('Program name'), 'Summer beta')
+  }
+
+  afterEach(() => jest.useRealTimers())
+
+  it('defaults to the same day next month', async () => {
+    setClock(2026, 5, 15)
+    await openForm()
+    expect(field().value).toBe('2026-07-15')
+    expect(create()).toBeEnabled()
+  })
+
+  it('clamps the default to the last day of next month', async () => {
+    setClock(2027, 0, 31)
+    await openForm()
+    expect(field().value).toBe('2027-02-28')
+  })
+
+  it('clamps to 29 February in a leap year', async () => {
+    setClock(2028, 0, 31)
+    await openForm()
+    expect(field().value).toBe('2028-02-29')
+  })
+
+  it('rolls December into January of the next year', async () => {
+    setClock(2026, 11, 31)
+    await openForm()
+    expect(field().value).toBe('2027-01-31')
+  })
+
+  it.each(['2026-06-15', '2027-06-15'])('accepts %s', async (value) => {
+    setClock(2026, 5, 15)
+    await openForm()
+    await userEvent.type(field(), value)
+    expect(create()).toBeEnabled()
+  })
+
+  it.each(['2026-06-14', '2027-06-16', '', 'not a date', '2026-02-30'])(
+    'disables submit for %j and sends nothing',
+    async (value) => {
+      setClock(2026, 5, 15)
+      await openForm()
+      await userEvent.type(field(), value)
+      expect(create()).toBeDisabled()
+      fireEvent.submit(create().closest('form') as HTMLFormElement)
+      expect(api.adminCreateBetaProgram).not.toHaveBeenCalled()
+    }
+  )
+
+  it('sends the end of the chosen day in local time', async () => {
+    setClock(2026, 5, 15)
+    api.adminCreateBetaProgram.mockResolvedValue(ok({ program }))
+    await openForm()
+    await userEvent.type(field(), '2026-08-20')
+    await userEvent.click(create())
+
+    expect(api.adminCreateBetaProgram).toHaveBeenCalledWith(
+      'Summer beta',
+      1000,
+      new Date(2026, 7, 20, 23, 59, 59, 999).getTime()
+    )
+  })
+})
+
+describe('program card end date and status', () => {
+  const card = async (name: string) =>
+    (await screen.findByText(name)).closest('[data-program]') as HTMLElement
+  const day = (y: number, m: number, d: number) =>
+    new Date(y, m, d, 12).getTime()
+
+  it('shows a running program with its end date', async () => {
+    programs = [{ ...program, ends_at: day(2026, 11, 20) }]
+    renderPage()
+    const c = within(await card('Spring beta'))
+    expect(c.getByText(/Running/)).toBeInTheDocument()
+    expect(
+      c.getByText(
+        new RegExp(`Ends ${new Date(day(2026, 11, 20)).toLocaleDateString()}`)
+      )
+    ).toBeInTheDocument()
+  })
+
+  it('shows a manually ended program on its ended_at date', async () => {
+    programs = [
+      {
+        ...program,
+        ends_at: day(2026, 11, 20),
+        ended_at: day(2026, 10, 9),
+      },
+    ]
+    renderPage()
+    const text = (await card('Spring beta')).textContent ?? ''
+    expect(text).toContain(
+      `Ended ${new Date(day(2026, 10, 9)).toLocaleDateString()}`
+    )
+    expect(text).not.toContain(new Date(day(2026, 11, 20)).toLocaleDateString())
+    expect(text).not.toContain('Running')
+  })
+
+  it('shows no end date for a legacy program without one', async () => {
+    programs = [{ ...program, ends_at: null }]
+    renderPage()
+    const text = (await card('Spring beta')).textContent ?? ''
+    expect(text).not.toMatch(/Ends /)
   })
 })
 
