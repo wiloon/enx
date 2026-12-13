@@ -1,7 +1,7 @@
 // How the signed-in account is shown in the account menu and on /account
 // (#211).
 
-import type { BetaMembership, MeData } from '@/types'
+import type { BetaMembership, MeWithBeta } from '@/types/meBeta'
 
 const firstChar = (word: string) => Array.from(word)[0] ?? ''
 
@@ -20,7 +20,7 @@ export function initialsOf(name: string, email: string): string {
 // the user never joined. An older API without `betaMemberships` falls back to
 // the active program names and never yields "participant".
 export function betaStanding(
-  me: Pick<MeData, 'betaPrograms' | 'betaMemberships'>
+  me: Pick<MeWithBeta, 'betaPrograms' | 'betaMemberships'>
 ): 'tester' | 'participant' | null {
   if (!me.betaMemberships) return me.betaPrograms.length > 0 ? 'tester' : null
   if (me.betaMemberships.length === 0) return null

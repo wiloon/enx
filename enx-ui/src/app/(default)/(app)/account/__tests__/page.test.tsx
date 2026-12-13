@@ -2,12 +2,8 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AccountPage from '../page'
 import { apiService } from '@/services/api'
-import type {
-  BetaMembership,
-  BillingMeData,
-  MeData,
-  ReferralMeData,
-} from '@/types'
+import type { BillingMeData, MeData, ReferralMeData } from '@/types'
+import type { BetaMembership } from '@/types/meBeta'
 
 jest.mock('@/services/api', () => ({
   apiService: {
