@@ -237,9 +237,7 @@ func TestAdminProgramLifecycleKeepsCreditsAndHistory(t *testing.T) {
 		t.Fatalf("link under ended program = %d %v", code, body)
 	}
 	for _, u := range []string{"u1", "u2"} {
-		var acct sqlitex.CreditAccount
-		e.db.First(&acct, "user_id = ?", u)
-		if acct.TopupBalance != 1000 {
+		if acct := creditAccount(t, e.db, u); acct.TopupBalance != 1000 {
 			t.Errorf("%s top-up balance = %d, want the credits kept", u, acct.TopupBalance)
 		}
 	}

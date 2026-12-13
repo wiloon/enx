@@ -136,21 +136,28 @@ func (h *AdminHandler) CreateProgram(c *gin.Context) {
 // joinExpiryOf parses a request's join_credits_expiry. Only a plain integer
 // literal is a whole number of days, so days stays the request's own text.
 func joinExpiryOf(raw json.RawMessage) (beta.JoinExpiry, error) {
-	var req struct {
-		Kind string          `json:"kind"`
-		Days json.RawMessage `json:"days"`
-	}
-	if err := json.Unmarshal(raw, &req); err != nil {
+	// A map keeps key matching exact (a struct would accept "Kind") and shows
+	// any field beyond kind and days.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
 		return beta.NewJoinExpiry("", 0, false)
 	}
-	if len(req.Days) == 0 {
-		return beta.NewJoinExpiry(req.Kind, 0, false)
+	var kind string
+	if err := json.Unmarshal(fields["kind"], &kind); err != nil {
+		return beta.NewJoinExpiry("", 0, false)
 	}
-	days, err := strconv.ParseInt(string(req.Days), 10, 64)
+	rawDays, hasDays := fields["days"]
+	if want := map[bool]int{false: 1, true: 2}[hasDays]; len(fields) != want {
+		return beta.NewJoinExpiry("", 0, false)
+	}
+	if !hasDays {
+		return beta.NewJoinExpiry(kind, 0, false)
+	}
+	days, err := strconv.ParseInt(string(rawDays), 10, 64)
 	if err != nil {
 		return beta.NewJoinExpiry("", 0, false)
 	}
-	return beta.NewJoinExpiry(req.Kind, days, true)
+	return beta.NewJoinExpiry(kind, days, true)
 }
 
 // expiryJSON is the wire form of a join credit expiry, shared by the admin

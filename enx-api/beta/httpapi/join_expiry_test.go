@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -14,13 +15,23 @@ import (
 // neverExpiry is the join_credits_expiry of a program whose credits never expire.
 var neverExpiry = map[string]any{"kind": "never"}
 
+// wireDays and wireNever are join_credits_expiry as a response decodes it, so
+// a JSON string "30" never equals the JSON number 30.
+func wireDays(n float64) map[string]any { return map[string]any{"kind": "days", "days": n} }
+
+var wireNever = map[string]any{"kind": "never"}
+
 func daysExpiry(n any) map[string]any { return map[string]any{"kind": "days", "days": n} }
 
 func TestAdminProgramsStoreAndReturnJoinCreditsExpiry(t *testing.T) {
 	e := newAdminEnv(t)
-	for name, want := range map[string]map[string]any{"never": neverExpiry, "days": daysExpiry(30), "one": daysExpiry(1), "year": daysExpiry(365)} {
-		code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": name, "join_credits": 10, "join_credits_expiry": want, "ends_at": endsAt})
-		if code != 200 || fmt.Sprint(obj(t, body, "program")["join_credits_expiry"]) != fmt.Sprint(map[string]any(want)) {
+	for name, tc := range map[string]struct{ req, want map[string]any }{
+		"never": {neverExpiry, wireNever}, "days": {daysExpiry(30), wireDays(30)},
+		"one": {daysExpiry(1), wireDays(1)}, "year": {daysExpiry(365), wireDays(365)},
+	} {
+		want := tc.want
+		code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": name, "join_credits": 10, "join_credits_expiry": tc.req, "ends_at": endsAt})
+		if code != 200 || !reflect.DeepEqual(obj(t, body, "program")["join_credits_expiry"], want) {
 			t.Fatalf("create %s = %d %v, want %v", name, code, body, want)
 		}
 	}
@@ -30,7 +41,7 @@ func TestAdminProgramsStoreAndReturnJoinCreditsExpiry(t *testing.T) {
 		m := p.(map[string]any)
 		got[m["name"].(string)] = m["join_credits_expiry"]
 	}
-	if fmt.Sprint(got["never"]) != "map[kind:never]" || fmt.Sprint(got["days"]) != "map[days:30 kind:days]" {
+	if !reflect.DeepEqual(got["never"], wireNever) || !reflect.DeepEqual(got["days"], wireDays(30)) {
 		t.Errorf("list = %v", got)
 	}
 
@@ -38,11 +49,11 @@ func TestAdminProgramsStoreAndReturnJoinCreditsExpiry(t *testing.T) {
 	_, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "X", "join_credits": 10, "join_credits_expiry": daysExpiry(7), "ends_at": endsAt})
 	id := int(obj(t, body, "program")["id"].(float64))
 	code, body := e.admin(t, "PATCH", fmt.Sprintf("/admin/beta/programs/%d", id), map[string]any{"ends_at": endsAt + 1000})
-	if code != 200 || fmt.Sprint(obj(t, body, "program")["join_credits_expiry"]) != "map[days:7 kind:days]" {
+	if code != 200 || !reflect.DeepEqual(obj(t, body, "program")["join_credits_expiry"], wireDays(7)) {
 		t.Errorf("extend = %d %v", code, body)
 	}
 	code, body = e.admin(t, "POST", fmt.Sprintf("/admin/beta/programs/%d/end", id), nil)
-	if code != 200 || fmt.Sprint(obj(t, body, "program")["join_credits_expiry"]) != "map[days:7 kind:days]" {
+	if code != 200 || !reflect.DeepEqual(obj(t, body, "program")["join_credits_expiry"], wireDays(7)) {
 		t.Errorf("end = %d %v", code, body)
 	}
 }
@@ -68,6 +79,11 @@ func TestCreateProgramRejectsInvalidJoinCreditsExpiry(t *testing.T) {
 		"huge days":       json.RawMessage(`{"kind":"days","days":1e30}`),
 		"rounds into 365": json.RawMessage(`{"kind":"days","days":365.0000000000001}`),
 		"null days":       json.RawMessage(`{"kind":"days","days":null}`),
+		"never extra":     json.RawMessage(`{"kind":"never","expires_at":123}`),
+		"days extra":      json.RawMessage(`{"kind":"days","days":7,"extra":1}`),
+		"capital Kind":    json.RawMessage(`{"Kind":"never"}`),
+		"capital Days":    json.RawMessage(`{"kind":"days","Days":7}`),
+		"duplicate key":   json.RawMessage(`{"kind":"never","kind":"never","days":5}`),
 	}
 	e.rejectsEachProgram(t, "join_credits_expiry", map[string]any{"join_credits": 10, "ends_at": endsAt}, bad)
 }
@@ -82,7 +98,7 @@ func TestPreChangeProgramListsAsNeverAndClaimCreditsTopUp(t *testing.T) {
 	})
 	e := newAdminEnvOn(t, db, 1000)
 	_, progs := e.programs(t)
-	if len(progs) != 1 || fmt.Sprint(progs[0].(map[string]any)["join_credits_expiry"]) != "map[kind:never]" {
+	if len(progs) != 1 || !reflect.DeepEqual(progs[0].(map[string]any)["join_credits_expiry"], wireNever) {
 		t.Fatalf("list = %v, want never", progs)
 	}
 	if code, body := e.call(t, "POST", "/beta/invites/tok/claim", "u1", false, nil); code != 200 {
@@ -130,10 +146,10 @@ func TestInvitePreviewsReturnJoinCreditsExpiry(t *testing.T) {
 	e.link(t, "days-tok", func(p *sqlitex.BetaProgram, _ *sqlitex.BetaInviteLink) { p.JoinCreditsExpiryDays = 14 })
 	e.link(t, "never-tok", nil)
 	for _, path := range []string{"/beta/invites/", "/api/beta/invite-previews/"} {
-		for tok, want := range map[string]string{"days-tok": "map[days:14 kind:days]", "never-tok": "map[kind:never]"} {
+		for tok, want := range map[string]map[string]any{"days-tok": wireDays(14), "never-tok": wireNever} {
 			code, body, _ := e.do(t, "GET", path+tok, "u1")
-			if code != 200 || fmt.Sprint(body["joinCreditsExpiry"]) != want {
-				t.Errorf("GET %s%s = %d %v, want joinCreditsExpiry %s", path, tok, code, body, want)
+			if code != 200 || !reflect.DeepEqual(body["joinCreditsExpiry"], want) {
+				t.Errorf("GET %s%s = %d %v, want joinCreditsExpiry %v", path, tok, code, body, want)
 			}
 		}
 		code, body, _ := e.do(t, "GET", path+"nope", "u1")
