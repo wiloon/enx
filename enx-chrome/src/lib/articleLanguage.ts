@@ -5,6 +5,8 @@
 // A share, not a fixed count: an English article that quotes a few Chinese
 // terms stays in however long it is.
 
+import { nearestAncestor } from '@/lib/paintWindow'
+
 const HAN_CHAR = /\p{Script=Han}/gu
 const ENGLISH_WORD = /\p{Script=Latin}+/gu
 
@@ -44,16 +46,12 @@ const SKIPPED_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT'])
 const ELEMENT_NODE = 1
 const TEXT_NODE = 3
 
-function nearestBlock(node: Node, root: Node): Node {
-  for (let el = node.parentElement; el; el = el.parentElement) {
-    if (el === root || BLOCK_TAGS.has(el.tagName)) return el
-  }
-  return root
-}
+const isBlockTag = (el: Element): boolean =>
+  BLOCK_TAGS.has(el.tagName.toUpperCase())
 
 /**
  * The text the language rule counts: every non-empty text node under the
- * roots (Han-only nodes included, script/style/noscript left out). Nodes that
+ * roots (whitespace-only nodes and Han-only nodes included, script/style/noscript left out). Nodes that
  * share their nearest block ancestor are concatenated, so `<b>Hel</b>lo` is
  * one word; a space goes between blocks and at `<br>`, so adjacent `<p>`s
  * never glue into one run. Feeds only the language rule, never word
@@ -65,8 +63,8 @@ export function countingText(roots: readonly Node[]): string {
   const walk = (node: Node, root: Node) => {
     if (node.nodeType === TEXT_NODE) {
       const text = node.textContent ?? ''
-      if (!text.trim()) return
-      const owner = nearestBlock(node, root)
+      if (!text) return
+      const owner = nearestAncestor(node, root, isBlockTag)
       if (owner !== block) parts.push(' ')
       block = owner
       parts.push(text)
@@ -74,8 +72,8 @@ export function countingText(roots: readonly Node[]): string {
     }
     if (node.nodeType !== ELEMENT_NODE) return
     const el = node as Element
-    if (SKIPPED_TAGS.has(el.tagName)) return
-    if (el.tagName === 'BR') block = null
+    if (SKIPPED_TAGS.has(el.tagName.toUpperCase())) return
+    if (el.tagName.toUpperCase() === 'BR') block = null
     node.childNodes.forEach(child => walk(child, root))
   }
   for (const root of roots) {

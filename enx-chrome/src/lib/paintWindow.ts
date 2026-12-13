@@ -20,6 +20,20 @@ import {
 export const isBlockDisplay = (display: string): boolean =>
   display !== '' && display !== 'inline' && display !== 'contents'
 
+// The nearest ancestor of `node` that `isBlock` accepts, or `root` when none
+// sits below it.
+export const nearestAncestor = <R extends Node>(
+  node: Node,
+  root: R,
+  isBlock: (element: Element) => boolean
+): Element | R => {
+  let current: Element | null = node.parentElement
+  while (current && (current as Node) !== root && !isBlock(current)) {
+    current = current.parentElement
+  }
+  return current ?? root
+}
+
 // Assigns each text node of one root-level collectTextNodes walk to its
 // nearest block ancestor, or to `root` when none sits below it. Walking from
 // each block instead would count nested text twice and, for an adapter
@@ -37,11 +51,7 @@ export const partitionBlocks = (
     if (!parent) continue
     let block = blockOf.get(parent)
     if (!block) {
-      let current: Element | null = parent
-      while (current && current !== root && !isBlock(current)) {
-        current = current.parentElement
-      }
-      block = current ?? root
+      block = nearestAncestor(node, root, isBlock)
       blockOf.set(parent, block)
     }
     const nodes = blocks.get(block)

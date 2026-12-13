@@ -3,13 +3,18 @@
 // script against a jsdom page and a fake background.
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
-import type { SiteOrigins } from '@/lib/siteAdapters'
 import { WORD_HIGHLIGHT_KEY } from '@/config/preferences'
 import {
   intersectionObservers,
   liveIntersectionObservers,
   showAllObserved,
 } from '@/test/fakeIntersectionObserver'
+
+import {
+  LIVE_ID,
+  loadContentScript,
+  standDownContentScripts,
+} from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
 
@@ -19,7 +24,6 @@ type Callback = (response: unknown) => void
 const ARTICLE_TEXT =
   "The Fox and the fox’s den and FOX'S tail, while the lazy dog sleeps " +
   'and the patient reader keeps reading this paragraph about animals.'
-const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
 
 const FOX = {
   Id: 'w-fox',
@@ -67,28 +71,6 @@ const releaseList = async () => {
   heldList = []
   pending.forEach(callback => callback(respond({ type: 'getReviewWords' })))
   await settle()
-}
-
-type Send = (request: unknown) => Promise<Record<string, unknown>>
-
-const loadContentScript = async (
-  origins: Partial<SiteOrigins> = {}
-): Promise<Send> => {
-  await jest.isolateModulesAsync(async () => {
-    const { config } = await import('@/config/env')
-    Object.assign(config, { rssxOrigins: [], ...origins })
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return request =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
 }
 
 const listRequests = () => sent.filter(m => m.type === 'getReviewWords')
@@ -225,9 +207,7 @@ beforeEach(() => {
 
 afterEach(() => {
   // Every script loaded so far stands down, so none leaks into the next test.
-  ;(chrome.runtime as { id?: string }).id = undefined
-  document.dispatchEvent(new Event(STAND_DOWN_EVENT))
-  ;(chrome.runtime as { id?: string }).id = LIVE_ID
+  standDownContentScripts()
   CSS.highlights.clear()
   jest.restoreAllMocks()
 })

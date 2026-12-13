@@ -2,6 +2,43 @@
 // in jsdom, reading the CSS highlights, and the geometry/popover stubs a
 // jsdom page lacks.
 
+import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
+import type { SiteOrigins } from '@/lib/siteAdapters'
+
+export const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
+
+export type Send = (request: unknown) => Promise<Record<string, unknown>>
+
+// Loads the real content script in an isolated module registry (the suite
+// must jest.mock('@/config/env')) and returns a sender for its message
+// listener.
+export const loadContentScript = async (
+  origins: Partial<SiteOrigins> = {}
+): Promise<Send> => {
+  await jest.isolateModulesAsync(async () => {
+    const { config } = await import('@/config/env')
+    Object.assign(config, { rssxOrigins: [], ...origins })
+    await import('../content/content')
+  })
+  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
+  const listener = calls[calls.length - 1][0] as (
+    request: unknown,
+    sender: unknown,
+    sendResponse: (r: unknown) => void
+  ) => unknown
+  return request =>
+    new Promise(resolve => {
+      listener(request, {}, resolve as (r: unknown) => void)
+    })
+}
+
+// Every script loaded so far stands down, so none leaks into the next test.
+export const standDownContentScripts = () => {
+  ;(chrome.runtime as { id?: string }).id = undefined
+  document.dispatchEvent(new Event(STAND_DOWN_EVENT))
+  ;(chrome.runtime as { id?: string }).id = LIVE_ID
+}
+
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 export const settle = async () => {
   for (let i = 0; i < 20; i++) await flush()

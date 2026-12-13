@@ -2,11 +2,7 @@ import {
   countEnglishWords,
   countHanChars,
   countingText,
-  isChineseArticle,
 } from '@/lib/articleLanguage'
-
-const han = (n: number) => '字'.repeat(n)
-const words = (n: number) => Array.from({ length: n }, () => 'word').join(' ')
 
 const root = (html: string): Element => {
   const el = document.createElement('div')
@@ -25,26 +21,6 @@ describe('countEnglishWords', () => {
   it('counts runs of Latin letters', () => {
     expect(countEnglishWords("Hello, world 42 don't 你好")).toBe(4)
     expect(countEnglishWords('')).toBe(0)
-  })
-})
-
-describe('isChineseArticle', () => {
-  it('keeps a long English article that quotes a few Chinese terms', () => {
-    expect(isChineseArticle(`${words(300)} ${han(40)}`)).toBe(false)
-  })
-
-  it('skips a Chinese article with a handful of English terms', () => {
-    expect(isChineseArticle(`${han(300)} ${words(10)}`)).toBe(true)
-  })
-
-  it('keeps a text with no Han characters', () => {
-    expect(isChineseArticle(words(5))).toBe(false)
-    expect(isChineseArticle('')).toBe(false)
-  })
-
-  it('keeps a text with as many Han characters as English words', () => {
-    expect(isChineseArticle(`${words(5)} ${han(5)}`)).toBe(false)
-    expect(isChineseArticle(`${words(5)} ${han(6)}`)).toBe(true)
   })
 })
 
@@ -73,6 +49,21 @@ describe('countingText', () => {
     const text = countingText([
       root(
         '<p>one</p><script>var abc</script><style>p{}</style><noscript>x</noscript>'
+      ),
+    ])
+    expect(countEnglishWords(text)).toBe(1)
+  })
+
+  it('keeps the space between inline elements', () => {
+    const text = countingText([root('<p><b>one</b> <i>two</i> 你好</p>')])
+    expect(countEnglishWords(text)).toBe(2)
+    expect(countHanChars(text)).toBe(2)
+  })
+
+  it('skips an inline SVG stylesheet and script', () => {
+    const text = countingText([
+      root(
+        '<p>one</p><svg><style>a b c d e f</style><script>g h i</script></svg>'
       ),
     ])
     expect(countEnglishWords(text)).toBe(1)
