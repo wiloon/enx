@@ -76,10 +76,6 @@ export default defineConfig(async ({ mode }) => {
       // The DSN and the on/off switch come from one function, so a build
       // without a stamped DSN carries no Sentry code (ADR-117 Decision 2).
       ...sentryDefine(sentryBuildConfig(target, env)),
-      'import.meta.env.VITE_HAN_CHAR_LIMIT':
-        env.VITE_HAN_CHAR_LIMIT === undefined
-          ? 'undefined'
-          : JSON.stringify(env.VITE_HAN_CHAR_LIMIT),
     },
     // Ensure VITE_ prefixed env vars are exposed
     envPrefix: 'VITE_',

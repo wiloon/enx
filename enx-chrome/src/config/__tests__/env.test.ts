@@ -9,7 +9,6 @@ const BUILD_ENV_KEYS = [
   'MODE',
   'VITE_API_BASE_URL',
   'VITE_ENX_UI_ORIGINS',
-  'VITE_HAN_CHAR_LIMIT',
   'VITE_BUILD_COMMIT',
   'VITE_BUILD_TIME',
 ] as const
@@ -103,15 +102,5 @@ describe('build target', () => {
     })
     expect(config.apiBaseUrl).toBe('http://192.168.50.71:8090')
     expect(config.uiOrigins).toEqual(['https://a.example', 'https://b.example'])
-  })
-})
-
-describe('Chinese-article limit (VITE_HAN_CHAR_LIMIT)', () => {
-  it('defaults to 20', () => {
-    expect(loadEnv({}).config.hanCharLimit).toBe(20)
-  })
-
-  it('takes the build env value', () => {
-    expect(loadEnv({ VITE_HAN_CHAR_LIMIT: '5' }).config.hanCharLimit).toBe(5)
   })
 })

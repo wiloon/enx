@@ -13,7 +13,6 @@ export type BuildEnvKey =
   | 'VITE_ENX_UI_ORIGINS'
   | 'VITE_RSSX_ORIGINS'
   | 'VITE_SENTRY_DSN'
-  | 'VITE_HAN_CHAR_LIMIT'
   | 'VITE_BUILD_COMMIT'
   | 'VITE_BUILD_TIME'
 
@@ -39,8 +38,6 @@ export const readBuildEnv = (key: BuildEnvKey): string | undefined => {
       return import.meta.env.VITE_RSSX_ORIGINS
     case 'VITE_SENTRY_DSN':
       return import.meta.env.VITE_SENTRY_DSN
-    case 'VITE_HAN_CHAR_LIMIT':
-      return import.meta.env.VITE_HAN_CHAR_LIMIT
     case 'VITE_BUILD_COMMIT':
       return import.meta.env.VITE_BUILD_COMMIT
     case 'VITE_BUILD_TIME':
