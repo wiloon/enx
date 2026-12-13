@@ -12,7 +12,7 @@ import {
   installPageStubs,
   loadContentScript as loadDriverScript,
   settle,
-  lookupAnswer,
+  backgroundAnswer,
   type Send,
   textHolding,
 } from '@/test/contentPageDriver'
@@ -54,22 +54,11 @@ let stored: ReadingAnchor | null
 let recordReply: unknown
 let openReply: () => unknown
 
-const respond = (message: Message & { word?: string }): unknown => {
-  switch (message.type) {
-    case 'getReviewWords':
-      return { success: true, reviewWords: [] }
-    case 'getOneWord':
-      return lookupAnswer(message.word)
-    case 'shouldAutoEnable':
-      return { success: true, autoEnable: false }
-    case 'openReadingPosition':
-      return openReply()
-    case 'recordReadingPosition':
-      return recordReply
-    default:
-      return { success: true }
-  }
-}
+const respond = (message: Message & { word?: string }): unknown =>
+  backgroundAnswer(message, {
+    openReadingPosition: () => openReply(),
+    recordReadingPosition: () => recordReply,
+  })
 
 let sendToContent: Send
 

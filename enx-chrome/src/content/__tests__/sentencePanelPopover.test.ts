@@ -7,10 +7,10 @@
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import {
+  backgroundAnswer,
   clickWordIn as clickWord,
   installPageStubs,
   loadContentScript,
-  lookupAnswer,
   settle,
   type Send,
 } from '@/test/contentPageDriver'
@@ -33,20 +33,7 @@ const PAGE = `
 let sent: Message[]
 let openSentencePanel: (callback: Callback) => void
 
-const respond = (message: Message): unknown => {
-  switch (message.type) {
-    case 'getReviewWords':
-      return { success: true, reviewWords: [] }
-    case 'getOneWord':
-      return lookupAnswer(message.word)
-    case 'shouldAutoEnable':
-      return { success: true, autoEnable: false }
-    case 'openReadingPosition':
-      return { ok: true, position: null }
-    default:
-      return { success: true }
-  }
-}
+const respond = (message: Message): unknown => backgroundAnswer(message)
 
 let sendToContent: Send
 

@@ -49,6 +49,28 @@ export const lookupAnswer = (word?: string) => ({
   },
 })
 
+// A fake background that answers the messages every page needs; `overrides`
+// replaces the answer for a message type.
+export const backgroundAnswer = (
+  message: { type?: string; word?: string },
+  overrides: Record<string, () => unknown> = {}
+): unknown => {
+  const override = message.type && overrides[message.type]
+  if (override) return override()
+  switch (message.type) {
+    case 'getReviewWords':
+      return { success: true, reviewWords: [] }
+    case 'getOneWord':
+      return lookupAnswer(message.word)
+    case 'shouldAutoEnable':
+      return { success: true, autoEnable: false }
+    case 'openReadingPosition':
+      return { ok: true, position: null }
+    default:
+      return { success: true }
+  }
+}
+
 export class FakeNavigation {
   listeners: ((event: NavigateEvent) => void)[] = []
   addEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
