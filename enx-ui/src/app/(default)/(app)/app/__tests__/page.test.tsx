@@ -366,7 +366,9 @@ describe('plan card beta pool', () => {
   const week = 7 * 24 * 60 * 60
 
   it('adds the live beta pool to the total and names it with its expiry', async () => {
-    mockOverview.mockResolvedValue(overview({ vocab: { total: 5, mastered: 0 } }))
+    mockOverview.mockResolvedValue(
+      overview({ vocab: { total: 5, mastered: 0 } })
+    )
     billingWithBeta(500, Math.floor(Date.now() / 1000) + week)
     renderPage()
     expect(
@@ -376,7 +378,9 @@ describe('plan card beta pool', () => {
   })
 
   it('shows no beta line for an empty or expired pool', async () => {
-    mockOverview.mockResolvedValue(overview({ vocab: { total: 5, mastered: 0 } }))
+    mockOverview.mockResolvedValue(
+      overview({ vocab: { total: 5, mastered: 0 } })
+    )
     billingWithBeta(500, Math.floor(Date.now() / 1000) - week)
     renderPage()
     await screen.findByText(/from plan/)
