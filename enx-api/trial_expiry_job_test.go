@@ -10,6 +10,19 @@ import (
 	"enx-api/utils/sqlitex/sqlitextest"
 )
 
+// startJob runs a periodic job in the background and stops it when the test
+// ends.
+func startJob(t *testing.T, job func(ctx context.Context)) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		job(ctx)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+}
+
 // The trial expiry job sweeps the ledger it is given as soon as it starts,
 // without waiting for the hourly tick.
 func TestTrialExpiryJobSweepsTheLedgerItIsGiven(t *testing.T) {
@@ -22,13 +35,7 @@ func TestTrialExpiryJobSweepsTheLedgerItIsGiven(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		runTrialExpiry(ctx, credit.NewLedger(db))
-	}()
-	t.Cleanup(func() { cancel(); <-done })
+	startJob(t, func(ctx context.Context) { runTrialExpiry(ctx, credit.NewLedger(db)) })
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {

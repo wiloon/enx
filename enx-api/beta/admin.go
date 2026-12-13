@@ -48,6 +48,23 @@ type Program struct {
 // bound of 367 days, not the calendar rule the date picker enforces.
 const MaxProgramSpan = 367 * 24 * time.Hour
 
+// ValidateExtension checks moving a program's scheduled end to newEnd as of at,
+// given the stored row: it must be running (not ended, not past its end), have
+// an end date, and the new end must be later and inside MaxProgramSpan.
+func ValidateExtension(endedAt, endsAt *time.Time, newEnd, at time.Time) error {
+	switch {
+	case EffectiveEnd(endedAt, endsAt, at) != nil:
+		return ErrProgramEnded
+	case endsAt == nil:
+		return &InvalidError{Message: "This program has no end date to extend."}
+	case !newEnd.After(*endsAt):
+		return &InvalidError{Message: "ends_at must be later than the current end."}
+	case newEnd.After(at.Add(MaxProgramSpan)):
+		return &InvalidError{Message: "ends_at must be at most 367 days ahead."}
+	}
+	return nil
+}
+
 // EffectiveEnd is when the program ended as of at: the stored end, else the
 // scheduled end once it has passed, else nil.
 func EffectiveEnd(endedAt, endsAt *time.Time, at time.Time) *time.Time {
@@ -106,12 +123,30 @@ type AdminRepository interface {
 	// EndProgram ends the program and its active memberships in one
 	// transaction.
 	EndProgram(ctx context.Context, id int64, now func() time.Time) (Program, error)
+	// ExtendProgram moves a running program's scheduled end later. It rechecks
+	// the program inside its transaction and returns an InvalidError or
+	// ErrProgramEnded for a refusal, changing nothing.
+	ExtendProgram(ctx context.Context, id int64, endsAt time.Time, now func() time.Time) (Program, error)
 	// CreateLink returns ErrProgramEnded under an ended program.
 	CreateLink(ctx context.Context, in LinkInput, now func() time.Time) (Link, error)
 	ListLinks(ctx context.Context, programID int64, at time.Time) ([]Link, error)
 	RevokeLink(ctx context.Context, id int64, now func() time.Time) (Link, error)
-	ListMembers(ctx context.Context, programID int64) ([]Member, error)
+	ListMembers(ctx context.Context, programID int64, at time.Time) ([]Member, error)
 	RemoveMember(ctx context.Context, id int64, now func() time.Time) (Member, error)
+}
+
+// EndedProgram is one program a sweep ended and how many active memberships
+// it ended with it.
+type EndedProgram struct {
+	ProgramID   int64
+	Memberships int64
+}
+
+// ProgramSweep is what one pass of the program-end job did. Errors holds the
+// programs left for the next pass.
+type ProgramSweep struct {
+	Ended  []EndedProgram
+	Errors []error
 }
 
 // Admin is the admin operations of ADR-102 Decision 7.
@@ -166,6 +201,13 @@ func (a *Admin) EndProgram(ctx context.Context, id int64) (Program, error) {
 	return a.repo.EndProgram(ctx, id, a.now)
 }
 
+// ExtendProgram moves a running program's end to endsAt (ADR-123 Decision 6).
+// The rules that depend on the stored row are checked by the repository inside
+// its transaction.
+func (a *Admin) ExtendProgram(ctx context.Context, id int64, endsAt time.Time) (Program, error) {
+	return a.repo.ExtendProgram(ctx, id, endsAt, a.now)
+}
+
 // CreateLink validates the settings and stores a link with a fresh token.
 func (a *Admin) CreateLink(ctx context.Context, programID, maxClaims int64, allowedEmail string, expiresAt *time.Time) (Link, error) {
 	at := a.now()
@@ -200,7 +242,7 @@ func (a *Admin) RevokeLink(ctx context.Context, id int64) (Link, error) {
 }
 
 func (a *Admin) ListMembers(ctx context.Context, programID int64) ([]Member, error) {
-	return a.repo.ListMembers(ctx, programID)
+	return a.repo.ListMembers(ctx, programID, a.now())
 }
 
 func (a *Admin) RemoveMember(ctx context.Context, id int64) (Member, error) {

@@ -11,9 +11,14 @@ import (
 )
 
 // MembershipQueries reads a user's beta memberships.
-type MembershipQueries struct{ db *gorm.DB }
+type MembershipQueries struct {
+	db  *gorm.DB
+	now func() time.Time
+}
 
-func NewMembershipQueries(db *gorm.DB) *MembershipQueries { return &MembershipQueries{db: db} }
+func NewMembershipQueries(db *gorm.DB, now func() time.Time) *MembershipQueries {
+	return &MembershipQueries{db: db, now: now}
+}
 
 type membershipRow struct {
 	ProgramId      int64
@@ -22,6 +27,7 @@ type membershipRow struct {
 	EndedAt        *int64
 	EndReason      *string
 	CreditsGranted int64
+	ProgramEndsAt  *int64
 }
 
 // MembershipsOf returns every membership of the user, ended ones included,
@@ -30,7 +36,8 @@ func (q *MembershipQueries) MembershipsOf(ctx context.Context, userID string) ([
 	var rows []membershipRow
 	err := q.db.WithContext(ctx).Model(&sqlitex.BetaMembership{}).
 		Select("beta_memberships.program_id, beta_programs.name, beta_memberships.started_at, "+
-			"beta_memberships.ended_at, beta_memberships.end_reason, beta_memberships.credits_granted").
+			"beta_memberships.ended_at, beta_memberships.end_reason, beta_memberships.credits_granted, "+
+			"beta_programs.ends_at AS program_ends_at").
 		Joins("JOIN beta_programs ON beta_programs.id = beta_memberships.program_id").
 		Where("beta_memberships.user_id = ?", userID).
 		Order("beta_memberships.started_at DESC, beta_memberships.id DESC").
@@ -38,15 +45,13 @@ func (q *MembershipQueries) MembershipsOf(ctx context.Context, userID string) ([
 	if err != nil {
 		return nil, err
 	}
+	at := q.now()
 	out := make([]beta.UserMembership, len(rows))
 	for i, r := range rows {
 		out[i] = beta.UserMembership{
-			ProgramID: r.ProgramId, Program: r.Name, StartedAt: time.UnixMilli(r.StartedAt),
-			EndedAt: msPtr(r.EndedAt), CreditsGranted: r.CreditsGranted,
+			ProgramID: r.ProgramId, Program: r.Name, StartedAt: time.UnixMilli(r.StartedAt), CreditsGranted: r.CreditsGranted,
 		}
-		if r.EndReason != nil {
-			out[i].EndReason = *r.EndReason
-		}
+		out[i].EndedAt, out[i].EndReason = membershipEnd(r.EndedAt, r.EndReason, r.ProgramEndsAt, at)
 	}
 	return out, nil
 }
@@ -57,7 +62,8 @@ func (q *MembershipQueries) ActiveProgramNames(ctx context.Context, userID strin
 	names := []string{}
 	err := q.db.WithContext(ctx).Model(&sqlitex.BetaMembership{}).
 		Joins("JOIN beta_programs ON beta_programs.id = beta_memberships.program_id").
-		Where("beta_memberships.user_id = ? AND beta_memberships.ended_at IS NULL", userID).
+		Where("beta_memberships.user_id = ? AND beta_memberships.ended_at IS NULL "+
+			"AND (beta_programs.ends_at IS NULL OR beta_programs.ends_at > ?)", userID, q.now().UnixMilli()).
 		Order("beta_memberships.started_at, beta_memberships.id").
 		Pluck("beta_programs.name", &names).Error
 	return names, err

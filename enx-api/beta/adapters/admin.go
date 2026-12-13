@@ -53,6 +53,23 @@ func memberOf(m sqlitex.BetaMembership, email string) beta.Member {
 	return out
 }
 
+// membershipEnd is when a membership ended as of at and why: its stored end
+// and reason, else (ADR-123 Decision 6) the scheduled end of its program once
+// passed with program_ended, else nil.
+func membershipEnd(endedAt *int64, reason *string, programEndsAt *int64, at time.Time) (*time.Time, string) {
+	if endedAt != nil {
+		r := ""
+		if reason != nil {
+			r = *reason
+		}
+		return msPtr(endedAt), r
+	}
+	if end := beta.EffectiveEnd(nil, msPtr(programEndsAt), at); end != nil {
+		return end, beta.EndReasonProgramEnded
+	}
+	return nil, ""
+}
+
 // endedAtMs is when p ended as of at (ADR-123): its stored end, else its
 // scheduled end once passed, else nil.
 func endedAtMs(p sqlitex.BetaProgram, at time.Time) *int64 {
@@ -93,10 +110,41 @@ func (s *AdminStore) CreateProgram(ctx context.Context, name string, joinCredits
 	return programOf(p), nil
 }
 
+// endProgramRows sets ended_at on program id and, with reason program_ended,
+// on its still-active memberships, in the caller's transaction. It returns how
+// many memberships it ended.
+func endProgramRows(tx *gorm.DB, id, ms int64) (int64, error) {
+	if err := tx.Model(&sqlitex.BetaProgram{}).Where("id = ?", id).Update("ended_at", ms).Error; err != nil {
+		return 0, err
+	}
+	res := tx.Model(&sqlitex.BetaMembership{}).Where("program_id = ? AND ended_at IS NULL", id).
+		Updates(map[string]any{"ended_at": ms, "end_reason": beta.EndReasonProgramEnded})
+	return res.RowsAffected, res.Error
+}
+
 // EndProgram sets the program's ended_at and ends its still-active
 // memberships in one transaction; an ended program is returned unchanged. A
 // program past its scheduled end keeps that instant, not the later click time.
 func (s *AdminStore) EndProgram(ctx context.Context, id int64, now func() time.Time) (beta.Program, error) {
+	return s.changeProgram(ctx, id, now, func(tx *gorm.DB, p *sqlitex.BetaProgram, at time.Time) error {
+		if p.EndedAt == nil {
+			ms := at.UnixMilli()
+			if end := endedAtMs(*p, at); end != nil {
+				ms = *end
+			}
+			if _, err := endProgramRows(tx, id, ms); err != nil {
+				return err
+			}
+			p.EndedAt = &ms
+		}
+		return nil
+	})
+}
+
+// changeProgram reads program id inside a writer transaction, lets change
+// update it and its rows, and returns the program as changed. now is sampled
+// once the transaction holds the lock.
+func (s *AdminStore) changeProgram(ctx context.Context, id int64, now func() time.Time, change func(tx *gorm.DB, p *sqlitex.BetaProgram, at time.Time) error) (beta.Program, error) {
 	var out beta.Program
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		at := now()
@@ -104,24 +152,31 @@ func (s *AdminStore) EndProgram(ctx context.Context, id int64, now func() time.T
 		if err != nil {
 			return err
 		}
-		if p.EndedAt == nil {
-			ms := at.UnixMilli()
-			if end := endedAtMs(p, at); end != nil {
-				ms = *end
-			}
-			if err := tx.Model(&sqlitex.BetaProgram{}).Where("id = ?", id).Update("ended_at", ms).Error; err != nil {
-				return err
-			}
-			if err := tx.Model(&sqlitex.BetaMembership{}).Where("program_id = ? AND ended_at IS NULL", id).
-				Updates(map[string]any{"ended_at": ms, "end_reason": beta.EndReasonProgramEnded}).Error; err != nil {
-				return err
-			}
-			p.EndedAt = &ms
+		if err := change(tx, &p, at); err != nil {
+			return err
 		}
 		out = programOf(p)
 		return nil
 	})
 	return out, err
+}
+
+// ExtendProgram moves the scheduled end of a running program later. The
+// program is read inside the writer transaction, so a request that queued for
+// the lock across ends_at is refused as ended, and the new end must be strictly
+// later than the stored one and inside the safety bound (ADR-123 Decision 6).
+func (s *AdminStore) ExtendProgram(ctx context.Context, id int64, endsAt time.Time, now func() time.Time) (beta.Program, error) {
+	return s.changeProgram(ctx, id, now, func(tx *gorm.DB, p *sqlitex.BetaProgram, at time.Time) error {
+		if err := beta.ValidateExtension(msPtr(p.EndedAt), msPtr(p.EndsAt), endsAt, at); err != nil {
+			return err
+		}
+		ms := endsAt.UnixMilli()
+		if err := tx.Model(&sqlitex.BetaProgram{}).Where("id = ?", id).Update("ends_at", ms).Error; err != nil {
+			return err
+		}
+		p.EndsAt = &ms
+		return nil
+	})
 }
 
 func (s *AdminStore) CreateLink(ctx context.Context, in beta.LinkInput, now func() time.Time) (beta.Link, error) {
@@ -198,8 +253,11 @@ func (s *AdminStore) RevokeLink(ctx context.Context, id int64, now func() time.T
 	return out, err
 }
 
-func (s *AdminStore) ListMembers(ctx context.Context, programID int64) ([]beta.Member, error) {
-	if _, err := s.program(s.db.WithContext(ctx), programID); err != nil {
+// ListMembers reports a membership of a program past its scheduled end as
+// ended at that instant, even before a sweep has stored it.
+func (s *AdminStore) ListMembers(ctx context.Context, programID int64, at time.Time) ([]beta.Member, error) {
+	p, err := s.program(s.db.WithContext(ctx), programID)
+	if err != nil {
 		return nil, err
 	}
 	var rows []sqlitex.BetaMembership
@@ -213,6 +271,7 @@ func (s *AdminStore) ListMembers(ctx context.Context, programID int64) ([]beta.M
 	out := make([]beta.Member, len(rows))
 	for i, r := range rows {
 		out[i] = memberOf(r, emails[r.UserId])
+		out[i].EndedAt, out[i].EndReason = membershipEnd(r.EndedAt, r.EndReason, p.EndsAt, at)
 	}
 	return out, nil
 }

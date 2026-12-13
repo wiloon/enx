@@ -310,7 +310,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	}
 
 	// /api/me — requires authentication (Clerk session JWT)
-	betaMemberships := betaadapters.NewMembershipQueries(db)
+	betaMemberships := betaadapters.NewMembershipQueries(db, time.Now)
 	apiGroup.GET("/me", accounthttp.GetMe(admins, func(id string) accounthttp.Profile {
 		u, ok, err := users.Get(context.Background(), id)
 		if err != nil || !ok {

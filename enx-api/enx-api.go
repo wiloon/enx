@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"enx-api/account"
+	"enx-api/beta"
+	betaadapters "enx-api/beta/adapters"
 	"enx-api/billing/credit"
 	"enx-api/config"
 	dictadapters "enx-api/dictionary/adapters"
@@ -101,6 +103,9 @@ func main() {
 		runStatsIngestLogCleanup(appCtx, application.DB(), cfg.Stats.Ingest.LogTTL(), cfg.Stats.LookupEvents.RetentionDays, userStats)
 	})
 	tasks.start("trial expiry", func() { runTrialExpiry(appCtx, ledger) })
+	tasks.start("beta program end", func() {
+		runBetaProgramEnd(appCtx, betaadapters.NewProgramSweeper(application.DB(), time.Now))
+	})
 	// Referrer rewards need Stripe to check each payment for a refund or
 	// dispute; without it they stay pending until it is configured.
 	if stripeClient != nil {
@@ -275,6 +280,32 @@ func runTrialExpiry(ctx context.Context, ledger *credit.Ledger) {
 	}
 
 	runPeriodic(ctx, time.Hour, sweep)
+}
+
+// runBetaProgramEnd ends the beta programs whose scheduled end has passed
+// (ADR-123 Decision 6), once on start and then hourly. A program that fails is
+// retried on the next run.
+func runBetaProgramEnd(ctx context.Context, sweeper *betaadapters.ProgramSweeper) {
+	sweep := func(ctx context.Context) {
+		run, err := sweeper.EndDuePrograms(ctx)
+		reportBetaProgramSweep(ctx, run, err)
+	}
+
+	runPeriodic(ctx, time.Hour, sweep)
+}
+
+// reportBetaProgramSweep logs what one program-end pass did, a partial pass
+// cut short by shutdown included, then the pass's failure if any.
+func reportBetaProgramSweep(ctx context.Context, run beta.ProgramSweep, err error) {
+	for _, rowErr := range run.Errors {
+		logger.Warnf("beta: program left for the next run: %v", rowErr)
+	}
+	for _, ended := range run.Ended {
+		logger.Infof("beta: program %d ended at its end date with %d active membership(s)", ended.ProgramID, ended.Memberships)
+	}
+	if err != nil {
+		logJobFailure(ctx, "beta: end due programs", err)
+	}
 }
 
 // reportRewardRun logs what one referral reward pass did, a partial pass
