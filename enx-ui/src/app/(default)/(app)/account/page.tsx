@@ -64,7 +64,9 @@ export default function AccountPage() {
                           : undefined
                       }
                     >
-                      {standing === 'tester' ? 'Beta Tester' : 'Beta participant'}
+                      {standing === 'tester'
+                        ? 'Beta Tester'
+                        : 'Beta participant'}
                     </span>
                   </p>
                 )}
