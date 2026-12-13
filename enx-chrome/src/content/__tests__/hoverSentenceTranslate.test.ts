@@ -8,7 +8,6 @@ import { LOOKUP_FAILED_MESSAGE } from '@/lib/extensionContext'
 import { WordProcessor } from '@/lib/wordProcessor'
 import {
   loadContentScript,
-  settle,
   SPA_ORIGINS,
   textHolding,
 } from '@/test/contentPageDriver'
@@ -76,7 +75,12 @@ const respond = (message: Message): unknown => {
   }
 }
 
-const pointAtWord = (selector: string, word: string) => {
+// Fake timers here, so the settle advances the clock instead of waiting on it.
+const settle = async () => {
+  for (let i = 0; i < 20; i++) await jest.advanceTimersByTimeAsync(1)
+}
+
+const pointAtWord =(selector: string, word: string) => {
   const text = textHolding(selector, word)
   const offset = text.data.indexOf(word) + 1
   ;(
