@@ -50,8 +50,10 @@ func TestExtendProgramStoresALaterEnd(t *testing.T) {
 		t.Errorf("stored ends_at = %v, want %d", got, later)
 	}
 
-	// An end-of-day instant past now+365×24h but inside the safety bound.
-	farEnd := at.Add(366*24*time.Hour + 23*time.Hour).UnixMilli()
+	// The end of the UTC date 365 calendar days ahead: past now+365×24h (the
+	// picker's last day) but inside the safety bound.
+	y, m, d := at.UTC().Date()
+	farEnd := time.Date(y, m, d+365, 23, 59, 59, 0, time.UTC).UnixMilli()
 	if code, body := e.extend(t, programID, map[string]any{"ends_at": farEnd}); code != 200 || obj(t, body, "program")["ends_at"] != float64(farEnd) {
 		t.Errorf("extend to %d = %d %v, want 200", farEnd, code, body)
 	}

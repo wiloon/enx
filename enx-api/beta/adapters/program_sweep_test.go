@@ -87,6 +87,17 @@ func TestSweepEndsDueProgramsAtTheirScheduledEnd(t *testing.T) {
 	if err := db.Create(&sqlitex.CreditAccount{UserId: "a", BetaBalance: 77}).Error; err != nil {
 		t.Fatal(err)
 	}
+	grant := sqlitex.CreditTransaction{Id: "beta:a", UserId: "a", Type: "GRANT_BETA", Amount: joinCredits, BalanceAfter: joinCredits, Note: "Due", CreatedAt: due.UnixMilli()}
+	if err := db.Create(&grant).Error; err != nil {
+		t.Fatal(err)
+	}
+	wantGrantKept := func(label string) {
+		t.Helper()
+		var got []sqlitex.CreditTransaction
+		if err := db.Where("type = ?", "GRANT_BETA").Find(&got).Error; err != nil || len(got) != 1 || got[0] != grant {
+			t.Errorf("%s: GRANT_BETA rows = %+v, %v, want the seeded row unchanged", label, got, err)
+		}
+	}
 	sweeper := newSweeper(db)
 
 	run, err := sweeper.EndDuePrograms(context.Background())
@@ -111,6 +122,8 @@ func TestSweepEndsDueProgramsAtTheirScheduledEnd(t *testing.T) {
 		t.Errorf("balance = %d, %v, want 77 untouched", acct.BetaBalance, err)
 	}
 
+	wantGrantKept("after the first sweep")
+
 	again, err := sweeper.EndDuePrograms(context.Background())
 	if err != nil || len(again.Ended) != 0 {
 		t.Errorf("second sweep = %+v, %v, want nothing", again, err)
@@ -118,6 +131,7 @@ func TestSweepEndsDueProgramsAtTheirScheduledEnd(t *testing.T) {
 	if a2 := member(t, db, "a"); *a2.EndedAt != due.UnixMilli() {
 		t.Errorf("second sweep changed the membership: %+v", a2)
 	}
+	wantGrantKept("after the second sweep")
 }
 
 // An admin extends the program after the sweep selected it: the per-program
@@ -176,6 +190,21 @@ func TestSweepFailureRollsBackThatProgramAndContinues(t *testing.T) {
 	if program(t, db, goodID).EndedAt == nil || member(t, db, "b").EndedAt == nil {
 		t.Error("the other due program was not ended")
 	}
+
+	// Recovery: with the failure gone, the next pass ends the failed program at
+	// its scheduled end.
+	if err := db.Exec("DROP TRIGGER fail_end").Error; err != nil {
+		t.Fatal(err)
+	}
+	next, err := newSweeper(db).EndDuePrograms(context.Background())
+	if err != nil || len(next.Errors) != 0 || len(next.Ended) != 1 || next.Ended[0].ProgramID != badID || next.Ended[0].Memberships != 1 {
+		t.Fatalf("next pass = %+v, %v, want only the failed program ended", next, err)
+	}
+	if p := program(t, db, badID); p.EndedAt == nil || *p.EndedAt != due.UnixMilli() {
+		t.Errorf("recovered program ended_at = %v, want ends_at %d", p.EndedAt, due.UnixMilli())
+	}
+	a := member(t, db, "a")
+	wantEnded(t, "recovered member", a.EndedAt, a.EndReason, due)
 }
 
 func TestReadsTreatAMembershipOfAPastDueProgramAsEnded(t *testing.T) {

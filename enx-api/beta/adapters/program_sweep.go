@@ -72,15 +72,11 @@ func (s *ProgramSweeper) EndDueProgram(ctx context.Context, id int64) (*beta.End
 			return nil
 		}
 		end := *p.EndsAt
-		if err := tx.Model(&sqlitex.BetaProgram{}).Where("id = ?", id).Update("ended_at", end).Error; err != nil {
+		n, err := endProgramRows(tx, id, end)
+		if err != nil {
 			return err
 		}
-		res := tx.Model(&sqlitex.BetaMembership{}).Where("program_id = ? AND ended_at IS NULL", id).
-			Updates(map[string]any{"ended_at": end, "end_reason": beta.EndReasonProgramEnded})
-		if res.Error != nil {
-			return res.Error
-		}
-		ended = &beta.EndedProgram{ProgramID: id, Memberships: res.RowsAffected}
+		ended = &beta.EndedProgram{ProgramID: id, Memberships: n}
 		return nil
 	})
 	if err != nil {

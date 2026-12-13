@@ -48,6 +48,23 @@ type Program struct {
 // bound of 367 days, not the calendar rule the date picker enforces.
 const MaxProgramSpan = 367 * 24 * time.Hour
 
+// ValidateExtension checks moving a program's scheduled end to newEnd as of at,
+// given the stored row: it must be running (not ended, not past its end), have
+// an end date, and the new end must be later and inside MaxProgramSpan.
+func ValidateExtension(endedAt, endsAt *time.Time, newEnd, at time.Time) error {
+	switch {
+	case EffectiveEnd(endedAt, endsAt, at) != nil:
+		return ErrProgramEnded
+	case endsAt == nil:
+		return &InvalidError{Message: "This program has no end date to extend."}
+	case !newEnd.After(*endsAt):
+		return &InvalidError{Message: "ends_at must be later than the current end."}
+	case newEnd.After(at.Add(MaxProgramSpan)):
+		return &InvalidError{Message: "ends_at must be at most 367 days ahead."}
+	}
+	return nil
+}
+
 // EffectiveEnd is when the program ended as of at: the stored end, else the
 // scheduled end once it has passed, else nil.
 func EffectiveEnd(endedAt, endsAt *time.Time, at time.Time) *time.Time {

@@ -110,6 +110,18 @@ func (s *AdminStore) CreateProgram(ctx context.Context, name string, joinCredits
 	return programOf(p), nil
 }
 
+// endProgramRows sets ended_at on program id and, with reason program_ended,
+// on its still-active memberships, in the caller's transaction. It returns how
+// many memberships it ended.
+func endProgramRows(tx *gorm.DB, id, ms int64) (int64, error) {
+	if err := tx.Model(&sqlitex.BetaProgram{}).Where("id = ?", id).Update("ended_at", ms).Error; err != nil {
+		return 0, err
+	}
+	res := tx.Model(&sqlitex.BetaMembership{}).Where("program_id = ? AND ended_at IS NULL", id).
+		Updates(map[string]any{"ended_at": ms, "end_reason": beta.EndReasonProgramEnded})
+	return res.RowsAffected, res.Error
+}
+
 // EndProgram sets the program's ended_at and ends its still-active
 // memberships in one transaction; an ended program is returned unchanged. A
 // program past its scheduled end keeps that instant, not the later click time.
@@ -120,11 +132,7 @@ func (s *AdminStore) EndProgram(ctx context.Context, id int64, now func() time.T
 			if end := endedAtMs(*p, at); end != nil {
 				ms = *end
 			}
-			if err := tx.Model(&sqlitex.BetaProgram{}).Where("id = ?", id).Update("ended_at", ms).Error; err != nil {
-				return err
-			}
-			if err := tx.Model(&sqlitex.BetaMembership{}).Where("program_id = ? AND ended_at IS NULL", id).
-				Updates(map[string]any{"ended_at": ms, "end_reason": beta.EndReasonProgramEnded}).Error; err != nil {
+			if _, err := endProgramRows(tx, id, ms); err != nil {
 				return err
 			}
 			p.EndedAt = &ms
@@ -159,15 +167,8 @@ func (s *AdminStore) changeProgram(ctx context.Context, id int64, now func() tim
 // later than the stored one and inside the safety bound (ADR-123 Decision 6).
 func (s *AdminStore) ExtendProgram(ctx context.Context, id int64, endsAt time.Time, now func() time.Time) (beta.Program, error) {
 	return s.changeProgram(ctx, id, now, func(tx *gorm.DB, p *sqlitex.BetaProgram, at time.Time) error {
-		switch {
-		case p.EndedAt != nil || (p.EndsAt != nil && !at.Before(time.UnixMilli(*p.EndsAt))):
-			return beta.ErrProgramEnded
-		case p.EndsAt == nil:
-			return &beta.InvalidError{Message: "This program has no end date to extend."}
-		case endsAt.UnixMilli() <= *p.EndsAt:
-			return &beta.InvalidError{Message: "ends_at must be later than the current end."}
-		case endsAt.After(at.Add(beta.MaxProgramSpan)):
-			return &beta.InvalidError{Message: "ends_at must be at most 367 days ahead."}
+		if err := beta.ValidateExtension(msPtr(p.EndedAt), msPtr(p.EndsAt), endsAt, at); err != nil {
+			return err
 		}
 		ms := endsAt.UnixMilli()
 		if err := tx.Model(&sqlitex.BetaProgram{}).Where("id = ?", id).Update("ends_at", ms).Error; err != nil {
