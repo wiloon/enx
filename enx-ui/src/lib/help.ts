@@ -22,6 +22,12 @@ export const HELP_GUIDES = [
     description:
       'Turn Chinese or rough English into natural workplace English.',
   },
+  {
+    href: '/help/explanation-language',
+    title: 'Switch explanations between Chinese and English',
+    description:
+      'Choose the explanation language and see what English mode changes.',
+  },
 ] as const
 
 // Temporary installation note; remove this and its uses when #560 is verified,

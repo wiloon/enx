@@ -319,6 +319,19 @@ describe('explanation language (ADR-129)', () => {
     expect(shown(select)).toBe('English')
   })
 
+  it('links the Explanations card to the help article', async () => {
+    api.getPreferences.mockResolvedValue({
+      success: true,
+      data: withLanguage('en'),
+    })
+    renderPage()
+    expect(
+      await screen.findByRole('link', {
+        name: 'How explanation languages work',
+      })
+    ).toHaveAttribute('href', '/help/explanation-language')
+  })
+
   it('has the word list loaded again in the saved language', async () => {
     api.getPreferences.mockResolvedValue({
       success: true,

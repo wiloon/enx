@@ -5,6 +5,10 @@ const guides = [
   { path: '/help/install', title: 'Install from the Chrome Web Store' },
   { path: '/help/install/offline', title: 'Install manually from a ZIP file' },
   { path: '/help/get-started', title: 'Get started with Catglish' },
+  {
+    path: '/help/explanation-language',
+    title: 'Switch explanations between Chinese and English',
+  },
 ]
 
 for (const theme of ['light', 'dark'] as const) {

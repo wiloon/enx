@@ -103,6 +103,12 @@ export default function SettingsPage() {
                 ))}
               </select>
             </div>
+            <Link
+              href="/help/explanation-language"
+              className="text-sm text-brand underline-offset-4 hover:underline"
+            >
+              How explanation languages work
+            </Link>
             {saveLanguage.isError && (
               <p role="alert" className="text-sm text-destructive">
                 {SAVE_FAILED_MESSAGE}
