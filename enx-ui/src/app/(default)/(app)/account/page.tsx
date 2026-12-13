@@ -9,7 +9,11 @@ import { Input } from '@/components/ui/input'
 import PageHeader from '@/components/app/PageHeader'
 import AccountAvatar from '@/components/app/AccountAvatar'
 import { useMe } from '@/hooks/useMe'
-import { joinDateLabel } from '@/lib/accountProfile'
+import {
+  betaStanding,
+  betaStatusLabel,
+  joinDateLabel,
+} from '@/lib/accountProfile'
 import { totalCredits } from '@/lib/credits'
 import { subscriptionStatusLabel } from '@/lib/plans'
 import { apiService } from '@/services/api'
@@ -21,6 +25,8 @@ const linkClass = 'text-sm font-medium text-brand hover:underline'
 // edited in Clerk; plan changes happen on /billing.
 export default function AccountPage() {
   const { me, isLoading, error } = useMe()
+  const standing = me ? betaStanding(me) : null
+  const memberships = me?.betaMemberships ?? []
 
   return (
     <div className="container mx-auto max-w-2xl space-y-6 p-6 md:p-8">
@@ -48,13 +54,19 @@ export default function AccountPage() {
               <AccountAvatar me={me} className="size-14 text-base" />
               <div className="min-w-0 space-y-0.5">
                 <p className="truncate font-medium">{me.name}</p>
-                {me.betaPrograms.length > 0 && (
+                {standing && (
                   <p>
                     <span
                       className="inline-block rounded-full bg-brand/10 px-2 py-0.5 text-xs font-medium text-brand"
-                      title={me.betaPrograms.join(', ')}
+                      title={
+                        standing === 'tester'
+                          ? me.betaPrograms.join(', ')
+                          : undefined
+                      }
                     >
-                      Beta Tester
+                      {standing === 'tester'
+                        ? 'Beta Tester'
+                        : 'Beta participant'}
                     </span>
                   </p>
                 )}
@@ -69,6 +81,34 @@ export default function AccountPage() {
               </div>
             </CardContent>
           </Card>
+
+          {memberships.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle role="heading" aria-level={2}>
+                  Beta history
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <ul className="space-y-3">
+                  {memberships.map((m) => (
+                    <li
+                      key={`${m.program}-${m.startedAt}`}
+                      className="min-w-0 space-y-0.5 text-sm"
+                    >
+                      <p className="break-words font-medium">{m.program}</p>
+                      <p className="text-muted-foreground">
+                        Joined {joinDateLabel(m.startedAt) ?? 'unknown date'}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {betaStatusLabel(m)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader>

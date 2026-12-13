@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AccountPage from '../page'
 import { apiService } from '@/services/api'
 import type { BillingMeData, MeData, ReferralMeData } from '@/types'
+import type { BetaMembership } from '@/types/meBeta'
 
 jest.mock('@/services/api', () => ({
   apiService: {
@@ -91,7 +92,8 @@ it('shows the profile: avatar, name, email and join date', async () => {
   expect(card('Profile').querySelector('img')).toHaveAttribute('src', AVATAR)
 })
 
-it('shows the Beta Tester badge while the user is in an active beta program', async () => {
+// The response has no betaMemberships, as from an older API.
+it('shows the Beta Tester badge from betaPrograms and no history without betaMemberships', async () => {
   api.getMe.mockResolvedValue({
     success: true,
     data: { ...me, betaPrograms: ['Spring beta'] },
@@ -100,6 +102,8 @@ it('shows the Beta Tester badge while the user is in an active beta program', as
 
   expect(await screen.findByText('Beta Tester')).toBeInTheDocument()
   expect(within(card('Profile')).getByText('Beta Tester')).toBeInTheDocument()
+  expect(screen.queryByText('Beta participant')).not.toBeInTheDocument()
+  expect(screen.queryByText('Beta history')).not.toBeInTheDocument()
 })
 
 it('shows no Beta Tester badge without an active beta program', async () => {
@@ -186,4 +190,112 @@ it('says so when the account fails to load', async () => {
   renderPage()
 
   expect(await screen.findByText('Unauthorized')).toBeInTheDocument()
+})
+
+// ADR-123 Decision 7: the member sees their own beta history.
+const active: BetaMembership = {
+  program: 'Spring beta',
+  startedAt: '2026-03-04T10:00:00Z',
+  endedAt: null,
+  endReason: null,
+  programEndsAt: '2026-06-30T12:00:00Z',
+}
+const ended: BetaMembership = {
+  program: 'Winter beta',
+  startedAt: '2025-11-01T10:00:00Z',
+  endedAt: '2026-01-15T12:00:00Z',
+  endReason: 'program_ended',
+  programEndsAt: '2026-01-15T12:00:00Z',
+}
+const removed: BetaMembership = {
+  program: 'Autumn beta',
+  startedAt: '2025-09-02T10:00:00Z',
+  endedAt: '2025-10-20T12:00:00Z',
+  endReason: 'removed',
+  programEndsAt: '2025-12-31T12:00:00Z',
+}
+
+function withMemberships(
+  betaMemberships: BetaMembership[],
+  betaPrograms: string[] = []
+) {
+  api.getMe.mockResolvedValue({
+    success: true,
+    data: { ...me, betaPrograms, betaMemberships },
+  })
+}
+
+const historyRow = (program: string) =>
+  within(card('Beta history')).getByText(program).closest<HTMLElement>('li')!
+
+it('shows an active membership as Beta Tester with an ongoing row that ends on a date', async () => {
+  withMemberships([active], ['Spring beta'])
+  renderPage()
+
+  expect(await screen.findByText('Beta Tester')).toBeInTheDocument()
+  expect(screen.queryByText('Beta participant')).not.toBeInTheDocument()
+  const row = within(historyRow('Spring beta'))
+  expect(row.getByText(/Joined March 4, 2026/)).toBeInTheDocument()
+  expect(row.getByText(/Ongoing, ends June 30, 2026/)).toBeInTheDocument()
+})
+
+it('shows a legacy active membership as plain Ongoing', async () => {
+  withMemberships([{ ...active, programEndsAt: null }], ['Spring beta'])
+  renderPage()
+
+  expect(await screen.findByText('Beta Tester')).toBeInTheDocument()
+  const row = within(historyRow('Spring beta'))
+  expect(row.getByText('Ongoing')).toBeInTheDocument()
+  expect(row.queryByText(/ends/)).not.toBeInTheDocument()
+})
+
+it('shows Beta participant, not Beta Tester, once every membership has ended', async () => {
+  withMemberships([ended, removed])
+  renderPage()
+
+  expect(await screen.findByText('Beta participant')).toBeInTheDocument()
+  expect(screen.queryByText('Beta Tester')).not.toBeInTheDocument()
+  const winter = within(historyRow('Winter beta'))
+  expect(winter.getByText(/Joined November 1, 2025/)).toBeInTheDocument()
+  expect(
+    winter.getByText(/Ended January 15, 2026 \(program ended\)/)
+  ).toBeInTheDocument()
+  const autumn = within(historyRow('Autumn beta'))
+  expect(autumn.getByText(/Joined September 2, 2025/)).toBeInTheDocument()
+  expect(
+    autumn.getByText(/Ended October 20, 2025 \(removed\)/)
+  ).toBeInTheDocument()
+})
+
+it('shows only Beta Tester for mixed memberships, each row with its own status', async () => {
+  withMemberships([active, ended, removed], ['Spring beta'])
+  renderPage()
+
+  expect(await screen.findByText('Beta Tester')).toBeInTheDocument()
+  expect(screen.queryByText('Beta participant')).not.toBeInTheDocument()
+  const rows = within(card('Beta history')).getAllByRole('listitem')
+  expect(rows.map((r) => within(r).getByText(/ beta$/).textContent)).toEqual([
+    'Spring beta',
+    'Winter beta',
+    'Autumn beta',
+  ])
+  expect(
+    within(historyRow('Spring beta')).getByText(/Ongoing, ends/)
+  ).toBeInTheDocument()
+  expect(
+    within(historyRow('Winter beta')).getByText(/\(program ended\)/)
+  ).toBeInTheDocument()
+  expect(
+    within(historyRow('Autumn beta')).getByText(/\(removed\)/)
+  ).toBeInTheDocument()
+})
+
+it('shows neither mark nor history for an empty membership list', async () => {
+  withMemberships([])
+  renderPage()
+
+  await screen.findByText('alice@example.com')
+  expect(screen.queryByText('Beta Tester')).not.toBeInTheDocument()
+  expect(screen.queryByText('Beta participant')).not.toBeInTheDocument()
+  expect(screen.queryByText('Beta history')).not.toBeInTheDocument()
 })

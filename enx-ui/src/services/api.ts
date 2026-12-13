@@ -25,7 +25,6 @@ import {
   ExplanationLanguage,
   FeedbackKind,
   FeedbackStatus,
-  MeData,
   PreferenceChanges,
   PreferencesData,
   ReaderDocument,
@@ -46,6 +45,7 @@ import {
   MarkedWord,
 } from '@/types'
 import type { AdminBetaProgram } from '@/types/adminBeta'
+import type { MeWithBeta } from '@/types/meBeta'
 import {
   ACCOUNT_DISABLED_MESSAGE,
   EMAIL_REQUIRED_MESSAGE,
@@ -232,7 +232,7 @@ export class ApiService {
     }
   }
 
-  async getMe(): Promise<ApiResponse<MeData>> {
+  async getMe(): Promise<ApiResponse<MeWithBeta>> {
     return this.makeRequest('/api/me')
   }
 
