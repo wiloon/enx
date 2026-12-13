@@ -208,17 +208,6 @@ export interface MeData {
   betaMemberships?: BetaMembership[]
 }
 
-// One entry of `MeData.betaMemberships`. An active membership has a null
-// `endedAt` and `endReason`; `programEndsAt` is null for a legacy program with
-// no scheduled end.
-export interface BetaMembership extends Pick<
-  AdminBetaMembership,
-  'program' | 'startedAt' | 'endedAt'
-> {
-  endReason: 'program_ended' | 'removed' | null
-  programEndsAt: string | null
-}
-
 // GET /api/admin/words/:word (ADR-021): the raw words-table row, tombstones
 // (deletedAt) included. `found` is false when the word is not in the table.
 export interface AdminWordRow {
@@ -422,6 +411,17 @@ export interface AdminBetaMembership {
   endedAt: string | null
   endReason: string | null
   creditsGranted: number
+}
+
+// One entry of `MeData.betaMemberships`. An active membership has a null
+// `endedAt` and `endReason`; `programEndsAt` is null for a legacy program with
+// no scheduled end.
+export interface BetaMembership extends Pick<
+  AdminBetaMembership,
+  'program' | 'startedAt' | 'endedAt'
+> {
+  endReason: 'program_ended' | 'removed' | null
+  programEndsAt: string | null
 }
 
 // GET /api/admin/users/:id/transactions, newest first. `next` is the cursor
