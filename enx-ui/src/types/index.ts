@@ -202,6 +202,22 @@ export interface MeData {
   // Names of the closed-beta programs the user is an active member of
   // (ADR-102); empty when none.
   betaPrograms: string[]
+  // Every beta membership of the user, ended ones included, in the order the
+  // API returns them (ADR-123 Decision 7). Absent in a response from an older
+  // API.
+  betaMemberships?: BetaMembership[]
+}
+
+// One entry of `MeData.betaMemberships`. An active membership has a null
+// `endedAt` and `endReason`; `programEndsAt` is null for a legacy program with
+// no scheduled end.
+export interface BetaMembership {
+  program: string
+  // RFC 3339, UTC.
+  startedAt: string
+  endedAt: string | null
+  endReason: 'program_ended' | 'removed' | null
+  programEndsAt: string | null
 }
 
 // GET /api/admin/words/:word (ADR-021): the raw words-table row, tombstones
