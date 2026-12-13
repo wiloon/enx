@@ -7,6 +7,7 @@ import { buildReadingAnchor } from '@/lib/readingAnchor'
 import type { ReadingAnchor } from '@/lib/readingPositions'
 import { tomeshelfBookKey } from '@/lib/siteAdapters'
 import {
+  clickWordIn as clickWord,
   FakeNavigation,
   installPageStubs,
   loadContentScript,
@@ -121,31 +122,6 @@ const insertTomeshelf = (
     document.head.appendChild(restores)
   }
   document.body.innerHTML = `<article id="tomeshelf-content" data-tomeshelf-block="1"><p id="one">${opts.body ?? DOC1}</p></article>`
-}
-
-const textHolding = (selector: string, word: string): Text => {
-  const walker = document.createTreeWalker(
-    document.querySelector(selector)!,
-    NodeFilter.SHOW_TEXT
-  )
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if ((node as Text).data.includes(word)) return node as Text
-  }
-  throw new Error(`no text "${word}" under ${selector}`)
-}
-
-const clickWord = async (selector: string, word: string) => {
-  const text = textHolding(selector, word)
-  const offset = text.data.indexOf(word) + 1
-  ;(
-    document as unknown as {
-      caretPositionFromPoint: (x: number, y: number) => unknown
-    }
-  ).caretPositionFromPoint = () => ({ offsetNode: text, offset })
-  text.parentElement!.dispatchEvent(
-    new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
-  )
-  await settle()
 }
 
 const prompt = () =>

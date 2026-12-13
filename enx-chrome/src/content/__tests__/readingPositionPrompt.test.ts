@@ -7,7 +7,11 @@
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { buildReadingAnchor } from '@/lib/readingAnchor'
 import type { ReadingAnchor } from '@/lib/readingPositions'
-import { installPageStubs } from '@/test/contentPageDriver'
+import {
+  clickWordIn as clickWord,
+  installPageStubs,
+  textHolding,
+} from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
 
@@ -129,31 +133,6 @@ const flashed = () =>
   [...(CSS.highlights.get('enx-active-sentence') ?? [])] as Range[]
 
 let scrolled: Element[]
-
-const textHolding = (selector: string, text: string): Text => {
-  const walker = document.createTreeWalker(
-    document.querySelector(selector)!,
-    NodeFilter.SHOW_TEXT
-  )
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if ((node as Text).data.includes(text)) return node as Text
-  }
-  throw new Error(`no text "${text}" under ${selector}`)
-}
-
-const clickWord = async (selector: string, word: string) => {
-  const text = textHolding(selector, word)
-  const offset = text.data.indexOf(word) + 1
-  ;(
-    document as unknown as {
-      caretPositionFromPoint: (x: number, y: number) => unknown
-    }
-  ).caretPositionFromPoint = () => ({ offsetNode: text, offset })
-  text.parentElement!.dispatchEvent(
-    new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
-  )
-  await settle()
-}
 
 installPageStubs()
 

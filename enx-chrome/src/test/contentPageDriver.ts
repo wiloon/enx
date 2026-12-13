@@ -84,18 +84,49 @@ export const underlined = () =>
       [...(h as unknown as Iterable<Range>)].map(r => r.toString())
     )
 
-export const clickWord = async (paragraph: Element, word: string) => {
-  const text = paragraph.firstChild!
+// jsdom has no layout: resolve the caret lookup to `word` inside `text`, then
+// click `target`.
+const clickInText = async (
+  text: Node,
+  target: Element,
+  word: string,
+  wait: () => Promise<unknown>
+) => {
   const offset = text.textContent!.indexOf(word) + 1
   ;(
     document as unknown as {
       caretPositionFromPoint: (x: number, y: number) => unknown
     }
   ).caretPositionFromPoint = () => ({ offsetNode: text, offset })
-  paragraph.dispatchEvent(
+  target.dispatchEvent(
     new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
   )
-  await settle()
+  await wait()
+}
+
+export const clickWord = (paragraph: Element, word: string) =>
+  clickInText(paragraph.firstChild!, paragraph, word, settle)
+
+// The first text node under `selector` holding `word`.
+export const textHolding = (selector: string, word: string): Text => {
+  const walker = document.createTreeWalker(
+    document.querySelector(selector)!,
+    NodeFilter.SHOW_TEXT
+  )
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if ((node as Text).data.includes(word)) return node as Text
+  }
+  throw new Error(`no text "${word}" under ${selector}`)
+}
+
+// Clicks `word` inside the first text node under `selector`.
+export const clickWordIn = (
+  selector: string,
+  word: string,
+  wait: () => Promise<unknown> = settle
+) => {
+  const text = textHolding(selector, word)
+  return clickInText(text, text.parentElement!, word, wait)
 }
 
 export const PAGE_BOX = new DOMRect(0, 0, 1000, 1000)

@@ -6,7 +6,13 @@
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { IDLE_FLUSH_MS } from '@/content/readingTracker'
-import { installPageStubs, PAGE_BOX } from '@/test/contentPageDriver'
+import {
+  clickWordIn as clickWord,
+  installPageStubs,
+  loadContentScript,
+  PAGE_BOX,
+  textHolding,
+} from '@/test/contentPageDriver'
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
 
 jest.mock('@/config/env')
@@ -55,57 +61,8 @@ const settle = async () => {
   for (let i = 0; i < 10; i++) await flush()
 }
 
-type Send = (request: unknown) => Promise<Record<string, unknown>>
-
-const loadContentScript = async (rssxOrigins: string[] = []): Promise<Send> => {
-  await jest.isolateModulesAsync(async () => {
-    const { config } = await import('@/config/env')
-    Object.assign(config, { rssxOrigins })
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return request =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
-}
-
 const overlays = () => document.querySelectorAll('#enx-anchored-overlay')
 const closeOverlays = () => overlays().forEach(overlay => overlay.remove())
-
-// The first text node under `selector` holding `word`.
-const textHolding = (selector: string, word: string): Text => {
-  const walker = document.createTreeWalker(
-    document.querySelector(selector)!,
-    NodeFilter.SHOW_TEXT
-  )
-  let node: Node | null
-  while ((node = walker.nextNode())) {
-    if ((node as Text).data.includes(word)) return node as Text
-  }
-  throw new Error(`no text "${word}" under ${selector}`)
-}
-
-// jsdom has no layout: resolve the click to `word` and give every Range a
-// box that contains the click.
-const clickWord = async (selector: string, word: string, wait = settle) => {
-  const text = textHolding(selector, word)
-  const offset = text.data.indexOf(word) + 1
-  ;(
-    document as unknown as {
-      caretPositionFromPoint: (x: number, y: number) => unknown
-    }
-  ).caretPositionFromPoint = () => ({ offsetNode: text, offset })
-  text.parentElement!.dispatchEvent(
-    new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
-  )
-  await wait()
-}
 
 // Selects `text` under `selector` and releases the mouse on its element.
 const selectText = async (selector: string, text: string) => {
@@ -560,7 +517,8 @@ describe('selection lookup exclusions (#664)', () => {
   })
 
   describe('on an adapter without lookupExcludedSelectors (RSSX, like X)', () => {
-    const loadOnRssx = () => loadContentScript([window.location.origin])
+    const loadOnRssx = () =>
+      loadContentScript({ rssxOrigins: [window.location.origin] })
 
     it('selecting a word inside [contenteditable] opens nothing', async () => {
       document.body.innerHTML = page('contenteditable')
@@ -621,7 +579,9 @@ describe('getFeedbackContext (ADR-076)', () => {
 
   it('names the RSSX adapter on an RSSX page', async () => {
     document.body.innerHTML = '<article><p>The fox runs.</p></article>'
-    const send = await loadContentScript([window.location.origin])
+    const send = await loadContentScript({
+      rssxOrigins: [window.location.origin],
+    })
     await send({ action: 'enxRun' })
 
     expect(await send({ action: 'getFeedbackContext' })).toMatchObject({
