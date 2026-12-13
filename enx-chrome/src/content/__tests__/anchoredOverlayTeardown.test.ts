@@ -3,7 +3,12 @@
 // delayed close notification never touches B. Driven through the real content
 // script against jsdom, like orphanStandDown.test.ts.
 
-import type { SiteOrigins } from '@/lib/siteAdapters'
+import {
+  clickWord as clickWordInParagraph,
+  installPageStubs,
+  loadContentScript,
+  settle,
+} from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
 
@@ -51,29 +56,6 @@ const FOX = {
   WordType: 0,
 }
 
-const flush = () => new Promise(resolve => setTimeout(resolve, 0))
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await flush()
-}
-
-const loadContentScript = async (origins: Partial<SiteOrigins> = {}) => {
-  await jest.isolateModulesAsync(async () => {
-    const { config } = await import('@/config/env')
-    Object.assign(config, { rssxOrigins: [], ...origins })
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return (request: unknown) =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
-}
-
 type Overlay = HTMLElement & { hidePopover: () => void }
 
 const paragraph = () => document.querySelector('article p')!
@@ -90,42 +72,9 @@ const rootOf = (overlay: HTMLElement) => {
   return owned[0]
 }
 
-const clickWord = async (word: string) => {
-  const text = paragraph().firstChild!
-  const offset = text.textContent!.indexOf(word) + 1
-  ;(
-    document as unknown as {
-      caretPositionFromPoint: (x: number, y: number) => unknown
-    }
-  ).caretPositionFromPoint = () => ({ offsetNode: text, offset })
-  paragraph().dispatchEvent(
-    new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
-  )
-  await settle()
-}
+const clickWord = (word: string) => clickWordInParagraph(paragraph(), word)
 
-const proto = HTMLElement.prototype as HTMLElement & {
-  showPopover?: () => void
-  hidePopover?: () => void
-}
-proto.showPopover ??= () => {}
-proto.hidePopover ??= () => {}
-
-const BOX = {
-  left: 0,
-  top: 0,
-  right: 1000,
-  bottom: 1000,
-  width: 1000,
-  height: 1000,
-  x: 0,
-  y: 0,
-}
-
-beforeAll(() => {
-  Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
-  Range.prototype.getBoundingClientRect = () => BOX as DOMRect
-})
+installPageStubs()
 
 beforeEach(() => {
   stopPositioning.length = 0

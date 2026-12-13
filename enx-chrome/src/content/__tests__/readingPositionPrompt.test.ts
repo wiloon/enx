@@ -10,6 +10,9 @@ import type { ReadingAnchor } from '@/lib/readingPositions'
 import {
   clickWordIn as clickWord,
   installPageStubs,
+  loadContentScript as loadDriverScript,
+  settle,
+  type Send,
   textHolding,
 } from '@/test/contentPageDriver'
 
@@ -78,27 +81,10 @@ const respond = (message: Message & { word?: string }): unknown => {
   }
 }
 
-const flush = () => new Promise(resolve => setTimeout(resolve, 0))
-const settle = async () => {
-  for (let i = 0; i < 10; i++) await flush()
-}
-
-let sendToContent: (request: unknown) => Promise<Record<string, unknown>>
+let sendToContent: Send
 
 const loadContentScript = async () => {
-  await jest.isolateModulesAsync(async () => {
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  sendToContent = request =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
+  sendToContent = await loadDriverScript()
 }
 
 const enable = async () => {
