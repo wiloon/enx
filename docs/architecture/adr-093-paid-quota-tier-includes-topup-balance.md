@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-143
 date: 2026-11-24
 related: adr-059（本 ADR 修订其 Decision 6）、adr-029（本 ADR 修订其 Decision 1、Decision 5）、adr-079（本 ADR 修订其 Decision 5）、adr-048（试用积分池）、adr-051（邀请积分）、adr-067（已接受订阅）、#18（订阅判断出错时不降档）、#282（429 的 `upgrade` 标志）、#1041（扩展按 `upgrade` 显示升级入口）、实现 #1132
 ---
