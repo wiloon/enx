@@ -106,12 +106,30 @@ type AdminRepository interface {
 	// EndProgram ends the program and its active memberships in one
 	// transaction.
 	EndProgram(ctx context.Context, id int64, now func() time.Time) (Program, error)
+	// ExtendProgram moves a running program's scheduled end later. It rechecks
+	// the program inside its transaction and returns an InvalidError or
+	// ErrProgramEnded for a refusal, changing nothing.
+	ExtendProgram(ctx context.Context, id int64, endsAt time.Time, now func() time.Time) (Program, error)
 	// CreateLink returns ErrProgramEnded under an ended program.
 	CreateLink(ctx context.Context, in LinkInput, now func() time.Time) (Link, error)
 	ListLinks(ctx context.Context, programID int64, at time.Time) ([]Link, error)
 	RevokeLink(ctx context.Context, id int64, now func() time.Time) (Link, error)
-	ListMembers(ctx context.Context, programID int64) ([]Member, error)
+	ListMembers(ctx context.Context, programID int64, at time.Time) ([]Member, error)
 	RemoveMember(ctx context.Context, id int64, now func() time.Time) (Member, error)
+}
+
+// EndedProgram is one program a sweep ended and how many active memberships
+// it ended with it.
+type EndedProgram struct {
+	ProgramID   int64
+	Memberships int64
+}
+
+// ProgramSweep is what one pass of the program-end job did. Errors holds the
+// programs left for the next pass.
+type ProgramSweep struct {
+	Ended  []EndedProgram
+	Errors []error
 }
 
 // Admin is the admin operations of ADR-102 Decision 7.
@@ -166,6 +184,13 @@ func (a *Admin) EndProgram(ctx context.Context, id int64) (Program, error) {
 	return a.repo.EndProgram(ctx, id, a.now)
 }
 
+// ExtendProgram moves a running program's end to endsAt (ADR-123 Decision 6).
+// The rules that depend on the stored row are checked by the repository inside
+// its transaction.
+func (a *Admin) ExtendProgram(ctx context.Context, id int64, endsAt time.Time) (Program, error) {
+	return a.repo.ExtendProgram(ctx, id, endsAt, a.now)
+}
+
 // CreateLink validates the settings and stores a link with a fresh token.
 func (a *Admin) CreateLink(ctx context.Context, programID, maxClaims int64, allowedEmail string, expiresAt *time.Time) (Link, error) {
 	at := a.now()
@@ -200,7 +225,7 @@ func (a *Admin) RevokeLink(ctx context.Context, id int64) (Link, error) {
 }
 
 func (a *Admin) ListMembers(ctx context.Context, programID int64) ([]Member, error) {
-	return a.repo.ListMembers(ctx, programID)
+	return a.repo.ListMembers(ctx, programID, a.now())
 }
 
 func (a *Admin) RemoveMember(ctx context.Context, id int64) (Member, error) {

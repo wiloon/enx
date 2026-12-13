@@ -29,7 +29,7 @@ func TestMembershipQueries(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	q := adapters.NewMembershipQueries(db)
+	q := adapters.NewMembershipQueries(db, func() time.Time { return at })
 	ctx := context.Background()
 
 	all, err := q.MembershipsOf(ctx, "u1")

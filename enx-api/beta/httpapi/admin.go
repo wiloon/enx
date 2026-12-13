@@ -21,6 +21,7 @@ type AdminService interface {
 	ListPrograms(ctx context.Context) ([]beta.Program, error)
 	CreateProgram(ctx context.Context, name string, joinCredits int64, endsAt time.Time) (beta.Program, error)
 	EndProgram(ctx context.Context, id int64) (beta.Program, error)
+	ExtendProgram(ctx context.Context, id int64, endsAt time.Time) (beta.Program, error)
 	CreateLink(ctx context.Context, programID, maxClaims int64, allowedEmail string, expiresAt *time.Time) (beta.Link, error)
 	ListLinks(ctx context.Context, programID int64) ([]beta.Link, error)
 	RevokeLink(ctx context.Context, id int64) (beta.Link, error)
@@ -46,6 +47,7 @@ func NewAdminHandler(svc AdminService, proCredits int64) *AdminHandler {
 func (h *AdminHandler) Register(admin gin.IRoutes) {
 	admin.GET("/beta/programs", h.ListPrograms)
 	admin.POST("/beta/programs", h.CreateProgram)
+	admin.PATCH("/beta/programs/:id", h.ExtendProgram)
 	admin.POST("/beta/programs/:id/end", h.EndProgram)
 	admin.GET("/beta/programs/:id/links", h.ListLinks)
 	admin.POST("/beta/programs/:id/links", h.CreateLink)
@@ -113,16 +115,52 @@ func (h *AdminHandler) CreateProgram(c *gin.Context) {
 		httpjson.Fail(c, http.StatusBadRequest, "join_credits must be a whole number between 1 and 5000.")
 		return
 	}
-	endsAtMs, err := strconv.ParseInt(string(req.EndsAt), 10, 64)
-	if err != nil {
-		httpjson.Fail(c, http.StatusBadRequest, "ends_at must be an integer instant in Unix milliseconds.")
+	endsAt, ok := endsAtOf(c, req.EndsAt)
+	if !ok {
 		return
 	}
-	p, err := h.svc.CreateProgram(c.Request.Context(), req.Name, joinCredits, time.UnixMilli(endsAtMs))
+	p, err := h.svc.CreateProgram(c.Request.Context(), req.Name, joinCredits, endsAt)
 	if h.failed(c, "create program", err) {
 		return
 	}
 	audit(c, "create_program", "program", p.ID)
+	c.JSON(http.StatusOK, gin.H{"success": true, "program": programJSON(p)})
+}
+
+// endsAtOf parses a request's ends_at, kept as the request's own text so no
+// float rounds it, and answers 400 itself when it is not a plain integer.
+func endsAtOf(c *gin.Context, raw json.RawMessage) (time.Time, bool) {
+	endsAtMs, err := strconv.ParseInt(string(raw), 10, 64)
+	if err != nil {
+		httpjson.Fail(c, http.StatusBadRequest, "ends_at must be an integer instant in Unix milliseconds.")
+		return time.Time{}, false
+	}
+	return time.UnixMilli(endsAtMs), true
+}
+
+// ExtendProgram moves a running program's scheduled end later (ADR-123
+// Decision 6).
+func (h *AdminHandler) ExtendProgram(c *gin.Context) {
+	id, ok := idParam(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		EndsAt json.RawMessage `json:"ends_at"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpjson.Fail(c, http.StatusBadRequest, "Invalid request body.")
+		return
+	}
+	endsAt, ok := endsAtOf(c, req.EndsAt)
+	if !ok {
+		return
+	}
+	p, err := h.svc.ExtendProgram(c.Request.Context(), id, endsAt)
+	if h.failed(c, "extend program", err) {
+		return
+	}
+	audit(c, "extend_program", "program", p.ID)
 	c.JSON(http.StatusOK, gin.H{"success": true, "program": programJSON(p)})
 }
 
