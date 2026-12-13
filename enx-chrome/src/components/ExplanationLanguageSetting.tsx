@@ -2,6 +2,11 @@
 // the same server preference as the word popover's switch.
 
 import { useExplanationLanguage } from '@/hooks/useExplanationLanguage'
+import { config } from '@/config/env'
+import {
+  EXPLANATION_LANGUAGE_HELP_PATH,
+  helpArticleUrl,
+} from '@/lib/helpArticles'
 import {
   EXPLANATION_LANGUAGES,
   SAVE_FAILED_MESSAGE,
@@ -25,7 +30,7 @@ export default function ExplanationLanguageSetting() {
     }
     // A cached copy without the preference: nothing to show or to report.
     if (preferences) return null
-    return "Couldn't load this setting. Check that the API is reachable (see Active API above), then reload this page."
+    return "Couldn't load this setting. Check that the API is reachable (see Current Environment above), then reload this page."
   })()
 
   if (!control && !note) return null
@@ -55,8 +60,29 @@ export default function ExplanationLanguageSetting() {
         </label>
       )}
       {note && (
-        <p className="mt-2 text-sm text-muted-foreground">{note}</p>
+        <p
+          className={`mt-2 text-sm ${
+            read === 'unavailable' && !control && !preferences
+              ? 'text-destructive'
+              : 'text-muted-foreground'
+          }`}
+        >
+          {note}
+        </p>
       )}
+      <p className="mt-2 text-sm">
+        <a
+          href={helpArticleUrl(
+            config.frontendBaseUrl,
+            EXPLANATION_LANGUAGE_HELP_PATH
+          )}
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-sm text-brand underline hover:text-brand/80 active:text-brand/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand"
+        >
+          How explanation languages work
+        </a>
+      </p>
       {state.saveFailed && (
         <p role="alert" className="mt-2 text-sm text-destructive">
           {SAVE_FAILED_MESSAGE}

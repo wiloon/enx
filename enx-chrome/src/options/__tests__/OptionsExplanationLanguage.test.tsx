@@ -11,7 +11,7 @@ import {
 jest.mock('@/config/env', () => ({
   config: {
     apiBaseUrl: 'https://enx-api.wiloon.lab',
-    frontendBaseUrl: 'https://enx.wiloon.lab',
+    frontendBaseUrl: 'http://localhost:5173/app/',
     environment: 'homelab',
   },
 }))
@@ -54,6 +54,19 @@ const dropdown = () =>
   screen.findByRole<HTMLSelectElement>('combobox', {
     name: 'Explanation language',
   })
+// The frontend base URL carries a path and a trailing slash: the link must
+// resolve against its origin alone.
+const expectHelpLink = () => {
+  const link = screen.getByRole('link', {
+    name: 'How explanation languages work',
+  })
+  expect(link).toHaveAttribute(
+    'href',
+    'http://localhost:5173/help/explanation-language'
+  )
+  expect(link).toHaveAttribute('target', '_blank')
+  expect(link).toHaveAttribute('rel', 'noreferrer')
+}
 const shown = (select: HTMLSelectElement) =>
   select.selectedOptions[0]?.textContent
 
@@ -74,6 +87,7 @@ describe('Explanation language on the Options page (ADR-129)', () => {
 
     const select = await dropdown()
     expect(shown(select)).toBe('Simplified Chinese')
+    expectHelpLink()
     expect([...select.options].map(o => o.textContent)).toEqual([
       'Simplified Chinese',
       'English',
@@ -123,6 +137,8 @@ describe('Explanation language on the Options page (ADR-129)', () => {
 
     expect(shown(select)).toBe('English')
     expect(select).toBeDisabled()
+    await settled()
+    expectHelpLink()
   })
 
   it('says it could not load when there is nothing cached either', async () => {
@@ -134,6 +150,7 @@ describe('Explanation language on the Options page (ADR-129)', () => {
       screen.getByRole('heading', { name: 'Explanations' })
     ).toBeInTheDocument()
     expect(screen.queryByRole('combobox')).toBeNull()
+    expectHelpLink()
     expect(
       screen.getAllByText(/Couldn't load this setting/)
     ).toHaveLength(2)
@@ -149,6 +166,7 @@ describe('Explanation language on the Options page (ADR-129)', () => {
     await settled()
 
     expect(screen.queryByRole('combobox')).toBeNull()
+    expectHelpLink()
     expect(
       screen.getAllByText(/Sign in from the Catglish toolbar popup/)
     ).toHaveLength(2)
