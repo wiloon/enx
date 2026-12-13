@@ -18,6 +18,11 @@ it('offers installation and first-use guides without an account', () => {
   expect(
     screen.getByRole('link', { name: 'Rephrase into idiomatic English' })
   ).toHaveAttribute('href', '/help/rephrase')
+  expect(
+    screen.getByRole('link', {
+      name: 'Switch explanations between Chinese and English',
+    })
+  ).toHaveAttribute('href', '/help/explanation-language')
 })
 
 it('links Check setup to /welcome before the guides (ADR-047 #873)', () => {

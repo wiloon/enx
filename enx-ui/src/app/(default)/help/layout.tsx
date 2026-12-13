@@ -12,6 +12,7 @@ const links = [
   { href: '/help/install/offline', label: 'Manual installation' },
   { href: '/help/get-started', label: 'Get started' },
   { href: '/help/rephrase', label: 'Rephrase' },
+  { href: '/help/explanation-language', label: 'Explanation language' },
   { href: SITE.appPath, label: 'Go to app' },
 ]
 
