@@ -8,6 +8,7 @@ import { PIN_HINT_DURATION_MS } from '@/components/PinHint'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import {
   FakeNavigation,
+  installPageStubs,
   loadContentScript,
   SPA_ORIGINS,
 } from '@/test/contentPageDriver'
@@ -115,29 +116,11 @@ const selectSentence = () => {
 const selectionButtons = () =>
   document.querySelectorAll('.enx-selection-translate-button')
 
-const popoverProto = HTMLElement.prototype as HTMLElement & {
-  showPopover?: () => void
-  hidePopover?: () => void
-}
-popoverProto.showPopover ??= () => {}
-popoverProto.hidePopover ??= () => {}
-
-const BOX = {
-  left: 0,
-  top: 0,
-  right: 1000,
-  bottom: 1000,
-  width: 1000,
-  height: 1000,
-  x: 0,
-  y: 0,
-}
+installPageStubs()
 
 beforeAll(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})
   jest.spyOn(console, 'debug').mockImplementation(() => {})
-  Range.prototype.getClientRects = () => [BOX] as unknown as DOMRectList
-  Range.prototype.getBoundingClientRect = () => BOX as DOMRect
 })
 
 beforeEach(() => {

@@ -3,7 +3,7 @@
 // load the real content script against a jsdom page and a fake background.
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
-import type { SiteOrigins } from '@/lib/siteAdapters'
+import { loadContentScript, loadSpaScript } from '@/test/contentPageDriver'
 import { WORD_HIGHLIGHT_KEY } from '@/config/preferences'
 
 jest.mock('@/config/env')
@@ -45,55 +45,6 @@ const releaseList = async () => {
   heldList = []
   pending.forEach(callback => callback(respond({ type: 'getReviewWords' })))
   await settle()
-}
-
-type Send = (request: unknown) => Promise<Record<string, unknown>>
-
-const loadContentScript = async (
-  origins: Partial<SiteOrigins> = {}
-): Promise<Send> => {
-  await jest.isolateModulesAsync(async () => {
-    const { config } = await import('@/config/env')
-    Object.assign(config, { rssxOrigins: [], ...origins })
-    await import('../content')
-  })
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  const listener = calls[calls.length - 1][0] as (
-    request: unknown,
-    sender: unknown,
-    sendResponse: (r: unknown) => void
-  ) => unknown
-  return request =>
-    new Promise(resolve => {
-      listener(request, {}, resolve as (r: unknown) => void)
-    })
-}
-
-class FakeNavigation {
-  listeners: ((event: NavigateEvent) => void)[] = []
-  addEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
-    this.listeners.push(l)
-  }
-  removeEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
-    this.listeners = this.listeners.filter(x => x !== l)
-  }
-  navigate(url: string) {
-    const event = {
-      destination: { url },
-      navigationType: 'push',
-      hashChange: false,
-      downloadRequest: null,
-    } as unknown as NavigateEvent
-    this.listeners.forEach(l => l(event))
-  }
-}
-
-// The jsdom page is http://localhost/; as an RSSX origin it is an SPA site.
-const loadSpaScript = async () => {
-  const navigation = new FakeNavigation()
-  ;(window as { navigation?: unknown }).navigation = navigation
-  const send = await loadContentScript({ rssxOrigins: ['http://localhost'] })
-  return { send, navigation }
 }
 
 const prefetches = () =>
