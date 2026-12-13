@@ -28,7 +28,7 @@ func TestE2E_BetaClaimGrantsProgramJoinCreditsWithoutProCredits(t *testing.T) {
 		t.Fatalf("list = %d %v, want default_join_credits null", code, body)
 	}
 
-	code, body = doJSONBody(t, http.MethodPost, base+"/api/admin/beta/programs", adminToken, map[string]any{"name": "Spring", "join_credits": 321, "ends_at": time.Now().Add(30 * 24 * time.Hour).UnixMilli()})
+	code, body = doJSONBody(t, http.MethodPost, base+"/api/admin/beta/programs", adminToken, map[string]any{"name": "Spring", "join_credits": 321, "join_credits_expiry": map[string]any{"kind": "never"}, "ends_at": time.Now().Add(30 * 24 * time.Hour).UnixMilli()})
 	if code != http.StatusOK {
 		t.Fatalf("create program = %d %v", code, body)
 	}

@@ -59,6 +59,7 @@ func loadLink(tx *gorm.DB, token string) (loaded, error) {
 		ProgramEnded:  program.EndedAt != nil,
 		ProgramEndsAt: msPtr(program.EndsAt),
 		JoinCredits:   program.JoinCredits,
+		JoinExpiry:    beta.JoinExpiry{Days: program.JoinCreditsExpiryDays},
 		MaxClaims:     link.MaxClaims,
 		ClaimCount:    link.ClaimCount,
 		Revoked:       link.RevokedAt != nil,
@@ -165,11 +166,11 @@ func (s *Store) Claim(ctx context.Context, token, userID string) (beta.ClaimResu
 		}).Error; err != nil {
 			return err
 		}
-		if err := credit.GrantBetaTx(tx, userID, member.Id, l.snap.JoinCredits, l.snap.ProgramName, at, nil); err != nil {
+		if err := credit.GrantBetaTx(tx, userID, member.Id, l.snap.JoinCredits, l.snap.ProgramName, at, l.snap.JoinExpiry.At(at)); err != nil {
 			return err
 		}
 		res = beta.ClaimResult{State: beta.StateClaimable, Membership: beta.Membership{
-			ID: member.Id, ProgramName: l.snap.ProgramName, CreditsGranted: l.snap.JoinCredits, StartedAt: at,
+			ID: member.Id, ProgramName: l.snap.ProgramName, CreditsGranted: l.snap.JoinCredits, StartedAt: at, JoinExpiry: l.snap.JoinExpiry,
 		}, AccountEmail: l.snap.AccountEmail}
 		return nil
 	})

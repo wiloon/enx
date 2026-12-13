@@ -19,7 +19,7 @@ var endsAt = at.Add(30 * 24 * time.Hour).UnixMilli()
 func TestCreateProgramRequiresAnEndWithinTheSafetyBound(t *testing.T) {
 	e := newAdminEnv(t)
 	dst := at.Add(366*24*time.Hour + 45*time.Minute).UnixMilli()
-	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Spring", "join_credits": 250, "ends_at": dst})
+	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Spring", "join_credits": 250, "join_credits_expiry": neverExpiry, "ends_at": dst})
 	if code != 200 || obj(t, body, "program")["ends_at"] != float64(dst) {
 		t.Fatalf("create with a DST-length span = %d %v, want 200 echoing ends_at", code, body)
 	}
@@ -39,8 +39,8 @@ func TestCreateProgramRequiresAnEndWithinTheSafetyBound(t *testing.T) {
 		"over 367 days":  at.Add(367*24*time.Hour + time.Millisecond).UnixMilli(),
 		"a year and one": at.Add(368 * 24 * time.Hour).UnixMilli(),
 	}
-	e.rejectsEachProgram(t, "ends_at", map[string]any{"join_credits": 250}, bad)
-	if code, _ := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Edge", "join_credits": 250, "ends_at": at.Add(367 * 24 * time.Hour).UnixMilli()}); code != 200 {
+	e.rejectsEachProgram(t, "ends_at", map[string]any{"join_credits": 250, "join_credits_expiry": neverExpiry}, bad)
+	if code, _ := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Edge", "join_credits": 250, "join_credits_expiry": neverExpiry, "ends_at": at.Add(367 * 24 * time.Hour).UnixMilli()}); code != 200 {
 		t.Errorf("exactly 367 days = %d, want 200", code)
 	}
 }

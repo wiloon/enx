@@ -40,8 +40,10 @@ type Snapshot struct {
 	// JoinCredits is the program's own join amount; zero or less (a row from
 	// before the column existed) makes sign-up unavailable.
 	JoinCredits int64
-	MaxClaims   int64
-	ClaimCount  int64
+	// JoinExpiry is the program's join credit expiry mode (ADR-123).
+	JoinExpiry JoinExpiry
+	MaxClaims  int64
+	ClaimCount int64
 	// AllowedEmail restricts the link to one account email; "" is no
 	// restriction.
 	AllowedEmail string
@@ -117,6 +119,8 @@ type Membership struct {
 	ProgramName    string
 	CreditsGranted int64
 	StartedAt      time.Time
+	// JoinExpiry is the join credit expiry mode of the program joined.
+	JoinExpiry JoinExpiry
 }
 
 // ClaimResult is the outcome of a claim: Membership is set only when State
@@ -134,6 +138,7 @@ type Welcome struct {
 	To          string
 	ProgramName string
 	Credits     int64
+	JoinExpiry  JoinExpiry
 }
 
 // WelcomeMailer sends the welcome email once, without retrying.
@@ -150,6 +155,7 @@ type Preview struct {
 	State       State
 	ProgramName string
 	Credits     int64
+	JoinExpiry  JoinExpiry
 }
 
 // Repository reads and writes beta data. Claim runs validation and writes in
@@ -198,7 +204,7 @@ func (s *Service) PreviewLink(ctx context.Context, token string) (Preview, error
 func newPreview(snap Snapshot, state State) Preview {
 	p := Preview{State: state}
 	if snap.Found {
-		p.ProgramName, p.Credits = snap.ProgramName, snap.JoinCredits
+		p.ProgramName, p.Credits, p.JoinExpiry = snap.ProgramName, snap.JoinCredits, snap.JoinExpiry
 	}
 	return p
 }
@@ -222,6 +228,7 @@ func (s *Service) Claim(ctx context.Context, token, userID string) (ClaimResult,
 	defer cancel()
 	if err := s.welcome.SendWelcome(sendCtx, Welcome{
 		To: res.AccountEmail, ProgramName: res.Membership.ProgramName, Credits: res.Membership.CreditsGranted,
+		JoinExpiry: res.Membership.JoinExpiry,
 	}); err != nil {
 		logger.Errorf("❌ beta: welcome email not sent: %v", err)
 	}

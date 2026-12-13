@@ -132,7 +132,7 @@ func (e adminEnv) newProgramAndLink(t *testing.T, maxClaims int) (programID int,
 // response) that grants credits, and one invite link on it.
 func (e adminEnv) newProgramWithCreditsAndLink(t *testing.T, name string, credits, maxClaims int) (programID int, linkID int, token string) {
 	t.Helper()
-	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": name, "join_credits": credits, "ends_at": endsAt})
+	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": name, "join_credits": credits, "join_credits_expiry": neverExpiry, "ends_at": endsAt})
 	if code != 200 || obj(t, body, "program")["name"] != strings.TrimSpace(name) {
 		t.Fatalf("create program = %d %v", code, body)
 	}
@@ -316,7 +316,7 @@ func TestAdminRevokeLinkIsIdempotent(t *testing.T) {
 
 func TestAdminCreateLinkValidation(t *testing.T) {
 	e := newAdminEnv(t)
-	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "P", "join_credits": 1000, "ends_at": endsAt})
+	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "P", "join_credits": 1000, "join_credits_expiry": neverExpiry, "ends_at": endsAt})
 	if code != 200 {
 		t.Fatal(code, body)
 	}
@@ -414,7 +414,7 @@ func (e adminEnv) programs(t *testing.T) (map[string]any, []any) {
 
 func TestCreateProgramStoresJoinCreditsAndRejectsInvalidOnes(t *testing.T) {
 	e := newAdminEnv(t)
-	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Spring", "join_credits": 250, "ends_at": endsAt})
+	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Spring", "join_credits": 250, "join_credits_expiry": neverExpiry, "ends_at": endsAt})
 	if code != 200 || obj(t, body, "program")["join_credits"] != float64(250) {
 		t.Fatalf("create = %d %v", code, body)
 	}
@@ -428,9 +428,9 @@ func TestCreateProgramStoresJoinCreditsAndRejectsInvalidOnes(t *testing.T) {
 		// float64 rounds this to 5000, so it must be judged on the original text.
 		"rounds to a whole number": json.RawMessage("5000.0000000000001"),
 	}
-	e.rejectsEachProgram(t, "join_credits", map[string]any{"ends_at": endsAt}, bad)
+	e.rejectsEachProgram(t, "join_credits", map[string]any{"join_credits_expiry": neverExpiry, "ends_at": endsAt}, bad)
 	for _, edge := range []int{1, 5000} {
-		if code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Edge", "join_credits": edge, "ends_at": endsAt}); code != 200 {
+		if code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Edge", "join_credits": edge, "join_credits_expiry": neverExpiry, "ends_at": endsAt}); code != 200 {
 			t.Errorf("join_credits %d = %d %v, want 200", edge, code, body)
 		}
 	}
