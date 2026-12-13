@@ -277,7 +277,7 @@ describe('end date field', () => {
     }
   )
 
-  it('sends the end of the chosen day in local time', async () => {
+  it('sends the end of the chosen day in local time, then restores the default', async () => {
     setClock(2026, 5, 15)
     api.adminCreateBetaProgram.mockResolvedValue(ok({ program }))
     await openForm()
@@ -289,6 +289,7 @@ describe('end date field', () => {
       1000,
       new Date(2026, 7, 20, 23, 59, 59, 999).getTime()
     )
+    await waitFor(() => expect(field().value).toBe('2026-07-15'))
   })
 
   it('revalidates on submit when the form stayed open past midnight', async () => {
@@ -303,16 +304,7 @@ describe('end date field', () => {
 
     expect(api.adminCreateBetaProgram).not.toHaveBeenCalled()
   })
-
-  it('restores the default date after a successful create', async () => {
-    setClock(2026, 5, 15)
-    api.adminCreateBetaProgram.mockResolvedValue(ok({ program }))
-    await openForm()
-    await userEvent.type(field(), '2026-08-20')
-    await userEvent.click(create())
-
-    await waitFor(() => expect(field().value).toBe('2026-07-15'))
-  })
+})
 })
 
 describe('program card end date and status', () => {
