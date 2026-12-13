@@ -78,7 +78,7 @@ func welcomeEnv(t *testing.T, resend *fakeResend, cfg config.Resend, betaCfg con
 	gin.SetMode(gin.TestMode)
 	db := sqlitextest.Open(t)
 	mailer := adapters.NewWelcomeMailer(email.NewSenderAt(cfg, resend.URL), betaCfg, baseURL)
-	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC("k")), func() time.Time { return at }).
+	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC("k"), func() time.Time { return at }), func() time.Time { return at }).
 		WithWelcome(mailer, 200*time.Millisecond)
 	r := gin.New()
 	r.Use(func(c *gin.Context) { c.Set("user_id", c.GetHeader("X-User")) })

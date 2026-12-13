@@ -2,7 +2,10 @@
 package sqlitextest
 
 import (
+	"context"
+	"database/sql"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -63,6 +66,52 @@ func OpenMemory(t testing.TB, models ...any) *gorm.DB {
 		t.Fatalf("migrate in-memory database: %v", err)
 	}
 	return db
+}
+
+// beginSpy counts the transactions db starts; on this database the writer lock
+// is held once BeginTx returns.
+type beginSpy struct {
+	*sql.DB
+	begins atomic.Int64
+}
+
+func (s *beginSpy) BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
+	tx, err := s.DB.BeginTx(ctx, opts)
+	if err == nil {
+		s.begins.Add(1)
+	}
+	return tx, err
+}
+
+func (s *beginSpy) GetDBConn() (*sql.DB, error) { return s.DB, nil }
+
+// ClockCrossingAtBegin returns a clock that reads before until arm is called
+// and a transaction has started on db since, and after from then on. It models
+// a request that queued for the writer lock across a cutoff: only a clock read
+// once the transaction holds the lock sees after. Transactions before arm
+// (seeding) do not count. It replaces db's connection pool, so call it before
+// the handle is handed to code that keeps its own copy of the pool.
+func ClockCrossingAtBegin(db *gorm.DB, before, after time.Time) (clock func() time.Time, arm func()) {
+	sqlDB, err := db.DB()
+	if err != nil {
+		panic(err)
+	}
+	spy := &beginSpy{DB: sqlDB}
+	db.ConnPool = spy
+	db.Statement.ConnPool = spy
+	var base atomic.Int64
+	var armed atomic.Bool
+	clock = func() time.Time {
+		if armed.Load() && spy.begins.Load() > base.Load() {
+			return after
+		}
+		return before
+	}
+	arm = func() {
+		base.Store(spy.begins.Load())
+		armed.Store(true)
+	}
+	return clock, arm
 }
 
 // closeOnCleanup closes db's connection when the test ends.

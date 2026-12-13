@@ -21,14 +21,15 @@ import (
 type Store struct {
 	db   *gorm.DB
 	hmac account.EmailHMAC
+	now  func() time.Time
 }
 
 var _ beta.Repository = (*Store)(nil)
 
 // NewStore returns the Store over db. hmac derives the trial identity key
-// from the local account email.
-func NewStore(db *gorm.DB, hmac account.EmailHMAC) *Store {
-	return &Store{db: db, hmac: hmac}
+// from the local account email; now is read inside each claim transaction.
+func NewStore(db *gorm.DB, hmac account.EmailHMAC, now func() time.Time) *Store {
+	return &Store{db: db, hmac: hmac, now: now}
 }
 
 type loaded struct {
@@ -53,13 +54,14 @@ func loadLink(tx *gorm.DB, token string) (loaded, error) {
 		return loaded{}, err
 	}
 	snap := beta.Snapshot{
-		Found:        true,
-		ProgramName:  program.Name,
-		ProgramEnded: program.EndedAt != nil,
-		JoinCredits:  program.JoinCredits,
-		MaxClaims:    link.MaxClaims,
-		ClaimCount:   link.ClaimCount,
-		Revoked:      link.RevokedAt != nil,
+		Found:         true,
+		ProgramName:   program.Name,
+		ProgramEnded:  program.EndedAt != nil,
+		ProgramEndsAt: msPtr(program.EndsAt),
+		JoinCredits:   program.JoinCredits,
+		MaxClaims:     link.MaxClaims,
+		ClaimCount:    link.ClaimCount,
+		Revoked:       link.RevokedAt != nil,
 	}
 	if link.AllowedEmail != nil {
 		snap.AllowedEmail = *link.AllowedEmail
@@ -124,10 +126,14 @@ func (s *Store) Snapshot(ctx context.Context, token, userID string) (beta.Snapsh
 // Claim runs the claim rules and writes in one transaction: it raises the
 // link's count while it is below the cap, inserts the membership and the
 // claim record, and grants the join credits. Any failure rolls all of it
-// back.
-func (s *Store) Claim(ctx context.Context, token, userID string, at time.Time) (beta.ClaimResult, error) {
+// back. The clock is read once the transaction has started, so a program's
+// scheduled end is judged at the moment the write lock is held (ADR-123
+// Decision 4).
+func (s *Store) Claim(ctx context.Context, token, userID string) (beta.ClaimResult, error) {
 	var res beta.ClaimResult
+	var at time.Time
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		at = s.now()
 		l, err := s.load(tx, token, userID)
 		if err != nil {
 			return err

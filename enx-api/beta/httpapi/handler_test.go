@@ -35,11 +35,19 @@ func newEnv(t *testing.T, key string) env {
 // newEnvOn is newEnv over an already opened database.
 func newEnvOn(t *testing.T, db *gorm.DB, key string) env {
 	t.Helper()
+	return newEnvClocks(t, db, key, func() time.Time { return at }, func() time.Time { return at })
+}
+
+// newEnvClocks is newEnvOn where the service and the store, which reads its
+// clock inside the claim transaction, have their own clocks.
+func newEnvClocks(t *testing.T, db *gorm.DB, key string, serviceNow, storeNow func() time.Time) env {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
-	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC(key)), func() time.Time { return at })
+	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC(key), storeNow), serviceNow)
 	r := gin.New()
 	r.Use(func(c *gin.Context) { c.Set("user_id", c.GetHeader("X-User")) })
 	httpapi.NewHandler(svc).Register(r)
+	httpapi.NewHandler(svc).RegisterPublic(r)
 	return env{db, r}
 }
 
@@ -84,11 +92,15 @@ func (e env) writes(t *testing.T) int64 {
 	t.Helper()
 	var total, n int64
 	for _, m := range []any{&sqlitex.BetaMembership{}, &sqlitex.BetaClaimRecord{}, &sqlitex.CreditTransaction{}} {
-		e.db.Model(m).Count(&n)
+		if err := e.db.Model(m).Count(&n).Error; err != nil {
+			t.Fatal(err)
+		}
 		total += n
 	}
 	var links []sqlitex.BetaInviteLink
-	e.db.Find(&links)
+	if err := e.db.Find(&links).Error; err != nil {
+		t.Fatal(err)
+	}
 	for _, l := range links {
 		total += l.ClaimCount
 	}

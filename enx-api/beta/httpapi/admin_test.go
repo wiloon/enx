@@ -42,11 +42,24 @@ func newAdminEnv(t *testing.T) adminEnv { return newAdminEnvPro(t, 1000) }
 // admin handler offers as the default join credits, as router.go wires it.
 func newAdminEnvPro(t *testing.T, proCredits int64) adminEnv {
 	t.Helper()
-	gin.SetMode(gin.TestMode)
-	db := sqlitextest.Open(t)
+	return newAdminEnvOn(t, sqlitextest.Open(t), proCredits)
+}
+
+// newAdminEnvOn is newAdminEnvPro over an already opened database.
+func newAdminEnvOn(t *testing.T, db *gorm.DB, proCredits int64) adminEnv {
+	t.Helper()
 	clock := at
-	now := func() time.Time { return clock }
-	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC("key")), now)
+	e := newAdminEnvClock(t, db, proCredits, func() time.Time { return clock })
+	e.clock = &clock
+	return e
+}
+
+// newAdminEnvClock is newAdminEnvOn with the given clock for every layer; its
+// env has no clock pointer.
+func newAdminEnvClock(t *testing.T, db *gorm.DB, proCredits int64, now func() time.Time) adminEnv {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC("key"), now), now)
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		c.Set("user_id", c.GetHeader("X-User"))
@@ -63,7 +76,7 @@ func newAdminEnvPro(t *testing.T, proCredits int64) adminEnv {
 	logs := &bytes.Buffer{}
 	log.SetOutput(logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	return adminEnv{db: db, router: r, clock: &clock, logs: logs}
+	return adminEnv{db: db, router: r, logs: logs}
 }
 
 func (e adminEnv) call(t *testing.T, method, path, user string, admin bool, body any) (int, map[string]any) {
@@ -119,7 +132,7 @@ func (e adminEnv) newProgramAndLink(t *testing.T, maxClaims int) (programID int,
 // response) that grants credits, and one invite link on it.
 func (e adminEnv) newProgramWithCreditsAndLink(t *testing.T, name string, credits, maxClaims int) (programID int, linkID int, token string) {
 	t.Helper()
-	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": name, "join_credits": credits})
+	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": name, "join_credits": credits, "ends_at": endsAt})
 	if code != 200 || obj(t, body, "program")["name"] != strings.TrimSpace(name) {
 		t.Fatalf("create program = %d %v", code, body)
 	}
@@ -159,11 +172,7 @@ func TestAdminProgramLifecycleKeepsCreditsAndHistory(t *testing.T) {
 		t.Fatalf("program before end = %v", p)
 	}
 
-	for _, u := range []string{"u1", "u2"} {
-		if code, body := e.call(t, "POST", "/beta/invites/"+token+"/claim", u, false, nil); code != 200 {
-			t.Fatalf("claim by %s = %d %v", u, code, body)
-		}
-	}
+	e.claimAll(t, token, "u1", "u2")
 	code, body = e.admin(t, "GET", fmt.Sprintf("/admin/beta/programs/%d/members", programID), nil)
 	if l := listLink(t, e, programID); l["claim_count"] != float64(2) || l["max_claims"] != float64(5) {
 		t.Fatalf("link counts = %v", l)
@@ -247,6 +256,40 @@ func TestAdminProgramLifecycleKeepsCreditsAndHistory(t *testing.T) {
 	}
 }
 
+// claimAll has each user claim the link token.
+func (e adminEnv) claimAll(t *testing.T, token string, users ...string) {
+	t.Helper()
+	for _, u := range users {
+		if code, body := e.call(t, "POST", "/beta/invites/"+token+"/claim", u, false, nil); code != 200 {
+			t.Fatalf("claim by %s = %d %v", u, code, body)
+		}
+	}
+}
+
+// rejectsEachProgram posts a program for every bad value of field, merged into
+// base, and expects 400 with only the one stored program left. A nil value
+// leaves the field out.
+func (e adminEnv) rejectsEachProgram(t *testing.T, field string, base map[string]any, bad map[string]any) {
+	t.Helper()
+	for name, v := range bad {
+		t.Run(name, func(t *testing.T) {
+			req := map[string]any{"name": "Bad"}
+			for k, bv := range base {
+				req[k] = bv
+			}
+			if v != nil {
+				req[field] = v
+			}
+			if code, body := e.admin(t, "POST", "/admin/beta/programs", req); code != 400 {
+				t.Fatalf("create = %d %v, want 400", code, body)
+			}
+			if _, progs := e.programs(t); len(progs) != 1 {
+				t.Fatalf("programs = %d, want the one created before", len(progs))
+			}
+		})
+	}
+}
+
 func listLink(t *testing.T, e adminEnv, programID int) map[string]any {
 	t.Helper()
 	_, body := e.admin(t, "GET", fmt.Sprintf("/admin/beta/programs/%d/links", programID), nil)
@@ -273,7 +316,7 @@ func TestAdminRevokeLinkIsIdempotent(t *testing.T) {
 
 func TestAdminCreateLinkValidation(t *testing.T) {
 	e := newAdminEnv(t)
-	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "P", "join_credits": 1000})
+	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "P", "join_credits": 1000, "ends_at": endsAt})
 	if code != 200 {
 		t.Fatal(code, body)
 	}
@@ -371,7 +414,7 @@ func (e adminEnv) programs(t *testing.T) (map[string]any, []any) {
 
 func TestCreateProgramStoresJoinCreditsAndRejectsInvalidOnes(t *testing.T) {
 	e := newAdminEnv(t)
-	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Spring", "join_credits": 250})
+	code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Spring", "join_credits": 250, "ends_at": endsAt})
 	if code != 200 || obj(t, body, "program")["join_credits"] != float64(250) {
 		t.Fatalf("create = %d %v", code, body)
 	}
@@ -385,22 +428,9 @@ func TestCreateProgramStoresJoinCreditsAndRejectsInvalidOnes(t *testing.T) {
 		// float64 rounds this to 5000, so it must be judged on the original text.
 		"rounds to a whole number": json.RawMessage("5000.0000000000001"),
 	}
-	for name, v := range bad {
-		t.Run(name, func(t *testing.T) {
-			req := map[string]any{"name": "Bad"}
-			if v != nil {
-				req["join_credits"] = v
-			}
-			if code, body := e.admin(t, "POST", "/admin/beta/programs", req); code != 400 {
-				t.Fatalf("create = %d %v, want 400", code, body)
-			}
-			if _, progs := e.programs(t); len(progs) != 1 {
-				t.Fatalf("programs = %d, want the one created before", len(progs))
-			}
-		})
-	}
+	e.rejectsEachProgram(t, "join_credits", map[string]any{"ends_at": endsAt}, bad)
 	for _, edge := range []int{1, 5000} {
-		if code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Edge", "join_credits": edge}); code != 200 {
+		if code, body := e.admin(t, "POST", "/admin/beta/programs", map[string]any{"name": "Edge", "join_credits": edge, "ends_at": endsAt}); code != 200 {
 			t.Errorf("join_credits %d = %d %v, want 200", edge, code, body)
 		}
 	}

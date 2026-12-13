@@ -19,7 +19,7 @@ import (
 // AdminService is the slice of beta.Admin the admin handlers use.
 type AdminService interface {
 	ListPrograms(ctx context.Context) ([]beta.Program, error)
-	CreateProgram(ctx context.Context, name string, joinCredits int64) (beta.Program, error)
+	CreateProgram(ctx context.Context, name string, joinCredits int64, endsAt time.Time) (beta.Program, error)
 	EndProgram(ctx context.Context, id int64) (beta.Program, error)
 	CreateLink(ctx context.Context, programID, maxClaims int64, allowedEmail string, expiresAt *time.Time) (beta.Link, error)
 	ListLinks(ctx context.Context, programID int64) ([]beta.Link, error)
@@ -63,7 +63,7 @@ func ms(t *time.Time) *int64 {
 }
 
 func programJSON(p beta.Program) gin.H {
-	return gin.H{"id": p.ID, "name": p.Name, "join_credits": p.JoinCredits, "created_at": p.CreatedAt.UnixMilli(), "ended_at": ms(p.EndedAt)}
+	return gin.H{"id": p.ID, "name": p.Name, "join_credits": p.JoinCredits, "created_at": p.CreatedAt.UnixMilli(), "ended_at": ms(p.EndedAt), "ends_at": ms(p.EndsAt)}
 }
 
 func linkJSON(l beta.Link) gin.H {
@@ -99,6 +99,8 @@ func (h *AdminHandler) CreateProgram(c *gin.Context) {
 		Name string `json:"name"`
 		// Kept as the request's own text so no float rounds it into range.
 		JoinCredits json.RawMessage `json:"join_credits"`
+		// EndsAt is the end instant in Unix ms, kept as text for the same reason.
+		EndsAt json.RawMessage `json:"ends_at"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpjson.Fail(c, http.StatusBadRequest, "Invalid request body.")
@@ -111,7 +113,12 @@ func (h *AdminHandler) CreateProgram(c *gin.Context) {
 		httpjson.Fail(c, http.StatusBadRequest, "join_credits must be a whole number between 1 and 5000.")
 		return
 	}
-	p, err := h.svc.CreateProgram(c.Request.Context(), req.Name, joinCredits)
+	endsAtMs, err := strconv.ParseInt(string(req.EndsAt), 10, 64)
+	if err != nil {
+		httpjson.Fail(c, http.StatusBadRequest, "ends_at must be an integer instant in Unix milliseconds.")
+		return
+	}
+	p, err := h.svc.CreateProgram(c.Request.Context(), req.Name, joinCredits, time.UnixMilli(endsAtMs))
 	if h.failed(c, "create program", err) {
 		return
 	}
