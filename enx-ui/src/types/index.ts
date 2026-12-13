@@ -211,11 +211,10 @@ export interface MeData {
 // One entry of `MeData.betaMemberships`. An active membership has a null
 // `endedAt` and `endReason`; `programEndsAt` is null for a legacy program with
 // no scheduled end.
-export interface BetaMembership {
-  program: string
-  // RFC 3339, UTC.
-  startedAt: string
-  endedAt: string | null
+export interface BetaMembership extends Pick<
+  AdminBetaMembership,
+  'program' | 'startedAt' | 'endedAt'
+> {
   endReason: 'program_ended' | 'removed' | null
   programEndsAt: string | null
 }

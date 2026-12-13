@@ -96,7 +96,8 @@ it('shows the profile: avatar, name, email and join date', async () => {
   expect(card('Profile').querySelector('img')).toHaveAttribute('src', AVATAR)
 })
 
-it('shows the Beta Tester badge while the user is in an active beta program', async () => {
+// The response has no betaMemberships, as from an older API.
+it('shows the Beta Tester badge from betaPrograms and no history without betaMemberships', async () => {
   api.getMe.mockResolvedValue({
     success: true,
     data: { ...me, betaPrograms: ['Spring beta'] },
@@ -105,6 +106,8 @@ it('shows the Beta Tester badge while the user is in an active beta program', as
 
   expect(await screen.findByText('Beta Tester')).toBeInTheDocument()
   expect(within(card('Profile')).getByText('Beta Tester')).toBeInTheDocument()
+  expect(screen.queryByText('Beta participant')).not.toBeInTheDocument()
+  expect(screen.queryByText('Beta history')).not.toBeInTheDocument()
 })
 
 it('shows no Beta Tester badge without an active beta program', async () => {
@@ -297,18 +300,6 @@ it('shows neither mark nor history for an empty membership list', async () => {
 
   await screen.findByText('alice@example.com')
   expect(screen.queryByText('Beta Tester')).not.toBeInTheDocument()
-  expect(screen.queryByText('Beta participant')).not.toBeInTheDocument()
-  expect(screen.queryByText('Beta history')).not.toBeInTheDocument()
-})
-
-it('keeps the badge from betaPrograms and shows no history for an older API', async () => {
-  api.getMe.mockResolvedValue({
-    success: true,
-    data: { ...me, betaPrograms: ['Spring beta'] },
-  })
-  renderPage()
-
-  expect(await screen.findByText('Beta Tester')).toBeInTheDocument()
   expect(screen.queryByText('Beta participant')).not.toBeInTheDocument()
   expect(screen.queryByText('Beta history')).not.toBeInTheDocument()
 })
