@@ -31,20 +31,64 @@ func (s *Service) UseEnglishAI(store EnglishAIStore) {
 	s.englishAI = store
 }
 
-// findEnglishAI is the first-lookup read of a stored English AI row
-// (ADR-135 / ADR-079 Decision 2 for Chinese): only when CanUseAI
-// is true; NoUser or an entitlement error hides the row (the result stays a
-// miss); a table read failure is SourceError. The read writes nothing.
-func (s *Service) findEnglishAI(ctx context.Context, english, key, userID string) (Result, bool, error) {
+// mayReadEnglishAI is the access rule for stored English AI rows (ADR-135 /
+// ADR-079 Decision 2 for Chinese): the table is wired, the user is known and
+// CanUseAI is true. NoUser or an entitlement error hides the rows.
+func (s *Service) mayReadEnglishAI(ctx context.Context, userID string) bool {
 	if s.englishAI == nil || userID == NoUser {
-		return Result{}, false, nil
+		return false
 	}
 	canUse, err := s.ent.CanUseAI(ctx, userID)
 	if err != nil {
 		logger.Warnf("dictionary: entitlement check failed for user %s, hiding English AI definitions: %v", userID, err)
-		return Result{}, false, nil
+		return false
 	}
-	if !canUse {
+	return canUse
+}
+
+// storedEnglishAI reads the English AI row of wordID; nil when it has none.
+func (s *Service) storedEnglishAI(ctx context.Context, wordID string) (*EnglishDefinition, error) {
+	row, ok, err := s.englishAI.Find(ctx, wordID)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &EnglishDefinition{Senses: row.Senses}, nil
+}
+
+// StoredEnglish reads stored English AI definitions for one request's user,
+// for lists of words already looked up (ADR-137 Decision 3). It asks AI access
+// at most once, on the first read (ADR-124 Decision 1), and reuses the answer.
+// It reads by stored word ID: no words row is added, and neither ECDICT nor a
+// model is called.
+type StoredEnglish struct {
+	s       *Service
+	userID  string
+	checked bool
+	allowed bool
+}
+
+// StoredEnglishFor returns the stored-definition reader of userID's request.
+func (s *Service) StoredEnglishFor(userID string) *StoredEnglish {
+	return &StoredEnglish{s: s, userID: userID}
+}
+
+// Read is the stored English AI definition of wordID, nil when the user may
+// not read them or the word has none.
+func (r *StoredEnglish) Read(ctx context.Context, wordID string) (*EnglishDefinition, error) {
+	if !r.checked {
+		r.checked, r.allowed = true, r.s.mayReadEnglishAI(ctx, r.userID)
+	}
+	if !r.allowed || wordID == "" {
+		return nil, nil
+	}
+	return r.s.storedEnglishAI(ctx, wordID)
+}
+
+// findEnglishAI is the first-lookup read of a stored English AI row: only for
+// a user who may read them; a table read failure is SourceError. The read
+// writes nothing.
+func (s *Service) findEnglishAI(ctx context.Context, english, key, userID string) (Result, bool, error) {
+	if !s.mayReadEnglishAI(ctx, userID) {
 		return Result{}, false, nil
 	}
 	wordID, err := s.existingWordID(ctx, english, key)
@@ -55,12 +99,12 @@ func (s *Service) findEnglishAI(ctx context.Context, english, key, userID string
 	if wordID == "" {
 		return Result{}, false, nil
 	}
-	row, ok, err := s.englishAI.Find(ctx, wordID)
+	definition, err := s.storedEnglishAI(ctx, wordID)
 	if err != nil {
 		logger.Warnf("dictionary: English AI read of word_id %s failed: %v", wordID, err)
 		return Result{English: english, Source: SourceError}, true, nil
 	}
-	if !ok {
+	if definition == nil {
 		return Result{}, false, nil
 	}
 	return Result{
@@ -68,7 +112,7 @@ func (s *Service) findEnglishAI(ctx context.Context, english, key, userID string
 		English:    english,
 		Source:     SourceLocal,
 		Origin:     OriginAI,
-		Definition: &EnglishDefinition{Senses: row.Senses},
+		Definition: definition,
 	}, true, nil
 }
 

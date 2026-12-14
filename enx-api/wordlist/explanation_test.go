@@ -132,13 +132,7 @@ func TestListHandlerLeavesTheWordsRowsAloneInBothLanguages(t *testing.T) {
 	if err := testDB.Exec("UPDATE words SET chinese = NULL WHERE english = ?", "wlnochinese").Error; err != nil {
 		t.Fatal(err)
 	}
-	snapshot := func() (rows []string) {
-		if err := testDB.Raw("SELECT english || '|' || COALESCE(chinese, 'NULL') || '|' || COALESCE(pronunciation, 'NULL') || '|' || updated_at FROM words ORDER BY english").Scan(&rows).Error; err != nil {
-			t.Fatal(err)
-		}
-		return rows
-	}
-	before := snapshot()
+	before := wordRows(t)
 
 	explained(t, NewHandler(wordList, speaks{lang: dictionary.LanguageEnglish}, senses(wiktionary)), user)
 	language, words := explained(t, NewHandler(wordList, speaks{lang: dictionary.LanguageZhHans}, senses(wiktionary)), user)
@@ -152,7 +146,7 @@ func TestListHandlerLeavesTheWordsRowsAloneInBothLanguages(t *testing.T) {
 	} {
 		assertExplanation(t, english, words[english], want)
 	}
-	if after := snapshot(); !equal(after, before) {
+	if after := wordRows(t); !equal(after, before) {
 		t.Errorf("words rows = %v, want unchanged %v", after, before)
 	}
 }

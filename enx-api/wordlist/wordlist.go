@@ -103,6 +103,7 @@ type Entry struct {
 	FirstLookedUpAt time.Time
 	LastLookedUpAt  time.Time
 	Sense           *Sense // set only by explainInEnglish
+	wordID          string // words.id, for the stored English AI read; never serialised
 }
 
 // Page is a slice of the list plus the size of the whole filtered list.
@@ -112,6 +113,7 @@ type Page struct {
 }
 
 type row struct {
+	WordID        string
 	English       string
 	Chinese       string
 	Pronunciation string
@@ -171,7 +173,8 @@ func (l WordList) List(ctx context.Context, userID string, q Query) (Page, error
 
 	var rows []row
 	if err := filtered().
-		Select(`w.english AS english,
+		Select(`w.id AS word_id,
+		        w.english AS english,
 		        COALESCE(w.chinese, '') AS chinese,
 		        COALESCE(w.pronunciation, '') AS pronunciation,
 		        ud.query_count AS query_count,
@@ -188,6 +191,7 @@ func (l WordList) List(ctx context.Context, userID string, q Query) (Page, error
 	entries := make([]Entry, len(rows))
 	for i, r := range rows {
 		entries[i] = Entry{
+			wordID:          r.WordID,
 			English:         r.English,
 			Chinese:         r.Chinese,
 			Pronunciation:   r.Pronunciation,
