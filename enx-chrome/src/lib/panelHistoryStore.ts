@@ -27,6 +27,7 @@ import {
   wordCardId,
   wordCardKey,
   type PanelEntry,
+  type SentenceEntry,
   type WordCardData,
 } from './panelHistory'
 import { contextPick, requestSenses } from './cardSenses'
@@ -679,7 +680,7 @@ type FallbackRequest = Extract<
 // id. A stale or already-consistent plan changes nothing.
 const rekeySentence = (
   entries: PanelEntry[],
-  plan: CombinedPlan,
+  plan: { sentenceId: string; token: number },
   language: ExplanationLanguage | undefined
 ): { entries: PanelEntry[]; sentenceId: string } => {
   const unchanged = { entries, sentenceId: plan.sentenceId }
@@ -702,6 +703,22 @@ const rekeySentence = (
       .map(e => (e === card ? { ...card, id, words } : e)),
     sentenceId: id,
   }
+}
+
+// Writes a plain sentence reply (no absorbed words) under the id of the
+// language it reports, like the combined path does.
+export const patchSentenceReply = (
+  entries: PanelEntry[],
+  sentenceId: string,
+  token: number,
+  fields: Partial<SentenceEntry>
+): PanelEntry[] => {
+  const { entries: start, sentenceId: id } = rekeySentence(
+    entries,
+    { sentenceId, token },
+    fields.chineseLanguage
+  )
+  return patchSentence(start, id, fields, token)
 }
 
 // Writes one combined result into `entries`. The sentence and every word

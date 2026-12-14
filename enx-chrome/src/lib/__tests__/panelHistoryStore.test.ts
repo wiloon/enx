@@ -4,6 +4,7 @@ import {
   PANEL_HISTORY_MAX_ENTRIES,
   PANEL_HISTORY_UNDO_MS,
   panelHistoryKey,
+  patchSentenceReply,
   type PlannedRequest,
   type StoredPanelHistory,
 } from '@/lib/panelHistoryStore'
@@ -1401,6 +1402,44 @@ describe('panelHistoryStore (ADR-090)', () => {
             p.type === 'translateSentence'
         )
       ).toBe(true)
+    })
+
+    it('re-keys a plain sentence reply to the language it reports', async () => {
+      const store = createPanelHistoryStore(
+        createFakePanelHistoryDeps({ now: () => 1_000 })
+      )
+      const sentence = 'Better late than never.'
+      const claimed = await store.claimSentenceEvent(
+        7,
+        { eventId: 's1', sentence, word: '' },
+        async () => 'en'
+      )
+      const plain = claimed.plan.find(
+        p => p.type === 'translateSentence'
+      ) as Extract<PlannedRequest, { type: 'translateSentence' }>
+      expect(plain.sentenceId).toBe(sentenceCardId(sentence, 'en'))
+      await store.patchEntries(7, entries =>
+        patchSentenceReply(
+          entries,
+          plain.sentenceId,
+          plain.token,
+          { chinese: '宁迟勿无', chineseLanguage: 'zh-Hans', status: 'loaded' }
+        )
+      )
+      const entries = (await store.read(7)).entries
+      expect(
+        findSentence(entries, sentenceCardId(sentence, 'en'))
+      ).toBeUndefined()
+      expect(
+        findSentence(entries, sentenceCardId(sentence, 'zh-Hans'))
+          ?.chineseLanguage
+      ).toBe('zh-Hans')
+      const explicit = await store.claimSentenceEvent(
+        7,
+        { eventId: 's2', sentence, word: '', explanationLanguage: 'en' },
+        async () => 'zh-Hans'
+      )
+      expect(explicit.plan.some(p => p.type === 'translateSentence')).toBe(true)
     })
 
     describe('through the combined request', () => {

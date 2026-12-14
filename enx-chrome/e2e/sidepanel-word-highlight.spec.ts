@@ -70,12 +70,19 @@ async function saveExplanationLanguage(
   const extensionPage = await context.newPage()
   try {
     await extensionPage.goto(`chrome-extension://${id}/popup.html`)
-    const previous = await extensionPage.evaluate(async () => {
-      const read = (await chrome.runtime.sendMessage({
-        type: 'getPreferences',
-      })) as { data?: { explanationLanguage?: { value: string | null } } }
-      return read?.data?.explanationLanguage?.value ?? null
+    const read = await extensionPage.evaluate(
+      () =>
+        chrome.runtime.sendMessage({ type: 'getPreferences' }) as Promise<{
+          success?: boolean
+          data?: { explanationLanguage?: { value: string | null } }
+        }>
+    )
+    // A failed read must not read as "no saved language": teardown would
+    // then reset the shared account to the default.
+    expect(read, 'reading the saved explanation language').toMatchObject({
+      success: true,
     })
+    const previous = read.data?.explanationLanguage?.value ?? null
     const response = await extensionPage.evaluate(
       changes =>
         chrome.runtime.sendMessage({ type: 'updatePreferences', changes }),
