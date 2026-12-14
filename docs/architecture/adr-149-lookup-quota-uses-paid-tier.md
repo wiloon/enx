@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-14
 related: adr-143（付费档、免费档、读不到档位）、adr-029 / adr-059 / adr-079（每日查词配额）、adr-060（429 的 `lookup_quota_exceeded`）、adr-018（计数写失败时放行，是另一种出错，不归本 ADR）、adr-093（被 ADR-143 替代，配额用档位的规则原先在它里面）、#18、#282、#1041、#1855
 ---
