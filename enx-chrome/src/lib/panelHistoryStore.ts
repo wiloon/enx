@@ -1181,7 +1181,6 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
               key: card.key,
               token: alloc.token,
               explanationLanguage: wordCardLanguage(card),
-              explanationLanguage: wordCardLanguage(card),
             },
           ],
         }
