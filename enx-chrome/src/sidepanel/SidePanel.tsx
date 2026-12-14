@@ -15,13 +15,18 @@ import {
   SpeakerWaveIcon,
   XMarkIcon,
 } from '@heroicons/react/20/solid'
+import { useResolvedTheme } from '@/hooks/useResolvedTheme'
+import type { Theme } from '@/lib/theme'
 import { lookupCountLabel } from '@/lib/lookupCount'
 import { formatPhonetic } from '@/lib/phonetic'
 import { playPronunciation } from '@/lib/pronunciation'
 import { cardHasSpeaker } from '@/lib/speaker'
 import { snapToWordBounds } from '@/lib/wordSegment'
 import { panelLookupAt, type PanelLookupOptions } from '@/lib/panelWordLookup'
-import { asExplanationLanguage } from '@/lib/assumedExplanationLanguage'
+import {
+  asExplanationLanguage,
+  type ExplanationLanguage,
+} from '@/lib/assumedExplanationLanguage'
 import {
   HIGHLIGHT_NAME_PREFIX,
   reviewBucketHighlightCss,
@@ -47,6 +52,7 @@ import {
   chromePanelHistoryDeps,
   createPanelHistoryStore,
   panelHistoryKey,
+  patchSentenceReply,
   type CombinedPlan,
   type CombinedResponse,
   type PlannedRequest,
@@ -91,7 +97,6 @@ import {
   panelCardKey,
   patchCard,
   patchContext,
-  patchSentence,
   supersedeSessionRows,
   wordCardKey,
   writeDefinition,
@@ -153,14 +158,18 @@ const ANCHOR_HIGHLIGHT_NAME = 'enx-sp-anchor'
 // The counterpart of the hovered side of a span pair (ADR-103 Decision 5).
 const PAIR_HIGHLIGHT_NAME = 'enx-sp-pair'
 
-const sidePanelHighlightStyles = document.createElement('style')
-sidePanelHighlightStyles.setAttribute('data-enx-highlight-styles', 'true')
-sidePanelHighlightStyles.textContent =
-  reviewBucketHighlightCss() +
+// The underline set follows the panel's own theme (ADR-087 Decision 6); the
+// anchor and pair washes already read theme tokens.
+const sidePanelHighlightCss = (theme: Theme) =>
+  reviewBucketHighlightCss(theme) +
   `\n::highlight(${ANCHOR_HIGHLIGHT_NAME}) {` +
   ` background-color: color-mix(in oklab, var(--color-brand) 25%, transparent); }` +
   `\n::highlight(${PAIR_HIGHLIGHT_NAME}) {` +
   ` background-color: var(--color-span-pair); }`
+
+const sidePanelHighlightStyles = document.createElement('style')
+sidePanelHighlightStyles.setAttribute('data-enx-highlight-styles', 'true')
+sidePanelHighlightStyles.textContent = sidePanelHighlightCss('light')
 if (!document.head.querySelector('style[data-enx-highlight-styles]')) {
   document.head.appendChild(sidePanelHighlightStyles)
 }
@@ -1220,6 +1229,7 @@ function SidePanelContent() {
           word: event.word,
           phrase: event.phrase,
           wordStates: event.wordStates,
+          explanationLanguage: event.explanationLanguage,
         },
         assumedLanguage
       )
@@ -1340,7 +1350,9 @@ function SidePanelContent() {
       sentence: string,
       card: CardRequest,
       dictionaryDefinition?: string,
-      senses?: Partial<RequestSenses>
+      senses?: Partial<RequestSenses>,
+      // The card's language; absent for a new top-level card (ADR-146).
+      language?: ExplanationLanguage
     ) => {
       // The list this request carries, kept to check the model's pick
       // against the card as the reply is written.
@@ -1366,6 +1378,7 @@ function SidePanelContent() {
           dictionarySenses: sent,
           ...(senses?.lemmaNote && { lemmaNote: senses.lemmaNote }),
         }),
+        ...(language && { explanationLanguage: language }),
       } satisfies ContentMessage)
         .then(checkAccountFreshness)
         .then(delivered => {
@@ -1444,7 +1457,8 @@ function SidePanelContent() {
     (
       word: string,
       card: CardRequest,
-      counts: boolean
+      counts: boolean,
+      language?: ExplanationLanguage
     ): Promise<{
       current: boolean
       definition?: string
@@ -1470,6 +1484,7 @@ function SidePanelContent() {
       return sendMessageToBackground<BackgroundResponse>({
         type: 'getOneWord',
         word,
+        ...(language && { explanationLanguage: language }),
       } satisfies ContentMessage)
         .then(checkAccountFreshness)
         .then(delivered =>
@@ -1485,7 +1500,13 @@ function SidePanelContent() {
             )
             const lookup = runDictionaryLookup(
               word,
-              { counts, state: wordStatesRef.current[wordKey(word)] },
+              {
+                counts,
+                state: wordStatesRef.current[wordKey(word)],
+                // The card's language is expected to differ from the saved
+                // preference, so the count answer never re-reads it.
+                visitLanguage: language,
+              },
               {
                 get: async (word, refresh) => {
                   if (!refresh) return response
@@ -1589,8 +1610,14 @@ function SidePanelContent() {
   // request with one token: the context half reuses it, and never starts
   // for a card that lost it while the dictionary half was in flight.
   const fetchWordContext = useCallback(
-    (word: string, sentence: string, card: CardRequest, counts: boolean) => {
-      fetchDictionary(word, card, counts).then(
+    (
+      word: string,
+      sentence: string,
+      card: CardRequest,
+      counts: boolean,
+      language?: ExplanationLanguage
+    ) => {
+      fetchDictionary(word, card, counts, language).then(
         ({ current, definition, senses }) => {
           if (current) {
             // The context request re-records the card's startedAt as it is
@@ -1609,7 +1636,8 @@ function SidePanelContent() {
                   sentence,
                   card,
                   definition,
-                  senses
+                  senses,
+                  language
                 )
             })
           }
@@ -1622,24 +1650,30 @@ function SidePanelContent() {
   // Whole-sentence translation for SentenceEntry `id`, filled in when it
   // resolves -- if the entry still carries `token`.
   const translateSentence = useCallback(
-    (id: string, sentence: string, token: number) => {
+    (
+      id: string,
+      sentence: string,
+      token: number,
+      language?: ExplanationLanguage
+    ) => {
       const patch = (fields: Partial<SentenceEntry>) =>
-        void patchEntries(prev => patchSentence(prev, id, fields, token))
+        void patchEntries(prev => patchSentenceReply(prev, id, token, fields))
 
       const current = accountFence.capture()
       sendMessageToBackground<BackgroundResponse>({
         type: 'translateSentence',
         sentence,
+        ...(language && { explanationLanguage: language }),
       } satisfies ContentMessage)
         .then(checkAccountFreshness)
         .then(delivered => {
           const response = current(delivered)
           if (response.success && response.chinese) {
+            const answered = asExplanationLanguage(response.explanationLanguage)
             patch({
               chinese: response.chinese,
-              chineseLanguage: asExplanationLanguage(
-                response.explanationLanguage
-              ),
+              // A reply that names no language keeps the stored one.
+              ...(answered && { chineseLanguage: answered }),
               pairs: asSpanPairs(response.pairs),
               status: 'loaded',
               sessionExpired: false,
@@ -1704,7 +1738,8 @@ function SidePanelContent() {
                       request.sentence,
                       request,
                       request.dictionaryDefinition,
-                      request
+                      request,
+                      request.explanationLanguage
                     )
                   },
                   state => {
@@ -1720,6 +1755,9 @@ function SidePanelContent() {
       sendMessageToBackground<BackgroundResponse>({
         type: 'translateSentenceWithWords',
         sentence: combined.sentence,
+        ...(combined.explanationLanguage && {
+          explanationLanguage: combined.explanationLanguage,
+        }),
         sentenceWords: combined.words.map(w => ({
           word: w.word,
           dictionaryDefinition: w.dictionaryDefinition,
@@ -1728,6 +1766,9 @@ function SidePanelContent() {
             ...(w.lemmaNote && { lemmaNote: w.lemmaNote }),
           }),
         })),
+        ...(combined.explanationLanguage && {
+          explanationLanguage: combined.explanationLanguage,
+        }),
       } satisfies ContentMessage)
         .then(checkAccountFreshness)
         .then(delivered => {
@@ -1761,7 +1802,12 @@ function SidePanelContent() {
     (plan: PlannedRequest[]) => {
       for (const req of plan) {
         if (req.type === 'translateSentence') {
-          translateSentence(req.sentenceId, req.sentence, req.token)
+          translateSentence(
+            req.sentenceId,
+            req.sentence,
+            req.token,
+            req.explanationLanguage
+          )
         } else if (req.type === 'translateSentenceWithWords') {
           translateSentenceWithWords(req)
         } else if (req.type === 'fetchWordContext') {
@@ -1773,13 +1819,15 @@ function SidePanelContent() {
               key: req.key,
               token: req.token,
             },
-            req.counts
+            req.counts,
+            req.explanationLanguage
           )
         } else if (req.type === 'fetchDictionary') {
           void fetchDictionary(
             req.word,
             { sentenceId: req.sentenceId, key: req.key, token: req.token },
-            false
+            false,
+            req.explanationLanguage
           )
         } else {
           fetchContextTranslation(
@@ -1791,7 +1839,8 @@ function SidePanelContent() {
               token: req.token,
             },
             req.dictionaryDefinition,
-            req
+            req,
+            req.explanationLanguage
           )
         }
       }
@@ -1847,7 +1896,9 @@ function SidePanelContent() {
   // (ADR-017); see the store for the rules.
   const upsertPhraseCard = useCallback(
     (phrase: string, sentence: string, sentenceId: string | undefined) =>
-      runAction(id => store.upsertPhrase(id, phrase, sentence, sentenceId)),
+      runAction(id =>
+        store.upsertPhrase(id, phrase, sentence, sentenceId, assumedLanguage)
+      ),
     [runAction, store]
   )
 
@@ -2090,5 +2141,9 @@ function SidePanelContent() {
 }
 
 export default function SidePanel() {
+  const theme = useResolvedTheme()
+  useEffect(() => {
+    sidePanelHighlightStyles.textContent = sidePanelHighlightCss(theme)
+  }, [theme])
   return <SidePanelContent />
 }

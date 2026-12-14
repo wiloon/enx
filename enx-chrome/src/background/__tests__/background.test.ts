@@ -1873,6 +1873,27 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
     )
   })
 
+  it('keeps the popover’s explanationLanguage on the pending event (ADR-146 Decision 3)', async () => {
+    await new Promise(resolve => {
+      listener(
+        {
+          type: 'openSentencePanel',
+          word: 'dog',
+          sentence: 'The dog barks.',
+          explanationLanguage: 'zh-Hans',
+        },
+        { tab: { id: 7 } },
+        resolve
+      )
+    })
+
+    expect(chrome.storage.session.set).toHaveBeenCalledWith({
+      'enx-pending-sentence:7': expect.objectContaining({
+        explanationLanguage: 'zh-Hans',
+      }),
+    })
+  })
+
   it('fires sidePanel.open() synchronously from the listener, before the storage write', async () => {
     const calls: string[] = []
     ;(chrome.sidePanel.open as jest.Mock).mockImplementation(async () => {
@@ -2069,6 +2090,37 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
     })
   })
 
+  it.each([
+    ['translateSentence', '/api/translate/sentence', {}],
+    [
+      'translateSentenceWithWords',
+      '/api/translate/sentence-with-words',
+      { sentenceWords: [{ word: 'cats', dictionaryDefinition: 'd' }] },
+    ],
+  ])(
+    '%s relays the request-level explanationLanguage',
+    async (type, path, extra) => {
+      ;(global.fetch as jest.Mock).mockResolvedValue(
+        jsonResponse(200, { success: true, chinese: '猫', words: [] })
+      )
+      await send({
+        type,
+        sentence: 'Cats are great.',
+        explanationLanguage: 'zh-Hans',
+        ...extra,
+      })
+      await send({ type, sentence: 'Cats are great.', ...extra })
+      const calls = (global.fetch as jest.Mock).mock.calls
+      expect(calls[0][0]).toContain(path)
+      expect(JSON.parse(calls[0][1].body)).toMatchObject({
+        explanationLanguage: 'zh-Hans',
+      })
+      expect(JSON.parse(calls[1][1].body)).not.toHaveProperty(
+        'explanationLanguage'
+      )
+    }
+  )
+
   it('POSTs the full word-in-context definition as dictionaryDefinition', async () => {
     const dictionaryDefinition =
       'plural of pet\nnoun: an animal kept for companionship.\nnoun: a person treated with special favour.'
@@ -2090,6 +2142,42 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
       dictionaryDefinition,
     })
   })
+
+  it.each([
+    [
+      'translateSentence',
+      '/api/translate/sentence',
+      { sentence: 'Cats are great pets.' },
+    ],
+    [
+      'translateWordInContext',
+      '/api/translate/word-in-context',
+      {
+        sentence: 'Cats are great pets.',
+        word: 'pets',
+        dictionaryDefinition: 'x',
+      },
+    ],
+    [
+      'translateSentenceWithWords',
+      '/api/translate/sentence-with-words',
+      {
+        sentence: 'Cats are great pets.',
+        sentenceWords: [{ word: 'pets', dictionaryDefinition: 'x' }],
+      },
+    ],
+  ])(
+    'forwards explanationLanguage in the %s request body (ADR-146)',
+    async (type, path, message) => {
+      ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+        jsonResponse(200, { success: true, chinese: 'x', why: '', words: [] })
+      )
+      await send({ type, ...message, explanationLanguage: 'en' })
+      const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
+      expect(url).toContain(path)
+      expect(JSON.parse(init.body).explanationLanguage).toBe('en')
+    }
+  )
 
   it('POSTs the sense list and lemma note of a standalone word and returns the pick', async () => {
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(
@@ -4237,6 +4325,8 @@ describe('handleGetPopupSummary', () => {
         topupBalance: 0,
         trialBalance: 0,
         trialExpiresAt: null,
+        betaBalance: 0,
+        betaExpiresAt: null,
         subscriptionStatus: 'active',
         lowBalanceThreshold: 20,
       },
@@ -4266,6 +4356,8 @@ describe('handleGetPopupSummary', () => {
         topupBalance: 0,
         trialBalance: 0,
         trialExpiresAt: null,
+        betaBalance: 0,
+        betaExpiresAt: null,
         subscriptionStatus: 'active',
         lowBalanceThreshold: 20,
       },
@@ -4307,7 +4399,36 @@ describe('handleGetPopupSummary', () => {
 
     expect(response).toMatchObject({
       stats: { wordsReadThisWeek: 1237, vocabTotal: 42, vocabMastered: 7 },
-      billing: { subscriptionStatus: 'active', lowBalanceThreshold: 20 },
+      billing: {
+        subscriptionStatus: 'active',
+        lowBalanceThreshold: 20,
+        betaBalance: 0,
+        betaExpiresAt: null,
+      },
+    })
+  })
+
+  it('passes the beta pool through GET_POPUP_SUMMARY, in Unix seconds', async () => {
+    ;(global.fetch as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).includes('/api/stats/overview')) {
+        return jsonResponse(200, overview)
+      }
+      return jsonResponse(200, {
+        ...billingMe,
+        credits: {
+          ...billingMe.credits,
+          betaBalance: 40,
+          betaExpiresAt: 1790000000,
+        },
+      })
+    })
+
+    const response = await new Promise(resolve =>
+      onMessageListener({ type: 'GET_POPUP_SUMMARY' }, {}, resolve)
+    )
+
+    expect(response).toMatchObject({
+      billing: { betaBalance: 40, betaExpiresAt: 1790000000 },
     })
   })
 

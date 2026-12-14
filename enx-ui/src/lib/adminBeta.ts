@@ -36,6 +36,30 @@ export function endDateRange(now: Date): { min: string; max: string } {
   }
 }
 
+// A running program can be extended only while its scheduled end is still
+// ahead of the browser clock (enx-api refuses a stored end that has passed).
+export function canExtend(
+  program: { ended_at: number | null; ends_at?: number | null },
+  now: Date
+): boolean {
+  return (
+    program.ended_at === null &&
+    program.ends_at != null &&
+    program.ends_at > now.getTime()
+  )
+}
+
+// The new end (Unix ms) for a picked day: the last millisecond of a real day
+// within the create range that ends after the current end, else null.
+export function extendedEndMs(
+  value: string,
+  currentEndsAt: number,
+  now: Date
+): number | null {
+  const ms = endOfDayMs(value, now)
+  return ms !== null && ms > currentEndsAt ? ms : null
+}
+
 // The last millisecond (23:59:59.999, browser time zone) of a real, in-range
 // `YYYY-MM-DD`, else null.
 export function endOfDayMs(value: string, now: Date): number | null {

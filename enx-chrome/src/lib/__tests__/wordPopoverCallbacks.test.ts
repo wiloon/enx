@@ -172,6 +172,16 @@ describe('Translate sentence', () => {
     expect(h.store.get(anonymousNoticeAtom)).toMatch(/Sign in/)
   })
 
+  it('sends the page’s visit language, and none before a switch', async () => {
+    const h = harness(withSentence)
+    void h.callbacks.openSentencePanel()
+    expect(h.sent[0]).not.toHaveProperty('explanationLanguage')
+
+    h.visitLanguage.set('zh-Hans')
+    void h.callbacks.openSentencePanel()
+    expect(h.sent[1]).toMatchObject({ explanationLanguage: 'zh-Hans' })
+  })
+
   it('closes only when the panel opened, otherwise shows the hint', async () => {
     const h = harness(withSentence)
     const done = h.callbacks.openSentencePanel()

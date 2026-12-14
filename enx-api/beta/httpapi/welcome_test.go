@@ -111,38 +111,55 @@ func logLines(t *testing.T) func() []string {
 }
 
 func TestClaimSendsOneWelcomeEmail(t *testing.T) {
-	resend := newFakeResend(t)
-	e := welcomeEnv(t, resend, resendCfg(), enabled(telegram))
-
-	code, body, _ := e.do(t, "POST", "/beta/invites/tok/claim", "u1")
-	if code != 200 || body["success"] != true {
-		t.Fatalf("claim = %d %v", code, body)
-	}
-	reqs := resend.requests()
-	if len(reqs) != 1 {
-		t.Fatalf("requests = %d, want 1", len(reqs))
-	}
-	m := reqs[0]
-	if m["from"] != "Catglish <no-reply@catglish.com>" || m["reply_to"] != "support@catglish.com" {
-		t.Errorf("from/reply_to = %v / %v", m["from"], m["reply_to"])
-	}
-	if to, _ := m["to"].([]any); len(to) != 1 || to[0] != memberEmail {
-		t.Errorf("to = %v", m["to"])
-	}
-	text := fmt.Sprint(m["subject"], m["html"], m["text"])
-	for _, want := range []string{
-		"Alpha tok", "500", "These credits never expire.",
-		baseURL + "/welcome", baseURL + "/beta", telegram, "support@catglish.com",
-		"When Catglish launches paid plans, beta testers will get a founding-member thank-you.",
+	for _, tc := range []struct {
+		name         string
+		days         int64
+		want, absent string
+	}{
+		{"never", 0, "These credits never expire.", "valid for"},
+		{"days", 30, "These credits are valid for 30 days after you join.", "These credits never expire."},
 	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("email lacks %q:\n%s", want, text)
-		}
-	}
-	var n int64
-	e.db.Model(&sqlitex.CreditTransaction{}).Where("type = ?", "GRANT_BETA").Count(&n)
-	if n != 1 {
-		t.Errorf("GRANT_BETA rows = %d", n)
+		t.Run(tc.name, func(t *testing.T) {
+			resend := newFakeResend(t)
+			e := welcomeEnv(t, resend, resendCfg(), enabled(telegram))
+			if err := e.db.Model(&sqlitex.BetaProgram{}).Where("1 = 1").Update("join_credits_expiry_days", tc.days).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			code, body, _ := e.do(t, "POST", "/beta/invites/tok/claim", "u1")
+			if code != 200 || body["success"] != true {
+				t.Fatalf("claim = %d %v", code, body)
+			}
+			reqs := resend.requests()
+			if len(reqs) != 1 {
+				t.Fatalf("requests = %d, want 1", len(reqs))
+			}
+			m := reqs[0]
+			if m["from"] != "Catglish <no-reply@catglish.com>" || m["reply_to"] != "support@catglish.com" {
+				t.Errorf("from/reply_to = %v / %v", m["from"], m["reply_to"])
+			}
+			if to, _ := m["to"].([]any); len(to) != 1 || to[0] != memberEmail {
+				t.Errorf("to = %v", m["to"])
+			}
+			text := fmt.Sprint(m["subject"], m["html"], m["text"])
+			for _, want := range []string{
+				"Alpha tok", "500", tc.want,
+				baseURL + "/welcome", baseURL + "/beta", telegram, "support@catglish.com",
+				"When Catglish launches paid plans, beta testers will get a founding-member thank-you.",
+			} {
+				if !strings.Contains(text, want) {
+					t.Errorf("email lacks %q:\n%s", want, text)
+				}
+			}
+			if strings.Contains(text, tc.absent) {
+				t.Errorf("email must not contain %q:\n%s", tc.absent, text)
+			}
+			var n int64
+			e.db.Model(&sqlitex.CreditTransaction{}).Where("type = ?", "GRANT_BETA").Count(&n)
+			if n != 1 {
+				t.Errorf("GRANT_BETA rows = %d", n)
+			}
+		})
 	}
 }
 

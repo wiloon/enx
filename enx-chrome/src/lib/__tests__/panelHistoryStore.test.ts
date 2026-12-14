@@ -4,6 +4,7 @@ import {
   PANEL_HISTORY_MAX_ENTRIES,
   PANEL_HISTORY_UNDO_MS,
   panelHistoryKey,
+  patchSentenceReply,
   type PlannedRequest,
   type StoredPanelHistory,
 } from '@/lib/panelHistoryStore'
@@ -37,7 +38,7 @@ const countOf = (plans: PlannedRequest[], type: PlannedRequest['type']) =>
   plans.filter(p => p.type === type).length
 
 const SENTENCE = 'Cats are great.'
-const SENTENCE_ID = sentenceCardId(SENTENCE)
+const SENTENCE_ID = sentenceCardId(SENTENCE, 'zh-Hans')
 
 describe('panelHistoryStore (ADR-090)', () => {
   it('claims a sentence event once: second claim of the same eventId returns no plan', async () => {
@@ -767,6 +768,7 @@ describe('panelHistoryStore (ADR-090)', () => {
           key: 'are',
           word: 'are',
           token: expect.any(Number),
+          explanationLanguage: 'zh-Hans',
           dictionaryDefinition: 'are-dict',
           dictionarySenses: ['are-dict'],
         },
@@ -949,6 +951,7 @@ describe('panelHistoryStore (ADR-090)', () => {
             sentenceId: SENTENCE_ID,
             key: 'cats',
             token: catsRequest.token,
+            explanationLanguage: 'zh-Hans',
             dictionaryDefinition: 'cats-dict',
             dictionarySenses: ['cats-dict'],
           },
@@ -1308,10 +1311,12 @@ describe('panelHistoryStore (ADR-090)', () => {
       const combined = claimed.plan.find(
         p => p.type === 'translateSentenceWithWords'
       ) as Extract<PlannedRequest, { type: 'translateSentenceWithWords' }>
-      const SID = sentenceCardId('Better late than never.')
+      // The card moves to the language the reply reports.
+      const SID = sentenceCardId('Better late than never.', 'zh-Hans')
       await store.applySentenceWithWords(7, combined, {
         success: true,
         chinese: '宁迟勿无',
+        explanationLanguage: 'zh-Hans',
         words: [{ word: 'than', chinese: '比', why: '', sense: 3 }],
       })
       await store.patchEntries(7, entries =>
@@ -1327,6 +1332,8 @@ describe('panelHistoryStore (ADR-090)', () => {
       const again = retried.plan.find(
         p => p.type === 'translateSentenceWithWords'
       ) as Extract<PlannedRequest, { type: 'translateSentenceWithWords' }>
+      // The stored card's language (the answer's), not the assumed 'en'.
+      expect(again.explanationLanguage).toBe('zh-Hans')
       expect(again.words[0]).toMatchObject({
         key: 'than',
         dictionarySenses: LIST,
@@ -1349,6 +1356,94 @@ describe('panelHistoryStore (ADR-090)', () => {
       ).toBeUndefined()
     })
 
+    it('re-keys a no-switch card to the language the reply reports', async () => {
+      const store = createPanelHistoryStore(
+        createFakePanelHistoryDeps({ now: () => 1_000 })
+      )
+      const sentence = 'Better late than never.'
+      await look(store, FIRST)
+      const claimed = await store.claimSentenceEvent(
+        7,
+        { eventId: 's1', sentence, word: '' },
+        async () => 'en'
+      )
+      const combined = claimed.plan.find(
+        p => p.type === 'translateSentenceWithWords'
+      ) as Extract<PlannedRequest, { type: 'translateSentenceWithWords' }>
+      expect(combined.sentenceId).toBe(sentenceCardId(sentence, 'en'))
+      await store.applySentenceWithWords(7, combined, {
+        success: true,
+        chinese: '宁迟勿无',
+        explanationLanguage: 'zh-Hans',
+        words: [{ word: 'than', chinese: '比', why: '' }],
+      })
+      const entries = (await store.read(7)).entries
+      expect(
+        findSentence(entries, sentenceCardId(sentence, 'en'))
+      ).toBeUndefined()
+      const rekeyed = findSentence(
+        entries,
+        sentenceCardId(sentence, 'zh-Hans')
+      )!
+      expect(rekeyed.chineseLanguage).toBe('zh-Hans')
+      expect(rekeyed.words[0]).toMatchObject({
+        explanationLanguage: 'en',
+        contextChinese: '比',
+      })
+      // A later explicit send in the language the card was first claimed under
+      // finds no loaded card and asks for its translation.
+      const explicit = await store.claimSentenceEvent(
+        7,
+        { eventId: 's2', sentence, word: '', explanationLanguage: 'en' },
+        async () => 'zh-Hans'
+      )
+      expect(
+        explicit.plan.some(
+          p =>
+            p.type === 'translateSentenceWithWords' ||
+            p.type === 'translateSentence'
+        )
+      ).toBe(true)
+    })
+
+    it('re-keys a plain sentence reply to the language it reports', async () => {
+      const store = createPanelHistoryStore(
+        createFakePanelHistoryDeps({ now: () => 1_000 })
+      )
+      const sentence = 'Better late than never.'
+      const claimed = await store.claimSentenceEvent(
+        7,
+        { eventId: 's1', sentence, word: '' },
+        async () => 'en'
+      )
+      const plain = claimed.plan.find(
+        p => p.type === 'translateSentence'
+      ) as Extract<PlannedRequest, { type: 'translateSentence' }>
+      expect(plain.sentenceId).toBe(sentenceCardId(sentence, 'en'))
+      await store.patchEntries(7, entries =>
+        patchSentenceReply(
+          entries,
+          plain.sentenceId,
+          plain.token,
+          { chinese: '宁迟勿无', chineseLanguage: 'zh-Hans', status: 'loaded' }
+        )
+      )
+      const entries = (await store.read(7)).entries
+      expect(
+        findSentence(entries, sentenceCardId(sentence, 'en'))
+      ).toBeUndefined()
+      expect(
+        findSentence(entries, sentenceCardId(sentence, 'zh-Hans'))
+          ?.chineseLanguage
+      ).toBe('zh-Hans')
+      const explicit = await store.claimSentenceEvent(
+        7,
+        { eventId: 's2', sentence, word: '', explanationLanguage: 'en' },
+        async () => 'zh-Hans'
+      )
+      expect(explicit.plan.some(p => p.type === 'translateSentence')).toBe(true)
+    })
+
     describe('through the combined request', () => {
       const setup = async () => {
         const store = createPanelHistoryStore(
@@ -1365,7 +1460,7 @@ describe('panelHistoryStore (ADR-090)', () => {
         ) as Extract<PlannedRequest, { type: 'translateSentenceWithWords' }>
         return { store, combined }
       }
-      const SID = sentenceCardId('Better late than never.')
+      const SID = sentenceCardId('Better late than never.', 'en')
 
       it('sends each absorbed word its exact list, and applies a valid pick', async () => {
         const { store, combined } = await setup()

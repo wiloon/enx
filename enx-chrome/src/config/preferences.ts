@@ -1,6 +1,9 @@
 // User preferences kept in chrome.storage.local, read from the content
 // script, popup and options page alike (ADR-011 Decision 3 / D1).
 
+import { parseThemePreference } from '@/lib/theme'
+import type { ThemePreference } from '@/lib/theme'
+
 export const WORD_HIGHLIGHT_KEY = 'enx-word-highlight-enabled'
 
 // Whether "highlight vocabulary while reading" is on. Absent = on.
@@ -61,6 +64,65 @@ export const onWordHighlightEnabledChange = (
       handler(
         (changes[WORD_HIGHLIGHT_KEY].newValue as boolean | undefined) ?? true
       )
+    }
+  }
+  chrome.storage.onChanged.addListener(listener)
+  return () => chrome.storage.onChanged.removeListener(listener)
+}
+
+// Theme preference (ADR-087): {preference, updatedAt}, local only. updatedAt
+// is epoch ms and lets the newer of the website's and the extension's value
+// win. Absent means `system` with no timestamp.
+export const THEME_PREFERENCE_KEY = 'enx-theme-preference'
+
+export interface StoredThemePreference {
+  preference: ThemePreference
+  updatedAt: number | null
+}
+
+const parseStoredTheme = (raw: unknown): StoredThemePreference => {
+  const value = (raw ?? {}) as { preference?: unknown; updatedAt?: unknown }
+  return {
+    preference: parseThemePreference(value.preference),
+    updatedAt: typeof value.updatedAt === 'number' ? value.updatedAt : null,
+  }
+}
+
+export const getStoredThemePreference =
+  async (): Promise<StoredThemePreference> => {
+    try {
+      const result = await chrome.storage.local.get<{
+        [THEME_PREFERENCE_KEY]?: unknown
+      }>(THEME_PREFERENCE_KEY)
+      return parseStoredTheme(result[THEME_PREFERENCE_KEY])
+    } catch (error) {
+      console.warn('[ENX Config] failed to read theme preference:', error)
+      return parseStoredTheme(undefined)
+    }
+  }
+
+export const setStoredThemePreference = async (
+  preference: ThemePreference,
+  updatedAt: number = Date.now()
+): Promise<void> => {
+  try {
+    await chrome.storage.local.set({
+      [THEME_PREFERENCE_KEY]: { preference, updatedAt },
+    })
+  } catch (error) {
+    console.error('[ENX Config] failed to save theme preference:', error)
+  }
+}
+
+export const onThemePreferenceChange = (
+  handler: (preference: ThemePreference) => void
+): (() => void) => {
+  const listener = (
+    changes: { [key: string]: chrome.storage.StorageChange },
+    areaName: string
+  ) => {
+    if (areaName === 'local' && THEME_PREFERENCE_KEY in changes) {
+      handler(parseStoredTheme(changes[THEME_PREFERENCE_KEY].newValue).preference)
     }
   }
   chrome.storage.onChanged.addListener(listener)

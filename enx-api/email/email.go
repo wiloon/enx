@@ -105,9 +105,12 @@ type BetaWelcome struct {
 	To          string
 	ProgramName string
 	Credits     int64
-	WelcomeURL  string
-	BetaURL     string
-	TelegramURL string
+	// JoinCreditsDays is how many days after joining the credits expire; 0
+	// means they never do.
+	JoinCreditsDays int64
+	WelcomeURL      string
+	BetaURL         string
+	TelegramURL     string
 }
 
 // SendBetaWelcome sends the welcome email once, with Reply-To
@@ -134,7 +137,11 @@ func (s *Sender) SendBetaWelcome(ctx context.Context, w BetaWelcome) error {
 func betaWelcomeContent(w BetaWelcome, replyTo string) (subject, htmlBody string) {
 	program := html.EscapeString(w.ProgramName)
 	var b strings.Builder
-	fmt.Fprintf(&b, "<p>Welcome to the %s beta! We granted you %d credits. These credits never expire.</p>", program, w.Credits)
+	validity := "These credits never expire."
+	if w.JoinCreditsDays > 0 {
+		validity = fmt.Sprintf("These credits are valid for %d days after you join.", w.JoinCreditsDays)
+	}
+	fmt.Fprintf(&b, "<p>Welcome to the %s beta! We granted you %d credits. %s</p>", program, w.Credits, validity)
 	fmt.Fprintf(&b, "<p><strong>Next step:</strong> set up Catglish at <a href=\"%[1]s\">%[1]s</a>. "+
 		"The extension is unlisted in the Chrome Web Store during the beta, so that page walks you through installing it.</p>",
 		html.EscapeString(w.WelcomeURL))

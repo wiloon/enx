@@ -280,6 +280,9 @@ export interface PendingSentenceContext {
   // single-word "🔤 整句翻译" button flow, and branching SidePanel.tsx on it
   // would change that existing flow's behavior too.
   phrase?: string
+  // The word popover's explanation language for this sentence (ADR-146
+  // Decision 3); absent means the assumed preference.
+  explanationLanguage?: 'zh-Hans' | 'en'
   createdAt: number
   // Identity of this page event (ADR-090 Decision 4). Panels claim by
   // eventId; createdAt is display/order only and may collide.

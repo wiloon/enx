@@ -12,11 +12,14 @@ import { unwrap } from '@/lib/apiResult'
 import {
   MAX_JOIN_CREDITS,
   MIN_JOIN_CREDITS,
+  canExtend,
   defaultEndDate,
   endDateRange,
   endOfDayMs,
+  extendedEndMs,
   parseJoinCredits,
 } from '@/lib/adminBeta'
+import { toLocalISODate } from '@/lib/statsWindow'
 import type { AdminBetaProgram } from '@/types/adminBeta'
 import type { BetaLink, BetaLinkInput, BetaMember, BetaProgram } from '@/types'
 
@@ -172,6 +175,8 @@ export default function AdminBetaPage() {
 function ProgramCard({ program }: { program: AdminBetaProgram }) {
   const queryClient = useQueryClient()
   const [confirmingEnd, setConfirmingEnd] = useState(false)
+  // null while the extend form is closed.
+  const [extendDate, setExtendDate] = useState<string | null>(null)
   const ended = program.ended_at !== null
 
   const end = useMutation({
@@ -193,6 +198,25 @@ function ProgramCard({ program }: { program: AdminBetaProgram }) {
     },
   })
 
+  const now = new Date()
+  const extendable = canExtend(program, now)
+
+  const extend = useMutation({
+    mutationFn: async (endsAt: number) =>
+      unwrap(
+        await apiService.adminExtendBetaProgram(program.id, endsAt),
+        'Failed to extend program'
+      ),
+    onSuccess: () => {
+      setExtendDate(null)
+      queryClient.invalidateQueries({ queryKey: ['admin-beta-programs'] })
+    },
+  })
+  const pickedEnd =
+    extendDate !== null && program.ends_at != null
+      ? extendedEndMs(extendDate, program.ends_at, now)
+      : null
+
   return (
     <Card data-program={program.id}>
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
@@ -211,17 +235,83 @@ function ProgramCard({ program }: { program: AdminBetaProgram }) {
             )}
           </p>
         </div>
-        {!ended && !confirmingEnd && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setConfirmingEnd(true)}
-          >
-            End program
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {extendable && extendDate === null && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setExtendDate('')}
+            >
+              Extend
+            </Button>
+          )}
+          {!ended && !confirmingEnd && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setConfirmingEnd(true)}
+            >
+              End program
+            </Button>
+          )}
+        </div>
       </CardHeader>
       <CardContent className="space-y-6">
+        {extendable && extendDate !== null && program.ends_at != null && (
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              // Revalidate against the clock now: the card may have stayed
+              // open past its end or past midnight.
+              const submitNow = new Date()
+              const ms = extendedEndMs(
+                extendDate,
+                program.ends_at as number,
+                submitNow
+              )
+              if (canExtend(program, submitNow) && ms !== null)
+                extend.mutate(ms)
+            }}
+          >
+            <div className="w-44 space-y-1">
+              <Label htmlFor={`beta-${program.id}-extend`}>New end date</Label>
+              <Input
+                id={`beta-${program.id}-extend`}
+                type="date"
+                min={toLocalISODate(new Date(program.ends_at))}
+                max={endDateRange(now).max}
+                required
+                value={extendDate}
+                onChange={(e) => setExtendDate(e.target.value)}
+              />
+            </div>
+            <Button
+              type="submit"
+              size="sm"
+              variant="brand"
+              disabled={extend.isPending || pickedEnd === null}
+            >
+              {extend.isPending ? 'Saving…' : 'Save end date'}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setExtendDate(null)
+                extend.reset()
+              }}
+            >
+              Cancel
+            </Button>
+          </form>
+        )}
+        {extend.error && (
+          <p role="alert" className="text-sm text-destructive">
+            {(extend.error as Error).message}
+          </p>
+        )}
         {confirmingEnd && (
           <Confirm
             label={`End ${program.name}`}
