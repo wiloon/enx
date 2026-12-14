@@ -212,7 +212,7 @@ export default function WordLookupPage() {
         )}
 
       {answer?.kind === 'miss' && view.aiNotice && (
-        <p className="rounded-sm border border-brand/25 bg-brand-muted p-2 text-xs text-brand">
+        <p className="rounded-sm border border-brand/25 bg-brand/10 p-2 text-xs text-brand">
           Looked up with AI. Only this word was sent to an AI provider.
           You&apos;ll only see this note once.
         </p>
