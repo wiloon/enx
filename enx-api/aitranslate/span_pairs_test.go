@@ -27,8 +27,12 @@ func (f fakeSentencePreferences) SentencePreferences(context.Context, string) (d
 	return f.lang, f.spanPairs, f.err
 }
 
+func (f fakeSentencePreferences) SentenceSpanPairs(context.Context, string) (bool, error) {
+	return f.spanPairs, f.err
+}
+
 const (
-	pairedRequest      = `{"sentence":"The bank was steep."}`
+	pairedRequest     = `{"sentence":"The bank was steep."}`
 	pairedWordsRequest = `{"sentence":"The bank was steep.","words":[{"word":"bank"}]}`
 )
 
