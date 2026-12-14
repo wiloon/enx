@@ -41,6 +41,13 @@ func (c *countingDefiner) DefineEnglishWord(context.Context, string) (dictionary
 	return dictionary.EnglishModelDefinition{IsWord: true, Quality: 9, Senses: []dictionary.Sense{{POS: "noun", Gloss: "Generated."}}}, dictionary.AIUsage{}, nil
 }
 
+// DefineWord is the Chinese-side call; it also counts, so a call on either
+// path shows in calls.
+func (c *countingDefiner) DefineWord(context.Context, string) (dictionary.Definition, dictionary.AIUsage, error) {
+	c.calls++
+	return dictionary.Definition{}, dictionary.AIUsage{}, nil
+}
+
 // richBilling and openLimiter let the model run, so a call would be possible.
 type richBilling struct{}
 
@@ -61,8 +68,11 @@ func storedSenses(t *testing.T, ent dictionary.Entitlements, ecdict dictionary.E
 	t.Helper()
 	service := dictionary.NewService(adapters.NewWords(testDB), ecdict, ent, wiktionary)
 	service.UseEnglishAI(adapters.NewAIEnglishDefinitions(testDB))
-	service.EnableAI(nil, richBilling{}, openLimiter{}, dictionary.AIConfig{MinQuality: 1, PromptVersion: "test"})
+	service.EnableAI(definer, richBilling{}, openLimiter{}, dictionary.AIConfig{MinQuality: 1, PromptVersion: "test"})
 	service.EnableEnglishAI(definer, "test")
+	if !service.AIConfigured() {
+		t.Fatal("fixture must be AI-configured so DefineWithAI could reach the model")
+	}
 	return service
 }
 
@@ -191,7 +201,11 @@ func wordRows(t *testing.T) (rows []string) {
 		if err := result.Scan(pointers...); err != nil {
 			t.Fatal(err)
 		}
-		rows = append(rows, fmt.Sprint(values...))
+		// %#v keeps the column boundaries and each value's type.
+		rows = append(rows, fmt.Sprintf("%#v", values))
+	}
+	if err := result.Err(); err != nil {
+		t.Fatal(err)
 	}
 	return rows
 }
