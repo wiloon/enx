@@ -7,6 +7,7 @@ import (
 
 	"enx-api/config"
 	"enx-api/utils/sqlitex"
+	"enx-api/wiktionarybuild/wiktionarytest"
 )
 
 // ADR-135 end to end: Wiktionary misses a word that has a words row,
@@ -18,7 +19,7 @@ func TestE2E_EnglishAIWordCachesDefinition(t *testing.T) {
 	cfg.Stripe.Costs.DefineWord = config.TokenPrice{WeightIn: 1, WeightOut: 3, Divisor: 3000}
 	cfg.SentenceTranslate.Provider = "deepseek"
 	cfg.SentenceTranslate.DeepSeek = config.OpenAICompatible{APIKey: "test-key", BaseURL: model.URL}
-	cfg.Wiktionary.DBPath = helloWiktionary(t)
+	cfg.Wiktionary.DBPath = wiktionarytest.Create(t, anonWiktionaryHello)
 	base, _, token := adminDictEnvWithConfig(t, cfg)
 	const wordID = "e2e-english-ai-rizzler"
 	t.Cleanup(func() {
