@@ -173,7 +173,11 @@ func wordRows(t *testing.T) (rows []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer result.Close()
+	defer func() {
+		if err := result.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	columns, err := result.Columns()
 	if err != nil {
 		t.Fatal(err)
