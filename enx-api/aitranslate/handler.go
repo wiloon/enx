@@ -27,7 +27,7 @@ import (
 )
 
 // ExplanationLanguage on each request is raw, so a value that is not a string
-// is refused like an unsupported one (see requestLanguage).
+// is refused like an unsupported one (see dictionaryhttp.RequestExplanationLanguage).
 type sentenceRequest struct {
 	Sentence            string          `json:"sentence" binding:"required"`
 	ExplanationLanguage json.RawMessage `json:"explanationLanguage"`
