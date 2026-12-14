@@ -1,5 +1,3 @@
-import type { JoinCreditsExpiry } from '@/types/adminBeta'
-
 export interface User {
   username: string
   email?: string
@@ -389,7 +387,7 @@ export interface BetaInvitePreview {
   state: string
   programName?: string
   credits?: number
-  joinCreditsExpiry?: JoinCreditsExpiry
+  joinCreditsExpiry?: import('@/types/adminBeta').JoinCreditsExpiry
 }
 
 // POST /api/beta/invites/:token/claim, on success.
