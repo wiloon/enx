@@ -48,7 +48,7 @@ type cardJSON struct {
 }
 
 // Session returns up to 20 due-or-new cards with definitions in the user's
-// explanation language. Paid tier only (ADR-093); TierUnknown is allowed.
+// explanation language. Paid tier only (ADR-143); TierUnknown is allowed.
 func (h *Handler) Session(c *gin.Context) {
 	userID, ok := middleware.RequireUserID(c, "Unauthorized")
 	if !ok {

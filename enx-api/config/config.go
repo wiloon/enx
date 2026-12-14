@@ -494,7 +494,7 @@ type TokenPrice struct {
 // value any more.
 type StripeQuota struct {
 	DictionaryLookupDailyFree int64 `mapstructure:"dictionary-lookup-daily-free"`
-	// DictionaryLookupDailyPaid is the paid-tier ceiling (ADR-093). The key
+	// DictionaryLookupDailyPaid is the paid-tier ceiling (ADR-143). The key
 	// keeps its older "subscribed" name so deployed config does not change.
 	DictionaryLookupDailyPaid int64 `mapstructure:"dictionary-lookup-daily-subscribed"`
 }

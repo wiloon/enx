@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// QuotaTier is the daily lookup quota's tier (ADR-093).
+// QuotaTier is the daily lookup quota's tier (ADR-143).
 type QuotaTier int
 
 const (
@@ -32,7 +32,7 @@ type QuotaTierSource interface {
 
 // QuotaTierOf decides userID's quota tier: paid with an active accepted
 // subscription, a top-up balance above 0 or an effective beta balance above
-// 0, free otherwise (ADR-093, ADR-123 Decision 4). A subscriber's balance is
+// 0, free otherwise (ADR-143, ADR-123 Decision 4). A subscriber's balance is
 // not read. When a read fails it returns TierUnknown
 // and the error.
 func QuotaTierOf(ctx context.Context, source QuotaTierSource, userID string) (QuotaTier, error) {

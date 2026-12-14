@@ -114,7 +114,7 @@ func TestQuotaRoutesUseCutoverReader(t *testing.T) {
 		}
 	}
 
-	// ADR-093: no accepted subscription and a top-up balance is the paid tier
+	// ADR-143: no accepted subscription and a top-up balance is the paid tier
 	// (free=1, paid=5 on tierServer).
 	if err := db.Exec("INSERT INTO users (id, auth_subject, email) VALUES (?, ?, ?)", "topup", "clerk_topup", "topup@example.com").Error; err != nil {
 		t.Fatal(err)

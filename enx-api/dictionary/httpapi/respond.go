@@ -24,7 +24,7 @@ func RespondUnavailable(c *gin.Context) {
 //
 // A paid-tier user hitting their ceiling is not an upsell moment: that tier is
 // set high enough that reaching it means the account is being misused, not
-// that they should pay more (ADR-029 Decision 5, ADR-093).
+// that they should pay more (ADR-029 Decision 5, ADR-149).
 func RespondQuotaExceeded(c *gin.Context, userID string, tiers dictionary.QuotaTierSource) {
 	ctx := context.Background()
 	if c.Request != nil {

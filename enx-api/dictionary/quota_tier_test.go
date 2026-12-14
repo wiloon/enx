@@ -31,7 +31,7 @@ func (f *fakeTierSource) TopupBalance(context.Context, string) (int64, error) {
 	return f.topup, f.topupErr
 }
 
-// ADR-093: the paid tier is an active subscription or a top-up balance above
+// ADR-143: the paid tier is an active subscription or a top-up balance above
 // 0, and a failed read leaves the tier unknown.
 func TestQuotaTierOf(t *testing.T) {
 	dbDown := errors.New("db down")
