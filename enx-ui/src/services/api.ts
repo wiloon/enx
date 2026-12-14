@@ -610,6 +610,19 @@ export class ApiService {
     )
   }
 
+  // The AI word fallback's second request (ADR-045, ADR-145): defines a word
+  // the dictionaries lack. Answers 200 {found, word}, or 402, 429 or 502 with
+  // the server's own message.
+  async aiWord(
+    word: string,
+    explanationLanguage?: ExplanationLanguage
+  ): Promise<ApiResponse<unknown>> {
+    return this.makeRequest('/api/dictionary/ai-word', {
+      method: 'POST',
+      body: JSON.stringify({ word, explanationLanguage }),
+    })
+  }
+
   // Records one lookup, charges daily quota and returns the server's query
   // count and known state (ADR-079). Never retried by the caller.
   async recordWordLookup(

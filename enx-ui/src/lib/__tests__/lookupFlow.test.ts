@@ -19,6 +19,10 @@ function setup() {
       data: { queryCount: 4, known: true },
     }),
     recorded: jest.fn(),
+    aiWord: jest.fn<
+      Promise<ApiResponse<unknown>>,
+      [string, ExplanationLanguage?]
+    >(),
   }
   const flow = createLookupFlow(deps, (next) => (view = next))
   const word = () =>
@@ -75,4 +79,114 @@ it('refreshes after a recording that finishes for a replaced search, without sho
 
   expect(word()).toBeUndefined()
   expect(deps.recorded).toHaveBeenCalledTimes(1)
+})
+
+describe('AI word fallback', () => {
+  const miss = (
+    CanUse: boolean,
+    language: ExplanationLanguage = 'zh-Hans'
+  ) => ({
+    success: true,
+    data: [
+      {
+        Status: 'not_found',
+        ExplanationLanguage: language,
+        AIFallback: { CanUse, Auto: true },
+      },
+    ],
+  })
+  const aiFound = {
+    success: true,
+    data: { found: true, word: { Id: 'w-z', English: 'zorb' } },
+  }
+
+  it('sends nothing until asked, then sends the shown word and language', async () => {
+    const { flow, deps, view } = setup()
+    deps.read.mockResolvedValueOnce(miss(true))
+    deps.aiWord.mockResolvedValueOnce(aiFound)
+    await flow.submit('zorb')
+    expect(deps.aiWord).not.toHaveBeenCalled()
+
+    await flow.lookUpWithAi()
+
+    expect(deps.aiWord).toHaveBeenCalledWith('zorb', 'zh-Hans')
+    expect(view().ai).toMatchObject({
+      kind: 'found',
+      word: { English: 'zorb' },
+    })
+  })
+
+  it('sends the language of a temporary switch', async () => {
+    const { flow, deps } = setup()
+    deps.read
+      .mockResolvedValueOnce(miss(true, 'zh-Hans'))
+      .mockResolvedValueOnce(miss(true, 'en'))
+    deps.aiWord.mockResolvedValueOnce(aiFound)
+    await flow.submit('zorb')
+    await flow.switchTo('en')
+
+    await flow.lookUpWithAi()
+
+    expect(deps.aiWord).toHaveBeenCalledWith('zorb', 'en')
+  })
+
+  it.each([
+    ['without a fallback', { success: true, data: [{ Status: 'not_found' }] }],
+    ['with CanUse false', miss(false)],
+    ['on a no-answer entry', { success: true, data: [{ Status: 'failed' }] }],
+    ['after a failed read', { success: false, error: 'Boom' }],
+  ])('sends no request %s', async (_name, response) => {
+    const { flow, deps, view } = setup()
+    deps.read.mockResolvedValueOnce(response)
+    await flow.submit('zorb')
+
+    await flow.lookUpWithAi()
+
+    expect(deps.aiWord).not.toHaveBeenCalled()
+    expect(view().ai).toBeUndefined()
+  })
+
+  it('sends one request for a double call while pending', async () => {
+    const { flow, deps, view } = setup()
+    let settle!: (r: ApiResponse<unknown>) => void
+    deps.read.mockResolvedValueOnce(miss(true))
+    deps.aiWord.mockReturnValueOnce(
+      new Promise((resolve) => (settle = resolve))
+    )
+    await flow.submit('zorb')
+
+    const first = flow.lookUpWithAi()
+    expect(view().ai).toEqual({ kind: 'pending' })
+    await flow.lookUpWithAi()
+    settle({ success: true, data: { found: false } })
+    await first
+
+    expect(deps.aiWord).toHaveBeenCalledTimes(1)
+    expect(view().ai).toEqual({ kind: 'none' })
+  })
+
+  it('resets on a new search and on a language switch, dropping a late answer', async () => {
+    const { flow, deps, view } = setup()
+    let settle!: (r: ApiResponse<unknown>) => void
+    deps.read
+      .mockResolvedValueOnce(miss(true))
+      .mockResolvedValueOnce(miss(true, 'en'))
+      .mockResolvedValueOnce(miss(true))
+    deps.aiWord
+      .mockReturnValueOnce(new Promise((resolve) => (settle = resolve)))
+      .mockResolvedValueOnce({ success: false, status: 502, error: 'Down' })
+    await flow.submit('zorb')
+    const pending = flow.lookUpWithAi()
+
+    await flow.switchTo('en')
+    expect(view().ai).toBeUndefined()
+    settle(aiFound)
+    await pending
+    expect(view().ai).toBeUndefined()
+
+    await flow.lookUpWithAi()
+    expect(view().ai).toEqual({ kind: 'unavailable', message: 'Down' })
+    await flow.submit('blorp')
+    expect(view().ai).toBeUndefined()
+  })
 })
