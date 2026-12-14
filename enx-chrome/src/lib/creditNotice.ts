@@ -9,6 +9,10 @@ export interface BillingInputs {
   trialBalance: number
   /** Unix seconds; null when the account never had a trial. */
   trialExpiresAt: number | null
+  /** Beta credit pool (ADR-123); absent from older APIs, then 0. */
+  betaBalance?: number
+  /** Unix seconds; null or absent when the pool has no expiry. */
+  betaExpiresAt?: number | null
   subscriptionStatus: string
   /** Absent from older APIs — callers may omit it; we fall back to 20. */
   lowBalanceThreshold?: number
@@ -38,17 +42,27 @@ export function creditNotice(
     trialBalance = 0
   }
 
+  // ADR-126: the beta pool counts at its unexpired value, 0 once expired.
+  let betaBalance = billing.betaBalance ?? 0
+  if (billing.betaExpiresAt != null && nowSec >= billing.betaExpiresAt) {
+    betaBalance = 0
+  }
+
   const subscriptionBalance = billing.subscriptionBalance
   const topupBalance = billing.topupBalance
-  const B = subscriptionBalance + topupBalance + trialBalance
+  const B = subscriptionBalance + topupBalance + trialBalance + betaBalance
   const threshold =
     billing.lowBalanceThreshold === undefined
       ? DEFAULT_LOW_BALANCE_THRESHOLD
       : billing.lowBalanceThreshold
 
-  // 1. Trial expiring: trial-only, trialBalance > 0, 0 < expiry − now ≤ 48h.
+  // 1. Trial expiring: every other pool (beta included) is 0, trialBalance > 0,
+  //    0 < expiry − now ≤ 48h.
   const trialOnly =
-    subscriptionBalance === 0 && topupBalance === 0 && trialBalance > 0
+    subscriptionBalance === 0 &&
+    topupBalance === 0 &&
+    betaBalance === 0 &&
+    trialBalance > 0
   if (trialOnly && billing.trialExpiresAt != null) {
     const remainingMs = billing.trialExpiresAt * 1000 - nowMs
     if (remainingMs > 0 && remainingMs <= 48 * MS_PER_HOUR) {
