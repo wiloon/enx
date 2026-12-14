@@ -58,12 +58,13 @@ beforeEach(() => {
     async (message: { type?: string }) =>
       message.type === 'learningAccess' ? { access: 'anonymous' } : undefined
   )
+  const quiet: [jest.Mock, unknown][] = [
+    [chrome.commands.getAll as jest.Mock, []],
+    [chrome.storage.local.get as jest.Mock, {}],
+  ]
+  quiet.forEach(([fn, value]) => fn.mockResolvedValue(value))
   ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1, url: URL }])
-  ;(chrome.commands.getAll as jest.Mock).mockResolvedValue([])
-  ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
-  ;(chrome.runtime.getManifest as jest.Mock).mockReturnValue({
-    version: '0.0.0',
-  })
+  ;(chrome.runtime.getManifest as jest.Mock).mockReturnValue({ version: '1' })
 })
 
 const readWithCatglish = () =>

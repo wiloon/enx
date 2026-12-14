@@ -4,6 +4,7 @@
 
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import {
+  backgroundAnswer,
   clickWord,
   installPageStubs,
   loadContentScript,
@@ -45,21 +46,12 @@ beforeEach(() => {
     (message: Message & { word?: string }, callback?: Callback) => {
       sent.push(message)
       if (!callback) return
-      switch (message.type) {
-        case 'learningAccess':
-          return callback({ access })
-        case 'getReviewWords':
-          return callback({ success: true, reviewWords: [['fox', 1]] })
-        case 'shouldAutoEnable':
-          return callback({ success: true, autoEnable: false })
-        case 'getOneWord':
-          return callback({
-            success: true,
-            ecp: { Key: message.word, English: message.word, Chinese: '词' },
-          })
-        default:
-          return callback({ success: true })
-      }
+      callback(
+        backgroundAnswer(message, {
+          learningAccess: () => ({ access }),
+          getReviewWords: () => ({ success: true, reviewWords: [['fox', 1]] }),
+        })
+      )
     }
   )
 })
