@@ -1299,7 +1299,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return await handleRemoveSavedPage(request.savedPageId)
 
         case 'translateSentence':
-          return await handleTranslateSentence(request.sentence || '')
+          return await handleTranslateSentence(
+            request.sentence || '',
+            asExplanationLanguage(request.explanationLanguage)
+          )
 
         case 'translateWordInContext':
           return await handleTranslateWordInContext(
@@ -1307,13 +1310,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             request.word || '',
             request.dictionaryDefinition || '',
             request.dictionarySenses,
-            request.lemmaNote
+            request.lemmaNote,
+            asExplanationLanguage(request.explanationLanguage)
           )
 
         case 'translateSentenceWithWords':
           return await handleTranslateSentenceWithWords(
             request.sentence || '',
-            request.sentenceWords || []
+            request.sentenceWords || [],
+            asExplanationLanguage(request.explanationLanguage)
           )
 
         case 'validateSession':
@@ -1937,14 +1942,20 @@ const senseFields = (senses?: string[], lemmaNote?: string) =>
     : {}
 
 // Handle whole-sentence AI translation for the Side Panel (spec §3.5/§3.7).
-const handleTranslateSentence = async (sentence: string) => {
+const handleTranslateSentence = async (
+  sentence: string,
+  explanationLanguage?: ExplanationLanguage
+) => {
   if (!sentence || sentence.trim() === '') {
     return { success: false, error: 'No sentence provided' }
   }
 
   const response = await makeApiRequest('/api/translate/sentence', {
     method: 'POST',
-    body: JSON.stringify({ sentence: sentence.trim() }),
+    body: JSON.stringify({
+      sentence: sentence.trim(),
+      ...(explanationLanguage ? { explanationLanguage } : {}),
+    }),
   })
 
   if (response.success && response.data?.chinese) {
@@ -1969,7 +1980,8 @@ const handleTranslateSentence = async (sentence: string) => {
 // `chinese`: SidePanel.tsx sends that one a standalone translateWordInContext.
 const handleTranslateSentenceWithWords = async (
   sentence: string,
-  words: SentenceWordRequest[]
+  words: SentenceWordRequest[],
+  explanationLanguage?: ExplanationLanguage
 ) => {
   const requested = words.filter(w => w.word && w.word.trim() !== '')
   if (!sentence || sentence.trim() === '' || requested.length === 0) {
@@ -1985,6 +1997,7 @@ const handleTranslateSentenceWithWords = async (
         dictionaryDefinition: w.dictionaryDefinition || '',
         ...senseFields(w.dictionarySenses, w.lemmaNote),
       })),
+      ...(explanationLanguage ? { explanationLanguage } : {}),
     }),
   })
 
@@ -2021,7 +2034,8 @@ const handleTranslateWordInContext = async (
   word: string,
   dictionaryDefinition: string,
   dictionarySenses?: string[],
-  lemmaNote?: string
+  lemmaNote?: string,
+  explanationLanguage?: ExplanationLanguage
 ) => {
   if (!sentence || sentence.trim() === '' || !word || word.trim() === '') {
     return { success: false, error: 'sentence and word are required' }
@@ -2034,6 +2048,7 @@ const handleTranslateWordInContext = async (
       word: word.trim(),
       dictionaryDefinition,
       ...senseFields(dictionarySenses, lemmaNote),
+      ...(explanationLanguage ? { explanationLanguage } : {}),
     }),
   })
 

@@ -153,7 +153,10 @@ export interface BackgroundExchanges {
     ApiRequestResult
   >
   translateSentence: Exchange<
-    ByType<'translateSentence', { sentence: string }>,
+    ByType<
+      'translateSentence',
+      { sentence: string; explanationLanguage?: ExplanationLanguage }
+    >,
     BackgroundResponse
   >
   translateWordInContext: Exchange<
@@ -165,6 +168,7 @@ export interface BackgroundExchanges {
         dictionaryDefinition: string
         dictionarySenses?: string[]
         lemmaNote?: string
+        explanationLanguage?: ExplanationLanguage
       }
     >,
     BackgroundResponse
@@ -175,6 +179,7 @@ export interface BackgroundExchanges {
       {
         sentence: string
         sentenceWords: SentenceWordRequest[]
+        explanationLanguage?: ExplanationLanguage
       }
     >,
     BackgroundResponse

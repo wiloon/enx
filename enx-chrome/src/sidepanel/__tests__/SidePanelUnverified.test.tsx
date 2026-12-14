@@ -239,7 +239,7 @@ const KINDS: Record<string, Kind> = {
     type: 'getOneWord',
     matches: request =>
       request.includes('/api/dictionary/entries') &&
-      request.includes('{"words":["great"]}'),
+      request.includes('"words":["great"]'),
     start: clickGreat,
     unverified: 'sidepanel-dictionary-unverified-great',
     error: 'sidepanel-dictionary-error-great',

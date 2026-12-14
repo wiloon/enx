@@ -2091,6 +2091,42 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
     })
   })
 
+  it.each([
+    [
+      'translateSentence',
+      '/api/translate/sentence',
+      { sentence: 'Cats are great pets.' },
+    ],
+    [
+      'translateWordInContext',
+      '/api/translate/word-in-context',
+      {
+        sentence: 'Cats are great pets.',
+        word: 'pets',
+        dictionaryDefinition: 'x',
+      },
+    ],
+    [
+      'translateSentenceWithWords',
+      '/api/translate/sentence-with-words',
+      {
+        sentence: 'Cats are great pets.',
+        sentenceWords: [{ word: 'pets', dictionaryDefinition: 'x' }],
+      },
+    ],
+  ])(
+    'forwards explanationLanguage in the %s request body (ADR-146)',
+    async (type, path, message) => {
+      ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+        jsonResponse(200, { success: true, chinese: 'x', why: '', words: [] })
+      )
+      await send({ type, ...message, explanationLanguage: 'en' })
+      const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
+      expect(url).toContain(path)
+      expect(JSON.parse(init.body).explanationLanguage).toBe('en')
+    }
+  )
+
   it('POSTs the sense list and lemma note of a standalone word and returns the pick', async () => {
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(
       jsonResponse(200, { success: true, chinese: '宠物', why: '', sense: 2 })

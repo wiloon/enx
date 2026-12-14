@@ -21,11 +21,13 @@ import {
   removeCard,
   reorderOrInsertCard,
   sentenceCardId,
+  sentenceCardLanguage,
   sweepTimedOut,
   topLevelPhraseCardKey,
   upsertPageLookupCard,
   wordCardId,
   wordCardKey,
+  wordCardLanguage,
   type PanelEntry,
   type WordCardData,
 } from './panelHistory'
@@ -79,14 +81,19 @@ export type CombinedWordRequest = {
   lemmaNote?: string
 }
 
+// Every request may carry `explanationLanguage`: the language of the card the
+// request is made for, sent to the API as it is (ADR-146 Decision 3). A new
+// top-level card leaves it out and is asked in the assumed language.
+type InLanguage = { explanationLanguage?: ExplanationLanguage }
+
 export type PlannedRequest =
-  | {
+  | ({
       type: 'translateSentence'
       sentenceId: string
       sentence: string
       token: number
-    }
-  | {
+    } & InLanguage)
+  | ({
       // One AI call for the sentence and the word cards it absorbed
       // (ADR-023 Decision 9); each carries its own token.
       type: 'translateSentenceWithWords'
@@ -94,8 +101,8 @@ export type PlannedRequest =
       sentence: string
       token: number
       words: CombinedWordRequest[]
-    }
-  | {
+    } & InLanguage)
+  | ({
       type: 'fetchWordContext'
       word: string
       sentence: string
@@ -103,8 +110,8 @@ export type PlannedRequest =
       key: string
       token: number
       counts: boolean
-    }
-  | {
+    } & InLanguage)
+  | ({
       type: 'fetchContextTranslation'
       word: string
       sentence: string
@@ -115,14 +122,17 @@ export type PlannedRequest =
       // The exact list sent with the request; absent when none applies.
       dictionarySenses?: string[]
       lemmaNote?: string
-    }
-  | {
+    } & InLanguage)
+  | ({
       type: 'fetchDictionary'
       word: string
       sentenceId: string | undefined
       key: string
       token: number
-    }
+    } & InLanguage)
+
+const inLanguage = (language: ExplanationLanguage | undefined): InLanguage =>
+  language ? { explanationLanguage: language } : {}
 
 export type TransactionOutcome = {
   /** False when the tab is gone or the storage write failed. */
@@ -229,6 +239,7 @@ const retryCard = (
   })
   // A card looked up from other text than its sentence keeps that context.
   const context = card.contextSentence ?? sentence
+  const explanationLanguage = wordCardLanguage(card)
   const request: PlannedRequest = contextOnly
     ? {
         type: 'fetchContextTranslation',
@@ -237,6 +248,7 @@ const retryCard = (
         sentenceId,
         key: card.key,
         token,
+        explanationLanguage,
         dictionaryDefinition:
           card.dictionaryStatus === 'loaded'
             ? dictionaryDefinition(card)
@@ -251,6 +263,7 @@ const retryCard = (
         key: card.key,
         token,
         counts: false,
+        explanationLanguage,
       }
   return { state: { ...alloc.state, entries }, plan: [request] }
 }
@@ -383,6 +396,7 @@ const claimSentence = (
               key: keyForPhrase,
               token: alloc.token,
               startedAt: now,
+              explanationLanguage: language,
               dictionaryStatus: 'none',
               contextStatus: 'loading',
               contextSentence: event.sentence,
@@ -404,10 +418,13 @@ const claimSentence = (
     const anchorWord = event.word?.trim() || ''
     const clickedWord = anchorWord.toLowerCase()
     const anchorKey = wordCardKey(clickedWord)
-    const anchorId = wordCardId(anchorKey, language)
-    const needsSentence =
-      !findSentence(state.entries, id) ||
-      findSentence(state.entries, id)!.status === 'error'
+    // The sentence's own language rules every card this event touches: the
+    // absorbed words, the anchor and its requests (ADR-146 Decision 3). Only a
+    // new sentence takes the event's language.
+    const found = findSentence(state.entries, id)
+    const sentenceLanguage = found ? sentenceCardLanguage(found) : language
+    const anchorId = wordCardId(anchorKey, sentenceLanguage)
+    const needsSentence = !found || found.status === 'error'
 
     // An errored resend puts the failed absorbed words back into the one
     // combined request, next to the newly absorbed ones.
@@ -424,6 +441,9 @@ const claimSentence = (
       restarted.push(...again.words)
     }
     const existing = findSentence(state.entries, id)
+    // A request for a card that already exists is a follow-up and names its
+    // language; a new sentence is asked in the assumed one.
+    const asked = inLanguage(existing ? sentenceLanguage : undefined)
     const nestedIds = new Set(existing?.words.map(cardId))
     const nestedAnchor = clickedWord
       ? existing?.words.find(w => cardId(w) === anchorId)
@@ -431,7 +451,11 @@ const claimSentence = (
 
     // The window above the first sentence card: matching cards leave the top
     // level; one the sentence already holds is dropped without copying data.
-    const reach = absorbablePageCards(state.entries, event.sentence, language)
+    const reach = absorbablePageCards(
+      state.entries,
+      event.sentence,
+      sentenceLanguage
+    )
     const leaving = new Set<PanelEntry>(reach)
     const absorbedCards: WordCardData[] = []
     for (const card of reach) {
@@ -493,6 +517,7 @@ const claimSentence = (
             clickedWord,
             status: 'loading',
             chinese: '',
+            chineseLanguage: language,
             errorMessage: '',
             errorHttpStatus: undefined,
             words: ordered,
@@ -534,6 +559,7 @@ const claimSentence = (
               sentenceId: id,
               sentence: event.sentence,
               token: sentenceToken,
+              ...asked,
             }
           : {
               type: 'translateSentenceWithWords',
@@ -541,6 +567,7 @@ const claimSentence = (
               sentence: event.sentence,
               token: sentenceToken,
               words: combined,
+              ...asked,
             }
       )
     } else {
@@ -554,6 +581,7 @@ const claimSentence = (
           sentenceId: id,
           key: card.key,
           token: card.token!,
+          ...asked,
           dictionaryDefinition: dictionaryDefinition(card),
           ...requestSenses(card),
         })
@@ -585,7 +613,7 @@ const claimSentence = (
             () => ({
               word: clickedWord,
               key: anchorKey,
-              explanationLanguage: language,
+              explanationLanguage: sentenceLanguage,
               token: alloc.token,
               startedAt: now,
               dictionaryStatus: 'loading',
@@ -601,6 +629,7 @@ const claimSentence = (
           key: anchorKey,
           token: alloc.token,
           counts: false,
+          ...asked,
         })
       }
     }
@@ -665,7 +694,10 @@ const applyCombined = (
     response.success
       ? {
           chinese: response.chinese,
-          chineseLanguage: response.explanationLanguage,
+          // A reply that names no language leaves the one stored at creation.
+          ...(response.explanationLanguage && {
+            chineseLanguage: response.explanationLanguage,
+          }),
           pairs: response.pairs ?? [],
           status: 'loaded',
           sessionExpired: false,
@@ -757,6 +789,8 @@ const applyCombined = (
         sentenceId: plan.sentenceId,
         key: request.key,
         token: request.token,
+        // The word's own language is the sentence request's (ADR-146).
+        explanationLanguage: wordCardLanguage(card),
         dictionaryDefinition: request.dictionaryDefinition,
         dictionarySenses: request.dictionarySenses,
         ...(request.lemmaNote && { lemmaNote: request.lemmaNote }),
@@ -1059,6 +1093,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
           now
         )
         state = absorbed.state
+        const explanationLanguage = sentenceCardLanguage(entry)
         const plan: PlannedRequest[] = [
           absorbed.words.length === 0
             ? {
@@ -1066,6 +1101,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
                 sentenceId: entry.id,
                 sentence: entry.sentence,
                 token: alloc.token,
+                explanationLanguage,
               }
             : {
                 type: 'translateSentenceWithWords',
@@ -1073,6 +1109,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
                 sentence: entry.sentence,
                 token: alloc.token,
                 words: absorbed.words,
+                explanationLanguage,
               },
         ]
         for (const card of entry.words) {
@@ -1143,6 +1180,8 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
               sentenceId,
               key: card.key,
               token: alloc.token,
+              explanationLanguage: wordCardLanguage(card),
+              explanationLanguage: wordCardLanguage(card),
             },
           ],
         }
@@ -1157,9 +1196,10 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       tabId: number,
       phrase: string,
       sentence: string,
-      sentenceId: string | undefined
+      sentenceId: string | undefined,
+      languageQuery: LanguageQuery = assumeChinese
     ) =>
-      transact(tabId, (start, now) => {
+      transact(tabId, (start, now, assumed: ExplanationLanguage) => {
         const key =
           sentenceId === undefined
             ? topLevelPhraseCardKey(phrase, sentence)
@@ -1183,6 +1223,12 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
           return { state: moved }
         }
         const alloc = allocateToken(start)
+        // A phrase nested in a sentence is explained in the sentence's
+        // language; a top-level one in the assumed language (ADR-146).
+        const owner = sentenceId
+          ? findSentence(start.entries, sentenceId)
+          : undefined
+        const nestedLanguage = owner ? sentenceCardLanguage(owner) : undefined
         const entries = reorderOrInsertCard(
           alloc.state.entries,
           sentenceId,
@@ -1192,6 +1238,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
             key,
             token: alloc.token,
             startedAt: now,
+            explanationLanguage: nestedLanguage ?? assumed,
             dictionaryStatus: 'none',
             contextStatus: 'loading',
             contextSentence: sentenceId === undefined ? sentence : undefined,
@@ -1211,10 +1258,11 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
               sentenceId,
               key,
               token: alloc.token,
+              ...inLanguage(nestedLanguage),
             },
           ],
         }
-      }),
+      }, languageQuery),
 
     /**
      * A word clicked inside the panel (ADR-017, ADR-103 Decision 4): `text` is
@@ -1234,13 +1282,25 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       let flash: string | undefined
       const outcome = await transact(
         tabId,
-        (start, now, language: ExplanationLanguage) => {
+        (start, now, assumed: ExplanationLanguage) => {
           const word = rawWord.toLowerCase()
           const key = wordCardKey(word)
-          const id = wordCardId(key, language)
           const owner = sentenceId
             ? findSentence(start.entries, sentenceId)
             : undefined
+          // The new card is explained in the language of the card it was
+          // clicked in (ADR-146 Decision 3); the assumed language only
+          // applies to a click outside every card.
+          const source = sourceId
+            ? findCard(start.entries, sentenceId, sourceId)
+            : undefined
+          const inherited = source
+            ? wordCardLanguage(source)
+            : owner
+              ? sentenceCardLanguage(owner)
+              : undefined
+          const language = inherited ?? assumed
+          const id = wordCardId(key, language)
           const alloc = allocateToken(start)
           const { entries, placement } = placeClickedCard(
             alloc.state.entries,
@@ -1272,6 +1332,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
                 key,
                 token: alloc.token,
                 counts: true,
+                ...inLanguage(inherited),
               },
             ],
           }

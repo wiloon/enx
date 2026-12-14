@@ -18,7 +18,8 @@ jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
 
 import { sendMessageToBackground } from '@/services/api'
 import { latestPageWordKey, pendingSentenceKey } from '@/lib/sidePanel'
-import { panelHistoryKey } from '@/lib/panelHistoryStore'
+import { emptyPanelHistory, panelHistoryKey } from '@/lib/panelHistoryStore'
+import { sentenceCardId } from '@/lib/panelHistory'
 import { installPanelHistoryChrome } from '@/test/installPanelHistoryChrome'
 import SidePanel from '../SidePanel'
 
@@ -136,19 +137,34 @@ beforeEach(() => {
 })
 
 describe('after the explanation language switched', () => {
-  it('adds an English card when a word with a Chinese card is clicked again', async () => {
+  it('keeps a word clicked inside a Chinese sentence in Chinese (ADR-146)', async () => {
     await openSentence()
     selectWord('great')
     await waitFor(() => expect(greatCards()[0]).toHaveTextContent('中文-great'))
+    send.mockClear()
 
     assumed = 'en'
     selectWord('great')
 
-    await waitFor(() => expect(greatCards()).toHaveLength(2))
+    await waitFor(() => expect(greatCards()).toHaveLength(1))
+    expect(greatCards()[0]).toHaveTextContent('中文-great')
+    expect(sentTypes('getOneWord')).toHaveLength(0)
+  })
+
+  it('asks for a word clicked in a Chinese sentence in Chinese under an English preference', async () => {
+    await openSentence()
+    assumed = 'en'
+    selectWord('great')
+
     await waitFor(() =>
-      expect(greatCards()[0]).toHaveTextContent('meaning of great')
+      expect(sentTypes('translateWordInContext')).toHaveLength(1)
     )
-    expect(greatCards()[1]).toHaveTextContent('中文-great')
+    expect(sentTypes('getOneWord')[0][0]).toMatchObject({
+      explanationLanguage: 'zh-Hans',
+    })
+    expect(sentTypes('translateWordInContext')[0][0]).toMatchObject({
+      explanationLanguage: 'zh-Hans',
+    })
   })
 
   it('leaves a top-level card of the other language where it is when a sentence is sent', async () => {
@@ -230,24 +246,46 @@ describe('a Clear while the language query is still pending', () => {
 })
 
 describe('a definition in another language than the click assumed', () => {
-  // An English card of "great" whose context request is still in flight.
+  // A Chinese sentence that holds an English card of "great" from before; a
+  // click in the sentence makes a Chinese card, whose answer comes back in
+  // English.
   const olderCard = async () => {
-    const late = deferred<unknown>()
-    assumed = 'en'
-    dictionary = () => enDefinition('great', 'older gloss')
-    context = () => late.promise
-    await openSentence()
-    selectWord('great')
-    await waitFor(() =>
-      expect(sentTypes('translateWordInContext')).toHaveLength(1)
-    )
-    send.mockClear()
-    assumed = 'zh-Hans'
-    return late
+    panelChrome.seedSession({
+      [panelHistoryKey(TAB)]: {
+        ...emptyPanelHistory(),
+        nextToken: 3,
+        entries: [
+          {
+            kind: 'sentence',
+            id: sentenceCardId(SENTENCE),
+            sentence: SENTENCE,
+            clickedWord: '',
+            status: 'loaded',
+            chinese: '猫是很棒的宠物。',
+            chineseLanguage: 'zh-Hans',
+            errorMessage: '',
+            words: [
+              {
+                word: 'great',
+                key: 'great',
+                explanationLanguage: 'en',
+                senses: [{ pos: 'adj', gloss: 'older gloss' }],
+                dictionaryStatus: 'loaded',
+                contextStatus: 'loaded',
+                contextChinese: 'older meaning',
+              },
+            ],
+          },
+        ],
+      },
+    })
+    render(<SidePanel />)
+    await screen.findByTestId('sidepanel-sentence')
+    await waitFor(() => expect(greatCards()).toHaveLength(1))
   }
 
   it('records the actual language, replaces the older card and finishes the chain on the new one', async () => {
-    const late = await olderCard()
+    await olderCard()
     const answer = deferred<unknown>()
     dictionary = () => answer.promise
     context = () => ({ success: true, chinese: 'new meaning' })
@@ -261,15 +299,11 @@ describe('a definition in another language than the click assumed', () => {
     )
     expect(greatCards()).toHaveLength(1)
     expect(greatCards()[0]).toHaveTextContent('newer gloss')
+    expect(greatCards()[0]).not.toHaveTextContent('older meaning')
     expect(sentTypes('translateWordInContext')).toHaveLength(1)
     expect(storedWords()).toEqual([
       expect.objectContaining({ explanationLanguage: 'en' }),
     ])
-
-    await act(async () =>
-      late.resolve({ success: true, chinese: 'stale meaning' })
-    )
-    expect(greatCards()[0]).not.toHaveTextContent('stale meaning')
   })
 
   it('waits for Undo after a Clear, then continues on the restored card', async () => {
