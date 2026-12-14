@@ -187,6 +187,7 @@ describe('AI word fallback', () => {
     deps.aiWord.mockResolvedValueOnce(aiFound)
     deps.record.mockResolvedValueOnce({
       success: false,
+      status: 429,
       error: 'Quota used up',
       code: 'lookup_quota_exceeded',
       upgrade: true,
