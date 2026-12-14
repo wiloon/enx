@@ -200,7 +200,20 @@ type ExplanationLanguages struct {
 	Preferences interface {
 		Get(ctx context.Context, userID string) (map[preferences.Key]preferences.View, error)
 		EffectiveEnum(ctx context.Context, userID string, key preferences.Key) (string, error)
+		EffectiveNoInfer(ctx context.Context, userID string, key preferences.Key) (any, error)
 	}
+}
+
+// SentenceSpanPairs is the span-pair setting alone, read without settling the
+// explanation language: for a request that names its own language (ADR-146
+// Decision 3). An unavailable value is off, as in SentencePreferences.
+func (l ExplanationLanguages) SentenceSpanPairs(ctx context.Context, userID string) (bool, error) {
+	value, err := l.Preferences.EffectiveNoInfer(ctx, userID, preferences.SentenceSpanPairs)
+	if err != nil {
+		return false, err
+	}
+	on, _ := value.(bool)
+	return on, nil
 }
 
 // SentencePreferences is what sentence translation reads: the explanation

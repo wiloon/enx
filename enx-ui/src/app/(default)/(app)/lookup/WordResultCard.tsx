@@ -11,6 +11,9 @@ interface WordResultCardProps {
   data: LookupWord
   // Admin-only: the lookup source to show beside the id (ADR-040).
   source?: string | null
+  // The definition was made by the AI fallback (ADR-145): marked instead of
+  // a source label.
+  ai?: boolean
   // Looks another word up: omit it and the base form is not linked.
   onLookUp?: (word: string) => void
 }
@@ -38,6 +41,7 @@ function BaseFormLink({
 export default function WordResultCard({
   data,
   source,
+  ai,
   onLookUp,
 }: WordResultCardProps) {
   const englishMode = data.ExplanationLanguage === 'en'
@@ -128,6 +132,14 @@ export default function WordResultCard({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t px-6 py-3 text-xs text-muted-foreground">
         {data.LoadCount !== undefined && <LookupCount count={data.LoadCount} />}
         <span className="ml-auto flex min-w-0 items-center gap-3">
+          {ai && (
+            <span
+              title="Defined by AI"
+              className="rounded-sm border px-1.5 py-0.5 font-medium"
+            >
+              AI
+            </span>
+          )}
           {source && (
             <span title="Lookup source" className="text-muted-foreground">
               {source}

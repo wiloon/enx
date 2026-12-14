@@ -26,6 +26,11 @@ func (m *memStore) Load(context.Context, string) (map[preferences.Key]any, error
 	return m.values, m.loadErr
 }
 
+func (m *memStore) LoadKey(_ context.Context, _ string, key preferences.Key) (any, bool, error) {
+	v, ok := m.values[key]
+	return v, ok, m.loadErr
+}
+
 func (m *memStore) Save(_ context.Context, _ string, key preferences.Key, value any) error {
 	if m.saveErr != nil {
 		return m.saveErr

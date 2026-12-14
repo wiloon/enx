@@ -467,11 +467,16 @@ export class ApiService {
 
   async adminCreateBetaProgram(
     name: string,
-    joinCredits: number
+    joinCredits: number,
+    endsAt: number
   ): Promise<ApiResponse<{ success: boolean; program: AdminBetaProgram }>> {
     return this.makeRequest('/api/admin/beta/programs', {
       method: 'POST',
-      body: JSON.stringify({ name, join_credits: joinCredits }),
+      body: JSON.stringify({
+        name,
+        join_credits: joinCredits,
+        ends_at: endsAt,
+      }),
     })
   }
 
@@ -608,6 +613,19 @@ export class ApiService {
       explanationLanguage,
       true
     )
+  }
+
+  // The AI word fallback's second request (ADR-045, ADR-145): defines a word
+  // the dictionaries lack. Answers 200 {found, word}, or 402, 429 or 502 with
+  // the server's own message.
+  async aiWord(
+    word: string,
+    explanationLanguage?: ExplanationLanguage
+  ): Promise<ApiResponse<unknown>> {
+    return this.makeRequest('/api/dictionary/ai-word', {
+      method: 'POST',
+      body: JSON.stringify({ word, explanationLanguage }),
+    })
   }
 
   // Records one lookup, charges daily quota and returns the server's query

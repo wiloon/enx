@@ -24,6 +24,28 @@ func (c *countingViews) EffectiveEnum(context.Context, string, preferences.Key) 
 	return "", errors.New("a second read")
 }
 
+func (c *countingViews) EffectiveNoInfer(_ context.Context, _ string, key preferences.Key) (any, error) {
+	c.reads++
+	return c.views[key].Effective, c.err
+}
+
+func TestSentenceSpanPairsReadsOnlyThatSetting(t *testing.T) {
+	effective := map[string]struct {
+		value any
+		want  bool
+	}{"on": {true, true}, "off": {false, false}, "unavailable": {nil, false}}
+	for name, c := range effective {
+		views := &countingViews{views: map[preferences.Key]preferences.View{preferences.SentenceSpanPairs: {Effective: c.value}}}
+		got, err := ExplanationLanguages{Preferences: views}.SentenceSpanPairs(context.Background(), "u1")
+		if err != nil || got != c.want || views.reads != 1 {
+			t.Errorf("%s: SentenceSpanPairs = %v, %v after %d reads; want %v after 1", name, got, err, views.reads, c.want)
+		}
+	}
+	if _, err := (ExplanationLanguages{Preferences: &countingViews{err: errors.New("db down")}}).SentenceSpanPairs(context.Background(), "u1"); err == nil {
+		t.Fatal("a failed read must be an error")
+	}
+}
+
 func TestSentencePreferencesReadsBothSettingsAtOnce(t *testing.T) {
 	for _, tc := range []struct {
 		name      string

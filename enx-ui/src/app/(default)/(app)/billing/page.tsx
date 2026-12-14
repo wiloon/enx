@@ -14,7 +14,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import PriceCard from '@/components/site/PriceCard'
-import { trialSummary } from '@/lib/credits'
+import { betaSummary, trialSummary } from '@/lib/credits'
 import { apiService, SubscriptionPlan, TopupTier } from '@/services/api'
 import { usePlanPresentation } from '@/components/site/usePlanPresentation'
 import {
@@ -142,6 +142,11 @@ export default function BillingPage() {
               {trialSummary(data.credits) && (
                 <div className="col-span-2 text-muted-foreground">
                   {trialSummary(data.credits)}
+                </div>
+              )}
+              {betaSummary(data.credits) && (
+                <div className="col-span-2 text-muted-foreground">
+                  {betaSummary(data.credits)}
                 </div>
               )}
               <div className="col-span-2">

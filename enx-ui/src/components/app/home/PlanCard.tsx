@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
 import { apiService } from '@/services/api'
-import { totalCredits, trialSummary } from '@/lib/credits'
+import { betaSummary, totalCredits, trialSummary } from '@/lib/credits'
 import { subscriptionStatusLabel } from '@/lib/plans'
 import { SITE } from '@/lib/site'
 import { tileClass } from './tile'
@@ -37,6 +37,7 @@ export default function PlanCard() {
   const { subscription, credits } = data
   const total = totalCredits(credits)
   const trial = trialSummary(credits)
+  const beta = betaSummary(credits)
 
   return (
     <Link href="/billing" className={tileClass}>
@@ -62,6 +63,9 @@ export default function PlanCard() {
       </span>
       {trial && (
         <span className="mt-1 text-xs text-muted-foreground">{trial}</span>
+      )}
+      {beta && (
+        <span className="mt-1 text-xs text-muted-foreground">{beta}</span>
       )}
     </Link>
   )

@@ -95,22 +95,26 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
   const lineHeightOf = (el: Element) =>
     parseFloat(getComputedStyle(el).lineHeight)
 
-  test('keeps the word id on one line on a phone', async ({ page }) => {
-    await page.setViewportSize({ width: 375, height: 800 })
-    await lookUp(page, scratchpad)
+  test(
+    'keeps the word id on one line on a phone',
+    { tag: '@mobile' },
+    async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 800 })
+      await lookUp(page, scratchpad)
 
-    const id = page.getByText(`ID ${scratchpad.Id}`)
-    await expect(id).toBeVisible()
-    const box = await id.boundingBox()
-    expect(box!.height).toBeLessThanOrEqual(
-      (await id.evaluate(lineHeightOf)) + 1
-    )
+      const id = page.getByText(`ID ${scratchpad.Id}`)
+      await expect(id).toBeVisible()
+      const box = await id.boundingBox()
+      expect(box!.height).toBeLessThanOrEqual(
+        (await id.evaluate(lineHeightOf)) + 1
+      )
 
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth
-    )
-    expect(overflow).toBeLessThanOrEqual(0)
-  })
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      )
+      expect(overflow).toBeLessThanOrEqual(0)
+    }
+  )
 
   test('shows each line of a translation on its own line', async ({ page }) => {
     // ECDICT separates parts of speech with line breaks.
@@ -133,135 +137,149 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     expect(recorded).toEqual([{ wordId: scratchpad.Id }])
   })
 
-  test('says the dictionary did not answer in the error colour, on a phone, with nothing to count', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 375, height: 800 })
-    const recorded = await lookUp(page, {
-      ...scratchpad,
-      Id: '',
-      Chinese: '',
-      Source: 'timeout',
-    })
-
-    const message = page.getByText(
-      "The dictionary didn't answer. Please look it up again."
-    )
-    await expect(message).toBeVisible()
-    expect(await message.evaluate((el) => getComputedStyle(el).color)).toBe(
-      await tokenColour(page, '--destructive')
-    )
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth
-      )
-    ).toBeLessThanOrEqual(0)
-    await expect(page.getByText(/No data found/)).toHaveCount(0)
-    await expect(page.getByTitle(/^Looked up/)).toHaveCount(0)
-    expect(recorded).toEqual([])
-  })
-
-  test('shows an admin the lookup source on the id line, muted, on a phone', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 375, height: 800 })
-    await lookUp(
-      page,
-      { ...scratchpad, Source: 'local' },
-      {
-        ...viewer,
-        id: 'admin',
-        name: 'Admin',
-        email: 'admin@example.com',
-        isAdmin: true,
-      }
-    )
-
-    const source = page.getByTitle('Lookup source')
-    const id = page.getByText(`ID ${scratchpad.Id}`)
-    await expect(source).toHaveText('local')
-    await expect(id).toBeVisible()
-    const [s, i] = [await source.boundingBox(), await id.boundingBox()]
-    expect(
-      Math.abs(s!.y + s!.height / 2 - (i!.y + i!.height / 2))
-    ).toBeLessThan(2)
-    expect(s!.x).toBeLessThan(i!.x)
-    expect(await source.evaluate((el) => getComputedStyle(el).color)).toBe(
-      await tokenColour(page, '--muted-foreground')
-    )
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth
-      )
-    ).toBeLessThanOrEqual(0)
-  })
-
-  test('fits the 中 / EN switch on a phone, in the brand colour, dimmed while it cannot run', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 375, height: 800 })
-    // A saved English preference makes "Always explain in Chinese" appear.
-    await page.route('**/api/me/preferences', (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          explanationLanguage: { value: 'en', effective: 'en', editable: true },
-        }),
+  test(
+    'says the dictionary did not answer in the error colour, on a phone, with nothing to count',
+    { tag: '@mobile' },
+    async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 800 })
+      const recorded = await lookUp(page, {
+        ...scratchpad,
+        Id: '',
+        Chinese: '',
+        Source: 'timeout',
       })
-    )
-    await lookUp(page, { ...scratchpad, ExplanationLanguage: 'zh-Hans' })
-    await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
 
-    const save = page.getByRole('button', { name: 'Always explain in Chinese' })
-    await expect(save).toBeVisible()
-    const saveBox = (await save.boundingBox())!
-    const switchBox = (await page
-      .getByRole('group', { name: 'Explanation language' })
-      .boundingBox())!
-    // Beside the switch, inside the screen, in the brand colour.
-    expect(saveBox.x + saveBox.width).toBeLessThanOrEqual(switchBox.x)
-    expect(switchBox.x + switchBox.width).toBeLessThanOrEqual(375)
-    expect(
-      Math.abs(
-        saveBox.y + saveBox.height / 2 - (switchBox.y + switchBox.height / 2)
+      const message = page.getByText(
+        "The dictionary didn't answer. Please look it up again."
       )
-    ).toBeLessThan(switchBox.height)
-    expect(await save.evaluate((el) => getComputedStyle(el).color)).toBe(
-      await tokenColour(page, '--brand')
-    )
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth
+      await expect(message).toBeVisible()
+      expect(await message.evaluate((el) => getComputedStyle(el).color)).toBe(
+        await tokenColour(page, '--destructive')
       )
-    ).toBeLessThanOrEqual(0)
-
-    const group = page.getByRole('group', { name: 'Explanation language' })
-    const zh = group.getByRole('button', { name: '中' })
-    const en = group.getByRole('button', { name: 'EN' })
-    await expect(zh).toHaveAttribute('aria-pressed', 'true')
-    for (const button of [zh, en]) {
-      // Each label on one line, inside its segment and on screen.
       expect(
-        await button.evaluate((el) => el.scrollWidth - el.clientWidth)
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth
+        )
       ).toBeLessThanOrEqual(0)
-      const box = (await button.boundingBox())!
-      expect(box.height).toBeLessThan(2 * (await button.evaluate(lineHeightOf)))
-      expect(box.x + box.width).toBeLessThanOrEqual(375)
+      await expect(page.getByText(/No data found/)).toHaveCount(0)
+      await expect(page.getByTitle(/^Looked up/)).toHaveCount(0)
+      expect(recorded).toEqual([])
     }
-    await expect
-      .poll(() => zh.evaluate((el) => getComputedStyle(el).backgroundColor))
-      .toBe(await tokenColour(page, '--brand'))
-    await expect(group).toHaveCSS('opacity', '1')
+  )
 
-    // A switch read that never answers holds the switch disabled.
-    await page.route('**/api/dictionary/entries{,/query}', () => {})
-    await en.click()
+  test(
+    'shows an admin the lookup source on the id line, muted, on a phone',
+    { tag: '@mobile' },
+    async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 800 })
+      await lookUp(
+        page,
+        { ...scratchpad, Source: 'local' },
+        {
+          ...viewer,
+          id: 'admin',
+          name: 'Admin',
+          email: 'admin@example.com',
+          isAdmin: true,
+        }
+      )
 
-    await expect(en).toBeDisabled()
-    await expect(zh).toBeDisabled()
-    await expect(group).toHaveCSS('opacity', '0.5')
-  })
+      const source = page.getByTitle('Lookup source')
+      const id = page.getByText(`ID ${scratchpad.Id}`)
+      await expect(source).toHaveText('local')
+      await expect(id).toBeVisible()
+      const [s, i] = [await source.boundingBox(), await id.boundingBox()]
+      expect(
+        Math.abs(s!.y + s!.height / 2 - (i!.y + i!.height / 2))
+      ).toBeLessThan(2)
+      expect(s!.x).toBeLessThan(i!.x)
+      expect(await source.evaluate((el) => getComputedStyle(el).color)).toBe(
+        await tokenColour(page, '--muted-foreground')
+      )
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth
+        )
+      ).toBeLessThanOrEqual(0)
+    }
+  )
+
+  test(
+    'fits the 中 / EN switch on a phone, in the brand colour, dimmed while it cannot run',
+    { tag: '@mobile' },
+    async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 800 })
+      // A saved English preference makes "Always explain in Chinese" appear.
+      await page.route('**/api/me/preferences', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            explanationLanguage: {
+              value: 'en',
+              effective: 'en',
+              editable: true,
+            },
+          }),
+        })
+      )
+      await lookUp(page, { ...scratchpad, ExplanationLanguage: 'zh-Hans' })
+      await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
+
+      const save = page.getByRole('button', {
+        name: 'Always explain in Chinese',
+      })
+      await expect(save).toBeVisible()
+      const saveBox = (await save.boundingBox())!
+      const switchBox = (await page
+        .getByRole('group', { name: 'Explanation language' })
+        .boundingBox())!
+      // Beside the switch, inside the screen, in the brand colour.
+      expect(saveBox.x + saveBox.width).toBeLessThanOrEqual(switchBox.x)
+      expect(switchBox.x + switchBox.width).toBeLessThanOrEqual(375)
+      expect(
+        Math.abs(
+          saveBox.y + saveBox.height / 2 - (switchBox.y + switchBox.height / 2)
+        )
+      ).toBeLessThan(switchBox.height)
+      expect(await save.evaluate((el) => getComputedStyle(el).color)).toBe(
+        await tokenColour(page, '--brand')
+      )
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth
+        )
+      ).toBeLessThanOrEqual(0)
+
+      const group = page.getByRole('group', { name: 'Explanation language' })
+      const zh = group.getByRole('button', { name: '中' })
+      const en = group.getByRole('button', { name: 'EN' })
+      await expect(zh).toHaveAttribute('aria-pressed', 'true')
+      for (const button of [zh, en]) {
+        // Each label on one line, inside its segment and on screen.
+        expect(
+          await button.evaluate((el) => el.scrollWidth - el.clientWidth)
+        ).toBeLessThanOrEqual(0)
+        const box = (await button.boundingBox())!
+        expect(box.height).toBeLessThan(
+          2 * (await button.evaluate(lineHeightOf))
+        )
+        expect(box.x + box.width).toBeLessThanOrEqual(375)
+      }
+      await expect
+        .poll(() => zh.evaluate((el) => getComputedStyle(el).backgroundColor))
+        .toBe(await tokenColour(page, '--brand'))
+      await expect(group).toHaveCSS('opacity', '1')
+
+      // A switch read that never answers holds the switch disabled.
+      await page.route('**/api/dictionary/entries{,/query}', () => {})
+      await en.click()
+
+      await expect(en).toBeDisabled()
+      await expect(zh).toBeDisabled()
+      await expect(group).toHaveCSS('opacity', '0.5')
+    }
+  )
 
   test('looks up the base form from its link, counting each lookup on its own word', async ({
     page,

@@ -12,11 +12,9 @@ import (
 )
 
 // AdminUsers is adminuser.Store over users, subscriptions, credit_accounts,
-// credit_transactions and lookup_events (ADR-049 Decision 11-12). Now is the
-// clock the balance sort uses to drop expired trials.
-type AdminUsers struct {
-	Now func() time.Time
-}
+// credit_transactions and lookup_events (ADR-049 Decision 11-12). The balance
+// sort reads the clock from ListQuery.At, so the sort and the totals agree.
+type AdminUsers struct{}
 
 var _ adminuser.Store = AdminUsers{}
 
@@ -120,6 +118,8 @@ type accountRow struct {
 	TopupBalance        sql.NullInt64
 	TrialBalance        sql.NullInt64
 	TrialExpiresAt      sql.NullInt64 // Unix seconds
+	BetaBalance         sql.NullInt64
+	BetaExpiresAt       sql.NullInt64 // Unix seconds
 }
 
 func (r accountRow) account() adminuser.Account {
@@ -136,10 +136,18 @@ func (r accountRow) account() adminuser.Account {
 		SubscriptionBalance: r.SubscriptionBalance.Int64,
 		TopupBalance:        r.TopupBalance.Int64,
 		TrialBalance:        r.TrialBalance.Int64,
+		BetaBalance:         r.BetaBalance.Int64,
 	}
-	if r.TrialExpiresAt.Valid {
-		at := time.Unix(r.TrialExpiresAt.Int64, 0)
-		a.TrialExpiresAt = &at
-	}
+	a.TrialExpiresAt = unixSecondsPtr(r.TrialExpiresAt)
+	a.BetaExpiresAt = unixSecondsPtr(r.BetaExpiresAt)
 	return a
+}
+
+// unixSecondsPtr is a nullable Unix-seconds column as a time, nil for NULL.
+func unixSecondsPtr(n sql.NullInt64) *time.Time {
+	if !n.Valid {
+		return nil
+	}
+	at := time.Unix(n.Int64, 0)
+	return &at
 }

@@ -8,6 +8,7 @@ import (
 
 	"enx-api/adminuser"
 	"enx-api/billing/attribution"
+	"enx-api/billing/credit"
 	"enx-api/utils/sqlitex"
 )
 
@@ -40,11 +41,14 @@ type acceptedAccountRow struct {
 	TopupBalance        sql.NullInt64
 	TrialBalance        sql.NullInt64
 	TrialExpiresAt      sql.NullInt64 // Unix seconds
+	BetaBalance         sql.NullInt64
+	BetaExpiresAt       sql.NullInt64 // Unix seconds
 }
 
 const acceptedAccountColumns = `u.id, u.email, u.name, u.status AS user_status, u.created_at, u.last_login_time,
 	s.plan, s.status, u.accepted_subscription_id AS accepted_id, s.stripe_customer_id AS accepted_customer_id,
-	a.subscription_balance, a.topup_balance, a.trial_balance, a.trial_expires_at`
+	a.subscription_balance, a.topup_balance, a.trial_balance, a.trial_expires_at,
+	a.beta_balance, a.beta_expires_at`
 
 // acceptedAccountJoins joins at most one subscription per user, so the list
 // and its COUNT agree however many subscriptions the user owns.
@@ -70,9 +74,12 @@ func (s AcceptedAdminUsers) ListAccounts(ctx context.Context, q adminuser.ListQu
 	case adminuser.SortLastLogin:
 		order = "datetime(u.last_login_time) DESC, u.id"
 	case adminuser.SortBalance:
-		order = `COALESCE(a.subscription_balance, 0) + COALESCE(a.topup_balance, 0) +
-			CASE WHEN a.trial_expires_at > ? AND a.trial_balance > 0 THEN a.trial_balance ELSE 0 END DESC, u.id`
-		args = append(args, s.Now().Unix())
+		// The pools are zero for a user without a credit account: the
+		// expiry is NULL then, so the expiry test fails.
+		nowSec := q.At.Unix()
+		order = "COALESCE(a.subscription_balance, 0) + COALESCE(a.topup_balance, 0) + " +
+			credit.EffectivePoolSQL("a.trial_balance", "a.trial_expires_at", nowSec) + " + " +
+			credit.EffectivePoolSQL("a.beta_balance", "a.beta_expires_at", nowSec) + " DESC, u.id"
 	}
 	args = append(args, q.Limit, q.Offset)
 
@@ -140,6 +147,7 @@ func withSelectedCustomers(ctx context.Context, rows []acceptedAccountRow) ([]ad
 			})},
 			SubscriptionBalance: r.SubscriptionBalance, TopupBalance: r.TopupBalance,
 			TrialBalance: r.TrialBalance, TrialExpiresAt: r.TrialExpiresAt,
+			BetaBalance: r.BetaBalance, BetaExpiresAt: r.BetaExpiresAt,
 		}.account()
 	}
 	return accounts, nil

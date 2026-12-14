@@ -16,7 +16,7 @@ func listAdminUsers(t *testing.T, q adminuser.ListQuery) ([]string, int64) {
 	if q.Limit == 0 {
 		q.Limit = 50
 	}
-	accounts, total, err := AdminUsers{Now: time.Now}.ListAccounts(context.Background(), q)
+	accounts, total, err := AdminUsers{}.ListAccounts(context.Background(), q)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,6 +168,8 @@ func TestAdminUsersListAccountsSortsByBalanceAndLastLogin(t *testing.T) {
 		{"b", now.Add(-1 * time.Hour), &sqlitex.CreditAccount{TrialBalance: 100, TrialExpiresAt: &expired}},
 		{"c", now.Add(-4 * time.Hour), &sqlitex.CreditAccount{TrialBalance: 30, TrialExpiresAt: &live}},
 		{"d", now.Add(-2 * time.Hour), nil},
+		{"e", now.Add(-5 * time.Hour), &sqlitex.CreditAccount{BetaBalance: 40, BetaExpiresAt: &live}},
+		{"f", now.Add(-6 * time.Hour), &sqlitex.CreditAccount{BetaBalance: 500, BetaExpiresAt: &expired}},
 	} {
 		if err := sqlitex.DB.Create(&sqlitex.User{
 			Id: u.id, AuthSubject: "user_" + u.id, Email: u.id + "@example.com", Status: "active", CreatedAt: now, LastLoginTime: u.lastLogin,
@@ -186,19 +188,45 @@ func TestAdminUsersListAccountsSortsByBalanceAndLastLogin(t *testing.T) {
 		sort adminuser.Sort
 		want string
 	}{
-		{adminuser.SortBalance, "[c a b d]"},
-		{adminuser.SortLastLogin, "[b d a c]"},
+		{adminuser.SortBalance, "[e c a b d f]"},
+		{adminuser.SortLastLogin, "[b d a c e f]"},
 	} {
-		accounts, _, err := AdminUsers{Now: func() time.Time { return now }}.ListAccounts(context.Background(), adminuser.ListQuery{Sort: tc.sort, Limit: 50})
+		accounts, _, err := AdminUsers{}.ListAccounts(context.Background(), adminuser.ListQuery{Sort: tc.sort, Limit: 50, At: now})
 		if err != nil {
 			t.Fatal(err)
 		}
 		ids := make([]string, len(accounts))
 		for i, a := range accounts {
 			ids[i] = a.UserID
+			if tc.sort != adminuser.SortBalance {
+				continue
+			}
+			// The scanned beta pool, stored and so still shown after expiry.
+			wantBeta := map[string]int64{"e": 40, "f": 500}[a.UserID]
+			var wantExpiry *int64
+			switch a.UserID {
+			case "e":
+				wantExpiry = &live
+			case "f":
+				wantExpiry = &expired
+			}
+			if a.BetaBalance != wantBeta || (a.BetaExpiresAt == nil) != (wantExpiry == nil) ||
+				(wantExpiry != nil && a.BetaExpiresAt.Unix() != *wantExpiry) {
+				t.Errorf("account %s: beta %d expiring %v, want %d expiring %v", a.UserID, a.BetaBalance, a.BetaExpiresAt, wantBeta, wantExpiry)
+			}
 		}
 		if fmt.Sprint(ids) != tc.want {
 			t.Errorf("sort %s: %v, want %s", tc.sort, ids, tc.want)
 		}
+	}
+
+	// A pool that expires after the instant the request read is still in that
+	// request's order: At, not a later clock read, decides.
+	accounts, _, err := AdminUsers{}.ListAccounts(context.Background(), adminuser.ListQuery{Sort: adminuser.SortBalance, Limit: 50, At: time.Unix(expired-1, 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first := accounts[0].UserID; first != "f" {
+		t.Errorf("At before f's expiry: first = %s, want f (500 still live)", first)
 	}
 }

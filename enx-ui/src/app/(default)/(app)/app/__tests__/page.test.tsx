@@ -346,6 +346,58 @@ it('keeps a user who skipped setup on Home without a redirect loop', async () =>
   expect(replace).not.toHaveBeenCalled()
 })
 
+describe('plan card beta pool', () => {
+  function billingWithBeta(betaBalance: number, betaExpiresAt: number) {
+    mockBilling.mockResolvedValue({
+      success: true,
+      data: {
+        subscription: { status: 'active', plan: 'pro', currentPeriodEnd: 0 },
+        credits: {
+          subscriptionBalance: 1000,
+          topupBalance: 240,
+          trialBalance: 0,
+          trialExpiresAt: null,
+          betaBalance,
+          betaExpiresAt,
+        },
+      },
+    })
+  }
+  const week = 7 * 24 * 60 * 60
+
+  it('adds the live beta pool to the total and names it with its expiry', async () => {
+    mockOverview.mockResolvedValue(
+      overview({ vocab: { total: 5, mastered: 0 } })
+    )
+    billingWithBeta(500, Math.floor(Date.now() / 1000) + week)
+    renderPage()
+    expect(
+      await screen.findByText(/^500 beta credits · expires /)
+    ).toBeInTheDocument()
+    expect(screen.getByText('1,740')).toBeInTheDocument()
+  })
+
+  it('shows no beta line for an empty or expired pool', async () => {
+    mockOverview.mockResolvedValue(
+      overview({ vocab: { total: 5, mastered: 0 } })
+    )
+    billingWithBeta(500, Math.floor(Date.now() / 1000) - week)
+    renderPage()
+    await screen.findByText(/from plan/)
+    expect(screen.queryByText(/beta credits/)).not.toBeInTheDocument()
+  })
+
+  it('shows no beta line for an empty pool that has not expired', async () => {
+    mockOverview.mockResolvedValue(
+      overview({ vocab: { total: 5, mastered: 0 } })
+    )
+    billingWithBeta(0, Math.floor(Date.now() / 1000) + week)
+    renderPage()
+    await screen.findByText(/from plan/)
+    expect(screen.queryByText(/beta credits/)).not.toBeInTheDocument()
+  })
+})
+
 it('keeps legacy users with lookups on Home even without a completion flag', async () => {
   mockOverview.mockResolvedValue(overview({ vocab: { total: 5, mastered: 0 } }))
   ;(apiService.getPreferences as jest.Mock).mockResolvedValue({

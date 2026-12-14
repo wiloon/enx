@@ -39,7 +39,7 @@ func TestAcceptedAdminUsersShowOneRowPerUserWithTheAcceptedSubscriptionAndSelect
 		t.Run(tc.name, func(t *testing.T) {
 			newSubscriptionConflictDB(t)
 			seedMultiOwnerAccount(t, tc.status)
-			store := AcceptedAdminUsers{AdminUsers{Now: time.Now}}
+			store := AcceptedAdminUsers{}
 
 			accounts, total, err := store.ListAccounts(context.Background(), adminuser.ListQuery{Sort: adminuser.SortCreated, Limit: 50})
 			if err != nil {
@@ -67,7 +67,7 @@ func TestAcceptedAdminUsersWithoutSubscriptionOrCustomerShowBlanks(t *testing.T)
 	seedAdminOwner(t, "user_1", discoveredT0)
 	seedSubscription(t, openConflict("sub_b", discoveredT0))
 
-	a, ok, err := AcceptedAdminUsers{AdminUsers{Now: time.Now}}.Account(context.Background(), "user_1")
+	a, ok, err := AcceptedAdminUsers{}.Account(context.Background(), "user_1")
 	if err != nil || !ok {
 		t.Fatalf("Account = %v, %v", ok, err)
 	}
@@ -81,7 +81,7 @@ func TestAcceptedAdminUsersPagesOneRowPerUser(t *testing.T) {
 	seedMultiOwnerAccount(t, "active")
 	seedAdminOwner(t, "user_2", discoveredT0.Add(time.Hour))
 	seedAdminOwner(t, "user_3", discoveredT0.Add(2*time.Hour))
-	store := AcceptedAdminUsers{AdminUsers{Now: time.Now}}
+	store := AcceptedAdminUsers{}
 
 	var got []string
 	for offset := 0; offset < 3; offset++ {

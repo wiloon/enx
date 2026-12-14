@@ -1,5 +1,5 @@
 ---
-status: accepted（决定 2 由 adr-077 修订：Readability 也用于识别第 6 层）
+status: accepted (amended by ADR-077)
 date: 2026-11-07
 related: adr-019（Reader 与网页→扩展通道）、adr-022（Reader 文档落库）、adr-032（不替用户保存别人的文章正文）、adr-070（Readability 只用于评估）、adr-072（识别分层）、adr-073（用户手动指定正文）
 amends: adr-070 决定 2（Readability 不进扩展）、adr-019 决定 3（Reader 只接受粘贴的纯文本）

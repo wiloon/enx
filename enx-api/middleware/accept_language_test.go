@@ -16,6 +16,10 @@ import (
 type languageStore map[preferences.Key]any
 
 func (s languageStore) Load(context.Context, string) (map[preferences.Key]any, error) { return s, nil }
+func (s languageStore) LoadKey(_ context.Context, _ string, key preferences.Key) (any, bool, error) {
+	v, ok := s[key]
+	return v, ok, nil
+}
 func (s languageStore) Save(_ context.Context, _ string, key preferences.Key, value any) error {
 	s[key] = value
 	return nil

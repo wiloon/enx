@@ -152,6 +152,36 @@ it('shows the account, its balances by pool and where credits came from', async 
   expect(mockGetUser).toHaveBeenCalledWith('u1')
 })
 
+async function renderBeta(beta: number, betaExpiresAt: number | null) {
+  const balances = {
+    ...detail().user.balances,
+    beta,
+    betaExpiresAt,
+  }
+  mockGetUser.mockResolvedValue(ok(detail({ balances })))
+  renderPage()
+  await screen.findByRole('heading', { name: 'reader@example.com' })
+  return within(screen.getByRole('region', { name: 'Balances' }))
+}
+
+it('shows the Beta balance with its UTC expiry date', async () => {
+  // 2026-11-05T23:30:00Z: a local-time date could differ.
+  const balances = await renderBeta(500, Date.UTC(2026, 10, 5, 23, 30) / 1000)
+
+  expect(balances.getByText('Beta')).toBeInTheDocument()
+  expect(balances.getByText('500')).toBeInTheDocument()
+  expect(balances.getByText('expires 2026-11-05')).toBeInTheDocument()
+})
+
+it('shows Beta 0 and no expiry when the pool is empty or expired', async () => {
+  const balances = await renderBeta(0, null)
+
+  expect(balances.getByText('Beta')).toBeInTheDocument()
+  expect(balances.getByText('0')).toBeInTheDocument()
+  // Only the trial row still shows its expiry.
+  expect(balances.getAllByText(/^expires /)).toHaveLength(1)
+})
+
 // ADR-049 Decision 12: counts only, never the words or pages themselves.
 it('shows lookups per UTC day and AI spend by feature over the last 30 days', async () => {
   renderPage()

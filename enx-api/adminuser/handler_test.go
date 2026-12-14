@@ -92,12 +92,102 @@ func TestListAnswersEachUserWithBalancesAndTotals(t *testing.T) {
 	w := get(adminUsersAPI(store), "/users")
 
 	want := `{"success":true,"total":1,"users":[{` +
-		`"balances":{"subscription":100,"topup":20,"total":170,"trial":50,"trialExpiresAt":"2026-10-16T13:00:00Z"},` +
+		`"balances":{"beta":0,"betaExpiresAt":null,"subscription":100,"topup":20,"total":170,"trial":50,"trialExpiresAt":"2026-10-16T13:00:00Z"},` +
 		`"createdAt":"2026-10-01T00:00:00Z","email":"a@example.com","hadClawback":true,"id":"u1","lastLoginAt":null,` +
 		`"name":"Ann","plan":"pro","status":"active","subscriptionStatus":"active",` +
 		`"totals":{"clawedBack":90,"consumed":0,"gifted":0,"paid":300,"trial":0}}]}`
 	if w.Code != http.StatusOK || w.Body.String() != want {
 		t.Fatalf("got %d %s\nwant 200 %s", w.Code, w.Body.String(), want)
+	}
+}
+
+// ADR-123 Decision 4: the beta credit pool counts in the total until its expiry,
+// before any sweep, the way the trial does.
+func TestBalancesCountTheBetaPoolOnlyUntilItExpires(t *testing.T) {
+	later, earlier := now.Add(time.Hour), now.Add(-time.Hour)
+	store := &fakeStore{accounts: []Account{
+		{UserID: "live", TopupBalance: 10, BetaBalance: 40, BetaExpiresAt: &later},
+		{UserID: "expired", TopupBalance: 10, BetaBalance: 40, BetaExpiresAt: &earlier},
+		{UserID: "none", TopupBalance: 10},
+		{UserID: "empty", TopupBalance: 10, BetaExpiresAt: &later},
+	}}
+	r := adminUsersAPI(store)
+
+	// Raw JSON, so an omitted key fails where a decoded zero would pass.
+	type balances struct {
+		Beta          json.RawMessage `json:"beta"`
+		BetaExpiresAt json.RawMessage `json:"betaExpiresAt"`
+		Total         json.RawMessage `json:"total"`
+	}
+	live := fmt.Sprint(later.Unix())
+	want := map[string]balances{
+		"live":    {Beta: json.RawMessage("40"), BetaExpiresAt: json.RawMessage(live), Total: json.RawMessage("50")},
+		"expired": {Beta: json.RawMessage("0"), BetaExpiresAt: json.RawMessage("null"), Total: json.RawMessage("10")},
+		"none":    {Beta: json.RawMessage("0"), BetaExpiresAt: json.RawMessage("null"), Total: json.RawMessage("10")},
+		"empty":   {Beta: json.RawMessage("0"), BetaExpiresAt: json.RawMessage("null"), Total: json.RawMessage("10")},
+	}
+	check := func(endpoint, id string, got balances) {
+		t.Helper()
+		w := want[id]
+		if string(got.Beta) != string(w.Beta) || string(got.BetaExpiresAt) != string(w.BetaExpiresAt) || string(got.Total) != string(w.Total) {
+			t.Errorf("%s %s: beta %s expiring %s total %s, want beta %s expiring %s total %s", endpoint, id,
+				got.Beta, got.BetaExpiresAt, got.Total, w.Beta, w.BetaExpiresAt, w.Total)
+		}
+	}
+	for id := range want {
+		var detail struct {
+			User struct {
+				Balances balances `json:"balances"`
+			} `json:"user"`
+		}
+		w := get(r, "/users/"+id)
+		if err := json.Unmarshal(w.Body.Bytes(), &detail); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("detail %s: %d %s (%v)", id, w.Code, w.Body.String(), err)
+		}
+		check("detail", id, detail.User.Balances)
+	}
+
+	var list struct {
+		Users []struct {
+			ID       string   `json:"id"`
+			Balances balances `json:"balances"`
+		} `json:"users"`
+	}
+	if err := json.Unmarshal(get(r, "/users").Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Users) != len(want) {
+		t.Fatalf("list has %d users, want %d", len(list.Users), len(want))
+	}
+	seen := map[string]int{}
+	for _, u := range list.Users {
+		seen[u.ID]++
+		check("list", u.ID, u.Balances)
+	}
+	for id := range want {
+		if seen[id] != 1 {
+			t.Errorf("list has user %s %d times, want exactly once", id, seen[id])
+		}
+	}
+}
+
+// The balance sort and the totals read one clock per request: a pool that
+// expires between the store's read and the response's totals can't make a row
+// outrank a higher total.
+func TestListReadsTheClockOnceSoSortAndTotalsAgree(t *testing.T) {
+	reads := 0
+	clock := func() time.Time { // each later read is past the pool's expiry
+		reads++
+		return now.Add(time.Duration(reads-1) * 2 * time.Hour)
+	}
+	expires := now.Add(time.Hour)
+	store := &recordingStore{fakeStore: fakeStore{accounts: []Account{{UserID: "u", BetaBalance: 40, BetaExpiresAt: &expires}}}}
+	page, err := NewService(store, false, clock).List(context.Background(), ListParams{Sort: SortBalance})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !store.got.At.Equal(now) || page.Users[0].Balance != 40 {
+		t.Errorf("query At = %v, total = %d; want At %v and total 40 from the same read (%d reads)", store.got.At, page.Users[0].Balance, now, reads)
 	}
 }
 
@@ -107,7 +197,7 @@ func TestListHandsTheSearchSortAndPageToTheStore(t *testing.T) {
 	if w := get(adminUsersAPI(store), "/users?q=ex&sort=balance&limit=5&offset=10"); w.Code != http.StatusOK {
 		t.Fatalf("status %d %s", w.Code, w.Body.String())
 	}
-	if want := (ListQuery{Query: "ex", Sort: SortBalance, Limit: 5, Offset: 10}); store.got != want {
+	if want := (ListQuery{Query: "ex", Sort: SortBalance, Limit: 5, Offset: 10, At: now}); store.got != want {
 		t.Fatalf("store query = %+v, want %+v", store.got, want)
 	}
 }

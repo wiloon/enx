@@ -9,6 +9,7 @@ import (
 	"errors"
 	"time"
 
+	"enx-api/billing/credit"
 	"enx-api/billing/creditledger"
 )
 
@@ -30,6 +31,8 @@ type Account struct {
 	TopupBalance        int64
 	TrialBalance        int64
 	TrialExpiresAt      *time.Time
+	BetaBalance         int64
+	BetaExpiresAt       *time.Time
 }
 
 // LedgerSum is the total amount and number of one user's ledger rows of one
@@ -56,6 +59,9 @@ type ListQuery struct {
 	Sort   Sort
 	Limit  int
 	Offset int
+	// At is the one clock read for the request: the balance sort and every
+	// row's total both drop the pools expired at At.
+	At time.Time
 }
 
 // Store is what the service reads.
@@ -89,6 +95,9 @@ type UserSummary struct {
 	Account
 	// TrialSpendable is the part of the trial pool still usable now.
 	TrialSpendable int64
+	// BetaSpendable is the part of the beta credit pool still usable now
+	// (ADR-123 Decision 4).
+	BetaSpendable int64
 	// Balance is what the user can spend now: both pools plus the spendable
 	// trial. Negative when a refund or settle overran the top-up pool.
 	Balance     int64
@@ -176,7 +185,8 @@ func (s *Service) List(ctx context.Context, p ListParams) (Page, error) {
 	default:
 		return Page{}, ErrInvalidSort
 	}
-	q := ListQuery{Query: p.Query, Sort: p.Sort, Limit: clampLimit(p.Limit), Offset: max(p.Offset, 0)}
+	at := s.now()
+	q := ListQuery{Query: p.Query, Sort: p.Sort, Limit: clampLimit(p.Limit), Offset: max(p.Offset, 0), At: at}
 	accounts, total, err := s.store.ListAccounts(ctx, q)
 	if err != nil {
 		return Page{}, err
@@ -191,7 +201,7 @@ func (s *Service) List(ctx context.Context, p ListParams) (Page, error) {
 	}
 	page := Page{Users: make([]UserSummary, len(accounts)), Total: total}
 	for i, a := range accounts {
-		page.Users[i] = s.summarize(a, sums[a.UserID])
+		page.Users[i] = s.summarize(a, sums[a.UserID], at)
 	}
 	return page, nil
 }
@@ -254,7 +264,7 @@ func (s *Service) Detail(ctx context.Context, userID string) (Detail, error) {
 
 	d := Detail{
 		BetaMemberships:    memberships,
-		UserSummary:        s.summarize(a, sums[userID]),
+		UserSummary:        s.summarize(a, sums[userID], s.now()),
 		StripeDashboardURL: s.stripeCustomerURL(a.StripeCustomerID),
 		DailyLookups:       make([]DayCount, UsageDays),
 		AISpend:            spend,
@@ -291,7 +301,7 @@ func (s *Service) stripeCustomerURL(customerID string) string {
 	return "https://dashboard.stripe.com/test/customers/" + customerID
 }
 
-func (s *Service) summarize(a Account, sums map[string]LedgerSum) UserSummary {
+func (s *Service) summarize(a Account, sums map[string]LedgerSum, at time.Time) UserSummary {
 	sum := func(types ...string) int64 {
 		var n int64
 		for _, t := range types {
@@ -299,11 +309,13 @@ func (s *Service) summarize(a Account, sums map[string]LedgerSum) UserSummary {
 		}
 		return n
 	}
-	trial := spendableTrial(a, s.now())
+	trial := spendablePool(a.TrialBalance, a.TrialExpiresAt, at)
+	beta := spendablePool(a.BetaBalance, a.BetaExpiresAt, at)
 	return UserSummary{
 		Account:        a,
 		TrialSpendable: trial,
-		Balance:        a.SubscriptionBalance + a.TopupBalance + trial,
+		BetaSpendable:  beta,
+		Balance:        a.SubscriptionBalance + a.TopupBalance + trial + beta,
 		Totals: Totals{
 			Paid:       sum("GRANT_TOPUP", "GRANT_SUBSCRIPTION"),
 			Gifted:     sum("GRANT_ADMIN", "DEDUCT_ADMIN", "GRANT_REFERRAL_BONUS", "GRANT_REFERRAL_REWARD", "GRANT_BETA"),
@@ -315,11 +327,13 @@ func (s *Service) summarize(a Account, sums map[string]LedgerSum) UserSummary {
 	}
 }
 
-// spendableTrial is the trial pool's usable part (ADR-048): its balance,
-// never below zero, until it expires.
-func spendableTrial(a Account, at time.Time) int64 {
-	if a.TrialExpiresAt == nil || !at.Before(*a.TrialExpiresAt) || a.TrialBalance < 0 {
-		return 0
+// spendablePool is an expiring pool's usable part (ADR-048, ADR-123): the
+// ledger's rule, so the admin view and the user's own balance agree.
+func spendablePool(balance int64, expiresAt *time.Time, at time.Time) int64 {
+	var unix *int64
+	if expiresAt != nil {
+		u := expiresAt.Unix()
+		unix = &u
 	}
-	return a.TrialBalance
+	return credit.EffectivePool(balance, unix, at)
 }

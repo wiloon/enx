@@ -409,18 +409,22 @@ test('the header switch takes /privacy to /zh/privacy and back, recording the ch
   ).toBe('en')
 })
 
-test('the mobile menu switch takes /terms to /zh/terms', async ({ page }) => {
-  await page.setViewportSize({ width: 375, height: 800 })
-  await page.goto('/terms')
-  await page.getByRole('button', { name: 'Open menu' }).click()
-  await page
-    .getByRole('navigation', { name: 'Menu' })
-    .getByRole('button', { name: '简体中文' })
-    .click()
-  await expect(page).toHaveURL(/\/zh\/terms$/)
-  await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
-  await expect(page.getByRole('button', { name: '打开菜单' })).toBeVisible()
-})
+test(
+  'the mobile menu switch takes /terms to /zh/terms',
+  { tag: '@mobile' },
+  async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.goto('/terms')
+    await page.getByRole('button', { name: 'Open menu' }).click()
+    await page
+      .getByRole('navigation', { name: 'Menu' })
+      .getByRole('button', { name: '简体中文' })
+      .click()
+    await expect(page).toHaveURL(/\/zh\/terms$/)
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh')
+    await expect(page.getByRole('button', { name: '打开菜单' })).toBeVisible()
+  }
+)
 
 test('with the choice set to Chinese, /help is still English', async ({
   page,
@@ -537,19 +541,21 @@ test('on /zh the section and pricing links keep /zh, Help does not, and the logo
   await expectLogoScrollsToTopInPlace(page)
 })
 
-test('on /zh at a narrow width the Chinese mobile menu reaches a section, and the logo returns to the top', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 375, height: 800 })
-  await page.goto('/zh')
-  await page.getByRole('button', { name: '打开菜单' }).click()
-  await page
-    .getByRole('navigation', { name: '菜单' })
-    .getByRole('link', { name: '功能' })
-    .click()
-  await expect(page).toHaveURL(/\/zh#features$/)
-  await expectLogoScrollsToTopInPlace(page)
-})
+test(
+  'on /zh at a narrow width the Chinese mobile menu reaches a section, and the logo returns to the top',
+  { tag: '@mobile' },
+  async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 800 })
+    await page.goto('/zh')
+    await page.getByRole('button', { name: '打开菜单' }).click()
+    await page
+      .getByRole('navigation', { name: '菜单' })
+      .getByRole('link', { name: '功能' })
+      .click()
+    await expect(page).toHaveURL(/\/zh#features$/)
+    await expectLogoScrollsToTopInPlace(page)
+  }
+)
 
 /**
  * Click the header logo while a fragment is set: it must stay in the same

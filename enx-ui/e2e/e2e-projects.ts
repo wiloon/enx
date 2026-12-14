@@ -6,7 +6,7 @@ import {
   type PlaywrightTestOptions,
   type Project,
 } from '@playwright/test'
-import { AUTH_SETUP_PROJECT, SIGNED_IN_TAG } from './auth-state'
+import { AUTH_SETUP_PROJECT, MOBILE_TAG, SIGNED_IN_TAG } from './auth-state'
 
 // Shared with playwright.config.ts: the project baseURLs and the web servers
 // are the same origins.
@@ -17,12 +17,19 @@ export const CN_ORIGIN = 'http://localhost:3002'
 export const SENTRY_ORIGIN = 'http://localhost:3003'
 
 const SIGNED_IN_TAG_PATTERN = new RegExp(SIGNED_IN_TAG)
+const MOBILE_TAG_PATTERN = new RegExp(MOBILE_TAG)
 
 export function e2eProjects({
   loginAvailable,
+  includeMobile,
 }: {
   loginAvailable: boolean
+  // Mobile width is paused while #1913 is not planned: without this, tests
+  // tagged @mobile run in no project. playwright.config.ts sets it from
+  // E2E_MOBILE=1.
+  includeMobile: boolean
 }): Project<PlaywrightTestOptions>[] {
+  const skipMobile = includeMobile ? [] : [MOBILE_TAG_PATTERN]
   return [
     // ADR-120: signs in once per run and saves the session. Left out without
     // Clerk credentials; signed-in tests then skip with a stated reason.
@@ -41,7 +48,7 @@ export function e2eProjects({
       // Tests and describes tagged @signed-in run in `chromium-signed-in`.
       name: 'chromium',
       testIgnore: /ui-default-zh\.spec\.ts|cn-edition\.spec\.ts/,
-      grepInvert: SIGNED_IN_TAG_PATTERN,
+      grepInvert: [SIGNED_IN_TAG_PATTERN, ...skipMobile],
       use: { ...devices['Desktop Chrome'] },
     },
     {
@@ -49,6 +56,7 @@ export function e2eProjects({
       name: 'chromium-signed-in',
       testIgnore: /ui-default-zh\.spec\.ts|cn-edition\.spec\.ts/,
       grep: SIGNED_IN_TAG_PATTERN,
+      grepInvert: skipMobile,
       dependencies: loginAvailable ? [AUTH_SETUP_PROJECT] : [],
       metadata: { loadsAuthState: true },
       use: { ...devices['Desktop Chrome'] },
@@ -57,6 +65,7 @@ export function e2eProjects({
       // A server started with UI_DEFAULT_LANGUAGE=zh (ADR-106).
       name: 'chromium-default-zh',
       testMatch: /ui-default-zh\.spec\.ts/,
+      grepInvert: skipMobile,
       use: { ...devices['Desktop Chrome'], baseURL: ZH_ORIGIN },
     },
     {
@@ -64,6 +73,7 @@ export function e2eProjects({
       // UI_DEFAULT_LANGUAGE=zh, no Clerk credentials.
       name: 'chromium-cn',
       testMatch: /cn-edition\.spec\.ts/,
+      grepInvert: skipMobile,
       use: { ...devices['Desktop Chrome'], baseURL: CN_ORIGIN },
     },
   ]

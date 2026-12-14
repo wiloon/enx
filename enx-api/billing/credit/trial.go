@@ -28,24 +28,24 @@ func UseClock(clock func() time.Time) (restore func()) {
 	return func() { now = prev }
 }
 
-// effectivePool is the part of an expiring pool that is still spendable: the
+// EffectivePool is the part of an expiring pool that is still spendable: the
 // balance (never below zero) until it expires, then nothing. The trial and beta
 // pools share it so they agree on the expiry boundary.
-func effectivePool(balance int64, expiresAt *int64, at time.Time) int64 {
+func EffectivePool(balance int64, expiresAt *int64, at time.Time) int64 {
 	if expiresAt == nil || at.Unix() >= *expiresAt || balance < 0 {
 		return 0
 	}
 	return balance
 }
 
-// effectivePoolSQL is effectivePool as a SQL expression over the two columns,
+// EffectivePoolSQL is EffectivePool as a SQL expression over the two columns,
 // at the time whose Unix seconds are nowSec.
-func effectivePoolSQL(balanceCol, expiresCol string, nowSec int64) string {
+func EffectivePoolSQL(balanceCol, expiresCol string, nowSec int64) string {
 	return fmt.Sprintf("(CASE WHEN %s > %d THEN MAX(%s, 0) ELSE 0 END)", expiresCol, nowSec, balanceCol)
 }
 
 func effectiveTrial(account sqlitex.CreditAccount, at time.Time) int64 {
-	return effectivePool(account.TrialBalance, account.TrialExpiresAt, at)
+	return EffectivePool(account.TrialBalance, account.TrialExpiresAt, at)
 }
 
 // poolTotal is the account's total balance: the subscription and top-up

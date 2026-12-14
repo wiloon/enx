@@ -32,14 +32,36 @@ func (t Table) Load(ctx context.Context, userID string) (map[preferences.Key]any
 	}
 	values := make(map[preferences.Key]any, len(rows))
 	for _, row := range rows {
-		var v any
-		if err := json.Unmarshal([]byte(row.Value), &v); err != nil {
-			logger.Warnf("preferences: ignoring a value that is not JSON for %s (user %s): %v", row.Key, userID, err)
-			continue
+		if v, ok := decodeRow(row); ok {
+			values[preferences.Key(row.Key)] = v
 		}
-		values[preferences.Key(row.Key)] = v
 	}
 	return values, nil
+}
+
+// decodeRow decodes a row's JSON value; a row that is not JSON is warned about
+// and reads as unset.
+func decodeRow(row sqlitex.UserPreference) (any, bool) {
+	var v any
+	if err := json.Unmarshal([]byte(row.Value), &v); err != nil {
+		logger.Warnf("preferences: ignoring a value that is not JSON for %s (user %s): %v", row.Key, row.UserId, err)
+		return nil, false
+	}
+	return v, true
+}
+
+// LoadKey returns one explicit value, read with a filter on the key. A row that
+// is not valid JSON reads as unset, as in Load.
+func (t Table) LoadKey(ctx context.Context, userID string, key preferences.Key) (any, bool, error) {
+	var rows []sqlitex.UserPreference
+	if err := t.db.WithContext(ctx).Where("user_id = ? AND key = ?", userID, string(key)).Limit(1).Find(&rows).Error; err != nil {
+		return nil, false, err
+	}
+	if len(rows) == 0 {
+		return nil, false, nil
+	}
+	v, ok := decodeRow(rows[0])
+	return v, ok, nil
 }
 
 // Save upserts one explicit value.
