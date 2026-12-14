@@ -10,7 +10,7 @@ jest.mock('@/config/env')
 jest.mock('@/lib/enableLearningMode', () => ({
   disableLearningModeOnTab: jest.fn(),
   enableLearningModeOnTab: jest.fn(),
-  getLearningModeStatusOnTab: jest.fn(async () => 'off'),
+  getLearningModeStatusOnTab: jest.fn(async () => ({ status: 'off' })),
   getArticleChoiceOnTab: jest.fn(async () => ({ success: true })),
 }))
 jest.mock('@/lib/auth/selectPopupAuth', () => {
@@ -38,10 +38,14 @@ jest.mock('@/lib/auth/selectPopupAuth', () => {
   return { selectPopupAuth: () => ({ Provider }) }
 })
 
-import { enableLearningModeOnTab } from '@/lib/enableLearningMode'
+import {
+  enableLearningModeOnTab,
+  getLearningModeStatusOnTab,
+} from '@/lib/enableLearningMode'
 import Popup from '../Popup'
 
 const enable = enableLearningModeOnTab as jest.Mock
+const status = getLearningModeStatusOnTab as jest.Mock
 const NOT_ENGLISH =
   "This article isn't in English, so Catglish leaves it as it is."
 const URL = 'https://example.com/story'
@@ -55,6 +59,8 @@ const refused = {
 beforeEach(() => {
   jest.spyOn(console, 'warn').mockImplementation(() => {})
   enable.mockReset()
+  status.mockReset()
+  status.mockResolvedValue({ status: 'off' })
   ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
     async (message: { type?: string }) =>
       message.type === 'learningAccess' ? { access: 'anonymous' } : undefined
@@ -112,10 +118,17 @@ describe.each([
     render(<Popup />)
     await enableFromPopup()
 
+    status.mockResolvedValue({ status: 'ready' })
     fireEvent.click(await screen.findByRole('button', { name: 'Read anyway' }))
 
     await waitFor(() =>
       expect(enable).toHaveBeenLastCalledWith(1, { documentToken: 'doc-1' })
+    )
+    // The success re-reads the tab's status: the card now shows learning on.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Read with Catglish' })
+      ).not.toBeInTheDocument()
     )
     await waitFor(() =>
       expect(screen.queryByText(NOT_ENGLISH)).not.toBeInTheDocument()

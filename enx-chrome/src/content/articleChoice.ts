@@ -97,6 +97,8 @@ export function createPageArticleChoice(deps: {
   const abandon = () => {
     operation++
     busy = false
+    error = undefined
+    errorReason = undefined
     stopPicker?.()
     stopPicker = null
     session.abandon()

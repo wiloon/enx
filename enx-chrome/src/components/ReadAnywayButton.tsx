@@ -17,7 +17,11 @@ import {
 
 type ActiveTab = { id: number; url?: string }
 
-const UNAVAILABLE = "Couldn't turn on Catglish"
+/** The popup's secondary-action button style. */
+export const actionClass =
+  'rounded-lg border border-brand/40 px-2.5 py-1 text-xs font-medium text-brand transition hover:bg-brand-muted active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50'
+
+const UNAVAILABLE ="Couldn't turn on Catglish"
 
 /**
  * Under a not-english error: runs learning mode on the tab again, language
@@ -61,7 +65,7 @@ export default function ReadAnywayButton({
       type="button"
       disabled={busy}
       onClick={() => void click()}
-      className="mt-1.5 rounded-lg border border-brand/40 px-2.5 py-1 text-xs font-medium text-brand transition hover:bg-brand-muted active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
+      className={`mt-1.5 ${actionClass}`}
     >
       Read anyway
     </button>

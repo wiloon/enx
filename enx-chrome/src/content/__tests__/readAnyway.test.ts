@@ -30,7 +30,7 @@ const HAN_ARTICLE = `<article><p>${HAN} The quick fox jumps over the lazy dog. $
 const ENGLISH_ARTICLE =
   '<article><p>The quick fox jumps over the lazy dog while the patient reader keeps reading this paragraph about animals.</p></article>'
 // No selector matches: the whole page is the lookup area (ADR-034).
-const MIXED_WHOLE_PAGE = `<header><h1>Short Fiction</h1><p>By <b>Joseph Conrad</b> ${HAN}</p></header>`
+const MIXED_WHOLE_PAGE = `<header><h1>Short Fiction</h1><p>By <b>Joseph Conrad</b> ${HAN}</p></header><p>The quick fox runs.</p>`
 
 let sent: Message[]
 let access: 'signed-in' | 'anonymous'
@@ -240,5 +240,19 @@ describe('useAutomaticArticle on a non-English article', () => {
       documentToken: token,
     })
     expect(reply.error).toEqual(expect.stringContaining("isn't in English"))
+  })
+
+  it('leaves no article-choice error behind once Read anyway succeeds', async () => {
+    document.body.innerHTML = HAN_ARTICLE
+    const send = await loadContentScript()
+    const token = await refuse(send)
+    await send({ action: 'useAutomaticArticle' })
+    expect((await send({ action: 'getArticleChoice' })).error).toEqual(
+      expect.stringContaining("isn't in English")
+    )
+
+    expect(await readAnyway(send, token)).toMatchObject({ success: true })
+
+    expect((await send({ action: 'getArticleChoice' })).error).toBeUndefined()
   })
 })

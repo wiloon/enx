@@ -12,7 +12,7 @@ import {
 } from '@/lib/enableLearningMode'
 import { readAnywayOffer, type ReadAnywayOffer } from '@/lib/readAnyway'
 import { articleChoiceAvailable } from '@/lib/siteAdapters'
-import ReadAnywayButton from '@/components/ReadAnywayButton'
+import ReadAnywayButton, { actionClass } from '@/components/ReadAnywayButton'
 
 // Asks the tab without injecting the content script (ADR-034 Decision 2).
 function probe(tabId: number, url: string) {
@@ -24,9 +24,6 @@ function probe(tabId: number, url: string) {
     })
   )
 }
-
-const actionClass =
-  'rounded-lg border border-brand/40 px-2.5 py-1 text-xs font-medium text-brand transition hover:bg-brand-muted active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50'
 
 export default function ArticleChoiceControl({
   onModeChange,
