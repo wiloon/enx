@@ -380,14 +380,15 @@ const claimSentence = (
 
   if (event.phrase) {
     const keyForPhrase = topLevelPhraseCardKey(event.phrase, event.sentence)
-    const existing = findCard(state.entries, undefined, keyForPhrase)
+    const phraseId = wordCardId(keyForPhrase, language)
+    const existing = findCard(state.entries, undefined, phraseId)
     if (existing) {
       state = {
         ...state,
         entries: reorderOrInsertCard(
           state.entries,
           undefined,
-          keyForPhrase,
+          phraseId,
           () => existing
         ),
       }
@@ -410,7 +411,7 @@ const claimSentence = (
           reorderOrInsertCard(
             alloc.state.entries,
             undefined,
-            keyForPhrase,
+            phraseId,
             () => ({
               word: event.phrase!,
               key: keyForPhrase,
@@ -431,6 +432,10 @@ const claimSentence = (
         sentenceId: undefined,
         key: keyForPhrase,
         token: alloc.token,
+        // Only an explicit page language overrides the server's preference.
+        ...(event.explanationLanguage
+          ? { explanationLanguage: event.explanationLanguage }
+          : {}),
       })
     }
   } else {
@@ -1279,14 +1284,16 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
           sentenceId === undefined
             ? topLevelPhraseCardKey(phrase, sentence)
             : wordCardKey(phrase)
-        const existing = findCard(start.entries, sentenceId, key)
+        // A top-level phrase is one card per language (ADR-138).
+        const id = sentenceId === undefined ? wordCardId(key, assumed) : key
+        const existing = findCard(start.entries, sentenceId, id)
         if (existing) {
           const moved: StoredPanelHistory = {
             ...start,
             entries: reorderOrInsertCard(
               start.entries,
               sentenceId,
-              key,
+              id,
               () => existing
             ),
           }
@@ -1307,7 +1314,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
         const entries = reorderOrInsertCard(
           alloc.state.entries,
           sentenceId,
-          key,
+          id,
           () => ({
             word: phrase,
             key,

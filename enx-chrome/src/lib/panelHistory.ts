@@ -216,8 +216,15 @@ export const sentenceCardLanguage = (
   sentence: Pick<SentenceEntry, 'chineseLanguage'>
 ): ExplanationLanguage => sentence.chineseLanguage ?? 'zh-Hans'
 
+// A top-level phrase key holds a newline (see topLevelPhraseCardKey); a word
+// key never does.
+const isTopLevelPhraseKey = (key: string): boolean => key.includes('\n')
+
+// A top-level phrase card is one per phrase, sentence and language (ADR-138),
+// so its id carries the language like a word card's; a nested phrase lives in
+// its sentence's one language and keeps the bare key.
 export const cardId = (card: WordCardData): string =>
-  card.dictionaryStatus === 'none'
+  card.dictionaryStatus === 'none' && !isTopLevelPhraseKey(card.key)
     ? card.key
     : wordCardId(card.key, card.explanationLanguage ?? 'zh-Hans')
 

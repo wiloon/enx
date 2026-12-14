@@ -176,7 +176,11 @@ describe('Retry uses the language of the card', () => {
           : e
       )
     )
-    const retry = await store.retryContext(TAB, undefined, key)
+    const retry = await store.retryContext(
+      TAB,
+      undefined,
+      wordCardId(key, 'en')
+    )
     expect(sent(retry.plan)).toEqual([
       { type: 'fetchContextTranslation', language: 'en' },
     ])
@@ -334,5 +338,58 @@ describe('claimSentenceEvent resolves the sentence language once', () => {
     ])
     const created = findCard(result.state.entries, ZH_ID, 'cats')
     expect(created?.explanationLanguage).toBe('zh-Hans')
+  })
+})
+
+describe('a phrase claim is one card per phrase, sentence and language', () => {
+  const PHRASE = 'a piece of cake'
+  const KEY = topLevelPhraseCardKey(PHRASE, SENTENCE)
+  const claim = (
+    store: Awaited<ReturnType<typeof seeded>>,
+    eventId: string,
+    explanationLanguage?: ExplanationLanguage
+  ) =>
+    store.claimSentenceEvent(
+      TAB,
+      {
+        eventId,
+        sentence: SENTENCE,
+        word: '',
+        phrase: PHRASE,
+        ...(explanationLanguage ? { explanationLanguage } : {}),
+      },
+      asking('en')
+    )
+
+  it('creates a zh-Hans card and requests zh-Hans', async () => {
+    const store = await seeded([])
+    const result = await claim(store, 'e1', 'zh-Hans')
+    expect(
+      findCard(result.state.entries, undefined, wordCardId(KEY, 'zh-Hans'))
+        ?.explanationLanguage
+    ).toBe('zh-Hans')
+    expect(sent(result.plan)).toEqual([
+      { type: 'fetchContextTranslation', language: 'zh-Hans' },
+    ])
+  })
+
+  it('keeps one card per language and reuses a repeat in the same language', async () => {
+    const store = await seeded([])
+    await claim(store, 'e1', 'en')
+    const second = await claim(store, 'e2', 'zh-Hans')
+    expect(sent(second.plan)).toEqual([
+      { type: 'fetchContextTranslation', language: 'zh-Hans' },
+    ])
+    expect(second.state.entries).toHaveLength(2)
+    const again = await claim(store, 'e3', 'en')
+    expect(again.plan).toEqual([])
+    expect(again.state.entries).toHaveLength(2)
+  })
+
+  it('sends no language when the event carries none', async () => {
+    const store = await seeded([])
+    const result = await claim(store, 'e1')
+    expect(result.plan).toHaveLength(1)
+    expect('explanationLanguage' in result.plan[0]).toBe(false)
   })
 })

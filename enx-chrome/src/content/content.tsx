@@ -61,7 +61,10 @@ import {
   type LearningModeStatus,
 } from '@/lib/learningModeStatus'
 import { autoEnableOnSignInReturn, maybeAutoEnable } from './autoEnable'
-import { createVisitLanguage } from '@/lib/explanationLanguage'
+import {
+  createVisitLanguage,
+  explanationLanguageField,
+} from '@/lib/explanationLanguage'
 import { createWordPopoverCallbacks } from '@/lib/wordPopoverCallbacks'
 import { type RecordLookup } from '@/lib/queryCount'
 import { nearestElement, referenceLineHeight } from '@/lib/rangeUtils'
@@ -1117,6 +1120,7 @@ const hoverSession = createHoverSentenceSession({
       word: '',
       sentence,
       wordStates,
+      ...explanationLanguageField(visitLanguage.get()),
     }),
   // ADR-095: hover sentence translation needs an account.
   mayOpenSidePanel: () => mayOpenAccountSidePanel(runAccess),
@@ -1211,6 +1215,7 @@ const triggerSelectionTranslation = async (
       word: '',
       sentence: selectedText,
       wordStates: sentenceWordStates(selectedText, wordCache),
+      ...explanationLanguageField(visitLanguage.get()),
     })
 
     if (response.success && !response.panelOpened) {
@@ -1263,6 +1268,7 @@ const triggerPhraseContextLookup = async (
       word: '',
       phrase: selectedText,
       sentence,
+      ...explanationLanguageField(visitLanguage.get()),
     })
 
     if (response.success && !response.panelOpened) {
