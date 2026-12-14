@@ -2,6 +2,7 @@
 // signed in. The real content script runs against a jsdom page, and its
 // messages go through the real background handlers.
 
+import { HOVER_SENTENCE_TRANSLATE_KEY } from '@/config/preferences'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { deferred } from '@/test/deferred'
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
@@ -600,6 +601,7 @@ describe('account-owned triggers in anonymous mode', () => {
   })
 
   it('shows Sign in for the hover button, with no panel request', async () => {
+    localStorage[HOVER_SENTENCE_TRANSLATE_KEY] = true
     await startReading()
     const text = paragraph().firstChild!
     ;(
