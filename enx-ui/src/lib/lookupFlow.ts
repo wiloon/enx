@@ -197,7 +197,20 @@ export function createLookupFlow(
         response = { success: false }
       }
       if (at !== readCount) return
-      update({ ai: aiWordOutcome(word, response) })
+      const outcome = aiWordOutcome(word, response)
+      update({ ai: outcome })
+      // A stored AI word joins the vocabulary when the lookup is recorded,
+      // as for any hit (ADR-079).
+      if (outcome.kind !== 'found' || !outcome.word.Id) return
+      const recording = await recordLookup(outcome.word.Id, deps.record)
+      deps.recorded()
+      if (at !== readCount) return
+      const counted = withRecording(
+        { kind: 'result', word: outcome.word },
+        recording
+      )
+      if (counted.kind === 'result')
+        update({ ai: { kind: 'found', word: counted.word } })
     },
 
     async switchTo(language: ExplanationLanguage) {

@@ -1070,7 +1070,7 @@ describe('AI word fallback', () => {
     expect(mockAi).not.toHaveBeenCalled()
   })
 
-  it('shows the found word with the AI marker and no source label, and does not count it', async () => {
+  it('shows the found word with the AI marker and no source label, and counts it', async () => {
     mockIsAdmin.mockReturnValue({ isAdmin: true, isLoading: false })
     mockAi.mockResolvedValue(aiFound)
     await withMiss()
@@ -1081,7 +1081,8 @@ describe('AI word fallback', () => {
     expect(screen.getByTitle('Defined by AI')).toBeInTheDocument()
     expect(screen.queryByTitle('Lookup source')).not.toBeInTheDocument()
     expect(screen.queryByText(/No data found/)).not.toBeInTheDocument()
-    expect(mockRecord).not.toHaveBeenCalled()
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+    expect(mockRecord).toHaveBeenCalledWith('w-z')
   })
 
   it('sends the word and the language the page shows, after a switch', async () => {

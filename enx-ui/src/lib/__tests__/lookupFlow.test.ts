@@ -116,6 +116,38 @@ describe('AI word fallback', () => {
     })
   })
 
+  it('records a found AI word once by its Id and shows the count', async () => {
+    const { flow, deps, view } = setup()
+    deps.read.mockResolvedValueOnce(miss(true))
+    deps.aiWord.mockResolvedValueOnce(aiFound)
+
+    await flow.submit('zorb')
+    await flow.lookUpWithAi()
+
+    expect(deps.record).toHaveBeenCalledTimes(1)
+    expect(deps.record).toHaveBeenCalledWith('w-z')
+    expect(deps.recorded).toHaveBeenCalledTimes(1)
+    expect(view().ai).toMatchObject({
+      kind: 'found',
+      word: { English: 'zorb', LoadCount: 4, Known: true },
+    })
+  })
+
+  it('records nothing for an AI word without an Id', async () => {
+    const { flow, deps, view } = setup()
+    deps.read.mockResolvedValueOnce(miss(true))
+    deps.aiWord.mockResolvedValueOnce({
+      success: true,
+      data: { found: true, word: { English: 'zorb' } },
+    })
+
+    await flow.submit('zorb')
+    await flow.lookUpWithAi()
+
+    expect(deps.record).not.toHaveBeenCalled()
+    expect(view().ai).toMatchObject({ kind: 'found' })
+  })
+
   it('sends the language of a temporary switch', async () => {
     const { flow, deps } = setup()
     deps.read
