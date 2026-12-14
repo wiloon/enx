@@ -134,18 +134,6 @@ func (h *Handler) WithExplanationLanguages(languages dictionary.ExplanationLangu
 	return h
 }
 
-// requestLanguage reads a request body's explanationLanguage (ADR-146
-// Decision 3): empty when the field is omitted or null, in which case the saved
-// preference applies. Anything but a supported language is answered 400
-// invalid_value and ok is false; call it before any other work.
-func requestLanguage(c *gin.Context, raw json.RawMessage) (lang dictionary.Language, ok bool) {
-	lang, ok = dictionaryhttp.ParseExplanationLanguageOverride(raw)
-	if !ok {
-		dictionaryhttp.RespondInvalidExplanationLanguage(c)
-	}
-	return lang, ok
-}
-
 // english reports whether the caller wants plain-English explanations: the
 // request's own language when it named one, else the saved preference. A
 // failed read is not taken as zh-Hans (ADR-133): it answers the
@@ -322,7 +310,7 @@ func (h *Handler) TranslateSentence(c *gin.Context) {
 		return
 	}
 
-	requested, ok := requestLanguage(c, req.ExplanationLanguage)
+	requested, ok := dictionaryhttp.RequestExplanationLanguage(c, req.ExplanationLanguage)
 	if !ok {
 		return
 	}
@@ -386,7 +374,7 @@ func (h *Handler) TranslateWordInContext(c *gin.Context) {
 		return
 	}
 
-	requested, ok := requestLanguage(c, req.ExplanationLanguage)
+	requested, ok := dictionaryhttp.RequestExplanationLanguage(c, req.ExplanationLanguage)
 	if !ok {
 		return
 	}
@@ -480,7 +468,7 @@ func (h *Handler) TranslateSentenceWithWords(c *gin.Context) {
 		return
 	}
 
-	requested, ok := requestLanguage(c, req.ExplanationLanguage)
+	requested, ok := dictionaryhttp.RequestExplanationLanguage(c, req.ExplanationLanguage)
 	if !ok {
 		return
 	}

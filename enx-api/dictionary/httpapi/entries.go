@@ -64,6 +64,16 @@ func ParseExplanationLanguageOverride(raw json.RawMessage) (dictionary.Language,
 	return dictionary.ParseLanguage(*value)
 }
 
+// RequestExplanationLanguage parses the override and, when it is unsupported,
+// answers 400 invalid_value; ok is false then and the caller must return.
+func RequestExplanationLanguage(c *gin.Context, raw json.RawMessage) (dictionary.Language, bool) {
+	lang, ok := ParseExplanationLanguageOverride(raw)
+	if !ok {
+		RespondInvalidExplanationLanguage(c)
+	}
+	return lang, ok
+}
+
 // RespondInvalidExplanationLanguage answers 400 invalid_value for an
 // unsupported request-level explanationLanguage.
 func RespondInvalidExplanationLanguage(c *gin.Context) {

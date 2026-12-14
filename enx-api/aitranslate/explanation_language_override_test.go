@@ -4,10 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"log"
 	"net/http"
 	"net/http/httptest"
-	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +23,7 @@ import (
 	"enx-api/entitlement"
 	"enx-api/middleware"
 	"enx-api/preferences"
+	"enx-api/utils/logger"
 
 	"github.com/gin-gonic/gin"
 )
@@ -40,14 +40,15 @@ type recordingStore struct {
 	calls  []string
 }
 
-func (s *recordingStore) record(call string) {
+// record notes a call as "<call>@<user>".
+func (s *recordingStore) record(call, userID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.calls = append(s.calls, call)
+	s.calls = append(s.calls, call+"@"+userID)
 }
 
-func (s *recordingStore) Load(context.Context, string) (map[preferences.Key]any, error) {
-	s.record("Load")
+func (s *recordingStore) Load(_ context.Context, userID string) (map[preferences.Key]any, error) {
+	s.record("Load", userID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := map[preferences.Key]any{}
@@ -57,24 +58,24 @@ func (s *recordingStore) Load(context.Context, string) (map[preferences.Key]any,
 	return out, nil
 }
 
-func (s *recordingStore) LoadKey(_ context.Context, _ string, key preferences.Key) (any, bool, error) {
-	s.record("LoadKey:" + string(key))
+func (s *recordingStore) LoadKey(_ context.Context, userID string, key preferences.Key) (any, bool, error) {
+	s.record("LoadKey:"+string(key), userID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.values[key]
 	return v, ok, nil
 }
 
-func (s *recordingStore) Save(_ context.Context, _ string, key preferences.Key, value any) error {
-	s.record("Save:" + string(key))
+func (s *recordingStore) Save(_ context.Context, userID string, key preferences.Key, value any) error {
+	s.record("Save:"+string(key), userID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.values[key] = value
 	return nil
 }
 
-func (s *recordingStore) SaveIfAbsent(_ context.Context, _ string, key preferences.Key, value any) error {
-	s.record("SaveIfAbsent:" + string(key))
+func (s *recordingStore) SaveIfAbsent(_ context.Context, userID string, key preferences.Key, value any) error {
+	s.record("SaveIfAbsent:"+string(key), userID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.values[key]; !ok {
@@ -83,8 +84,8 @@ func (s *recordingStore) SaveIfAbsent(_ context.Context, _ string, key preferenc
 	return nil
 }
 
-func (s *recordingStore) Clear(_ context.Context, _ string, key preferences.Key) error {
-	s.record("Clear:" + string(key))
+func (s *recordingStore) Clear(_ context.Context, userID string, key preferences.Key) error {
+	s.record("Clear:"+string(key), userID)
 	return nil
 }
 
@@ -212,42 +213,48 @@ func (e endpointCase) body(field string) string {
 	return e.request + "," + field + "}"
 }
 
-func TestRequestOverrideBeatsTheSavedExplanationLanguage(t *testing.T) {
+// TestExplanationLanguageSource runs every endpoint through the request's
+// override and the saved-preference fallback.
+func TestExplanationLanguageSource(t *testing.T) {
+	cases := []struct {
+		name  string
+		field string // the explanationLanguage field to append, or ""
+		saved string
+		want  string
+		// overridden: the request named its language, so the saved language is
+		// not read.
+		overridden bool
+	}{
+		{"override zh-Hans beats saved en", `"explanationLanguage":"zh-Hans"`, "en", "zh-Hans", true},
+		{"override en beats saved zh-Hans", `"explanationLanguage":"en"`, "zh-Hans", "en", true},
+		{"omitted keeps saved zh-Hans", ``, "zh-Hans", "zh-Hans", false},
+		{"omitted keeps saved en", ``, "en", "en", false},
+		{"null keeps saved zh-Hans", `"explanationLanguage":null`, "zh-Hans", "zh-Hans", false},
+		{"null keeps saved en", `"explanationLanguage":null`, "en", "en", false},
+	}
 	for _, e := range overrideEndpoints {
-		for _, tc := range []struct{ send, saved string }{{"zh-Hans", "en"}, {"en", "zh-Hans"}} {
-			t.Run(e.endpoint+"/"+tc.send, func(t *testing.T) {
-				o := newOverride(t, map[preferences.Key]any{preferences.ExplanationLanguage: tc.saved}, e.reply(tc.send))
+		for _, tc := range cases {
+			t.Run(e.endpoint+"/"+tc.name, func(t *testing.T) {
+				o := newOverride(t, map[preferences.Key]any{preferences.ExplanationLanguage: tc.saved}, e.reply(tc.want))
 
-				status, body := o.post(t, e.endpoint, e.body(`"explanationLanguage":"`+tc.send+`"`), "")
+				status, body := o.post(t, e.endpoint, e.body(tc.field), "")
 
-				if status != http.StatusOK || body["explanationLanguage"] != tc.send {
-					t.Fatalf("status = %d, body = %v; want 200 answering in %s", status, body, tc.send)
+				if status != http.StatusOK || body["explanationLanguage"] != tc.want {
+					t.Fatalf("status = %d, body = %v; want 200 answering in %s", status, body, tc.want)
 				}
-				if len(o.chat.Calls) != 1 || o.chat.Calls[0].System != e.prompt(tc.send) {
-					t.Errorf("model calls = %+v, want one with the %s prompt", o.chat.Calls, tc.send)
+				if len(o.chat.Calls) != 1 || o.chat.Calls[0].System != e.prompt(tc.want) {
+					t.Errorf("model calls = %+v, want one with the %s prompt", o.chat.Calls, tc.want)
+				}
+				if tc.overridden {
+					want := []string(nil)
+					if e.endpoint != "word-in-context" {
+						want = []string{"LoadKey:sentenceSpanPairs@u1"}
+					}
+					if !slices.Equal(o.store.calls, want) {
+						t.Errorf("store calls = %v, want %v", o.store.calls, want)
+					}
 				}
 			})
-		}
-	}
-}
-
-func TestOmittedOrNullOverrideKeepsTheSavedExplanationLanguage(t *testing.T) {
-	for _, e := range overrideEndpoints {
-		for _, field := range []string{"", `"explanationLanguage":null`} {
-			for _, saved := range []string{"zh-Hans", "en"} {
-				t.Run(e.endpoint+"/"+saved+"/"+field, func(t *testing.T) {
-					o := newOverride(t, map[preferences.Key]any{preferences.ExplanationLanguage: saved}, e.reply(saved))
-
-					status, body := o.post(t, e.endpoint, e.body(field), "")
-
-					if status != http.StatusOK || body["explanationLanguage"] != saved {
-						t.Fatalf("status = %d, body = %v; want 200 answering in %s", status, body, saved)
-					}
-					if len(o.chat.Calls) != 1 || o.chat.Calls[0].System != e.prompt(saved) {
-						t.Errorf("model calls = %+v, want one with the %s prompt", o.chat.Calls, saved)
-					}
-				})
-			}
 		}
 	}
 }
@@ -299,8 +306,8 @@ func TestSentenceEndpointsWithAnOverrideReadOnlyTheSpanPairsRow(t *testing.T) {
 				if len(o.chat.Calls) != 1 || o.chat.Calls[0].System != wantPrompt {
 					t.Errorf("model calls = %+v, want one with system prompt %q", o.chat.Calls, wantPrompt)
 				}
-				if got := strings.Join(o.store.calls, ","); got != "LoadKey:sentenceSpanPairs" {
-					t.Errorf("store calls = %q, want only LoadKey:sentenceSpanPairs", got)
+				if got := strings.Join(o.store.calls, ","); got != "LoadKey:sentenceSpanPairs@u1" {
+					t.Errorf("store calls = %q, want only LoadKey:sentenceSpanPairs@u1", got)
 				}
 				if _, set := o.store.values[preferences.ExplanationLanguage]; set {
 					t.Error("an explanation language was saved from Accept-Language")
@@ -326,22 +333,38 @@ func TestWithoutAnOverrideAcceptLanguageStillSettlesTheLanguage(t *testing.T) {
 	}
 }
 
+// phraseRequest is e's request with a phrase as its word, which the sampler
+// logs.
+func phraseRequest(e endpointCase) string {
+	return strings.Replace(e.request, `"word":"bank"`, `"word":"river bank"`, 1)
+}
+
 func TestAnUnsupportedOverrideIsRefusedBeforeAnythingHappens(t *testing.T) {
 	var logs bytes.Buffer
-	log.SetOutput(&logs)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	t.Cleanup(logger.Swap(logger.NewConsole(&logs)))
 	dictsample.SetEnabled(true)
 	t.Cleanup(func() { dictsample.SetEnabled(false) })
+
+	// The control: an otherwise valid phrase request is sampled (only
+	// word-in-context samples), so the capture sees sampler output.
+	t.Run("control", func(t *testing.T) {
+		e := overrideEndpoints[1]
+		o := newOverride(t, nil, e.enReply)
+
+		status, _ := o.post(t, e.endpoint, phraseRequest(e)+`,"explanationLanguage":"en"}`, "")
+
+		if status != http.StatusOK || !strings.Contains(logs.String(), "DICTSAMPLE") {
+			t.Fatalf("status = %d, logs = %q; want 200 and a DICTSAMPLE line", status, logs.String())
+		}
+	})
 
 	for _, e := range overrideEndpoints {
 		for _, value := range []string{`"fr"`, `""`, `5`, `{}`, `true`, `["en"]`} {
 			t.Run(e.endpoint+"/"+value, func(t *testing.T) {
 				logs.Reset()
 				o := newOverride(t, nil, e.enReply)
-				// A phrase, so the sampler would log it if it ran.
-				request := strings.Replace(e.request, `"word":"bank"`, `"word":"river bank"`, 1)
 
-				status, body := o.post(t, e.endpoint, request+`,"explanationLanguage":`+value+`}`, "zh-CN")
+				status, body := o.post(t, e.endpoint, phraseRequest(e)+`,"explanationLanguage":`+value+`}`, "zh-CN")
 
 				if status != http.StatusBadRequest || body["code"] != "invalid_value" {
 					t.Fatalf("status = %d, body = %v; want 400 invalid_value", status, body)

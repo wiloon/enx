@@ -71,6 +71,12 @@ func TestTableLoadKeyReturnsOnlyTheRequestedRow(t *testing.T) {
 	if v, ok, err := tbl.LoadKey(ctx, "u1", preferences.SentenceSpanPairs); err != nil || !ok || v != true {
 		t.Fatalf("LoadKey = %v, %v, %v; want true, true, nil", v, ok, err)
 	}
+	if v, ok, err := tbl.LoadKey(ctx, "u2", preferences.SentenceSpanPairs); err != nil || !ok || v != false {
+		t.Fatalf("LoadKey for u2 = %v, %v, %v; want false, true, nil", v, ok, err)
+	}
+	if v, ok, err := tbl.LoadKey(ctx, "u3", preferences.SentenceSpanPairs); err != nil || ok || v != nil {
+		t.Fatalf("LoadKey for a user with no rows = %v, %v, %v; want nil, false, nil", v, ok, err)
+	}
 	if v, ok, err := tbl.LoadKey(ctx, "u1", preferences.AIWordFallback); err != nil || ok || v != nil {
 		t.Fatalf("LoadKey of a missing key = %v, %v, %v; want nil, false, nil", v, ok, err)
 	}
