@@ -20,6 +20,8 @@ Another agent may be working in the main checkout at the same time. A session th
 
 enx-ui and enx-chrome both call enx-api. When you change, review or plan a change to an API, a shared type or a `src/lib/` rule, follow each changed call path end to end into its callers in the other sub-projects.
 
+**Expand, migrate, contract.** `main` stays releasable after every merge: a tag cut between any two merges keeps production working. An interface between parts that deploy separately (an enx-api endpoint and its callers, a schema and the code, a config key and its reader, the website and the store extension that lags it) changes in three steps, each its own PR and, when planned, its own issue linked by *blocked by*: the provider accepts the old and the new form; callers move to the new form; the old form goes once every deployed consumer, the store extension included, has moved. A change that can't be split this way ships behind a switch whose default keeps today's behaviour. Precedent: #1679 made `ends_at` required while `/admin/beta` (#1681) still omitted it, so HomeLab answered 400 until the second PR merged.
+
 ## Working with Matt skills
 
 The `mattpocock-skills` plugin is installed. Run the matching skill rather than improvising the process:
