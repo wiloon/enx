@@ -52,6 +52,30 @@ it.each([200, 400, 405, 415, 501, 'network', 401, 429, 500])(
   }
 )
 
+it('posts the AI word request and keeps the server message of a 429', async () => {
+  const fetchMock = global.fetch as jest.Mock
+  fetchMock.mockResolvedValueOnce({
+    ok: false,
+    status: 429,
+    json: async () => ({ message: 'The AI is cooling down.' }),
+  })
+
+  const result = await new ApiService().aiWord('zorb', 'en')
+
+  expect(fetchMock).toHaveBeenCalledWith(
+    '/api/dictionary/ai-word',
+    expect.objectContaining({
+      method: 'POST',
+      body: '{"word":"zorb","explanationLanguage":"en"}',
+    })
+  )
+  expect(result).toMatchObject({
+    success: false,
+    status: 429,
+    error: 'The AI is cooling down.',
+  })
+})
+
 // ADR-103 Decision 1: the override travels in the body of both methods.
 it.each(['en', 'zh-Hans'] as const)(
   'sends the explanation language %s in the QUERY body and its POST fallback',

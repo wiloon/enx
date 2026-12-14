@@ -44,19 +44,9 @@ The repo follows the Matt skills, plus module docs for modules whose rules span 
 | **GitHub issue** | The work itself: steps, acceptance, multi-phase checklists as the issue's task list or sub-issues (`docs/agents/issue-tracker.md`) |
 | **Module doc** (`docs/modules/<module>.md`) | A module's current behaviour can only be read by replaying several ADRs or amendments in order |
 
-**Keep ADRs short.** A few sentences: the context, the decision and why. Name a rejected option only where a reader would ask "why not X?". Implementation detail (module split, interfaces, steps, acceptance) goes in the issue, which stays editable; the ADR keeps only the decision.
-
-**ADRs and issues link both ways.** An ADR states its own context: it may cite the issue or PR that prompted it by number, as a reference, never as a stand-in for the context ("背景见 #N"). A new decision gets a short decision issue first: label `decision`, never `ready-for-agent`. Its ADR PR closes it with `Closes #N`. Every issue that implements the decision is marked *blocked by* the decision issue with GitHub's native issue dependencies (a PR cannot be a blocker), so it may get `ready-for-agent` before the ADR merges: baton skips an issue with an open blocker and starts it once the merge closes the decision issue (baton ADR 0038). An ADR PR closed without merging leaves the decision issue open, so its work keeps waiting. Once the ADR merges, comment on the prompting issue with its path (`Decision recorded in docs/architecture/adr-NNN-….md`); an issue opened to implement the ADR links back to it.
+How to write an ADR, when a decision changes, status lines, and how ADRs and issues link: the generated `adr` rule in [AGENTS.md](../../AGENTS.md). enx specifics: ADRs live in `docs/architecture/adr-NNN-<slug>.md`, are written in Chinese, and older ones hold several numbered decisions (`ADR-034 Decision 3`); a new ADR holds one. A `proposed` ADR is a draft: edit its decision in place.
 
 An ADR Decision plus `tdd` is enough to start coding. `docs/tasks/TASK-SPEC-*.md` files are history: when you touch their area, move anything still live into the ADR or an issue. An older ADR that says「配套 TASK-SPEC 留到编码阶段再写」 is satisfied by an issue.
-
-### When a decision changes
-
-A proposed ADR is a draft: edit its decisions in place.
-
-An accepted ADR is a record: edit it only to fix wording or a fact, add a link, or update its status. A changed decision is a **new ADR** that names what it replaces (`Supersedes ADR-034 Decision 3`) and says why; the old ADR's status becomes `Superseded by ADR-NNN` (or `Amended by` when only part of it changes). The old ADR stays as history.
-
-At every status an ADR's body states only the decision as it stands. The history lives elsewhere: what changed in a draft and why goes in the PR description and commit message, and a changed accepted decision is told by the status line and the new ADR. So an ADR has no revision-record section (`## 修订记录`, `## 修订（日期）`). Older ADRs that already carry one keep it as it is.
 
 ### Module docs
 

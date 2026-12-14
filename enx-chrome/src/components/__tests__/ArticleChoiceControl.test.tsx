@@ -204,3 +204,83 @@ it('refreshes the source and mode even when automatic detection cannot re-enable
   expect(await screen.findByText('Automatic detection')).toBeInTheDocument()
   await waitFor(() => expect(onModeChange).toHaveBeenCalledTimes(1))
 })
+
+describe('Read anyway after Use automatic is refused as not-english (#1866)', () => {
+  const NOT_ENGLISH =
+    "This article isn't in English, so Catglish leaves it as it is."
+  const choice = {
+    success: true,
+    available: true,
+    choice: { source: 'your-choice', saved: false, missed: false },
+  }
+  const refused = {
+    success: false,
+    error: NOT_ENGLISH,
+    reason: 'not-english',
+    documentToken: 'doc-1',
+  }
+  beforeEach(() => (chrome.tabs.sendMessage as jest.Mock).mockClear())
+  const sentActions = () =>
+    (chrome.tabs.sendMessage as jest.Mock).mock.calls.map(([, r]) => r)
+  const answer = (refusal: Record<string, unknown>) =>
+    (chrome.tabs.sendMessage as jest.Mock).mockImplementation(
+      async (_tab, request) => {
+        if (request.action === 'useAutomaticArticle') return refusal
+        if (request.action === 'enxRun') return { success: true }
+        return choice
+      }
+    )
+  const useAutomatic = async (onModeChange = () => {}) => {
+    render(<ArticleChoiceControl onModeChange={onModeChange} />)
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Use automatic' })
+    )
+    await screen.findByText(NOT_ENGLISH)
+  }
+
+  it('shows Read anyway only for a not-english refusal', async () => {
+    answer({ ...refused, reason: 'no-words' })
+    await useAutomatic()
+    expect(
+      screen.queryByRole('button', { name: 'Read anyway' })
+    ).not.toBeInTheDocument()
+  })
+
+  it('retries with the bypass and the token, and a success clears the error', async () => {
+    answer(refused)
+    const onModeChange = jest.fn()
+    await useAutomatic(onModeChange)
+    onModeChange.mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Read anyway' }))
+
+    await waitFor(() =>
+      expect(sentActions()).toContainEqual({
+        action: 'enxRun',
+        bypassLanguageCheck: true,
+        documentToken: 'doc-1',
+      })
+    )
+    await waitFor(() =>
+      expect(screen.queryByText(NOT_ENGLISH)).not.toBeInTheDocument()
+    )
+    expect(onModeChange).toHaveBeenCalled()
+  })
+
+  it('sends no bypass once the tab shows another URL', async () => {
+    answer(refused)
+    await useAutomatic()
+    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
+      { id: 7, url: 'https://example.com/other' },
+    ])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Read anyway' }))
+
+    await waitFor(() =>
+      expect(sentActions()).toContainEqual({ action: 'enxRun' })
+    )
+    expect(sentActions()).not.toContainEqual(
+      expect.objectContaining({ bypassLanguageCheck: true })
+    )
+  })
+})

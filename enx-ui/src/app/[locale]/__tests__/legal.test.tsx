@@ -44,6 +44,33 @@ jest.mock('next/navigation', () =>
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 describe('Privacy Policy', () => {
+  // The Chinese policy names each button in Chinese, with the English label in
+  // full-width parentheses where the control still shows English.
+  it('names the buttons in Chinese in the Chinese policy', () => {
+    renderWithIntl(<PrivacyPolicyZhPage />, 'zh')
+
+    const main = screen.getByRole('main')
+    for (const label of [
+      '「发送反馈」（Send feedback）',
+      '「发送报告」（Send report）',
+      '「报告问题」（Report a problem）',
+      '「已保存的页面」（Saved Pages）',
+      '「分享我的正文选择」（Share my article choices）',
+    ]) {
+      expect(main).toHaveTextContent(escapeRegExp(label))
+    }
+    expect(main.textContent).not.toMatch(/「(Send|Report a|Saved Pages|Share)/)
+  })
+
+  it('uses the same send-feedback name as the site footer', () => {
+    const footer = renderWithIntl(<SiteFooter />, 'zh')
+    const text = footer.getByText(/发送反馈/).textContent ?? ''
+    footer.unmount()
+
+    renderWithIntl(<PrivacyPolicyZhPage />, 'zh')
+    expect(screen.getByRole('main')).toHaveTextContent(text)
+  })
+
   it.each([
     ['English', PrivacyPolicyPage],
     ['Chinese route', PrivacyPolicyZhPage],
@@ -220,7 +247,7 @@ describe('Privacy Policy', () => {
       /^你发给我们的反馈/,
       [/报告释义问题/, /单词、释义来源和语言，以及你看到的释义/],
       /页面的网址和标题也从不发送/,
-      [/Report a problem/, /修改或清空/],
+      [/「报告问题」（Report a problem）/, /修改或清空/],
     ],
   ])(
     'discloses definition reports in the feedback row and the address paragraph, on the %s page',
@@ -265,7 +292,7 @@ describe('Privacy Policy', () => {
         /改进自动识别/,
         /默认关闭/,
         /会先问你/,
-        /Share my article choices/,
+        /「分享我的正文选择」（Share my article choices）/,
         /按同样规则清理的页面地址/,
         /选择器/,
         /自动识别的结果/,
@@ -316,11 +343,11 @@ describe('Privacy Policy', () => {
       {
         intro: /页面的网址和标题也从不发送/,
         row: /^你发给我们的反馈/,
-        section: /你也可以用「Send feedback」/,
+        section: /你也可以用「发送反馈」（Send feedback）/,
       },
-      [/Send feedback/, /修改或清空/],
+      [/「发送反馈」（Send feedback）/, /修改或清空/],
       [
-        /Send feedback/,
+        /「发送反馈」（Send feedback）/,
         /应用版本/,
         /浏览器名称和主版本号/,
         /学习模式/,

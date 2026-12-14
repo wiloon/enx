@@ -1,3 +1,4 @@
+import { EnableFailedError, type EnableFailureReason } from '@/lib/enableOutcome'
 import {
   createArticleChoice,
   createArticlePickSession,
@@ -59,6 +60,7 @@ export function createPageArticleChoice(deps: {
 }) {
   const choice = localArticleChoice(deps.document, deps.storage)
   let error: string | undefined
+  let errorReason: EnableFailureReason | undefined
   const ready = choice.load().catch(() => {
     error =
       "Couldn't read your saved article choice. Using automatic detection."
@@ -95,6 +97,8 @@ export function createPageArticleChoice(deps: {
   const abandon = () => {
     operation++
     busy = false
+    error = undefined
+    errorReason = undefined
     stopPicker?.()
     stopPicker = null
     session.abandon()
@@ -107,6 +111,7 @@ export function createPageArticleChoice(deps: {
     stopPicker?.()
     stopPicker = null
     error = undefined
+    errorReason = undefined
     clearNotice?.()
     try {
       await action()
@@ -123,6 +128,7 @@ export function createPageArticleChoice(deps: {
         cause instanceof Error
           ? cause.message
           : "Couldn't apply your article choice."
+      errorReason = cause instanceof EnableFailedError ? cause.reason : undefined
       await session.cancel().catch(() => {})
       if (pending === operation)
         clearNotice = showArticleChoiceNotice(deps.document, error, true)
@@ -130,7 +136,11 @@ export function createPageArticleChoice(deps: {
       if (pending === operation) busy = false
     }
   }
-  const unavailable = () => ({
+  const unavailable = (): {
+    success: boolean
+    error: string | undefined
+    reason?: EnableFailureReason
+  } => ({
     success: false,
     error: busy
       ? 'Please wait for your article choice to finish applying.'
@@ -189,7 +199,7 @@ export function createPageArticleChoice(deps: {
       await ready
       if (busy || !deps.available()) return unavailable()
       await finish(() => session.useAutomatic())
-      return { success: !error, error }
+      return { success: !error, error, reason: errorReason }
     },
   }
 }

@@ -183,7 +183,7 @@ test.describe('admin-feedback (signed in)', { tag: '@signed-in' }, () => {
 
   definitionSnapshotTests()
 
-  test.describe('on a phone', () => {
+  test.describe('on a phone', { tag: '@mobile' }, () => {
     test.use({ viewport: { width: 375, height: 812 } })
 
     definitionSnapshotTests()

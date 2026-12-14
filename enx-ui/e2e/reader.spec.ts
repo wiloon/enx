@@ -55,17 +55,19 @@ test.describe('reader (signed in)', { tag: '@signed-in' }, () => {
       () => document.documentElement.scrollWidth - window.innerWidth
     )
 
-  test('the paste page fits a phone with Start reading on screen', async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 375, height: 800 })
-    await openReader(page)
+  test(
+    'the paste page fits a phone with Start reading on screen',
+    { tag: '@mobile' },
+    async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 800 })
+      await openReader(page)
 
-    await expect(
-      page.getByRole('button', { name: 'Start reading' })
-    ).toBeInViewport()
-    expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0)
-  })
+      await expect(
+        page.getByRole('button', { name: 'Start reading' })
+      ).toBeInViewport()
+      expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0)
+    }
+  )
 
   for (const dark of [false, true]) {
     test(`paints the primary action, the warning and a failed save in the theme colours${dark ? ' in dark mode' : ''}`, async ({
@@ -147,27 +149,29 @@ test.describe('reader (signed in)', { tag: '@signed-in' }, () => {
   })
 
   for (const dark of [false, true]) {
-    test(`an edit conflict explains recovery and fits a phone${dark ? ' in dark mode' : ''}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width: 375, height: 800 })
-      await openReader(page)
-      await setDark(page, dark)
-      await page.route('**/api/reader/documents/*', (route) =>
-        route.fulfill({
-          status: 409,
-          json: { success: false, message: 'edit conflict' },
-        })
-      )
-      await page.getByLabel('Paste English text').fill('Conflicting edit.')
-      await page.getByRole('button', { name: 'Start reading' }).click()
-      await expect(page.getByRole('status')).toContainText(
-        'Reopen it from My Documents'
-      )
-      await expect(
-        page.getByRole('link', { name: 'My Documents' })
-      ).toBeVisible()
-      expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0)
-    })
+    test(
+      `an edit conflict explains recovery and fits a phone${dark ? ' in dark mode' : ''}`,
+      { tag: '@mobile' },
+      async ({ page }) => {
+        await page.setViewportSize({ width: 375, height: 800 })
+        await openReader(page)
+        await setDark(page, dark)
+        await page.route('**/api/reader/documents/*', (route) =>
+          route.fulfill({
+            status: 409,
+            json: { success: false, message: 'edit conflict' },
+          })
+        )
+        await page.getByLabel('Paste English text').fill('Conflicting edit.')
+        await page.getByRole('button', { name: 'Start reading' }).click()
+        await expect(page.getByRole('status')).toContainText(
+          'Reopen it from My Documents'
+        )
+        await expect(
+          page.getByRole('link', { name: 'My Documents' })
+        ).toBeVisible()
+        expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0)
+      }
+    )
   }
 })

@@ -12,6 +12,9 @@ import { unwrap } from '@/lib/apiResult'
 import {
   MAX_JOIN_CREDITS,
   MIN_JOIN_CREDITS,
+  defaultEndDate,
+  endDateRange,
+  endOfDayMs,
   parseJoinCredits,
 } from '@/lib/adminBeta'
 import type { AdminBetaProgram } from '@/types/adminBeta'
@@ -42,16 +45,31 @@ export default function AdminBetaPage() {
     creditsText ??
     (defaultJoinCredits === null ? '' : String(defaultJoinCredits))
   const joinCredits = parseJoinCredits(creditsValue)
+  // null until the admin edits the field, so it shows the default meanwhile.
+  const [endDateText, setEndDateText] = useState<string | null>(null)
+  const now = new Date()
+  const endDateValue = endDateText ?? defaultEndDate(now)
+  const endsAt = endOfDayMs(endDateValue, now)
+  const range = endDateRange(now)
 
   const create = useMutation({
-    mutationFn: async (input: { name: string; joinCredits: number }) =>
+    mutationFn: async (input: {
+      name: string
+      joinCredits: number
+      endsAt: number
+    }) =>
       unwrap(
-        await apiService.adminCreateBetaProgram(input.name, input.joinCredits),
+        await apiService.adminCreateBetaProgram(
+          input.name,
+          input.joinCredits,
+          input.endsAt
+        ),
         'Failed to create program'
       ),
     onSuccess: () => {
       setName('')
       setCreditsText(null)
+      setEndDateText(null)
       queryClient.invalidateQueries({ queryKey: ['admin-beta-programs'] })
     },
   })
@@ -69,8 +87,15 @@ export default function AdminBetaPage() {
         className="mb-6 flex flex-wrap items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault()
-          if (name.trim() && joinCredits !== null)
-            create.mutate({ name: name.trim(), joinCredits })
+          // Revalidate against the clock now: the form may have stayed open
+          // past midnight since the last render.
+          const submitEndsAt = endOfDayMs(endDateValue, new Date())
+          if (name.trim() && joinCredits !== null && submitEndsAt !== null)
+            create.mutate({
+              name: name.trim(),
+              joinCredits,
+              endsAt: submitEndsAt,
+            })
         }}
       >
         <div className="min-w-48 flex-1 space-y-1">
@@ -94,10 +119,27 @@ export default function AdminBetaPage() {
             onChange={(e) => setCreditsText(e.target.value)}
           />
         </div>
+        <div className="w-44 space-y-1">
+          <Label htmlFor="beta-end-date">End date</Label>
+          <Input
+            id="beta-end-date"
+            type="date"
+            min={range.min}
+            max={range.max}
+            required
+            value={endDateValue}
+            onChange={(e) => setEndDateText(e.target.value)}
+          />
+        </div>
         <Button
           type="submit"
           variant="brand"
-          disabled={create.isPending || !name.trim() || joinCredits === null}
+          disabled={
+            create.isPending ||
+            !name.trim() ||
+            joinCredits === null ||
+            endsAt === null
+          }
         >
           {create.isPending ? 'Creating…' : 'Create program'}
         </Button>
@@ -162,6 +204,8 @@ function ProgramCard({ program }: { program: AdminBetaProgram }) {
               <>{program.join_credits.toLocaleString()} join credits · </>
             )}
             Created {date(program.created_at)}
+            {program.ended_at === null && <> · Running</>}
+            {program.ends_at != null && <> · Ends {date(program.ends_at)}</>}
             {program.ended_at !== null && (
               <> · Ended {date(program.ended_at)}</>
             )}

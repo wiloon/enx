@@ -108,7 +108,7 @@ ser8 runs several tasks at once, so every e2e test must pass on a loaded host, n
 When a PR lists manual checks, shoot each item a human must look at:
 
 - **How:** Playwright against the enx-ui dev server, stubbing the API with `page.route` as `e2e/*.spec.ts` do, or signed in as §E2E and Clerk sign-in describes.
-- **Which:** light mode for every item, and dark mode only for a surface that applies a dark theme. Unapplied `.dark` tokens in `globals.css` alone do not count: something must actually apply `.dark` (a theme switch, ADR-087, #296). For any surface that does not apply a dark theme yet, shoot light only and say so in the check if it names dark. For an enx-ui layout check, add a 375px-wide shot. Prefer viewport shots unless the item needs the whole page.
+- **Which:** light mode for every item, and dark mode only for a surface that applies a dark theme. Unapplied `.dark` tokens in `globals.css` alone do not count: something must actually apply `.dark` (a theme switch, ADR-087, #296). For any surface that does not apply a dark theme yet, shoot light only and say so in the check if it names dark. Mobile width is paused while #1913 is not planned: don't add a 375px shot. A test that checks a width below 768px carries the `@mobile` tag and runs only with `E2E_MOBILE=1`. Prefer viewport shots unless the item needs the whole page.
 - **enx-chrome is desktop-only:** the extension runs in desktop Chrome, never on a phone, so its surfaces (popup, side panel, word popover) are shot at desktop width only.
 Where to save them and how to name them comes from whoever asked for them (the SER8 runner's prompt gives a directory and a file pattern).
 

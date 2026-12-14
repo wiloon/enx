@@ -10,6 +10,12 @@ import * as credentials from './login-credentials'
 /** Tag that opts a test or describe into the `chromium-signed-in` project. */
 export const SIGNED_IN_TAG = '@signed-in'
 
+/**
+ * Tag for every test that checks a width below 768px. Mobile width is paused
+ * (#1913), so those tests run only with `E2E_MOBILE=1`.
+ */
+export const MOBILE_TAG = '@mobile'
+
 /** Name of the setup project that signs in once per run. */
 export const AUTH_SETUP_PROJECT = 'auth-setup'
 

@@ -1,5 +1,5 @@
 ---
-status: accepted；Amended by ADR-108（Decision 3：上线过渡期可以只提供英文）
+status: accepted (amended by ADR-108)
 date: 2026-12-03
 related: adr-096（界面语言，本 ADR 修订其 Decision 3、4、5、8）、adr-105（公开页面按请求渲染）、adr-035（双部署）、adr-031（运行期配置）、#891、#1200、#1202、#1203、#1424、#1434
 ---
