@@ -2,7 +2,8 @@ import type { BetaProgram } from '@/types'
 
 // How long a member's join credits last (ADR-123 Decision 4): never, or a
 // number of days after the member joins, independent of the program's end.
-export type JoinCreditsExpiry = { kind: 'never' } | { kind: 'days'; days: number }
+export type JoinCreditsExpiry =
+  { kind: 'never' } | { kind: 'days'; days: number }
 
 // A beta program as the admin list returns it: the join credits a claim grants
 // are fixed when the program is created (ADR-115).

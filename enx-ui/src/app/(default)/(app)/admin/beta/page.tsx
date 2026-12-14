@@ -51,7 +51,8 @@ export default function AdminBetaPage() {
     creditsText ??
     (defaultJoinCredits === null ? '' : String(defaultJoinCredits))
   const joinCredits = parseJoinCredits(creditsValue)
-  const [expiryKind, setExpiryKind] = useState<JoinCreditsExpiry['kind']>('never')
+  const [expiryKind, setExpiryKind] =
+    useState<JoinCreditsExpiry['kind']>('never')
   const [expiryDaysText, setExpiryDaysText] = useState('')
   const expiryDays = parseJoinCreditsExpiryDays(expiryDaysText)
   // null while "Days after joining" is chosen and the days are invalid.

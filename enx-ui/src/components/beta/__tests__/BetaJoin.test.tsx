@@ -75,7 +75,7 @@ const claimable = {
     state: 'claimable',
     programName: 'Spring beta',
     credits: 500,
-    joinCreditsExpiry: { kind: 'never' },
+    joinCreditsExpiry: { kind: 'never' as const },
   },
 }
 
@@ -159,9 +159,7 @@ describe('signed out', () => {
       ).toBeInTheDocument()
       expect(screen.getByText(en.BetaJoin.points.lookup)).toBeInTheDocument()
       expect(
-        screen.getByText(
-          'Credits that pay for the AI features'
-        )
+        screen.getByText('Credits that pay for the AI features')
       ).toBeInTheDocument()
       expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
       expect(screen.queryByRole('link', { name: 'Create account' })).toBeNull()
@@ -195,11 +193,27 @@ describe('credit expiry wording', () => {
   })
 
   it.each([
-    ['en', { kind: 'days', days: 30 }, '500 credits, valid for 30 days after you join, that pay for the AI features'],
-    ['en', { kind: 'days', days: 1 }, '500 credits, valid for 1 day after you join, that pay for the AI features'],
-    ['en', { kind: 'never' }, '500 credits that never expire and pay for the AI features'],
+    [
+      'en',
+      { kind: 'days', days: 30 },
+      '500 credits, valid for 30 days after you join, that pay for the AI features',
+    ],
+    [
+      'en',
+      { kind: 'days', days: 1 },
+      '500 credits, valid for 1 day after you join, that pay for the AI features',
+    ],
+    [
+      'en',
+      { kind: 'never' },
+      '500 credits that never expire and pay for the AI features',
+    ],
     ['en', undefined, '500 credits that pay for the AI features'],
-    ['zh', { kind: 'days', days: 30 }, '500 积分，加入后 30 天内有效，可用于 AI 功能'],
+    [
+      'zh',
+      { kind: 'days', days: 30 },
+      '500 积分，加入后 30 天内有效，可用于 AI 功能',
+    ],
     ['zh', { kind: 'never' }, '500 积分，永不过期，可用于 AI 功能'],
     ['zh', undefined, '500 积分，可用于 AI 功能'],
   ] as const)('%s, %j', async (language, joinCreditsExpiry, text) => {

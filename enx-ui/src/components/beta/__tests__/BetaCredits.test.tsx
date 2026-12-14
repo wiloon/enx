@@ -108,8 +108,16 @@ describe('credit expiry', () => {
   })
 
   it.each([
-    ['en', 'never', /^300 free credits, added to your account as soon as you join\. You can/],
-    ['en', 'missing', /^300 free credits, added to your account as soon as you join\. You can/],
+    [
+      'en',
+      'never',
+      /^300 free credits, added to your account as soon as you join\. You can/,
+    ],
+    [
+      'en',
+      'missing',
+      /^300 free credits, added to your account as soon as you join\. You can/,
+    ],
     ['zh', 'never', /^300 免费积分，加入后立即发放到你的账户。/],
     ['zh', 'missing', /^300 免费积分，加入后立即发放到你的账户。/],
   ] as const)(
