@@ -3,11 +3,7 @@
 // preference aiWordFallbackNoticeAck (ADR-044), shared with the extension's
 // popover: seen in one place, not shown in the other.
 
-import type {
-  ApiResponse,
-  PreferenceChanges,
-  PreferencesData,
-} from '@/types'
+import type { ApiResponse, PreferenceChanges, PreferencesData } from '@/types'
 
 export interface AiNoticeDeps {
   getPreferences: () => Promise<ApiResponse<PreferencesData>>

@@ -403,19 +403,22 @@ describe('AI word fallback', () => {
     it.each([
       ['shown', true],
       ['read as set', false],
-    ])('makes no preference call on a second lookup once %s', async (_, due) => {
-      const s = setup()
-      s.deps.aiNoticeDue.mockResolvedValueOnce(due)
-      await lookUp(s)
-      await flush()
-      s.deps.read.mockResolvedValueOnce(miss(true))
-      s.deps.aiWord.mockResolvedValueOnce(aiFound)
-      await s.flow.submit('blorp')
-      await s.flow.lookUpWithAi()
-      await flush()
+    ])(
+      'makes no preference call on a second lookup once %s',
+      async (_, due) => {
+        const s = setup()
+        s.deps.aiNoticeDue.mockResolvedValueOnce(due)
+        await lookUp(s)
+        await flush()
+        s.deps.read.mockResolvedValueOnce(miss(true))
+        s.deps.aiWord.mockResolvedValueOnce(aiFound)
+        await s.flow.submit('blorp')
+        await s.flow.lookUpWithAi()
+        await flush()
 
-      expect(s.deps.aiNoticeDue).toHaveBeenCalledTimes(1)
-      expect(s.deps.ackAiNotice).toHaveBeenCalledTimes(due ? 1 : 0)
-    })
+        expect(s.deps.aiNoticeDue).toHaveBeenCalledTimes(1)
+        expect(s.deps.ackAiNotice).toHaveBeenCalledTimes(due ? 1 : 0)
+      }
+    )
   })
 })
