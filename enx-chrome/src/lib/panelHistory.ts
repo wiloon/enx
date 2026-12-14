@@ -198,7 +198,8 @@ export const cardDefinition = (ecp: WordData) => ({
 })
 
 // A word card's identity within its scope. A zh-Hans id is the bare key, as
-// is a phrase card's (no language, ADR-023 Decision 8).
+// is a nested phrase card's; a top-level phrase card is per language too
+// (ADR-023 Decision 8, #1892).
 export const wordCardId = (
   key: string,
   language: ExplanationLanguage

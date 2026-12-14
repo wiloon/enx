@@ -35,6 +35,7 @@ import {
 import { contextPick, requestSenses } from './cardSenses'
 import { dictionaryDefinition } from './dictionaryDefinition'
 import type { ExplanationLanguage } from './assumedExplanationLanguage'
+import { explanationLanguageField } from './explanationLanguage'
 import type { SpanPair } from './spanPairs'
 
 export const PANEL_HISTORY_KEY_PREFIX = 'enx-panel-history'
@@ -131,9 +132,6 @@ export type PlannedRequest =
       key: string
       token: number
     } & InLanguage)
-
-const inLanguage = (language: ExplanationLanguage | undefined): InLanguage =>
-  language ? { explanationLanguage: language } : {}
 
 export type TransactionOutcome = {
   /** False when the tab is gone or the storage write failed. */
@@ -433,9 +431,7 @@ const claimSentence = (
         key: keyForPhrase,
         token: alloc.token,
         // Only an explicit page language overrides the server's preference.
-        ...(event.explanationLanguage
-          ? { explanationLanguage: event.explanationLanguage }
-          : {}),
+        ...explanationLanguageField(event.explanationLanguage),
       })
     }
   } else {
@@ -468,7 +464,7 @@ const claimSentence = (
     const existing = findSentence(state.entries, id)
     // A request for a card that already exists is a follow-up and names its
     // language; a new sentence is asked in the assumed one.
-    const asked = inLanguage(existing ? sentenceLanguage : undefined)
+    const asked = explanationLanguageField(existing ? sentenceLanguage : undefined)
     const nestedIds = new Set(existing?.words.map(cardId))
     const nestedAnchor = clickedWord
       ? existing?.words.find(w => cardId(w) === anchorId)
@@ -1340,7 +1336,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
               sentenceId,
               key,
               token: alloc.token,
-              ...inLanguage(nestedLanguage),
+              ...explanationLanguageField(nestedLanguage),
             },
           ],
         }
@@ -1414,7 +1410,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
                 key,
                 token: alloc.token,
                 counts: true,
-                ...inLanguage(inherited),
+                ...explanationLanguageField(inherited),
               },
             ],
           }
