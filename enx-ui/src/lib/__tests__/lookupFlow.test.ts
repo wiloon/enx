@@ -148,6 +148,61 @@ describe('AI word fallback', () => {
     expect(view().ai).toMatchObject({ kind: 'found' })
   })
 
+  it('records once for a submission when a switch re-read then hits the stored word', async () => {
+    const { flow, deps } = setup()
+    deps.read
+      .mockResolvedValueOnce(miss(true))
+      .mockResolvedValueOnce(definition('en'))
+    deps.aiWord.mockResolvedValueOnce(aiFound)
+
+    await flow.submit('zorb')
+    await flow.lookUpWithAi()
+    await flow.switchTo('en')
+
+    expect(deps.record).toHaveBeenCalledTimes(1)
+  })
+
+  it('records once when the AI button is used again after a switch miss', async () => {
+    const { flow, deps, view } = setup()
+    deps.read
+      .mockResolvedValueOnce(miss(true))
+      .mockResolvedValueOnce(miss(true, 'en'))
+    deps.aiWord.mockResolvedValue(aiFound)
+
+    await flow.submit('zorb')
+    await flow.lookUpWithAi()
+    await flow.switchTo('en')
+    await flow.lookUpWithAi()
+
+    expect(deps.record).toHaveBeenCalledTimes(1)
+    expect(view().ai).toMatchObject({
+      kind: 'found',
+      word: { LoadCount: 4, Known: true },
+    })
+  })
+
+  it('shows a refused recording with the AI word', async () => {
+    const { flow, deps, view } = setup()
+    deps.read.mockResolvedValueOnce(miss(true))
+    deps.aiWord.mockResolvedValueOnce(aiFound)
+    deps.record.mockResolvedValueOnce({
+      success: false,
+      error: 'Quota used up',
+      code: 'lookup_quota_exceeded',
+      upgrade: true,
+    })
+
+    await flow.submit('zorb')
+    await flow.lookUpWithAi()
+
+    expect(view().ai).toMatchObject({
+      kind: 'found',
+      message: 'Quota used up',
+      code: 'lookup_quota_exceeded',
+      upgrade: true,
+    })
+  })
+
   it('sends the language of a temporary switch', async () => {
     const { flow, deps } = setup()
     deps.read

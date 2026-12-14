@@ -202,15 +202,24 @@ export function createLookupFlow(
       // A stored AI word joins the vocabulary when the lookup is recorded,
       // as for any hit (ADR-079).
       if (outcome.kind !== 'found' || !outcome.word.Id) return
-      const recording = await recordLookup(outcome.word.Id, deps.record)
-      deps.recorded()
+      // Once per submission, like a hit: an earlier recording is reused.
+      const current = submission
+      if (!current.recordingSent) {
+        current.recordingSent = true
+        const recording = await recordLookup(outcome.word.Id, deps.record)
+        deps.recorded()
+        if (current !== submission) return
+        current.recording = recording
+      }
       if (at !== readCount) return
       const counted = withRecording(
         { kind: 'result', word: outcome.word },
-        recording
+        current.recording
       )
-      if (counted.kind === 'result')
-        update({ ai: { kind: 'found', word: counted.word } })
+      if (counted.kind === 'result') {
+        const { word, message, code, upgrade } = counted
+        update({ ai: { kind: 'found', word, message, code, upgrade } })
+      }
     },
 
     async switchTo(language: ExplanationLanguage) {

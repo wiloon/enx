@@ -24,7 +24,14 @@ export type LookupAnswer =
 
 // The outcome of the AI word request (ADR-045 Decision 10).
 export type AiOutcome =
-  | { kind: 'found'; word: LookupWord }
+  // message / code / upgrade: a refused recording, as on a hit.
+  | {
+      kind: 'found'
+      word: LookupWord
+      message?: string
+      code?: string
+      upgrade?: true
+    }
   // The AI has no definition either.
   | { kind: 'none' }
   | { kind: 'credit' }
