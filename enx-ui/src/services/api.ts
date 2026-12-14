@@ -467,11 +467,16 @@ export class ApiService {
 
   async adminCreateBetaProgram(
     name: string,
-    joinCredits: number
+    joinCredits: number,
+    endsAt: number
   ): Promise<ApiResponse<{ success: boolean; program: AdminBetaProgram }>> {
     return this.makeRequest('/api/admin/beta/programs', {
       method: 'POST',
-      body: JSON.stringify({ name, join_credits: joinCredits }),
+      body: JSON.stringify({
+        name,
+        join_credits: joinCredits,
+        ends_at: endsAt,
+      }),
     })
   }
 
