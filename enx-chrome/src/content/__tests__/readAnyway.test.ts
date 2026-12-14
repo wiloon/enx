@@ -11,6 +11,7 @@ import {
   loadSpaScript,
   settle,
   silenceConsole,
+  standDownContentScripts,
   type Send,
   underlined,
   LIVE_ID,
@@ -34,6 +35,16 @@ const MIXED_WHOLE_PAGE = `<header><h1>Short Fiction</h1><p>By <b>Joseph Conrad</
 let sent: Message[]
 let access: 'signed-in' | 'anonymous'
 
+const reviewWords = { success: true, reviewWords: [['fox', 1]] }
+const fakeBackground = (message: Message, callback?: Callback) => {
+  sent.push(message)
+  const overrides = {
+    learningAccess: () => ({ access }),
+    getReviewWords: () => reviewWords,
+  }
+  callback?.(backgroundAnswer(message, overrides))
+}
+
 beforeEach(() => {
   silenceConsole()
   sent = []
@@ -42,24 +53,11 @@ beforeEach(() => {
   document.head.innerHTML = ''
   document.body.innerHTML = ''
   ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
-  ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
-    (message: Message & { word?: string }, callback?: Callback) => {
-      sent.push(message)
-      if (!callback) return
-      callback(
-        backgroundAnswer(message, {
-          learningAccess: () => ({ access }),
-          getReviewWords: () => ({ success: true, reviewWords: [['fox', 1]] }),
-        })
-      )
-    }
-  )
+  ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(fakeBackground)
 })
 
 afterEach(() => {
-  ;(chrome.runtime as { id?: string }).id = undefined
-  document.dispatchEvent(new Event(STAND_DOWN_EVENT))
-  ;(chrome.runtime as { id?: string }).id = LIVE_ID
+  standDownContentScripts()
   CSS.highlights.clear()
   jest.restoreAllMocks()
 })
@@ -140,9 +138,9 @@ describe('a retry with the bypass and the matching token', () => {
     range.setEnd(text, 6)
     window.getSelection()!.removeAllRanges()
     window.getSelection()!.addRange(range)
-    document.querySelector('b')!.dispatchEvent(
-      new MouseEvent('mouseup', { bubbles: true })
-    )
+    document
+      .querySelector('b')!
+      .dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
     await settle()
     // A selected word opens its popover.
     expect(document.querySelectorAll('#enx-anchored-overlay')).toHaveLength(1)

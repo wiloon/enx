@@ -42,7 +42,8 @@ import { enableLearningModeOnTab } from '@/lib/enableLearningMode'
 import Popup from '../Popup'
 
 const enable = enableLearningModeOnTab as jest.Mock
-const NOT_ENGLISH = "This article isn't in English, so Catglish leaves it as it is."
+const NOT_ENGLISH =
+  "This article isn't in English, so Catglish leaves it as it is."
 const URL = 'https://example.com/story'
 const refused = {
   success: false,
@@ -105,7 +106,9 @@ describe.each([
   })
 
   it('retries with the bypass and the token, and a success clears the error', async () => {
-    enable.mockResolvedValueOnce(refused).mockResolvedValueOnce({ success: true })
+    enable
+      .mockResolvedValueOnce(refused)
+      .mockResolvedValueOnce({ success: true })
     render(<Popup />)
     await enableFromPopup()
 
