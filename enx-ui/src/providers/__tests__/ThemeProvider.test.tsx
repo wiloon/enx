@@ -3,7 +3,12 @@ import ThemeProvider from '../ThemeProvider'
 import ThemeSwitch from '@/components/site/ThemeSwitch'
 import { THEME_PREFERENCE_KEY } from '@/lib/themeStorage'
 
-const labels = { group: 'Theme', light: 'Light', dark: 'Dark', system: 'System' }
+const labels = {
+  group: 'Theme',
+  light: 'Light',
+  dark: 'Dark',
+  system: 'System',
+}
 
 let systemDark = false
 let listeners: Array<() => void> = []

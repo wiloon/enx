@@ -6,7 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useState,
+  useSyncExternalStore,
 } from 'react'
 import {
   DEFAULT_THEME_PREFERENCE,
@@ -35,6 +35,16 @@ export function useThemePreference(): ThemeContextValue {
   return useContext(ThemeContext)
 }
 
+// The preference lives in localStorage; a save in this tab notifies here. If
+// storage is blocked a save is dropped, the page still follows the choice
+// until it reloads, and the switch keeps showing the stored value.
+const changed = new Set<() => void>()
+
+function subscribeToPreference(onChange: () => void) {
+  changed.add(onChange)
+  return () => void changed.delete(onChange)
+}
+
 function systemMedia(): MediaQueryList | null {
   return typeof window.matchMedia === 'function'
     ? window.matchMedia(DARK_QUERY)
@@ -55,13 +65,12 @@ function applyTheme(preference: ThemePreference, systemDark: boolean) {
 export default function ThemeProvider({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const [preference, setPreferenceState] = useState<ThemePreference>(
-    DEFAULT_THEME_PREFERENCE
+  // The stored preference; `system` on the server and during hydration.
+  const preference = useSyncExternalStore(
+    subscribeToPreference,
+    () => readThemePreference(browserThemeStore()),
+    () => DEFAULT_THEME_PREFERENCE
   )
-
-  useEffect(() => {
-    setPreferenceState(readThemePreference(browserThemeStore()))
-  }, [])
 
   useEffect(() => {
     if (preference !== 'system') return
@@ -74,7 +83,7 @@ export default function ThemeProvider({
 
   const setPreference = useCallback((next: ThemePreference) => {
     saveThemePreference(browserThemeStore(), next, Date.now())
-    setPreferenceState(next)
+    changed.forEach((notify) => notify())
     applyTheme(next, systemMedia()?.matches ?? false)
   }, [])
 

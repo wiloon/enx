@@ -15,9 +15,12 @@ describe('resolveTheme', () => {
     ['dark', false, 'dark'],
     ['system', true, 'dark'],
     ['system', false, 'light'],
-  ] as const)('%s with system dark=%s is %s', (preference, systemDark, want) => {
-    expect(resolveTheme(preference, systemDark)).toBe(want)
-  })
+  ] as const)(
+    '%s with system dark=%s is %s',
+    (preference, systemDark, want) => {
+      expect(resolveTheme(preference, systemDark)).toBe(want)
+    }
+  )
 
   it.each([undefined, null, '', 'Dark', 'auto', 42, {}])(
     'resolves an unknown stored value (%p) as system',

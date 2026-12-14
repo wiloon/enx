@@ -134,7 +134,9 @@ export default function RephrasePage() {
           </form>
 
           {mutation.isError && (
-            <div className="text-sm text-destructive">{mutation.error.message}</div>
+            <div className="text-sm text-destructive">
+              {mutation.error.message}
+            </div>
           )}
 
           {result && (
@@ -168,7 +170,9 @@ export default function RephrasePage() {
 
               {result.notes.length > 0 && (
                 <div className="space-y-2">
-                  <h3 className="text-sm font-semibold text-foreground">Notes</h3>
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Notes
+                  </h3>
                   <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
                     {result.notes.map((note, i) => (
                       <li key={i}>{note}</li>

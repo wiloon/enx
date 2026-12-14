@@ -15,7 +15,9 @@ async function expectDarkPage(page: Page) {
   )
   expect(bg).not.toBe('rgb(255, 255, 255)')
   expect(
-    await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)
+    await page.evaluate(
+      () => getComputedStyle(document.documentElement).colorScheme
+    )
   ).toBe('dark')
 }
 
@@ -73,7 +75,9 @@ test.describe('dark theme (signed out)', () => {
     await expect.poll(() => isDark(page)).toBe(true)
     await page.reload()
     await expectDarkPage(page)
-    expect(await page.evaluate((k) => localStorage.getItem(k), KEY)).toBe('dark')
+    expect(await page.evaluate((k) => localStorage.getItem(k), KEY)).toBe(
+      'dark'
+    )
   })
 
   for (const [path, size] of [
@@ -166,4 +170,6 @@ function observeBodyInsertion() {
 }
 
 const readObserved = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __darkAtBody?: boolean }).__darkAtBody)
+  page.evaluate(
+    () => (window as unknown as { __darkAtBody?: boolean }).__darkAtBody
+  )
