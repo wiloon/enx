@@ -48,6 +48,8 @@ export function createPageArticleChoice(deps: {
   document: Document
   storage: Pick<chrome.storage.StorageArea, 'get' | 'set' | 'remove'>
   available: () => boolean
+  /** Tags an element inside a shadow root with the ENX theme (ADR-087). */
+  themeTrack: (element: HTMLElement) => void
   mode: { isOn: () => boolean; stop: () => void; enable: () => Promise<void> }
   share: {
     enabled: () => Promise<boolean>
@@ -115,7 +117,12 @@ export function createPageArticleChoice(deps: {
         const message = choice.current().saved
           ? 'Your article choice is remembered for this site.'
           : 'This page only: your choice cannot be remembered or applied to other pages. Reloading restores automatic detection.'
-        clearNotice = showArticleChoiceNotice(deps.document, message)
+        clearNotice = showArticleChoiceNotice(
+          deps.document,
+          message,
+          false,
+          deps.themeTrack
+        )
       }
     } catch (cause) {
       if (pending !== operation) return
@@ -125,7 +132,12 @@ export function createPageArticleChoice(deps: {
           : "Couldn't apply your article choice."
       await session.cancel().catch(() => {})
       if (pending === operation)
-        clearNotice = showArticleChoiceNotice(deps.document, error, true)
+        clearNotice = showArticleChoiceNotice(
+          deps.document,
+          error,
+          true,
+          deps.themeTrack
+        )
     } finally {
       if (pending === operation) busy = false
     }
@@ -165,6 +177,7 @@ export function createPageArticleChoice(deps: {
           session.begin()
           stopPicker = startArticlePicker({
             document: deps.document,
+            themeTrack: deps.themeTrack,
             confirm: node => {
               void finish(() => session.confirm(node), true)
             },
