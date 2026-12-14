@@ -34,6 +34,12 @@ describe('decideArticleText', () => {
     ).toEqual({ proceed: false, outcome: failed('not-english') })
   })
 
+  it('proceeds on a Han-only article when the language check is skipped', () => {
+    expect(
+      decideArticleText({ text: '字'.repeat(300), skipLanguageCheck: true })
+    ).toEqual({ proceed: true })
+  })
+
   it('proceeds with no Han characters, and with equal counts', () => {
     expect(decideArticleText({ text: words(5) })).toEqual({ proceed: true })
     expect(decideArticleText({ text: `${words(3)} 你好吗` })).toEqual({

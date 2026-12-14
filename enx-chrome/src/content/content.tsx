@@ -44,6 +44,7 @@ import {
   ENABLE_OK,
   EnableOutcome,
   failed,
+  EnableFailedError,
   failureMessage,
 } from '@/lib/enableOutcome'
 import { createReviewList, type ReviewListLoad } from '@/lib/reviewList'
@@ -201,6 +202,14 @@ const visitLanguage = createVisitLanguage()
 // ADR-095: set by each run from the worker's answer; 'anonymous' only while
 // the browser has never signed in.
 let runAccess: LearningAccess = 'signed-in'
+
+// #1866: names this document, for "Read anyway". Made once when the script
+// loads and never stored, so a reload (a new document) has a new one. The
+// popup quotes it back to bypass the language check on this document only.
+const documentToken = Array.from(
+  crypto.getRandomValues(new Uint32Array(4)),
+  n => n.toString(36)
+).join('')
 
 // #561: once this script is orphaned and a fresh one announces itself, it
 // stops everything it does on the page (standDownOrphan, below), for good.
@@ -805,7 +814,7 @@ const articleChoice = createPageArticleChoice({
     },
     enable: async () => {
       const outcome = await runLearningMode()
-      if (!outcome.ok) throw new Error(failureMessage(outcome.reason))
+      if (!outcome.ok) throw new EnableFailedError(outcome.reason)
     },
   },
   share: {
@@ -825,6 +834,8 @@ const processArticleContent = async (opts: {
   session: LearningModeSession
   isCurrent?: () => boolean
   onArticleFound?: () => void
+  /** The explicit "Read anyway" retry's one run (#1866). */
+  skipLanguageCheck?: boolean
 }): Promise<EnableOutcome> => {
   const isSpaRebuild = opts.isCurrent !== undefined
   const { session: mine } = opts
@@ -899,7 +910,10 @@ const processArticleContent = async (opts: {
         : collectedTextNodes.map(n => n.textContent || '').join(' ')
     // The language rule counts every text node, block boundaries kept, on
     // every adapter (ADR-144); extractWords below keeps its own input.
-    const textStep = decideArticleText({ text: countingText(articleNodes) })
+    const textStep = decideArticleText({
+      text: countingText(articleNodes),
+      skipLanguageCheck: opts.skipLanguageCheck,
+    })
     if (!textStep.proceed) {
       console.log('Chinese article, not processed')
       return textStep.outcome
@@ -1481,7 +1495,8 @@ const spaRebuilder = createSpaRebuilder({
 // Starts a learning-mode session. `report` gets this run's status reports;
 // later SPA rebuilds always report through reportStatus.
 const enableEnx = async (
-  report: (status: LearningModeStatus) => void = reportStatus
+  report: (status: LearningModeStatus) => void = reportStatus,
+  skipLanguageCheck = false
 ): Promise<EnableOutcome> => {
   // Before anything paints: an orphan beside this script tears down now.
   standDown.announce()
@@ -1552,7 +1567,12 @@ const enableEnx = async (
     process: () =>
       runWithStatus(
         onArticleFound =>
-          processArticleContent({ session: mine, isCurrent, onArticleFound }),
+          processArticleContent({
+            session: mine,
+            isCurrent,
+            onArticleFound,
+            skipLanguageCheck,
+          }),
         report,
         isRunCurrent
       ),
@@ -1623,7 +1643,8 @@ const standDownOrphan = () => {
 
 // The enable path shared by the popup's enxRun and adr-039 auto-enable.
 const runLearningMode = (
-  report: (status: LearningModeStatus) => void = reportStatus
+  report: (status: LearningModeStatus) => void = reportStatus,
+  skipLanguageCheck = false
 ): Promise<EnableOutcome> => {
   // ADR-010 Decision 7 (G2): "enable once" becomes "re-arm". On an
   // already-enabled page (e.g. X after an in-page navigation swapped the
@@ -1633,7 +1654,7 @@ const runLearningMode = (
   if (session) {
     disableEnx()
   }
-  return enableEnx(report)
+  return enableEnx(report, skipLanguageCheck)
 }
 
 // A superseded auto-enable must not roll back the run that replaced it.
@@ -1697,7 +1718,13 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         break
       }
 
-      runLearningMode()
+      // The bypass is honoured for this one run, and only on the document the
+      // popup was refused by: the token names it. Nothing is stored.
+      const skipLanguageCheck =
+        request.bypassLanguageCheck === true &&
+        request.documentToken === documentToken
+
+      runLearningMode(undefined, skipLanguageCheck)
         .then(outcome => {
           // A failed run used to answer success:true, so the popup showed
           // "completed" over a page with nothing highlighted.
@@ -1709,6 +1736,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
                   reason: outcome.reason,
                   adapter: adapter.name,
                   error: failureMessage(outcome.reason),
+                  ...(outcome.reason === 'not-english' && { documentToken }),
                 }
           )
         })
@@ -1755,7 +1783,13 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       return true
 
     case 'useAutomaticArticle':
-      articleChoice.useAutomatic().then(sendResponse)
+      articleChoice
+        .useAutomatic()
+        .then(reply =>
+          sendResponse(
+            reply.reason === 'not-english' ? { ...reply, documentToken } : reply
+          )
+        )
       return true
 
     case 'getArticleChoice':
