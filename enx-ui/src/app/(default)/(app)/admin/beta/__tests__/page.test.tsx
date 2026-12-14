@@ -17,6 +17,7 @@ jest.mock('@/services/api', () => ({
     adminListBetaPrograms: jest.fn(),
     adminCreateBetaProgram: jest.fn(),
     adminEndBetaProgram: jest.fn(),
+    adminExtendBetaProgram: jest.fn(),
     adminListBetaLinks: jest.fn(),
     adminCreateBetaLink: jest.fn(),
     adminRevokeBetaLink: jest.fn(),
@@ -348,6 +349,113 @@ describe('program card end date and status', () => {
     renderPage()
     const text = (await card('Spring beta')).textContent ?? ''
     expect(text).not.toMatch(/Ends /)
+  })
+})
+
+describe('extending a program', () => {
+  // Noon on 15 June 2026; the program ends at the end of 1 July.
+  const endsAt = new Date(2026, 6, 1, 23, 59, 59, 999).getTime()
+  const field = () => screen.getByLabelText('New end date') as HTMLInputElement
+  const save = () => screen.getByRole('button', { name: 'Save end date' })
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: new Date(2026, 5, 15, 12), advanceTimers: true })
+    programs = [{ ...program, ends_at: endsAt }]
+  })
+  afterEach(() => jest.useRealTimers())
+
+  async function openExtend() {
+    renderPage()
+    await screen.findByText('Spring beta')
+    await userEvent.click(screen.getByRole('button', { name: 'Extend' }))
+  }
+
+  it('sends the end of the picked day and refreshes the list', async () => {
+    const newEnd = new Date(2026, 7, 20, 23, 59, 59, 999).getTime()
+    api.adminExtendBetaProgram.mockImplementation(async () => {
+      programs = [{ ...program, ends_at: newEnd }]
+      return ok({ program: programs[0] })
+    })
+    await openExtend()
+    await userEvent.type(field(), '2026-08-20')
+    await userEvent.click(save())
+
+    expect(api.adminExtendBetaProgram).toHaveBeenCalledWith(7, newEnd)
+    expect(
+      await screen.findByText(
+        new RegExp(`Ends ${new Date(newEnd).toLocaleDateString()}`)
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('New end date')).not.toBeInTheDocument()
+  })
+
+  it.each(['2026-07-01', '2026-06-20', '2027-06-16', '', 'not a date'])(
+    'sends nothing for %j',
+    async (value) => {
+      await openExtend()
+      await userEvent.type(field(), value)
+      expect(save()).toBeDisabled()
+      fireEvent.submit(field().closest('form') as HTMLFormElement)
+      expect(api.adminExtendBetaProgram).not.toHaveBeenCalled()
+    }
+  )
+
+  it('accepts a day 365 days from today', async () => {
+    api.adminExtendBetaProgram.mockResolvedValue(ok({ program }))
+    await openExtend()
+    await userEvent.type(field(), '2027-06-15')
+    await userEvent.click(save())
+    expect(api.adminExtendBetaProgram).toHaveBeenCalledWith(
+      7,
+      new Date(2027, 5, 15, 23, 59, 59, 999).getTime()
+    )
+  })
+
+  it('revalidates on submit when the card stayed open past its end', async () => {
+    await openExtend()
+    await userEvent.type(field(), '2026-08-20')
+    jest.setSystemTime(new Date(2026, 6, 2, 0, 1))
+    fireEvent.submit(field().closest('form') as HTMLFormElement)
+    expect(api.adminExtendBetaProgram).not.toHaveBeenCalled()
+  })
+
+  it('shows an API error inline on the card', async () => {
+    api.adminExtendBetaProgram.mockResolvedValue({
+      success: false,
+      error: 'program already ended',
+    })
+    await openExtend()
+    await userEvent.type(field(), '2026-08-20')
+    await userEvent.click(save())
+    const c = (await screen.findByText('Spring beta')).closest(
+      '[data-program]'
+    ) as HTMLElement
+    expect(await within(c).findByRole('alert')).toHaveTextContent(
+      'program already ended'
+    )
+  })
+
+  it('cancel closes the form without calling the API', async () => {
+    await openExtend()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByLabelText('New end date')).not.toBeInTheDocument()
+    expect(api.adminExtendBetaProgram).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['an ended program', { ended_at: endsAt - 1000 }],
+    [
+      'a program past its end date',
+      { ends_at: new Date(2026, 5, 14).getTime() },
+    ],
+    ['a program without an end date', { ends_at: null }],
+  ])('offers no Extend on %s', async (_name, patch) => {
+    programs = [{ ...program, ends_at: endsAt, ...patch }]
+    renderPage()
+    await screen.findByText('Spring beta')
+    expect(
+      screen.queryByRole('button', { name: 'Extend' })
+    ).not.toBeInTheDocument()
   })
 })
 

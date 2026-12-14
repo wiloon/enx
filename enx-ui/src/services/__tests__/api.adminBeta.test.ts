@@ -13,6 +13,13 @@ const calls: Call[] = [
     `${base}/programs`,
     { name: 'Spring', join_credits: 250, ends_at: 1798675199999 },
   ],
+  [
+    'adminExtendBetaProgram',
+    [7, 1798675199999],
+    'PATCH',
+    `${base}/programs/7`,
+    { ends_at: 1798675199999 },
+  ],
   ['adminEndBetaProgram', [7], 'POST', `${base}/programs/7/end`, undefined],
   ['adminListBetaLinks', [7], 'GET', `${base}/programs/7/links`, undefined],
   [
