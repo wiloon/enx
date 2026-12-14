@@ -17,6 +17,7 @@ import (
 	"enx-api/aitranslate/wordcontext"
 	"enx-api/billing/credit"
 	"enx-api/dictionary"
+	dictionaryhttp "enx-api/dictionary/httpapi"
 	"enx-api/dictsample"
 	"enx-api/middleware"
 	"enx-api/platform/httpjson"
@@ -25,8 +26,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// ExplanationLanguage on each request is raw, so a value that is not a string
+// is refused like an unsupported one (see dictionaryhttp.RequestExplanationLanguage).
 type sentenceRequest struct {
-	Sentence string `json:"sentence" binding:"required"`
+	Sentence            string          `json:"sentence" binding:"required"`
+	ExplanationLanguage json.RawMessage `json:"explanationLanguage"`
 }
 
 type wordInContextRequest struct {
@@ -43,13 +47,15 @@ type wordInContextRequest struct {
 	// (ADR-103 Decision 2). When non-empty it is the dictionary evidence, and
 	// the response may pick one of them by its 1-based number. LemmaNote is
 	// context sent with the list.
-	DictionarySenses []string `json:"dictionarySenses"`
-	LemmaNote        string   `json:"lemmaNote"`
+	DictionarySenses    []string        `json:"dictionarySenses"`
+	LemmaNote           string          `json:"lemmaNote"`
+	ExplanationLanguage json.RawMessage `json:"explanationLanguage"`
 }
 
 type sentenceWithWordsRequest struct {
-	Sentence string `json:"sentence"`
-	Words    []struct {
+	Sentence            string          `json:"sentence"`
+	ExplanationLanguage json.RawMessage `json:"explanationLanguage"`
+	Words               []struct {
 		Word string `json:"word"`
 		// Both may be empty (no entry, or the lookup failed); see
 		// wordInContextRequest.
@@ -95,6 +101,10 @@ type Handler struct {
 // could not be read; a span-pair value that is unavailable reads as false.
 type SentencePreferences interface {
 	SentencePreferences(ctx context.Context, userID string) (lang dictionary.Language, spanPairs bool, err error)
+	// SentenceSpanPairs reads the span-pair setting alone, for a request that
+	// names its own explanation language: it neither reads nor infers the
+	// saved one (ADR-146 Decision 3).
+	SentenceSpanPairs(ctx context.Context, userID string) (bool, error)
 }
 
 // WithSentencePreferences makes the sentence endpoints follow the user's
@@ -124,10 +134,14 @@ func (h *Handler) WithExplanationLanguages(languages dictionary.ExplanationLangu
 	return h
 }
 
-// english reports whether the caller wants plain-English explanations. A
+// english reports whether the caller wants plain-English explanations: the
+// request's own language when it named one, else the saved preference. A
 // failed read is not taken as zh-Hans (ADR-133): it answers the
 // internal error and returns ok false, before anything is billed or counted.
-func (h *Handler) english(c *gin.Context) (english, ok bool) {
+func (h *Handler) english(c *gin.Context, requested dictionary.Language) (english, ok bool) {
+	if requested != "" {
+		return requested == dictionary.LanguageEnglish, true
+	}
 	if h.languages == nil {
 		return false, true
 	}
@@ -142,13 +156,23 @@ func (h *Handler) english(c *gin.Context) (english, ok bool) {
 }
 
 // sentenceSettings is english plus whether to ask for span pairs, both from
-// one preference read; it fails like english does.
-func (h *Handler) sentenceSettings(c *gin.Context) (english, spanPairs, ok bool) {
+// one preference read; it fails like english does. When the request named its
+// language, only the span-pair row is read and no language is inferred.
+func (h *Handler) sentenceSettings(c *gin.Context, requested dictionary.Language) (english, spanPairs, ok bool) {
 	if h.sentencePrefs == nil {
-		english, ok = h.english(c)
+		english, ok = h.english(c, requested)
 		return english, false, ok
 	}
 	userID := middleware.GetUserIDFromContext(c)
+	if requested != "" {
+		spanPairs, err := h.sentencePrefs.SentenceSpanPairs(c.Request.Context(), userID)
+		if err != nil {
+			logger.Errorf("aitranslate: span pairs read failed (user=%s): %v", userID, err)
+			aifailure.Internal(c)
+			return false, false, false
+		}
+		return requested == dictionary.LanguageEnglish, spanPairs, true
+	}
 	lang, spanPairs, err := h.sentencePrefs.SentencePreferences(c.Request.Context(), userID)
 	if err != nil {
 		logger.Errorf("aitranslate: explanation language read failed (user=%s): %v", userID, err)
@@ -286,7 +310,11 @@ func (h *Handler) TranslateSentence(c *gin.Context) {
 		return
 	}
 
-	english, spanPairs, ok := h.sentenceSettings(c)
+	requested, ok := dictionaryhttp.RequestExplanationLanguage(c, req.ExplanationLanguage)
+	if !ok {
+		return
+	}
+	english, spanPairs, ok := h.sentenceSettings(c, requested)
 	if !ok {
 		return
 	}
@@ -346,6 +374,11 @@ func (h *Handler) TranslateWordInContext(c *gin.Context) {
 		return
 	}
 
+	requested, ok := dictionaryhttp.RequestExplanationLanguage(c, req.ExplanationLanguage)
+	if !ok {
+		return
+	}
+
 	// ADR-030 Decision 0 ④: phrases never reach a dictionary today
 	// (Decision 8 is what would change that), so the only way to learn
 	// how many of them ECDICT/Wiktionary could have answered is to record
@@ -353,7 +386,7 @@ func (h *Handler) TranslateWordInContext(c *gin.Context) {
 	// they already went through the dictionary path.
 	dictsample.Phrase(req.Word)
 
-	english, ok := h.english(c)
+	english, ok := h.english(c, requested)
 	if !ok {
 		return
 	}
@@ -435,7 +468,11 @@ func (h *Handler) TranslateSentenceWithWords(c *gin.Context) {
 		return
 	}
 
-	english, spanPairs, ok := h.sentenceSettings(c)
+	requested, ok := dictionaryhttp.RequestExplanationLanguage(c, req.ExplanationLanguage)
+	if !ok {
+		return
+	}
+	english, spanPairs, ok := h.sentenceSettings(c, requested)
 	if !ok {
 		return
 	}

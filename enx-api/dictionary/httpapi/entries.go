@@ -40,12 +40,6 @@ type entriesRequest struct {
 	IncludeLemma bool `json:"includeLemma"`
 }
 
-// override is the explanation language the request names: empty when the field
-// is omitted or null, not ok when it is anything but a supported language.
-func (r entriesRequest) override() (dictionary.Language, bool) {
-	return ParseExplanationLanguageOverride(r.ExplanationLanguage)
-}
-
 // ParseExplanationLanguageOverride reads a request body's raw
 // "explanationLanguage": empty when the field is omitted or null, not ok when
 // it is anything but a supported language. Endpoints that accept the override
@@ -62,6 +56,16 @@ func ParseExplanationLanguageOverride(raw json.RawMessage) (dictionary.Language,
 		return "", true
 	}
 	return dictionary.ParseLanguage(*value)
+}
+
+// RequestExplanationLanguage parses the override and, when it is unsupported,
+// answers 400 invalid_value; ok is false then and the caller must return.
+func RequestExplanationLanguage(c *gin.Context, raw json.RawMessage) (dictionary.Language, bool) {
+	lang, ok := ParseExplanationLanguageOverride(raw)
+	if !ok {
+		RespondInvalidExplanationLanguage(c)
+	}
+	return lang, ok
 }
 
 // RespondInvalidExplanationLanguage answers 400 invalid_value for an
@@ -140,9 +144,8 @@ func (h *Handler) Entries(c *gin.Context) {
 		return
 	}
 
-	override, ok := req.override()
+	override, ok := RequestExplanationLanguage(c, req.ExplanationLanguage)
 	if !ok {
-		RespondInvalidExplanationLanguage(c)
 		return
 	}
 

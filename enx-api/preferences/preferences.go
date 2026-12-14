@@ -61,6 +61,9 @@ var (
 // entry says; Load returns whatever is stored and the Service judges it.
 type Store interface {
 	Load(ctx context.Context, userID string) (map[Key]any, error)
+	// LoadKey reads one key's stored value; ok is false when the user has no
+	// row for it. It touches no other key.
+	LoadKey(ctx context.Context, userID string, key Key) (value any, ok bool, err error)
 	Save(ctx context.Context, userID string, key Key, value any) error
 	// SaveIfAbsent stores value only when the user has no row for key, so two
 	// concurrent first requests leave one value and neither fails.
@@ -201,6 +204,26 @@ func (s *Service) inferExplanationLanguage(ctx context.Context, userID string, s
 		return nil, err
 	}
 	return s.store.Load(ctx, userID)
+}
+
+// EffectiveNoInfer returns the value the server acts on for one key, like the
+// key's Get view, but reads only that key's row and never infers or writes the
+// explanation language. A request that names its own explanation language uses
+// it to read the other settings without settling the saved one.
+func (s *Service) EffectiveNoInfer(ctx context.Context, userID string, key Key) (any, error) {
+	def, ok := registry[key]
+	if !ok {
+		return nil, fmt.Errorf("%w: %q", ErrUnknownKey, key)
+	}
+	status, err := s.ent.Status(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	stored, _, err := s.store.LoadKey(ctx, userID, key)
+	if err != nil {
+		return nil, err
+	}
+	return def.view(status, stored).Effective, nil
 }
 
 // Effective returns the value the server should act on for one boolean key.

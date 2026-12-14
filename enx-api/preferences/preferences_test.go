@@ -59,6 +59,49 @@ func (f *fakeStore) Clear(_ context.Context, _ string, key Key) error {
 	return nil
 }
 
+func (f *fakeStore) LoadKey(_ context.Context, _ string, key Key) (any, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	v, ok := f.values[key]
+	return v, ok, f.err
+}
+
+func TestEffectiveNoInferAppliesDefaultAndEntitlementAndWritesNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   entitlement.Status
+		explicit any
+		want     any
+	}{
+		{"unset is the default", subscriber, nil, false},
+		{"explicit on", topupOnly, true, true},
+		{"explicit off", subscriber, false, false},
+		{"lapsed user's stored on is not effective", free, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newFakeStore()
+			if tc.explicit != nil {
+				store.values[SentenceSpanPairs] = tc.explicit
+			}
+			ctx := WithAcceptLanguage(context.Background(), "zh-CN")
+			got, err := NewService(store, fakeEnt{status: tc.status}).EffectiveNoInfer(ctx, "u1", SentenceSpanPairs)
+			if err != nil || got != tc.want {
+				t.Fatalf("EffectiveNoInfer = %v, %v; want %v", got, err, tc.want)
+			}
+			if _, set := store.values[ExplanationLanguage]; set {
+				t.Fatal("the explanation language was inferred and saved")
+			}
+		})
+	}
+}
+
+func TestEffectiveNoInferRefusesAnUnknownKey(t *testing.T) {
+	_, err := NewService(newFakeStore(), fakeEnt{status: subscriber}).EffectiveNoInfer(context.Background(), "u1", "nope")
+	if !errors.Is(err, ErrUnknownKey) {
+		t.Fatalf("err = %v, want ErrUnknownKey", err)
+	}
+}
+
 type fakeEnt struct {
 	status entitlement.Status
 	err    error

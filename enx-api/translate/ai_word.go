@@ -51,9 +51,8 @@ func (h *Handler) AIWord(c *gin.Context) {
 		return
 	}
 
-	override, ok := dictionaryhttp.ParseExplanationLanguageOverride(req.ExplanationLanguage)
+	override, ok := dictionaryhttp.RequestExplanationLanguage(c, req.ExplanationLanguage)
 	if !ok {
-		dictionaryhttp.RespondInvalidExplanationLanguage(c)
 		return
 	}
 	lang := override

@@ -86,7 +86,7 @@ When the user looked up words from the sentence in the popover first, the panel 
 | Request tokens | `token` on each card | a response is applied only if its token still matches the card, so a stale response is ignored |
 | Card ids | `enx-chrome/src/lib/panelHistory.ts` | sentence id is a hash of the normalised sentence; word cards use `wordCardKey` and `wordCardId` (card language: [explanation-language.md](explanation-language.md)) |
 | Tab end | `clearTabSidePanelSession` in `enx-chrome/src/background/background.ts` | removes the pending-sentence key, the latest-page-word key and the history |
-| Preferences | `chrome.storage.local` | hover button and shade booleans; the server reads the explanation language and `sentenceSpanPairs` from the account preferences |
+| Preferences | `chrome.storage.local` | hover button and shade booleans; the server reads the explanation language and `sentenceSpanPairs` from the account preferences; when a sentence endpoint's request carries a valid `explanationLanguage`, it reads only `sentenceSpanPairs` (JSON `null` counts as absent and falls back to the saved language; `word-in-context` reads no preferences with a valid override) |
 
 Nothing about a sentence is stored on the server except billing usage.
 
