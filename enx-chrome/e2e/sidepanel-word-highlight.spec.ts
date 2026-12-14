@@ -60,19 +60,34 @@ async function selectWordInPanel(panel: Page, word: string) {
 // only. A user with no saved explanation language gets one inferred from the
 // browser's Accept-Language (ADR-129), so on an English machine every lookup
 // would ask for an English explanation the seed cannot answer. Save 中 first.
-async function saveChineseExplanations(context: BrowserContext, id: string) {
+// The account is shared with other specs and runs, so the saved value it had
+// (null: none) comes back for `restoreExplanationLanguage`.
+async function saveExplanationLanguage(
+  context: BrowserContext,
+  id: string,
+  language: string | null
+): Promise<string | null> {
   const extensionPage = await context.newPage()
-  await extensionPage.goto(`chrome-extension://${id}/popup.html`)
-  const response = await extensionPage.evaluate(() =>
-    chrome.runtime.sendMessage({
-      type: 'updatePreferences',
-      changes: { explanationLanguage: 'zh-Hans' },
+  try {
+    await extensionPage.goto(`chrome-extension://${id}/popup.html`)
+    const previous = await extensionPage.evaluate(async () => {
+      const read = (await chrome.runtime.sendMessage({
+        type: 'getPreferences',
+      })) as { data?: { explanationLanguage?: { value: string | null } } }
+      return read?.data?.explanationLanguage?.value ?? null
     })
-  )
-  await extensionPage.close()
-  expect(response, 'saving the explanation language').toMatchObject({
-    success: true,
-  })
+    const response = await extensionPage.evaluate(
+      changes =>
+        chrome.runtime.sendMessage({ type: 'updatePreferences', changes }),
+      { explanationLanguage: language }
+    )
+    expect(response, 'saving the explanation language').toMatchObject({
+      success: true,
+    })
+    return previous
+  } finally {
+    await extensionPage.close()
+  }
 }
 
 test.describe('Side Panel word underlines (ADR-053)', () => {
@@ -81,9 +96,17 @@ test.describe('Side Panel word underlines (ADR-053)', () => {
 
   let panel: Page
   let anchorWord: string
+  // Undefined until the account's own value is read, so teardown restores
+  // nothing it never changed.
+  let priorLanguage: string | null | undefined
 
   test.beforeEach(async ({ page, context, extensionId, signedIn: _signedIn }) => {
-    await saveChineseExplanations(context, extensionId)
+    priorLanguage = undefined
+    priorLanguage = await saveExplanationLanguage(
+      context,
+      extensionId,
+      'zh-Hans'
+    )
     await page.goto(TEST_PAGE_PATH, { waitUntil: 'domcontentloaded' })
     await enableLearningMode(page, extensionId)
     await waitForContentScript(page)
@@ -105,6 +128,13 @@ test.describe('Side Panel word underlines (ADR-053)', () => {
       null
     )
     await panel.getByTestId('sidepanel-sentence').waitFor()
+  })
+
+  // Runs after a failed test too.
+  test.afterEach(async ({ context, extensionId }) => {
+    if (priorLanguage === undefined) return
+    await saveExplanationLanguage(context, extensionId, priorLanguage)
+    priorLanguage = undefined
   })
 
   test('the sentence original is underlined like the page, with the anchor marked', async ({

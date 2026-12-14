@@ -674,17 +674,53 @@ type FallbackRequest = Extract<
   { type: 'fetchContextTranslation' }
 >
 
+// Moves the sentence card (with the words it holds) to the id
+// of the language the reply reports, merging into a card already holding that
+// id. A stale or already-consistent plan changes nothing.
+const rekeySentence = (
+  entries: PanelEntry[],
+  plan: CombinedPlan,
+  language: ExplanationLanguage | undefined
+): { entries: PanelEntry[]; sentenceId: string } => {
+  const unchanged = { entries, sentenceId: plan.sentenceId }
+  const card = findSentence(entries, plan.sentenceId)
+  if (!card || !language || card.token !== plan.token) return unchanged
+  const claimed = card.chineseLanguage
+  const id = sentenceCardId(card.sentence, language)
+  if (!claimed || claimed === language || id === card.id) return unchanged
+  // A word keeps the language its dictionary data is in; only its place moves.
+  const moved = card.words
+  const movedIds = new Set(moved.map(cardId))
+  const other = findSentence(entries, id)
+  const words = [
+    ...moved,
+    ...(other?.words ?? []).filter(w => !movedIds.has(cardId(w))),
+  ]
+  return {
+    entries: entries
+      .filter(e => e === card || e.kind !== 'sentence' || e.id !== id)
+      .map(e => (e === card ? { ...card, id, words } : e)),
+    sentenceId: id,
+  }
+}
+
 // Writes one combined result into `entries`. The sentence and every word
 // check their own token, so a stale sentence never blocks a current word.
 // A word the response left without a gloss is returned as an individual
 // request carrying its existing token (`refresh` re-records its startedAt).
 const applyCombined = (
-  start: PanelEntry[],
-  plan: CombinedPlan,
+  initial: PanelEntry[],
+  initialPlan: CombinedPlan,
   response: CombinedResponse,
   now: number,
   refresh: boolean
 ): { entries: PanelEntry[]; fallbacks: FallbackRequest[] } => {
+  // The card follows the language the reply reports (a send without an
+  // override was claimed under the assumed one).
+  const { entries: start, sentenceId } = response.success
+    ? rekeySentence(initial, initialPlan, response.explanationLanguage)
+    : { entries: initial, sentenceId: initialPlan.sentenceId }
+  const plan: CombinedPlan = { ...initialPlan, sentenceId }
   const failure = response.success ? undefined : response
   const message = failure?.error || 'Translation service unavailable'
   let entries = patchSentence(

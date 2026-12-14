@@ -1308,7 +1308,8 @@ describe('panelHistoryStore (ADR-090)', () => {
       const combined = claimed.plan.find(
         p => p.type === 'translateSentenceWithWords'
       ) as Extract<PlannedRequest, { type: 'translateSentenceWithWords' }>
-      const SID = sentenceCardId('Better late than never.', 'en')
+      // The card moves to the language the reply reports.
+      const SID = sentenceCardId('Better late than never.', 'zh-Hans')
       await store.applySentenceWithWords(7, combined, {
         success: true,
         chinese: '宁迟勿无',
@@ -1350,6 +1351,56 @@ describe('panelHistoryStore (ADR-090)', () => {
       expect(
         findCard((await store.read(7)).entries, SID, THAN)?.contextSense
       ).toBeUndefined()
+    })
+
+    it('re-keys a no-switch card to the language the reply reports', async () => {
+      const store = createPanelHistoryStore(
+        createFakePanelHistoryDeps({ now: () => 1_000 })
+      )
+      const sentence = 'Better late than never.'
+      await look(store, FIRST)
+      const claimed = await store.claimSentenceEvent(
+        7,
+        { eventId: 's1', sentence, word: '' },
+        async () => 'en'
+      )
+      const combined = claimed.plan.find(
+        p => p.type === 'translateSentenceWithWords'
+      ) as Extract<PlannedRequest, { type: 'translateSentenceWithWords' }>
+      expect(combined.sentenceId).toBe(sentenceCardId(sentence, 'en'))
+      await store.applySentenceWithWords(7, combined, {
+        success: true,
+        chinese: '宁迟勿无',
+        explanationLanguage: 'zh-Hans',
+        words: [{ word: 'than', chinese: '比', why: '' }],
+      })
+      const entries = (await store.read(7)).entries
+      expect(
+        findSentence(entries, sentenceCardId(sentence, 'en'))
+      ).toBeUndefined()
+      const rekeyed = findSentence(
+        entries,
+        sentenceCardId(sentence, 'zh-Hans')
+      )!
+      expect(rekeyed.chineseLanguage).toBe('zh-Hans')
+      expect(rekeyed.words[0]).toMatchObject({
+        explanationLanguage: 'en',
+        contextChinese: '比',
+      })
+      // A later explicit send in the language the card was first claimed under
+      // finds no loaded card and asks for its translation.
+      const explicit = await store.claimSentenceEvent(
+        7,
+        { eventId: 's2', sentence, word: '', explanationLanguage: 'en' },
+        async () => 'zh-Hans'
+      )
+      expect(
+        explicit.plan.some(
+          p =>
+            p.type === 'translateSentenceWithWords' ||
+            p.type === 'translateSentence'
+        )
+      ).toBe(true)
     })
 
     describe('through the combined request', () => {
