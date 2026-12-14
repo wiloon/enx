@@ -1,5 +1,5 @@
 ---
-status: accepted；Amended by ADR-124（2026-12-11）：决定 5 的 `CanUseAI` 定义改由 AI 访问状态判断
+status: accepted (amended by ADR-124)
 date: 2026-10-03
 updated: 2026-11-27（#1238 / ADR-098 决策 9：试用有效期 7 天 → 30 天；定价页与 `/welcome` 展示试用条款）；2026-11-06（#675：删除 `credit.GrantTrial`，发放入口改为 `credit.GrantTrialTx`（注册钩子）与 `GrantReferralBonus` 内的补发；发放叠加到试用池已有余额上，过期时间取已有与新发两者中较晚的）
 related: adr-051（邀请注册在试用池上叠加奖励）、adr-009（两池积分账本，本 ADR 加第三个池）、adr-012 / adr-014（按 token 结算的 `Settle`）、adr-045（AI 单词兜底，试用期内一并开放）、adr-047（Onboarding 第 3 步的侧边栏 AI 翻译依赖本 ADR）、adr-098（决策 9 修订本 ADR 的有效期）
