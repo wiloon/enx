@@ -134,7 +134,11 @@ export function createPageArticleChoice(deps: {
       if (pending === operation) busy = false
     }
   }
-  const unavailable = () => ({
+  const unavailable = (): {
+    success: boolean
+    error: string | undefined
+    reason?: EnableFailureReason
+  } => ({
     success: false,
     error: busy
       ? 'Please wait for your article choice to finish applying.'
