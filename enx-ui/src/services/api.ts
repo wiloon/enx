@@ -480,6 +480,16 @@ export class ApiService {
     })
   }
 
+  async adminExtendBetaProgram(
+    id: number,
+    endsAt: number
+  ): Promise<ApiResponse<{ success: boolean; program: AdminBetaProgram }>> {
+    return this.makeRequest(`/api/admin/beta/programs/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ ends_at: endsAt }),
+    })
+  }
+
   async adminEndBetaProgram(
     id: number
   ): Promise<ApiResponse<{ success: boolean; program: BetaProgram }>> {
