@@ -131,7 +131,7 @@ test.describe('account-menu (signed in)', { tag: '@signed-in' }, () => {
     ])
   })
 
-  test.describe('on a phone', () => {
+  test.describe('on a phone', { tag: '@mobile' }, () => {
     test.use({ viewport: { width: 375, height: 740 } })
 
     test('keeps the trigger, hides the name, and fits the menu', async ({

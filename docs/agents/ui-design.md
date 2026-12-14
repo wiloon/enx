@@ -52,4 +52,4 @@ Every request a page makes has four states. Design each one:
 
 ## Checking it
 
-Layout, overflow and colour need a real browser (AGENTS.md, Tests). An enx-ui page redesign adds a Playwright spec, signed in with the API mocked, in the style of `e2e/word-lookup.spec.ts`: at 375px wide the page doesn't scroll sideways and the controls stay on screen. The PR lists what was checked by eye at desktop width, and in dark mode once the page applies a dark theme (ADR-087); for an enx-chrome surface, what was checked in a real Chrome.
+Layout, overflow and colour need a real browser (AGENTS.md, Tests). An enx-ui page redesign adds a Playwright spec, signed in with the API mocked, in the style of `e2e/word-lookup.spec.ts`, at desktop width. Mobile width is paused while #1913 is not planned: don't add a 375px spec; a test that checks a width below 768px carries the `@mobile` tag and runs only with `E2E_MOBILE=1`. The PR lists what was checked by eye at desktop width, and in dark mode once the page applies a dark theme (ADR-087); for an enx-chrome surface, what was checked in a real Chrome.

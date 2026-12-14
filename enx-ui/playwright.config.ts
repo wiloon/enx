@@ -52,7 +52,11 @@ export default defineConfig({
     baseURL: 'http://localhost:3000',
     trace: 'on-first-retry',
   },
-  projects: e2eProjects({ loginAvailable }),
+  // Mobile width is paused (#1913): @mobile tests run only with E2E_MOBILE=1.
+  projects: e2eProjects({
+    loginAvailable,
+    includeMobile: process.env.E2E_MOBILE === '1',
+  }),
   webServer: [
     {
       command: 'node ./e2e/request-sentinel.mjs',

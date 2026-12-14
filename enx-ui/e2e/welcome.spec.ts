@@ -676,9 +676,8 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
     await expect(current).toHaveCount(0)
   })
 
-  test('ticks the sign-in step', async ({ page, signedIn }) => {
-    void signedIn
-    // A new user: never finished onboarding, no lookups yet.
+  // A new user: never finished onboarding, no lookups yet.
+  async function openWelcomeAsNewUser(page: import('@playwright/test').Page) {
     await page.route('**/api/me/preferences', (route) =>
       route.fulfill({
         status: 200,
@@ -702,6 +701,11 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
 
     await stubUnpinnedExtension(page)
     await page.goto('/welcome')
+  }
+
+  test('ticks the sign-in step', async ({ page, signedIn }) => {
+    void signedIn
+    await openWelcomeAsNewUser(page)
 
     const signIn = page.getByRole('listitem').filter({ hasText: 'Sign in' })
     await expect(signIn.getByLabel('Done')).toBeVisible()
@@ -742,79 +746,102 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
         animations: 'disabled',
       })
     }
-    await page.setViewportSize({ width: 375, height: 812 })
-    expect(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth
-      )
-    ).toBe(true)
-    await page.evaluate(() => window.scrollTo(0, 0))
-    await page.screenshot({
-      path: 'test-results/welcome-signed-in-375.png',
-      animations: 'disabled',
-    })
   })
 
-  test('points the current lookup hint at the article across the layout breakpoint', async ({
-    page,
-    signedIn,
-  }) => {
-    void signedIn
-    await page.route('**/api/me/preferences', (route) =>
-      route.fulfill({
-        json: {
-          onboardingCompleted: {
-            value: null,
-            effective: false,
-            editable: true,
-          },
-        },
-      })
-    )
-    await page.route('**/api/stats/overview**', (route) =>
-      route.fulfill({ json: { vocab: { total: 0, mastered: 0 } } })
-    )
-    await stubUnpinnedExtension(page, true)
-    await page.goto('/welcome')
-    const current = page.locator('[aria-current="step"]')
-    await expect(current).toContainText('Turn on Catglish')
-    await expect(
-      current.getByText(
-        'Click the Catglish icon in your toolbar, then press the Read with Catglish button.'
-      )
-    ).toBeVisible()
-    await page.evaluate(() =>
-      document.documentElement.setAttribute('data-enx-learning', 'on')
-    )
-    await expect(current).toHaveCount(1)
-    await expect(current).toContainText('Click any word in the article')
-    const rightHint = current.getByText(
-      'Try any word in the article on the right →'
-    )
-    const belowHint = current.getByText('Try any word in the article below ↓')
-    const article = page.getByRole('region', { name: 'Sample article' })
-    for (const width of [1280, 768, 767, 375]) {
-      await page.setViewportSize({ width, height: 900 })
-      if (width >= 768) {
-        await expect(rightHint).toBeVisible()
-        await expect(belowHint).toBeHidden()
-        const guideBox = await current.boundingBox()
-        const articleBox = await article.boundingBox()
-        expect(articleBox!.x).toBeGreaterThan(guideBox!.x + guideBox!.width)
-      } else {
-        await expect(belowHint).toBeVisible()
-        await expect(rightHint).toBeHidden()
-        const guideBox = await current.boundingBox()
-        const articleBox = await article.boundingBox()
-        expect(articleBox!.y).toBeGreaterThan(guideBox!.y + guideBox!.height)
-      }
+  test(
+    'fits the signed-in welcome page on a phone',
+    { tag: '@mobile' },
+    async ({ page, signedIn }) => {
+      void signedIn
+      await openWelcomeAsNewUser(page)
+      await expect(
+        page.getByRole('region', { name: 'Sample article' })
+      ).toBeVisible()
+      await page.setViewportSize({ width: 375, height: 812 })
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth
         )
       ).toBe(true)
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await page.screenshot({
+        path: 'test-results/welcome-signed-in-375.png',
+        animations: 'disabled',
+      })
     }
-  })
+  )
+
+  // Widths below 768px carry @mobile (paused, see #1913).
+  for (const { widths, tag, suffix } of [
+    { widths: [1280, 768], tag: [], suffix: '' },
+    { widths: [767, 375], tag: '@mobile', suffix: ' on a phone' },
+  ]) {
+    test(
+      `points the current lookup hint at the article across the layout breakpoint${suffix}`,
+      { tag },
+      async ({ page, signedIn }) => {
+        void signedIn
+        await page.route('**/api/me/preferences', (route) =>
+          route.fulfill({
+            json: {
+              onboardingCompleted: {
+                value: null,
+                effective: false,
+                editable: true,
+              },
+            },
+          })
+        )
+        await page.route('**/api/stats/overview**', (route) =>
+          route.fulfill({ json: { vocab: { total: 0, mastered: 0 } } })
+        )
+        await stubUnpinnedExtension(page, true)
+        await page.goto('/welcome')
+        const current = page.locator('[aria-current="step"]')
+        await expect(current).toContainText('Turn on Catglish')
+        await expect(
+          current.getByText(
+            'Click the Catglish icon in your toolbar, then press the Read with Catglish button.'
+          )
+        ).toBeVisible()
+        await page.evaluate(() =>
+          document.documentElement.setAttribute('data-enx-learning', 'on')
+        )
+        await expect(current).toHaveCount(1)
+        await expect(current).toContainText('Click any word in the article')
+        const rightHint = current.getByText(
+          'Try any word in the article on the right →'
+        )
+        const belowHint = current.getByText(
+          'Try any word in the article below ↓'
+        )
+        const article = page.getByRole('region', { name: 'Sample article' })
+        for (const width of widths) {
+          await page.setViewportSize({ width, height: 900 })
+          if (width >= 768) {
+            await expect(rightHint).toBeVisible()
+            await expect(belowHint).toBeHidden()
+            const guideBox = await current.boundingBox()
+            const articleBox = await article.boundingBox()
+            expect(articleBox!.x).toBeGreaterThan(guideBox!.x + guideBox!.width)
+          } else {
+            await expect(belowHint).toBeVisible()
+            await expect(rightHint).toBeHidden()
+            const guideBox = await current.boundingBox()
+            const articleBox = await article.boundingBox()
+            expect(articleBox!.y).toBeGreaterThan(
+              guideBox!.y + guideBox!.height
+            )
+          }
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth
+            )
+          ).toBe(true)
+        }
+      }
+    )
+  }
 })
 
 // The extension messaging API is a browser boundary. These checks render the
@@ -889,9 +916,13 @@ test('never offers Add to Chrome to an installed extension while Clerk loads slo
   ).toBe(false)
 })
 
-test('shows the checking state until the extension answers, and updates after installing', async ({
-  page,
-}) => {
+// The checking → installed flow, once at the desktop width and once on a
+// phone. Mobile width is paused (#1913): the phone run carries @mobile.
+async function checkInstallFlow(
+  page: import('@playwright/test').Page,
+  narrow: boolean
+) {
+  const form = narrow ? 'mobile' : 'desktop'
   await page.addInitScript(() => {
     let installed: boolean | undefined
     window.addEventListener('test:extension-status', (event) => {
@@ -964,7 +995,7 @@ test('shows the checking state until the extension answers, and updates after in
   await expect(install).toHaveAttribute('target', '_blank')
   for (const colorScheme of ['light', 'dark'] as const) {
     await applyColourScheme(page, colorScheme)
-    await page.setViewportSize({ width: 375, height: 812 })
+    if (narrow) await page.setViewportSize({ width: 375, height: 812 })
     await expect(install).toBeInViewport()
     expect(
       await page.evaluate(
@@ -972,7 +1003,7 @@ test('shows the checking state until the extension answers, and updates after in
       )
     ).toBe(true)
     await page.screenshot({
-      path: `test-results/welcome-install-${colorScheme}-mobile.png`,
+      path: `test-results/welcome-install-${colorScheme}-${form}.png`,
     })
   }
   await page.emulateMedia({ colorScheme: 'light' })
@@ -1021,7 +1052,7 @@ test('shows the checking state until the extension answers, and updates after in
     )
   ).toBe(true)
   await page.screenshot({
-    path: 'test-results/welcome-pin-mobile.png',
+    path: `test-results/welcome-pin-${form}.png`,
     animations: 'disabled',
   })
   await skipPin.click()
@@ -1039,8 +1070,9 @@ test('shows the checking state until the extension answers, and updates after in
   await expect(createAccount).toBeInViewport()
   await page.screenshot({
     animations: 'disabled',
-    path: 'test-results/welcome-installed-mobile.png',
+    path: `test-results/welcome-installed-${form}.png`,
   })
+  if (narrow) return
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.screenshot({
     path: 'test-results/welcome-signed-out-desktop.png',
@@ -1064,7 +1096,21 @@ test('shows the checking state until the extension answers, and updates after in
     await expect(signIn).toHaveCSS('outline-style', 'solid')
     await expect(signIn).toHaveCSS('outline-width', '2px')
   })
+}
+
+test('shows the checking state until the extension answers, and updates after installing', async ({
+  page,
+}) => {
+  await checkInstallFlow(page, false)
 })
+
+test(
+  'shows the checking state until the extension answers, and updates after installing, on a phone',
+  { tag: '@mobile' },
+  async ({ page }) => {
+    await checkInstallFlow(page, true)
+  }
+)
 
 test.describe(
   'post-authentication Home destination',

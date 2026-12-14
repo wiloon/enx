@@ -12,57 +12,64 @@ const guides = [
 ]
 
 for (const theme of ['light', 'dark'] as const) {
-  for (const width of [375, 768, 1440]) {
-    test(`public help is readable at ${width}px in ${theme} mode`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 })
-      await page.addInitScript((dark) => {
-        if (dark)
-          document.addEventListener('DOMContentLoaded', () =>
-            document.documentElement.classList.add('dark')
-          )
-      }, theme === 'dark')
-      for (const guide of guides) {
-        await page.goto(guide.path)
-        await expect(
-          page.getByRole('heading', {
-            level: 1,
-            name: guide.title,
-            exact: true,
+  // Widths below 768px carry @mobile (paused, see #1913).
+  for (const { width, tag } of [
+    { width: 375, tag: '@mobile' },
+    { width: 768, tag: [] },
+    { width: 1440, tag: [] },
+  ]) {
+    test(
+      `public help is readable at ${width}px in ${theme} mode`,
+      { tag },
+      async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 })
+        await page.addInitScript((dark) => {
+          if (dark)
+            document.addEventListener('DOMContentLoaded', () =>
+              document.documentElement.classList.add('dark')
+            )
+        }, theme === 'dark')
+        for (const guide of guides) {
+          await page.goto(guide.path)
+          await expect(
+            page.getByRole('heading', {
+              level: 1,
+              name: guide.title,
+              exact: true,
+            })
+          ).toBeVisible()
+          await expect(
+            page.getByRole('navigation', { name: 'Help guides' })
+          ).toBeVisible()
+          // Below `lg` the section links live in the header menu.
+          if (width < 1024) {
+            await page.getByRole('button', { name: 'Open menu' }).click()
+            await expect(
+              page
+                .getByRole('navigation', { name: 'Menu' })
+                .getByRole('link', { name: 'Help', exact: true })
+            ).toBeVisible()
+          } else {
+            await expect(
+              page
+                .getByRole('banner')
+                .getByRole('link', { name: 'Help', exact: true })
+            ).toBeVisible()
+          }
+          expect(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= window.innerWidth
+            )
+          ).toBe(true)
+          await expect(page.locator('img[src^="/help/"]')).toHaveCount(0)
+          await page.screenshot({
+            path: `test-results/help-${guide.path.replaceAll('/', '-')}-${width}-${theme}.png`,
+            animations: 'disabled',
+            fullPage: true,
           })
-        ).toBeVisible()
-        await expect(
-          page.getByRole('navigation', { name: 'Help guides' })
-        ).toBeVisible()
-        // Below `lg` the section links live in the header menu.
-        if (width < 1024) {
-          await page.getByRole('button', { name: 'Open menu' }).click()
-          await expect(
-            page
-              .getByRole('navigation', { name: 'Menu' })
-              .getByRole('link', { name: 'Help', exact: true })
-          ).toBeVisible()
-        } else {
-          await expect(
-            page
-              .getByRole('banner')
-              .getByRole('link', { name: 'Help', exact: true })
-          ).toBeVisible()
         }
-        expect(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth <= window.innerWidth
-          )
-        ).toBe(true)
-        await expect(page.locator('img[src^="/help/"]')).toHaveCount(0)
-        await page.screenshot({
-          path: `test-results/help-${guide.path.replaceAll('/', '-')}-${width}-${theme}.png`,
-          animations: 'disabled',
-          fullPage: true,
-        })
       }
-    })
+    )
   }
 }
 
