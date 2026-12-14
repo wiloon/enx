@@ -10,6 +10,7 @@ import PageHeader from '@/components/app/PageHeader'
 import { apiService } from '@/services/api'
 import { unwrap } from '@/lib/apiResult'
 import {
+  MAX_EXPIRY_DAYS,
   MAX_JOIN_CREDITS,
   MIN_JOIN_CREDITS,
   canExtend,
@@ -17,10 +18,12 @@ import {
   endDateRange,
   endOfDayMs,
   extendedEndMs,
+  joinCreditsExpiryLabel,
   parseJoinCredits,
+  parseJoinCreditsExpiryDays,
 } from '@/lib/adminBeta'
 import { toLocalISODate } from '@/lib/statsWindow'
-import type { AdminBetaProgram } from '@/types/adminBeta'
+import type { AdminBetaProgram, JoinCreditsExpiry } from '@/types/adminBeta'
 import type { BetaLink, BetaLinkInput, BetaMember, BetaProgram } from '@/types'
 
 const MIN_CLAIMS = 1
@@ -48,6 +51,17 @@ export default function AdminBetaPage() {
     creditsText ??
     (defaultJoinCredits === null ? '' : String(defaultJoinCredits))
   const joinCredits = parseJoinCredits(creditsValue)
+  const [expiryKind, setExpiryKind] =
+    useState<JoinCreditsExpiry['kind']>('never')
+  const [expiryDaysText, setExpiryDaysText] = useState('')
+  const expiryDays = parseJoinCreditsExpiryDays(expiryDaysText)
+  // null while "Days after joining" is chosen and the days are invalid.
+  const joinCreditsExpiry: JoinCreditsExpiry | null =
+    expiryKind === 'never'
+      ? { kind: 'never' }
+      : expiryDays === null
+        ? null
+        : { kind: 'days', days: expiryDays }
   // null until the admin edits the field, so it shows the default meanwhile.
   const [endDateText, setEndDateText] = useState<string | null>(null)
   const now = new Date()
@@ -60,18 +74,22 @@ export default function AdminBetaPage() {
       name: string
       joinCredits: number
       endsAt: number
+      joinCreditsExpiry: JoinCreditsExpiry
     }) =>
       unwrap(
         await apiService.adminCreateBetaProgram(
           input.name,
           input.joinCredits,
-          input.endsAt
+          input.endsAt,
+          input.joinCreditsExpiry
         ),
         'Failed to create program'
       ),
     onSuccess: () => {
       setName('')
       setCreditsText(null)
+      setExpiryKind('never')
+      setExpiryDaysText('')
       setEndDateText(null)
       queryClient.invalidateQueries({ queryKey: ['admin-beta-programs'] })
     },
@@ -93,11 +111,17 @@ export default function AdminBetaPage() {
           // Revalidate against the clock now: the form may have stayed open
           // past midnight since the last render.
           const submitEndsAt = endOfDayMs(endDateValue, new Date())
-          if (name.trim() && joinCredits !== null && submitEndsAt !== null)
+          if (
+            name.trim() &&
+            joinCredits !== null &&
+            submitEndsAt !== null &&
+            joinCreditsExpiry !== null
+          )
             create.mutate({
               name: name.trim(),
               joinCredits,
               endsAt: submitEndsAt,
+              joinCreditsExpiry,
             })
         }}
       >
@@ -123,6 +147,35 @@ export default function AdminBetaPage() {
           />
         </div>
         <div className="w-44 space-y-1">
+          <Label htmlFor="beta-expiry-kind">Expires</Label>
+          <select
+            id="beta-expiry-kind"
+            className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
+            value={expiryKind}
+            onChange={(e) =>
+              setExpiryKind(e.target.value as JoinCreditsExpiry['kind'])
+            }
+          >
+            <option value="never">Never</option>
+            <option value="days">Days after joining</option>
+          </select>
+        </div>
+        {expiryKind === 'days' && (
+          <div className="w-32 space-y-1">
+            <Label htmlFor="beta-expiry-days">Days after joining</Label>
+            <Input
+              id="beta-expiry-days"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={MAX_EXPIRY_DAYS}
+              step={1}
+              value={expiryDaysText}
+              onChange={(e) => setExpiryDaysText(e.target.value)}
+            />
+          </div>
+        )}
+        <div className="w-44 space-y-1">
           <Label htmlFor="beta-end-date">End date</Label>
           <Input
             id="beta-end-date"
@@ -141,6 +194,7 @@ export default function AdminBetaPage() {
             create.isPending ||
             !name.trim() ||
             joinCredits === null ||
+            joinCreditsExpiry === null ||
             endsAt === null
           }
         >
@@ -227,7 +281,8 @@ function ProgramCard({ program }: { program: AdminBetaProgram }) {
             {program.join_credits !== undefined && (
               <>{program.join_credits.toLocaleString()} join credits · </>
             )}
-            Created {date(program.created_at)}
+            {joinCreditsExpiryLabel(program.join_credits_expiry)} · Created{' '}
+            {date(program.created_at)}
             {program.ended_at === null && <> · Running</>}
             {program.ends_at != null && <> · Ends {date(program.ends_at)}</>}
             {program.ended_at !== null && (

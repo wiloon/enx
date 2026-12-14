@@ -142,7 +142,8 @@ it('creates a program and refreshes the list', async () => {
   expect(api.adminCreateBetaProgram).toHaveBeenCalledWith(
     'Summer beta',
     1000,
-    expect.any(Number)
+    expect.any(Number),
+    { kind: 'never' }
   )
   expect(await screen.findByText('Summer beta')).toBeInTheDocument()
 })
@@ -174,7 +175,8 @@ describe('join credits field', () => {
     expect(api.adminCreateBetaProgram).toHaveBeenCalledWith(
       'Summer beta',
       750,
-      expect.any(Number)
+      expect.any(Number),
+      { kind: 'never' }
     )
   })
 
@@ -219,6 +221,85 @@ describe('join credits field', () => {
     ) as HTMLElement
     expect(within(card).getByText(/Created/)).toBeInTheDocument()
     expect(within(card).queryByText(/join credits/)).toBeNull()
+  })
+})
+
+describe('join credits expiry', () => {
+  const expires = () => screen.getByLabelText('Expires') as HTMLSelectElement
+  const daysField = () => screen.queryByLabelText('Days after joining')
+
+  function pick(value: string) {
+    fireEvent.change(expires(), { target: { value } })
+  }
+
+  it('defaults to Never with the days field hidden and sends never', async () => {
+    api.adminCreateBetaProgram.mockResolvedValue(ok({ program }))
+    await openCreateForm()
+    expect(expires().value).toBe('never')
+    expect(daysField()).toBeNull()
+
+    await userEvent.click(create())
+
+    expect(api.adminCreateBetaProgram).toHaveBeenCalledWith(
+      'Summer beta',
+      1000,
+      expect.any(Number),
+      { kind: 'never' }
+    )
+  })
+
+  it('sends the days after joining when chosen', async () => {
+    api.adminCreateBetaProgram.mockResolvedValue(ok({ program }))
+    await openCreateForm()
+    pick('days')
+    await userEvent.type(daysField() as HTMLElement, '30')
+    await userEvent.click(create())
+
+    expect(api.adminCreateBetaProgram).toHaveBeenCalledWith(
+      'Summer beta',
+      1000,
+      expect.any(Number),
+      { kind: 'days', days: 30 }
+    )
+  })
+
+  it.each(['', '0', '366'])(
+    'disables submit and sends nothing for %j days',
+    async (value) => {
+      await openCreateForm()
+      pick('days')
+      await userEvent.type(daysField() as HTMLElement, value)
+      expect(create()).toBeDisabled()
+      fireEvent.submit(create().closest('form') as HTMLFormElement)
+      expect(api.adminCreateBetaProgram).not.toHaveBeenCalled()
+    }
+  )
+
+  it('lists each program with its expiry', async () => {
+    programs = [
+      { ...program, id: 1, name: 'A', join_credits_expiry: { kind: 'never' } },
+      {
+        ...program,
+        id: 2,
+        name: 'B',
+        join_credits_expiry: { kind: 'days', days: 1 },
+      },
+      {
+        ...program,
+        id: 3,
+        name: 'C',
+        join_credits_expiry: { kind: 'days', days: 30 },
+      },
+      { ...program, id: 4, name: 'D' },
+    ]
+    renderPage()
+    const text = async (name: string) =>
+      ((await screen.findByText(name)).closest('[data-program]') as HTMLElement)
+        .textContent
+    expect(await text('A')).toContain('Never expires')
+    expect(await text('B')).toContain('Expires 1 day after joining')
+    expect(await text('C')).toContain('Expires 30 days after joining')
+    expect(await text('D')).toContain('Never expires')
   })
 })
 
@@ -288,7 +369,8 @@ describe('end date field', () => {
     expect(api.adminCreateBetaProgram).toHaveBeenCalledWith(
       'Summer beta',
       1000,
-      new Date(2026, 7, 20, 23, 59, 59, 999).getTime()
+      new Date(2026, 7, 20, 23, 59, 59, 999).getTime(),
+      { kind: 'never' }
     )
     await waitFor(() => expect(field().value).toBe('2026-07-15'))
   })

@@ -80,6 +80,59 @@ it('shows the amount in Chinese', async () => {
   expect(await screen.findByText(/^300 免费积分/)).toBeInTheDocument()
 })
 
+describe('credit expiry', () => {
+  const claimable = (joinCreditsExpiry?: unknown) => ({
+    success: true as const,
+    data: { state: 'claimable', credits: 300, joinCreditsExpiry } as never,
+  })
+
+  it.each([
+    [
+      'en' as const,
+      30,
+      /^300 free credits, added to your account as soon as you join and valid for 30 days after you join\./,
+    ],
+    [
+      'en' as const,
+      1,
+      /^300 free credits, added to your account as soon as you join and valid for 1 day after you join\./,
+    ],
+    ['zh' as const, 30, /^300 免费积分.*30 天内有效/],
+  ])('shows the expiry for a days preview (%s, %i)', async (lang, days, re) => {
+    api.getBetaInvitePreview.mockResolvedValue(
+      claimable({ kind: 'days', days })
+    )
+    renderCredits('abc', lang)
+
+    expect(await screen.findByText(re)).toBeInTheDocument()
+  })
+
+  it.each([
+    [
+      'en',
+      'never',
+      /^300 free credits, added to your account as soon as you join\. You can/,
+    ],
+    [
+      'en',
+      'missing',
+      /^300 free credits, added to your account as soon as you join\. You can/,
+    ],
+    ['zh', 'never', /^300 免费积分，加入后立即发放到你的账户。/],
+    ['zh', 'missing', /^300 免费积分，加入后立即发放到你的账户。/],
+  ] as const)(
+    'keeps the current text for a %s preview with expiry %s',
+    async (lang, kind, current) => {
+      api.getBetaInvitePreview.mockResolvedValue(
+        claimable(kind === 'never' ? { kind: 'never' } : undefined)
+      )
+      renderCredits('abc', lang)
+
+      expect(await screen.findByText(current)).toBeInTheDocument()
+    }
+  )
+})
+
 it.each([
   ['not_found', { state: 'not_found' }],
   ['expired', { state: 'expired', credits: 300 }],
