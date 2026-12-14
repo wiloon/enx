@@ -81,8 +81,8 @@ test.describe('dark theme (signed out)', () => {
   })
 
   for (const [path, size, tag] of [
-    ['/', { width: 1440, height: 900 }, []],
-    ['/zh', { width: 1440, height: 900 }, []],
+    ['/', { width: 1440, height: 900 }, undefined],
+    ['/zh', { width: 1440, height: 900 }, undefined],
     ['/', { width: 375, height: 800 }, '@mobile'],
     ['/zh', { width: 375, height: 800 }, '@mobile'],
   ] as const) {
