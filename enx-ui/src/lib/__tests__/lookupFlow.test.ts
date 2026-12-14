@@ -23,6 +23,8 @@ function setup() {
       Promise<ApiResponse<unknown>>,
       [string, ExplanationLanguage?]
     >(),
+    aiNoticeDue: jest.fn<Promise<boolean>, []>().mockResolvedValue(false),
+    ackAiNotice: jest.fn<Promise<void>, []>().mockResolvedValue(undefined),
   }
   const flow = createLookupFlow(deps, (next) => (view = next))
   const word = () =>
@@ -276,5 +278,144 @@ describe('AI word fallback', () => {
     expect(view().ai).toEqual({ kind: 'unavailable', message: 'Down' })
     await flow.submit('blorp')
     expect(view().ai).toBeUndefined()
+  })
+
+  describe('one-time notice', () => {
+    const lookUp = async (
+      s: ReturnType<typeof setup>,
+      outcome: ApiResponse<unknown> = aiFound
+    ) => {
+      s.deps.read.mockResolvedValueOnce(miss(true))
+      s.deps.aiWord.mockResolvedValueOnce(outcome)
+      await s.flow.submit('zorb')
+      await s.flow.lookUpWithAi()
+    }
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+    it('shows the notice and acknowledges it on the first found lookup', async () => {
+      const s = setup()
+      s.deps.aiNoticeDue.mockResolvedValueOnce(true)
+      await lookUp(s)
+      await flush()
+
+      expect(s.view().aiNotice).toBe(true)
+      expect(s.view().ai).toMatchObject({ kind: 'found' })
+      expect(s.deps.ackAiNotice).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows nothing and writes nothing when the notice was already seen', async () => {
+      const s = setup()
+      await lookUp(s)
+      await flush()
+
+      expect(s.deps.aiNoticeDue).toHaveBeenCalledTimes(1)
+      expect(s.view().aiNotice).toBeUndefined()
+      expect(s.deps.ackAiNotice).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['none', { success: true, data: { found: false } }],
+      ['unavailable', { success: false, status: 502, error: 'Down' }],
+      ['rate-limited', { success: false, status: 429, error: 'Slow' }],
+      ['not-entitled', { success: false, status: 402, error: 'Credits' }],
+    ])('makes no preference call on a %s outcome', async (_, outcome) => {
+      const s = setup()
+      s.deps.aiNoticeDue.mockResolvedValue(true)
+      await lookUp(s, outcome)
+      await flush()
+
+      expect(s.deps.aiNoticeDue).not.toHaveBeenCalled()
+      expect(s.deps.ackAiNotice).not.toHaveBeenCalled()
+      expect(s.view().aiNotice).toBeUndefined()
+    })
+
+    it('shows the notice when the read throws, and a throwing write changes nothing', async () => {
+      const s = setup()
+      s.deps.aiNoticeDue.mockRejectedValueOnce(new Error('offline'))
+      s.deps.ackAiNotice.mockRejectedValueOnce(new Error('offline'))
+      await lookUp(s)
+      await flush()
+
+      expect(s.view().aiNotice).toBe(true)
+      expect(s.view().ai).toMatchObject({ kind: 'found' })
+    })
+
+    it('renders the found result without waiting for the preference read', async () => {
+      const s = setup()
+      s.deps.aiNoticeDue.mockReturnValueOnce(new Promise(() => {}))
+      await lookUp(s)
+
+      expect(s.view().ai).toMatchObject({
+        kind: 'found',
+        word: { LoadCount: 4 },
+      })
+      expect(s.deps.record).toHaveBeenCalledTimes(1)
+      expect(s.view().aiNotice).toBeUndefined()
+    })
+
+    it('drops the notice and the write when a new search arrives during the read', async () => {
+      const s = setup()
+      let settle!: (due: boolean) => void
+      s.deps.aiNoticeDue.mockReturnValueOnce(
+        new Promise((resolve) => (settle = resolve))
+      )
+      await lookUp(s)
+      s.deps.read.mockResolvedValueOnce(miss(true))
+      await s.flow.submit('blorp')
+      settle(true)
+      await flush()
+
+      expect(s.view().aiNotice).toBeUndefined()
+      expect(s.deps.ackAiNotice).not.toHaveBeenCalled()
+    })
+
+    it('makes no preference call when the search changed before the result', async () => {
+      const s = setup()
+      let settle!: (r: ApiResponse<unknown>) => void
+      s.deps.read
+        .mockResolvedValueOnce(miss(true))
+        .mockResolvedValueOnce(miss(true))
+      s.deps.aiWord.mockReturnValueOnce(
+        new Promise((resolve) => (settle = resolve))
+      )
+      await s.flow.submit('zorb')
+      const pending = s.flow.lookUpWithAi()
+      await s.flow.submit('blorp')
+      settle(aiFound)
+      await pending
+      await flush()
+
+      expect(s.deps.aiNoticeDue).not.toHaveBeenCalled()
+      expect(s.deps.ackAiNotice).not.toHaveBeenCalled()
+    })
+
+    it('clears the notice on a new search', async () => {
+      const s = setup()
+      s.deps.aiNoticeDue.mockResolvedValueOnce(true)
+      await lookUp(s)
+      await flush()
+      s.deps.read.mockResolvedValueOnce(miss(true))
+      await s.flow.submit('blorp')
+
+      expect(s.view().aiNotice).toBeUndefined()
+    })
+
+    it.each([
+      ['shown', true],
+      ['read as set', false],
+    ])('makes no preference call on a second lookup once %s', async (_, due) => {
+      const s = setup()
+      s.deps.aiNoticeDue.mockResolvedValueOnce(due)
+      await lookUp(s)
+      await flush()
+      s.deps.read.mockResolvedValueOnce(miss(true))
+      s.deps.aiWord.mockResolvedValueOnce(aiFound)
+      await s.flow.submit('blorp')
+      await s.flow.lookUpWithAi()
+      await flush()
+
+      expect(s.deps.aiNoticeDue).toHaveBeenCalledTimes(1)
+      expect(s.deps.ackAiNotice).toHaveBeenCalledTimes(due ? 1 : 0)
+    })
   })
 })

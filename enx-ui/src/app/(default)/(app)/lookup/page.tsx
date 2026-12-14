@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useQueryClient } from '@tanstack/react-query'
 import { apiService } from '@/services/api'
 import { useIsAdmin } from '@/hooks/useIsAdmin'
+import { acknowledgeAiNotice, shouldShowAiNotice } from '@/lib/aiNotice'
 import { offersPlans, shownLookupSource } from '@/lib/lookupAnswer'
 import {
   canSwitch,
@@ -111,6 +112,8 @@ export default function WordLookupPage() {
           language
             ? apiService.aiWord(word, language)
             : apiService.aiWord(word),
+        aiNoticeDue: () => shouldShowAiNotice(apiService),
+        ackAiNotice: () => acknowledgeAiNotice(apiService),
         recorded: () => {
           void queryClient.invalidateQueries({ queryKey: ['word-list'] })
           void queryClient.invalidateQueries({ queryKey: ['stats-overview'] })
@@ -207,6 +210,13 @@ export default function WordLookupPage() {
             {offersPlans(view.ai) && <PlansLink />}
           </div>
         )}
+
+      {answer?.kind === 'miss' && view.aiNotice && (
+        <p className="rounded-sm border border-brand/25 bg-brand-muted p-2 text-xs text-brand">
+          Looked up with AI. Only this word was sent to an AI provider.
+          You&apos;ll only see this note once.
+        </p>
+      )}
 
       {answer?.kind === 'miss' && view.ai?.kind !== 'found' && (
         <div className="py-8 text-center text-sm text-muted-foreground">
