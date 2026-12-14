@@ -265,7 +265,7 @@ claim-window-hours = 24
 # internal beta (2026-11-11, Linear WIL-498). /pricing reads the effective
 # free ceiling at request time via GET /api/dictionary/free-daily-lookup-limit
 # (including env overrides). `-subscribed` is the paid-tier ceiling (an active
-# subscription or a top-up balance above 0, ADR-093): a backstop against
+# subscription or a top-up balance above 0, ADR-143): a backstop against
 # scripts that normal use never reaches, and pricing omits it.
 # Both are tuned from dictionary_quota_usage after launch (Linear WIL-176).
 dictionary-lookup-daily-free = 2000

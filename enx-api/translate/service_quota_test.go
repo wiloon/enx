@@ -113,7 +113,7 @@ func TestTranslateWordChargesOneAndAnswers429AtTheLimitWithoutEvents(t *testing.
 	}
 }
 
-// ADR-093: a top-up balance alone puts a user on the paid tier, read from
+// ADR-143: a top-up balance alone puts a user on the paid tier, read from
 // credit_accounts; at that ceiling they are not told to upgrade.
 func TestTranslateQuotaRefusalForATopupOnlyUserDoesNotUpsell(t *testing.T) {
 	setupQuotaTestDB(t)

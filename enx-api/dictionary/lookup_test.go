@@ -103,7 +103,7 @@ func TestQuotaMeterPicksTheLimitByTier(t *testing.T) {
 		{"subscribed", fakeSubscriptions{active: map[string]bool{"u1": true}}, 3},
 		// #18: an unreadable subscription must not demote a paying user.
 		{"subscription check fails", fakeSubscriptions{err: errors.New("db locked")}, 3},
-		// ADR-093: a top-up balance puts a user on the paid tier.
+		// ADR-143: a top-up balance puts a user on the paid tier.
 		{"top-up only", fakeSubscriptions{topup: 1}, 3},
 		{"top-up balance read fails", fakeSubscriptions{topupErr: errors.New("db locked")}, 3},
 	} {

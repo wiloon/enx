@@ -187,7 +187,7 @@ func (s topupTier) TopupBalance(context.Context, string) (int64, error) {
 	return s.balance, s.err
 }
 
-// ADR-093: a top-up balance puts a user on the paid tier, and an unreadable
+// ADR-143: a top-up balance puts a user on the paid tier, and an unreadable
 // one leaves the tier unknown. Neither is upsold.
 func TestQuotaRefusalByTopupBalance(t *testing.T) {
 	for _, tc := range []struct {
