@@ -1826,6 +1826,9 @@ export const handleGetPopupSummary = async (
       trialBalance: Number(credits.trialBalance) || 0,
       trialExpiresAt:
         credits.trialExpiresAt == null ? null : Number(credits.trialExpiresAt),
+      betaBalance: Number(credits.betaBalance) || 0,
+      betaExpiresAt:
+        credits.betaExpiresAt == null ? null : Number(credits.betaExpiresAt),
       subscriptionStatus:
         typeof subscription?.status === 'string' ? subscription.status : 'none',
     }

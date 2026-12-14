@@ -4237,6 +4237,8 @@ describe('handleGetPopupSummary', () => {
         topupBalance: 0,
         trialBalance: 0,
         trialExpiresAt: null,
+        betaBalance: 0,
+        betaExpiresAt: null,
         subscriptionStatus: 'active',
         lowBalanceThreshold: 20,
       },
@@ -4266,6 +4268,8 @@ describe('handleGetPopupSummary', () => {
         topupBalance: 0,
         trialBalance: 0,
         trialExpiresAt: null,
+        betaBalance: 0,
+        betaExpiresAt: null,
         subscriptionStatus: 'active',
         lowBalanceThreshold: 20,
       },
@@ -4307,7 +4311,36 @@ describe('handleGetPopupSummary', () => {
 
     expect(response).toMatchObject({
       stats: { wordsReadThisWeek: 1237, vocabTotal: 42, vocabMastered: 7 },
-      billing: { subscriptionStatus: 'active', lowBalanceThreshold: 20 },
+      billing: {
+        subscriptionStatus: 'active',
+        lowBalanceThreshold: 20,
+        betaBalance: 0,
+        betaExpiresAt: null,
+      },
+    })
+  })
+
+  it('passes the beta pool through GET_POPUP_SUMMARY, in Unix seconds', async () => {
+    ;(global.fetch as jest.Mock).mockImplementation(async (url: string) => {
+      if (String(url).includes('/api/stats/overview')) {
+        return jsonResponse(200, overview)
+      }
+      return jsonResponse(200, {
+        ...billingMe,
+        credits: {
+          ...billingMe.credits,
+          betaBalance: 40,
+          betaExpiresAt: 1790000000,
+        },
+      })
+    })
+
+    const response = await new Promise(resolve =>
+      onMessageListener({ type: 'GET_POPUP_SUMMARY' }, {}, resolve)
+    )
+
+    expect(response).toMatchObject({
+      billing: { betaBalance: 40, betaExpiresAt: 1790000000 },
     })
   })
 

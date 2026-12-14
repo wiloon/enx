@@ -256,6 +256,78 @@ describe('creditNotice', () => {
     ).toBeNull()
   })
 
+  describe('beta pool (ADR-126)', () => {
+    const inFuture = Math.floor(NOW.getTime() / 1000) + 30 * 24 * 60 * 60
+    const inPast = Math.floor(NOW.getTime() / 1000) - 60
+
+    it('shows no notice for a beta-only balance above the threshold', () => {
+      expect(
+        creditNotice(
+          billing({ betaBalance: 50, betaExpiresAt: inFuture }),
+          NOW
+        )
+      ).toBeNull()
+    })
+
+    it('shows the low-balance notice with B equal to the beta balance', () => {
+      expect(
+        creditNotice(
+          billing({ betaBalance: 15, betaExpiresAt: inFuture }),
+          NOW
+        )
+      ).toEqual({
+        text: 'Only 15 AI credits left · Get more',
+        href: '/billing',
+      })
+    })
+
+    it('counts an expired beta balance as 0', () => {
+      expect(
+        creditNotice(
+          billing({
+            subscriptionStatus: 'active',
+            betaBalance: 50,
+            betaExpiresAt: inPast,
+          }),
+          NOW
+        )
+      ).toEqual({ text: 'Out of AI credits · Get more', href: '/billing' })
+    })
+
+    const trialSoon = Math.floor(NOW.getTime() / 1000) + 12 * 60 * 60
+
+    it('gives no trial-expiring notice while unexpired beta credits remain', () => {
+      expect(
+        creditNotice(
+          billing({
+            trialBalance: 10,
+            trialExpiresAt: trialSoon,
+            betaBalance: 50,
+            betaExpiresAt: inFuture,
+          }),
+          NOW
+        )
+      ).toBeNull()
+    })
+
+    it('gives the trial-expiring notice once the beta pool has expired', () => {
+      expect(
+        creditNotice(
+          billing({
+            trialBalance: 10,
+            trialExpiresAt: trialSoon,
+            betaBalance: 50,
+            betaExpiresAt: inPast,
+          }),
+          NOW
+        )
+      ).toEqual({
+        text: 'Trial credits expire in 12 hours',
+        href: '/billing',
+      })
+    })
+  })
+
   it('shows no notice for a free user with 10 trial credits past expiry', () => {
     const expired = Math.floor(NOW.getTime() / 1000) - 60
     expect(
