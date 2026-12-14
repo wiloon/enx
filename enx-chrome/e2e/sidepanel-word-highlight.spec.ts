@@ -5,7 +5,7 @@
 // ordinary extension tab at sidepanel.html?tabId=<page tab> -- the same URL
 // openTabSidePanel() registers (ADR-050), reading the same per-tab keys.
 
-import type { Page } from '@playwright/test'
+import type { BrowserContext, Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import {
@@ -56,6 +56,25 @@ async function selectWordInPanel(panel: Page, word: string) {
   }, word)
 }
 
+// This spec talks to the real enx-api, whose fixture words are seeded in 中
+// only. A user with no saved explanation language gets one inferred from the
+// browser's Accept-Language (ADR-129), so on an English machine every lookup
+// would ask for an English explanation the seed cannot answer. Save 中 first.
+async function saveChineseExplanations(context: BrowserContext, id: string) {
+  const extensionPage = await context.newPage()
+  await extensionPage.goto(`chrome-extension://${id}/popup.html`)
+  const response = await extensionPage.evaluate(() =>
+    chrome.runtime.sendMessage({
+      type: 'updatePreferences',
+      changes: { explanationLanguage: 'zh-Hans' },
+    })
+  )
+  await extensionPage.close()
+  expect(response, 'saving the explanation language').toMatchObject({
+    success: true,
+  })
+}
+
 test.describe('Side Panel word underlines (ADR-053)', () => {
   // ADR-121: a real Clerk session; skipped (not faked) without credentials.
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
@@ -63,7 +82,8 @@ test.describe('Side Panel word underlines (ADR-053)', () => {
   let panel: Page
   let anchorWord: string
 
-  test.beforeEach(async ({ page, extensionId, signedIn: _signedIn }) => {
+  test.beforeEach(async ({ page, context, extensionId, signedIn: _signedIn }) => {
+    await saveChineseExplanations(context, extensionId)
     await page.goto(TEST_PAGE_PATH, { waitUntil: 'domcontentloaded' })
     await enableLearningMode(page, extensionId)
     await waitForContentScript(page)
