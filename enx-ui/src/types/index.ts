@@ -1,3 +1,5 @@
+import type { JoinCreditsExpiry } from '@/types/adminBeta'
+
 export interface User {
   username: string
   email?: string
@@ -380,8 +382,6 @@ export interface AdminUserDetail {
   // fields are null while the membership is active. Times are RFC 3339.
   betaMemberships: AdminBetaMembership[]
 }
-
-import type { JoinCreditsExpiry } from '@/types/adminBeta'
 
 // GET /api/beta/invites/:token (ADR-102): always HTTP 200 for a decided
 // state. `programName` and `credits` come with a state that names a program.
