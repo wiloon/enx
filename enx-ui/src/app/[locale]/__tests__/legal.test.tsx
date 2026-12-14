@@ -59,9 +59,7 @@ describe('Privacy Policy', () => {
     ]) {
       expect(main).toHaveTextContent(escapeRegExp(label))
     }
-    expect(main.textContent).not.toMatch(
-      /「(Send|Report a|Saved Pages|Share)/
-    )
+    expect(main.textContent).not.toMatch(/「(Send|Report a|Saved Pages|Share)/)
   })
 
   it('uses the same send-feedback name as the site footer', () => {
