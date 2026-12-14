@@ -55,7 +55,7 @@ type wordInContextRequest struct {
 type sentenceWithWordsRequest struct {
 	Sentence            string          `json:"sentence"`
 	ExplanationLanguage json.RawMessage `json:"explanationLanguage"`
-	Words    []struct {
+	Words               []struct {
 		Word string `json:"word"`
 		// Both may be empty (no entry, or the lookup failed); see
 		// wordInContextRequest.

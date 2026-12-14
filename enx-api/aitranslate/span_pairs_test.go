@@ -32,7 +32,7 @@ func (f fakeSentencePreferences) SentenceSpanPairs(context.Context, string) (boo
 }
 
 const (
-	pairedRequest     = `{"sentence":"The bank was steep."}`
+	pairedRequest      = `{"sentence":"The bank was steep."}`
 	pairedWordsRequest = `{"sentence":"The bank was steep.","words":[{"word":"bank"}]}`
 )
 
