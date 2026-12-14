@@ -1,0 +1,213 @@
+// The side panel's 中 / EN switch for the tab's current explanation language
+// (ADR-147): the content script owns the value, the panel only shows it.
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+
+jest.mock('@/config/env', () => ({
+  config: { frontendBaseUrl: 'http://localhost:3000' },
+}))
+jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
+
+import { sendMessageToBackground } from '@/services/api'
+import { PREFERENCES_CACHE_KEY } from '@/lib/serverPreferences'
+import { installPanelHistoryChrome } from '@/test/installPanelHistoryChrome'
+import SidePanel from '../SidePanel'
+
+const TAB = 7
+
+type RuntimeListener = (message: unknown, sender: unknown) => void
+type TabListener = (...args: unknown[]) => void
+
+const send = sendMessageToBackground as jest.Mock
+const tabsSend = () => chrome.tabs.sendMessage as jest.Mock
+
+let installed: ReturnType<typeof installPanelHistoryChrome>
+let preference: 'zh-Hans' | 'en'
+let tabValue: Record<number, string | undefined>
+let runtimeListeners: RuntimeListener[]
+let activatedListeners: TabListener[]
+let updatedListeners: TabListener[]
+
+const preferencesData = (effective: string) => ({
+  aiWordFallback: { value: null, effective: true, editable: true },
+  aiWordFallbackNoticeAck: { value: null, effective: false, editable: true },
+  explanationLanguage: { value: null, effective, editable: true },
+})
+const preferences = (effective: string) => ({
+  success: true,
+  data: preferencesData(effective),
+})
+
+const collect = (target: unknown[]) => (listener: never) => {
+  target.push(listener)
+}
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  window.history.replaceState({}, '', `/sidepanel.html?tabId=${TAB}`)
+  installed = installPanelHistoryChrome({ tabId: TAB })
+  ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
+  preference = 'zh-Hans'
+  tabValue = {}
+  runtimeListeners = []
+  activatedListeners = []
+  updatedListeners = []
+  send.mockImplementation(async (message: { type: string }) =>
+    message.type === 'getPreferences'
+      ? preferences(preference)
+      : { success: true }
+  )
+  tabsSend().mockImplementation(
+    async (tabId: number, message: { action: string }) =>
+      message.action === 'getCurrentExplanationLanguage'
+        ? tabValue[tabId] === undefined
+          ? {}
+          : { explanationLanguage: tabValue[tabId] }
+        : { success: true }
+  )
+  ;(chrome.runtime.onMessage.addListener as jest.Mock).mockImplementation(
+    collect(runtimeListeners)
+  )
+  ;(chrome.runtime.onMessage.removeListener as jest.Mock).mockImplementation(
+    (listener: RuntimeListener) => {
+      runtimeListeners = runtimeListeners.filter(l => l !== listener)
+    }
+  )
+  ;(chrome.tabs as unknown as Record<string, unknown>).onActivated = {
+    addListener: jest.fn(collect(activatedListeners)),
+    removeListener: jest.fn(),
+  }
+  ;(chrome.tabs.onUpdated.addListener as jest.Mock).mockImplementation(
+    collect(updatedListeners)
+  )
+})
+
+const group = () => screen.findByRole('group', { name: 'Explanation language' })
+const pressed = async (name: string) =>
+  (await screen.findByRole('button', { name })).getAttribute('aria-pressed')
+const hear = (message: unknown, tabId: number) =>
+  act(async () => {
+    runtimeListeners.forEach(l => l(message, { tab: { id: tabId } }))
+  })
+const changed = (explanationLanguage: string) => ({
+  type: 'currentExplanationLanguageChanged',
+  explanationLanguage,
+})
+const note = () => screen.queryByTestId('sidepanel-language-note')
+const sentToTab = (action: string) =>
+  tabsSend().mock.calls.filter(([, message]) => message.action === action)
+
+describe('the current explanation language switch', () => {
+  it('shows the tab value, and follows a change the popover made', async () => {
+    tabValue[TAB] = 'en'
+    render(<SidePanel />)
+    await waitFor(async () => expect(await pressed('English')).toBe('true'))
+
+    await hear(changed('zh-Hans'), TAB)
+    expect(await pressed('Simplified Chinese')).toBe('true')
+  })
+
+  it('ignores a change announced by another tab', async () => {
+    render(<SidePanel />)
+    await group()
+    await hear(changed('en'), 99)
+    expect(await pressed('Simplified Chinese')).toBe('true')
+    expect(await pressed('English')).toBe('false')
+  })
+
+  it('sets the tab language on click and writes no preference', async () => {
+    render(<SidePanel />)
+    await waitFor(async () =>
+      expect(await pressed('Simplified Chinese')).toBe('true')
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'English' }))
+
+    await waitFor(() =>
+      expect(tabsSend()).toHaveBeenCalledWith(TAB, {
+        action: 'setCurrentExplanationLanguage',
+        explanationLanguage: 'en',
+      })
+    )
+    expect(await pressed('English')).toBe('true')
+    expect(send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'updatePreferences' })
+    )
+    // The only storage write is the preference cache the read itself fills.
+    expect(
+      (chrome.storage.local.set as jest.Mock).mock.calls.flatMap(([items]) =>
+        Object.keys(items)
+      )
+    ).toEqual(Array(1).fill(PREFERENCES_CACHE_KEY))
+  })
+
+  it('shows the note exactly when the tab value differs from the preference', async () => {
+    tabValue[TAB] = 'en'
+    render(<SidePanel />)
+    await waitFor(() => expect(note()).not.toBeNull())
+    expect(note()!.textContent).toMatch(/this page only/i)
+
+    await hear(changed('zh-Hans'), TAB)
+    expect(note()).toBeNull()
+  })
+
+  it('hides the note when the tab has no value of its own', async () => {
+    render(<SidePanel />)
+    await group()
+    expect(note()).toBeNull()
+  })
+
+  it('re-evaluates the note when the preference changes', async () => {
+    tabValue[TAB] = 'en'
+    const panelChrome = installed
+    render(<SidePanel />)
+    await waitFor(() => expect(note()).not.toBeNull())
+
+    // Options or the website saved a new preference: the cache changes.
+    await act(async () => {
+      panelChrome.fireStorageChange(
+        {
+          [PREFERENCES_CACHE_KEY]: { newValue: preferencesData('en') },
+        },
+        'local'
+      )
+    })
+    await waitFor(() => expect(note()).toBeNull())
+  })
+
+  it('asks again when its tab is activated or finishes loading', async () => {
+    render(<SidePanel />)
+    await group()
+    tabValue[TAB] = 'en'
+
+    await act(async () => {
+      activatedListeners.forEach(l => l({ tabId: 99 }))
+    })
+    expect(await pressed('English')).toBe('false')
+
+    await act(async () => {
+      activatedListeners.forEach(l => l({ tabId: TAB }))
+    })
+    await waitFor(async () => expect(await pressed('English')).toBe('true'))
+
+    tabValue[TAB] = undefined
+    await act(async () => {
+      updatedListeners.forEach(l => l(TAB, { status: 'complete' }))
+    })
+    await waitFor(async () =>
+      expect(await pressed('Simplified Chinese')).toBe('true')
+    )
+  })
+
+  it('shows the preference and sends nothing when the tab has no receiver', async () => {
+    tabsSend().mockRejectedValue(new Error('Receiving end does not exist.'))
+    render(<SidePanel />)
+    await waitFor(async () =>
+      expect(await pressed('Simplified Chinese')).toBe('true')
+    )
+    tabsSend().mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: 'English' }))
+    expect(await pressed('English')).toBe('true')
+    expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
+  })
+})

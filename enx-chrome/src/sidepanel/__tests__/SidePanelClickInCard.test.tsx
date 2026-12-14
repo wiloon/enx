@@ -13,6 +13,8 @@ jest.mock('@/config/env', () => ({
 jest.mock('@/lib/assumedLanguageQuery', () => ({
   assumedLanguage: async () => 'zh-Hans',
 }))
+// The current-language switch has its own test and sends its own messages.
+jest.mock('../CurrentExplanationLanguage', () => () => null)
 jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
 
 import { sendMessageToBackground } from '@/services/api'
