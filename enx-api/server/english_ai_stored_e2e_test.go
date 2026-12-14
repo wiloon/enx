@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"enx-api/config"
 	"enx-api/utils/sqlitex"
 	"enx-api/wiktionarybuild/wiktionarytest"
 )
@@ -16,6 +17,8 @@ import (
 func TestE2E_StoredEnglishAIDefinitionIsReadWithoutAProvider(t *testing.T) {
 	cfg := noTrialConfig()
 	cfg.SentenceTranslate.Provider = ""
+	// Priced, so the miss below isolates the missing provider, not the price.
+	cfg.Stripe.Costs.DefineWord = config.TokenPrice{WeightIn: 1, WeightOut: 3, Divisor: 3000}
 	cfg.Wiktionary.DBPath = wiktionarytest.Create(t,
 		`{"word":"hello","lang_code":"en","pos":"intj","senses":[{"glosses":["A greeting."]}]}`,
 	)

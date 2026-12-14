@@ -3,6 +3,7 @@ package wordlist
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"enx-api/dictionary"
@@ -32,11 +33,36 @@ func (c *countingEcdict) Lookup(context.Context, string) (dictionary.Entry, erro
 	return dictionary.Entry{}, dictionary.ErrNotInDictionary
 }
 
-// storedSenses is the production reader with the English AI table wired.
-func storedSenses(t *testing.T, ent dictionary.Entitlements, ecdict dictionary.ExternalDictionary, wiktionary dictionary.Wiktionary) EnglishSenses {
+// countingDefiner is a model that must never be asked: it counts its calls.
+type countingDefiner struct{ calls int }
+
+func (c *countingDefiner) DefineEnglishWord(context.Context, string) (dictionary.EnglishModelDefinition, dictionary.AIUsage, error) {
+	c.calls++
+	return dictionary.EnglishModelDefinition{IsWord: true, Quality: 9, Senses: []dictionary.Sense{{POS: "noun", Gloss: "Generated."}}}, dictionary.AIUsage{}, nil
+}
+
+// richBilling and openLimiter let the model run, so a call would be possible.
+type richBilling struct{}
+
+func (richBilling) Priced() bool                                   { return true }
+func (richBilling) Balance(context.Context, string) (int64, error) { return 100, nil }
+func (richBilling) Settle(context.Context, string, dictionary.AIUsage) (int64, error) {
+	return 1, nil
+}
+
+type openLimiter struct{}
+
+func (openLimiter) AllowCall(string) bool       { return true }
+func (openLimiter) AllowCacheWrite(string) bool { return true }
+
+// storedSenses is the production reader with the English AI table wired and a
+// model enabled, so any attempt to generate shows in definer.calls.
+func storedSenses(t *testing.T, ent dictionary.Entitlements, ecdict dictionary.ExternalDictionary, wiktionary dictionary.Wiktionary, definer *countingDefiner) EnglishSenses {
 	t.Helper()
 	service := dictionary.NewService(adapters.NewWords(testDB), ecdict, ent, wiktionary)
 	service.UseEnglishAI(adapters.NewAIEnglishDefinitions(testDB))
+	service.EnableAI(nil, richBilling{}, openLimiter{}, dictionary.AIConfig{MinQuality: 1, PromptVersion: "test"})
+	service.EnableEnglishAI(definer, "test")
 	return service
 }
 
@@ -58,21 +84,25 @@ func TestListHandlerShowsStoredEnglishAIDefinitionsToUsersWhoMayUseAI(t *testing
 		`{"word":"wlaiknown","lang_code":"en","pos":"noun","senses":[{"glosses":["From Wiktionary."]}]}`,
 	))
 	user := "u-" + t.Name()
-	for _, english := range []string{"wlaionly", "wlaiknown", "wlainorow"} {
+	// wlaionly is spelled with a curly apostrophe: ordinary identity resolution
+	// canonicalises it, misses the live row and would go on to ECDICT.
+	only := "wlai’only"
+	for _, english := range []string{only, "wlaiknown", "wlainorow"} {
 		insert(t, user, seed{english: english, chinese: "中", count: 1, createdAt: day, updatedAt: day})
 	}
-	pronounce(t, "wlaionly", "ecdict-ipa")
-	storeAI(t, "wlaionly",
+	pronounce(t, only, "ecdict-ipa")
+	storeAI(t, only,
 		dictionary.Sense{POS: "noun", Gloss: "From the AI."}, dictionary.Sense{POS: "verb", Gloss: "Second."})
 	storeAI(t, "wlaiknown", dictionary.Sense{POS: "noun", Gloss: "AI loses to Wiktionary."})
 	ecdict := &countingEcdict{}
 	ent := &entitled{allowed: true}
+	definer := &countingDefiner{}
 	before := wordRows(t)
 
-	_, words := explained(t, NewHandler(wordList, speaks{lang: dictionary.LanguageEnglish}, storedSenses(t, ent, ecdict, wiktionary)), user)
+	_, words := explained(t, NewHandler(wordList, speaks{lang: dictionary.LanguageEnglish}, storedSenses(t, ent, ecdict, wiktionary, definer)), user)
 
 	for english, want := range map[string]string{
-		"wlaionly":  `{"english":"wlaionly","chinese":"","pronunciation":"","sense":{"pos":"noun","gloss":"From the AI."}}`,
+		only:        `{"english":"wlai’only","chinese":"","pronunciation":"","sense":{"pos":"noun","gloss":"From the AI."}}`,
 		"wlaiknown": `{"english":"wlaiknown","chinese":"","pronunciation":"","sense":{"pos":"noun","gloss":"From Wiktionary."}}`,
 		"wlainorow": `{"english":"wlainorow","chinese":"","pronunciation":"","sense":null}`,
 	} {
@@ -83,6 +113,9 @@ func TestListHandlerShowsStoredEnglishAIDefinitionsToUsersWhoMayUseAI(t *testing
 	}
 	if ecdict.lookups != 0 {
 		t.Errorf("ECDICT lookups = %d, want 0", ecdict.lookups)
+	}
+	if definer.calls != 0 {
+		t.Errorf("model calls = %d, want 0", definer.calls)
 	}
 	if after := wordRows(t); !equal(after, before) {
 		t.Errorf("words rows = %v, want unchanged %v", after, before)
@@ -103,17 +136,58 @@ func TestListHandlerHidesStoredEnglishAIDefinitionsFromUsersWhoMayNot(t *testing
 			insert(t, user, seed{english: english, count: 1, createdAt: day, updatedAt: day})
 			storeAI(t, english, dictionary.Sense{POS: "noun", Gloss: "Hidden."})
 
-			_, words := explained(t, NewHandler(wordList, speaks{lang: dictionary.LanguageEnglish}, storedSenses(t, ent, &countingEcdict{}, wiktionary)), user)
+			_, words := explained(t, NewHandler(wordList, speaks{lang: dictionary.LanguageEnglish}, storedSenses(t, ent, &countingEcdict{}, wiktionary, &countingDefiner{})), user)
 
 			assertExplanation(t, english, words[english], `{"english":"`+english+`","chinese":"","pronunciation":"","sense":null}`)
 		})
 	}
 }
 
+// The entitlement is asked only when a word misses Wiktionary, and again for
+// each request: a page of Wiktionary hits costs no check and nothing is cached.
+func TestListHandlerAsksEntitlementLazilyAndPerRequest(t *testing.T) {
+	wiktionary := adapters.OpenWiktionary(wiktionarytest.Create(t,
+		`{"word":"wllazyhit","lang_code":"en","pos":"noun","senses":[{"glosses":["Hit."]}]}`,
+	))
+	hitUser, missUser := "u-hit-"+t.Name(), "u-miss-"+t.Name()
+	insert(t, hitUser, seed{english: "wllazyhit", count: 1, createdAt: day, updatedAt: day})
+	insert(t, missUser, seed{english: "wllazymiss", count: 1, createdAt: day, updatedAt: day})
+	ent := &entitled{allowed: true}
+	handler := NewHandler(wordList, speaks{lang: dictionary.LanguageEnglish}, storedSenses(t, ent, &countingEcdict{}, wiktionary, &countingDefiner{}))
+
+	explained(t, handler, hitUser)
+	if ent.asked != 0 {
+		t.Errorf("entitlement checks after a page of Wiktionary hits = %d, want 0", ent.asked)
+	}
+	explained(t, handler, missUser)
+	explained(t, handler, missUser)
+	if ent.asked != 2 {
+		t.Errorf("entitlement checks after two requests with a miss = %d, want 2", ent.asked)
+	}
+}
+
+// wordRows is an ordered snapshot of every column of every words row.
 func wordRows(t *testing.T) (rows []string) {
 	t.Helper()
-	if err := testDB.Raw("SELECT id || '|' || english || '|' || COALESCE(chinese, 'NULL') || '|' || COALESCE(pronunciation, 'NULL') || '|' || updated_at FROM words ORDER BY english").Scan(&rows).Error; err != nil {
+	result, err := testDB.Raw("SELECT * FROM words ORDER BY id").Rows()
+	if err != nil {
 		t.Fatal(err)
+	}
+	defer result.Close()
+	columns, err := result.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for result.Next() {
+		values := make([]any, len(columns))
+		pointers := make([]any, len(columns))
+		for i := range values {
+			pointers[i] = &values[i]
+		}
+		if err := result.Scan(pointers...); err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, fmt.Sprint(values...))
 	}
 	return rows
 }
