@@ -97,18 +97,18 @@ describe('hover sentence translate (ADR-068)', () => {
     ;(chrome.storage.local.set as jest.Mock).mockReset()
   })
 
-  it('defaults both switches on and disables shade when translate is off', async () => {
+  it('defaults translate off with shade disabled, and enables shade when translate is turned on', async () => {
     storedPrefs()
     render(<Options />)
     const translate = await screen.findByTestId('hover-sentence-translate-toggle')
     const shade = screen.getByTestId('hover-sentence-shade-toggle')
-    expect(translate).toBeChecked()
+    expect(translate).not.toBeChecked()
     expect(shade).toBeChecked()
-    expect(shade).not.toBeDisabled()
+    expect(shade).toBeDisabled()
 
     fireEvent.click(translate)
-    await waitFor(() => expect(translate).not.toBeChecked())
-    expect(shade).toBeDisabled()
+    await waitFor(() => expect(translate).toBeChecked())
+    expect(shade).not.toBeDisabled()
   })
 
   it('persists the translate switch', async () => {
@@ -117,12 +117,12 @@ describe('hover sentence translate (ADR-068)', () => {
     const translate = await screen.findByTestId('hover-sentence-translate-toggle')
     fireEvent.click(translate)
     await waitFor(() =>
-      expect(stored['enx-hover-sentence-translate-enabled']).toBe(false)
+      expect(stored['enx-hover-sentence-translate-enabled']).toBe(true)
     )
   })
 
   it('persists the shade switch through Options', async () => {
-    const stored = storedPrefs()
+    const stored = storedPrefs({ 'enx-hover-sentence-translate-enabled': true })
     render(<Options />)
     const shade = await screen.findByTestId('hover-sentence-shade-toggle')
     fireEvent.click(shade)

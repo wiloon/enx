@@ -10,6 +10,7 @@ import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import {
   clickWord,
+  enableHoverSentenceTranslate,
   enableLearningMode,
   mockBackendFetch,
   openSidePanel,
@@ -174,6 +175,7 @@ test.describe('Side Panel sentence span pairs (ADR-103)', () => {
             ],
           },
         })
+        await enableHoverSentenceTranslate(context, extensionId)
         await page.goto(PAGE_PATH, { waitUntil: 'domcontentloaded' })
         await enableLearningMode(page, extensionId)
         await waitForContentScript(page)

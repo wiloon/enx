@@ -10,7 +10,7 @@ import {
 
 // Options-page state for the hover sentence-translate switches (ADR-068).
 export const useHoverSentenceTranslate = () => {
-  const [translateEnabled, setTranslateEnabled] = useState(true)
+  const [translateEnabled, setTranslateEnabled] = useState(false)
   const [shadeEnabled, setShadeEnabled] = useState(true)
 
   useEffect(() => {
