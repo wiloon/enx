@@ -476,6 +476,8 @@ export class ApiService {
         name,
         join_credits: joinCredits,
         ends_at: endsAt,
+        // The form has no expiry picker yet (#1631): credits never expire.
+        join_credits_expiry: { kind: 'never' },
       }),
     })
   }
