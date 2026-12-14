@@ -10,6 +10,14 @@ import (
 	"enx-api/wiktionarybuild/wiktionarytest"
 )
 
+// helloWiktionary is a Wiktionary database that knows only "hello".
+func helloWiktionary(t *testing.T) string {
+	t.Helper()
+	return wiktionarytest.Create(t,
+		`{"word":"hello","lang_code":"en","pos":"intj","senses":[{"glosses":["A greeting."]}]}`,
+	)
+}
+
 // ADR-135: reading a stored English AI definition depends on AI access, not on
 // a define-word provider. With no provider configured an entitled user still
 // gets it from the Word List and from English Word Lookup, and a word with no
@@ -19,9 +27,7 @@ func TestE2E_StoredEnglishAIDefinitionIsReadWithoutAProvider(t *testing.T) {
 	cfg.SentenceTranslate.Provider = ""
 	// Priced, so the miss below isolates the missing provider, not the price.
 	cfg.Stripe.Costs.DefineWord = config.TokenPrice{WeightIn: 1, WeightOut: 3, Divisor: 3000}
-	cfg.Wiktionary.DBPath = wiktionarytest.Create(t,
-		`{"word":"hello","lang_code":"en","pos":"intj","senses":[{"glosses":["A greeting."]}]}`,
-	)
+	cfg.Wiktionary.DBPath = helloWiktionary(t)
 	base, _, token := adminDictEnvWithConfig(t, cfg)
 	const wordID = "e2e-stored-english-ai-rizzler"
 	t.Cleanup(func() {
