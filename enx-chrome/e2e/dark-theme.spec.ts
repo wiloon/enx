@@ -56,10 +56,13 @@ async function popoverBackground(
 async function isDark(page: Page, colour: string) {
   return page.evaluate(value => {
     const canvas = document.createElement('canvas').getContext('2d')!
-    canvas.fillStyle = '#000'
+    // Seed with white so an unparsable colour reads as light, never dark.
+    canvas.fillStyle = '#fff'
     canvas.fillStyle = value
     canvas.fillRect(0, 0, 1, 1)
-    const [r, g, b] = canvas.getImageData(0, 0, 1, 1).data
+    const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data
+    // A transparent background paints nothing: it proves no theme colour.
+    if (a !== 255) throw new Error(`background is not opaque: ${value}`)
     return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.35
   }, colour)
 }

@@ -129,7 +129,7 @@ describe('a session whose article-choice read is still pending', () => {
     watchDocument()
     colorSchemeAdds = 0 // the always-on theme watcher registers at load
 
-    const first =send({ action: 'enxRun' })
+    const first = send({ action: 'enxRun' })
     await settle()
     await send({ action: 'enxStop' })
     const second = send({ action: 'enxRun' })
