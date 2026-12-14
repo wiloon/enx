@@ -130,6 +130,41 @@ func TestPutRoundTripsSentenceSpanPairs(t *testing.T) {
 	}
 }
 
+func TestExplanationLanguageSwitchWire(t *testing.T) {
+	store := newStore()
+	h := handler(store, entitlement.Status{}) // signed in, no AI entitlement
+	get := func() string {
+		return wire(t, request(h.Get, http.MethodGet, "u1", ""), "explanationLanguageSwitch")
+	}
+	const unset = `{"editable":true,"effective":true,"value":null}`
+
+	if got := get(); got != unset {
+		t.Fatalf("unset GET = %s, want %s", got, unset)
+	}
+	for _, on := range []string{"true", "false"} {
+		want := `{"editable":true,"effective":` + on + `,"value":` + on + `}`
+		put := request(h.Update, http.MethodPut, "u1", `{"explanationLanguageSwitch":`+on+`}`)
+		if got := wire(t, put, "explanationLanguageSwitch"); got != want {
+			t.Errorf("PUT %s = %s, want %s", on, got, want)
+		}
+		if got := get(); got != want {
+			t.Errorf("GET after PUT %s = %s, want %s", on, got, want)
+		}
+	}
+	put := request(h.Update, http.MethodPut, "u1", `{"explanationLanguageSwitch":null}`)
+	if got := wire(t, put, "explanationLanguageSwitch"); got != unset {
+		t.Errorf("PUT null = %s, want %s", got, unset)
+	}
+	if got := get(); got != unset {
+		t.Errorf("GET after PUT null = %s, want %s", got, unset)
+	}
+
+	w := request(h.Update, http.MethodPut, "u1", `{"explanationLanguageSwitch":"yes"}`)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "invalid_value") {
+		t.Errorf("non-boolean PUT: status %d body %s, want 400 invalid_value", w.Code, w.Body)
+	}
+}
+
 func TestPutStoresAndClears(t *testing.T) {
 	store := newStore()
 	h := handler(store, subscriber)
