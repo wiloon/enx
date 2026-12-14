@@ -1218,4 +1218,27 @@ describe('AI word fallback', () => {
     expect(screen.queryByText(/The AI has no definition/)).toBeNull()
     expect(aiButton()).toBeEnabled()
   })
+
+  it('shows the one-time notice with the first AI result and sets the preference', async () => {
+    mockAi.mockResolvedValue(aiFound)
+    ;(apiService.getPreferences as jest.Mock).mockResolvedValue({
+      success: true,
+      data: {
+        aiWordFallbackNoticeAck: { value: null, effective: false },
+      },
+    })
+    ;(apiService.updatePreferences as jest.Mock).mockResolvedValue({
+      success: true,
+    })
+    await withMiss()
+
+    await click(aiButton()!)
+
+    expect(
+      await screen.findByText(/Only this word was sent to an AI provider/)
+    ).toBeInTheDocument()
+    expect(apiService.updatePreferences).toHaveBeenCalledWith({
+      aiWordFallbackNoticeAck: true,
+    })
+  })
 })
