@@ -88,6 +88,9 @@ import {
   stopReading,
 } from './readingTracker'
 import { listenForStandDown } from '@/lib/orphanStandDown'
+import { extensionThemeDeps } from '@/lib/pageTheme'
+import { watchTheme } from '@/lib/themeWatch'
+import { createThemedMountPoints } from './themedMountPoints'
 import {
   mayOpenAccountSidePanel,
   type LearningAccess,
@@ -283,6 +286,13 @@ type OverlayElement = HTMLElement & {
 // is appended at the end of this file; every root below comes from it.
 const contentErrorReporting = startContentErrorReporting()
 
+// ADR-087: every shadow root's mount point carries the ENX theme class (a
+// class cannot go on a shadow root itself). The resolved theme is cached from
+// storage and the system scheme; a change retags every mount point still on
+// the page. The watch is stopped on orphan stand-down.
+const themedMountPoints = createThemedMountPoints(() => themeWatch.current())
+const themeWatch = watchTheme(extensionThemeDeps(), themedMountPoints.retag)
+
 // Content is rendered inside a shadow root so Tailwind classes can't leak
 // into (or be overridden by) the host page's styles.
 const mountShadowRoot = (host: HTMLElement, mountPointStyle = ''): Root => {
@@ -294,6 +304,7 @@ const mountShadowRoot = (host: HTMLElement, mountPointStyle = ''): Root => {
 
   const mountPoint = document.createElement('div')
   mountPoint.style.cssText = mountPointStyle
+  themedMountPoints.track(mountPoint)
   shadowRoot.appendChild(mountPoint)
   return contentErrorReporting.createRoot(mountPoint)
 }
@@ -803,6 +814,7 @@ const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) => {
 const articleChoice = createPageArticleChoice({
   document,
   storage: chrome.storage.local,
+  themeTrack: themedMountPoints.track,
   available: () =>
     !standDown.isStoodDown() &&
     articleChoiceAvailable(window.location, siteOrigins),
@@ -1622,6 +1634,7 @@ const disableEnx = ({ keepPopover = false } = {}) => {
 // standDown.isStoodDown() and abandons.
 const standDownOrphan = () => {
   console.log('ENX: orphaned content script standing down')
+  themeWatch.stop()
   disconnectTomeshelfWatch()
   autoEnableEpoch++
   articleChoice.abandon()
