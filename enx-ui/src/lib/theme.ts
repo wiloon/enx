@@ -17,7 +17,10 @@ export const DEFAULT_THEME_PREFERENCE: ThemePreference = 'system'
 
 // An unknown, missing or corrupt stored value counts as `system`.
 export function parseThemePreference(raw: unknown): ThemePreference {
-  return THEME_PREFERENCES.find(p => p === raw) ?? DEFAULT_THEME_PREFERENCE
+  for (const preference of THEME_PREFERENCES) {
+    if (preference === raw) return preference
+  }
+  return DEFAULT_THEME_PREFERENCE
 }
 
 export function resolveTheme(
