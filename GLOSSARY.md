@@ -170,7 +170,7 @@ _Avoid_: 熟练度、mastery level（`mastery` 在 IELTS 词表语境另有含�
 _Avoid_: 选择翻译、划句翻译
 
 **悬停整句翻译（hover sentence translation）**：
-**仅 enx-chrome**：指针在正文某个词上停留片刻，该词所在句子的句尾出现翻译按钮，点它把整句发到 Side Panel 翻译。不查词、不计查词次数。用户可在设置里关闭。见 adr-068。
+**仅 enx-chrome**：指针在正文某个词上停留片刻，该词所在句子的句尾出现翻译按钮，点它把整句发到 Side Panel 翻译。不查词、不计查词次数。用户可在设置里关闭。见 adr-149。
 _Avoid_: 悬停翻译（易误解为悬停即翻译）、hover lookup
 
 **书（book）/ 书标识（book key）**：
