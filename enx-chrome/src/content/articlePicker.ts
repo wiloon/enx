@@ -57,8 +57,23 @@ export function articleSelector(node: Element): string | null {
   return null
 }
 
+// ADR-087: the outline and hint sit in a wrapper that carries the ENX theme
+// class; `display: contents` keeps it out of layout.
+const themedWrapper = (
+  doc: Document,
+  themeTrack: (element: HTMLElement) => void
+): HTMLDivElement => {
+  const wrapper = doc.createElement('div')
+  wrapper.dataset.enxTheme = ''
+  wrapper.style.display = 'contents'
+  themeTrack(wrapper)
+  return wrapper
+}
+
 export function startArticlePicker(deps: {
   document: Document
+  /** Tags an element inside a shadow root with the ENX theme (ADR-087). */
+  themeTrack: (element: HTMLElement) => void
   confirm: (node: Element) => void
   cancel: () => void
 }): () => void {
@@ -84,7 +99,9 @@ export function startArticlePicker(deps: {
   hint.setAttribute('role', 'status')
   hint.textContent =
     'Choose article · Point at the article · Click to confirm · Esc to cancel'
-  shadow.append(style, outline, hint)
+  const wrapper = themedWrapper(doc, deps.themeTrack)
+  wrapper.append(outline, hint)
+  shadow.append(style, wrapper)
   doc.documentElement.append(host)
   let selected: Element | null = null
   const paint = () => {
@@ -166,7 +183,8 @@ export function startArticlePicker(deps: {
 export function showArticleChoiceNotice(
   doc: Document,
   message: string,
-  error = false
+  error: boolean,
+  themeTrack: (element: HTMLElement) => void
 ): () => void {
   const host = doc.createElement('div')
   host.id = 'enx-article-choice-notice'
@@ -189,7 +207,9 @@ export function showArticleChoiceNotice(
     'rounded px-2 py-1 text-xs text-brand hover:bg-brand-muted active:scale-95 focus-visible:outline-2 focus-visible:outline-brand'
   close.onclick = () => host.remove()
   notice.append(text, close)
-  shadow.append(style, notice)
+  const wrapper = themedWrapper(doc, themeTrack)
+  wrapper.append(notice)
+  shadow.append(style, wrapper)
   doc.documentElement.append(host)
   return () => host.remove()
 }

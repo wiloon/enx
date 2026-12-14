@@ -145,7 +145,7 @@ test.describe('admin-users (signed in)', { tag: '@signed-in' }, () => {
     await page.screenshot({ path: 'test-results/admin-users-list.png' })
   })
 
-  test.describe('on a phone', () => {
+  test.describe('on a phone', { tag: '@mobile' }, () => {
     test.use({ viewport: { width: 390, height: 844 } })
 
     test('gives the email search a usable width', async ({ page }) => {

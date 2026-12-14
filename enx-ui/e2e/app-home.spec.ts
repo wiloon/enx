@@ -88,27 +88,36 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
     expect(box.y + box.height).toBeLessThanOrEqual(height)
   }
 
-  test('fits the onboarding card on a phone', async ({ page }) => {
-    await openHome(page, 0)
+  test(
+    'fits the onboarding card on a phone',
+    { tag: '@mobile' },
+    async ({ page }) => {
+      await openHome(page, 0)
 
-    await expect(page.getByText('0 of 3')).toBeVisible()
-    await expectWithinViewport(
-      page,
-      page.getByRole('link', { name: 'Start with a sample article' })
-    )
-    expect(await noSidewaysScroll(page)).toBe(true)
-  })
+      await expect(page.getByText('0 of 3')).toBeVisible()
+      await expectWithinViewport(
+        page,
+        page.getByRole('link', { name: 'Start with a sample article' })
+      )
+      expect(await noSidewaysScroll(page)).toBe(true)
+    }
+  )
 
-  test("fits a returning user's numbers and plan on a phone", async ({
-    page,
-  }) => {
-    await openHome(page, 312)
+  test(
+    "fits a returning user's numbers and plan on a phone",
+    { tag: '@mobile' },
+    async ({ page }) => {
+      await openHome(page, 312)
 
-    await expectWithinViewport(page, page.getByRole('link', { name: /Today/ }))
-    await expectWithinViewport(
-      page,
-      page.getByRole('link', { name: /credits/ })
-    )
-    expect(await noSidewaysScroll(page)).toBe(true)
-  })
+      await expectWithinViewport(
+        page,
+        page.getByRole('link', { name: /Today/ })
+      )
+      await expectWithinViewport(
+        page,
+        page.getByRole('link', { name: /credits/ })
+      )
+      expect(await noSidewaysScroll(page)).toBe(true)
+    }
+  )
 })

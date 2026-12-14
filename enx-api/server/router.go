@@ -207,6 +207,10 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 		sentenceTranslator = aitranslate.Instrument(sentenceTranslator, cfg.SentenceTranslate.Provider, m)
 	}
 
+	// Stored English AI definitions are read without a live model (ADR-135):
+	// reading depends on AI access, not on a provider.
+	dictionaryService.UseEnglishAI(adapters.NewAIEnglishDefinitions(db))
+
 	// The AI word fallback (ADR-045) rides on the same provider, but only a
 	// provider that serves define-word can; others leave it off,
 	// like any optional feature that is not configured.
@@ -233,7 +237,6 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 			if eng, ok := aitranslate.AsEnglishWordDefiner(sentenceTranslator); ok {
 				dictionaryService.EnableEnglishAI(adapters.AIEnglishDefiner{Definer: eng}, wordeng.PromptVersion)
 			}
-			dictionaryService.UseEnglishAI(adapters.NewAIEnglishDefinitions(db))
 			dictionaryService.LimitTrial(trialGate)
 			dictionaryService.UseCandidates(adapters.NewAICandidates(db))
 			if !dictionaryService.AIConfigured() {

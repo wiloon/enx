@@ -34,6 +34,7 @@ function setup(
     document,
     storage: memoryStorage(options.storage),
     available: () => true,
+    themeTrack: jest.fn(),
     mode: { isOn: () => false, stop: jest.fn(), enable: jest.fn(async () => {}) },
     share: {
       enabled: async () => options.sharing ?? true,

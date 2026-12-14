@@ -453,13 +453,13 @@ func (s *Service) keepEnglishAIDefinition(ctx context.Context, english string, d
 		return res, outcomeUnstored
 	}
 	if !inserted {
-		stored, ok, findErr := s.englishAI.Find(ctx, id)
+		stored, findErr := s.storedEnglishAI(ctx, id)
 		if findErr != nil {
 			logger.Errorf("dictionary: could not re-read the English AI definition of %s: %v", english, findErr)
 			return res, outcomeStored
 		}
-		if ok {
-			res.Definition = &EnglishDefinition{Senses: stored.Senses}
+		if stored != nil {
+			res.Definition = stored
 		}
 	}
 	return res, outcomeStored

@@ -252,7 +252,7 @@ const KINDS: Record<string, Kind> = {
     type: 'getOneWord',
     matches: word => request =>
       request.includes('/api/dictionary/entries') &&
-      request.includes(`{"words":["${word}"]}`),
+      request.includes(`"words":["${word}"]`),
     start: clickWord,
     signedOut: word => `sidepanel-dictionary-signed-out-${word}`,
     error: word => `sidepanel-dictionary-error-${word}`,

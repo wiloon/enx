@@ -19,11 +19,13 @@ export function decideLookupArea(facts: {
   return facts.nodeCount === 0 ? stop(failed('no-article-node')) : CONTINUE
 }
 
-/** Step 2: the article text's language. */
+/** Step 2: the article text's language. `skipLanguageCheck` is the one
+ *  explicit "Read anyway" retry (#1866); every other run applies the rule. */
 export function decideArticleText(facts: {
   text: string
+  skipLanguageCheck?: boolean
 }): Stop | Continue {
-  return isChineseArticle(facts.text)
+  return !facts.skipLanguageCheck && isChineseArticle(facts.text)
     ? stop(failed('not-english'))
     : CONTINUE
 }

@@ -86,7 +86,7 @@ func (h *Handler) List(c *gin.Context) {
 	}
 
 	if language == dictionary.LanguageEnglish {
-		if err := explainInEnglish(c.Request.Context(), page.Entries, h.senses); err != nil {
+		if err := explainInEnglish(c.Request.Context(), userID, page.Entries, h.senses); err != nil {
 			logger.Warnf("wordlist: some words of user %s have no English sense: %v", userID, err)
 		}
 	}

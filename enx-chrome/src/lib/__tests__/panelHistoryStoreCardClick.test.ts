@@ -43,7 +43,8 @@ const sentenceWith = (words: WordCardData[]): PanelEntry => ({
   clickedWord: '',
   status: 'loaded',
   chinese: RESTATEMENT,
-  chineseLanguage: 'en',
+  // The nested test cards carry no language, which reads as zh-Hans.
+  chineseLanguage: 'zh-Hans',
   errorMessage: '',
   words,
 })
@@ -108,6 +109,7 @@ describe('a word clicked in a card or sentence (ADR-103 Decision 4)', () => {
         key: 'subsidiary',
         token: 11,
         counts: true,
+        explanationLanguage: 'zh-Hans',
       },
     ])
   })

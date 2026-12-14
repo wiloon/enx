@@ -1,3 +1,4 @@
+import { EnableFailedError, type EnableFailureReason } from '@/lib/enableOutcome'
 import {
   createArticleChoice,
   createArticlePickSession,
@@ -48,6 +49,8 @@ export function createPageArticleChoice(deps: {
   document: Document
   storage: Pick<chrome.storage.StorageArea, 'get' | 'set' | 'remove'>
   available: () => boolean
+  /** Tags an element inside a shadow root with the ENX theme (ADR-087). */
+  themeTrack: (element: HTMLElement) => void
   mode: { isOn: () => boolean; stop: () => void; enable: () => Promise<void> }
   share: {
     enabled: () => Promise<boolean>
@@ -59,6 +62,7 @@ export function createPageArticleChoice(deps: {
 }) {
   const choice = localArticleChoice(deps.document, deps.storage)
   let error: string | undefined
+  let errorReason: EnableFailureReason | undefined
   const ready = choice.load().catch(() => {
     error =
       "Couldn't read your saved article choice. Using automatic detection."
@@ -95,6 +99,8 @@ export function createPageArticleChoice(deps: {
   const abandon = () => {
     operation++
     busy = false
+    error = undefined
+    errorReason = undefined
     stopPicker?.()
     stopPicker = null
     session.abandon()
@@ -107,6 +113,7 @@ export function createPageArticleChoice(deps: {
     stopPicker?.()
     stopPicker = null
     error = undefined
+    errorReason = undefined
     clearNotice?.()
     try {
       await action()
@@ -115,7 +122,12 @@ export function createPageArticleChoice(deps: {
         const message = choice.current().saved
           ? 'Your article choice is remembered for this site.'
           : 'This page only: your choice cannot be remembered or applied to other pages. Reloading restores automatic detection.'
-        clearNotice = showArticleChoiceNotice(deps.document, message)
+        clearNotice = showArticleChoiceNotice(
+          deps.document,
+          message,
+          false,
+          deps.themeTrack
+        )
       }
     } catch (cause) {
       if (pending !== operation) return
@@ -123,14 +135,24 @@ export function createPageArticleChoice(deps: {
         cause instanceof Error
           ? cause.message
           : "Couldn't apply your article choice."
+      errorReason = cause instanceof EnableFailedError ? cause.reason : undefined
       await session.cancel().catch(() => {})
       if (pending === operation)
-        clearNotice = showArticleChoiceNotice(deps.document, error, true)
+        clearNotice = showArticleChoiceNotice(
+          deps.document,
+          error,
+          true,
+          deps.themeTrack
+        )
     } finally {
       if (pending === operation) busy = false
     }
   }
-  const unavailable = () => ({
+  const unavailable = (): {
+    success: boolean
+    error: string | undefined
+    reason?: EnableFailureReason
+  } => ({
     success: false,
     error: busy
       ? 'Please wait for your article choice to finish applying.'
@@ -165,6 +187,7 @@ export function createPageArticleChoice(deps: {
           session.begin()
           stopPicker = startArticlePicker({
             document: deps.document,
+            themeTrack: deps.themeTrack,
             confirm: node => {
               void finish(() => session.confirm(node), true)
             },
@@ -189,7 +212,7 @@ export function createPageArticleChoice(deps: {
       await ready
       if (busy || !deps.available()) return unavailable()
       await finish(() => session.useAutomatic())
-      return { success: !error, error }
+      return { success: !error, error, reason: errorReason }
     },
   }
 }

@@ -1,4 +1,50 @@
 import { articleSelector } from '../articlePicker'
+import { createThemedMountPoints } from '../themedMountPoints'
+
+const themeTrack = jest.fn()
+
+// ADR-087: the picker and the notice mount with the current theme and are
+// retagged on a change, like every other shadow root.
+describe('theme of the picker and the notice', () => {
+  const wrapperOf = (hostId: string) =>
+    document
+      .querySelector(`#${hostId}`)!
+      .shadowRoot!.querySelector('[data-enx-theme]')!
+
+  it.each(['dark', 'light'] as const)(
+    'mounts the picker in the current %s theme and retags it',
+    async theme => {
+      const { startArticlePicker } = await import('../articlePicker')
+      const points = createThemedMountPoints(() => theme)
+      document.body.innerHTML = '<main><p>Hello</p></main>'
+      const stop = startArticlePicker({
+        document,
+        themeTrack: points.track,
+        confirm: jest.fn(),
+        cancel: jest.fn(),
+      })
+      expect(
+        wrapperOf('enx-article-picker').classList.contains('dark')
+      ).toBe(theme === 'dark')
+      points.retag(theme === 'dark' ? 'light' : 'dark')
+      expect(
+        wrapperOf('enx-article-picker').classList.contains('dark')
+      ).toBe(theme !== 'dark')
+      stop()
+    }
+  )
+
+  it('mounts the notice with the current theme', async () => {
+    const { showArticleChoiceNotice } = await import('../articlePicker')
+    const points = createThemedMountPoints(() => 'dark')
+    document.body.innerHTML = ''
+    const clear = showArticleChoiceNotice(document, 'Saved', false, points.track)
+    expect(
+      wrapperOf('enx-article-choice-notice').classList.contains('dark')
+    ).toBe(true)
+    clear()
+  })
+})
 
 it('prefers an escaped id and selects exactly the chosen node', () => {
   document.body.innerHTML =
@@ -28,7 +74,12 @@ it('outlines the hovered node and confirms without sending the click to the page
   const pageClick = jest.fn()
   document.querySelector('p')!.addEventListener('click', pageClick)
   const confirm = jest.fn()
-  const stop = startArticlePicker({ document, confirm, cancel: jest.fn() })
+  const stop = startArticlePicker({
+    document,
+    themeTrack,
+    confirm,
+    cancel: jest.fn(),
+  })
   document
     .querySelector('p')!
     .dispatchEvent(new MouseEvent('pointermove', { bubbles: true }))
@@ -45,7 +96,7 @@ it('widens and narrows without scrolling, never widens to body, and Esc removes 
   document.body.innerHTML = '<main><p>Hello world</p></main>'
   const confirm = jest.fn()
   const cancel = jest.fn()
-  const stop = startArticlePicker({ document, confirm, cancel })
+  const stop = startArticlePicker({ document, themeTrack, confirm, cancel })
   document
     .querySelector('p')!
     .dispatchEvent(new MouseEvent('pointermove', { bubbles: true }))
@@ -63,7 +114,7 @@ it('widens and narrows without scrolling, never widens to body, and Esc removes 
     .dispatchEvent(new MouseEvent('click', { bubbles: true }))
   expect(confirm).toHaveBeenCalledWith(document.querySelector('main'))
   stop()
-  startArticlePicker({ document, confirm, cancel })
+  startArticlePicker({ document, themeTrack, confirm, cancel })
   document.dispatchEvent(
     new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
   )

@@ -46,3 +46,40 @@
   --color-success: oklch(0.58 0.14 150);
   --color-success-foreground: oklch(0.985 0 0);
 }
+
+/* ADR-087: the dark token set. `.dark` sits on <html> for the popup, side panel
+   and options page, and on an element inside each content-script shadow root
+   (a class cannot go on a shadow root itself). Values mirror enx-ui's `.dark`
+   verbatim where it has the token; the brand shades derive from --brand-hue.
+   Tailwind's `dark:` follows this class, not the OS media query. */
+@custom-variant dark (&:is(.dark *));
+
+.dark {
+  --color-background: oklch(0.145 0 0);
+  --color-foreground: oklch(0.985 0 0);
+  --color-muted: oklch(0.269 0 0);
+  --color-muted-foreground: oklch(0.708 0 0);
+  --color-border: oklch(1 0 0 / 10%);
+  --color-primary: oklch(0.922 0 0);
+  --color-primary-foreground: oklch(0.205 0 0);
+  --color-destructive: oklch(0.704 0.191 22.216);
+  --color-brand: oklch(0.7 0.12 var(--brand-hue));
+  --color-brand-foreground: oklch(0.205 0 0);
+  --color-warning: oklch(0.414 0.112 45.904);
+  --color-warning-muted: oklch(0.279 0.077 45.635 / 40%);
+  --color-warning-foreground: oklch(0.924 0.12 95.746);
+
+  /* Extension-only tokens (no enx-ui counterpart): derived from --brand-hue
+     like the brand shades, or paired with the dark token they sit on. */
+  --color-destructive-foreground: oklch(0.205 0 0);
+  --color-brand-muted: oklch(0.27 0.04 var(--brand-hue));
+  --color-span-pair: oklch(0.45 0.09 var(--brand-hue));
+  --color-success: oklch(0.7 0.14 150);
+  --color-success-foreground: oklch(0.205 0 0);
+}
+
+/* The extension's own pages have no page-level background of their own. */
+html.dark body {
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+}

@@ -1,5 +1,6 @@
 import { config } from '@/config/env'
 import AiWordFallbackSetting from '@/components/AiWordFallbackSetting'
+import AppearanceSetting from '@/components/AppearanceSetting'
 import ArticleChoiceSharingSetting from '@/components/ArticleChoiceSharingSetting'
 import ExplanationLanguageSetting from '@/components/ExplanationLanguageSetting'
 import SentenceSpanPairsSetting from '@/components/SentenceSpanPairsSetting'
@@ -36,6 +37,14 @@ function OptionsContent() {
           <p className="text-sm text-brand">
             <span className="font-medium">API:</span> {config.apiBaseUrl}
           </p>
+        </div>
+
+        {/* Appearance (ADR-087) */}
+        <div className="bg-background rounded-lg shadow-lg p-6 mb-6">
+          <h2 className="text-xl font-semibold mb-4 text-foreground">
+            Appearance
+          </h2>
+          <AppearanceSetting />
         </div>
 
         {/* Reading Preferences */}

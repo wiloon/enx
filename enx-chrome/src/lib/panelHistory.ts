@@ -204,6 +204,18 @@ export const wordCardId = (
   language: ExplanationLanguage
 ): string => (language === 'en' ? `${key}\ten` : key)
 
+// The language a word or phrase card is explained in: its own, else the one
+// its gloss was recorded in, else zh-Hans for history saved before either
+// field existed (ADR-138). A follow-up call on the card asks in this one.
+export const wordCardLanguage = (
+  card: Pick<WordCardData, 'explanationLanguage' | 'contextLanguage'>
+): ExplanationLanguage =>
+  card.explanationLanguage ?? card.contextLanguage ?? 'zh-Hans'
+
+export const sentenceCardLanguage = (
+  sentence: Pick<SentenceEntry, 'chineseLanguage'>
+): ExplanationLanguage => sentence.chineseLanguage ?? 'zh-Hans'
+
 export const cardId = (card: WordCardData): string =>
   card.dictionaryStatus === 'none'
     ? card.key

@@ -1311,7 +1311,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             request.word || '',
             request.dictionaryDefinition || '',
             request.dictionarySenses,
-            request.lemmaNote
+            request.lemmaNote,
+            asExplanationLanguage(request.explanationLanguage)
           )
 
         case 'translateSentenceWithWords':
@@ -1831,6 +1832,9 @@ export const handleGetPopupSummary = async (
       trialBalance: Number(credits.trialBalance) || 0,
       trialExpiresAt:
         credits.trialExpiresAt == null ? null : Number(credits.trialExpiresAt),
+      betaBalance: Number(credits.betaBalance) || 0,
+      betaExpiresAt:
+        credits.betaExpiresAt == null ? null : Number(credits.betaExpiresAt),
       subscriptionStatus:
         typeof subscription?.status === 'string' ? subscription.status : 'none',
     }
@@ -1995,6 +1999,7 @@ const handleTranslateSentenceWithWords = async (
         dictionaryDefinition: w.dictionaryDefinition || '',
         ...senseFields(w.dictionarySenses, w.lemmaNote),
       })),
+      ...(explanationLanguage ? { explanationLanguage } : {}),
     }),
   })
 
@@ -2031,7 +2036,8 @@ const handleTranslateWordInContext = async (
   word: string,
   dictionaryDefinition: string,
   dictionarySenses?: string[],
-  lemmaNote?: string
+  lemmaNote?: string,
+  explanationLanguage?: ExplanationLanguage
 ) => {
   if (!sentence || sentence.trim() === '' || !word || word.trim() === '') {
     return { success: false, error: 'sentence and word are required' }
@@ -2044,6 +2050,7 @@ const handleTranslateWordInContext = async (
       word: word.trim(),
       dictionaryDefinition,
       ...senseFields(dictionarySenses, lemmaNote),
+      ...(explanationLanguage ? { explanationLanguage } : {}),
     }),
   })
 

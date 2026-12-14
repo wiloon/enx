@@ -26,6 +26,13 @@ function matches(re: unknown, text: string): boolean {
   return re instanceof RegExp && re.test(text)
 }
 
+// Playwright accepts one pattern or a list for grepInvert.
+function excludes(p: Project, text: string): boolean {
+  const { grepInvert } = p
+  const list = Array.isArray(grepInvert) ? grepInvert : [grepInvert]
+  return list.some((re) => matches(re, text))
+}
+
 const specFiles = readdirSync(join(__dirname, '../../e2e')).filter((f) =>
   f.endsWith('.spec.ts')
 )
@@ -36,7 +43,7 @@ function matchedSpecs(p: Project): string[] {
 }
 
 describe('e2eProjects without credentials', () => {
-  const projects = e2eProjects({ loginAvailable: false })
+  const projects = e2eProjects({ loginAvailable: false, includeMobile: true })
 
   it('leaves auth-setup out', () => {
     expect(byName(projects, AUTH_SETUP_PROJECT)).toBeUndefined()
@@ -52,7 +59,7 @@ describe('e2eProjects without credentials', () => {
 })
 
 describe('e2eProjects with credentials', () => {
-  const projects = e2eProjects({ loginAvailable: true })
+  const projects = e2eProjects({ loginAvailable: true, includeMobile: true })
 
   it('puts auth-setup first, matching auth.setup.ts, with no retries', () => {
     const setup = projects[0]
@@ -69,16 +76,67 @@ describe('e2eProjects with credentials', () => {
 })
 
 describe.each([false, true])(
+  'e2eProjects mobile switch (loginAvailable=%s)',
+  (flag) => {
+    // The literal the specs use, not the constant the filters are built from.
+    const mobileTitle = 'a test @mobile'
+    const nonSetup = [
+      'chromium',
+      'chromium-signed-in',
+      'chromium-default-zh',
+      'chromium-cn',
+    ]
+
+    it.each(nonSetup)('excludes @mobile from %s by default', (name) => {
+      const projects = e2eProjects({
+        loginAvailable: flag,
+        includeMobile: false,
+      })
+      const p = must(projects, name)
+      expect(excludes(p, mobileTitle)).toBe(true)
+      expect(excludes(p, 'a plain test')).toBe(false)
+    })
+
+    it('still keeps @signed-in out of chromium when mobile is off', () => {
+      const projects = e2eProjects({
+        loginAvailable: flag,
+        includeMobile: false,
+      })
+      expect(excludes(must(projects, 'chromium'), 'a test @signed-in')).toBe(
+        true
+      )
+    })
+
+    it('leaves the auth-setup project unchanged', () => {
+      const off = e2eProjects({ loginAvailable: flag, includeMobile: false })
+      const on = e2eProjects({ loginAvailable: flag, includeMobile: true })
+      expect(byName(off, AUTH_SETUP_PROJECT)).toEqual(
+        byName(on, AUTH_SETUP_PROJECT)
+      )
+      expect(byName(off, AUTH_SETUP_PROJECT)?.grepInvert).toBeUndefined()
+    })
+
+    it.each(nonSetup)('excludes nothing mobile from %s when on', (name) => {
+      const projects = e2eProjects({
+        loginAvailable: flag,
+        includeMobile: true,
+      })
+      expect(excludes(must(projects, name), mobileTitle)).toBe(false)
+    })
+  }
+)
+
+describe.each([false, true])(
   'e2eProjects routing (loginAvailable=%s)',
   (flag) => {
-    const projects = e2eProjects({ loginAvailable: flag })
+    const projects = e2eProjects({ loginAvailable: flag, includeMobile: true })
     // The literal the specs use, not the constant the filters are built from.
     const signedInTitle = 'a test @signed-in'
 
     it('keeps @signed-in titles out of chromium only', () => {
-      const { grepInvert } = must(projects, 'chromium')
-      expect(matches(grepInvert, signedInTitle)).toBe(true)
-      expect(matches(grepInvert, 'a plain test')).toBe(false)
+      const p = must(projects, 'chromium')
+      expect(excludes(p, signedInTitle)).toBe(true)
+      expect(excludes(p, 'a plain test')).toBe(false)
     })
 
     it('sends only @signed-in titles to chromium-signed-in', () => {

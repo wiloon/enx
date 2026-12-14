@@ -71,6 +71,14 @@ const FAILURE_MESSAGES: Record<EnableFailureReason, string> = {
 export const failureMessage = (reason: EnableFailureReason): string =>
   FAILURE_MESSAGES[reason]
 
+/** A failed enable thrown through a flow that reports errors as text, so the
+ *  typed reason survives to the popup (#1866). */
+export class EnableFailedError extends Error {
+  constructor(readonly reason: EnableFailureReason) {
+    super(failureMessage(reason))
+  }
+}
+
 // Failures worth telling us about. 'unsupported-page' is a deliberate gate
 // (a user on an X timeline), 'session-expired' is the user's own state and
 // 'lookup-failed' is usually the network -- none of them say "this page's
