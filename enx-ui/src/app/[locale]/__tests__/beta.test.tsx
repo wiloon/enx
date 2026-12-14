@@ -77,8 +77,8 @@ const COPY = {
       /随时调整或终止该计划。已发放的积分你仍然保留/,
     ],
     channels: [
-      /工具栏弹窗中的“Send feedback”/,
-      /账户菜单中的“Send feedback”/,
+      /扩展工具栏弹窗中的“发送反馈”（Send feedback）。/,
+      /网站账户菜单中的“发送反馈”（Send feedback）、页脚中的“发送反馈”，以及每个帮助页末尾的“发送反馈”（Send feedback）。/,
       /发送邮件/,
     ],
   },
