@@ -284,7 +284,9 @@ describe('a definition in another language than the click assumed', () => {
     await waitFor(() => expect(greatCards()).toHaveLength(1))
   }
 
-  it('records the actual language, replaces the older card and finishes the chain on the new one', async () => {
+  // Seeds the older card, clicks "great" with its dictionary answer held back,
+  // and returns the resolver once both cards show.
+  const clickWithHeldAnswer = async () => {
     await olderCard()
     const answer = deferred<unknown>()
     dictionary = () => answer.promise
@@ -292,7 +294,13 @@ describe('a definition in another language than the click assumed', () => {
 
     selectWord('great')
     await waitFor(() => expect(greatCards()).toHaveLength(2))
-    await act(async () => answer.resolve(enDefinition('great', 'newer gloss')))
+    return () =>
+      act(async () => answer.resolve(enDefinition('great', 'newer gloss')))
+  }
+
+  it('records the actual language, replaces the older card and finishes the chain on the new one', async () => {
+    const resolveAnswer = await clickWithHeldAnswer()
+    await resolveAnswer()
 
     await waitFor(() =>
       expect(greatCards()[0]).toHaveTextContent('new meaning')
@@ -307,16 +315,10 @@ describe('a definition in another language than the click assumed', () => {
   })
 
   it('waits for Undo after a Clear, then continues on the restored card', async () => {
-    await olderCard()
-    const answer = deferred<unknown>()
-    dictionary = () => answer.promise
-    context = () => ({ success: true, chinese: 'new meaning' })
-
-    selectWord('great')
-    await waitFor(() => expect(greatCards()).toHaveLength(2))
+    const resolveAnswer = await clickWithHeldAnswer()
     fireEvent.click(screen.getByTestId('sidepanel-clear-all'))
     await screen.findByTestId('sidepanel-undo-clear')
-    await act(async () => answer.resolve(enDefinition('great', 'newer gloss')))
+    await resolveAnswer()
     expect(sentTypes('translateWordInContext')).toHaveLength(0)
 
     fireEvent.click(screen.getByTestId('sidepanel-undo-clear'))
