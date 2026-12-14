@@ -116,7 +116,7 @@ export interface WordCardData {
 // Decision B2), so the two origins stay structurally separate.
 export interface SentenceEntry {
   kind: 'sentence'
-  // sentenceCardId(sentence): one card per sentence in the whole history.
+  // sentenceCardId(sentence, language): one card per sentence and language.
   id: string
   token?: number
   // When the in-flight request was sent (ADR-090 Decision 5).
@@ -165,8 +165,13 @@ const hash53 = (text: string): string => {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
 }
 
-export const sentenceCardId = (sentence: string): string =>
-  `s-${hash53(normalizeCardText(sentence))}`
+// One card per sentence and explanation language (ADR-138). Without a
+// language this is the bare id cards stored before the language suffix carry.
+export const sentenceCardId = (
+  sentence: string,
+  language?: ExplanationLanguage
+): string =>
+  `s-${hash53(normalizeCardText(sentence))}${language ? `\t${language}` : ''}`
 
 // A nested card of any kind, or a top-level word card from a page click.
 export const wordCardKey = (word: string): string => normalizeCardText(word)

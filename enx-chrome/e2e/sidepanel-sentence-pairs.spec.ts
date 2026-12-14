@@ -5,13 +5,14 @@
 // Playwright can't drive Chrome's real side panel UI, so the panel runs as an
 // ordinary extension tab at sidepanel.html?tabId=<page tab>.
 
-import type { BrowserContext, Page } from '@playwright/test'
-import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
+import type { Page } from '@playwright/test'
+import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import {
   clickWord,
   enableLearningMode,
   mockBackendFetch,
+  openSidePanel,
   translatePosts,
   waitForContentScript,
 } from './helpers'
@@ -89,23 +90,6 @@ const PATHS = [
     anchor: ['companies'],
   },
 ]
-
-async function openPanel(
-  context: BrowserContext,
-  extensionId: string
-): Promise<Page> {
-  const panel = await context.newPage()
-  await panel.goto(`chrome-extension://${extensionId}/popup.html`)
-  const tabId = await panel.evaluate(
-    async url => (await chrome.tabs.query({ url }))[0].id!,
-    `${FIXTURE_ORIGIN}${PAGE_PATH}`
-  )
-  await panel.setViewportSize({ width: 360, height: 640 })
-  await panel.goto(
-    `chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`
-  )
-  return panel
-}
 
 // Client box of the first line of `text` inside the card paragraph `side`.
 const boxOf = (panel: Page, side: Side, text: string) =>
@@ -194,7 +178,7 @@ test.describe('Side Panel sentence span pairs (ADR-103)', () => {
         await enableLearningMode(page, extensionId)
         await waitForContentScript(page)
 
-        const panel = await openPanel(context, extensionId)
+        const panel = await openSidePanel(context, extensionId, PAGE_PATH)
         await path.send(page)
 
         await expect(panel.getByTestId(SENTENCE)).toHaveText(ORIGINAL)

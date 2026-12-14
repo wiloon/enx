@@ -1,6 +1,7 @@
 import { BrowserContext, expect, Locator, Page } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { FIXTURE_ORIGIN } from './auth'
 import { scaled } from './timeout-scale'
 
 /**
@@ -715,12 +716,20 @@ export async function mockBackendFetch(
           ) {
             await new Promise(() => {})
           }
+          // The reply follows the request's explanationLanguage (ADR-146):
+          // a Chinese translation for zh-Hans, an English restatement for en.
+          // A request without one gets the default '译文'.
+          const askedIn = body.explanationLanguage as string | undefined
+          const sentenceText =
+            askedIn === 'en' ? 'An English restatement.' : '译文'
+          const answeredIn = askedIn ? { explanationLanguage: askedIn } : {}
           // ADR-023 Decision 9: one combined call glosses every absorbed word.
           if (url.includes('/api/translate/sentence-with-words')) {
             const words = (body.words ?? []) as { word: string }[]
             return new Response(
               JSON.stringify({
-                chinese: '译文',
+                chinese: sentenceText,
+                ...answeredIn,
                 words: words.map(w => ({
                   word: w.word,
                   chinese: `${w.word}义`,
@@ -741,7 +750,11 @@ export async function mockBackendFetch(
             })
           }
           return new Response(
-            JSON.stringify({ chinese: '译文', ...sentenceReply }),
+            JSON.stringify({
+              chinese: sentenceText,
+              ...answeredIn,
+              ...sentenceReply,
+            }),
             { status: 200, headers: { 'Content-Type': 'application/json' } }
           )
         }
@@ -937,4 +950,32 @@ export async function dictionaryReads(
       ((self as unknown as Record<string, unknown>).__enxDictionaryReads ??
         []) as unknown[]
   )
+}
+
+/**
+ * Opens the Side Panel of the tab showing `pagePath` as an ordinary extension
+ * tab (Playwright can't drive Chrome's real side panel) at
+ * sidepanel.html?tabId=<page tab>.
+ */
+export async function openSidePanel(
+  context: BrowserContext,
+  extensionId: string,
+  pagePath: string,
+  // null keeps the browser's default viewport.
+  viewport: { width: number; height: number } | null = {
+    width: 360,
+    height: 640,
+  }
+): Promise<Page> {
+  const panel = await context.newPage()
+  await panel.goto(`chrome-extension://${extensionId}/popup.html`)
+  const tabId = await panel.evaluate(
+    async url => (await chrome.tabs.query({ url }))[0].id!,
+    `${FIXTURE_ORIGIN}${pagePath}`
+  )
+  if (viewport) await panel.setViewportSize(viewport)
+  await panel.goto(
+    `chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`
+  )
+  return panel
 }

@@ -104,6 +104,7 @@ export interface BackgroundExchanges {
         sentence: string
         phrase?: string
         wordStates?: Record<string, WordData>
+        explanationLanguage?: ExplanationLanguage
       }
     >,
     BackgroundResponse

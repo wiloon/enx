@@ -52,6 +52,7 @@ import {
   chromePanelHistoryDeps,
   createPanelHistoryStore,
   panelHistoryKey,
+  patchSentenceReply,
   type CombinedPlan,
   type CombinedResponse,
   type PlannedRequest,
@@ -96,7 +97,6 @@ import {
   panelCardKey,
   patchCard,
   patchContext,
-  patchSentence,
   supersedeSessionRows,
   wordCardKey,
   writeDefinition,
@@ -1229,6 +1229,7 @@ function SidePanelContent() {
           word: event.word,
           phrase: event.phrase,
           wordStates: event.wordStates,
+          explanationLanguage: event.explanationLanguage,
         },
         assumedLanguage
       )
@@ -1656,7 +1657,7 @@ function SidePanelContent() {
       language?: ExplanationLanguage
     ) => {
       const patch = (fields: Partial<SentenceEntry>) =>
-        void patchEntries(prev => patchSentence(prev, id, fields, token))
+        void patchEntries(prev => patchSentenceReply(prev, id, token, fields))
 
       const current = accountFence.capture()
       sendMessageToBackground<BackgroundResponse>({
@@ -1754,6 +1755,9 @@ function SidePanelContent() {
       sendMessageToBackground<BackgroundResponse>({
         type: 'translateSentenceWithWords',
         sentence: combined.sentence,
+        ...(combined.explanationLanguage && {
+          explanationLanguage: combined.explanationLanguage,
+        }),
         sentenceWords: combined.words.map(w => ({
           word: w.word,
           dictionaryDefinition: w.dictionaryDefinition,

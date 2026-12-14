@@ -24,6 +24,7 @@ import { createFakePanelHistoryDeps } from '@/test/fakePanelHistoryDeps'
 
 const SENTENCE = 'Cats are great.'
 const SENTENCE_ID = sentenceCardId(SENTENCE)
+const ZH_ID = sentenceCardId(SENTENCE, 'zh-Hans')
 const TAB = 7
 
 const asking =
@@ -147,10 +148,11 @@ describe('Retry uses the language of the card', () => {
           e.kind === 'sentence' ? { ...e, status: 'error' as const } : e
         )
       )
-      expect(findSentence(failed.state.entries, SENTENCE_ID)!.chineseLanguage)
+      const id = sentenceCardId(SENTENCE, language)
+      expect(findSentence(failed.state.entries, id)!.chineseLanguage)
         .toBe(language)
       expect(claimed.committed).toBe(true)
-      const retry = await store.retrySentence(TAB, SENTENCE_ID)
+      const retry = await store.retrySentence(TAB, id)
       expect(sent(retry.plan)).toEqual([
         { type: 'translateSentence', language },
       ])
@@ -270,18 +272,18 @@ describe('claimSentenceEvent resolves the sentence language once', () => {
     const enWord = topWord('cats', { explanationLanguage: 'en' })
     const store = await seeded([
       enWord,
-      sentence({ chineseLanguage: 'zh-Hans' }),
+      sentence({ id: ZH_ID, chineseLanguage: 'zh-Hans' }),
     ])
     const result = await store.claimSentenceEvent(
       TAB,
       { eventId: 'e1', sentence: SENTENCE, word: '' },
-      asking('en')
+      asking('zh-Hans')
     )
     expect(result.plan).toEqual([])
     const still = result.state.entries.find(e => e.kind === 'word') as WordEntry
     expect(still.explanationLanguage).toBe('en')
     expect(still.dictionaryChinese).toBe('def of cats')
-    expect(findSentence(result.state.entries, SENTENCE_ID)!.words).toEqual([])
+    expect(findSentence(result.state.entries, ZH_ID)!.words).toEqual([])
   })
 
   it('absorbs a top-level word into a sentence with no stored language as zh-Hans', async () => {
@@ -304,30 +306,33 @@ describe('claimSentenceEvent resolves the sentence language once', () => {
   it('reuses a loaded nested anchor of a zh-Hans sentence resent under en', async () => {
     const anchor = word('cats', { explanationLanguage: 'zh-Hans' })
     const store = await seeded([
-      sentence({ chineseLanguage: 'zh-Hans', clickedWord: 'cats' }, [anchor]),
+      sentence(
+        { id: ZH_ID, chineseLanguage: 'zh-Hans', clickedWord: 'cats' },
+        [anchor]
+      ),
     ])
     const result = await store.claimSentenceEvent(
       TAB,
       { eventId: 'e1', sentence: SENTENCE, word: 'cats' },
-      asking('en')
+      asking('zh-Hans')
     )
     expect(result.plan).toEqual([])
-    expect(findSentence(result.state.entries, SENTENCE_ID)!.words).toHaveLength(
+    expect(findSentence(result.state.entries, ZH_ID)!.words).toHaveLength(
       1
     )
   })
 
   it('creates a missing anchor of a zh-Hans sentence in zh-Hans', async () => {
-    const store = await seeded([sentence({ chineseLanguage: 'zh-Hans' })])
+    const store = await seeded([sentence({ id: ZH_ID, chineseLanguage: 'zh-Hans' })])
     const result = await store.claimSentenceEvent(
       TAB,
       { eventId: 'e1', sentence: SENTENCE, word: 'cats' },
-      asking('en')
+      asking('zh-Hans')
     )
     expect(sent(result.plan)).toEqual([
       { type: 'fetchWordContext', language: 'zh-Hans' },
     ])
-    const created = findCard(result.state.entries, SENTENCE_ID, 'cats')
+    const created = findCard(result.state.entries, ZH_ID, 'cats')
     expect(created?.explanationLanguage).toBe('zh-Hans')
   })
 })

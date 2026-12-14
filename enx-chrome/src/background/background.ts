@@ -1251,7 +1251,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             request.sentence || request.word || '',
             request.phrase || undefined,
             sentencePanelOpening,
-            request.wordStates
+            request.wordStates,
+            asExplanationLanguage(request.explanationLanguage)
           )
 
         case 'recordPageWordLookup':
@@ -1992,6 +1993,7 @@ const handleTranslateSentenceWithWords = async (
     method: 'POST',
     body: JSON.stringify({
       sentence: sentence.trim(),
+      ...(explanationLanguage ? { explanationLanguage } : {}),
       words: requested.map(w => ({
         word: w.word.trim(),
         dictionaryDefinition: w.dictionaryDefinition || '',
@@ -2113,7 +2115,8 @@ const handleOpenSentencePanel = async (
   sentence: string,
   phrase?: string,
   panelOpening?: Promise<boolean>,
-  wordStates?: Record<string, WordData>
+  wordStates?: Record<string, WordData>,
+  explanationLanguage?: ExplanationLanguage
 ) => {
   // A panel belongs to a tab (ADR-050); without one there's nowhere to show it.
   if (tabId === undefined) return { success: false, error: 'No sender tab' }
@@ -2125,6 +2128,7 @@ const handleOpenSentencePanel = async (
     createdAt: Date.now(),
     eventId: crypto.randomUUID(),
     wordStates,
+    ...(explanationLanguage ? { explanationLanguage } : {}),
   }
   await chrome.storage.session.set({ [pendingSentenceKey(tabId)]: context })
 

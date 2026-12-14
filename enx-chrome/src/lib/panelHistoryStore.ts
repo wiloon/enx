@@ -29,6 +29,7 @@ import {
   wordCardKey,
   wordCardLanguage,
   type PanelEntry,
+  type SentenceEntry,
   type WordCardData,
 } from './panelHistory'
 import { contextPick, requestSenses } from './cardSenses'
@@ -323,6 +324,9 @@ export type SentenceEventInput = {
   word: string
   phrase?: string
   wordStates?: Record<string, import('@/types').WordData>
+  // The page's explanation language when the popover sent one (ADR-146
+  // Decision 3); without it the card is in the assumed language.
+  explanationLanguage?: ExplanationLanguage
 }
 
 // The background's assumed language for a new card (ADR-138). It is asked
@@ -340,12 +344,28 @@ export type PageWordEventInput = {
   reread?: boolean
 }
 
+// The card a claim in `language` lands on: the card with the language's own
+// id, else a legacy bare-id card that belongs to that language.
+const claimedSentenceId = (
+  entries: PanelEntry[],
+  sentence: string,
+  language: ExplanationLanguage,
+  assumed: ExplanationLanguage
+): string => {
+  const own = sentenceCardId(sentence, language)
+  if (findSentence(entries, own)) return own
+  const bare = findSentence(entries, sentenceCardId(sentence))
+  if (bare && (bare.chineseLanguage ?? assumed) === language) return bare.id
+  return own
+}
+
 const claimSentence = (
   start: StoredPanelHistory,
   event: SentenceEventInput,
-  language: ExplanationLanguage,
+  assumed: ExplanationLanguage,
   now: number
 ): Draft => {
+  const language = event.explanationLanguage ?? assumed
   if (start.claimedSentenceEventIds.includes(event.eventId)) {
     return { state: start, plan: [] }
   }
@@ -414,7 +434,7 @@ const claimSentence = (
       })
     }
   } else {
-    const id = sentenceCardId(event.sentence)
+    const id = claimedSentenceId(state.entries, event.sentence, language, assumed)
     const anchorWord = event.word?.trim() || ''
     const clickedWord = anchorWord.toLowerCase()
     const anchorKey = wordCardKey(clickedWord)
@@ -548,6 +568,10 @@ const claimSentence = (
       ...restarted.map(w => w.token),
       ...absorbedCards.map(w => w.token),
     ])
+    // Only an explicit page language overrides the server's saved preference.
+    const requestLanguage = event.explanationLanguage
+      ? { explanationLanguage: event.explanationLanguage }
+      : asked
     if (sentenceToken !== undefined) {
       const combined = ordered
         .filter(w => participants.has(w.token))
@@ -559,7 +583,7 @@ const claimSentence = (
               sentenceId: id,
               sentence: event.sentence,
               token: sentenceToken,
-              ...asked,
+              ...requestLanguage,
             }
           : {
               type: 'translateSentenceWithWords',
@@ -567,7 +591,7 @@ const claimSentence = (
               sentence: event.sentence,
               token: sentenceToken,
               words: combined,
-              ...asked,
+              ...requestLanguage,
             }
       )
     } else {
@@ -675,17 +699,69 @@ type FallbackRequest = Extract<
   { type: 'fetchContextTranslation' }
 >
 
+// Moves the sentence card (with the words it holds) to the id
+// of the language the reply reports, merging into a card already holding that
+// id. A stale or already-consistent plan changes nothing.
+const rekeySentence = (
+  entries: PanelEntry[],
+  plan: { sentenceId: string; token: number },
+  language: ExplanationLanguage | undefined
+): { entries: PanelEntry[]; sentenceId: string } => {
+  const unchanged = { entries, sentenceId: plan.sentenceId }
+  const card = findSentence(entries, plan.sentenceId)
+  if (!card || !language || card.token !== plan.token) return unchanged
+  const claimed = card.chineseLanguage
+  const id = sentenceCardId(card.sentence, language)
+  if (!claimed || claimed === language || id === card.id) return unchanged
+  // A word keeps the language its dictionary data is in; only its place moves.
+  const moved = card.words
+  const movedIds = new Set(moved.map(cardId))
+  const other = findSentence(entries, id)
+  const words = [
+    ...moved,
+    ...(other?.words ?? []).filter(w => !movedIds.has(cardId(w))),
+  ]
+  return {
+    entries: entries
+      .filter(e => e === card || e.kind !== 'sentence' || e.id !== id)
+      .map(e => (e === card ? { ...card, id, words } : e)),
+    sentenceId: id,
+  }
+}
+
+// Writes a plain sentence reply (no absorbed words) under the id of the
+// language it reports, like the combined path does.
+export const patchSentenceReply = (
+  entries: PanelEntry[],
+  sentenceId: string,
+  token: number,
+  fields: Partial<SentenceEntry>
+): PanelEntry[] => {
+  const { entries: start, sentenceId: id } = rekeySentence(
+    entries,
+    { sentenceId, token },
+    fields.chineseLanguage
+  )
+  return patchSentence(start, id, fields, token)
+}
+
 // Writes one combined result into `entries`. The sentence and every word
 // check their own token, so a stale sentence never blocks a current word.
 // A word the response left without a gloss is returned as an individual
 // request carrying its existing token (`refresh` re-records its startedAt).
 const applyCombined = (
-  start: PanelEntry[],
-  plan: CombinedPlan,
+  initial: PanelEntry[],
+  initialPlan: CombinedPlan,
   response: CombinedResponse,
   now: number,
   refresh: boolean
 ): { entries: PanelEntry[]; fallbacks: FallbackRequest[] } => {
+  // The card follows the language the reply reports (a send without an
+  // override was claimed under the assumed one).
+  const { entries: start, sentenceId } = response.success
+    ? rekeySentence(initial, initialPlan, response.explanationLanguage)
+    : { entries: initial, sentenceId: initialPlan.sentenceId }
+  const plan: CombinedPlan = { ...initialPlan, sentenceId }
   const failure = response.success ? undefined : response
   const message = failure?.error || 'Translation service unavailable'
   let entries = patchSentence(
