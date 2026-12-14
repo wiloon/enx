@@ -22,16 +22,18 @@ func TestE2E_StoredEnglishAIDefinitionIsReadWithoutAProvider(t *testing.T) {
 	base, _, token := adminDictEnvWithConfig(t, cfg)
 	const wordID = "e2e-stored-english-ai-rizzler"
 	t.Cleanup(func() {
-		sqlitex.DB.Exec("DELETE FROM ai_english_definitions WHERE word_id = ?", wordID)
-		sqlitex.DB.Exec("DELETE FROM user_dicts WHERE word_id = ?", wordID)
+		for _, table := range []string{"ai_english_definitions", "user_dicts"} {
+			sqlitex.DB.Exec("DELETE FROM "+table+" WHERE word_id = ?", wordID)
+		}
 		sqlitex.DB.Exec("DELETE FROM words WHERE id = ?", wordID)
 		sqlitex.DB.Exec("DELETE FROM credit_accounts")
 	})
 	setExplanationLanguage(t, base, token, "en")
-	var userID string
-	if err := sqlitex.DB.Raw("SELECT id FROM users WHERE auth_subject = ?", nonAdminSub).Scan(&userID).Error; err != nil || userID == "" {
-		t.Fatalf("user id = %q, %v", userID, err)
+	var user sqlitex.User
+	if err := sqlitex.DB.Where("auth_subject = ?", nonAdminSub).First(&user).Error; err != nil {
+		t.Fatalf("user: %v", err)
 	}
+	userID := user.Id
 	for _, row := range []any{
 		&sqlitex.CreditAccount{UserId: userID, TopupBalance: 25, UpdatedAt: 1},
 		&sqlitex.Word{Id: wordID, English: "rizzler", CreatedAt: 1, UpdatedAt: 1},
