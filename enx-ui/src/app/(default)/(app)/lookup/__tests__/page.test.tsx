@@ -12,6 +12,7 @@ jest.mock('@/services/api', () => ({
   apiService: {
     dictionaryEntries: jest.fn(),
     recordWordLookup: jest.fn(),
+    aiWord: jest.fn(),
     getPreferences: jest.fn(),
     updatePreferences: jest.fn(),
   },
@@ -22,6 +23,7 @@ jest.mock('@/hooks/useIsAdmin', () => ({ useIsAdmin: () => mockIsAdmin() }))
 
 const mockLookup = apiService.dictionaryEntries as jest.Mock
 const mockRecord = apiService.recordWordLookup as jest.Mock
+const mockAi = apiService.aiWord as jest.Mock
 
 const run: WordData = {
   Id: 'w-run',
@@ -73,6 +75,7 @@ function submit(word: string) {
 beforeEach(() => {
   jest.clearAllMocks()
   mockLookup.mockReset()
+  mockAi.mockReset()
   ;(apiService.getPreferences as jest.Mock).mockReset()
   ;(apiService.updatePreferences as jest.Mock).mockReset()
   mockIsAdmin.mockReturnValue({ isAdmin: false, isLoading: false })
@@ -1019,5 +1022,200 @@ describe('explanation language switch', () => {
       await waitFor(() => expect(saveButton(SAVE_EN)).not.toBeInTheDocument())
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
+  })
+})
+
+// ADR-145: the AI word fallback on a miss, manual only.
+describe('AI word fallback', () => {
+  const missWith = (
+    extra: Record<string, unknown>,
+    language = 'zh-Hans'
+  ): ApiResponse<unknown> => ({
+    success: true,
+    data: [{ Status: 'not_found', ExplanationLanguage: language, ...extra }],
+  })
+  const aiMiss = (CanUse: boolean, Auto = true, language = 'zh-Hans') =>
+    missWith({ AIFallback: { CanUse, Auto } }, language)
+  const aiButton = () =>
+    screen.queryByRole('button', { name: 'Look up with AI' })
+  const click = async (button: HTMLElement) => {
+    await act(async () => {
+      fireEvent.click(button)
+    })
+  }
+  const aiFound = {
+    success: true,
+    data: {
+      found: true,
+      word: {
+        Id: 'w-z',
+        English: 'zorb',
+        Chinese: 'n. 球',
+        Source: 'ai',
+        LoadCount: 1,
+      },
+    },
+  }
+  const withMiss = async (response = aiMiss(true)) => {
+    mockLookup.mockResolvedValue(response)
+    renderPage()
+    submit('zorb')
+    await screen.findByText('No data found for "zorb"')
+  }
+
+  it('offers the button on a usable miss and sends nothing until clicked, even with Auto', async () => {
+    await withMiss(aiMiss(true, true))
+
+    expect(aiButton()).toBeEnabled()
+    expect(mockAi).not.toHaveBeenCalled()
+  })
+
+  it('shows the found word with the AI marker and no source label, and counts it', async () => {
+    mockIsAdmin.mockReturnValue({ isAdmin: true, isLoading: false })
+    mockAi.mockResolvedValue(aiFound)
+    await withMiss()
+
+    await click(aiButton()!)
+
+    expect(await screen.findByText('n. 球')).toBeInTheDocument()
+    expect(screen.getByTitle('Defined by AI')).toBeInTheDocument()
+    expect(screen.queryByTitle('Lookup source')).not.toBeInTheDocument()
+    expect(screen.queryByText(/No data found/)).not.toBeInTheDocument()
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+    expect(mockRecord).toHaveBeenCalledWith('w-z')
+  })
+
+  it('sends the word and the language the page shows, after a switch', async () => {
+    mockLookup
+      .mockResolvedValueOnce(aiMiss(true, false, 'zh-Hans'))
+      .mockResolvedValueOnce(aiMiss(true, false, 'en'))
+    mockAi.mockResolvedValue(aiFound)
+    renderPage()
+    submit('zorb')
+    await screen.findByText('No data found for "zorb"')
+    await click(screen.getByRole('button', { name: 'EN' }))
+
+    await click(aiButton()!)
+
+    expect(mockAi).toHaveBeenCalledTimes(1)
+    expect(mockAi).toHaveBeenCalledWith('zorb', 'en')
+  })
+
+  it('disables the button while pending, so a double click sends one request', async () => {
+    mockAi.mockReturnValue(new Promise(() => {}))
+    await withMiss()
+    const button = aiButton()!
+
+    await click(button)
+    await click(button)
+
+    expect(mockAi).toHaveBeenCalledTimes(1)
+    expect(
+      screen.getByRole('button', { name: /Looking up with AI/ })
+    ).toBeDisabled()
+  })
+
+  it('links to billing instead of a button with CanUse false', async () => {
+    await withMiss(aiMiss(false))
+
+    expect(aiButton()).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /subscribe or top up/i })
+    ).toHaveAttribute('href', '/billing?src=lookup-miss')
+    expect(mockAi).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a miss without AIFallback', missWith({})],
+    [
+      'a no-answer entry',
+      missWith({ Status: 'failed', AIFallback: { CanUse: true } }),
+    ],
+    ['a network error', { success: false, error: 'Cannot reach the server.' }],
+  ])('shows no button for %s', async (_, response) => {
+    mockLookup.mockResolvedValue(response)
+    renderPage()
+
+    submit('zorb')
+
+    await screen.findByText(/No data found|didn't answer|Cannot reach/)
+    expect(aiButton()).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /top up/i })).toBeNull()
+  })
+
+  it('says the AI has no definition either', async () => {
+    mockAi.mockResolvedValue({ success: true, data: { found: false } })
+    await withMiss()
+
+    await click(aiButton()!)
+
+    expect(
+      await screen.findByText('The AI has no definition for "zorb" either.')
+    ).toBeInTheDocument()
+    expect(aiButton()).not.toBeInTheDocument()
+  })
+
+  it('says credits ran out with a billing link on a 402', async () => {
+    mockAi.mockResolvedValue({ success: false, status: 402, error: 'x' })
+    await withMiss()
+
+    await click(aiButton()!)
+
+    expect(await screen.findByText(/credits ran out/i)).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /top up|subscribe/i })
+    ).toHaveAttribute('href', '/billing?src=ai-credit')
+  })
+
+  it('shows the server message of a 429, cooldown included, with no button again', async () => {
+    const message = 'The AI is cooling down. It recovers at 10:15.'
+    mockAi.mockResolvedValue({ success: false, status: 429, error: message })
+    await withMiss()
+
+    await click(aiButton()!)
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(aiButton()).not.toBeInTheDocument()
+  })
+
+  it('shows the server message of a 502 and offers the button again', async () => {
+    mockAi.mockResolvedValue({
+      success: false,
+      status: 502,
+      error: 'AI is down.',
+    })
+    await withMiss()
+
+    await click(aiButton()!)
+
+    expect(await screen.findByText('AI is down.')).toBeInTheDocument()
+    expect(aiButton()).toBeEnabled()
+  })
+
+  it('resets when the word changes and when the language changes', async () => {
+    mockAi.mockResolvedValue({ success: true, data: { found: false } })
+    mockLookup
+      .mockResolvedValueOnce(aiMiss(true, true, 'zh-Hans'))
+      .mockResolvedValueOnce(aiMiss(true, true, 'en'))
+      .mockResolvedValueOnce(aiMiss(true, true, 'en'))
+    renderPage()
+    submit('zorb')
+    await screen.findByText('No data found for "zorb"')
+    await click(aiButton()!)
+    await screen.findByText(/The AI has no definition/)
+
+    await click(screen.getByRole('button', { name: 'EN' }))
+    expect(screen.queryByText(/The AI has no definition/)).toBeNull()
+    expect(aiButton()).toBeEnabled()
+
+    await click(aiButton()!)
+    await screen.findByText(/The AI has no definition/)
+    await act(async () => submit('blorp'))
+
+    expect(
+      await screen.findByText('No data found for "blorp"')
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/The AI has no definition/)).toBeNull()
+    expect(aiButton()).toBeEnabled()
   })
 })

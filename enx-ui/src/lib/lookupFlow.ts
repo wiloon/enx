@@ -8,7 +8,12 @@ import type {
   ExplanationLanguage,
   WordLookupRecord,
 } from '@/types'
-import { lookupAnswer, type LookupAnswer } from './lookupAnswer'
+import {
+  aiWordOutcome,
+  lookupAnswer,
+  type AiOutcome,
+  type LookupAnswer,
+} from './lookupAnswer'
 import { recordLookup } from './queryCount'
 
 const READ_FAILED = 'Failed to look up the word'
@@ -23,6 +28,9 @@ export interface LookupView {
   // The switch's selection; none when the last response named no language.
   language?: ExplanationLanguage
   answer?: LookupAnswer
+  // The AI word request for a miss: pending, then its outcome. Reset by every
+  // read, so a new word or language starts clean.
+  ai?: { kind: 'pending' } | AiOutcome
   // A read that failed without an entry.
   error?: { error: string; code?: string; upgrade?: true }
 }
@@ -44,6 +52,11 @@ export interface LookupFlowDeps {
   record: (wordId: string) => Promise<ApiResponse<WordLookupRecord>>
   // A recording request settled, so counts elsewhere may have changed.
   recorded: () => void
+  // POST /api/dictionary/ai-word; the language is the one the page shows.
+  aiWord: (
+    word: string,
+    language?: ExplanationLanguage
+  ) => Promise<ApiResponse<unknown>>
 }
 
 interface Submission {
@@ -83,13 +96,18 @@ export function createLookupFlow(
     show(view)
   }
 
+  // Counts reads; an AI answer for an older read is dropped.
+  let readCount = 0
+
   async function read(current: Submission, reading: 'search' | 'switch') {
+    readCount++
     update({
       word: current.word,
       reading,
       recording: false,
       language: chosen ?? view.language,
       answer: undefined,
+      ai: undefined,
       error: undefined,
     })
     const fail = (error: NonNullable<LookupView['error']>) =>
@@ -153,6 +171,55 @@ export function createLookupFlow(
       if (!word) return
       submission = { word, recordingSent: false, recording: {} }
       await read(submission, 'search')
+    },
+
+    // Asks the AI to define the missed word, in the language the page shows.
+    // Only a miss whose fallback can be used sends it, and only once at a time.
+    async lookUpWithAi() {
+      const { answer } = view
+      if (
+        !submission ||
+        view.reading ||
+        answer?.kind !== 'miss' ||
+        !answer.aiFallback?.canUse ||
+        (view.ai && view.ai.kind !== 'unavailable')
+      )
+        return
+      const at = readCount
+      const word = submission.word
+      update({ ai: { kind: 'pending' } })
+      let response: ApiResponse<unknown>
+      try {
+        response = await (view.language
+          ? deps.aiWord(word, view.language)
+          : deps.aiWord(word))
+      } catch {
+        response = { success: false }
+      }
+      if (at !== readCount) return
+      const outcome = aiWordOutcome(word, response)
+      update({ ai: outcome })
+      // A stored AI word joins the vocabulary when the lookup is recorded,
+      // as for any hit (ADR-079).
+      if (outcome.kind !== 'found' || !outcome.word.Id) return
+      // Once per submission, like a hit: an earlier recording is reused.
+      const current = submission
+      if (!current.recordingSent) {
+        current.recordingSent = true
+        const recording = await recordLookup(outcome.word.Id, deps.record)
+        deps.recorded()
+        if (current !== submission) return
+        current.recording = recording
+      }
+      if (at !== readCount) return
+      const counted = withRecording(
+        { kind: 'result', word: outcome.word },
+        current.recording
+      )
+      if (counted.kind === 'result') {
+        const { word, message, code, upgrade } = counted
+        update({ ai: { kind: 'found', word, message, code, upgrade } })
+      }
     },
 
     async switchTo(language: ExplanationLanguage) {
