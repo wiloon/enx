@@ -545,6 +545,10 @@ const claimSentence = (
       ...restarted.map(w => w.token),
       ...absorbedCards.map(w => w.token),
     ])
+    // Only an explicit page language overrides the server's saved preference.
+    const requestLanguage = event.explanationLanguage
+      ? { explanationLanguage: event.explanationLanguage }
+      : {}
     if (sentenceToken !== undefined) {
       const combined = ordered
         .filter(w => participants.has(w.token))
@@ -556,7 +560,7 @@ const claimSentence = (
               sentenceId: id,
               sentence: event.sentence,
               token: sentenceToken,
-              explanationLanguage: language,
+              ...requestLanguage,
             }
           : {
               type: 'translateSentenceWithWords',
@@ -564,7 +568,7 @@ const claimSentence = (
               sentence: event.sentence,
               token: sentenceToken,
               words: combined,
-              explanationLanguage: language,
+              ...requestLanguage,
             }
       )
     } else {

@@ -6,6 +6,7 @@ import {
 } from '@/lib/panelHistoryStore'
 import {
   findSentence,
+  patchSentence,
   sentenceCardId,
   type PanelEntry,
   type SentenceEntry,
@@ -122,37 +123,35 @@ describe('sentence cards per explanation language (ADR-146 Decision 3)', () => {
   it('an errored card is retried in its own language', async () => {
     const { store } = setup()
     await claim(store, 'zh-Hans')
-    await store.patchEntries(7, entries =>
-      entries.map(e => (e.kind === 'sentence' ? { ...e, status: 'error' as const } : e))
-    )
+    const fail = () =>
+      store.patchEntries(7, entries =>
+        patchSentence(entries, ZH_ID, { status: 'error' })
+      )
+    await fail()
     const again = await claim(store, 'zh-Hans')
     expect(requestOf(again.plan)).toMatchObject({
       sentenceId: ZH_ID,
       explanationLanguage: 'zh-Hans',
     })
-    const retried = await (async () => {
-      await store.patchEntries(7, entries =>
-        entries.map(e => (e.kind === 'sentence' ? { ...e, status: 'error' as const } : e))
-      )
-      return store.retrySentence(7, ZH_ID)
-    })()
+    await fail()
+    const retried = await store.retrySentence(7, ZH_ID)
     expect(requestOf(retried.plan)).toMatchObject({
       explanationLanguage: 'zh-Hans',
     })
   })
 
-  it('a claim with no language uses the assumed preference', async () => {
+  it('a claim with no language files the card under the assumed language but leaves the request to the saved preference', async () => {
     const { store } = setup()
-    const result = await claim(store, undefined, 'en')
-    expect(findSentence(result.state.entries, EN_ID)).toBeDefined()
-    expect(requestOf(result.plan)).toMatchObject({ explanationLanguage: 'en' })
+    const result = await claim(store, undefined, 'zh-Hans')
+    expect(findSentence(result.state.entries, ZH_ID)).toBeDefined()
+    expect(requestOf(result.plan)).not.toHaveProperty('explanationLanguage')
   })
 
   describe('a card stored with the bare id', () => {
-    it('is reused by a claim in its own chineseLanguage', async () => {
+    it('is reused by a claim in its own chineseLanguage, not the assumed one', async () => {
       const { deps, store } = setup()
-      seedLegacy(deps, legacyCard('en'))
-      const result = await claim(store, 'en')
+      seedLegacy(deps, legacyCard('zh-Hans'))
+      const result = await claim(store, 'zh-Hans', 'en')
       expect(result.state.entries).toHaveLength(1)
       expect(result.state.entries[0]).toMatchObject({ id: BARE_ID })
       expect(requestOf(result.plan)).toBeUndefined()

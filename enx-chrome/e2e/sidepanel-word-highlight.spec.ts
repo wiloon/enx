@@ -6,12 +6,13 @@
 // openTabSidePanel() registers (ADR-050), reading the same per-tab keys.
 
 import type { Page } from '@playwright/test'
-import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
+import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import {
   clickWordAndWaitForPopup,
   enableLearningMode,
   getHighlightedWords,
+  openSidePanel,
   waitForContentScript,
 } from './helpers'
 import { forgetWord } from './seed'
@@ -77,14 +78,11 @@ test.describe('Side Panel word underlines (ADR-053)', () => {
       )
       .click()
 
-    panel = await page.context().newPage()
-    await panel.goto(`chrome-extension://${extensionId}/popup.html`)
-    const tabId = await panel.evaluate(
-      async url => (await chrome.tabs.query({ url }))[0].id!,
-      `${FIXTURE_ORIGIN}${TEST_PAGE_PATH}`
-    )
-    await panel.goto(
-      `chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`
+    panel = await openSidePanel(
+      page.context(),
+      extensionId,
+      TEST_PAGE_PATH,
+      null
     )
     await panel.getByTestId('sidepanel-sentence').waitFor()
   })

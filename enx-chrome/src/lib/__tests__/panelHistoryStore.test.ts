@@ -1312,6 +1312,7 @@ describe('panelHistoryStore (ADR-090)', () => {
       await store.applySentenceWithWords(7, combined, {
         success: true,
         chinese: '宁迟勿无',
+        explanationLanguage: 'zh-Hans',
         words: [{ word: 'than', chinese: '比', why: '', sense: 3 }],
       })
       await store.patchEntries(7, entries =>
@@ -1327,6 +1328,8 @@ describe('panelHistoryStore (ADR-090)', () => {
       const again = retried.plan.find(
         p => p.type === 'translateSentenceWithWords'
       ) as Extract<PlannedRequest, { type: 'translateSentenceWithWords' }>
+      // The stored card's language (the answer's), not the assumed 'en'.
+      expect(again.explanationLanguage).toBe('zh-Hans')
       expect(again.words[0]).toMatchObject({
         key: 'than',
         dictionarySenses: LIST,

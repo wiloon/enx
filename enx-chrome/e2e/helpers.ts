@@ -960,7 +960,12 @@ export async function dictionaryReads(
 export async function openSidePanel(
   context: BrowserContext,
   extensionId: string,
-  pagePath: string
+  pagePath: string,
+  // null keeps the browser's default viewport.
+  viewport: { width: number; height: number } | null = {
+    width: 360,
+    height: 640,
+  }
 ): Promise<Page> {
   const panel = await context.newPage()
   await panel.goto(`chrome-extension://${extensionId}/popup.html`)
@@ -968,7 +973,7 @@ export async function openSidePanel(
     async url => (await chrome.tabs.query({ url }))[0].id!,
     `${FIXTURE_ORIGIN}${pagePath}`
   )
-  await panel.setViewportSize({ width: 360, height: 640 })
+  if (viewport) await panel.setViewportSize(viewport)
   await panel.goto(
     `chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`
   )
