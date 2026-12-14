@@ -1251,7 +1251,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             request.sentence || request.word || '',
             request.phrase || undefined,
             sentencePanelOpening,
-            request.wordStates
+            request.wordStates,
+            asExplanationLanguage(request.explanationLanguage)
           )
 
         case 'recordPageWordLookup':
@@ -1299,7 +1300,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return await handleRemoveSavedPage(request.savedPageId)
 
         case 'translateSentence':
-          return await handleTranslateSentence(request.sentence || '')
+          return await handleTranslateSentence(
+            request.sentence || '',
+            asExplanationLanguage(request.explanationLanguage)
+          )
 
         case 'translateWordInContext':
           return await handleTranslateWordInContext(
@@ -1313,7 +1317,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         case 'translateSentenceWithWords':
           return await handleTranslateSentenceWithWords(
             request.sentence || '',
-            request.sentenceWords || []
+            request.sentenceWords || [],
+            asExplanationLanguage(request.explanationLanguage)
           )
 
         case 'validateSession':
@@ -1934,14 +1939,20 @@ const senseFields = (senses?: string[], lemmaNote?: string) =>
     : {}
 
 // Handle whole-sentence AI translation for the Side Panel (spec §3.5/§3.7).
-const handleTranslateSentence = async (sentence: string) => {
+const handleTranslateSentence = async (
+  sentence: string,
+  explanationLanguage?: ExplanationLanguage
+) => {
   if (!sentence || sentence.trim() === '') {
     return { success: false, error: 'No sentence provided' }
   }
 
   const response = await makeApiRequest('/api/translate/sentence', {
     method: 'POST',
-    body: JSON.stringify({ sentence: sentence.trim() }),
+    body: JSON.stringify({
+      sentence: sentence.trim(),
+      ...(explanationLanguage ? { explanationLanguage } : {}),
+    }),
   })
 
   if (response.success && response.data?.chinese) {
@@ -1966,7 +1977,8 @@ const handleTranslateSentence = async (sentence: string) => {
 // `chinese`: SidePanel.tsx sends that one a standalone translateWordInContext.
 const handleTranslateSentenceWithWords = async (
   sentence: string,
-  words: SentenceWordRequest[]
+  words: SentenceWordRequest[],
+  explanationLanguage?: ExplanationLanguage
 ) => {
   const requested = words.filter(w => w.word && w.word.trim() !== '')
   if (!sentence || sentence.trim() === '' || requested.length === 0) {
@@ -1977,6 +1989,7 @@ const handleTranslateSentenceWithWords = async (
     method: 'POST',
     body: JSON.stringify({
       sentence: sentence.trim(),
+      ...(explanationLanguage ? { explanationLanguage } : {}),
       words: requested.map(w => ({
         word: w.word.trim(),
         dictionaryDefinition: w.dictionaryDefinition || '',
@@ -2095,7 +2108,8 @@ const handleOpenSentencePanel = async (
   sentence: string,
   phrase?: string,
   panelOpening?: Promise<boolean>,
-  wordStates?: Record<string, WordData>
+  wordStates?: Record<string, WordData>,
+  explanationLanguage?: ExplanationLanguage
 ) => {
   // A panel belongs to a tab (ADR-050); without one there's nowhere to show it.
   if (tabId === undefined) return { success: false, error: 'No sender tab' }
@@ -2107,6 +2121,7 @@ const handleOpenSentencePanel = async (
     createdAt: Date.now(),
     eventId: crypto.randomUUID(),
     wordStates,
+    ...(explanationLanguage ? { explanationLanguage } : {}),
   }
   await chrome.storage.session.set({ [pendingSentenceKey(tabId)]: context })
 

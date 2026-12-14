@@ -1873,6 +1873,27 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
     )
   })
 
+  it('keeps the popover’s explanationLanguage on the pending event (ADR-146 Decision 3)', async () => {
+    await new Promise(resolve => {
+      listener(
+        {
+          type: 'openSentencePanel',
+          word: 'dog',
+          sentence: 'The dog barks.',
+          explanationLanguage: 'zh-Hans',
+        },
+        { tab: { id: 7 } },
+        resolve
+      )
+    })
+
+    expect(chrome.storage.session.set).toHaveBeenCalledWith({
+      'enx-pending-sentence:7': expect.objectContaining({
+        explanationLanguage: 'zh-Hans',
+      }),
+    })
+  })
+
   it('fires sidePanel.open() synchronously from the listener, before the storage write', async () => {
     const calls: string[] = []
     ;(chrome.sidePanel.open as jest.Mock).mockImplementation(async () => {
@@ -2068,6 +2089,37 @@ describe('background onMessage / translateSentenceWithWords (ADR-023 Decision 9)
       ],
     })
   })
+
+  it.each([
+    ['translateSentence', '/api/translate/sentence', {}],
+    [
+      'translateSentenceWithWords',
+      '/api/translate/sentence-with-words',
+      { sentenceWords: [{ word: 'cats', dictionaryDefinition: 'd' }] },
+    ],
+  ])(
+    '%s relays the request-level explanationLanguage',
+    async (type, path, extra) => {
+      ;(global.fetch as jest.Mock).mockResolvedValue(
+        jsonResponse(200, { success: true, chinese: '猫', words: [] })
+      )
+      await send({
+        type,
+        sentence: 'Cats are great.',
+        explanationLanguage: 'zh-Hans',
+        ...extra,
+      })
+      await send({ type, sentence: 'Cats are great.', ...extra })
+      const calls = (global.fetch as jest.Mock).mock.calls
+      expect(calls[0][0]).toContain(path)
+      expect(JSON.parse(calls[0][1].body)).toMatchObject({
+        explanationLanguage: 'zh-Hans',
+      })
+      expect(JSON.parse(calls[1][1].body)).not.toHaveProperty(
+        'explanationLanguage'
+      )
+    }
+  )
 
   it('POSTs the full word-in-context definition as dictionaryDefinition', async () => {
     const dictionaryDefinition =

@@ -104,6 +104,7 @@ export interface BackgroundExchanges {
         sentence: string
         phrase?: string
         wordStates?: Record<string, WordData>
+        explanationLanguage?: ExplanationLanguage
       }
     >,
     BackgroundResponse
@@ -153,7 +154,10 @@ export interface BackgroundExchanges {
     ApiRequestResult
   >
   translateSentence: Exchange<
-    ByType<'translateSentence', { sentence: string }>,
+    ByType<
+      'translateSentence',
+      { sentence: string; explanationLanguage?: ExplanationLanguage }
+    >,
     BackgroundResponse
   >
   translateWordInContext: Exchange<
@@ -175,6 +179,7 @@ export interface BackgroundExchanges {
       {
         sentence: string
         sentenceWords: SentenceWordRequest[]
+        explanationLanguage?: ExplanationLanguage
       }
     >,
     BackgroundResponse

@@ -17,7 +17,7 @@ import {
 import { createFakePanelHistoryDeps } from '@/test/fakePanelHistoryDeps'
 
 const SENTENCE = 'Cats are great.'
-const SENTENCE_ID = sentenceCardId(SENTENCE)
+const SENTENCE_ID = sentenceCardId(SENTENCE, 'zh-Hans')
 const RESTATEMENT = 'Cats are very good.'
 const GLOSS = 'a company owning a subsidiary abroad'
 

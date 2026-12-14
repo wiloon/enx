@@ -201,6 +201,7 @@ export function createWordPopoverCallbacks(
 
     const context = fx.sentenceContext()
     const sentence = context?.sentence || word
+    const visitLanguage = fx.visitLanguage.get()
     // ADR-025: mark the sentence so it's findable after the side panel.
     if (context?.range) fx.highlightSentence(context.range)
 
@@ -211,6 +212,7 @@ export function createWordPopoverCallbacks(
         word,
         sentence,
         wordStates: sentenceWordStates(sentence, wordCache),
+        ...(visitLanguage ? { explanationLanguage: visitLanguage } : {}),
       })
       if (!fresh.popover()) return
       if (response.success && response.panelOpened) fx.closeOverlay()

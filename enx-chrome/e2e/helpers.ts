@@ -715,12 +715,20 @@ export async function mockBackendFetch(
           ) {
             await new Promise(() => {})
           }
+          // The reply follows the request's explanationLanguage (ADR-146):
+          // a Chinese translation for zh-Hans, an English restatement for en.
+          // A request without one gets the default '译文'.
+          const askedIn = body.explanationLanguage as string | undefined
+          const sentenceText =
+            askedIn === 'en' ? 'An English restatement.' : '译文'
+          const answeredIn = askedIn ? { explanationLanguage: askedIn } : {}
           // ADR-023 Decision 9: one combined call glosses every absorbed word.
           if (url.includes('/api/translate/sentence-with-words')) {
             const words = (body.words ?? []) as { word: string }[]
             return new Response(
               JSON.stringify({
-                chinese: '译文',
+                chinese: sentenceText,
+                ...answeredIn,
                 words: words.map(w => ({
                   word: w.word,
                   chinese: `${w.word}义`,
@@ -741,7 +749,11 @@ export async function mockBackendFetch(
             })
           }
           return new Response(
-            JSON.stringify({ chinese: '译文', ...sentenceReply }),
+            JSON.stringify({
+              chinese: sentenceText,
+              ...answeredIn,
+              ...sentenceReply,
+            }),
             { status: 200, headers: { 'Content-Type': 'application/json' } }
           )
         }

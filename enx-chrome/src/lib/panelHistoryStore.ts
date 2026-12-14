@@ -85,6 +85,7 @@ export type PlannedRequest =
       sentenceId: string
       sentence: string
       token: number
+      explanationLanguage?: ExplanationLanguage
     }
   | {
       // One AI call for the sentence and the word cards it absorbed
@@ -94,6 +95,7 @@ export type PlannedRequest =
       sentence: string
       token: number
       words: CombinedWordRequest[]
+      explanationLanguage?: ExplanationLanguage
     }
   | {
       type: 'fetchWordContext'
@@ -310,6 +312,9 @@ export type SentenceEventInput = {
   word: string
   phrase?: string
   wordStates?: Record<string, import('@/types').WordData>
+  // The page's explanation language when the popover sent one (ADR-146
+  // Decision 3); without it the card is in the assumed language.
+  explanationLanguage?: ExplanationLanguage
 }
 
 // The background's assumed language for a new card (ADR-138). It is asked
@@ -327,12 +332,28 @@ export type PageWordEventInput = {
   reread?: boolean
 }
 
+// The card a claim in `language` lands on: the card with the language's own
+// id, else a legacy bare-id card that belongs to that language.
+const claimedSentenceId = (
+  entries: PanelEntry[],
+  sentence: string,
+  language: ExplanationLanguage,
+  assumed: ExplanationLanguage
+): string => {
+  const own = sentenceCardId(sentence, language)
+  if (findSentence(entries, own)) return own
+  const bare = findSentence(entries, sentenceCardId(sentence))
+  if (bare && (bare.chineseLanguage ?? assumed) === language) return bare.id
+  return own
+}
+
 const claimSentence = (
   start: StoredPanelHistory,
   event: SentenceEventInput,
-  language: ExplanationLanguage,
+  assumed: ExplanationLanguage,
   now: number
 ): Draft => {
+  const language = event.explanationLanguage ?? assumed
   if (start.claimedSentenceEventIds.includes(event.eventId)) {
     return { state: start, plan: [] }
   }
@@ -400,7 +421,7 @@ const claimSentence = (
       })
     }
   } else {
-    const id = sentenceCardId(event.sentence)
+    const id = claimedSentenceId(state.entries, event.sentence, language, assumed)
     const anchorWord = event.word?.trim() || ''
     const clickedWord = anchorWord.toLowerCase()
     const anchorKey = wordCardKey(clickedWord)
@@ -493,6 +514,7 @@ const claimSentence = (
             clickedWord,
             status: 'loading',
             chinese: '',
+            chineseLanguage: language,
             errorMessage: '',
             errorHttpStatus: undefined,
             words: ordered,
@@ -534,6 +556,7 @@ const claimSentence = (
               sentenceId: id,
               sentence: event.sentence,
               token: sentenceToken,
+              explanationLanguage: language,
             }
           : {
               type: 'translateSentenceWithWords',
@@ -541,6 +564,7 @@ const claimSentence = (
               sentence: event.sentence,
               token: sentenceToken,
               words: combined,
+              explanationLanguage: language,
             }
       )
     } else {
@@ -1059,6 +1083,9 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
           now
         )
         state = absorbed.state
+        const answerLanguage = entry.chineseLanguage
+          ? { explanationLanguage: entry.chineseLanguage }
+          : {}
         const plan: PlannedRequest[] = [
           absorbed.words.length === 0
             ? {
@@ -1066,6 +1093,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
                 sentenceId: entry.id,
                 sentence: entry.sentence,
                 token: alloc.token,
+                ...answerLanguage,
               }
             : {
                 type: 'translateSentenceWithWords',
@@ -1073,6 +1101,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
                 sentence: entry.sentence,
                 token: alloc.token,
                 words: absorbed.words,
+                ...answerLanguage,
               },
         ]
         for (const card of entry.words) {

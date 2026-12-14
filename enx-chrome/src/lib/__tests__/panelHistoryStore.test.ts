@@ -37,7 +37,7 @@ const countOf = (plans: PlannedRequest[], type: PlannedRequest['type']) =>
   plans.filter(p => p.type === type).length
 
 const SENTENCE = 'Cats are great.'
-const SENTENCE_ID = sentenceCardId(SENTENCE)
+const SENTENCE_ID = sentenceCardId(SENTENCE, 'zh-Hans')
 
 describe('panelHistoryStore (ADR-090)', () => {
   it('claims a sentence event once: second claim of the same eventId returns no plan', async () => {
@@ -1308,7 +1308,7 @@ describe('panelHistoryStore (ADR-090)', () => {
       const combined = claimed.plan.find(
         p => p.type === 'translateSentenceWithWords'
       ) as Extract<PlannedRequest, { type: 'translateSentenceWithWords' }>
-      const SID = sentenceCardId('Better late than never.')
+      const SID = sentenceCardId('Better late than never.', 'en')
       await store.applySentenceWithWords(7, combined, {
         success: true,
         chinese: '宁迟勿无',
@@ -1365,7 +1365,7 @@ describe('panelHistoryStore (ADR-090)', () => {
         ) as Extract<PlannedRequest, { type: 'translateSentenceWithWords' }>
         return { store, combined }
       }
-      const SID = sentenceCardId('Better late than never.')
+      const SID = sentenceCardId('Better late than never.', 'en')
 
       it('sends each absorbed word its exact list, and applies a valid pick', async () => {
         const { store, combined } = await setup()

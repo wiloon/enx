@@ -21,7 +21,10 @@ import { playPronunciation } from '@/lib/pronunciation'
 import { cardHasSpeaker } from '@/lib/speaker'
 import { snapToWordBounds } from '@/lib/wordSegment'
 import { panelLookupAt, type PanelLookupOptions } from '@/lib/panelWordLookup'
-import { asExplanationLanguage } from '@/lib/assumedExplanationLanguage'
+import {
+  asExplanationLanguage,
+  type ExplanationLanguage,
+} from '@/lib/assumedExplanationLanguage'
 import {
   HIGHLIGHT_NAME_PREFIX,
   reviewBucketHighlightCss,
@@ -1220,6 +1223,7 @@ function SidePanelContent() {
           word: event.word,
           phrase: event.phrase,
           wordStates: event.wordStates,
+          explanationLanguage: event.explanationLanguage,
         },
         assumedLanguage
       )
@@ -1622,7 +1626,12 @@ function SidePanelContent() {
   // Whole-sentence translation for SentenceEntry `id`, filled in when it
   // resolves -- if the entry still carries `token`.
   const translateSentence = useCallback(
-    (id: string, sentence: string, token: number) => {
+    (
+      id: string,
+      sentence: string,
+      token: number,
+      explanationLanguage?: ExplanationLanguage
+    ) => {
       const patch = (fields: Partial<SentenceEntry>) =>
         void patchEntries(prev => patchSentence(prev, id, fields, token))
 
@@ -1630,6 +1639,7 @@ function SidePanelContent() {
       sendMessageToBackground<BackgroundResponse>({
         type: 'translateSentence',
         sentence,
+        ...(explanationLanguage ? { explanationLanguage } : {}),
       } satisfies ContentMessage)
         .then(checkAccountFreshness)
         .then(delivered => {
@@ -1720,6 +1730,9 @@ function SidePanelContent() {
       sendMessageToBackground<BackgroundResponse>({
         type: 'translateSentenceWithWords',
         sentence: combined.sentence,
+        ...(combined.explanationLanguage && {
+          explanationLanguage: combined.explanationLanguage,
+        }),
         sentenceWords: combined.words.map(w => ({
           word: w.word,
           dictionaryDefinition: w.dictionaryDefinition,
@@ -1761,7 +1774,12 @@ function SidePanelContent() {
     (plan: PlannedRequest[]) => {
       for (const req of plan) {
         if (req.type === 'translateSentence') {
-          translateSentence(req.sentenceId, req.sentence, req.token)
+          translateSentence(
+            req.sentenceId,
+            req.sentence,
+            req.token,
+            req.explanationLanguage
+          )
         } else if (req.type === 'translateSentenceWithWords') {
           translateSentenceWithWords(req)
         } else if (req.type === 'fetchWordContext') {
