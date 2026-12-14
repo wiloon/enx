@@ -20,8 +20,6 @@ jest.mock('@/config/env', () => ({
 jest.mock('@/lib/assumedLanguageQuery', () => ({
   assumedLanguage: async () => 'zh-Hans',
 }))
-// The current-language switch has its own test and sends its own messages.
-jest.mock('../CurrentExplanationLanguage', () => () => null)
 jest.mock('@/services/api', () => ({
   sendMessageToBackground: jest.fn(),
 }))
@@ -35,6 +33,9 @@ import {
 import { latestPageWordKey, pendingSentenceKey } from '@/lib/sidePanel'
 import { WORD_HIGHLIGHT_KEY } from '@/config/preferences'
 import SidePanel from '../SidePanel'
+
+// The current-language switch has its own test and sends its own messages.
+jest.mock('../CurrentExplanationLanguage', () => () => null)
 
 // ADR-050: the panel belongs to the tab named in its URL and only reads that
 // tab's keys. Every test below runs as the panel of tab 7.

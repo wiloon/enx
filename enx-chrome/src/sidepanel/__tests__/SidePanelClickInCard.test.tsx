@@ -13,8 +13,6 @@ jest.mock('@/config/env', () => ({
 jest.mock('@/lib/assumedLanguageQuery', () => ({
   assumedLanguage: async () => 'zh-Hans',
 }))
-// The current-language switch has its own test and sends its own messages.
-jest.mock('../CurrentExplanationLanguage', () => () => null)
 jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
 
 import { sendMessageToBackground } from '@/services/api'
@@ -26,6 +24,9 @@ import {
 } from '@/lib/panelHistoryStore'
 import { pendingSentenceKey } from '@/lib/sidePanel'
 import SidePanel from '../SidePanel'
+
+// The current-language switch has its own test and sends its own messages.
+jest.mock('../CurrentExplanationLanguage', () => () => null)
 
 const TAB = 7
 const SENTENCE = 'Cats are great pets.'

@@ -1,12 +1,14 @@
 // The side panel's 中 / EN switch for the tab's current explanation language
 // (ADR-147): the content script owns the value, the panel only shows it.
 
+// jscpd:ignore-start (each test file mocks the config it needs; a jest.mock factory cannot be shared)
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 jest.mock('@/config/env', () => ({
   config: { frontendBaseUrl: 'http://localhost:3000' },
 }))
 jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
+// jscpd:ignore-end (the shared test header ends here)
 
 import { sendMessageToBackground } from '@/services/api'
 import { PREFERENCES_CACHE_KEY } from '@/lib/serverPreferences'

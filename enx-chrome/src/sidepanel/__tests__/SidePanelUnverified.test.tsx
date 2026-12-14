@@ -31,8 +31,6 @@ jest.mock('@/lib/auth/selectWorkerAuth', () =>
 jest.mock('@/lib/assumedLanguageQuery', () => ({
   assumedLanguage: async () => 'zh-Hans',
 }))
-// The current-language switch has its own test and sends its own messages.
-jest.mock('../CurrentExplanationLanguage', () => () => null)
 jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
 
 import { createClient, fakeSession } from '@/test/fakeWorkerAuth'
@@ -41,6 +39,9 @@ import { __resetClerkClientCacheForTests } from '@/background/background'
 import { pendingSentenceKey } from '@/lib/sidePanel'
 import { installPanelHistoryChrome } from '@/test/installPanelHistoryChrome'
 import SidePanel from '../SidePanel'
+
+// The current-language switch has its own test and sends its own messages.
+jest.mock('../CurrentExplanationLanguage', () => () => null)
 
 type Listener = (
   message: { type?: string; action?: string },
