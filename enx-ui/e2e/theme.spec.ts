@@ -80,45 +80,47 @@ test.describe('dark theme (signed out)', () => {
     )
   })
 
-  for (const [path, size] of [
-    ['/', { width: 1440, height: 900 }],
-    ['/zh', { width: 1440, height: 900 }],
-    ['/', { width: 375, height: 800 }],
-    ['/zh', { width: 375, height: 800 }],
+  for (const [path, size, tag] of [
+    ['/', { width: 1440, height: 900 }, []],
+    ['/zh', { width: 1440, height: 900 }, []],
+    ['/', { width: 375, height: 800 }, '@mobile'],
+    ['/zh', { width: 375, height: 800 }, '@mobile'],
   ] as const) {
-    test(`${path} header and hero button are readable at ${size.width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize(size)
-      await page.goto(path)
-      const header = page.getByRole('banner')
-      let readable
-      if (size.width >= 1024) {
-        readable = [
-          header.getByRole('navigation').getByRole('link'),
-          // The language switch's buttons.
-          header.locator('button[lang]'),
-        ]
-      } else {
-        await header.locator('button[aria-controls="site-menu"]').click()
-        // Not the brand-filled CTA: its text sits on its own fill.
-        readable = [
-          page.locator('#site-menu a:not(.bg-brand)'),
-          page.locator('#site-menu button[lang]'),
-        ]
-      }
-      for (const group of readable) {
-        const items = await group.all()
-        expect(items.length).toBeGreaterThan(0)
-        for (const item of items) {
-          expect(await textContrast(item)).toBeGreaterThanOrEqual(4.5)
+    test(
+      `${path} header and hero button are readable at ${size.width}px`,
+      { tag },
+      async ({ page }) => {
+        await page.setViewportSize(size)
+        await page.goto(path)
+        const header = page.getByRole('banner')
+        let readable
+        if (size.width >= 1024) {
+          readable = [
+            header.getByRole('navigation').getByRole('link'),
+            // The language switch's buttons.
+            header.locator('button[lang]'),
+          ]
+        } else {
+          await header.locator('button[aria-controls="site-menu"]').click()
+          // Not the brand-filled CTA: its text sits on its own fill.
+          readable = [
+            page.locator('#site-menu a:not(.bg-brand)'),
+            page.locator('#site-menu button[lang]'),
+          ]
         }
+        for (const group of readable) {
+          const items = await group.all()
+          expect(items.length).toBeGreaterThan(0)
+          for (const item of items) {
+            expect(await textContrast(item)).toBeGreaterThanOrEqual(4.5)
+          }
+        }
+        // The secondary CTA appears once extension detection settles.
+        const cta = page.locator('main a[href="#how-it-works"]').first()
+        await expect(cta).toBeVisible()
+        expect(await textContrast(cta)).toBeGreaterThanOrEqual(4.5)
       }
-      // The secondary CTA appears once extension detection settles.
-      const cta = page.locator('main a[href="#how-it-works"]').first()
-      await expect(cta).toBeVisible()
-      expect(await textContrast(cta)).toBeGreaterThanOrEqual(4.5)
-    })
+    )
   }
 })
 
