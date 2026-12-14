@@ -278,8 +278,11 @@ describe('SidePanel click in the panel (ADR-103)', () => {
   })
 
   it('flashes a matching card above the clicked one and changes nothing else', async () => {
-    // The click's identity is in the account's language, zh-Hans here.
-    await show(wordCard('subsidiary'), ENGLISH_CARD)
+    // The click's identity is in the clicked card's language, en here (ADR-146).
+    await show(
+      wordCard('subsidiary', { explanationLanguage: 'en' }),
+      ENGLISH_CARD
+    )
 
     clickWord('a company owning a subsidiary abroad', 'subsidiary')
 
