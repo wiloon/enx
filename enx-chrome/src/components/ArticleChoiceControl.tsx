@@ -10,7 +10,9 @@ import {
   sendPageActionOnTab,
   type PageActionResponse,
 } from '@/lib/enableLearningMode'
+import { readAnywayOffer, type ReadAnywayOffer } from '@/lib/readAnyway'
 import { articleChoiceAvailable } from '@/lib/siteAdapters'
+import ReadAnywayButton from '@/components/ReadAnywayButton'
 
 // Asks the tab without injecting the content script (ADR-034 Decision 2).
 function probe(tabId: number, url: string) {
@@ -36,6 +38,7 @@ export default function ArticleChoiceControl({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [asking, setAsking] = useState(false)
+  const [offer, setOffer] = useState<ReadAnywayOffer | null>(null)
   useEffect(() => {
     let cancelled = false
     void (async () => {
@@ -62,9 +65,13 @@ export default function ArticleChoiceControl({
     if (!tab) return
     setBusy(true)
     setError(undefined)
+    setOffer(null)
     try {
       const response = await sendPageActionOnTab(tab.id, 'useAutomaticArticle')
-      if (!response.success) throw new Error(response.error)
+      if (!response.success) {
+        setOffer(readAnywayOffer(tab, response))
+        throw new Error(response.error)
+      }
     } catch (error) {
       setError(
         error instanceof Error
@@ -202,9 +209,27 @@ export default function ArticleChoiceControl({
         </section>
       )}
       {(error || state.error) && (
-        <p role="alert" className="text-xs text-destructive">
-          {error || state.error}
-        </p>
+        <div>
+          <p role="alert" className="text-xs text-destructive">
+            {error || state.error}
+          </p>
+          {offer && error && (
+            <ReadAnywayButton
+              offer={offer}
+              onResult={(active, response) => {
+                if (response.success) {
+                  setError(undefined)
+                  setOffer(null)
+                  setState(s => s && { ...s, error: undefined })
+                  onModeChange()
+                  return
+                }
+                setError(response.error)
+                setOffer(readAnywayOffer(active, response))
+              }}
+            />
+          )}
+        </div>
       )}
     </section>
   )
