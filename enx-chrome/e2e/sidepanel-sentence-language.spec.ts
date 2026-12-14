@@ -5,13 +5,14 @@
 // Playwright can't drive Chrome's real side panel UI, so the panel runs as an
 // ordinary extension tab at sidepanel.html?tabId=<page tab>.
 
-import type { BrowserContext, Page } from '@playwright/test'
-import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
+import type { Page } from '@playwright/test'
+import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import {
   clickWord,
   enableLearningMode,
   mockBackendFetch,
+  openSidePanel,
   translatePosts,
   waitForContentScript,
 } from './helpers'
@@ -21,23 +22,6 @@ const ORIGINAL =
   'He works as a consultant for multinational companies that pay him a very high salary.'
 const CHINESE = '译文'
 const ENGLISH = 'An English restatement.'
-
-async function openPanel(
-  context: BrowserContext,
-  extensionId: string
-): Promise<Page> {
-  const panel = await context.newPage()
-  await panel.goto(`chrome-extension://${extensionId}/popup.html`)
-  const tabId = await panel.evaluate(
-    async url => (await chrome.tabs.query({ url }))[0].id!,
-    `${FIXTURE_ORIGIN}${PAGE_PATH}`
-  )
-  await panel.setViewportSize({ width: 360, height: 640 })
-  await panel.goto(
-    `chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`
-  )
-  return panel
-}
 
 // Clicks the word, switches its popover to `mark` and sends the sentence.
 async function sendIn(page: Page, mark: '中' | 'EN') {
@@ -66,7 +50,7 @@ test.describe('Translate sentence follows the popover language (ADR-146)', () =>
     await page.goto(PAGE_PATH, { waitUntil: 'domcontentloaded' })
     await enableLearningMode(page, extensionId)
     await waitForContentScript(page)
-    const panel = await openPanel(context, extensionId)
+    const panel = await openSidePanel(context, extensionId, PAGE_PATH)
 
     await sendIn(page, '中')
     const cards = panel.locator('[data-testid^="sidepanel-sentence-entry-"]')

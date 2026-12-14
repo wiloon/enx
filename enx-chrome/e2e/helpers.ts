@@ -1,6 +1,7 @@
 import { BrowserContext, expect, Locator, Page } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { FIXTURE_ORIGIN } from './auth'
 import { scaled } from './timeout-scale'
 
 /**
@@ -949,4 +950,27 @@ export async function dictionaryReads(
       ((self as unknown as Record<string, unknown>).__enxDictionaryReads ??
         []) as unknown[]
   )
+}
+
+/**
+ * Opens the Side Panel of the tab showing `pagePath` as an ordinary extension
+ * tab (Playwright can't drive Chrome's real side panel) at
+ * sidepanel.html?tabId=<page tab>.
+ */
+export async function openSidePanel(
+  context: BrowserContext,
+  extensionId: string,
+  pagePath: string
+): Promise<Page> {
+  const panel = await context.newPage()
+  await panel.goto(`chrome-extension://${extensionId}/popup.html`)
+  const tabId = await panel.evaluate(
+    async url => (await chrome.tabs.query({ url }))[0].id!,
+    `${FIXTURE_ORIGIN}${pagePath}`
+  )
+  await panel.setViewportSize({ width: 360, height: 640 })
+  await panel.goto(
+    `chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`
+  )
+  return panel
 }
