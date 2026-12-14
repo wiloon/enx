@@ -103,7 +103,7 @@ export const getStoredThemePreference =
 
 export const setStoredThemePreference = async (
   preference: ThemePreference,
-  updatedAt: number
+  updatedAt: number = Date.now()
 ): Promise<void> => {
   try {
     await chrome.storage.local.set({

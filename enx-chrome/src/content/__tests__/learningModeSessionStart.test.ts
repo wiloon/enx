@@ -109,6 +109,7 @@ describe('a session whose article-choice read is still pending', () => {
   it('attaches nothing and processes nothing when stopped before the read ends', async () => {
     const send = await load()
     watchDocument()
+    colorSchemeAdds = 0 // the always-on theme watcher registers at load
 
     const run = send({ action: 'enxRun' })
     await settle()
@@ -126,8 +127,9 @@ describe('a session whose article-choice read is still pending', () => {
   it('lets only the newer run attach and process when stopped and restarted', async () => {
     const send = await load()
     watchDocument()
+    colorSchemeAdds = 0 // the always-on theme watcher registers at load
 
-    const first = send({ action: 'enxRun' })
+    const first =send({ action: 'enxRun' })
     await settle()
     await send({ action: 'enxStop' })
     const second = send({ action: 'enxRun' })

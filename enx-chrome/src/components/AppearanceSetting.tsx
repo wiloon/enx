@@ -34,7 +34,7 @@ export default function AppearanceSetting() {
 
   const choose = (next: ThemePreference) => {
     setPreference(next)
-    void setStoredThemePreference(next, Date.now())
+    void setStoredThemePreference(next)
   }
 
   return (

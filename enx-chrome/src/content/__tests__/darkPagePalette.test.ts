@@ -220,6 +220,8 @@ describe('dark-page highlight palette (ADR-086)', () => {
   it('re-evaluates tone on prefers-color-scheme change, and stops after disable', async () => {
     setColor(document.querySelector('article')!, 'rgb(51, 51, 51)')
     const send = await loadContentScript()
+    // The always-on ENX theme watcher (ADR-087) holds one listener from load.
+    const themeListeners = mediaListeners.length
     expect(await send({ action: 'enxRun' })).toMatchObject({ success: true })
     expectTone('light')
     expect(matchMediaMock).toHaveBeenCalledWith('(prefers-color-scheme: dark)')
@@ -232,8 +234,8 @@ describe('dark-page highlight palette (ADR-086)', () => {
     const listenersAfterStop = mediaListeners.length
     setColor(document.querySelector('article')!, 'rgb(51, 51, 51)')
     fireColorSchemeChange()
-    expect(mediaListeners.length).toBe(0)
-    expect(listenersAfterStop).toBe(0)
+    expect(mediaListeners.length).toBe(themeListeners)
+    expect(listenersAfterStop).toBe(themeListeners)
     // Style stays on the last tone written while enabled (dark); no rewrite.
     expectTone('dark')
   })
