@@ -1,3 +1,6 @@
+// A copy of enx-ui/src/lib/theme.ts (enx-ui cannot import from the
+// extension); change both together.
+
 // The theme preference and how it resolves (ADR-087 Decisions 2 and 7). Pure:
 // reading storage, `matchMedia` and the `.dark` class live at the edges.
 
