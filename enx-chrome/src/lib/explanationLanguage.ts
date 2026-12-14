@@ -133,6 +133,13 @@ export const countedAnswerNeedsReread = (
   return counted !== undefined && counted !== shown
 }
 
+// The message field for the page's explanation language: absent without one,
+// so the card follows the saved preference (ADR-146 Decision 3).
+export const explanationLanguageField = (
+  language: ExplanationLanguage | undefined
+): { explanationLanguage?: ExplanationLanguage } =>
+  language ? { explanationLanguage: language } : {}
+
 // The language the page's popovers open in after a 中 / EN switch (ADR-129).
 // Held in the content script's memory: not saved, not shared with other tabs
 // or the worker, and kept across a learning-mode re-arm.

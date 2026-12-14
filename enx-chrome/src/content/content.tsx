@@ -62,6 +62,10 @@ import {
 } from '@/lib/learningModeStatus'
 import { autoEnableOnSignInReturn, maybeAutoEnable } from './autoEnable'
 import { createVisitLanguage } from '@/lib/explanationLanguage'
+import {
+  phraseLookupMessage,
+  sentenceTranslationMessage,
+} from './openSentencePanelMessages'
 import { createWordPopoverCallbacks } from '@/lib/wordPopoverCallbacks'
 import { type RecordLookup } from '@/lib/queryCount'
 import { nearestElement, referenceLineHeight } from '@/lib/rangeUtils'
@@ -1112,12 +1116,9 @@ const hoverSession = createHoverSentenceSession({
   setActiveSentenceHighlight: range => setActiveSentenceHighlight(range),
   showSelectionHint: (hint, reference) => showSelectionHint(hint, reference),
   sendOpenSentencePanel: ({ sentence, wordStates }) =>
-    sendToBackground({
-      type: 'openSentencePanel',
-      word: '',
-      sentence,
-      wordStates,
-    }),
+    sendToBackground(
+      sentenceTranslationMessage(sentence, wordStates, visitLanguage.get())
+    ),
   // ADR-095: hover sentence translation needs an account.
   mayOpenSidePanel: () => mayOpenAccountSidePanel(runAccess),
   showSignInInstead: range => showAnonymousSignInOverlay(range),
@@ -1206,12 +1207,13 @@ const triggerSelectionTranslation = async (
   }
   readingPositions.record(reference)
   try {
-    const response = await sendToBackground({
-      type: 'openSentencePanel',
-      word: '',
-      sentence: selectedText,
-      wordStates: sentenceWordStates(selectedText, wordCache),
-    })
+    const response = await sendToBackground(
+      sentenceTranslationMessage(
+        selectedText,
+        sentenceWordStates(selectedText, wordCache),
+        visitLanguage.get()
+      )
+    )
 
     if (response.success && !response.panelOpened) {
       showSelectionHint(
@@ -1258,12 +1260,9 @@ const triggerPhraseContextLookup = async (
   if (sentenceContext?.range) readingPositions.record(sentenceContext.range)
 
   try {
-    const response = await sendToBackground({
-      type: 'openSentencePanel',
-      word: '',
-      phrase: selectedText,
-      sentence,
-    })
+    const response = await sendToBackground(
+      phraseLookupMessage(selectedText, sentence, visitLanguage.get())
+    )
 
     if (response.success && !response.panelOpened) {
       showSelectionHint(

@@ -198,7 +198,8 @@ export const cardDefinition = (ecp: WordData) => ({
 })
 
 // A word card's identity within its scope. A zh-Hans id is the bare key, as
-// is a phrase card's (no language, ADR-023 Decision 8).
+// is a nested phrase card's; a top-level phrase card is per language too
+// (ADR-023 Decision 8, #1892).
 export const wordCardId = (
   key: string,
   language: ExplanationLanguage
@@ -216,8 +217,15 @@ export const sentenceCardLanguage = (
   sentence: Pick<SentenceEntry, 'chineseLanguage'>
 ): ExplanationLanguage => sentence.chineseLanguage ?? 'zh-Hans'
 
+// A top-level phrase key holds a newline (see topLevelPhraseCardKey); a word
+// key never does.
+const isTopLevelPhraseKey = (key: string): boolean => key.includes('\n')
+
+// A top-level phrase card is one per phrase, sentence and language (ADR-138),
+// so its id carries the language like a word card's; a nested phrase lives in
+// its sentence's one language and keeps the bare key.
 export const cardId = (card: WordCardData): string =>
-  card.dictionaryStatus === 'none'
+  card.dictionaryStatus === 'none' && !isTopLevelPhraseKey(card.key)
     ? card.key
     : wordCardId(card.key, card.explanationLanguage ?? 'zh-Hans')
 
