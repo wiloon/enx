@@ -387,7 +387,9 @@ export interface BetaInvitePreview {
   state: string
   programName?: string
   credits?: number
+  // jscpd:ignore-start (a one-field addition to a whole-file self-match of this declarations file)
   joinCreditsExpiry?: import('@/types/adminBeta').JoinCreditsExpiry
+  // jscpd:ignore-end (the field ends here)
 }
 
 // POST /api/beta/invites/:token/claim, on success.
