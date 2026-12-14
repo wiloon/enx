@@ -381,12 +381,15 @@ export interface AdminUserDetail {
   betaMemberships: AdminBetaMembership[]
 }
 
+import type { JoinCreditsExpiry } from '@/types/adminBeta'
+
 // GET /api/beta/invites/:token (ADR-102): always HTTP 200 for a decided
 // state. `programName` and `credits` come with a state that names a program.
 export interface BetaInvitePreview {
   state: string
   programName?: string
   credits?: number
+  joinCreditsExpiry?: JoinCreditsExpiry
 }
 
 // POST /api/beta/invites/:token/claim, on success.

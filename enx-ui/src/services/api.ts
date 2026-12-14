@@ -44,7 +44,7 @@ import {
   WordListStatus,
   MarkedWord,
 } from '@/types'
-import type { AdminBetaProgram } from '@/types/adminBeta'
+import type { AdminBetaProgram, JoinCreditsExpiry } from '@/types/adminBeta'
 import type { MeWithBeta } from '@/types/meBeta'
 import {
   ACCOUNT_DISABLED_MESSAGE,
@@ -468,7 +468,8 @@ export class ApiService {
   async adminCreateBetaProgram(
     name: string,
     joinCredits: number,
-    endsAt: number
+    endsAt: number,
+    joinCreditsExpiry: JoinCreditsExpiry
   ): Promise<ApiResponse<{ success: boolean; program: AdminBetaProgram }>> {
     return this.makeRequest('/api/admin/beta/programs', {
       method: 'POST',
@@ -476,8 +477,7 @@ export class ApiService {
         name,
         join_credits: joinCredits,
         ends_at: endsAt,
-        // The form has no expiry picker yet (#1631): credits never expire.
-        join_credits_expiry: { kind: 'never' },
+        join_credits_expiry: joinCreditsExpiry,
       }),
     })
   }

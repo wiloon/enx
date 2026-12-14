@@ -12,15 +12,21 @@ export default function BetaCredits({ token }: { token?: string }) {
   return token ? <InviteCredits token={token} /> : <Credits />
 }
 
-function Credits({ amount }: { amount?: number }) {
+function Credits({
+  amount,
+  expiryDays,
+}: {
+  amount?: number
+  expiryDays?: number
+}) {
   const t = useTranslations('Beta')
-  return (
-    <p className="leading-relaxed">
-      {amount === undefined
-        ? t('getCredits')
-        : t('getCreditsAmount', { credits: amount })}
-    </p>
-  )
+  let text: string
+  if (amount === undefined) text = t('getCredits')
+  else if (expiryDays === undefined)
+    text = t('getCreditsAmount', { credits: amount })
+  else
+    text = t('getCreditsAmountExpiring', { credits: amount, days: expiryDays })
+  return <p className="leading-relaxed">{text}</p>
 }
 
 function InviteCredits({ token }: { token: string }) {
@@ -37,5 +43,8 @@ function InviteCredits({ token }: { token: string }) {
     preview?.state === 'claimable' && typeof preview.credits === 'number'
       ? preview.credits
       : undefined
-  return <Credits amount={amount} />
+  const expiry = preview?.joinCreditsExpiry
+  const expiryDays =
+    amount !== undefined && expiry?.kind === 'days' ? expiry.days : undefined
+  return <Credits amount={amount} expiryDays={expiryDays} />
 }

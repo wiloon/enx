@@ -1,5 +1,6 @@
 import { parsePositiveWholeNumber } from '@/lib/wholeNumber'
 import { fromLocalISODate, toLocalISODate } from '@/lib/statsWindow'
+import type { JoinCreditsExpiry } from '@/types/adminBeta'
 
 // A program's join credits are a whole number in this range; enx-api's
 // beta.MaxJoinCredits is the source of truth (ADR-115).
@@ -10,6 +11,22 @@ export const MAX_JOIN_CREDITS = 5000
 export function parseJoinCredits(text: string): number | null {
   const n = parsePositiveWholeNumber(text)
   return n !== null && n <= MAX_JOIN_CREDITS ? n : null
+}
+
+// A credit's expiry is 1 to MAX_EXPIRY_DAYS days after the member joins;
+// enx-api's beta/expiry.go is the source of truth (ADR-123 Decision 4).
+export const MAX_EXPIRY_DAYS = 365
+
+// The days typed in the create form when valid (decimal digits only), else null.
+export function parseJoinCreditsExpiryDays(text: string): number | null {
+  const n = parsePositiveWholeNumber(text)
+  return n !== null && n <= MAX_EXPIRY_DAYS ? n : null
+}
+
+// The list wording for a program's credit expiry; a missing field reads as never.
+export function joinCreditsExpiryLabel(expiry?: JoinCreditsExpiry): string {
+  if (!expiry || expiry.kind === 'never') return 'Never expires'
+  return `Expires ${expiry.days} ${expiry.days === 1 ? 'day' : 'days'} after joining`
 }
 
 // A program's end date is a browser-local calendar day (ADR-123 Decision 6):
