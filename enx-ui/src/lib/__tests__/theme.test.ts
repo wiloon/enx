@@ -8,29 +8,23 @@ import {
 import { PRE_PAINT_THEME_SCRIPT } from '../themeScript'
 
 describe('resolveTheme', () => {
-  it.each([
-    ['light', true, 'light'],
-    ['light', false, 'light'],
-    ['dark', true, 'dark'],
-    ['dark', false, 'dark'],
-    ['system', true, 'dark'],
-    ['system', false, 'light'],
-  ] as const)(
-    '%s with system dark=%s is %s',
-    (preference, systemDark, want) => {
-      expect(resolveTheme(preference, systemDark)).toBe(want)
+  it('an explicit preference ignores the OS', () => {
+    for (const systemDark of [true, false]) {
+      expect(resolveTheme('light', systemDark)).toBe('light')
+      expect(resolveTheme('dark', systemDark)).toBe('dark')
     }
-  )
+  })
 
-  it.each([undefined, null, '', 'Dark', 'auto', 42, {}])(
-    'resolves an unknown stored value (%p) as system',
-    (raw) => {
-      const preference = parseThemePreference(raw)
-      expect(preference).toBe('system')
-      expect(resolveTheme(preference, true)).toBe('dark')
-      expect(resolveTheme(preference, false)).toBe('light')
+  it('system follows the OS', () => {
+    expect(resolveTheme('system', true)).toBe('dark')
+    expect(resolveTheme('system', false)).toBe('light')
+  })
+
+  it('an unknown stored value falls back to system', () => {
+    for (const raw of [undefined, null, '', 'Dark', 'auto', 42, {}]) {
+      expect(parseThemePreference(raw)).toBe('system')
     }
-  )
+  })
 })
 
 describe('theme storage', () => {
