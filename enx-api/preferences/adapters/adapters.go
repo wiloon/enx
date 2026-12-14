@@ -42,6 +42,24 @@ func (t Table) Load(ctx context.Context, userID string) (map[preferences.Key]any
 	return values, nil
 }
 
+// LoadKey returns one explicit value, read with a filter on the key. A row that
+// is not valid JSON reads as unset, as in Load.
+func (t Table) LoadKey(ctx context.Context, userID string, key preferences.Key) (any, bool, error) {
+	var rows []sqlitex.UserPreference
+	if err := t.db.WithContext(ctx).Where("user_id = ? AND key = ?", userID, string(key)).Limit(1).Find(&rows).Error; err != nil {
+		return nil, false, err
+	}
+	if len(rows) == 0 {
+		return nil, false, nil
+	}
+	var v any
+	if err := json.Unmarshal([]byte(rows[0].Value), &v); err != nil {
+		logger.Warnf("preferences: ignoring a value that is not JSON for %s (user %s): %v", key, userID, err)
+		return nil, false, nil
+	}
+	return v, true, nil
+}
+
 // Save upserts one explicit value.
 func (t Table) Save(ctx context.Context, userID string, key preferences.Key, value any) error {
 	return t.insert(ctx, userID, key, value, clause.OnConflict{
