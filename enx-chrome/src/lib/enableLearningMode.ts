@@ -3,12 +3,15 @@ import { failureMessage, type EnableFailureReason } from '@/lib/enableOutcome'
 import type { PageFeedbackContext } from '@/lib/feedback'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
 import { sendToTab } from '@/lib/messaging'
+import type { ReadAnywayBypass } from '@/lib/readAnyway'
 
 export interface EnxRunResponse {
   success: boolean
   reason?: EnableFailureReason
   error?: string
   adapter?: string
+  /** On a not-english failure: the rejected document's token (#1866). */
+  documentToken?: string
 }
 
 const NO_RECEIVER_MESSAGE = 'Receiving end does not exist'
@@ -30,10 +33,14 @@ async function injectContentScript(tabId: number): Promise<void> {
   await chrome.scripting.executeScript({ target: { tabId }, files })
 }
 
+/** `readAnyway` is the explicit "Read anyway" retry (#1866): it skips the
+ *  language check for this run, if the token names the content script's own
+ *  document. */
 export function enableLearningModeOnTab(
-  tabId: number
+  tabId: number,
+  readAnyway?: ReadAnywayBypass
 ): Promise<EnxRunResponse> {
-  return sendPageActionOnTab(tabId, 'enxRun')
+  return sendPageActionOnTab(tabId, 'enxRun', readAnyway)
 }
 
 export interface PageActionResponse extends EnxRunResponse {
@@ -47,10 +54,11 @@ type PageAction =
 
 export async function sendPageActionOnTab(
   tabId: number,
-  action: PageAction
+  action: PageAction,
+  readAnyway?: ReadAnywayBypass
 ): Promise<PageActionResponse> {
   try {
-    return await sendPageAction(tabId, action)
+    return await sendPageAction(tabId, action, readAnyway)
   } catch (err) {
     if (!isNoReceiverError(err)) throw err
   }
@@ -76,15 +84,21 @@ export async function sendPageActionOnTab(
     }
   }
 
-  return await sendPageActionWithRetry(tabId, action)
+  return await sendPageActionWithRetry(tabId, action, readAnyway)
 }
 
 const sendPageAction = (
   tabId: number,
-  action: PageAction
+  action: PageAction,
+  readAnyway?: ReadAnywayBypass
 ): Promise<PageActionResponse> =>
   action === 'enxRun'
-    ? sendToTab(tabId, { action })
+    ? sendToTab(
+        tabId,
+        readAnyway
+          ? { action, bypassLanguageCheck: true, ...readAnyway }
+          : { action }
+      )
     : sendToTab(tabId, { action }, { frameId: 0 })
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -98,13 +112,14 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 // the user -- back off and retry a few times before giving up.
 async function sendPageActionWithRetry(
   tabId: number,
-  action: PageAction
+  action: PageAction,
+  readAnyway?: ReadAnywayBypass
 ): Promise<PageActionResponse> {
   const retryDelaysMs = [100, 250, 500, 1000]
   for (const delay of retryDelaysMs) {
     await sleep(delay)
     try {
-      return await sendPageAction(tabId, action)
+      return await sendPageAction(tabId, action, readAnyway)
     } catch (err) {
       if (!isNoReceiverError(err)) throw err
     }

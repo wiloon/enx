@@ -5,6 +5,7 @@ import { useAtom, useAtomValue } from 'jotai'
 import { useEffect, type ReactNode } from 'react'
 import { ArrowRightIcon } from '@heroicons/react/24/outline'
 import CatglishLogo from '@/components/CatglishLogo'
+import { PopupReadAnyway } from '@/components/ReadAnywayButton'
 
 interface LoginProps {
   onLoginSuccess?: () => void
@@ -74,9 +75,12 @@ export default function Login({
         </div>
 
         {error && (
-          <p className="mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            {error}
-          </p>
+          <div className="mt-3">
+            <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              {error}
+            </p>
+            <PopupReadAnyway />
+          </div>
         )}
 
         <button

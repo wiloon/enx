@@ -102,6 +102,8 @@ Inside the lookup area, text under these is never looked up or highlighted:
 
 After the lookup area is chosen, `enxRun` fails with `no-article-node` (empty area), `not-english` (more Han characters than English words, ADR-144; both counted over every text node of the lookup area except `script`, `style` and `noscript` subtrees (any tag-name case, so inline SVG too), with block boundaries kept, `countingText` in `articleLanguage.ts`, on every adapter), or `no-words`.
 
+The one exception to the language rule is the popup's **Read anyway** button, shown under a `not-english` error on the signed-in popup, the anonymous reader's sign-in card and the Use automatic rerun. A `not-english` failure response carries a `documentToken`, a random value the content script makes once when it loads in a document and never stores. Read anyway sends `enxRun` with `bypassLanguageCheck` and that token, and only while the active tab still shows the URL that was refused. The content script skips the language step for that one run only when the token is its own document's; a navigated tab, a same-URL reload, a missing token or a mismatched token is an ordinary enable that applies the rule. The flag is never stored: the next ordinary enable, an SPA rebuild and a reload all apply the rule again. Every later step runs as usual, so a page with no English words still ends `no-words`, and the whole-page fallback keeps its selection-only lookup.
+
 ## Measuring
 
 `task article-eval` (in `enx-chrome/`, ADR-070) opens every page in `enx-chrome/article-eval/corpus.json` in Playwright's Chromium and prints how well the lookup area matches the article. It needs the live sites, so it never runs in CI.
