@@ -12,6 +12,10 @@ type BetaProgram struct {
 	// EndsAt is the scheduled end (ADR-123), Unix milliseconds. Rows from before
 	// the column existed hold nil and are ended by hand only.
 	EndsAt *int64 `gorm:"column:ends_at"`
+	// JoinCreditsExpiryDays is the join credit expiry mode (ADR-123 Decision 4),
+	// fixed at creation: 0 is "never" (also every row from before the column
+	// existed), 1-365 is that many days after the claim.
+	JoinCreditsExpiryDays int64 `gorm:"column:join_credits_expiry_days;not null;default:0"`
 }
 
 func (BetaProgram) TableName() string { return "beta_programs" }

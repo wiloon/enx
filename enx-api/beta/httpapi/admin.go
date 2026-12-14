@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,7 +20,7 @@ import (
 // AdminService is the slice of beta.Admin the admin handlers use.
 type AdminService interface {
 	ListPrograms(ctx context.Context) ([]beta.Program, error)
-	CreateProgram(ctx context.Context, name string, joinCredits int64, endsAt time.Time) (beta.Program, error)
+	CreateProgram(ctx context.Context, name string, joinCredits int64, expiry beta.JoinExpiry, endsAt time.Time) (beta.Program, error)
 	EndProgram(ctx context.Context, id int64) (beta.Program, error)
 	ExtendProgram(ctx context.Context, id int64, endsAt time.Time) (beta.Program, error)
 	CreateLink(ctx context.Context, programID, maxClaims int64, allowedEmail string, expiresAt *time.Time) (beta.Link, error)
@@ -65,7 +66,7 @@ func ms(t *time.Time) *int64 {
 }
 
 func programJSON(p beta.Program) gin.H {
-	return gin.H{"id": p.ID, "name": p.Name, "join_credits": p.JoinCredits, "created_at": p.CreatedAt.UnixMilli(), "ended_at": ms(p.EndedAt), "ends_at": ms(p.EndsAt)}
+	return gin.H{"id": p.ID, "name": p.Name, "join_credits": p.JoinCredits, "join_credits_expiry": expiryJSON(p.JoinExpiry), "created_at": p.CreatedAt.UnixMilli(), "ended_at": ms(p.EndedAt), "ends_at": ms(p.EndsAt)}
 }
 
 func linkJSON(l beta.Link) gin.H {
@@ -101,6 +102,8 @@ func (h *AdminHandler) CreateProgram(c *gin.Context) {
 		Name string `json:"name"`
 		// Kept as the request's own text so no float rounds it into range.
 		JoinCredits json.RawMessage `json:"join_credits"`
+		// JoinCreditsExpiry is parsed by joinExpiryOf, which keeps days as text too.
+		JoinCreditsExpiry json.RawMessage `json:"join_credits_expiry"`
 		// EndsAt is the end instant in Unix ms, kept as text for the same reason.
 		EndsAt json.RawMessage `json:"ends_at"`
 	}
@@ -115,16 +118,85 @@ func (h *AdminHandler) CreateProgram(c *gin.Context) {
 		httpjson.Fail(c, http.StatusBadRequest, "join_credits must be a whole number between 1 and 5000.")
 		return
 	}
+	expiry, err := joinExpiryOf(req.JoinCreditsExpiry)
+	if h.failed(c, "create program", err) {
+		return
+	}
 	endsAt, ok := endsAtOf(c, req.EndsAt)
 	if !ok {
 		return
 	}
-	p, err := h.svc.CreateProgram(c.Request.Context(), req.Name, joinCredits, endsAt)
+	p, err := h.svc.CreateProgram(c.Request.Context(), req.Name, joinCredits, expiry, endsAt)
 	if h.failed(c, "create program", err) {
 		return
 	}
 	audit(c, "create_program", "program", p.ID)
 	c.JSON(http.StatusOK, gin.H{"success": true, "program": programJSON(p)})
+}
+
+// joinExpiryOf parses a request's join_credits_expiry. Only a plain integer
+// literal is a whole number of days, so days stays the request's own text.
+func joinExpiryOf(raw json.RawMessage) (beta.JoinExpiry, error) {
+	// A map keeps key matching exact (a struct would accept "Kind") and shows
+	// any field beyond kind and days.
+	fields, err := uniqueFields(raw)
+	if err != nil {
+		return beta.NewJoinExpiry("", 0, false)
+	}
+	var kind string
+	if err := json.Unmarshal(fields["kind"], &kind); err != nil {
+		return beta.NewJoinExpiry("", 0, false)
+	}
+	rawDays, hasDays := fields["days"]
+	if want := map[bool]int{false: 1, true: 2}[hasDays]; len(fields) != want {
+		return beta.NewJoinExpiry("", 0, false)
+	}
+	if !hasDays {
+		return beta.NewJoinExpiry(kind, 0, false)
+	}
+	days, err := strconv.ParseInt(string(rawDays), 10, 64)
+	if err != nil {
+		return beta.NewJoinExpiry("", 0, false)
+	}
+	return beta.NewJoinExpiry(kind, days, true)
+}
+
+// uniqueFields decodes a JSON object into its raw fields and rejects a repeated
+// key, which a plain map decode would resolve silently to the last value.
+func uniqueFields(raw json.RawMessage) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, errors.New("not an object")
+	}
+	fields := map[string]json.RawMessage{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		key := tok.(string)
+		if _, dup := fields[key]; dup {
+			return nil, errors.New("duplicate key " + key)
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, err
+		}
+		fields[key] = v
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, err
+	}
+	return fields, nil
+}
+
+// expiryJSON is the wire form of a join credit expiry, shared by the admin
+// program object and the invite preview.
+func expiryJSON(e beta.JoinExpiry) gin.H {
+	if e.Never() {
+		return gin.H{"kind": "never"}
+	}
+	return gin.H{"kind": "days", "days": e.Days}
 }
 
 // endsAtOf parses a request's ends_at, kept as the request's own text so no

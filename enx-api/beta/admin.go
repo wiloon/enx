@@ -38,8 +38,10 @@ type Program struct {
 	ID          int64
 	Name        string
 	JoinCredits int64
-	CreatedAt   time.Time
-	EndedAt     *time.Time
+	// JoinExpiry is the join credit expiry mode (ADR-123 Decision 4).
+	JoinExpiry JoinExpiry
+	CreatedAt  time.Time
+	EndedAt    *time.Time
 	// EndsAt is the scheduled end; nil for a program created before it existed.
 	EndsAt *time.Time
 }
@@ -119,7 +121,7 @@ type Member struct {
 // program, link or member.
 type AdminRepository interface {
 	ListPrograms(ctx context.Context) ([]Program, error)
-	CreateProgram(ctx context.Context, name string, joinCredits int64, endsAt, at time.Time) (Program, error)
+	CreateProgram(ctx context.Context, name string, joinCredits int64, expiry JoinExpiry, endsAt, at time.Time) (Program, error)
 	// EndProgram ends the program and its active memberships in one
 	// transaction.
 	EndProgram(ctx context.Context, id int64, now func() time.Time) (Program, error)
@@ -182,7 +184,7 @@ func DefaultJoinCredits(pro int64) *int64 {
 	return &pro
 }
 
-func (a *Admin) CreateProgram(ctx context.Context, name string, joinCredits int64, endsAt time.Time) (Program, error) {
+func (a *Admin) CreateProgram(ctx context.Context, name string, joinCredits int64, expiry JoinExpiry, endsAt time.Time) (Program, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return Program{}, &InvalidError{"The program name is required."}
@@ -194,7 +196,7 @@ func (a *Admin) CreateProgram(ctx context.Context, name string, joinCredits int6
 	if !endsAt.After(at) || endsAt.After(at.Add(MaxProgramSpan)) {
 		return Program{}, &InvalidError{"ends_at must be in the future and at most 367 days ahead."}
 	}
-	return a.repo.CreateProgram(ctx, name, joinCredits, endsAt, at)
+	return a.repo.CreateProgram(ctx, name, joinCredits, expiry, endsAt, at)
 }
 
 func (a *Admin) EndProgram(ctx context.Context, id int64) (Program, error) {

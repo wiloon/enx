@@ -84,6 +84,7 @@ func previewBody(p beta.Preview) gin.H {
 	if p.ProgramName != "" {
 		body["programName"] = p.ProgramName
 		body["credits"] = p.Credits
+		body["joinCreditsExpiry"] = expiryJSON(p.JoinExpiry)
 	}
 	return body
 }

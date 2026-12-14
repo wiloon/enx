@@ -30,7 +30,7 @@ func NewWelcomeMailer(sender *email.Sender, cfg config.Beta, frontendBaseURL str
 // SendWelcome sends the email of w.
 func (m *WelcomeMailer) SendWelcome(ctx context.Context, w beta.Welcome) error {
 	return m.sender.SendBetaWelcome(ctx, email.BetaWelcome{
-		To: w.To, ProgramName: w.ProgramName, Credits: w.Credits,
+		To: w.To, ProgramName: w.ProgramName, Credits: w.Credits, JoinCreditsDays: w.JoinExpiry.Days,
 		WelcomeURL: m.baseURL + "/welcome", BetaURL: m.baseURL + "/beta", TelegramURL: m.telegramURL,
 	})
 }

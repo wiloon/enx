@@ -11,7 +11,12 @@ const calls: Call[] = [
     ['Spring', 250, 1798675199999],
     'POST',
     `${base}/programs`,
-    { name: 'Spring', join_credits: 250, ends_at: 1798675199999 },
+    {
+      name: 'Spring',
+      join_credits: 250,
+      ends_at: 1798675199999,
+      join_credits_expiry: { kind: 'never' },
+    },
   ],
   [
     'adminExtendBetaProgram',

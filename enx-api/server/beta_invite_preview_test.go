@@ -93,7 +93,7 @@ func TestE2E_BetaInvitePreviewHidesRestrictionAndIgnoresWhoAsks(t *testing.T) {
 
 	_, _, want := previewGET(t, base, open, "")
 	_, _, got := previewGET(t, base, restricted, "")
-	if sortedKeys(got) != "credits,programName,state" || got["state"] != "claimable" || got["credits"] != want["credits"] {
+	if sortedKeys(got) != "credits,joinCreditsExpiry,programName,state" || got["state"] != "claimable" || got["credits"] != want["credits"] {
 		t.Fatalf("restricted body = %v, unrestricted %v", got, want)
 	}
 
@@ -106,7 +106,7 @@ func TestE2E_BetaInvitePreviewHidesRestrictionAndIgnoresWhoAsks(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _, signedIn := previewGET(t, base, restricted, plainToken)
-	if code != http.StatusOK || sortedKeys(signedIn) != "credits,programName,state" || signedIn["state"] != "claimable" {
+	if code != http.StatusOK || sortedKeys(signedIn) != "credits,joinCreditsExpiry,programName,state" || signedIn["state"] != "claimable" {
 		t.Errorf("member's preview = %d %v, want the link-level claimable", code, signedIn)
 	}
 }
