@@ -30,26 +30,16 @@ func (c *countingViews) EffectiveNoInfer(_ context.Context, _ string, key prefer
 }
 
 func TestSentenceSpanPairsReadsOnlyThatSetting(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
+	effective := map[string]struct {
 		value any
 		want  bool
-	}{
-		{"on", true, true},
-		{"off", false, false},
-		{"unavailable", nil, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			views := &countingViews{views: map[preferences.Key]preferences.View{
-				preferences.SentenceSpanPairs: {Effective: tc.value},
-			}}
-
-			got, err := ExplanationLanguages{Preferences: views}.SentenceSpanPairs(context.Background(), "u1")
-
-			if err != nil || got != tc.want || views.reads != 1 {
-				t.Fatalf("SentenceSpanPairs = %v, %v after %d reads; want %v after 1", got, err, views.reads, tc.want)
-			}
-		})
+	}{"on": {true, true}, "off": {false, false}, "unavailable": {nil, false}}
+	for name, c := range effective {
+		views := &countingViews{views: map[preferences.Key]preferences.View{preferences.SentenceSpanPairs: {Effective: c.value}}}
+		got, err := ExplanationLanguages{Preferences: views}.SentenceSpanPairs(context.Background(), "u1")
+		if err != nil || got != c.want || views.reads != 1 {
+			t.Errorf("%s: SentenceSpanPairs = %v, %v after %d reads; want %v after 1", name, got, err, views.reads, c.want)
+		}
 	}
 	if _, err := (ExplanationLanguages{Preferences: &countingViews{err: errors.New("db down")}}).SentenceSpanPairs(context.Background(), "u1"); err == nil {
 		t.Fatal("a failed read must be an error")
