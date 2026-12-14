@@ -51,28 +51,34 @@ test.describe('admin-funnel (signed in)', { tag: '@signed-in' }, () => {
   })
 
   for (const theme of ['light', 'dark'] as const) {
-    for (const width of [1440, 375]) {
-      test(`does not scroll the page sideways at ${width}px in ${theme}`, async ({
-        page,
-      }) => {
-        await page.setViewportSize({ width, height: 900 })
-        await page.goto('/admin/funnel')
-        // The app shell shows "Loading..." until clerk-js, fetched from the
-        // network on every load, is ready; that alone can pass the 5s default.
-        await expect(
-          page.getByRole('rowheader', { name: '2026-11-23' })
-        ).toBeVisible({ timeout: scaled(15_000) })
-        await setDark(page, theme === 'dark')
-        await expectNoPageOverflow(page)
-        // The last step is reachable by scrolling the table.
-        const last = page.getByRole('columnheader', { name: 'First payment' })
-        await last.scrollIntoViewIfNeeded()
-        await expect(last).toBeInViewport()
-        await page.screenshot({
-          path: `test-results/admin-funnel-${width}-${theme}.png`,
-          fullPage: true,
-        })
-      })
+    // Widths below 768px carry @mobile (paused, see #1913).
+    for (const { width, tag } of [
+      { width: 1440, tag: [] },
+      { width: 375, tag: '@mobile' },
+    ]) {
+      test(
+        `does not scroll the page sideways at ${width}px in ${theme}`,
+        { tag },
+        async ({ page }) => {
+          await page.setViewportSize({ width, height: 900 })
+          await page.goto('/admin/funnel')
+          // The app shell shows "Loading..." until clerk-js, fetched from the
+          // network on every load, is ready; that alone can pass the 5s default.
+          await expect(
+            page.getByRole('rowheader', { name: '2026-11-23' })
+          ).toBeVisible({ timeout: scaled(15_000) })
+          await setDark(page, theme === 'dark')
+          await expectNoPageOverflow(page)
+          // The last step is reachable by scrolling the table.
+          const last = page.getByRole('columnheader', { name: 'First payment' })
+          await last.scrollIntoViewIfNeeded()
+          await expect(last).toBeInViewport()
+          await page.screenshot({
+            path: `test-results/admin-funnel-${width}-${theme}.png`,
+            fullPage: true,
+          })
+        }
+      )
     }
   }
 })

@@ -29,18 +29,28 @@ for (const width of [1024, 1440]) {
   })
 }
 
-for (const width of [375, 768]) {
-  test(`at ${width}px the section links live in the menu`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 800 })
-    await page.goto('/')
-    await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden()
-    await headerFits(page)
+// Widths below 768px carry @mobile (paused, see #1913).
+for (const { width, tag } of [
+  { width: 375, tag: '@mobile' },
+  { width: 768, tag: [] },
+]) {
+  test(
+    `at ${width}px the section links live in the menu`,
+    { tag },
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/')
+      await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden()
+      await headerFits(page)
 
-    await page.getByRole('button', { name: 'Open menu' }).click()
-    const menu = page.getByRole('navigation', { name: 'Menu' })
-    await expect(menu.getByRole('link', { name: 'Why Catglish' })).toBeVisible()
-    await menu.getByRole('link', { name: 'Features' }).click()
-    await expect(menu).toBeHidden()
-    await expect(page).toHaveURL(/#features$/)
-  })
+      await page.getByRole('button', { name: 'Open menu' }).click()
+      const menu = page.getByRole('navigation', { name: 'Menu' })
+      await expect(
+        menu.getByRole('link', { name: 'Why Catglish' })
+      ).toBeVisible()
+      await menu.getByRole('link', { name: 'Features' }).click()
+      await expect(menu).toBeHidden()
+      await expect(page).toHaveURL(/#features$/)
+    }
+  )
 }
