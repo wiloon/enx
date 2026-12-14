@@ -199,12 +199,14 @@ export default function WordLookupPage() {
         />
       )}
 
-      {answer?.kind === 'miss' && view.ai?.kind === 'found' && view.ai.message && (
-        <div className="text-sm text-destructive">
-          {view.ai.message}
-          {offersPlans(view.ai) && <PlansLink />}
-        </div>
-      )}
+      {answer?.kind === 'miss' &&
+        view.ai?.kind === 'found' &&
+        view.ai.message && (
+          <div className="text-sm text-destructive">
+            {view.ai.message}
+            {offersPlans(view.ai) && <PlansLink />}
+          </div>
+        )}
 
       {answer?.kind === 'miss' && view.ai?.kind !== 'found' && (
         <div className="py-8 text-center text-sm text-muted-foreground">
