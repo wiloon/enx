@@ -15,6 +15,8 @@ import {
   SpeakerWaveIcon,
   XMarkIcon,
 } from '@heroicons/react/20/solid'
+import { useResolvedTheme } from '@/hooks/useResolvedTheme'
+import type { Theme } from '@/lib/theme'
 import { lookupCountLabel } from '@/lib/lookupCount'
 import { formatPhonetic } from '@/lib/phonetic'
 import { playPronunciation } from '@/lib/pronunciation'
@@ -153,14 +155,18 @@ const ANCHOR_HIGHLIGHT_NAME = 'enx-sp-anchor'
 // The counterpart of the hovered side of a span pair (ADR-103 Decision 5).
 const PAIR_HIGHLIGHT_NAME = 'enx-sp-pair'
 
-const sidePanelHighlightStyles = document.createElement('style')
-sidePanelHighlightStyles.setAttribute('data-enx-highlight-styles', 'true')
-sidePanelHighlightStyles.textContent =
-  reviewBucketHighlightCss() +
+// The underline set follows the panel's own theme (ADR-087 Decision 6); the
+// anchor and pair washes already read theme tokens.
+const sidePanelHighlightCss = (theme: Theme) =>
+  reviewBucketHighlightCss(theme) +
   `\n::highlight(${ANCHOR_HIGHLIGHT_NAME}) {` +
   ` background-color: color-mix(in oklab, var(--color-brand) 25%, transparent); }` +
   `\n::highlight(${PAIR_HIGHLIGHT_NAME}) {` +
   ` background-color: var(--color-span-pair); }`
+
+const sidePanelHighlightStyles = document.createElement('style')
+sidePanelHighlightStyles.setAttribute('data-enx-highlight-styles', 'true')
+sidePanelHighlightStyles.textContent = sidePanelHighlightCss('light')
 if (!document.head.querySelector('style[data-enx-highlight-styles]')) {
   document.head.appendChild(sidePanelHighlightStyles)
 }
@@ -2090,5 +2096,9 @@ function SidePanelContent() {
 }
 
 export default function SidePanel() {
+  const theme = useResolvedTheme()
+  useEffect(() => {
+    sidePanelHighlightStyles.textContent = sidePanelHighlightCss(theme)
+  }, [theme])
   return <SidePanelContent />
 }

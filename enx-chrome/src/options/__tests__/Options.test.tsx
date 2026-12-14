@@ -132,6 +132,44 @@ describe('hover sentence translate (ADR-068)', () => {
   })
 })
 
+describe('appearance (ADR-087)', () => {
+  afterEach(() => {
+    jest.restoreAllMocks()
+    ;(chrome.storage.local.get as jest.Mock).mockReset()
+    ;(chrome.storage.local.set as jest.Mock).mockReset()
+  })
+
+  it('shows system when nothing is stored', async () => {
+    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
+    render(<Options />)
+    expect(await screen.findByRole('radio', { name: 'System' })).toBeChecked()
+  })
+
+  it('writes the chosen preference with a timestamp', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(1700000000000)
+    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({
+      'enx-theme-preference': { preference: 'light', updatedAt: 5 },
+    })
+    ;(chrome.storage.local.set as jest.Mock).mockResolvedValue(undefined)
+    render(<Options />)
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'Light' })).toBeChecked()
+    )
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Dark' }))
+
+    await waitFor(() =>
+      expect(chrome.storage.local.set).toHaveBeenCalledWith({
+        'enx-theme-preference': {
+          preference: 'dark',
+          updatedAt: 1700000000000,
+        },
+      })
+    )
+    expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked()
+  })
+})
+
 // The API server is fixed when the extension is built (#231).
 it('offers no way to switch the API server', async () => {
   render(<Options />)
