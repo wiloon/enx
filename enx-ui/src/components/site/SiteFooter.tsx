@@ -15,6 +15,7 @@ import { SITE } from '@/lib/site'
 import { hrefInUiLanguage, offersLanguageChoice } from '@/lib/uiLanguage'
 import FeedbackEntry from './FeedbackEntry'
 import LogoMark from './LogoMark'
+import ThemeSwitch from './ThemeSwitch'
 
 // `profile` is the China edition's public profile (#1424); the deployment's
 // edition selects it unless a caller passes one.
@@ -172,6 +173,17 @@ export default function SiteFooter({
             )}
           </ul>
         </div>
+      </div>
+      <div className="flex justify-center px-4 pb-6">
+        <ThemeSwitch
+          name="footer-theme"
+          labels={{
+            group: t('themeLabel'),
+            light: t('themeLight'),
+            dark: t('themeDark'),
+            system: t('themeSystem'),
+          }}
+        />
       </div>
       <div className="border-t border-border/60 px-4 py-6 text-center text-xs text-muted-foreground">
         {profile ? (

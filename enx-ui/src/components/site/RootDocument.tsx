@@ -11,6 +11,8 @@ import ApiAuthBridge from '@/providers/ApiAuthBridge'
 import ReferralClaimer from '@/providers/ReferralClaimer'
 import SentryUser from '@/providers/SentryUser'
 import RuntimeEnvScript from '@/providers/RuntimeEnvScript'
+import ThemeProvider from '@/providers/ThemeProvider'
+import { PRE_PAINT_THEME_SCRIPT } from '@/lib/themeScript'
 import type { UiLanguage } from '@/lib/uiLanguage'
 
 // The document both root layouts render (ADR-096): app/[locale]/layout.tsx
@@ -43,20 +45,26 @@ export default function RootDocument({
         {/* eslint-disable-next-line @next/next/no-head-element */}
         <head>
           <RuntimeEnvScript />
+          <script
+            id="enx-theme"
+            dangerouslySetInnerHTML={{ __html: PRE_PAINT_THEME_SCRIPT }}
+          />
         </head>
         <body
           className={`${GeistSans.variable} ${GeistMono.variable} antialiased`}
         >
           <NextIntlClientProvider>
-            <QueryProvider>
-              <ApiAuthBridge />
-              <ReferralClaimer />
-              <SentryUser />
-              <Suspense fallback={null}>
-                <NavigationProgressBar />
-              </Suspense>
-              {children}
-            </QueryProvider>
+            <ThemeProvider>
+              <QueryProvider>
+                <ApiAuthBridge />
+                <ReferralClaimer />
+                <SentryUser />
+                <Suspense fallback={null}>
+                  <NavigationProgressBar />
+                </Suspense>
+                {children}
+              </QueryProvider>
+            </ThemeProvider>
           </NextIntlClientProvider>
         </body>
       </html>

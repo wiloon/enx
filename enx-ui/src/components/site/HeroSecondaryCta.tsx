@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl'
 import { useExtensionStatus } from '@/hooks/useExtensionStatus'
 
 const OUTLINE =
-  'w-full rounded-md border border-border px-5 py-2.5 text-sm font-medium transition-colors hover:bg-muted active:bg-muted/80 sm:w-auto'
+  'w-full rounded-md border border-border text-foreground px-5 py-2.5 text-sm font-medium transition-colors hover:bg-muted active:bg-muted/80 sm:w-auto'
 
 // Client island beside the Hero's primary CTA. Word lookups need the
 // extension, so the sample article is only worth a click once it is installed;
