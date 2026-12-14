@@ -93,10 +93,18 @@ describe('onWordHighlightEnabledChange', () => {
 })
 
 describe('hover sentence translate preferences (ADR-068)', () => {
-  it('defaults both switches on when absent', async () => {
+  it('defaults the translate switch off and the shade switch on when absent', async () => {
     storage.get.mockResolvedValue({})
-    await expect(getHoverSentenceTranslateEnabled()).resolves.toBe(true)
+    await expect(getHoverSentenceTranslateEnabled()).resolves.toBe(false)
     await expect(getHoverSentenceShadeEnabled()).resolves.toBe(true)
+  })
+
+  it('reads a removed translate switch as off', () => {
+    const onTranslate = jest.fn()
+    onHoverSentenceTranslateEnabledChange(onTranslate)
+    const listener = onChanged.addListener.mock.calls[0][0]
+    listener({ [HOVER_SENTENCE_TRANSLATE_KEY]: { newValue: undefined } }, 'local')
+    expect(onTranslate).toHaveBeenCalledWith(false)
   })
 
   it('reads and writes the translate switch', async () => {

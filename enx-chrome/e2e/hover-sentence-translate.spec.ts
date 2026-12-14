@@ -4,7 +4,11 @@
 import type { Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
-import { enableLearningMode, waitForContentScript } from './helpers'
+import {
+  enableHoverSentenceTranslate,
+  enableLearningMode,
+  waitForContentScript,
+} from './helpers'
 
 const wordPoint = async (
   page: Page,
@@ -99,7 +103,9 @@ const expectClearOfSentence = (box: Box, lines: Line[]) => {
 test.describe('Hover sentence translate button', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
-  test.beforeEach(async ({ signedIn: _signedIn }) => {})
+  test.beforeEach(async ({ signedIn: _signedIn, context, extensionId }) => {
+    await enableHoverSentenceTranslate(context, extensionId)
+  })
 
   test('shows the button below-right of the last character of a wrapped sentence and clears wash on leave', async ({
     page,
