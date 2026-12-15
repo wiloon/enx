@@ -130,38 +130,54 @@ func TestPutRoundTripsSentenceSpanPairs(t *testing.T) {
 	}
 }
 
-func TestExplanationLanguageSwitchWire(t *testing.T) {
+const explanationLanguageSwitchUnsetWire = `{"editable":true,"effective":true,"value":null}`
+
+func TestExplanationLanguageSwitchDefaultsToVisible(t *testing.T) {
+	h := handler(newStore(), entitlement.Status{})
+	w := request(h.Get, http.MethodGet, "u1", "")
+
+	if got := wire(t, w, "explanationLanguageSwitch"); got != explanationLanguageSwitchUnsetWire {
+		t.Fatalf("unset GET = %s, want %s", got, explanationLanguageSwitchUnsetWire)
+	}
+}
+
+func TestExplanationLanguageSwitchStoresBoolean(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want string
+	}{
+		{"enable", `{"explanationLanguageSwitch":true}`, `{"editable":true,"effective":true,"value":true}`},
+		{"disable", `{"explanationLanguageSwitch":false}`, `{"editable":true,"effective":false,"value":false}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := handler(newStore(), entitlement.Status{})
+			w := request(h.Update, http.MethodPut, "u1", tc.body)
+			if got := wire(t, w, "explanationLanguageSwitch"); got != tc.want {
+				t.Errorf("PUT = %s, want %s", got, tc.want)
+			}
+
+			w = request(h.Get, http.MethodGet, "u1", "")
+			if got := wire(t, w, "explanationLanguageSwitch"); got != tc.want {
+				t.Errorf("GET after PUT = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestExplanationLanguageSwitchClearsToDefault(t *testing.T) {
 	store := newStore()
-	h := handler(store, entitlement.Status{}) // signed in, no AI entitlement
-	get := func() string {
-		return wire(t, request(h.Get, http.MethodGet, "u1", ""), "explanationLanguageSwitch")
-	}
-	const unset = `{"editable":true,"effective":true,"value":null}`
+	store.values[preferences.ExplanationLanguageSwitch] = false
+	h := handler(store, entitlement.Status{})
 
-	if got := get(); got != unset {
-		t.Fatalf("unset GET = %s, want %s", got, unset)
-	}
-	for _, on := range []string{"true", "false"} {
-		want := `{"editable":true,"effective":` + on + `,"value":` + on + `}`
-		put := request(h.Update, http.MethodPut, "u1", `{"explanationLanguageSwitch":`+on+`}`)
-		if got := wire(t, put, "explanationLanguageSwitch"); got != want {
-			t.Errorf("PUT %s = %s, want %s", on, got, want)
-		}
-		if got := get(); got != want {
-			t.Errorf("GET after PUT %s = %s, want %s", on, got, want)
-		}
-	}
-	put := request(h.Update, http.MethodPut, "u1", `{"explanationLanguageSwitch":null}`)
-	if got := wire(t, put, "explanationLanguageSwitch"); got != unset {
-		t.Errorf("PUT null = %s, want %s", got, unset)
-	}
-	if got := get(); got != unset {
-		t.Errorf("GET after PUT null = %s, want %s", got, unset)
+	w := request(h.Update, http.MethodPut, "u1", `{"explanationLanguageSwitch":null}`)
+	if got := wire(t, w, "explanationLanguageSwitch"); got != explanationLanguageSwitchUnsetWire {
+		t.Errorf("PUT null = %s, want %s", got, explanationLanguageSwitchUnsetWire)
 	}
 
-	w := request(h.Update, http.MethodPut, "u1", `{"explanationLanguageSwitch":"yes"}`)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "invalid_value") {
-		t.Errorf("non-boolean PUT: status %d body %s, want 400 invalid_value", w.Code, w.Body)
+	w = request(h.Get, http.MethodGet, "u1", "")
+	if got := wire(t, w, "explanationLanguageSwitch"); got != explanationLanguageSwitchUnsetWire {
+		t.Errorf("GET after PUT null = %s, want %s", got, explanationLanguageSwitchUnsetWire)
 	}
 }
 
@@ -200,6 +216,7 @@ func TestPutRejections(t *testing.T) {
 		{"empty object", subscriber, nil, `{}`, http.StatusBadRequest, "invalid_body"},
 		{"a string for a boolean key", subscriber, nil, `{"aiWordFallback":"yes"}`, http.StatusBadRequest, "invalid_value"},
 		{"a number for a boolean key", subscriber, nil, `{"aiWordFallback":1}`, http.StatusBadRequest, "invalid_value"},
+		{"a string for the explanation language switch", entitlement.Status{}, nil, `{"explanationLanguageSwitch":"yes"}`, http.StatusBadRequest, "invalid_value"},
 		{"a boolean for the enum key", subscriber, nil, `{"explanationLanguage":true}`, http.StatusBadRequest, "invalid_value"},
 		{"a language not on the list", subscriber, nil, `{"explanationLanguage":"zh-Hant"}`, http.StatusBadRequest, "invalid_value"},
 		{"unknown key", subscriber, nil, `{"nope":true}`, http.StatusBadRequest, "unknown_preference"},
