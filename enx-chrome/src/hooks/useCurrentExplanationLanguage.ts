@@ -9,29 +9,53 @@ import {
 // until it answers, and when the tab has no receiver or no value.
 export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
   const [current, setCurrent] = useState<ExplanationLanguage | undefined>()
-  // A click on a tab nobody listens on only changes the display.
-  const reachable = useRef(false)
+  // A click on a tab nobody listens on only changes the display. Until a read
+  // answers, the tab may still turn out to listen.
+  const reachable = useRef<'unknown' | 'yes' | 'no'>('unknown')
+  // A click made while a read was pending, sent once the tab answers.
+  const unsent = useRef<ExplanationLanguage | undefined>(undefined)
   // A read that started before a newer value arrived must not overwrite it.
   const generation = useRef(0)
+
+  const sendSet = useCallback(
+    (language: ExplanationLanguage) => {
+      if (tabId === undefined) return
+      chrome.tabs
+        .sendMessage(tabId, {
+          action: 'setCurrentExplanationLanguage',
+          explanationLanguage: language,
+        })
+        .catch(() => {
+          reachable.current = 'no'
+        })
+    },
+    [tabId]
+  )
 
   const refresh = useCallback(() => {
     if (tabId === undefined) return
     const started = generation.current
+    reachable.current = 'unknown'
     chrome.tabs
       .sendMessage(tabId, { action: 'getCurrentExplanationLanguage' })
       .then(
         (response: { explanationLanguage?: unknown } | undefined) => {
+          // Reachability holds even when a newer value makes this read stale.
+          reachable.current = 'yes'
+          const pending = unsent.current
+          unsent.current = undefined
+          if (pending) sendSet(pending)
           if (started !== generation.current) return
-          reachable.current = true
           setCurrent(asExplanationLanguage(response?.explanationLanguage))
         },
         () => {
+          reachable.current = 'no'
+          unsent.current = undefined
           if (started !== generation.current) return
-          reachable.current = false
           setCurrent(undefined)
         }
       )
-  }, [tabId])
+  }, [tabId, sendSet])
 
   useEffect(() => {
     if (tabId === undefined) return
@@ -52,7 +76,9 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
       const language = asExplanationLanguage(message.explanationLanguage)
       if (!language) return
       generation.current++
-      reachable.current = true
+      reachable.current = 'yes'
+      // The tab's own newer value wins over a click still waiting to be sent.
+      unsent.current = undefined
       setCurrent(language)
     }
     chrome.tabs.onActivated.addListener(onActivated)
@@ -69,17 +95,10 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
     (language: ExplanationLanguage) => {
       generation.current++
       setCurrent(language)
-      if (tabId === undefined || !reachable.current) return
-      chrome.tabs
-        .sendMessage(tabId, {
-          action: 'setCurrentExplanationLanguage',
-          explanationLanguage: language,
-        })
-        .catch(() => {
-          reachable.current = false
-        })
+      if (reachable.current === 'unknown') unsent.current = language
+      else if (reachable.current === 'yes') sendSet(language)
     },
-    [tabId]
+    [sendSet]
   )
 
   return { current, choose }

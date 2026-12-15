@@ -99,6 +99,31 @@ const note = () => screen.queryByTestId('sidepanel-language-note')
 const sentToTab = (action: string) =>
   tabsSend().mock.calls.filter(([, message]) => message.action === action)
 
+// Holds the panel's first read of the tab open, clicks English meanwhile, and
+// returns the handles that settle that read.
+const clickEnglishBeforeTheFirstAnswer = async () => {
+  const read = {
+    answer: (_value: unknown) => {},
+    fail: (_error: Error) => {},
+  }
+  tabsSend().mockImplementation(
+    (_tabId: number, message: { action: string }) =>
+      message.action === 'getCurrentExplanationLanguage'
+        ? new Promise((resolve, reject) => {
+            read.answer = resolve
+            read.fail = reject
+          })
+        : Promise.resolve({ success: true })
+  )
+  render(<SidePanel />)
+  await group()
+  await waitFor(() =>
+    expect(sentToTab('getCurrentExplanationLanguage')).toHaveLength(1)
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'English' }))
+  return read
+}
+
 describe('the current explanation language switch', () => {
   it('shows the tab value, and follows a change the popover made', async () => {
     tabValue[TAB] = 'en'
@@ -198,6 +223,39 @@ describe('the current explanation language switch', () => {
     await waitFor(async () =>
       expect(await pressed('Simplified Chinese')).toBe('true')
     )
+  })
+
+  it('sends a click made before the tab first answered, once it answers', async () => {
+    const read = await clickEnglishBeforeTheFirstAnswer()
+    expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
+
+    await act(async () => {
+      read.answer({})
+    })
+    await waitFor(() =>
+      expect(tabsSend()).toHaveBeenCalledWith(TAB, {
+        action: 'setCurrentExplanationLanguage',
+        explanationLanguage: 'en',
+      })
+    )
+    expect(await pressed('English')).toBe('true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Simplified Chinese' }))
+    await waitFor(() =>
+      expect(tabsSend()).toHaveBeenCalledWith(TAB, {
+        action: 'setCurrentExplanationLanguage',
+        explanationLanguage: 'zh-Hans',
+      })
+    )
+  })
+
+  it('drops a click made before the tab answered when the tab has no receiver', async () => {
+    const read = await clickEnglishBeforeTheFirstAnswer()
+    await act(async () => {
+      read.fail(new Error('Receiving end does not exist.'))
+    })
+    expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
+    expect(await pressed('English')).toBe('true')
   })
 
   it('shows the preference and sends nothing when the tab has no receiver', async () => {
