@@ -57,9 +57,13 @@ describe.each([
   it('shows the same-origin poster and renders no video', () => {
     const { container } = renderWithIntl(<DemoVideo />, language)
     expect(container.querySelector('video')).toBeNull()
-    expect(container.querySelector('img')).toHaveAttribute(
+    const description =
+      language === 'en'
+        ? 'In an English article, selecting “steep” opens its Chinese definition'
+        : '在英文文章中点击 steep，浮层显示中文释义“陡峭的”'
+    expect(screen.getByRole('img', { name: description })).toHaveAttribute(
       'src',
-      '/landing/demo-poster.svg'
+      '/landing/cn-reading-demo.webp'
     )
     expect(container.innerHTML).not.toContain('media.catglish.com')
   })
