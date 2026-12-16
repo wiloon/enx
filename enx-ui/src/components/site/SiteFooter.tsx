@@ -9,6 +9,7 @@ import {
   currentEdition,
   currentUiDefaultLanguage,
   offeredUiLanguages,
+  themeSwitchEnabled,
 } from '@/lib/runtimeEnv'
 import { editionLegal } from '@/lib/legal'
 import { SITE } from '@/lib/site'
@@ -174,17 +175,19 @@ export default function SiteFooter({
           </ul>
         </div>
       </div>
-      <div className="flex justify-center px-4 pb-6">
-        <ThemeSwitch
-          name="footer-theme"
-          labels={{
-            group: t('themeLabel'),
-            light: t('themeLight'),
-            dark: t('themeDark'),
-            system: t('themeSystem'),
-          }}
-        />
-      </div>
+      {themeSwitchEnabled() && (
+        <div className="flex justify-center px-4 pb-6">
+          <ThemeSwitch
+            name="footer-theme"
+            labels={{
+              group: t('themeLabel'),
+              light: t('themeLight'),
+              dark: t('themeDark'),
+              system: t('themeSystem'),
+            }}
+          />
+        </div>
+      )}
       <div className="border-t border-border/60 px-4 py-6 text-center text-xs text-muted-foreground">
         {profile ? (
           <p>
