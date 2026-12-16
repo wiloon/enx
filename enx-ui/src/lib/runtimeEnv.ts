@@ -30,7 +30,7 @@ export type RuntimeEnv = {
   ENX_VERSION: string
   ENX_GIT_COMMIT: string
   ENX_BUILD_TIME: string
-  // The resolved UI_LANGUAGES, comma-separated (ADR-108): "en" or "en,zh".
+  // The resolved UI languages, comma-separated (ADR-108).
   ENX_UI_LANGUAGES: string
   // The normalised deployment default UI language, "en" or "zh" (ADR-106).
   UI_DEFAULT_LANGUAGE: UiLanguage
@@ -59,6 +59,9 @@ export function serverUiLanguageConfig(): UiLanguageConfig {
   return resolveUiLanguageConfig({
     languages: process.env.UI_LANGUAGES,
     defaultLanguage: process.env.UI_DEFAULT_LANGUAGE,
+    chinaReview:
+      resolveEdition(process.env.EDITION) === 'cn' &&
+      process.env.AUTH_PROVIDER === 'none',
   })
 }
 

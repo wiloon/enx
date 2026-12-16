@@ -234,6 +234,22 @@ describe('proxy', () => {
       }
     )
 
+    it('redirects an English pricing URL on a Chinese-only review site', async () => {
+      process.env.EDITION = 'cn'
+      process.env.AUTH_PROVIDER = 'none'
+      process.env.UI_LANGUAGES = 'zh'
+      process.env.UI_DEFAULT_LANGUAGE = 'zh'
+
+      const { res } = await run('/en/pricing?ref=review', {
+        cookie: 'catglish_ui_language=en',
+      })
+
+      expect(res.status).toBe(307)
+      expect(res.headers.get('location')).toBe(
+        'https://enx.example/pricing?ref=review'
+      )
+    })
+
     describe('with UI_DEFAULT_LANGUAGE=zh', () => {
       beforeEach(() => {
         process.env.UI_DEFAULT_LANGUAGE = 'zh'
