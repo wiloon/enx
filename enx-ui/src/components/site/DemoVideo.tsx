@@ -40,7 +40,7 @@ export default function DemoVideo() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={CN_EDITION_PROFILE.demoPoster}
-            alt=""
+            alt={t('cnPosterAlt')}
             className="h-full w-full object-cover"
           />
         </div>

@@ -35,7 +35,7 @@ export const CN_EDITION_PROFILE: CnEditionProfile = {
   contactEmail: 'support@catglish.net',
   privacyEmail: 'privacy@catglish.net',
   hosting: { provider: 'Alibaba Cloud', region: 'cn-hangzhou' },
-  demoPoster: '/landing/demo-poster.svg',
+  demoPoster: '/landing/cn-reading-demo.webp',
   publicSecurityBadge: '/landing/public-security-badge.svg',
 }
 
