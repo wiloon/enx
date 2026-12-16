@@ -105,7 +105,7 @@ test.describe('home page', () => {
   test('shows the same-origin poster and no video', async ({ page }) => {
     await page.goto('/')
     await expect(page.locator('video')).toHaveCount(0)
-    const poster = page.locator('img[src="/landing/demo-poster.svg"]')
+    const poster = page.getByRole('img', { name: /在英文文章中点击 steep/ })
     await expect(poster).toBeVisible()
     await expect
       .poll(() => poster.evaluate((i: HTMLImageElement) => i.naturalWidth))
