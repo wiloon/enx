@@ -415,16 +415,16 @@ expect_start_failure "UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=fr" UI_DEFAULT_LANG
 expect_start_failure "UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=" UI_DEFAULT_LANGUAGE UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=
 
 # #1424: EDITION=cn AUTH_PROVIDER=none starts with no Clerk credentials and
-# serves the China home page (operator footer record, Chinese by default).
+# serves the Chinese-only review site and its operator footer record.
 CN_URL="http://127.0.0.1:${PORT}/"
 if [ -n "${SMOKE_IMAGE:-}" ]; then
   CID="$("$CLI" run -d -p "127.0.0.1:${PORT}:3000" \
-    -e EDITION=cn -e AUTH_PROVIDER=none -e UI_DEFAULT_LANGUAGE=zh \
+    -e EDITION=cn -e AUTH_PROVIDER=none -e UI_LANGUAGES=zh -e UI_DEFAULT_LANGUAGE=zh \
     -e SITE_URL="$SITE_URL" "$SMOKE_IMAGE")"
 else
   (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
     NODE_ENV=production PORT="$PORT" \
-    EDITION=cn AUTH_PROVIDER=none UI_DEFAULT_LANGUAGE=zh SITE_URL="$SITE_URL" \
+    EDITION=cn AUTH_PROVIDER=none UI_LANGUAGES=zh UI_DEFAULT_LANGUAGE=zh SITE_URL="$SITE_URL" \
     node "$LAUNCHER") >"$LOG" 2>&1 &
   PID=$!
 fi
@@ -445,3 +445,10 @@ redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 10 "${CN_U
 [[ "$redirect" == 30*" ${CN_URL}" ]] || fail "EDITION=cn /sign-in -> '${redirect}' (want a redirect to ${CN_URL})"
 
 echo "✅ smoke: EDITION=cn AUTH_PROVIDER=none starts without Clerk credentials, serves the ICP footer and redirects /sign-in"
+
+grep -q '"ENX_UI_LANGUAGES":"zh"' "$BODY" || fail "China review site did not offer only Chinese"
+grep -q '<html lang="zh"' "$BODY" || fail "China review site did not render Chinese"
+redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 10 "${CN_URL}en/pricing?ref=smoke")"
+[[ "$redirect" == "307 ${CN_URL}pricing?ref=smoke" ]] \
+  || fail "Chinese-only review site did not redirect the English pricing URL"
+echo "✅ smoke: UI_LANGUAGES=zh renders only Chinese on the review site and redirects English pricing"

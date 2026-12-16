@@ -68,8 +68,8 @@ export default function proxy(req: NextRequest, event: NextFetchEvent) {
     home.search = ''
     return NextResponse.redirect(home)
   }
-  // UI_LANGUAGES=en (ADR-108): a Chinese URL goes, for now, to its English
-  // counterpart. Temporary, so 307 and never cached as moved.
+  // An unavailable language goes to the default-language page (ADR-108).
+  // The rollout is temporary, so use a 307.
   const { offered, defaultLanguage } = serverUiLanguageConfig()
   const redirect = redirectToOfferedLanguage(
     pathname,

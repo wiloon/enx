@@ -14,10 +14,11 @@ import { resolveUiLanguageConfig } from '../src/lib/uiLanguage.ts'
 
 try {
   const edition = resolveEdition(process.env.EDITION)
-  resolveAuthProvider(process.env.AUTH_PROVIDER, edition)
+  const authProvider = resolveAuthProvider(process.env.AUTH_PROVIDER, edition)
   resolveUiLanguageConfig({
     languages: process.env.UI_LANGUAGES,
     defaultLanguage: process.env.UI_DEFAULT_LANGUAGE,
+    chinaReview: edition === 'cn' && authProvider === 'none',
   })
 } catch (err) {
   console.error(`enx-ui: ${err instanceof Error ? err.message : String(err)}`)
