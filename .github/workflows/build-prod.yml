@@ -1,0 +1,153 @@
+name: Build production images
+
+# A web release tag publishes the two runtime-configurable images to ECR.
+on:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: production-build-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-northeast-1
+  AWS_ROLE_ARN: arn:aws:iam::881263273270:role/github-actions-enx-build
+  API_IMAGE: 881263273270.dkr.ecr.ap-northeast-1.amazonaws.com/enx-api
+  UI_IMAGE: 881263273270.dkr.ecr.ap-northeast-1.amazonaws.com/enx-ui
+
+jobs:
+  version:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Validate release tag
+        id: resolve
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/cn-release/validate-tag.sh "$RELEASE_TAG"
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main || {
+            echo "The release tag must point to a commit on main." >&2
+            exit 1
+          }
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------
+  # enx-api: a static Go binary, nothing environment-specific baked in.
+  # Every production value arrives at runtime from /opt/enx/enx-api.env.
+  # ---------------------------------------------------------------------
+  build-api:
+    name: Build enx-api
+    needs: version
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Writes the ECR credentials to ~/.docker/config.json, which ko reads.
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # ADR-056: Go build and module caches, keyed on the pinned golang image
+      # and go.sum, so a code-only release recompiles just enx-api.
+      - id: conf
+        run: echo "go-image=$(sed -n 's/^ENX_GO_IMAGE=//p' enx-api/build/build.conf)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/enx-api-go
+          key: enx-api-go-${{ steps.conf.outputs.go-image }}-${{ hashFiles('enx-api/go.sum') }}
+          restore-keys: enx-api-go-${{ steps.conf.outputs.go-image }}-
+
+      # The same enx-api/build/build.sh as homelab Tekton, in the golang image
+      # pinned in enx-api/build/build.conf. ko pushes the image itself.
+      - name: Build and push
+        env:
+          # Public proxy: the in-cluster Nexus the homelab build uses is not
+          # reachable from a GitHub runner.
+          GOPROXY: https://proxy.golang.org,direct
+          VERSION: ${{ needs.version.outputs.tag }}
+          GIT_COMMIT: ${{ github.sha }}
+          GIT_BRANCH: ${{ github.ref_name }}
+        run: enx-api/build/docker-build.sh "$API_IMAGE:${{ needs.version.outputs.tag }}"
+
+  # ---------------------------------------------------------------------
+  # enx-ui: environment-agnostic since the runtime-config change -- the
+  # publishable key, API host, site URL and extension id are all read from the
+  # container's env at request time (next.config.ts rewrites + runtimeEnv.ts),
+  # never inlined at build time. This build takes no deployment-specific args
+  # (only its own version, #51), so the image runs in homelab as well.
+  # ---------------------------------------------------------------------
+  build-ui:
+    name: Build enx-ui
+    needs: version
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # ADR-055: the same enx-ui/cnb/build.sh as homelab Tekton, inside the
+      # builder pinned in enx-ui/cnb/images.conf. Built into the local daemon
+      # and smoke-tested with runtime env vars only before anything is pushed:
+      # a build-time config leak (see enx-ui/scripts/smoke-runtime.sh) fails
+      # here instead of on the host.
+      - name: Build (local, for smoke test)
+        env:
+          # The committed .npmrc default (nexus.wiloon.com) only resolves on
+          # the homelab LAN/wg tunnel -- same reasoning as GOPROXY above for
+          # build-api.
+          ENX_NPM_REGISTRY: https://registry.npmjs.org/
+          # enx-ui itself is IMMUTABLE; the cache lives in its own MUTABLE
+          # repo (w10n-config infra/aws/opentofu/ec2-tokyo/ecr.tf).
+          ENX_CACHE_IMAGE: ${{ steps.ecr.outputs.registry }}/enx-ui-cnb-cache:latest
+          # Shown in the app sidebar (#51).
+          ENX_VERSION: ${{ needs.version.outputs.tag }}
+          ENX_GIT_COMMIT: ${{ github.sha }}
+          # Source map upload (ADR-117); build-only, not in the image.
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          # The lifecycle reads registry credentials itself, not ~/.docker.
+          token=$(aws ecr get-login-password --region "$AWS_REGION")
+          registry="${{ steps.ecr.outputs.registry }}"
+          auth=$(printf 'AWS:%s' "$token" | base64 -w0)
+          CNB_REGISTRY_AUTH=$(jq -cn --arg registry "$registry" --arg auth "Basic $auth" '{($registry): $auth}')
+          export CNB_REGISTRY_AUTH
+          enx-ui/cnb/docker-build.sh enx-ui:smoke
+
+      - name: Smoke test (runtime config only)
+        env:
+          SMOKE_VERSION: ${{ needs.version.outputs.tag }}
+        run: SMOKE_IMAGE=enx-ui:smoke enx-ui/scripts/smoke-runtime.sh
+
+      # Push exactly the image that was smoke-tested.
+      - name: Push
+        run: |
+          docker tag enx-ui:smoke "$UI_IMAGE:${{ needs.version.outputs.tag }}"
+          docker push "$UI_IMAGE:${{ needs.version.outputs.tag }}"

@@ -83,6 +83,30 @@ skopeo_writes() {
 calls() { cat "$tmp/calls"; }
 count() { grep -c -- "$1" "$tmp/calls" || true; }
 
+# ---- operator dispatch -----------------------------------------------------
+name="release dispatch selects only the requested deployment and validates tags"; fresh
+for edition in global cn; do
+  case "$edition" in
+    global) workflow_file=deploy-prod.yml ;;
+    cn) workflow_file=deploy-prod-cn.yml ;;
+  esac
+  cat >"$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "$GH_CALLS"
+STUB
+  chmod +x "$tmp/bin/gh"
+  export GH_CALLS="$tmp/gh"
+  : >"$GH_CALLS"
+  bash "$root/.github/scripts/dispatch-production-release.sh" "$edition" v0.2.0 || fail "$edition failed to dispatch"
+  expected=$(printf '%s\n' workflow run "$workflow_file" --repo wiloon/enx --ref main --raw-field tag=v0.2.0)
+  [ "$(cat "$GH_CALLS")" = "$expected" ] || fail "$edition dispatched the wrong workflow or arguments"
+  : >"$GH_CALLS"
+  if bash "$root/.github/scripts/dispatch-production-release.sh" "$edition" latest >/dev/null 2>&1; then fail "$edition accepted an invalid tag"; fi
+  [ ! -s "$GH_CALLS" ] || fail "$edition dispatched an invalid tag"
+done
+unset GH_CALLS
+clean
+
 # ---- validate-tag ----------------------------------------------------------
 for tag in v0.2.0 v0.2.0-rc.1; do
   name="validate-tag accepts $tag"; fresh
@@ -262,6 +286,12 @@ grep -q "deploy v0.2.0 $printed\$" "$tmp/calls" || fail "ssh did not get $printe
 export CN_COMPONENT=enx-ui
 clean
 
+name="production tag push never reaches a production deployment job"; fresh
+for file in "$workflow" "$prod"; do
+  if grep -Eq '^  push:' "$file"; then fail "$(basename "$file") still starts production deployment on push"; fi
+done
+clean
+
 # ---- workflow YAML ---------------------------------------------------------
 # Structure checks on the real files (PyYAML-free: plain greps on stable lines).
 # YAML comment lines are dropped first so a commented-out line cannot satisfy
@@ -294,7 +324,7 @@ step_env() {
   while IFS= read -r l; do
     key=${l%%: *}; val=${l#*: }
     case "$val" in
-      '${{ github.ref_name }}') val=$2 ;;
+      '${{ inputs.tag }}') val=$2 ;;
       '${{ steps.image.outputs.digest }}') val=$(sed -n 's/^digest=//p' "$tmp/gout") ;;
       '${{ secrets.'*) val=fake-secret ;;
       '${{ env.'*) val=fake-env ;;
@@ -315,18 +345,16 @@ job_env() {
 }
 
 name="workflow: trigger, gate, permissions, concurrency, timeout"; fresh
-wf "^      - 'v\*'$"
-wf "^    if: github.event_name == 'push' && github.ref_type == 'tag' && vars.CN_DEPLOY_ENABLED == 'true'$"
+wf "^  workflow_dispatch:$"
+wf "^    if: github.ref == 'refs/heads/main' && vars.CN_DEPLOY_ENABLED == 'true'$"
+wf "^    environment: production-cn$"
 wf "^      id-token: write$"
 wf "^  group: production-cn$"
 wf "^  cancel-in-progress: false$"
 wf "^    timeout-minutes: 20$"
 wf "role-to-assume: acs:ram::1531895061985946:role/enx-releases-uploader"
 wf "uses: aliyun/configure-aliyun-credentials-action@1e5248c8d5d93a8781ac344a68e19a43341e79e6"
-on_block=$(nocomment "$workflow" | awk '/^on:/{f=1; print; next} f&&/^[a-z]/{f=0} f' | grep -v '^$')
-want_on=$(printf "on:\n  push:\n    tags:\n      - 'v*'")
-[ "$on_block" = "$want_on" ] || fail "on: is not solely push.tags ['v*']: $on_block"
-if nocomment "$workflow" | grep -Eq '^\s+environment:'; then fail "workflow sets environment:"; fi
+wf "^[[:space:]]+required: true$"
 clean
 
 name="workflow: ECR wait and upload deadlines fit the job timeout"; fresh
@@ -354,31 +382,38 @@ if GITHUB_PATH="$tmp/github_path" bash -eo pipefail -c "$(step_run 'Install ossu
 unset RUNNER_TEMP
 clean
 
-name="deploy-prod.yml: overseas trigger, concurrency and job dependencies unchanged"; fresh
-wfp "^      - 'v\*'$"
+name="workflows: tags only build and the global deployment is manual on main"; fresh
+build="$root/.github/workflows/build-prod.yml"
+has "$build" "^  push:$"
+has "$build" "^      - 'v\*'$"
+has "$build" "^  build-api:$"
+has "$build" "^  build-ui:$"
+if nocomment "$build" | grep -Eq 'workflow_dispatch|ssm send-command|deploy-ssh|upload-oss|^  deploy:'; then fail "image build can deploy"; fi
+wfp "^  workflow_dispatch:$"
+wfp "^    if: github.ref == 'refs/heads/main'$"
+wfp "^    environment: production-global$"
 wfp "^  group: production$"
 wfp "^  cancel-in-progress: false$"
-wfp "^    needs: \[version, build-api, build-ui\]$"
-wfp "^    needs: \[version, deploy\]$"
-if nocomment "$prod" | grep -qE 'deploy-prod-cn|production-cn|cn-release'; then fail "overseas workflow refers to the China one"; fi
+wfp "^    needs: deploy$"
+if nocomment "$prod" | grep -qE 'deploy-prod-cn|production-cn|docker push|ko build'; then fail "global deployment builds images or refers to China deployment"; fi
 clean
 
 # Step order: tag validation precedes every credentials step and script; upload
 # and deploy are plain sequential steps (no always()/failure() condition), so a
 # failed upload skips SSH.
-name="workflow: validation first, steps sequential, retry uses ref_name"; fresh
+name="workflow: validation first, steps sequential, retry uses the dispatch tag"; fresh
 steps=$(nocomment "$workflow" | grep -E '^ +(- )?uses: |^ +(run: |digest=\$\(|sha=\$\()?.*bash \.github/scripts/cn-release/[a-z-]+\.sh')
 order=$(printf '%s\n' "$steps" | grep -oE 'validate-tag|configure-aws-credentials|wait-ecr|build-archive|configure-aliyun|upload-oss|deploy-ssh' | tr '\n' ' ')
 [ "$order" = "validate-tag configure-aws-credentials wait-ecr build-archive configure-aliyun upload-oss deploy-ssh " ] || fail "step order: $order"
 if nocomment "$workflow" | grep -Eq 'if: .*(always|failure|cancelled)\(\)'; then fail "a step runs after failure"; fi
-nocomment "$workflow" | grep -q 'RELEASE_TAG: \${{ github.ref_name }}' || fail "tag not taken from github.ref_name"
-if nocomment "$workflow" | grep -q 'inputs.tag'; then fail "workflow uses inputs.tag"; fi
+nocomment "$workflow" | grep -q 'RELEASE_TAG: \${{ inputs.tag }}' || fail "tag not taken from inputs.tag"
+if nocomment "$workflow" | grep -q 'github.ref_name'; then fail "workflow uses the branch name as an image tag"; fi
 nocomment "$workflow" | grep -q 'ENX_CN_DEPLOY_SSH_KEY' || fail "ssh secret missing"
 clean
 
 # ---- retry, run from the workflow's own steps ------------------------------
 # attempt runs every `run:` step of the workflow in order, with the step's own
-# env bound as Actions would (tag = ref_name, digest from the earlier step's
+# env bound as Actions would (tag = inputs.tag, digest from the earlier step's
 # output), stopping at the first failure like Actions does. Only the package
 # installs are skipped (no network). Output goes to $tmp/attempt.
 attempt() {
@@ -415,7 +450,7 @@ if attempt "$tag"; then fail "first attempt succeeded despite a failed upload"; 
 [ "$(count '^ssh')" = 0 ] || fail "ssh ran after a failed upload: $(calls)"
 first=$(sed -n 's/^Archive sha256: //p' "$tmp/attempt")
 [ -n "$first" ] || fail "first attempt printed no archive checksum: $(cat "$tmp/attempt")"
-# Retry: same GITHUB_REF_NAME, the upload now works.
+# Retry: the same dispatch tag, with a successful upload.
 behave ossutil 'exit 0'
 rm -f "$tmp/work/enx-ui-$tag.tar.zst"
 attempt "$tag" || fail "retry failed: $(cat "$tmp/attempt")"
@@ -446,7 +481,7 @@ real_timeout() {
 # whole-second SECONDS counter).
 name="workflow: an ECR lookup that ignores SIGTERM times out inside its budget; no upload, no ssh"; fresh
 real_timeout
-aws_stub 'case "$2" in describe-images) trap "" TERM; exec /usr/bin/sleep 30 ;; *) exit 9 ;; esac'
+aws_stub 'case "$2" in describe-images) trap "" TERM; PATH=/usr/bin:/bin exec sleep 30 ;; *) exit 9 ;; esac'
 behave ssh 'echo deployed'
 SECONDS=0
 ATTEMPT_ENV="CN_ECR_WAIT_SECONDS=5 CN_ECR_KILL_GRACE_SECONDS=3" attempt v0.2.0 && fail "attempt succeeded despite a stalled ECR lookup"
@@ -472,11 +507,17 @@ name="workflow: an ossutil that ignores SIGTERM is killed inside its budget; ssh
 real_timeout
 aws_stub 'case "$2" in describe-images) echo sha256:d1 ;; get-login-password) echo token ;; *) exit 9 ;; esac'
 skopeo_writes '"image-bytes"'
-behave ossutil 'trap "" TERM; exec /usr/bin/sleep 30'
+behave ossutil 'trap "" TERM; printf "ossutil-start=%s\n" "$(date +%s)"; PATH=/usr/bin:/bin exec sleep 30'
 behave ssh 'echo deployed'
-SECONDS=0
 ATTEMPT_ENV="CN_UPLOAD_TIMEOUT_SECONDS=5 CN_UPLOAD_KILL_GRACE_SECONDS=3" attempt v0.2.0 && fail "attempt succeeded despite a stalled upload"
-[ "$SECONDS" -le 6 ] || fail "upload outlived its 5s budget: ${SECONDS}s"
+upload_ended=$(date +%s)
+upload_started=$(sed -n 's/^ossutil-start=//p' "$tmp/attempt")
+if [ -z "$upload_started" ]; then
+  fail "upload did not report a start time: $(cat "$tmp/attempt")"
+else
+  elapsed=$((upload_ended - upload_started))
+  [ "$elapsed" -le 6 ] || fail "upload outlived its 5s budget: ${elapsed}s"
+fi
 [ "$(count '^ossutil')" = 1 ] || fail "upload step did not run: $(cat "$tmp/attempt")"
 [ "$(count '^ssh')" = 0 ] || fail "ssh ran after a stalled upload"
 clean

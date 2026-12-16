@@ -259,6 +259,20 @@ tasks:
     cmds:
       - fnm exec --using=.node-version -- node scripts/release-check.mjs
 
+  release:global:
+    desc: 'Deploy an existing ECR release to AWS (task release:global -- v0.17.0)'
+    env:
+      ENX_RELEASE_TAG: '{{.CLI_ARGS}}'
+    cmds:
+      - bash .github/scripts/dispatch-production-release.sh global "$ENX_RELEASE_TAG"
+
+  release:cn:
+    desc: 'Deploy an existing ECR release to the Hangzhou ECS (task release:cn -- v0.17.0)'
+    env:
+      ENX_RELEASE_TAG: '{{.CLI_ARGS}}'
+    cmds:
+      - bash .github/scripts/dispatch-production-release.sh cn "$ENX_RELEASE_TAG"
+
   chrome:release:
     desc: 'Release the extension to production: tag origin/main as chrome-v<version> and push; GitHub Actions attaches the store zip to a GitHub Release. Open needs-verify issues block it unless FORCE=true (task chrome:release -- 0.1.2)'
     dir: enx-chrome
