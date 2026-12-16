@@ -106,7 +106,8 @@ export const createHoverSentenceSession = (
   deps: HoverSentenceDeps
 ): HoverSentenceSession => {
   const rules: HoverSentenceRules = createHoverSentenceRules()
-  let translateEnabled = true
+  // Off until the stored switch is read: it defaults off (preferences.ts).
+  let translateEnabled = false
   let shadeEnabled = true
   let disposed = true
   // Dwell candidate / last resolve. Independent of the currently shown button.

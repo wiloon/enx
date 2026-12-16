@@ -37,6 +37,9 @@ const (
 	// sentences correspond (ADR-103 Decision 5), which uses more credit. Off by
 	// default; only changeable by users who may use AI.
 	SentenceSpanPairs Key = "sentenceSpanPairs"
+	// ExplanationLanguageSwitch: whether the explanation-language switches are
+	// shown (ADR-148). On by default; open to every signed-in user.
+	ExplanationLanguageSwitch Key = "explanationLanguageSwitch"
 )
 
 // ExplanationLanguage values.
@@ -129,6 +132,10 @@ var registry = map[Key]definition{
 		defaultValue:    off,
 		editable:        func(s entitlement.Status) bool { return s.CanUseAI },
 		gatedByEditable: true,
+	},
+	ExplanationLanguageSwitch: {
+		defaultValue: func(entitlement.Status) any { return true },
+		editable:     always,
 	},
 }
 

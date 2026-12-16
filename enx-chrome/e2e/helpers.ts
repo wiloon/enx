@@ -87,6 +87,29 @@ export async function setHighlightPref(
 }
 
 /**
+ * Turn on the hover sentence-translate button, which is off by default
+ * (src/config/preferences.ts). Call before the article loads, so the content
+ * script reads it on start.
+ */
+export async function enableHoverSentenceTranslate(
+  context: BrowserContext,
+  extensionId: string
+) {
+  const worker =
+    context
+      .serviceWorkers()
+      .find(sw => sw.url().startsWith(`chrome-extension://${extensionId}/`)) ??
+    (await context.waitForEvent('serviceworker', {
+      predicate: sw =>
+        sw.url().startsWith(`chrome-extension://${extensionId}/`),
+    }))
+  // Keep in sync with HOVER_SENTENCE_TRANSLATE_KEY.
+  await worker.evaluate(async key => {
+    await chrome.storage.local.set({ [key]: true })
+  }, 'enx-hover-sentence-translate-enabled')
+}
+
+/**
  * Wait until highlighting has actually been painted: the content script's
  * `<style data-enx-highlight-styles>` is in the head AND `CSS.highlights` holds
  * at least one non-empty `enx-hl-*` entry. The style tag alone only proves the

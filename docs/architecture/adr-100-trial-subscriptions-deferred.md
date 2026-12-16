@@ -1,7 +1,7 @@
 ---
 status: proposed
 date: 2026-11-30
-related: adr-102（内测计划；本 ADR 启用时替换它的入组积分）、adr-009（订阅积分）、adr-048（试用积分）、adr-062（注销）、adr-067（订阅接受与冲突、Portal 改档）、adr-093（付费档）、#1320、#1321
+related: adr-102（内测计划；本 ADR 启用时替换它的入组积分）、adr-009（订阅积分）、adr-048（试用积分）、adr-062（注销）、adr-067（订阅接受与冲突、Portal 改档）、adr-143（付费档）、#1320、#1321
 ---
 
 # ADR-100：体验订阅：入组时建 30 天 Pro 的 Stripe trial，不绑卡（暂缓）
@@ -37,7 +37,7 @@ related: adr-102（内测计划；本 ADR 启用时替换它的入组积分）�
 
 ## 决定 5：体验期内的账单行为
 
-- **付费档：** `trialing` 算 ADR-093 的生效中已接受订阅，体验用户按付费用户对待（所有者 2026-11-30 确认）。
+- **付费档：** `trialing` 算 ADR-143 的生效中已接受订阅，体验用户按付费用户对待（所有者 2026-11-30 确认）。
 - **`/billing` 和 `/account`：** 显示 Pro 和「Trial ends <date>」，以及「Add a card to keep Pro」按钮，打开 Customer Portal。
 - **Checkout：** 体验期用户不能再开新的订阅 Checkout，各档卡片走 Portal。`eligibility` 把 `trialing` 当作可以进 Portal 的状态。
 - **Portal 绑卡：** 体验到期后自动转成付费 Pro。

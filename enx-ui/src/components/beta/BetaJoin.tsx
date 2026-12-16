@@ -17,7 +17,9 @@ import {
 import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage, type UiLanguage } from '@/lib/uiLanguage'
 import { apiService } from '@/services/api'
-import type { ApiResponse, BetaInvitePreview } from '@/types'
+import type { ApiResponse } from '@/types'
+import type { JoinCreditsExpiry } from '@/types/adminBeta'
+import type { BetaInviteWithExpiry } from '@/types/betaInvite'
 
 const linkClass =
   'rounded-sm font-medium text-brand underline underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring'
@@ -34,6 +36,14 @@ type Preview = {
   notice: 'claimable' | BetaNotice
   programName?: string
   credits?: number
+  joinCreditsExpiry?: JoinCreditsExpiry
+}
+
+// The `expiry` select of benefitCredits: a missing amount or expiry claims
+// nothing about expiry.
+function expiryChoice(p: Preview): 'never' | 'days' | 'other' {
+  if (p.credits === undefined) return 'other'
+  return p.joinCreditsExpiry?.kind ?? 'other'
 }
 
 function failureNotice(resp: ApiResponse<unknown>): BetaNotice {
@@ -45,7 +55,7 @@ function failureNotice(resp: ApiResponse<unknown>): BetaNotice {
 // One query function for both reads: the signed-in GET and the public preview
 // answer the same shape.
 function previewLoader(
-  fetchInvite: () => Promise<ApiResponse<BetaInvitePreview>>
+  fetchInvite: () => Promise<ApiResponse<BetaInviteWithExpiry>>
 ) {
   return async (): Promise<Preview> => {
     const resp = await fetchInvite()
@@ -54,6 +64,7 @@ function previewLoader(
       notice: noticeOfPreview(resp.data.state),
       programName: resp.data.programName,
       credits: resp.data.credits,
+      joinCreditsExpiry: resp.data.joinCreditsExpiry,
     }
   }
 }
@@ -224,6 +235,11 @@ export default function BetaJoin({ token }: { token: string }) {
                 {t('benefitCredits', {
                   amount: known.credits === undefined ? 'unknown' : 'known',
                   credits: known.credits ?? 0,
+                  expiry: expiryChoice(known),
+                  days:
+                    known.joinCreditsExpiry?.kind === 'days'
+                      ? known.joinCreditsExpiry.days
+                      : 0,
                 })}
               </li>
               <li>{t('benefitFeatures')}</li>

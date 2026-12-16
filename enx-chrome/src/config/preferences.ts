@@ -129,7 +129,10 @@ export const onThemePreferenceChange = (
   return () => chrome.storage.onChanged.removeListener(listener)
 }
 
-// Hover sentence-translate button (ADR-068). Both default on; local only.
+// Hover sentence-translate button (ADR-068). Local only. The button is off
+// unless the user turns it on: showing it on every hovered sentence distracts
+// readers, and the hold-a-key mode that would make it quiet (#1127) is not
+// built yet. The wash defaults on and only applies while the button is on.
 export const HOVER_SENTENCE_TRANSLATE_KEY = 'enx-hover-sentence-translate-enabled'
 export const HOVER_SENTENCE_SHADE_KEY = 'enx-hover-sentence-shade-enabled'
 
@@ -172,7 +175,7 @@ const onLocalBoolChange = (
 }
 
 export const getHoverSentenceTranslateEnabled = (): Promise<boolean> =>
-  readLocalBool(HOVER_SENTENCE_TRANSLATE_KEY, true)
+  readLocalBool(HOVER_SENTENCE_TRANSLATE_KEY, false)
 
 export const setHoverSentenceTranslateEnabled = (
   enabled: boolean
@@ -181,7 +184,7 @@ export const setHoverSentenceTranslateEnabled = (
 export const onHoverSentenceTranslateEnabledChange = (
   handler: (enabled: boolean) => void
 ): (() => void) =>
-  onLocalBoolChange(HOVER_SENTENCE_TRANSLATE_KEY, handler)
+  onLocalBoolChange(HOVER_SENTENCE_TRANSLATE_KEY, handler, false)
 
 export const getHoverSentenceShadeEnabled = (): Promise<boolean> =>
   readLocalBool(HOVER_SENTENCE_SHADE_KEY, true)

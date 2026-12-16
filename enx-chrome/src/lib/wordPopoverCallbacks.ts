@@ -17,7 +17,10 @@ import {
 } from '@/lib/anonymousLookup'
 import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import { runDictionaryLookup } from '@/lib/dictionaryLookup'
-import type { VisitLanguage } from '@/lib/explanationLanguage'
+import {
+  explanationLanguageField,
+  type VisitLanguage,
+} from '@/lib/explanationLanguage'
 import {
   createPopoverLookupGate,
   rereadForExplanationLanguage,
@@ -212,7 +215,7 @@ export function createWordPopoverCallbacks(
         word,
         sentence,
         wordStates: sentenceWordStates(sentence, wordCache),
-        ...(visitLanguage ? { explanationLanguage: visitLanguage } : {}),
+        ...explanationLanguageField(visitLanguage),
       })
       if (!fresh.popover()) return
       if (response.success && response.panelOpened) fx.closeOverlay()

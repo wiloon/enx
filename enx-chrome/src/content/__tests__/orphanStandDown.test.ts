@@ -5,6 +5,7 @@
 // removing the runtime id while the event is dispatched.
 
 import { PIN_HINT_DURATION_MS } from '@/components/PinHint'
+import { HOVER_SENTENCE_TRANSLATE_KEY } from '@/config/preferences'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import {
   FakeNavigation,
@@ -389,6 +390,10 @@ describe('hover sentence translate after stand-down (ADR-068)', () => {
     const tick = async () => {
       for (let i = 0; i < 20; i++) await jest.advanceTimersByTimeAsync(1)
     }
+    ;(chrome.storage.local.get as jest.Mock).mockImplementation(
+      async (key: string) =>
+        key === HOVER_SENTENCE_TRANSLATE_KEY ? { [key]: true } : {}
+    )
     try {
       const send = await loadContentScript()
       const run = send({ action: 'enxRun' })

@@ -129,7 +129,12 @@ beforeEach(() => {
       }
     }
   )
-  ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
+  // The switch is off when absent; these tests exercise it switched on.
+  ;(chrome.storage.local.get as jest.Mock).mockImplementation(async key =>
+    key === HOVER_SENTENCE_TRANSLATE_KEY
+      ? { [HOVER_SENTENCE_TRANSLATE_KEY]: true }
+      : {}
+  )
   document.head.innerHTML = ''
   document.body.innerHTML = PAGE
   CSS.highlights.clear()
@@ -835,6 +840,29 @@ describe('hover sentence translate preferences and cleanup', () => {
     expect(washRange()?.toString()).toContain('residence')
   })
 
+  it('shows no button when the switch was never set', async () => {
+    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
+    await enable()
+    await settle()
+
+    await moveToWord('#one', 'residence')
+    await advancePastDwell()
+    expect(hoverButton()).toBeNull()
+  })
+
+  it('shows no button before the switch has been read', async () => {
+    ;(chrome.storage.local.get as jest.Mock).mockImplementation(key =>
+      key === HOVER_SENTENCE_TRANSLATE_KEY
+        ? new Promise(() => {})
+        : Promise.resolve({})
+    )
+    await enable()
+
+    await moveToWord('#one', 'residence')
+    await advancePastDwell()
+    expect(hoverButton()).toBeNull()
+  })
+
   it('keeps a live translate change when the initial read resolves late', async () => {
     let finishRead!: Callback
     ;(chrome.storage.local.get as jest.Mock).mockImplementation(key =>
@@ -857,6 +885,8 @@ describe('hover sentence translate preferences and cleanup', () => {
   it('ignores a shade read from an article that has been replaced', async () => {
     let finishOldRead!: Callback
     ;(chrome.storage.local.get as jest.Mock).mockImplementation(key => {
+      if (key === HOVER_SENTENCE_TRANSLATE_KEY)
+        return Promise.resolve({ [HOVER_SENTENCE_TRANSLATE_KEY]: true })
       if (key !== HOVER_SENTENCE_SHADE_KEY) return Promise.resolve({})
       if (finishOldRead) return Promise.resolve({ [HOVER_SENTENCE_SHADE_KEY]: true })
       return new Promise(resolve => {

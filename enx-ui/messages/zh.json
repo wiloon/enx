@@ -123,6 +123,7 @@
       "extensionComingSoon": "浏览器扩展即将上线"
     },
     "DemoVideo": {
+      "cnPosterAlt": "在英文文章中点击 steep，浮层显示中文释义“陡峭的”",
       "comingSoon": "演示视频即将上线"
     },
     "Features": {
@@ -234,6 +235,7 @@
     "getHeading": "加入后你能获得什么",
     "getCredits": "加入后立即发放免费积分到你的账户，具体数量见你的邀请。这些积分可用于所有 AI 功能。",
     "getCreditsAmount": "{credits, number} 免费积分，加入后立即发放到你的账户。这些积分可用于所有 AI 功能。",
+    "getCreditsAmountExpiring": "{credits, number} 免费积分，加入后立即发放到你的账户，加入后 {days, number} 天内有效。这些积分可用于所有 AI 功能。",
     "getBadge": "在内测期间，你的账户会显示 Beta Tester 徽章。",
     "getSame": "所有加入的人获得的内容都一样，无论是否已经订阅。之后的内测轮次可能会再次邀请你。",
     "getFounding": "Catglish 推出付费方案时，内测用户将获得创始成员致谢。",
@@ -263,7 +265,7 @@
       "vocabulary": "查过的单词会被保存，你的阅读会逐步积累成词汇量。"
     },
     "benefitsHeading": "内测成员可获得",
-    "benefitCredits": "{amount, select, known {{credits, number} 积分} other {积分}}，永不过期，可用于 AI 功能",
+    "benefitCredits": "{amount, select, known {{credits, number} 积分} other {积分}}{expiry, select, never {，永不过期} days {，加入后 {days, number} 天内有效} other {}}，可用于 AI 功能",
     "benefitFeatures": "抢先体验新功能",
     "benefitBadge": "内测用户（Beta Tester）徽章",
     "benefitFeedback": "反馈促成改进，可获赠额外积分",
