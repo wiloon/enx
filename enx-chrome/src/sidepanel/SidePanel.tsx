@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react'
 import '@/index.css'
+import CurrentExplanationLanguage from './CurrentExplanationLanguage'
 import {
   ArrowPathRoundedSquareIcon,
   MagnifyingGlassIcon,
@@ -2145,5 +2146,11 @@ export default function SidePanel() {
   useEffect(() => {
     sidePanelHighlightStyles.textContent = sidePanelHighlightCss(theme)
   }, [theme])
-  return <SidePanelContent />
+  const [tabId] = useState(() => panelTabIdFromUrl(window.location.href))
+  return (
+    <>
+      <CurrentExplanationLanguage tabId={tabId} />
+      <SidePanelContent />
+    </>
+  )
 }

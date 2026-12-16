@@ -40,6 +40,9 @@ import { pendingSentenceKey } from '@/lib/sidePanel'
 import { installPanelHistoryChrome } from '@/test/installPanelHistoryChrome'
 import SidePanel from '../SidePanel'
 
+// The current-language switch has its own test and sends its own messages.
+jest.mock('../CurrentExplanationLanguage', () => () => null)
+
 type Listener = (
   message: { type?: string; action?: string },
   sender: unknown,

@@ -29,6 +29,9 @@ import {
 } from '@/lib/panelHistory'
 import SidePanel from '../SidePanel'
 
+// The current-language switch has its own test and sends its own messages.
+jest.mock('../CurrentExplanationLanguage', () => () => null)
+
 const PANEL_TAB_ID = 7
 const PENDING_SENTENCE_STORAGE_KEY = pendingSentenceKey(PANEL_TAB_ID)
 const HISTORY_KEY = panelHistoryKey(PANEL_TAB_ID)

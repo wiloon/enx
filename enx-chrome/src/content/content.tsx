@@ -61,7 +61,10 @@ import {
   type LearningModeStatus,
 } from '@/lib/learningModeStatus'
 import { autoEnableOnSignInReturn, maybeAutoEnable } from './autoEnable'
-import { createVisitLanguage } from '@/lib/explanationLanguage'
+import {
+  answerCurrentLanguageRequest,
+  createVisitLanguage,
+} from '@/lib/explanationLanguage'
 import {
   phraseLookupMessage,
   sentenceTranslationMessage,
@@ -205,7 +208,20 @@ const wordCache: Record<string, WordData> = {}
 // The language a 中 / EN switch chose for this page visit (ADR-129). Memory
 // only, so it outlives runLearningMode's re-arm like wordCache and is gone
 // with the document.
-const visitLanguage = createVisitLanguage()
+const visitLanguage = createVisitLanguage(explanationLanguage => {
+  // The side panel follows the tab's current language (ADR-147). No listener
+  // or a stale extension context is not an error here.
+  try {
+    void Promise.resolve(
+      chrome.runtime.sendMessage({
+        type: 'currentExplanationLanguageChanged',
+        explanationLanguage,
+      })
+    ).catch(() => {})
+  } catch {
+    // Orphaned content script: nobody to tell.
+  }
+})
 // ADR-095: set by each run from the worker's answer; 'anonymous' only while
 // the browser has never signed in.
 let runAccess: LearningAccess = 'signed-in'
@@ -1784,6 +1800,11 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         clearStatus: () => reportStatus({ status: 'off' }),
       })
       sendResponse({ success: true })
+      break
+
+    case 'getCurrentExplanationLanguage':
+    case 'setCurrentExplanationLanguage':
+      sendResponse(answerCurrentLanguageRequest(request, visitLanguage))
       break
 
     case 'getLearningModeStatus':
