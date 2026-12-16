@@ -53,14 +53,16 @@ export default function SavedPagesPage() {
       )}
 
       {error && (
-        <div className="py-8 text-center text-sm text-red-600">
+        <div className="py-8 text-center text-sm text-destructive">
           {error instanceof Error
             ? error.message
             : 'Failed to load saved pages'}
         </div>
       )}
 
-      {actionError && <div className="text-sm text-red-600">{actionError}</div>}
+      {actionError && (
+        <div className="text-sm text-destructive">{actionError}</div>
+      )}
 
       {data && data.length === 0 && (
         <div className="flex flex-col items-center rounded-lg border border-dashed px-6 py-12 text-center">

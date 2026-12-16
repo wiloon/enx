@@ -49,6 +49,8 @@
 }
 
 :root {
+  /* Scrollbars, native selects, date inputs and autofill follow the theme. */
+  color-scheme: light;
   --radius: 0.625rem;
   /* Brand accent (ADR-013 decision 4, extended to the app area by ADR-027
      decision 3): a teal-blue used for CTAs, links and icon accents.
@@ -99,6 +101,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --brand: oklch(0.7 0.12 var(--brand-hue));
   --brand-foreground: oklch(0.205 0 0);
   --warning: oklch(0.414 0.112 45.904);

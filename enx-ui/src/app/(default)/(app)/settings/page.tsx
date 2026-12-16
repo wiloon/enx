@@ -9,6 +9,8 @@ import { apiService } from '@/services/api'
 import type { PreferencesData } from '@/types'
 import PageHeader from '@/components/app/PageHeader'
 import DeleteAccountCard from '@/components/app/DeleteAccountCard'
+import ThemeSwitch from '@/components/site/ThemeSwitch'
+import { themeSwitchEnabled } from '@/lib/runtimeEnv'
 import { unwrap } from '@/lib/apiResult'
 import {
   EXPLANATION_LANGUAGES,
@@ -176,6 +178,26 @@ export default function SettingsPage() {
           )}
         </CardContent>
       </Card>
+
+      {themeSwitchEnabled() && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Appearance</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <span className="text-sm font-medium">Theme</span>
+            <ThemeSwitch
+              name="settings-theme"
+              labels={{
+                group: 'Theme',
+                light: 'Light',
+                dark: 'Dark',
+                system: 'System',
+              }}
+            />
+          </CardContent>
+        </Card>
+      )}
 
       <DeleteAccountCard />
     </div>

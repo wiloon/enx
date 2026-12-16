@@ -83,3 +83,24 @@ it('uses the published install link when deployment configuration is empty', () 
     else process.env.ENX_EXTENSION_WEB_STORE_URL = originalUrl
   }
 })
+
+describe('website theme switching at runtime', () => {
+  const original = process.env.ENX_THEME_SWITCH_ENABLED
+
+  afterEach(() => {
+    if (original === undefined) delete process.env.ENX_THEME_SWITCH_ENABLED
+    else process.env.ENX_THEME_SWITCH_ENABLED = original
+  })
+
+  it('enables switching only when the flag is explicitly true', () => {
+    delete process.env.ENX_THEME_SWITCH_ENABLED
+    expect(serverRuntimeEnv()).toHaveProperty('ENX_THEME_SWITCH_ENABLED', '')
+    process.env.ENX_THEME_SWITCH_ENABLED = 'yes'
+    expect(serverRuntimeEnv()).toHaveProperty('ENX_THEME_SWITCH_ENABLED', '')
+    process.env.ENX_THEME_SWITCH_ENABLED = 'true'
+    expect(serverRuntimeEnv()).toHaveProperty(
+      'ENX_THEME_SWITCH_ENABLED',
+      'true'
+    )
+  })
+})

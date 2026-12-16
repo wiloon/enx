@@ -248,7 +248,7 @@ export default function WordListPage() {
       </div>
 
       {actionError && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-destructive">
           {actionError}
         </p>
       )}
@@ -264,7 +264,7 @@ export default function WordListPage() {
       )}
 
       {error && (
-        <div className="py-8 text-center text-red-600">
+        <div className="py-8 text-center text-destructive">
           {error instanceof Error
             ? error.message
             : 'Failed to load your word list'}

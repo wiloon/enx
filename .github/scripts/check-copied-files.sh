@@ -15,6 +15,7 @@ PAIRS=(
   "enx-ui/e2e/metrics-reporter.ts enx-chrome/e2e/metrics-reporter.ts"
   "enx-ui/e2e/clerk-requests.ts enx-chrome/e2e/clerk-requests.ts"
   "enx-ui/src/lib/sentry/eventFilter.ts enx-chrome/src/lib/sentry/eventFilter.ts"
+  "enx-chrome/src/lib/theme.ts enx-ui/src/lib/theme.ts"
 )
 
 # Drops the header: every line up to the one that says "change both

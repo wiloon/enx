@@ -63,6 +63,10 @@ These make the production launcher print an error naming the variable and exit n
 
 The production image is built by the Cloud Native Buildpack in `cnb/nextjs-standalone` (`bin/build`). It copies `scripts/launch.mjs` and `src/lib/uiLanguage.ts` into the image next to the standalone server, and the launcher validates the variables with that same resolver (Node runs the TypeScript directly) before starting the server. The `Containerfile` build copies the same two files. `next dev` and `next start` do not go through the launcher, so they skip this check; an invalid value throws on the first request instead. `scripts/smoke-runtime.sh` runs the same build artifact with the variable unset and with `UI_LANGUAGES=en`, and checks that each invalid configuration above stops the artifact at start-up. With `SMOKE_IMAGE` set it runs against the built image, which is how CI smoke-tests the CNB image.
 
+## Website theme switching
+
+Set `ENX_THEME_SWITCH_ENABLED=true` in the running website deployment to show the theme selector in the site footer and on `/settings`. The default is light only. With the flag off, the website renders in light mode from first paint and hides both controls. This setting takes effect on a server restart with the same build.
+
 ## 运行时配置：版本（EDITION）与认证（AUTH_PROVIDER）
 
 同一个镜像通过运行时环境变量选择版本，不需要重新构建（ADR-031）。启动器 `scripts/launch.mjs` 在启动时校验，非法值会直接退出并在日志中指出变量名。
