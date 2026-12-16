@@ -1,8 +1,11 @@
 # ADR-020：扩展登录回跳收尾 —— 扩展从 popup / 侧栏打开网站登录页时带回跳标记，Clerk 登录成功后落到 enx-ui 的 `/extension/connected` 回跳页；该页经 ADR-019 通道通知扩展，扩展关掉登录 tab、把用户切回原来在读的页面并发登录成功通知（`externally_connectable` 第 3 个消息类型 `enx:signed-in`）
 
+status: proposed
+
+通道词表的修订已由接受的 [ADR-087](adr-087-dark-theme-everywhere.md) 记录：增加 `enx:get-theme` / `enx:set-theme`，沿用网站源白名单且不要求登录；写入仅限浏览器本地主题偏好，不透传内部动作。本 ADR 的登录回跳决策仍为 proposed。
+
 | 字段 | 值 |
 | --- | --- |
-| **状态** | Proposed — 2026-09-07（本次对话提出，待用户确认 / 编码）<br>2026-11-14 Amended by [ADR-087](adr-087-dark-theme-everywhere.md)（proposed）：网页→扩展通道词表加 `enx:get-theme` / `enx:set-theme`。 |
 | **日期** | 2026-09-07 |
 | **关联 ADR** | [`adr-015-cognito-to-clerk-auth-migration.md`](adr-015-cognito-to-clerk-auth-migration.md)（`syncHost`：网站登录 → 扩展即登录态。本 ADR 补上「登录动作完成后，把用户送回扩展 / 原页面」这段 syncHost 不管的收尾）、[`adr-019-enx-ui-paste-text-reader-web-to-extension-enable.md`](adr-019-enx-ui-paste-text-reader-web-to-extension-enable.md)（`externally_connectable` + `onMessageExternal`，现有 `enx:ping` / `enx:enable-reader` 两个类型。本 ADR 加第 3 个 `enx:signed-in`，并兑现其 Revisit Trigger 第 1 条「加第二个网页→扩展动作时评估要不要泛化协议」的评估——结论是暂不泛化）、[`adr-001-chrome-oauth-in-background.md`](adr-001-chrome-oauth-in-background.md)（popup 失焦即销毁的生命周期教训。本 ADR 让登录全程在网站 tab、扩展只做 background 收尾，绕开这个坑） |
 | **关联代码** | enx-chrome：`src/components/Login.tsx`（`openWebSignIn`）、`src/background/background.ts`（`onMessageExternal`、`ENX_UI_ORIGINS`、`isSignedIn`）；enx-ui：`src/app/sign-in/[[...sign-in]]/page.tsx`、新增 `src/app/extension/connected/page.tsx`、`src/lib/enxExtension.ts` |
@@ -105,7 +108,7 @@ Clerk `forceRedirectUrl` → `/extension/connected`，页面显示「✓ 已登�
 
 - 从扩展发起的登录，登完**自动回到原来在读的页面**，登录 tab 自己消失，并有系统通知。
 - popup 被销毁不影响结果 —— 收尾发生在 background + 网站页，跟 popup 生命周期解耦（延续 ADR-001 的思路）。
-- 协议仍是「固定词表、无副作用、不透传内部动作」，审计面没扩大。
+- 协议仍是固定词表，不透传内部动作；ADR-087 的主题写入仅限本地主题偏好。
 
 ### Negative / 风险
 
