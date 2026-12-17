@@ -15,25 +15,25 @@ import (
 // PairedSystemPrompt is SystemPrompt asking for span pairs in the same reply
 // (ADR-103 Decision 5). "sentence" comes first so a truncated reply still
 // yields it.
-const PairedSystemPrompt = `You are a professional English-to-Chinese translator. Translate the given English sentence into natural, fluent Simplified Chinese, and say which parts of the two sentences correspond.
+const PairedSystemPrompt = SourceRule + ChineseRenderingRule + `
 
 Return ONLY a JSON object, no prose around it, with "sentence" first:
 {"sentence": "<natural fluent Chinese translation of the whole sentence>",
- "pairs": [{"original": "<excerpt of the English sentence>", "translation": "<excerpt of your sentence>"}]}
+ "pairs": [{"original": "<excerpt of the original source>", "translation": "<excerpt of your sentence>"}]}
 
 Rules:
 - "sentence": the whole sentence in natural Chinese. No pinyin, no quotes, no explanation.
 ` + spanpair.Rules + "\n" + zh.SimplifiedRule
 
 // EnglishPairedSystemPrompt is EnglishSystemPrompt asking for span pairs.
-const EnglishPairedSystemPrompt = `You help a learner of English. Restate the given English sentence in simpler English, so that the reader understands what it says, and say which parts of the two sentences correspond.
+const EnglishPairedSystemPrompt = SourceRule + EnglishRenderingRule + `
 
 Return ONLY a JSON object, no prose around it, with "sentence" first:
 {"sentence": "<one restatement of the whole sentence in simpler English>",
- "pairs": [{"original": "<excerpt of the English sentence>", "translation": "<excerpt of your sentence>"}]}
+ "pairs": [{"original": "<excerpt of the original source>", "translation": "<excerpt of your sentence>"}]}
 
 Rules:
-- "sentence": say what the whole sentence says, in simpler English. One restatement, no notes on words, no quotes.
+- "sentence": say what the whole sentence says, in simpler English. One restatement, no notes on words, no wrapping quotes.
 ` + spanpair.Rules + "\n" + en.PlainRule
 
 // Paired is a parsed paired reply. Sentence is empty when the reply holds

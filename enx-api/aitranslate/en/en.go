@@ -1,6 +1,6 @@
 // Package en holds what every AI call that explains in plain English shares:
 // the reading level its prompt asks for and the check that the reply is not
-// Chinese (ADR-139). It is a leaf package, mirroring aitranslate/zh.
+// Chinese (ADR-153). It is a leaf package, mirroring aitranslate/zh.
 package en
 
 import (
@@ -15,7 +15,7 @@ const Level = "CEFR B1"
 
 // PlainRule pins the language and the reading level of an English prompt.
 const PlainRule = "- Write only in plain English at " + Level + " level: common everyday words and short, clear sentences. " +
-	"No rare words, no long clauses. Never write Chinese, except to quote characters that appear in the sentence or the word."
+	"No rare words, no long clauses. Use English names or romanization when needed. Do not use Han characters in generated English text."
 
 // SynonymRule asks for the optional simpler synonym (ADR-103 Decision 3).
 const SynonymRule = `- "synonym" (optional): one simpler, more common English word that could replace the target word in this sentence. For a phrase, a simpler replacement phrase. A plain JSON string, English only, never the target itself. Omit "synonym" or use "" when no suitable replacement exists (for example for a function word such as "than" or "the").
@@ -37,18 +37,10 @@ func Synonym(raw json.RawMessage, target string) string {
 }
 
 // ErrChineseReply: an English explanation was asked for and the model
-// answered in Chinese.
-var ErrChineseReply = errors.New("reply is in Chinese")
+// output contains Han characters.
+var ErrChineseReply = errors.New("reply contains Han characters in English mode")
 
-// IsChinese reports whether reply holds a Han character that appears in none
-// of sources, the request's sentence and words: one the reply echoes from the
-// page is not a Chinese answer.
-func IsChinese(reply string, sources ...string) bool {
-	echoed := strings.Join(sources, "")
-	for _, r := range reply {
-		if unicode.Is(unicode.Han, r) && !strings.ContainsRune(echoed, r) {
-			return true
-		}
-	}
-	return false
+// ContainsHan reports whether generated English text contains a Han character.
+func ContainsHan(text string) bool {
+	return strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Han, r) })
 }

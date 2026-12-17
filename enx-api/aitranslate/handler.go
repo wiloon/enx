@@ -14,6 +14,7 @@ import (
 	"enx-api/aitranslate/llm"
 	"enx-api/aitranslate/sentence"
 	"enx-api/aitranslate/sentenceword"
+	"enx-api/aitranslate/spanpair"
 	"enx-api/aitranslate/wordcontext"
 	"enx-api/billing/credit"
 	"enx-api/dictionary"
@@ -305,7 +306,7 @@ func settleFailedCall(ctx context.Context, ledger TokenLedger, pricing credit.To
 // (ADR-0001's "no silent empty result").
 func (h *Handler) TranslateSentence(c *gin.Context) {
 	var req sentenceRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Sentence) == "" {
 		httpjson.Fail(c, http.StatusBadRequest, "sentence is required")
 		return
 	}
@@ -341,7 +342,8 @@ func (h *Handler) TranslateSentence(c *gin.Context) {
 			err = sentence.Check(res.Sentence)
 		}
 		if err == nil && english {
-			err = sentence.CheckEnglish(res.Sentence, req.Sentence)
+			err = sentence.CheckEnglish(res.Sentence)
+			res.Pairs = spanpair.DropHanTranslations(res.Pairs)
 		}
 		return u, err
 	})
@@ -407,7 +409,7 @@ func (h *Handler) TranslateWordInContext(c *gin.Context) {
 		})
 		// After the retries: a Chinese reply is not asked for again.
 		if err == nil && english {
-			err = wordcontext.CheckEnglish(res, req.Sentence, req.Word)
+			err = wordcontext.CheckEnglish(res)
 		}
 		return u, err
 	})
@@ -494,7 +496,7 @@ func (h *Handler) TranslateSentenceWithWords(c *gin.Context) {
 			return call(ctx, h.provider.Chat, req.Sentence, words)
 		})
 		if err == nil && english {
-			res, err = sentenceword.CheckEnglish(res, req.Sentence)
+			res, err = sentenceword.CheckEnglish(res)
 		}
 		return u, err
 	})

@@ -35,15 +35,15 @@ func CallWith(ctx context.Context, chat llm.Chat, english bool, sentence, word s
 	if err != nil {
 		return Result{}, u, err
 	}
-	res.Synonym = usableSynonym(res.Synonym, english, sentence, word)
+	res.Synonym = usableSynonym(res.Synonym, english, word)
 	return res, u, nil
 }
 
 // usableSynonym keeps the synonym only for an English reply, when it is not the
-// lookup target and holds no Han character absent from the request. A synonym
+// lookup target and contains no Han characters. A synonym
 // that fails costs only itself.
-func usableSynonym(synonym string, english bool, sentence, word string) string {
-	if !english || strings.EqualFold(synonym, strings.TrimSpace(word)) || en.IsChinese(synonym, sentence, word) {
+func usableSynonym(synonym string, english bool, word string) string {
+	if !english || strings.EqualFold(synonym, strings.TrimSpace(word)) || en.ContainsHan(synonym) {
 		return ""
 	}
 	return synonym

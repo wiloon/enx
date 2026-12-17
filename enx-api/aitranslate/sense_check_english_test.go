@@ -11,7 +11,7 @@ func TestCheckEnglishDropsSenseWithTheGloss(t *testing.T) {
 	res, err := sentenceword.CheckEnglish(sentenceword.WordsResult{
 		SentenceChinese: "Taller than I am.",
 		Words:           []sentenceword.WordGloss{{Word: "than", Chinese: "与某人相比较", Sense: 1}},
-	}, "Taller than me.")
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -19,6 +19,7 @@ import (
 	"enx-api/aitranslate/en"
 	"enx-api/aitranslate/llm"
 	"enx-api/aitranslate/sense"
+	"enx-api/aitranslate/sentence"
 	"enx-api/aitranslate/spanpair"
 	"enx-api/aitranslate/zh"
 
@@ -35,10 +36,12 @@ const Temperature = 0.3
 const senseRule = `- A word's dictionary definition may instead be its numbered "Dictionary senses". For such a word you may add "sense" to its entry: the number of one of that word's listed senses, as a JSON integer, only when that sense is a direct match for the meaning in "chinese". Omit "sense" for a derived usage (figurative extension, part-of-speech shift, idiom, narrowing) and when no listed sense matches. A "Lemma note" is context, not a numbered sense.
 `
 
+const wordInputs = " You also receive a numbered list of target words or short phrases from the source, each with an optional dictionary definition."
+
 // WordsSystemPrompt asks for the sentence translation plus one gloss entry
 // per listed word, applying the same "why" rule as wordcontext.SystemPrompt
 // (ADR-024) to each.
-const WordsSystemPrompt = `You are a professional English-to-Chinese translator. You are given an English sentence and a numbered list of target words or short phrases taken from it, each with an optional dictionary definition.
+const WordsSystemPrompt = sentence.SourceRule + sentence.ChineseRenderingRule + wordInputs + `
 
 Return ONLY a JSON object, no prose around it:
 {"sentence": "<natural fluent Chinese translation of the whole sentence>",
@@ -51,16 +54,13 @@ Rules:
 - "words": one entry per listed word, in the listed order.
 - "chinese": just the contextual meaning, usually a few characters. No pinyin, no quotes, no explanation.
 - "why": first decide whether the word's dictionary definition covers the meaning in "chinese", then:
-  - No dictionary definition given, or the meaning is one of its senses or an ordinary sense it already covers: "".
-  - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
-  - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
-  - One short sentence, no pinyin, no quotes. Never mention or rule out dictionary senses that don't apply.
+` + sense.ContextWhyCases + `  - One short sentence, no pinyin, no quotes. Never mention or rule out dictionary senses that don't apply.
 ` + senseRule + zh.SimplifiedRule
 
 // EnglishWordsSystemPrompt is WordsSystemPrompt in plain English (ADR-139): a
 // restatement of the sentence in place of its translation. The "chinese" field
 // keeps its name on the wire.
-const EnglishWordsSystemPrompt = `You help a learner of English. You are given an English sentence and a numbered list of target words or short phrases taken from it, each with an optional dictionary definition.
+const EnglishWordsSystemPrompt = sentence.SourceRule + sentence.EnglishRenderingRule + wordInputs + `
 
 Return ONLY a JSON object, no prose around it:
 {"sentence": "<one restatement of the whole sentence in simpler English>",
@@ -70,14 +70,11 @@ Return ONLY a JSON object, no prose around it:
             "synonym": "<optional: a simpler English word or phrase that could replace the target here; see the rules>"}]}
 
 Rules:
-- "sentence": say what the whole sentence says, in simpler English. One restatement, no notes on words, no quotes.
+- "sentence": say what the whole sentence says, in simpler English. One restatement, no notes on words, no wrapping quotes.
 - "words": one entry per listed word, in the listed order.
-- "chinese": just the contextual meaning, as a short phrase. No quotes, no explanation.
+- "chinese": just the contextual meaning, as a short phrase in plain English.
 - "why": first decide whether the word's dictionary definition covers the meaning in "chinese", then:
-  - No dictionary definition given, or the meaning is one of its senses or an ordinary sense it already covers: "".
-  - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
-  - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
-  - One short sentence, no quotes. Never mention or rule out dictionary senses that don't apply.
+` + sense.ContextWhyCases + `  - One short sentence in plain English. Never mention or rule out dictionary senses that don't apply.
 ` + senseRule + en.SynonymRule + en.PlainRule
 
 // pairsAddendum asks for span pairs in the same reply (ADR-103 Decision 5).
@@ -85,7 +82,7 @@ Rules:
 const pairsAddendum = `
 
 Also say which parts of the two sentences correspond, in a third top-level field of the same JSON object, after "sentence" and "words":
- "pairs": [{"original": "<excerpt of the English sentence>", "translation": "<excerpt of your sentence>"}]
+ "pairs": [{"original": "<excerpt of the original source>", "translation": "<excerpt of your sentence>"}]
 
 Rules for "pairs":
 ` + spanpair.Rules
@@ -248,24 +245,21 @@ func ParseWordsResult(raw string, words []WordInput) (WordsResult, error) {
 // CheckEnglish applies the English-mode Chinese check to a parsed result. A
 // Chinese restatement rejects the whole reply. Chinese in one word's gloss or
 // why blanks both for that word only, so the caller falls back for it.
-func CheckEnglish(res WordsResult, sentence string) (WordsResult, error) {
-	sources := []string{sentence}
-	for _, w := range res.Words {
-		sources = append(sources, w.Word)
-	}
-	if en.IsChinese(res.SentenceChinese, sources...) {
-		return WordsResult{}, en.ErrChineseReply
+func CheckEnglish(res WordsResult) (WordsResult, error) {
+	if err := sentence.CheckEnglish(res.SentenceChinese); err != nil {
+		return WordsResult{}, err
 	}
 	words := make([]WordGloss, len(res.Words))
 	for i, w := range res.Words {
-		if en.IsChinese(w.Chinese, sources...) || en.IsChinese(w.Why, sources...) {
+		if en.ContainsHan(w.Chinese) || en.ContainsHan(w.Why) {
 			w.Chinese, w.Why, w.Sense, w.Synonym = "", "", 0, ""
-		} else if en.IsChinese(w.Synonym, sentence, w.Word) {
+		} else if en.ContainsHan(w.Synonym) {
 			w.Synonym = ""
 		}
 		words[i] = w
 	}
 	res.Words = words
+	res.Pairs = spanpair.DropHanTranslations(res.Pairs)
 	return res, nil
 }
 

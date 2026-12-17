@@ -103,14 +103,13 @@ func TestWordInContextUnusableSynonymKeepsTheGloss(t *testing.T) {
 	}
 }
 
-func TestWordInContextSynonymKeepsHanEchoedFromTheSource(t *testing.T) {
+func TestWordInContextDropsSynonymWithHan(t *testing.T) {
 	got := callIn(t, dictionary.LanguageEnglish, inContext,
 		`{"sentence":"The sign said 北京.","word":"sign"}`, `{"word":"a board","why":"","synonym":"board with 北京"}`)
-	var resp map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(got.body), &resp); err != nil {
-		t.Fatal(err)
+	if got.status != http.StatusOK {
+		t.Errorf("expected successful context lookup, got HTTP %d", got.status)
 	}
-	wantMember(t, resp, "synonym", `"board with 北京"`)
+	assertJSON(t, []byte(got.body), `{"success":true,"explanationLanguage":"en","chinese":"a board","why":""}`)
 }
 
 // A reply that is not valid JSON as a whole is recovered field by field and
@@ -131,12 +130,7 @@ func TestWordInContextRecoveredReplyHasNoSynonym(t *testing.T) {
 
 func TestWordInContextSynonymIsOmittedInZhHans(t *testing.T) {
 	got := callIn(t, dictionary.LanguageZhHans, inContext, synInContextBody, `{"word":"跨国的","why":"","synonym":"global"}`)
-	var resp map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(got.body), &resp); err != nil {
-		t.Fatal(err)
-	}
-	wantMember(t, resp, "synonym", "")
-	wantMember(t, resp, "chinese", `"跨国的"`)
+	assertJSON(t, []byte(got.body), `{"success":true,"explanationLanguage":"zh-Hans","chinese":"跨国的","why":""}`)
 }
 
 func TestCombinedSynonymIsPerWord(t *testing.T) {
@@ -226,18 +220,17 @@ func TestCombinedSynonymNeedsAUsableGlossAndEnglish(t *testing.T) {
 	}
 }
 
-func TestCombinedHanSynonymIsCheckedAgainstItsOwnWord(t *testing.T) {
-	reply := `{"sentence":"A board showed 北京.","words":[` +
+func TestCombinedDropsSynonymWithHanAndKeepsEnglishSynonym(t *testing.T) {
+	reply := `{"sentence":"A board showed Beijing.","words":[` +
 		`{"word":"sign","chinese":"a board","synonym":"board with 北京"},` +
-		`{"word":"said","chinese":"showed","synonym":"说"}]}`
+		`{"word":"said","chinese":"showed","synonym":"displayed"}]}`
 	got := callIn(t, dictionary.LanguageEnglish, withWords,
 		`{"sentence":"The sign said 北京.","words":[{"word":"sign"},{"word":"said"}]}`, reply)
-	var resp map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(got.body), &resp); err != nil {
-		t.Fatal(err)
+	if got.status != http.StatusOK {
+		t.Errorf("expected successful combined lookup, got HTTP %d", got.status)
 	}
-	words := combinedEntries(t, resp)
-	wantMember(t, words[0], "synonym", `"board with 北京"`)
-	wantMember(t, words[1], "synonym", "")
-	wantMember(t, words[1], "chinese", `"showed"`)
+	assertJSON(t, []byte(got.body), `{"success":true,"explanationLanguage":"en","chinese":"A board showed Beijing.","words":[
+		{"word":"sign","chinese":"a board","why":""},
+		{"word":"said","chinese":"showed","why":"","synonym":"displayed"}
+	]}`)
 }

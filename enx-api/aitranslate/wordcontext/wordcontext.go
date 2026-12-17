@@ -43,10 +43,7 @@ Return ONLY a JSON object, no prose around it:
 Rules:
 - "word": just the contextual meaning, usually a few characters. No pinyin, no quotes, no explanation.
 - "why": first decide whether the dictionary definition covers the meaning in "word", then:
-  - No dictionary definition given, or the meaning is one of its senses or an ordinary sense it already covers: "".
-  - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
-  - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
-  - One short sentence, no pinyin, no quotes. Never mention or rule out dictionary senses that don't apply.
+` + sense.ContextWhyCases + `  - One short sentence, no pinyin, no quotes. Never mention or rule out dictionary senses that don't apply.
 ` + senseRule + zh.SimplifiedRule
 
 // EnglishSystemPrompt is SystemPrompt for a reader who wants explanations in
@@ -61,10 +58,7 @@ Return ONLY a JSON object, no prose around it:
 Rules:
 - "word": just the contextual meaning, as a short phrase. No quotes, no explanation.
 - "why": first decide whether the dictionary definition covers the meaning in "word", then:
-  - No dictionary definition given, or the meaning is one of its senses or an ordinary sense it already covers: "".
-  - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
-  - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
-  - One short sentence, no quotes. Never mention or rule out dictionary senses that don't apply.
+` + sense.ContextWhyCases + `  - One short sentence, no quotes. Never mention or rule out dictionary senses that don't apply.
 ` + senseRule + en.SynonymRule + en.PlainRule
 
 // Temperature matches sentenceword's 0.3 -- one most-natural rendering, not
@@ -125,8 +119,8 @@ func BuildDictionaryContent(sentence, word string, dict Dictionary) string {
 
 // CheckEnglish rejects an English-mode result written in Chinese. It is not
 // part of ParseResult, so a Chinese reply is not asked for again.
-func CheckEnglish(res Result, sentence, word string) error {
-	if en.IsChinese(res.WordChinese, sentence, word) || en.IsChinese(res.Why, sentence, word) {
+func CheckEnglish(res Result) error {
+	if en.ContainsHan(res.WordChinese) || en.ContainsHan(res.Why) {
 		return en.ErrChineseReply
 	}
 	return nil

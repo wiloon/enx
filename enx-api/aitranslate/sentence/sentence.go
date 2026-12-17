@@ -1,6 +1,5 @@
-// Package sentence holds the "say what one English sentence says" call, as a
-// Chinese translation or as a restatement in simpler English (ADR-139): its
-// prompts and temperature, Call and CallEnglish, and the checks on the reply.
+// Package sentence renders a reading selection in Simplified Chinese or
+// plain English (ADR-139, ADR-152).
 package sentence
 
 import (
@@ -14,20 +13,28 @@ import (
 	"enx-api/aitranslate/zh"
 )
 
+// SourceRule describes the selections accepted by both sentence endpoints.
+const SourceRule = "The source can be English, Chinese, or a mix of both, including Chinese without spaces or terminal punctuation. "
+
+// Rendering rules are shared by the plain, paired and combined prompts.
+const (
+	ChineseRenderingRule = "Translate the entire source faithfully into natural, fluent Simplified Chinese."
+	EnglishRenderingRule = "Render the entire source faithfully in simpler English. Translate any Chinese and simplify any English. Use English names or romanization for Chinese names."
+)
+
 // SystemPrompt asks for the translation and nothing else, so the reply can be
 // shown as-is.
-const SystemPrompt = `You are a professional English-to-Chinese translator. Translate the given English sentence into natural, fluent Simplified Chinese.
+const SystemPrompt = SourceRule + ChineseRenderingRule + `
 
 Rules:
-- Reply with the Chinese translation only, no explanation, no pinyin, no quotes.
+- Reply with the Chinese translation only, no explanation, no pinyin, no wrapping quotes.
 ` + zh.SimplifiedRule
 
-// EnglishSystemPrompt asks for a restatement in simpler English instead of a
-// translation: the same job, telling the reader what the sentence says.
-const EnglishSystemPrompt = `You help a learner of English. Restate the given English sentence in simpler English, so that the reader understands what it says.
+// EnglishSystemPrompt asks for one plain English rendering.
+const EnglishSystemPrompt = SourceRule + EnglishRenderingRule + `
 
 Rules:
-- Reply with one restatement only: no notes on words, no explanation of hard words, no quotes.
+- Reply with one restatement only: no notes on words, no explanation of hard words, no wrapping quotes.
 ` + en.PlainRule
 
 // Temperature: one most-natural rendering, not creative variety.
@@ -39,14 +46,14 @@ func Call(ctx context.Context, chat llm.Chat, text string) (string, aiusage.Usag
 	return chat(ctx, "translate_sentence", Temperature, SystemPrompt, text)
 }
 
-// CallEnglish restates text in simpler English; otherwise like Call.
+// CallEnglish renders the source in simpler English; otherwise like Call.
 func CallEnglish(ctx context.Context, chat llm.Chat, text string) (string, aiusage.Usage, error) {
 	return chat(ctx, "translate_sentence", Temperature, EnglishSystemPrompt, text)
 }
 
-// CheckEnglish rejects a restatement of source that is in Chinese.
-func CheckEnglish(raw, source string) error {
-	if en.IsChinese(raw, source) {
+// CheckEnglish rejects generated English text containing Han characters.
+func CheckEnglish(raw string) error {
+	if en.ContainsHan(raw) {
 		return en.ErrChineseReply
 	}
 	return nil

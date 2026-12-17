@@ -170,8 +170,7 @@ func TestEnglishSentenceCardRestatesWithoutWordNotes(t *testing.T) {
 	}
 }
 
-// A reply with Chinese the request does not hold is billed and refused, and an
-// in-context one is not asked for again.
+// An English reply containing Han text is billed and refused without a retry.
 func TestChineseInAnEnglishReplyIsABilled502(t *testing.T) {
 	for _, tc := range []struct {
 		name, endpoint, request, reply string
@@ -183,6 +182,13 @@ func TestChineseInAnEnglishReplyIsABilled502(t *testing.T) {
 			`{"sentence":"The bank was steep.","word":"bank","dictionaryDefinition":"n. 水岸"}`, `{"word":"水岸","why":""}`},
 		{"sentence with words, the sentence", withWords, `{"sentence":"The bank was steep.","words":[{"word":"bank"}]}`,
 			`{"sentence":"河岸很陡。","words":[{"word":"bank","chinese":"river side","why":""}]}`},
+		{"Chinese with a new English word", sentencePath, `{"sentence":"请重启 router"}`, "请重启 router now"},
+		{"quoted Chinese in a sentence", sentencePath, `{"sentence":"The sign said 北京."}`,
+			"The sign had the words “北京” on it."},
+		{"quoted Chinese in standalone context", inContext, `{"sentence":"The sign said 北京.","word":"sign"}`,
+			`{"word":"a board marked 北京"}`},
+		{"quoted Chinese in combined sentence", withWords, `{"sentence":"The sign said 北京.","words":[{"word":"sign"}]}`,
+			`{"sentence":"A board showed 北京."}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := callIn(t, dictionary.LanguageEnglish, tc.endpoint, tc.request, tc.reply)
@@ -198,6 +204,38 @@ func TestChineseInAnEnglishReplyIsABilled502(t *testing.T) {
 				t.Errorf("settled = %+v, want the one call", got.ledger.settleCalls)
 			}
 		})
+	}
+}
+
+func TestEnglishSentenceOutputRejectsChineseFromTheSource(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, reply string
+	}{
+		{"Chinese copy", "请重启路由器", "请重启路由器"},
+		{"mixed copy", "请重启 router", "请重启 router"},
+		{"mixed copy with punctuation", "请重启 router", "请重启 router。"},
+		{"mixed copy with repeated Chinese", "请重启 router", "请重启 router 请重启"},
+		{"Chinese with borrowed English words", "请重启 router 和 modem", "router 和 MODEM，请重启"},
+		{"reordered Chinese", "请重启路由器", "路由器，请重启。"},
+		{"reordered Chinese with an English word", "请重启 router", "重启请 router"},
+	} {
+		for _, endpoint := range []string{sentencePath, withWords} {
+			t.Run(tc.name+"/"+endpoint, func(t *testing.T) {
+				request := map[string]any{"sentence": tc.source, "words": []any{map[string]string{"word": "router"}}}
+				reply := tc.reply
+				if endpoint == withWords {
+					reply = asJSON(t, map[string]string{"sentence": tc.reply})
+				}
+				got := callIn(t, dictionary.LanguageEnglish, endpoint, asJSON(t, request), reply)
+				if len(got.ledger.settleCalls) != 1 || got.ledger.settleCalls[0].cost != 2 {
+					t.Errorf("settled = %+v, want one charge of 2", got.ledger.settleCalls)
+				}
+				if got.status != http.StatusBadGateway {
+					t.Fatalf("status = %d, body = %s", got.status, got.body)
+				}
+				assertJSON(t, []byte(got.body), upstreamFailedBody)
+			})
+		}
 	}
 }
 
@@ -224,27 +262,33 @@ func TestChineseInOneWordBlanksOnlyThatWord(t *testing.T) {
 	}
 }
 
-// Han characters echoed from the sentence or the words are the page's, not a
-// Chinese answer.
-func TestChineseEchoedFromTheRequestIsAccepted(t *testing.T) {
-	for _, tc := range []struct {
-		endpoint, request, reply, response string
-	}{
-		{sentencePath, `{"sentence":"The sign said 北京."}`, "The sign had the words 北京 on it.",
-			`{"success":true,"explanationLanguage":"en","chinese":"The sign had the words 北京 on it."}`},
-		{inContext, `{"sentence":"The sign said so.","word":"北京"}`, `{"word":"北京 is a city","why":"the sign names 北京"}`,
-			`{"success":true,"explanationLanguage":"en","chinese":"北京 is a city","why":"the sign names 北京"}`},
-		{withWords, `{"sentence":"The sign said 北京.","words":[{"word":"sign","dictionaryDefinition":"n. board"}]}`,
-			`{"sentence":"A board showed 北京.","words":[{"word":"sign","chinese":"a board showing 北京","why":"it shows 北京"}]}`,
-			`{"success":true,"explanationLanguage":"en","chinese":"A board showed 北京.","words":[{"word":"sign","chinese":"a board showing 北京","why":"it shows 北京"}]}`},
+func TestMixedSourceBlanksOnlyTheContextualEntryWrittenInChinese(t *testing.T) {
+	const request = `{"sentence":"请重启 router and modem","words":[
+		{"word":"router","dictionarySenses":["n. device for sending data"]},
+		{"word":"modem","dictionaryDefinition":"device for internet access"}]}`
+	const rendering = "Please restart the router and the modem."
+	modem := map[string]string{"word": "modem", "chinese": "a device that connects you to the internet",
+		"why": "The instruction asks you to restart it."}
+	for _, tc := range []struct{ name, gloss, why string }{
+		{"Chinese gloss", "重启", "The instruction refers to a network device."},
+		{"Chinese why", "the device that directs traffic on a network", "请重启"},
+		{"mixed Chinese gloss", "重启 router now", "The instruction refers to a network device."},
+		{"mixed Chinese why", "the device that directs traffic on a network", "请重启 router now"},
 	} {
-		t.Run(tc.endpoint, func(t *testing.T) {
-			got := callIn(t, dictionary.LanguageEnglish, tc.endpoint, tc.request, tc.reply)
-
+		t.Run(tc.name, func(t *testing.T) {
+			reply := map[string]any{"sentence": rendering, "words": []any{
+				map[string]any{"word": "router", "chinese": tc.gloss, "why": tc.why, "sense": 1, "synonym": "device"},
+				modem,
+			}}
+			got := callIn(t, dictionary.LanguageEnglish, withWords, request, asJSON(t, reply))
 			if got.status != http.StatusOK {
 				t.Fatalf("status = %d, body = %s", got.status, got.body)
 			}
-			assertJSON(t, []byte(got.body), tc.response)
+			want := map[string]any{"success": true, "explanationLanguage": "en", "chinese": rendering, "words": []any{
+				map[string]string{"word": "router", "chinese": "", "why": ""},
+				modem,
+			}}
+			assertJSON(t, []byte(got.body), asJSON(t, want))
 		})
 	}
 }
