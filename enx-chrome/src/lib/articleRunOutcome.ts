@@ -2,7 +2,6 @@
 // it ends with. A pure rule: processArticleContent passes plain facts and
 // keeps the DOM work, requests, status reports and session lifecycle.
 
-import { isChineseText } from '@/lib/articleLanguage'
 import { ENABLE_OK, failed, type EnableOutcome } from '@/lib/enableOutcome'
 import type { ReviewListLoad } from '@/lib/reviewList'
 
@@ -19,31 +18,12 @@ export function decideLookupArea(facts: {
   return facts.nodeCount === 0 ? stop(failed('no-article-node')) : CONTINUE
 }
 
-/** Step 2: the article text's language. `skipLanguageCheck` is the one
- *  explicit "Read anyway" retry (#1866); every other run applies the rule. */
-export function decideArticleText(facts: {
-  text: string
-  skipLanguageCheck?: boolean
-}): Stop | Continue {
-  return !facts.skipLanguageCheck && isChineseText(facts.text)
-    ? stop(failed('not-english'))
-    : CONTINUE
+/** Step 2: whether the lookup area contains eligible, nonblank text. */
+export function decideReadableText(textNodeCount: number): Stop | Continue {
+  return textNodeCount === 0 ? stop(failed('no-words')) : CONTINUE
 }
 
-/** Step 3: the extracted words. A whole page of links and widgets has
- *  nothing to click (adr-034 #563). */
-export function decideWords(facts: {
-  wordCount: number
-  wholePage: boolean
-  textNodeCount: number
-}): Stop | Continue {
-  return facts.wordCount === 0 ||
-    (facts.wholePage && facts.textNodeCount === 0)
-    ? stop(failed('no-words'))
-    : CONTINUE
-}
-
-/** Step 4: the review-list result. A continuing run returns `completion`
+/** Step 3: the review-list result. A continuing run returns `completion`
  *  after its paint and setup; `prefetchAllowed` is false unless the list
  *  loaded. An anonymous run is passed as `{ ok: true }`. */
 export function decideReviewListResult(

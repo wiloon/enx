@@ -135,13 +135,6 @@ export class WordProcessor {
     return reviewBucket(wordData)
   }
 
-  // The eligible-text-node filter, shared by word extraction and highlight
-  // range building (ADR-010 Decision 3 / ADR-011). Skips
-  // LOOKUP_EXCLUDED_TAGS and LOOKUP_EXCLUDED_SELECTORS subtrees and text with
-  // no Latin letters. Keeping extraction and highlighting on
-  // this single traversal is what stops their filter rules from drifting
-  // apart (ADR-010 §1.3).
-  //
   // True when `node` sits inside a LOOKUP_EXCLUDED_TAGS or
   // LOOKUP_EXCLUDED_SELECTORS subtree (walking up to, but not including,
   // `root`), or inside an `adapterExclusions` match anywhere above it, `root`
@@ -170,6 +163,7 @@ export class WordProcessor {
     )
   }
 
+  // Collect nonblank lookup text independently of script.
   static collectTextNodes(
     root: Node,
     adapterExclusions: readonly string[] = []
@@ -187,7 +181,7 @@ export class WordProcessor {
           return NodeFilter.FILTER_REJECT
 
         const text = node.textContent?.trim() || ''
-        return text.length > 0 && /[a-zA-Z]/.test(text)
+        return text.length > 0
           ? NodeFilter.FILTER_ACCEPT
           : NodeFilter.FILTER_REJECT
       },

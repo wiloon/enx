@@ -4,14 +4,18 @@
 // (adr-034, 2026-11-07). These tests load the real content script against a
 // jsdom page and a fake background.
 
-import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { IDLE_FLUSH_MS } from '@/content/readingTracker'
 import {
   clickWordIn as clickWord,
   installPageStubs,
+  LIVE_ID,
   loadContentScript,
+  loadSpaScript,
+  lookupAnswer,
   PAGE_BOX,
   settle,
+  spaSettle,
+  standDownContentScripts,
   textHolding,
 } from '@/test/contentPageDriver'
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
@@ -22,18 +26,6 @@ installPageStubs()
 
 type Message = { type?: string; action?: string; sentence?: string }
 type Callback = (response: unknown) => void
-
-const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
-
-const ECP = (word: string) => ({
-  Key: word,
-  English: word,
-  Chinese: '词',
-  Pronunciation: '',
-  LoadCount: 1,
-  Known: false,
-  WordType: 0,
-})
 
 let sent: Message[]
 
@@ -49,7 +41,7 @@ const respond = (message: Message & { word?: string }): unknown => {
         ],
       }
     case 'getOneWord':
-      return { success: true, ecp: ECP(message.word ?? 'fox') }
+      return lookupAnswer(message.word ?? 'fox')
     case 'shouldAutoEnable':
       return { success: true, autoEnable: false }
     default:
@@ -139,10 +131,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  // Every script loaded so far stands down, so none leaks into the next test.
-  ;(chrome.runtime as { id?: string }).id = undefined
-  document.dispatchEvent(new Event(STAND_DOWN_EVENT))
-  ;(chrome.runtime as { id?: string }).id = LIVE_ID
+  standDownContentScripts()
+  delete (window as { navigation?: unknown }).navigation
   CSS.highlights.clear()
   jest.useRealTimers()
   jest.restoreAllMocks()
@@ -241,19 +231,145 @@ describe('a Standard Ebooks title page (whole page)', () => {
   })
 })
 
-describe('a whole-page lookup area', () => {
-  it('fails with no-words when every word is inside a link', async () => {
-    document.body.innerHTML = `<nav><a href="/a">Home page</a> <a href="/b">About us</a></nav>`
-    const send = await loadContentScript()
+const confirmArticle = async (selector: string) => {
+  const node = document.querySelector(selector)!
+  node.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }))
+  node.dispatchEvent(
+    new MouseEvent('click', { bubbles: true, cancelable: true })
+  )
+  await settle()
+}
 
-    expect(await send({ action: 'enxRun' })).toMatchObject({
-      success: false,
-      reason: 'no-words',
-    })
+const CHINESE_PROSE = '读者翻开书页继续阅读这个故事'
+
+const expectTranslation = async (text: string, selector = '#lead') => {
+  await selectText(selector, text)
+  const button = selectionButtons()[0]?.shadowRoot?.querySelector('button')
+  expect(button).toBeDefined()
+  button!.click()
+  await settle()
+  expect(sent).toContainEqual(
+    expect.objectContaining({ type: 'openSentencePanel', sentence: text })
+  )
+}
+
+const flushReading = () => window.dispatchEvent(new Event('pagehide'))
+
+describe('learning mode on readable text', () => {
+  it.each([
+    ['mixed', CHINESE_PROSE, 'dog'],
+    ['Chinese-only', CHINESE_PROSE, ''],
+    ['English', 'The reader turns another page.', 'dog'],
+  ])('enables on a %s article and dispatches reading actions', async (_, prose, word) => {
+    document.body.innerHTML = `<article><p id="lead">${prose}</p>${word ? `<p id="english">The dog waits.</p>` : ''}</article>`
+    giveElementsABox()
+    const send = await loadContentScript()
+    expect(await send({ action: 'enxRun' })).toMatchObject({ success: true })
+    if (word) {
+      await clickWord('#english', word)
+      expect(sent).toContainEqual(
+        expect.objectContaining({ type: 'getOneWord', word })
+      )
+    }
+    if (prose === CHINESE_PROSE) {
+      expect(await clickWord('#lead', prose)).toBe(true)
+    }
+    if (prose === CHINESE_PROSE) await expectTranslation(prose)
+    else {
+      await selectText('#english', word)
+      expect(popoverWord()).toContain(word)
+    }
+    flushReading()
+    await send({ action: 'enxStop' })
+    if (word) {
+      expect(progressReports()).toHaveLength(1)
+    } else {
+      expect(sent).not.toContainEqual(
+        expect.objectContaining({ type: 'prefetchDefinitions' })
+      )
+      expect(progressReports()).toEqual([])
+    }
   })
 
-  it('fails with no-words when every word sits in an interactive role', async () => {
-    document.body.innerHTML = `<div role="button"><p>Hello fox world.</p></div>`
+  it('translates Chinese prose directly under body with selection-only features', async () => {
+    document.body.innerHTML = CHINESE_PROSE
+    giveElementsABox()
+    const send = await loadContentScript()
+    expect(await send({ action: 'enxRun' })).toMatchObject({ success: true })
+    await expectTranslation(CHINESE_PROSE, 'body')
+    showAllObserved()
+    expect(underlined()).toEqual([])
+    flushReading()
+    await send({ action: 'enxStop' })
+    expect(sent.map(m => m.type)).not.toContain('prefetchDefinitions')
+    expect(progressReports()).toEqual([])
+  })
+})
+
+describe.each(['SPA navigation', 'Choose article', 'Use automatic'])(
+  '%s rebuild',
+  path => {
+    it.each([false, true])('processes the new article (mixed: %s)', async mixed => {
+      const original = '<article id="original">The fox runs.</article>'
+      const replacement = `<p id="lead">${CHINESE_PROSE}</p>${mixed ? '<p id="english">The dog waits.</p>' : ''}`
+      document.body.innerHTML = original
+      if (path === 'Use automatic') {
+        ;(chrome.storage.local.get as jest.Mock).mockImplementation(async key =>
+          key === `articleChoice:${location.hostname}` ? { [key]: '#original' } : {}
+        )
+      }
+      giveElementsABox()
+      const { send, navigation } = path === 'SPA navigation'
+        ? await loadSpaScript()
+        : { send: await loadContentScript(), navigation: undefined }
+      expect(await send({ action: 'enxRun' })).toMatchObject({ success: true })
+      expect(progressReports()).toEqual([])
+      const runStart = sent.length
+
+      if (navigation) {
+        document.body.innerHTML = `<article>${replacement}</article>`
+        navigation.navigate('http://localhost/?article=2')
+        await spaSettle()
+      } else if (path === 'Choose article') {
+        document.body.insertAdjacentHTML('beforeend', `<main id="chosen">${replacement}</main>`)
+        expect(await send({ action: 'chooseArticle' })).toMatchObject({ success: true })
+        await confirmArticle('#chosen')
+      } else {
+        document.body.innerHTML = `<article>${replacement}</article><div id="original">The fox runs.</div>`
+        expect(await send({ action: 'useAutomaticArticle' })).toMatchObject({ success: true })
+      }
+
+      expect(sent.slice(runStart)).toContainEqual({
+        type: 'learningModeStatus', status: { status: 'ready' },
+      })
+      if (mixed) {
+        await clickWord('#english', 'dog')
+        expect(sent.slice(runStart)).toContainEqual(
+          expect.objectContaining({ type: 'getOneWord', word: 'dog' })
+        )
+      }
+      await expectTranslation(CHINESE_PROSE)
+      flushReading()
+      await send({ action: 'enxStop' })
+      if (!mixed) {
+        expect(sent.slice(runStart).map(m => m.type)).not.toContain('prefetchDefinitions')
+        expect(progressReports()).toEqual([
+          expect.objectContaining({ delta: expect.objectContaining({ wordsRead: 2 }) }),
+        ])
+      }
+    })
+  }
+)
+
+describe('a whole-page lookup area', () => {
+  it.each([
+    ['blank', '  <div> </div>'],
+    ['link-only', '<nav><a href="/a">Home page</a> <a href="/b">About us</a></nav>'],
+    ['widget-only', '<div role="button"><p>Hello fox world.</p></div>'],
+    ['Chinese link-only', `<a href="/a">${CHINESE_PROSE}</a>`],
+    ['Chinese widget-only', `<div role="button">${CHINESE_PROSE}</div>`],
+  ])('fails with no-words on a %s page', async (_, html) => {
+    document.body.innerHTML = html
     const send = await loadContentScript()
 
     expect(await send({ action: 'enxRun' })).toMatchObject({
@@ -640,12 +756,7 @@ it('confirmation replaces the saved region, restarts learning, and consumes the 
   const send = await loadContentScript()
   await send({ action: 'enxRun' })
   await send({ action: 'chooseArticle' })
-  const node = document.querySelector('#new')!
-  node.dispatchEvent(new MouseEvent('pointermove', { bubbles: true }))
-  node.dispatchEvent(
-    new MouseEvent('click', { bubbles: true, cancelable: true })
-  )
-  await settle()
+  await confirmArticle('#new')
   expect(overlays()).toHaveLength(0)
   showAllObserved()
   expect(underlined()).toEqual(['dog'])

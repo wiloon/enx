@@ -118,12 +118,11 @@ import WordPopover from '@/components/WordPopover'
 import PinHint from '@/components/PinHint'
 import tailwindCss from '@/index.css?inline'
 import { config } from '@/config/env'
-import { countingText, countingTextByBlock } from '@/lib/articleLanguage'
+import { countingTextByBlock } from '@/lib/articleLanguage'
 import {
-  decideArticleText,
   decideLookupArea,
   decideReviewListResult,
-  decideWords,
+  decideReadableText,
 } from '@/lib/articleRunOutcome'
 import { sendRuntimeMessage } from '@/lib/extensionContext'
 import {
@@ -232,14 +231,6 @@ const visitLanguage = createVisitLanguage(explanationLanguage => {
 // ADR-095: set by each run from the worker's answer; 'anonymous' only while
 // the browser has never signed in.
 let runAccess: LearningAccess = 'signed-in'
-
-// #1866: names this document, for "Read anyway". Made once when the script
-// loads and never stored, so a reload (a new document) has a new one. The
-// popup quotes it back to bypass the language check on this document only.
-const documentToken = Array.from(
-  crypto.getRandomValues(new Uint32Array(4)),
-  n => n.toString(36)
-).join('')
 
 // #561: once this script is orphaned and a fresh one announces itself, it
 // stops everything it does on the page (standDownOrphan, below), for good.
@@ -912,8 +903,6 @@ const processArticleContent = async (opts: {
   session: LearningModeSession
   isCurrent?: () => boolean
   onArticleFound?: () => void
-  /** The explicit "Read anyway" retry's one run (#1866). */
-  skipLanguageCheck?: boolean
 }): Promise<EnableOutcome> => {
   const isSpaRebuild = opts.isCurrent !== undefined
   const { session: mine } = opts
@@ -956,7 +945,6 @@ const processArticleContent = async (opts: {
     // below with no-article-node.
     const toneNode = articleNodes[0] ?? document.body
     if (toneNode) applyHostPageHighlightTone(toneNode)
-    const wholePage = lookupArea.source === 'whole-page'
     const features = lookupAreaFeatures(lookupArea)
     const lookupExclusions = adapter.lookupExcludedSelectors ?? []
     const areaStep = decideLookupArea({ nodeCount: articleNodes.length })
@@ -974,6 +962,11 @@ const processArticleContent = async (opts: {
       WordProcessor.collectTextNodes(node, lookupExclusions)
     )
     const collectedTextNodes = textNodesByRoot.flat()
+    const textStep = decideReadableText(collectedTextNodes.length)
+    if (!textStep.proceed) {
+      console.log('No lookup-eligible text found')
+      return textStep.outcome
+    }
 
     // Volatile (React-owned) content extracts from the same filtered text
     // nodes the highlighter uses, so the two can't drift apart (ADR-010
@@ -986,30 +979,7 @@ const processArticleContent = async (opts: {
             .map(node => WordProcessor.cleanArticleText(node))
             .join(' ')
         : collectedTextNodes.map(n => n.textContent || '').join(' ')
-    // The language rule counts every text node, block boundaries kept, on
-    // every adapter (ADR-144); extractWords below keeps its own input.
-    const textStep = decideArticleText({
-      text: countingText(articleNodes),
-      skipLanguageCheck: opts.skipLanguageCheck,
-    })
-    if (!textStep.proceed) {
-      console.log('Chinese article, not processed')
-      return textStep.outcome
-    }
-
     const words = WordProcessor.extractWords(textContent)
-
-    // cleanArticleText counts link text too; a whole page of links and
-    // widgets has nothing to click (adr-034 #563).
-    const wordsStep = decideWords({
-      wordCount: words.length,
-      wholePage,
-      textNodeCount: collectedTextNodes.length,
-    })
-    if (!wordsStep.proceed) {
-      console.log('No words found to process')
-      return wordsStep.outcome
-    }
 
     console.log(`Found ${words.length} words`)
 
@@ -1056,7 +1026,7 @@ const processArticleContent = async (opts: {
       articleNodes.forEach((root, i) => {
         const texts = countingTextByBlock(root, isBlockElement)
         for (const [block, nodes] of partitionBlocks(
-          textNodesByRoot[i],
+          textNodesByRoot[i].filter(node => /[a-zA-Z]/.test(node.data)),
           root,
           isBlockElement
         )) {
@@ -1069,7 +1039,12 @@ const processArticleContent = async (opts: {
       }
     }
     // Every highlighted word on the page, not just the paint window's.
-    if (painting && listStep.prefetchAllowed && !readingAnonymously) {
+    if (
+      words.length > 0 &&
+      painting &&
+      listStep.prefetchAllowed &&
+      !readingAnonymously
+    ) {
       pagePrefetch.request(words, wordCache)
     }
 
@@ -1095,9 +1070,9 @@ const processArticleContent = async (opts: {
     // denominator of the only honest progress metric we have ("lookups per
     // 1,000 words"), counted locally; the words themselves are never sent.
     // Started after the paint so a failed run never reports a read article.
-    // The whole page is no article: it ends the previous session, reporting
-    // what it earned, and counts nothing itself (adr-034 #563).
-    if (!features.readingStats) {
+    // A whole page or an article without English tokens ends the previous
+    // session and flushes what it earned. Neither starts a reading session.
+    if (!features.readingStats || words.length === 0) {
       endReading()
     } else {
       startArticle(articleNodes, words.length, delta => {
@@ -1550,8 +1525,7 @@ const spaRebuilder = createSpaRebuilder({
 // Starts a learning-mode session. `report` gets this run's status reports;
 // later SPA rebuilds always report through reportStatus.
 const enableEnx = async (
-  report: (status: LearningModeStatus) => void = reportStatus,
-  skipLanguageCheck = false
+  report: (status: LearningModeStatus) => void = reportStatus
 ): Promise<EnableOutcome> => {
   // Before anything paints: an orphan beside this script tears down now.
   standDown.announce()
@@ -1626,7 +1600,6 @@ const enableEnx = async (
             session: mine,
             isCurrent,
             onArticleFound,
-            skipLanguageCheck,
           }),
         report,
         isRunCurrent
@@ -1699,8 +1672,7 @@ const standDownOrphan = () => {
 
 // The enable path shared by the popup's enxRun and adr-039 auto-enable.
 const runLearningMode = (
-  report: (status: LearningModeStatus) => void = reportStatus,
-  skipLanguageCheck = false
+  report: (status: LearningModeStatus) => void = reportStatus
 ): Promise<EnableOutcome> => {
   // ADR-010 Decision 7 (G2): "enable once" becomes "re-arm". On an
   // already-enabled page (e.g. X after an in-page navigation swapped the
@@ -1710,7 +1682,7 @@ const runLearningMode = (
   if (session) {
     disableEnx()
   }
-  return enableEnx(report, skipLanguageCheck)
+  return enableEnx(report)
 }
 
 // A superseded auto-enable must not roll back the run that replaced it.
@@ -1774,13 +1746,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         break
       }
 
-      // The bypass is honoured for this one run, and only on the document the
-      // popup was refused by: the token names it. Nothing is stored.
-      const skipLanguageCheck =
-        request.bypassLanguageCheck === true &&
-        request.documentToken === documentToken
-
-      runLearningMode(undefined, skipLanguageCheck)
+      runLearningMode()
         .then(outcome => {
           // A failed run used to answer success:true, so the popup showed
           // "completed" over a page with nothing highlighted.
@@ -1792,7 +1758,6 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
                   reason: outcome.reason,
                   adapter: adapter.name,
                   error: failureMessage(outcome.reason),
-                  ...(outcome.reason === 'not-english' && { documentToken }),
                 }
           )
         })
@@ -1848,13 +1813,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       return true
 
     case 'useAutomaticArticle':
-      articleChoice
-        .useAutomatic()
-        .then(reply =>
-          sendResponse(
-            reply.reason === 'not-english' ? { ...reply, documentToken } : reply
-          )
-        )
+      articleChoice.useAutomatic().then(sendResponse)
       return true
 
     case 'getArticleChoice':
