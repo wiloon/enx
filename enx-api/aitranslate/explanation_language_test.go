@@ -254,6 +254,35 @@ func TestChineseInOneWordBlanksOnlyThatWord(t *testing.T) {
 	}
 }
 
+func TestMixedSourceBlanksOnlyTheContextualEntryWrittenInChinese(t *testing.T) {
+	const request = `{"sentence":"请重启 router and modem","words":[
+		{"word":"router","dictionarySenses":["n. device for sending data"]},
+		{"word":"modem","dictionaryDefinition":"device for internet access"}]}`
+	const rendering = "Please restart the router and the modem."
+	modem := map[string]string{"word": "modem", "chinese": "a device that connects you to the internet",
+		"why": "The instruction “重启” asks you to restart it."}
+	for _, tc := range []struct{ name, gloss, why string }{
+		{"Chinese gloss", "重启", "The instruction refers to a network device."},
+		{"Chinese why", "the device that directs traffic on a network", "请重启"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reply := map[string]any{"sentence": rendering, "words": []any{
+				map[string]any{"word": "router", "chinese": tc.gloss, "why": tc.why, "sense": 1, "synonym": "device"},
+				modem,
+			}}
+			got := callIn(t, dictionary.LanguageEnglish, withWords, request, asJSON(t, reply))
+			if got.status != http.StatusOK {
+				t.Fatalf("status = %d, body = %s", got.status, got.body)
+			}
+			want := map[string]any{"success": true, "explanationLanguage": "en", "chinese": rendering, "words": []any{
+				map[string]string{"word": "router", "chinese": "", "why": ""},
+				modem,
+			}}
+			assertJSON(t, []byte(got.body), asJSON(t, want))
+		})
+	}
+}
+
 // Han characters echoed from the sentence or the words are the page's, not a
 // Chinese answer.
 func TestChineseEchoedFromTheRequestIsAccepted(t *testing.T) {

@@ -6,6 +6,7 @@ package en
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -56,7 +57,7 @@ func IsChinese(reply string, sources ...string) bool {
 // IsChineseRendering checks English-mode sentence and combined contextual
 // output. A source excerpt may appear inside English text, but Chinese alone
 // or a copy of the mixed source is not an English rendering.
-func IsChineseRendering(reply, source string) bool {
+func IsChineseRendering(reply, source string, targets ...string) bool {
 	if !strings.ContainsFunc(reply, isHan) {
 		return false
 	}
@@ -68,7 +69,9 @@ func IsChineseRendering(reply, source string) bool {
 		return true
 	}
 	for _, excerpt := range strings.FieldsFunc(reply, func(r rune) bool { return !isHan(r) }) {
-		if !strings.Contains(source, excerpt) {
+		if !strings.Contains(source, excerpt) && !slices.ContainsFunc(targets, func(target string) bool {
+			return strings.Contains(target, excerpt)
+		}) {
 			return true
 		}
 	}

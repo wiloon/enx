@@ -252,16 +252,16 @@ func ParseWordsResult(raw string, words []WordInput) (WordsResult, error) {
 // Chinese restatement rejects the whole reply. Chinese in one word's gloss or
 // why blanks both for that word only, so the caller falls back for it.
 func CheckEnglish(res WordsResult, source string) (WordsResult, error) {
-	sources := []string{source}
+	targets := make([]string, 0, len(res.Words))
 	for _, w := range res.Words {
-		sources = append(sources, w.Word)
+		targets = append(targets, w.Word)
 	}
 	if err := sentence.CheckEnglish(res.SentenceChinese, source); err != nil {
 		return WordsResult{}, err
 	}
 	words := make([]WordGloss, len(res.Words))
 	for i, w := range res.Words {
-		if en.IsChinese(w.Chinese, sources...) || en.IsChinese(w.Why, sources...) {
+		if en.IsChineseRendering(w.Chinese, source, targets...) || en.IsChineseRendering(w.Why, source, targets...) {
 			w.Chinese, w.Why, w.Sense, w.Synonym = "", "", 0, ""
 		} else if en.IsChinese(w.Synonym, source, w.Word) {
 			w.Synonym = ""
