@@ -409,14 +409,29 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
   })
 
   it('keeps the response language and the other button on a miss, with no AI offer', async () => {
+    const expectMiss = (
+      name: 'English' | 'Simplified Chinese',
+      dataset: string
+    ) => {
+      expect(inPopover('word-popover-anonymous')).toHaveTextContent(NOT_FOUND)
+      expect(inPopover('word-popover-ai-lookup')).toBeNull()
+      expect(switchButton(name)).toHaveAttribute('aria-pressed', 'true')
+      expect(
+        overlays()[0]?.shadowRoot?.querySelector(
+          'a[aria-label="Open in Cambridge Dictionary"]'
+        )
+      ).toHaveAttribute(
+        'href',
+        `https://dictionary.cambridge.org/search/direct/?datasetsearch=${dataset}&q=fox`
+      )
+    }
+
     anonymous = request => miss(request.word, 'en')
     await startReading()
 
     await clickFox()
 
-    expect(inPopover('word-popover-anonymous')).toHaveTextContent(NOT_FOUND)
-    expect(inPopover('word-popover-ai-lookup')).toBeNull()
-    expect(switchButton('English')).toHaveAttribute('aria-pressed', 'true')
+    expectMiss('English', 'english')
     expect(switchButton('Simplified Chinese')).not.toBeDisabled()
 
     anonymous = request => miss(request.word, 'zh-Hans')
@@ -425,11 +440,12 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
       word: 'fox',
       explanationLanguage: 'zh-Hans',
     })
-    expect(switchButton('Simplified Chinese')).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    )
-    expect(inPopover('word-popover-ai-lookup')).toBeNull()
+    expectMiss('Simplified Chinese', 'english-chinese-simplified')
+
+    anonymous = request => miss(request.word, 'en')
+    await choose('English')
+    expect(requests()[2]).toEqual({ word: 'fox', explanationLanguage: 'en' })
+    expectMiss('English', 'english')
   })
 
   it('disables the switch while a lookup is pending', async () => {
