@@ -1,3 +1,5 @@
+import { countHanChars } from './articleLanguage'
+
 // Where a text selection is not looked up (#664). Unlike click lookup,
 // selection lookup ignores the tag exclusions (<a>, <code>, ...): selecting is
 // how a word there gets looked up at all.
@@ -25,4 +27,26 @@ export const isSelectionLookupExcluded = (
     const element = node instanceof Element ? node : node?.parentElement
     return element?.closest(selector) != null
   })
+}
+
+export const MAX_SELECTION_CODE_POINTS = 400
+const SELECTION_DICTIONARY_MAX_WORDS = 5
+const SENTENCE_END_PUNCTUATION = /[.?!]/
+
+// The caller passes a non-empty, trimmed selection. Han characters make it
+// sentence text even when the selection has no spaces or sentence punctuation.
+export function selectionLookupKind(
+  text: string
+): 'too-long' | 'sentence' | 'phrase' | 'word' {
+  if ([...text].length > MAX_SELECTION_CODE_POINTS) return 'too-long'
+
+  const wordCount = text.split(/\s+/).length
+  if (
+    countHanChars(text) > 0 ||
+    SENTENCE_END_PUNCTUATION.test(text) ||
+    wordCount > SELECTION_DICTIONARY_MAX_WORDS
+  ) {
+    return 'sentence'
+  }
+  return wordCount === 1 ? 'word' : 'phrase'
 }

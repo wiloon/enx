@@ -39,7 +39,11 @@ import {
   type SiteOrigins,
 } from '@/lib/siteAdapters'
 import { watchTomeshelfRecognition } from './tomeshelfWatch'
-import { isSelectionLookupExcluded } from '@/lib/selectionLookup'
+import {
+  isSelectionLookupExcluded,
+  MAX_SELECTION_CODE_POINTS,
+  selectionLookupKind,
+} from '@/lib/selectionLookup'
 import {
   ENABLE_OK,
   EnableOutcome,
@@ -1429,25 +1433,8 @@ const showSelectionTranslateButton = (
   overlayController.showSelectionButton(handle.overlay, handle.cleanup)
 }
 
-// ADR-007 tuning constants, kept together so they're easy to adjust without
-// hunting through the selection-handling logic below.
-const SELECTION_DICTIONARY_MAX_WORDS = 5
-const SELECTION_TRANSLATE_MAX_WORDS = 80
-const SENTENCE_END_PUNCTUATION = /[.?!]/
-
-// Handle text selection (ADR-007/ADR-008): a selection with sentence-ending
-// punctuation, or longer than the dictionary-lookup threshold, is treated
-// as "translate this" rather than "look this phrase up" -- see the ADR for
-// why word-count alone can't tell a short phrase like "as a matter of fact"
-// apart from a short complete sentence like "I love cats.". Within the
-// remaining <=5-word, no-punctuation range, a single word is still an
-// immediate dictionary lookup, but 2-5 words is a phrase -- ECDICT/words
-// never has phrase entries, so that case is routed to an AI in-context
-// lookup instead (ADR-008). Both the sentence and phrase cases surface a
-// click-to-translate button (showSelectionTranslateButton) rather than
-// firing immediately: this is what a multi-word selection resolves to, so
-// mouseup must never also run the single-word click lookup on top of it --
-// see the selection guard in handleArticleClick.
+// ADR-007/ADR-008/ADR-152: sentence and phrase selections wait for an
+// explicit button click. Single-word lookups open the dictionary immediately.
 const handleTextSelection = (event: MouseEvent) => {
   // Clicking the translate button is itself a mousedown+mouseup+click on the
   // page: the mouseup this handler is bound to fires first, and the text
@@ -1490,33 +1477,24 @@ const handleTextSelection = (event: MouseEvent) => {
   const selectionRange = selection.getRangeAt(0).cloneRange()
   const isBackward = isSelectionBackward(selection)
 
-  const wordCount = selectedText.split(/\s+/).filter(Boolean).length
-
-  if (wordCount > SELECTION_TRANSLATE_MAX_WORDS) {
+  const kind = selectionLookupKind(selectedText)
+  if (kind === 'too-long') {
     showSelectionHint(
-      `Selection is too long. Narrow it down (at most ${SELECTION_TRANSLATE_MAX_WORDS} words).`,
+      `Selection is too long. Narrow it down (at most ${MAX_SELECTION_CODE_POINTS} characters).`,
       selectionRange
     )
     return
   }
 
-  const looksLikeSentence = SENTENCE_END_PUNCTUATION.test(selectedText)
-  if (looksLikeSentence || wordCount > SELECTION_DICTIONARY_MAX_WORDS) {
-    showSelectionTranslateButton(selectionRange, isBackward, () => {
-      triggerSelectionTranslation(selectedText, selectionRange)
-    })
-    return
-  }
-
-  if (wordCount === 1) {
-    // Single word, no sentence-ending punctuation: existing dictionary lookup.
+  if (kind === 'word') {
     showWordPopover(selectedText, selectionRange)
     return
   }
 
-  // 2-5 words, no sentence-ending punctuation: phrase-in-context AI lookup (ADR-008).
+  const translate =
+    kind === 'sentence' ? triggerSelectionTranslation : triggerPhraseContextLookup
   showSelectionTranslateButton(selectionRange, isBackward, () => {
-    triggerPhraseContextLookup(selectedText, selectionRange)
+    translate(selectedText, selectionRange)
   })
 }
 

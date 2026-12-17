@@ -5,16 +5,18 @@
 // Playwright can't drive Chrome's real side panel UI, so the panel runs as an
 // ordinary extension tab at sidepanel.html?tabId=<page tab>.
 
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import {
   clickWord,
+  dictionaryReads,
   enableLearningMode,
   mockBackendFetch,
   openSidePanel,
   translatePosts,
   waitForContentScript,
+  wordLookupPosts,
 } from './helpers'
 
 const PAGE_PATH = '/sentence-pairs.html'
@@ -23,13 +25,33 @@ const ORIGINAL =
 const CHINESE = '译文'
 const ENGLISH = 'An English restatement.'
 
-// Clicks the word, switches its popover to `mark` and sends the sentence.
-async function sendIn(page: Page, mark: '中' | 'EN') {
-  const popover = await clickWord(page, 'companies', '#pairs')
-  const name = mark === '中' ? 'Simplified Chinese' : 'English'
+async function openArticle(page: Page, extensionId: string) {
+  await mockBackendFetch(page.context(), {
+    wordData: { Id: 'w-stub', LoadCount: 3, Known: false },
+    reviewWords: [['companies', 3]],
+    explanationLanguage: 'en',
+  })
+  await page.goto(PAGE_PATH, { waitUntil: 'domcontentloaded' })
+  await enableLearningMode(page, extensionId)
+  await waitForContentScript(page)
+}
+
+async function chooseLanguage(
+  popover: Locator,
+  name: 'Simplified Chinese' | 'English'
+) {
   const choice = popover.getByRole('button', { name, exact: true })
   await choice.click()
   await expect(choice).toHaveAttribute('aria-pressed', 'true')
+}
+
+// Clicks the word, switches its popover to `mark` and sends the sentence.
+async function sendIn(page: Page, mark: '中' | 'EN') {
+  const popover = await clickWord(page, 'companies', '#pairs')
+  await chooseLanguage(
+    popover,
+    mark === '中' ? 'Simplified Chinese' : 'English'
+  )
   await popover.getByTestId('word-popover-sentence-translation').click()
 }
 
@@ -42,14 +64,7 @@ test.describe('Translate sentence follows the popover language (ADR-146)', () =>
     extensionId,
     signedIn: _signedIn,
   }) => {
-    await mockBackendFetch(context, {
-      wordData: { Id: 'w-stub', LoadCount: 3, Known: false },
-      reviewWords: [['companies', 3]],
-      explanationLanguage: 'en',
-    })
-    await page.goto(PAGE_PATH, { waitUntil: 'domcontentloaded' })
-    await enableLearningMode(page, extensionId)
-    await waitForContentScript(page)
+    await openArticle(page, extensionId)
     let panel = await openSidePanel(context, extensionId, PAGE_PATH)
 
     const chinesePopover = await clickWord(page, 'companies', '#pairs')
@@ -114,5 +129,215 @@ test.describe('Translate sentence follows the popover language (ADR-146)', () =>
       .filter(p => new URL(p.url).pathname.startsWith('/api/translate/sentence'))
       .map(p => (p.body as { explanationLanguage?: string }).explanationLanguage)
     expect(languages).toEqual(['en', 'zh-Hans'])
+  })
+})
+
+// Use native mouse events so the content script handles mouseup and the
+// following click as it does on an article.
+async function dragSelection(page: Page, raw: string, paragraphText = raw) {
+  await page.bringToFront()
+  const paragraph = page.locator('#selection-sample')
+  await paragraph.evaluate((element, sample) => {
+    element.textContent = sample
+  }, paragraphText)
+  await paragraph.scrollIntoViewIfNeeded()
+  const [start, end] = await paragraph.evaluate((element, selection) => {
+    const node = element.firstChild!
+    const start = node.textContent!.indexOf(selection)
+    return [start, start + selection.length].map(offset => {
+      const caret = document.createRange()
+      caret.setStart(node, offset)
+      caret.collapse(true)
+      const box = caret.getBoundingClientRect()
+      return { x: box.x, y: box.top + box.height / 2 }
+    })
+  }, raw)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(end.x, end.y, { steps: 8 })
+  await page.mouse.up()
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(raw)
+}
+
+async function translateSelection(
+  page: Page,
+  raw: string,
+  paragraphText = raw
+) {
+  await dragSelection(page, raw, paragraphText)
+  const translate = page.getByRole('button', { name: 'Translate selection' })
+  await expect(translate).toBeVisible()
+  expect(await translatePosts(page.context())).toEqual([])
+  await translate.click()
+}
+
+async function expectTranslationPost(
+  page: Page,
+  endpoint: string,
+  body: Record<string, unknown>
+) {
+  const posts = await translatePosts(page.context())
+  expect(posts.map(post => new URL(post.url).pathname)).toEqual([endpoint])
+  expect(posts[0].body).toMatchObject(body)
+}
+
+test.describe('Article drag selection', () => {
+  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+
+  test.beforeEach(async ({ page, extensionId, signedIn: _signedIn }) => {
+    await openArticle(page, extensionId)
+    // The existing English article enables learning mode under today's gate.
+    await page.locator('#pairs').evaluate(element => {
+      const paragraph = document.createElement('p')
+      paragraph.id = 'selection-sample'
+      paragraph.style.whiteSpace = 'break-spaces'
+      paragraph.style.overflowWrap = 'anywhere'
+      element.after(paragraph)
+    })
+  })
+
+  for (const { name, source, absorb } of [
+    { name: 'unpunctuated Chinese', source: '请翻译这段没有标点的中文' },
+    { name: 'short English-heavy mixed text', source: 'we review API 接口' },
+    {
+      name: 'mixed text with a looked-up word',
+      source: 'companies use this 接口',
+      absorb: 'companies',
+    },
+  ]) {
+    test(`translates ${name} in the current explanation language`, async ({
+      page,
+      context,
+      extensionId,
+    }) => {
+      const panel = await openSidePanel(context, extensionId, PAGE_PATH)
+      const popover = await clickWord(page, 'consultant', '#pairs')
+      await chooseLanguage(popover, 'Simplified Chinese')
+      await popover.getByTestId('word-popover-close').click()
+      if (absorb) {
+        const lookedUp = await clickWord(page, absorb, '#pairs')
+        await expect(
+          panel.getByTestId(`sidepanel-card-${absorb}`)
+        ).toBeVisible()
+        await lookedUp.getByTestId('word-popover-close').click()
+      }
+
+      await translateSelection(page, source)
+      await expect(panel.getByTestId('sidepanel-sentence')).toHaveText(source)
+      await expect(panel.getByTestId('sidepanel-chinese')).toHaveText(CHINESE)
+      const endpoint = absorb
+        ? '/api/translate/sentence-with-words'
+        : '/api/translate/sentence'
+      await expectTranslationPost(page, endpoint, {
+        sentence: source,
+        explanationLanguage: 'zh-Hans',
+        ...(absorb
+          ? { words: [expect.objectContaining({ word: absorb })] }
+          : {}),
+      })
+      if (absorb) {
+        const nested = panel
+          .getByTestId('sidepanel-sentence-words')
+          .getByTestId(`sidepanel-card-${absorb}`)
+        await expect(
+          nested.getByText(`${absorb}义`, { exact: true })
+        ).toBeVisible()
+      }
+    })
+  }
+
+  const boundaries = [
+    { name: 'English', prefix: 'word '.repeat(79) + 'word', suffix: '!' },
+    {
+      name: 'unspaced Chinese',
+      prefix: '翻译'.repeat(199) + '文',
+      suffix: '字',
+    },
+    {
+      name: 'mixed text ending in API',
+      prefix: '接口'.repeat(197) + '𠀀',
+      suffix: ', API',
+    },
+  ]
+
+  for (const { name, prefix, suffix } of boundaries) {
+    test(`translates exactly 400 code points of ${name}`, async ({
+      page,
+      context,
+      extensionId,
+    }) => {
+      const source = prefix + suffix
+      const panel = await openSidePanel(context, extensionId, PAGE_PATH)
+      await translateSelection(page, ` ${source} `)
+      await expect(panel.getByTestId('sidepanel-sentence')).toHaveText(source)
+      await expectTranslationPost(page, '/api/translate/sentence', {
+        sentence: source,
+      })
+    })
+
+    test(`rejects 401 code points of ${name}`, async ({
+      page,
+      context,
+      extensionId,
+    }) => {
+      const panel = await openSidePanel(context, extensionId, PAGE_PATH)
+      const reads = await dictionaryReads(context)
+      const lookups = await wordLookupPosts(context)
+      await dragSelection(page, prefix + prefix[0] + suffix)
+      await expect(
+        page.getByTestId('word-popover-sentence-panel-hint')
+      ).toHaveText(
+        'Selection is too long. Narrow it down (at most 400 characters).'
+      )
+      await expect(
+        page.getByRole('button', { name: 'Translate selection' })
+      ).toHaveCount(0)
+      await expect(panel.getByTestId('sidepanel-sentence')).toHaveCount(0)
+      expect(await dictionaryReads(context)).toEqual(reads)
+      expect(await wordLookupPosts(context)).toEqual(lookups)
+      expect(await translatePosts(context)).toEqual([])
+    })
+  }
+
+  test('translates more than 80 English words within the character limit', async ({
+    page,
+    context,
+    extensionId,
+  }) => {
+    const source = 'we '.repeat(80) + 'go'
+    const panel = await openSidePanel(context, extensionId, PAGE_PATH)
+    await translateSelection(page, source)
+    await expect(panel.getByTestId('sidepanel-sentence')).toHaveText(source)
+    await expectTranslationPost(page, '/api/translate/sentence', {
+      sentence: source,
+    })
+  })
+
+  test('opens the dictionary for a single English word', async ({
+    page,
+    context,
+  }) => {
+    await dragSelection(page, 'consultant')
+    await expect(
+      page.getByTestId('word-popover-header').getByRole('heading')
+    ).toHaveText('consultant')
+    await expect.poll(() => wordLookupPosts(context)).toHaveLength(1)
+    expect(await translatePosts(context)).toEqual([])
+  })
+
+  test('opens the contextual result for a short English phrase', async ({
+    page,
+    context,
+    extensionId,
+  }) => {
+    const phrase = 'a very high salary'
+    const panel = await openSidePanel(context, extensionId, PAGE_PATH)
+    await translateSelection(page, phrase, `They pay ${phrase} every year.`)
+    const card = panel.getByTestId(`sidepanel-card-${phrase}`)
+    await expect(card.getByText(phrase, { exact: true })).toBeVisible()
+    await expect(card.getByText('语境', { exact: true })).toBeVisible()
+    await expectTranslationPost(page, '/api/translate/word-in-context', {
+      word: phrase,
+    })
   })
 })
