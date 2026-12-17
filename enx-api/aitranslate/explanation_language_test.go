@@ -201,6 +201,36 @@ func TestChineseInAnEnglishReplyIsABilled502(t *testing.T) {
 	}
 }
 
+func TestEnglishSentenceOutputRejectsChineseFromTheSource(t *testing.T) {
+	for _, tc := range []struct {
+		name, source, reply string
+	}{
+		{"Chinese copy", "请重启路由器", "请重启路由器"},
+		{"mixed copy", "请重启 router", "请重启 router"},
+		{"mixed copy with punctuation", "请重启 router", "请重启 router。"},
+		{"reordered Chinese", "请重启路由器", "路由器，请重启。"},
+		{"reordered Chinese with an English word", "请重启 router", "重启请 router"},
+	} {
+		for _, endpoint := range []string{sentencePath, withWords} {
+			t.Run(tc.name+"/"+endpoint, func(t *testing.T) {
+				request := map[string]any{"sentence": tc.source, "words": []any{map[string]string{"word": "router"}}}
+				reply := tc.reply
+				if endpoint == withWords {
+					reply = asJSON(t, map[string]string{"sentence": tc.reply})
+				}
+				got := callIn(t, dictionary.LanguageEnglish, endpoint, asJSON(t, request), reply)
+				if len(got.ledger.settleCalls) != 1 || got.ledger.settleCalls[0].cost != 2 {
+					t.Errorf("settled = %+v, want one charge of 2", got.ledger.settleCalls)
+				}
+				if got.status != http.StatusBadGateway {
+					t.Fatalf("status = %d, body = %s", got.status, got.body)
+				}
+				assertJSON(t, []byte(got.body), upstreamFailedBody)
+			})
+		}
+	}
+}
+
 func TestChineseInOneWordBlanksOnlyThatWord(t *testing.T) {
 	got := callIn(t, dictionary.LanguageEnglish, withWords,
 		`{"sentence":"The bank was steep.","words":[
@@ -230,8 +260,8 @@ func TestChineseEchoedFromTheRequestIsAccepted(t *testing.T) {
 	for _, tc := range []struct {
 		endpoint, request, reply, response string
 	}{
-		{sentencePath, `{"sentence":"The sign said 北京."}`, "The sign had the words 北京 on it.",
-			`{"success":true,"explanationLanguage":"en","chinese":"The sign had the words 北京 on it."}`},
+		{sentencePath, `{"sentence":"The sign said 北京."}`, "The sign had the words “北京” on it.",
+			`{"success":true,"explanationLanguage":"en","chinese":"The sign had the words “北京” on it."}`},
 		{inContext, `{"sentence":"The sign said so.","word":"北京"}`, `{"word":"北京 is a city","why":"the sign names 北京"}`,
 			`{"success":true,"explanationLanguage":"en","chinese":"北京 is a city","why":"the sign names 北京"}`},
 		{withWords, `{"sentence":"The sign said 北京.","words":[{"word":"sign","dictionaryDefinition":"n. board"}]}`,

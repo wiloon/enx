@@ -53,7 +53,7 @@ func CallEnglish(ctx context.Context, chat llm.Chat, text string) (string, aiusa
 
 // CheckEnglish rejects a restatement of source that is in Chinese.
 func CheckEnglish(raw, source string) error {
-	if en.IsChinese(raw, source) {
+	if en.IsChineseRendering(raw, source) {
 		return en.ErrChineseReply
 	}
 	return nil

@@ -46,9 +46,35 @@ var ErrChineseReply = errors.New("reply is in Chinese")
 func IsChinese(reply string, sources ...string) bool {
 	echoed := strings.Join(sources, "")
 	for _, r := range reply {
-		if unicode.Is(unicode.Han, r) && !strings.ContainsRune(echoed, r) {
+		if isHan(r) && !strings.ContainsRune(echoed, r) {
 			return true
 		}
 	}
 	return false
+}
+
+// IsChineseRendering checks English-mode sentence and combined contextual
+// output. A source excerpt may appear inside English text, but Chinese alone
+// or a copy of the mixed source is not an English rendering.
+func IsChineseRendering(reply, source string) bool {
+	if !strings.ContainsFunc(reply, isHan) {
+		return false
+	}
+	if !strings.ContainsFunc(reply, func(r rune) bool { return unicode.Is(unicode.Latin, r) }) {
+		return true
+	}
+	trim := func(r rune) bool { return unicode.IsSpace(r) || unicode.IsPunct(r) }
+	if strings.EqualFold(strings.TrimFunc(reply, trim), strings.TrimFunc(source, trim)) {
+		return true
+	}
+	for _, excerpt := range strings.FieldsFunc(reply, func(r rune) bool { return !isHan(r) }) {
+		if !strings.Contains(source, excerpt) {
+			return true
+		}
+	}
+	return false
+}
+
+func isHan(r rune) bool {
+	return unicode.Is(unicode.Han, r)
 }
