@@ -44,10 +44,11 @@ The UI language is set by two runtime environment variables, read on every reque
 
 | Variable              | When unset                | Accepted values                                                                                                      |
 | --------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `UI_LANGUAGES`        | Offers both `en` and `zh` | Comma-separated language codes that include `en`: `en` or `en,zh` (`zh,en` too); whitespace around a code is trimmed |
-| `UI_DEFAULT_LANGUAGE` | Treated as `en`           | `en` or `zh`; must be in `UI_LANGUAGES` when that is set                                                             |
+| `UI_LANGUAGES`        | Offers both `en` and `zh` | `en`, `en,zh` (either order), or `zh` for `EDITION=cn AUTH_PROVIDER=none`; whitespace is trimmed |
+| `UI_DEFAULT_LANGUAGE` | `en` (or `zh` when only Chinese is offered) | `en` or `zh`; must be in `UI_LANGUAGES` when that is set                                                             |
 
 - `UI_LANGUAGES=en`: English only. Hides the language switch (desktop header, mobile menu, `/welcome` header), the other-language links in the footer and on legal pages, and the language bar (it does not write `catglish_language_bar_shown`). `/zh`, `/zh/pricing`, `/zh/privacy`, `/zh/terms`, `/zh/refund` and `/zh/data-sources` redirect with HTTP 307 to the unprefixed English URL, query string kept (a percent-encoded locale such as `/%7Ah` is matched too). `/welcome` renders English even with a `catglish_ui_language=zh` cookie. Canonical, hreflang and the sitemap list English URLs only.
+- `UI_LANGUAGES=zh` on the China review site: offers only Simplified Chinese. The language switch, language suggestion and alternate-language links are hidden. `/en` and its localised public pages redirect with HTTP 307 to the unprefixed Chinese URLs, preserving the query. Canonical, hreflang and the sitemap list Chinese URLs only.
 - `UI_LANGUAGES` unset or `en,zh`: behaviour is unchanged. With `UI_LANGUAGES` unset, an unrecognised `UI_DEFAULT_LANGUAGE` still falls back to `en`.
 - The explanation language (ADR-129) is a separate preference and is not affected.
 
@@ -56,7 +57,7 @@ The UI language is set by two runtime environment variables, read on every reque
 These make the production launcher print an error naming the variable and exit non-zero:
 
 - `UI_LANGUAGES` set but empty (`UI_LANGUAGES=`) or with an empty entry (`en,,zh`, `en,`);
-- `UI_LANGUAGES` with an unknown code (`fr`, `EN`) or without `en` (`zh`);
+- `UI_LANGUAGES` with an unknown code (`fr`, `EN`), or `zh` outside the China review site;
 - with `UI_LANGUAGES` set, an unknown `UI_DEFAULT_LANGUAGE` (including the empty string) or one outside the offered languages (`UI_LANGUAGES=en` with `UI_DEFAULT_LANGUAGE=zh`).
 
 ### Where start-up validation runs
@@ -86,8 +87,8 @@ Set `ENX_THEME_SWITCH_ENABLED=true` in the running website deployment to show th
 
 `AUTH_PROVIDER=none` 只用于接入 Logto 之前的公开审查阶段（ADR-113 Decision 2）；中国版正式部署时改为 `AUTH_PROVIDER=logto`。
 
-`UI_DEFAULT_LANGUAGE`（`en` 或 `zh`，默认 `en`）是独立的运行时配置，与 `EDITION` 分开读取：`EDITION=cn` 不会改变默认语言，需要中文默认时显式设置 `UI_DEFAULT_LANGUAGE=zh`。
+`EDITION=cn` alone leaves English as the default UI language. Set `UI_DEFAULT_LANGUAGE=zh` to make Chinese the default while both languages are offered.
 
-审查环境推荐配置：`EDITION=cn AUTH_PROVIDER=none UI_DEFAULT_LANGUAGE=zh SITE_URL=https://catglish.net`。`API_BASE_URL` 保持未设置；ADR-108 的上线过渡语言配置（限定只提供某一种界面语言）也保持未设置，中英文两种界面都提供。
+For a Simplified Chinese-only review site, set `EDITION=cn AUTH_PROVIDER=none UI_LANGUAGES=zh SITE_URL=https://catglish.net`. Leave `API_BASE_URL` unset. To offer both UI languages on the review site, omit `UI_LANGUAGES`.
 
 本地验证：`pnpm exec playwright test --project=chromium-cn`（`e2e/cn-edition.spec.ts`，使用独立端口 3002 与 `.next-cn` 构建目录），以及 `task test:ui:smoke`（启动器的失败与成功用例）。
