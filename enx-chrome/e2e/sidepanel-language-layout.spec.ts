@@ -12,7 +12,7 @@ import {
 } from './helpers'
 
 const PAGE_PATH = '/sentence-pairs.html'
-const LANGUAGE_LABEL = 'Explanation language'
+const LANGUAGE_GROUP_NAME = 'Explanation language'
 const FILLER_COUNT = 16
 
 async function box(locator: Locator) {
@@ -27,18 +27,26 @@ async function expectLanguageLayout(
   below: Locator,
   hasNote = false
 ) {
-  const label = panel.getByText(LANGUAGE_LABEL, { exact: true })
-  const control = panel.getByRole('group', { name: LANGUAGE_LABEL })
+  const label = panel.getByText('Explanations', { exact: true })
+  const control = panel.getByRole('group', { name: LANGUAGE_GROUP_NAME })
   const items = [label, control]
-  if (hasNote)
-    items.push(panel.getByText('Applies to this page only', { exact: true }))
+  const note = panel.getByText('This page only', { exact: true })
+  if (hasNote) items.push(note)
+  else await expect(note).toHaveCount(0)
 
   const belowBox = await box(below)
   const clientWidth = await panel.evaluate(
     () => document.documentElement.clientWidth
   )
   const boxes = await Promise.all(items.map(box))
-  expect(boxes[0].x).toBeCloseTo(belowBox.x)
+  const [labelBox, controlBox, noteBox] = boxes
+  expect(labelBox.x).toBeCloseTo(belowBox.x)
+  if (hasNote) {
+    expect(noteBox.x).toBeCloseTo(labelBox.x)
+    expect(noteBox.y).toBeGreaterThanOrEqual(
+      Math.max(labelBox.y + labelBox.height, controlBox.y + controlBox.height)
+    )
+  }
   for (const [index, bounds] of boxes.entries()) {
     expect(bounds.x).toBeGreaterThanOrEqual(belowBox.x)
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(clientWidth)
@@ -139,7 +147,7 @@ test.describe('Side panel explanation language layout', () => {
       const beforeSwitch = await translatePosts(context)
 
       await panel.bringToFront()
-      const control = panel.getByRole('group', { name: LANGUAGE_LABEL })
+      const control = panel.getByRole('group', { name: LANGUAGE_GROUP_NAME })
       const english = control.getByRole('button', {
         name: 'English',
         exact: true,
