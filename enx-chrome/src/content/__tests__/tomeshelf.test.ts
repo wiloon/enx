@@ -123,6 +123,15 @@ const prompt = () =>
 
 installPageStubs()
 
+beforeAll(() => {
+  // These fixtures use continuous layout. Chromium tests drive reader resize.
+  globalThis.ResizeObserver = jest.fn(() => ({
+    observe: jest.fn(),
+    disconnect: jest.fn(),
+    unobserve: jest.fn(),
+  }))
+})
+
 beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})
   jest.spyOn(console, 'debug').mockImplementation(() => {})
