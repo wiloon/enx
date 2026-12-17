@@ -196,6 +196,9 @@ export default function WordPopover({
           languageEditor.state.read === 'ready' ? languageEditor.state.preferences : null
         ))
   )
+  const shownExplanationLanguage = currentWord
+    ? (currentWord.ExplanationLanguage ?? 'zh-Hans')
+    : anonymousMissLanguage
   const englishMode = currentWord?.ExplanationLanguage === 'en'
   const phonetic = formatPhonetic(
     englishMode
@@ -424,11 +427,7 @@ export default function WordPopover({
         </div>
         {showLanguageSwitch && onExplanationLanguageChanged && (
           <ExplanationLanguageSwitch
-            shown={
-              currentWord
-                ? (currentWord.ExplanationLanguage ?? 'zh-Hans')
-                : anonymousMissLanguage
-            }
+            shown={shownExplanationLanguage}
             disabled={anonymous && isTranslating}
             onChoose={onExplanationLanguageChanged}
           />
@@ -649,7 +648,7 @@ export default function WordPopover({
             <a
               href={externalDictionaryUrl(
                 currentWord?.English || word,
-                currentWord?.ExplanationLanguage
+                shownExplanationLanguage
               )}
               target="_blank"
               rel="noopener noreferrer"
