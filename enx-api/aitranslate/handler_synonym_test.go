@@ -106,12 +106,10 @@ func TestWordInContextUnusableSynonymKeepsTheGloss(t *testing.T) {
 func TestWordInContextDropsSynonymWithHan(t *testing.T) {
 	got := callIn(t, dictionary.LanguageEnglish, inContext,
 		`{"sentence":"The sign said 北京.","word":"sign"}`, `{"word":"a board","why":"","synonym":"board with 北京"}`)
-	var resp map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(got.body), &resp); err != nil {
-		t.Fatal(err)
+	if got.status != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", got.status, got.body)
 	}
-	wantMember(t, resp, "synonym", "")
-	wantMember(t, resp, "chinese", `"a board"`)
+	assertJSON(t, []byte(got.body), `{"success":true,"explanationLanguage":"en","chinese":"a board","why":""}`)
 }
 
 // A reply that is not valid JSON as a whole is recovered field by field and
