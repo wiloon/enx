@@ -107,7 +107,7 @@ func TestWordInContextDropsSynonymWithHan(t *testing.T) {
 	got := callIn(t, dictionary.LanguageEnglish, inContext,
 		`{"sentence":"The sign said 北京.","word":"sign"}`, `{"word":"a board","why":"","synonym":"board with 北京"}`)
 	if got.status != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", got.status, got.body)
+		t.Errorf("expected successful context lookup, got HTTP %d", got.status)
 	}
 	assertJSON(t, []byte(got.body), `{"success":true,"explanationLanguage":"en","chinese":"a board","why":""}`)
 }
@@ -231,14 +231,11 @@ func TestCombinedDropsSynonymWithHanAndKeepsEnglishSynonym(t *testing.T) {
 		`{"word":"said","chinese":"showed","synonym":"displayed"}]}`
 	got := callIn(t, dictionary.LanguageEnglish, withWords,
 		`{"sentence":"The sign said 北京.","words":[{"word":"sign"},{"word":"said"}]}`, reply)
-	var resp map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(got.body), &resp); err != nil {
-		t.Fatal(err)
+	if got.status != http.StatusOK {
+		t.Errorf("expected successful combined lookup, got HTTP %d", got.status)
 	}
-	wantMember(t, resp, "chinese", `"A board showed Beijing."`)
-	words := combinedEntries(t, resp)
-	wantMember(t, words[0], "synonym", "")
-	wantMember(t, words[0], "chinese", `"a board"`)
-	wantMember(t, words[1], "synonym", `"displayed"`)
-	wantMember(t, words[1], "chinese", `"showed"`)
+	assertJSON(t, []byte(got.body), `{"success":true,"explanationLanguage":"en","chinese":"A board showed Beijing.","words":[
+		{"word":"sign","chinese":"a board","why":""},
+		{"word":"said","chinese":"showed","why":"","synonym":"displayed"}
+	]}`)
 }
