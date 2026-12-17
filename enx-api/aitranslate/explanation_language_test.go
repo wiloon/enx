@@ -208,6 +208,8 @@ func TestEnglishSentenceOutputRejectsChineseFromTheSource(t *testing.T) {
 		{"Chinese copy", "请重启路由器", "请重启路由器"},
 		{"mixed copy", "请重启 router", "请重启 router"},
 		{"mixed copy with punctuation", "请重启 router", "请重启 router。"},
+		{"mixed copy with repeated Chinese", "请重启 router", "请重启 router 请重启"},
+		{"Chinese with borrowed English words", "请重启 router 和 modem", "router 和 MODEM，请重启"},
 		{"reordered Chinese", "请重启路由器", "路由器，请重启。"},
 		{"reordered Chinese with an English word", "请重启 router", "重启请 router"},
 	} {
@@ -264,6 +266,8 @@ func TestMixedSourceBlanksOnlyTheContextualEntryWrittenInChinese(t *testing.T) {
 	for _, tc := range []struct{ name, gloss, why string }{
 		{"Chinese gloss", "重启", "The instruction refers to a network device."},
 		{"Chinese why", "the device that directs traffic on a network", "请重启"},
+		{"mixed Chinese gloss", "重启 router", "The instruction refers to a network device."},
+		{"mixed Chinese why", "the device that directs traffic on a network", "请重启 router 请重启"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reply := map[string]any{"sentence": rendering, "words": []any{
@@ -291,6 +295,8 @@ func TestChineseEchoedFromTheRequestIsAccepted(t *testing.T) {
 	}{
 		{sentencePath, `{"sentence":"The sign said 北京."}`, "The sign had the words “北京” on it.",
 			`{"success":true,"explanationLanguage":"en","chinese":"The sign had the words “北京” on it."}`},
+		{sentencePath, `{"sentence":"请重启 router"}`, "Restart the router (“请重启 router”).",
+			`{"success":true,"explanationLanguage":"en","chinese":"Restart the router (“请重启 router”)."}`},
 		{inContext, `{"sentence":"The sign said so.","word":"北京"}`, `{"word":"北京 is a city","why":"the sign names 北京"}`,
 			`{"success":true,"explanationLanguage":"en","chinese":"北京 is a city","why":"the sign names 北京"}`},
 		{withWords, `{"sentence":"The sign said 北京.","words":[{"word":"sign","dictionaryDefinition":"n. board"}]}`,

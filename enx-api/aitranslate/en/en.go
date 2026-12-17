@@ -55,18 +55,11 @@ func IsChinese(reply string, sources ...string) bool {
 }
 
 // IsChineseRendering checks English-mode sentence and combined contextual
-// output. A source excerpt may appear inside English text, but Chinese alone
-// or a copy of the mixed source is not an English rendering.
+// output. A reply retaining Han excerpts must add Latin words of its own.
+// Latin words borrowed from the source or targets alone are insufficient.
 func IsChineseRendering(reply, source string, targets ...string) bool {
 	if !strings.ContainsFunc(reply, isHan) {
 		return false
-	}
-	if !strings.ContainsFunc(reply, func(r rune) bool { return unicode.Is(unicode.Latin, r) }) {
-		return true
-	}
-	trim := func(r rune) bool { return unicode.IsSpace(r) || unicode.IsPunct(r) }
-	if strings.EqualFold(strings.TrimFunc(reply, trim), strings.TrimFunc(source, trim)) {
-		return true
 	}
 	for _, excerpt := range strings.FieldsFunc(reply, func(r rune) bool { return !isHan(r) }) {
 		if !strings.Contains(source, excerpt) && !slices.ContainsFunc(targets, func(target string) bool {
@@ -75,7 +68,19 @@ func IsChineseRendering(reply, source string, targets ...string) bool {
 			return true
 		}
 	}
-	return false
+	latinSeparator := func(r rune) bool { return !unicode.Is(unicode.Latin, r) }
+	borrowed := make(map[string]struct{})
+	for _, text := range append([]string{source}, targets...) {
+		for word := range strings.FieldsFuncSeq(text, latinSeparator) {
+			borrowed[strings.ToLower(word)] = struct{}{}
+		}
+	}
+	for word := range strings.FieldsFuncSeq(reply, latinSeparator) {
+		if _, found := borrowed[strings.ToLower(word)]; !found {
+			return false
+		}
+	}
+	return true
 }
 
 func isHan(r rune) bool {
