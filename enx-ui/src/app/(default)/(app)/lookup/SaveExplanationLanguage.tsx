@@ -5,7 +5,6 @@ import {
   SAVE_FAILED_MESSAGE,
   saveShownLanguageOffer,
 } from '@/lib/explanationLanguage'
-import type { PreferencesData } from '@/types'
 
 const PREFERENCES_KEY = ['preferences']
 // The "Always explain in …" control saves the language of the definition on
@@ -27,7 +26,7 @@ export default function SaveExplanationLanguage({
         await apiService.updatePreferences({ explanationLanguage: language }),
         'Could not save the setting'
       ),
-    onSuccess: (next: PreferencesData) => {
+    onSuccess: (next) => {
       queryClient.setQueryData(PREFERENCES_KEY, next)
       onSaved(next.explanationLanguage?.effective)
       // The word list's definitions are in this language.
