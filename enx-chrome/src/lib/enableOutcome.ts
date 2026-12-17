@@ -1,6 +1,6 @@
 // What happened when learning mode tried to process a page. Until now
 // processArticleContent() returned a bare boolean, so "no article node",
-// "no English words", "the backend returned nothing" and "session expired"
+// "no readable text", "the backend returned nothing" and "session expired"
 // were indistinguishable -- the popup even showed "completed" for all of
 // them. A typed outcome lets the popup say something useful and lets us
 // notice which pages we cannot handle.
@@ -15,9 +15,9 @@ export type EnableFailureReason =
   | 'unsupported-page'
   /** The content selector matched nothing: a page layout we don't know. */
   | 'no-article-node'
-  /** Content was found but held no English words. */
+  /** The lookup area held no eligible nonblank text. */
   | 'no-words'
-  /** The article is Chinese (articleLanguage.ts): skipped on purpose. */
+  /** A legacy content script refused to enable on the article. */
   | 'not-english'
   /** The word backend returned no data for the page. */
   | 'lookup-failed'
@@ -55,9 +55,9 @@ const FAILURE_MESSAGES: Record<EnableFailureReason, string> = {
   'unsupported-page': 'Catglish does not support this page yet.',
   'no-article-node':
     "Catglish couldn't find any readable text on this page. This page layout isn't supported yet.",
-  'no-words': 'No English words to highlight were found on this page.',
+  'no-words': 'No readable text was found on this page.',
   'not-english':
-    "This article isn't in English, so Catglish leaves it as it is.",
+    'Refresh this page and try turning on Catglish again.',
   'lookup-failed':
     "Catglish couldn't load word data for this page. Check your connection and try again.",
   'rate-limited': 'Too many requests. Please wait a moment and try again.',
@@ -72,7 +72,7 @@ export const failureMessage = (reason: EnableFailureReason): string =>
   FAILURE_MESSAGES[reason]
 
 /** A failed enable thrown through a flow that reports errors as text, so the
- *  typed reason survives to the popup (#1866). */
+ *  typed reason survives to the popup. */
 export class EnableFailedError extends Error {
   constructor(readonly reason: EnableFailureReason) {
     super(failureMessage(reason))

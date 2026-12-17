@@ -1,7 +1,6 @@
 import { atom } from 'jotai'
 import { WordData, type BackgroundResponse } from '@/types'
 import { createUserAtom } from '@/lib/storageAtoms'
-import type { ReadAnywayOffer } from '@/lib/readAnyway'
 
 // Demo counter (keeping for hello world demo)
 export const countAtom = atom(0)
@@ -29,14 +28,6 @@ export const signingOutAtom = atom(false)
 export const lookupNoticeAtom = atom<BackgroundResponse | null>(null)
 
 export const errorAtom = atom<string | null>(null)
-
-// The popup's Read anyway offer (#1866): the document a not-english error
-// refused. Null for any other error.
-export const readAnywayOfferAtom = atom<ReadAnywayOffer | null>(null)
-
-// Bumped when a Read anyway run turns learning mode on outside the popup's
-// own enable handler, so the card re-reads the tab's status.
-export const learningModeRevisionAtom = atom(0)
 
 // The word popup's error is "reload this page" (lib/extensionContext.ts), so
 // it offers a Reload page button.

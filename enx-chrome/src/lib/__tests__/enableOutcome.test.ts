@@ -67,6 +67,12 @@ describe('enableOutcome', () => {
     )
   })
 
+  it('explains that no readable text was found for no-words', () => {
+    expect(failureMessage('no-words')).toBe(
+      'No readable text was found on this page.'
+    )
+  })
+
   it('flags only layout / exception failures as reportable', () => {
     expect(ALL_REASONS.filter(isReportableFailure)).toEqual([
       'no-article-node',

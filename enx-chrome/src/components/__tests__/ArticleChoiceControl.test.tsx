@@ -176,111 +176,95 @@ it('does not offer picking on excluded adapter pages', async () => {
   expect(container).toBeEmptyDOMElement()
 })
 
-it('refreshes the source and mode even when automatic detection cannot re-enable', async () => {
-  let automatic = false
-  const onModeChange = jest.fn()
-  ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
-    async (_tab, request) => {
+describe('Use automatic', () => {
+  const failures = [
+    {
+      name: 'legacy language refusal',
+      reason: 'not-english',
+      error: "This article isn't in English, so Catglish leaves it as it is.",
+      documentToken: 'doc-1',
+      message: 'Refresh this page and try turning on Catglish again.',
+    },
+    {
+      name: 'no-words failure',
+      reason: 'no-words',
+      error: 'No English words to highlight were found on this page.',
+      message: 'No readable text was found on this page.',
+    },
+    {
+      name: 'ordinary failure',
+      reason: 'error',
+      error: 'No words found on this page.',
+      message: 'No words found on this page.',
+    },
+  ]
+
+  async function useAutomatic(
+    reply: { success: boolean },
+    savedError?: string
+  ) {
+    let automatic = false
+    const send = chrome.tabs.sendMessage as jest.Mock
+    send.mockClear().mockImplementation(async (_tab, request) => {
       if (request.action === 'useAutomaticArticle') {
         automatic = true
-        return { success: false, error: 'No words found on this page.' }
+        return reply
       }
       return {
         success: true,
         available: true,
+        error: automatic ? savedError : undefined,
         choice: {
           source: automatic ? 'automatic' : 'your-choice',
           saved: !automatic,
           missed: false,
         },
       }
-    }
-  )
-  render(<ArticleChoiceControl onModeChange={onModeChange} />)
-  fireEvent.click(await screen.findByRole('button', { name: 'Use automatic' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'No words found on this page.'
-  )
-  expect(await screen.findByText('Automatic detection')).toBeInTheDocument()
-  await waitFor(() => expect(onModeChange).toHaveBeenCalledTimes(1))
-})
-
-describe('Read anyway after Use automatic is refused as not-english (#1866)', () => {
-  const NOT_ENGLISH =
-    "This article isn't in English, so Catglish leaves it as it is."
-  const choice = {
-    success: true,
-    available: true,
-    choice: { source: 'your-choice', saved: false, missed: false },
-  }
-  const refused = {
-    success: false,
-    error: NOT_ENGLISH,
-    reason: 'not-english',
-    documentToken: 'doc-1',
-  }
-  beforeEach(() => (chrome.tabs.sendMessage as jest.Mock).mockClear())
-  const sentActions = () =>
-    (chrome.tabs.sendMessage as jest.Mock).mock.calls.map(([, r]) => r)
-  const answer = (refusal: Record<string, unknown>) =>
-    (chrome.tabs.sendMessage as jest.Mock).mockImplementation(
-      async (_tab, request) => {
-        if (request.action === 'useAutomaticArticle') return refusal
-        if (request.action === 'enxRun') return { success: true }
-        return choice
-      }
-    )
-  const useAutomatic = async (onModeChange = () => {}) => {
-    render(<ArticleChoiceControl onModeChange={onModeChange} />)
+    })
+    const onModeChange = jest.fn()
+    const view = render(<ArticleChoiceControl onModeChange={onModeChange} />)
     fireEvent.click(
       await screen.findByRole('button', { name: 'Use automatic' })
     )
-    await screen.findByText(NOT_ENGLISH)
+    expect(await screen.findByText('Automatic detection')).toBeInTheDocument()
+    expect(onModeChange).toHaveBeenCalledTimes(1)
+    expect(send.mock.calls.map(([, request]) => request)).toEqual([
+      { action: 'getArticleChoice' },
+      { action: 'useAutomaticArticle' },
+      { action: 'getArticleChoice' },
+    ])
+    return view
   }
 
-  it('shows Read anyway only for a not-english refusal', async () => {
-    answer({ ...refused, reason: 'no-words' })
-    await useAutomatic()
-    expect(
-      screen.queryByRole('button', { name: 'Read anyway' })
-    ).not.toBeInTheDocument()
-  })
+  function expectFailure(message: string) {
+    expect(screen.getByRole('alert').textContent).toBe(message)
+    expect(screen.queryByRole('button', { name: 'Read anyway' })).toBeNull()
+  }
 
-  it('retries with the bypass and the token, and a success clears the error', async () => {
-    answer(refused)
-    const onModeChange = jest.fn()
-    await useAutomatic(onModeChange)
-    onModeChange.mockClear()
+  it.each(failures)(
+    'refreshes source and mode after $name',
+    async ({ name: _name, message, ...reply }) => {
+      await useAutomatic({ success: false, ...reply })
+      expectFailure(message)
+    }
+  )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Read anyway' }))
+  it.each(failures)(
+    'shows the saved message from $name after reopening',
+    async ({ name: _name, message, ...reply }) => {
+      const first = await useAutomatic(
+        { success: false, ...reply },
+        reply.error
+      )
+      first.unmount()
+      render(<ArticleChoiceControl onModeChange={() => {}} />)
+      await screen.findByRole('alert')
+      expectFailure(message)
+    }
+  )
 
-    await waitFor(() =>
-      expect(sentActions()).toContainEqual({
-        action: 'enxRun',
-        bypassLanguageCheck: true,
-        documentToken: 'doc-1',
-      })
-    )
-    await waitFor(() =>
-      expect(screen.queryByText(NOT_ENGLISH)).not.toBeInTheDocument()
-    )
-    expect(onModeChange).toHaveBeenCalled()
-  })
-
-  it('sends no bypass once the tab shows another URL', async () => {
-    answer(refused)
-    await useAutomatic()
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
-      { id: 7, url: 'https://example.com/other' },
-    ])
-
-    fireEvent.click(screen.getByRole('button', { name: 'Read anyway' }))
-
-    await waitFor(() =>
-      expect(sentActions()).toContainEqual({ action: 'enxRun' })
-    )
-    expect(sentActions()).not.toContainEqual(
-      expect.objectContaining({ bypassLanguageCheck: true })
-    )
+  it('refreshes source and mode after a successful run', async () => {
+    await useAutomatic({ success: true })
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })

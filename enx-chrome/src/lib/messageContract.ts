@@ -236,14 +236,7 @@ export interface ContentExchanges {
     ByAction<'panelWordLookup', { word: string; ecp: WordData }>,
     Acknowledged
   >
-  enxRun: Exchange<
-    ByAction<
-      'enxRun',
-      // The explicit "Read anyway" retry (#1866); only the one run.
-      { bypassLanguageCheck?: boolean; documentToken?: string }
-    >,
-    PageActionResponse
-  >
+  enxRun: Exchange<ByAction<'enxRun'>, PageActionResponse>
   enxStop: Exchange<ByAction<'enxStop'>, Acknowledged>
   autoEnableOnSignInReturn: Exchange<
     ByAction<'autoEnableOnSignInReturn'>,
