@@ -1,11 +1,5 @@
-// Learning mode is for English articles. A Chinese article often carries
-// English terms (Kubernetes, API, ...), and highlighting those would turn a
-// Chinese read into a vocabulary drill nobody asked for -- so an article with
-// more Han characters than English words is skipped as a whole (ADR-144).
-// A share, not a fixed count: an English article that quotes a few Chinese
-// terms stays in however long it is.
-
-import { nearestAncestor } from '@/lib/paintWindow'
+// The same Han-to-Latin count feeds the article gate (ADR-144) and the
+// block and sentence decisions for automatic reading aids (ADR-152).
 
 const HAN_CHAR = /\p{Script=Han}/gu
 const ENGLISH_WORD = /\p{Script=Latin}+/gu
@@ -20,7 +14,7 @@ export function countEnglishWords(text: string): number {
 }
 
 /** True when `text` holds more Han characters than English words. */
-export function isChineseArticle(text: string): boolean {
+export function isChineseText(text: string): boolean {
   return countHanChars(text) > countEnglishWords(text)
 }
 
@@ -49,36 +43,66 @@ const TEXT_NODE = 3
 const isBlockTag = (el: Element): boolean =>
   BLOCK_TAGS.has(el.tagName.toUpperCase())
 
-/**
- * The text the language rule counts: every non-empty text node under the
- * roots (whitespace-only nodes and Han-only nodes included, script/style/noscript left out). Nodes that
- * share their nearest block ancestor are concatenated, so `<b>Hel</b>lo` is
- * one word; a space goes between blocks and at `<br>`, so adjacent `<p>`s
- * never glue into one run. Feeds only the language rule, never word
- * extraction.
- */
-export function countingText(roots: readonly Node[]): string {
-  const parts: string[] = []
-  let block: Node | null = null
-  const walk = (node: Node, root: Node) => {
+function walkCountingText<R extends Node>(
+  root: R,
+  isBlock: (element: Element) => boolean,
+  visit: (owner: R | Element, text: string) => void
+): void {
+  const walk = (node: Node, owner: R | Element) => {
     if (node.nodeType === TEXT_NODE) {
-      const text = node.textContent ?? ''
-      if (!text) return
-      const owner = nearestAncestor(node, root, isBlockTag)
-      if (owner !== block) parts.push(' ')
-      block = owner
-      parts.push(text)
+      if (node.textContent) visit(owner, node.textContent)
       return
     }
     if (node.nodeType !== ELEMENT_NODE) return
-    const el = node as Element
-    if (SKIPPED_TAGS.has(el.tagName.toUpperCase())) return
-    if (el.tagName.toUpperCase() === 'BR') block = null
-    node.childNodes.forEach(child => walk(child, root))
+    const element = node as Element
+    const tag = element.tagName.toUpperCase()
+    if (SKIPPED_TAGS.has(tag)) return
+    if (tag === 'BR') {
+      visit(owner, ' ')
+      return
+    }
+    if (node !== root && isBlock(element)) {
+      owner = element
+      // An empty nested block still separates the parent's text runs.
+      visit(owner, '')
+    }
+    node.childNodes.forEach(child => walk(child, owner))
   }
+  walk(root, root)
+}
+
+/**
+ * The text the language rule counts: every non-empty text node under the
+ * roots (including whitespace and Han-only nodes, excluding script/style/
+ * noscript). Inline fragments share a run, so `<b>Hel</b>lo` is one word.
+ * Block and line breaks separate the runs.
+ */
+export function countingText(roots: readonly Node[]): string {
+  const parts: string[] = []
   for (const root of roots) {
-    block = null
-    walk(root, root)
+    let block: Node | null = null
+    walkCountingText(root, isBlockTag, (owner, text) => {
+      if (!text) return
+      if (owner !== block) parts.push(' ')
+      block = owner
+      parts.push(text)
+    })
   }
   return parts.join('')
+}
+
+/** Language input by rendered block, including text ineligible for lookup. */
+export function countingTextByBlock(
+  root: Element,
+  isBlock: (element: Element) => boolean
+): Map<Element, string> {
+  const texts = new Map<Element, string>()
+  let previous: Element | null = null
+  walkCountingText(root, isBlock, (owner, text) => {
+    const existing = texts.get(owner) ?? ''
+    const boundary = existing && previous !== owner ? ' ' : ''
+    if (text) texts.set(owner, existing + boundary + text)
+    previous = owner
+  })
+  return texts
 }

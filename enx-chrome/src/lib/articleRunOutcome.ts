@@ -2,7 +2,7 @@
 // it ends with. A pure rule: processArticleContent passes plain facts and
 // keeps the DOM work, requests, status reports and session lifecycle.
 
-import { isChineseArticle } from '@/lib/articleLanguage'
+import { isChineseText } from '@/lib/articleLanguage'
 import { ENABLE_OK, failed, type EnableOutcome } from '@/lib/enableOutcome'
 import type { ReviewListLoad } from '@/lib/reviewList'
 
@@ -25,7 +25,7 @@ export function decideArticleText(facts: {
   text: string
   skipLanguageCheck?: boolean
 }): Stop | Continue {
-  return !facts.skipLanguageCheck && isChineseArticle(facts.text)
+  return !facts.skipLanguageCheck && isChineseText(facts.text)
     ? stop(failed('not-english'))
     : CONTINUE
 }

@@ -98,6 +98,14 @@ Inside the lookup area, text under these is never looked up or highlighted:
 - `WordProcessor.LOOKUP_EXCLUDED_SELECTORS`: `a[href]`, X code blocks, `[data-enx-ui]`.
 - Default adapter only (`lookupExcludedSelectors`): ARIA interactive roles (`button`, `link`, `tab`, `menuitem`, …) and editable regions. Adapters with a `contentSelector` skip this list: X wraps a quoted tweet in `role="link"`.
 
+## Language of automatic reading aids
+
+Inside article roots, each automatic aid uses its own text scope (ADR-152). The rule treats text as Chinese when it has more Han characters than runs of Latin letters.
+
+- Vocabulary underlines use the nearest rendered text block. All text owned by that block counts, including Han-only siblings and inline text excluded from lookup. Nested blocks own their own text. Inline fragments of a word count together, while block boundaries and line breaks separate them. The count skips `script`, `style` and `noscript`. Initial paint and word-state repaint use the same block scope and lookup exclusions.
+- The hover translation affordance uses the candidate sentence. An English sentence in a Chinese block can show the button with direct hover enabled. Hovering an English term in a Chinese sentence keeps the automatic affordance hidden.
+- Click lookup and eligible explicit selections use their existing rules regardless of the local language decisions.
+
 ## Failure reasons
 
 After the lookup area is chosen, `enxRun` fails with `no-article-node` (empty area), `not-english` (more Han characters than English words, ADR-144; both counted over every text node of the lookup area except `script`, `style` and `noscript` subtrees (any tag-name case, so inline SVG too), with block boundaries kept, `countingText` in `articleLanguage.ts`, on every adapter), or `no-words`.

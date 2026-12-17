@@ -121,6 +121,7 @@ describe('painting real blocks', () => {
       clearly: state(1),
     }
     const paintWindow = createPaintWindow<Element, Text, Range>({
+      blockText: block => block.textContent ?? '',
       textNodes: block => blocks.get(block) ?? [],
       createRange: (node, start, end) => {
         const range = document.createRange()

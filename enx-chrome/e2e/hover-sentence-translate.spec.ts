@@ -7,6 +7,7 @@ import { expect, test } from './fixtures'
 import {
   enableHoverSentenceTranslate,
   enableLearningMode,
+  openMixedReading,
   waitForContentScript,
 } from './helpers'
 
@@ -105,6 +106,46 @@ test.describe('Hover sentence translate button', () => {
 
   test.beforeEach(async ({ signedIn: _signedIn, context, extensionId }) => {
     await enableHoverSentenceTranslate(context, extensionId)
+  })
+
+  test('scopes automatic hover to the sentence and preserves explicit reading actions', async ({
+    page,
+    extensionId,
+  }) => {
+    await openMixedReading(page, extensionId)
+    const button = page.locator('.enx-hover-sentence-translate-button')
+    await expect(button).toBeHidden()
+
+    const term = await wordPoint(page, 'Kubernetes', '#mixed-block')
+    await page.mouse.move(term.x, term.y)
+    const deadline = Date.now() + 800 // 400 ms dwell plus scheduling margin.
+    do {
+      expect(await button.isVisible()).toBe(false)
+    } while (Date.now() < deadline)
+    await expect(button).toBeHidden()
+
+    await hoverWord(page, 'cluster', '#english-sentence')
+    await expect(button).toBeVisible()
+
+    await page.mouse.click(term.x, term.y)
+    const popover = page.locator('#enx-anchored-overlay')
+    await expect(
+      popover.locator('[data-testid="word-popover-header"] h3')
+    ).toHaveText('Kubernetes', { ignoreCase: true })
+    await page.keyboard.press('Escape')
+    await expect(popover).toBeHidden()
+
+    const sentence = page.locator('#english-sentence')
+    const box = (await sentence.boundingBox())!
+    const y = box.height / 2
+    await sentence.dragTo(sentence, {
+      sourcePosition: { x: 1, y },
+      targetPosition: { x: box.width - 1, y },
+    })
+    expect(
+      await page.evaluate(() => window.getSelection()?.toString().trim())
+    ).toBe('Check the cluster before starting the service.')
+    await expect(page.locator('.enx-selection-translate-button')).toBeVisible()
   })
 
   test('shows the button below-right of the last character of a wrapped sentence and clears wash on leave', async ({

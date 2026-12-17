@@ -3,11 +3,14 @@
 // `CSS.highlights` range totals; lookups are coordinate clicks on word text.
 
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
+import type { WordData } from '../src/types'
 import { expect, test } from './fixtures'
 import {
   enableLearningMode,
   getHighlightNames,
   getHighlightedWordsCount,
+  HIGHLIGHT_NAME_PREFIX,
+  openMixedReading,
   waitForContentScript,
 } from './helpers'
 
@@ -17,6 +20,51 @@ test.describe('Content Script - Word Highlighting', () => {
 
   // Sign in before every test; the tests themselves drive the page.
   test.beforeEach(async ({ signedIn: _signedIn }) => {})
+
+  test('paints and repaints the review word only in the English block', async ({
+    page,
+    extensionId,
+    context,
+  }) => {
+    await openMixedReading(page, extensionId)
+    const underlines = () =>
+      page.evaluate(prefix => {
+        const matches: string[] = []
+        for (const [name, ranges] of CSS.highlights) {
+          if (!name.startsWith(prefix)) continue
+          for (const range of ranges) {
+            if (range.toString() !== 'Kubernetes') continue
+            const block = range.startContainer.parentElement?.closest('p')
+            matches.push(`${block?.id}:${name}`)
+          }
+        }
+        return matches.sort()
+      }, HIGHLIGHT_NAME_PREFIX)
+
+    expect(await underlines()).toEqual(['english-block:enx-hl-1'])
+
+    const worker = context
+      .serviceWorkers()
+      .find(sw => sw.url().startsWith(`chrome-extension://${extensionId}/`))!
+    const result = await worker.evaluate(async url => {
+      const [tab] = await chrome.tabs.query({ url })
+      return chrome.tabs.sendMessage(tab.id!, {
+        action: 'panelWordLookup',
+        word: 'kubernetes',
+        ecp: {
+          Key: 'kubernetes',
+          English: 'Kubernetes',
+          Chinese: '容器编排平台',
+          Pronunciation: '',
+          LoadCount: 4,
+          Known: false,
+          WordType: 0,
+        } satisfies WordData,
+      })
+    }, page.url())
+    expect(result.success).toBe(true)
+    expect(await underlines()).toEqual(['english-block:enx-hl-2'])
+  })
 
   test('should highlight words on test page', async ({ page, extensionId }) => {
     // Navigate to local test page
