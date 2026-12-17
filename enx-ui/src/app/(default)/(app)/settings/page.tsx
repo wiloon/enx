@@ -94,7 +94,6 @@ export default function SettingsPage() {
                   </Label>
                   <Switch
                     id="explanation-language-switch"
-                    className="data-[state=checked]:bg-brand enabled:hover:brightness-95 enabled:active:brightness-90"
                     checked={
                       saveSwitch.isPending
                         ? saveSwitch.variables
