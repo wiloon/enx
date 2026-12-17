@@ -42,7 +42,10 @@ describe('saveShownLanguageOffer (ADR-129)', () => {
 
   it('stays, disabled, while a save is in flight', () => {
     expect(
-      saveShownLanguageOffer(ready('zh-Hans', { saving: 'en' }), 'en')
+      saveShownLanguageOffer(
+        ready('zh-Hans', { saving: { explanationLanguage: 'en' } }),
+        'en'
+      )
     ).toEqual({
       language: 'en',
       label: 'Always explain in English',
