@@ -117,15 +117,16 @@ export default function RephrasePage() {
                 {charCount} / {MAX_CHARS}
               </span>
               <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={handleClear}
-                  disabled={!canClear}
-                  title="Clear (Esc)"
-                >
-                  Clear
-                </Button>
+                {canClear && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={handleClear}
+                    title="Clear (Esc)"
+                  >
+                    Clear
+                  </Button>
+                )}
                 <Button type="submit" disabled={!canSubmit}>
                   {mutation.isPending ? 'Rephrasing…' : 'Rephrase'}
                 </Button>

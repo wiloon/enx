@@ -122,6 +122,28 @@ it('clears the box and the previous result via the Clear button', async () => {
   ).not.toBeInTheDocument()
 })
 
+it.each([
+  ['result', { success: true, data: okData }, okData.idiomatic],
+  ['error', { success: false, error: 'Rephrase failed' }, 'Rephrase failed'],
+] as const)('can clear a retained %s after erasing the input', async (_, response, message) => {
+  mockRephrase.mockResolvedValue(response)
+  renderPage()
+
+  const box = screen.getByRole('textbox', { name: 'Type in Chinese or rough English' })
+  fireEvent.change(box, { target: { value: '你好' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Rephrase' }))
+  const feedback = await screen.findByText(message)
+
+  fireEvent.change(box, { target: { value: '' } })
+  expect(feedback).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+
+  expect(feedback).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument()
+  expect(box).toHaveValue('')
+  expect(box).toHaveFocus()
+})
+
 it('Escape clears the box, but not while composing an IME candidate', () => {
   renderPage()
   const box = screen.getByLabelText(/Type in Chinese or rough English/i)
@@ -134,9 +156,9 @@ it('Escape clears the box, but not while composing an IME candidate', () => {
   expect(box).toHaveValue('')
 })
 
-it('disables Clear when there is nothing to clear', () => {
+it('shows Clear only when there is input on a fresh page', () => {
   renderPage()
-  expect(screen.getByRole('button', { name: 'Clear' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument()
 
   fireEvent.change(screen.getByLabelText(/Type in Chinese or rough English/i), {
     target: { value: '你好' },
