@@ -278,11 +278,16 @@ func TestHandlerSettleErrorStillReturnsResult(t *testing.T) {
 }
 
 func TestHandlerMissingSentence(t *testing.T) {
-	h := NewHandler(chatProvider(&llmtest.Fake{Reply: "unused"}), &fakeTokenLedger{balance: 100}, tokenTestPricing)
-	w := doPost(t, h, `{}`)
-
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("status: got %d want 400, body=%s", w.Code, w.Body.String())
+	for _, body := range []string{`{}`, `{"sentence":""}`, `{"sentence":" \t\n　"}`} {
+		chat := &llmtest.Fake{Reply: "unused", Usage: usageCosting2}
+		ledger := &fakeTokenLedger{balance: 100}
+		w := doPost(t, NewHandler(chatProvider(chat), ledger, tokenTestPricing), body)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", body, w.Code)
+		}
+		if len(chat.Calls) != 0 || len(ledger.settleCalls) != 0 {
+			t.Errorf("%s: provider calls = %d, settlements = %v, want neither", body, len(chat.Calls), ledger.settleCalls)
+		}
 	}
 }
 

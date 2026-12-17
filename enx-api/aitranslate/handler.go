@@ -305,7 +305,7 @@ func settleFailedCall(ctx context.Context, ledger TokenLedger, pricing credit.To
 // (ADR-0001's "no silent empty result").
 func (h *Handler) TranslateSentence(c *gin.Context) {
 	var req sentenceRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Sentence) == "" {
 		httpjson.Fail(c, http.StatusBadRequest, "sentence is required")
 		return
 	}
