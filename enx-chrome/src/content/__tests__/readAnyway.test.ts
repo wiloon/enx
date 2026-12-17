@@ -26,7 +26,7 @@ type Message = { type?: string; action?: string }
 type Callback = (response: unknown) => void
 
 const HAN = '字'.repeat(60)
-const HAN_ARTICLE = `<article><p>${HAN} The quick fox jumps over the lazy dog. ${HAN}</p></article>`
+const HAN_ARTICLE = `<article><p>${HAN} The quick fox jumps over the lazy dog. ${HAN}</p><p>The fox waits.</p></article>`
 const ENGLISH_ARTICLE =
   '<article><p>The quick fox jumps over the lazy dog while the patient reader keeps reading this paragraph about animals.</p></article>'
 // No selector matches: the whole page is the lookup area (ADR-034).
@@ -92,7 +92,7 @@ describe('the not-english refusal', () => {
 })
 
 describe('a retry with the bypass and the matching token', () => {
-  it('enables the signed-in run and highlights a review word', async () => {
+  it('enables the signed-in run and highlights the review word only in the English block', async () => {
     document.body.innerHTML = HAN_ARTICLE
     const send = await loadContentScript()
     const token = await refuse(send)
