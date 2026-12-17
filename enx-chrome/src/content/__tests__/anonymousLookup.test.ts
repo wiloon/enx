@@ -643,6 +643,10 @@ describe('sign-in while reading anonymously', () => {
       async (_tabId: number, message: unknown) => send(message)
     )
     expect(tracker.__currentSessionForTests()).toBeNull()
+    await send({
+      action: 'setCurrentExplanationLanguage',
+      explanationLanguage: 'zh-Hans',
+    })
 
     createClient.mockImplementation(async () =>
       fakeSession('user-a', async () => 'token')
@@ -661,6 +665,9 @@ describe('sign-in while reading anonymously', () => {
     })
     expect(sent.some(m => m.type === 'getReviewWords')).toBe(true)
     expect(tracker.__currentSessionForTests()).not.toBeNull()
+    expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({
+      switchEnabled: true,
+    })
   })
 
   it('closes the popover and re-runs learning mode under the account', async () => {

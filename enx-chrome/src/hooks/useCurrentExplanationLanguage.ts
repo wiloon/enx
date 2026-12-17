@@ -65,8 +65,6 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
   }, [tabId, sendSet])
 
   useEffect(() => {
-    setCurrent(undefined)
-    setSwitchEnabled(undefined)
     if (tabId === undefined) return
     refresh()
     const onActivated = (info: { tabId: number }) => {
@@ -94,7 +92,6 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
     chrome.tabs.onUpdated.addListener(onUpdated)
     chrome.runtime.onMessage.addListener(onMessage)
     return () => {
-      readId.current++
       unsent.current = undefined
       chrome.tabs.onActivated.removeListener(onActivated)
       chrome.tabs.onUpdated.removeListener(onUpdated)

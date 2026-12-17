@@ -1911,9 +1911,12 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     // ADR-095: the browser's first sign-in. Only a tab reading anonymously
     // re-runs; the others are left as they are.
     case 'firstSignIn':
-      if (session !== null && runAccess === 'anonymous') {
-        hideCurrentOverlay()
-        void runLearningMode()
+      if (runAccess === 'anonymous') {
+        clearAccountLanguage()
+        if (session !== null) {
+          hideCurrentOverlay()
+          void runLearningMode()
+        }
       }
       sendResponse({ success: true })
       break
