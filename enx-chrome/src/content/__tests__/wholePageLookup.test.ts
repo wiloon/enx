@@ -4,16 +4,18 @@
 // (adr-034, 2026-11-07). These tests load the real content script against a
 // jsdom page and a fake background.
 
-import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { IDLE_FLUSH_MS } from '@/content/readingTracker'
 import {
   clickWordIn as clickWord,
   installPageStubs,
+  LIVE_ID,
   loadContentScript,
   loadSpaScript,
+  lookupAnswer,
   PAGE_BOX,
   settle,
   spaSettle,
+  standDownContentScripts,
   textHolding,
 } from '@/test/contentPageDriver'
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
@@ -24,18 +26,6 @@ installPageStubs()
 
 type Message = { type?: string; action?: string; sentence?: string }
 type Callback = (response: unknown) => void
-
-const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
-
-const ECP = (word: string) => ({
-  Key: word,
-  English: word,
-  Chinese: '词',
-  Pronunciation: '',
-  LoadCount: 1,
-  Known: false,
-  WordType: 0,
-})
 
 let sent: Message[]
 
@@ -51,7 +41,7 @@ const respond = (message: Message & { word?: string }): unknown => {
         ],
       }
     case 'getOneWord':
-      return { success: true, ecp: ECP(message.word ?? 'fox') }
+      return lookupAnswer(message.word ?? 'fox')
     case 'shouldAutoEnable':
       return { success: true, autoEnable: false }
     default:
@@ -141,10 +131,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  // Every script loaded so far stands down, so none leaks into the next test.
-  ;(chrome.runtime as { id?: string }).id = undefined
-  document.dispatchEvent(new Event(STAND_DOWN_EVENT))
-  ;(chrome.runtime as { id?: string }).id = LIVE_ID
+  standDownContentScripts()
   delete (window as { navigation?: unknown }).navigation
   CSS.highlights.clear()
   jest.useRealTimers()
