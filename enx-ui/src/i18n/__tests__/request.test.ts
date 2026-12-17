@@ -145,7 +145,7 @@ describe('request config outside [locale]', () => {
     warn.mockRestore()
   })
 
-  it.each(['/app', '/help/install/offline', undefined])(
+  it.each(['/app', '/help/install/offline', '/settings', undefined])(
     'keeps %s in English even with choice zh',
     async (path) => {
       pathname = path

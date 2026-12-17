@@ -1,4 +1,8 @@
 {
+  "Settings": {
+    "explanationLanguageSwitch": "显示解释语言切换按钮",
+    "explanationLanguageSwitchSaveError": "无法保存解释语言切换设置。"
+  },
   "SiteHeader": {
     "mainNav": "主导航",
     "addToChrome": "添加到 Chrome"

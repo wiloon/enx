@@ -1,12 +1,14 @@
 'use client'
 
 import Link from 'next/link'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslations } from 'next-intl'
+import { useQuery } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { apiService } from '@/services/api'
-import type { PreferencesData } from '@/types'
+import { useSavePreference } from '@/hooks/useSavePreference'
+import { PREFERENCES_KEY } from '@/lib/preferences'
 import PageHeader from '@/components/app/PageHeader'
 import DeleteAccountCard from '@/components/app/DeleteAccountCard'
 import ThemeSwitch from '@/components/site/ThemeSwitch'
@@ -18,13 +20,11 @@ import {
   selectedExplanationLanguage,
 } from '@/lib/explanationLanguage'
 
-const PREFERENCES_KEY = ['preferences']
-
 // Settings that live on the server (ADR-044), so the Chrome extension shows
-// the same values: the explanation language (ADR-129) and the AI fallback for
+// the same values: the explanation language (ADR-146, ADR-148) and the AI fallback for
 // words the dictionaries don't have (ADR-045).
 export default function SettingsPage() {
-  const queryClient = useQueryClient()
+  const t = useTranslations('Settings')
 
   const { data, isLoading, error } = useQuery({
     queryKey: PREFERENCES_KEY,
@@ -34,36 +34,13 @@ export default function SettingsPage() {
     },
   })
 
-  const save = useMutation({
-    mutationFn: async (enabled: boolean) => {
-      const resp = await apiService.updatePreferences({
-        aiWordFallback: enabled,
-      })
-      return unwrap(resp, 'Could not save the setting')
-    },
-    // The server answers with the full set, so show exactly what it holds
-    // rather than what we assume it holds.
-    onSuccess: (next: PreferencesData) =>
-      queryClient.setQueryData(PREFERENCES_KEY, next),
-    // After a failure the switch must show what is really stored.
-    onError: () => queryClient.invalidateQueries({ queryKey: PREFERENCES_KEY }),
+  const save = useSavePreference('aiWordFallback', { refetchOnError: true })
+  const saveLanguage = useSavePreference('explanationLanguage', {
+    refetchOnError: true,
   })
+  const saveSwitch = useSavePreference('explanationLanguageSwitch')
 
-  const saveLanguage = useMutation({
-    mutationFn: async (value: string) => {
-      const resp = await apiService.updatePreferences({
-        explanationLanguage: value,
-      })
-      return unwrap(resp, 'Could not save the setting')
-    },
-    onSuccess: (next: PreferencesData) => {
-      queryClient.setQueryData(PREFERENCES_KEY, next)
-      // The word list's definitions are in this language.
-      void queryClient.invalidateQueries({ queryKey: ['word-list'] })
-    },
-    onError: () => queryClient.invalidateQueries({ queryKey: PREFERENCES_KEY }),
-  })
-
+  const languageSwitch = data?.explanationLanguageSwitch
   // Missing when the server predates the preference: no dropdown then.
   const language = data?.explanationLanguage
   const aiFallback = data?.aiWordFallback
@@ -77,34 +54,62 @@ export default function SettingsPage() {
     <div className="container mx-auto max-w-3xl space-y-6 p-6 md:p-8">
       <PageHeader title="Settings" />
 
-      {language && (
+      {(language || languageSwitch) && (
         <Card>
           <CardHeader>
             <CardTitle>Explanations</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-              <Label htmlFor="explanation-language">Explanation language</Label>
-              <select
-                id="explanation-language"
-                value={selectedExplanationLanguage(
-                  language,
-                  saveLanguage.isPending ? saveLanguage.variables : null
-                )}
-                disabled={!language.editable || saveLanguage.isPending}
-                onChange={(e) => saveLanguage.mutate(e.target.value)}
-                className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground enabled:hover:border-brand focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand disabled:opacity-50"
-              >
-                {selectedExplanationLanguage(language, null) === '' && (
-                  <option value="" disabled />
-                )}
-                {EXPLANATION_LANGUAGES.map(({ value, name }) => (
-                  <option key={value} value={value}>
-                    {name}
-                  </option>
-                ))}
-              </select>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              {language && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Label htmlFor="explanation-language">
+                    Explanation language
+                  </Label>
+                  <select
+                    id="explanation-language"
+                    value={selectedExplanationLanguage(
+                      language,
+                      saveLanguage.isPending ? saveLanguage.variables : null
+                    )}
+                    disabled={!language.editable || saveLanguage.isPending}
+                    onChange={(e) => saveLanguage.mutate(e.target.value)}
+                    className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground enabled:hover:border-brand focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand disabled:opacity-50"
+                  >
+                    {selectedExplanationLanguage(language, null) === '' && (
+                      <option value="" disabled />
+                    )}
+                    {EXPLANATION_LANGUAGES.map(({ value, name }) => (
+                      <option key={value} value={value}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {languageSwitch && (
+                <div className="flex items-center gap-3">
+                  <Label htmlFor="explanation-language-switch">
+                    {t('explanationLanguageSwitch')}
+                  </Label>
+                  <Switch
+                    id="explanation-language-switch"
+                    checked={
+                      saveSwitch.isPending
+                        ? saveSwitch.variables
+                        : languageSwitch.effective === true
+                    }
+                    disabled={!languageSwitch.editable || saveSwitch.isPending}
+                    onCheckedChange={saveSwitch.mutate}
+                  />
+                </div>
+              )}
             </div>
+            {saveSwitch.isError && (
+              <p role="alert" className="text-sm text-destructive">
+                {t('explanationLanguageSwitchSaveError')}
+              </p>
+            )}
             <p className="text-sm">
               <Link
                 href="/help/explanation-language"
