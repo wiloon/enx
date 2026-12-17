@@ -249,6 +249,7 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
           reviewWords: [
             ['fox', 1],
             ['shocks', 1],
+            ['migratory', 1],
           ],
         })
         await page.goto(`${FIXTURE_ORIGIN}/tomeshelf.html`, {
@@ -266,7 +267,7 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
       ).toHaveText('people')
     })
 
-    test('highlights a review word inside an anchor without href', async ({
+    test('admits visible review words in continuous layout, including an anchor without href', async ({
       page,
     }) => {
       await expect
@@ -275,6 +276,10 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
         )
         .toContain('shocks')
       await expectUnderline(page, 'shocks')
+      expect(await registeredWords(page)).not.toContain('migratory')
+      await page.locator('#distant').scrollIntoViewIfNeeded()
+      await expect.poll(() => registeredWords(page)).toContain('migratory')
+      await expectUnderline(page, 'migratory')
     })
 
     test('preserves navigation without lookup for an anchor with href', async ({
