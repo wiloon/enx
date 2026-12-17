@@ -16,8 +16,8 @@ type Pair struct {
 }
 
 // Rules is the part of a paired prompt that explains the "pairs" field.
-const Rules = `- "pairs": which parts of your "sentence" say which parts of the English sentence.
-  - "original": an excerpt copied character for character from the English sentence.
+const Rules = `- "pairs": which parts of your "sentence" say which parts of the original source.
+  - "original": an excerpt copied character for character from the original source.
   - "translation": the excerpt copied character for character from your "sentence" that says the same thing.
   - Pair phrases, not single words: the two sides may differ in length.
   - Leave out text with no counterpart. Pairs must not overlap. Copy enough that each excerpt occurs only once in its sentence.`

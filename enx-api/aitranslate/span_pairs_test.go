@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"enx-api/aitranslate/llm/llmtest"
@@ -45,14 +46,23 @@ type pairedResult struct {
 
 func callPaired(t *testing.T, prefs fakeSentencePreferences, endpoint, reply string) pairedResult {
 	t.Helper()
+	request := pairedRequest
+	if endpoint == withWords {
+		request = pairedWordsRequest
+	}
+	return callWithSentencePreferences(t, prefs, endpoint, request, reply)
+}
+
+func callWithSentencePreferences(t *testing.T, prefs fakeSentencePreferences, endpoint, request, reply string) pairedResult {
+	t.Helper()
 	chat := &llmtest.Fake{Reply: reply, Usage: usageCosting2}
 	ledger := &fakeTokenLedger{balance: 100}
 	h := NewHandler(chatProvider(chat), ledger, tokenTestPricing).WithSentencePreferences(prefs)
 	var w *httptest.ResponseRecorder
 	if endpoint == withWords {
-		w = doPostSentenceWithWords(t, h, pairedWordsRequest)
+		w = doPostSentenceWithWords(t, h, request)
 	} else {
-		w = doPost(t, h, pairedRequest)
+		w = doPost(t, h, request)
 	}
 	var body map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
@@ -252,5 +262,69 @@ func TestSentencePreferenceReadFailureIsTheExplanationLanguageError(t *testing.T
 				t.Errorf("model calls = %d, settles = %d; want none", len(got.chat.Calls), len(got.ledger.settleCalls))
 			}
 		})
+	}
+}
+
+func TestSentencePromptsRenderChineseAndMixedSources(t *testing.T) {
+	for _, source := range []struct {
+		name, text, word string
+	}{
+		{"Chinese", "请重启路由器", "路由器"},
+		{"mixed", "请重启 router", "router"},
+	} {
+		for _, output := range []struct {
+			language                     dictionary.Language
+			instruction, sentence, gloss string
+		}{
+			{dictionary.LanguageEnglish, "plain English at CEFR B1", "Please restart the router.", "a device that connects you to the internet"},
+			{dictionary.LanguageZhHans, "natural, fluent Simplified Chinese", "请重启路由器", "连接网络的设备"},
+		} {
+			for _, endpoint := range []string{sentencePath, withWords} {
+				for _, format := range []string{"plain", "paired"} {
+					t.Run(source.name+"/"+string(output.language)+"/"+endpoint+"/"+format, func(t *testing.T) {
+						sourceText := "  " + source.text + "　"
+						request := map[string]any{"sentence": sourceText}
+						reply := map[string]any{"sentence": output.sentence}
+						want := map[string]any{"success": true, "chinese": output.sentence, "explanationLanguage": output.language}
+						if endpoint == withWords {
+							request["words"] = []any{map[string]string{"word": source.word}}
+							words := []any{map[string]string{"word": source.word, "chinese": output.gloss, "why": ""}}
+							reply["words"], want["words"] = words, words
+						}
+						paired := format == "paired"
+						if paired {
+							pairs := []any{map[string]string{"original": source.text, "translation": output.sentence}}
+							reply["pairs"], want["pairs"] = pairs, pairs
+						}
+						rawReply := output.sentence
+						if paired || endpoint == withWords {
+							rawReply = asJSON(t, reply)
+						}
+						got := callWithSentencePreferences(t, fakeSentencePreferences{lang: output.language, spanPairs: paired}, endpoint, asJSON(t, request), rawReply)
+						if got.status != http.StatusOK || len(got.chat.Calls) != 1 {
+							t.Fatalf("status = %d, body = %v, calls = %v", got.status, got.body, got.chat.Calls)
+						}
+						assertJSON(t, []byte(asJSON(t, got.body)), asJSON(t, want))
+						call := got.chat.Calls[0]
+						original := call.User
+						if endpoint == withWords {
+							original, _, _ = strings.Cut(strings.TrimPrefix(original, "Sentence: "), "\nWords:")
+						}
+						if original != sourceText {
+							t.Errorf("model received source %q, want %q", original, sourceText)
+						}
+						instructions := []string{"English, Chinese, or a mix of both", "without spaces or terminal punctuation", "entire source", output.instruction}
+						if paired {
+							instructions = append(instructions, "excerpt copied character for character from the original source", "excerpt copied character for character from your")
+						}
+						for _, instruction := range instructions {
+							if !strings.Contains(call.System, instruction) {
+								t.Errorf("system prompt lacks %q", instruction)
+							}
+						}
+					})
+				}
+			}
+		}
 	}
 }
