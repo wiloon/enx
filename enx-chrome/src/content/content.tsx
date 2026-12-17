@@ -114,7 +114,7 @@ import WordPopover from '@/components/WordPopover'
 import PinHint from '@/components/PinHint'
 import tailwindCss from '@/index.css?inline'
 import { config } from '@/config/env'
-import { countingText } from '@/lib/articleLanguage'
+import { countingText, countingTextByBlock } from '@/lib/articleLanguage'
 import {
   decideArticleText,
   decideLookupArea,
@@ -769,7 +769,7 @@ const hideCurrentOverlay = () => overlayController.hideCurrent()
 // active window has one instance and one observer, and clearing is terminal,
 // so a callback an old observer already queued paints nothing.
 const PAINT_WINDOW_MARGIN = '100% 0px'
-let articleBlocks = new Map<Element, Text[]>()
+let articleBlocks = new Map<Element, { nodes: Text[]; text: string }>()
 let paintWindow: PaintWindow<Element> | null = null
 let paintObserver: IntersectionObserver | null = null
 
@@ -788,7 +788,8 @@ const startPaintWindow = () => {
   const blocks = articleBlocks
   if (blocks.size === 0) return
   const instance = createPaintWindow<Element, Text, Range>({
-    textNodes: block => blocks.get(block) ?? [],
+    blockText: block => blocks.get(block)?.text ?? '',
+    textNodes: block => blocks.get(block)?.nodes ?? [],
     createRange: (node, start, end) => {
       const range = document.createRange()
       range.setStart(node, start)
@@ -1048,11 +1049,16 @@ const processArticleContent = async (opts: {
     dropArticleBlocks()
     let painting = false
     if (features.highlights) {
-      articleBlocks = new Map(
-        articleNodes.flatMap((root, i) => [
-          ...partitionBlocks(textNodesByRoot[i], root, isBlockElement),
-        ])
-      )
+      articleNodes.forEach((root, i) => {
+        const texts = countingTextByBlock(root, isBlockElement)
+        for (const [block, nodes] of partitionBlocks(
+          textNodesByRoot[i],
+          root,
+          isBlockElement
+        )) {
+          articleBlocks.set(block, { nodes, text: texts.get(block) ?? '' })
+        }
+      })
       painting = highlightPreference.paintRun()
       if (!painting) {
         console.log('Word highlight preference is off; skipping paint')

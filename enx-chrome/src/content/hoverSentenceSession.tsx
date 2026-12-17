@@ -7,6 +7,7 @@ import {
   sentenceWordStates,
 } from '@/lib/wordHighlight'
 import { WordProcessor } from '@/lib/wordProcessor'
+import { isChineseText } from '@/lib/articleLanguage'
 import {
   createHoverSentenceRules,
   pointInSentenceRects,
@@ -278,7 +279,7 @@ export const createHoverSentenceSession = (
       return null
     }
     const text = ctx.sentence?.trim()
-    if (!text) return null
+    if (!text || isChineseText(text)) return null
     const rects = rectList(ctx.range)
     if (rects.length === 0) return null
     // Geometry must be usable for anchoring (at least one non-empty rect).

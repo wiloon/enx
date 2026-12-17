@@ -50,6 +50,7 @@ beforeEach(() => {
   registry = new Map()
   words = {}
   pw = createPaintWindow<Block, FakeNode, FakeRange>({
+    blockText: b => b.map(node => node.data).join(''),
     textNodes: b => b,
     createRange: (node, start, end) => ({ node, start, end }),
     registry,
@@ -113,6 +114,24 @@ describe('a block entering and leaving the window', () => {
 })
 
 describe('a word state change', () => {
+  it('refreshes and repaints a known word only in English blocks', () => {
+    const english = block('the fox runs')
+    const chinese = block('这只', 'fox', '跑得很快')
+    words = { fox: wd() }
+    pw.enter(english)
+    pw.enter(chinese)
+    expect(painted()).toEqual({ 'enx-hl-1': ['fox'] })
+
+    change('fox', wd({ Known: true }))
+    pw.leave(english)
+    pw.leave(chinese)
+    pw.enter(english)
+    pw.enter(chinese)
+    expect(painted()).toEqual({})
+
+    change('fox', wd({ LoadCount: 4 }))
+    expect(painted()).toEqual({ 'enx-hl-2': ['fox'] })
+  })
   it('marking a word known removes its underlines and leaves other words untouched', () => {
     words = { fox: wd(), dog: wd() }
     pw.enter(block('the fox and the dog', 'one more fox'))

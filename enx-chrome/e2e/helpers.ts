@@ -109,6 +109,16 @@ export async function enableHoverSentenceTranslate(
   }, 'enx-hover-sentence-translate-enabled')
 }
 
+export async function openMixedReading(page: Page, extensionId: string) {
+  await mockBackendFetch(page.context(), { reviewWords: [['kubernetes', 1]] })
+  await setHighlightPref(page, extensionId, true)
+  await enableHoverSentenceTranslate(page.context(), extensionId)
+  await page.goto('/mixed-reading.html')
+  await enableLearningMode(page, extensionId)
+  await waitForContentScript(page)
+  await page.bringToFront()
+}
+
 /**
  * Wait until highlighting has actually been painted: the content script's
  * `<style data-enx-highlight-styles>` is in the head AND `CSS.highlights` holds

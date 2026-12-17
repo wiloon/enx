@@ -1,4 +1,5 @@
 import { WordData } from '@/types'
+import { isChineseText } from '@/lib/articleLanguage'
 import {
   HIGHLIGHT_NAME_PREFIX,
   reviewBucket,
@@ -74,6 +75,8 @@ export interface RangeRegistry<R> {
 }
 
 export interface PaintWindowPorts<B, N extends { readonly data: string }, R> {
+  // The full text owned by the block, before lookup exclusions.
+  blockText: (block: B) => string
   // The text nodes the block partition assigned to `block`.
   textNodes: (block: B) => readonly N[]
   createRange: (node: N, start: number, end: number) => R
@@ -177,7 +180,12 @@ export const createPaintWindow = <B, N extends { readonly data: string }, R>(
   }
 
   const enter = (block: B) => {
-    if (cleared || blockPositions.has(block)) return
+    if (
+      cleared ||
+      blockPositions.has(block) ||
+      isChineseText(ports.blockText(block))
+    )
+      return
     const added = new Map<string, Position<N, R>[]>()
     const positions: Position<N, R>[] = []
     for (const node of ports.textNodes(block)) {

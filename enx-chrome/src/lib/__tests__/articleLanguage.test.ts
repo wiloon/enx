@@ -2,6 +2,7 @@ import {
   countEnglishWords,
   countHanChars,
   countingText,
+  countingTextByBlock,
 } from '@/lib/articleLanguage'
 
 const root = (html: string): Element => {
@@ -14,6 +15,24 @@ describe('countHanChars', () => {
   it('counts Chinese characters and ignores Latin letters, digits and punctuation', () => {
     expect(countHanChars('Kubernetes 1.30 发布了，新功能')).toBe(6)
     expect(countHanChars('An English article, 100% Latin.')).toBe(0)
+  })
+})
+
+describe('countingTextByBlock', () => {
+  it('keeps only a rendered block’s own text and preserves word boundaries', () => {
+    const article = root(
+      '<p id="mixed">请先<strong>Kuber</strong>netes再继续。' +
+        '<script>skip me</script><style>skip me</style><noscript>skip me</noscript></p>' +
+        '<section id="outer">One<br>two<span id="inner">中文</span>three</section>'
+    )
+    const texts = countingTextByBlock(article, element =>
+      element.matches('p, section, #inner')
+    )
+    expect(texts.get(article.querySelector('#mixed')!)).toBe(
+      '请先Kubernetes再继续。'
+    )
+    expect(texts.get(article.querySelector('#outer')!)).toBe('One two three')
+    expect(texts.get(article.querySelector('#inner')!)).toBe('中文')
   })
 })
 
