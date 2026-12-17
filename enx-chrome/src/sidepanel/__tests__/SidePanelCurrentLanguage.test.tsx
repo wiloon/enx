@@ -120,7 +120,9 @@ const clickEnglishBeforeTheFirstAnswer = async () => {
   await waitFor(() =>
     expect(sentToTab('getCurrentExplanationLanguage')).toHaveLength(1)
   )
-  fireEvent.click(screen.getByRole('button', { name: 'English' }))
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'English' }))
+  })
   return read
 }
 
@@ -274,6 +276,28 @@ describe('the current explanation language switch', () => {
     })
     expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
     expect(await pressed('English')).toBe('true')
+  })
+
+  it('keeps the switch and language from a newer broadcast after a delayed disabled reply', async () => {
+    const read = await clickEnglishBeforeTheFirstAnswer()
+    await hear({ ...changed('zh-Hans'), switchEnabled: true }, TAB)
+
+    await act(async () => {
+      read.answer({ explanationLanguage: 'en', switchEnabled: false })
+    })
+
+    expect(await pressed('Simplified Chinese')).toBe('true')
+    expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
+  })
+
+  it('drops a pending click when the current tab reply disables switching', async () => {
+    const read = await clickEnglishBeforeTheFirstAnswer()
+    await act(async () => {
+      read.answer({ explanationLanguage: 'zh-Hans', switchEnabled: false })
+    })
+
+    expect(screen.queryByRole('group', { name: 'Explanation language' })).toBeNull()
+    expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
   })
 
   it('shows the preference and sends nothing when the tab has no receiver', async () => {

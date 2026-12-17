@@ -16,8 +16,8 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
   const reachable = useRef<'unknown' | 'yes' | 'no'>('unknown')
   // A click made while a read was pending, sent once the tab answers.
   const unsent = useRef<ExplanationLanguage | undefined>(undefined)
-  // A read that started before a newer value arrived must not overwrite it.
-  const generation = useRef(0)
+  // A read that started before a broadcast must not overwrite that broadcast.
+  const broadcastGeneration = useRef(0)
 
   const sendSet = useCallback(
     (language: ExplanationLanguage) => {
@@ -37,7 +37,7 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
 
   const refresh = useCallback(() => {
     if (tabId === undefined) return
-    const started = generation.current
+    const started = broadcastGeneration.current
     const reading = ++readId.current
     reachable.current = 'unknown'
     chrome.tabs
@@ -47,18 +47,23 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
           if (reading !== readId.current) return
           // Reachability holds even when a newer value makes this read stale.
           reachable.current = 'yes'
+          if (started !== broadcastGeneration.current) return
           const pending = unsent.current
           unsent.current = undefined
-          if (pending && response?.switchEnabled !== false) sendSet(pending)
-          if (started !== generation.current && response?.switchEnabled !== false) return
+          if (pending && response?.switchEnabled !== false) {
+            sendSet(pending)
+            return
+          }
           setCurrent(asExplanationLanguage(response?.explanationLanguage))
           setSwitchEnabled(response?.switchEnabled)
         },
         () => {
           if (reading !== readId.current) return
           reachable.current = 'no'
+          if (started !== broadcastGeneration.current) return
+          const pending = unsent.current
           unsent.current = undefined
-          if (started !== generation.current) return
+          if (pending) return
           setCurrent(undefined)
         }
       )
@@ -82,7 +87,7 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
       if (sender?.tab?.id !== tabId) return
       const language = asExplanationLanguage(message.explanationLanguage)
       if (message.switchEnabled !== undefined) setSwitchEnabled(message.switchEnabled)
-      generation.current++
+      broadcastGeneration.current++
       reachable.current = 'yes'
       // The tab's own newer value wins over a click still waiting to be sent.
       unsent.current = undefined
@@ -102,7 +107,6 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
   const choose = useCallback(
     (language: ExplanationLanguage) => {
       if (switchEnabled === false) return
-      generation.current++
       setCurrent(language)
       if (reachable.current === 'unknown') unsent.current = language
       else if (reachable.current === 'yes') sendSet(language)
