@@ -130,12 +130,7 @@ func TestWordInContextRecoveredReplyHasNoSynonym(t *testing.T) {
 
 func TestWordInContextSynonymIsOmittedInZhHans(t *testing.T) {
 	got := callIn(t, dictionary.LanguageZhHans, inContext, synInContextBody, `{"word":"跨国的","why":"","synonym":"global"}`)
-	var resp map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(got.body), &resp); err != nil {
-		t.Fatal(err)
-	}
-	wantMember(t, resp, "synonym", "")
-	wantMember(t, resp, "chinese", `"跨国的"`)
+	assertJSON(t, []byte(got.body), `{"success":true,"explanationLanguage":"zh-Hans","chinese":"跨国的","why":""}`)
 }
 
 func TestCombinedSynonymIsPerWord(t *testing.T) {
