@@ -1,8 +1,7 @@
 /**
  * @jest-environment-options {"url": "https://x.com/jack/status/20"}
  */
-// ADR-144: the X adapter counts Han-only text nodes too -- they never reach
-// collectTextNodes, which wants a Latin letter.
+// ADR-152: the X adapter accepts readable text in any script.
 
 import {
   LIVE_ID,
@@ -38,12 +37,12 @@ afterEach(() => {
 })
 
 describe('X tweet language', () => {
-  it('stops with not-english when the Han characters sit in a node without Latin letters', async () => {
+  it('enables on a Han-only tweet', async () => {
     document.body.innerHTML = tweet(
-      `<span>${'你好'.repeat(6)}</span><span>Hello world</span>`
+      '<span>这是一段中文推文</span>'
     )
 
-    expect(await run()).toMatchObject({ success: false, reason: 'not-english' })
+    expect(await run()).toMatchObject({ success: true })
   })
 
   it('proceeds on an English tweet with a few Han characters', async () => {

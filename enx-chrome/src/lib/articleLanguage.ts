@@ -1,5 +1,5 @@
-// The same Han-to-Latin count feeds the article gate (ADR-144) and the
-// block and sentence decisions for automatic reading aids (ADR-152).
+// Han-to-Latin counts for block and sentence decisions in automatic reading
+// aids (ADR-152).
 
 const HAN_CHAR = /\p{Script=Han}/gu
 const ENGLISH_WORD = /\p{Script=Latin}+/gu

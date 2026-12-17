@@ -77,7 +77,7 @@ A node that passes is the article, with source `article` and `fallback: 'json-ld
 
 ## 7. Whole page
 
-When neither a selector nor step 6 finds an article (on the default adapter, or an adapter with `wholePageOnMiss`), learning mode still turns on, with `<body>` as the lookup area and source `whole-page`. A whole page with no lookup-eligible text fails with `no-words`.
+When neither a selector nor step 6 finds an article (on the default adapter, or an adapter with `wholePageOnMiss`), learning mode still turns on, with `<body>` as the lookup area and source `whole-page`. Nonblank text directly under `<body>` is eligible for selection, including text without English words.
 
 ## Article vs whole page
 
@@ -87,7 +87,7 @@ When neither a selector nor step 6 finds an article (on the default adapter, or 
 | --- | --- | --- |
 | Click lookup | yes | no: clicks reach the page's own handlers |
 | Word highlighting | yes | no |
-| Reading statistics (ADR-028) | counted | not counted; ends the previous reading session |
+| Reading statistics (ADR-028) | counted when English tokens are present | not counted; ends the previous reading session |
 | Selection lookup (drag, double-click) | whole page | whole page |
 
 ## Lookup exclusions
@@ -108,9 +108,9 @@ Inside article roots, each automatic aid uses its own text scope (ADR-152). The 
 
 ## Failure reasons
 
-After the lookup area is chosen, `enxRun` fails with `no-article-node` (empty area), `not-english` (more Han characters than English words, ADR-144; both counted over every text node of the lookup area except `script`, `style` and `noscript` subtrees (any tag-name case, so inline SVG too), with block boundaries kept, `countingText` in `articleLanguage.ts`, on every adapter), or `no-words`.
+Initial enable and reruns require nonblank text in the lookup area after the structural and adapter exclusions above. Eligibility is independent of script and of the English token count. A run with no lookup area reports `no-article-node`. A run without eligible text reports `no-words`, including blank, link-only and interactive-widget-only whole-page fallbacks.
 
-The one exception to the language rule is the popup's **Read anyway** button, shown under a `not-english` error on the signed-in popup, the anonymous reader's sign-in card and the Use automatic rerun. A `not-english` failure response carries a `documentToken`, a random value the content script makes once when it loads in a document and never stores. Read anyway sends `enxRun` with `bypassLanguageCheck` and that token, and only while the active tab still shows the URL that was refused. The content script skips the language step for that one run only when the token is its own document's; a navigated tab, a same-URL reload, a missing token or a mismatched token is an ordinary enable that applies the rule. The flag is never stored: the next ordinary enable, an SPA rebuild and a reload all apply the rule again. Every later step runs as usual, so a page with no English words still ends `no-words`, and the whole-page fallback keeps its selection-only lookup.
+With zero English tokens, the run sends no vocabulary prefetch and starts no reading-statistics session. Any previous session's earned progress is flushed, and reading positions still use the resolved lookup area.
 
 ## Measuring
 

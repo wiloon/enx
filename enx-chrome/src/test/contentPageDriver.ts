@@ -144,10 +144,16 @@ const clickInText = async (
       caretPositionFromPoint: (x: number, y: number) => unknown
     }
   ).caretPositionFromPoint = () => ({ offsetNode: text, offset })
-  target.dispatchEvent(
-    new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
+  const uncancelled = target.dispatchEvent(
+    new MouseEvent('click', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 5,
+      clientY: 5,
+    })
   )
   await wait()
+  return uncancelled
 }
 
 export const clickWord = (paragraph: Element, word: string) =>

@@ -313,29 +313,8 @@ describe('reusing the list', () => {
 })
 
 describe('article run outcomes before the review list', () => {
-  it('skips a Chinese article with not-english and requests no list', async () => {
-    document.body.innerHTML = `<article><p>${'中'.repeat(30)} fox</p></article>`
-    const send = await loadContentScript()
-
-    expect(await send({ action: 'enxRun' })).toMatchObject({
-      success: false,
-      reason: 'not-english',
-    })
-    expect(listRequests()).toEqual([])
-    showAllObserved()
-    expect(underlined()).toEqual({})
-  })
-
-  it('counts blocks apart: three one-word paragraphs outweigh a two-character one', async () => {
-    document.body.innerHTML =
-      '<article><p>one</p><p>two</p><p>three</p><p>你好</p></article>'
-    const send = await loadContentScript()
-
-    expect(await send({ action: 'enxRun' })).toMatchObject({ success: true })
-  })
-
-  it('fails with no-words when the article has no words, and requests no list', async () => {
-    document.body.innerHTML = '<article><p>12 345 !!</p></article>'
+  it('fails with no-words when the article has no eligible text, and requests no list', async () => {
+    document.body.innerHTML = '<article><p> </p></article>'
     const send = await loadContentScript()
 
     expect(await send({ action: 'enxRun' })).toMatchObject({
