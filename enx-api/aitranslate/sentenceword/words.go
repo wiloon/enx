@@ -54,10 +54,7 @@ Rules:
 - "words": one entry per listed word, in the listed order.
 - "chinese": just the contextual meaning, usually a few characters. No pinyin, no quotes, no explanation.
 - "why": first decide whether the word's dictionary definition covers the meaning in "chinese", then:
-  - No dictionary definition given, or the meaning is one of its senses or an ordinary sense it already covers: "".
-  - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
-  - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
-  - One short sentence, no pinyin, no quotes. Never mention or rule out dictionary senses that don't apply.
+` + sense.ContextWhyCases + `  - One short sentence, no pinyin, no quotes. Never mention or rule out dictionary senses that don't apply.
 ` + senseRule + zh.SimplifiedRule
 
 // EnglishWordsSystemPrompt is WordsSystemPrompt in plain English (ADR-139): a
@@ -77,10 +74,7 @@ Rules:
 - "words": one entry per listed word, in the listed order.
 - "chinese": just the contextual meaning, as a short phrase in plain English.
 - "why": first decide whether the word's dictionary definition covers the meaning in "chinese", then:
-  - No dictionary definition given, or the meaning is one of its senses or an ordinary sense it already covers: "".
-  - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
-  - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
-  - One short sentence in plain English. Never mention or rule out dictionary senses that don't apply.
+` + sense.ContextWhyCases + `  - One short sentence in plain English. Never mention or rule out dictionary senses that don't apply.
 ` + senseRule + en.SynonymRule + en.PlainRule
 
 // pairsAddendum asks for span pairs in the same reply (ADR-103 Decision 5).

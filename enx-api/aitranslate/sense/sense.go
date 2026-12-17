@@ -10,6 +10,13 @@ import (
 	"strings"
 )
 
+// ContextWhyCases tells the model when a contextual gloss needs a reason
+// and how to relate the gloss to a dictionary sense.
+const ContextWhyCases = `  - No dictionary definition given, or the meaning is one of its senses or an ordinary sense it already covers: "".
+  - Not covered, but it comes from one dictionary sense: say why the word means this here, and name that one source sense and how the meaning comes from it (figurative extension, part-of-speech shift, idiom, narrowing).
+  - Not covered and no dictionary sense is related (a proper noun, a new usage, a different word): say only why the word means this here.
+`
+
 // Write appends the lemma note and the senses, numbered from 1, each line
 // starting with a newline and indent. It writes nothing without senses: the
 // note is only context for a list.
