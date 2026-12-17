@@ -6,6 +6,7 @@
 import type {
   ApiResponse,
   ExplanationLanguage,
+  PreferencesData,
   WordLookupRecord,
 } from '@/types'
 import {
@@ -24,7 +25,9 @@ export interface LookupView {
   // A form submission or a switch is reading definitions.
   reading?: 'search' | 'switch'
   recording: boolean
-  switchShown: boolean
+  switchEligible: boolean
+  // Present after a successful visit read that allows temporary switching.
+  languageControls?: { savedLanguage?: string }
   // The switch's selection; none when the last response named no language.
   language?: ExplanationLanguage
   answer?: LookupAnswer
@@ -41,17 +44,21 @@ export interface LookupView {
 export const initialLookupView: LookupView = {
   word: '',
   recording: false,
-  switchShown: false,
+  switchEligible: false,
 }
 
+export const showLanguageControls = (view: LookupView): boolean =>
+  view.switchEligible && view.languageControls !== undefined
+
 export const canSwitch = (view: LookupView): boolean =>
-  view.switchShown && !view.reading && !view.recording
+  showLanguageControls(view) && !view.reading && !view.recording
 
 export interface LookupFlowDeps {
   read: (
     word: string,
     language?: ExplanationLanguage
   ) => Promise<ApiResponse<unknown>>
+  readPreferences: () => Promise<ApiResponse<PreferencesData>>
   record: (wordId: string) => Promise<ApiResponse<WordLookupRecord>>
   // A recording request settled, so counts elsewhere may have changed.
   recorded: () => void
@@ -103,6 +110,28 @@ export function createLookupFlow(
     show(view)
   }
 
+  let preferencesRequested = false
+  async function readLanguageControls() {
+    if (preferencesRequested) return
+    preferencesRequested = true
+    try {
+      const { success, data } = await deps.readPreferences()
+      if (
+        success &&
+        data &&
+        data.explanationLanguageSwitch?.effective !== false
+      ) {
+        update({
+          languageControls: {
+            savedLanguage: data.explanationLanguage?.effective,
+          },
+        })
+      }
+    } catch {
+      // Keep using the saved language for this visit if the read fails.
+    }
+  }
+
   // Counts reads; an AI answer for an older read is dropped.
   let readCount = 0
 
@@ -150,7 +179,7 @@ export function createLookupFlow(
       update({
         word: current.word,
         reading: undefined,
-        switchShown: reading === 'switch',
+        switchEligible: reading === 'switch',
         language: undefined,
         error,
       })
@@ -182,13 +211,14 @@ export function createLookupFlow(
       word: current.word,
       reading: undefined,
       recording: record,
-      switchShown: true,
+      switchEligible: true,
       language:
         answer.kind === 'result'
           ? answer.word.ExplanationLanguage
           : answer.language,
       answer: withRecording(answer, current.recording),
     })
+    void readLanguageControls()
     if (!record) return
 
     const recording = await recordLookup(wordId, deps.record)
@@ -199,6 +229,10 @@ export function createLookupFlow(
   }
 
   return {
+    savedLanguageChanged(savedLanguage: string | undefined) {
+      if (view.languageControls) update({ languageControls: { savedLanguage } })
+    },
+
     async submit(input: string) {
       // A pending switch read does not hold the form back: the newer search
       // replaces it.
@@ -223,11 +257,12 @@ export function createLookupFlow(
         return
       const at = readCount
       const word = submission.word
+      const language = view.languageControls ? view.language : undefined
       update({ ai: { kind: 'pending' } })
       let response: ApiResponse<unknown>
       try {
-        response = await (view.language
-          ? deps.aiWord(word, view.language)
+        response = await (language
+          ? deps.aiWord(word, language)
           : deps.aiWord(word))
       } catch {
         response = { success: false }

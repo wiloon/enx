@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiService } from '@/services/api'
 import { unwrap } from '@/lib/apiResult'
 import {
@@ -9,39 +8,18 @@ import {
 import type { PreferencesData } from '@/types'
 
 const PREFERENCES_KEY = ['preferences']
-// A key of its own: the cached ['preferences'] entry may be minutes old, and
-// another surface may have changed the preference since (ADR-044 Decision 5).
-const FRESH_READ_KEY = ['lookup-preference']
-
-// The "Always explain in …" control (ADR-129 Decision 3): saves the language
-// of the definition on screen as the explanation language preference. It reads
-// the preference afresh once a definition has been shown, never before the
-// first lookup (ADR-103 Decision 1), and renders nothing until that read
-// returns a recognized value.
+// The "Always explain in …" control saves the language of the definition on
+// screen as the explanation language preference.
 export default function SaveExplanationLanguage({
   shown,
-  definitionShown,
+  saved,
+  onSaved,
 }: {
-  // The language of the rendered definition.
   shown: unknown
-  // A definition is on screen now.
-  definitionShown: boolean
+  saved?: string
+  onSaved: (language: string | undefined) => void
 }) {
   const queryClient = useQueryClient()
-  // Once the first definition has appeared the read stays on.
-  const [armed, setArmed] = useState(false)
-  if (definitionShown && !armed) setArmed(true)
-
-  const { data } = useQuery({
-    queryKey: FRESH_READ_KEY,
-    queryFn: async () =>
-      unwrap(await apiService.getPreferences(), 'Failed to load settings'),
-    enabled: armed,
-    staleTime: 0,
-    gcTime: 0,
-    retry: false,
-    refetchOnWindowFocus: false,
-  })
 
   const save = useMutation({
     mutationFn: async (language: string) =>
@@ -51,15 +29,13 @@ export default function SaveExplanationLanguage({
       ),
     onSuccess: (next: PreferencesData) => {
       queryClient.setQueryData(PREFERENCES_KEY, next)
-      queryClient.setQueryData(FRESH_READ_KEY, next)
+      onSaved(next.explanationLanguage?.effective)
       // The word list's definitions are in this language.
       void queryClient.invalidateQueries({ queryKey: ['word-list'] })
     },
   })
 
-  const offer = definitionShown
-    ? saveShownLanguageOffer(shown, data?.explanationLanguage?.effective)
-    : null
+  const offer = saveShownLanguageOffer(shown, saved)
   if (!offer) return null
 
   return (

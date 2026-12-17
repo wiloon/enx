@@ -24,6 +24,18 @@ jest.mock('@/hooks/useIsAdmin', () => ({ useIsAdmin: () => mockIsAdmin() }))
 const mockLookup = apiService.dictionaryEntries as jest.Mock
 const mockRecord = apiService.recordWordLookup as jest.Mock
 const mockAi = apiService.aiWord as jest.Mock
+const mockPreferences = apiService.getPreferences as jest.Mock
+
+const switchPreference = (
+  effective: boolean,
+  value: boolean | null = effective
+) => ({
+  success: true,
+  data: {
+    explanationLanguageSwitch: { value, effective, editable: true },
+    explanationLanguage: { value: 'en', effective: 'en', editable: true },
+  },
+})
 
 const run: WordData = {
   Id: 'w-run',
@@ -76,7 +88,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockLookup.mockReset()
   mockAi.mockReset()
-  ;(apiService.getPreferences as jest.Mock).mockReset()
+  mockPreferences.mockReset().mockResolvedValue({ success: true, data: {} })
   ;(apiService.updatePreferences as jest.Mock).mockReset()
   mockIsAdmin.mockReturnValue({ isAdmin: false, isLoading: false })
   mockRecord.mockResolvedValue(recorded)
@@ -152,6 +164,7 @@ it('sends nothing on a re-render or when the window regains focus', async () => 
 
   expect(mockLookup).toHaveBeenCalledTimes(1)
   expect(mockRecord).toHaveBeenCalledTimes(1)
+  expect(mockPreferences).toHaveBeenCalledTimes(1)
 })
 
 it('says no data was found on a miss and counts nothing', async () => {
@@ -574,30 +587,38 @@ describe('explanation language switch', () => {
     expect(mockLookup).not.toHaveBeenCalled()
   })
 
-  it('re-queries the submitted word in the chosen language without saving a preference', async () => {
-    mockLookup.mockResolvedValueOnce(english).mockResolvedValue(chinese)
-    renderPage()
-    await search('run')
-    expect(screen.getByText('to move fast on foot')).toBeInTheDocument()
-    expect(selected()).toEqual(['EN'])
-    fireEvent.change(screen.getByLabelText('Enter English word'), {
-      target: { value: 'walk' },
-    })
+  it.each([
+    ['enabled', switchPreference(true)],
+    ['unset', switchPreference(true, null)],
+    ['missing', { success: true, data: {} }],
+  ])(
+    're-queries in the chosen language with the preference %s',
+    async (_, preferences) => {
+      mockPreferences.mockResolvedValue(preferences)
+      mockLookup.mockResolvedValueOnce(english).mockResolvedValue(chinese)
+      renderPage()
+      await search('run')
+      expect(screen.getByText('to move fast on foot')).toBeInTheDocument()
+      expect(selected()).toEqual(['EN'])
+      fireEvent.change(screen.getByLabelText('Enter English word'), {
+        target: { value: 'walk' },
+      })
 
-    await press(zh())
+      await press(zh())
 
-    expect(mockLookup).toHaveBeenLastCalledWith('run', 'zh-Hans')
-    expect(screen.getByText('v. 跑')).toBeInTheDocument()
-    expect(screen.queryByText('to move fast on foot')).not.toBeInTheDocument()
-    expect(selected()).toEqual(['中'])
-    expect(screen.getByLabelText('Enter English word')).toHaveValue('walk')
-    expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
-    expect(mockRecord).toHaveBeenCalledTimes(1)
-    expect(mockRecord).toHaveBeenCalledWith('w-run')
-    expect(apiService.updatePreferences).not.toHaveBeenCalled()
-    // Only the one post-result read that decides the save control.
-    expect(apiService.getPreferences).toHaveBeenCalledTimes(1)
-  })
+      expect(mockLookup).toHaveBeenLastCalledWith('run', 'zh-Hans')
+      expect(screen.getByText('v. 跑')).toBeInTheDocument()
+      expect(screen.queryByText('to move fast on foot')).not.toBeInTheDocument()
+      expect(selected()).toEqual(['中'])
+      expect(screen.getByLabelText('Enter English word')).toHaveValue('walk')
+      expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
+      expect(mockRecord).toHaveBeenCalledTimes(1)
+      expect(mockRecord).toHaveBeenCalledWith('w-run')
+      expect(apiService.updatePreferences).not.toHaveBeenCalled()
+      // Only the one post-result read that governs both controls.
+      expect(apiService.getPreferences).toHaveBeenCalledTimes(1)
+    }
+  )
 
   it('does not read again for the language already selected', async () => {
     mockLookup.mockResolvedValue(english)
@@ -611,8 +632,9 @@ describe('explanation language switch', () => {
 
   it('keeps the chosen language for later submissions until the page is reloaded', async () => {
     mockLookup.mockResolvedValueOnce(english).mockResolvedValue(chinese)
+    const client = new QueryClient()
     const { unmount } = render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={client}>
         <WordLookupPage />
       </QueryClientProvider>
     )
@@ -624,15 +646,34 @@ describe('explanation language switch', () => {
     expect(mockLookup).toHaveBeenLastCalledWith('walk', 'zh-Hans')
     expect(selected()).toEqual(['中'])
     expect(mockRecord).toHaveBeenCalledTimes(2)
+    expect(mockPreferences).toHaveBeenCalledTimes(1)
 
     unmount()
     mockLookup.mockResolvedValue(english)
-    renderPage()
+    mockPreferences.mockResolvedValue(switchPreference(false))
+    renderPage(client)
     expect(group()).not.toBeInTheDocument()
     await search('run')
 
     expect(mockLookup.mock.calls.at(-1)).toEqual(['run'])
-    expect(selected()).toEqual(['EN'])
+    expect(screen.getByText('to move fast on foot')).toBeInTheDocument()
+    expect(group()).not.toBeInTheDocument()
+    expect(mockPreferences).toHaveBeenCalledTimes(2)
+  })
+
+  it('starts the fresh read on a no-answer response', async () => {
+    const answer = deferred()
+    mockLookup.mockReturnValueOnce(answer.promise)
+    renderPage()
+    await search('run')
+    expect(mockPreferences).not.toHaveBeenCalled()
+
+    await act(async () => answer.resolve(noAnswer()))
+
+    expect(screen.getByText(/The dictionary didn't answer/)).toBeInTheDocument()
+    expect(mockPreferences).toHaveBeenCalledTimes(1)
+    expect(group()).toBeInTheDocument()
+    expect(mockRecord).not.toHaveBeenCalled()
   })
 
   it('cannot switch while a definition or its recording is pending', async () => {
@@ -890,7 +931,7 @@ describe('explanation language switch', () => {
     const mockGet = apiService.getPreferences as jest.Mock
     const mockPut = apiService.updatePreferences as jest.Mock
 
-    it('reads the preference only after the first definition and offers the shown language when it differs', async () => {
+    it('offers the shown language when it differs from the fresh preference', async () => {
       const answer = deferred()
       mockLookup.mockReturnValueOnce(answer.promise).mockResolvedValue(english)
       mockGet.mockResolvedValue(prefs('zh-Hans'))
@@ -944,6 +985,8 @@ describe('explanation language switch', () => {
       await search('run')
       await act(async () => {})
       expect(mockGet).toHaveBeenCalledTimes(1)
+      expect(group()).not.toBeInTheDocument()
+      expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
       expect(saveButton(SAVE_EN)).not.toBeInTheDocument()
 
       await act(async () => read.resolve(prefs('zh-Hans')))
@@ -959,6 +1002,8 @@ describe('explanation language switch', () => {
       await act(async () => {})
 
       expect(mockGet).toHaveBeenCalledTimes(1)
+      expect(group()).not.toBeInTheDocument()
+      expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
       expect(saveButton(SAVE_EN)).not.toBeInTheDocument()
     })
 
@@ -1038,6 +1083,8 @@ describe('AI word fallback', () => {
     missWith({ AIFallback: { CanUse, Auto } }, language)
   const aiButton = () =>
     screen.queryByRole('button', { name: 'Look up with AI' })
+  const notice = () =>
+    screen.queryByText(/Only this word was sent to an AI provider/)
   const click = async (button: HTMLElement) => {
     await act(async () => {
       fireEvent.click(button)
@@ -1068,6 +1115,65 @@ describe('AI word fallback', () => {
 
     expect(aiButton()).toBeEnabled()
     expect(mockAi).not.toHaveBeenCalled()
+  })
+
+  it('keeps controls hidden and uses the saved language during and after a delayed disabled preference', async () => {
+    let resolve!: (response: ReturnType<typeof switchPreference>) => void
+    mockPreferences.mockReturnValueOnce(new Promise((done) => (resolve = done)))
+    mockAi.mockResolvedValue(aiFound)
+    await withMiss()
+
+    const expectNoControls = () => {
+      expect(
+        screen.queryByRole('group', { name: 'Explanation language' })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: /Always explain in/ })
+      ).not.toBeInTheDocument()
+    }
+    expect(mockPreferences).toHaveBeenCalledTimes(1)
+    expectNoControls()
+    expect(mockLookup).toHaveBeenCalledWith('zorb')
+    expect(aiButton()).toBeEnabled()
+    await click(aiButton()!)
+    expect(mockAi).toHaveBeenLastCalledWith('zorb')
+    expect(await screen.findByTitle('Looked up 4 times')).toBeInTheDocument()
+
+    await act(async () => submit('blorp'))
+    expect(mockLookup).toHaveBeenLastCalledWith('blorp')
+    expect(mockPreferences).toHaveBeenCalledTimes(2) // Switch preference and AI notice.
+    expectNoControls()
+    await act(async () => resolve(switchPreference(false)))
+    expectNoControls()
+    await click(aiButton()!)
+    expect(mockAi).toHaveBeenLastCalledWith('blorp')
+
+    mockLookup.mockResolvedValue(
+      found({ ...run, ExplanationLanguage: 'zh-Hans' })
+    )
+    await act(async () => submit('run'))
+    expect(mockLookup).toHaveBeenLastCalledWith('run')
+    expect(screen.getByText('v. 跑')).toBeInTheDocument()
+    expectNoControls()
+    expect(mockPreferences).toHaveBeenCalledTimes(2)
+  })
+
+  it('uses the saved language for later searches and manual AI after a failed preference read', async () => {
+    mockPreferences.mockRejectedValueOnce(new Error('offline'))
+    mockAi.mockResolvedValue(aiFound)
+    await withMiss()
+
+    await act(async () => submit('blorp'))
+    expect(mockLookup).toHaveBeenLastCalledWith('blorp')
+    expect(mockPreferences).toHaveBeenCalledTimes(1)
+    expect(
+      screen.queryByRole('group', { name: 'Explanation language' })
+    ).not.toBeInTheDocument()
+    await click(aiButton()!)
+
+    expect(mockAi).toHaveBeenCalledWith('blorp')
+    expect(await screen.findByTitle('Looked up 4 times')).toBeInTheDocument()
+    expect(mockPreferences).toHaveBeenCalledTimes(2)
   })
 
   it('shows the found word with the AI marker and no source label, and counts it', async () => {
@@ -1219,26 +1325,58 @@ describe('AI word fallback', () => {
     expect(aiButton()).toBeEnabled()
   })
 
-  it('shows the one-time notice with the first AI result and sets the preference', async () => {
-    mockAi.mockResolvedValue(aiFound)
-    ;(apiService.getPreferences as jest.Mock).mockResolvedValue({
-      success: true,
-      data: {
-        aiWordFallbackNoticeAck: { value: null, effective: false },
-      },
-    })
-    ;(apiService.updatePreferences as jest.Mock).mockResolvedValue({
-      success: true,
-    })
-    await withMiss()
+  it.each([
+    ['acknowledged', true],
+    ['unacknowledged', false],
+    ['unset', null],
+    ['unavailable', undefined],
+  ])(
+    'shows and records the AI result while the separate notice read is pending, then handles %s',
+    async (_, value) => {
+      let resolve!: (response: ApiResponse<unknown>) => void
+      mockPreferences
+        .mockResolvedValueOnce(switchPreference(false))
+        .mockReturnValueOnce(new Promise((done) => (resolve = done)))
+      mockAi.mockResolvedValue(aiFound)
+      await withMiss()
+      expect(mockPreferences).toHaveBeenCalledTimes(1)
 
-    await click(aiButton()!)
+      await click(aiButton()!)
 
-    expect(
-      await screen.findByText(/Only this word was sent to an AI provider/)
-    ).toBeInTheDocument()
-    expect(apiService.updatePreferences).toHaveBeenCalledWith({
-      aiWordFallbackNoticeAck: true,
-    })
-  })
+      expect(mockPreferences).toHaveBeenCalledTimes(2)
+      expect(screen.getByText('n. 球')).toBeInTheDocument()
+      expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
+      expect(notice()).not.toBeInTheDocument()
+      expect(apiService.updatePreferences).not.toHaveBeenCalled()
+
+      await act(async () =>
+        resolve(
+          value === undefined
+            ? { success: false, status: 500 }
+            : {
+                success: true,
+                data: {
+                  aiWordFallbackNoticeAck: {
+                    value,
+                    effective: value ?? false,
+                    editable: true,
+                  },
+                },
+              }
+        )
+      )
+
+      if (value === true) {
+        expect(notice()).not.toBeInTheDocument()
+        expect(apiService.updatePreferences).not.toHaveBeenCalled()
+      } else {
+        expect(notice()).toBeInTheDocument()
+        expect(apiService.updatePreferences).toHaveBeenCalledTimes(1)
+        expect(apiService.updatePreferences).toHaveBeenCalledWith({
+          aiWordFallbackNoticeAck: true,
+        })
+      }
+      expect(mockRecord).toHaveBeenCalledTimes(1)
+    }
+  )
 })

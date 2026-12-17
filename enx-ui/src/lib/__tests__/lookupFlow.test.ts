@@ -19,6 +19,7 @@ function setup() {
       data: { queryCount: 4, known: true },
     }),
     recorded: jest.fn(),
+    readPreferences: jest.fn().mockResolvedValue({ success: true, data: {} }),
     aiWord: jest.fn<
       Promise<ApiResponse<unknown>>,
       [string, ExplanationLanguage?]
@@ -51,7 +52,7 @@ it('keeps the recorded count and known state across language reads, a failed one
   expect(view()).toMatchObject({
     answer: undefined,
     language: undefined,
-    switchShown: true,
+    switchEligible: true,
     error: { error: 'Boom' },
   })
   await flow.switchTo('en')

@@ -150,13 +150,14 @@ export interface ExplanationLanguageView {
 }
 
 export type PreferencesData = Record<PreferenceKey, PreferenceView> & {
-  // Missing from an older server's response.
+  // These members may be missing from an older server's response.
   explanationLanguage?: ExplanationLanguageView
+  explanationLanguageSwitch?: PreferenceView
 }
 
 // A partial update: null returns the key to its default.
 export type PreferenceChanges = Partial<
-  Record<PreferenceKey, boolean | null>
+  Record<PreferenceKey | 'explanationLanguageSwitch', boolean | null>
 > & { explanationLanguage?: string | null }
 
 export interface CheckoutSessionData {
