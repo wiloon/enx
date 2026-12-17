@@ -294,7 +294,11 @@ func TestSentencePromptsRenderChineseAndMixedSources(t *testing.T) {
 						paired := format == "paired"
 						if paired {
 							pairs := []any{map[string]string{"original": source.text, "translation": output.sentence}}
-							reply["pairs"], want["pairs"] = pairs, pairs
+							want["pairs"] = pairs
+							if output.language == dictionary.LanguageEnglish {
+								pairs = append(pairs, map[string]string{"original": source.text, "translation": "Please 重启 the router."})
+							}
+							reply["pairs"] = pairs
 						}
 						rawReply := output.sentence
 						if paired || endpoint == withWords {

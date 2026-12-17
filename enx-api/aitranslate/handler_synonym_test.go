@@ -103,14 +103,15 @@ func TestWordInContextUnusableSynonymKeepsTheGloss(t *testing.T) {
 	}
 }
 
-func TestWordInContextSynonymKeepsHanEchoedFromTheSource(t *testing.T) {
+func TestWordInContextDropsSynonymWithHan(t *testing.T) {
 	got := callIn(t, dictionary.LanguageEnglish, inContext,
 		`{"sentence":"The sign said 北京.","word":"sign"}`, `{"word":"a board","why":"","synonym":"board with 北京"}`)
 	var resp map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(got.body), &resp); err != nil {
 		t.Fatal(err)
 	}
-	wantMember(t, resp, "synonym", `"board with 北京"`)
+	wantMember(t, resp, "synonym", "")
+	wantMember(t, resp, "chinese", `"a board"`)
 }
 
 // A reply that is not valid JSON as a whole is recovered field by field and
@@ -226,18 +227,20 @@ func TestCombinedSynonymNeedsAUsableGlossAndEnglish(t *testing.T) {
 	}
 }
 
-func TestCombinedHanSynonymIsCheckedAgainstItsOwnWord(t *testing.T) {
-	reply := `{"sentence":"A board showed 北京.","words":[` +
+func TestCombinedDropsSynonymWithHanAndKeepsEnglishSynonym(t *testing.T) {
+	reply := `{"sentence":"A board showed Beijing.","words":[` +
 		`{"word":"sign","chinese":"a board","synonym":"board with 北京"},` +
-		`{"word":"said","chinese":"showed","synonym":"说"}]}`
+		`{"word":"said","chinese":"showed","synonym":"displayed"}]}`
 	got := callIn(t, dictionary.LanguageEnglish, withWords,
 		`{"sentence":"The sign said 北京.","words":[{"word":"sign"},{"word":"said"}]}`, reply)
 	var resp map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(got.body), &resp); err != nil {
 		t.Fatal(err)
 	}
+	wantMember(t, resp, "chinese", `"A board showed Beijing."`)
 	words := combinedEntries(t, resp)
-	wantMember(t, words[0], "synonym", `"board with 北京"`)
-	wantMember(t, words[1], "synonym", "")
+	wantMember(t, words[0], "synonym", "")
+	wantMember(t, words[0], "chinese", `"a board"`)
+	wantMember(t, words[1], "synonym", `"displayed"`)
 	wantMember(t, words[1], "chinese", `"showed"`)
 }

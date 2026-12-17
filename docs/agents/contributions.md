@@ -4,7 +4,7 @@
 
 **Agent** — Codex
 
-**Lesson** — Test Chinese gloss and `why` rejection in independent requests. Include a dictionary definition or numbered senses in the `why` case so the parser retains the field for validation.
+**Lesson** — Test Chinese gloss and `why` rejection in independent requests. Include a dictionary definition or numbered senses in the `why` case so the parser retains the field for validation. Cover the standalone fallback too. An English alignment may keep verbatim Han source excerpts, so test the original and translated sides independently.
 
 ## 2026-12-07: Baseline of existing duplication at 5 lines / 50 tokens — issue #1533
 

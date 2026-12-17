@@ -19,7 +19,7 @@ const SourceRule = "The source can be English, Chinese, or a mix of both, includ
 // Rendering rules are shared by the plain, paired and combined prompts.
 const (
 	ChineseRenderingRule = "Translate the entire source faithfully into natural, fluent Simplified Chinese."
-	EnglishRenderingRule = "Render the entire source faithfully in simpler English. Translate any Chinese and simplify any English. Preserve source names or quote source excerpts when needed."
+	EnglishRenderingRule = "Render the entire source faithfully in simpler English. Translate any Chinese and simplify any English. Use English names or romanization for Chinese names."
 )
 
 // SystemPrompt asks for the translation and nothing else, so the reply can be
@@ -51,9 +51,9 @@ func CallEnglish(ctx context.Context, chat llm.Chat, text string) (string, aiusa
 	return chat(ctx, "translate_sentence", Temperature, EnglishSystemPrompt, text)
 }
 
-// CheckEnglish rejects a restatement of source that is in Chinese.
-func CheckEnglish(raw, source string) error {
-	if en.IsChineseRendering(raw, source) {
+// CheckEnglish rejects generated English text containing Han characters.
+func CheckEnglish(raw string) error {
+	if en.ContainsHan(raw) {
 		return en.ErrChineseReply
 	}
 	return nil

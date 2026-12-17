@@ -119,8 +119,8 @@ func BuildDictionaryContent(sentence, word string, dict Dictionary) string {
 
 // CheckEnglish rejects an English-mode result written in Chinese. It is not
 // part of ParseResult, so a Chinese reply is not asked for again.
-func CheckEnglish(res Result, sentence, word string) error {
-	if en.IsChinese(res.WordChinese, sentence, word) || en.IsChinese(res.Why, sentence, word) {
+func CheckEnglish(res Result) error {
+	if en.ContainsHan(res.WordChinese) || en.ContainsHan(res.Why) {
 		return en.ErrChineseReply
 	}
 	return nil

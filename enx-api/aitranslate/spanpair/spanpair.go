@@ -5,7 +5,10 @@ package spanpair
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
+
+	"enx-api/aitranslate/en"
 )
 
 // Pair is one excerpt of the original sentence and the excerpt of the
@@ -13,6 +16,14 @@ import (
 type Pair struct {
 	Original    string `json:"original"`
 	Translation string `json:"translation"`
+}
+
+// DropHanTranslations removes unusable English alignment pairs. Original
+// excerpts are copied from the source and may contain Han characters.
+func DropHanTranslations(pairs []Pair) []Pair {
+	return slices.DeleteFunc(pairs, func(pair Pair) bool {
+		return en.ContainsHan(pair.Translation)
+	})
 }
 
 // Rules is the part of a paired prompt that explains the "pairs" field.
