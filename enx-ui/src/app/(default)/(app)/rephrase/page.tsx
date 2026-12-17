@@ -46,6 +46,7 @@ export default function RephrasePage() {
 
   // Count Unicode code points, matching the backend's rune-based cap.
   const charCount = [...input].length
+  const nearLimit = charCount >= MAX_CHARS * 0.9
   const tooLong = charCount > MAX_CHARS
   const canSubmit = input.trim().length > 0 && !tooLong && !mutation.isPending
   const canClear = input.length > 0 || mutation.isSuccess || mutation.isError
@@ -88,102 +89,99 @@ export default function RephrasePage() {
   const result = mutation.data
 
   return (
-    <div className="container mx-auto max-w-2xl space-y-4 p-6 md:p-8">
+    <div className="container mx-auto max-w-2xl space-y-6 p-6 md:p-8">
       <PageHeader
         title="Rephrase"
         description="Turn Chinese or rough English into idiomatic workplace English."
       />
-      <Card>
-        <CardContent className="space-y-6">
-          <form onSubmit={handleSubmit} className="space-y-2">
-            <Label htmlFor="rephrase-input">
-              Type in Chinese or rough English
-            </Label>
-            <textarea
-              id="rephrase-input"
-              ref={inputRef}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              onFocus={handleFocus}
-              rows={4}
-              placeholder="What do you want to say?"
-              className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <div className="flex items-center justify-between">
-              <span
-                className={`text-xs ${tooLong ? 'text-destructive' : 'text-muted-foreground'}`}
+      <form
+        onSubmit={handleSubmit}
+        className="rounded-xl border bg-card shadow-xs focus-within:ring-2 focus-within:ring-ring"
+      >
+        <Label htmlFor="rephrase-input" className="sr-only">
+          Type in Chinese or rough English
+        </Label>
+        <textarea
+          id="rephrase-input"
+          ref={inputRef}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={handleKeyDown}
+          onFocus={handleFocus}
+          placeholder="What do you want to say?"
+          className="field-sizing-content block max-h-[60vh] min-h-24 w-full resize-none overflow-y-auto border-0 bg-transparent px-4 py-3 text-base outline-none"
+        />
+        <div className="flex items-center gap-3 px-4 pb-3">
+          {nearLimit && (
+            <span
+              className={`text-xs ${tooLong ? 'text-destructive' : 'text-muted-foreground'}`}
+            >
+              {charCount} / {MAX_CHARS}
+            </span>
+          )}
+          <div className="ml-auto flex items-center gap-2">
+            {canClear && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={handleClear}
+                title="Clear (Esc)"
               >
-                {charCount} / {MAX_CHARS}
-              </span>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={handleClear}
-                  disabled={!canClear}
-                  title="Clear (Esc)"
-                >
-                  Clear
-                </Button>
-                <Button type="submit" disabled={!canSubmit}>
-                  {mutation.isPending ? 'Rephrasing…' : 'Rephrase'}
-                </Button>
-              </div>
+                Clear
+              </Button>
+            )}
+            <Button type="submit" variant="brand" disabled={!canSubmit}>
+              {mutation.isPending ? 'Rephrasing…' : 'Rephrase'}
+            </Button>
+          </div>
+        </div>
+      </form>
+
+      {mutation.isError && (
+        <div className="text-sm text-destructive">{mutation.error.message}</div>
+      )}
+
+      {result && (
+        <Card>
+          <CardContent className="space-y-6">
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-lg font-medium">{result.idiomatic}</p>
+              <CopyButton text={result.idiomatic} />
             </div>
-          </form>
 
-          {mutation.isError && (
-            <div className="text-sm text-destructive">
-              {mutation.error.message}
-            </div>
-          )}
-
-          {result && (
-            <div className="space-y-6">
-              <div className="space-y-2">
-                <div className="flex items-start justify-between gap-3">
-                  <p className="text-lg font-medium">{result.idiomatic}</p>
-                  <CopyButton text={result.idiomatic} />
-                </div>
-              </div>
-
-              {result.alternatives.length > 0 && (
-                <div className="space-y-3">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    Alternatives
-                  </h3>
-                  {result.alternatives.map((alt, i) => (
-                    <div
-                      key={i}
-                      className="flex items-start justify-between gap-3"
-                    >
-                      <div className="space-y-1">
-                        <Badge variant="secondary">{alt.register}</Badge>
-                        <p>{alt.text}</p>
-                      </div>
-                      <CopyButton text={alt.text} />
+            {result.alternatives.length > 0 && (
+              <div className="space-y-3">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Alternatives
+                </h3>
+                {result.alternatives.map((alt, i) => (
+                  <div
+                    key={i}
+                    className="flex items-start justify-between gap-3"
+                  >
+                    <div className="space-y-1">
+                      <Badge variant="secondary">{alt.register}</Badge>
+                      <p>{alt.text}</p>
                     </div>
-                  ))}
-                </div>
-              )}
+                    <CopyButton text={alt.text} />
+                  </div>
+                ))}
+              </div>
+            )}
 
-              {result.notes.length > 0 && (
-                <div className="space-y-2">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    Notes
-                  </h3>
-                  <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-                    {result.notes.map((note, i) => (
-                      <li key={i}>{note}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            {result.notes.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-foreground">Notes</h3>
+                <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                  {result.notes.map((note, i) => (
+                    <li key={i}>{note}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   )
 }
