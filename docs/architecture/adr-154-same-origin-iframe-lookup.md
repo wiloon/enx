@@ -1,6 +1,6 @@
 # ADR-154：学习模式按需覆盖同源 iframe
 
-status: proposed
+status: accepted
 
 ## 背景
 
