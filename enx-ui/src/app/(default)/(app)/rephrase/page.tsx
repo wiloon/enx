@@ -46,6 +46,7 @@ export default function RephrasePage() {
 
   // Count Unicode code points, matching the backend's rune-based cap.
   const charCount = [...input].length
+  const nearLimit = charCount >= MAX_CHARS * 0.9
   const tooLong = charCount > MAX_CHARS
   const canSubmit = input.trim().length > 0 && !tooLong && !mutation.isPending
   const canClear = input.length > 0 || mutation.isSuccess || mutation.isError
@@ -111,12 +112,14 @@ export default function RephrasePage() {
               className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-base shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
             <div className="flex items-center justify-between">
-              <span
-                className={`text-xs ${tooLong ? 'text-destructive' : 'text-muted-foreground'}`}
-              >
-                {charCount} / {MAX_CHARS}
-              </span>
-              <div className="flex items-center gap-2">
+              {nearLimit && (
+                <span
+                  className={`text-xs ${tooLong ? 'text-destructive' : 'text-muted-foreground'}`}
+                >
+                  {charCount} / {MAX_CHARS}
+                </span>
+              )}
+              <div className="ml-auto flex items-center gap-2">
                 {canClear && (
                   <Button
                     type="button"

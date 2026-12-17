@@ -41,23 +41,46 @@ it('disables submit until there is input', () => {
   expect(button).toBeEnabled()
 })
 
-it('blocks submission when the input exceeds 200 characters', () => {
+it('shows the counter starting at 180 Unicode code points', () => {
   renderPage()
-  fireEvent.change(screen.getByLabelText(/Type in Chinese or rough English/i), {
-    target: { value: '字'.repeat(201) },
+  const box = screen.getByRole('textbox', {
+    name: 'Type in Chinese or rough English',
   })
+  const belowThreshold = `😀${'字'.repeat(178)}`
+  fireEvent.change(box, { target: { value: belowThreshold } })
+  expect(screen.queryByText(/\d+ \/ 200/)).not.toBeInTheDocument()
 
-  expect(screen.getByText('201 / 200')).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Rephrase' })).toBeDisabled()
+  fireEvent.change(box, { target: { value: `${belowThreshold}字` } })
+  expect(screen.getByText('180 / 200')).toHaveClass('text-muted-foreground')
+})
+
+it('marks 201 Unicode code points as destructive and blocks submission', () => {
+  renderPage()
+  const box = screen.getByLabelText(/Type in Chinese or rough English/i)
+  fireEvent.change(box, { target: { value: `😀${'字'.repeat(200)}` } })
+
+  expect(screen.getByText('201 / 200')).toHaveClass('text-destructive')
+  const submit = screen.getByRole('button', { name: 'Rephrase' })
+  expect(submit).toBeDisabled()
+  fireEvent.click(submit)
+  fireEvent.keyDown(box, { key: 'Enter' })
   expect(mockRephrase).not.toHaveBeenCalled()
 })
 
-it('allows exactly 200 characters', () => {
+it('submits exactly 200 Unicode code points', async () => {
+  const input = `😀${'字'.repeat(199)}`
+  mockRephrase.mockResolvedValue({ success: true, data: okData })
   renderPage()
   fireEvent.change(screen.getByLabelText(/Type in Chinese or rough English/i), {
-    target: { value: '字'.repeat(200) },
+    target: { value: input },
   })
-  expect(screen.getByRole('button', { name: 'Rephrase' })).toBeEnabled()
+
+  expect(screen.getByText('200 / 200')).toHaveClass('text-muted-foreground')
+  const submit = screen.getByRole('button', { name: 'Rephrase' })
+  expect(submit).toBeEnabled()
+  fireEvent.click(submit)
+  await screen.findByText(okData.idiomatic)
+  expect(mockRephrase).toHaveBeenCalledWith(input)
 })
 
 it('submits the trimmed input and renders the idiomatic rendering, alternatives, and notes', async () => {
@@ -125,24 +148,31 @@ it('clears the box and the previous result via the Clear button', async () => {
 it.each([
   ['result', { success: true, data: okData }, okData.idiomatic],
   ['error', { success: false, error: 'Rephrase failed' }, 'Rephrase failed'],
-] as const)('can clear a retained %s after erasing the input', async (_, response, message) => {
-  mockRephrase.mockResolvedValue(response)
-  renderPage()
+] as const)(
+  'can clear a retained %s after erasing the input',
+  async (_, response, message) => {
+    mockRephrase.mockResolvedValue(response)
+    renderPage()
 
-  const box = screen.getByRole('textbox', { name: 'Type in Chinese or rough English' })
-  fireEvent.change(box, { target: { value: '你好' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Rephrase' }))
-  const feedback = await screen.findByText(message)
+    const box = screen.getByRole('textbox', {
+      name: 'Type in Chinese or rough English',
+    })
+    fireEvent.change(box, { target: { value: '你好' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Rephrase' }))
+    const feedback = await screen.findByText(message)
 
-  fireEvent.change(box, { target: { value: '' } })
-  expect(feedback).toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    fireEvent.change(box, { target: { value: '' } })
+    expect(feedback).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
 
-  expect(feedback).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument()
-  expect(box).toHaveValue('')
-  expect(box).toHaveFocus()
-})
+    expect(feedback).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Clear' })
+    ).not.toBeInTheDocument()
+    expect(box).toHaveValue('')
+    expect(box).toHaveFocus()
+  }
+)
 
 it('Escape clears the box, but not while composing an IME candidate', () => {
   renderPage()
@@ -158,7 +188,9 @@ it('Escape clears the box, but not while composing an IME candidate', () => {
 
 it('shows Clear only when there is input on a fresh page', () => {
   renderPage()
-  expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: 'Clear' })
+  ).not.toBeInTheDocument()
 
   fireEvent.change(screen.getByLabelText(/Type in Chinese or rough English/i), {
     target: { value: '你好' },
