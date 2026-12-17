@@ -37,11 +37,11 @@ export default function PopupHeader() {
         rel="noopener noreferrer"
         title="Open Catglish"
         aria-label={tag ? `Open Catglish (${tag.text} build)` : 'Open Catglish'}
-        className="group flex flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 transition hover:bg-muted"
+        className="group flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5 transition hover:bg-muted"
       >
         <CatglishLogo className="h-8 w-8 shrink-0" />
-        <div className="flex-1 leading-tight">
-          <p className="flex items-center gap-1 whitespace-nowrap text-sm font-semibold text-foreground">
+        <div className="min-w-0 flex-1 leading-tight">
+          <p className="flex flex-wrap items-center gap-1 text-sm font-semibold text-foreground">
             Catglish
             <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5 text-muted-foreground transition group-hover:text-foreground" />
             {tag && (
@@ -63,7 +63,7 @@ export default function PopupHeader() {
         onClick={openOptions}
         title="Settings"
         aria-label="Settings"
-        className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
+        className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
       >
         <Cog6ToothIcon className="h-[18px] w-[18px]" />
       </button>

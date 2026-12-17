@@ -4,7 +4,6 @@ import { errorAtom, signingOutAtom } from '@/store/atoms'
 import { useAtom, useAtomValue } from 'jotai'
 import { useEffect, type ReactNode } from 'react'
 import { ArrowRightIcon } from '@heroicons/react/24/outline'
-import CatglishLogo from '@/components/CatglishLogo'
 
 interface LoginProps {
   onLoginSuccess?: () => void
@@ -62,14 +61,16 @@ export default function Login({
   return (
     <>
       {beforeSignIn}
-      <div className="px-4 py-7">
+      <section aria-labelledby="popup-sign-in-heading" className="px-4 py-6">
         <div className="flex flex-col items-center text-center">
-          <CatglishLogo className="h-14 w-14 rounded-2xl shadow-lg shadow-brand/20" />
-          <h2 className="mt-4 text-base font-semibold text-foreground">
+          <h2
+            id="popup-sign-in-heading"
+            className="text-base font-semibold text-foreground"
+          >
             Sign in to Catglish
           </h2>
-          <p className="mt-1.5 text-[13px] leading-relaxed text-muted-foreground">
-            Sign in to highlight new words and look them up as you read.
+          <p className="mt-1.5 text-[0.8125rem] leading-relaxed text-muted-foreground">
+            Highlight and look up words as you read.
           </p>
         </div>
 
@@ -82,16 +83,15 @@ export default function Login({
         <button
           type="button"
           onClick={openWebSignIn}
-          className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-2.5 text-sm font-medium text-brand-foreground shadow-md shadow-brand/25 transition hover:brightness-105 active:scale-[0.99]"
+          className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-2.5 text-sm font-medium text-brand-foreground shadow-md shadow-brand/25 transition hover:brightness-105 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
         >
           Sign in on the website
           <ArrowRightIcon className="h-4 w-4" />
         </button>
-        <p className="mt-2.5 text-center text-[11px] leading-relaxed text-muted-foreground">
-          This opens a new tab. Finish signing in there, then come back here and
-          the popup will refresh automatically.
+        <p className="mt-2.5 text-center text-[0.6875rem] leading-relaxed text-muted-foreground">
+          A new tab opens. Reopen this popup after signing in.
         </p>
-      </div>
+      </section>
     </>
   )
 }
