@@ -40,6 +40,10 @@ import {
 } from '@/lib/siteAdapters'
 import { watchTomeshelfRecognition } from './tomeshelfWatch'
 import {
+  intersectsPaintBox,
+  watchTomeshelfPaintViewport,
+} from './tomeshelfPaintViewport'
+import {
   isSelectionLookupExcluded,
   MAX_SELECTION_CODE_POINTS,
   selectionLookupKind,
@@ -758,24 +762,33 @@ const setupOverlayEventHandlers = (
 // unmounts and cleans up regardless.
 const hideCurrentOverlay = () => overlayController.hideCurrent()
 
-// The paint window (ADR-069 Decision 2): underlines only for the blocks
-// within about one screen of the viewport. The blocks are partitioned once
-// per processing run and kept while the highlight preference is off; each
-// active window has one instance and one observer, and clearing is terminal,
-// so a callback an old observer already queued paints nothing.
+// The paint window (ADR-069 Decision 2) keeps underlines near the viewport.
+// The block partition survives preference changes within the same document.
 const PAINT_WINDOW_MARGIN = '100% 0px'
 let articleBlocks = new Map<Element, { nodes: Text[]; text: string }>()
-let paintWindow: PaintWindow<Element> | null = null
-let paintObserver: IntersectionObserver | null = null
+let tomeshelfArticle: Element | undefined
+let paintWindow: PaintWindow<Element, Text> | null = null
+let stopPaintObservation: (() => void) | null = null
 
 const isBlockElement = (element: Element) =>
   isBlockDisplay(getComputedStyle(element).display)
 
 const stopPaintWindow = () => {
   paintWindow?.clear()
-  paintObserver?.disconnect()
+  stopPaintObservation?.()
   paintWindow = null
-  paintObserver = null
+  stopPaintObservation = null
+}
+
+const makeWordRange = (
+  node: Text,
+  start: number,
+  end: number,
+  range = document.createRange()
+) => {
+  range.setStart(node, start)
+  range.setEnd(node, end)
+  return range
 }
 
 const startPaintWindow = () => {
@@ -785,36 +798,78 @@ const startPaintWindow = () => {
   const instance = createPaintWindow<Element, Text, Range>({
     blockText: block => blocks.get(block)?.text ?? '',
     textNodes: block => blocks.get(block)?.nodes ?? [],
-    createRange: (node, start, end) => {
-      const range = document.createRange()
-      range.setStart(node, start)
-      range.setEnd(node, end)
-      return range
-    },
+    createRange: makeWordRange,
     registry: CSS.highlights,
     newRangeSet: () => new Highlight(),
     wordState: key => wordCache[key],
   })
-  // rootMargin does not reach into a nested scroll container; scrollMargin
-  // does, and also widens the document's own scroller. A rootMargin on top
-  // compounds with it: about nine viewports instead of three in Chromium.
-  const observer = new IntersectionObserver(
-    entries => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) instance.enter(entry.target)
-        else instance.leave(entry.target)
-      }
-    },
-    { rootMargin: '0px', scrollMargin: PAINT_WINDOW_MARGIN }
-  )
-  blocks.forEach((_nodes, block) => observer.observe(block))
   paintWindow = instance
-  paintObserver = observer
+  const observeBlocks = () => {
+    let active = true
+    // scrollMargin reaches nested scrollers. An additional rootMargin
+    // would compound it at the document's scroller.
+    const observer = new IntersectionObserver(
+      entries => {
+        if (!active) return
+        for (const entry of entries) {
+          if (entry.isIntersecting) instance.enter(entry.target)
+          else instance.leave(entry.target)
+        }
+      },
+      { rootMargin: '0px', scrollMargin: PAINT_WINDOW_MARGIN }
+    )
+    blocks.forEach((_nodes, block) => observer.observe(block))
+    return () => {
+      active = false
+      observer.disconnect()
+    }
+  }
+  if (!tomeshelfArticle) {
+    stopPaintObservation = observeBlocks()
+    return
+  }
+
+  const probe = document.createRange()
+  let stopBlocks: (() => void) | undefined
+  const stopViewport = watchTomeshelfPaintViewport(tomeshelfArticle, box => {
+    if (!box) {
+      if (!stopBlocks) {
+        for (const block of blocks.keys()) instance.leave(block)
+        stopBlocks = observeBlocks()
+      }
+      return
+    }
+    stopBlocks?.()
+    stopBlocks = undefined
+    const width = box.right - box.left
+    const buffered = { ...box, left: box.left - width, right: box.right + width }
+    for (const block of blocks.keys()) {
+      if (
+        width <= 0 ||
+        box.top >= box.bottom ||
+        !intersectsPaintBox(block.getClientRects(), buffered)
+      ) {
+        instance.leave(block)
+        continue
+      }
+      instance.enter(block, (node, start, end) =>
+        intersectsPaintBox(
+          makeWordRange(node, start, end, probe).getClientRects(),
+          buffered
+        )
+      )
+    }
+  })
+  stopPaintObservation = () => {
+    stopViewport()
+    stopBlocks?.()
+  }
 }
 
 const dropArticleBlocks = () => {
   stopPaintWindow()
   articleBlocks = new Map()
+  tomeshelfArticle = undefined
 }
 
 const highlightPreference = createHighlightPreference({
@@ -1018,11 +1073,19 @@ const processArticleContent = async (opts: {
 
     // Split the article into blocks on every run, whatever the review list
     // held, so a later first lookup can paint (ADR-069 Decision 2). The
-    // window paints the blocks near the viewport as the observer reports
-    // them; the article DOM is never touched.
+    // window paints near the viewport without touching the article DOM.
     dropArticleBlocks()
     let painting = false
     if (features.highlights) {
+      if (adapter.name === 'tomeshelf') {
+        const readerArticle = document.getElementById('tomeshelf-content')
+        if (
+          readerArticle &&
+          articleNodes.some(root => readerArticle.contains(root))
+        ) {
+          tomeshelfArticle = readerArticle
+        }
+      }
       articleNodes.forEach((root, i) => {
         const texts = countingTextByBlock(root, isBlockElement)
         for (const [block, nodes] of partitionBlocks(

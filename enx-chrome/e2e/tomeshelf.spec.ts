@@ -2,15 +2,110 @@
 // after an in-page document change.
 
 import { scaled } from './timeout-scale'
+import type { Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON, FIXTURE_ORIGIN } from './auth'
 import { expect, test } from './fixtures'
 import {
   clickWord,
+  afterNextFrames,
   enableLearningMode,
   getHighlightedWords,
   mockBackendFetch,
+  openSidePanel,
+  reviewWordsRequests,
+  setHighlightPref,
   waitForContentScript,
 } from './helpers'
+
+const paginatedPath = '/tomeshelf-paginated.html'
+const translation = 'A marsh bird takes flight.'
+
+const registeredWords = async (page: Page) =>
+  (await getHighlightedWords(page)).map(word => word.text)
+
+async function openPaginated(page: Page, extensionId: string, query = '') {
+  await mockBackendFetch(page.context(), {
+    wordData: { Id: 'w-stub', LoadCount: 3, Known: false },
+    reviewWords: [
+      'fox',
+      'robin',
+      'flies',
+      'crane',
+      'badger',
+      'zebra',
+      'cat',
+    ].map(word => [word, 1]),
+    sentenceReply: { chinese: translation },
+  })
+  await page.goto(paginatedPath + query)
+  await enableLearningMode(page, extensionId)
+  await waitForContentScript(page, { emptyReviewList: true })
+}
+
+async function expectUnderline(page: Page, word: string, bucket = 1) {
+  await afterNextFrames(page)
+  const range = await page
+    .locator('#tomeshelf-content p')
+    .filter({ hasText: word })
+    .first()
+    .evaluateHandle((paragraph, word) => {
+      const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const start = node.textContent!.indexOf(word)
+        if (start < 0) continue
+        const range = new Range()
+        range.setStart(node, start)
+        range.setEnd(node, start + word.length)
+        return range
+      }
+      throw new Error(`Missing fixture word: ${word}`)
+    }, word)
+  const clip = await range.evaluate(range => {
+    const { x, y, width, height } = range.getBoundingClientRect()
+    return {
+      x: Math.floor(x),
+      y: Math.floor(y),
+      width: Math.ceil(width),
+      height: Math.ceil(height) + 2,
+    }
+  })
+  const name = `enx-hl-${bucket}`
+  // Hide the production underline without changing its registry. Paint the
+  // independently located reference range using the same bucket's CSS.
+  const style = await page.evaluateHandle(name => {
+    const rules = document.querySelector<HTMLStyleElement>(
+      'style[data-enx-highlight-styles]'
+    )!.sheet!.cssRules
+    const rule = Array.from(rules).find(rule =>
+      rule.cssText.startsWith(`::highlight(${name})`)
+    )!
+    const style = document.createElement('style')
+    style.textContent =
+      rule.cssText.replace(name, 'e2e-reference') +
+      `::highlight(${name}) { text-decoration-line: none !important; }`
+    return document.head.appendChild(style)
+  }, name)
+  const plain = await page.screenshot({ clip })
+  await range.evaluate(range =>
+    CSS.highlights.set('e2e-reference', new Highlight(range))
+  )
+  const painted = await page.screenshot({ clip })
+  await style.evaluate(style => {
+    CSS.highlights.delete('e2e-reference')
+    style.remove()
+  })
+  await style.dispose()
+  await range.dispose()
+  expect(
+    painted.equals(plain),
+    `${word} reference underline changes pixels`
+  ).toBe(false)
+  await expect
+    .poll(async () => (await page.screenshot({ clip })).equals(painted), {
+      message: `${word} matches the independently painted underline`,
+    })
+    .toBe(true)
+}
 
 async function badgeText(
   page: import('@playwright/test').Page,
@@ -32,6 +127,119 @@ async function badgeText(
 
 test.describe('tomeshelf EPUB reader (ADR-088)', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+
+  test('paints a visible review word after a horizontal turn', async ({
+    page,
+    extensionId,
+    signedIn: _signedIn,
+  }) => {
+    await openPaginated(page, extensionId, '?wrapper')
+    const article = page.locator('#tomeshelf-content')
+    const contents = await article.innerHTML()
+    const requests = await reviewWordsRequests(page.context())
+    await page.locator('#forward').click()
+    await expect(page.locator('#reader')).toHaveJSProperty('scrollLeft', 240)
+    await expect(article).toHaveJSProperty('scrollLeft', 0)
+    await afterNextFrames(page)
+    await expectUnderline(page, 'robin')
+    await expect
+      .poll(() => registeredWords(page))
+      .toEqual(['fox', 'robin', 'flies'])
+    await page.locator('#forward').click()
+    await expect
+      .poll(() => registeredWords(page))
+      .toEqual(['robin', 'flies', 'crane'])
+    await page.locator('#back').click()
+    await expect
+      .poll(() => registeredWords(page))
+      .toEqual(['fox', 'robin', 'flies'])
+    for (let turn = 0; turn < 5; turn++) await page.locator('#forward').click()
+    await expect(page.locator('#reader')).toHaveJSProperty('scrollLeft', 1440)
+    await afterNextFrames(page)
+    await expectUnderline(page, 'zebra')
+    await expect.poll(() => registeredWords(page)).toEqual(['zebra'])
+    expect(await article.innerHTML()).toBe(contents)
+    expect(await reviewWordsRequests(page.context())).toEqual(requests)
+  })
+
+  test('paints at the restored spread and underlines a first lookup there', async ({
+    page,
+    extensionId,
+    context,
+    signedIn: _signedIn,
+  }) => {
+    const path = paginatedPath + '?restored'
+    await openPaginated(page, extensionId, '?restored')
+    const article = page.locator('#tomeshelf-content')
+    await expect(article).toHaveJSProperty('scrollLeft', 480)
+    await expect
+      .poll(() => registeredWords(page))
+      .toEqual(['robin', 'flies', 'crane'])
+    await expectUnderline(page, 'flies')
+    await page.locator('#forward').click()
+    await expect(article).toHaveJSProperty('scrollLeft', 720)
+    await expectUnderline(page, 'crane')
+    await page.locator('#back').click()
+
+    const panel = await openSidePanel(context, extensionId, path)
+    const popover = await clickWord(page, 'heron', '#tomeshelf-content span')
+    await expect(panel.getByTestId('sidepanel-card-heron')).toBeVisible()
+    await expect.poll(() => registeredWords(page)).toContain('heron')
+    await popover.getByTestId('word-popover-sentence-translation').click()
+    await expect(panel.getByTestId('sidepanel-sentence')).toContainText(
+      'The heron flies.'
+    )
+    await expect(panel.getByTestId('sidepanel-chinese')).toHaveText(translation)
+    await page.bringToFront()
+    await expectUnderline(page, 'heron', 2)
+  })
+
+  test('reclips a single spread as the viewport and reader resize', async ({
+    page,
+    extensionId,
+    signedIn: _signedIn,
+  }) => {
+    await page.setViewportSize({ width: 1100, height: 800 })
+    await openPaginated(page, extensionId, '?wide')
+    const article = page.locator('#tomeshelf-content')
+    await expect(article).toHaveJSProperty('scrollWidth', 1680)
+    await expect(article).toHaveJSProperty('clientWidth', 1680)
+    await expect.poll(() => registeredWords(page)).toEqual(['fox', 'robin'])
+    await expectUnderline(page, 'fox')
+
+    await page.addStyleTag({
+      content: '@media (max-width: 1000px) { #clip { width: 120px; } }',
+    })
+    await page.setViewportSize({ width: 980, height: 800 })
+    await expect.poll(() => registeredWords(page)).toEqual(['fox'])
+    await page.setViewportSize({ width: 1100, height: 800 })
+    await article.evaluate(element => (element.style.width = '240px'))
+    await expect.poll(() => registeredWords(page)).toEqual(['fox', 'robin'])
+    await page.locator('#forward').click()
+    await expect(article).toHaveJSProperty('scrollLeft', 240)
+    await expectUnderline(page, 'robin')
+  })
+
+  test('turns with highlights off and paints the current document after re-enabling', async ({
+    page,
+    extensionId,
+    signedIn: _signedIn,
+  }) => {
+    await openPaginated(page, extensionId)
+    await expect.poll(() => registeredWords(page)).toEqual(['fox', 'robin'])
+    await setHighlightPref(page, extensionId, false)
+    await expect.poll(() => registeredWords(page)).toEqual([])
+    await page.locator('#forward').click()
+    await page.locator('#forward').click()
+    await afterNextFrames(page)
+    expect(await registeredWords(page)).toEqual([])
+    await setHighlightPref(page, extensionId, true)
+    await expect
+      .poll(() => registeredWords(page))
+      .toEqual(['robin', 'flies', 'crane'])
+    await page.locator('#replace').click()
+    await expect.poll(() => registeredWords(page)).toEqual(['cat'])
+  })
 
   test.describe('endnote anchors', () => {
     test.beforeEach(
@@ -66,6 +274,7 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
           (await getHighlightedWords(page)).map(word => word.text)
         )
         .toContain('shocks')
+      await expectUnderline(page, 'shocks')
     })
 
     test('preserves navigation without lookup for an anchor with href', async ({

@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-17 — Tomeshelf paginated underlines (#2033)
+
+**Agent** — Codex
+
+**Lesson** — Check a fragmented paragraph's registered word ranges and rendered pixels independently. A range can be registered far outside the paint window, and registry membership alone cannot show whether the visible occurrence is underlined.
+
 ## 2026-12-16 — Mixed-source sentence translation (#1992)
 
 **Agent** — Codex
