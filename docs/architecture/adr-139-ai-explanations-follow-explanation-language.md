@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-153
 date: 2026-12-11
 related: adr-098（本 ADR 取代其决策 7 中关于语境释义和整句的部分）、adr-024（语境释义）、adr-008（多词划选的语境查询）、adr-129（解释语言）、adr-103（英英近义词、片段对应）、adr-133（英英查词）、#1237、#1764
 ---
