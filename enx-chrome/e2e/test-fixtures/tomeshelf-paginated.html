@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="generator" content="tomeshelf 1.0.0-e2e">
+<meta name="tomeshelf:restores-position" content="true">
+<title>Tomeshelf pagination</title>
+<style>
+  body { margin: 16px; background: white; color: black; }
+  #clip { width: 210px; overflow: clip; }
+  #reader, #tomeshelf-content { margin: 0; }
+  .scroller { width: 240px; overflow: hidden; }
+  #tomeshelf-content { height: 96px; columns: 240px; column-gap: 0; }
+  p { margin: 0; font: 18px/24px monospace; }
+</style>
+<button id="back">Back</button>
+<button id="forward">Forward</button>
+<button id="replace">Next document</button>
+<div id="clip"><div id="reader"><article id="tomeshelf-content"><p></p></article></div></div>
+<script>
+  const options = new URLSearchParams(location.search)
+  const article = document.querySelector('article')
+  const reader = options.has('wrapper') ? article.parentElement : article
+  reader.className = 'scroller'
+  article.querySelector('p').innerHTML = [
+    'The fox runs.',
+    'The robin sings.',
+    '<span>The heron flies.</span>',
+    'The crane waits.',
+    'The badger digs.',
+    'The otter swims.',
+    'The zebra grazes.',
+  ].map(sentence => sentence + '<br>Read this line.<br>Read another line.<br>Read the last line.').join('<br>')
+  if (options.has('wide')) reader.style.width = '1680px'
+  if (options.has('restored')) reader.scrollLeft = 480
+  for (const [id, direction] of [['back', -1], ['forward', 1]]) {
+    document.getElementById(id).onclick = () => { reader.scrollLeft += direction * 240 }
+  }
+  document.getElementById('replace').onclick = () => {
+    history.pushState({}, '', '/books/x/read/2')
+    reader.scrollLeft = 0
+    article.innerHTML = '<p>The cat lives in the second document.</p>'
+  }
+</script>
+</html>

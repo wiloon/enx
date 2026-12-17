@@ -86,8 +86,12 @@ export interface PaintWindowPorts<B, N extends { readonly data: string }, R> {
   wordState: (key: string) => WordData | undefined
 }
 
-export interface PaintWindow<B> {
-  enter(block: B): void
+export interface PaintWindow<B, N> {
+  // When supplied, admission is refreshed for this block on each call.
+  enter(
+    block: B,
+    admits?: (node: N, start: number, end: number) => boolean
+  ): void
   leave(block: B): void
   // Call after the word states have been updated; reads no storage.
   wordsChanged(words: readonly string[]): void
@@ -109,7 +113,7 @@ interface Position<N, R> {
 
 export const createPaintWindow = <B, N extends { readonly data: string }, R>(
   ports: PaintWindowPorts<B, N, R>
-): PaintWindow<B> => {
+): PaintWindow<B, N> => {
   const blockPositions = new Map<B, Position<N, R>[]>()
   const wordPositions = new Map<string, Set<Position<N, R>>>()
   // The bucket each word is painted in now. wordState already holds the new
@@ -179,17 +183,16 @@ export const createPaintWindow = <B, N extends { readonly data: string }, R>(
     paintedBucket.set(key, bucket)
   }
 
-  const enter = (block: B) => {
-    if (
-      cleared ||
-      blockPositions.has(block) ||
-      isChineseText(ports.blockText(block))
-    )
+  const enter: PaintWindow<B, N>['enter'] = (block, admits) => {
+    if (cleared) return
+    if (admits) leave(block)
+    if (blockPositions.has(block) || isChineseText(ports.blockText(block)))
       return
     const added = new Map<string, Position<N, R>[]>()
     const positions: Position<N, R>[] = []
     for (const node of ports.textNodes(block)) {
       for (const { word, start, end } of tokenizeWords(node.data)) {
+        if (admits && !admits(node, start, end)) continue
         const position = {
           node,
           start,
@@ -204,6 +207,7 @@ export const createPaintWindow = <B, N extends { readonly data: string }, R>(
         else added.set(position.key, [position])
       }
     }
+    if (admits && positions.length === 0) return
     blockPositions.set(block, positions)
 
     for (const [key, keyPositions] of added) {

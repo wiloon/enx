@@ -27,7 +27,7 @@ const wd = (overrides: Partial<WordData> = {}): WordData => ({
 
 let registry: Map<string, Set<FakeRange>>
 let words: Record<string, WordData>
-let pw: PaintWindow<Block>
+let pw: PaintWindow<Block, FakeNode>
 
 const block = (...texts: string[]): Block => texts.map(data => ({ data }))
 
@@ -60,6 +60,22 @@ beforeEach(() => {
 })
 
 describe('a block entering and leaving the window', () => {
+  it('indexes only admitted positions and refreshes admission within a block', () => {
+    const paragraph = block('fox dog fox')
+    words = { fox: wd() }
+    pw.enter(paragraph, (_node, start) => start < 7)
+    expect(pw.indexSize()).toEqual({ blocks: 1, words: 2 })
+    expect(painted()).toEqual({ 'enx-hl-1': ['fox'] })
+    change('dog', wd())
+    expect(painted()).toEqual({ 'enx-hl-1': ['fox', 'dog'] })
+
+    pw.enter(paragraph, (_node, start) => start === 8)
+    expect(pw.indexSize()).toEqual({ blocks: 1, words: 1 })
+    expect([...registry.get('enx-hl-1')!].map(range => range.start)).toEqual([
+      8,
+    ])
+  })
+
   it('underlines its review list words on entering and removes them on leaving', () => {
     words = { fox: wd(), dog: wd({ LoadCount: 9 }) }
     const b = block('the fox and the dog', 'a fox again')

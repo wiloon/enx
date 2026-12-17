@@ -1,0 +1,131 @@
+interface Box {
+  left: number
+  right: number
+  top: number
+  bottom: number
+}
+
+export function intersectsPaintBox(rects: DOMRectList, box: Box): boolean {
+  return Array.from(rects).some(
+    rect =>
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.left < box.right &&
+      rect.right > box.left &&
+      rect.top < box.bottom &&
+      rect.bottom > box.top
+  )
+}
+
+const clientBox = (element: Element): Box => {
+  const rect = element.getBoundingClientRect()
+  const left = rect.left + element.clientLeft
+  const top = rect.top + element.clientTop
+  return {
+    left,
+    top,
+    right: left + element.clientWidth,
+    bottom: top + element.clientHeight,
+  }
+}
+
+const scrolls = (overflow: string) =>
+  ['auto', 'scroll', 'hidden'].includes(overflow)
+
+function ancestorsOf(article: Element): Element[] {
+  const ancestors = []
+  for (
+    let element: Element | null = article;
+    element;
+    element = element.parentElement
+  ) {
+    ancestors.push(element)
+  }
+  return ancestors
+}
+
+function resolveViewport(ancestors: readonly Element[]) {
+  const styled = ancestors.map(element => ({
+    element,
+    style: getComputedStyle(element),
+  }))
+  const paginated = styled.some(
+    ({ element, style }) =>
+      style.writingMode.startsWith('horizontal') &&
+      (style.columnWidth !== 'auto' || Number(style.columnCount) > 1) &&
+      // getComputedStyle resolves auto height to pixels, even for an
+      // unconstrained multicolumn element that grows with its text.
+      (!['auto', undefined].includes(
+        element.computedStyleMap().get('block-size')?.toString()
+      ) ||
+        style.maxBlockSize !== 'none')
+  )
+  if (!paginated) return null
+
+  const candidates = styled.filter(({ style }) => scrolls(style.overflowX))
+  const owner =
+    candidates.find(({ element }) => element.scrollWidth > element.clientWidth)
+      ?.element ??
+    candidates[0]?.element ??
+    ancestors[0]
+  const box = clientBox(owner)
+  for (const { element, style } of styled) {
+    if (
+      element === owner ||
+      (style.overflowX === 'visible' && style.overflowY === 'visible')
+    )
+      continue
+    const clip = clientBox(element)
+    if (style.overflowX !== 'visible') {
+      box.left = Math.max(box.left, clip.left)
+      box.right = Math.min(box.right, clip.right)
+    }
+    if (style.overflowY !== 'visible') {
+      box.top = Math.max(box.top, clip.top)
+      box.bottom = Math.min(box.bottom, clip.bottom)
+    }
+  }
+  box.left = Math.max(box.left, 0)
+  box.top = Math.max(box.top, 0)
+  box.right = Math.min(box.right, document.documentElement.clientWidth)
+  box.bottom = Math.min(box.bottom, document.documentElement.clientHeight)
+  return { owner, box }
+}
+
+export function watchTomeshelfPaintViewport(
+  article: Element,
+  update: (box: Box | null) => void
+) {
+  const ancestors = ancestorsOf(article)
+  let owner: Element | undefined
+  let frame: number | undefined
+  let stopped = false
+
+  function refresh() {
+    frame = undefined
+    if (stopped) return
+    const viewport = resolveViewport(ancestors)
+    if (viewport?.owner !== owner) {
+      owner?.removeEventListener('scroll', schedule)
+      owner = viewport?.owner
+      owner?.addEventListener('scroll', schedule)
+    }
+    update(viewport?.box ?? null)
+  }
+
+  function schedule() {
+    if (!stopped && frame === undefined) frame = requestAnimationFrame(refresh)
+  }
+
+  const resize = new ResizeObserver(schedule)
+  ancestors.forEach(element => resize.observe(element))
+  window.addEventListener('resize', schedule)
+  refresh()
+  return () => {
+    stopped = true
+    if (frame !== undefined) cancelAnimationFrame(frame)
+    resize.disconnect()
+    owner?.removeEventListener('scroll', schedule)
+    window.removeEventListener('resize', schedule)
+  }
+}
