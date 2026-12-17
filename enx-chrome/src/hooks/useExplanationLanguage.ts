@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   afterRead,
   afterSave,
   explanationLanguageControl,
+  explanationLanguageSwitchControl,
   openingState,
   saveStarted,
+  type ExplanationLanguageChange,
 } from '@/lib/explanationLanguage'
 import {
   fetchPreferences,
@@ -20,6 +22,7 @@ export const useExplanationLanguage = (
   enabled = true
 ) => {
   const [state, setState] = useState(() => openingState(null))
+  const saveInFlight = useRef(false)
 
   useEffect(() => {
     if (!enabled) return
@@ -38,14 +41,33 @@ export const useExplanationLanguage = (
   }, [read, enabled])
 
   const control = explanationLanguageControl(state)
+  const switchControl = explanationLanguageSwitchControl(state)
+
+  const save = async (change: ExplanationLanguageChange): Promise<boolean> => {
+    // Guard calls that arrive before React commits the disabled controls.
+    if (saveInFlight.current) return false
+    saveInFlight.current = true
+    setState(current => saveStarted(current, change))
+    try {
+      const result = await updatePreferences(change)
+      setState(current => afterSave(current, result))
+      return result.ok
+    } finally {
+      saveInFlight.current = false
+    }
+  }
 
   const choose = async (value: string): Promise<boolean> => {
     if (!control || control.disabled || control.selected === value) return false
-    setState(current => saveStarted(current, value))
-    const result = await updatePreferences({ explanationLanguage: value })
-    setState(current => afterSave(current, result))
-    return result.ok
+    return save({ explanationLanguage: value })
   }
 
-  return { state, control, choose }
+  const chooseSwitch = async (checked: boolean): Promise<boolean> => {
+    if (!switchControl || switchControl.disabled || switchControl.checked === checked) {
+      return false
+    }
+    return save({ explanationLanguageSwitch: checked })
+  }
+
+  return { state, control, choose, switchControl, chooseSwitch }
 }

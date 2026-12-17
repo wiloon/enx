@@ -22,12 +22,16 @@ export const EXPLANATION_LANGUAGES = [
 
 export const SAVE_FAILED_MESSAGE = "Couldn't save the explanation language."
 
+export type ExplanationLanguageChange =
+  | { explanationLanguage: string; explanationLanguageSwitch?: never }
+  | { explanationLanguageSwitch: boolean; explanationLanguage?: never }
+
 export type ExplanationLanguageState = {
   read: 'loading' | 'ready' | 'unavailable' | 'signed-out'
   // What the server last said: the cached copy until the read answers.
   preferences: PreferencesData | null
   // The value being saved, or null when no save is in flight.
-  saving: string | null
+  saving: ExplanationLanguageChange | null
   saveFailed: boolean
 }
 
@@ -53,10 +57,10 @@ export const afterRead = (
 
 export const saveStarted = (
   state: ExplanationLanguageState,
-  value: string
+  change: ExplanationLanguageChange
 ): ExplanationLanguageState => ({
   ...state,
-  saving: value,
+  saving: change,
   saveFailed: false,
 })
 
@@ -76,19 +80,31 @@ export type ExplanationLanguageControl = {
   disabled: boolean
 }
 
+const preferenceControlDisabled = (
+  { read, saving }: ExplanationLanguageState,
+  editable: boolean
+): boolean => read !== 'ready' || saving !== null || !editable
+
 // null means no control at all: signed out, or neither the server nor the
 // cache has the preference (an older server).
-export const explanationLanguageControl = ({
-  read,
-  preferences,
-  saving,
-}: ExplanationLanguageState): ExplanationLanguageControl | null => {
-  const member = preferences?.explanationLanguage
-  if (read === 'signed-out' || !member) return null
-  const value = saving ?? member.effective
+export const explanationLanguageControl = (
+  state: ExplanationLanguageState
+): ExplanationLanguageControl | null => {
+  const member = state.preferences?.explanationLanguage
+  if (state.read === 'signed-out' || !member) return null
+  const value = state.saving?.explanationLanguage ?? member.effective
   return {
     selected: EXPLANATION_LANGUAGES.some(l => l.value === value) ? value : null,
-    disabled: read !== 'ready' || saving !== null || !member.editable,
+    disabled: preferenceControlDisabled(state, member.editable),
+  }
+}
+
+export const explanationLanguageSwitchControl = (state: ExplanationLanguageState) => {
+  const member = state.preferences?.explanationLanguageSwitch
+  if (state.read === 'signed-out' || !member) return null
+  return {
+    checked: state.saving?.explanationLanguageSwitch ?? member.effective,
+    disabled: preferenceControlDisabled(state, member.editable),
   }
 }
 
