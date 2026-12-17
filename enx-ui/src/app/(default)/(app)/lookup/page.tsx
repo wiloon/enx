@@ -11,6 +11,7 @@ import {
   canSwitch,
   createLookupFlow,
   initialLookupView,
+  showLanguageControls,
   type LookupView,
 } from '@/lib/lookupFlow'
 import { Button } from '@/components/ui/button'
@@ -108,6 +109,7 @@ export default function WordLookupPage() {
             ? apiService.dictionaryEntries(word, language)
             : apiService.dictionaryEntries(word),
         record: (id) => apiService.recordWordLookup(id),
+        readPreferences: () => apiService.getPreferences(),
         aiWord: (word, language) =>
           language
             ? apiService.aiWord(word, language)
@@ -149,11 +151,16 @@ export default function WordLookupPage() {
         pending={view.reading === 'search'}
       />
 
-      {view.switchShown && (
+      {showLanguageControls(view) && (
         <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
           <SaveExplanationLanguage
-            shown={answer?.kind === 'result' && answer.word.ExplanationLanguage}
-            definitionShown={answer?.kind === 'result'}
+            shown={
+              answer?.kind === 'result'
+                ? answer.word.ExplanationLanguage
+                : undefined
+            }
+            saved={view.languageControls?.savedLanguage}
+            onSaved={flow.savedLanguageChanged}
           />
           <ExplanationLanguageSwitch
             value={view.language}
