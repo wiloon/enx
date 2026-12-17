@@ -10,7 +10,7 @@ The explanation language is **not** the UI language: that is the site's `/zh` ch
 - The first time the server needs it for a user with no saved value, it infers one from the browser's language and saves it. After that only the saved value is used, in every browser and on every device.
 - The user can change the saved value in three places: the enx-ui settings dropdown, the extension's Options dropdown, and the "Always explain in …" control on the word popover and on Word Lookup (`/lookup`).
 - The word popover and Word Lookup have a `中 / EN` switch. It shows the word in the other language for the rest of the page visit and saves nothing; the "Always explain in …" control next to it saves.
-- The extension's side panel has the same `中 / EN` switch at its top, for the page in its tab: it shows and sets that page's current language, saves nothing, and notes "Applies to this page only" when the page's language differs from the saved preference.
+- The extension's side panel has a left-aligned "Explanation language" row with the same `中 / EN` switch above History or the empty hint. It shows and sets the current explanation language for the page in its tab, saves nothing, and notes "Applies to this page only" when the page's language differs from the saved preference.
 - An anonymous reader (no account) has no preference. An anonymous lookup is answered in the language its own request names or infers, and the popover has the same `中 / EN` switch (see the rules table).
 - Not every surface follows the current preference: side-panel cards keep the language they were looked up in, the extension's local dictionary cache holds both languages, and the review session sends no cards to a user whose preference is `en`.
 
