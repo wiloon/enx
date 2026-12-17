@@ -931,6 +931,17 @@ describe('explanation language switch', () => {
     const mockGet = apiService.getPreferences as jest.Mock
     const mockPut = apiService.updatePreferences as jest.Mock
 
+    const lookUpWithCachedPreference = async () => {
+      mockLookup.mockResolvedValue(english)
+      renderPage(withCachedPreference('zh-Hans'))
+      await search('run')
+
+      expect(mockGet).toHaveBeenCalledTimes(1)
+      expect(group()).not.toBeInTheDocument()
+      expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
+      expect(saveButton(SAVE_EN)).not.toBeInTheDocument()
+    }
+
     it('offers the shown language when it differs from the fresh preference', async () => {
       const answer = deferred()
       mockLookup.mockReturnValueOnce(answer.promise).mockResolvedValue(english)
@@ -978,33 +989,16 @@ describe('explanation language switch', () => {
 
     it('stays hidden while the fresh read is pending, whatever a cached entry says', async () => {
       const read = deferred()
-      mockLookup.mockResolvedValue(english)
       mockGet.mockReturnValue(read.promise)
-      renderPage(withCachedPreference('zh-Hans'))
-
-      await search('run')
-      await act(async () => {})
-      expect(mockGet).toHaveBeenCalledTimes(1)
-      expect(group()).not.toBeInTheDocument()
-      expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
-      expect(saveButton(SAVE_EN)).not.toBeInTheDocument()
+      await lookUpWithCachedPreference()
 
       await act(async () => read.resolve(prefs('zh-Hans')))
       expect(await screen.findByRole('button', { name: SAVE_EN })).toBeVisible()
     })
 
     it('stays hidden when the fresh read fails', async () => {
-      mockLookup.mockResolvedValue(english)
       mockGet.mockResolvedValue({ success: false, status: 500, error: 'Boom' })
-      renderPage(withCachedPreference('zh-Hans'))
-
-      await search('run')
-      await act(async () => {})
-
-      expect(mockGet).toHaveBeenCalledTimes(1)
-      expect(group()).not.toBeInTheDocument()
-      expect(screen.getByTitle('Looked up 4 times')).toBeInTheDocument()
-      expect(saveButton(SAVE_EN)).not.toBeInTheDocument()
+      await lookUpWithCachedPreference()
     })
 
     it('saves the shown language once, disabled meanwhile, without reading or recording again', async () => {

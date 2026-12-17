@@ -157,8 +157,11 @@ export type PreferencesData = Record<PreferenceKey, PreferenceView> & {
 
 // A partial update: null returns the key to its default.
 export type PreferenceChanges = Partial<
-  Record<PreferenceKey | 'explanationLanguageSwitch', boolean | null>
-> & { explanationLanguage?: string | null }
+  Record<PreferenceKey, boolean | null>
+> & {
+  explanationLanguage?: string | null
+  explanationLanguageSwitch?: boolean | null
+}
 
 export interface CheckoutSessionData {
   url: string
