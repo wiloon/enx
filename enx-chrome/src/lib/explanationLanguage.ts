@@ -143,24 +143,49 @@ export const explanationLanguageField = (
 // The language the page's popovers open in after a 中 / EN switch (ADR-129).
 // Held in the content script's memory: not saved, not shared with other tabs
 // or the worker, and kept across a learning-mode re-arm.
+export const explanationLanguageSwitchEnabled = (preferences: PreferencesData | null): boolean =>
+  preferences?.explanationLanguageSwitch?.effective !== false
+
 export type VisitLanguage = {
   get: () => ExplanationLanguage | undefined
-  set: (language: unknown) => void
+  set: (language: unknown) => boolean
+  applyPreferences: (preferences: PreferencesData) => void
+  switchEnabled: () => boolean
+  clear: () => void
 }
 
 // `onChange` hears every accepted set, so the side panel's switch follows the
 // popover's (ADR-147).
 export const createVisitLanguage = (
-  onChange?: (language: ExplanationLanguage) => void
+  onChange?: (language: ExplanationLanguage | undefined) => void
 ): VisitLanguage => {
   let current: ExplanationLanguage | undefined
+  let enabled = true
   return {
     get: () => current,
     set: language => {
       const next = asExplanationLanguage(language)
-      if (!next) return
+      if (!enabled || !next) return false
       current = next
       onChange?.(next)
+      return true
+    },
+    applyPreferences: preferences => {
+      const wasEnabled = enabled
+      enabled = explanationLanguageSwitchEnabled(preferences)
+      const next = enabled
+        ? current
+        : asExplanationLanguage(preferences.explanationLanguage?.effective)
+      if (next === current && wasEnabled === enabled) return
+      current = next
+      onChange?.(current)
+    },
+    switchEnabled: () => enabled,
+    clear: () => {
+      if (enabled && current === undefined) return
+      enabled = true
+      current = undefined
+      onChange?.(current)
     },
   }
 }
@@ -170,13 +195,15 @@ export const createVisitLanguage = (
 export const answerCurrentLanguageRequest = (
   request: { action?: unknown; explanationLanguage?: unknown },
   visitLanguage: VisitLanguage
-): { explanationLanguage?: ExplanationLanguage } | { success: true } | undefined => {
+): { explanationLanguage?: ExplanationLanguage; switchEnabled: boolean } | { success: boolean } | undefined => {
   if (request.action === 'getCurrentExplanationLanguage') {
-    return explanationLanguageField(visitLanguage.get())
+    return {
+      ...explanationLanguageField(visitLanguage.get()),
+      switchEnabled: visitLanguage.switchEnabled(),
+    }
   }
   if (request.action === 'setCurrentExplanationLanguage') {
-    visitLanguage.set(request.explanationLanguage)
-    return { success: true }
+    return { success: visitLanguage.set(request.explanationLanguage) }
   }
   return undefined
 }

@@ -238,7 +238,7 @@ export function createWordPopoverCallbacks(
   // ADR-129 / ADR-138: 中 / EN re-reads this word in the chosen language with
   // no count and saves nothing; the choice is the page's visit language.
   const explanationLanguageChanged = (language: ExplanationLanguage) => {
-    fx.visitLanguage.set(language)
+    if (!fresh.popover() || !fx.visitLanguage.set(language)) return
     activeGate = lookupGate.beginSwitch(language)
     const switchGate = activeGate
     if (fx.access() === 'anonymous') return anonymousSwitch(language, switchGate)

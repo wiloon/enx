@@ -3,6 +3,7 @@
 // so the panel follows a change made in the popover too.
 
 import {
+  languagePreferences,
   loadContentScript,
   standDownContentScripts,
 } from '@/test/contentPageDriver'
@@ -11,6 +12,20 @@ jest.mock('@/config/env')
 
 const runtimeSent = () =>
   (chrome.runtime.sendMessage as jest.Mock).mock.calls.map(([m]) => m)
+
+const configurePreferences = (language: 'en' | 'zh-Hans', enabled: boolean) => ({
+  success: true,
+  data: languagePreferences(language, enabled),
+})
+
+const mockBackground = (answer: (type?: string) => unknown) =>
+  (chrome.runtime.sendMessage as jest.Mock).mockImplementation(
+    ({ type }, callback) => {
+      const response = Promise.resolve(answer(type))
+      if (callback) void response.then(callback)
+      return response
+    }
+  )
 
 beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})
@@ -26,10 +41,81 @@ afterEach(() => {
 })
 
 describe('the tab current explanation language over messages', () => {
+  it('applies the saved language before a panel refresh answers and rejects temporary choices', async () => {
+    const send = await loadContentScript()
+    const choose = (explanationLanguage: string) =>
+      send({ action: 'setCurrentExplanationLanguage', explanationLanguage })
+    await choose('zh-Hans')
+    mockBackground(type => type === 'getPreferences'
+      ? configurePreferences('en', false)
+      : { success: true, access: 'signed-in' }
+    )
+
+    expect(await send({ action: 'refreshExplanationLanguagePreferences' }))
+      .toMatchObject({ ok: true })
+    expect(await choose('zh-Hans')).toEqual({ success: false })
+    expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({
+      explanationLanguage: 'en',
+      switchEnabled: false,
+    })
+
+    mockBackground(() => configurePreferences('en', true))
+    await send({ action: 'refreshExplanationLanguagePreferences' })
+    expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({
+      explanationLanguage: 'en',
+      switchEnabled: true,
+    })
+    expect(await choose('zh-Hans')).toEqual({ success: true })
+  })
+
+  it.each(['accountChanged', 'sessionExpired'])(
+    'discards a pending account snapshot on %s and initializes the next account',
+    async action => {
+      const send = await loadContentScript()
+      const refresh = () => send({ action: 'refreshExplanationLanguagePreferences' })
+      let access = 'signed-in'
+      let answer: unknown = configurePreferences('en', false)
+      mockBackground(type => type === 'getPreferences' ? answer : { success: true, access })
+      await refresh()
+
+      let finish!: (reply: unknown) => void
+      let requested!: () => void
+      const started = new Promise<void>(resolve => { requested = resolve })
+      answer = new Promise(resolve => { finish = resolve })
+      mockBackground(type => {
+        if (type !== 'getPreferences') return { success: true, access }
+        requested()
+        return answer
+      })
+      const pending = refresh()
+      await started
+      await send({ action })
+      access = 'anonymous'
+      finish(configurePreferences('en', false))
+      await pending
+      const count = () => runtimeSent().filter(m => m.type === 'getPreferences').length
+      const before = count()
+      await refresh()
+      expect(count()).toBe(before)
+      expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({ switchEnabled: true })
+      expect(await send({
+        action: 'setCurrentExplanationLanguage', explanationLanguage: 'zh-Hans',
+      })).toEqual({ success: true })
+
+      access = 'signed-in'
+      await send({ action: 'accountChanged' })
+      answer = configurePreferences('zh-Hans', false)
+      await refresh()
+      expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({
+        explanationLanguage: 'zh-Hans', switchEnabled: false,
+      })
+    }
+  )
+
   it('answers nothing before any set, sets, announces the change and answers the new value', async () => {
     const send = await loadContentScript()
 
-    expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({})
+    expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({ switchEnabled: true })
 
     expect(
       await send({
@@ -40,10 +126,12 @@ describe('the tab current explanation language over messages', () => {
     expect(runtimeSent()).toContainEqual({
       type: 'currentExplanationLanguageChanged',
       explanationLanguage: 'en',
+      switchEnabled: true,
     })
 
     expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({
       explanationLanguage: 'en',
+      switchEnabled: true,
     })
   })
 })

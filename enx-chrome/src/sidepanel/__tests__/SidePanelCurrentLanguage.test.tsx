@@ -125,6 +125,24 @@ const clickEnglishBeforeTheFirstAnswer = async () => {
 }
 
 describe('the current explanation language switch', () => {
+  it('hides the whole language row after refreshing preferences in its own tab', async () => {
+    tabValue[TAB] = 'en'
+    tabsSend().mockResolvedValue({
+      ok: true,
+      data: {
+        ...preferencesData('zh-Hans'),
+        explanationLanguageSwitch: { value: false, effective: false, editable: true },
+      },
+    })
+    await act(async () => { render(<SidePanel />) })
+
+    expect(tabsSend()).toHaveBeenCalledWith(TAB, {
+      action: 'refreshExplanationLanguagePreferences',
+    })
+    expect(screen.queryByRole('group', { name: 'Explanation language' })).toBeNull()
+    expect(note()).toBeNull()
+  })
+
   it('shows the tab value, and follows a change the popover made', async () => {
     tabValue[TAB] = 'en'
     render(<SidePanel />)

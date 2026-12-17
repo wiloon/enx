@@ -11,6 +11,8 @@ export const countAtom = atom(0)
 export const userAtom = createUserAtom()
 
 // Current word being displayed in popup
+export const explanationLanguageSwitchEnabledAtom = atom(true)
+
 export const currentWordAtom = atom<WordData | null>(null)
 
 // Loading states

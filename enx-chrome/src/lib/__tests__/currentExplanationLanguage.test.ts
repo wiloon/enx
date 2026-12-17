@@ -10,7 +10,7 @@ import {
 
 describe('createVisitLanguage onChange', () => {
   it('announces each accepted set, and nothing for an unknown language', () => {
-    const heard: string[] = []
+    const heard: (string | undefined)[] = []
     const visit = createVisitLanguage(language => heard.push(language))
     visit.set('zh-Hans')
     visit.set('fr')
@@ -28,18 +28,18 @@ describe('answerCurrentLanguageRequest', () => {
         { action: 'getCurrentExplanationLanguage' },
         visit
       )
-    ).toEqual({})
+    ).toEqual({ switchEnabled: true })
     visit.set('zh-Hans')
     expect(
       answerCurrentLanguageRequest(
         { action: 'getCurrentExplanationLanguage' },
         visit
       )
-    ).toEqual({ explanationLanguage: 'zh-Hans' })
+    ).toEqual({ explanationLanguage: 'zh-Hans', switchEnabled: true })
   })
 
   it('applies set so the next sentence message carries it', () => {
-    const heard: string[] = []
+    const heard: (string | undefined)[] = []
     const visit = createVisitLanguage(language => heard.push(language))
     const reply = answerCurrentLanguageRequest(
       { action: 'setCurrentExplanationLanguage', explanationLanguage: 'en' },

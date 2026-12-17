@@ -1,4 +1,4 @@
-import { useExplanationLanguage } from '@/hooks/useExplanationLanguage'
+import type { useExplanationLanguage } from '@/hooks/useExplanationLanguage'
 import {
   SAVE_FAILED_MESSAGE,
   saveShownLanguageOffer,
@@ -10,11 +10,12 @@ import {
 // preference differs from what is shown.
 export default function SaveExplanationLanguage({
   shown,
+  editor: { state, choose },
 }: {
   // The language of the definition on screen; null while none shows.
   shown: string | null
+  editor: ReturnType<typeof useExplanationLanguage>
 }) {
-  const { state, choose } = useExplanationLanguage()
   const offer = saveShownLanguageOffer(state, shown)
   if (!offer) return null
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import ExplanationLanguageSwitch from '@/components/ExplanationLanguageSwitch'
 import { useCurrentExplanationLanguage } from '@/hooks/useCurrentExplanationLanguage'
 import { useExplanationLanguage } from '@/hooks/useExplanationLanguage'
@@ -6,13 +6,22 @@ import {
   asExplanationLanguage,
   type ExplanationLanguage,
 } from '@/lib/assumedExplanationLanguage'
-import { showsThisPageOnlyNote } from '@/lib/explanationLanguage'
-import { PREFERENCES_CACHE_KEY } from '@/lib/serverPreferences'
+import { explanationLanguageSwitchEnabled, showsThisPageOnlyNote } from '@/lib/explanationLanguage'
+import { fetchPreferences, PREFERENCES_CACHE_KEY, type PreferencesResult } from '@/lib/serverPreferences'
 
 // The saved preference, live: the hook reads it once, and the cache it reads
 // is rewritten whenever a save or a re-read lands, in any extension page.
-const usePreferredLanguage = (): ExplanationLanguage | undefined => {
-  const { state } = useExplanationLanguage()
+const usePanelLanguagePreferences = (tabId: number | undefined) => {
+  const read = useCallback(async (): Promise<PreferencesResult> => {
+    if (tabId !== undefined) {
+      const result = await chrome.tabs.sendMessage(tabId, {
+        action: 'refreshExplanationLanguagePreferences',
+      }).catch(() => undefined) as PreferencesResult | undefined
+      if (typeof result?.ok === 'boolean') return result
+    }
+    return fetchPreferences()
+  }, [tabId])
+  const { state } = useExplanationLanguage(read)
   const [saved, setSaved] = useState<ExplanationLanguage | undefined>()
   useEffect(() => {
     const listener = (
@@ -28,8 +37,10 @@ const usePreferredLanguage = (): ExplanationLanguage | undefined => {
     chrome.storage.onChanged.addListener(listener)
     return () => chrome.storage.onChanged.removeListener(listener)
   }, [])
-  const read = state.preferences?.explanationLanguage?.effective
-  return saved ?? asExplanationLanguage(read)
+  return {
+    preference: saved ?? asExplanationLanguage(state.preferences?.explanationLanguage?.effective),
+    enabled: explanationLanguageSwitchEnabled(state.read === 'ready' ? state.preferences : null),
+  }
 }
 
 // The panel's top switch for the tab's current explanation language, with the
@@ -40,8 +51,9 @@ export default function CurrentExplanationLanguage({
 }: {
   tabId: number | undefined
 }) {
-  const { current, choose } = useCurrentExplanationLanguage(tabId)
-  const preference = usePreferredLanguage()
+  const { current, choose, switchEnabled } = useCurrentExplanationLanguage(tabId)
+  const { preference, enabled } = usePanelLanguagePreferences(tabId)
+  if (!(switchEnabled ?? enabled)) return null
   const shown = current ?? preference ?? null
 
   return (

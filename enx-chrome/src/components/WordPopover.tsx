@@ -23,6 +23,9 @@ import { AiDefinition, AiMissPanel, AiNotice } from '@/components/AiLookup'
 import DefinitionReportForm from '@/components/DefinitionReportForm'
 import { useFeedbackToast } from '@/components/useFeedbackSend'
 import { FEEDBACK_SENT_MESSAGE, type PageFeedbackContext } from '@/lib/feedback'
+import { useExplanationLanguage } from '@/hooks/useExplanationLanguage'
+import { explanationLanguageSwitchEnabled } from '@/lib/explanationLanguage'
+import type { PreferencesResult } from '@/lib/serverPreferences'
 import ExplanationLanguageSwitch from '@/components/ExplanationLanguageSwitch'
 import SaveExplanationLanguage from '@/components/SaveExplanationLanguage'
 import LoadingSkeleton from '@/components/LoadingSkeleton'
@@ -36,6 +39,7 @@ import { offersUpgrade } from '@/lib/rateLimit'
 import { lookupCountLabel } from '@/lib/lookupCount'
 import {
   currentWordAtom,
+  explanationLanguageSwitchEnabledAtom,
   lookupNoticeAtom,
   isTranslatingAtom,
   errorAtom,
@@ -135,6 +139,7 @@ interface WordPopoverProps {
   // "Always explain in …" save control and its preferences read do not, and
   // the switch waits while the lookup is pending.
   anonymous?: boolean
+  readLanguagePreferences?: () => Promise<PreferencesResult>
   // 'hint': renders only the sentencePanelHint text, no dictionary UI.
   // Used by the drag-select translation flow (ADR-007 Decision §4) when
   // there's nothing to define -- either the selection was rejected for
@@ -156,6 +161,7 @@ export default function WordPopover({
   onRetryUnverified = () => {},
   onExplanationLanguageChanged,
   anonymous = false,
+  readLanguagePreferences,
   variant = 'dictionary',
   getPageContext = async () => ({ learningMode: false }),
 }: WordPopoverProps) {
@@ -172,11 +178,23 @@ export default function WordPopover({
   const rootRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   // No switch next to a notice saying there is no usable session.
-  const showLanguageSwitch = !(
+  const usableSession = !(
     signedOut ||
     sessionUnverified ||
     lookupNotice?.sessionExpired ||
     lookupNotice?.sessionUnverified
+  )
+  const [tabSwitchEnabled] = useAtom(explanationLanguageSwitchEnabledAtom)
+  const languageEditor = useExplanationLanguage(
+    readLanguagePreferences,
+    variant === 'dictionary' && !anonymous && !!onExplanationLanguageChanged
+  )
+  const showLanguageSwitch = usableSession && (
+    anonymous || (readLanguagePreferences
+      ? tabSwitchEnabled
+      : explanationLanguageSwitchEnabled(
+          languageEditor.state.read === 'ready' ? languageEditor.state.preferences : null
+        ))
   )
   const englishMode = currentWord?.ExplanationLanguage === 'en'
   const phonetic = formatPhonetic(
@@ -430,6 +448,7 @@ export default function WordPopover({
           saved language; nothing takes room in the common state. */}
       {showLanguageSwitch && onExplanationLanguageChanged && !anonymous && (
         <SaveExplanationLanguage
+          editor={languageEditor}
           shown={
             currentWord && !isTranslating && !error
               ? (currentWord.ExplanationLanguage ?? 'zh-Hans')
