@@ -1,12 +1,9 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { apiService } from '@/services/api'
-import { unwrap } from '@/lib/apiResult'
+import { useSavePreference } from '@/hooks/useSavePreference'
 import {
   SAVE_FAILED_MESSAGE,
   saveShownLanguageOffer,
 } from '@/lib/explanationLanguage'
 
-const PREFERENCES_KEY = ['preferences']
 // The "Always explain in …" control saves the language of the definition on
 // screen as the explanation language preference.
 export default function SaveExplanationLanguage({
@@ -18,20 +15,8 @@ export default function SaveExplanationLanguage({
   saved?: string
   onSaved: (language: string | undefined) => void
 }) {
-  const queryClient = useQueryClient()
-
-  const save = useMutation({
-    mutationFn: async (language: string) =>
-      unwrap(
-        await apiService.updatePreferences({ explanationLanguage: language }),
-        'Could not save the setting'
-      ),
-    onSuccess: (next) => {
-      queryClient.setQueryData(PREFERENCES_KEY, next)
-      onSaved(next.explanationLanguage?.effective)
-      // The word list's definitions are in this language.
-      void queryClient.invalidateQueries({ queryKey: ['word-list'] })
-    },
+  const save = useSavePreference('explanationLanguage', {
+    onSaved: (next) => onSaved(next.explanationLanguage?.effective),
   })
 
   const offer = saveShownLanguageOffer(shown, saved)

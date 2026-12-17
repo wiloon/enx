@@ -1,4 +1,8 @@
 {
+  "Settings": {
+    "explanationLanguageSwitch": "Show explanation language switches",
+    "explanationLanguageSwitchSaveError": "Couldn't save the explanation language switch."
+  },
   "SiteHeader": {
     "mainNav": "Main",
     "addToChrome": "Add to Chrome"
