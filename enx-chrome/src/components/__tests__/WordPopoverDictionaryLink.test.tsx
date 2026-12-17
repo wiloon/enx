@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { Provider, createStore } from 'jotai'
 import WordPopover from '@/components/WordPopover'
 import { shouldShowAiNotice } from '@/lib/aiLookup'
@@ -42,7 +42,11 @@ function renderPopover(current: WordData | null, raw: string) {
       />
     </Provider>
   )
+  return store
 }
+
+const dictionaryLink = () =>
+  screen.getByRole('link', { name: 'Open in Cambridge Dictionary' })
 
 beforeEach(() => {
   jest.resetAllMocks()
@@ -53,9 +57,7 @@ describe('the external dictionary link', () => {
   it('is the book icon alone, named for Cambridge, opening the word in a new tab', () => {
     renderPopover(word(), 'Resilient')
 
-    const link = screen.getByRole('link', {
-      name: 'Open in Cambridge Dictionary',
-    })
+    const link = dictionaryLink()
     expect(link).toHaveAttribute('title', 'Open in Cambridge Dictionary')
     expect(link).toHaveAttribute(
       'href',
@@ -67,14 +69,28 @@ describe('the external dictionary link', () => {
   })
 
   it('falls back to the clicked word before a result arrives', () => {
-    renderPopover(null, 'give up')
+    renderPopover(null, 'Resilient')
 
-    expect(
-      screen.getByRole('link', { name: 'Open in Cambridge Dictionary' })
-    ).toHaveAttribute(
+    expect(dictionaryLink()).toHaveAttribute(
       'href',
-      'https://dictionary.cambridge.org/search/direct/?datasetsearch=english-chinese-simplified&q=give%20up'
+      'https://dictionary.cambridge.org/search/direct/?datasetsearch=english-chinese-simplified&q=Resilient'
     )
+  })
+
+  it('follows both explanation language changes for the displayed word', () => {
+    const english = word({ ExplanationLanguage: 'en' })
+    const chinese = word({ ExplanationLanguage: 'zh-Hans' })
+    const store = renderPopover(english, 'Resilient')
+    const englishUrl =
+      'https://dictionary.cambridge.org/search/direct/?datasetsearch=english&q=resilient'
+    const chineseUrl =
+      'https://dictionary.cambridge.org/search/direct/?datasetsearch=english-chinese-simplified&q=resilient'
+
+    expect(dictionaryLink()).toHaveAttribute('href', englishUrl)
+    act(() => store.set(currentWordAtom, chinese))
+    expect(dictionaryLink()).toHaveAttribute('href', chineseUrl)
+    act(() => store.set(currentWordAtom, english))
+    expect(dictionaryLink()).toHaveAttribute('href', englishUrl)
   })
 })
 

@@ -647,7 +647,10 @@ export default function WordPopover({
         <div className="flex justify-between items-center gap-2 mt-3 pt-3 border-t border-border">
           <div className="flex items-center gap-3 min-w-0">
             <a
-              href={externalDictionaryUrl(currentWord?.English || word)}
+              href={externalDictionaryUrl(
+                currentWord?.English || word,
+                currentWord?.ExplanationLanguage
+              )}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center text-brand hover:text-brand/80 active:text-brand/70 focus-visible:outline-2 focus-visible:outline-brand"
