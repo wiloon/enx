@@ -38,7 +38,7 @@ func Synonym(raw json.RawMessage, target string) string {
 
 // ErrChineseReply: an English explanation was asked for and the model
 // output contains Han characters.
-var ErrChineseReply = errors.New("English reply contains Han characters")
+var ErrChineseReply = errors.New("reply contains Han characters in English mode")
 
 // ContainsHan reports whether generated English text contains a Han character.
 func ContainsHan(text string) bool {
