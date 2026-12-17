@@ -57,14 +57,14 @@ export default function CurrentExplanationLanguage({
   const shown = current ?? preference ?? null
 
   return (
-    <div className="mx-4 flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border py-2 text-xs text-muted-foreground">
+    <div className="mx-4 flex flex-col items-start gap-1 border-b border-border py-2 text-xs text-muted-foreground">
       <div className="flex items-center gap-2">
-        <span className="font-medium text-foreground">Explanation language</span>
+        <span className="font-medium text-foreground">Explanations</span>
         <ExplanationLanguageSwitch shown={shown} onChoose={choose} />
       </div>
       {showsThisPageOnlyNote(current, preference) && (
         <span data-testid="sidepanel-language-note">
-          Applies to this page only
+          This page only
         </span>
       )}
     </div>

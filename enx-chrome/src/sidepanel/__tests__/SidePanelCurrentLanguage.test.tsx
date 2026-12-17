@@ -191,7 +191,7 @@ describe('the current explanation language switch', () => {
     tabValue[TAB] = 'en'
     render(<SidePanel />)
     await waitFor(() => expect(note()).not.toBeNull())
-    expect(note()!.textContent).toMatch(/this page only/i)
+    expect(note()).toHaveTextContent(/^This page only$/)
 
     await hear(changed('zh-Hans'), TAB)
     expect(note()).toBeNull()
