@@ -1,228 +1,61 @@
 name: Deploy to production
 
-# Production releases are TAG-driven, not branch-driven.
-#
-#   main push            -> homelab (Tekton + ArgoCD, `task deploy:homelab`)
-#   git tag v0.1.0       -> production (this workflow)
-#
-# Rationale: the homelab pipeline pushes to an in-cluster Nexus
-# (nexus.nexus.svc.cluster.local:8086) that nothing outside the cluster can
-# pull from, and ArgoCD's selfHeal only reconciles the homelab cluster. A
-# production release must not depend on the house being online, so it builds
-# on GitHub runners, publishes to ECR and deploys via SSM Run Command.
-#
-# Both ECR pushes and the SSM deploy trigger authenticate as the same OIDC
-# role (github-actions-enx-deploy, defined in w10n-config:
-# infra/aws/opentofu/ec2-tokyo/ecr.tf) -- on this overseas AWS/SSM path no
-# long-lived AWS keys or SSH private key are used. (The China edition host has
-# its own workflow, deploy-prod-cn.yml, which does use a repository SSH key
-# secret.) Its trust policy only allows tag
-# pushes on this repo (matches the `on.push.tags` trigger below), so a
-# workflow_dispatch run against a branch ref cannot assume it.
-#
-# The API and the UI are released TOGETHER from one tag. They share a Clerk
-# instance, a CORS allowlist and an extension id; letting them drift to
-# different revisions is how you get a 401 that takes an evening to explain.
-
+# The host pulls the immutable ECR tag for both API and UI. The production
+# images are published by build-prod.yml before this workflow is dispatched.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing image tag to re-deploy (skips the build). Leave empty to build from the current ref.'
-        required: false
+        description: Existing production image tag (vMAJOR.MINOR.PATCH)
+        required: true
         type: string
 
 concurrency:
   group: production
-  # Never cancel a half-finished deploy; queue behind it instead.
   cancel-in-progress: false
 
 env:
   AWS_REGION: ap-northeast-1
-  AWS_ROLE_ARN: arn:aws:iam::881263273270:role/github-actions-enx-deploy
+  AWS_ROLE_ARN: arn:aws:iam::881263273270:role/github-actions-enx-global-release
   PROD_INSTANCE_ID: i-0800115f04acea45b
-  ECR_REGISTRY: 881263273270.dkr.ecr.ap-northeast-1.amazonaws.com
-  API_IMAGE: 881263273270.dkr.ecr.ap-northeast-1.amazonaws.com/enx-api
-  UI_IMAGE: 881263273270.dkr.ecr.ap-northeast-1.amazonaws.com/enx-ui
 
 jobs:
-  # ---------------------------------------------------------------------
-  # Resolve the tag that everything downstream uses.
-  # ---------------------------------------------------------------------
-  version:
-    name: Resolve version
-    runs-on: ubuntu-26.04
-    outputs:
-      tag: ${{ steps.resolve.outputs.tag }}
-      build: ${{ steps.resolve.outputs.build }}
-    steps:
-      - id: resolve
-        run: |
-          if [ -n "${{ inputs.tag }}" ]; then
-            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
-            echo "build=false" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.ref_type }}" = "tag" ]; then
-            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=$(echo '${{ github.sha }}' | cut -c1-12)" >> "$GITHUB_OUTPUT"
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          fi
-
-  # ---------------------------------------------------------------------
-  # enx-api: a static Go binary, nothing environment-specific baked in.
-  # Every production value arrives at runtime from /opt/enx/enx-api.env.
-  # ---------------------------------------------------------------------
-  build-api:
-    name: Build enx-api
-    needs: version
-    if: needs.version.outputs.build == 'true'
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: ${{ env.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      # Writes the ECR credentials to ~/.docker/config.json, which ko reads.
-      - name: Login to Amazon ECR
-        uses: aws-actions/amazon-ecr-login@v2
-
-      # ADR-056: Go build and module caches, keyed on the pinned golang image
-      # and go.sum, so a code-only release recompiles just enx-api.
-      - id: conf
-        run: echo "go-image=$(sed -n 's/^ENX_GO_IMAGE=//p' enx-api/build/build.conf)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        with:
-          path: ~/.cache/enx-api-go
-          key: enx-api-go-${{ steps.conf.outputs.go-image }}-${{ hashFiles('enx-api/go.sum') }}
-          restore-keys: enx-api-go-${{ steps.conf.outputs.go-image }}-
-
-      # The same enx-api/build/build.sh as homelab Tekton, in the golang image
-      # pinned in enx-api/build/build.conf. ko pushes the image itself.
-      - name: Build and push
-        env:
-          # Public proxy: the in-cluster Nexus the homelab build uses is not
-          # reachable from a GitHub runner.
-          GOPROXY: https://proxy.golang.org,direct
-          VERSION: ${{ needs.version.outputs.tag }}
-          GIT_COMMIT: ${{ github.sha }}
-          GIT_BRANCH: ${{ github.ref_name }}
-        run: enx-api/build/docker-build.sh "$API_IMAGE:${{ needs.version.outputs.tag }}"
-
-  # ---------------------------------------------------------------------
-  # enx-ui: environment-agnostic since the runtime-config change -- the
-  # publishable key, API host, site URL and extension id are all read from the
-  # container's env at request time (next.config.ts rewrites + runtimeEnv.ts),
-  # never inlined at build time. This build takes no deployment-specific args
-  # (only its own version, #51), so the image runs in homelab as well.
-  # ---------------------------------------------------------------------
-  build-ui:
-    name: Build enx-ui
-    needs: version
-    if: needs.version.outputs.build == 'true'
-    runs-on: ubuntu-26.04
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: ${{ env.AWS_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Login to Amazon ECR
-        id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
-      # ADR-055: the same enx-ui/cnb/build.sh as homelab Tekton, inside the
-      # builder pinned in enx-ui/cnb/images.conf. Built into the local daemon
-      # and smoke-tested with runtime env vars only before anything is pushed:
-      # a build-time config leak (see enx-ui/scripts/smoke-runtime.sh) fails
-      # here instead of on the host.
-      - name: Build (local, for smoke test)
-        env:
-          # The committed .npmrc default (nexus.wiloon.com) only resolves on
-          # the homelab LAN/wg tunnel -- same reasoning as GOPROXY above for
-          # build-api.
-          ENX_NPM_REGISTRY: https://registry.npmjs.org/
-          # enx-ui itself is IMMUTABLE; the cache lives in its own MUTABLE
-          # repo (w10n-config infra/aws/opentofu/ec2-tokyo/ecr.tf).
-          ENX_CACHE_IMAGE: ${{ steps.ecr.outputs.registry }}/enx-ui-cnb-cache:latest
-          # Shown in the app sidebar (#51).
-          ENX_VERSION: ${{ needs.version.outputs.tag }}
-          ENX_GIT_COMMIT: ${{ github.sha }}
-          # Source map upload (ADR-117); build-only, not in the image.
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-        run: |
-          # The lifecycle reads registry credentials itself, not ~/.docker.
-          token=$(aws ecr get-login-password --region "$AWS_REGION")
-          export CNB_REGISTRY_AUTH="{\"${{ steps.ecr.outputs.registry }}\": \"Basic $(printf 'AWS:%s' "$token" | base64 -w0)\"}"
-          enx-ui/cnb/docker-build.sh enx-ui:smoke
-
-      - name: Smoke test (runtime config only)
-        env:
-          SMOKE_VERSION: ${{ needs.version.outputs.tag }}
-        run: SMOKE_IMAGE=enx-ui:smoke enx-ui/scripts/smoke-runtime.sh
-
-      # Push exactly the image that was smoke-tested.
-      - name: Push
-        run: |
-          docker tag enx-ui:smoke "$UI_IMAGE:${{ needs.version.outputs.tag }}"
-          docker push "$UI_IMAGE:${{ needs.version.outputs.tag }}"
-
-  # ---------------------------------------------------------------------
-  # Deploy. All the logic lives in /usr/local/bin/enx-deploy.sh on the host
-  # (provisioned from w10n-config: infra/aws/ansible/ec2-tokyo/files/), so
-  # rollback is `enx-deploy.sh <older-tag>` from an SSM session (or the AWS
-  # console) and does not need GitHub to be up.
-  #
-  # Triggered via SSM Run Command rather than SSH: this overseas AWS/SSM path
-  # needs no SSH private key, and the host does not need port 22 open to
-  # GitHub's runner IP ranges. Auth is the same OIDC role used to push to ECR
-  # above. (The China host is deployed by deploy-prod-cn.yml.)
-  # ---------------------------------------------------------------------
   deploy:
     name: Deploy
-    needs: [version, build-api, build-ui]
-    # `always()` + explicit result check: build-api/build-ui are skipped on a
-    # re-deploy (inputs.tag set), and a skipped need would otherwise skip this.
-    if: >-
-      always() &&
-      needs.version.result == 'success' &&
-      needs.build-api.result != 'failure' &&
-      needs.build-ui.result != 'failure' &&
-      needs.build-api.result != 'cancelled' &&
-      needs.build-ui.result != 'cancelled'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
-    environment: production
+    environment: production-global
     permissions:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@v7
+      - name: Validate release tag
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash .github/scripts/cn-release/validate-tag.sh "$RELEASE_TAG"
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Deploy via SSM Run Command
+      - name: Verify both release images exist
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          CN_ECR_WAIT_SECONDS: '20'
         run: |
           set -euo pipefail
-          TAG="${{ needs.version.outputs.tag }}"
+          for repository in enx-api enx-ui; do
+            CN_ECR_REPOSITORY="$repository" bash .github/scripts/cn-release/wait-ecr.sh "$RELEASE_TAG"
+          done
 
+      - name: Deploy via SSM Run Command
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
           COMMAND_ID=$(aws ssm send-command \
             --instance-ids "${{ env.PROD_INSTANCE_ID }}" \
             --document-name "AWS-RunShellScript" \
@@ -265,7 +98,7 @@ jobs:
   # ---------------------------------------------------------------------
   smoke:
     name: Public smoke test
-    needs: [version, deploy]
+    needs: deploy
     runs-on: ubuntu-26.04
     steps:
       - name: Probe public endpoints
@@ -280,4 +113,6 @@ jobs:
           curl -fsS --retry 5 --retry-delay 5 --retry-all-errors -o /dev/null -w '%{http_code}\n' "$site/"
 
       - name: Report deployed version
-        run: echo "Deployed ${{ needs.version.outputs.tag }} to production."
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: echo "Deployed $RELEASE_TAG to production."

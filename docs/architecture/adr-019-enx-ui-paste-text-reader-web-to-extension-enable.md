@@ -1,8 +1,11 @@
 # ADR-019：enx-ui 加「粘贴文本阅读器」（`/reader`）——用户粘一段英文纯文本、提交后渲染成普通文章页，查词等阅读辅助**全部复用 enx-chrome**（跟 InfoQ 一样，enx-ui 侧不写查词代码）；为此开 enx-chrome 第一条「网页→扩展」通道：`externally_connectable` + `onMessageExternal`，enx-ui 渲染完主动通知扩展在本 tab 启用学习模式
 
+status: accepted (amended by ADR-074, ADR-087)
+
+本 ADR 的 Reader 正文来源由 [ADR-074](adr-074-open-page-in-reader.md) 修订；通道词表由已接受的 [ADR-087](adr-087-dark-theme-everywhere.md) 修订，增加 `enx:get-theme` / `enx:set-theme`。主题消息仍校验网站源，不要求登录；写入仅限浏览器本地的主题偏好，不透传内部动作。
+
 | 字段 | 值 |
 | --- | --- |
-| **状态** | Accepted — 2026-09-06。**2026-11-14** Amended by [ADR-087](adr-087-dark-theme-everywhere.md)（proposed）：通道词表加 `enx:get-theme` / `enx:set-theme`，同步主题偏好。**2026-11-07** Amended by [ADR-074](adr-074-open-page-in-reader.md)：决定 3 之外，Reader 还接受扩展「用阅读器打开」交来的正文段落（不落库）。已按 TDD 分 14 片实现：enx-chrome `READER_ADAPTER` + `onMessageExternal`（`enx:ping` / `enx:enable-reader`，origin 白名单 + 登录门禁）+ `stampExtensionPresence` + manifest `externally_connectable` / content-script 白名单 + 漂移守卫测试；enx-ui `/reader` 页 + `useExtensionStatus` hook + `enxExtension.ts` + `app-nav.ts` 加 `Reader`。两仓 jest 全绿（enx-chrome 既有 `pronunciation.test.ts` 3 失败为历史遗留、与本次无关）、`tsc` 生产代码干净、`next build` / `vite build` 通过。待回填：prod 品牌域、运行期扩展 ID、Web Store URL。 |
 | **日期** | 2026-09-06 |
 | **关联 ADR** | [`adr-016-enx-ui-app-shell-navigation.md`](adr-016-enx-ui-app-shell-navigation.md)（`(app)` route group + 配置化导航 `app-nav.ts`——本 ADR「加一个分区 = 加一行」）、[`adr-010-x-tweet-page-support.md`](adr-010-x-tweet-page-support.md) / [`adr-011-word-highlight-css-highlight-api-and-feature-split.md`](adr-011-word-highlight-css-highlight-api-and-feature-split.md)（`SiteAdapter` 机制——本 ADR 新增 `READER_ADAPTER`）、[`adr-015-cognito-to-clerk-auth-migration.md`](adr-015-cognito-to-clerk-auth-migration.md)（Clerk 会话同步：网站登录 → 扩展即登录态，本 ADR 的 `onMessageExternal` 依赖它判断登录）、[`adr-018-dictionary-lookup-single-metered-seam.md`](adr-018-dictionary-lookup-single-metered-seam.md)（查词配额：reader 页的每次点词都会经 `GET /api/word/:word` 计入每日配额）、[`adr-006-page-word-lookup-in-sidepanel.md`](adr-006-page-word-lookup-in-sidepanel.md) / [`adr-014-sidepanel-clicked-word-and-token-billing.md`](adr-014-sidepanel-clicked-word-and-token-billing.md)（查词浮层 / Side Panel / token 计费——reader 页原样复用，不动） |
 | **关联清单** | [`../tasks/LAUNCH-CHECKLIST.md`](../tasks/LAUNCH-CHECKLIST.md) §0.1（生产品牌域未定——本 ADR 的 manifest `matches` / `externally_connectable` / 扩展 ID 的 prod 值都要等域名定了回填；homelab `enx.wiloon.lab` 可先跑通） |
@@ -129,7 +132,7 @@
 
 ### 4. enx-chrome：background 新增 `chrome.runtime.onMessageExternal` 处理器
 
-外部协议是一个**固定的小词表**，两个类型都无副作用（不透传内部 `action` 字典）：
+外部协议是一个**固定的小词表**，下列 Reader 消息不透传内部 `action` 字典；ADR-087 增加的主题消息仅允许读写本地主题偏好：
 
 ```
 onMessageExternal(message, sender, sendResponse):

@@ -22,7 +22,7 @@ err_file="${TMPDIR:-/tmp}/wait-ecr.$$.err"
 trap 'rm -f "$err_file"' EXIT
 
 give_up() {
-  printf 'error: image %s:%s did not appear in ECR within %ss; check the overseas build-ui job of this tag, then re-run failed jobs.\n' "$repo" "$tag" "$wait_seconds" >&2
+  printf 'error: image %s:%s did not appear in ECR within %ss; check the image build for this tag, then re-run the deployment.\n' "$repo" "$tag" "$wait_seconds" >&2
   exit 1
 }
 

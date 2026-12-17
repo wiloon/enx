@@ -267,6 +267,19 @@ export interface ContentExchanges {
     ByAction<'getPageInfo'>,
     { title: string; url: string; isEnxEnabled: boolean }
   >
+  // ADR-147: the side panel reads and sets the tab's current explanation
+  // language, which only the content script holds.
+  getCurrentExplanationLanguage: Exchange<
+    ByAction<'getCurrentExplanationLanguage'>,
+    { explanationLanguage?: ExplanationLanguage }
+  >
+  setCurrentExplanationLanguage: Exchange<
+    ByAction<
+      'setCurrentExplanationLanguage',
+      { explanationLanguage: ExplanationLanguage }
+    >,
+    Acknowledged
+  >
   accountChanged: Exchange<ByAction<'accountChanged'>, Acknowledged>
   firstSignIn: Exchange<ByAction<'firstSignIn'>, Acknowledged>
   sessionExpired: Exchange<
@@ -285,8 +298,18 @@ export type ContentRequest = ContentExchanges[ContentMessageName]['request']
 // (lib/panelAccountFence.ts) and overhear the page's `markKnown` request to the
 // background, which reaches every extension page (ADR-053).
 
+// ADR-147: the content script tells extension pages when the tab's current
+// explanation language is set (by the popover or the panel). Nobody answers
+// it; the background's "Unknown action" reply is not the panel's.
+export type CurrentExplanationLanguageChanged = {
+  type: 'currentExplanationLanguageChanged'
+  explanationLanguage: ExplanationLanguage
+}
+
 export type SidePanelNotice =
-  AccountInvalidatedMessage | BackgroundExchanges['markKnown']['request']
+  | AccountInvalidatedMessage
+  | BackgroundExchanges['markKnown']['request']
+  | CurrentExplanationLanguageChanged
 
 // --- A request's name and its response -------------------------------------
 
@@ -359,6 +382,8 @@ export const CONTENT_MESSAGE_NAMES = [
   'getArticleChoice',
   'getFeedbackContext',
   'getPageInfo',
+  'getCurrentExplanationLanguage',
+  'setCurrentExplanationLanguage',
   'accountChanged',
   'firstSignIn',
   'sessionExpired',

@@ -31,6 +31,10 @@
   },
   "SiteFooter": {
     "tagline": "在浏览器里借助 AI 读英文。",
+    "themeLabel": "主题",
+    "themeLight": "浅色",
+    "themeDark": "深色",
+    "themeSystem": "跟随系统",
     "product": "产品",
     "addToChrome": "添加到 Chrome",
     "pricing": "价格",

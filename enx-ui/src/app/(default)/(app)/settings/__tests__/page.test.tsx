@@ -72,6 +72,14 @@ beforeEach(() => {
   })
 })
 
+it('keeps Appearance hidden on the default release', async () => {
+  api.getPreferences.mockResolvedValue({ success: true, data: subscriber })
+  renderPage()
+
+  expect(await aiSwitch()).toBeVisible()
+  expect(screen.queryByText('Appearance')).toBeNull()
+})
+
 it('shows the switch on for a subscriber, whose default is on', async () => {
   api.getPreferences.mockResolvedValue({ success: true, data: subscriber })
   renderPage()

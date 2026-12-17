@@ -39,6 +39,8 @@ export type RuntimeEnv = {
   // The Sentry DSN of this deployment (ADR-117), trimmed; empty means error
   // reporting is off (the China edition stays off).
   SENTRY_DSN: string
+  // Only an explicit opt-in exposes the website theme preference.
+  ENX_THEME_SWITCH_ENABLED: 'true' | ''
 }
 
 export const RUNTIME_ENV_GLOBAL = '__ENX_ENV__'
@@ -82,6 +84,8 @@ export function serverRuntimeEnv(): RuntimeEnv {
     UI_DEFAULT_LANGUAGE: serverUiLanguageConfig().defaultLanguage,
     EDITION: resolveEdition(process.env.EDITION),
     SENTRY_DSN: (process.env.SENTRY_DSN ?? '').trim(),
+    ENX_THEME_SWITCH_ENABLED:
+      process.env.ENX_THEME_SWITCH_ENABLED === 'true' ? 'true' : '',
   }
 }
 
@@ -94,6 +98,10 @@ export function currentUiDefaultLanguage(): UiLanguage {
 // The deployment edition, on the server and in the browser alike.
 export function currentEdition(): Edition {
   return runtimeEnv('EDITION') === 'cn' ? 'cn' : 'global'
+}
+
+export function themeSwitchEnabled(): boolean {
+  return runtimeEnv('ENX_THEME_SWITCH_ENABLED') === 'true'
 }
 
 export function runtimeEnv(key: keyof RuntimeEnv): string {

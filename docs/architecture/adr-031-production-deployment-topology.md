@@ -1,5 +1,7 @@
 # ADR-031：生产环境部署拓扑
 
+> 生产镜像构建和部署触发方式见 [ADR-151](adr-151-build-and-deploy-production-separately.md)。
+
 | 字段 | 值 |
 |---|---|
 | **状态** | Accepted |

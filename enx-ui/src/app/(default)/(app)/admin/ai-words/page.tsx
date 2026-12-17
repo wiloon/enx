@@ -83,7 +83,7 @@ export default function AdminAiWordsPage() {
 
       {query.isLoading && <p className="text-muted-foreground">Loading…</p>}
       {query.error && (
-        <div className="rounded-md bg-red-100 px-3 py-2 text-sm text-red-900">
+        <div className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {(query.error as Error).message}
         </div>
       )}
@@ -254,7 +254,7 @@ function AiWordCard({ row }: { row: AdminWordRow }) {
           <div
             role="alertdialog"
             aria-label={`Reject ${english}`}
-            className="space-y-2 rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-900"
+            className="space-y-2 rounded-md bg-warning-muted px-3 py-2 text-sm text-warning-foreground"
           >
             <p>
               Delete this definition for everyone? It also removes the word from
@@ -285,7 +285,7 @@ function AiWordCard({ row }: { row: AdminWordRow }) {
         )}
 
         {error && !editing && (
-          <p role="alert" className="text-sm text-red-700">
+          <p role="alert" className="text-sm text-destructive">
             {(error as Error).message}
           </p>
         )}

@@ -137,6 +137,10 @@ beforeEach(() => {
       addListener: jest.fn(),
       removeListener: jest.fn(),
     },
+    onActivated: {
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+    },
     onRemoved: {
       addListener: jest.fn(),
       removeListener: jest.fn(),

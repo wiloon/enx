@@ -25,6 +25,9 @@ import {
 import { pendingSentenceKey } from '@/lib/sidePanel'
 import SidePanel from '../SidePanel'
 
+// The current-language switch has its own test and sends its own messages.
+jest.mock('../CurrentExplanationLanguage', () => () => null)
+
 const TAB = 7
 const SENTENCE = 'Cats are great pets.'
 const SENTENCE_ID = sentenceCardId(SENTENCE)

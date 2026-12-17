@@ -148,12 +148,43 @@ export type VisitLanguage = {
   set: (language: unknown) => void
 }
 
-export const createVisitLanguage = (): VisitLanguage => {
+// `onChange` hears every accepted set, so the side panel's switch follows the
+// popover's (ADR-147).
+export const createVisitLanguage = (
+  onChange?: (language: ExplanationLanguage) => void
+): VisitLanguage => {
   let current: ExplanationLanguage | undefined
   return {
     get: () => current,
     set: language => {
-      current = asExplanationLanguage(language) ?? current
+      const next = asExplanationLanguage(language)
+      if (!next) return
+      current = next
+      onChange?.(next)
     },
   }
 }
+
+// What the content script answers the side panel about the tab's current
+// language (ADR-147). Undefined: not a message about it.
+export const answerCurrentLanguageRequest = (
+  request: { action?: unknown; explanationLanguage?: unknown },
+  visitLanguage: VisitLanguage
+): { explanationLanguage?: ExplanationLanguage } | { success: true } | undefined => {
+  if (request.action === 'getCurrentExplanationLanguage') {
+    return explanationLanguageField(visitLanguage.get())
+  }
+  if (request.action === 'setCurrentExplanationLanguage') {
+    visitLanguage.set(request.explanationLanguage)
+    return { success: true }
+  }
+  return undefined
+}
+
+// The panel's "this page only" note: the tab's current language differs from
+// the saved preference. Either one unknown: no note.
+export const showsThisPageOnlyNote = (
+  current: ExplanationLanguage | undefined,
+  preference: ExplanationLanguage | undefined
+): boolean =>
+  current !== undefined && preference !== undefined && current !== preference

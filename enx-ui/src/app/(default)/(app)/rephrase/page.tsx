@@ -112,7 +112,7 @@ export default function RephrasePage() {
             />
             <div className="flex items-center justify-between">
               <span
-                className={`text-xs ${tooLong ? 'text-red-600' : 'text-gray-500'}`}
+                className={`text-xs ${tooLong ? 'text-destructive' : 'text-muted-foreground'}`}
               >
                 {charCount} / {MAX_CHARS}
               </span>
@@ -134,7 +134,9 @@ export default function RephrasePage() {
           </form>
 
           {mutation.isError && (
-            <div className="text-sm text-red-600">{mutation.error.message}</div>
+            <div className="text-sm text-destructive">
+              {mutation.error.message}
+            </div>
           )}
 
           {result && (
@@ -148,7 +150,7 @@ export default function RephrasePage() {
 
               {result.alternatives.length > 0 && (
                 <div className="space-y-3">
-                  <h3 className="text-sm font-semibold text-gray-700">
+                  <h3 className="text-sm font-semibold text-foreground">
                     Alternatives
                   </h3>
                   {result.alternatives.map((alt, i) => (
@@ -168,8 +170,10 @@ export default function RephrasePage() {
 
               {result.notes.length > 0 && (
                 <div className="space-y-2">
-                  <h3 className="text-sm font-semibold text-gray-700">Notes</h3>
-                  <ul className="list-disc space-y-1 pl-5 text-sm text-gray-600">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Notes
+                  </h3>
+                  <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
                     {result.notes.map((note, i) => (
                       <li key={i}>{note}</li>
                     ))}

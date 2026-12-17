@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-151
 date: 2026-12-05
 related: adr-035（双部署，决定 2 两个版本完全隔离）、adr-104（国内版收款）、#1488
 ---

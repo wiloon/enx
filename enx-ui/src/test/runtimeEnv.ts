@@ -12,6 +12,7 @@ export function setRuntimeEnv(values: Partial<RuntimeEnv>): void {
     UI_DEFAULT_LANGUAGE: 'en',
     EDITION: 'global',
     SENTRY_DSN: '',
+    ENX_THEME_SWITCH_ENABLED: '',
     ...values,
   }
 }

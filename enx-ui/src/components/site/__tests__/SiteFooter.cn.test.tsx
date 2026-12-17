@@ -49,6 +49,12 @@ describe.each(['en', 'zh'] as const)(
   }
 )
 
+it('keeps the theme selector hidden on the default release', () => {
+  renderWithIntl(<SiteFooter profile={null} />)
+
+  expect(screen.queryByRole('radiogroup', { name: 'Theme' })).toBeNull()
+})
+
 describe('the public-security record', () => {
   it('is absent while the profile has none', () => {
     renderWithIntl(<SiteFooter profile={CN_EDITION_PROFILE} />)
