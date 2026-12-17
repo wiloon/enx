@@ -46,20 +46,13 @@ import {
 } from '@/lib/pageReport'
 import { useAuthSession } from '@/lib/auth'
 import { selectPopupAuth } from '@/lib/auth/selectPopupAuth'
-import { readAnywayOffer } from '@/lib/readAnyway'
-import {
-  errorAtom,
-  learningModeRevisionAtom,
-  readAnywayOfferAtom,
-  userAtom,
-} from '@/store/atoms'
-import { PopupReadAnyway } from '@/components/ReadAnywayButton'
+import { errorAtom, userAtom } from '@/store/atoms'
 import {
   ChevronRightIcon,
   GlobeAltIcon,
   UnderlineIcon,
 } from '@heroicons/react/24/outline'
-import { Provider, useAtom, useAtomValue, useSetAtom } from 'jotai'
+import { Provider, useAtom, useSetAtom } from 'jotai'
 import { type ReactNode, useEffect, useState } from 'react'
 
 const popupAuth = selectPopupAuth(config.auth)
@@ -153,8 +146,6 @@ function usePopupLearningMode(options?: {
   ) => void
 }) {
   const [error, setError] = useAtom(errorAtom)
-  const setReadAnywayOffer = useSetAtom(readAnywayOfferAtom)
-  const revision = useAtomValue(learningModeRevisionAtom)
   const [learningStatus, setLearningStatus] =
     useState<LearningModeCardStatus>('off')
   const [shortcut, setShortcut] = useState<LearningModeShortcut>()
@@ -181,13 +172,11 @@ function usePopupLearningMode(options?: {
     return () => {
       cancelled = true
     }
-    // A Read anyway run turned learning mode on: read the status again.
-  }, [revision])
+  }, [])
 
   const handleEnableLearning = async () => {
     setLearningStatus('enabling')
     setError(null)
-    setReadAnywayOffer(null)
     try {
       const [tab] = await chrome.tabs.query({
         active: true,
@@ -198,7 +187,6 @@ function usePopupLearningMode(options?: {
       }
       const response = await enableLearningModeOnTab(tab.id)
       if (!response?.success) {
-        setReadAnywayOffer(readAnywayOffer(tab, response ?? {}))
         options?.onEnableFailure?.(tab, response ?? {})
         throw new Error(response?.error || "Couldn't turn on Catglish")
       }
@@ -213,7 +201,6 @@ function usePopupLearningMode(options?: {
   const handleTurnOffLearning = async () => {
     setLearningStatus('turning-off')
     setError(null)
-    setReadAnywayOffer(null)
     try {
       const [tab] = await chrome.tabs.query({
         active: true,
@@ -357,12 +344,9 @@ function SignedInBody({
       </div>
 
       {error && (
-        <div>
-          <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            {error}
-          </p>
-          <PopupReadAnyway onFailure={handleEnableFailure} />
-        </div>
+        <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          {error}
+        </p>
       )}
 
       {reportCandidate && (

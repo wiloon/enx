@@ -3,15 +3,12 @@ import { failureMessage, type EnableFailureReason } from '@/lib/enableOutcome'
 import type { PageFeedbackContext } from '@/lib/feedback'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
 import { sendToTab } from '@/lib/messaging'
-import type { ReadAnywayBypass } from '@/lib/readAnyway'
 
 export interface EnxRunResponse {
   success: boolean
   reason?: EnableFailureReason
   error?: string
   adapter?: string
-  /** On a not-english failure: the rejected document's token (#1866). */
-  documentToken?: string
 }
 
 const NO_RECEIVER_MESSAGE = 'Receiving end does not exist'
@@ -33,14 +30,10 @@ async function injectContentScript(tabId: number): Promise<void> {
   await chrome.scripting.executeScript({ target: { tabId }, files })
 }
 
-/** `readAnyway` is the explicit "Read anyway" retry (#1866): it skips the
- *  language check for this run, if the token names the content script's own
- *  document. */
 export function enableLearningModeOnTab(
-  tabId: number,
-  readAnyway?: ReadAnywayBypass
+  tabId: number
 ): Promise<EnxRunResponse> {
-  return sendPageActionOnTab(tabId, 'enxRun', readAnyway)
+  return sendPageActionOnTab(tabId, 'enxRun')
 }
 
 export interface PageActionResponse extends EnxRunResponse {
@@ -49,16 +42,14 @@ export interface PageActionResponse extends EnxRunResponse {
   picking?: boolean
 }
 
-type PageAction =
-  'enxRun' | 'chooseArticle' | 'getArticleChoice' | 'useAutomaticArticle'
+type PageAction = 'enxRun' | 'chooseArticle' | 'useAutomaticArticle'
 
 export async function sendPageActionOnTab(
   tabId: number,
-  action: PageAction,
-  readAnyway?: ReadAnywayBypass
+  action: PageAction
 ): Promise<PageActionResponse> {
   try {
-    return await sendPageAction(tabId, action, readAnyway)
+    return await sendPageAction(tabId, action)
   } catch (err) {
     if (!isNoReceiverError(err)) throw err
   }
@@ -84,22 +75,27 @@ export async function sendPageActionOnTab(
     }
   }
 
-  return await sendPageActionWithRetry(tabId, action, readAnyway)
+  return await sendPageActionWithRetry(tabId, action)
 }
 
-const sendPageAction = (
+async function sendPageAction(
   tabId: number,
-  action: PageAction,
-  readAnyway?: ReadAnywayBypass
-): Promise<PageActionResponse> =>
-  action === 'enxRun'
-    ? sendToTab(
-        tabId,
-        readAnyway
-          ? { action, bypassLanguageCheck: true, ...readAnyway }
-          : { action }
-      )
-    : sendToTab(tabId, { action }, { frameId: 0 })
+  action: PageAction
+): Promise<PageActionResponse> {
+  const response =
+    action === 'enxRun'
+      ? await sendToTab(tabId, { action })
+      : await sendToTab(tabId, { action }, { frameId: 0 })
+
+  // A tab can still have a content script from before ADR-152.
+  if (
+    !response?.success &&
+    (response?.reason === 'not-english' || response?.reason === 'no-words')
+  ) {
+    return { ...response, error: failureMessage(response.reason) }
+  }
+  return response
+}
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -112,14 +108,13 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 // the user -- back off and retry a few times before giving up.
 async function sendPageActionWithRetry(
   tabId: number,
-  action: PageAction,
-  readAnyway?: ReadAnywayBypass
+  action: PageAction
 ): Promise<PageActionResponse> {
   const retryDelaysMs = [100, 250, 500, 1000]
   for (const delay of retryDelaysMs) {
     await sleep(delay)
     try {
-      return await sendPageAction(tabId, action, readAnyway)
+      return await sendPageAction(tabId, action)
     } catch (err) {
       if (!isNoReceiverError(err)) throw err
     }
@@ -192,11 +187,21 @@ export async function getArticleChoiceOnTab(
   available: boolean
 ): Promise<PageActionResponse> {
   try {
-    return await sendToTab(
+    const response = await sendToTab(
       tabId,
       { action: 'getArticleChoice' },
       { frameId: 0 }
     )
+    // Older status replies only include the saved text, without a reason.
+    if (response?.success) {
+      switch (response.error) {
+        case "This article isn't in English, so Catglish leaves it as it is.":
+          return { ...response, error: failureMessage('not-english') }
+        case 'No English words to highlight were found on this page.':
+          return { ...response, error: failureMessage('no-words') }
+      }
+    }
+    return response
   } catch (err) {
     if (!isNoReceiverError(err)) throw err
     return { success: true, available }

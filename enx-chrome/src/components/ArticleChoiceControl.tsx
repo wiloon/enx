@@ -10,9 +10,10 @@ import {
   sendPageActionOnTab,
   type PageActionResponse,
 } from '@/lib/enableLearningMode'
-import { readAnywayOffer, type ReadAnywayOffer } from '@/lib/readAnyway'
 import { articleChoiceAvailable } from '@/lib/siteAdapters'
-import ReadAnywayButton, { actionClass } from '@/components/ReadAnywayButton'
+
+const actionClass =
+  'rounded-lg border border-brand/40 px-2.5 py-1 text-xs font-medium text-brand transition hover:bg-brand-muted active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50'
 
 // Asks the tab without injecting the content script (ADR-034 Decision 2).
 function probe(tabId: number, url: string) {
@@ -35,7 +36,6 @@ export default function ArticleChoiceControl({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [asking, setAsking] = useState(false)
-  const [offer, setOffer] = useState<ReadAnywayOffer | null>(null)
   useEffect(() => {
     let cancelled = false
     void (async () => {
@@ -62,13 +62,9 @@ export default function ArticleChoiceControl({
     if (!tab) return
     setBusy(true)
     setError(undefined)
-    setOffer(null)
     try {
       const response = await sendPageActionOnTab(tab.id, 'useAutomaticArticle')
-      if (!response.success) {
-        setOffer(readAnywayOffer(tab, response))
-        throw new Error(response.error)
-      }
+      if (!response.success) throw new Error(response.error)
     } catch (error) {
       setError(
         error instanceof Error
@@ -206,27 +202,9 @@ export default function ArticleChoiceControl({
         </section>
       )}
       {(error || state.error) && (
-        <div>
-          <p role="alert" className="text-xs text-destructive">
-            {error || state.error}
-          </p>
-          {offer && error && (
-            <ReadAnywayButton
-              offer={offer}
-              onResult={(active, response) => {
-                if (response.success) {
-                  setError(undefined)
-                  setOffer(null)
-                  setState(s => s && { ...s, error: undefined })
-                  onModeChange()
-                  return
-                }
-                setError(response.error)
-                setOffer(readAnywayOffer(active, response))
-              }}
-            />
-          )}
-        </div>
+        <p role="alert" className="text-xs text-destructive">
+          {error || state.error}
+        </p>
       )}
     </section>
   )

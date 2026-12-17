@@ -31,18 +31,6 @@ describe('enableLearningModeOnTab', () => {
     expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
   })
 
-  it('sends the language-check bypass with the document token on a Read anyway retry', async () => {
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue({ success: true })
-
-    await enableLearningModeOnTab(7, { documentToken: 'doc-1' })
-
-    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(7, {
-      action: 'enxRun',
-      bypassLanguageCheck: true,
-      documentToken: 'doc-1',
-    })
-  })
-
   it('injects the content script and retries when nothing is listening yet', async () => {
     ;(chrome.tabs.sendMessage as jest.Mock)
       .mockRejectedValueOnce(
