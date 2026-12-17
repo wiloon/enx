@@ -501,7 +501,7 @@ function PopupContent() {
   }
 
   return (
-    <div className="w-[340px] bg-muted font-sans text-foreground antialiased">
+    <div className="w-[340px] max-w-full bg-muted font-sans text-foreground antialiased">
       <AuthUserSync />
       <PopupHeader />
       <div className="min-h-[180px]">

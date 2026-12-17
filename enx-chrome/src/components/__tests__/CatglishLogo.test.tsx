@@ -33,9 +33,9 @@ describe('CatglishLogo', () => {
     )
   })
 
-  it('is what the signed-out sign-in card shows', () => {
+  it('is omitted from the signed-out sign-in card', () => {
     render(<Login />)
     expect(screen.getByText('Sign in to Catglish')).toBeInTheDocument()
-    expect(screen.getByTestId('catglish-logo')).toBeInTheDocument()
+    expect(screen.queryByTestId('catglish-logo')).not.toBeInTheDocument()
   })
 })

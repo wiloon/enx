@@ -1,3 +1,4 @@
+import { setPreference } from './theme-preference'
 import type { BrowserContext, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
@@ -10,19 +11,6 @@ import {
 
 // ADR-087: the word popover follows the ENX theme (the stored preference, or
 // the system scheme under `system`), never the host page's tone.
-
-const THEME_KEY = 'enx-theme-preference'
-
-async function setPreference(context: BrowserContext, preference: string) {
-  await context.serviceWorkers()[0].evaluate(
-    async ({ key, preference }) => {
-      await chrome.storage.local.set({
-        [key]: { preference, updatedAt: Date.now() },
-      })
-    },
-    { key: THEME_KEY, preference }
-  )
-}
 
 async function popoverBackground(
   context: BrowserContext,

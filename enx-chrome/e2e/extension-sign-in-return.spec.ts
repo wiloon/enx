@@ -125,9 +125,18 @@ test.describe('Extension sign-in return', () => {
     expect(committed).toBe(true)
     await expect.poll(activeTabId, { timeout: scaled(15_000) }).toBe(origin.id)
 
-    await expect(popup.getByRole('button', { name: 'Sign out' })).toBeVisible({
+    await awaitValidSession(popup, user.email)
+    await popup.close()
+
+    const reopened = await context.newPage()
+    await openPopup(reopened, extensionId)
+    await expect(
+      reopened.getByRole('button', { name: 'Sign out' })
+    ).toBeVisible({
       timeout: scaled(30_000),
     })
-    await awaitValidSession(popup, user.email)
+    await expect(
+      reopened.getByRole('button', { name: 'Sign in on the website' })
+    ).toHaveCount(0)
   })
 })

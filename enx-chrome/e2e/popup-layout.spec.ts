@@ -1,8 +1,9 @@
+import { setPreference } from './theme-preference'
 import { scaled } from './timeout-scale'
-import type { BrowserContext, Page } from '@playwright/test'
+import type { BrowserContext, Locator, Page } from '@playwright/test'
 import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
-import { mockBackendFetch } from './helpers'
+import { mockBackendFetch, openPopup } from './helpers'
 
 // Chrome caps an action popup at 600px tall and scrolls anything beyond it.
 const POPUP_MAX_HEIGHT = 600
@@ -331,29 +332,123 @@ test.describe('Popup - layout', () => {
   })
 })
 
-test('signed-out popup keeps the standalone version footer and hides the stats card', async ({
-  context,
-  extensionId,
-}, testInfo) => {
-  const popup = await context.newPage()
-  await popup.setViewportSize({ width: 340, height: POPUP_MAX_HEIGHT })
-  await popup.goto(`chrome-extension://${extensionId}/popup.html`)
-  await expect(
-    popup.getByRole('button', { name: 'Sign in on the website' })
-  ).toBeVisible()
-  // ADR-095: a fresh profile is anonymous, so "Read with Catglish" sits above
-  // the sign-in card; stats / feedback stay signed-in only.
-  await expect(
-    popup.getByRole('button', { name: 'Read with Catglish' })
-  ).toBeVisible({ timeout: scaled(15_000) })
-  await expect(popup.getByTestId('popup-stats-card')).toHaveCount(0)
-  await expect(popup.getByRole('button', { name: /^v\d/ })).toHaveCount(1)
-  await expect(
-    popup.getByRole('button', { name: 'Send feedback' })
-  ).toHaveCount(0)
-  await popup.screenshot({ path: 'test-results/popup-layout-signed-out.png' })
-  await testInfo.attach('popup-signed-out', {
-    path: 'test-results/popup-layout-signed-out.png',
-    contentType: 'image/png',
+const benefitCopy = 'Highlight and look up words as you read.'
+const handoffCopy = 'A new tab opens. Reopen this popup after signing in.'
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`signed-out popup fits at default and enlarged text sizes in ${theme} mode`, async ({
+    context,
+    page: popup,
+    extensionId,
+  }, testInfo) => {
+    await popup.setViewportSize({ width: 340, height: POPUP_MAX_HEIGHT })
+    const opposite = theme === 'light' ? 'dark' : 'light'
+    await popup.emulateMedia({ colorScheme: opposite })
+    await setPreference(context, theme)
+    await openPopup(popup, extensionId)
+    const root = popup.locator('html')
+    const darkClass = /\bdark\b/
+    const expectTheme = async (scheme: typeof theme) => {
+      if (scheme === 'dark') {
+        await expect(root).toHaveClass(darkClass)
+      } else {
+        await expect(root).not.toHaveClass(darkClass)
+      }
+    }
+
+    const heading = popup.getByRole('heading', { name: 'Sign in to Catglish' })
+    const card = popup.getByRole('region', { name: 'Sign in to Catglish' })
+    const benefit = popup.getByText(benefitCopy, { exact: true })
+    const handoff = popup.getByText(handoffCopy, { exact: true })
+    const action = popup.getByRole('button', { name: 'Sign in on the website' })
+    await expect(heading).toBeVisible()
+    await expect(benefit).toBeVisible()
+    await expect(handoff).toBeVisible()
+    await expect(action).toBeVisible()
+    await expect(popup.getByTestId('catglish-logo')).toHaveCount(1)
+    await expect(
+      popup.locator('header').getByTestId('catglish-logo')
+    ).toBeVisible()
+    await expect(card.getByTestId('catglish-logo')).toHaveCount(0)
+    await expect(
+      popup.getByRole('button', { name: 'Read with Catglish' })
+    ).toBeVisible()
+    await expect(popup.getByTestId('popup-stats-card')).toHaveCount(0)
+    await expect(popup.getByRole('button', { name: /^v\d/ })).toBeVisible()
+    await expect(
+      popup.getByRole('button', { name: 'Send feedback' })
+    ).toHaveCount(0)
+    await expectTheme(theme)
+
+    const measureCopy = (copy: Locator) =>
+      copy.evaluate(element => {
+        const range = document.createRange()
+        range.selectNodeContents(element)
+        const bounds = element.getBoundingClientRect()
+        const lines = Array.from(range.getClientRects())
+        return {
+          size: parseFloat(getComputedStyle(element).fontSize),
+          lines: lines.length,
+          fits: lines.every(
+            line =>
+              line.left >= bounds.left &&
+              line.right <= bounds.right &&
+              line.top >= bounds.top &&
+              line.bottom <= bounds.bottom
+          ),
+        }
+      })
+
+    const contentWidth = await card.evaluate(element => {
+      const style = getComputedStyle(element)
+      return (
+        element.clientWidth -
+        parseFloat(style.paddingLeft) -
+        parseFloat(style.paddingRight)
+      )
+    })
+    const actionBox = (await action.boundingBox())!
+    const benefitBox = (await benefit.boundingBox())!
+    const headingBox = (await heading.boundingBox())!
+    expect(actionBox.width).toBeCloseTo(contentWidth, 0)
+    expect(actionBox.y - benefitBox.y - benefitBox.height).toBeGreaterThan(
+      benefitBox.y - headingBox.y - headingBox.height
+    )
+
+    const defaultBenefit = await measureCopy(benefit)
+    const defaultHandoff = await measureCopy(handoff)
+    expect(defaultBenefit).toEqual({ size: 13, lines: 1, fits: true })
+    expect(defaultHandoff.size).toBeCloseTo(11)
+    expect(defaultHandoff.fits).toBe(true)
+    await popup.screenshot({ path: testInfo.outputPath(`popup-${theme}.png`) })
+
+    await root.evaluate(element => {
+      element.style.fontSize = `${2 * parseFloat(getComputedStyle(element).fontSize)}px`
+    })
+    for (const [copy, original] of [
+      [benefit, defaultBenefit],
+      [handoff, defaultHandoff],
+    ] as const) {
+      const enlarged = await measureCopy(copy)
+      expect(enlarged.size).toBeCloseTo(original.size * 2)
+      expect(enlarged.lines).toBeGreaterThan(1)
+      expect(enlarged.fits).toBe(true)
+    }
+    for (const container of [card, root]) {
+      expect(
+        await container.evaluate(
+          element => element.scrollWidth <= element.clientWidth
+        )
+      ).toBe(true)
+    }
+    await popup.screenshot({
+      path: testInfo.outputPath(`popup-${theme}-200.png`),
+      fullPage: true,
+    })
+
+    await setPreference(context, 'system')
+    await expectTheme(opposite)
+    await popup.emulateMedia({ colorScheme: theme })
+    await expectTheme(theme)
   })
-})
+}
