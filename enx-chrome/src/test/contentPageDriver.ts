@@ -49,6 +49,13 @@ export const lookupAnswer = (word?: string) => ({
   },
 })
 
+export const languagePreferences = (language: 'en' | 'zh-Hans', enabled = false) => ({
+  aiWordFallback: { value: null, effective: true, editable: true },
+  aiWordFallbackNoticeAck: { value: null, effective: false, editable: true },
+  explanationLanguage: { value: language, effective: language, editable: true },
+  explanationLanguageSwitch: { value: enabled, effective: enabled, editable: true },
+})
+
 // A fake background that answers the messages every page needs; `overrides`
 // replaces the answer for a message type.
 export const backgroundAnswer = (

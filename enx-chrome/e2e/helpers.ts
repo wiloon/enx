@@ -569,6 +569,7 @@ export async function mockBackendFetch(
       sentenceReply,
     }) => {
       let language = explanationLanguage
+      let languageSwitch: boolean | null = null
       let quotaLeft = dailyQuotaLeft ?? Number.MAX_SAFE_INTEGER
       ;(self as unknown as Record<string, unknown>).__enxTranslatePosts = []
       // The quota refusal enx-api sends a free user.
@@ -599,17 +600,28 @@ export async function mockBackendFetch(
 
         if (language && url.includes('/api/me/preferences')) {
           if (init?.method === 'PUT') {
-            language = JSON.parse(String(init.body)).explanationLanguage
-            const puts = ((
-              self as unknown as Record<string, unknown>
-            ).__enxPreferencePuts ??= []) as unknown[]
-            puts.push(language)
+            const changes = JSON.parse(String(init.body))
+            if (changes.explanationLanguageSwitch !== undefined) {
+              languageSwitch = changes.explanationLanguageSwitch
+            }
+            if (changes.explanationLanguage !== undefined) {
+              language = changes.explanationLanguage
+              const puts = ((
+                self as unknown as Record<string, unknown>
+              ).__enxPreferencePuts ??= []) as unknown[]
+              puts.push(language)
+            }
           }
           const off = { value: null, effective: false, editable: true }
           return new Response(
             JSON.stringify({
               aiWordFallback: off,
               aiWordFallbackNoticeAck: off,
+              explanationLanguageSwitch: {
+                value: languageSwitch,
+                effective: languageSwitch ?? true,
+                editable: true,
+              },
               explanationLanguage: {
                 value: language,
                 effective: language,

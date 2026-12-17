@@ -6,6 +6,7 @@ import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import {
   clickWord,
   installPageStubs,
+  languagePreferences,
   settle,
   silenceConsole,
   underlined,
@@ -72,7 +73,7 @@ const jsonResponse = (status: number, body: unknown) => ({
 
 // Lookups go to the real background; the page's other requests get canned
 // answers.
-const BACKGROUND_TYPES = new Set(['getOneWord', 'defineWordWithAI'])
+const BACKGROUND_TYPES = new Set(['getOneWord', 'defineWordWithAI', 'getPreferences'])
 const canned = (message: Message): unknown => {
   switch (message.type) {
     case 'getReviewWords':
@@ -321,6 +322,46 @@ describe('the popover language switch across a re-arm', () => {
     (global.fetch as jest.Mock).mock.calls
       .filter(([url]) => String(url).includes('/api/dictionary/entries'))
       .map(([, init]) => JSON.parse(String(init.body)))
+
+  it('rejects the real Retry after a panel refresh disables the failed switch', async () => {
+    api = () => ({ status: 200, body: FOX_FOUND })
+    const send = await startReading()
+    await clickFox()
+    api = () => ({ status: 401, body: {} })
+    ;(overlays()[0].shadowRoot!.querySelector(
+      '[role="group"] button[aria-label="English"]'
+    ) as HTMLButtonElement).click()
+    await settle()
+    const retry = inPopover('word-popover-unverified-retry')!
+    expect(retry).toBeVisible()
+
+    api = () => ({
+      status: 200,
+      body: languagePreferences('zh-Hans'),
+    })
+    await send({ action: 'refreshExplanationLanguagePreferences' })
+    const before = entriesBodies().length
+    retry.click()
+    await settle()
+    expect(entriesBodies().slice(before)).toEqual([])
+    expect(await send({ action: 'getCurrentExplanationLanguage' })).toMatchObject({
+      explanationLanguage: 'zh-Hans',
+    })
+  })
+
+  it('uses the saved language for dictionary and AI fallback after a reload', async () => {
+    api = url => ({
+      status: 200,
+      body: url.includes('/api/me/preferences') ? languagePreferences('en') : FOX_MISS,
+    })
+    await startReading()
+    await clickFox()
+
+    expect(entriesBodies()).toContainEqual({ words: ['fox'], explanationLanguage: 'en' })
+    expect(sent).toContainEqual({
+      type: 'defineWordWithAI', word: 'fox', explanationLanguage: 'en',
+    })
+  })
 
   it('keeps asking for the chosen language and saves nothing', async () => {
     api = () => ({ status: 200, body: FOX_FOUND })

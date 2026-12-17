@@ -223,6 +223,29 @@ describe('"Always explain in …" on the word popover (ADR-129)', () => {
     jest.mocked(fetchPreferences).mockResolvedValue(ok('zh-Hans'))
   })
 
+  it.each([false, true, null, undefined])(
+    'uses the effective switch preference for an explicit value of %s',
+    async value => {
+      const result = ok('zh-Hans')
+      if (result.ok && value !== undefined) {
+        Object.assign(result.data, {
+          explanationLanguageSwitch: { value, effective: value !== false, editable: true },
+        })
+      }
+      jest.mocked(fetchPreferences).mockResolvedValue(result)
+
+      await openShowingEnglish()
+
+      if (value === false) {
+        noSwitch()
+        expect(keepEnglish()).toBeNull()
+      } else {
+        expect(english()).toBeEnabled()
+        expect(keepEnglish()).toBeEnabled()
+      }
+    }
+  )
+
   it('is offered for English over a zh-Hans preference, and not before or after the switch back', async () => {
     const store = await open({
       setUp: s => s.set(currentWordAtom, light('zh-Hans')),

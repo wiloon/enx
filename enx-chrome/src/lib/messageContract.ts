@@ -26,7 +26,7 @@ import type {
 import type { PopupSummary } from '@/lib/popupSummary'
 import type { ReadingAnchor } from '@/lib/readingPositions'
 import type { OpenResult, WriteResult } from '@/lib/readingPositionWriter'
-import type { PreferenceChanges } from '@/lib/serverPreferences'
+import type { PreferenceChanges, PreferencesResult } from '@/lib/serverPreferences'
 import type { SessionLossCause } from '@/lib/signedOut'
 import type {
   BackgroundResponse,
@@ -269,9 +269,13 @@ export interface ContentExchanges {
   >
   // ADR-147: the side panel reads and sets the tab's current explanation
   // language, which only the content script holds.
+  refreshExplanationLanguagePreferences: Exchange<
+    ByAction<'refreshExplanationLanguagePreferences'>,
+    PreferencesResult
+  >
   getCurrentExplanationLanguage: Exchange<
     ByAction<'getCurrentExplanationLanguage'>,
-    { explanationLanguage?: ExplanationLanguage }
+    { explanationLanguage?: ExplanationLanguage; switchEnabled?: boolean }
   >
   setCurrentExplanationLanguage: Exchange<
     ByAction<
@@ -303,7 +307,8 @@ export type ContentRequest = ContentExchanges[ContentMessageName]['request']
 // it; the background's "Unknown action" reply is not the panel's.
 export type CurrentExplanationLanguageChanged = {
   type: 'currentExplanationLanguageChanged'
-  explanationLanguage: ExplanationLanguage
+  explanationLanguage?: ExplanationLanguage
+  switchEnabled?: boolean
 }
 
 export type SidePanelNotice =
@@ -382,6 +387,7 @@ export const CONTENT_MESSAGE_NAMES = [
   'getArticleChoice',
   'getFeedbackContext',
   'getPageInfo',
+  'refreshExplanationLanguagePreferences',
   'getCurrentExplanationLanguage',
   'setCurrentExplanationLanguage',
   'accountChanged',

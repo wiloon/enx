@@ -87,6 +87,7 @@ import {
   PanelWordLookupMessage,
   WordData,
 } from '../types'
+import { fetchPreferences, type PreferencesResult } from '@/lib/serverPreferences'
 import { contentScriptStore } from './contentAtoms'
 import {
   endReading,
@@ -102,7 +103,7 @@ import {
   mayOpenAccountSidePanel,
   type LearningAccess,
 } from '@/lib/learningAccess'
-import { sentencePanelHintAtom } from '@/store/atoms'
+import { explanationLanguageSwitchEnabledAtom, sentencePanelHintAtom } from '@/store/atoms'
 import { showAnonymousSentencePrompt } from '@/lib/anonymousLookup'
 import {
   statusAfterSessionLoss,
@@ -209,6 +210,7 @@ const wordCache: Record<string, WordData> = {}
 // only, so it outlives runLearningMode's re-arm like wordCache and is gone
 // with the document.
 const visitLanguage = createVisitLanguage(explanationLanguage => {
+  contentScriptStore.set(explanationLanguageSwitchEnabledAtom, visitLanguage.switchEnabled())
   // The side panel follows the tab's current language (ADR-147). No listener
   // or a stale extension context is not an error here.
   try {
@@ -216,6 +218,7 @@ const visitLanguage = createVisitLanguage(explanationLanguage => {
       chrome.runtime.sendMessage({
         type: 'currentExplanationLanguageChanged',
         explanationLanguage,
+        switchEnabled: visitLanguage.switchEnabled(),
       })
     ).catch(() => {})
   } catch {
@@ -252,6 +255,43 @@ const sendToBackground = (
 // ADR-069 Decision 1: the user's review list fills wordCache once per page;
 // every rebuild, off/on and re-enable reuses a successful load.
 const accountScope = createAccountScope()
+
+const readLearningAccess = async (): Promise<LearningAccess> => {
+  const response = (await sendToBackground({ type: 'learningAccess' })) as {
+    access?: LearningAccess
+  }
+  return response?.access ?? 'signed-in'
+}
+
+const signedOutPreferences: PreferencesResult = {
+  ok: false,
+  reason: 'signed-out',
+  error: 'Not signed in',
+}
+let latestLanguageRead: Promise<PreferencesResult>
+const refreshExplanationLanguagePreferences = (knownAccess?: LearningAccess) => {
+  const sameAccount = accountScope.capture()
+  const read = async (): Promise<PreferencesResult> => {
+    const access = knownAccess ?? await readLearningAccess()
+    if (!sameAccount() || access !== 'signed-in') return signedOutPreferences
+    const result = await fetchPreferences(
+      () => sameAccount() && latestLanguageRead === pending,
+      sendRuntimeMessage
+    )
+    if (!sameAccount()) return signedOutPreferences
+    if (latestLanguageRead !== pending) return latestLanguageRead
+    if (result.ok) visitLanguage.applyPreferences(result.data)
+    return result
+  }
+  const pending: Promise<PreferencesResult> = Promise.resolve().then(read)
+  latestLanguageRead = pending
+  return pending
+}
+
+const clearAccountLanguage = () => {
+  accountScope.clear()
+  visitLanguage.clear()
+}
 const reviewList = createReviewList({
   send: () => sendToBackground({ type: 'getReviewWords' }),
   sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
@@ -629,6 +669,7 @@ const showWordPopover = async (word: string, reference: Range) => {
         onRetryUnverified={callbacks.retryUnverified}
         onExplanationLanguageChanged={callbacks.explanationLanguageChanged}
         anonymous={!callbacks.offersSaveControl}
+        readLanguagePreferences={refreshExplanationLanguagePreferences}
         getPageContext={currentPageFeedbackContext}
       />
     </Provider>
@@ -972,14 +1013,17 @@ const processArticleContent = async (opts: {
     // request's own result, not whether wordCache happens to hold words.
     // ADR-095: a browser that never signed in reads with no review list,
     // reading position or reading session; clicks look words up anonymously.
-    const access = (await sendToBackground({ type: 'learningAccess' })) as {
-      access?: LearningAccess
-    }
-    runAccess = access?.access ?? 'signed-in'
-    const readingAnonymously = runAccess === 'anonymous'
+    const sameAccount = accountScope.capture()
+    const access = await readLearningAccess()
+    if (superseded() || !sameAccount()) return ENABLE_OK
+    runAccess = access
+    const readingAnonymously = access === 'anonymous'
     const loaded: ReviewListLoad = readingAnonymously
       ? { ok: true }
       : await reviewList.load()
+    if (!superseded() && sameAccount() && access === 'signed-in') {
+      await refreshExplanationLanguagePreferences(access)
+    }
     // Superseded while the list loaded (a newer tweet switch, learning mode
     // turned off on an SPA, or this orphan standing down): not a failure.
     if (superseded()) return ENABLE_OK
@@ -1802,6 +1846,10 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       sendResponse({ success: true })
       break
 
+    case 'refreshExplanationLanguagePreferences':
+      void refreshExplanationLanguagePreferences().then(sendResponse)
+      return true
+
     case 'getCurrentExplanationLanguage':
     case 'setCurrentExplanationLanguage':
       sendResponse(answerCurrentLanguageRequest(request, visitLanguage))
@@ -1844,7 +1892,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
 
     case 'accountChanged': {
       articleChoice.abandon()
-      accountScope.clear()
+      clearAccountLanguage()
       reviewList.clear()
       pagePrefetch.reset()
       // ADR-095: signing in while anonymous learning mode is on keeps it on
@@ -1863,9 +1911,12 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     // ADR-095: the browser's first sign-in. Only a tab reading anonymously
     // re-runs; the others are left as they are.
     case 'firstSignIn':
-      if (session !== null && runAccess === 'anonymous') {
-        hideCurrentOverlay()
-        void runLearningMode()
+      if (runAccess === 'anonymous') {
+        clearAccountLanguage()
+        if (session !== null) {
+          hideCurrentOverlay()
+          void runLearningMode()
+        }
       }
       sendResponse({ success: true })
       break
@@ -1876,7 +1927,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       articleChoice.abandon()
       const cause: SessionLossCause =
         request.cause === 'signed-out' ? 'signed-out' : 'expired'
-      accountScope.clear()
+      clearAccountLanguage()
       // The next account must not see this one's words (ADR-069).
       reviewList.clear()
       pagePrefetch.reset()

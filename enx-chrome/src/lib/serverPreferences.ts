@@ -33,11 +33,12 @@ export type PreferencesData = Record<PreferenceKey, PreferenceView> & {
   // Missing from an older server's response or an older cached copy.
   explanationLanguage?: ExplanationLanguageView
   sentenceSpanPairs?: PreferenceView
+  explanationLanguageSwitch?: PreferenceView
 }
 
 // null returns a key to its default.
 export type PreferenceChanges = Partial<
-  Record<PreferenceKey | 'sentenceSpanPairs', boolean | null>
+  Record<PreferenceKey | 'sentenceSpanPairs' | 'explanationLanguageSwitch', boolean | null>
 > & { explanationLanguage?: string | null }
 
 export type PreferencesResult =
@@ -72,7 +73,8 @@ const isPreferences = (d: unknown): d is PreferencesData =>
   isView((d as Record<string, unknown>).aiWordFallbackNoticeAck)
 
 const toResult = async (
-  request: Promise<BackgroundResponse | undefined>
+  request: Promise<BackgroundResponse | undefined>,
+  isCurrent = () => true
 ): Promise<PreferencesResult> => {
   let response: BackgroundResponse | undefined
   try {
@@ -105,12 +107,15 @@ const toResult = async (
       error: 'The server sent an unexpected response',
     }
   }
-  await writeCache(response.data)
+  if (isCurrent()) await writeCache(response.data)
   return { ok: true, data: response.data }
 }
 
-export const fetchPreferences = (): Promise<PreferencesResult> =>
-  toResult(sendMessageToBackground({ type: 'getPreferences' }))
+export const fetchPreferences = (
+  isCurrent?: () => boolean,
+  send: (message: { type: 'getPreferences' }) => Promise<BackgroundResponse | undefined> =
+    sendMessageToBackground
+): Promise<PreferencesResult> => toResult(send({ type: 'getPreferences' }), isCurrent)
 
 // One in-flight save at a time. The Options switches each call this on their
 // own; without a queue, two responses can land out of order and the slower

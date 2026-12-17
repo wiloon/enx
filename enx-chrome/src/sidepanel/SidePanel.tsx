@@ -2149,7 +2149,7 @@ export default function SidePanel() {
   const [tabId] = useState(() => panelTabIdFromUrl(window.location.href))
   return (
     <>
-      <CurrentExplanationLanguage tabId={tabId} />
+      <CurrentExplanationLanguage key={tabId} tabId={tabId} />
       <SidePanelContent />
     </>
   )

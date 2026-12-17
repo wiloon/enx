@@ -8,6 +8,7 @@ import { LOOKUP_FAILED_MESSAGE } from '@/lib/extensionContext'
 import { WordProcessor } from '@/lib/wordProcessor'
 import {
   loadContentScript,
+  languagePreferences,
   lookupAnswer,
   SPA_ORIGINS,
   textHolding,
@@ -44,10 +45,13 @@ const PAGE = `
   </article>`
 
 let sent: Message[]
+let preferences: ReturnType<typeof languagePreferences> | undefined
 let openSentencePanel: (callback: Callback) => void
 
 const respond = (message: Message): unknown => {
   switch (message.type) {
+    case 'getPreferences':
+      return { success: true, data: preferences }
     case 'getReviewWords':
       return { success: true, reviewWords: [['residence', 1]] }
     case 'getOneWord':
@@ -115,6 +119,7 @@ beforeEach(() => {
   jest.spyOn(console, 'debug').mockImplementation(() => {})
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
   sent = []
+  preferences = undefined
   openSentencePanel = callback =>
     callback({ success: true, panelOpened: true })
   ;(chrome.runtime as { id?: string }).id = LIVE_ID
@@ -655,6 +660,7 @@ describe('hover sentence translate send and highlight', () => {
   }
 
   it('sends openSentencePanel with empty word, records position, clears hover wash and paints the active sentence', async () => {
+    preferences = languagePreferences('en')
     await enable()
     await moveToWord('#one', 'residence')
     await advancePastDwell()
@@ -672,6 +678,7 @@ describe('hover sentence translate send and highlight', () => {
     expect(panels[0]).toMatchObject({
       word: '',
       sentence: SECOND_SENTENCE,
+      explanationLanguage: 'en',
       wordStates: {
         residence: expect.objectContaining({ English: 'residence' }),
       },
@@ -720,6 +727,9 @@ describe('hover sentence translate send and highlight', () => {
   ])(
     'ignores a delayed panel reply after a newer %s',
     async cause => {
+      if (cause === 'sentence translation' || cause === 'phrase lookup') {
+        preferences = languagePreferences('en')
+      }
       let finish: (response: unknown) => void = () => {}
       openSentencePanel = callback => {
         finish = callback
@@ -775,8 +785,8 @@ describe('hover sentence translate send and highlight', () => {
             expect(requests).toHaveLength(2)
             expect(requests[1]).toMatchObject(
               cause === 'phrase lookup'
-                ? { phrase: 'Another sentence' }
-                : { sentence: paragraph.textContent }
+                ? { phrase: 'Another sentence', explanationLanguage: 'en' }
+                : { sentence: paragraph.textContent, explanationLanguage: 'en' }
             )
           }
         }
