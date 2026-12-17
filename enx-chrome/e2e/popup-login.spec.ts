@@ -1,6 +1,6 @@
 import { scaled } from './timeout-scale'
 import { readFileSync } from 'fs'
-import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
+import { loginAvailable, LOGIN_SKIP_REASON, UI_ORIGIN } from './auth'
 import { expect, test } from './fixtures'
 import { openPopup } from './helpers'
 import { expectSharedUserStillSignedIn } from './shared-session-check'
@@ -9,7 +9,8 @@ import { expectSharedUserStillSignedIn } from './shared-session-check'
 // closes on blur); it sends the user to the website and picks the session up
 // through syncHost.
 test.describe('Popup - Clerk sign-in', () => {
-  test('shows the website sign-in entry point when signed out', async ({
+  test('opens website sign-in with the keyboard when signed out', async ({
+    context,
     page,
     extensionId,
   }) => {
@@ -18,11 +19,34 @@ test.describe('Popup - Clerk sign-in', () => {
     await expect(
       page.getByRole('heading', { name: 'Sign in to Catglish' })
     ).toBeVisible({ timeout: scaled(15_000) })
-    await expect(
-      page.getByRole('button', { name: 'Sign in on the website' })
-    ).toBeVisible()
-    // No credential form in the extension
+    const action = page.getByRole('button', { name: 'Sign in on the website' })
+    await expect(action).toBeVisible()
     await expect(page.locator('input[type="password"]')).toHaveCount(0)
+
+    for (let press = 0; press < 10; press++) {
+      await page.keyboard.press('Tab')
+      if (await action.evaluate(button => button === document.activeElement))
+        break
+    }
+    await expect(action).toBeFocused()
+
+    const existingPages = new Set(context.pages())
+    await page.keyboard.press('Enter')
+    await expect
+      .poll(
+        () =>
+          context.pages().some(tab => {
+            const url = new URL(tab.url())
+            return (
+              !existingPages.has(tab) &&
+              url.origin === UI_ORIGIN &&
+              url.pathname === '/sign-in' &&
+              url.searchParams.get('src') === 'extension'
+            )
+          }),
+        { timeout: scaled(30_000) }
+      )
+      .toBe(true)
   })
 })
 
