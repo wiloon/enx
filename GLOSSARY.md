@@ -113,12 +113,12 @@ _Avoid_: 匿名设备标识（旧名，登录后也用）、设备指纹（它�
 ### 释义（跨组件）
 
 **解释语言（explanation language）**：
-用户选定的、用来解释英文的语言：释义、语境释义和整句翻译都用这种语言输出。选英文时用英文解释英文（英英释义），不出现中文。是每个登录用户一个的服务端偏好，第一次使用时按浏览器语言推断并保存；与界面语言（ADR-096）无关。定义见 adr-146；英英释义见 adr-133。
+用户选定的输出语言，适用于释义、语境释义和整句翻译。整句翻译的原文可以是英文、中文或夹杂两者，见 ADR-152。用英文解释英文词是英英释义。是每个登录用户一个的服务端偏好，第一次使用时按浏览器语言推断并保存；与界面语言（ADR-096）无关。定义见 adr-146；英英释义见 adr-133。
 _Avoid_: 词典语言、翻译语言、界面语言（ADR-096 的另一件事）
 
 **当前解释语言（current explanation language）**：
 一次页面访问里实际使用的解释语言。页面打开时等于偏好，用户在浮层或侧边栏的 `中 / EN` 开关上切换后是最后一次的选择，页面重新加载后回到偏好；不保存。从页面发出的查词和送进侧边栏的请求都用它。见 adr-146。
-_Avoid_: 页面语言（易与文章本身的语言混淆，见 adr-144）、访问语言、语言对
+_Avoid_: 页面语言（易与原文语言混淆）、访问语言、语言对
 
 ### 阅读辅助功能（enx-chrome）
 
@@ -129,10 +129,6 @@ _Avoid_: 阅读模式、reading mode（二者易与浏览器 Reader View 或移�
 **正文（article）**：
 **enx-chrome only**: An area of a page explicitly chosen by the user or identified by automatic detection as the article. Click lookup, word highlighting and reading statistics apply inside the article. A whole page used when neither choice nor detection finds an article is not itself an article. See ADR-034 and ADR-073.
 _Avoid_: equating an article with the whole page, or assuming every `main` element is an article
-
-**中文文章（Chinese article）**：
-**enx-chrome only**: 汉字数多于英文单词数的正文。学习模式不处理它，所有站点相同。见 ADR-144。
-_Avoid_: 非英文文章（规则只看汉字与英文单词的多少，不检测语言）
 
 **点击查词（click-to-lookup）**：
 点正文里任意一个英文词，显示该词释义。在扩展里是学习模式的核心交互（经查词浮层展示），只在正文里生效，正文以外的文字靠划词（拖选、双击）查词；不单独设开关——跟随学习模式开关，不依赖任何注入到正文的标记元素。在 iOS 上发生在**原生阅读视图**内（不在 WebView 内），见 adr-042；iOS 查词 UI **不称**查词浮层（命名待定）。

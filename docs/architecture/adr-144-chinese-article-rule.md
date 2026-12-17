@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-152
 date: 2026-12-13
 related: adr-010（本 ADR 修订其决定 2 采用的 H1：X 也按中文文章规则跳过）、adr-034（正文）、#1865、#1866、#1867、#1224
 ---
