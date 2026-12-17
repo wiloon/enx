@@ -18,7 +18,8 @@ try {
   resolveUiLanguageConfig({
     languages: process.env.UI_LANGUAGES,
     defaultLanguage: process.env.UI_DEFAULT_LANGUAGE,
-    chinaReview: edition === 'cn' && authProvider === 'none',
+    edition,
+    authProvider,
   })
 } catch (err) {
   console.error(`enx-ui: ${err instanceof Error ? err.message : String(err)}`)

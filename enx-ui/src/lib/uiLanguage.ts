@@ -40,11 +40,13 @@ export type UiLanguageConfig = {
 export function resolveUiLanguageConfig({
   languages,
   defaultLanguage,
-  chinaReview = false,
+  edition,
+  authProvider,
 }: {
   languages: string | undefined
   defaultLanguage: string | undefined
-  chinaReview?: boolean
+  edition?: string
+  authProvider?: string
 }): UiLanguageConfig {
   if (languages === undefined) {
     return {
@@ -66,6 +68,7 @@ export function resolveUiLanguageConfig({
   }
   const offered = UI_LANGUAGES.filter((language) => entries.includes(language))
   // Only the China review site blocks untranslated application pages.
+  const chinaReview = edition === 'cn' && authProvider === 'none'
   if (!chinaReview && !offered.includes('en')) {
     throw new Error(
       `UI_LANGUAGES=${JSON.stringify(languages)} must include "en": untranslated pages render in English`

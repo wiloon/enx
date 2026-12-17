@@ -410,6 +410,7 @@ expect_start_failure "UI_LANGUAGES=" UI_LANGUAGES UI_LANGUAGES=
 expect_start_failure "UI_LANGUAGES=en,,zh" UI_LANGUAGES UI_LANGUAGES=en,,zh
 expect_start_failure "UI_LANGUAGES=fr" UI_LANGUAGES UI_LANGUAGES=fr
 expect_start_failure "UI_LANGUAGES=zh" UI_LANGUAGES UI_LANGUAGES=zh
+expect_start_failure "UI_LANGUAGES=zh on the China edition with Clerk" UI_LANGUAGES EDITION=cn AUTH_PROVIDER=clerk UI_LANGUAGES=zh
 expect_start_failure "UI_LANGUAGES=en UI_DEFAULT_LANGUAGE=zh" UI_DEFAULT_LANGUAGE UI_LANGUAGES=en UI_DEFAULT_LANGUAGE=zh
 expect_start_failure "UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=fr" UI_DEFAULT_LANGUAGE UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=fr
 expect_start_failure "UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=" UI_DEFAULT_LANGUAGE UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=
@@ -419,12 +420,12 @@ expect_start_failure "UI_LANGUAGES=en,zh UI_DEFAULT_LANGUAGE=" UI_DEFAULT_LANGUA
 CN_URL="http://127.0.0.1:${PORT}/"
 if [ -n "${SMOKE_IMAGE:-}" ]; then
   CID="$("$CLI" run -d -p "127.0.0.1:${PORT}:3000" \
-    -e EDITION=cn -e AUTH_PROVIDER=none -e UI_LANGUAGES=zh -e UI_DEFAULT_LANGUAGE=zh \
+    -e EDITION=cn -e AUTH_PROVIDER=none -e UI_LANGUAGES=zh \
     -e SITE_URL="$SITE_URL" "$SMOKE_IMAGE")"
 else
   (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
     NODE_ENV=production PORT="$PORT" \
-    EDITION=cn AUTH_PROVIDER=none UI_LANGUAGES=zh UI_DEFAULT_LANGUAGE=zh SITE_URL="$SITE_URL" \
+    EDITION=cn AUTH_PROVIDER=none UI_LANGUAGES=zh SITE_URL="$SITE_URL" \
     node "$LAUNCHER") >"$LOG" 2>&1 &
   PID=$!
 fi

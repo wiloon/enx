@@ -87,8 +87,8 @@ Set `ENX_THEME_SWITCH_ENABLED=true` in the running website deployment to show th
 
 `AUTH_PROVIDER=none` 只用于接入 Logto 之前的公开审查阶段（ADR-113 Decision 2）；中国版正式部署时改为 `AUTH_PROVIDER=logto`。
 
-`UI_DEFAULT_LANGUAGE`（`en` 或 `zh`，默认 `en`）是独立的运行时配置，与 `EDITION` 分开读取：`EDITION=cn` 不会改变默认语言，需要中文默认时显式设置 `UI_DEFAULT_LANGUAGE=zh`。
+`EDITION=cn` alone leaves English as the default UI language. Set `UI_DEFAULT_LANGUAGE=zh` to make Chinese the default while both languages are offered.
 
-国内审查站只开放简体中文时，设置 `EDITION=cn AUTH_PROVIDER=none UI_LANGUAGES=zh UI_DEFAULT_LANGUAGE=zh SITE_URL=https://catglish.net`。`API_BASE_URL` 保持未设置。需要在审查环境切换中英文时，留空不设置 `UI_LANGUAGES`。
+For a Simplified Chinese-only review site, set `EDITION=cn AUTH_PROVIDER=none UI_LANGUAGES=zh SITE_URL=https://catglish.net`. Leave `API_BASE_URL` unset. To offer both UI languages on the review site, omit `UI_LANGUAGES`.
 
 本地验证：`pnpm exec playwright test --project=chromium-cn`（`e2e/cn-edition.spec.ts`，使用独立端口 3002 与 `.next-cn` 构建目录），以及 `task test:ui:smoke`（启动器的失败与成功用例）。

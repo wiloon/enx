@@ -338,6 +338,19 @@ describe('resolveUiLanguageConfig', () => {
     expect(resolve('en', 'en').defaultLanguage).toBe('en')
   })
 
+  it('defaults to Chinese when the public China review site offers only Chinese', () => {
+    const settings = {
+      languages: 'zh',
+      defaultLanguage: undefined,
+      edition: 'cn',
+      authProvider: 'none',
+    }
+    expect(resolveUiLanguageConfig(settings)).toEqual({
+      offered: ['zh'],
+      defaultLanguage: 'zh',
+    })
+  })
+
   it.each([
     '',
     ' ',

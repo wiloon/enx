@@ -61,9 +61,8 @@ export function serverUiLanguageConfig(): UiLanguageConfig {
   return resolveUiLanguageConfig({
     languages: process.env.UI_LANGUAGES,
     defaultLanguage: process.env.UI_DEFAULT_LANGUAGE,
-    chinaReview:
-      resolveEdition(process.env.EDITION) === 'cn' &&
-      process.env.AUTH_PROVIDER === 'none',
+    edition: process.env.EDITION,
+    authProvider: process.env.AUTH_PROVIDER,
   })
 }
 
