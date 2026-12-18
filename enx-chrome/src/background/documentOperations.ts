@@ -7,6 +7,9 @@ import {
 import type {
   ExactDocumentOperation,
   ExactDocumentResponse,
+  InjectDocumentResponse,
+  ProbeDocumentResponse,
+  RelayDocumentResponse,
 } from '@/lib/messageContract'
 
 export interface ExactDocumentRequest {
@@ -127,20 +130,52 @@ export function chromeExactDocumentBrowser(): ExactDocumentBrowser {
   }
 }
 
-function bound(
+function whenFinite(
+  generation: number | undefined
+): { generation: number } | Record<string, never> {
+  return generation === undefined ? {} : { generation }
+}
+
+function whenTarget(
+  target: string | undefined
+): { targetDocumentId: string } | Record<string, never> {
+  return target === undefined ? {} : { targetDocumentId: target }
+}
+
+function invalidSender(
   operation: ExactDocumentOperation,
-  ok: boolean,
+  generation: number | undefined,
+  target: string | undefined
+): ExactDocumentResponse {
+  const fields = { ...whenFinite(generation), ...whenTarget(target) }
+  switch (operation) {
+    case 'probe':
+      return { ok: false, operation, reason: 'invalid-sender', ...fields }
+    case 'inject':
+      return { ok: false, operation, reason: 'invalid-sender', ...fields }
+    case 'relay':
+      return { ok: false, operation, reason: 'invalid-sender', ...fields }
+  }
+}
+
+// Spreading the optional generation and target widens the object past the
+// operation discriminant, so the return is checked against that operation's
+// failure instead of inferred as the whole union.
+function openFailure<Op extends ExactDocumentOperation>(
+  operation: Op,
+  reason: 'conflicting-origin' | 'invalid-request',
   origin: string,
   generation: number | undefined,
-  extra: Partial<ExactDocumentResponse> = {}
-): ExactDocumentResponse {
+  target: string | undefined
+): Extract<ExactDocumentResponse, { ok: false; operation: Op }> {
   return {
-    ok,
+    ok: false,
     operation,
+    reason,
     originatingDocumentId: origin,
-    ...(generation === undefined ? {} : { generation }),
-    ...extra,
-  }
+    ...whenFinite(generation),
+    ...whenTarget(target),
+  } as Extract<ExactDocumentResponse, { ok: false; operation: Op }>
 }
 
 // The tab and originating document come from Chrome's sender. A request
@@ -156,10 +191,6 @@ export async function handleExactDocumentOperation(
 
   const generation = finite(request.generation)
   const target = childId(request.documentId)
-  const known = {
-    ...(generation === undefined ? {} : { generation }),
-    ...(target === undefined ? {} : { targetDocumentId: target }),
-  }
   const tabId = senderTabId(sender.tab?.id)
   const origin = sender.documentId
   if (
@@ -168,71 +199,123 @@ export async function handleExactDocumentOperation(
     typeof origin !== 'string' ||
     origin.length === 0
   ) {
-    return { ok: false, operation, reason: 'invalid-sender', ...known }
+    return invalidSender(operation, generation, target)
   }
 
   const claimed = request.originatingDocumentId
   if (typeof claimed === 'string' && claimed.length > 0 && claimed !== origin) {
-    return bound(operation, false, origin, generation, {
-      reason: 'conflicting-origin',
-      ...(target === undefined ? {} : { targetDocumentId: target }),
-    })
+    return openFailure(
+      operation,
+      'conflicting-origin',
+      origin,
+      generation,
+      target
+    )
   }
 
   if (operation === 'probe') {
-    if (generation === undefined)
-      return bound(operation, false, origin, undefined, {
-        reason: 'invalid-request',
-        ...(target === undefined ? {} : { targetDocumentId: target }),
-      })
-    try {
-      return bound(operation, true, origin, generation, {
-        frames: await browser.probe(tabId),
-      })
-    } catch {
-      return bound(operation, false, origin, generation, {
-        reason: 'probe-rejected',
-        ...(target === undefined ? {} : { targetDocumentId: target }),
-      })
-    }
+    return probe(tabId, origin, generation, target, browser)
   }
+  if (operation === 'inject') {
+    return inject(tabId, origin, generation, target, browser)
+  }
+  return relay(tabId, origin, generation, target, request.message, browser)
+}
 
+function probe(
+  tabId: number,
+  origin: string,
+  generation: number | undefined,
+  target: string | undefined,
+  browser: ExactDocumentBrowser
+): Promise<ProbeDocumentResponse> {
+  if (generation === undefined) {
+    return Promise.resolve(
+      openFailure('probe', 'invalid-request', origin, undefined, target)
+    )
+  }
+  return browser
+    .probe(tabId)
+    .then((frames): ProbeDocumentResponse => ({
+      ok: true,
+      operation: 'probe',
+      originatingDocumentId: origin,
+      generation,
+      frames,
+    }))
+    .catch((): ProbeDocumentResponse => ({
+      ok: false,
+      operation: 'probe',
+      reason: 'probe-rejected',
+      originatingDocumentId: origin,
+      generation,
+      ...whenTarget(target),
+    }))
+}
+
+function inject(
+  tabId: number,
+  origin: string,
+  generation: number | undefined,
+  target: string | undefined,
+  browser: ExactDocumentBrowser
+): Promise<InjectDocumentResponse> {
   if (generation === undefined || target === undefined) {
-    return bound(operation, false, origin, generation, {
-      reason: 'invalid-request',
-      ...(target === undefined ? {} : { targetDocumentId: target }),
-    })
+    return Promise.resolve(
+      openFailure('inject', 'invalid-request', origin, generation, target)
+    )
   }
-  if (operation === 'relay') {
-    const message = recordMessage(request.message)
-    if (!message) {
-      return bound(operation, false, origin, generation, {
-        reason: 'invalid-request',
-        targetDocumentId: target,
-      })
-    }
-    try {
-      return bound(operation, true, origin, generation, {
-        targetDocumentId: target,
-        reply: await browser.relay(tabId, target, message),
-      })
-    } catch {
-      return bound(operation, false, origin, generation, {
-        reason: 'relay-failed',
-        targetDocumentId: target,
-      })
-    }
+  const binding = {
+    originatingDocumentId: origin,
+    generation,
+    targetDocumentId: target,
   }
-
-  try {
-    await browser.inject(tabId, target)
-    return bound(operation, true, origin, generation, {
-      targetDocumentId: target,
-    })
-  } catch {
-    return bound(operation, false, origin, generation, {
+  return browser
+    .inject(tabId, target)
+    .then((): InjectDocumentResponse => ({
+      ok: true,
+      operation: 'inject',
+      ...binding,
+    }))
+    .catch((): InjectDocumentResponse => ({
+      ok: false,
+      operation: 'inject',
       reason: 'injection-failed',
-      targetDocumentId: target,
-    })
+      ...binding,
+    }))
+}
+
+function relay(
+  tabId: number,
+  origin: string,
+  generation: number | undefined,
+  target: string | undefined,
+  message: unknown,
+  browser: ExactDocumentBrowser
+): Promise<RelayDocumentResponse> {
+  const payload = recordMessage(message)
+  if (generation === undefined || target === undefined || !payload) {
+    return Promise.resolve(
+      openFailure('relay', 'invalid-request', origin, generation, target)
+    )
   }
+  const binding = {
+    originatingDocumentId: origin,
+    generation,
+    targetDocumentId: target,
+  }
+  return browser
+    .relay(tabId, target, payload)
+    .then((reply): RelayDocumentResponse => ({
+      ok: true,
+      operation: 'relay',
+      ...binding,
+      reply,
+    }))
+    .catch((): RelayDocumentResponse => ({
+      ok: false,
+      operation: 'relay',
+      reason: 'relay-failed',
+      ...binding,
+    }))
 }

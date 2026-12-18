@@ -218,7 +218,7 @@ export interface BackgroundExchanges {
       'probeDocumentDiscovery',
       { generation: number; originatingDocumentId?: string }
     >,
-    ExactDocumentResponse
+    ProbeDocumentResponse
   >
   injectExactDocument: Exchange<
     ByType<
@@ -229,7 +229,7 @@ export interface BackgroundExchanges {
         originatingDocumentId?: string
       }
     >,
-    ExactDocumentResponse
+    InjectDocumentResponse
   >
   relayExactDocument: Exchange<
     ByType<
@@ -241,7 +241,7 @@ export interface BackgroundExchanges {
         originatingDocumentId?: string
       }
     >,
-    ExactDocumentResponse
+    RelayDocumentResponse
   >
 
   // No sender in src/: typed by hand in DevTools when debugging.
@@ -264,21 +264,137 @@ export type ExactDocumentReason =
   | 'injection-failed'
   | 'relay-failed'
 
-// One shape for every exact-document answer. Invalid-sender keeps a finite
-// generation and a supplied child id, and never carries an originating
-// document id: the request's id is untrusted. Other answers bind the
-// sender's document, that generation when it is finite, and the child id
-// when the request supplied one.
-export interface ExactDocumentResponse {
-  ok: boolean
-  operation: ExactDocumentOperation
-  reason?: ExactDocumentReason
-  originatingDocumentId?: string
-  targetDocumentId?: string
-  generation?: number
-  frames?: DiscoveredFrame[]
-  reply?: unknown
+// Each operation has its own success and failure. Invalid-sender keeps a
+// finite generation and a supplied child id, and originatingDocumentId is
+// `never` there: the request's id is untrusted. Every other answer carries
+// the sender's document. Generation and the child id are present when the
+// handler had them; browser failures always have both.
+interface DocumentBinding {
+  originatingDocumentId: string
+  generation: number
 }
+
+export interface ProbeDocumentSuccess extends DocumentBinding {
+  ok: true
+  operation: 'probe'
+  frames: DiscoveredFrame[]
+}
+
+export interface InjectDocumentSuccess extends DocumentBinding {
+  ok: true
+  operation: 'inject'
+  targetDocumentId: string
+}
+
+export interface RelayDocumentSuccess extends DocumentBinding {
+  ok: true
+  operation: 'relay'
+  targetDocumentId: string
+  reply: unknown
+}
+
+interface InvalidSenderReply<Op extends ExactDocumentOperation> {
+  ok: false
+  operation: Op
+  reason: 'invalid-sender'
+  originatingDocumentId?: never
+  generation?: number
+  targetDocumentId?: string
+}
+
+interface OpenFailure<
+  Op extends ExactDocumentOperation,
+  Reason extends string,
+> {
+  ok: false
+  operation: Op
+  reason: Reason
+  originatingDocumentId: string
+  generation?: number
+  targetDocumentId?: string
+}
+
+export type ProbeDocumentFailure =
+  | InvalidSenderReply<'probe'>
+  | OpenFailure<'probe', 'conflicting-origin' | 'invalid-request'>
+  | (DocumentBinding & {
+      ok: false
+      operation: 'probe'
+      reason: 'probe-rejected'
+      targetDocumentId?: string
+    })
+
+export type InjectDocumentFailure =
+  | InvalidSenderReply<'inject'>
+  | OpenFailure<'inject', 'conflicting-origin' | 'invalid-request'>
+  | (DocumentBinding & {
+      ok: false
+      operation: 'inject'
+      reason: 'injection-failed'
+      targetDocumentId: string
+    })
+
+export type RelayDocumentFailure =
+  | InvalidSenderReply<'relay'>
+  | OpenFailure<'relay', 'conflicting-origin' | 'invalid-request'>
+  | (DocumentBinding & {
+      ok: false
+      operation: 'relay'
+      reason: 'relay-failed'
+      targetDocumentId: string
+    })
+
+export type ProbeDocumentResponse = ProbeDocumentSuccess | ProbeDocumentFailure
+export type InjectDocumentResponse =
+  InjectDocumentSuccess | InjectDocumentFailure
+export type RelayDocumentResponse = RelayDocumentSuccess | RelayDocumentFailure
+
+export type ExactDocumentResponse =
+  ProbeDocumentResponse | InjectDocumentResponse | RelayDocumentResponse
+
+type _Assignable<A, B> = [A] extends [B] ? true : false
+type _Assert<T extends true> = T
+type _Reject<A, B> = _Assignable<A, B> extends true ? false : true
+type _BadInjectSuccess = {
+  ok: true
+  operation: 'inject'
+  originatingDocumentId: string
+  generation: number
+}
+type _BadProbeSuccess = {
+  ok: true
+  operation: 'probe'
+  originatingDocumentId: string
+  generation: number
+}
+type _BadRelaySuccess = {
+  ok: true
+  operation: 'relay'
+  originatingDocumentId: string
+  generation: number
+  targetDocumentId: string
+}
+type _MismatchedReason = {
+  ok: false
+  operation: 'probe'
+  reason: 'injection-failed'
+  originatingDocumentId: string
+  generation: number
+}
+type _InvalidSenderOrigin = {
+  ok: false
+  operation: 'inject'
+  reason: 'invalid-sender'
+  originatingDocumentId: string
+  generation: number
+}
+export type ExactDocumentContractChecks = [
+  _Assert<_Reject<_BadInjectSuccess, ExactDocumentResponse>>,
+  _Assert<_Reject<_BadProbeSuccess, ExactDocumentResponse>>,
+  _Assert<_Reject<_BadRelaySuccess, ExactDocumentResponse>>,
+  _Assert<_Reject<_MismatchedReason, ExactDocumentResponse>>,
+  _Assert<_Reject<_InvalidSenderOrigin, ExactDocumentResponse>>,
+]
 
 export type BackgroundMessageName = keyof BackgroundExchanges
 export type BackgroundRequest =
