@@ -106,6 +106,7 @@ import {
   enableLearningModeOnTab,
   getLearningModeStatusOnTab,
 } from '@/lib/enableLearningMode'
+import { handleExactDocumentOperation } from './documentOperations'
 import {
   learningModeShortcut,
   runLearningModeCommand,
@@ -1386,6 +1387,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         case 'SENTRY_ENVELOPE':
           await forwardSentryEnvelope(request.envelope)
           return { success: true }
+
+        case 'probeDocumentDiscovery':
+        case 'injectExactDocument':
+        case 'relayExactDocument':
+          return await handleExactDocumentOperation(request, sender)
 
         case 'hello':
           return { success: true, message: 'Hello from ENX background!' }

@@ -88,6 +88,10 @@ jest.mock('@/lib/auth/selectWorkerAuth', () => {
 })
 let mockRegisteredSessionListener = false
 
+import {
+  DOCUMENT_DISCOVERY_MARKER,
+  readDocumentDiscoveryMarker,
+} from '@/lib/documentDiscovery'
 import { createClient, fakeSession, selectWorkerAuth } from '@/test/fakeWorkerAuth'
 import { routeToFrame } from '@/test/frameMessaging'
 import type { AuthClient } from '@/lib/auth'
@@ -4503,5 +4507,335 @@ describe('handleGetPopupSummary', () => {
     await handleGetPopupSummary(new Date(2026, 0, 1))
 
     expect(global.fetch).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('exact document operations', () => {
+  const files = ['assets/content.tsx-loader-abc123.js']
+  const generation = 4
+  const sender = { tab: { id: 7 }, frameId: 0, documentId: 'top-doc' }
+  const operations = [
+    { type: 'probeDocumentDiscovery', operation: 'probe' },
+    {
+      type: 'injectExactDocument',
+      operation: 'inject',
+      documentId: 'child-doc',
+    },
+    {
+      type: 'relayExactDocument',
+      operation: 'relay',
+      documentId: 'child-doc',
+      message: { action: 'ping' },
+    },
+  ] as const
+
+  const send = (request: object, from: object = sender) =>
+    new Promise(resolve => {
+      onMessageListener(request, from, resolve)
+    })
+
+  beforeEach(() => {
+    ;(chrome.runtime.getManifest as jest.Mock).mockReturnValue({
+      content_scripts: [{ js: files }],
+    })
+    ;(chrome.scripting.executeScript as jest.Mock).mockReset()
+    ;(chrome.scripting.executeScript as jest.Mock).mockResolvedValue([])
+    ;(chrome.tabs.sendMessage as jest.Mock).mockReset()
+    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue({ ok: true })
+    ;(chrome.storage.local.set as jest.Mock).mockClear()
+    ;(chrome.storage.session.set as jest.Mock).mockClear()
+    ;(chrome.permissions.request as jest.Mock).mockClear()
+  })
+
+  it.each([
+    ['missing tab', { frameId: 0, documentId: 'top-doc' }],
+    ['subframe', { tab: { id: 7 }, frameId: 3, documentId: 'top-doc' }],
+    ['missing document', { tab: { id: 7 }, frameId: 0 }],
+    ['empty document', { tab: { id: 7 }, frameId: 0, documentId: '' }],
+  ] as const)(
+    'rejects an invalid sender (%s) without a browser call',
+    async (_name, from) => {
+      for (const operation of operations) {
+        await expect(
+          send(
+            {
+              ...operation,
+              generation,
+              originatingDocumentId: 'attacker-doc',
+              tabId: 99,
+            },
+            from
+          )
+        ).resolves.toEqual({
+          ok: false,
+          operation: operation.operation,
+          reason: 'invalid-sender',
+        })
+      }
+      expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+      expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(operations)(
+    'rejects a conflicting origin for $operation',
+    async operation => {
+      const response = await send({
+        ...operation,
+        generation,
+        originatingDocumentId: 'attacker-doc',
+        tabId: 99,
+      })
+
+      expect(response).toEqual({
+        ok: false,
+        operation: operation.operation,
+        reason: 'conflicting-origin',
+        originatingDocumentId: 'top-doc',
+        generation,
+      })
+      expect(JSON.stringify(response)).not.toContain('attacker-doc')
+      expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+      expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
+    }
+  )
+
+  it('returns every probed frame of the sender tab', async () => {
+    ;(chrome.scripting.executeScript as jest.Mock).mockResolvedValue([
+      {
+        documentId: 'top-doc',
+        frameId: 0,
+        result: { token: null, url: 'https://mail.163.com/js6/main.jsp' },
+      },
+      {
+        documentId: '',
+        frameId: 2,
+        result: { token: 'skip', url: 'https://mail.163.com/empty' },
+      },
+      {
+        documentId: 'child-doc',
+        frameId: 7,
+        result: {
+          token: 'marker',
+          url: 'https://mail.163.com/js6/read/readhtml3.jsp',
+        },
+      },
+    ])
+
+    await expect(
+      send({ type: 'probeDocumentDiscovery', generation, tabId: 99 })
+    ).resolves.toEqual({
+      ok: true,
+      operation: 'probe',
+      originatingDocumentId: 'top-doc',
+      generation,
+      frames: [
+        {
+          documentId: 'top-doc',
+          frameId: 0,
+          token: null,
+          url: 'https://mail.163.com/js6/main.jsp',
+        },
+        {
+          documentId: 'child-doc',
+          frameId: 7,
+          token: 'marker',
+          url: 'https://mail.163.com/js6/read/readhtml3.jsp',
+        },
+      ],
+    })
+    expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1)
+    expect(chrome.scripting.executeScript).toHaveBeenCalledWith({
+      target: { tabId: 7, allFrames: true },
+      func: readDocumentDiscoveryMarker,
+      args: [DOCUMENT_DISCOVERY_MARKER],
+    })
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
+  })
+
+  it('reports a rejected probe without a target document', async () => {
+    ;(chrome.scripting.executeScript as jest.Mock).mockRejectedValue(
+      new Error('Cannot access')
+    )
+
+    const response = await send({ type: 'probeDocumentDiscovery', generation })
+
+    expect(response).toEqual({
+      ok: false,
+      operation: 'probe',
+      reason: 'probe-rejected',
+      originatingDocumentId: 'top-doc',
+      generation,
+    })
+    expect(response).not.toHaveProperty('targetDocumentId')
+  })
+
+  it('injects the manifest bundle into the exact document', async () => {
+    await expect(
+      send({
+        type: 'injectExactDocument',
+        generation,
+        documentId: 'child-doc',
+        tabId: 99,
+        url: 'https://mail.163.com/js6/read/readhtml3.jsp',
+      })
+    ).resolves.toEqual({
+      ok: true,
+      operation: 'inject',
+      originatingDocumentId: 'top-doc',
+      targetDocumentId: 'child-doc',
+      generation,
+    })
+    expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1)
+    expect(chrome.scripting.executeScript).toHaveBeenCalledWith({
+      target: { tabId: 7, documentIds: ['child-doc'] },
+      files,
+    })
+  })
+
+  it('reports an injection failure for that same document', async () => {
+    ;(chrome.scripting.executeScript as jest.Mock).mockRejectedValue(
+      new Error('No document with id')
+    )
+
+    const response = await send({
+      type: 'injectExactDocument',
+      generation,
+      documentId: 'child-doc',
+    })
+
+    expect(response).toEqual({
+      ok: false,
+      operation: 'inject',
+      reason: 'injection-failed',
+      originatingDocumentId: 'top-doc',
+      targetDocumentId: 'child-doc',
+      generation,
+    })
+    const [call] = (chrome.scripting.executeScript as jest.Mock).mock.calls
+    expect(call[0].target).toEqual({ tabId: 7, documentIds: ['child-doc'] })
+    expect(call[0].target.allFrames).toBeUndefined()
+    expect(call[0].target.frameIds).toBeUndefined()
+  })
+
+  it('relays one message to the exact document', async () => {
+    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue({ success: true })
+
+    await expect(
+      send({
+        type: 'relayExactDocument',
+        generation,
+        documentId: 'child-doc',
+        message: { action: 'ping' },
+        tabId: 99,
+      })
+    ).resolves.toEqual({
+      ok: true,
+      operation: 'relay',
+      originatingDocumentId: 'top-doc',
+      targetDocumentId: 'child-doc',
+      generation,
+      reply: { success: true },
+    })
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1)
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+      7,
+      { action: 'ping' },
+      { documentId: 'child-doc' }
+    )
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+  })
+
+  it('reports a relay failure for that same document', async () => {
+    ;(chrome.tabs.sendMessage as jest.Mock).mockRejectedValue(
+      new Error('Receiving end does not exist')
+    )
+
+    await expect(
+      send({
+        type: 'relayExactDocument',
+        generation,
+        documentId: 'child-doc',
+        message: { action: 'ping' },
+      })
+    ).resolves.toEqual({
+      ok: false,
+      operation: 'relay',
+      reason: 'relay-failed',
+      originatingDocumentId: 'top-doc',
+      targetDocumentId: 'child-doc',
+      generation,
+    })
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('injects again without storing authorization', async () => {
+    await send({
+      type: 'injectExactDocument',
+      generation,
+      documentId: 'child-doc',
+    })
+    await send({
+      type: 'injectExactDocument',
+      generation: 5,
+      documentId: 'child-doc',
+    })
+
+    expect(chrome.storage.local.set).not.toHaveBeenCalled()
+    expect(chrome.storage.session.set).not.toHaveBeenCalled()
+    expect(chrome.permissions.request).not.toHaveBeenCalled()
+    expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects a non-finite generation without echoing it', async () => {
+    const response = await send({
+      type: 'probeDocumentDiscovery',
+      generation: Number.NaN,
+    })
+
+    expect(response).toEqual({
+      ok: false,
+      operation: 'probe',
+      reason: 'invalid-request',
+      originatingDocumentId: 'top-doc',
+    })
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+  })
+
+  it('rejects inject without a child document id', async () => {
+    const response = await send({
+      type: 'injectExactDocument',
+      generation,
+      documentId: '',
+    })
+
+    expect(response).toEqual({
+      ok: false,
+      operation: 'inject',
+      reason: 'invalid-request',
+      originatingDocumentId: 'top-doc',
+      generation,
+    })
+    expect(response).not.toHaveProperty('targetDocumentId')
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+  })
+
+  it('rejects a relay payload that is not a record', async () => {
+    await expect(
+      send({
+        type: 'relayExactDocument',
+        generation,
+        documentId: 'child-doc',
+        message: ['not', 'a', 'record'],
+      })
+    ).resolves.toEqual({
+      ok: false,
+      operation: 'relay',
+      reason: 'invalid-request',
+      originatingDocumentId: 'top-doc',
+      targetDocumentId: 'child-doc',
+      generation,
+    })
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
   })
 })

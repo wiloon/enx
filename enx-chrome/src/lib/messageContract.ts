@@ -11,6 +11,7 @@
 // name lists, which exist so a test can compare them with the listeners.
 
 import type { ApiRequestResult } from '@/background/background'
+import type { DiscoveredFrame } from '@/lib/documentDiscovery'
 import type { AnonymousLookup } from '@/lib/anonymousLookup'
 import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import type { ArticleChoiceReport } from '@/lib/articleChoiceShare'
@@ -210,6 +211,39 @@ export interface BackgroundExchanges {
     BackgroundResponse
   >
 
+  // ADR-154: stateless exact-document operations. The sender's tab and
+  // top document are the only trusted identity; a child id is a target.
+  probeDocumentDiscovery: Exchange<
+    ByType<
+      'probeDocumentDiscovery',
+      { generation: number; originatingDocumentId?: string }
+    >,
+    ExactDocumentResponse
+  >
+  injectExactDocument: Exchange<
+    ByType<
+      'injectExactDocument',
+      {
+        generation: number
+        documentId: string
+        originatingDocumentId?: string
+      }
+    >,
+    ExactDocumentResponse
+  >
+  relayExactDocument: Exchange<
+    ByType<
+      'relayExactDocument',
+      {
+        generation: number
+        documentId: string
+        message: Record<string, unknown>
+        originatingDocumentId?: string
+      }
+    >,
+    ExactDocumentResponse
+  >
+
   // No sender in src/: typed by hand in DevTools when debugging.
   validateSession: Exchange<ByType<'validateSession'>, ApiRequestResult>
   debugStorage: Exchange<
@@ -218,6 +252,30 @@ export interface BackgroundExchanges {
   >
   getSwLog: Exchange<ByType<'getSwLog'>, { success: boolean; log: unknown }>
   hello: Exchange<ByType<'hello'>, { success: boolean; message: string }>
+}
+
+export type ExactDocumentOperation = 'probe' | 'inject' | 'relay'
+
+export type ExactDocumentReason =
+  | 'invalid-sender'
+  | 'conflicting-origin'
+  | 'invalid-request'
+  | 'probe-rejected'
+  | 'injection-failed'
+  | 'relay-failed'
+
+// One shape for every exact-document answer. Invalid-sender carries nothing
+// from the request. Other failures add the trusted origin, the generation
+// when it is finite, and the child document id once it was accepted.
+export interface ExactDocumentResponse {
+  ok: boolean
+  operation: ExactDocumentOperation
+  reason?: ExactDocumentReason
+  originatingDocumentId?: string
+  targetDocumentId?: string
+  generation?: number
+  frames?: DiscoveredFrame[]
+  reply?: unknown
 }
 
 export type BackgroundMessageName = keyof BackgroundExchanges
@@ -367,6 +425,9 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'learningModeStatus',
   'pinHintDismissed',
   'SENTRY_ENVELOPE',
+  'probeDocumentDiscovery',
+  'injectExactDocument',
+  'relayExactDocument',
   'hello',
 ] as const satisfies readonly BackgroundMessageName[]
 
