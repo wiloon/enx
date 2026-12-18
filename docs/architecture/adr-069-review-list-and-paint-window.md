@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted (amended by ADR-155)
 date: 2026-10-30
 related: adr-011（CSS Custom Highlight API，本 ADR 修订它的加载与绘制方式）、adr-028（阅读统计）、adr-034（正文识别）、adr-043（词的大小写）、adr-053（侧边栏高亮）、adr-059（查词次数）、adr-060（请求限流）、P-7（查词在哪都算）
 ---

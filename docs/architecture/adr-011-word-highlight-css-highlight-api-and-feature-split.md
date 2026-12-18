@@ -1,8 +1,11 @@
+---
+status: accepted (amended by ADR-155)
+---
+
 # ADR-011：单词高亮改用 CSS Custom Highlight API + `caretPositionFromPoint`，并把「单词高亮」与「点击查词」拆成两个独立、可开关的功能
 
 | 字段 | 值 |
 | --- | --- |
-| **状态** | Accepted — 2026-09-01。6 项范围/取舍决策已确认（见下方「已确认的决策」）。同日据 `docs/research/adr-010-phase2-*.md` 三份调研修订 Decision 5/6 的实现细节与 Revisit Trigger（就绪信号、路由检测机制与退路、`wordCache` 短路、`<br>` 切句仍 defer）；随后用临时探针在真实 X 页面实测确认 isolated world 收得到 Navigation API 的 `navigate` 事件，Decision 6.1 由「待验证」转「已确认」，`chrome.webNavigation` 兜路与新增权限均不需要。配套 TASK-SPEC 留到编码阶段再写。 |
 | **日期** | 2026-09-01 |
 | **关联 Spec** | 配套 TASK-SPEC 留到编码阶段再写（同 ADR-008 / ADR-010 的做法）；本 ADR 只定技术路径、功能边界与配置模型 |
 | **关联 ADR** | [`adr-010-x-tweet-page-support.md`](adr-010-x-tweet-page-support.md)（Options D3 是本 ADR 的前身，见下方「与 ADR-010 的关系」）、[`adr-008-phrase-selection-context-translation.md`](adr-008-phrase-selection-context-translation.md)（短语查询依赖「选区内能找到 `.enx-word` 锚点」，本 ADR **推翻**这一前提，`findPhraseAnchor` 与 `extractSentenceContext` 一并改为基于 `Range`）、[`adr-007-drag-select-sentence-translation.md`](adr-007-drag-select-sentence-translation.md)（划词整句翻译走 `window.getSelection()`，不依赖 `.enx-word`，本 ADR 不影响）、[`adr-002-word-popup-react-shadow-dom.md`](adr-002-word-popup-react-shadow-dom.md)（Shadow DOM + Popover 弹窗保留；只把弹窗**定位机制**从 CSS Anchor Positioning 换成 Floating UI 吃 `Range`）、[`adr-005-word-popup-vertical-positioning.md`](adr-005-word-popup-vertical-positioning.md)（垂直「让开一整行文字」的诉求不变，实现从「读锚点元素 `line-height` + `position-area`」改为 Floating UI 的 `offset()` middleware，本 ADR **取代**其实现部分） |
