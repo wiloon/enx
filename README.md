@@ -48,7 +48,7 @@ task api:start
 
 ### Try the extension: `task chrome:run:<env>`
 
-Each command builds **this checkout's** extension for one environment and opens Chromium with it, on that environment's sample article (`/reader/sample`). HomeLab and production are already deployed, so only `dev` starts a backend.
+On `main`, each command first runs `git pull --ff-only` and stops if it fails. Each command builds **this checkout's** extension for one environment and opens Chromium with it, on that environment's sample article (`/reader/sample`). HomeLab and production are already deployed, so only `dev` starts a backend.
 
 | Command | Extension talks to | Also starts |
 |---|---|---|
