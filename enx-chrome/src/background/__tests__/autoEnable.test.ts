@@ -138,6 +138,24 @@ describe('reconcileAutoEnableScripts (adr-039 Decision 3)', () => {
 
     expect(scripting.unregisterContentScripts).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ['an empty file list', [{ matches: ['https://x.com/*'], js: [] }]],
+    ['no content script', undefined],
+  ] as const)(
+    'does not register when the manifest has %s',
+    async (_name, content_scripts) => {
+      ;(chrome.runtime.getManifest as jest.Mock).mockReturnValue({
+        ...manifest,
+        content_scripts,
+      })
+      granted('https://www.infoq.com/*')
+
+      await reconcileAutoEnableScripts()
+
+      expect(scripting.registerContentScripts).not.toHaveBeenCalled()
+    }
+  )
 })
 
 describe('shouldAutoEnable (adr-039 Decision 4)', () => {

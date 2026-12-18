@@ -1,4 +1,4 @@
-import { manifestContentScriptFiles } from '@/lib/enableLearningMode'
+import { requiredManifestContentScriptFiles } from '@/lib/enableLearningMode'
 import {
   DOCUMENT_DISCOVERY_MARKER,
   readDocumentDiscoveryMarker,
@@ -121,7 +121,7 @@ export function chromeExactDocumentBrowser(): ExactDocumentBrowser {
     async inject(tabId, documentId) {
       await chrome.scripting.executeScript({
         target: { tabId, documentIds: [documentId] },
-        files: manifestContentScriptFiles(),
+        files: requiredManifestContentScriptFiles(),
       })
     },
     relay(tabId, documentId, message) {

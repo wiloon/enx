@@ -9,6 +9,7 @@ import {
   sitePatternFor,
   type AutoEnableManifest,
 } from '@/lib/autoEnableSite'
+import { manifestContentScriptFiles } from '@/lib/enableLearningMode'
 import {
   mayTurnOnLearningMode,
   type LearningAccess,
@@ -22,11 +23,6 @@ const SCRIPT_ID_PREFIX = 'auto-enable:'
 
 const manifest = () => chrome.runtime.getManifest() as AutoEnableManifest
 
-// The same bundle the static content script and on-demand injection use
-// (enableLearningMode.ts), so the hashed file name never drifts.
-const contentScriptFiles = (): string[] =>
-  manifest().content_scripts?.[0]?.js ?? []
-
 export async function grantedAutoEnableSites(): Promise<string[]> {
   const { origins = [] } = await chrome.permissions.getAll()
   const m = manifest()
@@ -37,7 +33,7 @@ export async function grantedAutoEnableSites(): Promise<string[]> {
 
 export async function reconcileAutoEnableScripts(): Promise<void> {
   const staticMatches = new Set(manifest().content_scripts?.[0]?.matches ?? [])
-  const files = contentScriptFiles()
+  const files = manifestContentScriptFiles()
 
   // Sites the static content script already covers must not get a second
   // copy injected; the static one asks shouldAutoEnable itself.

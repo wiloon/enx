@@ -4736,6 +4736,28 @@ describe('exact document operations', () => {
     })
   })
 
+  it('reports injection failure when the manifest lists no content script', async () => {
+    ;(chrome.runtime.getManifest as jest.Mock).mockReturnValue({
+      content_scripts: [{ js: [] }],
+    })
+
+    await expect(
+      send({
+        type: 'injectExactDocument',
+        generation,
+        documentId: 'child-doc',
+      })
+    ).resolves.toEqual({
+      ok: false,
+      operation: 'inject',
+      reason: 'injection-failed',
+      originatingDocumentId: 'top-doc',
+      targetDocumentId: 'child-doc',
+      generation,
+    })
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+  })
+
   it('reports an injection failure for that same document', async () => {
     ;(chrome.scripting.executeScript as jest.Mock).mockRejectedValue(
       new Error('No document with id')
