@@ -192,9 +192,12 @@ tasks:
         vars: { TARGET: dev, URL: '{{.URL}}', WATCH: '{{.WATCH}}' }
 
   chrome:run:homelab:
-    desc: "Build this checkout's extension against HomeLab (enx-api.wiloon.lab) and open Chromium on HomeLab's sample article. URL=/app or URL=https://… for another page, WATCH=true to rebuild on change"
+    desc: "On main, pull the latest changes, then build this checkout's extension against HomeLab (enx-api.wiloon.lab) and open Chromium on HomeLab's sample article. URL=/app or URL=https://… for another page, WATCH=true to rebuild on change"
     aliases: [dev:chrome, dev]
     cmds:
+      # Preserve the revision selected by pr:run in PR worktrees.
+      - cmd: git pull --ff-only
+        if: '[ "$(git branch --show-current)" = main ]'
       - task: chrome:launch
         vars: { TARGET: homelab, URL: '{{.URL}}', WATCH: '{{.WATCH}}' }
 
