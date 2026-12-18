@@ -4811,28 +4811,46 @@ describe('exact document operations', () => {
     expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
   })
 
-  it('reports a relay failure for that same document', async () => {
-    ;(chrome.tabs.sendMessage as jest.Mock).mockRejectedValue(
-      new Error('Receiving end does not exist')
-    )
+  it.each([
+    [
+      'rejects',
+      () => {
+        ;(chrome.tabs.sendMessage as jest.Mock).mockRejectedValue(
+          new Error('Receiving end does not exist')
+        )
+      },
+    ],
+    [
+      'throws',
+      () => {
+        ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(() => {
+          throw new Error('Extension context invalidated')
+        })
+      },
+    ],
+  ] as const)(
+    'reports a relay failure when sendMessage %s',
+    async (_mode, fail) => {
+      fail()
 
-    await expect(
-      send({
-        type: 'relayExactDocument',
+      await expect(
+        send({
+          type: 'relayExactDocument',
+          generation,
+          documentId: 'child-doc',
+          message: { action: 'ping' },
+        })
+      ).resolves.toEqual({
+        ok: false,
+        operation: 'relay',
+        reason: 'relay-failed',
+        originatingDocumentId: 'top-doc',
+        targetDocumentId: 'child-doc',
         generation,
-        documentId: 'child-doc',
-        message: { action: 'ping' },
       })
-    ).resolves.toEqual({
-      ok: false,
-      operation: 'relay',
-      reason: 'relay-failed',
-      originatingDocumentId: 'top-doc',
-      targetDocumentId: 'child-doc',
-      generation,
-    })
-    expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1)
-  })
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1)
+    }
+  )
 
   it('injects again without storing authorization', async () => {
     await send({

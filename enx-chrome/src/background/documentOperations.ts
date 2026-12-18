@@ -285,7 +285,7 @@ function inject(
     }))
 }
 
-function relay(
+async function relay(
   tabId: number,
   origin: string,
   generation: number | undefined,
@@ -295,27 +295,29 @@ function relay(
 ): Promise<RelayDocumentResponse> {
   const payload = recordMessage(message)
   if (generation === undefined || target === undefined || !payload) {
-    return Promise.resolve(
-      openFailure('relay', 'invalid-request', origin, generation, target)
-    )
+    return openFailure('relay', 'invalid-request', origin, generation, target)
   }
   const binding = {
     originatingDocumentId: origin,
     generation,
     targetDocumentId: target,
   }
-  return browser
-    .relay(tabId, target, payload)
-    .then((reply): RelayDocumentResponse => ({
+  // sendMessage can throw before it returns a promise. await inside try
+  // catches that throw and a later rejection, and keeps the correlation fields.
+  try {
+    const reply = await browser.relay(tabId, target, payload)
+    return {
       ok: true,
       operation: 'relay',
       ...binding,
       reply,
-    }))
-    .catch((): RelayDocumentResponse => ({
+    }
+  } catch {
+    return {
       ok: false,
       operation: 'relay',
       reason: 'relay-failed',
       ...binding,
-    }))
+    }
+  }
 }
