@@ -35,7 +35,7 @@ func (l *stallListener) Accept() (net.Conn, error) {
 			return conn, nil
 		}
 		go func() {
-			defer conn.Close()
+			defer func() { _ = conn.Close() }()
 			_, _ = io.Copy(io.Discard, conn)
 		}()
 	}
