@@ -17,17 +17,26 @@ function isNoReceiverError(err: unknown): boolean {
   return err instanceof Error && err.message.includes(NO_RECEIVER_MESSAGE)
 }
 
-// The declarative content_scripts[0] registered in the manifest is the same
-// bundle RSSX/enx-ui get auto-injected -- reading its `js` path here keeps
-// this in sync with whatever the build tool named the hashed output file,
-// instead of hardcoding a path that would drift on every build.
-async function injectContentScript(tabId: number): Promise<void> {
-  const [script] = chrome.runtime.getManifest().content_scripts ?? []
-  const files = script?.js
-  if (!files || files.length === 0) {
+// The declarative content_scripts[0] js list is the bundle the build hashed.
+// Tab injection and exact-document injection refuse an empty list. Auto-enable
+// reads the same list and skips registration when it is empty.
+export function manifestContentScriptFiles(): string[] {
+  return chrome.runtime.getManifest().content_scripts?.[0]?.js ?? []
+}
+
+export function requiredManifestContentScriptFiles(): string[] {
+  const files = manifestContentScriptFiles()
+  if (files.length === 0) {
     throw new Error('No content script registered in the manifest')
   }
-  await chrome.scripting.executeScript({ target: { tabId }, files })
+  return files
+}
+
+async function injectContentScript(tabId: number): Promise<void> {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: requiredManifestContentScriptFiles(),
+  })
 }
 
 export function enableLearningModeOnTab(

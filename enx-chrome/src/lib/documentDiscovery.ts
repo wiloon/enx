@@ -1,0 +1,171 @@
+// Correlate one resolver-selected document with Chrome's document id.
+// The marker is correlation data only: it never authorizes learning mode,
+// and a later discovery must not see it.
+
+export const DOCUMENT_DISCOVERY_MARKER = 'data-enx-document-discovery'
+
+export interface DiscoveredFrame {
+  documentId: string
+  frameId: number
+  url: string
+  token: string | null
+}
+
+export interface FrameSelection {
+  iframe: HTMLIFrameElement
+  document: Document
+}
+
+export interface DiscoverySelection {
+  eligible: boolean
+  selection: FrameSelection | null
+}
+
+export type DiscoveryFailure =
+  'ineligible' | 'no-match' | 'ambiguous' | 'invalidated' | 'probe-rejected'
+
+export type DiscoveryResult =
+  | { ok: true; documentId: string; frameId: number }
+  | { ok: false; reason: DiscoveryFailure }
+
+export interface DiscoveryBrowser {
+  probeFrames(): Promise<readonly DiscoveredFrame[]>
+  connected(iframe: HTMLIFrameElement): boolean
+  currentDocument(iframe: HTMLIFrameElement): Document | null
+  hidden(iframe: HTMLIFrameElement): boolean
+}
+
+// Passed to chrome.scripting.executeScript. The attribute name is an argument
+// because Chrome serializes the function without its module bindings.
+export function readDocumentDiscoveryMarker(attribute: string): {
+  token: string | null
+  url: string
+} {
+  const root = document.documentElement
+  return {
+    token: root ? root.getAttribute(attribute) : null,
+    url: location.href,
+  }
+}
+
+function isSameOriginHttp(iframe: HTMLIFrameElement, child: Document): boolean {
+  let page: URL
+  let frame: URL
+  try {
+    page = new URL(iframe.ownerDocument.URL)
+    frame = new URL(child.URL)
+  } catch {
+    return false
+  }
+  if (frame.protocol !== 'http:' && frame.protocol !== 'https:') return false
+  return page.origin === frame.origin
+}
+
+// jsdom does not implement checkVisibility, which is what Chrome uses to
+// report that an element or an ancestor is not being rendered. The walk
+// covers that gap and an ancestor whose hidden attribute or style hides it.
+function hiddenThroughAncestor(element: Element): boolean {
+  if (typeof element.checkVisibility === 'function') {
+    return !element.checkVisibility({
+      checkOpacity: false,
+      opacityProperty: false,
+      visibilityProperty: true,
+      contentVisibilityAuto: false,
+    })
+  }
+  const view = element.ownerDocument.defaultView
+  let current: Element | null = element
+  while (current) {
+    if (current instanceof HTMLElement && current.hidden) return true
+    if (view) {
+      const style = view.getComputedStyle(current)
+      if (
+        style.display === 'none' ||
+        style.visibility === 'hidden' ||
+        style.visibility === 'collapse' ||
+        style.getPropertyValue('content-visibility') === 'hidden'
+      ) {
+        return true
+      }
+    }
+    current = current.parentElement
+  }
+  return false
+}
+
+export function domDiscoveryBrowser(
+  probeFrames: DiscoveryBrowser['probeFrames']
+): DiscoveryBrowser {
+  return {
+    probeFrames,
+    connected: iframe => iframe.isConnected,
+    currentDocument: iframe => {
+      try {
+        return iframe.contentDocument
+      } catch {
+        return null
+      }
+    },
+    hidden: hiddenThroughAncestor,
+  }
+}
+
+function stillCurrent(
+  selected: FrameSelection,
+  resolve: () => DiscoverySelection,
+  browser: DiscoveryBrowser
+): boolean {
+  const current = resolve()
+  if (!current.eligible || current.selection === null) return false
+  if (current.selection.iframe !== selected.iframe) return false
+  if (current.selection.document !== selected.document) return false
+  if (!browser.connected(selected.iframe)) return false
+  if (browser.currentDocument(selected.iframe) !== selected.document) {
+    return false
+  }
+  if (browser.hidden(selected.iframe)) return false
+  return isSameOriginHttp(selected.iframe, selected.document)
+}
+
+function matchesToken(frames: readonly DiscoveredFrame[], token: string) {
+  return frames.filter(
+    frame =>
+      frame.token === token &&
+      frame.documentId.length > 0 &&
+      Number.isInteger(frame.frameId)
+  )
+}
+
+export async function discoverSelectedDocument(
+  selected: FrameSelection,
+  resolve: () => DiscoverySelection,
+  browser: DiscoveryBrowser
+): Promise<DiscoveryResult> {
+  const root = selected.document.documentElement
+  if (!root || !isSameOriginHttp(selected.iframe, selected.document)) {
+    return { ok: false, reason: 'ineligible' }
+  }
+
+  const token = crypto.randomUUID()
+  root.setAttribute(DOCUMENT_DISCOVERY_MARKER, token)
+  try {
+    let frames: readonly DiscoveredFrame[]
+    try {
+      const probed = await browser.probeFrames()
+      if (!Array.isArray(probed)) return { ok: false, reason: 'probe-rejected' }
+      frames = probed
+    } catch {
+      return { ok: false, reason: 'probe-rejected' }
+    }
+    const matches = matchesToken(frames, token)
+    if (matches.length === 0) return { ok: false, reason: 'no-match' }
+    if (matches.length !== 1) return { ok: false, reason: 'ambiguous' }
+    if (!stillCurrent(selected, resolve, browser)) {
+      return { ok: false, reason: 'invalidated' }
+    }
+    const match = matches[0]
+    return { ok: true, documentId: match.documentId, frameId: match.frameId }
+  } finally {
+    root.removeAttribute(DOCUMENT_DISCOVERY_MARKER)
+  }
+}

@@ -151,6 +151,33 @@ describe('enableLearningModeOnTab', () => {
       warn.mockRestore()
     }
   })
+
+  it('reports injection-blocked when the manifest lists no content script', async () => {
+    ;(chrome.runtime.getManifest as jest.Mock).mockReturnValue({
+      content_scripts: [{ js: [] }],
+    })
+    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
+      routeToFrame(noTopReceiver)
+    )
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
+
+    try {
+      await expect(enableLearningModeOnTab(7)).resolves.toEqual({
+        success: false,
+        reason: 'injection-blocked',
+        error: "Catglish can't run on this page.",
+      })
+      expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('injection blocked on tab 7'),
+        expect.objectContaining({
+          message: 'No content script registered in the manifest',
+        })
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
 })
 
 describe('getLearningModeStatusOnTab', () => {
