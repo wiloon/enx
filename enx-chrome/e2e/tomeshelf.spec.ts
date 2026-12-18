@@ -1,6 +1,9 @@
 // ADR-088 / #907: tomeshelf SPA rebuild, late recognition, and badge stay on
 // after an in-page document change.
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import ts from 'typescript'
 import { scaled } from './timeout-scale'
 import type { Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON, FIXTURE_ORIGIN } from './auth'
@@ -41,6 +44,55 @@ async function openPaginated(page: Page, extensionId: string, query = '') {
   await enableLearningMode(page, extensionId)
   await waitForContentScript(page, { emptyReviewList: true })
 }
+
+async function expectFlexGeometry(page: Page, overflowing: boolean) {
+  const geometry = await page
+    .locator('#tomeshelf-content')
+    .evaluate(article => ({
+      blockSize: article.computedStyleMap().get('block-size')?.toString(),
+      overflowing: article.scrollWidth > article.clientWidth,
+    }))
+  expect(geometry).toEqual({ blockSize: 'auto', overflowing })
+}
+
+test('recognizes constrained auto-sized columns through the viewport watcher', async ({
+  page,
+}) => {
+  const source = readFileSync(
+    resolve('src/content/tomeshelfPaintViewport.ts'),
+    'utf8'
+  )
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  })
+  for (const [query, expected] of [
+    ['?flex&restored', true],
+    ['?flex&wide', true],
+    ['?flex&unconstrained', false],
+  ] as const) {
+    await page.goto(paginatedPath + query)
+    if (expected) await expectFlexGeometry(page, !query.includes('wide'))
+    const box = await page.evaluate(source => {
+      const exports =
+        {} as typeof import('../src/content/tomeshelfPaintViewport')
+      new Function('exports', source)(exports)
+      let box: unknown
+      const stop = exports.watchTomeshelfPaintViewport(
+        document.querySelector('#tomeshelf-content')!,
+        value => {
+          box = value
+        }
+      )
+      stop()
+      return box
+    }, outputText)
+    if (expected) expect(box, query).toBeTruthy()
+    else expect(box, query).toBeNull()
+  }
+})
 
 async function expectUnderline(page: Page, word: string, bucket = 1) {
   await afterNextFrames(page)
@@ -162,63 +214,80 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
     expect(await reviewWordsRequests(page.context())).toEqual(requests)
   })
 
-  test('paints at the restored spread and underlines a first lookup there', async ({
-    page,
-    extensionId,
-    context,
-    signedIn: _signedIn,
-  }) => {
-    const path = paginatedPath + '?restored'
-    await openPaginated(page, extensionId, '?restored')
-    const article = page.locator('#tomeshelf-content')
-    await expect(article).toHaveJSProperty('scrollLeft', 480)
-    await expect
-      .poll(() => registeredWords(page))
-      .toEqual(['robin', 'flies', 'crane'])
-    await expectUnderline(page, 'flies')
-    await page.locator('#forward').click()
-    await expect(article).toHaveJSProperty('scrollLeft', 720)
-    await expectUnderline(page, 'crane')
-    await page.locator('#back').click()
+  for (const [layout, query] of [
+    ['explicit', ''],
+    ['flex', '&flex'],
+  ]) {
+    test(`paints at the restored spread and underlines a first lookup there (${layout})`, async ({
+      page,
+      extensionId,
+      context,
+      signedIn: _signedIn,
+    }) => {
+      const path = paginatedPath + '?restored' + query
+      await openPaginated(page, extensionId, '?restored' + query)
+      if (query) await expectFlexGeometry(page, true)
+      const article = page.locator('#tomeshelf-content')
+      const contents = await article.innerHTML()
+      await expect(article).toHaveJSProperty('scrollLeft', 480)
+      await expect
+        .poll(() => registeredWords(page))
+        .toEqual(['robin', 'flies', 'crane'])
+      await expectUnderline(page, 'flies')
+      await page.locator('#forward').click()
+      await expect(article).toHaveJSProperty('scrollLeft', 720)
+      await expectUnderline(page, 'crane')
+      await page.locator('#back').click()
 
-    const panel = await openSidePanel(context, extensionId, path)
-    const popover = await clickWord(page, 'heron', '#tomeshelf-content span')
-    await expect(panel.getByTestId('sidepanel-card-heron')).toBeVisible()
-    await expect.poll(() => registeredWords(page)).toContain('heron')
-    await popover.getByTestId('word-popover-sentence-translation').click()
-    await expect(panel.getByTestId('sidepanel-sentence')).toContainText(
-      'The heron flies.'
-    )
-    await expect(panel.getByTestId('sidepanel-chinese')).toHaveText(translation)
-    await page.bringToFront()
-    await expectUnderline(page, 'heron', 2)
-  })
-
-  test('reclips a single spread as the viewport and reader resize', async ({
-    page,
-    extensionId,
-    signedIn: _signedIn,
-  }) => {
-    await page.setViewportSize({ width: 1100, height: 800 })
-    await openPaginated(page, extensionId, '?wide')
-    const article = page.locator('#tomeshelf-content')
-    await expect(article).toHaveJSProperty('scrollWidth', 1680)
-    await expect(article).toHaveJSProperty('clientWidth', 1680)
-    await expect.poll(() => registeredWords(page)).toEqual(['fox', 'robin'])
-    await expectUnderline(page, 'fox')
-
-    await page.addStyleTag({
-      content: '@media (max-width: 1000px) { #clip { width: 120px; } }',
+      const panel = await openSidePanel(context, extensionId, path)
+      const popover = await clickWord(page, 'heron', '#tomeshelf-content span')
+      await expect(panel.getByTestId('sidepanel-card-heron')).toBeVisible()
+      await expect.poll(() => registeredWords(page)).toContain('heron')
+      await popover.getByTestId('word-popover-sentence-translation').click()
+      await expect(panel.getByTestId('sidepanel-sentence')).toContainText(
+        'The heron flies.'
+      )
+      await expect(panel.getByTestId('sidepanel-chinese')).toHaveText(
+        translation
+      )
+      await page.bringToFront()
+      await expectUnderline(page, 'heron', 2)
+      for (let turn = 0; turn < 4; turn++)
+        await page.locator('#forward').click()
+      await expect(article).toHaveJSProperty('scrollLeft', 1440)
+      await expectUnderline(page, 'zebra')
+      await expect.poll(() => registeredWords(page)).toEqual(['zebra'])
+      expect(await article.innerHTML()).toBe(contents)
+      if (query) await expectFlexGeometry(page, true)
     })
-    await page.setViewportSize({ width: 980, height: 800 })
-    await expect.poll(() => registeredWords(page)).toEqual(['fox'])
-    await page.setViewportSize({ width: 1100, height: 800 })
-    await article.evaluate(element => (element.style.width = '240px'))
-    await expect.poll(() => registeredWords(page)).toEqual(['fox', 'robin'])
-    await page.locator('#forward').click()
-    await expect(article).toHaveJSProperty('scrollLeft', 240)
-    await expectUnderline(page, 'robin')
-  })
+
+    test(`reclips a single spread as the viewport and reader resize (${layout})`, async ({
+      page,
+      extensionId,
+      signedIn: _signedIn,
+    }) => {
+      await page.setViewportSize({ width: 1100, height: 800 })
+      await openPaginated(page, extensionId, '?wide' + query)
+      if (query) await expectFlexGeometry(page, false)
+      const article = page.locator('#tomeshelf-content')
+      await expect(article).toHaveJSProperty('scrollWidth', 1680)
+      await expect(article).toHaveJSProperty('clientWidth', 1680)
+      await expect.poll(() => registeredWords(page)).toEqual(['fox', 'robin'])
+      await expectUnderline(page, 'fox')
+
+      await page.addStyleTag({
+        content: '@media (max-width: 1000px) { #clip { width: 120px; } }',
+      })
+      await page.setViewportSize({ width: 980, height: 800 })
+      await expect.poll(() => registeredWords(page)).toEqual(['fox'])
+      await page.setViewportSize({ width: 1100, height: 800 })
+      await article.evaluate(element => (element.style.width = '240px'))
+      await expect.poll(() => registeredWords(page)).toEqual(['fox', 'robin'])
+      await page.locator('#forward').click()
+      await expect(article).toHaveJSProperty('scrollLeft', 240)
+      await expectUnderline(page, 'robin')
+    })
+  }
 
   test('turns with highlights off and paints the current document after re-enabling', async ({
     page,
