@@ -218,6 +218,24 @@ describe('SidePanel', () => {
     })
   })
 
+  it('dismisses the bound page popover on a primary document press even with no receiver', async () => {
+    const send = chrome.tabs.sendMessage as jest.Mock
+    send.mockRejectedValueOnce(new Error('Receiving end does not exist'))
+    render(<SidePanel />)
+    const blank = await screen.findByTestId('sidepanel-empty-state')
+    blank.addEventListener('pointerdown', event => event.stopPropagation())
+    const press = new MouseEvent('pointerdown', { bubbles: true, button: 0 })
+    expect(fireEvent(blank, press)).toBe(true)
+    expect(send).toHaveBeenCalledWith(PANEL_TAB_ID, {
+      action: 'dismissPagePopover',
+    })
+    fireEvent(
+      document.body,
+      new MouseEvent('pointerdown', { bubbles: true, button: 2 })
+    )
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
   it("ignores another tab's sentence (ADR-050)", async () => {
     render(<SidePanel />)
     await screen.findByTestId('sidepanel-empty-state')
@@ -2632,7 +2650,10 @@ describe('SidePanel', () => {
       await screen.findByTestId('sidepanel-card-great pets')
 
       expect(highlightTexts('enx-hl-1')).toEqual([])
-      expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
+      expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
+        PANEL_TAB_ID,
+        expect.objectContaining({ action: 'panelWordLookup' })
+      )
     })
 
     it('underlines a word the page looked up while the panel is open', async () => {

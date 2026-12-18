@@ -1783,6 +1783,11 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   console.log('Content script received message:', request)
 
   switch (request.action) {
+    case 'dismissPagePopover':
+      hideCurrentOverlay()
+      sendResponse({ success: true })
+      break
+
     // ADR-053 Decision 4: a word looked up in this tab's Side Panel. Record
     // its new review stage and repaint, same as a lookup on the page itself.
     // Nothing is painted while no paint window is active.

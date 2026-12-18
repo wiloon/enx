@@ -5,6 +5,7 @@
 // These tests load the real content script against a jsdom page and a fake
 // background.
 
+import { showAllObserved } from '@/test/fakeIntersectionObserver'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import {
   backgroundAnswer,
@@ -13,6 +14,7 @@ import {
   loadContentScript,
   settle,
   type Send,
+  underlined,
 } from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
@@ -33,7 +35,10 @@ const PAGE = `
 let sent: Message[]
 let openSentencePanel: (callback: Callback) => void
 
-const respond = (message: Message): unknown => backgroundAnswer(message)
+const respond = (message: Message): unknown =>
+  backgroundAnswer(message, {
+    getReviewWords: () => ({ success: true, reviewWords: [['dashwood', 1]] }),
+  })
 
 let sendToContent: Send
 
@@ -173,6 +178,32 @@ describe('the clicked word mark (ADR-085)', () => {
 
     expect(sentenceMark()).toEqual([SENTENCE])
     expect(wordMark()).toEqual(['Dashwood'])
+  })
+
+  it('dismisses the fallback popover while keeping both marks and review underlines', async () => {
+    openSentencePanel = callback =>
+      callback({ success: true, panelOpened: false })
+    await enable()
+    await clickWord('#one', 'Dashwood')
+    await sendSentence()
+    expect(popoverWord()).toContain('Dashwood')
+    expect(sentenceMark()).toEqual([SENTENCE])
+    expect(wordMark()).toEqual(['Dashwood'])
+    showAllObserved()
+    const review = underlined()
+    expect(review).toContain('Dashwood')
+
+    await sendToContent({ action: 'dismissPagePopover' })
+    await settle()
+    expect(popover()).toBeNull()
+    expect(sentenceMark()).toEqual([SENTENCE])
+    expect(wordMark()).toEqual(['Dashwood'])
+    expect(underlined()).toEqual(review)
+
+    await sendToContent({ action: 'dismissPagePopover' })
+    document.body.click()
+    expect(sentenceMark()).toEqual([])
+    expect(wordMark()).toEqual([])
   })
 
   it('replaces both marks when another word’s sentence is sent', async () => {

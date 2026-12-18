@@ -232,6 +232,7 @@ export type BackgroundRequest =
 // callers keep their own guards.
 
 export interface ContentExchanges {
+  dismissPagePopover: Exchange<ByAction<'dismissPagePopover'>, Acknowledged>
   panelWordLookup: Exchange<
     ByAction<'panelWordLookup', { word: string; ecp: WordData }>,
     Acknowledged
@@ -370,6 +371,7 @@ export const BACKGROUND_MESSAGE_NAMES = [
 ] as const satisfies readonly BackgroundMessageName[]
 
 export const CONTENT_MESSAGE_NAMES = [
+  'dismissPagePopover',
   'panelWordLookup',
   'enxRun',
   'enxStop',
