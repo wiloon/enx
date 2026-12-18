@@ -54,6 +54,15 @@ function finite(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
+// Chrome tab ids are integers. TAB_ID_NONE is -1, and a fractional or
+// non-finite id must not reach the scripting or tabs APIs.
+function senderTabId(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    return undefined
+  }
+  return value
+}
+
 function childId(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
 }
@@ -135,7 +144,8 @@ function bound(
 }
 
 // The tab and originating document come from Chrome's sender. A request
-// tab id is ignored, and a conflicting originating id is never echoed.
+// tab id is ignored. Invalid-sender keeps a finite generation and a supplied
+// child id, and never copies the request's originating document id.
 export async function handleExactDocumentOperation(
   request: ExactDocumentRequest,
   sender: ExactDocumentSender,
@@ -144,22 +154,28 @@ export async function handleExactDocumentOperation(
   const operation = operationOf(request.type)
   if (!operation) throw new Error('Unknown document operation')
 
-  const tabId = sender.tab?.id
+  const generation = finite(request.generation)
+  const target = childId(request.documentId)
+  const known = {
+    ...(generation === undefined ? {} : { generation }),
+    ...(target === undefined ? {} : { targetDocumentId: target }),
+  }
+  const tabId = senderTabId(sender.tab?.id)
   const origin = sender.documentId
   if (
-    typeof tabId !== 'number' ||
+    tabId === undefined ||
     sender.frameId !== 0 ||
     typeof origin !== 'string' ||
     origin.length === 0
   ) {
-    return { ok: false, operation, reason: 'invalid-sender' }
+    return { ok: false, operation, reason: 'invalid-sender', ...known }
   }
 
-  const generation = finite(request.generation)
   const claimed = request.originatingDocumentId
   if (typeof claimed === 'string' && claimed.length > 0 && claimed !== origin) {
     return bound(operation, false, origin, generation, {
       reason: 'conflicting-origin',
+      ...(target === undefined ? {} : { targetDocumentId: target }),
     })
   }
 
@@ -167,6 +183,7 @@ export async function handleExactDocumentOperation(
     if (generation === undefined)
       return bound(operation, false, origin, undefined, {
         reason: 'invalid-request',
+        ...(target === undefined ? {} : { targetDocumentId: target }),
       })
     try {
       return bound(operation, true, origin, generation, {
@@ -175,11 +192,11 @@ export async function handleExactDocumentOperation(
     } catch {
       return bound(operation, false, origin, generation, {
         reason: 'probe-rejected',
+        ...(target === undefined ? {} : { targetDocumentId: target }),
       })
     }
   }
 
-  const target = childId(request.documentId)
   if (generation === undefined || target === undefined) {
     return bound(operation, false, origin, generation, {
       reason: 'invalid-request',

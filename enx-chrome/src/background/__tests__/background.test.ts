@@ -4534,6 +4534,9 @@ describe('exact document operations', () => {
       onMessageListener(request, from, resolve)
     })
 
+  const suppliedTarget = (operation: (typeof operations)[number]) =>
+    'documentId' in operation ? { targetDocumentId: operation.documentId } : {}
+
   beforeEach(() => {
     ;(chrome.runtime.getManifest as jest.Mock).mockReturnValue({
       content_scripts: [{ js: files }],
@@ -4549,6 +4552,20 @@ describe('exact document operations', () => {
 
   it.each([
     ['missing tab', { frameId: 0, documentId: 'top-doc' }],
+    ['negative tab', { tab: { id: -1 }, frameId: 0, documentId: 'top-doc' }],
+    ['fractional tab', { tab: { id: 1.5 }, frameId: 0, documentId: 'top-doc' }],
+    [
+      'non-finite tab',
+      { tab: { id: Number.NaN }, frameId: 0, documentId: 'top-doc' },
+    ],
+    [
+      'infinite tab',
+      {
+        tab: { id: Number.POSITIVE_INFINITY },
+        frameId: 0,
+        documentId: 'top-doc',
+      },
+    ],
     ['subframe', { tab: { id: 7 }, frameId: 3, documentId: 'top-doc' }],
     ['missing document', { tab: { id: 7 }, frameId: 0 }],
     ['empty document', { tab: { id: 7 }, frameId: 0, documentId: '' }],
@@ -4556,26 +4573,51 @@ describe('exact document operations', () => {
     'rejects an invalid sender (%s) without a browser call',
     async (_name, from) => {
       for (const operation of operations) {
-        await expect(
-          send(
-            {
-              ...operation,
-              generation,
-              originatingDocumentId: 'attacker-doc',
-              tabId: 99,
-            },
-            from
-          )
-        ).resolves.toEqual({
+        const response = await send(
+          {
+            ...operation,
+            generation,
+            originatingDocumentId: 'attacker-doc',
+            tabId: 99,
+          },
+          from
+        )
+        expect(response).toEqual({
           ok: false,
           operation: operation.operation,
           reason: 'invalid-sender',
+          generation,
+          ...suppliedTarget(operation),
         })
+        expect(response).not.toHaveProperty('originatingDocumentId')
+        expect(JSON.stringify(response)).not.toContain('attacker-doc')
       }
       expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
       expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
     }
   )
+
+  it('omits correlation fields an invalid sender did not supply', async () => {
+    const response = await send(
+      {
+        type: 'injectExactDocument',
+        generation: Number.NaN,
+        documentId: '',
+        originatingDocumentId: 'attacker-doc',
+      },
+      { tab: { id: -1 }, frameId: 0, documentId: 'top-doc' }
+    )
+
+    expect(response).toEqual({
+      ok: false,
+      operation: 'inject',
+      reason: 'invalid-sender',
+    })
+    expect(response).not.toHaveProperty('generation')
+    expect(response).not.toHaveProperty('targetDocumentId')
+    expect(response).not.toHaveProperty('originatingDocumentId')
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+  })
 
   it.each(operations)(
     'rejects a conflicting origin for $operation',
@@ -4593,6 +4635,7 @@ describe('exact document operations', () => {
         reason: 'conflicting-origin',
         originatingDocumentId: 'top-doc',
         generation,
+        ...suppliedTarget(operation),
       })
       expect(JSON.stringify(response)).not.toContain('attacker-doc')
       expect(chrome.scripting.executeScript).not.toHaveBeenCalled()

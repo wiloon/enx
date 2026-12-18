@@ -264,9 +264,11 @@ export type ExactDocumentReason =
   | 'injection-failed'
   | 'relay-failed'
 
-// One shape for every exact-document answer. Invalid-sender carries nothing
-// from the request. Other failures add the trusted origin, the generation
-// when it is finite, and the child document id once it was accepted.
+// One shape for every exact-document answer. Invalid-sender keeps a finite
+// generation and a supplied child id, and never carries an originating
+// document id: the request's id is untrusted. Other answers bind the
+// sender's document, that generation when it is finite, and the child id
+// when the request supplied one.
 export interface ExactDocumentResponse {
   ok: boolean
   operation: ExactDocumentOperation
