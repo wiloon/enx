@@ -89,6 +89,7 @@ jest.mock('@/lib/auth/selectWorkerAuth', () => {
 let mockRegisteredSessionListener = false
 
 import { createClient, fakeSession, selectWorkerAuth } from '@/test/fakeWorkerAuth'
+import { routeToFrame } from '@/test/frameMessaging'
 import type { AuthClient } from '@/lib/auth'
 import { TOGGLE_LEARNING_MODE_COMMAND } from '@/lib/learningModeCommand'
 import { sanitizePageUrl } from '@/lib/pageReport'
@@ -2851,20 +2852,6 @@ describe('background onMessage / removeSavedPage (ADR-032 Decision 4a)', () => {
   })
 })
 
-// Simulate Chrome routing: an untargeted request can be answered by a child.
-const childOnlyReceiver = async (
-  _tabId: number,
-  _message: unknown,
-  options?: { frameId?: number }
-) => {
-  if (options?.frameId === 0) {
-    throw new Error(
-      'Could not establish connection. Receiving end does not exist.'
-    )
-  }
-  return { success: true }
-}
-
 describe('background extension icon', () => {
   const click = (chrome.action.onClicked.addListener as jest.Mock).mock
     .calls[0][0]
@@ -2875,9 +2862,7 @@ describe('background extension icon', () => {
   })
 
   it('delivers activation to the top frame and discards its response', async () => {
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue({
-      success: false,
-    })
+    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(routeToFrame(() => ({ success: false })))
     await expect(click({ id: 7 })).resolves.toBeUndefined()
     expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
       7,
@@ -2889,7 +2874,7 @@ describe('background extension icon', () => {
 
   it('logs a delivery failure when only a child listens, without injecting', async () => {
     ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
-      childOnlyReceiver
+      routeToFrame()
     )
     const error = jest.spyOn(console, 'error').mockImplementation(() => {})
     try {
@@ -3015,6 +3000,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
   })
 
   it('runs enxRun on the sender tab for enx:enable-reader when signed in', async () => {
+    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(routeToFrame(() => ({ success: false })))
     const response = await call({ type: 'enx:enable-reader' })
     expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
       7,
@@ -3034,7 +3020,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
 
   it('answers with no-content-script when only a child listens', async () => {
     ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
-      childOnlyReceiver
+      routeToFrame()
     )
     const response = await call({ type: 'enx:enable-reader' })
     expect(response).toEqual({
@@ -3385,10 +3371,10 @@ describe('background auto-enable wiring (adr-039)', () => {
       { id: 7, url: 'https://www.infoq.com/articles/foo' },
     ])
     ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
-      async (_tabId, message) =>
+      routeToFrame(message =>
         message.action === 'getLearningModeStatus'
           ? { status: { status: 'off' } }
-          : { success: true }
+          : { success: true })
     )
 
     await (
@@ -3941,10 +3927,10 @@ describe('background learning mode shortcut', () => {
   it('turns learning mode on in the top frame of the shortcut tab', async () => {
     setClerkSession('clerk-session-jwt')
     ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
-      async (_tabId, message) =>
+      routeToFrame(message =>
         message.action === 'getLearningModeStatus'
           ? { status: { status: 'off' } }
-          : { success: true }
+          : { success: true })
     )
     await onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
     expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
@@ -3956,10 +3942,10 @@ describe('background learning mode shortcut', () => {
 
   it('turns learning mode off on the shortcut tab when it is on', async () => {
     ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
-      async (_tabId: number, message: { action: string }) =>
+      routeToFrame(message =>
         message.action === 'getLearningModeStatus'
           ? { status: { status: 'ready' } }
-          : undefined
+          : undefined)
     )
 
     await onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })

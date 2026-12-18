@@ -7,18 +7,11 @@ import {
   getLearningModeStatusOnTab,
 } from '@/lib/enableLearningMode'
 
-const noReceiverError = () =>
-  new Error('Could not establish connection. Receiving end does not exist.')
-
-// An untargeted message can receive a child reply even without a top listener.
-const routeToFrame =
-  (topReply: () => unknown) =>
-  async (_tabId: number, _message: unknown, options?: { frameId?: number }) =>
-    options?.frameId === 0 ? topReply() : { success: false, adapter: 'child' }
-
-const noTopReceiver = () => {
-  throw noReceiverError()
-}
+import {
+  noReceiverError,
+  noTopReceiver,
+  routeToFrame,
+} from '@/test/frameMessaging'
 
 describe('enableLearningModeOnTab', () => {
   beforeEach(() => {
