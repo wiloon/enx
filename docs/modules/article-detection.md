@@ -9,7 +9,7 @@ A PR that changes any rule below updates this doc in the same PR.
 | Path | Sites | Code |
 | --- | --- | --- |
 | Persistent (`content_scripts[0].matches`) | RSSX (ADR-033) and enx-ui (ADR-019 Reader) only | `enx-chrome/src/config/manifest.ts` |
-| On demand: the popup's enable button injects through `activeTab` + `chrome.scripting.executeScript`, then retries `enxRun` with backoff | any `http(s)` page | `enx-chrome/src/lib/enableLearningMode.ts` |
+| On demand: the popup's enable button injects through `activeTab` + `chrome.scripting.executeScript`, then retries `enxRun` in frame 0 with backoff | any `http(s)` page | `enx-chrome/src/lib/enableLearningMode.ts` |
 | "Always enable on this site": a dynamically registered content script that turns learning mode on at page load | sites the user opted into (ADR-039) | `enx-chrome/src/lib/autoEnableSite.ts` |
 
 X has no persistent injection (2026-10-15 amendment). The second, wildcard `web_accessible_resources` entry in `manifest.ts` lets the on-demand loader import the real bundle on any site.

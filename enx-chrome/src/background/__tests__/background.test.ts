@@ -2851,6 +2851,60 @@ describe('background onMessage / removeSavedPage (ADR-032 Decision 4a)', () => {
   })
 })
 
+// Simulate Chrome routing: an untargeted request can be answered by a child.
+const childOnlyReceiver = async (
+  _tabId: number,
+  _message: unknown,
+  options?: { frameId?: number }
+) => {
+  if (options?.frameId === 0) {
+    throw new Error(
+      'Could not establish connection. Receiving end does not exist.'
+    )
+  }
+  return { success: true }
+}
+
+describe('background extension icon', () => {
+  const click = (chrome.action.onClicked.addListener as jest.Mock).mock
+    .calls[0][0]
+
+  beforeEach(() => {
+    jest.resetAllMocks()
+    setClerkSession('clerk-session-jwt')
+  })
+
+  it('delivers activation to the top frame and discards its response', async () => {
+    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue({
+      success: false,
+    })
+    await expect(click({ id: 7 })).resolves.toBeUndefined()
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+      7,
+      { action: 'enxRun' },
+      { frameId: 0 }
+    )
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+  })
+
+  it('logs a delivery failure when only a child listens, without injecting', async () => {
+    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
+      childOnlyReceiver
+    )
+    const error = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await click({ id: 7 })
+      expect(error).toHaveBeenCalledWith(
+        'Error sending message to tab:',
+        expect.any(Error)
+      )
+      expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+    } finally {
+      error.mockRestore()
+    }
+  })
+})
+
 describe('background onMessageExternal (ADR-019 web -> extension channel)', () => {
   const external = onMessageExternalListener
 
@@ -2962,9 +3016,11 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
 
   it('runs enxRun on the sender tab for enx:enable-reader when signed in', async () => {
     const response = await call({ type: 'enx:enable-reader' })
-    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(7, {
-      action: 'enxRun',
-    })
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+      7,
+      { action: 'enxRun' },
+      { frameId: 0 }
+    )
     expect(response).toEqual({ ok: true })
   })
 
@@ -2976,9 +3032,9 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
   })
 
-  it('answers with no-content-script instead of hanging when the tab has no listener', async () => {
-    ;(chrome.tabs.sendMessage as jest.Mock).mockRejectedValue(
-      new Error('Could not establish connection. Receiving end does not exist.')
+  it('answers with no-content-script when only a child listens', async () => {
+    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
+      childOnlyReceiver
     )
     const response = await call({ type: 'enx:enable-reader' })
     expect(response).toEqual({
@@ -2986,6 +3042,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
       reason: 'no-content-script',
       message: 'Could not establish connection. Receiving end does not exist.',
     })
+    expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
   })
 
   it('drops a message from an origin that is not an enx-ui origin', async () => {
@@ -3338,9 +3395,11 @@ describe('background auto-enable wiring (adr-039)', () => {
       onPermissionsAdded as (p: chrome.permissions.Permissions) => unknown
     )({ origins: ['https://www.infoq.com/*'] })
 
-    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(7, {
-      action: 'enxRun',
-    })
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+      7,
+      { action: 'enxRun' },
+      { frameId: 0 }
+    )
   })
 })
 
@@ -3879,6 +3938,22 @@ describe('background learning mode shortcut', () => {
     jest.resetAllMocks()
   })
 
+  it('turns learning mode on in the top frame of the shortcut tab', async () => {
+    setClerkSession('clerk-session-jwt')
+    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
+      async (_tabId, message) =>
+        message.action === 'getLearningModeStatus'
+          ? { status: { status: 'off' } }
+          : { success: true }
+    )
+    await onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+      9,
+      { action: 'enxRun' },
+      { frameId: 0 }
+    )
+  })
+
   it('turns learning mode off on the shortcut tab when it is on', async () => {
     ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
       async (_tabId: number, message: { action: string }) =>
@@ -3889,9 +3964,11 @@ describe('background learning mode shortcut', () => {
 
     await onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
 
-    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(9, {
-      action: 'enxStop',
-    })
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+      9,
+      { action: 'enxStop' },
+      { frameId: 0 }
+    )
   })
 })
 

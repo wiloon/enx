@@ -170,6 +170,16 @@ afterEach(() => {
 })
 
 describe('tomeshelf late recognition (ADR-088)', () => {
+  it('keeps child learning mode off after late recognition', async () => {
+    jest.spyOn(window, 'parent', 'get').mockReturnValue({} as Window)
+    const send = await loadContentScript()
+    await settle()
+    autoEnable = true
+    insertTomeshelf()
+    await spaSettle()
+    expect((await send({ action: 'getPageInfo' })).isEnxEnabled).toBe(false)
+  })
+
   it('re-runs auto-enable as tomeshelf after a default-adapter rollback', async () => {
     autoEnable = true
     wordsSessionExpired = true

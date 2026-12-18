@@ -1140,7 +1140,11 @@ chrome.action.onClicked.addListener(async tab => {
   // Toggle ENX functionality on current tab
   if (tab.id) {
     try {
-      await chrome.tabs.sendMessage(tab.id, { action: 'enxRun' })
+      await chrome.tabs.sendMessage(
+        tab.id,
+        { action: 'enxRun' },
+        { frameId: 0 }
+      )
     } catch (error) {
       console.error('Error sending message to tab:', error)
     }
@@ -1583,7 +1587,11 @@ chrome.runtime.onMessageExternal.addListener(
         }
         const tabId = sender.tab?.id
         try {
-          await chrome.tabs.sendMessage(tabId!, { action: 'enxRun' })
+          await chrome.tabs.sendMessage(
+            tabId!,
+            { action: 'enxRun' },
+            { frameId: 0 }
+          )
           sendResponse({ ok: true })
         } catch (error) {
           // No content-script listener on this tab (stale extension build,
