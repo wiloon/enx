@@ -44,6 +44,7 @@ import {
   type ResolvedSpanPair,
   type SpanSide,
 } from '@/lib/spanPairs'
+import { sendToTab } from '@/lib/messaging'
 import { sendMessageToBackground } from '@/services/api'
 import {
   PanelHistorySession,
@@ -2147,6 +2148,15 @@ export default function SidePanel() {
     sidePanelHighlightStyles.textContent = sidePanelHighlightCss(theme)
   }, [theme])
   const [tabId] = useState(() => panelTabIdFromUrl(window.location.href))
+  useEffect(() => {
+    if (tabId === undefined) return
+    const dismiss = (event: PointerEvent) => {
+      if (event.button !== 0 || event.isPrimary === false) return
+      void sendToTab(tabId, { action: 'dismissPagePopover' }).catch(() => {})
+    }
+    document.addEventListener('pointerdown', dismiss, true)
+    return () => document.removeEventListener('pointerdown', dismiss, true)
+  }, [tabId])
   return (
     <>
       <CurrentExplanationLanguage key={tabId} tabId={tabId} />
