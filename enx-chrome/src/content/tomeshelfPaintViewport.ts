@@ -49,16 +49,40 @@ function resolveViewport(ancestors: readonly Element[]) {
     element,
     style: getComputedStyle(element),
   }))
-  const paginated = styled.some(
-    ({ element, style }) =>
-      style.writingMode.startsWith('horizontal') &&
-      (style.columnWidth !== 'auto' || Number(style.columnCount) > 1) &&
-      // getComputedStyle resolves auto height to pixels, even for an
-      // unconstrained multicolumn element that grows with its text.
-      (!['auto', undefined].includes(
+  // Typed OM preserves auto block sizes, unlike getComputedStyle. Follow
+  // column flex items up to the element that supplies their available height.
+  function hasConstrainedBlockSize(index: number): boolean {
+    const { element, style } = styled[index]
+    if (
+      !['auto', undefined].includes(
         element.computedStyleMap().get('block-size')?.toString()
       ) ||
-        style.maxBlockSize !== 'none')
+      style.maxBlockSize !== 'none'
+    )
+      return true
+
+    const parent = styled[index + 1]
+    return (
+      !!parent &&
+      ['flex', 'inline-flex'].includes(parent.style.display) &&
+      parent.style.flexDirection.startsWith('column') &&
+      (Number(style.flexGrow) > 0 || Number(style.flexShrink) > 0) &&
+      // An automatic minimum can prevent the item from shrinking into
+      // the parent’s content box despite a nonzero flex-shrink.
+      element.clientHeight <=
+        parent.element.clientHeight -
+          parseFloat(parent.style.paddingTop) -
+          parseFloat(parent.style.paddingBottom) +
+          1 &&
+      hasConstrainedBlockSize(index + 1)
+    )
+  }
+
+  const paginated = styled.some(
+    ({ style }, index) =>
+      style.writingMode.startsWith('horizontal') &&
+      (style.columnWidth !== 'auto' || Number(style.columnCount) > 1) &&
+      hasConstrainedBlockSize(index)
   )
   if (!paginated) return null
 
