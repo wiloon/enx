@@ -171,10 +171,10 @@ tasks:
       - task build-prod
 
   # chrome:run:<env> builds THIS checkout's extension for <env> and opens
-  # Chromium with it. HomeLab and production are deployed already, so only
-  # dev also starts a backend (enx-api + enx-ui from this checkout).
+  # Chromium with it, after updating main. HomeLab and production are
+  # deployed already, so only dev also starts a backend (enx-api + enx-ui from this checkout).
   chrome:run:dev:
-    desc: "Restart enx-api and enx-ui from this checkout, build its extension against them (localhost) and open Chromium on the sample article. URL=/app or URL=https://… for another page, WATCH=true to rebuild on change"
+    desc: "On main, pull the latest changes, then restart enx-api and enx-ui from this checkout, build its extension against them (localhost) and open Chromium on the sample article. URL=/app or URL=https://… for another page, WATCH=true to rebuild on change"
     aliases: [dev:verify]
     preconditions:
       # dev:verify used to take TARGET=homelab; fail loudly rather than
@@ -182,6 +182,7 @@ tasks:
       - sh: '[ -z "{{.TARGET}}" ] || [ "{{.TARGET}}" = dev ]'
         msg: 'TARGET is gone: run task chrome:run:{{.TARGET}} instead'
     cmds:
+      - task: git:pull:main
       # A fresh worktree has no node_modules yet.
       - task: deps:ui
       - task: api:run
@@ -192,25 +193,28 @@ tasks:
         vars: { TARGET: dev, URL: '{{.URL}}', WATCH: '{{.WATCH}}' }
 
   chrome:run:homelab:
-    desc: "Build this checkout's extension against HomeLab (enx-api.wiloon.lab) and open Chromium on HomeLab's sample article. URL=/app or URL=https://… for another page, WATCH=true to rebuild on change"
+    desc: "On main, pull the latest changes, then build this checkout's extension against HomeLab (enx-api.wiloon.lab) and open Chromium on HomeLab's sample article. URL=/app or URL=https://… for another page, WATCH=true to rebuild on change"
     aliases: [dev:chrome, dev]
     cmds:
+      - task: git:pull:main
       - task: chrome:launch
         vars: { TARGET: homelab, URL: '{{.URL}}', WATCH: '{{.WATCH}}' }
 
   chrome:run:homelab-test:
-    desc: "Build this checkout's extension against the HomeLab test copy (enx-api-test.wiloon.lab, fake AI) and open Chromium on its sample article. URL=/app or URL=https://… for another page, WATCH=true to rebuild on change"
+    desc: "On main, pull the latest changes, then build this checkout's extension against the HomeLab test copy (enx-api-test.wiloon.lab, fake AI) and open Chromium on its sample article. URL=/app or URL=https://… for another page, WATCH=true to rebuild on change"
     cmds:
+      - task: git:pull:main
       - task: chrome:launch
         vars: { TARGET: homelab-test, URL: '{{.URL}}', WATCH: '{{.WATCH}}' }
 
   chrome:run:prod:
-    desc: "Build this checkout's extension against production (api.catglish.com) and open Chromium on catglish.com's sample article. REV=<commit|tag|origin/main> builds that commit instead, URL=/app or URL=https://… for another page, WATCH=true to rebuild on change"
+    desc: "On main, pull the latest changes, then build this checkout's extension against production (api.catglish.com) and open Chromium on catglish.com's sample article. REV=<commit|tag|origin/main> builds that commit instead, URL=/app or URL=https://… for another page, WATCH=true to rebuild on change"
     aliases: [chrome:verify:prod]
     preconditions:
       - sh: '[ -z "{{.REV}}" ] || [ "{{.WATCH}}" != true ]'
         msg: 'WATCH=true rebuilds this checkout, so it does not combine with REV'
     cmds:
+      - task: git:pull:main
       - task: chrome:launch
         vars: { TARGET: prod, URL: '{{.URL}}', WATCH: '{{.WATCH}}' }
         if: '[ -z "{{.REV}}" ]'
@@ -228,6 +232,13 @@ tasks:
           node '{{.ROOT_DIR}}/enx-chrome/dev-chrome.mjs' --target prod \
             --ext-dir "$wt/enx-chrome/dist-production" --detach "$url"
         if: '[ -n "{{.REV}}" ]'
+
+  git:pull:main:
+    internal: true
+    cmds:
+      # Preserve the revision selected by pr:run in PR worktrees.
+      - cmd: git pull --ff-only
+        if: '[ "$(git branch --show-current)" = main ]'
 
   chrome:launch:
     internal: true
