@@ -96,6 +96,24 @@ afterEach(() => {
   jest.restoreAllMocks()
 })
 
+it.each(['startup', 'sign-in return', 'ordinary activation'])(
+  'keeps child learning mode off on %s',
+  async trigger => {
+    jest.spyOn(window, 'parent', 'get').mockReturnValue({} as Window)
+    autoEnable = trigger === 'startup'
+    const send = await loadContentScript()
+    if (trigger === 'sign-in return') {
+      expect(await signInReturn(send)).toEqual({ success: true })
+    }
+    if (trigger === 'ordinary activation') {
+      expect(await send({ action: 'enxRun' })).toMatchObject({ success: false })
+    }
+    await settle()
+    expect(await isEnabled(send)).toBe(false)
+    expect(listRequests()).toHaveLength(0)
+  }
+)
+
 describe('auto-enable on a sign-in return', () => {
   it('turns learning mode on', async () => {
     const send = await loadContentScript()

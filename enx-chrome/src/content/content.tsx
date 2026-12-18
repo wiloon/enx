@@ -1737,6 +1737,9 @@ const standDownOrphan = () => {
 const runLearningMode = (
   report: (status: LearningModeStatus) => void = reportStatus
 ): Promise<EnableOutcome> => {
+  // ADR-154: ordinary activation belongs to the top document.
+  if (window.parent !== window)
+    return Promise.resolve(failed('unsupported-page'))
   // ADR-010 Decision 7 (G2): "enable once" becomes "re-arm". On an
   // already-enabled page (e.g. X after an in-page navigation swapped the
   // DOM), tear down and re-run instead of the old no-op early return.
@@ -1845,6 +1848,10 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     // so the outcome goes to the badge only. runWithStatus drops a
     // superseded run's reports, so this run never clears a newer one's.
     case 'autoEnableOnSignInReturn':
+      if (window.parent !== window) {
+        sendResponse({ success: true })
+        break
+      }
       void autoEnableOnSignInReturn({
         isPageSupported,
         enable: () =>
@@ -1984,6 +1991,7 @@ window.addEventListener('beforeunload', () => {
 standDown.announce()
 
 const startAutoEnable = () => {
+  if (window.parent !== window) return
   const epoch = ++autoEnableEpoch
   return maybeAutoEnable({
     askBackground: async () =>

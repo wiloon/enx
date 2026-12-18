@@ -82,10 +82,7 @@ async function sendPageAction(
   tabId: number,
   action: PageAction
 ): Promise<PageActionResponse> {
-  const response =
-    action === 'enxRun'
-      ? await sendToTab(tabId, { action })
-      : await sendToTab(tabId, { action }, { frameId: 0 })
+  const response = await sendToTab(tabId, { action }, { frameId: 0 })
 
   // A tab can still have a content script from before ADR-152.
   if (
@@ -128,12 +125,12 @@ async function sendPageActionWithRetry(
 }
 
 // Turns learning mode off and leaves the page as it was: the highlights are
-// CSS Custom Highlights (ADR-011), so clearing them unwraps nothing. Sent to
-// every frame, as enxRun is. A tab with no content script has nothing on,
+// CSS Custom Highlights (ADR-011), so clearing them unwraps nothing. Ordinary
+// controls target the top frame (ADR-154). A tab with no content script has nothing on,
 // so it is left alone rather than injected into.
 export async function disableLearningModeOnTab(tabId: number): Promise<void> {
   try {
-    await sendToTab(tabId, { action: 'enxStop' })
+    await sendToTab(tabId, { action: 'enxStop' }, { frameId: 0 })
   } catch (err) {
     if (!isNoReceiverError(err)) throw err
   }
