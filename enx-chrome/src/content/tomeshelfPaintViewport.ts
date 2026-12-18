@@ -61,12 +61,19 @@ function resolveViewport(ancestors: readonly Element[]) {
     )
       return true
 
-    const parent = styled[index + 1]?.style
+    const parent = styled[index + 1]
     return (
       !!parent &&
-      ['flex', 'inline-flex'].includes(parent.display) &&
-      parent.flexDirection.startsWith('column') &&
+      ['flex', 'inline-flex'].includes(parent.style.display) &&
+      parent.style.flexDirection.startsWith('column') &&
       (Number(style.flexGrow) > 0 || Number(style.flexShrink) > 0) &&
+      // An automatic minimum can prevent the item from shrinking into
+      // the parent’s content box despite a nonzero flex-shrink.
+      element.clientHeight <=
+        parent.element.clientHeight -
+          parseFloat(parent.style.paddingTop) -
+          parseFloat(parent.style.paddingBottom) +
+          1 &&
       hasConstrainedBlockSize(index + 1)
     )
   }

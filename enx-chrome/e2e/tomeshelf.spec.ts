@@ -72,9 +72,20 @@ test('recognizes constrained auto-sized columns through the viewport watcher', a
     ['?flex&restored', true],
     ['?flex&wide', true],
     ['?flex&unconstrained', false],
+    ['?flex&wrapper&auto-minimum', false],
   ] as const) {
     await page.goto(paginatedPath + query)
     if (expected) await expectFlexGeometry(page, !query.includes('wide'))
+    if (query.includes('auto-minimum')) {
+      const geometry = await page
+        .locator('#tomeshelf-content')
+        .evaluate(article => ({
+          minimum: getComputedStyle(article).minHeight,
+          growsBeyondParent:
+            article.clientHeight > article.parentElement!.clientHeight,
+        }))
+      expect(geometry).toEqual({ minimum: 'auto', growsBeyondParent: true })
+    }
     const box = await page.evaluate(source => {
       const exports =
         {} as typeof import('../src/content/tomeshelfPaintViewport')

@@ -14,6 +14,7 @@
   #clip.flex.unconstrained { height: auto; }
   .flex #reader { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .flex #tomeshelf-content { height: auto; flex: 1; min-height: 0; }
+  .flex.auto-minimum #tomeshelf-content { min-height: auto; flex: 1 1 auto; }
   p { margin: 0; font: 18px/24px monospace; }
 </style>
 <button id="back">Back</button>
@@ -29,6 +30,7 @@
     const clip = document.querySelector('#clip')
     clip.classList.add('flex')
     if (options.has('unconstrained')) clip.classList.add('unconstrained')
+    if (options.has('auto-minimum')) clip.classList.add('auto-minimum')
   }
   article.querySelector('p').innerHTML = [
     'The fox runs.',
