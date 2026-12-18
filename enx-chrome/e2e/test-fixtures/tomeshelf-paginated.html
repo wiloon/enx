@@ -19,6 +19,7 @@
 </style>
 <button id="back">Back</button>
 <button id="forward">Forward</button>
+<button id="relocate">Relocate marker</button>
 <button id="replace">Next document</button>
 <div id="clip"><div id="reader"><article id="tomeshelf-content"><p></p></article></div></div>
 <script>
@@ -41,12 +42,42 @@
     'The otter swims.',
     'The zebra grazes.',
   ].map(sentence => sentence + '<br>Read this line.<br>Read another line.<br>Read the last line.').join('<br>')
+  let marker, head, tail
+  function removeMarker() {
+    if (!marker) return
+    head.appendData(tail.data)
+    tail.remove()
+    marker.remove()
+    marker = undefined
+  }
+  function placeMarker(word) {
+    removeMarker()
+    const walker = document.createTreeWalker(article, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const offset = node.data.indexOf(word)
+      if (offset <= 0) continue
+      head = node
+      tail = node.splitText(offset)
+      marker = document.createElement('span')
+      marker.setAttribute('data-tomeshelf-page-start', '')
+      tail.before(marker)
+      return
+    }
+  }
+  document.getElementById('relocate').onclick = () => placeMarker('flies')
   if (options.has('wide')) reader.style.width = '1680px'
   if (options.has('restored')) reader.scrollLeft = 480
+  if (options.has('markers')) placeMarker('fox')
   for (const [id, direction] of [['back', -1], ['forward', 1]]) {
-    document.getElementById(id).onclick = () => { reader.scrollLeft += direction * 240 }
+    document.getElementById(id).onclick = () => {
+      reader.scrollLeft += direction * 240
+      if (options.has('markers')) {
+        placeMarker(['fox', 'robin', 'heron', 'crane', 'badger', 'otter', 'zebra'][reader.scrollLeft / 240])
+      }
+    }
   }
   document.getElementById('replace').onclick = () => {
+    removeMarker()
     history.pushState({}, '', '/books/x/read/2')
     reader.scrollLeft = 0
     article.innerHTML = '<p>The cat lives in the second document.</p>'

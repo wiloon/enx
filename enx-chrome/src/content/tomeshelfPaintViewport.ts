@@ -118,12 +118,19 @@ function resolveViewport(ancestors: readonly Element[]) {
 
 export function watchTomeshelfPaintViewport(
   article: Element,
-  update: (box: Box | null) => void
+  update: (box: Box | null) => void,
+  refreshTextNodes?: () => void
 ) {
   const ancestors = ancestorsOf(article)
   let owner: Element | undefined
   let frame: number | undefined
   let stopped = false
+  let observingText = false
+  let textChanged = false
+  const mutations = new MutationObserver(() => {
+    textChanged = true
+    schedule()
+  })
 
   function refresh() {
     frame = undefined
@@ -134,6 +141,26 @@ export function watchTomeshelfPaintViewport(
       owner = viewport?.owner
       owner?.addEventListener('scroll', schedule)
     }
+    // ADR-155: a page-start marker can split or merge Text nodes without
+    // changing the viewport or article text. Coalesce these with scroll/resize.
+    if (viewport && refreshTextNodes) {
+      const pendingRecords = mutations.takeRecords()
+      if (!observingText || textChanged || pendingRecords.length) {
+        refreshTextNodes()
+      }
+      if (!observingText) {
+        mutations.observe(article, {
+          subtree: true,
+          childList: true,
+          characterData: true,
+        })
+        observingText = true
+      }
+    } else if (observingText) {
+      mutations.disconnect()
+      observingText = false
+    }
+    textChanged = false
     update(viewport?.box ?? null)
   }
 
@@ -148,6 +175,7 @@ export function watchTomeshelfPaintViewport(
   return () => {
     stopped = true
     if (frame !== undefined) cancelAnimationFrame(frame)
+    mutations.disconnect()
     resize.disconnect()
     owner?.removeEventListener('scroll', schedule)
     window.removeEventListener('resize', schedule)

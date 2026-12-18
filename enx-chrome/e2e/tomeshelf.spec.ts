@@ -170,6 +170,39 @@ async function expectUnderline(page: Page, word: string, bucket = 1) {
     .toBe(true)
 }
 
+async function expectMarkerRanges(page: Page, words: string[]) {
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const marker = document.querySelector('[data-tomeshelf-page-start]')!
+        const tail = marker.nextSibling
+        const ranges = Array.from(CSS.highlights)
+          .filter(([name]) => name.startsWith('enx-hl-'))
+          .flatMap(([, highlight]) => Array.from(highlight))
+        return {
+          tail: ranges
+            .filter(range => range.startContainer === tail)
+            .map(range => range.toString())
+            .sort(),
+          valid: ranges.every(
+            range =>
+              range.startContainer.isConnected &&
+              range.startContainer.nodeType === Node.TEXT_NODE &&
+              range.startContainer === range.endContainer &&
+              /^[a-z]+$/i.test(range.toString()) &&
+              !/[a-z]/i.test(
+                range.startContainer.textContent?.[range.startOffset - 1] ?? ''
+              ) &&
+              !/[a-z]/i.test(
+                range.endContainer.textContent?.[range.endOffset] ?? ''
+              )
+          ),
+        }
+      })
+    )
+    .toEqual({ tail: [...words].sort(), valid: true })
+}
+
 async function badgeText(
   page: import('@playwright/test').Page,
   extensionId: string,
@@ -223,6 +256,95 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
     await expect.poll(() => registeredWords(page)).toEqual(['zebra'])
     expect(await article.innerHTML()).toBe(contents)
     expect(await reviewWordsRequests(page.context())).toEqual(requests)
+  })
+
+  test('refreshes split text ranges when the reader moves its page-start marker', async ({
+    page,
+    extensionId,
+    signedIn: _signedIn,
+  }) => {
+    await openPaginated(page, extensionId, '?markers')
+    const article = page.locator('#tomeshelf-content')
+    const contents = await article.textContent()
+    const requests = await reviewWordsRequests(page.context())
+    await page.locator('#forward').click()
+    await expect(article).toHaveJSProperty('scrollLeft', 240)
+    await expectUnderline(page, 'robin')
+    await expectMarkerRanges(page, ['robin'])
+    await page.locator('#forward').click()
+    await expectUnderline(page, 'flies')
+    await clickWord(
+      page,
+      'heron',
+      '#tomeshelf-content span:not([data-tomeshelf-page-start])'
+    )
+    await page.keyboard.press('Escape')
+    await expectUnderline(page, 'heron', 2)
+    await expectMarkerRanges(page, ['heron', 'flies'])
+    await page.locator('#relocate').click()
+    await expect(article).toHaveJSProperty('scrollLeft', 480)
+    await expectUnderline(page, 'flies')
+    await expectMarkerRanges(page, ['flies'])
+    await page.locator('#back').click()
+    await expectUnderline(page, 'robin')
+    await page.locator('#forward').click()
+    await expectUnderline(page, 'heron', 2)
+    await expectMarkerRanges(page, ['heron', 'flies'])
+    await setHighlightPref(page, extensionId, false)
+    await expect.poll(() => registeredWords(page)).toEqual([])
+    await page.locator('#forward').click()
+    await setHighlightPref(page, extensionId, true)
+    await expectUnderline(page, 'crane')
+    await expectMarkerRanges(page, ['crane'])
+    expect(await article.textContent()).toBe(contents)
+    expect(await reviewWordsRequests(page.context())).toEqual(requests)
+    for (let turn = 0; turn < 3; turn++) await page.locator('#forward').click()
+    await expectUnderline(page, 'zebra')
+    await expectMarkerRanges(page, ['zebra'])
+    await expect.poll(() => registeredWords(page)).toEqual(['zebra'])
+    await page.locator('#replace').click()
+    await expect.poll(() => registeredWords(page)).toEqual(['cat'])
+  })
+
+  test('collects current split text after initial review loading', async ({
+    page,
+    context,
+    extensionId,
+    signedIn: _signedIn,
+  }) => {
+    await mockBackendFetch(context, { reviewWords: [['robin', 1]] })
+    const [worker] = context.serviceWorkers()
+    const release = await worker.evaluateHandle(() => {
+      let release!: () => void
+      const pending = new Promise<void>(resolve => {
+        release = resolve
+      })
+      const fetch = self.fetch.bind(self)
+      self.fetch = async (input, init) => {
+        const response = await fetch(input, init)
+        if (String(input).includes('/api/me/review-words')) await pending
+        return response
+      }
+      return release
+    })
+    await page.goto(paginatedPath + '?markers')
+    const enabling = enableLearningMode(page, extensionId)
+    try {
+      await expect
+        .poll(async () => (await reviewWordsRequests(context)).length)
+        .toBe(1)
+      await page.locator('#forward').click()
+      await expect(page.locator('#tomeshelf-content')).toHaveJSProperty(
+        'scrollLeft',
+        240
+      )
+    } finally {
+      await release.evaluate(resolve => resolve())
+      await release.dispose()
+      await enabling
+    }
+    await expectUnderline(page, 'robin')
+    await expectMarkerRanges(page, ['robin'])
   })
 
   for (const [layout, query] of [

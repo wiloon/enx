@@ -767,11 +767,27 @@ const hideCurrentOverlay = () => overlayController.hideCurrent()
 const PAINT_WINDOW_MARGIN = '100% 0px'
 let articleBlocks = new Map<Element, { nodes: Text[]; text: string }>()
 let tomeshelfArticle: Element | undefined
+let refreshTomeshelfBlocks: (() => typeof articleBlocks) | undefined
 let paintWindow: PaintWindow<Element, Text> | null = null
 let stopPaintObservation: (() => void) | null = null
 
 const isBlockElement = (element: Element) =>
   isBlockDisplay(getComputedStyle(element).display)
+
+const buildArticleBlocks = (roots: Element[], textNodesByRoot: Text[][]) => {
+  const blocks: typeof articleBlocks = new Map()
+  roots.forEach((root, i) => {
+    const texts = countingTextByBlock(root, isBlockElement)
+    for (const [block, nodes] of partitionBlocks(
+      textNodesByRoot[i].filter(node => /[a-zA-Z]/.test(node.data)),
+      root,
+      isBlockElement
+    )) {
+      blocks.set(block, { nodes, text: texts.get(block) ?? '' })
+    }
+  })
+  return blocks
+}
 
 const stopPaintWindow = () => {
   paintWindow?.clear()
@@ -793,8 +809,8 @@ const makeWordRange = (
 
 const startPaintWindow = () => {
   stopPaintWindow()
-  const blocks = articleBlocks
-  if (blocks.size === 0) return
+  let blocks = articleBlocks
+  if (blocks.size === 0 && !tomeshelfArticle) return
   const instance = createPaintWindow<Element, Text, Range>({
     blockText: block => blocks.get(block)?.text ?? '',
     textNodes: block => blocks.get(block)?.nodes ?? [],
@@ -831,35 +847,47 @@ const startPaintWindow = () => {
 
   const probe = document.createRange()
   let stopBlocks: (() => void) | undefined
-  const stopViewport = watchTomeshelfPaintViewport(tomeshelfArticle, box => {
-    if (!box) {
-      if (!stopBlocks) {
-        for (const block of blocks.keys()) instance.leave(block)
-        stopBlocks = observeBlocks()
+  const stopViewport = watchTomeshelfPaintViewport(
+    tomeshelfArticle,
+    box => {
+      if (!box) {
+        if (!stopBlocks) {
+          for (const block of blocks.keys()) instance.leave(block)
+          stopBlocks = observeBlocks()
+        }
+        return
       }
-      return
-    }
-    stopBlocks?.()
-    stopBlocks = undefined
-    const width = box.right - box.left
-    const buffered = { ...box, left: box.left - width, right: box.right + width }
-    for (const block of blocks.keys()) {
-      if (
-        width <= 0 ||
-        box.top >= box.bottom ||
-        !intersectsPaintBox(block.getClientRects(), buffered)
-      ) {
-        instance.leave(block)
-        continue
+      stopBlocks?.()
+      stopBlocks = undefined
+      const width = box.right - box.left
+      const buffered = {
+        ...box,
+        left: box.left - width,
+        right: box.right + width,
       }
-      instance.enter(block, (node, start, end) =>
-        intersectsPaintBox(
-          makeWordRange(node, start, end, probe).getClientRects(),
-          buffered
+      for (const block of blocks.keys()) {
+        if (
+          width <= 0 ||
+          box.top >= box.bottom ||
+          !intersectsPaintBox(block.getClientRects(), buffered)
+        ) {
+          instance.leave(block)
+          continue
+        }
+        instance.enter(block, (node, start, end) =>
+          intersectsPaintBox(
+            makeWordRange(node, start, end, probe).getClientRects(),
+            buffered
+          )
         )
-      )
+      }
+    },
+    () => {
+      if (!refreshTomeshelfBlocks) return
+      for (const block of blocks.keys()) instance.leave(block)
+      blocks = articleBlocks = refreshTomeshelfBlocks()
     }
-  })
+  )
   stopPaintObservation = () => {
     stopViewport()
     stopBlocks?.()
@@ -870,6 +898,7 @@ const dropArticleBlocks = () => {
   stopPaintWindow()
   articleBlocks = new Map()
   tomeshelfArticle = undefined
+  refreshTomeshelfBlocks = undefined
 }
 
 const highlightPreference = createHighlightPreference({
@@ -1084,18 +1113,16 @@ const processArticleContent = async (opts: {
           articleNodes.some(root => readerArticle.contains(root))
         ) {
           tomeshelfArticle = readerArticle
+          refreshTomeshelfBlocks = () =>
+            buildArticleBlocks(
+              articleNodes,
+              articleNodes.map(root =>
+                WordProcessor.collectTextNodes(root, lookupExclusions)
+              )
+            )
         }
       }
-      articleNodes.forEach((root, i) => {
-        const texts = countingTextByBlock(root, isBlockElement)
-        for (const [block, nodes] of partitionBlocks(
-          textNodesByRoot[i].filter(node => /[a-zA-Z]/.test(node.data)),
-          root,
-          isBlockElement
-        )) {
-          articleBlocks.set(block, { nodes, text: texts.get(block) ?? '' })
-        }
-      })
+      articleBlocks = buildArticleBlocks(articleNodes, textNodesByRoot)
       painting = highlightPreference.paintRun()
       if (!painting) {
         console.log('Word highlight preference is off; skipping paint')
