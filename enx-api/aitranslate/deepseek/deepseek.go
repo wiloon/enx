@@ -6,12 +6,18 @@ package deepseek
 
 import (
 	"context"
-	"enx-api/config"
+	"errors"
 	"fmt"
+	"net"
+	"net/http/httptrace"
+	"net/url"
+	"sync/atomic"
 	"time"
 
 	"enx-api/aitranslate/aiusage"
 	"enx-api/aitranslate/openaicompat"
+	"enx-api/config"
+	"enx-api/utils/logger"
 
 	"github.com/go-resty/resty/v2"
 )
@@ -61,12 +67,19 @@ func New(c config.OpenAICompatible, timeout time.Duration) (*DeepSeek, error) {
 		baseURL = defaultBaseURL
 	}
 
+	client := resty.New().SetTimeout(timeout)
+	transport, err := client.Transport()
+	if err != nil {
+		return nil, fmt.Errorf("deepseek: configure transport: %w", err)
+	}
+	transport.TLSHandshakeTimeout = 5 * time.Second
+
 	return &DeepSeek{
 		apiKey:        apiKey,
 		model:         model,
 		rephraseModel: c.RephraseModel,
 		baseURL:       baseURL,
-		client:        resty.New().SetTimeout(timeout),
+		client:        client,
 	}, nil
 }
 
@@ -81,12 +94,36 @@ type thinking struct {
 var thinkingDisabled = thinking{Type: "disabled"}
 
 func (d *DeepSeek) chat(ctx context.Context, feature, model string, temperature float64, systemPrompt, userContent string) (string, aiusage.Usage, error) {
-	return openaicompat.Chat(ctx, d.client, openaicompat.Endpoint{
+	if timeout := d.client.GetClient().Timeout; timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	endpoint := openaicompat.Endpoint{
 		Provider: "deepseek",
 		BaseURL:  d.baseURL,
 		APIKey:   d.apiKey,
 		Extra:    map[string]any{"thinking": thinkingDisabled},
-	}, openaicompat.Prompt{Feature: feature, Model: model, Temperature: temperature, System: systemPrompt, User: userContent})
+	}
+	prompt := openaicompat.Prompt{Feature: feature, Model: model, Temperature: temperature, System: systemPrompt, User: userContent}
+	var connected atomic.Bool
+	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }})
+	reply, usage, err := openaicompat.Chat(traced, d.client, endpoint, prompt)
+	if connected.Load() || !tlsHandshakeTimeout(err) || ctx.Err() != nil {
+		return reply, usage, err
+	}
+	timer := time.NewTimer(100 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return "", aiusage.Usage{}, ctx.Err()
+	case <-timer.C:
+	}
+	if ctx.Err() != nil {
+		return "", aiusage.Usage{}, ctx.Err()
+	}
+	logger.Infow("ai_transport_retry", "provider", "deepseek", "reason", "tls_handshake_timeout", "attempt", 2)
+	return openaicompat.Chat(ctx, d.client, endpoint, prompt)
 }
 
 // Chat is the llm.Chat for every feature except rephrase.
@@ -97,4 +134,15 @@ func (d *DeepSeek) Chat(ctx context.Context, feature string, temperature float64
 // RephraseChat is the llm.Chat for rephrase, on the rephrase model (ADR-012).
 func (d *DeepSeek) RephraseChat(ctx context.Context, feature string, temperature float64, systemPrompt, userContent string) (string, aiusage.Usage, error) {
 	return d.chat(ctx, feature, d.modelForRephrase(), temperature, systemPrompt, userContent)
+}
+
+// net/http exposes its handshake timeout as an unexported net.Error.
+// Match its specific message, and only retry before GotConn has fired.
+func tlsHandshakeTimeout(err error) bool {
+	var requestErr *url.Error
+	if !errors.As(err, &requestErr) {
+		return false
+	}
+	timeout, ok := requestErr.Err.(net.Error)
+	return ok && timeout.Timeout() && timeout.Error() == "net/http: TLS handshake timeout"
 }
