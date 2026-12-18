@@ -126,6 +126,10 @@ _Avoid_: 页面语言（易与原文语言混淆）、访问语言、语言对
 用户在某个页面上启用 ENX 后的状态。由工具栏弹窗（popup）的「Read with Catglish」开启（发 `enxRun`），`enxStop` 关闭。启用后整篇取词、查词、并激活下面的交互。这是 **enx-chrome** 的概念；移动端见下文「原生阅读视图」。
 _Avoid_: 阅读模式、reading mode（二者易与浏览器 Reader View 或移动端原生阅读视图混淆）
 
+**选中子文档（selected child document）**：
+这次启用学习模式时，解析器选中的那一个同源 HTTP(S) iframe 文档。顶层文档仍负责这个标签页的启停和徽标。换掉、藏起或不再选中它之后，这次启用对它不再有效；新文档要等用户再次从弹窗启用。见 ADR-154。
+_Avoid_: 用 frame ID 或 URL 指代它（导航后 frame ID 会复用，两个相同 URL 的 frame 不是同一份文档）
+
 **正文（article）**：
 **enx-chrome only**: An area of a page explicitly chosen by the user or identified by automatic detection as the article. Click lookup, word highlighting and reading statistics apply inside the article. A whole page used when neither choice nor detection finds an article is not itself an article. See ADR-034 and ADR-073.
 _Avoid_: equating an article with the whole page, or assuming every `main` element is an article
