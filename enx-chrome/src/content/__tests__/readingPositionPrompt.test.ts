@@ -15,6 +15,7 @@ import {
   backgroundAnswer,
   type Send,
   textHolding,
+  paginatedArticle,
 } from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
@@ -233,8 +234,38 @@ describe('the reading position prompt', () => {
     await settle()
     expect(flashed()).toHaveLength(1)
 
+    window.dispatchEvent(new Event('scroll'))
+    window.dispatchEvent(new Event('resize'))
+    await settle()
+    expect(flashed()[0].toString().replace(/\s+/g, ' ')).toBe(RESIDENCE)
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
     expect(flashed()).toEqual([])
+  })
+
+  it('restores the resume sentence after a resize without sending background activity', async () => {
+    const restoreLayout = paginatedArticle()
+    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({
+      'enx-word-highlight-enabled': false,
+    })
+    try {
+      await enable()
+      button(/continue reading/i).click()
+      await settle()
+      expect(flashed()).toHaveLength(1)
+      const before = sent.slice()
+      const oldRange = flashed()[0]
+      const text = textHolding('#one', 'residence')
+      text.replaceWith(document.createTextNode(text.data))
+      window.dispatchEvent(new Event('resize'))
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      await settle()
+      expect(flashed()[0]).not.toBe(oldRange)
+      expect(flashed()[0].toString().replace(/\s+/g, ' ')).toBe(RESIDENCE)
+      expect(CSS.highlights.has('enx-clicked-word')).toBe(false)
+      expect(sent).toEqual(before)
+    } finally {
+      restoreLayout()
+    }
   })
 
   it('finds a repeated sentence by its context after the page changed', async () => {
