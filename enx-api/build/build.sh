@@ -61,7 +61,16 @@ echo "base image: $BASE"
 echo "image: $ENX_IMAGE (version=$VERSION commit=$GIT_COMMIT branch=$GIT_BRANCH built=$BUILD_TIME)"
 
 cd "$APP"
-REF=$(go run "github.com/google/ko@$ENX_KO_VERSION" build "${ARGS[@]}" .)
+REF=$(go run "github.com/google/ko@$ENX_KO_VERSION" build "${ARGS[@]}" .) || {
+  status=$?
+  # ko can report a generic package-main error when Go cannot load the module.
+  # Surface cache capacity and Go's underlying package errors on failure only.
+  echo "Go cache filesystem usage:" >&2
+  df -h "$(go env GOCACHE)" "$(go env GOMODCACHE)" >&2 || true
+  echo "Go package loading diagnostics:" >&2
+  go list -deps . >/dev/null || true
+  exit "$status"
+}
 echo "built: $REF"
 [ -n "${ENX_IMAGE_REF_FILE:-}" ] && printf '%s' "$REF" > "$ENX_IMAGE_REF_FILE"
 exit 0
