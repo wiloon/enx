@@ -181,6 +181,7 @@ func TestLoadSearchedPathIsAbsolute(t *testing.T) {
 // Deliberately not derived from envBindings: dropping a binding there must
 // fail this test.
 var envVars = map[string]string{
+	"AUTH_PROVIDER":                                   "auth-provider",
 	"STRIPE_COSTS_DEFAULT_WEIGHT_IN":                  "stripe.costs.default.weight-in",
 	"STRIPE_COSTS_DEFAULT_WEIGHT_OUT":                 "stripe.costs.default.weight-out",
 	"STRIPE_COSTS_DEFAULT_DIVISOR":                    "stripe.costs.default.divisor",
@@ -314,6 +315,8 @@ func TestEnvVarsPopulateTheirFields(t *testing.T) {
 			var value string
 			var want any
 			switch key {
+			case "auth-provider":
+				value, want = "clerk", "clerk"
 			case "stats.lookup-events.retention-days":
 				value, want = "42", 42
 			case "anonymous-lookup.enabled":

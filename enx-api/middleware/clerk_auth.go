@@ -26,6 +26,7 @@ const clerkClockLeeway = 60 * time.Second
 
 // ClerkConfig holds Clerk session-token validation settings.
 type ClerkConfig struct {
+	RequireAuthorizedParty bool
 	// Issuer is the Clerk Frontend API origin, e.g. https://enx.clerk.accounts.dev
 	// or a custom domain like https://clerk.catseye.example. It is also the `iss`
 	// claim value Clerk stamps on every session token.
@@ -56,6 +57,7 @@ type ClerkConfig struct {
 // ClerkConfig.
 func ClerkConfigFrom(o config.OIDC) ClerkConfig {
 	return ClerkConfig{
+		RequireAuthorizedParty:   o.RequireAuthorizedParty,
 		Issuer:                   o.Issuer,
 		AuthorizedParties:        o.AuthorizedParties,
 		JWKSURL:                  o.JWKSURL,
@@ -273,7 +275,7 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 func (v *clerkValidator) authorizedPartyAllowed(claims jwt.MapClaims) bool {
 	azp, _ := claims[orDefault(v.cfg.AuthorizedPartyClaim, "azp")].(string)
 	if azp == "" {
-		return true
+		return !v.cfg.RequireAuthorizedParty
 	}
 	return contains(v.cfg.AuthorizedParties, azp)
 }

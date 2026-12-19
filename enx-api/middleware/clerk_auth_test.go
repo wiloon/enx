@@ -200,6 +200,7 @@ func TestClerkAuth_OPTIONSAllowed(t *testing.T) {
 // the same name.
 func TestClerkConfigFrom(t *testing.T) {
 	in := config.OIDC{
+		RequireAuthorizedParty:   true,
 		Issuer:                   "https://iss",
 		AuthorizedParties:        []string{"a", "b"},
 		JWKSURL:                  "https://jwks",
