@@ -13,7 +13,7 @@ const api = apiService as jest.Mocked<typeof apiService>
 
 const AMOUNT = /^300 free credits, added to your account/
 const NO_AMOUNT =
-  /^Free credits, added to your account.*Your invite shows how many/
+  'Free credits are added to your account as soon as you join. You can use them for all AI features.'
 
 function renderCredits(token?: string, language: UiLanguage = 'en') {
   const Wrapper = IntlWrapper(language)
@@ -111,17 +111,21 @@ describe('credit expiry', () => {
     [
       'en',
       'never',
-      /^300 free credits, added to your account as soon as you join\. You can/,
+      /^300 free credits, added to your account as soon as you join\. They never expire\./,
     ],
     [
       'en',
       'missing',
-      /^300 free credits, added to your account as soon as you join\. You can/,
+      '300 free credits, added to your account as soon as you join. You can use them for every AI feature.',
     ],
-    ['zh', 'never', /^300 免费积分，加入后立即发放到你的账户。/],
-    ['zh', 'missing', /^300 免费积分，加入后立即发放到你的账户。/],
+    ['zh', 'never', /^300 免费积分，加入后立即发放到你的账户，永不过期。/],
+    [
+      'zh',
+      'missing',
+      '300 免费积分，加入后立即发放到你的账户。这些积分可用于所有 AI 功能。',
+    ],
   ] as const)(
-    'keeps the current text for a %s preview with expiry %s',
+    'shows the expected text for a %s preview with expiry %s',
     async (lang, kind, current) => {
       api.getBetaInvitePreview.mockResolvedValue(
         claimable(kind === 'never' ? { kind: 'never' } : undefined)
