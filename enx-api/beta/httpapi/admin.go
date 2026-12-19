@@ -22,6 +22,7 @@ type AdminService interface {
 	ListPrograms(ctx context.Context) ([]beta.Program, error)
 	CreateProgram(ctx context.Context, name string, joinCredits int64, expiry beta.JoinExpiry, endsAt time.Time) (beta.Program, error)
 	EndProgram(ctx context.Context, id int64) (beta.Program, error)
+	SetProgramArchived(ctx context.Context, id int64, archived bool) (beta.Program, error)
 	ExtendProgram(ctx context.Context, id int64, endsAt time.Time) (beta.Program, error)
 	CreateLink(ctx context.Context, programID, maxClaims int64, allowedEmail string, expiresAt *time.Time) (beta.Link, error)
 	ListLinks(ctx context.Context, programID int64) ([]beta.Link, error)
@@ -50,6 +51,8 @@ func (h *AdminHandler) Register(admin gin.IRoutes) {
 	admin.POST("/beta/programs", h.CreateProgram)
 	admin.PATCH("/beta/programs/:id", h.ExtendProgram)
 	admin.POST("/beta/programs/:id/end", h.EndProgram)
+	admin.POST("/beta/programs/:id/archive", h.ArchiveProgram)
+	admin.POST("/beta/programs/:id/restore", h.RestoreProgram)
 	admin.GET("/beta/programs/:id/links", h.ListLinks)
 	admin.POST("/beta/programs/:id/links", h.CreateLink)
 	admin.POST("/beta/links/:id/revoke", h.RevokeLink)
@@ -66,7 +69,7 @@ func ms(t *time.Time) *int64 {
 }
 
 func programJSON(p beta.Program) gin.H {
-	return gin.H{"id": p.ID, "name": p.Name, "join_credits": p.JoinCredits, "join_credits_expiry": expiryJSON(p.JoinExpiry), "created_at": p.CreatedAt.UnixMilli(), "ended_at": ms(p.EndedAt), "ends_at": ms(p.EndsAt)}
+	return gin.H{"id": p.ID, "name": p.Name, "join_credits": p.JoinCredits, "join_credits_expiry": expiryJSON(p.JoinExpiry), "created_at": p.CreatedAt.UnixMilli(), "ended_at": ms(p.EndedAt), "ends_at": ms(p.EndsAt), "archived_at": ms(p.ArchivedAt)}
 }
 
 func linkJSON(l beta.Link) gin.H {
@@ -237,15 +240,31 @@ func (h *AdminHandler) ExtendProgram(c *gin.Context) {
 }
 
 func (h *AdminHandler) EndProgram(c *gin.Context) {
+	h.programAction(c, "end_program", h.svc.EndProgram)
+}
+
+func (h *AdminHandler) ArchiveProgram(c *gin.Context) {
+	h.programAction(c, "archive_program", func(ctx context.Context, id int64) (beta.Program, error) {
+		return h.svc.SetProgramArchived(ctx, id, true)
+	})
+}
+
+func (h *AdminHandler) RestoreProgram(c *gin.Context) {
+	h.programAction(c, "restore_program", func(ctx context.Context, id int64) (beta.Program, error) {
+		return h.svc.SetProgramArchived(ctx, id, false)
+	})
+}
+
+func (h *AdminHandler) programAction(c *gin.Context, action string, run func(context.Context, int64) (beta.Program, error)) {
 	id, ok := idParam(c)
 	if !ok {
 		return
 	}
-	p, err := h.svc.EndProgram(c.Request.Context(), id)
-	if h.failed(c, "end program", err) {
+	p, err := run(c.Request.Context(), id)
+	if h.failed(c, action, err) {
 		return
 	}
-	audit(c, "end_program", "program", p.ID)
+	audit(c, action, "program", p.ID)
 	c.JSON(http.StatusOK, gin.H{"success": true, "program": programJSON(p)})
 }
 
