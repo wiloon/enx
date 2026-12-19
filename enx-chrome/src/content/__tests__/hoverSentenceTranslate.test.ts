@@ -6,6 +6,7 @@ import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { HOVER_SENTENCE_HIGHLIGHT_NAME } from '@/lib/wordHighlight'
 import { LOOKUP_FAILED_MESSAGE } from '@/lib/extensionContext'
 import { WordProcessor } from '@/lib/wordProcessor'
+import { normalizeSentence } from '@/lib/lineBreaks'
 import {
   loadContentScript,
   languagePreferences,
@@ -767,9 +768,10 @@ describe('hover sentence translate send and highlight', () => {
         selectionButton()!.shadowRoot!.querySelector('button')!.click()
         await settle()
       }
+      const expectedSentence = gesture === 'selection' ? raw : translation
       expect(chrome.storage.session.set).toHaveBeenCalledWith({
         'enx-pending-sentence:7': expect.objectContaining({
-          sentence: translation,
+          sentence: expectedSentence,
           source: {
             bookKey: 'http://localhost/',
             tabId: 7,
@@ -786,6 +788,9 @@ describe('hover sentence translate send and highlight', () => {
           },
         }),
       })
+      expect(normalizeSentence(expectedSentence)).toBe(
+        normalizeSentence(anchorSentence)
+      )
     }
   )
 
