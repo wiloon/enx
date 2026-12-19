@@ -1,3 +1,4 @@
+import { sentenceSource } from '@/test/sentenceSource'
 import {
   createPanelHistoryStore,
   emptyPanelHistory,
@@ -105,9 +106,11 @@ describe('panelHistoryStore (ADR-090)', () => {
     const store = createPanelHistoryStore(deps)
     deps.bag[panelHistoryKey(7)] = {
       ...emptyPanelHistory(),
-      entries: Array.from({ length: PANEL_HISTORY_MAX_ENTRIES }, (_, i) =>
-        loadedSentence('S', i)
-      ),
+      entries: Array.from({ length: PANEL_HISTORY_MAX_ENTRIES }, (_, i) => ({
+        ...loadedSentence('S', i),
+        source: sentenceSource(`S ${i}`, i),
+        sourceClaimOrder: i + 1,
+      })),
       nextToken: 100,
     }
 
@@ -117,6 +120,15 @@ describe('panelHistoryStore (ADR-090)', () => {
       word: '',
     })
     expect(result.state.entries).toHaveLength(PANEL_HISTORY_MAX_ENTRIES)
+    expect(result.state.sourceClaimOrder).toBe(101)
+    expect(JSON.stringify(result.state.entries)).not.toContain(
+      JSON.stringify(
+        sentenceSource(
+          `S ${PANEL_HISTORY_MAX_ENTRIES - 1}`,
+          PANEL_HISTORY_MAX_ENTRIES - 1
+        )
+      )
+    )
     expect(
       result.state.entries.some(
         e => e.kind === 'sentence' && e.sentence === 'Brand new sentence.'
@@ -1421,12 +1433,11 @@ describe('panelHistoryStore (ADR-090)', () => {
       ) as Extract<PlannedRequest, { type: 'translateSentence' }>
       expect(plain.sentenceId).toBe(sentenceCardId(sentence, 'en'))
       await store.patchEntries(7, entries =>
-        patchSentenceReply(
-          entries,
-          plain.sentenceId,
-          plain.token,
-          { chinese: '宁迟勿无', chineseLanguage: 'zh-Hans', status: 'loaded' }
-        )
+        patchSentenceReply(entries, plain.sentenceId, plain.token, {
+          chinese: '宁迟勿无',
+          chineseLanguage: 'zh-Hans',
+          status: 'loaded',
+        })
       )
       const entries = (await store.read(7)).entries
       expect(

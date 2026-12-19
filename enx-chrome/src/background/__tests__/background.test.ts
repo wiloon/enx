@@ -1,3 +1,4 @@
+import { sentenceSource } from '@/test/sentenceSource'
 // Avoid loading the real env.ts (uses `import.meta`, which ts-jest can't parse
 // under CommonJS).
 jest.mock('@/config/env', () => ({
@@ -3906,7 +3907,20 @@ describe('background tab-scoped Side Panel (ADR-050)', () => {
     const fake = createFakePanelHistoryDeps()
     const lockName = panelHistoryKey(7)
     fake.bag[lockName] = {
-      entries: [],
+      entries: [
+        {
+          kind: 'sentence',
+          id: 'sentence',
+          sentence: 'Cats.',
+          clickedWord: '',
+          status: 'loaded',
+          chinese: 'Cats.',
+          errorMessage: '',
+          words: [],
+          source: sentenceSource('Cats.'),
+          sourceClaimOrder: 1,
+        },
+      ],
       cleared: null,
       nextToken: 0,
       claimedSentenceEventIds: [],

@@ -1231,6 +1231,7 @@ function SidePanelContent() {
           word: event.word,
           phrase: event.phrase,
           wordStates: event.wordStates,
+          source: event.source,
           explanationLanguage: event.explanationLanguage,
         },
         assumedLanguage

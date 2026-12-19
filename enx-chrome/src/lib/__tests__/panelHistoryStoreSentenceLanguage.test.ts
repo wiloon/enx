@@ -2,6 +2,7 @@ import {
   createPanelHistoryStore,
   emptyPanelHistory,
   panelHistoryKey,
+  patchSentenceReply,
   type PlannedRequest,
 } from '@/lib/panelHistoryStore'
 import {
@@ -12,6 +13,7 @@ import {
   type SentenceEntry,
 } from '@/lib/panelHistory'
 import { createFakePanelHistoryDeps } from '@/test/fakePanelHistoryDeps'
+import { sentenceSource } from '@/test/sentenceSource'
 import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 
 const SENTENCE = 'Cats are great.'
@@ -181,4 +183,146 @@ describe('sentence cards per explanation language (ADR-146 Decision 3)', () => {
       expect(requestOf(same.plan)).toBeUndefined()
     })
   })
+})
+
+it('orders distinct normalized claims without allocating new request tokens', async () => {
+  const { deps, store } = setup()
+  const source = sentenceSource(SENTENCE)
+  const event = {
+    eventId: 'first',
+    sentence: SENTENCE,
+    word: '',
+    source,
+    explanationLanguage: 'en' as const,
+  }
+  const first = await store.claimSentenceEvent(7, event)
+  const token = first.state.nextToken
+  await store.patchEntries(7, entries =>
+    patchSentence(entries, EN_ID, { status: 'loaded' })
+  )
+  const secondStore = createPanelHistoryStore(deps)
+  const next = {
+    ...event,
+    eventId: 'second',
+    sentence: '  cats   ARE great. ',
+    source: sentenceSource(SENTENCE, 40),
+  }
+  const second = await secondStore.claimSentenceEvent(7, next)
+  expect(second.plan).toEqual([])
+  expect(second.state.nextToken).toBe(token)
+  expect(second.state.entries).toHaveLength(1)
+  expect(findSentence(second.state.entries, EN_ID)).toMatchObject({
+    source: next.source,
+    sourceClaimOrder: 2,
+  })
+  const duplicate = await store.claimSentenceEvent(7, { ...next, source })
+  expect(duplicate.state).toEqual(second.state)
+  const unavailable = await store.claimSentenceEvent(7, {
+    ...next,
+    eventId: 'third',
+    source: undefined,
+  })
+  expect(findSentence(unavailable.state.entries, EN_ID)).toMatchObject({
+    source: undefined,
+    sourceClaimOrder: 3,
+  })
+})
+
+it.each([
+  ['plain', false, false],
+  ['plain', true, false],
+  ['plain', false, true],
+  ['combined', false, false],
+  ['combined', true, false],
+  ['combined', false, true],
+] as const)(
+  '%s rekey retains newest source (responding newest: %s, unavailable: %s)',
+  async (kind, respondingNewest, unavailable) => {
+    const { store } = setup()
+    const older = sentenceSource(SENTENCE)
+    const newer = unavailable ? undefined : sentenceSource(SENTENCE, 50)
+    const send = async (
+      language: ExplanationLanguage,
+      source: typeof newer
+    ) => {
+      if (kind === 'combined' && language === 'zh-Hans')
+        await lookup(store, 'great', language)
+      return store.claimSentenceEvent(7, {
+        eventId: language,
+        sentence: SENTENCE,
+        word: '',
+        explanationLanguage: language,
+        source,
+      })
+    }
+    if (respondingNewest) await send('en', older)
+    const responding = await send('zh-Hans', respondingNewest ? newer : older)
+    if (!respondingNewest) await send('en', newer)
+    const request = requestOf(responding.plan)!
+    if (request.type === 'translateSentenceWithWords') {
+      await store.applySentenceWithWords(7, request, {
+        success: true,
+        chinese: 'English',
+        explanationLanguage: 'en',
+        words: [],
+      })
+    } else if (request.type === 'translateSentence') {
+      await store.patchEntries(7, entries =>
+        patchSentenceReply(entries, request.sentenceId, request.token, {
+          chineseLanguage: 'en',
+          status: 'loaded',
+        })
+      )
+    }
+    const { entries } = await store.read(7)
+    expect(entries).toHaveLength(1)
+    expect(findSentence(entries, EN_ID)?.source).toEqual(newer)
+    expect(findSentence(entries, EN_ID)?.sourceClaimOrder).toBe(2)
+  }
+)
+
+it('initializes claim order from stored cards and retains it through Clear and Undo', async () => {
+  const { deps, store } = setup()
+  const source = sentenceSource(SENTENCE)
+  seedLegacy(deps, { ...legacyCard('en'), source, sourceClaimOrder: 40 })
+  const event = {
+    eventId: 'new',
+    sentence: SENTENCE,
+    word: '',
+    source,
+    explanationLanguage: 'en' as const,
+  }
+  const claimed = await store.claimSentenceEvent(7, event)
+  expect(claimed.plan).toEqual([])
+  expect(claimed.state.entries[0]).toMatchObject({
+    source,
+    sourceClaimOrder: 41,
+  })
+  await store.clear(7)
+  const undo = await store.undo(7)
+  expect(undo.state.entries[0]).toMatchObject({ source, sourceClaimOrder: 41 })
+  await store.clear(7)
+  const next = await store.claimSentenceEvent(7, {
+    ...event,
+    eventId: 'after-clear',
+  })
+  expect(next.state.entries[0]).toMatchObject({ source, sourceClaimOrder: 42 })
+  expect(next.state.cleared).toBeNull()
+})
+
+it('keeps the initialized high-water mark after an ordered card is permanently removed', async () => {
+  let now = 1000
+  const deps = createFakePanelHistoryDeps({ now: () => now })
+  const store = createPanelHistoryStore(deps)
+  seedLegacy(deps, { ...legacyCard('en'), sourceClaimOrder: 40 })
+  await store.clear(7)
+  now += 6000
+  await store.sweep(7)
+  const result = await store.claimSentenceEvent(7, {
+    eventId: 'next',
+    sentence: SENTENCE,
+    word: '',
+    explanationLanguage: 'en',
+  })
+  expect(result.state.entries[0]).toMatchObject({ sourceClaimOrder: 41 })
 })

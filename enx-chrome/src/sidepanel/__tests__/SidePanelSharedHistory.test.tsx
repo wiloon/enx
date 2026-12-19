@@ -16,6 +16,7 @@ jest.mock('@/services/api', () => ({
 
 import { sendMessageToBackground } from '@/services/api'
 import { pendingSentenceKey } from '@/lib/sidePanel'
+import { sentenceSource } from '@/test/sentenceSource'
 import { deferred } from '@/test/deferred'
 import {
   emptyPanelHistory,
@@ -185,6 +186,7 @@ describe('SidePanel shared history (ADR-090)', () => {
   })
 
   it('one pending sentence → one translateSentence; both panels show the card', async () => {
+    const source = sentenceSource('Cats are great pets.')
     const panelA = mountPanel()
     const panelB = mountPanel()
     await within(panelA.root).findByTestId('sidepanel-empty-state')
@@ -197,6 +199,7 @@ describe('SidePanel shared history (ADR-090)', () => {
             newValue: {
               sentence: 'Cats are great pets.',
               word: '',
+              source,
               createdAt: Date.now(),
               eventId: nextEventId(),
             },
@@ -227,6 +230,10 @@ describe('SidePanel shared history (ADR-090)', () => {
       ([message]) => message?.type === 'translateSentence'
     )
     expect(translateCalls).toHaveLength(1)
+    expect(translateCalls[0][0]).not.toHaveProperty('source')
+    expect(
+      (sessionBag[HISTORY_KEY] as StoredPanelHistory).entries[0]
+    ).toMatchObject({ source })
   })
 
   it('second panel mount after 5 claimed sentences shows all 5 and sends no messages', async () => {
