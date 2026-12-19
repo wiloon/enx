@@ -287,6 +287,7 @@ export interface ReadingAnchor {
 }
 
 export interface SentenceSource {
+  owner?: string
   bookKey: string
   anchor: ReadingAnchor
 }

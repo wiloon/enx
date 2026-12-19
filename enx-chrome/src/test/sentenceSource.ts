@@ -5,6 +5,7 @@ export const sentenceSource = (
   offset = 10
 ): NonNullable<PendingSentenceContext['source']> => ({
   bookKey: 'https://example.com/book',
+  owner: 'user-a',
   anchor: {
     sentence,
     before: 'Before. ',

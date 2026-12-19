@@ -143,5 +143,18 @@ export function validatedSentenceSource(
     normalizeSentence(checked.anchor.sentence) !== normalizeSentence(sentence)
   )
     return undefined
-  return { bookKey: candidate.bookKey, anchor: checked.anchor }
+  return {
+    bookKey: candidate.bookKey,
+    anchor: checked.anchor,
+    ...(typeof candidate.owner === 'string' && candidate.owner
+      ? { owner: candidate.owner }
+      : {}),
+  }
+}
+
+export function ownsSentenceSource(
+  source: SentenceSource | undefined,
+  subject: string | null | undefined
+): boolean {
+  return Boolean(subject && source?.owner === subject)
 }

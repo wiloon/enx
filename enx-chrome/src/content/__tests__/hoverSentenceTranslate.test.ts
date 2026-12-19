@@ -2,6 +2,7 @@
 // page gestures, send/highlight and preference cleanup through the real
 // content script.
 
+import { deferred } from '@/test/deferred'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { HOVER_SENTENCE_HIGHLIGHT_NAME } from '@/lib/wordHighlight'
 import { LOOKUP_FAILED_MESSAGE } from '@/lib/extensionContext'
@@ -48,12 +49,15 @@ const PAGE = `
     <p id="two">Another sentence lives here for dismissal tests.</p>
   </article>`
 
+let accessRead: () => unknown
 let sent: Message[]
 let preferences: ReturnType<typeof languagePreferences> | undefined
 let openSentencePanel: (callback: Callback, message: Message) => void
 
 const respond = (message: Message): unknown => {
   switch (message.type) {
+    case 'learningAccess':
+      return accessRead()
     case 'getPreferences':
       return { success: true, data: preferences }
     case 'getReviewWords':
@@ -123,6 +127,7 @@ beforeEach(() => {
   jest.spyOn(console, 'debug').mockImplementation(() => {})
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
   sent = []
+  accessRead = () => ({ access: 'signed-in' })
   preferences = undefined
   openSentencePanel = callback =>
     callback({ success: true, panelOpened: true })
@@ -714,7 +719,6 @@ describe('hover sentence translate send and highlight', () => {
         .repeat(16)
         .trim()
       document.body.innerHTML = `<article><p>${raw}</p> <p id="one">${raw.replace('residence', '<em>residence</em>')}</p> <p>${filler}</p></article>`
-      await enable()
       const listeners = (chrome.runtime.onMessage.addListener as jest.Mock).mock
         .calls
       const index = listeners.length
@@ -737,6 +741,11 @@ describe('hover sentence translate send and highlight', () => {
           },
           callback
         )
+      accessRead = () =>
+        new Promise(resolve =>
+          listener({ type: 'learningAccess' }, {}, resolve)
+        )
+      await enable()
       if (gesture === 'hover') {
         await moveToWord('#one', 'estate')
         await advancePastDwell()
@@ -774,6 +783,7 @@ describe('hover sentence translate send and highlight', () => {
           sentence: expectedSentence,
           source: {
             bookKey: 'http://localhost/',
+            owner: 'reader',
             tabId: 7,
             frameId: 0,
             documentId: 'document-7',
@@ -793,6 +803,30 @@ describe('hover sentence translate send and highlight', () => {
       )
     }
   )
+
+  it('does not restore the cached source owner from an account read completed after invalidation', async () => {
+    accessRead = () => ({ access: 'signed-in', subject: 'reader' })
+    const send = await enable()
+    const pending = deferred<unknown>()
+    accessRead = () => pending.promise
+    const read = send({ action: 'refreshExplanationLanguagePreferences' })
+    await settle()
+    accessRead = () => ({ access: 'signed-in' })
+    await send({ action: 'accountChanged' })
+    const enabled = send({ action: 'enxRun' })
+    await settle()
+    expect(await enabled).toMatchObject({ success: true })
+    pending.resolve({ access: 'signed-in', subject: 'reader' })
+    await read
+    await moveToWord('#one', 'residence')
+    await advancePastDwell()
+    await clickHoverButton()
+    const translation = sent.find(
+      message => message.type === 'openSentencePanel'
+    )
+    expect(translation).toBeDefined()
+    expect(translation).not.toHaveProperty('source')
+  })
 
   it('translates an oversized sentence without source data', async () => {
     const sentence = `${'The reader turns another page '.repeat(40)}today.`

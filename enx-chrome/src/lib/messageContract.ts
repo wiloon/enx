@@ -70,7 +70,10 @@ export interface BackgroundExchanges {
     >,
     BackgroundResponse
   >
-  learningAccess: Exchange<ByType<'learningAccess'>, { access: LearningAccess }>
+  learningAccess: Exchange<
+    ByType<'learningAccess'>,
+    { access: LearningAccess; subject?: string }
+  >
   getAnonymousEntry: Exchange<
     ByType<
       'getAnonymousEntry',
