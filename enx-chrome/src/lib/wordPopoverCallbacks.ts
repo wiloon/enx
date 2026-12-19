@@ -51,7 +51,12 @@ import {
   sessionUnverifiedAtom,
   signedOutAtom,
 } from '@/store/atoms'
-import type { BackgroundResponse, ContentMessage, WordData } from '@/types'
+import type {
+  BackgroundResponse,
+  ContentMessage,
+  SentenceSource,
+  WordData,
+} from '@/types'
 
 type Store = ReturnType<typeof createStore>
 
@@ -75,6 +80,7 @@ export type WordPopoverEffects = {
   // The sentence panel opened: close whichever overlay is open.
   closeOverlay: () => void
   sentenceContext: () => { sentence: string; range: Range | null } | null
+  sentenceSource: (range: Range, sentence: string) => SentenceSource | undefined
   highlightSentence: (range: Range) => void
   // The welcome page reads this on enx-ui only.
   stampLookedUp: () => void
@@ -208,6 +214,7 @@ export function createWordPopoverCallbacks(
     // ADR-025: mark the sentence so it's findable after the side panel.
     if (context?.range) fx.highlightSentence(context.range)
 
+    const source = context?.range && fx.sentenceSource(context.range, sentence)
     const showHint = () => store.set(sentencePanelHintAtom, SENTENCE_PANEL_HINT)
     try {
       const response = await fx.send({
@@ -215,6 +222,7 @@ export function createWordPopoverCallbacks(
         word,
         sentence,
         wordStates: sentenceWordStates(sentence, wordCache),
+        ...(source ? { source } : {}),
         ...explanationLanguageField(visitLanguage),
       })
       if (!fresh.popover()) return

@@ -19,6 +19,9 @@ import {
 } from '@/config/preferences'
 
 jest.mock('@/config/env')
+jest.mock('@/lib/auth/selectWorkerAuth', () =>
+  jest.requireActual('@/test/fakeWorkerAuth')
+)
 
 type Message = {
   type?: string
@@ -46,7 +49,7 @@ const PAGE = `
 
 let sent: Message[]
 let preferences: ReturnType<typeof languagePreferences> | undefined
-let openSentencePanel: (callback: Callback) => void
+let openSentencePanel: (callback: Callback, message: Message) => void
 
 const respond = (message: Message): unknown => {
   switch (message.type) {
@@ -62,7 +65,7 @@ const respond = (message: Message): unknown => {
       return { ok: true, position: null }
     case 'openSentencePanel':
       return new Promise(resolve => {
-        openSentencePanel(resolve as Callback)
+        openSentencePanel(resolve as Callback, message)
       })
     default:
       return { success: true }
@@ -695,6 +698,107 @@ describe('hover sentence translate send and highlight', () => {
     await moveToWord('#one', 'residence')
     await advancePastDwell()
     expect(hoverButton()).toBeNull()
+  })
+
+  it.each(['hover', 'popover', 'selection'])(
+    'stores the exact repeated sentence from %s in the owning tab',
+    async gesture => {
+      const raw =
+        'Their estate was large, and their\x85  \x85 residence was at Norland Park.'
+      const anchorSentence =
+        'Their estate was large, and their\x85 \x85 residence was at Norland Park.'
+      const translation =
+        'Their estate was large, and their residence was at Norland Park.'
+      const filler = 'The reader turns another page of the long story. '
+        .repeat(16)
+        .trim()
+      document.body.innerHTML = `<article><p>${raw}</p> <p id="one">${raw.replace('residence', '<em>residence</em>')}</p> <p>${filler}</p></article>`
+      await enable()
+      const listeners = (chrome.runtime.onMessage.addListener as jest.Mock).mock
+        .calls
+      const index = listeners.length
+      await jest.isolateModulesAsync(async () => {
+        const { createClient, fakeSession } =
+          await import('@/test/fakeWorkerAuth')
+        createClient.mockResolvedValue(fakeSession('reader'))
+        await import('@/background/background')
+      })
+      ;(chrome.sidePanel.open as jest.Mock).mockResolvedValue(undefined)
+      ;(chrome.storage.session.set as jest.Mock).mockResolvedValue(undefined)
+      const listener = listeners[index][0]
+      openSentencePanel = (callback, message) =>
+        listener(
+          message,
+          {
+            tab: { id: 7 },
+            frameId: 0,
+            documentId: 'document-7',
+          },
+          callback
+        )
+      if (gesture === 'hover') {
+        await moveToWord('#one', 'estate')
+        await advancePastDwell()
+        await clickHoverButton()
+      } else if (gesture === 'popover') {
+        pointAtWord('#one', 'estate').dispatchEvent(
+          new MouseEvent('click', { bubbles: true, clientX: 5, clientY: 5 })
+        )
+        await settle()
+        document
+          .querySelector('#enx-anchored-overlay')!
+          .shadowRoot!.querySelector<HTMLButtonElement>(
+            '[data-testid="word-popover-sentence-translation"]'
+          )!
+          .click()
+        await settle()
+      } else {
+        const paragraph = document.querySelector('#one')!
+        const range = document.createRange()
+        range.setStart(paragraph.firstChild!, 0)
+        range.setEnd(
+          paragraph.lastChild!,
+          paragraph.lastChild!.textContent!.length
+        )
+        window.getSelection()!.removeAllRanges()
+        window.getSelection()!.addRange(range)
+        paragraph.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+        await settle()
+        selectionButton()!.shadowRoot!.querySelector('button')!.click()
+        await settle()
+      }
+      expect(chrome.storage.session.set).toHaveBeenCalledWith({
+        'enx-pending-sentence:7': expect.objectContaining({
+          sentence: translation,
+          source: {
+            bookKey: 'http://localhost/',
+            tabId: 7,
+            frameId: 0,
+            documentId: 'document-7',
+            anchor: expect.objectContaining({
+              sentence: anchorSentence,
+              sourceUrl: 'http://localhost/',
+              offset: anchorSentence.length + 1,
+              articleLength: anchorSentence.length * 2 + 2 + filler.length,
+              before: `${anchorSentence.slice(-31)} `,
+              after: ` ${filler.slice(0, 31)}`,
+            }),
+          },
+        }),
+      })
+    }
+  )
+
+  it('translates an oversized sentence without source data', async () => {
+    const sentence = `${'The reader turns another page '.repeat(40)}today.`
+    document.querySelector('#one')!.textContent = sentence
+    await enable()
+    await moveToWord('#one', 'reader')
+    await advancePastDwell()
+    await clickHoverButton()
+    const translation = sent.find(m => m.type === 'openSentencePanel')
+    expect(translation).toMatchObject({ sentence })
+    expect(translation).not.toHaveProperty('source')
   })
 
   it('shows the toolbar hint when the panel did not open', async () => {

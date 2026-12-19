@@ -4,9 +4,12 @@
 
 import {
   ANCHOR_CONTEXT_CHARS,
+  checkAnchor,
   normalizeWhitespace,
   type ReadingAnchor,
 } from '@/lib/readingPositions'
+import { normalizeSentence } from '@/lib/lineBreaks'
+import type { SentenceSource } from '@/types'
 import { savedPageKey } from '@/lib/savedPagesStore'
 import type { SiteAdapter } from '@/lib/siteAdapters'
 
@@ -119,4 +122,26 @@ export function readingBook(
     ? savedPageKey(adapter.bookKey(href))
     : sourceUrl
   return bookKey ? { bookKey, sourceUrl } : null
+}
+
+// Translation folds NEL as a separator. Keep the anchor's original article
+// coordinates and text; fold only for comparison with the outgoing sentence.
+export function validatedSentenceSource(
+  source: unknown,
+  sentence: string
+): SentenceSource | undefined {
+  const candidate = source as Partial<SentenceSource> | undefined
+  if (
+    !candidate ||
+    typeof candidate.bookKey !== 'string' ||
+    typeof sentence !== 'string'
+  )
+    return undefined
+  const checked = checkAnchor(candidate.bookKey, candidate.anchor)
+  if (!checked.ok) return undefined
+  if (
+    normalizeSentence(checked.anchor.sentence) !== normalizeSentence(sentence)
+  )
+    return undefined
+  return { bookKey: candidate.bookKey, anchor: checked.anchor }
 }

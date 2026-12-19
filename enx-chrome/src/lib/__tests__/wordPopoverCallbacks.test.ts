@@ -83,6 +83,7 @@ const harness = (overrides: Partial<WordPopoverEffects> = {}) => {
     hidePopover: () => hidden.push('hide'),
     closeOverlay: () => closed.push(1),
     sentenceContext: () => null,
+    sentenceSource: () => undefined,
     highlightSentence: () => {},
     stampLookedUp: () => stamps.push(1),
     visitLanguage,

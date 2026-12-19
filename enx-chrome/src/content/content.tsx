@@ -650,6 +650,8 @@ const showWordPopover = async (word: string, reference: Range) => {
     closeOverlay: hideCurrentOverlay,
     sentenceContext: () =>
       WordProcessor.extractSentenceContext(reference, word),
+    sentenceSource: (range, sentence) =>
+      readingPositions.sentenceSource(range, sentence),
     // ADR-085: the clicked word gets its own, deeper mark inside the sentence.
     highlightSentence: range => setActiveSentenceHighlight(range, reference),
     stampLookedUp: () =>
@@ -1250,9 +1252,14 @@ const hoverSession = createHoverSentenceSession({
   recordReadingPosition: range => readingPositions.record(range),
   setActiveSentenceHighlight: range => setActiveSentenceHighlight(range),
   showSelectionHint: (hint, reference) => showSelectionHint(hint, reference),
-  sendOpenSentencePanel: ({ sentence, wordStates }) =>
+  sendOpenSentencePanel: ({ sentence, wordStates, range }) =>
     sendToBackground(
-      sentenceTranslationMessage(sentence, wordStates, visitLanguage.get())
+      sentenceTranslationMessage(
+        sentence,
+        wordStates,
+        visitLanguage.get(),
+        readingPositions.sentenceSource(range, sentence)
+      )
     ),
   // ADR-095: hover sentence translation needs an account.
   mayOpenSidePanel: () => mayOpenAccountSidePanel(runAccess),
@@ -1346,7 +1353,8 @@ const triggerSelectionTranslation = async (
       sentenceTranslationMessage(
         selectedText,
         sentenceWordStates(selectedText, wordCache),
-        visitLanguage.get()
+        visitLanguage.get(),
+        readingPositions.sentenceSource(reference, selectedText)
       )
     )
 

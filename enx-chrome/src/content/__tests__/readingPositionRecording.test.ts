@@ -191,7 +191,9 @@ describe('recording a reading position', () => {
     await select(['#aside', 'Outside'], ['#aside', 'stands'])
     await clickTranslateButton()
 
-    expect(sent.some(m => m.type === 'openSentencePanel')).toBe(true)
+    const translation = sent.find(m => m.type === 'openSentencePanel')
+    expect(translation).toBeDefined()
+    expect(translation).not.toHaveProperty('source')
     expect(positions()).toEqual([])
   })
 

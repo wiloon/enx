@@ -4,7 +4,11 @@
 // hidden or away asks it to write now.
 
 import { readArticleText } from '@/lib/articleText'
-import { buildReadingAnchor, readingBook } from '@/lib/readingAnchor'
+import {
+  buildReadingAnchor,
+  readingBook,
+  validatedSentenceSource,
+} from '@/lib/readingAnchor'
 import type { NotSavedCode } from '@/lib/readingPositionResume'
 import type { ReadingAnchor } from '@/lib/readingPositions'
 import type { SiteAdapter } from '@/lib/siteAdapters'
@@ -39,6 +43,23 @@ export function createReadingPositionRecorder(
   let article: readonly Element[] = []
   let unflushed = false
 
+  const capture = (sentence: Range) => {
+    const occurredAt = deps.now()
+    if (article.length === 0) return undefined
+    const { href, title, adapter } = deps.page()
+    const book = readingBook(adapter, href)
+    if (!book) return undefined
+    const text = readArticleText(article)
+    const anchor = buildReadingAnchor(
+      text.text,
+      text.offsetOf(sentence.startContainer, sentence.startOffset),
+      sentence.toString(),
+      { sourceUrl: book.sourceUrl, title },
+      occurredAt
+    )
+    return anchor ? { bookKey: book.bookKey, anchor } : undefined
+  }
+
   return {
     /** The lookup area anchors are measured in; empty records nothing. */
     setArticle(roots: readonly Element[]) {
@@ -50,22 +71,10 @@ export function createReadingPositionRecorder(
      * false, sending nothing, when it can't be located in the article.
      */
     record(sentence: Range): boolean {
-      const occurredAt = deps.now()
-      if (article.length === 0) return false
-      const { href, title, adapter } = deps.page()
-      const book = readingBook(adapter, href)
-      if (!book) return false
-      const text = readArticleText(article)
-      const anchor = buildReadingAnchor(
-        text.text,
-        text.offsetOf(sentence.startContainer, sentence.startOffset),
-        sentence.toString(),
-        { sourceUrl: book.sourceUrl, title },
-        occurredAt
-      )
-      if (!anchor) return false
+      const source = capture(sentence)
+      if (!source) return false
       void deps
-        .send({ type: 'recordReadingPosition', bookKey: book.bookKey, anchor })
+        .send({ type: 'recordReadingPosition', ...source })
         .then(reply => {
           const code = notSavedCode(reply)
           if (code) deps.onNotSaved?.(code)
@@ -73,6 +82,10 @@ export function createReadingPositionRecorder(
       unflushed = true
       deps.onRecorded?.()
       return true
+    },
+
+    sentenceSource(range: Range, sentence: string) {
+      return validatedSentenceSource(capture(range), sentence)
     },
 
     /** The book this page belongs to, or null for an address with none. */

@@ -2,6 +2,9 @@
 // kept only in this browser's chrome.storage.local, separately for each Clerk
 // user. This module holds the rules; readingPositionWriter.ts does the I/O.
 
+import type { ReadingAnchor } from '@/types'
+export type { ReadingAnchor } from '@/types'
+
 import { savedPageKey } from '@/lib/savedPagesStore'
 
 export const STORAGE_PREFIX = 'readingPositions:'
@@ -14,23 +17,6 @@ export const ANCHOR_CONTEXT_CHARS = 32
 // of the extension shares.
 export const FEATURE_BUDGET_BYTES = 4 * 1024 * 1024
 export const SHARED_QUOTA_BYTES = 10 * 1024 * 1024
-
-/** A sentence in a page's article and what it takes to find it again. */
-export interface ReadingAnchor {
-  /** Whitespace-normalized; the only part a user ever sees. */
-  sentence: string
-  /** Up to ANCHOR_CONTEXT_CHARS of article text on either side. */
-  before: string
-  after: string
-  /** Where the sentence starts in the article text, and that text's length. */
-  offset: number
-  articleLength: number
-  /** Normalized with savedPageKey (ADR-032). */
-  sourceUrl: string
-  title: string
-  /** When the lookup or translation happened, epoch ms. */
-  occurredAt: number
-}
 
 // Pinned sentences (#899) join the book record next to its position.
 export interface BookRecord {
