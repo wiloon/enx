@@ -12,11 +12,13 @@ import {
   clickWord,
   afterNextFrames,
   enableLearningMode,
+  enableHoverSentenceTranslate,
   getHighlightedWords,
   mockBackendFetch,
   openSidePanel,
   reviewWordsRequests,
   setHighlightPref,
+  storedPosition,
   waitForContentScript,
 } from './helpers'
 
@@ -221,6 +223,44 @@ async function badgeText(
   return text
 }
 
+const activeMarks = (page: Page) =>
+  page.evaluate(() => {
+    const clip = document.querySelector('#clip')!.getBoundingClientRect()
+    return ['enx-active-sentence', 'enx-clicked-word'].map(name =>
+      Array.from(CSS.highlights.get(name) ?? [], range => ({
+        text: range.toString(),
+        visible: Array.from((range as Range).getClientRects()).some(
+          rect =>
+            rect.width > 0 &&
+            rect.height > 0 &&
+            rect.left < clip.right &&
+            rect.right > clip.left &&
+            rect.top < clip.bottom &&
+            rect.bottom > clip.top
+        ),
+      }))
+    )
+  })
+
+async function resizeSpread(page: Page, wide: boolean, marker?: string) {
+  await page.evaluate(
+    ({ wide, marker }) => {
+      document.querySelector<HTMLElement>('#clip')!.style.width = wide
+        ? '480px'
+        : '210px'
+      document.querySelector<HTMLElement>('#tomeshelf-content')!.style.width =
+        wide ? '480px' : '240px'
+      if (marker) {
+        ;(window as unknown as { placeMarker(word: string): void }).placeMarker(
+          marker
+        )
+      }
+    },
+    { wide, marker }
+  )
+  await page.locator('#tomeshelf-content').evaluate(el => (el.scrollLeft = 480))
+}
+
 test.describe('tomeshelf EPUB reader (ADR-088)', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
@@ -315,17 +355,8 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
     await openPaginated(page, extensionId, '?markers&restored&sentence-marks')
     await setHighlightPref(page, extensionId, false)
     await expect.poll(() => registeredWords(page)).toEqual([])
-    const article = page.locator('#tomeshelf-content')
-    await page.evaluate(() => {
-      document.querySelector<HTMLElement>('#clip')!.style.width = '480px'
-      document.querySelector<HTMLElement>('#tomeshelf-content')!.style.width =
-        '480px'
-      // The fixture's page-start marker splits the clicked word's text node.
-      ;(window as unknown as { placeMarker(word: string): void }).placeMarker(
-        'heron'
-      )
-    })
-    await article.evaluate(el => (el.scrollLeft = 480))
+    // The fixture's page-start marker splits the clicked word's text node.
+    await resizeSpread(page, true, 'heron')
     const panel = await openSidePanel(
       context,
       extensionId,
@@ -341,55 +372,28 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
       'The heron flies.'
     )
     await page.bringToFront()
-    const marks = () =>
-      page.evaluate(() =>
-        ['enx-active-sentence', 'enx-clicked-word'].map(name =>
-          Array.from(CSS.highlights.get(name) ?? [], range => ({
-            text: range.toString(),
-            visible: Array.from((range as Range).getClientRects()).some(
-              rect =>
-                rect.width > 0 &&
-                rect.height > 0 &&
-                rect.left <
-                  document.querySelector('#clip')!.getBoundingClientRect()
-                    .right &&
-                rect.right >
-                  document.querySelector('#clip')!.getBoundingClientRect().left
-            ),
-          }))
-        )
-      )
+    const marks = () => activeMarks(page)
     const expected = [
       [{ text: 'The heron flies.', visible: true }],
       [{ text: 'heron', visible: true }],
     ]
     await expect.poll(marks).toEqual(expected)
-    const resizeSpread = async (wide: boolean) => {
-      await page.evaluate(wide => {
-        document.querySelector<HTMLElement>('#clip')!.style.width = wide
-          ? '480px'
-          : '210px'
-        document.querySelector<HTMLElement>('#tomeshelf-content')!.style.width =
-          wide ? '480px' : '240px'
-        ;(window as unknown as { placeMarker(word: string): void }).placeMarker(
-          wide ? 'heron' : 'flies'
-        )
-      }, wide)
-      await article.evaluate(el => (el.scrollLeft = 480))
+    const resizeAndCheck = async (wide: boolean) => {
+      await resizeSpread(page, wide, wide ? 'heron' : 'flies')
       await expect.poll(marks).toEqual(expected)
     }
-    await resizeSpread(false)
-    await resizeSpread(true)
+    await resizeAndCheck(false)
+    await resizeAndCheck(true)
     await setHighlightPref(page, extensionId, true)
     await expect.poll(marks).toEqual(expected)
-    await resizeSpread(false)
+    await resizeAndCheck(false)
     await expectMarkerRanges(page, ['flies'])
     await setHighlightPref(page, extensionId, false)
     await expect.poll(() => registeredWords(page)).toEqual([])
     await expect.poll(marks).toEqual(expected)
-    await resizeSpread(true)
+    await resizeAndCheck(true)
     await setHighlightPref(page, extensionId, true)
-    await resizeSpread(false)
+    await resizeAndCheck(false)
     await expectMarkerRanges(page, ['flies'])
 
     // Pause frames in the content script's isolated world, leaving the
@@ -456,6 +460,82 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
     await expectMarkerRanges(page, ['flies'])
     await expect.poll(marks).toEqual([[], []])
   })
+
+  for (const entry of ['resume', 'hover'] as const) {
+    test(`restores a sentence-only mark from ${entry} after marker resize`, async ({
+      page,
+      context,
+      extensionId,
+      signedIn: _signedIn,
+    }) => {
+      const query = '?markers&restored&sentence-marks'
+      if (entry === 'hover') {
+        await enableHoverSentenceTranslate(context, extensionId)
+      }
+      await openPaginated(page, extensionId, query)
+      const prompt = page.getByTestId('reading-position-prompt')
+      await resizeSpread(page, true)
+      if (entry === 'resume') {
+        await clickWord(
+          page,
+          'heron',
+          '#tomeshelf-content p > span:not([data-tomeshelf-page-start])'
+        )
+        const saved = () =>
+          storedPosition(
+            context,
+            FIXTURE_ORIGIN + '/?enx-tomeshelf-book=pagination-fixture'
+          )
+        await expect.poll(saved).toMatchObject({ sentence: 'The heron flies.' })
+        const initial = (await saved())!
+        await page.reload()
+        await enableLearningMode(page, extensionId)
+        await waitForContentScript(page, { emptyReviewList: true })
+        await expect
+          .poll(async () => (await saved())!.touchedAt)
+          .toBeGreaterThan(initial.touchedAt)
+        await afterNextFrames(page)
+        await expect(prompt).toHaveCount(0)
+        await page.goto(paginatedPath + query + '&resume')
+        await enableLearningMode(page, extensionId)
+        await expect(prompt).toBeVisible()
+        await resizeSpread(page, true, 'heron')
+        await prompt.getByRole('button', { name: /continue reading/i }).click()
+      } else {
+        const panel = await openSidePanel(
+          context,
+          extensionId,
+          paginatedPath + query
+        )
+        await page.bringToFront()
+        await resizeSpread(page, true, 'heron')
+        await expect.poll(() => registeredWords(page)).toContain('flies')
+        const word = (await getHighlightedWords(page)).find(
+          mark => mark.text === 'flies'
+        )!
+        await page.mouse.move(word.x, word.y)
+        const button = page.locator('.enx-hover-sentence-translate-button')
+        await expect(button).toBeVisible()
+        await button.click()
+        await expect(panel.getByTestId('sidepanel-sentence')).toContainText(
+          'The heron flies.'
+        )
+        await page.bringToFront()
+      }
+      const expected = [[{ text: 'The heron flies.', visible: true }], []]
+      await expect.poll(() => activeMarks(page)).toEqual(expected)
+      await resizeSpread(page, false, 'flies')
+      // A reader relayout can rebuild the paragraph's text nodes entirely.
+      // Keep its content and page-start marker while invalidating live Ranges.
+      await page.locator('#tomeshelf-content p').evaluate(paragraph => {
+        paragraph.replaceChildren(
+          ...Array.from(paragraph.childNodes, node => node.cloneNode(true))
+        )
+      })
+      await expectMarkerRanges(page, ['flies'])
+      await expect.poll(() => activeMarks(page)).toEqual(expected)
+    })
+  }
 
   test('collects current split text after initial review loading', async ({
     page,
@@ -524,7 +604,11 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
       await page.locator('#back').click()
 
       const panel = await openSidePanel(context, extensionId, path)
-      const popover = await clickWord(page, 'heron', '#tomeshelf-content span')
+      const popover = await clickWord(
+        page,
+        'heron',
+        '#tomeshelf-content p > span:not([data-tomeshelf-page-start])'
+      )
       await expect(panel.getByTestId('sidepanel-card-heron')).toBeVisible()
       await expect.poll(() => registeredWords(page)).toContain('heron')
       await popover.getByTestId('word-popover-sentence-translation').click()
