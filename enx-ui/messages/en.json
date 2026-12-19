@@ -316,5 +316,17 @@
   "WordLookupIllustration": {
     "alt": "An English article: click a word and {site} shows its meaning in a small card",
     "caption": "Click any word while you read — see its meaning in context."
+  },
+  "DeleteAccount": {
+    "title": "Delete account",
+    "irreversible": "Deleting your account removes your word list, reading statistics, saved pages, reader documents and settings for good. It cannot be undone.",
+    "credits": "Any remaining trial, subscription and top-up credits are lost. Deleting your account does not refund anything: to ask for a refund, follow the <refund>Refund Policy</refund> before you delete it.",
+    "cancel": "Cancel an active subscription on the <billing>Billing</billing> page first.",
+    "email": "If you sign up again with the same email, you will not get trial credits or invite rewards again.",
+    "wechat": "If you sign up again with the same WeChat account, you will not get trial credits or invite rewards again.",
+    "confirm": "Type DELETE to confirm",
+    "pending": "Deleting...",
+    "submit": "Delete my account",
+    "failed": "Could not delete the account"
   }
 }

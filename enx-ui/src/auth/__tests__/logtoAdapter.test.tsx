@@ -3,16 +3,29 @@ import { getAuthAdapter } from '..'
 import { useAuthContext } from '../context'
 import ApiAuthBridge from '@/providers/ApiAuthBridge'
 import { apiService } from '@/services/api'
+import AppLayout from '@/app/(default)/(app)/layout'
+import { IntlWrapper } from '@/test-utils/intl'
+import { redirectTo } from '@/lib/navigation'
 import { withServerEnv } from '@/test/serverEnv'
 
+jest.mock('next/navigation', () => ({
+  ...jest.requireActual('next/navigation'),
+  useRouter: () => ({ refresh: jest.fn() }),
+}))
 jest.mock('@clerk/nextjs/server', () => ({ clerkMiddleware: jest.fn() }))
 jest.mock('@clerk/nextjs', () => ({ ClerkProvider: jest.fn() }))
+jest.mock('@/lib/navigation', () => ({ redirectTo: jest.fn() }))
+jest.mock('@/components/app/AppShell', () => ({
+  __esModule: true,
+  default: ({ children }: { children: React.ReactNode }) => children,
+}))
 withServerEnv({ EDITION: 'cn', AUTH_PROVIDER: 'logto' })
 
 const originalFetch = global.fetch
 const response = (body: unknown, ok = true) => ({ ok, json: async () => body })
 afterEach(() => {
   global.fetch = originalFetch
+  jest.clearAllMocks()
 })
 
 function Consumer() {
@@ -111,7 +124,7 @@ it('stops sending API tokens immediately on sign-out', async () => {
   const error = jest.spyOn(console, 'error').mockImplementation(() => {})
   try {
     fireEvent.click(screen.getByText('Log out'))
-    await screen.findByText('signed out')
+    await screen.findByText('loading')
     await apiService.getMe()
     const calls = (
       fetchStub.mock.calls as unknown as [string, RequestInit][]
@@ -141,4 +154,54 @@ it('preserves the forced extension destination over the feedback destination', (
       ),
     })
   )
+})
+
+it('gates the app during logout until a pending refresh finishes', async () => {
+  let finish!: (value: ReturnType<typeof response>) => void
+  const refresh = new Promise<ReturnType<typeof response>>((resolve) => {
+    finish = resolve
+  })
+  const fetchStub = jest.fn(async (url: string) => {
+    if (url === '/auth/logto/session')
+      return response({ subject: 'abcdefgh', name: 'Dev' })
+    if (url === '/auth/logto/token') return refresh
+    return response({})
+  })
+  global.fetch = fetchStub as unknown as typeof fetch
+  const { Provider } = getAuthAdapter()
+  render(
+    <Provider language="en">
+      <ApiAuthBridge />
+      <AppLayout>
+        <Consumer />
+      </AppLayout>
+    </Provider>,
+    { wrapper: IntlWrapper() }
+  )
+  await screen.findByText('Dev|')
+  const request = apiService.getMe()
+  await waitFor(() =>
+    expect(fetchStub).toHaveBeenCalledWith(
+      '/auth/logto/token',
+      expect.anything()
+    )
+  )
+  fireEvent.click(screen.getByText('Log out'))
+  expect(screen.getByText('Loading...')).toBeInTheDocument()
+  await apiService.getMe()
+  expect(redirectTo).not.toHaveBeenCalled()
+  await act(async () => {
+    finish(response({ token: 'stale' }))
+    await request
+  })
+  expect(redirectTo).toHaveBeenCalledTimes(1)
+  expect(redirectTo).toHaveBeenCalledWith('/auth/logto/sign-out')
+  const calls = (
+    fetchStub.mock.calls as unknown as [string, RequestInit][]
+  ).filter(([url]) => url.endsWith('/api/me'))
+  expect(
+    calls.map(
+      ([, init]) => (init.headers as Record<string, string>).Authorization
+    )
+  ).toEqual([undefined, undefined])
 })

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { currentEdition } from '@/lib/runtimeEnv'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -177,9 +178,11 @@ function PlanCard() {
             </span>
           </div>
         )}
-        <Link href="/billing" className={linkClass}>
-          Go to Billing
-        </Link>
+        {currentEdition() !== 'cn' && (
+          <Link href="/billing" className={linkClass}>
+            Go to Billing
+          </Link>
+        )}
       </CardContent>
     </Card>
   )

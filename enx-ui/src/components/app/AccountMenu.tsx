@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { currentEdition } from '@/lib/runtimeEnv'
 import { CircleUser, CreditCard, LogOut, MessageSquarePlus } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useMe } from '@/hooks/useMe'
@@ -74,12 +75,14 @@ export default function AccountMenu() {
               Account
             </Link>
           </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <Link href="/billing">
-              <CreditCard aria-hidden />
-              Billing
-            </Link>
-          </DropdownMenuItem>
+          {currentEdition() !== 'cn' && (
+            <DropdownMenuItem asChild>
+              <Link href="/billing">
+                <CreditCard aria-hidden />
+                Billing
+              </Link>
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={() => setFeedbackOpen(true)}>
             <MessageSquarePlus aria-hidden />
             Send feedback

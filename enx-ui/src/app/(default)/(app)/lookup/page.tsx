@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { currentEdition } from '@/lib/runtimeEnv'
 import { useQueryClient } from '@tanstack/react-query'
 import { apiService } from '@/services/api'
 import { useIsAdmin } from '@/hooks/useIsAdmin'
@@ -29,6 +30,7 @@ function PlansLink({
   href?: string
   children?: string
 }) {
+  if (currentEdition() === 'cn') return null
   return (
     <div className="mt-2">
       <Link

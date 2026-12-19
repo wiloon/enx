@@ -288,8 +288,19 @@ describe('signed out, global edition', () => {
 })
 
 describe('signed out, China edition', () => {
-  it('offers only the email, with the China contact address and no sign-in link', () => {
+  it('offers a safe sign-in return with Logto', () => {
     setRuntimeEnv({ EDITION: 'cn' })
+    renderWithIntl(<SiteFooter />)
+    fireEvent.click(trigger('Send feedback'))
+    expect(
+      within(screen.getByRole('dialog')).getByRole('link', {
+        name: 'Sign in to send feedback',
+      })
+    ).toHaveAttribute('href', '/sign-in?redirect_url=%2Fzh%2Fprivacy')
+  })
+
+  it('offers only the email, with the China contact address and no sign-in link', () => {
+    setRuntimeEnv({ EDITION: 'cn', REVIEW_MODE: 'true' })
     renderWithIntl(<SiteFooter />)
     fireEvent.click(trigger('Send feedback'))
     const dialog = screen.getByRole('dialog')

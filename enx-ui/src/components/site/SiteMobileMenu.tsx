@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from 'next-intl'
 import { SITE } from '@/lib/site'
 import {
   currentEdition,
+  reviewMode,
   currentUiDefaultLanguage,
   offeredUiLanguages,
 } from '@/lib/runtimeEnv'
@@ -69,7 +70,7 @@ export default function SiteMobileMenu() {
         className="absolute inset-x-0 top-full border-b border-border/60 bg-background shadow-sm"
       >
         <ul className="mx-auto max-w-6xl space-y-1 px-4 py-3 sm:px-6">
-          {siteNavFor(edition).map((item) => (
+          {siteNavFor(reviewMode()).map((item) => (
             <li key={item.href}>
               <a
                 href={hrefInUiLanguage(

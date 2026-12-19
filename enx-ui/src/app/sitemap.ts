@@ -1,7 +1,6 @@
 import type { MetadataRoute } from 'next'
-import { resolveEdition } from '@/lib/edition'
 import { HELP_GUIDES } from '@/lib/help'
-import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
+import { serverReviewMode, serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import { LOCALISED_PATHS, hrefInUiLanguage } from '@/lib/uiLanguage'
 
 // Read per request: SITE_URL comes from the container, not from the build.
@@ -13,10 +12,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const absolute = (path: string) => new URL(path, origin).toString()
   const { offered, defaultLanguage } = serverUiLanguageConfig()
   // The China review site serves no help guides (#1424).
-  const helpPaths =
-    resolveEdition(process.env.EDITION) === 'cn'
-      ? []
-      : ['/help', ...HELP_GUIDES.map((guide) => guide.href)]
+  const helpPaths = serverReviewMode()
+    ? []
+    : ['/help', ...HELP_GUIDES.map((guide) => guide.href)]
   return [
     ...helpPaths.map((path) => ({
       url: absolute(path),

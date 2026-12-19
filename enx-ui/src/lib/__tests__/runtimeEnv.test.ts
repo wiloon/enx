@@ -1,3 +1,4 @@
+import { withServerEnv } from '@/test/serverEnv'
 import { serverRuntimeEnv } from '../runtimeEnv'
 
 describe('UI_DEFAULT_LANGUAGE in the injected env', () => {
@@ -102,5 +103,18 @@ describe('website theme switching at runtime', () => {
       'ENX_THEME_SWITCH_ENABLED',
       'true'
     )
+  })
+})
+
+describe('China runtime configuration', () => {
+  withServerEnv({ EDITION: 'cn', AUTH_PROVIDER: 'none' })
+  it('injects review mode only for the public review deployment', () => {
+    expect(serverRuntimeEnv().REVIEW_MODE).toBe('true')
+    process.env.AUTH_PROVIDER = 'logto'
+    expect(serverRuntimeEnv().REVIEW_MODE).toBe('')
+    expect(serverRuntimeEnv().ENX_EXTENSION_WEB_STORE_URL).toBe('')
+    delete process.env.EDITION
+    delete process.env.AUTH_PROVIDER
+    expect(serverRuntimeEnv().REVIEW_MODE).toBe('')
   })
 })

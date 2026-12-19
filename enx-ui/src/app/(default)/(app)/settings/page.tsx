@@ -12,7 +12,7 @@ import { PREFERENCES_KEY } from '@/lib/preferences'
 import PageHeader from '@/components/app/PageHeader'
 import DeleteAccountCard from '@/components/app/DeleteAccountCard'
 import ThemeSwitch from '@/components/site/ThemeSwitch'
-import { themeSwitchEnabled } from '@/lib/runtimeEnv'
+import { currentEdition, themeSwitchEnabled } from '@/lib/runtimeEnv'
 import { unwrap } from '@/lib/apiResult'
 import {
   EXPLANATION_LANGUAGES,
@@ -162,7 +162,7 @@ export default function SettingsPage() {
                 This setting also applies in the Catglish extension.
               </p>
 
-              {!aiFallback.editable && (
+              {!aiFallback.editable && currentEdition() !== 'cn' && (
                 <p className="text-sm">
                   AI lookup is available with a subscription or a credit
                   balance.{' '}

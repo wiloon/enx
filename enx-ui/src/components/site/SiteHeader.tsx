@@ -1,5 +1,9 @@
 import { useLocale, useTranslations } from 'next-intl'
-import { currentEdition, currentUiDefaultLanguage } from '@/lib/runtimeEnv'
+import {
+  currentEdition,
+  reviewMode,
+  currentUiDefaultLanguage,
+} from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
 import { hrefInUiLanguage } from '@/lib/uiLanguage'
 import BrandMark from './BrandMark'
@@ -35,7 +39,7 @@ export default function SiteHeader() {
           aria-label={t('mainNav')}
           className="hidden flex-1 items-center gap-6 lg:flex"
         >
-          {siteNavFor(edition).map((item) => (
+          {siteNavFor(reviewMode()).map((item) => (
             <a
               key={item.href}
               href={hrefInUiLanguage(
@@ -65,7 +69,7 @@ export default function SiteHeader() {
             variant="bar"
             className={`hidden lg:inline-flex ${quietLink}`}
           />
-          {!cn && <HeaderAuthLinks />}
+          {!reviewMode() && <HeaderAuthLinks />}
           {!cn && (
             <ChromeStoreCta className="hidden whitespace-nowrap rounded-md sm:inline-block bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground transition-opacity hover:opacity-90 active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
               {t('addToChrome')}
