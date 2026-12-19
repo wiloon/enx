@@ -116,6 +116,10 @@ function resolveViewport(ancestors: readonly Element[]) {
   return { owner, box }
 }
 
+export function isTomeshelfPaginated(article: Element): boolean {
+  return resolveViewport(ancestorsOf(article)) !== null
+}
+
 export function watchTomeshelfPaintViewport(
   article: Element,
   update: (box: Box | null) => void,

@@ -38,9 +38,15 @@ import {
   tomeshelfRestoresPosition,
   type SiteOrigins,
 } from '@/lib/siteAdapters'
+import { readArticleText } from '@/lib/articleText'
+import {
+  captureSentenceHighlight,
+  restoreSentenceHighlight,
+} from '@/lib/sentenceHighlightRestoration'
 import { watchTomeshelfRecognition } from './tomeshelfWatch'
 import {
   intersectsPaintBox,
+  isTomeshelfPaginated,
   watchTomeshelfPaintViewport,
 } from './tomeshelfPaintViewport'
 import {
@@ -904,6 +910,7 @@ const startPaintWindow = () => {
       if (!refreshTomeshelfBlocks) return
       for (const block of blocks.keys()) instance.leave(block)
       blocks = articleBlocks = refreshTomeshelfBlocks()
+      refreshSentenceHighlight?.()
     }
   )
   stopPaintObservation = () => {
@@ -938,15 +945,45 @@ const wordChanged = (word: string) => {
 // before the user's eyes found it. Neither is scroll: scrolling a few lines is
 // usually how the user goes looking for the mark on returning, and the
 // highlight is a Range, so it moves with the text anyway.
+let refreshSentenceHighlight: (() => void) | undefined
 const ACTIVE_SENTENCE_CLEAR_EVENTS = ['click', 'keydown'] as const
 const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) => {
   overlayController.clearSentenceHighlight()
 
   WordProcessor.setActiveSentenceHighlight(range, clickedWord)
 
+  const mine = session
+  if (mine && tomeshelfArticle && isTomeshelfPaginated(tomeshelfArticle)) {
+    const saved = captureSentenceHighlight(
+      readArticleText(mine.articleRoots),
+      mine,
+      range,
+      clickedWord
+    )
+    refreshSentenceHighlight = () => {
+      const restored =
+        saved &&
+        restoreSentenceHighlight(
+          readArticleText(mine.articleRoots),
+          session,
+          saved
+        )
+      if (!saved || !restored) {
+        clear()
+      } else if (restored !== saved.live) {
+        WordProcessor.setActiveSentenceHighlight(
+          restored.sentence,
+          restored.word
+        )
+        saved.live = restored
+      }
+    }
+  }
+
   let registerListenersId = 0
 
   function clear() {
+    refreshSentenceHighlight = undefined
     WordProcessor.clearActiveSentenceHighlight()
     for (const type of ACTIVE_SENTENCE_CLEAR_EVENTS) {
       document.removeEventListener(type, clear, true)

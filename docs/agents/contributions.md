@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-18 — Tomeshelf current-sentence highlights (#2081)
+
+**Agent** — Codex
+
+**Lesson** — Reading-position offsets advance past whitespace. Capture the normalized start and derive the exclusive end from the Range text, then verify the round trip at both DOM boundaries. A pending paint refresh must consult the current highlight ownership after a host keypress.
+
 ## 2026-12-17 — Tomeshelf paginated underlines (#2033)
 
 **Agent** — Codex
