@@ -101,10 +101,7 @@ import {
   PanelWordLookupMessage,
   WordData,
 } from '../types'
-import {
-  fetchPreferences,
-  type PreferencesResult,
-} from '@/lib/serverPreferences'
+import { fetchPreferences, type PreferencesResult } from '@/lib/serverPreferences'
 import { contentScriptStore } from './contentAtoms'
 import {
   endReading,
@@ -120,10 +117,7 @@ import {
   mayOpenAccountSidePanel,
   type LearningAccess,
 } from '@/lib/learningAccess'
-import {
-  explanationLanguageSwitchEnabledAtom,
-  sentencePanelHintAtom,
-} from '@/store/atoms'
+import { explanationLanguageSwitchEnabledAtom, sentencePanelHintAtom } from '@/store/atoms'
 import { showAnonymousSentencePrompt } from '@/lib/anonymousLookup'
 import {
   statusAfterSessionLoss,
@@ -229,10 +223,7 @@ const wordCache: Record<string, WordData> = {}
 // only, so it outlives runLearningMode's re-arm like wordCache and is gone
 // with the document.
 const visitLanguage = createVisitLanguage(explanationLanguage => {
-  contentScriptStore.set(
-    explanationLanguageSwitchEnabledAtom,
-    visitLanguage.switchEnabled()
-  )
+  contentScriptStore.set(explanationLanguageSwitchEnabledAtom, visitLanguage.switchEnabled())
   // The side panel follows the tab's current language (ADR-147). No listener
   // or a stale extension context is not an error here.
   try {
@@ -1661,9 +1652,7 @@ const handleTextSelection = (event: MouseEvent) => {
   }
 
   const translate =
-    kind === 'sentence'
-      ? triggerSelectionTranslation
-      : triggerPhraseContextLookup
+    kind === 'sentence' ? triggerSelectionTranslation : triggerPhraseContextLookup
   showSelectionTranslateButton(selectionRange, isBackward, () => {
     translate(selectedText, selectionRange)
   })

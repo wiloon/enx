@@ -83,7 +83,8 @@ beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})
   jest.spyOn(console, 'debug').mockImplementation(() => {})
   sent = []
-  openSentencePanel = callback => callback({ success: true, panelOpened: true })
+  openSentencePanel = callback =>
+    callback({ success: true, panelOpened: true })
   ;(chrome.runtime as { id?: string }).id = LIVE_ID
   ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
     (message: Message, callback?: Callback) => {
@@ -167,7 +168,8 @@ describe('sending the sentence from the word popover', () => {
 })
 
 describe('the clicked word mark (ADR-085)', () => {
-  const SENTENCE = 'The family of Dashwood had long been settled in Sussex.'
+  const SENTENCE =
+    'The family of Dashwood had long been settled in Sussex.'
 
   it('restores the active marks on resize with underlines disabled', async () => {
     document.head.innerHTML =
@@ -229,17 +231,20 @@ describe('the clicked word mark (ADR-085)', () => {
         )
       ).toBe(false)
       const paragraph = document.querySelector('#one')!
-      paragraph.textContent = paragraph.textContent
+      paragraph.replaceChildren(document.createTextNode(paragraph.textContent!))
       window.dispatchEvent(new Event('resize'))
       await settle()
       expect(sentenceMark()).toEqual([SENTENCE])
       expect(wordMark()).toEqual(['Dashwood'])
+      const [word] = CSS.highlights.get('enx-clicked-word')!
+      expect(word.startContainer).toBe(paragraph.firstChild)
+      expect(word.startOffset).toBe(14)
       const messages = sent.slice()
       const obsoleteDisabled = queueResize()
       flip(true)
       expect(live()).toBe(1)
       expect(sentenceMark()).toEqual([SENTENCE])
-      paragraph.textContent = paragraph.textContent
+      paragraph.replaceChildren(document.createTextNode(paragraph.textContent!))
       obsoleteDisabled()
       expect(sentenceMark()).toEqual([''])
       await settle()
@@ -248,7 +253,7 @@ describe('the clicked word mark (ADR-085)', () => {
       flip(false)
       expect(live()).toBe(1)
       expect(wordMark()).toEqual(['Dashwood'])
-      paragraph.textContent = paragraph.textContent
+      paragraph.replaceChildren(document.createTextNode(paragraph.textContent!))
       obsoleteEnabled()
       expect(sentenceMark()).toEqual([''])
       queueResize()()
@@ -258,6 +263,9 @@ describe('the clicked word mark (ADR-085)', () => {
       const obsoleteMark = queueResize()
       document.body.click()
       expect(live()).toBe(0)
+      obsoleteMark()
+      expect(sentenceMark()).toEqual([])
+      expect(wordMark()).toEqual([])
       await clickWord('#one', 'residence')
       await sendSentence()
       obsoleteMark()
@@ -269,6 +277,14 @@ describe('the clicked word mark (ADR-085)', () => {
       expect(live()).toBe(0)
       expect(sentenceMark()).toEqual([])
       expect(wordMark()).toEqual([])
+      await sendToContent({ action: 'enxRun' })
+      await settle()
+      await clickWord('#one', 'Dashwood')
+      await sendSentence()
+      obsoleteSession()
+      expect(sentenceMark()).toEqual([SENTENCE])
+      expect(wordMark()).toEqual(['Dashwood'])
+      expect(live()).toBe(1)
     } finally {
       globalThis.ResizeObserver = originalResize
     }

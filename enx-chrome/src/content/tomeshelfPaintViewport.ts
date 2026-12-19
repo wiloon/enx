@@ -129,7 +129,7 @@ export function watchTomeshelfPaintViewport(
 ) {
   const ancestors = ancestorsOf(article)
   let owner: Element | undefined
-  let frame: number | undefined
+  let pending: { id: number; restore: (() => void) | undefined } | undefined
   let stopped = false
   let observingText = false
   let textChanged = false
@@ -142,7 +142,7 @@ export function watchTomeshelfPaintViewport(
     })
 
   function refresh(restore: (() => void) | undefined) {
-    frame = undefined
+    pending = undefined
     if (stopped) return
     const viewport = resolveViewport(ancestors)
     if (!resizeOnly && viewport?.owner !== owner) {
@@ -177,9 +177,19 @@ export function watchTomeshelfPaintViewport(
   }
 
   function schedule() {
-    if (stopped || frame !== undefined) return
+    if (stopped) return
     const restore = captureHighlightRefresh?.()
-    frame = requestAnimationFrame(() => refresh(restore))
+    if (pending) {
+      if (pending.restore === restore) return
+      cancelAnimationFrame(pending.id)
+    }
+    // A frame belongs to the mark that was active when it was scheduled.
+    // A later resize of a replacement mark must get its own refresh.
+    const scheduled = { id: 0, restore }
+    pending = scheduled
+    scheduled.id = requestAnimationFrame(() => {
+      if (pending === scheduled) refresh(restore)
+    })
   }
 
   function scheduleResize() {
@@ -193,7 +203,8 @@ export function watchTomeshelfPaintViewport(
   refresh(captureHighlightRefresh?.())
   return () => {
     stopped = true
-    if (frame !== undefined) cancelAnimationFrame(frame)
+    if (pending) cancelAnimationFrame(pending.id)
+    pending = undefined
     mutations?.disconnect()
     resize.disconnect()
     owner?.removeEventListener('scroll', schedule)
