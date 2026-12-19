@@ -807,9 +807,7 @@ it('filters supported programs and keeps archived history read-only', async () =
   expect(await screen.findByText('Running beta')).toBeInTheDocument()
   expect(screen.getByText('Legacy beta')).toBeInTheDocument()
   expect(screen.getByText('Legacy ended beta')).toBeInTheDocument()
-  expect(
-    screen.getAllByRole('button', { name: 'Archive' })
-  ).toHaveLength(2)
+  expect(screen.getAllByRole('button', { name: 'Archive' })).toHaveLength(2)
   expect(screen.getAllByRole('button', { name: 'End program' })).toHaveLength(2)
   expect(screen.queryByText('Archived beta')).not.toBeInTheDocument()
   await view('Archived')
