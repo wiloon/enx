@@ -13,7 +13,7 @@ import { contextPick, requestSenses, sameSenses } from './cardSenses'
 import type { Sense } from './englishSenses'
 import type { SpanPair } from './spanPairs'
 import { tokenizeWords } from './wordHighlight'
-import type { WordData } from '@/types'
+import type { PendingSentenceContext, WordData } from '@/types'
 
 export type Status = 'idle' | 'loading' | 'loaded' | 'error'
 
@@ -127,6 +127,8 @@ export interface SentenceEntry {
   // original (ADR-053). Empty for a
   // drag-selected sentence (ADR-007) -- no anchor word.
   clickedWord: string
+  source?: PendingSentenceContext['source']
+  sourceClaimOrder?: number
   status: Status
   chinese: string
   // The explanation language `chinese` was written in (ADR-103); 'en' makes

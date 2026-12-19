@@ -16,6 +16,7 @@ jest.mock('@/services/api', () => ({
 
 import { sendMessageToBackground } from '@/services/api'
 import { pendingSentenceKey } from '@/lib/sidePanel'
+import { sentenceSource } from '@/test/sentenceSource'
 import { deferred } from '@/test/deferred'
 import {
   emptyPanelHistory,
@@ -185,6 +186,7 @@ describe('SidePanel shared history (ADR-090)', () => {
   })
 
   it('one pending sentence → one translateSentence; both panels show the card', async () => {
+    const source = sentenceSource('Cats are great pets.')
     const panelA = mountPanel()
     const panelB = mountPanel()
     await within(panelA.root).findByTestId('sidepanel-empty-state')
@@ -197,6 +199,7 @@ describe('SidePanel shared history (ADR-090)', () => {
             newValue: {
               sentence: 'Cats are great pets.',
               word: '',
+              source,
               createdAt: Date.now(),
               eventId: nextEventId(),
             },
@@ -227,6 +230,60 @@ describe('SidePanel shared history (ADR-090)', () => {
       ([message]) => message?.type === 'translateSentence'
     )
     expect(translateCalls).toHaveLength(1)
+    expect(translateCalls[0][0]).not.toHaveProperty('source')
+    expect(
+      (sessionBag[HISTORY_KEY] as StoredPanelHistory).entries[0]
+    ).toMatchObject({ source })
+  })
+
+  it('mount claims a source with absorbed words and reopening sends no translation', async () => {
+    const sentence = 'Cats are great pets.'
+    const source = sentenceSource(sentence)
+    seedSession({
+      [HISTORY_KEY]: {
+        ...emptyPanelHistory(),
+        entries: [
+          {
+            kind: 'word',
+            word: 'cats',
+            key: 'cats',
+            dictionaryStatus: 'loaded',
+            contextStatus: 'none',
+            dictionaryChinese: '猫',
+          },
+        ],
+      },
+      [PENDING_SENTENCE_STORAGE_KEY]: {
+        sentence,
+        word: '',
+        createdAt: 1,
+        eventId: nextEventId(),
+        source,
+      },
+    })
+    mockSendMessage.mockResolvedValue({
+      success: true,
+      chinese: '猫是很棒的宠物。',
+      words: [{ word: 'cats', chinese: '猫', why: '' }],
+    })
+    const panel = mountPanel()
+    await within(panel.root).findByTestId('sidepanel-chinese')
+    const calls = mockSendMessage.mock.calls.filter(
+      ([message]) => message.type === 'translateSentenceWithWords'
+    )
+    expect(calls).toHaveLength(1)
+    expect(calls[0][0]).not.toHaveProperty('source')
+    const history = sessionBag[HISTORY_KEY] as StoredPanelHistory
+    expect(history.entries[0]).toMatchObject({ source, sourceClaimOrder: 1 })
+    panel.unmount()
+    const reopened = mountPanel()
+    await within(reopened.root).findByTestId('sidepanel-chinese')
+    expect(sessionBag[HISTORY_KEY]).toEqual(history)
+    expect(
+      mockSendMessage.mock.calls.filter(
+        ([message]) => message.type === 'translateSentenceWithWords'
+      )
+    ).toHaveLength(1)
   })
 
   it('second panel mount after 5 claimed sentences shows all 5 and sends no messages', async () => {

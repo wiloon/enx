@@ -38,6 +38,8 @@ import { createClient } from '@/test/fakeWorkerAuth'
 // jscpd:ignore-end (the shared test header ends here)
 import { sendMessageToBackground } from '@/services/api'
 import { __resetClerkClientCacheForTests } from '@/background/background'
+import { sentenceSource } from '@/test/sentenceSource'
+import { panelHistoryKey } from '@/lib/panelHistoryStore'
 import { pendingSentenceKey } from '@/lib/sidePanel'
 import { installPanelHistoryChrome } from '@/test/installPanelHistoryChrome'
 import SidePanel from '../SidePanel'
@@ -307,6 +309,7 @@ beforeEach(() => {
       word: '',
       createdAt: 1,
       eventId: 'evt-fence-seed',
+      source: sentenceSource(SENTENCE),
     },
   })
   clerkUserId = 'user-a'
@@ -425,6 +428,17 @@ describe.each(Object.entries(KINDS))('a %s request', (_name, kind) => {
     await signInAs('user-b')
 
     await expectOrdinaryFailure(shown, 'great')
+    const key = panelHistoryKey(PANEL_TAB_ID)
+    const history = (await chrome.storage.session.get(key))[key]
+    expect(history.entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sentence: SENTENCE,
+          source: sentenceSource(SENTENCE),
+          sourceClaimOrder: 1,
+        }),
+      ])
+    )
   })
 })
 

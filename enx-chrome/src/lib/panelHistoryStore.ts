@@ -59,6 +59,7 @@ export type StoredPanelHistory = {
   entries: PanelEntry[]
   cleared: StoredCleared | null
   nextToken: number
+  sourceClaimOrder?: number
   claimedSentenceEventIds: string[]
   claimedPageWordEventIds: string[]
   clearGeneration: number
@@ -68,6 +69,7 @@ export const emptyPanelHistory = (): StoredPanelHistory => ({
   entries: [],
   cleared: null,
   nextToken: 0,
+  sourceClaimOrder: 0,
   claimedSentenceEventIds: [],
   claimedPageWordEventIds: [],
   clearGeneration: 0,
@@ -321,6 +323,7 @@ export type SentenceEventInput = {
   sentence: string
   word: string
   phrase?: string
+  source?: import('@/types').PendingSentenceContext['source']
   wordStates?: Record<string, import('@/types').WordData>
   // The page's explanation language when the popover sent one (ADR-146
   // Decision 3); without it the card is in the assumed language.
@@ -435,7 +438,15 @@ const claimSentence = (
       })
     }
   } else {
-    const id = claimedSentenceId(state.entries, event.sentence, language, assumed)
+    const sourceClaimOrder = (state.sourceClaimOrder ?? 0) + 1
+    state = { ...state, sourceClaimOrder }
+    const sourceState = { source: event.source, sourceClaimOrder }
+    const id = claimedSentenceId(
+      state.entries,
+      event.sentence,
+      language,
+      assumed
+    )
     const anchorWord = event.word?.trim() || ''
     const clickedWord = anchorWord.toLowerCase()
     const anchorKey = wordCardKey(clickedWord)
@@ -536,6 +547,7 @@ const claimSentence = (
             startedAt: now,
             sentence: event.sentence,
             clickedWord,
+            ...sourceState,
             status: 'loading',
             chinese: '',
             chineseLanguage: language,
@@ -550,6 +562,7 @@ const claimSentence = (
       state = {
         ...state,
         entries: patchSentence(moveSentenceToTop(rest, id), id, {
+          ...sourceState,
           ...(clickedWord ? { clickedWord } : {}),
           ...(sentenceToken === undefined
             ? {}
@@ -718,6 +731,10 @@ const rekeySentence = (
   const moved = card.words
   const movedIds = new Set(moved.map(cardId))
   const other = findSentence(entries, id)
+  const sourceState =
+    other && (other.sourceClaimOrder ?? 0) > (card.sourceClaimOrder ?? 0)
+      ? { source: other.source, sourceClaimOrder: other.sourceClaimOrder }
+      : {}
   const words = [
     ...moved,
     ...(other?.words ?? []).filter(w => !movedIds.has(cardId(w))),
@@ -725,7 +742,7 @@ const rekeySentence = (
   return {
     entries: entries
       .filter(e => e === card || e.kind !== 'sentence' || e.id !== id)
-      .map(e => (e === card ? { ...card, id, words } : e)),
+      .map(e => (e === card ? { ...card, ...sourceState, id, words } : e)),
     sentenceId: id,
   }
 }
@@ -899,7 +916,19 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       const key = panelHistoryKey(tabId)
       const now = deps.now()
       const base = (await deps.storage.get(key)) ?? emptyPanelHistory()
-      let state = expireCleared(base, now)
+      // Recover the high-water mark before any mutation can discard ordered cards.
+      const sourceClaimOrder = Math.max(
+        base.sourceClaimOrder ?? 0,
+        ...[...base.entries, ...(base.cleared?.entries ?? [])].map(entry =>
+          entry.kind === 'sentence' ? (entry.sourceClaimOrder ?? 0) : 0
+        )
+      )
+      let state = expireCleared(
+        sourceClaimOrder > (base.sourceClaimOrder ?? 0)
+          ? { ...base, sourceClaimOrder }
+          : base,
+        now
+      )
       const swept = sweepTimedOut(state.entries, now, timeoutMs)
       if (swept !== state.entries) state = { ...state, entries: swept }
 
