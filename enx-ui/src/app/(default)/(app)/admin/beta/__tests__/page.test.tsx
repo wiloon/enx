@@ -787,7 +787,7 @@ describe('removing a member', () => {
 const endedProgram = { ...program, ended_at: 1, archived_at: null }
 const archivedProgram = { ...endedProgram, archived_at: 2 }
 const view = (name: string) =>
-  userEvent.click(screen.getByRole('button', { name, exact: true }))
+  userEvent.click(screen.getByRole('button', { name }))
 
 it('filters supported programs and keeps archived history read-only', async () => {
   programs = [
@@ -808,7 +808,7 @@ it('filters supported programs and keeps archived history read-only', async () =
   expect(screen.getByText('Legacy beta')).toBeInTheDocument()
   expect(screen.getByText('Legacy ended beta')).toBeInTheDocument()
   expect(
-    screen.getAllByRole('button', { name: 'Archive', exact: true })
+    screen.getAllByRole('button', { name: 'Archive' })
   ).toHaveLength(2)
   expect(screen.getAllByRole('button', { name: 'End program' })).toHaveLength(2)
   expect(screen.queryByText('Archived beta')).not.toBeInTheDocument()
