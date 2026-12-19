@@ -260,7 +260,7 @@
   },
   "BetaJoin": {
     "title": "你受邀加入 Catglish 内测",
-    "loading": "加载中…",
+    "loading": "正在验证邀请…",
     "signedOutIntro": "注册账号或登录，即可加入本次内测。",
     "signedInAs": "已登录：{email}",
     "pointsHeading": "Catglish 能做什么",

@@ -18,9 +18,14 @@ const me: MeData = {
   betaPrograms: [],
 }
 
-async function stubPreview(page: Page, joinCreditsExpiry?: { kind: 'never' }) {
-  await page.route('**/api/beta/invite-previews/**', (route) =>
-    route.fulfill({
+async function stubPreview(
+  page: Page,
+  joinCreditsExpiry?: { kind: 'never' },
+  pending?: Promise<void>
+) {
+  await page.route('**/api/beta/invite-previews/**', async (route) => {
+    await pending
+    await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
@@ -31,7 +36,7 @@ async function stubPreview(page: Page, joinCreditsExpiry?: { kind: 'never' }) {
         joinCreditsExpiry,
       }),
     })
-  )
+  })
 }
 
 test('a signed-out visitor sees amount-only credits when expiry is unspecified', async ({
@@ -54,9 +59,34 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
     signedInRequests++
     return route.abort()
   })
-  await stubPreview(page, { kind: 'never' })
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await stubPreview(page, { kind: 'never' }, pending)
+  const previewRequest = page.waitForRequest('**/api/beta/invite-previews/**')
 
   await page.goto(RETURN_PATH)
+  await previewRequest
+  const main = page.getByRole('main')
+  const divider = main.getByRole('separator')
+  await expect(main.getByRole('status')).toHaveText('Checking your invitation…')
+  await expect(
+    main.getByRole('heading', { name: 'What Catglish does' })
+  ).toBeVisible()
+  await expect(
+    main.getByRole('heading', { name: 'What beta members get' })
+  ).toBeVisible()
+  await expect(
+    main.getByRole('link', { name: 'Full beta details' })
+  ).toBeVisible()
+  await expect(main.locator('[data-slot="card"]')).toHaveCount(0)
+  await expect(main.locator('[data-invite-placeholder]')).toHaveCount(2)
+  await expect(main.getByText('Spring beta')).toHaveCount(0)
+  await expect(divider).toBeVisible()
+  const pendingLine = (await divider.boundingBox())!
+  release()
+
   await expect(page.getByText('Spring beta')).toBeVisible()
   await expect(
     page.getByText(
@@ -66,8 +96,8 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
   await expect(page.getByRole('button', { name: 'Join the beta' })).toHaveCount(
     0
   )
-  const main = page.getByRole('main')
-  const divider = main.getByRole('separator')
+  await expect(main.getByRole('status')).toHaveCount(0)
+  await expect(main.locator('[data-invite-placeholder]')).toHaveCount(0)
   const create = main.getByRole('link', { name: 'Create account', exact: true })
   const signIn = main.getByRole('link', { name: 'Sign in', exact: true })
   const intro = main.getByText(
@@ -91,6 +121,7 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
     '/sign-up?redirect_url=%2Fjoin%2Fabc'
   )
   const line = (await divider.boundingBox())!
+  expect(Math.abs(line.y - pendingLine.y)).toBeLessThanOrEqual(24)
   const details = (await main
     .getByRole('link', { name: 'Full beta details' })
     .boundingBox())!

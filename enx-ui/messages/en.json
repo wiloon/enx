@@ -260,7 +260,7 @@
   },
   "BetaJoin": {
     "title": "You're invited to the Catglish closed beta",
-    "loading": "Loading…",
+    "loading": "Checking your invitation…",
     "signedOutIntro": "Create an account or sign in to join this beta.",
     "signedInAs": "Signed in as {email}",
     "pointsHeading": "What Catglish does",
