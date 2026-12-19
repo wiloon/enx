@@ -1,7 +1,10 @@
 // ENX Background Script - Handles API communication and message routing
 // Error reporting is src/lib/errorReporting.ts: a scoped client, never Sentry.init.
 
-import { validatedSentenceSource } from '@/lib/readingAnchor'
+import {
+  ownsSentenceSource,
+  validatedSentenceSource,
+} from '@/lib/readingAnchor'
 import { SENTRY_ENABLED } from '@/config/sentryBuild'
 import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import { createErrorReporter } from '@/lib/errorReporting'
@@ -414,6 +417,22 @@ const signedInUserId = async (): Promise<string | null> => {
   } catch {
     return null
   }
+}
+
+// A confirmed subject is usable only while both authentication fences hold.
+const captureAuthenticatedAccount = () => {
+  const sameAccount = accountSession.capture()
+  const generation = clerkGeneration
+  const current = () => sameAccount() && generation === clerkGeneration
+  const subject = async () => {
+    try {
+      const clerk = await getSyncedClerk()
+      return current() && clerk.hasSession() ? clerk.subject() : null
+    } catch {
+      return null
+    }
+  }
+  return { current, subject }
 }
 
 // ADR-117: errors from the worker go to Sentry when the build carries it. The
@@ -1056,6 +1075,13 @@ export type ClearTabSidePanelSessionDeps = Partial<PanelHistoryStoreDeps> & {
   removePendingKeys?: (keys: string[]) => Promise<void>
 }
 
+type PendingSentenceQueue = {
+  tail: Promise<void>
+  closing: boolean
+}
+
+const pendingSentencePublications = new Map<number, PendingSentenceQueue>()
+
 export async function clearTabSidePanelSession(
   tabId: number,
   deps: ClearTabSidePanelSessionDeps = {}
@@ -1065,10 +1091,25 @@ export async function clearTabSidePanelSession(
     removePendingKeys ??
     ((keys: string[]) => chrome.storage.session.remove(keys))
 
-  await removeKeys([pendingSentenceKey(tabId), latestPageWordKey(tabId)])
+  const queue = pendingSentencePublications.get(tabId) ?? {
+    tail: Promise.resolve(),
+    closing: false,
+  }
+  if (queue.closing) return queue.tail
 
-  const store = createPanelHistoryStore(chromePanelHistoryDeps(storeOverrides))
-  await store.removeForTab(tabId)
+  // Stop reserved gestures from writing and wait for any in-flight write.
+  queue.closing = true
+  queue.tail = queue.tail.catch(() => {}).then(async () => {
+    await removeKeys([pendingSentenceKey(tabId), latestPageWordKey(tabId)])
+    const store = createPanelHistoryStore(chromePanelHistoryDeps(storeOverrides))
+    await store.removeForTab(tabId)
+  })
+  pendingSentencePublications.set(tabId, queue)
+  try {
+    await queue.tail
+  } finally {
+    pendingSentencePublications.delete(tabId)
+  }
 }
 
 chrome.tabs.onRemoved.addListener(tabId => {
@@ -1182,7 +1223,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         // ADR-095: the content script asks which mode it reads in.
         case 'learningAccess': {
+          const account = captureAuthenticatedAccount()
           const access = await learningAccess.current()
+          const subject =
+            access === 'signed-in' ? await account.subject() : null
           if (access === 'anonymous') {
             await chrome.storage.session
               .set({ [ANONYMOUS_READER_KEY]: true })
@@ -1190,7 +1234,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 console.warn('[ENX] could not store the reader mark:', error)
               })
           }
-          return { access }
+          return {
+            access,
+            ...(subject && account.current() ? { subject } : {}),
+          }
         }
 
         // ADR-095 Decision 3: never cached, so every click is one request
@@ -2139,17 +2186,19 @@ const handleOpenSentencePanel = async (
   // A panel belongs to a tab (ADR-050); without one there's nowhere to show it.
   if (tabId === undefined) return { success: false, error: 'No sender tab' }
 
-  const source = !phrase && validatedSentenceSource(rawSource, sentence)
+  const queue = pendingSentencePublications.get(tabId) ?? {
+    tail: Promise.resolve(),
+    closing: false,
+  }
+  if (queue.closing) return { success: false, error: 'Sender tab closed' }
+
+  const source = phrase
+    ? undefined
+    : validatedSentenceSource(rawSource, sentence)
+  const account = captureAuthenticatedAccount()
+  const subject = source?.owner ? account.subject() : Promise.resolve(null)
   const { documentId, frameId } = sender
   const context: PendingSentenceContext = {
-    ...(source &&
-    typeof documentId === 'string' &&
-    documentId &&
-    typeof frameId === 'number' &&
-    Number.isInteger(frameId) &&
-    frameId >= 0
-      ? { source: { ...source, tabId, documentId, frameId } }
-      : {}),
     word,
     sentence,
     phrase,
@@ -2158,7 +2207,35 @@ const handleOpenSentencePanel = async (
     wordStates,
     ...(explanationLanguage ? { explanationLanguage } : {}),
   }
-  await chrome.storage.session.set({ [pendingSentenceKey(tabId)]: context })
+  // Reserve receipt order synchronously; authentication can run concurrently.
+  const publication = queue.tail
+    .catch(() => {})
+    .then(async () => {
+      const confirmed = await subject
+      if (queue.closing) return
+      if (
+        source &&
+        account.current() &&
+        ownsSentenceSource(source, confirmed) &&
+        typeof documentId === 'string' &&
+        documentId &&
+        typeof frameId === 'number' &&
+        Number.isInteger(frameId) &&
+        frameId >= 0
+      ) {
+        context.source = { ...source, tabId, documentId, frameId }
+      }
+      await chrome.storage.session.set({ [pendingSentenceKey(tabId)]: context })
+    })
+  queue.tail = publication
+  pendingSentencePublications.set(tabId, queue)
+  try {
+    await publication
+  } finally {
+    if (queue.tail === publication) {
+      pendingSentencePublications.delete(tabId)
+    }
+  }
 
   // The onMessage listener already fired sidePanel.open() inside the forwarded
   // gesture; await its outcome here. Fall back to a getContexts() probe in case

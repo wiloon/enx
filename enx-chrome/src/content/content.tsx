@@ -254,12 +254,25 @@ const sendToBackground = (
 // ADR-069 Decision 1: the user's review list fills wordCache once per page;
 // every rebuild, off/on and re-enable reuses a successful load.
 const accountScope = createAccountScope()
+let sourceOwner: string | undefined
 
 const readLearningAccess = async (): Promise<LearningAccess> => {
+  const current = accountScope.capture()
   const response = (await sendToBackground({ type: 'learningAccess' })) as {
     access?: LearningAccess
+    subject?: string
   }
+  if (current())
+    sourceOwner =
+      response?.access === 'signed-in' ? response.subject : undefined
   return response?.access ?? 'signed-in'
+}
+
+const captureSentenceSource = (range: Range, sentence: string) => {
+  const current = accountScope.capture()
+  const owner = sourceOwner
+  const source = owner && readingPositions.sentenceSource(range, sentence)
+  return source && current() ? { ...source, owner } : undefined
 }
 
 const signedOutPreferences: PreferencesResult = {
@@ -268,10 +281,12 @@ const signedOutPreferences: PreferencesResult = {
   error: 'Not signed in',
 }
 let latestLanguageRead: Promise<PreferencesResult>
-const refreshExplanationLanguagePreferences = (knownAccess?: LearningAccess) => {
+const refreshExplanationLanguagePreferences = (
+  knownAccess?: LearningAccess
+) => {
   const sameAccount = accountScope.capture()
   const read = async (): Promise<PreferencesResult> => {
-    const access = knownAccess ?? await readLearningAccess()
+    const access = knownAccess ?? (await readLearningAccess())
     if (!sameAccount() || access !== 'signed-in') return signedOutPreferences
     const result = await fetchPreferences(
       () => sameAccount() && latestLanguageRead === pending,
@@ -289,7 +304,9 @@ const refreshExplanationLanguagePreferences = (knownAccess?: LearningAccess) => 
 
 const clearAccountLanguage = () => {
   accountScope.clear()
+  sourceOwner = undefined
   visitLanguage.clear()
+  void readLearningAccess().catch(() => {})
 }
 const reviewList = createReviewList({
   send: () => sendToBackground({ type: 'getReviewWords' }),
@@ -650,8 +667,7 @@ const showWordPopover = async (word: string, reference: Range) => {
     closeOverlay: hideCurrentOverlay,
     sentenceContext: () =>
       WordProcessor.extractSentenceContext(reference, word),
-    sentenceSource: (range, sentence) =>
-      readingPositions.sentenceSource(range, sentence),
+    sentenceSource: captureSentenceSource,
     // ADR-085: the clicked word gets its own, deeper mark inside the sentence.
     highlightSentence: range => setActiveSentenceHighlight(range, reference),
     stampLookedUp: () =>
@@ -1258,7 +1274,7 @@ const hoverSession = createHoverSentenceSession({
         sentence,
         wordStates,
         visitLanguage.get(),
-        readingPositions.sentenceSource(range, sentence)
+        captureSentenceSource(range, sentence)
       )
     ),
   // ADR-095: hover sentence translation needs an account.
@@ -1354,7 +1370,7 @@ const triggerSelectionTranslation = async (
         selectedText,
         sentenceWordStates(selectedText, wordCache),
         visitLanguage.get(),
-        readingPositions.sentenceSource(reference, selectedText)
+        captureSentenceSource(reference, selectedText)
       )
     )
 

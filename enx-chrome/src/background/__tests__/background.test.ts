@@ -1,4 +1,6 @@
 import { sentenceSource } from '@/test/sentenceSource'
+import { deferred } from '@/test/deferred'
+import type { PendingSentenceContext } from '@/types'
 // Avoid loading the real env.ts (uses `import.meta`, which ts-jest can't parse
 // under CommonJS).
 jest.mock('@/config/env', () => ({
@@ -110,7 +112,10 @@ import {
   __resetClerkClientCacheForTests,
 } from '../background'
 import { createFakePanelHistoryDeps } from '@/test/fakePanelHistoryDeps'
-import { panelHistoryKey } from '@/lib/panelHistoryStore'
+import {
+  createPanelHistoryStore,
+  panelHistoryKey,
+} from '@/lib/panelHistoryStore'
 import {
   applySplitPartnerTabs,
   resetSplitPartnerCache,
@@ -1844,6 +1849,11 @@ describe('background onMessage / openWebSignIn (ADR-020)', () => {
 describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)', () => {
   const listener = onMessageListener
 
+  const pendingWrites = (): PendingSentenceContext[] =>
+    (chrome.storage.session.set as jest.Mock).mock.calls
+      .map(([data]) => data['enx-pending-sentence:7'])
+      .filter(Boolean)
+
   beforeEach(() => {
     jest.resetAllMocks()
     setClerkSession('clerk-session-jwt')
@@ -1902,6 +1912,8 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
 
   it.each([
     'valid',
+    'missing owner',
+    'other owner',
     'missing document',
     'missing frame',
     'invalid anchor',
@@ -1914,6 +1926,9 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
       scenario === 'oversized' ? 'a'.repeat(1025) : 'Cats are great pets.'
     const source = {
       bookKey: 'https://example.com/book',
+      ...(scenario === 'missing owner'
+        ? {}
+        : { owner: scenario === 'other owner' ? 'user-b' : 'user-a' }),
       anchor: {
         sentence:
           scenario === 'different sentence' ? 'Dogs are great pets.' : sentence,
@@ -1972,6 +1987,144 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
     } else {
       expect(pending).not.toHaveProperty('source')
     }
+  })
+
+  it.each([
+    'phrase',
+    'unowned',
+    'owned',
+    'phrase first',
+    'failed authentication',
+  ])('publishes a delayed sentence and %s in receipt order', async scenario => {
+    const sentence = 'Cats are great pets.'
+    const auth = deferred<AuthClient>()
+    createClient.mockReturnValue(auth.promise)
+    const source = sentenceSource(sentence)
+    const sender = { tab: { id: 7 }, documentId: 'doc', frameId: 0 }
+    const request = { type: 'openSentencePanel', word: '', sentence, source }
+    const phrase = { ...request, phrase: 'great pets' }
+    const next = scenario.includes('phrase')
+      ? phrase
+      : {
+          ...request,
+          source:
+            scenario === 'owned'
+              ? { ...source, anchor: { ...source.anchor, offset: 30 } }
+              : undefined,
+        }
+    const messages =
+      scenario === 'phrase first' ? [next, request] : [request, next]
+    const replies = messages.map(
+      message => new Promise(resolve => listener(message, sender, resolve))
+    )
+    expect(chrome.sidePanel.open).toHaveBeenCalledTimes(2)
+    // Let the unauthenticated message finish validation before the older one.
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const client = fakeSession('user-a')
+    if (scenario === 'failed authentication')
+      client.classifySession = async () => 'unconfirmed'
+    auth.resolve(client)
+    await Promise.all(replies)
+    const writes = pendingWrites()
+    expect(writes).toHaveLength(2)
+    expect(writes.map(event => event.phrase)).toEqual(
+      messages.map(message =>
+        'phrase' in message ? message.phrase : undefined
+      )
+    )
+    expect(writes[0].eventId).not.toBe(writes[1].eventId)
+    if (scenario.includes('phrase')) {
+      expect(writes[scenario === 'phrase first' ? 0 : 1].source).toBeUndefined()
+    } else {
+      const store = createPanelHistoryStore(createFakePanelHistoryDeps())
+      await store.claimSentenceEvent(7, writes[0])
+      const result = await store.claimSentenceEvent(7, writes[1])
+      expect(result.state.entries[0]).toMatchObject({
+        source: writes[1].source,
+      })
+      expect(writes[0].source?.owner).toBe(
+        scenario === 'failed authentication' ? undefined : 'user-a'
+      )
+      expect(writes[1].source?.anchor.offset).toBe(
+        scenario === 'owned' ? 30 : undefined
+      )
+    }
+  })
+
+  it('fences a delayed capture across sign-out and publishes it before the new account gesture', async () => {
+    const send = (request: unknown, sender = {}) =>
+      new Promise(resolve => listener(request, sender, resolve))
+    expect(await send({ type: 'learningAccess' })).toEqual({
+      access: 'signed-in',
+      subject: 'user-a',
+    })
+    const client = (await createClient.mock.results[0].value) as AuthClient
+    const held = deferred<'present'>()
+    client.classifySession = () => held.promise
+    const sentence = 'Cats are great pets.'
+    const sender = { tab: { id: 7 }, documentId: 'doc', frameId: 0 }
+    const request = {
+      type: 'openSentencePanel',
+      word: '',
+      sentence,
+      source: sentenceSource(sentence),
+    }
+    const old = send(request, sender)
+    const oldAccess = send({ type: 'learningAccess' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await send({ type: 'accountSignedOut' })
+    clerkUserId = 'user-b'
+    await send({ type: 'learningAccess' })
+    expect(await send({ type: 'learningAccess' })).toEqual({
+      access: 'signed-in',
+      subject: 'user-b',
+    })
+    const fresh = send(
+      { ...request, source: { ...request.source, owner: 'user-b' } },
+      sender
+    )
+    expect(chrome.sidePanel.open).toHaveBeenCalledTimes(2)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    held.resolve('present')
+    await Promise.all([old, fresh])
+    expect(await oldAccess).not.toHaveProperty('subject')
+    const stale = send(request, sender)
+    expect(chrome.sidePanel.open).toHaveBeenCalledTimes(3)
+    await stale
+    const writes = pendingWrites()
+    expect(writes.map(event => event.source?.owner)).toEqual([
+      undefined,
+      'user-b',
+      undefined,
+    ])
+    const store = createPanelHistoryStore(createFakePanelHistoryDeps())
+    await store.claimSentenceEvent(7, writes[0])
+    const newest = await store.claimSentenceEvent(7, writes[1])
+    expect(newest.state.entries[0]).toMatchObject({ source: writes[1].source })
+    const unavailable = await store.claimSentenceEvent(7, writes[2])
+    expect(unavailable.state.entries[0]).toMatchObject({ source: undefined })
+  })
+
+  it('clears a closed tab after its reserved pending publications', async () => {
+    const auth = deferred<AuthClient>()
+    createClient.mockReturnValue(auth.promise)
+    const sentence = 'Cats are great pets.'
+    const publish = () => new Promise(resolve => listener(
+      { type: 'openSentencePanel', sentence, source: sentenceSource(sentence) },
+      { tab: { id: 7 }, documentId: 'doc', frameId: 0 }, resolve
+    ))
+    const pending = [publish(), publish()]
+    const removePendingKeys = jest.fn(async () => undefined)
+    const clearing = clearTabSidePanelSession(7, {
+      ...createFakePanelHistoryDeps(), removePendingKeys,
+    })
+    pending.push(publish())
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(removePendingKeys).not.toHaveBeenCalled()
+    auth.resolve(fakeSession('user-a'))
+    await Promise.all([...pending, clearing])
+    expect(removePendingKeys).toHaveBeenCalledTimes(1)
+    expect(pendingWrites()).toEqual([])
   })
 
   it('fires sidePanel.open() synchronously from the listener, before the storage write', async () => {

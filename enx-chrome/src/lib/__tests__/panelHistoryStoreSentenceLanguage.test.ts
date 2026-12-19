@@ -205,7 +205,7 @@ it('orders distinct normalized claims without allocating new request tokens', as
     ...event,
     eventId: 'second',
     sentence: '  cats   ARE great. ',
-    source: sentenceSource(SENTENCE, 40),
+    source: { ...sentenceSource(SENTENCE, 40), owner: 'user-b' },
   }
   const second = await secondStore.claimSentenceEvent(7, next)
   expect(second.plan).toEqual([])
@@ -240,7 +240,9 @@ it.each([
   async (kind, respondingNewest, unavailable) => {
     const { store } = setup()
     const older = sentenceSource(SENTENCE)
-    const newer = unavailable ? undefined : sentenceSource(SENTENCE, 50)
+    const newer = unavailable
+      ? undefined
+      : { ...sentenceSource(SENTENCE, 50), owner: 'user-b' }
     const send = async (
       language: ExplanationLanguage,
       source: typeof newer
@@ -376,7 +378,7 @@ it.each([false, true])(
       ...legacyCard('zh-Hans'),
       id: ZH_ID,
       token: 1,
-      source: sentenceSource(SENTENCE),
+      source: { ...sentenceSource(SENTENCE), owner: undefined },
     }
     const target = {
       ...legacyCard('en'),
