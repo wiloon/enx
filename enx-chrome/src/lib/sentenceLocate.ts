@@ -1,0 +1,199 @@
+import type { SentenceSource } from '@/types'
+import { ownsSentenceSource } from '@/lib/readingAnchor'
+import { savedPageKey } from '@/lib/savedPagesStore'
+import { readArticleText } from '@/lib/articleText'
+import { normalizeWhitespace, type ReadingAnchor } from '@/lib/readingPositions'
+
+export function resolveSentenceAnchor(
+  roots: readonly Node[],
+  anchor: ReadingAnchor
+): Range | null {
+  const { sentence, before, after } = anchor
+  const article = readArticleText(roots)
+  const { text } = article
+  if (!sentence) return null
+  let match = -1
+  for (
+    let at = text.indexOf(sentence);
+    at >= 0;
+    at = text.indexOf(sentence, at + 1)
+  ) {
+    const end = at + sentence.length
+    if (
+      before
+        ? text.slice(Math.max(0, at - before.length), at) !== before
+        : at !== 0
+    )
+      continue
+    if (after ? !text.startsWith(after, end) : end !== text.length) continue
+    if (match !== -1) return null
+    match = at
+  }
+  if (match === -1) return null
+  const range = article.rangeOf(match, match + sentence.length)
+  return range && isExactRange(range, sentence) ? range : null
+}
+
+function isExactRange(range: Range, sentence: string): boolean {
+  return (
+    range.startContainer.isConnected &&
+    range.endContainer.isConnected &&
+    normalizeWhitespace(range.toString()) === sentence
+  )
+}
+
+export interface LocateScope {
+  document: Document
+  navigationGeneration: number
+  learningSession: object | null
+  accountGeneration: number
+  subject: string | null
+  url: string
+  /** Bump on interaction, clear, replacement or other loss of highlight ownership. */
+  highlightGeneration: number
+}
+
+export interface LocateOperation {
+  signal: AbortSignal
+  /** Every deferred viewport mutation must run through this synchronous guard. */
+  mutate: (write: () => void) => void
+}
+
+export interface ScrollPosition {
+  x: number
+  y: number
+}
+
+export interface SentenceLocateDeps {
+  scope(): LocateScope
+  roots(): readonly Node[]
+  snapshotScroll(): ScrollPosition
+  /** Reveal and settle using guarded viewport writes, leaving highlight ownership alone. */
+  reveal(range: Range, operation: LocateOperation): Promise<void>
+  /** Restore both axes without smooth scrolling, and await settlement. */
+  restore(scroll: ScrollPosition, operation: LocateOperation): Promise<void>
+  visible(range: Range): boolean
+  commitHighlight(range: Range): void
+  timeoutMs: number
+}
+
+// The operation owns its mutation authority only until completion, cancellation
+// or timeout. Adapters must route delayed writes and cleanup through mutate.
+async function boundedOperation(
+  run: (operation: LocateOperation) => Promise<void>,
+  current: () => boolean,
+  timeoutMs: number,
+  cancellation?: AbortSignal
+): Promise<boolean> {
+  const lifetime = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let cancel: () => void = () => {}
+  const active = () =>
+    !lifetime.signal.aborted && !cancellation?.aborted && current()
+  try {
+    if (!active()) return false
+    const stopped = new Promise<boolean>(resolve => {
+      cancel = () => {
+        lifetime.abort()
+        resolve(false)
+      }
+      timer = setTimeout(cancel, timeoutMs)
+      cancellation?.addEventListener('abort', cancel, { once: true })
+    })
+    return await Promise.race([
+      stopped,
+      run({
+        signal: lifetime.signal,
+        mutate: write => {
+          if (active()) write()
+        },
+      }).then(active, () => false),
+    ])
+  } catch {
+    return false
+  } finally {
+    lifetime.abort()
+    clearTimeout(timer)
+    cancellation?.removeEventListener('abort', cancel)
+  }
+}
+
+export function createSentenceLocate(deps: SentenceLocateDeps) {
+  let tail = Promise.resolve()
+  return (source: SentenceSource, signal?: AbortSignal): Promise<boolean> => {
+    const captured = deps.scope()
+    const pageKey = savedPageKey(captured.url)
+    const samePage = (now: LocateScope) =>
+      now.document === captured.document &&
+      now.navigationGeneration === captured.navigationGeneration &&
+      savedPageKey(now.url) === pageKey
+    const current = (now: LocateScope) =>
+      samePage(now) &&
+      captured.learningSession !== null &&
+      now.learningSession === captured.learningSession &&
+      now.accountGeneration === captured.accountGeneration &&
+      now.subject === captured.subject &&
+      ownsSentenceSource(source, now.subject) &&
+      !signal?.aborted
+    const run = async () => {
+      const initial = deps.scope()
+      if (
+        !pageKey ||
+        savedPageKey(source.anchor.sourceUrl) !== pageKey ||
+        !current(initial)
+      )
+        return false
+      const valid = () => {
+        const now = deps.scope()
+        return (
+          current(now) &&
+          now.highlightGeneration === initial.highlightGeneration
+        )
+      }
+      const resolve = () => {
+        const range = resolveSentenceAnchor(deps.roots(), source.anchor)
+        return range?.startContainer.ownerDocument === captured.document
+          ? range
+          : null
+      }
+      const range = resolve()
+      if (!range || !valid()) return false
+      const saved = deps.snapshotScroll()
+      try {
+        if (
+          (await boundedOperation(
+            operation => deps.reveal(range, operation),
+            valid,
+            deps.timeoutMs,
+            signal
+          )) &&
+          valid()
+        ) {
+          const fresh = resolve()
+          if (
+            fresh &&
+            deps.visible(fresh) &&
+            valid() &&
+            isExactRange(fresh, source.anchor.sentence)
+          ) {
+            deps.commitHighlight(fresh)
+            return true
+          }
+        }
+      } catch {
+        // A failed adapter or live range still requires restoration.
+      }
+      // Reveal and restoration own viewport writes only. The current sentence
+      // highlight remains with its existing owner until a successful commit.
+      await boundedOperation(
+        operation => deps.restore(saved, operation),
+        () => samePage(deps.scope()),
+        deps.timeoutMs
+      )
+      return false
+    }
+    const result = tail.then(run).catch(() => false)
+    tail = result.then(() => {})
+    return result
+  }
+}

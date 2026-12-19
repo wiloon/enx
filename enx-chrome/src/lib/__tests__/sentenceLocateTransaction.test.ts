@@ -1,0 +1,303 @@
+import {
+  createSentenceLocate,
+  type LocateOperation,
+  type LocateScope,
+} from '@/lib/sentenceLocate'
+import type { SentenceSource } from '@/types'
+
+const source: SentenceSource = {
+  owner: 'alice',
+  bookKey: 'https://example.com/article',
+  anchor: {
+    sentence: 'Target.',
+    before: 'First ',
+    after: ' last',
+    offset: 6,
+    articleLength: 18,
+    sourceUrl: 'https://example.com/article',
+    title: '',
+    occurredAt: 0,
+  },
+}
+
+function fixture() {
+  const root = document.createElement('article')
+  root.textContent = 'First Target. last'
+  document.body.replaceChildren(root)
+  const scope: LocateScope = {
+    document,
+    navigationGeneration: 0,
+    learningSession: {},
+    accountGeneration: 0,
+    subject: 'alice',
+    url: source.bookKey + '?utm_source=test',
+    highlightGeneration: 0,
+  }
+  let scroll = { x: 3, y: 8 }
+  let highlight: Range | string | null = 'prior'
+  const move = (operation: LocateOperation) =>
+    operation.mutate(() => {
+      scroll = { x: 30, y: 80 }
+    })
+  const deps = {
+    scope: () => ({ ...scope }),
+    roots: () => [root],
+    snapshotScroll: jest.fn(() => ({ ...scroll })),
+    reveal: jest.fn(async (_range: Range, operation: LocateOperation) =>
+      move(operation)
+    ),
+    restore: jest.fn(async (saved: typeof scroll, operation: LocateOperation) =>
+      operation.mutate(() => {
+        scroll = saved
+      })
+    ),
+    visible: jest.fn((_range: Range) => true),
+    commitHighlight: jest.fn((range: Range) => {
+      highlight = range
+      scope.highlightGeneration++
+    }),
+    timeoutMs: 50,
+  }
+  return {
+    scope,
+    root,
+    deps,
+    locate: createSentenceLocate(deps),
+    move,
+    scroll: () => scroll,
+    highlight: () => highlight,
+    writeScroll: (value: typeof scroll) => {
+      scroll = value
+    },
+    replaceHighlight: (value: string | null) => {
+      highlight = value
+      scope.highlightGeneration++
+    },
+  }
+}
+
+it('commits a freshly resolved visible range after settling', async () => {
+  const f = fixture()
+  const replacement = document.createTextNode('First Target. last')
+  f.deps.reveal.mockImplementation(async (_, operation) => {
+    f.move(operation)
+    f.root.replaceChildren(replacement)
+  })
+  expect(await f.locate(source)).toBe(true)
+  expect(f.highlight()).toEqual(
+    expect.objectContaining({ startContainer: replacement })
+  )
+  expect(f.scroll()).toEqual({ x: 30, y: 80 })
+})
+
+it.each([
+  { ...source, owner: undefined },
+  { ...source, owner: 'bob' },
+  {
+    ...source,
+    anchor: { ...source.anchor, sourceUrl: 'https://example.com/other' },
+  },
+])(
+  'rejects an unauthorized or different-page source before movement',
+  async candidate => {
+    const f = fixture()
+    expect(await f.locate(candidate)).toBe(false)
+    expect(f.deps.snapshotScroll).not.toHaveBeenCalled()
+    expect(f.deps.reveal).not.toHaveBeenCalled()
+    expect(f.highlight()).toBe('prior')
+  }
+)
+
+it.each([
+  (scope: LocateScope) => {
+    scope.navigationGeneration++
+  },
+  (scope: LocateScope) => {
+    scope.document = document.implementation.createHTMLDocument()
+  },
+  (scope: LocateScope) => {
+    scope.learningSession = null
+  },
+  (scope: LocateScope) => {
+    scope.accountGeneration++
+  },
+])('rejects a queued request when its captured scope changes', async change => {
+  const f = fixture()
+  const request = f.locate(source)
+  change(f.scope)
+  expect(await request).toBe(false)
+  expect(f.deps.snapshotScroll).not.toHaveBeenCalled()
+})
+
+it.each([
+  (scope: LocateScope) => {
+    scope.navigationGeneration++
+  },
+  (scope: LocateScope) => {
+    scope.document = document.implementation.createHTMLDocument()
+  },
+])('does not restore the viewport in a successor page', async navigate => {
+  const f = fixture()
+  f.deps.reveal.mockImplementation(async (_, operation) => {
+    f.move(operation)
+    navigate(f.scope)
+  })
+  expect(await f.locate(source)).toBe(false)
+  expect(f.deps.restore).not.toHaveBeenCalled()
+  expect(f.deps.commitHighlight).not.toHaveBeenCalled()
+})
+
+it.each([
+  'account',
+  'visibility',
+  'cleared highlight',
+  'replaced highlight',
+  'removed sentence',
+])('rolls back both axes on %s failure', async reason => {
+  const f = fixture()
+  f.deps.reveal.mockImplementation(async (_, operation) => {
+    f.move(operation)
+    switch (reason) {
+      case 'account':
+        f.scope.accountGeneration++
+        break
+      case 'visibility':
+        f.deps.visible.mockReturnValue(false)
+        break
+      case 'cleared highlight':
+        f.replaceHighlight(null)
+        break
+      case 'replaced highlight':
+        f.replaceHighlight('new')
+        break
+      case 'removed sentence':
+        f.root.textContent = 'Gone'
+        break
+    }
+  })
+  expect(await f.locate(source)).toBe(false)
+  expect(f.scroll()).toEqual({ x: 3, y: 8 })
+  expect(f.deps.commitHighlight).not.toHaveBeenCalled()
+  expect(f.highlight()).toBe(
+    reason === 'cleared highlight'
+      ? null
+      : reason === 'replaced highlight'
+        ? 'new'
+        : 'prior'
+  )
+})
+
+function deferredOperation() {
+  let finish!: () => void
+  let started!: (operation: LocateOperation) => void
+  const ready = new Promise<LocateOperation>(resolve => {
+    started = resolve
+  })
+  const pending = new Promise<void>(resolve => {
+    finish = resolve
+  })
+  return {
+    ready,
+    finish,
+    run: (operation: LocateOperation) => {
+      started(operation)
+      return pending
+    },
+  }
+}
+
+function deferRestore(f: ReturnType<typeof fixture>) {
+  const restore = deferredOperation()
+  f.deps.restore.mockImplementationOnce(async (saved, operation) => {
+    await restore.run(operation)
+    operation.mutate(() => f.writeScroll(saved))
+  })
+  return restore
+}
+
+it.each(['abort', 'timeout'])(
+  'serializes %s rollback and revokes delayed reveal writes',
+  async kind => {
+    const f = fixture()
+    jest.useFakeTimers()
+    try {
+      const reveal = deferredOperation()
+      const restore = deferRestore(f)
+      const cancellation = new AbortController()
+      f.deps.reveal.mockImplementationOnce((_, operation) => {
+        f.move(operation)
+        return reveal.run(operation)
+      })
+      const older = f.locate(source, cancellation.signal)
+      const revealOperation = await reveal.ready
+      const later = f.locate(source)
+      if (kind === 'abort') cancellation.abort()
+      else await jest.advanceTimersByTimeAsync(50)
+      const restoreOperation = await restore.ready
+      expect(f.deps.snapshotScroll).toHaveBeenCalledTimes(1)
+      expect(revealOperation.signal.aborted).toBe(true)
+      // The restoration adapter succeeds before the next transaction starts.
+      restore.finish()
+      expect(await older).toBe(false)
+      expect(restoreOperation.signal.aborted).toBe(true)
+      expect(await later).toBe(true)
+      expect(f.deps.snapshotScroll.mock.results[1].value).toEqual({
+        x: 3,
+        y: 8,
+      })
+      const highlight = f.highlight()
+      revealOperation.mutate(() => {
+        f.writeScroll({ x: 0, y: 0 })
+        f.replaceHighlight('stale')
+      })
+      reveal.finish()
+      expect(f.highlight()).toBe(highlight)
+      expect(f.scroll()).toEqual({ x: 30, y: 80 })
+    } finally {
+      jest.useRealTimers()
+    }
+  }
+)
+
+it('bounds restoration and revokes its writes before the next request', async () => {
+  const f = fixture()
+  jest.useFakeTimers()
+  try {
+    const restore = deferRestore(f)
+    f.deps.visible.mockReturnValueOnce(false)
+    const older = f.locate(source)
+    const lifetime = await restore.ready
+    const later = f.locate(source)
+    f.replaceHighlight('replacement during rollback')
+    await jest.advanceTimersByTimeAsync(50)
+    expect(await older).toBe(false)
+    expect(await later).toBe(true)
+    const highlight = f.highlight()
+    expect(lifetime.signal.aborted).toBe(true)
+    lifetime.mutate(() => {
+      f.writeScroll({ x: 0, y: 0 })
+      f.replaceHighlight('stale')
+    })
+    restore.finish()
+    await Promise.resolve()
+    expect(f.highlight()).toBe(highlight)
+    expect(f.scroll()).toEqual({ x: 30, y: 80 })
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+it('revokes a pending restoration on same-URL navigation', async () => {
+  const f = fixture()
+  const restore = deferRestore(f)
+  f.deps.visible.mockReturnValueOnce(false)
+  const older = f.locate(source)
+  await restore.ready
+  f.scope.navigationGeneration++
+  f.replaceHighlight(null)
+  f.writeScroll({ x: 400, y: 500 })
+  restore.finish()
+  expect(await older).toBe(false)
+  expect(f.scroll()).toEqual({ x: 400, y: 500 })
+  expect(f.highlight()).toBeNull()
+})
