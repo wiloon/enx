@@ -203,3 +203,28 @@ export const silenceConsole = () => {
   for (const m of ['log', 'debug', 'warn', 'error'] as const)
     jest.spyOn(console, m).mockImplementation(() => {})
 }
+
+// Stub the layout inputs only. Resize events still run the production
+// Tomeshelf watcher and its scheduled refresh in the content script.
+export function paginatedArticle() {
+  document.head.innerHTML = '<meta name="generator" content="tomeshelf 1.0.0">'
+  const article = document.querySelector('article')!
+  article.id = 'tomeshelf-content'
+  Object.assign(article.style, {
+    overflowX: 'hidden',
+    columnWidth: '240px',
+    writingMode: 'horizontal-tb',
+  })
+  Object.defineProperty(article, 'computedStyleMap', {
+    value: () => new Map([['block-size', '96px']]),
+  })
+  const original = globalThis.ResizeObserver
+  globalThis.ResizeObserver = jest.fn(() => ({
+    observe: jest.fn(),
+    disconnect: jest.fn(),
+    unobserve: jest.fn(),
+  }))
+  return () => {
+    globalThis.ResizeObserver = original
+  }
+}

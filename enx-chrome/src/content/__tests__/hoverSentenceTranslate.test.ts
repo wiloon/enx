@@ -14,6 +14,8 @@ import {
   lookupAnswer,
   SPA_ORIGINS,
   textHolding,
+  paginatedArticle,
+  FakeNavigation,
 } from '@/test/contentPageDriver'
 import {
   HOVER_SENTENCE_SHADE_KEY,
@@ -167,7 +169,7 @@ afterEach(() => {
 const enable = async (spa = false) => {
   const send = await loadContentScript(spa ? SPA_ORIGINS : {})
   const done = send({ action: 'enxRun' })
-  if (spa) await jest.advanceTimersByTimeAsync(150)
+  if (spa || document.querySelector('meta[name="generator"]')) await jest.advanceTimersByTimeAsync(150)
   await settle()
   expect(await done).toMatchObject({ success: true })
   await settle()
@@ -705,6 +707,68 @@ describe('hover sentence translate send and highlight', () => {
     await advancePastDwell()
     expect(hoverButton()).toBeNull()
   })
+
+  it.each(['click', 'key', 'new highlight', 'enxStop', 'accountChanged', 'sessionExpired', 'document'])(
+    'restores a hover sentence without side effects and cancels a queued refresh on %s',
+    async cause => {
+      const restoreLayout = paginatedArticle()
+      const navigation = new FakeNavigation()
+      ;(window as { navigation?: unknown }).navigation = navigation
+      const read = (chrome.storage.local.get as jest.Mock).getMockImplementation()!
+      ;(chrome.storage.local.get as jest.Mock).mockImplementation(key =>
+        key === 'enx-word-highlight-enabled' ? Promise.resolve({ [key]: false }) : read(key)
+      )
+      const active = () => washRange('enx-active-sentence')
+      try {
+        const send = await enable()
+        await moveToWord('#one', 'residence')
+        await advancePastDwell()
+        await clickHoverButton()
+        expect(active()?.toString().replace(/\s+/g, ' ')).toBe(SECOND_SENTENCE)
+        expect(sent.some(m => m.type === 'recordReadingPosition')).toBe(true)
+        expect(sent.some(m => m.type === 'openSentencePanel')).toBe(true)
+        const baseline = sent.slice()
+        const old = active()
+        const text = textHolding('#one', 'residence')
+        text.replaceWith(document.createTextNode(text.data))
+        window.dispatchEvent(new Event('resize'))
+        await jest.advanceTimersByTimeAsync(32)
+        expect(active()).not.toBe(old)
+        expect(active()?.toString().replace(/\s+/g, ' ')).toBe(SECOND_SENTENCE)
+        expect(CSS.highlights.has('enx-clicked-word')).toBe(false)
+        expect(sent).toEqual(baseline)
+
+        if (cause === 'new highlight') {
+          await moveToWord('#two', 'Another')
+          await advancePastDwell()
+          expect(active()?.toString().replace(/\s+/g, ' ')).toBe(SECOND_SENTENCE)
+        }
+        const frames = jest.spyOn(window, 'requestAnimationFrame')
+        window.dispatchEvent(new Event('resize'))
+        const late = frames.mock.calls.at(-1)?.[0]
+        expect(late).toBeDefined()
+        if (cause === 'new highlight') {
+          await clickHoverButton()
+        } else if (cause === 'click') {
+          document.body.click()
+        } else if (cause === 'key') {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }))
+        } else if (cause === 'document') {
+          navigation.navigate('http://localhost/books/x/read/2')
+          document.querySelector('article')!.innerHTML = '<p>A replacement document.</p>'
+        } else {
+          await send({ action: cause })
+        }
+        late!(performance.now())
+        await jest.advanceTimersByTimeAsync(200)
+        expect(active()?.toString()).toBe(cause === 'new highlight'
+          ? 'Another sentence lives here for dismissal tests.' : undefined)
+        expect(CSS.highlights.has('enx-clicked-word')).toBe(false)
+      } finally {
+        restoreLayout()
+      }
+    }
+  )
 
   it.each(['hover', 'popover', 'selection'])(
     'stores the exact repeated sentence from %s in the owning tab',

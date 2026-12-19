@@ -1024,3 +1024,42 @@ export async function openSidePanel(
   )
   return panel
 }
+
+interface StoredPosition {
+  sentence: string
+  occurredAt: number
+  touchedAt: number
+}
+
+/** The stored position of the fixture's book, for whoever is signed in. */
+export async function storedPosition(
+  context: BrowserContext,
+  bookKey: string
+): Promise<StoredPosition | null> {
+  const [sw] = context.serviceWorkers()
+  return sw.evaluate(async key => {
+    const items = await chrome.storage.local.get(null)
+    for (const [name, value] of Object.entries(items)) {
+      if (!name.startsWith('readingPositions:')) continue
+      const book = (
+        value as {
+          books: Record<
+            string,
+            {
+              position: { sentence: string; occurredAt: number }
+              touchedAt: number
+            }
+          >
+        }
+      ).books[key]
+      if (book) {
+        return {
+          sentence: book.position.sentence,
+          occurredAt: book.position.occurredAt,
+          touchedAt: book.touchedAt,
+        }
+      }
+    }
+    return null
+  }, bookKey)
+}

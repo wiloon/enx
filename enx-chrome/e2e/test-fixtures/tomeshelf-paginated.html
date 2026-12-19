@@ -2,6 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="generator" content="tomeshelf 1.0.0-e2e">
+<meta name="tomeshelf:book" content="pagination-fixture">
 <meta name="tomeshelf:restores-position" content="true">
 <title>Tomeshelf pagination</title>
 <style>
@@ -24,6 +25,7 @@
 <div id="clip"><div id="reader"><article id="tomeshelf-content"><p></p></article></div></div>
 <script>
   const options = new URLSearchParams(location.search)
+  if (options.has('resume')) document.querySelector('meta[name="tomeshelf:restores-position"]').remove()
   const article = document.querySelector('article')
   const reader = options.has('wrapper') ? article.parentElement : article
   reader.className = 'scroller'

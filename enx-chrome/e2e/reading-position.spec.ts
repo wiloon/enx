@@ -8,50 +8,16 @@
 import type { BrowserContext, Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
-import { clickWord, enableLearningMode, mockBackendFetch } from './helpers'
+import {
+  clickWord,
+  enableLearningMode,
+  mockBackendFetch,
+  storedPosition,
+} from './helpers'
 
 const PAGE = '/reading-position.html'
 const SENTENCE = 'The captain read chart number 150 slowly.'
 const WRITE_DEBOUNCE_MS = 2000
-
-interface StoredPosition {
-  sentence: string
-  occurredAt: number
-  touchedAt: number
-}
-
-/** The stored position of the fixture's book, for whoever is signed in. */
-async function storedPosition(
-  context: BrowserContext,
-  bookKey: string
-): Promise<StoredPosition | null> {
-  const [sw] = context.serviceWorkers()
-  return sw.evaluate(async key => {
-    const items = await chrome.storage.local.get(null)
-    for (const [name, value] of Object.entries(items)) {
-      if (!name.startsWith('readingPositions:')) continue
-      const book = (
-        value as {
-          books: Record<
-            string,
-            {
-              position: { sentence: string; occurredAt: number }
-              touchedAt: number
-            }
-          >
-        }
-      ).books[key]
-      if (book) {
-        return {
-          sentence: book.position.sentence,
-          occurredAt: book.position.occurredAt,
-          touchedAt: book.touchedAt,
-        }
-      }
-    }
-    return null
-  }, bookKey)
-}
 
 async function sidePanelsOpen(context: BrowserContext): Promise<number> {
   const [sw] = context.serviceWorkers()
