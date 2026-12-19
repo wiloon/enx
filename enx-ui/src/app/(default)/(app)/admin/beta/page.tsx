@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -24,7 +24,7 @@ import {
 } from '@/lib/adminBeta'
 import { toLocalISODate } from '@/lib/statsWindow'
 import type { AdminBetaProgram, JoinCreditsExpiry } from '@/types/adminBeta'
-import type { BetaLink, BetaLinkInput, BetaMember, BetaProgram } from '@/types'
+import type { BetaLink, BetaLinkInput, BetaMember } from '@/types'
 
 const MIN_CLAIMS = 1
 const MAX_CLAIMS = 1000
@@ -34,6 +34,7 @@ const date = (ms: number) => new Date(ms).toLocaleDateString()
 // Beta programs, their invite links and members (ADR-102 Decision 7).
 export default function AdminBetaPage() {
   const queryClient = useQueryClient()
+  const [archivedView, setArchivedView] = useState(false)
   const [name, setName] = useState('')
   // null until the admin edits the field, so it shows the default meanwhile.
   const [creditsText, setCreditsText] = useState<string | null>(null)
@@ -46,6 +47,62 @@ export default function AdminBetaPage() {
         'Failed to load beta programs'
       ),
   })
+  const pendingArchive = useRef(new Set<number>())
+  const [archiveState, setArchiveState] = useState<
+    Record<number, { pending: boolean; error?: string }>
+  >({})
+  const archive = useMutation({
+    mutationFn: async (program: AdminBetaProgram) => {
+      const restoring = program.archived_at != null
+      return unwrap(
+        await (restoring
+          ? apiService.adminRestoreBetaProgram(program.id)
+          : apiService.adminArchiveBetaProgram(program.id)),
+        restoring ? 'Failed to restore program' : 'Failed to archive program'
+      ).program
+    },
+    onSuccess: async (updated) => {
+      await queryClient.cancelQueries({ queryKey: ['admin-beta-programs'] })
+      queryClient.setQueryData<NonNullable<typeof programs.data>>(
+        ['admin-beta-programs'],
+        (previous) =>
+          previous && {
+            ...previous,
+            programs: previous.programs.map((p) =>
+              p.id === updated.id ? updated : p
+            ),
+          }
+      )
+      await queryClient.invalidateQueries({ queryKey: ['admin-beta-programs'] })
+    },
+    onSettled: (_updated, error, program) => {
+      pendingArchive.current.delete(program.id)
+      setArchiveState((previous) => ({
+        ...previous,
+        [program.id]: { pending: false, error: error?.message },
+      }))
+    },
+  })
+  const changeArchive = (program: AdminBetaProgram) => {
+    const current = queryClient
+      .getQueryData<NonNullable<typeof programs.data>>(['admin-beta-programs'])
+      ?.programs.find((p) => p.id === program.id)
+    if (
+      pendingArchive.current.has(program.id) ||
+      !current ||
+      current.archived_at !== program.archived_at
+    )
+      return
+    pendingArchive.current.add(program.id)
+    setArchiveState((previous) => ({
+      ...previous,
+      [program.id]: { pending: true },
+    }))
+    archive.mutate(program)
+  }
+  const visiblePrograms = programs.data?.programs.filter(
+    (program) => (program.archived_at != null) === archivedView
+  )
   const defaultJoinCredits = programs.data?.default_join_credits ?? null
   const creditsValue =
     creditsText ??
@@ -207,30 +264,67 @@ export default function AdminBetaPage() {
         </p>
       )}
 
+      <div role="group" aria-label="Program view" className="mb-4 flex gap-2">
+        <Button
+          variant={archivedView ? 'outline' : 'brand'}
+          aria-pressed={!archivedView}
+          onClick={() => setArchivedView(false)}
+        >
+          Unarchived
+        </Button>
+        <Button
+          variant={archivedView ? 'brand' : 'outline'}
+          aria-pressed={archivedView}
+          onClick={() => setArchivedView(true)}
+        >
+          Archived
+        </Button>
+      </div>
       {programs.isLoading && <p className="text-muted-foreground">Loading…</p>}
       {programs.error && (
         <p role="alert" className="text-sm text-destructive">
           {(programs.error as Error).message}
         </p>
       )}
-      {programs.data?.programs.length === 0 && (
-        <p className="text-muted-foreground">No beta programs yet.</p>
+      {visiblePrograms?.length === 0 && (
+        <p className="text-muted-foreground">
+          {archivedView
+            ? 'No archived beta programs.'
+            : 'No unarchived beta programs.'}
+        </p>
       )}
 
       <div className="space-y-6">
-        {programs.data?.programs.map((p) => (
-          <ProgramCard key={p.id} program={p} />
+        {visiblePrograms?.map((p) => (
+          <ProgramCard
+            key={p.id}
+            program={p}
+            archivePending={archiveState[p.id]?.pending ?? false}
+            archiveError={archiveState[p.id]?.error}
+            onArchive={() => changeArchive(p)}
+          />
         ))}
       </div>
     </div>
   )
 }
 
-function ProgramCard({ program }: { program: AdminBetaProgram }) {
+function ProgramCard({
+  program,
+  archivePending,
+  archiveError,
+  onArchive,
+}: {
+  program: AdminBetaProgram
+  archivePending: boolean
+  archiveError?: string
+  onArchive: () => void
+}) {
   const queryClient = useQueryClient()
   const [confirmingEnd, setConfirmingEnd] = useState(false)
   // null while the extend form is closed.
   const [extendDate, setExtendDate] = useState<string | null>(null)
+  const archived = program.archived_at != null
   const ended = program.ended_at !== null
 
   const end = useMutation({
@@ -253,7 +347,7 @@ function ProgramCard({ program }: { program: AdminBetaProgram }) {
   })
 
   const now = new Date()
-  const extendable = canExtend(program, now)
+  const extendable = !archived && canExtend(program, now)
 
   const extend = useMutation({
     mutationFn: async (endsAt: number) =>
@@ -288,6 +382,7 @@ function ProgramCard({ program }: { program: AdminBetaProgram }) {
             {program.ended_at !== null && (
               <> · Ended {date(program.ended_at)}</>
             )}
+            {archived && <> · Archived</>}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -300,7 +395,17 @@ function ProgramCard({ program }: { program: AdminBetaProgram }) {
               Extend
             </Button>
           )}
-          {!ended && !confirmingEnd && (
+          {program.archived_at !== undefined && (ended || archived) && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={archivePending}
+              onClick={onArchive}
+            >
+              {archived ? 'Restore' : 'Archive'}
+            </Button>
+          )}
+          {!archived && !ended && !confirmingEnd && (
             <Button
               size="sm"
               variant="outline"
@@ -367,7 +472,7 @@ function ProgramCard({ program }: { program: AdminBetaProgram }) {
             {(extend.error as Error).message}
           </p>
         )}
-        {confirmingEnd && (
+        {!archived && confirmingEnd && (
           <Confirm
             label={`End ${program.name}`}
             message="End this program? Its active members lose their membership and its links stop working."
@@ -383,6 +488,11 @@ function ProgramCard({ program }: { program: AdminBetaProgram }) {
         {end.error && (
           <p role="alert" className="text-sm text-destructive">
             {(end.error as Error).message}
+          </p>
+        )}
+        {archiveError && (
+          <p role="alert" className="text-sm text-destructive">
+            {archiveError}
           </p>
         )}
         <LinksSection program={program} />
@@ -432,7 +542,7 @@ function Confirm({
   )
 }
 
-function LinksSection({ program }: { program: BetaProgram }) {
+function LinksSection({ program }: { program: AdminBetaProgram }) {
   const queryClient = useQueryClient()
   const key = ['admin-beta-links', program.id]
   const [maxClaims, setMaxClaims] = useState('1')
@@ -555,7 +665,7 @@ function LinksSection({ program }: { program: BetaProgram }) {
                   Copied
                 </span>
               )}
-              {l.revoked_at === null && (
+              {program.archived_at == null && l.revoked_at === null && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -570,7 +680,7 @@ function LinksSection({ program }: { program: BetaProgram }) {
         ))}
       </ul>
 
-      {program.ended_at === null && (
+      {program.archived_at == null && program.ended_at === null && (
         <form
           className="grid gap-3 sm:grid-cols-3"
           onSubmit={(e) => {
@@ -626,7 +736,7 @@ function LinksSection({ program }: { program: BetaProgram }) {
   )
 }
 
-function MembersSection({ program }: { program: BetaProgram }) {
+function MembersSection({ program }: { program: AdminBetaProgram }) {
   const queryClient = useQueryClient()
   const key = ['admin-beta-members', program.id]
   const [removing, setRemoving] = useState<BetaMember | null>(null)
@@ -685,16 +795,18 @@ function MembersSection({ program }: { program: BetaProgram }) {
                 </p>
               )}
             </div>
-            {m.ended_at === null && removing?.id !== m.id && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setRemoving(m)}
-              >
-                Remove
-              </Button>
-            )}
-            {removing?.id === m.id && (
+            {program.archived_at == null &&
+              m.ended_at === null &&
+              removing?.id !== m.id && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setRemoving(m)}
+                >
+                  Remove
+                </Button>
+              )}
+            {program.archived_at == null && removing?.id === m.id && (
               <div className="basis-full">
                 <Confirm
                   label={`Remove ${m.email}`}

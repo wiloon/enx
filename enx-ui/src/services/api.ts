@@ -501,6 +501,22 @@ export class ApiService {
     })
   }
 
+  async adminArchiveBetaProgram(
+    id: number
+  ): Promise<ApiResponse<{ success: boolean; program: AdminBetaProgram }>> {
+    return this.makeRequest(`/api/admin/beta/programs/${id}/archive`, {
+      method: 'POST',
+    })
+  }
+
+  async adminRestoreBetaProgram(
+    id: number
+  ): Promise<ApiResponse<{ success: boolean; program: AdminBetaProgram }>> {
+    return this.makeRequest(`/api/admin/beta/programs/${id}/restore`, {
+      method: 'POST',
+    })
+  }
+
   async adminListBetaLinks(
     programId: number
   ): Promise<ApiResponse<{ success: boolean; links: BetaLink[] }>> {

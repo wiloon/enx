@@ -11,6 +11,7 @@ export type JoinCreditsExpiry =
 // `ends_at` is the scheduled end (Unix ms); null on programs from before it
 // existed (ADR-123). A missing `join_credits_expiry` reads as never.
 export type AdminBetaProgram = BetaProgram & {
+  archived_at?: number | null
   join_credits?: number
   ends_at?: number | null
   join_credits_expiry?: JoinCreditsExpiry
