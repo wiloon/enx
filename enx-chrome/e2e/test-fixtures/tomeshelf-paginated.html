@@ -42,6 +42,9 @@
     'The otter swims.',
     'The zebra grazes.',
   ].map(sentence => sentence + '<br>Read this line.<br>Read another line.<br>Read the last line.').join('<br>')
+  if (options.has('sentence-marks')) {
+    article.querySelector('p').innerHTML = article.querySelector('p').innerHTML.replaceAll('<br>', '<br> ')
+  }
   let marker, head, tail
   function removeMarker() {
     if (!marker) return

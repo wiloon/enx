@@ -306,6 +306,139 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
     await expect.poll(() => registeredWords(page)).toEqual(['cat'])
   })
 
+  test('restores sentence and clicked word after a marked spread narrows', async ({
+    page,
+    extensionId,
+    context,
+    signedIn: _signedIn,
+  }) => {
+    await openPaginated(page, extensionId, '?markers&restored&sentence-marks')
+    const article = page.locator('#tomeshelf-content')
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('#clip')!.style.width = '480px'
+      document.querySelector<HTMLElement>('#tomeshelf-content')!.style.width =
+        '480px'
+      // The fixture's page-start marker splits the clicked word's text node.
+      ;(window as unknown as { placeMarker(word: string): void }).placeMarker(
+        'heron'
+      )
+    })
+    await article.evaluate(el => (el.scrollLeft = 480))
+    const panel = await openSidePanel(
+      context,
+      extensionId,
+      paginatedPath + '?markers&restored&sentence-marks'
+    )
+    const popover = await clickWord(
+      page,
+      'heron',
+      '#tomeshelf-content span:not([data-tomeshelf-page-start])'
+    )
+    await popover.getByTestId('word-popover-sentence-translation').click()
+    await expect(panel.getByTestId('sidepanel-sentence')).toContainText(
+      'The heron flies.'
+    )
+    await page.bringToFront()
+    const marks = () =>
+      page.evaluate(() =>
+        ['enx-active-sentence', 'enx-clicked-word'].map(name =>
+          Array.from(CSS.highlights.get(name) ?? [], range => ({
+            text: range.toString(),
+            visible: Array.from((range as Range).getClientRects()).some(
+              rect =>
+                rect.width > 0 &&
+                rect.height > 0 &&
+                rect.left <
+                  document.querySelector('#clip')!.getBoundingClientRect()
+                    .right &&
+                rect.right >
+                  document.querySelector('#clip')!.getBoundingClientRect().left
+            ),
+          }))
+        )
+      )
+    const expected = [
+      [{ text: 'The heron flies.', visible: true }],
+      [{ text: 'heron', visible: true }],
+    ]
+    await expect.poll(marks).toEqual(expected)
+    await page.evaluate(() => {
+      document.querySelector<HTMLElement>('#clip')!.style.width = '210px'
+      document.querySelector<HTMLElement>('#tomeshelf-content')!.style.width =
+        '240px'
+      ;(window as unknown as { placeMarker(word: string): void }).placeMarker(
+        'flies'
+      )
+    })
+    await article.evaluate(el => (el.scrollLeft = 480))
+    await expectMarkerRanges(page, ['flies'])
+    await expect.poll(marks).toEqual(expected)
+
+    // Pause frames in the content script's isolated world, leaving the
+    // fixture's own frames and Playwright's polling free to run.
+    await afterNextFrames(page)
+    const cdp = await context.newCDPSession(page)
+    const worlds: number[] = []
+    cdp.on('Runtime.executionContextCreated', ({ context: world }) => {
+      if (world.auxData?.type === 'isolated') worlds.push(world.id)
+    })
+    await cdp.send('Runtime.enable')
+    let extensionWorld: number | undefined
+    for (const contextId of worlds) {
+      const { result } = await cdp.send('Runtime.evaluate', {
+        contextId,
+        expression: 'globalThis.chrome?.runtime?.id',
+      })
+      if (result.value === extensionId) extensionWorld = contextId
+    }
+    expect(extensionWorld).toBeDefined()
+    const inContent = async (expression: string) => {
+      const response = await cdp.send('Runtime.evaluate', {
+        contextId: extensionWorld,
+        expression,
+        returnByValue: true,
+      })
+      expect(response.exceptionDetails).toBeUndefined()
+      return response.result.value
+    }
+    await inContent(`(() => {
+      const native = window.requestAnimationFrame;
+      const queued = [];
+      window.requestAnimationFrame = callback => queued.push(callback);
+      window.enxReleaseFrames = () => {
+        window.requestAnimationFrame = native;
+        const count = queued.length;
+        for (const callback of queued) callback(performance.now());
+        return count;
+      };
+      window.enxPendingFrames = () => queued.length;
+    })()`)
+    try {
+      await page.evaluate(() =>
+        (window as unknown as { placeMarker(word: string): void }).placeMarker(
+          'heron'
+        )
+      )
+      await expect
+        .poll(() => inContent('window.enxPendingFrames()'))
+        .toBeGreaterThan(0)
+      await page.keyboard.press('Shift')
+      await expect.poll(marks).toEqual([[], []])
+    } finally {
+      expect(await inContent('window.enxReleaseFrames()')).toBeGreaterThan(0)
+      await cdp.detach()
+    }
+    await expectMarkerRanges(page, ['heron', 'flies'])
+    await expect.poll(marks).toEqual([[], []])
+    await page.evaluate(() =>
+      (window as unknown as { placeMarker(word: string): void }).placeMarker(
+        'flies'
+      )
+    )
+    await expectMarkerRanges(page, ['flies'])
+    await expect.poll(marks).toEqual([[], []])
+  })
+
   test('collects current split text after initial review loading', async ({
     page,
     context,
