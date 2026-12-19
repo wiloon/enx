@@ -1,4 +1,5 @@
 import { test, expect, skipWithoutLogin } from './fixtures'
+import type { Page } from '@playwright/test'
 import type { MeData } from '@/types'
 
 // The closed-beta claim page (ADR-102 Decision 6) through the production
@@ -17,14 +18,7 @@ const me: MeData = {
   betaPrograms: [],
 }
 
-test('a signed-out visitor sees the invite and Create account carries the claim return path', async ({
-  page,
-}) => {
-  let signedInRequests = 0
-  await page.route('**/api/beta/invites/**', (route) => {
-    signedInRequests++
-    return route.abort()
-  })
+async function stubPreview(page: Page, joinCreditsExpiry?: { kind: 'never' }) {
   await page.route('**/api/beta/invite-previews/**', (route) =>
     route.fulfill({
       status: 200,
@@ -34,9 +28,33 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
         state: 'claimable',
         programName: 'Spring beta',
         credits: 1200,
+        joinCreditsExpiry,
       }),
     })
   )
+}
+
+test('a signed-out visitor sees amount-only credits when expiry is unspecified', async ({
+  page,
+}) => {
+  await stubPreview(page)
+  await page.goto(RETURN_PATH)
+  await expect(
+    page.getByText('1,200 credits that pay for the AI features', {
+      exact: true,
+    })
+  ).toBeVisible()
+})
+
+test('a signed-out visitor sees the invite and Create account carries the claim return path', async ({
+  page,
+}) => {
+  let signedInRequests = 0
+  await page.route('**/api/beta/invites/**', (route) => {
+    signedInRequests++
+    return route.abort()
+  })
+  await stubPreview(page, { kind: 'never' })
 
   await page.goto(RETURN_PATH)
   await expect(page.getByText('Spring beta')).toBeVisible()
@@ -48,7 +66,52 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
   await expect(page.getByRole('button', { name: 'Join the beta' })).toHaveCount(
     0
   )
-  await page.getByRole('link', { name: 'Create account', exact: true }).click()
+  const main = page.getByRole('main')
+  const divider = main.getByRole('separator')
+  const create = main.getByRole('link', { name: 'Create account', exact: true })
+  const signIn = main.getByRole('link', { name: 'Sign in', exact: true })
+  const intro = main.getByText(
+    'Create an account or sign in to join this beta.'
+  )
+  await expect(divider).toBeVisible()
+  await expect(
+    main.getByRole('heading', { name: 'What Catglish does' })
+  ).toBeVisible()
+  await expect(
+    main.getByRole('heading', { name: 'What beta members get' })
+  ).toBeVisible()
+  await expect(create).toBeVisible()
+  await expect(signIn).toBeVisible()
+  await expect(signIn).toHaveAttribute(
+    'href',
+    '/sign-in?redirect_url=%2Fjoin%2Fabc'
+  )
+  await expect(create).toHaveAttribute(
+    'href',
+    '/sign-up?redirect_url=%2Fjoin%2Fabc'
+  )
+  const line = (await divider.boundingBox())!
+  const details = (await main
+    .getByRole('link', { name: 'Full beta details' })
+    .boundingBox())!
+  const introBox = (await intro.boundingBox())!
+  const createBox = (await create.boundingBox())!
+  const signInBox = (await signIn.boundingBox())!
+  expect(details.y + details.height).toBeLessThan(line.y)
+  expect(signInBox.y).toBeGreaterThanOrEqual(createBox.y)
+  expect(signInBox.y + signInBox.height).toBeLessThanOrEqual(
+    createBox.y + createBox.height
+  )
+  expect(introBox.y).toBeGreaterThan(line.y)
+  expect(introBox.x).toBe(line.x)
+  expect(createBox.x).toBe(line.x)
+  expect(signInBox.x).toBeGreaterThan(createBox.x + createBox.width)
+  expect(createBox.y).toBeGreaterThan(introBox.y + introBox.height)
+  expect(createBox.y - introBox.y - introBox.height).toBeLessThanOrEqual(16)
+  await create.focus()
+  await page.keyboard.press('Tab')
+  await expect(signIn).toBeFocused()
+  await create.click()
 
   await expect(page).toHaveURL(/\/sign-up/)
   const redirect = new URL(page.url()).searchParams.get('redirect_url')

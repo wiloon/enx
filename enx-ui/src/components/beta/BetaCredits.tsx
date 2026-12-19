@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl'
 import { useQuery } from '@tanstack/react-query'
 import { apiService } from '@/services/api'
+import type { JoinCreditsExpiry } from '@/types/adminBeta'
 
 // The join-credits sentence of /beta. Only an invite knows the amount, so the
 // amount shows only for a link the visitor could still join through; every
@@ -14,18 +15,19 @@ export default function BetaCredits({ token }: { token?: string }) {
 
 function Credits({
   amount,
-  expiryDays,
+  expiry,
 }: {
   amount?: number
-  expiryDays?: number
+  expiry?: JoinCreditsExpiry
 }) {
   const t = useTranslations('Beta')
   let text: string
   if (amount === undefined) text = t('getCredits')
-  else if (expiryDays === undefined)
-    text = t('getCreditsAmount', { credits: amount })
-  else
-    text = t('getCreditsAmountExpiring', { credits: amount, days: expiryDays })
+  else if (expiry?.kind === 'never')
+    text = t('getCreditsAmountNever', { credits: amount })
+  else if (expiry?.kind === 'days' && expiry.days !== undefined)
+    text = t('getCreditsAmountExpiring', { credits: amount, days: expiry.days })
+  else text = t('getCreditsAmount', { credits: amount })
   return <p className="leading-relaxed">{text}</p>
 }
 
@@ -43,8 +45,5 @@ function InviteCredits({ token }: { token: string }) {
     preview?.state === 'claimable' && typeof preview.credits === 'number'
       ? preview.credits
       : undefined
-  const expiry = preview?.joinCreditsExpiry
-  const expiryDays =
-    amount !== undefined && expiry?.kind === 'days' ? expiry.days : undefined
-  return <Credits amount={amount} expiryDays={expiryDays} />
+  return <Credits amount={amount} expiry={preview?.joinCreditsExpiry} />
 }

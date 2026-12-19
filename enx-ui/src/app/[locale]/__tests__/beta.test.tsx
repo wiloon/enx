@@ -32,7 +32,10 @@ const COPY = {
       'Who can join',
     ],
     title: 'Catglish Beta',
-    credits: /Free credits, added to your account as soon as you join/,
+    credits:
+      'Free credits are added to your account as soon as you join. You can use them for all AI features.',
+    intro:
+      "Catglish is in beta. We're inviting a small group of users to try Catglish and get early access to new features. In return, we ask for honest feedback.",
     founding: /beta testers will get a founding-member thank-you/,
     telegram: /you'll get an email with a link to the tester group on Telegram/,
     install: "can't be found by searching the Chrome Web Store",
@@ -62,7 +65,9 @@ const COPY = {
       '谁可以加入',
     ],
     title: 'Catglish 内测',
-    credits: /加入后立即发放免费积分到你的账户/,
+    credits: '加入后立即发放免费积分到你的账户。这些积分可用于所有 AI 功能。',
+    intro:
+      'Catglish 正处于内测阶段。我们邀请一小群用户试用 Catglish，并抢先体验新功能。作为回报，我们希望得到你的真实反馈。',
     founding: /内测用户将获得创始成员致谢/,
     telegram: /内含测试者 Telegram 群的链接/,
     install: '在 Chrome 应用商店搜索不到 Catglish',
@@ -153,6 +158,7 @@ describe.each(['en', 'zh'] as const)('the beta page (%s)', (locale) => {
     await renderBeta(locale)
     const main = screen.getByRole('main')
 
+    expect(main).toHaveTextContent(copy.intro)
     expect(main).toHaveTextContent(copy.credits)
     expect(main).not.toHaveTextContent(/Pro/)
     expect(main).not.toHaveTextContent(/Each beta round|每一轮内测各自/)

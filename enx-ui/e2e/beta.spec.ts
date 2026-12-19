@@ -6,13 +6,26 @@ import type { Page } from '@playwright/test'
 
 const AMOUNT = /^300 free credits, added to your account/
 const NO_AMOUNT =
-  /^Free credits, added to your account.*Your invite shows how many/
+  'Free credits are added to your account as soon as you join. You can use them for all AI features.'
 const AMOUNT_ZH = /^300 免费积分/
-const NO_AMOUNT_ZH = /^加入后立即发放免费积分到你的账户，具体数量见你的邀请/
+const NO_AMOUNT_ZH =
+  '加入后立即发放免费积分到你的账户。这些积分可用于所有 AI 功能。'
 
 const PAGES = [
-  { path: '/beta', amount: AMOUNT, none: NO_AMOUNT },
-  { path: '/zh/beta', amount: AMOUNT_ZH, none: NO_AMOUNT_ZH },
+  {
+    path: '/beta',
+    amount: AMOUNT,
+    none: NO_AMOUNT,
+    intro:
+      "Catglish is in beta. We're inviting a small group of users to try Catglish and get early access to new features. In return, we ask for honest feedback.",
+  },
+  {
+    path: '/zh/beta',
+    amount: AMOUNT_ZH,
+    none: NO_AMOUNT_ZH,
+    intro:
+      'Catglish 正处于内测阶段。我们邀请一小群用户试用 Catglish，并抢先体验新功能。作为回报，我们希望得到你的真实反馈。',
+  },
 ] as const
 
 async function stubPreview(
@@ -30,7 +43,7 @@ async function stubPreview(
   )
 }
 
-for (const { path, amount, none } of PAGES) {
+for (const { path, amount, none, intro } of PAGES) {
   test.describe(path, () => {
     test('shows the amount for a claimable invite', async ({ page }) => {
       await stubPreview(page, { state: 'claimable', credits: 300 })
@@ -45,7 +58,8 @@ for (const { path, amount, none } of PAGES) {
         return route.abort()
       })
       await page.goto(path)
-      await expect(page.getByText(none)).toBeVisible()
+      await expect(page.getByText(intro, { exact: true })).toBeVisible()
+      await expect(page.getByText(none, { exact: true })).toBeVisible()
       expect(requests).toBe(0)
     })
 

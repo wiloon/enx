@@ -126,6 +126,8 @@ export default function BetaJoin({ token }: { token: string }) {
   const known: Preview = notice === loaded.notice ? loaded : { notice }
 
   const pending = isLoading || preview.isPending
+  const showAuthActions =
+    !pending && claimed === null && !isAuthenticated && notice === 'claimable'
   let action: React.ReactNode
   if (pending) {
     action = <p className="text-muted-foreground">{t('loading')}</p>
@@ -144,7 +146,7 @@ export default function BetaJoin({ token }: { token: string }) {
         </div>
       </div>
     )
-  } else if (!isAuthenticated && notice === 'claimable') {
+  } else if (showAuthActions) {
     action = (
       <div className="space-y-3">
         <p className="text-muted-foreground">{t('signedOutIntro')}</p>
@@ -261,9 +263,16 @@ export default function BetaJoin({ token }: { token: string }) {
           </section>
         </>
       )}
-      <Card>
-        <CardContent className="pt-6 text-sm">{action}</CardContent>
-      </Card>
+      {showAuthActions ? (
+        <div className="space-y-4 text-sm">
+          <hr className="border-border" />
+          {action}
+        </div>
+      ) : (
+        <Card>
+          <CardContent className="pt-6 text-sm">{action}</CardContent>
+        </Card>
+      )}
     </main>
   )
 }
