@@ -43,7 +43,8 @@ type Program struct {
 	CreatedAt  time.Time
 	EndedAt    *time.Time
 	// EndsAt is the scheduled end; nil for a program created before it existed.
-	EndsAt *time.Time
+	EndsAt     *time.Time
+	ArchivedAt *time.Time
 }
 
 // MaxProgramSpan bounds how far ahead a program's end may lie: a loose safety
@@ -129,6 +130,8 @@ type AdminRepository interface {
 	// the program inside its transaction and returns an InvalidError or
 	// ErrProgramEnded for a refusal, changing nothing.
 	ExtendProgram(ctx context.Context, id int64, endsAt time.Time, now func() time.Time) (Program, error)
+	// SetProgramArchived changes only the archive timestamp under the writer lock.
+	SetProgramArchived(ctx context.Context, id int64, archived bool, now func() time.Time) (Program, error)
 	// CreateLink returns ErrProgramEnded under an ended program.
 	CreateLink(ctx context.Context, in LinkInput, now func() time.Time) (Link, error)
 	ListLinks(ctx context.Context, programID int64, at time.Time) ([]Link, error)
@@ -274,4 +277,16 @@ func newToken() (string, error) {
 		return "", err
 	}
 	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+// ValidateArchive permits archiving only an effectively ended program.
+func ValidateArchive(endedAt, endsAt *time.Time, at time.Time) error {
+	if EffectiveEnd(endedAt, endsAt, at) == nil {
+		return &InvalidError{Message: "Only ended beta programs can be archived."}
+	}
+	return nil
+}
+
+func (a *Admin) SetProgramArchived(ctx context.Context, id int64, archived bool) (Program, error) {
+	return a.repo.SetProgramArchived(ctx, id, archived, a.now)
 }

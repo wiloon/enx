@@ -27,7 +27,7 @@ func msPtr(ms *int64) *time.Time {
 }
 
 func programOf(p sqlitex.BetaProgram) beta.Program {
-	return beta.Program{ID: p.Id, Name: p.Name, JoinCredits: p.JoinCredits, JoinExpiry: beta.JoinExpiry{Days: p.JoinCreditsExpiryDays}, CreatedAt: time.UnixMilli(p.CreatedAt), EndedAt: msPtr(p.EndedAt), EndsAt: msPtr(p.EndsAt)}
+	return beta.Program{ID: p.Id, Name: p.Name, JoinCredits: p.JoinCredits, JoinExpiry: beta.JoinExpiry{Days: p.JoinCreditsExpiryDays}, CreatedAt: time.UnixMilli(p.CreatedAt), EndedAt: msPtr(p.EndedAt), EndsAt: msPtr(p.EndsAt), ArchivedAt: msPtr(p.ArchivedAt)}
 }
 
 func linkOf(l sqlitex.BetaInviteLink, programEnded bool, at time.Time) beta.Link {
@@ -156,6 +156,7 @@ func (s *AdminStore) changeProgram(ctx context.Context, id int64, now func() tim
 			return err
 		}
 		out = programOf(p)
+		out.EndedAt = beta.EffectiveEnd(out.EndedAt, out.EndsAt, at)
 		return nil
 	})
 	return out, err
@@ -327,4 +328,27 @@ func (s *AdminStore) RemoveMember(ctx context.Context, id int64, now func() time
 		return nil
 	})
 	return out, err
+}
+
+func (s *AdminStore) SetProgramArchived(ctx context.Context, id int64, archived bool, now func() time.Time) (beta.Program, error) {
+	return s.changeProgram(ctx, id, now, func(tx *gorm.DB, p *sqlitex.BetaProgram, at time.Time) error {
+		if archived {
+			if err := beta.ValidateArchive(msPtr(p.EndedAt), msPtr(p.EndsAt), at); err != nil {
+				return err
+			}
+		}
+		if archived == (p.ArchivedAt != nil) {
+			return nil
+		}
+		var stamp *int64
+		if archived {
+			ms := at.UnixMilli()
+			stamp = &ms
+		}
+		if err := tx.Model(&sqlitex.BetaProgram{}).Where("id = ?", id).Update("archived_at", stamp).Error; err != nil {
+			return err
+		}
+		p.ArchivedAt = stamp
+		return nil
+	})
 }
