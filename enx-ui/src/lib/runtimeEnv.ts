@@ -3,6 +3,7 @@ import { SITE } from './site'
 import { serverUiDefaultLanguage } from './uiDefaultLanguage'
 import {
   UI_LANGUAGES,
+  isChinaReview,
   normaliseUiDefaultLanguage,
   parseOfferedUiLanguages,
   resolveUiLanguageConfig,
@@ -36,6 +37,7 @@ export type RuntimeEnv = {
   UI_DEFAULT_LANGUAGE: UiLanguage
   // The deployment edition, "global" or "cn" (#1424).
   EDITION: Edition
+  REVIEW_MODE: 'true' | ''
   // The Sentry DSN of this deployment (ADR-117), trimmed; empty means error
   // reporting is off (the China edition stays off).
   SENTRY_DSN: string
@@ -71,17 +73,32 @@ export function offeredUiLanguages(): readonly UiLanguage[] {
   return parseOfferedUiLanguages(runtimeEnv('ENX_UI_LANGUAGES'))
 }
 
+export function serverReviewMode(): boolean {
+  return isChinaReview(
+    resolveEdition(process.env.EDITION),
+    process.env.AUTH_PROVIDER
+  )
+}
+
+export function reviewMode(): boolean {
+  return runtimeEnv('REVIEW_MODE') === 'true'
+}
+
 export function serverRuntimeEnv(): RuntimeEnv {
+  const edition = resolveEdition(process.env.EDITION)
   return {
     ENX_UI_LANGUAGES: serverUiLanguageConfig().offered.join(','),
     ENX_EXTENSION_ID: process.env.ENX_EXTENSION_ID ?? SITE.chromeExtensionId,
     ENX_EXTENSION_WEB_STORE_URL:
-      process.env.ENX_EXTENSION_WEB_STORE_URL || SITE.chromeWebStoreUrl,
+      edition === 'cn'
+        ? ''
+        : process.env.ENX_EXTENSION_WEB_STORE_URL || SITE.chromeWebStoreUrl,
     ENX_VERSION: process.env.ENX_VERSION ?? '',
     ENX_GIT_COMMIT: process.env.ENX_GIT_COMMIT ?? '',
     ENX_BUILD_TIME: process.env.ENX_BUILD_TIME ?? '',
     UI_DEFAULT_LANGUAGE: serverUiLanguageConfig().defaultLanguage,
-    EDITION: resolveEdition(process.env.EDITION),
+    EDITION: edition,
+    REVIEW_MODE: serverReviewMode() ? 'true' : '',
     SENTRY_DSN: (process.env.SENTRY_DSN ?? '').trim(),
     ENX_THEME_SWITCH_ENABLED:
       process.env.ENX_THEME_SWITCH_ENABLED === 'true' ? 'true' : '',

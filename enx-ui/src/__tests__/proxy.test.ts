@@ -424,15 +424,36 @@ describe('proxy in the cn edition', () => {
     expect(handle).not.toHaveBeenCalled()
   })
 
+  it.each(['/app', '/account', '/sign-in', '/help'])(
+    'serves %s with Logto',
+    async (path) => {
+      process.env.AUTH_PROVIDER = 'logto'
+      await proxy(new NextRequest(`https://catglish.net${path}`), event)
+      expect(handle).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('retains the billing restriction with Logto', async () => {
+    process.env.AUTH_PROVIDER = 'logto'
+    const res = await proxy(
+      new NextRequest('https://catglish.net/billing/history'),
+      event
+    )
+    expect(res?.headers.get('location')).toBe('https://catglish.net/')
+  })
+
   it('serves the public pages through the adapter', async () => {
     await proxy(new NextRequest('https://catglish.net/en/pricing'), event)
     expect(handle).toHaveBeenCalledTimes(1)
   })
 
-  it('does not redirect /app in the global edition', async () => {
-    delete process.env.EDITION
-    delete process.env.AUTH_PROVIDER
-    await proxy(new NextRequest('https://enx.example/app'), event)
-    expect(handle).toHaveBeenCalledTimes(1)
-  })
+  it.each(['/app', '/account', '/sign-in', '/help', '/billing/history'])(
+    'does not redirect %s in the global edition',
+    async (path) => {
+      delete process.env.EDITION
+      delete process.env.AUTH_PROVIDER
+      await proxy(new NextRequest(`https://enx.example${path}`), event)
+      expect(handle).toHaveBeenCalledTimes(1)
+    }
+  )
 })

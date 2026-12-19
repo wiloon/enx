@@ -1,18 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { redirectTo } from '@/lib/navigation'
 import { AuthContext, type AuthContextValue } from '../context'
 
 type Session = { subject: string; name?: string; email?: string }
 
-// Hosted authentication needs a top-level navigation, including when the
-// local route redirects to the Logto origin.
-function navigate(path: string) {
-  window.location.assign(new URL(path, window.location.origin).href)
-}
-
 function RedirectToSignIn() {
-  useEffect(() => navigate('/sign-in'), [])
+  useEffect(() => redirectTo('/sign-in'), [])
   return null
 }
 
@@ -23,6 +18,7 @@ export default function LogtoAuthContext({
 }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   const current = useRef<Session | null>(null)
+  const loggingOut = useRef(false)
   const pending = useRef<Promise<string | null> | null>(null)
 
   useEffect(() => {
@@ -33,7 +29,7 @@ export default function LogtoAuthContext({
       )
       .catch(() => null)
       .then((result) => {
-        if (!active) return
+        if (!active || loggingOut.current) return
         current.current = result?.subject ? result : null
         setSession(current.current)
       })
@@ -62,11 +58,13 @@ export default function LogtoAuthContext({
   }, [])
 
   const logout = useCallback(async () => {
+    if (loggingOut.current) return
+    loggingOut.current = true
     current.current = null
-    setSession(null)
+    setSession(undefined)
     // Let an in-flight refresh finish writing its cookie before clearing it.
     await pending.current
-    navigate('/auth/logto/sign-out')
+    redirectTo('/auth/logto/sign-out')
   }, [])
 
   const value = useMemo<AuthContextValue>(
@@ -82,7 +80,7 @@ export default function LogtoAuthContext({
             isLoggedIn: true,
           }
         : null,
-      signIn: () => navigate('/sign-in'),
+      signIn: () => redirectTo('/sign-in'),
       logout,
       getToken,
       RedirectToSignIn,

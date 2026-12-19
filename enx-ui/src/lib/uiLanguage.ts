@@ -24,6 +24,14 @@ export function normaliseUiDefaultLanguage(value: string | undefined): {
   return { language: 'en', invalid: true }
 }
 
+// The public review deployment is the only China deployment without authentication.
+export function isChinaReview(
+  edition?: string,
+  authProvider?: string
+): boolean {
+  return edition === 'cn' && authProvider === 'none'
+}
+
 export type UiLanguageConfig = {
   // The UI languages this deployment offers (UI_LANGUAGES), in UI_LANGUAGES
   // order. Both unless the rollout switch narrows it (ADR-108).
@@ -68,7 +76,7 @@ export function resolveUiLanguageConfig({
   }
   const offered = UI_LANGUAGES.filter((language) => entries.includes(language))
   // Only the China review site blocks untranslated application pages.
-  const chinaReview = edition === 'cn' && authProvider === 'none'
+  const chinaReview = isChinaReview(edition, authProvider)
   if (!chinaReview && !offered.includes('en')) {
     throw new Error(
       `UI_LANGUAGES=${JSON.stringify(languages)} must include "en": untranslated pages render in English`

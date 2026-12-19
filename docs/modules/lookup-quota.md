@@ -35,7 +35,7 @@ Who may use AI, and what AI calls cost, is not here: see [credits-and-ai-access.
 
 - enx-chrome, signed in: a lookup 429 with `lookup_quota_exceeded` (or with no code, from an older server) shows the server's message, or "Daily dictionary lookup limit reached." when it came with none. When the answer says `upgrade: true`, the word popover and the side-panel card show "You've used up today's free lookups" with an Upgrade link to billing. `too_many_requests` is not treated as a quota refusal and offers no upgrade; background callers (stats upload, review list) wait for `Retry-After` before trying again.
 - enx-chrome, anonymous: `anonymous_lookup_limit_exceeded` shows the server's message (a fallback text when it has none) as the popover's notice; a 403 (switched off) shows the signed-out prompt; any other failure shows the server's `message` when the body has one, and a generic error only when it has none. `too_many_requests` from the IP rate is a failure with its message.
-- enx-ui Word Lookup (`/lookup`): shows the server's message, plus a plans link only when the code is `lookup_quota_exceeded` and `upgrade` is true.
+- enx-ui Word Lookup (`/lookup`): shows the server's message. The global edition adds a plans link when the code is `lookup_quota_exceeded` and `upgrade` is true. The China edition shows the message alone.
 
 ## 3. Data and state
 

@@ -1,3 +1,4 @@
+import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { screen, within } from '@testing-library/react'
 import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
 import { renderWithIntl } from '@/test-utils/intl'
@@ -10,6 +11,9 @@ jest.mock('next/navigation', () =>
 jest.mock('@/auth/context', () =>
   jest.requireActual('@/test-utils/signedOutAuth')
 )
+
+beforeEach(() => setRuntimeEnv({ EDITION: 'cn', REVIEW_MODE: 'true' }))
+afterEach(() => setRuntimeEnv({}))
 
 const YEAR = new Date().getFullYear()
 const RECORD_LINE = `星钺英语阅读 · © ${YEAR} 星钺（大连）科技有限公司 · 辽ICP备2026029069号-1`

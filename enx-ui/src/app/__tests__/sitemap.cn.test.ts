@@ -19,6 +19,13 @@ describe('the cn edition sitemap', () => {
     process.env = saved
   })
 
+  it('lists help guides when Logto is enabled', () => {
+    process.env.AUTH_PROVIDER = 'logto'
+    expect(sitemap().map((entry) => entry.url)).toContain(
+      'https://catglish.net/help'
+    )
+  })
+
   it('lists both language versions of each public page and nothing redirected', () => {
     const entries = sitemap()
     const urls = entries.map((e) => e.url)

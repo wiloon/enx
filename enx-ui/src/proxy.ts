@@ -4,7 +4,7 @@ import { getAuthAdapter } from '@/auth'
 import { routingFor } from '@/i18n/routing'
 import { apiProxyUrl, isApiPath } from '@/lib/apiProxy'
 import { isCnDisabledPath, resolveEdition } from '@/lib/edition'
-import { serverUiLanguageConfig } from '@/lib/runtimeEnv'
+import { serverReviewMode, serverUiLanguageConfig } from '@/lib/runtimeEnv'
 import {
   PATHNAME_HEADER,
   isLocalisedPath,
@@ -67,8 +67,9 @@ export default function proxy(req: NextRequest, event: NextFetchEvent) {
   // invite, hand-off, sample-reader or help routes (#1424). Redirect before
   // the auth adapter, so no widget or hand-off code runs for them.
   if (
-    resolveEdition(process.env.EDITION) === 'cn' &&
-    isCnDisabledPath(pathname)
+    (serverReviewMode() && isCnDisabledPath(pathname)) ||
+    (resolveEdition(process.env.EDITION) === 'cn' &&
+      (pathname === '/billing' || pathname.startsWith('/billing/')))
   ) {
     const home = req.nextUrl.clone()
     home.pathname = '/'

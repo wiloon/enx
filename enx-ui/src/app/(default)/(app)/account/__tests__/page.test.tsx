@@ -1,3 +1,4 @@
+import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AccountPage from '../page'
@@ -298,4 +299,15 @@ it('shows neither mark nor history for an empty membership list', async () => {
   expect(screen.queryByText('Beta Tester')).not.toBeInTheDocument()
   expect(screen.queryByText('Beta participant')).not.toBeInTheDocument()
   expect(screen.queryByText('Beta history')).not.toBeInTheDocument()
+})
+
+afterEach(() => setRuntimeEnv({}))
+
+it('shows an email-less China account without a billing link', async () => {
+  setRuntimeEnv({ EDITION: 'cn' })
+  api.getMe.mockResolvedValue({ success: true, data: { ...me, email: '' } })
+  renderPage()
+  expect(await screen.findByText('Alice Smith')).toBeInTheDocument()
+  expect(screen.getByText('u_42')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: /billing/i })).toBeNull()
 })

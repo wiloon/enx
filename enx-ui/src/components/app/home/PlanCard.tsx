@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { currentEdition } from '@/lib/runtimeEnv'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight } from 'lucide-react'
 import { apiService } from '@/services/api'
@@ -39,15 +40,18 @@ export default function PlanCard() {
   const trial = trialSummary(credits)
   const beta = betaSummary(credits)
 
-  return (
-    <Link href="/billing" className={tileClass}>
+  const china = currentEdition() === 'cn'
+  const content = (
+    <>
       <span className="flex items-center gap-2 text-sm font-semibold">
         {SITE.name} ·{' '}
         {subscriptionStatusLabel(subscription.status, subscription.plan)}
-        <ChevronRight
-          aria-hidden
-          className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
-        />
+        {!china && (
+          <ChevronRight
+            aria-hidden
+            className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+          />
+        )}
       </span>
       <span className="mt-2 text-2xl font-semibold tabular-nums">
         {total.toLocaleString()}
@@ -67,6 +71,13 @@ export default function PlanCard() {
       {beta && (
         <span className="mt-1 text-xs text-muted-foreground">{beta}</span>
       )}
+    </>
+  )
+  return china ? (
+    <div className={tileClass}>{content}</div>
+  ) : (
+    <Link href="/billing" className={tileClass}>
+      {content}
     </Link>
   )
 }

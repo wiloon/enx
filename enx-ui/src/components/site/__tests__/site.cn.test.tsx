@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
 
@@ -25,8 +25,9 @@ import Hero from '../Hero'
 import HowItWorks from '../HowItWorks'
 import InstallCTA from '../InstallCTA'
 import SiteHeader from '../SiteHeader'
+import SiteFooter from '../SiteFooter'
 
-beforeEach(() => setRuntimeEnv({ EDITION: 'cn' }))
+beforeEach(() => setRuntimeEnv({ EDITION: 'cn', REVIEW_MODE: 'true' }))
 afterEach(() => setRuntimeEnv({}))
 
 const hrefs = (root: HTMLElement) =>
@@ -135,4 +136,26 @@ describe.each([
       /\$|Free|trial|Subscribe|subscription|订阅|免费|试用/
     )
   })
+})
+
+it('offers auth and help with China Logto while keeping the store hidden', () => {
+  setRuntimeEnv({ EDITION: 'cn' })
+  const { container } = renderWithIntl(
+    <>
+      <SiteHeader />
+      <SiteFooter />
+    </>
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
+  expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument()
+  expect(
+    within(screen.getByRole('navigation', { name: 'Menu' })).getByRole('link', {
+      name: 'Help',
+    })
+  ).toBeInTheDocument()
+  expect(hrefs(container)).toContain('/app')
+  expect(hrefs(container).join(' ')).not.toMatch(/chromewebstore/)
+  expect(screen.getByRole('contentinfo')).toHaveTextContent(
+    '辽ICP备2026029069号-1'
+  )
 })

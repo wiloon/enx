@@ -1,3 +1,5 @@
+import { setRuntimeEnv } from '@/test/runtimeEnv'
+import OfflineInstallPage from '../offline/page'
 import { render, screen } from '@testing-library/react'
 import InstallPage from '../page'
 
@@ -29,3 +31,17 @@ it('explains store search, the optional warning and permission confirmation befo
   expect(screen.getAllByText(/Screenshot coming soon:/)).toHaveLength(4)
   expect(screen.queryByRole('img')).not.toBeInTheDocument()
 })
+
+afterEach(() => setRuntimeEnv({}))
+
+it.each([InstallPage, OfflineInstallPage])(
+  'keeps extension distribution unavailable in China (%p)',
+  (Page) => {
+    setRuntimeEnv({ EDITION: 'cn' })
+    render(<Page />)
+    expect(
+      screen.getByText('Browser extension coming soon.')
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('link')).toBeNull()
+  }
+)

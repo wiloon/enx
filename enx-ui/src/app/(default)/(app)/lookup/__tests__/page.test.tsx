@@ -1,3 +1,4 @@
+import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import {
   QueryClient,
@@ -83,6 +84,8 @@ function submit(word: string) {
   })
   fireEvent.submit(screen.getByLabelText('Enter English word').closest('form')!)
 }
+
+afterEach(() => setRuntimeEnv({}))
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -469,6 +472,20 @@ describe.each([['definition'], ['recording']])(
     })
   }
 )
+it('shows quota refusal without the payment link in China', async () => {
+  setRuntimeEnv({ EDITION: 'cn' })
+  mockLookup.mockResolvedValue({
+    success: false,
+    status: 429,
+    code: 'lookup_quota_exceeded',
+    error: 'Quota reached.',
+    upgrade: true,
+  })
+  renderPage()
+  submit('run')
+  expect(await screen.findByText('Quota reached.')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'See plans' })).toBeNull()
+})
 it.each([404, 500, 'network'])(
   'silently retains the definition on recording failure %s',
   async (status) => {

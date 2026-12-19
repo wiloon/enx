@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import HelpScreenshot from '@/components/help/HelpScreenshot'
+import { currentEdition } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
 
 export const metadata: Metadata = {
@@ -8,6 +9,7 @@ export const metadata: Metadata = {
 }
 
 export default function OfflineInstallPage() {
+  if (currentEdition() === 'cn') return <p>Browser extension coming soon.</p>
   const repositoryName = SITE.githubUrl.split('/').filter(Boolean).at(-1)
   const packageName = `${repositoryName}-<version>.zip`
   const legacyPackageName = `${SITE.name.toLowerCase()}-<version>.zip`

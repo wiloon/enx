@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useLocale, useTranslations } from 'next-intl'
 import Link from 'next/link'
 import { useMutation } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
@@ -9,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuth } from '@/hooks/useAuth'
 import { deleteConfirmed } from '@/lib/account'
-import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
+import { currentEdition, currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage } from '@/lib/uiLanguage'
 import { apiService } from '@/services/api'
 
@@ -17,6 +18,9 @@ import { apiService } from '@/services/api'
 // by typing DELETE. A refusal (an active subscription) comes
 // back with enx-api's message.
 export default function DeleteAccountCard() {
+  const t = useTranslations('DeleteAccount')
+  const language = useLocale()
+  const china = currentEdition() === 'cn'
   const { logout } = useAuth()
   const [typed, setTyped] = useState('')
 
@@ -24,56 +28,51 @@ export default function DeleteAccountCard() {
     mutationFn: async (confirmation: string) => {
       const resp = await apiService.deleteMyAccount(confirmation)
       if (resp.success) return
-      throw new Error(resp.error || 'Could not delete the account')
+      throw new Error(resp.error || t('failed'))
     },
-    // The Clerk user is gone too; end the session on this device.
+    // End the session on this device after successful deletion.
     onSuccess: () => logout(),
   })
 
   const confirmed = deleteConfirmed(typed)
 
   return (
-    <Card>
+    <Card lang={language}>
       <CardHeader>
-        <CardTitle>Delete account</CardTitle>
+        <CardTitle>{t('title')}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="space-y-2 text-sm text-muted-foreground">
+          <p>{t('irreversible')}</p>
           <p>
-            Deleting your account removes your word list, reading statistics,
-            saved pages, reader documents and settings for good. It cannot be
-            undone.
+            {t.rich('credits', {
+              refund: (chunks) => (
+                <Link
+                  href={hrefInUiLanguage(
+                    '/refund',
+                    language,
+                    currentUiDefaultLanguage()
+                  )}
+                  className="underline"
+                >
+                  {chunks}
+                </Link>
+              ),
+            })}{' '}
+            {!china &&
+              t.rich('cancel', {
+                billing: (chunks) => (
+                  <Link href="/billing" className="underline">
+                    {chunks}
+                  </Link>
+                ),
+              })}
           </p>
-          <p>
-            Any remaining trial, subscription and top-up credits are lost.
-            Deleting your account does not refund anything: to ask for a refund,
-            follow the{' '}
-            <Link
-              href={hrefInUiLanguage(
-                '/refund',
-                'en',
-                currentUiDefaultLanguage()
-              )}
-              className="underline"
-            >
-              Refund Policy
-            </Link>{' '}
-            before you delete it. Cancel an active subscription on the{' '}
-            <Link href="/billing" className="underline">
-              Billing
-            </Link>{' '}
-            page first.
-          </p>
-          <p>
-            If you sign up again with the same email, you will not get trial
-            credits or invite rewards again.
-          </p>
+          <p>{t(china ? 'wechat' : 'email')}</p>
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="delete-account-confirmation">
-            Type DELETE to confirm
-          </Label>
+          <Label htmlFor="delete-account-confirmation">{t('confirm')}</Label>
           <Input
             id="delete-account-confirmation"
             type="text"
@@ -90,14 +89,12 @@ export default function DeleteAccountCard() {
           disabled={!confirmed || remove.isPending}
           onClick={() => remove.mutate(typed)}
         >
-          {remove.isPending ? 'Deleting...' : 'Delete my account'}
+          {remove.isPending ? t('pending') : t('submit')}
         </Button>
 
         {remove.isError && (
           <p role="alert" className="text-sm text-destructive">
-            {remove.error instanceof Error
-              ? remove.error.message
-              : 'Could not delete the account'}
+            {remove.error instanceof Error ? remove.error.message : t('failed')}
           </p>
         )}
       </CardContent>

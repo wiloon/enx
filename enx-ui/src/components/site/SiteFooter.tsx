@@ -7,6 +7,7 @@ import {
 } from '@/lib/cnEdition'
 import {
   currentEdition,
+  reviewMode,
   currentUiDefaultLanguage,
   offeredUiLanguages,
   themeSwitchEnabled,
@@ -47,7 +48,7 @@ export default function SiteFooter({
         <div>
           <h3 className="text-sm font-medium">{t('product')}</h3>
           <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-            {!profile && (
+            {currentEdition() !== 'cn' && !profile && (
               <li>
                 <a
                   href={SITE.chromeWebStoreUrl}
@@ -64,7 +65,7 @@ export default function SiteFooter({
                 {t('pricing')}
               </Link>
             </li>
-            {!profile && (
+            {!reviewMode() && (
               <li>
                 <Link
                   href={href(SITE.appPath)}
@@ -80,7 +81,7 @@ export default function SiteFooter({
         <div>
           <h3 className="text-sm font-medium">{t('resources')}</h3>
           <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
-            {!profile && (
+            {!reviewMode() && (
               <li>
                 <Link href={href('/help')} className="hover:text-foreground">
                   {t('help')}
@@ -90,7 +91,7 @@ export default function SiteFooter({
             <li>
               <FeedbackEntry
                 label={t('sendFeedback')}
-                signInOffered={!profile}
+                signInOffered={!reviewMode()}
                 contactEmail={editionLegal().contactEmail}
                 copy={{
                   title: t('feedbackTitle'),
