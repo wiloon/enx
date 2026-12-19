@@ -1,6 +1,7 @@
 import { resolveAuthProvider } from '@/lib/authProvider'
 import { resolveEdition } from '@/lib/edition'
 import { clerkAdapter } from './clerk'
+import { logtoAdapter } from './logto'
 import { noneAdapter } from './none'
 import type { AuthAdapter } from './types'
 
@@ -12,6 +13,8 @@ export function getAuthAdapter(): AuthAdapter {
   switch (resolveAuthProvider(process.env.AUTH_PROVIDER, edition)) {
     case 'clerk':
       return clerkAdapter
+    case 'logto':
+      return logtoAdapter
     case 'none':
       return noneAdapter
   }

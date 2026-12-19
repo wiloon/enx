@@ -400,7 +400,12 @@ expect_start_failure() {
   echo "✅ smoke: ${label} exits ${bad_exit} at start-up with a diagnostic"
 }
 
-expect_start_failure "AUTH_PROVIDER=logto" AUTH_PROVIDER AUTH_PROVIDER=logto
+expect_start_failure "AUTH_PROVIDER=unknown" AUTH_PROVIDER AUTH_PROVIDER=unknown
+expect_start_failure "Logto without configuration" LOGTO_BASE_URL AUTH_PROVIDER=logto
+LOGTO_ENV=(LOGTO_ENDPOINT=https://auth.smoke.invalid LOGTO_APP_ID=smoke-app
+  LOGTO_APP_SECRET=smoke-app-placeholder LOGTO_COOKIE_SECRET=smoke-cookie-placeholder-32-characters
+  LOGTO_API_RESOURCE=https://api.smoke.invalid LOGTO_BASE_URL=https://smoke.invalid)
+expect_start_failure "Logto invalid resource" LOGTO_API_RESOURCE AUTH_PROVIDER=logto "${LOGTO_ENV[@]}" LOGTO_API_RESOURCE=invalid
 # #1424: the China edition's AUTH_PROVIDER=none is refused outside EDITION=cn,
 # and an unknown EDITION never falls back to global.
 expect_start_failure "AUTH_PROVIDER=none without EDITION=cn" AUTH_PROVIDER AUTH_PROVIDER=none
@@ -453,3 +458,26 @@ redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 10 "${CN_U
 [[ "$redirect" == "307 ${CN_URL}pricing?ref=smoke" ]] \
   || fail "Chinese-only review site did not redirect the English pricing URL"
 echo "✅ smoke: UI_LANGUAGES=zh renders only Chinese on the review site and redirects English pricing"
+
+# The same artifact supports Logto without Clerk credentials. China page
+# enablement stays in #2099; the local session route is available already.
+stop_server
+if [ -n "${SMOKE_IMAGE:-}" ]; then
+  logto_env=()
+  for kv in "${LOGTO_ENV[@]}"; do logto_env+=(-e "$kv"); done
+  CID="$("$CLI" run -d -p "127.0.0.1:${PORT}:3000" \
+    -e EDITION=cn -e AUTH_PROVIDER=logto -e SITE_URL="$SITE_URL" \
+    "${logto_env[@]}" "$SMOKE_IMAGE")"
+else
+  (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
+    NODE_ENV=production PORT="$PORT" EDITION=cn AUTH_PROVIDER=logto SITE_URL="$SITE_URL" \
+    "${LOGTO_ENV[@]}" node "$LAUNCHER") >"$LOG" 2>&1 &
+  PID=$!
+fi
+wait_for_server
+session="$(curl -fsS -m 10 "${URL}auth/logto/session")"
+[[ "$session" == '{"subject":null}' ]] || fail "Logto signed-out session: $session"
+if grep -q 'smoke-app-placeholder\|smoke-cookie-placeholder' "$BODY"; then
+  fail "Logto credentials were included in page HTML"
+fi
+echo "✅ smoke: AUTH_PROVIDER=logto starts without Clerk credentials and serves a local signed-out session"

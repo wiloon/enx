@@ -21,6 +21,6 @@ export type AuthAdapter = {
     respond?: PageResponder
   ) => ReturnType<NextMiddleware>
   // The bodies of the dedicated sign-in and sign-up catch-all routes.
-  SignInBody: ComponentType<{ forceRedirectUrl?: string }>
+  SignInBody: ComponentType<{ forceRedirectUrl?: string; redirectUrl?: string }>
   SignUpBody: ComponentType
 }
