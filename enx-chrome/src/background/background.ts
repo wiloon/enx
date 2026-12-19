@@ -1075,6 +1075,8 @@ export type ClearTabSidePanelSessionDeps = Partial<PanelHistoryStoreDeps> & {
   removePendingKeys?: (keys: string[]) => Promise<void>
 }
 
+const pendingSentencePublications = new Map<number, Promise<void>>()
+
 export async function clearTabSidePanelSession(
   tabId: number,
   deps: ClearTabSidePanelSessionDeps = {}
@@ -1084,6 +1086,8 @@ export async function clearTabSidePanelSession(
     removePendingKeys ??
     ((keys: string[]) => chrome.storage.session.remove(keys))
 
+  // A gesture can still be validating when its tab closes.
+  await pendingSentencePublications.get(tabId)?.catch(() => {})
   await removeKeys([pendingSentenceKey(tabId), latestPageWordKey(tabId)])
 
   const store = createPanelHistoryStore(chromePanelHistoryDeps(storeOverrides))
@@ -2150,8 +2154,6 @@ const openSentencePanelForGesture = (
 // storage.onChanged and refreshes in place (spec §4.6). We detect that via
 // chrome.runtime.getContexts (isTabSidePanelOpen) and report panelOpened:true
 // so the caller suppresses the "click the toolbar icon" hint.
-const pendingSentencePublications = new Map<number, Promise<void>>()
-
 const handleOpenSentencePanel = async (
   sender: chrome.runtime.MessageSender,
   word: string,
