@@ -130,7 +130,18 @@ export default function BetaJoin({ token }: { token: string }) {
     !pending && claimed === null && !isAuthenticated && notice === 'claimable'
   let action: React.ReactNode
   if (pending) {
-    action = <p className="text-muted-foreground">{t('loading')}</p>
+    action = (
+      <p
+        role="status"
+        className="flex items-center gap-2 text-muted-foreground"
+      >
+        <span
+          aria-hidden="true"
+          className="size-4 animate-spin rounded-full border-2 border-brand/20 border-t-brand motion-reduce:animate-none"
+        />
+        {t('loading')}
+      </p>
+    )
   } else if (claimed !== null) {
     action = (
       <div className="space-y-3">
@@ -209,15 +220,25 @@ export default function BetaJoin({ token }: { token: string }) {
     )
   }
 
-  const showInvite = !pending && claimed === null
+  const showInvite = pending || claimed === null
   return (
     <main className="mx-auto w-full max-w-2xl space-y-6 p-4 sm:p-6">
       <div className="space-y-1">
         <h1 className="text-2xl font-semibold">{t('title')}</h1>
-        {showInvite && known.programName && (
-          <p className="break-words text-lg text-muted-foreground">
-            {known.programName}
-          </p>
+        {pending ? (
+          <div aria-hidden="true" className="flex h-7 items-center">
+            <span
+              data-invite-placeholder
+              className="h-4 w-36 rounded bg-muted motion-safe:animate-pulse"
+            />
+          </div>
+        ) : (
+          showInvite &&
+          known.programName && (
+            <p className="break-words text-lg text-muted-foreground">
+              {known.programName}
+            </p>
+          )
         )}
       </div>
       {showInvite && (
@@ -233,17 +254,26 @@ export default function BetaJoin({ token }: { token: string }) {
           <section className="space-y-2 text-sm">
             <h2 className="font-semibold">{t('benefitsHeading')}</h2>
             <ul className="list-disc space-y-1 pl-5">
-              <li>
-                {t('benefitCredits', {
-                  amount: known.credits === undefined ? 'unknown' : 'known',
-                  credits: known.credits ?? 0,
-                  expiry: expiryChoice(known),
-                  days:
-                    known.joinCreditsExpiry?.kind === 'days'
-                      ? known.joinCreditsExpiry.days
-                      : 0,
-                })}
-              </li>
+              {pending ? (
+                <li aria-hidden="true" className="flex h-5 items-center">
+                  <span
+                    data-invite-placeholder
+                    className="h-3 w-96 max-w-full rounded bg-muted motion-safe:animate-pulse"
+                  />
+                </li>
+              ) : (
+                <li>
+                  {t('benefitCredits', {
+                    amount: known.credits === undefined ? 'unknown' : 'known',
+                    credits: known.credits ?? 0,
+                    expiry: expiryChoice(known),
+                    days:
+                      known.joinCreditsExpiry?.kind === 'days'
+                        ? known.joinCreditsExpiry.days
+                        : 0,
+                  })}
+                </li>
+              )}
               <li>{t('benefitFeatures')}</li>
               <li>{t('benefitBadge')}</li>
               <li>{t('benefitFeedback')}</li>
@@ -263,7 +293,7 @@ export default function BetaJoin({ token }: { token: string }) {
           </section>
         </>
       )}
-      {showAuthActions ? (
+      {pending || showAuthActions ? (
         <div className="space-y-4 text-sm">
           <hr className="border-border" />
           {action}

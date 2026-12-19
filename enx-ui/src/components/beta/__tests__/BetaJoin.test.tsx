@@ -79,6 +79,37 @@ const claimable = {
   },
 }
 
+function expectPendingInvite() {
+  const copy = en.BetaJoin
+  expect(screen.getByRole('heading', { name: copy.title })).toBeInTheDocument()
+  expect(
+    screen.getByRole('heading', { name: copy.pointsHeading })
+  ).toBeInTheDocument()
+  for (const point of Object.values(copy.points)) {
+    expect(screen.getByText(point)).toBeInTheDocument()
+  }
+  expect(
+    screen.getByRole('heading', { name: copy.benefitsHeading })
+  ).toBeInTheDocument()
+  for (const benefit of [
+    copy.benefitFeatures,
+    copy.benefitBadge,
+    copy.benefitFeedback,
+  ]) {
+    expect(screen.getByText(benefit)).toBeInTheDocument()
+  }
+  expect(screen.getByRole('link', { name: copy.info })).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Checking your invitation…'
+  )
+  expect(screen.getByRole('separator')).toBeInTheDocument()
+  expect(screen.queryByText('Spring beta')).toBeNull()
+  expect(screen.queryByText(/credits that pay for the AI features/i)).toBeNull()
+  expect(screen.queryByRole('link', { name: copy.signIn })).toBeNull()
+  expect(screen.queryByRole('link', { name: copy.signUp })).toBeNull()
+  expect(screen.queryByRole('button', { name: copy.join })).toBeNull()
+}
+
 beforeEach(() => {
   jest.resetAllMocks()
   auth.mockReturnValue({ isAuthenticated: true, isLoading: false })
@@ -100,13 +131,14 @@ describe('signed out', () => {
     auth.mockReturnValue({ isAuthenticated: false, isLoading: true })
     renderJoin()
 
-    expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
+    expectPendingInvite()
     expect(api.getBetaInvitePreview).not.toHaveBeenCalled()
     expect(api.getBetaInvite).not.toHaveBeenCalled()
   })
 
   it('shows the invite, the product, the benefits and auth links back to the exact invite', async () => {
     renderJoin()
+    expectPendingInvite()
 
     expect(await screen.findByText('Spring beta')).toBeInTheDocument()
     expect(
@@ -153,6 +185,7 @@ describe('signed out', () => {
         data: { state },
       })
       renderJoin()
+      expectPendingInvite()
 
       expect(
         await screen.findByText(en.BetaJoin.notice[state])
@@ -172,6 +205,7 @@ describe('signed out', () => {
       status: 502,
     })
     renderJoin()
+    expectPendingInvite()
 
     expect(
       await screen.findByText(en.BetaJoin.notice.retry)
@@ -228,6 +262,16 @@ describe('credit expiry wording', () => {
 })
 
 describe('claimable invite', () => {
+  it('shows the static invitation while the signed-in preview loads', async () => {
+    renderJoin()
+    expectPendingInvite()
+    expect(
+      await screen.findByRole('button', { name: 'Join the beta' })
+    ).toBeEnabled()
+    expect(screen.queryByRole('status')).toBeNull()
+    expect(api.claimBetaInvite).not.toHaveBeenCalled()
+  })
+
   afterEach(() => setRuntimeEnv({}))
 
   // The info link resolves through hrefInUiLanguage: the deployment default
