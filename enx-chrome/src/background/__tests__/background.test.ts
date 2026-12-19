@@ -1899,6 +1899,80 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
     })
   })
 
+  it.each([
+    'valid',
+    'missing document',
+    'missing frame',
+    'invalid anchor',
+    'oversized',
+    'different sentence',
+    'phrase',
+    'old message',
+  ])('handles %s sentence source metadata', async scenario => {
+    const sentence =
+      scenario === 'oversized' ? 'a'.repeat(1025) : 'Cats are great pets.'
+    const source = {
+      bookKey: 'https://example.com/book',
+      anchor: {
+        sentence:
+          scenario === 'different sentence' ? 'Dogs are great pets.' : sentence,
+        before: '',
+        after: '',
+        offset: scenario === 'invalid anchor' ? -1 : 0,
+        articleLength: sentence.length,
+        sourceUrl: 'https://example.com/book',
+        title: 'Book',
+        occurredAt: 1234,
+      },
+      tabId: 99,
+      frameId: 99,
+      documentId: 'spoofed',
+    }
+    const response = await new Promise(resolve =>
+      listener(
+        {
+          type: 'openSentencePanel',
+          word: '',
+          sentence,
+          ...(scenario === 'phrase' ? { phrase: 'great pets' } : {}),
+          ...(scenario === 'old message' ? {} : { source }),
+        },
+        {
+          tab: { id: 7 },
+          documentId:
+            scenario === 'missing document' ? undefined : 'actual-document',
+          frameId: scenario === 'missing frame' ? undefined : 2,
+        },
+        resolve
+      )
+    )
+    expect(response).toEqual({ success: true, panelOpened: true })
+    const writes = (chrome.storage.session.set as jest.Mock).mock.calls
+      .map(([data]) => data)
+      .filter(data =>
+        Object.keys(data).some(key => key.startsWith('enx-pending-sentence:'))
+      )
+    expect(writes).toEqual([
+      {
+        'enx-pending-sentence:7': expect.objectContaining({
+          sentence,
+          eventId: expect.any(String),
+        }),
+      },
+    ])
+    const pending = writes[0]['enx-pending-sentence:7']
+    if (scenario === 'valid') {
+      expect(pending.source).toEqual({
+        ...source,
+        tabId: 7,
+        frameId: 2,
+        documentId: 'actual-document',
+      })
+    } else {
+      expect(pending).not.toHaveProperty('source')
+    }
+  })
+
   it('fires sidePanel.open() synchronously from the listener, before the storage write', async () => {
     const calls: string[] = []
     ;(chrome.sidePanel.open as jest.Mock).mockImplementation(async () => {

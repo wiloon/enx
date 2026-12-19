@@ -115,6 +115,7 @@ export interface ContentMessage {
   password?: string
   data?: unknown
   sentence?: string
+  source?: SentenceSource
   // Set on 'openSentencePanel' by the phrase-in-context lookup (ADR-008): a
   // non-empty phrase means "show a phrase card for this text within
   // `sentence`", not the whole-sentence translation slot. Left unset by the
@@ -268,9 +269,36 @@ export interface BackgroundResponse {
   synonym?: string
 }
 
+/** A sentence in a page's article and what it takes to find it again. */
+export interface ReadingAnchor {
+  /** Whitespace-normalized; the only part a user ever sees. */
+  sentence: string
+  /** Up to ANCHOR_CONTEXT_CHARS of article text on either side. */
+  before: string
+  after: string
+  /** Where the sentence starts in the article text, and that text's length. */
+  offset: number
+  articleLength: number
+  /** Normalized with savedPageKey (ADR-032). */
+  sourceUrl: string
+  title: string
+  /** When the lookup or translation happened, epoch ms. */
+  occurredAt: number
+}
+
+export interface SentenceSource {
+  bookKey: string
+  anchor: ReadingAnchor
+}
+
 // What a tab's Side Panel should show, stored in chrome.storage.session under
 // pendingSentenceKey(tabId) (src/lib/sidePanel.ts, ADR-050).
 export interface PendingSentenceContext {
+  source?: SentenceSource & {
+    tabId: number
+    frameId: number
+    documentId: string
+  }
   sentence: string
   word: string
   // Non-empty when this context is a phrase-in-context lookup (ADR-008):

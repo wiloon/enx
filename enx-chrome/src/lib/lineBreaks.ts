@@ -64,3 +64,8 @@ export const keepsLineBreak = (text: string, offset: number): boolean => {
     matchesAt(BLANK_REST_OF_LINE, text, next)
   )
 }
+
+// The sentence as rendered: every whitespace or separator run is one space.
+// NEL (U+0085) is a separator even though JavaScript's \s omits it.
+export const normalizeSentence = (text: string): string =>
+  text.replace(/[\s\x85]+/g, ' ').trim()

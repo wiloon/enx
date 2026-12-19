@@ -2,6 +2,7 @@ import { WordData } from '@/types'
 import {
   keepsLineBreak,
   NUMBERED_MARKER,
+  normalizeSentence,
   preservesNewlines,
 } from '@/lib/lineBreaks'
 import { platformRulesOn } from '@/lib/platformSelectors'
@@ -419,7 +420,6 @@ export class WordProcessor {
   // hard-wrapped page source would split prose at every source line.
   private static readonly LINE_SEPARATORS = /\r\n|[\n\r\x85\u2028\u2029]/g
   // `\s` and String.prototype.trim() don't treat NEL (U+0085) as whitespace.
-  private static readonly SEPARATOR_RUN = /[\s\x85]+/g
   private static readonly LEADING_SEPARATORS = /^[\s\x85]*/
   private static readonly TRAILING_SEPARATORS = /[\s\x85]*$/
 
@@ -446,11 +446,6 @@ export class WordProcessor {
       markerStart = null
     }
     return spans
-  }
-
-  // The sentence as rendered: every whitespace or separator run is one space.
-  private static normalizeSentence(text: string): string {
-    return text.replace(this.SEPARATOR_RUN, ' ').trim()
   }
 
   // The range over fullText[start, end), trimmed of leading/trailing
@@ -631,7 +626,7 @@ export class WordProcessor {
     fullText: string
   ): { sentence: string; sentenceIndex: number; range: Range | null } {
     return {
-      sentence: this.normalizeSentence(fullText),
+      sentence: normalizeSentence(fullText),
       sentenceIndex: 0,
       range: this.trimmedRange(container, fullText, 0, fullText.length),
     }
@@ -705,7 +700,7 @@ export class WordProcessor {
           const start = windowStart + spans[i].start
           const end = windowStart + spans[i].end
           result = {
-            sentence: this.normalizeSentence(fullText.slice(start, end)),
+            sentence: normalizeSentence(fullText.slice(start, end)),
             sentenceIndex: i,
             start,
             end,
@@ -721,7 +716,7 @@ export class WordProcessor {
 
     if (!result) {
       result = {
-        sentence: this.normalizeSentence(
+        sentence: normalizeSentence(
           fullText.slice(windowStart, windowStart + textToSegment.length)
         ),
         sentenceIndex: 0,

@@ -1,6 +1,7 @@
 // ENX Background Script - Handles API communication and message routing
 // Error reporting is src/lib/errorReporting.ts: a scoped client, never Sentry.init.
 
+import { validatedSentenceSource } from '@/lib/readingAnchor'
 import { SENTRY_ENABLED } from '@/config/sentryBuild'
 import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import { createErrorReporter } from '@/lib/errorReporting'
@@ -1251,13 +1252,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         case 'openSentencePanel':
           return await handleOpenSentencePanel(
-            sender.tab?.id,
+            sender,
             request.word || '',
             request.sentence || request.word || '',
             request.phrase || undefined,
             sentencePanelOpening,
             request.wordStates,
-            asExplanationLanguage(request.explanationLanguage)
+            asExplanationLanguage(request.explanationLanguage),
+            request.source
           )
 
         case 'recordPageWordLookup':
@@ -2124,18 +2126,30 @@ const openSentencePanelForGesture = (
 // chrome.runtime.getContexts (isTabSidePanelOpen) and report panelOpened:true
 // so the caller suppresses the "click the toolbar icon" hint.
 const handleOpenSentencePanel = async (
-  tabId: number | undefined,
+  sender: chrome.runtime.MessageSender,
   word: string,
   sentence: string,
   phrase?: string,
   panelOpening?: Promise<boolean>,
   wordStates?: Record<string, WordData>,
-  explanationLanguage?: ExplanationLanguage
+  explanationLanguage?: ExplanationLanguage,
+  rawSource?: unknown
 ) => {
+  const tabId = sender.tab?.id
   // A panel belongs to a tab (ADR-050); without one there's nowhere to show it.
   if (tabId === undefined) return { success: false, error: 'No sender tab' }
 
+  const source = !phrase && validatedSentenceSource(rawSource, sentence)
+  const { documentId, frameId } = sender
   const context: PendingSentenceContext = {
+    ...(source &&
+    typeof documentId === 'string' &&
+    documentId &&
+    typeof frameId === 'number' &&
+    Number.isInteger(frameId) &&
+    frameId >= 0
+      ? { source: { ...source, tabId, documentId, frameId } }
+      : {}),
     word,
     sentence,
     phrase,

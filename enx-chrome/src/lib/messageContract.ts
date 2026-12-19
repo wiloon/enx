@@ -25,13 +25,14 @@ import type {
   PanelAccountFreshness,
 } from '@/lib/panelAccountFence'
 import type { PopupSummary } from '@/lib/popupSummary'
-import type { ReadingAnchor } from '@/lib/readingPositions'
 import type { OpenResult, WriteResult } from '@/lib/readingPositionWriter'
 import type { PreferenceChanges, PreferencesResult } from '@/lib/serverPreferences'
 import type { SessionLossCause } from '@/lib/signedOut'
 import type {
   BackgroundResponse,
+  ReadingAnchor,
   ReadingStatsDelta,
+  SentenceSource,
   SentenceWordRequest,
   WordData,
 } from '@/types'
@@ -104,6 +105,7 @@ export interface BackgroundExchanges {
         word: string
         sentence: string
         phrase?: string
+        source?: SentenceSource
         wordStates?: Record<string, WordData>
         explanationLanguage?: ExplanationLanguage
       }

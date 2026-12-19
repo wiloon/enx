@@ -84,6 +84,17 @@ describe('findReadingAnchor', () => {
     return anchor
   }
 
+  it('accepts and resolves an existing NEL-containing anchor', () => {
+    const sentence = 'Their\x85 \x85 estate was large.'
+    const article = `First: ${sentence} Second: ${sentence}`
+    const anchor = anchorAt(article, sentence, 1)
+    expect(checkAnchor(PAGE.sourceUrl, anchor)).toEqual({ ok: true, anchor })
+    expect(findReadingAnchor(article, anchor)).toEqual({
+      found: true,
+      offset: article.lastIndexOf(sentence),
+    })
+  })
+
   it('finds the sentence where it now starts when text was added before it', () => {
     const anchor = anchorAt(ARTICLE, 'Their estate was large,')
     const changed = `A new preface. ${ARTICLE}`

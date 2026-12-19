@@ -43,6 +43,7 @@ export type HoverSentenceDeps = {
   showSelectionHint: (hint: string, reference: Range) => void
   sendOpenSentencePanel: (payload: {
     sentence: string
+    range: Range
     wordStates: ReturnType<typeof sentenceWordStates>
   }) => Promise<BackgroundResponse>
   // ADR-095: anonymous mode shows Sign in instead of opening the panel.
@@ -369,6 +370,7 @@ export const createHoverSentenceSession = (
 
     const response = await deps.sendOpenSentencePanel({
       sentence: target.sentence,
+      range: target.range,
       wordStates: sentenceWordStates(target.sentence, deps.getWordCache()),
     })
 
