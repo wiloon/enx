@@ -378,7 +378,7 @@ it.each([false, true])(
       ...legacyCard('zh-Hans'),
       id: ZH_ID,
       token: 1,
-      source: sentenceSource(SENTENCE),
+      source: { ...sentenceSource(SENTENCE), owner: undefined },
     }
     const target = {
       ...legacyCard('en'),

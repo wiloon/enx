@@ -2097,6 +2097,12 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
       'user-b',
       undefined,
     ])
+    const store = createPanelHistoryStore(createFakePanelHistoryDeps())
+    await store.claimSentenceEvent(7, writes[0])
+    const newest = await store.claimSentenceEvent(7, writes[1])
+    expect(newest.state.entries[0]).toMatchObject({ source: writes[1].source })
+    const unavailable = await store.claimSentenceEvent(7, writes[2])
+    expect(unavailable.state.entries[0]).toMatchObject({ source: undefined })
   })
 
   it('clears a closed tab after its reserved pending publication', async () => {
