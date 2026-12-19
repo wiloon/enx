@@ -1075,7 +1075,12 @@ export type ClearTabSidePanelSessionDeps = Partial<PanelHistoryStoreDeps> & {
   removePendingKeys?: (keys: string[]) => Promise<void>
 }
 
-const pendingSentencePublications = new Map<number, Promise<void>>()
+type PendingSentenceQueue = {
+  tail: Promise<void>
+  closing: boolean
+}
+
+const pendingSentencePublications = new Map<number, PendingSentenceQueue>()
 
 export async function clearTabSidePanelSession(
   tabId: number,
@@ -1086,12 +1091,25 @@ export async function clearTabSidePanelSession(
     removePendingKeys ??
     ((keys: string[]) => chrome.storage.session.remove(keys))
 
-  // A gesture can still be validating when its tab closes.
-  await pendingSentencePublications.get(tabId)?.catch(() => {})
-  await removeKeys([pendingSentenceKey(tabId), latestPageWordKey(tabId)])
+  const queue = pendingSentencePublications.get(tabId) ?? {
+    tail: Promise.resolve(),
+    closing: false,
+  }
+  if (queue.closing) return queue.tail
 
-  const store = createPanelHistoryStore(chromePanelHistoryDeps(storeOverrides))
-  await store.removeForTab(tabId)
+  // Stop reserved gestures from writing and wait for any in-flight write.
+  queue.closing = true
+  queue.tail = queue.tail.catch(() => {}).then(async () => {
+    await removeKeys([pendingSentenceKey(tabId), latestPageWordKey(tabId)])
+    const store = createPanelHistoryStore(chromePanelHistoryDeps(storeOverrides))
+    await store.removeForTab(tabId)
+  })
+  pendingSentencePublications.set(tabId, queue)
+  try {
+    await queue.tail
+  } finally {
+    pendingSentencePublications.delete(tabId)
+  }
 }
 
 chrome.tabs.onRemoved.addListener(tabId => {
@@ -2168,6 +2186,12 @@ const handleOpenSentencePanel = async (
   // A panel belongs to a tab (ADR-050); without one there's nowhere to show it.
   if (tabId === undefined) return { success: false, error: 'No sender tab' }
 
+  const queue = pendingSentencePublications.get(tabId) ?? {
+    tail: Promise.resolve(),
+    closing: false,
+  }
+  if (queue.closing) return { success: false, error: 'Sender tab closed' }
+
   const source = phrase
     ? undefined
     : validatedSentenceSource(rawSource, sentence)
@@ -2184,11 +2208,11 @@ const handleOpenSentencePanel = async (
     ...(explanationLanguage ? { explanationLanguage } : {}),
   }
   // Reserve receipt order synchronously; authentication can run concurrently.
-  const previous = pendingSentencePublications.get(tabId) ?? Promise.resolve()
-  const publication = previous
+  const publication = queue.tail
     .catch(() => {})
     .then(async () => {
       const confirmed = await subject
+      if (queue.closing) return
       if (
         source &&
         account.current() &&
@@ -2203,11 +2227,12 @@ const handleOpenSentencePanel = async (
       }
       await chrome.storage.session.set({ [pendingSentenceKey(tabId)]: context })
     })
-  pendingSentencePublications.set(tabId, publication)
+  queue.tail = publication
+  pendingSentencePublications.set(tabId, queue)
   try {
     await publication
   } finally {
-    if (pendingSentencePublications.get(tabId) === publication) {
+    if (queue.tail === publication) {
       pendingSentencePublications.delete(tabId)
     }
   }

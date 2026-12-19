@@ -2105,23 +2105,26 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
     expect(unavailable.state.entries[0]).toMatchObject({ source: undefined })
   })
 
-  it('clears a closed tab after its reserved pending publication', async () => {
+  it('clears a closed tab after its reserved pending publications', async () => {
     const auth = deferred<AuthClient>()
     createClient.mockReturnValue(auth.promise)
     const sentence = 'Cats are great pets.'
-    const pending = new Promise(resolve => listener(
+    const publish = () => new Promise(resolve => listener(
       { type: 'openSentencePanel', sentence, source: sentenceSource(sentence) },
       { tab: { id: 7 }, documentId: 'doc', frameId: 0 }, resolve
     ))
+    const pending = [publish(), publish()]
     const removePendingKeys = jest.fn(async () => undefined)
     const clearing = clearTabSidePanelSession(7, {
       ...createFakePanelHistoryDeps(), removePendingKeys,
     })
+    pending.push(publish())
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(removePendingKeys).not.toHaveBeenCalled()
     auth.resolve(fakeSession('user-a'))
-    await Promise.all([pending, clearing])
+    await Promise.all([...pending, clearing])
     expect(removePendingKeys).toHaveBeenCalledTimes(1)
+    expect(pendingWrites()).toEqual([])
   })
 
   it('fires sidePanel.open() synchronously from the listener, before the storage write', async () => {
