@@ -123,34 +123,40 @@ export function isTomeshelfPaginated(article: Element): boolean {
 export function watchTomeshelfPaintViewport(
   article: Element,
   update: (box: Box | null) => void,
-  refreshTextNodes?: () => void
+  refreshTextNodes?: () => void,
+  captureHighlightRefresh?: () => (() => void) | undefined,
+  resizeOnly = false
 ) {
   const ancestors = ancestorsOf(article)
   let owner: Element | undefined
-  let frame: number | undefined
+  let pending: { id: number; restore: (() => void) | undefined } | undefined
   let stopped = false
   let observingText = false
   let textChanged = false
-  const mutations = new MutationObserver(() => {
-    textChanged = true
-    schedule()
-  })
+  let resized = true
+  const mutations =
+    refreshTextNodes &&
+    new MutationObserver(() => {
+      textChanged = true
+      schedule()
+    })
 
-  function refresh() {
-    frame = undefined
+  function refresh(restore: (() => void) | undefined) {
+    pending = undefined
     if (stopped) return
     const viewport = resolveViewport(ancestors)
-    if (viewport?.owner !== owner) {
+    if (!resizeOnly && viewport?.owner !== owner) {
       owner?.removeEventListener('scroll', schedule)
       owner = viewport?.owner
       owner?.addEventListener('scroll', schedule)
     }
     // ADR-155: a page-start marker can split or merge Text nodes without
     // changing the viewport or article text. Coalesce these with scroll/resize.
-    if (viewport && refreshTextNodes) {
+    if (viewport && refreshTextNodes && mutations) {
       const pendingRecords = mutations.takeRecords()
       if (!observingText || textChanged || pendingRecords.length) {
         refreshTextNodes()
+        resized = true
       }
       if (!observingText) {
         mutations.observe(article, {
@@ -161,27 +167,47 @@ export function watchTomeshelfPaintViewport(
         observingText = true
       }
     } else if (observingText) {
-      mutations.disconnect()
+      mutations?.disconnect()
       observingText = false
     }
     textChanged = false
     update(viewport?.box ?? null)
+    if (viewport && resized) restore?.()
+    resized = false
   }
 
   function schedule() {
-    if (!stopped && frame === undefined) frame = requestAnimationFrame(refresh)
+    if (stopped) return
+    const restore = captureHighlightRefresh?.()
+    if (pending) {
+      if (pending.restore === restore) return
+      cancelAnimationFrame(pending.id)
+    }
+    // A frame belongs to the mark that was active when it was scheduled.
+    // A later resize of a replacement mark must get its own refresh.
+    const scheduled = { id: 0, restore }
+    pending = scheduled
+    scheduled.id = requestAnimationFrame(() => {
+      if (pending === scheduled) refresh(restore)
+    })
   }
 
-  const resize = new ResizeObserver(schedule)
+  function scheduleResize() {
+    resized = true
+    schedule()
+  }
+
+  const resize = new ResizeObserver(scheduleResize)
   ancestors.forEach(element => resize.observe(element))
-  window.addEventListener('resize', schedule)
-  refresh()
+  window.addEventListener('resize', scheduleResize)
+  refresh(captureHighlightRefresh?.())
   return () => {
     stopped = true
-    if (frame !== undefined) cancelAnimationFrame(frame)
-    mutations.disconnect()
+    if (pending) cancelAnimationFrame(pending.id)
+    pending = undefined
+    mutations?.disconnect()
     resize.disconnect()
     owner?.removeEventListener('scroll', schedule)
-    window.removeEventListener('resize', schedule)
+    window.removeEventListener('resize', scheduleResize)
   }
 }
