@@ -101,7 +101,10 @@ import {
   PanelWordLookupMessage,
   WordData,
 } from '../types'
-import { fetchPreferences, type PreferencesResult } from '@/lib/serverPreferences'
+import {
+  fetchPreferences,
+  type PreferencesResult,
+} from '@/lib/serverPreferences'
 import { contentScriptStore } from './contentAtoms'
 import {
   endReading,
@@ -117,7 +120,10 @@ import {
   mayOpenAccountSidePanel,
   type LearningAccess,
 } from '@/lib/learningAccess'
-import { explanationLanguageSwitchEnabledAtom, sentencePanelHintAtom } from '@/store/atoms'
+import {
+  explanationLanguageSwitchEnabledAtom,
+  sentencePanelHintAtom,
+} from '@/store/atoms'
 import { showAnonymousSentencePrompt } from '@/lib/anonymousLookup'
 import {
   statusAfterSessionLoss,
@@ -223,7 +229,10 @@ const wordCache: Record<string, WordData> = {}
 // only, so it outlives runLearningMode's re-arm like wordCache and is gone
 // with the document.
 const visitLanguage = createVisitLanguage(explanationLanguage => {
-  contentScriptStore.set(explanationLanguageSwitchEnabledAtom, visitLanguage.switchEnabled())
+  contentScriptStore.set(
+    explanationLanguageSwitchEnabledAtom,
+    visitLanguage.switchEnabled()
+  )
   // The side panel follows the tab's current language (ADR-147). No listener
   // or a stale extension context is not an error here.
   try {
@@ -794,6 +803,28 @@ let tomeshelfArticle: Element | undefined
 let refreshTomeshelfBlocks: (() => typeof articleBlocks) | undefined
 let paintWindow: PaintWindow<Element, Text> | null = null
 let stopPaintObservation: (() => void) | null = null
+let stopSentenceResize: (() => void) | undefined
+
+const stopSentenceResizeWatch = () => {
+  stopSentenceResize?.()
+  stopSentenceResize = undefined
+}
+
+const startSentenceResizeWatch = () => {
+  stopSentenceResizeWatch()
+  if (!paintWindow && tomeshelfArticle && refreshSentenceHighlight) {
+    const refresh = refreshSentenceHighlight
+    const stop = watchTomeshelfPaintViewport(
+      tomeshelfArticle,
+      () => {},
+      undefined,
+      () => refreshSentenceHighlight,
+      true
+    )
+    if (refreshSentenceHighlight === refresh) stopSentenceResize = stop
+    else stop()
+  }
+}
 
 const isBlockElement = (element: Element) =>
   isBlockDisplay(getComputedStyle(element).display)
@@ -832,6 +863,7 @@ const makeWordRange = (
 }
 
 const startPaintWindow = () => {
+  stopSentenceResizeWatch()
   stopPaintWindow()
   let blocks = articleBlocks
   if (blocks.size === 0 && !tomeshelfArticle) return
@@ -910,8 +942,8 @@ const startPaintWindow = () => {
       if (!refreshTomeshelfBlocks) return
       for (const block of blocks.keys()) instance.leave(block)
       blocks = articleBlocks = refreshTomeshelfBlocks()
-      refreshSentenceHighlight?.()
-    }
+    },
+    () => refreshSentenceHighlight
   )
   stopPaintObservation = () => {
     stopViewport()
@@ -920,6 +952,7 @@ const startPaintWindow = () => {
 }
 
 const dropArticleBlocks = () => {
+  stopSentenceResizeWatch()
   stopPaintWindow()
   articleBlocks = new Map()
   tomeshelfArticle = undefined
@@ -928,7 +961,13 @@ const dropArticleBlocks = () => {
 
 const highlightPreference = createHighlightPreference({
   read: getWordHighlightEnabled,
-  paint: { start: startPaintWindow, stop: stopPaintWindow },
+  paint: {
+    start: startPaintWindow,
+    stop: () => {
+      stopPaintWindow()
+      startSentenceResizeWatch()
+    },
+  },
 })
 
 // Called right after wordCache[wordKey(word)] changed.
@@ -960,7 +999,8 @@ const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) => {
       range,
       clickedWord
     )
-    refreshSentenceHighlight = () => {
+    const refresh = () => {
+      if (refreshSentenceHighlight !== refresh || session !== mine) return
       const restored =
         saved &&
         restoreSentenceHighlight(
@@ -978,12 +1018,14 @@ const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) => {
         saved.live = restored
       }
     }
+    refreshSentenceHighlight = refresh
   }
 
   let registerListenersId = 0
 
   function clear() {
     refreshSentenceHighlight = undefined
+    stopSentenceResizeWatch()
     WordProcessor.clearActiveSentenceHighlight()
     for (const type of ACTIVE_SENTENCE_CLEAR_EVENTS) {
       document.removeEventListener(type, clear, true)
@@ -1004,6 +1046,7 @@ const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) => {
   }, 0)
 
   overlayController.setSentenceHighlight(clear)
+  startSentenceResizeWatch()
 }
 
 // Browser events enter the article-choice controller; its core rules live in lib/.
@@ -1618,7 +1661,9 @@ const handleTextSelection = (event: MouseEvent) => {
   }
 
   const translate =
-    kind === 'sentence' ? triggerSelectionTranslation : triggerPhraseContextLookup
+    kind === 'sentence'
+      ? triggerSelectionTranslation
+      : triggerPhraseContextLookup
   showSelectionTranslateButton(selectionRange, isBackward, () => {
     translate(selectedText, selectionRange)
   })

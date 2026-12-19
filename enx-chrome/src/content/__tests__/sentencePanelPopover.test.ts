@@ -6,6 +6,7 @@
 // background.
 
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
+import { WORD_HIGHLIGHT_KEY } from '@/config/preferences'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import {
   backgroundAnswer,
@@ -82,8 +83,7 @@ beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})
   jest.spyOn(console, 'debug').mockImplementation(() => {})
   sent = []
-  openSentencePanel = callback =>
-    callback({ success: true, panelOpened: true })
+  openSentencePanel = callback => callback({ success: true, panelOpened: true })
   ;(chrome.runtime as { id?: string }).id = LIVE_ID
   ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
     (message: Message, callback?: Callback) => {
@@ -167,8 +167,112 @@ describe('sending the sentence from the word popover', () => {
 })
 
 describe('the clicked word mark (ADR-085)', () => {
-  const SENTENCE =
-    'The family of Dashwood had long been settled in Sussex.'
+  const SENTENCE = 'The family of Dashwood had long been settled in Sussex.'
+
+  it('restores the active marks on resize with underlines disabled', async () => {
+    document.head.innerHTML =
+      '<meta name="generator" content="tomeshelf 1.0.0">'
+    const article = document.querySelector('article')!
+    article.id = 'tomeshelf-content'
+    article.setAttribute('data-tomeshelf-block', '1')
+    Object.assign(article.style, {
+      columnWidth: '240px',
+      writingMode: 'horizontal-tb',
+    })
+    Object.defineProperty(article, 'computedStyleMap', {
+      value: () => new Map([['block-size', '96px']]),
+    })
+    const originalResize = globalThis.ResizeObserver
+    const observers = jest.fn(() => ({
+      observe: jest.fn(),
+      disconnect: jest.fn(),
+      unobserve: jest.fn(),
+    }))
+    globalThis.ResizeObserver = observers
+    const live = () =>
+      observers.mock.results.filter(
+        ({ value }) => !value.disconnect.mock.calls.length
+      ).length
+    const observeMutation = jest.spyOn(MutationObserver.prototype, 'observe')
+    const flip = (enabled: boolean) => {
+      for (const [listener] of (
+        chrome.storage.onChanged.addListener as jest.Mock
+      ).mock.calls) {
+        listener({ [WORD_HIGHLIGHT_KEY]: { newValue: enabled } }, 'local')
+      }
+    }
+    const queueResize = () => {
+      let queued!: FrameRequestCallback
+      const request = jest
+        .spyOn(window, 'requestAnimationFrame')
+        .mockImplementation(callback => {
+          queued = callback
+          return 1000
+        })
+      window.dispatchEvent(new Event('resize'))
+      request.mockRestore()
+      expect(queued).toBeDefined()
+      return () => queued(0)
+    }
+    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({
+      [WORD_HIGHLIGHT_KEY]: false,
+    })
+    try {
+      await enable()
+      await clickWord('#one', 'Dashwood')
+      await sendSentence()
+      expect(sentenceMark()).toEqual([SENTENCE])
+      expect(live()).toBe(1)
+      expect(
+        observeMutation.mock.calls.some(
+          ([target, options]) => target === article && options.characterData
+        )
+      ).toBe(false)
+      const paragraph = document.querySelector('#one')!
+      paragraph.textContent = paragraph.textContent
+      window.dispatchEvent(new Event('resize'))
+      await settle()
+      expect(sentenceMark()).toEqual([SENTENCE])
+      expect(wordMark()).toEqual(['Dashwood'])
+      const messages = sent.slice()
+      const obsoleteDisabled = queueResize()
+      flip(true)
+      expect(live()).toBe(1)
+      expect(sentenceMark()).toEqual([SENTENCE])
+      paragraph.textContent = paragraph.textContent
+      obsoleteDisabled()
+      expect(sentenceMark()).toEqual([''])
+      await settle()
+      expect(sentenceMark()).toEqual([SENTENCE])
+      const obsoleteEnabled = queueResize()
+      flip(false)
+      expect(live()).toBe(1)
+      expect(wordMark()).toEqual(['Dashwood'])
+      paragraph.textContent = paragraph.textContent
+      obsoleteEnabled()
+      expect(sentenceMark()).toEqual([''])
+      queueResize()()
+      expect(sentenceMark()).toEqual([SENTENCE])
+      expect(wordMark()).toEqual(['Dashwood'])
+      expect(sent).toEqual(messages)
+      const obsoleteMark = queueResize()
+      document.body.click()
+      expect(live()).toBe(0)
+      await clickWord('#one', 'residence')
+      await sendSentence()
+      obsoleteMark()
+      expect(wordMark()).toEqual(['residence'])
+      expect(live()).toBe(1)
+      const obsoleteSession = queueResize()
+      await sendToContent({ action: 'enxStop' })
+      obsoleteSession()
+      expect(live()).toBe(0)
+      expect(sentenceMark()).toEqual([])
+      expect(wordMark()).toEqual([])
+    } finally {
+      globalThis.ResizeObserver = originalResize
+    }
+  })
 
   it('marks only the clicked word next to the sentence highlight', async () => {
     await enable()

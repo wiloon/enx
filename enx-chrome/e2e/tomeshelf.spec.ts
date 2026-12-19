@@ -306,13 +306,15 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
     await expect.poll(() => registeredWords(page)).toEqual(['cat'])
   })
 
-  test('restores sentence and clicked word after a marked spread narrows', async ({
+  test('restores sentence and clicked word across resize and underline preference handoffs', async ({
     page,
     extensionId,
     context,
     signedIn: _signedIn,
   }) => {
     await openPaginated(page, extensionId, '?markers&restored&sentence-marks')
+    await setHighlightPref(page, extensionId, false)
+    await expect.poll(() => registeredWords(page)).toEqual([])
     const article = page.locator('#tomeshelf-content')
     await page.evaluate(() => {
       document.querySelector<HTMLElement>('#clip')!.style.width = '480px'
@@ -362,17 +364,33 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
       [{ text: 'heron', visible: true }],
     ]
     await expect.poll(marks).toEqual(expected)
-    await page.evaluate(() => {
-      document.querySelector<HTMLElement>('#clip')!.style.width = '210px'
-      document.querySelector<HTMLElement>('#tomeshelf-content')!.style.width =
-        '240px'
-      ;(window as unknown as { placeMarker(word: string): void }).placeMarker(
-        'flies'
-      )
-    })
-    await article.evaluate(el => (el.scrollLeft = 480))
-    await expectMarkerRanges(page, ['flies'])
+    const resizeSpread = async (wide: boolean) => {
+      await page.evaluate(wide => {
+        document.querySelector<HTMLElement>('#clip')!.style.width = wide
+          ? '480px'
+          : '210px'
+        document.querySelector<HTMLElement>('#tomeshelf-content')!.style.width =
+          wide ? '480px' : '240px'
+        ;(window as unknown as { placeMarker(word: string): void }).placeMarker(
+          wide ? 'heron' : 'flies'
+        )
+      }, wide)
+      await article.evaluate(el => (el.scrollLeft = 480))
+      await expect.poll(marks).toEqual(expected)
+    }
+    await resizeSpread(false)
+    await resizeSpread(true)
+    await setHighlightPref(page, extensionId, true)
     await expect.poll(marks).toEqual(expected)
+    await resizeSpread(false)
+    await expectMarkerRanges(page, ['flies'])
+    await setHighlightPref(page, extensionId, false)
+    await expect.poll(() => registeredWords(page)).toEqual([])
+    await expect.poll(marks).toEqual(expected)
+    await resizeSpread(true)
+    await setHighlightPref(page, extensionId, true)
+    await resizeSpread(false)
+    await expectMarkerRanges(page, ['flies'])
 
     // Pause frames in the content script's isolated world, leaving the
     // fixture's own frames and Playwright's polling free to run.
