@@ -259,6 +259,7 @@ it.each([
     const responding = await send('zh-Hans', respondingNewest ? newer : older)
     if (!respondingNewest) await send('en', newer)
     const request = requestOf(responding.plan)!
+    expect(request.type).toBe(kind === 'combined' ? 'translateSentenceWithWords' : 'translateSentence')
     if (request.type === 'translateSentenceWithWords') {
       await store.applySentenceWithWords(7, request, {
         success: true,
@@ -326,3 +327,78 @@ it('keeps the initialized high-water mark after an ordered card is permanently r
   })
   expect(result.state.entries[0]).toMatchObject({ sourceClaimOrder: 41 })
 })
+
+it('a retry and late reply preserve the latest source while Clear is open', async () => {
+  const { store } = setup()
+  const source = sentenceSource(SENTENCE)
+  const first = await store.claimSentenceEvent(7, {
+    eventId: 'initial',
+    sentence: SENTENCE,
+    word: '',
+    source,
+    explanationLanguage: 'en',
+  })
+  const oldToken = first.state.nextToken
+  await store.patchEntries(7, entries =>
+    patchSentence(entries, EN_ID, { status: 'error' })
+  )
+  const retry = await store.retrySentence(7, EN_ID)
+  expect(requestOf(retry.plan)).toMatchObject({
+    type: 'translateSentence',
+    token: oldToken + 1,
+  })
+  await store.clear(7)
+  await store.patchEntries(7, entries =>
+    patchSentenceReply(entries, EN_ID, oldToken, {
+      status: 'loaded',
+      chinese: 'stale',
+    })
+  )
+  await store.patchEntries(7, entries =>
+    patchSentenceReply(entries, EN_ID, oldToken + 1, {
+      status: 'loaded',
+      chinese: 'fresh',
+    })
+  )
+  const undo = await store.undo(7)
+  expect(findSentence(undo.state.entries, EN_ID)).toMatchObject({
+    source,
+    sourceClaimOrder: 1,
+    chinese: 'fresh',
+  })
+})
+
+it.each([false, true])(
+  'legacy responding card merges with ordered target: %s',
+  async ordered => {
+    const { deps, store } = setup()
+    const responding = {
+      ...legacyCard('zh-Hans'),
+      id: ZH_ID,
+      token: 1,
+      source: sentenceSource(SENTENCE),
+    }
+    const target = {
+      ...legacyCard('en'),
+      id: EN_ID,
+      source: sentenceSource(SENTENCE, 50),
+      ...(ordered ? { sourceClaimOrder: 5 } : {}),
+    }
+    deps.bag[panelHistoryKey(7)] = {
+      ...emptyPanelHistory(),
+      entries: [responding, target],
+      nextToken: 1,
+    }
+    await store.patchEntries(7, entries =>
+      patchSentenceReply(entries, ZH_ID, 1, {
+        chineseLanguage: 'en',
+        status: 'loaded',
+      })
+    )
+    const { entries } = await store.read(7)
+    expect(entries).toHaveLength(1)
+    expect(findSentence(entries, EN_ID)?.source).toEqual(
+      ordered ? target.source : responding.source
+    )
+  }
+)

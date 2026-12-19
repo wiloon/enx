@@ -1433,11 +1433,12 @@ describe('panelHistoryStore (ADR-090)', () => {
       ) as Extract<PlannedRequest, { type: 'translateSentence' }>
       expect(plain.sentenceId).toBe(sentenceCardId(sentence, 'en'))
       await store.patchEntries(7, entries =>
-        patchSentenceReply(entries, plain.sentenceId, plain.token, {
-          chinese: '宁迟勿无',
-          chineseLanguage: 'zh-Hans',
-          status: 'loaded',
-        })
+        patchSentenceReply(
+          entries,
+          plain.sentenceId,
+          plain.token,
+          { chinese: '宁迟勿无', chineseLanguage: 'zh-Hans', status: 'loaded' }
+        )
       )
       const entries = (await store.read(7)).entries
       expect(
