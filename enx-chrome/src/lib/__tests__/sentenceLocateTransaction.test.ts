@@ -206,6 +206,15 @@ function deferredOperation() {
   }
 }
 
+function deferRestore(f: ReturnType<typeof fixture>) {
+  const restore = deferredOperation()
+  f.deps.restore.mockImplementationOnce(async (saved, operation) => {
+    await restore.run(operation)
+    operation.mutate(() => f.writeScroll(saved))
+  })
+  return restore
+}
+
 it.each(['abort', 'timeout'])(
   'serializes %s rollback and revokes delayed reveal writes',
   async kind => {
@@ -213,15 +222,11 @@ it.each(['abort', 'timeout'])(
     jest.useFakeTimers()
     try {
       const reveal = deferredOperation()
-      const restore = deferredOperation()
+      const restore = deferRestore(f)
       const cancellation = new AbortController()
       f.deps.reveal.mockImplementationOnce((_, operation) => {
         f.move(operation)
         return reveal.run(operation)
-      })
-      f.deps.restore.mockImplementationOnce(async (saved, operation) => {
-        await restore.run(operation)
-        operation.mutate(() => f.writeScroll(saved))
       })
       const older = f.locate(source, cancellation.signal)
       const revealOperation = await reveal.ready
@@ -258,12 +263,8 @@ it('bounds restoration and revokes its writes before the next request', async ()
   const f = fixture()
   jest.useFakeTimers()
   try {
-    const restore = deferredOperation()
+    const restore = deferRestore(f)
     f.deps.visible.mockReturnValueOnce(false)
-    f.deps.restore.mockImplementationOnce(async (saved, operation) => {
-      await restore.run(operation)
-      operation.mutate(() => f.writeScroll(saved))
-    })
     const older = f.locate(source)
     const lifetime = await restore.ready
     const later = f.locate(source)
@@ -284,4 +285,19 @@ it('bounds restoration and revokes its writes before the next request', async ()
   } finally {
     jest.useRealTimers()
   }
+})
+
+it('revokes a pending restoration on same-URL navigation', async () => {
+  const f = fixture()
+  const restore = deferRestore(f)
+  f.deps.visible.mockReturnValueOnce(false)
+  const older = f.locate(source)
+  await restore.ready
+  f.scope.navigationGeneration++
+  f.replaceHighlight(null)
+  f.writeScroll({ x: 400, y: 500 })
+  restore.finish()
+  expect(await older).toBe(false)
+  expect(f.scroll()).toEqual({ x: 400, y: 500 })
+  expect(f.highlight()).toBeNull()
 })
