@@ -17,6 +17,8 @@ jest.mock('@/services/api', () => ({
     adminListBetaPrograms: jest.fn(),
     adminCreateBetaProgram: jest.fn(),
     adminEndBetaProgram: jest.fn(),
+    adminArchiveBetaProgram: jest.fn(),
+    adminRestoreBetaProgram: jest.fn(),
     adminExtendBetaProgram: jest.fn(),
     adminListBetaLinks: jest.fn(),
     adminCreateBetaLink: jest.fn(),
@@ -780,4 +782,146 @@ describe('removing a member', () => {
       screen.queryByRole('button', { name: 'Remove' })
     ).not.toBeInTheDocument()
   })
+})
+
+const endedProgram = { ...program, ended_at: 1, archived_at: null }
+const archivedProgram = { ...endedProgram, archived_at: 2 }
+const view = (name: string) =>
+  userEvent.click(screen.getByRole('button', { name, exact: true }))
+
+it('filters supported programs and keeps archived history read-only', async () => {
+  programs = [
+    { ...program, archived_at: null, name: 'Running beta', id: 8 },
+    endedProgram,
+    { ...archivedProgram, name: 'Archived beta', id: 9 },
+    { ...program, name: 'Legacy beta', id: 10 },
+    { ...endedProgram, name: 'Scheduled beta', id: 11, ends_at: 1 },
+    {
+      ...endedProgram,
+      name: 'Legacy ended beta',
+      id: 12,
+      archived_at: undefined,
+    },
+  ]
+  renderPage()
+  expect(await screen.findByText('Running beta')).toBeInTheDocument()
+  expect(screen.getByText('Legacy beta')).toBeInTheDocument()
+  expect(screen.getByText('Legacy ended beta')).toBeInTheDocument()
+  expect(
+    screen.getAllByRole('button', { name: 'Archive', exact: true })
+  ).toHaveLength(2)
+  expect(screen.getAllByRole('button', { name: 'End program' })).toHaveLength(2)
+  expect(screen.queryByText('Archived beta')).not.toBeInTheDocument()
+  await view('Archived')
+  expect(await screen.findByText('Archived beta')).toBeInTheDocument()
+  expect(screen.queryByText('Spring beta')).not.toBeInTheDocument()
+  expect(
+    screen.getByText(/Archived .*Ended|Ended .*Archived/)
+  ).toBeInTheDocument()
+  expect(await screen.findByText('3 / 20 claimed')).toBeInTheDocument()
+  expect(await screen.findByText('ann@example.com')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Restore' })).toBeEnabled()
+  for (const name of [
+    'End program',
+    'Extend',
+    'Create link',
+    'Revoke',
+    'Remove',
+  ]) {
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+  }
+})
+
+it.each([
+  [
+    'Archive',
+    'adminArchiveBetaProgram',
+    'Unarchived',
+    'Archived',
+    endedProgram,
+    archivedProgram,
+    'Restore',
+  ],
+  [
+    'Restore',
+    'adminRestoreBetaProgram',
+    'Archived',
+    'Unarchived',
+    archivedProgram,
+    endedProgram,
+    'Archive',
+  ],
+] as const)(
+  'keeps %s pending across view changes and reconciliation',
+  async (action, method, source, destination, initial, updated, reverse) => {
+    programs = [initial, { ...program, id: 8, name: 'Other beta' }]
+    let settle!: (result: unknown) => void
+    api[method].mockReturnValueOnce(
+      new Promise((resolve) => {
+        settle = resolve
+      })
+    )
+    renderPage()
+    await screen.findByText('Other beta')
+    await view(source)
+    await view(action)
+    await view(destination)
+    await view(source)
+    expect(screen.getByRole('button', { name: action })).toBeDisabled()
+    await view(action)
+    expect(api[method]).toHaveBeenCalledTimes(1)
+    expect(api[method]).toHaveBeenCalledWith(7)
+    let reconcile!: (result: unknown) => void
+    api.adminListBetaPrograms.mockReturnValueOnce(
+      new Promise((resolve) => {
+        reconcile = resolve
+      })
+    )
+    await act(async () => settle(ok({ program: updated })))
+    await waitFor(() =>
+      expect(screen.queryByText('Spring beta')).not.toBeInTheDocument()
+    )
+    await view(destination)
+    expect(await screen.findByText('Spring beta')).toBeInTheDocument()
+    expect(screen.getByText(/Ended /)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: reverse })).toBeDisabled()
+    await act(async () =>
+      reconcile(
+        ok({ programs: [updated, programs[1]], default_join_credits: 1000 })
+      )
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: reverse })).toBeEnabled()
+    )
+  }
+)
+
+it('retains a failed archive error across view changes and allows retry', async () => {
+  programs = [endedProgram]
+  let reject!: (error: Error) => void
+  api.adminArchiveBetaProgram.mockReturnValueOnce(
+    new Promise((_resolve, fail) => {
+      reject = fail
+    })
+  )
+  renderPage()
+  await screen.findByText('Spring beta')
+  await view('Archive')
+  await view('Archived')
+  await act(async () => reject(new Error('Archive failed')))
+  await view('Unarchived')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Archive failed')
+  expect(screen.getByText('Spring beta')).toBeInTheDocument()
+  api.adminArchiveBetaProgram.mockImplementationOnce(async () => {
+    programs = [archivedProgram]
+    return ok({ program: archivedProgram })
+  })
+  await view('Archive')
+  await waitFor(() =>
+    expect(screen.queryByText('Spring beta')).not.toBeInTheDocument()
+  )
+  expect(api.adminArchiveBetaProgram).toHaveBeenCalledTimes(2)
+  await view('Archived')
+  expect(await screen.findByText('Spring beta')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })

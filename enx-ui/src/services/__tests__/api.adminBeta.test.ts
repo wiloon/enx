@@ -26,6 +26,20 @@ const calls: Call[] = [
     { ends_at: 1798675199999 },
   ],
   ['adminEndBetaProgram', [7], 'POST', `${base}/programs/7/end`, undefined],
+  [
+    'adminArchiveBetaProgram',
+    [7],
+    'POST',
+    `${base}/programs/7/archive`,
+    undefined,
+  ],
+  [
+    'adminRestoreBetaProgram',
+    [7],
+    'POST',
+    `${base}/programs/7/restore`,
+    undefined,
+  ],
   ['adminListBetaLinks', [7], 'GET', `${base}/programs/7/links`, undefined],
   [
     'adminCreateBetaLink',
