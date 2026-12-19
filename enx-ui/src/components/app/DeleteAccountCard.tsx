@@ -37,7 +37,7 @@ export default function DeleteAccountCard() {
   const confirmed = deleteConfirmed(typed)
 
   return (
-    <Card>
+    <Card lang={language}>
       <CardHeader>
         <CardTitle>{t('title')}</CardTitle>
       </CardHeader>

@@ -447,10 +447,13 @@ describe('proxy in the cn edition', () => {
     expect(handle).toHaveBeenCalledTimes(1)
   })
 
-  it('does not redirect /app in the global edition', async () => {
-    delete process.env.EDITION
-    delete process.env.AUTH_PROVIDER
-    await proxy(new NextRequest('https://enx.example/app'), event)
-    expect(handle).toHaveBeenCalledTimes(1)
-  })
+  it.each(['/app', '/account', '/sign-in', '/help', '/billing/history'])(
+    'does not redirect %s in the global edition',
+    async (path) => {
+      delete process.env.EDITION
+      delete process.env.AUTH_PROVIDER
+      await proxy(new NextRequest(`https://enx.example${path}`), event)
+      expect(handle).toHaveBeenCalledTimes(1)
+    }
+  )
 })

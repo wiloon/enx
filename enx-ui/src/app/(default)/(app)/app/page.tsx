@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect } from 'react'
+import { currentEdition } from '@/lib/runtimeEnv'
 import { navigateFully } from '@/lib/navigation'
 import { welcomeLanding } from '@/lib/onboarding'
 import { useQuery } from '@tanstack/react-query'
@@ -24,6 +25,7 @@ import { unwrap } from '@/lib/apiResult'
 // answers better, and it made the reader -- one of several ways in, and not
 // the main one -- look like the product.
 export default function AppHome() {
+  const china = currentEdition() === 'cn'
   const { user } = useAuth()
   const extensionStatus = useExtensionStatus()
 
@@ -50,11 +52,11 @@ export default function AppHome() {
       const resp = await apiService.getPreferences()
       return unwrap(resp, 'Failed to load preferences')
     },
-    enabled: !isLoading && !isError && !hasData,
+    enabled: !china && !isLoading && !isError && !hasData,
   })
   // Use Welcome's account-based rule, including legacy users with lookups.
   // Only Home redirects: billing and extension sign-in keep their destination.
-  const needsGuide = !isLoading && !isError && !hasData
+  const needsGuide = !china && !isLoading && !isError && !hasData
   const landing = welcomeLanding({
     signedIn: true,
     fromInstall: false,
@@ -100,7 +102,7 @@ export default function AppHome() {
       {/* The onboarding card is the only prominent block in its form; its
           first step is the install (ADR-027). Held while loading so the
           banner doesn't flash before the card. */}
-      {!isLoading && !needsGuide && (
+      {!china && !isLoading && !needsGuide && (
         <ExtensionBanner status={extensionStatus} />
       )}
     </div>

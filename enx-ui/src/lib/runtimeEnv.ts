@@ -3,6 +3,7 @@ import { SITE } from './site'
 import { serverUiDefaultLanguage } from './uiDefaultLanguage'
 import {
   UI_LANGUAGES,
+  isChinaReview,
   normaliseUiDefaultLanguage,
   parseOfferedUiLanguages,
   resolveUiLanguageConfig,
@@ -73,9 +74,9 @@ export function offeredUiLanguages(): readonly UiLanguage[] {
 }
 
 export function serverReviewMode(): boolean {
-  return (
-    resolveEdition(process.env.EDITION) === 'cn' &&
-    process.env.AUTH_PROVIDER === 'none'
+  return isChinaReview(
+    resolveEdition(process.env.EDITION),
+    process.env.AUTH_PROVIDER
   )
 }
 

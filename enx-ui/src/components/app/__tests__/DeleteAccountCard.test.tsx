@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import SettingsLayout from '@/app/(default)/(app)/settings/layout'
+import { withServerEnv } from '@/test/serverEnv'
+import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import DeleteAccountCard from '../DeleteAccountCard'
 import { apiService } from '@/services/api'
@@ -8,19 +10,28 @@ import { setRuntimeEnv } from '@/test/runtimeEnv'
 jest.mock('@/services/api', () => ({
   apiService: { getMe: jest.fn(), deleteMyAccount: jest.fn() },
 }))
+jest.mock('next/headers', () => ({
+  cookies: async () => ({ get: () => ({ value: 'zh' }) }),
+}))
+jest.mock('next-intl/server', () =>
+  jest.requireActual('@/test-utils/serverIntl')
+)
 const mockLogout = jest.fn()
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ logout: mockLogout }),
 }))
 
-function renderCard(language: 'en' | 'zh' = 'en') {
+function renderCard(
+  language: 'en' | 'zh' = 'en',
+  card: React.ReactNode = <DeleteAccountCard />
+) {
   ;(apiService.getMe as jest.Mock).mockResolvedValue({
     success: true,
     data: { email: 'a@example.com' },
   })
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <DeleteAccountCard />
+      {card}
     </QueryClientProvider>,
     { wrapper: IntlWrapper(language) }
   )
@@ -53,37 +64,27 @@ afterEach(() => {
 })
 
 it.each([
-  ['en', /same WeChat account/],
-  ['zh', /同一微信/],
-] as const)('shows China deletion identity in %s', (language, warning) => {
-  setRuntimeEnv({ EDITION: 'cn' })
-  renderCard(language)
-  expect(screen.getByText(warning)).toBeInTheDocument()
-})
-
-it('requires exact confirmation and logs out only after successful deletion', async () => {
-  const remove = apiService.deleteMyAccount as jest.Mock
-  remove
-    .mockResolvedValueOnce({
-      success: false,
-      error: 'Account deletion is unavailable',
-    })
-    .mockResolvedValueOnce({ success: true })
-  renderCard()
-  const input = screen.getByRole('textbox')
-  const button = screen.getByRole('button', { name: 'Delete my account' })
-  for (const value of ['delete', '\u00a0DELETE', 'DELETE\uFEFF']) {
-    fireEvent.change(input, { target: { value } })
-    expect(button).toBeDisabled()
+  ['cn', 'en', /same WeChat account/],
+  ['cn', 'zh', /同一微信/],
+  ['global', 'en', /same email/],
+] as const)(
+  'shows deletion identity for %s in %s',
+  (edition, language, warning) => {
+    setRuntimeEnv({ EDITION: edition })
+    renderCard(language)
+    expect(screen.getByText(warning)).toBeInTheDocument()
   }
-  fireEvent.change(input, { target: { value: ' \tDELETE ' } })
-  expect(button).toBeEnabled()
-  fireEvent.click(button)
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Account deletion is unavailable'
-  )
-  expect(remove).toHaveBeenCalledWith(' \tDELETE ')
-  expect(mockLogout).not.toHaveBeenCalled()
-  fireEvent.click(button)
-  await waitFor(() => expect(mockLogout).toHaveBeenCalledTimes(1))
+)
+
+describe('China settings language', () => {
+  withServerEnv({
+    EDITION: 'cn',
+    AUTH_PROVIDER: 'logto',
+    UI_LANGUAGES: 'en,zh',
+  })
+  it('renders the deletion card in the chosen language inside the English app', async () => {
+    setRuntimeEnv({ EDITION: 'cn' })
+    renderCard('en', await SettingsLayout({ children: <DeleteAccountCard /> }))
+    expect(screen.getByText(/同一微信/)).toBeInTheDocument()
+  })
 })

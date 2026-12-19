@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import HelpScreenshot from '@/components/help/HelpScreenshot'
 import { ENHANCED_PROTECTION_NOTE } from '@/lib/help'
+import { currentEdition } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
 
 export const metadata: Metadata = {
@@ -9,6 +10,7 @@ export const metadata: Metadata = {
 }
 
 export default function InstallPage() {
+  if (currentEdition() === 'cn') return <p>Browser extension coming soon.</p>
   return (
     <article className="space-y-8">
       <header className="space-y-3">

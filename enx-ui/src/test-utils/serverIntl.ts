@@ -25,6 +25,12 @@ export async function getLocale() {
   return requestLocale
 }
 
+export async function getMessages({
+  locale = requestLocale,
+}: { locale?: string } = {}) {
+  return MESSAGES[locale]
+}
+
 export async function getTranslations({
   locale,
   namespace,

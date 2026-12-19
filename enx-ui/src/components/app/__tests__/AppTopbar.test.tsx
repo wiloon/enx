@@ -1,3 +1,4 @@
+import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import AppTopbar from '../AppTopbar'
 import type { MeData } from '@/types'
@@ -44,6 +45,8 @@ function openMenu() {
   fireEvent.keyDown(trigger(), { key: 'Enter' })
   return screen.getByRole('menu')
 }
+
+afterEach(() => setRuntimeEnv({}))
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -129,6 +132,19 @@ describe('account menu', () => {
     expect(
       within(menu).getByRole('menuitem', { name: 'Billing' })
     ).toHaveAttribute('href', '/billing')
+  })
+
+  it('keeps account access for an email-less China user without Billing', () => {
+    setRuntimeEnv({ EDITION: 'cn' })
+    loaded(me({ email: '', avatarUrl: '' }))
+    render(<AppTopbar onOpenSidebar={jest.fn()} />)
+    const menu = within(openMenu())
+    expect(menu.getByText('Alice Smith')).toBeInTheDocument()
+    expect(menu.getByRole('menuitem', { name: 'Account' })).toHaveAttribute(
+      'href',
+      '/account'
+    )
+    expect(menu.queryByRole('menuitem', { name: 'Billing' })).toBeNull()
   })
 
   it('signs the user out', () => {

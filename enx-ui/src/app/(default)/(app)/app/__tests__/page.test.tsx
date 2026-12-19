@@ -326,6 +326,21 @@ it('takes a new user directly to Welcome before showing the Home checklist', asy
   expect(screen.queryByText(CARD_HEADING)).not.toBeInTheDocument()
 })
 
+it('opens the workbench for a new China user before extension activation', async () => {
+  setRuntimeEnv({ EDITION: 'cn' })
+  mockOverview.mockResolvedValue(overview())
+  mockExtensionStatus.mockReturnValue('not-installed')
+  ;(apiService.getPreferences as jest.Mock).mockResolvedValue({
+    success: true,
+    data: { onboardingCompleted: { effective: false } },
+  })
+  renderPage()
+  expect(await screen.findByText('1,240')).toBeInTheDocument()
+  expect(replace).not.toHaveBeenCalled()
+  expect(screen.queryByRole('link', { name: /credits/i })).toBeNull()
+  expect(screen.queryByText(CARD_HEADING)).not.toBeInTheDocument()
+})
+
 it('waits for account history before choosing the post-authentication destination', async () => {
   mockOverview.mockResolvedValue(overview())
   ;(apiService.getPreferences as jest.Mock).mockReturnValue(

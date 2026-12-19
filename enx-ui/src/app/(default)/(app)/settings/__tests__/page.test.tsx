@@ -1,3 +1,4 @@
+import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SettingsPage from '../page'
@@ -60,6 +61,8 @@ const aiSwitch = () =>
     name: 'Look up unknown words with AI automatically',
   })
 
+afterEach(() => setRuntimeEnv({}))
+
 beforeEach(() => {
   jest.resetAllMocks()
   api.getMe.mockResolvedValue({
@@ -113,6 +116,16 @@ it('disables the switch and points a free user at billing', async () => {
   expect(
     screen.getByRole('link', { name: 'Subscribe or buy credits' })
   ).toHaveAttribute('href', '/billing')
+})
+
+it('keeps payment actions unavailable for a China free user', async () => {
+  setRuntimeEnv({ EDITION: 'cn' })
+  api.getPreferences.mockResolvedValue({ success: true, data: free })
+  renderPage()
+  expect(await aiSwitch()).toBeDisabled()
+  expect(
+    screen.queryByRole('link', { name: 'Subscribe or buy credits' })
+  ).toBeNull()
 })
 
 it('does not offer billing to a user who can already use AI', async () => {
@@ -261,24 +274,35 @@ describe('deleting the account (ADR-062)', () => {
     await waitFor(() => expect(mockLogout).toHaveBeenCalled())
   })
 
-  it('shows why a deletion was refused and stays signed in', async () => {
-    api.deleteMyAccount.mockResolvedValue({
-      success: false,
-      error:
-        'Cancel your subscription on the Billing page before deleting your account.',
-    })
-    renderPage()
-    const box = await emailBox()
-    fireEvent.change(box, { target: { value: 'DELETE' } })
-    await waitFor(() => expect(deleteButton()).toBeEnabled())
+  it.each([
+    [
+      'global',
+      409,
+      'subscription_active',
+      'Cancel your subscription on the Billing page before deleting your account.',
+    ],
+    ['cn', 503, 'not_configured', 'Account management is not configured.'],
+  ] as const)(
+    'shows why a %s deletion was refused and stays signed in',
+    async (edition, status, code, error) => {
+      setRuntimeEnv({ EDITION: edition })
+      api.deleteMyAccount.mockResolvedValue({
+        success: false,
+        status,
+        code,
+        error,
+      })
+      renderPage()
+      const box = await emailBox()
+      fireEvent.change(box, { target: { value: 'DELETE' } })
+      await waitFor(() => expect(deleteButton()).toBeEnabled())
 
-    fireEvent.click(deleteButton())
+      fireEvent.click(deleteButton())
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Cancel your subscription on the Billing page'
-    )
-    expect(mockLogout).not.toHaveBeenCalled()
-  })
+      expect(await screen.findByRole('alert')).toHaveTextContent(error)
+      expect(mockLogout).not.toHaveBeenCalled()
+    }
+  )
 })
 
 describe('explanation language (ADR-129)', () => {
