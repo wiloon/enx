@@ -16,6 +16,7 @@ import (
 
 	"enx-api/config"
 	"enx-api/metrics"
+	"enx-api/platform/clerktest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -155,4 +156,15 @@ func closeCurrentStartupDatabase(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestApplicationLogtoLifecycleUnavailable(t *testing.T) {
+	restoreBillingDatabase(t)
+	cfg := billingStartupConfig(t)
+	issuer := clerktest.NewES384Issuer(t)
+	logtoConfig(cfg, issuer)
+	app := startTestApplication(t, context.Background(), cfg, startupStripeClient(t))
+	ts := httptest.NewServer(app.Handler())
+	defer ts.Close()
+	assertLogtoLifecycleUnavailable(t, ts.URL, issuer)
 }

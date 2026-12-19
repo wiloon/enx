@@ -42,7 +42,7 @@ func Initialize(ctx context.Context, cfg *config.Config, m *metrics.Metrics, sc 
 	if err != nil {
 		return nil, err
 	}
-	a := &Application{db: db, router: setupRouterWithBilling(db, cfg, m, sc, clerkBackend(cfg.Clerk), assembly)}
+	a := &Application{db: db, router: setupRouterWithBilling(db, cfg, m, sc, externalIdentityBackend(cfg), assembly)}
 	if assembly != nil {
 		lifecycle, err := startBillingLifecycle(ctx, assembly)
 		if err != nil {

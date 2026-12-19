@@ -158,3 +158,40 @@ func TestValidateRejectsEmptyOIDCClaimNames(t *testing.T) {
 		})
 	}
 }
+
+func TestLogtoConfiguration(t *testing.T) {
+	isolate(t)
+	t.Setenv("AUTH_PROVIDER", "logto")
+	t.Setenv("CLERK_ISSUER", "invalid")
+	t.Setenv("CLERK_SECRET_KEY", "invalid")
+	settings := map[string]string{
+		"OIDC_ISSUER":                     "https://logto.example/oidc",
+		"OIDC_JWKS_URL":                   "https://logto.example/oidc/jwks",
+		"OIDC_AUDIENCE":                   "https://api.example",
+		"OIDC_ALLOWED_SIGNING_ALGORITHMS": "ES384",
+		"OIDC_AUTHORIZED_PARTIES":         "app-id",
+		"OIDC_AUTHORIZED_PARTY_CLAIM":     "client_id",
+	}
+	for key, value := range settings {
+		t.Setenv(key, value)
+	}
+	loadDefaults(t)
+	for key := range settings {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, "")
+			if _, err := Load(""); err == nil {
+				t.Fatal("accepted incomplete Logto configuration")
+			}
+		})
+	}
+}
+
+func TestInvalidAuthProvider(t *testing.T) {
+	isolate(t)
+	for _, value := range []string{"", " ", "Clerk", "none"} {
+		t.Setenv("AUTH_PROVIDER", value)
+		if _, err := Load(""); err == nil {
+			t.Fatalf("accepted provider %q", value)
+		}
+	}
+}

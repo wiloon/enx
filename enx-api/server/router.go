@@ -91,13 +91,17 @@ func StripeClient(cfg *config.Config) *stripeSDK.Client {
 // setupRouterWithStripe is setupRouter on the given Stripe client (nil turns
 // billing off). End-to-end tests hand in a client backed by a local fake.
 func setupRouterWithStripe(db *gorm.DB, cfg *config.Config, m *metrics.Metrics, stripeClient *stripeSDK.Client) *gin.Engine {
-	return setupRouterWithClients(db, cfg, m, stripeClient, clerkBackend(cfg.Clerk))
+	return setupRouterWithClients(db, cfg, m, stripeClient, externalIdentityBackend(cfg))
 }
 
-// clerkBackend is the Clerk Backend API client (ADR-062 Decision 8); nil
-// without CLERK_SECRET_KEY, which leaves deletion, disabling and signing out
-// off (503) and everything else working.
-func clerkBackend(c config.Clerk) account.ExternalIdentity {
+// externalIdentityBackend selects the lifecycle adapter. Clerk requires its
+// Backend API key (ADR-062 Decision 8). Logto lifecycle operations remain
+// unavailable until #2077.
+func externalIdentityBackend(cfg *config.Config) account.ExternalIdentity {
+	if cfg.AuthProvider == "logto" {
+		return nil
+	}
+	c := cfg.Clerk
 	if c.SecretKey == "" {
 		logger.Warnf("account deletion, disable and session revoke are off: CLERK_SECRET_KEY is not set")
 		return nil
@@ -161,6 +165,9 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	signIn := account.NewSignIn(users, cfg.User.LastLoginUpdateInterval, func(userID string, err error) {
 		logger.Errorf("sign-in: write user=%s: %v", userID, err)
 	}, time.Now)
+	if cfg.AuthProvider == "logto" {
+		signIn.WithOptionalEmail()
+	}
 	clerkAuth := middleware.ClerkAuth(middleware.ClerkConfigFrom(cfg.EffectiveOIDC()), signIn.SignIn, m)
 	trialGate := ailimit.NewTrialGate(entitlements, ailimit.NewMemoryLimiter(ailimit.Limits{
 		CallsPerMinute: cfg.Credits.Trial.CallsPerMinute,

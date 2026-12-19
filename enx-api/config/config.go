@@ -29,6 +29,7 @@ import (
 )
 
 type Config struct {
+	AuthProvider      string            `mapstructure:"auth-provider"`
 	Enx               Enx               `mapstructure:"enx"`
 	DB                DB                `mapstructure:"db"`
 	Log               Log               `mapstructure:"log"`
@@ -142,11 +143,12 @@ type Clerk struct {
 }
 
 // OIDC is the access-token verifier (ADR-036). Load resolves it: an unset
-// issuer, JWKS URL or party list takes the Clerk value, so a Clerk-only
-// deployment needs no oidc.* setting.
+// issuer, JWKS URL or party list takes the Clerk value in Clerk mode.
+// Logto requires its own verifier settings.
 type OIDC struct {
-	Issuer  string `mapstructure:"issuer"`
-	JWKSURL string `mapstructure:"jwks-url"`
+	RequireAuthorizedParty bool   `mapstructure:"-"`
+	Issuer                 string `mapstructure:"issuer"`
+	JWKSURL                string `mapstructure:"jwks-url"`
 	// Audience, when set, must be present in the token's aud claim.
 	Audience string `mapstructure:"audience"`
 	// AuthorizedParties is checked against AuthorizedPartyClaim; it does not
@@ -160,11 +162,16 @@ type OIDC struct {
 	ImageURLClaim            string   `mapstructure:"image-url-claim"`
 }
 
-// EffectiveOIDC is the OIDC section with the Clerk values filled in where it leaves them unset.
+// EffectiveOIDC resolves the verifier for the selected provider. In Clerk mode
+// it fills unset fields from Clerk settings.
 // A JWKS URL is derived only for the Clerk issuer: any other issuer must
 // configure its own (validate).
 func (c *Config) EffectiveOIDC() OIDC {
 	o := c.OIDC
+	if c.AuthProvider == "logto" {
+		o.RequireAuthorizedParty = true
+		return o
+	}
 	if o.Issuer == "" {
 		o.Issuer = c.Clerk.Issuer
 	}
@@ -191,7 +198,7 @@ var supportedSigningAlgorithms = map[string]bool{
 func (o OIDC) validate() []error {
 	var errs []error
 	if o.Issuer != "" && o.JWKSURL == "" {
-		errs = append(errs, errors.New("config: oidc.jwks-url (OIDC_JWKS_URL) is required when oidc.issuer differs from clerk.issuer"))
+		errs = append(errs, errors.New("config: oidc.jwks-url (OIDC_JWKS_URL) is required for an independently configured issuer"))
 	}
 	if len(o.AllowedSigningAlgorithms) == 0 {
 		errs = append(errs, errors.New("config: oidc.allowed-signing-algorithms must not be empty"))
@@ -208,7 +215,7 @@ func (o OIDC) validate() []error {
 		"name-claim":             o.NameClaim,
 		"image-url-claim":        o.ImageURLClaim,
 	} {
-		if claim == "" {
+		if strings.TrimSpace(claim) == "" {
 			errs = append(errs, fmt.Errorf("config: oidc.%s must not be empty", key))
 		}
 	}
@@ -617,7 +624,10 @@ func Load(path string) (*Config, error) {
 	_ = godotenv.Load()
 
 	k := koanf.New(".")
-	if err := k.Load(confmap.Provider(defaults(), "."), nil); err != nil {
+	d := defaults()
+	// Only Clerk has an implicit authorized-party claim mapping.
+	delete(d, "oidc.authorized-party-claim")
+	if err := k.Load(confmap.Provider(d, "."), nil); err != nil {
 		return nil, fmt.Errorf("config: defaults: %w", err)
 	}
 
@@ -643,6 +653,9 @@ func Load(path string) (*Config, error) {
 	cfg, err := decode[Config](k)
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
+	}
+	if cfg.AuthProvider == "clerk" && !k.Exists("oidc.authorized-party-claim") {
+		cfg.OIDC.AuthorizedPartyClaim = "azp"
 	}
 	cfg.File = file
 	if err := cfg.resolveAdmin(fileAdmin); err != nil {
@@ -744,6 +757,9 @@ func envValues() map[string]any {
 	// placeholder to ignore: it would otherwise silently keep the default.
 	if v, ok := os.LookupEnv("OIDC_ALLOWED_SIGNING_ALGORITHMS"); ok && v == "" {
 		m["oidc.allowed-signing-algorithms"] = ""
+	}
+	if v, ok := os.LookupEnv("AUTH_PROVIDER"); ok {
+		m["auth-provider"] = v
 	}
 	return m
 }
@@ -900,7 +916,29 @@ func (c *Config) Validate() error {
 	positive("anonymous-lookup.device-daily-limit", c.AnonymousLookup.DeviceDailyLimit > 0)
 	positive("anonymous-lookup.ip-daily-limit", c.AnonymousLookup.IPDailyLimit > 0)
 
-	errs = append(errs, c.Clerk.validate()...)
+	switch c.AuthProvider {
+	case "clerk":
+		errs = append(errs, c.Clerk.validate()...)
+	case "logto":
+		o := c.OIDC
+		for key, value := range map[string]string{"issuer": o.Issuer, "jwks-url": o.JWKSURL} {
+			u, err := url.Parse(value)
+			if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") {
+				errs = append(errs, fmt.Errorf("config: oidc.%s must be an absolute HTTP(S) URL in Logto mode", key))
+			}
+		}
+		if strings.TrimSpace(o.Audience) == "" {
+			errs = append(errs, errors.New("config: oidc.audience is required in Logto mode"))
+		}
+		if !slices.ContainsFunc(o.AuthorizedParties, func(p string) bool { return strings.TrimSpace(p) != "" }) {
+			errs = append(errs, errors.New("config: oidc.authorized-parties is required in Logto mode"))
+		}
+		if !slices.Equal(o.AllowedSigningAlgorithms, []string{"ES384"}) {
+			errs = append(errs, errors.New("config: oidc.allowed-signing-algorithms must be ES384 in Logto mode"))
+		}
+	default:
+		errs = append(errs, errors.New("config: AUTH_PROVIDER must be clerk or logto"))
+	}
 	errs = append(errs, c.EffectiveOIDC().validate()...)
 
 	return errors.Join(errs...)
@@ -1046,6 +1084,7 @@ func defaults() map[string]any {
 
 	// ADR-036: the verifier's Clerk-compatible claim and algorithm defaults.
 	// The issuer, JWKS URL and party list default from clerk.* (EffectiveOIDC).
+	set("auth-provider", "clerk")
 	set("oidc.authorized-party-claim", "azp")
 	set("oidc.allowed-signing-algorithms", []string{"RS256"})
 	set("oidc.subject-claim", "sub")
@@ -1095,6 +1134,7 @@ var envBindings = map[string]string{
 	// Secret, prod reads it from /opt/enx/enx-api.env.
 	"clerk.secret-key": "CLERK_SECRET_KEY",
 	// ADR-036 token verifier; list values are space-separated.
+	"auth-provider":                   "AUTH_PROVIDER",
 	"oidc.issuer":                     "OIDC_ISSUER",
 	"oidc.jwks-url":                   "OIDC_JWKS_URL",
 	"oidc.audience":                   "OIDC_AUDIENCE",

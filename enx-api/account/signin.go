@@ -58,10 +58,11 @@ type WriteFailureReporter func(userID string, err error)
 // SignInService finds or auto-provisions the local user of an external auth
 // subject on every authenticated request.
 type SignInService struct {
-	store    SignInStore
-	interval time.Duration
-	report   WriteFailureReporter
-	now      Clock
+	emailOptional bool
+	store         SignInStore
+	interval      time.Duration
+	report        WriteFailureReporter
+	now           Clock
 }
 
 // NewSignIn returns a SignInService. An existing user's last login time is
@@ -75,10 +76,15 @@ func NewSignIn(store SignInStore, lastLoginInterval time.Duration, report WriteF
 	return &SignInService{store: store, interval: lastLoginInterval, report: report, now: now}
 }
 
+// WithOptionalEmail enables provisioning for identities that may lack email.
+func (s *SignInService) WithOptionalEmail() {
+	s.emailOptional = true
+}
+
 // SignIn returns the user of authSubject, provisioning one on the first
 // sign-in. It keeps an existing user's email, name and avatar in step with the
-// token (ADR-015, 2026-10-20 note §2) and refuses to create a user without an
-// email (ErrNoEmail). The auth subject is the identity key.
+// token (ADR-015, 2026-10-20 note §2) and requires email for new users unless
+// optional-email provisioning is enabled. The auth subject is the identity key.
 func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthProfile) (User, error) {
 	if authSubject == "" {
 		return User{}, fmt.Errorf("empty auth subject")
@@ -94,12 +100,15 @@ func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthPr
 		return s.signInExisting(ctx, existing, p), nil
 	}
 
-	if p.Email == "" {
+	if p.Email == "" && !s.emailOptional {
 		return User{}, ErrNoEmail
 	}
 	name := p.Name
 	if name == "" {
-		if at := strings.Index(p.Email, "@"); at > 0 {
+		if s.emailOptional {
+			subject := []rune(authSubject)
+			name = "user-" + string(subject[:min(8, len(subject))])
+		} else if at := strings.Index(p.Email, "@"); at > 0 {
 			name = p.Email[:at]
 		} else {
 			name = p.Email
