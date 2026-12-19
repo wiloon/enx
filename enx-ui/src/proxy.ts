@@ -56,6 +56,13 @@ function handleI18nRouting(req: NextRequest, defaultLanguage: UiLanguage) {
 export default function proxy(req: NextRequest, event: NextFetchEvent) {
   const { pathname } = req.nextUrl
   if (isApiPath(pathname)) return relayToApi(req)
+  // The Logto SDK owns its local callback and session routes. They must not
+  // enter the API relay, localization, or another provider's middleware.
+  if (pathname.startsWith('/auth/logto/')) {
+    return process.env.AUTH_PROVIDER === 'logto'
+      ? NextResponse.next()
+      : new NextResponse(null, { status: 404 })
+  }
   // The China public review deployment serves none of the app, sign-in,
   // invite, hand-off, sample-reader or help routes (#1424). Redirect before
   // the auth adapter, so no widget or hand-off code runs for them.

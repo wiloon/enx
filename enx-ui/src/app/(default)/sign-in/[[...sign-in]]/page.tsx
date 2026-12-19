@@ -8,9 +8,9 @@ import AuthPageFrame from '@/components/site/AuthPageFrame'
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ src?: string }>
+  searchParams: Promise<{ src?: string; redirect_url?: string }>
 }) {
-  const { src } = await searchParams
+  const { src, redirect_url } = await searchParams
   const forceRedirectUrl =
     src === 'extension' ? '/extension/connected' : undefined
 
@@ -18,7 +18,10 @@ export default async function SignInPage({
 
   return (
     <AuthPageFrame>
-      <SignInBody forceRedirectUrl={forceRedirectUrl} />
+      <SignInBody
+        forceRedirectUrl={forceRedirectUrl}
+        redirectUrl={redirect_url}
+      />
     </AuthPageFrame>
   )
 }

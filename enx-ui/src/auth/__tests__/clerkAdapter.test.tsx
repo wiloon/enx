@@ -340,7 +340,7 @@ describe('getAuthAdapter', () => {
   })
 
   it('rejects an unsupported AUTH_PROVIDER', () => {
-    process.env.AUTH_PROVIDER = 'logto'
+    process.env.AUTH_PROVIDER = 'unknown'
     expect(() => getAuthAdapter()).toThrow(/AUTH_PROVIDER/)
   })
 })

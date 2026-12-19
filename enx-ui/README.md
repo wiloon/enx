@@ -75,7 +75,7 @@ Set `ENX_THEME_SWITCH_ENABLED=true` in the running website deployment to show th
 | 变量            | 取值                      | 说明                                                                           |
 | --------------- | ------------------------- | ------------------------------------------------------------------------------ |
 | `EDITION`       | 未设置 / `global` / `cn`  | 默认 `global`。`cn` 为中国公开审查版站点外壳（#1424）；其他值启动失败。        |
-| `AUTH_PROVIDER` | 未设置 / `clerk` / `none` | 默认 `clerk`。`none` 仅允许与 `EDITION=cn` 同时使用（ADR-113），否则启动失败。 |
+| `AUTH_PROVIDER` | 未设置 / `clerk` / `logto` / `none` | 默认 `clerk`。`none` 仅允许与 `EDITION=cn` 同时使用（ADR-113），否则启动失败。 |
 
 `EDITION=cn AUTH_PROVIDER=none` 的行为：
 
@@ -92,3 +92,20 @@ Set `ENX_THEME_SWITCH_ENABLED=true` in the running website deployment to show th
 For a Simplified Chinese-only review site, set `EDITION=cn AUTH_PROVIDER=none UI_LANGUAGES=zh SITE_URL=https://catglish.net`. Leave `API_BASE_URL` unset. To offer both UI languages on the review site, omit `UI_LANGUAGES`.
 
 本地验证：`pnpm exec playwright test --project=chromium-cn`（`e2e/cn-edition.spec.ts`，使用独立端口 3002 与 `.next-cn` 构建目录），以及 `task test:ui:smoke`（启动器的失败与成功用例）。
+
+### Logto web deployment (runtime)
+
+Set `AUTH_PROVIDER=logto` and configure a Traditional Web Application in Logto. The following settings are read on the server at runtime and validated by the standalone launcher. Clerk credentials are unnecessary in this mode.
+
+| Variable | Purpose |
+| --- | --- |
+| `LOGTO_ENDPOINT` | Logto origin, e.g. `https://auth-dev.catglish.net` |
+| `LOGTO_APP_ID` | Logto web application ID, also accepted by enx-api `OIDC_AUTHORIZED_PARTIES` |
+| `LOGTO_APP_SECRET` | Server-only application secret |
+| `LOGTO_COOKIE_SECRET` | Server-only session encryption secret, at least 32 characters |
+| `LOGTO_API_RESOURCE` | API resource indicator, identical to enx-api `OIDC_AUDIENCE` |
+| `LOGTO_BASE_URL` | Canonical website origin, used for callback and logout |
+
+Register `<LOGTO_BASE_URL>/auth/logto/callback` as the redirect URI and `<LOGTO_BASE_URL>/` as the post sign-out redirect URI. The SDK stores the session in an encrypted cookie and refreshes the resource token in a local route handler. Client requests to `/api/*` continue to relay to enx-api.
+
+China edition page enablement follows in #2099. Use an isolated HomeLab Logto application and test user for email/password sign-in. Complete #2077, #2078 and verify WeChat before enabling this provider in public China production.

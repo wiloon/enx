@@ -8,13 +8,17 @@
 // and the server apply one rule. `next dev` and `next start` skip this check.
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { resolveAuthProvider } from '../src/lib/authProvider.ts'
+import {
+  resolveAuthProvider,
+  resolveLogtoConfig,
+} from '../src/lib/authProvider.ts'
 import { resolveEdition } from '../src/lib/edition.ts'
 import { resolveUiLanguageConfig } from '../src/lib/uiLanguage.ts'
 
 try {
   const edition = resolveEdition(process.env.EDITION)
   const authProvider = resolveAuthProvider(process.env.AUTH_PROVIDER, edition)
+  if (authProvider === 'logto') resolveLogtoConfig(process.env)
   resolveUiLanguageConfig({
     languages: process.env.UI_LANGUAGES,
     defaultLanguage: process.env.UI_DEFAULT_LANGUAGE,
