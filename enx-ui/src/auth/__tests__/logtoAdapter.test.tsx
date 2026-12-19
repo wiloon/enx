@@ -28,6 +28,12 @@ afterEach(() => {
   jest.clearAllMocks()
 })
 
+function apiBearerTokens(fetchStub: jest.Mock) {
+  return (fetchStub.mock.calls as [string, RequestInit][])
+    .filter(([url]) => url.endsWith('/api/me'))
+    .map(([, init]) => (init.headers as Record<string, string>).Authorization)
+}
+
 function Consumer() {
   const auth = useAuthContext()
   return (
@@ -93,14 +99,11 @@ it('sends resource bearer tokens before and after renewal, and no stale token on
     await act(async () => {
       await apiService.getMe()
     })
-  const apiCalls = (
-    fetchStub.mock.calls as unknown as [string, RequestInit][]
-  ).filter(([url]) => url.endsWith('/api/me'))
-  expect(
-    apiCalls.map(
-      ([, init]) => (init.headers as Record<string, string>).Authorization
-    )
-  ).toEqual(['Bearer first', 'Bearer renewed', undefined])
+  expect(apiBearerTokens(fetchStub)).toEqual([
+    'Bearer first',
+    'Bearer renewed',
+    undefined,
+  ])
 })
 
 it('stops sending API tokens immediately on sign-out', async () => {
@@ -120,23 +123,10 @@ it('stops sending API tokens immediately on sign-out', async () => {
   )
   await screen.findByText('Dev|')
   await apiService.getMe()
-  // jsdom cannot navigate to the hosted sign-out endpoint.
-  const error = jest.spyOn(console, 'error').mockImplementation(() => {})
-  try {
-    fireEvent.click(screen.getByText('Log out'))
-    await screen.findByText('loading')
-    await apiService.getMe()
-    const calls = (
-      fetchStub.mock.calls as unknown as [string, RequestInit][]
-    ).filter(([url]) => url.endsWith('/api/me'))
-    expect(
-      calls.map(
-        ([, init]) => (init.headers as Record<string, string>).Authorization
-      )
-    ).toEqual(['Bearer first', undefined])
-  } finally {
-    error.mockRestore()
-  }
+  fireEvent.click(screen.getByText('Log out'))
+  await screen.findByText('loading')
+  await apiService.getMe()
+  expect(apiBearerTokens(fetchStub)).toEqual(['Bearer first', undefined])
 })
 
 it('preserves the forced extension destination over the feedback destination', () => {
@@ -196,12 +186,8 @@ it('gates the app during logout until a pending refresh finishes', async () => {
   })
   expect(redirectTo).toHaveBeenCalledTimes(1)
   expect(redirectTo).toHaveBeenCalledWith('/auth/logto/sign-out')
-  const calls = (
-    fetchStub.mock.calls as unknown as [string, RequestInit][]
-  ).filter(([url]) => url.endsWith('/api/me'))
+  expect(apiBearerTokens(fetchStub)).toEqual([undefined, undefined])
   expect(
-    calls.map(
-      ([, init]) => (init.headers as Record<string, string>).Authorization
-    )
-  ).toEqual([undefined, undefined])
+    fetchStub.mock.calls.filter(([url]) => url === '/auth/logto/token')
+  ).toHaveLength(1)
 })
