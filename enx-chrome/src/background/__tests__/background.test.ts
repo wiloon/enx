@@ -95,7 +95,12 @@ import {
   DOCUMENT_DISCOVERY_MARKER,
   readDocumentDiscoveryMarker,
 } from '@/lib/documentDiscovery'
-import { createClient, fakeSession, selectWorkerAuth } from '@/test/fakeWorkerAuth'
+import {
+  createClient,
+  emitSessionChange,
+  fakeSession,
+  selectWorkerAuth,
+} from '@/test/fakeWorkerAuth'
 import { noReceiverError, routeToFrame } from '@/test/frameMessaging'
 import type { AuthClient } from '@/lib/auth'
 import { TOGGLE_LEARNING_MODE_COMMAND } from '@/lib/learningModeCommand'
@@ -463,6 +468,81 @@ describe('background makeApiRequest / Clerk session token', () => {
       ;(global.fetch as jest.Mock).mockResolvedValue(jsonResponse(200, {}))
     })
     afterEach(() => jest.useRealTimers())
+
+    it.each([
+      ['switch', 'user-b', 'present', false, { action: 'accountChanged' }],
+      ['refresh', 'user-a', 'present', true, undefined],
+      [
+        'sign-out',
+        null,
+        'absent',
+        false,
+        { action: 'sessionExpired', cause: 'signed-out' },
+      ],
+      ['unconfirmed', null, 'unconfirmed', true, undefined],
+    ] as const)(
+      'fences API requests after a cookie-independent %s notification',
+      async (_, subject, classification, keepsReply, broadcast) => {
+        await makeApiRequest('/api/me')
+        const held = holdNextFetch()
+        const previous = makeApiRequest('/api/me/review-words')
+        await held.fetching
+        createClient.mockResolvedValue({
+          hasSession: () => subject !== null,
+          subject: () => subject,
+          classifySession: async () => classification,
+          getToken: async () => (subject ? 'settled-jwt' : null),
+        })
+        const check = emitSessionChange()
+        const request = makeApiRequest('/api/me')
+        held.finish(jsonResponse(200, [['fox', 1]]))
+        await check
+        expect(await request).toMatchObject({ success: subject !== null })
+        expect(await previous).toMatchObject({ success: keepsReply })
+        if (subject) {
+          expect(global.fetch).toHaveBeenLastCalledWith(
+            expect.any(String),
+            expect.objectContaining({
+              headers: expect.objectContaining({
+                Authorization: 'Bearer settled-jwt',
+              }),
+            })
+          )
+        }
+        if (broadcast)
+          expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(1, broadcast)
+        else expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
+      }
+    )
+
+    it('joins the newest cookie-independent observation when an earlier load is superseded', async () => {
+      await makeApiRequest('/api/me')
+      const releaseFirst = holdNextLoad()
+      const first = emitSessionChange()
+      await Promise.resolve()
+      const request = makeApiRequest('/api/me')
+      createClient.mockResolvedValue(
+        fakeSession('user-c', async () => 'latest-jwt')
+      )
+      const latest = emitSessionChange()
+      releaseFirst(fakeSession('user-b', getToken))
+      await Promise.all([first, latest])
+      expect(await request).toMatchObject({ success: true })
+      expect(global.fetch).toHaveBeenLastCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: 'Bearer latest-jwt',
+          }),
+        })
+      )
+      expect(chrome.storage.session.set).not.toHaveBeenCalledWith({
+        'enx-account-session-owner': 'user-b',
+      })
+      expect(chrome.storage.session.set).toHaveBeenCalledWith({
+        'enx-account-session-owner': 'user-c',
+      })
+    })
 
     it('detects a website account switch from its session cookie without a page API request', async () => {
       await makeApiRequest('/api/me')

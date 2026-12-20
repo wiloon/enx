@@ -31,38 +31,19 @@ export interface AuthClient {
   getToken: (options?: { forceRefresh?: boolean }) => Promise<string | null>
 }
 
-export type SessionCookieChangeInfo = {
-  removed: boolean
-  cause?: string
-  cookie: {
-    domain: string
-    path?: string
-    name: string
-    value?: string
-  }
+export interface SessionChangeListener {
+  /** Announce a pending observation synchronously, before rebuilding the client. */
+  onChange: (pending: Promise<AuthClient>) => Promise<void>
+  synchronize: () => Promise<AuthClient>
+  cachedClient: () => Promise<AuthClient> | null
 }
 
 export interface WorkerAuthAdapter {
   createClient: () => Promise<AuthClient>
-  /**
-   * Register the provider's session-change listener synchronously (MV3: a
-   * cookie change must wake an evicted worker). The handler runs only for
-   * matching session cookies.
-   */
-  registerSessionChangeListener: (
-    cookies: {
-      onChanged: {
-        addListener: (
-          listener: (
-            change: SessionCookieChangeInfo
-          ) => void | Promise<void>
-        ) => void
-      }
-    },
-    onChange: (
-      change: SessionCookieChangeInfo
-    ) => void | Promise<void>
-  ) => void
+  /** Register provider notifications synchronously so they wake an MV3 worker. */
+  registerSessionChangeListener: (listener: SessionChangeListener) => void
+  invalidateSessionSnapshot: () => void
+  resetSessionChanges: () => void
 }
 
 export interface PopupAuthAdapter {

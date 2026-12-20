@@ -3,14 +3,17 @@
 // selectWorkerAuth.ts / selectPopupAuth.ts so the worker never loads the
 // React Clerk package.
 
-export type { AuthConfig, AuthProviderId, ClerkAuthConfig } from '@/lib/auth/config'
+export type {
+  AuthConfig,
+  AuthProviderId,
+  ClerkAuthConfig,
+} from '@/lib/auth/config'
 export type {
   AuthClient,
   AuthSessionView,
   AuthSubject,
   AuthUser,
   PopupAuthAdapter,
-  SessionCookieChangeInfo,
   WorkerAuthAdapter,
 } from '@/lib/auth/types'
 export { useAuthSession, useAuthSignOut } from '@/lib/auth/context'
