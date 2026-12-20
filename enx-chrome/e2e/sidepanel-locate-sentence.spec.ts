@@ -52,6 +52,7 @@ for (const { path, selector, word, paginated } of cases) {
     await expect.poll(mark).toBe(false)
     if (paginated) {
       await page.locator(selector).evaluate(article => {
+        document.querySelector<HTMLElement>('#clip')!.style.width = '240px'
         article.scrollLeft = 0
       })
       await afterNextFrames(page)
@@ -72,6 +73,7 @@ for (const { path, selector, word, paginated } of cases) {
     const lookups = await wordLookupPosts(context)
     const locate = panel.getByRole('button', { name: 'Locate in article' })
     await locate.click()
+    await page.bringToFront()
     expect(await activeSentenceText(page)).toBe(sentence)
     if (paginated) {
       expect(
@@ -121,6 +123,7 @@ for (const { path, selector, word, paginated } of cases) {
         )
       })
       await locate.click()
+      await page.bringToFront()
       await expect(panel.getByRole('status')).toHaveText(
         'Sentence location unavailable.'
       )

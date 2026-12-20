@@ -929,33 +929,31 @@ function SentenceBlock({
       data-testid={`sidepanel-sentence-entry-${entry.id}`}
       className="space-y-3 rounded-lg border border-border bg-muted p-3"
     >
-      <div>
-        <div className="flex items-start gap-2">
-          <p
-            ref={sentenceRef}
-            className="text-foreground leading-relaxed select-text"
-            data-testid="sidepanel-sentence"
-            data-entry-id={entry.id}
-            onMouseUp={handleSentenceSelection}
-            {...pairPointerProps(onPairPointer, entry.id, 'original')}
+      <div className="grid grid-cols-[1fr_auto] items-start gap-x-2">
+        <p
+          ref={sentenceRef}
+          className="text-foreground leading-relaxed select-text"
+          data-testid="sidepanel-sentence"
+          data-entry-id={entry.id}
+          onMouseUp={handleSentenceSelection}
+          {...pairPointerProps(onPairPointer, entry.id, 'original')}
+        >
+          {entry.sentence}
+        </p>
+        {entry.source && (
+          <button
+            type="button"
+            aria-label="Locate in article"
+            title="Locate in article"
+            className="shrink-0 rounded p-1 text-brand hover:bg-brand-muted active:scale-95 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+            disabled={locating}
+            onClick={() => void locate()}
           >
-            {entry.sentence}
-          </p>
-          {entry.source && (
-            <button
-              type="button"
-              aria-label="Locate in article"
-              title="Locate in article"
-              className="shrink-0 rounded p-1 text-brand hover:bg-brand-muted active:scale-95 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
-              disabled={locating}
-              onClick={() => void locate()}
-            >
-              <MapPinIcon className="size-5" aria-hidden="true" />
-            </button>
-          )}
-        </div>
+            <MapPinIcon className="size-5" aria-hidden="true" />
+          </button>
+        )}
         {locateError && (
-          <p role="status" className="text-sm text-destructive">
+          <p role="status" className="col-span-2 text-sm text-destructive">
             Sentence location unavailable.
           </p>
         )}
