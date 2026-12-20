@@ -8,7 +8,7 @@ import {
   render,
   screen,
   waitFor,
-// jscpd:ignore-start (each test file mocks the config it needs; a jest.mock factory cannot be shared)
+  // jscpd:ignore-start (each test file mocks the config it needs; a jest.mock factory cannot be shared)
   within,
 } from '@testing-library/react'
 
@@ -100,11 +100,14 @@ const card = () => screen.getByTestId('sidepanel-card-than')
 const listed = () =>
   within(card())
     .queryAllByTestId('sidepanel-sense')
-    .map(li => li.textContent?.replace('this fits', '').trim())
+    .map(li => li.textContent?.trim())
 const marked = () =>
   within(card())
-    .queryAllByTestId('sidepanel-sense-marker')
-    .map(m => m.closest('li')?.textContent?.replace('this fits', '').trim())
+    .queryAllByTestId('sidepanel-sense')
+    .filter(
+      li => li.getAttribute('aria-description') === 'Matches this context'
+    )
+    .map(li => li.textContent?.trim())
 const toggle = () => screen.getByTestId('sidepanel-toggle-meaning-than')
 
 beforeEach(() => {
@@ -137,6 +140,40 @@ beforeEach(() => {
 })
 
 describe('the in-context sense mark', () => {
+  it.each(['en', 'zh-Hans'] as const)(
+    'keeps a single eligible %s sense quiet',
+    async language => {
+      assumed = language
+      dictionary = () => ({
+        success: true,
+        ecp:
+          language === 'en'
+            ? english([SENSES[0], SENSES[4]])
+            : {
+                English: 'than',
+                Chinese: 'conj. 比; 除…外\nn. [人名] 坦',
+                ExplanationLanguage: language,
+              },
+      })
+      context = () => ({
+        success: true,
+        chinese: 'Context gloss',
+        why: 'Context reason',
+        sense: 1,
+      })
+      await lookUpThan()
+      await waitFor(() => expect(card()).toHaveTextContent('Context gloss'))
+      expect(card()).toHaveTextContent('Context reason')
+      const sense = within(card()).getByTestId('sidepanel-sense')
+      expect(sense).toHaveTextContent(
+        language === 'en' ? 'in comparison.' : 'conj. 比; 除…外'
+      )
+      expect(sense).not.toHaveClass('border-l-2')
+      expect(sense).not.toHaveAccessibleDescription()
+      expect(card()).not.toHaveTextContent('this fits')
+    }
+  )
+
   it('sends the filtered list with the lemma note outside it, and marks a shown pick without reordering', async () => {
     const reply = hold()
     context = () => reply.promise
@@ -157,6 +194,10 @@ describe('the in-context sense mark', () => {
     expect(card()).toHaveTextContent('比')
     expect(listed()).toEqual(['conj in comparison.', 'prep compared to.'])
     expect(marked()).toEqual(['prep compared to.'])
+    expect(
+      within(card()).getByText('compared to.').closest('li')
+    ).toHaveAccessibleDescription('Matches this context')
+    expect(card()).not.toHaveTextContent('this fits')
   })
 
   it('shows a folded pick in the second place, keeping the first', async () => {

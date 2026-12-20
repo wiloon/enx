@@ -405,7 +405,7 @@ function SenseItem({
   onExampleMouseUp,
 }: {
   sense: CardSense
-  // The sense the model picked for the sentence (ADR-103 Decision 2).
+  // Emphasize a valid pick among multiple eligible senses (ADR-156).
   marked: boolean
   english: boolean
   // A word clicked in the sense or its example (ADR-103).
@@ -415,16 +415,9 @@ function SenseItem({
   return (
     <li
       data-testid="sidepanel-sense"
+      aria-description={marked ? 'Matches this context' : undefined}
       className={`text-sm wrap-break-word ${english ? 'text-foreground' : 'text-muted-foreground'} ${marked ? 'border-l-2 border-brand pl-1.5' : ''}`}
     >
-      {marked && (
-        <span
-          data-testid="sidepanel-sense-marker"
-          className="mr-1.5 rounded-sm bg-brand px-1 py-0.5 text-[10px] font-medium text-brand-foreground"
-        >
-          this fits
-        </span>
-      )}
       {english && (
         <>
           <span className="rounded-sm bg-brand-muted px-1 py-0.5 text-[10px] font-medium text-brand">
@@ -755,7 +748,7 @@ function WordCard({
                     <SenseItem
                       key={sense.number}
                       sense={sense}
-                      marked={sense.number === picked}
+                      marked={senses.length > 1 && sense.number === picked}
                       english={english}
                       onTextMouseUp={english ? lookup : definitionLookup}
                       onExampleMouseUp={lookup}

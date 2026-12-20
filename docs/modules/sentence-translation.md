@@ -55,6 +55,8 @@ When the user looked up words from the sentence in the popover first, the panel 
 
 **Resulting card.** `applyCombined` in `enx-chrome/src/lib/panelHistoryStore.ts` writes the sentence result and each word's gloss by request token, so a result for a card that was cleared or replaced is dropped. A word the server left without a gloss is marked `contextFallbackPending` and gets its own `fetchContextTranslation`; if it is only in the Clear stash the request is deferred until Undo. A failed combined call marks the sentence and every participant card `error`.
 
+**Sense markers.** [ADR-156](../architecture/adr-156-sidepanel-context-sense-markers.md) applies to top-level and nested word cards in both explanation languages. A valid pick tied to the current sense list is promoted from the fold as before. Only when the full eligible list (after the cap and proper-name filtering) contains multiple senses does the selected sense receive a thin brand left rule and the accessible description `Matches this context`. Single-sense lists have no emphasis. The context gloss and why remain visible, and the visible `this fits` badge is removed.
+
 **Anonymous.** Same as 2.1: the flow starts from the same triggers, so nothing is sent. The page-lookup cards that could be absorbed exist only for accounts.
 
 ### 2.3 Contextual lookup
