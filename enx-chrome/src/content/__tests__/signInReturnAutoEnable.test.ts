@@ -4,11 +4,11 @@
 // against a jsdom page and a fake background.
 
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
-import { deferred } from '@/test/deferred'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { WORD_HIGHLIGHT_KEY } from '@/config/preferences'
 import {
   FakeNavigation,
+  holdArticleChoiceRead,
   loadContentScript,
   loadSpaScript,
   SPA_ORIGINS,
@@ -192,11 +192,7 @@ it('preserves an automatic winner sharing the captured generation', async () => 
 it.each(['enxRun', 'enxStop', 'accountChanged'])(
   'a grant preparing before processing yields to %s',
   async action => {
-    const held = deferred<Record<string, unknown>>()
-    ;(chrome.storage.local.get as jest.Mock).mockImplementation(
-      (key: string) =>
-        key.startsWith('articleChoice:') ? held.promise : Promise.resolve({})
-    )
+    const held = holdArticleChoiceRead()
     const send = await loadContentScript()
     const { generation } = await send({ action: 'captureGrantActivation' })
     const grant = send({ action: 'enxRun', grantGeneration: generation })
@@ -217,10 +213,7 @@ it.each(['enxRun', 'enxStop', 'accountChanged'])(
 )
 
 it('preserves a manual reservation before grant bootstrap completes', async () => {
-  const held = deferred<Record<string, unknown>>()
-  ;(chrome.storage.local.get as jest.Mock).mockImplementation((key: string) =>
-    key.startsWith('articleChoice:') ? held.promise : Promise.resolve({})
-  )
+  const held = holdArticleChoiceRead()
   const send = await loadContentScript()
   const manual = send({ action: 'enxRun' })
   expect(await finalStatus(send)).toEqual({ status: 'off' })

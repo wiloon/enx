@@ -10,6 +10,7 @@ import {
   clickWordIn as clickWord,
   installPageStubs,
   LIVE_ID,
+  holdArticleChoiceRead,
   loadContentScript,
   loadSpaScript,
   lookupAnswer,
@@ -842,11 +843,7 @@ it.each([
   '%s cannot continue after %s during saved-choice loading',
   async (action, cancel) => {
     ;(chrome.storage.local.remove as jest.Mock).mockClear()
-    const held = deferred<Record<string, unknown>>()
-    ;(chrome.storage.local.get as jest.Mock).mockImplementation(
-      (key: string) =>
-        key.startsWith('articleChoice:') ? held.promise : Promise.resolve({})
-    )
+    const held = holdArticleChoiceRead()
     const send = await loadContentScript()
     const run = send({ action: 'enxRun' })
     const choice = send({ action })
