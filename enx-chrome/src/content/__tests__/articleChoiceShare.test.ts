@@ -26,6 +26,8 @@ function setup(
     storage?: Record<string, unknown>
     adapter?: SiteAdapter
     send?: jest.Mock
+    available?: () => boolean
+    mode?: Parameters<typeof createPageArticleChoice>[0]['mode']
   } = {}
 ) {
   const send =
@@ -33,9 +35,13 @@ function setup(
   const controller = createPageArticleChoice({
     document,
     storage: memoryStorage(options.storage),
-    available: () => true,
+    available: options.available ?? (() => true),
     themeTrack: jest.fn(),
-    mode: { isOn: () => false, stop: jest.fn(), enable: jest.fn(async () => {}) },
+    mode: options.mode ?? {
+      isOn: () => false,
+      stop: jest.fn(),
+      enable: jest.fn(async () => {}),
+    },
     share: {
       enabled: async () => options.sharing ?? true,
       adapter: () => options.adapter ?? DEFAULT_ADAPTER,
@@ -190,8 +196,9 @@ describe('sharing a confirmed article choice (ADR-073)', () => {
       expect(
         document.querySelectorAll('[data-enx-ui="article-choice-notice"]')
       ).toHaveLength(1)
-      const shadow = document.getElementById('enx-article-choice-notice')
-        ?.shadowRoot
+      const shadow = document.getElementById(
+        'enx-article-choice-notice'
+      )?.shadowRoot
       expect(shadow?.querySelector('p')?.textContent).toBe(
         'Your article choice is remembered for this site.'
       )
@@ -203,3 +210,36 @@ describe('sharing a confirmed article choice (ADR-073)', () => {
     }
   )
 })
+
+it.each(['start', 'useAutomatic'] as const)(
+  '%s releases the paused session when availability changes during loading',
+  async action => {
+    let available = true
+    let on = false
+    const { controller } = setup({
+      available: () => available,
+      mode: {
+        isOn: () => on,
+        stop: () => {
+          on = false
+        },
+        enable: async () => {
+          on = true
+        },
+      },
+    })
+    const pending = controller[action]()
+    available = false
+    expect(await pending).toMatchObject({ success: false })
+
+    available = true
+    on = true
+    expect(await controller.start()).toEqual({ success: true })
+    expect(on).toBe(false)
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+    )
+    await waitFor(() => expect(on).toBe(true))
+    controller.abandon()
+  }
+)

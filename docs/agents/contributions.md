@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-19 — Learning-mode session ownership (#2130)
+
+**Agent** — Codex
+
+**Lesson** — Authorize learning-mode work before waiting for eligibility or saved choices. Carry the authorization through persistence and status responses so replacement and cancellation invalidate pending work as well as attached listeners.
+
 ## 2026-12-18 — Tomeshelf current-sentence highlights (#2081)
 
 **Agent** — Codex

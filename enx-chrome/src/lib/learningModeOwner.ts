@@ -1,0 +1,31 @@
+import { ENABLE_OK, type EnableOutcome } from './enableOutcome'
+
+export interface LearningModeTarget {
+  start: () => Promise<EnableOutcome>
+  stop: (options?: { keepPopover?: boolean }) => void
+}
+
+// One owner for the document lifetime. Authorization can span asynchronous
+// eligibility or picker work; starting never grants itself authorization.
+export function createLearningModeOwner() {
+  let generation = 0
+  let active: LearningModeTarget | undefined
+  const isCurrent = (token: number) => token === generation
+  const authorize = (options?: { keepPopover?: boolean }) => {
+    const token = ++generation
+    const previous = active
+    active = undefined
+    previous?.stop(options)
+    return token
+  }
+  return {
+    authorize,
+    isCurrent,
+    generation: () => generation,
+    start(token: number, target: LearningModeTarget): Promise<EnableOutcome> {
+      if (!isCurrent(token) || active) return Promise.resolve(ENABLE_OK)
+      active = target
+      return target.start()
+    },
+  }
+}
