@@ -60,13 +60,13 @@ The generated domain rule below applies to all three sub-projects:
 - **Edges.** Gin handlers, React components, the content script, the background worker and the side panel.
 - **Legacy.** `content.tsx`, `SidePanel.tsx` and `background.ts` still mix rules with wiring; move a rule out when a change lands there.
 
-## Reuse before you write: every sub-project
+## ENX-specific reuse conventions
 
-- **Search first.** Before adding a function, helper, hook, component or SQL query, search the repository for one that does the same job. Call it where it lives, or extend it there; don't copy it.
-- **Two copies in one sub-project become one.** Move the logic to the layer that kind of code already uses, and call it from both places. The layers are in "Domain-driven design" and "enx-api (Go)" above and in [ADR-078](docs/architecture/adr-078-enx-api-package-layout.md) Decision 1; this rule adds none and moves nothing across them. A plain CRUD package keeps its SQL and handler inside itself. A helper shared across handlers stays in `platform/` or `utils/`, never in one domain's `httpapi/`.
+Apply the generated Code reuse and shared responsibilities rule below when drafting or reviewing issues, implementing changes and reviewing PRs across all sub-projects, automation, configuration and tests. Include affected consumers and variants in the acceptance criteria, with checks for their preserved contracts.
+
+- **Shared logic within a sub-project.** Keep it in the layer that kind of code already uses. The layers are in "Domain-driven design" and "enx-api (Go)" above and in [ADR-078](docs/architecture/adr-078-enx-api-package-layout.md) Decision 1. A plain CRUD package keeps its SQL and handler inside itself. A helper shared across handlers stays in `platform/` or `utils/`, never in one domain's `httpapi/`. For port or seam design, use `codebase-design`.
 - **enx-chrome and enx-ui share no import.** enx-ui's image builds from `enx-ui/` alone. Code both need is a deliberate copy: add the pair to `PAIRS` in `.github/scripts/check-copied-files.sh` and give both files the "change both together." header, as `pronunciation.ts` and `phonetic.ts` do.
 - **The duplicate check (5 lines, 50 tokens) covers tests and e2e files too.** When a flagged clone should stay, wrap only its new occurrence in jscpd's inline markers, each with the reason in its comment: `// jscpd:ignore-start (why this copy stays)` … `// jscpd:ignore-end (why this range ends here)`. Keep the range as narrow as the copied code; a clone outside the markers still fails.
-- **Reuse is not a reason for a seam.** Don't add an abstraction for a hypothetical caller. When a port or seam is warranted, see `codebase-design`.
 
 ## enx-api (Go)
 
@@ -87,7 +87,7 @@ The generated domain rule below applies to all three sub-projects:
 | `docs/modules/<module>.md` ([what goes in one](docs/agents/domain.md#module-docs)) | reading or changing how a module behaves today; a PR that changes a documented rule updates its doc |
 | [docs/modules/article-detection.md](docs/modules/article-detection.md) | reading or changing how enx-chrome finds a page's article: injection, site adapters, selectors, fallbacks, lookup exclusions |
 | [docs/agents/icons.md](docs/agents/icons.md) | placing or changing an icon in enx-ui or enx-chrome |
-| [docs/agents/ui-design.md](docs/agents/ui-design.md) | building or restyling anything a user sees: an enx-ui page, the extension's popup, side panel or word popover |
+| [docs/agents/ui-design.md](docs/agents/ui-design.md) | planning, building, restyling or reviewing anything a user sees: an enx-ui page, the extension's popup, side panel or word popover |
 | [docs/agents/releasing.md](docs/agents/releasing.md) | preparing or advising on a `v*` or `chrome-v*` production tag; `task release:check`, `task chrome:release` |
 | [docs/agents/contributions.md](docs/agents/contributions.md) | a change touches an area whose past lessons matter; add an entry after significant work |
 
@@ -228,3 +228,15 @@ Every repository names things in one shared language. The rules after the first 
 - **Legacy code shrinks as you touch it.** When a change lands in a file that mixes rules with wiring, pin the behaviour you touch with tests, then move that rule into the core; leave the rest for its own change.
 - **Plain stays plain.** A CRUD endpoint, a static view or a thin script gets no service layer for its own sake. Tactical patterns (aggregates, entities, value objects, domain events) are used where the domain is complex enough to need them, not by default.
 <!-- END generated from wiloon/baton docs/rules/domain.md -->
+
+<!-- BEGIN generated from wiloon/baton docs/rules/reuse.md; edit the source -->
+## Code reuse and shared responsibilities
+
+Follow these rules alongside the repository’s reuse rules in `AGENTS.md` or the agent docs it points to.
+
+- **Search first.** Before planning or changing code, search for existing implementations of the same responsibility and their callers, including outside the diff. Cover domain rules, APIs, UI, persistence, configuration, automation and tests.
+- **One owner.** Reuse or extend the established implementation while preserving its contracts. Keep shared behavior in one implementation across callers, branches, states and entry points. Identify affected consumers and variants in the plan and verify equivalent behavior for each.
+- **Second real caller.** Extract only when a second actual caller needs the same behavior. Count callers across existing code and the diff, including two copies introduced in one change. Share test setup through fixtures and builders, and parametrize near-identical tests. Keep abstractions proportionate to existing callers.
+- **Review.** Compare the diff with existing code and with itself for literal and semantic duplication of responsibilities. Check the affected consumers and variants for consistent behavior.
+- **Justified separate implementations.** Document the real constraint (such as independent deployment or distinct domain semantics) and how any shared behavior stays consistent. Preserve release compatibility and keep reuse within the scope of the change and repository.
+<!-- END generated from wiloon/baton docs/rules/reuse.md -->
