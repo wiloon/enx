@@ -1,4 +1,4 @@
-import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
+import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import {
   activeSentenceText,
@@ -7,6 +7,7 @@ import {
   enableLearningMode,
   mockBackendFetch,
   openSidePanel,
+  storedPosition,
   translatePosts,
   waitForContentScript,
   wordLookupPosts,
@@ -60,6 +61,7 @@ for (const { path, selector, word, paginated } of cases) {
         article.addEventListener(
           'scroll',
           () => {
+            article.setAttribute('data-locate-rebuilt', 'true')
             const paragraph = article.querySelector('p')!
             paragraph.replaceChildren(
               ...Array.from(paragraph.childNodes, node => node.cloneNode(true))
@@ -69,6 +71,11 @@ for (const { path, selector, word, paginated } of cases) {
         )
       })
     }
+    const bookKey = paginated
+      ? `${FIXTURE_ORIGIN}/?enx-tomeshelf-book=pagination-fixture`
+      : page.url()
+    await expect.poll(() => storedPosition(context, bookKey)).not.toBeNull()
+    const position = await storedPosition(context, bookKey)
     const translations = await translatePosts(context)
     const lookups = await wordLookupPosts(context)
     const locate = panel.getByRole('button', { name: 'Locate in article' })
@@ -76,6 +83,10 @@ for (const { path, selector, word, paginated } of cases) {
     await page.bringToFront()
     expect(await activeSentenceText(page)).toBe(sentence)
     if (paginated) {
+      await expect(page.locator(selector)).toHaveAttribute(
+        'data-locate-rebuilt',
+        'true'
+      )
       expect(
         await page.locator(selector).evaluate(article => article.scrollLeft)
       ).toBeGreaterThan(0)
@@ -87,6 +98,9 @@ for (const { path, selector, word, paginated } of cases) {
             ...CSS.highlights.get('enx-active-sentence')!,
           ][0] as Range
           const rect = range.getBoundingClientRect()
+          const clip = document.querySelector('#clip')?.getBoundingClientRect()
+          if (clip && (rect.left < clip.left || rect.right > clip.right))
+            return false
           return (
             range.startContainer.isConnected &&
             rect.bottom > 0 &&
@@ -99,6 +113,8 @@ for (const { path, selector, word, paginated } of cases) {
       .toBe(true)
     expect(await translatePosts(context)).toEqual(translations)
     expect(await wordLookupPosts(context)).toEqual(lookups)
+    expect(await storedPosition(context, bookKey)).toEqual(position)
+    await expect(page).toHaveURL(`${FIXTURE_ORIGIN}${path}`)
     await page.bringToFront()
     await page.keyboard.press('Escape')
     await expect.poll(mark).toBe(false)
@@ -130,6 +146,7 @@ for (const { path, selector, word, paginated } of cases) {
       await expect
         .poll(() => article.evaluate(el => [el.scrollLeft, window.scrollY]))
         .toEqual([0, 37])
+      await expect(article).toContainText('The eagle flies.')
       await expect.poll(mark).toBe(false)
     }
     await page.reload()

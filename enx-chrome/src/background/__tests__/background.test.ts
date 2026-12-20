@@ -1912,18 +1912,28 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
 
   it.each([
     'matching',
+    'split view',
+    'missing document',
+    'missing frame',
+    'disabled document',
     'other tab',
     'other owner',
     'missing owner',
     'stale document',
   ])('locates only the owning source: %s', async scenario => {
     const sentence = 'Cats are great pets.'
-    const source = sentenceSource(sentence)
+    const source: Partial<NonNullable<PendingSentenceContext['source']>> =
+      sentenceSource(sentence)
     if (scenario === 'other tab') source.tabId = 8
     if (scenario === 'other owner') source.owner = 'user-b'
     if (scenario === 'missing owner') delete source.owner
+    if (scenario === 'missing document') delete source.documentId
+    if (scenario === 'missing frame') delete source.frameId
     const send = chrome.tabs.sendMessage as jest.Mock
-    send.mockResolvedValue({ success: true })
+    send.mockResolvedValue({ success: scenario !== 'disabled document' })
+    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
+      { id: 8, active: true, splitViewId: 4 },
+    ])
     if (scenario === 'stale document')
       send.mockRejectedValueOnce(new Error('No document'))
     const url = 'chrome-extension://test/sidepanel.html'
@@ -1931,12 +1941,21 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
     const reply = await new Promise(resolve =>
       listener(
         { type: 'locateSentence', source, sentence },
-        { url: `${url}?tabId=7` },
+        {
+          url: `${url}?tabId=7`,
+          ...(scenario === 'split view'
+            ? { tab: { id: 8, splitViewId: 4 } }
+            : {}),
+        },
         resolve
       )
     )
-    expect(reply).toEqual({ success: scenario === 'matching' })
-    if (['matching', 'stale document'].includes(scenario)) {
+    expect(reply).toEqual({
+      success: ['matching', 'split view'].includes(scenario),
+    })
+    if (
+      ['matching', 'split view', 'stale document', 'disabled document'].includes(scenario)
+    ) {
       expect(send).toHaveBeenCalledWith(
         7,
         {
