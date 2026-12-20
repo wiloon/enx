@@ -49,7 +49,7 @@ export interface LocateScope {
   accountGeneration: number
   subject: string | null
   url: string
-  /** Bump on interaction, clear, replacement or other loss of highlight ownership. */
+  /** Bump on external loss of highlight ownership, including interaction, clear and replacement. */
   highlightGeneration: number
 }
 
@@ -78,6 +78,7 @@ export interface SentenceLocateDeps {
   /** Restore both axes without smooth scrolling, and await settlement. */
   restore(scroll: ScrollPosition[], operation: LocateOperation): Promise<void>
   visible(range: Range): boolean
+  /** A successful commit preserves ownership for already queued Locate requests. */
   commitHighlight(range: Range): void
   timeoutMs: number
 }
@@ -138,23 +139,17 @@ export function createSentenceLocate(deps: SentenceLocateDeps) {
       now.learningSession === captured.learningSession &&
       now.accountGeneration === captured.accountGeneration &&
       now.subject === captured.subject &&
+      now.highlightGeneration === captured.highlightGeneration &&
       ownsSentenceSource(source, now.subject) &&
       !signal?.aborted
     const run = async () => {
-      const initial = { ...deps.scope() }
       if (
         !pageKey ||
         savedPageKey(source.anchor.sourceUrl) !== pageKey ||
-        !current(initial)
+        !current(deps.scope())
       )
         return false
-      const valid = () => {
-        const now = deps.scope()
-        return (
-          current(now) &&
-          now.highlightGeneration === initial.highlightGeneration
-        )
-      }
+      const valid = () => current(deps.scope())
       const resolve = () => {
         const range = resolveSentenceAnchor(deps.roots(), source.anchor)
         return range?.startContainer.ownerDocument === captured.document

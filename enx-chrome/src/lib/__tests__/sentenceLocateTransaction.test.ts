@@ -62,7 +62,6 @@ function fixture() {
     visible: jest.fn((_range: Range) => true),
     commitHighlight: jest.fn((range: Range) => {
       highlight = range
-      scope.highlightGeneration++
     }),
     timeoutMs: 50,
   }
@@ -278,7 +277,8 @@ it('bounds restoration and revokes its writes before the next request', async ()
     f.replaceHighlight('replacement during rollback')
     await jest.advanceTimersByTimeAsync(50)
     expect(await older).toBe(false)
-    expect(await later).toBe(true)
+    expect(await later).toBe(false)
+    expect(f.highlight()).toBe('replacement during rollback')
     const highlight = f.highlight()
     expect(lifetime.signal.aborted).toBe(true)
     lifetime.mutate(() => {

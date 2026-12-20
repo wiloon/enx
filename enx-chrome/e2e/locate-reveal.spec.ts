@@ -13,6 +13,7 @@ const modules = [
   'lib/articleText',
   'lib/lineBreaks',
   'content/sentenceScroll',
+  'content/localSentenceLocate',
 ]
 
 const scenarios = [
@@ -23,7 +24,12 @@ const scenarios = [
   ['columns', 'success'],
   ['inline', 'failure'],
   ['columns', 'hidden start'],
-  ['nested', 'replacement'],
+  ['columns', 'replacement'],
+  ['columns', 'invalidated replacement'],
+  ['columns', 'click'],
+  ['columns', 'keydown'],
+  ['columns', 'cleared'],
+  ['columns', 'replaced'],
   ['columns', 'rollback'],
   ['columns', 'timeout'],
   ['columns', 'navigation'],
@@ -52,9 +58,9 @@ for (const [fixture, mode] of scenarios) {
           new Function('exports', 'require', sources[key])(exports, load)
           return exports
         }
-        const { createSentenceLocate } = load(
-          'sentenceLocate'
-        ) as typeof import('../src/lib/sentenceLocate')
+        const { createLocalSentenceLocate } = load(
+          'localSentenceLocate'
+        ) as typeof import('../src/content/localSentenceLocate')
         const { isSentenceRangeVisible, sentenceFragments } = load(
           'sentenceVisibility'
         ) as typeof import('../src/lib/sentenceVisibility')
@@ -74,7 +80,13 @@ for (const [fixture, mode] of scenarios) {
         }
         if (mode === 'hidden start')
           (root as HTMLElement).style.textIndent = '-30px'
-        const rollback = ['rollback', 'timeout', 'navigation'].includes(mode)
+        const rollback = [
+          'rollback',
+          'timeout',
+          'navigation',
+          'cleared',
+          'replaced',
+        ].includes(mode)
         const wrapper = document.createElement('div')
         if (rollback) {
           document.body.style.minWidth = '1800px'
@@ -120,13 +132,17 @@ for (const [fixture, mode] of scenarios) {
           accountGeneration: 0,
           subject: 'alice',
           url,
-          highlightGeneration: 0,
         }
-        let committed = ''
-        const locate = createSentenceLocate({
+        const name = 'enx-active-sentence'
+        const prior = document.createRange()
+        prior.selectNodeContents(root)
+        const priorHighlight = new Highlight(prior)
+        if (rollback) CSS.highlights.set(name, priorHighlight)
+        const replacementHighlight = new Highlight(prior.cloneRange())
+        const locate = createLocalSentenceLocate({
           ...adapter,
           async reveal(range, operation, resolve) {
-            if (mode === 'replacement')
+            if (mode === 'replacement' || mode === 'invalidated replacement')
               requestAnimationFrame(() =>
                 requestAnimationFrame(() => {
                   root.replaceChildren(
@@ -136,22 +152,41 @@ for (const [fixture, mode] of scenarios) {
               )
             await adapter.reveal(range, operation, resolve)
             moved = positions()
-            if (rollback) {
+            if (
+              rollback ||
+              ['click', 'keydown', 'invalidated replacement'].includes(mode)
+            ) {
               const deferred = new Promise<void>(done => {
                 release = done
               })
               late = deferred.then(() =>
                 operation.mutate(() => window.scrollTo(0, 0))
               )
-              if (mode === 'timeout') await late
               if (mode === 'navigation') scope.navigationGeneration++
+              if (mode === 'click' || mode === 'keydown')
+                document.dispatchEvent(new Event(mode))
+              if (mode === 'invalidated replacement') locate.invalidate()
+              if (mode === 'cleared' || mode === 'replaced') {
+                locate.invalidate()
+                if (mode === 'cleared') CSS.highlights.delete(name)
+                else CSS.highlights.set(name, replacementHighlight)
+              }
+              if (
+                [
+                  'timeout',
+                  'click',
+                  'keydown',
+                  'invalidated replacement',
+                ].includes(mode)
+              )
+                await late
             }
           },
           scope: () => scope,
           roots: () => [root],
           visible: range => !rollback && isSentenceRangeVisible(range),
           commitHighlight: range => {
-            committed = range.toString().trim()
+            CSS.highlights.set(name, new Highlight(range))
             fresh =
               range.startContainer.isConnected &&
               range.startContainer !== oldNode &&
@@ -161,7 +196,7 @@ for (const [fixture, mode] of scenarios) {
           },
           timeoutMs: 500,
         })
-        const success = await locate({
+        const success = await locate.locate({
           owner: 'alice',
           bookKey: url,
           anchor: {
@@ -176,6 +211,17 @@ for (const [fixture, mode] of scenarios) {
           },
         })
         const restored = positions()
+        const highlight = CSS.highlights.get(name)
+        const range = highlight && [...highlight][0]
+        const committed = success ? range?.toString().trim() : ''
+        const expectedHighlight =
+          mode === 'cleared'
+            ? undefined
+            : mode === 'replaced'
+              ? replacementHighlight
+              : rollback
+                ? priorHighlight
+                : undefined
         release()
         await late
         return {
@@ -187,6 +233,8 @@ for (const [fixture, mode] of scenarios) {
           restored,
           after: positions(),
           fresh,
+          highlightPreserved: success || highlight === expectedHighlight,
+          highlightUnchanged: CSS.highlights.get(name) === highlight,
           contained: geometry.every(
             ({ rect, clip }) =>
               rect.left >= clip.left &&
@@ -209,6 +257,8 @@ for (const [fixture, mode] of scenarios) {
     const success = mode === 'success' || mode === 'replacement'
     expect(result.success).toBe(success)
     expect(result.committed).toBe(success ? result.sentence : '')
+    expect(result.highlightPreserved).toBe(true)
+    expect(result.highlightUnchanged).toBe(true)
     if (success) {
       expect(result.restored[1]).toBeGreaterThan(0)
       expect(result.positiveStart).toBe(true)
