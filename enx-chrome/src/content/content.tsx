@@ -1,6 +1,10 @@
 // ENX Content Script for word identification and translation
 // Note: Sentry initialization is skipped to avoid import issues in content script context
 
+import {
+  createLocalSentenceLocate,
+  SENTENCE_CLEAR_EVENTS,
+} from './localSentenceLocate'
 import { createLearningModeOwner } from '@/lib/learningModeOwner'
 import { createPageArticleChoice } from './articleChoice'
 import { loadReadability } from './loadReadability'
@@ -309,6 +313,7 @@ const refreshExplanationLanguagePreferences = (
 }
 
 const clearAccountLanguage = () => {
+  localSentenceLocate.invalidate()
   accountScope.clear()
   sourceOwner = undefined
   visitLanguage.clear()
@@ -979,9 +984,41 @@ const wordChanged = (word: string) => {
 // usually how the user goes looking for the mark on returning, and the
 // highlight is a Range, so it moves with the text anyway.
 let refreshSentenceHighlight: (() => void) | undefined
-const ACTIVE_SENTENCE_CLEAR_EVENTS = ['click', 'keydown'] as const
-const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) => {
+let locateNavigationGeneration = 0
+let committingLocate = false
+const localSentenceLocate = createLocalSentenceLocate({
+  scope: () => ({
+    document,
+    navigationGeneration: locateNavigationGeneration,
+    learningSession: standDown.isStoodDown() ? null : session,
+    accountGeneration: accountScope.generation(),
+    subject: sourceOwner ?? null,
+    url: window.location.href,
+  }),
+  roots: () => session?.articleRoots ?? [],
+  commitHighlight: range => {
+    // A successful Locate is part of the same arrival-order queue.
+    committingLocate = true
+    try {
+      setActiveSentenceHighlight(range)
+    } finally {
+      committingLocate = false
+    }
+  },
+})
+// Internal current-document operation; public routing is handled separately.
+export const locateLocalSentence = localSentenceLocate.locate
+const invalidateLocateDocument = () => {
+  locateNavigationGeneration++
+  localSentenceLocate.invalidate()
+}
+window.addEventListener('pagehide', invalidateLocateDocument)
+const clearSentenceHighlight = () => {
+  if (!committingLocate) localSentenceLocate.invalidate()
   overlayController.clearSentenceHighlight()
+}
+export const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) => {
+  clearSentenceHighlight()
 
   WordProcessor.setActiveSentenceHighlight(range, clickedWord)
 
@@ -1018,10 +1055,11 @@ const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) => {
   let registerListenersId = 0
 
   function clear() {
+    if (!committingLocate) localSentenceLocate.invalidate()
     refreshSentenceHighlight = undefined
     stopSentenceResizeWatch()
     WordProcessor.clearActiveSentenceHighlight()
-    for (const type of ACTIVE_SENTENCE_CLEAR_EVENTS) {
+    for (const type of SENTENCE_CLEAR_EVENTS) {
       document.removeEventListener(type, clear, true)
     }
     window.clearTimeout(registerListenersId)
@@ -1034,7 +1072,7 @@ const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) => {
   // (WordPopover never calls stopPropagation) -- registering synchronously
   // would let that same click clear the highlight it just set.
   registerListenersId = window.setTimeout(() => {
-    for (const type of ACTIVE_SENTENCE_CLEAR_EVENTS) {
+    for (const type of SENTENCE_CLEAR_EVENTS) {
       document.addEventListener(type, clear, true)
     }
   }, 0)
@@ -1688,13 +1726,14 @@ const spaRebuilder = createSpaRebuilder({
   waitForContentReady: isCurrent =>
     waitForContentReady(pageAdapter().readySelector, isCurrent),
   teardown: () => {
+    invalidateLocateDocument()
     initialRunner.cancel()
     pagePrefetch.reset()
     dropArticleBlocks()
     session?.clearArticleRoots()
     readingPositions.setArticle([])
     clearReadingPositionUi()
-    overlayController.clearSentenceHighlight() // ADR-084: the jump's highlight too
+    clearSentenceHighlight() // ADR-084: the jump's highlight too
     hideCurrentOverlay()
     reportStatus({ status: 'off' })
   },
@@ -1811,6 +1850,7 @@ const enableEnx = async (
 // Ends the active session, if any, through its one dispose(). True if there
 // was one.
 const endSession = (): boolean => {
+  localSentenceLocate.invalidate()
   const ending = session
   session = null
   ending?.dispose()
@@ -1828,7 +1868,7 @@ const disableEnx = ({ keepPopover = false } = {}) => {
 
   // The highlights and the click listener went with the session (ADR-011
   // Decision 1): no element unwrapping, no reflow.
-  overlayController.clearSentenceHighlight() // ADR-025: also drops its click/timeout listeners
+  clearSentenceHighlight() // ADR-025: also drops its click/timeout listeners
   readingPositions.setArticle([])
   clearReadingPositionUi()
   reportStatus({ status: 'off' })
@@ -1839,6 +1879,8 @@ const disableEnx = ({ keepPopover = false } = {}) => {
 // done before the fresh script paints; processing still in flight sees
 // standDown.isStoodDown() and abandons.
 const standDownOrphan = () => {
+  invalidateLocateDocument()
+  window.removeEventListener('pagehide', invalidateLocateDocument)
   console.log('ENX: orphaned content script standing down')
   themeWatch.stop()
   disconnectTomeshelfWatch()
@@ -1847,7 +1889,7 @@ const standDownOrphan = () => {
   hidePinHint()
   hideSelectionTranslateButton()
   hideCurrentOverlay()
-  overlayController.clearSentenceHighlight()
+  clearSentenceHighlight()
   stopReading()
   readingPositions.setArticle([])
   clearReadingPositionUi()
