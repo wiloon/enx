@@ -1,8 +1,9 @@
-import { registerClerkSessionCookieListener } from '@/lib/auth/clerk/sessionCookie'
+import { createClerkSessionChanges } from '@/lib/auth/clerk/sessionChanges'
 import type {
   AuthClient,
   AuthConfig,
   WorkerAuthAdapter,
+  SessionChangeListener,
 } from '@/lib/auth/types'
 
 export function fakeSession(
@@ -19,11 +20,21 @@ export function fakeSession(
 
 export const createClient = jest.fn<Promise<AuthClient>, []>()
 
+let listener: SessionChangeListener
+
 export const selectWorkerAuth = jest.fn(
-  (config: AuthConfig): WorkerAuthAdapter => ({
-    createClient: () => createClient(),
-    // Exercise the real cookie filtering in the worker's cookie-change tests.
-    registerSessionChangeListener: (cookies, onChange) =>
-      registerClerkSessionCookieListener(cookies, config.syncHost, onChange),
-  })
+  (config: AuthConfig): WorkerAuthAdapter => {
+    const changes = createClerkSessionChanges(config.syncHost)
+    return {
+      ...changes,
+      createClient: () => createClient(),
+      registerSessionChangeListener: registered => {
+        listener = registered
+        changes.registerSessionChangeListener(registered)
+      },
+    }
+  }
 )
+
+export const emitSessionChange = (): Promise<void> =>
+  listener.onChange(Promise.resolve().then(listener.synchronize))

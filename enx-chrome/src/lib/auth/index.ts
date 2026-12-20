@@ -10,7 +10,6 @@ export type {
   AuthSubject,
   AuthUser,
   PopupAuthAdapter,
-  SessionCookieChangeInfo,
   WorkerAuthAdapter,
 } from '@/lib/auth/types'
 export { useAuthSession, useAuthSignOut } from '@/lib/auth/context'

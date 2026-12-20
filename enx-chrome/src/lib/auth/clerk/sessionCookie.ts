@@ -1,4 +1,6 @@
-import type { SessionCookieChangeInfo } from '@/lib/auth/types'
+import type { SessionCookieChange } from '@/lib/sessionCookies'
+
+type SessionCookieChangeInfo = SessionCookieChange & { cause?: string }
 
 /** Clerk session cookie names the worker watches for account changes. */
 export const isClerkSessionCookieName = (name: string): boolean =>
@@ -20,9 +22,7 @@ export const registerClerkSessionCookieListener = (
   cookies: {
     onChanged: {
       addListener: (
-        listener: (
-          change: SessionCookieChangeInfo
-        ) => void | Promise<void>
+        listener: (change: SessionCookieChangeInfo) => void | Promise<void>
       ) => void
     }
   },

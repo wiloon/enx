@@ -54,12 +54,10 @@ import { createRetryWaiter } from '@/lib/apiRequestWaiter'
 import { decideSessionOutcome } from '@/lib/apiSessionOutcome'
 import { createAccountSession, type Invalidation } from '@/lib/accountSession'
 import { createReadingPositionWriter } from '@/lib/readingPositionWriter'
-import { createCoalescedSync } from '@/lib/coalescedSync'
 import {
   createSessionTokenSource,
   SessionChanged,
 } from '@/lib/sessionTokenSource'
-import { createSessionCookies } from '@/lib/sessionCookies'
 import type { FeedbackSubmission } from '@/lib/feedback'
 import type { ArticleChoiceReport } from '@/lib/articleChoiceShare'
 import {
@@ -154,8 +152,8 @@ const sleep = (ms: number): Promise<void> =>
 // ADR-015 / ADR-036: the build target selects the auth adapter; the worker
 // holds one client and mints a fresh, short-lived session JWT per API call.
 const authAdapter = selectWorkerAuth(config.auth)
-let clerkGeneration = 0
-let clerkClientPromise: Promise<AuthClient> | null = null
+let sessionGeneration = 0
+let authClientPromise: Promise<AuthClient> | null = null
 
 // ADR-095: chrome.storage.local as the key-value store the anonymous-mode
 // state lives in.
@@ -171,30 +169,30 @@ const makeLearningAccess = () =>
     everSignedIn,
     sessionState: async () => {
       try {
-        return (await getSyncedClerk()).hasSession() ? 'present' : 'absent'
+        return (await getSyncedSession()).hasSession() ? 'present' : 'absent'
       } catch {
         return 'unknown'
       }
     },
-    generation: () => clerkGeneration,
+    generation: () => sessionGeneration,
   })
 let learningAccess = makeLearningAccess()
 let anonymousDeviceId = createAnonymousDeviceId(localStore)
 
-const getClerk = (): Promise<AuthClient> => {
-  if (!clerkClientPromise) {
-    clerkClientPromise = authAdapter.createClient()
+const getAuthClient = (): Promise<AuthClient> => {
+  if (!authClientPromise) {
+    authClientPromise = authAdapter.createClient()
   }
-  return clerkClientPromise
+  return authClientPromise
 }
 
 // Test-only: the cached Clerk client is module state that survives
 // jest.resetAllMocks(), so a suite that needs a clean signed-in / signed-out
 // starting point must flush it explicitly.
 export const __resetClerkClientCacheForTests = (): void => {
-  resetClerkSession()
-  clerkCookieSync = makeClerkCookieSync()
-  sessionCookies = createSessionCookies()
+  resetAuthSession()
+  authAdapter.resetSessionChanges()
+  pendingSessionSync = null
   accountSession = makeAccountSession()
   sessionTokenSource = makeSessionTokenSource()
   everSignedIn = createEverSignedIn(localStore)
@@ -214,7 +212,7 @@ export const __restartReadingPositionWriterForTests = (): void => {
 // website's `__clerk_db_jwt` dev-browser cookie and replaying it to Clerk's
 // Frontend API; production instead shares a first-party cookie the worker can
 // read synchronously. MV3 evicts an idle service worker, wiping
-// `clerkClientPromise`; when a new event wakes it, `createClient()` runs
+// `authClientPromise`; when a new event wakes it, `createClient()` runs
 // `clerk.load()`, and if that Frontend API round-trip (authed with the synced
 // dev-browser JWT) is slow, transiently fails, or the cookie hasn't propagated
 // yet, the client resolves with *no session* and throws no error -- even though
@@ -232,41 +230,41 @@ export const SESSION_SYNC_RETRY_DELAYS_MS =
 // Single-flight (#15): a page load fires many lookups at once into a
 // just-woken worker. Without this, each caller runs its own retry loop and
 // they interleave at the `await`, every one nulling and rebuilding
-// `clerkClientPromise` -- N overlapping clerk.load() round-trips per retry
+// `authClientPromise` -- N overlapping clerk.load() round-trips per retry
 // round, enough to trip dev-instance rate limiting. Concurrent callers now
 // share one sync; it is cleared once settled, so a later call (e.g. after the
 // user signs in) gets a fresh attempt instead of a pinned "signed out".
-let syncedClerkInFlight: Promise<AuthClient> | null = null
+let sessionSyncInFlight: Promise<AuthClient> | null = null
 
 // Supersedes the syncs in flight; their callers join the next one.
-const supersedeClerkSync = () => {
-  clerkGeneration++
-  syncedClerkInFlight = null
+const supersedeSessionSync = () => {
+  sessionGeneration++
+  sessionSyncInFlight = null
 }
 
-const resetClerkSession = () => {
-  supersedeClerkSync()
-  clerkClientPromise = null
-  cookiesSynced = undefined
+const resetAuthSession = () => {
+  supersedeSessionSync()
+  authClientPromise = null
+  authAdapter.invalidateSessionSnapshot()
 }
 
 // Thrown when a sync came back without a session Clerk confirmed is gone
 // (#688). The owner is left alone: only a confirmed sync is observed.
 class SessionSyncUnconfirmed extends Error {
   constructor() {
-    super('Clerk session sync unconfirmed')
+    super('Session sync unconfirmed')
   }
 }
 
-const syncAndObserveClerk = async (): Promise<AuthClient> => {
-  const requested = clerkGeneration
-  const clerk = await syncClerk()
-  if (requested !== clerkGeneration) throw new SessionChanged()
+const syncAndObserveSession = async (): Promise<AuthClient> => {
+  const requested = sessionGeneration
+  const clerk = await syncSession()
+  if (requested !== sessionGeneration) throw new SessionChanged()
   const sync = await clerk.classifySession()
-  if (requested !== clerkGeneration) throw new SessionChanged()
+  if (requested !== sessionGeneration) throw new SessionChanged()
   if (sync === 'unconfirmed') throw new SessionSyncUnconfirmed()
   await accountSession.observe(clerk.subject())
-  if (requested !== clerkGeneration) throw new SessionChanged()
+  if (requested !== sessionGeneration) throw new SessionChanged()
   if (clerk.hasSession()) await markSignedIn()
   return clerk
 }
@@ -304,60 +302,34 @@ const sendToAllTabs = async (message: { action: string; cause?: string }) => {
   )
 }
 
-// Cookie refreshes can supersede a check without changing accounts. Join the
+// Session notifications can supersede a check without changing accounts. Join the
 // latest check; the request's account scope decides whether its eventual
 // identity is still safe for the original caller.
 const joinLatestCheck = (error: unknown): Promise<AuthClient> => {
-  if (error instanceof SessionChanged) return getSyncedClerk()
+  if (error instanceof SessionChanged) return getSyncedSession()
   throw error
 }
 
-const getSyncedClerk = (): Promise<AuthClient> => {
-  const cookieSync = clerkCookieSync.pending()
-  if (cookieSync) return cookieSync.catch(joinLatestCheck)
-  if (!syncedClerkInFlight) {
-    const current = syncAndObserveClerk()
+const getSyncedSession = (): Promise<AuthClient> => {
+  const pending = pendingSessionSync
+  if (pending) return pending.catch(joinLatestCheck)
+  if (!sessionSyncInFlight) {
+    const current = syncAndObserveSession()
       .catch(joinLatestCheck)
       .finally(() => {
-        if (syncedClerkInFlight === current) syncedClerkInFlight = null
+        if (sessionSyncInFlight === current) sessionSyncInFlight = null
       })
-    syncedClerkInFlight = current
+    sessionSyncInFlight = current
   }
-  return syncedClerkInFlight
+  return sessionSyncInFlight
 }
 
-// A sign-in rewrites the website's Clerk cookies several times in a row
-// (#743). No caller uses the cached client from the first change on, but the
-// client is rebuilt once per burst, so a sign-in costs a few Clerk loads, not
-// dozens; a burst that left the cookies as the last rebuild saw them keeps
-// the client it has.
-const COOKIE_SYNC_QUIET_MS = 1000
-const COOKIE_SYNC_MAX_WAIT_MS = 2000
+let pendingSessionSync: Promise<AuthClient> | null = null
 
-let sessionCookies = createSessionCookies()
-// The session cookies the cached client was rebuilt for, until a reset.
-let cookiesSynced: string | undefined
-
-const makeClerkCookieSync = () =>
-  createCoalescedSync({
-    run: async () => {
-      const cookies = sessionCookies.snapshot()
-      if (cookies === cookiesSynced && clerkClientPromise)
-        return clerkClientPromise
-      resetClerkSession()
-      const clerk = await syncAndObserveClerk()
-      cookiesSynced = cookies
-      return clerk
-    },
-    quietMs: COOKIE_SYNC_QUIET_MS,
-    maxWaitMs: COOKIE_SYNC_MAX_WAIT_MS,
-  })
-let clerkCookieSync = makeClerkCookieSync()
-
-const syncClerk = async (): Promise<AuthClient> => {
-  const requested = clerkGeneration
-  let clerk = await getClerk()
-  if (requested !== clerkGeneration) throw new SessionChanged()
+const syncSession = async (): Promise<AuthClient> => {
+  const requested = sessionGeneration
+  let clerk = await getAuthClient()
+  if (requested !== sessionGeneration) throw new SessionChanged()
   if (clerk.hasSession()) return clerk
 
   for (
@@ -366,10 +338,10 @@ const syncClerk = async (): Promise<AuthClient> => {
     attempt++
   ) {
     await sleep(SESSION_SYNC_RETRY_DELAYS_MS[attempt - 1])
-    if (requested !== clerkGeneration) throw new SessionChanged()
-    clerkClientPromise = null
-    clerk = await getClerk()
-    if (requested !== clerkGeneration) throw new SessionChanged()
+    if (requested !== sessionGeneration) throw new SessionChanged()
+    authClientPromise = null
+    clerk = await getAuthClient()
+    if (requested !== sessionGeneration) throw new SessionChanged()
     if (clerk.hasSession()) {
       swlog(
         `clerk session recovered on retry ${attempt} ` +
@@ -394,8 +366,8 @@ const GET_TOKEN_RETRY_DELAYS_MS =
 
 const makeSessionTokenSource = () =>
   createSessionTokenSource({
-    getSyncedClerk,
-    resetClerkSession,
+    getSyncedClerk: getSyncedSession,
+    resetClerkSession: resetAuthSession,
     capture: () => accountSession.capture(),
     sleep,
     swlog,
@@ -403,12 +375,11 @@ const makeSessionTokenSource = () =>
   })
 let sessionTokenSource = makeSessionTokenSource()
 
-const getSessionToken = (opts?: { forceRefresh?: boolean; synced?: AuthClient }) =>
-  sessionTokenSource.getSessionToken(opts)
+const getSessionToken = (opts?: { forceRefresh?: boolean; synced?: AuthClient }) => sessionTokenSource.getSessionToken(opts)
 
 const isSignedIn = async (): Promise<boolean> => {
   try {
-    return (await getSyncedClerk()).hasSession()
+    return (await getSyncedSession()).hasSession()
   } catch (error) {
     console.error('Clerk session check failed:', error)
     return false
@@ -417,7 +388,7 @@ const isSignedIn = async (): Promise<boolean> => {
 
 const signedInUserId = async (): Promise<string | null> => {
   try {
-    return (await getSyncedClerk()).subject()
+    return (await getSyncedSession()).subject()
   } catch {
     return null
   }
@@ -426,11 +397,11 @@ const signedInUserId = async (): Promise<string | null> => {
 // A confirmed subject is usable only while both authentication fences hold.
 const captureAuthenticatedAccount = () => {
   const sameAccount = accountSession.capture()
-  const generation = clerkGeneration
-  const current = () => sameAccount() && generation === clerkGeneration
+  const generation = sessionGeneration
+  const current = () => sameAccount() && generation === sessionGeneration
   const subject = async () => {
     try {
-      const clerk = await getSyncedClerk()
+      const clerk = await getSyncedSession()
       return current() && clerk.hasSession() ? clerk.subject() : null
     } catch {
       return null
@@ -517,33 +488,39 @@ const handleSessionExpiry = async () => {
   await accountSession.clear('expired')
 }
 
-// Register synchronously through the adapter so cookie changes wake an
-// evicted MV3 worker too. Rebuild the client: an already-loaded client's
-// cached session can still be the old account. JWT refreshes for the same
-// user do not invalidate pages. The promise settles with the sync that
-// covers this change (#743). Clerk cookie name/host matching stays inside
-// the adapter (ADR-036).
-authAdapter.registerSessionChangeListener(
-  chrome.cookies,
-  change => {
-    sessionCookies.record(change)
-    // A rewrite that leaves the cookies as the cached client saw them changes
-    // nothing: end the open burst now so requests do not wait for its timers.
-    if (
-      clerkClientPromise &&
-      sessionCookies.snapshot() === cookiesSynced &&
-      clerkCookieSync.settleNow(clerkClientPromise)
-    )
-      return Promise.resolve()
-    supersedeClerkSync()
-    return clerkCookieSync
-      .change()
+// Provider notifications wake an evicted MV3 worker. Fence the previous
+// observation immediately and share the pending synchronization with callers.
+authAdapter.registerSessionChangeListener({
+  cachedClient: () => authClientPromise,
+  synchronize: () => {
+    resetAuthSession()
+    return syncAndObserveSession()
+  },
+  onChange: pending => {
+    supersedeSessionSync()
+    // A provider may start a new observation before its earlier one settles.
+    // Even a rejected earlier observation must join the currently pending one.
+    const current: Promise<AuthClient> = pending
+      .then(
+        client =>
+          pendingSessionSync === current ? client : getSyncedSession(),
+        error => {
+          if (pendingSessionSync !== current) return getSyncedSession()
+          throw error
+        }
+      )
+      .finally(() => {
+        if (pendingSessionSync === current) pendingSessionSync = null
+      })
+    pendingSessionSync = current
+    return current
+      .catch(joinLatestCheck)
       .then(() => {})
       .catch(error => {
         console.error('Could not check changed account session:', error)
       })
-  }
-)
+  },
+})
 
 export type ApiRequestResult = {
   success: boolean
@@ -629,20 +606,20 @@ export const makeApiRequest = async (
   // 401 on that replay was refused with a fresh one (#686). A gateway 503
   // (see GATEWAY_RETRY_DELAYS_MS) is replayed after a short wait.
   //
-  // A request made while a cookie change is being synced waits for that
+  // A request made while a session change is being synced waits for that
   // sync (#743): its token and account scope come from the account it
   // settled on, never from the stale client.
-  const cookieSync = clerkCookieSync.pending()
-  const synced = cookieSync
-    ? await cookieSync.catch(() => undefined)
+  const pending = pendingSessionSync
+  const synced = pending
+    ? await pending.catch(joinLatestCheck).catch(() => undefined)
     : undefined
   const requestIsCurrent = accountSession.capture()
   const requestGeneration = accountSession.generation()
-  // A response that lands while a cookie change is being synced is applied
+  // A response that lands while a session change is being synced is applied
   // only once that sync has said whose session it is now.
   const responseIsCurrent = async () => {
-    const pending = clerkCookieSync.pending()
-    if (pending) await pending.catch(() => {})
+    const pending = pendingSessionSync
+    if (pending) await pending.catch(joinLatestCheck).catch(() => {})
     return requestIsCurrent()
   }
   let forceRefresh = false
@@ -890,7 +867,7 @@ chrome.runtime.onInstalled.addListener(async details => {
   )
 
   // Warm the Clerk client (syncs the session from the website via syncHost).
-  void getClerk()
+  void getAuthClient()
 
   // Trigger path② (spec §3.2): a right-click menu item is a Chrome-approved
   // user gesture source, same as an actual click, so sidePanel.open() called
@@ -1277,7 +1254,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return { success: true }
 
         case 'accountSignedOut':
-          resetClerkSession()
+          resetAuthSession()
           await accountSession.clear('signed-out')
           dictionaryCacheGeneration++
           resetAssumedExplanationLanguage()
@@ -2494,7 +2471,7 @@ self.addEventListener('unhandledrejection', event => {
 
 // Initialize background script
 const initialize = async () => {
-  await getClerk()
+  await getAuthClient()
   // A worker wake-up is the only reliable moment to retry reports stranded
   // by the eviction that ended the previous instance. Fire-and-forget: a
   // failed drain must not hold up the worker the reading path depends on.

@@ -1,6 +1,6 @@
 import { createClerkClient } from '@clerk/chrome-extension/client'
 import { classifyLoadedClerk } from '@/lib/auth/clerk/clerkSessionSync'
-import { registerClerkSessionCookieListener } from '@/lib/auth/clerk/sessionCookie'
+import { createClerkSessionChanges } from '@/lib/auth/clerk/sessionChanges'
 import { clerkSubject } from '@/lib/auth/clerk/subject'
 import type { ClerkAuthConfig } from '@/lib/auth/config'
 import type { WorkerAuthAdapter } from '@/lib/auth/types'
@@ -9,6 +9,7 @@ export function createClerkWorkerAuth(
   config: ClerkAuthConfig
 ): WorkerAuthAdapter {
   return {
+    ...createClerkSessionChanges(config.syncHost),
     createClient: async () => {
       const client = await createClerkClient({
         publishableKey: config.publishableKey,
@@ -25,7 +26,5 @@ export function createClerkWorkerAuth(
           )) ?? null,
       }
     },
-    registerSessionChangeListener: (cookies, onChange) =>
-      registerClerkSessionCookieListener(cookies, config.syncHost, onChange),
   }
 }
