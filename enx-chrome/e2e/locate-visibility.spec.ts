@@ -99,7 +99,8 @@ for (const scenario of cases) {
       case 'nested':
         expect(first.clip.left).toBe(5)
         expect(first.clip.right).toBe(5 + result.clientWidth!)
-        expect(first.clip.bottom).toBe(5 + result.clientHeight!)
+        expect(result.clientHeight).toBeGreaterThan(40)
+        expect(first.clip.bottom).toBe(45)
         expect(first.rect.left).toBe(5 - scenario.scroll)
         break
       case 'inline':
