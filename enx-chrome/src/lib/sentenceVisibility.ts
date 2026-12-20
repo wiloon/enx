@@ -10,6 +10,20 @@ interface Box {
 interface Fragment {
   rect: Box
   clip: Box
+  available: { width: number; height: number }
+  element?: Element
+}
+
+export function fittingFragments(positive: readonly Fragment[]): boolean {
+  const width =
+    Math.max(...positive.map(({ rect }) => rect.right)) -
+    Math.min(...positive.map(({ rect }) => rect.left))
+  const height =
+    Math.max(...positive.map(({ rect }) => rect.bottom)) -
+    Math.min(...positive.map(({ rect }) => rect.top))
+  return positive.every(
+    ({ available }) => width <= available.width && height <= available.height
+  )
 }
 
 export function fragmentsVisible(fragments: readonly Fragment[]): boolean {
@@ -18,17 +32,7 @@ export function fragmentsVisible(fragments: readonly Fragment[]): boolean {
   )
   const first = positive[0]
   if (!first) return false
-  const width =
-    Math.max(...positive.map(({ rect }) => rect.right)) -
-    Math.min(...positive.map(({ rect }) => rect.left))
-  const height =
-    Math.max(...positive.map(({ rect }) => rect.bottom)) -
-    Math.min(...positive.map(({ rect }) => rect.top))
-  const fits = positive.every(
-    ({ clip }) =>
-      width <= clip.right - clip.left && height <= clip.bottom - clip.top
-  )
-  if (fits) {
+  if (fittingFragments(positive)) {
     return positive.every(
       ({ rect, clip }) =>
         rect.left >= clip.left &&
@@ -46,7 +50,7 @@ export function fragmentsVisible(fragments: readonly Fragment[]): boolean {
   )
 }
 
-function effectiveClip(element: Element | null, doc: Document): Box {
+function effectiveClip(element: Element | null, doc: Document) {
   const viewport = doc.documentElement
   const box = {
     left: 0,
@@ -54,6 +58,7 @@ function effectiveClip(element: Element | null, doc: Document): Box {
     right: viewport.clientWidth,
     bottom: viewport.clientHeight,
   }
+  const available = { width: box.right, height: box.bottom }
   for (
     let ancestor = element;
     ancestor && ancestor !== viewport;
@@ -65,15 +70,17 @@ function effectiveClip(element: Element | null, doc: Document): Box {
     const left = bounds.left + ancestor.clientLeft
     const top = bounds.top + ancestor.clientTop
     if (overflowX !== 'visible') {
+      available.width = Math.min(available.width, ancestor.clientWidth)
       box.left = Math.max(box.left, left)
       box.right = Math.min(box.right, left + ancestor.clientWidth)
     }
     if (overflowY !== 'visible') {
+      available.height = Math.min(available.height, ancestor.clientHeight)
       box.top = Math.max(box.top, top)
       box.bottom = Math.min(box.bottom, top + ancestor.clientHeight)
     }
   }
-  return box
+  return { clip: box, available }
 }
 
 export function sentenceFragments(range: Range): Fragment[] {
@@ -87,9 +94,14 @@ export function sentenceFragments(range: Range): Fragment[] {
     const portion = doc.createRange()
     portion.setStart(text, start)
     portion.setEnd(text, end)
-    const clip = effectiveClip(text.parentElement, doc)
+    const geometry = effectiveClip(text.parentElement, doc)
     for (const rect of portion.getClientRects()) {
-      if (rect.width > 0 && rect.height > 0) fragments.push({ rect, clip })
+      if (rect.width > 0 && rect.height > 0)
+        fragments.push({
+          rect,
+          ...geometry,
+          element: text.parentElement ?? undefined,
+        })
     }
   }
   return fragments
@@ -97,4 +109,29 @@ export function sentenceFragments(range: Range): Fragment[] {
 
 export function isSentenceRangeVisible(range: Range): boolean {
   return fragmentsVisible(sentenceFragments(range))
+}
+
+export function revealDelta(
+  rects: readonly Box[],
+  port: Box,
+  fitting: boolean
+) {
+  const axis = (start: number, end: number, low: number, high: number) => {
+    if (!fitting || start < low) return Math.floor(start - low)
+    return Math.max(0, Math.ceil(end - high))
+  }
+  return {
+    x: axis(
+      Math.min(...rects.map(rect => rect.left)),
+      Math.max(...rects.map(rect => rect.right)),
+      port.left,
+      port.right
+    ),
+    y: axis(
+      Math.min(...rects.map(rect => rect.top)),
+      Math.max(...rects.map(rect => rect.bottom)),
+      port.top,
+      port.bottom
+    ),
+  }
 }

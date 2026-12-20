@@ -60,6 +60,7 @@ export interface LocateOperation {
 }
 
 export interface ScrollPosition {
+  target: Window | Element
   x: number
   y: number
 }
@@ -67,11 +68,15 @@ export interface ScrollPosition {
 export interface SentenceLocateDeps {
   scope(): LocateScope
   roots(): readonly Node[]
-  snapshotScroll(): ScrollPosition
+  snapshotScroll(range: Range): ScrollPosition[]
   /** Reveal and settle using guarded viewport writes, leaving highlight ownership alone. */
-  reveal(range: Range, operation: LocateOperation): Promise<void>
+  reveal(
+    range: Range,
+    operation: LocateOperation,
+    resolve: () => Range | null
+  ): Promise<void>
   /** Restore both axes without smooth scrolling, and await settlement. */
-  restore(scroll: ScrollPosition, operation: LocateOperation): Promise<void>
+  restore(scroll: ScrollPosition[], operation: LocateOperation): Promise<void>
   visible(range: Range): boolean
   commitHighlight(range: Range): void
   timeoutMs: number
@@ -121,7 +126,7 @@ async function boundedOperation(
 export function createSentenceLocate(deps: SentenceLocateDeps) {
   let tail = Promise.resolve()
   return (source: SentenceSource, signal?: AbortSignal): Promise<boolean> => {
-    const captured = deps.scope()
+    const captured = { ...deps.scope() }
     const pageKey = savedPageKey(captured.url)
     const samePage = (now: LocateScope) =>
       now.document === captured.document &&
@@ -136,7 +141,7 @@ export function createSentenceLocate(deps: SentenceLocateDeps) {
       ownsSentenceSource(source, now.subject) &&
       !signal?.aborted
     const run = async () => {
-      const initial = deps.scope()
+      const initial = { ...deps.scope() }
       if (
         !pageKey ||
         savedPageKey(source.anchor.sourceUrl) !== pageKey ||
@@ -158,11 +163,23 @@ export function createSentenceLocate(deps: SentenceLocateDeps) {
       }
       const range = resolve()
       if (!range || !valid()) return false
-      const saved = deps.snapshotScroll()
+      const saved = new Map<Window | Element, ScrollPosition>()
+      const capture = (range: Range) => {
+        for (const position of deps.snapshotScroll(range)) {
+          if (!saved.has(position.target)) saved.set(position.target, position)
+        }
+        return range
+      }
+      capture(range)
       try {
         if (
           (await boundedOperation(
-            operation => deps.reveal(range, operation),
+            operation =>
+              deps.reveal(range, operation, () => {
+                if (!valid() || operation.signal.aborted) return null
+                const fresh = resolve()
+                return fresh && capture(fresh)
+              }),
             valid,
             deps.timeoutMs,
             signal
@@ -186,7 +203,7 @@ export function createSentenceLocate(deps: SentenceLocateDeps) {
       // Reveal and restoration own viewport writes only. The current sentence
       // highlight remains with its existing owner until a successful commit.
       await boundedOperation(
-        operation => deps.restore(saved, operation),
+        operation => deps.restore([...saved.values()], operation),
         () => samePage(deps.scope()),
         deps.timeoutMs
       )

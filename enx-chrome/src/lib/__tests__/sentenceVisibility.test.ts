@@ -9,6 +9,7 @@ const fragment = (
 ) => ({
   rect: { left, top, right, bottom },
   clip,
+  available: { width: 100, height: 100 },
 })
 
 test('a fitting sentence must be fully contained', () => {
@@ -46,4 +47,15 @@ test('each fragment must fit its own clip when the extent fits', () => {
 test('no positive area means hidden', () => {
   expect(fragmentsVisible([])).toBe(false)
   expect(fragmentsVisible([fragment(10, 10, 10, 30)])).toBe(false)
+})
+
+test('a partially offscreen scrollport does not make a fitting range oversized', () => {
+  expect(
+    fragmentsVisible([
+      {
+        ...fragment(10, 10, 90, 30),
+        clip: { ...clip, right: 50 },
+      },
+    ])
+  ).toBe(false)
 })
