@@ -2,6 +2,7 @@
 // in jsdom, reading the CSS highlights, and the geometry/popover stubs a
 // jsdom page lacks.
 
+import { deferred } from '@/test/deferred'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import type { SiteOrigins } from '@/lib/siteAdapters'
 
@@ -33,6 +34,16 @@ export const loadContentScript = async (
     new Promise(resolve => {
       listener(request, {}, resolve as (r: unknown) => void)
     })
+}
+
+// Delay the saved article choice so callers can exercise initial preparation.
+export const holdArticleChoiceRead = () => {
+  const held = deferred<Record<string, unknown>>()
+  ;(chrome.storage.local.get as jest.Mock).mockImplementation(
+    (key: string) =>
+      key.startsWith('articleChoice:') ? held.promise : Promise.resolve({})
+  )
+  return held
 }
 
 // The background's answer to a getOneWord lookup of `word`.

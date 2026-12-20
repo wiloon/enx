@@ -5,6 +5,7 @@ import {
   createLocalSentenceLocate,
   SENTENCE_CLEAR_EVENTS,
 } from './localSentenceLocate'
+import { grantBootstrapIntent } from '@/lib/grantBootstrap'
 import { createLearningModeOwner } from '@/lib/learningModeOwner'
 import { createPageArticleChoice } from './articleChoice'
 import { loadReadability } from './loadReadability'
@@ -1968,10 +1969,34 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       break
     }
 
+    case 'captureGrantActivation': {
+      const generation = learningModeOwner.generation()
+      sendResponse({
+        generation:
+          window.parent === window &&
+          !standDown.isStoodDown() &&
+          learningModeOwner.canStart(generation)
+            ? generation
+            : null,
+      })
+      break
+    }
+
     case 'enxRun': {
+      const conditional = 'grantGeneration' in request
+      const captured = request.grantGeneration
+      if (
+        conditional &&
+        (window.parent !== window ||
+          standDown.isStoodDown() ||
+          !learningModeOwner.canStart(captured))
+      ) {
+        sendResponse({ success: false })
+        break
+      }
       articleChoice.abandon()
       userTurnedLearningModeOff = false
-      const token = learningModeOwner.authorize()
+      const token = conditional ? captured : learningModeOwner.authorize()
       // ADR-010 Decision 1: an adapter can match the host but declare the
       // current page out of scope (X list/timeline pages vs a tweet detail
       // page). Abort with the adapter's message rather than silently doing
@@ -2172,8 +2197,9 @@ window.addEventListener('beforeunload', () => {
 // #561: stand down any orphan already on the page.
 standDown.announce()
 
+const grantBootstrapped = grantBootstrapIntent('take')
 const startAutoEnable = () => {
-  if (window.parent !== window) return
+  if (window.parent !== window || grantBootstrapped) return
   articleChoice.abandon()
   const token = learningModeOwner.authorize()
   return maybeAutoEnable({

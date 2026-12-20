@@ -418,7 +418,14 @@ export interface ContentExchanges {
     ByAction<'panelWordLookup', { word: string; ecp: WordData }>,
     Acknowledged
   >
-  enxRun: Exchange<ByAction<'enxRun'>, PageActionResponse>
+  captureGrantActivation: Exchange<
+    ByAction<'captureGrantActivation'>,
+    { generation: number | null }
+  >
+  enxRun: Exchange<
+    ByAction<'enxRun', { grantGeneration?: number }>,
+    PageActionResponse
+  >
   enxStop: Exchange<ByAction<'enxStop'>, Acknowledged>
   autoEnableOnSignInReturn: Exchange<
     ByAction<'autoEnableOnSignInReturn'>,
@@ -557,6 +564,7 @@ export const BACKGROUND_MESSAGE_NAMES = [
 export const CONTENT_MESSAGE_NAMES = [
   'dismissPagePopover',
   'panelWordLookup',
+  'captureGrantActivation',
   'enxRun',
   'enxStop',
   'autoEnableOnSignInReturn',

@@ -13,7 +13,7 @@ export interface EnxRunResponse {
 
 const NO_RECEIVER_MESSAGE = 'Receiving end does not exist'
 
-function isNoReceiverError(err: unknown): boolean {
+export function isNoReceiverError(err: unknown): boolean {
   return err instanceof Error && err.message.includes(NO_RECEIVER_MESSAGE)
 }
 
@@ -103,6 +103,8 @@ async function sendPageAction(
   return response
 }
 
+const receiverRetryDelaysMs = [100, 250, 500, 1000]
+
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 // The injected file is CRXJS's loader IIFE (dist/assets/*-loader-*.js): it
@@ -112,25 +114,38 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 // addListener call has run yet. A single immediate retry can still lose
 // that race and throw the raw "Receiving end does not exist" straight at
 // the user -- back off and retry a few times before giving up.
-async function sendPageActionWithRetry(
-  tabId: number,
-  action: PageAction
-): Promise<PageActionResponse> {
-  const retryDelaysMs = [100, 250, 500, 1000]
-  for (const delay of retryDelaysMs) {
+export async function retryContentReceiver<T>(
+  send: () => Promise<T>,
+  exhausted: () => T
+): Promise<T> {
+  for (const delay of receiverRetryDelaysMs) {
     await sleep(delay)
     try {
-      return await sendPageAction(tabId, action)
+      return await send()
     } catch (err) {
       if (!isNoReceiverError(err)) throw err
     }
   }
+  return exhausted()
+}
+
+function sendPageActionWithRetry(
+  tabId: number,
+  action: PageAction
+): Promise<PageActionResponse> {
   // Injection itself succeeded but the script never came up listening --
   // something past our control (slow network on the second chunk, an
   // uncaught error before addListener runs). The raw browser message isn't
   // useful to a user, so this becomes the generic failure reason rather
   // than propagating "Receiving end does not exist" verbatim.
-  return { success: false, reason: 'error', error: failureMessage('error') }
+  return retryContentReceiver(
+    () => sendPageAction(tabId, action),
+    () => ({
+      success: false,
+      reason: 'error',
+      error: failureMessage('error'),
+    })
+  )
 }
 
 // Turns learning mode off and leaves the page as it was: the highlights are

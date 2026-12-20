@@ -96,7 +96,7 @@ import {
   readDocumentDiscoveryMarker,
 } from '@/lib/documentDiscovery'
 import { createClient, fakeSession, selectWorkerAuth } from '@/test/fakeWorkerAuth'
-import { routeToFrame } from '@/test/frameMessaging'
+import { noReceiverError, routeToFrame } from '@/test/frameMessaging'
 import type { AuthClient } from '@/lib/auth'
 import { TOGGLE_LEARNING_MODE_COMMAND } from '@/lib/learningModeCommand'
 import { sanitizePageUrl } from '@/lib/pageReport'
@@ -3602,11 +3602,21 @@ describe('background auto-enable wiring (adr-039)', () => {
     ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
       { id: 7, url: 'https://www.infoq.com/articles/foo' },
     ])
+    ;(chrome.scripting.executeScript as jest.Mock).mockResolvedValue([
+      {
+        frameId: 0,
+        documentId: 'granted-document',
+        result: { url: 'https://www.infoq.com/articles/foo' },
+      },
+    ])
     ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
-      routeToFrame(message =>
-        message.action === 'getLearningModeStatus'
+      async (_tabId, message) => {
+        if (message.action === 'captureGrantActivation')
+          return { generation: 3 }
+        return message.action === 'getLearningModeStatus'
           ? { status: { status: 'off' } }
-          : { success: true })
+          : { success: true }
+      }
     )
 
     await (
@@ -3615,10 +3625,147 @@ describe('background auto-enable wiring (adr-039)', () => {
 
     expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
       7,
-      { action: 'enxRun' },
-      { frameId: 0 }
+      { action: 'enxRun', grantGeneration: 3 },
+      { documentId: 'granted-document' }
     )
   })
+
+  it.each(['reconciliation', 'access', 'status'])(
+    'captures the document and authorization before delayed %s',
+    async stage => {
+      granted('https://www.infoq.com/*')
+      const url = 'https://www.infoq.com/articles/foo'
+      const held = deferred<void>()
+      const reached = deferred<void>()
+      const pause = async () => {
+        reached.resolve()
+        await held.promise
+      }
+      ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 7, url }])
+      ;(chrome.scripting.executeScript as jest.Mock).mockResolvedValue([
+        { frameId: 0, documentId: 'doc-7', result: { url } },
+      ])
+      if (stage === 'reconciliation') {
+        ;(
+          chrome.scripting.getRegisteredContentScripts as jest.Mock
+        ).mockImplementation(async () => {
+          await pause()
+          return []
+        })
+      }
+      if (stage === 'access') {
+        createClient.mockImplementationOnce(async () => {
+          await pause()
+          return fakeSessionClient()
+        })
+      }
+      ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
+        async (_id, message) => {
+          if (message.action === 'captureGrantActivation')
+            return { generation: 3 }
+          if (message.action === 'getLearningModeStatus' && stage === 'status')
+            await pause()
+          return { status: { status: 'off' } }
+        }
+      )
+      const done = (
+        onPermissionsAdded as (p: chrome.permissions.Permissions) => unknown
+      )({ origins: ['https://www.infoq.com/*'] })
+      await reached.promise
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+        7,
+        { action: 'captureGrantActivation' },
+        { documentId: 'doc-7' }
+      )
+      expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
+        7,
+        expect.objectContaining({ action: 'enxRun' }),
+        expect.anything()
+      )
+      held.resolve()
+      await done
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+        7,
+        { action: 'enxRun', grantGeneration: 3 },
+        { documentId: 'doc-7' }
+      )
+    }
+  )
+
+  it.each([false, true])(
+    'captures another tab while its peer loader is pending (navigation: %s)',
+    async navigated => {
+      granted('https://www.infoq.com/*')
+      const url = 'https://www.infoq.com/articles/foo'
+      const pending = deferred<void>()
+      const injected = deferred<void>()
+      const secondCaptured = deferred<void>()
+      ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
+        { id: 7, url },
+        { id: 8, url },
+      ])
+      ;(chrome.scripting.executeScript as jest.Mock).mockImplementation(
+        async ({ target, files }) => {
+          if (files) {
+            injected.resolve()
+            await pending.promise
+          }
+          return [
+            { frameId: 0, documentId: `doc-${target.tabId}`, result: { url } },
+          ]
+        }
+      )
+      let attempts = 0
+      ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
+        async (id, message) => {
+          if (message.action === 'captureGrantActivation') {
+            if (id === 8) secondCaptured.resolve()
+            else if (++attempts <= 2 || navigated) throw noReceiverError()
+            return { generation: 3 }
+          }
+          return { status: { status: 'off' } }
+        }
+      )
+      const done = (
+        onPermissionsAdded as (p: chrome.permissions.Permissions) => unknown
+      )({ origins: ['https://www.infoq.com/*'] })
+      await Promise.all([injected.promise, secondCaptured.promise])
+      expect(chrome.scripting.registerContentScripts).not.toHaveBeenCalled()
+      pending.resolve()
+      await done
+      const scriptCalls = (
+        chrome.scripting.executeScript as jest.Mock
+      ).mock.calls.map(([request]) => request)
+      const loaderIndex = scriptCalls.findIndex(request => request.files)
+      expect(scriptCalls[loaderIndex - 1]).toMatchObject({
+        target: { tabId: 7, documentIds: ['doc-7'] },
+        args: ['set'],
+      })
+      expect(scriptCalls[loaderIndex + 1]).toMatchObject({
+        target: { tabId: 7, documentIds: ['doc-7'] },
+        args: ['cancel'],
+      })
+      expect(
+        (chrome.tabs.sendMessage as jest.Mock).mock.calls.every(
+          ([id, , target]) => target.documentId === `doc-${id}`
+        )
+      ).toBe(true)
+      expect(chrome.scripting.executeScript).toHaveBeenCalledWith(
+        expect.objectContaining({
+          target: { tabId: 7, documentIds: ['doc-7'] },
+          files: JS,
+        })
+      )
+      const activations = (
+        chrome.tabs.sendMessage as jest.Mock
+      ).mock.calls.filter(([, message]) => message.action === 'enxRun')
+      expect(activations.map(([id]) => id).sort()).toEqual(
+        navigated ? [8] : [7, 8]
+      )
+      for (const [id, , target] of activations)
+        expect(target).toEqual({ documentId: `doc-${id}` })
+    }
+  )
 })
 
 // ADR-069 Decision 1: the review list is a plain GET that carries no page

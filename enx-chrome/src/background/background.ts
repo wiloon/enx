@@ -99,6 +99,7 @@ import {
 import type { BillingInputs } from '@/lib/creditNotice'
 import type { PopupSummary } from '@/lib/popupSummary'
 import {
+  captureGrantCandidate,
   enableOnNewlyGrantedSite,
   enableOnSignInReturn,
   reconcileAutoEnableScripts,
@@ -917,11 +918,10 @@ const reconcileAutoEnable = () =>
     console.error('Failed to reconcile auto-enable scripts:', error)
   )
 chrome.permissions.onAdded.addListener(async added => {
-  await reconcileAutoEnable()
   await enableOnNewlyGrantedSite(added ?? {}, {
     learningAccess: () => learningAccess.current(),
-    getStatus: getLearningModeStatusOnTab,
-    enable: enableLearningModeOnTab,
+    reconcile: reconcileAutoEnable,
+    capture: captureGrantCandidate,
   }).catch(error =>
     console.error('Failed to turn on a newly granted site:', error)
   )

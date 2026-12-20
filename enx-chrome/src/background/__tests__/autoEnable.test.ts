@@ -195,12 +195,18 @@ describe('enableOnNewlyGrantedSite', () => {
   const tabs = chrome.tabs as unknown as { query: jest.Mock }
 
   function deps(
-    overrides: Partial<Parameters<typeof enableOnNewlyGrantedSite>[1]> = {}
+    overrides: { learningAccess?: jest.Mock; getStatus?: jest.Mock } = {}
   ) {
-    return {
-      learningAccess: jest.fn().mockResolvedValue('signed-in'),
+    const candidate = {
       getStatus: jest.fn().mockResolvedValue({ status: 'off' }),
       enable: jest.fn().mockResolvedValue({ success: true }),
+      ...overrides,
+    }
+    return {
+      learningAccess: jest.fn().mockResolvedValue('signed-in'),
+      reconcile: jest.fn().mockResolvedValue(undefined),
+      capture: jest.fn().mockResolvedValue(candidate),
+      ...candidate,
       ...overrides,
     }
   }
@@ -213,7 +219,7 @@ describe('enableOnNewlyGrantedSite', () => {
 
     await enableOnNewlyGrantedSite({ origins: ['https://www.infoq.com/*'] }, d)
 
-    expect(d.enable).toHaveBeenCalledWith(7)
+    expect(d.enable).toHaveBeenCalledWith()
   })
 
   it('leaves a page that is already on alone', async () => {
@@ -233,7 +239,9 @@ describe('enableOnNewlyGrantedSite', () => {
     tabs.query.mockResolvedValue([
       { id: 7, url: 'https://www.infoq.com/articles/foo' },
     ])
-    const d = deps({ learningAccess: jest.fn().mockResolvedValue('signed-out') })
+    const d = deps({
+      learningAccess: jest.fn().mockResolvedValue('signed-out'),
+    })
 
     await enableOnNewlyGrantedSite({ origins: ['https://www.infoq.com/*'] }, d)
 
@@ -248,7 +256,7 @@ describe('enableOnNewlyGrantedSite', () => {
 
     await enableOnNewlyGrantedSite({ origins: ['https://www.infoq.com/*'] }, d)
 
-    expect(d.enable).toHaveBeenCalledWith(7)
+    expect(d.enable).toHaveBeenCalledWith()
   })
 
   it('skips active tabs on other sites', async () => {
@@ -261,7 +269,7 @@ describe('enableOnNewlyGrantedSite', () => {
     await enableOnNewlyGrantedSite({ origins: ['https://www.infoq.com/*'] }, d)
 
     expect(d.enable).toHaveBeenCalledTimes(1)
-    expect(d.enable).toHaveBeenCalledWith(7)
+    expect(d.enable).toHaveBeenCalledWith()
   })
 
   it('ignores a grant that is not a single site', async () => {

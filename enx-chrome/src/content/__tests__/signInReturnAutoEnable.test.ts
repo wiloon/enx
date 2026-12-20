@@ -3,16 +3,19 @@
 // but leaves no error badge. These tests load the real content script
 // against a jsdom page and a fake background.
 
+import { showAllObserved } from '@/test/fakeIntersectionObserver'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { WORD_HIGHLIGHT_KEY } from '@/config/preferences'
 import {
   FakeNavigation,
+  holdArticleChoiceRead,
   loadContentScript,
   loadSpaScript,
   SPA_ORIGINS,
   settle,
   spaSettle,
   type Send,
+  underlined,
 } from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
@@ -153,6 +156,110 @@ it.each([
   expect(statuses()).toEqual(before)
   expect(await isEnabled(send)).toBe(action === 'enxRun')
 })
+
+it.each(['enxRun', 'enxStop', 'accountChanged', 'sessionExpired'])(
+  'rejects a captured grant after %s',
+  async action => {
+    const send = await loadContentScript()
+    const { generation } = await send({ action: 'captureGrantActivation' })
+    expect(typeof generation).toBe('number')
+    await send({ action })
+    const before = statuses()
+    const status = await finalStatus(send)
+    await send({ action: 'enxRun', grantGeneration: generation })
+    expect(await finalStatus(send)).toEqual(status)
+    expect(statuses()).toEqual(before)
+    expect(await isEnabled(send)).toBe(action === 'enxRun')
+  }
+)
+
+it('preserves an automatic winner sharing the captured generation', async () => {
+  const held = holdResponse(message => message.type === 'shouldAutoEnable')
+  const send = await loadContentScript()
+  const { generation } = await send({ action: 'captureGrantActivation' })
+  held.respond({ success: true, autoEnable: true })
+  await settle()
+  expect(await finalStatus(send)).toEqual({ status: 'ready' })
+  const before = statuses()
+  expect(await send({ action: 'enxRun', grantGeneration: generation })).toEqual(
+    { success: false }
+  )
+  expect(statuses()).toEqual(before)
+  expect(await finalStatus(send)).toEqual({ status: 'ready' })
+  expect(listRequests()).toHaveLength(1)
+})
+
+it.each(['enxRun', 'enxStop', 'accountChanged'])(
+  'a grant preparing before processing yields to %s',
+  async action => {
+    const held = holdArticleChoiceRead()
+    const send = await loadContentScript()
+    const { generation } = await send({ action: 'captureGrantActivation' })
+    const grant = send({ action: 'enxRun', grantGeneration: generation })
+    expect(await finalStatus(send)).toEqual({ status: 'off' })
+    expect(await send({ action: 'captureGrantActivation' })).toEqual({
+      generation: null,
+    })
+    const winner = send({ action })
+    held.resolve({})
+    await Promise.all([grant, winner])
+    expect(await finalStatus(send)).toEqual({
+      status: action === 'enxRun' ? 'ready' : 'off',
+    })
+    expect(listRequests()).toHaveLength(action === 'enxRun' ? 1 : 0)
+    showAllObserved()
+    expect(underlined()).toEqual(action === 'enxRun' ? ['fox'] : [])
+  }
+)
+
+it('preserves a manual reservation before grant bootstrap completes', async () => {
+  const held = holdArticleChoiceRead()
+  const send = await loadContentScript()
+  const manual = send({ action: 'enxRun' })
+  expect(await finalStatus(send)).toEqual({ status: 'off' })
+  expect(await send({ action: 'captureGrantActivation' })).toEqual({
+    generation: null,
+  })
+  held.resolve({})
+  await manual
+  expect(await finalStatus(send)).toEqual({ status: 'ready' })
+  showAllObserved()
+  expect(underlined()).toEqual(['fox'])
+})
+
+it.each([true, false])(
+  'grant bootstrap keeps the loud outcome (article: %s)',
+  async hasArticle => {
+    autoEnable = true
+    ;(
+      globalThis as typeof globalThis & { enxGrantBootstrap?: string }
+    ).enxGrantBootstrap = 'pending'
+    const send = await loadContentScript()
+    await settle()
+    expect(
+      sent.filter(message => message.type === 'shouldAutoEnable')
+    ).toHaveLength(0)
+    const { generation } = await send({ action: 'captureGrantActivation' })
+    expect(typeof generation).toBe('number')
+    const body = document.body
+    if (!hasArticle) body.remove()
+    const result = await send({ action: 'enxRun', grantGeneration: generation })
+    if (!hasArticle) document.documentElement.appendChild(body)
+    expect(result).toMatchObject(
+      hasArticle
+        ? { success: true }
+        : { success: false, reason: 'no-article-node' }
+    )
+    expect(await finalStatus(send)).toEqual({
+      status: hasArticle ? 'ready' : 'off',
+    })
+    expect(statuses()).toEqual(
+      hasArticle
+        ? [{ status: 'processing' }, { status: 'ready' }]
+        : [{ status: 'off' }]
+    )
+  }
+)
 
 it('preserves pending page-load auto-enable on first sign-in', async () => {
   const held = holdResponse(message => message.type === 'shouldAutoEnable')
