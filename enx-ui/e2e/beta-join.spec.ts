@@ -1,5 +1,5 @@
 import { test, expect, skipWithoutLogin } from './fixtures'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import type { MeData } from '@/types'
 
 // The closed-beta claim page (ADR-102 Decision 6) through the production
@@ -39,6 +39,33 @@ async function stubPreview(
   })
 }
 
+async function expectActionLayout(
+  main: Locator,
+  prompt: Locator,
+  action?: Locator,
+  preceding = prompt
+) {
+  const divider = main.getByRole('separator')
+  await expect(prompt).toBeVisible()
+  await expect(divider).toBeVisible()
+  await expect(main.locator('[data-slot="card"]')).toHaveCount(0)
+  const line = (await divider.boundingBox())!
+  const text = (await prompt.boundingBox())!
+  expect(text.x).toBe(line.x)
+  expect(text.y - line.y - line.height).toBeGreaterThanOrEqual(0)
+  expect(text.y - line.y - line.height).toBeLessThanOrEqual(16)
+  if (action) {
+    await expect(action).toBeVisible()
+    const button = (await action.boundingBox())!
+    expect(button.x).toBe(line.x)
+    const previous = (await preceding.boundingBox())!
+    const gap = button.y - previous.y - previous.height
+    expect(gap).toBeGreaterThan(0)
+    expect(gap).toBeLessThanOrEqual(16)
+  }
+  return line
+}
+
 test('a signed-out visitor sees amount-only credits when expiry is unspecified', async ({
   page,
 }) => {
@@ -69,7 +96,6 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
   await page.goto(RETURN_PATH)
   await previewRequest
   const main = page.getByRole('main')
-  const divider = main.getByRole('separator')
   await expect(main.getByRole('status')).toHaveText('Checking your invitation…')
   await expect(
     main.getByRole('heading', { name: 'What Catglish does' })
@@ -80,11 +106,9 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
   await expect(
     main.getByRole('link', { name: 'Full beta details' })
   ).toBeVisible()
-  await expect(main.locator('[data-slot="card"]')).toHaveCount(0)
   await expect(main.locator('[data-invite-placeholder]')).toHaveCount(2)
   await expect(main.getByText('Spring beta')).toHaveCount(0)
-  await expect(divider).toBeVisible()
-  const pendingLine = (await divider.boundingBox())!
+  const pendingLine = await expectActionLayout(main, main.getByRole('status'))
   release()
 
   await expect(page.getByText('Spring beta')).toBeVisible()
@@ -103,7 +127,6 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
   const intro = main.getByText(
     'Create an account or sign in to join this beta.'
   )
-  await expect(divider).toBeVisible()
   await expect(
     main.getByRole('heading', { name: 'What Catglish does' })
   ).toBeVisible()
@@ -120,12 +143,11 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
     'href',
     '/sign-up?redirect_url=%2Fjoin%2Fabc'
   )
-  const line = (await divider.boundingBox())!
+  const line = await expectActionLayout(main, intro, create)
   expect(Math.abs(line.y - pendingLine.y)).toBeLessThanOrEqual(24)
   const details = (await main
     .getByRole('link', { name: 'Full beta details' })
     .boundingBox())!
-  const introBox = (await intro.boundingBox())!
   const createBox = (await create.boundingBox())!
   const signInBox = (await signIn.boundingBox())!
   expect(details.y + details.height).toBeLessThan(line.y)
@@ -133,12 +155,7 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
   expect(signInBox.y + signInBox.height).toBeLessThanOrEqual(
     createBox.y + createBox.height
   )
-  expect(introBox.y).toBeGreaterThan(line.y)
-  expect(introBox.x).toBe(line.x)
-  expect(createBox.x).toBe(line.x)
   expect(signInBox.x).toBeGreaterThan(createBox.x + createBox.width)
-  expect(createBox.y).toBeGreaterThan(introBox.y + introBox.height)
-  expect(createBox.y - introBox.y - introBox.height).toBeLessThanOrEqual(16)
   await create.focus()
   await page.keyboard.press('Tab')
   await expect(signIn).toBeFocused()
@@ -150,6 +167,27 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
   expect(signedInRequests).toBe(0)
 })
 
+test('a failed public preview keeps the same action layout when retried', async ({
+  page,
+}) => {
+  await page.route('**/api/beta/invite-previews/**', (route) =>
+    route.fulfill({ status: 502, json: { success: false } })
+  )
+  await page.goto(RETURN_PATH)
+  const main = page.getByRole('main')
+  const alert = main.getByRole('alert')
+  const retry = main.getByRole('button', { name: 'Try again' })
+  await expect(alert).toHaveText('Something went wrong. Please try again.')
+  await expectActionLayout(main, alert, retry)
+  await stubPreview(page)
+  await retry.click()
+  await expectActionLayout(
+    main,
+    main.getByText('Create an account or sign in to join this beta.'),
+    main.getByRole('link', { name: 'Create account' })
+  )
+})
+
 test.describe('signed in', { tag: '@signed-in' }, () => {
   skipWithoutLogin(test)
 
@@ -159,6 +197,7 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
   }) => {
     void signedIn
     let joined = false
+    let attempts = 0
     const json = (body: unknown, status = 200) => ({
       status,
       contentType: 'application/json',
@@ -180,6 +219,12 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
     )
     await page.route('**/api/beta/invites/**', (route) => {
       if (route.request().method() === 'POST') {
+        attempts++
+        if (attempts === 1) {
+          return route.fulfill(
+            json({ success: false, message: 'Try again' }, 502)
+          )
+        }
         joined = true
         return route.fulfill(
           json({
@@ -233,12 +278,33 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
 
     await page.goto(RETURN_PATH)
     await expect(page.getByText('Spring beta')).toBeVisible()
-    await page.getByRole('button', { name: 'Join the beta' }).click()
+    const main = page.getByRole('main')
+    const prompt = main.getByText(/^Signed in as /)
+    const join = main.getByRole('button', { name: 'Join the beta' })
+    await expectActionLayout(main, prompt, join)
+    expect(attempts).toBe(0)
+    await join.click()
+    const alert = main.getByRole('alert')
+    await expect(alert).toHaveText('Something went wrong. Please try again.')
+    await expectActionLayout(main, prompt, join, alert)
+    await expect(join).toBeEnabled()
+    await join.click()
     await expect(
       page.getByText('1,200 credits were added to your account.')
     ).toBeVisible()
 
-    await page.getByRole('link', { name: 'Set up Catglish' }).click()
+    const setup = main.getByRole('link', { name: 'Set up Catglish' })
+    await expectActionLayout(
+      main,
+      main.getByText("You're in", { exact: true }),
+      setup,
+      main.getByText('1,200 credits were added to your account.')
+    )
+    await expect(
+      main.getByRole('link', { name: 'Go to your account' })
+    ).toHaveAttribute('href', '/account')
+    expect(attempts).toBe(2)
+    await setup.click()
     await expect(page).toHaveURL(/\/welcome$/)
   })
 })

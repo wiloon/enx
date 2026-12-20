@@ -5,7 +5,6 @@ import { useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { useAuth } from '@/hooks/useAuth'
 import { useMe } from '@/hooks/useMe'
 import {
@@ -293,16 +292,10 @@ export default function BetaJoin({ token }: { token: string }) {
           </section>
         </>
       )}
-      {pending || showAuthActions ? (
-        <div className="space-y-4 text-sm">
-          <hr className="border-border" />
-          {action}
-        </div>
-      ) : (
-        <Card>
-          <CardContent className="pt-6 text-sm">{action}</CardContent>
-        </Card>
-      )}
+      <div className="space-y-4 text-sm">
+        <hr className="border-border" />
+        {action}
+      </div>
     </main>
   )
 }

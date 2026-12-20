@@ -45,7 +45,7 @@ const ME = {
 
 function renderJoin(language: UiLanguage = 'en', client = newClient()) {
   const Wrapper = IntlWrapper(language)
-  return render(
+  const invite = () => (
     <QueryClientProvider client={client}>
       <Wrapper>
         <BetaJoin token="abc" />
@@ -53,6 +53,8 @@ function renderJoin(language: UiLanguage = 'en', client = newClient()) {
       </Wrapper>
     </QueryClientProvider>
   )
+  const view = render(invite())
+  return () => view.rerender(invite())
 }
 
 function newClient() {
@@ -79,6 +81,13 @@ const claimable = {
   },
 }
 
+function expectActionLayout() {
+  expect(screen.getByRole('separator')).toBeInTheDocument()
+  expect(
+    screen.getByRole('main').querySelector('[data-slot="card"]')
+  ).toBeNull()
+}
+
 function expectPendingInvite() {
   const copy = en.BetaJoin
   expect(screen.getByRole('heading', { name: copy.title })).toBeInTheDocument()
@@ -102,7 +111,7 @@ function expectPendingInvite() {
   expect(screen.getByRole('status')).toHaveTextContent(
     'Checking your invitation…'
   )
-  expect(screen.getByRole('separator')).toBeInTheDocument()
+  expectActionLayout()
   expect(screen.queryByText('Spring beta')).toBeNull()
   expect(screen.queryByText(/credits that pay for the AI features/i)).toBeNull()
   expect(screen.queryByRole('link', { name: copy.signIn })).toBeNull()
@@ -165,9 +174,26 @@ describe('signed out', () => {
       screen.getByRole('link', { name: 'Create account' })
     ).toHaveAttribute('href', `/sign-up?redirect_url=${back}`)
     expect(screen.getByText(en.BetaJoin.signedOutIntro)).toBeInTheDocument()
+    expectActionLayout()
     expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
     expect(api.getBetaInvitePreview).toHaveBeenCalledWith('abc')
     expect(api.getBetaInvite).not.toHaveBeenCalled()
+  })
+
+  it('uses the same action layout when a visitor becomes signed in', async () => {
+    const refresh = renderJoin()
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toBeVisible()
+    const separator = screen.getByRole('separator')
+    auth.mockReturnValue({ isAuthenticated: true, isLoading: false })
+    refresh()
+    expect(
+      await screen.findByRole('button', { name: 'Join the beta' })
+    ).toBeEnabled()
+    expectActionLayout()
+    expect(screen.getByRole('separator')).toBe(separator)
+    expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
+    expect(api.getBetaInvite).toHaveBeenCalledWith('abc')
+    expect(api.claimBetaInvite).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -190,6 +216,7 @@ describe('signed out', () => {
       expect(
         await screen.findByText(en.BetaJoin.notice[state])
       ).toBeInTheDocument()
+      expectActionLayout()
       expect(screen.getByText(en.BetaJoin.points.lookup)).toBeInTheDocument()
       expect(
         screen.getByText('Credits that pay for the AI features')
@@ -207,9 +234,10 @@ describe('signed out', () => {
     renderJoin()
     expectPendingInvite()
 
-    expect(
-      await screen.findByText(en.BetaJoin.notice.retry)
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      en.BetaJoin.notice.retry
+    )
+    expectActionLayout()
     expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Create account' })).toBeNull()
     expect(api.getBetaInvitePreview).toHaveBeenCalledTimes(1)
@@ -268,6 +296,7 @@ describe('claimable invite', () => {
     expect(
       await screen.findByRole('button', { name: 'Join the beta' })
     ).toBeEnabled()
+    expectActionLayout()
     expect(screen.queryByRole('status')).toBeNull()
     expect(api.claimBetaInvite).not.toHaveBeenCalled()
   })
@@ -332,6 +361,7 @@ describe('claimable invite', () => {
     expect(
       await screen.findByRole('button', { name: 'Joining…' })
     ).toBeDisabled()
+    expectActionLayout()
     expect(api.claimBetaInvite).toHaveBeenCalledTimes(1)
     expect(api.claimBetaInvite).toHaveBeenCalledWith('abc')
 
@@ -349,6 +379,7 @@ describe('claimable invite', () => {
     expect(
       await screen.findByText('1,200 credits were added to your account.')
     ).toBeInTheDocument()
+    expectActionLayout()
     expect(
       screen.getByRole('link', { name: 'Go to your account' })
     ).toHaveAttribute('href', '/account')
@@ -382,6 +413,7 @@ describe('refusals', () => {
       expect(
         await screen.findByText(en.BetaJoin.notice[state])
       ).toBeInTheDocument()
+      expectActionLayout()
       expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
     }
   )
@@ -400,6 +432,7 @@ describe('refusals', () => {
       expect(
         await screen.findByText(en.BetaJoin.notice[key])
       ).toBeInTheDocument()
+      expectActionLayout()
       expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
     }
   )
@@ -429,9 +462,10 @@ describe('refusals', () => {
       await screen.findByRole('button', { name: 'Join the beta' })
     )
 
-    expect(
-      await screen.findByText('This invite link has no places left.')
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This invite link has no places left.'
+    )
+    expectActionLayout()
     expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
     expect(screen.queryByText('Spring beta')).toBeNull()
   })
@@ -451,6 +485,7 @@ describe('refusals', () => {
     expect(
       await screen.findByText('Beta sign-up is not available right now.')
     ).toBeInTheDocument()
+    expectActionLayout()
   })
 
   it('links to /account for already_member', async () => {
@@ -467,6 +502,7 @@ describe('refusals', () => {
     expect(
       await screen.findByText("You're already in this beta.")
     ).toBeInTheDocument()
+    expectActionLayout()
     expect(
       screen.getByRole('link', { name: 'Go to your account' })
     ).toHaveAttribute('href', '/account')
@@ -488,6 +524,7 @@ describe('refusals', () => {
     expect(
       await screen.findByText(en.BetaJoin.notice.wrong_email)
     ).toBeInTheDocument()
+    expectActionLayout()
     expect(document.body).not.toHaveTextContent('secret@example.com')
   })
 })
@@ -504,6 +541,7 @@ describe('failures', () => {
     expect(
       await screen.findByText(en.BetaJoin.notice.account_disabled)
     ).toBeInTheDocument()
+    expectActionLayout()
     expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
   })
 
@@ -511,9 +549,10 @@ describe('failures', () => {
     api.getBetaInvite.mockResolvedValueOnce({ success: false, status: 502 })
     renderJoin()
 
-    expect(
-      await screen.findByText(en.BetaJoin.notice.retry)
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      en.BetaJoin.notice.retry
+    )
+    expectActionLayout()
     expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
     expect(api.getBetaInvite).toHaveBeenCalledTimes(1)
 
@@ -539,9 +578,10 @@ describe('failures', () => {
       await screen.findByRole('button', { name: 'Join the beta' })
     )
 
-    expect(
-      await screen.findByText(en.BetaJoin.notice.retry)
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      en.BetaJoin.notice.retry
+    )
+    expectActionLayout()
     const join = screen.getByRole('button', { name: 'Join the beta' })
     expect(join).toBeEnabled()
     expect(api.claimBetaInvite).toHaveBeenCalledTimes(1)
@@ -569,6 +609,7 @@ describe('failures', () => {
     expect(
       await screen.findByText(en.BetaJoin.notice.deletion_in_progress)
     ).toBeInTheDocument()
+    expectActionLayout()
     expect(screen.getByRole('button', { name: 'Join the beta' })).toBeEnabled()
   })
 
@@ -579,9 +620,10 @@ describe('failures', () => {
     })
     renderJoin()
 
-    expect(
-      await screen.findByText(en.BetaJoin.notice.retry)
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      en.BetaJoin.notice.retry
+    )
+    expectActionLayout()
     expect(
       screen.getByRole('button', { name: 'Try again' })
     ).toBeInTheDocument()
