@@ -1946,6 +1946,21 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
       )
     )
 
+  const arrangeLocate = (
+    query:
+      | ReadonlyArray<{ id: number; windowId: number; active: boolean }>
+      | Error
+  ) => {
+    const source = sentenceSource(locateSentence)
+    const send = chrome.tabs.sendMessage as jest.Mock
+    send.mockResolvedValue({ success: true })
+    const tabs = chrome.tabs.query as jest.Mock
+    if (query instanceof Error) tabs.mockRejectedValue(query)
+    else tabs.mockResolvedValue(query)
+    ;(chrome.runtime.getURL as jest.Mock).mockReturnValue(locatePanelUrl)
+    return { source, send }
+  }
+
   it.each([
     'matching',
     'split view',
@@ -2011,51 +2026,49 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
     } else expect(send).not.toHaveBeenCalled()
   })
 
-  it('locates from the extension-tab harness when its tab is active', async () => {
-    const source = sentenceSource(locateSentence)
-    const send = chrome.tabs.sendMessage as jest.Mock
-    send.mockResolvedValue({ success: true })
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
-      { id: 7, windowId: 1, active: false },
-      { id: 99, windowId: 1, active: true },
-    ])
-    ;(chrome.runtime.getURL as jest.Mock).mockReturnValue(locatePanelUrl)
-    await expect(sendLocate(source, { tab: { id: 99 } })).resolves.toEqual({
+  it.each([
+    {
+      label: 'active',
+      tabs: [
+        { id: 7, windowId: 1, active: false },
+        { id: 99, windowId: 1, active: true },
+      ],
       success: true,
-    })
-    expect(send).toHaveBeenCalledWith(
-      7,
-      expect.objectContaining({ action: 'locateSentence' }),
-      { documentId: source.documentId, frameId: source.frameId }
-    )
-  })
-
-  it('rejects the extension-tab harness when its tab is not active', async () => {
-    const source = sentenceSource(locateSentence)
-    const send = chrome.tabs.sendMessage as jest.Mock
-    send.mockResolvedValue({ success: true })
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
-      { id: 7, windowId: 1, active: false },
-      { id: 99, windowId: 1, active: false },
-      { id: 3, windowId: 1, active: true },
-    ])
-    ;(chrome.runtime.getURL as jest.Mock).mockReturnValue(locatePanelUrl)
-    await expect(sendLocate(source, { tab: { id: 99 } })).resolves.toEqual({
+    },
+    {
+      label: 'not active',
+      tabs: [
+        { id: 7, windowId: 1, active: false },
+        { id: 99, windowId: 1, active: false },
+        { id: 3, windowId: 1, active: true },
+      ],
       success: false,
-    })
-    expect(send).not.toHaveBeenCalled()
-  })
+    },
+  ])(
+    'extension-tab harness when its tab is $label',
+    async ({ tabs, success }) => {
+      const { source, send } = arrangeLocate(tabs)
+      await expect(sendLocate(source, { tab: { id: 99 } })).resolves.toEqual({
+        success,
+      })
+      if (success) {
+        expect(send).toHaveBeenCalledWith(
+          7,
+          expect.objectContaining({ action: 'locateSentence' }),
+          { documentId: source.documentId, frameId: source.frameId }
+        )
+      } else expect(send).not.toHaveBeenCalled()
+    }
+  )
 
   it.each(['query error', 'missing tab'])(
     'rejects Locate when the owning window cannot be read: %s',
     async scenario => {
-      const source = sentenceSource(locateSentence)
-      const send = chrome.tabs.sendMessage as jest.Mock
-      send.mockResolvedValue({ success: true })
-      const query = chrome.tabs.query as jest.Mock
-      if (scenario === 'query error') query.mockRejectedValue(new Error('tabs'))
-      else query.mockResolvedValue([{ id: 9, windowId: 1, active: true }])
-      ;(chrome.runtime.getURL as jest.Mock).mockReturnValue(locatePanelUrl)
+      const { source, send } = arrangeLocate(
+        scenario === 'query error'
+          ? new Error('tabs')
+          : [{ id: 9, windowId: 1, active: true }]
+      )
       await expect(sendLocate(source)).resolves.toEqual({ success: false })
       expect(send).not.toHaveBeenCalled()
     }
