@@ -42,14 +42,22 @@ function fixture() {
   const deps = {
     scope: () => ({ ...scope }),
     roots: () => [root],
-    snapshotScroll: jest.fn(() => ({ ...scroll })),
-    reveal: jest.fn(async (_range: Range, operation: LocateOperation) =>
-      move(operation)
+    snapshotScroll: jest.fn((_range: Range) => [{ target: window, ...scroll }]),
+    reveal: jest.fn(
+      async (
+        _range: Range,
+        operation: LocateOperation,
+        _resolve: () => Range | null
+      ) => move(operation)
     ),
-    restore: jest.fn(async (saved: typeof scroll, operation: LocateOperation) =>
-      operation.mutate(() => {
-        scroll = saved
-      })
+    restore: jest.fn(
+      async (
+        saved: { target: Window | Element; x: number; y: number }[],
+        operation: LocateOperation
+      ) =>
+        operation.mutate(() => {
+          scroll = { x: saved[0].x, y: saved[0].y }
+        })
     ),
     visible: jest.fn((_range: Range) => true),
     commitHighlight: jest.fn((range: Range) => {
@@ -210,7 +218,7 @@ function deferRestore(f: ReturnType<typeof fixture>) {
   const restore = deferredOperation()
   f.deps.restore.mockImplementationOnce(async (saved, operation) => {
     await restore.run(operation)
-    operation.mutate(() => f.writeScroll(saved))
+    operation.mutate(() => f.writeScroll(saved[0]))
   })
   return restore
 }
@@ -241,10 +249,9 @@ it.each(['abort', 'timeout'])(
       expect(await older).toBe(false)
       expect(restoreOperation.signal.aborted).toBe(true)
       expect(await later).toBe(true)
-      expect(f.deps.snapshotScroll.mock.results[1].value).toEqual({
-        x: 3,
-        y: 8,
-      })
+      expect(f.deps.snapshotScroll.mock.results[1].value).toEqual([
+        { target: window, x: 3, y: 8 },
+      ])
       const highlight = f.highlight()
       revealOperation.mutate(() => {
         f.writeScroll({ x: 0, y: 0 })
@@ -300,4 +307,41 @@ it('revokes a pending restoration on same-URL navigation', async () => {
   expect(await older).toBe(false)
   expect(f.scroll()).toEqual({ x: 400, y: 500 })
   expect(f.highlight()).toBeNull()
+})
+
+it('captures fresh range targets once with their independent positions', async () => {
+  const f = fixture()
+  const replacement = document.createElement('span')
+  replacement.textContent = 'First Target. last'
+  f.deps.snapshotScroll.mockImplementationOnce(() => [
+    { target: window, x: 3, y: 8 },
+  ])
+  f.deps.snapshotScroll.mockImplementationOnce(() => [
+    { target: window, x: 30, y: 80 },
+    { target: replacement, x: 11, y: 22 },
+  ])
+  f.deps.snapshotScroll.mockImplementation(() => [
+    { target: replacement, x: 100, y: 200 },
+  ])
+  let original: Range | undefined
+  let fresh: Node | undefined
+  f.deps.reveal.mockImplementation(async (range, operation, resolve) => {
+    original = range
+    f.move(operation)
+    f.root.replaceChildren(replacement)
+    fresh = resolve()?.startContainer
+    resolve()
+    f.deps.visible.mockReturnValue(false)
+  })
+  expect(await f.locate(source)).toBe(false)
+  expect(original).toBeDefined()
+  expect(f.deps.snapshotScroll).toHaveBeenNthCalledWith(1, original)
+  expect(fresh).toBe(replacement.firstChild)
+  expect(f.deps.restore).toHaveBeenCalledWith(
+    [
+      { target: window, x: 3, y: 8 },
+      { target: replacement, x: 11, y: 22 },
+    ],
+    expect.anything()
+  )
 })
