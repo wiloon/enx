@@ -858,9 +858,16 @@ it.each([
   }
 )
 
-it.each(['confirm', 'useAutomaticArticle'])(
-  '%s pauses immediately and cannot resume after account cancellation during persistence',
-  async action => {
+it.each([
+  ['confirm', 'accountChanged'],
+  ['confirm', 'enxRun'],
+  ['confirm', 'enxStop'],
+  ['useAutomaticArticle', 'accountChanged'],
+  ['useAutomaticArticle', 'enxRun'],
+  ['useAutomaticArticle', 'enxStop'],
+])(
+  '%s pauses immediately and cannot resume after %s during persistence',
+  async (action, cancel) => {
     document.body.innerHTML = '<article id="picked">The fox waits.</article>'
     const send = await loadContentScript()
     await send({ action: 'enxRun' })
@@ -881,18 +888,18 @@ it.each(['confirm', 'useAutomaticArticle'])(
     expect(await send({ action: 'getPageInfo' })).toMatchObject({
       isEnxEnabled: false,
     })
-    await send({ action: 'accountChanged' })
+    await send({ action: cancel })
     const before = sent.length
     held.resolve()
     await pending
     await settle()
     showAllObserved()
-    expect(underlined()).toEqual([])
+    expect(underlined()).toEqual(cancel === 'enxRun' ? ['fox'] : [])
     expect(
       sent.slice(before).filter(m => m.type === 'learningModeStatus')
     ).toEqual([])
     expect(await send({ action: 'getPageInfo' })).toMatchObject({
-      isEnxEnabled: false,
+      isEnxEnabled: cancel === 'enxRun',
     })
   }
 )
