@@ -29,9 +29,12 @@ type Message = { type?: string; action?: string; sentence?: string }
 type Callback = (response: unknown) => void
 
 let sent: Message[]
+let access: 'signed-in' | 'anonymous'
 
 const respond = (message: Message & { word?: string }): unknown => {
   switch (message.type) {
+    case 'learningAccess':
+      return { access }
     case 'getReviewWords':
       return {
         success: true,
@@ -117,6 +120,7 @@ const TITLE_PAGE = `
 
 beforeEach(() => {
   sent = []
+  access = 'signed-in'
   ;(chrome.runtime as { id?: string }).id = LIVE_ID
   document.head.innerHTML = ''
   document.body.innerHTML = ''
@@ -832,7 +836,6 @@ it.each(['enxStop', 'accountChanged', 'sessionExpired'])(
 it.each([
   ['chooseArticle', 'enxStop'],
   ['chooseArticle', 'enxRun'],
-  ['chooseArticle', 'firstSignIn'],
   ['useAutomaticArticle', 'accountChanged'],
   ['useAutomaticArticle', 'sessionExpired'],
 ])(
@@ -901,5 +904,30 @@ it.each([
     expect(await send({ action: 'getPageInfo' })).toMatchObject({
       isEnxEnabled: cancel === 'enxRun',
     })
+  }
+)
+
+it.each(['signed-in', 'anonymous'] as const)(
+  'first sign-in during automatic choice persistence after a %s run',
+  async initialAccess => {
+    access = initialAccess
+    document.body.innerHTML = '<article>The fox waits.</article>'
+    const send = await loadContentScript()
+    await send({ action: 'enxRun' })
+    const held = deferred<void>()
+    ;(chrome.storage.local.remove as jest.Mock).mockReturnValueOnce(held.promise)
+    const pending = send({ action: 'useAutomaticArticle' })
+    await settle()
+    access = 'signed-in'
+    await send({ action: 'firstSignIn' })
+    held.resolve()
+    await pending
+    await settle()
+    expect(await send({ action: 'getPageInfo' })).toMatchObject({
+      isEnxEnabled: initialAccess === 'signed-in',
+    })
+    await send({ action: 'chooseArticle' })
+    await send({ action: 'firstSignIn' })
+    expect(document.querySelector('#enx-article-picker')).not.toBeNull()
   }
 )

@@ -141,7 +141,6 @@ it.each([
   'enxStop',
   'accountChanged',
   'sessionExpired',
-  'firstSignIn',
   'chooseArticle',
   'useAutomaticArticle',
 ])('ignores page-load eligibility arriving after %s', async action => {
@@ -153,6 +152,16 @@ it.each([
   await settle()
   expect(statuses()).toEqual(before)
   expect(await isEnabled(send)).toBe(action === 'enxRun')
+})
+
+it('preserves pending page-load auto-enable on first sign-in', async () => {
+  const held = holdResponse(message => message.type === 'shouldAutoEnable')
+  const send = await loadContentScript()
+  await send({ action: 'firstSignIn' })
+  held.respond({ success: true, autoEnable: true })
+  await settle()
+  expect(await isEnabled(send)).toBe(true)
+  expect(statuses()).toEqual([{ status: 'processing' }, { status: 'ready' }])
 })
 
 it.each(['enxStop', 'enxRun', 'current'])(
