@@ -829,24 +829,43 @@ function SentenceBlock({
   onRetryDictionary: (sentenceId: string, key: string) => void
   onRetrySentence: (sentenceId: string) => void
 }) {
-  const [locateError, setLocateError] = useState(false)
-  const [locating, setLocating] = useState(false)
+  // The error and the in-flight flag belong to one source claim. A resend
+  // keeps this card mounted (its id does not change) and replaces the claim;
+  // a storage refresh rebuilds `source` without changing the claim.
+  const locateGeneration = useRef(0)
+  const [locateClaim, setLocateClaim] = useState<{
+    order: number
+    present: boolean
+    error: boolean
+    busy: boolean
+  } | null>(null)
+  const claimOrder = entry.sourceClaimOrder ?? 0
+  const sourcePresent = Boolean(entry.source)
+  const claimCurrent =
+    locateClaim !== null &&
+    locateClaim.order === claimOrder &&
+    locateClaim.present === sourcePresent
+  const locateError = claimCurrent && locateClaim.error
+  const locating = claimCurrent && locateClaim.busy
   const locate = async () => {
-    if (!entry.source) return
-    setLocating(true)
-    setLocateError(false)
+    const source = entry.source
+    if (!source) return
+    const generation = ++locateGeneration.current
+    const claimed = { order: entry.sourceClaimOrder ?? 0, present: true }
+    setLocateClaim({ ...claimed, error: false, busy: true })
+    let failed = true
     try {
       const reply = await sendMessageToBackground({
         type: 'locateSentence',
-        source: entry.source,
+        source,
         sentence: entry.sentence,
       })
-      setLocateError(reply?.success !== true)
+      failed = reply?.success !== true
     } catch {
-      setLocateError(true)
-    } finally {
-      setLocating(false)
+      failed = true
     }
+    if (generation !== locateGeneration.current) return
+    setLocateClaim({ ...claimed, error: failed, busy: false })
   }
   const sentenceRef = useRef<HTMLParagraphElement>(null)
   // A 2+-word selection in the sentence is a phrase lookup, but it costs an AI
