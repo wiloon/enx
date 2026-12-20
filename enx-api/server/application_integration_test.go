@@ -73,7 +73,8 @@ func TestApplicationCutoverStartsFreshAndMountsDurableBilling(t *testing.T) {
 		routes[route.Method+" "+route.Path] = true
 	}
 	for _, route := range []string{
-		"POST /billing/webhook", "POST /api/billing/portal", "POST /api/billing/portal/plan-change",
+		"POST /billing/webhook", "POST /api/billing/checkout/subscription", "POST /api/billing/checkout/topup",
+		"POST /api/billing/portal", "POST /api/billing/portal/plan-change",
 		"POST /api/billing/support", "GET /api/admin/webhook-events", "GET /api/admin/subscription-conflicts",
 	} {
 		if !routes[route] {
@@ -183,10 +184,12 @@ func TestApplicationLogtoStartsWithoutStripe(t *testing.T) {
 	if ping.Code != http.StatusOK {
 		t.Fatalf("GET /ping = %d, want 200", ping.Code)
 	}
-	webhook := httptest.NewRecorder()
-	app.Handler().ServeHTTP(webhook, httptest.NewRequest(http.MethodPost, "/billing/webhook", nil))
-	if webhook.Code != http.StatusNotFound {
-		t.Fatalf("POST /billing/webhook = %d, want 404", webhook.Code)
+	for _, path := range []string{"/billing/webhook", "/api/billing/checkout/subscription", "/api/billing/checkout/topup"} {
+		response := httptest.NewRecorder()
+		app.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, path, nil))
+		if response.Code != http.StatusNotFound {
+			t.Errorf("POST %s = %d, want 404", path, response.Code)
+		}
 	}
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
@@ -194,13 +197,22 @@ func TestApplicationLogtoStartsWithoutStripe(t *testing.T) {
 }
 
 func TestApplicationRejectsMissingStripeClientWhenRequired(t *testing.T) {
-	for _, provider := range []string{"clerk", "logto"} {
-		t.Run(provider, func(t *testing.T) {
+	for _, tc := range []struct {
+		name, provider           string
+		secretKey, webhookSecret bool
+	}{
+		{name: "clerk", provider: "clerk"},
+		{name: "logto-webhook-only", provider: "logto", webhookSecret: true},
+		{name: "logto-key-only", provider: "logto", secretKey: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			restoreBillingDatabase(t)
 			cfg := billingStartupConfig(t)
-			cfg.AuthProvider = provider
-			cfg.Stripe.SecretKey = ""
-			if provider == "clerk" {
+			cfg.AuthProvider = tc.provider
+			if !tc.secretKey {
+				cfg.Stripe.SecretKey = ""
+			}
+			if !tc.webhookSecret {
 				cfg.Stripe.WebhookSecret = ""
 			}
 			previous := sqlitex.DB
