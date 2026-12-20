@@ -167,6 +167,12 @@ export function createPageArticleChoice(deps: {
     await ready
     return pending
   }
+  const canContinue = (pending: number | null) => {
+    if (pending !== operation) return false
+    if (deps.available()) return true
+    abandon()
+    return false
+  }
   return {
     ready,
     current,
@@ -188,7 +194,7 @@ export function createPageArticleChoice(deps: {
     },
     async start() {
       const pending = await prepare()
-      if (pending !== operation || !deps.available()) return unavailable()
+      if (!canContinue(pending)) return unavailable()
       try {
         if (!stopPicker) {
           error = undefined
@@ -218,7 +224,7 @@ export function createPageArticleChoice(deps: {
     },
     async useAutomatic() {
       const pending = await prepare()
-      if (pending !== operation || !deps.available()) return unavailable()
+      if (!canContinue(pending)) return unavailable()
       await finish(() => session.useAutomatic())
       return { success: !error, error, reason: errorReason }
     },
