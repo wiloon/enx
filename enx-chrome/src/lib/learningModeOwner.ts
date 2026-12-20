@@ -22,6 +22,7 @@ export function createLearningModeOwner() {
     authorize,
     isCurrent,
     generation: () => generation,
+    canStart: (token: number) => isCurrent(token) && !active,
     start(token: number, target: LearningModeTarget): Promise<EnableOutcome> {
       if (!isCurrent(token) || active) return Promise.resolve(ENABLE_OK)
       active = target

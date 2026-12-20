@@ -27,7 +27,7 @@ export interface ExactDocumentSender {
 }
 
 export interface ExactDocumentBrowser {
-  probe(tabId: number): Promise<DiscoveredFrame[]>
+  probe(tabId: number, topOnly?: boolean): Promise<DiscoveredFrame[]>
   inject(tabId: number, documentId: string): Promise<void>
   relay(
     tabId: number,
@@ -109,10 +109,12 @@ function framesFromProbe(results: unknown): DiscoveredFrame[] {
 
 export function chromeExactDocumentBrowser(): ExactDocumentBrowser {
   return {
-    async probe(tabId) {
+    async probe(tabId, topOnly) {
       return framesFromProbe(
         await chrome.scripting.executeScript({
-          target: { tabId, allFrames: true },
+          target: topOnly
+            ? { tabId, frameIds: [0] }
+            : { tabId, allFrames: true },
           func: readDocumentDiscoveryMarker,
           args: [DOCUMENT_DISCOVERY_MARKER],
         })

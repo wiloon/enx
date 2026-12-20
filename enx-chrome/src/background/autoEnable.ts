@@ -9,7 +9,13 @@ import {
   sitePatternFor,
   type AutoEnableManifest,
 } from '@/lib/autoEnableSite'
-import { manifestContentScriptFiles } from '@/lib/enableLearningMode'
+import {
+  manifestContentScriptFiles,
+  isNoReceiverError,
+  retryContentReceiver,
+} from '@/lib/enableLearningMode'
+import { chromeExactDocumentBrowser } from './documentOperations'
+import { grantBootstrapIntent } from '@/lib/grantBootstrap'
 import {
   mayTurnOnLearningMode,
   type LearningAccess,
@@ -74,10 +80,71 @@ export async function reconcileAutoEnableScripts(): Promise<void> {
   }
 }
 
+interface GrantCandidate {
+  getStatus: () => Promise<LearningModeStatus>
+  enable: () => Promise<unknown>
+}
+
 export interface EnableOnGrantDeps {
   learningAccess: () => Promise<LearningAccess>
-  getStatus: (tabId: number) => Promise<LearningModeStatus>
-  enable: (tabId: number) => Promise<unknown>
+  reconcile: () => Promise<void>
+  capture: (tabId: number, site: string) => Promise<GrantCandidate | undefined>
+}
+
+export async function captureGrantCandidate(
+  tabId: number,
+  site: string
+): Promise<GrantCandidate | undefined> {
+  const browser = chromeExactDocumentBrowser()
+  try {
+    const top = (await browser.probe(tabId, true)).find(
+      frame => frame.frameId === 0
+    )
+    if (!top || sitePatternFor(top.url) !== site) return
+    const relay = (message: Record<string, unknown>) =>
+      browser.relay(tabId, top.documentId, message)
+    const capture = () =>
+      relay({ action: 'captureGrantActivation' }) as Promise<
+        { generation?: number } | undefined
+      >
+    let reply
+    try {
+      reply = await capture()
+    } catch (error) {
+      if (!isNoReceiverError(error)) throw error
+      const target = { tabId, documentIds: [top.documentId] }
+      await chrome.scripting.executeScript({
+        target,
+        func: grantBootstrapIntent,
+        args: ['set'],
+      })
+      try {
+        await browser.inject(tabId, top.documentId)
+        reply = await retryContentReceiver(capture, () => undefined)
+      } finally {
+        await chrome.scripting
+          .executeScript({
+            target,
+            func: grantBootstrapIntent,
+            args: ['cancel'],
+          })
+          .catch(() => {})
+      }
+    }
+    const generation = reply?.generation
+    if (typeof generation !== 'number') return
+    return {
+      getStatus: async () =>
+        (
+          (await relay({ action: 'getLearningModeStatus' })) as {
+            status: LearningModeStatus
+          }
+        ).status,
+      enable: () => relay({ action: 'enxRun', grantGeneration: generation }),
+    }
+  } catch {
+    return // The captured document disappeared or cannot receive messages.
+  }
 }
 
 // The popup usually closes under Chrome's permission dialog, so the page the
@@ -95,17 +162,31 @@ export async function enableOnNewlyGrantedSite(
   )
   // Signed out (not anonymous, ADR-095), shouldAutoEnable says no too:
   // enabling would only show a session notice.
-  if (sites.size === 0) return
-  if (!mayTurnOnLearningMode(await deps.learningAccess())) return
-
-  const tabs = await chrome.tabs.query({ active: true })
-  for (const tab of tabs) {
-    const site = sitePatternFor(tab.url)
-    if (tab.id === undefined || !site || !sites.has(site)) continue
-    // A page already on (or still processing) would be torn down and re-run.
-    if ((await deps.getStatus(tab.id)).status !== 'off') continue
-    await deps.enable(tab.id)
-  }
+  const tabs = sites.size ? await chrome.tabs.query({ active: true }) : []
+  const candidates = await Promise.all(
+    tabs.map(async tab => {
+      const site = sitePatternFor(tab.url)
+      if (tab.id === undefined || !site || !sites.has(site)) return
+      return deps.capture(tab.id, site)
+    })
+  )
+  await deps.reconcile()
+  if (
+    !candidates.some(Boolean) ||
+    !mayTurnOnLearningMode(await deps.learningAccess())
+  )
+    return
+  await Promise.all(
+    candidates.map(async candidate => {
+      if (!candidate) return
+      try {
+        if ((await candidate.getStatus()).status === 'off')
+          await candidate.enable()
+      } catch {
+        // Navigation cancels this candidate independently of the other tabs.
+      }
+    })
+  )
 }
 
 export interface EnableOnSignInReturnDeps {
