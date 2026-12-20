@@ -1910,9 +1910,47 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
     })
   })
 
+  const locateSentence = 'Cats are great pets.'
+  const locatePanelUrl = 'chrome-extension://test/sidepanel.html'
+  const owningWindow = (
+    activeId: number,
+    extra?: { splitViewId?: number }
+  ) => [
+    {
+      id: 7,
+      windowId: 1,
+      active: activeId === 7,
+      ...(extra?.splitViewId === undefined
+        ? {}
+        : { splitViewId: extra.splitViewId }),
+    },
+    {
+      id: activeId === 7 ? 8 : activeId,
+      windowId: 1,
+      active: activeId !== 7,
+      ...(extra?.splitViewId === undefined
+        ? {}
+        : { splitViewId: extra.splitViewId }),
+    },
+  ]
+
+  const sendLocate = (
+    source: Partial<NonNullable<PendingSentenceContext['source']>>,
+    sender: { tab?: { id: number } } = {}
+  ) =>
+    new Promise(resolve =>
+      listener(
+        { type: 'locateSentence', source, sentence: locateSentence },
+        { url: `${locatePanelUrl}?tabId=7`, ...sender },
+        resolve
+      )
+    )
+
   it.each([
     'matching',
     'split view',
+    'other active tab',
+    'other window',
     'missing document',
     'missing frame',
     'disabled document',
@@ -1921,9 +1959,8 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
     'missing owner',
     'stale document',
   ])('locates only the owning source: %s', async scenario => {
-    const sentence = 'Cats are great pets.'
     const source: Partial<NonNullable<PendingSentenceContext['source']>> =
-      sentenceSource(sentence)
+      sentenceSource(locateSentence)
     if (scenario === 'other tab') source.tabId = 8
     if (scenario === 'other owner') source.owner = 'user-b'
     if (scenario === 'missing owner') delete source.owner
@@ -1931,30 +1968,34 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
     if (scenario === 'missing frame') delete source.frameId
     const send = chrome.tabs.sendMessage as jest.Mock
     send.mockResolvedValue({ success: scenario !== 'disabled document' })
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
-      { id: 8, active: true, splitViewId: 4 },
-    ])
+    const tabs =
+      scenario === 'split view'
+        ? owningWindow(8, { splitViewId: 4 })
+        : scenario === 'other active tab'
+          ? owningWindow(9)
+          : scenario === 'other window'
+            ? [
+                { id: 7, windowId: 1, active: false },
+                { id: 8, windowId: 2, active: true },
+              ]
+            : owningWindow(7)
+    ;(chrome.tabs.query as jest.Mock).mockResolvedValue(tabs)
     if (scenario === 'stale document')
       send.mockRejectedValueOnce(new Error('No document'))
-    const url = 'chrome-extension://test/sidepanel.html'
-    ;(chrome.runtime.getURL as jest.Mock).mockReturnValue(url)
-    const reply = await new Promise(resolve =>
-      listener(
-        { type: 'locateSentence', source, sentence },
-        {
-          url: `${url}?tabId=7`,
-          ...(scenario === 'split view'
-            ? { tab: { id: 8, splitViewId: 4 } }
-            : {}),
-        },
-        resolve
-      )
-    )
+    ;(chrome.runtime.getURL as jest.Mock).mockReturnValue(locatePanelUrl)
+    // Native side panel senders have no tab. Split view is the partner
+    // active while the owning tab is not.
+    const reply = await sendLocate(source)
     expect(reply).toEqual({
       success: ['matching', 'split view'].includes(scenario),
     })
     if (
-      ['matching', 'split view', 'stale document', 'disabled document'].includes(scenario)
+      [
+        'matching',
+        'split view',
+        'stale document',
+        'disabled document',
+      ].includes(scenario)
     ) {
       expect(send).toHaveBeenCalledWith(
         7,
@@ -1968,6 +2009,120 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
         { documentId: source.documentId, frameId: source.frameId }
       )
     } else expect(send).not.toHaveBeenCalled()
+  })
+
+  it('locates from the extension-tab harness when its tab is active', async () => {
+    const source = sentenceSource(locateSentence)
+    const send = chrome.tabs.sendMessage as jest.Mock
+    send.mockResolvedValue({ success: true })
+    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
+      { id: 7, windowId: 1, active: false },
+      { id: 99, windowId: 1, active: true },
+    ])
+    ;(chrome.runtime.getURL as jest.Mock).mockReturnValue(locatePanelUrl)
+    await expect(sendLocate(source, { tab: { id: 99 } })).resolves.toEqual({
+      success: true,
+    })
+    expect(send).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ action: 'locateSentence' }),
+      { documentId: source.documentId, frameId: source.frameId }
+    )
+  })
+
+  it('rejects the extension-tab harness when its tab is not active', async () => {
+    const source = sentenceSource(locateSentence)
+    const send = chrome.tabs.sendMessage as jest.Mock
+    send.mockResolvedValue({ success: true })
+    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
+      { id: 7, windowId: 1, active: false },
+      { id: 99, windowId: 1, active: false },
+      { id: 3, windowId: 1, active: true },
+    ])
+    ;(chrome.runtime.getURL as jest.Mock).mockReturnValue(locatePanelUrl)
+    await expect(sendLocate(source, { tab: { id: 99 } })).resolves.toEqual({
+      success: false,
+    })
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it.each(['query error', 'missing tab'])(
+    'rejects Locate when the owning window cannot be read: %s',
+    async scenario => {
+      const source = sentenceSource(locateSentence)
+      const send = chrome.tabs.sendMessage as jest.Mock
+      send.mockResolvedValue({ success: true })
+      const query = chrome.tabs.query as jest.Mock
+      if (scenario === 'query error') query.mockRejectedValue(new Error('tabs'))
+      else query.mockResolvedValue([{ id: 9, windowId: 1, active: true }])
+      ;(chrome.runtime.getURL as jest.Mock).mockReturnValue(locatePanelUrl)
+      await expect(sendLocate(source)).resolves.toEqual({ success: false })
+      expect(send).not.toHaveBeenCalled()
+    }
+  )
+
+  it('rejects Locate when the account changes while the tab query is in flight', async () => {
+    const source = sentenceSource(locateSentence)
+    const send = chrome.tabs.sendMessage as jest.Mock
+    let queries = 0
+    const queried = deferred<
+      Array<{ id: number; windowId: number; active: boolean }>
+    >()
+    ;(chrome.tabs.query as jest.Mock).mockImplementation(() => {
+      queries += 1
+      return queries === 1 ? queried.promise : Promise.resolve(owningWindow(7))
+    })
+    ;(chrome.runtime.getURL as jest.Mock).mockReturnValue(locatePanelUrl)
+    const reply = sendLocate(source)
+    try {
+      for (let i = 0; queries < 1 && i < 50; i++) {
+        await new Promise(resolve => setTimeout(resolve, 0))
+      }
+      expect(queries).toBeGreaterThanOrEqual(1)
+      await new Promise(resolve =>
+        listener({ type: 'accountSignedOut' }, {}, resolve)
+      )
+      queried.resolve(owningWindow(7))
+      await expect(reply).resolves.toEqual({ success: false })
+      expect(send).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ action: 'locateSentence' }),
+        expect.anything()
+      )
+    } finally {
+      queried.resolve(owningWindow(7))
+      __resetClerkClientCacheForTests()
+      setClerkSession('clerk-session-jwt')
+    }
+  })
+
+  it('rejects Locate when the account changes while the content reply is in flight', async () => {
+    const source = sentenceSource(locateSentence)
+    const content = deferred<{ success: boolean }>()
+    const started = deferred<void>()
+    const send = chrome.tabs.sendMessage as jest.Mock
+    send.mockImplementation((_tabId: number, message: { action?: string }) => {
+      if (message?.action === 'locateSentence') {
+        started.resolve()
+        return content.promise
+      }
+      return Promise.resolve()
+    })
+    ;(chrome.tabs.query as jest.Mock).mockResolvedValue(owningWindow(7))
+    ;(chrome.runtime.getURL as jest.Mock).mockReturnValue(locatePanelUrl)
+    const reply = sendLocate(source)
+    try {
+      await started.promise
+      await new Promise(resolve =>
+        listener({ type: 'accountSignedOut' }, {}, resolve)
+      )
+      content.resolve({ success: true })
+      await expect(reply).resolves.toEqual({ success: false })
+    } finally {
+      content.resolve({ success: true })
+      __resetClerkClientCacheForTests()
+      setClerkSession('clerk-session-jwt')
+    }
   })
 
   it.each([

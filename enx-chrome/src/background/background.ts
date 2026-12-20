@@ -125,6 +125,7 @@ import {
   isTabSidePanelOpen,
   pendingSentenceKey,
   panelTabIdFromUrl,
+  mayLocateOwningTab,
 } from '@/lib/sidePanel'
 import {
   removeTabSplitMembership,
@@ -1319,6 +1320,17 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             !source ||
             !ownsSentenceSource(source, await account.subject()) ||
             !account.current()
+          )
+            return { success: false }
+          let tabs: chrome.tabs.Tab[]
+          try {
+            tabs = await chrome.tabs.query({})
+          } catch {
+            return { success: false }
+          }
+          if (
+            !account.current() ||
+            !mayLocateOwningTab(tabId, tabs, sender.tab?.id)
           )
             return { success: false }
           try {

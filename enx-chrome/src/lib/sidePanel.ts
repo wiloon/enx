@@ -52,6 +52,27 @@ export const splitPartnerTabId = (
   return partner?.id
 }
 
+// Locate reaches the recorded document only while that tab is the one on
+// screen. A native side panel has no sender tab. The extension-tab harness
+// does, and it counts only while its tab is the active one in the owning
+// window, so a leftover mirror after unsplit does not route into a hidden tab.
+export const mayLocateOwningTab = (
+  owningTabId: number,
+  tabs: Array<
+    Pick<chrome.tabs.Tab, 'id' | 'windowId' | 'active' | 'splitViewId'>
+  >,
+  senderTabId?: number
+): boolean => {
+  const owning = tabs.find(tab => tab.id === owningTabId)
+  if (!owning || owning.windowId === undefined) return false
+  const windowTabs = tabs.filter(tab => tab.windowId === owning.windowId)
+  if (owning.active) return true
+  const active = windowTabs.find(tab => tab.active)
+  if (active?.id === undefined) return false
+  if (splitPartnerTabId(owning, windowTabs) === active.id) return true
+  return senderTabId !== undefined && senderTabId === active.id
+}
+
 // Registers the tab's own panel, then opens it. When partnerTabId is given
 // (ADR-089), also registers the owner's URL on the Split View partner and
 // opens that tab in the same synchronous block so the panel width stays
