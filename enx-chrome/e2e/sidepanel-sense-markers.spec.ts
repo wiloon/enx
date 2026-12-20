@@ -29,6 +29,9 @@ async function checkSenses(card: Locator, texts: string[], selected?: number) {
     const sense = senses.nth(index)
     const marked = index === selected
     await expect(sense).toContainText(text)
+    const first = sense.locator(':scope > span').first()
+    const pos = SENSES.find(item => item.gloss === text)?.pos
+    await expect(first).toHaveText(pos ?? text)
     await expect(sense).toHaveAccessibleDescription(
       marked ? 'Matches this context' : ''
     )
@@ -92,6 +95,7 @@ test.describe('Side Panel context sense markers (ADR-156)', () => {
           : [texts[0], texts[selected === 1 ? 3 : 2]]
         await mockBackendFetch(context, {
           explanationLanguage: language,
+          reviewWords: [[WORD, 3]],
           wordData: {
             Id: 'w-companies',
             Chinese: (single ? CHINESE.slice(0, 1) : CHINESE).join('\n'),
@@ -117,7 +121,9 @@ test.describe('Side Panel context sense markers (ADR-156)', () => {
         await popover.getByTestId('word-popover-sentence-translation').click()
         const card = panel.getByTestId(`sidepanel-card-${WORD}`)
         await expect(
-          panel.getByTestId('sidepanel-sentence').locator('..')
+          panel
+            .locator('[data-testid^="sidepanel-sentence-entry-"]')
+            .getByTestId(`sidepanel-card-${WORD}`)
         ).toBeVisible()
         await expect(card.getByText(GLOSS, { exact: true })).toBeVisible()
         await expect(card.getByText('Context reason')).toBeVisible()
