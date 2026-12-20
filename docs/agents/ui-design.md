@@ -17,6 +17,10 @@ Brand colour leads (P-6): design every element around the Catglish brand teal, a
 
 Every control answers the hand: hover, pressed (`active:`) and `focus-visible` states, and a disabled look while it can't run. In enx-ui, `buttonVariants` in `src/components/ui/button.tsx` gives buttons hover, pressed (`active:scale-[0.97]`, plus `active:brightness-90` on the filled variants), `focus-visible` and disabled. enx-chrome has no `buttonVariants`, so its controls supply all of their own states.
 
+## Shared layout
+
+Apply the reuse rule in AGENTS.md to every displayed region in enx-ui and enx-chrome. When branches of a region have the same design, give them one layout owner (such as a shared Card or wrapper) and vary the contents inside it. Check the surrounding layout across all affected branches when planning and reviewing changes.
+
 ## enx-ui app pages
 
 Rules for the layout and visual hierarchy of an app page. They come from the Word Lookup redesign (#246) and the Rephrase redesign.
@@ -52,4 +56,4 @@ Every request a page makes has four states. Design each one:
 
 ## Checking it
 
-Layout, overflow and colour need a real browser (AGENTS.md, Tests). An enx-ui page redesign adds a Playwright spec, signed in with the API mocked, in the style of `e2e/word-lookup.spec.ts`, at desktop width. Mobile width is paused while #1913 is not planned: don't add a 375px spec; a test that checks a width below 768px carries the `@mobile` tag and runs only with `E2E_MOBILE=1`. The PR lists what was checked by eye at desktop width, and in dark mode when it is enabled for public use (#1974); for an enx-chrome surface, what was checked in a real Chrome.
+Layout, overflow and colour need a real browser (AGENTS.md, Tests). An enx-ui page redesign adds a Playwright spec, signed in with the API mocked, in the style of `e2e/word-lookup.spec.ts`, at desktop width. Mobile width is paused while #1913 is not planned: don't add a 375px spec; a test that checks a width below 768px carries the `@mobile` tag and runs only with `E2E_MOBILE=1`. Exercise representative affected states of each changed region, including signed-in and signed-out states when authentication matters, and empty, pending, result and error states where applicable. Compare shared layout across those states in the browser. The PR lists what was checked by eye at desktop width, and in dark mode when it is enabled for public use (#1974); for an enx-chrome surface, what was checked in a real Chrome.
