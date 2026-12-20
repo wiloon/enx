@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-20 — Worker session notifications (#2146)
+
+**Agent** — Codex
+
+**Lesson** — Announce a pending session observation synchronously so requests can wait before capturing account scope. When notifications can overlap independently, both successful and failed superseded observations must join the newest one.
+
 ## 2026-12-19 — Learning-mode session ownership (#2130)
 
 **Agent** — Codex

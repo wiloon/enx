@@ -68,7 +68,7 @@ import {
 import {
   outcomeWithoutToken,
   SIGN_IN_SERVICE_UNREACHABLE_MESSAGE,
-} from '@/lib/sessionSync'
+}from '@/lib/sessionSync'
 import { SESSION_UNVERIFIED_MESSAGE } from '@/lib/signedOut'
 import type { AuthClient } from '@/lib/auth'
 import { selectWorkerAuth } from '@/lib/auth/selectWorkerAuth'
@@ -375,10 +375,7 @@ const makeSessionTokenSource = () =>
   })
 let sessionTokenSource = makeSessionTokenSource()
 
-const getSessionToken = (opts?: {
-  forceRefresh?: boolean
-  synced?: AuthClient
-}) => sessionTokenSource.getSessionToken(opts)
+const getSessionToken = (opts?: { forceRefresh?: boolean; synced?: AuthClient }) => sessionTokenSource.getSessionToken(opts)
 
 const isSignedIn = async (): Promise<boolean> => {
   try {
@@ -501,9 +498,20 @@ authAdapter.registerSessionChangeListener({
   },
   onChange: pending => {
     supersedeSessionSync()
-    const current = pending.finally(() => {
-      if (pendingSessionSync === current) pendingSessionSync = null
-    })
+    // A provider may start a new observation before its earlier one settles.
+    // Even a rejected earlier observation must join the currently pending one.
+    const current: Promise<AuthClient> = pending
+      .then(
+        client =>
+          pendingSessionSync === current ? client : getSyncedSession(),
+        error => {
+          if (pendingSessionSync !== current) return getSyncedSession()
+          throw error
+        }
+      )
+      .finally(() => {
+        if (pendingSessionSync === current) pendingSessionSync = null
+      })
     pendingSessionSync = current
     return current
       .catch(joinLatestCheck)

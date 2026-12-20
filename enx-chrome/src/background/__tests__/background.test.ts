@@ -452,14 +452,15 @@ describe('background makeApiRequest / Clerk session token', () => {
       return { fetching, finish: (response: unknown) => finish(response) }
     }
     const holdNextLoad = () => {
-      let release: (client: AuthClient) => void = () => {}
+      let release: (client: AuthClient | PromiseLike<AuthClient>) => void =
+        () => {}
       createClient.mockImplementationOnce(
         () =>
           new Promise(resolve => {
             release = resolve
           })
       )
-      return (client: AuthClient) => release(client)
+      return (client: AuthClient | PromiseLike<AuthClient>) => release(client)
     }
 
     beforeEach(() => {
@@ -515,34 +516,43 @@ describe('background makeApiRequest / Clerk session token', () => {
       }
     )
 
-    it('joins the newest cookie-independent observation when an earlier load is superseded', async () => {
-      await makeApiRequest('/api/me')
-      const releaseFirst = holdNextLoad()
-      const first = emitSessionChange()
-      await Promise.resolve()
-      const request = makeApiRequest('/api/me')
-      createClient.mockResolvedValue(
-        fakeSession('user-c', async () => 'latest-jwt')
-      )
-      const latest = emitSessionChange()
-      releaseFirst(fakeSession('user-b', getToken))
-      await Promise.all([first, latest])
-      expect(await request).toMatchObject({ success: true })
-      expect(global.fetch).toHaveBeenLastCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          headers: expect.objectContaining({
-            Authorization: 'Bearer latest-jwt',
-          }),
+    it.each(['resolved', 'rejected'])(
+      'joins the newest cookie-independent observation when a superseded load is %s',
+      async outcome => {
+        await makeApiRequest('/api/me')
+        const releaseFirst = holdNextLoad()
+        const first = emitSessionChange()
+        await Promise.resolve()
+        const request = makeApiRequest('/api/me')
+        await jest.advanceTimersByTimeAsync(0)
+        const releaseLatest = holdNextLoad()
+        const latest = emitSessionChange()
+        releaseFirst(
+          outcome === 'resolved'
+            ? fakeSession('user-b', getToken)
+            : Promise.reject(new Error('superseded load failed'))
+        )
+        await jest.advanceTimersByTimeAsync(0)
+        expect(global.fetch).toHaveBeenCalledTimes(1)
+        releaseLatest(fakeSession('user-c', async () => 'latest-jwt'))
+        await Promise.all([first, latest])
+        expect(await request).toMatchObject({ success: true })
+        expect(global.fetch).toHaveBeenLastCalledWith(
+          expect.any(String),
+          expect.objectContaining({
+            headers: expect.objectContaining({
+              Authorization: 'Bearer latest-jwt',
+            }),
+          })
+        )
+        expect(chrome.storage.session.set).not.toHaveBeenCalledWith({
+          'enx-account-session-owner': 'user-b',
         })
-      )
-      expect(chrome.storage.session.set).not.toHaveBeenCalledWith({
-        'enx-account-session-owner': 'user-b',
-      })
-      expect(chrome.storage.session.set).toHaveBeenCalledWith({
-        'enx-account-session-owner': 'user-c',
-      })
-    })
+        expect(chrome.storage.session.set).toHaveBeenCalledWith({
+          'enx-account-session-owner': 'user-c',
+        })
+      }
+    )
 
     it('detects a website account switch from its session cookie without a page API request', async () => {
       await makeApiRequest('/api/me')
