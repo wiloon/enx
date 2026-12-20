@@ -127,9 +127,13 @@ for (const [fixture, mode] of scenarios) {
           ...adapter,
           async reveal(range, operation, resolve) {
             if (mode === 'replacement')
-              requestAnimationFrame(() => {
-                root.replaceChildren(document.createTextNode(root.textContent!))
-              })
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => {
+                  root.replaceChildren(
+                    document.createTextNode(root.textContent!)
+                  )
+                })
+              )
             await adapter.reveal(range, operation, resolve)
             moved = positions()
             if (rollback) {
@@ -150,7 +154,9 @@ for (const [fixture, mode] of scenarios) {
             committed = range.toString().trim()
             fresh =
               range.startContainer.isConnected &&
-              range.startContainer !== oldNode
+              range.startContainer !== oldNode &&
+              range.endContainer.isConnected &&
+              range.endContainer !== oldNode
             geometry = sentenceFragments(range)
           },
           timeoutMs: 500,
@@ -206,8 +212,9 @@ for (const [fixture, mode] of scenarios) {
     if (success) {
       expect(result.restored[1]).toBeGreaterThan(0)
       expect(result.positiveStart).toBe(true)
-      if (fixture !== 'wrapped' && fixture !== 'columns')
-        expect(result.contained).toBe(true)
+      expect(result.contained).toBe(
+        fixture !== 'wrapped' && fixture !== 'columns'
+      )
       if (mode === 'replacement') expect(result.fresh).toBe(true)
     } else if (mode === 'navigation') {
       expect(result.restored).toEqual(result.moved)

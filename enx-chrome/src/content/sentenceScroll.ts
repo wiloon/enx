@@ -57,7 +57,9 @@ function scrollTargets(range: Range) {
 
 function settle(view: Window) {
   return new Promise<void>(resolve =>
-    view.requestAnimationFrame(() => resolve())
+    view.requestAnimationFrame(() =>
+      view.requestAnimationFrame(() => resolve())
+    )
   )
 }
 
