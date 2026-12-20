@@ -226,6 +226,18 @@ describe('SidePanel shared history (ADR-090)', () => {
       ).toHaveTextContent('猫是很棒的宠物。')
     })
 
+    const locate = within(panelA.root).getByRole('button', {
+      name: 'Locate in article',
+    })
+    mockSendMessage.mockResolvedValueOnce({ success: false })
+    fireEvent.click(locate)
+    expect(mockSendMessage).toHaveBeenCalledWith({
+      type: 'locateSentence',
+      source,
+      sentence: 'Cats are great pets.',
+    })
+    await within(panelA.root).findByText('Sentence location unavailable.')
+
     const translateCalls = mockSendMessage.mock.calls.filter(
       ([message]) => message?.type === 'translateSentence'
     )
@@ -311,6 +323,7 @@ describe('SidePanel shared history (ADR-090)', () => {
         within(panelB.root).getAllByTestId('sidepanel-sentence')
       ).toHaveLength(5)
     )
+    expect(within(panelB.root).queryByRole('button', { name: 'Locate in article' })).toBeNull()
     expect(mockSendMessage).not.toHaveBeenCalled()
   })
 

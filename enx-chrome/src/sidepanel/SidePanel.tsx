@@ -16,6 +16,7 @@ import {
   SpeakerWaveIcon,
   XMarkIcon,
 } from '@heroicons/react/20/solid'
+import { MapPinIcon } from '@heroicons/react/24/outline'
 import { useResolvedTheme } from '@/hooks/useResolvedTheme'
 import type { Theme } from '@/lib/theme'
 import { lookupCountLabel } from '@/lib/lookupCount'
@@ -828,6 +829,25 @@ function SentenceBlock({
   onRetryDictionary: (sentenceId: string, key: string) => void
   onRetrySentence: (sentenceId: string) => void
 }) {
+  const [locateError, setLocateError] = useState(false)
+  const [locating, setLocating] = useState(false)
+  const locate = async () => {
+    if (!entry.source) return
+    setLocating(true)
+    setLocateError(false)
+    try {
+      const reply = await sendMessageToBackground({
+        type: 'locateSentence',
+        source: entry.source,
+        sentence: entry.sentence,
+      })
+      setLocateError(reply?.success !== true)
+    } catch {
+      setLocateError(true)
+    } finally {
+      setLocating(false)
+    }
+  }
   const sentenceRef = useRef<HTMLParagraphElement>(null)
   // A 2+-word selection in the sentence is a phrase lookup, but it costs an AI
   // call (ADR-014 billing), so it waits behind a confirm button rather than
@@ -910,16 +930,35 @@ function SentenceBlock({
       className="space-y-3 rounded-lg border border-border bg-muted p-3"
     >
       <div>
-        <p
-          ref={sentenceRef}
-          className="text-foreground leading-relaxed select-text"
-          data-testid="sidepanel-sentence"
-          data-entry-id={entry.id}
-          onMouseUp={handleSentenceSelection}
-          {...pairPointerProps(onPairPointer, entry.id, 'original')}
-        >
-          {entry.sentence}
-        </p>
+        <div className="flex items-start gap-2">
+          <p
+            ref={sentenceRef}
+            className="text-foreground leading-relaxed select-text"
+            data-testid="sidepanel-sentence"
+            data-entry-id={entry.id}
+            onMouseUp={handleSentenceSelection}
+            {...pairPointerProps(onPairPointer, entry.id, 'original')}
+          >
+            {entry.sentence}
+          </p>
+          {entry.source && (
+            <button
+              type="button"
+              aria-label="Locate in article"
+              title="Locate in article"
+              className="shrink-0 rounded p-1 text-brand hover:bg-brand-muted active:scale-95 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+              disabled={locating}
+              onClick={() => void locate()}
+            >
+              <MapPinIcon className="size-5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        {locateError && (
+          <p role="status" className="text-sm text-destructive">
+            Sentence location unavailable.
+          </p>
+        )}
         {pendingPhrase && (
           <PhraseConfirmButton
             rect={pendingPhrase.rect}

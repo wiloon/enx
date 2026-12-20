@@ -41,7 +41,9 @@ const source: SentenceSource = {
   },
 }
 
+let subject: string
 beforeEach(() => {
+  subject = 'alice'
   silenceConsole()
   mockReveal.mockReset()
   document.body.innerHTML = `<article><p>${sentence}</p></article>`
@@ -50,7 +52,7 @@ beforeEach(() => {
   ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
     (message, callback) => {
       const answer = backgroundAnswer(message, {
-        learningAccess: () => ({ access: 'signed-in', subject: 'alice' }),
+        learningAccess: () => ({ access: 'signed-in', subject }),
       })
       callback?.(answer)
       return Promise.resolve(answer)
@@ -101,8 +103,14 @@ it.each([
     const add = jest.spyOn(document, 'addEventListener')
     const remove = jest.spyOn(document, 'removeEventListener')
     const cancel = new AbortController()
-    const first = content.locateLocalSentence(source, cancel.signal)
-    const second = content.locateLocalSentence(source, cancel.signal)
+    const locate = () =>
+      cause === 'abort'
+        ? content.locateLocalSentence(source, cancel.signal)
+        : send({ action: 'locateSentence', source }).then(
+            reply => reply.success
+          )
+    const first = locate()
+    const second = locate()
     const handlers = add.mock.calls.filter(
       ([type, , capture]) =>
         ['click', 'keydown'].includes(type) && capture === true
@@ -157,3 +165,25 @@ it.each([
     expect(CSS.highlights.get('enx-active-sentence')).toBe(highlighted)
   }
 )
+
+it('rejects the old owner after account switch and re-enable in the same document', async () => {
+  const send = await loadContentScript(SPA_ORIGINS)
+  mockReveal.mockResolvedValue(undefined)
+  await send({ action: 'enxRun' })
+  expect(await send({ action: 'locateSentence', source })).toEqual({
+    success: true,
+  })
+  subject = 'bob'
+  await send({ action: 'accountChanged' })
+  await send({ action: 'enxRun' })
+  expect(await send({ action: 'locateSentence', source })).toEqual({
+    success: false,
+  })
+  expect(CSS.highlights.has('enx-active-sentence')).toBe(false)
+  expect(
+    await send({
+      action: 'locateSentence',
+      source: { ...source, owner: 'bob' },
+    })
+  ).toEqual({ success: true })
+})

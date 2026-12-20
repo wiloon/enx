@@ -111,6 +111,7 @@ import {
   enableLearningModeOnTab,
   getLearningModeStatusOnTab,
 } from '@/lib/enableLearningMode'
+import { sendToTab } from '@/lib/messaging'
 import { handleExactDocumentOperation } from './documentOperations'
 import {
   learningModeShortcut,
@@ -123,6 +124,7 @@ import {
   latestPageWordKey,
   isTabSidePanelOpen,
   pendingSentenceKey,
+  panelTabIdFromUrl,
 } from '@/lib/sidePanel'
 import {
   removeTabSplitMembership,
@@ -1296,6 +1298,40 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         case 'recordWordLookup':
           return await handleRecordWordLookup(request.wordId || '')
+
+        case 'locateSentence': {
+          const tabId = panelTabIdFromUrl(sender.url)
+          const source = validatedSentenceSource(
+            request.source,
+            request.sentence
+          )
+          const { documentId, frameId } = request.source ?? {}
+          const account = captureAuthenticatedAccount()
+          if (
+            tabId === undefined ||
+            sender.url?.split('?')[0] !==
+              chrome.runtime.getURL('sidepanel.html') ||
+            tabId !== request.source?.tabId ||
+            typeof documentId !== 'string' ||
+            !documentId ||
+            !Number.isInteger(frameId) ||
+            frameId < 0 ||
+            !source ||
+            !ownsSentenceSource(source, await account.subject()) ||
+            !account.current()
+          )
+            return { success: false }
+          try {
+            const reply = await sendToTab(
+              tabId,
+              { action: 'locateSentence', source },
+              { documentId, frameId }
+            )
+            return { success: account.current() && reply?.success === true }
+          } catch {
+            return { success: false }
+          }
+        }
 
         case 'openSentencePanel':
           return await handleOpenSentencePanel(

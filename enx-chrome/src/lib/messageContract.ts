@@ -32,6 +32,7 @@ import type {
   BackgroundResponse,
   ReadingAnchor,
   ReadingStatsDelta,
+  PendingSentenceContext,
   SentenceSource,
   SentenceWordRequest,
   WordData,
@@ -100,6 +101,16 @@ export interface BackgroundExchanges {
   recordWordLookup: Exchange<
     ByType<'recordWordLookup', { wordId: string }>,
     BackgroundResponse
+  >
+  locateSentence: Exchange<
+    ByType<
+      'locateSentence',
+      {
+        source: NonNullable<PendingSentenceContext['source']>
+        sentence: string
+      }
+    >,
+    Acknowledged
   >
   openSentencePanel: Exchange<
     ByType<
@@ -413,6 +424,10 @@ export type BackgroundRequest =
 // callers keep their own guards.
 
 export interface ContentExchanges {
+  locateSentence: Exchange<
+    ByAction<'locateSentence', { source: SentenceSource }>,
+    Acknowledged
+  >
   dismissPagePopover: Exchange<ByAction<'dismissPagePopover'>, Acknowledged>
   panelWordLookup: Exchange<
     ByAction<'panelWordLookup', { word: string; ecp: WordData }>,
@@ -530,6 +545,7 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'markKnown',
   'recordWordLookup',
   'openSentencePanel',
+  'locateSentence',
   'getExplanationLanguage',
   'recordPageWordLookup',
   'recordReadingPosition',
@@ -563,6 +579,7 @@ export const BACKGROUND_MESSAGE_NAMES = [
 
 export const CONTENT_MESSAGE_NAMES = [
   'dismissPagePopover',
+  'locateSentence',
   'panelWordLookup',
   'captureGrantActivation',
   'enxRun',

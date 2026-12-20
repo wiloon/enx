@@ -1911,6 +1911,47 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
   })
 
   it.each([
+    'matching',
+    'other tab',
+    'other owner',
+    'missing owner',
+    'stale document',
+  ])('locates only the owning source: %s', async scenario => {
+    const sentence = 'Cats are great pets.'
+    const source = sentenceSource(sentence)
+    if (scenario === 'other tab') source.tabId = 8
+    if (scenario === 'other owner') source.owner = 'user-b'
+    if (scenario === 'missing owner') delete source.owner
+    const send = chrome.tabs.sendMessage as jest.Mock
+    send.mockResolvedValue({ success: true })
+    if (scenario === 'stale document')
+      send.mockRejectedValueOnce(new Error('No document'))
+    const url = 'chrome-extension://test/sidepanel.html'
+    ;(chrome.runtime.getURL as jest.Mock).mockReturnValue(url)
+    const reply = await new Promise(resolve =>
+      listener(
+        { type: 'locateSentence', source, sentence },
+        { url: `${url}?tabId=7` },
+        resolve
+      )
+    )
+    expect(reply).toEqual({ success: scenario === 'matching' })
+    if (['matching', 'stale document'].includes(scenario)) {
+      expect(send).toHaveBeenCalledWith(
+        7,
+        {
+          action: 'locateSentence',
+          source: expect.objectContaining({
+            owner: 'user-a',
+            anchor: source.anchor,
+          }),
+        },
+        { documentId: source.documentId, frameId: source.frameId }
+      )
+    } else expect(send).not.toHaveBeenCalled()
+  })
+
+  it.each([
     'valid',
     'missing owner',
     'other owner',
