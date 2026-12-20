@@ -686,35 +686,38 @@ describe('sign-in while reading anonymously', () => {
     })
   })
 
-  it('closes the popover and re-runs learning mode under the account', async () => {
-    const { send } = await startReading()
-    await clickFox()
-    expect(overlays()).toHaveLength(1)
-    expect(tracker.__currentSessionForTests()).toBeNull()
+  it.each(['accountChanged', 'firstSignIn'])(
+    '%s closes the popover and re-runs learning mode under the account',
+    async action => {
+      const { send } = await startReading()
+      await clickFox()
+      expect(overlays()).toHaveLength(1)
+      expect(tracker.__currentSessionForTests()).toBeNull()
 
-    localStorage['enx-ever-signed-in'] = true
-    createClient.mockImplementation(async () =>
-      fakeSession('user-a', async () => 'token')
-    )
-    __resetClerkClientCacheForTests()
-    global.fetch = jest.fn(async (url: string) => {
-      if (String(url).includes('/api/')) {
-        return jsonResponse(200, { success: true, data: [], reviewWords: [] })
-      }
-      return jsonResponse(200, { success: true, data: [] })
-    }) as unknown as typeof fetch
+      localStorage['enx-ever-signed-in'] = true
+      createClient.mockImplementation(async () =>
+        fakeSession('user-a', async () => 'token')
+      )
+      __resetClerkClientCacheForTests()
+      global.fetch = jest.fn(async (url: string) => {
+        if (String(url).includes('/api/')) {
+          return jsonResponse(200, { success: true, data: [], reviewWords: [] })
+        }
+        return jsonResponse(200, { success: true, data: [] })
+      }) as unknown as typeof fetch
 
-    await send({ action: 'accountChanged' })
-    showAllObserved()
-    await settle()
+      await send({ action })
+      showAllObserved()
+      await settle()
 
-    expect(overlays()).toHaveLength(0)
-    expect(await send({ action: 'getPageInfo' })).toMatchObject({
-      isEnxEnabled: true,
-    })
-    expect(tracker.__currentSessionForTests()).not.toBeNull()
-    expect(sent.some(m => m.type === 'getReviewWords')).toBe(true)
-  })
+      expect(overlays()).toHaveLength(0)
+      expect(await send({ action: 'getPageInfo' })).toMatchObject({
+        isEnxEnabled: true,
+      })
+      expect(tracker.__currentSessionForTests()).not.toBeNull()
+      expect(sent.some(m => m.type === 'getReviewWords')).toBe(true)
+    }
+  )
 })
 
 describe('data-enx-looked-up on enx-ui', () => {

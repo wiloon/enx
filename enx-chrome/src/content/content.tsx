@@ -1,6 +1,7 @@
 // ENX Content Script for word identification and translation
 // Note: Sentry initialization is skipped to avoid import issues in content script context
 
+import { createLearningModeOwner } from '@/lib/learningModeOwner'
 import { createPageArticleChoice } from './articleChoice'
 import { loadReadability } from './loadReadability'
 import { resolveLookupArea } from '@/lib/lookupArea'
@@ -158,8 +159,7 @@ const siteOrigins: SiteOrigins = {
 let tomeshelfSticky = false
 // True after the user pressed Stop; late recognition must not re-auto-enable.
 let userTurnedLearningModeOff = false
-// Bumped to supersede an in-flight auto-enable (late recognition).
-let autoEnableEpoch = 0
+const learningModeOwner = createLearningModeOwner()
 let disconnectTomeshelfWatch = () => {}
 
 const pageAdapter = () => {
@@ -515,11 +515,14 @@ const clearReadingPositionUi = () => {
 // The last one is also kept so the popup can show it when it opens.
 let currentStatus: LearningModeStatus = { status: 'off' }
 const reportStatus = (status: LearningModeStatus) => {
+  const generation = learningModeOwner.generation()
   currentStatus = status
   stampLearningMode(document, window.location, config.uiOrigins, status)
   void sendToBackground({ type: 'learningModeStatus', status }).then(
     response => {
-      if (response.showPinHint) showPinHint()
+      if (learningModeOwner.isCurrent(generation) && response.showPinHint) {
+        showPinHint()
+      }
     }
   )
 }
@@ -1041,21 +1044,23 @@ const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) => {
 }
 
 // Browser events enter the article-choice controller; its core rules live in lib/.
+let choiceToken = learningModeOwner.generation()
 const articleChoice = createPageArticleChoice({
   document,
   storage: chrome.storage.local,
   themeTrack: themedMountPoints.track,
   available: () =>
+    window.parent === window &&
     !standDown.isStoodDown() &&
     articleChoiceAvailable(window.location, siteOrigins),
   mode: {
     isOn: () => session !== null,
     stop: () => {
-      disableEnx()
+      choiceToken = learningModeOwner.authorize()
       endReading()
     },
     enable: async () => {
-      const outcome = await runLearningMode()
+      const outcome = await runLearningMode(reportStatus, choiceToken)
       if (!outcome.ok) throw new EnableFailedError(outcome.reason)
     },
   },
@@ -1837,9 +1842,8 @@ const standDownOrphan = () => {
   console.log('ENX: orphaned content script standing down')
   themeWatch.stop()
   disconnectTomeshelfWatch()
-  autoEnableEpoch++
   articleChoice.abandon()
-  const hadSession = endSession()
+  learningModeOwner.authorize()
   hidePinHint()
   hideSelectionTranslateButton()
   hideCurrentOverlay()
@@ -1847,7 +1851,6 @@ const standDownOrphan = () => {
   stopReading()
   readingPositions.setArticle([])
   clearReadingPositionUi()
-  if (hadSession) reportStatus({ status: 'off' })
   document.removeEventListener(
     'visibilitychange',
     flushReadingPositionsWhenHidden
@@ -1857,7 +1860,8 @@ const standDownOrphan = () => {
 
 // The enable path shared by the popup's enxRun and adr-039 auto-enable.
 const runLearningMode = (
-  report: (status: LearningModeStatus) => void = reportStatus
+  report: (status: LearningModeStatus) => void = reportStatus,
+  token = learningModeOwner.authorize()
 ): Promise<EnableOutcome> => {
   // ADR-154: ordinary activation belongs to the top document.
   if (window.parent !== window)
@@ -1867,17 +1871,18 @@ const runLearningMode = (
   // DOM), tear down and re-run instead of the old no-op early return.
   // wordCache and the loaded review list are content-script state and
   // survive, so the re-run does not ask the backend again.
-  if (session) {
-    disableEnx()
-  }
-  return enableEnx(report)
+  return learningModeOwner.start(token, {
+    start: () => enableEnx(report),
+    stop: disableEnx,
+  })
 }
 
 // A superseded auto-enable must not roll back the run that replaced it.
 const runAutoLearningMode = async (
+  token: number,
   report: (status: LearningModeStatus) => void = reportStatus
 ): Promise<EnableOutcome> => {
-  const run = runLearningMode(report)
+  const run = runLearningMode(report, token)
   // The session this call started, captured in the same synchronous turn.
   const mine = session
   const isCurrentNavigation = isSpaPage()
@@ -1924,6 +1929,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     case 'enxRun': {
       articleChoice.abandon()
       userTurnedLearningModeOff = false
+      const token = learningModeOwner.authorize()
       // ADR-010 Decision 1: an adapter can match the host but declare the
       // current page out of scope (X list/timeline pages vs a tweet detail
       // page). Abort with the adapter's message rather than silently doing
@@ -1939,7 +1945,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         break
       }
 
-      runLearningMode()
+      runLearningMode(reportStatus, token)
         .then(outcome => {
           // A failed run used to answer success:true, so the popup showed
           // "completed" over a page with nothing highlighted.
@@ -1964,8 +1970,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     case 'enxStop':
       articleChoice.abandon()
       userTurnedLearningModeOff = true
-      autoEnableEpoch++
-      disableEnx()
+      learningModeOwner.authorize()
       // A signed-out popover outlives learning mode.
       hideCurrentOverlay()
       sendResponse({ success: true })
@@ -1974,23 +1979,27 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     // #526: back from an ADR-020 sign-in. Silent like page-load auto-enable,
     // so the outcome goes to the badge only. runWithStatus drops a
     // superseded run's reports, so this run never clears a newer one's.
-    case 'autoEnableOnSignInReturn':
+    case 'autoEnableOnSignInReturn': {
       if (window.parent !== window) {
         sendResponse({ success: true })
         break
       }
+      articleChoice.abandon()
+      const token = learningModeOwner.authorize()
       void autoEnableOnSignInReturn({
         isPageSupported,
         enable: () =>
-          runAutoLearningMode(status =>
+          runAutoLearningMode(token, status =>
             reportStatus(withoutErrorBadge(status))
           ),
-        disable: disableEnx,
+        isCurrent: () => learningModeOwner.isCurrent(token),
+        disable: () => learningModeOwner.authorize(),
         keepsWatching: isSpaPage,
         clearStatus: () => reportStatus({ status: 'off' }),
       })
       sendResponse({ success: true })
       break
+    }
 
     case 'refreshExplanationLanguagePreferences':
       void refreshExplanationLanguagePreferences().then(sendResponse)
@@ -2042,7 +2051,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       if (resumeAfterAnonymous) {
         void runLearningMode()
       } else {
-        disableEnx()
+        learningModeOwner.authorize()
       }
       sendResponse({ success: true })
       break
@@ -2051,6 +2060,8 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     // ADR-095: the browser's first sign-in. Only a tab reading anonymously
     // re-runs; the others are left as they are.
     case 'firstSignIn':
+      if (session === null || runAccess === 'anonymous') articleChoice.abandon()
+      if (session === null) learningModeOwner.authorize()
       if (runAccess === 'anonymous') {
         clearAccountLanguage()
         if (session !== null) {
@@ -2072,7 +2083,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       reviewList.clear()
       pagePrefetch.reset()
       const wasEnabled = session !== null
-      disableEnx({ keepPopover: true })
+      learningModeOwner.authorize({ keepPopover: true })
       if (overlayController.currentElement()) showSignedOut(contentScriptStore)
       if (wasEnabled) reportStatus(statusAfterSessionLoss(cause))
       sendResponse({ success: true })
@@ -2119,16 +2130,18 @@ standDown.announce()
 
 const startAutoEnable = () => {
   if (window.parent !== window) return
-  const epoch = ++autoEnableEpoch
+  articleChoice.abandon()
+  const token = learningModeOwner.authorize()
   return maybeAutoEnable({
     askBackground: async () =>
       (await sendToBackground({ type: 'shouldAutoEnable' })).autoEnable ===
       true,
     isPageSupported,
-    enable: runAutoLearningMode,
-    disable: disableEnx,
+    enable: () => runAutoLearningMode(token),
+    disable: () => learningModeOwner.authorize(),
     keepsWatching: isSpaPage,
-    isCurrent: () => epoch === autoEnableEpoch && !standDown.isStoodDown(),
+    isCurrent: () =>
+      learningModeOwner.isCurrent(token) && !standDown.isStoodDown(),
   })
 }
 
@@ -2138,7 +2151,7 @@ const onTomeshelfRecognised = () => {
   if (standDown.isStoodDown()) return
   tomeshelfSticky = true
   if (session !== null) {
-    autoEnableEpoch++
+    articleChoice.abandon()
     void runLearningMode()
     return
   }

@@ -158,6 +158,15 @@ export function createPageArticleChoice(deps: {
       ? 'Please wait for your article choice to finish applying.'
       : 'Article selection is not available on this page.',
   })
+  // Capture the operation before the saved-choice read. begin() pauses the
+  // previous learning session and remembers whether a resume is appropriate.
+  const prepare = async () => {
+    if (busy || !deps.available()) return null
+    const pending = ++operation
+    session.begin()
+    await ready
+    return pending
+  }
   return {
     ready,
     current,
@@ -178,13 +187,12 @@ export function createPageArticleChoice(deps: {
       }
     },
     async start() {
-      await ready
-      if (busy || !deps.available()) return unavailable()
+      const pending = await prepare()
+      if (pending !== operation || !deps.available()) return unavailable()
       try {
         if (!stopPicker) {
           error = undefined
           clearNotice?.()
-          session.begin()
           stopPicker = startArticlePicker({
             document: deps.document,
             themeTrack: deps.themeTrack,
@@ -209,8 +217,8 @@ export function createPageArticleChoice(deps: {
       }
     },
     async useAutomatic() {
-      await ready
-      if (busy || !deps.available()) return unavailable()
+      const pending = await prepare()
+      if (pending !== operation || !deps.available()) return unavailable()
       await finish(() => session.useAutomatic())
       return { success: !error, error, reason: errorReason }
     },

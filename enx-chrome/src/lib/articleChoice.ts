@@ -88,13 +88,14 @@ export function createArticlePickSession<N>(deps: {
 }) {
   let wasOn: boolean | null = null
   let generation = 0
+  const begin = () => {
+    if (wasOn !== null) return
+    generation++
+    wasOn = deps.mode.isOn()
+    deps.mode.stop()
+  }
   return {
-    begin() {
-      if (wasOn !== null) return
-      generation++
-      wasOn = deps.mode.isOn()
-      deps.mode.stop()
-    },
+    begin,
     abandon() {
       generation++
       wasOn = null
@@ -107,12 +108,12 @@ export function createArticlePickSession<N>(deps: {
       await deps.mode.enable()
     },
     async useAutomatic() {
-      const resume = wasOn ?? deps.mode.isOn()
+      begin()
+      const resume = wasOn
       const current = ++generation
       await deps.useAutomatic()
       if (current !== generation) return
       wasOn = null
-      deps.mode.stop()
       if (resume) await deps.mode.enable()
     },
     async cancel() {

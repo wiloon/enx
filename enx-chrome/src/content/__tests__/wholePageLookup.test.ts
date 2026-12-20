@@ -4,6 +4,7 @@
 // (adr-034, 2026-11-07). These tests load the real content script against a
 // jsdom page and a fake background.
 
+import { deferred } from '@/test/deferred'
 import { IDLE_FLUSH_MS } from '@/content/readingTracker'
 import {
   clickWordIn as clickWord,
@@ -825,5 +826,73 @@ it.each(['enxStop', 'accountChanged', 'sessionExpired'])(
     await settle()
     showAllObserved()
     expect(underlined()).toEqual([])
+  }
+)
+
+it.each([
+  ['chooseArticle', 'enxStop'],
+  ['chooseArticle', 'enxRun'],
+  ['chooseArticle', 'firstSignIn'],
+  ['useAutomaticArticle', 'accountChanged'],
+  ['useAutomaticArticle', 'sessionExpired'],
+])(
+  '%s cannot continue after %s during saved-choice loading',
+  async (action, cancel) => {
+    ;(chrome.storage.local.remove as jest.Mock).mockClear()
+    const held = deferred<Record<string, unknown>>()
+    ;(chrome.storage.local.get as jest.Mock).mockImplementation(
+      (key: string) =>
+        key.startsWith('articleChoice:') ? held.promise : Promise.resolve({})
+    )
+    const send = await loadContentScript()
+    const run = send({ action: 'enxRun' })
+    const choice = send({ action })
+    const replacement = send({ action: cancel })
+    held.resolve({})
+    await Promise.all([run, choice, replacement])
+    expect(document.querySelector('#enx-article-picker')).toBeNull()
+    expect(chrome.storage.local.remove).not.toHaveBeenCalled()
+    expect(await send({ action: 'getPageInfo' })).toMatchObject({
+      isEnxEnabled: cancel === 'enxRun',
+    })
+  }
+)
+
+it.each(['confirm', 'useAutomaticArticle'])(
+  '%s pauses immediately and cannot resume after account cancellation during persistence',
+  async action => {
+    document.body.innerHTML = '<article id="picked">The fox waits.</article>'
+    const send = await loadContentScript()
+    await send({ action: 'enxRun' })
+    const held = deferred<void>()
+    const storage =
+      action === 'confirm'
+        ? chrome.storage.local.set
+        : chrome.storage.local.remove
+    ;(storage as jest.Mock).mockReturnValueOnce(held.promise)
+    let pending: Promise<unknown>
+    if (action === 'confirm') {
+      await send({ action: 'chooseArticle' })
+      pending = confirmArticle('#picked')
+    } else {
+      pending = send({ action })
+    }
+    await settle()
+    expect(await send({ action: 'getPageInfo' })).toMatchObject({
+      isEnxEnabled: false,
+    })
+    await send({ action: 'accountChanged' })
+    const before = sent.length
+    held.resolve()
+    await pending
+    await settle()
+    showAllObserved()
+    expect(underlined()).toEqual([])
+    expect(
+      sent.slice(before).filter(m => m.type === 'learningModeStatus')
+    ).toEqual([])
+    expect(await send({ action: 'getPageInfo' })).toMatchObject({
+      isEnxEnabled: false,
+    })
   }
 )

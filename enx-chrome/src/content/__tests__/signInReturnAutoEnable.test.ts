@@ -44,6 +44,28 @@ const respond = (message: Message): unknown => {
   }
 }
 
+const holdResponse = (matches: (message: Message) => boolean) => {
+  let release: Callback | undefined
+  const original = (
+    chrome.runtime.sendMessage as jest.Mock
+  ).getMockImplementation()!
+  ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
+    (message: Message, callback?: Callback) => {
+      if (!release && matches(message)) {
+        sent.push(message)
+        release = callback
+      } else original(message, callback)
+    }
+  )
+  return {
+    pending: () => release !== undefined,
+    respond: (value: unknown) => {
+      if (!release) throw new Error('Expected a pending background response')
+      release(value)
+    },
+  }
+}
+
 const statuses = () =>
   sent.filter(m => m.type === 'learningModeStatus').map(m => m.status)
 const errorStatuses = () =>
@@ -114,6 +136,45 @@ it.each(['startup', 'sign-in return', 'ordinary activation'])(
   }
 )
 
+it.each([
+  'enxRun',
+  'enxStop',
+  'accountChanged',
+  'sessionExpired',
+  'firstSignIn',
+  'chooseArticle',
+  'useAutomaticArticle',
+])('ignores page-load eligibility arriving after %s', async action => {
+  const held = holdResponse(message => message.type === 'shouldAutoEnable')
+  const send = await loadContentScript()
+  await send({ action })
+  const before = statuses()
+  held.respond({ success: true, autoEnable: true })
+  await settle()
+  expect(statuses()).toEqual(before)
+  expect(await isEnabled(send)).toBe(action === 'enxRun')
+})
+
+it.each(['enxStop', 'enxRun', 'current'])(
+  'honors a ready pin-hint response only while current (%s)',
+  async action => {
+    const held = holdResponse(
+      message =>
+        message.type === 'learningModeStatus' &&
+        (message.status as { status: string }).status === 'ready'
+    )
+    const send = await loadContentScript()
+    await send({ action: 'enxRun' })
+    expect(held.pending()).toBe(true)
+    if (action !== 'current') await send({ action })
+    held.respond({ success: true, showPinHint: true })
+    await settle()
+    expect(document.querySelector('.enx-pin-hint') !== null).toBe(
+      action === 'current'
+    )
+  }
+)
+
 describe('auto-enable on a sign-in return', () => {
   it('turns learning mode on', async () => {
     const send = await loadContentScript()
@@ -167,28 +228,44 @@ describe('auto-enable on a sign-in return', () => {
     expect(navigation.listeners).toHaveLength(0)
   })
 
-  describe('on a static site', () => {
-    it('does not roll back a newer run when an old account failure arrives', async () => {
-      let finishOld: Callback = () => {}
-      ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
-        (message: Message, callback?: Callback) => {
-          sent.push(message)
-          if (message.type === 'getReviewWords' && !finishOldCalled) {
-            finishOldCalled = true
-            finishOld = callback!
-          } else callback?.(respond(message))
-        }
-      )
-      let finishOldCalled = false
+  it.each(['enxStop', 'enxRun'])(
+    'does not publish a late sign-in return after %s',
+    async action => {
+      const held = holdResponse(message => message.type === 'getReviewWords')
       const send = await loadContentScript()
       await signInReturn(send)
       await settle()
-      expect(finishOldCalled).toBe(true)
+      expect(held.pending()).toBe(true)
+      const replacement = send({ action })
+      held.respond(LIST_OK)
+      await replacement
+      await settle()
+      expect(await isEnabled(send)).toBe(action === 'enxRun')
+      expect(statuses()).toEqual(
+        action === 'enxRun'
+          ? [
+              { status: 'processing' },
+              { status: 'off' },
+              { status: 'processing' },
+              { status: 'ready' },
+            ]
+          : [{ status: 'processing' }, { status: 'off' }]
+      )
+    }
+  )
+
+  describe('on a static site', () => {
+    it('does not roll back a newer run when an old account failure arrives', async () => {
+      const held = holdResponse(message => message.type === 'getReviewWords')
+      const send = await loadContentScript()
+      await signInReturn(send)
+      await settle()
+      expect(held.pending()).toBe(true)
       await send({ action: 'accountChanged' })
       await signInReturn(send)
       await settle()
       expect(await finalStatus(send)).toEqual({ status: 'ready' })
-      finishOld({ success: false, accountDisabled: true })
+      held.respond({ success: false, accountDisabled: true })
       await settle()
       expect(await finalStatus(send)).toEqual({ status: 'ready' })
       expect(await isEnabled(send)).toBe(true)
