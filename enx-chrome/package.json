@@ -39,8 +39,8 @@
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
-    "@clerk/backend": "3.39.1",
-    "@clerk/testing": "2.3.20",
+    "@clerk/backend": "3.40.0",
+    "@clerk/testing": "2.3.21",
     "@crxjs/vite-plugin": "^3.0.0",
     "@eslint/compat": "^2.1.1",
     "@eslint/js": "^9.39.5",
