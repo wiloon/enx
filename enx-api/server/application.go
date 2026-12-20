@@ -35,12 +35,17 @@ func Initialize(ctx context.Context, cfg *config.Config, m *metrics.Metrics, sc 
 		// Losing the busy counter must not stop the API.
 		logger.Errorf("metrics: sqlite instrumentation: %v", err)
 	}
-	assembly, err := app.New(app.Deps{
-		Stripe: cfg.Stripe, PortalReturnURL: cfg.App.FrontendBaseURL + "/billing",
-		Referral: newReferralPolicy(cfg), Client: sc, Mailer: email.NewSender(cfg.Resend), Now: time.Now, NewToken: uuid.NewString, Webhooks: m,
-	})
-	if err != nil {
-		return nil, err
+	var assembly *app.Assembly
+	// The China edition can authenticate through Logto before Stripe is configured.
+	// Partial Stripe configuration and Clerk deployments still require validation.
+	if cfg.AuthProvider != "logto" || sc != nil || cfg.Stripe.SecretKey != "" || cfg.Stripe.WebhookSecret != "" {
+		assembly, err = app.New(app.Deps{
+			Stripe: cfg.Stripe, PortalReturnURL: cfg.App.FrontendBaseURL + "/billing",
+			Referral: newReferralPolicy(cfg), Client: sc, Mailer: email.NewSender(cfg.Resend), Now: time.Now, NewToken: uuid.NewString, Webhooks: m,
+		})
+		if err != nil {
+			return nil, err
+		}
 	}
 	a := &Application{db: db, router: setupRouterWithBilling(db, cfg, m, sc, externalIdentityBackend(cfg), assembly)}
 	if assembly != nil {

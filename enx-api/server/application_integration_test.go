@@ -168,3 +168,47 @@ func TestApplicationLogtoLifecycleUnavailable(t *testing.T) {
 	defer ts.Close()
 	assertLogtoLifecycleUnavailable(t, ts.URL, issuer)
 }
+
+func TestApplicationLogtoStartsWithoutStripe(t *testing.T) {
+	restoreBillingDatabase(t)
+	cfg := billingStartupConfig(t)
+	issuer := clerktest.NewES384Issuer(t)
+	logtoConfig(cfg, issuer)
+	cfg.Stripe.SecretKey = ""
+	cfg.Stripe.WebhookSecret = ""
+	app := startTestApplication(t, context.Background(), cfg, nil)
+
+	ping := httptest.NewRecorder()
+	app.Handler().ServeHTTP(ping, httptest.NewRequest(http.MethodGet, "/ping", nil))
+	if ping.Code != http.StatusOK {
+		t.Fatalf("GET /ping = %d, want 200", ping.Code)
+	}
+	webhook := httptest.NewRecorder()
+	app.Handler().ServeHTTP(webhook, httptest.NewRequest(http.MethodPost, "/billing/webhook", nil))
+	if webhook.Code != http.StatusNotFound {
+		t.Fatalf("POST /billing/webhook = %d, want 404", webhook.Code)
+	}
+	ts := httptest.NewServer(app.Handler())
+	defer ts.Close()
+	assertLogtoLifecycleUnavailable(t, ts.URL, issuer)
+}
+
+func TestApplicationRejectsMissingStripeClientWhenRequired(t *testing.T) {
+	for _, provider := range []string{"clerk", "logto"} {
+		t.Run(provider, func(t *testing.T) {
+			restoreBillingDatabase(t)
+			cfg := billingStartupConfig(t)
+			cfg.AuthProvider = provider
+			cfg.Stripe.SecretKey = ""
+			if provider == "clerk" {
+				cfg.Stripe.WebhookSecret = ""
+			}
+			previous := sqlitex.DB
+			application, err := Initialize(context.Background(), cfg, metrics.New(), nil)
+			closeNewBillingDatabase(t, previous)
+			if err == nil || !strings.Contains(err.Error(), "no Stripe client") || application != nil {
+				t.Fatalf("Initialize = %v, %v; want a missing Stripe client error", application, err)
+			}
+		})
+	}
+}
