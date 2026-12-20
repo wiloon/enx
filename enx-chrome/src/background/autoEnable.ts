@@ -16,6 +16,7 @@ import {
 } from '@/lib/enableLearningMode'
 import { chromeExactDocumentBrowser } from './documentOperations'
 import { grantBootstrapIntent } from '@/lib/grantBootstrap'
+import { sendToTab } from '@/lib/messaging'
 import {
   mayTurnOnLearningMode,
   type LearningAccess,
@@ -101,13 +102,10 @@ export async function captureGrantCandidate(
       frame => frame.frameId === 0
     )
     if (!top || sitePatternFor(top.url) !== site) return
-    const relay = (message: Record<string, unknown>) =>
-      browser.relay(tabId, top.documentId, message)
+    const options = { documentId: top.documentId }
     const capture = () =>
-      relay({ action: 'captureGrantActivation' }) as Promise<
-        { generation?: number } | undefined
-      >
-    let reply
+      sendToTab(tabId, { action: 'captureGrantActivation' }, options)
+    let reply: Awaited<ReturnType<typeof capture>> | undefined
     try {
       reply = await capture()
     } catch (error) {
@@ -135,12 +133,14 @@ export async function captureGrantCandidate(
     if (typeof generation !== 'number') return
     return {
       getStatus: async () =>
-        (
-          (await relay({ action: 'getLearningModeStatus' })) as {
-            status: LearningModeStatus
-          }
-        ).status,
-      enable: () => relay({ action: 'enxRun', grantGeneration: generation }),
+        (await sendToTab(tabId, { action: 'getLearningModeStatus' }, options))
+          .status,
+      enable: () =>
+        sendToTab(
+          tabId,
+          { action: 'enxRun', grantGeneration: generation },
+          options
+        ),
     }
   } catch {
     return // The captured document disappeared or cannot receive messages.
@@ -162,15 +162,19 @@ export async function enableOnNewlyGrantedSite(
   )
   // Signed out (not anonymous, ADR-095), shouldAutoEnable says no too:
   // enabling would only show a session notice.
-  const tabs = sites.size ? await chrome.tabs.query({ active: true }) : []
-  const candidates = await Promise.all(
-    tabs.map(async tab => {
-      const site = sitePatternFor(tab.url)
-      if (tab.id === undefined || !site || !sites.has(site)) return
-      return deps.capture(tab.id, site)
-    })
-  )
-  await deps.reconcile()
+  let candidates: (GrantCandidate | undefined)[]
+  try {
+    const tabs = sites.size ? await chrome.tabs.query({ active: true }) : []
+    candidates = await Promise.all(
+      tabs.map(async tab => {
+        const site = sitePatternFor(tab.url)
+        if (tab.id === undefined || !site || !sites.has(site)) return
+        return deps.capture(tab.id, site)
+      })
+    )
+  } finally {
+    await deps.reconcile()
+  }
   if (
     !candidates.some(Boolean) ||
     !mayTurnOnLearningMode(await deps.learningAccess())

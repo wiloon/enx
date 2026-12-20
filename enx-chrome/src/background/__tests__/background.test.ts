@@ -3630,6 +3630,68 @@ describe('background auto-enable wiring (adr-039)', () => {
     )
   })
 
+  it.each(['reconciliation', 'access', 'status'])(
+    'captures the document and authorization before delayed %s',
+    async stage => {
+      granted('https://www.infoq.com/*')
+      const url = 'https://www.infoq.com/articles/foo'
+      const held = deferred<void>()
+      const reached = deferred<void>()
+      const pause = async () => {
+        reached.resolve()
+        await held.promise
+      }
+      ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 7, url }])
+      ;(chrome.scripting.executeScript as jest.Mock).mockResolvedValue([
+        { frameId: 0, documentId: 'doc-7', result: { url } },
+      ])
+      if (stage === 'reconciliation') {
+        ;(
+          chrome.scripting.getRegisteredContentScripts as jest.Mock
+        ).mockImplementation(async () => {
+          await pause()
+          return []
+        })
+      }
+      if (stage === 'access') {
+        createClient.mockImplementationOnce(async () => {
+          await pause()
+          return fakeSessionClient()
+        })
+      }
+      ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
+        async (_id, message) => {
+          if (message.action === 'captureGrantActivation')
+            return { generation: 3 }
+          if (message.action === 'getLearningModeStatus' && stage === 'status')
+            await pause()
+          return { status: { status: 'off' } }
+        }
+      )
+      const done = (
+        onPermissionsAdded as (p: chrome.permissions.Permissions) => unknown
+      )({ origins: ['https://www.infoq.com/*'] })
+      await reached.promise
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+        7,
+        { action: 'captureGrantActivation' },
+        { documentId: 'doc-7' }
+      )
+      expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
+        7,
+        expect.objectContaining({ action: 'enxRun' }),
+        expect.anything()
+      )
+      held.resolve()
+      await done
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+        7,
+        { action: 'enxRun', grantGeneration: 3 },
+        { documentId: 'doc-7' }
+      )
+    }
+  )
+
   it.each([false, true])(
     'captures another tab while its peer loader is pending (navigation: %s)',
     async navigated => {

@@ -3,6 +3,7 @@
 // but leaves no error badge. These tests load the real content script
 // against a jsdom page and a fake background.
 
+import { showAllObserved } from '@/test/fakeIntersectionObserver'
 import { deferred } from '@/test/deferred'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { WORD_HIGHLIGHT_KEY } from '@/config/preferences'
@@ -14,6 +15,7 @@ import {
   settle,
   spaSettle,
   type Send,
+  underlined,
 } from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
@@ -209,8 +211,28 @@ it.each(['enxRun', 'enxStop', 'accountChanged'])(
       status: action === 'enxRun' ? 'ready' : 'off',
     })
     expect(listRequests()).toHaveLength(action === 'enxRun' ? 1 : 0)
+    showAllObserved()
+    expect(underlined()).toEqual(action === 'enxRun' ? ['fox'] : [])
   }
 )
+
+it('preserves a manual reservation before grant bootstrap completes', async () => {
+  const held = deferred<Record<string, unknown>>()
+  ;(chrome.storage.local.get as jest.Mock).mockImplementation((key: string) =>
+    key.startsWith('articleChoice:') ? held.promise : Promise.resolve({})
+  )
+  const send = await loadContentScript()
+  const manual = send({ action: 'enxRun' })
+  expect(await finalStatus(send)).toEqual({ status: 'off' })
+  expect(await send({ action: 'captureGrantActivation' })).toEqual({
+    generation: null,
+  })
+  held.resolve({})
+  await manual
+  expect(await finalStatus(send)).toEqual({ status: 'ready' })
+  showAllObserved()
+  expect(underlined()).toEqual(['fox'])
+})
 
 it.each([true, false])(
   'grant bootstrap keeps the loud outcome (article: %s)',
