@@ -16,6 +16,7 @@ import {
   SpeakerWaveIcon,
   XMarkIcon,
 } from '@heroicons/react/20/solid'
+import { MapPinIcon } from '@heroicons/react/24/outline'
 import { useResolvedTheme } from '@/hooks/useResolvedTheme'
 import type { Theme } from '@/lib/theme'
 import { lookupCountLabel } from '@/lib/lookupCount'
@@ -828,6 +829,44 @@ function SentenceBlock({
   onRetryDictionary: (sentenceId: string, key: string) => void
   onRetrySentence: (sentenceId: string) => void
 }) {
+  // The error and the in-flight flag belong to one source claim. A resend
+  // keeps this card mounted (its id does not change) and replaces the claim;
+  // a storage refresh rebuilds `source` without changing the claim.
+  const locateGeneration = useRef(0)
+  const [locateClaim, setLocateClaim] = useState<{
+    order: number
+    present: boolean
+    error: boolean
+    busy: boolean
+  } | null>(null)
+  const claimOrder = entry.sourceClaimOrder ?? 0
+  const sourcePresent = Boolean(entry.source)
+  const claimCurrent =
+    locateClaim !== null &&
+    locateClaim.order === claimOrder &&
+    locateClaim.present === sourcePresent
+  const locateError = claimCurrent && locateClaim.error
+  const locating = claimCurrent && locateClaim.busy
+  const locate = async () => {
+    const source = entry.source
+    if (!source) return
+    const generation = ++locateGeneration.current
+    const claimed = { order: entry.sourceClaimOrder ?? 0, present: true }
+    setLocateClaim({ ...claimed, error: false, busy: true })
+    let failed = true
+    try {
+      const reply = await sendMessageToBackground({
+        type: 'locateSentence',
+        source,
+        sentence: entry.sentence,
+      })
+      failed = reply?.success !== true
+    } catch {
+      failed = true
+    }
+    if (generation !== locateGeneration.current) return
+    setLocateClaim({ ...claimed, error: failed, busy: false })
+  }
   const sentenceRef = useRef<HTMLParagraphElement>(null)
   // A 2+-word selection in the sentence is a phrase lookup, but it costs an AI
   // call (ADR-014 billing), so it waits behind a confirm button rather than
@@ -909,7 +948,7 @@ function SentenceBlock({
       data-testid={`sidepanel-sentence-entry-${entry.id}`}
       className="space-y-3 rounded-lg border border-border bg-muted p-3"
     >
-      <div>
+      <div className="grid grid-cols-[1fr_auto] items-start gap-x-2">
         <p
           ref={sentenceRef}
           className="text-foreground leading-relaxed select-text"
@@ -920,6 +959,23 @@ function SentenceBlock({
         >
           {entry.sentence}
         </p>
+        {entry.source && (
+          <button
+            type="button"
+            aria-label="Locate in article"
+            title="Locate in article"
+            className="shrink-0 rounded p-1 text-brand hover:bg-brand-muted active:scale-95 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+            disabled={locating}
+            onClick={() => void locate()}
+          >
+            <MapPinIcon className="size-5" aria-hidden="true" />
+          </button>
+        )}
+        {locateError && (
+          <p role="status" className="col-span-2 text-sm text-destructive">
+            Sentence location unavailable.
+          </p>
+        )}
         {pendingPhrase && (
           <PhraseConfirmButton
             rect={pendingPhrase.rect}

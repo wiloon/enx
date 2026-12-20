@@ -153,3 +153,17 @@ describe('content script learning-mode status (adr-046)', () => {
     expect(document.querySelector('article .enx-pin-hint')).toBeNull()
   })
 })
+
+it('logs only the Locate action and rejects an inactive document', async () => {
+  const send = await loadContentScript()
+  const { sentenceSource } = await import('@/test/sentenceSource')
+  const source = sentenceSource('Private sentence.')
+  const log = jest.mocked(console.log)
+  log.mockClear()
+  expect(await send({ action: 'locateSentence', source })).toEqual({
+    success: false,
+  })
+  expect(log.mock.calls).toEqual([
+    ['Content script received message:', 'locateSentence'],
+  ])
+})

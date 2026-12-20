@@ -1950,9 +1950,18 @@ const isPageSupported = () => !pageAdapter().pageSupport?.(window.location)
 
 // Listen for messages from the popup or background
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
-  console.log('Content script received message:', request)
+  console.log(
+    'Content script received message:',
+    request.action === 'locateSentence' ? request.action : request
+  )
 
   switch (request.action) {
+    case 'locateSentence':
+      locateLocalSentence(request.source).then(
+        success => sendResponse({ success }),
+        () => sendResponse({ success: false })
+      )
+      return true
     case 'dismissPagePopover':
       hideCurrentOverlay()
       sendResponse({ success: true })

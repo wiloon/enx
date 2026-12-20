@@ -18,6 +18,7 @@ Before placing an icon, find its concept below and use that row's icon. A concep
 | Word List | — | `BookText` | Word List nav |
 | Pronunciation | `SpeakerWaveIcon` | `Volume2` | word popover, Side Panel card, Word Lookup |
 | Translate the sentence in the Side Panel | `SidePanelTranslateIcon` (custom) | — | word popover, selection hint |
+| Locate in article | `MapPinIcon` | `MapPin` | Side Panel sentence card |
 | Open the Side Panel | `SidePanelIcon` (custom, `Popup.tsx`) | — | popup |
 | Saved page | `BookmarkIcon` (outline = not saved, solid = saved) | `Bookmark` | popup Save card, Saved Pages |
 | Reading stats | `ChartBarIcon` | `BarChart3` | Reading Stats nav |

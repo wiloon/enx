@@ -76,6 +76,59 @@ describe('SidePanel shared history (ADR-090)', () => {
     return { root, ...view }
   }
 
+  const publishSentence = (
+    sentence: string,
+    source?: ReturnType<typeof sentenceSource>
+  ) => {
+    act(() => {
+      fireStorageChange(
+        {
+          [PENDING_SENTENCE_STORAGE_KEY]: {
+            newValue: {
+              sentence,
+              word: '',
+              ...(source ? { source } : {}),
+              createdAt: Date.now(),
+              eventId: nextEventId(),
+            },
+          },
+        },
+        'session'
+      )
+    })
+  }
+
+  const locateError = 'Sentence location unavailable.'
+  const locateSentence = 'Cats are great pets.'
+
+  const clickLocate = async (root: HTMLElement) => {
+    await act(async () => {
+      fireEvent.click(
+        within(root).getByRole('button', { name: 'Locate in article' })
+      )
+    })
+  }
+
+  const showFailedLocate = async (root: HTMLElement) => {
+    mockSendMessage.mockResolvedValueOnce({ success: false })
+    await clickLocate(root)
+    expect(within(root).getByText(locateError)).toBeInTheDocument()
+  }
+
+  const mountLoadedSentence = async () => {
+    const panel = mountPanel()
+    await within(panel.root).findByTestId('sidepanel-empty-state')
+    publishSentence(locateSentence, sentenceSource(locateSentence))
+    await within(panel.root).findByTestId('sidepanel-chinese')
+    return panel
+  }
+
+  const mountFailedLocate = async () => {
+    const panel = await mountLoadedSentence()
+    await showFailedLocate(panel.root)
+    return panel
+  }
+
   beforeEach(() => {
     jest.clearAllMocks()
     window.history.replaceState({}, '', `/sidepanel.html?tabId=${PANEL_TAB_ID}`)
@@ -226,6 +279,18 @@ describe('SidePanel shared history (ADR-090)', () => {
       ).toHaveTextContent('猫是很棒的宠物。')
     })
 
+    const locate = within(panelA.root).getByRole('button', {
+      name: 'Locate in article',
+    })
+    mockSendMessage.mockResolvedValueOnce({ success: false })
+    fireEvent.click(locate)
+    expect(mockSendMessage).toHaveBeenCalledWith({
+      type: 'locateSentence',
+      source,
+      sentence: 'Cats are great pets.',
+    })
+    await within(panelA.root).findByText('Sentence location unavailable.')
+
     const translateCalls = mockSendMessage.mock.calls.filter(
       ([message]) => message?.type === 'translateSentence'
     )
@@ -234,6 +299,115 @@ describe('SidePanel shared history (ADR-090)', () => {
     expect(
       (sessionBag[HISTORY_KEY] as StoredPanelHistory).entries[0]
     ).toMatchObject({ source })
+  })
+
+  it('clears the Locate error after a successful Locate', async () => {
+    const panel = await mountFailedLocate()
+
+    mockSendMessage.mockResolvedValueOnce({ success: true })
+    await clickLocate(panel.root)
+    expect(within(panel.root).queryByText(locateError)).toBeNull()
+  })
+
+  it('clears the Locate error when a resend replaces the source', async () => {
+    const panel = await mountFailedLocate()
+
+    const next = sentenceSource(locateSentence, 40)
+    publishSentence(locateSentence, next)
+    await waitFor(() => {
+      expect(within(panel.root).queryByText(locateError)).toBeNull()
+    })
+
+    const before = mockSendMessage.mock.calls.length
+    mockSendMessage.mockResolvedValueOnce({ success: true })
+    await clickLocate(panel.root)
+    const sent = mockSendMessage.mock.calls
+      .slice(before)
+      .filter(([message]) => message?.type === 'locateSentence')
+    expect(sent).toEqual([
+      [{ type: 'locateSentence', source: next, sentence: locateSentence }],
+    ])
+  })
+
+  it('clears the Locate error when a resend omits the source', async () => {
+    const panel = await mountFailedLocate()
+
+    publishSentence(locateSentence)
+    await waitFor(() => {
+      expect(
+        within(panel.root).queryByRole('button', { name: 'Locate in article' })
+      ).toBeNull()
+      expect(within(panel.root).queryByText(locateError)).toBeNull()
+    })
+    expect(
+      within(panel.root).getByTestId('sidepanel-sentence')
+    ).toHaveTextContent(locateSentence)
+  })
+
+  it('ignores a Locate reply after a resend replaces the source', async () => {
+    const panel = await mountLoadedSentence()
+
+    const pending = deferred<{ success: boolean }>()
+    mockSendMessage.mockImplementation((message: { type?: string }) =>
+      message?.type === 'locateSentence'
+        ? pending.promise
+        : Promise.resolve({ success: true, chinese: '猫是很棒的宠物。' })
+    )
+    await clickLocate(panel.root)
+    expect(
+      within(panel.root).getByRole('button', { name: 'Locate in article' })
+    ).toBeDisabled()
+
+    const next = sentenceSource(locateSentence, 40)
+    publishSentence(locateSentence, next)
+    await waitFor(() => {
+      expect(
+        (sessionBag[HISTORY_KEY] as StoredPanelHistory).entries[0]
+      ).toMatchObject({ source: next })
+    })
+    const button = within(panel.root).getByRole('button', {
+      name: 'Locate in article',
+    })
+    expect(button).toBeEnabled()
+
+    await act(async () => {
+      pending.resolve({ success: false })
+      await pending.promise
+    })
+    expect(within(panel.root).queryByText(locateError)).toBeNull()
+
+    const before = mockSendMessage.mock.calls.length
+    const sent = deferred<{ success: boolean }>()
+    mockSendMessage.mockImplementation((message: { type?: string }) =>
+      message?.type === 'locateSentence'
+        ? sent.promise
+        : Promise.resolve({ success: true })
+    )
+    await clickLocate(panel.root)
+    const calls = mockSendMessage.mock.calls
+      .slice(before)
+      .filter(([message]) => message?.type === 'locateSentence')
+    expect(calls).toEqual([
+      [{ type: 'locateSentence', source: next, sentence: locateSentence }],
+    ])
+    await act(async () => {
+      sent.resolve({ success: false })
+      await sent.promise
+    })
+    expect(within(panel.root).getByText(locateError)).toBeInTheDocument()
+  })
+
+  it('keeps the Locate error when the same source claim is stored again', async () => {
+    const panel = await mountFailedLocate()
+
+    const stored = JSON.parse(JSON.stringify(sessionBag[HISTORY_KEY]))
+    act(() => {
+      fireStorageChange({ [HISTORY_KEY]: { newValue: stored } }, 'session')
+    })
+    expect(within(panel.root).getByText(locateError)).toBeInTheDocument()
+    expect(
+      within(panel.root).getByRole('button', { name: 'Locate in article' })
+    ).toBeEnabled()
   })
 
   it('mount claims a source with absorbed words and reopening sends no translation', async () => {
@@ -311,6 +485,9 @@ describe('SidePanel shared history (ADR-090)', () => {
         within(panelB.root).getAllByTestId('sidepanel-sentence')
       ).toHaveLength(5)
     )
+    expect(
+      within(panelB.root).queryByRole('button', { name: 'Locate in article' })
+    ).toBeNull()
     expect(mockSendMessage).not.toHaveBeenCalled()
   })
 
