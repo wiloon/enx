@@ -73,7 +73,8 @@ func TestApplicationCutoverStartsFreshAndMountsDurableBilling(t *testing.T) {
 		routes[route.Method+" "+route.Path] = true
 	}
 	for _, route := range []string{
-		"POST /billing/webhook", "POST /api/billing/portal", "POST /api/billing/portal/plan-change",
+		"POST /billing/webhook", "POST /api/billing/checkout/subscription", "POST /api/billing/checkout/topup",
+		"POST /api/billing/portal", "POST /api/billing/portal/plan-change",
 		"POST /api/billing/support", "GET /api/admin/webhook-events", "GET /api/admin/subscription-conflicts",
 	} {
 		if !routes[route] {
@@ -167,4 +168,59 @@ func TestApplicationLogtoLifecycleUnavailable(t *testing.T) {
 	ts := httptest.NewServer(app.Handler())
 	defer ts.Close()
 	assertLogtoLifecycleUnavailable(t, ts.URL, issuer)
+}
+
+func TestApplicationLogtoStartsWithoutStripe(t *testing.T) {
+	restoreBillingDatabase(t)
+	cfg := billingStartupConfig(t)
+	issuer := clerktest.NewES384Issuer(t)
+	logtoConfig(cfg, issuer)
+	cfg.Stripe.SecretKey = ""
+	cfg.Stripe.WebhookSecret = ""
+	app := startTestApplication(t, context.Background(), cfg, nil)
+
+	ping := httptest.NewRecorder()
+	app.Handler().ServeHTTP(ping, httptest.NewRequest(http.MethodGet, "/ping", nil))
+	if ping.Code != http.StatusOK {
+		t.Fatalf("GET /ping = %d, want 200", ping.Code)
+	}
+	for _, path := range []string{"/billing/webhook", "/api/billing/checkout/subscription", "/api/billing/checkout/topup"} {
+		response := httptest.NewRecorder()
+		app.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, path, nil))
+		if response.Code != http.StatusNotFound {
+			t.Errorf("POST %s = %d, want 404", path, response.Code)
+		}
+	}
+	ts := httptest.NewServer(app.Handler())
+	defer ts.Close()
+	assertLogtoLifecycleUnavailable(t, ts.URL, issuer)
+}
+
+func TestApplicationRejectsMissingStripeClientWhenRequired(t *testing.T) {
+	for _, tc := range []struct {
+		name, provider           string
+		secretKey, webhookSecret bool
+	}{
+		{name: "clerk", provider: "clerk"},
+		{name: "logto-webhook-only", provider: "logto", webhookSecret: true},
+		{name: "logto-key-only", provider: "logto", secretKey: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			restoreBillingDatabase(t)
+			cfg := billingStartupConfig(t)
+			cfg.AuthProvider = tc.provider
+			if !tc.secretKey {
+				cfg.Stripe.SecretKey = ""
+			}
+			if !tc.webhookSecret {
+				cfg.Stripe.WebhookSecret = ""
+			}
+			previous := sqlitex.DB
+			application, err := Initialize(context.Background(), cfg, metrics.New(), nil)
+			closeNewBillingDatabase(t, previous)
+			if err == nil || !strings.Contains(err.Error(), "no Stripe client") || application != nil {
+				t.Fatalf("Initialize = %v, %v; want a missing Stripe client error", application, err)
+			}
+		})
+	}
 }
