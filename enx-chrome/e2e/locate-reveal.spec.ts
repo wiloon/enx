@@ -22,6 +22,7 @@ const scenarios = [
   ['partial', 'success'],
   ['wrapped', 'success'],
   ['columns', 'success'],
+  ['columns', 'fitting columns'],
   ['inline', 'failure'],
   ['columns', 'hidden start'],
   ['columns', 'replacement'],
@@ -68,6 +69,8 @@ for (const [fixture, mode] of scenarios) {
           'sentenceScroll'
         ) as typeof import('../src/content/sentenceScroll')
         const root = document.querySelector('#sentence')!
+        if (mode === 'fitting columns')
+          root.textContent = 'One two three four five six.'
         const clip = document.querySelector('#clip') as HTMLElement | null
         document.body.style.minHeight = '1200px'
         const outer = clip ?? (root as HTMLElement)
@@ -233,6 +236,12 @@ for (const [fixture, mode] of scenarios) {
           restored,
           after: positions(),
           fresh,
+          spansColumns: geometry.some(
+            ({ rect }) => rect.left >= geometry[0].rect.left + 100
+          ),
+          connected:
+            range?.startContainer.isConnected &&
+            range?.endContainer.isConnected,
           highlightPreserved: success || highlight === expectedHighlight,
           highlightUnchanged: CSS.highlights.get(name) === highlight,
           contained: geometry.every(
@@ -254,7 +263,7 @@ for (const [fixture, mode] of scenarios) {
       },
       { sources, fixture, mode }
     )
-    const success = mode === 'success' || mode === 'replacement'
+    const success = ['success', 'replacement', 'fitting columns'].includes(mode)
     expect(result.success).toBe(success)
     expect(result.committed).toBe(success ? result.sentence : '')
     expect(result.highlightPreserved).toBe(true)
@@ -262,10 +271,13 @@ for (const [fixture, mode] of scenarios) {
     if (success) {
       expect(result.restored[1]).toBeGreaterThan(0)
       expect(result.positiveStart).toBe(true)
+      expect(result.connected).toBe(true)
       expect(result.contained).toBe(
-        fixture !== 'wrapped' && fixture !== 'columns'
+        mode === 'fitting columns' ||
+          (fixture !== 'wrapped' && fixture !== 'columns')
       )
       if (mode === 'replacement') expect(result.fresh).toBe(true)
+      if (mode === 'fitting columns') expect(result.spansColumns).toBe(true)
     } else if (mode === 'navigation') {
       expect(result.restored).toEqual(result.moved)
       expect(result.restored).not.toEqual(result.before)
