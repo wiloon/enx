@@ -4,7 +4,6 @@
  * storageKeyFor, so a wrong subject forwarded to useSavedPage fails the test.
  */
 import { act, render, screen, waitFor, within } from '@testing-library/react'
-import type { ReactNode } from 'react'
 
 const PAGE_URL = 'https://example.com/article'
 
@@ -38,12 +37,6 @@ jest.mock('@/components/ArticleChoiceControl', () => () => null)
 jest.mock('@/components/LearningModeCard', () => () => null)
 jest.mock('@/components/DebugPanel', () => () => null)
 jest.mock('@/components/PageReportPrompt', () => () => null)
-jest.mock('@/components/SendFeedback', () => ({
-  __esModule: true,
-  default: function MockSendFeedback({ children }: { children: ReactNode }) {
-    return <div>{children}</div>
-  },
-}))
 jest.mock('@/hooks/useActiveTabSidePanel', () => ({
   useActiveTabSidePanel: () => ({ open: false, toggle: jest.fn() }),
 }))
