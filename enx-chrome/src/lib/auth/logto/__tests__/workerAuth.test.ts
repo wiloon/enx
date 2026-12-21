@@ -216,6 +216,28 @@ it.each([
   }
 )
 
+it('opens interactive authorization when Chrome rejects silent authorization', async () => {
+  launch.mockRejectedValueOnce(
+    new Error(
+      'User interaction required. Try setting `abortOnLoadForNonInteractive` and ' +
+        '`timeoutMsForNonInteractive` if multiple navigations are required, or if ' +
+        "code is used for redirects in the authorization page after it's loaded."
+    )
+  )
+  launch.mockImplementationOnce(async () => {
+    expect(mockStorage.get('subject')).toBe('account-123')
+    expect(mockStorage.get('refresh')).toBe('initial')
+    return `${redirectUri}?sub=new-account`
+  })
+  const adapter = createLogtoWorkerAuth(config)
+  expect(await adapter.openWebSignIn!()).toMatchObject({ success: true })
+  expect(launch.mock.calls.map(([details]) => details.interactive)).toEqual([
+    false,
+    true,
+  ])
+  expect((await adapter.createClient()).subject()).toBe('new-account')
+})
+
 it('orders delayed authorization and token rotation before logout across clients', async () => {
   const adapter = createLogtoWorkerAuth(config)
   const client = await adapter.createClient()

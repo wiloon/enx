@@ -133,14 +133,15 @@ export function createLogtoWorkerAuth(config: LogtoAuthConfig) {
       try {
         await authorize(false)
       } catch (error) {
+        const message = reason(error)
         if (
           ![
             'login_required',
             'interaction_required',
             'consent_required',
             'account_selection_required',
-            'User interaction required.',
-          ].includes(reason(error))
+          ].includes(message) &&
+          !message.startsWith('User interaction required')
         )
           throw error
         await authorize(true)
