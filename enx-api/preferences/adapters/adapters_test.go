@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"enx-api/entitlement"
 	"enx-api/preferences"
 	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
@@ -182,4 +183,28 @@ func TestTableSaveIfAbsentKeepsTheFirstValueUnderConcurrency(t *testing.T) {
 	if got, _ := tbl.Load(ctx, "u1"); got[preferences.ExplanationLanguage] != first[preferences.ExplanationLanguage] {
 		t.Fatalf("SaveIfAbsent overwrote %v with %v", first, got)
 	}
+}
+
+func TestOnboardingPreferencesAreAccountScoped(t *testing.T) {
+	ctx := context.Background()
+	svc := preferences.NewService(NewTable(sqlitextest.Open(t)), accountEntitlements{})
+	changes := map[string]any{"onboardingOutcome": "skipped", "homeOnboardingChecklistDismissed": true}
+	if err := svc.Update(ctx, "u1", changes); err != nil {
+		t.Fatal(err)
+	}
+	views, err := svc.Get(ctx, "u2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, effective := range map[preferences.Key]any{"onboardingOutcome": "unset", "homeOnboardingChecklistDismissed": false} {
+		if got := views[key]; got != (preferences.View{Effective: effective, Editable: true}) {
+			t.Fatalf("%s leaked to u2: %+v", key, got)
+		}
+	}
+}
+
+type accountEntitlements struct{}
+
+func (accountEntitlements) Status(context.Context, string) (entitlement.Status, error) {
+	return entitlement.Status{}, nil
 }
