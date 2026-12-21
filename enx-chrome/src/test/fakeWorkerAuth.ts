@@ -27,6 +27,7 @@ export const selectWorkerAuth = jest.fn(
     const changes = createClerkSessionChanges(config.syncHost)
     return {
       ...changes,
+      openWebSignIn: openWebsite => openWebsite(),
       createClient: () => createClient(),
       registerSessionChangeListener: registered => {
         listener = registered

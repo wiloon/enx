@@ -38,7 +38,16 @@ export interface SessionChangeListener {
   cachedClient: () => Promise<AuthClient> | null
 }
 
+export type AuthorizationOutcome =
+  | { success: true; session?: AuthSessionView }
+  | { success: false; outcome: 'cancelled' | 'error'; session: AuthSessionView }
+
 export interface WorkerAuthAdapter {
+  openWebSignIn: (
+    openWebsite: () => Promise<{ success: true }>
+  ) => Promise<AuthorizationOutcome>
+  signOut?: (localCleanup: () => Promise<void>) => Promise<AuthorizationOutcome>
+  sessionView?: () => Promise<AuthSessionView>
   createClient: () => Promise<AuthClient>
   /** Register provider notifications synchronously so they wake an MV3 worker. */
   registerSessionChangeListener: (listener: SessionChangeListener) => void

@@ -10,6 +10,7 @@
 // Types only: this module imports no chrome.* and has no code besides the two
 // name lists, which exist so a test can compare them with the listeners.
 
+import type { AuthSessionView, AuthorizationOutcome } from '@/lib/auth/types'
 import type { ApiRequestResult } from '@/background/background'
 import type { DiscoveredFrame } from '@/lib/documentDiscovery'
 import type { AnonymousLookup } from '@/lib/anonymousLookup'
@@ -214,7 +215,9 @@ export interface BackgroundExchanges {
     ByType<'updatePreferences', { changes: PreferenceChanges }>,
     BackgroundResponse
   >
-  openWebSignIn: Exchange<ByAction<'openWebSignIn'>, Acknowledged>
+  openWebSignIn: Exchange<ByAction<'openWebSignIn'>, AuthorizationOutcome>
+  getAuthSession: Exchange<ByAction<'getAuthSession'>, AuthSessionView>
+  signOut: Exchange<ByAction<'signOut'>, AuthorizationOutcome>
   shouldAutoEnable: Exchange<ByType<'shouldAutoEnable'>, BackgroundResponse>
   learningModeStatus: Exchange<
     ByType<'learningModeStatus', { status: LearningModeStatus }>,
@@ -565,6 +568,8 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'getPreferences',
   'updatePreferences',
   'openWebSignIn',
+  'getAuthSession',
+  'signOut',
   'debugStorage',
   'getSwLog',
   'shouldAutoEnable',
@@ -606,4 +611,9 @@ export type BackgroundNamesAreComplete = NoneMissing<
 >
 export type ContentNamesAreComplete = NoneMissing<
   Missing<ContentMessageName, (typeof CONTENT_MESSAGE_NAMES)[number]>
+>
+
+export type AuthSessionUpdatedMessage = ByAction<
+  'authSessionUpdated',
+  { session: AuthSessionView }
 >
