@@ -358,9 +358,9 @@ describe('FeatureSection', () => {
     expect(
       screen.getAllByRole('img').map((img) => img.getAttribute('src'))
     ).toEqual([
-      '/landing/word-highlight.png',
+      '/landing/word-highlight-illustration.webp',
       '/landing/in-context-meaning.svg',
-      '/landing/click-word.png',
+      '/landing/click-word-illustration.webp',
       '/landing/translate-sentence.png',
     ])
   })
