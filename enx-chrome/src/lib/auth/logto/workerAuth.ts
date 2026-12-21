@@ -44,6 +44,11 @@ export function createLogtoWorkerAuth(config: LogtoAuthConfig) {
   }
   let subject: string | null = null
   let sync: SessionSync = 'unconfirmed'
+  const confirmAbsent = () => {
+    subject = null
+    view = { isLoaded: true, isSignedIn: false, user: null, sessionId: null }
+    sync = 'absent'
+  }
   const observe = async () => {
     try {
       const sdk = createSdk()
@@ -66,14 +71,7 @@ export function createLogtoWorkerAuth(config: LogtoAuthConfig) {
       } else if (await sdk.getRefreshToken()) {
         sync = 'unconfirmed'
       } else {
-        subject = null
-        view = {
-          isLoaded: true,
-          isSignedIn: false,
-          user: null,
-          sessionId: null,
-        }
-        sync = 'absent'
+        confirmAbsent()
       }
     } catch {
       sync = 'unconfirmed'
@@ -190,10 +188,13 @@ export function createLogtoWorkerAuth(config: LogtoAuthConfig) {
           let failed = false
           try {
             await createSdk().signOut(chrome.identity.getRedirectURL())
+            // A completed SDK logout guarantees local token removal.
+            confirmAbsent()
           } catch {
             failed = true
+            await observe()
           }
-          if ((await observe()) === 'absent') await cleanup()
+          if (sync === 'absent') await cleanup()
           else failed = true
           return failed
             ? { success: false, outcome: 'error', session: view }

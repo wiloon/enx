@@ -270,6 +270,24 @@ it.each([false, true])(
   }
 )
 
+it('cleans up a successful local logout even if the next storage read fails', async () => {
+  const adapter = createLogtoWorkerAuth(config)
+  await adapter.createClient()
+  mockRemoteLogout.mockImplementationOnce(() => {
+    mockRead.mockImplementationOnce(() => {
+      throw new Error('storage temporarily unavailable')
+    })
+  })
+  const cleanup = jest.fn()
+  expect(await adapter.signOut!(cleanup)).toMatchObject({
+    success: true,
+    session: { isSignedIn: false },
+  })
+  expect(cleanup).toHaveBeenCalledTimes(1)
+  expect(mockStorage.size).toBe(0)
+  expect(await adapter.sessionView!()).toMatchObject({ isSignedIn: false })
+})
+
 it('dispatches through the actual background listener and clears local state after failed remote logout', async () => {
   globalThis.structuredClone = value => deserialize(serialize(value))
   ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
