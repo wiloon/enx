@@ -170,6 +170,17 @@ tasks:
       - rm -rf dist-production
       - task build-prod
 
+  chrome:build:prod-cn:
+    desc: Build the China production extension to dist-production-cn/
+    dir: enx-chrome
+    preconditions:
+      - sh: >-
+          node -e "process.exit(require('./package.json').scripts['build:prod-cn'] ? 0 : 1)"
+        msg: 'China extension build requires Logto and the production-cn target (issue #2080).'
+    cmds:
+      - rm -rf dist-production-cn
+      - fnm exec --using=.node-version -- pnpm build:prod-cn
+
   # chrome:run:<env> builds THIS checkout's extension for <env> and opens
   # Chromium with it, after updating main. HomeLab and production are
   # deployed already, so only dev also starts a backend (enx-api + enx-ui from this checkout).
@@ -233,6 +244,13 @@ tasks:
             --ext-dir "$wt/enx-chrome/dist-production" --detach "$url"
         if: '[ -n "{{.REV}}" ]'
 
+  chrome:run:prod-cn:
+    desc: "On main, pull the latest changes, then build the China production extension and open Chromium on https://catglish.net/. URL=/app or URL=https://… for another page, WATCH=true to rebuild on change"
+    cmds:
+      - task: git:pull:main
+      - task: chrome:launch
+        vars: { TARGET: prod-cn, URL: '{{.URL | default "/"}}', WATCH: '{{.WATCH}}' }
+
   git:pull:main:
     internal: true
     cmds:
@@ -245,8 +263,8 @@ tasks:
     # Shared by chrome:run:*: build this checkout's extension for TARGET and
     # open Chromium with it. A relative URL opens on TARGET's enx-ui.
     vars:
-      ORIGIN: '{{if eq .TARGET "dev"}}http://localhost:3000{{else if eq .TARGET "homelab"}}https://enx.wiloon.lab{{else if eq .TARGET "homelab-test"}}https://enx-test.wiloon.lab{{else}}https://catglish.com{{end}}'
-      VITE_MODE: '{{if eq .TARGET "dev"}}development{{else if eq .TARGET "prod"}}production{{else}}{{.TARGET}}{{end}}'
+      ORIGIN: '{{if eq .TARGET "dev"}}http://localhost:3000{{else if eq .TARGET "homelab"}}https://enx.wiloon.lab{{else if eq .TARGET "homelab-test"}}https://enx-test.wiloon.lab{{else if eq .TARGET "prod-cn"}}https://catglish.net{{else}}https://catglish.com{{end}}'
+      VITE_MODE: '{{if eq .TARGET "dev"}}development{{else if eq .TARGET "prod"}}production{{else if eq .TARGET "prod-cn"}}production-cn{{else}}{{.TARGET}}{{end}}'
     cmds:
       - task: deps:chrome
       - task: 'chrome:build:{{.TARGET}}'

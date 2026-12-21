@@ -7,10 +7,10 @@ import { fileURLToPath } from 'url'
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
-// Usage: node dev-chrome.mjs [--target homelab|homelab-test|dev|prod]
+// Usage: node dev-chrome.mjs [--target homelab|homelab-test|dev|prod|prod-cn]
 //                            [--ext-dir DIR] [--detach] [URL]
 //   --target   which build to load: dist-homelab/ (default), dist-homelab-test/,
-//              dist-development/ or dist-production/
+//              dist-development/, dist-production/ or dist-production-cn/
 //   --ext-dir  load the build from DIR instead of this checkout's dist-*/
 //              (e.g. a production build made in another worktree)
 //   --detach   return once Chromium is up instead of waiting for it to close
@@ -19,6 +19,7 @@ const TARGET_DIRS = {
   'homelab-test': 'dist-homelab-test',
   dev: 'dist-development',
   prod: 'dist-production',
+  'prod-cn': 'dist-production-cn',
 }
 let target = 'homelab'
 let extDir = ''
@@ -42,15 +43,12 @@ const pathToExtension = extDir
   ? path.resolve(extDir)
   : path.join(__dirname, TARGET_DIRS[target])
 // One profile for every worktree, so the Clerk sign-in survives switching
-// worktrees. Each run replaces the extension it loads. The production build
-// has the same extension ID but signs in to the production Clerk instance and
-// talks to api.catglish.com, so it gets a profile of its own: its session and
-// storage never mix with the dev/homelab ones.
+// worktrees. Each production edition has its own profile so sessions and
+// storage are isolated from development and from the other edition.
+const profileTarget = target === 'prod' || target === 'prod-cn' ? target : 'dev'
 const userDataDir = path.join(
   os.homedir(),
-  target === 'prod'
-    ? '.local/share/enx/chrome-prod-profile'
-    : '.local/share/enx/chrome-dev-profile'
+  `.local/share/enx/chrome-${profileTarget}-profile`
 )
 const tmpExtensionDir = `/tmp/enx-chrome-ext-${target}`
 const isMac = os.platform() === 'darwin'
