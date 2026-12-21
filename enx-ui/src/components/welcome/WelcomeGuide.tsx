@@ -132,6 +132,9 @@ export default function WelcomeGuide({
 
   const queryClient = useQueryClient()
   const [locked, setLocked] = useState<WelcomeLanding | null>(null)
+  // Once finished, stays finished: turning learning mode off afterwards must
+  // not bring the steps back. Only a signed-in user can finish.
+  const [reachedDone, setReachedDone] = useState(false)
   const preferencesQuery = {
     queryKey: ['preferences'],
     queryFn: async () => {
@@ -155,7 +158,9 @@ export default function WelcomeGuide({
     enabled: signedIn === true,
     // Only a user still on the guide is waiting for their first lookup.
     refetchInterval: (query) =>
-      locked !== 'steps' || (query.state.data?.vocab.total ?? 0) > 0
+      reachedDone ||
+      locked !== 'steps' ||
+      (query.state.data?.vocab.total ?? 0) > 0
         ? false
         : pollMs,
   })
@@ -187,9 +192,6 @@ export default function WelcomeGuide({
   // The locked landing only holds while the visitor stays signed in.
   const landing = signedIn === true ? (locked ?? computed) : computed
 
-  // Once finished, stays finished: turning learning mode off afterwards must
-  // not bring the steps back. Only a signed-in user can finish.
-  const [reachedDone, setReachedDone] = useState(false)
   const complete = onboardingComplete({
     learningEnabled,
     hasLookedUp: lookedUp,

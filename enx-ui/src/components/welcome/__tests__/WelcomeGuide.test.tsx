@@ -1761,6 +1761,9 @@ describe('try a lookup before creating an account (ADR-095)', () => {
     renderGuide()
     await screen.findByRole('heading', { name: "You're all set" })
     await waitFor(() => expect(mockUpdatePreferences).toHaveBeenCalledTimes(1))
+    const calls = mockOverview.mock.calls.length
+    await act(() => new Promise((resolve) => setTimeout(resolve, POLL_MS * 3)))
+    expect(mockOverview).toHaveBeenCalledTimes(calls)
   })
 
   it('clears saved progress for a returning account and routes it as before', async () => {
