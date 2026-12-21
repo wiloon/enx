@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { sendToBackground } from '@/lib/messaging'
 import { saveOutcome } from '@/lib/pageSave'
 import {
@@ -26,6 +26,14 @@ export function useSavedPage(userId: string | undefined) {
   const [busy, setBusy] = useState<'saving' | 'removing' | null>(null)
   const [error, setError] = useState<string | undefined>()
 
+  const generation = useRef(0)
+  useLayoutEffect(
+    () => () => {
+      generation.current++
+    },
+    [userId]
+  )
+
   useEffect(() => {
     if (!userId) return
     let cancelled = false
@@ -47,12 +55,14 @@ export function useSavedPage(userId: string | undefined) {
 
   const save = async () => {
     if (!userId || !tab || busy) return
+    const version = generation.current
     setBusy('saving')
     setError(undefined)
     try {
       const outcome = saveOutcome(
         await sendToBackground({ type: 'savePage', savedPage: tab })
       )
+      if (version !== generation.current) return
       if (outcome.ok) {
         await rememberSavedPage(userId, tab.url, outcome.page)
         setSaved(outcome.page)
@@ -63,14 +73,16 @@ export function useSavedPage(userId: string | undefined) {
         )
       }
     } catch {
-      setError("Couldn't save this link. Try again in a moment.")
+      if (version === generation.current)
+        setError("Couldn't save this link. Try again in a moment.")
     } finally {
-      setBusy(null)
+      if (version === generation.current) setBusy(null)
     }
   }
 
   const remove = async () => {
     if (!userId || !saved || busy) return
+    const version = generation.current
     setBusy('removing')
     setError(undefined)
     try {
@@ -78,6 +90,7 @@ export function useSavedPage(userId: string | undefined) {
         type: 'removeSavedPage',
         savedPageId: saved.id,
       })
+      if (version !== generation.current) return
       // 404: already removed elsewhere (e.g. on the website); the local copy
       // was just stale, and the user's intent holds either way.
       if (result?.success || result?.status === 404) {
@@ -89,9 +102,10 @@ export function useSavedPage(userId: string | undefined) {
         )
       }
     } catch {
-      setError("Couldn't remove this link. Try again in a moment.")
+      if (version === generation.current)
+        setError("Couldn't remove this link. Try again in a moment.")
     } finally {
-      setBusy(null)
+      if (version === generation.current) setBusy(null)
     }
   }
 

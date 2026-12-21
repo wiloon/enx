@@ -17,6 +17,8 @@ export interface AuthUser {
 }
 
 export interface AuthSessionView {
+  /** The last confirmed view is retained when the worker cannot verify it. */
+  observationFailed?: boolean
   isLoaded: boolean
   isSignedIn: boolean
   user: AuthUser | null
