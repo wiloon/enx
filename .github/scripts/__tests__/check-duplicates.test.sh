@@ -117,6 +117,51 @@ expect_fail_naming() { # expect_fail_naming <path>...
   pass
 }
 
+# js-ts strips interface declarations, leaving repeated export tokens even
+# when every interface and field name is distinct.
+interfaces() {
+  local i
+  for i in $(seq 1 60); do
+    printf 'export interface Model%s {\n' "$i"
+    if [[ " $* " == *" $i "* ]]; then
+      seq -f '  shared%g: string | number' 1 12
+    else
+      printf '  field%s: string\n' "$i"
+    fi
+    printf '}\n\n'
+  done
+}
+
+name="distinct interfaces do not form an overlapping self-clone"
+new_repo
+interfaces >"$repo/enx-ui/src/models.ts"
+commit_all interfaces
+run_check
+expect_pass
+
+name="an independent same-file copy fails"
+new_repo
+{ body A; echo; body A; } >"$repo/enx-ui/src/a.ts"
+commit_all copy
+run_check
+expect_fail_naming enx-ui/src/a.ts
+
+name="overlapping interface report containing new independent copied fields fails"
+new_repo
+interfaces >"$repo/enx-ui/src/models.ts"
+commit_all original
+interfaces 10 40 >"$repo/enx-ui/src/models.ts"
+commit_all interfaces
+run_check
+expect_fail_naming enx-ui/src/models.ts:37-52 enx-ui/src/models.ts:168-183
+
+name="three consecutive copies form a genuine overlapping clone"
+new_repo
+{ body A; body A; body A; } >"$repo/enx-ui/src/a.ts"
+commit_all repeat
+run_check
+expect_fail_naming enx-ui/src/a.ts:1-62 enx-ui/src/a.ts:32-93
+
 name="no change against BASE passes"
 new_repo
 run_check HEAD

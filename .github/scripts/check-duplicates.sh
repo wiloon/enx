@@ -57,12 +57,12 @@ awk '/^PAIRS=\(/ { in_pairs = 1; next } in_pairs && /^\)/ { exit } in_pairs { gs
 
 git diff --name-only "$base_id...$head_id" >"$tmp/changed.txt"
 
-scan() { # scan <checkout> <report dir> <baseline ref>
+scan() { # scan <checkout> <report dir> <baseline ref> [cross formats]
   (cd "$1" && npx --yes "jscpd@$JSCPD_VERSION" \
     --baseline-from-ref "$3" \
     --min-lines "$MIN_LINES" --min-tokens "$MIN_TOKENS" \
     --format go,bash,javascript,jsx,typescript,tsx \
-    --cross-formats js-ts \
+    --cross-formats "${4:-js-ts}" \
     --pattern '{enx-api,enx-ui,enx-chrome}/**/*' \
     --ignore '**/node_modules/**,**/.next/**,**/dist/**,**/coverage/**,enx-ui/build/**,enx-chrome/build/**,enx-ui/pnpm-lock.yaml,enx-chrome/pnpm-lock.yaml,enx-api/go.sum,enx-ui/messages/**,enx-chrome/_locales/**,**/testdata/**' \
     --reporters json --output "$2" --silent --no-tips --no-colors . >/dev/null)
@@ -77,18 +77,48 @@ scan "$tmp/head" "$tmp/head-report" "$merge_base"
 # edit (see "surviving fragments").
 git worktree add --detach --quiet "$tmp/base" "$merge_base"
 scan "$tmp/base" "$tmp/base-report" "$merge_base"
+# The JS/TS comparison removes TypeScript declarations. In a file of distinct
+# exported interfaces this can leave a long run of identical export tokens.
+# Verify overlapping TypeScript self-matches with the scanner's unstripped
+# TypeScript token stream, at the same thresholds.
+scan "$tmp/head" "$tmp/head-exact" "$merge_base" 'typescript,tsx;javascript,jsx'
+scan "$tmp/base" "$tmp/base-exact" "$merge_base" 'typescript,tsx;javascript,jsx'
 git diff --no-renames --no-color -U0 "$merge_base" "$head_id" >"$tmp/line-diff.txt"
 
 node - "$tmp/head-report/jscpd-report.json" \
   "$tmp/changed.txt" "$tmp/pairs.txt" "${GITHUB_ACTIONS:-}" \
-  "$tmp/base-report/jscpd-report.json" "$tmp/line-diff.txt" "$tmp/head" "$tmp/base" <<'JS'
+  "$tmp/base-report/jscpd-report.json" "$tmp/line-diff.txt" "$tmp/head" "$tmp/base" \
+  "$tmp/head-exact/jscpd-report.json" "$tmp/base-exact/jscpd-report.json" <<'JS'
 const fs = require('fs')
-const [headPath, changedPath, pairsPath, inActions, basePath, diffPath, headDir, baseDir] =
+const [headPath, changedPath, pairsPath, inActions, basePath, diffPath, headDir, baseDir, exactHeadPath, exactBasePath] =
   process.argv.slice(2)
 const read = (p) => JSON.parse(fs.readFileSync(p, 'utf8')).duplicates
 const lines = (p) => fs.readFileSync(p, 'utf8').split('\n').filter(Boolean)
-const head = read(headPath)
-const baseDups = read(basePath)
+const overlappingTypescript = (d) => {
+  const a = d.firstFile
+  const b = d.secondFile
+  return a.name === b.name && /\.tsx?$/.test(a.name) &&
+    a.startLoc.position < b.endLoc.position && b.startLoc.position < a.endLoc.position
+}
+const normalizedHead = read(headPath)
+const head = normalizedHead.filter((d) => !overlappingTypescript(d))
+const normalizedBase = read(basePath)
+const exactHead = read(exactHeadPath)
+const exactBase = read(exactBasePath)
+const headSuspects = normalizedHead.filter(overlappingTypescript)
+const baseSuspects = normalizedBase.filter(overlappingTypescript)
+// Look for exact copies anywhere within the reported source span. The stripped
+// report may have swallowed a real independent clone inside that span.
+const inSuspectSpan = (d, suspects) => suspects.some((s) => {
+  const start = Math.min(s.firstFile.startLoc.position, s.secondFile.startLoc.position)
+  const end = Math.max(s.firstFile.endLoc.position, s.secondFile.endLoc.position)
+  return [d.firstFile, d.secondFile].every((o) =>
+    o.name === s.firstFile.name && o.startLoc.position < end && o.endLoc.position > start)
+})
+const baseDups = [
+  ...normalizedBase.filter((d) => !overlappingTypescript(d)),
+  ...exactBase.filter((d) => inSuspectSpan(d, baseSuspects)),
+]
 
 // Surviving fragments: a one-sided edit in the middle of an old clone splits
 // it into two shorter clones that jscpd reports as new. A head clone is such a
@@ -155,7 +185,7 @@ const matched = (dir, o) => {
     return null
   }
 }
-const survivesFromBase = (d) => {
+const survivesFromBase = (d, baseline) => {
   const x = baseRange(d.firstFile)
   const y = baseRange(d.secondFile)
   if (!x || !y) return false
@@ -176,7 +206,7 @@ const survivesFromBase = (d) => {
     }
     return false
   }
-  return baseDups.some((b) =>
+  return baseline.some((b) =>
     [[b.firstFile, b.secondFile], [b.secondFile, b.firstFile]].some(
       ([p, q]) =>
         fits(x, p) &&
@@ -194,16 +224,21 @@ const pairSets = lines(pairsPath).map((l) => l.trim().split(/\s+/).sort().join('
 // every clone sharing a new clone's fragment counts as new; the changed-file
 // filter below then drops the old pair.
 const key = (d) => d.fragment.replace(/\s+/g, '')
-const newKeys = new Set(head.filter((d) => d.isNew === true).map(key))
-
-const fresh = head.filter((d) => {
-  if (!newKeys.has(key(d))) return false
-  const a = d.firstFile.name
-  const b = d.secondFile.name
-  if (!changed.has(a) && !changed.has(b)) return false
-  if (pairSets.includes([a, b].sort().join('\n'))) return false
-  return !survivesFromBase(d)
-})
+const newClones = (reports, baseline) => {
+  const newKeys = new Set(reports.filter((d) => d.isNew === true).map(key))
+  return reports.filter((d) => {
+    if (!newKeys.has(key(d))) return false
+    const a = d.firstFile.name
+    const b = d.secondFile.name
+    if (!changed.has(a) && !changed.has(b)) return false
+    if (pairSets.includes([a, b].sort().join('\n'))) return false
+    return !survivesFromBase(d, baseline)
+  })
+}
+const fresh = [
+  ...newClones(head, baseDups),
+  ...newClones(exactHead, exactBase).filter((d) => inSuspectSpan(d, headSuspects)),
+]
 
 const rule =
   'AGENTS.md "Reuse before you write": call the existing code where it lives or move it to the shared layer; do not copy it. ' +
