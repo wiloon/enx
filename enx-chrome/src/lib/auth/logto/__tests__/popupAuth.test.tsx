@@ -115,19 +115,27 @@ it.each(['success', 'error absent', 'error retained'] as const)(
   'settles sign-out %s without popup cleanup',
   async outcome => {
     const retained = outcome === 'error retained'
-    send.mockResolvedValueOnce(present).mockResolvedValueOnce(
-      outcome === 'success'
-        ? { success: true, session: absent }
-        : {
-            success: false,
-            outcome: 'error',
-            session: retained
-              ? { ...present, observationFailed: true }
-              : absent,
-          }
-    )
+    const held = deferred<object>()
+    send.mockResolvedValueOnce(present).mockReturnValueOnce(held.promise)
     mount()
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
+    const button = await screen.findByRole('button', { name: 'Sign out' })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(button).toBeDisabled()
+    expect(send).toHaveBeenCalledTimes(2)
+    await act(async () =>
+      held.resolve(
+        outcome === 'success'
+          ? { success: true, session: absent }
+          : {
+              success: false,
+              outcome: 'error',
+              session: retained
+                ? { ...present, observationFailed: true }
+                : absent,
+            }
+      )
+    )
     if (retained) {
       const retry = await screen.findByRole('button', { name: 'Retry' })
       expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled()
@@ -150,7 +158,11 @@ it('settles an unconfirmed observation with a retry instead of a signed-out card
     .mockResolvedValueOnce({ ...absent, observationFailed: true })
     .mockResolvedValueOnce(present)
   mount()
-  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  expect(
+    screen.queryByRole('button', { name: 'Sign in' })
+  ).not.toBeInTheDocument()
+  fireEvent.click(retry)
   expect(
     await screen.findByRole('button', { name: 'Sign out' })
   ).toBeInTheDocument()

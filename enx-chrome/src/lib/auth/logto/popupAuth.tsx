@@ -22,7 +22,10 @@ export function LogtoPopupAuthProvider({ children }: { children: ReactNode }) {
     usePopupActions()
   const accept = useCallback((view: AuthSessionView) => {
     confirmed.current = !!view?.isLoaded && !view.observationFailed
-    if (confirmed.current || (view?.isLoaded && !latest.current.isLoaded)) {
+    if (
+      confirmed.current ||
+      (view?.isLoaded && view.isSignedIn && !latest.current.isLoaded)
+    ) {
       latest.current = view
       setSession(view)
     }

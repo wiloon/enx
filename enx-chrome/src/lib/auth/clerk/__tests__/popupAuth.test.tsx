@@ -112,3 +112,22 @@ it('retries Clerk sign-out after failure without sending cleanup', async () => {
   expect(signOut).toHaveBeenCalledTimes(2)
   expect(send).toHaveBeenCalledTimes(1)
 })
+
+it('retries a failed website-open request and waits for Clerk sync', async () => {
+  session(true, false)
+  send
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce({ success: true })
+  render(popup())
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Sign in on the website' })
+  )
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
+  expect(
+    await screen.findByRole('button', { name: 'Sign in on the website' })
+  ).toBeEnabled()
+  expect(send.mock.calls).toEqual([
+    [{ action: 'openWebSignIn' }],
+    [{ action: 'openWebSignIn' }],
+  ])
+})
