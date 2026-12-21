@@ -1,4 +1,5 @@
 import { fireEvent, screen, within } from '@testing-library/react'
+import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { SITE } from '@/lib/site'
 import { renderWithIntl } from '@/test-utils/intl'
 
@@ -132,6 +133,7 @@ it('offers public Help from the site header and footer', () => {
   )
 })
 afterEach(() => {
+  setRuntimeEnv({})
   Object.assign(mutableSite, original)
   mockExtensionStatus.mockReturnValue('not-installed')
 })
@@ -195,13 +197,23 @@ describe('Hero', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('offers the sample article once the extension is installed', () => {
-    mockExtensionStatus.mockReturnValue('installed')
-    render(<Hero />)
-    expect(
-      screen.getByRole('link', { name: 'Try it on a sample article' })
-    ).toHaveAttribute('href', '/reader/sample')
-  })
+  it.each([
+    ['en', 'en', 'Try it on a sample article'],
+    ['zh', 'en', '在示例文章上试试'],
+    ['en', 'zh', 'Try it on a sample article'],
+    ['zh', 'zh', '在示例文章上试试'],
+  ] as const)(
+    'offers the %s sample link under %s default',
+    (language, defaultLanguage, label) => {
+      setRuntimeEnv({ UI_DEFAULT_LANGUAGE: defaultLanguage })
+      mockExtensionStatus.mockReturnValue('installed')
+      renderWithIntl(<Hero />, language)
+      expect(screen.getByRole('link', { name: label })).toHaveAttribute(
+        'href',
+        `/reader/sample?source=landing&lang=${language}`
+      )
+    }
+  )
 
   it('has no extra Chinese line on the English page', () => {
     render(<Hero />)

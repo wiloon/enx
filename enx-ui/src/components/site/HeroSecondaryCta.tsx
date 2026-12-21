@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { useExtensionStatus } from '@/hooks/useExtensionStatus'
 
 const OUTLINE =
@@ -15,6 +15,7 @@ const OUTLINE =
 export default function HeroSecondaryCta() {
   const t = useTranslations('Landing.Hero')
   const status = useExtensionStatus()
+  const locale = useLocale()
 
   if (status === 'unknown') {
     return (
@@ -26,7 +27,10 @@ export default function HeroSecondaryCta() {
 
   if (status === 'installed') {
     return (
-      <Link href="/reader/sample" className={OUTLINE}>
+      <Link
+        href={`/reader/sample?source=landing&lang=${locale}`}
+        className={OUTLINE}
+      >
         {t('trySample')}
       </Link>
     )

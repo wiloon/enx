@@ -416,7 +416,7 @@ describe('landing page', () => {
     await editorSettled()
     expect(screen.getByRole('link', { name: 'Try a sample' })).toHaveAttribute(
       'href',
-      '/reader/sample'
+      '/reader/sample?source=reader'
     )
 
     paste('Hello world.')
