@@ -7,7 +7,7 @@
 
 import { decodeAuthConfig, type AuthConfig } from '@/lib/auth/config'
 import { readBuildEnv, type BuildEnvKey } from './buildEnv'
-import { resolveTargetName, type TargetName } from './targets'
+import { resolveTargetName, type TargetName } from './targetNames'
 
 export interface EnvConfig {
   apiBaseUrl: string

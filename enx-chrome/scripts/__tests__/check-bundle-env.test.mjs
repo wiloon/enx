@@ -6,6 +6,7 @@ import {
   writeFileSync,
   rmSync,
   symlinkSync,
+  readFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -19,10 +20,12 @@ function fixture(t) {
 }
 // The checker decides "a DSN was stamped" from the build environment, as
 // vite.config.ts does; an empty VITE_SENTRY_DSN means none.
-function run(root, dsn = '') {
-  return spawnSync(process.execPath, [checker, root], {
+function run(root, dsn = '', mode = 'production', overrides = {}) {
+  const env = { ...process.env, VITE_SENTRY_DSN: dsn, ...overrides }
+  delete env.VITE_ENV
+  return spawnSync(process.execPath, [checker, root, mode], {
     encoding: 'utf8',
-    env: { ...process.env, VITE_SENTRY_DSN: dsn, VITE_ENV: 'production' },
+    env,
   })
 }
 
@@ -130,4 +133,13 @@ test('TypeScript rejects build env keys outside the shared allowlist', () => {
     { encoding: 'utf8' }
   )
   assert.equal(result.status, 0, result.stdout + result.stderr)
+})
+
+test('checks a China build with the same mode and Sentry decision as Vite', t => {
+  const root = fixture(t)
+  const cnEnv = JSON.parse(readFileSync(new URL('../cn-build-fixture.json', import.meta.url)))
+  writeFileSync(join(root, 'bundle.js'), 'const n = "sentry.javascript.react"')
+  const result = run(root, 'https://key@o1.ingest.sentry.io/2', 'production-cn', cnEnv)
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /bundle\.js.*Sentry SDK/)
 })

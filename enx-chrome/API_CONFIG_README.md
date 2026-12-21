@@ -1,6 +1,6 @@
 # API Configuration Guide
 
-The API server, website and Clerk instance an extension build talks to are
+The API server, website and identity provider an extension build talks to are
 fixed when it is built. There is no runtime switch: the Options page only shows
 what the build was made for.
 
@@ -8,7 +8,7 @@ what the build was made for.
 
 **File**: `src/config/targets.ts`
 
-One entry per deployment. `vite.config.ts` picks the entry from the Vite mode
+One target per deployment. `vite.config.ts` picks the entry from the Vite mode
 (or `VITE_ENV`) at build time, applies any overrides, and stamps the result
 into the generated `manifest.json` (`src/config/manifest.ts`) and into the
 bundle, where `src/config/env.ts` reads it. Only the selected target ends up in
@@ -23,7 +23,7 @@ values.
 
 ## Overrides
 
-Individual values can be overridden per build without editing the table:
+Global target values can be overridden per build without editing the table:
 `VITE_API_BASE_URL`, `VITE_FRONTEND_BASE_URL`, `VITE_CLERK_PUBLISHABLE_KEY`,
 `VITE_CLERK_SYNC_HOST`, `VITE_ENX_UI_ORIGINS` and `VITE_CONTENT_SCRIPT_ORIGINS`
 (both comma-separated). Set them in the environment or in a `.env` /
@@ -33,7 +33,7 @@ Individual values can be overridden per build without editing the table:
 VITE_API_BASE_URL=http://192.168.50.71:8090 task build
 ```
 
-`VITE_ENV` in `.env` forces a target regardless of the mode:
+For global builds, the resolved `VITE_ENV` selects the target ahead of the mode:
 
 ```bash
 VITE_ENV=development
@@ -94,3 +94,55 @@ and that `.env` does not set `VITE_ENV` or `VITE_API_BASE_URL` to something
 else. Then reload the extension on `chrome://extensions`.
 
 A `apiBaseUrl` key left in `chrome.storage.local` by older versions is ignored.
+
+
+## China deployment targets
+
+Run `pnpm build:prod-cn` for `dist-production-cn/` or
+`pnpm build:homelab-cn` for `dist-homelab-cn/`. Both use Logto.
+Set the following public build inputs for each deployment:
+
+| Input | Value |
+| --- | --- |
+| `VITE_CN_API_BASE_URL` | China API base URL |
+| `VITE_CN_FRONTEND_BASE_URL` | Website origin (no path, query or fragment) |
+| `VITE_CN_LOGTO_ENDPOINT` | Logto endpoint |
+| `VITE_CN_LOGTO_APP_ID` | Public extension application ID |
+| `VITE_CN_LOGTO_RESOURCE` | API resource indicator |
+| `VITE_CN_MANIFEST_KEY` | Stable base64 DER SubjectPublicKeyInfo public key, distinct from the global manifest key |
+
+All values are required and trimmed. URLs must be absolute HTTP(S) URLs
+without credentials. The website origin also controls external messaging and
+content-script injection. Generic URL, origin and authentication overrides are
+ignored by China targets.
+
+Vite loads `.env`, `.env.local`, `.env.<mode>`, then `.env.<mode>.local`,
+with later files taking precedence and process environment variables winning.
+The committed mode files select the corresponding target. Any resolved
+`VITE_ENV` must match the China mode; blank, unknown and conflicting values
+fail. Keep actual deployment values in mode-specific local files or the
+build process environment. CI uses public example-domain fixtures.
+
+### HomeLab acceptance (Chrome and Edge)
+
+Provision a public Logto extension application for each environment. Load the
+unpacked build, copy its ID from the browser's extensions page, and register
+`https://<extension-id>.chromiumapp.org/` as a callback and
+`chrome-extension://<extension-id>` in `customClientMetadata.corsAllowedOrigins`.
+Add the application ID to the API authorized-party allowlist, retaining the web
+application ID. Set the website's `ENX_EXTENSION_ID` to the installed extension ID.
+
+In each browser, use an administrator-created email/password account:
+
+1. Sign in on the HomeLab website, then open the extension and click Sign in.
+   Confirm silent authorization succeeds without an interactive login prompt.
+2. Sign out of the website and extension, then sign in through the extension;
+   confirm the interactive Logto sign-in fallback works.
+3. Look up a word and confirm authenticated API access and website messaging.
+4. Stop the MV3 service worker from the extensions page and reopen the popup;
+   confirm session recovery and authenticated API access.
+5. Sign out from the extension, confirm signed-out state and that restarting
+   the worker does not restore the signed-out session.
+
+Production uses its own Logto instance and WeChat sign-in. Real WeChat
+connector verification is tracked in [wiloon/w10n-config#465](https://github.com/wiloon/w10n-config/issues/465).

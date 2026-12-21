@@ -19,16 +19,21 @@ import {
 export type { AuthConfig, AuthProviderId }
 export { clerkFrontendApiHost } from '../lib/auth/config.ts'
 
-export type TargetName =
-  'development' | 'homelab' | 'homelab-test' | 'production' | 'test'
+import { createPublicKey } from 'node:crypto'
+import { resolveTargetName, type TargetName } from './targetNames.ts'
+
+export { resolveTargetName, type TargetName } from './targetNames.ts'
+
+type ChinaTargetName = 'production-cn' | 'homelab-cn'
 
 export interface Target {
   name: TargetName
+  manifestKey?: string
   apiBaseUrl: string
   frontendBaseUrl: string
   /**
    * Per-provider auth config (ADR-036). Selected at build time with the
-   * target; today every target is `clerk`.
+   * target.
    */
   auth: AuthConfig
   /**
@@ -131,29 +136,9 @@ export const TARGETS = {
     rssxOrigins: [],
     contentScriptOrigins: [],
   },
-} satisfies Record<TargetName, Target>
+} satisfies Record<Exclude<TargetName, ChinaTargetName>, Target>
 
-export const DEFAULT_TARGET: TargetName = 'homelab'
-
-const ALIASES: Record<string, TargetName> = {
-  dev: 'development',
-  development: 'development',
-  lab: 'homelab',
-  homelab: 'homelab',
-  'homelab-test': 'homelab-test',
-  // `staging` was the old name of the homelab target.
-  staging: 'homelab',
-  prod: 'production',
-  production: 'production',
-  test: 'test',
-}
-
-/** Maps a Vite mode / VITE_ENV value onto a target, or undefined if unknown. */
-export function resolveTargetName(
-  value?: string | null
-): TargetName | undefined {
-  return value ? ALIASES[value.trim().toLowerCase()] : undefined
-}
+export const DEFAULT_TARGET = 'homelab'
 
 /**
  * Override URLs and auth settings without changing the target's provider.
@@ -189,15 +174,84 @@ function originList(value: string | undefined): string[] | undefined {
     : undefined
 }
 
+function resolveChinaTarget(
+  name: ChinaTargetName,
+  env: Record<string, string | undefined>
+): Target {
+  const required = (key: string) => {
+    const value = env[key]?.trim()
+    if (!value) throw new Error(`Missing ${key}`)
+    return value
+  }
+  const url = (key: string, originOnly = false) => {
+    const value = required(key)
+    try {
+      const parsed = new URL(value)
+      if (
+        /^https?:\/\//i.test(value) &&
+        !parsed.username &&
+        !parsed.password &&
+        !parsed.search &&
+        !parsed.hash &&
+        !/[?#]/.test(value) &&
+        (!originOnly || /^https?:\/\/[^/?#\\]+\/?$/i.test(value))
+      ) {
+        if (originOnly) return parsed.origin
+        if (key === 'VITE_CN_API_BASE_URL') {
+          return parsed.origin + parsed.pathname.replace(/\/+$/, '')
+        }
+        return value
+      }
+    } catch {
+      // Report the input key below.
+    }
+    throw new Error(`Invalid ${key}`)
+  }
+  const frontendBaseUrl = url('VITE_CN_FRONTEND_BASE_URL', true)
+  const manifestKey = required('VITE_CN_MANIFEST_KEY')
+  try {
+    const bytes = Buffer.from(manifestKey, 'base64')
+    const key = createPublicKey({ key: bytes, format: 'der', type: 'spki' })
+    if (
+      key.export({ format: 'der', type: 'spki' }).toString('base64') !== manifestKey
+    ) {
+      throw new Error('Noncanonical public key')
+    }
+  } catch {
+    throw new Error('Invalid VITE_CN_MANIFEST_KEY')
+  }
+  return {
+    name,
+    manifestKey,
+    apiBaseUrl: url('VITE_CN_API_BASE_URL'),
+    frontendBaseUrl,
+    auth: {
+      provider: 'logto',
+      endpoint: url('VITE_CN_LOGTO_ENDPOINT'),
+      appId: required('VITE_CN_LOGTO_APP_ID'),
+      resource: url('VITE_CN_LOGTO_RESOURCE'),
+    },
+    uiOrigins: [frontendBaseUrl],
+    rssxOrigins: [],
+    contentScriptOrigins: [],
+  }
+}
+
 /**
- * The target a build is stamped with: VITE_ENV, else the Vite mode, picks the
- * entry (homelab if neither is known), then the per-URL overrides apply.
+ * CN modes require matching VITE_ENV and CN-specific configuration. Global
+ * targets resolve VITE_ENV first, then mode, then homelab, with overrides.
  */
 export function resolveBuildTarget(
   mode: string,
   env: Record<string, string | undefined>
 ): Target {
-  // Build-only fixture: no China deployment or release target is activated.
+  if (mode === 'production-cn' || mode === 'homelab-cn') {
+    if (env.VITE_ENV !== undefined && resolveTargetName(env.VITE_ENV) !== mode) {
+      throw new Error(`VITE_ENV must match CN mode ${mode}`)
+    }
+    return resolveChinaTarget(mode, env)
+  }
+  // Build-only fixture for the Logto provider.
   if (mode === 'logto-fixture') {
     return applyOverrides(
       {
@@ -214,6 +268,9 @@ export function resolveBuildTarget(
   }
   const name =
     resolveTargetName(env.VITE_ENV) ?? resolveTargetName(mode) ?? DEFAULT_TARGET
+  if (name === 'production-cn' || name === 'homelab-cn') {
+    throw new Error('VITE_ENV requires the matching CN build mode')
+  }
   return applyOverrides(TARGETS[name], env)
 }
 

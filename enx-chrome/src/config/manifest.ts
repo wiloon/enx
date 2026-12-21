@@ -4,6 +4,7 @@
 // (see version.ts).
 // Called from vite.config.ts.
 
+import { createHash } from 'node:crypto'
 import {
   clerkFrontendApiHost,
   type Target,
@@ -24,11 +25,23 @@ interface Manifest {
 
 const unique = (values: string[]): string[] => [...new Set(values)]
 
+export function extensionId(key: string): string {
+  return createHash('sha256')
+    .update(Buffer.from(key, 'base64'))
+    .digest('hex')
+    .slice(0, 32)
+    .replace(/[0-9a-f]/g, digit => String.fromCharCode(97 + parseInt(digit, 16)))
+}
+
 export function buildManifest(
   base: Manifest,
   target: Target,
   version: string
 ): Manifest {
+  if (target.manifestKey && typeof base.key === 'string' &&
+      extensionId(target.manifestKey) === extensionId(base.key)) {
+    throw new Error('VITE_CN_MANIFEST_KEY must differ from the global extension key')
+  }
   const uiPatterns = target.uiOrigins.map(origin => `${origin}/*`)
   const rssxPatterns = target.rssxOrigins.map(origin => `${origin}/*`)
   const sitePatterns = target.contentScriptOrigins.map(origin => `${origin}/*`)
@@ -49,6 +62,8 @@ export function buildManifest(
   // _locales placeholder; Chrome substitutes it with the suffix after it.
   const NAME_SUFFIX: Partial<Record<TargetName, string>> = {
     production: '',
+    'production-cn': ' (CN)',
+    'homelab-cn': ' (Lab CN)',
     homelab: ' (Lab)',
     'homelab-test': ' (Lab Test)',
   }
@@ -80,6 +95,7 @@ export function buildManifest(
 
   return {
     ...base,
+    ...(target.manifestKey ? { key: target.manifestKey } : {}),
     name: `${base.name as string}${nameSuffix}`,
     // The same tag-derived version also feeds __APP_VERSION__, so the two can
     // never disagree.

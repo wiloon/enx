@@ -7,7 +7,6 @@ import {
   resolveBuildTarget,
   TARGETS,
   type Target,
-  type TargetName,
 } from '../config/targets'
 
 const base = JSON.parse(
@@ -34,6 +33,7 @@ const messages = (locale: string): Messages =>
 interface StampedManifest {
   name: string
   version: string
+  permissions: string[]
   host_permissions: string[]
   content_scripts: { matches: string[] }[]
   externally_connectable: { matches: string[] }
@@ -44,7 +44,7 @@ const stamp = (target: Target): StampedManifest =>
   buildManifest(base, target, VERSION) as unknown as StampedManifest
 
 describe('manifest stamping (ADR-019)', () => {
-  const targetNames: TargetName[] = ['development', 'homelab', 'production']
+  const targetNames: (keyof typeof TARGETS)[] = ['development', 'homelab', 'production']
 
   // The extension must run on enx-ui's own pages (so the Reader page gets the
   // same click-to-lookup as any article site) AND accept the
@@ -186,7 +186,7 @@ describe('manifest stamping (ADR-019)', () => {
   // ADR-033: rssx-lab.wiloon.com resolves to a LAN address, so only the
   // homelab and dev builds may auto-inject there. In the store build it would
   // only add a private domain to the install-time permission warning.
-  it.each(['development', 'homelab'] as TargetName[])(
+  it.each(['development', 'homelab'] as (keyof typeof TARGETS)[])(
     'auto-injects on the RSSX reader in the %s build',
     name => {
       expect(stamp(TARGETS[name]).content_scripts[0].matches).toContain(
@@ -210,7 +210,7 @@ describe('manifest stamping (ADR-019)', () => {
 
   // #231: the RSSX reader is a content-script site only -- no install-time
   // host permission and no web -> extension channel.
-  it.each(['development', 'homelab'] as TargetName[])(
+  it.each(['development', 'homelab'] as (keyof typeof TARGETS)[])(
     'gives the RSSX reader no host permission or external channel in the %s build',
     name => {
       const manifest = stamp(TARGETS[name])
@@ -262,7 +262,7 @@ describe('manifest stamping (ADR-019)', () => {
         'https://rational-deer-4450.clerk.accounts.dev/*',
       ],
     ],
-  ] as [TargetName, string[]][])(
+  ] as [keyof typeof TARGETS, string[]][])(
     'keeps the %s host permissions',
     (name, hostPermissions) => {
       expect(stamp(TARGETS[name]).host_permissions).toEqual(hostPermissions)
@@ -329,7 +329,14 @@ describe('manifest stamping (ADR-019)', () => {
 // ADR-096 Decision 10: the Web Store shows a localised listing only when the
 // package has _locales.
 describe('localised name and description (ADR-096)', () => {
-  const targetNames = Object.keys(TARGETS) as TargetName[]
+  const cnEnv = JSON.parse(
+    readFileSync(join(__dirname, '../../scripts/cn-build-fixture.json'), 'utf8')
+  )
+  const targets = [
+    ...Object.values(TARGETS),
+    resolveBuildTarget('production-cn', cnEnv),
+    resolveBuildTarget('homelab-cn', cnEnv),
+  ]
 
   it('uses the message placeholders, with English as the default', () => {
     expect(base.default_locale).toBe('en')
@@ -355,8 +362,8 @@ describe('localised name and description (ADR-096)', () => {
   // description over 132.
   it.each(['en', 'zh_CN'])('stays within Chrome limits in %s', locale => {
     const { extName, extDescription } = messages(locale)
-    for (const target of targetNames) {
-      const name = stamp(TARGETS[target]).name.replace(
+    for (const target of targets) {
+      const name = stamp(target).name.replace(
         '__MSG_extName__',
         extName.message
       )

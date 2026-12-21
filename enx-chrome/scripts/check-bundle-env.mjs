@@ -42,11 +42,12 @@ export function checkBundleEnv(root, { sentryEnabled = true } = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = resolve(process.argv[2] ?? 'dist-production')
+  const mode = process.argv[3] ?? 'production'
   try {
-    // The same decision vite.config.ts made for `vite build --mode production`.
+    // The same decision vite.config.ts made for `vite build --mode <mode>`.
     const { enabled } = resolveSentryBuild(
-      'production',
-      loadEnv('production', process.cwd(), '')
+      mode,
+      loadEnv(mode, process.cwd(), '')
     )
     const count = checkBundleEnv(root, { sentryEnabled: enabled })
     console.log(`Checked ${count} JavaScript bundles in ${root}`)

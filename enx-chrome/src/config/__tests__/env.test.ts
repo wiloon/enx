@@ -2,10 +2,13 @@
 // picks a build via process.env (read by src/test/buildEnvStub.ts, which stamps
 // the target the way vite.config.ts does) and loads a fresh copy of the module.
 
+import cnEnv from '../../../scripts/cn-build-fixture.json'
+
 type EnvModule = typeof import('../env')
 
 const BUILD_ENV_KEYS = [
   'VITE_ENV',
+  ...(Object.keys(cnEnv) as (keyof typeof cnEnv)[]),
   'MODE',
   'VITE_LOGTO_ENDPOINT',
   'VITE_LOGTO_APP_ID',
@@ -121,5 +124,21 @@ it('decodes the Logto fixture target with public configuration overrides', () =>
     endpoint: 'https://login.example.com',
     appId: 'fixture-app',
     resource: 'https://api.example.com',
+  })
+})
+
+it.each(['production-cn', 'homelab-cn'])('reads the stamped %s runtime config', mode => {
+  const { config } = loadEnv({ ...cnEnv, MODE: mode })
+  expect(config).toMatchObject({
+    environment: mode,
+    apiBaseUrl: cnEnv.VITE_CN_API_BASE_URL,
+    frontendBaseUrl: cnEnv.VITE_CN_FRONTEND_BASE_URL,
+    uiOrigins: [cnEnv.VITE_CN_FRONTEND_BASE_URL],
+    auth: {
+      provider: 'logto',
+      endpoint: cnEnv.VITE_CN_LOGTO_ENDPOINT,
+      appId: cnEnv.VITE_CN_LOGTO_APP_ID,
+      resource: cnEnv.VITE_CN_LOGTO_RESOURCE,
+    },
   })
 })
