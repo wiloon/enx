@@ -71,7 +71,7 @@ import {
 } from '@/lib/sessionSync'
 import { SESSION_UNVERIFIED_MESSAGE } from '@/lib/signedOut'
 import type { AuthClient } from '@/lib/auth'
-import type { AuthorizationOutcome } from '@/lib/auth/types'
+import type { AuthSessionView, AuthorizationOutcome } from '@/lib/auth/types'
 import type { AuthSessionUpdatedMessage } from '@/lib/messageContract'
 import { selectWorkerAuth } from '@/lib/auth/selectWorkerAuth'
 import { config } from '@/config/env'
@@ -1426,21 +1426,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           )
 
         case 'getAuthSession':
-          return (
-            (await authAdapter.sessionView?.()) ?? {
-              isLoaded: false,
-              isSignedIn: false,
-              user: null,
-              sessionId: null,
-            }
-          )
+          return await readAuthSession()
 
         case 'signOut':
           return authAdapter.signOut
             ? await announceAuthorization(
                 await authAdapter.signOut(accountSignedOut)
               )
-            : { success: false, outcome: 'error' }
+            : ({
+                success: false,
+                outcome: 'error',
+                session: await readAuthSession(),
+              } satisfies AuthorizationOutcome)
 
         case 'debugStorage': {
           // Debug command to check storage
@@ -1528,19 +1525,29 @@ const accountSignedOut = async () => {
   }
 }
 
-const announceAuthorization = async (
-  result: AuthorizationOutcome
-) => {
-  const { session } = result
-  if (session) {
-    await Promise.allSettled([
-      Promise.resolve().then(() =>
-        chrome.runtime.sendMessage({
-          action: 'authSessionUpdated',
-          session,
-        } satisfies AuthSessionUpdatedMessage)
-      ),
-    ])
+const readAuthSession = async (): Promise<AuthSessionView> =>
+  (await authAdapter.sessionView?.()) ?? {
+    isLoaded: false,
+    isSignedIn: false,
+    user: null,
+    sessionId: null,
+  }
+
+const announceAuthorization = async (result: AuthorizationOutcome) => {
+  if (result.session) {
+    // Another operation may have settled while the account observation ran.
+    // Publish the current confirmed view for listeners that did not initiate it.
+    const session = await readAuthSession()
+    if (session.isLoaded) {
+      await Promise.resolve()
+        .then(() =>
+          chrome.runtime.sendMessage({
+            action: 'authSessionUpdated',
+            session,
+          } satisfies AuthSessionUpdatedMessage)
+        )
+        .catch(() => {})
+    }
   }
   return result
 }
