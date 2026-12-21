@@ -102,10 +102,12 @@ func TestGetWireShape(t *testing.T) {
 
 	for key, want := range map[string]string{
 		// An unset preference is null, not omitted: clients rely on the key.
-		"aiWordFallback":          `{"editable":true,"effective":true,"value":null}`,
-		"aiWordFallbackNoticeAck": `{"editable":true,"effective":true,"value":true}`,
-		"explanationLanguage":     `{"editable":true,"effective":"en","value":null}`,
-		"sentenceSpanPairs":       `{"editable":true,"effective":false,"value":null}`,
+		"aiWordFallback":                   `{"editable":true,"effective":true,"value":null}`,
+		"aiWordFallbackNoticeAck":          `{"editable":true,"effective":true,"value":true}`,
+		"explanationLanguage":              `{"editable":true,"effective":"en","value":null}`,
+		"sentenceSpanPairs":                `{"editable":true,"effective":false,"value":null}`,
+		"onboardingOutcome":                `{"editable":true,"effective":"unset","value":null}`,
+		"homeOnboardingChecklistDismissed": `{"editable":true,"effective":false,"value":null}`,
 	} {
 		if got := wire(t, w, key); got != want {
 			t.Errorf("%s = %s, want %s", key, got, want)

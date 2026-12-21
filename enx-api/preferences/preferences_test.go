@@ -352,6 +352,9 @@ func TestUpdateRejectsInvalidValuesAndWritesNothing(t *testing.T) {
 		{"a boolean for the enum key", map[string]any{"explanationLanguage": true}, ErrInvalidValue},
 		{"a string for a boolean key", map[string]any{"aiWordFallback": "en"}, ErrInvalidValue},
 		{"a number for a boolean key", map[string]any{"onboardingCompleted": float64(1)}, ErrInvalidValue},
+		{"unknown onboarding outcome", map[string]any{"onboardingOutcome": "other"}, ErrInvalidValue},
+		{"boolean onboarding outcome", map[string]any{"onboardingOutcome": true}, ErrInvalidValue},
+		{"string checklist dismissal", map[string]any{"homeOnboardingChecklistDismissed": "true"}, ErrInvalidValue},
 		{"an unknown key whatever its value", map[string]any{"nope": "en"}, ErrUnknownKey},
 		{
 			"one bad value rejects the other keys too",
@@ -431,5 +434,49 @@ func TestEffectiveEnum(t *testing.T) {
 		if got, err := svc.EffectiveEnum(ctx, "u1", key); err == nil {
 			t.Errorf("EffectiveEnum(%s) = %q, want an error", key, got)
 		}
+	}
+}
+
+func TestOnboardingPreferences(t *testing.T) {
+	for _, status := range []entitlement.Status{free, topupOnly, subscriber} {
+		store := newFakeStore()
+		svc := NewService(store, fakeEnt{status: status})
+		ctx := context.Background()
+		update := func(key string, value any) {
+			t.Helper()
+			if err := svc.Update(ctx, "u1", map[string]any{key: value}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check := func(outcome, dismissal, legacy View) {
+			t.Helper()
+			views, err := svc.Get(ctx, "u1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range map[Key]View{"onboardingOutcome": outcome, "homeOnboardingChecklistDismissed": dismissal, OnboardingCompleted: legacy} {
+				if got := views[key]; got != want {
+					t.Fatalf("%s = %+v, want %+v", key, got, want)
+				}
+			}
+		}
+		explicit := func(value any) View { return View{Value: value, Effective: value, Editable: true} }
+		outcomeDefault := View{Effective: "unset", Editable: true}
+		boolDefault := View{Effective: false, Editable: true}
+		check(outcomeDefault, boolDefault, boolDefault)
+		update("onboardingCompleted", true)
+		check(outcomeDefault, boolDefault, explicit(true))
+		update("homeOnboardingChecklistDismissed", true)
+		check(outcomeDefault, explicit(true), explicit(true))
+		for _, outcome := range []string{"unset", "skipped", "completed"} {
+			update("onboardingOutcome", outcome)
+			check(explicit(outcome), explicit(true), explicit(true))
+		}
+		update("homeOnboardingChecklistDismissed", false)
+		check(explicit("completed"), explicit(false), explicit(true))
+		update("onboardingOutcome", nil)
+		check(outcomeDefault, explicit(false), explicit(true))
+		update("homeOnboardingChecklistDismissed", nil)
+		check(outcomeDefault, boolDefault, explicit(true))
 	}
 }

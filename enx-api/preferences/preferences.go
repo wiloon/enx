@@ -29,6 +29,10 @@ const (
 	// on /welcome (ADR-047 Decision 1a). Written by the page, not shown on
 	// the settings page. Not tied to payment state.
 	OnboardingCompleted Key = "onboardingCompleted"
+	// OnboardingOutcome records the first-run guide outcome (ADR-157).
+	OnboardingOutcome Key = "onboardingOutcome"
+	// HomeOnboardingChecklistDismissed records the independent Home checklist dismissal (ADR-157).
+	HomeOnboardingChecklistDismissed Key = "homeOnboardingChecklistDismissed"
 	// ExplanationLanguage: which language word explanations come in
 	// (ADR-129). An enum, open to every signed-in user; more
 	// languages are added as values, not as new keys.
@@ -120,6 +124,15 @@ var registry = map[Key]definition{
 		editable:     always,
 	},
 	OnboardingCompleted: {
+		defaultValue: off,
+		editable:     always,
+	},
+	OnboardingOutcome: {
+		allowed:      []string{"unset", "skipped", "completed"},
+		defaultValue: func(entitlement.Status) any { return "unset" },
+		editable:     always,
+	},
+	HomeOnboardingChecklistDismissed: {
 		defaultValue: off,
 		editable:     always,
 	},
