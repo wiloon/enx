@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-21 — Popup auth sessions (#2149)
+
+**Agent** — Codex
+
+**Lesson** — Subscribe to worker session notifications before querying. A confirmed account change remounts account-scoped popup state and invalidates late actions, while profile refreshes for the same subject preserve it.
+
 ## 2026-12-20 — Worker session notifications (#2146)
 
 **Agent** — Codex

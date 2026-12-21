@@ -1,7 +1,6 @@
 import { useAuthSession } from '@/lib/auth'
-import { sendToBackground } from '@/lib/messaging'
-import { errorAtom, signingOutAtom } from '@/store/atoms'
-import { useAtom, useAtomValue } from 'jotai'
+import { errorAtom } from '@/store/atoms'
+import { useAtom } from 'jotai'
 import { useEffect, type ReactNode } from 'react'
 import { ArrowRightIcon } from '@heroicons/react/24/outline'
 
@@ -22,9 +21,16 @@ export default function Login({
   children,
   beforeSignIn,
 }: LoginProps) {
-  const { isLoaded, isSignedIn } = useAuthSession()
+  const {
+    isLoaded,
+    isSignedIn,
+    pending,
+    failed,
+    retry,
+    signIn,
+    signInOnWebsite,
+  } = useAuthSession()
   const [error] = useAtom(errorAtom)
-  const signingOut = useAtomValue(signingOutAtom)
 
   useEffect(() => {
     if (isLoaded && isSignedIn) {
@@ -32,35 +38,50 @@ export default function Login({
     }
   }, [isLoaded, isSignedIn, onLoginSuccess])
 
+  const authError = failed && (
+    <div
+      role="alert"
+      className="mx-4 my-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive"
+    >
+      {failed === 'observe'
+        ? "Couldn't check your session."
+        : failed === 'signIn'
+          ? "Couldn't sign in."
+          : "Couldn't sign out."}
+      <button
+        type="button"
+        disabled={!!pending}
+        onClick={() => void retry()}
+        className="ml-2 rounded underline focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
+      >
+        Retry
+      </button>
+    </div>
+  )
+
   if (!isLoaded) {
+    if (failed) return authError
     return (
       <div className="flex items-center justify-center gap-2 px-4 py-12 text-sm text-muted-foreground">
         <span className="h-4 w-4 animate-spin rounded-full border-2 border-border border-t-muted-foreground" />
-        {signingOut ? 'Signing out…' : 'Loading…'}
+        {pending === 'signOut' ? 'Signing out…' : 'Loading…'}
       </div>
     )
   }
 
   if (isSignedIn) {
-    return <>{children}</>
-  }
-
-  // OAuth (Google/GitHub) can't complete inside the extension popup -- the
-  // popup is destroyed the moment it loses focus. Sign in on the website
-  // instead (full-page Clerk UI, OAuth works there); the extension then picks
-  // up the session automatically via the selected auth adapter's sync host.
-  //
-  // ADR-020: the background service worker opens the tab (the popup is already
-  // gone by the time chrome.tabs.create resolves), records the tab the user
-  // came from, and switches focus back once /extension/connected reports the
-  // sign-in.
-  const openWebSignIn = () => {
-    sendToBackground({ action: 'openWebSignIn' })
+    return (
+      <>
+        {authError}
+        {children}
+      </>
+    )
   }
 
   return (
     <>
       {beforeSignIn}
+      {authError}
       <section aria-labelledby="popup-sign-in-heading" className="px-4 py-6">
         <div className="flex flex-col items-center text-center">
           <h2
@@ -82,15 +103,22 @@ export default function Login({
 
         <button
           type="button"
-          onClick={openWebSignIn}
-          className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-2.5 text-sm font-medium text-brand-foreground shadow-md shadow-brand/25 transition hover:brightness-105 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          onClick={() => void signIn()}
+          disabled={!!pending}
+          className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-2.5 text-sm font-medium text-brand-foreground shadow-md shadow-brand/25 transition hover:brightness-105 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
         >
-          Sign in on the website
+          {pending === 'signIn'
+            ? 'Signing in…'
+            : signInOnWebsite
+              ? 'Sign in on the website'
+              : 'Sign in'}
           <ArrowRightIcon className="h-4 w-4" />
         </button>
-        <p className="mt-2.5 text-center text-[0.6875rem] leading-relaxed text-muted-foreground">
-          A new tab opens. Reopen this popup after signing in.
-        </p>
+        {signInOnWebsite && (
+          <p className="mt-2.5 text-center text-[0.6875rem] leading-relaxed text-muted-foreground">
+            A new tab opens. Reopen this popup after signing in.
+          </p>
+        )}
       </section>
     </>
   )

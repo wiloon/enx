@@ -1538,7 +1538,7 @@ const announceAuthorization = async (result: AuthorizationOutcome) => {
     // Another operation may have settled while the account observation ran.
     // Publish the current confirmed view for listeners that did not initiate it.
     const session = await readAuthSession()
-    if (session.isLoaded) {
+    if (session.isLoaded || session.observationFailed) {
       await Promise.resolve()
         .then(() =>
           chrome.runtime.sendMessage({

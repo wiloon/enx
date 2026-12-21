@@ -9,6 +9,8 @@ jest.mock('@/lib/auth/selectPopupAuth', () => {
   const { createElement } = require('react') as typeof import('react')
   const { AuthContext } =
     require('@/lib/auth/context') as typeof import('@/lib/auth/context')
+  const { fakePopupActions } =
+    require('@/test/fakePopupAuthHarness') as typeof import('@/test/fakePopupAuthHarness')
   /* eslint-enable @typescript-eslint/no-require-imports */
   const Provider = ({ children }: { children: ReactNode }) =>
     createElement(
@@ -21,7 +23,7 @@ jest.mock('@/lib/auth/selectPopupAuth', () => {
             ? { id: 'u1', fullName: 'Ada', primaryEmail: 'ada@example.com' }
             : null,
           sessionId: null,
-          signOut: async () => {},
+          ...fakePopupActions,
         },
       },
       children

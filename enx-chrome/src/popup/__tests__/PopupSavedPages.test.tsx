@@ -3,19 +3,12 @@
  * ADR-036). Seeds storage with literal pre-change keys, not through
  * storageKeyFor, so a wrong subject forwarded to useSavedPage fails the test.
  */
-import {
-  act,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 
 const PAGE_URL = 'https://example.com/article'
 
 // Bound in the selectPopupAuth mock factory (hoisted before imports).
-import { harness } from '@/test/fakePopupAuthHarness'
+import { harness, makeUser } from '@/test/fakePopupAuthHarness'
 
 jest.mock('@/config/env', () => ({
   config: {
@@ -43,18 +36,7 @@ jest.mock('@/components/CatglishLogo', () => {
 jest.mock('@/components/ArticleChoiceControl', () => () => null)
 jest.mock('@/components/LearningModeCard', () => () => null)
 jest.mock('@/components/DebugPanel', () => () => null)
-jest.mock('@/components/PopupStatsSection', () => () => null)
 jest.mock('@/components/PageReportPrompt', () => () => null)
-jest.mock('@/components/SendFeedback', () => ({
-  __esModule: true,
-  default: function MockSendFeedback({
-    children,
-  }: {
-    children: ReactNode
-  }) {
-    return <div>{children}</div>
-  },
-}))
 jest.mock('@/hooks/useActiveTabSidePanel', () => ({
   useActiveTabSidePanel: () => ({ open: false, toggle: jest.fn() }),
 }))
@@ -81,8 +63,9 @@ jest.mock('@/lib/learningModeStatus', () => ({
 }))
 
 jest.mock('@/lib/auth/selectPopupAuth', () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.mock factory
-  const mod = require('@/test/fakePopupAuthHarness') as typeof import('@/test/fakePopupAuthHarness')
+  const mod =
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.mock factory
+    require('@/test/fakePopupAuthHarness') as typeof import('@/test/fakePopupAuthHarness')
   const selectPopupAuth = jest.fn(() => ({ Provider: mod.FakeAuthProvider }))
   mod.harness.selectPopupAuth = selectPopupAuth
   return { selectPopupAuth }
@@ -91,9 +74,15 @@ jest.mock('@/lib/auth/selectPopupAuth', () => {
 import Popup from '../Popup'
 
 let stored: Record<string, unknown>
+const summary = {
+  stats: { wordsReadThisWeek: 500, vocabTotal: 42, vocabMastered: 7 },
+  billing: null,
+}
+const send = jest.mocked(chrome.runtime.sendMessage)
 
 beforeEach(() => {
-  harness.subject = 'user-a'
+  harness.user = makeUser('user-a')
+  send.mockReset().mockResolvedValue(summary)
   stored = {
     // Literal pre-change keys — not storageKeyFor(...).
     'savedPages:user-a': {
@@ -136,12 +125,41 @@ describe('Popup saved pages through the selected auth adapter', () => {
       within(screen.getByTestId('save-link-card')).getByText('Link saved')
     ).toBeInTheDocument()
 
-    const readStorage = jest.mocked(chrome.storage.local.get)
-    readStorage.mockClear()
+    expect(
+      screen.getByRole('link', { name: '42 words saved' })
+    ).toBeInTheDocument()
     await act(async () => {
-      harness.subject = 'user-b'
+      harness.user = { ...harness.user, fullName: 'Updated name' }
       harness.listeners.forEach(l => l())
     })
+    expect(screen.getByText('Updated name')).toBeInTheDocument()
+    expect(screen.getByText('Link saved')).toBeInTheDocument()
+    expect(
+      send.mock.calls.filter(
+        ([message]) => message.type === 'GET_POPUP_SUMMARY'
+      )
+    ).toHaveLength(1)
+    const readStorage = jest.mocked(chrome.storage.local.get)
+    readStorage.mockClear()
+    let finishRead!: (value: object) => void
+    readStorage.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finishRead = resolve
+        })
+    )
+    send.mockImplementationOnce(() => new Promise(() => {}))
+    await act(async () => {
+      harness.user = makeUser('user-b')
+      harness.listeners.forEach(l => l())
+    })
+
+    expect(screen.queryByText('Link saved')).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: '42 words saved' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Name user-b')).toBeInTheDocument()
+    await act(async () => finishRead({}))
 
     await waitFor(() => {
       expect(readStorage).toHaveBeenCalledWith('savedPages:user-b')
@@ -151,5 +169,38 @@ describe('Popup saved pages through the selected auth adapter', () => {
         )
       ).toBeInTheDocument()
     })
+  })
+
+  it('ignores a save response that arrives after switching accounts', async () => {
+    stored['savedPages:user-a'] = {}
+    let finishSave!: (value: object) => void
+    send.mockImplementation(message =>
+      message.type === 'savePage'
+        ? new Promise(resolve => {
+            finishSave = resolve
+          })
+        : Promise.resolve(summary)
+    )
+    render(<Popup />)
+    const button = await screen.findByTestId('save-link-save')
+    await act(async () => button.click())
+    await act(async () => {
+      harness.user = makeUser('user-b')
+      harness.listeners.forEach(listener => listener())
+    })
+    await screen.findByTestId('save-link-save')
+    await act(async () =>
+      finishSave({
+        success: true,
+        data: {
+          success: true,
+          created: true,
+          page: { id: 'late', url: PAGE_URL },
+        },
+      })
+    )
+    expect(stored['savedPages:user-a']).toEqual({})
+    expect(stored['savedPages:user-b']).toEqual({})
+    expect(screen.getByTestId('save-link-save')).toBeInTheDocument()
   })
 })

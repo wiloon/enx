@@ -78,6 +78,8 @@ export function createLogtoWorkerAuth(config: LogtoAuthConfig) {
     }
     return sync
   }
+  const sessionView = (): AuthSessionView =>
+    sync === 'unconfirmed' ? { ...view, observationFailed: true } : view
   const client: AuthClient = {
     hasSession: () => subject !== null,
     subject: () => subject,
@@ -148,7 +150,7 @@ export function createLogtoWorkerAuth(config: LogtoAuthConfig) {
       }
       if ((await observe()) !== 'present')
         throw new Error('Unconfirmed session')
-      return { success: true, session: view }
+      return { success: true, session: sessionView() }
     } catch (error) {
       return {
         success: false,
@@ -159,7 +161,7 @@ export function createLogtoWorkerAuth(config: LogtoAuthConfig) {
         ].includes(reason(error))
           ? 'cancelled'
           : 'error',
-        session: view,
+        session: sessionView(),
       }
     }
   }
@@ -180,7 +182,7 @@ export function createLogtoWorkerAuth(config: LogtoAuthConfig) {
     },
     sessionView: async () => {
       await enqueue(observe)
-      return view
+      return sessionView()
     },
     signOut: cleanup => {
       signIns.delete(config.appId)
@@ -198,8 +200,8 @@ export function createLogtoWorkerAuth(config: LogtoAuthConfig) {
           if (sync === 'absent') await cleanup()
           else failed = true
           return failed
-            ? { success: false, outcome: 'error', session: view }
-            : { success: true, session: view }
+            ? { success: false, outcome: 'error', session: sessionView() }
+            : { success: true, session: sessionView() }
         })
       )
     },

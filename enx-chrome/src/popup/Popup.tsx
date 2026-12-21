@@ -529,12 +529,19 @@ function PopupContent() {
   )
 }
 
+function AccountScope() {
+  const { user } = useAuthSession()
+  return (
+    <Provider key={user?.id}>
+      <PopupContent />
+    </Provider>
+  )
+}
+
 export default function Popup() {
   return (
     <popupAuth.Provider>
-      <Provider>
-        <PopupContent />
-      </Provider>
+      <AccountScope />
     </popupAuth.Provider>
   )
 }

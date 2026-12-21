@@ -4,7 +4,10 @@ import {
   useClerk,
   useUser,
 } from '@clerk/chrome-extension'
-import { useMemo, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
+import { usePopupActions } from '@/lib/auth/popupActions'
+import { sendToBackground } from '@/lib/messaging'
+import { sendRuntimeMessage } from '@/lib/extensionContext'
 import { AuthContext } from '@/lib/auth/context'
 import type { ClerkAuthConfig } from '@/lib/auth/config'
 import type { AuthUser } from '@/lib/auth/types'
@@ -28,19 +31,31 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
   const { sessionId } = useAuth()
   const clerk = useClerk()
 
-  const value = useMemo(
-    () => ({
-      isLoaded,
-      isSignedIn: Boolean(isSignedIn),
-      user: isSignedIn && user ? toAuthUser(user) : null,
-      sessionId: sessionId ?? null,
-      // Passing clerk.signOut() a callback skips navigation that would reload
-      // popup.html and force Clerk to start over. The session updates in
-      // place and the popup re-renders signed out.
-      signOut: () => clerk.signOut(() => {}),
-    }),
-    [isLoaded, isSignedIn, user, sessionId, clerk]
-  )
+  const { pending, failed, run } = usePopupActions()
+  const signIn = () =>
+    run('signIn', async () => {
+      const result = await sendToBackground({ action: 'openWebSignIn' })
+      if (!result?.success && (!result || result.outcome !== 'cancelled'))
+        throw new Error('Sign-in failed')
+    })
+  const signOut = () =>
+    run('signOut', async () => {
+      // The callback skips navigation that would reload popup.html.
+      await clerk.signOut(() => {})
+      await sendRuntimeMessage({ type: 'accountSignedOut' })
+    })
+  const value = {
+    isLoaded,
+    isSignedIn: Boolean(isSignedIn),
+    user: isSignedIn && user ? toAuthUser(user) : null,
+    sessionId: sessionId ?? null,
+    signInOnWebsite: true,
+    signIn,
+    signOut,
+    pending,
+    failed,
+    retry: failed === 'signOut' ? signOut : signIn,
+  }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

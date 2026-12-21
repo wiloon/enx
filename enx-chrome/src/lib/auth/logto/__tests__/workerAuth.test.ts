@@ -139,6 +139,19 @@ it('confirms absence only after reading empty persisted credentials', async () =
   expect(await client.classifySession()).toBe('unconfirmed')
 })
 
+it('identifies an unconfirmed observation without replacing the last confirmed session', async () => {
+  const adapter = createLogtoWorkerAuth(config)
+  const confirmed = await adapter.sessionView!()
+  mockRead.mockImplementationOnce(() => {
+    throw new Error('storage unavailable')
+  })
+  expect(await adapter.sessionView!()).toEqual({
+    ...confirmed,
+    observationFailed: true,
+  })
+  expect(await adapter.sessionView!()).toEqual(confirmed)
+})
+
 it('recovers a cached client after temporary initialization and storage failures', async () => {
   mockRead.mockImplementationOnce(() => {
     throw new Error('storage unavailable')
@@ -389,10 +402,15 @@ it('dispatches through the actual background listener and clears local state aft
     session: { isSignedIn: false },
   })
   expect(await cache.get('cat')).toBeUndefined()
-  expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
-    action: 'accountInvalidated',
-    cause: 'signed-out',
-  })
+  expect(
+    jest
+      .mocked(chrome.runtime.sendMessage)
+      .mock.calls.filter(
+        ([message]) =>
+          message?.action === 'accountInvalidated' &&
+          message.cause === 'signed-out'
+      )
+  ).toHaveLength(1)
   expect(await send('getAuthSession')).toMatchObject({
     isLoaded: true,
     isSignedIn: false,
