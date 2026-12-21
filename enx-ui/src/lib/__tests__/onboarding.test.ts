@@ -25,7 +25,7 @@ describe('welcomeLanding (ADR-047 Decision 1a)', () => {
 
   it('sends a returning user who just installed to /app', () => {
     expect(welcomeLanding({ ...newUser, onboardingCompleted: true })).toBe(
-      'app'
+      'steps'
     )
     expect(welcomeLanding({ ...newUser, hasLookedUp: true })).toBe('app')
   })
@@ -35,6 +35,26 @@ describe('welcomeLanding (ADR-047 Decision 1a)', () => {
       welcomeLanding({ ...newUser, fromInstall: false, hasLookedUp: true })
     ).toBe('done')
   })
+
+  it.each([
+    ['skipped', false, 'steps', 'done'],
+    ['completed', false, 'done', 'done'],
+    ['unset', true, 'steps', 'done'],
+    [undefined, true, 'steps', 'done'],
+    ['unset', false, 'steps', 'steps'],
+  ] as const)(
+    'resolves %s with legacy %s for Welcome and Home',
+    (outcome, legacy, welcome, home) => {
+      const input = {
+        ...newUser,
+        fromInstall: false,
+        onboardingCompleted: legacy,
+        onboardingOutcome: outcome,
+      }
+      expect(welcomeLanding(input)).toBe(welcome)
+      expect(welcomeLanding({ ...input, fromHome: true })).toBe(home)
+    }
+  )
 
   it('waits while sign-in state or history is unknown', () => {
     expect(welcomeLanding({ ...newUser, signedIn: undefined })).toBe('loading')

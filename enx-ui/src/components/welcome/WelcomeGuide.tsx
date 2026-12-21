@@ -49,6 +49,7 @@ import type { UiLanguage } from '@/lib/uiLanguage'
 import UiLanguageSwitch from '@/components/site/UiLanguageSwitch'
 import { Button } from '@/components/ui/button'
 import { unwrap } from '@/lib/apiResult'
+import type { PreferencesData } from '@/types'
 import type { TrialTerms } from '@/lib/trialTerms'
 
 // How often /welcome asks the extension for its status and re-reads the
@@ -129,12 +130,17 @@ export default function WelcomeGuide({
   )
   const pinSkipped = skippedThisVisit || savedPinSkipped
 
-  const preferences = useQuery({
+  const queryClient = useQueryClient()
+  const [locked, setLocked] = useState<WelcomeLanding | null>(null)
+  const preferencesQuery = {
     queryKey: ['preferences'],
     queryFn: async () => {
       const resp = await apiService.getPreferences()
       return unwrap(resp, 'Failed to load preferences')
     },
+  }
+  const preferences = useQuery({
+    ...preferencesQuery,
     enabled: signedIn === true,
   })
 
@@ -149,8 +155,7 @@ export default function WelcomeGuide({
     enabled: signedIn === true,
     // Only a user still on the guide is waiting for their first lookup.
     refetchInterval: (query) =>
-      preferences.data?.onboardingCompleted?.effective ||
-      (query.state.data?.vocab.total ?? 0) > 0
+      locked !== 'steps' || (query.state.data?.vocab.total ?? 0) > 0
         ? false
         : pollMs,
   })
@@ -175,9 +180,9 @@ export default function WelcomeGuide({
     signedIn,
     fromInstall,
     onboardingCompleted,
+    onboardingOutcome: preferences.data?.onboardingOutcome?.effective,
     hasLookedUp,
   })
-  const [locked, setLocked] = useState<WelcomeLanding | null>(null)
   if (locked === null && FINAL_LANDINGS.has(computed)) setLocked(computed)
   // The locked landing only holds while the visitor stays signed in.
   const landing = signedIn === true ? (locked ?? computed) : computed
@@ -238,22 +243,35 @@ export default function WelcomeGuide({
     'check'
   )
 
-  const queryClient = useQueryClient()
-  // Later visits in this session must see the flag, not the cached answer.
   const refreshPreferences = () =>
     queryClient.invalidateQueries({ queryKey: ['preferences'] })
 
+  // Resolve the capability from a confirmed response, including an initial
+  // read still in flight when the user chooses to leave.
+  const saveOutcome = async (outcome: 'skipped' | 'completed') => {
+    const current =
+      queryClient.getQueryData<PreferencesData>(['preferences']) ??
+      (await queryClient.fetchQuery(preferencesQuery))
+    if (
+      outcome === 'skipped' &&
+      current.onboardingOutcome?.effective === 'completed'
+    )
+      return
+    const response = await apiService.updatePreferences({
+      onboardingCompleted: true,
+      ...(current.onboardingOutcome ? { onboardingOutcome: outcome } : {}),
+    })
+    if (!response.success) throw new Error(response.error || 'Failed to save')
+    if (response.data) {
+      await queryClient.cancelQueries({ queryKey: ['preferences'] })
+      queryClient.setQueryData(['preferences'], response.data)
+    }
+  }
+
   const recordCompleted = useMutation({
-    mutationFn: async () => {
-      const resp = await apiService.updatePreferences({
-        onboardingCompleted: true,
-      })
-      if (!resp.success) throw new Error(resp.error || 'Failed to save')
-      return resp
-    },
+    mutationFn: () => saveOutcome('completed'),
     retry: 1,
-    // Cleared here, not in an effect: the guide may unmount while the write
-    // is pending, and the saved progress must still be spent on success.
+    // Saved progress must be spent even if the guide unmounts during the write.
     onSuccess: clearSavedTried,
     onSettled: refreshPreferences,
   })
@@ -281,13 +299,12 @@ export default function WelcomeGuide({
   // A failed write still leaves: the guide showing once more is the cheap
   // mistake (Decision 1a).
   const recordSkipped = async () => {
-    const response = await apiService.updatePreferences({
-      onboardingCompleted: true,
-    })
-    if (response.success && response.data) {
-      // Discard an older read before publishing the server's updated preferences.
-      await queryClient.cancelQueries({ queryKey: ['preferences'] })
-      queryClient.setQueryData(['preferences'], response.data)
+    // Completion owns the write once the guide has finished this visit.
+    if (reachedDone) return
+    try {
+      await saveOutcome('skipped')
+    } catch {
+      // A failed read or write must still allow the visitor to leave.
     }
     void refreshPreferences()
   }

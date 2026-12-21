@@ -141,23 +141,29 @@ export type PreferenceKey =
   // ADR-047: written by /welcome, never shown on the settings page.
   | 'onboardingCompleted'
 
-// The enum preference (ADR-129). Plain strings: the server may
+// Enum preferences (ADR-129, ADR-157). Plain strings: the server may
 // hold a value this build doesn't know.
-export interface ExplanationLanguageView {
+export interface EnumPreferenceView {
   value: string | null
   effective: string
   editable: boolean
 }
 
+export type ExplanationLanguageView = EnumPreferenceView
+
 export type PreferencesData = Record<PreferenceKey, PreferenceView> & {
   // Missing from an older server's response.
   explanationLanguage?: ExplanationLanguageView
+  onboardingOutcome?: EnumPreferenceView
 }
 
 // A partial update: null returns the key to its default.
 export type PreferenceChanges = Partial<
   Record<PreferenceKey, boolean | null>
-> & { explanationLanguage?: string | null }
+> & {
+  explanationLanguage?: string | null
+  onboardingOutcome?: 'skipped' | 'completed' | null
+}
 
 export interface CheckoutSessionData {
   url: string
