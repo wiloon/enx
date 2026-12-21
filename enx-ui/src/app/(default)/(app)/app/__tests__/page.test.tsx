@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AppHome from '../page'
@@ -11,6 +11,7 @@ jest.mock('@/services/api', () => ({
     getStatsOverview: jest.fn(),
     getBillingMe: jest.fn(),
     getPreferences: jest.fn(),
+    updatePreferences: jest.fn(),
   },
 }))
 
@@ -20,8 +21,14 @@ jest.mock('@/lib/navigation', () => ({
     mode === 'replace' ? replace(url) : undefined,
 }))
 
-jest.mock('@/hooks/useAuth', () => ({
-  useAuth: () => ({ user: { username: 'yue wang' } }),
+const auth = {
+  isLoaded: true,
+  isSignedIn: true,
+  subject: 'account-a',
+  user: { username: 'yue wang' },
+}
+jest.mock('@/auth/context', () => ({
+  useAuthContext: () => auth,
 }))
 
 jest.mock('@/hooks/useExtensionStatus', () => ({
@@ -67,15 +74,22 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return renderWithIntl(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <AppHome />
     </QueryClientProvider>
   )
+  const view = renderWithIntl(tree())
+  return { ...view, refresh: () => view.rerender(tree()) }
 }
 
 beforeEach(() => {
   jest.clearAllMocks()
+  Object.assign(auth, {
+    isLoaded: true,
+    isSignedIn: true,
+    subject: 'account-a',
+  })
   ;(apiService.getPreferences as jest.Mock).mockResolvedValue({
     success: true,
     data: { onboardingCompleted: { effective: true } },
@@ -429,4 +443,157 @@ it('keeps legacy users with lookups on Home even without a completion flag', asy
   renderPage()
   await screen.findByText('Today')
   expect(replace).not.toHaveBeenCalled()
+})
+
+const closeName = 'Dismiss onboarding checklist'
+const prefs = (dismissed: boolean, editable = true) => ({
+  success: true,
+  data: {
+    onboardingCompleted: { effective: true },
+    homeOnboardingChecklistDismissed: {
+      effective: dismissed,
+      editable,
+      value: dismissed,
+    },
+  },
+})
+
+it('dismisses only after a confirmed save and shows actual zero statistics without an install banner', async () => {
+  mockOverview.mockResolvedValue(overview())
+  mockExtensionStatus.mockReturnValue('not-installed')
+  setRuntimeEnv({ ENX_EXTENSION_WEB_STORE_URL: STORE_URL })
+  ;(apiService.getPreferences as jest.Mock).mockResolvedValue(prefs(false))
+  let confirm!: (reply: ReturnType<typeof prefs>) => void
+  const update = apiService.updatePreferences as jest.Mock
+  update.mockReturnValue(
+    new Promise((resolve) => {
+      confirm = resolve
+    })
+  )
+  renderPage()
+  const close = await screen.findByRole('button', { name: closeName })
+  fireEvent.click(close)
+  await waitFor(() => expect(close).toBeDisabled())
+  fireEvent.click(close)
+  expect(screen.getByText(CARD_HEADING)).toBeVisible()
+  expect(update.mock.calls).toEqual([
+    [{ homeOnboardingChecklistDismissed: true }],
+  ])
+  await act(async () => confirm(prefs(true)))
+  const strip = await screen.findByRole('link', { name: /Today/ })
+  expect(within(strip).getAllByText('0')).toHaveLength(4)
+  expect(screen.queryByText(CARD_HEADING)).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('link', { name: 'Add to Chrome' })
+  ).not.toBeInTheDocument()
+  expect(replace).not.toHaveBeenCalled()
+})
+
+it.each(['failed', 'unconfirmed', 'missing confirmation'])(
+  'keeps the checklist retryable after a %s save',
+  async (failure) => {
+    mockOverview.mockResolvedValue(overview())
+    ;(apiService.getPreferences as jest.Mock).mockResolvedValue(prefs(false))
+    const update = apiService.updatePreferences as jest.Mock
+    update
+      .mockResolvedValueOnce(
+        failure === 'failed'
+          ? { success: false }
+          : failure === 'unconfirmed'
+            ? prefs(false)
+            : { success: true, data: {} }
+      )
+      .mockResolvedValueOnce(prefs(true))
+    renderPage()
+    const close = await screen.findByRole('button', { name: closeName })
+    fireEvent.click(close)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/try again/i)
+    expect(close).toBeEnabled()
+    expect(screen.getByText(CARD_HEADING)).toBeVisible()
+    fireEvent.click(close)
+    expect(await screen.findByText('Today')).toBeVisible()
+  }
+)
+
+it.each([undefined, false])(
+  'does not offer unsupported dismissal (editable: %s)',
+  async (editable) => {
+    mockOverview.mockResolvedValue(overview())
+    if (editable === false)
+      (apiService.getPreferences as jest.Mock).mockResolvedValue(
+        prefs(false, false)
+      )
+    renderPage()
+    await screen.findByText(CARD_HEADING)
+    expect(
+      screen.queryByRole('button', { name: closeName })
+    ).not.toBeInTheDocument()
+    expect(apiService.updatePreferences).not.toHaveBeenCalled()
+  }
+)
+
+it('restores a persisted dismissal on reload and after signing in again', async () => {
+  mockOverview.mockResolvedValue(overview())
+  ;(apiService.getPreferences as jest.Mock).mockResolvedValue(prefs(true))
+  const first = renderPage()
+  expect(await screen.findByText('Today')).toBeVisible()
+  first.unmount()
+  const second = renderPage()
+  await screen.findByText('Today')
+  auth.isSignedIn = false
+  second.refresh()
+  expect(screen.queryByText('Today')).not.toBeInTheDocument()
+  auth.isSignedIn = true
+  second.refresh()
+  await screen.findByText('Today')
+  expect(screen.queryByText(CARD_HEADING)).not.toBeInTheDocument()
+})
+
+it('waits for authentication and ignores a previous account read', async () => {
+  auth.isLoaded = false
+  mockOverview.mockResolvedValue(overview())
+  const read = apiService.getPreferences as jest.Mock
+  let finish!: (reply: ReturnType<typeof prefs>) => void
+  read
+    .mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    .mockResolvedValue(prefs(false))
+  const view = renderPage()
+  await settle()
+  expect(read).not.toHaveBeenCalled()
+  auth.isLoaded = true
+  view.refresh()
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+  auth.subject = 'account-b'
+  view.refresh()
+  expect(await screen.findByRole('button', { name: closeName })).toBeEnabled()
+  await act(async () => finish(prefs(true)))
+  expect(screen.getByText(CARD_HEADING)).toBeVisible()
+})
+
+it('isolates a populated cache and late dismissal write on account switch', async () => {
+  mockOverview.mockResolvedValue(overview())
+  const read = apiService.getPreferences as jest.Mock
+  read.mockResolvedValue(prefs(false))
+  let finish!: (reply: ReturnType<typeof prefs>) => void
+  ;(apiService.updatePreferences as jest.Mock).mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve
+    })
+  )
+  const view = renderPage()
+  fireEvent.click(await screen.findByRole('button', { name: closeName }))
+  await waitFor(() =>
+    expect(apiService.updatePreferences).toHaveBeenCalledTimes(1)
+  )
+  auth.subject = 'account-b'
+  view.refresh()
+  expect(await screen.findByRole('button', { name: closeName })).toBeEnabled()
+  expect(read).toHaveBeenCalledTimes(2)
+  await act(async () => finish(prefs(true)))
+  expect(screen.getByText(CARD_HEADING)).toBeVisible()
+  expect(screen.getByRole('button', { name: closeName })).toBeEnabled()
 })

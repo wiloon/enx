@@ -18,12 +18,12 @@ import { unwrap } from '@/lib/apiResult'
 /** Days in the sparkline; the server sends exactly this many, zero-filled. */
 const SPARKLINE_DAYS = 7
 
-export default function StatStrip() {
+export default function StatStrip({ subject }: { subject: string }) {
   // Same query key as the page's own overview call, so the two share one
   // request rather than racing: Home needs `vocab.total` to choose between
   // onboarding and this strip, and this strip needs the rest of the payload.
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['stats-overview'],
+    queryKey: ['stats-overview', subject],
     queryFn: async () => {
       const resp = await apiService.getStatsOverview()
       return unwrap(resp, 'Failed to load statistics')

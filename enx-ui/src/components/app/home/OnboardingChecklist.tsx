@@ -1,7 +1,7 @@
 'use client'
 
 import { useTranslations } from 'next-intl'
-import { ArrowRight, Check } from 'lucide-react'
+import { ArrowRight, Check, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { homeChecklistSteps } from '@/lib/onboarding'
 import { SITE } from '@/lib/site'
@@ -9,11 +9,17 @@ import type { ExtensionStatus } from '@/hooks/useExtensionStatus'
 
 // What a brand-new user sees instead of the workbench (ADR-027 decision 1,
 // form one). The same steps as /welcome, shortened (ADR-047 Decision 6).
-// The steps are done on /welcome, so the card has one way there: its button.
+// The steps are done on /welcome, reached through the primary button.
 export default function OnboardingChecklist({
   status,
+  onDismiss,
+  dismissPending,
+  dismissFailed,
 }: {
   status: ExtensionStatus
+  onDismiss?: () => void
+  dismissPending: boolean
+  dismissFailed: boolean
 }) {
   // Home is an English-only page, so these titles resolve in English.
   const t = useTranslations('Onboarding')
@@ -23,13 +29,29 @@ export default function OnboardingChecklist({
   const done = steps.filter((step) => step.status === 'done').length
 
   return (
-    <section className="rounded-lg border bg-card p-5 text-card-foreground">
-      <div className="flex items-baseline justify-between gap-3">
+    <section className="relative rounded-lg border bg-card p-5 text-card-foreground">
+      <div
+        className={`flex items-baseline justify-between gap-3 ${onDismiss ? 'pr-8' : ''}`}
+      >
         <h3 className="text-base font-semibold">Try {SITE.name} in 1 minute</h3>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
           {done} of {steps.length}
         </span>
       </div>
+      {onDismiss && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="absolute right-3 top-3 size-8 text-muted-foreground focus-visible:ring-brand/60"
+          aria-label="Dismiss onboarding checklist"
+          title="Dismiss onboarding checklist"
+          disabled={dismissPending}
+          onClick={onDismiss}
+        >
+          <X aria-hidden />
+        </Button>
+      )}
       <p className="mt-1 text-sm text-muted-foreground">
         Read a short sample article and look up your first word.
       </p>
@@ -67,6 +89,11 @@ export default function OnboardingChecklist({
           <ArrowRight aria-hidden />
         </a>
       </Button>
+      {dismissFailed && (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          Could not dismiss the checklist. Please try again.
+        </p>
+      )}
     </section>
   )
 }

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { NextIntlClientProvider } from 'next-intl'
 import WelcomeGuide from '../WelcomeGuide'
-import { useAuth } from '@/hooks/useAuth'
+import { useAuthContext } from '@/auth/context'
 import { apiService } from '@/services/api'
 import en from '../../../../messages/en.json'
 import zh from '../../../../messages/zh.json'
@@ -21,7 +21,7 @@ jest.mock('@/services/api', () => ({
     getStatsOverview: jest.fn(),
   },
 }))
-jest.mock('@/hooks/useAuth', () => ({ useAuth: jest.fn() }))
+jest.mock('@/auth/context', () => ({ useAuthContext: jest.fn() }))
 jest.mock('@/lib/navigation', () => ({ navigateFully: jest.fn() }))
 
 // The route refresh re-renders the page in the language the cookie now holds;
@@ -95,9 +95,10 @@ beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
   document.cookie = 'catglish_ui_language=; Max-Age=0; Path=/'
-  ;(useAuth as jest.Mock).mockReturnValue({
-    isLoading: false,
-    isAuthenticated: false,
+  ;(useAuthContext as jest.Mock).mockReturnValue({
+    isLoaded: true,
+    isSignedIn: false,
+    subject: null,
   })
   const html = document.documentElement
   html.removeAttribute('data-enx-learning')
@@ -150,9 +151,10 @@ describe('WelcomeGuide in Chinese', () => {
 
   it('records the skip and lands on the Chinese home when a signed-in visitor clicks the logo', async () => {
     document.cookie = 'catglish_ui_language=zh; Path=/'
-    ;(useAuth as jest.Mock).mockReturnValue({
-      isLoading: false,
-      isAuthenticated: true,
+    ;(useAuthContext as jest.Mock).mockReturnValue({
+      isLoaded: true,
+      isSignedIn: true,
+      subject: 'account-a',
     })
     ;(apiService.getPreferences as jest.Mock).mockResolvedValue({
       success: true,

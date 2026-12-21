@@ -24,6 +24,8 @@ status: accepted (amended by ADR-157)
 
 ## Context
 
+Home 引导清单的关闭状态由 [ADR-157](adr-157-onboarding-outcome-and-checklist-dismissal.md) 定义。零查词用户在账号偏好确认关闭后显示正常工作台（包括真实零值统计），同一条件下不显示安装提示；侧边栏 Check setup 仍可进入 Welcome。旧 API 未提供关闭偏好时保留清单。
+
 ### 现状：`/app` 是什么样
 
 `src/app/(app)/app/page.tsx` 现在是一个 `SHORTCUTS` 常量数组渲染的四宫格：Word Lookup / Rephrase / Reading Stats / Billing，每张卡是「标题 + 两三行功能说明 + 一个 `w-full` 的实心按钮 `Go to X`」。按钮用 `Button` 的默认 variant，`--primary` 是 shadcn scaffold 带来的中性近黑 `oklch(0.205 0 0)`，所以四个满宽黑块并排。

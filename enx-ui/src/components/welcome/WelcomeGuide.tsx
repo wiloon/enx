@@ -21,7 +21,8 @@ import {
   CircleDot,
   CircleSlash,
 } from 'lucide-react'
-import { useAuth } from '@/hooks/useAuth'
+import { useAuthContext } from '@/auth/context'
+import { PREFERENCES_KEY } from '@/lib/preferences'
 import { useExtensionStatusPoll } from '@/hooks/useExtensionStatusPoll'
 import { useLearningModeMark } from '@/hooks/useLearningModeMark'
 import { useLookedUpMark } from '@/hooks/useLookedUpMark'
@@ -109,8 +110,9 @@ export default function WelcomeGuide({
   const t = useTranslations('Welcome')
   const locale = useLocale() as UiLanguage
   const home = hrefInUiLanguage('/', locale, currentUiDefaultLanguage())
-  const { isLoading, isAuthenticated } = useAuth()
-  const signedIn = isLoading ? undefined : isAuthenticated
+  const { isLoaded, isSignedIn, subject } = useAuthContext()
+  const signedIn =
+    !isLoaded || (isSignedIn && !subject) ? undefined : isSignedIn
   const learningMark = useLearningModeMark()
   const lookedUpMark = useLookedUpMark()
   const [latched, setLatched] = useState(false)
@@ -136,7 +138,7 @@ export default function WelcomeGuide({
   // not bring the steps back. Only a signed-in user can finish.
   const [reachedDone, setReachedDone] = useState(false)
   const preferencesQuery = {
-    queryKey: ['preferences'],
+    queryKey: [...PREFERENCES_KEY, subject],
     queryFn: async () => {
       const resp = await apiService.getPreferences()
       return unwrap(resp, 'Failed to load preferences')
@@ -150,7 +152,7 @@ export default function WelcomeGuide({
   // Lookups ever made: the word list grows from a lookup anywhere (same
   // signal as Home, ADR-027).
   const lookups = useQuery({
-    queryKey: ['stats-overview'],
+    queryKey: ['stats-overview', subject],
     queryFn: async () => {
       const resp = await apiService.getStatsOverview()
       return unwrap(resp, 'Failed to load statistics')
@@ -246,13 +248,16 @@ export default function WelcomeGuide({
   )
 
   const refreshPreferences = () =>
-    queryClient.invalidateQueries({ queryKey: ['preferences'] })
+    queryClient.invalidateQueries({
+      queryKey: preferencesQuery.queryKey,
+      exact: true,
+    })
 
   // Resolve the capability from a confirmed response, including an initial
   // read still in flight when the user chooses to leave.
   const saveOutcome = async (outcome: 'skipped' | 'completed') => {
     const current =
-      queryClient.getQueryData<PreferencesData>(['preferences']) ??
+      queryClient.getQueryData<PreferencesData>(preferencesQuery.queryKey) ??
       (await queryClient.fetchQuery<PreferencesData>(preferencesQuery))
     if (
       outcome === 'skipped' &&
@@ -265,8 +270,11 @@ export default function WelcomeGuide({
     })
     if (!response.success) throw new Error(response.error || 'Failed to save')
     if (response.data) {
-      await queryClient.cancelQueries({ queryKey: ['preferences'] })
-      queryClient.setQueryData(['preferences'], response.data)
+      await queryClient.cancelQueries({
+        queryKey: preferencesQuery.queryKey,
+        exact: true,
+      })
+      queryClient.setQueryData(preferencesQuery.queryKey, response.data)
     }
   }
 

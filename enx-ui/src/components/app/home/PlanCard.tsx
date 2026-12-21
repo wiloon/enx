@@ -14,9 +14,9 @@ import { unwrap } from '@/lib/apiResult'
 // Plan + credit balance (ADR-027 decision 10). The remaining free-lookup
 // allowance belongs on this card too, but it only becomes computable for
 // every user once ADR-029 lands, so it is not rendered yet.
-export default function PlanCard() {
+export default function PlanCard({ subject }: { subject: string }) {
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['billing-me'],
+    queryKey: ['billing-me', subject],
     queryFn: async () => {
       const resp = await apiService.getBillingMe()
       return unwrap(resp, 'Failed to load billing')
