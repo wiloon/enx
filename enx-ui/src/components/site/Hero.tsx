@@ -17,7 +17,7 @@ export default function Hero() {
   const { subscriptionPlans } = usePlanPresentation()
   const cn = currentEdition() === 'cn'
   return (
-    <section className="mx-auto max-w-6xl px-4 pt-16 pb-10 text-center sm:px-6 sm:pt-24">
+    <section className="mx-auto max-w-6xl px-4 pt-12 pb-8 text-center sm:px-6 sm:pt-18">
       {/* The headline stays English on /zh: it is the product's claim, and
           the visitors are learning English (owner decision, #1200). */}
       <h1
@@ -34,10 +34,10 @@ export default function Hero() {
           {t('gloss')}
         </p>
       )}
-      <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground">
+      <p className="mx-auto mt-5 max-w-2xl text-lg text-muted-foreground">
         {t('subtitle')}
       </p>
-      <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+      <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
         {cn ? (
           <>
             {/* The China review site has no extension listing yet: a
