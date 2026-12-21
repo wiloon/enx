@@ -150,6 +150,7 @@ export type PreferencesData = Record<PreferenceKey, PreferenceView> & {
   explanationLanguageSwitch?: PreferenceView
   explanationLanguage?: ExplanationLanguageView
   onboardingOutcome?: PreferenceView<string>
+  homeOnboardingChecklistDismissed?: PreferenceView
 }
 
 // A partial update: null returns the key to its default.
@@ -159,6 +160,7 @@ export type PreferenceChanges = Partial<
   explanationLanguageSwitch?: boolean | null
   explanationLanguage?: string | null
   onboardingOutcome?: 'skipped' | 'completed' | null
+  homeOnboardingChecklistDismissed?: boolean | null
 }
 
 export interface CheckoutSessionData {

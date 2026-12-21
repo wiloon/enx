@@ -4,8 +4,10 @@ import { useEffect } from 'react'
 import { currentEdition } from '@/lib/runtimeEnv'
 import { navigateFully } from '@/lib/navigation'
 import { welcomeLanding } from '@/lib/onboarding'
-import { useQuery } from '@tanstack/react-query'
-import { useAuth } from '@/hooks/useAuth'
+import { useIsMutating, useQuery } from '@tanstack/react-query'
+import { useAuthContext } from '@/auth/context'
+import { useSavePreference } from '@/hooks/useSavePreference'
+import { PREFERENCES_KEY } from '@/lib/preferences'
 import { useExtensionStatus } from '@/hooks/useExtensionStatus'
 import { apiService } from '@/services/api'
 import ExtensionBanner from '@/components/app/home/ExtensionBanner'
@@ -25,8 +27,21 @@ import { unwrap } from '@/lib/apiResult'
 // answers better, and it made the reader -- one of several ways in, and not
 // the main one -- look like the product.
 export default function AppHome() {
+  const { isLoaded, isSignedIn, subject, user } = useAuthContext()
+  if (!isLoaded || !isSignedIn || !subject) return null
+  return (
+    <AccountHome key={subject} subject={subject} username={user?.username} />
+  )
+}
+
+function AccountHome({
+  subject,
+  username,
+}: {
+  subject: string
+  username?: string
+}) {
   const china = currentEdition() === 'cn'
-  const { user } = useAuth()
   const extensionStatus = useExtensionStatus()
 
   // Whether this user has done anything yet. The word list is the broadest
@@ -38,7 +53,7 @@ export default function AppHome() {
     isLoading,
     isError,
   } = useQuery({
-    queryKey: ['stats-overview'],
+    queryKey: ['stats-overview', subject],
     queryFn: async () => {
       const resp = await apiService.getStatsOverview()
       return unwrap(resp, 'Failed to load statistics')
@@ -47,7 +62,8 @@ export default function AppHome() {
 
   const hasData = (overview?.vocab.total ?? 0) > 0
   const preferences = useQuery({
-    queryKey: ['preferences'],
+    queryKey: [...PREFERENCES_KEY, subject],
+    staleTime: 0,
     queryFn: async () => {
       const resp = await apiService.getPreferences()
       return unwrap(resp, 'Failed to load preferences')
@@ -74,8 +90,25 @@ export default function AppHome() {
     // page load gives each its own document language.
     if (needsGuide && landing === 'steps') navigateFully('/welcome', 'replace')
   }, [needsGuide, landing])
-  const showOnboarding = needsGuide && landing === 'done'
-  const name = user?.username ? `, ${user.username}` : ''
+  const dismissal = preferences.data?.homeOnboardingChecklistDismissed
+  const saveDismissal = useSavePreference('homeOnboardingChecklistDismissed', {
+    subject,
+  })
+  const savingDismissal =
+    useIsMutating({
+      mutationKey: [
+        ...PREFERENCES_KEY,
+        subject,
+        'homeOnboardingChecklistDismissed',
+      ],
+    }) > 0
+  const showOnboarding =
+    needsGuide && landing === 'done' && dismissal?.effective !== true
+  const canDismiss =
+    preferences.isSuccess &&
+    dismissal?.editable === true &&
+    dismissal.effective === false
+  const name = username ? `, ${username}` : ''
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-6 md:p-8">
@@ -93,11 +126,16 @@ export default function AppHome() {
           Opening your setup guide…
         </p>
       ) : showOnboarding ? (
-        <OnboardingChecklist status={extensionStatus} />
+        <OnboardingChecklist
+          status={extensionStatus}
+          onDismiss={canDismiss ? () => saveDismissal.mutate(true) : undefined}
+          dismissPending={savingDismissal || preferences.isFetching}
+          dismissFailed={saveDismissal.isError}
+        />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_16rem]">
-          <StatStrip />
-          <PlanCard />
+          <StatStrip subject={subject} />
+          <PlanCard subject={subject} />
         </div>
       )}
 

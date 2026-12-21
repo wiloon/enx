@@ -5,29 +5,45 @@ import { apiService } from '@/services/api'
 import type { PreferenceChanges, PreferencesData } from '@/types'
 
 type EditableField =
-  'explanationLanguage' | 'explanationLanguageSwitch' | 'aiWordFallback'
+  | 'explanationLanguage'
+  | 'explanationLanguageSwitch'
+  | 'aiWordFallback'
+  | 'homeOnboardingChecklistDismissed'
 
 export function useSavePreference<Field extends EditableField>(
   field: Field,
   options?: {
     onSaved?: (confirmed: PreferencesData) => void
     refetchOnError?: boolean
+    subject?: string
   }
 ) {
   const client = useQueryClient()
+  const queryKey = options?.subject
+    ? [...PREFERENCES_KEY, options.subject]
+    : PREFERENCES_KEY
 
   return useMutation({
     // TanStack Query queues writes to the same field in its mutation cache,
     // which outlives the component that submitted them.
-    scope: { id: `preferences:${field}` },
-    mutationFn: async (value: NonNullable<PreferenceChanges[Field]>) =>
-      unwrap(
+    scope: { id: `${queryKey.join(':')}:${field}` },
+    mutationKey: [...queryKey, field],
+    mutationFn: async (value: NonNullable<PreferenceChanges[Field]>) => {
+      const confirmed = unwrap(
         await apiService.updatePreferences({ [field]: value }),
         'Could not save the setting'
-      ),
+      )
+      if (
+        field === 'homeOnboardingChecklistDismissed' &&
+        confirmed[field]?.effective !== value
+      ) {
+        throw new Error('Could not confirm checklist dismissal')
+      }
+      return confirmed
+    },
     onSuccess: async (confirmed) => {
-      await client.cancelQueries({ queryKey: PREFERENCES_KEY })
-      client.setQueryData<PreferencesData>(PREFERENCES_KEY, (current) =>
+      await client.cancelQueries({ queryKey, exact: true })
+      client.setQueryData<PreferencesData>(queryKey, (current) =>
         reconcilePreference(current, confirmed, field)
       )
       if (field === 'explanationLanguage') {
@@ -37,7 +53,7 @@ export function useSavePreference<Field extends EditableField>(
     },
     onError: () => {
       if (options?.refetchOnError) {
-        return client.invalidateQueries({ queryKey: PREFERENCES_KEY })
+        return client.invalidateQueries({ queryKey, exact: true })
       }
     },
   })
