@@ -337,7 +337,7 @@ export default function ReaderPage() {
           <div className="flex items-center gap-3">
             {draft.length === 0 && (
               <Button asChild variant="ghost" size="sm">
-                <Link href="/reader/sample">Try a sample</Link>
+                <Link href="/reader/sample?source=reader">Try a sample</Link>
               </Button>
             )}
             {nearLimit && (
