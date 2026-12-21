@@ -191,9 +191,16 @@ function resolveChinaTarget(
         /^https?:\/\//i.test(value) &&
         !parsed.username &&
         !parsed.password &&
+        !parsed.search &&
+        !parsed.hash &&
+        !/[?#]/.test(value) &&
         (!originOnly || /^https?:\/\/[^/?#\\]+\/?$/i.test(value))
       ) {
-        return originOnly ? parsed.origin : value
+        if (originOnly) return parsed.origin
+        if (key === 'VITE_CN_API_BASE_URL') {
+          return parsed.origin + parsed.pathname.replace(/\/+$/, '')
+        }
+        return value
       }
     } catch {
       // Report the input key below.

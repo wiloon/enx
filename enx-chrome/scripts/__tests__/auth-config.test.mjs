@@ -78,6 +78,10 @@ const cnEnv = JSON.parse(
 const cnModes = ['production-cn', 'homelab-cn']
 
 for (const mode of cnModes) {
+  test(`rejects ${mode} selection under a global build mode`, () => {
+    assert.throws(() => resolveBuildTarget('production', { ...cnEnv, VITE_ENV: mode }), /VITE_ENV/)
+  })
+
   test(`${mode} uses only trimmed CN inputs`, () => {
     const target = resolveBuildTarget(mode, {
       ...Object.fromEntries(Object.entries(cnEnv).map(([key, value]) => [key, ` ${value} `])),
@@ -106,6 +110,15 @@ for (const mode of cnModes) {
     assert.equal(stamp.VITE_CLERK_PUBLISHABLE_KEY, undefined)
   })
 
+  test(`${mode} normalizes the API base URL for requests and permissions`, () => {
+    const target = resolveBuildTarget(mode, {
+      ...cnEnv,
+      VITE_CN_API_BASE_URL: 'HTTPS://API.CN.EXAMPLE.COM/service///',
+    })
+    assert.equal(stampedEnv(target).VITE_API_BASE_URL, 'https://api.cn.example.com/service')
+    assert.ok(buildManifest(base, target, '1.0.0').host_permissions.includes('https://api.cn.example.com/service/*'))
+  })
+
   test(`${mode} rejects invalid inputs and conflicting selection`, () => {
     for (const key of Object.keys(cnEnv)) {
       for (const value of [undefined, ' ']) {
@@ -115,7 +128,7 @@ for (const mode of cnModes) {
         assert.throws(() => resolveBuildTarget(mode, { ...cnEnv, [key]: 'invalid' }), new RegExp(key))
       }
       if (key.endsWith('URL') || key.endsWith('ENDPOINT') || key.endsWith('RESOURCE')) {
-        for (const value of ['https://user:pass@example.com', 'ftp://example.com', 'https:example.com']) {
+        for (const value of ['https://user:pass@example.com', 'ftp://example.com', 'https:example.com', 'https://example.com?query', 'https://example.com#fragment']) {
           assert.throws(() => resolveBuildTarget(mode, { ...cnEnv, [key]: value }), new RegExp(key))
         }
       }
