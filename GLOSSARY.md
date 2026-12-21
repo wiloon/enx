@@ -429,3 +429,10 @@ _Avoid_: 设计文档（`docs/*_DESIGN.md` 那种写完不再更新的）、规�
 **模块（module）**：
 一个用户看得见的能力，有自己的入口和代码区域，有大约 5 份以上 ADR 或跨不止一个子项目；一个**模块文档**只描述一个模块。横切维度（如**解释语言**）只在一条术语装不下时才单独成文。见 adr-142。
 _Avoid_: 子项目（enx-api / enx-ui / enx-chrome 是子项目，不是模块）、Go 包
+
+
+### 首次使用引导（enx-ui）
+
+**首次引导结果（onboarding outcome）**：账号的首次使用引导状态，区分未设置、已跳过与已完成。见 adr-157。
+
+**Home 引导清单关闭（Home onboarding checklist dismissal）**：用户按账号持久化的关闭 Home 引导清单的选择。见 adr-157。
