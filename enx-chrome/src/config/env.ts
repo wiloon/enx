@@ -5,7 +5,7 @@
 // stamps only that one into the bundle; this module reads the stamped values.
 // It must not import TARGETS, or every target ships in every build (#231).
 
-import type { AuthConfig, AuthProviderId } from '@/lib/auth/config'
+import { decodeAuthConfig, type AuthConfig } from '@/lib/auth/config'
 import { readBuildEnv, type BuildEnvKey } from './buildEnv'
 import { resolveTargetName, type TargetName } from './targets'
 
@@ -13,9 +13,7 @@ export interface EnvConfig {
   apiBaseUrl: string
   frontendBaseUrl: string
   /**
-   * Per-provider auth config (ADR-036). Stamped from the build target; today
-   * always `clerk`. syncHost is where the session cookie is read — not where
-   * the sign-in tab goes (frontendBaseUrl).
+   * Per-provider auth config (ADR-036), stamped from the build target.
    */
   auth: AuthConfig
   // enx-ui origins: the web -> extension channel (ADR-019), the Reader
@@ -44,18 +42,7 @@ if (!environment) {
   throw new Error(`[ENX Config] Unknown VITE_ENV value: ${stamped('VITE_ENV')}`)
 }
 
-const authProvider = stamped('VITE_AUTH_PROVIDER') as AuthProviderId
-if (authProvider !== 'clerk') {
-  throw new Error(
-    `[ENX Config] Unsupported auth provider stamped as ${authProvider}`
-  )
-}
-
-const auth: AuthConfig = {
-  provider: 'clerk',
-  publishableKey: stamped('VITE_CLERK_PUBLISHABLE_KEY'),
-  syncHost: stamped('VITE_CLERK_SYNC_HOST'),
-}
+const auth = decodeAuthConfig(readBuildEnv)
 
 // The API server is fixed per build: there is no runtime override (a stale
 // `apiBaseUrl` key in chrome.storage.local is simply not read).

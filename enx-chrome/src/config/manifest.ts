@@ -16,6 +16,7 @@ interface ContentScript {
 }
 
 interface Manifest {
+  permissions?: string[]
   host_permissions?: string[]
   content_scripts?: ContentScript[]
   [key: string]: unknown
@@ -31,12 +32,17 @@ export function buildManifest(
   const uiPatterns = target.uiOrigins.map(origin => `${origin}/*`)
   const rssxPatterns = target.rssxOrigins.map(origin => `${origin}/*`)
   const sitePatterns = target.contentScriptOrigins.map(origin => `${origin}/*`)
-  const clerkHost = clerkFrontendApiHost(target.auth.publishableKey)
-  // Cookie events are checked against the cookie's host, without the web
-  // server's port. Port-specific access lets Clerk read a cookie by URL but
-  // misses onChanged notifications on a development host such as localhost.
-  const cookieHost = new URL(target.auth.syncHost)
-  cookieHost.port = ''
+  const authHosts: string[] = []
+  if (target.auth.provider === 'clerk') {
+    const clerkHost = clerkFrontendApiHost(target.auth.publishableKey)
+    // Cookie events require portless host access.
+    const cookieHost = new URL(target.auth.syncHost)
+    cookieHost.port = ''
+    authHosts.push(`${cookieHost.origin}/*`)
+    if (clerkHost) authHosts.push(`https://${clerkHost}/*`)
+  } else {
+    authHosts.push(`${new URL(target.auth.endpoint).origin}/*`)
+  }
 
   // So a non-production build is recognisable in chrome://extensions and in the
   // toolbar, instead of two identical-looking "Catglish" entries. The name is a
@@ -52,8 +58,7 @@ export function buildManifest(
     ...(base.host_permissions ?? []),
     `${target.apiBaseUrl}/*`,
     ...uiPatterns,
-    `${cookieHost.origin}/*`,
-    ...(clerkHost ? [`https://${clerkHost}/*`] : []),
+    ...authHosts,
     // The E2E helpers read the fixture tab's URL (ADR-119); RSSX needs no
     // host permission to receive the content script.
     ...sitePatterns,
@@ -79,6 +84,12 @@ export function buildManifest(
     // The same tag-derived version also feeds __APP_VERSION__, so the two can
     // never disagree.
     version,
+    permissions: unique([
+      ...(base.permissions ?? []).filter(
+        permission => permission !== 'cookies' && permission !== 'identity'
+      ),
+      target.auth.provider === 'clerk' ? 'cookies' : 'identity',
+    ]),
     host_permissions: hostPermissions,
     content_scripts: contentScripts,
     // ADR-019: exactly the enx-ui origins, never more.

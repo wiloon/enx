@@ -9,9 +9,15 @@
 // Keep this file free of `import.meta` / `process` so it stays loadable from
 // the Vite config (Node) and from Jest (CommonJS) as well as the browser.
 
-import type { AuthConfig, AuthProviderId } from '../lib/auth/config.ts'
+import {
+  decodeAuthConfig,
+  type ClerkAuthConfig,
+  type AuthConfig,
+  type AuthProviderId,
+} from '../lib/auth/config.ts'
 
 export type { AuthConfig, AuthProviderId }
+export { clerkFrontendApiHost } from '../lib/auth/config.ts'
 
 export type TargetName =
   'development' | 'homelab' | 'homelab-test' | 'production' | 'test'
@@ -58,13 +64,13 @@ const LOCAL_UI_ORIGIN = 'http://localhost:3000'
 const clerkAuth = (
   publishableKey: string,
   syncHost: string
-): AuthConfig => ({
+): ClerkAuthConfig => ({
   provider: 'clerk',
   publishableKey,
   syncHost,
 })
 
-export const TARGETS: Record<TargetName, Target> = {
+export const TARGETS = {
   development: {
     name: 'development',
     // enx-api's dev server (`port` in enx-api/config.toml).
@@ -125,7 +131,7 @@ export const TARGETS: Record<TargetName, Target> = {
     rssxOrigins: [],
     contentScriptOrigins: [],
   },
-}
+} satisfies Record<TargetName, Target>
 
 export const DEFAULT_TARGET: TargetName = 'homelab'
 
@@ -150,22 +156,22 @@ export function resolveTargetName(
 }
 
 /**
- * Override URLs and Clerk settings without changing the target's provider.
+ * Override URLs and auth settings without changing the target's provider.
  */
 export function applyOverrides(
   target: Target,
   env: Record<string, string | undefined>
 ): Target {
+  const defaults = stampedEnv(target)
   return {
     ...target,
     apiBaseUrl: env.VITE_API_BASE_URL || target.apiBaseUrl,
     frontendBaseUrl: env.VITE_FRONTEND_BASE_URL || target.frontendBaseUrl,
-    auth: {
-      ...target.auth,
-      publishableKey:
-        env.VITE_CLERK_PUBLISHABLE_KEY || target.auth.publishableKey,
-      syncHost: env.VITE_CLERK_SYNC_HOST || target.auth.syncHost,
-    },
+    auth: decodeAuthConfig(key =>
+      key === 'VITE_AUTH_PROVIDER'
+        ? target.auth.provider
+        : (env[key] ?? defaults[key])
+    ),
     uiOrigins: originList(env.VITE_ENX_UI_ORIGINS) ?? target.uiOrigins,
     contentScriptOrigins:
       originList(env.VITE_CONTENT_SCRIPT_ORIGINS) ??
@@ -191,6 +197,21 @@ export function resolveBuildTarget(
   mode: string,
   env: Record<string, string | undefined>
 ): Target {
+  // Build-only fixture: no China deployment or release target is activated.
+  if (mode === 'logto-fixture') {
+    return applyOverrides(
+      {
+        ...TARGETS.test,
+        auth: {
+          provider: 'logto',
+          endpoint: 'https://logto.example.com',
+          appId: 'fixture-app',
+          resource: 'https://api.example.com',
+        },
+      },
+      env
+    )
+  }
   const name =
     resolveTargetName(env.VITE_ENV) ?? resolveTargetName(mode) ?? DEFAULT_TARGET
   return applyOverrides(TARGETS[name], env)
@@ -206,23 +227,17 @@ export function stampedEnv(target: Target): Record<string, string> {
     VITE_API_BASE_URL: target.apiBaseUrl,
     VITE_FRONTEND_BASE_URL: target.frontendBaseUrl,
     VITE_AUTH_PROVIDER: target.auth.provider,
-    VITE_CLERK_PUBLISHABLE_KEY: target.auth.publishableKey,
-    VITE_CLERK_SYNC_HOST: target.auth.syncHost,
+    ...(target.auth.provider === 'clerk'
+      ? {
+          VITE_CLERK_PUBLISHABLE_KEY: target.auth.publishableKey,
+          VITE_CLERK_SYNC_HOST: target.auth.syncHost,
+        }
+      : {
+          VITE_LOGTO_ENDPOINT: target.auth.endpoint,
+          VITE_LOGTO_APP_ID: target.auth.appId,
+          VITE_LOGTO_RESOURCE: target.auth.resource,
+        }),
     VITE_ENX_UI_ORIGINS: target.uiOrigins.join(','),
     VITE_RSSX_ORIGINS: target.rssxOrigins.join(','),
-  }
-}
-
-/**
- * Clerk's Frontend API host is base64-encoded inside the publishable key, so the
- * matching host permission follows the key instead of being hardcoded.
- */
-export function clerkFrontendApiHost(publishableKey: string): string | null {
-  const encoded = publishableKey.replace(/^pk_(test|live)_/, '')
-  try {
-    const decoded = atob(encoded).replace(/\$$/, '')
-    return /^[a-z0-9.-]+$/i.test(decoded) ? decoded : null
-  } catch {
-    return null
   }
 }
