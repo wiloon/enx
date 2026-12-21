@@ -191,7 +191,7 @@ function resolveChinaTarget(
         /^https?:\/\//i.test(value) &&
         !parsed.username &&
         !parsed.password &&
-        (!originOnly || (parsed.pathname === '/' && !value.includes('?') && !value.includes('#')))
+        (!originOnly || /^https?:\/\/[^/?#\\]+\/?$/i.test(value))
       ) {
         return originOnly ? parsed.origin : value
       }
@@ -205,7 +205,9 @@ function resolveChinaTarget(
   try {
     const bytes = Buffer.from(manifestKey, 'base64')
     const key = createPublicKey({ key: bytes, format: 'der', type: 'spki' })
-    if (key.export({ format: 'der', type: 'spki' }).toString('base64') !== manifestKey) {
+    if (
+      key.export({ format: 'der', type: 'spki' }).toString('base64') !== manifestKey
+    ) {
       throw new Error('Noncanonical public key')
     }
   } catch {
@@ -229,8 +231,8 @@ function resolveChinaTarget(
 }
 
 /**
- * The target a build is stamped with: VITE_ENV, else the Vite mode, picks the
- * entry (homelab if neither is known), then the per-URL overrides apply.
+ * CN modes require matching VITE_ENV and CN-specific configuration. Global
+ * targets resolve VITE_ENV first, then mode, then homelab, with overrides.
  */
 export function resolveBuildTarget(
   mode: string,

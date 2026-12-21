@@ -120,7 +120,7 @@ for (const mode of cnModes) {
         }
       }
     }
-    for (const suffix of ['/path', '?query', '#fragment']) {
+    for (const suffix of ['/path', '/path/..', '?query', '#fragment']) {
       assert.throws(() => resolveBuildTarget(mode, { ...cnEnv, VITE_CN_FRONTEND_BASE_URL: cnEnv.VITE_CN_FRONTEND_BASE_URL + suffix }), /VITE_CN_FRONTEND_BASE_URL/)
     }
     for (const value of ['', 'unknown', 'prod', ...cnModes.filter(name => name !== mode)]) {

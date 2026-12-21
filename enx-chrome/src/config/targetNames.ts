@@ -1,5 +1,11 @@
 export type TargetName =
-  'development' | 'homelab' | 'homelab-test' | 'production' | 'test' | 'production-cn' | 'homelab-cn'
+  | 'development'
+  | 'homelab'
+  | 'homelab-test'
+  | 'production'
+  | 'test'
+  | 'production-cn'
+  | 'homelab-cn'
 
 const ALIASES: Record<string, TargetName> = {
   dev: 'development',
@@ -22,4 +28,3 @@ export function resolveTargetName(
 ): TargetName | undefined {
   return value ? ALIASES[value.trim().toLowerCase()] : undefined
 }
-
