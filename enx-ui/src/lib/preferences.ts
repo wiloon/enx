@@ -1,4 +1,4 @@
-import type { PreferencesData } from '@/types/preferences'
+import type { PreferencesData } from '@/types'
 
 export const PREFERENCES_KEY = ['preferences']
 

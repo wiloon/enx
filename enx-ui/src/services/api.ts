@@ -22,6 +22,8 @@ import {
   BetaProgram,
   CreditTransactionPage,
   ExplanationLanguage,
+  type PreferenceChanges,
+  type PreferencesData,
   FeedbackKind,
   FeedbackStatus,
   ReaderDocument,
@@ -44,7 +46,6 @@ import {
 import type { AdminBetaProgram, JoinCreditsExpiry } from '@/types/adminBeta'
 import type { BetaInviteWithExpiry } from '@/types/betaInvite'
 import type { MeWithBeta } from '@/types/meBeta'
-import type { PreferenceChanges, PreferencesData } from '@/types/preferences'
 import {
   ACCOUNT_DISABLED_MESSAGE,
   EMAIL_REQUIRED_MESSAGE,

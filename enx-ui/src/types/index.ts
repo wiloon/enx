@@ -147,6 +147,7 @@ export type ExplanationLanguageView = PreferenceView<string>
 
 export type PreferencesData = Record<PreferenceKey, PreferenceView> & {
   // Missing from an older server's response.
+  explanationLanguageSwitch?: PreferenceView
   explanationLanguage?: ExplanationLanguageView
   onboardingOutcome?: PreferenceView<string>
 }
@@ -155,6 +156,7 @@ export type PreferencesData = Record<PreferenceKey, PreferenceView> & {
 export type PreferenceChanges = Partial<
   Record<PreferenceKey, boolean | null>
 > & {
+  explanationLanguageSwitch?: boolean | null
   explanationLanguage?: string | null
   onboardingOutcome?: 'skipped' | 'completed' | null
 }
