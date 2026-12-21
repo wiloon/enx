@@ -51,6 +51,8 @@ const ENVIRONMENT_TAGS: Record<
   { text: string; build: string } | null
 > = {
   production: null,
+  'production-cn': { text: 'CN', build: 'China' },
+  'homelab-cn': { text: 'LAB CN', build: 'HomeLab China' },
   homelab: { text: 'LAB', build: 'HomeLab' },
   'homelab-test': { text: 'LAB TEST', build: 'HomeLab Test' },
   development: { text: 'DEV', build: 'Development' },

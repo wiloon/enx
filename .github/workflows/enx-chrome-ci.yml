@@ -73,3 +73,6 @@ jobs:
 
       - name: Build Logto auth fixture
         run: pnpm build:auth-fixture
+
+      - name: Build China production and HomeLab
+        run: node scripts/build-cn-fixtures.mjs

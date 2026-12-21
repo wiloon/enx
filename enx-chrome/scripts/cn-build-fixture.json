@@ -1,0 +1,8 @@
+{
+  "VITE_CN_API_BASE_URL": "https://api.cn.example.com",
+  "VITE_CN_FRONTEND_BASE_URL": "https://cn.example.com",
+  "VITE_CN_LOGTO_ENDPOINT": "https://login.cn.example.com",
+  "VITE_CN_LOGTO_APP_ID": "fixture-cn-app",
+  "VITE_CN_LOGTO_RESOURCE": "https://api.cn.example.com",
+  "VITE_CN_MANIFEST_KEY": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlOj6GYG2vPRKtBlhr9R4XyLOMYi76aoVHUTjq9cZGGfOYLKADoi+ZI9gCJIxPtDGBbpZ+GNGc9lLBpHjyNMKVNyoAQRWXoO9y9N9etuc0bZ+nhNKRu3b9CGCWrVwf+BoziHPAMcnU2WoPGzXoi34bAy06DEgoY1kXCAoT73FOT1HqElJ/IpzA6CVz+pwsaVrzqulAHkXBL8YufTy7qkV5QQA+PnZlVCwYHG8kz5sT355Dz+JZw6IspZz63E8NyYTcon153ETx1mXdFRUp7b1RcsfHWsd5Chtnr4c6RMvouC6YhVG2nf9zvcsjnF7R0qIW6KmORk6GtwvukVn7VTEwwIDAQAB"
+}

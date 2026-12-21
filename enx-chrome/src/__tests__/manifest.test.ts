@@ -7,7 +7,6 @@ import {
   resolveBuildTarget,
   TARGETS,
   type Target,
-  type TargetName,
 } from '../config/targets'
 
 const base = JSON.parse(
@@ -44,7 +43,7 @@ const stamp = (target: Target): StampedManifest =>
   buildManifest(base, target, VERSION) as unknown as StampedManifest
 
 describe('manifest stamping (ADR-019)', () => {
-  const targetNames: TargetName[] = ['development', 'homelab', 'production']
+  const targetNames: (keyof typeof TARGETS)[] = ['development', 'homelab', 'production']
 
   // The extension must run on enx-ui's own pages (so the Reader page gets the
   // same click-to-lookup as any article site) AND accept the

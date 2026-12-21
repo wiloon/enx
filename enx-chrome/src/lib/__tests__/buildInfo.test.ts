@@ -8,6 +8,8 @@ describe('environmentTag', () => {
   })
 
   it.each([
+    ['production-cn', 'CN', `China build (${api})`],
+    ['homelab-cn', 'LAB CN', `HomeLab China build (${api})`],
     ['homelab', 'LAB', `HomeLab build (${api})`],
     ['homelab-test', 'LAB TEST', `HomeLab Test build (${api})`],
     ['development', 'DEV', `Development build (${api})`],
@@ -36,6 +38,12 @@ describe('describeBuild', () => {
         'Commit 1a2b3c4',
         'Built 2026-10-13 08:05 UTC',
       ].join('\n')
+    )
+  })
+
+  it.each(['production-cn', 'homelab-cn'])('includes %s in build details', environment => {
+    expect(describeBuild({ version: '1.0.0', environment }).details).toBe(
+      `Catglish v1.0.0 (${environment})`
     )
   })
 
