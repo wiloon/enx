@@ -69,6 +69,7 @@ test('Clerk stamp decodes and keeps Clerk permissions', () => {
   assert.ok(!manifest.permissions.includes('identity'))
   assert.ok(manifest.host_permissions.includes('https://clerk.catglish.com/*'))
   assert.equal(manifest.key, base.key)
+  assert.equal(extensionId(manifest.key), 'combdcldlodkikjfhjbdbogjlfmnbjkf')
 })
 
 const cnEnv = JSON.parse(

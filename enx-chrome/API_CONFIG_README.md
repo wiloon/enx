@@ -1,6 +1,6 @@
 # API Configuration Guide
 
-The API server, website and Clerk instance an extension build talks to are
+The API server, website and identity provider an extension build talks to are
 fixed when it is built. There is no runtime switch: the Options page only shows
 what the build was made for.
 
@@ -8,7 +8,7 @@ what the build was made for.
 
 **File**: `src/config/targets.ts`
 
-One entry per deployment. `vite.config.ts` picks the entry from the Vite mode
+One target per deployment. `vite.config.ts` picks the entry from the Vite mode
 (or `VITE_ENV`) at build time, applies any overrides, and stamps the result
 into the generated `manifest.json` (`src/config/manifest.ts`) and into the
 bundle, where `src/config/env.ts` reads it. Only the selected target ends up in
@@ -23,7 +23,7 @@ values.
 
 ## Overrides
 
-Individual values can be overridden per build without editing the table:
+Global target values can be overridden per build without editing the table:
 `VITE_API_BASE_URL`, `VITE_FRONTEND_BASE_URL`, `VITE_CLERK_PUBLISHABLE_KEY`,
 `VITE_CLERK_SYNC_HOST`, `VITE_ENX_UI_ORIGINS` and `VITE_CONTENT_SCRIPT_ORIGINS`
 (both comma-separated). Set them in the environment or in a `.env` /
@@ -33,7 +33,7 @@ Individual values can be overridden per build without editing the table:
 VITE_API_BASE_URL=http://192.168.50.71:8090 task build
 ```
 
-`VITE_ENV` in `.env` forces a target regardless of the mode:
+For global builds, the resolved `VITE_ENV` selects the target ahead of the mode:
 
 ```bash
 VITE_ENV=development
