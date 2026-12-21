@@ -67,11 +67,7 @@ export default defineConfig(async ({ mode }) => {
         ) as unknown as ManifestV3Export,
       }),
       ...(upload.plugin
-        ? [
-            (await import('@sentry/vite-plugin')).sentryVitePlugin(
-              upload.plugin
-            ),
-          ]
+        ? [(await import('@sentry/vite-plugin')).sentryVitePlugin(upload.plugin)]
         : []),
     ],
     define: {
