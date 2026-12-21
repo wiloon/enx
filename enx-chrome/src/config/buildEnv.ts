@@ -10,6 +10,9 @@ export type BuildEnvKey =
   | 'VITE_AUTH_PROVIDER'
   | 'VITE_CLERK_PUBLISHABLE_KEY'
   | 'VITE_CLERK_SYNC_HOST'
+  | 'VITE_LOGTO_ENDPOINT'
+  | 'VITE_LOGTO_APP_ID'
+  | 'VITE_LOGTO_RESOURCE'
   | 'VITE_ENX_UI_ORIGINS'
   | 'VITE_RSSX_ORIGINS'
   | 'VITE_SENTRY_DSN'
@@ -32,6 +35,12 @@ export const readBuildEnv = (key: BuildEnvKey): string | undefined => {
       return import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
     case 'VITE_CLERK_SYNC_HOST':
       return import.meta.env.VITE_CLERK_SYNC_HOST
+    case 'VITE_LOGTO_ENDPOINT':
+      return import.meta.env.VITE_LOGTO_ENDPOINT
+    case 'VITE_LOGTO_APP_ID':
+      return import.meta.env.VITE_LOGTO_APP_ID
+    case 'VITE_LOGTO_RESOURCE':
+      return import.meta.env.VITE_LOGTO_RESOURCE
     case 'VITE_ENX_UI_ORIGINS':
       return import.meta.env.VITE_ENX_UI_ORIGINS
     case 'VITE_RSSX_ORIGINS':

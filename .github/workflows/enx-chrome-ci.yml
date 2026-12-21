@@ -70,3 +70,6 @@ jobs:
       # .env.production, the same build the store zip is made from.
       - name: Typecheck and build
         run: pnpm build:prod
+
+      - name: Build Logto auth fixture
+        run: pnpm build:auth-fixture

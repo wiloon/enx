@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 import { resolve } from 'path'
 import { defineConfig, loadEnv } from 'vite'
 import manifest from './manifest.json' with { type: 'json' }
+import { checkAuthChunks } from './scripts/auth-chunks.mjs'
 import { gitCommit, gitVersion } from './scripts/version.mjs'
 import { buildManifest } from './src/config/manifest.ts'
 import {
@@ -44,6 +45,16 @@ export default defineConfig(async ({ mode }) => {
 
   return {
     plugins: [
+      {
+        name: 'check-auth-chunks',
+        apply: 'build',
+        generateBundle: {
+          order: 'post',
+          handler(_options, bundle) {
+            checkAuthChunks(target.auth.provider, bundle)
+          },
+        },
+      },
       tailwindcss(),
       react(),
       crx({
@@ -56,7 +67,11 @@ export default defineConfig(async ({ mode }) => {
         ) as unknown as ManifestV3Export,
       }),
       ...(upload.plugin
-        ? [(await import('@sentry/vite-plugin')).sentryVitePlugin(upload.plugin)]
+        ? [
+            (await import('@sentry/vite-plugin')).sentryVitePlugin(
+              upload.plugin
+            ),
+          ]
         : []),
     ],
     define: {
@@ -91,15 +106,25 @@ export default defineConfig(async ({ mode }) => {
       },
     },
     resolve: {
-      alias: {
-        '@': resolve(import.meta.dirname, './src'),
-      },
+      alias: [
+        ...(target.auth.provider === 'logto'
+          ? ['selectWorkerAuth', 'selectPopupAuth'].map(entry => ({
+              find: `@/lib/auth/${entry}`,
+              replacement: resolve(
+                import.meta.dirname,
+                `./src/lib/auth/logto/${entry}.ts`
+              ),
+            }))
+          : []),
+        { find: '@', replacement: resolve(import.meta.dirname, './src') },
+      ],
     },
     build: {
       // Separate output dir per target so a homelab build and a production build
       // can sit on disk at the same time -- each gets loaded unpacked into its
       // own Chrome profile instead of one overwriting the other.
-      outDir: `dist-${targetName}`,
+      outDir:
+        mode === 'logto-fixture' ? 'dist-logto-fixture' : `dist-${targetName}`,
       sourcemap: upload.sourcemap,
       // The large chunks are vendor code that's already appropriately code-split
       // and mostly lazy-loaded (Clerk's clerk-js + its per-feature chunks, incl.

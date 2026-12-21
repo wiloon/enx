@@ -753,6 +753,7 @@ tasks:
       - fnm exec --using=.node-version -- pnpm lint
       - fnm exec --using=.node-version -- pnpm test
       - fnm exec --using=.node-version -- pnpm build:prod
+      - fnm exec --using=.node-version -- pnpm build:auth-fixture
 
   ci:copied-files:
     desc: "Mirror .github/workflows/copied-files.yml (enx-ui's copies of enx-chrome modules match)"

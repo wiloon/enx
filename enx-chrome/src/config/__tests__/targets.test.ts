@@ -4,6 +4,8 @@ import {
   stampedEnv,
 } from '../targets'
 
+const overrideKey = 'pk_live_' + btoa('clerk.example.com$').replace(/=+$/, '')
+
 // What vite.config.ts stamps into a build: the Vite mode (or VITE_ENV) picks a
 // target, then per-URL VITE_* overrides apply on top.
 describe('resolveBuildTarget', () => {
@@ -20,18 +22,19 @@ describe('resolveBuildTarget', () => {
   })
 
   // ADR-036: every declared target resolves to the clerk provider for now.
-  it.each([
-    'development',
-    'homelab',
-    'homelab-test',
-    'production',
-    'test',
-  ])('resolves the %s target to the clerk auth provider', mode => {
-    const target = resolveBuildTarget(mode, {})
-    expect(target.auth.provider).toBe('clerk')
-    expect(target.auth.publishableKey).toMatch(/^pk_/)
-    expect(target.auth.syncHost).toMatch(/^https?:\/\//)
-  })
+  it.each(['development', 'homelab', 'homelab-test', 'production', 'test'])(
+    'resolves the %s target to the clerk auth provider',
+    mode => {
+      const target = resolveBuildTarget(mode, {})
+      expect(target.auth.provider).toBe('clerk')
+      expect(target.auth).toMatchObject({
+        publishableKey: expect.stringMatching(/^pk_/),
+      })
+      expect(target.auth).toMatchObject({
+        syncHost: expect.stringMatching(/^https?:\/\//),
+      })
+    }
+  )
 
   it('lets VITE_ENV win over the Vite mode', () => {
     expect(resolveBuildTarget('development', { VITE_ENV: 'prod' }).name).toBe(
@@ -46,15 +49,19 @@ describe('resolveBuildTarget', () => {
   it('applies the per-URL overrides', () => {
     const target = resolveBuildTarget('production', {
       VITE_API_BASE_URL: 'http://192.168.50.71:8090',
-      VITE_CLERK_PUBLISHABLE_KEY: 'pk_live_x',
+      VITE_CLERK_PUBLISHABLE_KEY: overrideKey,
       VITE_CLERK_SYNC_HOST: 'https://clerk.override.example',
       VITE_ENX_UI_ORIGINS: 'https://a.example, https://b.example',
     })
     expect(target.name).toBe('production')
     expect(target.apiBaseUrl).toBe('http://192.168.50.71:8090')
     expect(target.frontendBaseUrl).toBe('https://catglish.com')
-    expect(target.auth.publishableKey).toBe('pk_live_x')
-    expect(target.auth.syncHost).toBe('https://clerk.override.example')
+    expect(target.auth).toMatchObject({
+      publishableKey: overrideKey,
+    })
+    expect(target.auth).toMatchObject({
+      syncHost: 'https://clerk.override.example',
+    })
     expect(target.auth.provider).toBe('clerk')
     expect(target.uiOrigins).toEqual(['https://a.example', 'https://b.example'])
   })
@@ -63,12 +70,14 @@ describe('resolveBuildTarget', () => {
     const stamped = stampedEnv(
       resolveBuildTarget('production', {
         VITE_AUTH_PROVIDER: 'unrelated-provider',
-        VITE_CLERK_PUBLISHABLE_KEY: 'pk_live_x',
+        VITE_CLERK_PUBLISHABLE_KEY: overrideKey,
         VITE_CLERK_SYNC_HOST: 'https://clerk.override.example',
       })
     )
     expect(stamped.VITE_AUTH_PROVIDER).toBe('clerk')
-    expect(stamped.VITE_CLERK_PUBLISHABLE_KEY).toBe('pk_live_x')
+    expect(stamped.VITE_CLERK_PUBLISHABLE_KEY).toBe(
+      overrideKey
+    )
     expect(stamped.VITE_CLERK_SYNC_HOST).toBe('https://clerk.override.example')
   })
 
@@ -77,7 +86,9 @@ describe('resolveBuildTarget', () => {
   it('keeps the homelab-test build on the enx-test hosts only', () => {
     const target = resolveBuildTarget('homelab-test', {})
     expect(target.frontendBaseUrl).toBe('https://enx-test.wiloon.lab')
-    expect(target.auth.syncHost).toBe('https://enx-test.wiloon.lab')
+    expect(target.auth).toMatchObject({
+      syncHost: 'https://enx-test.wiloon.lab',
+    })
     expect(target.auth.provider).toBe('clerk')
     expect(target.uiOrigins).toEqual([
       'http://localhost:3000',
@@ -141,7 +152,7 @@ describe('stampedEnv', () => {
     const stamped = JSON.stringify(
       stampedEnv(
         resolveBuildTarget('production', {
-          VITE_CLERK_PUBLISHABLE_KEY: 'pk_live_x',
+          VITE_CLERK_PUBLISHABLE_KEY: overrideKey,
         })
       )
     )

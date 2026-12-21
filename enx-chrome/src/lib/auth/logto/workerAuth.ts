@@ -8,18 +8,16 @@ import type {
 } from '@/lib/auth/types'
 import type { SessionSync } from '@/lib/sessionSync'
 
-export interface LogtoAuthConfig {
-  endpoint: string
-  appId: string
-  resource: string
-}
+import type { LogtoAuthConfig } from '@/lib/auth/config'
 
 // The SDK persists tokens by app ID. Clearing its cache and refreshing must
 // be ordered with every other mint using that storage, including other adapters.
 const tokenQueues = new Map<string, Promise<unknown>>()
 const signIns = new Map<string, Promise<AuthorizationOutcome>>()
 
-export function createLogtoWorkerAuth(config: LogtoAuthConfig) {
+export function createLogtoWorkerAuth(
+  config: Omit<LogtoAuthConfig, 'provider'>
+) {
   const createSdk = () =>
     new LogtoClient({
       endpoint: config.endpoint,

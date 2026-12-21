@@ -7,6 +7,9 @@ type EnvModule = typeof import('../env')
 const BUILD_ENV_KEYS = [
   'VITE_ENV',
   'MODE',
+  'VITE_LOGTO_ENDPOINT',
+  'VITE_LOGTO_APP_ID',
+  'VITE_LOGTO_RESOURCE',
   'VITE_API_BASE_URL',
   'VITE_ENX_UI_ORIGINS',
   'VITE_BUILD_COMMIT',
@@ -102,5 +105,21 @@ describe('build target', () => {
     })
     expect(config.apiBaseUrl).toBe('http://192.168.50.71:8090')
     expect(config.uiOrigins).toEqual(['https://a.example', 'https://b.example'])
+  })
+})
+
+it('decodes the Logto fixture target with public configuration overrides', () => {
+  expect(
+    loadEnv({
+      MODE: 'logto-fixture',
+      VITE_LOGTO_ENDPOINT: 'https://login.example.com',
+      VITE_LOGTO_APP_ID: 'fixture-app',
+      VITE_LOGTO_RESOURCE: 'https://api.example.com',
+    }).config.auth
+  ).toEqual({
+    provider: 'logto',
+    endpoint: 'https://login.example.com',
+    appId: 'fixture-app',
+    resource: 'https://api.example.com',
   })
 })
