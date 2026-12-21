@@ -128,9 +128,12 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
     await start.focus()
     await page.keyboard.press('Shift+Tab')
     await expect(close).toBeFocused()
-    expect(
-      await close.evaluate((el) => getComputedStyle(el).boxShadow)
-    ).not.toBe('none')
+    await expect
+      .poll(() => close.evaluate((el) => el.matches(':focus-visible')))
+      .toBe(true)
+    await expect
+      .poll(() => close.evaluate((el) => getComputedStyle(el).boxShadow))
+      .toContain('0px 0px 0px 3px')
     expect(
       await Promise.all(
         [heading, steps, start].map((locator) => locator.boundingBox())
@@ -139,6 +142,25 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
     await expect(
       page.getByRole('link', { name: 'Check setup' })
     ).toHaveAttribute('href', '/welcome')
+    await page.route('**/api/me/preferences', (route) => {
+      if (route.request().method() !== 'PUT') return route.fallback()
+      expect(route.request().postDataJSON()).toEqual({
+        homeOnboardingChecklistDismissed: true,
+      })
+      return route.fulfill({
+        json: {
+          homeOnboardingChecklistDismissed: {
+            value: true,
+            editable: true,
+            effective: true,
+          },
+        },
+      })
+    })
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('link', { name: /Today/ })).toBeVisible()
+    await expect(close).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Check setup' })).toBeVisible()
   })
 
   test(

@@ -40,7 +40,7 @@ adr-046 去掉了正文里的「Article processed • Click words for translatio
   - 未登录或登录状态尚未确定：不写任何东西，按普通链接去 `/`（与此时的 Skip setup 相同）；以后作为新用户登录仍会进入 `/welcome`。
   - 带修饰键的点击（Cmd/Ctrl/Shift/Alt，新标签页打开）按普通链接处理，不写 `onboardingCompleted`。
 - Skip setup 本身不变（已登录去 `/app`，否则去 `/`）。
-- 为什么视同跳过：否则已登录用户从 logo 离开后，每次打开 `/app` 都会被送回 `/welcome`。跳过的用户仍会被提醒安装：Home 显示 `OnboardingChecklist`（零查词）或 `ExtensionBanner`（未检测到扩展），侧边栏的「Check setup」（#873）可重新打开 `/welcome`。
+- 为什么视同跳过：否则已登录用户从 logo 离开后，每次打开 `/app` 都会被送回 `/welcome`。跳过的用户在 Home 上的清单与安装提示遵循 [ADR-157](adr-157-onboarding-outcome-and-checklist-dismissal.md)，侧边栏的「Check setup」（#873）可重新打开 `/welcome`。
 - 修订记录（#1100）：取代 #872 的「logo 不是链接」，让品牌标识在全站一致地通往首页。
 
 ## 2026-11-27 修订（#1238，试用条款由配置下发）

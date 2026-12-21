@@ -43,7 +43,7 @@ export default function OnboardingChecklist({
           type="button"
           variant="ghost"
           size="icon"
-          className="absolute right-3 top-3 size-8 text-muted-foreground"
+          className="absolute right-3 top-3 size-8 text-muted-foreground focus-visible:ring-brand/60"
           aria-label="Dismiss onboarding checklist"
           title="Dismiss onboarding checklist"
           disabled={dismissPending}

@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import WelcomeGuide from '../WelcomeGuide'
 import AppHome from '@/app/(default)/(app)/app/page'
 import { apiService } from '@/services/api'
-import { useAuth } from '@/hooks/useAuth'
+import { useAuthContext } from '@/auth/context'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
 import type { TrialTerms } from '@/lib/trialTerms'
 
@@ -52,9 +52,9 @@ jest.mock(
     }
 )
 
-jest.mock('@/hooks/useAuth', () => ({ useAuth: jest.fn() }))
+jest.mock('@/auth/context', () => ({ useAuthContext: jest.fn() }))
 
-const mockAuth = useAuth as jest.Mock
+const mockAuth = useAuthContext as jest.Mock
 const mockPreferences = apiService.getPreferences as jest.Mock
 const mockUpdatePreferences = apiService.updatePreferences as jest.Mock
 const mockOverview = apiService.getStatsOverview as jest.Mock
@@ -126,7 +126,11 @@ function pendingAccountRead(pending: string) {
 }
 
 function signedIn() {
-  mockAuth.mockReturnValue({ isLoading: false, isAuthenticated: true })
+  mockAuth.mockReturnValue({
+    isLoaded: true,
+    isSignedIn: true,
+    subject: 'account-a',
+  })
 }
 
 const ACCOUNT_COPY =
@@ -185,7 +189,7 @@ beforeEach(() => {
   document.documentElement.removeAttribute('data-enx-looked-up')
   document.documentElement.removeAttribute('data-enx-extension')
   sessionStorage.clear()
-  mockAuth.mockReturnValue({ isLoading: false, isAuthenticated: false })
+  mockAuth.mockReturnValue({ isLoaded: true, isSignedIn: false, subject: null })
   mockPreferences.mockResolvedValue(preferences(false))
   mockUpdatePreferences.mockResolvedValue(preferences(true))
   mockOverview.mockResolvedValue(overview(0))
@@ -293,7 +297,11 @@ it('shows signed-out visitors the sample article with the extension and the walk
 })
 
 it('hides the article until authentication is resolved', async () => {
-  mockAuth.mockReturnValue({ isLoading: true, isAuthenticated: false })
+  mockAuth.mockReturnValue({
+    isLoaded: false,
+    isSignedIn: false,
+    subject: null,
+  })
   await act(async () => {
     renderGuide()
   })
@@ -328,7 +336,11 @@ describe('word-lookup illustration', () => {
   })
 
   it('shows the illustration while authentication is unresolved and the extension is in', async () => {
-    mockAuth.mockReturnValue({ isLoading: true, isAuthenticated: false })
+    mockAuth.mockReturnValue({
+      isLoaded: false,
+      isSignedIn: false,
+      subject: null,
+    })
     installExtension()
     await act(async () => {
       renderGuide()
@@ -472,10 +484,10 @@ describe('brand mark', () => {
   })
 
   it.each([
-    ['signed out', { isLoading: false, isAuthenticated: false }],
+    ['signed out', { isLoaded: true, isSignedIn: false, subject: null }],
     [
       'authentication is unresolved',
-      { isLoading: true, isAuthenticated: false },
+      { isLoaded: false, isSignedIn: false, subject: null },
     ],
   ])(
     'follows the link home without writing anything when %s',
@@ -514,12 +526,18 @@ describe('install walkthrough (#1101)', () => {
   const article = () => screen.queryByRole('region', { name: 'Sample article' })
 
   it.each([
-    ['a signed-out visitor', { isLoading: false, isAuthenticated: false }],
+    [
+      'a signed-out visitor',
+      { isLoaded: true, isSignedIn: false, subject: null },
+    ],
     [
       'a visitor whose sign-in is unresolved',
-      { isLoading: true, isAuthenticated: false },
+      { isLoaded: false, isSignedIn: false, subject: null },
     ],
-    ['a signed-in new user', { isLoading: false, isAuthenticated: true }],
+    [
+      'a signed-in new user',
+      { isLoaded: true, isSignedIn: true, subject: 'account-a' },
+    ],
   ])('shows %s without the extension how to install', async (_, auth) => {
     mockAuth.mockReturnValue(auth)
     renderGuide()
@@ -1294,8 +1312,11 @@ it.each(['preferences', 'stats'])(
 )
 
 it.each([
-  ['signed out', { isLoading: false, isAuthenticated: false }],
-  ['authentication is unresolved', { isLoading: true, isAuthenticated: false }],
+  ['signed out', { isLoaded: true, isSignedIn: false, subject: null }],
+  [
+    'authentication is unresolved',
+    { isLoaded: false, isSignedIn: false, subject: null },
+  ],
 ])(
   'sends "Skip setup" home without writing anything or a note when %s',
   async (_state, auth) => {
@@ -1700,7 +1721,11 @@ describe('try a lookup before creating an account (ADR-095)', () => {
   })
 
   it('hides both account links while authentication is unresolved', async () => {
-    mockAuth.mockReturnValue({ isLoading: true, isAuthenticated: false })
+    mockAuth.mockReturnValue({
+      isLoaded: false,
+      isSignedIn: false,
+      subject: null,
+    })
     installExtension({ isOnToolbar: true })
     await act(async () => {
       renderGuide()
@@ -1816,7 +1841,11 @@ describe('try a lookup before creating an account (ADR-095)', () => {
     )
     const { rerender } = render(tree())
     await screen.findByText('Turn on Catglish')
-    mockAuth.mockReturnValue({ isLoading: false, isAuthenticated: false })
+    mockAuth.mockReturnValue({
+      isLoaded: true,
+      isSignedIn: false,
+      subject: null,
+    })
     rerender(tree())
     act(() => setMarks({ learning: true, lookedUp: true }))
     await screen.findByRole('link', { name: 'Create free account' })
