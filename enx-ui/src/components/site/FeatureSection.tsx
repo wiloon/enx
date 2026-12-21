@@ -9,7 +9,11 @@ export default function FeatureSection() {
       title: t('underlineTitle'),
       body: t('underlineBody'),
       imageAlt: t('underlineAlt'),
-      image: { src: '/landing/word-highlight.png', width: 1260, height: 890 },
+      image: {
+        src: '/landing/word-highlight-illustration.webp',
+        width: 1604,
+        height: 980,
+      },
     },
     {
       title: t('meaningTitle'),
@@ -25,7 +29,11 @@ export default function FeatureSection() {
       title: t('clickTitle'),
       body: t('clickBody'),
       imageAlt: t('clickAlt'),
-      image: { src: '/landing/click-word.png', width: 1260, height: 890 },
+      image: {
+        src: '/landing/click-word-illustration.webp',
+        width: 1604,
+        height: 980,
+      },
     },
     {
       title: t('translateTitle'),
