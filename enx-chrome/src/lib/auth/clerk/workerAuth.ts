@@ -10,6 +10,7 @@ export function createClerkWorkerAuth(
 ): WorkerAuthAdapter {
   return {
     ...createClerkSessionChanges(config.syncHost),
+    openWebSignIn: openWebsite => openWebsite(),
     createClient: async () => {
       const client = await createClerkClient({
         publishableKey: config.publishableKey,

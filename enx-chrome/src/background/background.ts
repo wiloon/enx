@@ -68,9 +68,11 @@ import {
 import {
   outcomeWithoutToken,
   SIGN_IN_SERVICE_UNREACHABLE_MESSAGE,
-}from '@/lib/sessionSync'
+} from '@/lib/sessionSync'
 import { SESSION_UNVERIFIED_MESSAGE } from '@/lib/signedOut'
 import type { AuthClient } from '@/lib/auth'
+import type { AuthorizationOutcome } from '@/lib/auth/types'
+import type { AuthSessionUpdatedMessage } from '@/lib/messageContract'
 import { selectWorkerAuth } from '@/lib/auth/selectWorkerAuth'
 import { config } from '@/config/env'
 import {
@@ -669,7 +671,7 @@ export const makeApiRequest = async (
           'warn'
         )
       }
-      if (!requestIsCurrent() || !session.isCurrent())
+      if (!(await responseIsCurrent()) || !session.isCurrent())
         throw new SessionChanged()
       if (!token) {
         if (outcome === 'transient') {
@@ -1254,15 +1256,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return { success: true }
 
         case 'accountSignedOut':
-          resetAuthSession()
-          await accountSession.clear('signed-out')
-          dictionaryCacheGeneration++
-          resetAssumedExplanationLanguage()
-          try {
-            await workerDictionaryCache().clear()
-          } catch {
-            /* Best effort; no user data. */
-          }
+          await accountSignedOut()
           return { success: true }
 
         case 'getReviewWords':
@@ -1427,7 +1421,26 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return await handleUpdatePreferences(request.changes)
 
         case 'openWebSignIn':
-          return await handleOpenWebSignIn()
+          return await announceAuthorization(
+            await authAdapter.openWebSignIn(handleOpenWebSignIn)
+          )
+
+        case 'getAuthSession':
+          return (
+            (await authAdapter.sessionView?.()) ?? {
+              isLoaded: false,
+              isSignedIn: false,
+              user: null,
+              sessionId: null,
+            }
+          )
+
+        case 'signOut':
+          return authAdapter.signOut
+            ? await announceAuthorization(
+                await authAdapter.signOut(accountSignedOut)
+              )
+            : { success: false, outcome: 'error' }
 
         case 'debugStorage': {
           // Debug command to check storage
@@ -1503,6 +1516,35 @@ const SIGNIN_RETURN_TTL_MS = 10 * 60 * 1000
 // (enx-ui /extension/connected). Zero under test so the suite doesn't wait.
 const SIGNIN_RETURN_HOLD_MS = config.environment === 'test' ? 0 : 3000
 
+const accountSignedOut = async () => {
+  resetAuthSession()
+  await accountSession.clear('signed-out')
+  dictionaryCacheGeneration++
+  resetAssumedExplanationLanguage()
+  try {
+    await workerDictionaryCache().clear()
+  } catch {
+    /* Best effort; no user data. */
+  }
+}
+
+const announceAuthorization = async (
+  result: AuthorizationOutcome
+) => {
+  const { session } = result
+  if (session) {
+    await Promise.allSettled([
+      Promise.resolve().then(() =>
+        chrome.runtime.sendMessage({
+          action: 'authSessionUpdated',
+          session,
+        } satisfies AuthSessionUpdatedMessage)
+      ),
+    ])
+  }
+  return result
+}
+
 interface SignInReturn {
   originTabId: number
   originWindowId: number
@@ -1510,7 +1552,7 @@ interface SignInReturn {
   createdAt: number
 }
 
-const handleOpenWebSignIn = async (): Promise<{ success: boolean }> => {
+const handleOpenWebSignIn = async (): Promise<{ success: true }> => {
   const [origin] = await chrome.tabs.query({
     active: true,
     lastFocusedWindow: true,
