@@ -213,23 +213,25 @@ export function welcomePanel(input: {
   return signedIn === undefined ? 'word-lookup-illustration' : 'sample-article'
 }
 
-// Decision 1a: a returning user (finished or skipped onboarding before, or
-// has looked up a word) never sees the steps. Arriving from an install they
-// go to /app; opening /welcome themselves they see the finished page.
+// ADR-157: Home suppresses automatic onboarding after a skip, while an
+// explicit Welcome visit resumes unfinished steps.
 export function welcomeLanding(input: {
   signedIn: boolean | undefined
   fromInstall: boolean
+  fromHome?: boolean
   onboardingCompleted: boolean | undefined
+  onboardingOutcome?: string
   hasLookedUp: boolean | undefined
 }): WelcomeLanding {
   if (input.signedIn === undefined) return 'loading'
   if (!input.signedIn) return 'sign-in'
-  if (
-    input.onboardingCompleted === undefined ||
-    input.hasLookedUp === undefined
-  )
-    return 'loading'
-  const returning = input.onboardingCompleted || input.hasLookedUp
-  if (!returning) return 'steps'
-  return input.fromInstall ? 'app' : 'done'
+  if (input.hasLookedUp === undefined) return 'loading'
+  const outcome = input.onboardingOutcome
+  const explicit = outcome === 'completed' || outcome === 'skipped'
+  if (!explicit && input.onboardingCompleted === undefined) return 'loading'
+  if (outcome === 'completed' || input.hasLookedUp)
+    return input.fromInstall ? 'app' : 'done'
+  if (input.fromHome && (outcome === 'skipped' || input.onboardingCompleted))
+    return 'done'
+  return 'steps'
 }

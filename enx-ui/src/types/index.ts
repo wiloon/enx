@@ -129,9 +129,9 @@ export interface ReferralOffer {
 // what the server acts on, with the default and the user's entitlement
 // applied -- show it, never recompute it; `editable` is whether the user may
 // change it (false for a user who can't use AI at all).
-export interface PreferenceView {
-  value: boolean | null
-  effective: boolean
+export interface PreferenceView<T = boolean> {
+  value: T | null
+  effective: T
   editable: boolean
 }
 
@@ -141,23 +141,25 @@ export type PreferenceKey =
   // ADR-047: written by /welcome, never shown on the settings page.
   | 'onboardingCompleted'
 
-// The enum preference (ADR-129). Plain strings: the server may
+// Enum preferences (ADR-129, ADR-157). Plain strings: the server may
 // hold a value this build doesn't know.
-export interface ExplanationLanguageView {
-  value: string | null
-  effective: string
-  editable: boolean
-}
+export type ExplanationLanguageView = PreferenceView<string>
 
 export type PreferencesData = Record<PreferenceKey, PreferenceView> & {
   // Missing from an older server's response.
+  explanationLanguageSwitch?: PreferenceView
   explanationLanguage?: ExplanationLanguageView
+  onboardingOutcome?: PreferenceView<string>
 }
 
 // A partial update: null returns the key to its default.
 export type PreferenceChanges = Partial<
   Record<PreferenceKey, boolean | null>
-> & { explanationLanguage?: string | null }
+> & {
+  explanationLanguageSwitch?: boolean | null
+  explanationLanguage?: string | null
+  onboardingOutcome?: 'skipped' | 'completed' | null
+}
 
 export interface CheckoutSessionData {
   url: string

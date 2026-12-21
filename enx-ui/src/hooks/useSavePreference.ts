@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from '@/lib/apiResult'
 import { PREFERENCES_KEY, reconcilePreference } from '@/lib/preferences'
 import { apiService } from '@/services/api'
-import type { PreferenceChanges, PreferencesData } from '@/types/preferences'
+import type { PreferenceChanges, PreferencesData } from '@/types'
 
 type EditableField =
   'explanationLanguage' | 'explanationLanguageSwitch' | 'aiWordFallback'

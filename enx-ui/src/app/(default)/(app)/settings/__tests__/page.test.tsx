@@ -6,7 +6,7 @@ import SaveExplanationLanguage from '../../lookup/SaveExplanationLanguage'
 import { renderWithIntl } from '@/test-utils/intl'
 import type { UiLanguage } from '@/lib/uiLanguage'
 import { apiService } from '@/services/api'
-import type { PreferencesData } from '@/types/preferences'
+import type { PreferencesData } from '@/types'
 
 jest.mock('@/services/api', () => ({
   apiService: {

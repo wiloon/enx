@@ -60,6 +60,8 @@ export default function AppHome() {
   const landing = welcomeLanding({
     signedIn: true,
     fromInstall: false,
+    fromHome: true,
+    onboardingOutcome: preferences.data?.onboardingOutcome?.effective,
     onboardingCompleted:
       hasData ||
       (preferences.isError

@@ -356,6 +356,13 @@ it('waits for account history before choosing the post-authentication destinatio
 
 it('keeps a user who skipped setup on Home without a redirect loop', async () => {
   mockOverview.mockResolvedValue(overview())
+  ;(apiService.getPreferences as jest.Mock).mockResolvedValue({
+    success: true,
+    data: {
+      onboardingCompleted: { effective: false },
+      onboardingOutcome: { effective: 'skipped' },
+    },
+  })
   renderPage()
   await screen.findByText(CARD_HEADING)
   expect(replace).not.toHaveBeenCalled()

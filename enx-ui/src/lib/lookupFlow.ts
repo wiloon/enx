@@ -6,9 +6,9 @@
 import type {
   ApiResponse,
   ExplanationLanguage,
+  PreferencesData,
   WordLookupRecord,
 } from '@/types'
-import type { PreferencesData } from '@/types/preferences'
 import {
   aiWordOutcome,
   lookupAnswer,

@@ -65,13 +65,22 @@ const pref = (effective: boolean) => ({
   editable: true,
 })
 
-function preferences(onboardingCompleted: boolean) {
+function preferences(onboardingCompleted: boolean, outcome?: string) {
   return {
     success: true,
     data: {
       aiWordFallback: pref(false),
       aiWordFallbackNoticeAck: pref(false),
       onboardingCompleted: pref(onboardingCompleted),
+      ...(outcome === undefined
+        ? {}
+        : {
+            onboardingOutcome: {
+              value: outcome,
+              effective: outcome,
+              editable: true,
+            },
+          }),
     },
   }
 }
@@ -97,6 +106,22 @@ function installExtension({ isOnToolbar = false } = {}) {
   })
   ;(global as unknown as { chrome?: unknown }).chrome = {
     runtime: { sendMessage },
+  }
+}
+
+function pendingAccountRead(pending: string) {
+  const request = pending === 'preferences' ? mockPreferences : mockOverview
+  let resolveRead!: (value: unknown) => void
+  request.mockReturnValue(
+    new Promise((resolve) => {
+      resolveRead = resolve
+    })
+  )
+  return () => {
+    if (pending === 'preferences') {
+      expect(mockUpdatePreferences).not.toHaveBeenCalled()
+      resolveRead(preferences(false, 'unset'))
+    }
   }
 }
 
@@ -370,25 +395,56 @@ describe('brand mark', () => {
     expectBrandMarkLinksHome()
   })
 
+  it('leaves a returning account with an unset outcome without recording a skip', async () => {
+    signedIn()
+    installExtension({ isOnToolbar: true })
+    mockPreferences.mockResolvedValue(preferences(false, 'unset'))
+    mockOverview.mockResolvedValue(overview(12))
+    renderGuide()
+    await screen.findByRole('heading', { name: "You're all set" })
+    fireEvent.click(brandLink())
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/'))
+    expect(mockUpdatePreferences).not.toHaveBeenCalled()
+  })
+
   it.each(['preferences', 'stats'])(
     'counts a click as Skip setup but lands home when signed in, even while %s is loading',
     async (pending) => {
       signedIn()
       installExtension()
-      const request = pending === 'preferences' ? mockPreferences : mockOverview
-      request.mockReturnValue(new Promise(() => {}))
+      const resolvePreferences = pendingAccountRead(pending)
       renderGuide()
       await screen.findByText('Loading…')
 
       expect(fireEvent.click(brandLink())).toBe(false)
 
+      resolvePreferences()
       await waitFor(() => expect(push).toHaveBeenCalledWith('/'))
       expect(push).not.toHaveBeenCalledWith('/app')
       expect(mockUpdatePreferences).toHaveBeenCalledWith({
         onboardingCompleted: true,
+        ...(pending === 'preferences' ? { onboardingOutcome: 'skipped' } : {}),
       })
     }
   )
+
+  it('preserves a completed outcome when leaving before preferences load', async () => {
+    signedIn()
+    installExtension()
+    let resolveRead!: (value: ReturnType<typeof preferences>) => void
+    mockPreferences.mockReturnValue(
+      new Promise((resolve) => {
+        resolveRead = resolve
+      })
+    )
+    renderGuide()
+    await screen.findByText('Loading…')
+    fireEvent.click(brandLink())
+    expect(mockUpdatePreferences).not.toHaveBeenCalled()
+    resolveRead(preferences(true, 'completed'))
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/'))
+    expect(mockUpdatePreferences).not.toHaveBeenCalled()
+  })
 
   it('opens Home, not /welcome, on /app after leaving by the brand mark', async () => {
     signedIn()
@@ -980,10 +1036,12 @@ it('ticks "Read with Catglish" when the extension marks the page', async () => {
   )
 })
 
-it('finishes once learning mode is on and a word is looked up, and records it', async () => {
+it('resumes legacy setup and finishes once learning mode is on and a word is looked up, and records it', async () => {
   signedIn()
   // Not pinned and not skipped: pinning never gates finishing.
   installExtension()
+  mockPreferences.mockResolvedValue(preferences(true, 'unset'))
+  mockUpdatePreferences.mockResolvedValue(preferences(true, 'completed'))
   // New user on arrival; the lookup lands while they are on the page.
   mockOverview.mockResolvedValueOnce(overview(0)).mockResolvedValue(overview(1))
   document.documentElement.setAttribute('data-enx-learning', 'on')
@@ -994,6 +1052,7 @@ it('finishes once learning mode is on and a word is looked up, and records it', 
   ).toBeInTheDocument()
   expect(mockUpdatePreferences).toHaveBeenCalledWith({
     onboardingCompleted: true,
+    onboardingOutcome: 'completed',
   })
   expect(
     screen.getByRole('region', { name: 'Sample article' })
@@ -1004,6 +1063,11 @@ it('finishes once learning mode is on and a word is looked up, and records it', 
   // A new user who just finished stays here, even though they arrived from
   // an install and now have a lookup.
   expect(replace).not.toHaveBeenCalled()
+  fireEvent.click(
+    within(screen.getByRole('banner')).getByRole('link', { name: /^Catglish/ })
+  )
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/'))
+  expect(mockUpdatePreferences).toHaveBeenCalledTimes(1)
 })
 
 it('stays finished when learning mode is turned off afterwards', async () => {
@@ -1040,35 +1104,49 @@ it('tries once more when recording the finish fails', async () => {
   await waitFor(() => expect(mockUpdatePreferences).toHaveBeenCalledTimes(2))
 })
 
-it('shows the finished page on a later visit in the same session after "Skip setup"', async () => {
+it('resumes steps on a later visit in the same session after "Skip setup"', async () => {
   signedIn()
   installExtension()
+  mockPreferences.mockResolvedValue(preferences(false, 'unset'))
   // Like the server: once written, the flag reads back as set.
   mockUpdatePreferences.mockImplementation(async () => {
-    mockPreferences.mockResolvedValue(preferences(true))
-    return preferences(true)
+    mockPreferences.mockResolvedValue(preferences(true, 'skipped'))
+    return preferences(true, 'skipped')
   })
   const client = newClient()
   const first = renderGuide(false, client)
 
   fireEvent.click(await screen.findByRole('button', { name: 'Skip setup' }))
   await waitFor(() => expect(push).toHaveBeenCalledWith('/app'))
+  expect(mockUpdatePreferences).toHaveBeenCalledWith({
+    onboardingCompleted: true,
+    onboardingOutcome: 'skipped',
+  })
   first.unmount()
+  const dashboard = render(
+    <QueryClientProvider client={client}>
+      <AppHome />
+    </QueryClientProvider>
+  )
+  expect(await screen.findByText('Dashboard setup')).toBeInTheDocument()
+  expect(replace).not.toHaveBeenCalledWith('/welcome')
+  dashboard.unmount()
 
   renderGuide(false, client)
 
   expect(
-    await screen.findByRole('heading', { name: "You're all set" })
+    await screen.findByRole('button', { name: 'Skip setup' })
   ).toBeInTheDocument()
 })
 
 it('keeps the dashboard open after skipping while an older preferences read is pending', async () => {
   signedIn()
   installExtension()
+  mockUpdatePreferences.mockResolvedValue(preferences(true, 'skipped'))
   const client = newClient()
   let resolveOldRead!: (value: ReturnType<typeof preferences>) => void
   mockPreferences
-    .mockResolvedValueOnce(preferences(false))
+    .mockResolvedValueOnce(preferences(false, 'unset'))
     .mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -1089,7 +1167,7 @@ it('keeps the dashboard open after skipping while an older preferences read is p
     </QueryClientProvider>
   )
   await act(async () => {
-    resolveOldRead(preferences(false))
+    resolveOldRead(preferences(false, 'unset'))
   })
   expect(await screen.findByText('Dashboard setup')).toBeInTheDocument()
   expect(replace).not.toHaveBeenCalledWith('/welcome')
@@ -1139,7 +1217,7 @@ it('recommends Standard Ebooks, not BBC News or Wikipedia, once finished', async
 it('sends a returning user who just installed straight to /app', async () => {
   signedIn()
   installExtension()
-  mockPreferences.mockResolvedValue(preferences(true))
+  mockPreferences.mockResolvedValue(preferences(true, 'completed'))
   renderGuide(true)
 
   await waitFor(() => expect(replace).toHaveBeenCalledWith('/app'))
@@ -1185,22 +1263,32 @@ it('records "Skip setup" and goes to /app', async () => {
   expect(push).toHaveBeenCalledWith('/app')
 })
 
+it('leaves for Home when saving the skip fails', async () => {
+  signedIn()
+  installExtension()
+  mockUpdatePreferences.mockRejectedValueOnce(new Error('Network error'))
+  renderGuide()
+  fireEvent.click(await screen.findByRole('button', { name: 'Skip setup' }))
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/app'))
+})
+
 it.each(['preferences', 'stats'])(
   'records "Skip setup", notes the dashboard and goes to /app while %s is loading',
   async (pending) => {
     signedIn()
     installExtension()
-    const request = pending === 'preferences' ? mockPreferences : mockOverview
-    request.mockReturnValue(new Promise(() => {}))
+    const resolvePreferences = pendingAccountRead(pending)
     renderGuide()
 
     await screen.findByText('Loading…')
     expect(screen.getByText(SKIP_NOTE)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Skip setup' }))
 
+    resolvePreferences()
     await waitFor(() => expect(push).toHaveBeenCalledWith('/app'))
     expect(mockUpdatePreferences).toHaveBeenCalledWith({
       onboardingCompleted: true,
+      ...(pending === 'preferences' ? { onboardingOutcome: 'skipped' } : {}),
     })
   }
 )
@@ -1673,6 +1761,9 @@ describe('try a lookup before creating an account (ADR-095)', () => {
     renderGuide()
     await screen.findByRole('heading', { name: "You're all set" })
     await waitFor(() => expect(mockUpdatePreferences).toHaveBeenCalledTimes(1))
+    const calls = mockOverview.mock.calls.length
+    await act(() => new Promise((resolve) => setTimeout(resolve, POLL_MS * 3)))
+    expect(mockOverview).toHaveBeenCalledTimes(calls)
   })
 
   it('clears saved progress for a returning account and routes it as before', async () => {
