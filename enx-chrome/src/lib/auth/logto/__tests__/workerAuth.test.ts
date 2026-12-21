@@ -41,8 +41,8 @@ jest.mock('@logto/chrome-extension', () => ({
       mockConfig(config)
     }
     adapter = { navigate: jest.fn() }
-    async signIn(options: { prompt?: string; clearTokens: boolean }) {
-      if (options.clearTokens) mockStorage.clear()
+    async signIn(options: { prompt?: string; clearTokens?: boolean }) {
+      if (options.clearTokens !== false) mockStorage.clear()
       await this.adapter.navigate(
         `https://auth.example/authorize?prompt=${options.prompt ?? 'login'}`,
         { for: 'sign-in' }
