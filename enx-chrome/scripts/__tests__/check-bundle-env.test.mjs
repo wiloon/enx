@@ -21,9 +21,11 @@ function fixture(t) {
 // The checker decides "a DSN was stamped" from the build environment, as
 // vite.config.ts does; an empty VITE_SENTRY_DSN means none.
 function run(root, dsn = '', mode = 'production', overrides = {}) {
+  const env = { ...process.env, VITE_SENTRY_DSN: dsn, ...overrides }
+  delete env.VITE_ENV
   return spawnSync(process.execPath, [checker, root, mode], {
     encoding: 'utf8',
-    env: { ...process.env, VITE_SENTRY_DSN: dsn, VITE_ENV: mode, ...overrides },
+    env,
   })
 }
 

@@ -266,7 +266,7 @@ tasks:
     desc: Clean build artifacts and dependencies
     cmds:
       - echo "Cleaning build artifacts..."
-      - rm -rf dist dist-homelab dist-production dist-development dist-webstore
+      - rm -rf dist dist-*
       - rm -rf node_modules
       - echo "Clean completed!"
 
@@ -274,7 +274,7 @@ tasks:
     desc: Clean only build output (all per-target dist-* directories)
     cmds:
       - echo "Cleaning dist directories..."
-      - rm -rf dist dist-homelab dist-production dist-development dist-webstore
+      - rm -rf dist dist-*
       - echo "Dist cleaned!"
 
   check:

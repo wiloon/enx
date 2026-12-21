@@ -134,8 +134,8 @@ application ID. Set the website's `ENX_EXTENSION_ID` to the installed extension 
 
 In each browser, use an administrator-created email/password account:
 
-1. Sign in on the HomeLab website, then open the extension and confirm silent
-   authorization succeeds without a second login.
+1. Sign in on the HomeLab website, then open the extension and click Sign in.
+   Confirm silent authorization succeeds without an interactive login prompt.
 2. Sign out of the website and extension, then sign in through the extension;
    confirm the interactive Logto sign-in fallback works.
 3. Look up a word and confirm authenticated API access and website messaging.
