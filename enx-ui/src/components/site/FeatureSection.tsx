@@ -6,12 +6,32 @@ export default function FeatureSection() {
   // Reading features only; Rephrase is a writing tool and lives in Help.
   const features: Feature[] = [
     {
+      title: t('clickTitle'),
+      body: t('clickBody'),
+      imageAlt: t('clickAlt'),
+      image: {
+        src: '/landing/click-word-illustration.webp',
+        width: 1604,
+        height: 980,
+      },
+    },
+    {
       title: t('underlineTitle'),
       body: t('underlineBody'),
       imageAlt: t('underlineAlt'),
       image: {
         src: '/landing/word-highlight-illustration.webp',
         width: 1604,
+        height: 981,
+      },
+    },
+    {
+      title: t('translateTitle'),
+      body: t('translateBody'),
+      imageAlt: t('translateAlt'),
+      image: {
+        src: '/landing/translate-sentence-illustration.webp',
+        width: 1605,
         height: 980,
       },
     },
@@ -23,26 +43,6 @@ export default function FeatureSection() {
         src: '/landing/in-context-meaning.svg',
         width: 720,
         height: 440,
-      },
-    },
-    {
-      title: t('clickTitle'),
-      body: t('clickBody'),
-      imageAlt: t('clickAlt'),
-      image: {
-        src: '/landing/click-word-illustration.webp',
-        width: 1604,
-        height: 980,
-      },
-    },
-    {
-      title: t('translateTitle'),
-      body: t('translateBody'),
-      imageAlt: t('translateAlt'),
-      image: {
-        src: '/landing/translate-sentence.png',
-        width: 885,
-        height: 430,
       },
     },
   ]

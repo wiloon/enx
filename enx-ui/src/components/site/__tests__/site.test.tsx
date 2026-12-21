@@ -355,25 +355,25 @@ describe('DemoVideo', () => {
 })
 
 describe('FeatureSection', () => {
-  it('leads with what sets Catglish apart and covers only the reading features', () => {
+  it('presents reading features in the order a reader uses them', () => {
     render(<FeatureSection />)
     expect(
       screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
     ).toEqual([
-      'Looked-up words come back underlined',
-      'What a word means in this sentence',
-      'Click any word for its meaning',
-      'Select a sentence to translate it',
+      'Look up a word with one click',
+      "Recognize words you've looked up before",
+      'Translate a sentence in the side panel',
+      'Understand words in context',
     ])
     // Rephrase is a writing tool; it is explained in Help, not here.
     expect(screen.queryByText(/idiomatic/i)).not.toBeInTheDocument()
     expect(
       screen.getAllByRole('img').map((img) => img.getAttribute('src'))
     ).toEqual([
-      '/landing/word-highlight-illustration.webp',
-      '/landing/in-context-meaning.svg',
       '/landing/click-word-illustration.webp',
-      '/landing/translate-sentence.png',
+      '/landing/word-highlight-illustration.webp',
+      '/landing/translate-sentence-illustration.webp',
+      '/landing/in-context-meaning.svg',
     ])
   })
 
@@ -381,7 +381,7 @@ describe('FeatureSection', () => {
     render(<FeatureSection />)
     expect(
       screen.getByText(
-        "A dictionary entry lists every meaning a word can have. Click a word and Catglish also tells you which one fits the sentence you are reading, so you don't have to guess."
+        'A dictionary can give a word several meanings. Catglish uses AI to explain which meaning fits the sentence you are reading, so you can keep going without guessing.'
       )
     ).toBeInTheDocument()
     const img = screen.getByRole('img', {
@@ -463,10 +463,10 @@ describe('landing page in Chinese', () => {
     expect(
       screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
     ).toEqual([
-      '查过的词会带着下划线回来',
-      '这个词在这句话里是什么意思',
-      '点任意单词，看它的意思',
-      '选中句子，翻译它',
+      '点击单词，即刻查词',
+      '认出以前查过的词',
+      '在侧边栏翻译整句',
+      '理解单词在上下文中的含义',
       '不是查词插件',
       '不是整页翻译器',
       '添加扩展',
