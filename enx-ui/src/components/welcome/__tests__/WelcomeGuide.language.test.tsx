@@ -192,9 +192,9 @@ describe('WelcomeGuide in Chinese', () => {
   it.each([
     [
       { status: 'terms', amount: 100, ttlDays: 30 } as TrialTerms,
-      '含 100 个免费 AI 额度，有效期 30 天。',
+      '含 100 个免费 AI 积分，有效期 30 天。',
     ],
-    [{ status: 'unknown' } as TrialTerms, '含免费 AI 额度，助你快速上手。'],
+    [{ status: 'unknown' } as TrialTerms, '含免费 AI 积分，助你快速上手。'],
   ])('words the trial terms %j in Chinese', async (terms, sentence) => {
     installExtension(true)
     await renderGuide('zh', terms)
@@ -209,7 +209,7 @@ describe('WelcomeGuide in Chinese', () => {
     await renderGuide('zh', { status: 'off' })
     await screen.findByText('Catglish 扩展已安装')
     expect(
-      within(stepOf('创建免费账号')).queryByText(/免费 AI 额度/)
+      within(stepOf('创建免费账号')).queryByText(/免费 AI 积分/)
     ).toBeNull()
   })
 })
