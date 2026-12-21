@@ -129,9 +129,9 @@ export interface ReferralOffer {
 // what the server acts on, with the default and the user's entitlement
 // applied -- show it, never recompute it; `editable` is whether the user may
 // change it (false for a user who can't use AI at all).
-export interface PreferenceView {
-  value: boolean | null
-  effective: boolean
+export interface PreferenceView<T = boolean> {
+  value: T | null
+  effective: T
   editable: boolean
 }
 
@@ -143,18 +143,12 @@ export type PreferenceKey =
 
 // Enum preferences (ADR-129, ADR-157). Plain strings: the server may
 // hold a value this build doesn't know.
-export interface EnumPreferenceView {
-  value: string | null
-  effective: string
-  editable: boolean
-}
-
-export type ExplanationLanguageView = EnumPreferenceView
+export type ExplanationLanguageView = PreferenceView<string>
 
 export type PreferencesData = Record<PreferenceKey, PreferenceView> & {
   // Missing from an older server's response.
   explanationLanguage?: ExplanationLanguageView
-  onboardingOutcome?: EnumPreferenceView
+  onboardingOutcome?: PreferenceView<string>
 }
 
 // A partial update: null returns the key to its default.

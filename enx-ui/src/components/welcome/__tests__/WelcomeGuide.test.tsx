@@ -109,6 +109,22 @@ function installExtension({ isOnToolbar = false } = {}) {
   }
 }
 
+function pendingAccountRead(pending: string) {
+  const request = pending === 'preferences' ? mockPreferences : mockOverview
+  let resolveRead!: (value: unknown) => void
+  request.mockReturnValue(
+    new Promise((resolve) => {
+      resolveRead = resolve
+    })
+  )
+  return () => {
+    if (pending === 'preferences') {
+      expect(mockUpdatePreferences).not.toHaveBeenCalled()
+      resolveRead(preferences(false, 'unset'))
+    }
+  }
+}
+
 function signedIn() {
   mockAuth.mockReturnValue({ isLoading: false, isAuthenticated: true })
 }
@@ -384,22 +400,13 @@ describe('brand mark', () => {
     async (pending) => {
       signedIn()
       installExtension()
-      const request = pending === 'preferences' ? mockPreferences : mockOverview
-      let resolveRead!: (value: unknown) => void
-      request.mockReturnValue(
-        new Promise((resolve) => {
-          resolveRead = resolve
-        })
-      )
+      const resolvePreferences = pendingAccountRead(pending)
       renderGuide()
       await screen.findByText('Loading…')
 
       expect(fireEvent.click(brandLink())).toBe(false)
 
-      if (pending === 'preferences') {
-        expect(mockUpdatePreferences).not.toHaveBeenCalled()
-        resolveRead(preferences(false, 'unset'))
-      }
+      resolvePreferences()
       await waitFor(() => expect(push).toHaveBeenCalledWith('/'))
       expect(push).not.toHaveBeenCalledWith('/app')
       expect(mockUpdatePreferences).toHaveBeenCalledWith({
@@ -1258,23 +1265,14 @@ it.each(['preferences', 'stats'])(
   async (pending) => {
     signedIn()
     installExtension()
-    const request = pending === 'preferences' ? mockPreferences : mockOverview
-    let resolveRead!: (value: unknown) => void
-    request.mockReturnValue(
-      new Promise((resolve) => {
-        resolveRead = resolve
-      })
-    )
+    const resolvePreferences = pendingAccountRead(pending)
     renderGuide()
 
     await screen.findByText('Loading…')
     expect(screen.getByText(SKIP_NOTE)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Skip setup' }))
 
-    if (pending === 'preferences') {
-      expect(mockUpdatePreferences).not.toHaveBeenCalled()
-      resolveRead(preferences(false, 'unset'))
-    }
+    resolvePreferences()
     await waitFor(() => expect(push).toHaveBeenCalledWith('/app'))
     expect(mockUpdatePreferences).toHaveBeenCalledWith({
       onboardingCompleted: true,

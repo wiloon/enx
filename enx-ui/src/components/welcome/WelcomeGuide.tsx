@@ -251,7 +251,7 @@ export default function WelcomeGuide({
   const saveOutcome = async (outcome: 'skipped' | 'completed') => {
     const current =
       queryClient.getQueryData<PreferencesData>(['preferences']) ??
-      (await queryClient.fetchQuery(preferencesQuery))
+      (await queryClient.fetchQuery<PreferencesData>(preferencesQuery))
     if (
       outcome === 'skipped' &&
       current.onboardingOutcome?.effective === 'completed'
