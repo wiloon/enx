@@ -395,6 +395,18 @@ describe('brand mark', () => {
     expectBrandMarkLinksHome()
   })
 
+  it('leaves a returning account with an unset outcome without recording a skip', async () => {
+    signedIn()
+    installExtension({ isOnToolbar: true })
+    mockPreferences.mockResolvedValue(preferences(false, 'unset'))
+    mockOverview.mockResolvedValue(overview(12))
+    renderGuide()
+    await screen.findByRole('heading', { name: "You're all set" })
+    fireEvent.click(brandLink())
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/'))
+    expect(mockUpdatePreferences).not.toHaveBeenCalled()
+  })
+
   it.each(['preferences', 'stats'])(
     'counts a click as Skip setup but lands home when signed in, even while %s is loading',
     async (pending) => {

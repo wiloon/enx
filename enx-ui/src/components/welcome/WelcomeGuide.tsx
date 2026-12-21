@@ -299,8 +299,8 @@ export default function WelcomeGuide({
   // A failed write still leaves: the guide showing once more is the cheap
   // mistake (Decision 1a).
   const recordSkipped = async () => {
-    // Completion owns the write once the guide has finished this visit.
-    if (reachedDone) return
+    // Finished setup or known account history needs no skip write.
+    if (finished || hasLookedUp) return
     try {
       await saveOutcome('skipped')
     } catch {
