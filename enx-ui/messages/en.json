@@ -131,19 +131,19 @@
       "comingSoon": "Demo coming soon"
     },
     "Features": {
-      "heading": "Read the web. Learn from it.",
-      "underlineTitle": "Looked-up words come back underlined",
-      "underlineBody": "Words you've looked up get a colored underline wherever they appear again, fading the more often you've looked each one up. It's a toggle — turn it off and the page is clean, click-to-look-up still works.",
-      "underlineAlt": "An article with looked-up words underlined in shades of one color",
-      "meaningTitle": "What a word means in this sentence",
-      "meaningBody": "A dictionary entry lists every meaning a word can have. Click a word and Catglish also tells you which one fits the sentence you are reading, so you don't have to guess.",
+      "heading": "Learn English as you read",
+      "underlineTitle": "Recognize words you've looked up before",
+      "underlineBody": "Catglish remembers the words you look up. When the same word appears again, even on another page, a colored underline helps you recognize it. The color fades as you look it up more often. You can turn underlines off whenever you like.",
+      "underlineAlt": "Look up breeze in one article and see breeze underlined when it appears in another article",
+      "meaningTitle": "Understand words in context",
+      "meaningBody": "A dictionary can give a word several meanings. Catglish uses AI to explain which meaning fits the sentence you are reading, so you can keep going without guessing.",
       "meaningAlt": "A clicked word in a sentence, and the side panel showing the one meaning that fits this sentence",
-      "clickTitle": "Click any word for its meaning",
-      "clickBody": "Click a word in the text and a popup shows its definition, IPA, how many times you've looked it up, and whether you've marked it known. No setup — it works whenever Catglish is on.",
+      "clickTitle": "Look up a word with one click",
+      "clickBody": "Click an unfamiliar word to see its dictionary definition and pronunciation right on the page. Keep reading without opening another tab.",
       "clickAlt": "A word lookup popup over an English article",
-      "translateTitle": "Select a sentence to translate it",
-      "translateBody": "Drag-select a full sentence and Catglish translates it in the side panel, keeping the original in view. Select a short phrase instead and it explains the phrase in context.",
-      "translateAlt": "The side panel showing a sentence, its translation and the clicked word's meaning in context"
+      "translateTitle": "Translate a sentence in the side panel",
+      "translateBody": "Choose Translate sentence in the word popup, or select a full sentence. AI translates it in the side panel, keeping the English original in view.",
+      "translateAlt": "A highlighted English sentence alongside its original text and Chinese translation in the Catglish side panel"
     },
     "Comparison": {
       "heading": "How Catglish is different",

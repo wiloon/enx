@@ -131,19 +131,19 @@
       "comingSoon": "演示视频即将上线"
     },
     "Features": {
-      "heading": "读网页，也学英语。",
-      "underlineTitle": "查过的词会带着下划线回来",
-      "underlineBody": "你查过的词，再出现时会有彩色下划线。查得越多次，颜色越淡。这个功能可以关掉，关掉后页面是干净的，点击查词仍然可用。",
-      "underlineAlt": "一篇文章，查过的词带着同一种颜色的深浅下划线",
-      "meaningTitle": "这个词在这句话里是什么意思",
-      "meaningBody": "词典会列出一个词的所有意思。你点一个词，Catglish 还会告诉你哪个意思适合你正在读的这句话，不用再猜。",
+      "heading": "在阅读中学英语",
+      "underlineTitle": "认出以前查过的词",
+      "underlineBody": "Catglish 会记住你查过的词。当同一个词再次出现时，即使是在另一篇文章里，彩色下划线也能帮你认出它。查得越多次，颜色越淡。你可以随时关闭下划线。",
+      "underlineAlt": "在一篇文章中查词 breeze，在另一篇文章中再次遇到带下划线的 breeze",
+      "meaningTitle": "理解单词在上下文中的含义",
+      "meaningBody": "词典可能会列出一个词的多个意思。Catglish 利用 AI 解释哪个意思适合你正在读的句子，让你不用猜测就能继续阅读。",
       "meaningAlt": "句子中被点击的词，侧边栏显示适合这句话的那一个意思",
-      "clickTitle": "点任意单词，看它的意思",
-      "clickBody": "点一下文中的单词，弹窗会显示释义、音标、你查过几次，以及你是否已标记为认识。不用设置，Catglish 开着就能用。",
+      "clickTitle": "点击单词，即刻查词",
+      "clickBody": "遇到不认识的单词，点一下就能在当前网页看到词典释义和发音，无需打开新标签页，继续阅读即可。",
       "clickAlt": "英文文章上的查词弹窗",
-      "translateTitle": "选中句子，翻译它",
-      "translateBody": "拖选一整句，Catglish 在侧边栏翻译它，原文始终在眼前。如果只选一小段短语，它会结合上下文解释这段短语。",
-      "translateAlt": "侧边栏显示一个句子、它的译文，以及被点击的词在上下文中的意思"
+      "translateTitle": "在侧边栏翻译整句",
+      "translateBody": "点击查词浮层里的 Translate sentence（翻译句子），或选中一整句。AI 在侧边栏给出译文，英文原文始终在眼前。",
+      "translateAlt": "左侧高亮英文句子，右侧 Catglish 侧边栏展示原句及中文译文"
     },
     "Comparison": {
       "heading": "Catglish 有什么不同",
