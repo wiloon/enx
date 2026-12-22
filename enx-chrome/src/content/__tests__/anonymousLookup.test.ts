@@ -591,20 +591,72 @@ describe('account-owned triggers in anonymous mode', () => {
     expect(inPopover('word-popover-anonymous')).toHaveClass('bg-warning-muted')
   }
 
-  it('shows Sign in for Translate sentence and sends no openSentencePanel', async () => {
-    const { send } = await startReading()
+  it('preserves the displayed definition on repeated Translate sentence clicks', async () => {
+    await startReading()
     await clickFox()
+    expect(inPopover('word-popover-anonymous')).toHaveTextContent(SAVE_PROMPT)
+    const before = sent.length
+    const beforeFetch = fetches().length
+    for (let click = 0; click < 2; click++) {
+      ;(
+        inPopover('word-popover-sentence-translation') as HTMLButtonElement
+      ).click()
+      await settle()
+      expect(inPopover('word-popover-header')).toHaveTextContent('fox')
+      expect(inPopover('word-popover-header')).toHaveTextContent('fɒks')
+      expect(inPopover('word-popover-content')).toHaveTextContent('noun 狐狸')
+      expect(
+        overlays()[0].shadowRoot!.querySelector(
+          'button[aria-label="Simplified Chinese"]'
+        )
+      ).toHaveAttribute('aria-pressed', 'true')
+      expect(inPopover('word-popover-report')).toBeVisible()
+      expect(inPopover('word-popover-anonymous')).toHaveTextContent(
+        'Sign in to translate sentences and phrases.'
+      )
+      expect(inPopover('word-popover-anonymous')).toHaveClass('bg-muted')
+      expect(inPopover('word-popover-signed-out')).toBeNull()
+    }
+    expect(sent.slice(before)).toEqual([])
+    expect(fetches()).toHaveLength(beforeFetch)
+    ;(inPopover('word-popover-anonymous-sign-in') as HTMLButtonElement).click()
+    expect(sent).toContainEqual({ action: 'openWebSignIn' })
+    ;(inPopover('word-popover-report') as HTMLButtonElement).click()
+    await settle()
+    const root = overlays()[0].shadowRoot!
+    expect(
+      root.querySelector('a[href="mailto:support@catglish.com"]')
+    ).toHaveTextContent('Email us')
+    const feedbackSignIn = Array.from(root.querySelectorAll('button')).find(
+      button => button.textContent === 'Sign in to send feedback'
+    )!
+    feedbackSignIn.click()
+    expect(sent.filter(message => message.action === 'openWebSignIn')).toHaveLength(2)
+  })
 
+  it('uses the warning prompt during a pending language switch', async () => {
+    const pending = deferred<AnonymousAnswer>()
+    anonymous = request =>
+      request.explanationLanguage
+        ? pending.promise
+        : { status: 200, body: FOX_FOUND }
+    await startReading()
+    await clickFox()
+    const english = overlays()[0].shadowRoot!.querySelector<HTMLButtonElement>(
+      'button[aria-label="English"]'
+    )!
+    english.click()
+    await settle()
+    expect(english).toBeDisabled()
     ;(
       inPopover('word-popover-sentence-translation') as HTMLButtonElement
     ).click()
     await settle()
-
-    expect(sent.filter(m => m.type === 'openSentencePanel')).toEqual([])
     expectSentencePrompt()
-    expect(await send({ action: 'getPageInfo' })).toMatchObject({
-      isEnxEnabled: true,
-    })
+    expect(inPopover('word-popover-header')).not.toHaveTextContent('fɒks')
+    expect(inPopover('word-popover-report')).toBeNull()
+    pending.resolve({ status: 200, body: FOX_FOUND })
+    await settle()
   })
 
   it('shows Sign in in the anchored overlay for a selection, with no panel request', async () => {

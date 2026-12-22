@@ -10,6 +10,8 @@ import { seedWords, seededChinese } from './seed'
 import { setPreference } from './theme-preference'
 
 const SAVE_PROMPT = 'Sign in to unlock more features.'
+const TRANSLATE_PROMPT = 'Sign in to translate sentences and phrases.'
+const ENGLISH_DEFINITION = 'Consisting of many connected parts.'
 
 type Call = {
   url: string
@@ -30,11 +32,15 @@ for (const theme of ['light', 'dark'] as const) {
     // server infers 中 whatever this machine's own locale is (ADR-129).
     let [worker] = context.serviceWorkers()
     if (!worker) worker = await context.waitForEvent('serviceworker')
-    await worker.evaluate(() => {
-      const scope = self as unknown as { __calls: Call[] }
+    await worker.evaluate(definition => {
+      const scope = self as unknown as { __calls: Call[]; __panelOpens: number }
       scope.__calls = []
+      scope.__panelOpens = 0
+      chrome.sidePanel.open = async () => {
+        scope.__panelOpens++
+      }
       const original = self.fetch.bind(self)
-      self.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      self.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input instanceof Request ? input.url : input)
         const headers = new Headers(init?.headers)
         if (url.endsWith('/api/anonymous/dictionary/entry')) {
@@ -45,9 +51,30 @@ for (const theme of ['light', 'dark'] as const) {
           headers: Object.fromEntries(headers.entries()),
           body: typeof init?.body === 'string' ? init.body : undefined,
         })
+        if (url.endsWith('/api/anonymous/dictionary/entry')) {
+          const request = JSON.parse(String(init?.body))
+          if (request.explanationLanguage === 'en') {
+            return Response.json({
+              Status: 'found',
+              Word: request.word,
+              English: request.word,
+              ExplanationLanguage: 'en',
+              PronunciationUS: 'kɑmpleks',
+              Senses: [{ pos: 'adj', gloss: definition }],
+            })
+          }
+          const response = await original(input, { ...init, headers })
+          if (response.ok) {
+            return Response.json({
+              ...(await response.json()),
+              Pronunciation: 'kɒmpleks',
+            })
+          }
+          return response
+        }
         return original(input, { ...init, headers })
       }
-    })
+    }, ENGLISH_DEFINITION)
 
     await setPreference(context, theme)
     await page.goto(`${FIXTURE_ORIGIN}/test-page.html`)
@@ -71,18 +98,46 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(chinese).toHaveAttribute('aria-pressed', 'true')
     await expect(popover.getByText('Always explain')).toHaveCount(0)
 
-    // EN asks the server again; the e2e server has no English dictionary, so
-    // the answer is an error, and 中 brings the definition back.
-    await english.click()
-    await expect(popover.getByTestId('word-popover-error')).toBeVisible()
-    await chinese.click()
-    await expect(popover.getByTestId('word-popover-content')).toContainText(
-      seededChinese('complex')
-    )
-
     const notice = popover.getByTestId('word-popover-anonymous')
     const signIn = notice.getByRole('button', { name: 'Sign in' })
+    const header = popover.getByTestId('word-popover-header')
+    const content = popover.getByTestId('word-popover-content')
+    const report = popover.getByTestId('word-popover-report')
+    const translate = popover.getByTestId('word-popover-sentence-translation')
+    for (const [language, definition, pronunciation] of [
+      [chinese, seededChinese('complex'), 'kɒmpleks'],
+      [english, ENGLISH_DEFINITION, 'kɑmpleks'],
+    ] as const) {
+      if (language === english) await english.click()
+      await expect(content).toContainText(definition)
+      await expect(notice).toContainText(SAVE_PROMPT)
+      for (let click = 0; click < 2; click++) {
+        await translate.click()
+        await expect(
+          header.getByRole('heading', { name: 'complex' })
+        ).toBeVisible()
+        await expect(header).toContainText(pronunciation)
+        await expect(content).toContainText(definition)
+        await expect(language).toHaveAttribute('aria-pressed', 'true')
+        await expect(report).toBeVisible()
+        await expect(notice).toContainText(TRANSLATE_PROMPT)
+        await expect(notice).toHaveClass(/bg-muted/)
+      }
+      await report.click()
+      await expect(
+        popover.getByRole('button', { name: 'Sign in to send feedback' })
+      ).toBeVisible()
+      await expect(
+        popover.getByRole('link', { name: 'Email us' })
+      ).toHaveAttribute('href', 'mailto:support@catglish.com')
+      await popover.getByRole('button', { name: 'Back', exact: true }).click()
+      await expect(notice).toContainText(TRANSLATE_PROMPT)
+    }
+    await chinese.click()
+    await expect(content).toContainText(seededChinese('complex'))
     await expect(notice).toContainText(SAVE_PROMPT)
+    await translate.click()
+    await expect(notice).toContainText(TRANSLATE_PROMPT)
     await expect(notice).toHaveClass(/bg-muted/)
     await expect
       .poll(() => notice.evaluate(el => Boolean(el.closest('.dark'))))
@@ -106,6 +161,12 @@ for (const theme of ['light', 'dark'] as const) {
       )
       .toBe(true)
     await expect(signIn).toBeVisible()
+    await signIn.focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    await expect(signIn).toBeFocused()
+    await expect(signIn).toHaveCSS('outline-style', 'solid')
+    await expect(signIn).toHaveCSS('outline-width', '2px')
     await expect
       .poll(() =>
         notice
@@ -124,6 +185,14 @@ for (const theme of ['light', 'dark'] as const) {
     const calls = await worker.evaluate(
       () => (self as unknown as { __calls: Call[] }).__calls
     )
+    expect(
+      await worker.evaluate(
+        () => (self as unknown as { __panelOpens: number }).__panelOpens
+      )
+    ).toBe(0)
+    expect(
+      calls.filter(call => /\/api\/.*(?:ai|translate|sentence)/.test(call.url))
+    ).toEqual([])
     const lookups = calls.filter(call =>
       call.url.endsWith('/api/anonymous/dictionary/entry')
     )
@@ -139,7 +208,13 @@ for (const theme of ['light', 'dark'] as const) {
       expect(call.headers, call.url).not.toHaveProperty('authorization')
     }
 
-    await signIn.click()
+    // Exercise both sign-in entry points across the two browser cases.
+    if (theme === 'dark') {
+      await report.click()
+      await popover.getByRole('button', { name: 'Sign in to send feedback' }).click()
+    } else {
+      await signIn.click()
+    }
     await expect
       .poll(() =>
         context

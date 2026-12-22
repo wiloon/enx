@@ -203,7 +203,7 @@ export function createWordPopoverCallbacks(
   const openSentencePanel = async () => {
     // ADR-095: anonymous mode never opens the Side Panel.
     if (!mayOpenAccountSidePanel(fx.access())) {
-      showAnonymousSentencePrompt(store)
+      showAnonymousSentencePrompt(store, true)
       return
     }
     store.set(sentencePanelHintAtom, null)

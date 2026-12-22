@@ -177,9 +177,22 @@ export async function runAnonymousClick(
   if (result.outcome === 'found') deps.onFound()
 }
 
-// The open popup, in place of its contents, when an account-owned trigger
-// (sentence, phrase, hover) is used in anonymous mode.
-export const showAnonymousSentencePrompt = (store: Store): void => {
+// A dictionary translation click can keep a completed anonymous result.
+// Standalone sentence, phrase and hover triggers use the warning view.
+export const showAnonymousSentencePrompt = (
+  store: Store,
+  fromDictionary = false
+): void => {
+  if (
+    fromDictionary &&
+    store.get(currentWordAtom) &&
+    !store.get(isTranslatingAtom) &&
+    !store.get(errorAtom) &&
+    store.get(anonymousNoticeAtom)
+  ) {
+    store.set(anonymousNoticeAtom, ANONYMOUS_SENTENCE_PROMPT)
+    return
+  }
   showSignedOut(store)
   store.set(signedOutAtom, false)
   store.set(anonymousNoticeAtom, ANONYMOUS_SENTENCE_PROMPT)
