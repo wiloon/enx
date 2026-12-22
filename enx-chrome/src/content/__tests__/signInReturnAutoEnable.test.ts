@@ -256,6 +256,26 @@ it.each(['enxRun', 'navigation'])(
   }
 )
 
+it('keeps an attempt current across anchor navigation until the path changes', async () => {
+  const originalUrl = window.location.href
+  try {
+    const { send, navigation } = await loadSpaScript()
+    const response = await send({ action: 'enxRun' })
+    const query = { action: 'validateEnxRun', attemptId: response.attemptId }
+    const anchor = new URL('#paragraph', originalUrl).href
+    navigation.navigate(anchor, true)
+    window.history.pushState(null, '', anchor)
+    expect(await send(query)).toEqual({ currentness: 'current' })
+
+    const nextPage = new URL('/another-article', originalUrl).href
+    navigation.navigate(nextPage)
+    window.history.pushState(null, '', nextPage)
+    expect(await send(query)).toEqual({ currentness: 'superseded' })
+  } finally {
+    window.history.replaceState(null, '', originalUrl)
+  }
+})
+
 it('returns a current unsupported-page failure with a valid identity', async () => {
   const send = await loadContentScript({ uiOrigins: ['http://localhost'] })
   const response = await send({ action: 'enxRun' })

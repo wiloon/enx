@@ -1969,7 +1969,7 @@ const captureRunAttempt = (token: number, accepted: boolean) => {
   }
   const navigation = attemptNavigationGeneration
   const documentGeneration = locateNavigationGeneration
-  const url = window.location.href
+  const url = window.location.href.split('#', 1)[0]
   const id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
   const isCurrent = () =>
     accepted &&
@@ -1978,7 +1978,7 @@ const captureRunAttempt = (token: number, accepted: boolean) => {
     learningModeOwner.isCurrent(token) &&
     navigation === attemptNavigationGeneration &&
     documentGeneration === locateNavigationGeneration &&
-    url === window.location.href
+    url === window.location.href.split('#', 1)[0]
   if (accepted) latestAttempt = { id, isCurrent }
   return (): EnxRunMetadata => ({
     attemptId: id,

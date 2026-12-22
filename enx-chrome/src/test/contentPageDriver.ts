@@ -97,11 +97,11 @@ export class FakeNavigation {
   removeEventListener(_type: 'navigate', l: (event: NavigateEvent) => void) {
     this.listeners = this.listeners.filter(x => x !== l)
   }
-  navigate(url: string) {
+  navigate(url: string, hashChange = false) {
     const event = {
       destination: { url },
       navigationType: 'push',
-      hashChange: false,
+      hashChange,
       downloadRequest: null,
     } as unknown as NavigateEvent
     this.listeners.forEach(l => l(event))
