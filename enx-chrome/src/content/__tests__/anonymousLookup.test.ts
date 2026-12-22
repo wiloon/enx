@@ -809,37 +809,71 @@ describe('sign-in while reading anonymously', () => {
 })
 
 describe('data-enx-looked-up on enx-ui', () => {
-  it('stamps the mark after a lookup on an enx-ui origin', async () => {
-    window.history.replaceState({}, '', '/welcome')
-    document.body.innerHTML = `<div id="enx-reader-article"><p>${ARTICLE_TEXT}</p></div>`
-    await jest.isolateModulesAsync(async () => {
-      const { config } = await import('@/config/env')
-      Object.assign(config, {
-        rssxOrigins: [],
-        uiOrigins: [window.location.origin],
+  it.each([
+    ['/welcome', true],
+    ['/reader/sample', true],
+    ['/welcome', false],
+  ])(
+    'renders the appropriate invitation on %s (trusted: %s)',
+    async (path, trusted) => {
+      window.history.replaceState({}, '', path)
+      document.body.innerHTML = `<article id="enx-reader-article"><p>${ARTICLE_TEXT}</p></article>`
+      await jest.isolateModulesAsync(async () => {
+        const { config } = await import('@/config/env')
+        Object.assign(config, {
+          rssxOrigins: [],
+          uiOrigins: trusted ? [window.location.origin] : [],
+        })
+        await import('../content')
+        tracker = await import('@/content/readingTracker')
       })
-      await import('../content')
-      tracker = await import('@/content/readingTracker')
-    })
-    const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-    const listener = calls[calls.length - 1][0] as Listener
-    const send = (request: unknown) =>
-      new Promise<Record<string, unknown>>(resolve => {
-        listener(request, {}, resolve as Callback)
+      const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock
+        .calls
+      const listener = calls[calls.length - 1][0] as Listener
+      const send = (request: unknown) =>
+        new Promise<Record<string, unknown>>(resolve => {
+          listener(request, {}, resolve as Callback)
+        })
+      const reply = await send({ action: 'enxRun' })
+      expect(reply).toMatchObject({
+        success: true,
+        completed: true,
+        currentness: 'current',
       })
-    const reply = await send({ action: 'enxRun' })
-    expect(reply).toMatchObject({ success: true, completed: true, currentness: 'current' })
-    showAllObserved()
-    await settle()
+      showAllObserved()
+      await settle()
 
-    expect(document.documentElement.hasAttribute('data-enx-looked-up')).toBe(
-      false
-    )
-    await clickFox()
-    expect(document.documentElement.getAttribute('data-enx-looked-up')).toBe(
-      '1'
-    )
-  })
+      expect(document.documentElement.hasAttribute('data-enx-looked-up')).toBe(
+        false
+      )
+      await clickFox()
+      expect(document.documentElement.getAttribute('data-enx-looked-up')).toBe(
+        trusted ? '1' : null
+      )
+      expect(inPopover('word-popover-content')).toHaveTextContent('noun 狐狸')
+      if (trusted && path === '/welcome') {
+        expect(inPopover('word-popover-anonymous')).toBeNull()
+        const before = sent.length
+        for (let click = 0; click < 2; click++) {
+          ;(
+            inPopover('word-popover-sentence-translation') as HTMLButtonElement
+          ).click()
+          await settle()
+          expect(inPopover('word-popover-content')).toHaveTextContent(
+            'noun 狐狸'
+          )
+          expect(inPopover('word-popover-anonymous')).toHaveTextContent(
+            'Sign in to translate sentences and phrases.'
+          )
+        }
+        expect(sent.slice(before)).toEqual([])
+      } else {
+        expect(inPopover('word-popover-anonymous')).toHaveTextContent(
+          SAVE_PROMPT
+        )
+      }
+    }
+  )
 
   it('does not stamp the mark on a non-enx-ui origin', async () => {
     // Restore the mock env's uiOrigins in case a prior test widened them.

@@ -53,6 +53,7 @@ import {
   anonymousNoticeAtom,
 } from '@/store/atoms'
 import SignedOutNotice from '@/components/SignedOutNotice'
+import { ANONYMOUS_SAVE_PROMPT } from '@/lib/anonymousLookup'
 import { SESSION_UNVERIFIED_MESSAGE } from '@/lib/signedOut'
 import {
   englishPronunciation,
@@ -188,6 +189,8 @@ interface WordPopoverProps {
   // "Always explain in …" save control and its preferences read do not, and
   // the switch waits while the lookup is pending.
   anonymous?: boolean
+  // Welcome owns the passive account invitation (ADR-162 Decision 9).
+  deferAnonymousInvitation?: boolean
   readLanguagePreferences?: () => Promise<PreferencesResult>
   // 'hint': renders only the sentencePanelHint text, no dictionary UI.
   // Used by the drag-select translation flow (ADR-007 Decision §4) when
@@ -210,6 +213,7 @@ export default function WordPopover({
   onRetryUnverified = () => {},
   onExplanationLanguageChanged,
   anonymous = false,
+  deferAnonymousInvitation = false,
   readLanguagePreferences,
   variant = 'dictionary',
   getPageContext = async () => ({ learningMode: false }),
@@ -624,15 +628,19 @@ export default function WordPopover({
               <AiMissPanel onLookup={onAiLookup} />
             )}
             <AiNotice action={aiStop} />
-            {anonymousNotice && (
-              <SignedOutNotice
-                testId="word-popover-anonymous"
-                message={anonymousNotice}
-                onSignIn={onSignIn}
-                variant="invitation"
-                className="px-2 py-1 text-xs"
-              />
-            )}
+            {anonymousNotice &&
+              !(
+                deferAnonymousInvitation &&
+                anonymousNotice === ANONYMOUS_SAVE_PROMPT
+              ) && (
+                <SignedOutNotice
+                  testId="word-popover-anonymous"
+                  message={anonymousNotice}
+                  onSignIn={onSignIn}
+                  variant="invitation"
+                  className="px-2 py-1 text-xs"
+                />
+              )}
             {lookupNotice &&
               (lookupNotice.sessionExpired || lookupNotice.sessionUnverified ? (
                 <SignedOutNotice
