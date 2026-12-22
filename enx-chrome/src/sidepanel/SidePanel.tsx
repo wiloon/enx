@@ -959,7 +959,8 @@ function SentenceBlock({
           )
         : []
     if (!lines.length && r && typeof r.getBoundingClientRect === 'function') {
-      lines.push(r.getBoundingClientRect())
+      const box = r.getBoundingClientRect()
+      if (box.width > 0 && box.height > 0) lines.push(box)
     }
     const forward =
       !!sel?.focusNode &&

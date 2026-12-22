@@ -2346,6 +2346,25 @@ describe('SidePanel', () => {
       }
     )
 
+    it('uses the default position when browser selection rectangles have zero area', async () => {
+      await seedSentence()
+      const rect = new DOMRect(0, 0, 0, 0)
+      Object.defineProperties(Range.prototype, {
+        getClientRects: { configurable: true, value: () => [rect] },
+        getBoundingClientRect: { configurable: true, value: () => rect },
+      })
+      try {
+        selectWord('great pets')
+        expect(await screen.findByTestId('sidepanel-phrase-confirm')).toHaveStyle({
+          top: '4px',
+          left: '4px',
+        })
+      } finally {
+        Reflect.deleteProperty(Range.prototype, 'getClientRects')
+        Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect')
+      }
+    })
+
     it('confirms the selection into a phrase card with one in-context lookup', async () => {
       const user = userEvent.setup()
       await seedSentence()
