@@ -4264,13 +4264,13 @@ describe('SidePanel', () => {
       })
       await screen.findByTestId('sidepanel-card-than')
 
-      expect(listed('than')).toEqual(['conj. 比; 除…外；与其', 'prep. 比；超过'])
+      expect(listed('than')).toEqual(['conj 比; 除…外；与其', 'prep 比；超过'])
       fireEvent.click(toggle('than')!)
       expect(listed('than')).toEqual([
-        'conj. 比; 除…外；与其',
-        'prep. 比；超过',
-        'conj. 就',
-        'adv. 当时',
+        'conj 比; 除…外；与其',
+        'prep 比；超过',
+        'conj 就',
+        'adv 当时',
       ])
     })
   })

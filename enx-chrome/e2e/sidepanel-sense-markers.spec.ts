@@ -19,7 +19,7 @@ const SENSES = [
   { pos: 'verb', gloss: 'accompanies' },
   { pos: 'noun', gloss: 'groups', example: 'Several groups arrived.' },
 ]
-const CHINESE = ['n. 公司; 企业', 'n. 客人', 'v. 陪伴', 'n. 团体']
+const CHINESE = ['noun 公司; 企业', 'noun 客人', 'verb 陪伴', 'noun 团体']
 
 async function checkSenses(card: Locator, texts: string[], selected?: number) {
   const senses = card.getByTestId('sidepanel-sense')
@@ -29,33 +29,32 @@ async function checkSenses(card: Locator, texts: string[], selected?: number) {
     const sense = senses.nth(index)
     const marked = index === selected
     await expect(sense).toContainText(text)
-    const first = sense.locator(':scope > span').first()
-    const pos = SENSES.find(item => item.gloss === text)?.pos
-    await expect(first).toHaveText(pos ?? text)
     await expect(sense).toHaveAccessibleDescription(
       marked ? 'Matches this context' : ''
     )
-    await expect(sense).toHaveCSS('border-left-width', marked ? '2px' : '0px')
-    // The thin rule keeps its own padding; there is no inline badge or gap.
-    const layout = await sense.evaluate(li => {
-      const style = getComputedStyle(li)
-      const first = li.firstElementChild!
+    await expect(sense).toHaveCSS('border-left-width', '0px')
+    await expect(sense).toHaveCSS('padding-left', '0px')
+    const layout = await sense.evaluate((li, matched) => {
+      const badge = li.querySelector('[data-testid="definition-pos"]')
+      const content = li.firstElementChild!
       const probe = document.createElement('span')
-      probe.style.color = 'var(--color-brand)'
       li.append(probe)
+      probe.style.color = 'var(--color-brand)'
       const brand = getComputedStyle(probe).color
+      probe.style.color = 'var(--color-muted-foreground)'
+      const neutral = getComputedStyle(probe).color
       probe.remove()
       return {
-        brand,
-        border: style.borderLeftColor,
+        expected: marked ? brand : neutral,
+        actual: getComputedStyle(badge ?? content).color,
         offset:
-          first.getBoundingClientRect().left - li.getBoundingClientRect().left,
-        inset:
-          parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft),
+          content.getBoundingClientRect().left -
+          li.getBoundingClientRect().left,
       }
-    })
-    if (marked) expect(layout.border).toBe(layout.brand)
-    expect(layout.offset).toBeCloseTo(layout.inset)
+    }, marked)
+    if (marked || (await sense.getByTestId('definition-pos').count()))
+      expect(layout.actual).toBe(layout.expected)
+    expect(layout.offset).toBeCloseTo(0)
   }
 }
 
@@ -76,10 +75,15 @@ async function moveToTop(panel: Page) {
   }, WORD)
 }
 
-test.describe('Side Panel context sense markers (ADR-156)', () => {
+test.describe('Side Panel context sense markers (ADR-161)', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
   for (const language of ['en', 'zh-Hans'] as const) {
-    for (const scenario of ['single', 'folded', 'invalid'] as const) {
+    for (const scenario of [
+      'single',
+      'folded',
+      'invalid',
+      'unlabeled',
+    ] as const) {
       test(`${language} ${scenario} pick in both scopes and themes`, async ({
         page,
         context,
@@ -87,9 +91,22 @@ test.describe('Side Panel context sense markers (ADR-156)', () => {
         signedIn: _signedIn,
       }) => {
         const single = scenario === 'single'
-        const pick = single ? 1 : scenario === 'folded' ? 4 : 99
-        const selected = scenario === 'folded' ? 1 : undefined
-        const texts = language === 'en' ? SENSES.map(s => s.gloss) : CHINESE
+        const pick = single
+          ? 1
+          : scenario === 'folded' || scenario === 'unlabeled'
+            ? 4
+            : 99
+        const selected =
+          scenario === 'folded' || scenario === 'unlabeled' ? 1 : undefined
+        const english = SENSES.map((sense, index) =>
+          scenario === 'unlabeled' && index === 3
+            ? { ...sense, pos: '' }
+            : sense
+        )
+        const chinese = CHINESE.map((line, index) =>
+          scenario === 'unlabeled' && index === 3 ? '团体' : line
+        )
+        const texts = language === 'en' ? english.map(s => s.gloss) : chinese
         const shown = single
           ? [texts[0]]
           : [texts[0], texts[selected === 1 ? 3 : 2]]
@@ -98,8 +115,12 @@ test.describe('Side Panel context sense markers (ADR-156)', () => {
           reviewWords: [[WORD, 3]],
           wordData: {
             Id: 'w-companies',
-            Chinese: (single ? CHINESE.slice(0, 1) : CHINESE).join('\n'),
-            Senses: single ? SENSES.slice(0, 1) : SENSES,
+            Chinese: (single ? chinese.slice(0, 1) : chinese)
+              .map(line =>
+                line.replace(/^noun /, 'n. ').replace(/^verb /, 'v. ')
+              )
+              .join('\n'),
+            Senses: single ? english.slice(0, 1) : english,
           },
           sentenceReply: {
             words: [
@@ -141,6 +162,8 @@ test.describe('Side Panel context sense markers (ADR-156)', () => {
                   .evaluate(html => html.classList.contains('dark'))
               )
               .toBe(theme === 'dark')
+            if (scope === 'nested')
+              await expect(card).toHaveCSS('border-left-width', '2px')
             await checkSenses(card, shown, selected)
             if (!single) {
               const expand = card.getByRole('button', { name: 'Expand' })

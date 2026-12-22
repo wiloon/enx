@@ -1,3 +1,5 @@
+import { DefinitionText } from '@/components/DefinitionText'
+import { originalDefinitionRange } from '@/lib/definitionParts'
 import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -317,13 +319,23 @@ const FLASH_MS = 1200
 const lookupOnMouseUp =
   (
     onWord: (word: string, context: string) => void,
-    options?: PanelLookupOptions
+    options?: PanelLookupOptions,
+    originalDefinition?: string
   ) =>
   (e: ReactMouseEvent<HTMLElement>) => {
     const root = e.currentTarget
     const range = getSelectionCharRange(root)
     if (!range) return
-    const hit = panelLookupAt(root.textContent ?? '', ...range, options)
+    const originalRange =
+      originalDefinition === undefined
+        ? range
+        : originalDefinitionRange(originalDefinition, ...range)
+    if (!originalRange) return
+    const hit = panelLookupAt(
+      originalDefinition ?? root.textContent ?? '',
+      ...originalRange,
+      options
+    )
     if (hit) onWord(hit.word, hit.context)
   }
 
@@ -417,7 +429,7 @@ function SenseItem({
   onExampleMouseUp,
 }: {
   sense: CardSense
-  // Emphasize a valid pick among multiple eligible senses (ADR-156).
+  // Emphasize a valid pick among multiple eligible senses (ADR-161).
   marked: boolean
   english: boolean
   // A word clicked in the sense or its example (ADR-103).
@@ -428,16 +440,14 @@ function SenseItem({
     <li
       data-testid="sidepanel-sense"
       aria-description={marked ? 'Matches this context' : undefined}
-      className={`text-sm wrap-break-word ${english ? 'text-foreground' : 'text-muted-foreground'} ${marked ? 'border-l-2 border-brand pl-1.5' : ''}`}
+      className={`text-sm wrap-break-word ${english ? 'text-foreground' : 'text-muted-foreground'}`}
     >
-      {english && (
-        <>
-          <span className="rounded-sm bg-brand-muted px-1 py-0.5 text-[10px] font-medium text-brand">
-            {sense.pos}
-          </span>{' '}
-        </>
-      )}
-      <span onMouseUp={onTextMouseUp}>{sense.text}</span>
+      <DefinitionText
+        text={sense.text}
+        pos={english ? (sense.pos ?? '') : undefined}
+        matched={marked}
+        onTextMouseUp={onTextMouseUp}
+      />
       {sense.example && (
         <span
           className="block text-xs italic text-muted-foreground"
@@ -554,10 +564,6 @@ function WordCard({
   const languageLabel = card.explanationLanguage === 'en' ? 'EN' : '中'
   const wordCard = card.dictionaryStatus !== 'none'
   const lookup = wordCard ? lookupOnMouseUp(onWordClick) : undefined
-  // A line of the Chinese definition (ADR-103).
-  const definitionLookup = wordCard
-    ? lookupOnMouseUp(onWordClick, { definition: true })
-    : undefined
   const senses = card.dictionaryStatus === 'none' ? [] : cardSenses(card)
   // The model's pick, while the card still lists what it was asked about.
   const picked =
@@ -778,7 +784,15 @@ function WordCard({
                       sense={sense}
                       marked={senses.length > 1 && sense.number === picked}
                       english={english}
-                      onTextMouseUp={english ? lookup : definitionLookup}
+                      onTextMouseUp={
+                        english
+                          ? lookup
+                          : lookupOnMouseUp(
+                              onWordClick,
+                              { definition: true },
+                              sense.text
+                            )
+                      }
                       onExampleMouseUp={lookup}
                     />
                   ))}

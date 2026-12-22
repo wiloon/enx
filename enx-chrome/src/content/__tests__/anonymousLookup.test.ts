@@ -239,7 +239,7 @@ describe('anonymous mode: signed out in a browser that never signed in', () => {
     await clickFox()
 
     expect(overlays()).toHaveLength(1)
-    expect(inPopover('word-popover-content')).toHaveTextContent('n. 狐狸')
+    expect(inPopover('word-popover-content')).toHaveTextContent('noun 狐狸')
     expect(inPopover('word-popover-anonymous')).toHaveTextContent(SAVE_PROMPT)
     expect(inPopover('word-popover-anonymous')).toHaveClass('bg-muted')
     expect(inPopover('word-popover-anonymous-sign-in')).toHaveClass(

@@ -166,9 +166,12 @@ describe('the in-context sense mark', () => {
       expect(card()).toHaveTextContent('Context reason')
       const sense = within(card()).getByTestId('sidepanel-sense')
       expect(sense).toHaveTextContent(
-        language === 'en' ? 'in comparison.' : 'conj. 比; 除…外'
+        language === 'en' ? 'in comparison.' : 'conj 比; 除…外'
       )
       expect(sense).not.toHaveClass('border-l-2')
+      expect(within(sense).getByText('conj', { exact: true })).toHaveClass(
+        'bg-muted'
+      )
       expect(sense).not.toHaveAccessibleDescription()
       expect(card()).not.toHaveTextContent('this fits')
     }
@@ -194,11 +197,76 @@ describe('the in-context sense mark', () => {
     expect(card()).toHaveTextContent('比')
     expect(listed()).toEqual(['conj in comparison.', 'prep compared to.'])
     expect(marked()).toEqual(['prep compared to.'])
+    expect(within(card()).getByText('prep', { exact: true })).toHaveClass(
+      'bg-brand-muted'
+    )
+    expect(within(card()).getByText('conj', { exact: true })).toHaveClass(
+      'bg-muted'
+    )
+    expect(
+      within(card()).getByText('compared to.').closest('li')
+    ).not.toHaveClass('border-l-2')
     expect(
       within(card()).getByText('compared to.').closest('li')
     ).toHaveAccessibleDescription('Matches this context')
     expect(card()).not.toHaveTextContent('this fits')
   })
+
+  it.each(['en', 'zh-Hans'] as const)(
+    'colours only the selected same-POS %s badge',
+    async language => {
+      assumed = language
+      dictionary = () => ({
+        success: true,
+        ecp:
+          language === 'en'
+            ? english([
+                ['noun', 'one'],
+                ['n.', 'two'],
+              ])
+            : {
+                English: 'than',
+                Chinese: 'n. one\nn. two',
+                ExplanationLanguage: language,
+              },
+      })
+      context = () => ({ success: true, chinese: 'Context gloss', sense: 2 })
+      await lookUpThan()
+      await waitFor(() => expect(marked()).toEqual(['noun two']))
+      const badges = within(card()).getAllByTestId('definition-pos')
+      expect(badges[0]).toHaveClass('bg-muted')
+      expect(badges[1]).toHaveClass('bg-brand-muted')
+    }
+  )
+
+  it.each(['en', 'zh-Hans'] as const)(
+    'emphasizes unlabeled %s senses only with a valid competing pick',
+    async language => {
+      assumed = language
+      dictionary = () => ({
+        success: true,
+        ecp:
+          language === 'en'
+            ? english([
+                ['', 'plain'],
+                ['noun', 'other'],
+              ])
+            : {
+                English: 'than',
+                Chinese: 'plain\nn. other',
+                ExplanationLanguage: language,
+              },
+      })
+      context = () => ({ success: true, chinese: 'Context gloss', sense: 1 })
+      await lookUpThan()
+      await waitFor(() => expect(marked()).toEqual(['plain']))
+      const plain = within(card()).getByText('plain')
+      expect(plain).toHaveClass('text-brand')
+      expect(
+        within(plain.closest('li')!).queryByTestId('definition-pos')
+      ).toBeNull()
+    }
+  )
 
   it('shows a folded pick in the second place, keeping the first', async () => {
     context = () => ({ success: true, chinese: '那时', why: '', sense: 4 })
@@ -305,8 +373,8 @@ describe('the in-context sense mark', () => {
     }
     await lookUpThan()
 
-    await waitFor(() => expect(marked()).toEqual(['adv. 当时']))
-    expect(listed()).toEqual(['conj. 比; 除…外；与其', 'adv. 当时'])
+    await waitFor(() => expect(marked()).toEqual(['adv 当时']))
+    expect(listed()).toEqual(['conj 比; 除…外；与其', 'adv 当时'])
   })
 })
 

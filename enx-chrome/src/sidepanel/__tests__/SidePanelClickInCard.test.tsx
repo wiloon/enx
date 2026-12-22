@@ -20,7 +20,7 @@ import { sentenceCardId, type PanelEntry } from '@/lib/panelHistory'
 import {
   emptyPanelHistory,
   panelHistoryKey,
-// jscpd:ignore-end (the shared test header ends here)
+  // jscpd:ignore-end (the shared test header ends here)
 } from '@/lib/panelHistoryStore'
 import { pendingSentenceKey } from '@/lib/sidePanel'
 import SidePanel from '../SidePanel'
@@ -148,7 +148,10 @@ const show = async (...entries: PanelEntry[]) => {
 // A mouseup with `token` selected in the element showing `text`.
 const clickWord = (text: string | RegExp, token: string) => {
   const el = screen.getByText(text, { normalizer: s => s })
-  const node = el.firstChild as Text
+  const node = Array.from(el.childNodes).find(
+    node =>
+      node.nodeType === Node.TEXT_NODE && node.textContent?.includes(token)
+  ) as Text
   const start = node.data.indexOf(token)
   const range = document.createRange()
   range.setStart(node, start)
@@ -167,9 +170,7 @@ const expectLookup = async (word: string, context: string) => {
       expect.objectContaining({ word, sentence: context })
     )
   )
-  expect(sent('getOneWord')).toContainEqual(
-    expect.objectContaining({ word })
-  )
+  expect(sent('getOneWord')).toContainEqual(expect.objectContaining({ word }))
 }
 
 const cardOrder = () =>
@@ -205,7 +206,11 @@ describe('SidePanel click in the panel (ADR-103)', () => {
   })
 
   it.each([
-    ['the English in-context gloss', 'a firm operating across borders', 'borders'],
+    [
+      'the English in-context gloss',
+      'a firm operating across borders',
+      'borders',
+    ],
     ['a sense gloss', 'a company owning a subsidiary abroad', 'subsidiary'],
     ['a sense example', 'the multinational expanded rapidly', 'rapidly'],
   ])(
@@ -226,18 +231,25 @@ describe('SidePanel click in the panel (ADR-103)', () => {
   )
 
   it('looks up an English word of a Chinese definition with its line as context', async () => {
-    const definition = 'n. 公司\nn. 拥有 subsidiary 的 2020 集团'
+    const definition = 'n. 公司\nn. 拥有 noun 的 2020 集团'
     await show(wordCard('multinational', { dictionaryChinese: definition }))
 
     // Each line of the definition is a sense of its own (ADR-103 Decision 2).
-    const line = 'n. 拥有 subsidiary 的 2020 集团'
-    clickWord('n. 公司', '公司')
-    for (const token of ['2020', 'n']) clickWord(line, token)
+    const line = ' 拥有 noun 的 2020 集团'
+    clickWord(' 公司', '公司')
+    clickWord(line, '2020')
+    for (const badge of screen.getAllByTestId('definition-pos')) {
+      const range = document.createRange()
+      range.selectNodeContents(badge)
+      window.getSelection()!.removeAllRanges()
+      window.getSelection()!.addRange(range)
+      fireEvent.mouseUp(badge)
+    }
     await settle()
     expect(mockSend).not.toHaveBeenCalled()
 
-    clickWord(line, 'subsidiary')
-    await expectLookup('subsidiary', 'n. 拥有 subsidiary 的 2020 集团')
+    clickWord(line, 'noun')
+    await expectLookup('noun', 'n. 拥有 noun 的 2020 集团')
   })
 
   it('looks up a word inside a sentence card, below the clicked card', async () => {

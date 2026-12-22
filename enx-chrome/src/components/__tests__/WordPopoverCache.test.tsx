@@ -49,7 +49,7 @@ it('retains the cached definition with its quota notice and upgrade link below i
   })
 
   const definition = screen.getByText(
-    (_, el) => el?.tagName === 'P' && el.textContent === 'int. 你好'
+    (_, el) => el?.tagName === 'P' && el.textContent === 'intj 你好'
   )
   expect(notice).toHaveTextContent("You've used up today's free lookups")
   expect(notice).not.toHaveTextContent('Catglish Pro')
