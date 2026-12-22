@@ -100,13 +100,9 @@ export default function ThemeProvider({
       if (!active.current || !remote) return
       const store = browserThemeStore()
       const stored = readThemeRecord(store)
-      const local = newerTheme(memory.current ?? stored, stored)
+      const local = newerTheme(stored, memory.current ?? stored)
       const winner = newerTheme(local, remote)
-      if (
-        winner.updatedAt !== null &&
-        (winner.updatedAt !== stored.updatedAt ||
-          winner.preference !== stored.preference)
-      ) {
+      if (winner.updatedAt !== null && winner.updatedAt !== stored.updatedAt) {
         saveThemePreference(store, winner.preference, winner.updatedAt)
       }
       adopt(winner)

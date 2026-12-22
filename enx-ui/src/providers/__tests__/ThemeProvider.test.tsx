@@ -243,3 +243,44 @@ it('adopts the authoritative newer record returned by set', async () => {
     String(send.mock.calls[1][1].record.updatedAt + 1)
   )
 })
+
+it('keeps the current shared storage choice when its timestamp equals the cached choice', async () => {
+  save('light', 10)
+  send.mockImplementation((_id, _message, cb) => cb(reply('light', 10)))
+  await act(async () => mount())
+  save('dark', 10)
+  await act(async () => fireEvent.focus(window))
+  expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked()
+  expect(localStorage.getItem('enx-theme-preference')).toBe('dark')
+  expect(send).toHaveBeenCalledTimes(2)
+})
+
+it('retains a newer in-memory user choice when storage writes fail', async () => {
+  save('light', 10)
+  send.mockImplementation((_id, message, cb) =>
+    cb({ ok: true, record: message.record ?? reply('light', 20).record })
+  )
+  const blocked = jest
+    .spyOn(Storage.prototype, 'setItem')
+    .mockImplementation(() => {
+      throw new Error('storage blocked')
+    })
+  try {
+    mount()
+    fireEvent.click(screen.getByRole('radio', { name: 'Dark' }))
+    await act(async () => fireEvent.focus(window))
+    expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked()
+    expect(document.documentElement).toHaveClass('dark')
+    expect(localStorage.getItem('enx-theme-saved-at')).toBe('10')
+    expect(send).toHaveBeenLastCalledWith(
+      'test-ext-id',
+      {
+        type: 'enx:set-theme',
+        record: { preference: 'dark', updatedAt: expect.any(Number) },
+      },
+      expect.any(Function)
+    )
+  } finally {
+    blocked.mockRestore()
+  }
+})
