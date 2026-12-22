@@ -2324,6 +2324,9 @@ describe('SidePanel', () => {
       'anchors at the selection endpoint (reverse: %s)',
       async reverse => {
         await seedSentence()
+        // The phrase spans two text nodes, as it can after text highlighting.
+        const original = screen.getByTestId('sidepanel-sentence')
+        ;(original.firstChild as Text).splitText(15)
         const rect = new DOMRect(50, 100, 120, 20)
         Object.defineProperty(Range.prototype, 'getClientRects', {
           configurable: true,
