@@ -34,7 +34,7 @@ let fallbackSignIns = 0
  */
 export async function signInOnce(
   page: Page,
-  kind: 'setup' | 'fallback'
+  kind: 'setup' | 'fallback' | 'isolated'
 ): Promise<void> {
   console.log(`[e2e-clerk-signin] kind=${kind} pid=${process.pid}`)
   await clerk.signIn({ page, emailAddress: E2E_USER_EMAIL })

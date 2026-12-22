@@ -2,6 +2,16 @@ import { act, render, screen } from '@testing-library/react'
 import ExtensionConnectedPage from '../page'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
 
+let mockConfirmed = true
+let mockLoaded = true
+const mockPost = jest.fn()
+jest.mock('@/auth/context', () => ({
+  useAuthContext: () => ({
+    isLoaded: mockLoaded,
+    isSignedIn: mockConfirmed,
+  }),
+}))
+
 jest.mock('@/components/site/ServerLanguageSync', () => ({
   __esModule: true,
   default: ({ language }: { language: string }) => (
@@ -109,5 +119,29 @@ it('counts the return delay down and then drops the seconds', () => {
     ).toBeInTheDocument()
   } finally {
     jest.useRealTimers()
+  }
+})
+
+it('publishes a hint only once auth is confirmed, even without the extension', () => {
+  const original = global.BroadcastChannel
+  global.BroadcastChannel = jest.fn(() => ({
+    postMessage: mockPost,
+    close: jest.fn(),
+  })) as unknown as typeof BroadcastChannel
+  try {
+    mockLoaded = false
+    mockConfirmed = false
+    const { rerender } = render(<ExtensionConnectedPage />)
+    expect(mockPost).not.toHaveBeenCalled()
+    mockLoaded = true
+    rerender(<ExtensionConnectedPage />)
+    expect(mockPost).not.toHaveBeenCalled()
+    mockConfirmed = true
+    rerender(<ExtensionConnectedPage />)
+    expect(mockPost).toHaveBeenCalledWith('auth-changed')
+  } finally {
+    global.BroadcastChannel = original
+    mockConfirmed = true
+    mockLoaded = true
   }
 })
