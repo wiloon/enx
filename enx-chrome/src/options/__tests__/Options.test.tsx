@@ -154,6 +154,11 @@ describe('appearance (ADR-087)', () => {
   const send = jest.mocked(chrome.runtime.sendMessage) as jest.Mock
   const radio = (name: string) => screen.getByRole('radio', { name })
 
+  function expectOnlyRequestedWrites(count: number) {
+    expect(chrome.storage.local.set).not.toHaveBeenCalled()
+    expect(send).toHaveBeenCalledTimes(count)
+  }
+
   function setup(initial = light, pendingRead?: Promise<unknown>) {
     jest.spyOn(Date, 'now').mockReturnValue(dark.updatedAt)
     const stored = { [key]: initial }
@@ -180,6 +185,7 @@ describe('appearance (ADR-087)', () => {
     await act(async () => replies[0]({ success: true, record: dark }))
     expect(radio('Dark')).toBeChecked()
     expect(stored[key]).toEqual(dark)
+    expectOnlyRequestedWrites(1)
   })
 
   it('shows the authoritative preference when a choice is declined', async () => {
@@ -191,6 +197,7 @@ describe('appearance (ADR-087)', () => {
     await act(async () => replies[0]({ success: true, record: system }))
     expect(radio('System')).toBeChecked()
     expect(stored[key]).toEqual(system)
+    expectOnlyRequestedWrites(1)
   })
 
   it.each([
@@ -205,6 +212,7 @@ describe('appearance (ADR-087)', () => {
     await act(async () => replies[0](reply))
     expect(radio('Light')).toBeChecked()
     expect(stored[key]).toEqual(light)
+    expectOnlyRequestedWrites(1)
   })
 
   it('retains the confirmed choice when messaging rejects', async () => {
@@ -216,6 +224,7 @@ describe('appearance (ADR-087)', () => {
     await act(async () => fireEvent.click(radio('Dark')))
     expect(radio('Light')).toBeChecked()
     expect(stored[key]).toEqual(light)
+    expectOnlyRequestedWrites(1)
   })
 
   it('ignores a delayed initial read after a confirmed write', async () => {
@@ -227,6 +236,7 @@ describe('appearance (ADR-087)', () => {
     await act(async () => initial.resolve({ [key]: light }))
     expect(radio('Dark')).toBeChecked()
     expect(stored[key]).toEqual(dark)
+    expectOnlyRequestedWrites(1)
   })
 
   it('can return to the confirmed choice while a write is pending', async () => {
@@ -245,6 +255,7 @@ describe('appearance (ADR-087)', () => {
     await act(async () => replies[0]({ success: true, record: dark }))
     expect(radio('Light')).toBeChecked()
     expect(stored[key]).toEqual(restored)
+    expectOnlyRequestedWrites(2)
   })
 
   it('ignores an older response after a newer confirmed write', async () => {
@@ -258,6 +269,7 @@ describe('appearance (ADR-087)', () => {
     await act(async () => replies[0]({ success: true, record: dark }))
     expect(radio('System')).toBeChecked()
     expect(stored[key]).toEqual(system)
+    expectOnlyRequestedWrites(2)
   })
 
   it.each(['initial read', 'write response'])(
@@ -287,6 +299,7 @@ describe('appearance (ADR-087)', () => {
       })
       expect(radio('System')).toBeChecked()
       expect(stored[key]).toEqual(system)
+      expectOnlyRequestedWrites(source === 'initial read' ? 0 : 1)
     }
   )
 })
