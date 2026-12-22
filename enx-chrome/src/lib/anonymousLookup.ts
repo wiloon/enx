@@ -23,8 +23,7 @@ import type { WordData } from '@/types'
 export const ANONYMOUS_ENTRY_PATH = '/api/anonymous/dictionary/entry'
 export const ANONYMOUS_DEVICE_ID_HEADER = 'X-Enx-Device-Id'
 
-export const ANONYMOUS_SAVE_PROMPT =
-  'Sign in to save this word and see it underlined next time.'
+export const ANONYMOUS_SAVE_PROMPT = 'Sign in to unlock more features.'
 // Sentence translation, phrase lookup and hover translation need an
 // account. The reader never signed in, so this is not the signed-out notice.
 export const ANONYMOUS_SENTENCE_PROMPT =

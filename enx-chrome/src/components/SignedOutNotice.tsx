@@ -1,7 +1,7 @@
 import { SIGNED_OUT_MESSAGE } from '@/lib/signedOut'
 
 const ACTION_CLASS =
-  'font-medium whitespace-nowrap underline-offset-2 hover:underline active:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-warning-foreground rounded-sm'
+  'font-medium whitespace-nowrap underline-offset-2 hover:underline active:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-2 rounded-sm'
 
 // The signed-out state (#236) in the word popup and a side-panel row: amber,
 // with a Sign in that starts the ADR-020 web sign-in. The unverified state
@@ -12,17 +12,21 @@ export default function SignedOutNotice({
   onRetry,
   message = SIGNED_OUT_MESSAGE,
   className = '',
+  variant = 'warning',
 }: {
   testId: string
   onSignIn: () => void
   onRetry?: () => void
   message?: string
   className?: string
+  variant?: 'warning' | 'invitation'
 }) {
+  const invitation = variant === 'invitation'
+  const actionClass = `${ACTION_CLASS} ${invitation ? 'text-brand focus-visible:outline-brand' : 'focus-visible:outline-warning-foreground'}`
   return (
     <div
       data-testid={testId}
-      className={`flex items-center justify-between gap-2 rounded-sm border border-warning bg-warning-muted text-warning-foreground ${className}`}
+      className={`flex items-center justify-between gap-2 rounded-sm ${invitation ? 'flex-wrap bg-muted text-muted-foreground' : 'border border-warning bg-warning-muted text-warning-foreground'} ${className}`}
     >
       <span className="flex-1">{message}</span>
       {onRetry && (
@@ -30,7 +34,7 @@ export default function SignedOutNotice({
           type="button"
           data-testid={`${testId}-retry`}
           onClick={onRetry}
-          className={ACTION_CLASS}
+          className={actionClass}
         >
           Retry
         </button>
@@ -39,7 +43,7 @@ export default function SignedOutNotice({
         type="button"
         data-testid={`${testId}-sign-in`}
         onClick={onSignIn}
-        className={ACTION_CLASS}
+        className={actionClass}
       >
         Sign in
       </button>

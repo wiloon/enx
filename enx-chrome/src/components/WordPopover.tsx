@@ -499,7 +499,7 @@ export default function WordPopover({
           />
         )}
 
-        {/* ADR-095: a lookup without an account always says what signing
+        {/* ADR-160: a lookup without an account says what signing
             in adds -- under the definition, or in place of one. */}
         {anonymousNotice && !isTranslating && !currentWord && (
           <SignedOutNotice
@@ -594,7 +594,8 @@ export default function WordPopover({
                 testId="word-popover-anonymous"
                 message={anonymousNotice}
                 onSignIn={onSignIn}
-                className="p-2 text-sm"
+                variant="invitation"
+                className="px-2 py-1 text-xs"
               />
             )}
             {lookupNotice &&

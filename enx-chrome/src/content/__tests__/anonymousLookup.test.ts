@@ -39,7 +39,7 @@ const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
 const ARTICLE_TEXT =
   'The quick fox jumps over the lazy dog while the patient reader keeps ' +
   'reading this paragraph about animals.'
-const SAVE_PROMPT = 'Sign in to save this word and see it underlined next time.'
+const SAVE_PROMPT = 'Sign in to unlock more features.'
 const NOT_FOUND = 'No definition found. Sign in to get an AI explanation.'
 const LIMIT =
   "You've reached today's limit for lookups without an account. Sign in to keep going."
@@ -241,6 +241,10 @@ describe('anonymous mode: signed out in a browser that never signed in', () => {
     expect(overlays()).toHaveLength(1)
     expect(inPopover('word-popover-content')).toHaveTextContent('n. 狐狸')
     expect(inPopover('word-popover-anonymous')).toHaveTextContent(SAVE_PROMPT)
+    expect(inPopover('word-popover-anonymous')).toHaveClass('bg-muted')
+    expect(inPopover('word-popover-anonymous-sign-in')).toHaveClass(
+      'text-brand'
+    )
     expect(inPopover('word-popover-mark-known')).toBeNull()
     expect(inPopover('word-popover-header')).not.toHaveTextContent(/\d/)
 
@@ -287,6 +291,7 @@ describe('anonymous mode: signed out in a browser that never signed in', () => {
     await clickFox()
 
     expect(inPopover('word-popover-anonymous')).toHaveTextContent(NOT_FOUND)
+    expect(inPopover('word-popover-anonymous')).toHaveClass('bg-warning-muted')
     expect(inPopover('word-popover-ai-lookup')).toBeNull()
     expect(sent.filter(m => m.type === 'defineWordWithAI')).toEqual([])
   })
@@ -301,6 +306,7 @@ describe('anonymous mode: signed out in a browser that never signed in', () => {
     await clickFox()
 
     expect(inPopover('word-popover-anonymous')).toHaveTextContent(LIMIT)
+    expect(inPopover('word-popover-anonymous')).toHaveClass('bg-warning-muted')
     expectNoAccountTraffic()
   })
 
@@ -313,7 +319,7 @@ describe('anonymous mode: signed out in a browser that never signed in', () => {
 
     await clickFox()
 
-    expect(inPopover('word-popover-signed-out')).not.toBeNull()
+    expect(inPopover('word-popover-signed-out')).toHaveClass('bg-warning-muted')
     expect(inPopover('word-popover-anonymous')).toBeNull()
     expect(await send({ action: 'getPageInfo' })).toMatchObject({
       isEnxEnabled: true,
@@ -392,6 +398,10 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
       'true'
     )
     expect(inPopover('word-popover-anonymous')).toHaveTextContent(SAVE_PROMPT)
+    expect(inPopover('word-popover-anonymous')).toHaveClass('bg-muted')
+    expect(inPopover('word-popover-anonymous-sign-in')).toHaveClass(
+      'text-brand'
+    )
 
     await clickWord('lazy')
     expect(requests()[2]).toEqual({
@@ -414,6 +424,9 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
       dataset: string
     ) => {
       expect(inPopover('word-popover-anonymous')).toHaveTextContent(NOT_FOUND)
+      expect(inPopover('word-popover-anonymous')).toHaveClass(
+        'bg-warning-muted'
+      )
       expect(inPopover('word-popover-ai-lookup')).toBeNull()
       expect(switchButton(name)).toHaveAttribute('aria-pressed', 'true')
       expect(
@@ -490,9 +503,7 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
 
     expect(overlays()).toHaveLength(1)
     expect(inPopover('word-popover-content')).toHaveTextContent('lazy in zh')
-    expect(inPopover('word-popover-content')).not.toHaveTextContent(
-      'STALE FOX'
-    )
+    expect(inPopover('word-popover-content')).not.toHaveTextContent('STALE FOX')
   })
 
   it('shows no save control and sends no preferences request', async () => {
@@ -527,6 +538,7 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
     await choose('Simplified Chinese')
 
     expect(inPopover('word-popover-anonymous')).toHaveTextContent(LIMIT)
+    expect(inPopover('word-popover-anonymous')).toHaveClass('bg-warning-muted')
   })
 
   it('shows the request-rate error for a switch refused by the IP rate limit', async () => {
@@ -576,6 +588,7 @@ describe('account-owned triggers in anonymous mode', () => {
       'Sign in to translate sentences and phrases.'
     )
     expect(inPopover('word-popover-signed-out')).toBeNull()
+    expect(inPopover('word-popover-anonymous')).toHaveClass('bg-warning-muted')
   }
 
   it('shows Sign in for Translate sentence and sends no openSentencePanel', async () => {
