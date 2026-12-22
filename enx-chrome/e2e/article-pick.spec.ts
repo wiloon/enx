@@ -5,6 +5,7 @@ import {
   feedbackPosts,
   getHighlightedWords,
   mockBackendFetch,
+  sendArticleAction,
   wordLookupPosts,
 } from './helpers'
 
@@ -22,42 +23,16 @@ async function setSharing(context: BrowserContext, value: boolean | null) {
 }
 
 async function sharing(context: BrowserContext) {
-  return context.serviceWorkers()[0].evaluate(
-    async key => (await chrome.storage.local.get(key))[key],
-    SHARING_KEY
-  )
+  return context
+    .serviceWorkers()[0]
+    .evaluate(
+      async key => (await chrome.storage.local.get(key))[key],
+      SHARING_KEY
+    )
 }
 
-async function action(context: BrowserContext, page: Page, action: string) {
-  const worker = context.serviceWorkers()[0]
-  return worker.evaluate(
-    async ({ url, action }) => {
-      const tab = (await chrome.tabs.query({})).find(tab => tab.url === url)
-      if (!tab?.id) throw new Error('Article tab not found')
-      const deadline = Date.now() + 5000
-      for (;;) {
-        try {
-          return await chrome.tabs.sendMessage(
-            tab.id,
-            { action },
-            { frameId: 0 }
-          )
-        } catch (error) {
-          if (
-            !String(error).includes('Receiving end does not exist') ||
-            Date.now() >= deadline
-          )
-            throw error
-          await new Promise(resolve => setTimeout(resolve, 50))
-        }
-      }
-    },
-    { url: page.url(), action }
-  )
-}
-
-async function pick(context: BrowserContext, page: Page, selector: string) {
-  expect(await action(context, page, 'chooseArticle')).toMatchObject({
+async function pick(page: Page, selector: string) {
+  expect(await sendArticleAction(page, 'chooseArticle')).toMatchObject({
     success: true,
   })
   await page.bringToFront()
@@ -114,9 +89,9 @@ test.describe('User-picked article', () => {
     await page.mouse.down()
     await page.mouse.up()
     await expect
-      .poll(() => action(context, page, 'getLearningModeStatus'))
+      .poll(() => sendArticleAction(page, 'getLearningModeStatus'))
       .toMatchObject({ status: { status: 'ready' } })
-    expect(await action(context, page, 'getArticleChoice')).toMatchObject({
+    expect(await sendArticleAction(page, 'getArticleChoice')).toMatchObject({
       choice: { source: 'your-choice', saved: true },
     })
     expect(await feedbackPosts(context)).toEqual([])
@@ -128,11 +103,11 @@ test.describe('User-picked article', () => {
   }) => {
     await setSharing(context, true)
     await page.goto('/article-pick.html?utm_source=mail#top')
-    await pick(context, page, '#picked')
+    await pick(page, '#picked')
     await page.mouse.down()
     await page.mouse.up()
     await expect
-      .poll(() => action(context, page, 'getLearningModeStatus'))
+      .poll(() => sendArticleAction(page, 'getLearningModeStatus'))
       .toMatchObject({ status: { status: 'ready' } })
     await expect.poll(() => feedbackPosts(context)).toHaveLength(1)
 
@@ -187,7 +162,7 @@ test.describe('User-picked article', () => {
     await page.mouse.down()
     await page.mouse.up()
     await expect
-      .poll(() => action(context, page, 'getLearningModeStatus'))
+      .poll(() => sendArticleAction(page, 'getLearningModeStatus'))
       .toMatchObject({ status: { status: 'ready' } })
     expect(await wordLookupPosts(context)).toHaveLength(0)
     const point = await pointAtWord(page)
@@ -198,17 +173,17 @@ test.describe('User-picked article', () => {
       )
     ).toHaveText('sailor')
     await page.reload()
-    expect(await action(context, page, 'enxRun')).toMatchObject({
+    expect(await sendArticleAction(page, 'enxRun')).toMatchObject({
       success: true,
     })
-    expect(await action(context, page, 'getArticleChoice')).toMatchObject({
+    expect(await sendArticleAction(page, 'getArticleChoice')).toMatchObject({
       choice: { source: 'your-choice', saved: true },
     })
     await page.goto('/body-paragraphs.html')
-    expect(await action(context, page, 'enxRun')).toMatchObject({
+    expect(await sendArticleAction(page, 'enxRun')).toMatchObject({
       success: true,
     })
-    expect(await action(context, page, 'getArticleChoice')).toMatchObject({
+    expect(await sendArticleAction(page, 'getArticleChoice')).toMatchObject({
       choice: { source: 'automatic', saved: true, missed: true },
     })
     const fallbackPopup = await context.newPage()
@@ -221,66 +196,63 @@ test.describe('User-picked article', () => {
   })
 
   test('a page-only replacement clears the remembered selector and reload restores automatic detection', async ({
-    context,
     page,
   }) => {
-    await pick(context, page, '#picked')
+    await pick(page, '#picked')
     await page.mouse.down()
     await page.mouse.up()
     await expect
-      .poll(() => action(context, page, 'getArticleChoice'))
+      .poll(() => sendArticleAction(page, 'getArticleChoice'))
       .toMatchObject({ choice: { saved: true, source: 'your-choice' } })
     await page.evaluate(() => {
       document.body.innerHTML =
         '<div class="css-a1b2c3">A sailor reads this article.</div><div>A fox reads another story.</div>'
     })
-    await pick(context, page, 'body > div:first-child')
+    await pick(page, 'body > div:first-child')
     await page.mouse.down()
     await page.mouse.up()
     await expect
-      .poll(() => action(context, page, 'getArticleChoice'))
+      .poll(() => sendArticleAction(page, 'getArticleChoice'))
       .toMatchObject({ choice: { source: 'your-choice', saved: false } })
     await page.reload()
-    expect(await action(context, page, 'getArticleChoice')).toMatchObject({
+    expect(await sendArticleAction(page, 'getArticleChoice')).toMatchObject({
       choice: { source: 'automatic', saved: false, missed: false },
     })
   })
 
   test('Esc restores both initial on/off states and arrows do not scroll or select body', async ({
-    context,
     page,
   }) => {
     for (const initial of ['off', 'ready']) {
       if (initial === 'ready')
-        expect(await action(context, page, 'enxRun')).toMatchObject({
+        expect(await sendArticleAction(page, 'enxRun')).toMatchObject({
           success: true,
         })
-      await pick(context, page, '#words')
+      await pick(page, '#words')
       expect(
-        await action(context, page, 'getLearningModeStatus')
+        await sendArticleAction(page, 'getLearningModeStatus')
       ).toMatchObject({ status: { status: 'off' } })
       for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp')
       expect(await page.evaluate(() => scrollY)).toBe(0)
       await page.keyboard.press('Escape')
       await expect(page.locator('#enx-article-picker')).toHaveCount(0)
       await expect
-        .poll(() => action(context, page, 'getLearningModeStatus'))
+        .poll(() => sendArticleAction(page, 'getLearningModeStatus'))
         .toMatchObject({ status: { status: initial } })
     }
   })
 
   test('multiple saved matches fall back and Use automatic preserves a disabled mode', async ({
-    context,
     page,
   }) => {
     await page.evaluate(() => {
       document.querySelector('#picked')!.removeAttribute('id')
     })
-    await pick(context, page, 'main')
+    await pick(page, 'main')
     await page.mouse.down()
     await page.mouse.up()
     await expect
-      .poll(() => action(context, page, 'getLearningModeStatus'))
+      .poll(() => sendArticleAction(page, 'getLearningModeStatus'))
       .toMatchObject({ status: { status: 'ready' } })
     await page.reload()
     await page.evaluate(() => {
@@ -288,17 +260,19 @@ test.describe('User-picked article', () => {
       extra.textContent = 'Another article container'
       document.body.append(extra)
     })
-    expect(await action(context, page, 'enxRun')).toMatchObject({
+    expect(await sendArticleAction(page, 'enxRun')).toMatchObject({
       success: true,
     })
-    expect(await action(context, page, 'getArticleChoice')).toMatchObject({
+    expect(await sendArticleAction(page, 'getArticleChoice')).toMatchObject({
       choice: { source: 'automatic', saved: true, missed: true },
     })
-    await action(context, page, 'enxStop')
-    expect(await action(context, page, 'useAutomaticArticle')).toMatchObject({
+    await sendArticleAction(page, 'enxStop')
+    expect(await sendArticleAction(page, 'useAutomaticArticle')).toMatchObject({
       success: true,
     })
-    expect(await action(context, page, 'getLearningModeStatus')).toMatchObject({
+    expect(
+      await sendArticleAction(page, 'getLearningModeStatus')
+    ).toMatchObject({
       status: { status: 'off' },
     })
   })
@@ -313,7 +287,7 @@ test.describe('User-picked article', () => {
       })
     )
     await page.goto('https://docs.aws.amazon.com/example/story.html')
-    expect(await action(context, page, 'enxRun')).toMatchObject({
+    expect(await sendArticleAction(page, 'enxRun')).toMatchObject({
       success: true,
     })
     await expect
@@ -321,7 +295,7 @@ test.describe('User-picked article', () => {
         (await getHighlightedWords(page)).map(word => word.text)
       )
       .toContain('fox')
-    await pick(context, page, '#picked')
+    await pick(page, '#picked')
     await page.mouse.down()
     await page.mouse.up()
     await expect
@@ -336,7 +310,7 @@ test.describe('User-picked article', () => {
         '#enx-anchored-overlay [data-testid="word-popover-header"] h3'
       )
     ).toHaveText('sailor')
-    expect(await action(context, page, 'useAutomaticArticle')).toMatchObject({
+    expect(await sendArticleAction(page, 'useAutomaticArticle')).toMatchObject({
       success: true,
     })
     await expect
@@ -356,11 +330,11 @@ test.describe('User-picked article', () => {
       })
     )
     await page.goto('https://docs.aws.amazon.com/example/missing.html')
-    await pick(context, page, '#picked')
+    await pick(page, '#picked')
     await page.mouse.down()
     await page.mouse.up()
     await expect
-      .poll(() => action(context, page, 'getLearningModeStatus'))
+      .poll(() => sendArticleAction(page, 'getLearningModeStatus'))
       .toMatchObject({ status: { status: 'ready' } })
   })
 })
