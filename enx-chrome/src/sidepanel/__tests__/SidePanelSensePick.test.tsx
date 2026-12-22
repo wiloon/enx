@@ -268,6 +268,47 @@ describe('the in-context sense mark', () => {
     }
   )
 
+  it.each(['single', 'stale', 'missing'])(
+    'keeps unlabeled senses neutral for a %s pick',
+    async scenario => {
+      const senses = [
+        { pos: '', gloss: 'plain' },
+        { pos: 'noun', gloss: 'other' },
+      ]
+      panelChrome.seedSession({
+        [panelHistoryKey(TAB)]: {
+          ...emptyPanelHistory(),
+          entries: [
+            {
+              kind: 'word',
+              word: 'than',
+              key: 'than',
+              explanationLanguage: 'en',
+              senses: scenario === 'single' ? senses.slice(0, 1) : senses,
+              dictionaryStatus: 'loaded',
+              contextStatus: 'loaded',
+              contextChinese: 'Context gloss',
+              contextSense:
+                scenario === 'missing'
+                  ? undefined
+                  : {
+                      pick: 1,
+                      senses:
+                        scenario === 'single'
+                          ? [': plain']
+                          : [': old', 'noun: other'],
+                    },
+            },
+          ],
+        },
+      })
+      render(<SidePanel />)
+      const plain = await screen.findByText('plain')
+      expect(plain).not.toHaveClass('text-brand')
+      expect(marked()).toEqual([])
+    }
+  )
+
   it('shows a folded pick in the second place, keeping the first', async () => {
     context = () => ({ success: true, chinese: '那时', why: '', sense: 4 })
     await lookUpThan()
