@@ -229,6 +229,24 @@ describe('appearance (ADR-087)', () => {
     expect(stored[key]).toEqual(dark)
   })
 
+  it('can return to the confirmed choice while a write is pending', async () => {
+    const { stored, replies } = setup()
+    await waitFor(() => expect(radio('Light')).toBeChecked())
+    fireEvent.click(radio('Dark'))
+    jest.mocked(Date.now).mockReturnValue(dark.updatedAt + 1)
+    fireEvent.click(radio('Light'))
+    const restored = { preference: 'light', updatedAt: dark.updatedAt + 1 }
+    expect(send).toHaveBeenLastCalledWith(
+      { type: 'setThemePreference', record: restored },
+      expect.any(Function)
+    )
+    stored[key] = restored
+    await act(async () => replies[1]({ success: true, record: restored }))
+    await act(async () => replies[0]({ success: true, record: dark }))
+    expect(radio('Light')).toBeChecked()
+    expect(stored[key]).toEqual(restored)
+  })
+
   it('ignores an older response after a newer confirmed write', async () => {
     const { stored, replies } = setup()
     await waitFor(() => expect(radio('Light')).toBeChecked())

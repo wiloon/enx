@@ -18,48 +18,65 @@ const LABELS: Record<ThemePreference, string> = {
 export default function AppearanceSetting() {
   const [preference, setPreference] = useState<ThemePreference>('system')
 
-  const revision = useRef(0)
-  const requestId = useRef(0)
-  const confirmedRequest = useRef(0)
+  const selection = useRef({
+    confirmed: 'system' as ThemePreference,
+    eventRevision: 0,
+    nextRequest: 0,
+    confirmedRequest: 0,
+    pendingRequest: null as number | null,
+  })
 
   useEffect(() => {
     let alive = true
-    const initialRevision = revision.current
-    const initialRequest = confirmedRequest.current
+    const current = selection.current
+    const initialRevision = current.eventRevision
+    const initialRequest = current.confirmedRequest
     const off = onThemePreferenceChange(next => {
-      revision.current++
+      current.eventRevision++
+      current.confirmed = next
+      current.pendingRequest = null
       if (alive) setPreference(next)
     })
     void readThemePreference()
       .then(stored => {
         if (
           alive &&
-          revision.current === initialRevision &&
-          confirmedRequest.current === initialRequest
+          current.eventRevision === initialRevision &&
+          current.confirmedRequest === initialRequest
         ) {
-          setPreference(stored.preference)
+          current.confirmed = stored.preference
+          if (current.pendingRequest === null) setPreference(stored.preference)
         }
       })
       .catch(() => {})
     return () => {
       alive = false
-      revision.current++
+      current.eventRevision++
       off()
     }
   }, [])
 
   const choose = async (next: ThemePreference) => {
-    const id = ++requestId.current
-    const eventRevision = revision.current
+    const current = selection.current
+    const id = ++current.nextRequest
+    const eventRevision = current.eventRevision
+    current.pendingRequest = id
+    setPreference(next)
     try {
       const stored = await setStoredThemePreference(next)
-      if (eventRevision === revision.current && id > confirmedRequest.current) {
-        confirmedRequest.current = id
-        setPreference(stored.preference)
+      if (
+        eventRevision === current.eventRevision &&
+        id > current.confirmedRequest
+      ) {
+        current.confirmedRequest = id
+        current.confirmed = stored.preference
       }
     } catch {
-      // The radio group keeps the last confirmed choice.
+      // Restore the last confirmed choice when this edit settles.
     }
+    if (eventRevision !== current.eventRevision) return
+    if (current.pendingRequest === id) current.pendingRequest = null
+    if (current.pendingRequest === null) setPreference(current.confirmed)
   }
 
   return (
