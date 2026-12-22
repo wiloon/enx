@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-161
 date: 2026-12-18
 related: ADR-024、ADR-090、ADR-103 决策 2、ADR-137、ADR-138、#2095、#2093
 ---
