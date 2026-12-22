@@ -165,6 +165,19 @@ fi
 
 echo "✅ smoke: GET / -> 200, runtime key and extension id served"
 
+check_theme_policy() {
+  local expected="$1" headers
+  headers="$(curl -fsS -D - -o "$BODY" -m 30 "${URL}theme-policy")" \
+    || fail "GET /theme-policy failed"
+  grep -Eq '^HTTP/[^ ]+ 200 ' <<< "$headers" || fail "theme policy did not return 200"
+  grep -Eiq '^cache-control: no-store[[:space:]]*$' <<< "$headers" || fail "theme policy is cacheable"
+  [ "$(cat "$BODY")" = "{\"themeSwitchEnabled\":${expected}}" ] \
+    || fail "unexpected theme policy (want ${expected})"
+  echo "✅ smoke: public theme policy returns ${expected} with no-store"
+}
+
+check_theme_policy false
+
 # ADR-105: every localised public page renders per request, so each of the 14
 # URLs (English and Chinese landing, pricing, legal and data-source pages)
 # must serve the same runtime values from the one image, with absolute,
@@ -339,6 +352,16 @@ redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 30 "http:/
 echo "✅ smoke: UI_DEFAULT_LANGUAGE=zh serves Chinese unprefixed, English under /en, and /zh redirects"
 
 stop_server
+
+# The same build must serve all runtime policy values without a session.
+for setting in false true yes; do
+  start_server "ENX_THEME_SWITCH_ENABLED=${setting}"
+  wait_for_server
+  expected=false
+  [ "$setting" != true ] || expected=true
+  check_theme_policy "$expected"
+  stop_server
+done
 
 # ADR-036, ADR-108: an unsupported AUTH_PROVIDER, UI_LANGUAGES or
 # UI_DEFAULT_LANGUAGE must stop the same artifact at start-up, with a
