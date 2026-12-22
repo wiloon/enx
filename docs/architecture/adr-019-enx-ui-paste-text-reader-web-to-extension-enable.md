@@ -2,7 +2,7 @@
 
 status: accepted (amended by ADR-074, ADR-087)
 
-本 ADR 的 Reader 正文来源由 [ADR-074](adr-074-open-page-in-reader.md) 修订；通道词表由已接受的 [ADR-087](adr-087-dark-theme-everywhere.md) 修订，增加 `enx:get-theme` / `enx:set-theme`。主题消息仍校验网站源，不要求登录；写入仅限浏览器本地的主题偏好，不透传内部动作。
+本 ADR 的 Reader 正文来源由 [ADR-074](adr-074-open-page-in-reader.md) 修订；通道词表由已接受的 [ADR-087](adr-087-dark-theme-everywhere.md) 修订，固定词表现为六个消息：`enx:ping`、`enx:status`（[ADR-047](adr-047-first-run-onboarding.md)）、`enx:enable-reader`、`enx:signed-in`、`enx:get-theme`、`enx:set-theme`。主题消息仍校验网站源，不要求登录；写入仅限浏览器本地的主题偏好，不透传内部动作。
 
 | 字段 | 值 |
 | --- | --- |

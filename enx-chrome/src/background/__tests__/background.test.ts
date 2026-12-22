@@ -1,3 +1,8 @@
+import {
+  setStoredThemePreference,
+  onThemePreferenceChange,
+  THEME_PREFERENCE_KEY,
+} from '@/config/preferences'
 import { sentenceSource } from '@/test/sentenceSource'
 import { deferred } from '@/test/deferred'
 import type { PendingSentenceContext } from '@/types'
@@ -156,8 +161,18 @@ it('registers the cookie listener at module load through the selected adapter', 
   expect(onCookieChanged).toEqual(expect.any(Function))
 })
 
-describe('theme preference writer', () => {
-  const key = 'enx-theme-preference'
+// ADR-019: the one web -> extension channel. enx-ui (an externally_connectable
+// origin) is the only caller.
+const onMessageExternalListener = (
+  chrome.runtime.onMessageExternal.addListener as jest.Mock
+).mock.calls[0][0] as (
+  message: unknown,
+  sender: chrome.runtime.MessageSender,
+  sendResponse: (response: unknown) => void
+) => boolean | void
+
+describe.each(['options', 'website'])('theme writer via %s', channel => {
+  const key = THEME_PREFERENCE_KEY
   const untouched = { preference: 'system', updatedAt: null }
   const explicit = { preference: 'system', updatedAt: 0 }
   const dark = { preference: 'dark', updatedAt: 10 }
@@ -166,13 +181,27 @@ describe('theme preference writer', () => {
   const set = jest.mocked(chrome.storage.local.set) as jest.Mock
   let stored: unknown
 
-  const write = (record: unknown) =>
+  const external = (record: unknown) =>
+    new Promise(resolve =>
+      onMessageExternalListener(
+        { type: 'enx:set-theme', record },
+        { origin: 'https://enx.wiloon.com' },
+        resolve
+      )
+    )
+  const internal = (record: unknown) =>
     new Promise(resolve =>
       onMessageListener({ type: 'setThemePreference', record }, {}, resolve)
     )
+  const write = channel === 'website' ? external : internal
+  const success = (record: unknown) =>
+    channel === 'website' ? { ok: true, record } : { success: true, record }
+  const failureReply =
+    channel === 'website' ? { ok: false } : { success: false }
 
   beforeEach(() => {
     jest.clearAllMocks()
+    setClerkSession(null)
     stored = dark
     get.mockImplementation(async () => ({ [key]: stored }))
     set.mockImplementation(async items => {
@@ -189,12 +218,13 @@ describe('theme preference writer', () => {
     [dark, light, light, true],
   ])('reconciles %j with %j', async (initial, incoming, expected, writes) => {
     stored = initial
-    expect(await write(incoming)).toEqual({ success: true, record: expected })
+    expect(await write(incoming)).toEqual(success(expected))
     expect(stored).toEqual(expected)
     expect(set).toHaveBeenCalledTimes(writes ? 1 : 0)
   })
 
   it.each([
+    undefined,
     null,
     {},
     { preference: 'blue', updatedAt: 10 },
@@ -203,32 +233,64 @@ describe('theme preference writer', () => {
     { preference: 'dark', updatedAt: Infinity },
     { preference: 'dark', updatedAt: NaN },
   ])('rejects malformed record %j', async record => {
-    expect(await write(record)).toMatchObject({ success: false })
+    expect(await write(record)).toEqual(failureReply)
     expect(set).not.toHaveBeenCalled()
     expect(stored).toEqual(dark)
   })
 
-  it('serializes competing edits', async () => {
-    const pending = deferred<void>()
-    set.mockImplementationOnce(async items => {
-      await pending.promise
-      stored = items[key]
-    })
-    const first = write(light)
-    const second = write({ preference: 'system', updatedAt: 15 })
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(get).toHaveBeenCalledTimes(1)
-    pending.resolve()
-    expect(await first).toEqual({ success: true, record: light })
-    expect(await second).toEqual({ success: true, record: light })
-    expect(stored).toEqual(light)
-  })
+  it.each([false, true])(
+    'serializes competing edits (mixed channels: %s)',
+    async mixed => {
+      const pending = deferred<void>()
+      const changed = jest.fn()
+      const off = onThemePreferenceChange(changed)
+      const listener = jest
+        .mocked(chrome.storage.onChanged.addListener)
+        .mock.calls.at(-1)![0]
+      set.mockImplementationOnce(async items => {
+        await pending.promise
+        stored = items[key]
+        listener({ [key]: { newValue: stored } }, 'local')
+      })
+      const send = jest.mocked(chrome.runtime.sendMessage) as jest.Mock
+      send.mockImplementation((message, reply) =>
+        onMessageListener(message, {}, reply)
+      )
+      const first =
+        mixed && channel === 'options'
+          ? setStoredThemePreference('light', 20)
+          : write(light)
+      const stale = { preference: 'system', updatedAt: 15 }
+      const second = !mixed
+        ? write(stale)
+        : channel === 'website'
+          ? setStoredThemePreference('system', 15)
+          : external(stale)
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(get).toHaveBeenCalledTimes(1)
+      pending.resolve()
+      expect(await first).toEqual(
+        mixed && channel === 'options' ? light : success(light)
+      )
+      expect(await second).toEqual(
+        !mixed
+          ? success(light)
+          : channel === 'website'
+            ? light
+            : { ok: true, record: light }
+      )
+      expect(stored).toEqual(light)
+      expect(set).toHaveBeenCalledTimes(1)
+      expect(changed).toHaveBeenCalledWith('light')
+      off()
+    }
+  )
 
   it.each(['read', 'write'])('recovers after a failed %s', async failure => {
     const mock = failure === 'read' ? get : set
     mock.mockRejectedValueOnce(new Error('storage unavailable'))
-    const failed = write(light)
+    const failed = write(failure === 'read' ? explicit : light)
     const nextRead = deferred<Record<string, unknown>>()
     const failedRead = failure === 'read'
     if (failedRead) get.mockReturnValueOnce(nextRead.promise)
@@ -237,11 +299,11 @@ describe('theme preference writer', () => {
         .mockImplementationOnce(async () => ({ [key]: stored }))
         .mockReturnValueOnce(nextRead.promise)
     const queued = write(light)
-    expect(await failed).toMatchObject({ success: false })
+    expect(await failed).toEqual(failureReply)
     expect(stored).toEqual(dark)
     expect(set).toHaveBeenCalledTimes(failure === 'read' ? 0 : 1)
     nextRead.resolve({ [key]: stored })
-    expect(await queued).toEqual({ success: true, record: light })
+    expect(await queued).toEqual(success(light))
     expect(stored).toEqual(light)
   })
 })
@@ -278,16 +340,6 @@ describe('worker session calls reach the selected adapter', () => {
     )
   })
 })
-
-// ADR-019: the one web -> extension channel. enx-ui (an externally_connectable
-// origin) is the only caller.
-const onMessageExternalListener = (
-  chrome.runtime.onMessageExternal.addListener as jest.Mock
-).mock.calls[0][0] as (
-  message: unknown,
-  sender: chrome.runtime.MessageSender,
-  sendResponse: (response: unknown) => void
-) => boolean | void
 
 function jsonResponse(
   status: number,
@@ -3554,6 +3606,28 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
       external(message, sender as chrome.runtime.MessageSender, resolve)
     )
 
+  it.each([{ preference: 'dark', updatedAt: 20 }, undefined])(
+    'gets theme for a signed-out website: %j',
+    async initial => {
+      setClerkSession(null)
+      jest.mocked(chrome.storage.local.get).mockResolvedValue({
+        [THEME_PREFERENCE_KEY]: initial,
+      })
+      expect(await call({ type: 'enx:get-theme' })).toEqual({
+        ok: true,
+        record: initial ?? { preference: 'system', updatedAt: null },
+      })
+      expect(chrome.storage.local.set).not.toHaveBeenCalled()
+    }
+  )
+
+  it('reports a failed theme read', async () => {
+    jest
+      .mocked(chrome.storage.local.get)
+      .mockRejectedValueOnce(new Error('storage unavailable'))
+    expect(await call({ type: 'enx:get-theme' })).toEqual({ ok: false })
+  })
+
   it('answers enx:ping with the extension version', async () => {
     const response = await call({ type: 'enx:ping' })
     expect(response).toEqual({ ok: true, version: '1.2.3' })
@@ -3671,10 +3745,14 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
   })
 
-  it('drops a message from an origin that is not an enx-ui origin', async () => {
+  it.each([
+    { type: 'enx:enable-reader' },
+    { type: 'enx:get-theme' },
+    { type: 'enx:set-theme', record: { preference: 'dark', updatedAt: 100 } },
+  ])('drops %j from an origin that is not an enx-ui origin', async message => {
     const sendResponse = jest.fn()
     const keptOpen = external(
-      { type: 'enx:enable-reader' },
+      message,
       {
         origin: 'https://evil.example',
         tab: { id: 7 } as chrome.tabs.Tab,
@@ -3685,12 +3763,41 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     expect(keptOpen).toBe(false)
     expect(sendResponse).not.toHaveBeenCalled()
     expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
+    expect(chrome.storage.local.get).not.toHaveBeenCalled()
+    expect(chrome.storage.local.set).not.toHaveBeenCalled()
   })
 
-  it('answers an unknown message type with ok:false', async () => {
-    const response = await call({ type: 'enx:frobnicate' })
-    expect(response).toEqual({ ok: false, reason: 'unknown-type' })
+  it('keeps the external channel vocabulary at six message types', () => {
+    // Guard the explicit dispatch literals against accidental API expansion.
+    const types = Array.from(
+      external.toString().matchAll(/\btype === ['"]([^'"]+)['"]/g),
+      match => match[1]
+    )
+    expect(types.sort()).toEqual([
+      'enx:enable-reader',
+      'enx:get-theme',
+      'enx:ping',
+      'enx:set-theme',
+      'enx:signed-in',
+      'enx:status',
+    ])
   })
+
+  it.each([
+    { type: 'enx:frobnicate' },
+    {
+      type: 'setThemePreference',
+      record: { preference: 'dark', updatedAt: 100 },
+    },
+    { action: 'enxRun' },
+  ])(
+    'rejects messages outside the fixed channel vocabulary: %j',
+    async message => {
+      expect(await call(message)).toEqual({ ok: false, reason: 'unknown-type' })
+      expect(chrome.storage.local.set).not.toHaveBeenCalled()
+      expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
+    }
+  )
 
   // ADR-020: /extension/connected reports a completed web sign-in.
   describe('enx:signed-in return flow', () => {
