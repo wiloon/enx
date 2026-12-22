@@ -637,8 +637,7 @@ it('brings an installing visitor back to /welcome?src=install after sign-up or s
   )
 })
 
-// A returning user who reinstalls lands here signed in and leaves for /app;
-// until the account says which, nothing of the guide may flash.
+// Wait for account history before choosing the steps or confirmation.
 it('shows only a loading status to a signed-in install arrival until the account history loads', async () => {
   signedIn()
   installExtension()
@@ -656,22 +655,25 @@ it('shows only a loading status to a signed-in install arrival until the account
   ).not.toBeInTheDocument()
 })
 
-it('sends a returning user who reinstalled to /app without showing the guide', async () => {
-  signedIn()
-  installExtension()
-  mockPreferences.mockResolvedValue(preferences(true))
-  mockOverview.mockResolvedValue(overview(3))
-  renderGuide(true)
+it.each([true, false])(
+  'keeps a returning account on Welcome (fromInstall=%s)',
+  async (fromInstall) => {
+    signedIn()
+    installExtension({ isOnToolbar: true })
+    mockPreferences.mockResolvedValue(preferences(true))
+    mockOverview.mockResolvedValue(overview(3))
+    renderGuide(fromInstall)
 
-  await waitFor(() => expect(replace).toHaveBeenCalledWith('/app'))
-  expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument()
-  expect(
-    screen.queryByRole('heading', { name: 'Welcome to Catglish' })
-  ).not.toBeInTheDocument()
-  expect(
-    screen.queryByRole('button', { name: 'Skip setup' })
-  ).not.toBeInTheDocument()
-})
+    await screen.findByRole('heading', { name: "You're all set" })
+    await screen.findByText('Catglish icon pinned')
+    expect(
+      screen.getByRole('link', { name: 'Go to your dashboard' })
+    ).toHaveAttribute('href', '/app')
+    expect(replace).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
+    expect(mockUpdatePreferences).not.toHaveBeenCalled()
+  }
+)
 
 it('offers a disabled install button while the store link is not set', async () => {
   renderGuide()
@@ -1232,14 +1234,56 @@ it('recommends Standard Ebooks, not BBC News or Wikipedia, once finished', async
   ).not.toBeInTheDocument()
 })
 
-it('sends a returning user who just installed straight to /app', async () => {
-  signedIn()
-  installExtension()
-  mockPreferences.mockResolvedValue(preferences(true, 'completed'))
-  renderGuide(true)
+it.each([true, false])(
+  'keeps a completed account on Welcome (fromInstall=%s)',
+  async (fromInstall) => {
+    signedIn()
+    installExtension()
+    mockPreferences.mockResolvedValue(preferences(true, 'completed'))
+    renderGuide(fromInstall)
 
-  await waitFor(() => expect(replace).toHaveBeenCalledWith('/app'))
-})
+    await screen.findByRole('heading', { name: "You're all set" })
+    expect(replace).not.toHaveBeenCalled()
+    expect(mockUpdatePreferences).not.toHaveBeenCalled()
+  }
+)
+
+describe.each([true, false])(
+  'sign-in transition (fromInstall=%s)',
+  (fromInstall) => {
+    it.each([
+      ['completed', 0, "You're all set"],
+      ['unset', 3, "You're all set"],
+      ['unset', 0, 'Turn on Catglish'],
+    ] as const)(
+      'shows the account setup state for %s with %s lookups',
+      async (outcome, total, expected) => {
+        installExtension({ isOnToolbar: true })
+        mockPreferences.mockResolvedValue(
+          preferences(outcome === 'completed', outcome)
+        )
+        mockOverview.mockResolvedValue(overview(total))
+        const client = newClient()
+        const tree = () => (
+          <QueryClientProvider client={client}>
+            <WelcomeGuide fromInstall={fromInstall} pollMs={POLL_MS} />
+          </QueryClientProvider>
+        )
+        const { rerender } = render(tree())
+        await screen.findByRole('link', { name: 'Create free account' })
+        signedIn()
+        rerender(tree())
+        await screen.findByText(expected)
+        expect(
+          screen.queryByRole('link', { name: 'Create free account' })
+        ).not.toBeInTheDocument()
+        expect(replace).not.toHaveBeenCalled()
+        expect(push).not.toHaveBeenCalled()
+        expect(mockUpdatePreferences).not.toHaveBeenCalled()
+      }
+    )
+  }
+)
 
 it.each(['preferences', 'stats'])(
   'offers Skip setup without the article while %s is loading',
@@ -1791,13 +1835,14 @@ describe('try a lookup before creating an account (ADR-095)', () => {
     expect(mockOverview).toHaveBeenCalledTimes(calls)
   })
 
-  it('clears saved progress for a returning account and routes it as before', async () => {
+  it('clears saved progress for a returning account on Welcome', async () => {
     sessionStorage.setItem(TRIED_KEY, 'true')
     signedIn()
     installExtension()
     mockOverview.mockResolvedValue(overview(5))
     renderGuide(true)
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/app'))
+    await screen.findByRole('heading', { name: "You're all set" })
+    expect(replace).not.toHaveBeenCalled()
     expect(sessionStorage.getItem(TRIED_KEY)).toBeNull()
     expect(mockUpdatePreferences).not.toHaveBeenCalled()
   })

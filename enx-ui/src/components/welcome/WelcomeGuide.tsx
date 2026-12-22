@@ -86,11 +86,7 @@ const clearSavedTried = () => {
   }
 }
 
-const FINAL_LANDINGS: ReadonlySet<WelcomeLanding> = new Set([
-  'steps',
-  'done',
-  'app',
-])
+const FINAL_LANDINGS: ReadonlySet<WelcomeLanding> = new Set(['steps', 'done'])
 
 // The first-run guide (ADR-047). Every step is ticked from real state; the
 // sample article sits beside the steps and is never auto-enabled -- the user
@@ -181,8 +177,8 @@ export default function WelcomeGuide({
   // progress only tick the guide's try items.
   const lookedUp = (hasLookedUp ?? false) || lookedUpMark || tried
 
-  // Decided once: a new user's first lookup must not turn them into a
-  // "returning user" and bounce them to /app mid-guide.
+  // Decided once: a new user's first lookup must not bypass the remaining
+  // steps or the completion write.
   const computed = welcomeLanding({
     signedIn,
     fromInstall,
@@ -216,7 +212,6 @@ export default function WelcomeGuide({
   }, [sawBothMarks])
 
   const extension = useExtensionStatusPoll({
-    enabled: landing !== 'app',
     watchToolbar: (landing === 'steps' || landing === 'sign-in') && !pinSkipped,
     intervalMs: pollMs,
     live: finished,
@@ -292,19 +287,12 @@ export default function WelcomeGuide({
 
   // Saved try progress is spent once the completion write lands, or when the
   // account history already identifies a returning user.
-  const clearTried =
-    recordCompleted.isSuccess || landing === 'done' || landing === 'app'
+  const clearTried = recordCompleted.isSuccess || landing === 'done'
   if (clearTried && !spent) setSpent(true)
-  const returningUser = landing === 'done' || landing === 'app'
+  const returningUser = landing === 'done'
   useEffect(() => {
     if (returningUser) clearSavedTried()
   }, [returningUser])
-
-  // Home's ExtensionBanner then reads "Catglish extension connected".
-  useEffect(() => {
-    // /app is English-only: a full page load gives it its own document.
-    if (landing === 'app') navigateFully('/app', 'replace')
-  }, [landing])
 
   // A failed write still leaves: the guide showing once more is the cheap
   // mistake (Decision 1a).
@@ -392,10 +380,8 @@ export default function WelcomeGuide({
     setLastInstalled(extension.installed)
   const installed = extension?.installed ?? lastInstalled
 
-  // An install arrival may be a returning user who reinstalled and is about
-  // to leave for /app: until the account says otherwise, show no part of
-  // the guide, so nothing flashes before the redirect.
-  const holding = fromInstall && (landing === 'loading' || landing === 'app')
+  // Wait for account history on install arrivals before showing the guide.
+  const holding = fromInstall && landing === 'loading'
   const panel = welcomePanel({ signedIn, landing, fromInstall, installed })
 
   return (

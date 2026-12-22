@@ -7,7 +7,7 @@ import {
   type WelcomeLanding,
 } from '../onboarding'
 
-describe('welcomeLanding (ADR-047 Decision 1a)', () => {
+describe('welcomeLanding (ADR-163)', () => {
   const newUser = {
     signedIn: true,
     fromInstall: true,
@@ -23,38 +23,33 @@ describe('welcomeLanding (ADR-047 Decision 1a)', () => {
     expect(welcomeLanding(newUser)).toBe('steps')
   })
 
-  it('sends a returning user who just installed to /app', () => {
-    expect(welcomeLanding({ ...newUser, onboardingCompleted: true })).toBe(
-      'steps'
-    )
-    expect(welcomeLanding({ ...newUser, hasLookedUp: true })).toBe('app')
-  })
+  describe.each([true, false])('fromInstall=%s', (fromInstall) => {
+    it('shows confirmation to a returning account', () => {
+      expect(
+        welcomeLanding({ ...newUser, fromInstall, hasLookedUp: true })
+      ).toBe('done')
+    })
 
-  it('shows the finished page to a returning user who opened /welcome', () => {
-    expect(
-      welcomeLanding({ ...newUser, fromInstall: false, hasLookedUp: true })
-    ).toBe('done')
-  })
-
-  it.each([
-    ['skipped', false, 'steps', 'done'],
-    ['completed', false, 'done', 'done'],
-    ['unset', true, 'steps', 'done'],
-    [undefined, true, 'steps', 'done'],
-    ['unset', false, 'steps', 'steps'],
-  ] as const)(
-    'resolves %s with legacy %s for Welcome and Home',
-    (outcome, legacy, welcome, home) => {
-      const input = {
-        ...newUser,
-        fromInstall: false,
-        onboardingCompleted: legacy,
-        onboardingOutcome: outcome,
+    it.each([
+      ['skipped', false, 'steps', 'done'],
+      ['completed', false, 'done', 'done'],
+      ['unset', true, 'steps', 'done'],
+      [undefined, true, 'steps', 'done'],
+      ['unset', false, 'steps', 'steps'],
+    ] as const)(
+      'resolves %s with legacy %s for Welcome and Home',
+      (outcome, legacy, welcome, home) => {
+        const input = {
+          ...newUser,
+          fromInstall,
+          onboardingCompleted: legacy,
+          onboardingOutcome: outcome,
+        }
+        expect(welcomeLanding(input)).toBe(welcome)
+        expect(welcomeLanding({ ...input, fromHome: true })).toBe(home)
       }
-      expect(welcomeLanding(input)).toBe(welcome)
-      expect(welcomeLanding({ ...input, fromHome: true })).toBe(home)
-    }
-  )
+    )
+  })
 
   it('waits while sign-in state or history is unknown', () => {
     expect(welcomeLanding({ ...newUser, signedIn: undefined })).toBe('loading')
@@ -307,13 +302,10 @@ describe('welcomePanel (#1101)', () => {
     installed: true as boolean | undefined,
   }
 
-  it('shows nothing while an install arrival is still loading or leaving for /app', () => {
+  it('shows nothing while an install arrival is still loading', () => {
     expect(
       welcomePanel({ ...base, fromInstall: true, landing: 'loading' })
     ).toBe('none')
-    expect(welcomePanel({ ...base, fromInstall: true, landing: 'app' })).toBe(
-      'none'
-    )
   })
 
   it('shows nothing while a signed-in user’s account history loads', () => {

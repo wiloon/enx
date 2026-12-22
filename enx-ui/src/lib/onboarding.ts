@@ -177,8 +177,6 @@ export type WelcomeLanding =
   | 'sign-in'
   | 'steps'
   | 'done'
-  /** A returning user who arrived from an install: straight to /app. */
-  | 'app'
 
 export type WelcomePanel =
   /** One column: nothing beside the steps. */
@@ -199,11 +197,8 @@ export function welcomePanel(input: {
   installed: boolean | undefined
 }): WelcomePanel {
   const { signedIn, landing } = input
-  // Possibly a returning user about to leave for /app: show no part of the
-  // guide yet.
-  if (input.fromInstall && (landing === 'loading' || landing === 'app'))
-    return 'none'
-  if (landing === 'app') return 'none'
+  // Wait for authentication on an install arrival before showing the guide.
+  if (input.fromInstall && landing === 'loading') return 'none'
   // The article waits for the account history (#846).
   if (signedIn === true && landing === 'loading') return 'none'
   if (input.installed === undefined) return 'pending'
@@ -229,8 +224,7 @@ export function welcomeLanding(input: {
   const outcome = input.onboardingOutcome
   const explicit = outcome === 'completed' || outcome === 'skipped'
   if (!explicit && input.onboardingCompleted === undefined) return 'loading'
-  if (outcome === 'completed' || input.hasLookedUp)
-    return input.fromInstall ? 'app' : 'done'
+  if (outcome === 'completed' || input.hasLookedUp) return 'done'
   if (input.fromHome && (outcome === 'skipped' || input.onboardingCompleted))
     return 'done'
   return 'steps'
