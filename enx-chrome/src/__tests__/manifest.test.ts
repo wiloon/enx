@@ -344,13 +344,29 @@ describe('localised name and description (ADR-096)', () => {
     expect(base.description).toBe('__MSG_extDescription__')
   })
 
-  it('keeps the English name and store summary unchanged', () => {
+  it('uses the English tagline and keeps the store summary unchanged', () => {
     expect(messages('en').extName.message).toBe(
-      'Catglish - Learn English as you read the web'
+      'Catglish — Read English in English'
     )
     expect(messages('en').extDescription.message).toBe(
       "Read English in English: help with the one word or sentence you're stuck on, and looked-up words underlined when they return."
     )
+  })
+
+  it.each([
+    ['production', 'Catglish — Read English in English'],
+    ['development', 'Catglish — Read English in English (Dev)'],
+    ['homelab', 'Catglish — Read English in English (Lab)'],
+    ['homelab-test', 'Catglish — Read English in English (Lab Test)'],
+    ['test', 'Catglish — Read English in English (Dev)'],
+    ['logto-fixture', 'Catglish — Read English in English (Dev)'],
+    ['production-cn', 'Catglish — Read English in English (CN)'],
+    ['homelab-cn', 'Catglish — Read English in English (Lab CN)'],
+  ])('resolves the English name for %s', (targetName, expected) => {
+    const target = resolveBuildTarget(targetName, cnEnv)
+    expect(
+      stamp(target).name.replace('__MSG_extName__', messages('en').extName.message)
+    ).toBe(expected)
   })
 
   it('carries the Simplified Chinese name and store summary', () => {
