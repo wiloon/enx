@@ -84,6 +84,9 @@ for (const theme of ['light', 'dark'] as const) {
     const signIn = notice.getByRole('button', { name: 'Sign in' })
     await expect(notice).toContainText(SAVE_PROMPT)
     await expect(notice).toHaveClass(/bg-muted/)
+    await expect
+      .poll(() => notice.evaluate(el => Boolean(el.closest('.dark'))))
+      .toBe(theme === 'dark')
     await page.screenshot({
       path: testInfo.outputPath(`invitation-${theme}.png`),
     })
