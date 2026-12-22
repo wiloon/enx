@@ -5879,8 +5879,55 @@ it('refreshes the production theme policy through background messages', async ()
     expect(await request()).toBe(0)
     jest.setSystemTime(280000)
     expect(await request()).toBe(340000)
+    jest.setSystemTime(340000)
+    fetchPolicy.mockRejectedValueOnce(new Error('offline'))
+    expect(await request()).toBe(0)
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-theme-policy-expires-at': 0,
+    })
+    config.environment = 'production-cn'
+    jest.setSystemTime(400000)
+    await request()
+    expect(fetchPolicy).toHaveBeenCalledTimes(5)
   } finally {
     config.environment = 'test'
     jest.useRealTimers()
+  }
+})
+
+const restartAuth = selectWorkerAuth.getMockImplementation()!
+
+it('invalidates a previously enabled policy on independent worker initialization', async () => {
+  const { config } = jest.requireMock('@/config/env')
+  config.environment = 'production'
+  const reply = deferred<Response>()
+  global.fetch = jest.fn().mockReturnValue(reply.promise)
+  const save = chrome.storage.local.set as jest.Mock
+  save.mockClear()
+  selectWorkerAuth.mockImplementation(restartAuth)
+  setClerkSession(null)
+  ;(chrome.sidePanel.setOptions as jest.Mock).mockResolvedValue(undefined)
+  ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({
+    'enx-theme-policy-expires-at': Date.now() + 60000,
+  })
+  try {
+    jest.isolateModules(() => {
+      jest.requireActual('../background')
+    })
+    expect(save).toHaveBeenCalledWith({ 'enx-theme-policy-expires-at': 0 })
+    const messages = (chrome.runtime.onMessage.addListener as jest.Mock).mock
+      .calls
+    const listener = messages.at(-1)?.[0]
+    const result = new Promise(resolve =>
+      listener({ type: 'refreshThemePolicy' }, {}, resolve)
+    )
+    reply.resolve(jsonResponse(404, {}))
+    expect(await result).toBe(0)
+    expect(global.fetch).toHaveBeenCalledWith(
+      'http://localhost:3000/theme-policy',
+      expect.anything()
+    )
+  } finally {
+    config.environment = 'test'
   }
 })

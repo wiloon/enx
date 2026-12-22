@@ -316,28 +316,39 @@ it('offers no way to switch the API server', async () => {
   ).not.toBeInTheDocument()
 })
 
-it('starts production pages light and hides Appearance while policy is locked', async () => {
-  const { config } = jest.requireMock('@/config/env')
-  config.environment = 'production'
-  const stored = { [key]: { preference: 'dark', updatedAt: 42 } }
-  ;(chrome.storage.local.get as jest.Mock).mockResolvedValue(stored)
-  const { startPageTheme } = await import('@/lib/pageTheme')
-  document.documentElement.classList.add('dark')
-  const page = startPageTheme()
-  try {
-    expect(document.documentElement).not.toHaveClass('dark')
-    render(<Options />)
-    await act(async () => {
-      await page.ready
+it.each([undefined, 'dark', 'system'])(
+  'starts production pages light and hides Appearance with stored preference %s',
+  async preference => {
+    jest.clearAllMocks()
+    const { config } = jest.requireMock('@/config/env')
+    config.environment = 'production'
+    const originalMedia = window.matchMedia
+    window.matchMedia = jest.fn().mockReturnValue({
+      matches: true,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
     })
-    expect(screen.queryByText('Appearance')).not.toBeInTheDocument()
-    expect(document.documentElement.style.colorScheme).toBe('light')
-    expect(chrome.storage.local.set).not.toHaveBeenCalled()
-  } finally {
-    page.stop()
-    config.environment = 'homelab'
+    const stored = preference ? { [key]: { preference, updatedAt: 42 } } : {}
+    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue(stored)
+    const { startPageTheme } = await import('@/lib/pageTheme')
+    document.documentElement.classList.add('dark')
+    const page = startPageTheme()
+    try {
+      expect(document.documentElement).not.toHaveClass('dark')
+      render(<Options />)
+      await act(async () => {
+        await page.ready
+      })
+      expect(screen.queryByText('Appearance')).not.toBeInTheDocument()
+      expect(document.documentElement.style.colorScheme).toBe('light')
+      expect(chrome.storage.local.set).not.toHaveBeenCalled()
+    } finally {
+      page.stop()
+      config.environment = 'homelab'
+      window.matchMedia = originalMedia
+    }
   }
-})
+)
 
 it('retags mounted surfaces and hides Appearance on lock and lease expiry', async () => {
   jest.clearAllMocks()
