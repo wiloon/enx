@@ -45,7 +45,7 @@ async function checkSenses(card: Locator, texts: string[], selected?: number) {
       const neutral = getComputedStyle(probe).color
       probe.remove()
       return {
-        expected: marked ? brand : neutral,
+        expected: matched ? brand : neutral,
         actual: getComputedStyle(badge ?? content).color,
         offset:
           content.getBoundingClientRect().left -
