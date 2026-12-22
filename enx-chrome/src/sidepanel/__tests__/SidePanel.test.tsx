@@ -58,7 +58,8 @@ const SENTENCE = 'Cats are great pets.'
 const selectWord = (
   word: string,
   sentence = SENTENCE,
-  container?: HTMLElement
+  container?: HTMLElement,
+  reverse = false
 ) => {
   const el = container ?? screen.getByTestId('sidepanel-sentence')
   const start = sentence.toLowerCase().indexOf(word.toLowerCase())
@@ -86,7 +87,9 @@ const selectWord = (
   range.setEnd(endNode!, endOffset)
   const sel = window.getSelection()!
   sel.removeAllRanges()
-  sel.addRange(range)
+  if (reverse)
+    sel.setBaseAndExtent(endNode!, endOffset, startNode!, startOffset)
+  else sel.addRange(range)
   fireEvent.mouseUp(el)
 }
 
@@ -2301,6 +2304,44 @@ describe('SidePanel', () => {
         expect.objectContaining({ type: 'translateWordInContext' })
       )
     })
+
+    it('dismisses a pending phrase on viewport resize without a lookup', async () => {
+      await seedSentence()
+      selectWord('great pets')
+      await screen.findByTestId('sidepanel-phrase-confirm')
+
+      fireEvent(window, new Event('resize'))
+
+      expect(
+        screen.queryByTestId('sidepanel-phrase-confirm')
+      ).not.toBeInTheDocument()
+      expect(mockSendMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'translateWordInContext' })
+      )
+    })
+
+    it.each([false, true])(
+      'anchors at the selection endpoint (reverse: %s)',
+      async reverse => {
+        await seedSentence()
+        const rect = new DOMRect(50, 100, 120, 20)
+        Object.defineProperty(Range.prototype, 'getClientRects', {
+          configurable: true,
+          value: () => [rect],
+        })
+        try {
+          selectWord('great pets', SENTENCE, undefined, reverse)
+          expect(
+            await screen.findByTestId('sidepanel-phrase-confirm')
+          ).toHaveStyle({
+            top: '127px',
+            left: reverse ? '34px' : '154px',
+          })
+        } finally {
+          Reflect.deleteProperty(Range.prototype, 'getClientRects')
+        }
+      }
+    )
 
     it('confirms the selection into a phrase card with one in-context lookup', async () => {
       const user = userEvent.setup()
