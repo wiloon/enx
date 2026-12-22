@@ -46,6 +46,7 @@ describe('proxy', () => {
       event
     )
 
+    if (!res) throw new Error('Expected a public HTTP response')
     expect(res.status).toBe(200)
     expect(res.headers.get('cache-control')).toBe('no-store')
     expect(res.headers.get('content-type')).toContain('application/json')
