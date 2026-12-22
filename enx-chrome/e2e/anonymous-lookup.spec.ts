@@ -80,7 +80,80 @@ for (const theme of ['light', 'dark'] as const) {
       origin: FIXTURE_ORIGIN,
     })
     await setPreference(context, theme)
-    await page.goto(`${FIXTURE_ORIGIN}/test-page.html`)
+    await page.goto(`${UI_ORIGIN}/reader/sample`)
+    // The sample page enables learning mode through its own Reader handshake.
+    await expect(page.locator('html')).toHaveAttribute('data-enx-learning', 'on')
+    const sample = await clickWord(page, 'walk')
+    await expect(sample.getByTestId('word-popover-anonymous')).toContainText(
+      SAVE_PROMPT
+    )
+
+    await page.goto(`${UI_ORIGIN}/welcome?src=install`)
+    const steps = page.getByRole('listitem')
+    const pin = steps.filter({ hasText: 'Pin the Catglish icon' })
+    await pin.getByRole('button', { name: 'Skip', exact: true }).click()
+    await enableLearningMode(page, extensionId)
+    const lookup = steps.filter({ hasText: 'Click any word in the article' })
+    const account = steps.filter({ hasText: 'Create your free account' })
+    await expect(lookup.getByLabel('Current step')).toBeVisible()
+    await expect(page.locator('html')).not.toHaveAttribute(
+      'data-enx-looked-up',
+      '1'
+    )
+    const welcome = await clickWord(page, 'walk')
+    const welcomeContent = welcome.getByTestId('word-popover-content')
+    const welcomeNotice = welcome.getByTestId('word-popover-anonymous')
+    await expect(welcomeContent).toContainText(seededChinese('walk'))
+    await expect(welcomeNotice).toHaveCount(0)
+    await expect(page.locator('html')).toHaveAttribute(
+      'data-enx-looked-up',
+      '1'
+    )
+    await expect(lookup.getByLabel('Done')).toBeVisible()
+    await expect(account.getByLabel('Current step')).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath(`welcome-${theme}.png`) })
+
+    for (const [language, definition] of [
+      ['Simplified Chinese', seededChinese('walk')],
+      ['English', ENGLISH_DEFINITION],
+    ] as const) {
+      const button = welcome.getByRole('button', { name: language })
+      if (language === 'English') await button.click()
+      await expect(welcomeContent).toContainText(definition)
+      await expect(welcomeNotice).toHaveCount(0)
+      await welcome.getByTestId('word-popover-report').click()
+      await expect(
+        welcome.getByText('Sign in to report a dictionary issue.')
+      ).toBeVisible()
+      await welcome.getByRole('button', { name: 'Back', exact: true }).click()
+      for (let click = 0; click < 2; click++) {
+        await welcome.getByTestId('word-popover-sentence-translation').click()
+        await expect(welcomeContent).toContainText(definition)
+        await expect(button).toHaveAttribute('aria-pressed', 'true')
+        await expect(welcomeNotice).toContainText(TRANSLATE_PROMPT)
+        await expect(
+          welcomeNotice.getByRole('button', { name: 'Sign in' })
+        ).toBeVisible()
+      }
+    }
+    await welcome.getByRole('button', { name: 'Close', exact: true }).click()
+    const next = await clickWord(page, 'block')
+    await expect(next.getByTestId('word-popover-content')).toContainText(
+      ENGLISH_DEFINITION
+    )
+    await expect(next.getByTestId('word-popover-anonymous')).toHaveCount(0)
+    const priorCalls = await worker.evaluate(
+      () => (self as unknown as { __calls: Call[] }).__calls.length
+    )
+
+    // A third-party route named /welcome has the ordinary invitation too.
+    const fixtureUrl = `${FIXTURE_ORIGIN}/test-page.html`
+    if (theme === 'dark') {
+      await page.route(`${FIXTURE_ORIGIN}/welcome`, async route => {
+        await route.fulfill({ response: await page.request.get(fixtureUrl) })
+      })
+    }
+    await page.goto(theme === 'dark' ? `${FIXTURE_ORIGIN}/welcome` : fixtureUrl)
     await enableLearningMode(page, extensionId)
 
     const popover = await clickWord(page, 'complex')
@@ -272,9 +345,9 @@ for (const theme of ['light', 'dark'] as const) {
         /\/api\/.*(?:ai|translate|sentence|feedback)/.test(call.url)
       )
     ).toEqual([])
-    const lookups = calls.filter(call =>
-      call.url.endsWith('/api/anonymous/dictionary/entry')
-    )
+    const lookups = calls
+      .slice(priorCalls)
+      .filter(call => call.url.endsWith('/api/anonymous/dictionary/entry'))
     expect(lookups.map(call => JSON.parse(call.body ?? '{}'))).toEqual([
       { word: 'complex' },
       { word: 'complex', explanationLanguage: 'en' },

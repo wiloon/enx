@@ -694,6 +694,14 @@ const showWordPopover = async (word: string, reference: Range) => {
       stampLookedUp(document, window.location, config.uiOrigins),
   })
 
+  const adapter = pageAdapter()
+  const welcomeArticle =
+    adapter.name === 'reader' &&
+    window.location.pathname === '/welcome' &&
+    adapter.contentSelector
+      ? document.querySelector(adapter.contentSelector)
+      : null
+
   root.render(
     <Provider store={contentScriptStore}>
       <WordPopover
@@ -706,6 +714,9 @@ const showWordPopover = async (word: string, reference: Range) => {
         onRetryUnverified={callbacks.retryUnverified}
         onExplanationLanguageChanged={callbacks.explanationLanguageChanged}
         anonymous={!callbacks.offersSaveControl}
+        deferAnonymousInvitation={welcomeArticle?.contains(
+          reference.commonAncestorContainer
+        )}
         readLanguagePreferences={refreshExplanationLanguagePreferences}
         getPageContext={currentPageFeedbackContext}
       />
