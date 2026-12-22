@@ -36,7 +36,7 @@ test.describe('Account-owned review lists', { tag: '@isolated' }, () => {
 
       const control = await context.newPage()
       await openPopup(control, extensionId)
-      await sendArticleAction(stoppedPage, 'enxStop')
+      await sendArticleAction(context, stoppedPage, 'enxStop')
 
       const website = await context.newPage()
       await website.goto(UI_ORIGIN)
@@ -61,7 +61,7 @@ test.describe('Account-owned review lists', { tag: '@isolated' }, () => {
         .poll(() => getHighlightedWordsCount(page), { timeout: scaled(30_000) })
         .toBe(0)
       await expect
-        .poll(() => sendArticleAction(page, 'getPageInfo'))
+        .poll(() => sendArticleAction(context, page, 'getPageInfo'))
         .toMatchObject({ isEnxEnabled: false })
 
       // This test's own session is gone; the shared user's saved one is not.
@@ -87,7 +87,9 @@ test.describe('Account-owned review lists', { tag: '@isolated' }, () => {
 
       // Sign-in must leave both pages off. The new account has no review words.
       for (const article of [page, stoppedPage]) {
-        expect(await sendArticleAction(article, 'getPageInfo')).toMatchObject({
+        expect(
+          await sendArticleAction(context, article, 'getPageInfo')
+        ).toMatchObject({
           isEnxEnabled: false,
         })
         await enableLearningMode(article, extensionId)

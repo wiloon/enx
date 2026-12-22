@@ -1,13 +1,13 @@
 import { setPreference } from './theme-preference'
 import { scaled } from './timeout-scale'
-import type { Locator, Page } from '@playwright/test'
+import type { BrowserContext, Locator, Page } from '@playwright/test'
 import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import {
   enableLearningMode,
   mockBackendFetch,
   openPopup,
-  sendArticleAction,
+  sendArticleAction as pageAction,
 } from './helpers'
 
 // Chrome caps an action popup at 600px tall and scrolls anything beyond it.
@@ -77,12 +77,12 @@ async function releasePopupSummary(
 // The tallest article row: a choice that holds for this page only, whose
 // explanation and Use automatic show under the row. A hashed class name is
 // what keeps the choice from being remembered.
-async function choosePageOnlyArticle(page: Page) {
+async function choosePageOnlyArticle(context: BrowserContext, page: Page) {
   await page.evaluate(() => {
     document.body.innerHTML =
       '<div class="css-a1b2c3">A sailor reads this article.</div><div>A fox reads another story.</div>'
   })
-  expect(await sendArticleAction(page, 'chooseArticle')).toMatchObject({
+  expect(await pageAction(context, page, 'chooseArticle')).toMatchObject({
     success: true,
   })
   await page
@@ -91,7 +91,7 @@ async function choosePageOnlyArticle(page: Page) {
   await page.mouse.down()
   await page.mouse.up()
   await expect
-    .poll(() => sendArticleAction(page, 'getArticleChoice'))
+    .poll(() => pageAction(context, page, 'getArticleChoice'))
     .toMatchObject({ choice: { source: 'your-choice', saved: false } })
 }
 
@@ -108,7 +108,7 @@ test.describe('Popup - layout', () => {
       await mockBackendFetch(context)
       await page.goto('/article-pick.html')
       if (scenario === 'page-only choice') {
-        await choosePageOnlyArticle(page)
+        await choosePageOnlyArticle(context, page)
       }
       const popup = await context.newPage()
       // localhost is a required host permission, so the popup would leave out
