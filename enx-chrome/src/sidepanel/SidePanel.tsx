@@ -8,15 +8,18 @@ import {
   useRef,
   useState,
 } from 'react'
+import {
+  phraseConfirmPosition,
+  PHRASE_CONFIRM_SIZE,
+} from '@/lib/phraseConfirmPosition'
 import '@/index.css'
 import CurrentExplanationLanguage from './CurrentExplanationLanguage'
 import {
   ArrowPathRoundedSquareIcon,
-  MagnifyingGlassIcon,
   SpeakerWaveIcon,
   XMarkIcon,
 } from '@heroicons/react/20/solid'
-import { MapPinIcon } from '@heroicons/react/24/outline'
+import { MagnifyingGlassIcon, MapPinIcon } from '@heroicons/react/24/outline'
 import { useResolvedTheme } from '@/hooks/useResolvedTheme'
 import type { Theme } from '@/lib/theme'
 import { lookupCountLabel } from '@/lib/lookupCount'
@@ -330,36 +333,39 @@ const lookupOnMouseUp =
 // with Esc without reaching for the mouse again; also dismissed on a
 // pointerdown anywhere else or on scroll.
 function PhraseConfirmButton({
-  rect,
+  position,
   onConfirm,
   onDismiss,
 }: {
-  rect: { bottom: number; left: number } | null
+  position: { top: number; left: number }
   onConfirm: () => void
   onDismiss: () => void
 }) {
   const ref = useRef<HTMLButtonElement>(null)
+  // Chrome can mark programmatic focus after a text drag as focus-visible.
+  const [keyboardFocus, setKeyboardFocus] = useState(false)
 
   useEffect(() => {
-    ref.current?.focus()
+    ref.current?.focus({ preventScroll: true })
+    const keyboard = () => setKeyboardFocus(true)
     const dismissOnOutside = (e: Event) => {
-      if (e.target instanceof Node && ref.current?.contains(e.target)) return
+      if (e.target instanceof Node && ref.current?.contains(e.target)) {
+        setKeyboardFocus(false)
+        return
+      }
       onDismiss()
     }
+    document.addEventListener('keydown', keyboard)
     document.addEventListener('pointerdown', dismissOnOutside)
     window.addEventListener('scroll', onDismiss, true)
+    window.addEventListener('resize', onDismiss)
     return () => {
+      document.removeEventListener('keydown', keyboard)
       document.removeEventListener('pointerdown', dismissOnOutside)
       window.removeEventListener('scroll', onDismiss, true)
+      window.removeEventListener('resize', onDismiss)
     }
   }, [onDismiss])
-
-  // rect is viewport coordinates from the selection's bounding box; clamp
-  // into the panel so it can't render off-screen.
-  const top = rect ? Math.max(4, rect.bottom + 4) : 4
-  const left = rect
-    ? Math.max(4, Math.min(rect.left, window.innerWidth - 40))
-    : 4
 
   return (
     <button
@@ -371,10 +377,16 @@ function PhraseConfirmButton({
       onKeyDown={e => {
         if (e.key === 'Escape') onDismiss()
       }}
-      style={{ position: 'fixed', top, left }}
-      className="z-10 inline-flex items-center rounded-md border border-brand/25 bg-brand-muted px-2 py-1 text-brand shadow-xs hover:bg-brand/15"
+      title="Look up this phrase in context"
+      style={{
+        position: 'fixed',
+        ...position,
+        width: PHRASE_CONFIRM_SIZE,
+        height: PHRASE_CONFIRM_SIZE,
+      }}
+      className={`z-20 inline-flex items-center justify-center rounded-lg bg-brand text-brand-foreground shadow-sm hover:brightness-110 active:brightness-90 outline-none ${keyboardFocus ? 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand focus-visible:outline-solid' : ''}`}
     >
-      <MagnifyingGlassIcon className="h-4 w-4" aria-hidden="true" />
+      <MagnifyingGlassIcon className="size-[18px]" aria-hidden="true" />
     </button>
   )
 }
@@ -888,7 +900,7 @@ function SentenceBlock({
   // firing on mouseup like a single-word click does (ADR-017 D2).
   const [pendingPhrase, setPendingPhrase] = useState<{
     text: string
-    rect: { bottom: number; left: number } | null
+    position: { top: number; left: number }
   } | null>(null)
   const clearPendingPhrase = useCallback(() => setPendingPhrase(null), [])
 
@@ -939,16 +951,26 @@ function SentenceBlock({
       return
     }
     const sel = window.getSelection()
-    // jsdom's Range has no getBoundingClientRect; guard so the handler stays
-    // callable there (position is best-effort anyway).
     const r = sel?.rangeCount ? sel.getRangeAt(0) : null
-    const domRect =
-      r && typeof r.getBoundingClientRect === 'function'
-        ? r.getBoundingClientRect()
-        : null
+    const lines =
+      r && typeof r.getClientRects === 'function'
+        ? Array.from(r.getClientRects()).filter(
+            rect => rect.width > 0 && rect.height > 0
+          )
+        : []
+    if (!lines.length && r && typeof r.getBoundingClientRect === 'function') {
+      const box = r.getBoundingClientRect()
+      if (box.width > 0 && box.height > 0) lines.push(box)
+    }
+    const forward =
+      !!sel?.focusNode &&
+      boundaryCharOffset(root, sel.focusNode, sel.focusOffset) === range[1]
     setPendingPhrase({
       text,
-      rect: domRect ? { bottom: domRect.bottom, left: domRect.left } : null,
+      position: phraseConfirmPosition(lines, forward, {
+        width: document.documentElement.clientWidth || window.innerWidth,
+        height: document.documentElement.clientHeight || window.innerHeight,
+      }),
     })
   }, [
     entry,
@@ -993,7 +1015,7 @@ function SentenceBlock({
         )}
         {pendingPhrase && (
           <PhraseConfirmButton
-            rect={pendingPhrase.rect}
+            position={pendingPhrase.position}
             onConfirm={() => {
               onPhraseConfirm(entry.id, entry.sentence, pendingPhrase.text)
               clearPendingPhrase()

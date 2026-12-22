@@ -8,6 +8,7 @@ import type { BrowserContext, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { expectNoOverlap } from './layout-assertions'
 import { setPreference } from './theme-preference'
+import { mockPanelMessages, sentPanelMessages as sentLookups } from './panel-message-mock'
 
 const GLOSS = 'a company that owns a subsidiary abroad'
 const LOOKUPS = ['getOneWord', 'recordWordLookup', 'translateWordInContext']
@@ -55,31 +56,15 @@ async function openPanel(
   }, entries)
 
   const panel = await context.newPage()
-  await panel.addInitScript(lookups => {
-    const sent: string[] = []
-    ;(globalThis as unknown as { __sent: string[] }).__sent = sent
-    const replies: Record<string, object> = {
-      getExplanationLanguage: { success: true, explanationLanguage: 'zh-Hans' },
-      getOneWord: {
-        success: true,
-        ecp: { Id: 'w1', Chinese: 'n. 子公司', LoadCount: 1 },
-      },
-      recordWordLookup: { success: true, queryCount: 2, known: false },
-      translateWordInContext: { success: true, chinese: '这里指子公司' },
-    }
-    const original = chrome.runtime.sendMessage.bind(chrome.runtime) as (
-      ...args: unknown[]
-    ) => unknown
-    chrome.runtime.sendMessage = ((message: unknown, ...rest: unknown[]) => {
-      const type = (message as { type?: string })?.type ?? ''
-      const callback = rest[rest.length - 1]
-      if (!(type in replies) || typeof callback !== 'function')
-        return original(message, ...rest)
-      if (lookups.includes(type)) sent.push(type)
-      // Late enough that the new card is first drawn loading.
-      setTimeout(() => callback(replies[type]), 100)
-    }) as typeof chrome.runtime.sendMessage
-  }, LOOKUPS)
+  await mockPanelMessages(panel, LOOKUPS, {
+    getExplanationLanguage: { success: true, explanationLanguage: 'zh-Hans' },
+    getOneWord: {
+      success: true,
+      ecp: { Id: 'w1', Chinese: 'n. 子公司', LoadCount: 1 },
+    },
+    recordWordLookup: { success: true, queryCount: 2, known: false },
+    translateWordInContext: { success: true, chinese: '这里指子公司' },
+  })
   await panel.setViewportSize({ width: 360, height: 500 })
   await panel.goto(
     `chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`
@@ -120,9 +105,6 @@ async function clickInGloss(panel: Page, word: string) {
     }, word)
   await panel.mouse.click(point.x, point.y)
 }
-
-const sentLookups = (panel: Page) =>
-  panel.evaluate(() => (globalThis as unknown as { __sent: string[] }).__sent)
 
 test.describe('Side Panel click in a card (ADR-103)', () => {
   test('inserts the card below the clicked one without moving it', async ({
