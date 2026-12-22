@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
 } from 'react'
 import {
@@ -15,9 +16,12 @@ import {
 } from '@/lib/theme'
 import {
   browserThemeStore,
-  readThemePreference,
+  readThemeRecord,
   saveThemePreference,
 } from '@/lib/themeStorage'
+
+import { newerTheme, type StoredThemePreference } from '@/lib/themeRecord'
+import { getExtensionTheme, setExtensionTheme } from '@/lib/enxExtension'
 
 const DARK_QUERY = '(prefers-color-scheme: dark)'
 
@@ -36,8 +40,7 @@ export function useThemePreference(): ThemeContextValue {
 }
 
 // The preference lives in localStorage; a save in this tab notifies here. If
-// storage is blocked a save is dropped, the page still follows the choice
-// until it reloads, and the switch keeps showing the stored value.
+// storage is blocked, the in-memory choice lasts until reload.
 const changed = new Set<() => void>()
 
 function subscribeToPreference(onChange: () => void) {
@@ -65,10 +68,12 @@ function applyTheme(preference: ThemePreference, systemDark: boolean) {
 export default function ThemeProvider({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  const active = useRef(false)
+  const memory = useRef<StoredThemePreference | null>(null)
   // The stored preference; `system` on the server and during hydration.
   const preference = useSyncExternalStore(
     subscribeToPreference,
-    () => readThemePreference(browserThemeStore()),
+    () => (memory.current ?? readThemeRecord(browserThemeStore())).preference,
     () => DEFAULT_THEME_PREFERENCE
   )
 
@@ -81,11 +86,64 @@ export default function ThemeProvider({
     return () => media.removeEventListener('change', follow)
   }, [preference])
 
-  const setPreference = useCallback((next: ThemePreference) => {
-    saveThemePreference(browserThemeStore(), next, Date.now())
+  const adopt = useCallback((record: StoredThemePreference) => {
+    memory.current = record
     changed.forEach((notify) => notify())
-    applyTheme(next, systemMedia()?.matches ?? false)
+    applyTheme(record.preference, systemMedia()?.matches ?? false)
   }, [])
+
+  const reconcile = useCallback(
+    async function reconcile(
+      remote: StoredThemePreference | null,
+      sentAt?: number | null
+    ) {
+      if (!active.current || !remote) return
+      const store = browserThemeStore()
+      const stored = readThemeRecord(store)
+      const local = newerTheme(stored, memory.current ?? stored)
+      const winner = newerTheme(local, remote)
+      if (winner.updatedAt !== null && winner.updatedAt !== stored.updatedAt) {
+        saveThemePreference(store, winner.preference, winner.updatedAt)
+      }
+      adopt(winner)
+      if (
+        winner.updatedAt !== null &&
+        winner.updatedAt !== remote.updatedAt &&
+        winner.updatedAt !== sentAt
+      ) {
+        await reconcile(await setExtensionTheme(winner), winner.updatedAt)
+      }
+    },
+    [adopt]
+  )
+
+  useEffect(() => {
+    active.current = true
+    const refresh = () => void getExtensionTheme().then(reconcile)
+    const visible = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    refresh()
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', visible)
+    return () => {
+      active.current = false
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', visible)
+    }
+  }, [reconcile])
+
+  const setPreference = useCallback(
+    (next: ThemePreference) => {
+      const record = { preference: next, updatedAt: Date.now() }
+      saveThemePreference(browserThemeStore(), next, record.updatedAt)
+      adopt(record)
+      void setExtensionTheme(record).then((remote) =>
+        reconcile(remote, record.updatedAt)
+      )
+    },
+    [adopt, reconcile]
+  )
 
   const value = useMemo(
     () => ({ preference, setPreference }),

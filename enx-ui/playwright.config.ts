@@ -103,6 +103,8 @@ export default defineConfig({
       env: {
         ...NEXT_ENV,
         UI_DEFAULT_LANGUAGE: 'zh',
+        // Selectable theme coverage uses both root layouts on this server.
+        ENX_THEME_SWITCH_ENABLED: 'true',
         NEXT_DIST_DIR: '.next-zh',
       },
     },

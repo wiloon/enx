@@ -3,6 +3,7 @@
 // (exactly as on any article site). These helpers detect whether that
 // extension is installed and ask it to enable learning mode on the Reader tab.
 
+import { parseThemeRecord, type StoredThemePreference } from './themeRecord'
 import { runtimeEnv } from './runtimeEnv'
 
 // Defaults to the published extension; deployments can override the ID or
@@ -39,7 +40,7 @@ function runtime(): ExternalRuntime | undefined {
 // messaging bridge, the extension does not answer or reports an error, or
 // the call times out; otherwise the parsed response.
 function sendExternal<T>(
-  type: string,
+  message: { type: string; record?: StoredThemePreference },
   parse: (response: object) => T,
   fallback: T,
   timeoutMs: number
@@ -60,7 +61,7 @@ function sendExternal<T>(
     const timer = setTimeout(() => done(fallback), timeoutMs)
 
     try {
-      send(id, { type }, (response) => {
+      send(id, message, (response) => {
         if (rt?.lastError || !response || typeof response !== 'object') {
           return done(fallback)
         }
@@ -77,7 +78,7 @@ export type PingResult = { installed: boolean; version?: string }
 // Round-trips `enx:ping` through the extension.
 export function pingExtension(timeoutMs = 2000): Promise<PingResult> {
   return sendExternal<PingResult>(
-    'enx:ping',
+    { type: 'enx:ping' },
     (response) => {
       const r = response as { ok?: boolean; version?: string }
       return { installed: r.ok === true, version: r.version }
@@ -101,7 +102,7 @@ export type StatusResult = {
 // only the extension can read. /welcome polls it.
 export function extensionStatus(timeoutMs = 2000): Promise<StatusResult> {
   return sendExternal<StatusResult>(
-    'enx:status',
+    { type: 'enx:status' },
     (response) => {
       const r = response as {
         ok?: boolean
@@ -178,9 +179,27 @@ export function notifySignedIn(
   timeoutMs = 4000
 ): Promise<SignedInReturnResult | null> {
   return sendExternal<SignedInReturnResult | null>(
-    'enx:signed-in',
+    { type: 'enx:signed-in' },
     (response) => response as SignedInReturnResult,
     null,
     timeoutMs
+  )
+}
+
+function parseThemeReply(response: object): StoredThemePreference | null {
+  const { ok, record } = response as { ok?: unknown; record?: unknown }
+  return ok === true ? parseThemeRecord(record) : null
+}
+
+export function getExtensionTheme() {
+  return sendExternal({ type: 'enx:get-theme' }, parseThemeReply, null, 2000)
+}
+
+export function setExtensionTheme(record: StoredThemePreference) {
+  return sendExternal(
+    { type: 'enx:set-theme', record },
+    parseThemeReply,
+    null,
+    2000
   )
 }
