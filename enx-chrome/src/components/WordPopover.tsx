@@ -19,7 +19,8 @@ import {
   ChatBubbleLeftEllipsisIcon,
 } from '@heroicons/react/24/outline'
 import SidePanelTranslateIcon from '@/components/icons/SidePanelTranslateIcon'
-import { AiDefinition, AiMissPanel, AiNotice, useAutomaticAiStop } from '@/components/AiLookup'
+import { AiDefinition, AiMissPanel, AiNotice } from '@/components/AiLookup'
+import { useAutomaticAiStop } from '@/components/useAutomaticAiStop'
 import DefinitionReportForm from '@/components/DefinitionReportForm'
 import { useFeedbackToast } from '@/components/useFeedbackSend'
 import { FEEDBACK_SENT_MESSAGE, type PageFeedbackContext } from '@/lib/feedback'

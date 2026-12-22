@@ -423,7 +423,7 @@ it.each(['word-popover-ai-stop', 'word-popover-ai-notice-stop'])(
       })
     )
     fetchPrefs.mockResolvedValue(prefsResult(true))
-    renderPopover({
+    const { onAiLookup } = renderPopover({
       current: word({ Chinese: 'definition', Origin: 'ai' }),
       notice: { show: true, offerStop: true },
     })
@@ -456,6 +456,7 @@ it.each(['word-popover-ai-stop', 'word-popover-ai-notice-stop'])(
       ).toHaveLength(2)
     )
     expect(stop).toHaveBeenCalledTimes(2)
+    expect(onAiLookup).not.toHaveBeenCalled()
   }
 )
 
@@ -483,6 +484,7 @@ it('keeps stop feedback when an earlier opening read arrives late', async () => 
       screen.getAllByText(/Automatic AI lookup is off\. You can turn/)
     ).toHaveLength(2)
   )
+  expect(fetchPrefs.mock.calls[0][0]()).toBe(false)
   await act(async () => finishRead(prefsResult(true)))
   expect(
     screen.getAllByText(/Automatic AI lookup is off\. You can turn/)

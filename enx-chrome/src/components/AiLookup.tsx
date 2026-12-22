@@ -5,7 +5,8 @@ import {
   SparklesIcon,
   XMarkIcon,
 } from '@heroicons/react/20/solid'
-import { billingUrl, stopAutomaticAiLookup } from '@/lib/aiLookup'
+import { billingUrl } from '@/lib/aiLookup'
+import type { AutomaticAiStop } from './useAutomaticAiStop'
 import { sendToBackground } from '@/lib/messaging'
 import { fetchPreferences } from '@/lib/serverPreferences'
 import { aiLookupAtom, aiNoticeAtom } from '@/store/atoms'
@@ -153,23 +154,6 @@ function errorMessage(
 }
 
 type AutoState = 'loading' | 'on' | 'off' | 'unknown'
-type StopState = 'idle' | 'saving' | 'stopped' | 'failed'
-
-export function useAutomaticAiStop() {
-  const [state, setState] = useState<StopState>('idle')
-  const current = useRef<StopState>('idle')
-  const stop = async () => {
-    if (current.current === 'saving' || current.current === 'stopped') return
-    current.current = 'saving'
-    setState('saving')
-    current.current = (await stopAutomaticAiLookup()) ? 'stopped' : 'failed'
-    setState(current.current)
-  }
-  return { state, stop, current }
-}
-
-type AutomaticAiStop = ReturnType<typeof useAutomaticAiStop>
-
 const automaticAiStoppedMessage =
   'Automatic AI lookup is off. You can turn it back on in the extension options or on the Catglish website.'
 
@@ -238,10 +222,9 @@ export function AiDefinition({
     const opening = !open
     setOpen(opening)
     const version = ++readVersion.current
-    if (!opening || action.current.current !== 'idle') return
+    if (!opening || !action.isIdle()) return
     setAuto('loading')
-    const isCurrent = () =>
-      version === readVersion.current && action.current.current === 'idle'
+    const isCurrent = () => version === readVersion.current && action.isIdle()
     const result = await fetchPreferences(isCurrent)
     if (!isCurrent()) return
     setAuto(
