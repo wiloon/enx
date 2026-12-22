@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted (amended by ADR-163)
 date: 2026-12-03
 related: adr-047（新用户引导，本 ADR 修订其 2026-11-12 #846 修订里「只有当前步骤展开按钮」这一条）、adr-095（匿名查词，Decision 9 把创建账号排到最后）、#1188（引导页先试用再建账号）
 ---

@@ -435,4 +435,6 @@ _Avoid_: 子项目（enx-api / enx-ui / enx-chrome 是子项目，不是模块�
 
 **首次引导结果（onboarding outcome）**：账号的首次使用引导状态，区分未设置、已跳过与已完成。见 adr-157。
 
+**Welcome 落点（Welcome landing）**：Welcome 根据账号引导结果和查词记录确定的当前引导或设置完成状态。见 adr-163。
+
 **Home 引导清单关闭（Home onboarding checklist dismissal）**：用户按账号持久化的关闭 Home 引导清单的选择。见 adr-157。

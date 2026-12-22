@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted (amended by ADR-163)
 ---
 
 # ADR-157：首次引导结果与 Home 清单关闭独立记录
