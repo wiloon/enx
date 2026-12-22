@@ -6,6 +6,7 @@
 
 import type { BrowserContext, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { setPreference } from './theme-preference'
 
 const GLOSS = 'a company that owns a subsidiary abroad'
 const LOOKUPS = ['getOneWord', 'recordWordLookup', 'translateWordInContext']
@@ -152,7 +153,7 @@ test.describe('Side Panel click in a card (ADR-103)', () => {
   }) => {
     const panel = await openPanel(context, extensionId, [
       ...fillers(0, 8),
-      card('subsidiary'),
+      card('subsidiary', { explanationLanguage: 'en' }),
       SOURCE,
       ...fillers(8, 8),
     ])
@@ -170,3 +171,74 @@ test.describe('Side Panel click in a card (ADR-103)', () => {
     expect(await sentLookups(panel)).toEqual([])
   })
 })
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`nested bilingual word at narrow and wide widths in ${theme}`, async ({
+    context,
+    extensionId,
+  }) => {
+    await setPreference(context, theme)
+    const panel = await openPanel(context, extensionId, [
+      SOURCE,
+      {
+        kind: 'sentence',
+        id: 'sentence-bilingual',
+        sentence: 'A great day.',
+        clickedWord: '',
+        status: 'loaded',
+        chinese: '美好的一天',
+        words: [
+          card('great', {
+            pronunciation: 'greɪt',
+            contextStatus: 'loaded',
+            contextChinese: '很棒的',
+          }),
+          card('great', {
+            explanationLanguage: 'en',
+            pronunciationUS: '/ɡreɪt/',
+            contextStatus: 'loaded',
+            contextLanguage: 'en',
+            contextChinese: 'very good',
+            senses: [
+              { gloss: 'excellent' },
+              { gloss: 'large' },
+              { gloss: 'important' },
+            ],
+          }),
+        ],
+      },
+    ])
+    const list = panel.getByTestId('sidepanel-sentence-words')
+    await expect
+      .poll(() =>
+        panel.locator('html').evaluate(el => el.classList.contains('dark'))
+      )
+      .toBe(theme === 'dark')
+    for (const width of [320, 600]) {
+      await panel.setViewportSize({ width, height: 700 })
+      await expect(list.getByText('great', { exact: true })).toHaveCount(1)
+      await expect(list.getByText('EN', { exact: true })).toHaveCount(2)
+      await expect(list.getByText('中', { exact: true })).toHaveCount(2)
+      await expect(list.getByText('excellent')).toBeVisible()
+      await expect(list.getByText('很棒的')).toBeVisible()
+      const expand = list.getByRole('button', { name: 'Expand' })
+      await expand.click()
+      await expect(list.getByText('important')).toBeVisible()
+      await list.getByRole('button', { name: 'Collapse' }).click()
+      expect(
+        await panel.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth
+        )
+      ).toBe(true)
+      expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
+        true
+      )
+    }
+    const remove = list.getByRole('button', { name: 'Remove great (EN)' })
+    await remove.hover()
+    await remove.click()
+    await expect(list.getByText('excellent')).toHaveCount(0)
+    await expect(list.getByText('很棒的')).toBeVisible()
+    expect(await sentLookups(panel)).toEqual([])
+  })
+}

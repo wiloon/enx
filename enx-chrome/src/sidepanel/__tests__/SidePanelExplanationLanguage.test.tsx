@@ -19,7 +19,11 @@ jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
 import { sendMessageToBackground } from '@/services/api'
 import { latestPageWordKey, pendingSentenceKey } from '@/lib/sidePanel'
 import { emptyPanelHistory, panelHistoryKey } from '@/lib/panelHistoryStore'
-import { sentenceCardId } from '@/lib/panelHistory'
+import {
+  sentenceCardId,
+  type WordCardData,
+  type PanelEntry,
+} from '@/lib/panelHistory'
 import { installPanelHistoryChrome } from '@/test/installPanelHistoryChrome'
 import SidePanel from '../SidePanel'
 
@@ -134,6 +138,226 @@ beforeEach(() => {
         return { success: false }
     }
   })
+})
+
+const seedNested = (words: WordCardData[], extra: PanelEntry[] = []) => {
+  panelChrome.seedSession({
+    [panelHistoryKey(TAB)]: {
+      ...emptyPanelHistory(),
+      entries: [
+        {
+          kind: 'sentence',
+          id: sentenceCardId(SENTENCE),
+          sentence: SENTENCE,
+          clickedWord: '',
+          status: 'loaded',
+          chinese: 'Translation',
+          words,
+        },
+        ...extra,
+      ],
+    },
+  })
+  render(<SidePanel />)
+  return screen
+    .findAllByTestId('sidepanel-sentence-words')
+    .then(lists => lists[0])
+}
+
+it.each(['en', 'zh-Hans'] as const)(
+  'groups nested variants with %s first',
+  async first => {
+    const zh = {
+      word: 'great',
+      key: 'great',
+      dictionaryStatus: 'loaded',
+      contextStatus: 'loaded',
+      dictionaryChinese: '中文-great',
+      contextChinese: '中文-context',
+      pronunciation: 'greɪt',
+      loadCount: 7,
+    }
+    const en = {
+      ...zh,
+      explanationLanguage: 'en',
+      contextLanguage: 'en',
+      contextChinese: 'English context',
+      senses: [{ gloss: 'English gloss' }],
+      pronunciationUS: first === 'en' ? '/great/' : undefined,
+      pronunciationUK: '/greɪt-uk/',
+      loadCount: 3,
+    }
+    const other = { ...zh, word: 'pets', key: 'pets', pronunciation: 'pets' }
+    const words = first === 'en' ? [en, other, zh] : [zh, other, en]
+    const list = await seedNested(words as WordCardData[])
+    expect(within(list).getAllByText('great', { exact: true })).toHaveLength(1)
+    expect(
+      within(list).getAllByTestId('sidepanel-play-pronunciation-great')
+    ).toHaveLength(1)
+    expect(list).toHaveTextContent('UK /greɪt-uk/')
+    if (first === 'en') expect(list).toHaveTextContent('US /great/')
+    expect(list).not.toHaveTextContent('/greɪt/')
+    expect(within(list).getAllByTitle('Looked up 7 times')).toHaveLength(2)
+    expect(within(list).queryByTitle('Looked up 3 times')).toBeNull()
+    expect(within(list).getAllByText('EN', { exact: true })).toHaveLength(2)
+    expect(within(list).getAllByText('中', { exact: true })).toHaveLength(2)
+    expect(greatCards()[0].nextElementSibling).toBe(greatCards()[1])
+    expect(storedWords()).toEqual(words)
+    expect(sentTypes('getOneWord')).toHaveLength(0)
+    fireEvent.click(
+      within(greatCards()[first === 'en' ? 0 : 1]).getByTestId(
+        'sidepanel-remove-great'
+      )
+    )
+    await waitFor(() => expect(greatCards()).toHaveLength(1))
+    expect(greatCards()[0]).toHaveTextContent('中文-great')
+    expect(storedWords()).toEqual(first === 'en' ? [other, zh] : [zh, other])
+  }
+)
+
+it.each(['loading', 'error', 'loaded'] as const)(
+  'keeps the Chinese heading with an English variant that is %s without phonetics',
+  async dictionaryStatus => {
+    const zh: WordCardData = {
+      word: 'great',
+      key: 'great',
+      dictionaryStatus: 'loaded',
+      contextStatus: 'none',
+      pronunciation: 'greɪt',
+      loadCount: 4,
+    }
+    const en: WordCardData = {
+      word: 'great',
+      key: 'great',
+      explanationLanguage: 'en',
+      dictionaryStatus,
+      contextStatus: 'none',
+      dictionaryError: 'Unavailable',
+      startedAt: Date.now(),
+    }
+    const list = await seedNested([en, zh])
+    expect(within(list).getAllByText('great', { exact: true })).toHaveLength(1)
+    expect(list).toHaveTextContent('/greɪt/')
+    expect(within(list).getByTitle('Looked up 4 times')).toBeVisible()
+    expect(
+      within(list).getByRole('button', { name: 'Play pronunciation' })
+    ).toBeVisible()
+    if (dictionaryStatus === 'error')
+      expect(list).toHaveTextContent('Unavailable')
+    if (dictionaryStatus === 'loading')
+      expect(list).toHaveTextContent('Loading dictionary definition...')
+  }
+)
+
+it('routes bilingual variant actions to their stored cards', async () => {
+  const zh: WordCardData = {
+    word: 'great',
+    key: 'great',
+    dictionaryStatus: 'loaded',
+    dictionaryChinese: '中文',
+    contextStatus: 'none',
+  }
+  const en: WordCardData = {
+    ...zh,
+    explanationLanguage: 'en',
+    contextStatus: 'error',
+    contextError: 'Retry me',
+    senses: [
+      { gloss: 'a wonderful companion' },
+      { gloss: 'large' },
+      { gloss: 'important' },
+    ],
+  }
+  const target: WordCardData = { ...zh, word: 'wonderful', key: 'wonderful' }
+  const englishTarget: WordCardData = {
+    ...target,
+    explanationLanguage: 'en',
+    senses: [{ gloss: 'excellent' }],
+  }
+  const list = await seedNested([target, englishTarget, zh, en])
+  const english = within(greatCards()[1])
+  fireEvent.click(english.getByRole('button', { name: 'Expand' }))
+  expect(english.getByText('important')).toBeVisible()
+  expect(within(greatCards()[0]).queryByText('important')).toBeNull()
+  fireEvent.click(english.getByRole('button', { name: 'Retry' }))
+  await waitFor(() =>
+    expect(sentTypes('translateWordInContext')).toContainEqual([
+      expect.objectContaining({ word: 'great', explanationLanguage: 'en' }),
+    ])
+  )
+  const gloss = english.getByText('a wonderful companion')
+  const select = (start: number, end: number) => {
+    const range = document.createRange()
+    range.setStart(gloss.firstChild!, start)
+    range.setEnd(gloss.firstChild!, end)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(range)
+    fireEvent.mouseUp(gloss)
+  }
+  select(2, 11)
+  const matches = within(list).getAllByTestId('sidepanel-card-wonderful')
+  await waitFor(() => expect(matches[1]).toHaveAttribute('data-flash', 'true'))
+  expect(matches[0]).not.toHaveAttribute('data-flash')
+  select(12, 21)
+  await waitFor(() =>
+    expect(sentTypes('translateWordInContext')).toContainEqual([
+      expect.objectContaining({
+        word: 'companion',
+        sentence: 'a wonderful companion',
+        explanationLanguage: 'en',
+      }),
+    ])
+  )
+  expect(storedWords().map(card => card.word)).toEqual([
+    'wonderful',
+    'wonderful',
+    'great',
+    'great',
+    'companion',
+  ])
+})
+
+it('keeps sentence scopes and phrases separate, with no invented phonetics or count', async () => {
+  const zh: WordCardData = {
+    word: 'great',
+    key: 'great',
+    dictionaryStatus: 'error',
+    contextStatus: 'none',
+  }
+  const en: WordCardData = { ...zh, explanationLanguage: 'en' }
+  const phrase: WordCardData = {
+    ...zh,
+    word: 'great pets',
+    key: 'great pets',
+    dictionaryStatus: 'none',
+    contextStatus: 'loaded',
+    contextChinese: 'phrase',
+  }
+  const sentence = 'Another great sentence.'
+  const list = await seedNested(
+    [zh, phrase, en],
+    [
+      {
+        kind: 'sentence',
+        sentence,
+        id: sentenceCardId(sentence),
+        clickedWord: '',
+        status: 'loaded',
+        chinese: 'Another translation',
+        errorMessage: '',
+        words: [en],
+      },
+      { kind: 'word', ...zh },
+      { kind: 'word', ...en },
+    ]
+  )
+  expect(within(list).getAllByText('great', { exact: true })).toHaveLength(1)
+  expect(within(list).getByText('great pets', { exact: true })).toBeVisible()
+  expect(
+    within(list).queryByRole('button', { name: 'Play pronunciation' })
+  ).toBeNull()
+  expect(within(list).queryByTitle(/Looked up/)).toBeNull()
+  expect(screen.getAllByText('great', { exact: true })).toHaveLength(4)
 })
 
 describe('after the explanation language switched', () => {
@@ -418,9 +642,7 @@ describe('the dictionary definition sent with an AI request', () => {
     selectWord('great')
     await waitFor(() => expect(definitions()).toEqual([text('great')]))
 
-    fireEvent.click(
-      await screen.findByTestId('sidepanel-retry-context-great')
-    )
+    fireEvent.click(await screen.findByTestId('sidepanel-retry-context-great'))
 
     await waitFor(() =>
       expect(definitions()).toEqual([text('great'), text('great')])
@@ -466,16 +688,16 @@ describe('the dictionary definition sent with an AI request', () => {
     await waitFor(() =>
       expect(sentTypes('translateSentenceWithWords')).toHaveLength(1)
     )
-    expect(
-      sentTypes('translateSentenceWithWords')[0][0].sentenceWords
-    ).toEqual([
-      {
-        word: 'cats',
-        dictionaryDefinition: text('cats'),
-        dictionarySenses: ['adj: first cats.', 'noun: second cats.'],
-        lemmaNote: 'form of cats',
-      },
-    ])
+    expect(sentTypes('translateSentenceWithWords')[0][0].sentenceWords).toEqual(
+      [
+        {
+          word: 'cats',
+          dictionaryDefinition: text('cats'),
+          dictionarySenses: ['adj: first cats.', 'noun: second cats.'],
+          lemmaNote: 'form of cats',
+        },
+      ]
+    )
     await waitFor(() => expect(definitions()).toEqual([text('cats')]))
   })
 
