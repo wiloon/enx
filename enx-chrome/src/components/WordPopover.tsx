@@ -19,7 +19,7 @@ import {
   ChatBubbleLeftEllipsisIcon,
 } from '@heroicons/react/24/outline'
 import SidePanelTranslateIcon from '@/components/icons/SidePanelTranslateIcon'
-import { AiDefinition, AiMissPanel, AiNotice } from '@/components/AiLookup'
+import { AiDefinition, AiMissPanel, AiNotice, useAutomaticAiStop } from '@/components/AiLookup'
 import DefinitionReportForm from '@/components/DefinitionReportForm'
 import { useFeedbackToast } from '@/components/useFeedbackSend'
 import { FEEDBACK_SENT_MESSAGE, type PageFeedbackContext } from '@/lib/feedback'
@@ -165,6 +165,7 @@ export default function WordPopover({
   variant = 'dictionary',
   getPageContext = async () => ({ learningMode: false }),
 }: WordPopoverProps) {
+  const aiStop = useAutomaticAiStop()
   const [currentWord] = useAtom(currentWordAtom)
   const [isTranslating] = useAtom(isTranslatingAtom)
   const [error] = useAtom(errorAtom)
@@ -551,7 +552,7 @@ export default function WordPopover({
                 )}
                 {englishSenses.length > 0 ? (
                   currentWord.Origin === 'ai' ? (
-                    <AiDefinition>
+                    <AiDefinition action={aiStop}>
                       <EnglishSensesList
                         key={`${currentWord?.LemmaNote ?? ''}:${englishSenses.map(s => s.gloss).join('|')}`}
                         senses={englishSenses}
@@ -576,7 +577,7 @@ export default function WordPopover({
             currentWord.Chinese ? (
               <div>
                 {currentWord.Origin === 'ai' ? (
-                  <AiDefinition>{definition}</AiDefinition>
+                  <AiDefinition action={aiStop}>{definition}</AiDefinition>
                 ) : (
                   <p className="text-sm leading-relaxed text-foreground">
                     {definition}
@@ -586,7 +587,7 @@ export default function WordPopover({
             ) : anonymousNotice ? null : (
               <AiMissPanel onLookup={onAiLookup} />
             )}
-            <AiNotice />
+            <AiNotice action={aiStop} />
             {anonymousNotice && (
               <SignedOutNotice
                 testId="word-popover-anonymous"

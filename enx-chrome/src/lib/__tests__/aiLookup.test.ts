@@ -214,6 +214,29 @@ describe('stopAutomaticAiLookup', () => {
       reason: 'unavailable',
       error: 'x',
     })
+    fetchPrefs.mockResolvedValue({
+      ok: false,
+      reason: 'unavailable',
+      error: 'x',
+    })
     expect(await stopAutomaticAiLookup()).toBe(false)
   })
 })
+
+it.each([false, true, null])(
+  'reconciles a lost save response with explicit value %s',
+  async value => {
+    updatePrefs.mockResolvedValue({
+      ok: false,
+      reason: 'unavailable',
+      error: 'lost response',
+    })
+    fetchPrefs.mockResolvedValue({
+      ok: true,
+      data: { ...prefs(true), aiWordFallback: { ...view(false), value } },
+    })
+    expect(await stopAutomaticAiLookup()).toBe(value === false)
+    expect(fetchPrefs).toHaveBeenCalledTimes(1)
+    expect(updatePrefs).toHaveBeenCalledTimes(1)
+  }
+)

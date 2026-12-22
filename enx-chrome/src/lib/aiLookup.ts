@@ -120,5 +120,9 @@ const rememberNoticeSeen = async (): Promise<void> => {
 
 // "Stop using AI automatically": turns the server-side switch off. Returns
 // whether the server accepted it.
-export const stopAutomaticAiLookup = async (): Promise<boolean> =>
-  (await updatePreferences({ aiWordFallback: false })).ok
+export const stopAutomaticAiLookup = async (): Promise<boolean> => {
+  const saved = await updatePreferences({ aiWordFallback: false })
+  if (saved.ok) return true
+  const fresh = await fetchPreferences()
+  return fresh.ok && fresh.data.aiWordFallback.value === false
+}
