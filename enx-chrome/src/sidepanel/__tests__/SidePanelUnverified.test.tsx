@@ -257,6 +257,7 @@ const KINDS: Record<string, Kind> = {
 
 const expectUnverifiedRow = async (kind: Kind) => {
   const row = await screen.findByTestId(kind.unverified)
+  expect(row).toHaveClass('bg-warning-muted', 'text-warning-foreground')
   expect(row).toHaveTextContent(UNVERIFIED)
   expect(
     within(row)

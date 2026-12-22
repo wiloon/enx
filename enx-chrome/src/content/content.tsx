@@ -17,7 +17,7 @@ import type { Root } from 'react-dom/client'
 import { startContentErrorReporting } from '@/lib/contentErrorReporting'
 import { Provider } from 'jotai'
 import { autoUpdate } from '@floating-ui/dom'
-import { positionAnchoredOverlay } from '@/lib/overlayPositioning'
+import { OVERLAY_EDGE_PADDING, positionAnchoredOverlay } from '@/lib/overlayPositioning'
 import { WordProcessor, lookupAreaFeatures } from '@/lib/wordProcessor'
 import {
   createPaintWindow,
@@ -583,8 +583,8 @@ const createAnchoredOverlay = (
     position: fixed;
     top: 0;
     left: 0;
-    min-width: 400px;
-    max-width: 480px;
+    min-width: min(400px, calc(100vw - ${2 * OVERLAY_EDGE_PADDING}px));
+    max-width: min(480px, calc(100vw - ${2 * OVERLAY_EDGE_PADDING}px));
     max-height: 60vh;
     display: flex;
     flex-direction: column;

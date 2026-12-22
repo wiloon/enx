@@ -1176,6 +1176,7 @@ describe('SidePanel', () => {
       render(<SidePanel />)
 
       const row = await screen.findByTestId('sidepanel-signed-out')
+      expect(row).toHaveClass('bg-warning-muted', 'text-warning-foreground')
       expect(row).toHaveTextContent(SIGNED_OUT)
       expect(row).not.toHaveTextContent('Please login again')
       expect(screen.queryByTestId('sidepanel-retry-sentence')).toBeNull()

@@ -54,6 +54,7 @@ describe('WordPopover unverified state (#686)', () => {
     )
 
     const notice = screen.getByTestId('word-popover-unverified')
+    expect(notice).toHaveClass('bg-warning-muted', 'text-warning-foreground')
     expect(notice).toHaveTextContent(
       "We couldn't verify your sign-in. Try again, or sign in again."
     )
