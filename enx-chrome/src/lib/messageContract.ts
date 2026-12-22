@@ -39,6 +39,11 @@ import type {
   WordData,
 } from '@/types'
 
+import type { StoredThemePreference } from '@/lib/themeRecord'
+
+export type ThemeWriteReply =
+  { success: true; record: StoredThemePreference } | { success: false }
+
 type NoPayload = Record<never, never>
 
 // A message keyed on `type`, and one keyed on `action`.
@@ -61,6 +66,10 @@ type Acknowledged = { success: boolean }
 // `BackgroundResponse` bag, as the callers read it today.
 
 export interface BackgroundExchanges {
+  setThemePreference: Exchange<
+    ByType<'setThemePreference', { record: StoredThemePreference }>,
+    ThemeWriteReply
+  >
   getOneWord: Exchange<
     ByType<
       'getOneWord',
@@ -536,6 +545,7 @@ export type ContentResponseOf<Request extends ContentRequest> =
 // checks reject a contract entry that is not in the list.
 
 export const BACKGROUND_MESSAGE_NAMES = [
+  'setThemePreference',
   'getOneWord',
   'learningAccess',
   'getAnonymousEntry',

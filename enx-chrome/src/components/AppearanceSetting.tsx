@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
-  getStoredThemePreference,
+  readThemePreference,
   onThemePreferenceChange,
   setStoredThemePreference,
 } from '@/config/preferences'
@@ -18,23 +18,48 @@ const LABELS: Record<ThemePreference, string> = {
 export default function AppearanceSetting() {
   const [preference, setPreference] = useState<ThemePreference>('system')
 
+  const revision = useRef(0)
+  const requestId = useRef(0)
+  const confirmedRequest = useRef(0)
+
   useEffect(() => {
     let alive = true
-    void getStoredThemePreference().then(stored => {
-      if (alive) setPreference(stored.preference)
-    })
+    const initialRevision = revision.current
+    const initialRequest = confirmedRequest.current
     const off = onThemePreferenceChange(next => {
+      revision.current++
       if (alive) setPreference(next)
     })
+    void readThemePreference()
+      .then(stored => {
+        if (
+          alive &&
+          revision.current === initialRevision &&
+          confirmedRequest.current === initialRequest
+        ) {
+          setPreference(stored.preference)
+        }
+      })
+      .catch(() => {})
     return () => {
       alive = false
+      revision.current++
       off()
     }
   }, [])
 
-  const choose = (next: ThemePreference) => {
-    setPreference(next)
-    void setStoredThemePreference(next)
+  const choose = async (next: ThemePreference) => {
+    const id = ++requestId.current
+    const eventRevision = revision.current
+    try {
+      const stored = await setStoredThemePreference(next)
+      if (eventRevision === revision.current && id > confirmedRequest.current) {
+        confirmedRequest.current = id
+        setPreference(stored.preference)
+      }
+    } catch {
+      // The radio group keeps the last confirmed choice.
+    }
   }
 
   return (

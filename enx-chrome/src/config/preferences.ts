@@ -3,6 +3,12 @@
 
 import { parseThemePreference } from '@/lib/theme'
 import type { ThemePreference } from '@/lib/theme'
+import {
+  parseThemeRecord,
+  untouchedTheme,
+  type StoredThemePreference,
+} from '@/lib/themeRecord'
+import { sendMessageToBackground } from '@/services/api'
 
 export const WORD_HIGHLIGHT_KEY = 'enx-word-highlight-enabled'
 
@@ -75,11 +81,6 @@ export const onWordHighlightEnabledChange = (
 // win. Absent means `system` with no timestamp.
 export const THEME_PREFERENCE_KEY = 'enx-theme-preference'
 
-export interface StoredThemePreference {
-  preference: ThemePreference
-  updatedAt: number | null
-}
-
 const parseStoredTheme = (raw: unknown): StoredThemePreference => {
   const value = (raw ?? {}) as { preference?: unknown; updatedAt?: unknown }
   return {
@@ -101,17 +102,27 @@ export const getStoredThemePreference =
     }
   }
 
+// Synchronization must distinguish a missing record from a failed read.
+export const readThemePreference = async (): Promise<StoredThemePreference> => {
+  const result = await chrome.storage.local.get(THEME_PREFERENCE_KEY)
+  const raw = result[THEME_PREFERENCE_KEY]
+  if (raw === undefined) return untouchedTheme
+  const record = parseThemeRecord(raw)
+  if (!record) throw new Error('Invalid stored theme preference')
+  return record
+}
+
 export const setStoredThemePreference = async (
   preference: ThemePreference,
   updatedAt: number = Date.now()
-): Promise<void> => {
-  try {
-    await chrome.storage.local.set({
-      [THEME_PREFERENCE_KEY]: { preference, updatedAt },
-    })
-  } catch (error) {
-    console.error('[ENX Config] failed to save theme preference:', error)
-  }
+): Promise<StoredThemePreference> => {
+  const reply = await sendMessageToBackground({
+    type: 'setThemePreference',
+    record: { preference, updatedAt },
+  })
+  const record = reply?.success === true ? parseThemeRecord(reply.record) : null
+  if (!record) throw new Error('Failed to save theme preference')
+  return record
 }
 
 export const onThemePreferenceChange = (
@@ -122,7 +133,9 @@ export const onThemePreferenceChange = (
     areaName: string
   ) => {
     if (areaName === 'local' && THEME_PREFERENCE_KEY in changes) {
-      handler(parseStoredTheme(changes[THEME_PREFERENCE_KEY].newValue).preference)
+      handler(
+        parseStoredTheme(changes[THEME_PREFERENCE_KEY].newValue).preference
+      )
     }
   }
   chrome.storage.onChanged.addListener(listener)

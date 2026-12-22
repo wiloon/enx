@@ -57,11 +57,17 @@ describe('theme preference storage', () => {
   })
 
   it('writes the preference with its timestamp', async () => {
-    storage.set.mockResolvedValue(undefined)
-    await setStoredThemePreference('light', 99)
-    expect(storage.set).toHaveBeenCalledWith({
-      [THEME_PREFERENCE_KEY]: { preference: 'light', updatedAt: 99 },
-    })
+    const record = { preference: 'light', updatedAt: 99 }
+    const send = jest.mocked(chrome.runtime.sendMessage) as jest.Mock
+    send.mockImplementationOnce((_message, reply) =>
+      reply({ success: true, record })
+    )
+    await expect(setStoredThemePreference('light', 99)).resolves.toEqual(record)
+    expect(send).toHaveBeenCalledWith(
+      { type: 'setThemePreference', record },
+      expect.any(Function)
+    )
+    expect(storage.set).not.toHaveBeenCalled()
   })
 
   it('notifies a change, and system when the key is removed', () => {

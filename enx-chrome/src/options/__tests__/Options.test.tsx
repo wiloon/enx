@@ -1,5 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import Options from '@/options/Options'
+import { deferred } from '@/test/deferred'
+import { THEME_PREFERENCE_KEY as key } from '@/config/preferences'
 
 // A non-production build: the one where the old API server switch was shown.
 jest.mock('@/config/env', () => ({
@@ -135,6 +137,7 @@ describe('hover sentence translate (ADR-068)', () => {
 describe('appearance (ADR-087)', () => {
   afterEach(() => {
     jest.restoreAllMocks()
+    ;(chrome.runtime.sendMessage as jest.Mock).mockReset()
     ;(chrome.storage.local.get as jest.Mock).mockReset()
     ;(chrome.storage.local.set as jest.Mock).mockReset()
   })
@@ -145,29 +148,118 @@ describe('appearance (ADR-087)', () => {
     expect(await screen.findByRole('radio', { name: 'System' })).toBeChecked()
   })
 
-  it('writes the chosen preference with a timestamp', async () => {
-    jest.spyOn(Date, 'now').mockReturnValue(1700000000000)
-    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({
-      'enx-theme-preference': { preference: 'light', updatedAt: 5 },
+  const light = { preference: 'light', updatedAt: 5 }
+  const dark = { preference: 'dark', updatedAt: 1700000000000 }
+  const get = jest.mocked(chrome.storage.local.get) as jest.Mock
+  const send = jest.mocked(chrome.runtime.sendMessage) as jest.Mock
+  const radio = (name: string) => screen.getByRole('radio', { name })
+
+  function setup(initial = light, pendingRead?: Promise<unknown>) {
+    jest.spyOn(Date, 'now').mockReturnValue(dark.updatedAt)
+    const stored = { [key]: initial }
+    get.mockImplementation(async requested =>
+      requested === key && pendingRead ? pendingRead : { ...stored }
+    )
+    const replies: ((reply: unknown) => void)[] = []
+    send.mockImplementation((_request, reply) => {
+      replies.push(reply)
     })
-    ;(chrome.storage.local.set as jest.Mock).mockResolvedValue(undefined)
     render(<Options />)
-    await waitFor(() =>
-      expect(screen.getByRole('radio', { name: 'Light' })).toBeChecked()
-    )
+    return { stored, replies }
+  }
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Dark' }))
-
-    await waitFor(() =>
-      expect(chrome.storage.local.set).toHaveBeenCalledWith({
-        'enx-theme-preference': {
-          preference: 'dark',
-          updatedAt: 1700000000000,
-        },
-      })
+  it('writes the chosen preference with a timestamp', async () => {
+    const { stored, replies } = setup()
+    await waitFor(() => expect(radio('Light')).toBeChecked())
+    fireEvent.click(radio('Dark'))
+    expect(send).toHaveBeenCalledWith(
+      { type: 'setThemePreference', record: dark },
+      expect.any(Function)
     )
-    expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked()
+    stored[key] = dark
+    await act(async () => replies[0]({ success: true, record: dark }))
+    expect(radio('Dark')).toBeChecked()
+    expect(stored[key]).toEqual(dark)
   })
+
+  it.each([
+    { success: true, record: light },
+    { success: false },
+    undefined,
+    { success: true, record: { preference: 'dark', updatedAt: null } },
+  ])('retains the confirmed choice after reply %j', async reply => {
+    const { stored, replies } = setup()
+    await waitFor(() => expect(radio('Light')).toBeChecked())
+    fireEvent.click(radio('Dark'))
+    await act(async () => replies[0](reply))
+    expect(radio('Light')).toBeChecked()
+    expect(stored[key]).toEqual(light)
+  })
+
+  it('retains the confirmed choice when messaging rejects', async () => {
+    const { stored } = setup()
+    await waitFor(() => expect(radio('Light')).toBeChecked())
+    send.mockImplementationOnce(() => {
+      throw new Error('disconnected')
+    })
+    await act(async () => fireEvent.click(radio('Dark')))
+    expect(radio('Light')).toBeChecked()
+    expect(stored[key]).toEqual(light)
+  })
+
+  it('ignores a delayed initial read after a confirmed write', async () => {
+    const initial = deferred<unknown>()
+    const { stored, replies } = setup(light, initial.promise)
+    fireEvent.click(radio('Dark'))
+    stored[key] = dark
+    await act(async () => replies[0]({ success: true, record: dark }))
+    await act(async () => initial.resolve({ [key]: light }))
+    expect(radio('Dark')).toBeChecked()
+    expect(stored[key]).toEqual(dark)
+  })
+
+  it('ignores an older response after a newer confirmed write', async () => {
+    const { stored, replies } = setup()
+    await waitFor(() => expect(radio('Light')).toBeChecked())
+    fireEvent.click(radio('Dark'))
+    fireEvent.click(radio('System'))
+    const system = { preference: 'system', updatedAt: dark.updatedAt + 1 }
+    stored[key] = system
+    await act(async () => replies[1]({ success: true, record: system }))
+    await act(async () => replies[0]({ success: true, record: dark }))
+    expect(radio('System')).toBeChecked()
+    expect(stored[key]).toEqual(system)
+  })
+
+  it.each(['initial read', 'write response'])(
+    'ignores a delayed %s after a storage event',
+    async source => {
+      const initial = deferred<unknown>()
+      const add = jest.mocked(chrome.storage.onChanged.addListener)
+      const start = add.mock.calls.length
+      const { stored, replies } = setup(
+        light,
+        source === 'initial read' ? initial.promise : undefined
+      )
+      if (source === 'write response') {
+        await waitFor(() => expect(radio('Light')).toBeChecked())
+        fireEvent.click(radio('Dark'))
+      }
+      const system = { preference: 'system', updatedAt: dark.updatedAt + 1 }
+      stored[key] = system
+      await act(async () => {
+        for (const [listener] of add.mock.calls.slice(start)) {
+          listener({ [key]: { newValue: system } }, 'local')
+        }
+      })
+      await act(async () => {
+        if (source === 'initial read') initial.resolve({ [key]: light })
+        else replies[0]({ success: true, record: dark })
+      })
+      expect(radio('System')).toBeChecked()
+      expect(stored[key]).toEqual(system)
+    }
+  )
 })
 
 // The API server is fixed when the extension is built (#231).
