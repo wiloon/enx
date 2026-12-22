@@ -1,7 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useAtomValue } from 'jotai'
-import { LockClosedIcon, SparklesIcon } from '@heroicons/react/20/solid'
-import { billingUrl, stopAutomaticAiLookup } from '@/lib/aiLookup'
+import {
+  LockClosedIcon,
+  SparklesIcon,
+  XMarkIcon,
+} from '@heroicons/react/20/solid'
+import { billingUrl } from '@/lib/aiLookup'
+import type { AutomaticAiStop } from './useAutomaticAiStop'
 import { sendToBackground } from '@/lib/messaging'
 import { fetchPreferences } from '@/lib/serverPreferences'
 import { aiLookupAtom, aiNoticeAtom } from '@/store/atoms'
@@ -120,10 +125,14 @@ export function AiMissPanel({
     default:
       return (
         <p
-          data-testid={english ? 'word-popover-en-miss' : 'word-popover-not-found'}
+          data-testid={
+            english ? 'word-popover-en-miss' : 'word-popover-not-found'
+          }
           className="text-sm text-muted-foreground"
         >
-          {english ? 'No English definition found.' : 'Not found in the dictionary.'}
+          {english
+            ? 'No English definition found.'
+            : 'Not found in the dictionary.'}
         </p>
       )
   }
@@ -144,26 +153,80 @@ function errorMessage(
   }
 }
 
-type AutoState = 'loading' | 'on' | 'off' | 'unknown' | 'stopped'
-
+type AutoState = 'loading' | 'on' | 'off' | 'unknown'
 const automaticAiStoppedMessage =
   'Automatic AI lookup is off. You can turn it back on in the extension options or on the Catglish website.'
+
+function StopAction({
+  action,
+  testId,
+}: {
+  action: AutomaticAiStop
+  testId: string
+}) {
+  const { state, stop } = action
+  return (
+    <div aria-live="polite">
+      {state === 'stopped' ? (
+        <p>{automaticAiStoppedMessage}</p>
+      ) : (
+        <>
+          {state === 'failed' && (
+            <p className="text-destructive">
+              Couldn&apos;t save your setting. Try again.
+            </p>
+          )}
+          <button
+            type="button"
+            data-testid={testId}
+            disabled={state === 'saving'}
+            onClick={stop}
+            className="inline-flex items-center gap-1 font-medium text-brand hover:underline active:text-brand/70 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60 disabled:no-underline"
+          >
+            {state === 'saving' ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="h-3 w-3 animate-spin rounded-full border border-current border-t-transparent"
+                />
+                Saving…
+              </>
+            ) : (
+              'Stop using AI automatically'
+            )}
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
 
 // Marks a definition a model wrote, so the user knows it did not come from the
 // dictionary. It is also the permanent way to switch automatic AI lookup off,
 // so that is one click from the result and nobody has to find a settings page.
-export function AiDefinition({ children }: { children: ReactNode }) {
+export function AiDefinition({
+  children,
+  action,
+}: {
+  children: ReactNode
+  action: AutomaticAiStop
+}) {
   const [open, setOpen] = useState(false)
   const [auto, setAuto] = useState<AutoState>('loading')
+  const badgeRef = useRef<HTMLButtonElement>(null)
+  const readVersion = useRef(0)
 
   // The popup doesn't know the user's setting for a cached definition, so it
   // asks the server when the badge is opened.
   const toggle = async () => {
     const opening = !open
     setOpen(opening)
-    if (!opening) return
+    const version = ++readVersion.current
+    if (!opening || !action.isIdle()) return
     setAuto('loading')
-    const result = await fetchPreferences()
+    const isCurrent = () => version === readVersion.current && action.isIdle()
+    const result = await fetchPreferences(isCurrent)
+    if (!isCurrent()) return
     setAuto(
       !result.ok
         ? 'unknown'
@@ -173,13 +236,16 @@ export function AiDefinition({ children }: { children: ReactNode }) {
     )
   }
 
-  const stop = async () => {
-    setAuto((await stopAutomaticAiLookup()) ? 'stopped' : 'unknown')
+  const close = () => {
+    ++readVersion.current
+    setOpen(false)
+    badgeRef.current?.focus()
   }
 
   const badge = (
     <button
       type="button"
+      ref={badgeRef}
       data-testid="word-popover-ai-badge"
       onClick={toggle}
       aria-expanded={open}
@@ -201,7 +267,20 @@ export function AiDefinition({ children }: { children: ReactNode }) {
           data-testid="word-popover-ai-menu"
           className="mt-1 space-y-1 rounded-sm border border-border bg-background p-2 text-xs text-muted-foreground"
         >
-          <p>This definition was written by AI, not the dictionary.</p>
+          <div className="flex items-start gap-1">
+            <p className="flex-1">
+              This definition was written by AI, not the dictionary.
+            </p>
+            <button
+              type="button"
+              aria-label="Close AI explanation"
+              title="Close AI explanation"
+              onClick={close}
+              className="shrink-0 rounded-sm p-0.5 hover:bg-muted active:bg-muted focus-visible:outline-2 focus-visible:outline-brand"
+            >
+              <XMarkIcon className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
           <a
             href={`chrome-extension://${chrome.runtime.id}/options.html`}
             onClick={event => {
@@ -212,20 +291,13 @@ export function AiDefinition({ children }: { children: ReactNode }) {
           >
             Extension options
           </a>
-          {auto === 'loading' && <p>Checking your AI setting…</p>}
-          {auto === 'on' && (
-            <button
-              type="button"
-              data-testid="word-popover-ai-stop"
-              onClick={stop}
-              className="font-medium text-brand hover:underline"
-            >
-              Stop using AI automatically
-            </button>
-          )}
-          {auto === 'off' && <p>Automatic AI lookup is off.</p>}
-          {auto === 'stopped' && <p>{automaticAiStoppedMessage}</p>}
-          {auto === 'unknown' && (
+          {action.state !== 'idle' || auto === 'on' ? (
+            <StopAction action={action} testId="word-popover-ai-stop" />
+          ) : auto === 'loading' ? (
+            <p>Checking your AI setting…</p>
+          ) : auto === 'off' ? (
+            <p>Automatic AI lookup is off.</p>
+          ) : (
             <p>Couldn&apos;t reach your AI setting. Try again in a moment.</p>
           )}
         </div>
@@ -236,9 +308,8 @@ export function AiDefinition({ children }: { children: ReactNode }) {
 
 // Shown once per account, with the first AI result: the word was sent to an AI
 // provider. When the lookup ran by itself it also offers to stop that.
-export function AiNotice() {
+export function AiNotice({ action }: { action: AutomaticAiStop }) {
   const { show, offerStop } = useAtomValue(aiNoticeAtom)
-  const [stopped, setStopped] = useState(false)
   if (!show) return null
 
   return (
@@ -252,19 +323,11 @@ export function AiNotice() {
         automatic AI lookup later, click the <strong>AI</strong> tag. To turn it
         on or off, open the extension options.
       </p>
-      {offerStop && !stopped && (
-        <button
-          type="button"
-          data-testid="word-popover-ai-notice-stop"
-          onClick={async () => {
-            if (await stopAutomaticAiLookup()) setStopped(true)
-          }}
-          className="mt-1 font-medium underline"
-        >
-          Stop using AI automatically
-        </button>
+      {offerStop && (
+        <div className="mt-1">
+          <StopAction action={action} testId="word-popover-ai-notice-stop" />
+        </div>
       )}
-      {stopped && <p className="mt-1">{automaticAiStoppedMessage}</p>}
     </div>
   )
 }

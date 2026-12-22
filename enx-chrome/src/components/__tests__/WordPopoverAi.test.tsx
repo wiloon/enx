@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -231,9 +232,9 @@ describe('a definition', () => {
     })
 
     expect(screen.getByTestId('word-popover-ai-badge')).toHaveTextContent('AI')
-    expect(screen.getByTestId('word-popover-ai-badge').parentElement).toHaveTextContent(
-      'n. 很有魅力的人'
-    )
+    expect(
+      screen.getByTestId('word-popover-ai-badge').parentElement
+    ).toHaveTextContent('n. 很有魅力的人')
   })
 })
 
@@ -290,7 +291,9 @@ describe('the AI badge', () => {
     fireEvent.click(screen.getByTestId('word-popover-ai-badge'))
     fireEvent.click(await screen.findByTestId('word-popover-ai-stop'))
 
-    expect(await screen.findByText(/reach your AI setting/)).toBeInTheDocument()
+    expect(
+      await screen.findByText("Couldn't save your setting. Try again.")
+    ).toBeInTheDocument()
     expect(
       screen.queryByText(/Automatic AI lookup is off\. You can turn/)
     ).toBeNull()
@@ -351,8 +354,6 @@ describe('the one-time notice', () => {
     expect(noticeConfirmation).toBeInTheDocument()
 
     fireEvent.click(screen.getByTestId('word-popover-ai-badge'))
-    fireEvent.click(await screen.findByTestId('word-popover-ai-stop'))
-
     await waitFor(() =>
       expect(screen.getAllByText(confirmation)).toHaveLength(2)
     )
@@ -410,4 +411,86 @@ it('does not mark a stored word known when Enter activates the options link', as
   const options = await screen.findByRole('link', { name: 'Extension options' })
   fireEvent.keyDown(options, { key: 'Enter' })
   expect(onMarkKnown).not.toHaveBeenCalled()
+})
+
+it.each(['word-popover-ai-stop', 'word-popover-ai-notice-stop'])(
+  'shares pending and retry feedback starting from %s',
+  async source => {
+    let finish!: (success: boolean) => void
+    stop.mockReturnValueOnce(
+      new Promise<boolean>(resolve => {
+        finish = resolve
+      })
+    )
+    fetchPrefs.mockResolvedValue(prefsResult(true))
+    const { onAiLookup } = renderPopover({
+      current: word({ Chinese: 'definition', Origin: 'ai' }),
+      notice: { show: true, offerStop: true },
+    })
+    const badge = screen.getByTestId('word-popover-ai-badge')
+    fireEvent.click(badge)
+    await screen.findByTestId('word-popover-ai-stop')
+    fireEvent.click(screen.getByTestId(source))
+    expect(screen.getAllByRole('button', { name: 'Saving…' })).toHaveLength(2)
+    for (const button of screen.getAllByRole('button', { name: 'Saving…' })) {
+      expect(button).toBeDisabled()
+      fireEvent.click(button)
+    }
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Close AI explanation' })
+    )
+    expect(badge).toHaveFocus()
+    expect(badge.parentElement).toHaveTextContent('definition')
+    fireEvent.click(badge)
+    expect(screen.getAllByRole('button', { name: 'Saving…' })).toHaveLength(2)
+    expect(stop).toHaveBeenCalledTimes(1)
+    await act(async () => finish(false))
+    expect(
+      screen.getAllByText("Couldn't save your setting. Try again.")
+    ).toHaveLength(2)
+    stop.mockResolvedValueOnce(true)
+    fireEvent.click(screen.getByTestId(source))
+    await waitFor(() =>
+      expect(
+        screen.getAllByText(/Automatic AI lookup is off\. You can turn/)
+      ).toHaveLength(2)
+    )
+    expect(stop).toHaveBeenCalledTimes(2)
+    expect(onAiLookup).not.toHaveBeenCalled()
+  }
+)
+
+it('keeps stop feedback when an earlier opening read arrives late', async () => {
+  let finishRead!: (result: ReturnType<typeof prefsResult>) => void
+  fetchPrefs.mockReturnValueOnce(
+    new Promise(resolve => {
+      finishRead = resolve
+    })
+  )
+  stop.mockResolvedValue(true)
+  renderPopover({
+    current: word({
+      Origin: 'ai',
+      ExplanationLanguage: 'en',
+      Senses: [{ pos: 'noun', gloss: 'A definition.' }],
+    }),
+    notice: { show: true, offerStop: true },
+  })
+  const badge = screen.getByTestId('word-popover-ai-badge')
+  fireEvent.click(badge)
+  fireEvent.click(screen.getByTestId('word-popover-ai-notice-stop'))
+  await waitFor(() =>
+    expect(
+      screen.getAllByText(/Automatic AI lookup is off\. You can turn/)
+    ).toHaveLength(2)
+  )
+  expect(fetchPrefs.mock.calls[0][0]()).toBe(false)
+  await act(async () => finishRead(prefsResult(true)))
+  expect(
+    screen.getAllByText(/Automatic AI lookup is off\. You can turn/)
+  ).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: 'Close AI explanation' }))
+  expect(badge).toHaveFocus()
+  expect(screen.getByText('A definition.')).toBeInTheDocument()
+  expect(screen.queryByTestId('word-popover-ai-menu')).toBeNull()
 })
