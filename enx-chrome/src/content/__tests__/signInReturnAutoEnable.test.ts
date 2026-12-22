@@ -163,7 +163,7 @@ it.each(['enxRun', 'enxStop', 'accountChanged', 'sessionExpired'])(
     const send = await loadContentScript()
     const { generation } = await send({ action: 'captureGrantActivation' })
     expect(typeof generation).toBe('number')
-    await send({ action })
+    const winner = await send({ action })
     const before = statuses()
     const status = await finalStatus(send)
     const rejected = await send({
@@ -178,6 +178,11 @@ it.each(['enxRun', 'enxStop', 'accountChanged', 'sessionExpired'])(
     expect(
       await send({ action: 'validateEnxRun', attemptId: rejected.attemptId })
     ).toEqual({ currentness: 'superseded' })
+    if (action === 'enxRun') {
+      expect(
+        await send({ action: 'validateEnxRun', attemptId: winner.attemptId })
+      ).toEqual({ currentness: 'current' })
+    }
     expect(await finalStatus(send)).toEqual(status)
     expect(statuses()).toEqual(before)
     expect(await isEnabled(send)).toBe(action === 'enxRun')
@@ -609,12 +614,16 @@ describe('other enable paths keep their error badge', () => {
     reviewList = () => LIST_FAILED
     const { send } = await loadSpaScript()
 
-    expect(await send({ action: 'enxRun' })).toMatchObject({
+    const response = await send({ action: 'enxRun' })
+    expect(response).toMatchObject({
       success: false,
       reason: 'lookup-failed',
       currentness: 'current',
       attemptId: expect.any(String),
     })
+    expect(
+      await send({ action: 'validateEnxRun', attemptId: response.attemptId })
+    ).toEqual({ currentness: 'current' })
     expect(await finalStatus(send)).toEqual({
       status: 'error',
       reason: 'lookup-failed',

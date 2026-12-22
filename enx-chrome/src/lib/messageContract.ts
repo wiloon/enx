@@ -16,7 +16,7 @@ import type { DiscoveredFrame } from '@/lib/documentDiscovery'
 import type { AnonymousLookup } from '@/lib/anonymousLookup'
 import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import type { ArticleChoiceReport } from '@/lib/articleChoiceShare'
-import type { PageActionResponse } from '@/lib/enableLearningMode'
+import type { EnxRunMetadata, PageActionResponse } from '@/lib/enableLearningMode'
 import type { FeedbackSubmission, PageFeedbackContext } from '@/lib/feedback'
 import type { LearningAccess } from '@/lib/learningAccess'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
@@ -454,6 +454,10 @@ export interface ContentExchanges {
     ByAction<'enxRun', { grantGeneration?: number }>,
     PageActionResponse
   >
+  validateEnxRun: Exchange<
+    ByAction<'validateEnxRun', Pick<EnxRunMetadata, 'attemptId'>>,
+    Pick<EnxRunMetadata, 'currentness'>
+  >
   enxStop: Exchange<ByAction<'enxStop'>, Acknowledged>
   autoEnableOnSignInReturn: Exchange<
     ByAction<'autoEnableOnSignInReturn'>,
@@ -600,6 +604,7 @@ export const CONTENT_MESSAGE_NAMES = [
   'panelWordLookup',
   'captureGrantActivation',
   'enxRun',
+  'validateEnxRun',
   'enxStop',
   'autoEnableOnSignInReturn',
   'getLearningModeStatus',
