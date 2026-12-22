@@ -66,6 +66,7 @@ type Acknowledged = { success: boolean }
 // `BackgroundResponse` bag, as the callers read it today.
 
 export interface BackgroundExchanges {
+  refreshThemePolicy: Exchange<ByType<'refreshThemePolicy'>, number>
   setThemePreference: Exchange<
     ByType<'setThemePreference', { record: StoredThemePreference }>,
     ThemeWriteReply
@@ -545,6 +546,7 @@ export type ContentResponseOf<Request extends ContentRequest> =
 // checks reject a contract entry that is not in the list.
 
 export const BACKGROUND_MESSAGE_NAMES = [
+  'refreshThemePolicy',
   'setThemePreference',
   'getOneWord',
   'learningAccess',

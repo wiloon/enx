@@ -5825,3 +5825,62 @@ describe('exact document operations', () => {
     expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
   })
 })
+
+const policyStartup = (
+  chrome.runtime.onStartup.addListener as jest.Mock
+).mock.calls.at(-1)?.[0]
+
+it('refreshes the production theme policy through background messages', async () => {
+  const { config } = jest.requireMock('@/config/env')
+  config.environment = 'production'
+  jest.useFakeTimers()
+  jest.setSystemTime(100000)
+  const fetchPolicy = jest
+    .fn()
+    .mockResolvedValue(jsonResponse(200, { themeSwitchEnabled: true }))
+  global.fetch = fetchPolicy
+  const request = () =>
+    new Promise(resolve =>
+      onMessageListener({ type: 'refreshThemePolicy' }, {}, resolve)
+    )
+  try {
+    await Promise.all([request(), request()])
+    expect(fetchPolicy).toHaveBeenCalledTimes(1)
+    expect(fetchPolicy).toHaveBeenCalledWith(
+      'http://localhost:3000/theme-policy',
+      expect.objectContaining({ cache: 'no-store', credentials: 'omit' })
+    )
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-theme-policy-expires-at': 160000,
+    })
+    await request()
+    expect(fetchPolicy).toHaveBeenCalledTimes(1)
+    jest.setSystemTime(160000)
+    const delayed = deferred<Response>()
+    fetchPolicy.mockReturnValueOnce(delayed.promise)
+    policyStartup()
+    const timedOut = request()
+    await jest.advanceTimersByTimeAsync(5000)
+    expect(await timedOut).toBe(0)
+    expect(fetchPolicy.mock.calls[1][1].signal.aborted).toBe(true)
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-theme-policy-expires-at': 0,
+    })
+    delayed.resolve(jsonResponse(200, { themeSwitchEnabled: true }))
+    await request()
+    expect(fetchPolicy).toHaveBeenCalledTimes(2)
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-theme-policy-expires-at': 0,
+    })
+    jest.setSystemTime(220000)
+    fetchPolicy.mockResolvedValueOnce(
+      jsonResponse(200, { themeSwitchEnabled: 'true' })
+    )
+    expect(await request()).toBe(0)
+    jest.setSystemTime(280000)
+    expect(await request()).toBe(340000)
+  } finally {
+    config.environment = 'test'
+    jest.useRealTimers()
+  }
+})

@@ -10,6 +10,7 @@ import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import { createErrorReporter } from '@/lib/errorReporting'
 import { readThemePreference } from '@/config/preferences'
 import { writeThemePreference } from './themePreferenceWriter'
+import { refreshThemePolicy, reconcileThemePolicy } from './themePolicy'
 import { loadWorkerSdk } from './sentrySdk'
 import { createEnvelopeForwarder } from './sentryForwarder'
 import { readBuildEnv } from '@/config/buildEnv'
@@ -914,6 +915,9 @@ chrome.permissions.onRemoved.addListener(reconcileAutoEnable)
 chrome.runtime.onStartup.addListener(reconcileAutoEnable)
 // Covers updates too: the hashed content-script bundle is renamed.
 chrome.runtime.onInstalled.addListener(reconcileAutoEnable)
+chrome.runtime.onStartup.addListener(reconcileThemePolicy)
+chrome.runtime.onInstalled.addListener(reconcileThemePolicy)
+reconcileThemePolicy()
 
 // The page's origin comes from Chrome's sender info, never from the message.
 // Signed out, auto-enabling would only put a session notice on every page, so
@@ -1198,6 +1202,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   const handleAsync = async () => {
     try {
       switch (request.type || request.action) {
+        case 'refreshThemePolicy':
+          return await refreshThemePolicy()
         case 'setThemePreference':
           return await writeThemePreference(request.record)
         case 'getOneWord':
