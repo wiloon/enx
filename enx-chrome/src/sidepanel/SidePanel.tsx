@@ -20,9 +20,8 @@ import { MapPinIcon } from '@heroicons/react/24/outline'
 import { useResolvedTheme } from '@/hooks/useResolvedTheme'
 import type { Theme } from '@/lib/theme'
 import { lookupCountLabel } from '@/lib/lookupCount'
-import { formatPhonetic } from '@/lib/phonetic'
 import { playPronunciation } from '@/lib/pronunciation'
-import { cardHasSpeaker } from '@/lib/speaker'
+import { groupWordCards, wordHeading } from '@/lib/wordPresentation'
 import { snapToWordBounds } from '@/lib/wordSegment'
 import { panelLookupAt, type PanelLookupOptions } from '@/lib/panelWordLookup'
 import {
@@ -439,6 +438,68 @@ function SenseItem({
   )
 }
 
+function WordHeading({
+  card,
+  variants = [card],
+}: {
+  card: WordCardData
+  variants?: WordCardData[]
+}) {
+  const { phonetic, hasSpeaker, loadCount, loading } = wordHeading(variants)
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 pr-5">
+      <span className="font-semibold text-foreground">{card.word}</span>
+
+      {loading ? (
+        <span className="text-muted-foreground text-xs">
+          Loading phonetics...
+        </span>
+      ) : (
+        (phonetic || hasSpeaker) && (
+          // With no phonetic text the speaker alone has no baseline to
+          // share with the word, so it is centred on the row instead.
+          <span
+            className={`inline-flex items-center gap-1${phonetic ? '' : ' self-center'}`}
+          >
+            {phonetic && (
+              <span className="text-muted-foreground text-xs">{phonetic}</span>
+            )}
+            {hasSpeaker && (
+              <button
+                data-testid={`sidepanel-play-pronunciation-${card.word}`}
+                type="button"
+                onClick={() => playPronunciation(card.word)}
+                className="text-muted-foreground hover:text-brand leading-none p-1 -m-1"
+                aria-label="Play pronunciation"
+                title="Play pronunciation"
+              >
+                <SpeakerWaveIcon
+                  className="h-3.5 w-3.5 block"
+                  aria-hidden="true"
+                />
+              </button>
+            )}
+          </span>
+        )
+      )}
+
+      {loadCount !== undefined && (
+        <span
+          className="inline-flex items-center gap-0.5 text-xs text-muted-foreground ml-auto whitespace-nowrap tabular-nums"
+          title={lookupCountLabel(loadCount)}
+        >
+          <ArrowPathRoundedSquareIcon
+            className="h-3.5 w-3.5"
+            aria-hidden="true"
+          />
+          <span aria-hidden="true">{loadCount}</span>
+          <span className="sr-only">{lookupCountLabel(loadCount)}</span>
+        </span>
+      )}
+    </div>
+  )
+}
+
 // One word/phrase card: headline (word + phonetic + play + lookup count),
 // dismiss button, error rows, and the meaning block (AI in-context gloss over
 // the generic dictionary meaning). Shared by the top-level list and every
@@ -453,6 +514,7 @@ function WordCard({
   onRetryDictionary,
   shownAbove,
   nested = false,
+  grouped = false,
   onWordClick,
   flash = false,
 }: {
@@ -470,27 +532,20 @@ function WordCard({
   // sentence rather than a second card inside the sentence's card, so it
   // reads as "belongs to this sentence" and keeps the width (ADR-023).
   nested?: boolean
+  grouped?: boolean
   // A word clicked in this card's text. Phrase cards have no such surfaces.
   onWordClick: (word: string, context: string) => void
   flash?: boolean
 }) {
   const english =
     card.explanationLanguage === 'en' && card.dictionaryStatus !== 'none'
+  const languageLabel = card.explanationLanguage === 'en' ? 'EN' : '中'
   const wordCard = card.dictionaryStatus !== 'none'
   const lookup = wordCard ? lookupOnMouseUp(onWordClick) : undefined
   // A line of the Chinese definition (ADR-103).
   const definitionLookup = wordCard
     ? lookupOnMouseUp(onWordClick, { definition: true })
     : undefined
-  // Wiktionary's IPA strings carry their own slashes (ADR-138).
-  const phonetic = english
-    ? [
-        card.pronunciationUS && `US ${card.pronunciationUS}`,
-        card.pronunciationUK && `UK ${card.pronunciationUK}`,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : formatPhonetic(card.pronunciation)
   const senses = card.dictionaryStatus === 'none' ? [] : cardSenses(card)
   // The model's pick, while the card still lists what it was asked about.
   const picked =
@@ -502,7 +557,6 @@ function WordCard({
   const { shown, folded } = foldSenses(senses, picked)
   const listedSenses = expanded ? [...shown, ...folded] : shown
   const lemmaNote = english ? card.lemmaNote : undefined
-  const hasSpeaker = cardHasSpeaker(card)
   // One failure (the API down for a moment) fails the dictionary and the AI
   // halves alike; show its message once. The context row is the one kept:
   // its Retry redoes the dictionary too when that never loaded.
@@ -539,69 +593,21 @@ function WordCard({
   return (
     <div
       className={`${
-        nested
-          ? 'group relative border-l-2 border-brand/60 py-0.5 pl-3 hover:border-brand'
-          : 'group relative rounded-lg border border-border bg-background px-3 py-2.5 hover:bg-muted'
+        grouped
+          ? 'group relative py-0.5 pr-5'
+          : nested
+            ? 'group relative border-l-2 border-brand/60 py-0.5 pl-3 hover:border-brand'
+            : 'group relative rounded-lg border border-border bg-background px-3 py-2.5 hover:bg-muted'
       }${flash ? ' ring-2 ring-brand bg-brand-muted' : ''}`}
       data-testid={`sidepanel-card-${card.word}`}
       data-flash={flash || undefined}
     >
-      {/* Headline: word + phonetic + play + lookup count on one row. The
-          contextual meaning is NOT here -- it's in the meaning block below
-          with a 本句 tag so it reads as "this word, in this sentence" rather
-          than competing with the phonetic for the same line. */}
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 pr-5">
-        <span className="font-semibold text-foreground">{card.word}</span>
-
-        {card.dictionaryStatus === 'loading' ? (
-          <span className="text-muted-foreground text-xs">
-            Loading phonetics...
-          </span>
-        ) : (
-          (phonetic || hasSpeaker) && (
-            // With no phonetic text the speaker alone has no baseline to
-            // share with the word, so it is centred on the row instead.
-            <span
-              className={`inline-flex items-center gap-1${phonetic ? '' : ' self-center'}`}
-            >
-              {phonetic && (
-                <span className="text-muted-foreground text-xs">
-                  {phonetic}
-                </span>
-              )}
-              {hasSpeaker && (
-                <button
-                  data-testid={`sidepanel-play-pronunciation-${card.word}`}
-                  type="button"
-                  onClick={() => playPronunciation(card.word)}
-                  className="text-muted-foreground hover:text-brand leading-none p-1 -m-1"
-                  aria-label="Play pronunciation"
-                  title="Play pronunciation"
-                >
-                  <SpeakerWaveIcon
-                    className="h-3.5 w-3.5 block"
-                    aria-hidden="true"
-                  />
-                </button>
-              )}
-            </span>
-          )
-        )}
-
-        {card.loadCount !== undefined && (
-          <span
-            className="inline-flex items-center gap-0.5 text-xs text-muted-foreground ml-auto whitespace-nowrap tabular-nums"
-            title={lookupCountLabel(card.loadCount)}
-          >
-            <ArrowPathRoundedSquareIcon
-              className="h-3.5 w-3.5"
-              aria-hidden="true"
-            />
-            <span aria-hidden="true">{card.loadCount}</span>
-            <span className="sr-only">{lookupCountLabel(card.loadCount)}</span>
-          </span>
-        )}
-      </div>
+      {!grouped && <WordHeading card={card} />}
+      {grouped && (
+        <div className="pr-5 text-xs font-medium text-muted-foreground">
+          {languageLabel}
+        </div>
+      )}
 
       {/* Dismiss this card -- the list otherwise only grows. */}
       <button
@@ -610,7 +616,7 @@ function WordCard({
         onClick={onRemove}
         className="absolute top-1.5 right-1.5 text-muted-foreground hover:text-destructive opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
         title="Remove"
-        aria-label={`Remove ${card.word}`}
+        aria-label={`Remove ${card.word}${grouped ? ` (${languageLabel})` : ''}`}
       >
         <XMarkIcon className="h-4 w-4" aria-hidden="true" />
       </button>
@@ -705,6 +711,15 @@ function WordCard({
           {card.contextStatus === 'loaded' && (
             <p className="text-sm text-brand">
               <span className="mr-1.5 rounded-sm bg-brand-muted px-1 py-0.5 text-[10px] font-medium text-brand">
+                {grouped && (
+                  <span className="mr-1">
+                    {card.contextLanguage
+                      ? card.contextLanguage === 'en'
+                        ? 'EN'
+                        : '中'
+                      : languageLabel}
+                  </span>
+                )}
                 in context
               </span>
               <span
@@ -1062,26 +1077,41 @@ function SentenceBlock({
           data-testid="sidepanel-sentence-words"
           className="space-y-2 pb-1.5"
         >
-          {entry.words.map(card => {
-            const id = cardId(card)
-            return (
-              <WordCard
-                key={id}
-                card={card}
-                expanded={expandedWords.has(panelCardKey(entry.id, id))}
-                onToggleExpand={() =>
-                  onToggleExpand(panelCardKey(entry.id, id))
-                }
-                onRemove={() => onRemoveWord(entry.id, id)}
-                onRetryContext={() => onRetryContext(entry.id, id)}
-                onRetryDictionary={() => onRetryDictionary(entry.id, id)}
-                shownAbove={sentenceErrorText}
-                nested
-                onWordClick={(word, context) =>
-                  onWordClick(word, context, entry.id, id)
-                }
-                flash={flashKey === panelCardKey(entry.id, id)}
-              />
+          {groupWordCards(entry.words).map(variants => {
+            const grouped = variants.length > 1
+            const cards = variants.map(card => {
+              const id = cardId(card)
+              return (
+                <WordCard
+                  key={id}
+                  card={card}
+                  expanded={expandedWords.has(panelCardKey(entry.id, id))}
+                  onToggleExpand={() =>
+                    onToggleExpand(panelCardKey(entry.id, id))
+                  }
+                  onRemove={() => onRemoveWord(entry.id, id)}
+                  onRetryContext={() => onRetryContext(entry.id, id)}
+                  onRetryDictionary={() => onRetryDictionary(entry.id, id)}
+                  shownAbove={sentenceErrorText}
+                  nested
+                  grouped={grouped}
+                  onWordClick={(word, context) =>
+                    onWordClick(word, context, entry.id, id)
+                  }
+                  flash={flashKey === panelCardKey(entry.id, id)}
+                />
+              )
+            })
+            return grouped ? (
+              <div
+                key={cardId(variants[0])}
+                className="border-l-2 border-brand/60 py-0.5 pl-3 space-y-2"
+              >
+                <WordHeading card={variants[0]} variants={variants} />
+                {cards}
+              </div>
+            ) : (
+              cards[0]
             )
           })}
         </div>
