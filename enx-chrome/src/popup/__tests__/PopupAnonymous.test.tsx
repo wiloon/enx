@@ -2,6 +2,7 @@
 
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import { deferred } from '@/test/deferred'
 
 jest.mock('@/config/env')
 jest.mock('@/lib/enableLearningMode', () => ({
@@ -77,13 +78,13 @@ it.each([
 ] as const)(
   'waits for %s learning access before showing sign-in',
   async (_case, reply, heading, anonymous) => {
-    let settle!: () => void
+    const held = deferred<void>()
     ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
       (message: { type?: string }) =>
         message.type === 'learningAccess'
-          ? new Promise((resolve, reject) => {
-              settle = () =>
-                reply instanceof Error ? reject(reply) : resolve(reply)
+          ? held.promise.then(() => {
+              if (reply instanceof Error) throw reply
+              return reply
             })
           : Promise.resolve(undefined)
     )
@@ -102,7 +103,7 @@ it.each([
       screen.queryByRole('button', { name: /Read with Catglish/ })
     ).not.toBeInTheDocument()
 
-    await act(async () => settle())
+    await act(async () => held.resolve())
     expect(
       await screen.findByRole('heading', { name: heading })
     ).toBeInTheDocument()

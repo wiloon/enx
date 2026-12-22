@@ -15,9 +15,9 @@ const details = [
 ].join('\n')
 
 describe('PopupVersion', () => {
-  it('keeps its standalone footer spacing when signed out', () => {
+  it('uses compact standalone footer spacing when signed out', () => {
     render(<PopupVersion build={build} copy={jest.fn()} />)
-    expect(screen.getByRole('contentinfo')).toHaveClass('px-3', 'pb-2')
+    expect(screen.getByRole('contentinfo')).toHaveClass('px-3', 'pb-1')
   })
 
   it('omits the standalone footer spacing inside the feedback row', () => {

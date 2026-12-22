@@ -475,6 +475,40 @@ for (const { theme, state } of signedOutScenarios) {
       expect(enlarged.lines).toBeGreaterThan(1)
       expect(enlarged.fits).toBe(true)
     }
+    if (!returning) {
+      expect(
+        await learning.evaluate(element => {
+          const bounds = element.getBoundingClientRect()
+          const walker = document.createTreeWalker(
+            element,
+            NodeFilter.SHOW_TEXT
+          )
+          const textRects: DOMRect[] = []
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim()) continue
+            const range = document.createRange()
+            range.selectNodeContents(node)
+            textRects.push(...range.getClientRects())
+          }
+          return textRects.every(
+            (rect, index) =>
+              rect.top >= bounds.top &&
+              rect.bottom <= bounds.bottom &&
+              rect.left >= bounds.left &&
+              rect.right <= bounds.right &&
+              textRects
+                .slice(index + 1)
+                .every(
+                  other =>
+                    rect.right <= other.left ||
+                    rect.left >= other.right ||
+                    rect.bottom <= other.top ||
+                    rect.top >= other.bottom
+                )
+          )
+        })
+      ).toBe(true)
+    }
     for (const container of [card, root]) {
       expect(
         await container.evaluate(

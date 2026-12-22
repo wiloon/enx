@@ -462,10 +462,7 @@ function PopupContent() {
   )
 
   useEffect(() => {
-    if (!isLoaded || isSignedIn) {
-      setSignedOutAccess(null)
-      return
-    }
+    if (!isLoaded || isSignedIn) return
     let cancelled = false
     void sendToBackground({ type: 'learningAccess' })
       .then((reply: { access?: LearningAccess } | undefined) => {
