@@ -120,7 +120,7 @@ describe('a session whose article-choice read is still pending', () => {
 
     expect(documentAdds()).toEqual([])
     expect(colorSchemeAdds).toBe(0)
-    expect(navigation.added).toBe(0)
+    expect(navigation.added).toBe(1) // document attempt watcher only
     expect(processingRequests()).toEqual([])
   })
 
@@ -141,7 +141,7 @@ describe('a session whose article-choice read is still pending', () => {
 
     expect(documentAdds().filter(t => t === 'mouseup')).toHaveLength(1)
     expect(colorSchemeAdds).toBe(1)
-    expect(navigation.added).toBe(1)
+    expect(navigation.added).toBe(2) // document watcher and session watcher
     expect(sent.filter(m => m.type === 'getReviewWords')).toHaveLength(1)
   })
 })

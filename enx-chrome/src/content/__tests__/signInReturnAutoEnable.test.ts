@@ -166,10 +166,130 @@ it.each(['enxRun', 'enxStop', 'accountChanged', 'sessionExpired'])(
     await send({ action })
     const before = statuses()
     const status = await finalStatus(send)
-    await send({ action: 'enxRun', grantGeneration: generation })
+    const rejected = await send({
+      action: 'enxRun',
+      grantGeneration: generation,
+    })
+    expect(rejected).toMatchObject({
+      success: false,
+      currentness: 'superseded',
+      attemptId: expect.any(String),
+    })
+    expect(
+      await send({ action: 'validateEnxRun', attemptId: rejected.attemptId })
+    ).toEqual({ currentness: 'superseded' })
     expect(await finalStatus(send)).toEqual(status)
     expect(statuses()).toEqual(before)
     expect(await isEnabled(send)).toBe(action === 'enxRun')
+  }
+)
+
+it('validates a completed attempt without changing ownership', async () => {
+  const send = await loadContentScript()
+  const response = await send({ action: 'enxRun' })
+  expect(response).toMatchObject({
+    success: true,
+    completed: true,
+    currentness: 'current',
+  })
+  expect(typeof response.attemptId).toBe('string')
+  const query = { action: 'validateEnxRun', attemptId: response.attemptId }
+  expect(await send(query)).toEqual({ currentness: 'current' })
+  expect(await send(query)).toEqual({ currentness: 'current' })
+  await send({ action: 'enxStop' })
+  expect(await send(query)).toEqual({ currentness: 'superseded' })
+  expect(await finalStatus(send)).toEqual({ status: 'off' })
+})
+
+it.each(['enxRun', 'enxStop', 'navigation'])(
+  'supersedes initial processing after %s',
+  async action => {
+    const held = holdResponse(message => message.type === 'getReviewWords')
+    const { send, navigation } = await loadSpaScript()
+    const first = send({ action: 'enxRun' })
+    await spaSettle()
+    expect(held.pending()).toBe(true)
+    const replacement =
+      action === 'navigation'
+        ? navigation.navigate('http://localhost/?article=2')
+        : send({ action })
+    held.respond(LIST_OK)
+    expect(await first).toMatchObject({
+      currentness: 'superseded',
+      attemptId: expect.any(String),
+    })
+    await replacement
+  }
+)
+
+it('supersedes an attempt across navigation away and back before article choice is ready', async () => {
+  const held = holdArticleChoiceRead()
+  const { send, navigation } = await loadSpaScript()
+  const run = send({ action: 'enxRun' })
+  navigation.navigate('http://localhost/?article=2')
+  navigation.navigate('http://localhost/')
+  held.resolve({})
+  const response = await run
+  expect(response).toMatchObject({
+    currentness: 'superseded',
+    attemptId: expect.any(String),
+  })
+})
+
+it.each(['enxRun', 'navigation'])(
+  'invalidates a returned attempt after %s',
+  async action => {
+    const { send, navigation } = await loadSpaScript()
+    const response = await send({ action: 'enxRun' })
+    const query = { action: 'validateEnxRun', attemptId: response.attemptId }
+    expect(await send(query)).toEqual({ currentness: 'current' })
+    if (action === 'navigation')
+      navigation.navigate('http://localhost/?article=2')
+    else await send({ action })
+    expect(await send(query)).toEqual({ currentness: 'superseded' })
+    expect(await isEnabled(send)).toBe(true)
+  }
+)
+
+it('returns a current unsupported-page failure with a valid identity', async () => {
+  const send = await loadContentScript({ uiOrigins: ['http://localhost'] })
+  const response = await send({ action: 'enxRun' })
+  expect(response).toMatchObject({
+    success: false,
+    reason: 'unsupported-page',
+    error: expect.any(String),
+    currentness: 'current',
+    attemptId: expect.any(String),
+  })
+  expect(
+    await send({ action: 'validateEnxRun', attemptId: response.attemptId })
+  ).toEqual({ currentness: 'current' })
+})
+
+it.each([false, true])(
+  'reports a caught rejection (superseded: %s)',
+  async superseded => {
+    const held = holdArticleChoiceRead()
+    const send = await loadContentScript()
+    const add = document.addEventListener.bind(document)
+    jest
+      .spyOn(document, 'addEventListener')
+      .mockImplementation((type, listener, options) => {
+        if (type === 'selectionchange') {
+          if (superseded) void send({ action: 'enxStop' })
+          throw new Error('listener unavailable')
+        }
+        add(type, listener, options)
+      })
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    const run = send({ action: 'enxRun' })
+    held.resolve({})
+    expect(await run).toMatchObject({
+      success: false,
+      error: 'listener unavailable',
+      currentness: superseded ? 'superseded' : 'current',
+      attemptId: expect.any(String),
+    })
   }
 )
 
@@ -181,9 +301,13 @@ it('preserves an automatic winner sharing the captured generation', async () => 
   await settle()
   expect(await finalStatus(send)).toEqual({ status: 'ready' })
   const before = statuses()
-  expect(await send({ action: 'enxRun', grantGeneration: generation })).toEqual(
-    { success: false }
-  )
+  expect(
+    await send({ action: 'enxRun', grantGeneration: generation })
+  ).toMatchObject({
+    success: false,
+    currentness: 'superseded',
+    attemptId: expect.any(String),
+  })
   expect(statuses()).toEqual(before)
   expect(await finalStatus(send)).toEqual({ status: 'ready' })
   expect(listRequests()).toHaveLength(1)
@@ -488,6 +612,8 @@ describe('other enable paths keep their error badge', () => {
     expect(await send({ action: 'enxRun' })).toMatchObject({
       success: false,
       reason: 'lookup-failed',
+      currentness: 'current',
+      attemptId: expect.any(String),
     })
     expect(await finalStatus(send)).toEqual({
       status: 'error',
