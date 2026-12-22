@@ -33,7 +33,7 @@ describe('Login', () => {
       screen.getByRole('button', { name: 'Read with Catglish' })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { name: 'Sign in to Catglish' })
+      screen.getByRole('heading', { name: 'Unlock more features' })
     ).toBeInTheDocument()
     expect(screen.queryByText('signed in body')).not.toBeInTheDocument()
   })

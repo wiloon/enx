@@ -71,7 +71,7 @@ it('signs out without navigation and invalidates open pages only after success',
   await act(async () => finish())
   rerender(popup())
   expect(
-    screen.getByRole('button', { name: 'Sign in on the website' })
+    screen.getByRole('button', { name: 'Sign in' })
   ).toBeInTheDocument()
   expect(send).toHaveBeenCalledWith(
     { type: 'accountSignedOut' },
@@ -86,11 +86,11 @@ it('keeps the website-return card until the SDK confirms a session', async () =>
   const { rerender } = render(popup())
   await act(async () =>
     fireEvent.click(
-      screen.getByRole('button', { name: 'Sign in on the website' })
+      screen.getByRole('button', { name: 'Sign in' })
     )
   )
   expect(
-    screen.getByText('A new tab opens. Reopen this popup after signing in.')
+    screen.getByText('Opens in a new tab. Reopen this popup after signing in.')
   ).toBeInTheDocument()
   expect(send).toHaveBeenCalledTimes(1)
   expect(send).toHaveBeenCalledWith({ action: 'openWebSignIn' })
@@ -120,11 +120,11 @@ it('retries a failed website-open request and waits for Clerk sync', async () =>
     .mockResolvedValueOnce({ success: true })
   render(popup())
   fireEvent.click(
-    screen.getByRole('button', { name: 'Sign in on the website' })
+    screen.getByRole('button', { name: 'Sign in' })
   )
   fireEvent.click(await screen.findByRole('button', { name: 'Retry' }))
   expect(
-    await screen.findByRole('button', { name: 'Sign in on the website' })
+    await screen.findByRole('button', { name: 'Sign in' })
   ).toBeEnabled()
   expect(send.mock.calls).toEqual([
     [{ action: 'openWebSignIn' }],

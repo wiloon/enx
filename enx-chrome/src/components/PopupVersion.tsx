@@ -52,6 +52,6 @@ export default function PopupVersion({
   return inline ? (
     button
   ) : (
-    <footer className="flex justify-center px-3 pb-2">{button}</footer>
+    <footer className="flex justify-center px-3 pb-1">{button}</footer>
   )
 }

@@ -2,7 +2,10 @@ import { useAuthSession } from '@/lib/auth'
 import { errorAtom } from '@/store/atoms'
 import { useAtom } from 'jotai'
 import { useEffect, type ReactNode } from 'react'
-import { ArrowRightIcon } from '@heroicons/react/24/outline'
+import {
+  ArrowRightIcon,
+  ArrowTopRightOnSquareIcon,
+} from '@heroicons/react/24/outline'
 
 interface LoginProps {
   onLoginSuccess?: () => void
@@ -10,6 +13,7 @@ interface LoginProps {
   children?: ReactNode
   /** ADR-095: above the sign-in card in anonymous mode (e.g. LearningModeCard). */
   beforeSignIn?: ReactNode
+  learningAccessLoading?: boolean
 }
 
 /**
@@ -20,6 +24,7 @@ export default function Login({
   onLoginSuccess,
   children,
   beforeSignIn,
+  learningAccessLoading = false,
 }: LoginProps) {
   const {
     isLoaded,
@@ -59,7 +64,7 @@ export default function Login({
     </div>
   )
 
-  if (!isLoaded) {
+  if (!isLoaded || (!isSignedIn && learningAccessLoading)) {
     if (failed) return authError
     return (
       <div className="flex items-center justify-center gap-2 px-4 py-12 text-sm text-muted-foreground">
@@ -82,16 +87,18 @@ export default function Login({
     <>
       {beforeSignIn}
       {authError}
-      <section aria-labelledby="popup-sign-in-heading" className="px-4 py-6">
+      <section aria-labelledby="popup-sign-in-heading" className="px-4 py-3">
         <div className="flex flex-col items-center text-center">
           <h2
             id="popup-sign-in-heading"
             className="text-base font-semibold text-foreground"
           >
-            Sign in to Catglish
+            {beforeSignIn ? 'Unlock more features' : 'Sign in to Catglish'}
           </h2>
-          <p className="mt-1.5 text-[0.8125rem] leading-relaxed text-muted-foreground">
-            Highlight and look up words as you read.
+          <p className="mt-1 text-[0.8125rem] leading-relaxed text-muted-foreground">
+            {beforeSignIn
+              ? 'Save words, track your progress, and get AI explanations.'
+              : 'Sign in to continue reading with Catglish.'}
           </p>
         </div>
 
@@ -105,18 +112,21 @@ export default function Login({
           type="button"
           onClick={() => void signIn()}
           disabled={!!pending}
-          className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-brand py-2.5 text-sm font-medium text-brand-foreground shadow-md shadow-brand/25 transition hover:brightness-105 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
+          className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground shadow-sm transition hover:brightness-105 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
         >
-          {pending === 'signIn'
-            ? 'Signing in…'
-            : signInOnWebsite
-              ? 'Sign in on the website'
-              : 'Sign in'}
-          <ArrowRightIcon className="h-4 w-4" />
+          {pending === 'signIn' ? 'Signing in…' : 'Sign in'}
+          {signInOnWebsite ? (
+            <ArrowTopRightOnSquareIcon
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0"
+            />
+          ) : (
+            <ArrowRightIcon aria-hidden="true" className="h-4 w-4 shrink-0" />
+          )}
         </button>
         {signInOnWebsite && (
-          <p className="mt-2.5 text-center text-[0.6875rem] leading-relaxed text-muted-foreground">
-            A new tab opens. Reopen this popup after signing in.
+          <p className="mt-1.5 text-center text-[0.6875rem] leading-relaxed text-muted-foreground">
+            Opens in a new tab. Reopen this popup after signing in.
           </p>
         )}
       </section>

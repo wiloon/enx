@@ -21,7 +21,7 @@ test.describe('Popup - signed in', () => {
       timeout: scaled(15_000),
     })
     await expect(
-      page.getByRole('button', { name: 'Sign in on the website' })
+      page.getByRole('button', { name: 'Sign in' })
     ).toHaveCount(0)
   })
 })

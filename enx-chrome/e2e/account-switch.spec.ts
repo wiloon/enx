@@ -54,14 +54,14 @@ test.describe('Account-owned review lists', { tag: '@isolated' }, () => {
       if (signOutFrom === 'popup') {
         await control.getByRole('button', { name: 'Sign out' }).click()
         await expect(
-          control.getByRole('button', { name: 'Sign in on the website' })
+          control.getByRole('button', { name: 'Sign in' })
         ).toBeVisible()
       } else {
         await signOutSettled(website)
         // Live popup sync (ADR-036): the already-open control popup must show
         // the signed-out card without reopening or reloading that page.
         await expect(
-          control.getByRole('button', { name: 'Sign in on the website' })
+          control.getByRole('button', { name: 'Sign in' })
         ).toBeVisible({ timeout: scaled(30_000) })
       }
       // A website sign-out reaches the worker as a cookie burst: it waits for
