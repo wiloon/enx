@@ -2,7 +2,7 @@
 
 status: proposed
 
-通道词表的修订已由接受的 [ADR-087](adr-087-dark-theme-everywhere.md) 记录：增加 `enx:get-theme` / `enx:set-theme`，沿用网站源白名单且不要求登录；写入仅限浏览器本地主题偏好，不透传内部动作。本 ADR 的登录回跳决策仍为 proposed。
+通道词表的修订已由接受的 [ADR-087](adr-087-dark-theme-everywhere.md) 记录：固定词表现为六个消息（`enx:ping`、`enx:status`、`enx:enable-reader`、`enx:signed-in`、`enx:get-theme`、`enx:set-theme`）。主题消息沿用网站源白名单且不要求登录；写入仅限浏览器本地主题偏好，不透传内部动作。本 ADR 的登录回跳决策仍为 proposed。
 
 | 字段 | 值 |
 | --- | --- |

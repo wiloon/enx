@@ -8,6 +8,7 @@ import {
 import { SENTRY_ENABLED } from '@/config/sentryBuild'
 import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import { createErrorReporter } from '@/lib/errorReporting'
+import { readThemePreference } from '@/config/preferences'
 import { writeThemePreference } from './themePreferenceWriter'
 import { loadWorkerSdk } from './sentrySdk'
 import { createEnvelopeForwarder } from './sentryForwarder'
@@ -1665,10 +1666,10 @@ const handleSignedInReturn = async (): Promise<{
   return { ok: true, returned: true }
 }
 
-// ADR-019 / ADR-020: the one web -> extension channel. Only enx-ui's own
+// ADR-019 / ADR-020 / ADR-087: the one web -> extension channel. Only enx-ui's own
 // origins can reach it (also enforced by manifest `externally_connectable`,
 // stamped from the same target config at build time), and the vocabulary is a
-// fixed four-word list -- no message transits an internal content-script action.
+// fixed six-word list -- no message transits an internal content-script action.
 const ENX_UI_ORIGINS = new Set(config.uiOrigins)
 
 chrome.runtime.onMessageExternal.addListener(
@@ -1708,6 +1709,23 @@ chrome.runtime.onMessageExternal.addListener(
           ...(shortcut ? { shortcut } : {}),
         })
       })()
+      return true
+    }
+
+    if (type === 'enx:get-theme') {
+      void readThemePreference().then(
+        record => sendResponse({ ok: true, record }),
+        () => sendResponse({ ok: false })
+      )
+      return true
+    }
+
+    if (type === 'enx:set-theme') {
+      void writeThemePreference(message.record).then(reply =>
+        sendResponse(
+          reply.success ? { ok: true, record: reply.record } : { ok: false }
+        )
+      )
       return true
     }
 
