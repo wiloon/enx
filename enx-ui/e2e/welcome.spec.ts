@@ -624,12 +624,12 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
       const welcomeUrl =
         entry === 'install' ? '/welcome?src=install' : '/welcome'
       if (entry === 'check-setup') {
-        await page.goto('/app')
+        await page.goto('/app', { waitUntil: 'domcontentloaded' })
         await page
           .getByRole('link', { name: 'Check setup', exact: true })
           .click()
       } else {
-        await page.goto(welcomeUrl)
+        await page.goto(welcomeUrl, { waitUntil: 'domcontentloaded' })
       }
       await expect(page).toHaveURL(welcomeUrl)
       const heading = page.getByRole('heading', {
@@ -680,7 +680,8 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
 
       // A full reload (for example a dev-server recompile) re-runs the init
       // script; the enabled fake must survive it and the rows stay ticked.
-      await page.reload()
+      // The UI assertions wait for setup readiness while subresources load.
+      await page.reload({ waitUntil: 'domcontentloaded' })
       await expect(heading).toBeVisible()
       await expect(status.getByLabel('Done')).toHaveCount(3)
       await expect(current).toHaveCount(0)
