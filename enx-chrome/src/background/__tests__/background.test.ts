@@ -5885,10 +5885,27 @@ it('refreshes the production theme policy through background messages', async ()
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
       'enx-theme-policy-expires-at': 0,
     })
-    config.environment = 'production-cn'
     jest.setSystemTime(400000)
+    fetchPolicy.mockImplementationOnce((_url, { signal }) =>
+      new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener('abort', () =>
+          setTimeout(() => reject(new DOMException('Aborted', 'AbortError')), 1)
+        )
+      })
+    )
+    const locked = request()
+    await jest.advanceTimersByTimeAsync(5000)
+    expect(await locked).toBe(0)
+    expect(fetchPolicy.mock.calls[5][1].signal.aborted).toBe(true)
+    await jest.advanceTimersByTimeAsync(1)
+    expect(await request()).toBe(0)
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-theme-policy-expires-at': 0,
+    })
+    config.environment = 'production-cn'
+    jest.setSystemTime(460000)
     await request()
-    expect(fetchPolicy).toHaveBeenCalledTimes(5)
+    expect(fetchPolicy).toHaveBeenCalledTimes(6)
   } finally {
     config.environment = 'test'
     jest.useRealTimers()
