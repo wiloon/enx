@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
+import { expectNoOverlap } from './layout-assertions'
 import {
   clickWord,
   enableLearningMode,
@@ -47,19 +48,11 @@ async function expectLanguageLayout(
       Math.max(labelBox.y + labelBox.height, controlBox.y + controlBox.height)
     )
   }
+  expectNoOverlap(boxes)
   for (const [index, bounds] of boxes.entries()) {
     expect(bounds.x).toBeGreaterThanOrEqual(belowBox.x)
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(clientWidth)
     expect(bounds.y + bounds.height).toBeLessThan(belowBox.y)
-    for (const other of boxes.slice(index + 1)) {
-      const overlapX =
-        Math.min(bounds.x + bounds.width, other.x + other.width) -
-        Math.max(bounds.x, other.x)
-      const overlapY =
-        Math.min(bounds.y + bounds.height, other.y + other.height) -
-        Math.max(bounds.y, other.y)
-      expect(Math.min(overlapX, overlapY)).toBeLessThanOrEqual(0)
-    }
     expect(
       await items[index].evaluate(
         element =>

@@ -6,6 +6,7 @@
 
 import type { BrowserContext, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { expectNoOverlap } from './layout-assertions'
 import { setPreference } from './theme-preference'
 
 const GLOSS = 'a company that owns a subsidiary abroad'
@@ -221,9 +222,62 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(list.getByText('中', { exact: true })).toHaveCount(2)
       await expect(list.getByText('excellent')).toBeVisible()
       await expect(list.getByText('很棒的')).toBeVisible()
-      const expand = list.getByRole('button', { name: 'Expand' })
-      await expand.click()
-      await expect(list.getByText('important')).toBeVisible()
+      for (const expanded of [false, true]) {
+        if (expanded) {
+          await list.getByRole('button', { name: 'Expand' }).click()
+          await expect(list.getByText('important')).toBeVisible()
+        }
+        const removeChinese = list.getByRole('button', {
+          name: 'Remove great (中)',
+        })
+        const removeEnglish = list.getByRole('button', {
+          name: 'Remove great (EN)',
+        })
+        await removeChinese.focus()
+        await removeEnglish.hover()
+        await expect(removeChinese).toHaveCSS('opacity', '1')
+        await expect(removeEnglish).toHaveCSS('opacity', '1')
+        const boxes = []
+        // Measure rendered text, since a block label spans its entire row.
+        const labels = [
+          'great',
+          'US /ɡreɪt/',
+          'EN',
+          '中',
+          '很棒的',
+          'very good',
+          'n. 词',
+          'excellent',
+          'large',
+        ]
+        if (expanded) labels.push('important')
+        for (const label of labels) {
+          const items = list.getByText(label, { exact: true })
+          expect(await items.count(), label).toBeGreaterThan(0)
+          for (const item of await items.all()) {
+            await expect(item).toBeVisible()
+            boxes.push(
+              await item.evaluate(el => {
+                const range = document.createRange()
+                range.selectNodeContents(el)
+                const { x, y, width, height } = range.getBoundingClientRect()
+                return { x, y, width, height }
+              })
+            )
+          }
+        }
+        for (const control of [
+          removeChinese,
+          removeEnglish,
+          list.getByRole('button', { name: expanded ? 'Collapse' : 'Expand' }),
+        ]) {
+          await expect(control).toBeVisible()
+          const bounds = await control.boundingBox()
+          expect(bounds).not.toBeNull()
+          boxes.push(bounds!)
+        }
+        expectNoOverlap(boxes)
+      }
       await list.getByRole('button', { name: 'Collapse' }).click()
       expect(
         await panel.evaluate(
