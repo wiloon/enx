@@ -2,8 +2,8 @@ import { phraseConfirmPosition } from '../phraseConfirmPosition'
 
 describe('phrase confirmation placement', () => {
   it.each([
-    { forward: true, expected: { top: 87, left: 164 } },
-    { forward: false, expected: { top: 67, left: 24 } },
+    { forward: true, expected: { top: 87, left: 167 } },
+    { forward: false, expected: { top: 67, left: 27 } },
   ])(
     'anchors at the multiline endpoint (forward: $forward)',
     ({ forward, expected }) => {
@@ -22,12 +22,12 @@ describe('phrase confirmation placement', () => {
     const lines = [{ left: 40, right: 100, top: 70, bottom: 90 }]
     expect(
       phraseConfirmPosition(lines, true, { width: 200, height: 100 })
-    ).toEqual({ top: 31, left: 84 })
+    ).toEqual({ top: 37, left: 87 })
   })
 
   it.each([
-    { forward: true, expected: { top: 68, left: 107 } },
-    { forward: false, expected: { top: 1, left: 0 } },
+    { forward: true, expected: { top: 74, left: 107 } },
+    { forward: false, expected: { top: 7, left: 0 } },
   ])(
     'avoids all selected lines when flipping (forward: $forward)',
     ({ forward, expected }) => {
@@ -42,7 +42,7 @@ describe('phrase confirmation placement', () => {
   )
 
   it.each([
-    { forward: true, expected: 68 },
+    { forward: true, expected: 74 },
     { forward: false, expected: 0 },
   ])(
     'clamps the horizontal position at viewport edges (forward: $forward)',
@@ -72,8 +72,8 @@ describe('phrase confirmation placement', () => {
       width: 100,
       height: 100,
     })
-    expect(position.left).toBe(30)
+    expect(position.left).toBe(36)
     expect(position.top).toBeGreaterThanOrEqual(0)
-    expect(position.top + 32).toBeLessThanOrEqual(100)
+    expect(position.top + 26).toBeLessThanOrEqual(100)
   })
 })

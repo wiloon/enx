@@ -1,6 +1,6 @@
 type SelectionRect = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>
 
-export const PHRASE_CONFIRM_SIZE = 32
+export const PHRASE_CONFIRM_SIZE = 26
 const GAP = 7
 
 export function phraseConfirmPosition(
