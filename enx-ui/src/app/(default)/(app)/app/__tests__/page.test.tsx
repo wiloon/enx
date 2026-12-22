@@ -132,6 +132,7 @@ it('shows a user with no data a two-step card leading to /welcome', async () => 
   renderPage()
 
   expect(await screen.findByText('0 of 2')).toBeInTheDocument()
+  expect(replace).not.toHaveBeenCalled()
   const items = within(screen.getByRole('list')).getAllByRole('listitem')
   expect(items.map((li) => li.textContent)).toEqual([
     '1Turn on Catglish for the article',

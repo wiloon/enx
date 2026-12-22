@@ -586,95 +586,110 @@ test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
     ).toBeVisible()
   })
 
-  test('Check setup shows the live extension status above "You\'re all set"', async ({
-    page,
-    signedIn,
-  }) => {
-    void signedIn
-    await stubReturningUser(page)
-    // A disabled extension does not answer; the test flips it on later. The
-    // flag lives in sessionStorage so it survives a full reload, which re-runs
-    // this script on a fresh window.
-    await page.addInitScript(() => {
-      const w = window as unknown as { enxEnabled?: boolean }
-      Object.defineProperty(w, 'enxEnabled', {
-        configurable: true,
-        get: () => sessionStorage.getItem('enxEnabled') === 'true',
-        set: (on: boolean) => sessionStorage.setItem('enxEnabled', String(on)),
-      })
-      Object.defineProperty(window, 'chrome', {
-        configurable: true,
-        value: {
-          runtime: {
-            sendMessage: (
-              _id: string,
-              _message: unknown,
-              callback: (response: unknown) => void
-            ) =>
-              callback(
-                w.enxEnabled ? { ok: true, isOnToolbar: true } : undefined
-              ),
+  for (const entry of ['check-setup', 'install'] as const) {
+    test(`${entry} shows the live extension status and stays on Welcome until dashboard exit`, async ({
+      page,
+      signedIn,
+    }) => {
+      void signedIn
+      await stubReturningUser(page)
+      // A disabled extension does not answer; the test flips it on later. The
+      // flag lives in sessionStorage so it survives a full reload, which re-runs
+      // this script on a fresh window.
+      await page.addInitScript(() => {
+        const w = window as unknown as { enxEnabled?: boolean }
+        Object.defineProperty(w, 'enxEnabled', {
+          configurable: true,
+          get: () => sessionStorage.getItem('enxEnabled') === 'true',
+          set: (on: boolean) =>
+            sessionStorage.setItem('enxEnabled', String(on)),
+        })
+        Object.defineProperty(window, 'chrome', {
+          configurable: true,
+          value: {
+            runtime: {
+              sendMessage: (
+                _id: string,
+                _message: unknown,
+                callback: (response: unknown) => void
+              ) =>
+                callback(
+                  w.enxEnabled ? { ok: true, isOnToolbar: true } : undefined
+                ),
+            },
           },
-        },
+        })
       })
-    })
-    await page.setViewportSize({ width: 1280, height: 900 })
-    await page.goto('/app')
-    await page.getByRole('link', { name: 'Check setup', exact: true }).click()
-    await expect(page).toHaveURL(/\/welcome$/)
-    const heading = page.getByRole('heading', {
-      name: "You're all set",
-      exact: true,
-    })
-    await expect(heading).toBeVisible()
-
-    const current = page.locator('[aria-current="step"]')
-    await expect(current.locator('p').first()).toHaveText(
-      'Add Catglish to Chrome'
-    )
-    await expect(
-      current.getByRole('link', { name: 'Add to Chrome', exact: true })
-    ).toHaveAttribute('href', SITE.chromeWebStoreUrl)
-    await expect(
-      current.getByRole('link', { name: 'Install manually from a ZIP file' })
-    ).toBeVisible()
-    const currentBox = (await current.boundingBox())!
-    const headingBox = (await heading.boundingBox())!
-    expect(currentBox.y + currentBox.height).toBeLessThanOrEqual(headingBox.y)
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await applyColourScheme(page, colorScheme)
-      await page.screenshot({
-        path: `test-results/welcome-check-setup-missing-${colorScheme}.png`,
-        animations: 'disabled',
+      await page.setViewportSize({ width: 1280, height: 900 })
+      const welcomeUrl =
+        entry === 'install' ? '/welcome?src=install' : '/welcome'
+      if (entry === 'check-setup') {
+        await page.goto('/app', { waitUntil: 'domcontentloaded' })
+        await page
+          .getByRole('link', { name: 'Check setup', exact: true })
+          .click()
+      } else {
+        await page.goto(welcomeUrl, { waitUntil: 'domcontentloaded' })
+      }
+      await expect(page).toHaveURL(welcomeUrl)
+      const heading = page.getByRole('heading', {
+        name: "You're all set",
+        exact: true,
       })
-    }
+      await expect(heading).toBeVisible()
 
-    await page.evaluate(() => {
-      ;(window as unknown as { enxEnabled?: boolean }).enxEnabled = true
-    })
-    const status = page.locator('ol > li')
-    await expect(status.getByLabel('Done')).toHaveCount(3)
-    await expect(status).toHaveText([
-      'Catglish extension installed',
-      'Catglish icon pinned',
-      'Signed in',
-    ])
-    await expect(current).toHaveCount(0)
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await applyColourScheme(page, colorScheme)
-      await page.screenshot({
-        path: `test-results/welcome-check-setup-ok-${colorScheme}.png`,
-        animations: 'disabled',
+      const current = page.locator('[aria-current="step"]')
+      await expect(current.locator('p').first()).toHaveText(
+        'Add Catglish to Chrome'
+      )
+      await expect(
+        current.getByRole('link', { name: 'Add to Chrome', exact: true })
+      ).toHaveAttribute('href', SITE.chromeWebStoreUrl)
+      await expect(
+        current.getByRole('link', { name: 'Install manually from a ZIP file' })
+      ).toBeVisible()
+      const currentBox = (await current.boundingBox())!
+      const headingBox = (await heading.boundingBox())!
+      expect(currentBox.y + currentBox.height).toBeLessThanOrEqual(headingBox.y)
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await applyColourScheme(page, colorScheme)
+        await page.screenshot({
+          path: `test-results/welcome-${entry}-missing-${colorScheme}.png`,
+          animations: 'disabled',
+        })
+      }
+
+      await page.evaluate(() => {
+        ;(window as unknown as { enxEnabled?: boolean }).enxEnabled = true
       })
-    }
+      const status = page.locator('ol > li')
+      await expect(status.getByLabel('Done')).toHaveCount(3)
+      await expect(status).toHaveText([
+        'Catglish extension installed',
+        'Catglish icon pinned',
+        'Signed in',
+      ])
+      await expect(current).toHaveCount(0)
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await applyColourScheme(page, colorScheme)
+        await page.screenshot({
+          path: `test-results/welcome-${entry}-ok-${colorScheme}.png`,
+          animations: 'disabled',
+        })
+      }
 
-    // A full reload (for example a dev-server recompile) re-runs the init
-    // script; the enabled fake must survive it and the rows stay ticked.
-    await page.reload()
-    await expect(heading).toBeVisible()
-    await expect(status.getByLabel('Done')).toHaveCount(3)
-    await expect(current).toHaveCount(0)
-  })
+      // A full reload (for example a dev-server recompile) re-runs the init
+      // script; the enabled fake must survive it and the rows stay ticked.
+      // The UI assertions wait for setup readiness while subresources load.
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await expect(heading).toBeVisible()
+      await expect(status.getByLabel('Done')).toHaveCount(3)
+      await expect(current).toHaveCount(0)
+      await expect(page).toHaveURL(welcomeUrl)
+      await page.getByRole('link', { name: 'Go to your dashboard' }).click()
+      await expect(page).toHaveURL(/\/app$/)
+    })
+  }
 
   // A new user: never finished onboarding, no lookups yet.
   async function openWelcomeAsNewUser(page: import('@playwright/test').Page) {
