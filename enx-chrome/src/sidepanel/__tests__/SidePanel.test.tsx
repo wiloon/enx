@@ -2355,7 +2355,9 @@ describe('SidePanel', () => {
       })
       try {
         selectWord('great pets')
-        expect(await screen.findByTestId('sidepanel-phrase-confirm')).toHaveStyle({
+        expect(
+          await screen.findByTestId('sidepanel-phrase-confirm')
+        ).toHaveStyle({
           top: '4px',
           left: '4px',
         })
