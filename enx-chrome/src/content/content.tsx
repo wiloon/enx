@@ -92,7 +92,12 @@ import {
 import { createWordPopoverCallbacks } from '@/lib/wordPopoverCallbacks'
 import { type RecordLookup } from '@/lib/queryCount'
 import { nearestElement, referenceLineHeight } from '@/lib/rangeUtils'
-import { createSpaRebuilder, waitForContentReady } from './spaRebuild'
+import {
+  createSpaRebuilder,
+  shouldHandleTweetNavigate,
+  waitForContentReady,
+} from './spaRebuild'
+import type { EnxRunMetadata } from '@/lib/enableLearningMode'
 import { createInitialRunner } from './initialRun'
 import {
   getArticleChoiceSharing,
@@ -1881,6 +1886,7 @@ const disableEnx = ({ keepPopover = false } = {}) => {
 // standDown.isStoodDown() and abandons.
 const standDownOrphan = () => {
   invalidateLocateDocument()
+  attemptNavigation?.removeEventListener('navigate', advanceAttemptNavigation)
   window.removeEventListener('pagehide', invalidateLocateDocument)
   console.log('ENX: orphaned content script standing down')
   themeWatch.stop()
@@ -1948,6 +1954,38 @@ const runAutoLearningMode = async (
 // ADR-010 Decision 1: an adapter can declare the current page out of scope.
 const isPageSupported = () => !pageAdapter().pageSupport?.(window.location)
 
+// Ordinary activation needs navigation currentness even before the session
+// has attached its SPA listener, and after its processing has returned.
+let attemptNavigation: typeof window.navigation
+let attemptNavigationGeneration = 0
+const advanceAttemptNavigation = (event: NavigateEvent) => {
+  if (shouldHandleTweetNavigate(event)) attemptNavigationGeneration++
+}
+let latestAttempt: { id: string; isCurrent: () => boolean } | undefined
+const captureRunAttempt = (token: number, accepted: boolean) => {
+  if (accepted && !attemptNavigation && window.navigation) {
+    attemptNavigation = window.navigation
+    attemptNavigation.addEventListener('navigate', advanceAttemptNavigation)
+  }
+  const navigation = attemptNavigationGeneration
+  const documentGeneration = locateNavigationGeneration
+  const url = window.location.href.split('#', 1)[0]
+  const id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+  const isCurrent = () =>
+    accepted &&
+    latestAttempt?.id === id &&
+    !standDown.isStoodDown() &&
+    learningModeOwner.isCurrent(token) &&
+    navigation === attemptNavigationGeneration &&
+    documentGeneration === locateNavigationGeneration &&
+    url === window.location.href.split('#', 1)[0]
+  if (accepted) latestAttempt = { id, isCurrent }
+  return (): EnxRunMetadata => ({
+    attemptId: id,
+    currentness: isCurrent() ? 'current' : 'superseded',
+  })
+}
+
 // Listen for messages from the popup or background
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   console.log(
@@ -1991,6 +2029,15 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       break
     }
 
+    case 'validateEnxRun':
+      sendResponse({
+        currentness:
+          latestAttempt?.id === request.attemptId && latestAttempt?.isCurrent()
+            ? 'current'
+            : 'superseded',
+      })
+      break
+
     case 'enxRun': {
       const conditional = 'grantGeneration' in request
       const captured = request.grantGeneration
@@ -2000,12 +2047,16 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
           standDown.isStoodDown() ||
           !learningModeOwner.canStart(captured))
       ) {
-        sendResponse({ success: false })
+        sendResponse({
+          success: false,
+          ...captureRunAttempt(captured, false)(),
+        })
         break
       }
       articleChoice.abandon()
       userTurnedLearningModeOff = false
       const token = conditional ? captured : learningModeOwner.authorize()
+      const metadata = captureRunAttempt(token, window.parent === window)
       // ADR-010 Decision 1: an adapter can match the host but declare the
       // current page out of scope (X list/timeline pages vs a tweet detail
       // page). Abort with the adapter's message rather than silently doing
@@ -2017,6 +2068,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
           success: false,
           reason: 'unsupported-page',
           error: unsupportedReason,
+          ...metadata(),
         })
         break
       }
@@ -2027,18 +2079,19 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
           // "completed" over a page with nothing highlighted.
           sendResponse(
             outcome.ok
-              ? { success: true, completed: true }
+              ? { success: true, completed: true, ...metadata() }
               : {
                   success: false,
                   reason: outcome.reason,
                   adapter: adapter.name,
                   error: failureMessage(outcome.reason),
+                  ...metadata(),
                 }
           )
         })
         .catch(error => {
           console.error('Error enabling ENX:', error)
-          sendResponse({ success: false, error: error.message })
+          sendResponse({ success: false, error: error.message, ...metadata() })
         })
       return true // Keep message channel open for async response
     }

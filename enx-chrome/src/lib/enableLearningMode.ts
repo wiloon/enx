@@ -4,7 +4,14 @@ import type { PageFeedbackContext } from '@/lib/feedback'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
 import { sendToTab } from '@/lib/messaging'
 
-export interface EnxRunResponse {
+export interface EnxRunMetadata {
+  attemptId: string
+  currentness: 'current' | 'superseded'
+}
+
+// Older content scripts and injection failures may lack attempt metadata.
+export interface EnxRunResponse extends Partial<EnxRunMetadata> {
+  completed?: boolean
   success: boolean
   reason?: EnableFailureReason
   error?: string

@@ -225,7 +225,7 @@ describe('anonymous mode: signed out in a browser that never signed in', () => {
   it('turns learning mode on without the review list or the reading tracker', async () => {
     const { send, reply } = await startReading()
 
-    expect(reply).toEqual({ success: true, completed: true })
+    expect(reply).toMatchObject({ success: true, completed: true, currentness: 'current' })
     expect(await send({ action: 'getPageInfo' })).toMatchObject({
       isEnxEnabled: true,
     })
@@ -828,7 +828,7 @@ describe('data-enx-looked-up on enx-ui', () => {
         listener(request, {}, resolve as Callback)
       })
     const reply = await send({ action: 'enxRun' })
-    expect(reply).toEqual({ success: true, completed: true })
+    expect(reply).toMatchObject({ success: true, completed: true, currentness: 'current' })
     showAllObserved()
     await settle()
 
