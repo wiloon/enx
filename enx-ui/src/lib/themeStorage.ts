@@ -1,3 +1,4 @@
+import { parseThemeRecord, type StoredThemePreference } from './themeRecord'
 import { type ThemePreference, parseThemePreference } from './theme'
 
 // The storage edge for the theme preference (ADR-087 Decision 4): the value
@@ -15,6 +16,24 @@ export function readThemePreference(store: ThemeStore | null): ThemePreference {
     return parseThemePreference(store?.getItem(THEME_PREFERENCE_KEY))
   } catch {
     return parseThemePreference(null)
+  }
+}
+
+export function readThemeRecord(
+  store: ThemeStore | null
+): StoredThemePreference {
+  const preference = readThemePreference(store)
+  try {
+    const raw = store?.getItem(THEME_SAVED_AT_KEY)
+    const updatedAt = raw?.trim() ? Number(raw) : null
+    return (
+      parseThemeRecord({ preference, updatedAt }) ?? {
+        preference,
+        updatedAt: null,
+      }
+    )
+  } catch {
+    return { preference, updatedAt: null }
   }
 }
 

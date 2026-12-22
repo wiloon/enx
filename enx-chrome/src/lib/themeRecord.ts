@@ -1,3 +1,5 @@
+// A copy of enx-ui/src/lib/themeRecord.ts; change both together.
+
 import type { ThemePreference } from './theme'
 
 export interface StoredThemePreference {
