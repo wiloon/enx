@@ -76,6 +76,9 @@ for (const theme of ['light', 'dark'] as const) {
       }
     }, ENGLISH_DEFINITION)
 
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+      origin: FIXTURE_ORIGIN,
+    })
     await setPreference(context, theme)
     await page.goto(`${FIXTURE_ORIGIN}/test-page.html`)
     await enableLearningMode(page, extensionId)
@@ -104,6 +107,82 @@ for (const theme of ['light', 'dark'] as const) {
     const content = popover.getByTestId('word-popover-content')
     const report = popover.getByTestId('word-popover-report')
     const translate = popover.getByTestId('word-popover-sentence-translation')
+    const checkReport = async () => {
+      await report.click()
+      const primary = popover.getByRole('button', {
+        name: 'Sign in',
+        exact: true,
+      })
+      const address = popover.getByRole('link', {
+        name: 'support@catglish.com',
+      })
+      const copy = popover.getByRole('button', { name: 'Copy support email' })
+      await expect(
+        popover.getByText('Sign in to report a dictionary issue.')
+      ).toBeVisible()
+      const secondary = popover.getByText('Or contact us by email')
+      await expect(secondary).toBeVisible()
+      await expect(secondary.locator('..')).toHaveCSS('border-top-width', '1px')
+      await expect
+        .poll(() =>
+          primary.evaluate(el => {
+            const style = getComputedStyle(el)
+            return (
+              style.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+              el.getBoundingClientRect().width < el.parentElement!.clientWidth
+            )
+          })
+        )
+        .toBe(true)
+      await expect(primary).toBeVisible()
+      await expect
+        .poll(() => primary.evaluate(el => Boolean(el.closest('.dark'))))
+        .toBe(theme === 'dark')
+      await expect(primary).toHaveClass(/bg-brand/)
+      await expect(primary).toHaveClass(/rounded-md/)
+      await expect(address).toHaveAttribute(
+        'href',
+        'mailto:support@catglish.com'
+      )
+      await expect(address).toHaveCSS('user-select', 'text')
+      await expect(address).toHaveClass(/text-brand/)
+      await expect
+        .poll(() =>
+          address.evaluate(el => {
+            const bounds = el.getBoundingClientRect()
+            return (
+              bounds.left >= 0 &&
+              bounds.right <= innerWidth &&
+              el.scrollWidth <= el.clientWidth
+            )
+          })
+        )
+        .toBe(true)
+      await expect
+        .poll(() =>
+          copy.evaluate(el => {
+            const bounds = el.getBoundingClientRect()
+            return (
+              bounds.left >= 0 &&
+              bounds.right <= innerWidth &&
+              bounds.bottom <= innerHeight
+            )
+          })
+        )
+        .toBe(true)
+      await primary.focus()
+      await page.keyboard.press('Tab')
+      await expect(address).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(copy).toBeFocused()
+      await expect(copy).toHaveCSS('outline-style', 'solid')
+      await page.keyboard.press('Enter')
+      await expect(popover.getByRole('status')).toHaveText('Copied')
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe('support@catglish.com')
+      await popover.getByRole('button', { name: 'Back', exact: true }).click()
+    }
     for (const [language, definition, pronunciation] of [
       [chinese, seededChinese('complex'), 'kɒmpleks'],
       [english, ENGLISH_DEFINITION, 'kɑmpleks'],
@@ -123,14 +202,9 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(notice).toContainText(TRANSLATE_PROMPT)
         await expect(notice).toHaveClass(/bg-muted/)
       }
-      await report.click()
-      await expect(
-        popover.getByRole('button', { name: 'Sign in to send feedback' })
-      ).toBeVisible()
-      await expect(
-        popover.getByRole('link', { name: 'Email us' })
-      ).toHaveAttribute('href', 'mailto:support@catglish.com')
-      await popover.getByRole('button', { name: 'Back', exact: true }).click()
+      await checkReport()
+      await expect(content).toContainText(definition)
+      await expect(language).toHaveAttribute('aria-pressed', 'true')
       await expect(notice).toContainText(TRANSLATE_PROMPT)
     }
     await chinese.click()
@@ -182,6 +256,9 @@ for (const theme of ['light', 'dark'] as const) {
       path: testInfo.outputPath(`invitation-${theme}-narrow.png`),
     })
 
+    await checkReport()
+    await expect(content).toContainText(seededChinese('complex'))
+
     const calls = await worker.evaluate(
       () => (self as unknown as { __calls: Call[] }).__calls
     )
@@ -191,7 +268,9 @@ for (const theme of ['light', 'dark'] as const) {
       )
     ).toBe(0)
     expect(
-      calls.filter(call => /\/api\/.*(?:ai|translate|sentence)/.test(call.url))
+      calls.filter(call =>
+        /\/api\/.*(?:ai|translate|sentence|feedback)/.test(call.url)
+      )
     ).toEqual([])
     const lookups = calls.filter(call =>
       call.url.endsWith('/api/anonymous/dictionary/entry')
@@ -211,7 +290,7 @@ for (const theme of ['light', 'dark'] as const) {
     // Exercise both sign-in entry points across the two browser cases.
     if (theme === 'dark') {
       await report.click()
-      await popover.getByRole('button', { name: 'Sign in to send feedback' }).click()
+      await popover.getByRole('button', { name: 'Sign in' }).click()
     } else {
       await signIn.click()
     }
