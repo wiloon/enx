@@ -81,7 +81,8 @@ for (const theme of ['light', 'dark'] as const) {
     })
     await setPreference(context, theme)
     await page.goto(`${UI_ORIGIN}/reader/sample`)
-    await enableLearningMode(page, extensionId)
+    // The sample page enables learning mode through its own Reader handshake.
+    await expect(page.locator('html')).toHaveAttribute('data-enx-learning', 'on')
     const sample = await clickWord(page, 'walk')
     await expect(sample.getByTestId('word-popover-anonymous')).toContainText(
       SAVE_PROMPT

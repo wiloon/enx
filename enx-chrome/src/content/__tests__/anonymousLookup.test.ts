@@ -867,6 +867,8 @@ describe('data-enx-looked-up on enx-ui', () => {
           )
         }
         expect(sent.slice(before)).toEqual([])
+        ;(inPopover('word-popover-anonymous-sign-in') as HTMLButtonElement).click()
+        expect(sent.slice(before)).toEqual([{ action: 'openWebSignIn' }])
       } else {
         expect(inPopover('word-popover-anonymous')).toHaveTextContent(
           SAVE_PROMPT
