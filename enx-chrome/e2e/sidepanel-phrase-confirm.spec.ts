@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 import { openSidePanel } from './helpers'
 import { setPreference } from './theme-preference'
+import { mockPanelMessages, sentPanelMessages } from './panel-message-mock'
 
 const PATH = '/sentence-pairs.html'
 
@@ -60,27 +61,15 @@ for (const theme of ['light', 'dark'] as const) {
       },
       { url: page.url(), sentence }
     )
-    await context.addInitScript(() => {
-      let requests = 0
-      Object.defineProperty(window, 'phraseRequests', { get: () => requests })
-      const original = chrome.runtime.sendMessage.bind(chrome.runtime)
-      chrome.runtime.sendMessage = ((
-        message: { type: string },
-        callback: (reply: object) => void
-      ) => {
-        if (message.type === 'translateWordInContext') {
-          requests++
-          callback({ success: true, chinese: '短语解释' })
-        } else return original(message, callback)
-      }) as typeof chrome.runtime.sendMessage
+    await mockPanelMessages(context, ['translateWordInContext'], {
+      translateWordInContext: { success: true, chinese: '短语解释' },
     })
     const panel = await openSidePanel(context, extensionId, PATH, {
       width: 650,
       height: 400,
     })
     const button = panel.getByTestId('sidepanel-phrase-confirm')
-    const requests = () =>
-      panel.evaluate(() => Reflect.get(window, 'phraseRequests'))
+    const requests = async () => (await sentPanelMessages(panel)).length
     await expect(panel.getByTestId('sidepanel-sentence')).toHaveText(sentence)
     await expect
       .poll(() =>
@@ -190,12 +179,16 @@ for (const theme of ['light', 'dark'] as const) {
     }
     await panel.setViewportSize({ width: 230, height: 400 })
     await drag(panel, 3, 24)
+    await expect(button).toBeFocused()
     await panel.setViewportSize({ width: 240, height: 400 })
     await expect(button).toHaveCount(0)
     expect(await requests()).toBe(0)
     await drag(panel, 3, 24)
+    await expect(button).toBeFocused()
+    expect(await requests()).toBe(0)
     await panel.keyboard.press('Enter')
     await expect(button).toHaveCount(0)
-    await expect.poll(requests).toBe(1)
+    await expect(panel.getByText('短语解释')).toBeVisible()
+    expect(await requests()).toBe(1)
   })
 }
