@@ -154,6 +154,39 @@ export async function waitForContentScript(
   )
 }
 
+// Sends a page action to the article tab's content script, as the popup does,
+// retrying while the just-loaded page's content script is not listening yet.
+export async function sendArticleAction(
+  context: BrowserContext,
+  page: Page,
+  action: string
+) {
+  return context.serviceWorkers()[0].evaluate(
+    async ({ url, action }) => {
+      const tab = (await chrome.tabs.query({})).find(tab => tab.url === url)
+      if (!tab?.id) throw new Error('Article tab not found')
+      const deadline = Date.now() + 5000
+      for (;;) {
+        try {
+          return await chrome.tabs.sendMessage(
+            tab.id,
+            { action },
+            { frameId: 0 }
+          )
+        } catch (error) {
+          if (
+            !String(error).includes('Receiving end does not exist') ||
+            Date.now() >= deadline
+          )
+            throw error
+          await new Promise(resolve => setTimeout(resolve, 50))
+        }
+      }
+    },
+    { url: page.url(), action }
+  )
+}
+
 /**
  * Enable learning mode on current page
  * Works around Playwright's limitations with chrome.tabs.query active tab

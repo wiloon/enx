@@ -10,9 +10,10 @@ import {
 import { ArrowTopRightOnSquareIcon } from '@heroicons/react/20/solid'
 import type { LearningModeShortcut } from '@/lib/learningModeCommand'
 
-// Both states share one fixed height (the "on" card's 32px icon plus py-2.5),
-// so turning Catglish on or off doesn't shift everything below the card.
-const CARD_HEIGHT = 'h-13'
+// Match heights at the normal popup size. At enlarged text sizes, let the
+// contents stack and grow within the available width.
+const CARD_HEIGHT =
+  'h-13 @max-[18rem]:h-auto @max-[18rem]:min-h-13 @max-[18rem]:flex-col @max-[18rem]:py-2 @max-[18rem]:text-center'
 
 export type LearningModeCardStatus = 'off' | 'enabling' | 'on' | 'turning-off'
 
@@ -83,7 +84,7 @@ function LearningModeControl({
     >
       <CursorArrowRaysIcon className="h-[18px] w-[18px]" />
       {status === 'enabling' ? 'Enabling…' : 'Read with Catglish'}
-      <span className="absolute right-3">
+      <span className="absolute right-3 @max-[18rem]:static">
         <ShortcutKey shortcut={shortcut} />
       </span>
     </button>
@@ -95,7 +96,7 @@ export default function LearningModeCard(props: LearningModeCardProps) {
   // link sits outside the button so it can't be mis-clicked as "enable".
   const unbound = props.shortcut?.bound === false
   return (
-    <div className="space-y-1">
+    <div className="@container space-y-1">
       <LearningModeControl {...props} />
       {unbound && (
         <div className="flex justify-end">

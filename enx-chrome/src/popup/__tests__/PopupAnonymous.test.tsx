@@ -1,7 +1,8 @@
 // ADR-095: the popup in a browser that never signed in.
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import { deferred } from '@/test/deferred'
 
 jest.mock('@/config/env')
 jest.mock('@/lib/enableLearningMode', () => ({
@@ -68,21 +69,59 @@ it('asks the background which mode a signed-out browser reads in', async () => {
   })
 })
 
-it('keeps the signed-out popup when the mode cannot be fetched', async () => {
-  const sendMessage = chrome.runtime.sendMessage as jest.Mock
-  sendMessage.mockImplementation(async () => {
-    throw new Error('Could not establish connection.')
-  })
+it.each([
+  ['anonymous', { access: 'anonymous' }, 'Unlock more features', true],
+  ['returning', { access: 'signed-out' }, 'Sign in to Catglish', false],
+  ['missing reply', undefined, 'Sign in to Catglish', false],
+  ['missing access', {}, 'Sign in to Catglish', false],
+  ['rejected reply', new Error('offline'), 'Sign in to Catglish', false],
+] as const)(
+  'waits for %s learning access before showing sign-in',
+  async (_case, reply, heading, anonymous) => {
+    const held = deferred<void>()
+    ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
+      (message: { type?: string }) =>
+        message.type === 'learningAccess'
+          ? held.promise.then(() => {
+              if (reply instanceof Error) throw reply
+              return reply
+            })
+          : Promise.resolve(undefined)
+    )
+    render(<Popup />)
 
-  render(<Popup />)
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Sign in' })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('region', {
+        name: /Sign in to Catglish|Unlock more features/,
+      })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: /Read with Catglish/ })
+    ).not.toBeInTheDocument()
 
-  await waitFor(() => {
-    expect(sendMessage).toHaveBeenCalledWith({ type: 'learningAccess' })
-  })
-  // Let the rejected reply settle before asserting on what it left behind.
-  await screen.findByRole('heading', { name: 'Sign in to Catglish' })
-  await Promise.resolve()
-  expect(
-    screen.queryByRole('button', { name: /Read with Catglish/ })
-  ).not.toBeInTheDocument()
-})
+    await act(async () => held.resolve())
+    expect(
+      await screen.findByRole('heading', { name: heading })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        anonymous
+          ? 'Save words, track your progress, and get AI explanations.'
+          : 'Sign in to continue reading with Catglish.'
+      )
+    ).toBeInTheDocument()
+    if (anonymous) {
+      expect(
+        await screen.findByRole('button', { name: /Read with Catglish/ })
+      ).toBeInTheDocument()
+    } else {
+      expect(
+        screen.queryByRole('button', { name: /Read with Catglish/ })
+      ).not.toBeInTheDocument()
+    }
+  }
+)

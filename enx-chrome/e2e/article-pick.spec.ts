@@ -5,6 +5,7 @@ import {
   feedbackPosts,
   getHighlightedWords,
   mockBackendFetch,
+  sendArticleAction as action,
   wordLookupPosts,
 } from './helpers'
 
@@ -22,38 +23,12 @@ async function setSharing(context: BrowserContext, value: boolean | null) {
 }
 
 async function sharing(context: BrowserContext) {
-  return context.serviceWorkers()[0].evaluate(
-    async key => (await chrome.storage.local.get(key))[key],
-    SHARING_KEY
-  )
-}
-
-async function action(context: BrowserContext, page: Page, action: string) {
-  const worker = context.serviceWorkers()[0]
-  return worker.evaluate(
-    async ({ url, action }) => {
-      const tab = (await chrome.tabs.query({})).find(tab => tab.url === url)
-      if (!tab?.id) throw new Error('Article tab not found')
-      const deadline = Date.now() + 5000
-      for (;;) {
-        try {
-          return await chrome.tabs.sendMessage(
-            tab.id,
-            { action },
-            { frameId: 0 }
-          )
-        } catch (error) {
-          if (
-            !String(error).includes('Receiving end does not exist') ||
-            Date.now() >= deadline
-          )
-            throw error
-          await new Promise(resolve => setTimeout(resolve, 50))
-        }
-      }
-    },
-    { url: page.url(), action }
-  )
+  return context
+    .serviceWorkers()[0]
+    .evaluate(
+      async key => (await chrome.storage.local.get(key))[key],
+      SHARING_KEY
+    )
 }
 
 async function pick(context: BrowserContext, page: Page, selector: string) {

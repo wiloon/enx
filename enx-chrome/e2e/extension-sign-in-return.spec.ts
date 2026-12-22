@@ -37,7 +37,7 @@ test.describe('Extension sign-in return', () => {
     const popup = await context.newPage()
     await openPopup(popup, extensionId)
     const signInButton = popup.getByRole('button', {
-      name: 'Sign in on the website',
+      name: 'Sign in',
     })
     await expect(signInButton).toBeVisible({ timeout: scaled(15_000) })
 
@@ -136,7 +136,7 @@ test.describe('Extension sign-in return', () => {
       timeout: scaled(30_000),
     })
     await expect(
-      reopened.getByRole('button', { name: 'Sign in on the website' })
+      reopened.getByRole('button', { name: 'Sign in' })
     ).toHaveCount(0)
   })
 })

@@ -3,7 +3,12 @@ import { scaled } from './timeout-scale'
 import type { BrowserContext, Locator, Page } from '@playwright/test'
 import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
-import { mockBackendFetch, openPopup } from './helpers'
+import {
+  enableLearningMode,
+  mockBackendFetch,
+  openPopup,
+  sendArticleAction as pageAction,
+} from './helpers'
 
 // Chrome caps an action popup at 600px tall and scrolls anything beyond it.
 const POPUP_MAX_HEIGHT = 600
@@ -67,35 +72,6 @@ async function releasePopupSummary(
     ).__enxPopupSummaryHold
     hold.resolve(value)
   }, summary)
-}
-
-// Sends a page action to the article tab's content script, as the popup does,
-// retrying while the just-loaded page's content script is not listening yet.
-async function pageAction(context: BrowserContext, page: Page, action: string) {
-  return context.serviceWorkers()[0].evaluate(
-    async ({ url, action }) => {
-      const tab = (await chrome.tabs.query({})).find(tab => tab.url === url)
-      if (!tab?.id) throw new Error('Article tab not found')
-      const deadline = Date.now() + 5000
-      for (;;) {
-        try {
-          return await chrome.tabs.sendMessage(
-            tab.id,
-            { action },
-            { frameId: 0 }
-          )
-        } catch (error) {
-          if (
-            !String(error).includes('Receiving end does not exist') ||
-            Date.now() >= deadline
-          )
-            throw error
-          await new Promise(resolve => setTimeout(resolve, 50))
-        }
-      }
-    },
-    { url: page.url(), action }
-  )
 }
 
 // The tallest article row: a choice that holds for this page only, whose
@@ -332,19 +308,40 @@ test.describe('Popup - layout', () => {
   })
 })
 
-const benefitCopy = 'Highlight and look up words as you read.'
-const handoffCopy = 'A new tab opens. Reopen this popup after signing in.'
+const handoffCopy = 'Opens in a new tab. Reopen this popup after signing in.'
 
-for (const theme of ['light', 'dark'] as const) {
-  test(`signed-out popup fits at default and enlarged text sizes in ${theme} mode`, async ({
+const signedOutScenarios = (['light', 'dark'] as const).flatMap(theme =>
+  (['anonymous off', 'anonymous on', 'returning'] as const).map(state => ({
+    theme,
+    state,
+  }))
+)
+
+for (const { theme, state } of signedOutScenarios) {
+  const returning = state === 'returning'
+  test(`${state} popup fits at default and enlarged text sizes in ${theme} mode`, async ({
     context,
-    page: popup,
+    page,
     extensionId,
   }, testInfo) => {
+    let popup = page
+    if (state === 'anonymous on') {
+      await page.goto('/test-page.html')
+      await enableLearningMode(page, extensionId)
+      popup = await context.newPage()
+      await page.bringToFront()
+    }
     await popup.setViewportSize({ width: 340, height: POPUP_MAX_HEIGHT })
     const opposite = theme === 'light' ? 'dark' : 'light'
     await popup.emulateMedia({ colorScheme: opposite })
     await setPreference(context, theme)
+    if (returning) {
+      await context
+        .serviceWorkers()[0]
+        .evaluate(() =>
+          chrome.storage.local.set({ 'enx-ever-signed-in': true })
+        )
+    }
     await openPopup(popup, extensionId)
     const root = popup.locator('html')
     const darkClass = /\bdark\b/
@@ -356,11 +353,15 @@ for (const theme of ['light', 'dark'] as const) {
       }
     }
 
-    const heading = popup.getByRole('heading', { name: 'Sign in to Catglish' })
-    const card = popup.getByRole('region', { name: 'Sign in to Catglish' })
+    const name = returning ? 'Sign in to Catglish' : 'Unlock more features'
+    const benefitCopy = returning
+      ? 'Sign in to continue reading with Catglish.'
+      : 'Save words, track your progress, and get AI explanations.'
+    const heading = popup.getByRole('heading', { name })
+    const card = popup.getByRole('region', { name })
     const benefit = popup.getByText(benefitCopy, { exact: true })
     const handoff = popup.getByText(handoffCopy, { exact: true })
-    const action = popup.getByRole('button', { name: 'Sign in on the website' })
+    const action = popup.getByRole('button', { name: 'Sign in' })
     await expect(heading).toBeVisible()
     await expect(benefit).toBeVisible()
     await expect(handoff).toBeVisible()
@@ -370,9 +371,17 @@ for (const theme of ['light', 'dark'] as const) {
       popup.locator('header').getByTestId('catglish-logo')
     ).toBeVisible()
     await expect(card.getByTestId('catglish-logo')).toHaveCount(0)
-    await expect(
-      popup.getByRole('button', { name: 'Read with Catglish' })
-    ).toBeVisible()
+    const learning = popup.getByTestId(
+      state === 'anonymous on' ? 'learning-mode-card' : 'learning-mode-enable'
+    )
+    if (returning) {
+      await expect(learning).toHaveCount(0)
+    } else {
+      await expect(learning).toBeVisible()
+      expect((await learning.boundingBox())!.y).toBeLessThan(
+        (await heading.boundingBox())!.y
+      )
+    }
     await expect(popup.getByTestId('popup-stats-card')).toHaveCount(0)
     await expect(popup.getByRole('button', { name: /^v\d/ })).toBeVisible()
     await expect(
@@ -417,10 +426,18 @@ for (const theme of ['light', 'dark'] as const) {
 
     const defaultBenefit = await measureCopy(benefit)
     const defaultHandoff = await measureCopy(handoff)
-    expect(defaultBenefit).toEqual({ size: 13, lines: 1, fits: true })
+    expect(defaultBenefit.size).toBeCloseTo(13)
+    expect(defaultBenefit.fits).toBe(true)
+    expect(actionBox.height).toBeLessThanOrEqual(34)
+    expect(actionBox.y - benefitBox.y - benefitBox.height).toBeLessThanOrEqual(
+      12
+    )
+    expect((await card.boundingBox())!.height).toBeLessThan(180)
     expect(defaultHandoff.size).toBeCloseTo(11)
     expect(defaultHandoff.fits).toBe(true)
-    await popup.screenshot({ path: testInfo.outputPath(`popup-${theme}.png`) })
+    await popup.screenshot({
+      path: testInfo.outputPath(`popup-${theme}.png`),
+    })
 
     await root.evaluate(element => {
       element.style.fontSize = `${2 * parseFloat(getComputedStyle(element).fontSize)}px`
@@ -433,6 +450,40 @@ for (const theme of ['light', 'dark'] as const) {
       expect(enlarged.size).toBeCloseTo(original.size * 2)
       expect(enlarged.lines).toBeGreaterThan(1)
       expect(enlarged.fits).toBe(true)
+    }
+    if (!returning) {
+      expect(
+        await learning.evaluate(element => {
+          const bounds = element.getBoundingClientRect()
+          const walker = document.createTreeWalker(
+            element,
+            NodeFilter.SHOW_TEXT
+          )
+          const textRects: DOMRect[] = []
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent?.trim()) continue
+            const range = document.createRange()
+            range.selectNodeContents(node)
+            textRects.push(...range.getClientRects())
+          }
+          return textRects.every(
+            (rect, index) =>
+              rect.top >= bounds.top &&
+              rect.bottom <= bounds.bottom &&
+              rect.left >= bounds.left &&
+              rect.right <= bounds.right &&
+              textRects
+                .slice(index + 1)
+                .every(
+                  other =>
+                    rect.right <= other.left ||
+                    rect.left >= other.right ||
+                    rect.bottom <= other.top ||
+                    rect.top >= other.bottom
+                )
+          )
+        })
+      ).toBe(true)
     }
     for (const container of [card, root]) {
       expect(
@@ -450,5 +501,9 @@ for (const theme of ['light', 'dark'] as const) {
     await expectTheme(opposite)
     await popup.emulateMedia({ colorScheme: theme })
     await expectTheme(theme)
+    if (state === 'anonymous on') {
+      await popup.getByRole('button', { name: /Turn off/ }).click()
+      await expect(popup.getByTestId('learning-mode-enable')).toBeVisible()
+    }
   })
 }

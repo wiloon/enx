@@ -17,9 +17,9 @@ test.describe('Popup - Clerk sign-in', () => {
     await openPopup(page, extensionId)
 
     await expect(
-      page.getByRole('heading', { name: 'Sign in to Catglish' })
+      page.getByRole('heading', { name: 'Unlock more features' })
     ).toBeVisible({ timeout: scaled(15_000) })
-    const action = page.getByRole('button', { name: 'Sign in on the website' })
+    const action = page.getByRole('button', { name: 'Sign in' })
     await expect(action).toBeVisible()
     await expect(page.locator('input[type="password"]')).toHaveCount(0)
 
@@ -117,7 +117,7 @@ test.describe('Popup - sign out', { tag: '@isolated' }, () => {
     await signOut.click()
 
     await expect(
-      page.getByRole('button', { name: 'Sign in on the website' })
+      page.getByRole('button', { name: 'Sign in' })
     ).toBeVisible({ timeout: scaled(15_000) })
     expect(navigations).toBe(0)
 
