@@ -384,9 +384,9 @@ function PhraseConfirmButton({
         width: PHRASE_CONFIRM_SIZE,
         height: PHRASE_CONFIRM_SIZE,
       }}
-      className={`z-20 inline-flex items-center justify-center rounded-lg bg-brand text-brand-foreground shadow-sm hover:brightness-110 active:brightness-90 outline-none ${keyboardFocus ? 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand focus-visible:outline-solid' : ''}`}
+      className={`z-20 inline-flex items-center justify-center rounded-md bg-brand text-brand-foreground shadow-sm hover:brightness-110 active:brightness-90 outline-none ${keyboardFocus ? 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand focus-visible:outline-solid' : ''}`}
     >
-      <MagnifyingGlassIcon className="size-[18px]" aria-hidden="true" />
+      <MagnifyingGlassIcon className="size-4" aria-hidden="true" />
     </button>
   )
 }

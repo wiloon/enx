@@ -2338,7 +2338,7 @@ describe('SidePanel', () => {
             await screen.findByTestId('sidepanel-phrase-confirm')
           ).toHaveStyle({
             top: '127px',
-            left: reverse ? '34px' : '154px',
+            left: reverse ? '37px' : '157px',
           })
         } finally {
           Reflect.deleteProperty(Range.prototype, 'getClientRects')
