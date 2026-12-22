@@ -182,6 +182,17 @@ describe('appearance (ADR-087)', () => {
     expect(stored[key]).toEqual(dark)
   })
 
+  it('shows the authoritative preference when a choice is declined', async () => {
+    const { stored, replies } = setup()
+    await waitFor(() => expect(radio('Light')).toBeChecked())
+    const system = { preference: 'system', updatedAt: dark.updatedAt + 1 }
+    stored[key] = system
+    fireEvent.click(radio('Dark'))
+    await act(async () => replies[0]({ success: true, record: system }))
+    expect(radio('System')).toBeChecked()
+    expect(stored[key]).toEqual(system)
+  })
+
   it.each([
     { success: true, record: light },
     { success: false },
