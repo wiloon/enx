@@ -9,6 +9,7 @@ jest.mock('@/config/env', () => ({
 jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
 
 import { THEME_PREFERENCE_KEY } from '@/config/preferences'
+import { startPageTheme } from '@/lib/pageTheme'
 import { reviewBucketHighlightCss } from '@/lib/wordHighlight'
 import { installPanelHistoryChrome } from '@/test/installPanelHistoryChrome'
 import SidePanel from '../SidePanel'
@@ -37,18 +38,24 @@ beforeEach(() => {
 })
 
 it('switches the highlight style between the light and dark sets', async () => {
-  render(<SidePanel />)
-  await waitFor(() =>
+  const page = startPageTheme()
+  await page.ready
+  try {
+    render(<SidePanel />)
+    await waitFor(() =>
+      expect(highlightStyle()).toContain(reviewBucketHighlightCss('light'))
+    )
+
+    await storeTheme('dark')
+    expect(highlightStyle()).toContain(reviewBucketHighlightCss('dark'))
+    expect(highlightStyle()).not.toContain(reviewBucketHighlightCss('light'))
+    // The anchor and pair washes stay, painted from the theme tokens.
+    expect(highlightStyle()).toContain('::highlight(enx-sp-anchor)')
+    expect(highlightStyle()).toContain('::highlight(enx-sp-pair)')
+
+    await storeTheme('light')
     expect(highlightStyle()).toContain(reviewBucketHighlightCss('light'))
-  )
-
-  await storeTheme('dark')
-  expect(highlightStyle()).toContain(reviewBucketHighlightCss('dark'))
-  expect(highlightStyle()).not.toContain(reviewBucketHighlightCss('light'))
-  // The anchor and pair washes stay, painted from the theme tokens.
-  expect(highlightStyle()).toContain('::highlight(enx-sp-anchor)')
-  expect(highlightStyle()).toContain('::highlight(enx-sp-pair)')
-
-  await storeTheme('light')
-  expect(highlightStyle()).toContain(reviewBucketHighlightCss('light'))
+  } finally {
+    page.stop()
+  }
 })

@@ -1,7 +1,12 @@
 import { watchTheme } from '../themeWatch'
 import type { ThemePreference } from '../theme'
 
-const setup = (stored: ThemePreference, systemDark: boolean) => {
+const setup = (
+  stored: ThemePreference,
+  systemDark: boolean,
+  locked = false
+) => {
+  let policyChange: ((expiresAt: number) => void) | undefined
   let changeHandler: ((p: ThemePreference) => void) | null = null
   const unsubscribe = jest.fn()
   let mediaListener: (() => void) | null = null
@@ -19,6 +24,12 @@ const setup = (stored: ThemePreference, systemDark: boolean) => {
       return unsubscribe
     }),
     matchMedia: jest.fn(() => media),
+    watchPolicy: locked
+      ? (apply: (expiresAt: number) => void) => {
+          policyChange = apply
+          return unsubscribe
+        }
+      : undefined,
   }
   const applied: string[] = []
   const watch = watchTheme(deps, theme => applied.push(theme))
@@ -32,6 +43,7 @@ const setup = (stored: ThemePreference, systemDark: boolean) => {
       mediaListener?.()
     },
     change: (p: ThemePreference) => changeHandler?.(p),
+    policy: (expiresAt: number) => policyChange?.(expiresAt),
   }
 }
 
@@ -72,6 +84,23 @@ describe('watchTheme', () => {
     t.change('dark')
     await t.watch.ready
     expect(t.watch.current()).toBe('dark')
+  })
+
+  it('ignores live preference and OS changes while locked and restores the latest preference', async () => {
+    const t = setup('system', false, true)
+    await t.watch.ready
+    t.setSystemDark(true)
+    t.change('dark')
+    expect(t.watch.current()).toBe('light')
+    t.policy(Date.now() + 60000)
+    expect(t.watch.current()).toBe('dark')
+    t.change('system')
+    t.setSystemDark(false)
+    expect(t.watch.current()).toBe('light')
+    t.policy(0)
+    t.setSystemDark(true)
+    expect(t.applied.at(-1)).toBe('light')
+    t.watch.stop()
   })
 
   it('removes its listeners on stop and stops applying', async () => {

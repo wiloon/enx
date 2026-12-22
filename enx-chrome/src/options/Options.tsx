@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { themePolicyRequired, watchThemePolicy } from '@/lib/watchThemePolicy'
 import { config } from '@/config/env'
 import AiWordFallbackSetting from '@/components/AiWordFallbackSetting'
 import AppearanceSetting from '@/components/AppearanceSetting'
@@ -10,6 +12,11 @@ import { useHoverSentenceTranslate } from '@/hooks/useHoverSentenceTranslate'
 import { Provider } from 'jotai'
 
 function OptionsContent() {
+  const [selectable, setSelectable] = useState(() => !themePolicyRequired())
+  useEffect(
+    () => watchThemePolicy(expiry => setSelectable(expiry > Date.now())),
+    []
+  )
   const { enabled: wordHighlightEnabled, setEnabled: setWordHighlightEnabled } =
     useWordHighlightEnabled()
   const {
@@ -40,12 +47,14 @@ function OptionsContent() {
         </div>
 
         {/* Appearance (ADR-087) */}
-        <div className="bg-background rounded-lg shadow-lg p-6 mb-6">
-          <h2 className="text-xl font-semibold mb-4 text-foreground">
-            Appearance
-          </h2>
-          <AppearanceSetting />
-        </div>
+        {selectable && (
+          <div className="bg-background rounded-lg shadow-lg p-6 mb-6">
+            <h2 className="text-xl font-semibold mb-4 text-foreground">
+              Appearance
+            </h2>
+            <AppearanceSetting />
+          </div>
+        )}
 
         {/* Reading Preferences */}
         <div className="bg-background rounded-lg shadow-lg p-6 mb-6">

@@ -15,6 +15,7 @@ interface MediaQueryLike {
 export interface ThemeWatchDeps {
   read: () => Promise<ThemePreference>
   onPreferenceChange: (handler: (p: ThemePreference) => void) => () => void
+  watchPolicy?: (apply: (expiresAt: number) => void) => () => void
   /** Bound `window.matchMedia`, absent where the browser has none. */
   matchMedia?: (query: string) => MediaQueryLike
 }
@@ -34,13 +35,19 @@ export function watchTheme(
 ): ThemeWatch {
   const mql = deps.matchMedia?.('(prefers-color-scheme: dark)')
   let preference: ThemePreference = 'system'
-  let theme: Theme = resolveTheme(preference, mql?.matches ?? false)
+  let expiry = deps.watchPolicy ? 0 : Infinity
+  const effectiveTheme = (): Theme =>
+    expiry > Date.now()
+      ? resolveTheme(preference, mql?.matches ?? false)
+      : 'light'
+  let theme: Theme = effectiveTheme()
+  if (deps.watchPolicy) apply(theme)
   let stopped = false
   let heardChange = false
 
   const update = () => {
     if (stopped) return
-    const next = resolveTheme(preference, mql?.matches ?? false)
+    const next = effectiveTheme()
     if (next === theme) return
     theme = next
     apply(theme)
@@ -54,12 +61,17 @@ export function watchTheme(
     update()
   })
 
+  const stopPolicy = deps.watchPolicy?.(next => {
+    expiry = next
+    update()
+  })
+
   const ready = deps.read().then(
     stored => {
       // A change heard while reading is newer than the read.
       if (!heardChange) preference = stored
       if (!stopped) {
-        theme = resolveTheme(preference, mql?.matches ?? false)
+        theme = effectiveTheme()
         apply(theme)
       }
       return theme
@@ -68,11 +80,12 @@ export function watchTheme(
   )
 
   return {
-    current: () => theme,
+    current: effectiveTheme,
     ready,
     stop: () => {
       stopped = true
       unsubscribe()
+      stopPolicy?.()
       mql?.removeEventListener('change', onSystemChange)
     },
   }

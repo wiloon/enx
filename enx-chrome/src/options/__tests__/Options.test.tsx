@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import Options from '@/options/Options'
 import { deferred } from '@/test/deferred'
 import { THEME_PREFERENCE_KEY as key } from '@/config/preferences'
@@ -314,4 +314,124 @@ it('offers no way to switch the API server', async () => {
   expect(
     screen.queryByRole('button', { name: /Save|Reset to Default|Local|Lab/ })
   ).not.toBeInTheDocument()
+})
+
+it.each([undefined, 'dark', 'system'])(
+  'starts production pages light and hides Appearance with stored preference %s',
+  async preference => {
+    jest.clearAllMocks()
+    const { config } = jest.requireMock('@/config/env')
+    config.environment = 'production'
+    const originalMedia = window.matchMedia
+    window.matchMedia = jest.fn().mockReturnValue({
+      matches: true,
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    })
+    const stored = preference ? { [key]: { preference, updatedAt: 42 } } : {}
+    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue(stored)
+    const { startPageTheme } = await import('@/lib/pageTheme')
+    document.documentElement.classList.add('dark')
+    const page = startPageTheme()
+    try {
+      expect(document.documentElement).not.toHaveClass('dark')
+      render(<Options />)
+      await act(async () => {
+        await page.ready
+      })
+      expect(screen.queryByText('Appearance')).not.toBeInTheDocument()
+      expect(document.documentElement.style.colorScheme).toBe('light')
+      expect(chrome.storage.local.set).not.toHaveBeenCalled()
+    } finally {
+      page.stop()
+      config.environment = 'homelab'
+      window.matchMedia = originalMedia
+    }
+  }
+)
+
+it('retags mounted surfaces and hides Appearance on lock and lease expiry', async () => {
+  jest.clearAllMocks()
+  jest.useFakeTimers()
+  jest.setSystemTime(100000)
+  const { config } = jest.requireMock('@/config/env')
+  config.environment = 'production'
+  const stored = { [key]: { preference: 'dark', updatedAt: 42 } }
+  ;(chrome.storage.local.get as jest.Mock).mockResolvedValue(stored)
+  const send = chrome.runtime.sendMessage as jest.Mock
+  const replies: ((reply: unknown) => void)[] = []
+  send.mockImplementation((request, reply) => {
+    if (request.type === 'refreshThemePolicy') replies.push(reply)
+  })
+  const { startPageTheme, extensionThemeDeps } = await import('@/lib/pageTheme')
+  const { watchTheme } = await import('@/lib/themeWatch')
+  const { createThemedMountPoints } =
+    await import('@/content/themedMountPoints')
+  const { useResolvedTheme } = await import('@/hooks/useResolvedTheme')
+  const page = startPageTheme()
+  const points = createThemedMountPoints(() => overlay.current())
+  const overlay = watchTheme(extensionThemeDeps(), points.retag)
+  const element = document.createElement('div')
+  points.track(element)
+  const panel = renderHook(useResolvedTheme)
+  const options = render(<Options />)
+  const policy = async (expiry: number) => {
+    await act(async () => {
+      for (const [listener] of (
+        chrome.storage.onChanged.addListener as jest.Mock
+      ).mock.calls) {
+        listener(
+          { 'enx-theme-policy-expires-at': { newValue: expiry } },
+          'local'
+        )
+      }
+    })
+  }
+  const expectTheme = (dark: boolean) => {
+    expect(document.documentElement.classList.contains('dark')).toBe(dark)
+    expect(element.classList.contains('dark')).toBe(dark)
+    expect(panel.result.current).toBe(dark ? 'dark' : 'light')
+    expect(Boolean(screen.queryByText('Appearance'))).toBe(dark)
+  }
+  try {
+    await act(async () => {
+      await Promise.all([page.ready, overlay.ready])
+    })
+    expectTheme(false)
+    await policy(160000)
+    expectTheme(true)
+    await policy(0)
+    await act(async () => {
+      replies.forEach(reply => reply(160000))
+    })
+    expectTheme(false)
+    await policy(160000)
+    expectTheme(true)
+    const latePanel = renderHook(useResolvedTheme)
+    expect(latePanel.result.current).toBe('dark')
+    await act(async () => {
+      jest.advanceTimersByTime(60000)
+    })
+    expectTheme(false)
+    expect(latePanel.result.current).toBe('light')
+    latePanel.unmount()
+    const newMount = document.createElement('div')
+    points.track(newMount)
+    expect(newMount).not.toHaveClass('dark')
+    expect(stored[key]).toEqual({ preference: 'dark', updatedAt: 42 })
+    expect(chrome.storage.local.set).not.toHaveBeenCalled()
+    expect(
+      send.mock.calls.every(
+        ([request]) => request.type === 'refreshThemePolicy'
+      )
+    ).toBe(true)
+  } finally {
+    options.unmount()
+    panel.unmount()
+    page.stop()
+    overlay.stop()
+    config.environment = 'homelab'
+    send.mockReset()
+    jest.useRealTimers()
+  }
 })
