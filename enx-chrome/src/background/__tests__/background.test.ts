@@ -156,6 +156,96 @@ it('registers the cookie listener at module load through the selected adapter', 
   expect(onCookieChanged).toEqual(expect.any(Function))
 })
 
+describe('theme preference writer', () => {
+  const key = 'enx-theme-preference'
+  const untouched = { preference: 'system', updatedAt: null }
+  const explicit = { preference: 'system', updatedAt: 0 }
+  const dark = { preference: 'dark', updatedAt: 10 }
+  const light = { preference: 'light', updatedAt: 20 }
+  const get = jest.mocked(chrome.storage.local.get) as jest.Mock
+  const set = jest.mocked(chrome.storage.local.set) as jest.Mock
+  let stored: unknown
+
+  const write = (record: unknown) =>
+    new Promise(resolve =>
+      onMessageListener({ type: 'setThemePreference', record }, {}, resolve)
+    )
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    stored = dark
+    get.mockImplementation(async () => ({ [key]: stored }))
+    set.mockImplementation(async items => {
+      stored = items[key]
+    })
+  })
+
+  it.each([
+    [undefined, explicit, explicit, true],
+    [untouched, explicit, explicit, true],
+    [dark, untouched, dark, false],
+    [dark, { preference: 'light', updatedAt: 10 }, dark, false],
+    [dark, explicit, dark, false],
+    [dark, light, light, true],
+  ])('reconciles %j with %j', async (initial, incoming, expected, writes) => {
+    stored = initial
+    expect(await write(incoming)).toEqual({ success: true, record: expected })
+    expect(stored).toEqual(expected)
+    expect(set).toHaveBeenCalledTimes(writes ? 1 : 0)
+  })
+
+  it.each([
+    null,
+    {},
+    { preference: 'blue', updatedAt: 10 },
+    { preference: 'light', updatedAt: null },
+    { preference: 'dark', updatedAt: -1 },
+    { preference: 'dark', updatedAt: Infinity },
+    { preference: 'dark', updatedAt: NaN },
+  ])('rejects malformed record %j', async record => {
+    expect(await write(record)).toMatchObject({ success: false })
+    expect(set).not.toHaveBeenCalled()
+    expect(stored).toEqual(dark)
+  })
+
+  it('serializes competing edits', async () => {
+    const pending = deferred<void>()
+    set.mockImplementationOnce(async items => {
+      await pending.promise
+      stored = items[key]
+    })
+    const first = write(light)
+    const second = write({ preference: 'system', updatedAt: 15 })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(get).toHaveBeenCalledTimes(1)
+    pending.resolve()
+    expect(await first).toEqual({ success: true, record: light })
+    expect(await second).toEqual({ success: true, record: light })
+    expect(stored).toEqual(light)
+  })
+
+  it.each(['read', 'write'])('recovers after a failed %s', async failure => {
+    const mock = failure === 'read' ? get : set
+    mock.mockRejectedValueOnce(new Error('storage unavailable'))
+    const failed = write(light)
+    const nextRead = deferred<Record<string, unknown>>()
+    const failedRead = failure === 'read'
+    if (failedRead) get.mockReturnValueOnce(nextRead.promise)
+    else
+      get
+        .mockImplementationOnce(async () => ({ [key]: stored }))
+        .mockReturnValueOnce(nextRead.promise)
+    const queued = write(light)
+    expect(await failed).toMatchObject({ success: false })
+    expect(stored).toEqual(dark)
+    expect(set).toHaveBeenCalledTimes(failure === 'read' ? 0 : 1)
+    nextRead.resolve({ [key]: stored })
+    expect(await queued).toEqual({ success: true, record: light })
+    expect(stored).toEqual(light)
+  })
+})
+
 describe('worker session calls reach the selected adapter', () => {
   beforeEach(() => {
     jest.resetAllMocks()

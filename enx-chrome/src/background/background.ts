@@ -8,6 +8,7 @@ import {
 import { SENTRY_ENABLED } from '@/config/sentryBuild'
 import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import { createErrorReporter } from '@/lib/errorReporting'
+import { writeThemePreference } from './themePreferenceWriter'
 import { loadWorkerSdk } from './sentrySdk'
 import { createEnvelopeForwarder } from './sentryForwarder'
 import { readBuildEnv } from '@/config/buildEnv'
@@ -1196,6 +1197,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   const handleAsync = async () => {
     try {
       switch (request.type || request.action) {
+        case 'setThemePreference':
+          return await writeThemePreference(request.record)
         case 'getOneWord':
           return await handleGetOneWord(
             request.word,
