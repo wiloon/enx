@@ -17,6 +17,7 @@ import {
 import {
   ArrowLeftIcon,
   ChatBubbleLeftEllipsisIcon,
+  ClipboardDocumentIcon,
 } from '@heroicons/react/24/outline'
 import SidePanelTranslateIcon from '@/components/icons/SidePanelTranslateIcon'
 import { AiDefinition, AiMissPanel, AiNotice } from '@/components/AiLookup'
@@ -61,6 +62,54 @@ import {
 import { formatPhonetic } from '@/lib/phonetic'
 import { playPronunciation } from '@/lib/pronunciation'
 import { popoverHasSpeaker } from '@/lib/speaker'
+
+function SupportEmail() {
+  const [copied, showCopied] = useFeedbackToast()
+  const [failed, setFailed] = useState(false)
+  const [pending, setPending] = useState(false)
+  const copy = async () => {
+    setPending(true)
+    try {
+      await navigator.clipboard.writeText(SUPPORT_EMAIL)
+      setFailed(false)
+      showCopied()
+    } catch {
+      setFailed(true)
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <div className="mt-1 w-full border-t border-border pt-3">
+      <p className="text-muted-foreground">Or contact us by email</p>
+      <div className="flex items-center gap-1">
+        <a
+          href={`mailto:${SUPPORT_EMAIL}`}
+          className="min-w-0 select-text break-all text-brand hover:underline active:text-brand/80 focus-visible:outline-2 focus-visible:outline-brand"
+        >
+          {SUPPORT_EMAIL}
+        </a>
+        <button
+          type="button"
+          aria-label="Copy support email"
+          title="Copy support email"
+          disabled={pending}
+          onClick={() => void copy()}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-brand hover:bg-brand-muted active:brightness-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
+        >
+          <ClipboardDocumentIcon className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+      <p role="status" className="text-muted-foreground">
+        {failed
+          ? 'Select the email address and copy it manually.'
+          : copied
+            ? 'Copied'
+            : ''}
+      </p>
+    </div>
+  )
+}
 
 // Renders the selected English senses and drops whole ones from the end
 // when the scroll area is short of room (ADR-137). Remount via `key` when
@@ -303,7 +352,7 @@ export default function WordPopover({
       return (
         <div
           ref={rootRef}
-          className="bg-background rounded-lg shadow-xl border border-border p-3 w-full outline-hidden flex flex-col min-h-0"
+          className="bg-background rounded-lg shadow-xl border border-border p-3 w-full outline-hidden flex flex-col min-h-0 overflow-y-auto"
           tabIndex={-1}
           onKeyDown={handleKeyDown}
         >
@@ -312,7 +361,7 @@ export default function WordPopover({
               type="button"
               aria-label="Back"
               onClick={() => setReport(null)}
-              className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-brand"
+              className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:text-foreground active:bg-muted focus-visible:outline-2 focus-visible:outline-brand"
             >
               <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -320,20 +369,16 @@ export default function WordPopover({
               Report a problem
             </h4>
           </div>
-          <div className="mt-2 flex flex-col items-start gap-2 text-xs">
+          <div className="mt-3 flex flex-col items-start gap-2 text-xs">
+            <p className="text-foreground">Sign in to report a dictionary issue.</p>
             <button
               type="button"
               onClick={onSignIn}
-              className="rounded-lg bg-brand px-3 py-1 font-medium text-brand-foreground hover:bg-brand/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="rounded-md bg-brand px-3 py-1 font-medium text-brand-foreground hover:bg-brand/90 active:brightness-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
-              Sign in to send feedback
+              Sign in
             </button>
-            <a
-              href={`mailto:${SUPPORT_EMAIL}`}
-              className="text-brand hover:text-brand/80 focus-visible:outline-2 focus-visible:outline-brand"
-            >
-              Email us
-            </a>
+            <SupportEmail />
           </div>
         </div>
       )

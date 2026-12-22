@@ -178,16 +178,80 @@ describe('WordPopover "Report a problem" for a found anonymous lookup', () => {
     renderPopover(found, { onSignIn })
     fireEvent.click(entry()!)
     expect(screen.queryByLabelText('Tell us more (optional)')).toBeNull()
-    expect(screen.getByRole('link', { name: 'Email us' })).toHaveAttribute(
-      'href',
-      `mailto:${SUPPORT_EMAIL}`
-    )
-    expect(SUPPORT_EMAIL).toBe('support@catglish.com')
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Sign in to send feedback' })
-    )
+    expect(
+      screen.getByRole('link', { name: 'support@catglish.com' })
+    ).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`)
+    expect(
+      screen.getByText('Sign in to report a dictionary issue.')
+    ).toBeVisible()
+    expect(screen.getByText('Or contact us by email')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     expect(onSignIn).toHaveBeenCalledTimes(1)
   })
+
+  const copyButton = () =>
+    screen.getByRole('button', { name: 'Copy support email' })
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(
+    navigator,
+    'clipboard'
+  )
+  const clipboard = (value: unknown) =>
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value,
+    })
+  afterEach(() => {
+    if (clipboardDescriptor)
+      Object.defineProperty(navigator, 'clipboard', clipboardDescriptor)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+    jest.useRealTimers()
+  })
+
+  it('copies the exact address and clears the confirmation', async () => {
+    jest.useFakeTimers()
+    const writeText = jest.fn().mockResolvedValue(undefined)
+    clipboard({ writeText })
+    renderPopover(found)
+    fireEvent.click(entry()!)
+    await act(async () => {
+      fireEvent.click(copyButton())
+    })
+    expect(writeText).toHaveBeenCalledWith('support@catglish.com')
+    expect(screen.getByRole('status')).toHaveTextContent('Copied')
+    act(() => jest.advanceTimersByTime(FEEDBACK_TOAST_MS))
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    expect(runtimeSend).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'submitFeedback' })
+    )
+  })
+
+  it.each(['unavailable', 'rejected'])(
+    'offers manual copy and retry when clipboard is %s',
+    async failure => {
+      const writeText = jest
+        .fn()
+        .mockRejectedValueOnce(new Error('Denied'))
+        .mockResolvedValue(undefined)
+      clipboard(failure === 'unavailable' ? undefined : { writeText })
+      renderPopover(found)
+      fireEvent.click(entry()!)
+      await act(async () => {
+        fireEvent.click(copyButton())
+      })
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Select the email address and copy it manually.'
+      )
+      expect(
+        screen.getByRole('link', { name: 'support@catglish.com' })
+      ).toBeVisible()
+      if (failure === 'unavailable')
+        clipboard({ writeText: jest.fn().mockResolvedValue(undefined) })
+      await act(async () => {
+        fireEvent.click(copyButton())
+      })
+      expect(screen.getByRole('status')).toHaveTextContent('Copied')
+    }
+  )
 
   it('returns to the definition on Back and sends nothing', () => {
     renderPopover(found)

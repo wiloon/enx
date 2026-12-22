@@ -341,7 +341,7 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
       Pronunciation: 'p',
       ExplanationLanguage: language,
       ...(language === 'en'
-        ? { Senses: [{ PartOfSpeech: 'n.', Definition: text ?? `${word} in en` }] }
+        ? { Senses: [{ pos: 'n', gloss: text ?? `${word} in en` }] }
         : { Chinese: text ?? `${word} in zh` }),
     },
   })
@@ -379,6 +379,40 @@ describe('anonymous 中 / EN switch (ADR-129 Decision 4)', () => {
       'true'
     )
   })
+
+  it.each([
+    ['English', 'fox in en'],
+    ['Simplified Chinese', 'fox in zh'],
+  ] as const)(
+    'restores the %s definition after signed-out feedback',
+    async (language, definition) => {
+      anonymous = answerByLanguage
+      await startReading()
+      await clickFox()
+      if (language === 'Simplified Chinese') await choose(language)
+      expect(inPopover('word-popover-content')).toHaveTextContent(definition)
+      const before = sent.length
+      ;(inPopover('word-popover-report') as HTMLButtonElement).click()
+      await settle()
+      const root = overlays()[0].shadowRoot!
+      expect(
+        root.querySelector('a[href="mailto:support@catglish.com"]')
+      ).toHaveTextContent('support@catglish.com')
+      expect(sent.slice(before)).toEqual([])
+      const signIn = Array.from(root.querySelectorAll('button')).find(
+        button => button.textContent === 'Sign in'
+      )!
+      signIn.click()
+      expect(sent.slice(before)).toEqual([{ action: 'openWebSignIn' }])
+      root
+        .querySelector<HTMLButtonElement>('button[aria-label="Back"]')!
+        .click()
+      await settle()
+      expect(inPopover('word-popover-content')).toHaveTextContent(definition)
+      expect(switchButton(language)).toHaveAttribute('aria-pressed', 'true')
+      expect(sent.slice(before)).toEqual([{ action: 'openWebSignIn' }])
+    }
+  )
 
   it('re-requests once in the chosen language, and the next word and only that page visit follow it', async () => {
     anonymous = answerByLanguage
@@ -621,17 +655,6 @@ describe('account-owned triggers in anonymous mode', () => {
     expect(fetches()).toHaveLength(beforeFetch)
     ;(inPopover('word-popover-anonymous-sign-in') as HTMLButtonElement).click()
     expect(sent).toContainEqual({ action: 'openWebSignIn' })
-    ;(inPopover('word-popover-report') as HTMLButtonElement).click()
-    await settle()
-    const root = overlays()[0].shadowRoot!
-    expect(
-      root.querySelector('a[href="mailto:support@catglish.com"]')
-    ).toHaveTextContent('Email us')
-    const feedbackSignIn = Array.from(root.querySelectorAll('button')).find(
-      button => button.textContent === 'Sign in to send feedback'
-    )!
-    feedbackSignIn.click()
-    expect(sent.filter(message => message.action === 'openWebSignIn')).toHaveLength(2)
   })
 
   it('uses the warning prompt during a pending language switch', async () => {
