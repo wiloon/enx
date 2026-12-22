@@ -1,9 +1,14 @@
 import { setPreference } from './theme-preference'
 import { scaled } from './timeout-scale'
-import type { BrowserContext, Locator, Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
-import { enableLearningMode, mockBackendFetch, openPopup } from './helpers'
+import {
+  enableLearningMode,
+  mockBackendFetch,
+  openPopup,
+  sendArticleAction,
+} from './helpers'
 
 // Chrome caps an action popup at 600px tall and scrolls anything beyond it.
 const POPUP_MAX_HEIGHT = 600
@@ -69,44 +74,15 @@ async function releasePopupSummary(
   }, summary)
 }
 
-// Sends a page action to the article tab's content script, as the popup does,
-// retrying while the just-loaded page's content script is not listening yet.
-async function pageAction(context: BrowserContext, page: Page, action: string) {
-  return context.serviceWorkers()[0].evaluate(
-    async ({ url, action }) => {
-      const tab = (await chrome.tabs.query({})).find(tab => tab.url === url)
-      if (!tab?.id) throw new Error('Article tab not found')
-      const deadline = Date.now() + 5000
-      for (;;) {
-        try {
-          return await chrome.tabs.sendMessage(
-            tab.id,
-            { action },
-            { frameId: 0 }
-          )
-        } catch (error) {
-          if (
-            !String(error).includes('Receiving end does not exist') ||
-            Date.now() >= deadline
-          )
-            throw error
-          await new Promise(resolve => setTimeout(resolve, 50))
-        }
-      }
-    },
-    { url: page.url(), action }
-  )
-}
-
 // The tallest article row: a choice that holds for this page only, whose
 // explanation and Use automatic show under the row. A hashed class name is
 // what keeps the choice from being remembered.
-async function choosePageOnlyArticle(context: BrowserContext, page: Page) {
+async function choosePageOnlyArticle(page: Page) {
   await page.evaluate(() => {
     document.body.innerHTML =
       '<div class="css-a1b2c3">A sailor reads this article.</div><div>A fox reads another story.</div>'
   })
-  expect(await pageAction(context, page, 'chooseArticle')).toMatchObject({
+  expect(await sendArticleAction(page, 'chooseArticle')).toMatchObject({
     success: true,
   })
   await page
@@ -115,7 +91,7 @@ async function choosePageOnlyArticle(context: BrowserContext, page: Page) {
   await page.mouse.down()
   await page.mouse.up()
   await expect
-    .poll(() => pageAction(context, page, 'getArticleChoice'))
+    .poll(() => sendArticleAction(page, 'getArticleChoice'))
     .toMatchObject({ choice: { source: 'your-choice', saved: false } })
 }
 
@@ -132,7 +108,7 @@ test.describe('Popup - layout', () => {
       await mockBackendFetch(context)
       await page.goto('/article-pick.html')
       if (scenario === 'page-only choice') {
-        await choosePageOnlyArticle(context, page)
+        await choosePageOnlyArticle(page)
       }
       const popup = await context.newPage()
       // localhost is a required host permission, so the popup would leave out

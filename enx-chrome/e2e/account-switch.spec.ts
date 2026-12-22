@@ -8,6 +8,7 @@ import {
   enableLearningMode,
   getHighlightedWordsCount,
   openPopup,
+  sendArticleAction,
   waitForContentScript,
 } from './helpers'
 
@@ -35,18 +36,7 @@ test.describe('Account-owned review lists', { tag: '@isolated' }, () => {
 
       const control = await context.newPage()
       await openPopup(control, extensionId)
-      const sendToPage = (url: string, action: string) =>
-        control.evaluate(
-          async ({ url, action }) => {
-            const tab = (await chrome.tabs.query({})).find(
-              tab => tab.url === url
-            )
-            if (!tab?.id) throw new Error('Article tab missing')
-            return chrome.tabs.sendMessage(tab.id, { action })
-          },
-          { url, action }
-        )
-      await sendToPage(stoppedPage.url(), 'enxStop')
+      await sendArticleAction(stoppedPage, 'enxStop')
 
       const website = await context.newPage()
       await website.goto(UI_ORIGIN)
@@ -71,7 +61,7 @@ test.describe('Account-owned review lists', { tag: '@isolated' }, () => {
         .poll(() => getHighlightedWordsCount(page), { timeout: scaled(30_000) })
         .toBe(0)
       await expect
-        .poll(() => sendToPage(page.url(), 'getPageInfo'))
+        .poll(() => sendArticleAction(page, 'getPageInfo'))
         .toMatchObject({ isEnxEnabled: false })
 
       // This test's own session is gone; the shared user's saved one is not.
@@ -97,7 +87,7 @@ test.describe('Account-owned review lists', { tag: '@isolated' }, () => {
 
       // Sign-in must leave both pages off. The new account has no review words.
       for (const article of [page, stoppedPage]) {
-        expect(await sendToPage(article.url(), 'getPageInfo')).toMatchObject({
+        expect(await sendArticleAction(article, 'getPageInfo')).toMatchObject({
           isEnxEnabled: false,
         })
         await enableLearningMode(article, extensionId)
