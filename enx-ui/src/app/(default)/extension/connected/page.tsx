@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useAuthContext } from '@/auth/context'
+import { publishAuthChange } from '@/auth/authChange'
 import ServerLanguageSync from '@/components/site/ServerLanguageSync'
 import { notifySignedIn } from '@/lib/enxExtension'
 
@@ -29,6 +31,11 @@ const NOTIFY_RETRY_INTERVAL_MS = 2500
 // here directly).
 export default function ExtensionConnectedPage() {
   const [secondsLeft, setSecondsLeft] = useState(RETURN_HOLD_SECONDS)
+
+  const { isLoaded, isSignedIn } = useAuthContext()
+  useEffect(() => {
+    if (isLoaded && isSignedIn) publishAuthChange()
+  }, [isLoaded, isSignedIn])
 
   useEffect(() => {
     let cancelled = false

@@ -1922,3 +1922,31 @@ describe('try a lookup before creating an account (ADR-095)', () => {
     await waitFor(() => expect(sessionStorage.getItem(TRIED_KEY)).toBeNull())
   })
 })
+
+it.each([false, true])(
+  'preserves the sample while account history loads (install=%s)',
+  async (fromInstall) => {
+    installExtension({ isOnToolbar: true })
+    const client = newClient()
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <WelcomeGuide fromInstall={fromInstall} pollMs={POLL_MS} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(tree())
+    const before = await screen.findByRole('region', { name: 'Sample article' })
+    await act(async () => setMarks({ learning: true, lookedUp: true }))
+    let resolveHistory: (value: unknown) => void = () => {}
+    mockOverview.mockReturnValue(
+      new Promise((resolve) => {
+        resolveHistory = resolve
+      })
+    )
+    signedIn()
+    await act(async () => rerender(tree()))
+    expect(screen.getByRole('region', { name: 'Sample article' })).toBe(before)
+    await act(async () => resolveHistory(overview(1)))
+    await screen.findByRole('heading', { name: "You're all set" })
+    expect(screen.getByRole('region', { name: 'Sample article' })).toBe(before)
+  }
+)

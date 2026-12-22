@@ -1,5 +1,6 @@
-import { render, renderHook, screen } from '@testing-library/react'
+import { act, render, renderHook, screen } from '@testing-library/react'
 import { enUS, zhCN } from '@clerk/localizations'
+import { useAuthContext } from '../context'
 import { useAuth } from '@/hooks/useAuth'
 import HeaderAuthLinks from '@/components/site/HeaderAuthLinks'
 import PricingCta from '@/components/site/PricingCta'
@@ -16,6 +17,15 @@ const CLERK_ID = 'user_2abcClerkId'
 const signOut = jest.fn()
 const redirectToSignIn = jest.fn()
 const getToken = jest.fn()
+const mockReload = jest.fn()
+const mockSetActive = jest.fn()
+const mockClerk = {
+  signOut,
+  redirectToSignIn,
+  client: { reload: mockReload },
+  setActive: mockSetActive,
+  session: null,
+}
 let mockAuth: { isLoaded: boolean; isSignedIn: boolean | undefined }
 
 jest.mock('@clerk/nextjs', () => ({
@@ -30,7 +40,7 @@ jest.mock('@clerk/nextjs', () => ({
         }
       : null,
   }),
-  useClerk: () => ({ signOut, redirectToSignIn }),
+  useClerk: () => mockClerk,
   ClerkProvider: ({
     publishableKey,
     localization,
@@ -342,5 +352,80 @@ describe('getAuthAdapter', () => {
   it('rejects an unsupported AUTH_PROVIDER', () => {
     process.env.AUTH_PROVIDER = 'unknown'
     expect(() => getAuthAdapter()).toThrow(/AUTH_PROVIDER/)
+  })
+})
+
+describe('cross-tab reconciliation', () => {
+  const original = global.BroadcastChannel
+  let channel: EventTarget
+  const close = jest.fn()
+  let resolveClient: (value: unknown) => void
+  const activeClient = {
+    lastActiveSessionId: 'session-a',
+    sessions: [{ id: 'session-a', status: 'active' }],
+  }
+  const hint = () =>
+    channel.dispatchEvent(new MessageEvent('message', { data: 'auth-changed' }))
+  const focus = () => window.dispatchEvent(new Event('focus'))
+  beforeEach(() => {
+    channel = new EventTarget()
+    global.BroadcastChannel = jest.fn(() =>
+      Object.assign(channel, { close })
+    ) as unknown as typeof BroadcastChannel
+    mockAuth.isSignedIn = false
+    mockReload.mockReset().mockReturnValue(
+      new Promise((resolve) => {
+        resolveClient = resolve
+      })
+    )
+    mockSetActive.mockReset().mockImplementation(async () => {
+      mockAuth.isSignedIn = true
+    })
+  })
+  afterEach(() => {
+    global.BroadcastChannel = original
+  })
+
+  it.each([
+    ['focus', focus],
+    ['hint', hint],
+  ] as const)(
+    'reconciles on %s and coalesces overlapping requests',
+    async (_name, trigger) => {
+      getToken.mockResolvedValue('confirmed-token')
+      const { result, rerender, unmount } = renderHook(useAuthContext, {
+        wrapper: withClerk,
+      })
+      await act(async () => {
+        trigger()
+        trigger()
+      })
+      expect(mockReload).toHaveBeenCalledTimes(1)
+      expect(result.current.isSignedIn).toBe(false)
+      await act(async () => resolveClient(activeClient))
+      rerender()
+      expect(result.current.isSignedIn).toBe(true)
+      expect(result.current.subject).toBe(CLERK_ID)
+      expect(await result.current.getToken()).toBe('confirmed-token')
+      unmount()
+      trigger()
+      expect(mockReload).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('recovers from a rejected check on a hint and ignores a response after teardown', async () => {
+    mockReload.mockRejectedValueOnce(new Error('offline'))
+    const { result, unmount } = renderHook(useAuthContext, {
+      wrapper: withClerk,
+    })
+    await act(async () => hint())
+    expect(mockReload).toHaveBeenCalledTimes(1)
+    expect(result.current.isSignedIn).toBe(false)
+    await act(async () => hint())
+    expect(mockReload).toHaveBeenCalledTimes(2)
+    unmount()
+    await act(async () => resolveClient(activeClient))
+    expect(mockSetActive).not.toHaveBeenCalled()
+    expect(close).toHaveBeenCalledTimes(1)
   })
 })

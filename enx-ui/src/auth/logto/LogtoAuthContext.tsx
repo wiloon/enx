@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { redirectTo } from '@/lib/navigation'
+import { subscribeToAuthChange } from '../authChange'
 import { AuthContext, type AuthContextValue } from '../context'
 
 type Session = { subject: string; name?: string; email?: string }
@@ -23,18 +24,31 @@ export default function LogtoAuthContext({
 
   useEffect(() => {
     let active = true
-    fetch('/auth/logto/session', { cache: 'no-store' })
-      .then(async (response) =>
-        response.ok ? ((await response.json()) as Session) : null
-      )
-      .catch(() => null)
-      .then((result) => {
+    let refreshing = false
+    let initial = true
+    const refresh = async () => {
+      if (refreshing || loggingOut.current || current.current) return
+      refreshing = true
+      try {
+        const response = await fetch('/auth/logto/session', {
+          cache: 'no-store',
+        })
+        const result = response.ok ? ((await response.json()) as Session) : null
         if (!active || loggingOut.current) return
         current.current = result?.subject ? result : null
         setSession(current.current)
-      })
+      } catch {
+        if (active && !loggingOut.current && initial) setSession(null)
+      } finally {
+        refreshing = false
+        initial = false
+      }
+    }
+    const unsubscribe = subscribeToAuthChange(() => void refresh())
+    void refresh()
     return () => {
       active = false
+      unsubscribe()
     }
   }, [])
 

@@ -381,8 +381,19 @@ export default function WelcomeGuide({
   const installed = extension?.installed ?? lastInstalled
 
   // Wait for account history on install arrivals before showing the guide.
-  const holding = fromInstall && landing === 'loading'
-  const panel = welcomePanel({ signedIn, landing, fromInstall, installed })
+  const computedPanel = welcomePanel({
+    signedIn,
+    landing,
+    fromInstall,
+    installed,
+  })
+  const [hasShownArticle, setHasShownArticle] = useState(false)
+  if (!hasShownArticle && computedPanel === 'sample-article')
+    setHasShownArticle(true)
+  const keepArticle =
+    hasShownArticle && landing === 'loading' && installed === true
+  const holding = fromInstall && landing === 'loading' && !keepArticle
+  const panel = keepArticle ? 'sample-article' : computedPanel
 
   return (
     <>
@@ -418,7 +429,7 @@ export default function WelcomeGuide({
               {stepList(progress.steps, skipPin)}
               <SkipSetup onClick={skipSetup} signedIn={signedIn === true} />
             </>
-          ) : landing === 'steps' ? (
+          ) : landing === 'steps' || keepArticle ? (
             <>
               <h1 className="text-2xl font-bold">
                 {t('title', { site: SITE.name })}

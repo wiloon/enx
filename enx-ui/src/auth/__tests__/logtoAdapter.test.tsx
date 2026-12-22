@@ -191,3 +191,22 @@ it('gates the app during logout until a pending refresh finishes', async () => {
     fetchStub.mock.calls.filter(([url]) => url === '/auth/logto/token')
   ).toHaveLength(1)
 })
+
+it('rechecks the provider on refocus after a failed session check', async () => {
+  global.fetch = jest
+    .fn()
+    .mockResolvedValueOnce(response({ subject: null }))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(response({ subject: 'account-b', name: 'Reader' }))
+  const { Provider } = getAuthAdapter()
+  render(
+    <Provider language="en">
+      <Consumer />
+    </Provider>
+  )
+  await screen.findByText('signed out')
+  await act(async () => fireEvent.focus(window))
+  expect(screen.getByText('signed out')).toBeInTheDocument()
+  await act(async () => fireEvent.focus(window))
+  expect(await screen.findByText('Reader|')).toBeInTheDocument()
+})
