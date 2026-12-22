@@ -21,24 +21,50 @@ async function seedTheme(page: Page, preference: string) {
   }, preference)
 }
 
-test('the website stays light when theme switching is disabled by default', async ({
-  page,
-}) => {
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await seedTheme(page, 'dark')
+for (const [origin, enabled] of [
+  [CN_ORIGIN, false],
+  [ZH_ORIGIN, true],
+] as const) {
+  test(`public theme policy reports switching enabled=${enabled}`, async ({
+    request,
+  }) => {
+    const response = await request.get(`${origin}/theme-policy`, {
+      maxRedirects: 0,
+    })
+    expect(response.status()).toBe(200)
+    expect(response.headers()['cache-control']).toBe('no-store')
+    expect(await response.json()).toEqual({ themeSwitchEnabled: enabled })
+  })
+}
 
-  await page.goto('/')
-  const root = page.locator('html')
-  await expect(root).toHaveAttribute('data-initial-theme', 'light')
-  await expect(root).toHaveCSS('color-scheme', 'light')
-  const footer = page.getByRole('contentinfo')
-  await expect(footer).toBeAttached()
-  await expect(footer.getByRole('radiogroup')).toHaveCount(0)
+for (const preference of ['dark', 'system'] as const) {
+  test(`the website stays light with saved ${preference} when switching is disabled by default`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await seedTheme(page, preference)
 
-  await page.emulateMedia({ colorScheme: 'light' })
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await expect(root).toHaveCSS('color-scheme', 'light')
-})
+    await page.goto('/')
+    const root = page.locator('html')
+    await expect(root).toHaveAttribute('data-initial-theme', 'light')
+    await expect(root).toHaveCSS('color-scheme', 'light')
+    const footer = page.getByRole('contentinfo')
+    await expect(footer).toBeAttached()
+    await expect(footer.getByRole('radiogroup')).toHaveCount(0)
+
+    const storedTheme = () =>
+      page.evaluate(() => ({
+        preference: localStorage.getItem('enx-theme-preference'),
+        savedAt: localStorage.getItem('enx-theme-saved-at'),
+      }))
+    expect(await storedTheme()).toEqual({ preference, savedAt: '10' })
+
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect(root).toHaveCSS('color-scheme', 'light')
+    expect(await storedTheme()).toEqual({ preference, savedAt: '10' })
+  })
+}
 
 for (const preference of ['light', 'dark', 'system'] as const) {
   for (const colorScheme of ['light', 'dark'] as const) {

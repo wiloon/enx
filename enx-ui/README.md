@@ -68,6 +68,10 @@ The production image is built by the Cloud Native Buildpack in `cnb/nextjs-stand
 
 Set `ENX_THEME_SWITCH_ENABLED=true` in the running website deployment to show the theme selector in the site footer and on `/settings`. The default is light only. With the flag off, the website renders in light mode from first paint and hides both controls. This setting takes effect on a server restart with the same build.
 
+For the first international production release, set `ENX_THEME_SWITCH_ENABLED=false` in AWS (wiloon/w10n-config#906). Only the literal value `true` enables switching. Locked mode preserves the timestamped browser-local theme preference and ignores OS appearance changes.
+
+Compatible extensions (wiloon/enx#2209) read `GET /theme-policy` on their configured website origin. The public, unlocalized endpoint returns HTTP 200 with exactly `{ "themeSwitchEnabled": boolean }` and `Cache-Control: no-store`. It requires no authentication, exposes no account data, and reads the deployment's runtime setting. Existing extension origin permissions and theme preference messages continue to apply.
+
 ## 运行时配置：版本（EDITION）与认证（AUTH_PROVIDER）
 
 同一个镜像通过运行时环境变量选择版本，不需要重新构建（ADR-031）。启动器 `scripts/launch.mjs` 在启动时校验，非法值会直接退出并在日志中指出变量名。

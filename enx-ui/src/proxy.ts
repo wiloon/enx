@@ -4,7 +4,11 @@ import { getAuthAdapter } from '@/auth'
 import { routingFor } from '@/i18n/routing'
 import { apiProxyUrl, isApiPath } from '@/lib/apiProxy'
 import { isCnDisabledPath, resolveEdition } from '@/lib/edition'
-import { serverReviewMode, serverUiLanguageConfig } from '@/lib/runtimeEnv'
+import {
+  serverReviewMode,
+  serverUiLanguageConfig,
+  themeSwitchEnabled,
+} from '@/lib/runtimeEnv'
 import {
   PATHNAME_HEADER,
   isLocalisedPath,
@@ -56,6 +60,13 @@ function handleI18nRouting(req: NextRequest, defaultLanguage: UiLanguage) {
 export default function proxy(req: NextRequest, event: NextFetchEvent) {
   const { pathname } = req.nextUrl
   if (isApiPath(pathname)) return relayToApi(req)
+  // Compatible extensions read deployment policy without a website session.
+  if (pathname === '/theme-policy' && req.method === 'GET') {
+    return NextResponse.json(
+      { themeSwitchEnabled: themeSwitchEnabled() },
+      { headers: { 'Cache-Control': 'no-store' } }
+    )
+  }
   // The Logto SDK owns its local callback and session routes. They must not
   // enter the API relay, localization, or another provider's middleware.
   if (pathname.startsWith('/auth/logto/')) {

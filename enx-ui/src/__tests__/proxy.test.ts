@@ -30,6 +30,30 @@ describe('proxy', () => {
     process.env = savedEnv
   })
 
+  it.each([
+    [undefined, false],
+    ['false', false],
+    ['true', true],
+    ['yes', false],
+  ])('serves public theme policy for %s', async (setting, enabled) => {
+    if (setting === undefined) delete process.env.ENX_THEME_SWITCH_ENABLED
+    else process.env.ENX_THEME_SWITCH_ENABLED = setting
+
+    const res = await proxy(
+      new NextRequest('https://enx.example/theme-policy', {
+        headers: { 'accept-language': 'zh' },
+      }),
+      event
+    )
+
+    if (!res) throw new Error('Expected a public HTTP response')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('cache-control')).toBe('no-store')
+    expect(res.headers.get('content-type')).toContain('application/json')
+    expect(await res.json()).toEqual({ themeSwitchEnabled: enabled })
+    expect(handle).not.toHaveBeenCalled()
+  })
+
   it('rewrites /api/* to API_BASE_URL, keeping path and query', () => {
     process.env.API_BASE_URL = 'http://enx-api.enx.svc:8091/'
 
