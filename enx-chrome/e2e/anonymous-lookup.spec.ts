@@ -208,7 +208,13 @@ for (const theme of ['light', 'dark'] as const) {
       expect(call.headers, call.url).not.toHaveProperty('authorization')
     }
 
-    await signIn.click()
+    // Exercise both sign-in entry points across the two browser cases.
+    if (theme === 'dark') {
+      await report.click()
+      await popover.getByRole('button', { name: 'Sign in to send feedback' }).click()
+    } else {
+      await signIn.click()
+    }
     await expect
       .poll(() =>
         context
