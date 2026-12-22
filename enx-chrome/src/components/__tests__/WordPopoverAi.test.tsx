@@ -212,7 +212,7 @@ describe('a definition', () => {
 
     expect(
       screen.getByText(
-        (_, el) => el?.tagName === 'P' && el.textContent === 'v. 跑'
+        (_, el) => el?.tagName === 'P' && el.textContent === 'verb 跑'
       )
     ).toBeInTheDocument()
     expect(screen.queryByTestId('word-popover-ai-badge')).toBeNull()
@@ -234,7 +234,7 @@ describe('a definition', () => {
     expect(screen.getByTestId('word-popover-ai-badge')).toHaveTextContent('AI')
     expect(
       screen.getByTestId('word-popover-ai-badge').parentElement
-    ).toHaveTextContent('n. 很有魅力的人')
+    ).toHaveTextContent('noun 很有魅力的人')
   })
 })
 
@@ -377,10 +377,11 @@ describe('the one-time notice', () => {
 
 it('renders each POS label separately while keeping the definition intact', () => {
   renderPopover({ current: word({ Chinese: 'adj. foo; n. bar' }) })
-  const adjective = screen.getByText('adj.', { exact: true })
-  const noun = screen.getByText('n.', { exact: true })
+  const adjective = screen.getByText('adj', { exact: true })
+  const noun = screen.getByText('noun', { exact: true })
   expect(adjective).not.toBe(noun)
-  expect(adjective.parentElement!.textContent).toBe('adj. foo; n. bar')
+  expect(adjective.parentElement!.textContent).toBe('adj foo; noun bar')
+  expect(noun).toHaveClass('bg-muted', 'text-muted-foreground')
 })
 
 it('keeps the badge inline and opens its menu below the definition with an options link', async () => {

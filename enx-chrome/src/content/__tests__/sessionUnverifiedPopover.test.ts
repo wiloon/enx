@@ -311,7 +311,7 @@ describe('an AI lookup whose session is unverified', () => {
     ])
     expect(lookups()).toHaveLength(1)
     expect(inPopover('word-popover-unverified')).toBeNull()
-    expect(inPopover('word-popover-content')).toHaveTextContent('n. 狐狸（AI）')
+    expect(inPopover('word-popover-content')).toHaveTextContent('noun 狐狸（AI）')
   })
 })
 

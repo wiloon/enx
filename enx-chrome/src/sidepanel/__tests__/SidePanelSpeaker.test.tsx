@@ -143,7 +143,7 @@ describe('a word card', () => {
     await act(async () => dictionary.resolve(defined()))
 
     // The AI half is still loading; the definition alone enables the speaker.
-    expect(card).toHaveTextContent('adj. 很棒的')
+    expect(card).toHaveTextContent('adj 很棒的')
     expect(card).not.toHaveTextContent('Loading phonetics')
     const speaker = within(card).getByTestId(
       'sidepanel-play-pronunciation-great'

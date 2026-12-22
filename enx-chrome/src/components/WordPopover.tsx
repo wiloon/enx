@@ -34,7 +34,7 @@ import { billingUrl } from '@/lib/aiLookup'
 import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import type { WordData } from '@/types'
 import { SUPPORT_EMAIL } from '@/lib/definitionFeedback'
-import { splitDefinition } from '@/lib/definitionParts'
+import { DefinitionText } from './DefinitionText'
 import { externalDictionaryUrl } from '@/lib/externalDictionary'
 import { offersUpgrade } from '@/lib/rateLimit'
 import { lookupCountLabel } from '@/lib/lookupCount'
@@ -101,8 +101,7 @@ function EnglishSensesList({
           key={`${sense.pos}-${index}-${sense.gloss}`}
           data-testid="word-popover-sense"
         >
-          <span className="text-muted-foreground">{sense.pos}</span>{' '}
-          {sense.gloss}
+          <DefinitionText text={sense.gloss ?? ''} pos={sense.pos ?? ''} />
           {sense.example && (
             <span className="mt-0.5 block text-muted-foreground italic">
               {sense.example}
@@ -251,16 +250,7 @@ export default function WordPopover({
     rootRef.current?.focus()
   }, [])
 
-  const definition = splitDefinition(currentWord?.Chinese ?? '').map(
-    (part, index) =>
-      part.partOfSpeech ? (
-        <span key={index} className="text-muted-foreground">
-          {part.text}
-        </span>
-      ) : (
-        part.text
-      )
-  )
+  const definition = <DefinitionText text={currentWord?.Chinese ?? ''} />
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') {

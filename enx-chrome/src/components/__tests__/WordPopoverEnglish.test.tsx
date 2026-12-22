@@ -89,11 +89,15 @@ it('shows the lemma note, one US pronunciation, and at most four senses', () => 
   expect(screen.getByTestId('word-popover-header')).toHaveTextContent('/lɛft/')
   const senses = screen.getAllByTestId('word-popover-sense')
   expect(senses).toHaveLength(4)
-  expect(senses[0]).toHaveTextContent('n The west side.')
+  expect(senses[0]).toHaveTextContent('noun The west side.')
   expect(senses[0]).toHaveTextContent('On the left.')
+  expect(senses[0].firstElementChild).toHaveClass(
+    'bg-muted',
+    'text-muted-foreground'
+  )
   expect(senses.map(s => s.textContent)).toEqual([
-    'n The west side.On the left.',
-    'n Permission to go.',
+    'noun The west side.On the left.',
+    'noun Permission to go.',
     'adj Remaining.',
     'adj Of the left hand.',
   ])
@@ -187,9 +191,12 @@ it('shows an AI badge and at most four senses for an English AI result', () => {
 })
 
 it('shows the AI notice in English mode', () => {
-  renderPopover(word({ Origin: 'ai', Senses: [{ pos: 'noun', gloss: 'A thing.' }] }), {
-    notice: { show: true, offerStop: false },
-  })
+  renderPopover(
+    word({ Origin: 'ai', Senses: [{ pos: 'noun', gloss: 'A thing.' }] }),
+    {
+      notice: { show: true, offerStop: false },
+    }
+  )
 
   expect(screen.getByTestId('word-popover-ai-notice')).toBeInTheDocument()
 })
