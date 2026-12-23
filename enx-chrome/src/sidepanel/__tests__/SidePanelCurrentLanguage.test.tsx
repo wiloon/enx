@@ -128,7 +128,13 @@ const clickEnglishBeforeTheFirstAnswer = async () => {
 }
 
 describe('the current explanation language switch', () => {
-  it.each([true, false])('waits for confirmed preferences and captures the language (switch enabled: %s)', async enabled => {
+  it.each([
+    { enabled: true, recovers: false },
+    { enabled: false, recovers: false },
+    { enabled: true, recovers: true },
+    { enabled: false, recovers: true },
+  ])('waits for confirmed preferences and captures the language ($enabled, recovery: $recovers)', async ({ enabled, recovers }) => {
+    if (recovers) tabValue[TAB] = 'en'
     installed.seedSession({ [panelHistoryKey(TAB)]: { ...emptyPanelHistory(), entries: [{
       kind: 'sentence', id: 'saved', sentence: 'Cats are great.', clickedWord: '',
       status: 'loaded', chinese: 'Great pets.', chineseLanguage: 'en', errorMessage: '', words: [],
@@ -154,9 +160,16 @@ describe('the current explanation language switch', () => {
     const data = (effective: string) => ({ ...preferencesData(effective),
       explanationLanguageSwitch: { effective: enabled, value: enabled, editable: true },
     })
-    await act(async () => confirm({ success: true, data: data('zh-Hans') }))
+    if (recovers) {
+      await act(async () => confirm({ success: false }))
+      await act(async () => click())
+      expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'getOneWord' }))
+      await act(async () => installed.fireStorageChange({ [PREFERENCES_CACHE_KEY]: { newValue: data('zh-Hans') } }, 'local'))
+    } else {
+      await act(async () => confirm({ success: true, data: data('zh-Hans') }))
+    }
     if (enabled) {
-      await waitFor(async () => expect(await pressed('Simplified Chinese')).toBe('true'))
+      await waitFor(async () => expect(await pressed(recovers ? 'English' : 'Simplified Chinese')).toBe('true'))
       click()
       await hear(changed('en'), TAB)
     } else {
@@ -166,7 +179,7 @@ describe('the current explanation language switch', () => {
       click()
     }
     await waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'getOneWord', word: 'cats', explanationLanguage: enabled ? 'zh-Hans' : 'en',
+      type: 'getOneWord', word: 'cats', explanationLanguage: enabled && !recovers ? 'zh-Hans' : 'en',
     })))
   })
 
