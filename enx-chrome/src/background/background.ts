@@ -496,9 +496,11 @@ const makeAccountSession = () =>
     invalidate: async cause => {
       dictionaryCacheGeneration++
       resetAssumedExplanationLanguage()
-      // Finish discarding an interrupted publication before exposing the next account.
-      await pendingPreferencePublication
-      return notifyAccountChange(cause)
+      // Fence readers immediately while an interrupted publication is discarded.
+      await Promise.all([
+        notifyAccountChange(cause),
+        pendingPreferencePublication,
+      ])
     },
   })
 let accountSession = makeAccountSession()

@@ -111,6 +111,7 @@ import type { AuthClient } from '@/lib/auth'
 import { TOGGLE_LEARNING_MODE_COMMAND } from '@/lib/learningModeCommand'
 import { sanitizePageUrl } from '@/lib/pageReport'
 import { ACCOUNT_CHANGED_MESSAGE } from '@/lib/panelAccountFence'
+import { readCachedPreferences } from '@/lib/serverPreferences'
 import {
   makeApiRequest,
   NETWORK_ERROR_MESSAGE,
@@ -1869,7 +1870,10 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
     const key = 'enx-server-preferences-cache'
     const started = deferred<void>()
     const held = deferred<void>()
-    const stored: Record<string, unknown> = {}
+    const stored: Record<string, unknown> = {
+      [key]: { owner: clerkUserId, data: prefs(false) },
+    }
+    jest.mocked(chrome.storage.local.get).mockImplementation(async () => stored)
     jest.mocked(chrome.storage.local.set).mockImplementation(async items => {
       if (key in items) {
         started.resolve()
@@ -1883,6 +1887,23 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
     jest.mocked(fetch).mockResolvedValue(jsonResponse(200, prefs(true)) as Response)
     const read = callWorker({ type: 'getPreferences' })
     await started.promise
+    const ownershipSent = deferred<void>()
+    const deliverOwnership = deferred<void>()
+    ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(async (message, callback) => {
+      if (message.type === 'learningAccess') {
+        const response = await callWorker(message)
+        expect(response).toMatchObject({ access: 'signed-in', subject: clerkUserId })
+        ownershipSent.resolve()
+        await deliverOwnership.promise
+        callback(response)
+      } else {
+        for (const [listener] of jest.mocked(chrome.runtime.onMessage.addListener).mock.calls) {
+          listener(message, {}, () => {})
+        }
+      }
+    })
+    const cached = readCachedPreferences()
+    await ownershipSent.promise
     if (transition === 'replacement') clerkUserId = 'user-b'
     let transitioned = false
     const invalidate = callWorker({ type: transition === 'replacement' ? 'learningAccess' : 'accountSignedOut' }).then(() => {
@@ -1890,11 +1911,15 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
     })
     await new Promise(resolve => setTimeout(resolve, 0))
     const transitionedBeforeCleanup = transitioned
+    deliverOwnership.resolve()
+    const cachedDuringCleanup = await cached
     held.resolve()
     await invalidate
     expect(await read).toMatchObject({ success: false })
     expect(transitionedBeforeCleanup).toBe(false)
     expect(stored[key]).toBeUndefined()
+    expect(cachedDuringCleanup).toBeNull()
+    clerkUserId = 'user-a'
   })
 
   it('serializes concurrent writes and leaves the latest confirmed snapshot', async () => {
