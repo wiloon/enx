@@ -1700,7 +1700,7 @@ const readStatusCapability = async (): Promise<boolean | undefined> => {
     })
   }
   const check = statusCapability
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let timer: number | undefined
   try {
     const value = await Promise.race([
       check.result,
