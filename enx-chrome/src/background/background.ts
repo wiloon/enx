@@ -186,7 +186,11 @@ let anonymousDeviceId = createAnonymousDeviceId(localStore)
 
 const getAuthClient = (): Promise<AuthClient> => {
   if (!authClientPromise) {
-    authClientPromise = authAdapter.createClient()
+    const current = Promise.resolve(authAdapter.createClient()).catch(error => {
+      if (authClientPromise === current) authClientPromise = null
+      throw error
+    })
+    authClientPromise = current
   }
   return authClientPromise
 }
@@ -1672,6 +1676,47 @@ const handleSignedInReturn = async (): Promise<{
   return { ok: true, returned: true }
 }
 
+// Leave time for the website's 2000 ms external-message deadline. A slow
+// check continues in the worker so the next poll can use its result.
+const STATUS_CAPABILITY_WAIT_MS = 1000
+let statusCapability:
+  | {
+      generation: number
+      result: Promise<boolean | undefined>
+    }
+  | undefined
+
+const readStatusCapability = async (): Promise<boolean | undefined> => {
+  if (statusCapability?.generation !== sessionGeneration) {
+    const result = learningAccess
+      .requiresSignInForLearningMode()
+      .catch(() => undefined)
+    const check = { generation: sessionGeneration, result }
+    statusCapability = check
+    void result.then(value => {
+      if (value === undefined && statusCapability === check) {
+        statusCapability = undefined
+      }
+    })
+  }
+  const check = statusCapability
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const value = await Promise.race([
+      check.result,
+      new Promise<undefined>(resolve => {
+        timer = setTimeout(resolve, STATUS_CAPABILITY_WAIT_MS)
+      }),
+    ])
+    if (value !== undefined && statusCapability === check) {
+      statusCapability = undefined
+    }
+    if (check.generation === sessionGeneration) return value
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 // ADR-019 / ADR-020 / ADR-087: the one web -> extension channel. Only enx-ui's own
 // origins can reach it (also enforced by manifest `externally_connectable`,
 // stamped from the same target config at build time), and the vocabulary is a
@@ -1692,12 +1737,14 @@ chrome.runtime.onMessageExternal.addListener(
       return false
     }
 
-    // ADR-047 Decision 4: read-only, for /welcome's checklist. Signed-in
-    // state comes from the page's own Clerk, not from here.
+    // ADR-047 Decision 4: read-only, for /welcome's checklist. The
+    // activation requirement follows the extension's learning access policy.
     if (type === 'enx:status') {
       void (async () => {
         // Answer even if Chrome can't say: the page reads a missing answer
         // as "not installed".
+        const generation = sessionGeneration
+        const capability = readStatusCapability()
         const isOnToolbar = await chrome.action
           .getUserSettings()
           .then(settings => settings.isOnToolbar)
@@ -1708,10 +1755,15 @@ chrome.runtime.onMessageExternal.addListener(
         } catch {
           // Older or unavailable commands API must not suppress status.
         }
+        const requiresSignInForLearningMode = await capability
         sendResponse({
           ok: true,
           version: chrome.runtime.getManifest().version,
           isOnToolbar,
+          ...(requiresSignInForLearningMode !== undefined &&
+          generation === sessionGeneration
+            ? { requiresSignInForLearningMode }
+            : {}),
           ...(shortcut ? { shortcut } : {}),
         })
       })()

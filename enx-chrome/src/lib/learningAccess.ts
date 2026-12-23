@@ -84,12 +84,13 @@ export const createLearningAccess = (deps: LearningAccessDeps) => {
   const check = async (): Promise<{
     access: LearningAccess
     confirmed: boolean
+    sessionKnown: boolean
   }> => {
     if (
       anonymousGeneration === deps.generation() &&
       !(await deps.everSignedIn.isSet())
     ) {
-      return { access: 'anonymous', confirmed: true }
+      return { access: 'anonymous', confirmed: true, sessionKnown: true }
     }
     const asked = deps.generation()
     const session = await deps.sessionState()
@@ -100,10 +101,17 @@ export const createLearningAccess = (deps: LearningAccessDeps) => {
     } else {
       anonymousGeneration = undefined
     }
-    return { access, confirmed }
+    return { access, confirmed, sessionKnown: session !== 'unknown' }
   }
 
   return {
+    requiresSignInForLearningMode: async (): Promise<boolean | undefined> => {
+      const generation = deps.generation()
+      const { access, sessionKnown } = await check()
+      if (sessionKnown && generation === deps.generation()) {
+        return !mayTurnOnLearningMode(access)
+      }
+    },
     current: async (): Promise<LearningAccess> => (await check()).access,
     // Only a confirmed absent session: a failed check keeps today's
     // "couldn't reach the sign-in service". With the flag set this needs no
