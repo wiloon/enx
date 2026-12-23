@@ -66,7 +66,7 @@ The production image is built by the Cloud Native Buildpack in `cnb/nextjs-stand
 
 ## Website theme switching
 
-Set `ENX_THEME_SWITCH_ENABLED=true` in the running website deployment to show the theme selector in the site footer and on `/settings`. The default is light only. With the flag off, the website renders in light mode from first paint and hides both controls. This setting takes effect on a server restart with the same build.
+Set `ENX_THEME_SWITCH_ENABLED=true` in the running website deployment to enable the theme selector in the site footer and on `/settings`. The default is light only. With the flag off, the website renders in light mode from first paint and hides the footer selector. Settings displays Light with all theme choices disabled and explains that theme switching is unavailable in this release. This setting takes effect on a server restart with the same build.
 
 For the first international production release, set `ENX_THEME_SWITCH_ENABLED=false` in AWS (wiloon/w10n-config#906). Only the literal value `true` enables switching. Locked mode preserves the timestamped browser-local theme preference and ignores OS appearance changes.
 

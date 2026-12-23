@@ -80,12 +80,33 @@ beforeEach(() => {
   })
 })
 
-it('keeps Appearance hidden on the default release', async () => {
+it('shows locked Light appearance on the default release', async () => {
   api.getPreferences.mockResolvedValue({ success: true, data: subscriber })
   renderPage()
 
   expect(await aiSwitch()).toBeVisible()
-  expect(screen.queryByText('Appearance')).toBeNull()
+  expect(screen.getByText('Appearance')).toBeVisible()
+  expect(
+    screen.getByText('Theme switching is unavailable in this release.')
+  ).toBeVisible()
+  expect(screen.getByRole('radio', { name: 'Light' })).toBeChecked()
+  for (const choice of screen.getAllByRole('radio')) {
+    expect(choice).toBeDisabled()
+  }
+})
+
+it('keeps Appearance selectable when switching is enabled', async () => {
+  setRuntimeEnv({ ENX_THEME_SWITCH_ENABLED: 'true' })
+  api.getPreferences.mockResolvedValue({ success: true, data: subscriber })
+  renderPage()
+  expect(await aiSwitch()).toBeVisible()
+  expect(screen.getByRole('radio', { name: 'System' })).toBeChecked()
+  for (const choice of screen.getAllByRole('radio')) {
+    expect(choice).toBeEnabled()
+  }
+  expect(
+    screen.queryByText('Theme switching is unavailable in this release.')
+  ).toBeNull()
 })
 
 it('shows the switch on for a subscriber, whose default is on', async () => {

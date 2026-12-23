@@ -15,18 +15,23 @@ export default function SegmentedControl<T extends string>({
   value,
   options,
   onChange,
+  disabled = false,
 }: {
   name: string
   label: string
   value: T
   options: { value: T; label: string; title?: string }[]
   onChange: (value: T) => void
+  disabled?: boolean
 }) {
   return (
     <div
       role="radiogroup"
       aria-label={label}
-      className="inline-flex rounded-lg border bg-muted/40 p-0.5"
+      className={cn(
+        'inline-flex rounded-lg border bg-muted/40 p-0.5',
+        disabled && 'max-w-full flex-wrap'
+      )}
     >
       {options.map((option) => {
         const selected = option.value === value
@@ -35,10 +40,14 @@ export default function SegmentedControl<T extends string>({
             key={option.value}
             title={option.title}
             className={cn(
-              'cursor-pointer rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+              'rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+              disabled ? 'cursor-default' : 'cursor-pointer',
               selected
-                ? 'bg-card text-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
+                ? cn('bg-card text-foreground', !disabled && 'shadow-sm')
+                : cn(
+                    'text-muted-foreground',
+                    !disabled && 'hover:text-foreground'
+                  )
             )}
           >
             <input
@@ -46,6 +55,7 @@ export default function SegmentedControl<T extends string>({
               name={name}
               value={option.value}
               checked={selected}
+              disabled={disabled}
               onChange={() => onChange(option.value)}
               className="sr-only"
             />
