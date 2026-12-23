@@ -20,21 +20,21 @@ func pronunciationOptions(t *testing.T, input []byte) Options {
 }
 
 func TestPronunciationCandidates(t *testing.T) {
-	input := gzipped(t, []byte(`{"word":"went","lang_code":"en","pos":"verb","sounds":[{"audio":"went.ogg","ipa":"/wɛnt/","tags":["US"]},{"audio":"go.ogg","form":"go"},{"audio":"went.ogg","ipa":"/wɛnt/","tags":["US"]},{"audio":"went.ogg","ipa":"/different/"},{"audio":"unknown.ogg","form":""},{"ipa":"/adjacent/"},{"audio":" "}]}
+	input := gzipped(t, []byte(`{"word":"went","lang_code":"en","pos":"verb","senses":[{"form_of":[{"word":"go"}]}],"sounds":[{"audio":"went.ogg","ipa":"/wɛnt/","tags":["US"]},{"audio":"go.ogg","form":"go"},{"audio":"went.ogg","ipa":"/wɛnt/","tags":["US"]},{"audio":"went.ogg","ipa":"/different/"},{"audio":"unknown.ogg","form":""},{"ipa":"/adjacent/"},{"audio":" "}]}
 {"word":"Dog’s","lang_code":"en","sounds":[{"audio":"dog's.ogg"}]}
-{"word":"read","lang_code":"en","pos":"verb","senses":[{"glosses":["interpret text"]}],"sounds":[{"audio":"read.ogg","ipa":"/riːd/","sense":"present"}]}
+{"word":"read","lang_code":"en","pos":"verb","senses":[{"glosses":["interpret text"],"senseid":["en:read:1"]}],"sounds":[{"audio":"read.ogg","ipa":"/riːd/","sense":"present"}]}
 {"word":"read","lang_code":"en","pos":"verb","sounds":[{"audio":"read.ogg","ipa":"/rɛd/"}]}
 {"lang_code":"fr","word":"went","sounds":[{"audio":"fr.ogg"}]}`))
 	opts := pronunciationOptions(t, input)
 	if err := os.WriteFile(filepath.Join(filepath.Dir(opts.Input), "SHA256SUMS"), []byte(fmt.Sprintf("%x  input.jsonl.gz\n", sha256.Sum256(input))), 0600); err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf(`{"key":"went","file":"went.ogg","entry":{"word":"went","pos":"verb"},"recording":{"audio":"went.ogg","ipa":"/wɛnt/","tags":["US"]}}
-{"key":"go","file":"go.ogg","entry":{"word":"went","pos":"verb"},"recording":{"audio":"go.ogg","form":"go"}}
-{"key":"went","file":"went.ogg","entry":{"word":"went","pos":"verb"},"recording":{"audio":"went.ogg","ipa":"/different/"}}
-{"file":"unknown.ogg","entry":{"word":"went","pos":"verb"},"recording":{"audio":"unknown.ogg","form":""}}
+	want := fmt.Sprintf(`{"key":"went","file":"went.ogg","entry":{"word":"went","pos":"verb","senses":[{"form_of":[{"word":"go"}]}]},"recording":{"audio":"went.ogg","ipa":"/wɛnt/","tags":["US"]}}
+{"key":"go","file":"go.ogg","entry":{"word":"went","pos":"verb","senses":[{"form_of":[{"word":"go"}]}]},"recording":{"audio":"go.ogg","form":"go"}}
+{"key":"went","file":"went.ogg","entry":{"word":"went","pos":"verb","senses":[{"form_of":[{"word":"go"}]}]},"recording":{"audio":"went.ogg","ipa":"/different/"}}
+{"file":"unknown.ogg","entry":{"word":"went","pos":"verb","senses":[{"form_of":[{"word":"go"}]}]},"recording":{"audio":"unknown.ogg","form":""}}
 {"key":"dog's","file":"dog's.ogg","entry":{"word":"Dog’s"},"recording":{"audio":"dog's.ogg"}}
-{"key":"read","file":"read.ogg","entry":{"word":"read","pos":"verb","senses":[{"glosses":["interpret text"]}]},"recording":{"audio":"read.ogg","ipa":"/riːd/","sense":"present"}}
+{"key":"read","file":"read.ogg","entry":{"word":"read","pos":"verb","senses":[{"glosses":["interpret text"],"senseid":["en:read:1"]}]},"recording":{"audio":"read.ogg","ipa":"/riːd/","sense":"present"}}
 {"key":"read","file":"read.ogg","entry":{"word":"read","pos":"verb"},"recording":{"audio":"read.ogg","ipa":"/rɛd/"}}
 {"format_version":1,"source_date":"2026-10-30","input_sha256":"%x"}
 `, sha256.Sum256(input))

@@ -79,9 +79,13 @@ type recordingContext struct {
 	Pos             string  `json:"pos,omitempty"`
 	EtymologyNumber *number `json:"etymology_number,omitempty"`
 	Senses          []struct {
-		Glosses []string `json:"glosses,omitempty"`
-		Tags    []string `json:"tags,omitempty"`
-		ID      string   `json:"id,omitempty"`
+		Glosses    []string `json:"glosses,omitempty"`
+		RawGlosses []string `json:"raw_glosses,omitempty"`
+		Tags       []string `json:"tags,omitempty"`
+		ID         string   `json:"id,omitempty"`
+		SenseID    []string `json:"senseid,omitempty"`
+		FormOf     []target `json:"form_of,omitempty"`
+		AltOf      []target `json:"alt_of,omitempty"`
 	} `json:"senses,omitempty"`
 }
 

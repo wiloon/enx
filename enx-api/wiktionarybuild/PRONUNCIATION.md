@@ -22,7 +22,7 @@ Each candidate line contains:
 - `file`: the source `audio` filename identifying the Commons recording. Commons
   resolution and licence verification happen downstream (#2327).
 - `entry`: enclosing word, POS, etymology number and available sense glosses,
-  tags and IDs. These are context, including for other-form recordings.
+  tags, IDs and form/alternative-of relations. These are context, including for other-form recordings.
 - `recording`: the original sound object, including any recording-local IPA,
   tags, accent, POS, sense, form and other evidence. Adjacent sounds and entry
   senses supply no recording-local evidence.
