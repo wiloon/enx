@@ -2216,7 +2216,7 @@ function SidePanelContent({ effectiveLanguage }: { effectiveLanguage: Explanatio
         </button>
       </PanelToolbar>
 
-      <div className="space-y-3">
+      <div data-testid="sidepanel-history-entries" className="space-y-3">
         {groups.map(variants => {
           const entry = variants[0]
           return entry.kind === 'sentence' ? (

@@ -130,6 +130,19 @@ describe('clickWord uses the current explanation language', () => {
     expect(result.state.entries).toEqual(entries)
   })
 
+  it('inserts a missing top-level variant directly below the visible source group', async () => {
+    const source = topWord('alpha')
+    const sourceEnglish = topWord('alpha', { explanationLanguage: 'en' })
+    const target = topWord('cats')
+    const between = sentence()
+    const store = await seeded([source, between, sourceEnglish, target])
+    const result = await store.clickWord(TAB, 'cats', 'alpha cats', undefined, 'en', wordCardId('alpha', 'en'))
+    expect(result.plan).toEqual([expect.objectContaining({ type: 'fetchWordContext', explanationLanguage: 'en', counts: true })])
+    expect(result.state.entries).toEqual([
+      source, target, expect.objectContaining({ word: 'cats', explanationLanguage: 'en' }), between, sourceEnglish,
+    ])
+  })
+
   it('adds only the missing language to a group above and flashes it', async () => {
     const store = await seeded([sentence({}, [word('cats'), word('alpha')])])
     const result = await store.clickWord(TAB, 'cats', 'alpha cats', SENTENCE_ID, 'en', 'alpha')
