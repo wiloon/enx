@@ -892,13 +892,33 @@ describe('hover sentence translate send and highlight', () => {
     expect(translation).not.toHaveProperty('source')
   })
 
-  it('translates an oversized sentence without source data', async () => {
-    const sentence = `${'The reader turns another page '.repeat(40)}today.`
+  it.each([
+    ['hover', `${'The reader turns another page '.repeat(40)}today.`],
+    ['selection', `${'The reader turns another page '.repeat(20)}${'翻译'.repeat(150)}today.`],
+  ])('translates an oversized source from %s without source data', async (gesture, sentence) => {
     document.querySelector('#one')!.textContent = sentence
+    accessRead = () => ({ access: 'signed-in', subject: 'reader' })
     await enable()
-    await moveToWord('#one', 'reader')
-    await advancePastDwell()
-    await clickHoverButton()
+    if (gesture === 'hover') {
+      await moveToWord('#one', 'reader')
+      await advancePastDwell()
+      await clickHoverButton()
+    } else {
+      const paragraph = document.querySelector('#one')!
+      const range = document.createRange()
+      range.selectNodeContents(paragraph)
+      window.getSelection()!.removeAllRanges()
+      window.getSelection()!.addRange(range)
+      paragraph.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+      await settle()
+      expect(selectionButton()).not.toBeNull()
+      expect(sent.filter(m => m.type === 'openSentencePanel')).toEqual([])
+      selectionButton()!.shadowRoot!.querySelector('button')!.click()
+      await settle()
+    }
+    expect(sent.find(m => m.type === 'recordReadingPosition')).toMatchObject({
+      anchor: { sentence },
+    })
     const translation = sent.find(m => m.type === 'openSentencePanel')
     expect(translation).toMatchObject({ sentence })
     expect(translation).not.toHaveProperty('source')

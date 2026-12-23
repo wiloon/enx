@@ -221,6 +221,8 @@ test.describe('Article drag selection', () => {
       paragraph.id = 'selection-sample'
       paragraph.style.whiteSpace = 'break-spaces'
       paragraph.style.overflowWrap = 'anywhere'
+      // Keep both drag endpoints in the viewport even for unspaced Chinese.
+      paragraph.style.fontSize = '14px'
       element.after(paragraph)
     })
   })
@@ -229,8 +231,8 @@ test.describe('Article drag selection', () => {
     { name: 'unpunctuated Chinese', source: '请翻译这段没有标点的中文' },
     { name: 'short English-heavy mixed text', source: 'we review API 接口' },
     {
-      name: 'mixed text with a looked-up word',
-      source: 'companies use this 接口',
+      name: 'long mixed text with a looked-up word',
+      source: 'companies use this 接口 ' + '翻译'.repeat(250) + '𠀀',
       absorb: 'companies',
     },
   ]) {
@@ -251,7 +253,7 @@ test.describe('Article drag selection', () => {
         await lookedUp.getByTestId('word-popover-close').click()
       }
 
-      await translateSelection(page, source)
+      await translateSelection(page, ` ${source} `)
       await expect(panel.getByTestId('sidepanel-sentence')).toHaveText(source)
       await expect(panel.getByTestId('sidepanel-chinese')).toHaveText(CHINESE)
       const endpoint = absorb
@@ -276,21 +278,21 @@ test.describe('Article drag selection', () => {
   }
 
   const boundaries = [
-    { name: 'English', prefix: 'word '.repeat(79) + 'word', suffix: '!' },
+    { name: 'English', prefix: 'word '.repeat(199) + 'word', suffix: '!' },
     {
       name: 'unspaced Chinese',
-      prefix: '翻译'.repeat(199) + '文',
+      prefix: '翻译'.repeat(499) + '文',
       suffix: '字',
     },
     {
       name: 'mixed text ending in API',
-      prefix: '接口'.repeat(197) + '𠀀',
+      prefix: '接口'.repeat(497) + '𠀀',
       suffix: ', API',
     },
   ]
 
   for (const { name, prefix, suffix } of boundaries) {
-    test(`translates exactly 400 code points of ${name}`, async ({
+    test(`translates exactly 1000 code points of ${name}`, async ({
       page,
       context,
       extensionId,
@@ -304,7 +306,7 @@ test.describe('Article drag selection', () => {
       })
     })
 
-    test(`rejects 401 code points of ${name}`, async ({
+    test(`rejects 1001 code points of ${name}`, async ({
       page,
       context,
       extensionId,
@@ -312,11 +314,11 @@ test.describe('Article drag selection', () => {
       const panel = await openSidePanel(context, extensionId, PAGE_PATH)
       const reads = await dictionaryReads(context)
       const lookups = await wordLookupPosts(context)
-      await dragSelection(page, prefix + prefix[0] + suffix)
+      await dragSelection(page, ` ${prefix + prefix[0] + suffix} `)
       await expect(
         page.getByTestId('word-popover-sentence-panel-hint')
       ).toHaveText(
-        'Selection is too long. Narrow it down (at most 400 characters).'
+        'Selection is too long. Narrow it down (at most 1000 characters).'
       )
       await expect(
         page.getByRole('button', { name: 'Translate selection' })
