@@ -79,6 +79,9 @@ export interface LearningAccessDeps {
 // retry on every check; a cookie change starts a new generation.
 export const createLearningAccess = (deps: LearningAccessDeps) => {
   let anonymousGeneration: number | undefined
+  let statusCapability:
+    | { generation: number; result: Promise<boolean | undefined> }
+    | undefined
 
   // `confirmed`: the session is known to be absent, not just unchecked.
   const check = async (): Promise<{
@@ -104,14 +107,45 @@ export const createLearningAccess = (deps: LearningAccessDeps) => {
     return { access, confirmed, sessionKnown: session !== 'unknown' }
   }
 
+  const requiresSignInForLearningMode = async (): Promise<
+    boolean | undefined
+  > => {
+    const generation = deps.generation()
+    if (statusCapability?.generation !== generation) {
+      const result = check()
+        .then(({ access, sessionKnown }) => {
+          if (sessionKnown && generation === deps.generation()) {
+            return !mayTurnOnLearningMode(access)
+          }
+        })
+        .catch(() => undefined)
+      const capability = { generation, result }
+      statusCapability = capability
+      void result.then(value => {
+        if (value === undefined && statusCapability === capability) {
+          statusCapability = undefined
+        }
+      })
+    }
+    const capability = statusCapability
+    // Leave time for the website's 2000 ms external-message deadline.
+    // A slow check continues so subsequent polls can reuse its result.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const value = await Promise.race([
+        capability.result,
+        new Promise<undefined>(resolve => {
+          timer = setTimeout(resolve, 1000)
+        }),
+      ])
+      if (generation === deps.generation()) return value
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   return {
-    requiresSignInForLearningMode: async (): Promise<boolean | undefined> => {
-      const generation = deps.generation()
-      const { access, sessionKnown } = await check()
-      if (sessionKnown && generation === deps.generation()) {
-        return !mayTurnOnLearningMode(access)
-      }
-    },
+    requiresSignInForLearningMode,
     current: async (): Promise<LearningAccess> => (await check()).access,
     // Only a confirmed absent session: a failed check keeps today's
     // "couldn't reach the sign-in service". With the flag set this needs no

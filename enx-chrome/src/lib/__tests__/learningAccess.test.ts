@@ -114,6 +114,18 @@ describe('createLearningAccess', () => {
     }
   )
 
+  it.each(['present', 'absent'] as const)('reuses confirmed %s capability until session change', async session => {
+    const { access, sessionState, bumpGeneration } = setup(session, { flag: true })
+    const required = session === 'absent'
+    expect(await access.requiresSignInForLearningMode()).toBe(required)
+    expect(await access.requiresSignInForLearningMode()).toBe(required)
+    expect(sessionState).toHaveBeenCalledTimes(1)
+    bumpGeneration()
+    sessionState.mockResolvedValue(required ? 'present' : 'absent')
+    expect(await access.requiresSignInForLearningMode()).toBe(!required)
+    expect(sessionState).toHaveBeenCalledTimes(2)
+  })
+
   it('omits a capability superseded during the session check', async () => {
     const { access, sessionState, bumpGeneration } = setup('absent', {
       flag: true,
@@ -174,8 +186,7 @@ describe('createLearningAccess', () => {
 })
 
 describe('createAnonymousDeviceId (ADR-095 Decision 4)', () => {
-  const UUID =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
   it('creates one random UUID on first need and reuses it', async () => {
     const storage = memoryStorage()

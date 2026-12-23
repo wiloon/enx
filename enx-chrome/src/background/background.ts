@@ -1676,44 +1676,6 @@ const handleSignedInReturn = async (): Promise<{
   return { ok: true, returned: true }
 }
 
-// Leave time for the website's 2000 ms external-message deadline. A slow
-// check continues in the worker so the next poll can use its result.
-const STATUS_CAPABILITY_WAIT_MS = 1000
-let statusCapability:
-  | {
-      generation: number
-      result: Promise<boolean | undefined>
-    }
-  | undefined
-
-const readStatusCapability = async (): Promise<boolean | undefined> => {
-  if (statusCapability?.generation !== sessionGeneration) {
-    const result = learningAccess
-      .requiresSignInForLearningMode()
-      .catch(() => undefined)
-    const check = { generation: sessionGeneration, result }
-    statusCapability = check
-    void result.then(value => {
-      if (value === undefined && statusCapability === check) {
-        statusCapability = undefined
-      }
-    })
-  }
-  const check = statusCapability
-  let timer: number | undefined
-  try {
-    const value = await Promise.race([
-      check.result,
-      new Promise<undefined>(resolve => {
-        timer = setTimeout(resolve, STATUS_CAPABILITY_WAIT_MS)
-      }),
-    ])
-    if (check.generation === sessionGeneration) return value
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 // ADR-019 / ADR-020 / ADR-087: the one web -> extension channel. Only enx-ui's own
 // origins can reach it (also enforced by manifest `externally_connectable`,
 // stamped from the same target config at build time), and the vocabulary is a
@@ -1741,7 +1703,7 @@ chrome.runtime.onMessageExternal.addListener(
         // Answer even if Chrome can't say: the page reads a missing answer
         // as "not installed".
         const generation = sessionGeneration
-        const capability = readStatusCapability()
+        const capability = learningAccess.requiresSignInForLearningMode()
         const isOnToolbar = await chrome.action
           .getUserSettings()
           .then(settings => settings.isOnToolbar)
