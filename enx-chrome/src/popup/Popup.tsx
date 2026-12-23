@@ -82,9 +82,10 @@ function SidePanelIcon({ className }: { className?: string }) {
 }
 
 // One row of the popup's settings group; the group draws the frame.
-const settingRowClass = 'flex cursor-pointer items-center gap-3 px-3 py-2'
+const settingRowClass =
+  'flex cursor-pointer items-center gap-[12px] px-[12px] py-1.5'
 const settingIconClass =
-  'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-muted text-brand'
+  'flex size-[32px] shrink-0 items-center justify-center rounded-lg bg-brand-muted text-brand'
 
 function Switch({
   testId,
@@ -369,7 +370,7 @@ function SignedInBody({
 
       {/* The page's settings share one frame with a divider between rows, so
           the main page fits Chrome's 600px popup without a scrollbar. */}
-      <div className="divide-y divide-border overflow-hidden rounded-xl bg-background shadow-xs ring-1 ring-border">
+      <div className="@container divide-y divide-border overflow-hidden rounded-xl bg-background shadow-xs ring-1 ring-border">
         {/* adr-039: only on pages whose site can be auto-enabled. */}
         {autoEnableSite.site && (
           <label className={settingRowClass}>
@@ -396,7 +397,7 @@ function SignedInBody({
           <span className={settingIconClass}>
             <UnderlineIcon className="h-[18px] w-[18px]" />
           </span>
-          <span className="min-w-0 flex-1 text-sm font-medium text-foreground">
+          <span className="min-w-0 flex-1 text-sm font-medium break-words text-foreground">
             Highlight looked-up words
           </span>
           <Switch

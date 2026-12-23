@@ -13,7 +13,7 @@ import type { LearningModeShortcut } from '@/lib/learningModeCommand'
 // Match heights at the normal popup size. At enlarged text sizes, let the
 // contents stack and grow within the available width.
 const CARD_HEIGHT =
-  'h-13 @max-[18rem]:h-auto @max-[18rem]:min-h-13 @max-[18rem]:flex-col @max-[18rem]:py-2 @max-[18rem]:text-center'
+  'h-11 @max-[18rem]:h-auto @max-[18rem]:min-h-11 @max-[18rem]:flex-col @max-[18rem]:py-2 @max-[18rem]:text-center'
 
 export type LearningModeCardStatus = 'off' | 'enabling' | 'on' | 'turning-off'
 
@@ -47,9 +47,9 @@ function LearningModeControl({
       <div
         role="status"
         data-testid="learning-mode-card"
-        className={`flex ${CARD_HEIGHT} items-center gap-3 rounded-xl bg-brand-muted px-3 ring-1 ring-brand/40`}
+        className={`flex ${CARD_HEIGHT} items-center gap-[12px] rounded-xl bg-brand-muted px-3 ring-1 ring-brand/40`}
       >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-brand-foreground">
+        <span className="flex size-[32px] shrink-0 items-center justify-center rounded-lg bg-brand text-brand-foreground">
           <CheckCircleIcon className="h-[18px] w-[18px]" />
         </span>
         <span className="min-w-0 flex-1 leading-tight">
@@ -65,7 +65,7 @@ function LearningModeControl({
           data-testid="learning-mode-turn-off"
           onClick={onTurnOff}
           disabled={status === 'turning-off'}
-          className="flex shrink-0 items-center gap-1.5 rounded-lg bg-background px-2.5 py-1 text-xs font-medium text-foreground ring-1 ring-border transition hover:ring-brand/50 disabled:opacity-60"
+          className="flex shrink-0 items-center gap-1.5 rounded-lg bg-background px-2.5 py-1 text-xs font-medium text-foreground ring-1 ring-border transition hover:ring-brand/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-60"
         >
           {status === 'turning-off' ? 'Turning off…' : 'Turn off'}
           <ShortcutKey shortcut={shortcut} />
@@ -80,7 +80,7 @@ function LearningModeControl({
       data-testid="learning-mode-enable"
       onClick={onEnable}
       disabled={status === 'enabling'}
-      className={`relative flex ${CARD_HEIGHT} w-full items-center justify-center gap-2 rounded-xl bg-brand text-sm font-semibold text-brand-foreground shadow-md shadow-brand/25 transition hover:brightness-105 active:scale-[0.99] disabled:opacity-60`}
+      className={`relative flex ${CARD_HEIGHT} w-full items-center justify-center gap-2 rounded-xl bg-brand text-sm font-semibold text-brand-foreground shadow-sm shadow-brand/15 transition hover:brightness-105 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-60`}
     >
       <CursorArrowRaysIcon className="h-[18px] w-[18px]" />
       {status === 'enabling' ? 'Enabling…' : 'Read with Catglish'}
@@ -104,7 +104,7 @@ export default function LearningModeCard(props: LearningModeCardProps) {
             type="button"
             data-testid="learning-mode-set-shortcut"
             onClick={props.onSetShortcut}
-            className="flex items-center gap-1 px-1 text-[11px] text-muted-foreground transition hover:text-foreground"
+            className="flex items-center gap-1 px-1 text-[11px] leading-tight text-muted-foreground transition hover:text-foreground focus-visible:outline-2 focus-visible:outline-brand"
           >
             Set a shortcut
             <ArrowTopRightOnSquareIcon className="h-3 w-3" />
