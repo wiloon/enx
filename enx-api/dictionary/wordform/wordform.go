@@ -55,3 +55,8 @@ func Canonical(english string) string {
 	english = strings.ReplaceAll(english, "’", "'")
 	return strings.ReplaceAll(english, "'s", "")
 }
+
+// PronunciationKey identifies the spelling actually spoken in a recording.
+func PronunciationKey(word string) string {
+	return strings.ToLower(strings.ReplaceAll(word, "’", "'"))
+}

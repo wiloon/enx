@@ -37,3 +37,11 @@ func TestKeyCanonicalisesBeforeLowerCasing(t *testing.T) {
 		}
 	}
 }
+
+func TestPronunciationKeyPreservesExactForm(t *testing.T) {
+	for word, want := range map[string]string{"Dog": "dog", "Dog's": "dog's", "DOG’S": "dog's", "Don’t": "don't", "went": "went", "go": "go", "re-sign": "re-sign", "résumé": "résumé"} {
+		if got := PronunciationKey(word); got != want {
+			t.Errorf("PronunciationKey(%q) = %q, want %q", word, got, want)
+		}
+	}
+}

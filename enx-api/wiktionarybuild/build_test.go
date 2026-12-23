@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -46,17 +45,10 @@ func fixture(t *testing.T, name string) []byte {
 // Options that build it into an empty output directory.
 func newOptions(t *testing.T, input []byte, ecdict ...ecdicttest.Row) Options {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "input.jsonl.gz")
-	if err := os.WriteFile(path, input, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return Options{
-		Input:      path,
-		ECDICT:     ecdicttest.Create(t, ecdict...),
-		Out:        filepath.Join(t.TempDir(), "wiktionary.db"),
-		SourceDate: "2026-10-30",
-		Log:        io.Discard,
-	}
+	opts := pronunciationOptions(t, input)
+	opts.ECDICT = ecdicttest.Create(t, ecdict...)
+	opts.Out = filepath.Join(filepath.Dir(opts.Out), "wiktionary.db")
+	return opts
 }
 
 func openRO(t *testing.T, path string) *sql.DB {
@@ -341,15 +333,22 @@ func TestOutputOpensReadOnlyFromReadOnlyLocation(t *testing.T) {
 }
 
 func TestExistingOutputIsRefused(t *testing.T) {
-	opts := newOptions(t, gzipped(t, fixture(t, "senses.jsonl")))
-	if err := os.WriteFile(opts.Out, []byte("keep me"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := Run(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "already exists") {
-		t.Fatalf("err = %v, want already exists", err)
-	}
-	if data, err := os.ReadFile(opts.Out); err != nil || string(data) != "keep me" {
-		t.Errorf("out = %q, %v", data, err)
+	for name, run := range map[string]func(context.Context, Options) error{"dictionary": Run, "pronunciation": RunPronunciation} {
+		t.Run(name, func(t *testing.T) {
+			opts := newOptions(t, gzipped(t, fixture(t, "senses.jsonl")))
+			if err := os.WriteFile(opts.Out, []byte("keep me"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := run(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "already exists") {
+				t.Fatalf("err = %v, want already exists", err)
+			}
+			if data, err := os.ReadFile(opts.Out); err != nil || string(data) != "keep me" {
+				t.Errorf("out = %q, %v", data, err)
+			}
+			if names := dirNames(t, filepath.Dir(opts.Out)); !slices.Equal(names, []string{filepath.Base(opts.Out)}) {
+				t.Errorf("output directory holds %q", names)
+			}
+		})
 	}
 }
 
@@ -390,6 +389,13 @@ func TestFailedBuildLeavesNothingBehind(t *testing.T) {
 // The input is a named pipe, so the context is cancelled (what SIGINT and
 // SIGTERM do) while the build is certainly under way.
 func TestCancelledBuildLeavesNothingBehind(t *testing.T) {
+	for name, run := range map[string]func(context.Context, Options) error{"dictionary": Run, "pronunciation": RunPronunciation} {
+		t.Run(name, func(t *testing.T) { checkCancelledBuild(t, run) })
+	}
+}
+
+func checkCancelledBuild(t *testing.T, run func(context.Context, Options) error) {
+	t.Helper()
 	opts := newOptions(t, nil)
 	if err := os.Remove(opts.Input); err != nil {
 		t.Fatal(err)
@@ -401,7 +407,7 @@ func TestCancelledBuildLeavesNothingBehind(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, opts) }()
+	go func() { done <- run(ctx, opts) }()
 
 	// Opened read-write so that it never blocks, even if run fails early.
 	pipe, err := os.OpenFile(opts.Input, os.O_RDWR, 0)
