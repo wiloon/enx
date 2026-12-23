@@ -95,17 +95,24 @@ describe('page lookup cards and the explanation language', () => {
 })
 
 describe('a re-read after the explanation language switched', () => {
-  it('adds a card in the new language, and merges back into the first on the way back', async () => {
-    const { claim, cards } = setup()
-    await claim(zh)
-
-    await claim(en, true)
-    await claim({ ...zh, LoadCount: undefined }, true)
-
+  it.each([[zh, en], [en, zh]])('preserves both language results through a re-read, Clear and Undo', async (first, second) => {
+    const { store, claim, cards } = setup()
+    await claim(first)
+    const [original] = await cards()
+    const reread = await claim(second, true)
+    expect(reread.plan).toEqual([])
+    expect((await cards())[1]).toEqual(original)
+    await claim({ ...first, LoadCount: undefined }, true)
     const after = await cards()
-    expect(after.map(c => c.explanationLanguage)).toEqual(['zh-Hans', 'en'])
-    // A re-read counts nothing, so it does not blank the count either.
-    expect(after[0].loadCount).toBe(3)
+    expect(after.map(c => c.explanationLanguage)).toEqual([
+      first.ExplanationLanguage ?? 'zh-Hans', second.ExplanationLanguage ?? 'zh-Hans',
+    ])
+    expect(after[0].loadCount).toBe(first.LoadCount)
+    await store.clear(7)
+    await claim(second, true)
+    expect(await cards()).toEqual([])
+    await store.undo(7)
+    expect(await cards()).toEqual(after)
   })
 
   it('adds nothing for a word with no top-level card, and keeps the Undo window', async () => {

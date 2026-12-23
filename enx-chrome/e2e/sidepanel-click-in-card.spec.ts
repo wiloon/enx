@@ -79,7 +79,7 @@ async function openPanel(
     `chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`
   )
   await expect(panel.getByRole('button', { name: preference === 'en' ? 'English' : 'Simplified Chinese' })).toHaveAttribute('aria-pressed', 'true')
-  const source = panel.getByTestId('sidepanel-card-multinational')
+  const source = panel.getByTestId('sidepanel-card-multinational').first()
   await expect(source).toBeVisible()
   await source.evaluate(el => el.scrollIntoView({ block: 'center' }))
   return panel
@@ -165,42 +165,86 @@ test.describe('Side Panel click in a card (ADR-103)', () => {
   })
 })
 
-for (const preference of ['en', 'zh-Hans'] as const) {
-  test(`${preference} switch preserves the sentence and reuses both word variants`, async ({ context, extensionId }) => {
+for (const [preference, nested] of [['en', true], ['zh-Hans', true], ['en', false], ['zh-Hans', false]] as const) {
+  test(`${preference} switch reuses both ${nested ? 'nested' : 'top-level'} word variants`, async ({ context, extensionId }) => {
     const sentence = 'A subsidiary abroad.'
-    const panel = await openPanel(context, extensionId, [{
+    const panel = await openPanel(context, extensionId, nested ? [{
       kind: 'sentence', id: 'switch-fixture', sentence, clickedWord: '', status: 'loaded',
       chinese: '海外子公司。', words: [SOURCE],
-    }], preference)
+    }] : [SOURCE], preference)
     await panel.setViewportSize({ width: 500, height: 850 })
-    const original = panel.getByText(sentence, { exact: true })
+    const original = panel.getByText(nested ? sentence : GLOSS, { exact: true })
     const first = preference === 'en' ? 'English' : 'Simplified Chinese'
     const second = preference === 'en' ? 'Simplified Chinese' : 'English'
-    const list = panel.getByTestId('sidepanel-sentence-words')
+    const list = nested ? panel.getByTestId('sidepanel-sentence-words') : panel.locator('body')
     for (const [index, language] of [first, second, first].entries()) {
       await panel.getByRole('button', { name: language }).click()
       await original.scrollIntoViewIfNeeded()
-      await clickInGloss(panel, 'subsidiary', sentence)
+      await clickInGloss(panel, 'subsidiary', nested ? sentence : GLOSS)
       await expect(list.getByTestId('sidepanel-card-subsidiary')).toHaveCount(Math.min(index + 1, 2))
       await expect.poll(async () => (await sentLookups(panel)).length).toBe(3 * Math.min(index + 1, 2))
     }
     await expect(list.getByText('subsidiary', { exact: true })).toHaveCount(1)
     await expect(list.getByText('a controlled company')).toBeVisible()
     await expect(list.getByText('这里指子公司')).toBeVisible()
-    await expect(panel.getByText('海外子公司。')).toBeVisible()
+    await expect(original).toBeVisible()
+    if (!nested) await expect(panel.getByText('History · 2')).toBeVisible()
   })
 }
 
-for (const above of [true, false]) {
-  test(`nonadjacent nested variants ${above ? 'flash above' : 'move below'} their source as a group`, async ({ context, extensionId }) => {
+for (const nested of [true, false]) {
+  test(`inserts below a nonadjacent bilingual ${nested ? 'nested' : 'top-level'} source without moving the viewport`, async ({ context, extensionId }) => {
+    const words = [
+      ...fillers(0, 8),
+      card('multinational', { dictionaryChinese: '跨国公司' }),
+      card('other'),
+      SOURCE,
+      ...fillers(8, 8),
+    ]
+    const panel = await openPanel(context, extensionId, nested ? [{
+      kind: 'sentence', id: 'bilingual-source', sentence: 'A firm.', clickedWord: '', status: 'loaded',
+      chinese: '公司。', words,
+    }] : words)
+    const source = panel.getByTestId('sidepanel-word-group-multinational')
+    const sourcePosition = () => source.evaluate(el => ({
+      top: el.getBoundingClientRect().top,
+      scrollTop: document.scrollingElement!.scrollTop,
+      variants: Array.from(el.querySelectorAll('[data-testid^="sidepanel-card-"]'))
+        .map(variant => variant.getBoundingClientRect().top),
+    }))
+    await source.evaluate(el => el.scrollIntoView({ block: 'center' }))
+    const variants = source.getByTestId('sidepanel-card-multinational')
+    await expect(variants).toHaveCount(2)
+    await expect(variants.nth(1).getByText(GLOSS, { exact: true })).toBeInViewport()
+    const before = await sourcePosition()
+    expect(before.scrollTop).toBeGreaterThan(0)
+
+    await clickInGloss(panel, 'subsidiary')
+
+    const added = panel.getByTestId('sidepanel-card-subsidiary')
+    await expect(added).toContainText('这里指子公司')
+    await expect.poll(() => order(panel)).toEqual([
+      ...fillers(0, 8).map(entry => entry.word),
+      'multinational', 'multinational', 'subsidiary', 'other',
+      ...fillers(8, 8).map(entry => entry.word),
+    ])
+    const sourceBounds = (await source.boundingBox())!
+    expect((await added.boundingBox())!.y).toBeGreaterThanOrEqual(sourceBounds.y + sourceBounds.height)
+    expect(await sourcePosition()).toEqual(before)
+    expect((await sentLookups(panel)).sort()).toEqual([...LOOKUPS].sort())
+  })
+}
+
+for (const [nested, above] of [[true, true], [true, false], [false, true], [false, false]]) {
+  test(`nonadjacent ${nested ? 'nested' : 'top-level'} variants ${above ? 'flash above' : 'move below'} their source as a group`, async ({ context, extensionId }) => {
     const zh = card('subsidiary')
     const en = card('subsidiary', { explanationLanguage: 'en', senses: [{ gloss: 'a controlled company' }] })
     const words = above ? [zh, SOURCE, en, card('other')] : [SOURCE, card('other'), zh, card('last'), en]
-    const panel = await openPanel(context, extensionId, [{
+    const panel = await openPanel(context, extensionId, nested ? [{
       kind: 'sentence', id: 'group-fixture', sentence: 'A firm.', clickedWord: '', status: 'loaded',
       chinese: '公司。', words,
-    }], 'en')
-    const list = panel.getByTestId('sidepanel-sentence-words')
+    }] : words, 'en')
+    const list = nested ? panel.getByTestId('sidepanel-sentence-words') : panel.locator('body')
     const variants = list.getByTestId('sidepanel-card-subsidiary')
     const before = await position(panel)
     await clickInGloss(panel, 'subsidiary')
@@ -216,15 +260,13 @@ for (const above of [true, false]) {
   })
 }
 
-for (const theme of ['light', 'dark'] as const) {
-  test(`nested bilingual word at narrow and wide widths in ${theme}`, async ({
+for (const [theme, nested] of [['light', true], ['dark', true], ['light', false], ['dark', false]] as const) {
+  test(`${nested ? 'nested' : 'top-level'} bilingual word at narrow and wide widths in ${theme}`, async ({
     context,
     extensionId,
   }) => {
     await setPreference(context, theme)
-    const panel = await openPanel(context, extensionId, [
-      SOURCE,
-      {
+    const sentence = {
         kind: 'sentence',
         id: 'sentence-bilingual',
         sentence: 'A great day.',
@@ -234,12 +276,14 @@ for (const theme of ['light', 'dark'] as const) {
         words: [
           card('great', {
             pronunciation: 'greɪt',
+            loadCount: 7,
             contextStatus: 'loaded',
             contextChinese: '很棒的',
           }),
           card('great', {
             explanationLanguage: 'en',
             pronunciationUS: '/ɡreɪt/',
+            loadCount: 17,
             contextStatus: 'loaded',
             contextLanguage: 'en',
             contextChinese: 'very good',
@@ -250,9 +294,9 @@ for (const theme of ['light', 'dark'] as const) {
             ],
           }),
         ],
-      },
-    ])
-    const list = panel.getByTestId('sidepanel-sentence-words')
+      }
+    const panel = await openPanel(context, extensionId, [SOURCE, ...(nested ? [sentence] : sentence.words)])
+    const list = nested ? panel.getByTestId('sidepanel-sentence-words') : panel.getByTestId('sidepanel-word-group-great')
     await expect
       .poll(() =>
         panel.locator('html').evaluate(el => el.classList.contains('dark'))
@@ -261,6 +305,8 @@ for (const theme of ['light', 'dark'] as const) {
     for (const width of [320, 600]) {
       await panel.setViewportSize({ width, height: 700 })
       await expect(list.getByText('great', { exact: true })).toHaveCount(1)
+      await expect(list.getByTitle('Looked up 17 times')).toHaveCount(1)
+      await expect(list.getByTitle('Looked up 7 times')).toHaveCount(0)
       await expect(list.getByText('EN', { exact: true })).toHaveCount(2)
       await expect(list.getByText('中', { exact: true })).toHaveCount(2)
       await expect(list.getByText('excellent')).toBeVisible()
@@ -310,6 +356,8 @@ for (const theme of ['light', 'dark'] as const) {
           }
         }
         for (const control of [
+          list.getByRole('button', { name: 'Play pronunciation' }),
+          list.getByTitle('Looked up 17 times'),
           removeChinese,
           removeEnglish,
           list.getByRole('button', { name: expanded ? 'Collapse' : 'Expand' }),
@@ -334,8 +382,8 @@ for (const theme of ['light', 'dark'] as const) {
     const remove = list.getByRole('button', { name: 'Remove great (EN)' })
     await remove.hover()
     await remove.click()
-    await expect(list.getByText('excellent')).toHaveCount(0)
-    await expect(list.getByText('很棒的')).toBeVisible()
+    await expect(panel.getByText('excellent')).toHaveCount(0)
+    await expect(panel.getByText('很棒的')).toBeVisible()
     expect(await sentLookups(panel)).toEqual([])
   })
 }

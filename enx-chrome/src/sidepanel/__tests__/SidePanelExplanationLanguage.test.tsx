@@ -107,12 +107,14 @@ const openSentence = async () => {
 
 const greatCards = () => screen.queryAllByTestId('sidepanel-card-great')
 
-const storedWords = () =>
-  (
+const storedWords = (nested = true) => {
+  const entries = (
     panelChrome.sessionBag[panelHistoryKey(TAB)] as {
       entries: { words?: Record<string, unknown>[] }[]
     }
-  ).entries[0].words ?? []
+  ).entries
+  return nested ? entries[0].words ?? [] : entries.map(({ kind: _kind, ...word }: Record<string, unknown>) => word)
+}
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -139,11 +141,11 @@ beforeEach(() => {
   })
 })
 
-const seedNested = (words: WordCardData[], extra: PanelEntry[] = []) => {
+const seedWords = (words: WordCardData[], extra: PanelEntry[] = [], nested = true) => {
   panelChrome.seedSession({
     [panelHistoryKey(TAB)]: {
       ...emptyPanelHistory(),
-      entries: [
+      entries: nested ? [
         {
           kind: 'sentence',
           id: sentenceCardId(SENTENCE),
@@ -154,18 +156,18 @@ const seedNested = (words: WordCardData[], extra: PanelEntry[] = []) => {
           words,
         },
         ...extra,
-      ],
+      ] : [...words.map(word => ({ kind: 'word', ...word })), ...extra],
     },
   })
   render(<SidePanel />)
   return screen
-    .findAllByTestId('sidepanel-sentence-words')
+    .findAllByTestId(nested ? 'sidepanel-sentence-words' : 'sidepanel-history-entries')
     .then(lists => lists[0])
 }
 
-it.each(['en', 'zh-Hans'] as const)(
-  'groups nested variants with %s first',
-  async first => {
+it.each([['en', true], ['zh-Hans', true], ['en', false], ['zh-Hans', false]] as const)(
+  'groups variants with %s first (nested=%s)',
+  async (first, nested) => {
     const zh = {
       word: 'great',
       key: 'great',
@@ -188,7 +190,7 @@ it.each(['en', 'zh-Hans'] as const)(
     }
     const other = { ...zh, word: 'pets', key: 'pets', pronunciation: 'pets' }
     const words = first === 'en' ? [en, other, zh] : [zh, other, en]
-    const list = await seedNested(words as WordCardData[])
+    const list = await seedWords(words as WordCardData[], [], nested)
     expect(within(list).getAllByText('great', { exact: true })).toHaveLength(1)
     expect(
       within(list).getAllByTestId('sidepanel-play-pronunciation-great')
@@ -201,7 +203,7 @@ it.each(['en', 'zh-Hans'] as const)(
     expect(within(list).getAllByText('EN', { exact: true })).toHaveLength(2)
     expect(within(list).getAllByText('中', { exact: true })).toHaveLength(2)
     expect(greatCards()[0].nextElementSibling).toBe(greatCards()[1])
-    expect(storedWords()).toEqual(words)
+    expect(storedWords(nested)).toEqual(words)
     expect(sentTypes('getOneWord')).toHaveLength(0)
     fireEvent.click(
       within(greatCards()[first === 'en' ? 0 : 1]).getByTestId(
@@ -210,13 +212,13 @@ it.each(['en', 'zh-Hans'] as const)(
     )
     await waitFor(() => expect(greatCards()).toHaveLength(1))
     expect(greatCards()[0]).toHaveTextContent('中文-great')
-    expect(storedWords()).toEqual(first === 'en' ? [other, zh] : [zh, other])
+    expect(storedWords(nested)).toEqual(first === 'en' ? [other, zh] : [zh, other])
   }
 )
 
-it.each(['loading', 'error', 'loaded'] as const)(
-  'keeps the Chinese heading with an English variant that is %s without phonetics',
-  async dictionaryStatus => {
+it.each([['loading', true], ['error', true], ['loaded', true], ['loading', false], ['error', false], ['loaded', false]] as const)(
+  'keeps the Chinese heading with an English variant that is %s without phonetics (nested=%s)',
+  async (dictionaryStatus, nested) => {
     const zh: WordCardData = {
       word: 'great',
       key: 'great',
@@ -234,7 +236,7 @@ it.each(['loading', 'error', 'loaded'] as const)(
       dictionaryError: 'Unavailable',
       startedAt: Date.now(),
     }
-    const list = await seedNested([en, zh])
+    const list = await seedWords([en, zh], [], nested)
     expect(within(list).getAllByText('great', { exact: true })).toHaveLength(1)
     expect(list).toHaveTextContent('/greɪt/')
     expect(within(list).getByTitle('Looked up 4 times')).toBeVisible()
@@ -248,7 +250,7 @@ it.each(['loading', 'error', 'loaded'] as const)(
   }
 )
 
-it('routes bilingual variant actions to their stored cards', async () => {
+it.each([true, false])('routes bilingual variant actions to their stored cards (nested=%s)', async nested => {
   const zh: WordCardData = {
     word: 'great',
     key: 'great',
@@ -261,6 +263,7 @@ it('routes bilingual variant actions to their stored cards', async () => {
     explanationLanguage: 'en',
     contextStatus: 'error',
     contextError: 'Retry me',
+    contextSentence: SENTENCE,
     senses: [
       { gloss: 'a wonderful companion' },
       { gloss: 'large' },
@@ -273,7 +276,7 @@ it('routes bilingual variant actions to their stored cards', async () => {
     explanationLanguage: 'en',
     senses: [{ gloss: 'excellent' }],
   }
-  const list = await seedNested([target, englishTarget, zh, en])
+  const list = await seedWords([target, englishTarget, zh, en], [], nested)
   const english = within(greatCards()[1])
   fireEvent.click(english.getByRole('button', { name: 'Expand' }))
   expect(english.getByText('important')).toBeVisible()
@@ -308,7 +311,7 @@ it('routes bilingual variant actions to their stored cards', async () => {
       }),
     ])
   )
-  expect(storedWords().map(card => card.word)).toEqual([
+  expect(storedWords(nested).map(card => card.word)).toEqual([
     'wonderful',
     'wonderful',
     'great',
@@ -334,7 +337,7 @@ it('keeps sentence scopes and phrases separate, with no invented phonetics or co
     contextChinese: 'phrase',
   }
   const sentence = 'Another great sentence.'
-  const list = await seedNested(
+  const list = await seedWords(
     [zh, phrase, en],
     [
       {
@@ -357,7 +360,7 @@ it('keeps sentence scopes and phrases separate, with no invented phonetics or co
     within(list).queryByRole('button', { name: 'Play pronunciation' })
   ).toBeNull()
   expect(within(list).queryByTitle(/Looked up/)).toBeNull()
-  expect(screen.getAllByText('great', { exact: true })).toHaveLength(4)
+  expect(screen.getAllByText('great', { exact: true })).toHaveLength(3)
 })
 
 describe('after the explanation language switched', () => {
