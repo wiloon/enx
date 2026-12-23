@@ -646,14 +646,13 @@ for (const { theme, state } of signedOutScenarios) {
           style: style.outlineStyle,
           width: style.outlineWidth,
           offset: style.outlineOffset,
-          color: style.outlineColor,
           brandColor,
         }
       })
       expect(outline.style).toBe('solid')
       expect(outline.width).toBe('2px')
       expect(outline.offset).toBe('2px')
-      expect(outline.color).toBe(outline.brandColor)
+      await expect(control).toHaveCSS('outline-color', outline.brandColor)
     }
 
     await root.evaluate(element => {
