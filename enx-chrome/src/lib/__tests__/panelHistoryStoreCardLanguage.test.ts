@@ -95,6 +95,16 @@ describe('clickWord uses the current explanation language', () => {
       const nested = findSentence(result.state.entries, SENTENCE_ID)!.words
       expect(nested).toHaveLength(1)
       expect(nested[0].explanationLanguage).toBe(preference)
+      const second = await store.clickWord(TAB, 'cats', SENTENCE, SENTENCE_ID, card)
+      expect(sent(second.plan)).toEqual([{ type: 'fetchWordContext', language: card }])
+      const again = await store.clickWord(TAB, 'cats', SENTENCE, SENTENCE_ID, preference)
+      expect(again.plan).toEqual([])
+      expect(findSentence(again.state.entries, SENTENCE_ID)).toMatchObject({
+        chinese: 'cats', chineseLanguage: card, words: [
+          expect.objectContaining({ explanationLanguage: preference }),
+          expect.objectContaining({ explanationLanguage: card }),
+        ],
+      })
     }
   )
 
@@ -177,6 +187,14 @@ describe('Retry uses the language of the card', () => {
     expect(sent(result.plan)).toEqual([{ type: 'translateSentenceWithWords', language: 'en' }])
     expect((result.plan[0] as CombinedPlan).words).toHaveLength(1)
     expect(findCard(result.state.entries, SENTENCE_ID, 'cats')?.contextStatus).toBe('error')
+    const applied = await store.applySentenceWithWords(TAB, result.plan[0] as CombinedPlan, {
+      success: true, chinese: 'Cats are great', explanationLanguage: 'en',
+      words: [{ word: 'cats', chinese: 'felines', why: '' }],
+    })
+    expect(findCard(applied.state.entries, SENTENCE_ID, wordCardId('cats', 'en'))).toMatchObject({
+      contextStatus: 'loaded', contextChinese: 'felines', explanationLanguage: 'en',
+    })
+    expect(findCard(applied.state.entries, SENTENCE_ID, 'cats')?.contextStatus).toBe('error')
     const retry = await store.retryContext(TAB, SENTENCE_ID, 'cats')
     expect(sent(retry.plan)).toEqual([{ type: 'fetchContextTranslation', language: 'zh-Hans' }])
     expect(findCard(retry.state.entries, SENTENCE_ID, 'cats')?.contextStatus).toBe('loading')
