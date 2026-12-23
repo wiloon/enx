@@ -3593,6 +3593,9 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
       version: '1.2.3',
     })
     ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
+    jest
+      .mocked(chrome.action.getUserSettings)
+      .mockResolvedValue({ isOnToolbar: false })
   })
 
   const call = (
@@ -3633,6 +3636,170 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     expect(response).toEqual({ ok: true, version: '1.2.3' })
   })
 
+  it.each([
+    ['present', true, false],
+    ['absent', true, true],
+    ['absent', false, false],
+  ] as const)(
+    'reports the activation requirement for %s, previously signed in %s',
+    async (session, everSignedIn, required) => {
+      setClerkSession(session === 'present' ? 'clerk-session-jwt' : null)
+      jest.mocked(chrome.storage.local.get).mockResolvedValue({
+        'enx-ever-signed-in': everSignedIn,
+      })
+      jest
+        .mocked(chrome.action.getUserSettings)
+        .mockResolvedValue({ isOnToolbar: true })
+      expect(await call({ type: 'enx:status' })).toEqual({
+        ok: true,
+        version: '1.2.3',
+        isOnToolbar: true,
+        requiresSignInForLearningMode: required,
+      })
+    }
+  )
+
+  it.each(['unconfirmed session', 'failed load', 'failed storage'])(
+    'omits the activation requirement after %s and retries on the next poll',
+    async failure => {
+      jest.mocked(chrome.storage.local.get).mockResolvedValue({
+        'enx-ever-signed-in': true,
+      })
+      const client = fakeSessionClient()
+      if (failure === 'unconfirmed session') {
+        client.classifySession = jest
+          .fn()
+          .mockResolvedValueOnce('unconfirmed')
+          .mockResolvedValue('present')
+        createClient.mockResolvedValue(client)
+      } else if (failure === 'failed load') {
+        createClient.mockRejectedValueOnce(new Error('load failed'))
+      } else {
+        setClerkSession(null)
+        let failed = false
+        ;(chrome.storage.local.get as jest.Mock).mockImplementation(
+          async key => {
+            if (key === 'enx-ever-signed-in' && !failed) {
+              failed = true
+              throw new Error('storage failed')
+            }
+            return {}
+          }
+        )
+      }
+      const status = () => call({ type: 'enx:status' })
+      expect(await status()).toEqual({
+        ok: true,
+        version: '1.2.3',
+        isOnToolbar: false,
+      })
+      expect(await status()).toHaveProperty(
+        'requiresSignInForLearningMode',
+        false
+      )
+    }
+  )
+
+  it('answers before the website deadline and reports the delayed capability on a later poll', async () => {
+    jest.useFakeTimers()
+    try {
+      const auth = deferred<AuthClient>()
+      createClient.mockReturnValue(auth.promise)
+      const reply = jest.fn()
+      const status = () => call({ type: 'enx:status' })
+      void status().then(reply)
+      await jest.advanceTimersByTimeAsync(1500)
+      expect(reply).toHaveBeenCalledWith({
+        ok: true,
+        version: '1.2.3',
+        isOnToolbar: false,
+      })
+      const client = fakeSessionClient()
+      client.classifySession = jest
+        .fn()
+        .mockResolvedValueOnce('present')
+        .mockReturnValue(deferred<'present'>().promise)
+      auth.resolve(client)
+      await jest.advanceTimersByTimeAsync(0)
+      const later = jest.fn()
+      void status().then(later)
+      await jest.advanceTimersByTimeAsync(1500)
+      expect(later).toHaveBeenCalledWith(
+        expect.objectContaining({ requiresSignInForLearningMode: false })
+      )
+      const third = jest.fn()
+      void status().then(third)
+      await jest.advanceTimersByTimeAsync(1500)
+      expect(third).toHaveBeenCalledWith(
+        expect.objectContaining({ requiresSignInForLearningMode: false })
+      )
+      expect(client.classifySession).toHaveBeenCalledTimes(1)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it.each([100, 1500])(
+    'invalidates a delayed capability across a session change after %i ms',
+    async delay => {
+      jest.useFakeTimers()
+      try {
+        const auth = deferred<AuthClient>()
+        createClient.mockReturnValueOnce(auth.promise)
+        const status = () => call({ type: 'enx:status' })
+        const old = status()
+        await jest.advanceTimersByTimeAsync(delay)
+        setClerkSession(null)
+        jest.mocked(chrome.storage.local.get).mockResolvedValue({
+          'enx-ever-signed-in': true,
+        })
+        await emitSessionChange()
+        expect(await status()).toHaveProperty(
+          'requiresSignInForLearningMode',
+          true
+        )
+        auth.resolve(fakeSession('old-user'))
+        await jest.advanceTimersByTimeAsync(0)
+        expect(await old).not.toHaveProperty('requiresSignInForLearningMode')
+        expect(await status()).toHaveProperty(
+          'requiresSignInForLearningMode',
+          true
+        )
+      } finally {
+        jest.useRealTimers()
+      }
+    }
+  )
+
+  it('invalidates a settled capability across a session change', async () => {
+    const status = () => call({ type: 'enx:status' })
+    expect(await status()).toHaveProperty(
+      'requiresSignInForLearningMode',
+      false
+    )
+    setClerkSession(null)
+    await emitSessionChange()
+    expect(await status()).toHaveProperty('requiresSignInForLearningMode', true)
+  })
+
+  it('omits a settled capability superseded while Chrome status is pending', async () => {
+    jest.useFakeTimers()
+    try {
+      const toolbar = deferred<{ isOnToolbar: boolean }>()
+      jest.mocked(chrome.action.getUserSettings).mockReturnValueOnce(toolbar.promise)
+      const status = () => call({ type: 'enx:status' })
+      const old = status()
+      await jest.advanceTimersByTimeAsync(100)
+      expect(await status()).toHaveProperty('requiresSignInForLearningMode', false)
+      setClerkSession(null)
+      await emitSessionChange()
+      toolbar.resolve({ isOnToolbar: false })
+      expect(await old).not.toHaveProperty('requiresSignInForLearningMode')
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   // ADR-047 Decision 4: /welcome ticks "Pin the icon" from this.
   it('answers enx:status with the version and whether the icon is pinned', async () => {
     ;(chrome.action.getUserSettings as jest.Mock).mockResolvedValue({
@@ -3641,6 +3808,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     expect(await call({ type: 'enx:status' })).toEqual({
       ok: true,
       version: '1.2.3',
+      requiresSignInForLearningMode: false,
       isOnToolbar: true,
     })
     ;(chrome.action.getUserSettings as jest.Mock).mockResolvedValue({
@@ -3649,6 +3817,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     expect(await call({ type: 'enx:status' })).toEqual({
       ok: true,
       version: '1.2.3',
+      requiresSignInForLearningMode: false,
       isOnToolbar: false,
     })
   })
@@ -3660,6 +3829,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     expect(await call({ type: 'enx:status' })).toEqual({
       ok: true,
       version: '1.2.3',
+      requiresSignInForLearningMode: false,
       isOnToolbar: false,
     })
   })
@@ -3680,6 +3850,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
       expect(await call({ type: 'enx:status' })).toEqual({
         ok: true,
         version: '1.2.3',
+        requiresSignInForLearningMode: false,
         isOnToolbar: true,
         shortcut,
       })
@@ -3696,6 +3867,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     expect(await call({ type: 'enx:status' })).toEqual({
       ok: true,
       version: '1.2.3',
+      requiresSignInForLearningMode: false,
       isOnToolbar: true,
     })
   })

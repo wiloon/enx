@@ -100,6 +100,44 @@ describe('createLearningAccess', () => {
     }
   }
 
+  it.each([
+    ['present', true, false],
+    ['absent', false, false],
+    ['absent', true, true],
+    ['unknown', false, undefined],
+    ['unknown', true, undefined],
+  ] as const)(
+    'reports activation requirement for %s with flag %s',
+    async (session, flag, required) => {
+      const { access } = setup(session, { flag })
+      expect(await access.requiresSignInForLearningMode()).toBe(required)
+    }
+  )
+
+  it.each(['present', 'absent'] as const)('reuses confirmed %s capability until session change', async session => {
+    const { access, sessionState, bumpGeneration } = setup(session, { flag: true })
+    const required = session === 'absent'
+    expect(await access.requiresSignInForLearningMode()).toBe(required)
+    expect(await access.requiresSignInForLearningMode()).toBe(required)
+    expect(sessionState).toHaveBeenCalledTimes(1)
+    bumpGeneration()
+    sessionState.mockResolvedValue(required ? 'present' : 'absent')
+    expect(await access.requiresSignInForLearningMode()).toBe(!required)
+    expect(sessionState).toHaveBeenCalledTimes(2)
+  })
+
+  it('omits a capability superseded during the session check', async () => {
+    const { access, sessionState, bumpGeneration } = setup('absent', {
+      flag: true,
+    })
+    sessionState.mockImplementationOnce(async () => {
+      bumpGeneration()
+      return 'absent'
+    })
+    expect(await access.requiresSignInForLearningMode()).toBeUndefined()
+    expect(await access.requiresSignInForLearningMode()).toBe(true)
+  })
+
   it('checks the session once per Clerk generation while anonymous', async () => {
     const { access, sessionState, bumpGeneration } = setup('absent')
 

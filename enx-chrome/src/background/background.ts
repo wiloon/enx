@@ -186,7 +186,11 @@ let anonymousDeviceId = createAnonymousDeviceId(localStore)
 
 const getAuthClient = (): Promise<AuthClient> => {
   if (!authClientPromise) {
-    authClientPromise = authAdapter.createClient()
+    const current = Promise.resolve(authAdapter.createClient()).catch(error => {
+      if (authClientPromise === current) authClientPromise = null
+      throw error
+    })
+    authClientPromise = current
   }
   return authClientPromise
 }
@@ -1692,12 +1696,14 @@ chrome.runtime.onMessageExternal.addListener(
       return false
     }
 
-    // ADR-047 Decision 4: read-only, for /welcome's checklist. Signed-in
-    // state comes from the page's own Clerk, not from here.
+    // ADR-047 Decision 4: read-only, for /welcome's checklist. The
+    // activation requirement follows the extension's learning access policy.
     if (type === 'enx:status') {
       void (async () => {
         // Answer even if Chrome can't say: the page reads a missing answer
         // as "not installed".
+        const generation = sessionGeneration
+        const capability = learningAccess.requiresSignInForLearningMode()
         const isOnToolbar = await chrome.action
           .getUserSettings()
           .then(settings => settings.isOnToolbar)
@@ -1708,10 +1714,15 @@ chrome.runtime.onMessageExternal.addListener(
         } catch {
           // Older or unavailable commands API must not suppress status.
         }
+        const requiresSignInForLearningMode = await capability
         sendResponse({
           ok: true,
           version: chrome.runtime.getManifest().version,
           isOnToolbar,
+          ...(requiresSignInForLearningMode !== undefined &&
+          generation === sessionGeneration
+            ? { requiresSignInForLearningMode }
+            : {}),
           ...(shortcut ? { shortcut } : {}),
         })
       })()
