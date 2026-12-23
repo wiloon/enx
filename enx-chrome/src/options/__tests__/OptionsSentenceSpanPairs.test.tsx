@@ -101,10 +101,11 @@ it('keeps the current value and explains when saving fails', async () => {
 })
 
 it('shows the cached value, read-only, when the server is unreachable', async () => {
-  send.mockResolvedValue({ success: false, error: 'HTTP 500' })
+  send.mockImplementation(async ({ type }) => type === 'learningAccess'
+      ? { access: 'signed-in', subject: 'user-a' } : { success: false, error: 'HTTP 500' })
   ;(chrome.storage.local.get as jest.Mock).mockImplementation(
     async (key: string) =>
-      key === 'enx-server-preferences-cache' ? { [key]: prefs(on) } : {}
+      key === 'enx-server-preferences-cache' ? { [key]: { owner: 'user-a', data: prefs(on) } } : {}
   )
   render(<Options />)
 
@@ -134,10 +135,11 @@ describe('a response or cached copy without the key', () => {
   })
 
   it('still shows the cached existing settings when the server is unreachable', async () => {
-    send.mockResolvedValue({ success: false, error: 'HTTP 500' })
+    send.mockImplementation(async ({ type }) => type === 'learningAccess'
+      ? { access: 'signed-in', subject: 'user-a' } : { success: false, error: 'HTTP 500' })
     ;(chrome.storage.local.get as jest.Mock).mockImplementation(
       async (key: string) =>
-        key === 'enx-server-preferences-cache' ? { [key]: prefs() } : {}
+        key === 'enx-server-preferences-cache' ? { [key]: { owner: 'user-a', data: prefs() } } : {}
     )
     render(<Options />)
 

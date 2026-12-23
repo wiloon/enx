@@ -36,6 +36,7 @@ const preferencesData = (effective: string) => ({
   aiWordFallbackNoticeAck: { value: null, effective: false, editable: true },
   explanationLanguage: { value: null, effective, editable: true },
 })
+const cached = (data: ReturnType<typeof preferencesData>) => ({ owner: 'user-a', data })
 const preferences = (effective: string) => ({
   success: true,
   data: preferencesData(effective),
@@ -56,6 +57,7 @@ beforeEach(() => {
   activatedListeners = []
   updatedListeners = []
   send.mockImplementation(async (message: { type: string }) =>
+    message.type === 'learningAccess' ? { access: 'signed-in', subject: 'user-a' } :
     message.type === 'getPreferences'
       ? preferences(preference)
       : { success: true }
@@ -140,7 +142,8 @@ describe('the current explanation language switch', () => {
       status: 'loaded', chinese: 'Great pets.', chineseLanguage: 'en', errorMessage: '', words: [],
     }] } })
     let confirm!: (value: unknown) => void
-    send.mockImplementation(({ type }) => type === 'getPreferences'
+    send.mockImplementation(({ type }) => type === 'learningAccess'
+      ? Promise.resolve({ access: 'signed-in', subject: 'user-a' }) : type === 'getPreferences'
       ? new Promise(resolve => { confirm = resolve })
       : Promise.resolve({ success: true }))
     render(<SidePanel />)
@@ -164,7 +167,7 @@ describe('the current explanation language switch', () => {
       await act(async () => confirm({ success: false }))
       await act(async () => click())
       expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'getOneWord' }))
-      await act(async () => installed.fireStorageChange({ [PREFERENCES_CACHE_KEY]: { newValue: data('zh-Hans') } }, 'local'))
+      await act(async () => installed.fireStorageChange({ [PREFERENCES_CACHE_KEY]: { newValue: cached(data('zh-Hans')) } }, 'local'))
     } else {
       await act(async () => confirm({ success: true, data: data('zh-Hans') }))
     }
@@ -174,7 +177,7 @@ describe('the current explanation language switch', () => {
       await hear(changed('en'), TAB)
     } else {
       await hear({ ...changed('zh-Hans'), switchEnabled: false }, TAB)
-      await act(async () => installed.fireStorageChange({ [PREFERENCES_CACHE_KEY]: { newValue: data('en') } }, 'local'))
+      await act(async () => installed.fireStorageChange({ [PREFERENCES_CACHE_KEY]: { newValue: cached(data('en')) } }, 'local'))
       await hear(changed('zh-Hans'), 99)
       click()
     }
@@ -235,12 +238,12 @@ describe('the current explanation language switch', () => {
     expect(send).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'updatePreferences' })
     )
-    // The only storage write is the preference cache the read itself fills.
+    // Preference publication belongs to the worker.
     expect(
       (chrome.storage.local.set as jest.Mock).mock.calls.flatMap(([items]) =>
         Object.keys(items)
       )
-    ).toEqual(Array(1).fill(PREFERENCES_CACHE_KEY))
+    ).toEqual([])
   })
 
   it('shows the note exactly when the tab value differs from the preference', async () => {
@@ -286,7 +289,8 @@ describe('the current explanation language switch', () => {
   it('keeps a newer choice while a save is pending', async () => {
     tabValue[TAB] = 'en'
     let finish!: (result: unknown) => void
-    send.mockImplementation(async ({ type }) => type === 'updatePreferences'
+    send.mockImplementation(async ({ type }) => type === 'learningAccess'
+      ? { access: 'signed-in', subject: 'user-a' } : type === 'updatePreferences'
       ? new Promise(resolve => { finish = resolve }) : preferences(preference))
     render(<SidePanel />)
     const save = await screen.findByRole('button', { name: 'Set as default' })
@@ -302,7 +306,8 @@ describe('the current explanation language switch', () => {
     tabValue[TAB] = 'en'
     tabValue[99] = 'zh-Hans'
     let finish!: (result: unknown) => void
-    send.mockImplementation(async ({ type }) => type === 'updatePreferences'
+    send.mockImplementation(async ({ type }) => type === 'learningAccess'
+      ? { access: 'signed-in', subject: 'user-a' } : type === 'updatePreferences'
       ? new Promise(resolve => { finish = resolve }) : preferences(preference))
     const first = render(<SidePanel />)
     fireEvent.click(await screen.findByRole('button', { name: 'Set as default' }))
@@ -314,7 +319,7 @@ describe('the current explanation language switch', () => {
     await act(async () => {
       preference = 'en'
       finish(preferences(preference))
-      installed.fireStorageChange({ [PREFERENCES_CACHE_KEY]: { newValue: preferencesData(preference) } }, 'local')
+      installed.fireStorageChange({ [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData(preference)) } }, 'local')
     })
     expect(await pressed('Simplified Chinese')).toBe('true')
     expect(note()).toHaveTextContent('This page only · Set as default')
@@ -325,7 +330,7 @@ describe('the current explanation language switch', () => {
     'does not offer a save when %s', async scenario => {
       tabValue[TAB] = scenario === 'unknown current' ? 'fr' : 'en'
       ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({
-        [PREFERENCES_CACHE_KEY]: preferencesData(preference),
+        [PREFERENCES_CACHE_KEY]: cached(preferencesData(preference)),
       })
       send.mockImplementation(async () => {
         if (scenario === 'loading') return new Promise(() => {})
@@ -356,7 +361,7 @@ describe('the current explanation language switch', () => {
     await act(async () => {
       panelChrome.fireStorageChange(
         {
-          [PREFERENCES_CACHE_KEY]: { newValue: preferencesData('en') },
+          [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData('en')) },
         },
         'local'
       )

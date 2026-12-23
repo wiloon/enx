@@ -1803,9 +1803,9 @@ describe('background onMessage / validateSession', () => {
 // token, so it asks the background to call /api/me/preferences.
 describe('background onMessage / getPreferences and updatePreferences (ADR-044)', () => {
   const listener = onMessageListener
-  const call = (request: unknown) =>
+  const call = (request: unknown, sender = {}) =>
     new Promise(resolve => {
-      expect(listener(request, {}, resolve)).toBe(true)
+      expect(listener(request, sender, resolve)).toBe(true)
     })
 
   beforeEach(() => {
@@ -1816,6 +1816,82 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
     ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
     ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
     ;(global.fetch as jest.Mock) = jest.fn()
+  })
+
+  const prefs = (effective: boolean) => ({
+    aiWordFallback: { value: null, effective, editable: true },
+    aiWordFallbackNoticeAck: { value: null, effective: false, editable: true },
+  })
+
+  const holdPreferenceResponse = () => {
+    const first = deferred<ReturnType<typeof jsonResponse>>()
+    const started = deferred<void>()
+    const request = fetch as jest.Mock
+    request.mockImplementationOnce(() => {
+      started.resolve()
+      return first.promise
+    }).mockResolvedValue(jsonResponse(200, prefs(true)))
+    return { first, started, request }
+  }
+
+  it('shares overlapping reads but orders a read after a queued save', async () => {
+    const { first, started, request } = holdPreferenceResponse()
+    const read = call({ type: 'getPreferences' }, { tab: { id: 1 } })
+    await started.promise
+    const shared = call({ type: 'getPreferences' }, { tab: { id: 2 } })
+    const save = call({ type: 'updatePreferences', changes: { aiWordFallback: true } })
+    const after = call({ type: 'getPreferences' })
+    first.resolve(jsonResponse(200, prefs(false)))
+    expect(await read).toMatchObject({ success: true, data: prefs(false) })
+    expect(await shared).toEqual(await read)
+    expect(await save).toMatchObject({ success: true, data: prefs(true) })
+    expect(await after).toEqual(await save)
+    expect(request.mock.calls.map(([, init]) => init?.method)).toEqual([undefined, 'PUT', undefined])
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-server-preferences-cache': { owner: clerkUserId, data: prefs(true) },
+    })
+  })
+
+  it.each(['sign-out', 'replacement'])('fences a pending read and queued save on %s', async transition => {
+    const { first, started } = holdPreferenceResponse()
+    const read = call({ type: 'getPreferences' }, { tab: { id: 1 } })
+    await started.promise
+    const save = call({ type: 'updatePreferences', changes: { aiWordFallback: true } })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(fetch).toHaveBeenCalledTimes(1)
+    if (transition === 'replacement') {
+      clerkUserId = 'user-b'
+      await call({ type: 'learningAccess' })
+    } else {
+      await call({ type: 'accountSignedOut' })
+    }
+    first.resolve(jsonResponse(200, prefs(false)))
+    expect(await read).toMatchObject({ success: false })
+    expect(await save).toMatchObject({ success: false })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(chrome.storage.local.set).not.toHaveBeenCalledWith(expect.objectContaining({
+      'enx-server-preferences-cache': expect.anything(),
+    }))
+    clerkUserId = 'user-a'
+  })
+
+  it('serializes concurrent writes and publishes only the final confirmed snapshot', async () => {
+    const { first, started, request } = holdPreferenceResponse()
+    const save = (effective: boolean) => call({ type: 'updatePreferences', changes: { aiWordFallback: effective } })
+    const earlier = save(false)
+    await started.promise
+    const later = save(true)
+    await Promise.resolve()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    first.resolve(jsonResponse(200, prefs(false)))
+    expect(await earlier).toMatchObject({ data: prefs(false) })
+    expect(await later).toMatchObject({ data: prefs(true) })
+    expect(request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { aiWordFallback: false }, { aiWordFallback: true },
+    ])
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-server-preferences-cache': { owner: clerkUserId, data: prefs(true) },
+    })
   })
 
   it('getPreferences reads GET /api/me/preferences with the session token', async () => {

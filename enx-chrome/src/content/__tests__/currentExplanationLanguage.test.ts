@@ -28,7 +28,9 @@ const configurePreferences = (language: 'en' | 'zh-Hans', enabled: boolean) => (
 const mockBackground = (answer: (type?: string) => unknown) =>
   (chrome.runtime.sendMessage as jest.Mock).mockImplementation(
     ({ type }, callback) => {
-      const response = Promise.resolve(answer(type))
+      const result = answer(type)
+      const response = Promise.resolve(type === 'learningAccess'
+        ? { access: 'signed-in', subject: 'user-a', ...(result as object) } : result)
       if (callback) void response.then(callback)
       return response
     }
@@ -103,8 +105,9 @@ describe('the tab current explanation language over messages', () => {
         .toMatchObject({ ok: false, reason: 'unavailable' })
     }
     for (const [listener] of (chrome.storage.onChanged.addListener as jest.Mock).mock.calls) {
-      listener({ [PREFERENCES_CACHE_KEY]: { newValue: languagePreferences('en', true) } }, 'local')
+      listener({ [PREFERENCES_CACHE_KEY]: { newValue: { owner: 'user-a', data: languagePreferences('en', true) } } }, 'local')
     }
+    await settle()
     await send({ action: 'setCurrentExplanationLanguage', explanationLanguage: 'zh-Hans' })
     expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({
       explanationLanguage: 'zh-Hans', switchEnabled: true,

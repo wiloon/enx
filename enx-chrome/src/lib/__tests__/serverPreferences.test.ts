@@ -3,6 +3,7 @@ import {
   fetchPreferences,
   readCachedPreferences,
   updatePreferences,
+  watchCachedPreferences,
   type PreferencesData,
 } from '@/lib/serverPreferences'
 import { sendMessageToBackground } from '@/services/api'
@@ -38,13 +39,11 @@ describe('fetchPreferences', () => {
     expect(send).toHaveBeenCalledWith({ type: 'getPreferences' })
   })
 
-  it('remembers what the server said, for display when it is unreachable', async () => {
+  it('leaves publication to the background worker', async () => {
     send.mockResolvedValue({ success: true, data: prefs(true) })
     await fetchPreferences()
 
-    expect(storage.set).toHaveBeenCalledWith({
-      [PREFERENCES_CACHE_KEY]: prefs(true),
-    })
+    expect(storage.set).not.toHaveBeenCalled()
   })
 
   it('maps an expired session to signed-out, not to a generic failure', async () => {
@@ -107,9 +106,10 @@ describe('explanationLanguage', () => {
     ['with the member', withLanguage],
   ])('is parsed from a response and a cache %s', async (_name, data) => {
     send.mockResolvedValue({ success: true, data })
-    storage.get.mockResolvedValue({ [PREFERENCES_CACHE_KEY]: data })
+    storage.get.mockResolvedValue({ [PREFERENCES_CACHE_KEY]: { owner: 'user-a', data } })
 
     expect(await fetchPreferences()).toEqual({ ok: true, data })
+    send.mockResolvedValue({ access: 'signed-in', subject: 'user-a' })
     expect(await readCachedPreferences()).toEqual(data)
   })
 })
@@ -144,66 +144,39 @@ describe('updatePreferences', () => {
     })
   })
 
-  // Two Options switches can be toggled before either save returns. Without
-  // coordinating them, a slower first response can replace the cache and wipe
-  // the second switch's value for the next offline visit.
-  it('runs concurrent saves one at a time so a delayed first response cannot overwrite a later save in the cache', async () => {
-    const withPairs = {
-      ...prefs(false),
-      sentenceSpanPairs: view(true),
-    }
-    const withBoth = {
-      ...prefs(true),
-      sentenceSpanPairs: view(true),
-    }
-    const releases: Array<(value: unknown) => void> = []
-    send.mockImplementation(
-      () =>
-        new Promise(resolve => {
-          releases.push(resolve)
-        })
-    )
-
-    const pairsSave = updatePreferences({ sentenceSpanPairs: true })
-    const aiSave = updatePreferences({ aiWordFallback: true })
-    await Promise.resolve()
-
-    expect(send).toHaveBeenCalledTimes(1)
-    expect(send).toHaveBeenLastCalledWith({
-      type: 'updatePreferences',
-      changes: { sentenceSpanPairs: true },
-    })
-
-    releases[0]!({ success: true, data: withPairs })
-    await expect(pairsSave).resolves.toEqual({ ok: true, data: withPairs })
-    await Promise.resolve()
-
+  it('forwards both saves immediately for admission in the worker', async () => {
+    send.mockResolvedValue({ success: true, data: prefs(true) })
+    const first = updatePreferences({ sentenceSpanPairs: true })
+    const second = updatePreferences({ aiWordFallback: true })
     expect(send).toHaveBeenCalledTimes(2)
-    expect(send).toHaveBeenLastCalledWith({
-      type: 'updatePreferences',
-      changes: { aiWordFallback: true },
-    })
-
-    releases[1]!({ success: true, data: withBoth })
-    await expect(aiSave).resolves.toEqual({ ok: true, data: withBoth })
-    expect(storage.set).toHaveBeenLastCalledWith({
-      [PREFERENCES_CACHE_KEY]: withBoth,
-    })
+    await expect(first).resolves.toMatchObject({ ok: true })
+    await expect(second).resolves.toMatchObject({ ok: true })
+    expect(storage.set).not.toHaveBeenCalled()
   })
+
 })
 
 describe('readCachedPreferences', () => {
-  it('returns what was last cached', async () => {
+  it('rejects an unscoped snapshot even when the server is unavailable', async () => {
     storage.get.mockResolvedValue({ [PREFERENCES_CACHE_KEY]: prefs(true) })
+    send.mockResolvedValue({ access: 'signed-in', subject: 'user-a' })
+    expect(await readCachedPreferences()).toBeNull()
+  })
+
+  it('returns what was last cached for the matching account', async () => {
+    storage.get.mockResolvedValue({ [PREFERENCES_CACHE_KEY]: { owner: 'user-a', data: prefs(true) } })
+    send.mockResolvedValue({ access: 'signed-in', subject: 'user-a' })
 
     expect(await readCachedPreferences()).toEqual(prefs(true))
   })
 
   it.each([
     ['nothing cached', {}],
+    ['another account', { [PREFERENCES_CACHE_KEY]: { owner: 'user-b', data: prefs(true) } }],
     ['a corrupted entry', { [PREFERENCES_CACHE_KEY]: { aiWordFallback: 1 } }],
   ])('returns null for %s', async (_name, stored) => {
     storage.get.mockResolvedValue(stored)
+    send.mockResolvedValue({ access: 'signed-in', subject: 'user-a' })
 
     expect(await readCachedPreferences()).toBeNull()
   })
@@ -213,4 +186,26 @@ describe('readCachedPreferences', () => {
 
     expect(await readCachedPreferences()).toBeNull()
   })
+})
+
+ it('notifies only for matching snapshots and drops a delayed notification after invalidation', async () => {
+  const changed = jest.fn()
+  const unsubscribe = watchCachedPreferences(changed)
+  const listener = jest.mocked(chrome.storage.onChanged.addListener).mock.calls[0]![0]
+  const invalidate = jest.mocked(chrome.runtime.onMessage.addListener).mock.calls[0]![0]
+  const publish = (owner: string) => listener({
+    [PREFERENCES_CACHE_KEY]: { newValue: { owner, data: prefs(true) } },
+  }, 'local')
+  send.mockResolvedValue({ access: 'signed-in', subject: 'user-a' })
+  publish('user-b')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(changed).toHaveBeenLastCalledWith(null)
+  publish('user-a')
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(changed).toHaveBeenLastCalledWith(prefs(true))
+  publish('user-a')
+  invalidate({ action: 'accountInvalidated' }, {}, () => {})
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(changed).toHaveBeenLastCalledWith(null)
+  unsubscribe()
 })

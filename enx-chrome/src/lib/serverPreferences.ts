@@ -66,15 +66,41 @@ const isView = (v: unknown): v is PreferenceView => {
   )
 }
 
-const isPreferences = (d: unknown): d is PreferencesData =>
-  !!d &&
-  typeof d === 'object' &&
-  isView((d as Record<string, unknown>).aiWordFallback) &&
-  isView((d as Record<string, unknown>).aiWordFallbackNoticeAck)
+export const isPreferences = (d: unknown): d is PreferencesData => {
+  if (!d || typeof d !== 'object') return false
+  const o = d as Record<string, unknown>
+  const language = o.explanationLanguage as ExplanationLanguageView | undefined
+  return isView(o.aiWordFallback) && isView(o.aiWordFallbackNoticeAck) &&
+    (o.sentenceSpanPairs === undefined || isView(o.sentenceSpanPairs)) &&
+    (o.explanationLanguageSwitch === undefined || isView(o.explanationLanguageSwitch)) &&
+    (language === undefined || (!!language &&
+      (language.value === null || typeof language.value === 'string') &&
+      typeof language.effective === 'string' && typeof language.editable === 'boolean'))
+}
+
+type CachedPreferences = { owner: string; data: PreferencesData }
+
+const asCachedPreferences = (value: unknown): CachedPreferences | null => {
+  const cached = value as CachedPreferences | undefined
+  return cached && typeof cached.owner === 'string' && cached.owner && isPreferences(cached.data)
+    ? cached : null
+}
+
+export const preferencesForOwner = (value: unknown, owner: string | null) => {
+  const cached = asCachedPreferences(value)
+  return cached && cached.owner === owner ? cached.data : null
+}
+
+export const publishPreferences = async (owner: string, data: PreferencesData) => {
+  try {
+    await chrome.storage.local.set({ [PREFERENCES_CACHE_KEY]: { owner, data } })
+  } catch (error) {
+    console.warn('[ENX Config] failed to cache server preferences:', error)
+  }
+}
 
 const toResult = async (
-  request: Promise<BackgroundResponse | undefined>,
-  isCurrent = () => true
+  request: Promise<BackgroundResponse | undefined>
 ): Promise<PreferencesResult> => {
   let response: BackgroundResponse | undefined
   try {
@@ -107,39 +133,27 @@ const toResult = async (
       error: 'The server sent an unexpected response',
     }
   }
-  if (isCurrent()) await writeCache(response.data)
   return { ok: true, data: response.data }
 }
 
 export const fetchPreferences = (
-  isCurrent?: () => boolean,
+  // Retained for callers that also fence their own UI updates.
+  _isCurrent?: () => boolean,
   send: (message: { type: 'getPreferences' }) => Promise<BackgroundResponse | undefined> =
     sendMessageToBackground
-): Promise<PreferencesResult> => toResult(send({ type: 'getPreferences' }), isCurrent)
+): Promise<PreferencesResult> => toResult(send({ type: 'getPreferences' }))
 
-// One in-flight save at a time. The Options switches each call this on their
-// own; without a queue, two responses can land out of order and the slower
-// one's full snapshot replaces a newer value in the offline cache.
-let preferenceUpdates: Promise<unknown> = Promise.resolve()
+export const updatePreferences = (changes: PreferenceChanges): Promise<PreferencesResult> =>
+  toResult(sendMessageToBackground({ type: 'updatePreferences', changes }))
 
-export const updatePreferences = (
-  changes: PreferenceChanges
-): Promise<PreferencesResult> => {
-  const result = preferenceUpdates.then(() =>
-    toResult(sendMessageToBackground({ type: 'updatePreferences', changes }))
-  )
-  preferenceUpdates = result.then(
-    () => undefined,
-    () => undefined
-  )
-  return result
-}
-
-const writeCache = async (data: PreferencesData): Promise<void> => {
+const validateCachedPreferences = async (value: unknown) => {
+  const cached = asCachedPreferences(value)
+  if (!cached) return null
   try {
-    await chrome.storage.local.set({ [PREFERENCES_CACHE_KEY]: data })
-  } catch (error) {
-    console.warn('[ENX Config] failed to cache server preferences:', error)
+    const account = await sendMessageToBackground({ type: 'learningAccess' })
+    return preferencesForOwner(cached, account?.access === 'signed-in' ? account.subject ?? null : null)
+  } catch {
+    return null
   }
 }
 
@@ -151,7 +165,7 @@ export const readCachedPreferences =
         [PREFERENCES_CACHE_KEY]?: unknown
       }>(PREFERENCES_CACHE_KEY)
       const cached = result[PREFERENCES_CACHE_KEY]
-      return isPreferences(cached) ? cached : null
+      return await validateCachedPreferences(cached)
     } catch (error) {
       console.warn('[ENX Config] failed to read cached preferences:', error)
       return null
@@ -160,11 +174,25 @@ export const readCachedPreferences =
 
 // Observe the confirmed snapshots written by preference reads and saves.
 export const watchCachedPreferences = (onChange: (preferences: PreferencesData | null) => void) => {
+  let revision = 0
   const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
     if (area !== 'local' || !changes[PREFERENCES_CACHE_KEY]) return
-    const next = changes[PREFERENCES_CACHE_KEY].newValue
-    onChange(isPreferences(next) ? next : null)
+    const requested = ++revision
+    void validateCachedPreferences(changes[PREFERENCES_CACHE_KEY].newValue).then(preferences => {
+      if (revision === requested) onChange(preferences)
+    })
+  }
+  const invalidate = (message: { action?: string }) => {
+    if (['accountInvalidated', 'accountChanged', 'sessionExpired'].includes(message.action ?? '')) {
+      revision++
+      onChange(null)
+    }
   }
   chrome.storage.onChanged.addListener(listener)
-  return () => chrome.storage.onChanged.removeListener(listener)
+  chrome.runtime.onMessage.addListener(invalidate)
+  return () => {
+    revision++
+    chrome.storage.onChanged.removeListener(listener)
+    chrome.runtime.onMessage.removeListener(invalidate)
+  }
 }
