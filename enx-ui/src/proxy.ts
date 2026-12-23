@@ -5,6 +5,7 @@ import { routingFor } from '@/i18n/routing'
 import { apiProxyUrl, isApiPath } from '@/lib/apiProxy'
 import { isCnDisabledPath, resolveEdition } from '@/lib/edition'
 import {
+  serverPopupStatsEnabled,
   serverReviewMode,
   serverUiLanguageConfig,
   themeSwitchEnabled,
@@ -49,6 +50,12 @@ function handleI18nRouting(req: NextRequest, defaultLanguage: UiLanguage) {
   return handler(req)
 }
 
+function deploymentPolicyResponse(policy: Record<string, boolean>) {
+  return NextResponse.json(policy, {
+    headers: { 'Cache-Control': 'no-store' },
+  })
+}
+
 // Every other request goes to the auth adapter selected by AUTH_PROVIDER
 // (ADR-036 Decision 3). No routes are protected server-side: the app layout
 // gates signed-out visitors and enx-api verifies bearer tokens. A localised
@@ -62,10 +69,14 @@ export default function proxy(req: NextRequest, event: NextFetchEvent) {
   if (isApiPath(pathname)) return relayToApi(req)
   // Compatible extensions read deployment policy without a website session.
   if (pathname === '/theme-policy' && req.method === 'GET') {
-    return NextResponse.json(
-      { themeSwitchEnabled: themeSwitchEnabled() },
-      { headers: { 'Cache-Control': 'no-store' } }
-    )
+    return deploymentPolicyResponse({
+      themeSwitchEnabled: themeSwitchEnabled(),
+    })
+  }
+  if (pathname === '/popup-policy' && req.method === 'GET') {
+    return deploymentPolicyResponse({
+      popupStatsEnabled: serverPopupStatsEnabled(),
+    })
   }
   // The Logto SDK owns its local callback and session routes. They must not
   // enter the API relay, localization, or another provider's middleware.

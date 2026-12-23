@@ -30,28 +30,48 @@ describe('proxy', () => {
     process.env = savedEnv
   })
 
-  it.each([
-    [undefined, false],
-    ['false', false],
-    ['true', true],
-    ['yes', false],
-  ])('serves public theme policy for %s', async (setting, enabled) => {
-    if (setting === undefined) delete process.env.ENX_THEME_SWITCH_ENABLED
-    else process.env.ENX_THEME_SWITCH_ENABLED = setting
+  describe.each([
+    {
+      path: '/theme-policy',
+      flag: 'ENX_THEME_SWITCH_ENABLED',
+      otherFlag: 'ENX_POPUP_STATS_ENABLED',
+      field: 'themeSwitchEnabled',
+    },
+    {
+      path: '/popup-policy',
+      flag: 'ENX_POPUP_STATS_ENABLED',
+      otherFlag: 'ENX_THEME_SWITCH_ENABLED',
+      field: 'popupStatsEnabled',
+    },
+  ])('public $path', ({ path, flag, otherFlag, field }) => {
+    it.each([
+      [undefined, false],
+      ['', false],
+      ['false', false],
+      ['true', true],
+      ['yes', false],
+    ])('serves the policy for %j', async (setting, enabled) => {
+      if (setting === undefined) delete process.env[flag]
+      else process.env[flag] = setting
+      process.env[otherFlag] = enabled ? 'false' : 'true'
 
-    const res = await proxy(
-      new NextRequest('https://enx.example/theme-policy', {
-        headers: { 'accept-language': 'zh' },
-      }),
-      event
-    )
+      const res = await proxy(
+        new NextRequest(`https://enx.example${path}`, {
+          headers: { 'accept-language': 'zh' },
+        }),
+        event
+      )
 
-    if (!res) throw new Error('Expected a public HTTP response')
-    expect(res.status).toBe(200)
-    expect(res.headers.get('cache-control')).toBe('no-store')
-    expect(res.headers.get('content-type')).toContain('application/json')
-    expect(await res.json()).toEqual({ themeSwitchEnabled: enabled })
-    expect(handle).not.toHaveBeenCalled()
+      if (!res) throw new Error('Expected a public HTTP response')
+      expect(res.status).toBe(200)
+      expect(res.headers.get('cache-control')).toBe('no-store')
+      expect(res.headers.get('content-type')).toContain('application/json')
+      expect(res.headers.get('location')).toBeNull()
+      expect(res.headers.get('x-middleware-rewrite')).toBeNull()
+      expect(res.headers.get('set-cookie')).toBeNull()
+      expect(await res.json()).toEqual({ [field]: enabled })
+      expect(handle).not.toHaveBeenCalled()
+    })
   })
 
   it('rewrites /api/* to API_BASE_URL, keeping path and query', () => {
