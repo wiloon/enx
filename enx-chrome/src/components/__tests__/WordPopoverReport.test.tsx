@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { Provider, createStore } from 'jotai'
 import WordPopover from '@/components/WordPopover'
 import { showAnonymousLookup } from '@/lib/anonymousLookup'
@@ -21,6 +28,8 @@ jest.mock('@/lib/aiLookup', () => ({
   shouldShowAiNotice: jest.fn().mockResolvedValue(false),
 }))
 jest.mock('@/lib/serverPreferences', () => ({
+  readCachedPreferences: jest.fn().mockResolvedValue(null),
+  watchCachedPreferences: jest.fn(() => () => {}),
   fetchPreferences: jest.fn().mockResolvedValue({
     ok: true,
     data: {
@@ -28,10 +37,6 @@ jest.mock('@/lib/serverPreferences', () => ({
       aiWordFallbackNoticeAck: { value: null, effective: true, editable: true },
     },
   }),
-}))
-jest.mock('@/components/ExplanationLanguageSwitch', () => ({
-  __esModule: true,
-  default: () => null,
 }))
 // jscpd:ignore-end (the mocks end here)
 
@@ -62,7 +67,7 @@ const MISS: WordData = { ...ZH, Id: undefined, Chinese: '' }
 
 const renderPopover = (
   setUp: (store: ReturnType<typeof createStore>) => void,
-  props: { variant?: 'dictionary' | 'hint'; onSignIn?: () => void } = {}
+  props: Partial<React.ComponentProps<typeof WordPopover>> = {}
 ) => {
   const store = createStore()
   setUp(store)
@@ -96,6 +101,31 @@ beforeEach(() => {
 })
 
 describe('WordPopover "Report a problem" entry', () => {
+  it.each([false, true])(
+    'groups Report before Close (switch shown: %s)',
+    async switchShown => {
+      await act(async () => {
+        renderPopover(showing(ZH), {
+          onExplanationLanguageChanged: switchShown ? jest.fn() : undefined,
+        })
+      })
+      const header = within(screen.getByTestId('word-popover-header'))
+      const report = header.getByRole('button', { name: 'Report a problem' })
+      const close = header.getByRole('button', { name: 'Close' })
+      expect(report.nextElementSibling).toBe(close)
+      const language = header.queryByRole('group', {
+        name: 'Explanation language',
+      })
+      if (switchShown) {
+        expect(language).toBeInTheDocument()
+        expect(report.previousElementSibling).toBe(language)
+      } else expect(language).toBeNull()
+      expect(
+        screen.getAllByRole('button', { name: 'Report a problem' })
+      ).toEqual([report])
+    }
+  )
+
   it.each([
     ['zh-Hans', ZH],
     ['en', EN],

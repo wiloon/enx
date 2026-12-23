@@ -415,12 +415,12 @@ export default function WordPopover({
       tabIndex={-1}
       onKeyDown={handleKeyDown}
     >
-      {/* Header: word + phonetic + play + query count all on one line */}
+      {/* Header: word details and grouped controls can wrap independently. */}
       <div
         data-testid="word-popover-header"
         className="flex flex-wrap justify-between items-center gap-2 mb-2 shrink-0"
       >
-        <div className="flex flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+        <div className="flex flex-1 basis-36 flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
           <h3 className="text-lg font-bold text-foreground leading-tight min-w-0 max-w-full break-words">
             {currentWord?.English || word}
           </h3>
@@ -466,22 +466,46 @@ export default function WordPopover({
             </span>
           )}
         </div>
-        {showLanguageSwitch && onExplanationLanguageChanged && (
-          <ExplanationLanguageSwitch
-            shown={shownExplanationLanguage}
-            disabled={anonymous && isTranslating}
-            onChoose={onExplanationLanguageChanged}
-          />
-        )}
-        <button
-          data-testid="word-popover-close"
-          onClick={onClose}
-          className="text-muted-foreground hover:text-destructive ml-1 shrink-0"
-          title="Close"
-          aria-label="Close"
-        >
-          <XMarkIcon className="h-4 w-4" aria-hidden="true" />
-        </button>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {showLanguageSwitch && onExplanationLanguageChanged && (
+            <ExplanationLanguageSwitch
+              shown={shownExplanationLanguage}
+              disabled={anonymous && isTranslating}
+              onChoose={onExplanationLanguageChanged}
+            />
+          )}
+          {canReport && (
+            <button
+              data-testid="word-popover-report"
+              type="button"
+              onClick={() =>
+                setReport({
+                  requested: word,
+                  word: currentWord,
+                  senses: renderedSensesRef.current,
+                  anonymous: !!anonymousNotice,
+                })
+              }
+              className="inline-flex size-7 items-center justify-center rounded-sm text-muted-foreground hover:text-brand active:bg-brand-muted focus-visible:outline-2 focus-visible:outline-brand"
+              title="Report a problem"
+              aria-label="Report a problem"
+            >
+              <ChatBubbleLeftEllipsisIcon
+                className="h-4 w-4"
+                aria-hidden="true"
+              />
+            </button>
+          )}
+          <button
+            data-testid="word-popover-close"
+            onClick={onClose}
+            className="inline-flex size-7 items-center justify-center rounded-sm text-muted-foreground hover:text-destructive active:bg-muted focus-visible:outline-2 focus-visible:outline-brand"
+            title="Close"
+            aria-label="Close"
+          >
+            <XMarkIcon className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       {/* Appears under the header only after a 中 / EN switch away from the
@@ -714,28 +738,6 @@ export default function WordPopover({
               <SidePanelTranslateIcon className="h-5 w-5 shrink-0" />
               Translate sentence
             </button>
-            {canReport && (
-              <button
-                data-testid="word-popover-report"
-                type="button"
-                onClick={() =>
-                  setReport({
-                    requested: word,
-                    word: currentWord,
-                    senses: renderedSensesRef.current,
-                    anonymous: !!anonymousNotice,
-                  })
-                }
-                className="inline-flex items-center text-brand hover:text-brand/80 active:text-brand/70 focus-visible:outline-2 focus-visible:outline-brand"
-                title="Report a problem"
-                aria-label="Report a problem"
-              >
-                <ChatBubbleLeftEllipsisIcon
-                  className="h-4 w-4"
-                  aria-hidden="true"
-                />
-              </button>
-            )}
           </div>
 
           {currentWord?.Id && !currentWord.Known && (

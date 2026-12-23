@@ -1,12 +1,15 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { setPreference } from './theme-preference'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import {
+  clickWord,
   clickWordAndWaitForPopup,
   enableLearningMode,
   feedbackPosts,
   getHighlightedWords,
   mockBackendFetch,
+  openOptions,
   waitForContentScript,
 } from './helpers'
 
@@ -84,6 +87,101 @@ test.describe('Report a problem from the word popover', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
   const shortViewport = { width: 1280, height: 280 }
   const viewportBox = { x: 0, y: 0, ...shortViewport }
+
+  for (const language of ['zh-Hans', 'en'] as const) {
+    test(`header controls stay usable for ${language} at a narrow width`, async ({
+      context,
+      page,
+      extensionId,
+      signedIn: _signedIn,
+    }) => {
+      const theme = language === 'en' ? 'dark' : 'light'
+      await setPreference(context, theme)
+      await mockBackendFetch(context, {
+        explanationLanguage: language,
+        wordData: {
+          Id: 'w-long',
+          Chinese: 'n. 你好',
+          Senses: [{ pos: 'n', gloss: 'A greeting.' }],
+          LoadCount: 1,
+          Known: false,
+        },
+      })
+      if (language === 'en') {
+        const options = await context.newPage()
+        await openOptions(options, extensionId)
+        const updated = await options.evaluate(() =>
+          chrome.runtime.sendMessage({
+            type: 'updatePreferences',
+            changes: { explanationLanguageSwitch: false },
+          })
+        )
+        expect(updated.success).toBe(true)
+        await options.close()
+      }
+      await page.goto('/test-page.html', { waitUntil: 'domcontentloaded' })
+      const headword = 'pneumonoultramicroscopicsilicovolcanoconiosis'
+      await page
+        .locator('article p')
+        .first()
+        .evaluate((p, word) => {
+          p.prepend(`${word} `)
+        }, headword)
+      await enableLearningMode(page, extensionId)
+      await waitForContentScript(page)
+      const popover = await clickWord(page, headword)
+      // Constrain the available card width while keeping a desktop viewport.
+      await popover.evaluate(el =>
+        el.style.setProperty('width', '240px', 'important')
+      )
+      const header = popover.getByTestId('word-popover-header')
+      const report = header.getByRole('button', { name: 'Report a problem' })
+      const close = header.getByRole('button', { name: 'Close' })
+      const switchGroup = header.getByRole('group', {
+        name: 'Explanation language',
+      })
+      await expect(switchGroup).toHaveCount(language === 'en' ? 0 : 1)
+      await expect(header.getByRole('heading')).toHaveText(headword)
+      await expect(report).toBeVisible()
+      await expect
+        .poll(() => report.evaluate(el => !!el.closest('.dark')))
+        .toBe(theme === 'dark')
+      const headerBox = (await header.boundingBox())!
+      const reportBox = (await report.boundingBox())!
+      const closeBox = (await close.boundingBox())!
+      for (const box of [
+        reportBox,
+        closeBox,
+        (await header.getByRole('heading').boundingBox())!,
+      ]) {
+        expectInside(box, headerBox)
+      }
+      expect(reportBox.width).toBeGreaterThanOrEqual(28)
+      expect(reportBox.height).toBeGreaterThanOrEqual(28)
+      expect(closeBox.x).toBeGreaterThanOrEqual(
+        reportBox.x + reportBox.width + 4
+      )
+      expect(closeBox.y).toBe(reportBox.y)
+      const colour = (control: Locator) =>
+        control.evaluate(el => getComputedStyle(el).color)
+      expect(await colour(report)).toBe(await colour(close))
+      await report.hover()
+      await expect.poll(() => colour(report)).not.toBe(await colour(close))
+      await page.mouse.down()
+      await expect
+        .poll(() => report.evaluate(el => getComputedStyle(el).backgroundColor))
+        .not.toBe('rgba(0, 0, 0, 0)')
+      await page.mouse.up()
+      await expect(popover.getByTestId('definition-report-form')).toBeVisible()
+      await popover.getByRole('button', { name: 'Back' }).click()
+      await close.focus()
+      await page.keyboard.press('Shift+Tab')
+      await expect(report).toBeFocused()
+      await expect(report).toHaveCSS('outline-style', 'solid')
+      await page.keyboard.press('Enter')
+      await expect(popover.getByTestId('definition-report-form')).toBeVisible()
+    })
+  }
 
   test('sends a definition report with the category, word, snapshot and URL', async ({
     context,
