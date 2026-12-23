@@ -1,14 +1,13 @@
-// A returning user: onboarding done and 12 words looked up, so /welcome lands
-// on the finished view.
+// Account history with optional unfinished setup and persisted preference writes.
 export async function stubReturningUser(
   page: import('@playwright/test').Page,
   completed = true
 ) {
   let outcome = completed ? 'completed' : 'unset'
   await page.route('**/api/me/preferences', (route) => {
-    if (route.request().method() === 'PATCH') {
-      const patch = route.request().postDataJSON()
-      outcome = patch.onboardingOutcome ?? outcome
+    if (route.request().method() === 'PUT') {
+      const changes = route.request().postDataJSON()
+      outcome = changes.onboardingOutcome ?? outcome
     }
     const done = outcome !== 'unset'
     return route.fulfill({

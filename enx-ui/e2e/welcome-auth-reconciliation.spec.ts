@@ -91,13 +91,13 @@ test.describe('Welcome auth reconciliation', () => {
           await expect(link).toHaveAttribute('href', site.url)
           await expect(link).toHaveAttribute('target', '_blank')
         }
-        const patch = page.waitForRequest(
+        const write = page.waitForRequest(
           (request) =>
             request.url().endsWith('/api/me/preferences') &&
-            request.method() === 'PATCH'
+            request.method() === 'PUT'
         )
         await dashboard.click()
-        expect((await patch).postDataJSON()).toMatchObject({
+        expect((await write).postDataJSON()).toMatchObject({
           onboardingCompleted: true,
           onboardingOutcome: 'skipped',
         })
