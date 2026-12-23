@@ -188,7 +188,7 @@ describe('readCachedPreferences', () => {
   })
 })
 
- it('notifies only for matching snapshots and drops a delayed notification after invalidation', async () => {
+it('notifies only for matching snapshots and drops a delayed notification after invalidation', async () => {
   const changed = jest.fn()
   const unsubscribe = watchCachedPreferences(changed)
   const listener = jest.mocked(chrome.storage.onChanged.addListener).mock.calls[0]![0]

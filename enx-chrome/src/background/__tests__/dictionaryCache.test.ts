@@ -593,9 +593,9 @@ describe('per-language dictionary cache (ADR-140)', () => {
     jest.mocked(chrome.storage.local.get).mockReset()
   })
 
-  it('does not change the assumption or publish a malformed preference answer', async () => {
+  it.each([200, 500])('does not change the assumption or publish an invalid preference answer (%s)', async status => {
     jest.mocked(chrome.storage.local.set).mockClear()
-    jest.mocked(fetch).mockResolvedValueOnce(reply(200, { ...prefs('en'), sentenceSpanPairs: false }) as Response)
+    jest.mocked(fetch).mockResolvedValueOnce(reply(status, { ...prefs('en'), sentenceSpanPairs: false }) as Response)
     await send({ type: 'getPreferences' })
     expect(await send({ type: 'getExplanationLanguage' })).toMatchObject({ explanationLanguage: 'zh-Hans' })
     expect(chrome.storage.local.set).not.toHaveBeenCalledWith(expect.objectContaining({

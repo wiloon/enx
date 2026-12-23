@@ -354,10 +354,17 @@ describe('the current explanation language switch', () => {
   it('re-evaluates the note when the preference changes', async () => {
     tabValue[TAB] = 'en'
     const panelChrome = installed
+    const tabAnswer = tabsSend().getMockImplementation()!
+    tabsSend().mockImplementation((tabId, message) =>
+      message.action === 'refreshExplanationLanguagePreferences'
+        ? Promise.resolve({ ok: true, data: preferencesData(preference) })
+        : tabAnswer(tabId, message)
+    )
     render(<SidePanel />)
     await waitFor(() => expect(note()).not.toBeNull())
+    expect(send).not.toHaveBeenCalledWith({ type: 'getPreferences' })
 
-    // Options or the website saved a new preference: the cache changes.
+    // A confirmed worker publication reaches the panel using its tab reader.
     await act(async () => {
       panelChrome.fireStorageChange(
         {

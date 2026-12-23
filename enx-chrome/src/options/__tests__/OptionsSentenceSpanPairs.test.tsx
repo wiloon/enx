@@ -32,6 +32,14 @@ const serverSays = (data: object, saved: object = data) =>
     data: message.type === 'updatePreferences' ? saved : data,
   }))
 
+const unavailableWithCache = (data: ReturnType<typeof prefs>) => {
+  send.mockImplementation(async ({ type }) => type === 'learningAccess'
+    ? { access: 'signed-in', subject: 'user-a' } : { success: false, error: 'HTTP 500' })
+  ;(chrome.storage.local.get as jest.Mock).mockImplementation(async (key: string) =>
+    key === 'enx-server-preferences-cache' ? { [key]: { owner: 'user-a', data } } : {}
+  )
+}
+
 const spanSwitch = () =>
   screen.findByRole('checkbox', { name: /Highlight matching phrases/ })
 
@@ -101,12 +109,7 @@ it('keeps the current value and explains when saving fails', async () => {
 })
 
 it('shows the cached value, read-only, when the server is unreachable', async () => {
-  send.mockImplementation(async ({ type }) => type === 'learningAccess'
-      ? { access: 'signed-in', subject: 'user-a' } : { success: false, error: 'HTTP 500' })
-  ;(chrome.storage.local.get as jest.Mock).mockImplementation(
-    async (key: string) =>
-      key === 'enx-server-preferences-cache' ? { [key]: { owner: 'user-a', data: prefs(on) } } : {}
-  )
+  unavailableWithCache(prefs(on))
   render(<Options />)
 
   const box = await spanSwitch()
@@ -135,12 +138,7 @@ describe('a response or cached copy without the key', () => {
   })
 
   it('still shows the cached existing settings when the server is unreachable', async () => {
-    send.mockImplementation(async ({ type }) => type === 'learningAccess'
-      ? { access: 'signed-in', subject: 'user-a' } : { success: false, error: 'HTTP 500' })
-    ;(chrome.storage.local.get as jest.Mock).mockImplementation(
-      async (key: string) =>
-        key === 'enx-server-preferences-cache' ? { [key]: { owner: 'user-a', data: prefs() } } : {}
-    )
+    unavailableWithCache(prefs())
     render(<Options />)
 
     expect(await aiSwitch()).toBeDisabled()
