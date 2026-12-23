@@ -1884,11 +1884,16 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
     const read = callWorker({ type: 'getPreferences' })
     await started.promise
     if (transition === 'replacement') clerkUserId = 'user-b'
-    const invalidate = callWorker({ type: transition === 'replacement' ? 'learningAccess' : 'accountSignedOut' })
+    let transitioned = false
+    const invalidate = callWorker({ type: transition === 'replacement' ? 'learningAccess' : 'accountSignedOut' }).then(() => {
+      transitioned = true
+    })
     await new Promise(resolve => setTimeout(resolve, 0))
+    const transitionedBeforeCleanup = transitioned
     held.resolve()
     await invalidate
     expect(await read).toMatchObject({ success: false })
+    expect(transitionedBeforeCleanup).toBe(false)
     expect(stored[key]).toBeUndefined()
   })
 
