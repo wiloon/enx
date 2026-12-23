@@ -111,6 +111,7 @@ export async function resetProfile(chromiumBin, chromeArgs, options) {
       outgoing.write(JSON.stringify({ id, method, params, sessionId }) + '\0')
     })
   }
+  let exitCode
   try {
     const { targetId } = await send('Target.createTarget', {
       url: 'about:blank',
@@ -151,9 +152,9 @@ export async function resetProfile(chromiumBin, chromeArgs, options) {
       await send('Browser.close', {}).catch(() => browser.kill())
     }
     const timeout = setTimeout(() => browser.kill('SIGKILL'), 5000)
-    const code = await exited
+    exitCode = await exited
     clearTimeout(timeout)
-    if (code !== 0)
-      throw new Error('Chromium did not close cleanly after maintenance')
   }
+  if (exitCode !== 0)
+    throw new Error('Chromium did not close cleanly after maintenance')
 }
