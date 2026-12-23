@@ -27,7 +27,7 @@ const ENGLISH = 'An English restatement.'
 
 async function openArticle(page: Page, extensionId: string) {
   await mockBackendFetch(page.context(), {
-    wordData: { Id: 'w-stub', LoadCount: 3, Known: false },
+    wordData: { Id: 'w-stub', LoadCount: 3, Known: false, Senses: [{ pos: 'noun', gloss: 'business organizations' }] },
     reviewWords: [['companies', 3]],
     explanationLanguage: 'en',
   })
@@ -71,6 +71,8 @@ test.describe('Translate sentence follows the popover language (ADR-146)', () =>
       const group = panel.getByTestId('sidepanel-word-group-companies')
       await expect(group.getByTestId('sidepanel-card-companies')).toHaveCount(2)
       await expect(group.getByText('companies', { exact: true })).toHaveCount(1)
+      await expect(group.getByText('business organizations', { exact: true })).toBeVisible()
+      await expect(group.getByText('存根', { exact: true })).toBeVisible()
       await expect(panel.getByText('History · 1')).toBeVisible()
       expect(await wordLookupPosts(context)).toHaveLength(1)
       await popover.getByTestId('word-popover-close').click()

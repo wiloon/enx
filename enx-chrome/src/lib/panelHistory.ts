@@ -322,29 +322,51 @@ const placeAfter = <T extends WordCardData | SentenceEntry>(
 ): { items: T[]; placement: ClickPlacement; flash?: boolean } => {
   const groups = groupWordCards(items)
   const contains = (group: T[], cardIdentity: string | undefined) =>
-    group.some(card => 'dictionaryStatus' in card && cardId(card) === cardIdentity)
+    group.some(
+      card => 'dictionaryStatus' in card && cardId(card) === cardIdentity
+    )
   const source = groups.find(group => contains(group, sourceId))
   if (sourceId !== undefined && !source) return { items, placement: 'dropped' }
   const existing = groups.find(group => contains(group, id))
   const added = existing ? undefined : make()
-  const target = existing ?? groups.find(group => {
-    const first = group[0]
-    return 'dictionaryStatus' in first && first.dictionaryStatus !== 'none' && first.key === added?.key
-  })
+  const target =
+    existing ??
+    groups.find(group => {
+      const first = group[0]
+      return (
+        'dictionaryStatus' in first &&
+        first.dictionaryStatus !== 'none' &&
+        first.key === added?.key
+      )
+    })
   const sourceIndex = source ? groups.indexOf(source) : -1
   const targetIndex = target ? groups.indexOf(target) : -1
-  const placement = !target ? 'inserted' : targetIndex < sourceIndex ? 'above'
-    : targetIndex <= sourceIndex + 1 ? 'kept' : 'moved'
+  const placement = !target
+    ? 'inserted'
+    : targetIndex < sourceIndex
+      ? 'above'
+      : targetIndex <= sourceIndex + 1
+        ? 'kept'
+        : 'moved'
   if (placement === 'moved' || placement === 'inserted') {
     const rest = items.filter(card => !target?.includes(card))
     let index = source ? rest.indexOf(source[0]) + 1 : 0
     while (source?.includes(rest[index])) index++
-    items = [...rest.slice(0, index), ...(target ?? []), ...(added ? [added] : []), ...rest.slice(index)]
+    items = [
+      ...rest.slice(0, index),
+      ...(target ?? []),
+      ...(added ? [added] : []),
+      ...rest.slice(index),
+    ]
   } else if (added && target) {
     const index = items.indexOf(target[0]) + 1
     items = [...items.slice(0, index), added, ...items.slice(index)]
   }
-  return { items, placement: added ? 'inserted' : placement, flash: placement === 'above' }
+  return {
+    items,
+    placement: added ? 'inserted' : placement,
+    flash: placement === 'above',
+  }
 }
 
 // Where a word clicked inside the panel goes (ADR-103 Decision 4): directly
@@ -358,13 +380,24 @@ export const placeClickedCard = (
 ): { entries: PanelEntry[]; placement: ClickPlacement; flash?: boolean } => {
   if (sentenceId === undefined) {
     if (sourceId === undefined) return { entries, placement: 'dropped' }
-    const { items, ...result } = placeAfter(entries, sourceId, id, () => ({ kind: 'word', ...makeCard() }))
+    const { items, ...result } = placeAfter(entries, sourceId, id, () => ({
+      kind: 'word',
+      ...makeCard(),
+    }))
     return { entries: items, ...result }
   }
   const sentence = findSentence(entries, sentenceId)
   if (!sentence) return { entries, placement: 'dropped' }
-  const { items: words, ...result } = placeAfter(sentence.words, sourceId, id, makeCard)
-  return { entries: entries.map(e => e === sentence ? { ...sentence, words } : e), ...result }
+  const { items: words, ...result } = placeAfter(
+    sentence.words,
+    sourceId,
+    id,
+    makeCard
+  )
+  return {
+    entries: entries.map(e => (e === sentence ? { ...sentence, words } : e)),
+    ...result,
+  }
 }
 
 // A page popover lookup mirrored into the panel (ADR-006): it carries the

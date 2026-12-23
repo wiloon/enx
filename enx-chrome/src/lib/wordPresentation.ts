@@ -3,7 +3,9 @@ import { cardHasSpeaker } from './speaker'
 import type { SentenceEntry, WordCardData } from './panelHistory'
 
 // Each caller supplies a single history scope. Keep the flat history intact.
-export function groupWordCards<T extends WordCardData | SentenceEntry>(cards: T[]): T[][] {
+export function groupWordCards<T extends WordCardData | SentenceEntry>(
+  cards: T[]
+): T[][] {
   const groups: T[][] = []
   const words = new Map<string, T[]>()
   for (const card of cards) {
