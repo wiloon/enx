@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { themePolicyRequired, watchThemePolicy } from '@/lib/watchThemePolicy'
+import { watchThemePolicy } from '@/lib/watchThemePolicy'
+import { themePolicyRequired } from '@/lib/themePolicy'
 import { config } from '@/config/env'
 import AiWordFallbackSetting from '@/components/AiWordFallbackSetting'
 import AppearanceSetting from '@/components/AppearanceSetting'
@@ -12,7 +13,7 @@ import { useHoverSentenceTranslate } from '@/hooks/useHoverSentenceTranslate'
 import { Provider } from 'jotai'
 
 function OptionsContent() {
-  const [selectable, setSelectable] = useState(() => !themePolicyRequired())
+  const [selectable, setSelectable] = useState(() => !themePolicyRequired(config.environment))
   useEffect(
     () => watchThemePolicy(expiry => setSelectable(expiry > Date.now())),
     []
@@ -47,14 +48,12 @@ function OptionsContent() {
         </div>
 
         {/* Appearance (ADR-087) */}
-        {selectable && (
-          <div className="bg-background rounded-lg shadow-lg p-6 mb-6">
-            <h2 className="text-xl font-semibold mb-4 text-foreground">
-              Appearance
-            </h2>
-            <AppearanceSetting />
-          </div>
-        )}
+        <div className="bg-background rounded-lg shadow-lg p-6 mb-6">
+          <h2 className="text-xl font-semibold mb-4 text-foreground">
+            Appearance
+          </h2>
+          <AppearanceSetting selectable={selectable} />
+        </div>
 
         {/* Reading Preferences */}
         <div className="bg-background rounded-lg shadow-lg p-6 mb-6">

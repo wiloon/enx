@@ -1,15 +1,13 @@
 import { config } from '@/config/env'
 import { sendMessageToBackground } from '@/services/api'
-import { THEME_POLICY_INTERVAL, THEME_POLICY_KEY } from './themePolicy'
-
-export const themePolicyRequired = () => config.environment === 'production'
+import { THEME_POLICY_INTERVAL, THEME_POLICY_KEY, themePolicyRequired } from './themePolicy'
 
 // The worker owns retrieval. Each mounted surface owns its expiry timer, so
 // the lease cannot keep dark mode enabled while the worker is suspended.
 export function watchThemePolicy(
   apply: (expiresAt: number) => void
 ): () => void {
-  if (!themePolicyRequired()) {
+  if (!themePolicyRequired(config.environment)) {
     apply(Infinity)
     return () => undefined
   }
@@ -52,7 +50,7 @@ export function watchThemePolicy(
       })
       if (!stopped && requested === generation) update(reply)
     } catch {
-      if (!stopped && requested === generation) update(0)
+      if (!stopped && requested === generation && expiry <= Date.now()) update(0)
     } finally {
       pending = false
     }

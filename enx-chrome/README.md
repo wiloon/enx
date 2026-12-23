@@ -229,11 +229,11 @@ For detailed task documentation, see [TASKFILE_README.md](./TASKFILE_README.md)
 
 ## Configuration
 
-### Production theme policy
+### Website theme policy
 
-The `production` target starts light and hides Appearance until its background worker receives HTTP 200 with `themeSwitchEnabled: true` from the configured website's `/theme-policy` endpoint. The worker refreshes at startup and on surface use, with a five-second timeout and one normal attempt per minute. Enablement expires within a minute, including in open overlays and pages. The preference and its timestamp remain available for selectable mode. All other targets, including `production-cn`, retain selectable mode.
+The `production` and normal `homelab` targets start light and show Appearance with Light selected and every choice disabled until their background worker receives HTTP 200 with `themeSwitchEnabled: true` from the configured website's `/theme-policy` endpoint. The worker refreshes at startup and on surface use, with a five-second timeout and one normal attempt per minute. A successful policy grants a 60-second lease, including in open overlays and pages. Website policy changes and connectivity loss take effect when the lease expires. The preference and its timestamp remain available for selectable mode. All other targets, including `production-cn`, retain selectable mode.
 
-For the international first release, keep `ENX_THEME_SWITCH_ENABLED=false` on the website. A new extension paired with an older website locks light when the endpoint is missing or unrecognized. A new website paired with an older extension remains light independently, and the older extension retains its existing selectable behavior until upgraded. Both release orders preserve preference synchronization. Public opt-in requires owner authorization (#1974).
+For normal HomeLab rollout and the international first release, keep `ENX_THEME_SWITCH_ENABLED=false` on the website. A new extension paired with an older website locks light when the endpoint is missing or unrecognized. A new website paired with an older extension remains light independently, and the older extension retains its existing selectable behavior until upgraded. Both release orders preserve preference synchronization. Public opt-in requires owner authorization (#1974).
 
 ### API Endpoints
 

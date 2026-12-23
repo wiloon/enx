@@ -1,5 +1,5 @@
 import { config } from '@/config/env'
-import { THEME_POLICY_INTERVAL, THEME_POLICY_KEY } from '@/lib/themePolicy'
+import { THEME_POLICY_INTERVAL, THEME_POLICY_KEY, themePolicyRequired } from '@/lib/themePolicy'
 
 let lastAttempt: number | undefined
 let expiresAt = 0
@@ -43,7 +43,7 @@ async function publish(expiry: number): Promise<number> {
 }
 
 export function refreshThemePolicy(): Promise<number> {
-  if (config.environment !== 'production') return Promise.resolve(0)
+  if (!themePolicyRequired(config.environment)) return Promise.resolve(0)
   if (inFlight) return inFlight
   const now = Date.now()
   if (lastAttempt !== undefined && now - lastAttempt < THEME_POLICY_INTERVAL) {
