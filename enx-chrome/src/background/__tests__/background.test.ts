@@ -375,11 +375,7 @@ beforeEach(() => {
 describe('background makeApiRequest / Clerk session token', () => {
   beforeEach(() => {
     jest.resetAllMocks()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
   })
 
   it('attaches the Clerk session token as a Bearer header', async () => {
@@ -1752,11 +1748,7 @@ describe('background onMessage / validateSession', () => {
 
   beforeEach(() => {
     jest.resetAllMocks()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
   })
 
   it('routes a popup session check through makeApiRequest and returns /api/me', async () => {
@@ -5481,11 +5473,7 @@ describe('background onMessage / openOptionsPage', () => {
 describe('handleGetPopupSummary', () => {
   beforeEach(() => {
     jest.resetAllMocks()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
   })
 
   const overview = {
