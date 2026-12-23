@@ -130,7 +130,7 @@ export const createLearningAccess = (deps: LearningAccessDeps) => {
     const capability = statusCapability
     // Leave time for the website's 2000 ms external-message deadline.
     // A slow check continues so subsequent polls can reuse its result.
-    let timer: ReturnType<typeof setTimeout> | undefined
+    let timer: number | undefined
     try {
       const value = await Promise.race([
         capability.result,
