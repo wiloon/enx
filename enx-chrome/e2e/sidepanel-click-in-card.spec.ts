@@ -276,12 +276,14 @@ for (const [theme, nested] of [['light', true], ['dark', true], ['light', false]
         words: [
           card('great', {
             pronunciation: 'greɪt',
+            loadCount: 7,
             contextStatus: 'loaded',
             contextChinese: '很棒的',
           }),
           card('great', {
             explanationLanguage: 'en',
             pronunciationUS: '/ɡreɪt/',
+            loadCount: 17,
             contextStatus: 'loaded',
             contextLanguage: 'en',
             contextChinese: 'very good',
@@ -303,6 +305,8 @@ for (const [theme, nested] of [['light', true], ['dark', true], ['light', false]
     for (const width of [320, 600]) {
       await panel.setViewportSize({ width, height: 700 })
       await expect(list.getByText('great', { exact: true })).toHaveCount(1)
+      await expect(list.getByTitle('Looked up 17 times')).toHaveCount(1)
+      await expect(list.getByTitle('Looked up 7 times')).toHaveCount(0)
       await expect(list.getByText('EN', { exact: true })).toHaveCount(2)
       await expect(list.getByText('中', { exact: true })).toHaveCount(2)
       await expect(list.getByText('excellent')).toBeVisible()
@@ -352,6 +356,8 @@ for (const [theme, nested] of [['light', true], ['dark', true], ['light', false]
           }
         }
         for (const control of [
+          list.getByRole('button', { name: 'Play pronunciation' }),
+          list.getByTitle('Looked up 17 times'),
           removeChinese,
           removeEnglish,
           list.getByRole('button', { name: expanded ? 'Collapse' : 'Expand' }),
