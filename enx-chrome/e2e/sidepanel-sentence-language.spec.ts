@@ -123,7 +123,7 @@ test.describe('Translate sentence follows the popover language (ADR-146)', () =>
     await expect(withSwitch.getByTestId('word-popover-save-language')).toHaveCount(0)
     await expect(panel.getByText(ENGLISH, { exact: true })).toBeVisible()
 
-    // An action on the existing English sentence still sends English.
+    // ADR-159: an explicit word lookup uses the saved language when switching is off.
     const englishCard = panel.locator('[data-testid^="sidepanel-sentence-entry-"]')
       .filter({ hasText: ENGLISH })
     await englishCard.getByTestId('sidepanel-sentence').evaluate(el => {
@@ -137,8 +137,9 @@ test.describe('Translate sentence follows the popover language (ADR-146)', () =>
       .filter(post => new URL(post.url).pathname.endsWith('/word-in-context'))
       .map(post => post.body)).toContainEqual(expect.objectContaining({
         word: 'consultant',
-        explanationLanguage: 'en',
+        explanationLanguage: 'zh-Hans',
       }))
+    await expect(englishCard.getByTestId('sidepanel-chinese')).toHaveText(ENGLISH)
 
     // The same sentence in the saved language gets its own card.
     await withSwitch.getByTestId('word-popover-close').click()
