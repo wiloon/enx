@@ -150,6 +150,7 @@ describe('the current explanation language switch', () => {
     }
     await act(async () => click())
     expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'getOneWord' }))
+    expect(installed.sessionBag[panelHistoryKey(TAB)]).toMatchObject({ entries: [{ words: [] }] })
     const data = (effective: string) => ({ ...preferencesData(effective),
       explanationLanguageSwitch: { effective: enabled, value: enabled, editable: true },
     })

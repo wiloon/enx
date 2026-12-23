@@ -40,7 +40,6 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
     if (tabId === undefined) return
     const started = broadcastGeneration.current
     const reading = ++readId.current
-    setInitialized(false)
     reachable.current = 'unknown'
     chrome.tabs
       .sendMessage(tabId, { action: 'getCurrentExplanationLanguage' })
@@ -78,10 +77,16 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
     if (tabId === undefined) return
     refresh()
     const onActivated = (info: { tabId: number }) => {
-      if (info.tabId === tabId) refresh()
+      if (info.tabId === tabId) {
+        setInitialized(false)
+        refresh()
+      }
     }
     const onUpdated = (id: number, changeInfo: { status?: string }) => {
-      if (id === tabId && changeInfo.status === 'complete') refresh()
+      if (id === tabId && changeInfo.status === 'complete') {
+        setInitialized(false)
+        refresh()
+      }
     }
     // Listens only: the background is the one replier to runtime messages.
     const onMessage = (

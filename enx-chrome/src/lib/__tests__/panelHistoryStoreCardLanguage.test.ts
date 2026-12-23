@@ -111,6 +111,14 @@ describe('clickWord uses the current explanation language', () => {
     expect(findSentence(result.state.entries, SENTENCE_ID)!.words.map(w => w.word)).toEqual(['cats', 'alpha', 'cats'])
   })
 
+  it('adds only the missing language to a group above and flashes it', async () => {
+    const store = await seeded([sentence({}, [word('cats'), word('alpha')])])
+    const result = await store.clickWord(TAB, 'cats', 'alpha cats', SENTENCE_ID, 'en', 'alpha')
+    expect(sent(result.plan)).toEqual([{ type: 'fetchWordContext', language: 'en' }])
+    expect(result.flash).toBe(wordCardId('cats', 'en'))
+    expect(findSentence(result.state.entries, SENTENCE_ID)!.words.map(w => w.word)).toEqual(['cats', 'cats', 'alpha'])
+  })
+
   it('moves a nonadjacent group below the source together', async () => {
     const store = await seeded([sentence({}, [
       word('alpha'), word('beta'), word('cats'), word('gamma'),

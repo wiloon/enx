@@ -1400,7 +1400,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
             : undefined
           const id = wordCardId(key, language)
           const alloc = allocateToken(start)
-          const { entries, placement } = placeClickedCard(
+          const { entries, placement, flash: flashAbove } = placeClickedCard(
             alloc.state.entries,
             sentenceId,
             sourceId,
@@ -1416,7 +1416,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
               contextSentence: text === owner?.sentence ? undefined : text,
             })
           )
-          if (placement === 'above') flash = id
+          if (flashAbove) flash = id
           if (placement === 'moved') return { state: { ...start, entries } }
           if (placement !== 'inserted') return { state: start }
           return {

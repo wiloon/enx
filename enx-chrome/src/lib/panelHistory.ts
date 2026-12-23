@@ -350,7 +350,7 @@ export const placeClickedCard = (
   sourceId: string | undefined,
   id: string,
   makeCard: () => WordCardData
-): { entries: PanelEntry[]; placement: ClickPlacement } => {
+): { entries: PanelEntry[]; placement: ClickPlacement; flash?: boolean } => {
   if (sentenceId === undefined) {
     if (sourceId === undefined) return { entries, placement: 'dropped' }
     const placed = placeAfter<PanelEntry>(
@@ -360,7 +360,7 @@ export const placeClickedCard = (
       id,
       () => ({ kind: 'word', ...makeCard() })
     )
-    return { entries: placed.items, placement: placed.placement }
+    return { entries: placed.items, placement: placed.placement, flash: placed.placement === 'above' }
   }
   const sentence = findSentence(entries, sentenceId)
   if (!sentence) return { entries, placement: 'dropped' }
@@ -404,6 +404,7 @@ export const placeClickedCard = (
   return {
     entries: entries.map(e => (e === sentence ? { ...sentence, words } : e)),
     placement: added ? 'inserted' : placed.placement,
+    flash: placed.placement === 'above',
   }
 }
 

@@ -35,7 +35,8 @@ import { WORD_HIGHLIGHT_KEY } from '@/config/preferences'
 import SidePanel from '../SidePanel'
 
 // The current-language switch has its own test and sends its own messages.
-jest.mock('../CurrentExplanationLanguage', () => jest.requireActual('@/test/fakePanelExplanationLanguage'))
+jest.mock('../CurrentExplanationLanguage', () => () => null)
+jest.mock('@/hooks/usePanelExplanationLanguage', () => jest.requireActual('@/test/fakePanelExplanationLanguage'))
 
 // ADR-050: the panel belongs to the tab named in its URL and only reads that
 // tab's keys. Every test below runs as the panel of tab 7.

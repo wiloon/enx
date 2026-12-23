@@ -15,7 +15,8 @@ import {
   PHRASE_CONFIRM_SIZE,
 } from '@/lib/phraseConfirmPosition'
 import '@/index.css'
-import CurrentExplanationLanguage, { usePanelExplanationLanguage } from './CurrentExplanationLanguage'
+import CurrentExplanationLanguage from './CurrentExplanationLanguage'
+import { usePanelExplanationLanguage } from '@/hooks/usePanelExplanationLanguage'
 import {
   ArrowPathRoundedSquareIcon,
   SpeakerWaveIcon,
