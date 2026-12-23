@@ -3739,34 +3739,37 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     }
   })
 
-  it('invalidates a delayed capability across a session change', async () => {
-    jest.useFakeTimers()
-    try {
-      const auth = deferred<AuthClient>()
-      createClient.mockReturnValueOnce(auth.promise)
-      const status = () => call({ type: 'enx:status' })
-      const old = status()
-      await jest.advanceTimersByTimeAsync(1500)
-      expect(await old).not.toHaveProperty('requiresSignInForLearningMode')
-      setClerkSession(null)
-      jest
-        .mocked(chrome.storage.local.get)
-        .mockResolvedValue({ 'enx-ever-signed-in': true })
-      await emitSessionChange()
-      expect(await status()).toHaveProperty(
-        'requiresSignInForLearningMode',
-        true
-      )
-      auth.resolve(fakeSession('old-user'))
-      await jest.advanceTimersByTimeAsync(0)
-      expect(await status()).toHaveProperty(
-        'requiresSignInForLearningMode',
-        true
-      )
-    } finally {
-      jest.useRealTimers()
+  it.each([100, 1500])(
+    'invalidates a delayed capability across a session change after %i ms',
+    async delay => {
+      jest.useFakeTimers()
+      try {
+        const auth = deferred<AuthClient>()
+        createClient.mockReturnValueOnce(auth.promise)
+        const status = () => call({ type: 'enx:status' })
+        const old = status()
+        await jest.advanceTimersByTimeAsync(delay)
+        setClerkSession(null)
+        jest.mocked(chrome.storage.local.get).mockResolvedValue({
+          'enx-ever-signed-in': true,
+        })
+        await emitSessionChange()
+        expect(await status()).toHaveProperty(
+          'requiresSignInForLearningMode',
+          true
+        )
+        auth.resolve(fakeSession('old-user'))
+        await jest.advanceTimersByTimeAsync(0)
+        expect(await old).not.toHaveProperty('requiresSignInForLearningMode')
+        expect(await status()).toHaveProperty(
+          'requiresSignInForLearningMode',
+          true
+        )
+      } finally {
+        jest.useRealTimers()
+      }
     }
-  })
+  )
 
   it('invalidates a settled capability across a session change', async () => {
     const status = () => call({ type: 'enx:status' })
@@ -3791,24 +3794,6 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
       setClerkSession(null)
       await emitSessionChange()
       toolbar.resolve({ isOnToolbar: false })
-      expect(await old).not.toHaveProperty('requiresSignInForLearningMode')
-    } finally {
-      jest.useRealTimers()
-    }
-  })
-
-  it('omits a capability superseded before the status deadline', async () => {
-    jest.useFakeTimers()
-    try {
-      const auth = deferred<AuthClient>()
-      createClient.mockReturnValueOnce(auth.promise)
-      const status = () => call({ type: 'enx:status' })
-      const old = status()
-      await jest.advanceTimersByTimeAsync(100)
-      setClerkSession(null)
-      await emitSessionChange()
-      auth.resolve(fakeSession('old-user'))
-      await jest.advanceTimersByTimeAsync(0)
       expect(await old).not.toHaveProperty('requiresSignInForLearningMode')
     } finally {
       jest.useRealTimers()
