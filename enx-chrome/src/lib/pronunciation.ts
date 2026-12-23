@@ -1,7 +1,7 @@
 // enx-ui/src/lib/pronunciation.ts is a copy of this file; change both together.
 //
-// Words are spoken by the browser's own speech synthesis (Web Speech API), so
-// no word leaves the browser for a third-party audio service.
+// Existing callers use browser speech synthesis; recording-enabled callers
+// supply a resolver for the clicked form.
 
 const langMatches = (pattern: RegExp) => (voice: SpeechSynthesisVoice) =>
   pattern.test(voice.lang.replace('_', '-'))
@@ -15,9 +15,112 @@ export function pickEnglishVoice(
   )
 }
 
-export function playPronunciation(word: string): void {
+export interface PronunciationEvidence {
+  ipa?: string
+  accent?: string
+  pronunciation?: string
+  partOfSpeech?: string
+}
+
+export interface PronunciationRecording {
+  id: string
+  // Resolver supplies a vetted HTTPS media URL.
+  url: string
+  source: string
+  sourceUrl: string
+  author: string
+  authorUrl?: string
+  license: string
+  licenseUrl: string
+}
+
+export interface RecordingPlayback {
+  started: Promise<void>
+  // Idempotently stop active playback and prevent any pending start.
+  cancel(): void
+}
+
+export interface PronunciationOptions {
+  evidence?: PronunciationEvidence
+  resolve: (word: string, evidence: PronunciationEvidence | undefined, signal: AbortSignal) =>
+    Promise<PronunciationRecording | null>
+  audio?: (url: string) => RecordingPlayback
+  onRecording?: (recording: PronunciationRecording) => void
+}
+
+function browserAudio(url: string): RecordingPlayback {
+  const audio = new Audio(url)
+  let cancelled = false
+  return {
+    started: audio.play(),
+    cancel() {
+      if (cancelled) return
+      cancelled = true
+      audio.pause()
+      audio.removeAttribute('src')
+      audio.load()
+    },
+  }
+}
+
+let cancelRecording: (() => void) | undefined
+
+export function playPronunciation(word: string, options?: PronunciationOptions): void {
   if (!word) return
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
+
+  cancelRecording?.()
+  cancelRecording = undefined
+  // Interrupt speech even if the next request cannot synthesize or will play audio.
+  if (typeof window !== 'undefined' && window.speechSynthesis) {
+    window.speechSynthesis.cancel()
+  }
+  if (!options) {
+    speakPronunciation(word)
+    return
+  }
+
+  const controller = new AbortController()
+  let playback: RecordingPlayback | undefined
+  const cancel = () => {
+    if (controller.signal.aborted) return
+    clearTimeout(deadline)
+    controller.abort()
+    playback?.cancel()
+  }
+  const fallback = () => {
+    if (controller.signal.aborted) return
+    cancel()
+    speakPronunciation(word)
+  }
+  const deadline = setTimeout(fallback, 1500)
+  cancelRecording = cancel
+
+  async function startRecording(options: PronunciationOptions) {
+    let recording: PronunciationRecording | null
+    try {
+      recording = await options.resolve(word, options.evidence, controller.signal)
+      if (controller.signal.aborted) return
+      if (!recording) {
+        fallback()
+        return
+      }
+      playback = (options.audio ?? browserAudio)(recording.url)
+      await playback.started
+    } catch {
+      fallback()
+      return
+    }
+    if (controller.signal.aborted) return
+    clearTimeout(deadline)
+    options.onRecording?.(recording)
+  }
+
+  void startRecording(options)
+}
+
+function speakPronunciation(word: string): void {
+  if (typeof window === 'undefined' || !window.speechSynthesis ||
+      typeof SpeechSynthesisUtterance === 'undefined') return
   const synth = window.speechSynthesis
 
   // Voices can load after the first call ('voiceschanged'), so read the list
@@ -30,7 +133,5 @@ export function playPronunciation(word: string): void {
   utterance.lang = 'en-US'
   if (voice) utterance.voice = voice
 
-  // Interrupt the word still speaking instead of queueing behind it.
-  synth.cancel()
   synth.speak(utterance)
 }
