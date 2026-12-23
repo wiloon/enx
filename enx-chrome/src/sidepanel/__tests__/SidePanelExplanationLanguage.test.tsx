@@ -18,7 +18,7 @@ jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
 
 import { sendMessageToBackground } from '@/services/api'
 import { latestPageWordKey, pendingSentenceKey } from '@/lib/sidePanel'
-import { emptyPanelHistory, panelHistoryKey } from '@/lib/panelHistoryStore'
+import { emptyPanelHistory, panelHistoryKey, panelHistoryLockName } from '@/lib/panelHistoryStore'
 import {
   sentenceCardId,
   type WordCardData,
@@ -33,7 +33,7 @@ const SENTENCE = 'Cats are great pets.'
 const send = sendMessageToBackground as jest.Mock
 // jscpd:ignore-end (the shared test header ends here)
 
-type Message = { type: string; word?: string }
+type Message = { type: string; word?: string; explanationLanguage?: string }
 
 const deferred = <T,>() => {
   let resolve!: (value: T) => void
@@ -102,6 +102,7 @@ const openSentence = async () => {
   })
   render(<SidePanel />)
   await screen.findByTestId('sidepanel-sentence')
+  await waitFor(() => expect(screen.getByRole('button', { name: assumed === 'en' ? 'English' : 'Simplified Chinese' })).toHaveAttribute('aria-pressed', 'true'))
 }
 
 const greatCards = () => screen.queryAllByTestId('sidepanel-card-great')
@@ -119,10 +120,14 @@ beforeEach(() => {
   CSS.highlights.clear()
   panelChrome = installPanelHistoryChrome({ tabId: TAB })
   ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
-  ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
+  ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(async (_tab, message) =>
+    message.action === 'refreshExplanationLanguagePreferences'
+      ? { ok: true, data: { explanationLanguage: { effective: assumed, editable: true } } }
+      : undefined
+  )
   assumed = 'zh-Hans'
   dictionary = message =>
-    assumed === 'en' ? enDefinition(message.word!) : zhDefinition(message.word!)
+    message.explanationLanguage === 'en' ? enDefinition(message.word!) : zhDefinition(message.word!)
   context = () => ({ success: true, chinese: '很棒的' })
   send.mockImplementation(async (message: Message) => {
     switch (message.type) {
@@ -285,6 +290,7 @@ it('routes bilingual variant actions to their stored cards', async () => {
       expect.objectContaining({ word: 'great', explanationLanguage: 'en' }),
     ])
   )
+  fireEvent.click(screen.getByRole('button', { name: 'English' }))
   const gloss = english.getByText('a wonderful companion')
   const select = (start: number, end: number) => {
     const range = document.createRange()
@@ -361,34 +367,22 @@ it('keeps sentence scopes and phrases separate, with no invented phonetics or co
 })
 
 describe('after the explanation language switched', () => {
-  it('keeps a word clicked inside a Chinese sentence in Chinese (ADR-146)', async () => {
+  it.each(['English', 'Simplified Chinese'] as const)('reuses both language variants when switching from %s', async first => {
     await openSentence()
-    selectWord('great')
-    await waitFor(() => expect(greatCards()[0]).toHaveTextContent('中文-great'))
-    send.mockClear()
-
-    assumed = 'en'
-    selectWord('great')
-
-    await waitFor(() => expect(greatCards()).toHaveLength(1))
-    expect(greatCards()[0]).toHaveTextContent('中文-great')
-    expect(sentTypes('getOneWord')).toHaveLength(0)
-  })
-
-  it('asks for a word clicked in a Chinese sentence in Chinese under an English preference', async () => {
-    await openSentence()
-    assumed = 'en'
-    selectWord('great')
-
-    await waitFor(() =>
-      expect(sentTypes('translateWordInContext')).toHaveLength(1)
+    const second = first === 'English' ? 'Simplified Chinese' : 'English'
+    for (const [index, language] of [first, second, first].entries()) {
+      fireEvent.click(screen.getByRole('button', { name: language }))
+      selectWord('great')
+      await waitFor(() => expect(greatCards()).toHaveLength(Math.min(index + 1, 2)))
+      await waitFor(() => expect(sentTypes('translateWordInContext')).toHaveLength(Math.min(index + 1, 2)))
+    }
+    await waitFor(() => expect(screen.getByText('meaning of great')).toBeVisible())
+    expect(screen.getByText('中文-great')).toBeVisible()
+    expect(screen.getByText('猫是很棒的宠物。')).toBeVisible()
+    expect(sentTypes('getOneWord')).toHaveLength(2)
+    expect(sentTypes('translateWordInContext').map(([message]) => message.explanationLanguage)).toEqual(
+      first === 'English' ? ['en', 'zh-Hans'] : ['zh-Hans', 'en']
     )
-    expect(sentTypes('getOneWord')[0][0]).toMatchObject({
-      explanationLanguage: 'zh-Hans',
-    })
-    expect(sentTypes('translateWordInContext')[0][0]).toMatchObject({
-      explanationLanguage: 'zh-Hans',
-    })
   })
 
   it('leaves a top-level card of the other language where it is when a sentence is sent', async () => {
@@ -416,7 +410,7 @@ describe('after the explanation language switched', () => {
   })
 })
 
-describe('a Clear while the language query is still pending', () => {
+describe('a Clear while a history transaction is still pending', () => {
   // Holds the next language query open until `answer` is called.
   const holdLanguageQuery = () => {
     const query = deferred<unknown>()
@@ -434,17 +428,20 @@ describe('a Clear while the language query is still pending', () => {
 
   it('clears the word clicked before it, and Undo brings the word back', async () => {
     await openSentence()
-    const answer = holdLanguageQuery()
-
+    const held = deferred<void>()
+    const lock = navigator.locks.request(panelHistoryLockName(TAB), () => held.promise)
+    fireEvent.click(screen.getByRole('button', { name: 'English' }))
     selectWord('great')
+    fireEvent.click(screen.getByRole('button', { name: 'Simplified Chinese' }))
     fireEvent.click(screen.getByTestId('sidepanel-clear-all'))
-    await answer()
+    await act(async () => { held.resolve(); await lock })
 
     const undo = await screen.findByTestId('sidepanel-undo-clear')
     expect(greatCards()).toHaveLength(0)
 
     fireEvent.click(undo)
     await waitFor(() => expect(greatCards()).toHaveLength(1))
+    expect(storedWords()[0]).toMatchObject({ explanationLanguage: 'en' })
   })
 
   it('clears the sentence sent before it, and Undo brings the sentence back', async () => {
@@ -469,10 +466,9 @@ describe('a Clear while the language query is still pending', () => {
   })
 })
 
-describe('a definition in another language than the click assumed', () => {
+describe('a definition arriving after the current language changed', () => {
   // A Chinese sentence that holds an English card of "great" from before; a
-  // click in the sentence makes a Chinese card, whose answer comes back in
-  // English.
+  // click in the sentence makes a Chinese card, with a pending answer.
   const olderCard = async () => {
     panelChrome.seedSession({
       [panelHistoryKey(TAB)]: {
@@ -518,24 +514,28 @@ describe('a definition in another language than the click assumed', () => {
 
     selectWord('great')
     await waitFor(() => expect(greatCards()).toHaveLength(2))
-    return () =>
-      act(async () => answer.resolve(enDefinition('great', 'newer gloss')))
+    fireEvent.click(screen.getByRole('button', { name: 'English' }))
+    return () => act(async () => answer.resolve(zhDefinition('great')))
   }
 
-  it('records the actual language, replaces the older card and finishes the chain on the new one', async () => {
+  it('keeps both cards and finishes the chain in the captured language', async () => {
     const resolveAnswer = await clickWithHeldAnswer()
     await resolveAnswer()
+    await screen.findByText('new meaning')
+    expect(greatCards()).toHaveLength(2)
+    expect(screen.getByText('older meaning')).toBeVisible()
+    expect(screen.getByText('中文-great')).toBeVisible()
+    expect(sentTypes('translateWordInContext')[0][0]).toMatchObject({ explanationLanguage: 'zh-Hans' })
+  })
 
-    await waitFor(() =>
-      expect(greatCards()[0]).toHaveTextContent('new meaning')
-    )
+  it('drops a delayed answer after removing its variant', async () => {
+    const resolveAnswer = await clickWithHeldAnswer()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove great (中)' }))
+    await waitFor(() => expect(greatCards()).toHaveLength(1))
+    await resolveAnswer()
     expect(greatCards()).toHaveLength(1)
-    expect(greatCards()[0]).toHaveTextContent('newer gloss')
-    expect(greatCards()[0]).not.toHaveTextContent('older meaning')
-    expect(sentTypes('translateWordInContext')).toHaveLength(1)
-    expect(storedWords()).toEqual([
-      expect.objectContaining({ explanationLanguage: 'en' }),
-    ])
+    expect(screen.getByText('older meaning')).toBeVisible()
+    expect(sentTypes('translateWordInContext')).toHaveLength(0)
   })
 
   it('waits for Undo after a Clear, then continues on the restored card', async () => {
@@ -548,10 +548,10 @@ describe('a definition in another language than the click assumed', () => {
     fireEvent.click(screen.getByTestId('sidepanel-undo-clear'))
 
     await waitFor(() =>
-      expect(greatCards()[0]).toHaveTextContent('new meaning')
+      expect(screen.getByText('new meaning')).toBeVisible()
     )
-    expect(greatCards()).toHaveLength(1)
-    expect(greatCards()[0]).toHaveTextContent('newer gloss')
+    expect(greatCards()).toHaveLength(2)
+    expect(screen.getByText('中文-great')).toBeVisible()
     expect(sentTypes('translateWordInContext')).toHaveLength(1)
   })
 })

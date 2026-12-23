@@ -15,7 +15,7 @@ import {
   PHRASE_CONFIRM_SIZE,
 } from '@/lib/phraseConfirmPosition'
 import '@/index.css'
-import CurrentExplanationLanguage from './CurrentExplanationLanguage'
+import CurrentExplanationLanguage, { usePanelExplanationLanguage } from './CurrentExplanationLanguage'
 import {
   ArrowPathRoundedSquareIcon,
   SpeakerWaveIcon,
@@ -1156,7 +1156,7 @@ function SentenceBlock({
   )
 }
 
-function SidePanelContent() {
+function SidePanelContent({ effectiveLanguage }: { effectiveLanguage: ExplanationLanguage | undefined }) {
   // The tab this panel belongs to, written into its URL by whoever opened it
   // (ADR-050). Undefined only for a stray panel with no owning tab -- that
   // one stays on the empty state and reads no tab's keys.
@@ -1633,6 +1633,7 @@ function SidePanelContent() {
                       type: 'getOneWord',
                       word,
                       refresh,
+                      ...(language && { explanationLanguage: language }),
                     }).then(checkAccountFreshness)
                   )
                   // A clear during recovery pauses the next POST as well.
@@ -1654,6 +1655,7 @@ function SidePanelContent() {
                 onDefinition: ecp => {
                   const definition: Partial<WordCardData> = {
                     ...cardDefinition(ecp),
+                    ...(language && { explanationLanguage: language }),
                     dictionaryStatus: 'loaded',
                     dictionaryError: undefined,
                     dictionaryErrorHttpStatus: undefined,
@@ -2029,21 +2031,23 @@ function SidePanelContent() {
   }, [flash])
 
   const handleWordClick = useCallback<WordClick>(
-    (rawWord, text, sentenceId, sourceId) =>
+    (rawWord, text, sentenceId, sourceId) => {
+      if (!effectiveLanguage) return
       runAction(async id => {
         const result = await store.clickWord(
           id,
           rawWord,
           text,
           sentenceId,
-          assumedLanguage,
+          effectiveLanguage,
           sourceId
         )
         if (result.flash)
           setFlash({ key: panelCardKey(sentenceId, result.flash) })
         return result
-      }),
-    [runAction, store]
+      })
+    },
+    [runAction, store, effectiveLanguage]
   )
 
   // Where each loaded card's span pairs sit in its two texts. A card being
@@ -2273,10 +2277,11 @@ export default function SidePanel() {
     document.addEventListener('pointerdown', dismiss, true)
     return () => document.removeEventListener('pointerdown', dismiss, true)
   }, [tabId])
+  const language = usePanelExplanationLanguage(tabId)
   return (
     <>
-      <CurrentExplanationLanguage key={tabId} tabId={tabId} />
-      <SidePanelContent />
+      <CurrentExplanationLanguage key={tabId} language={language} />
+      <SidePanelContent effectiveLanguage={language.effective} />
     </>
   )
 }

@@ -11,6 +11,7 @@ jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
 // jscpd:ignore-end (the shared test header ends here)
 
 import { sendMessageToBackground } from '@/services/api'
+import { emptyPanelHistory, panelHistoryKey } from '@/lib/panelHistoryStore'
 import { PREFERENCES_CACHE_KEY } from '@/lib/serverPreferences'
 import { installPanelHistoryChrome } from '@/test/installPanelHistoryChrome'
 import SidePanel from '../SidePanel'
@@ -127,6 +128,47 @@ const clickEnglishBeforeTheFirstAnswer = async () => {
 }
 
 describe('the current explanation language switch', () => {
+  it.each([true, false])('waits for confirmed preferences and captures the language (switch enabled: %s)', async enabled => {
+    installed.seedSession({ [panelHistoryKey(TAB)]: { ...emptyPanelHistory(), entries: [{
+      kind: 'sentence', id: 'saved', sentence: 'Cats are great.', clickedWord: '',
+      status: 'loaded', chinese: 'Great pets.', chineseLanguage: 'en', errorMessage: '', words: [],
+    }] } })
+    let confirm!: (value: unknown) => void
+    send.mockImplementation(({ type }) => type === 'getPreferences'
+      ? new Promise(resolve => { confirm = resolve })
+      : Promise.resolve({ success: true }))
+    render(<SidePanel />)
+    const surface = await screen.findByText('Cats are great.')
+    const click = () => {
+      const selection = window.getSelection()!
+      const range = document.createRange()
+      range.setStart(surface.firstChild!, 0)
+      range.setEnd(surface.firstChild!, 4)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      fireEvent.mouseUp(surface)
+    }
+    await act(async () => click())
+    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'getOneWord' }))
+    const data = (effective: string) => ({ ...preferencesData(effective),
+      explanationLanguageSwitch: { effective: enabled, value: enabled, editable: true },
+    })
+    await act(async () => confirm({ success: true, data: data('zh-Hans') }))
+    if (enabled) {
+      await waitFor(async () => expect(await pressed('Simplified Chinese')).toBe('true'))
+      click()
+      await hear(changed('en'), TAB)
+    } else {
+      await hear({ ...changed('zh-Hans'), switchEnabled: false }, TAB)
+      await act(async () => installed.fireStorageChange({ [PREFERENCES_CACHE_KEY]: { newValue: data('en') } }, 'local'))
+      await hear(changed('zh-Hans'), 99)
+      click()
+    }
+    await waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'getOneWord', word: 'cats', explanationLanguage: enabled ? 'zh-Hans' : 'en',
+    })))
+  })
+
   it('hides the whole language row after refreshing preferences in its own tab', async () => {
     tabValue[TAB] = 'en'
     tabsSend().mockResolvedValue({

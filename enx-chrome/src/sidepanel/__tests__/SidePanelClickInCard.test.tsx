@@ -25,8 +25,6 @@ import {
 import { pendingSentenceKey } from '@/lib/sidePanel'
 import SidePanel from '../SidePanel'
 
-// The current-language switch has its own test and sends its own messages.
-jest.mock('../CurrentExplanationLanguage', () => () => null)
 
 const TAB = 7
 const SENTENCE = 'Cats are great pets.'
@@ -34,7 +32,7 @@ const SENTENCE_ID = sentenceCardId(SENTENCE)
 
 const mockSend = sendMessageToBackground as jest.Mock
 
-type Message = { type: string; word?: string; sentence?: string }
+type Message = { type: string; word?: string; sentence?: string; explanationLanguage?: string; refresh?: boolean; wordId?: string }
 const sent = (type: string): Message[] =>
   mockSend.mock.calls
     .map(call => call[0] as Message)
@@ -91,7 +89,11 @@ beforeEach(() => {
     }
   )
   ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
-  ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
+  ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(async (_tab, message) =>
+    message.action === 'refreshExplanationLanguagePreferences'
+      ? { ok: true, data: { explanationLanguage: { effective: 'zh-Hans', editable: true } } }
+      : undefined
+  )
   ;(chrome.tabs.get as jest.Mock).mockResolvedValue({ id: TAB })
   ;(chrome.storage.onChanged.addListener as jest.Mock).mockImplementation(
     (listener: Listener) => listeners.push(listener)
@@ -142,6 +144,7 @@ const show = async (...entries: PanelEntry[]) => {
   sessionBag[panelHistoryKey(TAB)] = { ...emptyPanelHistory(), entries }
   const view = render(<SidePanel />)
   await screen.findByText(`History · ${entries.length}`)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Simplified Chinese' })).toHaveAttribute('aria-pressed', 'true'))
   return view
 }
 
@@ -196,6 +199,29 @@ const ENGLISH_CARD = wordCard('multinational', {
 })
 
 describe('SidePanel click in the panel (ADR-103)', () => {
+  it('recovers a stale counted lookup ID in the captured language', async () => {
+    await show(sentenceEntry({ chineseLanguage: 'en' }))
+    fireEvent.click(screen.getByRole('button', { name: 'English' }))
+    mockSend.mockImplementation(async (message: Message) => {
+      if (message.type === 'getOneWord') return { success: true, ecp: {
+        Id: message.refresh ? 'fresh' : 'stale', ExplanationLanguage: 'en',
+        Senses: [{ gloss: message.refresh ? 'recovered definition' : 'old definition' }],
+      } }
+      if (message.type === 'recordWordLookup') return message.wordId === 'stale'
+        ? { success: false, status: 404 } : { success: true, queryCount: 2 }
+      return reply(message)
+    })
+    clickWord('Felines make wonderful companions.', 'wonderful')
+    fireEvent.click(screen.getByRole('button', { name: 'Simplified Chinese' }))
+    await screen.findByText('recovered definition')
+    expect(sent('getOneWord')).toEqual([
+      { type: 'getOneWord', word: 'wonderful', explanationLanguage: 'en' },
+      { type: 'getOneWord', word: 'wonderful', refresh: true, explanationLanguage: 'en' },
+    ])
+    expect(sent('recordWordLookup').map(m => m.wordId)).toEqual(['stale', 'fresh'])
+    expect(sent('translateWordInContext')).toEqual([expect.objectContaining({ explanationLanguage: 'en' })])
+  })
+
   it('looks up a word of the English restatement with the restatement as context', async () => {
     await show(sentenceEntry({ chineseLanguage: 'en' }))
 
@@ -293,11 +319,12 @@ describe('SidePanel click in the panel (ADR-103)', () => {
   })
 
   it('flashes a matching card above the clicked one and changes nothing else', async () => {
-    // The click's identity is in the clicked card's language, en here (ADR-146).
+    // The click's identity is in the selected language.
     await show(
       wordCard('subsidiary', { explanationLanguage: 'en' }),
       ENGLISH_CARD
     )
+    fireEvent.click(screen.getByRole('button', { name: 'English' }))
 
     clickWord('a company owning a subsidiary abroad', 'subsidiary')
 

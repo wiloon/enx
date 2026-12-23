@@ -13,6 +13,7 @@ import { contextPick, requestSenses, sameSenses } from './cardSenses'
 import type { Sense } from './englishSenses'
 import type { SpanPair } from './spanPairs'
 import { tokenizeWords } from './wordHighlight'
+import { groupWordCards } from './wordPresentation'
 import type { PendingSentenceContext, WordData } from '@/types'
 
 export type Status = 'idle' | 'loading' | 'loaded' | 'error'
@@ -363,12 +364,46 @@ export const placeClickedCard = (
   }
   const sentence = findSentence(entries, sentenceId)
   if (!sentence) return { entries, placement: 'dropped' }
-  const placed = placeAfter(sentence.words, cardId, sourceId, id, makeCard)
+  const groups = groupWordCards(sentence.words)
+  const source = groups.find(group =>
+    group.some(card => cardId(card) === sourceId)
+  )
+  if (sourceId !== undefined && !source)
+    return { entries, placement: 'dropped' }
+  const existing = groups.find(group => group.some(card => cardId(card) === id))
+  const added = existing ? undefined : makeCard()
+  const target =
+    existing ??
+    groups.find(
+      group =>
+        group[0].dictionaryStatus !== 'none' && group[0].key === added?.key
+    )
+  // Decide against visible groups, then change only the target in flat history.
+  const placed = placeAfter(
+    groups,
+    group => cardId(group[0]),
+    source && cardId(source[0]),
+    target ? cardId(target[0]) : id,
+    () => [added!]
+  )
+  let words = sentence.words
+  if (placed.placement === 'moved' || placed.placement === 'inserted') {
+    const rest = words.filter(card => !target?.includes(card))
+    let index = source ? rest.indexOf(source[0]) + 1 : 0
+    while (source?.includes(rest[index])) index++
+    words = [
+      ...rest.slice(0, index),
+      ...(target ?? []),
+      ...(added ? [added] : []),
+      ...rest.slice(index),
+    ]
+  } else if (added && target) {
+    const index = words.indexOf(target[0]) + 1
+    words = [...words.slice(0, index), added, ...words.slice(index)]
+  }
   return {
-    entries: entries.map(e =>
-      e === sentence ? { ...sentence, words: placed.items } : e
-    ),
-    placement: placed.placement,
+    entries: entries.map(e => (e === sentence ? { ...sentence, words } : e)),
+    placement: added ? 'inserted' : placed.placement,
   }
 }
 

@@ -23,18 +23,28 @@ const usePanelLanguagePreferences = (tabId: number | undefined) => {
   return useExplanationLanguage(read)
 }
 
-// The panel's top switch for the tab's current explanation language, with the
-// note that it applies to this page only. One unit, so the switch and the
-// note can be hidden together (ADR-148). Explicit saves follow ADR-165.
-export default function CurrentExplanationLanguage({
-  tabId,
-}: {
-  tabId: number | undefined
-}) {
-  const { current, choose, switchEnabled } = useCurrentExplanationLanguage(tabId)
+export const usePanelExplanationLanguage = (tabId: number | undefined) => {
+  const { current, choose, switchEnabled, initialized } =
+    useCurrentExplanationLanguage(tabId)
   const { state, choose: save } = usePanelLanguagePreferences(tabId)
-  const preference = asExplanationLanguage(state.preferences?.explanationLanguage?.effective)
-  const enabled = explanationLanguageSwitchEnabled(state.read === 'ready' ? state.preferences : null)
+  const preference = asExplanationLanguage(
+    state.preferences?.explanationLanguage?.effective
+  )
+  const enabled =
+    explanationLanguageSwitchEnabled(state.read === 'ready' ? state.preferences : null) &&
+    switchEnabled !== false
+  const shown = (enabled ? current : undefined) ?? preference
+  // Cached preferences can be shown during startup, but clicks need confirmation.
+  const effective = initialized && state.read === 'ready' ? shown : undefined
+  return { current, choose, state, save, preference, enabled, shown, effective }
+}
+
+// The panel's top switch for the tab's current explanation language, with the
+// note that it applies to this page only. Explicit saves follow ADR-165.
+export default function CurrentExplanationLanguage({ language }: {
+  language: ReturnType<typeof usePanelExplanationLanguage>
+}) {
+  const { current, choose, state, save, preference, enabled, shown } = language
   const offer = current && saveShownLanguageOffer(state, current)
   const [updated, setUpdated] = useState(false)
   useEffect(() => {
@@ -42,14 +52,13 @@ export default function CurrentExplanationLanguage({
     const timer = setTimeout(() => setUpdated(false), 3000)
     return () => clearTimeout(timer)
   }, [updated])
-  if (!(switchEnabled ?? enabled)) return null
-  const shown = current ?? preference ?? null
+  if (!enabled) return null
 
   return (
     <div className="mx-4 flex flex-col items-start gap-1 border-b border-border py-2 text-xs text-muted-foreground">
       <div className="flex items-center gap-2">
         <span className="font-medium text-foreground">Explanations</span>
-        <ExplanationLanguageSwitch shown={shown} onChoose={choose} />
+        <ExplanationLanguageSwitch shown={shown ?? null} onChoose={choose} />
       </div>
       {showsThisPageOnlyNote(current, preference) && (
         <span data-testid="sidepanel-language-note">

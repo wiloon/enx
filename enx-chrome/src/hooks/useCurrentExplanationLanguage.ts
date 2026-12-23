@@ -8,6 +8,7 @@ import {
 // content script owns the value; this holds only what it last said. Undefined
 // until it answers, and when the tab has no receiver or no value.
 export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
+  const [initialized, setInitialized] = useState(tabId === undefined)
   const [current, setCurrent] = useState<ExplanationLanguage | undefined>()
   const [switchEnabled, setSwitchEnabled] = useState<boolean>()
   const readId = useRef(0)
@@ -39,6 +40,7 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
     if (tabId === undefined) return
     const started = broadcastGeneration.current
     const reading = ++readId.current
+    setInitialized(false)
     reachable.current = 'unknown'
     chrome.tabs
       .sendMessage(tabId, { action: 'getCurrentExplanationLanguage' })
@@ -47,6 +49,7 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
           if (reading !== readId.current) return
           // Reachability holds even when a newer value makes this read stale.
           reachable.current = 'yes'
+          setInitialized(true)
           if (started !== broadcastGeneration.current) return
           const pending = unsent.current
           unsent.current = undefined
@@ -60,9 +63,11 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
         () => {
           if (reading !== readId.current) return
           reachable.current = 'no'
+          setInitialized(true)
           if (started !== broadcastGeneration.current) return
           const pending = unsent.current
           unsent.current = undefined
+          setSwitchEnabled(undefined)
           if (pending) return
           setCurrent(undefined)
         }
@@ -87,6 +92,7 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
       if (sender?.tab?.id !== tabId) return
       const language = asExplanationLanguage(message.explanationLanguage)
       if (message.switchEnabled !== undefined) setSwitchEnabled(message.switchEnabled)
+      setInitialized(true)
       broadcastGeneration.current++
       reachable.current = 'yes'
       // The tab's own newer value wins over a click still waiting to be sent.
@@ -114,5 +120,5 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
     [sendSet, switchEnabled]
   )
 
-  return { current, choose, switchEnabled }
+  return { current, choose, switchEnabled, initialized }
 }

@@ -31,7 +31,7 @@ import {
 import SidePanel from '../SidePanel'
 
 // The current-language switch has its own test and sends its own messages.
-jest.mock('../CurrentExplanationLanguage', () => () => null)
+jest.mock('../CurrentExplanationLanguage', () => jest.requireActual('@/test/fakePanelExplanationLanguage'))
 
 const PANEL_TAB_ID = 7
 const PENDING_SENTENCE_STORAGE_KEY = pendingSentenceKey(PANEL_TAB_ID)

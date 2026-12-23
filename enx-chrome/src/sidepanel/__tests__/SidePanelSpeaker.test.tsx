@@ -13,6 +13,7 @@ jest.mock('@/config/env', () => ({
 }))
 jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
 jest.mock('@/lib/pronunciation', () => ({ playPronunciation: jest.fn() }))
+jest.mock('../CurrentExplanationLanguage', () => jest.requireActual('@/test/fakePanelExplanationLanguage'))
 
 import { sendMessageToBackground } from '@/services/api'
 import { playPronunciation } from '@/lib/pronunciation'
