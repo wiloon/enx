@@ -12,10 +12,14 @@ const feedbackDialog = (page: Page) =>
   page.getByRole('dialog', { name: 'Send feedback' })
 
 // The entry ignores activation while auth is loading, so retry until it opens.
-async function openEntry(page: Page, trigger: Locator) {
+async function openEntry(
+  page: Page,
+  trigger: Locator,
+  dialog = feedbackDialog(page)
+) {
   await expect(async () => {
     await trigger.press('Enter')
-    await expect(feedbackDialog(page)).toBeVisible({ timeout: 1000 })
+    await expect(dialog).toBeVisible({ timeout: 1000 })
   }).toPass()
 }
 
@@ -116,6 +120,77 @@ test.describe('feedback entry (signed out)', () => {
     })
   }
 })
+
+for (const [landmark, path, title, label, copied] of [
+  ['contentinfo', '/help', 'Send feedback', 'Copy support email', 'Copied'],
+  ['main', '/help/install', 'Send feedback', 'Copy support email', 'Copied'],
+  ['contentinfo', '/zh', '发送反馈', '复制客服邮箱', '已复制'],
+] as const) {
+  for (const textSize of ['100%', '200%']) {
+    test(`${path} ${landmark} confirms copy inline at ${textSize} text size without layout shift`, async ({
+      page,
+      context,
+    }) => {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+      await page.goto(path)
+      await page.evaluate(async (size) => {
+        document.documentElement.style.fontSize = size
+        await document.fonts.ready
+      }, textSize)
+      const dialog = page.getByRole('dialog', { name: title })
+      await openEntry(
+        page,
+        page.getByRole(landmark).getByRole('button', { name: title }),
+        dialog
+      )
+      const email = dialog.getByRole('link', { name: SUPPORT_EMAIL })
+      const copy = dialog.getByRole('button', { name: label })
+      const status = dialog.getByRole('status')
+      const controls = [dialog, email, copy]
+      const rectangles = () =>
+        Promise.all(controls.map((control) => control.boundingBox()))
+      await expect(status).toBeEmpty()
+      const before = await rectangles()
+      await copy.press('Enter')
+      await expect(status).toHaveText(copied)
+      const during = await rectangles()
+      const confirmation = (await status.boundingBox())!
+      const [frame, address, button] = during
+      expect(frame).not.toBeNull()
+      expect(address).not.toBeNull()
+      expect(button).not.toBeNull()
+      expect(confirmation.x).toBeGreaterThanOrEqual(button!.x + button!.width)
+      expect(confirmation.x - (button!.x + button!.width)).toBeLessThanOrEqual(
+        8
+      )
+      expect(confirmation.y + confirmation.height / 2).toBeCloseTo(
+        button!.y + button!.height / 2,
+        0
+      )
+      expect(address!.x + address!.width).toBeLessThanOrEqual(button!.x)
+      expect(confirmation.x + confirmation.width).toBeLessThanOrEqual(
+        frame!.x + frame!.width
+      )
+      expect(during).toEqual(before)
+      for (const element of [...controls, status]) {
+        await expect(element).toBeInViewport({ ratio: 1 })
+        expect(
+          await element.evaluate(
+            (el) =>
+              el.scrollWidth <= el.clientWidth &&
+              el.scrollHeight <= el.clientHeight
+          )
+        ).toBe(true)
+      }
+      await expect(status).toBeEmpty()
+      expect(await rectangles()).toEqual(before)
+      await expect
+        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe(SUPPORT_EMAIL)
+    })
+  }
+}
 
 test.describe('feedback entry (signed in)', { tag: '@signed-in' }, () => {
   skipWithoutLogin(test)
