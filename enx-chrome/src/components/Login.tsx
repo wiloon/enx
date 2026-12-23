@@ -87,17 +87,22 @@ export default function Login({
     <>
       {beforeSignIn}
       {authError}
-      <section aria-labelledby="popup-sign-in-heading" className="px-4 py-3">
+      <section
+        aria-labelledby="popup-sign-in-heading"
+        className={`px-4 pb-3 ${beforeSignIn ? 'pt-4' : 'pt-3'}`}
+      >
         <div className="flex flex-col items-center text-center">
           <h2
             id="popup-sign-in-heading"
-            className="text-base font-semibold text-foreground"
+            className={`font-semibold text-foreground ${beforeSignIn ? 'text-sm' : 'text-base'}`}
           >
             {beforeSignIn ? 'Unlock more features' : 'Sign in to Catglish'}
           </h2>
-          <p className="mt-1 text-[0.8125rem] leading-relaxed text-muted-foreground">
+          <p
+            className={`text-[0.8125rem] leading-relaxed text-muted-foreground ${beforeSignIn ? 'mt-2 max-w-[16rem] text-balance' : 'mt-1'}`}
+          >
             {beforeSignIn
-              ? 'Save words, track your progress, and get AI explanations.'
+              ? 'Save words, track progress, and get AI explanations.'
               : 'Sign in to continue reading with Catglish.'}
           </p>
         </div>
@@ -112,7 +117,7 @@ export default function Login({
           type="button"
           onClick={() => void signIn()}
           disabled={!!pending}
-          className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-brand-foreground shadow-sm transition hover:brightness-105 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50"
+          className={`mt-3 flex w-full items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-[background-color,filter,scale] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${beforeSignIn ? 'border border-brand text-brand hover:bg-brand-muted' : 'bg-brand text-brand-foreground shadow-sm hover:brightness-105'}`}
         >
           {pending === 'signIn' ? 'Signing in…' : 'Sign in'}
           {signInOnWebsite ? (
@@ -126,7 +131,7 @@ export default function Login({
         </button>
         {signInOnWebsite && (
           <p className="mt-1.5 text-center text-[0.6875rem] leading-relaxed text-muted-foreground">
-            Opens in a new tab. Reopen this popup after signing in.
+            After signing in, reopen this popup.
           </p>
         )}
       </section>

@@ -90,7 +90,7 @@ it('keeps the website-return card until the SDK confirms a session', async () =>
     )
   )
   expect(
-    screen.getByText('Opens in a new tab. Reopen this popup after signing in.')
+    screen.getByText('After signing in, reopen this popup.')
   ).toBeInTheDocument()
   expect(send).toHaveBeenCalledTimes(1)
   expect(send).toHaveBeenCalledWith({ action: 'openWebSignIn' })

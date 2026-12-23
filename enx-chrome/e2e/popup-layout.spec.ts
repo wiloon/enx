@@ -492,7 +492,7 @@ test.describe('Popup - layout', () => {
   }
 })
 
-const handoffCopy = 'Opens in a new tab. Reopen this popup after signing in.'
+const handoffCopy = 'After signing in, reopen this popup.'
 
 const signedOutScenarios = (['light', 'dark'] as const).flatMap(theme =>
   (['anonymous off', 'anonymous on', 'returning'] as const).map(state => ({
@@ -540,7 +540,7 @@ for (const { theme, state } of signedOutScenarios) {
     const name = returning ? 'Sign in to Catglish' : 'Unlock more features'
     const benefitCopy = returning
       ? 'Sign in to continue reading with Catglish.'
-      : 'Save words, track your progress, and get AI explanations.'
+      : 'Save words, track progress, and get AI explanations.'
     const heading = popup.getByRole('heading', { name })
     const card = popup.getByRole('region', { name })
     const benefit = popup.getByText(benefitCopy, { exact: true })
@@ -608,6 +608,52 @@ for (const { theme, state } of signedOutScenarios) {
       benefitBox.y - headingBox.y - headingBox.height
     )
 
+    const colors = await action.evaluate(element => {
+      const probe = document.createElement('span')
+      element.appendChild(probe)
+      probe.style.color = 'var(--color-brand)'
+      const brand = getComputedStyle(probe).color
+      probe.style.color = 'var(--color-brand-foreground)'
+      const foreground = getComputedStyle(probe).color
+      probe.remove()
+      return { brand, foreground }
+    })
+    await expect(action).toHaveCSS(
+      'background-color',
+      returning ? colors.brand : 'rgba(0, 0, 0, 0)'
+    )
+    await expect(action).toHaveCSS(
+      'color',
+      returning ? colors.foreground : colors.brand
+    )
+    if (!returning) {
+      await expect(action).toHaveCSS('border-color', colors.brand)
+      await expect(action).toHaveCSS('border-top-width', '1px')
+      await expect(heading).toHaveCSS('font-size', '14px')
+      await expect(heading).toHaveCSS('font-weight', '600')
+      const learningBox = (await learning.boundingBox())!
+      expect(headingBox.y - learningBox.y - learningBox.height).toBeCloseTo(
+        16,
+        0
+      )
+      expect(benefitBox.y - headingBox.y - headingBox.height).toBeCloseTo(8, 0)
+      expect(actionBox.y - benefitBox.y - benefitBox.height).toBeCloseTo(12, 0)
+      const lineWidths = await benefit.evaluate(element => {
+        const range = document.createRange()
+        range.selectNodeContents(element)
+        return Array.from(range.getClientRects(), rect => rect.width)
+      })
+      expect(lineWidths).toHaveLength(2)
+      expect(Math.min(...lineWidths) / Math.max(...lineWidths)).toBeGreaterThan(
+        0.65
+      )
+      if (state === 'anonymous off') {
+        await expect(learning).toHaveCSS('background-color', colors.brand)
+        await expect(learning).toHaveCSS('color', colors.foreground)
+        await expect(learning).toHaveCSS('border-radius', '12px')
+      }
+    }
+
     const defaultBenefit = await measureCopy(benefit)
     const defaultHandoff = await measureCopy(handoff)
     expect(defaultBenefit.size).toBeCloseTo(13)
@@ -654,6 +700,13 @@ for (const { theme, state } of signedOutScenarios) {
       expect(outline.offset).toBe('2px')
       await expect(control).toHaveCSS('outline-color', outline.brandColor)
     }
+
+    await action.focus()
+    await popup.keyboard.press('Tab')
+    await popup.keyboard.press('Shift+Tab')
+    await expect(action).toBeFocused()
+    await expect(action).toHaveCSS('outline-color', colors.brand)
+    await expect(action).toHaveCSS('outline-width', '2px')
 
     await root.evaluate(element => {
       element.style.fontSize = `${2 * parseFloat(getComputedStyle(element).fontSize)}px`
