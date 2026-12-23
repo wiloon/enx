@@ -157,3 +157,14 @@ export const readCachedPreferences =
       return null
     }
   }
+
+// Observe the confirmed snapshots written by preference reads and saves.
+export const watchCachedPreferences = (onChange: (preferences: PreferencesData | null) => void) => {
+  const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    if (area !== 'local' || !changes[PREFERENCES_CACHE_KEY]) return
+    const next = changes[PREFERENCES_CACHE_KEY].newValue
+    onChange(isPreferences(next) ? next : null)
+  }
+  chrome.storage.onChanged.addListener(listener)
+  return () => chrome.storage.onChanged.removeListener(listener)
+}

@@ -10,6 +10,7 @@ import {
 } from '@/lib/explanationLanguage'
 import {
   fetchPreferences,
+  watchCachedPreferences,
   readCachedPreferences,
   updatePreferences,
   type PreferencesResult,
@@ -34,9 +35,13 @@ export const useExplanationLanguage = (
       const result = await read()
       if (alive) setState(current => afterRead(current, result))
     }
+    const stopWatching = watchCachedPreferences(preferences => {
+      setState(current => ({ ...current, preferences }))
+    })
     void load()
     return () => {
       alive = false
+      stopWatching()
     }
   }, [read, enabled])
 

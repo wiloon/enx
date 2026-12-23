@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
+import { setPreference } from './theme-preference'
 import { expectNoOverlap } from './layout-assertions'
 import {
   clickWord,
@@ -31,7 +32,7 @@ async function expectLanguageLayout(
   const label = panel.getByText('Explanations', { exact: true })
   const control = panel.getByRole('group', { name: LANGUAGE_GROUP_NAME })
   const items = [label, control]
-  const note = panel.getByText('This page only', { exact: true })
+  const note = panel.getByTestId('sidepanel-language-note')
   if (hasNote) items.push(note)
   else await expect(note).toHaveCount(0)
 
@@ -101,9 +102,9 @@ async function seedLongHistory(panel: Page) {
 test.describe('Side panel explanation language layout', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
-  for (const { width, key } of [
-    { width: 360, key: 'Enter' },
-    { width: 320, key: 'Space' },
+  for (const { width, key, theme } of [
+    { width: 360, key: 'Enter', theme: 'light' },
+    { width: 320, key: 'Space', theme: 'dark' },
   ]) {
     test(`labels the language above history and the empty hint at ${width}px`, async ({
       page,
@@ -111,6 +112,7 @@ test.describe('Side panel explanation language layout', () => {
       extensionId,
       signedIn: _signedIn,
     }) => {
+      await setPreference(context, theme as 'light' | 'dark')
       await mockBackendFetch(context, {
         wordData: { Id: 'w-stub', LoadCount: 3, Known: false },
         reviewWords: [['companies', 3]],
@@ -196,6 +198,20 @@ test.describe('Side panel explanation language layout', () => {
       await expect(cards).toHaveCount(FILLER_COUNT + 2)
       await expect(original.getByTestId('sidepanel-chinese')).toHaveText('译文')
       await expect(clear).toBeInViewport({ ratio: 1 })
+      await panel.evaluate(() => window.scrollTo(0, 0))
+      const save = panel.getByRole('button', { name: 'Set as default' })
+      await expect(save).toBeVisible()
+      await english.focus()
+      await panel.keyboard.press('Tab')
+      await expect(save).toBeFocused()
+      await panel.setViewportSize({ width: 180, height: 640 })
+      await expectLanguageLayout(panel, history, true)
+      await panel.setViewportSize({ width, height: 640 })
+      await panel.keyboard.press('Enter')
+      await expect(panel.getByText('Default language updated')).toBeVisible()
+      await expect(panel.getByTestId('sidepanel-language-note')).toHaveCount(0)
+      expect(await preferencePuts(context)).toEqual(['en'])
+      expect(await translatePosts(context)).toEqual(requests)
     })
   }
 })

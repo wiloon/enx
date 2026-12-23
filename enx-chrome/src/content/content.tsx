@@ -112,7 +112,7 @@ import {
   PanelWordLookupMessage,
   WordData,
 } from '../types'
-import { fetchPreferences, type PreferencesResult } from '@/lib/serverPreferences'
+import { fetchPreferences, watchCachedPreferences, type PreferencesResult } from '@/lib/serverPreferences'
 import { contentScriptStore } from './contentAtoms'
 import {
   endReading,
@@ -296,6 +296,10 @@ const signedOutPreferences: PreferencesResult = {
   reason: 'signed-out',
   error: 'Not signed in',
 }
+let confirmedLanguagePreferences = false
+const stopWatchingLanguagePreferences = watchCachedPreferences(preferences => {
+  if (confirmedLanguagePreferences && preferences) visitLanguage.applyPreferences(preferences)
+})
 let latestLanguageRead: Promise<PreferencesResult>
 const refreshExplanationLanguagePreferences = (
   knownAccess?: LearningAccess
@@ -310,6 +314,7 @@ const refreshExplanationLanguagePreferences = (
     )
     if (!sameAccount()) return signedOutPreferences
     if (latestLanguageRead !== pending) return latestLanguageRead
+    confirmedLanguagePreferences = result.ok
     if (result.ok) visitLanguage.applyPreferences(result.data)
     return result
   }
@@ -322,6 +327,7 @@ const clearAccountLanguage = () => {
   localSentenceLocate.invalidate()
   accountScope.clear()
   sourceOwner = undefined
+  confirmedLanguagePreferences = false
   visitLanguage.clear()
   void readLearningAccess().catch(() => {})
 }
@@ -1901,6 +1907,7 @@ const standDownOrphan = () => {
   window.removeEventListener('pagehide', invalidateLocateDocument)
   console.log('ENX: orphaned content script standing down')
   themeWatch.stop()
+  stopWatchingLanguagePreferences()
   disconnectTomeshelfWatch()
   articleChoice.abandon()
   learningModeOwner.authorize()

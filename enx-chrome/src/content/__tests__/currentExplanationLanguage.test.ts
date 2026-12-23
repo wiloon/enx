@@ -76,6 +76,17 @@ describe('the tab current explanation language over messages', () => {
     expect(await choose('zh-Hans')).toEqual({ success: true })
   })
 
+  it('clears a visit override when switching back to the confirmed default', async () => {
+    const send = await loadContentScript()
+    mockBackground(() => configurePreferences('zh-Hans', true))
+    await send({ action: 'refreshExplanationLanguagePreferences' })
+    await send({ action: 'setCurrentExplanationLanguage', explanationLanguage: 'en' })
+    await send({ action: 'setCurrentExplanationLanguage', explanationLanguage: 'zh-Hans' })
+    mockBackground(() => configurePreferences('en', true))
+    await send({ action: 'refreshExplanationLanguagePreferences' })
+    expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({ switchEnabled: true })
+  })
+
   it.each(['accountChanged', 'sessionExpired'])(
     'discards a pending account snapshot on %s and initializes the next account',
     async action => {
