@@ -131,9 +131,11 @@ test.describe('Report a problem from the word popover', () => {
       await waitForContentScript(page)
       const popover = await clickWord(page, headword)
       // Constrain the available card width while keeping a desktop viewport.
-      await popover.evaluate(el =>
-        el.style.setProperty('width', '240px', 'important')
-      )
+      await popover.evaluate(el => {
+        el.style.minWidth = '0'
+        el.style.width = '240px'
+      })
+      await expect(popover).toHaveCSS('width', '240px')
       const header = popover.getByTestId('word-popover-header')
       const report = header.getByRole('button', { name: 'Report a problem' })
       const close = header.getByRole('button', { name: 'Close' })
