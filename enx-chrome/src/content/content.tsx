@@ -314,8 +314,12 @@ const refreshExplanationLanguagePreferences = (
     )
     if (!sameAccount()) return signedOutPreferences
     if (latestLanguageRead !== pending) return latestLanguageRead
-    confirmedLanguagePreferences = result.ok
-    if (result.ok) visitLanguage.applyPreferences(result.data)
+    if (result.ok) {
+      confirmedLanguagePreferences = true
+      visitLanguage.applyPreferences(result.data)
+    } else if (result.reason === 'signed-out') {
+      confirmedLanguagePreferences = false
+    }
     return result
   }
   const pending: Promise<PreferencesResult> = Promise.resolve().then(read)

@@ -89,11 +89,19 @@ describe('the tab current explanation language over messages', () => {
     expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({ switchEnabled: true })
   })
 
-  it('recognizes an externally saved default when clearing a visit override', async () => {
+  it.each([false, true])('recognizes an externally saved default when clearing a visit override (failed refresh: %s)', async failedRefresh => {
     const send = await loadContentScript()
     mockBackground(() => configurePreferences('zh-Hans', true))
     await send({ action: 'refreshExplanationLanguagePreferences' })
     await send({ action: 'setCurrentExplanationLanguage', explanationLanguage: 'en' })
+    if (failedRefresh) {
+      mockBackground(type => type === 'getPreferences'
+        ? { success: false, error: 'Could not reach the server' }
+        : { success: true, access: 'signed-in' }
+      )
+      expect(await send({ action: 'refreshExplanationLanguagePreferences' }))
+        .toMatchObject({ ok: false, reason: 'unavailable' })
+    }
     for (const [listener] of (chrome.storage.onChanged.addListener as jest.Mock).mock.calls) {
       listener({ [PREFERENCES_CACHE_KEY]: { newValue: languagePreferences('en', true) } }, 'local')
     }
