@@ -118,13 +118,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   window.history.replaceState({}, '', `/sidepanel.html?tabId=${TAB}`)
   CSS.highlights.clear()
-  panelChrome = installPanelHistoryChrome({ tabId: TAB })
-  ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
-  ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(async (_tab, message) =>
-    message.action === 'refreshExplanationLanguagePreferences'
-      ? { ok: true, data: { explanationLanguage: { effective: assumed, editable: true } } }
-      : undefined
-  )
+  panelChrome = installPanelHistoryChrome({ tabId: TAB, preferencesLanguage: () => assumed })
   assumed = 'zh-Hans'
   dictionary = message =>
     message.explanationLanguage === 'en' ? enDefinition(message.word!) : zhDefinition(message.word!)

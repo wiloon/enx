@@ -23,6 +23,7 @@ import {
   // jscpd:ignore-end (the shared test header ends here)
 } from '@/lib/panelHistoryStore'
 import { pendingSentenceKey } from '@/lib/sidePanel'
+import { installPanelHistoryChrome } from '@/test/installPanelHistoryChrome'
 import SidePanel from '../SidePanel'
 
 
@@ -59,60 +60,7 @@ beforeEach(() => {
   mockSend.mockImplementation(reply)
   window.history.replaceState({}, '', `/sidepanel.html?tabId=${TAB}`)
   window.getSelection()?.removeAllRanges()
-  sessionBag = {}
-  type Listener = (
-    changes: Record<string, chrome.storage.StorageChange>,
-    area: string
-  ) => void
-  const listeners: Listener[] = []
-  ;(chrome.storage.session.get as jest.Mock).mockImplementation(
-    async (keys: string | string[]) =>
-      Object.fromEntries(
-        [keys]
-          .flat()
-          .filter(key => key in sessionBag)
-          .map(key => [key, sessionBag[key]])
-      )
-  )
-  ;(chrome.storage.session.set as jest.Mock).mockImplementation(
-    async (items: Record<string, unknown>) => {
-      Object.assign(sessionBag, items)
-      const changes = Object.fromEntries(
-        Object.entries(items).map(([key, newValue]) => [key, { newValue }])
-      )
-      listeners.forEach(listener => listener(changes, 'session'))
-    }
-  )
-  ;(chrome.storage.session.remove as jest.Mock).mockImplementation(
-    async (keys: string | string[]) => {
-      for (const key of [keys].flat()) delete sessionBag[key]
-    }
-  )
-  ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
-  ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(async (_tab, message) =>
-    message.action === 'refreshExplanationLanguagePreferences'
-      ? { ok: true, data: { explanationLanguage: { effective: 'zh-Hans', editable: true } } }
-      : undefined
-  )
-  ;(chrome.tabs.get as jest.Mock).mockResolvedValue({ id: TAB })
-  ;(chrome.storage.onChanged.addListener as jest.Mock).mockImplementation(
-    (listener: Listener) => listeners.push(listener)
-  )
-  ;(chrome.storage.onChanged.removeListener as jest.Mock).mockImplementation(
-    () => {}
-  )
-  let queue: Promise<unknown> = Promise.resolve()
-  Object.defineProperty(navigator, 'locks', {
-    configurable: true,
-    value: {
-      request: (_name: string, a: unknown, b?: unknown) => {
-        const callback = (typeof a === 'function' ? a : b) as () => unknown
-        const result = queue.then(callback)
-        queue = result.catch(() => {})
-        return result
-      },
-    },
-  })
+  sessionBag = installPanelHistoryChrome({ tabId: TAB, preferencesLanguage: () => 'zh-Hans' }).sessionBag
 })
 
 type Card = Extract<PanelEntry, { kind: 'word' }>
