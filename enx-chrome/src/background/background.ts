@@ -493,9 +493,11 @@ const makeAccountSession = () =>
     writeOwner: async owner => {
       await chrome.storage.session.set({ [ACCOUNT_SESSION_OWNER_KEY]: owner })
     },
-    invalidate: cause => {
+    invalidate: async cause => {
       dictionaryCacheGeneration++
       resetAssumedExplanationLanguage()
+      // Finish discarding an interrupted publication before exposing the next account.
+      await pendingPreferencePublication
       return notifyAccountChange(cause)
     },
   })
@@ -2542,6 +2544,7 @@ const handleUpdatePreferences = async (changes: unknown) => {
 // Reserve each operation at receipt, including its authentication scope.
 // Only the last pending read can be shared: a queued write ends its boundary.
 let preferenceTail: Promise<ApiRequestResult> = Promise.resolve({ success: false })
+let pendingPreferencePublication: Promise<void> | undefined
 let pendingPreferenceRead: { current: () => boolean; result: Promise<ApiRequestResult> } | undefined
 
 const coordinatePreferences = (options?: RequestInit): Promise<ApiRequestResult> => {
@@ -2567,7 +2570,15 @@ const coordinatePreferences = (options?: RequestInit): Promise<ApiRequestResult>
     if (!response.success) return response
     if (!account.current()) return changed()
     if (isPreferences(response.data)) {
-      await publishPreferences(owner, response.data)
+      pendingPreferencePublication = (async () => {
+        await publishPreferences(owner, response.data)
+        if (!account.current()) await chrome.storage.local.remove(PREFERENCES_CACHE_KEY)
+      })()
+      try {
+        await pendingPreferencePublication
+      } finally {
+        pendingPreferencePublication = undefined
+      }
       if (!account.current()) return changed()
       noteAssumedFromPreferences(response.data)
     }

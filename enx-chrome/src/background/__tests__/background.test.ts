@@ -1865,6 +1865,33 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
     clerkUserId = 'user-a'
   })
 
+  it.each(['sign-out', 'replacement'])('discards a storage publication delayed through %s', async transition => {
+    const key = 'enx-server-preferences-cache'
+    const started = deferred<void>()
+    const held = deferred<void>()
+    const stored: Record<string, unknown> = {}
+    jest.mocked(chrome.storage.local.set).mockImplementation(async items => {
+      if (key in items) {
+        started.resolve()
+        await held.promise
+      }
+      Object.assign(stored, items)
+    })
+    jest.mocked(chrome.storage.local.remove).mockImplementation(async () => {
+      delete stored[key]
+    })
+    jest.mocked(fetch).mockResolvedValue(jsonResponse(200, prefs(true)) as Response)
+    const read = callWorker({ type: 'getPreferences' })
+    await started.promise
+    if (transition === 'replacement') clerkUserId = 'user-b'
+    const invalidate = callWorker({ type: transition === 'replacement' ? 'learningAccess' : 'accountSignedOut' })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    held.resolve()
+    await invalidate
+    expect(await read).toMatchObject({ success: false })
+    expect(stored[key]).toBeUndefined()
+  })
+
   it('serializes concurrent writes and leaves the latest confirmed snapshot', async () => {
     const { first, started, request } = holdPreferenceResponse()
     const save = (effective: boolean) => callWorker({ type: 'updatePreferences', changes: { aiWordFallback: effective } })
