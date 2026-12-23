@@ -235,6 +235,40 @@ it.each([false, true])(
   }
 )
 
+it('keeps both returning account actions secondary until pin is skipped', async () => {
+  installExtension()
+  sendMessage.mockImplementation((_id, _message, cb) =>
+    cb({ ok: true, isOnToolbar: false, requiresSignInForLearningMode: true })
+  )
+  await act(async () => {
+    renderGuide()
+  })
+  await waitFor(() =>
+    expect(step('Pin the Catglish icon')).toHaveAttribute(
+      'aria-current',
+      'step'
+    )
+  )
+  const pin = step('Pin the Catglish icon')
+  expect(pin).toHaveAttribute('aria-current', 'step')
+  expect(
+    screen.getByText(/Sign in to turn on Catglish, sync your Word List/)
+  ).toBeVisible()
+  const signIn = screen.getByRole('link', { name: 'Sign in' })
+  const create = screen.getByRole('link', { name: 'Create free account' })
+  for (const link of [signIn, create]) {
+    expect(link).toBeVisible()
+    expect(link).toHaveClass('border', 'bg-background')
+    expect(link).not.toHaveClass('bg-brand')
+  }
+  await act(async () => {
+    fireEvent.click(within(pin).getByRole('button', { name: 'Skip' }))
+  })
+  expect(step('Sign in')).toHaveAttribute('aria-current', 'step')
+  expect(signIn).toHaveClass('bg-brand')
+  expect(create).not.toHaveClass('bg-brand')
+})
+
 it('shows signed-out pinned visitors the account row last, expanded, while Turn on Catglish is current', async () => {
   installExtension({ isOnToolbar: true })
   renderGuide()
@@ -1569,6 +1603,32 @@ it('expands enable, then moves the detail and marker to look-up when enabled', a
   expect(
     within(lookup).getByText('Try any word in the article below ↓')
   ).toBeInTheDocument()
+})
+
+it('records skipped before leaving unfinished steps through the secondary dashboard link', async () => {
+  signedIn()
+  installExtension({ isOnToolbar: true })
+  mockPreferences.mockResolvedValue(preferences(false, 'unset'))
+  renderGuide()
+  const dashboard = await screen.findByRole('link', {
+    name: 'Go to your dashboard',
+  })
+  expect(dashboard).toHaveClass('border', 'bg-background')
+  expect(dashboard).not.toHaveClass('bg-brand')
+  expectWelcomeChoicesWithoutNavigation()
+  // jsdom cannot open a new tab on a modified click.
+  dashboard.setAttribute('target', '_blank')
+  for (const modifier of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey']) {
+    expect(fireEvent.click(dashboard, { [modifier]: true })).toBe(true)
+    expectWelcomeChoicesWithoutNavigation()
+  }
+  dashboard.removeAttribute('target')
+  expect(fireEvent.click(dashboard)).toBe(false)
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/app'))
+  expect(mockUpdatePreferences).toHaveBeenCalledWith({
+    onboardingCompleted: true,
+    onboardingOutcome: 'skipped',
+  })
 })
 
 it('ends the finished view with a brand dashboard link and decorative arrow', async () => {

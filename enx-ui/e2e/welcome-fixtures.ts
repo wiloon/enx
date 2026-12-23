@@ -4,17 +4,28 @@ export async function stubReturningUser(
   page: import('@playwright/test').Page,
   completed = true
 ) {
-  await page.route('**/api/me/preferences', (route) =>
-    route.fulfill({
+  let outcome = completed ? 'completed' : 'unset'
+  await page.route('**/api/me/preferences', (route) => {
+    if (route.request().method() === 'PATCH') {
+      const patch = route.request().postDataJSON()
+      outcome = patch.onboardingOutcome ?? outcome
+    }
+    const done = outcome !== 'unset'
+    return route.fulfill({
       json: {
         onboardingCompleted: {
-          value: completed,
-          effective: completed,
+          value: done,
+          effective: done,
           editable: false,
+        },
+        onboardingOutcome: {
+          value: outcome,
+          effective: outcome,
+          editable: true,
         },
       },
     })
-  )
+  })
   await page.route('**/api/stats/overview**', (route) =>
     route.fulfill({
       json: {

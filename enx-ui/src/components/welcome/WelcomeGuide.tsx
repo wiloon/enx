@@ -707,7 +707,9 @@ function AccountEntries({
   return (
     <div className="space-y-2 text-sm">
       <p className="text-muted-foreground">
-        {t(signInFirst ? 'returningAccountIntro' : 'accountIntro')}
+        {t(signInFirst ? 'returningAccountIntro' : 'accountIntro', {
+          site: SITE.name,
+        })}
       </p>
       {creditsLine ? (
         <p className="text-muted-foreground">{creditsLine}</p>

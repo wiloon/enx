@@ -210,7 +210,7 @@
     "enableAlt": "{site} 弹窗，其中 Read with {site}（用 {site} 阅读）按钮被高亮",
     "lookUpRight": "试试右边文章里的任意单词 →",
     "lookUpBelow": "试试下面文章里的任意单词 ↓",
-    "returningAccountIntro": "登录后即可开启阅读模式、同步单词本、复习带下划线的单词，并使用句子翻译和 AI 解释。",
+    "returningAccountIntro": "登录后即可开启 {site}、同步生词本、复习带下划线的单词，并使用整句翻译和 AI 解释。",
     "accountIntro": "登录后查过的单词，下次再看到时会带下划线；你的单词表会在多台设备间同步，还能使用整句翻译和 AI 解释。",
     "creditsTerms": "含 {amount, number} 个免费 AI 积分，有效期 {days} 天。",
     "creditsUnknown": "含免费 AI 积分，助你快速上手。",

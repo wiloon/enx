@@ -210,7 +210,7 @@
     "enableAlt": "{site} popup with the Read with {site} button highlighted",
     "lookUpRight": "Try any word in the article on the right →",
     "lookUpBelow": "Try any word in the article below ↓",
-    "returningAccountIntro": "Sign in to turn on reading mode, sync your Word List, review underlined words, and use sentence translation and AI explanations.",
+    "returningAccountIntro": "Sign in to turn on {site}, sync your Word List, review underlined words, and use sentence translation and AI explanations.",
     "accountIntro": "Words you look up while signed in appear underlined when you see them again, your Word List syncs across devices, and you get sentence translation and AI explanations.",
     "creditsTerms": "{amount, number} free AI credits included, valid for {days, plural, one {# day} other {# days}}.",
     "creditsUnknown": "Free AI credits included to get you started.",

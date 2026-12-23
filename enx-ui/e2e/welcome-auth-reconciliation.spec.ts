@@ -5,6 +5,7 @@ import {
   signInOnce,
   hasClerkUser,
 } from './fixtures'
+import { RECOMMENDED_SITES } from '../src/lib/recommendedSites'
 import { stubReturningUser, stubUnpinnedExtension } from './welcome-fixtures'
 
 test.describe('Welcome auth reconciliation', () => {
@@ -74,9 +75,37 @@ test.describe('Welcome auth reconciliation', () => {
       ).toBeVisible()
       await expect(article).toHaveAttribute('data-test-continuity', 'original')
       await expect(page).toHaveURL(/\/welcome\?src=install$/)
-      await expect(
-        page.getByRole('link', { name: 'Go to your dashboard' })
-      ).toHaveAttribute('href', '/app')
+      const dashboard = page.getByRole('link', { name: 'Go to your dashboard' })
+      await expect(dashboard).toHaveAttribute('href', '/app')
+      if (!completed) {
+        await page.evaluate(() => {
+          document.documentElement.setAttribute('data-enx-learning', 'on')
+        })
+        await expect(
+          page.locator('ol > li[aria-current="step"]')
+        ).toContainText('Click any word in the article')
+        for (const site of RECOMMENDED_SITES) {
+          const link = page.getByRole('link', {
+            name: site.name + ' (opens in a new tab)',
+          })
+          await expect(link).toHaveAttribute('href', site.url)
+          await expect(link).toHaveAttribute('target', '_blank')
+        }
+        const patch = page.waitForRequest(
+          (request) =>
+            request.url().endsWith('/api/me/preferences') &&
+            request.method() === 'PATCH'
+        )
+        await dashboard.click()
+        expect((await patch).postDataJSON()).toMatchObject({
+          onboardingCompleted: true,
+          onboardingOutcome: 'skipped',
+        })
+        await expect(
+          page.getByRole('heading', { name: 'Try Catglish in 1 minute' })
+        ).toBeVisible()
+        await expect(page).toHaveURL(/\/app$/)
+      }
     })
   }
 })
