@@ -193,9 +193,14 @@ describe('playPronunciation', () => {
     }
   )
 
-  it.each(['pending', 'active'] as const)(
-    'cancels %s audio before speech, even if speech has no English voice',
-    async (state) => {
+  it.each([
+    ['pending', 'speech'],
+    ['active', 'speech'],
+    ['pending', 'recording'],
+    ['active', 'recording'],
+  ] as const)(
+    'cancels %s audio before newer %s playback',
+    async (state, mode) => {
       const start = deferred<void>()
       const cancel = jest.fn(() => calls.push('audio cancel'))
       const onRecording = jest.fn()
@@ -206,13 +211,48 @@ describe('playPronunciation', () => {
       })
       if (state === 'active') start.finish()
       await jest.advanceTimersByTimeAsync(0)
+      expect(onRecording.mock.calls).toEqual(
+        state === 'active' ? [[recording]] : []
+      )
       voices = [voice('DE', 'de-DE')]
-      playPronunciation('new')
+      const newerRecording = {
+        ...recording,
+        id: 'new',
+        url: 'https://upload.wikimedia.org/new.ogg',
+      }
+      const newerAttribution = jest.fn()
+      const newerAudio = jest.fn((_url: string) => {
+        calls.push('new audio start')
+        return { started: Promise.resolve(), cancel: jest.fn() }
+      })
+      playPronunciation(
+        'new',
+        mode === 'speech'
+          ? undefined
+          : {
+              resolve: async () => newerRecording,
+              audio: newerAudio,
+              onRecording: newerAttribution,
+            }
+      )
+      await jest.advanceTimersByTimeAsync(0)
       start.finish()
       await jest.advanceTimersByTimeAsync(2000)
-      expect(calls).toEqual(['cancel', 'audio cancel', 'cancel'])
+      expect(calls).toEqual(
+        mode === 'speech'
+          ? ['cancel', 'audio cancel', 'cancel']
+          : ['cancel', 'audio cancel', 'cancel', 'new audio start']
+      )
       expect(cancel).toHaveBeenCalledTimes(1)
-      expect(onRecording).toHaveBeenCalledTimes(state === 'active' ? 1 : 0)
+      expect(onRecording.mock.calls).toEqual(
+        state === 'active' ? [[recording]] : []
+      )
+      expect(newerAttribution.mock.calls).toEqual(
+        mode === 'recording' ? [[newerRecording]] : []
+      )
+      expect(newerAudio.mock.calls).toEqual(
+        mode === 'recording' ? [[newerRecording.url]] : []
+      )
       expect(speakMock).not.toHaveBeenCalled()
     }
   )
