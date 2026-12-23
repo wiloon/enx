@@ -10,6 +10,7 @@ cd "$(dirname "$0")/../.."
 # "original copy" pairs, relative to the repo root.
 PAIRS=(
   "enx-chrome/src/lib/pronunciation.ts enx-ui/src/lib/pronunciation.ts"
+  "enx-chrome/src/lib/__tests__/pronunciation.test.ts enx-ui/src/lib/__tests__/pronunciation.test.ts"
   "enx-chrome/src/lib/phonetic.ts enx-ui/src/lib/phonetic.ts"
   "enx-chrome/e2e/timeout-scale.ts enx-ui/e2e/timeout-scale.ts"
   "enx-ui/e2e/metrics-reporter.ts enx-chrome/e2e/metrics-reporter.ts"
