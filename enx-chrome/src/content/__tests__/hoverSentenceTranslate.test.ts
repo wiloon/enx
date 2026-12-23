@@ -916,6 +916,9 @@ describe('hover sentence translate send and highlight', () => {
       selectionButton()!.shadowRoot!.querySelector('button')!.click()
       await settle()
     }
+    expect(sent.find(m => m.type === 'recordReadingPosition')).toMatchObject({
+      anchor: { sentence },
+    })
     const translation = sent.find(m => m.type === 'openSentencePanel')
     expect(translation).toMatchObject({ sentence })
     expect(translation).not.toHaveProperty('source')
