@@ -1,5 +1,5 @@
 /**
- * Popup stats card (ADR-052): words read this week, words saved, and a
+ * Popup stats card (ADR-126): words read this week, words saved, and a
  * credit notice only when credits are running low. Fixed height so filling
  * in numbers (and the notice) does not shift the learning-mode switch.
  */
@@ -9,10 +9,12 @@ import { creditNotice } from '@/lib/creditNotice'
 import type { PopupSummary } from '@/lib/popupSummary'
 import { config } from '@/config/env'
 
-// Two figure cells plus a one-line notice slot. Kept as a constant class so
-// loading and loaded states share one height (ADR-052 Decision 4). Compact
-// enough that the tallest popup layout still fits under Chrome's 600px cap.
-const CARD_HEIGHT = 'h-[3.25rem]'
+const figureLinkClass =
+  'flex min-w-0 flex-col gap-1 rounded-md px-1 transition hover:bg-muted focus-visible:outline-2 focus-visible:outline-brand'
+const figureClass =
+  'block truncate text-sm font-semibold leading-tight text-foreground tabular-nums'
+const labelClass =
+  'block truncate text-[0.625rem] leading-tight text-muted-foreground @max-[18rem]:whitespace-normal'
 
 interface PopupStatsCardProps {
   /** null while the GET_POPUP_SUMMARY reply is outstanding. */
@@ -48,55 +50,51 @@ export default function PopupStatsCard({
   return (
     <div
       data-testid="popup-stats-card"
-      className={`flex ${CARD_HEIGHT} flex-col justify-between rounded-xl bg-background px-2 py-1 shadow-xs ring-1 ring-border`}
+      className="@container rounded-xl bg-background px-2 shadow-xs ring-1 ring-border"
     >
-      <div className="grid grid-cols-2 gap-1">
-        <a
-          href={`${base}/stats`}
-          target="_blank"
-          rel="noopener noreferrer"
-          title={wordsReadLabel}
-          aria-label={wordsReadLabel}
-          className="min-w-0 rounded-md px-1 transition hover:bg-muted"
-        >
-          <span className="block truncate text-sm font-semibold leading-tight text-foreground tabular-nums">
-            {wordsReadDisplay}
-          </span>
-          <span className="block truncate text-[10px] leading-tight text-muted-foreground">
-            words read this week
-          </span>
-        </a>
-        <a
-          href={`${base}/words`}
-          target="_blank"
-          rel="noopener noreferrer"
-          title={vocabLabel}
-          aria-label={vocabLabel}
-          className="min-w-0 rounded-md px-1 transition hover:bg-muted"
-        >
-          <span className="block truncate text-sm font-semibold leading-tight text-foreground tabular-nums">
-            {vocabDisplay}
-          </span>
-          <span className="block truncate text-[10px] leading-tight text-muted-foreground">
-            words saved
-            {stats ? (
-              <span className="text-muted-foreground/80">
-                {' '}
-                · {formatExact(stats.vocabMastered)} mastered
-              </span>
-            ) : null}
-          </span>
-        </a>
-      </div>
+      {/* Reserve the notice space at every text size, centering the figures
+          when no notice is needed (ADR-126 Decision 4). */}
+      <div className="flex h-[3.875rem] flex-col justify-center gap-1 @max-[18rem]:h-24">
+        <div className="grid grid-cols-2 gap-1">
+          <a
+            href={`${base}/stats`}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={wordsReadLabel}
+            aria-label={wordsReadLabel}
+            className={figureLinkClass}
+          >
+            <span className={figureClass}>{wordsReadDisplay}</span>
+            <span className={labelClass}>words read this week</span>
+          </a>
+          <a
+            href={`${base}/words`}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={vocabLabel}
+            aria-label={vocabLabel}
+            className={figureLinkClass}
+          >
+            <span className={figureClass}>{vocabDisplay}</span>
+            <span className={labelClass}>
+              words saved
+              {stats ? (
+                <span className="text-muted-foreground/80">
+                  {' '}
+                  · {formatExact(stats.vocabMastered)} mastered
+                </span>
+              ) : null}
+            </span>
+          </a>
+        </div>
 
-      <div className="h-3 min-h-3">
         {notice ? (
           <a
             href={`${base}${notice.href}`}
             target="_blank"
             rel="noopener noreferrer"
             data-testid="popup-stats-credit-notice"
-            className="block truncate text-[10px] font-medium leading-3 text-warning-foreground underline-offset-2 hover:underline"
+            className="block px-1 text-[0.625rem] font-medium leading-3 text-warning-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-brand"
           >
             {notice.text}
           </a>

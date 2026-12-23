@@ -78,7 +78,7 @@ describe('LearningModeCard', () => {
         status === 'on' || status === 'turning-off'
           ? screen.getByTestId('learning-mode-card')
           : screen.getByTestId('learning-mode-enable')
-      expect(root).toHaveClass('h-13')
+      expect(root).toHaveClass('h-11')
       expect(root).not.toHaveClass('py-2.5')
     }
   )

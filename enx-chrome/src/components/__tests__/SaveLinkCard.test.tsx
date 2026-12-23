@@ -43,17 +43,20 @@ describe('SaveLinkCard', () => {
     expect(onSave).not.toHaveBeenCalled()
   })
 
-  it('keeps a long address on one line and shows it in full as the native hover text', () => {
-    const longUrl = `https://www.infoq.com/news/2026/10/x/?${'utm_term=a&'.repeat(20)}`
-    setup({ url: longUrl })
+  it.each([false, true])(
+    'keeps a long address in sans-serif on one line with full native hover text (saved=%s)',
+    saved => {
+      const longUrl = `https://www.infoq.com/news/2026/10/x/?${'utm_term=a&'.repeat(20)}`
+      setup({ url: longUrl, saved })
 
-    const address = screen.getByTestId('save-link-url')
-    expect(address).toHaveClass('truncate')
-    expect(address).toHaveAttribute('title', longUrl)
-    expect(
-      screen.queryByRole('tooltip', { hidden: true })
-    ).not.toBeInTheDocument()
-  })
+      const address = screen.getByTestId('save-link-url')
+      expect(address).toHaveClass('truncate', 'font-sans')
+      expect(address).toHaveAttribute('title', longUrl)
+      expect(
+        screen.queryByRole('tooltip', { hidden: true })
+      ).not.toBeInTheDocument()
+    }
+  )
 
   it('saves with a single click on its Save button, with no confirmation step', () => {
     const { onSave } = setup()
