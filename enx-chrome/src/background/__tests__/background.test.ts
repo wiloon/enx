@@ -3724,6 +3724,13 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
       expect(later).toHaveBeenCalledWith(
         expect.objectContaining({ requiresSignInForLearningMode: false })
       )
+      const third = jest.fn()
+      void status().then(third)
+      await jest.advanceTimersByTimeAsync(1500)
+      expect(third).toHaveBeenCalledWith(
+        expect.objectContaining({ requiresSignInForLearningMode: false })
+      )
+      expect(client.classifySession).toHaveBeenCalledTimes(1)
     } finally {
       jest.useRealTimers()
     }

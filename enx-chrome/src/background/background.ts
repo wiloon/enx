@@ -1708,9 +1708,6 @@ const readStatusCapability = async (): Promise<boolean | undefined> => {
         timer = setTimeout(resolve, STATUS_CAPABILITY_WAIT_MS)
       }),
     ])
-    if (value !== undefined && statusCapability === check) {
-      statusCapability = undefined
-    }
     if (check.generation === sessionGeneration) return value
   } finally {
     clearTimeout(timer)
