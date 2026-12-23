@@ -326,31 +326,81 @@ test.describe('Word popup - Shadow DOM React implementation', () => {
     }
   })
 
-  test('§4.1: dictionary link opens Cambridge for the clicked word', async ({
-    page,
-  }) => {
-    const clickedWord = await clickHighlightedWord(page, 0)
-    const popup = page.locator('#enx-anchored-overlay')
-    await expect(popup).toBeVisible()
+  for (const theme of ['light', 'dark'] as const) {
+    for (const language of ['zh-Hans', 'en'] as const) {
+      for (const known of [false, true]) {
+        test(`§4.1: dictionary link opens Cambridge (${theme}, ${language}, known=${known})`, async ({
+          page,
+          context,
+        }, testInfo) => {
+          await mockBackendFetch(context, {
+            explanationLanguage: language,
+            wordData: { Id: 'w-cambridge', Known: known },
+          })
+          const clickedWord = await clickHighlightedWord(page, 0)
+          const popup = page.locator('#enx-anchored-overlay')
+          await expect(popup).toBeVisible()
 
-    const link = popup.getByRole('link', {
-      name: 'Open in Cambridge Dictionary',
-    })
-    await expect(link).toHaveText('')
-    expect(await link.getAttribute('href')).toBe(
-      `https://dictionary.cambridge.org/search/direct/?datasetsearch=english-chinese-simplified&q=${encodeURIComponent(clickedWord)}`
-    )
-    await page.keyboard.press('Tab')
-    await link.focus()
-    await expect(link).toHaveCSS('outline-style', 'solid')
-    await expect(link).toHaveCSS('outline-width', '2px')
-    await link.hover()
-    const hoverColor = await link.evaluate(el => getComputedStyle(el).color)
-    await page.mouse.down()
-    const pressedColor = await link.evaluate(el => getComputedStyle(el).color)
-    await page.mouse.up()
-    expect(pressedColor).not.toBe(hoverColor)
-  })
+          const link = popup.getByRole('link', {
+            name: 'Open in Cambridge Dictionary',
+          })
+          await expect(link).toHaveText('')
+          await expect(link.locator('svg')).toHaveAttribute('fill', 'none')
+          await expect(link.locator('svg')).toHaveAttribute(
+            'stroke',
+            'currentColor'
+          )
+          await expect(link).toHaveAttribute(
+            'href',
+            `https://dictionary.cambridge.org/search/direct/?datasetsearch=${language === 'en' ? 'english' : 'english-chinese-simplified'}&q=${encodeURIComponent(clickedWord)}`
+          )
+          const knownButton = popup.getByTestId('word-popover-mark-known')
+          if (known) {
+            await expect(
+              popup.getByText('✓ Known', { exact: true })
+            ).toBeVisible()
+            await expect(knownButton).toHaveCount(0)
+          } else {
+            await expect(knownButton).toBeVisible()
+          }
+          await expect(
+            popup.getByRole('button', {
+              name: 'Translate sentence in side panel',
+            })
+          ).toBeVisible()
+          await popup.evaluate((host, dark) => {
+            host
+              .shadowRoot!.querySelector('div')!
+              .classList.toggle('dark', dark)
+          }, theme === 'dark')
+          const row = link.locator('../..')
+          const screenshot = await row.screenshot({
+            path: testInfo.outputPath(
+              `cambridge-${theme}-${language}-${known ? 'known' : 'learning'}.png`
+            ),
+          })
+          await testInfo.attach(
+            `cambridge-${theme}-${language}-${known ? 'known' : 'learning'}`,
+            { body: screenshot, contentType: 'image/png' }
+          )
+          await page.keyboard.press('Tab')
+          await link.focus()
+          await expect(link).toHaveCSS('outline-style', 'solid')
+          await expect(link).toHaveCSS('outline-width', '2px')
+          await link.hover()
+          const hoverColor = await link.evaluate(
+            el => getComputedStyle(el).color
+          )
+          await page.mouse.down()
+          const pressedColor = await link.evaluate(
+            el => getComputedStyle(el).color
+          )
+          await page.mouse.up()
+          expect(pressedColor).not.toBe(hoverColor)
+        })
+      }
+    }
+  }
 
   test('§4.1: speaker speaks the word on a popup opened from a selection', async ({
     context,

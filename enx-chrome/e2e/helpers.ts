@@ -749,7 +749,7 @@ export async function mockBackendFetch(
           return new Response(
             JSON.stringify({
               queryCount: wordData.LoadCount + 1,
-              known: false,
+              known: wordData.Known,
               ...(language ? { explanationLanguage: language } : {}),
             }),
             { status: 200, headers: { 'Content-Type': 'application/json' } }
