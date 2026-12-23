@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, skipWithoutLogin } from './fixtures'
+import { applyColourScheme } from './theme'
 
 // The "Send feedback" entry in the site footer and at the end of every help
 // page (#1804, ADR-076 Decision 10). Each trigger is scoped to its landmark:
@@ -76,6 +77,28 @@ test.describe('feedback entry (signed out)', () => {
       await expect(email).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(copy).toBeFocused()
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '200%'
+      })
+      for (const theme of ['light', 'dark'] as const) {
+        await applyColourScheme(page, theme)
+        expect(
+          await dialog.evaluate(
+            (el) =>
+              el.scrollWidth <= el.clientWidth &&
+              el.scrollHeight <= el.clientHeight
+          )
+        ).toBe(true)
+        for (const control of [close, signIn, email, copy]) {
+          await expect(control).toBeInViewport({ ratio: 1 })
+        }
+        expect(await copy.evaluate((el) => el.matches(':focus-visible'))).toBe(
+          true
+        )
+      }
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = ''
+      })
       await page
         .getByRole(other)
         .getByRole('button', { name: 'Send feedback' })
