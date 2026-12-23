@@ -30,7 +30,8 @@ Each candidate line contains:
 Without a `form` member, the enclosing word supplies the key. A literal form
 restriction supplies only its own key, even if different from the enclosing word.
 Empty, null or annotated restrictions (punctuation beyond apostrophes and
-hyphens, including lists of forms with separators) remain uncertain. The source
+hyphens), and possible lists of forms (including those joined by `or` or `and`)
+remain uncertain. The source
 restriction remains in `recording` for later assessment. Candidate eligibility
 here describes form only. Reliable pronunciation matching is downstream work.
 

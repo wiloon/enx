@@ -144,10 +144,16 @@ func recordingCandidates(line []byte) ([]recordingCandidate, error) {
 	return candidates, nil
 }
 
-// A restriction that is empty or contains annotation punctuation is uncertain.
+// Empty restrictions, annotation punctuation and possible lists are uncertain.
 func literalForm(form string) bool {
 	if strings.TrimSpace(form) == "" || strings.TrimSpace(form) != form {
 		return false
+	}
+	words := strings.Fields(strings.ToLower(form))
+	for i, word := range words {
+		if i > 0 && i < len(words)-1 && (word == "or" || word == "and") {
+			return false
+		}
 	}
 	return strings.IndexFunc(form, func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsNumber(r) && !strings.ContainsRune(" '-’", r)

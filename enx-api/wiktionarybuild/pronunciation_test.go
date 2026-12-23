@@ -21,6 +21,7 @@ func pronunciationOptions(t *testing.T, input []byte) Options {
 
 func TestPronunciationCandidates(t *testing.T) {
 	input := gzipped(t, []byte(`{"word":"went","lang_code":"en","pos":"verb","senses":[{"form_of":[{"word":"go"}]}],"sounds":[{"audio":"went.ogg","ipa":"/wɛnt/","tags":["US"]},{"audio":"go.ogg","form":"go"},{"audio":"went.ogg","ipa":"/wɛnt/","tags":["US"]},{"audio":"went.ogg","ipa":"/different/"},{"audio":"unknown.ogg","form":""},{"ipa":"/adjacent/"},{"audio":" "}]}
+{"word":"dog","lang_code":"en","sounds":[{"audio":"list.ogg","form":"dogs or cats"},{"audio":"list2.ogg","form":"dogs AND cats"},{"audio":"phrase.ogg","form":"hot dog"}]}
 {"word":"Dog’s","lang_code":"en","sounds":[{"audio":"dog's.ogg"}]}
 {"word":"read","lang_code":"en","pos":"verb","senses":[{"glosses":["interpret text"],"senseid":["en:read:1"]}],"sounds":[{"audio":"read.ogg","ipa":"/riːd/","sense":"present"}]}
 {"word":"read","lang_code":"en","pos":"verb","sounds":[{"audio":"read.ogg","ipa":"/rɛd/"}]}
@@ -33,6 +34,9 @@ func TestPronunciationCandidates(t *testing.T) {
 {"key":"go","file":"go.ogg","entry":{"word":"went","pos":"verb","senses":[{"form_of":[{"word":"go"}]}]},"recording":{"audio":"go.ogg","form":"go"}}
 {"key":"went","file":"went.ogg","entry":{"word":"went","pos":"verb","senses":[{"form_of":[{"word":"go"}]}]},"recording":{"audio":"went.ogg","ipa":"/different/"}}
 {"file":"unknown.ogg","entry":{"word":"went","pos":"verb","senses":[{"form_of":[{"word":"go"}]}]},"recording":{"audio":"unknown.ogg","form":""}}
+{"file":"list.ogg","entry":{"word":"dog"},"recording":{"audio":"list.ogg","form":"dogs or cats"}}
+{"file":"list2.ogg","entry":{"word":"dog"},"recording":{"audio":"list2.ogg","form":"dogs AND cats"}}
+{"key":"hot dog","file":"phrase.ogg","entry":{"word":"dog"},"recording":{"audio":"phrase.ogg","form":"hot dog"}}
 {"key":"dog's","file":"dog's.ogg","entry":{"word":"Dog’s"},"recording":{"audio":"dog's.ogg"}}
 {"key":"read","file":"read.ogg","entry":{"word":"read","pos":"verb","senses":[{"glosses":["interpret text"],"senseid":["en:read:1"]}]},"recording":{"audio":"read.ogg","ipa":"/riːd/","sense":"present"}}
 {"key":"read","file":"read.ogg","entry":{"word":"read","pos":"verb"},"recording":{"audio":"read.ogg","ipa":"/rɛd/"}}
