@@ -338,6 +338,12 @@ _Avoid_: 本地来源（未说明是服务端还是浏览器）、用 Source 指
 扩展在浏览器本地（IndexedDB）留的一份查过的词的词典释义（词、音标、中文释义），所有网站共用，过期后重新从服务端取。只含词典本身，对所有用户都一样；查词次数、是否认识等用户状态不在里面。命中它的点击查词照样算一次查词（计配额、写查词事件、加查词次数）。除点击查词外，打开页面时的预取也会写它。见 adr-061、adr-079。
 _Avoid_: 单词缓存（含糊，可能指用户状态）、word cache（是 content script 里另一个内存结构）、离线词典
 
+**真人发音录音（human pronunciation recording）**：
+真人朗读特定英语词形的录音，具有来源、作者、许可证及可用的口音和读音证据。见 [adr-166](docs/architecture/adr-166-pronunciation-recordings.md)。
+
+**本地发音缓存（local pronunciation cache）**：
+浏览器中供再次播放使用的已取得发音录音及其归属信息的有界副本，区别于保存释义的本地词典缓存。见 [adr-166](docs/architecture/adr-166-pronunciation-recordings.md)。
+
 **预取（definition prefetch）**：
 **仅 enx-chrome**：打开页面、画完单词高亮后，把正文里有单词高亮、本地词典缓存里没有可用释义的词一次取回，写进本地词典缓存，好让之后点它们时立刻出释义。不算查词：不写查词事件、不加查词次数，失败也不提示；取的都是查过的词，不占每日查词配额。见 adr-079、adr-080。
 _Avoid_: 预加载（易误解为加载页面）、按页预取
