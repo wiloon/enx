@@ -79,7 +79,7 @@ async function openPanel(
     `chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`
   )
   await expect(panel.getByRole('button', { name: preference === 'en' ? 'English' : 'Simplified Chinese' })).toHaveAttribute('aria-pressed', 'true')
-  const source = panel.getByTestId('sidepanel-card-multinational')
+  const source = panel.getByTestId('sidepanel-card-multinational').first()
   await expect(source).toBeVisible()
   await source.evaluate(el => el.scrollIntoView({ block: 'center' }))
   return panel
@@ -189,6 +189,49 @@ for (const [preference, nested] of [['en', true], ['zh-Hans', true], ['en', fals
     await expect(list.getByText('这里指子公司')).toBeVisible()
     await expect(original).toBeVisible()
     if (!nested) await expect(panel.getByText('History · 2')).toBeVisible()
+  })
+}
+
+for (const nested of [true, false]) {
+  test(`inserts below a nonadjacent bilingual ${nested ? 'nested' : 'top-level'} source without moving the viewport`, async ({ context, extensionId }) => {
+    const words = [
+      ...fillers(0, 8),
+      card('multinational', { dictionaryChinese: '跨国公司' }),
+      card('other'),
+      SOURCE,
+      ...fillers(8, 8),
+    ]
+    const panel = await openPanel(context, extensionId, nested ? [{
+      kind: 'sentence', id: 'bilingual-source', sentence: 'A firm.', clickedWord: '', status: 'loaded',
+      chinese: '公司。', words,
+    }] : words)
+    const source = panel.getByTestId('sidepanel-word-group-multinational')
+    const sourcePosition = () => source.evaluate(el => ({
+      top: el.getBoundingClientRect().top,
+      scrollTop: document.scrollingElement!.scrollTop,
+      variants: Array.from(el.querySelectorAll('[data-testid^="sidepanel-card-"]'))
+        .map(variant => variant.getBoundingClientRect().top),
+    }))
+    await source.evaluate(el => el.scrollIntoView({ block: 'center' }))
+    const variants = source.getByTestId('sidepanel-card-multinational')
+    await expect(variants).toHaveCount(2)
+    await expect(variants.nth(1).getByText(GLOSS, { exact: true })).toBeInViewport()
+    const before = await sourcePosition()
+    expect(before.scrollTop).toBeGreaterThan(0)
+
+    await clickInGloss(panel, 'subsidiary')
+
+    const added = panel.getByTestId('sidepanel-card-subsidiary')
+    await expect(added).toContainText('这里指子公司')
+    await expect.poll(() => order(panel)).toEqual([
+      ...fillers(0, 8).map(entry => entry.word),
+      'multinational', 'multinational', 'subsidiary', 'other',
+      ...fillers(8, 8).map(entry => entry.word),
+    ])
+    const sourceBounds = (await source.boundingBox())!
+    expect((await added.boundingBox())!.y).toBeGreaterThanOrEqual(sourceBounds.y + sourceBounds.height)
+    expect(await sourcePosition()).toEqual(before)
+    expect((await sentLookups(panel)).sort()).toEqual([...LOOKUPS].sort())
   })
 }
 
