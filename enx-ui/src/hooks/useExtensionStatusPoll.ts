@@ -7,6 +7,7 @@ import { extensionStatusSettled } from '@/lib/onboarding'
 const same = (a: StatusResult | undefined, b: StatusResult) =>
   a?.installed === b.installed &&
   a?.isOnToolbar === b.isOnToolbar &&
+  a?.requiresSignInForLearningMode === b.requiresSignInForLearningMode &&
   a?.shortcut?.bound === b.shortcut?.bound &&
   (a?.shortcut?.bound ? a.shortcut.key : undefined) ===
     (b.shortcut?.bound ? b.shortcut.key : undefined)
@@ -26,12 +27,14 @@ export function useExtensionStatusPoll({
   watchShortcut = false,
   intervalMs = 2000,
   live = false,
+  watchAccountRequirement = false,
 }: {
   enabled?: boolean
   watchToolbar?: boolean
   watchShortcut?: boolean
   intervalMs?: number
   live?: boolean
+  watchAccountRequirement?: boolean
 } = {}): StatusResult | undefined {
   const [status, setStatus] = useState<{
     live: boolean
@@ -59,7 +62,11 @@ export function useExtensionStatusPoll({
             ? prev
             : { live, result: next }
         )
-        if (!live && extensionStatusSettled(next, watchToolbar, watchShortcut))
+        if (
+          !live &&
+          !watchAccountRequirement &&
+          extensionStatusSettled(next, watchToolbar, watchShortcut)
+        )
           return
       }
       timer = setTimeout(tick, intervalMs)
@@ -70,7 +77,14 @@ export function useExtensionStatusPoll({
       cancelled = true
       clearTimeout(timer)
     }
-  }, [enabled, watchToolbar, watchShortcut, intervalMs, live])
+  }, [
+    enabled,
+    watchToolbar,
+    watchShortcut,
+    intervalMs,
+    live,
+    watchAccountRequirement,
+  ])
 
   // An answer from the other mode is no answer for this one.
   return status?.live === live ? status.result : undefined

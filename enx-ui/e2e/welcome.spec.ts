@@ -117,6 +117,35 @@ test.describe('/welcome (signed out)', () => {
     await expect(page).toHaveURL(/\/$/)
   })
 
+  for (const returning of [true, false]) {
+    test(`shows account actions for a ${returning ? 'returning' : 'new'} browser`, async ({
+      page,
+    }) => {
+      await stubUnpinnedExtension(page, true, returning)
+      await page.goto('/welcome')
+      const current = page.locator('ol > li[aria-current="step"]')
+      await expect(current.locator('p').first()).toHaveText(
+        returning ? 'Sign in' : 'Turn on Catglish'
+      )
+      const signIn = page.getByRole('link', { name: 'Sign in', exact: true })
+      const create = page.getByRole('link', {
+        name: 'Create free account',
+        exact: true,
+      })
+      await expect(signIn).toHaveAttribute(
+        'href',
+        '/sign-in?redirect_url=%2Fwelcome'
+      )
+      await expect(create).toHaveAttribute(
+        'href',
+        '/sign-up?redirect_url=%2Fwelcome'
+      )
+      if (returning) await expect(signIn).toHaveClass(/bg-brand/)
+      else await expect(signIn).not.toHaveClass(/bg-brand/)
+      await expect(create).not.toHaveClass(/bg-brand/)
+    })
+  }
+
   test('lets a pinned installer try a lookup on the sample article before the account step', async ({
     page,
   }) => {

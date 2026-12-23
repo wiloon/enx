@@ -177,6 +177,15 @@ const step = (title: string | RegExp) =>
     .getByText(title, { selector: 'li > div > p' })
     .closest('li') as HTMLElement
 
+function expectWelcomeChoicesWithoutNavigation() {
+  expect(
+    screen.getByRole('link', { name: 'Go to your dashboard' })
+  ).toHaveAttribute('href', '/app')
+  expect(replace).not.toHaveBeenCalled()
+  expect(push).not.toHaveBeenCalled()
+  expect(mockUpdatePreferences).not.toHaveBeenCalled()
+}
+
 beforeEach(() => {
   jest.clearAllMocks()
   localStorage.clear()
@@ -193,6 +202,71 @@ beforeEach(() => {
   mockPreferences.mockResolvedValue(preferences(false))
   mockUpdatePreferences.mockResolvedValue(preferences(true))
   mockOverview.mockResolvedValue(overview(0))
+})
+
+it.each([false, true])(
+  'refreshes returning visitor capability after sampling (failed poll: %s)',
+  async (failedPoll) => {
+    installExtension({ isOnToolbar: true })
+    setMarks({ learning: true, lookedUp: true })
+    renderGuide()
+    await waitFor(() =>
+      expect(
+        screen.getByRole('link', { name: 'Create free account' })
+      ).toHaveClass('bg-brand')
+    )
+    if (failedPoll)
+      sendMessage.mockImplementationOnce((_id, _message, cb) =>
+        cb({ ok: false })
+      )
+    sendMessage.mockImplementation((_id, _message, cb) =>
+      cb({ ok: true, isOnToolbar: true, requiresSignInForLearningMode: true })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'Sign in' })).toHaveClass(
+        'bg-brand'
+      )
+    )
+    expect(step('Sign in')).toHaveAttribute('aria-current', 'step')
+    expect(screen.getAllByRole('listitem')[2]).toBe(step('Sign in'))
+    expect(
+      screen.getByRole('link', { name: 'Create free account' })
+    ).not.toHaveClass('bg-brand')
+  }
+)
+
+it('keeps both returning account actions secondary until pin is skipped', async () => {
+  installExtension()
+  sendMessage.mockImplementation((_id, _message, cb) =>
+    cb({ ok: true, isOnToolbar: false, requiresSignInForLearningMode: true })
+  )
+  await act(async () => {
+    renderGuide()
+  })
+  await waitFor(() =>
+    expect(step('Pin the Catglish icon')).toHaveAttribute(
+      'aria-current',
+      'step'
+    )
+  )
+  const pin = step('Pin the Catglish icon')
+  expect(pin).toHaveAttribute('aria-current', 'step')
+  expect(
+    screen.getByText(/Sign in to turn on Catglish, sync your Word List/)
+  ).toBeVisible()
+  const signIn = screen.getByRole('link', { name: 'Sign in' })
+  const create = screen.getByRole('link', { name: 'Create free account' })
+  for (const link of [signIn, create]) {
+    expect(link).toBeVisible()
+    expect(link).toHaveClass('border', 'bg-background')
+    expect(link).not.toHaveClass('bg-brand')
+  }
+  await act(async () => {
+    fireEvent.click(within(pin).getByRole('button', { name: 'Skip' }))
+  })
+  expect(step('Sign in')).toHaveAttribute('aria-current', 'step')
+  expect(signIn).toHaveClass('bg-brand')
+  expect(create).not.toHaveClass('bg-brand')
 })
 
 it('shows signed-out pinned visitors the account row last, expanded, while Turn on Catglish is current', async () => {
@@ -666,12 +740,7 @@ it.each([true, false])(
 
     await screen.findByRole('heading', { name: "You're all set" })
     await screen.findByText('Catglish icon pinned')
-    expect(
-      screen.getByRole('link', { name: 'Go to your dashboard' })
-    ).toHaveAttribute('href', '/app')
-    expect(replace).not.toHaveBeenCalled()
-    expect(push).not.toHaveBeenCalled()
-    expect(mockUpdatePreferences).not.toHaveBeenCalled()
+    expectWelcomeChoicesWithoutNavigation()
   }
 )
 
@@ -1259,6 +1328,13 @@ describe.each([true, false])(
       'shows the account setup state for %s with %s lookups',
       async (outcome, total, expected) => {
         installExtension({ isOnToolbar: true })
+        sendMessage.mockImplementation((_id, _message, cb) =>
+          cb({
+            ok: true,
+            isOnToolbar: true,
+            requiresSignInForLearningMode: true,
+          })
+        )
         mockPreferences.mockResolvedValue(
           preferences(outcome === 'completed', outcome)
         )
@@ -1270,16 +1346,24 @@ describe.each([true, false])(
           </QueryClientProvider>
         )
         const { rerender } = render(tree())
-        await screen.findByRole('link', { name: 'Create free account' })
+        await waitFor(() =>
+          expect(screen.getByRole('link', { name: 'Sign in' })).toHaveClass(
+            'bg-brand'
+          )
+        )
         signedIn()
         rerender(tree())
         await screen.findByText(expected)
         expect(
           screen.queryByRole('link', { name: 'Create free account' })
         ).not.toBeInTheDocument()
-        expect(replace).not.toHaveBeenCalled()
-        expect(push).not.toHaveBeenCalled()
-        expect(mockUpdatePreferences).not.toHaveBeenCalled()
+        expect(
+          screen.getByRole('region', { name: 'Sample article' })
+        ).toBeInTheDocument()
+        expect(
+          await screen.findByRole('heading', { name: 'Something to read' })
+        ).toBeInTheDocument()
+        expectWelcomeChoicesWithoutNavigation()
       }
     )
   }
@@ -1519,6 +1603,32 @@ it('expands enable, then moves the detail and marker to look-up when enabled', a
   expect(
     within(lookup).getByText('Try any word in the article below ↓')
   ).toBeInTheDocument()
+})
+
+it('records skipped before leaving unfinished steps through the secondary dashboard link', async () => {
+  signedIn()
+  installExtension({ isOnToolbar: true })
+  mockPreferences.mockResolvedValue(preferences(false, 'unset'))
+  renderGuide()
+  const dashboard = await screen.findByRole('link', {
+    name: 'Go to your dashboard',
+  })
+  expect(dashboard).toHaveClass('border', 'bg-background')
+  expect(dashboard).not.toHaveClass('bg-brand')
+  expectWelcomeChoicesWithoutNavigation()
+  // jsdom cannot open a new tab on a modified click.
+  dashboard.setAttribute('target', '_blank')
+  for (const modifier of ['metaKey', 'ctrlKey', 'shiftKey', 'altKey']) {
+    expect(fireEvent.click(dashboard, { [modifier]: true })).toBe(true)
+    expectWelcomeChoicesWithoutNavigation()
+  }
+  dashboard.removeAttribute('target')
+  expect(fireEvent.click(dashboard)).toBe(false)
+  await waitFor(() => expect(push).toHaveBeenCalledWith('/app'))
+  expect(mockUpdatePreferences).toHaveBeenCalledWith({
+    onboardingCompleted: true,
+    onboardingOutcome: 'skipped',
+  })
 })
 
 it('ends the finished view with a brand dashboard link and decorative arrow', async () => {
@@ -1894,7 +2004,9 @@ describe('try a lookup before creating an account (ADR-095)', () => {
     rerender(tree())
     act(() => setMarks({ learning: true, lookedUp: true }))
     await screen.findByRole('link', { name: 'Create free account' })
-    await settle()
+    await act(async () => {
+      await settle()
+    })
     expect(
       screen.queryByRole('heading', { name: "You're all set" })
     ).not.toBeInTheDocument()
