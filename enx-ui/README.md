@@ -72,6 +72,12 @@ For the first international production release, set `ENX_THEME_SWITCH_ENABLED=fa
 
 Compatible extensions (wiloon/enx#2209) read `GET /theme-policy` on their configured website origin. The public, unlocalized endpoint returns HTTP 200 with exactly `{ "themeSwitchEnabled": boolean }` and `Cache-Control: no-store`. It requires no authentication, exposes no account data, and reads the deployment's runtime setting. Existing extension origin permissions and theme preference messages continue to apply.
 
+## Extension popup statistics policy (runtime)
+
+`ENX_POPUP_STATS_ENABLED` defaults to false for HomeLab and production. Set `ENX_POPUP_STATS_ENABLED=true` in the running website deployment to explicitly enable the popup statistics card for all users of compatible extensions. Only the literal value `true` enables it; unset, empty, `false` and malformed values all disable it. The production launcher accepts these values without validation errors. Restart or redeploy the same website build with the desired environment value; no extension rebuild or per-account preference is required.
+
+Compatible extensions read `GET /popup-policy` from their configured website origin. The public, unlocalized endpoint returns HTTP 200 with exactly `{ "popupStatsEnabled": boolean }` and `Cache-Control: no-store`. It requires no authentication and exposes no account data. Deploy the website policy endpoint before releasing the compatible extension consumer (#2333). Existing extensions continue to behave as before.
+
 ## 运行时配置：版本（EDITION）与认证（AUTH_PROVIDER）
 
 同一个镜像通过运行时环境变量选择版本，不需要重新构建（ADR-031）。启动器 `scripts/launch.mjs` 在启动时校验，非法值会直接退出并在日志中指出变量名。
