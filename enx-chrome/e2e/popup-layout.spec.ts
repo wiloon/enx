@@ -635,14 +635,25 @@ for (const { theme, state } of signedOutScenarios) {
       await popup.keyboard.press('Tab')
       await popup.keyboard.press('Shift+Tab')
       await expect(control).toBeFocused()
-      expect(
-        await control.evaluate(element => {
-          const style = getComputedStyle(element)
-          return (
-            style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2
-          )
-        })
-      ).toBe(true)
+      const outline = await control.evaluate(element => {
+        const style = getComputedStyle(element)
+        const brand = document.createElement('span')
+        brand.style.color = 'var(--color-brand)'
+        element.appendChild(brand)
+        const brandColor = getComputedStyle(brand).color
+        brand.remove()
+        return {
+          style: style.outlineStyle,
+          width: style.outlineWidth,
+          offset: style.outlineOffset,
+          color: style.outlineColor,
+          brandColor,
+        }
+      })
+      expect(outline.style).toBe('solid')
+      expect(outline.width).toBe('2px')
+      expect(outline.offset).toBe('2px')
+      expect(outline.color).toBe(outline.brandColor)
     }
 
     await root.evaluate(element => {
