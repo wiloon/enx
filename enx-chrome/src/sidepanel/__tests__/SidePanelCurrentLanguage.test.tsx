@@ -191,11 +191,98 @@ describe('the current explanation language switch', () => {
     tabValue[TAB] = 'en'
     render(<SidePanel />)
     await waitFor(() => expect(note()).not.toBeNull())
-    expect(note()).toHaveTextContent(/^This page only$/)
+    expect(note()).toHaveTextContent('This page only · Set as default')
 
     await hear(changed('zh-Hans'), TAB)
     expect(note()).toBeNull()
   })
+
+  it('saves the selected language explicitly and reports success', async () => {
+    tabValue[TAB] = 'en'
+    send.mockImplementation(async ({ type, changes }) =>
+      preferences(type === 'updatePreferences' ? changes.explanationLanguage : preference)
+    )
+    render(<SidePanel />)
+    const save = await screen.findByRole('button', { name: 'Set as default' })
+    send.mockClear()
+    fireEvent.click(save)
+    await screen.findByText('Default language updated')
+    expect(send.mock.calls).toEqual([[{ type: 'updatePreferences', changes: { explanationLanguage: 'en' } }]])
+    expect(note()).toBeNull()
+    expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
+  })
+
+  it('retains the choice on failure and allows retry', async () => {
+    tabValue[TAB] = 'en'
+    send.mockImplementation(async ({ type }) =>
+      type === 'updatePreferences' ? { success: false } : preferences(preference)
+    )
+    render(<SidePanel />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Set as default' }))
+    await screen.findByText("Couldn't save the explanation language.")
+    expect(await pressed('English')).toBe('true')
+    send.mockResolvedValue(preferences('en'))
+    fireEvent.click(screen.getByRole('button', { name: 'Set as default' }))
+    await screen.findByText('Default language updated')
+    expect(note()).toBeNull()
+  })
+
+  it('keeps a newer choice while a save is pending', async () => {
+    tabValue[TAB] = 'en'
+    let finish!: (result: unknown) => void
+    send.mockImplementation(async ({ type }) => type === 'updatePreferences'
+      ? new Promise(resolve => { finish = resolve }) : preferences(preference))
+    render(<SidePanel />)
+    const save = await screen.findByRole('button', { name: 'Set as default' })
+    fireEvent.click(save)
+    expect(save).toBeDisabled()
+    await hear(changed('zh-Hans'), TAB)
+    await act(async () => finish(preferences('en')))
+    expect(await pressed('Simplified Chinese')).toBe('true')
+    expect(note()).toHaveTextContent('This page only · Set as default')
+  })
+
+  it('does not replace another tab choice when the original panel save finishes', async () => {
+    tabValue[TAB] = 'en'
+    tabValue[99] = 'zh-Hans'
+    let finish!: (result: unknown) => void
+    send.mockImplementation(async ({ type }) => type === 'updatePreferences'
+      ? new Promise(resolve => { finish = resolve }) : preferences(preference))
+    const first = render(<SidePanel />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Set as default' }))
+    await waitFor(() => expect(finish).toBeDefined())
+    first.unmount()
+    window.history.replaceState({}, '', '/sidepanel.html?tabId=99')
+    render(<SidePanel />)
+    await waitFor(async () => expect(await pressed('Simplified Chinese')).toBe('true'))
+    await act(async () => {
+      preference = 'en'
+      finish(preferences(preference))
+      installed.fireStorageChange({ [PREFERENCES_CACHE_KEY]: { newValue: preferencesData(preference) } }, 'local')
+    })
+    expect(await pressed('Simplified Chinese')).toBe('true')
+    expect(note()).toHaveTextContent('This page only · Set as default')
+    expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
+  })
+
+  it.each(['loading', 'unavailable', 'signed-out', 'unknown saved', 'unknown current', 'non-editable'])(
+    'does not offer a save when %s', async scenario => {
+      tabValue[TAB] = scenario === 'unknown current' ? 'fr' : 'en'
+      ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({
+        [PREFERENCES_CACHE_KEY]: preferencesData(preference),
+      })
+      send.mockImplementation(async () => {
+        if (scenario === 'loading') return new Promise(() => {})
+        if (scenario === 'unavailable') return { success: false }
+        if (scenario === 'signed-out') return { sessionExpired: true }
+        const data = preferencesData(scenario === 'unknown saved' ? 'fr' : preference)
+        data.explanationLanguage.editable = scenario !== 'non-editable'
+        return { success: true, data }
+      })
+      await act(async () => { render(<SidePanel />) })
+      expect(screen.queryByRole('button', { name: 'Set as default' })).toBeNull()
+    }
+  )
 
   it('hides the note when the tab has no value of its own', async () => {
     render(<SidePanel />)
@@ -219,6 +306,11 @@ describe('the current explanation language switch', () => {
       )
     })
     await waitFor(() => expect(note()).toBeNull())
+    await hear(changed('zh-Hans'), TAB)
+    send.mockResolvedValue(preferences('zh-Hans'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Set as default' }))
+    await screen.findByText('Default language updated')
+    expect(note()).toBeNull()
   })
 
   it('asks again when its tab is activated or finishes loading', async () => {

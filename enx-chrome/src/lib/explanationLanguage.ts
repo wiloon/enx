@@ -124,7 +124,7 @@ export const saveShownLanguageOffer = (
   { read, preferences, saving }: ExplanationLanguageState,
   shown: unknown
 ): SaveShownLanguageOffer | null => {
-  if (shown === null || read !== 'ready') return null
+  if (shown === null || read !== 'ready' || !preferences?.explanationLanguage?.editable) return null
   const saved = asExplanationLanguage(preferences?.explanationLanguage?.effective)
   const language = asExplanationLanguage(shown) ?? 'zh-Hans'
   if (!saved || saved === language) return null
@@ -177,16 +177,18 @@ export const createVisitLanguage = (
 ): VisitLanguage => {
   let current: ExplanationLanguage | undefined
   let enabled = true
+  let saved: ExplanationLanguage | undefined
   return {
     get: () => current,
     set: language => {
       const next = asExplanationLanguage(language)
       if (!enabled || !next) return false
-      current = next
-      onChange?.(next)
+      current = next === saved ? undefined : next
+      onChange?.(current)
       return true
     },
     applyPreferences: preferences => {
+      saved = asExplanationLanguage(preferences.explanationLanguage?.effective)
       const wasEnabled = enabled
       enabled = explanationLanguageSwitchEnabled(preferences)
       const next = enabled
@@ -198,6 +200,7 @@ export const createVisitLanguage = (
     },
     switchEnabled: () => enabled,
     clear: () => {
+      saved = undefined
       if (enabled && current === undefined) return
       enabled = true
       current = undefined

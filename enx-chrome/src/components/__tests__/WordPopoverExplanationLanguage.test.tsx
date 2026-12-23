@@ -24,6 +24,7 @@ jest.mock('@/lib/aiLookup', () => ({
   stopAutomaticAiLookup: jest.fn(),
 }))
 jest.mock('@/lib/serverPreferences', () => ({
+  watchCachedPreferences: () => () => {},
   fetchPreferences: jest.fn(),
   readCachedPreferences: jest.fn(),
   updatePreferences: jest.fn(),
