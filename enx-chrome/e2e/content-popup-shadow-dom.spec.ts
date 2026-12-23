@@ -374,7 +374,11 @@ test.describe('Word popup - Shadow DOM React implementation', () => {
               .classList.toggle('dark', dark)
           }, theme === 'dark')
           const row = link.locator('../..')
-          const screenshot = await row.screenshot()
+          const screenshot = await row.screenshot({
+            path: testInfo.outputPath(
+              `cambridge-${theme}-${language}-${known ? 'known' : 'learning'}.png`
+            ),
+          })
           await testInfo.attach(
             `cambridge-${theme}-${language}-${known ? 'known' : 'learning'}`,
             { body: screenshot, contentType: 'image/png' }
