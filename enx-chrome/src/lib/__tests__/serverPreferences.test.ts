@@ -7,6 +7,7 @@ import {
   type PreferencesData,
 } from '@/lib/serverPreferences'
 import { sendMessageToBackground } from '@/services/api'
+import { deferred } from '@/test/deferred'
 
 jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
 
@@ -179,6 +180,23 @@ describe('readCachedPreferences', () => {
     send.mockResolvedValue({ access: 'signed-in', subject: 'user-a' })
 
     expect(await readCachedPreferences()).toBeNull()
+  })
+
+  it.each(['accountInvalidated', 'accountChanged', 'sessionExpired'])('drops a pending ownership response after %s', async action => {
+    storage.get.mockResolvedValue({ [PREFERENCES_CACHE_KEY]: { owner: 'user-a', data: prefs(true) } })
+    const response = deferred<{ access: string; subject: string }>()
+    const started = deferred<void>()
+    send.mockImplementation(() => {
+      started.resolve()
+      return response.promise
+    })
+    const read = readCachedPreferences()
+    await started.promise
+    for (const [listener] of jest.mocked(chrome.runtime.onMessage.addListener).mock.calls) {
+      listener({ action }, {}, () => {})
+    }
+    response.resolve({ access: 'signed-in', subject: 'user-a' })
+    expect(await read).toBeNull()
   })
 
   it('returns null when storage throws', async () => {

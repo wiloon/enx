@@ -157,18 +157,29 @@ const validateCachedPreferences = async (value: unknown) => {
   }
 }
 
+const isAccountInvalidation = (message: { action?: string }) =>
+  ['accountInvalidated', 'accountChanged', 'sessionExpired'].includes(message.action ?? '')
+
 // The last preferences the server returned on this device, or null.
 export const readCachedPreferences =
   async (): Promise<PreferencesData | null> => {
+    let invalidated = false
+    const invalidate = (message: { action?: string }) => {
+      if (isAccountInvalidation(message)) invalidated = true
+    }
+    chrome.runtime.onMessage.addListener(invalidate)
     try {
       const result = await chrome.storage.local.get<{
         [PREFERENCES_CACHE_KEY]?: unknown
       }>(PREFERENCES_CACHE_KEY)
       const cached = result[PREFERENCES_CACHE_KEY]
-      return await validateCachedPreferences(cached)
+      const preferences = await validateCachedPreferences(cached)
+      return invalidated ? null : preferences
     } catch (error) {
       console.warn('[ENX Config] failed to read cached preferences:', error)
       return null
+    } finally {
+      chrome.runtime.onMessage.removeListener(invalidate)
     }
   }
 
@@ -183,7 +194,7 @@ export const watchCachedPreferences = (onChange: (preferences: PreferencesData |
     })
   }
   const invalidate = (message: { action?: string }) => {
-    if (['accountInvalidated', 'accountChanged', 'sessionExpired'].includes(message.action ?? '')) {
+    if (isAccountInvalidation(message)) {
       revision++
       onChange(null)
     }
