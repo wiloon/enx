@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: superseded by ADR-165
 date: 2026-12-13
 related: adr-146（当前解释语言）、adr-138（侧边栏卡片保持建卡时的语言）、adr-148（关闭切换入口）、adr-023（侧边栏卡片列表）、#1884
 ---
