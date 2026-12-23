@@ -645,13 +645,7 @@ function StepDetail({
     case 'enable':
       return (
         <div className="space-y-3">
-          <p className="text-muted-foreground">
-            {t.rich('enableHelp', {
-              site: SITE.name,
-              chip: () => <ReadWithCatglishChip />,
-            })}
-          </p>
-          <ShortcutHint shortcut={shortcut} />
+          <ReadingInstructions shortcut={shortcut} />
           {/* eslint-disable-next-line @next/next/no-img-element -- static illustration */}
           <img
             src="/onboarding/read-with-catglish.svg"
@@ -855,6 +849,27 @@ function ShortcutHint({ shortcut }: { shortcut?: LearningModeShortcut }) {
   ) : null
 }
 
+function ReadingInstructions({
+  finished = false,
+  shortcut,
+}: {
+  finished?: boolean
+  shortcut?: LearningModeShortcut
+}) {
+  const t = useTranslations('Welcome')
+  return (
+    <div className="space-y-1.5">
+      <p className={finished ? 'text-sm' : 'text-muted-foreground'}>
+        {t.rich(finished ? 'finishedHelp' : 'enableHelp', {
+          site: SITE.name,
+          chip: () => <ReadWithCatglishChip />,
+        })}
+      </p>
+      <ShortcutHint shortcut={shortcut} />
+    </div>
+  )
+}
+
 // The setup status list sits above the heading (ADR-047 #873).
 function Finished({
   setupStatus,
@@ -874,13 +889,7 @@ function Finished({
         />
         {t('allSet')}
       </h1>
-      <p className="text-sm">
-        {t.rich('finishedHelp', {
-          site: SITE.name,
-          chip: () => <ReadWithCatglishChip />,
-        })}
-      </p>
-      <ShortcutHint shortcut={shortcut} />
+      <ReadingInstructions finished shortcut={shortcut} />
       <ReadingChoices />
     </>
   )

@@ -1,3 +1,5 @@
+import type { LearningModeShortcut } from '../src/lib/enxExtension'
+
 // Account history with optional unfinished setup and persisted preference writes.
 export async function stubReturningUser(
   page: import('@playwright/test').Page,
@@ -41,10 +43,11 @@ export async function stubReturningUser(
 export async function stubUnpinnedExtension(
   page: import('@playwright/test').Page,
   isOnToolbar = false,
-  requiresSignInForLearningMode?: boolean
+  requiresSignInForLearningMode?: boolean,
+  shortcut?: LearningModeShortcut
 ) {
   await page.addInitScript(
-    ({ isOnToolbar, requiresSignInForLearningMode }) => {
+    ({ isOnToolbar, requiresSignInForLearningMode, shortcut }) => {
       Object.defineProperty(window, 'chrome', {
         configurable: true,
         value: {
@@ -58,11 +61,12 @@ export async function stubUnpinnedExtension(
                 ok: true,
                 isOnToolbar,
                 requiresSignInForLearningMode,
+                shortcut,
               }),
           },
         },
       })
     },
-    { isOnToolbar, requiresSignInForLearningMode }
+    { isOnToolbar, requiresSignInForLearningMode, shortcut }
   )
 }
