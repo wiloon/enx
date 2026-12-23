@@ -17,6 +17,11 @@ export const HELP_GUIDES = [
     description: 'Pin the icon, sign in and look up your first word.',
   },
   {
+    href: '/help/word-lookup',
+    title: 'Look up words while reading',
+    description: 'Open, use and close the word popover on an article.',
+  },
+  {
     href: '/help/rephrase',
     title: 'Rephrase into idiomatic English',
     description:
