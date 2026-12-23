@@ -240,9 +240,35 @@ describe('the current explanation language switch', () => {
     expect(note()).toHaveTextContent('This page only · Set as default')
   })
 
+  it('does not replace another tab choice when the original panel save finishes', async () => {
+    tabValue[TAB] = 'en'
+    tabValue[99] = 'zh-Hans'
+    let finish!: (result: unknown) => void
+    send.mockImplementation(async ({ type }) => type === 'updatePreferences'
+      ? new Promise(resolve => { finish = resolve }) : preferences(preference))
+    const first = render(<SidePanel />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Set as default' }))
+    await waitFor(() => expect(finish).toBeDefined())
+    first.unmount()
+    window.history.replaceState({}, '', '/sidepanel.html?tabId=99')
+    render(<SidePanel />)
+    await waitFor(async () => expect(await pressed('Simplified Chinese')).toBe('true'))
+    await act(async () => {
+      preference = 'en'
+      finish(preferences(preference))
+      installed.fireStorageChange({ [PREFERENCES_CACHE_KEY]: { newValue: preferencesData(preference) } }, 'local')
+    })
+    expect(await pressed('Simplified Chinese')).toBe('true')
+    expect(note()).toHaveTextContent('This page only · Set as default')
+    expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
+  })
+
   it.each(['loading', 'unavailable', 'signed-out', 'unknown saved', 'unknown current', 'non-editable'])(
     'does not offer a save when %s', async scenario => {
       tabValue[TAB] = scenario === 'unknown current' ? 'fr' : 'en'
+      ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({
+        [PREFERENCES_CACHE_KEY]: preferencesData(preference),
+      })
       send.mockImplementation(async () => {
         if (scenario === 'loading') return new Promise(() => {})
         if (scenario === 'unavailable') return { success: false }

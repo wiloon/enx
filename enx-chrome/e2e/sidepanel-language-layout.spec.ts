@@ -125,6 +125,7 @@ test.describe('Side panel explanation language layout', () => {
         width,
         height: 640,
       })
+      await expect.poll(() => panel.locator('html').evaluate(el => el.classList.contains('dark'))).toBe(theme === 'dark')
       const hint = panel.getByTestId('sidepanel-empty-state')
       await expectLanguageLayout(panel, hint)
 
@@ -212,6 +213,11 @@ test.describe('Side panel explanation language layout', () => {
       await expect(panel.getByTestId('sidepanel-language-note')).toHaveCount(0)
       expect(await preferencePuts(context)).toEqual(['en'])
       expect(await translatePosts(context)).toEqual(requests)
+      await page.reload({ waitUntil: 'domcontentloaded' })
+      await waitForContentScript(page)
+      await panel.reload()
+      await expect(english).toHaveAttribute('aria-pressed', 'true')
+      await expect(panel.getByTestId('sidepanel-language-note')).toHaveCount(0)
     })
   }
 })
