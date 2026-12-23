@@ -13,6 +13,8 @@ import {
   standDownContentScripts,
 } from '@/test/contentPageDriver'
 
+import { PREFERENCES_CACHE_KEY } from '@/lib/serverPreferences'
+
 jest.mock('@/config/env')
 
 const runtimeSent = () =>
@@ -84,6 +86,22 @@ describe('the tab current explanation language over messages', () => {
     await send({ action: 'setCurrentExplanationLanguage', explanationLanguage: 'zh-Hans' })
     mockBackground(() => configurePreferences('en', true))
     await send({ action: 'refreshExplanationLanguagePreferences' })
+    expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({ switchEnabled: true })
+  })
+
+  it('recognizes an externally saved default when clearing a visit override', async () => {
+    const send = await loadContentScript()
+    mockBackground(() => configurePreferences('zh-Hans', true))
+    await send({ action: 'refreshExplanationLanguagePreferences' })
+    await send({ action: 'setCurrentExplanationLanguage', explanationLanguage: 'en' })
+    for (const [listener] of (chrome.storage.onChanged.addListener as jest.Mock).mock.calls) {
+      listener({ [PREFERENCES_CACHE_KEY]: { newValue: languagePreferences('en', true) } }, 'local')
+    }
+    await send({ action: 'setCurrentExplanationLanguage', explanationLanguage: 'zh-Hans' })
+    expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({
+      explanationLanguage: 'zh-Hans', switchEnabled: true,
+    })
+    await send({ action: 'setCurrentExplanationLanguage', explanationLanguage: 'en' })
     expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({ switchEnabled: true })
   })
 
