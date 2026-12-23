@@ -2,7 +2,6 @@
 // the extension and on the web. enx-ui's image builds from enx-ui/ alone, so it
 // can't import the extension's file; change both together.
 
-
 //
 // Existing callers use browser speech synthesis; recording-enabled callers
 // supply a resolver for the clicked form.
@@ -46,8 +45,11 @@ export interface RecordingPlayback {
 
 export interface PronunciationOptions {
   evidence?: PronunciationEvidence
-  resolve: (word: string, evidence: PronunciationEvidence | undefined, signal: AbortSignal) =>
-    Promise<PronunciationRecording | null>
+  resolve: (
+    word: string,
+    evidence: PronunciationEvidence | undefined,
+    signal: AbortSignal
+  ) => Promise<PronunciationRecording | null>
   audio?: (url: string) => RecordingPlayback
   onRecording?: (recording: PronunciationRecording) => void
 }
@@ -69,7 +71,10 @@ function browserAudio(url: string): RecordingPlayback {
 
 let cancelRecording: (() => void) | undefined
 
-export function playPronunciation(word: string, options?: PronunciationOptions): void {
+export function playPronunciation(
+  word: string,
+  options?: PronunciationOptions
+): void {
   if (!word) return
 
   cancelRecording?.()
@@ -102,7 +107,11 @@ export function playPronunciation(word: string, options?: PronunciationOptions):
   async function startRecording(options: PronunciationOptions) {
     let recording: PronunciationRecording | null
     try {
-      recording = await options.resolve(word, options.evidence, controller.signal)
+      recording = await options.resolve(
+        word,
+        options.evidence,
+        controller.signal
+      )
       if (controller.signal.aborted) return
       if (!recording) {
         fallback()
@@ -123,8 +132,12 @@ export function playPronunciation(word: string, options?: PronunciationOptions):
 }
 
 function speakPronunciation(word: string): void {
-  if (typeof window === 'undefined' || !window.speechSynthesis ||
-      typeof SpeechSynthesisUtterance === 'undefined') return
+  if (
+    typeof window === 'undefined' ||
+    !window.speechSynthesis ||
+    typeof SpeechSynthesisUtterance === 'undefined'
+  )
+    return
   const synth = window.speechSynthesis
 
   // Voices can load after the first call ('voiceschanged'), so read the list

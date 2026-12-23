@@ -24,7 +24,9 @@ describe('pickEnglishVoice', () => {
 
 function deferred<T>() {
   let finish!: (value: T) => void
-  const promise = new Promise<T>(resolve => { finish = resolve })
+  const promise = new Promise<T>((resolve) => {
+    finish = resolve
+  })
   return { promise, finish }
 }
 
@@ -81,13 +83,20 @@ describe('playPronunciation', () => {
     delete window.speechSynthesis
     const evidence = { ipa: '/rɛd/', accent: 'en-US', partOfSpeech: 'verb' }
     const resolve = jest.fn(async () => recording)
-    const audio = jest.fn(() => ({ started: Promise.resolve(), cancel: jest.fn() }))
+    const audio = jest.fn(() => ({
+      started: Promise.resolve(),
+      cancel: jest.fn(),
+    }))
     const onRecording = jest.fn()
 
     playPronunciation('read', { evidence, resolve, audio, onRecording })
     await jest.advanceTimersByTimeAsync(0)
 
-    expect(resolve).toHaveBeenCalledWith('read', evidence, expect.any(AbortSignal))
+    expect(resolve).toHaveBeenCalledWith(
+      'read',
+      evidence,
+      expect.any(AbortSignal)
+    )
     expect(audio).toHaveBeenCalledWith(recording.url)
     expect(onRecording).toHaveBeenCalledWith(recording)
     expect(speakMock).not.toHaveBeenCalled()
@@ -109,7 +118,11 @@ describe('playPronunciation', () => {
     expect(speakMock).not.toHaveBeenCalled()
     await jest.advanceTimersByTimeAsync(1)
     expect(cancel).toHaveBeenCalledTimes(1)
-    expect(resolve.mock.calls[0]).toEqual(['read', undefined, expect.objectContaining({ aborted: true })])
+    expect(resolve.mock.calls[0]).toEqual([
+      'read',
+      undefined,
+      expect.objectContaining({ aborted: true }),
+    ])
     expect(speakMock).toHaveBeenCalledTimes(1)
     expect(speakMock.mock.calls[0][0].text).toBe('read')
     start.finish()
@@ -118,43 +131,62 @@ describe('playPronunciation', () => {
     expect(speakMock).toHaveBeenCalledTimes(1)
   })
 
-  it.each(['miss', 'resolver error', 'media error', 'blocked playback'] as const)(
-    'falls back once after %s', async failure => {
-      const resolve = jest.fn(async () => {
-        if (failure === 'resolver error') throw new Error('offline')
-        return failure === 'miss' ? null : recording
-      })
-      const cancel = jest.fn(() => calls.push('audio cancel'))
-      const audio = jest.fn(() => {
-        if (failure === 'media error') throw new Error('media')
-        return { started: Promise.reject(new Error('blocked')), cancel }
-      })
-      const onRecording = jest.fn()
-      playPronunciation('read', { resolve, audio, onRecording })
-      await jest.advanceTimersByTimeAsync(2000)
-      expect(audio).toHaveBeenCalledTimes(failure === 'miss' || failure === 'resolver error' ? 0 : 1)
-      expect(onRecording).not.toHaveBeenCalled()
-      expect(speakMock).toHaveBeenCalledTimes(1)
-      expect(speakMock.mock.calls[0][0].text).toBe('read')
-      if (failure === 'blocked playback') {
-        expect(calls).toEqual(['cancel', 'audio cancel', 'speak'])
-      }
+  it.each([
+    'miss',
+    'resolver error',
+    'media error',
+    'blocked playback',
+  ] as const)('falls back once after %s', async (failure) => {
+    const resolve = jest.fn(async () => {
+      if (failure === 'resolver error') throw new Error('offline')
+      return failure === 'miss' ? null : recording
+    })
+    const cancel = jest.fn(() => calls.push('audio cancel'))
+    const audio = jest.fn(() => {
+      if (failure === 'media error') throw new Error('media')
+      return { started: Promise.reject(new Error('blocked')), cancel }
+    })
+    const onRecording = jest.fn()
+    playPronunciation('read', { resolve, audio, onRecording })
+    await jest.advanceTimersByTimeAsync(2000)
+    expect(audio).toHaveBeenCalledTimes(
+      failure === 'miss' || failure === 'resolver error' ? 0 : 1
+    )
+    expect(onRecording).not.toHaveBeenCalled()
+    expect(speakMock).toHaveBeenCalledTimes(1)
+    expect(speakMock.mock.calls[0][0].text).toBe('read')
+    if (failure === 'blocked playback') {
+      expect(calls).toEqual(['cancel', 'audio cancel', 'speak'])
     }
-  )
+  })
 
   it.each(['speech', 'recording'] as const)(
-    'interrupts pending resolution with a newer %s request', async mode => {
+    'interrupts pending resolution with a newer %s request',
+    async (mode) => {
       const pending = deferred<typeof recording>()
       const resolve = jest.fn(() => pending.promise)
-      const audio = jest.fn(() => ({ started: Promise.resolve(), cancel: jest.fn() }))
+      const audio = jest.fn(() => ({
+        started: Promise.resolve(),
+        cancel: jest.fn(),
+      }))
       const onRecording = jest.fn()
       playPronunciation('old', { resolve, audio, onRecording })
-      playPronunciation('new', mode === 'speech' ? undefined : {
-        resolve: async () => recording, audio,
-      })
+      playPronunciation(
+        'new',
+        mode === 'speech'
+          ? undefined
+          : {
+              resolve: async () => recording,
+              audio,
+            }
+      )
       pending.finish(recording)
       await jest.advanceTimersByTimeAsync(2000)
-      expect(resolve.mock.calls[0]).toEqual(['old', undefined, expect.objectContaining({ aborted: true })])
+      expect(resolve.mock.calls[0]).toEqual([
+        'old',
+        undefined,
+        expect.objectContaining({ aborted: true }),
+      ])
       expect(audio).toHaveBeenCalledTimes(mode === 'speech' ? 0 : 1)
       expect(onRecording).not.toHaveBeenCalled()
       expect(speakMock).toHaveBeenCalledTimes(mode === 'speech' ? 1 : 0)
@@ -162,7 +194,8 @@ describe('playPronunciation', () => {
   )
 
   it.each(['pending', 'active'] as const)(
-    'cancels %s audio before speech, even if speech has no English voice', async state => {
+    'cancels %s audio before speech, even if speech has no English voice',
+    async (state) => {
       const start = deferred<void>()
       const cancel = jest.fn(() => calls.push('audio cancel'))
       const onRecording = jest.fn()
@@ -199,9 +232,15 @@ describe('playPronunciation', () => {
 
   it('stops the browser media element before fallback and ignores its late start', async () => {
     const start = deferred<void>()
-    const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockReturnValue(start.promise)
-    const pause = jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
-    const load = jest.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    const play = jest
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockReturnValue(start.promise)
+    const pause = jest
+      .spyOn(HTMLMediaElement.prototype, 'pause')
+      .mockImplementation(() => {})
+    const load = jest
+      .spyOn(HTMLMediaElement.prototype, 'load')
+      .mockImplementation(() => {})
     const onRecording = jest.fn()
     try {
       playPronunciation('read', { resolve: async () => recording, onRecording })
@@ -224,7 +263,11 @@ describe('playPronunciation', () => {
     const pending = deferred<typeof recording>()
     const audio = jest.fn()
     const onRecording = jest.fn()
-    playPronunciation('old', { resolve: () => pending.promise, audio, onRecording })
+    playPronunciation('old', {
+      resolve: () => pending.promise,
+      audio,
+      onRecording,
+    })
     await jest.advanceTimersByTimeAsync(1500)
     pending.finish(recording)
     await jest.advanceTimersByTimeAsync(0)
