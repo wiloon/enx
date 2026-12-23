@@ -357,7 +357,7 @@ it('keeps sentence scopes and phrases separate, with no invented phonetics or co
     within(list).queryByRole('button', { name: 'Play pronunciation' })
   ).toBeNull()
   expect(within(list).queryByTitle(/Looked up/)).toBeNull()
-  expect(screen.getAllByText('great', { exact: true })).toHaveLength(4)
+  expect(screen.getAllByText('great', { exact: true })).toHaveLength(3)
 })
 
 describe('after the explanation language switched', () => {

@@ -58,6 +58,32 @@ async function sendIn(page: Page, mark: '中' | 'EN') {
 test.describe('Translate sentence follows the popover language (ADR-146)', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
+  for (const first of ['English', 'Simplified Chinese'] as const) {
+    test(`page lookup and re-read group ${first} with the other language`, async ({ page, context, extensionId, signedIn: _signedIn }) => {
+      await openArticle(page, extensionId)
+      const panel = await openSidePanel(context, extensionId, PAGE_PATH)
+      const second = first === 'English' ? 'Simplified Chinese' : 'English'
+      await chooseLanguage(panel.getByRole('group', { name: 'Explanation language' }), first)
+      const popover = await clickWord(page, 'companies', '#pairs')
+      await expect(panel.getByText('History · 1')).toBeVisible()
+      await expect.poll(() => wordLookupPosts(context)).toHaveLength(1)
+      await chooseLanguage(popover, second)
+      const group = panel.getByTestId('sidepanel-word-group-companies')
+      await expect(group.getByTestId('sidepanel-card-companies')).toHaveCount(2)
+      await expect(group.getByText('companies', { exact: true })).toHaveCount(1)
+      await expect(panel.getByText('History · 1')).toBeVisible()
+      expect(await wordLookupPosts(context)).toHaveLength(1)
+      await group.getByRole('button', { name: `Remove companies (${first === 'English' ? 'EN' : '中'})` }).click()
+      await expect(panel.getByTestId('sidepanel-card-companies')).toHaveCount(1)
+      await popover.getByTestId('word-popover-close').click()
+      await chooseLanguage(panel.getByRole('group', { name: 'Explanation language' }), first)
+      expect(await wordLookupPosts(context)).toHaveLength(1)
+      await clickWord(page, 'companies', '#pairs')
+      await expect(group.getByTestId('sidepanel-card-companies')).toHaveCount(2)
+      await expect.poll(() => wordLookupPosts(context)).toHaveLength(2)
+    })
+  }
+
   test('reopening with switching off restores the saved language and preserves card actions', async ({
     page,
     context,

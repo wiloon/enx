@@ -147,6 +147,22 @@ const ENGLISH_CARD = wordCard('multinational', {
 })
 
 describe('SidePanel click in the panel (ADR-103)', () => {
+  it('shows one top-level heading across nonadjacent language variants', async () => {
+    sessionBag[panelHistoryKey(TAB)] = { ...emptyPanelHistory(), entries: [
+      wordCard('multinational', { dictionaryChinese: '跨国公司', loadCount: 4 }),
+      sentenceEntry(),
+      ENGLISH_CARD,
+    ] }
+    render(<SidePanel />)
+    await screen.findByText('History · 2')
+    expect(screen.getAllByText('multinational', { exact: true })).toHaveLength(1)
+    expect(screen.getByText('跨国公司')).toBeVisible()
+    expect(screen.getByText('a company owning a subsidiary abroad')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove multinational (EN)' }))
+    await waitFor(() => expect(screen.queryByText('a company owning a subsidiary abroad')).not.toBeInTheDocument())
+    expect(screen.getByText('跨国公司')).toBeVisible()
+  })
+
   it('recovers a stale counted lookup ID in the captured language', async () => {
     await show(sentenceEntry({ chineseLanguage: 'en' }))
     fireEvent.click(screen.getByRole('button', { name: 'English' }))

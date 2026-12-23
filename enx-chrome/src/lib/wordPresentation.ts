@@ -1,20 +1,23 @@
 import { formatPhonetic } from './phonetic'
 import { cardHasSpeaker } from './speaker'
-import type { WordCardData } from './panelHistory'
+import type { SentenceEntry, WordCardData } from './panelHistory'
 
 // Each caller supplies a single history scope. Keep the flat history intact.
-export function groupWordCards<T extends WordCardData>(cards: T[]): T[][] {
+export function groupWordCards<T extends WordCardData | SentenceEntry>(cards: T[]): T[][] {
   const groups: T[][] = []
   const words = new Map<string, T[]>()
   for (const card of cards) {
     const group =
-      card.dictionaryStatus === 'none' ? undefined : words.get(card.key)
+      'dictionaryStatus' in card && card.dictionaryStatus !== 'none'
+        ? words.get(card.key)
+        : undefined
     if (group) {
       group.push(card)
     } else {
       const next = [card]
       groups.push(next)
-      if (card.dictionaryStatus !== 'none') words.set(card.key, next)
+      if ('dictionaryStatus' in card && card.dictionaryStatus !== 'none')
+        words.set(card.key, next)
     }
   }
   return groups

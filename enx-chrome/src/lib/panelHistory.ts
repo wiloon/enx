@@ -313,37 +313,42 @@ export const reorderOrInsertCard = (
 export type ClickPlacement =
   'inserted' | 'moved' | 'kept' | 'above' | 'dropped'
 
-const placeAfter = <T>(
+// Decide against visible groups, then change only the target in flat history.
+const placeAfter = <T extends WordCardData | SentenceEntry>(
   items: T[],
-  idOf: (item: T) => string | undefined,
   sourceId: string | undefined,
   id: string,
-  make: () => T
-): { items: T[]; placement: ClickPlacement } => {
-  let source = -1
-  if (sourceId !== undefined) {
-    source = items.findIndex(item => idOf(item) === sourceId)
-    if (source === -1) return { items, placement: 'dropped' }
+  make: () => T & WordCardData
+): { items: T[]; placement: ClickPlacement; flash?: boolean } => {
+  const groups = groupWordCards(items)
+  const contains = (group: T[], cardIdentity: string | undefined) =>
+    group.some(card => 'dictionaryStatus' in card && cardId(card) === cardIdentity)
+  const source = groups.find(group => contains(group, sourceId))
+  if (sourceId !== undefined && !source) return { items, placement: 'dropped' }
+  const existing = groups.find(group => contains(group, id))
+  const added = existing ? undefined : make()
+  const target = existing ?? groups.find(group => {
+    const first = group[0]
+    return 'dictionaryStatus' in first && first.dictionaryStatus !== 'none' && first.key === added?.key
+  })
+  const sourceIndex = source ? groups.indexOf(source) : -1
+  const targetIndex = target ? groups.indexOf(target) : -1
+  const placement = !target ? 'inserted' : targetIndex < sourceIndex ? 'above'
+    : targetIndex <= sourceIndex + 1 ? 'kept' : 'moved'
+  if (placement === 'moved' || placement === 'inserted') {
+    const rest = items.filter(card => !target?.includes(card))
+    let index = source ? rest.indexOf(source[0]) + 1 : 0
+    while (source?.includes(rest[index])) index++
+    items = [...rest.slice(0, index), ...(target ?? []), ...(added ? [added] : []), ...rest.slice(index)]
+  } else if (added && target) {
+    const index = items.indexOf(target[0]) + 1
+    items = [...items.slice(0, index), added, ...items.slice(index)]
   }
-  const target = items.findIndex(item => idOf(item) === id)
-  const insert = (list: T[], item: T) => [
-    ...list.slice(0, source + 1),
-    item,
-    ...list.slice(source + 1),
-  ]
-  if (target === -1)
-    return { items: insert(items, make()), placement: 'inserted' }
-  if (target === source || target === source + 1)
-    return { items, placement: 'kept' }
-  if (target < source) return { items, placement: 'above' }
-  // The match is below the source, so removing it leaves `source` in place.
-  const rest = items.filter((_, i) => i !== target)
-  return { items: insert(rest, items[target]), placement: 'moved' }
+  return { items, placement: added ? 'inserted' : placement, flash: placement === 'above' }
 }
 
 // Where a word clicked inside the panel goes (ADR-103 Decision 4): directly
-// below the card it was clicked in (`sourceId`, a cardId), or, without one, at
-// the top of the sentence card whose own text was clicked.
+// below the visible group it was clicked in, or at the top of its sentence.
 export const placeClickedCard = (
   entries: PanelEntry[],
   sentenceId: string | undefined,
@@ -353,59 +358,13 @@ export const placeClickedCard = (
 ): { entries: PanelEntry[]; placement: ClickPlacement; flash?: boolean } => {
   if (sentenceId === undefined) {
     if (sourceId === undefined) return { entries, placement: 'dropped' }
-    const placed = placeAfter<PanelEntry>(
-      entries,
-      e => (e.kind === 'word' ? cardId(e) : undefined),
-      sourceId,
-      id,
-      () => ({ kind: 'word', ...makeCard() })
-    )
-    return { entries: placed.items, placement: placed.placement, flash: placed.placement === 'above' }
+    const { items, ...result } = placeAfter(entries, sourceId, id, () => ({ kind: 'word', ...makeCard() }))
+    return { entries: items, ...result }
   }
   const sentence = findSentence(entries, sentenceId)
   if (!sentence) return { entries, placement: 'dropped' }
-  const groups = groupWordCards(sentence.words)
-  const source = groups.find(group =>
-    group.some(card => cardId(card) === sourceId)
-  )
-  if (sourceId !== undefined && !source)
-    return { entries, placement: 'dropped' }
-  const existing = groups.find(group => group.some(card => cardId(card) === id))
-  const added = existing ? undefined : makeCard()
-  const target =
-    existing ??
-    groups.find(
-      group =>
-        group[0].dictionaryStatus !== 'none' && group[0].key === added?.key
-    )
-  // Decide against visible groups, then change only the target in flat history.
-  const placed = placeAfter(
-    groups,
-    group => cardId(group[0]),
-    source && cardId(source[0]),
-    target ? cardId(target[0]) : id,
-    () => [added!]
-  )
-  let words = sentence.words
-  if (placed.placement === 'moved' || placed.placement === 'inserted') {
-    const rest = words.filter(card => !target?.includes(card))
-    let index = source ? rest.indexOf(source[0]) + 1 : 0
-    while (source?.includes(rest[index])) index++
-    words = [
-      ...rest.slice(0, index),
-      ...(target ?? []),
-      ...(added ? [added] : []),
-      ...rest.slice(index),
-    ]
-  } else if (added && target) {
-    const index = words.indexOf(target[0]) + 1
-    words = [...words.slice(0, index), added, ...words.slice(index)]
-  }
-  return {
-    entries: entries.map(e => (e === sentence ? { ...sentence, words } : e)),
-    placement: added ? 'inserted' : placed.placement,
-    flash: placed.placement === 'above',
-  }
+  const { items: words, ...result } = placeAfter(sentence.words, sourceId, id, makeCard)
+  return { entries: entries.map(e => e === sentence ? { ...sentence, words } : e), ...result }
 }
 
 // A page popover lookup mirrored into the panel (ADR-006): it carries the
