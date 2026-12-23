@@ -369,6 +369,7 @@ func TestFailedBuildLeavesNothingBehind(t *testing.T) {
 		input []byte
 		want  string
 	}{
+		"invalid gzip":   {[]byte("not a gzip stream"), "read input"},
 		"bad line":       {gzipped(t, append(slices.Clone(good), "{\"word\": \n"...)), "line 4"},
 		"truncated gzip": {whole[:len(whole)-10], "unexpected EOF"},
 		"corrupt gzip":   {append(slices.Clone(whole[:len(whole)-8]), 0, 0, 0, 0, 0, 0, 0, 0), "gzip"},
@@ -383,6 +384,61 @@ func TestFailedBuildLeavesNothingBehind(t *testing.T) {
 				t.Errorf("output directory holds %q", names)
 			}
 		})
+	}
+}
+
+// These failures occur before streaming starts and must leave no output.
+func TestBuildInputSetupFailures(t *testing.T) {
+	for _, name := range []string{"missing input", "manifest directory", "output parent is a file"} {
+		t.Run(name, func(t *testing.T) {
+			opts := newOptions(t, gzipped(t, fixture(t, "senses.jsonl")))
+			outDir := filepath.Dir(opts.Out)
+			var wantPath string
+			switch name {
+			case "missing input":
+				opts.Input += ".missing"
+				wantPath = opts.Input
+			case "manifest directory":
+				wantPath = filepath.Join(filepath.Dir(opts.Input), "SHA256SUMS")
+				if err := os.Mkdir(wantPath, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			case "output parent is a file":
+				opts.Out = filepath.Join(opts.Input, "wiktionary.db")
+				wantPath = opts.Out
+			}
+			var pathErr *os.PathError
+			if err := Run(context.Background(), opts); !errors.As(err, &pathErr) || !strings.Contains(pathErr.Path, wantPath) {
+				t.Fatalf("err = %v, want filesystem error for %s", err, wantPath)
+			}
+			if names := dirNames(t, outDir); len(names) != 0 {
+				t.Fatalf("output directory holds %q", names)
+			}
+		})
+	}
+}
+
+type buildLogFunc func([]byte) (int, error)
+
+func (f buildLogFunc) Write(p []byte) (int, error) { return f(p) }
+
+func TestOutputCreatedDuringBuildIsPreserved(t *testing.T) {
+	opts := newOptions(t, gzipped(t, fixture(t, "senses.jsonl")))
+	// The missing-manifest notice is logged after the initial output check.
+	opts.Log = buildLogFunc(func(p []byte) (int, error) {
+		if err := os.WriteFile(opts.Out, []byte("concurrent output"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return len(p), nil
+	})
+	if err := Run(context.Background(), opts); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("err = %v, want already exists", err)
+	}
+	if data, err := os.ReadFile(opts.Out); err != nil || string(data) != "concurrent output" {
+		t.Fatalf("out = %q, %v", data, err)
+	}
+	if names := dirNames(t, filepath.Dir(opts.Out)); !slices.Equal(names, []string{filepath.Base(opts.Out)}) {
+		t.Fatalf("output directory holds %q", names)
 	}
 }
 
