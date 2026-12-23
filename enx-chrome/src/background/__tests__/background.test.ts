@@ -6002,9 +6002,9 @@ const policyStartup = (
   chrome.runtime.onStartup.addListener as jest.Mock
 ).mock.calls.at(-1)?.[0]
 
-it('refreshes the production theme policy through background messages', async () => {
+it('refreshes the HomeLab theme policy through background messages', async () => {
   const { config } = jest.requireMock('@/config/env')
-  config.environment = 'production'
+  config.environment = 'homelab'
   jest.useFakeTimers()
   jest.setSystemTime(100000)
   const fetchPolicy = jest
@@ -6025,39 +6025,44 @@ it('refreshes the production theme policy through background messages', async ()
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
       'enx-theme-policy-expires-at': 160000,
     })
-    await request()
+    fetchPolicy.mockResolvedValueOnce(jsonResponse(200, { themeSwitchEnabled: false }))
+    jest.setSystemTime(159999)
+    expect(await request()).toBe(160000)
     expect(fetchPolicy).toHaveBeenCalledTimes(1)
     jest.setSystemTime(160000)
+    expect(await request()).toBe(0)
+    jest.setSystemTime(220000)
+    config.environment = 'production'
     const delayed = deferred<Response>()
     fetchPolicy.mockReturnValueOnce(delayed.promise)
     policyStartup()
     const timedOut = request()
     await jest.advanceTimersByTimeAsync(5000)
     expect(await timedOut).toBe(0)
-    expect(fetchPolicy.mock.calls[1][1].signal.aborted).toBe(true)
+    expect(fetchPolicy.mock.calls[2][1].signal.aborted).toBe(true)
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
       'enx-theme-policy-expires-at': 0,
     })
     delayed.resolve(jsonResponse(200, { themeSwitchEnabled: true }))
     await request()
-    expect(fetchPolicy).toHaveBeenCalledTimes(2)
+    expect(fetchPolicy).toHaveBeenCalledTimes(3)
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
       'enx-theme-policy-expires-at': 0,
     })
-    jest.setSystemTime(220000)
+    jest.setSystemTime(280000)
     fetchPolicy.mockResolvedValueOnce(
       jsonResponse(200, { themeSwitchEnabled: 'true' })
     )
     expect(await request()).toBe(0)
-    jest.setSystemTime(280000)
-    expect(await request()).toBe(340000)
     jest.setSystemTime(340000)
+    expect(await request()).toBe(400000)
+    jest.setSystemTime(400000)
     fetchPolicy.mockRejectedValueOnce(new Error('offline'))
     expect(await request()).toBe(0)
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
       'enx-theme-policy-expires-at': 0,
     })
-    jest.setSystemTime(400000)
+    jest.setSystemTime(460000)
     fetchPolicy.mockImplementationOnce((_url, { signal }) =>
       new Promise<Response>((_resolve, reject) => {
         signal.addEventListener('abort', () =>
@@ -6068,16 +6073,18 @@ it('refreshes the production theme policy through background messages', async ()
     const locked = request()
     await jest.advanceTimersByTimeAsync(5000)
     expect(await locked).toBe(0)
-    expect(fetchPolicy.mock.calls[5][1].signal.aborted).toBe(true)
+    expect(fetchPolicy.mock.calls[6][1].signal.aborted).toBe(true)
     await jest.advanceTimersByTimeAsync(1)
     expect(await request()).toBe(0)
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
       'enx-theme-policy-expires-at': 0,
     })
-    config.environment = 'production-cn'
-    jest.setSystemTime(460000)
-    await request()
-    expect(fetchPolicy).toHaveBeenCalledTimes(6)
+    jest.setSystemTime(520000)
+    for (const target of ['development', 'homelab-test', 'production-cn', 'homelab-cn', 'test']) {
+      config.environment = target
+      expect(await request()).toBe(0)
+    }
+    expect(fetchPolicy).toHaveBeenCalledTimes(7)
   } finally {
     config.environment = 'test'
     jest.useRealTimers()

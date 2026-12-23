@@ -3,12 +3,12 @@ import Options from '@/options/Options'
 import { deferred } from '@/test/deferred'
 import { THEME_PREFERENCE_KEY as key } from '@/config/preferences'
 
-// A non-production build: the one where the old API server switch was shown.
+// The dedicated HomeLab test build retains selectable appearance.
 jest.mock('@/config/env', () => ({
   config: {
     apiBaseUrl: 'https://enx-api.wiloon.lab',
     frontendBaseUrl: 'https://enx.wiloon.lab',
-    environment: 'homelab',
+    environment: 'homelab-test',
   },
 }))
 jest.mock('@/lib/serverPreferences', () => ({
@@ -21,7 +21,7 @@ jest.mock('@/lib/serverPreferences', () => ({
 it('shows the build environment and its API server', async () => {
   render(<Options />)
 
-  expect(await screen.findByText('homelab')).toBeInTheDocument()
+  expect(await screen.findByText('homelab-test')).toBeInTheDocument()
   expect(screen.getByText('https://enx-api.wiloon.lab')).toBeInTheDocument()
 })
 
@@ -308,7 +308,7 @@ describe('appearance (ADR-087)', () => {
 // The API server is fixed when the extension is built (#231).
 it('offers no way to switch the API server', async () => {
   render(<Options />)
-  await screen.findByText('homelab')
+  await screen.findByText('homelab-test')
 
   expect(screen.queryByText(/API URL Configuration/i)).not.toBeInTheDocument()
   expect(screen.queryByLabelText(/API URL/i)).not.toBeInTheDocument()
@@ -317,18 +317,21 @@ it('offers no way to switch the API server', async () => {
   ).not.toBeInTheDocument()
 })
 
-it.each([undefined, 'dark', 'system'])(
-  'starts production pages light and hides Appearance with stored preference %s',
-  async preference => {
+it.each(['production', 'homelab'].flatMap(target =>
+  [undefined, 'dark', 'system'].map(preference => ({ target, preference }))
+))(
+  'starts $target pages light and disables Appearance with stored $preference',
+  async ({ target, preference }) => {
     jest.clearAllMocks()
     const { config } = jest.requireMock('@/config/env')
-    config.environment = 'production'
+    config.environment = target
     const originalMedia = window.matchMedia
-    window.matchMedia = jest.fn().mockReturnValue({
+    const media = {
       matches: true,
       addEventListener: jest.fn(),
       removeEventListener: jest.fn(),
-    })
+    }
+    window.matchMedia = jest.fn().mockReturnValue(media)
     const stored = preference ? { [key]: { preference, updatedAt: 42 } } : {}
     ;(chrome.storage.local.get as jest.Mock).mockResolvedValue(stored)
     const { startPageTheme } = await import('@/lib/pageTheme')
@@ -340,23 +343,36 @@ it.each([undefined, 'dark', 'system'])(
       await act(async () => {
         await page.ready
       })
-      expect(screen.queryByText('Appearance')).not.toBeInTheDocument()
-      expect(document.documentElement.style.colorScheme).toBe('light')
+      expect(screen.getByText('Appearance')).toBeInTheDocument()
+      expect(screen.getByRole('radio', { name: 'Light' })).toBeChecked()
+      for (const radio of screen.getAllByRole('radio', { name: /^(Light|Dark|System)$/ })) {
+        expect(radio).toBeDisabled()
+        fireEvent.click(radio)
+      }
+      expect(screen.getByText('Theme switching is unavailable in this release.')).toBeInTheDocument()
+      expect(chrome.runtime.sendMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'setThemePreference' }), expect.anything()
+      )
+      for (const matches of [false, true]) {
+        media.matches = matches
+        for (const [, listener] of media.addEventListener.mock.calls) listener()
+        expect(document.documentElement.style.colorScheme).toBe('light')
+      }
       expect(chrome.storage.local.set).not.toHaveBeenCalled()
     } finally {
       page.stop()
-      config.environment = 'homelab'
+      config.environment = 'homelab-test'
       window.matchMedia = originalMedia
     }
   }
 )
 
-it('retags mounted surfaces and hides Appearance on lock and lease expiry', async () => {
+it.each(['production', 'homelab'])('retags %s mounted surfaces and disables Appearance on lock and lease expiry', async target => {
   jest.clearAllMocks()
   jest.useFakeTimers()
   jest.setSystemTime(100000)
   const { config } = jest.requireMock('@/config/env')
-  config.environment = 'production'
+  config.environment = target
   const stored = { [key]: { preference: 'dark', updatedAt: 42 } }
   ;(chrome.storage.local.get as jest.Mock).mockResolvedValue(stored)
   const send = chrome.runtime.sendMessage as jest.Mock
@@ -392,15 +408,23 @@ it('retags mounted surfaces and hides Appearance on lock and lease expiry', asyn
     expect(document.documentElement.classList.contains('dark')).toBe(dark)
     expect(element.classList.contains('dark')).toBe(dark)
     expect(panel.result.current).toBe(dark ? 'dark' : 'light')
-    expect(Boolean(screen.queryByText('Appearance'))).toBe(dark)
+    expect(screen.getByRole('radio', { name: dark ? 'Dark' : 'Light' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'Dark' })).toHaveProperty('disabled', !dark)
   }
   try {
     await act(async () => {
       await Promise.all([page.ready, overlay.ready])
     })
     expectTheme(false)
+    await act(async () => replies.splice(0).forEach(reply => reply(0)))
     await policy(160000)
     expectTheme(true)
+    const replyLater = send.getMockImplementation()!
+    send.mockImplementation(() => { throw new Error('worker unavailable') })
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    expectTheme(true)
+    send.mockImplementation(replyLater)
+    await act(async () => window.dispatchEvent(new Event('focus')))
     await policy(0)
     await act(async () => {
       replies.forEach(reply => reply(160000))
@@ -431,7 +455,7 @@ it('retags mounted surfaces and hides Appearance on lock and lease expiry', asyn
     panel.unmount()
     page.stop()
     overlay.stop()
-    config.environment = 'homelab'
+    config.environment = 'homelab-test'
     send.mockReset()
     jest.useRealTimers()
   }

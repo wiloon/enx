@@ -7,13 +7,15 @@ import {
   onThemePreferenceChange,
 } from '@/config/preferences'
 import type { Theme } from '@/lib/theme'
-import { themePolicyRequired, watchThemePolicy } from '@/lib/watchThemePolicy'
+import { watchThemePolicy } from '@/lib/watchThemePolicy'
+import { themePolicyRequired } from '@/lib/themePolicy'
+import { config } from '@/config/env'
 import { watchTheme } from '@/lib/themeWatch'
 import type { ThemeWatch, ThemeWatchDeps } from '@/lib/themeWatch'
 
 /** The extension's real storage and `matchMedia`, for `watchTheme`. */
 export const extensionThemeDeps = (): ThemeWatchDeps => ({
-  watchPolicy: themePolicyRequired() ? watchThemePolicy : undefined,
+  watchPolicy: themePolicyRequired(config.environment) ? watchThemePolicy : undefined,
   read: async () => (await getStoredThemePreference()).preference,
   onPreferenceChange: onThemePreferenceChange,
   matchMedia:
