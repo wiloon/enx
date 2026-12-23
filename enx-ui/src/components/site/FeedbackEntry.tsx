@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { usePathname } from 'next/navigation'
-import { X } from 'lucide-react'
+import { Copy, X } from 'lucide-react'
 import FeedbackDialog from '@/components/app/FeedbackDialog'
 import FeedbackSentToast from '@/components/app/FeedbackSentToast'
 import { Button } from '@/components/ui/button'
@@ -33,12 +33,13 @@ export default function FeedbackEntry({
 }) {
   const { isLoading, isAuthenticated } = useAuth()
   const pathname = usePathname()
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [sent, setSent] = useState(false)
   const close = () => setOpen(false)
 
-  // The page has several triggers (help page end, footer); a modal dialog
-  // leaves the others keyboard-reachable, so only one may be open at a time.
+  // The page has several triggers (help page end, footer). Claim the dialog
+  // on activation and release it when the dialog closes or unmounts.
   useEffect(() => {
     if (!open) return
     dialogOpen = true
@@ -50,10 +51,14 @@ export default function FeedbackEntry({
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
-        className="hover:text-foreground"
+        className="hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         onClick={() => {
-          if (!isLoading && !dialogOpen) setOpen(true)
+          if (!isLoading && !dialogOpen) {
+            dialogOpen = true
+            setOpen(true)
+          }
         }}
       >
         {label}
@@ -70,6 +75,7 @@ export default function FeedbackEntry({
       )}
       {open && !isAuthenticated && (
         <SignedOutDialog
+          triggerRef={triggerRef}
           onClose={close}
           signInHref={
             signInOffered
@@ -86,17 +92,53 @@ export default function FeedbackEntry({
 }
 
 function SignedOutDialog({
+  triggerRef,
   onClose,
   signInHref,
   contactEmail,
   copy,
 }: {
+  triggerRef: RefObject<HTMLButtonElement | null>
   onClose: () => void
   signInHref: string | null
   contactEmail: string
   copy?: FeedbackCopy
 }) {
   useEscapeKey(onClose)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const dialog = dialogRef.current!
+    const trigger = triggerRef.current
+    const closeButton = dialog.querySelector('button')!
+    closeButton.focus()
+    const containFocus = (event: FocusEvent) => {
+      if (!dialog.contains(event.target as Node)) closeButton.focus()
+    }
+    document.addEventListener('focusin', containFocus)
+    return () => {
+      document.removeEventListener('focusin', containFocus)
+      trigger?.focus()
+    }
+  }, [triggerRef])
+  const [copyStatus, setCopyStatus] = useState<
+    'idle' | 'pending' | 'copied' | 'failed'
+  >('idle')
+  useEffect(() => {
+    if (copyStatus !== 'copied') return
+    const timer = setTimeout(() => setCopyStatus('idle'), 2000)
+    return () => clearTimeout(timer)
+  }, [copyStatus])
+
+  async function copyEmail() {
+    if (copyStatus === 'pending') return
+    setCopyStatus('pending')
+    try {
+      await navigator.clipboard.writeText(contactEmail)
+      setCopyStatus('copied')
+    } catch {
+      setCopyStatus('failed')
+    }
+  }
 
   return createPortal(
     <div
@@ -106,12 +148,27 @@ function SignedOutDialog({
       }}
     >
       <div
+        ref={dialogRef}
+        onKeyDown={(event) => {
+          if (event.key !== 'Tab') return
+          const controls =
+            event.currentTarget.querySelectorAll<HTMLElement>('button, a[href]')
+          const first = controls[0]
+          const last = controls[controls.length - 1]
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault()
+            last.focus()
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault()
+            first.focus()
+          }
+        }}
         role="dialog"
         aria-modal="true"
         aria-labelledby="feedback-entry-title"
-        className="m-auto w-full max-w-sm space-y-4 rounded-xl border bg-background p-5 text-foreground shadow-lg"
+        className="m-auto w-full max-w-sm space-y-3 rounded-xl border bg-background p-5 text-foreground shadow-lg"
       >
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center justify-between gap-3">
           <h2 id="feedback-entry-title" className="text-lg font-semibold">
             {copy?.title ?? 'Send feedback'}
           </h2>
@@ -128,15 +185,51 @@ function SignedOutDialog({
         </div>
         <div className="flex flex-col gap-2">
           {signInHref && (
-            <Button asChild variant="brand">
+            <Button
+              asChild
+              variant="brand"
+              className="h-auto min-h-9 whitespace-normal text-center"
+            >
               <a href={signInHref}>
                 {copy?.signIn ?? 'Sign in to send feedback'}
               </a>
             </Button>
           )}
-          <Button asChild variant="outline">
-            <a href={`mailto:${contactEmail}`}>{copy?.emailUs ?? 'Email us'}</a>
-          </Button>
+          <div
+            className={signInHref ? 'border-t border-border pt-3' : undefined}
+          >
+            <p className="text-sm text-muted-foreground">
+              {copy?.emailUs ?? 'Or contact us by email'}
+            </p>
+            <div className="flex items-center gap-1">
+              <a
+                href={`mailto:${contactEmail}`}
+                className="min-w-0 select-text break-all text-sm text-brand hover:underline active:opacity-80 focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {contactEmail}
+              </a>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="text-brand aria-disabled:opacity-50"
+                aria-label={copy?.copyEmail ?? 'Copy support email'}
+                title={copy?.copyEmail ?? 'Copy support email'}
+                aria-disabled={copyStatus === 'pending'}
+                onClick={copyEmail}
+              >
+                <Copy aria-hidden />
+              </Button>
+            </div>
+            <p role="status" className="text-sm text-muted-foreground">
+              {copyStatus === 'failed'
+                ? (copy?.copyFailed ??
+                  'Select the email address and copy it manually.')
+                : copyStatus === 'copied'
+                  ? (copy?.copied ?? 'Copied')
+                  : ''}
+            </p>
+          </div>
         </div>
       </div>
     </div>,

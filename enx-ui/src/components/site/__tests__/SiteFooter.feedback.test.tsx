@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
 import { LEGAL } from '@/lib/legal'
 import { renderWithIntl } from '@/test-utils/intl'
@@ -98,7 +98,7 @@ const COPY = {
       'Only the site and path are sent. Clear it to send without a page.',
     sent: 'Thanks — feedback sent',
     signIn: 'Sign in to send feedback',
-    emailUs: 'Email us',
+    emailUs: 'Or contact us by email',
     invalidUrl:
       'The page URL must start with http:// or https://. Or clear the field to send without a page.',
   },
@@ -115,7 +115,7 @@ const COPY = {
     urlHelp: '只会发送网站和路径。清空后将不附页面发送。',
     sent: '谢谢——反馈已发送',
     signIn: '登录后发送反馈',
-    emailUs: '给我们发邮件',
+    emailUs: '或通过电子邮件联系我们',
     invalidUrl:
       '页面网址必须以 http:// 或 https:// 开头；也可以清空该栏，不附页面发送。',
   },
@@ -136,9 +136,7 @@ describe.each(['en', 'zh'] as const)(
       expect(
         within(dialog).getByRole('link', { name: c.signIn })
       ).toBeInTheDocument()
-      expect(
-        within(dialog).getByRole('link', { name: c.emailUs })
-      ).toBeInTheDocument()
+      expect(within(dialog).getByText(c.emailUs)).toBeInTheDocument()
     })
 
     it('shows the feedback dialog and the toast in the page language', async () => {
@@ -258,7 +256,7 @@ describe('FeedbackEntry without copy (the help layout)', () => {
       within(dialog).getByRole('link', { name: 'Sign in to send feedback' })
     ).toBeInTheDocument()
     expect(
-      within(dialog).getByRole('link', { name: 'Email us' })
+      within(dialog).getByRole('link', { name: 'a@b.c' })
     ).toBeInTheDocument()
   })
 
@@ -281,7 +279,7 @@ describe('signed out, global edition', () => {
       within(dialog).getByRole('link', { name: 'Sign in to send feedback' })
     ).toHaveAttribute('href', '/sign-in?redirect_url=%2Fzh%2Fprivacy')
     expect(
-      within(dialog).getByRole('link', { name: 'Email us' })
+      within(dialog).getByRole('link', { name: LEGAL.contactEmail })
     ).toHaveAttribute('href', `mailto:${LEGAL.contactEmail}`)
     expect(fetchMock).not.toHaveBeenCalled()
   })
@@ -306,7 +304,7 @@ describe('signed out, China edition', () => {
     const dialog = screen.getByRole('dialog')
     const links = within(dialog).getAllByRole('link')
     expect(links).toHaveLength(1)
-    expect(links[0]).toHaveAccessibleName('Email us')
+    expect(links[0]).toHaveAccessibleName(CN_EDITION_PROFILE.contactEmail)
     expect(links[0]).toHaveAttribute(
       'href',
       `mailto:${CN_EDITION_PROFILE.contactEmail}`
@@ -325,4 +323,127 @@ describe('while auth is loading', () => {
     fireEvent.click(trigger('Send feedback'))
     expect(screen.queryByRole('dialog')).toBeNull()
   })
+})
+
+describe('copying the support address', () => {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  const clipboard = (value: unknown) =>
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value })
+  afterEach(() => {
+    if (original) Object.defineProperty(navigator, 'clipboard', original)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+    jest.useRealTimers()
+  })
+
+  it.each([
+    ['en', 'Copy support email', 'Copied'],
+    ['zh', '复制客服邮箱', '已复制'],
+  ] as const)(
+    'copies the visible address and briefly confirms in %s',
+    async (language, label, copied) => {
+      jest.useFakeTimers()
+      const writeText = jest.fn().mockResolvedValue(undefined)
+      clipboard({ writeText })
+      renderWithIntl(<SiteFooter />, language)
+      fireEvent.click(trigger(COPY[language].title))
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: label }))
+      )
+      expect(writeText).toHaveBeenCalledWith('support@catglish.com')
+      expect(screen.getByRole('status')).toHaveTextContent(copied)
+      act(() => jest.advanceTimersByTime(3000))
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+      expect(fetchMock).not.toHaveBeenCalled()
+    }
+  )
+  it.each(['unavailable', 'rejected'])(
+    'offers manual copy and retry when clipboard is %s',
+    async (failure) => {
+      const writeText = jest
+        .fn()
+        .mockRejectedValueOnce(new Error('denied'))
+        .mockResolvedValue(undefined)
+      clipboard(failure === 'unavailable' ? undefined : { writeText })
+      renderWithIntl(
+        <FeedbackEntry
+          label="Help feedback"
+          signInOffered={false}
+          contactEmail="support@catglish.net"
+        />,
+        'zh'
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Help feedback' }))
+      const button = screen.getByRole('button', { name: 'Copy support email' })
+      fireEvent.click(button)
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent(
+          'Select the email address and copy it manually.'
+        )
+      )
+      expect(
+        screen.getByRole('link', { name: 'support@catglish.net' })
+      ).toHaveAttribute('href', 'mailto:support@catglish.net')
+      const retry = jest.fn().mockResolvedValue(undefined)
+      clipboard({ writeText: retry })
+      fireEvent.click(button)
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent('Copied')
+      )
+      expect(retry).toHaveBeenCalledWith('support@catglish.net')
+      expect(fetchMock).not.toHaveBeenCalled()
+    }
+  )
+})
+
+function renderBothEntries() {
+  renderWithIntl(
+    <>
+      <FeedbackEntry
+        label="Help feedback"
+        signInOffered
+        contactEmail="support@catglish.com"
+      />
+      <SiteFooter />
+    </>
+  )
+}
+
+it.each(['Help feedback', 'Send feedback'])(
+  'contains focus and restores it to %s',
+  (label) => {
+    renderBothEntries()
+    const opener = screen.getByRole('button', { name: label })
+    opener.focus()
+    fireEvent.click(opener)
+    const dialog = screen.getByRole('dialog')
+    const close = within(dialog).getByRole('button', { name: 'Close' })
+    const copy = within(dialog).getByRole('button', {
+      name: 'Copy support email',
+    })
+    expect(close).toHaveFocus()
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
+    expect(copy).toHaveFocus()
+    fireEvent.keyDown(copy, { key: 'Tab' })
+    expect(close).toHaveFocus()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: label === 'Help feedback' ? 'Send feedback' : 'Help feedback',
+      })
+    )
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    fireEvent.keyDown(close, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
+  }
+)
+
+it('opens only one dialog when both entries are activated together', () => {
+  renderBothEntries()
+  const help = screen.getByRole('button', { name: 'Help feedback' })
+  const footer = trigger('Send feedback')
+  act(() => {
+    help.click()
+    footer.click()
+  })
+  expect(screen.getAllByRole('dialog')).toHaveLength(1)
 })

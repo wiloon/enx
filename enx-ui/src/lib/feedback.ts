@@ -78,6 +78,9 @@ export interface FeedbackCopy {
   sent: string
   signIn: string
   emailUs: string
+  copyEmail: string
+  copied: string
+  copyFailed: string
   dailyLimit: string
   rateLimited: string
   invalidUrl: string
