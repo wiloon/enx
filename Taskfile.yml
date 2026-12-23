@@ -204,12 +204,12 @@ tasks:
         vars: { TARGET: dev, URL: '{{.URL}}', WATCH: '{{.WATCH}}' }
 
   chrome:run:homelab:
-    desc: "On main, pull the latest changes, then build this checkout's extension against HomeLab (enx-api.wiloon.lab) and open Chromium on HomeLab's sample article. URL=/app or URL=https://… for another page, WATCH=true to rebuild on change"
+    desc: "On main, pull the latest changes, then build this checkout's extension against HomeLab (enx-api.wiloon.lab) and open Chromium on HomeLab's sample article. URL=/app or URL=https://… for another page, WATCH=true to rebuild on change, REINSTALL_EXTENSION=true to reinstall ENX, CLEAR_ENX_DATA=true to clear ENX browser data"
     aliases: [dev:chrome, dev]
     cmds:
       - task: git:pull:main
       - task: chrome:launch
-        vars: { TARGET: homelab, URL: '{{.URL}}', WATCH: '{{.WATCH}}' }
+        vars: { TARGET: homelab, URL: '{{.URL}}', WATCH: '{{.WATCH}}', REINSTALL_EXTENSION: '{{.REINSTALL_EXTENSION}}', CLEAR_ENX_DATA: '{{.CLEAR_ENX_DATA}}' }
 
   chrome:run:homelab-test:
     desc: "On main, pull the latest changes, then build this checkout's extension against the HomeLab test copy (enx-api-test.wiloon.lab, fake AI) and open Chromium on its sample article. URL=/app or URL=https://… for another page, WATCH=true to rebuild on change"
@@ -272,15 +272,18 @@ tasks:
         url='{{.URL | default "/reader/sample"}}'
         case "$url" in http://*|https://*) ;; *) url="{{.ORIGIN}}$url" ;; esac
         cd enx-chrome
+        set --
+        if [ '{{.REINSTALL_EXTENSION}}' = true ]; then set -- "$@" --reinstall-extension; fi
+        if [ '{{.CLEAR_ENX_DATA}}' = true ]; then set -- "$@" --clear-enx-data; fi
         if [ '{{.WATCH}}' != true ]; then
-          exec node dev-chrome.mjs --target {{.TARGET}} --detach "$url"
+          exec node dev-chrome.mjs --target {{.TARGET}} --detach "$@" "$url"
         fi
         fnm exec --using=.node-version -- pnpm exec vite build --mode {{.VITE_MODE}} --watch > /tmp/enx-watch.log 2>&1 &
         watch_pid=$!
         trap 'kill $watch_pid 2>/dev/null || true' EXIT
         echo "Watch mode rebuilds dist-{{.VITE_MODE}}/ on change (log: /tmp/enx-watch.log)."
         echo "Reload the extension in chrome://extensions after a rebuild; close Chromium to stop."
-        node dev-chrome.mjs --target {{.TARGET}} "$url"
+        node dev-chrome.mjs --target {{.TARGET}} "$@" "$url"
 
   release:check:
     desc: 'Release preflight (ADR-110): list open needs-verify issues; exits non-zero when any are open or the lookup fails. Run before tagging v*'

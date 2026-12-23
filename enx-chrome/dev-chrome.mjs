@@ -3,12 +3,13 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { resetProfile } from './scripts/dev-chrome-reset.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
 // Usage: node dev-chrome.mjs [--target homelab|homelab-test|dev|prod|prod-cn]
-//                            [--ext-dir DIR] [--detach] [URL]
+//                            [--ext-dir DIR] [--detach] [--reinstall-extension] [--clear-enx-data] [URL]
 //   --target   which build to load: dist-homelab/ (default), dist-homelab-test/,
 //              dist-development/, dist-production/ or dist-production-cn/
 //   --ext-dir  load the build from DIR instead of this checkout's dist-*/
@@ -24,17 +25,28 @@ const TARGET_DIRS = {
 let target = 'homelab'
 let extDir = ''
 let detach = false
+let reinstall = false
+let clearData = false
 let url = 'https://www.infoq.com/'
 const args = process.argv.slice(2)
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--target') target = args[++i]
   else if (args[i] === '--ext-dir') extDir = args[++i]
   else if (args[i] === '--detach') detach = true
+  else if (args[i] === '--reinstall-extension') reinstall = true
+  else if (args[i] === '--clear-enx-data') clearData = true
   else url = args[i]
 }
 if (!TARGET_DIRS[target]) {
   console.error(
     `❌ Unknown --target "${target}". Use one of: ${Object.keys(TARGET_DIRS).join(', ')}`
+  )
+  process.exit(2)
+}
+
+if ((reinstall || clearData) && target !== 'homelab') {
+  console.error(
+    'Reset options are supported only for the HomeLab test profile.'
   )
   process.exit(2)
 }
@@ -136,7 +148,6 @@ const chromeArgs = [
   '--no-default-browser-check',
   '--no-first-run',
   '--dns-over-https-mode=off',
-  url,
 ]
 
 // A Chromium already running on this profile would swallow the new launch
@@ -153,6 +164,23 @@ if (isRunning()) {
   }
   if (isRunning()) spawnSync('pkill', ['-9', '-f', profileFlag])
 }
+
+if (reinstall || clearData) {
+  if (isRunning()) {
+    console.error(
+      'Cannot reset ENX while the test Chromium profile is running.'
+    )
+    process.exit(1)
+  }
+  console.log('Resetting ENX in the HomeLab test profile...')
+  await resetProfile(chromiumBin, [...chromeArgs, '--headless=new'], {
+    extensionDirectory: tmpExtensionDir,
+    origin: 'https://enx.wiloon.lab',
+    reinstall,
+    clearData,
+  })
+}
+chromeArgs.push(url)
 
 // Chromium keeps the extension's service worker in the profile's script cache
 // and, while the manifest version stays the same, goes on running that old

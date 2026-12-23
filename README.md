@@ -60,6 +60,12 @@ On `main`, each command first runs `git pull --ff-only` and stops if it fails. E
 
 Options on all of them: `URL=/app` (a page on that environment's enx-ui) or `URL=https://…` (any site); `WATCH=true` rebuilds on change and keeps the terminal until Chromium closes (reload the extension in `chrome://extensions` after a rebuild). `chrome:run:prod REV=origin/main` (or a commit or tag) builds that commit in a clean worktree instead of this checkout.
 
+HomeLab browser reset options (both default to false):
+
+- `REINSTALL_EXTENSION=true` uninstalls ENX and loads the rebuilt extension again; Chromium removes its extension-owned local data. Website data stays intact.
+- `CLEAR_ENX_DATA=true` clears the HomeLab ENX website origin's browser storage and cookies, plus ENX extension local/session storage and origin data, while retaining its installation.
+- Combine both with `URL=/welcome?src=install` to test installation and onboarding together. The flags operate on the shared HomeLab test profile, preserve unrelated site data, and do not delete server-side account data. External authentication-provider sessions may still sign the user in.
+
 Local enx-api gets its AI provider from rbw (`deepseek/enx/homelab/api/key`) when neither the shell nor `enx-api/.env` sets `SENTENCE_TRANSLATE_PROVIDER`. If rbw is locked, AI features answer 502. `pr:run` with `TARGET=dev` gives each PR worktree its own empty database, so your first sign-in creates a new local user with the sign-up trial credits. Reruns keep that database, and `RESET=true` starts it again.
 
 They need Chromium (`brew install --cask chromium`): Google Chrome ignores `--load-extension` since version 137. Every checkout shares one Chromium profile (`~/.local/share/enx/chrome-dev-profile`; production uses its own, `chrome-prod-profile`), so you sign in once. The old names `dev:verify`, `dev:chrome`, `dev`, `chrome:verify:prod` and `pr:verify` are aliases for now.
