@@ -30,7 +30,10 @@ jest.mock('@/config/env', () => ({
 }))
 
 // `setClerkSession` controls the session reported by the fake adapter.
-const getToken = jest.fn<Promise<string | null>, [{ forceRefresh?: boolean }?]>()
+const getToken = jest.fn<
+  Promise<string | null>,
+  [{ forceRefresh?: boolean }?]
+>()
 let clerkUserId = 'user-a'
 let clerkSession: { getToken: typeof getToken } | null = { getToken }
 
@@ -594,8 +597,9 @@ describe('background makeApiRequest / Clerk session token', () => {
       return { fetching, finish: (response: unknown) => finish(response) }
     }
     const holdNextLoad = () => {
-      let release: (client: AuthClient | PromiseLike<AuthClient>) => void =
-        () => {}
+      let release: (
+        client: AuthClient | PromiseLike<AuthClient>
+      ) => void = () => {}
       createClient.mockImplementationOnce(
         () =>
           new Promise(resolve => {
@@ -779,9 +783,7 @@ describe('background makeApiRequest / Clerk session token', () => {
 
     it('settles the listener and a waiting request when the burst sync fails', async () => {
       const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
-      createClient.mockRejectedValue(
-        new Error('load failed')
-      )
+      createClient.mockRejectedValue(new Error('load failed'))
       const check = changeSessionCookie()
       const request = makeApiRequest('/api/me')
       await jest.advanceTimersByTimeAsync(1000)
@@ -1037,7 +1039,10 @@ describe('background makeApiRequest / Clerk session token', () => {
         readBody(status === 401 ? 'token expired' : { ok: true })
 
         const result = await pending
-        expect(result).toEqual({ success: false, error: ACCOUNT_CHANGED_MESSAGE })
+        expect(result).toEqual({
+          success: false,
+          error: ACCOUNT_CHANGED_MESSAGE,
+        })
         // No forced replay on the 401 path.
         expect(global.fetch).toHaveBeenCalledTimes(1)
       }
@@ -1111,7 +1116,7 @@ describe('background makeApiRequest / Clerk session token', () => {
       ;(chrome.storage.session.set as jest.Mock).mockClear()
       await makeApiRequest('/api/me')
       expect(chrome.storage.session.set).toHaveBeenCalledWith(
-        expect.objectContaining({ 'enxSwLastAliveAt': expect.any(Number) })
+        expect.objectContaining({ enxSwLastAliveAt: expect.any(Number) })
       )
     })
 
@@ -1490,9 +1495,7 @@ describe('background makeApiRequest / Clerk session token', () => {
     expect(result).toEqual({ success: true, data: { English: 'test' } })
     const [, requestInit] = (global.fetch as jest.Mock).mock.calls[0]
     expect(requestInit.headers.Authorization).toBe('Bearer recovered-jwt')
-    expect(createClient.mock.calls.length).toBe(
-      callsBefore + 1
-    )
+    expect(createClient.mock.calls.length).toBe(callsBefore + 1)
   })
 
   it('collapses parallel lookups after a cold start onto one session re-sync (#15)', async () => {
@@ -1534,7 +1537,10 @@ describe('background makeApiRequest / Clerk session token', () => {
     // No user id either way, so the sign-in is not an account switch.
     createClient.mockImplementation(async () => {
       const session = signedIn ? laterSession : null
-      return fakeSessionClient(() => session, () => null)
+      return fakeSessionClient(
+        () => session,
+        () => null
+      )
     })
     ;(global.fetch as jest.Mock).mockImplementation(async () =>
       jsonResponse(200, {})
@@ -1933,8 +1939,16 @@ describe('background onMessage / defineWordWithAI (ADR-045)', () => {
     ;(global.fetch as jest.Mock).mockResolvedValue(
       jsonResponse(200, { found: false })
     )
-    await call({ type: 'defineWordWithAI', word: 'rizzler', explanationLanguage: 'en' })
-    await call({ type: 'defineWordWithAI', word: 'rizzler', explanationLanguage: 'fr' })
+    await call({
+      type: 'defineWordWithAI',
+      word: 'rizzler',
+      explanationLanguage: 'en',
+    })
+    await call({
+      type: 'defineWordWithAI',
+      word: 'rizzler',
+      explanationLanguage: 'fr',
+    })
     const bodies = (global.fetch as jest.Mock).mock.calls.map(([, init]) =>
       JSON.parse(init.body)
     )
@@ -2144,10 +2158,7 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
 
   const locateSentence = 'Cats are great pets.'
   const locatePanelUrl = 'chrome-extension://test/sidepanel.html'
-  const owningWindow = (
-    activeId: number,
-    extra?: { splitViewId?: number }
-  ) => [
+  const owningWindow = (activeId: number, extra?: { splitViewId?: number }) => [
     {
       id: 7,
       windowId: 1,
@@ -2180,8 +2191,7 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
 
   const arrangeLocate = (
     query:
-      | ReadonlyArray<{ id: number; windowId: number; active: boolean }>
-      | Error
+      ReadonlyArray<{ id: number; windowId: number; active: boolean }> | Error
   ) => {
     const source = sentenceSource(locateSentence)
     const send = chrome.tabs.sendMessage as jest.Mock
@@ -2310,9 +2320,8 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
     const source = sentenceSource(locateSentence)
     const send = chrome.tabs.sendMessage as jest.Mock
     let queries = 0
-    const queried = deferred<
-      Array<{ id: number; windowId: number; active: boolean }>
-    >()
+    const queried =
+      deferred<Array<{ id: number; windowId: number; active: boolean }>>()
     ;(chrome.tabs.query as jest.Mock).mockImplementation(() => {
       queries += 1
       return queries === 1 ? queried.promise : Promise.resolve(owningWindow(7))
@@ -2569,14 +2578,23 @@ describe('background onMessage / openSentencePanel phrase passthrough (ADR-008)'
     const auth = deferred<AuthClient>()
     createClient.mockReturnValue(auth.promise)
     const sentence = 'Cats are great pets.'
-    const publish = () => new Promise(resolve => listener(
-      { type: 'openSentencePanel', sentence, source: sentenceSource(sentence) },
-      { tab: { id: 7 }, documentId: 'doc', frameId: 0 }, resolve
-    ))
+    const publish = () =>
+      new Promise(resolve =>
+        listener(
+          {
+            type: 'openSentencePanel',
+            sentence,
+            source: sentenceSource(sentence),
+          },
+          { tab: { id: 7 }, documentId: 'doc', frameId: 0 },
+          resolve
+        )
+      )
     const pending = [publish(), publish()]
     const removePendingKeys = jest.fn(async () => undefined)
     const clearing = clearTabSidePanelSession(7, {
-      ...createFakePanelHistoryDeps(), removePendingKeys,
+      ...createFakePanelHistoryDeps(),
+      removePendingKeys,
     })
     pending.push(publish())
     await new Promise(resolve => setTimeout(resolve, 0))
@@ -3286,7 +3304,9 @@ describe('background onMessage / submitFeedback (ADR-076)', () => {
 
     const agent = jest
       .spyOn(navigator, 'userAgent', 'get')
-      .mockReturnValue('Mozilla/5.0 AppleWebKit/537.36 Chrome/142.0.0.0 Safari/537.36')
+      .mockReturnValue(
+        'Mozilla/5.0 AppleWebKit/537.36 Chrome/142.0.0.0 Safari/537.36'
+      )
     const response = await send({
       type: 'submitFeedback',
       feedback: {
@@ -3554,7 +3574,9 @@ describe('background extension icon', () => {
   })
 
   it('delivers activation to the top frame and discards its response', async () => {
-    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(routeToFrame(() => ({ success: false })))
+    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
+      routeToFrame(() => ({ success: false }))
+    )
     await expect(click({ id: 7 })).resolves.toBeUndefined()
     expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
       7,
@@ -3565,9 +3587,7 @@ describe('background extension icon', () => {
   })
 
   it('logs a delivery failure when only a child listens, without injecting', async () => {
-    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
-      routeToFrame()
-    )
+    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(routeToFrame())
     const error = jest.spyOn(console, 'error').mockImplementation(() => {})
     try {
       await click({ id: 7 })
@@ -3662,6 +3682,9 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
   it.each(['unconfirmed session', 'failed load', 'failed storage'])(
     'omits the activation requirement after %s and retries on the next poll',
     async failure => {
+      jest.mocked(chrome.storage.local.get).mockResolvedValue({
+        'enx-ever-signed-in': true,
+      })
       const client = fakeSessionClient()
       if (failure === 'unconfirmed session') {
         client.classifySession = jest
@@ -3765,6 +3788,35 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     }
   })
 
+  it('invalidates a settled capability across a session change', async () => {
+    const status = () => call({ type: 'enx:status' })
+    expect(await status()).toHaveProperty(
+      'requiresSignInForLearningMode',
+      false
+    )
+    setClerkSession(null)
+    await emitSessionChange()
+    expect(await status()).toHaveProperty('requiresSignInForLearningMode', true)
+  })
+
+  it('omits a capability superseded before the status deadline', async () => {
+    jest.useFakeTimers()
+    try {
+      const auth = deferred<AuthClient>()
+      createClient.mockReturnValueOnce(auth.promise)
+      const status = () => call({ type: 'enx:status' })
+      const old = status()
+      await jest.advanceTimersByTimeAsync(100)
+      setClerkSession(null)
+      await emitSessionChange()
+      auth.resolve(fakeSession('old-user'))
+      await jest.advanceTimersByTimeAsync(0)
+      expect(await old).not.toHaveProperty('requiresSignInForLearningMode')
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   // ADR-047 Decision 4: /welcome ticks "Pin the icon" from this.
   it('answers enx:status with the version and whether the icon is pinned', async () => {
     ;(chrome.action.getUserSettings as jest.Mock).mockResolvedValue({
@@ -3851,7 +3903,9 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
   })
 
   it('runs enxRun on the sender tab for enx:enable-reader when signed in', async () => {
-    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(routeToFrame(() => ({ success: false })))
+    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
+      routeToFrame(() => ({ success: false }))
+    )
     const response = await call({ type: 'enx:enable-reader' })
     expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
       7,
@@ -3870,9 +3924,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
   })
 
   it('answers with no-content-script when only a child listens', async () => {
-    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
-      routeToFrame()
-    )
+    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(routeToFrame())
     const response = await call({ type: 'enx:enable-reader' })
     expect(response).toEqual({
       ok: false,
@@ -4974,7 +5026,8 @@ describe('background learning mode shortcut', () => {
       routeToFrame(message =>
         message.action === 'getLearningModeStatus'
           ? { status: { status: 'off' } }
-          : { success: true })
+          : { success: true }
+      )
     )
     await onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
     expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
@@ -4989,7 +5042,8 @@ describe('background learning mode shortcut', () => {
       routeToFrame(message =>
         message.action === 'getLearningModeStatus'
           ? { status: { status: 'ready' } }
-          : undefined)
+          : undefined
+      )
     )
 
     await onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
@@ -5476,7 +5530,8 @@ describe('handleGetPopupSummary', () => {
       if (String(url).includes('/api/billing/me')) {
         return jsonResponse(503, {
           success: false,
-          message: 'Billing information is unavailable right now. Please try again later.',
+          message:
+            'Billing information is unavailable right now. Please try again later.',
         })
       }
       return jsonResponse(200, overview)
@@ -6023,12 +6078,16 @@ it('refreshes the production theme policy through background messages', async ()
       'enx-theme-policy-expires-at': 0,
     })
     jest.setSystemTime(400000)
-    fetchPolicy.mockImplementationOnce((_url, { signal }) =>
-      new Promise<Response>((_resolve, reject) => {
-        signal.addEventListener('abort', () =>
-          setTimeout(() => reject(new DOMException('Aborted', 'AbortError')), 1)
-        )
-      })
+    fetchPolicy.mockImplementationOnce(
+      (_url, { signal }) =>
+        new Promise<Response>((_resolve, reject) => {
+          signal.addEventListener('abort', () =>
+            setTimeout(
+              () => reject(new DOMException('Aborted', 'AbortError')),
+              1
+            )
+          )
+        })
     )
     const locked = request()
     await jest.advanceTimersByTimeAsync(5000)

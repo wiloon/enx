@@ -100,6 +100,32 @@ describe('createLearningAccess', () => {
     }
   }
 
+  it.each([
+    ['present', true, false],
+    ['absent', false, false],
+    ['absent', true, true],
+    ['unknown', false, undefined],
+    ['unknown', true, undefined],
+  ] as const)(
+    'reports activation requirement for %s with flag %s',
+    async (session, flag, required) => {
+      const { access } = setup(session, { flag })
+      expect(await access.requiresSignInForLearningMode()).toBe(required)
+    }
+  )
+
+  it('omits a capability superseded during the session check', async () => {
+    const { access, sessionState, bumpGeneration } = setup('absent', {
+      flag: true,
+    })
+    sessionState.mockImplementationOnce(async () => {
+      bumpGeneration()
+      return 'absent'
+    })
+    expect(await access.requiresSignInForLearningMode()).toBeUndefined()
+    expect(await access.requiresSignInForLearningMode()).toBe(true)
+  })
+
   it('checks the session once per Clerk generation while anonymous', async () => {
     const { access, sessionState, bumpGeneration } = setup('absent')
 
@@ -148,7 +174,8 @@ describe('createLearningAccess', () => {
 })
 
 describe('createAnonymousDeviceId (ADR-095 Decision 4)', () => {
-  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  const UUID =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
   it('creates one random UUID on first need and reuses it', async () => {
     const storage = memoryStorage()
