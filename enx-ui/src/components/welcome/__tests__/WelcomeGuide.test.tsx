@@ -177,6 +177,15 @@ const step = (title: string | RegExp) =>
     .getByText(title, { selector: 'li > div > p' })
     .closest('li') as HTMLElement
 
+function expectWelcomeChoicesWithoutNavigation() {
+  expect(
+    screen.getByRole('link', { name: 'Go to your dashboard' })
+  ).toHaveAttribute('href', '/app')
+  expect(replace).not.toHaveBeenCalled()
+  expect(push).not.toHaveBeenCalled()
+  expect(mockUpdatePreferences).not.toHaveBeenCalled()
+}
+
 beforeEach(() => {
   jest.clearAllMocks()
   localStorage.clear()
@@ -691,12 +700,7 @@ it.each([true, false])(
 
     await screen.findByRole('heading', { name: "You're all set" })
     await screen.findByText('Catglish icon pinned')
-    expect(
-      screen.getByRole('link', { name: 'Go to your dashboard' })
-    ).toHaveAttribute('href', '/app')
-    expect(replace).not.toHaveBeenCalled()
-    expect(push).not.toHaveBeenCalled()
-    expect(mockUpdatePreferences).not.toHaveBeenCalled()
+    expectWelcomeChoicesWithoutNavigation()
   }
 )
 
@@ -1319,12 +1323,7 @@ describe.each([true, false])(
         expect(
           await screen.findByRole('heading', { name: 'Something to read' })
         ).toBeInTheDocument()
-        expect(
-          screen.getByRole('link', { name: 'Go to your dashboard' })
-        ).toHaveAttribute('href', '/app')
-        expect(replace).not.toHaveBeenCalled()
-        expect(push).not.toHaveBeenCalled()
-        expect(mockUpdatePreferences).not.toHaveBeenCalled()
+        expectWelcomeChoicesWithoutNavigation()
       }
     )
   }
