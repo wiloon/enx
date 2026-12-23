@@ -86,7 +86,7 @@ for (const theme of ['light', 'dark'] as const) {
               ).toBeVisible()
             }
           }
-          for (const image of await page.locator('img[src^="/help/"]').all()) {
+          for (const image of await figures.locator('img').all()) {
             await image.scrollIntoViewIfNeeded()
             await expect
               .poll(() =>
