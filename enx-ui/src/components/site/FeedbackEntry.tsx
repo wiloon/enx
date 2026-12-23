@@ -129,6 +129,8 @@ function SignedOutDialog({
     return () => clearTimeout(timer)
   }, [copyStatus])
 
+  const copiedLabel = copy?.copied ?? 'Copied'
+
   async function copyEmail() {
     if (copyStatus === 'pending') return
     setCopyStatus('pending')
@@ -201,7 +203,7 @@ function SignedOutDialog({
             <p className="text-sm text-muted-foreground">
               {copy?.emailUs ?? 'Or contact us by email'}
             </p>
-            <div className="flex items-center gap-1">
+            <div className="grid grid-cols-[minmax(0,max-content)_max-content_max-content] items-center gap-x-1">
               <a
                 href={`mailto:${contactEmail}`}
                 className="min-w-0 select-text break-all text-sm text-brand hover:underline active:opacity-80 focus-visible:outline-2 focus-visible:outline-ring"
@@ -220,15 +222,29 @@ function SignedOutDialog({
               >
                 <Copy aria-hidden />
               </Button>
+              {/* Reserve the localized confirmation width in every state. */}
+              <span
+                aria-hidden
+                className="invisible col-start-3 row-start-1 text-sm"
+              >
+                {copiedLabel}
+              </span>
+              <p
+                role="status"
+                className={`text-sm text-muted-foreground ${
+                  copyStatus === 'failed'
+                    ? 'col-span-3 row-start-2'
+                    : 'col-start-3 row-start-1'
+                }`}
+              >
+                {copyStatus === 'failed'
+                  ? (copy?.copyFailed ??
+                    'Select the email address and copy it manually.')
+                  : copyStatus === 'copied'
+                    ? copiedLabel
+                    : ''}
+              </p>
             </div>
-            <p role="status" className="text-sm text-muted-foreground">
-              {copyStatus === 'failed'
-                ? (copy?.copyFailed ??
-                  'Select the email address and copy it manually.')
-                : copyStatus === 'copied'
-                  ? (copy?.copied ?? 'Copied')
-                  : ''}
-            </p>
           </div>
         </div>
       </div>

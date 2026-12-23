@@ -351,7 +351,14 @@ describe('copying the support address', () => {
       )
       expect(writeText).toHaveBeenCalledWith('support@catglish.com')
       expect(screen.getByRole('status')).toHaveTextContent(copied)
-      act(() => jest.advanceTimersByTime(3000))
+      act(() => jest.advanceTimersByTime(1000))
+      await act(async () =>
+        fireEvent.click(screen.getByRole('button', { name: label }))
+      )
+      expect(writeText).toHaveBeenCalledTimes(2)
+      act(() => jest.advanceTimersByTime(1999))
+      expect(screen.getByRole('status')).toHaveTextContent(copied)
+      act(() => jest.advanceTimersByTime(1))
       expect(screen.getByRole('status')).toBeEmptyDOMElement()
       expect(fetchMock).not.toHaveBeenCalled()
     }
