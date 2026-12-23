@@ -502,6 +502,20 @@ export default function PrivacyPolicyPage() {
         </p>
       </Section>
 
+      <Section heading="Pronunciation recordings">
+        <p>
+          In the website and extension, only when you click the pronunciation
+          button, your browser may request licensed audio directly from
+          Wikimedia Commons. Wikimedia receives the selected recording URL and
+          ordinary connection metadata, including your IP address and browser
+          referrer where applicable. We do not deliberately send your selected
+          sentence or account credentials to the media provider. If a recording
+          is unavailable or cannot start playing, pronunciation falls back to
+          browser speech synthesis.
+        </p>
+        {cn && <p>These direct media requests may cross national borders.</p>}
+      </Section>
+
       <Section heading="Payments">
         {cn ? (
           <p>
@@ -535,8 +549,10 @@ export default function PrivacyPolicyPage() {
               {CN_EDITION_PROFILE.hosting.provider}’s Hangzhou region (
               {CN_EDITION_PROFILE.hosting.region})
             </Term>
-            , in mainland China. The providers listed above also operate in
-            mainland China, so we do not transfer it abroad.
+            , in mainland China. The providers in the table above also operate
+            in mainland China, so we do not transfer it abroad through them.
+            Direct pronunciation media requests may cross national borders as
+            described above.
           </p>
         ) : (
           <p>
