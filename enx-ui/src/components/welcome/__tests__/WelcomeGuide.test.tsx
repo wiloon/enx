@@ -204,30 +204,36 @@ beforeEach(() => {
   mockOverview.mockResolvedValue(overview(0))
 })
 
-it('refreshes returning visitor capability after sampling and a failed poll', async () => {
-  installExtension({ isOnToolbar: true })
-  setMarks({ learning: true, lookedUp: true })
-  renderGuide()
-  await waitFor(() =>
+it.each([false, true])(
+  'refreshes returning visitor capability after sampling (failed poll: %s)',
+  async (failedPoll) => {
+    installExtension({ isOnToolbar: true })
+    setMarks({ learning: true, lookedUp: true })
+    renderGuide()
+    await waitFor(() =>
+      expect(
+        screen.getByRole('link', { name: 'Create free account' })
+      ).toHaveClass('bg-brand')
+    )
+    if (failedPoll)
+      sendMessage.mockImplementationOnce((_id, _message, cb) =>
+        cb({ ok: false })
+      )
+    sendMessage.mockImplementation((_id, _message, cb) =>
+      cb({ ok: true, isOnToolbar: true, requiresSignInForLearningMode: true })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'Sign in' })).toHaveClass(
+        'bg-brand'
+      )
+    )
+    expect(step('Sign in')).toHaveAttribute('aria-current', 'step')
+    expect(screen.getAllByRole('listitem')[2]).toBe(step('Sign in'))
     expect(
       screen.getByRole('link', { name: 'Create free account' })
-    ).toHaveClass('bg-brand')
-  )
-  sendMessage.mockImplementationOnce((_id, _message, cb) => cb({ ok: false }))
-  sendMessage.mockImplementation((_id, _message, cb) =>
-    cb({ ok: true, isOnToolbar: true, requiresSignInForLearningMode: true })
-  )
-  await waitFor(() =>
-    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveClass(
-      'bg-brand'
-    )
-  )
-  expect(step('Sign in')).toHaveAttribute('aria-current', 'step')
-  expect(screen.getAllByRole('listitem')[2]).toBe(step('Sign in'))
-  expect(
-    screen.getByRole('link', { name: 'Create free account' })
-  ).not.toHaveClass('bg-brand')
-})
+    ).not.toHaveClass('bg-brand')
+  }
+)
 
 it('shows signed-out pinned visitors the account row last, expanded, while Turn on Catglish is current', async () => {
   installExtension({ isOnToolbar: true })
