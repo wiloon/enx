@@ -95,6 +95,7 @@ export type StatusResult = {
   installed: boolean
   version?: string
   isOnToolbar: boolean
+  requiresSignInForLearningMode?: boolean
   shortcut?: LearningModeShortcut
 }
 
@@ -108,6 +109,7 @@ export function extensionStatus(timeoutMs = 2000): Promise<StatusResult> {
         ok?: boolean
         version?: string
         isOnToolbar?: boolean
+        requiresSignInForLearningMode?: unknown
         shortcut?: unknown
       }
       const shortcut = r.shortcut as { bound?: unknown; key?: unknown } | null
@@ -125,6 +127,10 @@ export function extensionStatus(timeoutMs = 2000): Promise<StatusResult> {
         installed: r.ok === true,
         version: r.version,
         isOnToolbar: r.isOnToolbar === true,
+        ...(r.ok === true &&
+        typeof r.requiresSignInForLearningMode === 'boolean'
+          ? { requiresSignInForLearningMode: r.requiresSignInForLearningMode }
+          : {}),
         ...(r.ok === true && reported ? { shortcut: reported } : {}),
       }
     },

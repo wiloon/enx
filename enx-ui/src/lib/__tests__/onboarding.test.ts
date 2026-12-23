@@ -74,6 +74,30 @@ const statuses = (state: OnboardingState) =>
   )
 
 describe('onboardingSteps (ADR-047 Decision 2)', () => {
+  it.each([false, true])(
+    'orders returning visitor account before sampling (pin skipped: %s)',
+    (pinSkipped) => {
+      const progress = onboardingSteps(
+        {
+          ...fresh,
+          installed: true,
+          pinSkipped,
+          requiresSignInForLearningMode: true,
+        },
+        'signed-out'
+      )
+      expect(progress.steps.map((s) => s.id)).toEqual([
+        'install',
+        'pin',
+        'sign-in',
+        'enable',
+        'look-up',
+      ])
+      expect(progress.current).toBe(pinSkipped ? 'sign-in' : 'pin')
+      expect(progress.steps[2].titleKey).toBe('signIn')
+    }
+  )
+
   it('starts with installing when the extension is missing', () => {
     const progress = onboardingSteps(fresh)
     expect(progress.steps.map((s) => s.id)).toEqual([

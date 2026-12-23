@@ -9,15 +9,19 @@ import { stubReturningUser, stubUnpinnedExtension } from './welcome-fixtures'
 
 test.describe('Welcome auth reconciliation', () => {
   skipWithoutLogin(test)
-  for (const missed of [false, true]) {
-    test(`retains the article after ${missed ? 'refocus' : 'a cross-tab hint'}`, async ({
+  for (const [missed, completed] of [
+    [false, true],
+    [true, true],
+    [false, false],
+  ]) {
+    test(`retains the article after ${missed ? 'refocus' : 'a cross-tab hint'} (completed=${completed})`, async ({
       page,
       context,
       clerkTesting,
     }) => {
       await clerkTesting()
-      await stubUnpinnedExtension(page, true)
-      await stubReturningUser(page)
+      await stubUnpinnedExtension(page, true, true)
+      await stubReturningUser(page, completed)
       if (missed) {
         await page.addInitScript(() => {
           const NativeChannel = window.BroadcastChannel
@@ -37,13 +41,16 @@ test.describe('Welcome auth reconciliation', () => {
       await article.evaluate((el) =>
         el.setAttribute('data-test-continuity', 'original')
       )
-      await page.evaluate(() => {
-        document.documentElement.setAttribute('data-enx-learning', 'on')
-        document.documentElement.setAttribute('data-enx-looked-up', '1')
-      })
+      if (completed)
+        await page.evaluate(() => {
+          document.documentElement.setAttribute('data-enx-learning', 'on')
+          document.documentElement.setAttribute('data-enx-looked-up', '1')
+        })
       await expect(
-        page.getByText('Create your free account').locator('../..')
-      ).toHaveAttribute('aria-current', 'step')
+        page
+          .locator('ol > li[aria-current="step"]')
+          .getByRole('link', { name: 'Sign in' })
+      ).toBeVisible()
       const second = await context.newPage()
       await second.goto('/sign-in?src=extension')
       await signInOnce(second, 'isolated')
@@ -53,8 +60,17 @@ test.describe('Welcome auth reconciliation', () => {
         await page.bringToFront()
         await page.evaluate(() => window.dispatchEvent(new Event('focus')))
       }
+      if (completed) {
+        await expect(
+          page.getByRole('heading', { name: "You're all set" })
+        ).toBeVisible()
+      } else {
+        await expect(
+          page.locator('ol > li[aria-current="step"]')
+        ).toContainText('Turn on Catglish')
+      }
       await expect(
-        page.getByRole('heading', { name: "You're all set" })
+        page.getByRole('heading', { name: 'Something to read' })
       ).toBeVisible()
       await expect(article).toHaveAttribute('data-test-continuity', 'original')
       await expect(page).toHaveURL(/\/welcome\?src=install$/)

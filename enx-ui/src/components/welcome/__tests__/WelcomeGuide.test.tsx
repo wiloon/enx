@@ -195,6 +195,31 @@ beforeEach(() => {
   mockOverview.mockResolvedValue(overview(0))
 })
 
+it('refreshes returning visitor capability after sampling and a failed poll', async () => {
+  installExtension({ isOnToolbar: true })
+  setMarks({ learning: true, lookedUp: true })
+  renderGuide()
+  await waitFor(() =>
+    expect(
+      screen.getByRole('link', { name: 'Create free account' })
+    ).toHaveClass('bg-brand')
+  )
+  sendMessage.mockImplementationOnce((_id, _message, cb) => cb({ ok: false }))
+  sendMessage.mockImplementation((_id, _message, cb) =>
+    cb({ ok: true, isOnToolbar: true, requiresSignInForLearningMode: true })
+  )
+  await waitFor(() =>
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveClass(
+      'bg-brand'
+    )
+  )
+  expect(step('Sign in')).toHaveAttribute('aria-current', 'step')
+  expect(screen.getAllByRole('listitem')[2]).toBe(step('Sign in'))
+  expect(
+    screen.getByRole('link', { name: 'Create free account' })
+  ).not.toHaveClass('bg-brand')
+})
+
 it('shows signed-out pinned visitors the account row last, expanded, while Turn on Catglish is current', async () => {
   installExtension({ isOnToolbar: true })
   renderGuide()
@@ -1259,6 +1284,13 @@ describe.each([true, false])(
       'shows the account setup state for %s with %s lookups',
       async (outcome, total, expected) => {
         installExtension({ isOnToolbar: true })
+        sendMessage.mockImplementation((_id, _message, cb) =>
+          cb({
+            ok: true,
+            isOnToolbar: true,
+            requiresSignInForLearningMode: true,
+          })
+        )
         mockPreferences.mockResolvedValue(
           preferences(outcome === 'completed', outcome)
         )
@@ -1270,13 +1302,26 @@ describe.each([true, false])(
           </QueryClientProvider>
         )
         const { rerender } = render(tree())
-        await screen.findByRole('link', { name: 'Create free account' })
+        await waitFor(() =>
+          expect(screen.getByRole('link', { name: 'Sign in' })).toHaveClass(
+            'bg-brand'
+          )
+        )
         signedIn()
         rerender(tree())
         await screen.findByText(expected)
         expect(
           screen.queryByRole('link', { name: 'Create free account' })
         ).not.toBeInTheDocument()
+        expect(
+          screen.getByRole('region', { name: 'Sample article' })
+        ).toBeInTheDocument()
+        expect(
+          await screen.findByRole('heading', { name: 'Something to read' })
+        ).toBeInTheDocument()
+        expect(
+          screen.getByRole('link', { name: 'Go to your dashboard' })
+        ).toHaveAttribute('href', '/app')
         expect(replace).not.toHaveBeenCalled()
         expect(push).not.toHaveBeenCalled()
         expect(mockUpdatePreferences).not.toHaveBeenCalled()
@@ -1894,7 +1939,9 @@ describe('try a lookup before creating an account (ADR-095)', () => {
     rerender(tree())
     act(() => setMarks({ learning: true, lookedUp: true }))
     await screen.findByRole('link', { name: 'Create free account' })
-    await settle()
+    await act(async () => {
+      await settle()
+    })
     expect(
       screen.queryByRole('heading', { name: "You're all set" })
     ).not.toBeInTheDocument()

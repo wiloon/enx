@@ -216,12 +216,14 @@ export default function WelcomeGuide({
     intervalMs: pollMs,
     live: finished,
     watchShortcut: !learningEnabled,
+    watchAccountRequirement: signedIn === false,
   })
 
   const progress = onboardingSteps(
     {
       installed: extension?.installed ?? false,
       signedIn: signedIn === true,
+      requiresSignInForLearningMode: extension?.requiresSignInForLearningMode,
       isOnToolbar: extension?.isOnToolbar ?? false,
       pinSkipped,
       learningEnabled,
@@ -330,7 +332,7 @@ export default function WelcomeGuide({
   const returnTo = fromInstall ? '/welcome?src=install' : '/welcome'
 
   // Until detection answers, do not guess whether installation is done.
-  // A confirmed visitor can always reach both account actions (ADR-107).
+  // A confirmed visitor can always reach both account actions (ADR-164).
   const accountEntries = signedIn === false
   const stepList = (steps: OnboardingStep[], onSkipPin?: () => void) =>
     extension === undefined ? (
@@ -356,7 +358,11 @@ export default function WelcomeGuide({
       </div>
     ) : (
       <StepList
-        steps={steps}
+        steps={
+          signedIn === undefined
+            ? steps.filter((step) => step.id !== 'sign-in')
+            : steps
+        }
         returnTo={returnTo}
         onSkipPin={onSkipPin}
         shortcut={extension?.shortcut}
@@ -421,20 +427,27 @@ export default function WelcomeGuide({
               setupStatus={stepList(setupStatus.steps)}
               shortcut={extension?.shortcut}
             />
-          ) : landing === 'sign-in' ? (
+          ) : landing === 'sign-in' || landing === 'steps' || keepArticle ? (
             <>
               <h1 className="text-2xl font-bold">
                 {t('title', { site: SITE.name })}
               </h1>
               {stepList(progress.steps, skipPin)}
-              <SkipSetup onClick={skipSetup} signedIn={signedIn === true} />
-            </>
-          ) : landing === 'steps' || keepArticle ? (
-            <>
-              <h1 className="text-2xl font-bold">
-                {t('title', { site: SITE.name })}
-              </h1>
-              {stepList(progress.steps, skipPin)}
+              {signedIn === true && landing === 'steps' && (
+                <ReadingChoices
+                  onDashboard={(event) => {
+                    if (
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey
+                    )
+                      return
+                    event.preventDefault()
+                    void skipSetup()
+                  }}
+                />
+              )}
               <SkipSetup onClick={skipSetup} signedIn={signedIn === true} />
             </>
           ) : (
@@ -525,6 +538,7 @@ function StepList({
                   showSkippedPin)) && (
                 <StepDetail
                   id={step.id}
+                  signInFirst={step.titleKey === 'signIn'}
                   current={step.id === nextId}
                   returnTo={returnTo}
                   onSkipPin={onSkipPin}
@@ -578,6 +592,7 @@ function StepIcon({
 
 function StepDetail({
   id,
+  signInFirst,
   current,
   returnTo,
   onSkipPin,
@@ -585,6 +600,7 @@ function StepDetail({
   trialTerms,
 }: {
   id: OnboardingStep['id']
+  signInFirst: boolean
   current: boolean
   returnTo: string
   onSkipPin?: () => void
@@ -601,6 +617,7 @@ function StepDetail({
           returnTo={returnTo}
           trialTerms={trialTerms}
           current={current}
+          signInFirst={signInFirst}
         />
       )
     case 'pin':
@@ -658,15 +675,17 @@ function StepDetail({
 }
 
 // "Create free account" and "Sign in" with the credits line (ADR-047 #1016,
-// #1238). Outline and secondary until the account step is current (ADR-107).
+// #1238). Outline and secondary until the account step is current (ADR-164).
 function AccountEntries({
   returnTo,
   trialTerms,
   current,
+  signInFirst = false,
 }: {
   returnTo: string
   trialTerms: TrialTerms
   current: boolean
+  signInFirst?: boolean
 }) {
   const t = useTranslations('Welcome')
   const redirect = encodeURIComponent(returnTo)
@@ -687,27 +706,40 @@ function AccountEntries({
   // this page's).
   return (
     <div className="space-y-2 text-sm">
-      <p className="text-muted-foreground">{t('accountIntro')}</p>
+      <p className="text-muted-foreground">
+        {t(signInFirst ? 'returningAccountIntro' : 'accountIntro')}
+      </p>
       {creditsLine ? (
         <p className="text-muted-foreground">{creditsLine}</p>
       ) : null}
-      <Button asChild variant={current ? 'brand' : 'outline'}>
-        <a href={`/sign-up?redirect_url=${redirect}`}>
-          {t('createAccountButton')}
-        </a>
-      </Button>
-      <p className="text-muted-foreground">
-        {t.rich('haveAccount', {
-          link: (chunks) => (
-            <a
-              href={`/sign-in?redirect_url=${redirect}`}
-              className="rounded-sm font-medium text-brand underline underline-offset-4 hover:decoration-2 active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-            >
-              {chunks}
+      <div className="flex flex-wrap gap-2">
+        {signInFirst && (
+          <Button asChild variant={current ? 'brand' : 'outline'}>
+            <a href={`/sign-in?redirect_url=${redirect}`}>
+              {t('signInButton')}
             </a>
-          ),
-        })}
-      </p>
+          </Button>
+        )}
+        <Button asChild variant={current && !signInFirst ? 'brand' : 'outline'}>
+          <a href={`/sign-up?redirect_url=${redirect}`}>
+            {t('createAccountButton')}
+          </a>
+        </Button>
+      </div>
+      {!signInFirst && (
+        <p className="text-muted-foreground">
+          {t.rich('haveAccount', {
+            link: (chunks) => (
+              <a
+                href={`/sign-in?redirect_url=${redirect}`}
+                className="rounded-sm font-medium text-brand underline underline-offset-4 hover:decoration-2 active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+              >
+                {chunks}
+              </a>
+            ),
+          })}
+        </p>
+      )}
     </div>
   )
 }
@@ -847,6 +879,19 @@ function Finished({
         })}
       </p>
       <ShortcutHint shortcut={shortcut} />
+      <ReadingChoices />
+    </>
+  )
+}
+
+function ReadingChoices({
+  onDashboard,
+}: {
+  onDashboard?: (event: MouseEvent<HTMLAnchorElement>) => void
+}) {
+  const t = useTranslations('Welcome')
+  return (
+    <>
       <div className="space-y-2">
         <h2 className="text-sm font-semibold">{t('somethingToRead')}</h2>
         <ul className="space-y-2 text-sm">
@@ -874,10 +919,14 @@ function Finished({
           ))}
         </ul>
       </div>
-      <Button asChild variant="brand">
+      <Button asChild variant={onDashboard ? 'outline' : 'brand'}>
         {/* English-only: a plain anchor loads its own document. */}
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-        <a href="/app">
+        <a
+          href="/app"
+          onClick={onDashboard}
+          data-no-progress={onDashboard ? true : undefined}
+        >
           {t('dashboard')}
           <ArrowRight aria-hidden="true" />
         </a>

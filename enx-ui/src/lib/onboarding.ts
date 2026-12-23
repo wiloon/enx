@@ -6,6 +6,7 @@
 export interface OnboardingState {
   installed: boolean
   signedIn: boolean
+  requiresSignInForLearningMode?: boolean
   isOnToolbar: boolean
   /** The user pressed "Skip" on the pin step. */
   pinSkipped: boolean
@@ -127,12 +128,21 @@ export function onboardingSteps(
   state: OnboardingState,
   view: OnboardingView = 'full'
 ): OnboardingProgress {
+  const accountFirst =
+    view === 'signed-out' &&
+    !state.signedIn &&
+    state.requiresSignInForLearningMode === true
+  const account: [OnboardingStepId, OnboardingStepStatus] = [
+    'sign-in',
+    stepStatus(state.signedIn),
+  ]
   const entries: [OnboardingStepId, OnboardingStepStatus][] = [
     ['pin', stepStatus(state.isOnToolbar, state.pinSkipped)],
+    ...(accountFirst ? [account] : []),
     ['enable', stepStatus(state.learningEnabled)],
     ['look-up', stepStatus(state.hasLookedUp)],
     // Last: a visitor tries a lookup before creating an account (ADR-095).
-    ['sign-in', stepStatus(state.signedIn)],
+    ...(!accountFirst ? [account] : []),
   ]
   // Welcome keeps the completed install; Home only shows it when missing.
   if (view !== 'home' || !state.installed)
@@ -146,7 +156,7 @@ export function onboardingSteps(
       titleKey:
         id === 'install' && s === 'done'
           ? ('installDone' as const)
-          : id === 'sign-in' && s !== 'done'
+          : id === 'sign-in' && s !== 'done' && !accountFirst
             ? ('createAccount' as const)
             : stepTitle(id, view, s),
     }))

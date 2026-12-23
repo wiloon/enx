@@ -102,6 +102,26 @@ describe('extensionStatus (ADR-047 Decision 4)', () => {
     )
   })
 
+  it.each([
+    [true, true, true],
+    [true, false, false],
+    [true, undefined, undefined],
+    [true, 'true', undefined],
+    [false, true, undefined],
+  ])(
+    'parses capability on successful replies (%s, %s)',
+    async (ok, value, expected) => {
+      installChrome(
+        jest.fn((_id, _msg, cb) =>
+          cb({ ok, requiresSignInForLearningMode: value })
+        )
+      )
+      const result = await extensionStatus()
+      expect(result.installed).toBe(ok)
+      expect(result.requiresSignInForLearningMode).toBe(expected)
+    }
+  )
+
   it('reports not installed when the extension never answers (timeout)', async () => {
     jest.useFakeTimers()
     try {
