@@ -63,6 +63,34 @@ export default function DataSourcesZhPage() {
           {SITE.name} 使用的英汉词典）；词典没有该词时，可选用 AI 补全。
         </p>
       </Section>
+
+      <Section heading="Wikimedia Commons 真人发音录音">
+        <p>
+          真人发音录音来自 Wikimedia
+          Commons，与词典文本分开。每段录音都有自己的许可证。播放器提供每段录音的作者、来源和许可证归属信息，以及来源文件页面和许可证链接。
+        </p>
+        <p>
+          详情见{' '}
+          <a
+            href="https://foundation.wikimedia.org/wiki/Policy:Privacy_policy"
+            className="underline underline-offset-4 hover:text-foreground"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Wikimedia 隐私政策
+          </a>{' '}
+          及{' '}
+          <a
+            href="https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia"
+            className="underline underline-offset-4 hover:text-foreground"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Commons 复用指南
+          </a>
+          。
+        </p>
+      </Section>
     </LegalPage>
   )
 }
