@@ -196,7 +196,7 @@ test.describe('Popup - layout', () => {
               ellipsis: style.textOverflow,
               singleLine: style.whiteSpace,
               truncated: element.scrollWidth > element.clientWidth,
-              fullTitle: element.title === element.textContent,
+              fullTitle: element.getAttribute('title') === element.textContent,
             }
           })
         ).toEqual({
