@@ -36,7 +36,11 @@ export const useExplanationLanguage = (
       if (alive) setState(current => afterRead(current, result))
     }
     const stopWatching = watchCachedPreferences(preferences => {
-      setState(current => ({ ...current, preferences }))
+      setState(current =>
+        current.read === 'unavailable' && preferences
+          ? afterRead(current, { ok: true, data: preferences })
+          : { ...current, preferences }
+      )
     })
     void load()
     return () => {

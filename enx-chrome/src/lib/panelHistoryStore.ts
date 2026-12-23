@@ -293,11 +293,13 @@ const restartAbsorbed = (
   start: StoredPanelHistory,
   sentenceId: string,
   cards: WordCardData[],
-  now: number
+  now: number,
+  language: ExplanationLanguage
 ): { state: StoredPanelHistory; words: CombinedWordRequest[] } => {
   let state = start
   const words: CombinedWordRequest[] = []
   for (const card of cards) {
+    if (!isRetryableAbsorbed(card) || wordCardLanguage(card) !== language) continue
     const alloc = allocateToken(state)
     state = {
       ...alloc.state,
@@ -466,8 +468,9 @@ const claimSentence = (
       const again = restartAbsorbed(
         state,
         id,
-        errored.words.filter(isRetryableAbsorbed),
-        now
+        errored.words,
+        now,
+        sentenceLanguage
       )
       state = again.state
       restarted.push(...again.words)
@@ -582,10 +585,8 @@ const claimSentence = (
       ...restarted.map(w => w.token),
       ...absorbedCards.map(w => w.token),
     ])
-    // Only an explicit page language overrides the server's saved preference.
-    const requestLanguage = event.explanationLanguage
-      ? { explanationLanguage: event.explanationLanguage }
-      : asked
+    // Existing sentences keep their language, including on an explicit resend.
+    const requestLanguage = existing ? asked : explanationLanguageField(event.explanationLanguage)
     if (sentenceToken !== undefined) {
       const combined = ordered
         .filter(w => participants.has(w.token))
@@ -1195,8 +1196,9 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
         const absorbed = restartAbsorbed(
           state,
           entry.id,
-          entry.words.filter(isRetryableAbsorbed),
-          now
+          entry.words,
+          now,
+          sentenceCardLanguage(entry)
         )
         state = absorbed.state
         const explanationLanguage = sentenceCardLanguage(entry)
@@ -1374,7 +1376,8 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
     /**
      * A word clicked inside the panel (ADR-017, ADR-103 Decision 4): `text` is
      * the whole clicked surface, `sourceId` the cardId of the word card it
-     * belongs to, absent for the sentence card's own text. An existing card is
+     * belongs to, absent for the sentence card's own text. `language` is
+     * captured by the caller before the transaction. An existing card is
      * reused without a request; `flash` is the cardId of one left above the
      * clicked card.
      */
@@ -1383,33 +1386,21 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       rawWord: string,
       text: string,
       sentenceId: string | undefined,
-      languageQuery: LanguageQuery = assumeChinese,
+      language: ExplanationLanguage = 'zh-Hans',
       sourceId?: string
     ): Promise<TransactionOutcome & { flash?: string }> => {
       let flash: string | undefined
       const outcome = await transact(
         tabId,
-        (start, now, assumed: ExplanationLanguage) => {
+        (start, now) => {
           const word = rawWord.toLowerCase()
           const key = wordCardKey(word)
           const owner = sentenceId
             ? findSentence(start.entries, sentenceId)
             : undefined
-          // The new card is explained in the language of the card it was
-          // clicked in (ADR-146 Decision 3); the assumed language only
-          // applies to a click outside every card.
-          const source = sourceId
-            ? findCard(start.entries, sentenceId, sourceId)
-            : undefined
-          const inherited = source
-            ? wordCardLanguage(source)
-            : owner
-              ? sentenceCardLanguage(owner)
-              : undefined
-          const language = inherited ?? assumed
           const id = wordCardId(key, language)
           const alloc = allocateToken(start)
-          const { entries, placement } = placeClickedCard(
+          const { entries, placement, flash: flashAbove } = placeClickedCard(
             alloc.state.entries,
             sentenceId,
             sourceId,
@@ -1425,7 +1416,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
               contextSentence: text === owner?.sentence ? undefined : text,
             })
           )
-          if (placement === 'above') flash = id
+          if (flashAbove) flash = id
           if (placement === 'moved') return { state: { ...start, entries } }
           if (placement !== 'inserted') return { state: start }
           return {
@@ -1439,12 +1430,11 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
                 key,
                 token: alloc.token,
                 counts: true,
-                ...explanationLanguageField(inherited),
+                explanationLanguage: language,
               },
             ],
           }
-        },
-        languageQuery
+        }
       )
       return { ...outcome, flash }
     },

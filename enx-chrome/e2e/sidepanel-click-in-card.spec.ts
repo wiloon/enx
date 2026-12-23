@@ -35,7 +35,8 @@ const fillers = (from: number, count: number) =>
 async function openPanel(
   context: BrowserContext,
   extensionId: string,
-  entries: object[]
+  entries: object[],
+  preference = 'zh-Hans'
 ): Promise<Page> {
   // The panel needs a real owning tab; this extension page seeds its history.
   const owner = await context.newPage()
@@ -57,18 +58,27 @@ async function openPanel(
 
   const panel = await context.newPage()
   await mockPanelMessages(panel, LOOKUPS, {
-    getExplanationLanguage: { success: true, explanationLanguage: 'zh-Hans' },
+    getExplanationLanguage: { success: true, explanationLanguage: preference },
+    getPreferences: { success: true, data: {
+      aiWordFallback: { value: null, effective: true, editable: true },
+      aiWordFallbackNoticeAck: { value: null, effective: false, editable: true },
+      explanationLanguage: { value: null, effective: preference, editable: true },
+    } },
     getOneWord: {
       success: true,
-      ecp: { Id: 'w1', Chinese: 'n. 子公司', LoadCount: 1 },
+      ecp: { Id: 'w1', Chinese: 'n. 子公司', LoadCount: 1, ExplanationLanguage: 'zh-Hans' },
     },
     recordWordLookup: { success: true, queryCount: 2, known: false },
-    translateWordInContext: { success: true, chinese: '这里指子公司' },
+    translateWordInContext: { success: true, chinese: '这里指子公司', explanationLanguage: 'zh-Hans' },
+  }, {
+    getOneWord: { success: true, ecp: { Id: 'w1', ExplanationLanguage: 'en', Senses: [{ gloss: 'a controlled company' }] } },
+    translateWordInContext: { success: true, chinese: 'a branch of a larger firm', explanationLanguage: 'en' },
   })
   await panel.setViewportSize({ width: 360, height: 500 })
   await panel.goto(
     `chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`
   )
+  await expect(panel.getByRole('button', { name: preference === 'en' ? 'English' : 'Simplified Chinese' })).toHaveAttribute('aria-pressed', 'true')
   const source = panel.getByTestId('sidepanel-card-multinational')
   await expect(source).toBeVisible()
   await source.evaluate(el => el.scrollIntoView({ block: 'center' }))
@@ -91,9 +101,9 @@ const order = (panel: Page) =>
     )
 
 // A real mouse click on `word` in the gloss, with no auto-scroll by the driver.
-async function clickInGloss(panel: Page, word: string) {
+async function clickInGloss(panel: Page, word: string, text = GLOSS) {
   const point = await panel
-    .getByText(GLOSS, { exact: true })
+    .getByText(text, { exact: true })
     .evaluate((el, word) => {
       const text = el.firstChild as Text
       const start = text.data.indexOf(word)
@@ -139,7 +149,7 @@ test.describe('Side Panel click in a card (ADR-103)', () => {
       card('subsidiary', { explanationLanguage: 'en' }),
       SOURCE,
       ...fillers(8, 8),
-    ])
+    ], 'en')
     const match = panel.getByTestId('sidepanel-card-subsidiary')
     await expect(match).toBeInViewport()
     const before = await position(panel)
@@ -154,6 +164,57 @@ test.describe('Side Panel click in a card (ADR-103)', () => {
     expect(await sentLookups(panel)).toEqual([])
   })
 })
+
+for (const preference of ['en', 'zh-Hans'] as const) {
+  test(`${preference} switch preserves the sentence and reuses both word variants`, async ({ context, extensionId }) => {
+    const sentence = 'A subsidiary abroad.'
+    const panel = await openPanel(context, extensionId, [{
+      kind: 'sentence', id: 'switch-fixture', sentence, clickedWord: '', status: 'loaded',
+      chinese: '海外子公司。', words: [SOURCE],
+    }], preference)
+    await panel.setViewportSize({ width: 500, height: 850 })
+    const original = panel.getByText(sentence, { exact: true })
+    const first = preference === 'en' ? 'English' : 'Simplified Chinese'
+    const second = preference === 'en' ? 'Simplified Chinese' : 'English'
+    const list = panel.getByTestId('sidepanel-sentence-words')
+    for (const [index, language] of [first, second, first].entries()) {
+      await panel.getByRole('button', { name: language }).click()
+      await original.scrollIntoViewIfNeeded()
+      await clickInGloss(panel, 'subsidiary', sentence)
+      await expect(list.getByTestId('sidepanel-card-subsidiary')).toHaveCount(Math.min(index + 1, 2))
+      await expect.poll(async () => (await sentLookups(panel)).length).toBe(3 * Math.min(index + 1, 2))
+    }
+    await expect(list.getByText('subsidiary', { exact: true })).toHaveCount(1)
+    await expect(list.getByText('a controlled company')).toBeVisible()
+    await expect(list.getByText('这里指子公司')).toBeVisible()
+    await expect(panel.getByText('海外子公司。')).toBeVisible()
+  })
+}
+
+for (const above of [true, false]) {
+  test(`nonadjacent nested variants ${above ? 'flash above' : 'move below'} their source as a group`, async ({ context, extensionId }) => {
+    const zh = card('subsidiary')
+    const en = card('subsidiary', { explanationLanguage: 'en', senses: [{ gloss: 'a controlled company' }] })
+    const words = above ? [zh, SOURCE, en, card('other')] : [SOURCE, card('other'), zh, card('last'), en]
+    const panel = await openPanel(context, extensionId, [{
+      kind: 'sentence', id: 'group-fixture', sentence: 'A firm.', clickedWord: '', status: 'loaded',
+      chinese: '公司。', words,
+    }], 'en')
+    const list = panel.getByTestId('sidepanel-sentence-words')
+    const variants = list.getByTestId('sidepanel-card-subsidiary')
+    const before = await position(panel)
+    await clickInGloss(panel, 'subsidiary')
+    if (above) {
+      await expect(variants.nth(1)).toHaveAttribute('data-flash', 'true')
+      await expect(variants.nth(0)).not.toHaveAttribute('data-flash')
+    } else {
+      await expect.poll(() => order(panel)).toEqual(['multinational', 'subsidiary', 'subsidiary', 'other', 'last'])
+    }
+    expect(await position(panel)).toEqual(before)
+    await expect(variants.nth(1)).toBeInViewport()
+    expect(await sentLookups(panel)).toEqual([])
+  })
+}
 
 for (const theme of ['light', 'dark'] as const) {
   test(`nested bilingual word at narrow and wide widths in ${theme}`, async ({
@@ -228,7 +289,7 @@ for (const theme of ['light', 'dark'] as const) {
           '中',
           '很棒的',
           'very good',
-          'n. 词',
+          'noun 词',
           'excellent',
           'large',
         ]

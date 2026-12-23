@@ -61,7 +61,7 @@ const topWords = (entries: PanelEntry[]) =>
   entries.map(e => (e.kind === 'word' ? e.word : e.sentence))
 const nestedWords = (entries: PanelEntry[]) =>
   findSentence(entries, SENTENCE_ID)!.words.map(w => w.word)
-const chinese = async () => 'zh-Hans' as const
+const chinese = 'zh-Hans' as const
 const ecp = (word: string) => ({
   Key: word,
   English: word,
