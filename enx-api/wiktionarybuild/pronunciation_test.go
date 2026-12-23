@@ -69,6 +69,7 @@ func TestPronunciationFailureLeavesNothing(t *testing.T) {
 		{name: "corrupt gzip", input: append(append([]byte{}, good[:len(good)-8]...), make([]byte, 8)...)},
 		{name: "checksum mismatch", input: good, sums: fmt.Sprintf("%064d  input.jsonl.gz\n", 0)},
 		{name: "invalid checksum", input: good, sums: "bad  input.jsonl.gz\n"},
+		{name: "conflicting checksum", input: good, sums: fmt.Sprintf("%x  input.jsonl.gz\n%064d  input.jsonl.gz\n", sha256.Sum256(good), 0)},
 		{name: "invalid date", input: good, date: "2026-02-30"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

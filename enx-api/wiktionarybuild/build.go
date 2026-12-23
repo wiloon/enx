@@ -205,6 +205,7 @@ func listedSHA256(input string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	var listed string
 	for _, line := range strings.Split(string(data), "\n") {
 		// "<hash>  <name>", or "<hash> *<name>" for binary mode.
 		sum, name, _ := strings.Cut(strings.TrimRight(line, "\r"), " ")
@@ -213,10 +214,13 @@ func listedSHA256(input string) (string, error) {
 			if decoded, err := hex.DecodeString(sum); err != nil || len(decoded) != sha256.Size {
 				return "", fmt.Errorf("invalid SHA256SUMS hash for %s", name)
 			}
-			return sum, nil
+			if listed != "" && !strings.EqualFold(listed, sum) {
+				return "", fmt.Errorf("conflicting SHA256SUMS hashes for %s", name)
+			}
+			listed = sum
 		}
 	}
-	return "", nil
+	return listed, nil
 }
 
 func mustNotExist(out string) error {

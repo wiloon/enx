@@ -115,7 +115,7 @@ func recordingCandidates(line []byte) ([]recordingCandidate, error) {
 		return nil, err
 	}
 	if strings.TrimSpace(entry.Word) == "" {
-		return nil, errors.New("English entry lacks word")
+		return nil, errors.New("entry lacks English word")
 	}
 	var candidates []recordingCandidate
 	for _, sound := range entry.Sounds {
