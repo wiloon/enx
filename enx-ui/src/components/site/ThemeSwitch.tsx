@@ -17,9 +17,11 @@ export type ThemeSwitchLabels = {
 export default function ThemeSwitch({
   name,
   labels,
+  disabled = false,
 }: {
   name: string
   labels: ThemeSwitchLabels
+  disabled?: boolean
 }) {
   const { preference, setPreference } = useThemePreference()
   const options: { value: ThemePreference; label: string }[] = [
@@ -31,7 +33,8 @@ export default function ThemeSwitch({
     <SegmentedControl
       name={name}
       label={labels.group}
-      value={preference}
+      value={disabled ? 'light' : preference}
+      disabled={disabled}
       options={options}
       onChange={setPreference}
     />
