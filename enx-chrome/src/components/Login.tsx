@@ -117,7 +117,7 @@ export default function Login({
           type="button"
           onClick={() => void signIn()}
           disabled={!!pending}
-          className={`mt-3 flex w-full items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${beforeSignIn ? 'border border-brand text-brand hover:bg-brand-muted' : 'bg-brand text-brand-foreground shadow-sm hover:brightness-105'}`}
+          className={`mt-3 flex w-full items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-[background-color,filter,scale] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:opacity-50 ${beforeSignIn ? 'border border-brand text-brand hover:bg-brand-muted' : 'bg-brand text-brand-foreground shadow-sm hover:brightness-105'}`}
         >
           {pending === 'signIn' ? 'Signing in…' : 'Sign in'}
           {signInOnWebsite ? (
