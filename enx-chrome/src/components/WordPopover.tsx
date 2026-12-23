@@ -9,13 +9,13 @@ import {
 import { useAtom } from 'jotai'
 import {
   ArrowPathRoundedSquareIcon,
-  BookOpenIcon,
   CheckCircleIcon,
   SpeakerWaveIcon,
   XMarkIcon,
 } from '@heroicons/react/20/solid'
 import {
   ArrowLeftIcon,
+  BookOpenIcon,
   ChatBubbleLeftEllipsisIcon,
   ClipboardDocumentIcon,
 } from '@heroicons/react/24/outline'
