@@ -54,6 +54,7 @@ const open = async (
     setUp?: (store: ReturnType<typeof createStore>) => void
     variant?: 'dictionary' | 'hint'
     onChange?: ((language: 'zh-Hans' | 'en') => Promise<void> | void) | null
+    readLanguagePreferences?: () => Promise<PreferencesResult>
   } = {}
 ) => {
   const { setUp = () => {}, variant = 'dictionary' } = options
@@ -72,6 +73,7 @@ const open = async (
           onMarkKnown={jest.fn()}
           onOpenSentencePanel={jest.fn()}
           onExplanationLanguageChanged={onChange}
+          readLanguagePreferences={options.readLanguagePreferences}
         />
       </Provider>
     )
@@ -297,6 +299,23 @@ describe('"Always explain in …" on the word popover (ADR-129)', () => {
   it('is hidden for anonymous access', async () => {
     await openShowingEnglish({ onChange: null })
 
+    expect(keepEnglish()).toBeNull()
+  })
+
+  it('offers to save based on the injected page preference reader', async () => {
+    jest.mocked(fetchPreferences).mockResolvedValue(ok('en'))
+    await openShowingEnglish({ readLanguagePreferences: async () => ok('zh-Hans') })
+
+    expect(keepEnglish()).toBeEnabled()
+    expect(fetchPreferences).not.toHaveBeenCalled()
+  })
+
+  it('does not start preference reads when the language editor is disabled', async () => {
+    const readLanguagePreferences = jest.fn(async () => ok('zh-Hans'))
+    await openShowingEnglish({ onChange: null, readLanguagePreferences })
+
+    expect(readLanguagePreferences).not.toHaveBeenCalled()
+    expect(readCachedPreferences).not.toHaveBeenCalled()
     expect(keepEnglish()).toBeNull()
   })
 
