@@ -8,6 +8,7 @@
 // options page show something when the API can't be reached.
 
 import { sendMessageToBackground } from '@/services/api'
+import type { BackgroundRequest } from '@/lib/messageContract'
 
 // Mirrors GET/PUT /api/me/preferences. `value` is the user's explicit choice
 // (null = unset); `effective` is what the server acts on, with the default and
@@ -136,12 +137,18 @@ const toResult = async (
   return { ok: true, data: response.data }
 }
 
+type SendPreferenceRead = (
+  message: Extract<BackgroundRequest, { type: 'getPreferences' }>
+) => Promise<BackgroundResponse | undefined>
+
 export const fetchPreferences = (
   // Retained for callers that also fence their own UI updates.
   _isCurrent?: () => boolean,
-  send: (message: { type: 'getPreferences' }) => Promise<BackgroundResponse | undefined> =
-    sendMessageToBackground
+  send: SendPreferenceRead = sendMessageToBackground
 ): Promise<PreferencesResult> => toResult(send({ type: 'getPreferences' }))
+
+export const refreshPreferences = (): Promise<PreferencesResult> =>
+  toResult(sendMessageToBackground({ type: 'getPreferences', fresh: true }))
 
 export const updatePreferences = (changes: PreferenceChanges): Promise<PreferencesResult> =>
   toResult(sendMessageToBackground({ type: 'updatePreferences', changes }))
@@ -162,29 +169,33 @@ const isAccountInvalidation = (message: { action?: string }) =>
 
 // The last preferences the server returned on this device, or null.
 export const readCachedPreferences =
-  async (): Promise<PreferencesData | null> => {
+  async (isCurrent?: () => boolean): Promise<PreferencesData | null> => {
     let invalidated = false
     const invalidate = (message: { action?: string }) => {
       if (isAccountInvalidation(message)) invalidated = true
     }
-    chrome.runtime.onMessage.addListener(invalidate)
+    // A mounted subscriber can supply its existing account fence.
+    if (!isCurrent) chrome.runtime.onMessage.addListener(invalidate)
     try {
       const result = await chrome.storage.local.get<{
         [PREFERENCES_CACHE_KEY]?: unknown
       }>(PREFERENCES_CACHE_KEY)
       const cached = result[PREFERENCES_CACHE_KEY]
       const preferences = await validateCachedPreferences(cached)
-      return invalidated ? null : preferences
+      return (isCurrent?.() ?? !invalidated) ? preferences : null
     } catch (error) {
       console.warn('[ENX Config] failed to read cached preferences:', error)
       return null
     } finally {
-      chrome.runtime.onMessage.removeListener(invalidate)
+      if (!isCurrent) chrome.runtime.onMessage.removeListener(invalidate)
     }
   }
 
 // Observe the confirmed snapshots written by preference reads and saves.
-export const watchCachedPreferences = (onChange: (preferences: PreferencesData | null) => void) => {
+export const watchCachedPreferences = (
+  onChange: (preferences: PreferencesData | null) => void,
+  onInvalidated = () => onChange(null)
+) => {
   let revision = 0
   const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
     if (area !== 'local' || !changes[PREFERENCES_CACHE_KEY]) return
@@ -196,7 +207,7 @@ export const watchCachedPreferences = (onChange: (preferences: PreferencesData |
   const invalidate = (message: { action?: string }) => {
     if (isAccountInvalidation(message)) {
       revision++
-      onChange(null)
+      onInvalidated()
     }
   }
   chrome.storage.onChanged.addListener(listener)

@@ -559,6 +559,7 @@ export async function mockBackendFetch(
      * language (ADR-129). Unset leaves preferences requests unstubbed.
      */
     explanationLanguage?: 'zh-Hans' | 'en'
+    aiWordFallback?: boolean
     /**
      * Fields both sentence endpoints answer with, over the default
      * `chinese` (e.g. `pairs`, ADR-103).
@@ -609,10 +610,12 @@ export async function mockBackendFetch(
       dailyQuotaLeft,
       quotaUpgrade,
       explanationLanguage,
+      aiWordFallback,
       sentenceReply,
     }) => {
       let language = explanationLanguage
       let languageSwitch: boolean | null = null
+      let automaticAi = aiWordFallback
       let quotaLeft = dailyQuotaLeft ?? Number.MAX_SAFE_INTEGER
       ;(self as unknown as Record<string, unknown>).__enxTranslatePosts = []
       // The quota refusal enx-api sends a free user.
@@ -641,9 +644,12 @@ export async function mockBackendFetch(
             ? input
             : ((input as Request).url ?? String(input))
 
-        if (language && url.includes('/api/me/preferences')) {
+        if ((language || automaticAi !== undefined) && url.includes('/api/me/preferences')) {
           if (init?.method === 'PUT') {
             const changes = JSON.parse(String(init.body))
+            if (typeof changes.aiWordFallback === 'boolean') {
+              automaticAi = changes.aiWordFallback
+            }
             if (changes.explanationLanguageSwitch !== undefined) {
               languageSwitch = changes.explanationLanguageSwitch
             }
@@ -658,18 +664,20 @@ export async function mockBackendFetch(
           const off = { value: null, effective: false, editable: true }
           return new Response(
             JSON.stringify({
-              aiWordFallback: off,
+              aiWordFallback: automaticAi === undefined
+                ? off
+                : { value: automaticAi, effective: automaticAi, editable: true },
               aiWordFallbackNoticeAck: off,
               explanationLanguageSwitch: {
                 value: languageSwitch,
                 effective: languageSwitch ?? true,
                 editable: true,
               },
-              explanationLanguage: {
+              ...(language && { explanationLanguage: {
                 value: language,
                 effective: language,
                 editable: true,
-              },
+              } }),
             }),
             { status: 200, headers: { 'Content-Type': 'application/json' } }
           )
@@ -852,9 +860,11 @@ export async function mockBackendFetch(
       dailyQuotaLeft,
       quotaUpgrade,
       explanationLanguage,
+      aiWordFallback: options.aiWordFallback,
       sentenceReply,
     }
   )
+  return sw
 }
 
 /**

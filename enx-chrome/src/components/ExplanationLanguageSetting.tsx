@@ -1,6 +1,6 @@
 // The Options controls for the saved explanation language and switch visibility.
 
-import { useExplanationLanguage } from '@/hooks/useExplanationLanguage'
+import { useOptionsPreferences } from '@/options/useOptionsPreferences'
 import { config } from '@/config/env'
 import {
   EXPLANATION_LANGUAGE_HELP_PATH,
@@ -8,12 +8,31 @@ import {
 } from '@/lib/helpArticles'
 import {
   EXPLANATION_LANGUAGES,
+  explanationLanguageControl,
+  explanationLanguageSwitchControl,
   SAVE_FAILED_MESSAGE,
 } from '@/lib/explanationLanguage'
 
 export default function ExplanationLanguageSetting() {
-  const { state, control, choose, switchControl, chooseSwitch } =
-    useExplanationLanguage()
+  const { state: snapshot, saves, save } = useOptionsPreferences()
+  const status = saves.explanations
+  const state = {
+    ...snapshot,
+    saving: status && 'pending' in status ? status.pending : null,
+    saveFailed: !!status && 'error' in status,
+  }
+  const control = explanationLanguageControl(state)
+  const switchControl = explanationLanguageSwitchControl(state)
+  const choose = (value: string) => {
+    if (control && !control.disabled && control.selected !== value) {
+      void save('explanations', { explanationLanguage: value })
+    }
+  }
+  const chooseSwitch = (checked: boolean) => {
+    if (switchControl && !switchControl.disabled && switchControl.checked !== checked) {
+      void save('explanations', { explanationLanguageSwitch: checked })
+    }
+  }
   const { read, preferences } = state
 
   // Nothing to set: an older server (or cache) without the preference.
@@ -47,7 +66,7 @@ export default function ExplanationLanguageSetting() {
             <select
               value={control.selected ?? ''}
               disabled={control.disabled}
-              onChange={event => void choose(event.target.value)}
+              onChange={event => choose(event.target.value)}
               className="max-w-full rounded-md border border-border bg-background px-3 py-2 font-normal text-foreground enabled:hover:border-brand focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand disabled:opacity-60"
             >
               {/* A value this version doesn't know selects no language. */}
@@ -66,7 +85,7 @@ export default function ExplanationLanguageSetting() {
               type="checkbox"
               checked={switchControl.checked}
               disabled={switchControl.disabled}
-              onChange={event => void chooseSwitch(event.target.checked)}
+              onChange={event => chooseSwitch(event.target.checked)}
               className="h-4 w-4 shrink-0 accent-brand enabled:hover:brightness-90 enabled:active:brightness-75 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand disabled:cursor-not-allowed"
             />
             <span>Show explanation language switches</span>

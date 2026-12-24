@@ -11,6 +11,7 @@ import '@/index.css'
 import { useWordHighlightEnabled } from '@/hooks/useWordHighlightEnabled'
 import { useHoverSentenceTranslate } from '@/hooks/useHoverSentenceTranslate'
 import { Provider } from 'jotai'
+import { OptionsPreferencesProvider } from './OptionsPreferences'
 
 function OptionsContent() {
   const [selectable, setSelectable] = useState(() => !themePolicyRequired(config.environment))
@@ -149,7 +150,9 @@ function OptionsContent() {
 export default function Options() {
   return (
     <Provider>
-      <OptionsContent />
+      <OptionsPreferencesProvider>
+        <OptionsContent />
+      </OptionsPreferencesProvider>
     </Provider>
   )
 }

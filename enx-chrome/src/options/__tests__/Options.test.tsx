@@ -14,6 +14,7 @@ jest.mock('@/config/env', () => ({
 jest.mock('@/lib/serverPreferences', () => ({
   watchCachedPreferences: () => () => {},
   fetchPreferences: jest.fn(async () => ({ ok: false })),
+  refreshPreferences: jest.fn(async () => ({ ok: false })),
   updatePreferences: jest.fn(),
   readCachedPreferences: jest.fn(async () => null),
 }))
