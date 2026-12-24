@@ -111,6 +111,20 @@ func snapshotFixture(t *testing.T, original string) map[string]any {
 	return row
 }
 
+func assertSnapshotStatus(t *testing.T, row map[string]any, reason string) (credit, display map[string]any) {
+	t.Helper()
+	if reason == "" {
+		if row["status"] != "available" || row["reason"] != nil {
+			t.Fatalf("expected available outcome: %+v", row)
+		}
+		credit, _ = row["credit"].(map[string]any)
+		display, _ = credit["display"].(map[string]any)
+	} else if row["status"] != "unsupported" || row["reason"] != reason || row["url"] != nil {
+		t.Fatalf("expected unsupported outcome with reason %q: %+v", reason, row)
+	}
+	return credit, display
+}
+
 func TestPronunciationSnapshotOriginalFormats(t *testing.T) {
 	ogg := func(codecs ...string) string {
 		var streams []string
@@ -137,15 +151,11 @@ func TestPronunciationSnapshotOriginalFormats(t *testing.T) {
 			row := snapshotFixture(t, fmt.Sprintf(`{"url":%q,"descriptionurl":%q,"mediatype":%q,"mime":%q,"metadata":%s,"codec":"opus",
 "extmetadata":{"LicenseShortName":{"value":"CC0"},"LicenseUrl":{"value":"https://creativecommons.org/publicdomain/zero/1.0/"},"Artist":{"value":"Reader"}}}`,
 				tc.url, descriptionURL, tc.mediaType, tc.mime, tc.metadata))
+			_, display := assertSnapshotStatus(t, row, tc.reason)
 			if tc.reason != "" {
-				if row["status"] != "unsupported" || row["reason"] != tc.reason || row["url"] != nil {
-					t.Fatalf("unexpected unsupported outcome: %+v", row)
-				}
 				return
 			}
-			credit, _ := row["credit"].(map[string]any)
-			display, _ := credit["display"].(map[string]any)
-			if row["status"] != "available" || row["format"] != tc.format || row["url"] != tc.url || display["text"] != "Reader" {
+			if row["format"] != tc.format || row["url"] != tc.url || display["text"] != "Reader" {
 				t.Fatalf("unexpected original outcome: %+v", row)
 			}
 		})
@@ -169,15 +179,11 @@ func TestPronunciationSnapshotLicense(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			row := snapshotFixture(t, fmt.Sprintf(`{"url":%q,"descriptionurl":%q,"mediatype":"AUDIO","mime":"audio/mpeg","extmetadata":{"LicenseShortName":{"value":%q},"LicenseUrl":{"value":%q}%s}}`,
 				originalURL, descriptionURL, tc.short, "http://creativecommons.org"+tc.path, tc.extra))
+			credit, display := assertSnapshotStatus(t, row, tc.reason)
 			if tc.reason != "" {
-				if row["status"] != "unsupported" || row["reason"] != tc.reason {
-					t.Fatalf("unexpected license outcome: %+v", row)
-				}
 				return
 			}
-			credit, _ := row["credit"].(map[string]any)
-			display, _ := credit["display"].(map[string]any)
-			if row["status"] != "available" || row["description_url"] != descriptionURL || display["text"] != tc.display {
+			if row["description_url"] != descriptionURL || display["text"] != tc.display {
 				t.Fatalf("unexpected attribution: %+v", row)
 			}
 			if tc.name == "custom credit" {
