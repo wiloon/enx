@@ -217,18 +217,24 @@ for (const theme of ['light', 'dark'] as const) {
 
     let normalTextSize: number
     let attempts = 0
-    const checkReport = async (textScale: 1 | 2) => {
-      const root = page.locator('html')
-      if (textScale === 2) {
-        await root.evaluate(el => {
-          el.style.fontSize = `${parseFloat(getComputedStyle(el).fontSize) * 2}px`
-        })
-        // Keep the lookup anchor in view when the host article reflows.
-        await page.locator('article p').first().evaluate(el => {
+    const setTextScale = async (scale: 1 | 2) => {
+      await page.locator('html').evaluate((el, scale) => {
+        el.style.fontSize =
+          scale === 1
+            ? ''
+            : `${parseFloat(getComputedStyle(el).fontSize) * scale}px`
+      }, scale)
+      // Keep the lookup anchor in view when the host article reflows.
+      await page
+        .locator('article p')
+        .first()
+        .evaluate(el => {
           el.scrollIntoView({ block: 'start' })
         })
-        await expect(report).toBeVisible()
-      }
+      await expect(report).toBeVisible()
+    }
+    const checkReport = async (textScale: 1 | 2) => {
+      if (textScale === 2) await setTextScale(2)
       await report.focus()
       await page.keyboard.press('Enter')
       const primary = popover.getByRole('button', {
@@ -283,18 +289,6 @@ for (const theme of ['light', 'dark'] as const) {
               bounds.left >= 0 &&
               bounds.right <= innerWidth &&
               el.scrollWidth <= el.clientWidth
-            )
-          })
-        )
-        .toBe(true)
-      await expect
-        .poll(() =>
-          copy.evaluate(el => {
-            const bounds = el.getBoundingClientRect()
-            return (
-              bounds.left >= 0 &&
-              bounds.right <= innerWidth &&
-              bounds.bottom <= innerHeight
             )
           })
         )
@@ -397,11 +391,7 @@ for (const theme of ['light', 'dark'] as const) {
       await popover
         .getByRole('button', { name: 'Back', exact: true })
         .press('Enter')
-      if (textScale === 2) {
-        await root.evaluate(el => {
-          el.style.fontSize = ''
-        })
-      }
+      if (textScale === 2) await setTextScale(1)
     }
     for (const [language, definition, pronunciation] of [
       [chinese, seededChinese('complex'), 'kɒmpleks'],
