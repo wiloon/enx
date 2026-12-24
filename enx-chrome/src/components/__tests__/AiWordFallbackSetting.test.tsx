@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { OptionsPreferencesProvider } from '@/options/OptionsPreferences'
 import AiWordFallbackSetting from '@/components/AiWordFallbackSetting'
 import {
   fetchPreferences,
@@ -11,6 +12,7 @@ jest.mock('@/lib/serverPreferences', () => ({
   fetchPreferences: jest.fn(),
   updatePreferences: jest.fn(),
   readCachedPreferences: jest.fn(),
+  watchCachedPreferences: () => () => {},
 }))
 jest.mock('@/config/env', () => ({
   config: { frontendBaseUrl: 'https://enx.example.test' },
@@ -29,6 +31,7 @@ const subscriber = prefs({ value: null, effective: true, editable: true })
 const topupOnly = prefs({ value: null, effective: false, editable: true })
 const free = prefs({ value: null, effective: false, editable: false })
 
+const renderSetting = () => render(<AiWordFallbackSetting />, { wrapper: OptionsPreferencesProvider })
 const toggle = () => screen.findByTestId('ai-word-fallback-toggle')
 
 beforeEach(() => {
@@ -38,7 +41,7 @@ beforeEach(() => {
 
 it('shows a subscriber, whose default is on, as checked and editable', async () => {
   fetchMock.mockResolvedValue({ ok: true, data: subscriber })
-  render(<AiWordFallbackSetting />)
+  renderSetting()
 
   const box = await toggle()
   expect(box).toBeChecked()
@@ -47,7 +50,7 @@ it('shows a subscriber, whose default is on, as checked and editable', async () 
 
 it('shows a top-up-only user as unchecked but editable', async () => {
   fetchMock.mockResolvedValue({ ok: true, data: topupOnly })
-  render(<AiWordFallbackSetting />)
+  renderSetting()
 
   const box = await toggle()
   expect(box).not.toBeChecked()
@@ -56,7 +59,7 @@ it('shows a top-up-only user as unchecked but editable', async () => {
 
 it('disables the setting for a user who cannot use AI and links to billing', async () => {
   fetchMock.mockResolvedValue({ ok: true, data: free })
-  render(<AiWordFallbackSetting />)
+  renderSetting()
 
   expect(await toggle()).toBeDisabled()
   expect(
@@ -66,7 +69,7 @@ it('disables the setting for a user who cannot use AI and links to billing', asy
 
 it('does not offer billing to a user who can already use AI', async () => {
   fetchMock.mockResolvedValue({ ok: true, data: subscriber })
-  render(<AiWordFallbackSetting />)
+  renderSetting()
   await toggle()
 
   expect(screen.queryByRole('link', { name: /Subscribe/ })).toBeNull()
@@ -78,7 +81,7 @@ it('saves the choice and shows what the server answers', async () => {
     ok: true,
     data: prefs({ value: false, effective: false, editable: true }),
   })
-  render(<AiWordFallbackSetting />)
+  renderSetting()
 
   fireEvent.click(await toggle())
 
@@ -95,7 +98,7 @@ it('keeps the current value and explains when saving fails', async () => {
     reason: 'unavailable',
     error: 'Could not reach the server',
   })
-  render(<AiWordFallbackSetting />)
+  renderSetting()
 
   fireEvent.click(await toggle())
 
@@ -111,7 +114,7 @@ it('asks a signed-out user to sign in instead of showing a switch', async () => 
     reason: 'signed-out',
     error: 'Not signed in',
   })
-  render(<AiWordFallbackSetting />)
+  renderSetting()
 
   expect(
     await screen.findByText(/Sign in from the Catglish toolbar/)
@@ -126,7 +129,7 @@ it('shows the last known value, read-only, when the server is unreachable', asyn
     error: 'Could not reach the server',
   })
   cachedMock.mockResolvedValue(subscriber)
-  render(<AiWordFallbackSetting />)
+  renderSetting()
 
   const box = await toggle()
   expect(box).toBeChecked()
@@ -140,7 +143,7 @@ it('says it could not load when the server is unreachable and nothing is cached'
     reason: 'unavailable',
     error: 'Could not reach the server',
   })
-  render(<AiWordFallbackSetting />)
+  renderSetting()
 
   expect(
     await screen.findByText(/Couldn.t load this setting/)
@@ -150,7 +153,7 @@ it('says it could not load when the server is unreachable and nothing is cached'
 
 it('tells the user only the word is sent, not the sentence', async () => {
   fetchMock.mockResolvedValue({ ok: true, data: subscriber })
-  render(<AiWordFallbackSetting />)
+  renderSetting()
   await toggle()
 
   expect(

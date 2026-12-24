@@ -221,7 +221,7 @@ export interface BackgroundExchanges {
     >,
     BackgroundResponse
   >
-  getPreferences: Exchange<ByType<'getPreferences'>, BackgroundResponse>
+  getPreferences: Exchange<ByType<'getPreferences', { fresh?: boolean }>, BackgroundResponse>
   updatePreferences: Exchange<
     ByType<'updatePreferences', { changes: PreferenceChanges }>,
     BackgroundResponse

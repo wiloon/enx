@@ -5,6 +5,9 @@ import {
 } from '@/config/preferences'
 import { sentenceSource } from '@/test/sentenceSource'
 import { deferred } from '@/test/deferred'
+import { createElement } from 'react'
+import { act, render, screen } from '@testing-library/react'
+import Options from '@/options/Options'
 import type { PendingSentenceContext } from '@/types'
 // Avoid loading the real env.ts (uses `import.meta`, which ts-jest can't parse
 // under CommonJS).
@@ -1841,6 +1844,37 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
       'enx-server-preferences-cache': { owner: clerkUserId, data: prefs(true) },
     })
+  })
+
+  it('refreshes mounted Options once behind a held read from another tab', async () => {
+    const request = jest.mocked(fetch)
+    request.mockResolvedValue(jsonResponse(200, prefs(false)))
+    jest.mocked(chrome.storage.local.get).mockResolvedValue({})
+    jest.mocked(chrome.runtime.sendMessage).mockImplementation((message, reply) => {
+      onMessageListener(message, {}, reply as (response: unknown) => void)
+    })
+    render(createElement(Options))
+    const checkbox = await screen.findByTestId('ai-word-fallback-toggle')
+    expect(checkbox).not.toBeChecked()
+
+    request.mockClear()
+    const { first, started } = holdPreferenceResponse()
+    const article = callWorker({ type: 'getPreferences' }, { tab: { id: 1 } })
+    await started.promise
+    // The held response captured the old value before Settings saved on the website.
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(request).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      first.resolve(jsonResponse(200, prefs(false)))
+      await article
+    })
+    expect(checkbox).toBeChecked()
+    expect(request).toHaveBeenCalledTimes(2)
   })
 
   it.each(['sign-out', 'replacement'])('fences a pending read and queued save on %s', async transition => {

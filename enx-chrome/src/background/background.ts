@@ -1445,7 +1445,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           )
 
         case 'getPreferences':
-          return await coordinatePreferences()
+          return await coordinatePreferences(undefined, request.fresh === true)
 
         case 'updatePreferences':
           return await handleUpdatePreferences(request.changes)
@@ -2555,8 +2555,8 @@ let preferenceTail: Promise<ApiRequestResult> = Promise.resolve({ success: false
 let pendingPreferencePublication: Promise<void> | undefined
 let pendingPreferenceRead: { current: () => boolean; result: Promise<ApiRequestResult> } | undefined
 
-const coordinatePreferences = (options?: RequestInit): Promise<ApiRequestResult> => {
-  if (!options && pendingPreferenceRead?.current()) return pendingPreferenceRead.result
+const coordinatePreferences = (options?: RequestInit, fresh = false): Promise<ApiRequestResult> => {
+  if (!options && !fresh && pendingPreferenceRead?.current()) return pendingPreferenceRead.result
   const account = captureAuthenticatedAccount()
   const session = getSyncedSession()
     .then(client => ({ owner: client.subject(), signedIn: client.hasSession() }))

@@ -1,10 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import {
-  fetchPreferences,
-  readCachedPreferences,
-  updatePreferences,
-  type PreferenceView,
-} from '@/lib/serverPreferences'
+import { useOptionsPreferences } from '@/options/useOptionsPreferences'
+import type { PreferenceView } from '@/lib/serverPreferences'
 
 export type BooleanPreferenceState =
   | { status: 'loading' }
@@ -21,46 +16,18 @@ export type BooleanPreferenceState =
 export const useBooleanPreference = (
   key: 'aiWordFallback' | 'sentenceSpanPairs'
 ) => {
-  const [state, setState] = useState<BooleanPreferenceState>({
-    status: 'loading',
-  })
-  const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
-
-  useEffect(() => {
-    let alive = true
-    fetchPreferences().then(async result => {
-      if (!alive) return
-      if (result.ok) {
-        setState({ status: 'ready', view: result.data[key] ?? null })
-      } else if (result.reason === 'signed-out') {
-        setState({ status: 'signed-out' })
-      } else {
-        const cached = await readCachedPreferences()
-        if (alive) {
-          setState({ status: 'unavailable', cached: cached?.[key] ?? null })
-        }
-      }
-    })
-    return () => {
-      alive = false
-    }
-  }, [key])
-
-  const setEnabled = useCallback(
-    async (enabled: boolean) => {
-      setSaving(true)
-      setSaveError(null)
-      const result = await updatePreferences({ [key]: enabled })
-      if (result.ok) {
-        setState({ status: 'ready', view: result.data[key] ?? null })
-      } else {
-        setSaveError(result.error)
-      }
-      setSaving(false)
-    },
-    [key]
-  )
-
-  return { state, saving, saveError, setEnabled }
+  const { state: { read, preferences }, saves, save } = useOptionsPreferences()
+  const view = preferences?.[key] ?? null
+  const state: BooleanPreferenceState = read === 'ready'
+    ? { status: read, view }
+    : read === 'unavailable'
+      ? { status: read, cached: view }
+      : { status: read }
+  const status = saves[key]
+  return {
+    state,
+    saving: !!status && 'pending' in status,
+    saveError: status && 'error' in status ? status.error : null,
+    setEnabled: (enabled: boolean) => save(key, { [key]: enabled }),
+  }
 }

@@ -31,7 +31,7 @@ export type ExplanationLanguageState = {
   // What the server last said: the cached copy until the read answers.
   preferences: PreferencesData | null
   // The value being saved, or null when no save is in flight.
-  saving: ExplanationLanguageChange | null
+  saving: { explanationLanguage?: string; explanationLanguageSwitch?: boolean } | null
   saveFailed: boolean
 }
 
