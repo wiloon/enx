@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -59,11 +58,11 @@ func RunPronunciationSnapshot(ctx context.Context, opts Options, source CommonsS
 	if len(results) != len(files) {
 		return errors.New("unexpected number of Commons outcomes")
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(opts.Out), "."+filepath.Base(opts.Out)+".*.tmp")
+	tmp, cleanup, err := stageJSONL(opts.Out)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tmp.Close(); _ = os.Remove(tmp.Name()) }()
+	defer cleanup()
 	hash := sha256.New()
 	encoder := json.NewEncoder(io.MultiWriter(tmp, hash))
 	for _, file := range files {

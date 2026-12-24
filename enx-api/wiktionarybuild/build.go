@@ -238,6 +238,15 @@ func mustNotExist(out string) error {
 	return nil
 }
 
+// stageJSONL keeps the temporary file beside its final path for atomic publication.
+func stageJSONL(out string) (*os.File, func(), error) {
+	tmp, err := os.CreateTemp(filepath.Dir(out), "."+filepath.Base(out)+".*.tmp")
+	if err != nil {
+		return nil, nil, err
+	}
+	return tmp, func() { _ = tmp.Close(); _ = os.Remove(tmp.Name()) }, nil
+}
+
 // publish makes the finished temporary file readable by all and atomically links it at
 // out without replacing an existing file. The caller removes tmp.
 func publish(ctx context.Context, tmp, out string) error {
