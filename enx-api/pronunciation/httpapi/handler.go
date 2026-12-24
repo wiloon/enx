@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"enx-api/platform/httpjson"
+	"enx-api/pronunciation"
 	"errors"
 	"io"
 	"mime"
@@ -23,25 +25,40 @@ func RequireAnonymousAccess(enabled bool) gin.HandlerFunc {
 	}
 }
 
-func Recording(c *gin.Context) {
-	mediaType, _, _ := mime.ParseMediaType(c.GetHeader("Content-Type"))
-	if mediaType != "application/json" {
-		httpjson.Fail(c, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
-		return
-	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<10)
-	data, err := io.ReadAll(c.Request.Body)
-	var tooLarge *http.MaxBytesError
-	var req struct {
-		Word string `json:"word"`
-	}
-	switch {
-	case errors.As(err, &tooLarge):
-		httpjson.Fail(c, http.StatusRequestEntityTooLarge, "Request body exceeds 4 KiB.")
-	case err != nil || json.Unmarshal(data, &req) != nil || !validWord(req.Word):
-		httpjson.Fail(c, http.StatusBadRequest, "Send a single word of up to 64 characters in \"word\".")
-	default:
-		c.JSON(http.StatusOK, gin.H{"status": "unavailable"})
+type RecordingIndex interface {
+	Resolve(context.Context, string) (*pronunciation.Recording, error)
+}
+
+func Recording(index RecordingIndex) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		mediaType, _, _ := mime.ParseMediaType(c.GetHeader("Content-Type"))
+		if mediaType != "application/json" {
+			httpjson.Fail(c, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4<<10)
+		data, err := io.ReadAll(c.Request.Body)
+		var tooLarge *http.MaxBytesError
+		var req struct {
+			Word string `json:"word"`
+		}
+		switch {
+		case errors.As(err, &tooLarge):
+			httpjson.Fail(c, http.StatusRequestEntityTooLarge, "Request body exceeds 4 KiB.")
+			return
+		case err != nil || json.Unmarshal(data, &req) != nil || !validWord(req.Word):
+			httpjson.Fail(c, http.StatusBadRequest, "Send a single word of up to 64 characters in \"word\".")
+			return
+		}
+		recording, err := index.Resolve(c.Request.Context(), req.Word)
+		switch {
+		case err != nil:
+			c.JSON(http.StatusOK, gin.H{"status": "unavailable"})
+		case recording == nil:
+			c.JSON(http.StatusOK, gin.H{"status": "missing"})
+		default:
+			c.JSON(http.StatusOK, gin.H{"status": "available", "recording": recording})
+		}
 	}
 }
 

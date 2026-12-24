@@ -52,6 +52,7 @@ import (
 	"enx-api/translate"
 	"enx-api/userstats"
 	"enx-api/utils/logger"
+	"enx-api/wiktionarybuild"
 	"enx-api/wordlist"
 	"os"
 	"strings"
@@ -298,7 +299,11 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 		RequestsPerSecond: cfg.RateLimit.RequestsPerSecond,
 		Burst:             cfg.RateLimit.Burst,
 	}
-	apiGroup.Use(middleware.RateLimit(ratelimit.NewMemoryLimiter(requestRates, nil), m))
+	var rateObserver middleware.RateLimitObserver
+	if m != nil {
+		rateObserver = m
+	}
+	apiGroup.Use(middleware.RateLimit(ratelimit.NewMemoryLimiter(requestRates, nil), rateObserver))
 	// Carries X-Enx-Tz-Offset down to dictionary.WordLookups, which stores
 	// it on each lookup event so the event's local day is known (ADR-059
 	// Decision 1).
@@ -306,7 +311,12 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// Carries Accept-Language down to the preference read, which infers a
 	// first-time user's explanation language from it (ADR-129 Decision 2).
 	apiGroup.Use(middleware.AcceptLanguage())
-	apiGroup.POST("/pronunciation/recording", pronunciationhttp.Recording)
+	recordingIndex, err := wiktionarybuild.OpenPronunciationIndex(cfg.Pronunciation.DBPath)
+	if err != nil {
+		logger.Warnf("could not open PRONUNCIATION_DB_PATH: %v", err)
+	}
+	recordingHandler := pronunciationhttp.Recording(recordingIndex)
+	apiGroup.POST("/pronunciation/recording", recordingHandler)
 	{
 		// translate
 		apiGroup.GET("/translate", lookupHandler.Translate)
@@ -545,11 +555,11 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	}
 	router.POST("/api/anonymous/dictionary/entry",
 		dictionaryhttp.NewAnonymousHandler(anonLookups, cfg.AnonymousLookup.ClientIPHeader).Entry)
-	speakerRate := middleware.RateLimitByKey(ratelimit.NewMemoryLimiter(requestRates, nil), m, func(c *gin.Context) string {
+	speakerRate := middleware.RateLimitByKey(ratelimit.NewMemoryLimiter(requestRates, nil), rateObserver, func(c *gin.Context) string {
 		return dictionary.ClientKey(middleware.RequestIP(c, cfg.AnonymousLookup.ClientIPHeader))
 	})
 	router.POST("/api/anonymous/pronunciation/recording",
-		pronunciationhttp.RequireAnonymousAccess(cfg.AnonymousLookup.Enabled), speakerRate, pronunciationhttp.Recording)
+		pronunciationhttp.RequireAnonymousAccess(cfg.AnonymousLookup.Enabled), speakerRate, recordingHandler)
 
 	// Site-wide user numbers for Grafana's Infinity datasource (ADR-058
 	// Decision 4). Not in apiGroup: Grafana has no Clerk session and presents

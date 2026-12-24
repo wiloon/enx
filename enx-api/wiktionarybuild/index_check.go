@@ -5,12 +5,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"enx-api/dictionary/wordform"
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 )
 
@@ -18,7 +16,7 @@ var coverageForms = []string{"lead", "read", "went", "go", "dog’s", "dog", "ru
 
 const exactRecordingLookup = `
 SELECT e.page_id, r.commons, e.candidate
-FROM evidence e INDEXED BY pronunciation_lookup JOIN recordings r USING (page_id)
+FROM evidence e INDEXED BY pronunciation_lookup LEFT JOIN recordings r USING (page_id)
 WHERE e.key = ? ORDER BY e.page_id, e.candidate
 `
 
@@ -37,17 +35,8 @@ func CheckPronunciationIndex(ctx context.Context, path string, out io.Writer, sh
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	if err := checkIndexSchema(ctx, db); err != nil {
+	if err := checkIndexHeader(ctx, db); err != nil {
 		return err
-	}
-	for _, key := range []string{"schema_version", "builder_version", "source_date", "input_sha256", "candidate_sha256", "snapshot_sha256", "outcomes_sha256"} {
-		var value string
-		if err := db.QueryRowContext(ctx, "SELECT value FROM meta WHERE key=?", key).Scan(&value); err != nil {
-			return fmt.Errorf("incompatible metadata %s: %w", key, err)
-		}
-		if !validIndexFact(key, value) {
-			return fmt.Errorf("incompatible metadata %s: %q", key, value)
-		}
 	}
 	pages, err := checkStoredRecordings(ctx, db)
 	if err != nil {
@@ -85,11 +74,10 @@ func checkStoredRecordings(ctx context.Context, db *sql.DB) (map[int64]bool, err
 	for rows.Next() {
 		var id int64
 		var data string
-		var row snapshotOutcome
 		if err := rows.Scan(&id, &data); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(data), &row); err != nil || row.PageID != id || row.Status != "available" || !validOutcome(row) {
+		if _, valid := decodeStoredRecording(id, data); !valid {
 			return nil, fmt.Errorf("invalid stored Commons recording %d", id)
 		}
 		pages[id] = false
@@ -113,11 +101,8 @@ func checkStoredEvidence(ctx context.Context, db *sql.DB, pages map[int64]bool) 
 		if _, exists := pages[page]; !exists {
 			return fmt.Errorf("evidence for %q references missing Commons recording %d", key, page)
 		}
-		var row recordingCandidate
-		decoder := json.NewDecoder(strings.NewReader(data))
-		decoder.UseNumber()
-		if !json.Valid([]byte(data)) || decoder.Decode(&row) != nil ||
-			row.Key != key || !validIndexKey(key) || !validCandidateEvidence(row) {
+		row, valid := decodeStoredEvidence(key, data)
+		if !valid {
 			return fmt.Errorf("invalid stored evidence for %q on Commons page %d", key, page)
 		}
 		if prior, exists := filePages[row.File]; exists && prior != page {
@@ -143,7 +128,7 @@ func checkStoredEvidence(ctx context.Context, db *sql.DB, pages map[int64]bool) 
 	return nil
 }
 
-func checkIndexSchema(ctx context.Context, db *sql.DB) error {
+func checkIndexHeader(ctx context.Context, db *sql.DB) error {
 	// The artifact is emitted by the versioned builder, so check its DDL
 	// against the same definitions, including constraints and index order.
 	for _, object := range []struct{ name, ddl string }{
@@ -157,6 +142,15 @@ func checkIndexSchema(ctx context.Context, db *sql.DB) error {
 		}
 		if !matches {
 			return fmt.Errorf("incompatible schema %s", object.name)
+		}
+	}
+	for _, key := range []string{"schema_version", "builder_version", "source_date", "input_sha256", "candidate_sha256", "snapshot_sha256", "outcomes_sha256"} {
+		var value string
+		if err := db.QueryRowContext(ctx, "SELECT value FROM meta WHERE key=?", key).Scan(&value); err != nil {
+			return fmt.Errorf("incompatible metadata %s: %w", key, err)
+		}
+		if !validIndexFact(key, value) {
+			return fmt.Errorf("incompatible metadata %s: %q", key, value)
 		}
 	}
 	return nil
