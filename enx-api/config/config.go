@@ -1122,7 +1122,7 @@ var envBindings = map[string]string{
 	"ecdict.db_path":  "ECDICT_DB_PATH",
 	"ecdict.sampling": "ECDICT_SAMPLING",
 
-	"wiktionary.db_path": "WIKTIONARY_DB_PATH",
+	"wiktionary.db_path":    "WIKTIONARY_DB_PATH",
 	"pronunciation.db_path": "PRONUNCIATION_DB_PATH",
 
 	"resend.api-key":             "RESEND_API_KEY",
