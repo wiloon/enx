@@ -224,7 +224,7 @@ importers:
         version: 2.3.22(@playwright/test@1.66.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@crxjs/vite-plugin':
         specifier: ^3.0.0
-        version: 3.0.0(supports-color@8.1.1)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0))
+        version: 3.0.0(supports-color@8.1.1)(vite@8.4.5(@types/node@24.19.5)(jiti@2.7.0))
       '@eslint/compat':
         specifier: ^2.1.1
         version: 2.1.1(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))
@@ -242,7 +242,7 @@ importers:
         version: 11.28.0
       '@tailwindcss/vite':
         specifier: ^4.3.3
-        version: 4.3.5(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0))
+        version: 4.3.5(vite@8.4.5(@types/node@24.19.5)(jiti@2.7.0))
       '@testing-library/dom':
         specifier: ^10.4.2
         version: 10.4.2
@@ -278,7 +278,7 @@ importers:
         version: 8.76.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@6.0.3)
       '@vitejs/plugin-react':
         specifier: ^6.1.1
-        version: 6.3.1(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0))
+        version: 6.3.1(vite@8.4.5(@types/node@24.19.5)(jiti@2.7.0))
       eslint:
         specifier: ^9.39.5
         version: 9.39.5(jiti@2.7.0)(supports-color@8.1.1)
@@ -323,7 +323,7 @@ importers:
         version: 6.0.3
       vite:
         specifier: ^8.3.1
-        version: 8.4.4(@types/node@24.19.5)(jiti@2.7.0)
+        version: 8.4.5(@types/node@24.19.5)(jiti@2.7.0)
       webextension-polyfill:
         specifier: 0.12.0
         version: 0.12.0
@@ -4092,8 +4092,8 @@ packages:
       typescript:
         optional: true
 
-  vite@8.4.4:
-    resolution: {integrity: sha512-UTXAyqEBRcwJNo562rfFirbxBDHRJg7RbYGBdSDsBp+UyZQqc3aOX39Mi0ga4gPT8T0/9w8lMTaDC/RTaJO+RQ==}
+  vite@8.4.5:
+    resolution: {integrity: sha512-D1pBGmAqvuYEVw9z3VK+O6fJfBwr5/C8DFo7oTls79y0gf3lLyXI1zGn8T1mQMenZtdcSPtsB6ag0VsX3sLAhA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
     peerDependencies:
@@ -4646,7 +4646,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@crxjs/vite-plugin@3.0.0(supports-color@8.1.1)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0))':
+  '@crxjs/vite-plugin@3.0.0(supports-color@8.1.1)(vite@8.4.5(@types/node@24.19.5)(jiti@2.7.0))':
     dependencies:
       '@webcomponents/custom-elements': 1.6.0
       acorn-walk: 8.3.5
@@ -4662,7 +4662,7 @@ snapshots:
       rollup: 2.80.0
       rxjs: 7.5.7
       tinyglobby: 0.2.17
-      vite: 8.4.4(@types/node@24.19.5)(jiti@2.7.0)
+      vite: 8.4.5(@types/node@24.19.5)(jiti@2.7.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -5587,12 +5587,12 @@ snapshots:
       '@tailwindcss/oxide-win32-arm64-msvc': 4.3.5
       '@tailwindcss/oxide-win32-x64-msvc': 4.3.5
 
-  '@tailwindcss/vite@4.3.5(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0))':
+  '@tailwindcss/vite@4.3.5(vite@8.4.5(@types/node@24.19.5)(jiti@2.7.0))':
     dependencies:
       '@tailwindcss/node': 4.3.5
       '@tailwindcss/oxide': 4.3.5
       tailwindcss: 4.3.5
-      vite: 8.4.4(@types/node@24.19.5)(jiti@2.7.0)
+      vite: 8.4.5(@types/node@24.19.5)(jiti@2.7.0)
 
   '@tanstack/query-core@5.103.2': {}
 
@@ -5885,10 +5885,10 @@ snapshots:
   '@unrs/resolver-binding-win32-x64-msvc@1.12.2':
     optional: true
 
-  '@vitejs/plugin-react@6.3.1(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0))':
+  '@vitejs/plugin-react@6.3.1(vite@8.4.5(@types/node@24.19.5)(jiti@2.7.0))':
     dependencies:
       '@rolldown/pluginutils': 1.1.1
-      vite: 8.4.4(@types/node@24.19.5)(jiti@2.7.0)
+      vite: 8.4.5(@types/node@24.19.5)(jiti@2.7.0)
 
   '@wallet-standard/app@1.1.1':
     dependencies:
@@ -8470,7 +8470,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0):
+  vite@8.4.5(@types/node@24.19.5)(jiti@2.7.0):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
