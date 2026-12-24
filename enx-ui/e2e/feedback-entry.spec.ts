@@ -110,6 +110,16 @@ async function selectTheme(page: Page, theme: 'light' | 'dark') {
   await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
 }
 
+function resolveColour(page: Page, value: string) {
+  return page.evaluate((colour) => {
+    const sample = document.body.appendChild(document.createElement('span'))
+    sample.style.color = colour
+    const resolved = getComputedStyle(sample).color
+    sample.remove()
+    return resolved
+  }, value)
+}
+
 async function unclippedGeometry(elements: Locator[]) {
   return Promise.all(
     elements.map(async (element) => {
@@ -117,7 +127,8 @@ async function unclippedGeometry(elements: Locator[]) {
       expect(
         await element.evaluate(
           (el) =>
-            el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight
+            el.scrollWidth <= el.clientWidth &&
+            el.scrollHeight <= el.clientHeight
         )
       ).toBe(true)
       return (await element.boundingBox())!
@@ -143,10 +154,13 @@ for (const [landmark, path, title, label, copied] of [
         })
         await page.goto(ZH_ORIGIN + path)
         await selectTheme(page, theme)
-        await page.evaluate(async (size) => {
-          document.documentElement.style.fontSize = size
-          await document.fonts.ready
-        }, `${scale * 100}%`)
+        await page.evaluate(
+          async (size) => {
+            document.documentElement.style.fontSize = size
+            await document.fonts.ready
+          },
+          `${scale * 100}%`
+        )
 
         const dialog = page.getByRole('dialog', { name: title })
         await openEntry(
@@ -166,6 +180,10 @@ for (const [landmark, path, title, label, copied] of [
           await expect(text).toHaveCSS('font-size', `${12 * scale}px`)
           await expect(text).toHaveCSS('line-height', `${16 * scale}px`)
         }
+        await expect(status).toHaveCSS(
+          'color',
+          await resolveColour(page, 'var(--muted-foreground)')
+        )
 
         const controls = [dialog, email, copy]
         await expect(status).toBeEmpty()
@@ -196,6 +214,17 @@ for (const [landmark, path, title, label, copied] of [
         await expect
           .poll(() => page.evaluate(() => navigator.clipboard.readText()))
           .toBe(SUPPORT_EMAIL)
+
+        const icon = copy.locator('svg')
+        const brand = await resolveColour(page, 'var(--brand)')
+        const tint = await resolveColour(
+          page,
+          'color-mix(in oklab, var(--brand) 10%, transparent)'
+        )
+        await expect(icon).toHaveCSS('color', brand)
+        await copy.hover()
+        await expect(copy).toHaveCSS('background-color', tint)
+        await expect(icon).toHaveCSS('color', brand)
       })
     }
   }

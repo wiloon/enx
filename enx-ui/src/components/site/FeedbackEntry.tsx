@@ -214,7 +214,7 @@ function SignedOutDialog({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="text-brand aria-disabled:opacity-50"
+                className="text-brand hover:bg-brand/10 hover:text-brand aria-disabled:opacity-50 dark:hover:bg-brand/10"
                 aria-label={copy?.copyEmail ?? 'Copy support email'}
                 title={copy?.copyEmail ?? 'Copy support email'}
                 aria-disabled={copyStatus === 'pending'}
@@ -223,10 +223,7 @@ function SignedOutDialog({
                 <Copy aria-hidden />
               </Button>
               {/* Reserve the localized confirmation width in every state. */}
-              <span
-                aria-hidden
-                className="invisible col-start-3 row-start-1"
-              >
+              <span aria-hidden className="invisible col-start-3 row-start-1">
                 {copiedLabel}
               </span>
               <p
