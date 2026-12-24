@@ -219,7 +219,7 @@ func TestPronunciationIndexCommands(t *testing.T) {
 		{"mismatched evidence key", `INSERT INTO evidence SELECT 'other', page_id, candidate FROM evidence WHERE key='went'`, "invalid stored evidence"},
 		{"noncanonical evidence key", `INSERT INTO evidence SELECT 'OTHER', page_id, json_set(candidate, '$.key', 'OTHER') FROM evidence WHERE key='went'`, "invalid stored evidence"},
 		{"orphan evidence", `INSERT INTO evidence SELECT 'other', 999, json_set(candidate, '$.key', 'other') FROM evidence WHERE key='went'`, "missing Commons recording 999"},
-		{"orphan recording", `DELETE FROM evidence WHERE key='went'`, "Commons recording 4 has no evidence"},
+		{"orphan recording", `DELETE FROM evidence WHERE key='went'`, "no evidence for Commons recording 4"},
 		{"file on multiple pages", `INSERT INTO evidence SELECT 'other', 1, json_set(candidate, '$.key', 'other') FROM evidence WHERE key='went'`, "multiple Commons pages"},
 		{"conflicting evidence", `INSERT INTO evidence SELECT key, page_id, json_set(candidate, '$.recording.ipa', '/different/') FROM evidence WHERE key='went'`, "conflicting stored evidence"},
 	} {

@@ -130,7 +130,7 @@ func checkStoredEvidence(ctx context.Context, db *sql.DB, pages map[int64]bool) 
 	}
 	for page, hasEvidence := range pages {
 		if !hasEvidence {
-			return fmt.Errorf("Commons recording %d has no evidence", page)
+			return fmt.Errorf("no evidence for Commons recording %d", page)
 		}
 	}
 	var conflict bool
