@@ -203,7 +203,7 @@ function SignedOutDialog({
             <p className="text-sm text-muted-foreground">
               {copy?.emailUs ?? 'Or contact us by email'}
             </p>
-            <div className="grid grid-cols-[minmax(0,max-content)_max-content_max-content] items-center gap-x-1">
+            <div className="grid grid-cols-[minmax(0,max-content)_max-content_max-content] items-center gap-x-1.5 text-xs">
               <a
                 href={`mailto:${contactEmail}`}
                 className="min-w-0 select-text break-all text-sm text-brand hover:underline active:opacity-80 focus-visible:outline-2 focus-visible:outline-ring"
@@ -225,15 +225,15 @@ function SignedOutDialog({
               {/* Reserve the localized confirmation width in every state. */}
               <span
                 aria-hidden
-                className="invisible col-start-3 row-start-1 text-sm"
+                className="invisible col-start-3 row-start-1"
               >
                 {copiedLabel}
               </span>
               <p
                 role="status"
-                className={`text-sm text-muted-foreground ${
+                className={`text-muted-foreground ${
                   copyStatus === 'failed'
-                    ? 'col-span-3 row-start-2'
+                    ? 'col-span-3 row-start-2 text-sm'
                     : 'col-start-3 row-start-1'
                 }`}
               >
