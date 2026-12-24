@@ -36,6 +36,7 @@ type Config struct {
 	Metrics           Metrics           `mapstructure:"metrics"`
 	Ecdict            Ecdict            `mapstructure:"ecdict"`
 	Wiktionary        Wiktionary        `mapstructure:"wiktionary"`
+	Pronunciation     Pronunciation     `mapstructure:"pronunciation"`
 	Resend            Resend            `mapstructure:"resend"`
 	Beta              Beta              `mapstructure:"beta"`
 	App               App               `mapstructure:"app"`
@@ -101,6 +102,10 @@ type Metrics struct {
 // Wiktionary is the read-only Wiktionary file English-English lookups read
 // (ADR-131). An empty DBPath leaves English-English unavailable.
 type Wiktionary struct {
+	DBPath string `mapstructure:"db_path"`
+}
+
+type Pronunciation struct {
 	DBPath string `mapstructure:"db_path"`
 }
 
@@ -975,6 +980,7 @@ func defaults() map[string]any {
 	set("ecdict.sampling", false)
 
 	set("wiktionary.db_path", "")
+	set("pronunciation.db_path", "")
 
 	set("resend.api-key", "")
 	set("resend.from", "Catglish <no-reply@catglish.com>")
@@ -1117,6 +1123,7 @@ var envBindings = map[string]string{
 	"ecdict.sampling": "ECDICT_SAMPLING",
 
 	"wiktionary.db_path": "WIKTIONARY_DB_PATH",
+	"pronunciation.db_path": "PRONUNCIATION_DB_PATH",
 
 	"resend.api-key":             "RESEND_API_KEY",
 	"resend.from":                "RESEND_FROM",

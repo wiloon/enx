@@ -37,6 +37,7 @@ import (
 	"enx-api/preferences"
 	prefadapters "enx-api/preferences/adapters"
 	preferenceshttp "enx-api/preferences/httpapi"
+	pronunciationhttp "enx-api/pronunciation/httpapi"
 	"enx-api/ratelimit"
 	"enx-api/reader"
 	"enx-api/reader/saving"
@@ -293,10 +294,11 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// Per-user request rate limit (ADR-060): right after clerkAuth, which
 	// puts the local user id in the context; a refused request does no
 	// further work.
-	apiGroup.Use(middleware.RateLimit(ratelimit.NewMemoryLimiter(ratelimit.Limits{
+	requestRates := ratelimit.Limits{
 		RequestsPerSecond: cfg.RateLimit.RequestsPerSecond,
 		Burst:             cfg.RateLimit.Burst,
-	}, nil), m))
+	}
+	apiGroup.Use(middleware.RateLimit(ratelimit.NewMemoryLimiter(requestRates, nil), m))
 	// Carries X-Enx-Tz-Offset down to dictionary.WordLookups, which stores
 	// it on each lookup event so the event's local day is known (ADR-059
 	// Decision 1).
@@ -304,6 +306,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// Carries Accept-Language down to the preference read, which infers a
 	// first-time user's explanation language from it (ADR-129 Decision 2).
 	apiGroup.Use(middleware.AcceptLanguage())
+	apiGroup.POST("/pronunciation/recording", pronunciationhttp.Recording)
 	{
 		// translate
 		apiGroup.GET("/translate", lookupHandler.Translate)
@@ -530,10 +533,7 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// for no user, behind a per-IP request rate (the ADR-060 rule, its own
 	// buckets), a per-IP and a per-device daily limit.
 	anonLookups := dictionary.NewAnonymousLookups(dictionaryService,
-		ratelimit.NewMemoryLimiter(ratelimit.Limits{
-			RequestsPerSecond: cfg.RateLimit.RequestsPerSecond,
-			Burst:             cfg.RateLimit.Burst,
-		}, nil),
+		ratelimit.NewMemoryLimiter(requestRates, nil),
 		dictionary.NewMemoryIPDailyCounter(), adapters.NewAnonymousDeviceUsage(db),
 		dictionary.AnonymousLimits{
 			Enabled:     cfg.AnonymousLookup.Enabled,
@@ -545,6 +545,11 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	}
 	router.POST("/api/anonymous/dictionary/entry",
 		dictionaryhttp.NewAnonymousHandler(anonLookups, cfg.AnonymousLookup.ClientIPHeader).Entry)
+	speakerRate := middleware.RateLimitByKey(ratelimit.NewMemoryLimiter(requestRates, nil), m, func(c *gin.Context) string {
+		return dictionary.ClientKey(middleware.RequestIP(c, cfg.AnonymousLookup.ClientIPHeader))
+	})
+	router.POST("/api/anonymous/pronunciation/recording",
+		pronunciationhttp.RequireAnonymousAccess(cfg.AnonymousLookup.Enabled), speakerRate, pronunciationhttp.Recording)
 
 	// Site-wide user numbers for Grafana's Infinity datasource (ADR-058
 	// Decision 4). Not in apiGroup: Grafana has no Clerk session and presents
