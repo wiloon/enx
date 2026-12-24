@@ -15,12 +15,29 @@ const (
 	indexBuilderVersion = "1"
 )
 
-const indexSchema = `
-CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
-CREATE TABLE recordings (page_id INTEGER PRIMARY KEY, commons TEXT NOT NULL);
-CREATE TABLE evidence (key TEXT NOT NULL, page_id INTEGER NOT NULL REFERENCES recordings, candidate TEXT NOT NULL);
-CREATE UNIQUE INDEX pronunciation_lookup ON evidence(key, page_id, candidate);
+const (
+	indexMetaDDL       = `CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID`
+	indexRecordingsDDL = `CREATE TABLE recordings (page_id INTEGER PRIMARY KEY, commons TEXT NOT NULL)`
+	indexEvidenceDDL   = `CREATE TABLE evidence (key TEXT NOT NULL, page_id INTEGER NOT NULL REFERENCES recordings, candidate TEXT NOT NULL)`
+	indexLookupDDL     = `CREATE UNIQUE INDEX pronunciation_lookup ON evidence(key, page_id, candidate)`
+	indexSchema        = indexMetaDDL + ";" + indexRecordingsDDL + ";" + indexEvidenceDDL + ";" + indexLookupDDL
+)
+
+// Only positive recording-local claims can disagree. Entry context is not
+// evidence of the pronunciation or sense spoken by a recording.
+const conflictingRecordingEvidence = `
+SELECT key, page_id FROM evidence GROUP BY key, page_id
+HAVING count(DISTINCT nullif(trim(candidate ->> '$.recording.ipa'), '')) > 1
+    OR count(DISTINCT nullif(trim(candidate ->> '$.recording.accent'), '')) > 1
+    OR count(DISTINCT nullif(trim(candidate ->> '$.recording.pos'), '')) > 1
+    OR count(DISTINCT nullif(trim(candidate ->> '$.recording.sense'), '')) > 1
+    OR count(DISTINCT nullif((SELECT json_group_array(value ORDER BY value)
+        FROM json_each(candidate, '$.recording.tags') WHERE type <> 'null'), '[]')) > 1
 `
+
+func validIndexKey(key string) bool {
+	return strings.TrimSpace(key) != "" && key == wordform.PronunciationKey(key)
+}
 
 type IndexOptions struct{ Candidates, Snapshot, Out string }
 
@@ -80,7 +97,7 @@ func writeIndex(ctx context.Context, path, candidates string, outcomes map[strin
 		if candidate.Key == "" || row.Status != "available" {
 			return nil
 		}
-		if strings.TrimSpace(candidate.Key) == "" || candidate.Key != wordform.PronunciationKey(candidate.Key) {
+		if !validIndexKey(candidate.Key) {
 			return fmt.Errorf("invalid pronunciation key %q", candidate.Key)
 		}
 		commons, err := json.Marshal(row)
@@ -108,18 +125,8 @@ func writeIndex(ctx context.Context, path, candidates string, outcomes map[strin
 	case !strings.EqualFold(snapshot.CandidateSHA256, provenance.CandidateSHA256):
 		return errors.New("mismatched candidate_sha256")
 	}
-	// Only positive recording-local claims can disagree. Entry context is not
-	// evidence of the pronunciation or sense spoken by a recording.
 	_, err = tx.ExecContext(ctx, `
-DELETE FROM evidence WHERE (key, page_id) IN (
-	SELECT key, page_id FROM evidence GROUP BY key, page_id
-	HAVING count(DISTINCT nullif(trim(candidate ->> '$.recording.ipa'), '')) > 1
-	    OR count(DISTINCT nullif(trim(candidate ->> '$.recording.accent'), '')) > 1
-	    OR count(DISTINCT nullif(trim(candidate ->> '$.recording.pos'), '')) > 1
-	    OR count(DISTINCT nullif(trim(candidate ->> '$.recording.sense'), '')) > 1
-	    OR count(DISTINCT nullif((SELECT json_group_array(value ORDER BY value)
-	        FROM json_each(candidate, '$.recording.tags') WHERE type <> 'null'), '[]')) > 1
-);
+DELETE FROM evidence WHERE (key, page_id) IN (`+conflictingRecordingEvidence+`);
 DELETE FROM recordings WHERE page_id NOT IN (SELECT page_id FROM evidence);
 `)
 	if err != nil {

@@ -147,8 +147,7 @@ func readSnapshotCandidates(ctx context.Context, path string, visit func(recordi
 			if err := decoder.Decode(&row); err != nil {
 				return err
 			}
-			if strings.TrimSpace(row.File) == "" || strings.ContainsAny(row.File, "/\\\r\n") ||
-				strings.TrimSpace(row.Entry.Word) == "" || row.Recording == nil {
+			if !validCandidateEvidence(row) {
 				return errors.New("candidate requires file, entry.word and a recording object")
 			}
 			if string(fields["key"]) == "null" {
@@ -170,6 +169,11 @@ func readSnapshotCandidates(ctx context.Context, path string, visit func(recordi
 	}
 	slices.Sort(keys)
 	return keys, footer, err
+}
+
+func validCandidateEvidence(row recordingCandidate) bool {
+	return strings.TrimSpace(row.File) != "" && !strings.ContainsAny(row.File, "/\\\r\n") &&
+		strings.TrimSpace(row.Entry.Word) != "" && row.Recording != nil
 }
 
 func validMediaURL(raw string) bool {

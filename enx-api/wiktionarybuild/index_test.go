@@ -166,7 +166,19 @@ func TestPronunciationIndexCommands(t *testing.T) {
 		{"schema", `UPDATE meta SET value='2' WHERE key='schema_version'`, "incompatible"},
 		{"media", `UPDATE recordings SET commons=json_set(commons,'$.url','https://example.com/a.ogg')`, "invalid stored"},
 		{"credit", `UPDATE recordings SET commons=json_set(commons,'$.credit.display.text','') WHERE page_id=1`, "invalid stored"},
-		{"index", `DROP INDEX pronunciation_lookup`, "no such index"},
+		{"missing index", `DROP INDEX pronunciation_lookup`, "incompatible schema pronunciation_lookup"},
+		{"wrong index columns", `DROP INDEX pronunciation_lookup; CREATE UNIQUE INDEX pronunciation_lookup ON evidence(page_id, key, candidate)`, "incompatible schema pronunciation_lookup"},
+		{"nonunique index", `DROP INDEX pronunciation_lookup; CREATE INDEX pronunciation_lookup ON evidence(key, page_id, candidate)`, "incompatible schema pronunciation_lookup"},
+		{"partial index", `DROP INDEX pronunciation_lookup; CREATE UNIQUE INDEX pronunciation_lookup ON evidence(key, page_id, candidate) WHERE key != ''`, "incompatible schema pronunciation_lookup"},
+		{"table definition", `ALTER TABLE evidence ADD COLUMN extra TEXT`, "incompatible schema evidence"},
+		{"invalid evidence JSON", `INSERT INTO evidence VALUES ('other', 1, '{')`, "invalid stored evidence"},
+		{"missing entry context", `INSERT INTO evidence VALUES ('other', 1, '{"key":"other","file":"lead-us","recording":{}}')`, "invalid stored evidence"},
+		{"mismatched evidence key", `INSERT INTO evidence SELECT 'other', page_id, candidate FROM evidence WHERE key='went'`, "invalid stored evidence"},
+		{"noncanonical evidence key", `INSERT INTO evidence SELECT 'OTHER', page_id, json_set(candidate, '$.key', 'OTHER') FROM evidence WHERE key='went'`, "invalid stored evidence"},
+		{"orphan evidence", `INSERT INTO evidence SELECT 'other', 999, json_set(candidate, '$.key', 'other') FROM evidence WHERE key='went'`, "missing Commons recording 999"},
+		{"orphan recording", `DELETE FROM evidence WHERE key='went'`, "Commons recording 4 has no evidence"},
+		{"file on multiple pages", `INSERT INTO evidence SELECT 'other', 1, json_set(candidate, '$.key', 'other') FROM evidence WHERE key='went'`, "multiple Commons pages"},
+		{"conflicting evidence", `INSERT INTO evidence SELECT key, page_id, json_set(candidate, '$.recording.ipa', '/different/') FROM evidence WHERE key='went'`, "conflicting stored evidence"},
 	} {
 		t.Run(bad.name, func(t *testing.T) {
 			if err := os.WriteFile(opts.Out, original, 0o600); err != nil {
@@ -180,7 +192,7 @@ func TestPronunciationIndexCommands(t *testing.T) {
 			if err := errors.Join(err, db.Close()); err != nil {
 				t.Fatal(err)
 			}
-			if msg, err := run(check...); err == nil || !strings.Contains(msg, bad.want) {
+			if msg, err := run(check[:len(check)-1]...); err == nil || !strings.Contains(msg, bad.want) {
 				t.Fatalf("check = %v, %s, want %q", err, msg, bad.want)
 			}
 		})

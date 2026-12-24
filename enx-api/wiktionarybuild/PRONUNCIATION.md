@@ -149,8 +149,9 @@ whole candidate JSONL (`candidate_sha256`), whole snapshot JSONL
 (`snapshot_sha256`) and snapshot outcome bytes (`outcomes_sha256`). The builder
 checks both JSONL footers, their matching candidate provenance and exact-byte
 digests, and requires one outcome for every original file, including keyless
-files. Open the artifact read-only and require the supported metadata and lookup
-index. Builds publish to a new path atomically.
+files. The checker opens the artifact read-only and verifies the supported
+metadata, table definitions, and unique lookup index on `(key, page_id, candidate)`.
+Builds publish to a new path atomically.
 
 `recordings(page_id, commons)` stores canonical Commons identity and eligible
 media and credit fields as snapshot JSON without the original `file`. Use the
@@ -170,7 +171,10 @@ FROM evidence e INDEXED BY pronunciation_lookup JOIN recordings r USING (page_id
 WHERE e.key = ? ORDER BY e.page_id, e.candidate;
 ```
 
-Group the returned evidence by page ID. The checker runs this query for the fixed
+Group the returned evidence by page ID. Before reporting coverage, the checker
+validates stored evidence across the artifact, including normalized keys,
+page references in both directions, original-file identity, and recording conflicts.
+It then runs the query for the fixed
 sample `lead, read, went, go, dog’s, dog, running, runs, colour, color`, covering
 heteronyms, inflections, possessives, US/UK spelling and expected fixture misses.
 Coverage is forms with an eligible recording divided by ten, with zero-hit forms
