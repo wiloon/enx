@@ -67,6 +67,55 @@ func TestPronunciationIndexReplay(t *testing.T) {
 	}
 }
 
+func runBuildCommand(args ...string) (string, error) {
+	cmd := exec.Command("go", append([]string{"run"}, args...)...)
+	cmd.Dir = ".."
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func TestLegacyPronunciationCommands(t *testing.T) {
+	t.Run("pronunciation-only", func(t *testing.T) {
+		input := gzipped(t, []byte(`{"lang_code":"en","word":"dog","sounds":[{"audio":"dog.ogg"}]}`))
+		opts := pronunciationOptions(t, input)
+		if out, err := runBuildCommand("./cmd/wiktionary-build", "-pronunciation-only",
+			"-input="+opts.Input, "-out="+opts.Out, "-source-date="+opts.SourceDate); err != nil {
+			t.Fatalf("extract candidates: %v\n%s", err, out)
+		}
+		got, err := os.ReadFile(opts.Out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf(`{"key":"dog","file":"dog.ogg","entry":{"word":"dog"},"recording":{"audio":"dog.ogg"}}
+{"format_version":1,"source_date":"2026-10-30","input_sha256":"%x"}
+`, sha256.Sum256(input))
+		if string(got) != want {
+			t.Fatalf("candidate JSONL = %s, want %s", got, want)
+		}
+	})
+	t.Run("pronunciation-snapshot", func(t *testing.T) {
+		// A footer-only candidate stream requires no Commons requests.
+		dir := t.TempDir()
+		input, output := filepath.Join(dir, "empty candidates.jsonl"), filepath.Join(dir, "empty snapshot.jsonl")
+		if err := os.WriteFile(input, []byte(snapshotFooter), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := runBuildCommand("./cmd/wiktionary-build", "-pronunciation-snapshot",
+			"-input="+input, "-out="+output); err != nil {
+			t.Fatalf("prepare snapshot: %v\n%s", err, out)
+		}
+		got, err := os.ReadFile(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf(`{"format_version":1,"candidate_provenance":%s,"candidate_sha256":"%x","outcomes_sha256":"%x"}`+"\n",
+			strings.TrimSpace(snapshotFooter), sha256.Sum256([]byte(snapshotFooter)), sha256.Sum256(nil))
+		if string(got) != want {
+			t.Fatalf("snapshot JSONL = %s, want %s", got, want)
+		}
+	})
+}
+
 func TestPronunciationIndexCommands(t *testing.T) {
 	var candidates, outcomes strings.Builder
 	for i, file := range []string{"lead-us", "alias", "lead-uk", "went", "dog", "uncertain", "read", "missing", "unsupported"} {
@@ -112,16 +161,10 @@ func TestPronunciationIndexCommands(t *testing.T) {
 	opts := indexReplay(t, candidates.String(), outcomes.String(), nil)
 	build := []string{"./cmd/pronunciation-build", "-candidates=" + opts.Candidates, "-snapshot=" + opts.Snapshot, "-out=" + opts.Out}
 	check := []string{"./cmd/pronunciation-check", "-file=" + opts.Out, "-show-evidence"}
-	run := func(args ...string) (string, error) {
-		cmd := exec.Command("go", append([]string{"run"}, args...)...)
-		cmd.Dir = ".."
-		out, err := cmd.CombinedOutput()
-		return string(out), err
-	}
-	if out, err := run(build...); err != nil {
+	if out, err := runBuildCommand(build...); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	out, err := run(check...)
+	out, err := runBuildCommand(check...)
 	if err != nil {
 		t.Fatalf("check: %v\n%s", err, out)
 	}
@@ -141,10 +184,10 @@ func TestPronunciationIndexCommands(t *testing.T) {
 	if err := os.WriteFile(opts.Snapshot, []byte("invalid"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if msg, err := run(build...); err == nil || !strings.Contains(msg, "already exists") {
+	if msg, err := runBuildCommand(build...); err == nil || !strings.Contains(msg, "already exists") {
 		t.Fatalf("second build: %v, %s", err, msg)
 	}
-	if msg, err := run(append(build[:len(build)-1], "-out="+opts.Out+".bad")...); err == nil || !strings.Contains(msg, "invalid character") {
+	if msg, err := runBuildCommand(append(build[:len(build)-1], "-out="+opts.Out+".bad")...); err == nil || !strings.Contains(msg, "invalid character") {
 		t.Fatalf("malformed snapshot: %v, %s", err, msg)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -152,7 +195,7 @@ func TestPronunciationIndexCommands(t *testing.T) {
 	if err := RunPronunciationIndex(ctx, opts); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled build: %v", err)
 	}
-	if after, err := run(check...); err != nil || after != out {
+	if after, err := runBuildCommand(check...); err != nil || after != out {
 		t.Fatalf("failed or canceled build changed the artifact: %v\n%s", err, after)
 	}
 	if names := dirNames(t, filepath.Dir(opts.Out)); strings.Join(names, ",") != "candidates,pronunciation.db,snapshot" {
@@ -192,7 +235,7 @@ func TestPronunciationIndexCommands(t *testing.T) {
 			if err := errors.Join(err, db.Close()); err != nil {
 				t.Fatal(err)
 			}
-			if msg, err := run(check[:len(check)-1]...); err == nil || !strings.Contains(msg, bad.want) {
+			if msg, err := runBuildCommand(check[:len(check)-1]...); err == nil || !strings.Contains(msg, bad.want) {
 				t.Fatalf("check = %v, %s, want %q", err, msg, bad.want)
 			}
 		})
