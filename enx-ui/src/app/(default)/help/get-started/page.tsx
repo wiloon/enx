@@ -85,6 +85,10 @@ export default function GetStartedPage() {
           on that page.
         </p>
         <p>
+          <Link href="/help/word-lookup">Look up words while reading</Link> to
+          learn how to use and dismiss the word popover.
+        </p>
+        <p>
           If you have already completed or skipped setup, Welcome may show the
           finished page. You can still try the sample article there.
         </p>

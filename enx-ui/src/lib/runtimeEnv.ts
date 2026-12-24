@@ -80,6 +80,11 @@ export function serverReviewMode(): boolean {
   )
 }
 
+// Deployment policy served to compatible extensions by /popup-policy.
+export function serverPopupStatsEnabled(): boolean {
+  return process.env.ENX_POPUP_STATS_ENABLED === 'true'
+}
+
 export function reviewMode(): boolean {
   return runtimeEnv('REVIEW_MODE') === 'true'
 }

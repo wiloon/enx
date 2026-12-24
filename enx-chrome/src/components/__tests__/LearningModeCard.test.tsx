@@ -27,7 +27,9 @@ describe('LearningModeCard', () => {
   it('offers "Read with Catglish" while off, and enables on click', () => {
     const { onEnable, onTurnOff } = setup('off')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Read with Catglish' }))
+    const enable = screen.getByRole('button', { name: 'Read with Catglish' })
+    expect(enable).toHaveClass('shadow-sm', 'shadow-brand/15')
+    fireEvent.click(enable)
 
     expect(onEnable).toHaveBeenCalledTimes(1)
     expect(onTurnOff).not.toHaveBeenCalled()
@@ -78,7 +80,7 @@ describe('LearningModeCard', () => {
         status === 'on' || status === 'turning-off'
           ? screen.getByTestId('learning-mode-card')
           : screen.getByTestId('learning-mode-enable')
-      expect(root).toHaveClass('h-13')
+      expect(root).toHaveClass('h-11')
       expect(root).not.toHaveClass('py-2.5')
     }
   )

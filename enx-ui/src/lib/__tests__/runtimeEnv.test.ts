@@ -1,5 +1,5 @@
 import { withServerEnv } from '@/test/serverEnv'
-import { serverRuntimeEnv } from '../runtimeEnv'
+import { serverPopupStatsEnabled, serverRuntimeEnv } from '../runtimeEnv'
 
 describe('UI_DEFAULT_LANGUAGE in the injected env', () => {
   const original = process.env.UI_DEFAULT_LANGUAGE
@@ -117,4 +117,26 @@ describe('China runtime configuration', () => {
     delete process.env.AUTH_PROVIDER
     expect(serverRuntimeEnv().REVIEW_MODE).toBe('')
   })
+})
+
+describe('popup statistics at runtime', () => {
+  withServerEnv({})
+
+  it.each([
+    [undefined, false],
+    ['', false],
+    ['false', false],
+    ['yes', false],
+    ['TRUE', false],
+    [' true ', false],
+    ['true', true],
+  ])(
+    'enables popup statistics for %j only on explicit opt-in',
+    (setting, enabled) => {
+      if (setting === undefined) delete process.env.ENX_POPUP_STATS_ENABLED
+      else process.env.ENX_POPUP_STATS_ENABLED = setting
+
+      expect(serverPopupStatsEnabled()).toBe(enabled)
+    }
+  )
 })

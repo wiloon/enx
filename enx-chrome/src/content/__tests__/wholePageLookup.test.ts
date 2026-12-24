@@ -576,7 +576,7 @@ describe('selection lookup exclusions (#664)', () => {
     it.each([
       ['a phrase', 'A boxed dog'],
       ['a sentence', 'A boxed dog sits.'],
-      ['an over-long selection', prose(400)],
+      ['an over-long selection', prose(1001)],
     ])(
       'selecting %s inside [contenteditable] shows no button or hint',
       async (_name, text) => {

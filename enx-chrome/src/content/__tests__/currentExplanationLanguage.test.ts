@@ -13,6 +13,8 @@ import {
   standDownContentScripts,
 } from '@/test/contentPageDriver'
 
+import { PREFERENCES_CACHE_KEY } from '@/lib/serverPreferences'
+
 jest.mock('@/config/env')
 
 const runtimeSent = () =>
@@ -26,7 +28,9 @@ const configurePreferences = (language: 'en' | 'zh-Hans', enabled: boolean) => (
 const mockBackground = (answer: (type?: string) => unknown) =>
   (chrome.runtime.sendMessage as jest.Mock).mockImplementation(
     ({ type }, callback) => {
-      const response = Promise.resolve(answer(type))
+      const result = answer(type)
+      const response = Promise.resolve(type === 'learningAccess'
+        ? { access: 'signed-in', subject: 'user-a', ...(result as object) } : result)
       if (callback) void response.then(callback)
       return response
     }
@@ -74,6 +78,42 @@ describe('the tab current explanation language over messages', () => {
       switchEnabled: true,
     })
     expect(await choose('zh-Hans')).toEqual({ success: true })
+  })
+
+  it('clears a visit override when switching back to the confirmed default', async () => {
+    const send = await loadContentScript()
+    mockBackground(() => configurePreferences('zh-Hans', true))
+    await send({ action: 'refreshExplanationLanguagePreferences' })
+    await send({ action: 'setCurrentExplanationLanguage', explanationLanguage: 'en' })
+    await send({ action: 'setCurrentExplanationLanguage', explanationLanguage: 'zh-Hans' })
+    mockBackground(() => configurePreferences('en', true))
+    await send({ action: 'refreshExplanationLanguagePreferences' })
+    expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({ switchEnabled: true })
+  })
+
+  it.each([false, true])('recognizes an externally saved default when clearing a visit override (failed refresh: %s)', async failedRefresh => {
+    const send = await loadContentScript()
+    mockBackground(() => configurePreferences('zh-Hans', true))
+    await send({ action: 'refreshExplanationLanguagePreferences' })
+    await send({ action: 'setCurrentExplanationLanguage', explanationLanguage: 'en' })
+    if (failedRefresh) {
+      mockBackground(type => type === 'getPreferences'
+        ? { success: false, error: 'Could not reach the server' }
+        : { success: true, access: 'signed-in' }
+      )
+      expect(await send({ action: 'refreshExplanationLanguagePreferences' }))
+        .toMatchObject({ ok: false, reason: 'unavailable' })
+    }
+    for (const [listener] of (chrome.storage.onChanged.addListener as jest.Mock).mock.calls) {
+      listener({ [PREFERENCES_CACHE_KEY]: { newValue: { owner: 'user-a', data: languagePreferences('en', true) } } }, 'local')
+    }
+    await settle()
+    await send({ action: 'setCurrentExplanationLanguage', explanationLanguage: 'zh-Hans' })
+    expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({
+      explanationLanguage: 'zh-Hans', switchEnabled: true,
+    })
+    await send({ action: 'setCurrentExplanationLanguage', explanationLanguage: 'en' })
+    expect(await send({ action: 'getCurrentExplanationLanguage' })).toEqual({ switchEnabled: true })
   })
 
   it.each(['accountChanged', 'sessionExpired'])(

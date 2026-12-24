@@ -204,12 +204,12 @@ tasks:
         vars: { TARGET: dev, URL: '{{.URL}}', WATCH: '{{.WATCH}}' }
 
   chrome:run:homelab:
-    desc: "On main, pull the latest changes, then build this checkout's extension against HomeLab (enx-api.wiloon.lab) and open Chromium on HomeLab's sample article. URL=/app or URL=https://… for another page, WATCH=true to rebuild on change, REINSTALL_EXTENSION=true to reinstall ENX, CLEAR_ENX_DATA=true to clear ENX browser data"
+    desc: "On main, pull the latest changes, then build this checkout's extension against HomeLab (enx-api.wiloon.lab) and open Chromium at the last saved reading position in HomeLab Tomeshelf. URL=/reader/sample or URL=https://… for another page, WATCH=true to rebuild on change, REINSTALL_EXTENSION=true to reinstall ENX, CLEAR_ENX_DATA=true to clear ENX browser data"
     aliases: [dev:chrome, dev]
     cmds:
       - task: git:pull:main
       - task: chrome:launch
-        vars: { TARGET: homelab, URL: '{{.URL}}', WATCH: '{{.WATCH}}', REINSTALL_EXTENSION: '{{.REINSTALL_EXTENSION}}', CLEAR_ENX_DATA: '{{.CLEAR_ENX_DATA}}' }
+        vars: { TARGET: homelab, URL: '{{.URL | default "https://tomeshelf.wiloon.lab/resume"}}', WATCH: '{{.WATCH}}', REINSTALL_EXTENSION: '{{.REINSTALL_EXTENSION}}', CLEAR_ENX_DATA: '{{.CLEAR_ENX_DATA}}' }
 
   chrome:run:homelab-test:
     desc: "On main, pull the latest changes, then build this checkout's extension against the HomeLab test copy (enx-api-test.wiloon.lab, fake AI) and open Chromium on its sample article. URL=/app or URL=https://… for another page, WATCH=true to rebuild on change"

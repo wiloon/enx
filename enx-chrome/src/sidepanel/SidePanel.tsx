@@ -16,6 +16,7 @@ import {
 } from '@/lib/phraseConfirmPosition'
 import '@/index.css'
 import CurrentExplanationLanguage from './CurrentExplanationLanguage'
+import { usePanelExplanationLanguage } from '@/hooks/usePanelExplanationLanguage'
 import {
   ArrowPathRoundedSquareIcon,
   SpeakerWaveIcon,
@@ -518,6 +519,31 @@ function WordHeading({
           <span className="sr-only">{lookupCountLabel(loadCount)}</span>
         </span>
       )}
+    </div>
+  )
+}
+
+function WordGroup({
+  variants,
+  nested = false,
+  renderCard,
+}: {
+  variants: WordCardData[]
+  nested?: boolean
+  renderCard: (card: WordCardData, grouped: boolean) => ReactNode
+}) {
+  if (variants.length === 1) return renderCard(variants[0], false)
+  return (
+    <div
+      data-testid={`sidepanel-word-group-${variants[0].word}`}
+      className={
+        nested
+          ? 'border-l-2 border-brand/60 py-0.5 pl-3 space-y-2'
+          : 'rounded-lg border border-border bg-background px-3 py-2.5 space-y-2'
+      }
+    >
+      <WordHeading card={variants[0]} variants={variants} />
+      {variants.map(card => renderCard(card, true))}
     </div>
   )
 }
@@ -1113,50 +1139,39 @@ function SentenceBlock({
           data-testid="sidepanel-sentence-words"
           className="space-y-2 pb-1.5"
         >
-          {groupWordCards(entry.words).map(variants => {
-            const grouped = variants.length > 1
-            const cards = variants.map(card => {
-              const id = cardId(card)
-              return (
-                <WordCard
-                  key={id}
-                  card={card}
-                  expanded={expandedWords.has(panelCardKey(entry.id, id))}
-                  onToggleExpand={() =>
-                    onToggleExpand(panelCardKey(entry.id, id))
-                  }
-                  onRemove={() => onRemoveWord(entry.id, id)}
-                  onRetryContext={() => onRetryContext(entry.id, id)}
-                  onRetryDictionary={() => onRetryDictionary(entry.id, id)}
-                  shownAbove={sentenceErrorText}
-                  nested
-                  grouped={grouped}
-                  onWordClick={(word, context) =>
-                    onWordClick(word, context, entry.id, id)
-                  }
-                  flash={flashKey === panelCardKey(entry.id, id)}
-                />
-              )
-            })
-            return grouped ? (
-              <div
-                key={cardId(variants[0])}
-                className="border-l-2 border-brand/60 py-0.5 pl-3 space-y-2"
-              >
-                <WordHeading card={variants[0]} variants={variants} />
-                {cards}
-              </div>
-            ) : (
-              cards[0]
-            )
-          })}
+          {groupWordCards(entry.words).map(variants => (
+            <WordGroup
+              key={cardId(variants[0])}
+              variants={variants}
+              nested
+              renderCard={(card, grouped) => {
+                const id = cardId(card)
+                return (
+                  <WordCard
+                    key={id}
+                    card={card}
+                    expanded={expandedWords.has(panelCardKey(entry.id, id))}
+                    onToggleExpand={() => onToggleExpand(panelCardKey(entry.id, id))}
+                    onRemove={() => onRemoveWord(entry.id, id)}
+                    onRetryContext={() => onRetryContext(entry.id, id)}
+                    onRetryDictionary={() => onRetryDictionary(entry.id, id)}
+                    shownAbove={sentenceErrorText}
+                    nested
+                    grouped={grouped}
+                    onWordClick={(word, context) => onWordClick(word, context, entry.id, id)}
+                    flash={flashKey === panelCardKey(entry.id, id)}
+                  />
+                )
+              }}
+            />
+          ))}
         </div>
       )}
     </div>
   )
 }
 
-function SidePanelContent() {
+function SidePanelContent({ effectiveLanguage }: { effectiveLanguage: ExplanationLanguage | undefined }) {
   // The tab this panel belongs to, written into its URL by whoever opened it
   // (ADR-050). Undefined only for a stray panel with no owning tab -- that
   // one stays on the empty state and reads no tab's keys.
@@ -1633,6 +1648,7 @@ function SidePanelContent() {
                       type: 'getOneWord',
                       word,
                       refresh,
+                      ...(language && { explanationLanguage: language }),
                     }).then(checkAccountFreshness)
                   )
                   // A clear during recovery pauses the next POST as well.
@@ -1654,6 +1670,7 @@ function SidePanelContent() {
                 onDefinition: ecp => {
                   const definition: Partial<WordCardData> = {
                     ...cardDefinition(ecp),
+                    ...(language && { explanationLanguage: language }),
                     dictionaryStatus: 'loaded',
                     dictionaryError: undefined,
                     dictionaryErrorHttpStatus: undefined,
@@ -2029,21 +2046,23 @@ function SidePanelContent() {
   }, [flash])
 
   const handleWordClick = useCallback<WordClick>(
-    (rawWord, text, sentenceId, sourceId) =>
+    (rawWord, text, sentenceId, sourceId) => {
+      if (!effectiveLanguage) return
       runAction(async id => {
         const result = await store.clickWord(
           id,
           rawWord,
           text,
           sentenceId,
-          assumedLanguage,
+          effectiveLanguage,
           sourceId
         )
         if (result.flash)
           setFlash({ key: panelCardKey(sentenceId, result.flash) })
         return result
-      }),
-    [runAction, store]
+      })
+    },
+    [runAction, store, effectiveLanguage]
   )
 
   // Where each loaded card's span pairs sit in its two texts. A card being
@@ -2185,10 +2204,11 @@ function SidePanelContent() {
     )
   }
 
+  const groups = groupWordCards(entries)
   return (
     <div ref={listRef} className="px-4 pb-4 text-sm">
       {/* Top-level entries only: a sentence's nested words belong to it. */}
-      <PanelToolbar label={`History · ${entries.length}`}>
+      <PanelToolbar label={`History · ${groups.length}`}>
         <button
           type="button"
           data-testid="sidepanel-clear-all"
@@ -2210,9 +2230,10 @@ function SidePanelContent() {
         </button>
       </PanelToolbar>
 
-      <div className="space-y-3">
-        {entries.map(entry =>
-          entry.kind === 'sentence' ? (
+      <div data-testid="sidepanel-history-entries" className="space-y-3">
+        {groups.map(variants => {
+          const entry = variants[0]
+          return entry.kind === 'sentence' ? (
             <SentenceBlock
               key={entry.id}
               entry={entry}
@@ -2230,29 +2251,26 @@ function SidePanelContent() {
               onPairPointer={handlePairPointer}
             />
           ) : (
-            <WordCard
+            <WordGroup
               key={cardId(entry)}
-              card={entry}
-              expanded={expandedWords.has(
-                panelCardKey(undefined, cardId(entry))
+              variants={variants.filter(card => card.kind === 'word')}
+              renderCard={(card, grouped) => (
+                <WordCard
+                  key={cardId(card)}
+                  card={card}
+                  grouped={grouped}
+                  expanded={expandedWords.has(panelCardKey(undefined, cardId(card)))}
+                  onToggleExpand={() => toggleExpanded(panelCardKey(undefined, cardId(card)))}
+                  onRemove={() => handleRemoveCard(undefined, cardId(card))}
+                  onRetryContext={() => handleRetryContextTranslation(undefined, cardId(card))}
+                  onRetryDictionary={() => handleRetryDictionary(undefined, cardId(card))}
+                  onWordClick={(word, context) => handleWordClick(word, context, undefined, cardId(card))}
+                  flash={flash?.key === panelCardKey(undefined, cardId(card))}
+                />
               )}
-              onToggleExpand={() =>
-                toggleExpanded(panelCardKey(undefined, cardId(entry)))
-              }
-              onRemove={() => handleRemoveCard(undefined, cardId(entry))}
-              onRetryContext={() =>
-                handleRetryContextTranslation(undefined, cardId(entry))
-              }
-              onRetryDictionary={() =>
-                handleRetryDictionary(undefined, cardId(entry))
-              }
-              onWordClick={(word, context) =>
-                handleWordClick(word, context, undefined, cardId(entry))
-              }
-              flash={flash?.key === panelCardKey(undefined, cardId(entry))}
             />
           )
-        )}
+        })}
       </div>
     </div>
   )
@@ -2273,10 +2291,11 @@ export default function SidePanel() {
     document.addEventListener('pointerdown', dismiss, true)
     return () => document.removeEventListener('pointerdown', dismiss, true)
   }, [tabId])
+  const language = usePanelExplanationLanguage(tabId)
   return (
     <>
-      <CurrentExplanationLanguage key={tabId} tabId={tabId} />
-      <SidePanelContent />
+      <CurrentExplanationLanguage key={tabId} language={language} />
+      <SidePanelContent effectiveLanguage={language.effective} />
     </>
   )
 }

@@ -1,6 +1,8 @@
 // Shared chrome.storage.session bag + navigator.locks mock for SidePanel
 // tests under ADR-090 (history writes and the panel-alive lock).
 
+import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
+
 type StorageChangeListener = (
   changes: { [key: string]: chrome.storage.StorageChange },
   areaName: string
@@ -9,8 +11,35 @@ type StorageChangeListener = (
 export function installPanelHistoryChrome(options?: {
   tabId?: number
   onStorageChange?: StorageChangeListener
+  preferencesLanguage?: () => ExplanationLanguage
 }) {
   const tabId = options?.tabId ?? 7
+  const preferencesLanguage = options?.preferencesLanguage
+  if (preferencesLanguage) {
+    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
+    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
+      async (_tab, message) => {
+        if (message.action !== 'refreshExplanationLanguagePreferences')
+          return undefined
+        return {
+          ok: true,
+          data: {
+            explanationLanguage: {
+              value: null,
+              effective: preferencesLanguage(),
+              editable: true,
+            },
+            aiWordFallback: { value: null, effective: true, editable: true },
+            aiWordFallbackNoticeAck: {
+              value: null,
+              effective: false,
+              editable: true,
+            },
+          },
+        }
+      }
+    )
+  }
   const sessionBag: Record<string, unknown> = {}
   const storageChangeListeners: StorageChangeListener[] = []
   const fireStorageChange: StorageChangeListener = (changes, areaName) => {

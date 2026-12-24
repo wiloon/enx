@@ -10,7 +10,11 @@ import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import { createErrorReporter } from '@/lib/errorReporting'
 import { readThemePreference } from '@/config/preferences'
 import { writeThemePreference } from './themePreferenceWriter'
-import { refreshThemePolicy, reconcileThemePolicy } from './themePolicy'
+import {
+  refreshPopupPolicy,
+  refreshThemePolicy,
+  reconcileThemePolicy,
+} from './themePolicy'
 import { loadWorkerSdk } from './sentrySdk'
 import { createEnvelopeForwarder } from './sentryForwarder'
 import { readBuildEnv } from '@/config/buildEnv'
@@ -39,6 +43,9 @@ import {
 } from '@/lib/dictionaryEntries'
 import {
   PREFERENCES_CACHE_KEY,
+  isPreferences,
+  publishPreferences,
+  preferencesForOwner,
   type PreferencesData,
 } from '@/lib/serverPreferences'
 import { wordKey } from '@/lib/wordHighlight'
@@ -186,7 +193,11 @@ let anonymousDeviceId = createAnonymousDeviceId(localStore)
 
 const getAuthClient = (): Promise<AuthClient> => {
   if (!authClientPromise) {
-    authClientPromise = authAdapter.createClient()
+    const current = Promise.resolve(authAdapter.createClient()).catch(error => {
+      if (authClientPromise === current) authClientPromise = null
+      throw error
+    })
+    authClientPromise = current
   }
   return authClientPromise
 }
@@ -204,6 +215,8 @@ export const __resetClerkClientCacheForTests = (): void => {
   learningAccess = makeLearningAccess()
   anonymousDeviceId = createAnonymousDeviceId(localStore)
   resetAssumedExplanationLanguage()
+  preferenceTail = Promise.resolve({ success: false })
+  pendingPreferenceRead = undefined
 }
 
 // Test-only: a worker restart drops the writer's pending actions.
@@ -484,7 +497,15 @@ const makeAccountSession = () =>
     writeOwner: async owner => {
       await chrome.storage.session.set({ [ACCOUNT_SESSION_OWNER_KEY]: owner })
     },
-    invalidate: cause => notifyAccountChange(cause),
+    invalidate: async cause => {
+      dictionaryCacheGeneration++
+      resetAssumedExplanationLanguage()
+      // Fence readers immediately while an interrupted publication is discarded.
+      await Promise.all([
+        notifyAccountChange(cause),
+        pendingPreferencePublication,
+      ])
+    },
   })
 let accountSession = makeAccountSession()
 
@@ -580,6 +601,8 @@ export interface ApiRequestPolicy {
   // false: a gateway 503 is answered at once (the prefetch, which no one
   // waits on, asks again on the click instead).
   gatewayRetry?: boolean
+  // An operation admitted before entering this helper can supply its fence.
+  current?: () => boolean
 }
 
 const isNetworkFailure = (error: unknown): boolean =>
@@ -589,7 +612,7 @@ const isNetworkFailure = (error: unknown): boolean =>
 export const makeApiRequest = async (
   endpoint: string,
   options: RequestInit = {},
-  { retry = false, gatewayRetry = true }: ApiRequestPolicy = {}
+  { retry = false, gatewayRetry = true, current = () => true }: ApiRequestPolicy = {}
 ): Promise<ApiRequestResult> => {
   // An API call proves the worker is alive; refresh the heartbeat so the next
   // cold boot can report how long this instance had been gone (swlog.ts).
@@ -625,7 +648,7 @@ export const makeApiRequest = async (
   const responseIsCurrent = async () => {
     const pending = pendingSessionSync
     if (pending) await pending.catch(joinLatestCheck).catch(() => {})
-    return requestIsCurrent()
+    return current() && requestIsCurrent()
   }
   let forceRefresh = false
   const waitToRetry = createRetryWaiter({
@@ -637,7 +660,7 @@ export const makeApiRequest = async (
 
   try {
     for (let attempt = 1; ; attempt++) {
-      if (!requestIsCurrent()) throw new SessionChanged()
+      if (!current() || !requestIsCurrent()) throw new SessionChanged()
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         // Every call carries the user's UTC offset so the server can file
@@ -1202,6 +1225,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   const handleAsync = async () => {
     try {
       switch (request.type || request.action) {
+        case 'refreshPopupPolicy':
+          return await refreshPopupPolicy()
         case 'refreshThemePolicy':
           return await refreshThemePolicy()
         case 'setThemePreference':
@@ -1419,13 +1444,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             asExplanationLanguage(request.explanationLanguage)
           )
 
-        case 'getPreferences': {
-          const response = await makeApiRequest('/api/me/preferences')
-          if (response.success && response.data) {
-            noteAssumedFromPreferences(response.data as PreferencesData)
-          }
-          return response
-        }
+        case 'getPreferences':
+          return await coordinatePreferences(undefined, request.fresh === true)
 
         case 'updatePreferences':
           return await handleUpdatePreferences(request.changes)
@@ -1525,9 +1545,8 @@ const SIGNIN_RETURN_HOLD_MS = config.environment === 'test' ? 0 : 3000
 
 const accountSignedOut = async () => {
   resetAuthSession()
-  await accountSession.clear('signed-out')
-  dictionaryCacheGeneration++
   resetAssumedExplanationLanguage()
+  await accountSession.clear('signed-out')
   try {
     await workerDictionaryCache().clear()
   } catch {
@@ -1692,12 +1711,14 @@ chrome.runtime.onMessageExternal.addListener(
       return false
     }
 
-    // ADR-047 Decision 4: read-only, for /welcome's checklist. Signed-in
-    // state comes from the page's own Clerk, not from here.
+    // ADR-047 Decision 4: read-only, for /welcome's checklist. The
+    // activation requirement follows the extension's learning access policy.
     if (type === 'enx:status') {
       void (async () => {
         // Answer even if Chrome can't say: the page reads a missing answer
         // as "not installed".
+        const generation = sessionGeneration
+        const capability = learningAccess.requiresSignInForLearningMode()
         const isOnToolbar = await chrome.action
           .getUserSettings()
           .then(settings => settings.isOnToolbar)
@@ -1708,10 +1729,15 @@ chrome.runtime.onMessageExternal.addListener(
         } catch {
           // Older or unavailable commands API must not suppress status.
         }
+        const requiresSignInForLearningMode = await capability
         sendResponse({
           ok: true,
           version: chrome.runtime.getManifest().version,
           isOnToolbar,
+          ...(requiresSignInForLearningMode !== undefined &&
+          generation === sessionGeneration
+            ? { requiresSignInForLearningMode }
+            : {}),
           ...(shortcut ? { shortcut } : {}),
         })
       })()
@@ -1814,6 +1840,7 @@ let dictionaryCacheGeneration = 0
 // preferences or entries answer says otherwise.
 let assumedExplanationLanguage: ExplanationLanguage = 'zh-Hans'
 let assumedLanguageReady: Promise<void> | undefined
+let assumedLanguageCurrent: (() => boolean) | undefined
 // Set when preferences or a response authoritatively notes the language, so a
 // slow chrome.storage read started earlier cannot overwrite it with a stale
 // cached copy.
@@ -1822,6 +1849,7 @@ let assumedLanguageAuthoritative = false
 const resetAssumedExplanationLanguage = () => {
   assumedExplanationLanguage = 'zh-Hans'
   assumedLanguageReady = undefined
+  assumedLanguageCurrent = undefined
   assumedLanguageAuthoritative = false
 }
 
@@ -1830,6 +1858,7 @@ const noteAssumedLanguage = (value: unknown) => {
   if (!parsed) return
   assumedExplanationLanguage = parsed
   assumedLanguageAuthoritative = true
+  assumedLanguageCurrent = accountSession.capture()
   assumedLanguageReady ??= Promise.resolve()
 }
 
@@ -1838,22 +1867,29 @@ const noteAssumedFromPreferences = (data: PreferencesData | null) => {
     data?.explanationLanguage?.effective
   )
   assumedLanguageAuthoritative = true
+  assumedLanguageCurrent = accountSession.capture()
   assumedLanguageReady ??= Promise.resolve()
 }
 
-const ensureAssumedLanguage = () =>
-  (assumedLanguageReady ??= (async () => {
+const ensureAssumedLanguage = async () => {
+  if (pendingSessionSync) await getSyncedSession().catch(() => {})
+  if (assumedLanguageCurrent && !assumedLanguageCurrent()) {
+    resetAssumedExplanationLanguage()
+  }
+  return (assumedLanguageReady ??= (async () => {
     try {
+      const account = captureAuthenticatedAccount()
+      assumedLanguageCurrent = account.current
+      const owner = await account.subject()
       const stored = await chrome.storage.local.get(PREFERENCES_CACHE_KEY)
-      if (assumedLanguageAuthoritative) return
-      const cached = stored[PREFERENCES_CACHE_KEY]
-      if (cached && typeof cached === 'object') {
-        noteAssumedFromPreferences(cached as PreferencesData)
-      }
+      if (!account.current() || assumedLanguageAuthoritative) return
+      const cached = preferencesForOwner(stored[PREFERENCES_CACHE_KEY], owner)
+      if (cached) noteAssumedFromPreferences(cached)
     } catch {
       /* Keep the default. */
     }
   })())
+}
 
 const workerDictionaryCache = () =>
   (dictionaryCacheInstance ??= createDictionaryCache(
@@ -1933,7 +1969,9 @@ const handleGetOneWord = async (
       ? (response.data[0] as { ExplanationLanguage?: unknown } | undefined)
           ?.ExplanationLanguage
       : undefined
-    if (!requestLanguage) noteAssumedLanguage(responseLanguage)
+    if (!requestLanguage && generation === dictionaryCacheGeneration) {
+      noteAssumedLanguage(responseLanguage)
+    }
     const storeAs = requestLanguage
       ? (asExplanationLanguage(responseLanguage) ?? requestLanguage)
       : storageLanguageForResponse(responseLanguage)
@@ -2508,14 +2546,60 @@ const handleUpdatePreferences = async (changes: unknown) => {
   if (!changes || typeof changes !== 'object' || Array.isArray(changes)) {
     return { success: false, error: 'No preference changes were provided' }
   }
-  const response = await makeApiRequest('/api/me/preferences', {
-    method: 'PUT',
-    body: JSON.stringify(changes),
-  })
-  if (response.success && response.data) {
-    noteAssumedFromPreferences(response.data as PreferencesData)
+  return coordinatePreferences({ method: 'PUT', body: JSON.stringify(changes) })
+}
+
+// Reserve each operation at receipt, including its authentication scope.
+// Only the last pending read can be shared: a queued write ends its boundary.
+let preferenceTail: Promise<ApiRequestResult> = Promise.resolve({ success: false })
+let pendingPreferencePublication: Promise<void> | undefined
+let pendingPreferenceRead: { current: () => boolean; result: Promise<ApiRequestResult> } | undefined
+
+const coordinatePreferences = (options?: RequestInit, fresh = false): Promise<ApiRequestResult> => {
+  if (!options && !fresh && pendingPreferenceRead?.current()) return pendingPreferenceRead.result
+  const account = captureAuthenticatedAccount()
+  const session = getSyncedSession()
+    .then(client => ({ owner: client.subject(), signedIn: client.hasSession() }))
+    .catch(() => null)
+  const changed = (): ApiRequestResult => accountSession.sessionLost()
+    ? { success: false, sessionExpired: true, error: 'Not signed in' }
+    : { success: false, error: ACCOUNT_CHANGED_MESSAGE }
+  const run = async (): Promise<ApiRequestResult> => {
+    const client = await session
+    if (!account.current()) return changed()
+    if (!client) return { success: false, error: SIGN_IN_SERVICE_UNREACHABLE_MESSAGE }
+    const owner = client.owner
+    if (!owner || !client.signedIn) {
+      return { success: false, sessionExpired: true, error: 'Not signed in' }
+    }
+    const response = await makeApiRequest('/api/me/preferences', options, {
+      current: account.current,
+    })
+    if (!response.success) return response
+    if (!account.current()) return changed()
+    if (isPreferences(response.data)) {
+      pendingPreferencePublication = (async () => {
+        await publishPreferences(owner, response.data)
+        if (!account.current()) await chrome.storage.local.remove(PREFERENCES_CACHE_KEY)
+      })()
+      try {
+        await pendingPreferencePublication
+      } finally {
+        pendingPreferencePublication = undefined
+      }
+      if (!account.current()) return changed()
+      noteAssumedFromPreferences(response.data)
+    }
+    return response
   }
-  return response
+  const result = preferenceTail.then(run, run)
+  preferenceTail = result
+  const read = options ? undefined : { current: account.current, result }
+  pendingPreferenceRead = read
+  void result.finally(() => {
+    if (pendingPreferenceRead === read) pendingPreferenceRead = undefined
+  }).catch(() => {})
+  return result
 }
 
 const handleSavePage = async (page?: { url: string; title: string }) => {

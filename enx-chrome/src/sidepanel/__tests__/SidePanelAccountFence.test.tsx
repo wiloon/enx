@@ -33,6 +33,8 @@ jest.mock('@/lib/assumedLanguageQuery', () => ({
   assumedLanguage: async () => 'zh-Hans',
 }))
 jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
+jest.mock('../CurrentExplanationLanguage', () => () => null)
+jest.mock('@/hooks/usePanelExplanationLanguage', () => jest.requireActual('@/test/fakePanelExplanationLanguage'))
 
 import { createClient } from '@/test/fakeWorkerAuth'
 // jscpd:ignore-end (the shared test header ends here)

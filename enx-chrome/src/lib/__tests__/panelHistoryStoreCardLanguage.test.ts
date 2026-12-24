@@ -1,5 +1,5 @@
-// ADR-146 Decision 3: a follow-up call made on a card uses that card's
-// explanation language, not the preference and not the current language.
+// ADR-159: explicit word clicks follow the current explanation language;
+// automatic and retry requests keep the original card language.
 
 import {
   createPanelHistoryStore,
@@ -74,12 +74,12 @@ const seeded = async (entries: PanelEntry[]) => {
 const sent = (plan: PlannedRequest[]) =>
   plan.map(p => ({ type: p.type, language: p.explanationLanguage }))
 
-describe('clickWord uses the language of the card it is clicked in', () => {
+describe('clickWord uses the current explanation language', () => {
   it.each([
     ['zh-Hans', 'en'],
     ['en', 'zh-Hans'],
   ] as const)(
-    'a word in a %s sentence card is asked in its own language under a %s preference',
+    'a word in a %s sentence card is asked in the current %s language',
     async (card, preference) => {
       const store = await seeded([sentence({ chineseLanguage: card })])
       const result = await store.clickWord(
@@ -87,18 +87,81 @@ describe('clickWord uses the language of the card it is clicked in', () => {
         'cats',
         SENTENCE,
         SENTENCE_ID,
-        asking(preference)
+        preference
       )
       expect(sent(result.plan)).toEqual([
-        { type: 'fetchWordContext', language: card },
+        { type: 'fetchWordContext', language: preference },
       ])
       const nested = findSentence(result.state.entries, SENTENCE_ID)!.words
       expect(nested).toHaveLength(1)
-      expect(nested[0].explanationLanguage).toBe(card)
+      expect(nested[0].explanationLanguage).toBe(preference)
+      const second = await store.clickWord(TAB, 'cats', SENTENCE, SENTENCE_ID, card)
+      expect(sent(second.plan)).toEqual([{ type: 'fetchWordContext', language: card }])
+      const again = await store.clickWord(TAB, 'cats', SENTENCE, SENTENCE_ID, preference)
+      expect(again.plan).toEqual([])
+      expect(findSentence(again.state.entries, SENTENCE_ID)).toMatchObject({
+        chinese: 'cats', chineseLanguage: card, words: [
+          expect.objectContaining({ explanationLanguage: preference }),
+          expect.objectContaining({ explanationLanguage: card }),
+        ],
+      })
     }
   )
 
-  it('a word clicked inside an en word card is asked in en', async () => {
+  it.each(['en', 'zh-Hans'] as const)('reuses a loading %s variant and flashes its group above the source', async language => {
+    const other = language === 'en' ? 'zh-Hans' : 'en'
+    const store = await seeded([sentence({}, [
+      word('cats', { explanationLanguage: other }),
+      word('alpha'),
+      word('cats', { explanationLanguage: language, contextStatus: 'loading' }),
+    ])])
+    const result = await store.clickWord(TAB, 'cats', 'alpha cats', SENTENCE_ID, language, 'alpha')
+    expect(result.plan).toEqual([])
+    expect(result.flash).toBe(wordCardId('cats', language))
+    expect(findSentence(result.state.entries, SENTENCE_ID)!.words.map(w => w.word)).toEqual(['cats', 'alpha', 'cats'])
+  })
+
+  it.each(['en', 'zh-Hans'] as const)('flashes the top-level %s variant when its group is above the source', async language => {
+    const entries = [topWord('cats'), topWord('alpha'), topWord('cats', { explanationLanguage: 'en' })]
+    const store = await seeded(entries)
+    const result = await store.clickWord(TAB, 'cats', 'alpha cats', undefined, language, 'alpha')
+    expect(result.plan).toEqual([])
+    expect(result.flash).toBe(wordCardId('cats', language))
+    expect(result.state.entries).toEqual(entries)
+  })
+
+  it('inserts a missing top-level variant directly below the visible source group', async () => {
+    const source = topWord('alpha')
+    const sourceEnglish = topWord('alpha', { explanationLanguage: 'en' })
+    const target = topWord('cats')
+    const between = sentence()
+    const store = await seeded([source, between, sourceEnglish, target])
+    const result = await store.clickWord(TAB, 'cats', 'alpha cats', undefined, 'en', wordCardId('alpha', 'en'))
+    expect(result.plan).toEqual([expect.objectContaining({ type: 'fetchWordContext', explanationLanguage: 'en', counts: true })])
+    expect(result.state.entries).toEqual([
+      source, target, expect.objectContaining({ word: 'cats', explanationLanguage: 'en' }), between, sourceEnglish,
+    ])
+  })
+
+  it('adds only the missing language to a group above and flashes it', async () => {
+    const store = await seeded([sentence({}, [word('cats'), word('alpha')])])
+    const result = await store.clickWord(TAB, 'cats', 'alpha cats', SENTENCE_ID, 'en', 'alpha')
+    expect(sent(result.plan)).toEqual([{ type: 'fetchWordContext', language: 'en' }])
+    expect(result.flash).toBe(wordCardId('cats', 'en'))
+    expect(findSentence(result.state.entries, SENTENCE_ID)!.words.map(w => w.word)).toEqual(['cats', 'cats', 'alpha'])
+  })
+
+  it('moves a nonadjacent group below the source together', async () => {
+    const store = await seeded([sentence({}, [
+      word('alpha'), word('beta'), word('cats'), word('gamma'),
+      word('cats', { explanationLanguage: 'en' }), word('delta'),
+    ])])
+    const result = await store.clickWord(TAB, 'cats', 'alpha cats', SENTENCE_ID, 'en', 'alpha')
+    expect(result.plan).toEqual([])
+    expect(findSentence(result.state.entries, SENTENCE_ID)!.words.map(w => w.word)).toEqual(['alpha', 'cats', 'cats', 'beta', 'gamma', 'delta'])
+  })
+
+  it('a word clicked inside an en word card is asked in the current zh-Hans', async () => {
     const source = topWord('alpha', { explanationLanguage: 'en' })
     const store = await seeded([source])
     const result = await store.clickWord(
@@ -106,34 +169,59 @@ describe('clickWord uses the language of the card it is clicked in', () => {
       'beta',
       'alpha beta',
       undefined,
-      asking('zh-Hans'),
+      'zh-Hans',
       wordCardId('alpha', 'en')
     )
     expect(sent(result.plan)).toEqual([
-      { type: 'fetchWordContext', language: 'en' },
+      { type: 'fetchWordContext', language: 'zh-Hans' },
     ])
     const added = result.state.entries.find(
       e => e.kind === 'word' && e.key === 'beta'
     ) as WordEntry
-    expect(added.explanationLanguage).toBe('en')
+    expect(added.explanationLanguage).toBe('zh-Hans')
   })
 
-  it('a sentence from history without a language asks in zh-Hans', async () => {
+  it('a sentence from legacy history asks in the current en language', async () => {
     const store = await seeded([sentence()])
     const result = await store.clickWord(
       TAB,
       'cats',
       SENTENCE,
       SENTENCE_ID,
-      asking('en')
+      'en'
     )
     expect(sent(result.plan)).toEqual([
-      { type: 'fetchWordContext', language: 'zh-Hans' },
+      { type: 'fetchWordContext', language: 'en' },
     ])
   })
 })
 
 describe('Retry uses the language of the card', () => {
+  it.each(['retry', 'resend'] as const)('%s combines only absorbed cards in the sentence language', async action => {
+    const failed = { absorbed: true, contextStatus: 'error' as const }
+    const store = await seeded([sentence({ status: 'error', chineseLanguage: 'en' }, [
+      word('cats', { ...failed, explanationLanguage: 'en' }),
+      word('cats', failed),
+    ])])
+    const result = action === 'retry'
+      ? await store.retrySentence(TAB, SENTENCE_ID)
+      : await store.claimSentenceEvent(TAB, { eventId: 'resend', sentence: SENTENCE, word: '' }, asking('en'))
+    expect(sent(result.plan)).toEqual([{ type: 'translateSentenceWithWords', language: 'en' }])
+    expect((result.plan[0] as CombinedPlan).words).toHaveLength(1)
+    expect(findCard(result.state.entries, SENTENCE_ID, 'cats')?.contextStatus).toBe('error')
+    const applied = await store.applySentenceWithWords(TAB, result.plan[0] as CombinedPlan, {
+      success: true, chinese: 'Cats are great', explanationLanguage: 'en',
+      words: [{ word: 'cats', chinese: 'felines', why: '' }],
+    })
+    expect(findCard(applied.state.entries, SENTENCE_ID, wordCardId('cats', 'en'))).toMatchObject({
+      contextStatus: 'loaded', contextChinese: 'felines', explanationLanguage: 'en',
+    })
+    expect(findCard(applied.state.entries, SENTENCE_ID, 'cats')?.contextStatus).toBe('error')
+    const retry = await store.retryContext(TAB, SENTENCE_ID, 'cats')
+    expect(sent(retry.plan)).toEqual([{ type: 'fetchContextTranslation', language: 'zh-Hans' }])
+    expect(findCard(retry.state.entries, SENTENCE_ID, 'cats')?.contextStatus).toBe('loading')
+  })
+
   it.each(['en', 'zh-Hans'] as const)(
     'a %s sentence card that never got a reply retries in its language',
     async language => {

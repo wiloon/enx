@@ -42,6 +42,7 @@ import SidePanel from '../SidePanel'
 
 // The current-language switch has its own test and sends its own messages.
 jest.mock('../CurrentExplanationLanguage', () => () => null)
+jest.mock('@/hooks/usePanelExplanationLanguage', () => jest.requireActual('@/test/fakePanelExplanationLanguage'))
 
 type Listener = (
   message: { type?: string; action?: string },

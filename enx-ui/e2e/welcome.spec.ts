@@ -117,6 +117,35 @@ test.describe('/welcome (signed out)', () => {
     await expect(page).toHaveURL(/\/$/)
   })
 
+  for (const returning of [true, false]) {
+    test(`shows account actions for a ${returning ? 'returning' : 'new'} browser`, async ({
+      page,
+    }) => {
+      await stubUnpinnedExtension(page, true, returning)
+      await page.goto('/welcome')
+      const current = page.locator('ol > li[aria-current="step"]')
+      await expect(current.locator('p').first()).toHaveText(
+        returning ? 'Sign in' : 'Turn on Catglish'
+      )
+      const signIn = page.getByRole('link', { name: 'Sign in', exact: true })
+      const create = page.getByRole('link', {
+        name: 'Create free account',
+        exact: true,
+      })
+      await expect(signIn).toHaveAttribute(
+        'href',
+        '/sign-in?redirect_url=%2Fwelcome'
+      )
+      await expect(create).toHaveAttribute(
+        'href',
+        '/sign-up?redirect_url=%2Fwelcome'
+      )
+      if (returning) await expect(signIn).toHaveClass(/bg-brand/)
+      else await expect(signIn).not.toHaveClass(/bg-brand/)
+      await expect(create).not.toHaveClass(/bg-brand/)
+    })
+  }
+
   test('lets a pinned installer try a lookup on the sample article before the account step', async ({
     page,
   }) => {
@@ -447,6 +476,106 @@ test.describe('/welcome in Chinese (signed out)', () => {
 
 test.describe('/welcome (signed in)', { tag: '@signed-in' }, () => {
   skipWithoutLogin(test)
+
+  for (const finished of [false, true]) {
+    for (const locale of ['en', 'zh'] as const) {
+      for (const bound of [true, false]) {
+        test(`reading instructions: ${finished ? 'finished' : 'enable'}, ${locale}, ${bound ? 'bound' : 'unbound'}`, async ({
+          page,
+          signedIn,
+          baseURL,
+        }) => {
+          void signedIn
+          await page.setViewportSize({ width: 1280, height: 900 })
+          await page
+            .context()
+            .addCookies([
+              { name: 'catglish_ui_language', value: locale, url: baseURL! },
+            ])
+          await stubReturningUser(page, finished)
+          const key = locale === 'en' ? 'Alt+X' : 'Command+Shift+C'
+          await stubUnpinnedExtension(
+            page,
+            true,
+            undefined,
+            bound ? { bound: true, key } : { bound: false }
+          )
+          await page.goto('/welcome?src=install')
+          await expect(page.locator('html')).toHaveAttribute('lang', locale)
+          const region = finished
+            ? page
+                .getByRole('heading', {
+                  name: locale === 'en' ? "You're all set" : '一切就绪',
+                })
+                .locator('..')
+            : page.locator('[aria-current="step"]')
+          const instruction = region.locator('p').filter({
+            hasText:
+              locale === 'en' ? 'icon in your toolbar' : '点击工具栏中的',
+          })
+          const chip = instruction.getByText('Read with Catglish', {
+            exact: true,
+          })
+          const hint = region.getByText(
+            locale === 'en' ? `Or press ${key}` : `或按 ${key}`,
+            { exact: true }
+          )
+          const following = finished
+            ? region.getByRole('heading', {
+                name: locale === 'en' ? 'Something to read' : '推荐阅读',
+              })
+            : region.getByRole('img', { name: /Read with Catglish/ })
+          await expect(chip).toBeVisible()
+          await expect(following).toBeVisible()
+          if (bound) await expect(hint).toBeVisible()
+          else await expect(region.getByText(/^(Or press|或按)/)).toHaveCount(0)
+
+          const instructionBox = (await instruction.boundingBox())!
+          const followingBox = (await following.boundingBox())!
+          // The instructions wrap across lines without clipping the inline chip.
+          const wrapping = await instruction.evaluate((el) => {
+            const range = document.createRange()
+            range.selectNodeContents(el)
+            const bounds = el.getBoundingClientRect()
+            return {
+              multiline:
+                bounds.height > parseFloat(getComputedStyle(el).lineHeight),
+              contained: Array.from(range.getClientRects()).every(
+                (rect) =>
+                  rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1
+              ),
+            }
+          })
+          expect(wrapping).toEqual({ multiline: true, contained: true })
+
+          let groupBottom = instructionBox.y + instructionBox.height
+          if (bound) {
+            const hintBox = (await hint.boundingBox())!
+            const gap = hintBox.y - groupBottom
+            expect(gap).toBeGreaterThanOrEqual(4)
+            expect(gap).toBeLessThanOrEqual(8)
+            groupBottom = hintBox.y + hintBox.height
+            await expect(hint).toHaveCSS('font-size', '12px')
+            await expect(hint).toHaveCSS(
+              'color',
+              await region.evaluate((el) => {
+                const probe = document.createElement('span')
+                probe.className = 'text-muted-foreground'
+                el.appendChild(probe)
+                const color = getComputedStyle(probe).color
+                probe.remove()
+                return color
+              })
+            )
+          }
+          expect(followingBox.y - groupBottom).toBeCloseTo(
+            finished ? 24 : 12,
+            0
+          )
+        })
+      }
+    }
+  }
 
   test('Check setup opens a Chinese /welcome when the choice is zh', async ({
     page,

@@ -754,6 +754,72 @@ describe('bilingual legal pages', () => {
     expect(screen.getByRole('link', { name: /英文/ })).toBeInTheDocument()
   })
 
+  it.each([
+    [
+      'English',
+      DataSourcesPage,
+      /dictionary text/,
+      /each recording/,
+      /author/,
+      /source/,
+      /license/,
+      /player/,
+      /Wikimedia privacy policy/,
+      /reuse guidance/,
+    ],
+    [
+      'Chinese',
+      DataSourcesZhPage,
+      /词典文本/,
+      /每段录音/,
+      /作者/,
+      /来源/,
+      /许可证/,
+      /播放器/,
+      /Wikimedia 隐私政策/,
+      /复用指南/,
+    ],
+  ] as const)(
+    'credits Commons pronunciation recordings on the %s data-sources page',
+    (
+      _locale,
+      Page,
+      dictionary,
+      recording,
+      author,
+      source,
+      license,
+      player,
+      privacy,
+      reuse
+    ) => {
+      render(<Page />)
+      const section = sectionOf(screen.getByRole('main'), /Wikimedia Commons/)
+      for (const claim of [
+        dictionary,
+        recording,
+        author,
+        source,
+        license,
+        player,
+      ]) {
+        expect(section).toHaveTextContent(claim)
+      }
+      expect(
+        within(section).getByRole('link', { name: privacy })
+      ).toHaveAttribute(
+        'href',
+        'https://foundation.wikimedia.org/wiki/Policy:Privacy_policy'
+      )
+      expect(
+        within(section).getByRole('link', { name: reuse })
+      ).toHaveAttribute(
+        'href',
+        'https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia'
+      )
+    }
+  )
+
   // ADR-132: Wiktionary CC BY-SA 4.0 attribution on /data-sources.
   it.each([
     [
@@ -1657,6 +1723,55 @@ describe('global edition privacy policy: error reports', () => {
       delete process.env.EDITION
     }
   })
+
+  it.each([
+    ['global', 'en'],
+    ['global', 'zh'],
+    ['cn', 'en'],
+    ['cn', 'zh'],
+  ] as const)(
+    'discloses direct pronunciation media requests (%s edition, %s)',
+    async (edition, locale) => {
+      if (edition === 'cn') {
+        setRuntimeEnv({ EDITION: 'cn', UI_DEFAULT_LANGUAGE: 'zh' })
+        process.env.EDITION = 'cn'
+      }
+      try {
+        const { main } = await renderRoute('privacy', locale)
+        const disclosure = sectionOf(
+          main,
+          /Pronunciation recordings|真人发音录音/
+        )
+        const claims =
+          locale === 'en'
+            ? [
+                /only when you click/,
+                /directly from Wikimedia Commons/,
+                /selected recording URL/,
+                /IP address/,
+                /browser referrer/,
+                /where applicable/,
+                /browser speech synthesis/,
+                /do not deliberately send.*selected sentence.*account credentials/,
+              ]
+            : [
+                /仅在你主动点击/,
+                /直接从 Wikimedia Commons/,
+                /所选录音的 URL/,
+                /IP 地址/,
+                /浏览器来源信息/,
+                /适用时/,
+                /浏览器语音合成/,
+                /不会主动发送.*所选句子.*账号凭据/,
+              ]
+        for (const claim of claims) expect(disclosure).toHaveTextContent(claim)
+        expect(main).toHaveTextContent('2026-12-23')
+      } finally {
+        setRuntimeEnv({})
+        delete process.env.EDITION
+      }
+    }
+  )
 
   it.each([
     ['global', 'en'],

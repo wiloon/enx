@@ -63,6 +63,36 @@ export default function DataSourcesPage() {
           {SITE.name}), with optional AI fallback when a word is missing.
         </p>
       </Section>
+
+      <Section heading="Wikimedia Commons pronunciation recordings">
+        <p>
+          Human pronunciation recordings come from Wikimedia Commons, separately
+          from the dictionary text. Each recording has its own license. The
+          player provides the author, source and license attribution for each
+          recording, with links to its source file page and license.
+        </p>
+        <p>
+          See the{' '}
+          <a
+            href="https://foundation.wikimedia.org/wiki/Policy:Privacy_policy"
+            className="underline underline-offset-4 hover:text-foreground"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Wikimedia privacy policy
+          </a>{' '}
+          and{' '}
+          <a
+            href="https://commons.wikimedia.org/wiki/Commons:Reusing_content_outside_Wikimedia"
+            className="underline underline-offset-4 hover:text-foreground"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Commons reuse guidance
+          </a>
+          .
+        </p>
+      </Section>
     </LegalPage>
   )
 }

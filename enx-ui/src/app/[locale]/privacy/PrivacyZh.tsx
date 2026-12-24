@@ -430,6 +430,16 @@ export default function PrivacyPolicyZhPage() {
         </p>
       </Section>
 
+      <Section heading="真人发音录音">
+        <p>
+          在网站和扩展中，仅在你主动点击发音按钮时，浏览器才可能直接从 Wikimedia
+          Commons 请求获得许可的音频。Wikimedia 会收到所选录音的 URL
+          和常规连接信息，包括 IP 地址及适用时的浏览器来源信息。
+          我们不会主动发送你的所选句子或账号凭据给媒体提供方。如果录音不可用或无法开始播放，则回退到浏览器语音合成。
+        </p>
+        {cn && <p>这些直接媒体请求可能涉及跨境传输。</p>}
+      </Section>
+
       <Section heading="支付">
         {cn ? (
           <p>
@@ -453,7 +463,7 @@ export default function PrivacyPolicyZhPage() {
           <p>
             我们的服务器和数据库运行在{' '}
             <Term>阿里云杭州地域（{CN_EDITION_PROFILE.hosting.region}）</Term>
-            ，位于中国大陆。上面列出的服务商也都在中国大陆运行，不涉及跨境传输。
+            ，位于中国大陆。上表中的服务商也都在中国大陆运行，通过这些服务商处理的数据不涉及跨境传输。直接发音媒体请求可能涉及跨境传输，见上文。
           </p>
         ) : (
           <p>

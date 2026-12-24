@@ -5,6 +5,9 @@ import {
 } from '@/config/preferences'
 import { sentenceSource } from '@/test/sentenceSource'
 import { deferred } from '@/test/deferred'
+import { createElement } from 'react'
+import { act, render, screen } from '@testing-library/react'
+import Options from '@/options/Options'
 import type { PendingSentenceContext } from '@/types'
 // Avoid loading the real env.ts (uses `import.meta`, which ts-jest can't parse
 // under CommonJS).
@@ -111,6 +114,7 @@ import type { AuthClient } from '@/lib/auth'
 import { TOGGLE_LEARNING_MODE_COMMAND } from '@/lib/learningModeCommand'
 import { sanitizePageUrl } from '@/lib/pageReport'
 import { ACCOUNT_CHANGED_MESSAGE } from '@/lib/panelAccountFence'
+import { readCachedPreferences, watchCachedPreferences } from '@/lib/serverPreferences'
 import {
   makeApiRequest,
   NETWORK_ERROR_MESSAGE,
@@ -308,16 +312,19 @@ describe.each(['options', 'website'])('theme writer via %s', channel => {
   })
 })
 
+const mockSignedInWorker = () => {
+  setClerkSession('clerk-session-jwt')
+  ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
+  ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
+  ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
+  ;(global.fetch as jest.Mock) = jest.fn()
+}
+
 describe('worker session calls reach the selected adapter', () => {
   beforeEach(() => {
     jest.resetAllMocks()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue(jsonResponse(200, {}))
+    mockSignedInWorker()
+    ;(fetch as jest.Mock).mockResolvedValue(jsonResponse(200, {}))
   })
 
   it('creates the client and reads the subject through the adapter', async () => {
@@ -372,11 +379,7 @@ beforeEach(() => {
 describe('background makeApiRequest / Clerk session token', () => {
   beforeEach(() => {
     jest.resetAllMocks()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
   })
 
   it('attaches the Clerk session token as a Bearer header', async () => {
@@ -1749,11 +1752,7 @@ describe('background onMessage / validateSession', () => {
 
   beforeEach(() => {
     jest.resetAllMocks()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
   })
 
   it('routes a popup session check through makeApiRequest and returns /api/me', async () => {
@@ -1801,21 +1800,204 @@ describe('background onMessage / validateSession', () => {
 
 // ADR-044: server-side preferences. The options page can't hold the session
 // token, so it asks the background to call /api/me/preferences.
-describe('background onMessage / getPreferences and updatePreferences (ADR-044)', () => {
-  const listener = onMessageListener
-  const call = (request: unknown) =>
-    new Promise(resolve => {
-      expect(listener(request, {}, resolve)).toBe(true)
-    })
+const callWorker = (request: unknown, sender = {}) =>
+  new Promise(resolve => {
+    expect(onMessageListener(request, sender, resolve)).toBe(true)
+  })
 
+describe('background onMessage / getPreferences and updatePreferences (ADR-044)', () => {
   beforeEach(() => {
     jest.resetAllMocks()
     __resetClerkClientCacheForTests()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
+  })
+
+  const prefs = (effective: boolean) => ({
+    aiWordFallback: { value: null, effective, editable: true },
+    aiWordFallbackNoticeAck: { value: null, effective: false, editable: true },
+  })
+
+  const holdPreferenceResponse = () => {
+    const first = deferred<ReturnType<typeof jsonResponse>>()
+    const started = deferred<void>()
+    const request = fetch as jest.Mock
+    request.mockImplementationOnce(() => {
+      started.resolve()
+      return first.promise
+    }).mockResolvedValue(jsonResponse(200, prefs(true)))
+    return { first, started, request }
+  }
+
+  it('shares overlapping reads but orders a read after a queued save', async () => {
+    const { first, started, request } = holdPreferenceResponse()
+    const read = callWorker({ type: 'getPreferences' }, { tab: { id: 1 } })
+    await started.promise
+    const shared = callWorker({ type: 'getPreferences' }, { tab: { id: 2 } })
+    const save = callWorker({ type: 'updatePreferences', changes: { aiWordFallback: true } })
+    const after = callWorker({ type: 'getPreferences' })
+    first.resolve(jsonResponse(200, prefs(false)))
+    expect(await read).toMatchObject({ success: true, data: prefs(false) })
+    expect(await shared).toEqual(await read)
+    expect(await save).toMatchObject({ success: true, data: prefs(true) })
+    expect(await after).toEqual(await save)
+    expect(request.mock.calls.map(([, init]) => init?.method)).toEqual([undefined, 'PUT', undefined])
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-server-preferences-cache': { owner: clerkUserId, data: prefs(true) },
+    })
+  })
+
+  it('refreshes mounted Options once behind a held read from another tab', async () => {
+    const request = jest.mocked(fetch)
+    request.mockResolvedValue(jsonResponse(200, prefs(false)))
+    jest.mocked(chrome.storage.local.get).mockResolvedValue({})
+    jest.mocked(chrome.runtime.sendMessage).mockImplementation((message, reply) => {
+      onMessageListener(message, {}, reply as (response: unknown) => void)
+    })
+    render(createElement(Options))
+    const checkbox = await screen.findByTestId('ai-word-fallback-toggle')
+    expect(checkbox).not.toBeChecked()
+
+    request.mockClear()
+    const { first, started } = holdPreferenceResponse()
+    const article = callWorker({ type: 'getPreferences' }, { tab: { id: 1 } })
+    await started.promise
+    // The held response captured the old value before Settings saved on the website.
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(request).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      first.resolve(jsonResponse(200, prefs(false)))
+      await article
+    })
+    expect(checkbox).toBeChecked()
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['sign-out', 'replacement'])('fences a pending read and queued save on %s', async transition => {
+    const { first, started } = holdPreferenceResponse()
+    const read = callWorker({ type: 'getPreferences' }, { tab: { id: 1 } })
+    await started.promise
+    const save = callWorker({ type: 'updatePreferences', changes: { aiWordFallback: true } })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(fetch).toHaveBeenCalledTimes(1)
+    if (transition === 'replacement') {
+      clerkUserId = 'user-b'
+      await callWorker({ type: 'learningAccess' })
+    } else {
+      await callWorker({ type: 'accountSignedOut' })
+    }
+    first.resolve(jsonResponse(200, prefs(false)))
+    expect(await read).toMatchObject({ success: false })
+    expect(await save).toMatchObject({ success: false })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(chrome.storage.local.set).not.toHaveBeenCalledWith(expect.objectContaining({
+      'enx-server-preferences-cache': expect.anything(),
+    }))
+    clerkUserId = 'user-a'
+  })
+
+  it.each(['sign-out', 'replacement'])('discards a storage publication delayed through %s', async transition => {
+    const key = 'enx-server-preferences-cache'
+    const started = deferred<void>()
+    const held = deferred<void>()
+    const stored: Record<string, unknown> = {
+      [key]: { owner: clerkUserId, data: prefs(false) },
+    }
+    jest.mocked(chrome.storage.local.get).mockImplementation(async () => stored)
+    jest.mocked(chrome.storage.local.set).mockImplementation(async items => {
+      if (key in items) {
+        started.resolve()
+        await held.promise
+      }
+      Object.assign(stored, items)
+    })
+    jest.mocked(chrome.storage.local.remove).mockImplementation(async () => {
+      delete stored[key]
+    })
+    jest.mocked(fetch).mockResolvedValue(jsonResponse(200, prefs(true)) as Response)
+    const read = callWorker({ type: 'getPreferences' })
+    await started.promise
+    const ownershipSent = deferred<void>()
+    const deliverOwnership = deferred<void>()
+    let ownershipResponses = 0
+    ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(async (message, callback) => {
+      if (message.type === 'learningAccess') {
+        const response = await callWorker(message)
+        expect(response).toMatchObject({ access: 'signed-in', subject: clerkUserId })
+        if (++ownershipResponses === 2) ownershipSent.resolve()
+        await deliverOwnership.promise
+        callback(response)
+      } else {
+        for (const [listener] of jest.mocked(chrome.runtime.onMessage.addListener).mock.calls) {
+          listener(message, {}, () => {})
+        }
+      }
+    })
+    const changed = jest.fn()
+    const stopWatching = watchCachedPreferences(changed)
+    const [storageListener] = jest.mocked(chrome.storage.onChanged.addListener).mock.calls.at(-1)!
+    storageListener({ [key]: { newValue: stored[key] } }, 'local')
+    const cached = readCachedPreferences()
+    await ownershipSent.promise
+    const ownerWriteStarted = deferred<void>()
+    const ownerWriteHeld = deferred<void>()
+    jest.mocked(chrome.storage.session.set).mockImplementation(async items => {
+      if ('enx-account-session-owner' in items) {
+        ownerWriteStarted.resolve()
+        await ownerWriteHeld.promise
+      }
+    })
+    if (transition === 'replacement') clerkUserId = 'user-b'
+    let transitioned = false
+    const invalidate = callWorker({ type: transition === 'replacement' ? 'learningAccess' : 'accountSignedOut' }).then(() => {
+      transitioned = true
+    })
+    await ownerWriteStarted.promise
+    deliverOwnership.resolve()
+    const cachedDuringCleanup = await cached
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const uiDuringOwnerWrite = changed.mock.calls.at(-1)?.[0]
+    ownerWriteHeld.resolve()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const transitionedBeforeCleanup = transitioned
+    held.resolve()
+    await invalidate
+    expect(await read).toMatchObject({ success: false })
+    expect(transitionedBeforeCleanup).toBe(false)
+    expect(stored[key]).toBeUndefined()
+    expect(cachedDuringCleanup).toBeNull()
+    expect(uiDuringOwnerWrite).toBeNull()
+    stopWatching()
+    if (transition === 'replacement') {
+      const newPreferences = { ...prefs(true), sentenceSpanPairs: { value: false, effective: false, editable: true } }
+      jest.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, newPreferences) as Response)
+      expect(await callWorker({ type: 'getPreferences' })).toMatchObject({ success: true, data: newPreferences })
+      expect(stored[key]).toEqual({ owner: 'user-b', data: newPreferences })
+    }
+    clerkUserId = 'user-a'
+  })
+
+  it('serializes concurrent writes and leaves the latest confirmed snapshot', async () => {
+    const { first, started, request } = holdPreferenceResponse()
+    const save = (effective: boolean) => callWorker({ type: 'updatePreferences', changes: { aiWordFallback: effective } })
+    const earlier = save(false)
+    await started.promise
+    const later = save(true)
+    await Promise.resolve()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    first.resolve(jsonResponse(200, prefs(false)))
+    expect(await earlier).toMatchObject({ data: prefs(false) })
+    expect(await later).toMatchObject({ data: prefs(true) })
+    expect(request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { aiWordFallback: false }, { aiWordFallback: true },
+    ])
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-server-preferences-cache': { owner: clerkUserId, data: prefs(true) },
+    })
   })
 
   it('getPreferences reads GET /api/me/preferences with the session token', async () => {
@@ -1824,7 +2006,7 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
     }
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(200, prefs))
 
-    const response = await call({ type: 'getPreferences' })
+    const response = await callWorker({ type: 'getPreferences' })
 
     expect(response).toEqual({ success: true, data: prefs })
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
@@ -1836,7 +2018,7 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
   it('updatePreferences sends the partial change as a PUT body', async () => {
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(200, {}))
 
-    await call({
+    await callWorker({
       type: 'updatePreferences',
       changes: { aiWordFallback: false, aiWordFallbackNoticeAck: null },
     })
@@ -1858,7 +2040,7 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
   ])(
     'updatePreferences refuses %s changes without calling the API',
     async (_name, changes) => {
-      const response = await call({ type: 'updatePreferences', changes })
+      const response = await callWorker({ type: 'updatePreferences', changes })
 
       expect(response).toMatchObject({ success: false })
       expect(global.fetch).not.toHaveBeenCalled()
@@ -1870,7 +2052,7 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
       jsonResponse(403, { message: 'Not entitled' }, false)
     )
 
-    const response = await call({
+    const response = await callWorker({
       type: 'updatePreferences',
       changes: { aiWordFallback: true },
     })
@@ -1886,7 +2068,7 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
     expireOnForcedMint()
     ;(global.fetch as jest.Mock).mockResolvedValue(jsonResponse(401, {}))
 
-    const response = await call({ type: 'getPreferences' })
+    const response = await callWorker({ type: 'getPreferences' })
 
     expect(response).toMatchObject({ success: false, sessionExpired: true })
   })
@@ -1894,27 +2076,17 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
 
 // ADR-045: the AI word fallback's second request.
 describe('background onMessage / defineWordWithAI (ADR-045)', () => {
-  const listener = onMessageListener
-  const call = (request: unknown) =>
-    new Promise(resolve => {
-      expect(listener(request, {}, resolve)).toBe(true)
-    })
-
   beforeEach(() => {
     jest.resetAllMocks()
     __resetClerkClientCacheForTests()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
   })
 
   it('POSTs only the word to /api/dictionary/ai-word', async () => {
     const body = { found: true, word: { English: 'rizzler' } }
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(200, body))
 
-    const response = await call({
+    const response = await callWorker({
       type: 'defineWordWithAI',
       word: '  rizzler  ',
       // Anything else a caller adds must never be forwarded.
@@ -1933,8 +2105,8 @@ describe('background onMessage / defineWordWithAI (ADR-045)', () => {
     ;(global.fetch as jest.Mock).mockResolvedValue(
       jsonResponse(200, { found: false })
     )
-    await call({ type: 'defineWordWithAI', word: 'rizzler', explanationLanguage: 'en' })
-    await call({ type: 'defineWordWithAI', word: 'rizzler', explanationLanguage: 'fr' })
+    await callWorker({ type: 'defineWordWithAI', word: 'rizzler', explanationLanguage: 'en' })
+    await callWorker({ type: 'defineWordWithAI', word: 'rizzler', explanationLanguage: 'fr' })
     const bodies = (global.fetch as jest.Mock).mock.calls.map(([, init]) =>
       JSON.parse(init.body)
     )
@@ -1951,7 +2123,7 @@ describe('background onMessage / defineWordWithAI (ADR-045)', () => {
     ['a number', 42],
     ['an object', { word: 'rizzler' }],
   ])('refuses %s word without calling the API', async (_name, word) => {
-    const response = await call({ type: 'defineWordWithAI', word })
+    const response = await callWorker({ type: 'defineWordWithAI', word })
 
     expect(response).toMatchObject({ success: false })
     expect(global.fetch).not.toHaveBeenCalled()
@@ -1967,7 +2139,7 @@ describe('background onMessage / defineWordWithAI (ADR-045)', () => {
       jsonResponse(status, { success: false, message }, false)
     )
 
-    const response = await call({ type: 'defineWordWithAI', word: 'rizzler' })
+    const response = await callWorker({ type: 'defineWordWithAI', word: 'rizzler' })
 
     expect(response).toEqual({ success: false, error: message, status })
   })
@@ -1996,7 +2168,7 @@ describe('background onMessage / defineWordWithAI (ADR-045)', () => {
       ;(global.fetch as jest.Mock).mockResolvedValue(response)
       jest.useFakeTimers()
       try {
-        const pending = call({ type: 'defineWordWithAI', word: 'rizzler' })
+        const pending = callWorker({ type: 'defineWordWithAI', word: 'rizzler' })
         await jest.runAllTimersAsync()
 
         expect(await pending).toEqual({
@@ -2014,7 +2186,7 @@ describe('background onMessage / defineWordWithAI (ADR-045)', () => {
     expireOnForcedMint()
     ;(global.fetch as jest.Mock).mockResolvedValue(jsonResponse(401, {}))
 
-    const response = await call({ type: 'defineWordWithAI', word: 'rizzler' })
+    const response = await callWorker({ type: 'defineWordWithAI', word: 'rizzler' })
 
     expect(response).toMatchObject({ success: false, sessionExpired: true })
   })
@@ -3593,6 +3765,9 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
       version: '1.2.3',
     })
     ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
+    jest
+      .mocked(chrome.action.getUserSettings)
+      .mockResolvedValue({ isOnToolbar: false })
   })
 
   const call = (
@@ -3633,6 +3808,170 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     expect(response).toEqual({ ok: true, version: '1.2.3' })
   })
 
+  it.each([
+    ['present', true, false],
+    ['absent', true, true],
+    ['absent', false, false],
+  ] as const)(
+    'reports the activation requirement for %s, previously signed in %s',
+    async (session, everSignedIn, required) => {
+      setClerkSession(session === 'present' ? 'clerk-session-jwt' : null)
+      jest.mocked(chrome.storage.local.get).mockResolvedValue({
+        'enx-ever-signed-in': everSignedIn,
+      })
+      jest
+        .mocked(chrome.action.getUserSettings)
+        .mockResolvedValue({ isOnToolbar: true })
+      expect(await call({ type: 'enx:status' })).toEqual({
+        ok: true,
+        version: '1.2.3',
+        isOnToolbar: true,
+        requiresSignInForLearningMode: required,
+      })
+    }
+  )
+
+  it.each(['unconfirmed session', 'failed load', 'failed storage'])(
+    'omits the activation requirement after %s and retries on the next poll',
+    async failure => {
+      jest.mocked(chrome.storage.local.get).mockResolvedValue({
+        'enx-ever-signed-in': true,
+      })
+      const client = fakeSessionClient()
+      if (failure === 'unconfirmed session') {
+        client.classifySession = jest
+          .fn()
+          .mockResolvedValueOnce('unconfirmed')
+          .mockResolvedValue('present')
+        createClient.mockResolvedValue(client)
+      } else if (failure === 'failed load') {
+        createClient.mockRejectedValueOnce(new Error('load failed'))
+      } else {
+        setClerkSession(null)
+        let failed = false
+        ;(chrome.storage.local.get as jest.Mock).mockImplementation(
+          async key => {
+            if (key === 'enx-ever-signed-in' && !failed) {
+              failed = true
+              throw new Error('storage failed')
+            }
+            return {}
+          }
+        )
+      }
+      const status = () => call({ type: 'enx:status' })
+      expect(await status()).toEqual({
+        ok: true,
+        version: '1.2.3',
+        isOnToolbar: false,
+      })
+      expect(await status()).toHaveProperty(
+        'requiresSignInForLearningMode',
+        false
+      )
+    }
+  )
+
+  it('answers before the website deadline and reports the delayed capability on a later poll', async () => {
+    jest.useFakeTimers()
+    try {
+      const auth = deferred<AuthClient>()
+      createClient.mockReturnValue(auth.promise)
+      const reply = jest.fn()
+      const status = () => call({ type: 'enx:status' })
+      void status().then(reply)
+      await jest.advanceTimersByTimeAsync(1500)
+      expect(reply).toHaveBeenCalledWith({
+        ok: true,
+        version: '1.2.3',
+        isOnToolbar: false,
+      })
+      const client = fakeSessionClient()
+      client.classifySession = jest
+        .fn()
+        .mockResolvedValueOnce('present')
+        .mockReturnValue(deferred<'present'>().promise)
+      auth.resolve(client)
+      await jest.advanceTimersByTimeAsync(0)
+      const later = jest.fn()
+      void status().then(later)
+      await jest.advanceTimersByTimeAsync(1500)
+      expect(later).toHaveBeenCalledWith(
+        expect.objectContaining({ requiresSignInForLearningMode: false })
+      )
+      const third = jest.fn()
+      void status().then(third)
+      await jest.advanceTimersByTimeAsync(1500)
+      expect(third).toHaveBeenCalledWith(
+        expect.objectContaining({ requiresSignInForLearningMode: false })
+      )
+      expect(client.classifySession).toHaveBeenCalledTimes(1)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it.each([100, 1500])(
+    'invalidates a delayed capability across a session change after %i ms',
+    async delay => {
+      jest.useFakeTimers()
+      try {
+        const auth = deferred<AuthClient>()
+        createClient.mockReturnValueOnce(auth.promise)
+        const status = () => call({ type: 'enx:status' })
+        const old = status()
+        await jest.advanceTimersByTimeAsync(delay)
+        setClerkSession(null)
+        jest.mocked(chrome.storage.local.get).mockResolvedValue({
+          'enx-ever-signed-in': true,
+        })
+        await emitSessionChange()
+        expect(await status()).toHaveProperty(
+          'requiresSignInForLearningMode',
+          true
+        )
+        auth.resolve(fakeSession('old-user'))
+        await jest.advanceTimersByTimeAsync(0)
+        expect(await old).not.toHaveProperty('requiresSignInForLearningMode')
+        expect(await status()).toHaveProperty(
+          'requiresSignInForLearningMode',
+          true
+        )
+      } finally {
+        jest.useRealTimers()
+      }
+    }
+  )
+
+  it('invalidates a settled capability across a session change', async () => {
+    const status = () => call({ type: 'enx:status' })
+    expect(await status()).toHaveProperty(
+      'requiresSignInForLearningMode',
+      false
+    )
+    setClerkSession(null)
+    await emitSessionChange()
+    expect(await status()).toHaveProperty('requiresSignInForLearningMode', true)
+  })
+
+  it('omits a settled capability superseded while Chrome status is pending', async () => {
+    jest.useFakeTimers()
+    try {
+      const toolbar = deferred<{ isOnToolbar: boolean }>()
+      jest.mocked(chrome.action.getUserSettings).mockReturnValueOnce(toolbar.promise)
+      const status = () => call({ type: 'enx:status' })
+      const old = status()
+      await jest.advanceTimersByTimeAsync(100)
+      expect(await status()).toHaveProperty('requiresSignInForLearningMode', false)
+      setClerkSession(null)
+      await emitSessionChange()
+      toolbar.resolve({ isOnToolbar: false })
+      expect(await old).not.toHaveProperty('requiresSignInForLearningMode')
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   // ADR-047 Decision 4: /welcome ticks "Pin the icon" from this.
   it('answers enx:status with the version and whether the icon is pinned', async () => {
     ;(chrome.action.getUserSettings as jest.Mock).mockResolvedValue({
@@ -3641,6 +3980,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     expect(await call({ type: 'enx:status' })).toEqual({
       ok: true,
       version: '1.2.3',
+      requiresSignInForLearningMode: false,
       isOnToolbar: true,
     })
     ;(chrome.action.getUserSettings as jest.Mock).mockResolvedValue({
@@ -3649,6 +3989,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     expect(await call({ type: 'enx:status' })).toEqual({
       ok: true,
       version: '1.2.3',
+      requiresSignInForLearningMode: false,
       isOnToolbar: false,
     })
   })
@@ -3660,6 +4001,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     expect(await call({ type: 'enx:status' })).toEqual({
       ok: true,
       version: '1.2.3',
+      requiresSignInForLearningMode: false,
       isOnToolbar: false,
     })
   })
@@ -3680,6 +4022,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
       expect(await call({ type: 'enx:status' })).toEqual({
         ok: true,
         version: '1.2.3',
+        requiresSignInForLearningMode: false,
         isOnToolbar: true,
         shortcut,
       })
@@ -3696,6 +4039,7 @@ describe('background onMessageExternal (ADR-019 web -> extension channel)', () =
     expect(await call({ type: 'enx:status' })).toEqual({
       ok: true,
       version: '1.2.3',
+      requiresSignInForLearningMode: false,
       isOnToolbar: true,
     })
   })
@@ -4288,12 +4632,7 @@ describe('background auto-enable wiring (adr-039)', () => {
 describe('handleGetReviewWords', () => {
   beforeEach(() => {
     jest.resetAllMocks()
-    setClerkSession('clerk-session-jwt')
-    // resetAllMocks() wipes the env mock's implementation too.
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
   })
 
   const calls = () =>
@@ -5250,11 +5589,7 @@ describe('background onMessage / openOptionsPage', () => {
 describe('handleGetPopupSummary', () => {
   beforeEach(() => {
     jest.resetAllMocks()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
   })
 
   const overview = {
@@ -5830,9 +6165,9 @@ const policyStartup = (
   chrome.runtime.onStartup.addListener as jest.Mock
 ).mock.calls.at(-1)?.[0]
 
-it('refreshes the production theme policy through background messages', async () => {
+it('refreshes the HomeLab theme policy through background messages', async () => {
   const { config } = jest.requireMock('@/config/env')
-  config.environment = 'production'
+  config.environment = 'homelab'
   jest.useFakeTimers()
   jest.setSystemTime(100000)
   const fetchPolicy = jest
@@ -5853,39 +6188,44 @@ it('refreshes the production theme policy through background messages', async ()
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
       'enx-theme-policy-expires-at': 160000,
     })
-    await request()
+    fetchPolicy.mockResolvedValueOnce(jsonResponse(200, { themeSwitchEnabled: false }))
+    jest.setSystemTime(159999)
+    expect(await request()).toBe(160000)
     expect(fetchPolicy).toHaveBeenCalledTimes(1)
     jest.setSystemTime(160000)
+    expect(await request()).toBe(0)
+    jest.setSystemTime(220000)
+    config.environment = 'production'
     const delayed = deferred<Response>()
     fetchPolicy.mockReturnValueOnce(delayed.promise)
     policyStartup()
     const timedOut = request()
     await jest.advanceTimersByTimeAsync(5000)
     expect(await timedOut).toBe(0)
-    expect(fetchPolicy.mock.calls[1][1].signal.aborted).toBe(true)
+    expect(fetchPolicy.mock.calls[2][1].signal.aborted).toBe(true)
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
       'enx-theme-policy-expires-at': 0,
     })
     delayed.resolve(jsonResponse(200, { themeSwitchEnabled: true }))
     await request()
-    expect(fetchPolicy).toHaveBeenCalledTimes(2)
+    expect(fetchPolicy).toHaveBeenCalledTimes(3)
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
       'enx-theme-policy-expires-at': 0,
     })
-    jest.setSystemTime(220000)
+    jest.setSystemTime(280000)
     fetchPolicy.mockResolvedValueOnce(
       jsonResponse(200, { themeSwitchEnabled: 'true' })
     )
     expect(await request()).toBe(0)
-    jest.setSystemTime(280000)
-    expect(await request()).toBe(340000)
     jest.setSystemTime(340000)
+    expect(await request()).toBe(400000)
+    jest.setSystemTime(400000)
     fetchPolicy.mockRejectedValueOnce(new Error('offline'))
     expect(await request()).toBe(0)
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
       'enx-theme-policy-expires-at': 0,
     })
-    jest.setSystemTime(400000)
+    jest.setSystemTime(460000)
     fetchPolicy.mockImplementationOnce((_url, { signal }) =>
       new Promise<Response>((_resolve, reject) => {
         signal.addEventListener('abort', () =>
@@ -5896,16 +6236,18 @@ it('refreshes the production theme policy through background messages', async ()
     const locked = request()
     await jest.advanceTimersByTimeAsync(5000)
     expect(await locked).toBe(0)
-    expect(fetchPolicy.mock.calls[5][1].signal.aborted).toBe(true)
+    expect(fetchPolicy.mock.calls[6][1].signal.aborted).toBe(true)
     await jest.advanceTimersByTimeAsync(1)
     expect(await request()).toBe(0)
     expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
       'enx-theme-policy-expires-at': 0,
     })
-    config.environment = 'production-cn'
-    jest.setSystemTime(460000)
-    await request()
-    expect(fetchPolicy).toHaveBeenCalledTimes(6)
+    jest.setSystemTime(520000)
+    for (const target of ['development', 'homelab-test', 'production-cn', 'homelab-cn', 'test']) {
+      config.environment = target
+      expect(await request()).toBe(0)
+    }
+    expect(fetchPolicy).toHaveBeenCalledTimes(7)
   } finally {
     config.environment = 'test'
     jest.useRealTimers()
@@ -5926,25 +6268,125 @@ it('invalidates a previously enabled policy on independent worker initialization
   ;(chrome.sidePanel.setOptions as jest.Mock).mockResolvedValue(undefined)
   ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({
     'enx-theme-policy-expires-at': Date.now() + 60000,
+    'enx-popup-policy-expires-at': Date.now() + 60000,
   })
   try {
     jest.isolateModules(() => {
       jest.requireActual('../background')
     })
     expect(save).toHaveBeenCalledWith({ 'enx-theme-policy-expires-at': 0 })
+    expect(save).toHaveBeenCalledWith({ 'enx-popup-policy-expires-at': 0 })
     const messages = (chrome.runtime.onMessage.addListener as jest.Mock).mock
       .calls
     const listener = messages.at(-1)?.[0]
     const result = new Promise(resolve =>
       listener({ type: 'refreshThemePolicy' }, {}, resolve)
     )
+    const popupResult = new Promise(resolve =>
+      listener({ type: 'refreshPopupPolicy' }, {}, resolve)
+    )
     reply.resolve(jsonResponse(404, {}))
     expect(await result).toBe(0)
+    expect(await popupResult).toBe(0)
     expect(global.fetch).toHaveBeenCalledWith(
       'http://localhost:3000/theme-policy',
       expect.anything()
     )
   } finally {
     config.environment = 'test'
+  }
+})
+
+it('refreshes popup policy independently on every target', async () => {
+  const { config } = jest.requireMock('@/config/env')
+  const originalBase = config.frontendBaseUrl
+  config.frontendBaseUrl = 'http://localhost:3000/app/'
+  jest.useFakeTimers()
+  jest.setSystemTime(600000)
+  const fetchPolicy = jest
+    .fn()
+    .mockResolvedValue(jsonResponse(200, { popupStatsEnabled: true }))
+  global.fetch = fetchPolicy
+  const request = () =>
+    new Promise(resolve =>
+      onMessageListener({ type: 'refreshPopupPolicy' }, {}, resolve)
+    )
+  try {
+    for (const target of [
+      'development',
+      'homelab-test',
+      'production-cn',
+      'homelab-cn',
+      'test',
+      'logto-fixture',
+      'production',
+      'homelab',
+    ]) {
+      config.environment = target
+      const expiry = Date.now() + 60000
+      expect(await Promise.all([request(), request()])).toEqual([
+        expiry,
+        expiry,
+      ])
+      expect(await request()).toBe(expiry)
+      expect(chrome.storage.local.set).toHaveBeenCalledWith({
+        'enx-popup-policy-expires-at': expiry,
+      })
+      jest.setSystemTime(expiry)
+    }
+    expect(fetchPolicy).toHaveBeenCalledTimes(8)
+    expect(fetchPolicy).toHaveBeenCalledWith(
+      'http://localhost:3000/popup-policy',
+      expect.objectContaining({ cache: 'no-store', credentials: 'omit' })
+    )
+    const malformed = {
+      ...jsonResponse(200, {}),
+      json: () => {
+        throw new SyntaxError('Invalid JSON')
+      },
+    }
+    for (const response of [
+      malformed,
+      jsonResponse(200, { popupStatsEnabled: false }),
+      jsonResponse(200, {}),
+      jsonResponse(200, { popupStatsEnabled: 'true' }),
+      jsonResponse(404, { popupStatsEnabled: true }),
+      jsonResponse(201, { popupStatsEnabled: true }),
+    ]) {
+      fetchPolicy.mockResolvedValueOnce(response)
+      expect(await request()).toBe(0)
+      expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+        'enx-popup-policy-expires-at': 0,
+      })
+      jest.setSystemTime(Date.now() + 60000)
+    }
+    fetchPolicy.mockRejectedValueOnce(new Error('offline'))
+    expect(await request()).toBe(0)
+    jest.setSystemTime(Date.now() + 60000)
+    const delayed = deferred<Response>()
+    fetchPolicy.mockReturnValueOnce(delayed.promise)
+    const pending = request()
+    const concurrent = request()
+    await jest.advanceTimersByTimeAsync(5000)
+    expect(await Promise.all([pending, concurrent])).toEqual([0, 0])
+    expect(fetchPolicy.mock.calls.at(-1)![1].signal.aborted).toBe(true)
+    delayed.resolve(jsonResponse(200, { popupStatsEnabled: true }))
+    expect(await request()).toBe(0)
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-popup-policy-expires-at': 0,
+    })
+    const theme = await new Promise(resolve =>
+      onMessageListener({ type: 'refreshThemePolicy' }, {}, resolve)
+    )
+    expect(theme).toBe(0)
+    jest.setSystemTime(Date.now() + 60000)
+    expect(await request()).toBe(Date.now() + 60000)
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-popup-policy-expires-at': Date.now() + 60000,
+    })
+  } finally {
+    config.frontendBaseUrl = originalBase
+    config.environment = 'test'
+    jest.useRealTimers()
   }
 })

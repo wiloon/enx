@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-167
 date: 2026-12-11
 related: adr-052（被本 ADR 替代）、adr-124（AI 访问状态）、adr-125（每日免费 AI 额度）、adr-028（阅读统计，`GET /api/stats/overview`）、adr-009 / adr-048（积分池与 `GET /api/billing/me`）、adr-032（弹窗布局）、#1701
 ---

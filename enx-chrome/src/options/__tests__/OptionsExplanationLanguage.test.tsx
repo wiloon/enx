@@ -44,12 +44,13 @@ const unavailable = { success: false, error: 'HTTP 500' }
 
 const server = (read: unknown, save: unknown = read) =>
   send.mockImplementation(async ({ type }) =>
-    type === 'updatePreferences' ? save : read
+    type === 'learningAccess' ? { access: 'signed-in', subject: 'user-a' } :
+      type === 'updatePreferences' ? save : read
   )
 
 const cache = (data: PreferencesData) =>
   jest.mocked(chrome.storage.local.get).mockResolvedValue({
-    [PREFERENCES_CACHE_KEY]: data,
+    [PREFERENCES_CACHE_KEY]: { owner: 'user-a', data },
   })
 
 const switchLabel = 'Show explanation language switches'
@@ -84,6 +85,152 @@ beforeEach(() => {
   jest.resetAllMocks()
   jest.mocked(chrome.storage.local.get).mockResolvedValue({})
   jest.mocked(chrome.storage.local.set).mockResolvedValue(undefined)
+})
+
+const publish = (data: PreferencesData) => act(async () => {
+  for (const [listener] of jest.mocked(chrome.storage.onChanged.addListener).mock.calls) {
+    listener({ [PREFERENCES_CACHE_KEY]: { newValue: { owner: 'user-a', data } } }, 'local')
+  }
+})
+
+it('updates every mounted account control from a confirmed publication without a return', async () => {
+  server(reply(prefs('zh-Hans', switchDefault)))
+  render(<Options />)
+  const ai = await screen.findByTestId('ai-word-fallback-toggle')
+  const language = await dropdown()
+  const switches = await checkbox()
+  expect(ai).not.toBeChecked()
+  expect(language).toHaveValue('zh-Hans')
+  expect(switches).toBeChecked()
+
+  await publish({
+    ...prefs('en', flag),
+    aiWordFallback: switchDefault,
+    sentenceSpanPairs: switchDefault,
+  })
+  expect(ai).toBeChecked()
+  expect(language).toHaveValue('en')
+  expect(switches).not.toBeChecked()
+  expect(screen.getByTestId('sentence-span-pairs-toggle')).toBeChecked()
+  expect(writes()).toEqual([])
+  expect(send.mock.calls.filter(([message]) => message.type === 'getPreferences')).toHaveLength(1)
+})
+
+const focusOptions = () => act(async () => {
+  window.dispatchEvent(new Event('focus'))
+})
+
+const showOptions = () => act(async () => {
+  document.dispatchEvent(new Event('visibilitychange'))
+})
+
+it('shows confirmed preferences read-only when the return refresh fails after an older publication', async () => {
+  const openingRead = deferred<unknown>()
+  const returnRead = deferred<unknown>()
+  server(openingRead.promise)
+  render(<Options />)
+
+  server(returnRead.promise)
+  await focusOptions()
+  expect(send).toHaveBeenCalledWith({ type: 'getPreferences', fresh: true })
+  const snapshot = prefs('en', switchDefault)
+  await publish(snapshot)
+  const select = await dropdown()
+  expect(select).toBeEnabled()
+  await act(async () => {
+    openingRead.resolve(reply(snapshot))
+    returnRead.resolve(unavailable)
+  })
+
+  expect(select).toHaveValue('en')
+  expect(select).toBeDisabled()
+  expect(await checkbox()).toBeDisabled()
+})
+
+it('refreshes again when Options gains focus after becoming visible in an unfocused window', async () => {
+  server(reply(prefs('zh-Hans')))
+  render(<Options />)
+  const select = await dropdown()
+  const hasFocus = jest.spyOn(document, 'hasFocus').mockReturnValue(false)
+  try {
+    server(reply(prefs('en')))
+    await showOptions()
+    expect(select).toHaveValue('en')
+
+    server(reply(prefs('zh-Hans')))
+    hasFocus.mockReturnValue(true)
+    await focusOptions()
+    expect(select).toHaveValue('zh-Hans')
+  } finally {
+    hasFocus.mockRestore()
+  }
+})
+
+it('clears the previous account immediately and ignores its late read and save', async () => {
+  const old = reply(prefs('zh-Hans', switchDefault))
+  server(old, unavailable)
+  render(<Options />)
+  const select = await dropdown()
+  const ai = await screen.findByTestId('ai-word-fallback-toggle')
+  fireEvent.click(ai)
+  expect(await screen.findByRole('alert')).toHaveTextContent('HTTP 500')
+
+  const read = deferred<unknown>()
+  const save = deferred<unknown>()
+  server(read.promise, save.promise)
+  fireEvent.change(select, { target: { value: 'en' } })
+  expect(select).toBeDisabled()
+  await focusOptions()
+  await act(async () => {
+    for (const [listener] of jest.mocked(chrome.runtime.onMessage.addListener).mock.calls) {
+      listener({ action: 'accountInvalidated' }, {}, () => {})
+    }
+  })
+  expect(screen.queryByRole('combobox', { name: 'Explanation language' })).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByTestId('ai-word-fallback-toggle')).toBeNull()
+
+  server(reply(prefs('en', flag)))
+  await showOptions()
+  const replacement = await dropdown()
+  expect(replacement).toBeEnabled()
+  await act(async () => {
+    read.resolve(old)
+    save.resolve(unavailable)
+  })
+  expect(replacement).toHaveValue('en')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('keeps a save pending through publications and discards an obsolete read and save reply', async () => {
+  const old = reply(prefs('zh-Hans', switchDefault))
+  server(old)
+  const { unmount } = render(<Options />)
+  const select = await dropdown()
+  const read = deferred<unknown>()
+  const save = deferred<unknown>()
+  server(read.promise, save.promise)
+  fireEvent.change(select, { target: { value: 'en' } })
+  await focusOptions()
+  await publish(prefs('en', flag))
+  expect(select).toBeDisabled()
+  expect(await checkbox()).not.toBeChecked()
+  await act(async () => {
+    read.resolve(old)
+    save.resolve(old)
+  })
+  expect(select).toBeEnabled()
+  expect(select).toHaveValue('en')
+  expect(await checkbox()).not.toBeChecked()
+
+  const storageListeners = jest.mocked(chrome.storage.onChanged.addListener).mock.calls
+  unmount()
+  for (const [listener] of storageListeners) {
+    expect(chrome.storage.onChanged.removeListener).toHaveBeenCalledWith(listener)
+  }
+  send.mockClear()
+  await focusOptions()
+  expect(send).not.toHaveBeenCalled()
 })
 
 describe('Explanation language on the Options page (ADR-129)', () => {

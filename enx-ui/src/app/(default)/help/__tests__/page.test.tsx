@@ -16,6 +16,9 @@ it('offers installation and first-use guides without an account', () => {
     screen.getByRole('link', { name: 'Get started with Catglish' })
   ).toHaveAttribute('href', '/help/get-started')
   expect(
+    screen.getByRole('link', { name: 'Look up words while reading' })
+  ).toHaveAttribute('href', '/help/word-lookup')
+  expect(
     screen.getByRole('link', { name: 'Rephrase into idiomatic English' })
   ).toHaveAttribute('href', '/help/rephrase')
   expect(

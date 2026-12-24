@@ -157,7 +157,7 @@ const profileFlag = `user-data-dir=${userDataDir}`
 const isRunning = () =>
   spawnSync('pgrep', ['-f', profileFlag], { stdio: 'ignore' }).status === 0
 if (isRunning()) {
-  console.log('🛑 Closing the Chromium already running on the dev profile...')
+  console.log('🔄 Closing the Chromium already running on the dev profile...')
   spawnSync('pkill', ['-f', profileFlag])
   for (let i = 0; i < 20 && isRunning(); i++) {
     spawnSync('sleep', ['0.5'])

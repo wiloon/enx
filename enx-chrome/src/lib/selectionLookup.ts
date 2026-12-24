@@ -29,7 +29,7 @@ export const isSelectionLookupExcluded = (
   })
 }
 
-export const MAX_SELECTION_CODE_POINTS = 400
+export const MAX_SELECTION_CODE_POINTS = 1000
 const SELECTION_DICTIONARY_MAX_WORDS = 5
 const SENTENCE_END_PUNCTUATION = /[.?!]/
 

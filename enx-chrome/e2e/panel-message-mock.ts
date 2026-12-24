@@ -4,10 +4,11 @@ import type { BrowserContext, Page } from '@playwright/test'
 export async function mockPanelMessages(
   target: Page | BrowserContext,
   lookups: string[],
-  replies: Record<string, object>
+  replies: Record<string, object>,
+  englishReplies: Record<string, object> = {}
 ) {
   await target.addInitScript(
-    ({ lookups, replies }) => {
+    ({ lookups, replies, englishReplies }) => {
       const sent: string[] = []
       ;(globalThis as unknown as { __sent: string[] }).__sent = sent
       const original = chrome.runtime.sendMessage.bind(chrome.runtime) as (
@@ -20,10 +21,12 @@ export async function mockPanelMessages(
           return original(message, ...rest)
         if (lookups.includes(type)) sent.push(type)
         // Late enough that the new card is first drawn loading.
-        setTimeout(() => callback(replies[type]), 100)
+        const language = (message as { explanationLanguage?: string }).explanationLanguage
+        const reply = language === 'en' ? englishReplies[type] ?? replies[type] : replies[type]
+        setTimeout(() => callback(reply), 100)
       }) as typeof chrome.runtime.sendMessage
     },
-    { lookups, replies }
+    { lookups, replies, englishReplies }
   )
 }
 

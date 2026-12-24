@@ -11,6 +11,7 @@ jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
 // jscpd:ignore-end (the shared test header ends here)
 
 import { sendMessageToBackground } from '@/services/api'
+import { emptyPanelHistory, panelHistoryKey } from '@/lib/panelHistoryStore'
 import { PREFERENCES_CACHE_KEY } from '@/lib/serverPreferences'
 import { installPanelHistoryChrome } from '@/test/installPanelHistoryChrome'
 import SidePanel from '../SidePanel'
@@ -35,6 +36,7 @@ const preferencesData = (effective: string) => ({
   aiWordFallbackNoticeAck: { value: null, effective: false, editable: true },
   explanationLanguage: { value: null, effective, editable: true },
 })
+const cached = (data: ReturnType<typeof preferencesData>) => ({ owner: 'user-a', data })
 const preferences = (effective: string) => ({
   success: true,
   data: preferencesData(effective),
@@ -55,6 +57,7 @@ beforeEach(() => {
   activatedListeners = []
   updatedListeners = []
   send.mockImplementation(async (message: { type: string }) =>
+    message.type === 'learningAccess' ? { access: 'signed-in', subject: 'user-a' } :
     message.type === 'getPreferences'
       ? preferences(preference)
       : { success: true }
@@ -127,6 +130,62 @@ const clickEnglishBeforeTheFirstAnswer = async () => {
 }
 
 describe('the current explanation language switch', () => {
+  it.each([
+    { enabled: true, recovers: false },
+    { enabled: false, recovers: false },
+    { enabled: true, recovers: true },
+    { enabled: false, recovers: true },
+  ])('waits for confirmed preferences and captures the language ($enabled, recovery: $recovers)', async ({ enabled, recovers }) => {
+    if (recovers) tabValue[TAB] = 'en'
+    installed.seedSession({ [panelHistoryKey(TAB)]: { ...emptyPanelHistory(), entries: [{
+      kind: 'sentence', id: 'saved', sentence: 'Cats are great.', clickedWord: '',
+      status: 'loaded', chinese: 'Great pets.', chineseLanguage: 'en', errorMessage: '', words: [],
+    }] } })
+    let confirm!: (value: unknown) => void
+    send.mockImplementation(({ type }) => type === 'learningAccess'
+      ? Promise.resolve({ access: 'signed-in', subject: 'user-a' }) : type === 'getPreferences'
+      ? new Promise(resolve => { confirm = resolve })
+      : Promise.resolve({ success: true }))
+    render(<SidePanel />)
+    const surface = await screen.findByText('Cats are great.')
+    const click = () => {
+      const selection = window.getSelection()!
+      const range = document.createRange()
+      range.setStart(surface.firstChild!, 0)
+      range.setEnd(surface.firstChild!, 4)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      fireEvent.mouseUp(surface)
+    }
+    await act(async () => click())
+    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'getOneWord' }))
+    expect(installed.sessionBag[panelHistoryKey(TAB)]).toMatchObject({ entries: [{ words: [] }] })
+    const data = (effective: string) => ({ ...preferencesData(effective),
+      explanationLanguageSwitch: { effective: enabled, value: enabled, editable: true },
+    })
+    if (recovers) {
+      await act(async () => confirm({ success: false }))
+      await act(async () => click())
+      expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'getOneWord' }))
+      await act(async () => installed.fireStorageChange({ [PREFERENCES_CACHE_KEY]: { newValue: cached(data('zh-Hans')) } }, 'local'))
+    } else {
+      await act(async () => confirm({ success: true, data: data('zh-Hans') }))
+    }
+    if (enabled) {
+      await waitFor(async () => expect(await pressed(recovers ? 'English' : 'Simplified Chinese')).toBe('true'))
+      click()
+      await hear(changed('en'), TAB)
+    } else {
+      await hear({ ...changed('zh-Hans'), switchEnabled: false }, TAB)
+      await act(async () => installed.fireStorageChange({ [PREFERENCES_CACHE_KEY]: { newValue: cached(data('en')) } }, 'local'))
+      await hear(changed('zh-Hans'), 99)
+      click()
+    }
+    await waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'getOneWord', word: 'cats', explanationLanguage: enabled && !recovers ? 'zh-Hans' : 'en',
+    })))
+  })
+
   it('hides the whole language row after refreshing preferences in its own tab', async () => {
     tabValue[TAB] = 'en'
     tabsSend().mockResolvedValue({
@@ -179,23 +238,112 @@ describe('the current explanation language switch', () => {
     expect(send).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'updatePreferences' })
     )
-    // The only storage write is the preference cache the read itself fills.
+    // Preference publication belongs to the worker.
     expect(
       (chrome.storage.local.set as jest.Mock).mock.calls.flatMap(([items]) =>
         Object.keys(items)
       )
-    ).toEqual(Array(1).fill(PREFERENCES_CACHE_KEY))
+    ).toEqual([])
   })
 
   it('shows the note exactly when the tab value differs from the preference', async () => {
     tabValue[TAB] = 'en'
     render(<SidePanel />)
     await waitFor(() => expect(note()).not.toBeNull())
-    expect(note()).toHaveTextContent(/^This page only$/)
+    expect(note()).toHaveTextContent('This page only · Set as default')
 
     await hear(changed('zh-Hans'), TAB)
     expect(note()).toBeNull()
   })
+
+  it('saves the selected language explicitly and reports success', async () => {
+    tabValue[TAB] = 'en'
+    send.mockImplementation(async ({ type, changes }) =>
+      preferences(type === 'updatePreferences' ? changes.explanationLanguage : preference)
+    )
+    render(<SidePanel />)
+    const save = await screen.findByRole('button', { name: 'Set as default' })
+    send.mockClear()
+    fireEvent.click(save)
+    await screen.findByText('Default language updated')
+    expect(send.mock.calls).toEqual([[{ type: 'updatePreferences', changes: { explanationLanguage: 'en' } }]])
+    expect(note()).toBeNull()
+    expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
+  })
+
+  it('retains the choice on failure and allows retry', async () => {
+    tabValue[TAB] = 'en'
+    send.mockImplementation(async ({ type }) =>
+      type === 'updatePreferences' ? { success: false } : preferences(preference)
+    )
+    render(<SidePanel />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Set as default' }))
+    await screen.findByText("Couldn't save the explanation language.")
+    expect(await pressed('English')).toBe('true')
+    send.mockResolvedValue(preferences('en'))
+    fireEvent.click(screen.getByRole('button', { name: 'Set as default' }))
+    await screen.findByText('Default language updated')
+    expect(note()).toBeNull()
+  })
+
+  it('keeps a newer choice while a save is pending', async () => {
+    tabValue[TAB] = 'en'
+    let finish!: (result: unknown) => void
+    send.mockImplementation(async ({ type }) => type === 'learningAccess'
+      ? { access: 'signed-in', subject: 'user-a' } : type === 'updatePreferences'
+      ? new Promise(resolve => { finish = resolve }) : preferences(preference))
+    render(<SidePanel />)
+    const save = await screen.findByRole('button', { name: 'Set as default' })
+    fireEvent.click(save)
+    expect(save).toBeDisabled()
+    await hear(changed('zh-Hans'), TAB)
+    await act(async () => finish(preferences('en')))
+    expect(await pressed('Simplified Chinese')).toBe('true')
+    expect(note()).toHaveTextContent('This page only · Set as default')
+  })
+
+  it('does not replace another tab choice when the original panel save finishes', async () => {
+    tabValue[TAB] = 'en'
+    tabValue[99] = 'zh-Hans'
+    let finish!: (result: unknown) => void
+    send.mockImplementation(async ({ type }) => type === 'learningAccess'
+      ? { access: 'signed-in', subject: 'user-a' } : type === 'updatePreferences'
+      ? new Promise(resolve => { finish = resolve }) : preferences(preference))
+    const first = render(<SidePanel />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Set as default' }))
+    await waitFor(() => expect(finish).toBeDefined())
+    first.unmount()
+    window.history.replaceState({}, '', '/sidepanel.html?tabId=99')
+    render(<SidePanel />)
+    await waitFor(async () => expect(await pressed('Simplified Chinese')).toBe('true'))
+    await act(async () => {
+      preference = 'en'
+      finish(preferences(preference))
+      installed.fireStorageChange({ [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData(preference)) } }, 'local')
+    })
+    expect(await pressed('Simplified Chinese')).toBe('true')
+    expect(note()).toHaveTextContent('This page only · Set as default')
+    expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
+  })
+
+  it.each(['loading', 'unavailable', 'signed-out', 'unknown saved', 'unknown current', 'non-editable'])(
+    'does not offer a save when %s', async scenario => {
+      tabValue[TAB] = scenario === 'unknown current' ? 'fr' : 'en'
+      ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({
+        [PREFERENCES_CACHE_KEY]: cached(preferencesData(preference)),
+      })
+      send.mockImplementation(async () => {
+        if (scenario === 'loading') return new Promise(() => {})
+        if (scenario === 'unavailable') return { success: false }
+        if (scenario === 'signed-out') return { sessionExpired: true }
+        const data = preferencesData(scenario === 'unknown saved' ? 'fr' : preference)
+        data.explanationLanguage.editable = scenario !== 'non-editable'
+        return { success: true, data }
+      })
+      await act(async () => { render(<SidePanel />) })
+      expect(screen.queryByRole('button', { name: 'Set as default' })).toBeNull()
+    }
+  )
 
   it('hides the note when the tab has no value of its own', async () => {
     render(<SidePanel />)
@@ -206,19 +354,31 @@ describe('the current explanation language switch', () => {
   it('re-evaluates the note when the preference changes', async () => {
     tabValue[TAB] = 'en'
     const panelChrome = installed
+    const tabAnswer = tabsSend().getMockImplementation()!
+    tabsSend().mockImplementation((tabId, message) =>
+      message.action === 'refreshExplanationLanguagePreferences'
+        ? Promise.resolve({ ok: true, data: preferencesData(preference) })
+        : tabAnswer(tabId, message)
+    )
     render(<SidePanel />)
     await waitFor(() => expect(note()).not.toBeNull())
+    expect(send).not.toHaveBeenCalledWith({ type: 'getPreferences' })
 
-    // Options or the website saved a new preference: the cache changes.
+    // A confirmed worker publication reaches the panel using its tab reader.
     await act(async () => {
       panelChrome.fireStorageChange(
         {
-          [PREFERENCES_CACHE_KEY]: { newValue: preferencesData('en') },
+          [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData('en')) },
         },
         'local'
       )
     })
     await waitFor(() => expect(note()).toBeNull())
+    await hear(changed('zh-Hans'), TAB)
+    send.mockResolvedValue(preferences('zh-Hans'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Set as default' }))
+    await screen.findByText('Default language updated')
+    expect(note()).toBeNull()
   })
 
   it('asks again when its tab is activated or finishes loading', async () => {

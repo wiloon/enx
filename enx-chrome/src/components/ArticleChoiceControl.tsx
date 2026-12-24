@@ -110,12 +110,12 @@ export default function ArticleChoiceControl({
   }
   return (
     // A row of the popup's settings group, which draws the frame.
-    <section aria-label="Article area" className="space-y-2 px-3 py-2">
-      <div className="flex items-center gap-3">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-muted text-brand">
+    <section aria-label="Article area" className="space-y-1 px-[12px] py-1.5">
+      <div className="flex items-center gap-[12px] @max-[18rem]:flex-wrap">
+        <span className="flex size-[32px] shrink-0 items-center justify-center rounded-lg bg-brand-muted text-brand">
           <DocumentTextIcon className="h-[18px] w-[18px]" />
         </span>
-        <span className="min-w-0 flex-1 leading-tight">
+        <span className="min-w-0 flex-1 leading-tight @max-[18rem]:basis-1/2">
           <span className="block text-sm font-medium text-foreground">
             Article
           </span>
@@ -129,7 +129,7 @@ export default function ArticleChoiceControl({
         </span>
         <button
           type="button"
-          className={`shrink-0 ${actionClass}`}
+          className={`shrink-0 @max-[18rem]:ml-auto ${actionClass}`}
           disabled={busy}
           onClick={() => void choose()}
         >
@@ -139,7 +139,7 @@ export default function ArticleChoiceControl({
       {/* One small-print line under the row's text, Use automatic inline
           at its end, so a manual choice adds little height to the popup. */}
       {(manual || state.choice?.saved || state.choice?.missed) && (
-        <p className="pl-11 text-[11px] leading-snug text-muted-foreground">
+        <p className="pl-[44px] text-[11px] leading-snug text-muted-foreground">
           {state.choice?.missed && (
             <span className="text-warning-foreground">
               Your saved choice could not be applied on this page.{' '}

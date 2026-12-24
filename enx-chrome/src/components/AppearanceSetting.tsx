@@ -15,7 +15,7 @@ const LABELS: Record<ThemePreference, string> = {
 
 // ADR-087 Decision 3: the three-way theme control. Choosing writes the
 // preference and its timestamp; every surface follows through storage.
-export default function AppearanceSetting() {
+export default function AppearanceSetting({ selectable }: { selectable: boolean }) {
   const [preference, setPreference] = useState<ThemePreference>('system')
 
   const selection = useRef({
@@ -57,6 +57,7 @@ export default function AppearanceSetting() {
   }, [])
 
   const choose = async (next: ThemePreference) => {
+    if (!selectable) return
     const current = selection.current
     const id = ++current.nextRequest
     const eventRevision = current.eventRevision
@@ -86,13 +87,14 @@ export default function AppearanceSetting() {
         {THEME_PREFERENCES.map(option => (
           <label
             key={option}
-            className="flex items-center gap-2 text-sm text-foreground cursor-pointer"
+            className={`flex items-center gap-2 text-sm text-foreground ${selectable ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'}`}
           >
             <input
               type="radio"
               name="theme-preference"
               value={option}
-              checked={preference === option}
+              checked={(selectable ? preference : 'light') === option}
+              disabled={!selectable}
               onChange={() => choose(option)}
               className="h-4 w-4 accent-brand focus:ring-brand"
             />
@@ -101,7 +103,9 @@ export default function AppearanceSetting() {
         ))}
       </div>
       <p className="mt-2 text-sm text-muted-foreground">
-        System follows your operating system&apos;s light or dark setting.
+        {selectable
+          ? "System follows your operating system's light or dark setting."
+          : 'Theme switching is unavailable in this release.'}
       </p>
     </fieldset>
   )

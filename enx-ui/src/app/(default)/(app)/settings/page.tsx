@@ -25,6 +25,7 @@ import {
 // words the dictionaries don't have (ADR-045).
 export default function SettingsPage() {
   const t = useTranslations('Settings')
+  const switchingEnabled = themeSwitchEnabled()
 
   const { data, isLoading, error } = useQuery({
     queryKey: PREFERENCES_KEY,
@@ -184,15 +185,16 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
-      {themeSwitchEnabled() && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Appearance</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <Card>
+        <CardHeader>
+          <CardTitle>Appearance</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <span className="text-sm font-medium">Theme</span>
             <ThemeSwitch
               name="settings-theme"
+              disabled={!switchingEnabled}
               labels={{
                 group: 'Theme',
                 light: 'Light',
@@ -200,9 +202,14 @@ export default function SettingsPage() {
                 system: 'System',
               }}
             />
-          </CardContent>
-        </Card>
-      )}
+          </div>
+          {!switchingEnabled && (
+            <p className="text-sm text-muted-foreground">
+              Theme switching is unavailable in this release.
+            </p>
+          )}
+        </CardContent>
+      </Card>
 
       <DeleteAccountCard />
     </div>

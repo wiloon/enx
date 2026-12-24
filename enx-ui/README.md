@@ -66,11 +66,17 @@ The production image is built by the Cloud Native Buildpack in `cnb/nextjs-stand
 
 ## Website theme switching
 
-Set `ENX_THEME_SWITCH_ENABLED=true` in the running website deployment to show the theme selector in the site footer and on `/settings`. The default is light only. With the flag off, the website renders in light mode from first paint and hides both controls. This setting takes effect on a server restart with the same build.
+Set `ENX_THEME_SWITCH_ENABLED=true` in the running website deployment to enable the theme selector in the site footer and on `/settings`. The default is light only. With the flag off, the website renders in light mode from first paint and hides the footer selector. Settings displays Light with all theme choices disabled and explains that theme switching is unavailable in this release. This setting takes effect on a server restart with the same build.
 
 For the first international production release, set `ENX_THEME_SWITCH_ENABLED=false` in AWS (wiloon/w10n-config#906). Only the literal value `true` enables switching. Locked mode preserves the timestamped browser-local theme preference and ignores OS appearance changes.
 
 Compatible extensions (wiloon/enx#2209) read `GET /theme-policy` on their configured website origin. The public, unlocalized endpoint returns HTTP 200 with exactly `{ "themeSwitchEnabled": boolean }` and `Cache-Control: no-store`. It requires no authentication, exposes no account data, and reads the deployment's runtime setting. Existing extension origin permissions and theme preference messages continue to apply.
+
+## Extension popup statistics policy (runtime)
+
+`ENX_POPUP_STATS_ENABLED` defaults to false for HomeLab and production. Set `ENX_POPUP_STATS_ENABLED=true` in the running website deployment to explicitly enable the popup statistics card for all users of compatible extensions. Only the literal value `true` enables it; unset, empty, `false` and malformed values all disable it. The production launcher accepts these values without validation errors. Restart or redeploy the same website build with the desired environment value; no extension rebuild or per-account preference is required.
+
+Compatible extensions read `GET /popup-policy` from their configured website origin. The public, unlocalized endpoint returns HTTP 200 with exactly `{ "popupStatsEnabled": boolean }` and `Cache-Control: no-store`. It requires no authentication and exposes no account data. Deploy the website policy endpoint before releasing the compatible extension consumer (#2333). Existing extensions continue to behave as before.
 
 ## 运行时配置：版本（EDITION）与认证（AUTH_PROVIDER）
 

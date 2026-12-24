@@ -26,3 +26,10 @@ it('explains pinning, sign-in and a user-initiated first lookup', () => {
   expect(screen.getByText(/Click a word you/)).toHaveTextContent('meaning')
   expect(screen.getAllByText(/Screenshot coming soon:/)).toHaveLength(3)
 })
+
+it('links the first lookup to the word popover guide', () => {
+  render(<GetStartedPage />)
+  expect(
+    screen.getByRole('link', { name: 'Look up words while reading' })
+  ).toHaveAttribute('href', '/help/word-lookup')
+})

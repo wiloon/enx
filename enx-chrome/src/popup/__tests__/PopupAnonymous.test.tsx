@@ -34,6 +34,7 @@ jest.mock('@/lib/auth/selectPopupAuth', () => {
 })
 
 import Popup from '../Popup'
+import { getLearningModeStatusOnTab } from '@/lib/enableLearningMode'
 
 beforeEach(() => {
   jest.spyOn(console, 'warn').mockImplementation(() => {})
@@ -70,7 +71,8 @@ it('asks the background which mode a signed-out browser reads in', async () => {
 })
 
 it.each([
-  ['anonymous', { access: 'anonymous' }, 'Unlock more features', true],
+  ['anonymous off', { access: 'anonymous' }, 'Unlock more features', true],
+  ['anonymous on', { access: 'anonymous' }, 'Unlock more features', true],
   ['returning', { access: 'signed-out' }, 'Sign in to Catglish', false],
   ['missing reply', undefined, 'Sign in to Catglish', false],
   ['missing access', {}, 'Sign in to Catglish', false],
@@ -88,6 +90,11 @@ it.each([
             })
           : Promise.resolve(undefined)
     )
+    if (_case === 'anonymous on') {
+      jest.mocked(getLearningModeStatusOnTab).mockResolvedValueOnce({
+        status: 'ready',
+      })
+    }
     render(<Popup />)
 
     expect(screen.getByText('Loading…')).toBeInTheDocument()
@@ -110,11 +117,15 @@ it.each([
     expect(
       screen.getByText(
         anonymous
-          ? 'Save words, track your progress, and get AI explanations.'
+          ? 'Save words, track progress, and get AI explanations.'
           : 'Sign in to continue reading with Catglish.'
       )
     ).toBeInTheDocument()
-    if (anonymous) {
+    if (_case === 'anonymous on') {
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'Catglish is on'
+      )
+    } else if (anonymous) {
       expect(
         await screen.findByRole('button', { name: /Read with Catglish/ })
       ).toBeInTheDocument()

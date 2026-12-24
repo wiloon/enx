@@ -38,21 +38,7 @@ func Run(ctx context.Context, opts Options) (err error) {
 	if opts.Input == "" || opts.ECDICT == "" || opts.Out == "" {
 		return errors.New("-input, -ecdict, -out and -source-date are all required")
 	}
-	if _, err := time.Parse(time.DateOnly, opts.SourceDate); err != nil {
-		return fmt.Errorf("-source-date %q is not a YYYY-MM-DD date", opts.SourceDate)
-	}
-	if err := mustNotExist(opts.Out); err != nil {
-		return err
-	}
-	wantSum, err := listedSHA256(opts.Input)
-	if err != nil {
-		return err
-	}
-	if wantSum == "" {
-		_, _ = fmt.Fprintf(opts.Log, "note: no SHA256SUMS line for %s beside it; the input is not verified\n", filepath.Base(opts.Input))
-	}
-
-	input, err := os.Open(opts.Input)
+	input, wantSum, err := openBuildInput(opts)
 	if err != nil {
 		return err
 	}
@@ -70,7 +56,7 @@ func Run(ctx context.Context, opts Options) (err error) {
 	}
 	tmp := tmpFile.Name()
 	defer func() {
-		// After a successful rename none of these exist.
+		// Remove the temporary name and any SQLite sidecars.
 		for _, suffix := range []string{"", "-journal", "-wal", "-shm"} {
 			if rmErr := os.Remove(tmp + suffix); rmErr != nil && !errors.Is(rmErr, fs.ErrNotExist) {
 				err = errors.Join(err, rmErr)
@@ -87,17 +73,11 @@ func Run(ctx context.Context, opts Options) (err error) {
 	}
 	defer func() { _ = db.close() }()
 
-	hash := sha256.New()
-	compressed := io.TeeReader(input, hash)
-	if err := load(ctx, db, compressed); err != nil {
+	gotSum, err := checkedInput(input, wantSum, func(compressed io.Reader) error {
+		return load(ctx, db, compressed)
+	})
+	if err != nil {
 		return err
-	}
-	if _, err := io.Copy(io.Discard, compressed); err != nil {
-		return err
-	}
-	gotSum := hex.EncodeToString(hash.Sum(nil))
-	if wantSum != "" && !strings.EqualFold(wantSum, gotSum) {
-		return fmt.Errorf("SHA256SUMS lists %s for the input, but its SHA-256 is %s", wantSum, gotSum)
 	}
 
 	meta, err := db.finish(ctx, ecdict, []metaRow{
@@ -112,7 +92,7 @@ func Run(ctx context.Context, opts Options) (err error) {
 	if err != nil {
 		return err
 	}
-	// The connection is closed before the rename.
+	// The connection is closed before publication.
 	if err := db.close(); err != nil {
 		return err
 	}
@@ -125,12 +105,56 @@ func Run(ctx context.Context, opts Options) (err error) {
 	return nil
 }
 
+func openBuildInput(opts Options) (*os.File, string, error) {
+	if _, err := time.Parse(time.DateOnly, opts.SourceDate); err != nil {
+		return nil, "", fmt.Errorf("-source-date %q is not a YYYY-MM-DD date", opts.SourceDate)
+	}
+	if err := mustNotExist(opts.Out); err != nil {
+		return nil, "", err
+	}
+	wantSum, err := listedSHA256(opts.Input)
+	if err != nil {
+		return nil, "", err
+	}
+	if wantSum == "" && opts.Log != nil {
+		_, _ = fmt.Fprintf(opts.Log, "note: no SHA256SUMS line for %s beside it; the input is not verified\n", filepath.Base(opts.Input))
+	}
+
+	input, err := os.Open(opts.Input)
+	if err != nil {
+		return nil, "", err
+	}
+	return input, wantSum, nil
+}
+
+// checkedInput hashes the original compressed bytes and verifies the listed sum.
+func checkedInput(input io.Reader, wantSum string, consume func(io.Reader) error) (string, error) {
+	hash := sha256.New()
+	compressed := io.TeeReader(input, hash)
+	if err := consume(compressed); err != nil {
+		return "", err
+	}
+	if _, err := io.Copy(io.Discard, compressed); err != nil {
+		return "", err
+	}
+	gotSum := hex.EncodeToString(hash.Sum(nil))
+	if wantSum != "" && !strings.EqualFold(wantSum, gotSum) {
+		return "", fmt.Errorf("SHA256SUMS lists %s for the input, but its SHA-256 is %s", wantSum, gotSum)
+	}
+	return gotSum, nil
+}
+
 // load streams the gzipped input, one JSON object per line, into db.
 func load(ctx context.Context, db *database, compressed io.Reader) error {
+	return streamLines(ctx, compressed, func(line []byte) error { return addLine(ctx, db, line) })
+}
+
+func streamLines(ctx context.Context, compressed io.Reader, consume func([]byte) error) error {
 	unzipped, err := gzip.NewReader(compressed)
 	if err != nil {
 		return fmt.Errorf("read input: %w", err)
 	}
+	defer func() { _ = unzipped.Close() }()
 	// ReadBytes, unlike bufio.Scanner, has no limit on the line length.
 	lines := bufio.NewReaderSize(unzipped, 1<<20)
 	for n := 1; ; n++ {
@@ -142,7 +166,7 @@ func load(ctx context.Context, db *database, compressed io.Reader) error {
 			return fmt.Errorf("read input at line %d: %w", n, readErr)
 		}
 		if len(line) > 0 {
-			if err := addLine(ctx, db, line); err != nil {
+			if err := consume(line); err != nil {
 				return fmt.Errorf("input line %d: %w", n, err)
 			}
 		}
@@ -181,15 +205,22 @@ func listedSHA256(input string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	var listed string
 	for _, line := range strings.Split(string(data), "\n") {
 		// "<hash>  <name>", or "<hash> *<name>" for binary mode.
 		sum, name, _ := strings.Cut(strings.TrimRight(line, "\r"), " ")
 		name = strings.TrimPrefix(strings.TrimPrefix(name, " "), "*")
 		if strings.TrimPrefix(name, "./") == filepath.Base(input) {
-			return sum, nil
+			if decoded, err := hex.DecodeString(sum); err != nil || len(decoded) != sha256.Size {
+				return "", fmt.Errorf("invalid SHA256SUMS hash for %s", name)
+			}
+			if listed != "" && !strings.EqualFold(listed, sum) {
+				return "", fmt.Errorf("conflicting SHA256SUMS hashes for %s", name)
+			}
+			listed = sum
 		}
 	}
-	return "", nil
+	return listed, nil
 }
 
 func mustNotExist(out string) error {
@@ -203,8 +234,8 @@ func mustNotExist(out string) error {
 	return nil
 }
 
-// publish makes the finished temporary file readable by all and renames it to
-// out.
+// publish makes the finished temporary file readable by all and atomically links it at
+// out without replacing an existing file. The caller removes tmp.
 func publish(ctx context.Context, tmp, out string) error {
 	if err := os.Chmod(tmp, 0o644); err != nil {
 		return err
@@ -217,12 +248,12 @@ func publish(ctx context.Context, tmp, out string) error {
 	if err := errors.Join(f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	// The build takes minutes: look again before renaming over anything.
+	// The build takes minutes: report an existing output clearly.
 	if err := mustNotExist(out); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, out)
+	return os.Link(tmp, out)
 }
