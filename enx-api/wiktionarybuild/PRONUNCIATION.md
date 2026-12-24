@@ -56,3 +56,32 @@ A matching SHA256SUMS entry beside the input must be valid and match the hash.
 Corrupt or truncated gzip, cancellation, checksum mismatch and extraction errors
 leave no output or temporary file. Publication uses a temporary file in the
 output directory and an atomic, non-replacing link to the requested path.
+
+## Commons metadata acquisition
+
+The downstream snapshot builder can inject a `CommonsSource` and call
+`Resolve(ctx, files)` with original candidate `file` keys. Success returns
+one result per distinct original key, including aliases. A resolved result
+contains the canonical Commons title and numeric page ID. An explicit missing
+page has `UnavailableReason: "missing"`. Every other failure aborts the call.
+
+`Original` holds the combined current Imageinfo and Videoinfo properties,
+including raw extmetadata objects, description and media URLs, MIME and
+metadata. Object membership distinguishes absent fields from explicit null,
+empty strings and other values; numbers retain their JSON representation.
+`Derivatives` contains the API's derivative objects for that same page ID,
+including their own source URLs and supplied type/format evidence.
+`DerivativesPresent` distinguishes absent evidence from explicit null;
+an empty non-nil slice represents an empty array. The adapter does not
+evaluate eligibility or licence obligations.
+
+Requests use the Commons Action API with ten distinct titles per serial
+batch, redirects enabled, maxlag 5, and a project/contact User-Agent.
+Imageinfo and Videoinfo request original metadata and API-listed derivatives.
+Continuation tokens are followed until exhausted; conflicting evidence,
+repeated tokens and unexplained omissions fail the acquisition.
+Each request has a 20-second timeout and at most three attempts. Network
+errors, HTTP 429/5xx, maxlag and ratelimited responses use exponential
+backoff (one and two seconds), extended by Retry-After when supplied.
+A wait exceeding two minutes aborts the acquisition. HTTP transport and
+context-aware waiting are injectable. No media files are fetched.
