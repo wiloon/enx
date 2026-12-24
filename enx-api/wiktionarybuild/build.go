@@ -127,14 +127,14 @@ func openBuildInput(opts Options) (*os.File, string, error) {
 	return input, wantSum, nil
 }
 
-// checkedInput hashes the original compressed bytes and verifies the listed sum.
+// checkedInput hashes the original input bytes and verifies the listed sum.
 func checkedInput(input io.Reader, wantSum string, consume func(io.Reader) error) (string, error) {
 	hash := sha256.New()
-	compressed := io.TeeReader(input, hash)
-	if err := consume(compressed); err != nil {
+	checked := io.TeeReader(input, hash)
+	if err := consume(checked); err != nil {
 		return "", err
 	}
-	if _, err := io.Copy(io.Discard, compressed); err != nil {
+	if _, err := io.Copy(io.Discard, checked); err != nil {
 		return "", err
 	}
 	gotSum := hex.EncodeToString(hash.Sum(nil))
@@ -155,8 +155,12 @@ func streamLines(ctx context.Context, compressed io.Reader, consume func([]byte)
 		return fmt.Errorf("read input: %w", err)
 	}
 	defer func() { _ = unzipped.Close() }()
+	return readLines(ctx, unzipped, consume)
+}
+
+func readLines(ctx context.Context, input io.Reader, consume func([]byte) error) error {
 	// ReadBytes, unlike bufio.Scanner, has no limit on the line length.
-	lines := bufio.NewReaderSize(unzipped, 1<<20)
+	lines := bufio.NewReaderSize(input, 1<<20)
 	for n := 1; ; n++ {
 		line, readErr := lines.ReadBytes('\n')
 		if err := ctx.Err(); err != nil {
@@ -232,6 +236,15 @@ func mustNotExist(out string) error {
 		return err
 	}
 	return nil
+}
+
+// stageJSONL keeps the temporary file beside its final path for atomic publication.
+func stageJSONL(out string) (*os.File, func(), error) {
+	tmp, err := os.CreateTemp(filepath.Dir(out), "."+filepath.Base(out)+".*.tmp")
+	if err != nil {
+		return nil, nil, err
+	}
+	return tmp, func() { _ = tmp.Close(); _ = os.Remove(tmp.Name()) }, nil
 }
 
 // publish makes the finished temporary file readable by all and atomically links it at

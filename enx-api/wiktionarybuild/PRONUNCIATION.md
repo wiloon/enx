@@ -85,3 +85,38 @@ errors, HTTP 429/5xx, maxlag and ratelimited responses use exponential
 backoff (one and two seconds), extended by Retry-After when supplied.
 A wait exceeding two minutes aborts the acquisition. HTTP transport and
 context-aware waiting are injectable. No media files are fetched.
+
+## Preparing a replayable snapshot
+
+Run the snapshot command from `enx-api/`.
+
+```sh
+go run ./cmd/wiktionary-build -pronunciation-snapshot \
+  -input=/path/pronunciation-candidates.jsonl \
+  -out=/path/pronunciation-snapshot.jsonl
+sha256sum /path/pronunciation-snapshot.jsonl
+```
+
+This mode takes the source date from the candidate footer and checks a matching
+candidate entry in `SHA256SUMS` when present. It queries Commons metadata and
+writes the snapshot atomically to a new path. It downloads no audio.
+
+Snapshot version 1 contains one outcome per original candidate `file` in
+ascending byte order, including files from keyless candidates. Every outcome contains
+`file`, `title` and `status`. Resolved Commons files also carry `page_id`.
+`missing` is explicit source absence. `unsupported` is a resolved file with
+ineligible evidence. Both have a `reason`. `available` carries the original
+`url`, `format` (`mp3`, `wav` or `ogg`), `description_url`, `license`,
+`license_url` and `credit`. Credit contains `display`, `creator`, `source`
+and optional `notices` keyed by their Commons metadata field names. Each
+credit value has plain `text` and optional HTTP(S) `links`. Custom attribution
+supplies `display` when present.
+
+Keep the candidate JSONL, snapshot JSONL and published whole-file digest
+together. The final snapshot record carries `format_version: 1`, the
+`candidate_provenance` from the input, `candidate_sha256` over the exact
+candidate JSONL bytes and `outcomes_sha256` over the snapshot bytes preceding
+that footer, including every outcome newline. The whole-file digest from
+`sha256sum` includes the footer and its newline. When replaying offline
+(#2328), verify both footer digests before joining by original `file`, with
+canonical Commons identity retained separately so aliases still join.

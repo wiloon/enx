@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"unicode"
 
@@ -26,11 +24,11 @@ func RunPronunciation(ctx context.Context, opts Options) error {
 	}
 	defer func() { _ = input.Close() }()
 
-	tmp, err := os.CreateTemp(filepath.Dir(opts.Out), "."+filepath.Base(opts.Out)+".*.tmp")
+	tmp, cleanup, err := stageJSONL(opts.Out)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tmp.Close(); _ = os.Remove(tmp.Name()) }()
+	defer cleanup()
 	seen := map[string]struct{}{}
 	sum, err := checkedInput(input, wantSum, func(compressed io.Reader) error {
 		return streamLines(ctx, compressed, func(line []byte) error {
@@ -60,11 +58,7 @@ func RunPronunciation(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
-	meta := struct {
-		Version     int    `json:"format_version"`
-		SourceDate  string `json:"source_date"`
-		InputSHA256 string `json:"input_sha256"`
-	}{1, opts.SourceDate, sum}
+	meta := candidateProvenance{1, opts.SourceDate, sum}
 	if err := json.NewEncoder(tmp).Encode(meta); err != nil {
 		return err
 	}
@@ -72,6 +66,12 @@ func RunPronunciation(ctx context.Context, opts Options) error {
 		return err
 	}
 	return publish(ctx, tmp.Name(), opts.Out)
+}
+
+type candidateProvenance struct {
+	Version     int    `json:"format_version"`
+	SourceDate  string `json:"source_date"`
+	InputSHA256 string `json:"input_sha256"`
 }
 
 type recordingContext struct {
