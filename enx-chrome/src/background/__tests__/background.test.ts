@@ -111,7 +111,7 @@ import type { AuthClient } from '@/lib/auth'
 import { TOGGLE_LEARNING_MODE_COMMAND } from '@/lib/learningModeCommand'
 import { sanitizePageUrl } from '@/lib/pageReport'
 import { ACCOUNT_CHANGED_MESSAGE } from '@/lib/panelAccountFence'
-import { readCachedPreferences } from '@/lib/serverPreferences'
+import { readCachedPreferences, watchCachedPreferences } from '@/lib/serverPreferences'
 import {
   makeApiRequest,
   NETWORK_ERROR_MESSAGE,
@@ -1889,11 +1889,12 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
     await started.promise
     const ownershipSent = deferred<void>()
     const deliverOwnership = deferred<void>()
+    let ownershipResponses = 0
     ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(async (message, callback) => {
       if (message.type === 'learningAccess') {
         const response = await callWorker(message)
         expect(response).toMatchObject({ access: 'signed-in', subject: clerkUserId })
-        ownershipSent.resolve()
+        if (++ownershipResponses === 2) ownershipSent.resolve()
         await deliverOwnership.promise
         callback(response)
       } else {
@@ -1902,23 +1903,47 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
         }
       }
     })
+    const changed = jest.fn()
+    const stopWatching = watchCachedPreferences(changed)
+    const [storageListener] = jest.mocked(chrome.storage.onChanged.addListener).mock.calls.at(-1)!
+    storageListener({ [key]: { newValue: stored[key] } }, 'local')
     const cached = readCachedPreferences()
     await ownershipSent.promise
+    const ownerWriteStarted = deferred<void>()
+    const ownerWriteHeld = deferred<void>()
+    jest.mocked(chrome.storage.session.set).mockImplementation(async items => {
+      if ('enx-account-session-owner' in items) {
+        ownerWriteStarted.resolve()
+        await ownerWriteHeld.promise
+      }
+    })
     if (transition === 'replacement') clerkUserId = 'user-b'
     let transitioned = false
     const invalidate = callWorker({ type: transition === 'replacement' ? 'learningAccess' : 'accountSignedOut' }).then(() => {
       transitioned = true
     })
-    await new Promise(resolve => setTimeout(resolve, 0))
-    const transitionedBeforeCleanup = transitioned
+    await ownerWriteStarted.promise
     deliverOwnership.resolve()
     const cachedDuringCleanup = await cached
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const uiDuringOwnerWrite = changed.mock.calls.at(-1)?.[0]
+    ownerWriteHeld.resolve()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const transitionedBeforeCleanup = transitioned
     held.resolve()
     await invalidate
     expect(await read).toMatchObject({ success: false })
     expect(transitionedBeforeCleanup).toBe(false)
     expect(stored[key]).toBeUndefined()
     expect(cachedDuringCleanup).toBeNull()
+    expect(uiDuringOwnerWrite).toBeNull()
+    stopWatching()
+    if (transition === 'replacement') {
+      const newPreferences = { ...prefs(true), sentenceSpanPairs: { value: false, effective: false, editable: true } }
+      jest.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, newPreferences) as Response)
+      expect(await callWorker({ type: 'getPreferences' })).toMatchObject({ success: true, data: newPreferences })
+      expect(stored[key]).toEqual({ owner: 'user-b', data: newPreferences })
+    }
     clerkUserId = 'user-a'
   })
 
