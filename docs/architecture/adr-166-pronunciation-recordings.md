@@ -1,6 +1,6 @@
 # ADR-166：单词发音优先采用真人录音，首版由浏览器直接播放
 
-status: accepted
+status: superseded by ADR-168
 
 ## 背景
 
