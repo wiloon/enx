@@ -3,19 +3,26 @@
 package server
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"enx-api/config"
+	"enx-api/metrics"
+	"enx-api/pronunciation"
 	"enx-api/utils/sqlitex"
 	"testing"
+
+	"gorm.io/gorm"
 )
 
 const recordingPath = "/api/pronunciation/recording"
@@ -108,7 +115,7 @@ func postPronunciation(t *testing.T, url, token, contentType, body, ip string) (
 func TestPronunciationAccessRefusals(t *testing.T) {
 	cfg := noTrialConfig()
 	cfg.AnonymousLookup.Enabled = false
-	base, _, token := adminDictEnvWithConfig(t, cfg)
+	base, _, token, probe := pronunciationEnvWithIndexProbe(t, cfg)
 	for _, tc := range []struct {
 		path, token string
 		status      int
@@ -122,6 +129,7 @@ func TestPronunciationAccessRefusals(t *testing.T) {
 		if status != tc.status {
 			t.Errorf("%s = %d, want %d", tc.path, status, tc.status)
 		}
+		probe.checkLookups(t, tc.path, tc.status)
 	}
 }
 
@@ -131,7 +139,7 @@ func TestPronunciationRequestBuckets(t *testing.T) {
 			cfg := noTrialConfig()
 			cfg.RateLimit = config.RateLimit{RequestsPerSecond: 0.001, Burst: 1}
 			cfg.AnonymousLookup.ClientIPHeader = header
-			base, admin, token := adminDictEnvWithConfig(t, cfg)
+			base, admin, token, probe := pronunciationEnvWithIndexProbe(t, cfg)
 			check := func(path, auth, ip string, want int) {
 				t.Helper()
 				status, headers := postPronunciation(t, base+path, auth, "application/json", pronunciationRequest, ip)
@@ -141,6 +149,7 @@ func TestPronunciationRequestBuckets(t *testing.T) {
 				if seconds, _ := strconv.Atoi(headers.Get("Retry-After")); want == 429 && seconds < 1 {
 					t.Errorf("Retry-After = %q", headers.Get("Retry-After"))
 				}
+				probe.checkLookups(t, path, want)
 			}
 			check(recordingPath, token, "", 200)
 			check(recordingPath, token, "", 429)
@@ -159,6 +168,35 @@ func TestPronunciationRequestBuckets(t *testing.T) {
 			}
 		})
 	}
+}
+
+type recordingIndexProbe struct{ calls atomic.Int32 }
+
+func (p *recordingIndexProbe) Resolve(context.Context, string) (*pronunciation.Recording, error) {
+	p.calls.Add(1)
+	return nil, nil
+}
+
+func (p *recordingIndexProbe) checkLookups(t *testing.T, path string, wantStatus int) {
+	t.Helper()
+	var want int32
+	if wantStatus == http.StatusOK {
+		want = 1
+	}
+	if got := p.calls.Swap(0); got != want {
+		t.Errorf("%s expecting HTTP %d: index lookups = %d, want %d", path, wantStatus, got, want)
+	}
+}
+
+func pronunciationEnvWithIndexProbe(t *testing.T, cfg *config.Config) (string, string, string, *recordingIndexProbe) {
+	t.Helper()
+	probe := new(recordingIndexProbe)
+	base, admin, token, _ := adminDictEnvServed(t, cfg, func(_ *testing.T, db *gorm.DB, cfg *config.Config) (*httptest.Server, func()) {
+		router := setupRouterWithRecordingIndex(db, cfg, metrics.New(), nil, externalIdentityBackend(cfg), nil, probe)
+		ts := httptest.NewServer(router)
+		return ts, ts.Close
+	})
+	return base, admin, token, probe
 }
 
 const emptyCredit = `{"display":{"text":""},"creator":{"text":""},"source":{"text":""}}`

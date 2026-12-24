@@ -118,6 +118,14 @@ func setupRouterWithClients(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 }
 
 func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics, stripeClient *stripeSDK.Client, clerk account.ExternalIdentity, assembly *billingapp.Assembly) *gin.Engine {
+	recordingIndex, err := wiktionarybuild.OpenPronunciationIndex(cfg.Pronunciation.DBPath)
+	if err != nil {
+		logger.Warnf("could not open PRONUNCIATION_DB_PATH: %v", err)
+	}
+	return setupRouterWithRecordingIndex(db, cfg, m, stripeClient, clerk, assembly, recordingIndex)
+}
+
+func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.Metrics, stripeClient *stripeSDK.Client, clerk account.ExternalIdentity, assembly *billingapp.Assembly, recordingIndex pronunciationhttp.RecordingIndex) *gin.Engine {
 	router := gin.New()
 
 	// Metrics and the request log wrap middleware.Recovery, so a recovered
@@ -311,10 +319,6 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	// Carries Accept-Language down to the preference read, which infers a
 	// first-time user's explanation language from it (ADR-129 Decision 2).
 	apiGroup.Use(middleware.AcceptLanguage())
-	recordingIndex, err := wiktionarybuild.OpenPronunciationIndex(cfg.Pronunciation.DBPath)
-	if err != nil {
-		logger.Warnf("could not open PRONUNCIATION_DB_PATH: %v", err)
-	}
 	recordingHandler := pronunciationhttp.Recording(recordingIndex)
 	apiGroup.POST("/pronunciation/recording", recordingHandler)
 	{
