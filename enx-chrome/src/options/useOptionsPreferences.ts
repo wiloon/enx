@@ -77,12 +77,13 @@ export function useOptionsPreferenceState() {
       }
     })
 
-    const returned = (signal: typeof lastSignal) => {
+    const returned = (signal: NonNullable<typeof lastSignal>) => {
       if (lastSignal && lastSignal !== signal) {
         lastSignal = undefined
         return
       }
-      lastSignal = signal
+      // Visibility in an unfocused window is independent of a later focus.
+      lastSignal = signal === 'visible' && !document.hasFocus() ? undefined : signal
       void load(refreshPreferences)
     }
     const focus = () => returned('focus')

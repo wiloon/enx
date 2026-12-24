@@ -120,6 +120,10 @@ const focusOptions = () => act(async () => {
   window.dispatchEvent(new Event('focus'))
 })
 
+const showOptions = () => act(async () => {
+  document.dispatchEvent(new Event('visibilitychange'))
+})
+
 it('shows confirmed preferences read-only when the return refresh fails after an older publication', async () => {
   const openingRead = deferred<unknown>()
   const returnRead = deferred<unknown>()
@@ -141,6 +145,25 @@ it('shows confirmed preferences read-only when the return refresh fails after an
   expect(select).toHaveValue('en')
   expect(select).toBeDisabled()
   expect(await checkbox()).toBeDisabled()
+})
+
+it('refreshes again when Options gains focus after becoming visible in an unfocused window', async () => {
+  server(reply(prefs('zh-Hans')))
+  render(<Options />)
+  const select = await dropdown()
+  const hasFocus = jest.spyOn(document, 'hasFocus').mockReturnValue(false)
+  try {
+    server(reply(prefs('en')))
+    await showOptions()
+    expect(select).toHaveValue('en')
+
+    server(reply(prefs('zh-Hans')))
+    hasFocus.mockReturnValue(true)
+    await focusOptions()
+    expect(select).toHaveValue('zh-Hans')
+  } finally {
+    hasFocus.mockRestore()
+  }
 })
 
 it('clears the previous account immediately and ignores its late read and save', async () => {
@@ -168,7 +191,7 @@ it('clears the previous account immediately and ignores its late read and save',
   expect(screen.queryByTestId('ai-word-fallback-toggle')).toBeNull()
 
   server(reply(prefs('en', flag)))
-  await act(async () => document.dispatchEvent(new Event('visibilitychange')))
+  await showOptions()
   const replacement = await dropdown()
   expect(replacement).toBeEnabled()
   await act(async () => {
