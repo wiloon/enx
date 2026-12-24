@@ -60,11 +60,7 @@ func RunPronunciation(ctx context.Context, opts Options) error {
 	if err != nil {
 		return err
 	}
-	meta := struct {
-		Version     int    `json:"format_version"`
-		SourceDate  string `json:"source_date"`
-		InputSHA256 string `json:"input_sha256"`
-	}{1, opts.SourceDate, sum}
+	meta := candidateProvenance{1, opts.SourceDate, sum}
 	if err := json.NewEncoder(tmp).Encode(meta); err != nil {
 		return err
 	}
@@ -72,6 +68,12 @@ func RunPronunciation(ctx context.Context, opts Options) error {
 		return err
 	}
 	return publish(ctx, tmp.Name(), opts.Out)
+}
+
+type candidateProvenance struct {
+	Version     int    `json:"format_version"`
+	SourceDate  string `json:"source_date"`
+	InputSHA256 string `json:"input_sha256"`
 }
 
 type recordingContext struct {
