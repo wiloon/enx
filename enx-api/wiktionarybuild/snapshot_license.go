@@ -76,7 +76,7 @@ func licenseEvidence(row *snapshotOutcome, original map[string]any) string {
 		}
 	}
 	row.DescriptionURL, row.License, row.LicenseURL = description, grant, "https://creativecommons.org"+path+"/"
-	row.Credit = &snapshotCredit{display, creator, source, notices}
+	row.Credit = &snapshotCredit{Display: display, Creator: creator, Source: source, Notices: notices}
 	return ""
 }
 
@@ -170,5 +170,5 @@ func sanitizeCredit(value any, page *url.URL) creditText {
 		}
 	}
 	visit(root)
-	return creditText{strings.Join(strings.Fields(text.String()), " "), links}
+	return creditText{Text: strings.Join(strings.Fields(text.String()), " "), Links: links}
 }
