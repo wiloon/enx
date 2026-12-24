@@ -173,8 +173,15 @@ func TestPronunciationSnapshotLicense(t *testing.T) {
 		{"license disagreement", "CC BY 4.0", "/licenses/by/4.0/", `,"License":{"value":"cc-by-3.0"}`, "conflicting-license", ""},
 		{"multiple terms", "CC BY 4.0", "/licenses/by/4.0/", `,"UsageTerms":{"value":"CC BY 4.0 or CC0"}`, "conflicting-license", ""},
 		{"restriction", "CC BY 4.0", "/licenses/by/4.0/", `,"Restrictions":{"value":["trademark"]}`, "unresolved-conditions", ""},
+		{"restriction without value", "CC BY 4.0", "/licenses/by/4.0/", `,"Artist":{"value":"Reader"},"Restrictions":{"source":"commons"}`, "unresolved-conditions", ""},
 		{"permission", "CC BY 4.0", "/licenses/by/4.0/", `,"Permission":{"value":"Editorial use only"}`, "unresolved-conditions", ""},
+		{"permission without value", "CC0", "/publicdomain/zero/1.0/", `,"Permission":{"source":"commons"}`, "unresolved-conditions", ""},
 		{"nonfree", "CC0", "/publicdomain/zero/1.0/", `,"NonFree":{"value":true}`, "conflicting-license", ""},
+		{"CC0 requires attribution", "CC0", "/publicdomain/zero/1.0/", `,"AttributionRequired":{"value":true}`, "conflicting-license", ""},
+		{"CC0 is copyrighted", "CC0", "/publicdomain/zero/1.0/", `,"Copyrighted":{"value":true}`, "conflicting-license", ""},
+		{"nonfree without value", "CC0", "/publicdomain/zero/1.0/", `,"NonFree":{"source":"commons"}`, "conflicting-license", ""},
+		{"attribution requirement without value", "CC0", "/publicdomain/zero/1.0/", `,"AttributionRequired":{"source":"commons"}`, "conflicting-license", ""},
+		{"copyright flag without value", "CC0", "/publicdomain/zero/1.0/", `,"Copyrighted":{"source":"commons"}`, "conflicting-license", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := snapshotFixture(t, fmt.Sprintf(`{"url":%q,"descriptionurl":%q,"mediatype":"AUDIO","mime":"audio/mpeg","extmetadata":{"LicenseShortName":{"value":%q},"LicenseUrl":{"value":%q}%s}}`,

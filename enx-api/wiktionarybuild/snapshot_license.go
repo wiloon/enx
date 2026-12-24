@@ -30,14 +30,16 @@ func licenseEvidence(row *snapshotOutcome, original map[string]any) string {
 	}
 	meta, _ := original["extmetadata"].(map[string]any)
 	value := func(field string) any {
-		wrapped, ok := meta[field].(map[string]any)
-		if v, exists := wrapped["value"]; exists {
+		raw, exists := meta[field]
+		if !exists {
+			return nil
+		}
+		wrapped, _ := raw.(map[string]any)
+		if v, ok := wrapped["value"]; ok {
 			return v
 		}
-		if _, exists := meta[field]; exists && !ok {
-			return struct{}{}
-		}
-		return nil
+		// Keep malformed wrappers visible to the licensing checks.
+		return struct{}{}
 	}
 	grant := licenseGrant(value("LicenseShortName"))
 	path := "/publicdomain/zero/1.0"
