@@ -44,12 +44,13 @@ const unavailable = { success: false, error: 'HTTP 500' }
 
 const server = (read: unknown, save: unknown = read) =>
   send.mockImplementation(async ({ type }) =>
-    type === 'updatePreferences' ? save : read
+    type === 'learningAccess' ? { access: 'signed-in', subject: 'user-a' } :
+      type === 'updatePreferences' ? save : read
   )
 
 const cache = (data: PreferencesData) =>
   jest.mocked(chrome.storage.local.get).mockResolvedValue({
-    [PREFERENCES_CACHE_KEY]: data,
+    [PREFERENCES_CACHE_KEY]: { owner: 'user-a', data },
   })
 
 const switchLabel = 'Show explanation language switches'

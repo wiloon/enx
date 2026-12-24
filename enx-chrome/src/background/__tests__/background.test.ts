@@ -111,6 +111,7 @@ import type { AuthClient } from '@/lib/auth'
 import { TOGGLE_LEARNING_MODE_COMMAND } from '@/lib/learningModeCommand'
 import { sanitizePageUrl } from '@/lib/pageReport'
 import { ACCOUNT_CHANGED_MESSAGE } from '@/lib/panelAccountFence'
+import { readCachedPreferences, watchCachedPreferences } from '@/lib/serverPreferences'
 import {
   makeApiRequest,
   NETWORK_ERROR_MESSAGE,
@@ -308,16 +309,19 @@ describe.each(['options', 'website'])('theme writer via %s', channel => {
   })
 })
 
+const mockSignedInWorker = () => {
+  setClerkSession('clerk-session-jwt')
+  ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
+  ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
+  ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
+  ;(global.fetch as jest.Mock) = jest.fn()
+}
+
 describe('worker session calls reach the selected adapter', () => {
   beforeEach(() => {
     jest.resetAllMocks()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest
-      .fn()
-      .mockResolvedValue(jsonResponse(200, {}))
+    mockSignedInWorker()
+    ;(fetch as jest.Mock).mockResolvedValue(jsonResponse(200, {}))
   })
 
   it('creates the client and reads the subject through the adapter', async () => {
@@ -372,11 +376,7 @@ beforeEach(() => {
 describe('background makeApiRequest / Clerk session token', () => {
   beforeEach(() => {
     jest.resetAllMocks()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
   })
 
   it('attaches the Clerk session token as a Bearer header', async () => {
@@ -1749,11 +1749,7 @@ describe('background onMessage / validateSession', () => {
 
   beforeEach(() => {
     jest.resetAllMocks()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
   })
 
   it('routes a popup session check through makeApiRequest and returns /api/me', async () => {
@@ -1801,21 +1797,173 @@ describe('background onMessage / validateSession', () => {
 
 // ADR-044: server-side preferences. The options page can't hold the session
 // token, so it asks the background to call /api/me/preferences.
-describe('background onMessage / getPreferences and updatePreferences (ADR-044)', () => {
-  const listener = onMessageListener
-  const call = (request: unknown) =>
-    new Promise(resolve => {
-      expect(listener(request, {}, resolve)).toBe(true)
-    })
+const callWorker = (request: unknown, sender = {}) =>
+  new Promise(resolve => {
+    expect(onMessageListener(request, sender, resolve)).toBe(true)
+  })
 
+describe('background onMessage / getPreferences and updatePreferences (ADR-044)', () => {
   beforeEach(() => {
     jest.resetAllMocks()
     __resetClerkClientCacheForTests()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
+  })
+
+  const prefs = (effective: boolean) => ({
+    aiWordFallback: { value: null, effective, editable: true },
+    aiWordFallbackNoticeAck: { value: null, effective: false, editable: true },
+  })
+
+  const holdPreferenceResponse = () => {
+    const first = deferred<ReturnType<typeof jsonResponse>>()
+    const started = deferred<void>()
+    const request = fetch as jest.Mock
+    request.mockImplementationOnce(() => {
+      started.resolve()
+      return first.promise
+    }).mockResolvedValue(jsonResponse(200, prefs(true)))
+    return { first, started, request }
+  }
+
+  it('shares overlapping reads but orders a read after a queued save', async () => {
+    const { first, started, request } = holdPreferenceResponse()
+    const read = callWorker({ type: 'getPreferences' }, { tab: { id: 1 } })
+    await started.promise
+    const shared = callWorker({ type: 'getPreferences' }, { tab: { id: 2 } })
+    const save = callWorker({ type: 'updatePreferences', changes: { aiWordFallback: true } })
+    const after = callWorker({ type: 'getPreferences' })
+    first.resolve(jsonResponse(200, prefs(false)))
+    expect(await read).toMatchObject({ success: true, data: prefs(false) })
+    expect(await shared).toEqual(await read)
+    expect(await save).toMatchObject({ success: true, data: prefs(true) })
+    expect(await after).toEqual(await save)
+    expect(request.mock.calls.map(([, init]) => init?.method)).toEqual([undefined, 'PUT', undefined])
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-server-preferences-cache': { owner: clerkUserId, data: prefs(true) },
+    })
+  })
+
+  it.each(['sign-out', 'replacement'])('fences a pending read and queued save on %s', async transition => {
+    const { first, started } = holdPreferenceResponse()
+    const read = callWorker({ type: 'getPreferences' }, { tab: { id: 1 } })
+    await started.promise
+    const save = callWorker({ type: 'updatePreferences', changes: { aiWordFallback: true } })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(fetch).toHaveBeenCalledTimes(1)
+    if (transition === 'replacement') {
+      clerkUserId = 'user-b'
+      await callWorker({ type: 'learningAccess' })
+    } else {
+      await callWorker({ type: 'accountSignedOut' })
+    }
+    first.resolve(jsonResponse(200, prefs(false)))
+    expect(await read).toMatchObject({ success: false })
+    expect(await save).toMatchObject({ success: false })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(chrome.storage.local.set).not.toHaveBeenCalledWith(expect.objectContaining({
+      'enx-server-preferences-cache': expect.anything(),
+    }))
+    clerkUserId = 'user-a'
+  })
+
+  it.each(['sign-out', 'replacement'])('discards a storage publication delayed through %s', async transition => {
+    const key = 'enx-server-preferences-cache'
+    const started = deferred<void>()
+    const held = deferred<void>()
+    const stored: Record<string, unknown> = {
+      [key]: { owner: clerkUserId, data: prefs(false) },
+    }
+    jest.mocked(chrome.storage.local.get).mockImplementation(async () => stored)
+    jest.mocked(chrome.storage.local.set).mockImplementation(async items => {
+      if (key in items) {
+        started.resolve()
+        await held.promise
+      }
+      Object.assign(stored, items)
+    })
+    jest.mocked(chrome.storage.local.remove).mockImplementation(async () => {
+      delete stored[key]
+    })
+    jest.mocked(fetch).mockResolvedValue(jsonResponse(200, prefs(true)) as Response)
+    const read = callWorker({ type: 'getPreferences' })
+    await started.promise
+    const ownershipSent = deferred<void>()
+    const deliverOwnership = deferred<void>()
+    let ownershipResponses = 0
+    ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(async (message, callback) => {
+      if (message.type === 'learningAccess') {
+        const response = await callWorker(message)
+        expect(response).toMatchObject({ access: 'signed-in', subject: clerkUserId })
+        if (++ownershipResponses === 2) ownershipSent.resolve()
+        await deliverOwnership.promise
+        callback(response)
+      } else {
+        for (const [listener] of jest.mocked(chrome.runtime.onMessage.addListener).mock.calls) {
+          listener(message, {}, () => {})
+        }
+      }
+    })
+    const changed = jest.fn()
+    const stopWatching = watchCachedPreferences(changed)
+    const [storageListener] = jest.mocked(chrome.storage.onChanged.addListener).mock.calls.at(-1)!
+    storageListener({ [key]: { newValue: stored[key] } }, 'local')
+    const cached = readCachedPreferences()
+    await ownershipSent.promise
+    const ownerWriteStarted = deferred<void>()
+    const ownerWriteHeld = deferred<void>()
+    jest.mocked(chrome.storage.session.set).mockImplementation(async items => {
+      if ('enx-account-session-owner' in items) {
+        ownerWriteStarted.resolve()
+        await ownerWriteHeld.promise
+      }
+    })
+    if (transition === 'replacement') clerkUserId = 'user-b'
+    let transitioned = false
+    const invalidate = callWorker({ type: transition === 'replacement' ? 'learningAccess' : 'accountSignedOut' }).then(() => {
+      transitioned = true
+    })
+    await ownerWriteStarted.promise
+    deliverOwnership.resolve()
+    const cachedDuringCleanup = await cached
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const uiDuringOwnerWrite = changed.mock.calls.at(-1)?.[0]
+    ownerWriteHeld.resolve()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const transitionedBeforeCleanup = transitioned
+    held.resolve()
+    await invalidate
+    expect(await read).toMatchObject({ success: false })
+    expect(transitionedBeforeCleanup).toBe(false)
+    expect(stored[key]).toBeUndefined()
+    expect(cachedDuringCleanup).toBeNull()
+    expect(uiDuringOwnerWrite).toBeNull()
+    stopWatching()
+    if (transition === 'replacement') {
+      const newPreferences = { ...prefs(true), sentenceSpanPairs: { value: false, effective: false, editable: true } }
+      jest.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, newPreferences) as Response)
+      expect(await callWorker({ type: 'getPreferences' })).toMatchObject({ success: true, data: newPreferences })
+      expect(stored[key]).toEqual({ owner: 'user-b', data: newPreferences })
+    }
+    clerkUserId = 'user-a'
+  })
+
+  it('serializes concurrent writes and leaves the latest confirmed snapshot', async () => {
+    const { first, started, request } = holdPreferenceResponse()
+    const save = (effective: boolean) => callWorker({ type: 'updatePreferences', changes: { aiWordFallback: effective } })
+    const earlier = save(false)
+    await started.promise
+    const later = save(true)
+    await Promise.resolve()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    first.resolve(jsonResponse(200, prefs(false)))
+    expect(await earlier).toMatchObject({ data: prefs(false) })
+    expect(await later).toMatchObject({ data: prefs(true) })
+    expect(request.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { aiWordFallback: false }, { aiWordFallback: true },
+    ])
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-server-preferences-cache': { owner: clerkUserId, data: prefs(true) },
+    })
   })
 
   it('getPreferences reads GET /api/me/preferences with the session token', async () => {
@@ -1824,7 +1972,7 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
     }
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(200, prefs))
 
-    const response = await call({ type: 'getPreferences' })
+    const response = await callWorker({ type: 'getPreferences' })
 
     expect(response).toEqual({ success: true, data: prefs })
     const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
@@ -1836,7 +1984,7 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
   it('updatePreferences sends the partial change as a PUT body', async () => {
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(200, {}))
 
-    await call({
+    await callWorker({
       type: 'updatePreferences',
       changes: { aiWordFallback: false, aiWordFallbackNoticeAck: null },
     })
@@ -1858,7 +2006,7 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
   ])(
     'updatePreferences refuses %s changes without calling the API',
     async (_name, changes) => {
-      const response = await call({ type: 'updatePreferences', changes })
+      const response = await callWorker({ type: 'updatePreferences', changes })
 
       expect(response).toMatchObject({ success: false })
       expect(global.fetch).not.toHaveBeenCalled()
@@ -1870,7 +2018,7 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
       jsonResponse(403, { message: 'Not entitled' }, false)
     )
 
-    const response = await call({
+    const response = await callWorker({
       type: 'updatePreferences',
       changes: { aiWordFallback: true },
     })
@@ -1886,7 +2034,7 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
     expireOnForcedMint()
     ;(global.fetch as jest.Mock).mockResolvedValue(jsonResponse(401, {}))
 
-    const response = await call({ type: 'getPreferences' })
+    const response = await callWorker({ type: 'getPreferences' })
 
     expect(response).toMatchObject({ success: false, sessionExpired: true })
   })
@@ -1894,27 +2042,17 @@ describe('background onMessage / getPreferences and updatePreferences (ADR-044)'
 
 // ADR-045: the AI word fallback's second request.
 describe('background onMessage / defineWordWithAI (ADR-045)', () => {
-  const listener = onMessageListener
-  const call = (request: unknown) =>
-    new Promise(resolve => {
-      expect(listener(request, {}, resolve)).toBe(true)
-    })
-
   beforeEach(() => {
     jest.resetAllMocks()
     __resetClerkClientCacheForTests()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
   })
 
   it('POSTs only the word to /api/dictionary/ai-word', async () => {
     const body = { found: true, word: { English: 'rizzler' } }
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse(200, body))
 
-    const response = await call({
+    const response = await callWorker({
       type: 'defineWordWithAI',
       word: '  rizzler  ',
       // Anything else a caller adds must never be forwarded.
@@ -1933,8 +2071,8 @@ describe('background onMessage / defineWordWithAI (ADR-045)', () => {
     ;(global.fetch as jest.Mock).mockResolvedValue(
       jsonResponse(200, { found: false })
     )
-    await call({ type: 'defineWordWithAI', word: 'rizzler', explanationLanguage: 'en' })
-    await call({ type: 'defineWordWithAI', word: 'rizzler', explanationLanguage: 'fr' })
+    await callWorker({ type: 'defineWordWithAI', word: 'rizzler', explanationLanguage: 'en' })
+    await callWorker({ type: 'defineWordWithAI', word: 'rizzler', explanationLanguage: 'fr' })
     const bodies = (global.fetch as jest.Mock).mock.calls.map(([, init]) =>
       JSON.parse(init.body)
     )
@@ -1951,7 +2089,7 @@ describe('background onMessage / defineWordWithAI (ADR-045)', () => {
     ['a number', 42],
     ['an object', { word: 'rizzler' }],
   ])('refuses %s word without calling the API', async (_name, word) => {
-    const response = await call({ type: 'defineWordWithAI', word })
+    const response = await callWorker({ type: 'defineWordWithAI', word })
 
     expect(response).toMatchObject({ success: false })
     expect(global.fetch).not.toHaveBeenCalled()
@@ -1967,7 +2105,7 @@ describe('background onMessage / defineWordWithAI (ADR-045)', () => {
       jsonResponse(status, { success: false, message }, false)
     )
 
-    const response = await call({ type: 'defineWordWithAI', word: 'rizzler' })
+    const response = await callWorker({ type: 'defineWordWithAI', word: 'rizzler' })
 
     expect(response).toEqual({ success: false, error: message, status })
   })
@@ -1996,7 +2134,7 @@ describe('background onMessage / defineWordWithAI (ADR-045)', () => {
       ;(global.fetch as jest.Mock).mockResolvedValue(response)
       jest.useFakeTimers()
       try {
-        const pending = call({ type: 'defineWordWithAI', word: 'rizzler' })
+        const pending = callWorker({ type: 'defineWordWithAI', word: 'rizzler' })
         await jest.runAllTimersAsync()
 
         expect(await pending).toEqual({
@@ -2014,7 +2152,7 @@ describe('background onMessage / defineWordWithAI (ADR-045)', () => {
     expireOnForcedMint()
     ;(global.fetch as jest.Mock).mockResolvedValue(jsonResponse(401, {}))
 
-    const response = await call({ type: 'defineWordWithAI', word: 'rizzler' })
+    const response = await callWorker({ type: 'defineWordWithAI', word: 'rizzler' })
 
     expect(response).toMatchObject({ success: false, sessionExpired: true })
   })
@@ -4460,12 +4598,7 @@ describe('background auto-enable wiring (adr-039)', () => {
 describe('handleGetReviewWords', () => {
   beforeEach(() => {
     jest.resetAllMocks()
-    setClerkSession('clerk-session-jwt')
-    // resetAllMocks() wipes the env mock's implementation too.
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
   })
 
   const calls = () =>
@@ -5422,11 +5555,7 @@ describe('background onMessage / openOptionsPage', () => {
 describe('handleGetPopupSummary', () => {
   beforeEach(() => {
     jest.resetAllMocks()
-    setClerkSession('clerk-session-jwt')
-    ;(chrome.storage.local.remove as jest.Mock).mockResolvedValue(undefined)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
-    ;(global.fetch as jest.Mock) = jest.fn()
+    mockSignedInWorker()
   })
 
   const overview = {

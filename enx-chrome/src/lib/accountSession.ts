@@ -39,6 +39,7 @@ export function createAccountSession(deps: AccountSessionDeps) {
   const fence = (cause: Invalidation) => {
     scope.clear()
     lastInvalidation = cause
+    return deps.invalidate(cause)
   }
 
   const observe = (next: string | null): Promise<void> => {
@@ -50,10 +51,9 @@ export function createAccountSession(deps: AccountSessionDeps) {
       if (owner === next) return
       const cause: Invalidation | undefined =
         owner === undefined ? undefined : next === null ? 'lost' : 'switched'
-      if (cause) fence(cause)
+      const invalidation = cause ? fence(cause) : undefined
       owner = next
-      await deps.writeOwner(next)
-      if (cause) await deps.invalidate(cause)
+      await Promise.all([deps.writeOwner(next), invalidation])
     })
     pending = run.catch(() => {})
     return run
@@ -61,13 +61,13 @@ export function createAccountSession(deps: AccountSessionDeps) {
   const clear = (cause: 'expired' | 'signed-out'): Promise<void> => {
     // Fence responses immediately, including while storage or tab messaging
     // is still pending. Clearing an already signed-out owner is intentional.
-    fence(cause)
-    const run = pending.then(async () => {
+    const invalidation = fence(cause)
+    const write = pending.then(async () => {
       owner = null
       initialized = true
       await deps.writeOwner(null)
-      await deps.invalidate(cause)
     })
+    const run = Promise.all([write, invalidation]).then(() => {})
     pending = run.catch(() => {})
     return run
   }

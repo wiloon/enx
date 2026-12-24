@@ -18,6 +18,7 @@ jest.mock('@/config/env', () => ({
 jest.mock('@/lib/auth/selectWorkerAuth', () =>
   jest.requireActual('@/test/fakeWorkerAuth')
 )
+import { deferred } from '@/test/deferred'
 import { createClient, fakeSession } from '@/test/fakeWorkerAuth'
 
 createClient.mockResolvedValue(fakeSession('cache-user', async () => 'token'))
@@ -580,6 +581,44 @@ describe('per-language dictionary cache (ADR-140)', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  it.each(['previous', 'unscoped', 'matching'])('seeds only matching-account preferences after restart (%s)', async scope => {
+    const data = prefs('en')
+    const cached = scope === 'unscoped' ? data : { owner: scope === 'matching' ? 'cache-user' : 'other-user', data }
+    jest.mocked(chrome.storage.local.get).mockResolvedValue({ 'enx-server-preferences-cache': cached })
+    jest.mocked(fetch).mockResolvedValue(reply(500, {}) as Response)
+    await send({ type: 'getPreferences' })
+    expect(await send({ type: 'getExplanationLanguage' })).toMatchObject({
+      explanationLanguage: scope === 'matching' ? 'en' : 'zh-Hans',
+    })
+    jest.mocked(chrome.storage.local.get).mockReset()
+  })
+
+  it.each([200, 500])('does not change the assumption or publish an invalid preference answer (%s)', async status => {
+    jest.mocked(chrome.storage.local.set).mockClear()
+    jest.mocked(fetch).mockResolvedValueOnce(reply(status, { ...prefs('en'), sentenceSpanPairs: false }) as Response)
+    await send({ type: 'getPreferences' })
+    expect(await send({ type: 'getExplanationLanguage' })).toMatchObject({ explanationLanguage: 'zh-Hans' })
+    expect(chrome.storage.local.set).not.toHaveBeenCalledWith(expect.objectContaining({
+      'enx-server-preferences-cache': expect.anything(),
+    }))
+  })
+
+  it('drops a delayed matching-account seed after sign-out', async () => {
+    const started = deferred<void>()
+    const held = deferred<Record<string, unknown>>()
+    jest.mocked(chrome.storage.local.get).mockImplementation(async key => {
+      if (key !== 'enx-server-preferences-cache') return {}
+      started.resolve()
+      return held.promise
+    })
+    const reading = send({ type: 'getExplanationLanguage' })
+    await started.promise
+    await send({ type: 'accountSignedOut' })
+    held.resolve({ 'enx-server-preferences-cache': { owner: 'cache-user', data: prefs('en') } })
+    expect(await reading).toMatchObject({ explanationLanguage: 'zh-Hans' })
+    jest.mocked(chrome.storage.local.get).mockReset()
+  })
+
   it('does not let a slow preferences read overwrite a fresher assumed language', async () => {
     let releasePreferences!: () => void
     const preferencesHeld = new Promise<void>(resolve => {
@@ -589,7 +628,7 @@ describe('per-language dictionary cache (ADR-140)', () => {
       async (key: unknown) => {
         if (key === 'enx-server-preferences-cache') {
           await preferencesHeld
-          return { 'enx-server-preferences-cache': prefs('zh-Hans') }
+          return { 'enx-server-preferences-cache': { owner: 'cache-user', data: prefs('zh-Hans') } }
         }
         return {}
       }
