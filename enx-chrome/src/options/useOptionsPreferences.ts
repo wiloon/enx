@@ -52,10 +52,12 @@ export function useOptionsPreferenceState() {
       const publication = account.publication
       const request = ++account.sequence
       account.latestRead = request
-      // A confirmed cache publication or newer operation can overtake a reply.
-      const current = () => account === scope.current && publication === account.publication &&
-        request === account.latestRead && request >= account.applied
       const result = await read()
+      // A publication can supersede the reply's snapshot. The latest read
+      // still decides whether the server could be reached.
+      const current = () => account === scope.current &&
+        request === account.latestRead && request >= account.applied &&
+        (!result.ok || publication === account.publication)
       if (!current()) return
       if (!result.ok && result.reason === 'signed-out') {
         clearAccount('signed-out')

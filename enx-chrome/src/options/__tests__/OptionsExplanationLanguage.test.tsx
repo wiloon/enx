@@ -120,6 +120,29 @@ const focusOptions = () => act(async () => {
   window.dispatchEvent(new Event('focus'))
 })
 
+it('shows confirmed preferences read-only when the return refresh fails after an older publication', async () => {
+  const openingRead = deferred<unknown>()
+  const returnRead = deferred<unknown>()
+  server(openingRead.promise)
+  render(<Options />)
+
+  server(returnRead.promise)
+  await focusOptions()
+  expect(send).toHaveBeenCalledWith({ type: 'getPreferences', fresh: true })
+  const snapshot = prefs('en', switchDefault)
+  await publish(snapshot)
+  const select = await dropdown()
+  expect(select).toBeEnabled()
+  await act(async () => {
+    openingRead.resolve(reply(snapshot))
+    returnRead.resolve(unavailable)
+  })
+
+  expect(select).toHaveValue('en')
+  expect(select).toBeDisabled()
+  expect(await checkbox()).toBeDisabled()
+})
+
 it('clears the previous account immediately and ignores its late read and save', async () => {
   const old = reply(prefs('zh-Hans', switchDefault))
   server(old, unavailable)
