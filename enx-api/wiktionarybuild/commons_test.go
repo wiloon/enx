@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -44,8 +45,13 @@ func TestCommonsEvidence(t *testing.T) {
 		m := results[key]
 		if m.PageID != 42 || m.Title != "File:Final.ogg" || m.UnavailableReason != "" ||
 			m.Original["url"] != "original" || m.Original["descriptionurl"] != "description" || m.Original["mime"] != "audio/ogg" ||
-			len(m.Derivatives) != 2 || m.Derivatives[0]["type"] != "audio/webm; codecs=opus" || m.Derivatives[1]["type"] != nil {
+			len(m.Derivatives) != 2 || m.Derivatives[0]["src"] != "transcode" || m.Derivatives[0]["type"] != "audio/webm; codecs=opus" ||
+			m.Derivatives[1]["src"] != "unknown" || m.Derivatives[1]["type"] != nil {
 			t.Fatalf("%s: %+v", key, m)
+		}
+		wantMetadata := []any{map[string]any{"name": "codec", "value": "vorbis"}}
+		if !reflect.DeepEqual(m.Original["metadata"], wantMetadata) {
+			t.Fatalf("%s: original metadata = %+v, want %+v", key, m.Original["metadata"], wantMetadata)
 		}
 		ext := m.Original["extmetadata"].(map[string]any)
 		if ext["Artist"].(map[string]any)["value"] != "<b>Author</b>" || ext["Credit"].(map[string]any)["value"] != "" || ext["LicenseUrl"].(map[string]any)["value"] != nil || ext["Unknown"].(map[string]any)["value"] != false || ext["License"] != nil {
