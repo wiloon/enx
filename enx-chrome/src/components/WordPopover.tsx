@@ -65,13 +65,14 @@ import { playPronunciation } from '@/lib/pronunciation'
 import { popoverHasSpeaker } from '@/lib/speaker'
 
 function SupportEmail() {
-  const [copied, showCopied] = useFeedbackToast()
+  const [copied, showCopied] = useFeedbackToast({ restartOnShow: true })
   const [failed, setFailed] = useState(false)
   const [pending, setPending] = useState(false)
   // The button keeps focus while this guard blocks even same-tick activations.
   const inFlight = useRef(false)
   const showConfirmation = copied && !failed
   const confirmation = 'Copied'
+  const manualCopy = 'Copy manually'
   const guidance = 'Select the email address and copy it manually.'
   const copy = async () => {
     if (inFlight.current) return
@@ -89,12 +90,13 @@ function SupportEmail() {
     }
   }
   return (
-    <div className="mt-1 w-full border-t border-border pt-3">
+    <div className="@container mt-1 w-full border-t border-border pt-3">
       <p className="text-muted-foreground">Or contact us by email</p>
-      <div className="flex items-center gap-1">
+      {/* At large text sizes in a narrow card, give the address its own line. */}
+      <div className="flex items-center gap-1 @max-[12em]:flex-wrap">
         <a
           href={`mailto:${SUPPORT_EMAIL}`}
-          className="min-w-0 select-text break-all text-brand hover:underline active:text-brand/80 focus-visible:outline-2 focus-visible:outline-brand"
+          className="min-w-0 select-text break-all text-brand hover:underline active:text-brand/80 focus-visible:outline-2 focus-visible:outline-brand @max-[12em]:w-full"
         >
           {SUPPORT_EMAIL}
         </a>
@@ -108,21 +110,19 @@ function SupportEmail() {
         >
           <ClipboardDocumentIcon className="h-4 w-4" aria-hidden="true" />
         </button>
-        <span
+        {/* Both labels size the same grid cell, including while hidden. */}
+        <div
           aria-hidden="true"
-          className="shrink-0 text-muted-foreground"
-          style={{ visibility: showConfirmation ? 'visible' : 'hidden' }}
+          className="grid max-w-1/2 min-w-min shrink-0 items-center text-muted-foreground [&>span]:[grid-area:1/1]"
         >
-          {confirmation}
-        </span>
+          <span style={{ visibility: showConfirmation ? 'visible' : 'hidden' }}>
+            {confirmation}
+          </span>
+          <span style={{ visibility: failed ? 'visible' : 'hidden' }}>
+            {manualCopy}
+          </span>
+        </div>
       </div>
-      <p
-        aria-hidden="true"
-        className="text-muted-foreground"
-        style={{ visibility: failed ? 'visible' : 'hidden' }}
-      >
-        {guidance}
-      </p>
       <p role="status" className="sr-only">
         {failed ? guidance : showConfirmation ? confirmation : ''}
       </p>

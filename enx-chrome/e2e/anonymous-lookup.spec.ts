@@ -217,7 +217,24 @@ for (const theme of ['light', 'dark'] as const) {
 
     let normalTextSize: number
     let attempts = 0
-    const checkReport = async (textScale?: number) => {
+    const setTextScale = async (scale: 1 | 2) => {
+      await page.locator('html').evaluate((el, scale) => {
+        el.style.fontSize =
+          scale === 1
+            ? ''
+            : `${parseFloat(getComputedStyle(el).fontSize) * scale}px`
+      }, scale)
+      // Keep the lookup anchor in view when the host article reflows.
+      await page
+        .locator('article p')
+        .first()
+        .evaluate(el => {
+          el.scrollIntoView({ block: 'start' })
+        })
+      await expect(report).toBeVisible()
+    }
+    const checkReport = async (textScale: 1 | 2) => {
+      if (textScale === 2) await setTextScale(2)
       await report.focus()
       await page.keyboard.press('Enter')
       const primary = popover.getByRole('button', {
@@ -263,8 +280,7 @@ for (const theme of ['light', 'dark'] as const) {
         return parseFloat(getComputedStyle(el).fontSize)
       })
       if (textScale === 1) normalTextSize = textSize
-      else if (textScale === 2)
-        expect(textSize).toBe(normalTextSize * textScale)
+      else expect(textSize).toBe(normalTextSize * textScale)
       await expect
         .poll(() =>
           address.evaluate(el => {
@@ -277,75 +293,80 @@ for (const theme of ['light', 'dark'] as const) {
           })
         )
         .toBe(true)
-      await expect
-        .poll(() =>
-          copy.evaluate(el => {
-            const bounds = el.getBoundingClientRect()
-            return (
-              bounds.left >= 0 &&
-              bounds.right <= innerWidth &&
-              bounds.bottom <= innerHeight
-            )
-          })
-        )
-        .toBe(true)
       await primary.focus()
       await page.keyboard.press('Tab')
       await expect(address).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(copy).toBeFocused()
-      await expect(copy).toHaveCSS('outline-style', 'solid')
+      await expect(address).toBeInViewport({ ratio: 1 })
+      await expect(copy).toBeInViewport({ ratio: 1 })
       const status = popover.getByRole('status')
       const row = copy.locator('..')
       const confirmation = row.getByText('Copied', { exact: true })
       const manualCopy = 'Select the email address and copy it manually.'
-      const guidance = popover
-        .getByText(manualCopy, { exact: true })
-        .and(popover.locator('[aria-hidden="true"]'))
+      const guidance = row.getByText('Copy manually', { exact: true })
+      const card = popover
+        .getByRole('heading', { name: 'Report a problem' })
+        .locator('xpath=../..')
       const measure = () =>
-        Promise.all([popover, address, copy].map(el => el.boundingBox()))
+        Promise.all([popover, card, address, copy].map(el => el.boundingBox()))
+      await afterNextFrames(page)
       const initial = await measure()
-      expect(initial.every(Boolean)).toBe(true)
-      const stable = async (bounds: typeof initial) => {
+      const [panel, reportCard, link, button] = initial
+      if (!panel || !reportCard || !link || !button) {
+        throw new Error('Expected visible report card and email controls')
+      }
+      if (textScale === 1) {
+        expect(link.x + link.width).toBeLessThanOrEqual(button.x)
+        const bottomGap =
+          reportCard.y + reportCard.height - (button.y + button.height)
+        expect(bottomGap).toBeGreaterThanOrEqual(12)
+        expect(bottomGap).toBeLessThanOrEqual(16)
+      }
+      const stable = async () => {
         await afterNextFrames(page)
-        expect(await measure()).toEqual(bounds)
+        expect(await measure()).toEqual(initial)
         await expect(copy).toBeFocused()
+        await expect(copy).toHaveCSS('outline-style', 'solid')
+        await expect(copy).toHaveCSS('outline-width', '2px')
       }
       const startCopy = async () => {
         await page.keyboard.press('Enter')
         attempts++
         await expect.poll(() => clipboard('copyAttempts.length')).toBe(attempts)
-        await expect(copy).toBeFocused()
+        await expect(copy).toHaveAttribute('aria-disabled', 'true')
+        await stable()
       }
-      const checkSuccess = async (bounds: typeof initial) => {
-        await expect(status).toHaveText('Copied')
-        await expect(confirmation).toBeVisible()
-        const [label, icon] = await Promise.all([
-          confirmation.boundingBox(),
-          copy.locator('svg').boundingBox(),
-        ])
-        const [panel, link, button] = bounds
-        expect(link!.x + link!.width).toBeLessThanOrEqual(button!.x)
-        expect(button!.x + button!.width).toBeLessThanOrEqual(label!.x)
-        expect(label!.x - (icon!.x + icon!.width)).toBeLessThan(icon!.width)
+      const checkLabel = async (message: typeof confirmation) => {
+        await expect(message).toBeVisible()
+        const label = (await message.boundingBox())!
+        const gap = label.x - (button.x + button.width)
+        expect(gap).toBeGreaterThanOrEqual(0)
+        expect(gap).toBeLessThan(button.width / 2)
         expect(
-          Math.abs(label!.y + label!.height / 2 - (icon!.y + icon!.height / 2))
+          Math.abs(label.y + label.height / 2 - (button.y + button.height / 2))
         ).toBeLessThan(1)
-        expect(label!.x + label!.width).toBeLessThanOrEqual(
-          panel!.x + panel!.width
+        expect(label.x + label.width).toBeLessThanOrEqual(
+          reportCard.x + reportCard.width
         )
-        expect(label!.y).toBeGreaterThanOrEqual(panel!.y)
-        expect(label!.y + label!.height).toBeLessThanOrEqual(
-          panel!.y + panel!.height
+        expect(label.y).toBeGreaterThanOrEqual(reportCard.y)
+        expect(label.y + label.height).toBeLessThanOrEqual(
+          reportCard.y + reportCard.height
         )
-        await expect(confirmation).toBeInViewport({ ratio: 1 })
-        await stable(bounds)
-        await expect(status).toBeEmpty()
-        await expect(confirmation).toBeHidden()
-        await stable(bounds)
+        await expect(message).toBeInViewport({ ratio: 1 })
+        expect(
+          await message.evaluate(
+            el =>
+              el.scrollWidth <= el.clientWidth &&
+              el.scrollHeight <= el.clientHeight
+          )
+        ).toBe(true)
+        await stable()
       }
+      await expect(status).toBeEmpty()
+      await stable()
       await startCopy()
-      await stable(initial)
+      await expect(status).toBeEmpty()
       await page.keyboard.press('Space')
       expect(await clipboard('copyAttempts.length')).toBe(attempts)
       await clipboard('copyAttempts.at(-1).succeed()')
@@ -353,24 +374,24 @@ for (const theme of ['light', 'dark'] as const) {
       await expect
         .poll(() => page.evaluate(() => navigator.clipboard.readText()))
         .toBe('support@catglish.com')
-      if (textScale !== undefined) {
-        await checkSuccess(initial)
-        await startCopy()
-        await clipboard('copyAttempts.at(-1).fail()')
-        await expect(status).toHaveText(manualCopy)
-        await expect(guidance).toBeInViewport({ ratio: 1 })
-        await stable(initial)
-        const failure = await measure()
-        await startCopy()
-        await expect(status).toHaveText(manualCopy)
-        await stable(failure)
-        await clipboard('copyAttempts.at(-1).succeed()')
-        await checkSuccess(failure)
-        await expect(guidance).toBeHidden()
-      }
+      await checkLabel(confirmation)
+      await expect(status).toBeEmpty()
+      await expect(confirmation).toBeHidden()
+      await stable()
+      await startCopy()
+      await clipboard('copyAttempts.at(-1).fail()')
+      await expect(status).toHaveText(manualCopy)
+      await checkLabel(guidance)
+      await startCopy()
+      await expect(status).toHaveText(manualCopy)
+      await clipboard('copyAttempts.at(-1).succeed()')
+      await expect(status).toHaveText('Copied')
+      await expect(guidance).toBeHidden()
+      await checkLabel(confirmation)
       await popover
         .getByRole('button', { name: 'Back', exact: true })
         .press('Enter')
+      if (textScale === 2) await setTextScale(1)
     }
     for (const [language, definition, pronunciation] of [
       [chinese, seededChinese('complex'), 'kɒmpleks'],
@@ -391,16 +412,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(notice).toContainText(TRANSLATE_PROMPT)
         await expect(notice).toHaveClass(/bg-muted/)
       }
-      if (language === english) {
-        await page.locator('html').evaluate(el => {
-          el.style.fontSize = `${parseFloat(getComputedStyle(el).fontSize) * 2}px`
-        })
-      }
       await checkReport(language === english ? 2 : 1)
-      if (language === english)
-        await page.locator('html').evaluate(el => {
-          el.style.fontSize = ''
-        })
       await expect(content).toContainText(definition)
       await expect(language).toHaveAttribute('aria-pressed', 'true')
       await expect(notice).toContainText(TRANSLATE_PROMPT)
@@ -454,7 +466,8 @@ for (const theme of ['light', 'dark'] as const) {
       path: testInfo.outputPath(`invitation-${theme}-narrow.png`),
     })
 
-    await checkReport()
+    await checkReport(1)
+    await checkReport(2)
     await expect(content).toContainText(seededChinese('complex'))
 
     const calls = await worker.evaluate(

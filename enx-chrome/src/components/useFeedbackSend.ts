@@ -6,15 +6,21 @@ import { useEffect, useRef, useState } from 'react'
 // itself, and a send that cannot run twice at once, with its pending and
 // error state. Each form keeps its own payload and layout.
 
-/** A toast flag that clears itself after FEEDBACK_TOAST_MS. */
-export function useFeedbackToast(): [boolean, () => void] {
-  const [shown, setShown] = useState(false)
+/** A toast flag that expires after FEEDBACK_TOAST_MS, with optional renewal. */
+export function useFeedbackToast({ restartOnShow = false } = {}): [
+  boolean,
+  () => void,
+] {
+  const [showCount, setShowCount] = useState(0)
   useEffect(() => {
-    if (!shown) return
-    const timer = setTimeout(() => setShown(false), FEEDBACK_TOAST_MS)
+    if (!showCount) return
+    const timer = setTimeout(() => setShowCount(0), FEEDBACK_TOAST_MS)
     return () => clearTimeout(timer)
-  }, [shown])
-  return [shown, () => setShown(true)]
+  }, [showCount])
+  return [
+    showCount > 0,
+    () => setShowCount(count => (restartOnShow ? count + 1 : 1)),
+  ]
 }
 
 /**

@@ -221,6 +221,8 @@ describe('WordPopover "Report a problem" for a found anonymous lookup', () => {
 
   const copyButton = () =>
     screen.getByRole('button', { name: 'Copy support email' })
+  const clickCopy = () => act(async () => fireEvent.click(copyButton()))
+  const manualCopyGuidance = 'Select the email address and copy it manually.'
   const clipboardDescriptor = Object.getOwnPropertyDescriptor(
     navigator,
     'clipboard'
@@ -243,9 +245,7 @@ describe('WordPopover "Report a problem" for a found anonymous lookup', () => {
     clipboard({ writeText })
     renderPopover(found)
     fireEvent.click(entry()!)
-    await act(async () => {
-      fireEvent.click(copyButton())
-    })
+    await clickCopy()
     expect(writeText).toHaveBeenCalledWith('support@catglish.com')
     expect(screen.getByRole('status')).toHaveTextContent('Copied')
     const confirmation = within(copyButton().parentElement!).getByText('Copied')
@@ -258,6 +258,31 @@ describe('WordPopover "Report a problem" for a found anonymous lookup', () => {
     expect(runtimeSend).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'submitFeedback' })
     )
+  })
+
+  it('keeps confirmation for 3,000 ms after a successful retry before the first confirmation expires', async () => {
+    jest.useFakeTimers()
+    clipboard({
+      writeText: jest
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('Denied'))
+        .mockResolvedValueOnce(undefined),
+    })
+    renderPopover(found)
+    fireEvent.click(entry()!)
+    const status = screen.getByRole('status')
+    await clickCopy()
+    expect(status).toHaveTextContent('Copied')
+    act(() => jest.advanceTimersByTime(1_000))
+    await clickCopy()
+    expect(status).toHaveTextContent(manualCopyGuidance)
+    await clickCopy()
+    expect(status).toHaveTextContent('Copied')
+    act(() => jest.advanceTimersByTime(2_999))
+    expect(status).toHaveTextContent('Copied')
+    act(() => jest.advanceTimersByTime(1))
+    expect(status).toBeEmptyDOMElement()
   })
 
   it('keeps the copy button focusable and ignores activation during a pending write', async () => {
@@ -290,7 +315,6 @@ describe('WordPopover "Report a problem" for a found anonymous lookup', () => {
   it.each(['unavailable', 'rejected'])(
     'offers manual copy and retry when clipboard is %s',
     async failure => {
-      const manualCopy = 'Select the email address and copy it manually.'
       const writeText = jest
         .fn()
         .mockRejectedValueOnce(new Error('Denied'))
@@ -298,22 +322,19 @@ describe('WordPopover "Report a problem" for a found anonymous lookup', () => {
       clipboard(failure === 'unavailable' ? undefined : { writeText })
       renderPopover(found)
       fireEvent.click(entry()!)
-      await act(async () => {
-        fireEvent.click(copyButton())
-      })
-      expect(screen.getByRole('status')).toHaveTextContent(manualCopy)
-      const guidance = screen.getByText(manualCopy, {
-        selector: '[aria-hidden="true"]',
-      })
+      await clickCopy()
+      expect(screen.getByRole('status')).toHaveTextContent(manualCopyGuidance)
+      const guidance = within(copyButton().parentElement!).getByText(
+        'Copy manually',
+        { exact: true }
+      )
       expect(guidance).toBeVisible()
       expect(
         screen.getByRole('link', { name: 'support@catglish.com' })
       ).toBeVisible()
       if (failure === 'unavailable')
         clipboard({ writeText: jest.fn().mockResolvedValue(undefined) })
-      await act(async () => {
-        fireEvent.click(copyButton())
-      })
+      await clickCopy()
       expect(screen.getByRole('status')).toHaveTextContent('Copied')
       expect(guidance).not.toBeVisible()
     }
