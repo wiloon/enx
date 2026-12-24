@@ -47,8 +47,8 @@ func TestPronunciationUnusableIndexKeepsDictionaryAvailable(t *testing.T) {
 				execPronunciationSQL(t, db, "DROP INDEX pronunciation_lookup")
 			}
 			if state == "too many rows" {
-				execPronunciationSQL(t, db, `WITH RECURSIVE copies(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM copies WHERE n<256)
-INSERT INTO evidence SELECT key,page_id,json_set(candidate,'$.file','alias-'||n||'.ogg') FROM evidence,copies WHERE key='went'`)
+				execPronunciationSQL(t, db, `WITH RECURSIVE copies(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM copies WHERE n<255)
+INSERT INTO evidence SELECT key,page_id,json_set(candidate,'$.file','alias-'||n||'.ogg') FROM evidence,copies WHERE key='went' AND page_id=3`)
 			}
 			for path, auth := range map[string]string{recordingPath: token, anonymousRecordingPath: ""} {
 				status, body := doJSONBody(t, http.MethodPost, base+path, auth, map[string]string{"word": "went"})
