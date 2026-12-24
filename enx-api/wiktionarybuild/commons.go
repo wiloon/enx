@@ -94,7 +94,7 @@ func (s *commonsSource) Resolve(ctx context.Context, keys []string) (map[string]
 				return nil, err
 			}
 			if _, ok := evidence.pages[title]; !ok {
-				return nil, fmt.Errorf("Commons omitted %q", key)
+				return nil, fmt.Errorf("commons omitted %q", key)
 			}
 		}
 		for from, to := range evidence.aliases {
@@ -115,7 +115,7 @@ func (s *commonsSource) Resolve(ctx context.Context, keys []string) (map[string]
 		}
 		page, ok := all.pages[title]
 		if !ok {
-			return nil, fmt.Errorf("Commons omitted %q", key)
+			return nil, fmt.Errorf("commons omitted %q", key)
 		}
 		result[key] = page
 	}
@@ -353,16 +353,16 @@ func (s *commonsSource) request(ctx context.Context, query url.Values) (commonsR
 			}
 			switch {
 			case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
-				last = fmt.Errorf("Commons HTTP %d", resp.StatusCode)
+				last = fmt.Errorf("commons HTTP %d", resp.StatusCode)
 			case resp.StatusCode != http.StatusOK:
-				return body, fmt.Errorf("Commons HTTP %d", resp.StatusCode)
+				return body, fmt.Errorf("commons HTTP %d", resp.StatusCode)
 			case body.Error != nil:
-				last = fmt.Errorf("Commons API error: %s", body.Error.Code)
+				last = fmt.Errorf("commons API error: %s", body.Error.Code)
 				if body.Error.Code != "maxlag" && body.Error.Code != "ratelimited" {
 					return body, last
 				}
 			case len(body.Warnings) > 0:
-				return body, fmt.Errorf("Commons API warnings: %v", body.Warnings)
+				return body, fmt.Errorf("commons API warnings: %v", body.Warnings)
 			default:
 				return body, nil
 			}
