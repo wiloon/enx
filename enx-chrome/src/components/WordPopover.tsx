@@ -68,7 +68,14 @@ function SupportEmail() {
   const [copied, showCopied] = useFeedbackToast()
   const [failed, setFailed] = useState(false)
   const [pending, setPending] = useState(false)
+  // The button keeps focus while this guard blocks even same-tick activations.
+  const inFlight = useRef(false)
+  const showConfirmation = copied && !failed
+  const confirmation = 'Copied'
+  const guidance = 'Select the email address and copy it manually.'
   const copy = async () => {
+    if (inFlight.current) return
+    inFlight.current = true
     setPending(true)
     try {
       await navigator.clipboard.writeText(SUPPORT_EMAIL)
@@ -77,6 +84,7 @@ function SupportEmail() {
     } catch {
       setFailed(true)
     } finally {
+      inFlight.current = false
       setPending(false)
     }
   }
@@ -94,19 +102,29 @@ function SupportEmail() {
           type="button"
           aria-label="Copy support email"
           title="Copy support email"
-          disabled={pending}
+          aria-disabled={pending}
           onClick={() => void copy()}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-brand hover:bg-brand-muted active:brightness-90 focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-50"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-brand hover:bg-brand-muted active:brightness-90 focus-visible:outline-2 focus-visible:outline-brand aria-disabled:opacity-50"
         >
           <ClipboardDocumentIcon className="h-4 w-4" aria-hidden="true" />
         </button>
+        <span
+          aria-hidden="true"
+          className="shrink-0 text-muted-foreground"
+          style={{ visibility: showConfirmation ? 'visible' : 'hidden' }}
+        >
+          {confirmation}
+        </span>
       </div>
-      <p role="status" className="text-muted-foreground">
-        {failed
-          ? 'Select the email address and copy it manually.'
-          : copied
-            ? 'Copied'
-            : ''}
+      <p
+        aria-hidden="true"
+        className="text-muted-foreground"
+        style={{ visibility: failed ? 'visible' : 'hidden' }}
+      >
+        {guidance}
+      </p>
+      <p role="status" className="sr-only">
+        {failed ? guidance : showConfirmation ? confirmation : ''}
       </p>
     </div>
   )

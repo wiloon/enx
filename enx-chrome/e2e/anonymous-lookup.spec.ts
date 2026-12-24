@@ -5,7 +5,7 @@
 
 import { test, expect } from './fixtures'
 import { FIXTURE_ORIGIN, UI_ORIGIN } from './auth'
-import { clickWord, enableLearningMode } from './helpers'
+import { afterNextFrames, clickWord, enableLearningMode } from './helpers'
 import { seedWords, seededChinese } from './seed'
 import { setPreference } from './theme-preference'
 
@@ -180,8 +180,46 @@ for (const theme of ['light', 'dark'] as const) {
     const content = popover.getByTestId('word-popover-content')
     const report = popover.getByTestId('word-popover-report')
     const translate = popover.getByTestId('word-popover-sentence-translation')
-    const checkReport = async () => {
-      await report.click()
+    // Clipboard calls originate in the content script's isolated world.
+    const cdp = await context.newCDPSession(page)
+    let contextId: number | undefined
+    cdp.on('Runtime.executionContextCreated', ({ context: world }) => {
+      if (
+        world.origin === `chrome-extension://${extensionId}` &&
+        world.auxData?.frameId === frameTree.frame.id
+      ) {
+        contextId = world.id
+      }
+    })
+    const { frameTree } = await cdp.send('Page.getFrameTree')
+    await cdp.send('Runtime.enable')
+    await expect.poll(() => contextId).toBeDefined()
+    const clipboard = async (expression: string) => {
+      const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', {
+        contextId,
+        expression,
+        returnByValue: true,
+      })
+      if (exceptionDetails)
+        throw new Error(result.description ?? exceptionDetails.text)
+      return result.value
+    }
+    await clipboard(`(() => {
+      const nativeWrite = navigator.clipboard.writeText.bind(navigator.clipboard)
+      globalThis.copyAttempts = []
+      navigator.clipboard.writeText = text => new Promise((resolve, reject) => {
+        copyAttempts.push({
+          succeed: () => nativeWrite(text).then(resolve, reject),
+          fail: () => reject(new DOMException('Clipboard denied', 'NotAllowedError')),
+        })
+      })
+    })()`)
+
+    let normalTextSize: number
+    let attempts = 0
+    const checkReport = async (textScale?: number) => {
+      await report.focus()
+      await page.keyboard.press('Enter')
       const primary = popover.getByRole('button', {
         name: 'Sign in',
         exact: true,
@@ -219,6 +257,14 @@ for (const theme of ['light', 'dark'] as const) {
       )
       await expect(address).toHaveCSS('user-select', 'text')
       await expect(address).toHaveClass(/text-brand/)
+      const textSize = await address.evaluate(el => {
+        if (!(el.getRootNode() instanceof ShadowRoot))
+          throw new Error('Expected extension shadow root')
+        return parseFloat(getComputedStyle(el).fontSize)
+      })
+      if (textScale === 1) normalTextSize = textSize
+      else if (textScale === 2)
+        expect(textSize).toBe(normalTextSize * textScale)
       await expect
         .poll(() =>
           address.evaluate(el => {
@@ -249,12 +295,82 @@ for (const theme of ['light', 'dark'] as const) {
       await page.keyboard.press('Tab')
       await expect(copy).toBeFocused()
       await expect(copy).toHaveCSS('outline-style', 'solid')
-      await page.keyboard.press('Enter')
-      await expect(popover.getByRole('status')).toHaveText('Copied')
+      const status = popover.getByRole('status')
+      const row = copy.locator('..')
+      const confirmation = row.getByText('Copied', { exact: true })
+      const manualCopy = 'Select the email address and copy it manually.'
+      const guidance = popover
+        .getByText(manualCopy, { exact: true })
+        .and(popover.locator('[aria-hidden="true"]'))
+      const measure = () =>
+        Promise.all([popover, address, copy].map(el => el.boundingBox()))
+      const initial = await measure()
+      expect(initial.every(Boolean)).toBe(true)
+      const stable = async (bounds: typeof initial) => {
+        await afterNextFrames(page)
+        expect(await measure()).toEqual(bounds)
+        await expect(copy).toBeFocused()
+      }
+      const startCopy = async () => {
+        await page.keyboard.press('Enter')
+        attempts++
+        await expect.poll(() => clipboard('copyAttempts.length')).toBe(attempts)
+        await expect(copy).toBeFocused()
+      }
+      const checkSuccess = async (bounds: typeof initial) => {
+        await expect(status).toHaveText('Copied')
+        await expect(confirmation).toBeVisible()
+        const [label, icon] = await Promise.all([
+          confirmation.boundingBox(),
+          copy.locator('svg').boundingBox(),
+        ])
+        const [panel, link, button] = bounds
+        expect(link!.x + link!.width).toBeLessThanOrEqual(button!.x)
+        expect(button!.x + button!.width).toBeLessThanOrEqual(label!.x)
+        expect(label!.x - (icon!.x + icon!.width)).toBeLessThan(icon!.width)
+        expect(
+          Math.abs(label!.y + label!.height / 2 - (icon!.y + icon!.height / 2))
+        ).toBeLessThan(1)
+        expect(label!.x + label!.width).toBeLessThanOrEqual(
+          panel!.x + panel!.width
+        )
+        expect(label!.y).toBeGreaterThanOrEqual(panel!.y)
+        expect(label!.y + label!.height).toBeLessThanOrEqual(
+          panel!.y + panel!.height
+        )
+        await expect(confirmation).toBeInViewport({ ratio: 1 })
+        await stable(bounds)
+        await expect(status).toBeEmpty()
+        await expect(confirmation).toBeHidden()
+        await stable(bounds)
+      }
+      await startCopy()
+      await stable(initial)
+      await page.keyboard.press('Space')
+      expect(await clipboard('copyAttempts.length')).toBe(attempts)
+      await clipboard('copyAttempts.at(-1).succeed()')
+      await expect(status).toHaveText('Copied')
       await expect
         .poll(() => page.evaluate(() => navigator.clipboard.readText()))
         .toBe('support@catglish.com')
-      await popover.getByRole('button', { name: 'Back', exact: true }).click()
+      if (textScale !== undefined) {
+        await checkSuccess(initial)
+        await startCopy()
+        await clipboard('copyAttempts.at(-1).fail()')
+        await expect(status).toHaveText(manualCopy)
+        await expect(guidance).toBeInViewport({ ratio: 1 })
+        await stable(initial)
+        const failure = await measure()
+        await startCopy()
+        await expect(status).toHaveText(manualCopy)
+        await stable(failure)
+        await clipboard('copyAttempts.at(-1).succeed()')
+        await checkSuccess(failure)
+        await expect(guidance).toBeHidden()
+      }
+      await popover
+        .getByRole('button', { name: 'Back', exact: true })
+        .press('Enter')
     }
     for (const [language, definition, pronunciation] of [
       [chinese, seededChinese('complex'), 'kɒmpleks'],
@@ -275,7 +391,16 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(notice).toContainText(TRANSLATE_PROMPT)
         await expect(notice).toHaveClass(/bg-muted/)
       }
-      await checkReport()
+      if (language === english) {
+        await page.locator('html').evaluate(el => {
+          el.style.fontSize = `${parseFloat(getComputedStyle(el).fontSize) * 2}px`
+        })
+      }
+      await checkReport(language === english ? 2 : 1)
+      if (language === english)
+        await page.locator('html').evaluate(el => {
+          el.style.fontSize = ''
+        })
       await expect(content).toContainText(definition)
       await expect(language).toHaveAttribute('aria-pressed', 'true')
       await expect(notice).toContainText(TRANSLATE_PROMPT)
