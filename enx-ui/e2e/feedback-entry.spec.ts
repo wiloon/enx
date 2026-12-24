@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, skipWithoutLogin } from './fixtures'
-import { applyColourScheme } from './theme'
+import { ZH_ORIGIN } from './e2e-projects'
 
 // The "Send feedback" entry in the site footer and at the end of every help
 // page (#1804, ADR-076 Decision 10). Each trigger is scoped to its landmark:
@@ -81,28 +81,9 @@ test.describe('feedback entry (signed out)', () => {
       await expect(email).toBeFocused()
       await page.keyboard.press('Tab')
       await expect(copy).toBeFocused()
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = '200%'
-      })
-      for (const theme of ['light', 'dark'] as const) {
-        await applyColourScheme(page, theme)
-        expect(
-          await dialog.evaluate(
-            (el) =>
-              el.scrollWidth <= el.clientWidth &&
-              el.scrollHeight <= el.clientHeight
-          )
-        ).toBe(true)
-        for (const control of [close, signIn, email, copy]) {
-          await expect(control).toBeInViewport({ ratio: 1 })
-        }
-        expect(await copy.evaluate((el) => el.matches(':focus-visible'))).toBe(
-          true
-        )
-      }
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = ''
-      })
+      expect(await copy.evaluate((el) => el.matches(':focus-visible'))).toBe(
+        true
+      )
       await page
         .getByRole(other)
         .getByRole('button', { name: 'Send feedback' })
@@ -121,74 +102,131 @@ test.describe('feedback entry (signed out)', () => {
   }
 })
 
-for (const [landmark, path, title, label, copied] of [
-  ['contentinfo', '/help', 'Send feedback', 'Copy support email', 'Copied'],
-  ['main', '/help/install', 'Send feedback', 'Copy support email', 'Copied'],
-  ['contentinfo', '/zh', '发送反馈', '复制客服邮箱', '已复制'],
-] as const) {
-  for (const textSize of ['100%', '200%']) {
-    test(`${path} ${landmark} confirms copy inline at ${textSize} text size without layout shift`, async ({
-      page,
-      context,
-    }) => {
-      await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-      await page.emulateMedia({ reducedMotion: 'reduce' })
-      await page.goto(path)
-      await page.evaluate(async (size) => {
-        document.documentElement.style.fontSize = size
-        await document.fonts.ready
-      }, textSize)
-      const dialog = page.getByRole('dialog', { name: title })
-      await openEntry(
-        page,
-        page.getByRole(landmark).getByRole('button', { name: title }),
-        dialog
-      )
-      const email = dialog.getByRole('link', { name: SUPPORT_EMAIL })
-      const copy = dialog.getByRole('button', { name: label })
-      const status = dialog.getByRole('status')
-      const controls = [dialog, email, copy]
-      const rectangles = () =>
-        Promise.all(controls.map((control) => control.boundingBox()))
-      await expect(status).toBeEmpty()
-      const before = await rectangles()
-      await copy.press('Enter')
-      await expect(status).toHaveText(copied)
-      const during = await rectangles()
-      const confirmation = (await status.boundingBox())!
-      const [frame, address, button] = during
-      expect(frame).not.toBeNull()
-      expect(address).not.toBeNull()
-      expect(button).not.toBeNull()
-      expect(confirmation.x).toBeGreaterThanOrEqual(button!.x + button!.width)
-      expect(confirmation.x - (button!.x + button!.width)).toBeLessThanOrEqual(
-        8
-      )
-      expect(confirmation.y + confirmation.height / 2).toBeCloseTo(
-        button!.y + button!.height / 2,
-        0
-      )
-      expect(address!.x + address!.width).toBeLessThanOrEqual(button!.x)
-      expect(confirmation.x + confirmation.width).toBeLessThanOrEqual(
-        frame!.x + frame!.width
-      )
-      expect(during).toEqual(before)
-      for (const element of [...controls, status]) {
-        await expect(element).toBeInViewport({ ratio: 1 })
-        expect(
-          await element.evaluate(
-            (el) =>
-              el.scrollWidth <= el.clientWidth &&
-              el.scrollHeight <= el.clientHeight
-          )
-        ).toBe(true)
-      }
-      await expect(status).toBeEmpty()
-      expect(await rectangles()).toEqual(before)
-      await expect
-        .poll(() => page.evaluate(() => navigator.clipboard.readText()))
-        .toBe(SUPPORT_EMAIL)
+async function selectTheme(page: Page, theme: 'light' | 'dark') {
+  const group = page.getByRole('contentinfo').getByRole('radiogroup')
+  const choice = group.locator(`input[value="${theme}"]`)
+  await group.locator(`label:has(input[value="${theme}"])`).click()
+  await expect(choice).toBeChecked()
+  await expect(page.locator('html')).toHaveCSS('color-scheme', theme)
+}
+
+function resolveColour(page: Page, value: string) {
+  return page.evaluate((colour) => {
+    const sample = document.body.appendChild(document.createElement('span'))
+    sample.style.color = colour
+    const resolved = getComputedStyle(sample).color
+    sample.remove()
+    return resolved
+  }, value)
+}
+
+async function unclippedGeometry(elements: Locator[]) {
+  return Promise.all(
+    elements.map(async (element) => {
+      await expect(element).toBeInViewport({ ratio: 1 })
+      expect(
+        await element.evaluate(
+          (el) =>
+            el.scrollWidth <= el.clientWidth &&
+            el.scrollHeight <= el.clientHeight
+        )
+      ).toBe(true)
+      return (await element.boundingBox())!
     })
+  )
+}
+
+for (const [landmark, path, title, label, copied] of [
+  ['contentinfo', '/en', 'Send feedback', 'Copy support email', 'Copied'],
+  ['main', '/help/install', 'Send feedback', 'Copy support email', 'Copied'],
+  ['contentinfo', '/', '发送反馈', '复制客服邮箱', '已复制'],
+] as const) {
+  for (const theme of ['light', 'dark'] as const) {
+    for (const scale of [1, 2]) {
+      test(`${path} ${landmark} confirms copy inline in ${theme} at ${scale * 100}% text size without layout shift`, async ({
+        page,
+        context,
+      }) => {
+        await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+        await page.emulateMedia({
+          colorScheme: theme === 'light' ? 'dark' : 'light',
+          reducedMotion: 'reduce',
+        })
+        await page.goto(ZH_ORIGIN + path)
+        await selectTheme(page, theme)
+        await page.evaluate(
+          async (size) => {
+            document.documentElement.style.fontSize = size
+            await document.fonts.ready
+          },
+          `${scale * 100}%`
+        )
+
+        const dialog = page.getByRole('dialog', { name: title })
+        await openEntry(
+          page,
+          page.getByRole(landmark).getByRole('button', { name: title }),
+          dialog
+        )
+        const email = dialog.getByRole('link', { name: SUPPORT_EMAIL })
+        const copy = dialog.getByRole('button', { name: label })
+        const status = dialog.getByRole('status')
+        const slot = dialog.locator('span[aria-hidden="true"]').filter({
+          hasText: copied,
+        })
+        await expect(email).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`)
+        await expect(email).toHaveCSS('user-select', 'text')
+        for (const text of [slot, status]) {
+          await expect(text).toHaveCSS('font-size', `${12 * scale}px`)
+          await expect(text).toHaveCSS('line-height', `${16 * scale}px`)
+        }
+        await expect(status).toHaveCSS(
+          'color',
+          await resolveColour(page, 'var(--muted-foreground)')
+        )
+
+        const controls = [dialog, email, copy]
+        await expect(status).toBeEmpty()
+        const before = await unclippedGeometry(controls)
+        const reserved = await slot.boundingBox()
+        await copy.press('Enter')
+        await expect(status).toHaveText(copied)
+        const [frame, address, button, confirmation] = await unclippedGeometry([
+          ...controls,
+          status,
+        ])
+        expect(confirmation).toEqual(reserved)
+        expect(confirmation.x - (button.x + button.width)).toBeCloseTo(
+          6 * scale,
+          0
+        )
+        expect(confirmation.y + confirmation.height / 2).toBeCloseTo(
+          button.y + button.height / 2,
+          0
+        )
+        expect(address.x + address.width).toBeLessThanOrEqual(button.x)
+        expect(confirmation.x + confirmation.width).toBeLessThanOrEqual(
+          frame.x + frame.width
+        )
+        expect([frame, address, button]).toEqual(before)
+        await expect(status).toBeEmpty()
+        expect(await unclippedGeometry(controls)).toEqual(before)
+        await expect
+          .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+          .toBe(SUPPORT_EMAIL)
+
+        const icon = copy.locator('svg')
+        const brand = await resolveColour(page, 'var(--brand)')
+        const tint = await resolveColour(
+          page,
+          'color-mix(in oklab, var(--brand) 10%, transparent)'
+        )
+        await expect(icon).toHaveCSS('color', brand)
+        await copy.hover()
+        await expect(copy).toHaveCSS('background-color', tint)
+        await expect(icon).toHaveCSS('color', brand)
+      })
+    }
   }
 }
 
