@@ -120,3 +120,64 @@ that footer, including every outcome newline. The whole-file digest from
 `sha256sum` includes the footer and its newline. When replaying offline
 (#2328), verify both footer digests before joining by original `file`, with
 canonical Commons identity retained separately so aliases still join.
+
+## Building, checking and staging the SQLite index
+
+From `enx-api/`, use the pinned export and its checksum from the ADR-131
+workflow. Extract candidates and prepare the Commons snapshot as above, then
+replay those files offline with no ECDICT or Commons access.
+
+```sh
+task pronunciation:build CANDIDATES=/path/pronunciation-candidates.jsonl SNAPSHOT=/path/pronunciation-snapshot.jsonl OUT=/path/pronunciation-2026-10-30.db
+task pronunciation:check FILE=/path/pronunciation-2026-10-30.db
+go run ./cmd/pronunciation-check -file=/path/pronunciation-2026-10-30.db -show-evidence
+sha256sum /path/pronunciation-2026-10-30.db
+mkdir -p ~/.local/share/enx/pronunciation
+cp -n /path/pronunciation-2026-10-30.db ~/.local/share/enx/pronunciation/
+```
+
+Stage the verified file and its checksum separately from the English definitions
+configured by `WIKTIONARY_DB_PATH`. Keep the inputs and checker report alongside
+the build records so the source can be replayed and the counts compared. Runtime
+integration and distribution are handled by #2299.
+
+### Artifact version 1
+
+`meta(key, value)` records `schema_version` and `builder_version` (both `1`),
+`source_date`, and the SHA-256 of the raw compressed export (`input_sha256`),
+whole candidate JSONL (`candidate_sha256`), whole snapshot JSONL
+(`snapshot_sha256`) and snapshot outcome bytes (`outcomes_sha256`). The builder
+checks both JSONL footers, their matching candidate provenance and exact-byte
+digests, and requires one outcome for every original file, including keyless
+files. The checker opens the artifact read-only and verifies the supported
+metadata, table definitions, and unique lookup index on `(key, page_id, candidate)`.
+Builds publish to a new path atomically.
+
+`recordings(page_id, commons)` stores canonical Commons identity and eligible
+media and credit fields as snapshot JSON without the original `file`. Use the
+stored display credit, license and description page together. Credit text is
+plain text and CC0 may have empty display credit. `evidence(key, page_id, candidate)`
+stores distinct original-file evidence with recording-local fields and enclosing
+entry context in separate JSON members. Aliases share a page ID. Disagreement
+between nonempty recording-local IPA, accent, POS, sense or tag claims removes the group for
+that form and page ID. Entry context supplies no sense match. Other pages for the
+form remain eligible.
+
+Bind `wordform.PronunciationKey(form)` to the indexed exact-form query:
+
+```sql
+SELECT e.page_id, r.commons, e.candidate
+FROM evidence e INDEXED BY pronunciation_lookup JOIN recordings r USING (page_id)
+WHERE e.key = ? ORDER BY e.page_id, e.candidate;
+```
+
+Group the returned evidence by page ID. Before reporting coverage, the checker
+validates stored evidence across the artifact, including normalized keys,
+page references in both directions, original-file identity, and recording conflicts.
+It then runs the query for the fixed
+sample `lead, read, went, go, dog’s, dog, running, runs, colour, color`, covering
+heteronyms, inflections, possessives, US/UK spelling and expected fixture misses.
+Coverage is forms with an eligible recording divided by ten, with zero-hit forms
+printed as unavailable. Sample recordings count distinct form/page pairs. The
+artifact-wide count is distinct pages, and size is reported in bytes. Offline CI
+fixtures assert 3/10, four sample recordings and four eligible pages.

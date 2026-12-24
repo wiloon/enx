@@ -107,6 +107,26 @@ tasks:
         if [ -n "$EXPECT_CHANGE" ]; then set -- "$@" -expect-change; fi
         go run ./cmd/wiktionary-check "$@"
 
+  pronunciation:build:
+    desc: "Replay candidate and Commons JSONL offline (CANDIDATES, SNAPSHOT, OUT)."
+    requires:
+      vars: [CANDIDATES, SNAPSHOT, OUT]
+    env:
+      PRONUNCIATION_CANDIDATES: '{{.CANDIDATES}}'
+      PRONUNCIATION_SNAPSHOT: '{{.SNAPSHOT}}'
+      PRONUNCIATION_OUT: '{{.OUT}}'
+    cmds:
+      - go run ./cmd/pronunciation-build -candidates="$PRONUNCIATION_CANDIDATES" -snapshot="$PRONUNCIATION_SNAPSHOT" -out="$PRONUNCIATION_OUT"
+
+  pronunciation:check:
+    desc: "Validate a read-only pronunciation SQLite artifact and report coverage (FILE)."
+    requires:
+      vars: [FILE]
+    env:
+      PRONUNCIATION_FILE: '{{.FILE}}'
+    cmds:
+      - go run ./cmd/pronunciation-check -file="$PRONUNCIATION_FILE"
+
   wiktionary:spotcheck:
     desc: |
       Print definitions for the owner's quality review of a built Wiktionary file (ADR-131, #1416).

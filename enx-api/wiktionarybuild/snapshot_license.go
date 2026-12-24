@@ -24,8 +24,7 @@ type snapshotCredit struct {
 func licenseEvidence(row *snapshotOutcome, original map[string]any) string {
 	description, _ := original["descriptionurl"].(string)
 	page := httpURL(description)
-	if page == nil || !onHost(page, "commons.wikimedia.org") ||
-		!strings.HasPrefix(page.Path, "/wiki/File:") || page.Path == "/wiki/File:" {
+	if !validDescriptionPage(page) {
 		return "missing-description-page"
 	}
 	meta, _ := original["extmetadata"].(map[string]any)
@@ -42,11 +41,7 @@ func licenseEvidence(row *snapshotOutcome, original map[string]any) string {
 		return struct{}{}
 	}
 	grant := licenseGrant(value("LicenseShortName"))
-	path := "/publicdomain/zero/1.0"
-	if strings.HasPrefix(grant, "CC-BY-") {
-		version := strings.LastIndex(grant, "-")
-		path = "/licenses/" + strings.ToLower(grant[3:version]) + "/" + grant[version+1:]
-	}
+	path := licensePath(grant)
 	address, _ := value("LicenseUrl").(string)
 	deed := httpURL(address)
 	if grant == "" || deed == nil || !onHost(deed, "creativecommons.org") ||
@@ -91,6 +86,20 @@ func licenseEvidence(row *snapshotOutcome, original map[string]any) string {
 	row.DescriptionURL, row.License, row.LicenseURL = description, grant, "https://creativecommons.org"+path+"/"
 	row.Credit = &snapshotCredit{display, creator, source, notices}
 	return ""
+}
+
+func validDescriptionPage(page *url.URL) bool {
+	return page != nil && onHost(page, "commons.wikimedia.org") &&
+		strings.HasPrefix(page.Path, "/wiki/File:") && page.Path != "/wiki/File:"
+}
+
+func licensePath(grant string) string {
+	path := "/publicdomain/zero/1.0"
+	if strings.HasPrefix(grant, "CC-BY-") {
+		version := strings.LastIndex(grant, "-")
+		path = "/licenses/" + strings.ToLower(grant[3:version]) + "/" + grant[version+1:]
+	}
+	return path
 }
 
 func hasMetadata(value any) bool {

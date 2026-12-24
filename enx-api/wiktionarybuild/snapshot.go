@@ -1,6 +1,7 @@
 package wiktionarybuild
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -44,7 +45,7 @@ func RunPronunciationSnapshot(ctx context.Context, opts Options, source CommonsS
 	if err := mustNotExist(opts.Out); err != nil {
 		return err
 	}
-	files, footer, err := readSnapshotCandidates(ctx, opts.Input)
+	files, footer, err := readSnapshotCandidates(ctx, opts.Input, nil)
 	if err != nil {
 		return err
 	}
@@ -79,8 +80,8 @@ func RunPronunciationSnapshot(ctx context.Context, opts Options, source CommonsS
 			row.Status = "unsupported"
 			address, _ := result.Original["url"].(string)
 			format := originalFormat(result.Original)
-			switch u := httpURL(address); {
-			case u == nil || u.Scheme != "https" || !onHost(u, "upload.wikimedia.org") || u.Path == "" || u.Path == "/":
+			switch {
+			case !validMediaURL(address):
 				row.Reason = "invalid-original-url"
 			case format == "":
 				row.Reason = "unsupported-format"
@@ -105,7 +106,7 @@ func RunPronunciationSnapshot(ctx context.Context, opts Options, source CommonsS
 	return publish(ctx, tmp.Name(), opts.Out)
 }
 
-func readSnapshotCandidates(ctx context.Context, path string) ([]string, snapshotProvenance, error) {
+func readSnapshotCandidates(ctx context.Context, path string, visit func(recordingCandidate) error) ([]string, snapshotProvenance, error) {
 	footer := snapshotProvenance{Version: 1}
 	want, err := listedSHA256(path)
 	if err != nil {
@@ -140,23 +141,22 @@ func readSnapshotCandidates(ctx context.Context, path string) ([]string, snapsho
 				footer.Candidates = provenance
 				return nil
 			}
-			var row struct {
-				File      string                     `json:"file"`
-				Key       *string                    `json:"key"`
-				Entry     recordingContext           `json:"entry"`
-				Recording map[string]json.RawMessage `json:"recording"`
-			}
-			if err := json.Unmarshal(line, &row); err != nil {
+			var row recordingCandidate
+			decoder := json.NewDecoder(bytes.NewReader(line))
+			decoder.UseNumber()
+			if err := decoder.Decode(&row); err != nil {
 				return err
 			}
-			if strings.TrimSpace(row.File) == "" || strings.ContainsAny(row.File, "/\\\r\n") ||
-				strings.TrimSpace(row.Entry.Word) == "" || row.Recording == nil {
+			if !validCandidateEvidence(row) {
 				return errors.New("candidate requires file, entry.word and a recording object")
 			}
-			if fields["key"] != nil && row.Key == nil {
+			if string(fields["key"]) == "null" {
 				return errors.New("candidate key must be a string when present")
 			}
 			files[row.File] = true
+			if visit != nil {
+				return visit(row)
+			}
 			return nil
 		})
 	})
@@ -169,6 +169,16 @@ func readSnapshotCandidates(ctx context.Context, path string) ([]string, snapsho
 	}
 	slices.Sort(keys)
 	return keys, footer, err
+}
+
+func validCandidateEvidence(row recordingCandidate) bool {
+	return strings.TrimSpace(row.File) != "" && !strings.ContainsAny(row.File, "/\\\r\n") &&
+		strings.TrimSpace(row.Entry.Word) != "" && row.Recording != nil
+}
+
+func validMediaURL(raw string) bool {
+	u := httpURL(raw)
+	return u != nil && u.Scheme == "https" && onHost(u, "upload.wikimedia.org") && u.Path != "" && u.Path != "/"
 }
 
 func httpURL(raw string) *url.URL {
