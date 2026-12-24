@@ -88,7 +88,7 @@ context-aware waiting are injectable. No media files are fetched.
 
 ## Preparing a replayable snapshot
 
-From `enx-api/`, run:
+Run the snapshot command from `enx-api/`.
 
 ```sh
 go run ./cmd/wiktionary-build -pronunciation-snapshot \
@@ -102,8 +102,8 @@ candidate entry in `SHA256SUMS` when present. It queries Commons metadata and
 writes the snapshot atomically to a new path. It downloads no audio.
 
 Snapshot version 1 contains one outcome per original candidate `file` in
-ascending byte order, including files from keyless candidates. Outcomes contain
-`file`, `title` and `status`; resolved Commons files also carry `page_id`.
+ascending byte order, including files from keyless candidates. Every outcome contains
+`file`, `title` and `status`. Resolved Commons files also carry `page_id`.
 `missing` is explicit source absence. `unsupported` is a resolved file with
 ineligible evidence. Both have a `reason`. `available` carries the original
 `url`, `format` (`mp3`, `wav` or `ogg`), `description_url`, `license`,
