@@ -64,6 +64,22 @@ describe('manifest stamping (ADR-019)', () => {
     }
   })
 
+  it('grants policy access to the overridden frontend origin only', () => {
+    const manifest = stamp(
+      resolveBuildTarget('production', {
+        VITE_FRONTEND_BASE_URL: 'https://policy.example/app/',
+      })
+    )
+    expect(manifest.host_permissions).toContain('https://policy.example/*')
+    expect(manifest.host_permissions).toContain('https://catglish.com/*')
+    expect(manifest.externally_connectable.matches).not.toContain(
+      'https://policy.example/*'
+    )
+    expect(manifest.content_scripts[0].matches).not.toContain(
+      'https://policy.example/*'
+    )
+  })
+
   it('keeps the production build off homelab and localhost origins', () => {
     const manifest = stamp(TARGETS.production)
     const origins = [

@@ -82,7 +82,13 @@ const send = jest.mocked(chrome.runtime.sendMessage)
 
 beforeEach(() => {
   harness.user = makeUser('user-a')
-  send.mockReset().mockResolvedValue(summary)
+  send
+    .mockReset()
+    .mockImplementation(message =>
+      Promise.resolve(
+        message.type === 'refreshPopupPolicy' ? Date.now() + 60000 : summary
+      )
+    )
   stored = {
     // Literal pre-change keys — not storageKeyFor(...).
     'savedPages:user-a': {
@@ -108,6 +114,70 @@ beforeEach(() => {
 })
 
 describe('Popup saved pages through the selected auth adapter', () => {
+  it('hides statistics until an enabled popup policy arrives', async () => {
+    send.mockResolvedValue(0)
+    render(<Popup />)
+    await screen.findByTestId('save-link-card')
+    expect(screen.queryByTestId('popup-stats-card')).not.toBeInTheDocument()
+    expect(
+      send.mock.calls.some(([message]) => message.type === 'GET_POPUP_SUMMARY')
+    ).toBe(false)
+  })
+
+  it('revokes and expires an open statistics card without accepting stale replies', async () => {
+    jest.useFakeTimers()
+    jest.setSystemTime(100000)
+    const replies: ((value: number) => void)[] = []
+    send.mockImplementation(message =>
+      message.type === 'refreshPopupPolicy'
+        ? new Promise(resolve => replies.push(resolve))
+        : Promise.resolve(summary)
+    )
+    const calls = jest.mocked(chrome.storage.onChanged.addListener)
+    calls.mockClear()
+    const view = render(<Popup />)
+    const policy = async (expiry: number) => {
+      await act(async () => {
+        for (const [listener] of calls.mock.calls) {
+          listener(
+            { 'enx-popup-policy-expires-at': { newValue: expiry } },
+            'local'
+          )
+        }
+      })
+    }
+    const card = () => screen.queryByTestId('popup-stats-card')
+    try {
+      await act(async () => {})
+      expect(card()).not.toBeInTheDocument()
+      await act(async () => replies.shift()!(0))
+      expect(card()).not.toBeInTheDocument()
+      await policy(160000)
+      expect(
+        await screen.findByRole('link', { name: '42 words saved' })
+      ).toBeInTheDocument()
+      await act(async () => window.dispatchEvent(new Event('focus')))
+      await policy(0)
+      await act(async () => replies.shift()!(160000))
+      expect(card()).not.toBeInTheDocument()
+      await policy(160000)
+      expect(card()).toBeInTheDocument()
+      await act(async () => jest.advanceTimersByTimeAsync(60000))
+      expect(card()).not.toBeInTheDocument()
+      expect(replies).toHaveLength(1)
+      await act(async () => replies.shift()!(160000))
+      expect(card()).not.toBeInTheDocument()
+      expect(
+        send.mock.calls.filter(
+          ([message]) => message.type === 'GET_POPUP_SUMMARY'
+        )
+      ).toHaveLength(2)
+    } finally {
+      view.unmount()
+      jest.useRealTimers()
+    }
+  })
+
   it('selects the popup adapter from the stamped clerk provider', () => {
     // Called once when Popup.tsx loads (production entry), not on each render.
     expect(harness.selectPopupAuth).toHaveBeenCalledWith(
@@ -126,7 +196,7 @@ describe('Popup saved pages through the selected auth adapter', () => {
     ).toBeInTheDocument()
 
     expect(
-      screen.getByRole('link', { name: '42 words saved' })
+      await screen.findByRole('link', { name: '42 words saved' })
     ).toBeInTheDocument()
     await act(async () => {
       harness.user = { ...harness.user, fullName: 'Updated name' }
@@ -148,7 +218,11 @@ describe('Popup saved pages through the selected auth adapter', () => {
           finishRead = resolve
         })
     )
-    send.mockImplementationOnce(() => new Promise(() => {}))
+    send.mockImplementation(message =>
+      message.type === 'refreshPopupPolicy'
+        ? Promise.resolve(Date.now() + 60000)
+        : new Promise(() => {})
+    )
     await act(async () => {
       harness.user = makeUser('user-b')
       harness.listeners.forEach(l => l())

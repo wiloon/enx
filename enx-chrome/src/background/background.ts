@@ -10,7 +10,11 @@ import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import { createErrorReporter } from '@/lib/errorReporting'
 import { readThemePreference } from '@/config/preferences'
 import { writeThemePreference } from './themePreferenceWriter'
-import { refreshThemePolicy, reconcileThemePolicy } from './themePolicy'
+import {
+  refreshPopupPolicy,
+  refreshThemePolicy,
+  reconcileThemePolicy,
+} from './themePolicy'
 import { loadWorkerSdk } from './sentrySdk'
 import { createEnvelopeForwarder } from './sentryForwarder'
 import { readBuildEnv } from '@/config/buildEnv'
@@ -1221,6 +1225,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   const handleAsync = async () => {
     try {
       switch (request.type || request.action) {
+        case 'refreshPopupPolicy':
+          return await refreshPopupPolicy()
         case 'refreshThemePolicy':
           return await refreshThemePolicy()
         case 'setThemePreference':

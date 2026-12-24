@@ -6234,25 +6234,125 @@ it('invalidates a previously enabled policy on independent worker initialization
   ;(chrome.sidePanel.setOptions as jest.Mock).mockResolvedValue(undefined)
   ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({
     'enx-theme-policy-expires-at': Date.now() + 60000,
+    'enx-popup-policy-expires-at': Date.now() + 60000,
   })
   try {
     jest.isolateModules(() => {
       jest.requireActual('../background')
     })
     expect(save).toHaveBeenCalledWith({ 'enx-theme-policy-expires-at': 0 })
+    expect(save).toHaveBeenCalledWith({ 'enx-popup-policy-expires-at': 0 })
     const messages = (chrome.runtime.onMessage.addListener as jest.Mock).mock
       .calls
     const listener = messages.at(-1)?.[0]
     const result = new Promise(resolve =>
       listener({ type: 'refreshThemePolicy' }, {}, resolve)
     )
+    const popupResult = new Promise(resolve =>
+      listener({ type: 'refreshPopupPolicy' }, {}, resolve)
+    )
     reply.resolve(jsonResponse(404, {}))
     expect(await result).toBe(0)
+    expect(await popupResult).toBe(0)
     expect(global.fetch).toHaveBeenCalledWith(
       'http://localhost:3000/theme-policy',
       expect.anything()
     )
   } finally {
     config.environment = 'test'
+  }
+})
+
+it('refreshes popup policy independently on every target', async () => {
+  const { config } = jest.requireMock('@/config/env')
+  const originalBase = config.frontendBaseUrl
+  config.frontendBaseUrl = 'http://localhost:3000/app/'
+  jest.useFakeTimers()
+  jest.setSystemTime(600000)
+  const fetchPolicy = jest
+    .fn()
+    .mockResolvedValue(jsonResponse(200, { popupStatsEnabled: true }))
+  global.fetch = fetchPolicy
+  const request = () =>
+    new Promise(resolve =>
+      onMessageListener({ type: 'refreshPopupPolicy' }, {}, resolve)
+    )
+  try {
+    for (const target of [
+      'development',
+      'homelab-test',
+      'production-cn',
+      'homelab-cn',
+      'test',
+      'logto-fixture',
+      'production',
+      'homelab',
+    ]) {
+      config.environment = target
+      const expiry = Date.now() + 60000
+      expect(await Promise.all([request(), request()])).toEqual([
+        expiry,
+        expiry,
+      ])
+      expect(await request()).toBe(expiry)
+      expect(chrome.storage.local.set).toHaveBeenCalledWith({
+        'enx-popup-policy-expires-at': expiry,
+      })
+      jest.setSystemTime(expiry)
+    }
+    expect(fetchPolicy).toHaveBeenCalledTimes(8)
+    expect(fetchPolicy).toHaveBeenCalledWith(
+      'http://localhost:3000/popup-policy',
+      expect.objectContaining({ cache: 'no-store', credentials: 'omit' })
+    )
+    const malformed = {
+      ...jsonResponse(200, {}),
+      json: () => {
+        throw new SyntaxError('Invalid JSON')
+      },
+    }
+    for (const response of [
+      malformed,
+      jsonResponse(200, { popupStatsEnabled: false }),
+      jsonResponse(200, {}),
+      jsonResponse(200, { popupStatsEnabled: 'true' }),
+      jsonResponse(404, { popupStatsEnabled: true }),
+      jsonResponse(201, { popupStatsEnabled: true }),
+    ]) {
+      fetchPolicy.mockResolvedValueOnce(response)
+      expect(await request()).toBe(0)
+      expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+        'enx-popup-policy-expires-at': 0,
+      })
+      jest.setSystemTime(Date.now() + 60000)
+    }
+    fetchPolicy.mockRejectedValueOnce(new Error('offline'))
+    expect(await request()).toBe(0)
+    jest.setSystemTime(Date.now() + 60000)
+    const delayed = deferred<Response>()
+    fetchPolicy.mockReturnValueOnce(delayed.promise)
+    const pending = request()
+    const concurrent = request()
+    await jest.advanceTimersByTimeAsync(5000)
+    expect(await Promise.all([pending, concurrent])).toEqual([0, 0])
+    expect(fetchPolicy.mock.calls.at(-1)![1].signal.aborted).toBe(true)
+    delayed.resolve(jsonResponse(200, { popupStatsEnabled: true }))
+    expect(await request()).toBe(0)
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-popup-policy-expires-at': 0,
+    })
+    const theme = await new Promise(resolve =>
+      onMessageListener({ type: 'refreshThemePolicy' }, {}, resolve)
+    )
+    expect(theme).toBe(0)
+    jest.setSystemTime(Date.now() + 60000)
+    expect(await request()).toBe(Date.now() + 60000)
+    expect(chrome.storage.local.set).toHaveBeenLastCalledWith({
+      'enx-popup-policy-expires-at': Date.now() + 60000,
+    })
+  } finally {
+    config.frontendBaseUrl = originalBase
+    config.environment = 'test'
+    jest.useRealTimers()
   }
 })

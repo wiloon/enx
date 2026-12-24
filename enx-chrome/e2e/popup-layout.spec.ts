@@ -30,9 +30,10 @@ const POPUP_SUMMARY_WITH_NOTICE = {
   },
 }
 
-// Holds GET_POPUP_SUMMARY until releasePopupSummary runs (ADR-052 Decision 5).
-async function holdPopupSummary(popup: Page) {
-  await popup.addInitScript(() => {
+// The sign-in fixture opens a popup before layout setup, so give the popup under
+// test its own policy reply and hold its summary until releasePopupSummary runs.
+async function holdPopupSummary(popup: Page, statsEnabled: boolean) {
+  await popup.addInitScript(enabled => {
     type Hold = {
       promise: Promise<unknown>
       resolve: (value: unknown) => void
@@ -49,16 +50,14 @@ async function holdPopupSummary(popup: Page) {
     ).__enxPopupSummaryHold = hold
     const original = chrome.runtime.sendMessage.bind(chrome.runtime)
     chrome.runtime.sendMessage = ((message: unknown, ...rest: unknown[]) => {
-      if (
-        message &&
-        typeof message === 'object' &&
-        (message as { type?: string }).type === 'GET_POPUP_SUMMARY'
-      ) {
-        return hold.promise
+      const type = (message as { type?: string } | null)?.type
+      if (type === 'refreshPopupPolicy') {
+        return Promise.resolve(enabled ? Date.now() + 60000 : 0)
       }
+      if (type === 'GET_POPUP_SUMMARY') return hold.promise
       return (original as (...args: unknown[]) => unknown)(message, ...rest)
     }) as typeof chrome.runtime.sendMessage
-  })
+  }, statsEnabled)
 }
 
 async function releasePopupSummary(popup: Page, summary: PopupSummary) {
@@ -114,13 +113,18 @@ async function showAsOrdinarySite(popup: Page) {
 test.describe('Popup - layout', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
 
-  for (const scenario of ['automatic', 'page-only choice'] as const) {
-    test(`with every card on an article page (${scenario}), the main page fits without a scrollbar`, async ({
+  for (const scenario of [
+    'automatic',
+    'page-only choice',
+    'statistics disabled',
+  ] as const) {
+    test(`on an article page (${scenario}), the main page fits without a scrollbar`, async ({
       context,
       page,
       extensionId,
       signedIn: _signedIn,
     }, testInfo) => {
+      const statsEnabled = scenario !== 'statistics disabled'
       await mockBackendFetch(context)
       await page.goto(
         '/article-pick.html?article=' + 'long-address-'.repeat(12)
@@ -150,7 +154,7 @@ test.describe('Popup - layout', () => {
           return (send as (...args: unknown[]) => unknown)(message, ...args)
         }) as typeof chrome.runtime.sendMessage
       })
-      await holdPopupSummary(popup)
+      await holdPopupSummary(popup, statsEnabled)
       await popup.setViewportSize({ width: 340, height: POPUP_MAX_HEIGHT })
       await page.bringToFront()
       await popup.goto(`chrome-extension://${extensionId}/popup.html`)
@@ -159,10 +163,32 @@ test.describe('Popup - layout', () => {
       await expect(
         popup.getByRole('button', { name: 'Choose article' })
       ).toBeVisible({ timeout: scaled(15_000) })
-      await expect(popup.getByTestId('popup-stats-card')).toBeVisible()
-      await releasePopupSummary(popup, POPUP_SUMMARY_WITH_NOTICE)
-      await expect(popup.getByText('1,200')).toBeVisible()
-      await expect(popup.getByTestId('popup-stats-credit-notice')).toBeVisible()
+      const statsCard = popup.getByTestId('popup-stats-card')
+      if (statsEnabled) {
+        await expect(statsCard).toBeVisible()
+        await releasePopupSummary(popup, POPUP_SUMMARY_WITH_NOTICE)
+        await expect(popup.getByText('1,200')).toBeVisible()
+        await expect(popup.getByTestId('popup-stats-credit-notice')).toBeVisible()
+      } else {
+        await expect(statsCard).toHaveCount(0)
+        await expect(
+          popup.getByTestId('popup-stats-credit-notice')
+        ).toHaveCount(0)
+        const spacing = await popup
+          .getByRole('button', { name: 'Sign out' })
+          .evaluate(button => {
+            const account = button.parentElement!
+            const body = account.parentElement!
+            const bounds = account.getBoundingClientRect()
+            return {
+              top: bounds.top - body.getBoundingClientRect().top,
+              next:
+                account.nextElementSibling!.getBoundingClientRect().top -
+                bounds.bottom,
+            }
+          })
+        expect(spacing).toEqual({ top: 0, next: 8 })
+      }
       if (scenario === 'page-only choice') {
         await expect(
           popup.getByRole('button', { name: 'Use automatic' })
@@ -208,7 +234,7 @@ test.describe('Popup - layout', () => {
         })
       }
       await assertUrl()
-      if (scenario === 'page-only choice') {
+      if (scenario !== 'automatic') {
         await popup.getByTestId('save-link-save').click()
         await expect(popup.getByText('Link saved')).toBeVisible()
         await assertUrl()
@@ -292,10 +318,10 @@ test.describe('Popup - layout', () => {
         [
           popup.getByTestId('save-link-card'),
           popup.getByRole('button', {
-            name: scenario === 'page-only choice' ? 'Remove' : 'Save',
+            name: scenario === 'automatic' ? 'Save' : 'Remove',
             exact: true,
           }),
-          scenario === 'page-only choice' ? 'Link saved' : 'Save this link',
+          scenario === 'automatic' ? 'Save this link' : 'Link saved',
         ],
       ] as const) {
         const bounds = (await card.boundingBox())!
@@ -372,7 +398,7 @@ test.describe('Popup - layout', () => {
       await page.goto('/article-pick.html')
       const popup = await context.newPage()
       await showAsOrdinarySite(popup)
-      await holdPopupSummary(popup)
+      await holdPopupSummary(popup, true)
       await popup.setViewportSize({ width: 340, height: POPUP_MAX_HEIGHT })
       await page.bringToFront()
       await popup.goto(`chrome-extension://${extensionId}/popup.html`)

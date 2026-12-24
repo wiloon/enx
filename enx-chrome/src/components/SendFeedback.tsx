@@ -175,7 +175,7 @@ export default function SendFeedback({
           {FEEDBACK_SENT_MESSAGE}
         </div>
       )}
-      {/* space-y-2 (not 2.5): the stats card (ADR-126) needs the room so the
+      {/* The enabled stats card (ADR-167) needs the room so the
           tallest popup layout still fits Chrome's 600px cap. */}
       <div className="space-y-2">{children}</div>
       {/* A quiet ghost entry rather than a card of its own, so the main page
