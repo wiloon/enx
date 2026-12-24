@@ -11,6 +11,7 @@ import { useWordHighlightEnabled } from '@/hooks/useWordHighlightEnabled'
 import '@/index.css'
 import PopupHeader from '@/components/PopupHeader'
 import PopupStatsSection from '@/components/PopupStatsSection'
+import { watchPopupPolicy } from '@/lib/watchThemePolicy'
 import PopupVersion from '@/components/PopupVersion'
 import PageReportPrompt, {
   PageReportStatus,
@@ -251,12 +252,14 @@ function AnonymousLearningMode() {
 }
 
 interface SignedInBodyProps {
+  statsEnabled: boolean
   footerEnd: ReactNode
   wordHighlightEnabled: boolean
   setWordHighlightEnabled: (value: boolean) => void
 }
 
 function SignedInBody({
+  statsEnabled,
   footerEnd,
   wordHighlightEnabled,
   setWordHighlightEnabled,
@@ -327,7 +330,7 @@ function SignedInBody({
 
   return (
     <SendFeedback footerEnd={footerEnd}>
-      <PopupStatsSection />
+      {statsEnabled && <PopupStatsSection />}
 
       <div className="flex items-center gap-3 rounded-xl bg-background px-3 py-2 shadow-xs ring-1 ring-border">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand text-sm font-semibold text-brand-foreground">
@@ -453,6 +456,11 @@ function SignedInBody({
 }
 
 function PopupContent() {
+  const [statsEnabled, setStatsEnabled] = useState(false)
+  useEffect(
+    () => watchPopupPolicy(expiry => setStatsEnabled(expiry > Date.now())),
+    []
+  )
   const { isLoaded, isSignedIn } = useAuthSession()
   const { enabled: wordHighlightEnabled, setEnabled: setWordHighlightEnabled } =
     useWordHighlightEnabled()
@@ -514,6 +522,7 @@ function PopupContent() {
           }
         >
           <SignedInBody
+            statsEnabled={statsEnabled}
             footerEnd={versionFooter}
             wordHighlightEnabled={wordHighlightEnabled}
             setWordHighlightEnabled={setWordHighlightEnabled}

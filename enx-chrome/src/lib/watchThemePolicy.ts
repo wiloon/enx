@@ -1,9 +1,13 @@
 import { config } from '@/config/env'
 import { sendMessageToBackground } from '@/services/api'
-import { THEME_POLICY_INTERVAL, THEME_POLICY_KEY, themePolicyRequired } from './themePolicy'
+import {
+  POLICY_INTERVAL,
+  POPUP_POLICY_KEY,
+  THEME_POLICY_KEY,
+  themePolicyRequired,
+} from './themePolicy'
+import { sendToBackground } from './messaging'
 
-// The worker owns retrieval. Each mounted surface owns its expiry timer, so
-// the lease cannot keep dark mode enabled while the worker is suspended.
 export function watchThemePolicy(
   apply: (expiresAt: number) => void
 ): () => void {
@@ -11,6 +15,29 @@ export function watchThemePolicy(
     apply(Infinity)
     return () => undefined
   }
+  return watchPolicy(
+    THEME_POLICY_KEY,
+    () => sendMessageToBackground({ type: 'refreshThemePolicy' }),
+    apply
+  )
+}
+
+export function watchPopupPolicy(
+  apply: (expiresAt: number) => void
+): () => void {
+  return watchPolicy(
+    POPUP_POLICY_KEY,
+    () => sendToBackground({ type: 'refreshPopupPolicy' }),
+    apply
+  )
+}
+
+// Mounted surfaces expire their leases even while the worker is suspended.
+function watchPolicy(
+  key: string,
+  request: () => Promise<number>,
+  apply: (expiresAt: number) => void
+): () => void {
   let expiry = 0
   let generation = 0
   let stopped = false
@@ -21,7 +48,7 @@ export function watchThemePolicy(
     expiry =
       typeof value === 'number' &&
       value > Date.now() &&
-      value <= Date.now() + THEME_POLICY_INTERVAL
+      value <= Date.now() + POLICY_INTERVAL
         ? value
         : 0
     apply(expiry)
@@ -35,9 +62,9 @@ export function watchThemePolicy(
     changes: Record<string, chrome.storage.StorageChange>,
     area: string
   ) => {
-    if (area !== 'local' || !(THEME_POLICY_KEY in changes)) return
+    if (area !== 'local' || !(key in changes)) return
     generation++
-    update(changes[THEME_POLICY_KEY].newValue)
+    update(changes[key].newValue)
   }
   const refresh = async () => {
     if (expiry <= Date.now()) update(0)
@@ -45,12 +72,11 @@ export function watchThemePolicy(
     pending = true
     const requested = generation
     try {
-      const reply = await sendMessageToBackground({
-        type: 'refreshThemePolicy',
-      })
+      const reply = await request()
       if (!stopped && requested === generation) update(reply)
     } catch {
-      if (!stopped && requested === generation && expiry <= Date.now()) update(0)
+      if (!stopped && requested === generation && expiry <= Date.now())
+        update(0)
     } finally {
       pending = false
     }
@@ -64,7 +90,7 @@ export function watchThemePolicy(
   chrome.storage.onChanged.addListener(changed)
   document.addEventListener('visibilitychange', visible)
   window.addEventListener('focus', focus)
-  const interval = setInterval(focus, THEME_POLICY_INTERVAL)
+  const interval = setInterval(focus, POLICY_INTERVAL)
   void refresh()
   return () => {
     stopped = true

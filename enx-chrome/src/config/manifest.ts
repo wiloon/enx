@@ -73,6 +73,7 @@ export function buildManifest(
     ...(base.host_permissions ?? []),
     `${target.apiBaseUrl}/*`,
     ...uiPatterns,
+    `${new URL(target.frontendBaseUrl).origin}/*`,
     ...authHosts,
     // The E2E helpers read the fixture tab's URL (ADR-119); RSSX needs no
     // host permission to receive the content script.
