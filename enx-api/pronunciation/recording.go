@@ -29,6 +29,7 @@ type CreditText struct {
 type Candidate struct {
 	Recording Recording
 	Accents   []string
+	Tags      []string
 }
 
 // Select returns the default from eligible Commons pages (ADR-168).
@@ -36,7 +37,7 @@ func Select(pages map[int64]Candidate) *Recording {
 	var best *Recording
 	bestTier := 0
 	for id, page := range pages {
-		tier := accentTier(page.Accents)
+		tier := accentTier(page.Accents, page.Tags)
 		if best == nil || tier > bestTier || tier == bestTier && id < best.ID {
 			best, bestTier = &page.Recording, tier
 		}
@@ -44,16 +45,29 @@ func Select(pages map[int64]Candidate) *Recording {
 	return best
 }
 
-func accentTier(evidence []string) int {
+func accentTier(accents, tags []string) int {
 	tier := 0
-	for _, tag := range evidence {
-		tag = strings.TrimSpace(tag)
-		switch {
-		case strings.EqualFold(tag, "US"), strings.EqualFold(tag, "General-American"):
-			return 2
-		case tag != "":
-			tier = 1
+	for _, accent := range accents {
+		if strings.TrimSpace(accent) != "" {
+			tier = max(tier, 1, accentTagTier(accent))
 		}
 	}
+	for _, tag := range tags {
+		tier = max(tier, accentTagTier(tag))
+	}
 	return tier
+}
+
+// Wiktextract sound tags also carry grammar and usage labels, so only known
+// accent labels count from tags. The dedicated accent field is already typed.
+func accentTagTier(label string) int {
+	switch strings.ToLower(strings.TrimSpace(label)) {
+	case "us", "general-american":
+		return 2
+	case "uk", "received-pronunciation", "australia", "canada", "ireland", "scotland",
+		"wales", "new-zealand", "south-africa", "india":
+		return 1
+	default:
+		return 0
+	}
 }

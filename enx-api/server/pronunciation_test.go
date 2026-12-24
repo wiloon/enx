@@ -190,6 +190,8 @@ INSERT INTO meta SELECT column1, printf('%064d',0) FROM
 		{100, "lead", fmt.Sprintf(`,"tags":[%q]`, otherUSTag)},
 		{8, "bow", ""}, {9, "bow", `,"accent":"UK"`},
 		{3, "went", `,"form":"went"`},
+		{10, "went", `,"form":"went","tags":["verb"]`},
+		{11, "read", ""}, {12, "read", `,"tags":["Australia"]`},
 		{4, "dog's", ""},
 		{5, "dog", ""},
 		{6, "unsafe", ""},
@@ -246,6 +248,7 @@ func TestPronunciationDefaultsWithVersionOneIndex(t *testing.T) {
 					id           float64
 				}{
 					{"lead", "available", 20}, {"bow", "available", 9}, {"went", "available", 3}, {"Dog’s", "available", 4}, {"dog", "available", 5},
+					{"read", "available", 12},
 					{"go", "missing", 0}, {"unsafe", "unavailable", 0}, {"unlicensed", "unavailable", 0},
 				} {
 					status, body := doJSONBody(t, http.MethodPost, base+path, auth, map[string]string{"word": tc.word})

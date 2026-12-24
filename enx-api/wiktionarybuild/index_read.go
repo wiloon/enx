@@ -89,7 +89,7 @@ func (i *PronunciationIndex) Resolve(ctx context.Context, word string) (*pronunc
 		tags, _ := candidate.Recording["tags"].([]any)
 		for _, tag := range tags {
 			if name, ok := tag.(string); ok {
-				page.Accents = append(page.Accents, name)
+				page.Tags = append(page.Tags, name)
 			}
 		}
 		pages[id] = page
