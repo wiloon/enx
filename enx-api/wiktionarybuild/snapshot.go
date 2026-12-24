@@ -57,7 +57,7 @@ func RunPronunciationSnapshot(ctx context.Context, opts Options, source CommonsS
 		return err
 	}
 	if len(results) != len(files) {
-		return errors.New("Commons outcome count differs from candidate file count")
+		return errors.New("unexpected number of Commons outcomes")
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(opts.Out), "."+filepath.Base(opts.Out)+".*.tmp")
 	if err != nil {
@@ -143,7 +143,7 @@ func readSnapshotCandidates(ctx context.Context, path string) ([]string, snapsho
 			}
 			var row struct {
 				File      string                     `json:"file"`
-				Key       string                     `json:"key"`
+				Key       *string                    `json:"key"`
 				Entry     recordingContext           `json:"entry"`
 				Recording map[string]json.RawMessage `json:"recording"`
 			}
@@ -153,6 +153,9 @@ func readSnapshotCandidates(ctx context.Context, path string) ([]string, snapsho
 			if strings.TrimSpace(row.File) == "" || strings.ContainsAny(row.File, "/\\\r\n") ||
 				strings.TrimSpace(row.Entry.Word) == "" || row.Recording == nil {
 				return errors.New("candidate requires file, entry.word and a recording object")
+			}
+			if fields["key"] != nil && row.Key == nil {
+				return errors.New("candidate key must be a string when present")
 			}
 			files[row.File] = true
 			return nil

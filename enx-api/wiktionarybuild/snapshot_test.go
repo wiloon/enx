@@ -135,13 +135,17 @@ func TestPronunciationSnapshotOriginalFormats(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := snapshotFixture(t, fmt.Sprintf(`{"url":%q,"descriptionurl":%q,"mediatype":%q,"mime":%q,"metadata":%s,"codec":"opus",
-"extmetadata":{"LicenseShortName":{"value":"CC0"},"LicenseUrl":{"value":"https://creativecommons.org/publicdomain/zero/1.0/"}}}`,
+"extmetadata":{"LicenseShortName":{"value":"CC0"},"LicenseUrl":{"value":"https://creativecommons.org/publicdomain/zero/1.0/"},"Artist":{"value":"Reader"}}}`,
 				tc.url, descriptionURL, tc.mediaType, tc.mime, tc.metadata))
 			if tc.reason != "" {
 				if row["status"] != "unsupported" || row["reason"] != tc.reason || row["url"] != nil {
 					t.Fatalf("unexpected unsupported outcome: %+v", row)
 				}
-			} else if row["status"] != "available" || row["format"] != tc.format || row["url"] != tc.url {
+				return
+			}
+			credit, _ := row["credit"].(map[string]any)
+			display, _ := credit["display"].(map[string]any)
+			if row["status"] != "available" || row["format"] != tc.format || row["url"] != tc.url || display["text"] != "Reader" {
 				t.Fatalf("unexpected original outcome: %+v", row)
 			}
 		})
@@ -195,6 +199,7 @@ func TestPronunciationSnapshotPreservesOutputOnFailure(t *testing.T) {
 		outcome     map[string]CommonsMetadata
 	}{
 		{name: "missing file", input: strings.Replace(snapshotCandidate, `"file":"old name.ogg",`, "", 1) + snapshotFooter},
+		{name: "null key", input: strings.Replace(snapshotCandidate, "{", `{"key":null,`, 1) + snapshotFooter},
 		{name: "missing word", input: strings.Replace(snapshotCandidate, `"word":"word"`, "", 1) + snapshotFooter},
 		{name: "missing recording", input: strings.Replace(snapshotCandidate, `,"recording":{}`, "", 1) + snapshotFooter},
 		{name: "wrong recording shape", input: strings.Replace(snapshotCandidate, `"recording":{}`, `"recording":[]`, 1) + snapshotFooter},
