@@ -306,4 +306,64 @@ describe('WordLookupPage pronunciation integration', () => {
     expect(screen.queryByRole('button', { name: 'Audio credit' })).toBeNull()
     consoleError.mockRestore()
   })
+
+  it('cancels pending media start and falls back once at 1500ms when metadata resolves partway through the deadline', async () => {
+    const pendingMetadata = createDeferred<MockFetchResponse>()
+    const pendingPlay = createDeferred<void>()
+    playSpy.mockReturnValueOnce(pendingPlay.promise)
+
+    mockDictionaryDogLookup(fetchMock, () => pendingMetadata.promise)
+
+    renderLookupPage()
+    await submitAndFlush('dog’s')
+
+    await clickSpeakerAndCaptureCalls(fetchMock)
+
+    // Metadata resolves partway through the shared 1500ms deadline, leaving media start pending.
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(600)
+    })
+    pendingMetadata.resolve(
+      jsonResponse({ status: 'available', recording: fullApiRecording })
+    )
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0)
+    })
+
+    expect(playSpy).toHaveBeenCalledTimes(1)
+    const audio = playSpy.mock.contexts[0] as HTMLAudioElement
+    expect(audio.src).toBe(fullApiRecording.url)
+    expect(pauseSpy).not.toHaveBeenCalled()
+    expect(loadSpy).not.toHaveBeenCalled()
+    expect(speak).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Audio credit' })).toBeNull()
+
+    // Still pending at 1499ms total (899ms after metadata resolved).
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(899)
+    })
+    expect(pauseSpy).not.toHaveBeenCalled()
+    expect(loadSpy).not.toHaveBeenCalled()
+    expect(speak).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Audio credit' })).toBeNull()
+
+    // At 1500ms total, playback is canceled and browser speech speaks dog’s once.
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1)
+    })
+    expect(pauseSpy).toHaveBeenCalledTimes(1)
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+    expect(audio.getAttribute('src')).toBeNull()
+    expect(speak).toHaveBeenCalledTimes(1)
+    expect(speak.mock.calls[0][0].text).toBe('dog’s')
+    expect(screen.queryByRole('button', { name: 'Audio credit' })).toBeNull()
+
+    // Resolving media start late keeps credit absent and does not speak again.
+    pendingPlay.resolve(undefined)
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(500)
+    })
+    expect(speak).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: 'Audio credit' })).toBeNull()
+  })
 })
