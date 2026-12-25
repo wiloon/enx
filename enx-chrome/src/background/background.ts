@@ -37,6 +37,7 @@ import {
   type KeyValueStorage,
 } from '@/lib/learningAccess'
 import { lookUpAnonymously } from '@/lib/anonymousLookup'
+import { createPronunciationWorker } from '@/lib/pronunciationWorker'
 import {
   definitionFromEntries,
   requestDictionaryEntries,
@@ -190,6 +191,25 @@ const makeLearningAccess = () =>
   })
 let learningAccess = makeLearningAccess()
 let anonymousDeviceId = createAnonymousDeviceId(localStore)
+
+const pronunciationWorker = createPronunciationWorker({
+  fetch: (input, init) => fetch(input, init),
+  apiBaseUrl: config.apiBaseUrl,
+  isAnonymous: () => learningAccess.isAnonymous(),
+  learningAccessCurrent: () => learningAccess.current(),
+  makeSignedInRequest: (endpoint, options, policy) =>
+    makeApiRequest(endpoint, options, policy),
+  notifyTabStop: (tabId, requestId) => {
+    void chrome.tabs
+      .sendMessage(tabId, { action: 'stopPronunciation', tabId, requestId })
+      ?.catch(() => {})
+  },
+  notifyPanelStop: (tabId, requestId) => {
+    void chrome.runtime
+      .sendMessage({ type: 'stopPronunciation', tabId, requestId })
+      ?.catch(() => {})
+  },
+})
 
 const getAuthClient = (): Promise<AuthClient> => {
   if (!authClientPromise) {
@@ -1272,6 +1292,35 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             },
             asExplanationLanguage(request.explanationLanguage)
           )
+
+        case 'getPronunciationRecording': {
+          const panelTabId = panelTabIdFromUrl(sender.url)
+          const tabId =
+            panelTabId ??
+            sender.tab?.id ??
+            (typeof request.tabId === 'number' ? request.tabId : undefined)
+          return await pronunciationWorker.resolveRecording({
+            word: String(request.word ?? ''),
+            requestId: String(request.requestId ?? ''),
+            tabId,
+            fromSidePanel: panelTabId !== undefined,
+          })
+        }
+
+        case 'cancelPronunciation': {
+          const panelTabId = panelTabIdFromUrl(sender.url)
+          const tabId =
+            panelTabId ??
+            sender.tab?.id ??
+            (typeof request.tabId === 'number' ? request.tabId : undefined)
+          return pronunciationWorker.cancelRecording({
+            requestId:
+              typeof request.requestId === 'string'
+                ? request.requestId
+                : undefined,
+            tabId,
+          })
+        }
 
         case 'prefetchDefinitions':
           await ensureAssumedLanguage()

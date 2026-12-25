@@ -385,7 +385,9 @@ describe('playPronunciation', () => {
     metadata.finish(recording)
     await jest.advanceTimersByTimeAsync(2000)
 
-    expect(resolve.mock.calls[0]?.[2]).toEqual(
+    expect(resolve).toHaveBeenCalledWith(
+      'read',
+      undefined,
       expect.objectContaining({ aborted: true })
     )
     expect(audio).not.toHaveBeenCalled()
