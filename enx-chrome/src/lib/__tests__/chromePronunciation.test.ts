@@ -1,4 +1,5 @@
 import { deferred } from '@/test/deferred'
+import { installFakeSpeechSynthesis } from '@/test/fakeSpeechSynthesis'
 import { createChromePronunciationController } from '../chromePronunciation'
 import { stopPronunciation } from '../pronunciation'
 import type {
@@ -36,25 +37,7 @@ describe('createChromePronunciationController', () => {
 
   beforeEach(() => {
     jest.useFakeTimers()
-    speakMock = jest.fn()
-    cancelMock = jest.fn()
-    Object.defineProperty(window, 'speechSynthesis', {
-      value: {
-        speak: speakMock,
-        cancel: cancelMock,
-        getVoices: () => [{ name: 'US', lang: 'en-US' }],
-      },
-      configurable: true,
-    })
-    // @ts-expect-error minimal SpeechSynthesisUtterance stand-in for jsdom
-    globalThis.SpeechSynthesisUtterance = jest.fn(function (
-      this: { text: string; lang: string; voice: SpeechSynthesisVoice | null },
-      text: string
-    ) {
-      this.text = text
-      this.lang = ''
-      this.voice = null
-    })
+    ;({ speakMock, cancelMock } = installFakeSpeechSynthesis())
   })
 
   afterEach(() => {

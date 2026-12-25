@@ -12,12 +12,15 @@ jest.mock('@/config/env', () => ({
   config: { frontendBaseUrl: 'http://localhost:3000' },
 }))
 jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
-jest.mock('@/lib/pronunciation', () => ({ playPronunciation: jest.fn() }))
+jest.mock('@/lib/chromePronunciation', () => ({
+  playChromePronunciation: jest.fn(),
+  handleRemoteStopPronunciation: jest.fn(),
+}))
 jest.mock('../CurrentExplanationLanguage', () => () => null)
 jest.mock('@/hooks/usePanelExplanationLanguage', () => jest.requireActual('@/test/fakePanelExplanationLanguage'))
 
 import { sendMessageToBackground } from '@/services/api'
-import { playPronunciation } from '@/lib/pronunciation'
+import { playChromePronunciation } from '@/lib/chromePronunciation'
 import { latestPageWordKey, pendingSentenceKey } from '@/lib/sidePanel'
 import { installPanelHistoryChrome } from '@/test/installPanelHistoryChrome'
 import SidePanel from '../SidePanel'
@@ -26,7 +29,7 @@ const PANEL_TAB_ID = 7
 const SENTENCE = 'Cats are great pets.'
 
 const send = sendMessageToBackground as jest.Mock
-const play = playPronunciation as jest.Mock
+const play = playChromePronunciation as jest.Mock
 
 type Message = { type: string; word?: string }
 type Handler = (message: Message) => unknown
@@ -153,7 +156,14 @@ describe('a word card', () => {
     expect(speaker).toHaveAttribute('aria-label', 'Play pronunciation')
     fireEvent.click(speaker)
     expect(play).toHaveBeenCalledTimes(1)
-    expect(play).toHaveBeenCalledWith('great')
+    expect(play).toHaveBeenCalledWith(
+      'great',
+      expect.objectContaining({
+        tabId: PANEL_TAB_ID,
+        onRecording: expect.any(Function),
+        onStop: expect.any(Function),
+      })
+    )
   })
 
   it('shows the phonetic beside the speaker when there is one, as before', async () => {
@@ -168,7 +178,10 @@ describe('a word card', () => {
     fireEvent.click(
       within(card).getByTestId('sidepanel-play-pronunciation-great')
     )
-    expect(play).toHaveBeenCalledWith('great')
+    expect(play).toHaveBeenCalledWith(
+      'great',
+      expect.objectContaining({ tabId: PANEL_TAB_ID })
+    )
   })
 
   it('keeps the speaker when the in-context translation failed', async () => {
@@ -237,7 +250,10 @@ describe('a word mirrored from the page popover', () => {
       await screen.findByTestId('sidepanel-play-pronunciation-rizzler')
     )
     expect(play).toHaveBeenCalledTimes(1)
-    expect(play).toHaveBeenCalledWith('rizzler')
+    expect(play).toHaveBeenCalledWith(
+      'rizzler',
+      expect.objectContaining({ tabId: PANEL_TAB_ID })
+    )
   })
 
   it('offers the speaker for a dictionary miss', async () => {

@@ -3,28 +3,37 @@ import { Provider, createStore } from 'jotai'
 import WordPopover from '@/components/WordPopover'
 import { lookupWithAi, shouldShowAiNotice } from '@/lib/aiLookup'
 import { handleLookupMiss, type AiLookupDeps } from '@/lib/aiLookupFlow'
-import { playPronunciation } from '@/lib/pronunciation'
+import { playChromePronunciation } from '@/lib/chromePronunciation'
 import { currentWordAtom, errorAtom, isTranslatingAtom } from '@/store/atoms'
 import type { WordData } from '@/types'
 
-jest.mock('@/lib/aiLookup', () => ({
-  billingUrl: (src: string) => `https://enx.example.test/billing?src=${src}`,
-  stopAutomaticAiLookup: jest.fn(),
-  lookupWithAi: jest.fn(),
-  shouldShowAiNotice: jest.fn(),
-  acknowledgeAiNotice: jest.fn(),
-}))
+jest.mock('@/lib/aiLookup', () =>
+  jest.requireActual('@/test/fakeAiLookup').createFakeAiLookup()
+)
 jest.mock('@/lib/serverPreferences', () => ({ fetchPreferences: jest.fn() }))
 jest.mock('@/components/ExplanationLanguageSwitch', () => ({
   __esModule: true,
   default: () => null,
 }))
-jest.mock('@/lib/pronunciation', () => ({ playPronunciation: jest.fn() }))
+jest.mock('@/lib/chromePronunciation', () => ({
+  playChromePronunciation: jest.fn(),
+}))
 
-const play = playPronunciation as jest.Mock
+const play = playChromePronunciation as jest.Mock
 const aiLookup = lookupWithAi as jest.Mock
 
 const SPEAKER = 'word-popover-play-pronunciation'
+
+const expectPlayedWord = (expected: string) => {
+  expect(play).toHaveBeenCalledTimes(1)
+  expect(play).toHaveBeenCalledWith(
+    expected,
+    expect.objectContaining({
+      onRecording: expect.any(Function),
+      onStop: expect.any(Function),
+    })
+  )
+}
 
 const word = (overrides: Partial<WordData> = {}): WordData => ({
   Key: 'rizzler',
@@ -89,8 +98,7 @@ describe('a defined word', () => {
     )
     fireEvent.click(screen.getByTestId(SPEAKER))
 
-    expect(play).toHaveBeenCalledTimes(1)
-    expect(play).toHaveBeenCalledWith('rizzler')
+    expectPlayedWord('Rizzler')
   })
 
   it('with a phonetic shows it beside the speaker, as before', () => {
@@ -108,8 +116,7 @@ describe('a defined word', () => {
     )
     fireEvent.click(screen.getByTestId(SPEAKER))
 
-    expect(play).toHaveBeenCalledTimes(1)
-    expect(play).toHaveBeenCalledWith('great')
+    expectPlayedWord('Great')
   })
 })
 
@@ -235,8 +242,7 @@ describe('a miss handed to the AI fallback', () => {
     })
 
     fireEvent.click(screen.getByTestId(SPEAKER))
-    expect(play).toHaveBeenCalledTimes(1)
-    expect(play).toHaveBeenCalledWith('rizzler')
+    expectPlayedWord('Rizzler')
   })
 
   it('keeps the speaker when the AI has no definition', async () => {
