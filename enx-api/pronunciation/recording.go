@@ -58,14 +58,49 @@ func accentTier(accents, tags []string) int {
 	return tier
 }
 
+func normalizeAccentLabel(label string) string {
+	return strings.Join(strings.Fields(strings.ToLower(label)), "-")
+}
+
 // Wiktextract sound tags also carry grammar and usage labels, so only known
-// accent labels count from tags. The dedicated accent field is already typed.
+// English accent labels count from tags. The dedicated accent field is already typed.
 func accentTagTier(label string) int {
-	switch strings.ToLower(strings.TrimSpace(label)) {
+	switch normalizeAccentLabel(label) {
 	case "us", "general-american":
 		return 2
-	case "uk", "received-pronunciation", "australia", "canada", "ireland", "scotland",
-		"wales", "new-zealand", "south-africa", "india":
+	case "uk", "british", "received-pronunciation", "rp", "general-british",
+		"england", "northern-england", "southern-england", "west-country", "east-anglia",
+		"midlands", "west-midlands", "east-midlands", "yorkshire", "lancashire",
+		"liverpool", "scouse", "manchester", "geordie", "newcastle",
+		"london", "cockney", "estuary-english", "multicultural-london-english",
+		"cornwall", "devon", "kent", "sussex", "essex", "cumbria", "northumbria", "cheshire",
+		"birmingham", "bristol",
+		"scotland", "scottish", "scots", "glasgow", "edinburgh", "highlands",
+		"wales", "welsh", "cardiff",
+		"ireland", "irish", "northern-ireland", "ulster", "dublin", "cork",
+		"isle-of-man", "channel-islands", "jersey", "guernsey",
+		"australia", "australian", "general-australian", "broad-australian", "cultivated-australian",
+		"queensland", "south-australia", "victoria", "melbourne", "sydney",
+		"new-zealand", "nz",
+		"canada", "canadian", "newfoundland", "quebec", "maritimes", "nova-scotia",
+		"ontario", "alberta", "british-columbia", "prairies",
+		"american", "north-america", "african-american-vernacular", "aave", "appalachia",
+		"baltimore", "boston", "california", "chicago", "eastern-us", "hawaii",
+		"inland-northern-american", "louisiana", "mid-atlantic", "midwestern-us", "minnesota",
+		"new-england", "new-orleans", "new-york", "nyc", "northern-us", "pacific-northwest",
+		"philadelphia", "pittsburgh", "southern-us", "texas", "western-us",
+		"india", "indian", "pakistan", "sri-lanka", "bangladesh", "nepal", "south-asia",
+		"singapore", "malaysia", "malaysia-singapore", "hong-kong", "philippines", "philippine",
+		"brunei", "myanmar", "thailand", "indonesia", "china", "japan", "korea", "taiwan",
+		"southeast-asia", "east-asia",
+		"south-africa", "general-south-african", "broad-south-african", "cultivated-south-african",
+		"zimbabwe", "namibia", "kenya", "nigeria", "ghana", "uganda", "tanzania",
+		"cameroon", "liberia", "sierra-leone", "west-africa", "east-africa", "southern-africa", "africa",
+		"caribbean", "jamaica", "trinidad-and-tobago", "trinidad", "barbados", "bahamas",
+		"guyana", "belize", "bermuda", "cayman-islands", "antigua", "grenada",
+		"st-lucia", "saint-lucia", "st-vincent", "dominica", "montserrat",
+		"turks-and-caicos", "virgin-islands",
+		"falkland-islands", "gibraltar", "malta", "cyprus", "europe", "continental-europe", "commonwealth":
 		return 1
 	default:
 		return 0
