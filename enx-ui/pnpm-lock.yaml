@@ -220,7 +220,7 @@ importers:
         version: 1.10.0(next@16.5.3(@babel/core@7.29.7(supports-color@8.1.1))(@opentelemetry/api@1.9.1)(@playwright/test@1.66.1)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))
       jotai:
         specifier: ^3.0.0
-        version: 3.1.0(@types/react@19.3.4)(react@19.3.1)
+        version: 3.1.1(@types/react@19.3.4)(react@19.3.1)
       lucide-react:
         specifier: ^1.47.0
         version: 1.95.0(@types/react@19.3.4)(react@19.3.1)
@@ -3700,8 +3700,8 @@ packages:
   jose@5.10.0:
     resolution: {integrity: sha512-s+3Al/p9g32Iq+oqXxkW//7jk2Vig6FF1CFqzVXoTUXt2qz89YWbL+OwS17NFYEvxC35n0FKeGO2LGYSxeM2Gg==}
 
-  jotai@3.1.0:
-    resolution: {integrity: sha512-WF8XycAynX1HqDuJuyG8RVqN/oXhXB6ZAbBXkvFt32zlpdlUMZT7I2jRbDqCOP42QCYmuBUiCfpWGl39o1sTfg==}
+  jotai@3.1.1:
+    resolution: {integrity: sha512-OZATUSwNk0hUXpfLyJ8MfWB+nV0a6KeYMTbPKgycteYXB7RzS4wChhJdYM1ZSAxc3s65gK1EIi5gZMhUZdHMWw==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       '@types/react': '>=18.0.0'
@@ -8417,7 +8417,7 @@ snapshots:
 
   jose@5.10.0: {}
 
-  jotai@3.1.0(@types/react@19.3.4)(react@19.3.1):
+  jotai@3.1.1(@types/react@19.3.4)(react@19.3.1):
     optionalDependencies:
       '@types/react': 19.3.4
       react: 19.3.1
