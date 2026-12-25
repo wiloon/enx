@@ -5,6 +5,7 @@ import { tokenColour } from './theme'
 import type { MeData, WordData } from '@/types'
 import {
   cc0ApiRecording,
+  createDeferred,
   fullApiRecording,
 } from '../src/test/pronunciationTestHelpers'
 
@@ -492,6 +493,17 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     )
   }
 
+  async function preparePronunciationTest(page: Page) {
+    const spies = await installMediaAndSpeechSpies(page)
+    const { counts } = await lookUp(page, dogPossessive)
+    await expect(page.getByRole('heading', { name: 'dog' })).toBeVisible()
+    return {
+      ...spies,
+      counts,
+      speaker: page.getByRole('button', { name: 'Play pronunciation' }),
+    }
+  }
+
   test('plays direct Wikimedia audio with accessible attribution and no extra lookup requests', async ({
     page,
   }) => {
@@ -522,12 +534,10 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
       })
     })
 
-    const { spokenWords, audioStartedUrls } =
-      await installMediaAndSpeechSpies(page)
-    const { counts } = await lookUp(page, dogPossessive)
-    await expect(page.getByRole('heading', { name: 'dog' })).toBeVisible()
+    const { counts, spokenWords, audioStartedUrls, speaker } =
+      await preparePronunciationTest(page)
     await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
-    await page.getByRole('button', { name: 'Play pronunciation' }).click()
+    await speaker.click()
 
     const creditToggle = page.getByRole('button', { name: 'Audio credit' })
     await expect(creditToggle).toBeVisible()
@@ -569,18 +579,9 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
   }) => {
     let click = 0
     const mediaUrls: string[] = []
-    let markDelayedRequested!: () => void
-    const delayedRequested = new Promise<void>((resolve) => {
-      markDelayedRequested = resolve
-    })
-    let releaseDelayed!: () => void
-    const delayedGate = new Promise<void>((resolve) => {
-      releaseDelayed = resolve
-    })
-    let markDelayedSettled!: () => void
-    const delayedSettled = new Promise<void>((resolve) => {
-      markDelayedSettled = resolve
-    })
+    const delayedRequested = createDeferred<void>()
+    const delayedGate = createDeferred<void>()
+    const delayedSettled = createDeferred<void>()
 
     await page.route('**/api/pronunciation/recording', (route) => {
       click++
@@ -604,9 +605,9 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
       'https://upload.wikimedia.org/wikipedia/commons/delayed.wav',
       async (route) => {
         mediaUrls.push(route.request().url())
-        markDelayedRequested()
+        delayedRequested.resolve()
         try {
-          await delayedGate
+          await delayedGate.promise
           await route.fulfill({
             status: 200,
             contentType: 'audio/wav',
@@ -615,16 +616,13 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
         } catch {
           // Request was aborted when the 1500ms deadline canceled playback.
         } finally {
-          markDelayedSettled()
+          delayedSettled.resolve()
         }
       }
     )
 
-    const { spokenWords, audioStartedUrls } =
-      await installMediaAndSpeechSpies(page)
-    await lookUp(page, dogPossessive)
-    await expect(page.getByRole('heading', { name: 'dog' })).toBeVisible()
-    const speaker = page.getByRole('button', { name: 'Play pronunciation' })
+    const { spokenWords, audioStartedUrls, speaker } =
+      await preparePronunciationTest(page)
 
     await speaker.click()
     await expect.poll(spokenWords).toEqual(['dog’s'])
@@ -637,15 +635,15 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     ).toHaveCount(0)
 
     await speaker.click()
-    await delayedRequested
+    await delayedRequested.promise
     await expect.poll(spokenWords).toEqual(['dog’s', 'dog’s'])
     expect(mediaUrls).toEqual([
       'https://upload.wikimedia.org/wikipedia/commons/blocked.wav',
       'https://upload.wikimedia.org/wikipedia/commons/delayed.wav',
     ])
 
-    releaseDelayed()
-    await delayedSettled
+    delayedGate.resolve()
+    await delayedSettled.promise
     await flushFrames(page)
 
     expect(await spokenWords()).toEqual(['dog’s', 'dog’s'])
@@ -659,21 +657,15 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     page,
   }) => {
     let click = 0
-    let releaseFirst!: () => void
-    const firstGate = new Promise<void>((resolve) => {
-      releaseFirst = resolve
-    })
-    let markFirstSettled!: () => void
-    const firstSettled = new Promise<void>((resolve) => {
-      markFirstSettled = resolve
-    })
+    const firstGate = createDeferred<void>()
+    const firstSettled = createDeferred<void>()
     const mediaUrls: string[] = []
 
     await page.route('**/api/pronunciation/recording', async (route) => {
       click++
       if (click === 1) {
         try {
-          await firstGate
+          await firstGate.promise
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
@@ -684,7 +676,7 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
         } catch {
           // Request was aborted when the second click superseded it.
         } finally {
-          markFirstSettled()
+          firstSettled.resolve()
         }
         return
       }
@@ -705,11 +697,8 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
       })
     })
 
-    const { spokenWords, audioStartedUrls } =
-      await installMediaAndSpeechSpies(page)
-    await lookUp(page, dogPossessive)
-    await expect(page.getByRole('heading', { name: 'dog' })).toBeVisible()
-    const speaker = page.getByRole('button', { name: 'Play pronunciation' })
+    const { spokenWords, audioStartedUrls, speaker } =
+      await preparePronunciationTest(page)
 
     const firstRequest = page.waitForRequest('**/api/pronunciation/recording')
     const firstFailed = page.waitForEvent('requestfailed', (req) =>
@@ -724,8 +713,8 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
 
     const creditToggle = page.getByRole('button', { name: 'Audio credit' })
     await expect(creditToggle).toBeVisible()
-    releaseFirst()
-    await firstSettled
+    firstGate.resolve()
+    await firstSettled.promise
     await flushFrames(page)
 
     await creditToggle.click()

@@ -330,22 +330,23 @@ describe('WordLookupPage pronunciation integration', () => {
       await jest.advanceTimersByTimeAsync(0)
     })
 
+    const expectPendingWithoutFallback = () => {
+      expect(pauseSpy).not.toHaveBeenCalled()
+      expect(loadSpy).not.toHaveBeenCalled()
+      expect(speak).not.toHaveBeenCalled()
+      expect(screen.queryByRole('button', { name: 'Audio credit' })).toBeNull()
+    }
+
     expect(playSpy).toHaveBeenCalledTimes(1)
     const audio = playSpy.mock.contexts[0] as HTMLAudioElement
     expect(audio.src).toBe(fullApiRecording.url)
-    expect(pauseSpy).not.toHaveBeenCalled()
-    expect(loadSpy).not.toHaveBeenCalled()
-    expect(speak).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'Audio credit' })).toBeNull()
+    expectPendingWithoutFallback()
 
     // Still pending at 1499ms total (899ms after metadata resolved).
     await act(async () => {
       await jest.advanceTimersByTimeAsync(899)
     })
-    expect(pauseSpy).not.toHaveBeenCalled()
-    expect(loadSpy).not.toHaveBeenCalled()
-    expect(speak).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'Audio credit' })).toBeNull()
+    expectPendingWithoutFallback()
 
     // At 1500ms total, playback is canceled and browser speech speaks dog’s once.
     await act(async () => {
