@@ -3,7 +3,10 @@ import { test, expect, skipWithoutLogin } from './fixtures'
 import { renderedLines } from './layout'
 import { tokenColour } from './theme'
 import type { MeData, WordData } from '@/types'
-import { fullApiRecording } from '../src/test/pronunciationTestHelpers'
+import {
+  cc0ApiRecording,
+  fullApiRecording,
+} from '../src/test/pronunciationTestHelpers'
 
 // What jsdom cannot see on /lookup: the word id is a one-line footnote that
 // gives way (truncates) on a phone instead of wrapping or widening the page,
@@ -17,6 +20,17 @@ const scratchpad: WordData = {
   English: 'scratchpad',
   Pronunciation: "'skrætʃpæd",
   Chinese: '便签簿,中间结果暂存器',
+  LoadCount: 0,
+  Known: false,
+  WordType: 0,
+}
+
+const dogPossessive: WordData = {
+  Id: 'w-dog',
+  Key: 'dog’s',
+  English: 'dog',
+  Pronunciation: 'dɒɡ',
+  Chinese: 'n. 狗',
   LoadCount: 0,
   Known: false,
   WordType: 0,
@@ -57,12 +71,15 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
   }
 
   // Looks the word up with the API mocked; returns the bodies of the
-  // POST /api/me/word-lookups the page sent, so no request reaches a real API.
+  // POST /api/me/word-lookups the page sent and a live request counter, so no
+  // request reaches a real API.
   async function lookUp(page: Page, word: WordData, me: MeData = viewer) {
     const recorded: unknown[] = []
+    let lookupCalls = 0
     await stubLayoutApis(page, me)
-    await page.route('**/api/dictionary/entries{,/query}', (route) =>
-      route.fulfill({
+    await page.route('**/api/dictionary/entries{,/query}', (route) => {
+      lookupCalls++
+      return route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify([
@@ -78,7 +95,7 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
           },
         ]),
       })
-    )
+    })
     await page.route('**/api/me/word-lookups', (route) => {
       recorded.push(route.request().postDataJSON())
       return route.fulfill({
@@ -88,9 +105,12 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
       })
     })
     await page.goto('/lookup')
-    await page.getByLabel('Enter English word').fill(word.English)
+    await page.getByLabel('Enter English word').fill(word.Key || word.English)
     await page.getByRole('button', { name: 'Look Up' }).click()
-    return recorded
+    return {
+      recorded,
+      counts: () => ({ lookupCalls, recordCalls: recorded.length }),
+    }
   }
 
   const lineHeightOf = (el: Element) =>
@@ -132,7 +152,7 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
   test('records the lookup once, by the word id the lookup answered with', async ({
     page,
   }) => {
-    const recorded = await lookUp(page, scratchpad)
+    const { recorded } = await lookUp(page, scratchpad)
 
     await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
     expect(recorded).toEqual([{ wordId: scratchpad.Id }])
@@ -143,7 +163,7 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     { tag: '@mobile' },
     async ({ page }) => {
       await page.setViewportSize({ width: 375, height: 800 })
-      const recorded = await lookUp(page, {
+      const { recorded } = await lookUp(page, {
         ...scratchpad,
         Id: '',
         Chinese: '',
@@ -391,10 +411,22 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     return buf
   }
 
-  async function installSpeechSpy(page: Page) {
+  async function installMediaAndSpeechSpies(page: Page) {
     await page.addInitScript(() => {
       const spoken: string[] = []
-      ;(window as unknown as { __spokenWords: string[] }).__spokenWords = spoken
+      const audioStarted: string[] = []
+      ;(
+        window as unknown as {
+          __spokenWords: string[]
+          __audioStartedUrls: string[]
+        }
+      ).__spokenWords = spoken
+      ;(
+        window as unknown as {
+          __spokenWords: string[]
+          __audioStartedUrls: string[]
+        }
+      ).__audioStartedUrls = audioStarted
       Object.defineProperty(window, 'speechSynthesis', {
         configurable: true,
         value: {
@@ -405,49 +437,31 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
           getVoices: () => [],
         },
       })
+      const origPlay = HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play = function (...args) {
+        const src = this.currentSrc || this.src
+        const result = origPlay.apply(this, args)
+        if (result && typeof result.then === 'function') {
+          result.then(
+            () => {
+              audioStarted.push(src)
+            },
+            () => {}
+          )
+        }
+        return result
+      }
     })
-  }
-
-  async function openDogPossessiveLookup(page: Page) {
-    await installSpeechSpy(page)
-    await stubLayoutApis(page)
-    let lookupCalls = 0
-    let recordCalls = 0
-    await page.route('**/api/dictionary/entries{,/query}', (route) => {
-      lookupCalls++
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify([
-          {
-            Id: 'w-dog',
-            Word: 'dog’s',
-            English: 'dog',
-            Pronunciation: 'dɒɡ',
-            Chinese: 'n. 狗',
-            Status: 'found',
-          },
-        ]),
-      })
-    })
-    await page.route('**/api/me/word-lookups', (route) => {
-      recordCalls++
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ queryCount: 1, known: false }),
-      })
-    })
-    await page.goto('/lookup')
-    await page.getByLabel('Enter English word').fill('dog’s')
-    await page.getByRole('button', { name: 'Look Up' }).click()
-    await expect(page.getByRole('heading', { name: 'dog' })).toBeVisible()
-    await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
     return {
-      counts: () => ({ lookupCalls, recordCalls }),
       spokenWords: () =>
         page.evaluate(
           () => (window as unknown as { __spokenWords: string[] }).__spokenWords
+        ),
+      audioStartedUrls: () =>
+        page.evaluate(
+          () =>
+            (window as unknown as { __audioStartedUrls: string[] })
+              .__audioStartedUrls
         ),
     }
   }
@@ -460,21 +474,22 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     return {
       status: 'available',
       recording: {
+        ...cc0ApiRecording,
+        ...overrides,
         id,
         url: `https://upload.wikimedia.org/wikipedia/commons/${file}`,
-        source: 'wikimedia-commons',
         sourceUrl: `https://commons.wikimedia.org/wiki/File:${file}`,
-        author: '',
-        license: 'CC0-1.0',
-        licenseUrl: 'https://creativecommons.org/publicdomain/zero/1.0/',
-        credit: {
-          display: { text: '' },
-          creator: { text: '' },
-          source: { text: '' },
-        },
-        ...overrides,
       },
     }
+  }
+
+  async function flushFrames(page: Page) {
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    )
   }
 
   test('plays direct Wikimedia audio with accessible attribution and no extra lookup requests', async ({
@@ -491,12 +506,7 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify(
-          recordingPayload(20, 'dog-s.wav', {
-            author: fullApiRecording.author,
-            license: fullApiRecording.license,
-            licenseUrl: fullApiRecording.licenseUrl,
-            credit: fullApiRecording.credit,
-          })
+          recordingPayload(20, 'dog-s.wav', fullApiRecording)
         ),
       })
     })
@@ -512,7 +522,11 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
       })
     })
 
-    const { counts, spokenWords } = await openDogPossessiveLookup(page)
+    const { spokenWords, audioStartedUrls } =
+      await installMediaAndSpeechSpies(page)
+    const { counts } = await lookUp(page, dogPossessive)
+    await expect(page.getByRole('heading', { name: 'dog' })).toBeVisible()
+    await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
     await page.getByRole('button', { name: 'Play pronunciation' }).click()
 
     const creditToggle = page.getByRole('button', { name: 'Audio credit' })
@@ -543,6 +557,9 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
       'https://upload.wikimedia.org/wikipedia/commons/dog-s.wav'
     )
     expect(mediaRequests[0].headers['authorization']).toBeUndefined()
+    expect(await audioStartedUrls()).toEqual([
+      'https://upload.wikimedia.org/wikipedia/commons/dog-s.wav',
+    ])
     expect(counts()).toEqual({ lookupCalls: 1, recordCalls: 1 })
     expect(await spokenWords()).toEqual([])
   })
@@ -551,6 +568,20 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     page,
   }) => {
     let click = 0
+    const mediaUrls: string[] = []
+    let markDelayedRequested!: () => void
+    const delayedRequested = new Promise<void>((resolve) => {
+      markDelayedRequested = resolve
+    })
+    let releaseDelayed!: () => void
+    const delayedGate = new Promise<void>((resolve) => {
+      releaseDelayed = resolve
+    })
+    let markDelayedSettled!: () => void
+    const delayedSettled = new Promise<void>((resolve) => {
+      markDelayedSettled = resolve
+    })
+
     await page.route('**/api/pronunciation/recording', (route) => {
       click++
       const file = click === 1 ? 'blocked.wav' : 'delayed.wav'
@@ -562,25 +593,63 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     })
     await page.route(
       'https://upload.wikimedia.org/wikipedia/commons/blocked.wav',
-      (route) => route.abort('blockedbyclient')
+      (route) => {
+        mediaUrls.push(route.request().url())
+        return route.abort('blockedbyclient')
+      }
     )
-    // Delayed media never responds, so the 1500ms deadline triggers fallback.
+    // Hold delayed media through the 1500ms deadline, then release it to prove
+    // no late playback or attribution occurs.
     await page.route(
       'https://upload.wikimedia.org/wikipedia/commons/delayed.wav',
-      () => {}
+      async (route) => {
+        mediaUrls.push(route.request().url())
+        markDelayedRequested()
+        try {
+          await delayedGate
+          await route.fulfill({
+            status: 200,
+            contentType: 'audio/wav',
+            body: silentWavBuffer(),
+          })
+        } catch {
+          // Request was aborted when the 1500ms deadline canceled playback.
+        } finally {
+          markDelayedSettled()
+        }
+      }
     )
 
-    const { spokenWords } = await openDogPossessiveLookup(page)
+    const { spokenWords, audioStartedUrls } =
+      await installMediaAndSpeechSpies(page)
+    await lookUp(page, dogPossessive)
+    await expect(page.getByRole('heading', { name: 'dog' })).toBeVisible()
     const speaker = page.getByRole('button', { name: 'Play pronunciation' })
 
     await speaker.click()
     await expect.poll(spokenWords).toEqual(['dog’s'])
+    expect(mediaUrls).toEqual([
+      'https://upload.wikimedia.org/wikipedia/commons/blocked.wav',
+    ])
+    expect(await audioStartedUrls()).toEqual([])
     await expect(
       page.getByRole('button', { name: 'Audio credit' })
     ).toHaveCount(0)
 
     await speaker.click()
+    await delayedRequested
     await expect.poll(spokenWords).toEqual(['dog’s', 'dog’s'])
+    expect(mediaUrls).toEqual([
+      'https://upload.wikimedia.org/wikipedia/commons/blocked.wav',
+      'https://upload.wikimedia.org/wikipedia/commons/delayed.wav',
+    ])
+
+    releaseDelayed()
+    await delayedSettled
+    await flushFrames(page)
+
+    expect(await spokenWords()).toEqual(['dog’s', 'dog’s'])
+    expect(await audioStartedUrls()).toEqual([])
     await expect(
       page.getByRole('button', { name: 'Audio credit' })
     ).toHaveCount(0)
@@ -594,19 +663,30 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     const firstGate = new Promise<void>((resolve) => {
       releaseFirst = resolve
     })
+    let markFirstSettled!: () => void
+    const firstSettled = new Promise<void>((resolve) => {
+      markFirstSettled = resolve
+    })
     const mediaUrls: string[] = []
 
     await page.route('**/api/pronunciation/recording', async (route) => {
       click++
       if (click === 1) {
-        await firstGate
-        return route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify(
-            recordingPayload(30, 'stale.wav', { author: 'Stale Reader' })
-          ),
-        })
+        try {
+          await firstGate
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(
+              recordingPayload(30, 'stale.wav', { author: 'Stale Reader' })
+            ),
+          })
+        } catch {
+          // Request was aborted when the second click superseded it.
+        } finally {
+          markFirstSettled()
+        }
+        return
       }
       return route.fulfill({
         status: 200,
@@ -625,19 +705,30 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
       })
     })
 
-    await openDogPossessiveLookup(page)
+    const { spokenWords, audioStartedUrls } =
+      await installMediaAndSpeechSpies(page)
+    await lookUp(page, dogPossessive)
+    await expect(page.getByRole('heading', { name: 'dog' })).toBeVisible()
     const speaker = page.getByRole('button', { name: 'Play pronunciation' })
 
     const firstRequest = page.waitForRequest('**/api/pronunciation/recording')
+    const firstFailed = page.waitForEvent('requestfailed', (req) =>
+      req.url().includes('/api/pronunciation/recording')
+    )
     await speaker.click()
     await firstRequest
     await speaker.click()
 
+    const abortedFirst = await firstFailed
+    expect(abortedFirst.failure()?.errorText).toContain('ERR_ABORTED')
+
     const creditToggle = page.getByRole('button', { name: 'Audio credit' })
     await expect(creditToggle).toBeVisible()
     releaseFirst()
-    await creditToggle.click()
+    await firstSettled
+    await flushFrames(page)
 
+    await creditToggle.click()
     const region = page.getByRole('region', {
       name: 'Pronunciation attribution',
     })
@@ -647,5 +738,9 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     expect(mediaUrls).toEqual([
       'https://upload.wikimedia.org/wikipedia/commons/latest.wav',
     ])
+    expect(await audioStartedUrls()).toEqual([
+      'https://upload.wikimedia.org/wikipedia/commons/latest.wav',
+    ])
+    expect(await spokenWords()).toEqual([])
   })
 })
