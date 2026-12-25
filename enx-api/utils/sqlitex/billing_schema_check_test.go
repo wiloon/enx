@@ -88,10 +88,16 @@ func assertStartupRefusesUnchanged(t *testing.T, path string) {
 	previous := DB
 	t.Cleanup(func() { DB = previous })
 
-	_, err = InitWithLogLevel(path, "error")
+	got, err := InitWithLogLevel(path, "error")
 
 	if err == nil || !strings.Contains(err.Error(), "unsupported billing schema") {
 		t.Fatalf("InitWithLogLevel = %v, want unsupported billing schema", err)
+	}
+	if got != nil {
+		t.Fatalf("InitWithLogLevel returned handle %p on refusal, want nil", got)
+	}
+	if DB != previous {
+		t.Fatalf("global DB changed on refusal: got %p, want %p", DB, previous)
 	}
 	after, err := os.ReadFile(path)
 	if err != nil {

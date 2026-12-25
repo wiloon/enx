@@ -10,6 +10,22 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+const commentedUserDictsDDL = `CREATE TABLE user_dicts (
+    -- User identifier (UUID)
+    user_id TEXT NOT NULL,
+    -- Word identifier (UUID, references words.id)
+    word_id TEXT NOT NULL,
+    -- Query statistics
+    query_count INTEGER DEFAULT 0,
+    -- Familiarity flag: 0 = learning, 1 = already acquainted
+    already_acquainted INTEGER DEFAULT 0,
+    -- Timestamps (Unix milliseconds for P2P sync)
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    -- Composite primary key
+    PRIMARY KEY (user_id, word_id)
+)`
+
 // user_dicts as created by the original P2P-sync migration: inline "--" field
 // comments in the DDL that glebarez AutoMigrate mis-parses when it rebuilds
 // the table, failing with "table user_dicts__temp has no column named 1" and
@@ -25,22 +41,7 @@ func TestRepairUserDictsTableDDL(t *testing.T) {
 	DB = db
 	t.Cleanup(func() { DB = nil })
 
-	bad := `CREATE TABLE user_dicts (
-    -- User identifier (UUID)
-    user_id TEXT NOT NULL,
-    -- Word identifier (UUID, references words.id)
-    word_id TEXT NOT NULL,
-    -- Query statistics
-    query_count INTEGER DEFAULT 0,
-    -- Familiarity flag: 0 = learning, 1 = already acquainted
-    already_acquainted INTEGER DEFAULT 0,
-    -- Timestamps (Unix milliseconds for P2P sync)
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    -- Composite primary key
-    PRIMARY KEY (user_id, word_id)
-)`
-	if err := db.Exec(bad).Error; err != nil {
+	if err := db.Exec(commentedUserDictsDDL).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec(`INSERT INTO user_dicts (user_id, word_id, query_count, already_acquainted, created_at, updated_at) VALUES ('u1','w1',3,1,100,200)`).Error; err != nil {

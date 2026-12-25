@@ -9,6 +9,14 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+const legacyReaderDocumentsDDL = `CREATE TABLE reader_documents (
+		id TEXT PRIMARY KEY,
+		user_id TEXT,
+		content TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		expires_at INTEGER NOT NULL
+	)`
+
 // TestReaderDocumentsAddsUpdatedAtColumnAndBackfillsExistingRows reproduces a
 // real incident: a reader_documents table created before the updated_at
 // column existed (and already holding rows) failed AutoMigrate with "Cannot
@@ -31,14 +39,7 @@ func TestReaderDocumentsAddsUpdatedAtColumnAndBackfillsExistingRows(t *testing.T
 
 	// Simulate the pre-existing production schema: reader_documents from
 	// before the updated_at column existed, already holding a row.
-	old := `CREATE TABLE reader_documents (
-		id TEXT PRIMARY KEY,
-		user_id TEXT,
-		content TEXT NOT NULL,
-		created_at INTEGER NOT NULL,
-		expires_at INTEGER NOT NULL
-	)`
-	if err := db.Exec(old).Error; err != nil {
+	if err := db.Exec(legacyReaderDocumentsDDL).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec(`INSERT INTO reader_documents (id, user_id, content, created_at, expires_at) VALUES ('doc-1', 'u1', 'legacy content', 1000, 2000)`).Error; err != nil {
