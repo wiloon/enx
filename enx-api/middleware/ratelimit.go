@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"enx-api/ratelimit"
+	"net"
 	"net/http"
 	"strconv"
 
@@ -28,13 +29,18 @@ type RateLimitObserver interface {
 // request is answered 429 with Retry-After and code too_many_requests and
 // never reaches the handler. obs may be nil.
 func RateLimit(limiter ratelimit.Limiter, obs RateLimitObserver) gin.HandlerFunc {
+	return RateLimitByKey(limiter, obs, func(c *gin.Context) string { return c.GetString("user_id") })
+}
+
+// RateLimitByKey applies the request rate limit to the caller's bucket key.
+func RateLimitByKey(limiter ratelimit.Limiter, obs RateLimitObserver, key func(*gin.Context) string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		userID := c.GetString("user_id")
-		if userID == "" {
+		bucket := key(c)
+		if bucket == "" {
 			c.Next()
 			return
 		}
-		ok, retryAfter := limiter.Allow(userID)
+		ok, retryAfter := limiter.Allow(bucket)
 		if ok {
 			c.Next()
 			return
@@ -54,4 +60,17 @@ func RateLimit(limiter ratelimit.Limiter, obs RateLimitObserver) gin.HandlerFunc
 			"message": RateLimitedMessage,
 		})
 	}
+}
+
+// RequestIP reads the configured trusted header, or the connection peer when
+// no header is configured. An absent configured header remains unknown.
+func RequestIP(c *gin.Context, header string) string {
+	if header != "" {
+		return c.GetHeader(header)
+	}
+	host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
+	if err != nil {
+		return c.Request.RemoteAddr
+	}
+	return host
 }

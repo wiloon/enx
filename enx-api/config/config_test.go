@@ -194,6 +194,7 @@ var envVars = map[string]string{
 	"ECDICT_DB_PATH":                                  "ecdict.db_path",
 	"ECDICT_SAMPLING":                                 "ecdict.sampling",
 	"WIKTIONARY_DB_PATH":                              "wiktionary.db_path",
+	"PRONUNCIATION_DB_PATH":                           "pronunciation.db_path",
 	"RESEND_API_KEY":                                  "resend.api-key",
 	"RESEND_FROM":                                     "resend.from",
 	"RESEND_ADMIN_TO":                                 "resend.admin-to",

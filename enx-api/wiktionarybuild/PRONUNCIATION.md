@@ -138,8 +138,7 @@ cp -n /path/pronunciation-2026-10-30.db ~/.local/share/enx/pronunciation/
 
 Stage the verified file and its checksum separately from the English definitions
 configured by `WIKTIONARY_DB_PATH`. Keep the inputs and checker report alongside
-the build records so the source can be replayed and the counts compared. Runtime
-integration and distribution are handled by #2299.
+the build records so the source can be replayed and the counts compared.
 
 ### Artifact version 1
 
@@ -167,7 +166,7 @@ Bind `wordform.PronunciationKey(form)` to the indexed exact-form query:
 
 ```sql
 SELECT e.page_id, r.commons, e.candidate
-FROM evidence e INDEXED BY pronunciation_lookup JOIN recordings r USING (page_id)
+FROM evidence e INDEXED BY pronunciation_lookup LEFT JOIN recordings r USING (page_id)
 WHERE e.key = ? ORDER BY e.page_id, e.candidate;
 ```
 
@@ -181,3 +180,30 @@ Coverage is forms with an eligible recording divided by ten, with zero-hit forms
 printed as unavailable. Sample recordings count distinct form/page pairs. The
 artifact-wide count is distinct pages, and size is reported in bytes. Offline CI
 fixtures assert 3/10, four sample recordings and four eligible pages.
+
+## Serving recordings
+
+`POST /api/pronunciation/recording` uses the session and per-user request limit.
+`POST /api/anonymous/pronunciation/recording` uses the anonymous lookup switch
+and trusted client IP setting, with separate speaker request buckets. Both take
+`Content-Type: application/json` and a body such as `{"word":"went"}`. Only
+`word` selects a recording. It must be one form of up to 64 characters in a
+body of at most 4 KiB. The routes can return 400, 413, 415, 401 (signed-in auth),
+403 (anonymous access disabled), or 429 with `Retry-After`.
+
+A 200 response is `{"status":"available","recording":{…}}`,
+`{"status":"missing"}` for no exact-form hits, or `{"status":"unavailable"}`
+for an unusable index or hits with no eligible recording. A recording has numeric
+Commons page `id`, HTTPS media `url`, `source` (`wikimedia-commons`), Commons
+file page `sourceUrl`, creator text `author`, `license`, `licenseUrl` and
+`credit`. Credit contains `display`, `creator`, `source`, and optional
+`notices`, each credit part carrying plain `text` and optional `links`.
+CC0 display credit may be empty. Clients fall back to browser speech on
+`missing`, `unavailable`, or 404/405 from an older server.
+
+In HomeLab, mount the verified artifact from a data volume or PVC. In
+production, stage it on the host and bind-mount it into the API container.
+Use a read-only mount and set `PRONUNCIATION_DB_PATH` to the absolute path
+inside the container. Deploy a new versioned file and update the path on
+restart. The setting defaults to unset. Dictionary service remains available
+if the pronunciation artifact is absent, incompatible or cannot be read.

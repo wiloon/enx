@@ -1,6 +1,7 @@
 package wiktionarybuild
 
 import (
+	"enx-api/pronunciation"
 	"fmt"
 	"net/url"
 	"strings"
@@ -9,17 +10,8 @@ import (
 	"golang.org/x/net/html"
 )
 
-type creditText struct {
-	Text  string   `json:"text"`
-	Links []string `json:"links,omitempty"`
-}
-
-type snapshotCredit struct {
-	Display creditText            `json:"display"`
-	Creator creditText            `json:"creator"`
-	Source  creditText            `json:"source"`
-	Notices map[string]creditText `json:"notices,omitempty"`
-}
+type creditText = pronunciation.CreditText
+type snapshotCredit = pronunciation.Credit
 
 func licenseEvidence(row *snapshotOutcome, original map[string]any) string {
 	description, _ := original["descriptionurl"].(string)
@@ -84,7 +76,7 @@ func licenseEvidence(row *snapshotOutcome, original map[string]any) string {
 		}
 	}
 	row.DescriptionURL, row.License, row.LicenseURL = description, grant, "https://creativecommons.org"+path+"/"
-	row.Credit = &snapshotCredit{display, creator, source, notices}
+	row.Credit = &snapshotCredit{Display: display, Creator: creator, Source: source, Notices: notices}
 	return ""
 }
 
@@ -178,5 +170,5 @@ func sanitizeCredit(value any, page *url.URL) creditText {
 		}
 	}
 	visit(root)
-	return creditText{strings.Join(strings.Fields(text.String()), " "), links}
+	return creditText{Text: strings.Join(strings.Fields(text.String()), " "), Links: links}
 }

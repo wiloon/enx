@@ -3,7 +3,6 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"strconv"
 
@@ -77,7 +76,7 @@ func (h *AnonymousHandler) Entry(c *gin.Context) {
 
 	result, err := h.lookups.Lookup(c.Request.Context(), dictionary.AnonymousRequest{
 		DeviceID: c.GetHeader(DeviceIDHeader),
-		ClientIP: h.clientIP(c),
+		ClientIP: middleware.RequestIP(c, h.clientIPHeader),
 		Word:     req.Word,
 		Language: language,
 	})
@@ -100,20 +99,6 @@ func (h *AnonymousHandler) Entry(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, toEntryJSON(result))
-}
-
-// clientIP is the configured header's value, or the connection's remote
-// address when no header is configured. A missing header gives "", which
-// the domain counts in its shared bucket.
-func (h *AnonymousHandler) clientIP(c *gin.Context) string {
-	if h.clientIPHeader != "" {
-		return c.GetHeader(h.clientIPHeader)
-	}
-	host, _, err := net.SplitHostPort(c.Request.RemoteAddr)
-	if err != nil {
-		return c.Request.RemoteAddr
-	}
-	return host
 }
 
 func respondAnonymousDisabled(c *gin.Context) {
