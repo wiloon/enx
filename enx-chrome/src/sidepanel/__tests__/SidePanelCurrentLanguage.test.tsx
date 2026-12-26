@@ -616,6 +616,23 @@ describe('explanation language recovery', () => {
     )
   }
 
+  const publishZhHansCache = async () => {
+    await act(async () => {
+      installed.fireStorageChange(
+        { [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData('zh-Hans')) } },
+        'local'
+      )
+    })
+  }
+
+  // A cache write whose account cannot be confirmed hides the switch.
+  const hideSwitchOnUnconfirmedCache = async () => {
+    await publishZhHansCache()
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'Explanation language' })).toBeNull()
+    )
+  }
+
   it.each([
     {
       label: 'temporary English tab choice with a Chinese preference',
@@ -666,17 +683,7 @@ describe('explanation language recovery', () => {
 
       // Simulate a cache event whose account ownership cannot be confirmed.
       accountSubject = null
-      await act(async () => {
-        installed.fireStorageChange(
-          { [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData('zh-Hans')) } },
-          'local'
-        )
-      })
-      await waitFor(() =>
-        expect(
-          screen.queryByRole('group', { name: 'Explanation language' })
-        ).toBeNull()
-      )
+      await hideSwitchOnUnconfirmedCache()
 
       // Restore account/server responses and set tab choice without a new cache event.
       accountSubject = 'user-a'
@@ -1001,15 +1008,7 @@ describe('explanation language recovery', () => {
     await waitFor(async () => expect(await pressed('English')).toBe('true'))
 
     accountSubject = null
-    await act(async () => {
-      installed.fireStorageChange(
-        { [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData('zh-Hans')) } },
-        'local'
-      )
-    })
-    await waitFor(() =>
-      expect(screen.queryByRole('group', { name: 'Explanation language' })).toBeNull()
-    )
+    await hideSwitchOnUnconfirmedCache()
 
     accountSubject = 'user-a'
     const prefsBefore = sentByType('getPreferences').length
@@ -1105,25 +1104,12 @@ describe('explanation language recovery', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(LOAD_ALERT)
 
     failPrefs = false
-    await act(async () => {
-      installed.fireStorageChange(
-        { [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData('zh-Hans')) } },
-        'local'
-      )
-    })
+    await publishZhHansCache()
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
     await waitFor(async () => expect(await pressed('Simplified Chinese')).toBe('true'))
 
     accountSubject = null
-    await act(async () => {
-      installed.fireStorageChange(
-        { [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData('zh-Hans')) } },
-        'local'
-      )
-    })
-    await waitFor(() =>
-      expect(screen.queryByRole('group', { name: 'Explanation language' })).toBeNull()
-    )
+    await hideSwitchOnUnconfirmedCache()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
