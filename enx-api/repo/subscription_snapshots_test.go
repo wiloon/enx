@@ -297,13 +297,17 @@ func seedSnapshotExpiryFixture(t *testing.T, revision int64, status string, subB
 	}
 }
 
+func canceledExpiryEffects(revision int64) snapshot.Effects {
+	e := maxScheduledDown("sub_a", true, 1)
+	e.State.Status = "canceled"
+	e.Expire = &snapshot.PoolExpiry{UserID: "user_1", AcceptedID: "sub_a", Revision: revision}
+	return e
+}
+
 func TestApplySnapshotPoolExpiryRevisionAndStaleness(t *testing.T) {
 	t.Run("single billing_version increment when status changes and pool expires", func(t *testing.T) {
 		seedSnapshotExpiryFixture(t, 7, "active", 320, 42)
-		e := maxScheduledDown("sub_a", true, 1)
-		e.State.Status = "canceled"
-		e.Expire = &snapshot.PoolExpiry{UserID: "user_1", AcceptedID: "sub_a", Revision: 7}
-		if err := applySnapshot(t, e); err != nil {
+		if err := applySnapshot(t, canceledExpiryEffects(7)); err != nil {
 			t.Fatalf("ApplySnapshot: %v", err)
 		}
 		if v := ownerBillingVersion(t, "user_1"); v != 8 {
@@ -320,10 +324,7 @@ func TestApplySnapshotPoolExpiryRevisionAndStaleness(t *testing.T) {
 
 	t.Run("advances billing_version for credit write even when status was already canceled", func(t *testing.T) {
 		seedSnapshotExpiryFixture(t, 7, "canceled", 320, 0)
-		e := maxScheduledDown("sub_a", true, 1)
-		e.State.Status = "canceled"
-		e.Expire = &snapshot.PoolExpiry{UserID: "user_1", AcceptedID: "sub_a", Revision: 7}
-		if err := applySnapshot(t, e); err != nil {
+		if err := applySnapshot(t, canceledExpiryEffects(7)); err != nil {
 			t.Fatalf("ApplySnapshot: %v", err)
 		}
 		if v := ownerBillingVersion(t, "user_1"); v != 8 {
@@ -333,10 +334,7 @@ func TestApplySnapshotPoolExpiryRevisionAndStaleness(t *testing.T) {
 
 	t.Run("stale owner revision rolls back both snapshot and credit write", func(t *testing.T) {
 		seedSnapshotExpiryFixture(t, 8, "active", 320, 0)
-		e := maxScheduledDown("sub_a", true, 1)
-		e.State.Status = "canceled"
-		e.Expire = &snapshot.PoolExpiry{UserID: "user_1", AcceptedID: "sub_a", Revision: 7}
-		if err := applySnapshot(t, e); !errors.Is(err, snapshot.ErrStale) {
+		if err := applySnapshot(t, canceledExpiryEffects(7)); !errors.Is(err, snapshot.ErrStale) {
 			t.Fatalf("ApplySnapshot = %v, want snapshot.ErrStale", err)
 		}
 		if row, _ := readSnapshot(t, "sub_a"); row.Status != "active" || row.Version != 1 {

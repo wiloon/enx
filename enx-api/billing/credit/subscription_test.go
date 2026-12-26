@@ -11,6 +11,19 @@ import (
 	"gorm.io/gorm"
 )
 
+func expireSubscriptionInTx(t *testing.T, db *gorm.DB, userID, subscriptionID string, at time.Time) bool {
+	t.Helper()
+	var expired bool
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		expired, err = ExpireSubscriptionPoolTx(tx, userID, subscriptionID, at)
+		return err
+	}); err != nil {
+		t.Fatalf("ExpireSubscriptionPoolTx: %v", err)
+	}
+	return expired
+}
+
 func TestExpireSubscriptionPoolZeroesPositiveBalanceAndPreservesOtherPools(t *testing.T) {
 	db := sqlitextest.Open(t)
 	userID := "u-" + t.Name()
@@ -31,15 +44,7 @@ func TestExpireSubscriptionPoolZeroesPositiveBalanceAndPreservesOtherPools(t *te
 		t.Fatal(err)
 	}
 
-	var expired bool
-	if err := db.Transaction(func(tx *gorm.DB) error {
-		var err error
-		expired, err = ExpireSubscriptionPoolTx(tx, userID, "sub_ended", at)
-		return err
-	}); err != nil {
-		t.Fatalf("ExpireSubscriptionPoolTx: %v", err)
-	}
-	if !expired {
+	if !expireSubscriptionInTx(t, db, userID, "sub_ended", at) {
 		t.Fatal("expired = false, want true")
 	}
 
@@ -84,28 +89,16 @@ func TestExpireSubscriptionPoolGuardsAgainstDuplicatesBySubscriptionKey(t *testi
 		t.Fatal(err)
 	}
 
-	if err := db.Transaction(func(tx *gorm.DB) error {
-		expired, err := ExpireSubscriptionPoolTx(tx, userID, "sub_ended", at)
-		if err != nil || !expired {
-			t.Fatalf("first expire = %v, %v; want true, nil", expired, err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	if !expireSubscriptionInTx(t, db, userID, "sub_ended", at) {
+		t.Fatal("first expire = false, want true")
 	}
 
 	// Even if balance is non-zero, the same subscription business key never writes a second row.
 	if err := db.Model(&sqlitex.CreditAccount{}).Where("user_id = ?", userID).Update("subscription_balance", 100).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Transaction(func(tx *gorm.DB) error {
-		expired, err := ExpireSubscriptionPoolTx(tx, userID, "sub_ended", at.Add(time.Minute))
-		if err != nil || expired {
-			t.Fatalf("second expire = %v, %v; want false, nil", expired, err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	if expireSubscriptionInTx(t, db, userID, "sub_ended", at.Add(time.Minute)) {
+		t.Fatal("second expire = true, want false")
 	}
 
 	var count int64
@@ -143,15 +136,7 @@ func TestExpireSubscriptionPoolSkipsNonPositiveAndMissingAccount(t *testing.T) {
 				}
 			}
 
-			var expired bool
-			if err := db.Transaction(func(tx *gorm.DB) error {
-				var err error
-				expired, err = ExpireSubscriptionPoolTx(tx, userID, "sub_ended", at)
-				return err
-			}); err != nil {
-				t.Fatalf("ExpireSubscriptionPoolTx: %v", err)
-			}
-			if expired {
+			if expireSubscriptionInTx(t, db, userID, "sub_ended", at) {
 				t.Error("expired = true, want false")
 			}
 

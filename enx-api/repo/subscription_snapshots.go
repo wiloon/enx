@@ -52,13 +52,7 @@ func (SubscriptionSnapshots) Owner(ctx context.Context, userID string) (snapshot
 		if err != nil {
 			return err
 		}
-		o = snapshot.Owner{
-			AcceptedID:          acceptedID,
-			Revision:            s.Revision,
-			Deletion:            s.Deletion,
-			Pool:                s.Pool,
-			SubscriptionBalance: s.SubscriptionBalance,
-		}
+		o = snapshot.Owner{AcceptedID: acceptedID, Revision: s.Revision, Deletion: s.Deletion, Pool: s.Pool, SubscriptionBalance: s.SubscriptionBalance}
 		return nil
 	})
 	if err != nil {

@@ -215,29 +215,27 @@ func TestSnapshotFailuresRetryWithoutEffects(t *testing.T) {
 	}
 }
 
-func eligibleExpiryStore(owner Owner) *fakeStore {
-	return &fakeStore{
-		subs:   map[string]Subscription{sandboxSub: {Known: true, OwnerUserID: "user_1", Version: 4}},
-		owners: map[string]Owner{"user_1": owner},
-	}
-}
-
-func TestSnapshotExpiresSubscriptionPoolForEligibleEndedEvents(t *testing.T) {
-	owner := Owner{
+func eligibleOwner() Owner {
+	return Owner{
 		AcceptedID:          sandboxSub,
 		Revision:            9,
 		Deletion:            acceptance.NoDeletion,
 		Pool:                creditperiod.Pool{Source: creditperiod.Source{SubscriptionID: sandboxSub}},
 		SubscriptionBalance: 320,
 	}
+}
+
+func TestSnapshotExpiresSubscriptionPoolForEligibleEndedEvents(t *testing.T) {
 	for _, eventType := range []string{"customer.subscription.deleted", "customer.subscription.updated"} {
 		for _, status := range []string{"canceled", "incomplete_expired"} {
 			t.Run(eventType+"/"+status, func(t *testing.T) {
-				store := eligibleExpiryStore(owner)
+				store := &fakeStore{
+					subs:   map[string]Subscription{sandboxSub: {Known: true, OwnerUserID: "user_1", Version: 4}},
+					owners: map[string]Owner{"user_1": eligibleOwner()},
+				}
 				stripe := &fakeStripe{live: map[string]Live{sandboxSub: liveOn(pricePro, eligibility.Live{Status: status, CurrentPeriodEnd: 1795507901})}}
 
 				got := NewHandler(store, stripe, tierForPrice).Handle(context.Background(), task(eventType, sandboxSub))
-
 				e, ok := got.Effects.(Effects)
 				if got.Step != webhookevent.Handled || !ok {
 					t.Fatalf("Handle = %+v, want handled with snapshot effects", got)
@@ -252,13 +250,8 @@ func TestSnapshotExpiresSubscriptionPoolForEligibleEndedEvents(t *testing.T) {
 }
 
 func TestSnapshotSkipsPoolExpiryWhenConditionsDoNotHold(t *testing.T) {
-	matchingOwner := Owner{
-		AcceptedID:          sandboxSub,
-		Revision:            9,
-		Deletion:            acceptance.NoDeletion,
-		Pool:                creditperiod.Pool{Source: creditperiod.Source{SubscriptionID: sandboxSub}},
-		SubscriptionBalance: 320,
-	}
+	base := eligibleOwner()
+	ownedSub := Subscription{Known: true, OwnerUserID: "user_1", Version: 4}
 	cases := []struct {
 		name           string
 		eventType      string
@@ -267,105 +260,23 @@ func TestSnapshotSkipsPoolExpiryWhenConditionsDoNotHold(t *testing.T) {
 		owner          Owner
 		wantOwnerCalls int
 	}{
-		{
-			name:           "scheduled cancellation still active",
-			eventType:      "customer.subscription.updated",
-			state:          eligibility.Live{Status: "active", CancelAtPeriodEnd: true, CancelAt: 1795507901},
-			sub:            Subscription{Known: true, OwnerUserID: "user_1", Version: 4},
-			owner:          matchingOwner,
-			wantOwnerCalls: 1,
-		},
-		{
-			name:           "unrelated snapshot event with ended live status",
-			eventType:      "invoice.payment_failed",
-			state:          eligibility.Live{Status: "canceled"},
-			sub:            Subscription{Known: true, OwnerUserID: "user_1", Version: 4},
-			owner:          matchingOwner,
-			wantOwnerCalls: 0,
-		},
-		{
-			name:           "invoice.paid snapshot refresh with ended live status",
-			eventType:      "invoice.paid",
-			state:          eligibility.Live{Status: "canceled"},
-			sub:            Subscription{Known: true, OwnerUserID: "user_1", Version: 4},
-			owner:          matchingOwner,
-			wantOwnerCalls: 0,
-		},
-		{
-			name:           "different accepted subscription",
-			eventType:      "customer.subscription.deleted",
-			state:          eligibility.Live{Status: "canceled"},
-			sub:            Subscription{Known: true, OwnerUserID: "user_1", Version: 4},
-			owner:          Owner{AcceptedID: "sub_other", Revision: 9, Pool: matchingOwner.Pool, SubscriptionBalance: 320},
-			wantOwnerCalls: 1,
-		},
-		{
-			name:           "different pool source",
-			eventType:      "customer.subscription.deleted",
-			state:          eligibility.Live{Status: "canceled"},
-			sub:            Subscription{Known: true, OwnerUserID: "user_1", Version: 4},
-			owner:          Owner{AcceptedID: sandboxSub, Revision: 9, Pool: creditperiod.Pool{Source: creditperiod.Source{SubscriptionID: "sub_other"}}, SubscriptionBalance: 320},
-			wantOwnerCalls: 1,
-		},
-		{
-			name:           "unknown pool source",
-			eventType:      "customer.subscription.deleted",
-			state:          eligibility.Live{Status: "canceled"},
-			sub:            Subscription{Known: true, OwnerUserID: "user_1", Version: 4},
-			owner:          Owner{AcceptedID: sandboxSub, Revision: 9, SubscriptionBalance: 320},
-			wantOwnerCalls: 1,
-		},
-		{
-			name:           "zero subscription balance",
-			eventType:      "customer.subscription.deleted",
-			state:          eligibility.Live{Status: "canceled"},
-			sub:            Subscription{Known: true, OwnerUserID: "user_1", Version: 4},
-			owner:          Owner{AcceptedID: sandboxSub, Revision: 9, Pool: matchingOwner.Pool, SubscriptionBalance: 0},
-			wantOwnerCalls: 1,
-		},
-		{
-			name:           "negative subscription balance",
-			eventType:      "customer.subscription.deleted",
-			state:          eligibility.Live{Status: "canceled"},
-			sub:            Subscription{Known: true, OwnerUserID: "user_1", Version: 4},
-			owner:          Owner{AcceptedID: sandboxSub, Revision: 9, Pool: matchingOwner.Pool, SubscriptionBalance: -15},
-			wantOwnerCalls: 1,
-		},
-		{
-			name:           "deletion in progress",
-			eventType:      "customer.subscription.deleted",
-			state:          eligibility.Live{Status: "canceled"},
-			sub:            Subscription{Known: true, OwnerUserID: "user_1", Version: 4},
-			owner:          Owner{AcceptedID: sandboxSub, Revision: 9, Deletion: acceptance.DeletionInProgress, Pool: matchingOwner.Pool, SubscriptionBalance: 320},
-			wantOwnerCalls: 1,
-		},
-		{
-			name:           "deletion completed or missing owner",
-			eventType:      "customer.subscription.deleted",
-			state:          eligibility.Live{Status: "canceled"},
-			sub:            Subscription{Known: true, OwnerUserID: "user_1", Version: 4},
-			owner:          Owner{AcceptedID: sandboxSub, Revision: 9, Deletion: acceptance.DeletionCompleted, Pool: matchingOwner.Pool, SubscriptionBalance: 320},
-			wantOwnerCalls: 1,
-		},
-		{
-			name:           "unowned subscription",
-			eventType:      "customer.subscription.deleted",
-			state:          eligibility.Live{Status: "canceled"},
-			sub:            Subscription{Known: true, Version: 4},
-			owner:          matchingOwner,
-			wantOwnerCalls: 0,
-		},
+		{"scheduled cancellation still active", "customer.subscription.updated", eligibility.Live{Status: "active", CancelAtPeriodEnd: true, CancelAt: 1795507901}, ownedSub, base, 1},
+		{"unrelated snapshot event with ended live status", "invoice.payment_failed", eligibility.Live{Status: "canceled"}, ownedSub, base, 0},
+		{"invoice.paid snapshot refresh with ended live status", "invoice.paid", eligibility.Live{Status: "canceled"}, ownedSub, base, 0},
+		{"different accepted subscription", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, ownedSub, Owner{AcceptedID: "sub_other", Revision: 9, Pool: base.Pool, SubscriptionBalance: 320}, 1},
+		{"different pool source", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, ownedSub, Owner{AcceptedID: sandboxSub, Revision: 9, Pool: creditperiod.Pool{Source: creditperiod.Source{SubscriptionID: "sub_other"}}, SubscriptionBalance: 320}, 1},
+		{"unknown pool source", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, ownedSub, Owner{AcceptedID: sandboxSub, Revision: 9, SubscriptionBalance: 320}, 1},
+		{"zero subscription balance", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, ownedSub, Owner{AcceptedID: sandboxSub, Revision: 9, Pool: base.Pool, SubscriptionBalance: 0}, 1},
+		{"negative subscription balance", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, ownedSub, Owner{AcceptedID: sandboxSub, Revision: 9, Pool: base.Pool, SubscriptionBalance: -15}, 1},
+		{"deletion in progress", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, ownedSub, Owner{AcceptedID: sandboxSub, Revision: 9, Deletion: acceptance.DeletionInProgress, Pool: base.Pool, SubscriptionBalance: 320}, 1},
+		{"deletion completed or missing owner", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, ownedSub, Owner{AcceptedID: sandboxSub, Revision: 9, Deletion: acceptance.DeletionCompleted, Pool: base.Pool, SubscriptionBalance: 320}, 1},
+		{"unowned subscription", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, Subscription{Known: true, Version: 4}, base, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := &fakeStore{
-				subs:   map[string]Subscription{sandboxSub: tc.sub},
-				owners: map[string]Owner{"user_1": tc.owner},
-			}
+			store := &fakeStore{subs: map[string]Subscription{sandboxSub: tc.sub}, owners: map[string]Owner{"user_1": tc.owner}}
 			stripe := &fakeStripe{live: map[string]Live{sandboxSub: liveOn(pricePro, tc.state)}}
-
 			got := NewHandler(store, stripe, tierForPrice).Handle(context.Background(), task(tc.eventType, sandboxSub))
-
 			e, ok := got.Effects.(Effects)
 			if got.Step != webhookevent.Handled || !ok {
 				t.Fatalf("Handle = %+v, want handled with snapshot effects", got)
