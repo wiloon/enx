@@ -91,6 +91,35 @@ func (ChargeRefunds) ClawbackRecorded(ctx context.Context, scope webhookevent.Sc
 	return n > 0, nil
 }
 
+type ownerPoolState struct {
+	Revision            int64
+	Deletion            acceptance.Deletion
+	SubscriptionBalance int64
+	Pool                creditperiod.Pool
+}
+
+func readOwnerPoolState(tx *gorm.DB, userID string) (ownerPoolState, error) {
+	var s ownerPoolState
+	var err error
+	if s.Deletion, err = deletionState(tx, userID); err != nil {
+		return ownerPoolState{}, err
+	}
+	var exists bool
+	if s.Revision, exists, err = billingRevision(tx, userID); err != nil {
+		return ownerPoolState{}, err
+	}
+	if !exists && s.Deletion == acceptance.NoDeletion {
+		s.Deletion = acceptance.DeletionCompleted
+	}
+	if s.SubscriptionBalance, _, err = poolBalance(tx, userID, chargerefunded.PoolSubscription); err != nil {
+		return ownerPoolState{}, err
+	}
+	if s.Pool, err = poolProvenance(tx, userID); err != nil {
+		return ownerPoolState{}, err
+	}
+	return s, nil
+}
+
 // Owner reads userID's billing revision, deletion state, subscription
 // balance and pool provenance in one read transaction. A user with no users
 // row and no gate was deleted before the gate existed: the ledger outlives
@@ -98,22 +127,17 @@ func (ChargeRefunds) ClawbackRecorded(ctx context.Context, scope webhookevent.Sc
 func (ChargeRefunds) Owner(ctx context.Context, userID string) (chargerefunded.Owner, error) {
 	var o chargerefunded.Owner
 	err := sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var err error
-		if o.Deletion, err = deletionState(tx, userID); err != nil {
+		s, err := readOwnerPoolState(tx, userID)
+		if err != nil {
 			return err
 		}
-		var exists bool
-		if o.Revision, exists, err = billingRevision(tx, userID); err != nil {
-			return err
+		o = chargerefunded.Owner{
+			Revision:            s.Revision,
+			Deletion:            s.Deletion,
+			Pool:                s.Pool,
+			SubscriptionBalance: s.SubscriptionBalance,
 		}
-		if !exists && o.Deletion == acceptance.NoDeletion {
-			o.Deletion = acceptance.DeletionCompleted
-		}
-		if o.SubscriptionBalance, _, err = poolBalance(tx, userID, chargerefunded.PoolSubscription); err != nil {
-			return err
-		}
-		o.Pool, err = poolProvenance(tx, userID)
-		return err
+		return nil
 	})
 	if err != nil {
 		return chargerefunded.Owner{}, fmt.Errorf("read refund owner %s: %w", userID, err)

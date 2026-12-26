@@ -75,8 +75,8 @@ func TestSubscriptionSnapshotsReadsWhetherENXHasTheRowAndItsVersion(t *testing.T
 	ctx := context.Background()
 
 	got, err := SubscriptionSnapshots{}.Subscription(ctx, "sub_b")
-	if err != nil || got != (snapshot.Subscription{Known: true, Version: 6}) {
-		t.Errorf("Subscription(sub_b) = %+v, %v; want known at version 6", got, err)
+	if err != nil || got != (snapshot.Subscription{Known: true, OwnerUserID: "user_1", Version: 6}) {
+		t.Errorf("Subscription(sub_b) = %+v, %v; want known owned by user_1 at version 6", got, err)
 	}
 	got, err = SubscriptionSnapshots{}.Subscription(ctx, "sub_missing")
 	if err != nil || got != (snapshot.Subscription{}) {
@@ -282,4 +282,72 @@ func TestApplyWebhookEffectsRefusesEffectsItHasNoApplierFor(t *testing.T) {
 	if err == nil {
 		t.Error("ApplyWebhookEffects of an unknown effect = nil, want an error")
 	}
+}
+
+func seedSnapshotExpiryFixture(t *testing.T, revision int64, status string, subBal, topupBal int64) {
+	t.Helper()
+	newSubscriptionConflictDB(t)
+	seedBillingOwner(t, "user_1", revision)
+	if err := sqlitex.DB.Exec("UPDATE users SET accepted_subscription_id = 'sub_a' WHERE id = 'user_1'").Error; err != nil {
+		t.Fatal(err)
+	}
+	seedSubscription(t, subscriptionRow{ID: "sub_a", UserID: "user_1", CustomerID: "cus_a", Status: status, Classification: "accepted"})
+	if err := sqlitex.DB.Exec("INSERT INTO credit_accounts (user_id, subscription_balance, topup_balance, updated_at) VALUES ('user_1', ?, ?, 1)", subBal, topupBal).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestApplySnapshotPoolExpiryRevisionAndStaleness(t *testing.T) {
+	t.Run("single billing_version increment when status changes and pool expires", func(t *testing.T) {
+		seedSnapshotExpiryFixture(t, 7, "active", 320, 42)
+		e := maxScheduledDown("sub_a", true, 1)
+		e.State.Status = "canceled"
+		e.Expire = &snapshot.PoolExpiry{UserID: "user_1", AcceptedID: "sub_a", Revision: 7}
+		if err := applySnapshot(t, e); err != nil {
+			t.Fatalf("ApplySnapshot: %v", err)
+		}
+		if v := ownerBillingVersion(t, "user_1"); v != 8 {
+			t.Errorf("billing_version = %d, want single increment to 8", v)
+		}
+		var subBal, topupBal int64
+		if err := sqlitex.DB.Raw("SELECT subscription_balance, topup_balance FROM credit_accounts WHERE user_id = 'user_1'").Row().Scan(&subBal, &topupBal); err != nil {
+			t.Fatal(err)
+		}
+		if subBal != 0 || topupBal != 42 {
+			t.Errorf("balances = sub:%d topup:%d, want 0 and 42", subBal, topupBal)
+		}
+	})
+
+	t.Run("advances billing_version for credit write even when status was already canceled", func(t *testing.T) {
+		seedSnapshotExpiryFixture(t, 7, "canceled", 320, 0)
+		e := maxScheduledDown("sub_a", true, 1)
+		e.State.Status = "canceled"
+		e.Expire = &snapshot.PoolExpiry{UserID: "user_1", AcceptedID: "sub_a", Revision: 7}
+		if err := applySnapshot(t, e); err != nil {
+			t.Fatalf("ApplySnapshot: %v", err)
+		}
+		if v := ownerBillingVersion(t, "user_1"); v != 8 {
+			t.Errorf("billing_version = %d, want 8", v)
+		}
+	})
+
+	t.Run("stale owner revision rolls back both snapshot and credit write", func(t *testing.T) {
+		seedSnapshotExpiryFixture(t, 8, "active", 320, 0)
+		e := maxScheduledDown("sub_a", true, 1)
+		e.State.Status = "canceled"
+		e.Expire = &snapshot.PoolExpiry{UserID: "user_1", AcceptedID: "sub_a", Revision: 7}
+		if err := applySnapshot(t, e); !errors.Is(err, snapshot.ErrStale) {
+			t.Fatalf("ApplySnapshot = %v, want snapshot.ErrStale", err)
+		}
+		if row, _ := readSnapshot(t, "sub_a"); row.Status != "active" || row.Version != 1 {
+			t.Errorf("snapshot = %+v, want unchanged active at version 1", row)
+		}
+		var subBal int64
+		if err := sqlitex.DB.Raw("SELECT subscription_balance FROM credit_accounts WHERE user_id = 'user_1'").Scan(&subBal).Error; err != nil {
+			t.Fatal(err)
+		}
+		if subBal != 320 {
+			t.Errorf("subscription_balance = %d, want unchanged 320", subBal)
+		}
+	})
 }

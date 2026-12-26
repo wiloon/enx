@@ -177,9 +177,9 @@ func (w WebhookEffects) Apply(tx *gorm.DB, scope webhookevent.Scope, effects web
 		}
 		e.Snapshot.Known = true
 		e.Snapshot.Version = versions[0]
-		return ApplySnapshot(tx, e.Snapshot)
+		return applySnapshotAt(tx, e.Snapshot, w.now())
 	case snapshot.Effects:
-		return ApplySnapshot(tx, e)
+		return applySnapshotAt(tx, e, w.now())
 	case chargerefunded.Effects:
 		return clawBackAt(tx, scope, e, w.now())
 	}
