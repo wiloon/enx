@@ -28,6 +28,38 @@ describe('ApiService.recordWordLookup', () => {
   })
 })
 
+describe('ApiService.pronunciationRecording', () => {
+  beforeEach(() => {
+    ;(global.fetch as jest.Mock) = jest.fn()
+  })
+
+  it('POSTs only {word} to /api/pronunciation/recording with auth and forwards the abort signal', async () => {
+    const service = new ApiService('http://localhost:8090')
+    service.setAccessToken('access-token')
+    const controller = new AbortController()
+    const payload = { status: 'missing' }
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => payload,
+    })
+
+    const result = await service.pronunciationRecording(
+      'dog’s',
+      controller.signal
+    )
+
+    expect(result).toEqual({ success: true, data: payload })
+    const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
+    expect(url).toBe('http://localhost:8090/api/pronunciation/recording')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(JSON.stringify({ word: 'dog’s' }))
+    expect(init.signal).toBe(controller.signal)
+    expect(init.headers['Authorization']).toBe('Bearer access-token')
+  })
+})
+
 describe('ApiService quota refusals', () => {
   beforeEach(() => {
     ;(global.fetch as jest.Mock) = jest.fn()

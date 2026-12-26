@@ -49,8 +49,17 @@ func assertBillingMigrationOrder(t *testing.T) {
 	if err := sqlitex.DB.Raw("SELECT version FROM schema_migrations ORDER BY rowid").Scan(&versions).Error; err != nil {
 		t.Fatal(err)
 	}
-	want := sqlitex.BillingMigrationVersions()
+	want := []string{
+		"297-webhook-receipts-v1",
+		"297-subscription-ownership-v1",
+		"297-credit-provenance-v1",
+		"297-deletion-gates-v1",
+		"532-deletion-attempts-v1",
+	}
 	if !reflect.DeepEqual(versions, want) {
 		t.Fatalf("migration order = %v, want %v", versions, want)
+	}
+	if got := sqlitex.BillingMigrationVersions(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("BillingMigrationVersions() = %v, want %v", got, want)
 	}
 }

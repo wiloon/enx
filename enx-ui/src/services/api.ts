@@ -669,6 +669,19 @@ export class ApiService {
     })
   }
 
+  // Resolves the default human pronunciation recording for an exact spoken form
+  // (ADR-168). Sends only `{ word }` and forwards the caller's abort signal.
+  async pronunciationRecording(
+    word: string,
+    signal?: AbortSignal
+  ): Promise<ApiResponse<unknown>> {
+    return this.makeRequest('/api/pronunciation/recording', {
+      method: 'POST',
+      body: JSON.stringify({ word }),
+      ...(signal ? { signal } : {}),
+    })
+  }
+
   // Admin-only (ADR-021): drops the shared words row and every user's review
   // row for it; the next lookup re-fills the word from ECDICT.
   async deleteWord(

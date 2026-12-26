@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log"
 
-	"enx-api/utils/password"
+	"enx-api/platform/password"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"

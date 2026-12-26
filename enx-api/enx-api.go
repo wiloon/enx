@@ -11,13 +11,13 @@ import (
 	"enx-api/dictsample"
 	"enx-api/ecdict"
 	"enx-api/metrics"
+	"enx-api/platform/signal"
 	"enx-api/reader"
 	"enx-api/referral"
 	"enx-api/repo"
 	"enx-api/server"
 	"enx-api/stats"
 	"enx-api/userstats"
-	"enx-api/utils"
 	"enx-api/utils/logger"
 	"errors"
 	"flag"
@@ -120,7 +120,7 @@ func main() {
 	srv := server.NewHTTPServer(listenAddress, router, cfg.SentenceTranslate.RequestTimeout)
 
 	go func() {
-		utils.WaitSignals()
+		signal.WaitSignals()
 		cancelApp()
 	}()
 	logger.Infof("enx api listening port: %v", port)

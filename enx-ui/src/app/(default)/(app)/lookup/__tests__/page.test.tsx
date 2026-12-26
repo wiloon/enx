@@ -16,6 +16,7 @@ jest.mock('@/services/api', () => ({
     aiWord: jest.fn(),
     getPreferences: jest.fn(),
     updatePreferences: jest.fn(),
+    pronunciationRecording: jest.fn(),
   },
 }))
 

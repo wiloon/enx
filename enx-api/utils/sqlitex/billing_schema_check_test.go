@@ -81,17 +81,29 @@ func legacyStatements(t *testing.T, name string) []string {
 // refuse the billing schema without writing a byte of the file.
 func assertStartupRefusesUnchanged(t *testing.T, path string) {
 	t.Helper()
+	assertStartupRefusesUnchangedAtLevel(t, path, "error")
+}
+
+func assertStartupRefusesUnchangedAtLevel(t *testing.T, path, level string) {
+	t.Helper()
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Capture the pre-call handle before runInitWithLogLevel. Its cleanup
+	// restores DB and closes a handle opened when refusal regresses and
+	// startup assigns DB before returning an error.
 	previous := DB
-	t.Cleanup(func() { DB = previous })
-
-	_, err = InitWithLogLevel(path, "error")
+	got, err := runInitWithLogLevel(t, path, level)
 
 	if err == nil || !strings.Contains(err.Error(), "unsupported billing schema") {
 		t.Fatalf("InitWithLogLevel = %v, want unsupported billing schema", err)
+	}
+	if got != nil {
+		t.Fatalf("InitWithLogLevel returned handle %p on refusal, want nil", got)
+	}
+	if DB != previous {
+		t.Fatalf("global DB changed on refusal: got %p, want %p", DB, previous)
 	}
 	after, err := os.ReadFile(path)
 	if err != nil {
