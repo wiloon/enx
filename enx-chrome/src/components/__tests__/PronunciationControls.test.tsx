@@ -100,6 +100,7 @@ describe('real speaker controls: exact word form, fallback and attribution', () 
     jest.useFakeTimers()
     jest.clearAllMocks()
     ;({ speakMock } = installFakeSpeechSynthesis())
+    // jscpd:ignore-start (Chrome and Web independently mock browser media in separate Jest projects)
     playSpy = jest
       .spyOn(HTMLMediaElement.prototype, 'play')
       .mockResolvedValue(undefined)
@@ -109,6 +110,7 @@ describe('real speaker controls: exact word form, fallback and attribution', () 
     loadSpy = jest
       .spyOn(HTMLMediaElement.prototype, 'load')
       .mockImplementation(() => {})
+    // jscpd:ignore-end (only media element mock setup is shared with the Web test)
   })
 
   afterEach(() => {
