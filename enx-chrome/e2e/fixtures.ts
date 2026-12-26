@@ -320,13 +320,17 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
           .toPass({ intervals: [1_000, 2_000, 5_000], timeout: scaled(60_000) })
       }
 
+      await site.close()
+
       // Done only when the extension has synced the session AND enx-api accepted
       // its JWT: validateSession is GET /api/me through the background.
-      const popup = await context.newPage()
-      await popup.goto(`chrome-extension://${extensionId}/popup.html`)
-      const { id: localUserId } = await awaitValidSession(popup)
-      await popup.close()
-      await site.close()
+      // Use options.html rather than popup.html: popup mounts ClerkProvider with
+      // __experimental_syncHostListener, which calls window.location.reload() on
+      // syncHost cookie refreshes and destroys popup.evaluate mid-poll.
+      const extPage = await context.newPage()
+      await extPage.goto(`chrome-extension://${extensionId}/options.html`)
+      const { id: localUserId } = await awaitValidSession(extPage)
+      await extPage.close()
 
       // The user now exists in enx-api; give it the fixture vocabulary.
       if (seedsVocabulary) seedVocabulary(localUserId)
