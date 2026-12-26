@@ -11,11 +11,14 @@ import {
   afterNextFrames,
   clickHighlightedWord,
   enableLearningMode,
+  fixturePronunciationRecording,
   getHighlightedWords,
   getHighlightedWordsCount,
   isWordHighlighted,
   mockBackendFetch,
   preferencePuts,
+  pronunciationPosts,
+  stubWikimediaAudio,
   waitForContentScript,
   wordLookupPosts,
 } from './helpers'
@@ -1213,5 +1216,267 @@ test.describe('Anchored overlays hide when the reference scrolls off-screen (#52
     await page.mouse.wheel(0, -800)
     await page.mouse.wheel(0, -800)
     await expect(button).toHaveCount(0)
+  })
+})
+
+test.describe('Word popup - pronunciation recordings (ADR-168)', () => {
+  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  test.describe.configure({ timeout: scaled(60_000) })
+
+  async function openPopoverForPronunciation(
+    context: BrowserContext,
+    page: Page,
+    extensionId: string,
+    url = '/test-page.html'
+  ) {
+    await page.goto(url, { waitUntil: 'domcontentloaded' })
+    await enableLearningMode(page, extensionId)
+    await page.bringToFront()
+    await waitForContentScript(page)
+    const speech = await stubContentScriptSpeech(context, page, extensionId)
+    const clickedWord = await clickHighlightedWord(page, 0)
+    const popup = page.locator('#enx-anchored-overlay')
+    const speaker = popup.getByTestId('word-popover-play-pronunciation')
+    await expect(speaker).toBeVisible()
+    return { speech, clickedWord, popup, speaker }
+  }
+
+  async function expectSpeechFallback(
+    speech: Awaited<ReturnType<typeof stubContentScriptSpeech>>,
+    popup: ReturnType<Page['locator']>,
+    clickedWord: string
+  ) {
+    await expect
+      .poll(() => speech.spoken(), { timeout: scaled(5000) })
+      .toEqual([{ text: clickedWord, lang: 'en-US', voice: STUB_VOICE_NAME }])
+    await expect(popup.getByTestId('pronunciation-attribution')).toHaveCount(0)
+  }
+
+  test('plays deterministic Wikimedia fixture audio with word-only metadata and attribution', async ({
+    context,
+    page,
+    extensionId,
+    signedIn: _signedIn,
+  }) => {
+    const recording = fixturePronunciationRecording()
+    await mockBackendFetch(context, { pronunciationRecording: recording })
+    const mediaUrls = await stubWikimediaAudio(context)
+    const { speech, clickedWord, popup, speaker } =
+      await openPopoverForPronunciation(context, page, extensionId)
+    await speaker.click()
+
+    const attribution = popup.getByRole('region', {
+      name: 'Pronunciation attribution',
+    })
+    await expect(attribution).toBeVisible()
+    await expect(attribution).toContainText('E2E Custom Credit')
+    await expect(
+      attribution.getByRole('link', { name: 'Wikimedia Commons' })
+    ).toHaveAttribute('href', recording.sourceUrl)
+    await expect(
+      attribution.getByRole('link', { name: 'CC BY 4.0' })
+    ).toHaveAttribute('href', recording.licenseUrl)
+
+    expect(mediaUrls).toContain(recording.url)
+    expect(await speech.spoken()).toEqual([])
+    const posts = await pronunciationPosts(context)
+    expect(posts).toHaveLength(1)
+    expect(posts[0].url).toContain('/api/pronunciation/recording')
+    expect(posts[0].body).toEqual({ word: clickedWord })
+  })
+
+  test('falls back to browser speech on delayed media without attribution', async ({
+    context,
+    page,
+    extensionId,
+    signedIn: _signedIn,
+  }) => {
+    const delayedUrl =
+      'https://upload.wikimedia.org/wikipedia/commons/e2e/delayed.wav'
+    await mockBackendFetch(context, {
+      pronunciationRecording: fixturePronunciationRecording(delayedUrl),
+    })
+    let releaseRoute: (() => void) | undefined
+    await context.route(delayedUrl, async route => {
+      await new Promise<void>(resolve => {
+        releaseRoute = resolve
+      })
+      await route.abort().catch(() => {})
+    })
+
+    try {
+      const { speech, clickedWord, popup, speaker } =
+        await openPopoverForPronunciation(context, page, extensionId)
+      await speaker.click()
+      await expectSpeechFallback(speech, popup, clickedWord)
+    } finally {
+      releaseRoute?.()
+    }
+  })
+
+  test('falls back to browser speech on a real strict-CSP article response', async ({
+    context,
+    page,
+    extensionId,
+    signedIn: _signedIn,
+  }) => {
+    const cspAudioUrl =
+      'https://upload.wikimedia.org/wikipedia/commons/e2e/csp.wav'
+    await mockBackendFetch(context, {
+      pronunciationRecording: fixturePronunciationRecording(cspAudioUrl),
+    })
+    await stubWikimediaAudio(context, cspAudioUrl, 1)
+    await page.route('**/strict-csp-article.html', async route => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        headers: {
+          'Content-Security-Policy': "default-src 'self'; media-src 'none'",
+        },
+        body: '<!doctype html><html><body><article><p>Strict software article.</p></article></body></html>',
+      })
+    })
+
+    const { speech, clickedWord, popup, speaker } =
+      await openPopoverForPronunciation(
+        context,
+        page,
+        extensionId,
+        '/strict-csp-article.html'
+      )
+    await speaker.click()
+    await expectSpeechFallback(speech, popup, clickedWord)
+    const posts = await pronunciationPosts(context)
+    expect(posts).toHaveLength(1)
+    expect(posts[0].body).toEqual({ word: clickedWord })
+  })
+
+  test('coordinates latest-click-wins across popover and Side Panel in both directions while isolating other tabs', async ({
+    context,
+    page,
+    extensionId,
+    signedIn: _signedIn,
+  }) => {
+    const recording = fixturePronunciationRecording()
+    await mockBackendFetch(context, { pronunciationRecording: recording })
+    await stubWikimediaAudio(context, 'https://upload.wikimedia.org/**', 3)
+
+    // Tab A: article with popover
+    await page.goto('/test-page.html', { waitUntil: 'domcontentloaded' })
+    await enableLearningMode(page, extensionId)
+    await page.bringToFront()
+    await waitForContentScript(page)
+    const clickedA = await clickHighlightedWord(page, 0)
+    const popupA = page.locator('#enx-anchored-overlay')
+    await expect(
+      popupA.getByTestId('word-popover-play-pronunciation')
+    ).toBeVisible()
+
+    // Tab B: separate article tab with its own popover (distinct URL so
+    // enableLearningMode targets Tab B rather than Tab A).
+    const pageB = await context.newPage()
+    await pageB.goto('/test-page.html?tab=b', {
+      waitUntil: 'domcontentloaded',
+    })
+    await enableLearningMode(pageB, extensionId)
+    await pageB.bringToFront()
+    await waitForContentScript(pageB)
+    await clickHighlightedWord(pageB, 0)
+    const popupB = pageB.locator('#enx-anchored-overlay')
+    await expect(
+      popupB.getByTestId('word-popover-play-pronunciation')
+    ).toBeVisible()
+
+    // Find Tab A's Chrome tabId and seed its Side Panel with a card
+    const helper = await context.newPage()
+    await helper.goto(`chrome-extension://${extensionId}/popup.html`)
+    const tabAId = await helper.evaluate(
+      async ({ targetUrl, word }) => {
+        const tabs = await chrome.tabs.query({})
+        const first = tabs.find(t => t.url === targetUrl)
+        if (!first?.id) throw new Error('Tab A not found')
+        await chrome.storage.session.set({
+          [`enx-panel-history:${first.id}`]: {
+            entries: [
+              {
+                kind: 'word',
+                word,
+                key: word.toLowerCase(),
+                dictionaryStatus: 'loaded',
+                dictionaryChinese: 'n. 软件',
+                contextStatus: 'none',
+              },
+            ],
+            cleared: null,
+            nextToken: 0,
+            claimedSentenceEventIds: [],
+            claimedPageWordEventIds: [],
+            clearGeneration: 0,
+          },
+        })
+        return first.id
+      },
+      { targetUrl: page.url(), word: clickedA }
+    )
+    await helper.close()
+
+    const panelA = await context.newPage()
+    await panelA.goto(
+      `chrome-extension://${extensionId}/sidepanel.html?tabId=${tabAId}`
+    )
+    const panelSpeaker = panelA.getByTestId(
+      `sidepanel-play-pronunciation-${clickedA}`
+    )
+    await expect(panelSpeaker).toBeVisible()
+
+    // Start recordings in Tab A popover and Tab B popover.
+    await page.bringToFront()
+    const speechA = await stubContentScriptSpeech(context, page, extensionId)
+    await popupA.getByTestId('word-popover-play-pronunciation').click()
+    await expect(
+      popupA.getByTestId('pronunciation-attribution')
+    ).toBeVisible()
+    const cancelsBeforePanelClick = await speechA.cancels()
+
+    await pageB.bringToFront()
+    await popupB.getByTestId('word-popover-play-pronunciation').click()
+    await expect(
+      popupB.getByTestId('pronunciation-attribution')
+    ).toBeVisible()
+    // Tab B's click must not cancel Tab A's popover attribution.
+    await expect(
+      popupA.getByTestId('pronunciation-attribution')
+    ).toBeVisible()
+
+    // Direction 1: Tab A Side Panel click cancels Tab A pronunciation, leaves Tab B alone.
+    await panelA.bringToFront()
+    await panelSpeaker.click()
+    await expect(
+      panelA.getByTestId('pronunciation-attribution')
+    ).toBeVisible()
+    await expect
+      .poll(() => speechA.cancels())
+      .toBeGreaterThan(cancelsBeforePanelClick)
+    await expect(
+      popupB.getByTestId('pronunciation-attribution')
+    ).toBeVisible()
+
+    // Direction 2: reopen Tab A popover (panel pointerdown dismissed it), click
+    // its speaker -> cancels Tab A Side Panel attribution, leaves Tab B alone.
+    await page.bringToFront()
+    await clickHighlightedWord(page, 0)
+    await expect(
+      panelA.getByTestId('pronunciation-attribution')
+    ).toBeVisible()
+    await popupA.getByTestId('word-popover-play-pronunciation').click()
+    await expect(
+      popupA.getByTestId('pronunciation-attribution')
+    ).toBeVisible()
+    await expect(
+      panelA.getByTestId('pronunciation-attribution')
+    ).toHaveCount(0)
+    await expect(
+      popupB.getByTestId('pronunciation-attribution')
+    ).toBeVisible()
   })
 })
