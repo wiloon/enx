@@ -11,6 +11,7 @@ jest.mock('@/services/api', () => ({ sendMessageToBackground: jest.fn() }))
 // jscpd:ignore-end (the shared test header ends here)
 
 import { sendMessageToBackground } from '@/services/api'
+import { latestPageWordKey, pendingSentenceKey } from '@/lib/sidePanel'
 import { emptyPanelHistory, panelHistoryKey } from '@/lib/panelHistoryStore'
 import { PREFERENCES_CACHE_KEY } from '@/lib/serverPreferences'
 import { installPanelHistoryChrome } from '@/test/installPanelHistoryChrome'
@@ -471,5 +472,496 @@ describe('the current explanation language switch', () => {
     fireEvent.click(screen.getByRole('button', { name: 'English' }))
     expect(await pressed('English')).toBe('true')
     expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
+  })
+})
+
+describe('explanation language recovery', () => {
+  const LOAD_ALERT =
+    "Couldn't load the explanation language. Click a word to try again."
+  const SENTENCE = 'Cats chase mice quickly.'
+
+  const clickSentenceWord = (sentenceText: string, word: string) => {
+    const surface = screen.getByText(sentenceText)
+    const node = surface.firstChild as Text
+    const start = sentenceText.indexOf(word)
+    const range = document.createRange()
+    range.setStart(node, start)
+    range.setEnd(node, start + word.length)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    fireEvent.mouseUp(surface)
+  }
+
+  const seedSentence = (overrides: Record<string, unknown> = {}) => {
+    installed.seedSession({
+      [panelHistoryKey(TAB)]: {
+        ...emptyPanelHistory(),
+        entries: [
+          {
+            kind: 'sentence',
+            id: 'saved-sentence',
+            sentence: SENTENCE,
+            clickedWord: '',
+            status: 'loaded',
+            chinese: '猫很快追老鼠。',
+            chineseLanguage: 'zh-Hans',
+            errorMessage: '',
+            words: [],
+            ...overrides,
+          },
+        ],
+      },
+    })
+  }
+
+  const sentByType = (type: string) =>
+    send.mock.calls.filter(([message]) => message.type === type)
+
+  const switchPrefs = (effective: 'zh-Hans' | 'en', switchEnabled?: boolean) => ({
+    success: true,
+    data: {
+      ...preferencesData(effective),
+      ...(switchEnabled === undefined
+        ? {}
+        : {
+            explanationLanguageSwitch: {
+              value: switchEnabled,
+              effective: switchEnabled,
+              editable: true,
+            },
+          }),
+    },
+  })
+
+  const wordReply = (word: string, language: 'zh-Hans' | 'en') => ({
+    success: true,
+    ecp:
+      language === 'en'
+        ? {
+            English: word,
+            Chinese: '',
+            Pronunciation: '',
+            ExplanationLanguage: 'en',
+            Senses: [{ pos: 'noun', gloss: `meaning of ${word}` }],
+          }
+        : {
+            English: word,
+            Chinese: `中文-${word}`,
+            Pronunciation: '',
+            ExplanationLanguage: 'zh-Hans',
+          },
+  })
+
+  it.each([
+    {
+      label: 'temporary English tab choice with a Chinese preference',
+      tabChoice: 'en' as const,
+      expectedButton: 'English',
+      expectedLanguage: 'en' as const,
+    },
+    {
+      label: 'empty tab choice following the confirmed Chinese preference',
+      tabChoice: undefined,
+      expectedButton: 'Simplified Chinese',
+      expectedLanguage: 'zh-Hans' as const,
+    },
+  ])(
+    'recovers on focus after unconfirmed cache loss with $label, absorbs page lookups, and sends no requests on focus alone',
+    async ({ tabChoice, expectedButton, expectedLanguage }) => {
+      let accountSubject: string | null = 'user-a'
+      const order: string[] = []
+      send.mockImplementation(async (message: { type: string; word?: string; explanationLanguage?: string }) => {
+        if (message.type === 'learningAccess') {
+          return accountSubject
+            ? { access: 'signed-in', subject: accountSubject }
+            : { access: 'signed-out' }
+        }
+        if (message.type === 'getPreferences') {
+          order.push('preferences')
+          return switchPrefs('zh-Hans')
+        }
+        if (message.type === 'getOneWord') {
+          return wordReply(
+            message.word!,
+            (message.explanationLanguage as 'zh-Hans' | 'en') ?? 'zh-Hans'
+          )
+        }
+        if (message.type === 'translateSentenceWithWords') {
+          return {
+            success: true,
+            chinese: '猫很快追老鼠。',
+            words: [{ word: 'cats', chinese: '猫' }],
+          }
+        }
+        if (message.type === 'translateWordInContext') {
+          return { success: true, chinese: '老鼠' }
+        }
+        return { success: true }
+      })
+      tabsSend().mockImplementation(async (tabId: number, message: { action: string }) => {
+        if (message.action === 'getCurrentExplanationLanguage') {
+          order.push('tab')
+          return tabValue[tabId] === undefined
+            ? { switchEnabled: true }
+            : { explanationLanguage: tabValue[tabId], switchEnabled: true }
+        }
+        return { success: true }
+      })
+
+      render(<SidePanel />)
+      await waitFor(async () =>
+        expect(await pressed('Simplified Chinese')).toBe('true')
+      )
+
+      // Simulate a cache event whose account ownership cannot be confirmed.
+      accountSubject = null
+      await act(async () => {
+        installed.fireStorageChange(
+          { [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData('zh-Hans')) } },
+          'local'
+        )
+      })
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('group', { name: 'Explanation language' })
+        ).toBeNull()
+      )
+
+      // Restore account/server responses and set tab choice without a new cache event.
+      accountSubject = 'user-a'
+      tabValue[TAB] = tabChoice
+      order.length = 0
+      send.mockClear()
+      tabsSend().mockClear()
+
+      // Overlapping focus and visibility return coalesce into one sequenced refresh.
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'))
+        Object.defineProperty(document, 'visibilityState', {
+          configurable: true,
+          value: 'visible',
+        })
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+
+      await waitFor(async () =>
+        expect(await pressed(expectedButton)).toBe('true')
+      )
+      expect(order).toEqual(['preferences', 'tab'])
+      expect(sentByType('getPreferences')).toHaveLength(1)
+      expect(sentByType('getOneWord')).toHaveLength(0)
+      expect(sentByType('translateSentence')).toHaveLength(0)
+      expect(sentByType('translateSentenceWithWords')).toHaveLength(0)
+      expect(sentByType('updatePreferences')).toHaveLength(0)
+
+      // Page lookup absorption and sentence translation still work when requested.
+      await act(async () => {
+        installed.fireStorageChange(
+          {
+            [latestPageWordKey(TAB)]: {
+              newValue: {
+                word: 'cats',
+                ecp: wordReply('cats', 'zh-Hans').ecp,
+                createdAt: 1,
+                eventId: 'evt-page-word',
+              },
+            },
+          },
+          'session'
+        )
+      })
+      await screen.findByTestId('sidepanel-card-cats')
+      await act(async () => {
+        installed.fireStorageChange(
+          {
+            [pendingSentenceKey(TAB)]: {
+              newValue: {
+                word: '',
+                sentence: SENTENCE,
+                createdAt: 2,
+                eventId: 'evt-sentence',
+              },
+            },
+          },
+          'session'
+        )
+      })
+      await screen.findByText('猫很快追老鼠。')
+
+      // Click a different word in the sentence original.
+      clickSentenceWord(SENTENCE, 'mice')
+      await waitFor(() =>
+        expect(sentByType('getOneWord')).toEqual([
+          [
+            expect.objectContaining({
+              type: 'getOneWord',
+              word: 'mice',
+              explanationLanguage: expectedLanguage,
+            }),
+          ],
+        ])
+      )
+      expect(await screen.findByTestId('sidepanel-card-mice')).toBeVisible()
+    }
+  )
+
+  it('keeps switching absent when disabled on server, ignores delayed enabled tab replies, and preserves stale tab choice and English cards', async () => {
+    seedSentence({
+      chinese: 'Cats chase mice fast.',
+      chineseLanguage: 'en',
+      words: [
+        {
+          word: 'cats',
+          key: 'cats',
+          explanationLanguage: 'en',
+          dictionaryStatus: 'loaded',
+          contextStatus: 'loaded',
+          contextChinese: 'felines',
+          senses: [{ pos: 'noun', gloss: 'domestic felines' }],
+        },
+      ],
+    })
+    tabValue[TAB] = 'en'
+    let resolveDelayedTab!: (value: unknown) => void
+    let tabCalls = 0
+    let switchAllowed = true
+    let failPrefs = false
+
+    send.mockImplementation(async (message: { type: string; word?: string; explanationLanguage?: string }) => {
+      if (message.type === 'learningAccess') {
+        return { access: 'signed-in', subject: 'user-a' }
+      }
+      if (message.type === 'getPreferences') {
+        return failPrefs ? { success: false } : switchPrefs('zh-Hans', switchAllowed)
+      }
+      if (message.type === 'getOneWord') {
+        return wordReply(
+          message.word!,
+          (message.explanationLanguage as 'zh-Hans' | 'en') ?? 'zh-Hans'
+        )
+      }
+      if (message.type === 'translateWordInContext') {
+        return { success: true, chinese: '老鼠' }
+      }
+      return { success: true }
+    })
+    tabsSend().mockImplementation((_tabId: number, message: { action: string }) => {
+      if (message.action === 'getCurrentExplanationLanguage') {
+        tabCalls++
+        if (tabCalls === 1) {
+          return new Promise(resolve => {
+            resolveDelayedTab = resolve
+          })
+        }
+        return Promise.resolve({ explanationLanguage: 'en', switchEnabled: true })
+      }
+      return Promise.resolve({ success: true })
+    })
+
+    render(<SidePanel />)
+    await screen.findByText('Cats chase mice fast.')
+
+    // Account invalidation + cleared visit language triggers loss.
+    switchAllowed = false
+    failPrefs = true
+    await hear({ action: 'accountInvalidated' }, TAB)
+    await hear({ type: 'currentExplanationLanguageChanged' }, TAB)
+    expect(
+      screen.queryByRole('group', { name: 'Explanation language' })
+    ).toBeNull()
+
+    // Unavailable policy read keeps switching absent.
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('group', { name: 'Explanation language' })
+      ).toBeNull()
+    )
+
+    // Restore server with switching disabled.
+    failPrefs = false
+    await act(async () => {
+      window.dispatchEvent(new Event('blur'))
+      window.dispatchEvent(new Event('focus'))
+    })
+
+    // Delayed enabled tab reply arrives after server confirmed disabled.
+    await act(async () => {
+      resolveDelayedTab({ explanationLanguage: 'en', switchEnabled: true })
+    })
+    expect(
+      screen.queryByRole('group', { name: 'Explanation language' })
+    ).toBeNull()
+    expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
+
+    // Existing English card stays intact and new nested word uses confirmed account language.
+    expect(screen.getByText('Cats chase mice fast.')).toBeVisible()
+    expect(screen.getByText('domestic felines')).toBeVisible()
+    clickSentenceWord(SENTENCE, 'mice')
+    await waitFor(() =>
+      expect(sentByType('getOneWord')).toEqual([
+        [
+          expect.objectContaining({
+            type: 'getOneWord',
+            word: 'mice',
+            explanationLanguage: 'zh-Hans',
+          }),
+        ],
+      ])
+    )
+    expect(screen.getByText('中文-mice')).toBeVisible()
+    expect(screen.getByText('domestic felines')).toBeVisible()
+  })
+
+  it('fences stale account preference replies and stale tab replies after newer broadcasts', async () => {
+    seedSentence()
+    let resolveStalePrefs!: (value: unknown) => void
+    let prefsCall = 0
+    let resolveTab!: (value: unknown) => void
+
+    send.mockImplementation((message: { type: string; word?: string; explanationLanguage?: string }) => {
+      if (message.type === 'learningAccess') {
+        return Promise.resolve({ access: 'signed-in', subject: 'user-a' })
+      }
+      if (message.type === 'getPreferences') {
+        prefsCall++
+        if (prefsCall === 1) {
+          return new Promise(resolve => {
+            resolveStalePrefs = resolve
+          })
+        }
+        return Promise.resolve(switchPrefs('zh-Hans', true))
+      }
+      if (message.type === 'getOneWord') {
+        return Promise.resolve(wordReply(message.word!, 'en'))
+      }
+      return Promise.resolve({ success: true })
+    })
+    tabsSend().mockImplementation((_tabId: number, message: { action: string }) => {
+      if (message.action === 'getCurrentExplanationLanguage') {
+        return new Promise(resolve => {
+          resolveTab = resolve
+        })
+      }
+      return Promise.resolve({ success: true })
+    })
+
+    render(<SidePanel />)
+    await screen.findByText(SENTENCE)
+    await waitFor(() => expect(resolveStalePrefs).toBeDefined())
+
+    // Account changes before the first read settles.
+    await hear({ action: 'accountChanged' }, TAB)
+    await act(async () => {
+      resolveStalePrefs(switchPrefs('en', true))
+    })
+    expect(
+      screen.queryByRole('group', { name: 'Explanation language' })
+    ).toBeNull()
+
+    // Focus triggers a fresh read for the new account; a newer tab broadcast beats the delayed tab reply.
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await waitFor(() => expect(prefsCall).toBe(2))
+    await hear({ ...changed('en'), switchEnabled: true }, TAB)
+    await act(async () => {
+      resolveTab({ explanationLanguage: 'zh-Hans', switchEnabled: true })
+    })
+
+    await waitFor(async () => expect(await pressed('English')).toBe('true'))
+    clickSentenceWord(SENTENCE, 'mice')
+    await waitFor(() =>
+      expect(sentByType('getOneWord')).toEqual([
+        [
+          expect.objectContaining({
+            type: 'getOneWord',
+            word: 'mice',
+            explanationLanguage: 'en',
+          }),
+        ],
+      ])
+    )
+  })
+
+  it('shows the Explanations alert on a failed word click, sends zero lookups until retry succeeds, and clears the alert', async () => {
+    seedSentence()
+    let failPrefs = true
+    send.mockImplementation(async (message: { type: string; word?: string }) => {
+      if (message.type === 'learningAccess') {
+        return { access: 'signed-in', subject: 'user-a' }
+      }
+      if (message.type === 'getPreferences') {
+        return failPrefs ? { success: false } : switchPrefs('zh-Hans', false)
+      }
+      if (message.type === 'getOneWord') {
+        return wordReply(message.word!, 'zh-Hans')
+      }
+      if (message.type === 'translateWordInContext') {
+        return { success: true, chinese: '老鼠' }
+      }
+      return { success: true }
+    })
+
+    render(<SidePanel />)
+    await screen.findByText(SENTENCE)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('group', { name: 'Explanation language' })
+      ).toBeNull()
+    )
+
+    // Clicking a word when recovery fails shows the alert even with the switch absent.
+    clickSentenceWord(SENTENCE, 'mice')
+    expect(await screen.findByRole('alert')).toHaveTextContent(LOAD_ALERT)
+    expect(
+      screen.queryByRole('group', { name: 'Explanation language' })
+    ).toBeNull()
+    expect(sentByType('getOneWord')).toHaveLength(0)
+
+    // Restoring preferences and clicking again retries, clears the alert, and runs one counted lookup.
+    failPrefs = false
+    clickSentenceWord(SENTENCE, 'mice')
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    await waitFor(() => expect(sentByType('getOneWord')).toHaveLength(1))
+    expect(sentByType('getOneWord')[0][0]).toMatchObject({
+      type: 'getOneWord',
+      word: 'mice',
+      explanationLanguage: 'zh-Hans',
+    })
+  })
+
+  it('follows the signed-out path on recovery with zero dictionary or translation requests', async () => {
+    seedSentence()
+    send.mockImplementation(async (message: { type: string }) => {
+      if (message.type === 'getPreferences') {
+        return { success: false, sessionExpired: true, error: 'Not signed in' }
+      }
+      return { success: true }
+    })
+
+    render(<SidePanel />)
+    await screen.findByText(SENTENCE)
+
+    // Focus recovery while signed out sends no dictionary or translation requests.
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    // Explicit word click while signed out sends no dictionary or translation requests and no load-failed alert.
+    await act(async () => {
+      clickSentenceWord(SENTENCE, 'mice')
+    })
+
+    expect(
+      screen.queryByRole('group', { name: 'Explanation language' })
+    ).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(sentByType('getOneWord')).toHaveLength(0)
+    expect(sentByType('translateSentence')).toHaveLength(0)
+    expect(sentByType('translateSentenceWithWords')).toHaveLength(0)
+    expect(sentByType('translateWordInContext')).toHaveLength(0)
   })
 })
