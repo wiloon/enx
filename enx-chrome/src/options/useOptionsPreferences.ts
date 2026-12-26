@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { afterRead, openingState } from '@/lib/explanationLanguage'
+import { watchPageReturn } from '@/lib/pageReturn'
 import {
   fetchPreferences,
   readCachedPreferences,
@@ -29,9 +30,7 @@ export function useOptionsPreferenceState() {
   const scope = useRef(preferenceScope())
 
   useEffect(() => {
-    // A return can deliver focus and visibility in separate browser tasks.
-    let lastSignal: 'focus' | 'visible' | undefined
-    const left = () => { lastSignal = undefined }
+    let resetReturn = () => {}
     const clearAccount = (read: 'loading' | 'signed-out' = 'loading') => {
       scope.current = preferenceScope()
       setState({ ...openingState(null), read })
@@ -42,7 +41,7 @@ export function useOptionsPreferenceState() {
       scope.current.publication++
       setState(previous => afterRead(previous, { ok: true, data: preferences }))
     }, () => {
-      left()
+      resetReturn()
       clearAccount()
     })
     const opening = scope.current
@@ -77,27 +76,15 @@ export function useOptionsPreferenceState() {
       }
     })
 
-    const returned = (signal: NonNullable<typeof lastSignal>) => {
-      if (lastSignal && lastSignal !== signal) {
-        lastSignal = undefined
-        return
-      }
-      // Visibility in an unfocused window is independent of a later focus.
-      lastSignal = signal === 'visible' && !document.hasFocus() ? undefined : signal
+    const pageReturn = watchPageReturn(() => {
       void load(refreshPreferences)
-    }
-    const focus = () => returned('focus')
-    const visibility = () => document.visibilityState === 'visible' ? returned('visible') : left()
-    window.addEventListener('blur', left)
-    window.addEventListener('focus', focus)
-    document.addEventListener('visibilitychange', visibility)
+    })
+    resetReturn = pageReturn.reset
     void load(fetchPreferences)
     return () => {
       scope.current = preferenceScope()
       stopWatching()
-      window.removeEventListener('blur', left)
-      window.removeEventListener('focus', focus)
-      document.removeEventListener('visibilitychange', visibility)
+      pageReturn.stop()
     }
   }, [])
 

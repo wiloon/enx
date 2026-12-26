@@ -11,6 +11,8 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
   const [initialized, setInitialized] = useState(tabId === undefined)
   const [current, setCurrent] = useState<ExplanationLanguage | undefined>()
   const [switchEnabled, setSwitchEnabled] = useState<boolean>()
+  const currentRef = useRef<ExplanationLanguage | undefined>(undefined)
+  const switchEnabledRef = useRef<boolean | undefined>(undefined)
   const readId = useRef(0)
   // A click on a tab nobody listens on only changes the display. Until a read
   // answers, the tab may still turn out to listen.
@@ -19,6 +21,16 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
   const unsent = useRef<ExplanationLanguage | undefined>(undefined)
   // A read that started before a broadcast must not overwrite that broadcast.
   const broadcastGeneration = useRef(0)
+
+  const updateCurrent = useCallback((next: ExplanationLanguage | undefined) => {
+    currentRef.current = next
+    setCurrent(next)
+  }, [])
+
+  const updateSwitchEnabled = useCallback((next: boolean | undefined) => {
+    switchEnabledRef.current = next
+    setSwitchEnabled(next)
+  }, [])
 
   const sendSet = useCallback(
     (language: ExplanationLanguage) => {
@@ -36,56 +48,78 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
     [tabId]
   )
 
-  const refresh = useCallback(() => {
-    if (tabId === undefined) return
+  const invalidateReads = useCallback(() => {
+    readId.current++
+  }, [])
+
+  const refresh = useCallback((): Promise<{
+    current: ExplanationLanguage | undefined
+    switchEnabled: boolean | undefined
+  }> => {
+    const snapshot = () => ({
+      current: currentRef.current,
+      switchEnabled: switchEnabledRef.current,
+    })
+    if (tabId === undefined) {
+      return Promise.resolve({ current: undefined, switchEnabled: undefined })
+    }
     const started = broadcastGeneration.current
     const reading = ++readId.current
     reachable.current = 'unknown'
-    chrome.tabs
-      .sendMessage(tabId, { action: 'getCurrentExplanationLanguage' })
+    return chrome.tabs
+      .sendMessage(tabId, {
+        action: 'getCurrentExplanationLanguage',
+      })
       .then(
-        (response: { explanationLanguage?: unknown; switchEnabled?: boolean } | undefined) => {
-          if (reading !== readId.current) return
+        (
+          response:
+            | { explanationLanguage?: unknown; switchEnabled?: boolean }
+            | undefined
+        ) => {
+          if (reading !== readId.current) return snapshot()
           // Reachability holds even when a newer value makes this read stale.
           reachable.current = 'yes'
           setInitialized(true)
-          if (started !== broadcastGeneration.current) return
+          if (started !== broadcastGeneration.current) return snapshot()
           const pending = unsent.current
           unsent.current = undefined
           if (pending && response?.switchEnabled !== false) {
             sendSet(pending)
-            return
+            return snapshot()
           }
-          setCurrent(asExplanationLanguage(response?.explanationLanguage))
-          setSwitchEnabled(response?.switchEnabled)
+          const nextCurrent = asExplanationLanguage(response?.explanationLanguage)
+          updateCurrent(nextCurrent)
+          updateSwitchEnabled(response?.switchEnabled)
+          return { current: nextCurrent, switchEnabled: response?.switchEnabled }
         },
         () => {
-          if (reading !== readId.current) return
+          if (reading !== readId.current) return snapshot()
           reachable.current = 'no'
           setInitialized(true)
-          if (started !== broadcastGeneration.current) return
+          if (started !== broadcastGeneration.current) return snapshot()
           const pending = unsent.current
           unsent.current = undefined
-          setSwitchEnabled(undefined)
-          if (pending) return
-          setCurrent(undefined)
+          updateSwitchEnabled(undefined)
+          if (pending) return { current: currentRef.current, switchEnabled: undefined }
+          updateCurrent(undefined)
+          return { current: undefined, switchEnabled: undefined }
         }
       )
-  }, [tabId, sendSet])
+  }, [tabId, sendSet, updateCurrent, updateSwitchEnabled])
 
   useEffect(() => {
     if (tabId === undefined) return
-    refresh()
+    void refresh()
     const onActivated = (info: { tabId: number }) => {
       if (info.tabId === tabId) {
         setInitialized(false)
-        refresh()
+        void refresh()
       }
     }
     const onUpdated = (id: number, changeInfo: { status?: string }) => {
       if (id === tabId && changeInfo.status === 'complete') {
         setInitialized(false)
-        refresh()
+        void refresh()
       }
     }
     // Listens only: the background is the one replier to runtime messages.
@@ -96,34 +130,35 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
       if (message?.type !== 'currentExplanationLanguageChanged') return
       if (sender?.tab?.id !== tabId) return
       const language = asExplanationLanguage(message.explanationLanguage)
-      if (message.switchEnabled !== undefined) setSwitchEnabled(message.switchEnabled)
+      if (message.switchEnabled !== undefined) updateSwitchEnabled(message.switchEnabled)
       setInitialized(true)
       broadcastGeneration.current++
       reachable.current = 'yes'
       // The tab's own newer value wins over a click still waiting to be sent.
       unsent.current = undefined
-      setCurrent(language)
+      updateCurrent(language)
     }
     chrome.tabs.onActivated.addListener(onActivated)
     chrome.tabs.onUpdated.addListener(onUpdated)
     chrome.runtime.onMessage.addListener(onMessage)
     return () => {
+      invalidateReads()
       unsent.current = undefined
       chrome.tabs.onActivated.removeListener(onActivated)
       chrome.tabs.onUpdated.removeListener(onUpdated)
       chrome.runtime.onMessage.removeListener(onMessage)
     }
-  }, [tabId, refresh])
+  }, [tabId, refresh, updateCurrent, updateSwitchEnabled, invalidateReads])
 
   const choose = useCallback(
     (language: ExplanationLanguage) => {
       if (switchEnabled === false) return
-      setCurrent(language)
+      updateCurrent(language)
       if (reachable.current === 'unknown') unsent.current = language
       else if (reachable.current === 'yes') sendSet(language)
     },
-    [sendSet, switchEnabled]
+    [sendSet, switchEnabled, updateCurrent]
   )
 
-  return { current, choose, switchEnabled, initialized }
+  return { current, choose, switchEnabled, initialized, refresh }
 }
