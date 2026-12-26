@@ -25,14 +25,12 @@ export default function CurrentExplanationLanguage({ language }: {
 
   return (
     <div className="mx-4 flex flex-col items-start gap-1 border-b border-border py-2 text-xs text-muted-foreground">
-      {enabled ? (
-        <div className="flex items-center gap-2">
-          <span className="font-medium text-foreground">Explanations</span>
-          <ExplanationLanguageSwitch shown={shown ?? null} onChoose={choose} />
-        </div>
-      ) : (
+      <div className="flex items-center gap-2">
         <span className="font-medium text-foreground">Explanations</span>
-      )}
+        {enabled && (
+          <ExplanationLanguageSwitch shown={shown ?? null} onChoose={choose} />
+        )}
+      </div>
       {loadFailed && (
         <span role="alert" className="text-destructive">
           {LOAD_FAILED_MESSAGE}
