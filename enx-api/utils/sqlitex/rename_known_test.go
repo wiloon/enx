@@ -21,15 +21,17 @@ func openTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
+const uncommentedAlreadyAcquaintedUserDictsDDL = `CREATE TABLE user_dicts (
+		user_id TEXT NOT NULL, word_id TEXT NOT NULL,
+		query_count INTEGER DEFAULT 0, already_acquainted INTEGER DEFAULT 0,
+		created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, word_id))`
+
 // #135: user_dicts.already_acquainted is renamed to known in place, keeping
 // each user's flag.
 func TestRenameUserDictsKnownColumn_KeepsTheFlag(t *testing.T) {
 	db := openTestDB(t)
-	if err := db.Exec(`CREATE TABLE user_dicts (
-		user_id TEXT NOT NULL, word_id TEXT NOT NULL,
-		query_count INTEGER DEFAULT 0, already_acquainted INTEGER DEFAULT 0,
-		created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-		PRIMARY KEY (user_id, word_id))`).Error; err != nil {
+	if err := db.Exec(uncommentedAlreadyAcquaintedUserDictsDDL).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Exec(`INSERT INTO user_dicts VALUES ('u1','w1',3,1,100,200), ('u1','w2',1,0,100,200)`).Error; err != nil {
@@ -43,6 +45,16 @@ func TestRenameUserDictsKnownColumn_KeepsTheFlag(t *testing.T) {
 		t.Fatalf("AutoMigrate after rename: %v", err)
 	}
 
+	assertRenamedUserDictRows(t, db)
+
+	// A second start is a no-op.
+	if err := renameUserDictsKnownColumn(); err != nil {
+		t.Fatalf("second rename: %v", err)
+	}
+}
+
+func assertRenamedUserDictRows(t *testing.T, db *gorm.DB) {
+	t.Helper()
 	var rows []UserDict
 	if err := db.Order("word_id").Find(&rows).Error; err != nil {
 		t.Fatal(err)
@@ -52,11 +64,6 @@ func TestRenameUserDictsKnownColumn_KeepsTheFlag(t *testing.T) {
 	}
 	if db.Migrator().HasColumn(&UserDict{}, "already_acquainted") {
 		t.Fatal("already_acquainted still present")
-	}
-
-	// A second start is a no-op.
-	if err := renameUserDictsKnownColumn(); err != nil {
-		t.Fatalf("second rename: %v", err)
 	}
 }
 
