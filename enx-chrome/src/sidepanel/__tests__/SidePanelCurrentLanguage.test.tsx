@@ -553,6 +553,45 @@ describe('explanation language recovery', () => {
           },
   })
 
+  const mockRecoverySend = (options: {
+    getPreferences: () => unknown | Promise<unknown>
+    learningAccess?: () => unknown
+    translateSentenceWithWords?: () => unknown
+  }) => {
+    send.mockImplementation(
+      async (message: {
+        type: string
+        word?: string
+        explanationLanguage?: string
+      }) => {
+        if (message.type === 'learningAccess') {
+          return options.learningAccess
+            ? options.learningAccess()
+            : { access: 'signed-in', subject: 'user-a' }
+        }
+        if (message.type === 'getPreferences') {
+          return options.getPreferences()
+        }
+        if (message.type === 'getOneWord') {
+          return wordReply(
+            message.word!,
+            (message.explanationLanguage as 'zh-Hans' | 'en') ?? 'zh-Hans'
+          )
+        }
+        if (
+          message.type === 'translateSentenceWithWords' &&
+          options.translateSentenceWithWords
+        ) {
+          return options.translateSentenceWithWords()
+        }
+        if (message.type === 'translateWordInContext') {
+          return { success: true, chinese: '老鼠' }
+        }
+        return { success: true }
+      }
+    )
+  }
+
   it.each([
     {
       label: 'temporary English tab choice with a Chinese preference',
@@ -571,33 +610,20 @@ describe('explanation language recovery', () => {
     async ({ tabChoice, expectedButton, expectedLanguage }) => {
       let accountSubject: string | null = 'user-a'
       const order: string[] = []
-      send.mockImplementation(async (message: { type: string; word?: string; explanationLanguage?: string }) => {
-        if (message.type === 'learningAccess') {
-          return accountSubject
+      mockRecoverySend({
+        learningAccess: () =>
+          accountSubject
             ? { access: 'signed-in', subject: accountSubject }
-            : { access: 'signed-out' }
-        }
-        if (message.type === 'getPreferences') {
+            : { access: 'signed-out' },
+        getPreferences: () => {
           order.push('preferences')
           return switchPrefs('zh-Hans')
-        }
-        if (message.type === 'getOneWord') {
-          return wordReply(
-            message.word!,
-            (message.explanationLanguage as 'zh-Hans' | 'en') ?? 'zh-Hans'
-          )
-        }
-        if (message.type === 'translateSentenceWithWords') {
-          return {
-            success: true,
-            chinese: '猫很快追老鼠。',
-            words: [{ word: 'cats', chinese: '猫' }],
-          }
-        }
-        if (message.type === 'translateWordInContext') {
-          return { success: true, chinese: '老鼠' }
-        }
-        return { success: true }
+        },
+        translateSentenceWithWords: () => ({
+          success: true,
+          chinese: '猫很快追老鼠。',
+          words: [{ word: 'cats', chinese: '猫' }],
+        }),
       })
       tabsSend().mockImplementation(async (tabId: number, message: { action: string }) => {
         if (message.action === 'getCurrentExplanationLanguage') {
@@ -728,23 +754,9 @@ describe('explanation language recovery', () => {
     let switchAllowed = true
     let failPrefs = false
 
-    send.mockImplementation(async (message: { type: string; word?: string; explanationLanguage?: string }) => {
-      if (message.type === 'learningAccess') {
-        return { access: 'signed-in', subject: 'user-a' }
-      }
-      if (message.type === 'getPreferences') {
-        return failPrefs ? { success: false } : switchPrefs('zh-Hans', switchAllowed)
-      }
-      if (message.type === 'getOneWord') {
-        return wordReply(
-          message.word!,
-          (message.explanationLanguage as 'zh-Hans' | 'en') ?? 'zh-Hans'
-        )
-      }
-      if (message.type === 'translateWordInContext') {
-        return { success: true, chinese: '老鼠' }
-      }
-      return { success: true }
+    mockRecoverySend({
+      getPreferences: () =>
+        failPrefs ? { success: false } : switchPrefs('zh-Hans', switchAllowed),
     })
     tabsSend().mockImplementation((_tabId: number, message: { action: string }) => {
       if (message.action === 'getCurrentExplanationLanguage') {
@@ -822,23 +834,16 @@ describe('explanation language recovery', () => {
     let prefsCall = 0
     let resolveTab!: (value: unknown) => void
 
-    send.mockImplementation((message: { type: string; word?: string; explanationLanguage?: string }) => {
-      if (message.type === 'learningAccess') {
-        return Promise.resolve({ access: 'signed-in', subject: 'user-a' })
-      }
-      if (message.type === 'getPreferences') {
+    mockRecoverySend({
+      getPreferences: () => {
         prefsCall++
         if (prefsCall === 1) {
           return new Promise(resolve => {
             resolveStalePrefs = resolve
           })
         }
-        return Promise.resolve(switchPrefs('zh-Hans', true))
-      }
-      if (message.type === 'getOneWord') {
-        return Promise.resolve(wordReply(message.word!, 'en'))
-      }
-      return Promise.resolve({ success: true })
+        return switchPrefs('zh-Hans', true)
+      },
     })
     tabsSend().mockImplementation((_tabId: number, message: { action: string }) => {
       if (message.action === 'getCurrentExplanationLanguage') {
@@ -890,20 +895,9 @@ describe('explanation language recovery', () => {
   it('shows the Explanations alert on a failed word click, sends zero lookups until retry succeeds, and clears the alert', async () => {
     seedSentence()
     let failPrefs = true
-    send.mockImplementation(async (message: { type: string; word?: string }) => {
-      if (message.type === 'learningAccess') {
-        return { access: 'signed-in', subject: 'user-a' }
-      }
-      if (message.type === 'getPreferences') {
-        return failPrefs ? { success: false } : switchPrefs('zh-Hans', false)
-      }
-      if (message.type === 'getOneWord') {
-        return wordReply(message.word!, 'zh-Hans')
-      }
-      if (message.type === 'translateWordInContext') {
-        return { success: true, chinese: '老鼠' }
-      }
-      return { success: true }
+    mockRecoverySend({
+      getPreferences: () =>
+        failPrefs ? { success: false } : switchPrefs('zh-Hans', false),
     })
 
     render(<SidePanel />)
