@@ -18,7 +18,8 @@ enx-api/
 ├── server/           # Composition root: wires dependencies, mounts each domain's routes
 ├── middleware/, config/, metrics/      # Cross-cutting edges
 ├── schema/           # All gorm table models, the AutoMigrate list and startup migrations (now in utils/sqlitex)
-└── utils/            # Shared infrastructure; becoming platform/ (logger, password, sqlitex connection), which imports no domain package
+├── platform/         # Shared infrastructure (logger, password, signal, httpjson, httpquery, …), which imports no domain package
+└── utils/            # Legacy shared utilities (sqlitex connection; moving to platform/sqlitex and schema/)
 ```
 
 `handlers/`, `repo/` and `enx/` are legacy being emptied. Move code out of them; never add to them.

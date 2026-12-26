@@ -9,7 +9,7 @@ import (
 	"enx-api/middleware"
 	"enx-api/platform/httpjson"
 	"enx-api/platform/httpquery"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	"github.com/gin-gonic/gin"
 )

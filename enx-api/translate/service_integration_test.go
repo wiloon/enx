@@ -11,7 +11,7 @@ import (
 
 	"enx-api/config"
 	"enx-api/ecdict"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"

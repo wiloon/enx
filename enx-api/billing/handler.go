@@ -12,7 +12,7 @@ import (
 	"enx-api/billing/credit"
 	"enx-api/billing/subscription"
 	"enx-api/middleware"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	billingstripe "enx-api/billing/stripe"
 

@@ -9,8 +9,8 @@ import (
 
 	"enx-api/dictionary"
 	"enx-api/middleware"
+	"enx-api/platform/logger"
 	"enx-api/review"
-	"enx-api/utils/logger"
 
 	"github.com/gin-gonic/gin"
 )

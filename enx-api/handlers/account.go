@@ -6,7 +6,7 @@ import (
 
 	"enx-api/account"
 	"enx-api/middleware"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	"github.com/gin-gonic/gin"
 )

@@ -10,7 +10,7 @@ import (
 	"enx-api/aitranslate"
 	"enx-api/aitranslate/deepseek"
 	"enx-api/billing/credit"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"

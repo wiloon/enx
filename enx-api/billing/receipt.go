@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	"enx-api/billing/webhookevent"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	"github.com/gin-gonic/gin"
 )

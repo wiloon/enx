@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"enx-api/dictionary"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	_ "github.com/glebarez/go-sqlite"
 )

@@ -10,7 +10,7 @@ import (
 
 	"enx-api/middleware"
 	"enx-api/platform/httpjson"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // Handler serves user feedback over HTTP (ADR-076).

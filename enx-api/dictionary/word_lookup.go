@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"enx-api/platform/logger"
 	"enx-api/stats"
-	"enx-api/utils/logger"
 )
 
 // ErrWordNotFound: the word id names no word.

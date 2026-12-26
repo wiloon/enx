@@ -29,7 +29,7 @@ import (
 	"github.com/google/uuid"
 
 	"enx-api/dictionary"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // Kind is what a feedback record is about (ADR-076 Decision 1).

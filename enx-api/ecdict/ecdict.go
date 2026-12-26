@@ -2,7 +2,7 @@ package ecdict
 
 import (
 	"context"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 	"errors"
 	"fmt"
 	"os"

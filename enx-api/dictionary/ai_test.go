@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"enx-api/ailimit"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"

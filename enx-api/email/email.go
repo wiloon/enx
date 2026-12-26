@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 	"errors"
 	"fmt"
 	"html"

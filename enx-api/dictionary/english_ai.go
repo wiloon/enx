@@ -3,7 +3,7 @@ package dictionary
 import (
 	"context"
 
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // EnglishAIRow is one shared English-English AI definition (ADR-135).

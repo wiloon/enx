@@ -20,8 +20,8 @@ import (
 	"enx-api/billing/portalsession"
 	"enx-api/billing/subscription"
 	"enx-api/config"
+	"enx-api/platform/logger"
 	"enx-api/repo"
-	"enx-api/utils/logger"
 	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
 

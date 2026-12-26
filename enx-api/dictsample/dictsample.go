@@ -34,7 +34,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // Source names the layer that answered a lookup.
