@@ -114,7 +114,9 @@ describe('real speaker controls: exact word form, fallback and attribution', () 
   })
 
   afterEach(() => {
-    stopChromePronunciation()
+    act(() => {
+      stopChromePronunciation()
+    })
     playSpy.mockRestore()
     pauseSpy.mockRestore()
     loadSpy.mockRestore()
