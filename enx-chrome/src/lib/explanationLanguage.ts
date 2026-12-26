@@ -247,7 +247,11 @@ export const panelExplanationLanguage = (
     current: ExplanationLanguage | undefined
     switchEnabled: boolean | undefined
     initialized: boolean
-  }
+  },
+  // A recovery read has confirmed the server policy and is still waiting for
+  // the tab. The previous tab snapshot must not resolve a language or show
+  // the switch.
+  tabPending = false
 ) => {
   const preference = asExplanationLanguage(
     state.preferences?.explanationLanguage?.effective
@@ -255,6 +259,9 @@ export const panelExplanationLanguage = (
   const policyConfirmed = state.read === 'ready' && state.preferences !== null
   const policyAllowsSwitch =
     policyConfirmed && explanationLanguageSwitchEnabled(state.preferences)
+  if (tabPending && policyAllowsSwitch) {
+    return { preference, enabled: false, shown: undefined, effective: undefined }
+  }
   const enabled = policyAllowsSwitch && tab.switchEnabled !== false
   const shown = (enabled ? tab.current : undefined) ?? preference
   const effective = policyConfirmed

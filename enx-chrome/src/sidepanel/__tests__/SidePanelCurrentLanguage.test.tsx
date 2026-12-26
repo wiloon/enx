@@ -539,6 +539,7 @@ describe('explanation language recovery', () => {
     ecp:
       language === 'en'
         ? {
+            Id: `word-${word}`,
             English: word,
             Chinese: '',
             Pronunciation: '',
@@ -546,6 +547,7 @@ describe('explanation language recovery', () => {
             Senses: [{ pos: 'noun', gloss: `meaning of ${word}` }],
           }
         : {
+            Id: `word-${word}`,
             English: word,
             Chinese: `中文-${word}`,
             Pronunciation: '',
@@ -578,6 +580,9 @@ describe('explanation language recovery', () => {
             (message.explanationLanguage as 'zh-Hans' | 'en') ?? 'zh-Hans'
           )
         }
+        if (message.type === 'recordWordLookup') {
+          return { success: true, queryCount: 1, known: false }
+        }
         if (
           message.type === 'translateSentenceWithWords' &&
           options.translateSentenceWithWords
@@ -589,6 +594,25 @@ describe('explanation language recovery', () => {
         }
         return { success: true }
       }
+    )
+  }
+
+  const expectCountedLookup = async (word: string, language: 'zh-Hans' | 'en') => {
+    await waitFor(() =>
+      expect(sentByType('getOneWord')).toEqual([
+        [
+          expect.objectContaining({
+            type: 'getOneWord',
+            word,
+            explanationLanguage: language,
+          }),
+        ],
+      ])
+    )
+    await waitFor(() =>
+      expect(sentByType('recordWordLookup')).toEqual([
+        [expect.objectContaining({ type: 'recordWordLookup', wordId: `word-${word}` })],
+      ])
     )
   }
 
@@ -751,8 +775,8 @@ describe('explanation language recovery', () => {
     tabValue[TAB] = 'en'
     let resolveDelayedTab!: (value: unknown) => void
     let tabCalls = 0
-    let switchAllowed = true
-    let failPrefs = false
+    let switchAllowed = false
+    let failPrefs = true
 
     mockRecoverySend({
       getPreferences: () =>
@@ -773,12 +797,7 @@ describe('explanation language recovery', () => {
 
     render(<SidePanel />)
     await screen.findByText('Cats chase mice fast.')
-
-    // Account invalidation + cleared visit language triggers loss.
-    switchAllowed = false
-    failPrefs = true
-    await hear({ action: 'accountInvalidated' }, TAB)
-    await hear({ type: 'currentExplanationLanguageChanged' }, TAB)
+    await waitFor(() => expect(sentByType('getPreferences')).toHaveLength(1))
     expect(
       screen.queryByRole('group', { name: 'Explanation language' })
     ).toBeNull()
@@ -787,23 +806,33 @@ describe('explanation language recovery', () => {
     await act(async () => {
       window.dispatchEvent(new Event('focus'))
     })
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('group', { name: 'Explanation language' })
-      ).toBeNull()
-    )
+    await waitFor(() => expect(sentByType('getPreferences')).toHaveLength(2))
+    expect(
+      screen.queryByRole('group', { name: 'Explanation language' })
+    ).toBeNull()
 
-    // Restore server with switching disabled.
+    // Restore server with switching disabled. No broadcast yet, so the
+    // outstanding tab read is still the current one.
     failPrefs = false
     await act(async () => {
       window.dispatchEvent(new Event('blur'))
       window.dispatchEvent(new Event('focus'))
     })
+    await waitFor(() => expect(sentByType('getPreferences')).toHaveLength(3))
+    await waitFor(() => expect(resolveDelayedTab).toBeDefined())
 
-    // Delayed enabled tab reply arrives after server confirmed disabled.
     await act(async () => {
       resolveDelayedTab({ explanationLanguage: 'en', switchEnabled: true })
     })
+    expect(
+      screen.queryByRole('group', { name: 'Explanation language' })
+    ).toBeNull()
+    expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
+
+    await hear(
+      { type: 'currentExplanationLanguageChanged', explanationLanguage: 'en', switchEnabled: true },
+      TAB
+    )
     expect(
       screen.queryByRole('group', { name: 'Explanation language' })
     ).toBeNull()
@@ -813,17 +842,7 @@ describe('explanation language recovery', () => {
     expect(screen.getByText('Cats chase mice fast.')).toBeVisible()
     expect(screen.getByText('domestic felines')).toBeVisible()
     clickSentenceWord(SENTENCE, 'mice')
-    await waitFor(() =>
-      expect(sentByType('getOneWord')).toEqual([
-        [
-          expect.objectContaining({
-            type: 'getOneWord',
-            word: 'mice',
-            explanationLanguage: 'zh-Hans',
-          }),
-        ],
-      ])
-    )
+    await expectCountedLookup('mice', 'zh-Hans')
     expect(screen.getByText('中文-mice')).toBeVisible()
     expect(screen.getByText('domestic felines')).toBeVisible()
   })
@@ -879,17 +898,7 @@ describe('explanation language recovery', () => {
 
     await waitFor(async () => expect(await pressed('English')).toBe('true'))
     clickSentenceWord(SENTENCE, 'mice')
-    await waitFor(() =>
-      expect(sentByType('getOneWord')).toEqual([
-        [
-          expect.objectContaining({
-            type: 'getOneWord',
-            word: 'mice',
-            explanationLanguage: 'en',
-          }),
-        ],
-      ])
-    )
+    await expectCountedLookup('mice', 'en')
   })
 
   it('shows the Explanations alert on a failed word click, sends zero lookups until retry succeeds, and clears the alert', async () => {
@@ -902,11 +911,10 @@ describe('explanation language recovery', () => {
 
     render(<SidePanel />)
     await screen.findByText(SENTENCE)
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('group', { name: 'Explanation language' })
-      ).toBeNull()
-    )
+    await waitFor(() => expect(sentByType('getPreferences')).toHaveLength(1))
+    expect(
+      screen.queryByRole('group', { name: 'Explanation language' })
+    ).toBeNull()
 
     // Clicking a word when recovery fails shows the alert even with the switch absent.
     clickSentenceWord(SENTENCE, 'mice')
@@ -915,17 +923,13 @@ describe('explanation language recovery', () => {
       screen.queryByRole('group', { name: 'Explanation language' })
     ).toBeNull()
     expect(sentByType('getOneWord')).toHaveLength(0)
+    expect(sentByType('recordWordLookup')).toHaveLength(0)
 
     // Restoring preferences and clicking again retries, clears the alert, and runs one counted lookup.
     failPrefs = false
     clickSentenceWord(SENTENCE, 'mice')
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
-    await waitFor(() => expect(sentByType('getOneWord')).toHaveLength(1))
-    expect(sentByType('getOneWord')[0][0]).toMatchObject({
-      type: 'getOneWord',
-      word: 'mice',
-      explanationLanguage: 'zh-Hans',
-    })
+    await expectCountedLookup('mice', 'zh-Hans')
   })
 
   it('follows the signed-out path on recovery with zero dictionary or translation requests', async () => {
@@ -939,23 +943,221 @@ describe('explanation language recovery', () => {
 
     render(<SidePanel />)
     await screen.findByText(SENTENCE)
+    await waitFor(() => expect(sentByType('getPreferences')).toHaveLength(1))
+    await act(async () => {
+      await Promise.resolve()
+    })
 
-    // Focus recovery while signed out sends no dictionary or translation requests.
+    // Focus recovery while signed out reads preferences again and sends no lookup.
     await act(async () => {
       window.dispatchEvent(new Event('focus'))
     })
-    // Explicit word click while signed out sends no dictionary or translation requests and no load-failed alert.
+    await waitFor(() => expect(sentByType('getPreferences')).toHaveLength(2))
+
+    // Explicit word click while signed out reads again, still with no lookup or alert.
     await act(async () => {
       clickSentenceWord(SENTENCE, 'mice')
     })
+    await waitFor(() => expect(sentByType('getPreferences')).toHaveLength(3))
 
     expect(
       screen.queryByRole('group', { name: 'Explanation language' })
     ).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(sentByType('getOneWord')).toHaveLength(0)
+    expect(sentByType('recordWordLookup')).toHaveLength(0)
     expect(sentByType('translateSentence')).toHaveLength(0)
     expect(sentByType('translateSentenceWithWords')).toHaveLength(0)
     expect(sentByType('translateWordInContext')).toHaveLength(0)
+  })
+
+  it('waits to look up a clicked word until the recovery tab read settles', async () => {
+    seedSentence()
+    tabValue[TAB] = 'en'
+    let accountSubject: string | null = 'user-a'
+    let resolveRecoveryTab!: (value: unknown) => void
+    let tabReads = 0
+    mockRecoverySend({
+      learningAccess: () =>
+        accountSubject
+          ? { access: 'signed-in', subject: accountSubject }
+          : { access: 'signed-out' },
+      getPreferences: () => switchPrefs('zh-Hans', true),
+    })
+    tabsSend().mockImplementation((_tabId: number, message: { action: string }) => {
+      if (message.action === 'getCurrentExplanationLanguage') {
+        tabReads++
+        if (tabReads === 1) {
+          return Promise.resolve({ explanationLanguage: 'en', switchEnabled: true })
+        }
+        return new Promise(resolve => {
+          resolveRecoveryTab = resolve
+        })
+      }
+      return Promise.resolve({ success: true })
+    })
+
+    render(<SidePanel />)
+    await waitFor(async () => expect(await pressed('English')).toBe('true'))
+
+    accountSubject = null
+    await act(async () => {
+      installed.fireStorageChange(
+        { [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData('zh-Hans')) } },
+        'local'
+      )
+    })
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'Explanation language' })).toBeNull()
+    )
+
+    accountSubject = 'user-a'
+    const prefsBefore = sentByType('getPreferences').length
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'))
+    })
+    await waitFor(() =>
+      expect(sentByType('getPreferences').length).toBe(prefsBefore + 1)
+    )
+    await waitFor(() => expect(resolveRecoveryTab).toBeDefined())
+    expect(screen.queryByRole('button', { name: 'English' })).toBeNull()
+
+    clickSentenceWord(SENTENCE, 'mice')
+    expect(sentByType('getOneWord')).toHaveLength(0)
+    expect(sentByType('recordWordLookup')).toHaveLength(0)
+
+    await act(async () => {
+      resolveRecoveryTab({ switchEnabled: true })
+    })
+    await expectCountedLookup('mice', 'zh-Hans')
+  })
+
+  it('drops a previous account tab reply and refreshes the tab when the replacement account confirms', async () => {
+    seedSentence()
+    const tabReads: Array<(value: unknown) => void> = []
+    mockRecoverySend({
+      getPreferences: () => switchPrefs('zh-Hans', true),
+    })
+    tabsSend().mockImplementation((_tabId: number, message: { action: string }) => {
+      if (message.action === 'getCurrentExplanationLanguage') {
+        return new Promise(resolve => {
+          tabReads.push(resolve)
+        })
+      }
+      return Promise.resolve({ success: true })
+    })
+
+    render(<SidePanel />)
+    await screen.findByText(SENTENCE)
+    await waitFor(() => expect(tabReads).toHaveLength(1))
+    await waitFor(() => expect(sentByType('getPreferences')).toHaveLength(1))
+
+    await hear({ action: 'accountChanged' }, TAB)
+    await act(async () => {
+      tabReads[0]({ explanationLanguage: 'en', switchEnabled: true })
+    })
+    expect(screen.queryByRole('button', { name: 'English' })).toBeNull()
+
+    await act(async () => {
+      installed.fireStorageChange(
+        {
+          [PREFERENCES_CACHE_KEY]: {
+            newValue: cached({
+              ...preferencesData('zh-Hans'),
+              explanationLanguageSwitch: { value: true, effective: true, editable: true },
+            }),
+          },
+        },
+        'local'
+      )
+    })
+    await waitFor(() => expect(tabReads).toHaveLength(2))
+    expect(
+      screen.queryByRole('button', { name: 'English' })?.getAttribute('aria-pressed')
+    ).not.toBe('true')
+
+    await act(async () => {
+      tabReads[1]({ switchEnabled: true })
+    })
+    await waitFor(async () => expect(await pressed('Simplified Chinese')).toBe('true'))
+    clickSentenceWord(SENTENCE, 'mice')
+    await expectCountedLookup('mice', 'zh-Hans')
+  })
+
+  it('stays quiet after a confirmed cache recovery until another word click fails', async () => {
+    seedSentence()
+    let failPrefs = true
+    let accountSubject: string | null = 'user-a'
+    mockRecoverySend({
+      learningAccess: () =>
+        accountSubject
+          ? { access: 'signed-in', subject: accountSubject }
+          : { access: 'signed-out' },
+      getPreferences: () =>
+        failPrefs ? { success: false } : switchPrefs('zh-Hans', true),
+    })
+
+    render(<SidePanel />)
+    await screen.findByText(SENTENCE)
+    await waitFor(() => expect(sentByType('getPreferences')).toHaveLength(1))
+
+    clickSentenceWord(SENTENCE, 'mice')
+    expect(await screen.findByRole('alert')).toHaveTextContent(LOAD_ALERT)
+
+    failPrefs = false
+    await act(async () => {
+      installed.fireStorageChange(
+        { [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData('zh-Hans')) } },
+        'local'
+      )
+    })
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    await waitFor(async () => expect(await pressed('Simplified Chinese')).toBe('true'))
+
+    accountSubject = null
+    await act(async () => {
+      installed.fireStorageChange(
+        { [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData('zh-Hans')) } },
+        'local'
+      )
+    })
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'Explanation language' })).toBeNull()
+    )
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('ignores a fenced word-click recovery after the account changes', async () => {
+    seedSentence()
+    let prefsCalls = 0
+    let resolveHung!: (value: unknown) => void
+    mockRecoverySend({
+      getPreferences: () => {
+        prefsCalls++
+        if (prefsCalls < 3) return { success: false }
+        return new Promise(resolve => {
+          resolveHung = resolve
+        })
+      },
+    })
+
+    render(<SidePanel />)
+    await screen.findByText(SENTENCE)
+    await waitFor(() => expect(prefsCalls).toBe(1))
+
+    clickSentenceWord(SENTENCE, 'mice')
+    expect(await screen.findByRole('alert')).toHaveTextContent(LOAD_ALERT)
+
+    clickSentenceWord(SENTENCE, 'mice')
+    await waitFor(() => expect(resolveHung).toBeDefined())
+
+    await hear({ action: 'accountChanged' }, TAB)
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+
+    await act(async () => {
+      resolveHung({ success: false })
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(sentByType('getOneWord')).toHaveLength(0)
   })
 })

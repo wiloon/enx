@@ -52,6 +52,16 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
     readId.current++
   }, [])
 
+  // Account loss drops an in-flight tab read and the previous account's snapshot.
+  const reset = useCallback(() => {
+    readId.current++
+    unsent.current = undefined
+    reachable.current = 'unknown'
+    updateCurrent(undefined)
+    updateSwitchEnabled(undefined)
+    setInitialized(tabId === undefined)
+  }, [tabId, updateCurrent, updateSwitchEnabled])
+
   const refresh = useCallback((): Promise<{
     current: ExplanationLanguage | undefined
     switchEnabled: boolean | undefined
@@ -160,5 +170,5 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
     [sendSet, switchEnabled, updateCurrent]
   )
 
-  return { current, choose, switchEnabled, initialized, refresh }
+  return { current, choose, switchEnabled, initialized, refresh, reset }
 }

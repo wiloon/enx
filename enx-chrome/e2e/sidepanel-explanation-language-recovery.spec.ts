@@ -70,7 +70,7 @@ test.describe('Side Panel explanation language recovery', () => {
     }, SENTENCE)
 
     const panel = await context.newPage()
-    await mockPanelMessages(panel, ['getOneWord'], {
+    await mockPanelMessages(panel, ['getOneWord', 'recordWordLookup'], {
       getPreferences: { success: false },
       getOneWord: {
         success: true,
@@ -127,6 +127,9 @@ test.describe('Side Panel explanation language recovery', () => {
     ).toHaveAttribute('aria-pressed', 'true')
     await expect(panel.getByTestId('sidepanel-card-mice')).toBeVisible()
     await expect(panel.getByTestId('sidepanel-card-mice')).toContainText('noun 老鼠')
-    expect(await sentPanelMessages(panel)).toEqual(['getOneWord'])
+    expect(await sentPanelMessages(panel)).toEqual([
+      'getOneWord',
+      'recordWordLookup',
+    ])
   })
 })
