@@ -7,12 +7,14 @@ const (
 	// KindCheckout: a completed Checkout records attribution and Customer
 	// ownership, and grants a top-up; never subscription credits.
 	KindCheckout Kind = "checkout"
-	// KindInvoicePaid: the only event that changes subscription credits.
+	// KindInvoicePaid: grants and resets subscription credits on paid invoices.
 	KindInvoicePaid Kind = "invoice_paid"
 	// KindRefund: ADR-049's refund and clawback rules.
 	KindRefund Kind = "refund"
-	// KindSnapshot: refreshes the subscription snapshot only; never grants
-	// or deducts credits.
+	// KindSnapshot: refreshes the subscription snapshot; never grants credits,
+	// classifies or accepts subscriptions, or moves the accepted pointer. For
+	// customer.subscription.deleted/updated on an ended accepted subscription,
+	// also expires its positive subscription pool (ADR-101).
 	KindSnapshot Kind = "snapshot"
 	// KindIgnore: no supported business effect; the task is ignored with
 	// the reason.
