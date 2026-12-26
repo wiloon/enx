@@ -80,15 +80,8 @@ func (InvoicePaid) Owner(ctx context.Context, userID string) (invoicepaid.Owner,
 	var o invoicepaid.Owner
 	err := sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		if o.Deletion, err = deletionState(tx, userID); err != nil {
+		if o.Revision, o.Deletion, err = ownerRevisionAndDeletion(tx, userID); err != nil {
 			return err
-		}
-		var exists bool
-		if o.Revision, exists, err = billingRevision(tx, userID); err != nil {
-			return err
-		}
-		if !exists && o.Deletion == acceptance.NoDeletion {
-			o.Deletion = acceptance.DeletionCompleted
 		}
 		if o.AcceptedID, err = acceptedPointer(tx, userID); err != nil {
 			return err

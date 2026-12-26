@@ -24,11 +24,16 @@ func expireSubscriptionInTx(t *testing.T, db *gorm.DB, userID, subscriptionID st
 	return expired
 }
 
-func TestExpireSubscriptionPoolZeroesPositiveBalanceAndPreservesOtherPools(t *testing.T) {
+func newSubscriptionExpiryTest(t *testing.T) (*gorm.DB, string, time.Time) {
+	t.Helper()
 	db := sqlitextest.Open(t)
 	userID := "u-" + t.Name()
 	seedCreditUser(t, db, userID)
-	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	return db, userID, time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+}
+
+func TestExpireSubscriptionPoolZeroesPositiveBalanceAndPreservesOtherPools(t *testing.T) {
+	db, userID, at := newSubscriptionExpiryTest(t)
 	future := at.Add(24 * time.Hour).Unix()
 	if err := db.Create(&sqlitex.CreditAccount{
 		UserId:              userID,
@@ -77,10 +82,7 @@ func TestExpireSubscriptionPoolZeroesPositiveBalanceAndPreservesOtherPools(t *te
 }
 
 func TestExpireSubscriptionPoolGuardsAgainstDuplicatesBySubscriptionKey(t *testing.T) {
-	db := sqlitextest.Open(t)
-	userID := "u-" + t.Name()
-	seedCreditUser(t, db, userID)
-	at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	db, userID, at := newSubscriptionExpiryTest(t)
 	if err := db.Create(&sqlitex.CreditAccount{
 		UserId:              userID,
 		SubscriptionBalance: 320,
@@ -122,10 +124,7 @@ func TestExpireSubscriptionPoolSkipsNonPositiveAndMissingAccount(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			db := sqlitextest.Open(t)
-			userID := "u-" + t.Name()
-			seedCreditUser(t, db, userID)
-			at := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+			db, userID, at := newSubscriptionExpiryTest(t)
 			if tc.seed {
 				if err := db.Create(&sqlitex.CreditAccount{
 					UserId:              userID,

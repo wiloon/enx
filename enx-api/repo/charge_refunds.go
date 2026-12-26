@@ -98,18 +98,29 @@ type ownerPoolState struct {
 	Pool                creditperiod.Pool
 }
 
+// ownerRevisionAndDeletion reads userID's billing revision and deletion state.
+// A user with no users row and no gate was deleted before the gate existed,
+// which reads as DeletionCompleted.
+func ownerRevisionAndDeletion(tx *gorm.DB, userID string) (int64, acceptance.Deletion, error) {
+	deletion, err := deletionState(tx, userID)
+	if err != nil {
+		return 0, acceptance.NoDeletion, err
+	}
+	revision, exists, err := billingRevision(tx, userID)
+	if err != nil {
+		return 0, acceptance.NoDeletion, err
+	}
+	if !exists && deletion == acceptance.NoDeletion {
+		deletion = acceptance.DeletionCompleted
+	}
+	return revision, deletion, nil
+}
+
 func readOwnerPoolState(tx *gorm.DB, userID string) (ownerPoolState, error) {
 	var s ownerPoolState
 	var err error
-	if s.Deletion, err = deletionState(tx, userID); err != nil {
+	if s.Revision, s.Deletion, err = ownerRevisionAndDeletion(tx, userID); err != nil {
 		return ownerPoolState{}, err
-	}
-	var exists bool
-	if s.Revision, exists, err = billingRevision(tx, userID); err != nil {
-		return ownerPoolState{}, err
-	}
-	if !exists && s.Deletion == acceptance.NoDeletion {
-		s.Deletion = acceptance.DeletionCompleted
 	}
 	if s.SubscriptionBalance, _, err = poolBalance(tx, userID, chargerefunded.PoolSubscription); err != nil {
 		return ownerPoolState{}, err

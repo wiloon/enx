@@ -103,6 +103,16 @@ func TestSnapshotRecordsTheLiveStripeStateAndTheItemsTier(t *testing.T) {
 	}
 }
 
+func handleSnapshot(t *testing.T, store *fakeStore, stripe *fakeStripe, eventType string) Effects {
+	t.Helper()
+	got := NewHandler(store, stripe, tierForPrice).Handle(context.Background(), task(eventType, sandboxSub))
+	e, ok := got.Effects.(Effects)
+	if got.Step != webhookevent.Handled || !ok {
+		t.Fatalf("Handle = %+v, want handled with snapshot effects", got)
+	}
+	return e
+}
+
 func TestSnapshotRecordsPendingUpdatesAndScheduledCancellations(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -120,13 +130,7 @@ func TestSnapshotRecordsPendingUpdatesAndScheduledCancellations(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := &fakeStore{subs: map[string]Subscription{sandboxSub: {Known: true, Version: 3}}}
 			stripe := &fakeStripe{live: map[string]Live{sandboxSub: liveOn(pricePro, tc.state)}}
-
-			got := NewHandler(store, stripe, tierForPrice).Handle(context.Background(), task(tc.eventType, sandboxSub))
-
-			e, ok := got.Effects.(Effects)
-			if got.Step != webhookevent.Handled || !ok {
-				t.Fatalf("Handle = %+v, want handled with snapshot effects", got)
-			}
+			e := handleSnapshot(t, store, stripe, tc.eventType)
 			if e.State != tc.state || e.Tier != "pro" {
 				t.Errorf("snapshot = %+v on tier %q, want %+v on pro", e.State, e.Tier, tc.state)
 			}
@@ -140,12 +144,7 @@ func TestSnapshotOfASubscriptionENXHasNoRowYetRecordsItUnattributed(t *testing.T
 	store := &fakeStore{subs: map[string]Subscription{}}
 	stripe := &fakeStripe{live: map[string]Live{sandboxSub: liveOn(pricePro, eligibility.Live{CurrentPeriodEnd: 1795507901})}}
 
-	got := NewHandler(store, stripe, tierForPrice).Handle(context.Background(), task("customer.subscription.updated", sandboxSub))
-
-	e, ok := got.Effects.(Effects)
-	if got.Step != webhookevent.Handled || !ok {
-		t.Fatalf("Handle = %+v, want handled with snapshot effects", got)
-	}
+	e := handleSnapshot(t, store, stripe, "customer.subscription.updated")
 	if e.Known || e.Version != 0 || e.SubscriptionID != sandboxSub {
 		t.Errorf("effects observe %s known=%v version=%d, want %s absent at version 0", e.SubscriptionID, e.Known, e.Version, sandboxSub)
 	}
@@ -235,11 +234,7 @@ func TestSnapshotExpiresSubscriptionPoolForEligibleEndedEvents(t *testing.T) {
 				}
 				stripe := &fakeStripe{live: map[string]Live{sandboxSub: liveOn(pricePro, eligibility.Live{Status: status, CurrentPeriodEnd: 1795507901})}}
 
-				got := NewHandler(store, stripe, tierForPrice).Handle(context.Background(), task(eventType, sandboxSub))
-				e, ok := got.Effects.(Effects)
-				if got.Step != webhookevent.Handled || !ok {
-					t.Fatalf("Handle = %+v, want handled with snapshot effects", got)
-				}
+				e := handleSnapshot(t, store, stripe, eventType)
 				want := &PoolExpiry{UserID: "user_1", AcceptedID: sandboxSub, Revision: 9}
 				if !reflect.DeepEqual(e.Expire, want) {
 					t.Errorf("Expire = %+v, want %+v", e.Expire, want)
@@ -276,11 +271,7 @@ func TestSnapshotSkipsPoolExpiryWhenConditionsDoNotHold(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := &fakeStore{subs: map[string]Subscription{sandboxSub: tc.sub}, owners: map[string]Owner{"user_1": tc.owner}}
 			stripe := &fakeStripe{live: map[string]Live{sandboxSub: liveOn(pricePro, tc.state)}}
-			got := NewHandler(store, stripe, tierForPrice).Handle(context.Background(), task(tc.eventType, sandboxSub))
-			e, ok := got.Effects.(Effects)
-			if got.Step != webhookevent.Handled || !ok {
-				t.Fatalf("Handle = %+v, want handled with snapshot effects", got)
-			}
+			e := handleSnapshot(t, store, stripe, tc.eventType)
 			if e.Expire != nil {
 				t.Errorf("Expire = %+v, want nil", e.Expire)
 			}
