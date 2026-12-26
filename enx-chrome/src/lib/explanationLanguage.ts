@@ -21,6 +21,8 @@ export const EXPLANATION_LANGUAGES = [
 ] as const
 
 export const SAVE_FAILED_MESSAGE = "Couldn't save the explanation language."
+export const LOAD_FAILED_MESSAGE =
+  "Couldn't load the explanation language. Click a word to try again."
 
 export type ExplanationLanguageChange =
   | { explanationLanguage: string; explanationLanguageSwitch?: never }
@@ -234,3 +236,33 @@ export const showsThisPageOnlyNote = (
   preference: ExplanationLanguage | undefined
 ): boolean =>
   current !== undefined && preference !== undefined && current !== preference
+
+// The side panel's derived language state from confirmed server preferences
+// and the tab's temporary choice. Switching stays unavailable while the server
+// policy is unconfirmed, and a confirmed disabled policy uses the saved
+// account language regardless of stale tab state.
+export const panelExplanationLanguage = (
+  state: ExplanationLanguageState,
+  tab: {
+    current: ExplanationLanguage | undefined
+    switchEnabled: boolean | undefined
+    initialized: boolean
+  }
+) => {
+  const preference = asExplanationLanguage(
+    state.preferences?.explanationLanguage?.effective
+  )
+  const policyConfirmed = state.read === 'ready' && state.preferences !== null
+  const policyAllowsSwitch =
+    policyConfirmed && explanationLanguageSwitchEnabled(state.preferences)
+  const enabled = policyAllowsSwitch && tab.switchEnabled !== false
+  const shown = (enabled ? tab.current : undefined) ?? preference
+  const effective = policyConfirmed
+    ? policyAllowsSwitch
+      ? tab.initialized
+        ? shown
+        : undefined
+      : preference
+    : undefined
+  return { preference, enabled, shown, effective }
+}
