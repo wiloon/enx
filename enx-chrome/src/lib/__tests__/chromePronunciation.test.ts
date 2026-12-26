@@ -45,6 +45,26 @@ describe('createChromePronunciationController', () => {
     jest.useRealTimers()
   })
 
+  function createPendingController(
+    requestId: string,
+    audio: jest.Mock = jest.fn()
+  ) {
+    const pending = deferred<PronunciationRecordingReply>()
+    const sendMessage = jest.fn(async (msg: { type: string }) => {
+      if (msg.type === 'getPronunciationRecording') return pending.promise
+      return { success: true }
+    })
+    const onRecording = jest.fn()
+    const onStop = jest.fn()
+    const controller = createChromePronunciationController({
+      sendMessage,
+      audio,
+      nextRequestId: () => requestId,
+    })
+
+    return { pending, sendMessage, audio, onRecording, onStop, controller }
+  }
+
   it('plays a recording hit with full structured credit and no speech fallback', async () => {
     const sendMessage = jest.fn(async () => ({
       status: 'available',
@@ -105,18 +125,8 @@ describe('createChromePronunciationController', () => {
   })
 
   it('propagates deadline abort to worker cancelPronunciation and suppresses late recording', async () => {
-    const pending = deferred<PronunciationRecordingReply>()
-    const sendMessage = jest.fn(async (msg: { type: string }) => {
-      if (msg.type === 'getPronunciationRecording') return pending.promise
-      return { success: true }
-    })
-    const audio = jest.fn()
-    const onRecording = jest.fn()
-    const controller = createChromePronunciationController({
-      sendMessage,
-      audio,
-      nextRequestId: () => 'req-slow',
-    })
+    const { pending, sendMessage, audio, onRecording, controller } =
+      createPendingController('req-slow')
 
     controller.play('dog’s', { tabId: 7, onRecording })
     await jest.advanceTimersByTimeAsync(1500)
@@ -171,22 +181,12 @@ describe('createChromePronunciationController', () => {
   })
 
   it('ignores a stale remote stop while a newer local click is still resolving', async () => {
-    const newerPending = deferred<PronunciationRecordingReply>()
-    const sendMessage = jest.fn(async (msg: { type: string }) => {
-      if (msg.type === 'getPronunciationRecording') return newerPending.promise
-      return { success: true }
-    })
     const audio = jest.fn(() => ({
       started: Promise.resolve(),
       cancel: jest.fn(),
     }))
-    const onRecording = jest.fn()
-    const onStop = jest.fn()
-    const controller = createChromePronunciationController({
-      sendMessage,
-      audio,
-      nextRequestId: () => 'req-new',
-    })
+    const { pending: newerPending, onRecording, onStop, controller } =
+      createPendingController('req-new', audio)
 
     controller.play('new', { tabId: 7, onRecording, onStop })
     controller.handleRemoteStop('req-old')
@@ -238,19 +238,8 @@ describe('createChromePronunciationController', () => {
   })
 
   it('treats an aborted worker reply before local stop as cancellation without speech fallback', async () => {
-    const pending = deferred<PronunciationRecordingReply>()
-    const sendMessage = jest.fn(async (msg: { type: string }) => {
-      if (msg.type === 'getPronunciationRecording') return pending.promise
-      return { success: true }
-    })
-    const audio = jest.fn()
-    const onRecording = jest.fn()
-    const onStop = jest.fn()
-    const controller = createChromePronunciationController({
-      sendMessage,
-      audio,
-      nextRequestId: () => 'req-superseded',
-    })
+    const { pending, sendMessage, audio, onRecording, onStop, controller } =
+      createPendingController('req-superseded')
 
     controller.play('old', { tabId: 7, onRecording, onStop })
     pending.resolve({ status: 'aborted' })
