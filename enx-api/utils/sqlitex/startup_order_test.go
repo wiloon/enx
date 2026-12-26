@@ -212,10 +212,8 @@ func TestInitWithLogLevel_FreshStartupPersistsBillingVersionsInLiteralOrderAndRe
 	}
 
 	path := filepath.Join(t.TempDir(), "fresh-billing.db")
-	previous := DB
-	t.Cleanup(func() { DB = previous })
 
-	first, err := InitWithLogLevel(path, "error")
+	first, err := runInitWithLogLevel(t, path, "error")
 	if err != nil {
 		t.Fatalf("fresh InitWithLogLevel: %v", err)
 	}
@@ -227,13 +225,15 @@ func TestInitWithLogLevel_FreshStartupPersistsBillingVersionsInLiteralOrderAndRe
 		closeDB(t, first)
 		t.Fatalf("fresh schema_migrations = %v, want %v", gotFirst, want)
 	}
+	// Close before the reopen so the second startup is not a second connection
+	// on the same file. runInitWithLogLevel still closes this handle if a
+	// query fails before this line.
 	closeDB(t, first)
 
-	second, err := InitWithLogLevel(path, "error")
+	second, err := runInitWithLogLevel(t, path, "error")
 	if err != nil {
 		t.Fatalf("reopen InitWithLogLevel: %v", err)
 	}
-	t.Cleanup(func() { closeDB(t, second) })
 	gotSecond := querySchemaMigrationVersions(t, second)
 	if !reflect.DeepEqual(gotSecond, want) {
 		t.Fatalf("reopen schema_migrations = %v, want %v", gotSecond, want)

@@ -90,10 +90,11 @@ func assertStartupRefusesUnchangedAtLevel(t *testing.T, path, level string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Capture the pre-call handle before runInitWithLogLevel. Its cleanup
+	// restores DB and closes a handle opened when refusal regresses and
+	// startup assigns DB before returning an error.
 	previous := DB
-	t.Cleanup(func() { DB = previous })
-
-	got, err := InitWithLogLevel(path, level)
+	got, err := runInitWithLogLevel(t, path, level)
 
 	if err == nil || !strings.Contains(err.Error(), "unsupported billing schema") {
 		t.Fatalf("InitWithLogLevel = %v, want unsupported billing schema", err)
