@@ -1,11 +1,17 @@
+import { useEffect, useId, useRef, useState } from 'react'
 import { Volume2 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import LookupCount from '@/components/app/LookupCount'
 import { Button } from '@/components/ui/button'
 import { englishPronunciation, selectPopoverSenses } from '@/lib/englishSenses'
 import { formatPhonetic } from '@/lib/phonetic'
-import { playPronunciation } from '@/lib/pronunciation'
+import {
+  playWebPronunciation,
+  type WebPronunciationRecording,
+} from '@/lib/webPronunciation'
+import { apiService } from '@/services/api'
 import type { LookupWord } from '@/lib/lookupAnswer'
+import PronunciationAttribution from './PronunciationAttribution'
 
 interface WordResultCardProps {
   data: LookupWord
@@ -53,6 +59,36 @@ export default function WordResultCard({
   )
   const senses = englishMode ? selectPopoverSenses(data.Senses ?? []) : []
 
+  const spokenWord = data.Key || data.English
+  const [attributionState, setAttributionState] = useState<{
+    word: string
+    recording: WebPronunciationRecording
+    open: boolean
+  } | null>(null)
+  const attemptRef = useRef(0)
+  const attributionId = useId()
+
+  useEffect(() => {
+    attemptRef.current += 1
+    return () => {
+      attemptRef.current += 1
+    }
+  }, [spokenWord])
+
+  const attribution =
+    attributionState?.word === spokenWord ? attributionState.recording : null
+  const attributionOpen =
+    attributionState?.word === spokenWord ? attributionState.open : false
+
+  const handlePlayPronunciation = () => {
+    const attempt = ++attemptRef.current
+    setAttributionState(null)
+    playWebPronunciation(spokenWord, { api: apiService }, (recording) => {
+      if (attemptRef.current !== attempt) return
+      setAttributionState({ word: spokenWord, recording, open: false })
+    })
+  }
+
   return (
     <Card className="gap-0 py-0">
       <div className="flex items-start justify-between gap-4 px-6 pt-6">
@@ -60,21 +96,46 @@ export default function WordResultCard({
           <h2 className="text-3xl font-semibold tracking-tight break-words">
             {data.English}
           </h2>
-          <div className="flex items-center gap-1 text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-1 text-muted-foreground">
             {phonetic && <span>{phonetic}</span>}
             {/* Same icon and hint as the extension's word popover. */}
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              onClick={() => playPronunciation(data.English)}
+              onClick={handlePlayPronunciation}
               aria-label="Play pronunciation"
               title="Play pronunciation"
               className="size-8 text-muted-foreground hover:text-brand"
             >
               <Volume2 aria-hidden="true" />
             </Button>
+            {attribution && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  setAttributionState((current) =>
+                    current && current.word === spokenWord
+                      ? { ...current, open: !current.open }
+                      : current
+                  )
+                }
+                aria-expanded={attributionOpen}
+                aria-controls={attributionId}
+                className="h-7 px-2 text-xs text-muted-foreground hover:text-brand"
+              >
+                Audio credit
+              </Button>
+            )}
           </div>
+          {attribution && attributionOpen && (
+            <PronunciationAttribution
+              id={attributionId}
+              recording={attribution}
+            />
+          )}
           {englishMode && data.LemmaNote && (
             <p
               data-testid="lookup-lemma-note"

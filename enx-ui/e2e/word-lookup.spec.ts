@@ -3,6 +3,11 @@ import { test, expect, skipWithoutLogin } from './fixtures'
 import { renderedLines } from './layout'
 import { tokenColour } from './theme'
 import type { MeData, WordData } from '@/types'
+import {
+  cc0ApiRecording,
+  createDeferred,
+  fullApiRecording,
+} from '../src/test/pronunciationTestHelpers'
 
 // What jsdom cannot see on /lookup: the word id is a one-line footnote that
 // gives way (truncates) on a phone instead of wrapping or widening the page,
@@ -16,6 +21,17 @@ const scratchpad: WordData = {
   English: 'scratchpad',
   Pronunciation: "'skrætʃpæd",
   Chinese: '便签簿,中间结果暂存器',
+  LoadCount: 0,
+  Known: false,
+  WordType: 0,
+}
+
+const dogPossessive: WordData = {
+  Id: 'w-dog',
+  Key: 'dog’s',
+  English: 'dog',
+  Pronunciation: 'dɒɡ',
+  Chinese: 'n. 狗',
   LoadCount: 0,
   Known: false,
   WordType: 0,
@@ -56,12 +72,15 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
   }
 
   // Looks the word up with the API mocked; returns the bodies of the
-  // POST /api/me/word-lookups the page sent, so no request reaches a real API.
+  // POST /api/me/word-lookups the page sent and a live request counter, so no
+  // request reaches a real API.
   async function lookUp(page: Page, word: WordData, me: MeData = viewer) {
     const recorded: unknown[] = []
+    let lookupCalls = 0
     await stubLayoutApis(page, me)
-    await page.route('**/api/dictionary/entries{,/query}', (route) =>
-      route.fulfill({
+    await page.route('**/api/dictionary/entries{,/query}', (route) => {
+      lookupCalls++
+      return route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify([
@@ -77,7 +96,7 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
           },
         ]),
       })
-    )
+    })
     await page.route('**/api/me/word-lookups', (route) => {
       recorded.push(route.request().postDataJSON())
       return route.fulfill({
@@ -87,9 +106,12 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
       })
     })
     await page.goto('/lookup')
-    await page.getByLabel('Enter English word').fill(word.English)
+    await page.getByLabel('Enter English word').fill(word.Key || word.English)
     await page.getByRole('button', { name: 'Look Up' }).click()
-    return recorded
+    return {
+      recorded,
+      counts: () => ({ lookupCalls, recordCalls: recorded.length }),
+    }
   }
 
   const lineHeightOf = (el: Element) =>
@@ -131,7 +153,7 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
   test('records the lookup once, by the word id the lookup answered with', async ({
     page,
   }) => {
-    const recorded = await lookUp(page, scratchpad)
+    const { recorded } = await lookUp(page, scratchpad)
 
     await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
     expect(recorded).toEqual([{ wordId: scratchpad.Id }])
@@ -142,7 +164,7 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
     { tag: '@mobile' },
     async ({ page }) => {
       await page.setViewportSize({ width: 375, height: 800 })
-      const recorded = await lookUp(page, {
+      const { recorded } = await lookUp(page, {
         ...scratchpad,
         Id: '',
         Chinese: '',
@@ -367,5 +389,347 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
 
     await page.mouse.up()
     await expect.poll(pressed).toEqual({ scale: 'none', filter: 'none' })
+  })
+
+  function silentWavBuffer(): Buffer {
+    const sampleRate = 8000
+    const dataSize = 160
+    const buf = Buffer.alloc(44 + dataSize)
+    buf.write('RIFF', 0)
+    buf.writeUInt32LE(36 + dataSize, 4)
+    buf.write('WAVE', 8)
+    buf.write('fmt ', 12)
+    buf.writeUInt32LE(16, 16)
+    buf.writeUInt16LE(1, 20)
+    buf.writeUInt16LE(1, 22)
+    buf.writeUInt32LE(sampleRate, 24)
+    buf.writeUInt32LE(sampleRate, 28)
+    buf.writeUInt16LE(1, 32)
+    buf.writeUInt16LE(8, 34)
+    buf.write('data', 36)
+    buf.writeUInt32LE(dataSize, 40)
+    buf.fill(0x80, 44)
+    return buf
+  }
+
+  async function installMediaAndSpeechSpies(page: Page) {
+    await page.addInitScript(() => {
+      const spoken: string[] = []
+      const audioStarted: string[] = []
+      ;(
+        window as unknown as {
+          __spokenWords: string[]
+          __audioStartedUrls: string[]
+        }
+      ).__spokenWords = spoken
+      ;(
+        window as unknown as {
+          __spokenWords: string[]
+          __audioStartedUrls: string[]
+        }
+      ).__audioStartedUrls = audioStarted
+      Object.defineProperty(window, 'speechSynthesis', {
+        configurable: true,
+        value: {
+          speak(utterance: { text: string }) {
+            spoken.push(utterance.text)
+          },
+          cancel() {},
+          getVoices: () => [],
+        },
+      })
+      const origPlay = HTMLMediaElement.prototype.play
+      HTMLMediaElement.prototype.play = function (...args) {
+        const src = this.currentSrc || this.src
+        const result = origPlay.apply(this, args)
+        if (result && typeof result.then === 'function') {
+          result.then(
+            () => {
+              audioStarted.push(src)
+            },
+            () => {}
+          )
+        }
+        return result
+      }
+    })
+    return {
+      spokenWords: () =>
+        page.evaluate(
+          () => (window as unknown as { __spokenWords: string[] }).__spokenWords
+        ),
+      audioStartedUrls: () =>
+        page.evaluate(
+          () =>
+            (window as unknown as { __audioStartedUrls: string[] })
+              .__audioStartedUrls
+        ),
+    }
+  }
+
+  function recordingPayload(
+    id: number,
+    file: string,
+    overrides: Record<string, unknown> = {}
+  ) {
+    return {
+      status: 'available',
+      recording: {
+        ...cc0ApiRecording,
+        ...overrides,
+        id,
+        url: `https://upload.wikimedia.org/wikipedia/commons/${file}`,
+        sourceUrl: `https://commons.wikimedia.org/wiki/File:${file}`,
+      },
+    }
+  }
+
+  async function flushFrames(page: Page) {
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    )
+  }
+
+  async function preparePronunciationTest(page: Page) {
+    const spies = await installMediaAndSpeechSpies(page)
+    const { counts } = await lookUp(page, dogPossessive)
+    await expect(page.getByRole('heading', { name: 'dog' })).toBeVisible()
+    return {
+      ...spies,
+      counts,
+      speaker: page.getByRole('button', { name: 'Play pronunciation' }),
+    }
+  }
+
+  test('plays direct Wikimedia audio with accessible attribution and no extra lookup requests', async ({
+    page,
+  }) => {
+    const metadataBodies: unknown[] = []
+    const mediaRequests: Array<{
+      url: string
+      headers: Record<string, string>
+    }> = []
+    await page.route('**/api/pronunciation/recording', (route) => {
+      metadataBodies.push(route.request().postDataJSON())
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          recordingPayload(20, 'dog-s.wav', fullApiRecording)
+        ),
+      })
+    })
+    await page.route('https://upload.wikimedia.org/**', (route) => {
+      mediaRequests.push({
+        url: route.request().url(),
+        headers: route.request().headers(),
+      })
+      return route.fulfill({
+        status: 200,
+        contentType: 'audio/wav',
+        body: silentWavBuffer(),
+      })
+    })
+
+    const { counts, spokenWords, audioStartedUrls, speaker } =
+      await preparePronunciationTest(page)
+    await expect(page.getByTitle('Looked up 1 time')).toBeVisible()
+    await speaker.click()
+
+    const creditToggle = page.getByRole('button', { name: 'Audio credit' })
+    await expect(creditToggle).toBeVisible()
+    await expect(creditToggle).toHaveAttribute('aria-expanded', 'false')
+    await creditToggle.click()
+    await expect(creditToggle).toHaveAttribute('aria-expanded', 'true')
+
+    const region = page.getByRole('region', {
+      name: 'Pronunciation attribution',
+    })
+    await expect(region).toBeVisible()
+    await expect(
+      region.getByRole('link', { name: 'Wikimedia Commons' })
+    ).toHaveAttribute(
+      'href',
+      'https://commons.wikimedia.org/wiki/File:dog-s.wav'
+    )
+    await expect(
+      region.getByRole('link', { name: 'CC-BY-4.0' })
+    ).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/4.0/')
+    await expect(region).toContainText('Credit as Reader')
+    await expect(region).toContainText('Retain this notice')
+
+    expect(metadataBodies).toEqual([{ word: 'dog’s' }])
+    expect(mediaRequests).toHaveLength(1)
+    expect(mediaRequests[0].url).toBe(
+      'https://upload.wikimedia.org/wikipedia/commons/dog-s.wav'
+    )
+    expect(mediaRequests[0].headers['authorization']).toBeUndefined()
+    expect(await audioStartedUrls()).toEqual([
+      'https://upload.wikimedia.org/wikipedia/commons/dog-s.wav',
+    ])
+    expect(counts()).toEqual({ lookupCalls: 1, recordCalls: 1 })
+    expect(await spokenWords()).toEqual([])
+  })
+
+  test('falls back once to browser speech on blocked or delayed media', async ({
+    page,
+  }) => {
+    let click = 0
+    const mediaUrls: string[] = []
+    const delayedRequested = createDeferred<void>()
+    const delayedGate = createDeferred<void>()
+    const delayedSettled = createDeferred<void>()
+
+    await page.route('**/api/pronunciation/recording', (route) => {
+      click++
+      const file = click === 1 ? 'blocked.wav' : 'delayed.wav'
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(recordingPayload(20 + click, file)),
+      })
+    })
+    await page.route(
+      'https://upload.wikimedia.org/wikipedia/commons/blocked.wav',
+      (route) => {
+        mediaUrls.push(route.request().url())
+        return route.abort('blockedbyclient')
+      }
+    )
+    // Hold delayed media through the 1500ms deadline, then release it to prove
+    // no late playback or attribution occurs.
+    await page.route(
+      'https://upload.wikimedia.org/wikipedia/commons/delayed.wav',
+      async (route) => {
+        mediaUrls.push(route.request().url())
+        delayedRequested.resolve()
+        try {
+          await delayedGate.promise
+          await route.fulfill({
+            status: 200,
+            contentType: 'audio/wav',
+            body: silentWavBuffer(),
+          })
+        } catch {
+          // Request was aborted when the 1500ms deadline canceled playback.
+        } finally {
+          delayedSettled.resolve()
+        }
+      }
+    )
+
+    const { spokenWords, audioStartedUrls, speaker } =
+      await preparePronunciationTest(page)
+
+    await speaker.click()
+    await expect.poll(spokenWords).toEqual(['dog’s'])
+    expect(mediaUrls).toEqual([
+      'https://upload.wikimedia.org/wikipedia/commons/blocked.wav',
+    ])
+    expect(await audioStartedUrls()).toEqual([])
+    await expect(
+      page.getByRole('button', { name: 'Audio credit' })
+    ).toHaveCount(0)
+
+    await speaker.click()
+    await delayedRequested.promise
+    await expect.poll(spokenWords).toEqual(['dog’s', 'dog’s'])
+    expect(mediaUrls).toEqual([
+      'https://upload.wikimedia.org/wikipedia/commons/blocked.wav',
+      'https://upload.wikimedia.org/wikipedia/commons/delayed.wav',
+    ])
+
+    delayedGate.resolve()
+    await delayedSettled.promise
+    await flushFrames(page)
+
+    expect(await spokenWords()).toEqual(['dog’s', 'dog’s'])
+    expect(await audioStartedUrls()).toEqual([])
+    await expect(
+      page.getByRole('button', { name: 'Audio credit' })
+    ).toHaveCount(0)
+  })
+
+  test('ignores late audio and credit from a superseded speaker click', async ({
+    page,
+  }) => {
+    let click = 0
+    const firstGate = createDeferred<void>()
+    const firstSettled = createDeferred<void>()
+    const mediaUrls: string[] = []
+
+    await page.route('**/api/pronunciation/recording', async (route) => {
+      click++
+      if (click === 1) {
+        try {
+          await firstGate.promise
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify(
+              recordingPayload(30, 'stale.wav', { author: 'Stale Reader' })
+            ),
+          })
+        } catch {
+          // Request was aborted when the second click superseded it.
+        } finally {
+          firstSettled.resolve()
+        }
+        return
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          recordingPayload(31, 'latest.wav', { author: 'Latest Reader' })
+        ),
+      })
+    })
+    await page.route('https://upload.wikimedia.org/**', (route) => {
+      mediaUrls.push(route.request().url())
+      return route.fulfill({
+        status: 200,
+        contentType: 'audio/wav',
+        body: silentWavBuffer(),
+      })
+    })
+
+    const { spokenWords, audioStartedUrls, speaker } =
+      await preparePronunciationTest(page)
+
+    const firstRequest = page.waitForRequest('**/api/pronunciation/recording')
+    const firstFailed = page.waitForEvent('requestfailed', (req) =>
+      req.url().includes('/api/pronunciation/recording')
+    )
+    await speaker.click()
+    await firstRequest
+    await speaker.click()
+
+    const abortedFirst = await firstFailed
+    expect(abortedFirst.failure()?.errorText).toContain('ERR_ABORTED')
+
+    const creditToggle = page.getByRole('button', { name: 'Audio credit' })
+    await expect(creditToggle).toBeVisible()
+    firstGate.resolve()
+    await firstSettled.promise
+    await flushFrames(page)
+
+    await creditToggle.click()
+    const region = page.getByRole('region', {
+      name: 'Pronunciation attribution',
+    })
+    await expect(region).toContainText('Latest Reader')
+    await expect(region).toContainText('CC0-1.0')
+    await expect(region).not.toContainText('Stale Reader')
+    expect(mediaUrls).toEqual([
+      'https://upload.wikimedia.org/wikipedia/commons/latest.wav',
+    ])
+    expect(await audioStartedUrls()).toEqual([
+      'https://upload.wikimedia.org/wikipedia/commons/latest.wav',
+    ])
+    expect(await spokenWords()).toEqual([])
   })
 })
