@@ -1,4 +1,4 @@
-package sqlitex
+package schema
 
 // GORM model for enx-ui's Reader "paste text" feature. See
 // docs/architecture/adr-022-enx-ui-reader-persistence-and-retention.md for

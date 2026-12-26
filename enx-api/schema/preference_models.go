@@ -1,4 +1,4 @@
-package sqlitex
+package schema
 
 // UserPreference is one explicit per-user setting (ADR-044). A key with no
 // row is "unset": the registry in the preferences package supplies its

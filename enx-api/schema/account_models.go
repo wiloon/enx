@@ -1,4 +1,4 @@
-package sqlitex
+package schema
 
 // TrialGrant is the trial grant record (ADR-062 Decision 3): one row per
 // email that was ever granted the sign-up trial, kept when the account is

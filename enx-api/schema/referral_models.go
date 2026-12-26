@@ -1,4 +1,4 @@
-package sqlitex
+package schema
 
 // GORM models for invite links (ADR-051). Times are Unix milliseconds.
 

@@ -1,4 +1,4 @@
-package sqlitex
+package schema
 
 // BetaProgram is one closed beta (ADR-102): a name and the span it ran.
 type BetaProgram struct {

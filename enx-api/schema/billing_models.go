@@ -1,4 +1,4 @@
-package sqlitex
+package schema
 
 // GORM models for Stripe billing: subscriptions, the two-pool AI credit
 // ledger, and the free dictionary-lookup daily quota.
