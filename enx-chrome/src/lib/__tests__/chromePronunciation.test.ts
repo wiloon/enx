@@ -137,7 +137,7 @@ describe('createChromePronunciationController', () => {
     expect(speakMock).toHaveBeenCalledTimes(1)
   })
 
-  it('cancels active audio, speech and attribution on remote stop, ignoring its own requestId', async () => {
+  it('cancels active audio, speech and attribution only when remote stop targets the active requestId', async () => {
     const audioCancel = jest.fn()
     const onRecording = jest.fn()
     const onStop = jest.fn()
@@ -148,23 +148,57 @@ describe('createChromePronunciationController', () => {
     const controller = createChromePronunciationController({
       sendMessage,
       audio: () => ({ started: Promise.resolve(), cancel: audioCancel }),
-      nextRequestId: () => 'req-own',
+      nextRequestId: () => 'req-active',
     })
 
     controller.play('read', { tabId: 7, onRecording, onStop })
     await jest.advanceTimersByTimeAsync(0)
     expect(onRecording).toHaveBeenCalledTimes(1)
+    cancelMock.mockClear()
 
-    // Own broadcast must be ignored.
-    controller.handleRemoteStop('req-own')
+    // A stale stop for an older request or missing id must be ignored.
+    controller.handleRemoteStop('req-older')
+    controller.handleRemoteStop(undefined)
     expect(audioCancel).not.toHaveBeenCalled()
     expect(onStop).not.toHaveBeenCalled()
+    expect(cancelMock).not.toHaveBeenCalled()
 
-    // Another surface's requestId stops playback and clears attribution.
-    controller.handleRemoteStop('req-other-surface')
+    // A stop targeting the currently active request cancels playback, speech, and attribution.
+    controller.handleRemoteStop('req-active')
     expect(audioCancel).toHaveBeenCalledTimes(1)
     expect(onStop).toHaveBeenCalledTimes(1)
-    expect(cancelMock).toHaveBeenCalled()
+    expect(cancelMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a stale remote stop while a newer local click is still resolving', async () => {
+    const newerPending = deferred<PronunciationRecordingReply>()
+    const sendMessage = jest.fn(async (msg: { type: string }) => {
+      if (msg.type === 'getPronunciationRecording') return newerPending.promise
+      return { success: true }
+    })
+    const audio = jest.fn(() => ({
+      started: Promise.resolve(),
+      cancel: jest.fn(),
+    }))
+    const onRecording = jest.fn()
+    const onStop = jest.fn()
+    const controller = createChromePronunciationController({
+      sendMessage,
+      audio,
+      nextRequestId: () => 'req-new',
+    })
+
+    controller.play('new', { tabId: 7, onRecording, onStop })
+    controller.handleRemoteStop('req-old')
+
+    expect(onStop).not.toHaveBeenCalled()
+
+    newerPending.resolve({ status: 'available', recording })
+    await jest.advanceTimersByTimeAsync(0)
+
+    expect(audio).toHaveBeenCalledWith(recording.url)
+    expect(onRecording).toHaveBeenCalledWith(recording)
+    expect(speakMock).not.toHaveBeenCalled()
   })
 
   it('suppresses late attribution when superseded by a newer click', async () => {

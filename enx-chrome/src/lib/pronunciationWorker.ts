@@ -39,15 +39,14 @@ export function createPronunciationWorker(deps: PronunciationWorkerDeps) {
     string,
     { tabId?: number; controller: AbortController }
   >()
-  const byTabId = new Map<number, string>()
+  // Latest requestId per tab; kept after metadata fetch completes so a newer
+  // click on the same tab still knows which playing audio/speech to stop.
+  const lastByTabId = new Map<number, string>()
 
   const release = (requestId: string, controller: AbortController) => {
     const entry = byRequestId.get(requestId)
     if (entry?.controller === controller) {
       byRequestId.delete(requestId)
-      if (entry.tabId !== undefined && byTabId.get(entry.tabId) === requestId) {
-        byTabId.delete(entry.tabId)
-      }
     }
   }
 
@@ -55,9 +54,6 @@ export function createPronunciationWorker(deps: PronunciationWorkerDeps) {
     const entry = byRequestId.get(requestId)
     if (!entry) return
     byRequestId.delete(requestId)
-    if (entry.tabId !== undefined && byTabId.get(entry.tabId) === requestId) {
-      byTabId.delete(entry.tabId)
-    }
     entry.controller.abort()
   }
 
@@ -70,15 +66,15 @@ export function createPronunciationWorker(deps: PronunciationWorkerDeps) {
 
     const { tabId, fromSidePanel } = req
     if (tabId !== undefined) {
-      const previous = byTabId.get(tabId)
+      const previous = lastByTabId.get(tabId)
+      lastByTabId.set(tabId, requestId)
       if (previous && previous !== requestId) {
         abortRequest(previous)
+        if (fromSidePanel) {
+          deps.notifyTabStop(tabId, previous)
+        }
+        deps.notifyPanelStop(tabId, previous)
       }
-      byTabId.set(tabId, requestId)
-      if (fromSidePanel) {
-        deps.notifyTabStop(tabId, requestId)
-      }
-      deps.notifyPanelStop(tabId, requestId)
     }
 
     const controller = new AbortController()
@@ -146,7 +142,7 @@ export function createPronunciationWorker(deps: PronunciationWorkerDeps) {
       return { success: true }
     }
     if (req.tabId !== undefined) {
-      const active = byTabId.get(req.tabId)
+      const active = lastByTabId.get(req.tabId)
       if (active) abortRequest(active)
       return { success: true }
     }

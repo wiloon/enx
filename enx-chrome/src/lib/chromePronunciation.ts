@@ -121,7 +121,7 @@ export function createChromePronunciationController(
   }
 
   function handleRemoteStop(remoteRequestId?: string): void {
-    if (remoteRequestId && remoteRequestId === activeRequestId) return
+    if (!remoteRequestId || remoteRequestId !== activeRequestId) return
     activeRequestId = undefined
     stopImpl()
     clearOnStop()

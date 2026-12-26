@@ -260,6 +260,12 @@ describe('real speaker controls: exact word form, fallback and attribution', () 
     expect(speaker).toHaveAttribute('aria-describedby', region.id)
     expect(region).toHaveTextContent('Custom Display Credit')
 
+    const recordingCall = send.mock.calls.find(
+      ([msg]) =>
+        (msg as { type?: string }).type === 'getPronunciationRecording'
+    )?.[0] as { requestId: string } | undefined
+    expect(recordingCall?.requestId).toBeTruthy()
+
     // Other tab's stopPronunciation must not clear tab 7's attribution.
     const listeners = (chrome.runtime.onMessage.addListener as jest.Mock).mock
       .calls
@@ -269,19 +275,31 @@ describe('real speaker controls: exact word form, fallback and attribution', () 
         listener({
           type: 'stopPronunciation',
           tabId: 99,
-          requestId: 'other-tab-req',
+          requestId: recordingCall!.requestId,
         })
       }
     })
     expect(screen.getByTestId('pronunciation-attribution')).toBeInTheDocument()
 
-    // Same tab's stopPronunciation cancels playback and clears attribution.
+    // A stale stopPronunciation for an older requestId on the same tab must not clear attribution.
     act(() => {
       for (const listener of listeners) {
         listener({
           type: 'stopPronunciation',
           tabId: 7,
-          requestId: 'popover-req',
+          requestId: 'stale-older-req',
+        })
+      }
+    })
+    expect(screen.getByTestId('pronunciation-attribution')).toBeInTheDocument()
+
+    // Same tab's stopPronunciation for the active requestId cancels playback and clears attribution.
+    act(() => {
+      for (const listener of listeners) {
+        listener({
+          type: 'stopPronunciation',
+          tabId: 7,
+          requestId: recordingCall!.requestId,
         })
       }
     })

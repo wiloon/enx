@@ -259,10 +259,10 @@ describe('createPronunciationWorker', () => {
     expect(signals.first?.aborted).toBe(true)
     expect(signals.otherTab?.aborted).toBe(false)
     expect(signals.second?.aborted).toBe(false)
-    expect(notifyTabStop).toHaveBeenCalledWith(7, 'req-2')
+    expect(notifyTabStop).toHaveBeenCalledTimes(1)
+    expect(notifyTabStop).toHaveBeenCalledWith(7, 'req-1')
+    expect(notifyPanelStop).toHaveBeenCalledTimes(1)
     expect(notifyPanelStop).toHaveBeenCalledWith(7, 'req-1')
-    expect(notifyPanelStop).toHaveBeenCalledWith(9, 'req-other')
-    expect(notifyPanelStop).toHaveBeenCalledWith(7, 'req-2')
 
     pendingByWord.first.resolve({ success: true, data: apiPayload })
     pendingByWord.otherTab.resolve({ success: true, data: apiPayload })
@@ -272,6 +272,51 @@ describe('createPronunciationWorker', () => {
     await expect(rOther).resolves.toMatchObject({ status: 'available' })
     await expect(r2).resolves.toMatchObject({ status: 'available' })
     expect(worker.activeCount()).toBe(0)
+  })
+
+  it('notifies the superseded requestId even after the earlier metadata fetch completed', async () => {
+    const { worker, makeSignedInRequest, notifyTabStop, notifyPanelStop } =
+      setup()
+    makeSignedInRequest.mockResolvedValue({ success: true, data: apiPayload })
+
+    await expect(
+      worker.resolveRecording({
+        word: 'first',
+        requestId: 'req-1',
+        tabId: 7,
+        fromSidePanel: false,
+      })
+    ).resolves.toMatchObject({ status: 'available' })
+    expect(worker.activeCount()).toBe(0)
+    expect(notifyTabStop).not.toHaveBeenCalled()
+    expect(notifyPanelStop).not.toHaveBeenCalled()
+
+    await expect(
+      worker.resolveRecording({
+        word: 'second',
+        requestId: 'req-2',
+        tabId: 7,
+        fromSidePanel: true,
+      })
+    ).resolves.toMatchObject({ status: 'available' })
+
+    expect(notifyTabStop).toHaveBeenCalledTimes(1)
+    expect(notifyTabStop).toHaveBeenCalledWith(7, 'req-1')
+    expect(notifyPanelStop).toHaveBeenCalledTimes(1)
+    expect(notifyPanelStop).toHaveBeenCalledWith(7, 'req-1')
+
+    await expect(
+      worker.resolveRecording({
+        word: 'third',
+        requestId: 'req-3',
+        tabId: 7,
+        fromSidePanel: false,
+      })
+    ).resolves.toMatchObject({ status: 'available' })
+
+    expect(notifyTabStop).toHaveBeenCalledTimes(1)
+    expect(notifyPanelStop).toHaveBeenCalledTimes(2)
+    expect(notifyPanelStop).toHaveBeenLastCalledWith(7, 'req-2')
   })
 
   it('returns unavailable without retrying when an older API returns 404', async () => {
