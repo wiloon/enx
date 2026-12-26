@@ -15,21 +15,6 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-func closeDB(t *testing.T, db *gorm.DB) {
-	t.Helper()
-	if db == nil {
-		return
-	}
-	raw, err := db.DB()
-	if err != nil {
-		t.Errorf("get underlying database: %v", err)
-		return
-	}
-	if err := raw.Close(); err != nil {
-		t.Errorf("close database: %v", err)
-	}
-}
-
 // runInitWithLogLevel calls InitWithLogLevel while preserving the previous
 // global DB and ensuring any handle opened by startup is closed on cleanup,
 // even when startup fails after opening the file.
