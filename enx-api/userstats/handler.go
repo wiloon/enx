@@ -13,7 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"enx-api/platform/httpjson"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // dailyCacheTTL is how long one (from, to) answer is served again.

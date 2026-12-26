@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"enx-api/config"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // ErrEcdictUnavailable is returned when ECDICT is not configured.

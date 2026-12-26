@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	zapLog "enx-api/utils/logger"
+	zapLog "enx-api/platform/logger"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"

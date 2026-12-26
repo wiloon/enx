@@ -11,7 +11,7 @@ import (
 	"enx-api/billing/creditledger"
 	"enx-api/platform/httpjson"
 	"enx-api/platform/httpquery"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // Handler serves the admin users API (ADR-049 Decision 11). Mount behind

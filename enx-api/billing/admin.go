@@ -13,7 +13,7 @@ import (
 	"enx-api/account"
 	"enx-api/billing/credit"
 	"enx-api/platform/httpjson"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	"github.com/gin-gonic/gin"
 )

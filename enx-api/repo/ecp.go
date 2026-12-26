@@ -1,7 +1,7 @@
 package repo
 
 import (
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 	"enx-api/utils/sqlitex"
 	"errors"
 	"fmt"

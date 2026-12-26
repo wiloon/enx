@@ -6,7 +6,7 @@ import (
 	"slices"
 
 	"enx-api/dictionary/wordform"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // maxSenses is the most senses an English definition carries.

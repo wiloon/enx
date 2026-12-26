@@ -19,7 +19,7 @@ import (
 
 	"enx-api/aitranslate/aiusage"
 	"enx-api/aitranslate/openaicompat"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	"github.com/go-resty/resty/v2"
 )

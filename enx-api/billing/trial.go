@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"enx-api/billing/credit"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	"gorm.io/gorm"
 )

@@ -11,7 +11,7 @@ import (
 	"enx-api/dictionary"
 	dictionaryhttp "enx-api/dictionary/httpapi"
 	"enx-api/middleware"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	"github.com/gin-gonic/gin"
 )

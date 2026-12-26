@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"enx-api/platform/logger"
 	"enx-api/preferences"
-	"enx-api/utils/logger"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"

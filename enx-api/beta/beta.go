@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // State is the outcome of checking an account against an invite link. The

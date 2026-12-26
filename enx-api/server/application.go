@@ -6,7 +6,7 @@ import (
 	"enx-api/config"
 	"enx-api/email"
 	"enx-api/metrics"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 	"errors"
 	"net/http"
 	"time"

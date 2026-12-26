@@ -8,7 +8,7 @@ import (
 
 	"enx-api/ailimit"
 	"enx-api/dictionary/wordform"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // The AI word fallback (ADR-045): when neither the words table nor ECDICT

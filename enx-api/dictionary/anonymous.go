@@ -12,7 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	"github.com/google/uuid"
 )

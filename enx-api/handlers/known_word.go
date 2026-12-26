@@ -7,8 +7,8 @@ import (
 
 	"enx-api/dictionary"
 	"enx-api/middleware"
+	"enx-api/platform/logger"
 	"enx-api/repo"
-	"enx-api/utils/logger"
 
 	"github.com/gin-gonic/gin"
 )

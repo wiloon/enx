@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"enx-api/config"
 	"enx-api/metrics"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 	"fmt"
 	"net/http"
 	"net/http/httptest"

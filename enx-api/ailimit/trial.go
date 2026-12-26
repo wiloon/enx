@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"enx-api/entitlement"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // Verdict is a limiter's answer to "may this user make another AI call?".
