@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted (amended by ADR-101)
 date: 2026-10-22
 updated: 2026-10-26
 related: issue #297、adr-009（订阅与积分）、adr-049（退款）、adr-051（邀请奖励）、adr-062（注销与财务留存）
@@ -55,11 +55,11 @@ worker 的可调正 duration 默认值在 #297 明确为 `stripe.webhook.poll-in
 
 ## 积分随 Stripe 事件调整
 
-- 只有 `invoice.paid` 改变订阅积分，按事件 API 版本规范 `billing_reason`、subscription/item、price、line period 与 proration 后分类：
+- 只有 `invoice.paid` 发放订阅积分，按事件 API 版本规范 `billing_reason`、subscription/item、price、line period 与 proration 后分类：
   - `subscription_create`、`subscription_cycle`：正常周期发放，档位/周期取对应 subscription item 的非 proration recurring line 的 Price（必要时读取全部 invoice line 分页），重置为该档整期积分。降档后的第一张续费发票按新档位发放。Subscription Schedule 换期开出的发票可能标为 `subscription_update`：该 item 没有 proration line、只有一条覆盖整期的非 proration recurring line 时，不论 reason 都按正常周期发放。
   - `subscription_update`：升档补差积分，一张发票至多一次。旧/新档位取该 item 的负额与正额 proration line 的 Price；剩余比例 `clamp((line.period.end - line.period.start) / (周期 end - 周期 start), 0, 1)`，补 `floor((新档每期积分 - 旧档每期积分) × 剩余比例)`。分子取正额 proration line 的周期；分母的周期取同一 Subscription ID 已保存的正常发放中 period end 等于该 proration line period end 的那一期，不读 Stripe 当前 item 周期（续费后它已是下一期）、不读 `proration_details`。尚无该正常发放时事件进入 `waiting_dependency`，依赖到达后算出相同结果（不健康订阅不能改档，所以本期续费未付而升档已付只剩 session 创建后状态才变化的竞态，超期按等待期限转 needs_attention）；积分池已切到该订阅更晚的周期时，只记零效果补差（保留财务记录、实际入池 0），与迟到的正常发票相同。同一周期多次升档各自按自己的新旧差额与同一分母补差。余额与到期不变，不重置积分池，不发整期积分。不依赖 line 顺序，不按 lines[0]、金额正负或总额推断档位。新档积分不高于旧档（配置漂移导致的立即降档等）时不补不扣，转 needs_attention 可靠告警。
   - 其他/缺失 reason、无法识别或含糊的 line/price 转 needs_attention、可靠邮件，不发积分/邀请奖励。非订阅 invoice 与 conflict 沿用各自路径。
-- `invoice.payment_failed`、`customer.subscription.pending_update_applied`/`pending_update_expired`、`invoice.voided`、`subscription_schedule.*` 与 `customer.subscription.updated`/`deleted` 只同步订阅状态快照（含当前 Price、是否有 pending_update/排期/期末取消），不发放或扣回积分；它们是明确支持的类型，不记 ignored。升档在付款发票与应用事件之间的先后不影响结果：积分只看已付款的 `subscription_update` 发票。
+- `invoice.payment_failed`、`customer.subscription.pending_update_applied`/`pending_update_expired`、`invoice.voided`、`subscription_schedule.*` 与 `customer.subscription.updated`/`deleted` 同步订阅状态快照（含当前 Price、是否有 pending_update/排期/期末取消）。这些事件不发放积分、不分类或接受订阅，也不移动 accepted 指针。仅 `customer.subscription.updated`/`deleted` 可按 [ADR-101](adr-101-subscription-pool-expires-when-subscription-ends.md) 将已结束的当前 accepted 订阅所对应的剩余订阅积分作废。这些事件是明确支持的类型，不记 ignored。升档在付款发票与应用事件之间的先后不影响结果：补差积分只看已付款的 `subscription_update` 发票。
 - 升档补差积分与正常发放各自按发票业务幂等（同一 scoped invoice 至多一次），不能只靠 Event ID；迟到事件不能把补差额覆盖成整期发放，也不能重复补。
 
 ## 用户关联与乱序恢复
@@ -157,3 +157,5 @@ ADR-064 会在 main 合并后自动部署。#297 的分片启用过程已在 Hom
 - [Stripe Product 与 Price 的官方建模](https://docs.stripe.com/products-prices/how-products-and-prices-work#model-your-product-catalog)
 
 - 2026-10-29（#483，所有者在交互会话明确决定）：删除旧账单迁移和历史来源回填，生产使用新库、旧库 SQL 导出留档，积分上线后通过 Admin 页面手动发放；保留查词配额、当前 schema 初始化、已切换 HomeLab 的重启及写入前拒绝不支持 schema 的校验。
+
+订阅结束时的积分作废规则见 [ADR-101](adr-101-subscription-pool-expires-when-subscription-ends.md)。
