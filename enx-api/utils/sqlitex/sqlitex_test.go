@@ -2,6 +2,8 @@ package sqlitex
 
 import (
 	"context"
+	platformsqlitex "enx-api/platform/sqlitex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -312,8 +314,9 @@ func TestInitDatabaseGlobalDBSemanticsOnErrors(t *testing.T) {
 		t.Cleanup(func() { DB = previous })
 
 		err := initDatabase(filepath.Join(blocker, "enx.db"), "error")
-		if err == nil || !strings.Contains(err.Error(), "create database directory") {
-			t.Fatalf("initDatabase = %v, want create database directory error", err)
+		var dirErr *platformsqlitex.CreateDirError
+		if !errors.As(err, &dirErr) || !strings.Contains(err.Error(), "create database directory") {
+			t.Fatalf("initDatabase = %v, want *platformsqlitex.CreateDirError", err)
 		}
 		if DB != sentinel {
 			t.Fatalf("global DB changed on mkdir failure: got %p, want %p", DB, sentinel)
@@ -329,10 +332,15 @@ func TestInitDatabaseGlobalDBSemanticsOnErrors(t *testing.T) {
 
 		err := initDatabase(dirPath, "error")
 		if DB != nil && DB != sentinel {
-			closeDB(t, DB)
+			if sqlDB, dbErr := DB.DB(); dbErr == nil {
+				_ = sqlDB.Close()
+			}
 		}
 		if err == nil || !strings.Contains(err.Error(), "open database") {
 			t.Fatalf("initDatabase = %v, want open database error", err)
+		}
+		if DB == nil {
+			t.Fatal("global DB is nil on GORM open error; want non-nil handle from gorm.Open")
 		}
 		if DB == sentinel {
 			t.Fatal("global DB was not updated on GORM open error")

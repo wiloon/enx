@@ -17,9 +17,29 @@ import (
 
 const dsnParams = "?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(10000)&_txlock=immediate"
 
+// CreateDirError reports a failure creating the database parent directory
+// before opening SQLite.
+type CreateDirError struct {
+	Dir string
+	Err error
+}
+
+func (e *CreateDirError) Error() string {
+	return fmt.Sprintf("create database directory %s: %v", e.Dir, e.Err)
+}
+
+func (e *CreateDirError) Unwrap() error {
+	return e.Err
+}
+
 // Open ensures dbPath's parent directory exists and opens a SQLite database
 // with ENX's GORM logger and connection pragmas (WAL, NORMAL synchronous mode,
 // 10s busy timeout, and immediate transactions).
+//
+// Directory creation failures return a nil handle and *CreateDirError. If
+// gorm.Open itself fails, Open returns the *gorm.DB handle from gorm.Open
+// alongside the wrapped error so legacy callers can preserve their global DB
+// assignment semantics.
 func Open(dbPath, level string) (*gorm.DB, error) {
 	newLogger := logger.New(
 		log.New(os.Stdout, "\r\n", log.LstdFlags), // io writer
@@ -34,7 +54,7 @@ func Open(dbPath, level string) (*gorm.DB, error) {
 	// Ensure database directory exists
 	dbDir := filepath.Dir(dbPath)
 	if err := os.MkdirAll(dbDir, 0755); err != nil {
-		return nil, fmt.Errorf("create database directory %s: %w", dbDir, err)
+		return nil, &CreateDirError{Dir: dbDir, Err: err}
 	}
 
 	zapLog.Infof("opening db: %s", dbPath)
@@ -60,7 +80,7 @@ func Open(dbPath, level string) (*gorm.DB, error) {
 		Logger: newLogger,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("open database %s: %w", dbPath, err)
+		return db, fmt.Errorf("open database %s: %w", dbPath, err)
 	}
 	return db, nil
 }

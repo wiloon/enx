@@ -4,6 +4,7 @@ import (
 	"enx-api/ecdict"
 	zapLog "enx-api/platform/logger"
 	platformsqlitex "enx-api/platform/sqlitex"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -172,8 +173,10 @@ func initDatabase(dbPath, level string) error {
 	db, err := platformsqlitex.Open(dbPath, level)
 	if err != nil {
 		// Preserve legacy global DB semantics: mkdir failures keep the prior
-		// handle, while a failed GORM open attempt overwrites DB.
-		if strings.HasPrefix(err.Error(), "open database ") {
+		// handle, while a failed GORM open attempt overwrites DB with the
+		// handle returned by gorm.Open.
+		var dirErr *platformsqlitex.CreateDirError
+		if !errors.As(err, &dirErr) {
 			DB = db
 		}
 		return err

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	zapLog "enx-api/platform/logger"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,4 +106,44 @@ func TestSQLLogLevel(t *testing.T) {
 			t.Errorf("SQLLogLevel(%q) = %v, want %v", tc.in, got, tc.want)
 		}
 	}
+}
+
+func TestOpenErrorReturnsTypedDirErrorAndGormHandle(t *testing.T) {
+	t.Run("mkdir failure returns CreateDirError and nil db", func(t *testing.T) {
+		filePath := filepath.Join(t.TempDir(), "blocker")
+		if err := os.WriteFile(filePath, nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+
+		db, err := Open(filepath.Join(filePath, "enx.db"), "error")
+		if db != nil {
+			t.Fatalf("Open db = %p, want nil on mkdir failure", db)
+		}
+		var dirErr *CreateDirError
+		if !errors.As(err, &dirErr) {
+			t.Fatalf("Open err = %v, want *CreateDirError", err)
+		}
+		if dirErr.Dir != filePath {
+			t.Errorf("CreateDirError.Dir = %q, want %q", dirErr.Dir, filePath)
+		}
+	})
+
+	t.Run("gorm open failure returns non-nil db handle", func(t *testing.T) {
+		db, err := Open(t.TempDir(), "error")
+		if err == nil {
+			t.Fatal("Open on directory path succeeded, want error")
+		}
+		if db != nil {
+			if sqlDB, dbErr := db.DB(); dbErr == nil {
+				_ = sqlDB.Close()
+			}
+		}
+		var dirErr *CreateDirError
+		if errors.As(err, &dirErr) {
+			t.Fatalf("Open err = %v, should not be *CreateDirError", err)
+		}
+		if db == nil {
+			t.Fatal("Open returned nil *gorm.DB on gorm.Open error, want non-nil handle")
+		}
+	})
 }
