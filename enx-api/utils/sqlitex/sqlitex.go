@@ -3,7 +3,7 @@ package sqlitex
 import (
 	"context"
 	"enx-api/ecdict"
-	zapLog "enx-api/utils/logger"
+	zapLog "enx-api/platform/logger"
 	"fmt"
 	"log"
 	"net/url"

@@ -26,9 +26,9 @@ import (
 	"enx-api/billing/webhookdispatch"
 	"enx-api/billing/webhookevent"
 	"enx-api/config"
+	"enx-api/platform/logger"
 	"enx-api/referral"
 	"enx-api/repo"
-	"enx-api/utils/logger"
 
 	"github.com/gin-gonic/gin"
 	stripeSDK "github.com/stripe/stripe-go/v86"

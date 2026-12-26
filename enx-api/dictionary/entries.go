@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"enx-api/dictionary/wordform"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // MaxBatchWords is the most raw entries one batch may name (ADR-079

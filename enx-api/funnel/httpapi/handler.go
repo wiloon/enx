@@ -7,7 +7,7 @@ import (
 
 	"enx-api/funnel"
 	"enx-api/platform/httpjson"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	"github.com/gin-gonic/gin"
 )

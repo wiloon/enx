@@ -12,7 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"enx-api/middleware"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // TZOffsetHeader carries the caller's UTC offset in minutes (the negation of

@@ -3,7 +3,7 @@ package sqlitex
 import (
 	"fmt"
 
-	zapLog "enx-api/utils/logger"
+	zapLog "enx-api/platform/logger"
 
 	"gorm.io/gorm"
 )

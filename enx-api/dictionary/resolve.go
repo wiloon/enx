@@ -7,7 +7,7 @@ import (
 	"enx-api/dictionary/ecdictexchange"
 	"enx-api/dictionary/wordform"
 	"enx-api/dictsample"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // Source names where a resolved lookup's definition came from.

@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"enx-api/aitranslate/aiusage"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"

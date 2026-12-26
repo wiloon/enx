@@ -4,7 +4,7 @@ import (
 	"context"
 	"enx-api/account"
 	"enx-api/config"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 	"errors"
 	"net/http"
 	"strings"

@@ -11,7 +11,7 @@ import (
 
 	"enx-api/email"
 	"enx-api/feedback"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 	"enx-api/utils/sqlitex"
 )
 

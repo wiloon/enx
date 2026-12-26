@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"enx-api/config"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"

@@ -16,7 +16,7 @@ import (
 	"enx-api/beta/httpapi"
 	"enx-api/config"
 	"enx-api/email"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
 

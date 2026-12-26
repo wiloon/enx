@@ -15,9 +15,9 @@ import (
 	"enx-api/billing/credit"
 	"enx-api/dictionary"
 	"enx-api/ecdict"
+	"enx-api/platform/logger"
 	"enx-api/preferences"
 	"enx-api/repo"
-	"enx-api/utils/logger"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"

@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
+	"enx-api/platform/logger"
 	"enx-api/userstats"
-	"enx-api/utils/logger"
 
 	"github.com/prometheus/client_golang/prometheus"
 )

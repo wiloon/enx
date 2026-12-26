@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"enx-api/account"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"

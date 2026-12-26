@@ -11,7 +11,7 @@ import (
 	"enx-api/aitranslate/kimi"
 	"enx-api/aitranslate/minimax"
 	"enx-api/aitranslate/openrouter"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 )
 
 // New builds the Provider selected by cfg.Provider (sentence-translate.provider)

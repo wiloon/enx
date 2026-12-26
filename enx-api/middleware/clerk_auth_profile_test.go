@@ -12,7 +12,7 @@ import (
 
 	"enx-api/account"
 	"enx-api/account/adapters"
-	"enx-api/utils/logger"
+	"enx-api/platform/logger"
 	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
 
