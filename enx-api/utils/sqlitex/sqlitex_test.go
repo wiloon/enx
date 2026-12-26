@@ -1,8 +1,12 @@
 package sqlitex
 
 import (
+	"context"
+	platformsqlitex "enx-api/platform/sqlitex"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/glebarez/sqlite"
@@ -277,4 +281,69 @@ func initializeRepairFixture(t *testing.T, path string) {
 	if err := InitializeBillingSchema(DB); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestWithoutLoggedValuesWrapsSessionLogger(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Default})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeDB(t, db) })
+
+	filtered := WithoutLoggedValues(db)
+	pf, ok := filtered.Logger.(interface {
+		ParamsFilter(context.Context, string, ...interface{}) (string, []interface{})
+	})
+	if !ok {
+		t.Fatalf("WithoutLoggedValues logger %T does not implement ParamsFilter", filtered.Logger)
+	}
+	if sql, params := pf.ParamsFilter(context.Background(), "SELECT ?", "secret"); sql != "SELECT ?" || params != nil {
+		t.Errorf("ParamsFilter = (%q, %v), want masked params", sql, params)
+	}
+}
+
+func TestInitDatabaseGlobalDBSemanticsOnErrors(t *testing.T) {
+	t.Run("mkdir failure preserves prior DB", func(t *testing.T) {
+		blocker := filepath.Join(t.TempDir(), "not-a-dir")
+		if err := os.WriteFile(blocker, []byte("x"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		previous := DB
+		sentinel := &gorm.DB{}
+		DB = sentinel
+		t.Cleanup(func() { DB = previous })
+
+		err := initDatabase(filepath.Join(blocker, "enx.db"), "error")
+		var dirErr *platformsqlitex.CreateDirError
+		if !errors.As(err, &dirErr) || !strings.Contains(err.Error(), "create database directory") {
+			t.Fatalf("initDatabase = %v, want *platformsqlitex.CreateDirError", err)
+		}
+		if DB != sentinel {
+			t.Fatalf("global DB changed on mkdir failure: got %p, want %p", DB, sentinel)
+		}
+	})
+
+	t.Run("open error overwrites global DB", func(t *testing.T) {
+		dirPath := t.TempDir()
+		previous := DB
+		sentinel := &gorm.DB{}
+		DB = sentinel
+		t.Cleanup(func() { DB = previous })
+
+		err := initDatabase(dirPath, "error")
+		if DB != nil && DB != sentinel {
+			if sqlDB, dbErr := DB.DB(); dbErr == nil {
+				_ = sqlDB.Close()
+			}
+		}
+		if err == nil || !strings.Contains(err.Error(), "open database") {
+			t.Fatalf("initDatabase = %v, want open database error", err)
+		}
+		if DB == nil {
+			t.Fatal("global DB is nil on GORM open error; want non-nil handle from gorm.Open")
+		}
+		if DB == sentinel {
+			t.Fatal("global DB was not updated on GORM open error")
+		}
+	})
 }
