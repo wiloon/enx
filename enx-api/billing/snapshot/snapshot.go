@@ -159,6 +159,14 @@ func (h *Handler) Handle(ctx context.Context, s webhookevent.StoredTask) webhook
 	if err != nil {
 		return transient(err)
 	}
+	var owner Owner
+	checkExpiry := isExpiryEvent(s.Task.Type) && sub.Known && sub.OwnerUserID != ""
+	if checkExpiry {
+		owner, err = h.store.Owner(ctx, sub.OwnerUserID)
+		if err != nil {
+			return transient(err)
+		}
+	}
 	live, err := h.stripe.Subscription(ctx, id)
 	if err != nil {
 		return transient(err)
@@ -175,20 +183,15 @@ func (h *Handler) Handle(ctx context.Context, s webhookevent.StoredTask) webhook
 		SubscriptionID: id, Known: sub.Known, Version: sub.Version, CustomerID: live.CustomerID,
 		State: live.Live, PriceID: priceID, Tier: tier,
 	}
-	if isExpiryEvent(s.Task.Type) && acceptance.Ended(live.Status) && sub.Known && sub.OwnerUserID != "" {
-		owner, err := h.store.Owner(ctx, sub.OwnerUserID)
-		if err != nil {
-			return transient(err)
-		}
-		if owner.Deletion == acceptance.NoDeletion &&
-			owner.AcceptedID == id &&
-			owner.Pool.Source.SubscriptionID == id &&
-			owner.SubscriptionBalance > 0 {
-			effects.Expire = &PoolExpiry{
-				UserID:     sub.OwnerUserID,
-				AcceptedID: owner.AcceptedID,
-				Revision:   owner.Revision,
-			}
+	if checkExpiry && acceptance.Ended(live.Status) &&
+		owner.Deletion == acceptance.NoDeletion &&
+		owner.AcceptedID == id &&
+		owner.Pool.Source.SubscriptionID == id &&
+		owner.SubscriptionBalance > 0 {
+		effects.Expire = &PoolExpiry{
+			UserID:     sub.OwnerUserID,
+			AcceptedID: owner.AcceptedID,
+			Revision:   owner.Revision,
 		}
 	}
 	return webhookevent.Result{Step: webhookevent.Handled, Effects: effects}

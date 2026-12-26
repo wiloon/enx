@@ -273,7 +273,7 @@ func TestSnapshotSkipsPoolExpiryWhenConditionsDoNotHold(t *testing.T) {
 			state:          eligibility.Live{Status: "active", CancelAtPeriodEnd: true, CancelAt: 1795507901},
 			sub:            Subscription{Known: true, OwnerUserID: "user_1", Version: 4},
 			owner:          matchingOwner,
-			wantOwnerCalls: 0,
+			wantOwnerCalls: 1,
 		},
 		{
 			name:           "unrelated snapshot event with ended live status",
