@@ -1,4 +1,4 @@
-package sqlitex
+package schema
 
 // SavedPage is a page the user chose to save (ADR-032). Unlike Feedback it
 // belongs to the user: it is only ever read back to them, never surfaced to an

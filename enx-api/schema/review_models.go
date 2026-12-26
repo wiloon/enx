@@ -1,4 +1,4 @@
-package sqlitex
+package schema
 
 // ReviewState is one user's FSRS schedule for one word (ADR-097 Decision 6).
 // Times are Unix milliseconds.

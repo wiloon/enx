@@ -1,4 +1,4 @@
-package sqlitex
+package schema
 
 // Feedback is one user feedback record (ADR-076): a text note, a page
 // report, an article choice or a definition report, all in one table.

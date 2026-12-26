@@ -1,4 +1,4 @@
-package sqlitex
+package schema
 
 // GORM models for the reading statistics (ADR-028). See
 // docs/architecture/adr-028-reading-stats-what-to-measure.md for what each
