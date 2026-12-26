@@ -202,4 +202,32 @@ describe('createChromePronunciationController', () => {
     await jest.advanceTimersByTimeAsync(0)
     expect(onSecond).toHaveBeenCalledWith(newer)
   })
+
+  it('treats an aborted worker reply before local stop as cancellation without speech fallback', async () => {
+    const pending = deferred<PronunciationRecordingReply>()
+    const sendMessage = jest.fn(async (msg: { type: string }) => {
+      if (msg.type === 'getPronunciationRecording') return pending.promise
+      return { success: true }
+    })
+    const audio = jest.fn()
+    const onRecording = jest.fn()
+    const onStop = jest.fn()
+    const controller = createChromePronunciationController({
+      sendMessage,
+      audio,
+      nextRequestId: () => 'req-superseded',
+    })
+
+    controller.play('old', { tabId: 7, onRecording, onStop })
+    pending.resolve({ status: 'aborted' })
+    await jest.advanceTimersByTimeAsync(2000)
+
+    expect(speakMock).not.toHaveBeenCalled()
+    expect(audio).not.toHaveBeenCalled()
+    expect(onRecording).not.toHaveBeenCalled()
+    expect(onStop).toHaveBeenCalledTimes(1)
+    expect(sendMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'cancelPronunciation' })
+    )
+  })
 })

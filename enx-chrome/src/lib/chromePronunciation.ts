@@ -92,6 +92,14 @@ export function createChromePronunciationController(
           })) as PronunciationRecordingReply | undefined
 
           if (signal.aborted || activeRequestId !== requestId) return null
+          if (reply?.status === 'aborted') {
+            cancelSent = true
+            signal.removeEventListener('abort', sendCancel)
+            activeRequestId = undefined
+            stopImpl()
+            clearOnStop()
+            return null
+          }
           if (reply && reply.status === 'available' && reply.recording) {
             resolvedRecording = reply.recording
             return reply.recording
