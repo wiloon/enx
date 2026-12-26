@@ -29,7 +29,9 @@ export const useExplanationLanguage = (
   const accountGenRef = useRef(0)
   const readSeqRef = useRef(0)
   const onInvalidatedRef = useRef(onInvalidated)
-  onInvalidatedRef.current = onInvalidated
+  useEffect(() => {
+    onInvalidatedRef.current = onInvalidated
+  }, [onInvalidated])
 
   const applyReadResult = useCallback((result: PreferencesResult) => {
     setState(current =>

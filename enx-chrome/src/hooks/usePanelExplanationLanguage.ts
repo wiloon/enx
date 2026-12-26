@@ -43,7 +43,7 @@ const usePanelLanguagePreferences = (
 export const usePanelExplanationLanguage = (tabId: number | undefined) => {
   const { current, choose, switchEnabled, initialized, refresh: refreshTab } =
     useCurrentExplanationLanguage(tabId)
-  const [loadFailed, setLoadFailed] = useState(false)
+  const [lookupLoadFailed, setLookupLoadFailed] = useState(false)
   const recoveryInFlight = useRef<{
     gen: number
     promise: Promise<RecoveryOutcome>
@@ -53,7 +53,7 @@ export const usePanelExplanationLanguage = (tabId: number | undefined) => {
   const handleInvalidated = useCallback(() => {
     recoveryInFlight.current = null
     resetReturnRef.current()
-    setLoadFailed(false)
+    setLookupLoadFailed(false)
   }, [])
 
   const {
@@ -68,16 +68,15 @@ export const usePanelExplanationLanguage = (tabId: number | undefined) => {
     { current, switchEnabled, initialized }
   )
 
-  const stateRef = useRef(state)
-  stateRef.current = state
-  const effectiveRef = useRef(effective)
-  effectiveRef.current = effective
+  const loadFailed =
+    lookupLoadFailed && effective === undefined && state.read !== 'signed-out'
 
+  const stateRef = useRef(state)
+  const effectiveRef = useRef(effective)
   useEffect(() => {
-    if (effective !== undefined || state.read === 'signed-out') {
-      setLoadFailed(false)
-    }
-  }, [effective, state.read])
+    stateRef.current = state
+    effectiveRef.current = effective
+  }, [state, effective])
 
   const recover = useCallback((): Promise<RecoveryOutcome> => {
     const gen = accountGenRef.current
@@ -125,7 +124,11 @@ export const usePanelExplanationLanguage = (tabId: number | undefined) => {
     const pageReturn = watchPageReturn(() => {
       if (effectiveRef.current !== undefined) return
       if (stateRef.current.read === 'loading') return
-      void recover()
+      void recover().then(outcome => {
+        if (outcome.status === 'resolved' || outcome.status === 'signed-out') {
+          setLookupLoadFailed(false)
+        }
+      })
     })
     resetReturnRef.current = pageReturn.reset
     return () => {
@@ -140,14 +143,14 @@ export const usePanelExplanationLanguage = (tabId: number | undefined) => {
     if (stateRef.current.read === 'loading') return undefined
     const outcome = await recover()
     if (outcome.status === 'resolved') {
-      setLoadFailed(false)
+      setLookupLoadFailed(false)
       return outcome.language
     }
     if (outcome.status === 'signed-out') {
-      setLoadFailed(false)
+      setLookupLoadFailed(false)
       return undefined
     }
-    setLoadFailed(true)
+    setLookupLoadFailed(true)
     return undefined
   }, [recover])
 
