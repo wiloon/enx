@@ -9,6 +9,7 @@ import {
   explanationLanguageSwitchEnabled,
   panelExplanationLanguage,
 } from '@/lib/explanationLanguage'
+import { watchPageReturn } from '@/lib/pageReturn'
 import {
   fetchPreferences,
   type PreferencesResult,
@@ -47,11 +48,11 @@ export const usePanelExplanationLanguage = (tabId: number | undefined) => {
     gen: number
     promise: Promise<RecoveryOutcome>
   } | null>(null)
-  const lastReturnSignal = useRef<'focus' | 'visible' | undefined>(undefined)
+  const resetReturnRef = useRef(() => {})
 
   const handleInvalidated = useCallback(() => {
     recoveryInFlight.current = null
-    lastReturnSignal.current = undefined
+    resetReturnRef.current()
     setLoadFailed(false)
   }, [])
 
@@ -83,7 +84,7 @@ export const usePanelExplanationLanguage = (tabId: number | undefined) => {
     const existing = recoveryInFlight.current
     if (existing && existing.gen === gen) return existing.promise
 
-    const promise: Promise<RecoveryOutcome> = (async () => {
+    const promise: Promise<RecoveryOutcome> = (async (): Promise<RecoveryOutcome> => {
       const { stale, result } = await reloadPreferences()
       if (stale || gen !== accountGenRef.current) {
         return { status: 'unavailable' }
@@ -121,30 +122,15 @@ export const usePanelExplanationLanguage = (tabId: number | undefined) => {
   }, [reloadPreferences, refreshTab, accountGenRef])
 
   useEffect(() => {
-    const left = () => {
-      lastReturnSignal.current = undefined
-    }
-    const returned = (signal: 'focus' | 'visible') => {
-      if (lastReturnSignal.current && lastReturnSignal.current !== signal) {
-        lastReturnSignal.current = undefined
-        return
-      }
-      lastReturnSignal.current =
-        signal === 'visible' && !document.hasFocus() ? undefined : signal
+    const pageReturn = watchPageReturn(() => {
       if (effectiveRef.current !== undefined) return
       if (stateRef.current.read === 'loading') return
       void recover()
-    }
-    const onFocus = () => returned('focus')
-    const onVisibility = () =>
-      document.visibilityState === 'visible' ? returned('visible') : left()
-    window.addEventListener('blur', left)
-    window.addEventListener('focus', onFocus)
-    document.addEventListener('visibilitychange', onVisibility)
+    })
+    resetReturnRef.current = pageReturn.reset
     return () => {
-      window.removeEventListener('blur', left)
-      window.removeEventListener('focus', onFocus)
-      document.removeEventListener('visibilitychange', onVisibility)
+      resetReturnRef.current = () => {}
+      pageReturn.stop()
     }
   }, [recover])
 

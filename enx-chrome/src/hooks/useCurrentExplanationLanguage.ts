@@ -49,9 +49,11 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
   )
 
   const refresh = useCallback(async () => {
-    if (tabId === undefined) {
-      return { current: undefined, switchEnabled: undefined }
-    }
+    const snapshot = () => ({
+      current: currentRef.current,
+      switchEnabled: switchEnabledRef.current,
+    })
+    if (tabId === undefined) return { current: undefined, switchEnabled: undefined }
     const started = broadcastGeneration.current
     const reading = ++readId.current
     reachable.current = 'unknown'
@@ -59,34 +61,26 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
       const response = (await chrome.tabs.sendMessage(tabId, {
         action: 'getCurrentExplanationLanguage',
       })) as { explanationLanguage?: unknown; switchEnabled?: boolean } | undefined
-      if (reading !== readId.current) {
-        return { current: currentRef.current, switchEnabled: switchEnabledRef.current }
-      }
+      if (reading !== readId.current) return snapshot()
       // Reachability holds even when a newer value makes this read stale.
       reachable.current = 'yes'
       setInitialized(true)
-      if (started !== broadcastGeneration.current) {
-        return { current: currentRef.current, switchEnabled: switchEnabledRef.current }
-      }
+      if (started !== broadcastGeneration.current) return snapshot()
       const pending = unsent.current
       unsent.current = undefined
       if (pending && response?.switchEnabled !== false) {
         sendSet(pending)
-        return { current: currentRef.current, switchEnabled: switchEnabledRef.current }
+        return snapshot()
       }
       const nextCurrent = asExplanationLanguage(response?.explanationLanguage)
       updateCurrent(nextCurrent)
       updateSwitchEnabled(response?.switchEnabled)
       return { current: nextCurrent, switchEnabled: response?.switchEnabled }
     } catch {
-      if (reading !== readId.current) {
-        return { current: currentRef.current, switchEnabled: switchEnabledRef.current }
-      }
+      if (reading !== readId.current) return snapshot()
       reachable.current = 'no'
       setInitialized(true)
-      if (started !== broadcastGeneration.current) {
-        return { current: currentRef.current, switchEnabled: switchEnabledRef.current }
-      }
+      if (started !== broadcastGeneration.current) return snapshot()
       const pending = unsent.current
       unsent.current = undefined
       updateSwitchEnabled(undefined)
