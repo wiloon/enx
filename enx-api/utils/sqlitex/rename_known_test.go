@@ -45,6 +45,16 @@ func TestRenameUserDictsKnownColumn_KeepsTheFlag(t *testing.T) {
 		t.Fatalf("AutoMigrate after rename: %v", err)
 	}
 
+	assertRenamedUserDictRows(t, db)
+
+	// A second start is a no-op.
+	if err := renameUserDictsKnownColumn(); err != nil {
+		t.Fatalf("second rename: %v", err)
+	}
+}
+
+func assertRenamedUserDictRows(t *testing.T, db *gorm.DB) {
+	t.Helper()
 	var rows []UserDict
 	if err := db.Order("word_id").Find(&rows).Error; err != nil {
 		t.Fatal(err)
@@ -54,11 +64,6 @@ func TestRenameUserDictsKnownColumn_KeepsTheFlag(t *testing.T) {
 	}
 	if db.Migrator().HasColumn(&UserDict{}, "already_acquainted") {
 		t.Fatal("already_acquainted still present")
-	}
-
-	// A second start is a no-op.
-	if err := renameUserDictsKnownColumn(); err != nil {
-		t.Fatalf("second rename: %v", err)
 	}
 }
 

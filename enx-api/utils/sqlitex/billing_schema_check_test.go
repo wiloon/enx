@@ -81,6 +81,11 @@ func legacyStatements(t *testing.T, name string) []string {
 // refuse the billing schema without writing a byte of the file.
 func assertStartupRefusesUnchanged(t *testing.T, path string) {
 	t.Helper()
+	assertStartupRefusesUnchangedAtLevel(t, path, "error")
+}
+
+func assertStartupRefusesUnchangedAtLevel(t *testing.T, path, level string) {
+	t.Helper()
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +93,7 @@ func assertStartupRefusesUnchanged(t *testing.T, path string) {
 	previous := DB
 	t.Cleanup(func() { DB = previous })
 
-	got, err := InitWithLogLevel(path, "error")
+	got, err := InitWithLogLevel(path, level)
 
 	if err == nil || !strings.Contains(err.Error(), "unsupported billing schema") {
 		t.Fatalf("InitWithLogLevel = %v, want unsupported billing schema", err)

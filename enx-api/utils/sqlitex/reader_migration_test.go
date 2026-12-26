@@ -54,12 +54,17 @@ func TestReaderDocumentsAddsUpdatedAtColumnAndBackfillsExistingRows(t *testing.T
 		t.Fatalf("backfill: %v", result.Error)
 	}
 
+	assertReaderDocumentUpdatedAt(t, db, "doc-1", 1000)
+}
+
+func assertReaderDocumentUpdatedAt(t *testing.T, db *gorm.DB, id string, want int64) {
+	t.Helper()
 	var updatedAt int64
-	if err := db.Raw(`SELECT updated_at FROM reader_documents WHERE id = 'doc-1'`).Scan(&updatedAt).Error; err != nil {
+	if err := db.Raw(`SELECT updated_at FROM reader_documents WHERE id = ?`, id).Scan(&updatedAt).Error; err != nil {
 		t.Fatal(err)
 	}
-	if updatedAt != 1000 {
-		t.Fatalf("got updated_at=%d, want 1000 (backfilled from created_at)", updatedAt)
+	if updatedAt != want {
+		t.Fatalf("reader_documents(%s).updated_at = %d, want %d", id, updatedAt, want)
 	}
 }
 

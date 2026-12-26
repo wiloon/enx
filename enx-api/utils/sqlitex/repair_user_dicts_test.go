@@ -79,16 +79,21 @@ func TestRepairUserDictsTableDDL(t *testing.T) {
 	}
 
 	// Row preserved, values intact.
+	assertCommentedUserDictRowPreserved(t, db)
+
+	// Second call is a no-op.
+	if err := repairUserDictsTableDDLIfNeeded(); err != nil {
+		t.Fatalf("second repair: %v", err)
+	}
+}
+
+func assertCommentedUserDictRowPreserved(t *testing.T, db *gorm.DB) {
+	t.Helper()
 	var ud UserDict
 	if err := db.Raw(`SELECT * FROM user_dicts WHERE user_id='u1' AND word_id='w1'`).Scan(&ud).Error; err != nil {
 		t.Fatal(err)
 	}
 	if ud.QueryCount != 3 || !ud.Known || ud.CreatedAt != 100 || ud.UpdatedAt != 200 {
 		t.Fatalf("row not preserved: %+v", ud)
-	}
-
-	// Second call is a no-op.
-	if err := repairUserDictsTableDDLIfNeeded(); err != nil {
-		t.Fatalf("second repair: %v", err)
 	}
 }

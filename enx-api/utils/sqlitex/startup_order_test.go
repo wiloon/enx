@@ -2,7 +2,6 @@ package sqlitex
 
 import (
 	"bytes"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -10,9 +9,7 @@ import (
 
 	zapLog "enx-api/utils/logger"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 )
 
 // runInitWithLogLevel calls InitWithLogLevel while preserving the previous
@@ -108,22 +105,10 @@ func TestInitWithLogLevel_ReopensHistoricalTablesOnBillingCompatibleDB(t *testin
 		if db.Migrator().HasColumn("user_dicts", "already_acquainted") || !db.Migrator().HasColumn("user_dicts", "known") {
 			t.Fatal("user_dicts column was not migrated to known")
 		}
-		var ud UserDict
-		if err := db.Raw(`SELECT * FROM user_dicts WHERE user_id = 'u1' AND word_id = 'w1'`).Scan(&ud).Error; err != nil {
-			t.Fatal(err)
-		}
-		if ud.QueryCount != 3 || !ud.Known || ud.CreatedAt != 100 || ud.UpdatedAt != 200 {
-			t.Fatalf("user_dicts row not preserved: %+v", ud)
-		}
+		assertCommentedUserDictRowPreserved(t, db)
 
 		// AutoMigrate adds reader_documents.updated_at (default:0) and startup backfills it to created_at.
-		var updatedAt int64
-		if err := db.Raw(`SELECT updated_at FROM reader_documents WHERE id = 'doc-1'`).Scan(&updatedAt).Error; err != nil {
-			t.Fatal(err)
-		}
-		if updatedAt != 1000 {
-			t.Fatalf("reader_documents.updated_at = %d, want 1000 (created_at)", updatedAt)
-		}
+		assertReaderDocumentUpdatedAt(t, db, "doc-1", 1000)
 
 		// Post-AutoMigrate drops and ECDICT phonetic repair.
 		for _, dropped := range []string{"dictionary_lookup_quota", "page_reports"} {
@@ -152,16 +137,10 @@ func TestInitWithLogLevel_ReopensHistoricalTablesOnBillingCompatibleDB(t *testin
 		if err != nil {
 			t.Fatalf("InitWithLogLevel: %v", err)
 		}
-		if db.Migrator().HasColumn("user_dicts", "already_acquainted") || !db.Migrator().HasColumn("user_dicts", "known") {
-			t.Fatal("user_dicts.already_acquainted was not renamed to known")
+		if !db.Migrator().HasColumn("user_dicts", "known") {
+			t.Fatal("user_dicts.known column missing after rename")
 		}
-		var rows []UserDict
-		if err := db.Order("word_id").Find(&rows).Error; err != nil {
-			t.Fatal(err)
-		}
-		if len(rows) != 2 || !rows[0].Known || rows[1].Known || rows[0].QueryCount != 3 {
-			t.Fatalf("user_dicts rows after rename = %+v", rows)
-		}
+		assertRenamedUserDictRows(t, db)
 	})
 
 	t.Run("rebuilds case-sensitive words table", func(t *testing.T) {
@@ -210,10 +189,6 @@ func TestInitWithLogLevel_PreCutoverRefusalPreservesHandleBytesAndLogs(t *testin
 	// Refusal: pre-cutover billing schema fails before opening the file for writes.
 	legacyPath := filepath.Join(t.TempDir(), "legacy.db")
 	execOnFile(t, legacyPath, append(legacyStatements(t, "schema.sql"), legacyStatements(t, "subscribed.sql")...)...)
-	before, err := os.ReadFile(legacyPath)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	original := DB
 	sentinel := &gorm.DB{}
@@ -221,25 +196,9 @@ func TestInitWithLogLevel_PreCutoverRefusalPreservesHandleBytesAndLogs(t *testin
 	t.Cleanup(func() { DB = original })
 
 	refuseLogs := captureStartupLogs(t)
-	got, err := InitWithLogLevel(legacyPath, "info")
-	if err == nil || !strings.Contains(err.Error(), "unsupported billing schema") {
-		t.Fatalf("InitWithLogLevel = %v, want unsupported billing schema", err)
-	}
-	if got != nil {
-		t.Fatalf("InitWithLogLevel returned handle %p on refusal, want nil", got)
-	}
-	if DB != sentinel {
-		t.Fatalf("global DB = %p after refusal, want preserved sentinel %p", DB, sentinel)
-	}
+	assertStartupRefusesUnchangedAtLevel(t, legacyPath, "info")
 	if strings.Contains(refuseLogs.String(), "opening db:") {
 		t.Fatalf("refused startup logged %q: %s", "opening db:", refuseLogs.String())
-	}
-	after, err := os.ReadFile(legacyPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(before, after) {
-		t.Fatal("refused pre-cutover database file bytes changed")
 	}
 }
 
@@ -307,11 +266,7 @@ func TestInitWithLogLevel_AutoMigrateFailureAbortsBeforeSubsequentWrites(t *test
 		t.Fatalf("InitWithLogLevel returned handle %p on AutoMigrate failure, want nil", got)
 	}
 
-	inspect, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { closeDB(t, inspect) })
+	inspect := openFixture(t, path, "")
 
 	for _, table := range []string{"dictionary_lookup_quota", "page_reports"} {
 		if !inspect.Migrator().HasTable(table) {
@@ -325,13 +280,7 @@ func TestInitWithLogLevel_AutoMigrateFailureAbortsBeforeSubsequentWrites(t *test
 	if status != "" {
 		t.Errorf("users.status = %q, want empty (backfill must not run)", status)
 	}
-	var updatedAt int64
-	if err := inspect.Raw(`SELECT updated_at FROM reader_documents WHERE id = 'doc-1'`).Scan(&updatedAt).Error; err != nil {
-		t.Fatal(err)
-	}
-	if updatedAt != 0 {
-		t.Errorf("reader_documents.updated_at = %d, want 0 (backfill must not run)", updatedAt)
-	}
+	assertReaderDocumentUpdatedAt(t, inspect, "doc-1", 0)
 	var pron string
 	if err := inspect.Raw(`SELECT pronunciation FROM words WHERE id = 'w1'`).Scan(&pron).Error; err != nil {
 		t.Fatal(err)
@@ -373,11 +322,5 @@ func TestInitWithLogLevel_PostMigrationWriteFailureLogsAndContinuesToReaderBackf
 	if status != "" {
 		t.Fatalf("users.status = %q, want empty after rejected update", status)
 	}
-	var updatedAt int64
-	if err := db.Raw(`SELECT updated_at FROM reader_documents WHERE id = 'doc-1'`).Scan(&updatedAt).Error; err != nil {
-		t.Fatal(err)
-	}
-	if updatedAt != 1000 {
-		t.Fatalf("reader_documents.updated_at = %d, want 1000 (later backfill must persist)", updatedAt)
-	}
+	assertReaderDocumentUpdatedAt(t, db, "doc-1", 1000)
 }
