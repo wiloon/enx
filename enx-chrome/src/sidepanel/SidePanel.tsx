@@ -1171,7 +1171,13 @@ function SentenceBlock({
   )
 }
 
-function SidePanelContent({ effectiveLanguage }: { effectiveLanguage: ExplanationLanguage | undefined }) {
+function SidePanelContent({
+  effectiveLanguage,
+  resolveLanguage,
+}: {
+  effectiveLanguage: ExplanationLanguage | undefined
+  resolveLanguage?: () => Promise<ExplanationLanguage | undefined>
+}) {
   // The tab this panel belongs to, written into its URL by whoever opened it
   // (ADR-050). Undefined only for a stray panel with no owning tab -- that
   // one stays on the empty state and reads no tab's keys.
@@ -2047,22 +2053,31 @@ function SidePanelContent({ effectiveLanguage }: { effectiveLanguage: Explanatio
 
   const handleWordClick = useCallback<WordClick>(
     (rawWord, text, sentenceId, sourceId) => {
-      if (!effectiveLanguage) return
-      runAction(async id => {
-        const result = await store.clickWord(
-          id,
-          rawWord,
-          text,
-          sentenceId,
-          effectiveLanguage,
-          sourceId
-        )
-        if (result.flash)
-          setFlash({ key: panelCardKey(sentenceId, result.flash) })
-        return result
+      const lookup = (resolved: ExplanationLanguage) => {
+        runAction(async id => {
+          const result = await store.clickWord(
+            id,
+            rawWord,
+            text,
+            sentenceId,
+            resolved,
+            sourceId
+          )
+          if (result.flash)
+            setFlash({ key: panelCardKey(sentenceId, result.flash) })
+          return result
+        })
+      }
+      if (effectiveLanguage) {
+        lookup(effectiveLanguage)
+        return
+      }
+      if (!resolveLanguage) return
+      void resolveLanguage().then(resolved => {
+        if (resolved) lookup(resolved)
       })
     },
-    [runAction, store, effectiveLanguage]
+    [runAction, store, effectiveLanguage, resolveLanguage]
   )
 
   // Where each loaded card's span pairs sit in its two texts. A card being
@@ -2295,7 +2310,10 @@ export default function SidePanel() {
   return (
     <>
       <CurrentExplanationLanguage key={tabId} language={language} />
-      <SidePanelContent effectiveLanguage={language.effective} />
+      <SidePanelContent
+        effectiveLanguage={language.effective}
+        resolveLanguage={language.resolveForLookup}
+      />
     </>
   )
 }
