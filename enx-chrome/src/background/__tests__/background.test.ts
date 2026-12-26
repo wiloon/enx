@@ -6390,3 +6390,158 @@ it('refreshes popup policy independently on every target', async () => {
     jest.useRealTimers()
   }
 })
+
+describe('pronunciation recording bridge', () => {
+  const send = (request: unknown, sender: unknown = { tab: { id: 12 } }) =>
+    new Promise<unknown>(resolve => onMessageListener(request, sender, resolve))
+
+  const apiRecording = {
+    status: 'available',
+    recording: {
+      id: 101,
+      url: 'https://upload.wikimedia.org/wikipedia/commons/a/ab/En-us-dogs.ogg',
+      source: 'wikimedia-commons',
+      sourceUrl: 'https://commons.wikimedia.org/wiki/File:En-us-dogs.ogg',
+      author: 'Reader',
+      license: 'CC BY 4.0',
+      licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+      credit: {
+        display: { text: 'Reader' },
+        creator: { text: 'Reader' },
+        source: { text: 'Own work' },
+      },
+    },
+  }
+
+  let fetchSpy: jest.Mock
+
+  beforeEach(() => {
+    jest.resetAllMocks()
+    __resetClerkClientCacheForTests()
+    fetchSpy = jest.fn()
+    global.fetch = fetchSpy as unknown as typeof fetch
+    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
+    ;(chrome.storage.local.set as jest.Mock).mockResolvedValue(undefined)
+    ;(chrome.storage.session.get as jest.Mock).mockResolvedValue({})
+    ;(chrome.storage.session.set as jest.Mock).mockResolvedValue(undefined)
+    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue(undefined)
+    ;(chrome.runtime.sendMessage as jest.Mock).mockResolvedValue(undefined)
+  })
+
+  it('posts word-only JSON to the signed-in route and maps numeric id to string', async () => {
+    setClerkSession('jwt-signed-in')
+    fetchSpy.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => apiRecording,
+    })
+
+    const reply = await send({
+      type: 'getPronunciationRecording',
+      word: 'dog’s',
+      requestId: 'bg-signed-in',
+    })
+
+    expect(reply).toMatchObject({
+      status: 'available',
+      recording: { id: '101', url: apiRecording.recording.url },
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy.mock.calls[0][0]).toBe(
+      'http://localhost:8090/api/pronunciation/recording'
+    )
+    expect(fetchSpy.mock.calls[0][1].body).toBe(JSON.stringify({ word: 'dog’s' }))
+    expect(fetchSpy.mock.calls[0][1].headers.Authorization).toBe(
+      'Bearer jwt-signed-in'
+    )
+  })
+
+  it('posts word-only JSON to the anonymous route when never signed in', async () => {
+    setClerkSession(null)
+    fetchSpy.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => apiRecording,
+    })
+
+    const reply = await send({
+      type: 'getPronunciationRecording',
+      word: 'dog’s',
+      requestId: 'bg-anon',
+    })
+
+    expect(reply).toMatchObject({ status: 'available' })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(fetchSpy.mock.calls[0][0]).toBe(
+      'http://localhost:8090/api/anonymous/pronunciation/recording'
+    )
+    expect(fetchSpy.mock.calls[0][1].body).toBe(JSON.stringify({ word: 'dog’s' }))
+    expect(fetchSpy.mock.calls[0][1].headers.Authorization).toBeUndefined()
+  })
+
+  it('keeps previously signed-in signed-out users off the anonymous route (ADR-160 Decision 2)', async () => {
+    setClerkSession(null)
+    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({
+      'enx-ever-signed-in': true,
+    })
+
+    const reply = await send({
+      type: 'getPronunciationRecording',
+      word: 'dog’s',
+      requestId: 'bg-signed-out',
+    })
+
+    expect(reply).toEqual({ status: 'unavailable' })
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('aborts worker fetch on cancelPronunciation and prevents retries on 401/503/404', async () => {
+    setClerkSession('jwt-signed-in')
+    const inflight = deferred<unknown>()
+    const fetchStarted = deferred<void>()
+    let capturedSignal: AbortSignal | undefined
+    fetchSpy.mockImplementationOnce((_url, init) => {
+      capturedSignal = init?.signal
+      fetchStarted.resolve()
+      return inflight.promise
+    })
+
+    const pending = send({
+      type: 'getPronunciationRecording',
+      word: 'read',
+      requestId: 'bg-cancel',
+    })
+    await fetchStarted.promise
+    expect(capturedSignal?.aborted).toBe(false)
+
+    await send({ type: 'cancelPronunciation', requestId: 'bg-cancel' })
+    expect(capturedSignal?.aborted).toBe(true)
+
+    inflight.resolve({
+      ok: false,
+      status: 401,
+      statusText: 'Unauthorized',
+      text: async () => 'expired',
+    })
+    await expect(pending).resolves.toEqual({ status: 'aborted' })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+
+    // Older API 404: single attempt, no retry, unavailable reply.
+    fetchSpy.mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      statusText: 'Not Found',
+      json: async () => ({ message: 'not found' }),
+    })
+    await expect(
+      send({
+        type: 'getPronunciationRecording',
+        word: 'read',
+        requestId: 'bg-404',
+      })
+    ).resolves.toEqual({ status: 'unavailable' })
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+  })
+})

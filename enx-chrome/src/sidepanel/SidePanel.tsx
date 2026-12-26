@@ -1,10 +1,13 @@
 import { DefinitionText } from '@/components/DefinitionText'
 import { originalDefinitionRange } from '@/lib/definitionParts'
 import {
+  createContext,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -26,7 +29,12 @@ import { MagnifyingGlassIcon, MapPinIcon } from '@heroicons/react/24/outline'
 import { useResolvedTheme } from '@/hooks/useResolvedTheme'
 import type { Theme } from '@/lib/theme'
 import { lookupCountLabel } from '@/lib/lookupCount'
-import { playPronunciation } from '@/lib/pronunciation'
+import {
+  handleRemoteStopPronunciation,
+  playChromePronunciation,
+} from '@/lib/chromePronunciation'
+import type { ResolvedPronunciationRecording } from '@/lib/pronunciationRecording'
+import PronunciationCredit from '@/components/PronunciationCredit'
 import { groupWordCards, wordHeading } from '@/lib/wordPresentation'
 import { snapToWordBounds } from '@/lib/wordSegment'
 import { panelLookupAt, type PanelLookupOptions } from '@/lib/panelWordLookup'
@@ -461,6 +469,19 @@ function SenseItem({
   )
 }
 
+interface ActivePanelPronunciation {
+  word: string
+  recording: ResolvedPronunciationRecording
+}
+
+const PanelPronunciationContext = createContext<{
+  active: ActivePanelPronunciation | null
+  play: (word: string) => void
+}>({
+  active: null,
+  play: word => playChromePronunciation(word),
+})
+
 function WordHeading({
   card,
   variants = [card],
@@ -469,55 +490,65 @@ function WordHeading({
   variants?: WordCardData[]
 }) {
   const { phonetic, hasSpeaker, loadCount, loading } = wordHeading(variants)
+  const { active, play } = useContext(PanelPronunciationContext)
+  const attributionId = useId()
+  const recording =
+    active && active.word === card.word ? active.recording : null
   return (
-    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 pr-5">
-      <span className="font-semibold text-foreground">{card.word}</span>
+    <div>
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 pr-5">
+        <span className="font-semibold text-foreground">{card.word}</span>
 
-      {loading ? (
-        <span className="text-muted-foreground text-xs">
-          Loading phonetics...
-        </span>
-      ) : (
-        (phonetic || hasSpeaker) && (
-          // With no phonetic text the speaker alone has no baseline to
-          // share with the word, so it is centred on the row instead.
-          <span
-            className={`inline-flex items-center gap-1${phonetic ? '' : ' self-center'}`}
-          >
-            {phonetic && (
-              <span className="text-muted-foreground text-xs">{phonetic}</span>
-            )}
-            {hasSpeaker && (
-              <button
-                data-testid={`sidepanel-play-pronunciation-${card.word}`}
-                type="button"
-                onClick={() => playPronunciation(card.word)}
-                className="text-muted-foreground hover:text-brand leading-none p-1 -m-1"
-                aria-label="Play pronunciation"
-                title="Play pronunciation"
-              >
-                <SpeakerWaveIcon
-                  className="h-3.5 w-3.5 block"
-                  aria-hidden="true"
-                />
-              </button>
-            )}
+        {loading ? (
+          <span className="text-muted-foreground text-xs">
+            Loading phonetics...
           </span>
-        )
-      )}
+        ) : (
+          (phonetic || hasSpeaker) && (
+            // With no phonetic text the speaker alone has no baseline to
+            // share with the word, so it is centred on the row instead.
+            <span
+              className={`inline-flex items-center gap-1${phonetic ? '' : ' self-center'}`}
+            >
+              {phonetic && (
+                <span className="text-muted-foreground text-xs">{phonetic}</span>
+              )}
+              {hasSpeaker && (
+                <button
+                  data-testid={`sidepanel-play-pronunciation-${card.word}`}
+                  type="button"
+                  onClick={() => play(card.word)}
+                  className="text-muted-foreground hover:text-brand leading-none p-1 -m-1"
+                  aria-label="Play pronunciation"
+                  aria-describedby={recording ? attributionId : undefined}
+                  title="Play pronunciation"
+                >
+                  <SpeakerWaveIcon
+                    className="h-3.5 w-3.5 block"
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+            </span>
+          )
+        )}
 
-      {loadCount !== undefined && (
-        <span
-          className="inline-flex items-center gap-0.5 text-xs text-muted-foreground ml-auto whitespace-nowrap tabular-nums"
-          title={lookupCountLabel(loadCount)}
-        >
-          <ArrowPathRoundedSquareIcon
-            className="h-3.5 w-3.5"
-            aria-hidden="true"
-          />
-          <span aria-hidden="true">{loadCount}</span>
-          <span className="sr-only">{lookupCountLabel(loadCount)}</span>
-        </span>
+        {loadCount !== undefined && (
+          <span
+            className="inline-flex items-center gap-0.5 text-xs text-muted-foreground ml-auto whitespace-nowrap tabular-nums"
+            title={lookupCountLabel(loadCount)}
+          >
+            <ArrowPathRoundedSquareIcon
+              className="h-3.5 w-3.5"
+              aria-hidden="true"
+            />
+            <span aria-hidden="true">{loadCount}</span>
+            <span className="sr-only">{lookupCountLabel(loadCount)}</span>
+          </span>
+        )}
+      </div>
+      {recording && (
+        <PronunciationCredit id={attributionId} recording={recording} />
       )}
     </div>
   )
@@ -2297,6 +2328,38 @@ export default function SidePanel() {
     sidePanelHighlightStyles.textContent = sidePanelHighlightCss(theme)
   }, [theme])
   const [tabId] = useState(() => panelTabIdFromUrl(window.location.href))
+  const [activePronunciation, setActivePronunciation] =
+    useState<ActivePanelPronunciation | null>(null)
+  const playPanelPronunciation = useCallback(
+    (clickedWord: string) => {
+      playChromePronunciation(clickedWord, {
+        tabId,
+        onRecording: recording =>
+          setActivePronunciation({ word: clickedWord, recording }),
+        onStop: () => setActivePronunciation(null),
+      })
+    },
+    [tabId]
+  )
+  useEffect(() => {
+    const listener = (message: {
+      type?: string
+      tabId?: number
+      requestId?: string
+    }) => {
+      if (message?.type !== 'stopPronunciation') return
+      if (
+        tabId !== undefined &&
+        message.tabId !== undefined &&
+        message.tabId !== tabId
+      ) {
+        return
+      }
+      handleRemoteStopPronunciation(message.requestId)
+    }
+    chrome.runtime.onMessage.addListener(listener)
+    return () => chrome.runtime.onMessage.removeListener(listener)
+  }, [tabId])
   useEffect(() => {
     if (tabId === undefined) return
     const dismiss = (event: PointerEvent) => {
@@ -2308,12 +2371,14 @@ export default function SidePanel() {
   }, [tabId])
   const language = usePanelExplanationLanguage(tabId)
   return (
-    <>
+    <PanelPronunciationContext.Provider
+      value={{ active: activePronunciation, play: playPanelPronunciation }}
+    >
       <CurrentExplanationLanguage key={tabId} language={language} />
       <SidePanelContent
         effectiveLanguage={language.effective}
         resolveLanguage={language.resolveForLookup}
       />
-    </>
+    </PanelPronunciationContext.Provider>
   )
 }

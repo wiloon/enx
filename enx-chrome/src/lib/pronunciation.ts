@@ -69,18 +69,22 @@ function browserAudio(url: string): RecordingPlayback {
 
 let cancelRecording: (() => void) | undefined
 
-export function playPronunciation(
-  word: string,
-  options?: PronunciationOptions
-): void {
-  if (!word) return
-
+export function stopPronunciation(): void {
   cancelRecording?.()
   cancelRecording = undefined
   // Interrupt speech even if the next request cannot synthesize or will play audio.
   if (typeof window !== 'undefined' && window.speechSynthesis) {
     window.speechSynthesis.cancel()
   }
+}
+
+export function playPronunciation(
+  word: string,
+  options?: PronunciationOptions
+): void {
+  if (!word) return
+
+  stopPronunciation()
   if (!options) {
     speakPronunciation(word)
     return

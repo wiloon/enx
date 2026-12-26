@@ -1,5 +1,9 @@
 // enx-ui/src/lib/__tests__/pronunciation.test.ts is a copy; change both together.
-import { pickEnglishVoice, playPronunciation } from '../pronunciation'
+import {
+  pickEnglishVoice,
+  playPronunciation,
+  stopPronunciation,
+} from '../pronunciation'
 
 const voice = (name: string, lang: string) =>
   ({ name, lang }) as SpeechSynthesisVoice
@@ -368,5 +372,43 @@ describe('playPronunciation', () => {
     // @ts-expect-error simulate a browser without the Web Speech API
     delete window.speechSynthesis
     expect(() => playPronunciation('hello')).not.toThrow()
+  })
+
+  it('stopPronunciation cancels pending metadata, pending/active audio and speech without fallback', async () => {
+    const metadata = deferred<typeof recording>()
+    const onRecording = jest.fn()
+    const audio = jest.fn()
+    const resolve = jest.fn(() => metadata.promise)
+
+    playPronunciation('read', { resolve, audio, onRecording })
+    stopPronunciation()
+    metadata.finish(recording)
+    await jest.advanceTimersByTimeAsync(2000)
+
+    expect(resolve).toHaveBeenCalledWith(
+      'read',
+      undefined,
+      expect.objectContaining({ aborted: true })
+    )
+    expect(audio).not.toHaveBeenCalled()
+    expect(onRecording).not.toHaveBeenCalled()
+    expect(speakMock).not.toHaveBeenCalled()
+    expect(cancelMock).toHaveBeenCalledTimes(2)
+
+    const start = deferred<void>()
+    const stopAudio = jest.fn()
+    playPronunciation('read', {
+      resolve: async () => recording,
+      audio: () => ({ started: start.promise, cancel: stopAudio }),
+      onRecording,
+    })
+    await jest.advanceTimersByTimeAsync(0)
+    stopPronunciation()
+    start.finish()
+    await jest.advanceTimersByTimeAsync(2000)
+
+    expect(stopAudio).toHaveBeenCalledTimes(1)
+    expect(onRecording).not.toHaveBeenCalled()
+    expect(speakMock).not.toHaveBeenCalled()
   })
 })

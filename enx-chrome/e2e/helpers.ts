@@ -565,6 +565,11 @@ export async function mockBackendFetch(
      * `chinese` (e.g. `pairs`, ADR-103).
      */
     sentenceReply?: Record<string, unknown>
+    /**
+     * Recording object returned for POST /api/pronunciation/recording and
+     * POST /api/anonymous/pronunciation/recording. Defaults to missing.
+     */
+    pronunciationRecording?: Record<string, unknown> | null
   } = {}
 ) {
   let [sw] = context.serviceWorkers()
@@ -596,6 +601,7 @@ export async function mockBackendFetch(
   const quotaUpgrade = options.quotaUpgrade ?? true
   const explanationLanguage = options.explanationLanguage ?? null
   const sentenceReply = options.sentenceReply ?? {}
+  const pronunciationRecording = options.pronunciationRecording ?? null
 
   await sw.evaluate(
     ({
@@ -612,12 +618,14 @@ export async function mockBackendFetch(
       explanationLanguage,
       aiWordFallback,
       sentenceReply,
+      pronunciationRecording,
     }) => {
       let language = explanationLanguage
       let languageSwitch: boolean | null = null
       let automaticAi = aiWordFallback
       let quotaLeft = dailyQuotaLeft ?? Number.MAX_SAFE_INTEGER
       ;(self as unknown as Record<string, unknown>).__enxTranslatePosts = []
+      ;(self as unknown as Record<string, unknown>).__enxPronunciationPosts = []
       // The quota refusal enx-api sends a free user.
       const quotaResponse = (status: number) =>
         new Response(
@@ -679,6 +687,27 @@ export async function mockBackendFetch(
                 editable: true,
               } }),
             }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )
+        }
+
+        if (
+          url.includes('/api/pronunciation/recording') ||
+          url.includes('/api/anonymous/pronunciation/recording')
+        ) {
+          const posts = ((
+            self as unknown as Record<string, unknown>
+          ).__enxPronunciationPosts ??= []) as unknown[]
+          posts.push({
+            url,
+            body: JSON.parse(String(init?.body ?? '{}')),
+          })
+          return new Response(
+            JSON.stringify(
+              pronunciationRecording
+                ? { status: 'available', recording: pronunciationRecording }
+                : { status: 'missing' }
+            ),
             { status: 200, headers: { 'Content-Type': 'application/json' } }
           )
         }
@@ -862,6 +891,7 @@ export async function mockBackendFetch(
       explanationLanguage,
       aiWordFallback: options.aiWordFallback,
       sentenceReply,
+      pronunciationRecording,
     }
   )
   return sw
@@ -971,6 +1001,86 @@ export async function translatePosts(
       ((self as unknown as Record<string, unknown>).__enxTranslatePosts ??
         []) as { url: string; body: unknown }[]
   )
+}
+
+/**
+ * The POST /api/[anonymous/]pronunciation/recording requests the service worker
+ * sent under mockBackendFetch, in order (url + parsed body).
+ */
+export async function pronunciationPosts(
+  context: BrowserContext
+): Promise<{ url: string; body: unknown }[]> {
+  const [sw] = context.serviceWorkers()
+  return sw.evaluate(
+    () =>
+      ((self as unknown as Record<string, unknown>).__enxPronunciationPosts ??
+        []) as { url: string; body: unknown }[]
+  )
+}
+
+/**
+ * Deterministic silent 8 kHz 8-bit mono PCM WAV buffer for Chromium media playback tests.
+ */
+export function makeSilentWav(durationSeconds = 2): Buffer {
+  const sampleRate = 8000
+  const dataSize = Math.max(800, Math.floor(sampleRate * durationSeconds))
+  const buffer = Buffer.alloc(44 + dataSize)
+  buffer.write('RIFF', 0)
+  buffer.writeUInt32LE(36 + dataSize, 4)
+  buffer.write('WAVE', 8)
+  buffer.write('fmt ', 12)
+  buffer.writeUInt32LE(16, 16)
+  buffer.writeUInt16LE(1, 20)
+  buffer.writeUInt16LE(1, 22)
+  buffer.writeUInt32LE(sampleRate, 24)
+  buffer.writeUInt32LE(sampleRate, 28)
+  buffer.writeUInt16LE(1, 32)
+  buffer.writeUInt16LE(8, 34)
+  buffer.write('data', 36)
+  buffer.writeUInt32LE(dataSize, 40)
+  buffer.fill(0x80, 44)
+  return buffer
+}
+
+export async function stubWikimediaAudio(
+  context: BrowserContext,
+  urlPattern = 'https://upload.wikimedia.org/**',
+  durationSeconds = 2
+): Promise<string[]> {
+  const wav = makeSilentWav(durationSeconds)
+  const mediaUrls: string[] = []
+  await context.route(urlPattern, async route => {
+    mediaUrls.push(route.request().url())
+    await route.fulfill({
+      status: 200,
+      contentType: 'audio/wav',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: wav,
+    })
+  })
+  return mediaUrls
+}
+
+export function fixturePronunciationRecording(
+  url = 'https://upload.wikimedia.org/wikipedia/commons/e2e/sample.wav'
+) {
+  return {
+    id: 2300,
+    url,
+    source: 'wikimedia-commons',
+    sourceUrl: 'https://commons.wikimedia.org/wiki/File:Sample.wav',
+    author: 'E2E Reader',
+    license: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    credit: {
+      display: {
+        text: 'E2E Custom Credit',
+        links: ['https://commons.wikimedia.org/wiki/User:E2EReader'],
+      },
+      creator: { text: 'E2E Reader' },
+      source: { text: 'Own work' },
+    },
+  }
 }
 
 const AI_LOG = fileURLToPath(

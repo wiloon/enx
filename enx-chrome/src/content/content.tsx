@@ -136,6 +136,7 @@ import {
   type SessionLossCause,
 } from '@/lib/signedOut'
 import WordPopover from '@/components/WordPopover'
+import { handleRemoteStopPronunciation } from '@/lib/chromePronunciation'
 import PinHint from '@/components/PinHint'
 import tailwindCss from '@/index.css?inline'
 import { config } from '@/config/env'
@@ -2024,6 +2025,13 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       return true
     case 'dismissPagePopover':
       hideCurrentOverlay()
+      sendResponse({ success: true })
+      break
+
+    case 'stopPronunciation':
+      handleRemoteStopPronunciation(
+        typeof request.requestId === 'string' ? request.requestId : undefined
+      )
       sendResponse({ success: true })
       break
 

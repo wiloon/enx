@@ -6,6 +6,12 @@
 
 import type { BrowserContext, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import {
+  fixturePronunciationRecording,
+  mockBackendFetch,
+  pronunciationPosts,
+  stubWikimediaAudio,
+} from './helpers'
 import { expectNoOverlap } from './layout-assertions'
 import { setPreference } from './theme-preference'
 import { mockPanelMessages, sentPanelMessages as sentLookups } from './panel-message-mock'
@@ -31,17 +37,15 @@ const SOURCE = card('multinational', {
 const fillers = (from: number, count: number) =>
   Array.from({ length: count }, (_, i) => card(`filler${from + i}`))
 
-// A narrow panel holding `entries`, scrolled so the source card is mid-view.
-async function openPanel(
+async function seedOwnerTab(
   context: BrowserContext,
   extensionId: string,
-  entries: object[],
-  preference = 'zh-Hans'
-): Promise<Page> {
+  entries: object[]
+): Promise<number> {
   // The panel needs a real owning tab; this extension page seeds its history.
   const owner = await context.newPage()
   await owner.goto(`chrome-extension://${extensionId}/popup.html`)
-  const tabId = await owner.evaluate(async cards => {
+  return owner.evaluate(async cards => {
     const id = (await chrome.tabs.getCurrent())!.id!
     await chrome.storage.session.set({
       [`enx-panel-history:${id}`]: {
@@ -55,6 +59,16 @@ async function openPanel(
     })
     return id
   }, entries)
+}
+
+// A narrow panel holding `entries`, scrolled so the source card is mid-view.
+async function openPanel(
+  context: BrowserContext,
+  extensionId: string,
+  entries: object[],
+  preference = 'zh-Hans'
+): Promise<Page> {
+  const tabId = await seedOwnerTab(context, extensionId, entries)
 
   const panel = await context.newPage()
   await mockPanelMessages(panel, LOOKUPS, {
@@ -387,3 +401,37 @@ for (const [theme, nested] of [['light', true], ['dark', true], ['light', false]
     expect(await sentLookups(panel)).toEqual([])
   })
 }
+
+test('Side Panel speaker plays deterministic fixture audio via worker fetch with word-only JSON and attribution', async ({
+  context,
+  extensionId,
+}) => {
+  const recording = fixturePronunciationRecording()
+  await mockBackendFetch(context, { pronunciationRecording: recording })
+  const mediaUrls = await stubWikimediaAudio(context)
+  const tabId = await seedOwnerTab(context, extensionId, [SOURCE])
+
+  const panel = await context.newPage()
+  await panel.goto(
+    `chrome-extension://${extensionId}/sidepanel.html?tabId=${tabId}`
+  )
+  // Warm up the worker's anonymous learningAccess check before the 1.5s playback deadline.
+  await panel.evaluate(() =>
+    chrome.runtime.sendMessage({ type: 'learningAccess' })
+  )
+  const speaker = panel.getByTestId('sidepanel-play-pronunciation-multinational')
+  await expect(speaker).toBeVisible()
+  await speaker.click()
+
+  const region = panel.getByTestId('pronunciation-attribution')
+  await expect(region).toContainText('E2E Custom Credit')
+  await expect(region.getByRole('link', { name: 'CC BY 4.0' })).toHaveAttribute(
+    'href',
+    recording.licenseUrl
+  )
+  expect(mediaUrls).toContain(recording.url)
+  const posts = await pronunciationPosts(context)
+  expect(posts).toHaveLength(1)
+  expect(posts[0].url).toContain('/api/anonymous/pronunciation/recording')
+  expect(posts[0].body).toEqual({ word: 'multinational' })
+})

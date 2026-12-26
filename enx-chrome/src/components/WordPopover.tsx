@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -61,8 +62,10 @@ import {
   type Sense,
 } from '@/lib/englishSenses'
 import { formatPhonetic } from '@/lib/phonetic'
-import { playPronunciation } from '@/lib/pronunciation'
+import { playChromePronunciation } from '@/lib/chromePronunciation'
+import type { ResolvedPronunciationRecording } from '@/lib/pronunciationRecording'
 import { popoverHasSpeaker } from '@/lib/speaker'
+import PronunciationCredit from '@/components/PronunciationCredit'
 
 function SupportEmail() {
   const [copied, showCopied] = useFeedbackToast({ restartOnShow: true })
@@ -300,6 +303,20 @@ export default function WordPopover({
     anonymous: boolean
   } | null>(null)
   const [sentToast, showSentToast] = useFeedbackToast()
+  const [activePronunciation, setActivePronunciation] = useState<{
+    word: string
+    recording: ResolvedPronunciationRecording
+  } | null>(null)
+  const activeRecording =
+    activePronunciation?.word === word ? activePronunciation.recording : null
+  const attributionId = useId()
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
   // A word's definition on screen: a signed-in one opens the form, a found
   // anonymous lookup (anonymousNotice set with the word) the sign-in view.
   // The unverified screen keeps currentWord, so it is
@@ -453,11 +470,22 @@ export default function WordPopover({
                 <button
                   data-testid="word-popover-play-pronunciation"
                   type="button"
-                  onClick={() =>
-                    currentWord && playPronunciation(currentWord.English)
-                  }
+                  onClick={() => {
+                    if (!currentWord) return
+                    playChromePronunciation(word, {
+                      onRecording: recording => {
+                        if (mountedRef.current) {
+                          setActivePronunciation({ word, recording })
+                        }
+                      },
+                      onStop: () => {
+                        if (mountedRef.current) setActivePronunciation(null)
+                      },
+                    })
+                  }}
                   className="text-muted-foreground hover:text-brand leading-none p-1 -m-1"
                   aria-label="Play pronunciation"
+                  aria-describedby={activeRecording ? attributionId : undefined}
                   title="Play pronunciation"
                 >
                   <SpeakerWaveIcon
@@ -525,6 +553,15 @@ export default function WordPopover({
           </button>
         </div>
       </div>
+
+      {activeRecording && (
+        <div className="mb-2 shrink-0">
+          <PronunciationCredit
+            id={attributionId}
+            recording={activeRecording}
+          />
+        </div>
+      )}
 
       {/* Appears under the header only after a 中 / EN switch away from the
           saved language; nothing takes room in the common state. */}

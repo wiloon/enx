@@ -26,6 +26,7 @@ import type {
   PanelAccountFreshness,
 } from '@/lib/panelAccountFence'
 import type { PopupSummary } from '@/lib/popupSummary'
+import type { PronunciationRecordingReply } from '@/lib/pronunciationRecording'
 import type { OpenResult, WriteResult } from '@/lib/readingPositionWriter'
 import type { PreferenceChanges, PreferencesResult } from '@/lib/serverPreferences'
 import type { SessionLossCause } from '@/lib/signedOut'
@@ -93,6 +94,17 @@ export interface BackgroundExchanges {
       { word: string; explanationLanguage?: ExplanationLanguage }
     >,
     AnonymousLookup
+  >
+  getPronunciationRecording: Exchange<
+    ByType<
+      'getPronunciationRecording',
+      { word: string; requestId: string; tabId?: number }
+    >,
+    PronunciationRecordingReply
+  >
+  cancelPronunciation: Exchange<
+    ByType<'cancelPronunciation', { requestId?: string; tabId?: number }>,
+    Acknowledged
   >
   prefetchDefinitions: Exchange<
     ByType<'prefetchDefinitions', { words: string[] }>,
@@ -443,6 +455,10 @@ export interface ContentExchanges {
     Acknowledged
   >
   dismissPagePopover: Exchange<ByAction<'dismissPagePopover'>, Acknowledged>
+  stopPronunciation: Exchange<
+    ByAction<'stopPronunciation', { tabId?: number; requestId?: string }>,
+    Acknowledged
+  >
   panelWordLookup: Exchange<
     ByAction<'panelWordLookup', { word: string; ecp: WordData }>,
     Acknowledged
@@ -526,10 +542,17 @@ export type CurrentExplanationLanguageChanged = {
   switchEnabled?: boolean
 }
 
+export type StopPronunciationNotice = {
+  type: 'stopPronunciation'
+  tabId?: number
+  requestId?: string
+}
+
 export type SidePanelNotice =
   | AccountInvalidatedMessage
   | BackgroundExchanges['markKnown']['request']
   | CurrentExplanationLanguageChanged
+  | StopPronunciationNotice
 
 // --- A request's name and its response -------------------------------------
 
@@ -557,6 +580,8 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'getOneWord',
   'learningAccess',
   'getAnonymousEntry',
+  'getPronunciationRecording',
+  'cancelPronunciation',
   'prefetchDefinitions',
   'panelAccountFreshness',
   'openOptionsPage',
@@ -602,6 +627,7 @@ export const BACKGROUND_MESSAGE_NAMES = [
 
 export const CONTENT_MESSAGE_NAMES = [
   'dismissPagePopover',
+  'stopPronunciation',
   'locateSentence',
   'panelWordLookup',
   'captureGrantActivation',
