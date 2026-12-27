@@ -48,6 +48,9 @@ func TestExpireSubscriptionPoolZeroesPositiveBalanceAndPreservesOtherPools(t *te
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
+	if err := db.Exec("UPDATE credit_accounts SET pool_grant_id = ? WHERE user_id = ?", "grant_period", userID).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	if !expireSubscriptionInTx(t, db, userID, "sub_ended", at) {
 		t.Fatal("expired = false, want true")
@@ -62,6 +65,13 @@ func TestExpireSubscriptionPoolZeroesPositiveBalanceAndPreservesOtherPools(t *te
 	}
 	if acc.TopupBalance != 42 || acc.TrialBalance != 80 || acc.BetaBalance != 60 || acc.PeriodEnd != 1800000000 {
 		t.Errorf("other pools or period_end changed: %+v", acc)
+	}
+	var poolGrant string
+	if err := db.Raw("SELECT COALESCE(pool_grant_id, '') FROM credit_accounts WHERE user_id = ?", userID).Scan(&poolGrant).Error; err != nil {
+		t.Fatal(err)
+	}
+	if poolGrant != "grant_period" {
+		t.Errorf("pool_grant_id = %q, want grant_period", poolGrant)
 	}
 
 	var rows []sqlitex.CreditTransaction

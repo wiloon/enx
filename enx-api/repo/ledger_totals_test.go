@@ -165,6 +165,73 @@ func TestLedgerTotalsReconcileAcrossTheWholeCreditLifecycle(t *testing.T) {
 	}
 }
 
+func TestRenewalExpiresAPositiveLeftoverBeforeTheGrantWithoutATerminationKey(t *testing.T) {
+	db := newInvoiceDB(t)
+	first := subscriptionGrant(billingVersion(t, "u_topup"), 1, "", invoicepaid.NormalGrant, "in_1", periodOne, 1000)
+	first.Classification = &invoicepaid.Classification{To: acceptance.Accepted}
+	if err := applyLive(t, db, "evt_in_1", first); err != nil {
+		t.Fatalf("first grant: %v", err)
+	}
+	execAll(t, "UPDATE credit_accounts SET subscription_balance = 40 WHERE user_id = 'u_topup'")
+	var grantBefore string
+	if err := db.Raw("SELECT pool_grant_id FROM credit_accounts WHERE user_id = 'u_topup'").Scan(&grantBefore).Error; err != nil {
+		t.Fatal(err)
+	}
+	if grantBefore == "" {
+		t.Fatal("pool_grant_id empty after the first grant")
+	}
+
+	if err := applyLive(t, db, "evt_in_2", subscriptionGrant(billingVersion(t, "u_topup"), 2, "sub_new", invoicepaid.NormalGrant, "in_2", periodTwo, 1000)); err != nil {
+		t.Fatalf("renewal: %v", err)
+	}
+	periodThree := invoice.Period{Start: periodTwo.End, End: periodTwo.End + 2592000}
+	execAll(t, "UPDATE credit_accounts SET subscription_balance = 15 WHERE user_id = 'u_topup'")
+	if err := applyLive(t, db, "evt_in_3", subscriptionGrant(billingVersion(t, "u_topup"), 2, "sub_new", invoicepaid.NormalGrant, "in_3", periodThree, 800)); err != nil {
+		t.Fatalf("second renewal: %v", err)
+	}
+
+	type ledgerRow struct {
+		Type, Feature, EventID, Note string
+		Amount, Total                int64
+	}
+	var rows []ledgerRow
+	if err := db.Raw("SELECT type, COALESCE(feature, '') AS feature, amount, COALESCE(total_balance_after, 0) AS total, "+
+		"COALESCE(stripe_event_id, '') AS event_id, COALESCE(note, '') AS note FROM credit_transactions "+
+		"WHERE user_id = 'u_topup' AND type IN ('EXPIRE', 'GRANT_SUBSCRIPTION') ORDER BY rowid").Scan(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	want := []ledgerRow{
+		{Type: "GRANT_SUBSCRIPTION", Amount: 1000, Total: 1300, EventID: "evt_in_1"},
+		{Type: "EXPIRE", Feature: "subscription", Amount: -40, Total: 300},
+		{Type: "GRANT_SUBSCRIPTION", Amount: 1000, Total: 1300, EventID: "evt_in_2"},
+		{Type: "EXPIRE", Feature: "subscription", Amount: -15, Total: 300},
+		{Type: "GRANT_SUBSCRIPTION", Amount: 800, Total: 1100, EventID: "evt_in_3"},
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("ledger = %+v, want EXPIRE before each renewal grant and no termination key", rows)
+	}
+	for i := range want {
+		if rows[i] != want[i] {
+			t.Errorf("row %d = %+v, want %+v", i, rows[i], want[i])
+		}
+	}
+
+	var poolGrant string
+	var periodEnd, topup int64
+	if err := db.Raw("SELECT COALESCE(pool_grant_id, ''), COALESCE(period_end, 0), topup_balance FROM credit_accounts WHERE user_id = 'u_topup'").
+		Row().Scan(&poolGrant, &periodEnd, &topup); err != nil {
+		t.Fatal(err)
+	}
+	var latestGrant string
+	if err := db.Raw("SELECT id FROM credit_transactions WHERE user_id = 'u_topup' AND stripe_invoice_id = 'in_3'").Scan(&latestGrant).Error; err != nil {
+		t.Fatal(err)
+	}
+	if poolGrant != latestGrant || poolGrant == grantBefore || periodEnd != periodThree.End || topup != 300 {
+		t.Errorf("pool grant %q (first was %q, latest %q), period_end %d, topup %d; want the latest grant, period %d and topup 300",
+			poolGrant, grantBefore, latestGrant, periodEnd, topup, periodThree.End)
+	}
+}
+
 func TestRenewalWithNoLeftoverWritesNoSubscriptionExpiry(t *testing.T) {
 	db := newInvoiceDB(t)
 	if err := applyLive(t, db, "evt_in_1", subscriptionGrant(0, 1, "", invoicepaid.NormalGrant, "in_1", periodOne, 1000)); err != nil {

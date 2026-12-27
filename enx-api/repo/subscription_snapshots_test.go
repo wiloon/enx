@@ -307,18 +307,45 @@ func canceledExpiryEffects(revision int64) snapshot.Effects {
 func TestApplySnapshotPoolExpiryRevisionAndStaleness(t *testing.T) {
 	t.Run("single billing_version increment when status changes and pool expires", func(t *testing.T) {
 		seedSnapshotExpiryFixture(t, 7, "active", 320, 42)
+		if err := sqlitex.DB.Exec("UPDATE credit_accounts SET pool_grant_id = 'grant_old', period_end = 1790000000, trial_balance = 11, beta_balance = 7 WHERE user_id = 'user_1'").Error; err != nil {
+			t.Fatal(err)
+		}
 		if err := applySnapshot(t, canceledExpiryEffects(7)); err != nil {
 			t.Fatalf("ApplySnapshot: %v", err)
 		}
 		if v := ownerBillingVersion(t, "user_1"); v != 8 {
 			t.Errorf("billing_version = %d, want single increment to 8", v)
 		}
-		var subBal, topupBal int64
-		if err := sqlitex.DB.Raw("SELECT subscription_balance, topup_balance FROM credit_accounts WHERE user_id = 'user_1'").Row().Scan(&subBal, &topupBal); err != nil {
+		var subBal, topupBal, trialBal, betaBal, periodEnd int64
+		var poolGrant string
+		if err := sqlitex.DB.Raw("SELECT subscription_balance, topup_balance, trial_balance, beta_balance, COALESCE(period_end, 0), COALESCE(pool_grant_id, '') FROM credit_accounts WHERE user_id = 'user_1'").
+			Row().Scan(&subBal, &topupBal, &trialBal, &betaBal, &periodEnd, &poolGrant); err != nil {
 			t.Fatal(err)
 		}
-		if subBal != 0 || topupBal != 42 {
-			t.Errorf("balances = sub:%d topup:%d, want 0 and 42", subBal, topupBal)
+		if subBal != 0 || topupBal != 42 || trialBal != 11 || betaBal != 7 || periodEnd != 1790000000 || poolGrant != "grant_old" {
+			t.Errorf("account = sub:%d topup:%d trial:%d beta:%d period:%d grant:%q, want 0, 42, 11, 7, 1790000000, grant_old",
+				subBal, topupBal, trialBal, betaBal, periodEnd, poolGrant)
+		}
+		var amount, balanceAfter int64
+		var feature, eventID, note string
+		rows, err := sqlitex.DB.Raw("SELECT amount, balance_after, feature, COALESCE(stripe_event_id, ''), COALESCE(note, '') FROM credit_transactions WHERE user_id = 'user_1' AND type = 'EXPIRE'").Rows()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		n := 0
+		for rows.Next() {
+			n++
+			if err := rows.Scan(&amount, &balanceAfter, &feature, &eventID, &note); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if n != 1 || amount != -320 || balanceAfter != 0 || feature != "subscription" || eventID != "subscription-expire:sub_a" || note != "Stripe subscription sub_a ended" {
+			t.Errorf("EXPIRE rows = %d, last = amount:%d balance:%d feature:%q key:%q note:%q, want one -320 subscription row keyed subscription-expire:sub_a",
+				n, amount, balanceAfter, feature, eventID, note)
 		}
 	})
 
