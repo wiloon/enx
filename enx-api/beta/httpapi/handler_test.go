@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -111,6 +112,17 @@ func TestInviteStatesOverHTTP(t *testing.T) {
 	email := "a@example.com"
 	ended := int64(5)
 	past := at.Add(-time.Hour).UnixMilli()
+	// endedProgramMember is a membership of a program that has already ended.
+	endedProgramMember := func(reason string) func(env) {
+		return func(e env) {
+			l := e.link(t, "tok", func(p *sqlitex.BetaProgram, _ *sqlitex.BetaInviteLink) { p.EndedAt = &ended })
+			if err := e.db.Create(&sqlitex.BetaMembership{
+				ProgramId: l.ProgramId, UserId: "u1", InviteLinkId: l.Id, StartedAt: 1, EndedAt: &ended, EndReason: &reason,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	tests := []struct {
 		name   string
 		setup  func(e env)
@@ -119,6 +131,9 @@ func TestInviteStatesOverHTTP(t *testing.T) {
 		status int
 		state  string
 		msg    string
+		// removed is set when the signed-in bodies include membershipEndReason
+		// "removed". Every other body, including the public preview, omits it.
+		removed bool
 	}{
 		{name: "not found", token: "nope", status: 404, state: "not_found"},
 		{name: "program ended", setup: func(e env) {
@@ -147,7 +162,17 @@ func TestInviteStatesOverHTTP(t *testing.T) {
 			l := e.link(t, "tok", nil)
 			r := "removed"
 			e.db.Create(&sqlitex.BetaMembership{ProgramId: l.ProgramId, UserId: "u1", InviteLinkId: l.Id, StartedAt: 1, EndedAt: &ended, EndReason: &r})
-		}, status: 409, state: "already_claimed"},
+		}, status: 409, state: "already_claimed", msg: "You have already joined this beta.", removed: true},
+		{name: "program ended membership", setup: endedProgramMember("program_ended"), status: 409, state: "program_ended", msg: "This beta has ended."},
+		{name: "removed membership of an ended program", setup: endedProgramMember("removed"), status: 409, state: "program_ended", msg: "This beta has ended."},
+		{name: "claim record without a membership", setup: func(e env) {
+			l := e.link(t, "tok", nil)
+			if err := e.db.Create(&sqlitex.BetaClaimRecord{
+				ProgramId: l.ProgramId, IdentityHmac: account.NewEmailHMAC("k").Of(email), CreatedAt: 1,
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+		}, status: 409, state: "already_claimed", msg: "You have already joined this beta."},
 		{name: "active member of a spent private link", setup: func(e env) {
 			l := e.link(t, "tok", func(_ *sqlitex.BetaProgram, l *sqlitex.BetaInviteLink) {
 				l.MaxClaims, l.ClaimCount = 1, 1
@@ -183,10 +208,17 @@ func TestInviteStatesOverHTTP(t *testing.T) {
 			if body["message"] == "" || strings.Contains(toJSON(body), "secret@example.com") {
 				t.Errorf("body = %v", body)
 			}
+			wantMembershipEndReason(t, body, tc.removed)
 			gc, gbody, _ := e.do(t, "GET", "/beta/invites/"+token, "u1")
 			if gc != 200 || gbody["state"] != tc.state || strings.Contains(toJSON(gbody), "secret@example.com") {
 				t.Errorf("GET = %d %v", gc, gbody)
 			}
+			wantMembershipEndReason(t, gbody, tc.removed)
+			pc, pbody, _ := e.do(t, "GET", "/api/beta/invite-previews/"+token, "u1")
+			if pc != 200 || strings.Contains(toJSON(pbody), "secret@example.com") {
+				t.Errorf("public = %d %v", pc, pbody)
+			}
+			wantMembershipEndReason(t, pbody, false)
 			if after := e.writes(t); after != before {
 				t.Errorf("refusals wrote: %d -> %d", before, after)
 			}
@@ -237,5 +269,102 @@ func TestDeletionRaceAndMissingUserMappings(t *testing.T) {
 	}
 	if e.writes(t) != 0 {
 		t.Fatal("failed claims wrote")
+	}
+}
+
+// wantMembershipEndReason checks the additive signed-in field. removed asks
+// for the string "removed"; otherwise the key is omitted, not null.
+func wantMembershipEndReason(t *testing.T, body map[string]any, removed bool) {
+	t.Helper()
+	got, ok := body["membershipEndReason"]
+	if removed {
+		if got != "removed" {
+			t.Errorf("membershipEndReason = %v, want \"removed\"", got)
+		}
+		return
+	}
+	if ok {
+		t.Errorf("membershipEndReason = %v, want the key omitted", got)
+	}
+}
+
+type countingMailer struct{ n int }
+
+func (m *countingMailer) SendWelcome(context.Context, beta.Welcome) error {
+	m.n++
+	return nil
+}
+
+// A first claim, an admin removal, then the signed-in preview and another
+// claim: the refusal names the removed membership, and nothing else is written.
+func TestClaimRemovalThenPreviewAndClaimRefuseWithoutSideEffects(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := sqlitextest.Open(t)
+	mail := &countingMailer{}
+	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC("k"), func() time.Time { return at }), func() time.Time { return at }).
+		WithWelcome(mail, time.Second)
+	r := gin.New()
+	r.Use(func(c *gin.Context) { c.Set("user_id", c.GetHeader("X-User")) })
+	h := httpapi.NewHandler(svc)
+	h.Register(r)
+	h.RegisterPublic(r)
+	e := env{db, r}
+	e.user(t, "u1", "a@example.com")
+	e.link(t, "tok", nil)
+
+	code, body, _ := e.do(t, "POST", "/beta/invites/tok/claim", "u1")
+	membership, _ := body["membership"].(map[string]any)
+	if code != 200 || body["success"] != true || membership["programName"] != "Alpha tok" {
+		t.Fatalf("claim = %d %v", code, body)
+	}
+	if _, ok := body["membershipEndReason"]; ok || mail.n != 1 {
+		t.Fatalf("first claim body %v sent %d emails, want no membershipEndReason and one email", body, mail.n)
+	}
+	id, _ := membership["id"].(float64)
+	removed, err := adapters.NewAdminStore(db).RemoveMember(context.Background(), int64(id), func() time.Time { return at })
+	if err != nil || removed.EndReason != beta.EndReasonRemoved {
+		t.Fatalf("remove = %+v %v", removed, err)
+	}
+
+	before := e.writes(t)
+	code, body, _ = e.do(t, "GET", "/beta/invites/tok", "u1")
+	if code != 200 || body["state"] != "already_claimed" || body["success"] != true || body["programName"] != "Alpha tok" {
+		t.Fatalf("preview = %d %v", code, body)
+	}
+	wantMembershipEndReason(t, body, true)
+	code, body, _ = e.do(t, "GET", "/api/beta/invite-previews/tok", "u1")
+	if code != 200 || body["state"] != "claimable" {
+		t.Fatalf("public preview = %d %v", code, body)
+	}
+	wantMembershipEndReason(t, body, false)
+	code, body, _ = e.do(t, "POST", "/beta/invites/tok/claim", "u1")
+	if code != 409 || body["code"] != "already_claimed" || body["success"] != false ||
+		body["message"] != "You have already joined this beta." {
+		t.Fatalf("repeat claim = %d %v", code, body)
+	}
+	wantMembershipEndReason(t, body, true)
+	if t.Failed() {
+		return
+	}
+	if after := e.writes(t); after != before || mail.n != 1 {
+		t.Fatalf("writes %d -> %d, emails %d; a refused claim must not add a membership, credit transaction, invite slot or welcome email", before, after, mail.n)
+	}
+	var members []sqlitex.BetaMembership
+	if err := e.db.Find(&members).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(members) != 1 || members[0].EndReason == nil || *members[0].EndReason != beta.EndReasonRemoved || members[0].EndedAt == nil {
+		t.Fatalf("memberships = %+v, want the one removed row", members)
+	}
+	var txs int64
+	if err := e.db.Model(&sqlitex.CreditTransaction{}).Count(&txs).Error; err != nil {
+		t.Fatal(err)
+	}
+	var link sqlitex.BetaInviteLink
+	if err := e.db.Where("token = ?", "tok").First(&link).Error; err != nil {
+		t.Fatal(err)
+	}
+	if txs != 1 || link.ClaimCount != 1 {
+		t.Fatalf("credit transactions %d, claim_count %d, want 1 and 1", txs, link.ClaimCount)
 	}
 }

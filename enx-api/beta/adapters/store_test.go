@@ -310,6 +310,85 @@ func TestEndedMembershipIsAlreadyClaimedAndRefusalsWriteNothing(t *testing.T) {
 	}
 }
 
+// The membership end reason is loaded with the snapshot. A repeat claim
+// reports it and writes nothing more. A link-only read stays account-free.
+func TestLoadCarriesTheMembershipEndReason(t *testing.T) {
+	tests := []struct {
+		name       string
+		finish     func(t *testing.T, db *gorm.DB, memberID, programID int64)
+		wantState  beta.State
+		wantReason string
+		active     bool
+	}{
+		{name: "removed", finish: func(t *testing.T, db *gorm.DB, memberID, _ int64) {
+			if _, err := adapters.NewAdminStore(db).RemoveMember(context.Background(), memberID, func() time.Time { return at }); err != nil {
+				t.Fatal(err)
+			}
+		}, wantState: beta.StateAlreadyClaimed, wantReason: beta.EndReasonRemoved},
+		{name: "active member", finish: func(*testing.T, *gorm.DB, int64, int64) {}, wantState: beta.StateAlreadyMember, active: true},
+		{name: "program end", finish: func(t *testing.T, db *gorm.DB, _, programID int64) {
+			if _, err := adapters.NewAdminStore(db).EndProgram(context.Background(), programID, func() time.Time { return at }); err != nil {
+				t.Fatal(err)
+			}
+		}, wantState: beta.StateProgramEnded, wantReason: beta.EndReasonProgramEnded},
+		{name: "claim record without a membership", finish: func(t *testing.T, db *gorm.DB, memberID, _ int64) {
+			if err := db.Delete(&sqlitex.BetaMembership{}, memberID).Error; err != nil {
+				t.Fatal(err)
+			}
+		}, wantState: beta.StateAlreadyClaimed},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			store, db := newStore(t)
+			seedUser(t, db, "u1", "a@example.com")
+			link := seedLink(t, db, "Alpha", "tok1", 5)
+			ctx := context.Background()
+			res, err := store.Claim(ctx, "tok1", "u1")
+			if err != nil || res.State != beta.StateClaimable || res.EndReason != "" {
+				t.Fatalf("first claim = %+v %v", res, err)
+			}
+			var member sqlitex.BetaMembership
+			if err := db.Where("user_id = ?", "u1").First(&member).Error; err != nil {
+				t.Fatal(err)
+			}
+			tc.finish(t, db, member.Id, link.ProgramId)
+
+			snap, err := store.Snapshot(ctx, "tok1", "u1")
+			// An active member also has a claim record, so Claimed can be true
+			// beside ActiveMember. Evaluate still prefers the active membership.
+			if err != nil || snap.EndReason != tc.wantReason || snap.ActiveMember != tc.active || (!tc.active && !snap.Claimed) {
+				t.Fatalf("snapshot end %q active %v claimed %v, want end %q active %v (%v)",
+					snap.EndReason, snap.ActiveMember, snap.Claimed, tc.wantReason, tc.active, err)
+			}
+			linkSnap, err := store.Link(ctx, "tok1")
+			if err != nil || linkSnap.EndReason != "" || linkSnap.ActiveMember || linkSnap.Claimed {
+				t.Fatalf("link snapshot = %+v %v, want no account fields", linkSnap, err)
+			}
+			members := count(t, db, &sqlitex.BetaMembership{}, "1=1")
+			records := count(t, db, &sqlitex.BetaClaimRecord{}, "1=1")
+			txs := count(t, db, &sqlitex.CreditTransaction{}, "1=1")
+			var invite sqlitex.BetaInviteLink
+			if err := db.First(&invite, link.Id).Error; err != nil {
+				t.Fatal(err)
+			}
+			res, err = store.Claim(ctx, "tok1", "u1")
+			if err != nil || res.State != tc.wantState || res.EndReason != tc.wantReason {
+				t.Fatalf("repeat = %+v %v, want %s %q", res, err, tc.wantState, tc.wantReason)
+			}
+			var again sqlitex.BetaInviteLink
+			if err := db.First(&again, link.Id).Error; err != nil {
+				t.Fatal(err)
+			}
+			if again.ClaimCount != invite.ClaimCount ||
+				count(t, db, &sqlitex.BetaMembership{}, "1=1") != members ||
+				count(t, db, &sqlitex.BetaClaimRecord{}, "1=1") != records ||
+				count(t, db, &sqlitex.CreditTransaction{}, "1=1") != txs {
+				t.Fatalf("repeat wrote: claim_count %d -> %d", invite.ClaimCount, again.ClaimCount)
+			}
+		})
+	}
+}
+
 // The scheduled end is judged on the clock read once the claim transaction
 // has started, not on an earlier sample (ADR-123 Decision 4): the clock below
 // is before ends_at until the claim's transaction holds the writer lock and at

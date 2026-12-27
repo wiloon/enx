@@ -65,6 +65,7 @@ func (h *Handler) Status(c *gin.Context) {
 	}
 	body := previewBody(p)
 	body["success"] = true
+	addRemovedMembership(body, p.State, p.EndReason)
 	c.JSON(http.StatusOK, body)
 }
 
@@ -77,6 +78,17 @@ func (h *Handler) LinkStatus(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, previewBody(p))
+}
+
+// addRemovedMembership names a removed membership on the signed-in
+// already_claimed refusal. Every other state omits the key, including an
+// ended program and a claim record with no membership row, so those bodies
+// stay as deployed clients see them. The public preview does not call this:
+// previewBody stays free of account fields.
+func addRemovedMembership(body gin.H, state beta.State, reason string) {
+	if state == beta.StateAlreadyClaimed && reason == beta.EndReasonRemoved {
+		body["membershipEndReason"] = beta.EndReasonRemoved
+	}
 }
 
 func previewBody(p beta.Preview) gin.H {
@@ -103,7 +115,9 @@ func (h *Handler) Claim(c *gin.Context) {
 			httpjson.Fail(c, http.StatusInternalServerError, "failed to join the beta")
 			return
 		}
-		c.JSON(r.status, gin.H{"success": false, "code": res.State, "message": r.message})
+		body := gin.H{"success": false, "code": res.State, "message": r.message}
+		addRemovedMembership(body, res.State, res.EndReason)
+		c.JSON(r.status, body)
 		return
 	}
 	m := res.Membership
