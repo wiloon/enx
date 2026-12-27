@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import BetaJoin from '../BetaJoin'
 import { IntlWrapper } from '@/test-utils/intl'
@@ -420,8 +420,10 @@ describe('claimable invite', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '加入内测' }))
 
-    const main = await screen.findByRole('main')
-    expect(main).toHaveTextContent('你已加入 Autumn cohort')
+    const main = screen.getByRole('main')
+    expect(
+      await within(main).findByText('你已加入 Autumn cohort')
+    ).toBeInTheDocument()
     expect(main).toHaveTextContent('已向你的账号添加 80 点额度。')
     expect(main).not.toHaveTextContent('Spring beta')
     expect(
@@ -638,8 +640,10 @@ describe('failures', () => {
 
     fireEvent.click(join)
 
-    const main = await screen.findByRole('main')
-    expect(main).toHaveTextContent("You're in Autumn cohort")
+    const main = screen.getByRole('main')
+    expect(
+      await within(main).findByText("You're in Autumn cohort")
+    ).toBeInTheDocument()
     expect(main).toHaveTextContent('500 credits were added to your account.')
     expect(main).not.toHaveTextContent('Spring beta')
     expect(api.claimBetaInvite).toHaveBeenCalledTimes(2)
