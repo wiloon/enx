@@ -17,6 +17,12 @@ const PAGE_PATH = '/sentence-pairs.html'
 const LANGUAGE_GROUP_NAME = 'Explanation language'
 const FILLER_COUNT = 16
 
+// 360px leaves the note beside the switch. 320px does not, so the whole note
+// wraps under the label and switch.
+function notePlacement(width: number): 'inline' | 'wrapped' {
+  return width >= 360 ? 'inline' : 'wrapped'
+}
+
 async function box(locator: Locator) {
   await expect(locator).toBeVisible()
   const bounds = await locator.boundingBox()
@@ -24,17 +30,43 @@ async function box(locator: Locator) {
   return bounds!
 }
 
+function centersAlign(a: { y: number; height: number }, b: { y: number; height: number }) {
+  return Math.abs(a.y + a.height / 2 - (b.y + b.height / 2)) <= 1
+}
+
+async function expectNoteColors(panel: Page) {
+  const colors = await panel.getByText('This page only', { exact: true }).evaluate(scope => {
+    const probe = document.createElement('span')
+    scope.append(probe)
+    probe.style.color = 'var(--color-muted-foreground)'
+    const muted = getComputedStyle(probe).color
+    probe.style.color = 'var(--color-brand)'
+    const brand = getComputedStyle(probe).color
+    probe.remove()
+    const action = scope.parentElement?.querySelector('button')
+    return {
+      scope: getComputedStyle(scope).color,
+      action: action ? getComputedStyle(action).color : '',
+      muted,
+      brand,
+    }
+  })
+  expect(colors.scope).toBe(colors.muted)
+  expect(colors.action).toBe(colors.brand)
+}
+
 async function expectLanguageLayout(
   panel: Page,
   below: Locator,
-  hasNote = false
+  placement: 'absent' | 'inline' | 'wrapped' = 'absent',
+  textWraps = false
 ) {
   const label = panel.getByText('Explanations', { exact: true })
   const control = panel.getByRole('group', { name: LANGUAGE_GROUP_NAME })
   const items = [label, control]
   const note = panel.getByTestId('sidepanel-language-note')
-  if (hasNote) items.push(note)
-  else await expect(note).toHaveCount(0)
+  if (placement === 'absent') await expect(note).toHaveCount(0)
+  else items.push(note)
 
   const belowBox = await box(below)
   const clientWidth = await panel.evaluate(
@@ -43,11 +75,30 @@ async function expectLanguageLayout(
   const boxes = await Promise.all(items.map(box))
   const [labelBox, controlBox, noteBox] = boxes
   expect(labelBox.x).toBeCloseTo(belowBox.x)
-  if (hasNote) {
-    expect(noteBox.x).toBeCloseTo(labelBox.x)
-    expect(noteBox.y).toBeGreaterThanOrEqual(
-      Math.max(labelBox.y + labelBox.height, controlBox.y + controlBox.height)
-    )
+  expect(centersAlign(labelBox, controlBox)).toBe(true)
+  if (noteBox) {
+    await expectNoteColors(panel)
+    const scope = await box(panel.getByText('This page only', { exact: true }))
+    const action = await box(panel.getByRole('button', { name: 'Set as default' }))
+    if (placement === 'inline') {
+      const gap = noteBox.x - (controlBox.x + controlBox.width)
+      expect(gap).toBeGreaterThanOrEqual(4)
+      expect(gap).toBeLessThanOrEqual(12)
+      expect(centersAlign(noteBox, controlBox)).toBe(true)
+      expect(centersAlign(scope, action)).toBe(true)
+    } else {
+      expect(noteBox.x).toBeCloseTo(labelBox.x)
+      expect(noteBox.y).toBeGreaterThanOrEqual(
+        Math.max(labelBox.y + labelBox.height, controlBox.y + controlBox.height)
+      )
+      expect(scope.x).toBeGreaterThanOrEqual(noteBox.x)
+      expect(action.x + action.width).toBeLessThanOrEqual(noteBox.x + noteBox.width + 1)
+      if (textWraps) {
+        expect(action.y).toBeGreaterThan(scope.y + scope.height - 1)
+      } else {
+        expect(centersAlign(scope, action)).toBe(true)
+      }
+    }
   }
   expectNoOverlap(boxes)
   for (const [index, bounds] of boxes.entries()) {
@@ -180,7 +231,19 @@ test.describe('Side panel explanation language layout', () => {
       const history = panel.getByText(`History · ${FILLER_COUNT + 2}`, {
         exact: true,
       })
-      await expectLanguageLayout(panel, history, true)
+      const placement = notePlacement(width)
+      await panel.bringToFront()
+      await simplifiedChinese.click()
+      await expect(simplifiedChinese).toHaveAttribute('aria-pressed', 'true')
+      await expect(panel.getByTestId('sidepanel-language-note')).toHaveCount(0)
+      const historyBaseline = (await box(history)).y
+
+      await english.click()
+      await expect(english).toHaveAttribute('aria-pressed', 'true')
+      await expectLanguageLayout(panel, history, placement)
+      if (placement === 'inline') {
+        expect((await box(history)).y).toBeCloseTo(historyBaseline, 0)
+      }
       expect((await box(original)).x).toBeCloseTo((await box(history)).x)
 
       await panel.bringToFront()
@@ -194,7 +257,7 @@ test.describe('Side panel explanation language layout', () => {
       const undo = panel.getByRole('button', { name: 'Undo', exact: true })
       await expect(undo).toBeInViewport({ ratio: 1 })
       await expect(cards).toHaveCount(0)
-      await expectLanguageLayout(panel, hint, true)
+      await expectLanguageLayout(panel, hint, placement)
       await undo.click()
       await expect(cards).toHaveCount(FILLER_COUNT + 2)
       await expect(original.getByTestId('sidepanel-chinese')).toHaveText('译文')
@@ -206,13 +269,23 @@ test.describe('Side panel explanation language layout', () => {
       await panel.keyboard.press('Tab')
       await expect(save).toBeFocused()
       await panel.setViewportSize({ width: 180, height: 640 })
-      await expectLanguageLayout(panel, history, true)
-      const noteText = panel.getByText('This page only', { exact: true })
-      expect((await box(save)).y).toBeGreaterThan((await box(noteText)).y)
+      await expectLanguageLayout(panel, history, 'wrapped', true)
       await panel.setViewportSize({ width, height: 640 })
+      await expectLanguageLayout(panel, history, placement)
+      const noteBeforeSave = await box(panel.getByTestId('sidepanel-language-note'))
+      const historyBeforeSave = (await box(history)).y
       await panel.keyboard.press('Enter')
-      await expect(panel.getByText('Default language updated')).toBeVisible()
+      const status = panel.getByText('Default language updated')
+      await expect(status).toBeVisible()
+      await expect(status).toHaveAttribute('role', 'status')
       await expect(panel.getByTestId('sidepanel-language-note')).toHaveCount(0)
+      const statusBox = await box(status)
+      expect(statusBox.x).toBeCloseTo(noteBeforeSave.x, 0)
+      expect(statusBox.y).toBeCloseTo(noteBeforeSave.y, 0)
+      expect((await box(history)).y).toBeCloseTo(
+        placement === 'inline' ? historyBaseline : historyBeforeSave,
+        0
+      )
       expect(await preferencePuts(context)).toEqual(['en'])
       expect(await translatePosts(context)).toEqual(requests)
       await page.reload({ waitUntil: 'domcontentloaded' })

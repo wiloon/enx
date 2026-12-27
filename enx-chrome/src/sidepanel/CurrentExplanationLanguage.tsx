@@ -8,8 +8,19 @@ import {
   showsThisPageOnlyNote,
 } from '@/lib/explanationLanguage'
 
-// The panel's top switch for the tab's current explanation language, with the
-// note that it applies to this page only. Explicit saves follow ADR-165.
+// max-content basis sends the whole slot to the next line once it no longer
+// fits beside the switch. min(100%, max-content) then lets that line shrink
+// to the row so the words wrap inside it instead of overflowing.
+const languageSlot =
+  'grid grow basis-[max-content] min-w-[min(100%,max-content)]'
+
+const saveActionClass =
+  'rounded-sm text-brand underline-offset-2 enabled:hover:underline enabled:active:text-brand/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand disabled:cursor-default disabled:opacity-60'
+
+// The panel's top switch for the tab's current explanation language. The
+// page-only note and "Default language updated" share one slot: beside the
+// switch when the row has room, otherwise on the next line. Explicit saves
+// follow ADR-165.
 export default function CurrentExplanationLanguage({ language }: {
   language: ReturnType<typeof usePanelExplanationLanguage>
 }) {
@@ -23,12 +34,58 @@ export default function CurrentExplanationLanguage({ language }: {
   }, [updated])
   if (!enabled && !loadFailed) return null
 
+  const showNote = enabled && showsThisPageOnlyNote(current, preference)
+  const showConfirmation = updated && !showNote
+  const saveNote = async () => {
+    if (!offer) return
+    setUpdated(false)
+    if (await save(offer.language)) setUpdated(true)
+  }
+
   return (
     <div className="mx-4 flex flex-col items-start gap-1 border-b border-border py-2 text-xs text-muted-foreground">
-      <div className="flex items-center gap-2">
-        <span className="font-medium text-foreground">Explanations</span>
-        {enabled && (
-          <ExplanationLanguageSwitch shown={shown ?? null} onChoose={choose} />
+      <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="font-medium text-foreground">Explanations</span>
+          {enabled && (
+            <ExplanationLanguageSwitch shown={shown ?? null} onChoose={choose} />
+          )}
+        </div>
+        {enabled && (showNote || updated) && (
+          <span className={languageSlot}>
+            {/* Keeps the confirmation as wide as the note, so the shorter
+                status stays in the note's inline or wrapped slot. */}
+            <span className="invisible col-start-1 row-start-1" aria-hidden="true">
+              This page only · Set as default
+            </span>
+            {showNote && (
+              <span data-testid="sidepanel-language-note" className="col-start-1 row-start-1">
+                <span>This page only</span>
+                {offer && (
+                  <>
+                    {' · '}
+                    <button
+                      type="button"
+                      disabled={offer.disabled}
+                      onClick={() => void saveNote()}
+                      className={saveActionClass}
+                    >
+                      Set as default
+                    </button>
+                  </>
+                )}
+              </span>
+            )}
+            <span
+              role="status"
+              className={showConfirmation ? 'col-start-1 row-start-1 text-success' : 'sr-only'}
+            >
+              {updated ? 'Default language updated' : ''}
+            </span>
+          </span>
+        )}
+        {enabled && !showNote && !updated && (
+          <span role="status" className="sr-only" />
         )}
       </div>
       {loadFailed && (
@@ -36,34 +93,8 @@ export default function CurrentExplanationLanguage({ language }: {
           {LOAD_FAILED_MESSAGE}
         </span>
       )}
-      {enabled && showsThisPageOnlyNote(current, preference) && (
-        <span data-testid="sidepanel-language-note">
-          <span>This page only</span>
-          {offer && (
-            <>
-              {' · '}
-              <button
-                type="button"
-                disabled={offer.disabled}
-                onClick={async () => {
-                  setUpdated(false)
-                  if (await save(offer.language)) setUpdated(true)
-                }}
-                className="rounded-sm text-brand underline-offset-2 enabled:hover:underline enabled:active:text-brand/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand disabled:cursor-default disabled:opacity-60"
-              >
-                Set as default
-              </button>
-            </>
-          )}
-        </span>
-      )}
       {enabled && state.saveFailed && (
         <span role="alert" className="text-destructive">{SAVE_FAILED_MESSAGE}</span>
-      )}
-      {enabled && (
-        <span role="status" className={updated ? 'text-success' : 'sr-only'}>
-          {updated ? 'Default language updated' : ''}
-        </span>
       )}
     </div>
   )
