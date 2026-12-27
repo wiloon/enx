@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"enx-api/billing/acceptance"
+	"enx-api/billing/creditperiod"
 	"enx-api/billing/eligibility"
 	"enx-api/billing/webhookevent"
 )
@@ -25,14 +27,25 @@ var testTime = time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 var tierForPrice = map[string]string{pricePro: "pro", priceProPlus: "pro-plus", priceMax: "max"}
 
 type fakeStore struct {
-	subs  map[string]Subscription
-	err   error
-	calls int
+	subs       map[string]Subscription
+	owners     map[string]Owner
+	err        error
+	ownerErr   error
+	calls      int
+	ownerCalls int
 }
 
 func (f *fakeStore) Subscription(_ context.Context, id string) (Subscription, error) {
 	f.calls++
 	return f.subs[id], f.err
+}
+
+func (f *fakeStore) Owner(_ context.Context, userID string) (Owner, error) {
+	f.ownerCalls++
+	if f.ownerErr != nil {
+		return Owner{}, f.ownerErr
+	}
+	return f.owners[userID], nil
 }
 
 type fakeStripe struct {
@@ -90,6 +103,16 @@ func TestSnapshotRecordsTheLiveStripeStateAndTheItemsTier(t *testing.T) {
 	}
 }
 
+func handleSnapshot(t *testing.T, store *fakeStore, stripe *fakeStripe, eventType string) Effects {
+	t.Helper()
+	got := NewHandler(store, stripe, tierForPrice).Handle(context.Background(), task(eventType, sandboxSub))
+	e, ok := got.Effects.(Effects)
+	if got.Step != webhookevent.Handled || !ok {
+		t.Fatalf("Handle = %+v, want handled with snapshot effects", got)
+	}
+	return e
+}
+
 func TestSnapshotRecordsPendingUpdatesAndScheduledCancellations(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -107,13 +130,7 @@ func TestSnapshotRecordsPendingUpdatesAndScheduledCancellations(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := &fakeStore{subs: map[string]Subscription{sandboxSub: {Known: true, Version: 3}}}
 			stripe := &fakeStripe{live: map[string]Live{sandboxSub: liveOn(pricePro, tc.state)}}
-
-			got := NewHandler(store, stripe, tierForPrice).Handle(context.Background(), task(tc.eventType, sandboxSub))
-
-			e, ok := got.Effects.(Effects)
-			if got.Step != webhookevent.Handled || !ok {
-				t.Fatalf("Handle = %+v, want handled with snapshot effects", got)
-			}
+			e := handleSnapshot(t, store, stripe, tc.eventType)
 			if e.State != tc.state || e.Tier != "pro" {
 				t.Errorf("snapshot = %+v on tier %q, want %+v on pro", e.State, e.Tier, tc.state)
 			}
@@ -127,12 +144,7 @@ func TestSnapshotOfASubscriptionENXHasNoRowYetRecordsItUnattributed(t *testing.T
 	store := &fakeStore{subs: map[string]Subscription{}}
 	stripe := &fakeStripe{live: map[string]Live{sandboxSub: liveOn(pricePro, eligibility.Live{CurrentPeriodEnd: 1795507901})}}
 
-	got := NewHandler(store, stripe, tierForPrice).Handle(context.Background(), task("customer.subscription.updated", sandboxSub))
-
-	e, ok := got.Effects.(Effects)
-	if got.Step != webhookevent.Handled || !ok {
-		t.Fatalf("Handle = %+v, want handled with snapshot effects", got)
-	}
+	e := handleSnapshot(t, store, stripe, "customer.subscription.updated")
 	if e.Known || e.Version != 0 || e.SubscriptionID != sandboxSub {
 		t.Errorf("effects observe %s known=%v version=%d, want %s absent at version 0", e.SubscriptionID, e.Known, e.Version, sandboxSub)
 	}
@@ -199,5 +211,87 @@ func TestSnapshotFailuresRetryWithoutEffects(t *testing.T) {
 				t.Errorf("Handle = %+v, want a transient result with its error and no effects", got)
 			}
 		})
+	}
+}
+
+func eligibleOwner() Owner {
+	return Owner{
+		AcceptedID:          sandboxSub,
+		Revision:            9,
+		Deletion:            acceptance.NoDeletion,
+		Pool:                creditperiod.Pool{Source: creditperiod.Source{SubscriptionID: sandboxSub}},
+		SubscriptionBalance: 320,
+	}
+}
+
+func TestSnapshotExpiresSubscriptionPoolForEligibleEndedEvents(t *testing.T) {
+	for _, eventType := range []string{"customer.subscription.deleted", "customer.subscription.updated"} {
+		for _, status := range []string{"canceled", "incomplete_expired"} {
+			t.Run(eventType+"/"+status, func(t *testing.T) {
+				store := &fakeStore{
+					subs:   map[string]Subscription{sandboxSub: {Known: true, OwnerUserID: "user_1", Version: 4}},
+					owners: map[string]Owner{"user_1": eligibleOwner()},
+				}
+				stripe := &fakeStripe{live: map[string]Live{sandboxSub: liveOn(pricePro, eligibility.Live{Status: status, CurrentPeriodEnd: 1795507901})}}
+
+				e := handleSnapshot(t, store, stripe, eventType)
+				want := &PoolExpiry{UserID: "user_1", AcceptedID: sandboxSub, Revision: 9}
+				if !reflect.DeepEqual(e.Expire, want) {
+					t.Errorf("Expire = %+v, want %+v", e.Expire, want)
+				}
+			})
+		}
+	}
+}
+
+func TestSnapshotSkipsPoolExpiryWhenConditionsDoNotHold(t *testing.T) {
+	base := eligibleOwner()
+	ownedSub := Subscription{Known: true, OwnerUserID: "user_1", Version: 4}
+	cases := []struct {
+		name           string
+		eventType      string
+		state          eligibility.Live
+		sub            Subscription
+		owner          Owner
+		wantOwnerCalls int
+	}{
+		{"scheduled cancellation still active", "customer.subscription.updated", eligibility.Live{Status: "active", CancelAtPeriodEnd: true, CancelAt: 1795507901}, ownedSub, base, 1},
+		{"unrelated snapshot event with ended live status", "invoice.payment_failed", eligibility.Live{Status: "canceled"}, ownedSub, base, 0},
+		{"invoice.paid snapshot refresh with ended live status", "invoice.paid", eligibility.Live{Status: "canceled"}, ownedSub, base, 0},
+		{"different accepted subscription", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, ownedSub, Owner{AcceptedID: "sub_other", Revision: 9, Pool: base.Pool, SubscriptionBalance: 320}, 1},
+		{"different pool source", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, ownedSub, Owner{AcceptedID: sandboxSub, Revision: 9, Pool: creditperiod.Pool{Source: creditperiod.Source{SubscriptionID: "sub_other"}}, SubscriptionBalance: 320}, 1},
+		{"unknown pool source", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, ownedSub, Owner{AcceptedID: sandboxSub, Revision: 9, SubscriptionBalance: 320}, 1},
+		{"zero subscription balance", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, ownedSub, Owner{AcceptedID: sandboxSub, Revision: 9, Pool: base.Pool, SubscriptionBalance: 0}, 1},
+		{"negative subscription balance", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, ownedSub, Owner{AcceptedID: sandboxSub, Revision: 9, Pool: base.Pool, SubscriptionBalance: -15}, 1},
+		{"deletion in progress", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, ownedSub, Owner{AcceptedID: sandboxSub, Revision: 9, Deletion: acceptance.DeletionInProgress, Pool: base.Pool, SubscriptionBalance: 320}, 1},
+		{"deletion completed or missing owner", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, ownedSub, Owner{AcceptedID: sandboxSub, Revision: 9, Deletion: acceptance.DeletionCompleted, Pool: base.Pool, SubscriptionBalance: 320}, 1},
+		{"unowned subscription", "customer.subscription.deleted", eligibility.Live{Status: "canceled"}, Subscription{Known: true, Version: 4}, base, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &fakeStore{subs: map[string]Subscription{sandboxSub: tc.sub}, owners: map[string]Owner{"user_1": tc.owner}}
+			stripe := &fakeStripe{live: map[string]Live{sandboxSub: liveOn(pricePro, tc.state)}}
+			e := handleSnapshot(t, store, stripe, tc.eventType)
+			if e.Expire != nil {
+				t.Errorf("Expire = %+v, want nil", e.Expire)
+			}
+			if store.ownerCalls != tc.wantOwnerCalls {
+				t.Errorf("ownerCalls = %d, want %d", store.ownerCalls, tc.wantOwnerCalls)
+			}
+		})
+	}
+}
+
+func TestSnapshotOwnerReadFailureRetriesWithoutEffects(t *testing.T) {
+	store := &fakeStore{
+		subs:     map[string]Subscription{sandboxSub: {Known: true, OwnerUserID: "user_1", Version: 4}},
+		ownerErr: errors.New("database is locked"),
+	}
+	stripe := &fakeStripe{live: map[string]Live{sandboxSub: liveOn(pricePro, eligibility.Live{Status: "canceled"})}}
+
+	got := NewHandler(store, stripe, tierForPrice).Handle(context.Background(), task("customer.subscription.deleted", sandboxSub))
+
+	if got.Step != webhookevent.Transient || got.Effects != nil || got.Reason == "" {
+		t.Errorf("Handle = %+v, want a transient result with no effects", got)
 	}
 }

@@ -80,15 +80,8 @@ func (InvoicePaid) Owner(ctx context.Context, userID string) (invoicepaid.Owner,
 	var o invoicepaid.Owner
 	err := sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		if o.Deletion, err = deletionState(tx, userID); err != nil {
+		if o.Revision, o.Deletion, err = ownerRevisionAndDeletion(tx, userID); err != nil {
 			return err
-		}
-		var exists bool
-		if o.Revision, exists, err = billingRevision(tx, userID); err != nil {
-			return err
-		}
-		if !exists && o.Deletion == acceptance.NoDeletion {
-			o.Deletion = acceptance.DeletionCompleted
 		}
 		if o.AcceptedID, err = acceptedPointer(tx, userID); err != nil {
 			return err
@@ -292,7 +285,9 @@ func recordSubscriptionGrant(tx *gorm.DB, scope webhookevent.Scope, userID strin
 		return fmt.Errorf("ensure credit account of %s: %w", userID, err)
 	}
 	if g.Applied > 0 && g.Kind == invoicepaid.NormalGrant {
-		if err := expireSubscriptionLeftover(tx, userID, now); err != nil {
+		// Before the grant overwrites the pool. The zero value keeps this
+		// EXPIRE free of the subscription-end idempotency key (ADR-063 Decision 8).
+		if _, err := credit.ExpireSubscriptionBalanceTx(tx, userID, now, credit.SubscriptionExpiry{}); err != nil {
 			return err
 		}
 	}
@@ -337,31 +332,6 @@ func recordSubscriptionGrant(tx *gorm.DB, scope webhookevent.Scope, userID strin
 		id, userID, typeGrantSubscription, g.Applied, balance, total, scope.EventID, paymentIntent, string(g.Kind), g.InvoiceID,
 		subscriptionID, periodStart, periodEnd, g.FromTier, g.Tier, g.Purchased, g.Applied, at).Error; err != nil {
 		return fmt.Errorf("record grant of invoice %s: %w", g.InvoiceID, err)
-	}
-	return nil
-}
-
-// expireSubscriptionLeftover zeroes a positive subscription_balance and
-// records the forfeit as an EXPIRE of feature "subscription", so the reset
-// that follows adds exactly what the grant row says.
-func expireSubscriptionLeftover(tx *gorm.DB, userID string, now time.Time) error {
-	leftover, _, err := poolBalance(tx, userID, chargerefunded.PoolSubscription)
-	if err != nil || leftover <= 0 {
-		return err
-	}
-	total, err := credit.LedgerWrite(tx, userID, now, func() error {
-		if err := tx.Exec("UPDATE `credit_accounts` SET `subscription_balance` = 0, `updated_at` = ? WHERE `user_id` = ?",
-			now.UnixMilli(), userID).Error; err != nil {
-			return fmt.Errorf("expire subscription leftover of %s: %w", userID, err)
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	if err := tx.Exec("INSERT INTO `credit_transactions` (`id`, `user_id`, `type`, `amount`, `balance_after`, `total_balance_after`, `feature`, `created_at`) "+
-		"VALUES (?, ?, ?, ?, 0, ?, ?, ?)", uuid.New().String(), userID, credit.TypeExpire, -leftover, total, featureSubscription, now.UnixMilli()).Error; err != nil {
-		return fmt.Errorf("record subscription expiry of %s: %w", userID, err)
 	}
 	return nil
 }

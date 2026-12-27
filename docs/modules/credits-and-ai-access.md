@@ -52,7 +52,7 @@ Not here: Stripe checkout, webhooks, refunds and the China payments (they appear
 
 **Admin adjustments.** `GrantAdmin` adds to the top-up pool (at most 10,000 a grant, a reason is required); `DeductAdmin` takes from it, with no cap, and may drive it negative.
 
-**Paid credits (for reference).** A paid invoice writes an `EXPIRE` row for any subscription credits left, then **resets** the subscription pool to the plan's grant (`GRANT_SUBSCRIPTION`); a top-up purchase adds to the top-up pool (`GRANT_TOPUP`); a refund writes a `CLAWBACK` row against the pool the grant went to. Nothing clears the subscription pool when the subscription ends.
+**Paid credits (for reference).** A paid invoice writes an `EXPIRE` row for any subscription credits left, then **resets** the subscription pool to the plan's grant (`GRANT_SUBSCRIPTION`); when the owner's current accepted subscription ends, any positive subscription pool belonging to it is zeroed with one `EXPIRE` row (`feature = "subscription"`) in the snapshot commit transaction; a top-up purchase adds to the top-up pool (`GRANT_TOPUP`); a refund writes a `CLAWBACK` row against the pool the grant went to.
 
 **Admin user balances.** The admin user list and detail (`balances`) add the beta pool's effective value to `total` and return it as `beta` with `betaExpiresAt` (Unix seconds): the beta pool is 0 and `betaExpiresAt` null once it expired or while it is empty, before any sweep. An expired trial likewise adds nothing to `total` (its `trialExpiresAt` stays the stored date). `sort=balance` orders by that same total. Both use the ledger's `credit.EffectivePool` rule.
 

@@ -129,17 +129,8 @@ func (CheckoutCompleted) Owner(ctx context.Context, userID string) (checkoutcomp
 	var o checkoutcompleted.Owner
 	err := sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		if o.Deletion, err = deletionState(tx, userID); err != nil {
-			return err
-		}
-		var exists bool
-		if o.Revision, exists, err = billingRevision(tx, userID); err != nil {
-			return err
-		}
-		if !exists && o.Deletion == acceptance.NoDeletion {
-			o.Deletion = acceptance.DeletionCompleted
-		}
-		return nil
+		o.Revision, o.Deletion, err = ownerRevisionAndDeletion(tx, userID)
+		return err
 	})
 	if err != nil {
 		return checkoutcompleted.Owner{}, fmt.Errorf("read checkout owner %s: %w", userID, err)
@@ -177,9 +168,9 @@ func (w WebhookEffects) Apply(tx *gorm.DB, scope webhookevent.Scope, effects web
 		}
 		e.Snapshot.Known = true
 		e.Snapshot.Version = versions[0]
-		return ApplySnapshot(tx, e.Snapshot)
+		return applySnapshotAt(tx, e.Snapshot, w.now())
 	case snapshot.Effects:
-		return ApplySnapshot(tx, e)
+		return applySnapshotAt(tx, e, w.now())
 	case chargerefunded.Effects:
 		return clawBackAt(tx, scope, e, w.now())
 	}
