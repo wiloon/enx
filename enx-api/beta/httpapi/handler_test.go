@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -43,8 +44,19 @@ func newEnvOn(t *testing.T, db *gorm.DB, key string) env {
 // clock inside the claim transaction, have their own clocks.
 func newEnvClocks(t *testing.T, db *gorm.DB, key string, serviceNow, storeNow func() time.Time) env {
 	t.Helper()
+	return newEnvClocksWelcome(t, db, key, serviceNow, storeNow, nil)
+}
+
+// newEnvClocksWelcome is newEnvClocks whose claim sends the welcome email
+// through mail. A nil mail leaves the email off. The timeout only bounds a
+// mailer that returns immediately.
+func newEnvClocksWelcome(t *testing.T, db *gorm.DB, key string, serviceNow, storeNow func() time.Time, mail beta.WelcomeMailer) env {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC(key), storeNow), serviceNow)
+	if mail != nil {
+		svc.WithWelcome(mail, time.Second)
+	}
 	r := gin.New()
 	r.Use(func(c *gin.Context) { c.Set("user_id", c.GetHeader("X-User")) })
 	httpapi.NewHandler(svc).Register(r)
@@ -295,20 +307,15 @@ func (m *countingMailer) SendWelcome(context.Context, beta.Welcome) error {
 	return nil
 }
 
-// A first claim, an admin removal, then the signed-in preview and another
-// claim: the refusal names the removed membership, and nothing else is written.
+// A first claim, an admin removal through the registered route, then the
+// signed-in preview and another claim: the refusal names the removed
+// membership, and nothing else is written.
 func TestClaimRemovalThenPreviewAndClaimRefuseWithoutSideEffects(t *testing.T) {
-	gin.SetMode(gin.TestMode)
 	db := sqlitextest.Open(t)
 	mail := &countingMailer{}
-	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC("k"), func() time.Time { return at }), func() time.Time { return at }).
-		WithWelcome(mail, time.Second)
-	r := gin.New()
-	r.Use(func(c *gin.Context) { c.Set("user_id", c.GetHeader("X-User")) })
-	h := httpapi.NewHandler(svc)
-	h.Register(r)
-	h.RegisterPublic(r)
-	e := env{db, r}
+	now := func() time.Time { return at }
+	e := newEnvClocksWelcome(t, db, "k", now, now, mail)
+	admin := newAdminEnvClock(t, db, 1000, now)
 	e.user(t, "u1", "a@example.com")
 	e.link(t, "tok", nil)
 
@@ -320,10 +327,15 @@ func TestClaimRemovalThenPreviewAndClaimRefuseWithoutSideEffects(t *testing.T) {
 	if _, ok := body["membershipEndReason"]; ok || mail.n != 1 {
 		t.Fatalf("first claim body %v sent %d emails, want no membershipEndReason and one email", body, mail.n)
 	}
-	id, _ := membership["id"].(float64)
-	removed, err := adapters.NewAdminStore(db).RemoveMember(context.Background(), int64(id), func() time.Time { return at })
-	if err != nil || removed.EndReason != beta.EndReasonRemoved {
-		t.Fatalf("remove = %+v %v", removed, err)
+	id, ok := membership["id"].(float64)
+	if !ok {
+		t.Fatalf("membership id = %v", membership["id"])
+	}
+	code, removed := admin.admin(t, "POST", fmt.Sprintf("/admin/beta/members/%d/remove", int64(id)), nil)
+	member, _ := removed["member"].(map[string]any)
+	endedAt, _ := member["ended_at"].(float64)
+	if code != 200 || removed["success"] != true || member["end_reason"] != beta.EndReasonRemoved || endedAt == 0 {
+		t.Fatalf("remove = %d %v", code, removed)
 	}
 
 	before := e.writes(t)
