@@ -49,6 +49,7 @@ var personalTables = []struct{ table, column string }{
 	{"sessions", "user_id"},
 	// The memberships; the claim records and GRANT_BETA rows stay (ADR-102).
 	{"beta_memberships", "user_id"},
+	{"welcome_deliveries", "user_id"},
 	// The balances: whatever was left is forfeited with the account.
 	{"credit_accounts", "user_id"},
 	{"users", "id"},

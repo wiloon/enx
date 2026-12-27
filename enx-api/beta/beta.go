@@ -133,30 +133,16 @@ type Membership struct {
 type ClaimResult struct {
 	State      State
 	Membership Membership
-	// AccountEmail is the local account email the claim read; set with
-	// Membership.
-	AccountEmail string
 	// EndReason is the account's membership end reason when the refusal was
 	// decided from a membership row. Empty on success and when no membership
 	// row exists.
 	EndReason string
 }
 
-// Welcome is what the welcome email needs about a new membership (ADR-115).
-type Welcome struct {
-	To          string
-	ProgramName string
-	Credits     int64
-	JoinExpiry  JoinExpiry
-}
-
-// WelcomeMailer sends the welcome email once, without retrying.
+// WelcomeMailer attempts delivery of the queued welcome email for a membership.
 type WelcomeMailer interface {
-	SendWelcome(ctx context.Context, w Welcome) error
+	SendWelcome(ctx context.Context, membershipID int64) error
 }
-
-// WelcomeTimeout is the deadline of the one welcome email attempt.
-const WelcomeTimeout = 5 * time.Second
 
 // Preview is what the read-only status of a link shows. ProgramName and
 // Credits are empty for an unknown link.
@@ -238,10 +224,7 @@ func (s *Service) Claim(ctx context.Context, token, userID string) (ClaimResult,
 	}
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.welcomeTimeout)
 	defer cancel()
-	if err := s.welcome.SendWelcome(sendCtx, Welcome{
-		To: res.AccountEmail, ProgramName: res.Membership.ProgramName, Credits: res.Membership.CreditsGranted,
-		JoinExpiry: res.Membership.JoinExpiry,
-	}); err != nil {
+	if err := s.welcome.SendWelcome(sendCtx, res.Membership.ID); err != nil {
 		logger.Errorf("❌ beta: welcome email not sent: %v", err)
 	}
 	return res, nil

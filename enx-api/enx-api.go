@@ -106,6 +106,7 @@ func main() {
 	tasks.start("beta program end", func() {
 		runBetaProgramEnd(appCtx, betaadapters.NewProgramSweeper(application.DB(), time.Now))
 	})
+	tasks.startBetaWelcome(appCtx, server.NewBetaWelcomeMailer(application.DB(), cfg))
 	// Referrer rewards need Stripe to check each payment for a refund or
 	// dispute; without it they stay pending until it is configured.
 	if stripeClient != nil {
@@ -280,6 +281,12 @@ func runTrialExpiry(ctx context.Context, ledger *credit.Ledger) {
 	}
 
 	runPeriodic(ctx, time.Hour, sweep)
+}
+
+func (t *backgroundTasks) startBetaWelcome(ctx context.Context, mailer *betaadapters.WelcomeMailer) {
+	if mailer != nil {
+		t.start("beta welcome delivery", func() { runPeriodic(ctx, time.Minute, mailer.DeliverPending) })
+	}
 }
 
 // runBetaProgramEnd ends the beta programs whose scheduled end has passed

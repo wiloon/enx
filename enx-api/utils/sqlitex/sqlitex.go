@@ -4,6 +4,7 @@ import (
 	"enx-api/ecdict"
 	zapLog "enx-api/platform/logger"
 	platformsqlitex "enx-api/platform/sqlitex"
+	"enx-api/schema"
 	"errors"
 	"fmt"
 	"net/url"
@@ -109,7 +110,7 @@ func initDatabase(dbPath, level string) error {
 		&User{}, &CreditAccount{}, &CreditTransaction{}, &DictionaryQuotaUsage{}, &AICandidate{},
 		&AIEnglishDefinition{},
 		&AnonymousDeviceUsage{}, &AnonymousLookupsDay{}, &ReviewState{}, &ReviewLog{},
-		&BetaProgram{}, &BetaInviteLink{}, &BetaMembership{}, &BetaClaimRecord{}}
+		&BetaProgram{}, &BetaInviteLink{}, &BetaMembership{}, &BetaClaimRecord{}, &schema.WelcomeDelivery{}}
 	err = DB.AutoMigrate(models...)
 	if err != nil {
 		return fmt.Errorf("auto-migrate database: %w", err)

@@ -302,7 +302,7 @@ func wantMembershipEndReason(t *testing.T, body map[string]any, removed bool) {
 
 type countingMailer struct{ n int }
 
-func (m *countingMailer) SendWelcome(context.Context, beta.Welcome) error {
+func (m *countingMailer) SendWelcome(context.Context, int64) error {
 	m.n++
 	return nil
 }
