@@ -35,7 +35,7 @@ export default async function JoinPage({
   })
   return (
     <>
-      <SiteHeader />
+      <SiteHeader compact />
       <BetaJoin token={safeDecode(token)} />
       <UiLanguageBar
         prompts={{ en: await offer('en'), zh: await offer('zh') }}
