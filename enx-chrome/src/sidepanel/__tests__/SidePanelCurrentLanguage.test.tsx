@@ -103,6 +103,28 @@ const note = () => screen.queryByTestId('sidepanel-language-note')
 const sentToTab = (action: string) =>
   tabsSend().mock.calls.filter(([, message]) => message.action === action)
 
+// One open preference save, so a test can publish the cache or change the
+// page choice before the reply.
+const holdPreferenceSave = () => {
+  let finish: ((result: unknown) => void) | undefined
+  send.mockImplementation(async ({ type }: { type: string }) =>
+    type === 'learningAccess'
+      ? { access: 'signed-in', subject: 'user-a' }
+      : type === 'updatePreferences'
+        ? new Promise(resolve => {
+            finish = resolve
+          })
+        : preferences(preference)
+  )
+  return {
+    started: () => finish !== undefined,
+    settle: (result: unknown) => {
+      if (!finish) throw new Error('preference save was not started')
+      finish(result)
+    },
+  }
+}
+
 // Holds the panel's first read of the tab open, clicks English meanwhile, and
 // returns the handles that settle that read.
 const clickEnglishBeforeTheFirstAnswer = async () => {
@@ -272,6 +294,36 @@ describe('the current explanation language switch', () => {
     expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
   })
 
+  it('announces success in the same live region when the preference cache arrives before the save replies', async () => {
+    tabValue[TAB] = 'en'
+    const save = holdPreferenceSave()
+    render(<SidePanel />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Set as default' }))
+    await waitFor(() => expect(save.started()).toBe(true))
+    const region = screen.getByRole('status')
+    expect(region).toHaveTextContent('')
+
+    preference = 'en'
+    await act(async () => {
+      installed.fireStorageChange(
+        { [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData('en')) } },
+        'local'
+      )
+    })
+    await waitFor(() => expect(note()).toBeNull())
+    expect(region.isConnected).toBe(true)
+    expect(screen.getByRole('status')).toBe(region)
+    expect(region).toHaveTextContent('')
+    expect(region.parentElement?.querySelector('[aria-hidden="true"]')).toHaveTextContent(
+      'This page only · Set as default'
+    )
+
+    await act(async () => save.settle(preferences('en')))
+    expect(screen.getByRole('status')).toBe(region)
+    expect(region).toHaveTextContent('Default language updated')
+    expect(region).not.toHaveClass('sr-only')
+  })
+
   it('retains the choice on failure and allows retry', async () => {
     tabValue[TAB] = 'en'
     send.mockImplementation(async ({ type }) =>
@@ -289,37 +341,35 @@ describe('the current explanation language switch', () => {
 
   it('keeps a newer choice while a save is pending', async () => {
     tabValue[TAB] = 'en'
-    let finish!: (result: unknown) => void
-    send.mockImplementation(async ({ type }) => type === 'learningAccess'
-      ? { access: 'signed-in', subject: 'user-a' } : type === 'updatePreferences'
-      ? new Promise(resolve => { finish = resolve }) : preferences(preference))
+    const pending = holdPreferenceSave()
     render(<SidePanel />)
     const save = await screen.findByRole('button', { name: 'Set as default' })
     fireEvent.click(save)
     expect(save).toBeDisabled()
     await hear(changed('zh-Hans'), TAB)
-    await act(async () => finish(preferences('en')))
+    await act(async () => pending.settle(preferences('en')))
     expect(await pressed('Simplified Chinese')).toBe('true')
     expect(note()).toHaveTextContent('This page only · Set as default')
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('Default language updated')
+    expect(status).not.toHaveClass('sr-only')
+    expect(note()).not.toContainElement(status)
   })
 
   it('does not replace another tab choice when the original panel save finishes', async () => {
     tabValue[TAB] = 'en'
     tabValue[99] = 'zh-Hans'
-    let finish!: (result: unknown) => void
-    send.mockImplementation(async ({ type }) => type === 'learningAccess'
-      ? { access: 'signed-in', subject: 'user-a' } : type === 'updatePreferences'
-      ? new Promise(resolve => { finish = resolve }) : preferences(preference))
+    const pending = holdPreferenceSave()
     const first = render(<SidePanel />)
     fireEvent.click(await screen.findByRole('button', { name: 'Set as default' }))
-    await waitFor(() => expect(finish).toBeDefined())
+    await waitFor(() => expect(pending.started()).toBe(true))
     first.unmount()
     window.history.replaceState({}, '', '/sidepanel.html?tabId=99')
     render(<SidePanel />)
     await waitFor(async () => expect(await pressed('Simplified Chinese')).toBe('true'))
     await act(async () => {
       preference = 'en'
-      finish(preferences(preference))
+      pending.settle(preferences(preference))
       installed.fireStorageChange({ [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData(preference)) } }, 'local')
     })
     expect(await pressed('Simplified Chinese')).toBe('true')
