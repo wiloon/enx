@@ -13,8 +13,8 @@ import (
 )
 
 // NewBetaWelcomeMailer configures the claim path and the background delivery job.
-func NewBetaWelcomeMailer(db *gorm.DB, cfg *config.Config) *betaadapters.WelcomeMailer {
-	return betaadapters.NewWelcomeMailer(db, email.NewSender(cfg.Resend), cfg.Beta, cfg.App.FrontendBaseURL, time.Now)
+func NewBetaWelcomeMailer(db *gorm.DB, cfg *config.Config, sender *email.Sender) *betaadapters.WelcomeMailer {
+	return betaadapters.NewWelcomeMailer(db, sender, cfg.Beta, cfg.App.FrontendBaseURL, time.Now)
 }
 
 // adminMemberships feeds the admin user detail from the beta memberships

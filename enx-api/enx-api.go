@@ -10,6 +10,7 @@ import (
 	dictadapters "enx-api/dictionary/adapters"
 	"enx-api/dictsample"
 	"enx-api/ecdict"
+	"enx-api/email"
 	"enx-api/metrics"
 	"enx-api/platform/logger"
 	"enx-api/platform/signal"
@@ -106,7 +107,7 @@ func main() {
 	tasks.start("beta program end", func() {
 		runBetaProgramEnd(appCtx, betaadapters.NewProgramSweeper(application.DB(), time.Now))
 	})
-	tasks.startBetaWelcome(appCtx, server.NewBetaWelcomeMailer(application.DB(), cfg))
+	tasks.startWelcomeDeliveries(appCtx, application.DB(), cfg, email.NewSender(cfg.Resend))
 	// Referrer rewards need Stripe to check each payment for a refund or
 	// dispute; without it they stay pending until it is configured.
 	if stripeClient != nil {
@@ -283,9 +284,15 @@ func runTrialExpiry(ctx context.Context, ledger *credit.Ledger) {
 	runPeriodic(ctx, time.Hour, sweep)
 }
 
-func (t *backgroundTasks) startBetaWelcome(ctx context.Context, mailer *betaadapters.WelcomeMailer) {
-	if mailer != nil {
-		t.start("beta welcome delivery", func() { runPeriodic(ctx, time.Minute, mailer.DeliverPending) })
+func (t *backgroundTasks) startWelcomeDeliveries(ctx context.Context, db *gorm.DB, cfg *config.Config, sender *email.Sender) {
+	start := func(name string, deliver func(context.Context)) {
+		t.start(name, func() { runPeriodic(ctx, time.Minute, deliver) })
+	}
+	if mailer := server.NewBetaWelcomeMailer(db, cfg, sender); mailer != nil {
+		start("beta welcome delivery", mailer.DeliverPending)
+	}
+	if mailer := server.NewAccountWelcomeMailer(db, cfg, sender, time.Now); mailer != nil {
+		start("account welcome delivery", mailer.DeliverPending)
 	}
 }
 

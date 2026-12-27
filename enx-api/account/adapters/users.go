@@ -15,9 +15,7 @@ import (
 )
 
 // NewUserHook runs once per provisioned user, inside the transaction that
-// creates the users row -- e.g. to grant the sign-up trial (ADR-048
-// Decision 3), which is once per email (ADR-062). main wires it, so this
-// package does not import billing.
+// creates the users row. The server wires the trial grant and welcome email.
 //
 // NewUser writes through tx only: a second connection would wait on the
 // outer transaction's write lock until busy_timeout. Users runs it in a
@@ -32,8 +30,8 @@ type NewUserHook interface {
 // Users is the users table as account.UserByID, account.UsersByEmail and
 // account.SignInStore. It reads the injected handle only, never sqlitex.DB.
 type Users struct {
-	db   *gorm.DB
-	hook NewUserHook
+	db    *gorm.DB
+	hooks []NewUserHook
 }
 
 var (
@@ -42,10 +40,10 @@ var (
 	_ account.SignInStore  = (*Users)(nil)
 )
 
-// NewUsers returns Users over db. hook, when not nil, runs for every user the
-// sign-in creates.
-func NewUsers(db *gorm.DB, hook NewUserHook) *Users {
-	return &Users{db: db, hook: hook}
+// NewUsers returns Users over db. Each non-nil hook runs for every user the
+// sign-in creates, with its own savepoint.
+func NewUsers(db *gorm.DB, hooks ...NewUserHook) *Users {
+	return &Users{db: db, hooks: hooks}
 }
 
 // toUser is the one mapping from a users row to an account.User.
@@ -97,9 +95,9 @@ func (u *Users) GetByEmail(ctx context.Context, email string) ([]account.User, e
 	return users, nil
 }
 
-// Create stores a new user together with the hook's writes, so a concurrent
-// request never sees the user without them. A request that lost the race for
-// the same auth subject gets the winner back with created false.
+// Create stores a new user together with the successful hooks' writes.
+// A request that lost the race for the same auth subject gets the winner back
+// with created false.
 func (u *Users) Create(ctx context.Context, user account.User) (account.User, bool, error) {
 	row := sqlitex.User{
 		Id:            user.ID,
@@ -113,7 +111,7 @@ func (u *Users) Create(ctx context.Context, user account.User) (account.User, bo
 		LastLoginTime: user.LastLoginTime,
 	}
 	var lost bool
-	var afterCommit func()
+	var afterCommit []func()
 	err := u.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// A concurrent first request may have provisioned the same subject
 		// since the caller's read. Only a clash on auth_subject is skipped;
@@ -129,18 +127,20 @@ func (u *Users) Create(ctx context.Context, user account.User) (account.User, bo
 			lost = true
 			return nil
 		}
-		if u.hook == nil {
-			return nil
-		}
-		// The account exists either way; a failed hook is rolled back to
-		// its savepoint and logged, never turned into a failed sign-in.
-		if err := tx.Transaction(func(sp *gorm.DB) error {
-			var err error
-			afterCommit, err = u.hook.NewUser(ctx, sp, user.ID, user.Email)
-			return err
-		}); err != nil {
-			afterCommit = nil
-			logger.Errorf("new-user hook failed for user %s: %v", user.ID, err)
+		for _, hook := range u.hooks {
+			if hook == nil {
+				continue
+			}
+			var callback func()
+			if err := tx.Transaction(func(sp *gorm.DB) error {
+				var err error
+				callback, err = hook.NewUser(ctx, sp, user.ID, user.Email)
+				return err
+			}); err != nil {
+				logger.Errorf("new-user hook %T failed for user %s: %v", hook, user.ID, err)
+			} else if callback != nil {
+				afterCommit = append(afterCommit, callback)
+			}
 		}
 		return nil
 	})
@@ -155,8 +155,8 @@ func (u *Users) Create(ctx context.Context, user account.User) (account.User, bo
 		return toUser(winner), false, nil
 	}
 	logger.Infof("provisioned user auth_subject=%s id=%s name=%s", user.AuthSubject, user.ID, user.Name)
-	if afterCommit != nil {
-		afterCommit()
+	for _, callback := range afterCommit {
+		callback()
 	}
 	return toUser(row), true, nil
 }

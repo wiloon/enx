@@ -122,10 +122,10 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	if err != nil {
 		logger.Warnf("could not open PRONUNCIATION_DB_PATH: %v", err)
 	}
-	return setupRouterWithRecordingIndex(db, cfg, m, stripeClient, clerk, assembly, recordingIndex)
+	return setupRouterWithRecordingIndex(db, cfg, m, stripeClient, clerk, assembly, recordingIndex, email.NewSender(cfg.Resend))
 }
 
-func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.Metrics, stripeClient *stripeSDK.Client, clerk account.ExternalIdentity, assembly *billingapp.Assembly, recordingIndex pronunciationhttp.RecordingIndex) *gin.Engine {
+func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.Metrics, stripeClient *stripeSDK.Client, clerk account.ExternalIdentity, assembly *billingapp.Assembly, recordingIndex pronunciationhttp.RecordingIndex, sender *email.Sender) *gin.Engine {
 	router := gin.New()
 
 	// Metrics and the request log wrap middleware.Recovery, so a recovered
@@ -164,12 +164,16 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	// The trial is once per email too (ADR-062 Decision 3), checked against
 	// the trial grant record by the email's HMAC.
 	emailHMAC := account.NewEmailHMAC(cfg.Account.EmailHMACKey.Reveal())
-	users := accountadapters.NewUsers(db, billing.TrialGrant{
+	hooks := []accountadapters.NewUserHook{billing.TrialGrant{
 		Amount:    cfg.Credits.Trial.Amount,
 		TTL:       time.Duration(cfg.Credits.Trial.TTLDays) * 24 * time.Hour,
 		EmailHMAC: emailHMAC.Of,
 		Observe:   m.ObserveTrialGrant,
-	})
+	}}
+	if welcome := NewAccountWelcomeMailer(db, cfg, sender, time.Now); welcome != nil {
+		hooks = append(hooks, welcome)
+	}
+	users := accountadapters.NewUsers(db, hooks...)
 	// A failed last-login or profile write never fails sign-in; it is logged
 	// with the local user id and the error only, no profile values.
 	signIn := account.NewSignIn(users, cfg.User.LastLoginUpdateInterval, func(userID string, err error) {
@@ -414,7 +418,7 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 
 	// Closed-beta invite links (ADR-102): status and claim of a link. The
 	// join credits are the configured Pro monthly amount.
-	welcome := NewBetaWelcomeMailer(db, cfg)
+	welcome := NewBetaWelcomeMailer(db, cfg, sender)
 	betaService := beta.NewService(betaadapters.NewStore(db, emailHMAC, time.Now).WithWelcome(welcome), time.Now)
 	if welcome != nil {
 		betaService.WithWelcome(welcome, email.WelcomeAttemptTimeout)
