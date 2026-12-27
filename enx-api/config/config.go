@@ -287,11 +287,12 @@ func (c Clerk) validate() []error {
 	return errs
 }
 
-// Account is account deletion and the trial grant record (ADR-062).
+// Account configures account lifecycle and provisioning.
 type Account struct {
 	// EmailHMACKey keys the HMAC of each email in trial_grants. It must never
 	// be rotated once live: every existing record would stop matching.
-	EmailHMACKey Secret `mapstructure:"email-hmac-key"`
+	EmailHMACKey        Secret `mapstructure:"email-hmac-key"`
+	WelcomeEmailEnabled bool   `mapstructure:"welcome-email-enabled"`
 }
 
 // Admin is the admin allowlist of external auth subjects (ADR-036). Load
@@ -987,6 +988,7 @@ func defaults() map[string]any {
 	set("resend.admin-to", "")
 	set("resend.reply-to", "support@catglish.com")
 	set("beta.welcome-email-enabled", false)
+	set("account.welcome-email-enabled", false)
 	set("beta.telegram-group-url", "")
 	set("app.frontend-base-url", "https://enx.wiloon.lab")
 
@@ -1153,7 +1155,8 @@ var envBindings = map[string]string{
 	"oidc.name-claim":                 "OIDC_NAME_CLAIM",
 	"oidc.image-url-claim":            "OIDC_IMAGE_URL_CLAIM",
 	// ADR-062 Decision 3: the trial grant record's email HMAC key.
-	"account.email-hmac-key": "ACCOUNT_EMAIL_HMAC_KEY",
+	"account.email-hmac-key":        "ACCOUNT_EMAIL_HMAC_KEY",
+	"account.welcome-email-enabled": "ACCOUNT_WELCOME_EMAIL_ENABLED",
 	// Space-separated external auth subjects allowed to call POST /api/admin/*.
 	// Empty => admin endpoints are effectively off.
 	"admin.auth-subjects": "ADMIN_AUTH_SUBJECTS",
