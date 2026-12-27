@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted (amended by ADR-169)
 date: 2026-12-09
 related: adr-115（被本 ADR 替代）、adr-102（被 ADR-115 替代）、adr-100（体验订阅，暂缓）、adr-047（首次引导 /welcome）、adr-049（管理员补发、充值池）、adr-051（邀请码，`/invite` 路由已被它占用）、adr-062（注销、试用发放记录）、adr-063（试用积分过期清扫）、adr-143（付费档）、adr-106（界面语言）、adr-111（反馈奖励）、#1676、#1629
 ---
