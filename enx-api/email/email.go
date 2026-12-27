@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-resty/resty/v2"
+	"gorm.io/gorm"
 
 	"enx-api/config"
 )
@@ -68,7 +69,7 @@ func (s *Sender) SendAdminAlert(ctx context.Context, subject, text string) error
 		return fmt.Errorf("%w: %s unset", ErrAlertMailNotConfigured, strings.Join(missing, ", "))
 	}
 
-	_, err := s.post(ctx, apiKey, resendRequest{
+	_, err := s.post(ctx, apiKey, "", resendRequest{
 		From:    s.cfg.From,
 		To:      []string{s.cfg.AdminTo},
 		Subject: subject,
@@ -79,13 +80,16 @@ func (s *Sender) SendAdminAlert(ctx context.Context, subject, text string) error
 
 // post sends req within ctx. Only a 200, 201 or 202 reply is a nil return;
 // errors carry the status code but never the response body.
-func (s *Sender) post(ctx context.Context, apiKey string, req resendRequest) (status int, err error) {
-	resp, err := resty.New().R().
+func (s *Sender) post(ctx context.Context, apiKey, key string, body any) (status int, err error) {
+	req := resty.New().R().
 		SetContext(ctx).
 		SetHeader("Authorization", "Bearer "+apiKey).
 		SetHeader("Content-Type", "application/json").
-		SetBody(req).
-		Post(s.endpoint)
+		SetBody(body)
+	if key != "" {
+		req.SetHeader("Idempotency-Key", key)
+	}
+	resp, err := req.Post(s.endpoint)
 	if err != nil {
 		return 0, fmt.Errorf("resend HTTP request failed: %w", err)
 	}
@@ -113,24 +117,13 @@ type BetaWelcome struct {
 	TelegramURL     string
 }
 
-// SendBetaWelcome sends the welcome email once, with Reply-To
-// resend.reply-to. Missing configuration, a transport error, a timeout of ctx
-// and a non-2xx reply are errors that carry neither the recipient nor the
-// provider's response body.
-func (s *Sender) SendBetaWelcome(ctx context.Context, w BetaWelcome) error {
-	apiKey := s.cfg.APIKey.Reveal()
-	if apiKey == "" || s.cfg.From == "" {
-		return ErrWelcomeMailNotConfigured
-	}
-	subject, htmlBody := betaWelcomeContent(w, s.cfg.ReplyTo)
-	_, err := s.post(ctx, apiKey, resendRequest{
-		From:    s.cfg.From,
-		To:      []string{w.To},
-		Subject: subject,
-		HTML:    htmlBody,
-		ReplyTo: s.cfg.ReplyTo,
+// QueueBetaWelcome freezes the Resend request alongside the new membership.
+func (d *WelcomeDelivery) QueueBetaWelcome(tx *gorm.DB, key, userID string, w BetaWelcome) error {
+	cfg := d.sender.cfg
+	subject, htmlBody := betaWelcomeContent(w, cfg.ReplyTo)
+	return d.queue(tx, key, userID, resendRequest{
+		From: cfg.From, To: []string{w.To}, Subject: subject, HTML: htmlBody, ReplyTo: cfg.ReplyTo,
 	})
-	return err
 }
 
 // betaWelcomeContent is the English subject and HTML body of the welcome email.
@@ -166,7 +159,7 @@ func (s *Sender) send(to, replyTo, subject, htmlBody string) error {
 		return nil
 	}
 
-	status, err := s.post(context.Background(), apiKey, resendRequest{
+	status, err := s.post(context.Background(), apiKey, "", resendRequest{
 		From:    s.cfg.From,
 		To:      []string{to},
 		Subject: subject,

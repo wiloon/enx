@@ -37,6 +37,7 @@ type fakeResend struct {
 	*httptest.Server
 	mu     sync.Mutex
 	bodies []map[string]any
+	keys   []string
 	status int
 	hang   bool
 }
@@ -50,6 +51,7 @@ func newFakeResend(t *testing.T) *fakeResend {
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
 		f.bodies = append(f.bodies, body)
+		f.keys = append(f.keys, r.Header.Get("Idempotency-Key"))
 		status, hang := f.status, f.hang
 		f.mu.Unlock()
 		if hang {
@@ -77,9 +79,11 @@ func welcomeEnv(t *testing.T, resend *fakeResend, cfg config.Resend, betaCfg con
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	db := sqlitextest.Open(t)
-	mailer := adapters.NewWelcomeMailer(email.NewSenderAt(cfg, resend.URL), betaCfg, baseURL)
-	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC("k"), func() time.Time { return at }), func() time.Time { return at }).
-		WithWelcome(mailer, 200*time.Millisecond)
+	mailer := adapters.NewWelcomeMailer(db, email.NewSenderAt(cfg, resend.URL), betaCfg, baseURL, func() time.Time { return at })
+	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC("k"), func() time.Time { return at }).WithWelcome(mailer), func() time.Time { return at })
+	if mailer != nil {
+		svc.WithWelcome(mailer, 200*time.Millisecond)
+	}
 	r := gin.New()
 	r.Use(func(c *gin.Context) { c.Set("user_id", c.GetHeader("X-User")) })
 	httpapi.NewHandler(svc).Register(r)
@@ -181,11 +185,44 @@ func TestRepeatedAndRefusedClaimsSendNothingMore(t *testing.T) {
 	resend := newFakeResend(t)
 	e := welcomeEnv(t, resend, resendCfg(), enabled(telegram))
 
-	e.do(t, "POST", "/beta/invites/tok/claim", "u1")
-	e.do(t, "POST", "/beta/invites/tok/claim", "u1")
-	e.do(t, "POST", "/beta/invites/nope/claim", "u1")
-	if n := len(resend.requests()); n != 1 {
-		t.Errorf("requests = %d, want 1", n)
+	checkClaim := func(token string, want int) {
+		t.Helper()
+		if code, body, _ := e.do(t, "POST", "/beta/invites/"+token+"/claim", "u1"); code != want {
+			t.Fatalf("claim %q = %d %v, want %d", token, code, body, want)
+		}
+	}
+	checkClaim("tok", 200)
+	checkClaim("tok", 409)
+	checkClaim("nope", 404)
+	var program sqlitex.BetaProgram
+	if err := e.db.First(&program).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := func() time.Time { return at }
+	admin := newAdminEnvClock(t, e.db, 1000, now)
+	for _, action := range []string{"end", "archive", "restore"} {
+		if code, body := admin.admin(t, "POST", fmt.Sprintf("/admin/beta/programs/%d/%s", program.Id, action), nil); code != 200 {
+			t.Fatalf("%s = %d %v", action, code, body)
+		}
+	}
+	checkClaim("tok", 409)
+	assertWelcomeCounts(t, e, 1, 1)
+	e.link(t, "other", nil)
+	checkClaim("other", 200)
+	assertWelcomeCounts(t, e, 2, 2)
+	if keys := resend.keys; len(keys) != 2 || keys[0] == "" || keys[1] == "" || keys[0] == keys[1] {
+		t.Fatalf("expected two distinct provider keys, got %q", keys)
+	}
+}
+
+func assertWelcomeCounts(t *testing.T, e env, events, grants int64) {
+	t.Helper()
+	var n int64
+	if err := e.db.Table("welcome_deliveries").Count(&n).Error; err != nil || n != events {
+		t.Fatalf("welcome events = %d, want %d (err: %v)", n, events, err)
+	}
+	if err := e.db.Model(&sqlitex.CreditTransaction{}).Where("type = ?", "GRANT_BETA").Count(&n).Error; err != nil || n != grants {
+		t.Fatalf("GRANT_BETA rows = %d, want %d (err: %v)", n, grants, err)
 	}
 }
 

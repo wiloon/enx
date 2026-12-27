@@ -19,9 +19,10 @@ import (
 // with _txlock=immediate, as sqlitex does, so a claim takes the write lock
 // before it reads.
 type Store struct {
-	db   *gorm.DB
-	hmac account.EmailHMAC
-	now  func() time.Time
+	db      *gorm.DB
+	hmac    account.EmailHMAC
+	now     func() time.Time
+	welcome *WelcomeMailer
 }
 
 var _ beta.Repository = (*Store)(nil)
@@ -30,6 +31,12 @@ var _ beta.Repository = (*Store)(nil)
 // from the local account email; now is read inside each claim transaction.
 func NewStore(db *gorm.DB, hmac account.EmailHMAC, now func() time.Time) *Store {
 	return &Store{db: db, hmac: hmac, now: now}
+}
+
+// WithWelcome queues mail in the claim transaction when the mailer is enabled.
+func (s *Store) WithWelcome(mailer *WelcomeMailer) *Store {
+	s.welcome = mailer
+	return s
 }
 
 type loaded struct {
@@ -173,9 +180,14 @@ func (s *Store) Claim(ctx context.Context, token, userID string) (beta.ClaimResu
 		if err := credit.GrantBetaTx(tx, userID, member.Id, l.snap.JoinCredits, l.snap.ProgramName, at, l.snap.JoinExpiry.At(at)); err != nil {
 			return err
 		}
+		if s.welcome != nil {
+			if err := s.welcome.queue(tx, member, l.snap); err != nil {
+				return err
+			}
+		}
 		res = beta.ClaimResult{State: beta.StateClaimable, Membership: beta.Membership{
 			ID: member.Id, ProgramName: l.snap.ProgramName, CreditsGranted: l.snap.JoinCredits, StartedAt: at, JoinExpiry: l.snap.JoinExpiry,
-		}, AccountEmail: l.snap.AccountEmail}
+		}}
 		return nil
 	})
 	if err != nil && isUniqueViolation(err) {
