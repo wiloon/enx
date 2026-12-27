@@ -128,8 +128,15 @@ export default function BetaJoin({ token }: { token: string }) {
   const loaded: Preview = preview.data ?? { notice: 'retry' }
   const notice: 'claimable' | BetaNotice =
     postNotice && !TRANSIENT.has(postNotice) ? postNotice : loaded.notice
-  // A refusal the claim returned replaces what the GET said about the program.
-  const known: Preview = notice === loaded.notice ? loaded : { notice }
+  // A refusal replaces what the GET said about the program, except a removed
+  // membership: the preview name and credits stay, so the page does not jump
+  // when Join becomes the notice.
+  const known: Preview =
+    notice === 'membership_ended'
+      ? { ...loaded, notice }
+      : notice === loaded.notice
+        ? loaded
+        : { notice }
 
   const pending = isLoading || preview.isPending
   const showAuthActions =

@@ -752,6 +752,33 @@ describe('removed membership', () => {
     }
   )
 
+  it.each([
+    ['en', '500 credits that never expire and pay for the AI features'],
+    ['zh', '500 积分，永不过期，可用于 AI 功能'],
+  ] as const)(
+    'keeps the preview name and credit amount when a removed %s claim replaces Join',
+    async (language, credits) => {
+      api.claimBetaInvite.mockResolvedValue(removedClaim)
+      renderJoin(language)
+
+      expect(await screen.findByText('Spring beta')).toBeInTheDocument()
+      expect(screen.getByText(credits)).toBeInTheDocument()
+
+      fireEvent.click(
+        screen.getByRole('button', { name: REMOVED_COPY[language].join })
+      )
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        REMOVED_COPY[language].notice
+      )
+      expect(screen.getByText('Spring beta')).toBeInTheDocument()
+      expect(screen.getByText(credits)).toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: REMOVED_COPY[language].join })
+      ).toBeNull()
+    }
+  )
+
   it('addresses support at the China edition mailbox', async () => {
     setRuntimeEnv({ EDITION: 'cn' })
     api.getBetaInvite.mockResolvedValue(removedPreview)

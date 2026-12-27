@@ -7,6 +7,61 @@ import type { MeData } from '@/types'
 
 const RETURN_PATH = '/join/abc'
 
+const claimableInvite = {
+  success: true,
+  state: 'claimable',
+  programName: 'Spring beta',
+  credits: 1200,
+}
+
+function jsonBody(body: unknown, status = 200) {
+  return {
+    status,
+    contentType: 'application/json',
+    body: JSON.stringify(body),
+  }
+}
+
+// The signed-in shell reads these beside the invite. `current` is read on
+// each request so a claim can change the account the header shows.
+async function stubAccountChrome(page: Page, current: () => MeData) {
+  await page.route('**/api/me', (route) =>
+    route.fulfill(jsonBody({ success: true, ...current() }))
+  )
+  await page.route('**/api/version', (route) =>
+    route.fulfill(
+      jsonBody({ success: true, version: 'e2e', commit: '', build_time: '' })
+    )
+  )
+  await page.route('**/api/billing/me', (route) =>
+    route.fulfill(
+      jsonBody({
+        success: true,
+        subscription: { status: 'none', plan: '', currentPeriodEnd: 0 },
+        credits: {
+          subscriptionBalance: 0,
+          topupBalance: 0,
+          trialBalance: 0,
+          trialExpiresAt: null,
+        },
+      })
+    )
+  )
+  await page.route('**/api/referral/me', (route) =>
+    route.fulfill(
+      jsonBody({
+        success: true,
+        code: 'X',
+        link: 'https://example.com/r/X',
+        invited: 0,
+        paid: 0,
+        pendingRewards: [],
+        totalEarned: 0,
+      })
+    )
+  )
+}
+
 const me: MeData = {
   id: 'reader',
   name: 'Reader',
@@ -198,36 +253,21 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
     void signedIn
     let joined = false
     let attempts = 0
-    const json = (body: unknown, status = 200) => ({
-      status,
-      contentType: 'application/json',
-      body: JSON.stringify(body),
-    })
-    await page.route('**/api/me', (route) =>
-      route.fulfill(
-        json({
-          success: true,
-          ...me,
-          betaPrograms: joined ? ['Spring beta'] : [],
-        })
-      )
-    )
-    await page.route('**/api/version', (route) =>
-      route.fulfill(
-        json({ success: true, version: 'e2e', commit: '', build_time: '' })
-      )
-    )
+    await stubAccountChrome(page, () => ({
+      ...me,
+      betaPrograms: joined ? ['Spring beta'] : [],
+    }))
     await page.route('**/api/beta/invites/**', (route) => {
       if (route.request().method() === 'POST') {
         attempts++
         if (attempts === 1) {
           return route.fulfill(
-            json({ success: false, message: 'Try again' }, 502)
+            jsonBody({ success: false, message: 'Try again' }, 502)
           )
         }
         joined = true
         return route.fulfill(
-          json({
+          jsonBody({
             success: true,
             creditsGranted: 800,
             membership: {
@@ -239,42 +279,8 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
           })
         )
       }
-      return route.fulfill(
-        json({
-          success: true,
-          state: 'claimable',
-          programName: 'Spring beta',
-          credits: 1200,
-        })
-      )
+      return route.fulfill(jsonBody(claimableInvite))
     })
-    await page.route('**/api/billing/me', (route) =>
-      route.fulfill(
-        json({
-          success: true,
-          subscription: { status: 'none', plan: '', currentPeriodEnd: 0 },
-          credits: {
-            subscriptionBalance: 0,
-            topupBalance: 0,
-            trialBalance: 0,
-            trialExpiresAt: null,
-          },
-        })
-      )
-    )
-    await page.route('**/api/referral/me', (route) =>
-      route.fulfill(
-        json({
-          success: true,
-          code: 'X',
-          link: 'https://example.com/r/X',
-          invited: 0,
-          paid: 0,
-          pendingRewards: [],
-          totalEarned: 0,
-        })
-      )
-    )
 
     await page.goto(RETURN_PATH)
     await expect(page.getByText('Spring beta')).toBeVisible()
@@ -308,5 +314,60 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
     expect(attempts).toBe(2)
     await setup.click()
     await expect(page).toHaveURL(/\/welcome$/)
+  })
+
+  test('a removed claim keeps the preview name, credits and their place', async ({
+    page,
+    signedIn,
+  }) => {
+    void signedIn
+    await stubAccountChrome(page, () => me)
+    await page.route('**/api/beta/invites/**', (route) => {
+      if (route.request().method() === 'POST') {
+        return route.fulfill(
+          jsonBody(
+            {
+              success: false,
+              code: 'already_claimed',
+              membershipEndReason: 'removed',
+              message: 'You have already joined this beta.',
+            },
+            409
+          )
+        )
+      }
+      return route.fulfill(jsonBody(claimableInvite))
+    })
+
+    await page.goto(RETURN_PATH)
+    const main = page.getByRole('main')
+    const program = main.getByText('Spring beta', { exact: true })
+    const credits = main.getByText(
+      '1,200 credits that pay for the AI features',
+      { exact: true }
+    )
+    const heading = main.getByRole('heading', { name: 'What Catglish does' })
+    const divider = main.getByRole('separator')
+    await expect(program).toBeVisible()
+    await expect(credits).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const headingY = (await heading.boundingBox())!.y
+    const dividerY = (await divider.boundingBox())!.y
+
+    await main.getByRole('button', { name: 'Join the beta' }).click()
+
+    await expect(main.getByRole('alert')).toHaveText(
+      'Your membership in this beta has ended.'
+    )
+    await expect(
+      main.getByRole('link', { name: 'Contact support' })
+    ).toBeVisible()
+    await expect(
+      main.getByRole('button', { name: 'Join the beta' })
+    ).toHaveCount(0)
+    await expect(program).toBeVisible()
+    await expect(credits).toBeVisible()
+    expect((await heading.boundingBox())!.y).toBe(headingY)
+    expect((await divider.boundingBox())!.y).toBe(dividerY)
   })
 })
