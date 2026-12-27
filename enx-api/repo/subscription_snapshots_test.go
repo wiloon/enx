@@ -326,26 +326,15 @@ func TestApplySnapshotPoolExpiryRevisionAndStaleness(t *testing.T) {
 			t.Errorf("account = sub:%d topup:%d trial:%d beta:%d period:%d grant:%q, want 0, 42, 11, 7, 1790000000, grant_old",
 				subBal, topupBal, trialBal, betaBal, periodEnd, poolGrant)
 		}
-		var amount, balanceAfter int64
-		var feature, eventID, note string
-		rows, err := sqlitex.DB.Raw("SELECT amount, balance_after, feature, COALESCE(stripe_event_id, ''), COALESCE(note, '') FROM credit_transactions WHERE user_id = 'user_1' AND type = 'EXPIRE'").Rows()
-		if err != nil {
+		var expires []struct {
+			Amount, BalanceAfter   int64
+			Feature, EventID, Note string
+		}
+		if err := sqlitex.DB.Raw("SELECT amount, balance_after, feature, COALESCE(stripe_event_id, '') AS event_id, COALESCE(note, '') AS note FROM credit_transactions WHERE user_id = 'user_1' AND type = 'EXPIRE'").Scan(&expires).Error; err != nil {
 			t.Fatal(err)
 		}
-		defer rows.Close()
-		n := 0
-		for rows.Next() {
-			n++
-			if err := rows.Scan(&amount, &balanceAfter, &feature, &eventID, &note); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
-		if n != 1 || amount != -320 || balanceAfter != 0 || feature != "subscription" || eventID != "subscription-expire:sub_a" || note != "Stripe subscription sub_a ended" {
-			t.Errorf("EXPIRE rows = %d, last = amount:%d balance:%d feature:%q key:%q note:%q, want one -320 subscription row keyed subscription-expire:sub_a",
-				n, amount, balanceAfter, feature, eventID, note)
+		if len(expires) != 1 || expires[0].Amount != -320 || expires[0].BalanceAfter != 0 || expires[0].Feature != "subscription" || expires[0].EventID != "subscription-expire:sub_a" || expires[0].Note != "Stripe subscription sub_a ended" {
+			t.Errorf("EXPIRE rows = %+v, want one -320 subscription row keyed subscription-expire:sub_a", expires)
 		}
 	})
 
