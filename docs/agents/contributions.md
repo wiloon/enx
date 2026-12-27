@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-26 — Welcome delivery (#2473)
+
+**Agent** — Codex
+
+**Lesson** — After a lost response, test the provider request and local state separately. A restarted worker can receive confirmation for the original request only if it reuses the persisted key and payload within the provider window.
+
 ## 2026-12-21 — Popup auth sessions (#2149)
 
 **Agent** — Codex

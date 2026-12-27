@@ -2,10 +2,20 @@ package server
 
 import (
 	"context"
+	"time"
 
 	"enx-api/adminuser"
 	betaadapters "enx-api/beta/adapters"
+	"enx-api/config"
+	"enx-api/email"
+
+	"gorm.io/gorm"
 )
+
+// NewBetaWelcomeMailer configures the claim path and the background delivery job.
+func NewBetaWelcomeMailer(db *gorm.DB, cfg *config.Config) *betaadapters.WelcomeMailer {
+	return betaadapters.NewWelcomeMailer(db, email.NewSender(cfg.Resend), cfg.Beta, cfg.App.FrontendBaseURL, time.Now)
+}
 
 // adminMemberships feeds the admin user detail from the beta memberships
 // query (ADR-102 Decision 7).

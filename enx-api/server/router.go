@@ -414,7 +414,7 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 
 	// Closed-beta invite links (ADR-102): status and claim of a link. The
 	// join credits are the configured Pro monthly amount.
-	welcome := betaadapters.NewWelcomeMailer(db, email.NewSender(cfg.Resend), cfg.Beta, cfg.App.FrontendBaseURL, time.Now)
+	welcome := NewBetaWelcomeMailer(db, cfg)
 	betaService := beta.NewService(betaadapters.NewStore(db, emailHMAC, time.Now).WithWelcome(welcome), time.Now)
 	if welcome != nil {
 		betaService.WithWelcome(welcome, email.WelcomeAttemptTimeout)

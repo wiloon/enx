@@ -44,6 +44,8 @@ const welcomeRetryWindow = 24 * time.Hour
 func (d *WelcomeDelivery) pending(db *gorm.DB, now time.Time) *gorm.DB {
 	return db.Model(&schema.WelcomeDelivery{}).
 		Where("kind = ? AND accepted_at IS NULL", d.kind).
+		Where("EXISTS (SELECT 1 FROM users WHERE id = welcome_deliveries.user_id)").
+		Where("NOT EXISTS (SELECT 1 FROM account_deletion_gates WHERE user_id = welcome_deliveries.user_id)").
 		Where("(reserved_until IS NULL OR reserved_until <= ?)", now.UnixMilli()).
 		Where("(first_attempt_at IS NULL OR first_attempt_at > ?)", now.Add(-welcomeRetryWindow).UnixMilli())
 }

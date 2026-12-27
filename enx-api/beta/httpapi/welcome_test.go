@@ -3,9 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
-	"enx-api/schema"
 	"fmt"
-	"gorm.io/gorm"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,15 +16,20 @@ import (
 	"enx-api/beta"
 	"enx-api/beta/adapters"
 	"enx-api/beta/httpapi"
+	"enx-api/billing/deletion"
 	"enx-api/config"
 	"enx-api/email"
+	"enx-api/middleware"
 	"enx-api/platform/logger"
+	"enx-api/repo"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
+	"gorm.io/gorm"
 )
 
 const (
@@ -128,7 +131,7 @@ func welcomeEnv(t *testing.T, resend *fakeResend, cfg config.Resend, betaCfg con
 	}
 	r := gin.New()
 	r.Use(func(c *gin.Context) { c.Set("user_id", c.GetHeader("X-User")) })
-	httpapi.NewHandler(svc).Register(r)
+	httpapi.NewHandler(svc).Register(r.Group("/api"))
 	e := env{db, r}
 	e.user(t, "u1", memberEmail)
 	e.link(t, "tok", nil)
@@ -172,7 +175,7 @@ func TestClaimSendsOneWelcomeEmail(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			code, body, _ := e.do(t, "POST", "/beta/invites/tok/claim", "u1")
+			code, body, _ := e.do(t, "POST", "/api/beta/invites/tok/claim", "u1")
 			if code != 200 || body["success"] != true {
 				t.Fatalf("claim = %d %v", code, body)
 			}
@@ -213,7 +216,7 @@ func TestWelcomeEmailWithoutTelegramLinkLeavesTheLineOut(t *testing.T) {
 	resend := newFakeResend(t)
 	e := welcomeEnv(t, resend, resendCfg(), enabled(""))
 
-	e.do(t, "POST", "/beta/invites/tok/claim", "u1")
+	e.do(t, "POST", "/api/beta/invites/tok/claim", "u1")
 	reqs := resend.requests()
 	if len(reqs) != 1 {
 		t.Fatalf("requests = %d, want 1", len(reqs))
@@ -229,7 +232,7 @@ func TestRepeatedAndRefusedClaimsSendNothingMore(t *testing.T) {
 
 	checkClaim := func(token string, want int) {
 		t.Helper()
-		if code, body, _ := e.do(t, "POST", "/beta/invites/"+token+"/claim", "u1"); code != want {
+		if code, body, _ := e.do(t, "POST", "/api/beta/invites/"+token+"/claim", "u1"); code != want {
 			t.Fatalf("claim %q = %d %v, want %d", token, code, body, want)
 		}
 	}
@@ -275,7 +278,7 @@ func TestConcurrentDuplicateClaimsSendOneEmail(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := 0; i < 5; i++ {
 		wg.Add(1)
-		go func() { defer wg.Done(); e.do(t, "POST", "/beta/invites/tok/claim", "u1") }()
+		go func() { defer wg.Done(); e.do(t, "POST", "/api/beta/invites/tok/claim", "u1") }()
 	}
 	wg.Wait()
 	if n := len(resend.requests()); n != 1 {
@@ -288,7 +291,7 @@ func TestRolledBackClaimSendsNothing(t *testing.T) {
 	e := welcomeEnv(t, resend, resendCfg(), enabled(telegram))
 	e.db.Exec("INSERT INTO account_deletion_gates (user_id, state, started_at, updated_at) VALUES ('u1', 'in_progress', 1, 1)")
 
-	code, _, _ := e.do(t, "POST", "/beta/invites/tok/claim", "u1")
+	code, _, _ := e.do(t, "POST", "/api/beta/invites/tok/claim", "u1")
 	if code != 503 {
 		t.Fatalf("claim = %d, want 503", code)
 	}
@@ -321,7 +324,7 @@ func TestFailingSendKeepsTheClaimAndLogsOneError(t *testing.T) {
 			e := welcomeEnv(t, resend, cfg, enabled(telegram))
 			lines := logLines(t)
 
-			code, body, _ := e.do(t, "POST", "/beta/invites/tok/claim", "u1")
+			code, body, _ := e.do(t, "POST", "/api/beta/invites/tok/claim", "u1")
 			if code != 200 || body["success"] != true {
 				t.Fatalf("claim = %d %v", code, body)
 			}
@@ -357,7 +360,7 @@ func TestDisabledWelcomeEmailMakesNoRequest(t *testing.T) {
 			e := welcomeEnv(t, resend, resendCfg(), config.Beta{TelegramGroupURL: link})
 			lines := logLines(t)
 
-			code, _, _ := e.do(t, "POST", "/beta/invites/tok/claim", "u1")
+			code, _, _ := e.do(t, "POST", "/api/beta/invites/tok/claim", "u1")
 			if code != 200 {
 				t.Fatalf("claim = %d", code)
 			}
@@ -367,6 +370,17 @@ func TestDisabledWelcomeEmailMakesNoRequest(t *testing.T) {
 			if got := lines(); len(got) != 0 {
 				t.Errorf("logged %v, want nothing", got)
 			}
+			db := reopenWelcomeDB(t, e.db)
+			var members int64
+			if err := db.Model(&sqlitex.BetaMembership{}).Count(&members).Error; err != nil || members != 1 {
+				t.Fatalf("committed memberships = %d, want 1 (err: %v)", members, err)
+			}
+			mailer := adapters.NewWelcomeMailer(db, email.NewSenderAt(resendCfg(), resend.URL), enabled(link), baseURL, time.Now)
+			mailer.DeliverPending(context.Background())
+			if n := len(resend.requests()); n != 0 {
+				t.Fatalf("enabling after restart made %d provider requests", n)
+			}
+			assertWelcomeCounts(t, e, 0, 1)
 		})
 	}
 }
@@ -400,7 +414,7 @@ func TestWelcomeRetryAfterLostResponseAndRestart(t *testing.T) {
 			t.Errorf("first attempt time was not committed before HTTP: %v", err)
 		}
 	}
-	if code, body, _ := e.do(t, "POST", "/beta/invites/tok/claim", "u1"); code != 200 {
+	if code, body, _ := e.do(t, "POST", "/api/beta/invites/tok/claim", "u1"); code != 200 {
 		t.Fatal(code, body)
 	}
 	db := reopenWelcomeDB(t, e.db)
@@ -443,7 +457,7 @@ func TestWelcomeRetryStopsAtOriginalDeadline(t *testing.T) {
 	resend := newFakeResend(t)
 	resend.status = http.StatusInternalServerError
 	e := welcomeEnv(t, resend, resendCfg(), enabled(telegram))
-	if code, body, _ := e.do(t, "POST", "/beta/invites/tok/claim", "u1"); code != 200 {
+	if code, body, _ := e.do(t, "POST", "/api/beta/invites/tok/claim", "u1"); code != 200 {
 		t.Fatal(code, body)
 	}
 	now := at.Add(23 * time.Hour)
@@ -456,5 +470,63 @@ func TestWelcomeRetryStopsAtOriginalDeadline(t *testing.T) {
 	mailer.DeliverPending(context.Background())
 	if n := len(resend.requests()); n != 2 {
 		t.Fatalf("requests at deadline = %d, want 2", n)
+	}
+}
+
+type welcomeClerk struct {
+	account.ExternalIdentity
+	deleteUser func()
+}
+
+func (c welcomeClerk) DeleteUser(context.Context, string) error {
+	c.deleteUser()
+	return nil
+}
+
+func claimPendingWelcome(t *testing.T, resend *fakeResend) env {
+	t.Helper()
+	cfg := resendCfg()
+	cfg.APIKey = ""
+	e := welcomeEnv(t, resend, cfg, enabled(telegram))
+	if code, body, _ := e.do(t, "POST", "/api/beta/invites/tok/claim", "u1"); code != 200 {
+		t.Fatal(code, body)
+	}
+	assertWelcomeCounts(t, e, 1, 1)
+	if n := len(resend.requests()); n != 0 {
+		t.Fatalf("queued claim made %d provider requests", n)
+	}
+	return e
+}
+
+func TestAccountDeletionPurgesQueuedWelcome(t *testing.T) {
+	for _, coordinated := range []bool{false, true} {
+		t.Run(fmt.Sprintf("coordinated=%t", coordinated), func(t *testing.T) {
+			resend := newFakeResend(t)
+			e := claimPendingWelcome(t, resend)
+			if err := sqlitex.InitializeBillingSchema(e.db); err != nil {
+				t.Fatal(err)
+			}
+			now := func() time.Time { return at }
+			mailer := adapters.NewWelcomeMailer(e.db, email.NewSenderAt(resendCfg(), resend.URL), enabled(telegram), baseURL, now)
+			clerk := welcomeClerk{deleteUser: func() {
+				if coordinated {
+					mailer.DeliverPending(context.Background())
+				}
+			}}
+			hash := account.NewEmailHMAC("k")
+			svc := account.NewService(repo.Accounts{}, repo.TrialGrants{Hash: hash.Of}, clerk, nil, middleware.AdminAllowlist{}, hash, now).
+				WithDeletionChecker(deletion.New(repo.SubscriptionOwners{}, nil))
+			if coordinated {
+				svc.WithDeletionCoordinator(repo.AccountDeletions{})
+			}
+			if err := svc.DeleteOwn(context.Background(), "u1", "DELETE"); err != nil {
+				t.Fatal(err)
+			}
+			mailer.DeliverPending(context.Background())
+			assertWelcomeCounts(t, e, 0, 1)
+			if n := len(resend.requests()); n != 0 {
+				t.Fatalf("deleting account made %d provider requests", n)
+			}
+		})
 	}
 }
