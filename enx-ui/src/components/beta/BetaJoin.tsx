@@ -13,6 +13,7 @@ import {
   noticeOfPreview,
   type BetaNotice,
 } from '@/lib/betaJoin'
+import { editionLegal } from '@/lib/legal'
 import { currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage, type UiLanguage } from '@/lib/uiLanguage'
 import { apiService } from '@/services/api'
@@ -60,7 +61,7 @@ function previewLoader(
     const resp = await fetchInvite()
     if (!resp.success || !resp.data) return { notice: failureNotice(resp) }
     return {
-      notice: noticeOfPreview(resp.data.state),
+      notice: noticeOfPreview(resp.data.state, resp.data.membershipEndReason),
       programName: resp.data.programName,
       credits: resp.data.credits,
       joinCreditsExpiry: resp.data.joinCreditsExpiry,
@@ -85,7 +86,10 @@ export default function BetaJoin({ token }: { token: string }) {
   const queryClient = useQueryClient()
   const { isLoading, isAuthenticated } = useAuth()
   const { me } = useMe()
-  const [claimed, setClaimed] = useState<number | null>(null)
+  const [claimed, setClaimed] = useState<{
+    credits: number
+    programName: string
+  } | null>(null)
   const [postNotice, setPostNotice] = useState<BetaNotice | null>(null)
 
   // Opposite `enabled` conditions: exactly one of the two runs.
@@ -108,7 +112,10 @@ export default function BetaJoin({ token }: { token: string }) {
     onMutate: () => setPostNotice(null),
     onSuccess: (resp) => {
       if (resp.success && resp.data) {
-        setClaimed(resp.data.creditsGranted)
+        setClaimed({
+          credits: resp.data.creditsGranted,
+          programName: resp.data.membership.programName,
+        })
         queryClient.invalidateQueries({ queryKey: ['me'] })
         return
       }
@@ -144,9 +151,11 @@ export default function BetaJoin({ token }: { token: string }) {
   } else if (claimed !== null) {
     action = (
       <div className="space-y-3">
-        <p className="font-medium">{t('joinedTitle')}</p>
+        <p className="break-words font-medium">
+          {t('joinedTitle', { program: claimed.programName })}
+        </p>
         <p className="text-muted-foreground">
-          {t('joined', { credits: claimed })}
+          {t('joined', { credits: claimed.credits })}
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <Button asChild variant="brand">
@@ -203,6 +212,14 @@ export default function BetaJoin({ token }: { token: string }) {
       <div className="space-y-3">
         <p role="alert">{t(`notice.${shown}`)}</p>
         {shown === 'already_member' && <AccountLink label={t('account')} />}
+        {shown === 'membership_ended' && (
+          <a
+            href={`mailto:${editionLegal().contactEmail}`}
+            className={linkClass}
+          >
+            {t('contactSupport')}
+          </a>
+        )}
         {TRANSIENT.has(shown) && (
           <Button
             variant="outline"

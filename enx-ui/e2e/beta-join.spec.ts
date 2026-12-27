@@ -229,11 +229,11 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
         return route.fulfill(
           json({
             success: true,
-            creditsGranted: 1200,
+            creditsGranted: 800,
             membership: {
               id: 'm1',
-              programName: 'Spring beta',
-              creditsGranted: 1200,
+              programName: 'Autumn cohort',
+              creditsGranted: 1,
               startedAt: 0,
             },
           })
@@ -289,16 +289,18 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
     await expectActionLayout(main, prompt, join, alert)
     await expect(join).toBeEnabled()
     await join.click()
+    await expect(main.getByText("You're in Autumn cohort")).toBeVisible()
+    await expect(main.getByText('Spring beta')).toHaveCount(0)
     await expect(
-      page.getByText('1,200 credits were added to your account.')
+      main.getByText('800 credits were added to your account.')
     ).toBeVisible()
 
     const setup = main.getByRole('link', { name: 'Set up Catglish' })
     await expectActionLayout(
       main,
-      main.getByText("You're in", { exact: true }),
+      main.getByText("You're in Autumn cohort", { exact: true }),
       setup,
-      main.getByText('1,200 credits were added to your account.')
+      main.getByText('800 credits were added to your account.')
     )
     await expect(
       main.getByRole('link', { name: 'Go to your account' })

@@ -7,6 +7,8 @@ import { apiService } from '@/services/api'
 import { useAuth } from '@/hooks/useAuth'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
 import type { UiLanguage } from '@/lib/uiLanguage'
+import { LEGAL } from '@/lib/legal'
+import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
 import en from '../../../../messages/en.json'
 import zh from '../../../../messages/zh.json'
 
@@ -372,13 +374,17 @@ describe('claimable invite', () => {
     await act(async () => {
       finish({
         success: true,
-        data: { creditsGranted: 1200, membership: {} },
+        data: {
+          creditsGranted: 1200,
+          membership: { programName: 'Autumn cohort', creditsGranted: 1 },
+        },
       })
     })
 
-    expect(
-      await screen.findByText('1,200 credits were added to your account.')
-    ).toBeInTheDocument()
+    const main = await screen.findByRole('main')
+    expect(main).toHaveTextContent("You're in Autumn cohort")
+    expect(main).toHaveTextContent('1,200 credits were added to your account.')
+    expect(main).not.toHaveTextContent('Spring beta')
     expectActionLayout()
     expect(
       screen.getByRole('link', { name: 'Go to your account' })
@@ -390,6 +396,31 @@ describe('claimable invite', () => {
     expect(
       await screen.findByText('Spring beta', { selector: '[data-testid=me]' })
     ).toBeInTheDocument()
+  })
+
+  it('names the claimed program in Chinese', async () => {
+    api.claimBetaInvite.mockResolvedValue({
+      success: true,
+      data: {
+        creditsGranted: 80,
+        membership: { programName: 'Autumn cohort', creditsGranted: 3 },
+      },
+    })
+    renderJoin('zh')
+
+    fireEvent.click(await screen.findByRole('button', { name: '加入内测' }))
+
+    const main = await screen.findByRole('main')
+    expect(main).toHaveTextContent('你已加入 Autumn cohort')
+    expect(main).toHaveTextContent('已向你的账号添加 80 点额度。')
+    expect(main).not.toHaveTextContent('Spring beta')
+    expect(
+      screen.getByRole('link', { name: '开始设置 Catglish' })
+    ).toHaveAttribute('href', '/welcome')
+    expect(screen.getByRole('link', { name: '前往我的账号' })).toHaveAttribute(
+      'href',
+      '/account'
+    )
   })
 })
 
@@ -506,6 +537,7 @@ describe('refusals', () => {
     expect(
       screen.getByRole('link', { name: 'Go to your account' })
     ).toHaveAttribute('href', '/account')
+    expect(screen.queryByRole('link', { name: 'Contact support' })).toBeNull()
   })
 
   it('never shows the invited email on a wrong-email refusal', async () => {
@@ -570,7 +602,10 @@ describe('failures', () => {
       })
       .mockResolvedValueOnce({
         success: true,
-        data: { creditsGranted: 500, membership: {} } as never,
+        data: {
+          creditsGranted: 500,
+          membership: { programName: 'Autumn cohort', creditsGranted: 9 },
+        },
       })
     renderJoin()
 
@@ -588,9 +623,10 @@ describe('failures', () => {
 
     fireEvent.click(join)
 
-    expect(
-      await screen.findByText('500 credits were added to your account.')
-    ).toBeInTheDocument()
+    const main = await screen.findByRole('main')
+    expect(main).toHaveTextContent("You're in Autumn cohort")
+    expect(main).toHaveTextContent('500 credits were added to your account.')
+    expect(main).not.toHaveTextContent('Spring beta')
     expect(api.claimBetaInvite).toHaveBeenCalledTimes(2)
   })
 
@@ -627,5 +663,155 @@ describe('failures', () => {
     expect(
       screen.getByRole('button', { name: 'Try again' })
     ).toBeInTheDocument()
+  })
+})
+
+const REMOVED_COPY = {
+  en: {
+    notice: 'Your membership in this beta has ended.',
+    support: 'Contact support',
+    join: 'Join the beta',
+    already: 'You have already joined this beta.',
+  },
+  zh: {
+    notice: '你在本次内测的成员资格已结束。',
+    support: '联系客服',
+    join: '加入内测',
+    already: '你已经加入过本次内测。',
+  },
+} as const
+
+const removedPreview = {
+  success: true,
+  data: {
+    state: 'already_claimed',
+    membershipEndReason: 'removed',
+    programName: 'Spring beta',
+    credits: 500,
+  },
+}
+
+const removedClaim = {
+  success: false,
+  status: 409,
+  code: 'already_claimed',
+  membershipEndReason: 'removed',
+  error: 'You have already joined this beta.',
+}
+
+describe('removed membership', () => {
+  beforeEach(() => setRuntimeEnv({}))
+  afterEach(() => setRuntimeEnv({}))
+
+  it.each([
+    ['en', 'preview'],
+    ['zh', 'preview'],
+    ['en', 'claim'],
+    ['zh', 'claim'],
+  ] as const)(
+    'shows the %s membership-ended notice and support link for a removed %s',
+    async (language, path) => {
+      const copy = REMOVED_COPY[language]
+      if (path === 'preview') {
+        api.getBetaInvite.mockResolvedValue(removedPreview)
+      } else {
+        api.claimBetaInvite.mockResolvedValue(removedClaim)
+      }
+      renderJoin(language)
+      if (path === 'claim') {
+        fireEvent.click(await screen.findByRole('button', { name: copy.join }))
+      }
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(copy.notice)
+      expect(screen.queryByText(copy.already)).toBeNull()
+      expect(screen.getByRole('link', { name: copy.support })).toHaveAttribute(
+        'href',
+        `mailto:${LEGAL.contactEmail}`
+      )
+      expect(screen.queryByRole('button', { name: copy.join })).toBeNull()
+      expectActionLayout()
+    }
+  )
+
+  it('addresses support at the China edition mailbox', async () => {
+    setRuntimeEnv({ EDITION: 'cn' })
+    api.getBetaInvite.mockResolvedValue(removedPreview)
+    renderJoin()
+
+    expect(
+      await screen.findByRole('link', { name: REMOVED_COPY.en.support })
+    ).toHaveAttribute('href', `mailto:${CN_EDITION_PROFILE.contactEmail}`)
+  })
+})
+
+describe('preserved invite notices', () => {
+  it.each([
+    ['preview', undefined],
+    ['preview', 'program_ended'],
+    ['preview', 'REMOVED'],
+    ['preview', ''],
+    ['claim', undefined],
+    ['claim', 'program_ended'],
+    ['claim', 'REMOVED'],
+    ['claim', ''],
+  ] as const)(
+    'keeps the generic already-joined copy for a %s when the end reason is %p',
+    async (path, reason) => {
+      const reasonField =
+        reason === undefined ? {} : { membershipEndReason: reason }
+      if (path === 'preview') {
+        api.getBetaInvite.mockResolvedValue({
+          success: true,
+          data: { state: 'already_claimed', ...reasonField },
+        })
+      } else {
+        api.claimBetaInvite.mockResolvedValue({
+          success: false,
+          status: 409,
+          code: 'already_claimed',
+          error: 'You have already joined this beta.',
+          ...reasonField,
+        })
+      }
+      renderJoin()
+      if (path === 'claim') {
+        fireEvent.click(
+          await screen.findByRole('button', { name: 'Join the beta' })
+        )
+      }
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        en.BetaJoin.notice.already_claimed
+      )
+      expect(screen.queryByText(en.BetaJoin.notice.membership_ended)).toBeNull()
+      expect(screen.queryByRole('link', { name: 'Contact support' })).toBeNull()
+    }
+  )
+
+  it('keeps the program-ended copy when a removed reason arrives with it', async () => {
+    api.getBetaInvite.mockResolvedValue({
+      success: true,
+      data: { state: 'program_ended', membershipEndReason: 'removed' },
+    })
+    renderJoin()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      en.BetaJoin.notice.program_ended
+    )
+    expect(screen.queryByText(en.BetaJoin.notice.membership_ended)).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Contact support' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
+  })
+
+  it('keeps a public claimable preview free of the removal notice', async () => {
+    auth.mockReturnValue({ isAuthenticated: false, isLoading: false })
+    api.getBetaInvitePreview.mockResolvedValue(claimable)
+    renderJoin()
+
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toBeVisible()
+    expect(screen.getByText('Spring beta')).toBeInTheDocument()
+    expect(screen.queryByText(en.BetaJoin.notice.membership_ended)).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Contact support' })).toBeNull()
+    expect(api.getBetaInvite).not.toHaveBeenCalled()
   })
 })
