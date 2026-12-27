@@ -340,6 +340,10 @@ describe('the current explanation language switch', () => {
     await act(async () => finish(preferences('en')))
     expect(await pressed('Simplified Chinese')).toBe('true')
     expect(note()).toHaveTextContent('This page only · Set as default')
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('Default language updated')
+    expect(status).not.toHaveClass('sr-only')
+    expect(note()).not.toContainElement(status)
   })
 
   it('does not replace another tab choice when the original panel save finishes', async () => {

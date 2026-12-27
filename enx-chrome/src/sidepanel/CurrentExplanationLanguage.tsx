@@ -12,15 +12,16 @@ import {
 // fits beside the switch. min(100%, max-content) then lets that line shrink
 // to the row so the words wrap inside it instead of overflowing.
 const languageSlot =
-  'grid grow basis-[max-content] min-w-[min(100%,max-content)]'
+  'grid grow basis-[max-content] gap-y-1 min-w-[min(100%,max-content)]'
 
 const saveActionClass =
   'rounded-sm text-brand underline-offset-2 enabled:hover:underline enabled:active:text-brand/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand disabled:cursor-default disabled:opacity-60'
 
 // The panel's top switch for the tab's current explanation language. The
 // page-only note and "Default language updated" share one slot: beside the
-// switch when the row has room, otherwise on the next line. Explicit saves
-// follow ADR-165.
+// switch when the row has room, otherwise on the next line. A newer page
+// choice keeps the note, and the confirmation is shown under it. Explicit
+// saves follow ADR-165.
 export default function CurrentExplanationLanguage({ language }: {
   language: ReturnType<typeof usePanelExplanationLanguage>
 }) {
@@ -39,7 +40,6 @@ export default function CurrentExplanationLanguage({ language }: {
   // slot until that reply keeps this status node mounted, so the success text
   // is a change inside it rather than the text of a new live region.
   const savePending = state.saving?.explanationLanguage !== undefined
-  const showConfirmation = updated && !showNote
   const reserveSlot = showNote || updated || savePending
   const saveNote = async () => {
     if (!offer) return
@@ -84,7 +84,13 @@ export default function CurrentExplanationLanguage({ language }: {
             <span
               key="language-status"
               role="status"
-              className={showConfirmation ? 'col-start-1 row-start-1 text-success' : 'sr-only'}
+              className={
+                updated
+                  ? showNote
+                    ? 'col-start-1 row-start-2 text-success'
+                    : 'col-start-1 row-start-1 text-success'
+                  : 'sr-only'
+              }
             >
               {updated ? 'Default language updated' : ''}
             </span>
