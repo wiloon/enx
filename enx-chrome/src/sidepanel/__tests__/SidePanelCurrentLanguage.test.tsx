@@ -272,6 +272,45 @@ describe('the current explanation language switch', () => {
     expect(sentToTab('setCurrentExplanationLanguage')).toHaveLength(0)
   })
 
+  it('announces success in the same live region when the preference cache arrives before the save replies', async () => {
+    tabValue[TAB] = 'en'
+    let finish!: (result: unknown) => void
+    send.mockImplementation(async ({ type }) =>
+      type === 'learningAccess'
+        ? { access: 'signed-in', subject: 'user-a' }
+        : type === 'updatePreferences'
+          ? new Promise(resolve => {
+              finish = resolve
+            })
+          : preferences(preference)
+    )
+    render(<SidePanel />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Set as default' }))
+    await waitFor(() => expect(finish).toBeDefined())
+    const region = screen.getByRole('status')
+    expect(region).toHaveTextContent('')
+
+    preference = 'en'
+    await act(async () => {
+      installed.fireStorageChange(
+        { [PREFERENCES_CACHE_KEY]: { newValue: cached(preferencesData('en')) } },
+        'local'
+      )
+    })
+    await waitFor(() => expect(note()).toBeNull())
+    expect(region.isConnected).toBe(true)
+    expect(screen.getByRole('status')).toBe(region)
+    expect(region).toHaveTextContent('')
+    expect(region.parentElement?.querySelector('[aria-hidden="true"]')).toHaveTextContent(
+      'This page only · Set as default'
+    )
+
+    await act(async () => finish(preferences('en')))
+    expect(screen.getByRole('status')).toBe(region)
+    expect(region).toHaveTextContent('Default language updated')
+    expect(region).not.toHaveClass('sr-only')
+  })
+
   it('retains the choice on failure and allows retry', async () => {
     tabValue[TAB] = 'en'
     send.mockImplementation(async ({ type }) =>

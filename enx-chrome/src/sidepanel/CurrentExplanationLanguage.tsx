@@ -35,7 +35,12 @@ export default function CurrentExplanationLanguage({ language }: {
   if (!enabled && !loadFailed) return null
 
   const showNote = enabled && showsThisPageOnlyNote(current, preference)
+  // The worker publishes the saved preference before it replies. Holding the
+  // slot until that reply keeps this status node mounted, so the success text
+  // is a change inside it rather than the text of a new live region.
+  const savePending = state.saving?.explanationLanguage !== undefined
   const showConfirmation = updated && !showNote
+  const reserveSlot = showNote || updated || savePending
   const saveNote = async () => {
     if (!offer) return
     setUpdated(false)
@@ -51,15 +56,15 @@ export default function CurrentExplanationLanguage({ language }: {
             <ExplanationLanguageSwitch shown={shown ?? null} onChoose={choose} />
           )}
         </div>
-        {enabled && (showNote || updated) && (
+        {enabled && reserveSlot && (
           <span className={languageSlot}>
             {/* Keeps the confirmation as wide as the note, so the shorter
                 status stays in the note's inline or wrapped slot. */}
-            <span className="invisible col-start-1 row-start-1" aria-hidden="true">
+            <span key="language-slot-size" className="invisible col-start-1 row-start-1" aria-hidden="true">
               This page only · Set as default
             </span>
             {showNote && (
-              <span data-testid="sidepanel-language-note" className="col-start-1 row-start-1">
+              <span key="language-note" data-testid="sidepanel-language-note" className="col-start-1 row-start-1">
                 <span>This page only</span>
                 {offer && (
                   <>
@@ -77,6 +82,7 @@ export default function CurrentExplanationLanguage({ language }: {
               </span>
             )}
             <span
+              key="language-status"
               role="status"
               className={showConfirmation ? 'col-start-1 row-start-1 text-success' : 'sr-only'}
             >
@@ -84,7 +90,7 @@ export default function CurrentExplanationLanguage({ language }: {
             </span>
           </span>
         )}
-        {enabled && !showNote && !updated && (
+        {enabled && !reserveSlot && (
           <span role="status" className="sr-only" />
         )}
       </div>
