@@ -29,6 +29,9 @@ export interface ApiResponse<T = unknown> {
   // user who can upgrade, when it is exactly `true`.
   code?: string
   upgrade?: true
+  // Closed-beta claim refusal. Copied only when the non-2xx body sends a
+  // string. Exact "removed" is a membership that ended as removed.
+  membershipEndReason?: string
 }
 
 // Answer of POST /api/me/word-lookups (ADR-079).

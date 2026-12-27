@@ -6,4 +6,8 @@ import type { JoinCreditsExpiry } from '@/types/adminBeta'
 // because the duplicate check flags any edit to the large `@/types` file.
 export type BetaInviteWithExpiry = BetaInvitePreview & {
   joinCreditsExpiry?: JoinCreditsExpiry
+  // Signed-in GET only. Exact "removed" when state is already_claimed
+  // because the membership ended as removed. Omitted otherwise, including
+  // on the public preview.
+  membershipEndReason?: string
 }
