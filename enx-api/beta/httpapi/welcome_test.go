@@ -417,6 +417,10 @@ func TestWelcomeRetryAfterLostResponseAndRestart(t *testing.T) {
 	if code, body, _ := e.do(t, "POST", "/api/beta/invites/tok/claim", "u1"); code != 200 {
 		t.Fatal(code, body)
 	}
+	var member schema.BetaMembership
+	if err := e.db.Take(&member).Error; err != nil {
+		t.Fatal(err)
+	}
 	db := reopenWelcomeDB(t, e.db)
 	cfg := resendCfg()
 	cfg.From, cfg.ReplyTo = "new@example.com", "new-reply@example.com"
@@ -441,6 +445,10 @@ func TestWelcomeRetryAfterLostResponseAndRestart(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	second.DeliverPending(ctx)
+	// The immediate claim path goes straight to the reservation transaction.
+	if err := second.SendWelcome(ctx, member.Id); err != nil {
+		t.Errorf("competing send: %v", err)
+	}
 	resend.retryRelease <- struct{}{}
 	<-finished
 	first.DeliverPending(ctx)
