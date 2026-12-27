@@ -98,8 +98,12 @@ func (s *Store) load(tx *gorm.DB, token, userID string) (loaded, error) {
 		return loaded{}, err
 	}
 	if len(memberships) > 0 {
-		snap.ActiveMember = memberships[0].EndedAt == nil
+		m := memberships[0]
+		snap.ActiveMember = m.EndedAt == nil
 		snap.Claimed = !snap.ActiveMember
+		if m.EndReason != nil {
+			snap.EndReason = *m.EndReason
+		}
 	}
 	if identity != "" && !snap.Claimed {
 		var n int64
@@ -140,7 +144,7 @@ func (s *Store) Claim(ctx context.Context, token, userID string) (beta.ClaimResu
 			return err
 		}
 		if state := beta.Evaluate(l.snap, at); state != beta.StateClaimable {
-			res = beta.ClaimResult{State: state}
+			res = beta.ClaimResult{State: state, EndReason: l.snap.EndReason}
 			return nil
 		}
 		raised := tx.Model(&sqlitex.BetaInviteLink{}).
@@ -182,7 +186,7 @@ func (s *Store) Claim(ctx context.Context, token, userID string) (beta.ClaimResu
 			return beta.ClaimResult{}, lerr
 		}
 		if state := beta.Evaluate(l.snap, at); state != beta.StateClaimable {
-			return beta.ClaimResult{State: state}, nil
+			return beta.ClaimResult{State: state, EndReason: l.snap.EndReason}, nil
 		}
 	}
 	if err != nil {

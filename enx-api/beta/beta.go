@@ -58,6 +58,11 @@ type Snapshot struct {
 	// membership has ended, or a claim record keeps this identity.
 	ActiveMember bool
 	Claimed      bool
+	// EndReason is this account's membership end reason for the program
+	// ("removed" or "program_ended") once that membership has ended. Empty
+	// when there is no membership row or the membership is still active.
+	// A link-only snapshot leaves it empty.
+	EndReason string
 }
 
 // ended reports whether the program has ended at now, by hand or by schedule.
@@ -131,6 +136,10 @@ type ClaimResult struct {
 	// AccountEmail is the local account email the claim read; set with
 	// Membership.
 	AccountEmail string
+	// EndReason is the account's membership end reason when the refusal was
+	// decided from a membership row. Empty on success and when no membership
+	// row exists.
+	EndReason string
 }
 
 // Welcome is what the welcome email needs about a new membership (ADR-115).
@@ -156,6 +165,9 @@ type Preview struct {
 	ProgramName string
 	Credits     int64
 	JoinExpiry  JoinExpiry
+	// EndReason is the signed-in account's membership end reason, copied from
+	// the snapshot. Empty on the public preview, which loads no account fields.
+	EndReason string
 }
 
 // Repository reads and writes beta data. Claim runs validation and writes in
@@ -202,7 +214,7 @@ func (s *Service) PreviewLink(ctx context.Context, token string) (Preview, error
 }
 
 func newPreview(snap Snapshot, state State) Preview {
-	p := Preview{State: state}
+	p := Preview{State: state, EndReason: snap.EndReason}
 	if snap.Found {
 		p.ProgramName, p.Credits, p.JoinExpiry = snap.ProgramName, snap.JoinCredits, snap.JoinExpiry
 	}
