@@ -93,20 +93,11 @@ function expectActionLayout() {
 function expectPendingInvite() {
   const copy = en.BetaJoin
   expect(screen.getByRole('heading', { name: copy.title })).toBeInTheDocument()
-  expect(
-    screen.getByRole('heading', { name: copy.pointsHeading })
-  ).toBeInTheDocument()
-  for (const point of Object.values(copy.points)) {
-    expect(screen.getByText(point)).toBeInTheDocument()
-  }
+  expect(screen.getByText(copy.intro)).toBeInTheDocument()
   expect(
     screen.getByRole('heading', { name: copy.benefitsHeading })
   ).toBeInTheDocument()
-  for (const benefit of [
-    copy.benefitFeatures,
-    copy.benefitBadge,
-    copy.benefitFeedback,
-  ]) {
+  for (const benefit of [copy.benefitFeatures, copy.supportingBenefits]) {
     expect(screen.getByText(benefit)).toBeInTheDocument()
   }
   expect(screen.getByRole('link', { name: copy.info })).toBeInTheDocument()
@@ -153,11 +144,9 @@ describe('signed out', () => {
 
     expect(await screen.findByText('Spring beta')).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { level: 1, name: en.BetaJoin.title })
+      screen.getByRole('heading', { level: 1, name: 'Catglish closed beta' })
     ).toBeInTheDocument()
-    for (const point of Object.values(en.BetaJoin.points)) {
-      expect(screen.getByText(point)).toBeInTheDocument()
-    }
+    expect(screen.getByText(en.BetaJoin.intro)).toBeInTheDocument()
     expect(
       screen.getByText(
         '500 credits that never expire and pay for the AI features'
@@ -166,6 +155,9 @@ describe('signed out', () => {
     const details = screen.getByRole('link', { name: en.BetaJoin.info })
     expect(details).toHaveAttribute('href', '/beta')
     expect(details).toHaveAttribute('target', '_blank')
+    expect(
+      screen.getByRole('link', { name: 'Learn more about Catglish' })
+    ).toHaveAttribute('href', '/')
 
     const back = encodeURIComponent('/join/abc')
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
@@ -175,7 +167,9 @@ describe('signed out', () => {
     expect(
       screen.getByRole('link', { name: 'Create account' })
     ).toHaveAttribute('href', `/sign-up?redirect_url=${back}`)
-    expect(screen.getByText(en.BetaJoin.signedOutIntro)).toBeInTheDocument()
+    expect(screen.getByText('Already have an account?')).toContainElement(
+      screen.getByRole('link', { name: 'Sign in' })
+    )
     expectActionLayout()
     expect(screen.queryByRole('button', { name: 'Join the beta' })).toBeNull()
     expect(api.getBetaInvitePreview).toHaveBeenCalledWith('abc')
@@ -219,7 +213,8 @@ describe('signed out', () => {
         await screen.findByText(en.BetaJoin.notice[state])
       ).toBeInTheDocument()
       expectActionLayout()
-      expect(screen.getByText(en.BetaJoin.points.lookup)).toBeInTheDocument()
+      expect(screen.getByText(en.BetaJoin.intro)).toBeInTheDocument()
+      expect(screen.getByRole('link', { name: en.BetaJoin.info })).toBeVisible()
       expect(
         screen.getByText('Credits that pay for the AI features')
       ).toBeInTheDocument()

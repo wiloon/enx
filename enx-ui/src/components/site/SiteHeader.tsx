@@ -22,11 +22,7 @@ import UiLanguageSwitch from './UiLanguageSwitch'
 const quietLink =
   'rounded-sm text-sm text-foreground/70 transition-colors hover:text-foreground active:text-foreground/80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring'
 
-export default function SiteHeader({
-  compact = false,
-}: {
-  compact?: boolean
-}) {
+export default function SiteHeader({ compact = false }: { compact?: boolean }) {
   const t = useTranslations('SiteHeader')
   const nav = useTranslations('SiteNav')
   const language = useLocale()
@@ -51,19 +47,19 @@ export default function SiteHeader({
           >
             {siteNavFor(reviewMode()).map((item) => (
               <a
-                  key={item.href}
-                  href={hrefInUiLanguage(
-                    item.href,
-                    language,
-                    currentUiDefaultLanguage()
-                  )}
-                  className={quietLink}
-                >
-                  {nav(item.key)}
-                </a>
-              ))}
-            </nav>
-          )}
+                key={item.href}
+                href={hrefInUiLanguage(
+                  item.href,
+                  language,
+                  currentUiDefaultLanguage()
+                )}
+                className={quietLink}
+              >
+                {nav(item.key)}
+              </a>
+            ))}
+          </nav>
+        )}
 
         <div
           className={`${compact ? 'ml-auto' : 'ml-auto lg:ml-0'} flex items-center gap-3 sm:gap-4`}

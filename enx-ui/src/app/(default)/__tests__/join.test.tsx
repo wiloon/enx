@@ -74,7 +74,10 @@ describe('/join/[token] page', () => {
     setRuntimeEnv({ ENX_UI_LANGUAGES: 'en,zh' })
     await renderJoin()
     const header = within(screen.getByRole('banner'))
-    expect(header.getByRole('link', { name: /Catglish/ })).toHaveAttribute('href', '/')
+    expect(header.getByRole('link', { name: /Catglish/ })).toHaveAttribute(
+      'href',
+      '/'
+    )
     expect(header.getAllByRole('link')).toHaveLength(1)
     expect(header.getByRole('button', { name: '简体中文' })).toBeVisible()
     expect(header.getAllByRole('button')).toHaveLength(1)

@@ -1,6 +1,7 @@
 import { test, expect, skipWithoutLogin } from './fixtures'
 import type { Locator, Page } from '@playwright/test'
 import type { MeData } from '@/types'
+import type { JoinCreditsExpiry } from '@/types/adminBeta'
 
 // The closed-beta claim page (ADR-102 Decision 6) through the production
 // route. Every /api call is stubbed.
@@ -75,7 +76,7 @@ const me: MeData = {
 
 async function stubPreview(
   page: Page,
-  joinCreditsExpiry?: { kind: 'never' },
+  joinCreditsExpiry?: JoinCreditsExpiry,
   pending?: Promise<void>
 ) {
   await page.route('**/api/beta/invite-previews/**', async (route) => {
@@ -133,6 +134,83 @@ test('a signed-out visitor sees amount-only credits when expiry is unspecified',
   ).toBeVisible()
 })
 
+test('the invitation switches languages in place and localizes its destinations', async ({
+  page,
+}) => {
+  await stubPreview(page, { kind: 'days', days: 30 })
+  await page.goto(RETURN_PATH)
+  const header = page.getByRole('banner')
+  await expect(header.getByRole('link', { name: /Catglish/ })).toBeVisible()
+  await expect(header.getByRole('link')).toHaveCount(1)
+  const switchLanguage = header.getByRole('button', { name: '简体中文' })
+  await expect(switchLanguage).toBeVisible()
+  await expect(header.getByRole('button')).toHaveCount(1)
+  const main = page.getByRole('main')
+  await expect(
+    main.getByText(
+      '1,200 credits, valid for 30 days after you join, that pay for the AI features'
+    )
+  ).toBeVisible()
+
+  const timeOrigin = await page.evaluate(() => performance.timeOrigin)
+  await switchLanguage.click()
+  await expect(main.getByRole('heading', { level: 1 })).toHaveText(
+    'Catglish 封闭内测'
+  )
+  await expect(page).toHaveURL(RETURN_PATH)
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
+  await expect(main.getByText('Spring beta')).toBeVisible()
+  await expect(
+    main.getByText('在网上阅读英文时，可以结合上下文查词、翻译句子并保存生词。')
+  ).toBeVisible()
+  await expect(
+    main.getByText('1,200 积分，加入后 30 天内有效，可用于 AI 功能')
+  ).toBeVisible()
+  await expect(main.getByText('抢先体验新功能')).toBeVisible()
+  await expect(main.getByRole('link', { name: '注册账号' })).toHaveAttribute(
+    'href',
+    '/sign-up?redirect_url=%2Fjoin%2Fabc'
+  )
+  await expect(main.getByRole('link', { name: '登录' })).toHaveAttribute(
+    'href',
+    '/sign-in?redirect_url=%2Fjoin%2Fabc'
+  )
+  await expect(
+    main.getByRole('link', { name: '查看内测详情' })
+  ).toHaveAttribute('href', '/zh/beta')
+  await expect(
+    main.getByRole('link', { name: '了解更多关于 Catglish 的信息' })
+  ).toHaveAttribute('href', '/zh')
+  await expect(header.getByRole('link', { name: /Catglish/ })).toHaveAttribute(
+    'href',
+    '/zh'
+  )
+  await header.getByRole('button', { name: 'English' }).click()
+  await expect(main.getByRole('heading', { level: 1 })).toHaveText(
+    'Catglish closed beta'
+  )
+  await expect(page).toHaveURL(RETURN_PATH)
+})
+
+test('the desktop marketing homepage keeps its full navigation', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const header = page.getByRole('banner')
+  for (const name of [
+    'Features',
+    'How it works',
+    'Pricing',
+    'Why Catglish',
+    'Help',
+    'GitHub',
+    'Sign in',
+    'Add to Chrome',
+  ]) {
+    await expect(header.getByRole('link', { name, exact: true })).toBeVisible()
+  }
+})
+
 test('a signed-out visitor sees the invite and Create account carries the claim return path', async ({
   page,
 }) => {
@@ -152,42 +230,26 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
   await previewRequest
   const main = page.getByRole('main')
   await expect(main.getByRole('status')).toHaveText('Checking your invitation…')
-  await expect(
-    main.getByRole('heading', { name: 'What Catglish does' })
-  ).toBeVisible()
-  await expect(
-    main.getByRole('heading', { name: 'What beta members get' })
-  ).toBeVisible()
-  await expect(
-    main.getByRole('link', { name: 'Full beta details' })
-  ).toBeVisible()
+  const details = main.getByRole('link', { name: 'Full beta details' })
+  await expect(details).toBeVisible()
   await expect(main.locator('[data-invite-placeholder]')).toHaveCount(2)
   await expect(main.getByText('Spring beta')).toHaveCount(0)
-  const pendingLine = await expectActionLayout(main, main.getByRole('status'))
+  await expectActionLayout(main, main.getByRole('status'))
   release()
 
-  await expect(page.getByText('Spring beta')).toBeVisible()
-  await expect(
-    page.getByText(
-      '1,200 credits that never expire and pay for the AI features'
-    )
-  ).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Join the beta' })).toHaveCount(
+  const program = main.getByText('Spring beta')
+  const credits = main.getByText(
+    '1,200 credits that never expire and pay for the AI features'
+  )
+  await expect(program).toBeVisible()
+  await expect(credits).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Join the beta' })).toHaveCount(
     0
   )
   await expect(main.getByRole('status')).toHaveCount(0)
   await expect(main.locator('[data-invite-placeholder]')).toHaveCount(0)
   const create = main.getByRole('link', { name: 'Create account', exact: true })
   const signIn = main.getByRole('link', { name: 'Sign in', exact: true })
-  const intro = main.getByText(
-    'Create an account or sign in to join this beta.'
-  )
-  await expect(
-    main.getByRole('heading', { name: 'What Catglish does' })
-  ).toBeVisible()
-  await expect(
-    main.getByRole('heading', { name: 'What beta members get' })
-  ).toBeVisible()
   await expect(create).toBeVisible()
   await expect(signIn).toBeVisible()
   await expect(signIn).toHaveAttribute(
@@ -198,19 +260,43 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
     'href',
     '/sign-up?redirect_url=%2Fjoin%2Fabc'
   )
-  const line = await expectActionLayout(main, intro, create)
-  expect(Math.abs(line.y - pendingLine.y)).toBeLessThanOrEqual(24)
-  const details = (await main
-    .getByRole('link', { name: 'Full beta details' })
-    .boundingBox())!
+  await page.evaluate(() => document.fonts.ready)
   const createBox = (await create.boundingBox())!
   const signInBox = (await signIn.boundingBox())!
-  expect(details.y + details.height).toBeLessThan(line.y)
+  const detailsBox = (await details.boundingBox())!
+  const learnMore = main.getByRole('link', {
+    name: 'Learn more about Catglish',
+  })
+  const learnMoreBox = (await learnMore.boundingBox())!
+  const badgeBox = (await main
+    .getByText(/Members get a Beta Tester badge/)
+    .boundingBox())!
+  const earlyAccess = (await main
+    .getByText('New features early')
+    .boundingBox())!
+  const creditsBox = (await credits.boundingBox())!
+  expect(creditsBox.y + creditsBox.height).toBeLessThan(createBox.y)
+  expect(earlyAccess.y + earlyAccess.height).toBeLessThan(createBox.y)
+  expect(detailsBox.y).toBeGreaterThan(createBox.y + createBox.height)
+  expect(learnMoreBox.y).toBeGreaterThan(createBox.y + createBox.height)
+  expect(badgeBox.y).toBeGreaterThan(createBox.y + createBox.height)
   expect(signInBox.y).toBeGreaterThanOrEqual(createBox.y)
   expect(signInBox.y + signInBox.height).toBeLessThanOrEqual(
     createBox.y + createBox.height
   )
   expect(signInBox.x).toBeGreaterThan(createBox.x + createBox.width)
+  await expect(create).toHaveCSS(
+    'background-color',
+    /^(?!rgba\(0, 0, 0, 0\)$).+/
+  )
+  await expect(signIn).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(main.getByRole('heading', { level: 1 })).toHaveText(
+    'Catglish closed beta'
+  )
+  await expect(main.getByText(/Already have an account/)).toBeVisible()
+  await expect(details).toHaveAttribute('href', '/beta')
+  await expect(details).toHaveAttribute('target', '_blank')
+  await expect(learnMore).toHaveAttribute('href', '/')
   await create.focus()
   await page.keyboard.press('Tab')
   await expect(signIn).toBeFocused()
@@ -233,12 +319,20 @@ test('a failed public preview keeps the same action layout when retried', async 
   const alert = main.getByRole('alert')
   const retry = main.getByRole('button', { name: 'Try again' })
   await expect(alert).toHaveText('Something went wrong. Please try again.')
+  await expect(
+    main.getByText('Credits that pay for the AI features', { exact: true })
+  ).toBeVisible()
+  await expect(
+    main.getByRole('link', { name: 'Full beta details' })
+  ).toBeVisible()
+  await expect(
+    main.getByRole('link', { name: /Create account|Sign in/ })
+  ).toHaveCount(0)
   await expectActionLayout(main, alert, retry)
   await stubPreview(page)
   await retry.click()
   await expectActionLayout(
     main,
-    main.getByText('Create an account or sign in to join this beta.'),
     main.getByRole('link', { name: 'Create account' })
   )
 })
@@ -285,8 +379,13 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
     await page.goto(RETURN_PATH)
     await expect(page.getByText('Spring beta')).toBeVisible()
     const main = page.getByRole('main')
-    const prompt = main.getByText(/^Signed in as /)
+    const prompt = main.getByText('Signed in as reader@example.com', {
+      exact: true,
+    })
     const join = main.getByRole('button', { name: 'Join the beta' })
+    await expect(
+      main.getByRole('link', { name: 'Full beta details' })
+    ).toBeVisible()
     await expectActionLayout(main, prompt, join)
     expect(attempts).toBe(0)
     await join.click()
@@ -296,6 +395,7 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
     await expect(join).toBeEnabled()
     await join.click()
     await expect(main.getByText("You're in Autumn cohort")).toBeVisible()
+    await expect(page).toHaveURL(RETURN_PATH)
     await expect(main.getByText('Spring beta')).toHaveCount(0)
     await expect(
       main.getByText('800 credits were added to your account.')
@@ -346,7 +446,7 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
       '1,200 credits that pay for the AI features',
       { exact: true }
     )
-    const heading = main.getByRole('heading', { name: 'What Catglish does' })
+    const heading = main.getByRole('heading', { name: 'Catglish closed beta' })
     const divider = main.getByRole('separator')
     await expect(program).toBeVisible()
     await expect(credits).toBeVisible()

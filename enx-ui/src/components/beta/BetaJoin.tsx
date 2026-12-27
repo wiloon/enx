@@ -30,8 +30,6 @@ const TRANSIENT: ReadonlySet<BetaNotice> = new Set([
   'deletion_in_progress',
 ])
 
-const POINTS = ['lookup', 'translate', 'vocabulary'] as const
-
 type Preview = {
   notice: 'claimable' | BetaNotice
   programName?: string
@@ -83,6 +81,7 @@ const QUERY_OPTIONS = {
 export default function BetaJoin({ token }: { token: string }) {
   const t = useTranslations('BetaJoin')
   const locale = useLocale() as UiLanguage
+  const defaultLanguage = currentUiDefaultLanguage()
   const queryClient = useQueryClient()
   const { isLoading, isAuthenticated } = useAuth()
   const { me } = useMe()
@@ -174,16 +173,16 @@ export default function BetaJoin({ token }: { token: string }) {
     )
   } else if (showAuthActions) {
     action = (
-      <div className="space-y-3">
-        <p className="text-muted-foreground">{t('signedOutIntro')}</p>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button asChild variant="brand">
-            <a href={`/sign-up?redirect_url=${back}`}>{t('signUp')}</a>
-          </Button>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button asChild variant="brand">
+          <a href={`/sign-up?redirect_url=${back}`}>{t('signUp')}</a>
+        </Button>
+        <p className="text-muted-foreground">
+          {t('existingAccount')}{' '}
           <a href={`/sign-in?redirect_url=${back}`} className={linkClass}>
             {t('signIn')}
           </a>
-        </div>
+        </p>
       </div>
     )
   } else if (
@@ -247,7 +246,7 @@ export default function BetaJoin({ token }: { token: string }) {
   return (
     <main className="mx-auto w-full max-w-2xl space-y-6 p-4 sm:p-6">
       <div className="space-y-1">
-        <h1 className="text-2xl font-semibold">{t('title')}</h1>
+        <h1 className="text-3xl font-semibold tracking-tight">{t('title')}</h1>
         {pending ? (
           <div aria-hidden="true" className="flex h-7 items-center">
             <span
@@ -258,7 +257,7 @@ export default function BetaJoin({ token }: { token: string }) {
         ) : (
           showInvite &&
           known.programName && (
-            <p className="break-words text-lg text-muted-foreground">
+            <p className="break-words text-sm text-muted-foreground">
               {known.programName}
             </p>
           )
@@ -266,17 +265,10 @@ export default function BetaJoin({ token }: { token: string }) {
       </div>
       {showInvite && (
         <>
-          <section className="space-y-2 text-sm">
-            <h2 className="font-semibold">{t('pointsHeading')}</h2>
-            <ul className="list-disc space-y-1 pl-5">
-              {POINTS.map((key) => (
-                <li key={key}>{t(`points.${key}`)}</li>
-              ))}
-            </ul>
-          </section>
-          <section className="space-y-2 text-sm">
+          <p className="text-muted-foreground">{t('intro')}</p>
+          <section className="space-y-2 rounded-lg bg-brand/5 px-4 py-3 text-sm">
             <h2 className="font-semibold">{t('benefitsHeading')}</h2>
-            <ul className="list-disc space-y-1 pl-5">
+            <ul className="list-disc space-y-1 pl-5 marker:text-brand">
               {pending ? (
                 <li aria-hidden="true" className="flex h-5 items-center">
                   <span
@@ -298,21 +290,7 @@ export default function BetaJoin({ token }: { token: string }) {
                 </li>
               )}
               <li>{t('benefitFeatures')}</li>
-              <li>{t('benefitBadge')}</li>
-              <li>{t('benefitFeedback')}</li>
             </ul>
-            <a
-              href={hrefInUiLanguage(
-                '/beta',
-                locale,
-                currentUiDefaultLanguage()
-              )}
-              target="_blank"
-              rel="noreferrer"
-              className={linkClass}
-            >
-              {t('info')}
-            </a>
           </section>
         </>
       )}
@@ -320,6 +298,27 @@ export default function BetaJoin({ token }: { token: string }) {
         <hr className="border-border" />
         {action}
       </div>
+      {showInvite && (
+        <footer className="space-y-2 text-sm text-muted-foreground">
+          <p>{t('supportingBenefits')}</p>
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
+            <a
+              href={hrefInUiLanguage('/beta', locale, defaultLanguage)}
+              target="_blank"
+              rel="noreferrer"
+              className={linkClass}
+            >
+              {t('info')}
+            </a>
+            <Link
+              href={hrefInUiLanguage('/', locale, defaultLanguage)}
+              className={linkClass}
+            >
+              {t('learnMore')}
+            </Link>
+          </div>
+        </footer>
+      )}
     </main>
   )
 }
