@@ -29,6 +29,26 @@ describe('noticeOfPreview', () => {
       expect(noticeOfPreview(state)).toBe('retry')
     }
   )
+
+  it('maps a removed membership to one notice on the signed-in preview', () => {
+    expect(noticeOfPreview('already_claimed', 'removed')).toBe(
+      'membership_ended'
+    )
+  })
+
+  it.each([undefined, null, '', 'program_ended', 'REMOVED', ' removed'])(
+    'keeps already_claimed when the preview end reason is %p',
+    (reason) => {
+      expect(noticeOfPreview('already_claimed', reason)).toBe('already_claimed')
+    }
+  )
+
+  it.each(['program_ended', 'already_member', 'claimable'])(
+    'ignores a removed end reason on preview state %s',
+    (state) => {
+      expect(noticeOfPreview(state, 'removed')).toBe(state)
+    }
+  )
 })
 
 describe('noticeOfFailure', () => {
@@ -92,6 +112,43 @@ describe('noticeOfFailure', () => {
   ])('falls back to a retry for %p', (resp) => {
     expect(noticeOfFailure(resp, none)).toBe('retry')
   })
+
+  it('maps a removed membership to the same notice on a claim refusal', () => {
+    expect(
+      noticeOfFailure(
+        {
+          status: 409,
+          code: 'already_claimed',
+          membershipEndReason: 'removed',
+        },
+        none
+      )
+    ).toBe('membership_ended')
+  })
+
+  it.each([undefined, null, '', 'program_ended', 'REMOVED'])(
+    'keeps already_claimed when the claim end reason is %p',
+    (reason) => {
+      expect(
+        noticeOfFailure(
+          { status: 409, code: 'already_claimed', membershipEndReason: reason },
+          none
+        )
+      ).toBe('already_claimed')
+    }
+  )
+
+  it.each(['program_ended', 'already_member'])(
+    'ignores a removed end reason on claim code %s',
+    (code) => {
+      expect(
+        noticeOfFailure(
+          { status: 409, code, membershipEndReason: 'removed' },
+          none
+        )
+      ).toBe(code)
+    }
+  )
 })
 
 describe('betaJoinReturnPath', () => {
