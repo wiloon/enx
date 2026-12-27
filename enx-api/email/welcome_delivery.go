@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"enx-api/platform/logger"
+	"enx-api/platform/sqlitex"
 	"enx-api/schema"
 
 	"gorm.io/gorm"
@@ -30,7 +31,7 @@ func (d *WelcomeDelivery) queue(tx *gorm.DB, key, userID string, req resendReque
 	if err != nil {
 		return err
 	}
-	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&schema.WelcomeDelivery{
+	return sqlitex.WithoutLoggedValues(tx).Clauses(clause.OnConflict{DoNothing: true}).Create(&schema.WelcomeDelivery{
 		Key: d.kind + "/" + key, Kind: d.kind, UserID: userID, Payload: payload,
 	}).Error
 }

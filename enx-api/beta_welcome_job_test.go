@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/beta/adapters"
 	"enx-api/config"
 	"enx-api/email"
 	"enx-api/utils/sqlitex"
@@ -14,11 +13,20 @@ import (
 )
 
 func TestBetaWelcomeJobStartup(t *testing.T) {
-	t.Run("enabled", func(t *testing.T) { checkBetaWelcomeJobStartup(t, true) })
-	t.Run("disabled", func(t *testing.T) { checkBetaWelcomeJobStartup(t, false) })
+	cfg := config.Config{Beta: config.Beta{WelcomeEmailEnabled: true}}
+	checkWelcomeJobStartup(t, &cfg, "beta-welcome/1")
 }
 
-func checkBetaWelcomeJobStartup(t *testing.T, enabled bool) {
+func TestAccountWelcomeJobStartup(t *testing.T) {
+	cfg := config.Config{Account: config.Account{WelcomeEmailEnabled: true}}
+	checkWelcomeJobStartup(t, &cfg, "account-welcome/u1")
+}
+
+func TestWelcomeJobsDisabled(t *testing.T) {
+	checkWelcomeJobStartup(t, &config.Config{}, "")
+}
+
+func checkWelcomeJobStartup(t *testing.T, cfg *config.Config, wantKey string) {
 	t.Helper()
 	requests := make(chan string, 1)
 	resend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -39,16 +47,20 @@ func checkBetaWelcomeJobStartup(t *testing.T, enabled bool) {
 	if err := queue.QueueBetaWelcome(db, "1", "u1", email.BetaWelcome{To: "member@example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	mailer := adapters.NewWelcomeMailer(db, sender, config.Beta{WelcomeEmailEnabled: enabled}, "", time.Now)
+	account := email.NewAccountWelcome(db, sender, "https://setup.example", time.Now)
+	if _, err := account.NewUser(t.Context(), db, "u1", "member@example.com"); err != nil {
+		t.Fatal(err)
+	}
 	tasks := &backgroundTasks{}
 	t.Cleanup(func() {
 		if !tasks.wait(time.Second) {
 			t.Error("welcome worker failed to stop")
 		}
 	})
-	tasks.startBetaWelcome(t.Context(), mailer)
-	if !enabled {
-		if running := tasks.stillRunning(); len(running) != 0 {
+	tasks.startWelcomeDeliveries(t.Context(), db, cfg, sender)
+	running := tasks.stillRunning()
+	if wantKey == "" {
+		if len(running) != 0 {
 			t.Fatalf("disabled configuration started workers: %v", running)
 		}
 		select {
@@ -60,8 +72,8 @@ func checkBetaWelcomeJobStartup(t *testing.T, enabled bool) {
 	}
 	select {
 	case key := <-requests:
-		if key != "beta-welcome/1" {
-			t.Fatalf("provider key = %q", key)
+		if key != wantKey || len(running) != 1 {
+			t.Fatalf("provider key = %q, want %q with one running worker, got %v", key, wantKey, running)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("startup pass did not deliver the pending welcome email")

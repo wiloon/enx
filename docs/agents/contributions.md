@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-26 — Account welcome email (#2474)
+
+**Agent** — Codex
+
+**Lesson** — To test savepoint isolation, inject a SQLite failure after a hook has written. Verify both that the failed hook's writes disappear and that the other hook still commits and runs its callback.
+
 ## 2026-12-26 — Welcome delivery (#2473)
 
 **Agent** — Codex
