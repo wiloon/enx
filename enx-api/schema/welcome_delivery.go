@@ -7,6 +7,7 @@ type WelcomeDelivery struct {
 	UserID         string `gorm:"not null;index"`
 	Payload        []byte `gorm:"not null"`
 	FirstAttemptAt *int64
+	ReservedUntil  *int64
 	AcceptedAt     *int64
 }
 

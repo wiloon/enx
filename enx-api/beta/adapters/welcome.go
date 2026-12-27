@@ -43,3 +43,8 @@ func (m *WelcomeMailer) queue(tx *gorm.DB, member schema.BetaMembership, claim b
 func (m *WelcomeMailer) SendWelcome(ctx context.Context, membershipID int64) error {
 	return m.delivery.Deliver(ctx, strconv.FormatInt(membershipID, 10))
 }
+
+// DeliverPending makes one pass over queued welcome email.
+func (m *WelcomeMailer) DeliverPending(ctx context.Context) {
+	m.delivery.DeliverPending(ctx)
+}

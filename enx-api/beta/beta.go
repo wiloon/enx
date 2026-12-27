@@ -144,9 +144,6 @@ type WelcomeMailer interface {
 	SendWelcome(ctx context.Context, membershipID int64) error
 }
 
-// WelcomeTimeout bounds the claim-triggered delivery attempt.
-const WelcomeTimeout = 5 * time.Second
-
 // Preview is what the read-only status of a link shows. ProgramName and
 // Credits are empty for an unknown link.
 type Preview struct {

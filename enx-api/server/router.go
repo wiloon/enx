@@ -417,7 +417,7 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	welcome := betaadapters.NewWelcomeMailer(db, email.NewSender(cfg.Resend), cfg.Beta, cfg.App.FrontendBaseURL, time.Now)
 	betaService := beta.NewService(betaadapters.NewStore(db, emailHMAC, time.Now).WithWelcome(welcome), time.Now)
 	if welcome != nil {
-		betaService.WithWelcome(welcome, beta.WelcomeTimeout)
+		betaService.WithWelcome(welcome, email.WelcomeAttemptTimeout)
 	}
 	betaHandler := betahttpapi.NewHandler(betaService)
 	betaHandler.Register(apiGroup)
