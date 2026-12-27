@@ -376,7 +376,12 @@ describe('claimable invite', () => {
         success: true,
         data: {
           creditsGranted: 1200,
-          membership: { programName: 'Autumn cohort', creditsGranted: 1 },
+          membership: {
+            id: 'm1',
+            programName: 'Autumn cohort',
+            creditsGranted: 1,
+            startedAt: 0,
+          },
         },
       })
     })
@@ -403,7 +408,12 @@ describe('claimable invite', () => {
       success: true,
       data: {
         creditsGranted: 80,
-        membership: { programName: 'Autumn cohort', creditsGranted: 3 },
+        membership: {
+          id: 'm1',
+          programName: 'Autumn cohort',
+          creditsGranted: 3,
+          startedAt: 0,
+        },
       },
     })
     renderJoin('zh')
@@ -604,7 +614,12 @@ describe('failures', () => {
         success: true,
         data: {
           creditsGranted: 500,
-          membership: { programName: 'Autumn cohort', creditsGranted: 9 },
+          membership: {
+            id: 'm1',
+            programName: 'Autumn cohort',
+            creditsGranted: 9,
+            startedAt: 0,
+          },
         },
       })
     renderJoin()
