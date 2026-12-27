@@ -15,22 +15,34 @@ import (
 // ADR-101).
 const FeatureSubscription = "subscription"
 
-// ExpireSubscriptionPoolTx zeroes userID's positive subscription_balance
-// inside tx when subscriptionID ends, and writes one EXPIRE ledger row
-// with feature "subscription" and subscriptionID in its note (ADR-101).
-// It guards against duplicates with the subscription business key
-// "subscription-expire:<subscriptionID>" checked in the same transaction.
-// It never creates a credit_accounts row and leaves pool provenance and
-// the top-up, trial and beta pools untouched. expired reports whether a
-// positive balance was zeroed and recorded.
-func ExpireSubscriptionPoolTx(tx *gorm.DB, userID, subscriptionID string, at time.Time) (expired bool, err error) {
-	if userID == "" || subscriptionID == "" {
+// SubscriptionExpiry is the ledger metadata of one subscription-pool forfeit.
+// The zero value records the row with no idempotency key and no note: a
+// renewal's leftover, which must stay free of the subscription-end key so a
+// later period can forfeit again (ADR-063 Decision 8). Ending a subscription
+// sets Key and Note so a replay of that subscription does not forfeit twice
+// (ADR-101).
+type SubscriptionExpiry struct {
+	// Key, when set, is stored on the row's stripe_event_id. A row that
+	// already holds it in tx is not written again.
+	Key string
+	// Note is copied onto the row. Empty stays blank.
+	Note string
+}
+
+// ExpireSubscriptionBalanceTx zeroes userID's positive subscription_balance
+// inside tx and writes one EXPIRE ledger row with feature "subscription".
+// It never creates a credit_accounts row and does not change pool provenance
+// (pool_grant_id, period_end) or the top-up, trial and beta pools.
+// expired reports whether a positive balance was zeroed and recorded.
+func ExpireSubscriptionBalanceTx(tx *gorm.DB, userID string, at time.Time, expiry SubscriptionExpiry) (expired bool, err error) {
+	if userID == "" {
 		return false, nil
 	}
-	key := "subscription-expire:" + subscriptionID
-	already, err := eventAlreadyProcessed(tx, key)
-	if err != nil || already {
-		return false, err
+	if expiry.Key != "" {
+		already, err := eventAlreadyProcessed(tx, expiry.Key)
+		if err != nil || already {
+			return false, err
+		}
 	}
 	account, found, err := findAccount(tx, userID)
 	if err != nil || !found || account.SubscriptionBalance <= 0 {
@@ -47,13 +59,17 @@ func ExpireSubscriptionPoolTx(tx *gorm.DB, userID, subscriptionID string, at tim
 				"updated_at":           nowMs,
 			})
 		if res.Error != nil {
-			return fmt.Errorf("credit: expire subscription pool of %s: %w", userID, res.Error)
+			return fmt.Errorf("credit: expire subscription balance of %s: %w", userID, res.Error)
 		}
 		updated = res.RowsAffected > 0
 		return nil
 	})
 	if err != nil || !updated {
 		return false, err
+	}
+	var eventID *string
+	if expiry.Key != "" {
+		eventID = &expiry.Key
 	}
 	if err := insertLedgerRow(tx, sqlitex.CreditTransaction{
 		Id:                uuid.New().String(),
@@ -62,12 +78,26 @@ func ExpireSubscriptionPoolTx(tx *gorm.DB, userID, subscriptionID string, at tim
 		Amount:            -balance,
 		BalanceAfter:      0,
 		TotalBalanceAfter: &total,
-		StripeEventId:     &key,
+		StripeEventId:     eventID,
 		Feature:           FeatureSubscription,
-		Note:              "Stripe subscription " + subscriptionID + " ended",
+		Note:              expiry.Note,
 		CreatedAt:         nowMs,
 	}); err != nil {
-		return false, fmt.Errorf("credit: record subscription pool expiry of %s: %w", userID, err)
+		return false, fmt.Errorf("credit: record subscription balance expiry of %s: %w", userID, err)
 	}
 	return true, nil
+}
+
+// ExpireSubscriptionPoolTx zeroes userID's positive subscription_balance
+// inside tx when subscriptionID ends. It calls ExpireSubscriptionBalanceTx
+// with the business key "subscription-expire:<subscriptionID>" and a note
+// naming that subscription. An empty user or subscription id records nothing.
+func ExpireSubscriptionPoolTx(tx *gorm.DB, userID, subscriptionID string, at time.Time) (bool, error) {
+	if userID == "" || subscriptionID == "" {
+		return false, nil
+	}
+	return ExpireSubscriptionBalanceTx(tx, userID, at, SubscriptionExpiry{
+		Key:  "subscription-expire:" + subscriptionID,
+		Note: "Stripe subscription " + subscriptionID + " ended",
+	})
 }

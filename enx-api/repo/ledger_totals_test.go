@@ -195,8 +195,8 @@ func TestRenewalExpiresAPositiveLeftoverBeforeTheGrantWithoutATerminationKey(t *
 		Amount, Total                int64
 	}
 	var rows []ledgerRow
-	if err := db.Raw("SELECT type, COALESCE(feature, '') AS feature, amount, COALESCE(total_balance_after, 0) AS total, "+
-		"COALESCE(stripe_event_id, '') AS event_id, COALESCE(note, '') AS note FROM credit_transactions "+
+	if err := db.Raw("SELECT type, COALESCE(feature, '') AS feature, amount, COALESCE(total_balance_after, 0) AS total, " +
+		"COALESCE(stripe_event_id, '') AS event_id, COALESCE(note, '') AS note FROM credit_transactions " +
 		"WHERE user_id = 'u_topup' AND type IN ('EXPIRE', 'GRANT_SUBSCRIPTION') ORDER BY rowid").Scan(&rows).Error; err != nil {
 		t.Fatal(err)
 	}

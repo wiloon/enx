@@ -91,6 +91,62 @@ func TestExpireSubscriptionPoolZeroesPositiveBalanceAndPreservesOtherPools(t *te
 	}
 }
 
+func TestExpireSubscriptionBalanceWithoutAKeyLeavesTheTerminationKeyFree(t *testing.T) {
+	db, userID, at := newSubscriptionExpiryTest(t)
+	if err := db.Create(&sqlitex.CreditAccount{
+		UserId:              userID,
+		SubscriptionBalance: 50,
+		PeriodEnd:           1800000000,
+		UpdatedAt:           at.UnixMilli(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("UPDATE credit_accounts SET pool_grant_id = ? WHERE user_id = ?", "grant_period", userID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	var expired bool
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		expired, err = ExpireSubscriptionBalanceTx(tx, userID, at, SubscriptionExpiry{})
+		return err
+	}); err != nil {
+		t.Fatalf("ExpireSubscriptionBalanceTx: %v", err)
+	}
+	if !expired {
+		t.Fatal("unkeyed expire = false, want true")
+	}
+
+	var rows []sqlitex.CreditTransaction
+	if err := db.Where("user_id = ? AND type = ?", userID, TypeExpire).Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Amount != -50 || rows[0].Feature != FeatureSubscription || rows[0].StripeEventId != nil || rows[0].Note != "" {
+		t.Fatalf("unkeyed EXPIRE = %+v, want one -50 subscription row with no key and no note", rows)
+	}
+	var poolGrant string
+	var periodEnd int64
+	if err := db.Raw("SELECT COALESCE(pool_grant_id, ''), COALESCE(period_end, 0) FROM credit_accounts WHERE user_id = ?", userID).Row().Scan(&poolGrant, &periodEnd); err != nil {
+		t.Fatal(err)
+	}
+	if poolGrant != "grant_period" || periodEnd != 1800000000 {
+		t.Errorf("provenance = grant %q period %d, want grant_period and 1800000000", poolGrant, periodEnd)
+	}
+
+	if err := db.Model(&sqlitex.CreditAccount{}).Where("user_id = ?", userID).Update("subscription_balance", 20).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !expireSubscriptionInTx(t, db, userID, "sub_later", at.Add(time.Minute)) {
+		t.Fatal("termination expire = false, want true after an unkeyed forfeit")
+	}
+	if err := db.Where("user_id = ? AND type = ?", userID, TypeExpire).Order("rowid").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[1].Amount != -20 || rows[1].StripeEventId == nil || *rows[1].StripeEventId != "subscription-expire:sub_later" || rows[1].Note != "Stripe subscription sub_later ended" {
+		t.Fatalf("EXPIRE rows = %+v, want the unkeyed row and then the termination key", rows)
+	}
+}
+
 func TestExpireSubscriptionPoolGuardsAgainstDuplicatesBySubscriptionKey(t *testing.T) {
 	db, userID, at := newSubscriptionExpiryTest(t)
 	if err := db.Create(&sqlitex.CreditAccount{

@@ -228,9 +228,6 @@ const (
 	typeGrantTopUp        = "GRANT_TOPUP"
 	typeGrantSubscription = "GRANT_SUBSCRIPTION"
 	typeClawback          = "CLAWBACK"
-	// featureSubscription marks an EXPIRE of a subscription period's
-	// leftover, apart from the trial's (ADR-063 Decision 8).
-	featureSubscription = "subscription"
 )
 
 // eventPayload reads the original payload of scope's event's first
