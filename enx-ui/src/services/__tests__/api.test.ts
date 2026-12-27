@@ -231,3 +231,59 @@ describe('ApiService auth token', () => {
     )
   })
 })
+
+describe('claimBetaInvite removal', () => {
+  let service: ApiService
+
+  beforeEach(() => {
+    jest.resetAllMocks()
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    service = new ApiService('http://localhost:8090')
+    service.setAccessToken('access-token')
+  })
+
+  // The body is the signed-in claim 409 from enx-api when the membership
+  // ended as removed (handler.go addRemovedMembership).
+  it('decodes membershipEndReason from a raw HTTP 409 removal body', async () => {
+    ;(global.fetch as jest.Mock).mockResolvedValue(
+      jsonResponse(409, {
+        success: false,
+        code: 'already_claimed',
+        message: 'You have already joined this beta.',
+        membershipEndReason: 'removed',
+      })
+    )
+
+    const resp = await service.claimBetaInvite('tok/en')
+
+    expect(resp).toEqual({
+      success: false,
+      status: 409,
+      error: 'You have already joined this beta.',
+      code: 'already_claimed',
+      membershipEndReason: 'removed',
+    })
+    const [url, init] = (global.fetch as jest.Mock).mock.calls[0]
+    expect(url).toBe('http://localhost:8090/api/beta/invites/tok%2Fen/claim')
+    expect(init.method).toBe('POST')
+  })
+
+  it.each([null, 7, { reason: 'removed' }])(
+    'omits a non-string membershipEndReason %p',
+    async (membershipEndReason) => {
+      ;(global.fetch as jest.Mock).mockResolvedValue(
+        jsonResponse(409, {
+          success: false,
+          code: 'already_claimed',
+          message: 'You have already joined this beta.',
+          membershipEndReason,
+        })
+      )
+
+      const resp = await service.claimBetaInvite('tok')
+
+      expect(resp.code).toBe('already_claimed')
+      expect(resp.membershipEndReason).toBeUndefined()
+    }
+  )
+})

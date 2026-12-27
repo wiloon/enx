@@ -163,6 +163,7 @@ export class ApiService {
     let subscriptionId: string | undefined
     let code: string | undefined
     let upgrade: true | undefined
+    let membershipEndReason: string | undefined
     try {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -195,6 +196,9 @@ export class ApiService {
         if (typeof errorBody?.subscriptionId === 'string')
           subscriptionId = errorBody.subscriptionId
         if (typeof errorBody?.code === 'string') code = errorBody.code
+        if (typeof errorBody?.membershipEndReason === 'string') {
+          membershipEndReason = errorBody.membershipEndReason
+        }
         if (errorBody?.upgrade === true) upgrade = true
         const friendly = apiErrorMessage(response.status, errorBody)
         if (friendly) {
@@ -228,6 +232,7 @@ export class ApiService {
         ...(subscriptionId !== undefined && { subscriptionId }),
         ...(code !== undefined && { code }),
         ...(upgrade !== undefined && { upgrade }),
+        ...(membershipEndReason !== undefined && { membershipEndReason }),
       }
     }
   }
