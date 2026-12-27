@@ -38,6 +38,14 @@ func seedUser(t *testing.T, db *gorm.DB, id, email string) {
 	}
 }
 
+// claimFixture is user u1 (a@example.com) and a fresh 5-claim Alpha link.
+func claimFixture(t *testing.T) (*adapters.Store, *gorm.DB, sqlitex.BetaInviteLink) {
+	t.Helper()
+	store, db := newStore(t)
+	seedUser(t, db, "u1", "a@example.com")
+	return store, db, seedLink(t, db, "Alpha", "tok1", 5)
+}
+
 func seedLink(t *testing.T, db *gorm.DB, program, token string, max int64) sqlitex.BetaInviteLink {
 	t.Helper()
 	var p sqlitex.BetaProgram
@@ -223,9 +231,7 @@ func TestClaimRollsBackOnEveryWriteFailure(t *testing.T) {
 		{"ledger row", "credit_transactions"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, db := newStore(t)
-			seedUser(t, db, "u1", "a@example.com")
-			link := seedLink(t, db, "Alpha", "tok1", 5)
+			store, db, link := claimFixture(t)
 			if err := db.Exec("CREATE TRIGGER fail_write BEFORE INSERT ON " + tc.table +
 				" BEGIN SELECT RAISE(ABORT, 'injected'); END").Error; err != nil {
 				t.Fatal(err)
@@ -339,9 +345,7 @@ func TestLoadCarriesTheMembershipEndReason(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			store, db := newStore(t)
-			seedUser(t, db, "u1", "a@example.com")
-			link := seedLink(t, db, "Alpha", "tok1", 5)
+			store, db, link := claimFixture(t)
 			ctx := context.Background()
 			res, err := store.Claim(ctx, "tok1", "u1")
 			if err != nil || res.State != beta.StateClaimable || res.EndReason != "" {
