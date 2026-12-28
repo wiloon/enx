@@ -51,8 +51,8 @@ export function createLocalSentenceLocate(
       const transaction = captureTomeshelfLocate(doc, cancel)
       const events = transaction ? READER_INPUT_EVENTS : SENTENCE_CLEAR_EVENTS
       const target = transaction ? (doc.defaultView ?? doc) : doc
-      const interact = () => {
-        transaction?.interrupt()
+      const interact = (event: Event) => {
+        transaction?.interrupt(event)
         invalidate()
       }
       const cleanup = () => {

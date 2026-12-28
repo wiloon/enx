@@ -536,18 +536,38 @@ describe('Tomeshelf v1 Locate', () => {
     expect(f.deps.restore).not.toHaveBeenCalled()
   })
 
-  it.each([
-    'render',
-    'abort',
-    'timeout',
-    'wheel',
-    'touchmove',
-    'touchend',
-    'keydown',
-    'popstate',
+  it.each<{
+    reason: string
+    discardOn?: string
+    start?: string
+    move?: string
+    expired?: boolean
+  }>([
+    { reason: 'render' },
+    { reason: 'abort' },
+    { reason: 'timeout' },
+    { reason: 'wheel', discardOn: 'wheel' },
+    { reason: 'pointerdown', discardOn: 'click' },
+    {
+      reason: 'long press',
+      start: 'pointerdown',
+      discardOn: 'click',
+      expired: true,
+    },
+    { reason: 'pointerup', discardOn: 'click' },
+    { reason: 'touchmove', discardOn: 'touchend' },
+    {
+      reason: 'touch drag after press',
+      start: 'pointerdown',
+      discardOn: 'touchend',
+      move: 'touchmove',
+    },
+    { reason: 'touchend', discardOn: 'touchend' },
+    { reason: 'keydown', discardOn: 'keydown' },
+    { reason: 'popstate', discardOn: 'popstate' },
   ])(
-    'revokes pending writes and delegates cancellation on %s',
-    async reason => {
+    'revokes pending writes and honors reader cancellation timing for $reason',
+    async ({ reason, discardOn, start = reason, move, expired }) => {
       jest.useFakeTimers()
       const f = tomeshelfFixture()
       const reader = observeTomeshelf(f.root)
@@ -563,19 +583,21 @@ describe('Tomeshelf v1 Locate', () => {
       expect(reader.begins).toHaveBeenCalledTimes(1)
       const operation = await reveal.ready
       const successor = { x: 400, y: 500 }
+      const discard = jest.fn(() => f.writeScroll(successor))
       if (reason === 'render') f.root.dataset.tomeshelfRender = '13'
       else if (reason === 'abort') cancellation.abort()
-      else if (reason !== 'timeout') {
-        f.root.addEventListener(
-          reason,
-          () => {
-            // The reader handles input after ENX's capture listener.
-            expect(reader.cancel).not.toHaveBeenCalled()
-            f.writeScroll(successor)
-          },
-          { once: true }
-        )
-        f.root.dispatchEvent(new Event(reason, { bubbles: true }))
+      else if (discardOn) {
+        f.root.addEventListener(discardOn, discard, { once: true })
+        f.root.dispatchEvent(new Event(start, { bubbles: true }))
+        if (move) f.root.dispatchEvent(new Event(move, { bubbles: true }))
+        if (discardOn !== start) {
+          expect(operation.signal.aborted).toBe(true)
+          operation.mutate(() => f.writeScroll({ x: 0, y: 0 }))
+          await jest.advanceTimersByTimeAsync(expired ? 5001 : 30)
+          expect(f.scroll()).toEqual({ x: 30, y: 80 })
+          expect(reader.cancel).not.toHaveBeenCalled()
+          f.root.dispatchEvent(new Event(discardOn, { bubbles: true }))
+        }
       }
       if (reason !== 'timeout') {
         operation.mutate(() => f.writeScroll({ x: 0, y: 0 }))
@@ -586,13 +608,17 @@ describe('Tomeshelf v1 Locate', () => {
       await Promise.resolve()
       expect(operation.signal.aborted).toBe(true)
       expect(reader.complete).not.toHaveBeenCalled()
-      expect(reader.cancel).toHaveBeenCalledTimes(1)
+      expect(reader.cancel).toHaveBeenCalledTimes(expired ? 0 : 1)
+      if (discardOn) {
+        expect(discard).toHaveBeenCalledTimes(1)
+        if (!expired) {
+          expect(discard.mock.invocationCallOrder[0]).toBeLessThan(
+            reader.cancel.mock.invocationCallOrder[0]
+          )
+        }
+      }
       expect(f.deps.restore).not.toHaveBeenCalled()
-      expect(f.scroll()).toEqual(
-        ['render', 'abort', 'timeout'].includes(reason)
-          ? { x: 30, y: 80 }
-          : successor
-      )
+      expect(f.scroll()).toEqual(discardOn ? successor : { x: 30, y: 80 })
       expect(f.highlight()).toBe('prior')
     }
   )

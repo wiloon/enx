@@ -41,10 +41,32 @@ function waitToRetry(signal: AbortSignal) {
   })
 }
 
+function waitForGestureEnd(
+  target: EventTarget,
+  start: string,
+  expires: number
+) {
+  return new Promise<boolean>(resolve => {
+    const events = ['click', 'touchmove', 'touchend']
+    let end = start === 'touchmove' ? 'touchend' : 'click'
+    const finish = (ended: boolean) => {
+      clearTimeout(timer)
+      for (const type of events) target.removeEventListener(type, onInput, true)
+      resolve(ended)
+    }
+    const onInput = (event: Event) => {
+      if (event.type === 'touchmove') end = 'touchend'
+      else if (event.type === end) finish(true)
+    }
+    const timer = setTimeout(() => finish(false), expires - performance.now())
+    for (const type of events) target.addEventListener(type, onInput, true)
+  })
+}
+
 export function captureTomeshelfLocate(
   doc: Document,
   abort: () => void
-): (LocateTransaction & { interrupt(): void }) | undefined {
+): (LocateTransaction & { interrupt(event: Event): void }) | undefined {
   if (!isTomeshelfGenerator(doc)) return
   const liveArticle = () => doc.getElementById('tomeshelf-content')
   const candidate = liveArticle()
@@ -63,6 +85,7 @@ export function captureTomeshelfLocate(
   let ack: Acknowledgement | undefined
   let expires = Infinity
   let interrupted = false
+  let gestureEnd: Promise<boolean> | undefined
   const current = () =>
     !!bookId &&
     numbered(documentIndex) &&
@@ -158,18 +181,40 @@ export function captureTomeshelfLocate(
         )
       }
     },
-    interrupt() {
+    interrupt(event) {
       interrupted = true
+      if (
+        ack &&
+        (event.type === 'pointerdown' ||
+          event.type === 'pointerup' ||
+          event.type === 'touchmove')
+      ) {
+        gestureEnd = waitForGestureEnd(
+          doc.defaultView ?? doc,
+          event.type,
+          expires
+        )
+      }
     },
     async cancel() {
       if (!ack) return
-      // Let the reader handle the input and discard its transaction before a
-      // matching cancel could restore the departure.
-      if (interrupted) await new Promise(resolve => setTimeout(resolve, 0))
-      article.dispatchEvent(
-        new CustomEvent('tomeshelf:locate-cancel', { detail: ack })
-      )
+      const detail = ack
       ack = undefined
+      const dispatch = () => {
+        article.dispatchEvent(
+          new CustomEvent('tomeshelf:locate-cancel', { detail })
+        )
+      }
+      // A press or drag revokes writes immediately. Let the reader discard on
+      // click or touchend before a matching cancel could restore the departure.
+      if (gestureEnd) {
+        void gestureEnd.then(ended => {
+          if (ended) setTimeout(dispatch, 0)
+        })
+        return
+      }
+      if (interrupted) await new Promise(resolve => setTimeout(resolve, 0))
+      dispatch()
     },
   }
 }
