@@ -4,7 +4,9 @@ import Link from 'next/link'
 import { useState } from 'react'
 import { useLocale, useTranslations } from 'next-intl'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { useAuth } from '@/hooks/useAuth'
 import { useMe } from '@/hooks/useMe'
 import {
@@ -23,6 +25,7 @@ import type { BetaInviteWithExpiry } from '@/types/betaInvite'
 
 const linkClass =
   'rounded-sm font-medium text-brand underline underline-offset-4 hover:decoration-2 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring'
+const pageClass = 'mx-auto w-full max-w-2xl space-y-6 p-4 sm:p-6'
 
 // Notices the visitor can act on again: the invite itself is still fine.
 const TRANSIENT: ReadonlySet<BetaNotice> = new Set([
@@ -139,8 +142,38 @@ export default function BetaJoin({ token }: { token: string }) {
         : { notice }
 
   const pending = isLoading || preview.isPending
-  const showAuthActions =
-    !pending && claimed === null && !isAuthenticated && notice === 'claimable'
+  if (!pending && claimed !== null) {
+    return (
+      <main className={pageClass}>
+        <Card className="gap-4 border-brand/20 bg-brand/5 px-6">
+          <Check aria-hidden="true" className="size-5 text-brand" />
+          <div className="space-y-1">
+            <h1 className="text-3xl font-semibold tracking-tight">
+              {t('joinedTitle')}
+            </h1>
+            <p className="text-sm wrap-anywhere text-muted-foreground">
+              {t('joinedProgram', { program: claimed.programName })}
+            </p>
+          </div>
+          <p className="text-muted-foreground">
+            {t.rich('joined', {
+              credits: claimed.credits,
+              amount: (content) => (
+                <strong className="text-foreground">{content}</strong>
+              ),
+            })}
+          </p>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <Button asChild variant="brand">
+              <Link href="/welcome">{t('setUp')}</Link>
+            </Button>
+            <AccountLink label={t('account')} />
+          </div>
+        </Card>
+      </main>
+    )
+  }
+
   let action: React.ReactNode
   if (pending) {
     action = (
@@ -155,24 +188,7 @@ export default function BetaJoin({ token }: { token: string }) {
         {t('loading')}
       </p>
     )
-  } else if (claimed !== null) {
-    action = (
-      <div className="space-y-3">
-        <p className="break-words font-medium">
-          {t('joinedTitle', { program: claimed.programName })}
-        </p>
-        <p className="text-muted-foreground">
-          {t('joined', { credits: claimed.credits })}
-        </p>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button asChild variant="brand">
-            <Link href="/welcome">{t('setUp')}</Link>
-          </Button>
-          <AccountLink label={t('account')} />
-        </div>
-      </div>
-    )
-  } else if (showAuthActions) {
+  } else if (!isAuthenticated && notice === 'claimable') {
     action = (
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button asChild variant="brand">
@@ -243,9 +259,8 @@ export default function BetaJoin({ token }: { token: string }) {
     )
   }
 
-  const showInvite = pending || claimed === null
   return (
-    <main className="mx-auto w-full max-w-2xl space-y-6 p-4 sm:p-6">
+    <main className={pageClass}>
       <div className="space-y-1">
         <h1 className="text-3xl font-semibold tracking-tight">{t('title')}</h1>
         {pending ? (
@@ -256,7 +271,6 @@ export default function BetaJoin({ token }: { token: string }) {
             />
           </div>
         ) : (
-          showInvite &&
           known.programName && (
             <p className="break-words text-sm text-muted-foreground">
               {known.programName}
@@ -264,68 +278,62 @@ export default function BetaJoin({ token }: { token: string }) {
           )
         )}
       </div>
-      {showInvite && (
-        <>
-          <div className="space-y-2 text-muted-foreground">
-            <p>{t('intro')}</p>
-            <p className="text-sm">{t('aiLanguages')}</p>
-          </div>
-          <section className="space-y-2 rounded-lg bg-brand/5 px-4 py-3 text-sm">
-            <h2 className="font-semibold">{t('benefitsHeading')}</h2>
-            <ul className="list-disc space-y-1 pl-5 marker:text-brand">
-              {pending ? (
-                <li aria-hidden="true" className="flex h-5 items-center">
-                  <span
-                    data-invite-placeholder
-                    className="h-3 w-96 max-w-full rounded bg-muted motion-safe:animate-pulse"
-                  />
-                </li>
-              ) : (
-                <li>
-                  {t('benefitCredits', {
-                    amount: known.credits === undefined ? 'unknown' : 'known',
-                    credits: known.credits ?? 0,
-                    expiry: expiryChoice(known),
-                    days:
-                      known.joinCreditsExpiry?.kind === 'days'
-                        ? known.joinCreditsExpiry.days
-                        : 0,
-                  })}
-                </li>
-              )}
-              <li>{t('benefitFeatures')}</li>
-            </ul>
-          </section>
-        </>
-      )}
+      <div className="space-y-2 text-muted-foreground">
+        <p>{t('intro')}</p>
+        <p className="text-sm">{t('aiLanguages')}</p>
+      </div>
+      <section className="space-y-2 rounded-lg bg-brand/5 px-4 py-3 text-sm">
+        <h2 className="font-semibold">{t('benefitsHeading')}</h2>
+        <ul className="list-disc space-y-1 pl-5 marker:text-brand">
+          {pending ? (
+            <li aria-hidden="true" className="flex h-5 items-center">
+              <span
+                data-invite-placeholder
+                className="h-3 w-96 max-w-full rounded bg-muted motion-safe:animate-pulse"
+              />
+            </li>
+          ) : (
+            <li>
+              {t('benefitCredits', {
+                amount: known.credits === undefined ? 'unknown' : 'known',
+                credits: known.credits ?? 0,
+                expiry: expiryChoice(known),
+                days:
+                  known.joinCreditsExpiry?.kind === 'days'
+                    ? known.joinCreditsExpiry.days
+                    : 0,
+              })}
+            </li>
+          )}
+          <li>{t('benefitFeatures')}</li>
+        </ul>
+      </section>
       <div className="space-y-4 text-sm">
         <hr className="border-border" />
         {action}
       </div>
-      {showInvite && (
-        <footer className="space-y-2 text-sm text-muted-foreground">
-          <p>{t('supportingBenefits')}</p>
-          <div className="flex flex-wrap gap-x-4 gap-y-2">
-            {(
-              [
-                ['info', '/beta'],
-                ['learnMore', '/'],
-              ] as const
-            ).map(([label, href]) => (
-              <a
-                key={label}
-                href={hrefInUiLanguage(href, locale, defaultLanguage)}
-                target="_blank"
-                rel="noreferrer"
-                className={linkClass}
-              >
-                {t(label)}
-                <span className="sr-only"> {linkCopy('opensInNewTab')}</span>
-              </a>
-            ))}
-          </div>
-        </footer>
-      )}
+      <footer className="space-y-2 text-sm text-muted-foreground">
+        <p>{t('supportingBenefits')}</p>
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          {(
+            [
+              ['info', '/beta'],
+              ['learnMore', '/'],
+            ] as const
+          ).map(([label, href]) => (
+            <a
+              key={label}
+              href={hrefInUiLanguage(href, locale, defaultLanguage)}
+              target="_blank"
+              rel="noreferrer"
+              className={linkClass}
+            >
+              {t(label)}
+              <span className="sr-only"> {linkCopy('opensInNewTab')}</span>
+            </a>
+          ))}
+        </div>
+      </footer>
     </main>
   )
 }

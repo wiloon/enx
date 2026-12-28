@@ -90,6 +90,26 @@ function expectActionLayout() {
   ).toBeNull()
 }
 
+async function expectConfirmation(
+  heading: string,
+  program: string,
+  amount: string
+) {
+  const main = screen.getByRole('main')
+  const success = await within(main).findByRole('heading', {
+    name: heading,
+    level: 1,
+  })
+  expect(within(main).getAllByRole('heading')).toEqual([success])
+  expect(within(main).getByText(program)).toBeInTheDocument()
+  expect(
+    within(main).getByText(amount, { selector: 'strong' })
+  ).toBeInTheDocument()
+  expect(main.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+  expect(within(main).queryByRole('separator')).toBeNull()
+  return main
+}
+
 function expectPendingInvite() {
   const copy = en.BetaJoin
   expect(screen.getByRole('heading', { name: copy.title })).toBeInTheDocument()
@@ -430,11 +450,13 @@ describe('claimable invite', () => {
       })
     })
 
-    const main = await screen.findByRole('main')
-    expect(main).toHaveTextContent("You're in Autumn cohort")
+    const main = await expectConfirmation(
+      'You’ve joined the Catglish beta',
+      'Beta program · Autumn cohort',
+      '1,200'
+    )
     expect(main).toHaveTextContent('1,200 credits were added to your account.')
     expect(main).not.toHaveTextContent('Spring beta')
-    expectActionLayout()
     expect(
       screen.getByRole('link', { name: 'Go to your account' })
     ).toHaveAttribute('href', '/account')
@@ -447,7 +469,7 @@ describe('claimable invite', () => {
     ).toBeInTheDocument()
   })
 
-  it('names the claimed program in Chinese', async () => {
+  it('shows the same success hierarchy with the claimed program in Chinese', async () => {
     api.claimBetaInvite.mockResolvedValue({
       success: true,
       data: {
@@ -464,10 +486,11 @@ describe('claimable invite', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '加入内测' }))
 
-    const main = screen.getByRole('main')
-    expect(
-      await within(main).findByText('你已加入 Autumn cohort')
-    ).toBeInTheDocument()
+    const main = await expectConfirmation(
+      '你已加入 Catglish 内测',
+      '内测计划 · Autumn cohort',
+      '80'
+    )
     expect(main).toHaveTextContent('已向你的账号添加 80 点额度。')
     expect(main).not.toHaveTextContent('Spring beta')
     expect(
@@ -686,7 +709,7 @@ describe('failures', () => {
 
     const main = screen.getByRole('main')
     expect(
-      await within(main).findByText("You're in Autumn cohort")
+      await within(main).findByText('Beta program · Autumn cohort')
     ).toBeInTheDocument()
     expect(main).toHaveTextContent('500 credits were added to your account.')
     expect(main).not.toHaveTextContent('Spring beta')
