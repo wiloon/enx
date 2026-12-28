@@ -1,5 +1,4 @@
 import {
-  disableLearningModeOnTab,
   getLearningModeStatusOnTab,
   isNoReceiverError,
   normalizePageActionResponse,
@@ -374,11 +373,6 @@ export function createLearningModeActivation(
       popupDocumentId?: string
     ): Promise<ActivationReply> {
       const { id, operation } = request
-      if (operation === 'disable') {
-        invalidateTab(request.tabId)
-        await disableLearningModeOnTab(request.tabId)
-        return {}
-      }
       if (operation === 'invalidate') {
         if (!actions.delete(id)) cancelled.add(id)
         return {}

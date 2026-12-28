@@ -24,7 +24,6 @@ export type ActivationRequest =
       epoch?: string
     }
   | { operation: 'publish'; epoch: string; transportFailed?: boolean }
-  | { operation: 'disable'; tabId: number }
 
 export interface ActivationReply {
   epoch?: string
@@ -161,18 +160,6 @@ export function captureLearningModeAction(
 
 export function observeLearningMode(origin: ActivationOrigin = {}) {
   return captureLearningModeAction(origin, sendToBackground, 'observe')
-}
-
-export function disableCapturedLearningMode(
-  tabId: number,
-  send = sendToBackground<ActivationMessage>
-) {
-  return send({
-    type: 'learningModeActivation',
-    id: '',
-    operation: 'disable',
-    tabId,
-  })
 }
 
 export interface ActivationDocumentScope {

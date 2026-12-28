@@ -1,10 +1,9 @@
 import {
   autoEnableOnSignInReturnOnTab,
-  disableLearningModeOnTab,
-  enableLearningModeOnTab,
   getArticleChoiceOnTab,
   getFeedbackContextOnTab,
   getLearningModeStatusOnTab,
+  sendPageActionOnTab,
 } from '@/lib/enableLearningMode'
 
 import {
@@ -13,7 +12,7 @@ import {
   routeToFrame,
 } from '@/test/frameMessaging'
 
-describe('enableLearningModeOnTab', () => {
+describe('sendPageActionOnTab', () => {
   beforeEach(() => {
     jest.resetAllMocks()
     ;(chrome.runtime.getManifest as jest.Mock).mockReturnValue({
@@ -21,22 +20,25 @@ describe('enableLearningModeOnTab', () => {
     })
   })
 
-  it('sends enxRun directly when the content script is already listening', async () => {
-    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
-      routeToFrame(() => ({ success: true }))
-    )
+  it.each(['chooseArticle', 'useAutomaticArticle'] as const)(
+    'sends %s directly when the content script is listening',
+    async action => {
+      ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
+        routeToFrame(() => ({ success: true }))
+      )
 
-    const result = await enableLearningModeOnTab(7)
+      const result = await sendPageActionOnTab(7, action)
 
-    expect(result).toEqual({ success: true })
-    expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1)
-    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
-      7,
-      { action: 'enxRun' },
-      { frameId: 0 }
-    )
-    expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
-  })
+      expect(result).toEqual({ success: true })
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1)
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+        7,
+        { action },
+        { frameId: 0 }
+      )
+      expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+    }
+  )
 
   it.each([
     ['not-english', 'Refresh this page and try turning on Catglish again.'],
@@ -45,7 +47,7 @@ describe('enableLearningModeOnTab', () => {
     ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
       routeToFrame(() => ({ success: false, reason, error: 'legacy' }))
     )
-    expect(await enableLearningModeOnTab(7)).toEqual({
+    expect(await sendPageActionOnTab(7, 'chooseArticle')).toEqual({
       success: false,
       reason,
       error,
@@ -63,14 +65,16 @@ describe('enableLearningModeOnTab', () => {
     )
     ;(chrome.scripting.executeScript as jest.Mock).mockResolvedValue(undefined)
 
-    const result = await enableLearningModeOnTab(7)
+    const result = await sendPageActionOnTab(7, 'chooseArticle')
 
     expect(result).toEqual({ success: true })
     expect(chrome.scripting.executeScript).toHaveBeenCalledWith({
       target: { tabId: 7 },
       files: ['assets/content.tsx-loader-abc123.js'],
     })
-    expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(2)
+    expect((chrome.tabs.sendMessage as jest.Mock).mock.calls).toEqual(
+      Array(2).fill([7, { action: 'chooseArticle' }, { frameId: 0 }])
+    )
   })
 
   it('retries past the loader-vs-listener race instead of surfacing the raw no-receiver error', async () => {
@@ -88,7 +92,7 @@ describe('enableLearningModeOnTab', () => {
 
     jest.useFakeTimers()
     try {
-      const resultPromise = enableLearningModeOnTab(7)
+      const resultPromise = sendPageActionOnTab(7, 'chooseArticle')
       await jest.runAllTimersAsync()
       const result = await resultPromise
 
@@ -107,7 +111,7 @@ describe('enableLearningModeOnTab', () => {
 
     jest.useFakeTimers()
     try {
-      const resultPromise = enableLearningModeOnTab(7)
+      const resultPromise = sendPageActionOnTab(7, 'chooseArticle')
       await jest.runAllTimersAsync()
       const result = await resultPromise
 
@@ -133,7 +137,7 @@ describe('enableLearningModeOnTab', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
 
     try {
-      const result = await enableLearningModeOnTab(7)
+      const result = await sendPageActionOnTab(7, 'chooseArticle')
 
       expect(result).toEqual({
         success: false,
@@ -162,7 +166,7 @@ describe('enableLearningModeOnTab', () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
 
     try {
-      await expect(enableLearningModeOnTab(7)).resolves.toEqual({
+      await expect(sendPageActionOnTab(7, 'chooseArticle')).resolves.toEqual({
         success: false,
         reason: 'injection-blocked',
         error: "Catglish can't run on this page.",
@@ -215,65 +219,6 @@ describe('getLearningModeStatusOnTab', () => {
 
     expect(await getLearningModeStatusOnTab(7)).toEqual({ status: 'off' })
   })
-})
-
-describe('disableLearningModeOnTab', () => {
-  beforeEach(() => {
-    jest.resetAllMocks()
-  })
-
-  it('sends enxStop to the top frame', async () => {
-    ;(chrome.tabs.sendMessage as jest.Mock).mockResolvedValue({ success: true })
-
-    await disableLearningModeOnTab(7)
-
-    expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1)
-    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
-      7,
-      { action: 'enxStop' },
-      { frameId: 0 }
-    )
-  })
-
-  it('treats a tab with no content script as already off, without injecting one', async () => {
-    ;(chrome.tabs.sendMessage as jest.Mock).mockRejectedValue(noReceiverError())
-
-    await expect(disableLearningModeOnTab(7)).resolves.toBeUndefined()
-    expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
-  })
-
-  it('passes any other messaging failure on to the caller', async () => {
-    ;(chrome.tabs.sendMessage as jest.Mock).mockRejectedValue(
-      new Error('No tab with id: 7')
-    )
-
-    await expect(disableLearningModeOnTab(7)).rejects.toThrow(
-      'No tab with id: 7'
-    )
-  })
-})
-
-it('starts article picking on an uninjected page without enabling learning mode first', async () => {
-  const { sendPageActionOnTab } = await import('../enableLearningMode')
-  jest.useFakeTimers()
-  try {
-    ;(chrome.runtime.getManifest as jest.Mock).mockReturnValue({
-      content_scripts: [{ js: ['loader.js'] }],
-    })
-    ;(chrome.tabs.sendMessage as jest.Mock)
-      .mockReset()
-      .mockRejectedValueOnce(noReceiverError())
-      .mockResolvedValue({ success: true })
-    ;(chrome.scripting.executeScript as jest.Mock).mockResolvedValue(undefined)
-    const response = sendPageActionOnTab(7, 'chooseArticle')
-    await jest.runAllTimersAsync()
-    expect(await response).toEqual({ success: true })
-    expect((chrome.tabs.sendMessage as jest.Mock).mock.calls).toEqual(
-      Array(2).fill([7, { action: 'chooseArticle' }, { frameId: 0 }])
-    )
-  } finally {
-    jest.useRealTimers()
-  }
 })
 
 describe('getArticleChoiceOnTab', () => {

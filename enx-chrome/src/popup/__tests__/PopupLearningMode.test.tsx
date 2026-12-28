@@ -32,6 +32,7 @@ jest.mock('@/lib/auth/selectPopupAuth', () => {
 })
 
 import Popup from '../Popup'
+import { observeLearningMode } from '@/lib/learningModeActivation'
 import { activationTop, popupActivationWorker } from '@/test/activationFixture'
 import { deferred } from '@/test/deferred'
 import { noReceiverError } from '@/test/frameMessaging'
@@ -181,7 +182,7 @@ describe.each([
       expect(enableRequests()).toHaveLength(1)
       if (interruption === 'navigation') worker.invalidateTab(1)
       else if (interruption === 'disable') {
-        await worker.handle({ type: 'learningModeActivation', id: '', operation: 'disable', tabId: 1 })
+        await observeLearningMode({ tabId: 1 }).stop()
       } else {
         await worker.handle({ type: 'learningModeActivation', id: 'new', operation: 'capture', origin: { tabId: 1 } })
       }
@@ -292,7 +293,7 @@ it.each([
     fireEvent.click(await readWithCatglish())
     await screen.findByText('Winning error')
   } else if (interruption === 'disable') {
-    await worker.handle({ type: 'learningModeActivation', id: '', operation: 'disable', tabId: 1 })
+    await observeLearningMode({ tabId: 1 }).stop()
   } else {
     jest.mocked(chrome.scripting.executeScript).mockResolvedValue([{
       ...activationTop, result: { activation: { ...activationTop.result.activation, navigation: 1 } },

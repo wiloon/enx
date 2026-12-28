@@ -1,4 +1,4 @@
-import { captureLearningModeAction, disableCapturedLearningMode } from '@/lib/learningModeActivation'
+import { captureLearningModeAction, observeLearningMode } from '@/lib/learningModeActivation'
 import { activationTop as top, approval } from '@/test/activationFixture'
 import { deferred } from '@/test/deferred'
 import { createLearningModeActivation } from '../learningModeActivation'
@@ -129,7 +129,7 @@ it.each(['observed navigation', 'missing browser ID', 'missing local evidence', 
 
 const interruptions: [string, (worker: Worker, first: Action) => unknown][] = [
   ['newer activation', () => captureLearningModeAction(origin).enable()],
-  ['disable', () => disableCapturedLearningMode(7)],
+  ['disable', () => observeLearningMode(origin).stop()],
   ['navigation', worker => worker.invalidateTab(7)],
   ['tab switch', worker => worker.tabActivated(8, 2)],
   ['popup close and reopen', async (_worker, first) => {
