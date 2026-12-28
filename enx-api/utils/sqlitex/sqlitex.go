@@ -110,10 +110,18 @@ func initDatabase(dbPath, level string) error {
 		&User{}, &CreditAccount{}, &CreditTransaction{}, &DictionaryQuotaUsage{}, &AICandidate{},
 		&AIEnglishDefinition{},
 		&AnonymousDeviceUsage{}, &AnonymousLookupsDay{}, &ReviewState{}, &ReviewLog{},
-		&BetaProgram{}, &BetaInviteLink{}, &BetaMembership{}, &BetaClaimRecord{}, &schema.WelcomeDelivery{}}
+		&BetaProgram{}, &BetaInviteLink{}, &BetaMembership{}, &BetaClaimRecord{}, &schema.WelcomeDelivery{},
+		&schema.WeChatTrialGrant{}}
 	err = DB.AutoMigrate(models...)
 	if err != nil {
 		return fmt.Errorf("auto-migrate database: %w", err)
+	}
+	// Add the association after creating users with its legacy startup model.
+	identity := &schema.WeChatTrialIdentity{}
+	if !DB.Migrator().HasColumn(identity, "WeChatTrialIdentityHMAC") {
+		if err := DB.Migrator().AddColumn(identity, "WeChatTrialIdentityHMAC"); err != nil {
+			return fmt.Errorf("add WeChat trial identity HMAC: %w", err)
+		}
 	}
 	zapLog.Info("database auto-migration completed successfully")
 
