@@ -40,12 +40,15 @@ LOG="$(mktemp)"
 BODY="$(mktemp)"
 PID=""
 CID=""
+DISCOVERY_PID=""
+DISCOVERY_LOG="$(mktemp)"
 CLI="${CONTAINER_CLI:-}"
 
 cleanup() {
   [ -n "$PID" ] && kill "$PID" 2>/dev/null || true
   [ -n "$CID" ] && "$CLI" rm -f "$CID" >/dev/null 2>&1 || true
-  rm -f "$LOG" "$BODY"
+  [ -n "$DISCOVERY_PID" ] && kill "$DISCOVERY_PID" 2>/dev/null || true
+  rm -f "$LOG" "$BODY" "$DISCOVERY_LOG"
 }
 trap cleanup EXIT
 
@@ -429,6 +432,9 @@ LOGTO_ENV=(LOGTO_ENDPOINT=https://auth.smoke.invalid LOGTO_APP_ID=smoke-app
   LOGTO_APP_SECRET=smoke-app-placeholder LOGTO_COOKIE_SECRET=smoke-cookie-placeholder-32-characters
   LOGTO_API_RESOURCE=https://api.smoke.invalid LOGTO_BASE_URL=https://smoke.invalid)
 expect_start_failure "Logto invalid resource" LOGTO_API_RESOURCE AUTH_PROVIDER=logto "${LOGTO_ENV[@]}" LOGTO_API_RESOURCE=invalid
+expect_start_failure "invalid WeChat opt-in" LOGTO_WECHAT_ENABLED LOGTO_WECHAT_ENABLED=True
+expect_start_failure "enabled China Logto without WeChat IdP name" LOGTO_WECHAT_IDP_NAME \
+  EDITION=cn AUTH_PROVIDER=logto "${LOGTO_ENV[@]}" LOGTO_WECHAT_ENABLED=true
 # #1424: the China edition's AUTH_PROVIDER=none is refused outside EDITION=cn,
 # and an unknown EDITION never falls back to global.
 expect_start_failure "AUTH_PROVIDER=none without EDITION=cn" AUTH_PROVIDER AUTH_PROVIDER=none
@@ -482,25 +488,93 @@ redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -m 10 "${CN_U
   || fail "Chinese-only review site did not redirect the English pricing URL"
 echo "✅ smoke: UI_LANGUAGES=zh renders only Chinese on the review site and redirects English pricing"
 
-# The same artifact supports Logto without Clerk credentials. China page
-# enablement stays in #2099; the local session route is available already.
-stop_server
+# Run discovery on loopback alongside the web server, including inside the
+# container in image mode. The SDK generates the redirect from this metadata.
+discovery_port=$((PORT + 1))
+image_node=(node)
 if [ -n "${SMOKE_IMAGE:-}" ]; then
-  logto_env=()
-  for kv in "${LOGTO_ENV[@]}"; do logto_env+=(-e "$kv"); done
-  CID="$("$CLI" run -d -p "127.0.0.1:${PORT}:3000" \
-    -e EDITION=cn -e AUTH_PROVIDER=logto -e SITE_URL="$SITE_URL" \
-    "${logto_env[@]}" "$SMOKE_IMAGE")"
-else
-  (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
-    NODE_ENV=production PORT="$PORT" EDITION=cn AUTH_PROVIDER=logto SITE_URL="$SITE_URL" \
-    "${LOGTO_ENV[@]}" node "$LAUNCHER") >"$LOG" 2>&1 &
-  PID=$!
+  discovery_port=3001
+  if [ -n "$("$CLI" image inspect -f '{{index .Config.Labels "io.buildpacks.lifecycle.metadata"}}' "$SMOKE_IMAGE")" ]; then
+    # The CNB launcher adds the runtime Node layer to PATH.
+    image_node=(/cnb/lifecycle/launcher node)
+  fi
 fi
-wait_for_server
-session="$(curl -fsS -m 10 "${URL}auth/logto/session")"
-[[ "$session" == '{"subject":null}' ]] || fail "Logto signed-out session: $session"
-if grep -q 'smoke-app-placeholder\|smoke-cookie-placeholder' "$BODY"; then
-  fail "Logto credentials were included in page HTML"
-fi
-echo "✅ smoke: AUTH_PROVIDER=logto starts without Clerk credentials and serves a local signed-out session"
+discovery_origin="http://127.0.0.1:${discovery_port}"
+discovery_fixture='
+  const http = require("node:http");
+  const origin = new URL(process.argv[1]);
+  http.createServer((request, response) => {
+    if (request.url !== "/oidc/.well-known/openid-configuration") {
+      response.writeHead(404).end();
+      return;
+    }
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ authorization_endpoint: new URL("/oidc/auth", origin) }));
+  }).listen(origin.port, origin.hostname, () => console.log("ready"));
+'
+
+for enabled in false true; do
+  stop_server
+  idp_name=""
+  if [ "$enabled" = true ]; then idp_name=smoke-wechat-web; fi
+  settings=("${LOGTO_ENV[@]}" LOGTO_ENDPOINT="$discovery_origin" LOGTO_BASE_URL="${URL%/}"
+    LOGTO_WECHAT_ENABLED="$enabled" LOGTO_WECHAT_IDP_NAME="$idp_name")
+  if [ -n "${SMOKE_IMAGE:-}" ]; then
+    logto_env=()
+    for kv in "${settings[@]}"; do logto_env+=(-e "$kv"); done
+    CID="$("$CLI" run -d -p "127.0.0.1:${PORT}:3000" \
+      -e EDITION=cn -e AUTH_PROVIDER=logto -e SITE_URL="$SITE_URL" \
+      "${logto_env[@]}" "$SMOKE_IMAGE")"
+    "$CLI" exec "$CID" "${image_node[@]}" -e "$discovery_fixture" "$discovery_origin" >"$DISCOVERY_LOG" 2>&1 &
+  else
+    (cd .next/standalone && exec env -i PATH="$PATH" HOME="${HOME:-/tmp}" \
+      NODE_ENV=production PORT="$PORT" EDITION=cn AUTH_PROVIDER=logto SITE_URL="$SITE_URL" \
+      "${settings[@]}" node "$LAUNCHER") >"$LOG" 2>&1 &
+    PID=$!
+    node -e "$discovery_fixture" "$discovery_origin" >"$DISCOVERY_LOG" 2>&1 &
+  fi
+  DISCOVERY_PID=$!
+  wait_for_server
+  deadline=$((SECONDS + TIMEOUT))
+  until grep -qx ready "$DISCOVERY_LOG"; do
+    if ! kill -0 "$DISCOVERY_PID" 2>/dev/null || [ "$SECONDS" -ge "$deadline" ]; then
+      cat "$DISCOVERY_LOG" >&2
+      fail "Logto discovery fixture did not start"
+    fi
+    sleep 1
+  done
+  session="$(curl -fsS -m 10 "${URL}auth/logto/session")"
+  [[ "$session" == '{"subject":null}' ]] || fail "Logto signed-out session: $session"
+  if grep -Eq 'smoke-app-placeholder|smoke-cookie-placeholder|LOGTO_WECHAT_|smoke-wechat-web' "$BODY"; then
+    fail "Logto server settings were included in page HTML"
+  fi
+  node --input-type=module - "$URL" "$discovery_origin" "$idp_name" <<'NODE' || fail "Logto initiation redirects (flag $enabled)"
+import assert from 'node:assert/strict'
+
+const [baseUrl, discoveryOrigin, idpName] = process.argv.slice(2)
+const redirectFrom = async (requestUrl) => {
+  const response = await fetch(requestUrl, { redirect: 'manual', signal: AbortSignal.timeout(10000) })
+  const location = response.headers.get('location')
+  assert.ok(response.status >= 300 && response.status < 400 && location,
+    `${requestUrl} returned HTTP ${response.status}, expected a redirect`)
+  return new URL(location, requestUrl)
+}
+
+for (const [action, mode] of [['sign-in', 'signIn'], ['sign-up', 'signUp']]) {
+  const direct = new URL(`/auth/logto/${action}`, baseUrl)
+  const fromPublic = await redirectFrom(new URL(action, baseUrl))
+  assert.equal(fromPublic.origin + fromPublic.pathname, direct.href)
+  for (const entry of [fromPublic, direct]) {
+    const authorization = await redirectFrom(entry)
+    assert.equal(authorization.origin + authorization.pathname, `${discoveryOrigin}/oidc/auth`)
+    assert.equal(authorization.searchParams.get('redirect_uri'), new URL('/auth/logto/callback', baseUrl).href)
+    assert.equal(authorization.searchParams.get('interaction_mode'), mode)
+    assert.deepEqual(authorization.searchParams.getAll('direct_sign_in'), idpName ? [`social:${idpName}`] : [])
+  }
+}
+NODE
+  echo "✅ smoke: Logto public and direct sign-in/sign-up redirects (WeChat flag $enabled)"
+  kill "$DISCOVERY_PID" 2>/dev/null || true
+  wait "$DISCOVERY_PID" 2>/dev/null || true
+  DISCOVERY_PID=""
+done

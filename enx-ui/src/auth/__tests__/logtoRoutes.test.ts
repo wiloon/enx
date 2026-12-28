@@ -50,42 +50,56 @@ beforeEach(() => {
 })
 
 it.each([
-  '/extension/connected',
-  '/pricing',
-  '//external.example',
-  '/\\external.example',
-  'https://external.example',
-])('validates and preserves post-login destination %s', async (target) => {
-  const destination =
-    target === '/extension/connected' || target === '/pricing' ? target : '/app'
-  handleSignIn.mockResolvedValue({ url: 'https://auth.example.test/sign-in' })
-  const result = await GET(
-    req(`/auth/logto/sign-in?redirect_url=${encodeURIComponent(target)}`),
-    context('sign-in')
-  )
-  expect(result.headers.get('location')).toBe(
-    'https://auth.example.test/sign-in'
-  )
-  expect(handleSignIn).toHaveBeenCalledWith(
-    expect.objectContaining({
+  [
+    'sign-in',
+    'signIn',
+    'true',
+    'cn',
+    '/extension/connected',
+    '/extension/connected',
+  ],
+  ['sign-up', 'signUp', 'true', 'cn', '//external.example', '/app'],
+  ['sign-in', 'signIn', undefined, 'cn', '/\\external.example', '/app'],
+  ['sign-up', 'signUp', 'false', 'cn', '/pricing', '/pricing'],
+  ['sign-in', 'signIn', 'true', 'global', 'https://external.example', '/app'],
+])(
+  '%s (%s, flag %s, edition %s) validates return path %s',
+  async (action, interactionMode, flag, edition, target, destination) => {
+    process.env.EDITION = edition
+    if (flag === undefined) delete process.env.LOGTO_WECHAT_ENABLED
+    else process.env.LOGTO_WECHAT_ENABLED = flag
+    process.env.LOGTO_WECHAT_IDP_NAME = 'wechat-web-test'
+    handleSignIn.mockResolvedValue({ url: 'https://auth.example.test/sign-in' })
+    const result = await GET(
+      req(`/auth/logto/${action}?redirect_url=${encodeURIComponent(target)}`),
+      context(action)
+    )
+    expect(result.headers.get('location')).toBe(
+      'https://auth.example.test/sign-in'
+    )
+    expect(handleSignIn).toHaveBeenCalledWith({
       redirectUri: 'https://enx.example.test/auth/logto/callback',
       postRedirectUri: `https://enx.example.test${destination}`,
+      interactionMode,
+      ...(flag === 'true' && edition === 'cn'
+        ? { directSignIn: { method: 'social', target: 'wechat-web-test' } }
+        : {}),
     })
-  )
-  handleSignInCallback.mockResolvedValue(
-    `https://enx.example.test${destination}`
-  )
-  const callback = await GET(
-    req('/auth/logto/callback?code=test&state=state'),
-    context('callback')
-  )
-  expect(callback.headers.get('location')).toBe(
-    `https://enx.example.test${destination}`
-  )
-  expect(handleSignInCallback).toHaveBeenCalledWith(
-    'https://enx.example.test/auth/logto/callback?code=test&state=state'
-  )
-})
+    handleSignInCallback.mockResolvedValue(
+      `https://enx.example.test${destination}`
+    )
+    const callback = await GET(
+      req('/auth/logto/callback?code=test&state=state'),
+      context('callback')
+    )
+    expect(callback.headers.get('location')).toBe(
+      `https://enx.example.test${destination}`
+    )
+    expect(handleSignInCallback).toHaveBeenCalledWith(
+      'https://enx.example.test/auth/logto/callback?code=test&state=state'
+    )
+  }
+)
 
 it('reports callback failure without exposing the provider error', async () => {
   handleSignInCallback.mockRejectedValue(new Error('internal details'))
@@ -96,6 +110,19 @@ it('reports callback failure without exposing the provider error', async () => {
   expect(result.status).toBe(400)
   expect(await result.text()).not.toContain('internal details')
 })
+
+it.each(['clerk', 'none'])(
+  'guards both Logto entry routes under %s',
+  async (provider) => {
+    process.env.AUTH_PROVIDER = provider
+    process.env.LOGTO_WECHAT_ENABLED = 'true'
+    for (const action of ['sign-in', 'sign-up']) {
+      const result = await GET(req(`/auth/logto/${action}`), context(action))
+      expect(result.status).toBe(404)
+    }
+    expect(handleSignIn).not.toHaveBeenCalled()
+  }
+)
 
 it('returns the selected authenticated session and resource access token, and signs out through the SDK', async () => {
   getLogtoContext.mockResolvedValue({
