@@ -3,6 +3,9 @@
     "explanationLanguageSwitch": "Show explanation language switches",
     "explanationLanguageSwitchSaveError": "Couldn't save the explanation language switch."
   },
+  "Link": {
+    "opensInNewTab": "(opens in a new tab)"
+  },
   "SiteHeader": {
     "mainNav": "Main",
     "addToChrome": "Add to Chrome"
@@ -232,7 +235,6 @@
     "allSet": "You're all set",
     "finishedHelp": "On any English article, click the {site} icon in your toolbar, then press the <chip></chip> button.",
     "somethingToRead": "Something to read",
-    "opensInNewTab": "(opens in a new tab)",
     "dashboard": "Go to your dashboard",
     "sampleArticleLabel": "Sample article"
   },

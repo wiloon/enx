@@ -901,6 +901,7 @@ function ReadingChoices({
   onDashboard?: (event: MouseEvent<HTMLAnchorElement>) => void
 }) {
   const t = useTranslations('Welcome')
+  const linkCopy = useTranslations('Link')
   return (
     <>
       <div className="space-y-2">
@@ -919,7 +920,7 @@ function ReadingChoices({
                   className="ml-1 inline size-3.5"
                   aria-hidden="true"
                 />
-                <span className="sr-only"> {t('opensInNewTab')}</span>
+                <span className="sr-only"> {linkCopy('opensInNewTab')}</span>
               </a>
               <span className="text-muted-foreground">
                 {' '}
