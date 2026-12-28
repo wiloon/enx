@@ -18,9 +18,14 @@ export const ANCHOR_CONTEXT_CHARS = 32
 export const FEATURE_BUDGET_BYTES = 4 * 1024 * 1024
 export const SHARED_QUOTA_BYTES = 10 * 1024 * 1024
 
-// Pinned sentences (#899) join the book record next to its position.
+export interface PinnedSentence {
+  id: string
+  anchor: ReadingAnchor
+}
+
 export interface BookRecord {
   position: ReadingAnchor
+  pins?: PinnedSentence[]
   /** Last open or write, epoch ms; the least recent book is evicted first. */
   touchedAt: number
 }

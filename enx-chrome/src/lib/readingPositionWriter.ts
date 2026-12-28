@@ -41,7 +41,17 @@ export interface ReadingPositionWriterDeps {
 export type WriteFailure =
   AnchorRejection | 'signed-out' | 'storage-full' | 'write-failed'
 
-export type WriteResult = { ok: true } | { ok: false; code: WriteFailure }
+type Failure<Code extends string> = { ok: false; code: Code }
+export type WriteResult = { ok: true } | Failure<WriteFailure>
+type PinFailure = WriteFailure | 'disabled' | 'unavailable'
+export type UnpinResult = { ok: true } | Failure<PinFailure>
+export type PinResult =
+  { ok: true; pinId: string } | Failure<PinFailure | 'pin-limit'>
+
+interface AccountFence {
+  subject: () => Promise<string | null>
+  current: () => boolean
+}
 
 export type OpenResult =
   | { ok: true; position: ReadingAnchor | null }
@@ -85,38 +95,87 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     )
   }
 
-  const persist = (
+  const mutate = <Result extends { ok: true } | Failure<string>>(
     userId: string,
-    bookKey: string,
-    anchor: ReadingAnchor
-  ): Promise<WriteResult> =>
+    update: (books: UserBooks) => { next?: UserBooks; result: Result },
+    account?: AccountFence
+  ): Promise<
+    Result | Failure<'storage-full' | 'write-failed' | 'signed-out'>
+  > =>
     serialized(async () => {
       const key = storageKeyFor(userId)
       try {
-        const next = withPosition(
-          await readBooks(userId),
-          bookKey,
-          anchor,
-          now()
-        )
+        const { next, result } = update(await readBooks(userId))
+        if (!next) return result
         if (!(await fitsBudget(key, next))) {
           console.warn('Reading position not saved: storage-full')
           return { ok: false, code: 'storage-full' }
         }
+        if (
+          account &&
+          ((await account.subject()) !== userId || !account.current())
+        ) {
+          return { ok: false, code: 'signed-out' }
+        }
         await storage.set(key, next)
-        return { ok: true }
+        return result
       } catch {
         console.warn('Reading position not saved: write-failed')
         return { ok: false, code: 'write-failed' }
       }
     })
 
+  const pin = (
+    userId: string,
+    bookKey: string,
+    anchor: ReadingAnchor,
+    id: string,
+    account: AccountFence
+  ) =>
+    mutate<PinResult>(
+      userId,
+      books => {
+        const pins = books.books[bookKey]?.pins ?? []
+        if (pins.length >= 100)
+          return { result: { ok: false, code: 'pin-limit' } }
+        const next = withPosition(books, bookKey, anchor, now())
+        if (!next.books[bookKey])
+          return { result: { ok: false, code: 'write-failed' } }
+        next.books[bookKey].pins = [...pins, { id, anchor }]
+        return { next, result: { ok: true, pinId: id } }
+      },
+      account
+    )
+
+  const unpin = (
+    userId: string,
+    bookKey: string,
+    id: string,
+    account: AccountFence
+  ) =>
+    mutate<UnpinResult>(
+      userId,
+      current => {
+        const next = withOpened(current, bookKey, now())
+        const pins = next?.books[bookKey].pins
+        if (!next || !pins?.some(pin => pin.id === id)) {
+          return { result: { ok: false, code: 'unavailable' } }
+        }
+        next.books[bookKey].pins = pins.filter(pin => pin.id !== id)
+        return { next, result: { ok: true } }
+      },
+      account
+    )
+
   const flushOne = (id: string) => {
     const entry = pending.get(id)
     if (!entry) return
     pending.delete(id)
     clearTimeout(entry.timer)
-    const write = persist(entry.userId, entry.bookKey, entry.anchor)
+    const write = mutate<WriteResult>(entry.userId, books => ({
+      next: withPosition(books, entry.bookKey, entry.anchor, now()),
+      result: { ok: true },
+    }))
     inFlight.add(write)
     void write.then(result => {
       entry.waiters.forEach(resolve => resolve(result))
@@ -195,7 +254,7 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     })
   }
 
-  return { record, flush, openForUser }
+  return { record, flush, openForUser, pin, unpin }
 }
 
 export type ReadingPositionWriter = ReturnType<
