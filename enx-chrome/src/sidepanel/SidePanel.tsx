@@ -19,6 +19,8 @@ import {
 } from '@/lib/phraseConfirmPosition'
 import '@/index.css'
 import CurrentExplanationLanguage from './CurrentExplanationLanguage'
+import { SentencePin } from './SentencePin'
+import { pinnedSentencesEnabled } from '@/config/pinnedSentences'
 import { usePanelExplanationLanguage } from '@/hooks/usePanelExplanationLanguage'
 import {
   ArrowPathRoundedSquareIcon,
@@ -1096,6 +1098,13 @@ function SentenceBlock({
         )}
       </div>
 
+      {pinnedSentencesEnabled() && (
+        <SentencePin
+          key={entry.sourceClaimOrder}
+          source={entry.source}
+          sentence={entry.sentence}
+        />
+      )}
       <div className="border-t border-border pt-3">
         {entry.status === 'loading' && (
           <LoadingSkeleton

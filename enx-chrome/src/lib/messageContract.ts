@@ -28,7 +28,11 @@ import type {
 } from '@/lib/panelAccountFence'
 import type { PopupSummary } from '@/lib/popupSummary'
 import type { PronunciationRecordingReply } from '@/lib/pronunciationRecording'
-import type { WriteResult } from '@/lib/readingPositionWriter'
+import type {
+  PinResult,
+  UnpinResult,
+  WriteResult,
+} from '@/lib/readingPositionWriter'
 import type { ResumeOpenResult } from '@/lib/readingPositionResume'
 import type { PreferenceChanges, PreferencesResult } from '@/lib/serverPreferences'
 import type { SessionLossCause } from '@/lib/signedOut'
@@ -152,6 +156,21 @@ export interface BackgroundExchanges {
       }
     >,
     BackgroundResponse
+  >
+  pinSentence: Exchange<
+    ByType<
+      'pinSentence',
+      {
+        source: NonNullable<PendingSentenceContext['source']>
+        sentence: string
+        occurredAt: number
+      }
+    >,
+    PinResult
+  >
+  unpinSentence: Exchange<
+    ByType<'unpinSentence', { owner: string; bookKey: string; pinId: string }>,
+    UnpinResult
   >
   recordPageWordLookup: Exchange<
     ByType<
@@ -610,6 +629,8 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'recordWordLookup',
   'openSentencePanel',
   'locateSentence',
+  'pinSentence',
+  'unpinSentence',
   'getExplanationLanguage',
   'recordPageWordLookup',
   'recordReadingPosition',

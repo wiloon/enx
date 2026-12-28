@@ -2,6 +2,7 @@
 // Error reporting is src/lib/errorReporting.ts: a scoped client, never Sentry.init.
 
 import {
+  hasCapturedSentenceDocument,
   ownsSentenceSource,
   validatedSentenceSource,
 } from '@/lib/readingAnchor'
@@ -19,6 +20,7 @@ import {
 import { loadWorkerSdk } from './sentrySdk'
 import { createEnvelopeForwarder } from './sentryForwarder'
 import { readBuildEnv } from '@/config/buildEnv'
+import { pinnedSentencesEnabled } from '@/config/pinnedSentences'
 import {
   createDictionaryCache,
   openDictionaryCache,
@@ -475,6 +477,26 @@ const makeReadingPositionWriter = () =>
     currentUserId: signedInUserId,
   })
 let readingPositions = makeReadingPositionWriter()
+
+const senderPanelTab = (sender: chrome.runtime.MessageSender) =>
+  sender.url?.split('?')[0] === chrome.runtime.getURL('sidepanel.html')
+    ? panelTabIdFromUrl(sender.url)
+    : undefined
+
+const canUseOwningPanel = async (
+  tabId: number,
+  sender: chrome.runtime.MessageSender
+) => {
+  try {
+    return mayLocateOwningTab(
+      tabId,
+      await chrome.tabs.query({}),
+      sender.tab?.id
+    )
+  } catch {
+    return false
+  }
+}
 
 // What each tab hears about an invalidation (#236). A lost session keeps an
 // open word popover, signed out; `cause` tells a confirmed 401 (error badge)
@@ -1396,7 +1418,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return await handleRecordWordLookup(request.wordId || '')
 
         case 'locateSentence': {
-          const tabId = panelTabIdFromUrl(sender.url)
+          const tabId = senderPanelTab(sender)
           const source = validatedSentenceSource(
             request.source,
             request.sentence
@@ -1405,28 +1427,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           const account = captureAuthenticatedAccount()
           if (
             tabId === undefined ||
-            sender.url?.split('?')[0] !==
-              chrome.runtime.getURL('sidepanel.html') ||
             tabId !== request.source?.tabId ||
-            typeof documentId !== 'string' ||
-            !documentId ||
-            !Number.isInteger(frameId) ||
-            frameId < 0 ||
+            !hasCapturedSentenceDocument(request.source) ||
             !source ||
             !ownsSentenceSource(source, await account.subject()) ||
             !account.current()
           )
             return { success: false }
-          let tabs: chrome.tabs.Tab[]
-          try {
-            tabs = await chrome.tabs.query({})
-          } catch {
-            return { success: false }
-          }
-          if (
-            !account.current() ||
-            !mayLocateOwningTab(tabId, tabs, sender.tab?.id)
-          )
+          if (!(await canUseOwningPanel(tabId, sender)) || !account.current())
             return { success: false }
           try {
             const reply = await sendToTab(
@@ -1471,6 +1479,48 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         // ADR-081/082: tabs send each action at once; the writer debounces.
         case 'recordReadingPosition':
           return await readingPositions.record(request.bookKey, request.anchor)
+
+        case 'pinSentence':
+        case 'unpinSentence': {
+          if (!pinnedSentencesEnabled()) return { ok: false, code: 'disabled' }
+          const account = captureAuthenticatedAccount()
+          const tabId = senderPanelTab(sender)
+          const unpin = messageType === 'unpinSentence'
+          const source = unpin
+            ? undefined
+            : validatedSentenceSource(request.source, request.sentence)
+          const validTarget = unpin
+            ? typeof request.bookKey === 'string' && typeof request.pinId === 'string'
+            : source && tabId === request.source?.tabId &&
+              hasCapturedSentenceDocument(request.source) &&
+              Number.isFinite(request.occurredAt)
+          if (
+            tabId === undefined || !validTarget ||
+            !(await canUseOwningPanel(tabId, sender))
+          ) {
+            return { ok: false, code: 'unavailable' }
+          }
+          const subject = await account.subject()
+          const owner = unpin ? request.owner : source?.owner
+          if (!subject || owner !== subject || !account.current()) {
+            return { ok: false, code: 'signed-out' }
+          }
+          if (!source) {
+            return await readingPositions.unpin(
+              subject,
+              request.bookKey,
+              request.pinId,
+              account
+            )
+          }
+          return await readingPositions.pin(
+            subject,
+            source.bookKey,
+            { ...source.anchor, occurredAt: request.occurredAt },
+            crypto.randomUUID(),
+            account
+          )
+        }
 
         case 'openReadingPosition':
           return await readingPositionHandoff.open(request.bookKey, sender)
@@ -2440,7 +2490,6 @@ const handleOpenSentencePanel = async (
     : validatedSentenceSource(rawSource, sentence)
   const account = captureAuthenticatedAccount()
   const subject = source?.owner ? account.subject() : Promise.resolve(null)
-  const { documentId, frameId } = sender
   const context: PendingSentenceContext = {
     word,
     sentence,
@@ -2460,12 +2509,9 @@ const handleOpenSentencePanel = async (
         source &&
         account.current() &&
         ownsSentenceSource(source, confirmed) &&
-        typeof documentId === 'string' &&
-        documentId &&
-        typeof frameId === 'number' &&
-        Number.isInteger(frameId) &&
-        frameId >= 0
+        hasCapturedSentenceDocument(sender)
       ) {
+        const { documentId, frameId } = sender
         context.source = { ...source, tabId, documentId, frameId }
       }
       await chrome.storage.session.set({ [pendingSentenceKey(tabId)]: context })

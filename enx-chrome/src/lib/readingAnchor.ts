@@ -158,3 +158,17 @@ export function ownsSentenceSource(
 ): boolean {
   return Boolean(subject && source?.owner === subject)
 }
+
+export function hasCapturedSentenceDocument(source?: {
+  frameId?: number
+  documentId?: string
+}): source is { frameId: number; documentId: string } {
+  const { frameId, documentId } = source ?? {}
+  return (
+    typeof documentId === 'string' &&
+    documentId.length > 0 &&
+    typeof frameId === 'number' &&
+    Number.isInteger(frameId) &&
+    frameId >= 0
+  )
+}

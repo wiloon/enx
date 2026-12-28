@@ -310,6 +310,120 @@ describe('SidePanel shared history (ADR-090)', () => {
     expect(within(panel.root).queryByText(locateError)).toBeNull()
   })
 
+  it.each([
+    [{ ok: true, pinId: 'saved' }, 'Pinned'],
+    [
+      { ok: false, code: 'pin-limit' },
+      'Unpin a sentence from this book, then try again.',
+    ],
+    [
+      { ok: false, code: 'storage-full' },
+      'Free extension storage, then try again.',
+    ],
+    [
+      { ok: false, code: 'write-failed' },
+      'Could not pin the sentence. Try again.',
+    ],
+  ])(
+    'uses the captured source and displays the pin reply %j',
+    async (reply, feedback) => {
+      process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+      try {
+        const { root } = await mountLoadedSentence()
+        mockSendMessage.mockResolvedValueOnce(reply)
+        const actionTime = Date.now()
+        fireEvent.click(
+          within(root).getByRole('button', { name: 'Pin', exact: true })
+        )
+        expect(mockSendMessage).toHaveBeenCalledWith({
+          type: 'pinSentence',
+          source: sentenceSource(locateSentence),
+          sentence: locateSentence,
+          occurredAt: expect.any(Number),
+        })
+        const request = mockSendMessage.mock.lastCall?.[0]
+        expect(request.occurredAt).toBeGreaterThanOrEqual(actionTime)
+        expect(await within(root).findByText(feedback)).toBeVisible()
+      } finally {
+        delete process.env.VITE_PINNED_SENTENCES_ENABLED
+      }
+    }
+  )
+
+  it.each(['signed-out', 'unavailable'])(
+    'retries pinning the captured sentence after the %s reply',
+    async code => {
+      process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+      try {
+        const { root } = await mountLoadedSentence()
+        const card = within(root)
+        const pin = card.getByRole('button', { name: 'Pin', exact: true })
+        const message = 'Pinning is unavailable for this sentence.'
+
+        mockSendMessage.mockResolvedValueOnce({ ok: false, code })
+        fireEvent.click(pin)
+        expect(await card.findByText(message)).toBeVisible()
+        expect(pin).toBeEnabled()
+
+        mockSendMessage.mockResolvedValueOnce({ ok: true, pinId: 'saved' })
+        fireEvent.click(pin)
+        expect(card.queryByText(message)).toBeNull()
+        expect(
+          mockSendMessage.mock.calls.filter(
+            ([request]) => request?.type === 'pinSentence'
+          )
+        ).toHaveLength(2)
+        expect(mockSendMessage).toHaveBeenLastCalledWith({
+          type: 'pinSentence',
+          source: sentenceSource(locateSentence),
+          sentence: locateSentence,
+          occurredAt: expect.any(Number),
+        })
+        expect(await card.findByRole('button', { name: 'Pinned' })).toBeDisabled()
+      } finally {
+        delete process.env.VITE_PINNED_SENTENCES_ENABLED
+      }
+    }
+  )
+
+  it.each(['unlocatable', 'incomplete', 'oversized'])(
+    'shows pinning as unavailable for an %s source',
+    async kind => {
+      process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+      try {
+        const { root } = mountPanel()
+        await within(root).findByTestId('sidepanel-empty-state')
+        const sentence = kind === 'oversized' ? 'é'.repeat(513) : locateSentence
+        const source = sentenceSource(sentence)
+        if (kind === 'incomplete') source.owner = undefined
+        publishSentence(sentence, kind === 'unlocatable' ? undefined : source)
+        expect(
+          await within(root).findByText(
+            'Pinning is unavailable for this sentence.'
+          )
+        ).toBeVisible()
+        expect(
+          within(root).queryByRole('button', { name: 'Pin', exact: true })
+        ).toBeNull()
+        expect(mockSendMessage).not.toHaveBeenCalledWith(
+          expect.objectContaining({ type: 'pinSentence' })
+        )
+      } finally {
+        delete process.env.VITE_PINNED_SENTENCES_ENABLED
+      }
+    }
+  )
+
+  it('hides pin controls with the flag off', async () => {
+    const { root } = await mountLoadedSentence()
+    expect(
+      within(root).queryByRole('button', { name: 'Pin', exact: true })
+    ).toBeNull()
+    expect(
+      within(root).queryByText('Pinning is unavailable for this sentence.')
+    ).toBeNull()
+  })
+
   it('clears the Locate error when a resend replaces the source', async () => {
     const panel = await mountFailedLocate()
 
