@@ -111,6 +111,10 @@ const storedBooks = (key = KEY_A) =>
 const storedSentence = (bookKey = BOOK, key = KEY_A) =>
   storedBooks(key)?.[bookKey]?.position.sentence
 
+afterEach(() => {
+  delete process.env.VITE_PINNED_SENTENCES_ENABLED
+})
+
 beforeEach(() => {
   jest.useFakeTimers()
   jest.clearAllMocks()
@@ -166,7 +170,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  delete process.env.VITE_PINNED_SENTENCES_ENABLED
   jest.clearAllTimers()
   jest.useRealTimers()
 })
