@@ -86,8 +86,8 @@ const enable = async () => {
 
 it.each(['wrong source', 'no roots'])('rejects a panel jump with %s', async reason => {
   document.body.innerHTML = page()
-  if (reason === 'no roots') await loadContentScript()
-  else await enable()
+  await enable()
+  if (reason === 'no roots') document.querySelector('article')!.remove()
   const anchor = anchorOf(RESIDENCE)
   if (reason === 'wrong source') anchor.sourceUrl = 'https://standardebooks.org/other'
   expect(await sendToContent({
