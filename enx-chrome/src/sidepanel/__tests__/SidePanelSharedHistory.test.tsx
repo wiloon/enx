@@ -324,10 +324,6 @@ describe('SidePanel shared history (ADR-090)', () => {
       { ok: false, code: 'write-failed' },
       'Could not pin the sentence. Try again.',
     ],
-    [
-      { ok: false, code: 'signed-out' },
-      'Pinning is unavailable for this sentence.',
-    ],
   ])(
     'uses the captured source and displays the pin reply %j',
     async (reply, feedback) => {
@@ -348,6 +344,42 @@ describe('SidePanel shared history (ADR-090)', () => {
         const request = mockSendMessage.mock.lastCall?.[0]
         expect(request.occurredAt).toBeGreaterThanOrEqual(actionTime)
         expect(await within(root).findByText(feedback)).toBeVisible()
+      } finally {
+        delete process.env.VITE_PINNED_SENTENCES_ENABLED
+      }
+    }
+  )
+
+  it.each(['signed-out', 'unavailable'])(
+    'retries pinning the captured sentence after the %s reply',
+    async code => {
+      process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+      try {
+        const { root } = await mountLoadedSentence()
+        const card = within(root)
+        const pin = card.getByRole('button', { name: 'Pin', exact: true })
+        const message = 'Pinning is unavailable for this sentence.'
+
+        mockSendMessage.mockResolvedValueOnce({ ok: false, code })
+        fireEvent.click(pin)
+        expect(await card.findByText(message)).toBeVisible()
+        expect(pin).toBeEnabled()
+
+        mockSendMessage.mockResolvedValueOnce({ ok: true, pinId: 'saved' })
+        fireEvent.click(pin)
+        expect(card.queryByText(message)).toBeNull()
+        expect(
+          mockSendMessage.mock.calls.filter(
+            ([request]) => request?.type === 'pinSentence'
+          )
+        ).toHaveLength(2)
+        expect(mockSendMessage).toHaveBeenLastCalledWith({
+          type: 'pinSentence',
+          source: sentenceSource(locateSentence),
+          sentence: locateSentence,
+          occurredAt: expect.any(Number),
+        })
+        expect(await card.findByRole('button', { name: 'Pinned' })).toBeDisabled()
       } finally {
         delete process.env.VITE_PINNED_SENTENCES_ENABLED
       }

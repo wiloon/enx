@@ -29,11 +29,12 @@ export function SentencePin({
     source &&
     hasCapturedSentenceDocument(source) &&
     validatedSentenceSource(source, sentence)?.owner
-  const feedback = !canPin
-    ? unavailable
-    : result?.ok === false
-      ? messages[result.code]
-      : undefined
+  const failure = result?.ok === false ? result.code : undefined
+  const feedback = !canPin ? unavailable : failure && messages[failure]
+  const cannotRetry =
+    failure === 'disabled' ||
+    failure === 'invalid-anchor' ||
+    failure === 'sentence-too-large'
   const pin = async () => {
     if (!canPin || saving || result?.ok) return
     setSaving(true)
@@ -59,7 +60,7 @@ export function SentencePin({
         <button
           type="button"
           className="rounded px-2 py-1 text-sm text-brand hover:bg-brand-muted focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
-          disabled={saving || result?.ok || feedback === unavailable}
+          disabled={saving || result?.ok || cannotRetry}
           onClick={() => void pin()}
         >
           {result?.ok ? 'Pinned' : saving ? 'Pinning…' : 'Pin'}
