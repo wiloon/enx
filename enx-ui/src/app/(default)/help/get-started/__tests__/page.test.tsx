@@ -23,13 +23,22 @@ it('explains pinning, sign-in and a user-initiated first lookup', () => {
   expect(screen.getByText(/Click the Catglish icon/)).toHaveTextContent(
     'Read with Catglish'
   )
-  expect(screen.getByText(/Click a word you/)).toHaveTextContent('meaning')
+  expect(screen.getByText(/Click a word you/)).toHaveTextContent(
+    'dictionary definition'
+  )
+  expect(
+    screen.getByText(/On another supported English article/)
+  ).toHaveTextContent('Read with Catglish')
   expect(screen.getAllByText(/Screenshot coming soon:/)).toHaveLength(3)
 })
 
 it('links the first lookup to the word popover guide', () => {
   render(<GetStartedPage />)
-  expect(
-    screen.getByRole('link', { name: 'Look up words while reading' })
-  ).toHaveAttribute('href', '/help/word-lookup')
+  const guide = screen.getByRole('link', {
+    name: 'Look up words while reading',
+  })
+  expect(guide).toHaveAttribute('href', '/help/word-lookup')
+  expect(guide.parentElement).toHaveTextContent(
+    'translate a sentence, close the side panel'
+  )
 })

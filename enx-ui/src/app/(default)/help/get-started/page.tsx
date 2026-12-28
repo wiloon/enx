@@ -72,21 +72,23 @@ export default function GetStartedPage() {
           4. Look up your first word
         </h2>
         <p>
-          Click a word you don’t know in the sample article to see its meaning.
-          Words you look up join your Word List so you can return to them later.
+          Click a word you don’t know in the sample article to see its
+          dictionary definition. Words you look up join your Word List so you
+          can return to them later.
         </p>
         <HelpScreenshot
           file="get-started/word-lookup.png"
           caption="A word’s meaning shown beside the selected word in the sample article."
         />
         <p>
-          On another English article, click the toolbar icon and choose{' '}
-          <strong>Read with {SITE.name}</strong> again to start reading with it
-          on that page.
+          On another supported English article, click the toolbar icon and
+          choose <strong>Read with {SITE.name}</strong> again to start reading
+          with it on that page.
         </p>
         <p>
           <Link href="/help/word-lookup">Look up words while reading</Link> to
-          learn how to use and dismiss the word popover.
+          learn how to translate a sentence, close the side panel, or turn off
+          underlines.
         </p>
         <p>
           If you have already completed or skipped setup, Welcome may show the

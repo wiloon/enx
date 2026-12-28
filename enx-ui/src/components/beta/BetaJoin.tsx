@@ -80,6 +80,7 @@ const QUERY_OPTIONS = {
 // two never disagree. Nothing is claimed without a click.
 export default function BetaJoin({ token }: { token: string }) {
   const t = useTranslations('BetaJoin')
+  const linkCopy = useTranslations('Link')
   const locale = useLocale() as UiLanguage
   const defaultLanguage = currentUiDefaultLanguage()
   const queryClient = useQueryClient()
@@ -302,20 +303,22 @@ export default function BetaJoin({ token }: { token: string }) {
         <footer className="space-y-2 text-sm text-muted-foreground">
           <p>{t('supportingBenefits')}</p>
           <div className="flex flex-wrap gap-x-4 gap-y-2">
-            <a
-              href={hrefInUiLanguage('/beta', locale, defaultLanguage)}
-              target="_blank"
-              rel="noreferrer"
-              className={linkClass}
-            >
-              {t('info')}
-            </a>
-            <Link
-              href={hrefInUiLanguage('/', locale, defaultLanguage)}
-              className={linkClass}
-            >
-              {t('learnMore')}
-            </Link>
+            {(
+              [
+                ['info', '/beta'],
+                ['learnMore', '/#compare'],
+              ] as const
+            ).map(([label, href]) => (
+              <a
+                key={label}
+                href={hrefInUiLanguage(href, locale, defaultLanguage)}
+                target="_blank"
+                rel="noreferrer"
+                className={linkClass}
+              >
+                {t(label)} {linkCopy('opensInNewTab')}
+              </a>
+            ))}
           </div>
         </footer>
       )}

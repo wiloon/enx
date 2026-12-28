@@ -1,31 +1,9 @@
 import { useTranslations } from 'next-intl'
-import FeatureRows, { type Feature } from './FeatureRows'
+import FeatureRows from './FeatureRows'
+import { sentenceTranslationImage } from './landingImages'
 
 export default function Comparison() {
   const t = useTranslations('Landing.Comparison')
-  // Catglish against two categories of tool. No competitor is named (#1163).
-  const differences: Feature[] = [
-    {
-      title: t('lookupTitle'),
-      body: t('lookupBody'),
-      imageAlt: t('lookupAlt'),
-      image: {
-        src: '/landing/vs-lookup-extension.svg',
-        width: 720,
-        height: 440,
-      },
-    },
-    {
-      title: t('translatorTitle'),
-      body: t('translatorBody'),
-      imageAlt: t('translatorAlt'),
-      image: {
-        src: '/landing/vs-full-page-translator.svg',
-        width: 720,
-        height: 440,
-      },
-    },
-  ]
   return (
     <section
       id="compare"
@@ -34,7 +12,16 @@ export default function Comparison() {
       <h2 className="text-center text-3xl font-bold tracking-tight">
         {t('heading')}
       </h2>
-      <FeatureRows rows={differences} />
+      <FeatureRows
+        rows={[
+          {
+            title: t('walkthroughTitle'),
+            body: t('walkthroughBody'),
+            imageAlt: t('walkthroughAlt'),
+            image: sentenceTranslationImage,
+          },
+        ]}
+      />
     </section>
   )
 }

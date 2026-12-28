@@ -153,34 +153,91 @@ test('the invitation switches languages in place and localizes its destinations'
   ).toBeVisible()
 
   const timeOrigin = await page.evaluate(() => performance.timeOrigin)
-  await switchLanguage.click()
-  await expect(main.getByRole('heading', { level: 1 })).toHaveText(
-    'Catglish 封闭内测'
-  )
-  await expect(page).toHaveURL(RETURN_PATH)
-  expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
+  for (const {
+    language,
+    prefix,
+    title,
+    accountAction,
+    details,
+    betaTitle,
+    learnMore,
+    walkthrough,
+  } of [
+    {
+      language: 'en',
+      prefix: '',
+      title: 'Catglish closed beta',
+      accountAction: 'Create account',
+      details: 'Full beta details (opens in a new tab)',
+      betaTitle: 'Catglish Beta',
+      learnMore: 'Learn more about Catglish (opens in a new tab)',
+      walkthrough: 'How Catglish is different',
+    },
+    {
+      language: 'zh',
+      prefix: '/zh',
+      title: 'Catglish 封闭内测',
+      accountAction: '注册账号',
+      details: '查看内测详情 （在新标签页打开）',
+      betaTitle: 'Catglish 内测',
+      learnMore: '了解更多关于 Catglish 的信息 （在新标签页打开）',
+      walkthrough: 'Catglish 有什么不同',
+    },
+  ]) {
+    if (language === 'zh') await switchLanguage.click()
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText(title)
+    await expect(page).toHaveURL(RETURN_PATH)
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
+
+    for (const [name, href, heading] of [
+      [details, `${prefix}/beta`, betaTitle],
+      [learnMore, `${prefix || '/'}#compare`, walkthrough],
+    ]) {
+      const [tab] = await Promise.all([
+        page.waitForEvent('popup'),
+        main.getByRole('link', { name, exact: true }).click(),
+      ])
+      await expect(tab).toHaveURL(href)
+      await expect(tab.locator('html')).toHaveAttribute('lang', language)
+      await expect(
+        tab.getByRole('heading', { name: heading, exact: true })
+      ).toBeInViewport()
+      if (name === learnMore) {
+        const image = tab.locator('#compare').getByRole('img')
+        await expect(image).toBeInViewport()
+        await expect
+          .poll(() =>
+            image.evaluate((img: HTMLImageElement) => img.naturalWidth)
+          )
+          .toBeGreaterThan(0)
+        expect(
+          await tab.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth
+          )
+        ).toBe(true)
+      }
+      await tab.close()
+      await expect(page).toHaveURL(RETURN_PATH)
+      await expect(
+        main.getByRole('link', { name: accountAction })
+      ).toHaveAttribute('href', '/sign-up?redirect_url=%2Fjoin%2Fabc')
+    }
+  }
+
   await expect(main.getByText('Spring beta')).toBeVisible()
   await expect(
-    main.getByText('在网上阅读英文时，可以结合上下文查词、翻译句子并保存生词。')
+    main.getByText(
+      '阅读英文时，点击单词即可查词，在侧边栏查看句子译文，还能在继续阅读时认出以前查过的词。'
+    )
   ).toBeVisible()
   await expect(
     main.getByText('1,200 积分，加入后 30 天内有效，可用于 AI 功能')
   ).toBeVisible()
   await expect(main.getByText('抢先体验新功能')).toBeVisible()
-  await expect(main.getByRole('link', { name: '注册账号' })).toHaveAttribute(
-    'href',
-    '/sign-up?redirect_url=%2Fjoin%2Fabc'
-  )
   await expect(main.getByRole('link', { name: '登录' })).toHaveAttribute(
     'href',
     '/sign-in?redirect_url=%2Fjoin%2Fabc'
   )
-  await expect(
-    main.getByRole('link', { name: '查看内测详情' })
-  ).toHaveAttribute('href', '/zh/beta')
-  await expect(
-    main.getByRole('link', { name: '了解更多关于 Catglish 的信息' })
-  ).toHaveAttribute('href', '/zh')
   await expect(header.getByRole('link', { name: /Catglish/ })).toHaveAttribute(
     'href',
     '/zh'
@@ -230,7 +287,7 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
   await previewRequest
   const main = page.getByRole('main')
   await expect(main.getByRole('status')).toHaveText('Checking your invitation…')
-  const details = main.getByRole('link', { name: 'Full beta details' })
+  const details = main.getByRole('link', { name: /Full beta details/ })
   await expect(details).toBeVisible()
   await expect(main.locator('[data-invite-placeholder]')).toHaveCount(2)
   await expect(main.getByText('Spring beta')).toHaveCount(0)
@@ -265,7 +322,7 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
   const signInBox = (await signIn.boundingBox())!
   const detailsBox = (await details.boundingBox())!
   const learnMore = main.getByRole('link', {
-    name: 'Learn more about Catglish',
+    name: /Learn more about Catglish/,
   })
   const learnMoreBox = (await learnMore.boundingBox())!
   const badgeBox = (await main
@@ -296,7 +353,7 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
   await expect(main.getByText(/Already have an account/)).toBeVisible()
   await expect(details).toHaveAttribute('href', '/beta')
   await expect(details).toHaveAttribute('target', '_blank')
-  await expect(learnMore).toHaveAttribute('href', '/')
+  await expect(learnMore).toHaveAttribute('href', '/#compare')
   await create.focus()
   await page.keyboard.press('Tab')
   await expect(signIn).toBeFocused()
@@ -323,7 +380,7 @@ test('a failed public preview keeps the same action layout when retried', async 
     main.getByText('Credits that pay for the AI features', { exact: true })
   ).toBeVisible()
   await expect(
-    main.getByRole('link', { name: 'Full beta details' })
+    main.getByRole('link', { name: /Full beta details/ })
   ).toBeVisible()
   await expect(
     main.getByRole('link', { name: /Create account|Sign in/ })
@@ -384,7 +441,7 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
     })
     const join = main.getByRole('button', { name: 'Join the beta' })
     await expect(
-      main.getByRole('link', { name: 'Full beta details' })
+      main.getByRole('link', { name: /Full beta details/ })
     ).toBeVisible()
     await expectActionLayout(main, prompt, join)
     expect(attempts).toBe(0)

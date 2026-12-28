@@ -1,5 +1,6 @@
 import { useTranslations } from 'next-intl'
 import FeatureRows, { type Feature } from './FeatureRows'
+import { sentenceTranslationImage } from './landingImages'
 
 export default function FeatureSection() {
   const t = useTranslations('Landing.Features')
@@ -29,11 +30,7 @@ export default function FeatureSection() {
       title: t('translateTitle'),
       body: t('translateBody'),
       imageAlt: t('translateAlt'),
-      image: {
-        src: '/landing/translate-sentence-illustration.webp',
-        width: 1605,
-        height: 980,
-      },
+      image: sentenceTranslationImage,
     },
     {
       title: t('meaningTitle'),

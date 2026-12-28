@@ -3,6 +3,9 @@
     "explanationLanguageSwitch": "Show explanation language switches",
     "explanationLanguageSwitchSaveError": "Couldn't save the explanation language switch."
   },
+  "Link": {
+    "opensInNewTab": "(opens in a new tab)"
+  },
   "SiteHeader": {
     "mainNav": "Main",
     "addToChrome": "Add to Chrome"
@@ -150,12 +153,9 @@
     },
     "Comparison": {
       "heading": "How Catglish is different",
-      "lookupTitle": "Not a lookup extension",
-      "lookupBody": "A lookup extension shows a definition and forgets the word when the popup closes. Catglish remembers every word you look up and underlines it the next time it appears, on any page.",
-      "lookupAlt": "With a lookup extension the word looks like any other next time; with Catglish it comes back underlined",
-      "translatorTitle": "Not a full-page translator",
-      "translatorBody": "A full-page translator hands you a Chinese page, and you stop reading English. Catglish has no full-page translation, on purpose: the page stays in English and you translate only the sentence you are stuck on.",
-      "translatorAlt": "A full-page translator turns the page into Chinese; Catglish keeps it in English and translates one sentence"
+      "walkthroughTitle": "Keep reading in English",
+      "walkthroughBody": "While you’re signed in and have AI access, read “A gentle breeze made the walk pleasant.” and click “breeze” once for its dictionary definition. Choose Translate sentence to see the translation in the side panel outside the article body. The original English sentence stays available as you read the translation, so you can close the panel and keep reading. In another supported article with reading and Highlight looked-up words enabled, you’ll see “breeze” underlined.",
+      "walkthroughAlt": "The English article shows “A gentle breeze made the walk pleasant.” beside a Catglish side panel with its Chinese translation."
     },
     "HowItWorks": {
       "heading": "How it works",
@@ -232,7 +232,6 @@
     "allSet": "You're all set",
     "finishedHelp": "On any English article, click the {site} icon in your toolbar, then press the <chip></chip> button.",
     "somethingToRead": "Something to read",
-    "opensInNewTab": "(opens in a new tab)",
     "dashboard": "Go to your dashboard",
     "sampleArticleLabel": "Sample article"
   },
@@ -268,7 +267,7 @@
     "loading": "Checking your invitation…",
     "existingAccount": "Already have an account?",
     "signedInAs": "Signed in as {email}",
-    "intro": "Look up words in context, translate sentences, and save vocabulary as you read English on the web.",
+    "intro": "Click a word to look it up, see sentence translations in the side panel, and recognize words you’ve looked up before as you keep reading in English.",
     "benefitsHeading": "What beta members get",
     "benefitCredits": "{amount, select, known {{credits, number} credits} other {Credits}}{expiry, select, never { that never expire and pay for the AI features} days {, valid for {days, plural, one {# day} other {# days}} after you join, that pay for the AI features} other { that pay for the AI features}}",
     "benefitFeatures": "New features early",

@@ -100,7 +100,9 @@ function expectPendingInvite() {
   for (const benefit of [copy.benefitFeatures, copy.supportingBenefits]) {
     expect(screen.getByText(benefit)).toBeInTheDocument()
   }
-  expect(screen.getByRole('link', { name: copy.info })).toBeInTheDocument()
+  expect(
+    screen.getByRole('link', { name: `${copy.info} ${en.Link.opensInNewTab}` })
+  ).toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent(
     'Checking your invitation…'
   )
@@ -146,19 +148,16 @@ describe('signed out', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'Catglish closed beta' })
     ).toBeInTheDocument()
-    expect(screen.getByText(en.BetaJoin.intro)).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Click a word to look it up, see sentence translations in the side panel, and recognize words you’ve looked up before as you keep reading in English.'
+      )
+    ).toBeInTheDocument()
     expect(
       screen.getByText(
         '500 credits that never expire and pay for the AI features'
       )
     ).toBeInTheDocument()
-    const details = screen.getByRole('link', { name: en.BetaJoin.info })
-    expect(details).toHaveAttribute('href', '/beta')
-    expect(details).toHaveAttribute('target', '_blank')
-    expect(
-      screen.getByRole('link', { name: 'Learn more about Catglish' })
-    ).toHaveAttribute('href', '/')
-
     const back = encodeURIComponent('/join/abc')
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
       'href',
@@ -214,7 +213,11 @@ describe('signed out', () => {
       ).toBeInTheDocument()
       expectActionLayout()
       expect(screen.getByText(en.BetaJoin.intro)).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: en.BetaJoin.info })).toBeVisible()
+      expect(
+        screen.getByRole('link', {
+          name: `${en.BetaJoin.info} ${en.Link.opensInNewTab}`,
+        })
+      ).toBeVisible()
       expect(
         screen.getByText('Credits that pay for the AI features')
       ).toBeInTheDocument()
@@ -300,16 +303,15 @@ describe('claimable invite', () => {
 
   afterEach(() => setRuntimeEnv({}))
 
-  // The info link resolves through hrefInUiLanguage: the deployment default
-  // language is unprefixed, the other one has a prefix (ADR-106 Decision 4).
   it.each([
-    ['en', en.BetaJoin, 'en', '/beta', 500],
-    ['zh', zh.BetaJoin, 'en', '/zh/beta', 250],
-    ['en', en.BetaJoin, 'zh', '/en/beta', 80],
-    ['zh', zh.BetaJoin, 'zh', '/beta', 1234],
+    ['en', 'en', '/beta', '/#compare', 500],
+    ['zh', 'en', '/zh/beta', '/zh#compare', 250],
+    ['en', 'zh', '/en/beta', '/en#compare', 80],
+    ['zh', 'zh', '/beta', '/#compare', 1234],
   ] as const)(
-    'shows the program, reward and info link in %s on a %s-default deployment',
-    async (language, copy, defaultLanguage, info, credits) => {
+    'shows the reward and localized new-tab links in %s on a %s-default deployment',
+    async (language, defaultLanguage, info, walkthrough, credits) => {
+      const copy = (language === 'en' ? en : zh).BetaJoin
       setRuntimeEnv({ UI_DEFAULT_LANGUAGE: defaultLanguage })
       api.getBetaInvite.mockResolvedValue({
         ...claimable,
@@ -325,10 +327,17 @@ describe('claimable invite', () => {
             : `${credits.toLocaleString('en-US')} 积分，永不过期，可用于 AI 功能`
         )
       ).toBeInTheDocument()
-      expect(screen.getByRole('link', { name: copy.info })).toHaveAttribute(
-        'href',
-        info
-      )
+      const cue =
+        language === 'en' ? '(opens in a new tab)' : '（在新标签页打开）'
+      for (const [label, href] of [
+        [copy.info, info],
+        [copy.learnMore, walkthrough],
+      ]) {
+        const link = screen.getByRole('link', { name: `${label} ${cue}` })
+        expect(link).toHaveTextContent(cue)
+        expect(link).toHaveAttribute('href', href)
+        expect(link).toHaveAttribute('target', '_blank')
+      }
       expect(screen.getByRole('button', { name: copy.join })).toBeEnabled()
       expect(
         await screen.findByText(
