@@ -1,13 +1,8 @@
-import Link from 'next/link'
 import SiteHeader from '@/components/site/SiteHeader'
 import SiteFooter from '@/components/site/SiteFooter'
 import { LEGAL } from '@/lib/legal'
-import {
-  currentEdition,
-  currentUiDefaultLanguage,
-  offeredUiLanguages,
-} from '@/lib/runtimeEnv'
-import { hrefInUiLanguage, offersLanguageChoice } from '@/lib/uiLanguage'
+import { currentEdition, currentUiDefaultLanguage } from '@/lib/runtimeEnv'
+import { hrefInUiLanguage } from '@/lib/uiLanguage'
 
 // Shared shell for the legal pages, in both languages. The prose is long, so
 // the typography lives here once rather than as the same dozen utility
@@ -29,14 +24,10 @@ export function legalHref(path: string, locale: Locale): string {
 const STRINGS = {
   en: {
     lastUpdated: 'Last updated',
-    otherLanguage: '中文',
-    otherLanguageLabel: 'Read this page in Chinese',
     translationNote: null as string | null,
   },
   zh: {
     lastUpdated: '最后更新',
-    otherLanguage: 'English',
-    otherLanguageLabel: '用英文阅读本页',
     // Says which version governs. Without this, two translations that drift
     // leave it genuinely unclear which one the reader agreed to.
     translationNote: '本页为英文版的中文翻译。两版如有出入，以中文版为准。',
@@ -50,8 +41,6 @@ export function LegalPage({
   title,
   intro,
   locale,
-  /** The unprefixed path of this document, e.g. "/privacy". */
-  enHref,
   chineseGoverns = false,
   lastUpdated = LEGAL.effectiveDate,
   children,
@@ -59,7 +48,6 @@ export function LegalPage({
   title: string
   intro: string
   locale: Locale
-  enHref: string
   /**
    * The China edition's privacy, terms and refund pages: the Chinese page is
    * the authoritative text, so only the English page carries a note. Other
@@ -77,7 +65,6 @@ export function LegalPage({
         ? CN_TRANSLATION_NOTE_EN
         : null
       : t.translationNote
-  const otherHref = legalHref(enHref, locale === 'en' ? 'zh' : 'en')
 
   return (
     <>
@@ -86,18 +73,7 @@ export function LegalPage({
         className="mx-auto max-w-3xl px-4 py-12 sm:px-6"
         lang={locale === 'zh' ? 'zh-Hans' : 'en'}
       >
-        <div className="flex items-start justify-between gap-4">
-          <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
-          {offersLanguageChoice(offeredUiLanguages()) && (
-            <Link
-              href={otherHref}
-              aria-label={t.otherLanguageLabel}
-              className="mt-1.5 shrink-0 rounded-md border px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground"
-            >
-              {t.otherLanguage}
-            </Link>
-          )}
-        </div>
+        <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
 
         <p className="mt-3 text-muted-foreground">{intro}</p>
         <p className="mt-2 text-sm text-muted-foreground">

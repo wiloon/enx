@@ -13,7 +13,6 @@ export default function DataSourcesZhPage() {
       title="数据来源"
       intro={`${SITE.name} 的单词释义来自第三方词典。本页说明这些来源及其许可，方便你了解一条释义从哪里来。`}
       locale="zh"
-      enHref="/data-sources"
     >
       <Section heading="English Wiktionary">
         <p>

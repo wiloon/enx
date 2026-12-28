@@ -108,7 +108,6 @@ export default function PrivacyPolicyZhPage() {
   return (
     <LegalPage
       locale="zh"
-      enHref="/privacy"
       title="隐私政策"
       chineseGoverns
       lastUpdated={LEGAL.privacyPolicyDate}

@@ -22,7 +22,7 @@ afterEach(() => setRuntimeEnv({}))
 
 const legalPage = () =>
   renderWithIntl(
-    <LegalPage title="Terms" intro="Intro" locale="en" enHref="/terms">
+    <LegalPage title="Terms" intro="Intro" locale="en">
       body
     </LegalPage>
   )

@@ -13,7 +13,6 @@ export default function DataSourcesPage() {
       title="Data sources"
       intro={`${SITE.name} looks up words from third-party dictionaries. This page names those sources and how they are licensed, so you can tell where a definition came from.`}
       locale="en"
-      enHref="/data-sources"
     >
       <Section heading="English Wiktionary">
         <p>

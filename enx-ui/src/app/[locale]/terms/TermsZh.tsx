@@ -39,7 +39,6 @@ export default function TermsZhPage() {
   return (
     <LegalPage
       locale="zh"
-      enHref="/terms"
       title="用户协议"
       chineseGoverns
       intro={
