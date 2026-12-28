@@ -34,6 +34,7 @@ jest.mock('@/lib/auth/selectPopupAuth', () => {
 import Popup from '../Popup'
 import { activationTop, popupActivationWorker } from '@/test/activationFixture'
 import { deferred } from '@/test/deferred'
+import { noReceiverError } from '@/test/frameMessaging'
 
 const send = () => chrome.tabs.sendMessage as jest.Mock
 let worker: ReturnType<typeof popupActivationWorker>['worker']
@@ -248,8 +249,24 @@ describe.each([
       : 'Something went wrong while processing this page.')
     expect(Boolean(screen.queryByRole('button', { name: 'Send report' })))
       .toBe(signedIn && !restricted)
-    expect(chrome.action.setBadgeText).not.toHaveBeenCalled()
   })
+})
+
+it('shows the blocked-page message without offering a report after verified discovery', async () => {
+  mockSignedIn = true
+  heldRun = Promise.reject(noReceiverError())
+  void heldRun.catch(() => {})
+  jest.mocked(chrome.scripting.executeScript).mockImplementation(async request => {
+    if (request.target.documentIds) throw new Error('Cannot inject into this document')
+    return [activationTop]
+  })
+
+  render(<Popup />)
+  fireEvent.click(await readWithCatglish())
+
+  expect(await screen.findByText("Catglish can't run on this page.")).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Send report' })).toBeNull()
+  expect(await readWithCatglish()).toBeEnabled()
 })
 
 it.each([

@@ -5354,6 +5354,31 @@ describe('background learning mode shortcut', () => {
     )
   })
 
+  it('leaves the badge alone when the shortcut cannot identify a restricted page', async () => {
+    jest.mocked(chrome.scripting.executeScript).mockRejectedValue(new Error('Cannot access a chrome:// URL'))
+
+    await onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
+
+    expect(chrome.scripting.executeScript).toHaveBeenCalledTimes(1)
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
+    expect(chrome.action.setBadgeText).not.toHaveBeenCalled()
+  })
+
+  it('clears the shortcut badge when injection is blocked on a verified document', async () => {
+    jest.mocked(chrome.tabs.sendMessage)
+      .mockResolvedValueOnce({ status: { status: 'off' } })
+      .mockRejectedValueOnce(noReceiverError())
+    jest.mocked(chrome.scripting.executeScript).mockImplementation(async request => {
+      if (request.target.documentIds) throw new Error('Cannot inject into this document')
+      return [activationTop]
+    })
+
+    await onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
+
+    expect(chrome.action.setBadgeText).toHaveBeenCalledTimes(1)
+    expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ tabId: 9, text: '' })
+  })
+
   it.each(['status', 'access'])('ignores a press across navigation during %s', async preflight => {
     const reached = deferred<void>()
     const resume = deferred<void>()
