@@ -268,7 +268,7 @@
     "loading": "Checking your invitation…",
     "existingAccount": "Already have an account?",
     "signedInAs": "Signed in as {email}",
-    "intro": "Look up words in context, translate sentences, and save vocabulary as you read English on the web.",
+    "intro": "Click a word to look it up, see sentence translations in the side panel, and recognize words you’ve looked up before as you keep reading in English.",
     "benefitsHeading": "What beta members get",
     "benefitCredits": "{amount, select, known {{credits, number} credits} other {Credits}}{expiry, select, never { that never expire and pay for the AI features} days {, valid for {days, plural, one {# day} other {# days}} after you join, that pay for the AI features} other { that pay for the AI features}}",
     "benefitFeatures": "New features early",

@@ -146,7 +146,11 @@ describe('signed out', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'Catglish closed beta' })
     ).toBeInTheDocument()
-    expect(screen.getByText(en.BetaJoin.intro)).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Click a word to look it up, see sentence translations in the side panel, and recognize words you’ve looked up before as you keep reading in English.'
+      )
+    ).toBeInTheDocument()
     expect(
       screen.getByText(
         '500 credits that never expire and pay for the AI features'
@@ -213,7 +217,11 @@ describe('signed out', () => {
         await screen.findByText(en.BetaJoin.notice[state])
       ).toBeInTheDocument()
       expectActionLayout()
-      expect(screen.getByText(en.BetaJoin.intro)).toBeInTheDocument()
+      expect(
+      screen.getByText(
+        'Click a word to look it up, see sentence translations in the side panel, and recognize words you’ve looked up before as you keep reading in English.'
+      )
+    ).toBeInTheDocument()
       expect(screen.getByRole('link', { name: en.BetaJoin.info })).toBeVisible()
       expect(
         screen.getByText('Credits that pay for the AI features')
