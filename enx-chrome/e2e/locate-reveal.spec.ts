@@ -12,7 +12,11 @@ const modules = [
   'lib/savedPagesStore',
   'lib/articleText',
   'lib/lineBreaks',
+  'lib/articleLanguage',
+  'lib/selectionLookup',
+  'lib/siteAdapters',
   'content/sentenceScroll',
+  'content/tomeshelfLocate',
   'content/localSentenceLocate',
 ]
 

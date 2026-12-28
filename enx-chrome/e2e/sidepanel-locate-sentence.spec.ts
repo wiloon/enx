@@ -4,6 +4,7 @@ import {
   activeSentenceText,
   afterNextFrames,
   clickWord,
+  dictionaryReads,
   enableLearningMode,
   mockBackendFetch,
   openSidePanel,
@@ -13,7 +14,13 @@ import {
   wordLookupPosts,
 } from './helpers'
 
-const cases = [
+const cases: Array<{
+  path: string
+  selector: string
+  word: string
+  paginated: boolean
+  spread?: 'same' | 'cross'
+}> = [
   {
     path: '/sentence-pairs.html',
     selector: '#pairs',
@@ -26,9 +33,16 @@ const cases = [
     word: 'heron',
     paginated: true,
   },
+  ...(['same', 'cross'] as const).map(spread => ({
+    path: `/tomeshelf-paginated.html?restored&sentence-marks&locate-v1=${spread}`,
+    selector: '#tomeshelf-content',
+    word: 'heron',
+    paginated: true,
+    spread,
+  })),
 ]
 
-for (const { path, selector, word, paginated } of cases) {
+for (const { path, selector, word, paginated, spread } of cases) {
   test(`Locate from history in ${path}`, async ({
     page,
     context,
@@ -52,16 +66,27 @@ for (const { path, selector, word, paginated } of cases) {
       page.evaluate(() => CSS.highlights.has('enx-active-sentence'))
     await expect.poll(mark).toBe(false)
     if (paginated) {
-      await page.locator(selector).evaluate(article => {
-        document.querySelector<HTMLElement>('#clip')!.style.width = '240px'
-        article.scrollLeft = 0
-      })
+      await page.locator(selector).evaluate(
+        (article, start) => {
+          document.querySelector<HTMLElement>('#clip')!.style.width = '240px'
+          article.scrollLeft = start
+        },
+        spread === 'same' ? 480 : 0
+      )
       await afterNextFrames(page)
+    }
+    if (paginated && spread !== 'same') {
       await page.locator(selector).evaluate(article => {
         article.addEventListener(
           'scroll',
           () => {
             article.setAttribute('data-locate-rebuilt', 'true')
+            if (article.hasAttribute('data-tomeshelf-locate')) {
+              article.setAttribute(
+                'data-locate-began-before-scroll',
+                String(article.hasAttribute('data-locate-request'))
+              )
+            }
             const paragraph = article.querySelector('p')!
             paragraph.replaceChildren(
               ...Array.from(paragraph.childNodes, node => node.cloneNode(true))
@@ -78,11 +103,15 @@ for (const { path, selector, word, paginated } of cases) {
     const position = await storedPosition(context, bookKey)
     const translations = await translatePosts(context)
     const lookups = await wordLookupPosts(context)
+    const definitions = await dictionaryReads(context)
     const locate = panel.getByRole('button', { name: 'Locate in article' })
+    const unavailable = panel.getByRole('status').filter({
+      hasText: /^Sentence location unavailable\.$/,
+    })
     await locate.click()
     await page.bringToFront()
     expect(await activeSentenceText(page)).toBe(sentence)
-    if (paginated) {
+    if (paginated && spread !== 'same') {
       await expect(page.locator(selector)).toHaveAttribute(
         'data-locate-rebuilt',
         'true'
@@ -111,14 +140,41 @@ for (const { path, selector, word, paginated } of cases) {
         })
       )
       .toBe(true)
+    if (spread) {
+      const article = page.locator(selector)
+      await expect(article).toHaveAttribute('data-locate-completion', /.+/)
+      const departure = spread === 'same' ? '480' : '0'
+      await expect(article).toHaveAttribute('data-locate-departure', departure)
+      if (spread === 'cross') {
+        await expect(article).toHaveAttribute(
+          'data-locate-began-before-scroll',
+          'true'
+        )
+      }
+      expect(await article.getAttribute('data-locate-settled')).toBe(
+        String(await article.evaluate(el => el.scrollLeft))
+      )
+      expect(
+        JSON.parse((await article.getAttribute('data-locate-completion'))!)
+      ).toEqual({
+        requestId: await article.getAttribute('data-locate-request'),
+        bookId: 'pagination-fixture',
+        document: 1,
+        render: 42,
+        token: 9,
+        block: 1,
+        offset: 141,
+      })
+    }
     expect(await translatePosts(context)).toEqual(translations)
     expect(await wordLookupPosts(context)).toEqual(lookups)
+    expect(await dictionaryReads(context)).toEqual(definitions)
     expect(await storedPosition(context, bookKey)).toEqual(position)
     await expect(page).toHaveURL(`${FIXTURE_ORIGIN}${path}`)
     await page.bringToFront()
     await page.keyboard.press('Escape')
     await expect.poll(mark).toBe(false)
-    if (paginated) {
+    if (paginated && !spread) {
       const article = page.locator(selector)
       await article.evaluate(el => {
         el.scrollLeft = 0
@@ -140,9 +196,7 @@ for (const { path, selector, word, paginated } of cases) {
       })
       await locate.click()
       await page.bringToFront()
-      await expect(panel.getByRole('status')).toHaveText(
-        'Sentence location unavailable.'
-      )
+      await expect(unavailable).toBeVisible()
       await expect
         .poll(() => article.evaluate(el => [el.scrollLeft, window.scrollY]))
         .toEqual([0, 37])
@@ -153,9 +207,7 @@ for (const { path, selector, word, paginated } of cases) {
     await enableLearningMode(page, extensionId)
     await locate.click()
     await expect(locate).toBeEnabled()
-    await expect(panel.getByRole('status')).toHaveText(
-      'Sentence location unavailable.'
-    )
+    await expect(unavailable).toBeVisible()
     await expect.poll(mark).toBe(false)
   })
 }

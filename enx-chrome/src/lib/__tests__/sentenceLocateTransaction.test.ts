@@ -1,3 +1,4 @@
+import { createLocalSentenceLocate } from '@/content/localSentenceLocate'
 import {
   createSentenceLocate,
   type LocateOperation,
@@ -343,5 +344,282 @@ it('captures fresh range targets once with their independent positions', async (
       { target: replacement, x: 11, y: 22 },
     ],
     expect.anything()
+  )
+})
+
+function tomeshelfFixture(
+  html = '<p data-tomeshelf-block="4">First Target. last</p>'
+) {
+  const f = fixture()
+  document.head.innerHTML =
+    '<meta name="generator" content="tomeshelf dev"><meta name="tomeshelf:book" content="book">'
+  f.root.id = 'tomeshelf-content'
+  Object.assign(f.root.dataset, {
+    tomeshelfLocate: '1',
+    tomeshelfRender: '12',
+    tomeshelfDocument: '2',
+  })
+  f.root.innerHTML = html
+  return { ...f, locate: createLocalSentenceLocate(f.deps).locate }
+}
+
+it('retries without revealing when Tomeshelf never acknowledges', async () => {
+  const f = tomeshelfFixture()
+  const ids: string[] = []
+  f.root.addEventListener('tomeshelf:locate-begin', event => {
+    ids.push((event as CustomEvent).detail.requestId)
+  })
+  jest.useFakeTimers()
+  try {
+    const result = f.locate(source)
+    await jest.advanceTimersByTimeAsync(50)
+    expect(await result).toBe(false)
+    expect(ids.length).toBeGreaterThan(1)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(f.deps.reveal).not.toHaveBeenCalled()
+    expect(f.deps.restore).not.toHaveBeenCalled()
+    expect(f.highlight()).toBe('prior')
+  } finally {
+    jest.useRealTimers()
+    document.head.replaceChildren()
+  }
+})
+
+function observeTomeshelf(article: HTMLElement, override = {}) {
+  const begins = jest.fn()
+  const complete = jest.fn()
+  const cancel = jest.fn()
+  article.addEventListener('tomeshelf:locate-begin', event => {
+    const detail = (event as CustomEvent).detail
+    begins(detail)
+    article.dispatchEvent(
+      new CustomEvent('tomeshelf:locate-ack', {
+        detail: {
+          ...detail,
+          bookId: 'book',
+          document: 2,
+          token: 7,
+          ...override,
+        },
+      })
+    )
+  })
+  article.addEventListener('tomeshelf:locate-complete', event => {
+    complete((event as CustomEvent).detail)
+  })
+  article.addEventListener('tomeshelf:locate-cancel', event => {
+    cancel((event as CustomEvent).detail)
+  })
+  return { begins, complete, cancel }
+}
+
+describe('Tomeshelf v1 Locate', () => {
+  afterEach(() => {
+    jest.useRealTimers()
+    document.head.replaceChildren()
+  })
+
+  it('ignores a late acknowledgement and reveals on the next synchronous one', async () => {
+    jest.useFakeTimers()
+    const f = tomeshelfFixture()
+    const ids: string[] = []
+    const completed = jest.fn()
+    f.root.addEventListener('tomeshelf:locate-complete', event => {
+      completed((event as CustomEvent).detail.requestId)
+    })
+    f.root.addEventListener('tomeshelf:locate-begin', event => {
+      const detail = (event as CustomEvent).detail
+      ids.push(detail.requestId)
+      const acknowledge = () =>
+        f.root.dispatchEvent(
+          new CustomEvent('tomeshelf:locate-ack', {
+            detail: { ...detail, bookId: 'book', document: 2, token: 7 },
+          })
+        )
+      if (ids.length === 1) setTimeout(acknowledge, 1)
+      else acknowledge()
+    })
+    const result = f.locate(source)
+    await jest.advanceTimersByTimeAsync(1)
+    expect(ids).toHaveLength(1)
+    expect(f.deps.reveal).not.toHaveBeenCalled()
+    await jest.advanceTimersByTimeAsync(25)
+    expect(await result).toBe(true)
+    expect(new Set(ids).size).toBe(2)
+    expect(completed).toHaveBeenCalledWith(ids[1])
+    expect(f.deps.reveal).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    { requestId: 'different' },
+    { render: 13 },
+    { bookId: 'another' },
+    { document: 1 },
+    { token: '7' },
+  ])('declines an acknowledgement with invalid identity %p', async override => {
+    jest.useFakeTimers()
+    const f = tomeshelfFixture()
+    const reader = observeTomeshelf(f.root, override)
+    const result = f.locate(source)
+    await jest.advanceTimersByTimeAsync(50)
+    expect(await result).toBe(false)
+    expect(reader.begins).toHaveBeenCalled()
+    expect(reader.cancel).not.toHaveBeenCalled()
+    expect(f.deps.reveal).not.toHaveBeenCalled()
+  })
+
+  it.each(['<p>', '<p data-tomeshelf-block="0">'])(
+    'leaves unaddressable coordinates in %s untouched',
+    async opening => {
+      const f = tomeshelfFixture(opening + 'First Target. last</p>')
+      const reader = observeTomeshelf(f.root)
+      expect(await f.locate(source)).toBe(false)
+      expect(reader.begins).not.toHaveBeenCalled()
+      expect(f.scroll()).toEqual({ x: 3, y: 8 })
+      expect(f.highlight()).toBe('prior')
+    }
+  )
+
+  it('completes at the raw UTF-16 offset in the innermost block after a split', async () => {
+    const f = tomeshelfFixture(
+      '<li data-tomeshelf-block="3"><p data-tomeshelf-block="4">First   <em>🦉  Target.</em> last</p></li>'
+    )
+    const candidate = {
+      ...source,
+      anchor: { ...source.anchor, before: 'First 🦉 ' },
+    }
+    const reader = observeTomeshelf(f.root)
+    const text = f.root.querySelector('em')!.firstChild as Text
+    f.deps.reveal.mockImplementation(async (_, operation) => {
+      expect(reader.begins).toHaveBeenCalledWith({
+        requestId: expect.any(String),
+        render: 12,
+      })
+      expect(reader.complete).not.toHaveBeenCalled()
+      f.move(operation)
+      text.splitText(4)
+    })
+    expect(await f.locate(candidate)).toBe(true)
+    expect(reader.complete).toHaveBeenCalledWith({
+      ...reader.begins.mock.calls[0][0],
+      bookId: 'book',
+      document: 2,
+      token: 7,
+      block: 4,
+      offset: 12,
+    })
+    expect(reader.cancel).not.toHaveBeenCalled()
+    expect(f.highlight()).toEqual(
+      expect.objectContaining({
+        startContainer: text.nextSibling,
+        startOffset: 0,
+      })
+    )
+  })
+
+  it('cancels when a freshly resolved start loses its valid block', async () => {
+    const f = tomeshelfFixture()
+    const reader = observeTomeshelf(f.root)
+    f.deps.reveal.mockImplementation(async (_, operation) => {
+      f.move(operation)
+      f.root.firstElementChild!.removeAttribute('data-tomeshelf-block')
+    })
+    expect(await f.locate(source)).toBe(false)
+    expect(reader.complete).not.toHaveBeenCalled()
+    expect(reader.cancel).toHaveBeenCalledWith({
+      ...reader.begins.mock.calls[0][0],
+      bookId: 'book',
+      document: 2,
+      token: 7,
+    })
+    expect(f.highlight()).toBe('prior')
+    expect(f.deps.restore).not.toHaveBeenCalled()
+  })
+
+  it.each<{
+    reason: string
+    discardOn?: string
+    start?: string
+    move?: string
+    expired?: boolean
+  }>([
+    { reason: 'render' },
+    { reason: 'abort' },
+    { reason: 'timeout' },
+    { reason: 'wheel', discardOn: 'wheel' },
+    { reason: 'pointerdown', discardOn: 'click' },
+    {
+      reason: 'long press',
+      start: 'pointerdown',
+      discardOn: 'click',
+      expired: true,
+    },
+    { reason: 'pointerup', discardOn: 'click' },
+    { reason: 'touchmove', discardOn: 'touchend' },
+    {
+      reason: 'touch drag after press',
+      start: 'pointerdown',
+      discardOn: 'touchend',
+      move: 'touchmove',
+    },
+    { reason: 'touchend', discardOn: 'touchend' },
+    { reason: 'keydown', discardOn: 'keydown' },
+    { reason: 'popstate', discardOn: 'popstate' },
+  ])(
+    'revokes pending writes and honors reader cancellation timing for $reason',
+    async ({ reason, discardOn, start = reason, move, expired }) => {
+      jest.useFakeTimers()
+      const f = tomeshelfFixture()
+      const reader = observeTomeshelf(f.root)
+      const reveal = deferredOperation()
+      const cancellation = new AbortController()
+      f.deps.reveal.mockImplementation(async (_, operation) => {
+        f.move(operation)
+        await reveal.run(operation)
+        f.move(operation)
+      })
+      const result = f.locate(source, cancellation.signal)
+      await Promise.resolve()
+      expect(reader.begins).toHaveBeenCalledTimes(1)
+      const operation = await reveal.ready
+      const successor = { x: 400, y: 500 }
+      const discard = jest.fn(() => f.writeScroll(successor))
+      if (reason === 'render') f.root.dataset.tomeshelfRender = '13'
+      else if (reason === 'abort') cancellation.abort()
+      else if (discardOn) {
+        f.root.addEventListener(discardOn, discard, { once: true })
+        f.root.dispatchEvent(new Event(start, { bubbles: true }))
+        if (move) f.root.dispatchEvent(new Event(move, { bubbles: true }))
+        if (discardOn !== start) {
+          expect(operation.signal.aborted).toBe(true)
+          operation.mutate(() => f.writeScroll({ x: 0, y: 0 }))
+          await jest.advanceTimersByTimeAsync(expired ? 5001 : 30)
+          expect(f.scroll()).toEqual({ x: 30, y: 80 })
+          expect(reader.cancel).not.toHaveBeenCalled()
+          f.root.dispatchEvent(new Event(discardOn, { bubbles: true }))
+        }
+      }
+      if (reason !== 'timeout') {
+        operation.mutate(() => f.writeScroll({ x: 0, y: 0 }))
+      }
+      await jest.advanceTimersByTimeAsync(reason === 'timeout' ? 50 : 1)
+      expect(await result).toBe(false)
+      reveal.finish()
+      await Promise.resolve()
+      expect(operation.signal.aborted).toBe(true)
+      expect(reader.complete).not.toHaveBeenCalled()
+      expect(reader.cancel).toHaveBeenCalledTimes(expired ? 0 : 1)
+      if (discardOn) {
+        expect(discard).toHaveBeenCalledTimes(1)
+        if (!expired) {
+          expect(discard.mock.invocationCallOrder[0]).toBeLessThan(
+            reader.cancel.mock.invocationCallOrder[0]
+          )
+        }
+      }
+      expect(f.deps.restore).not.toHaveBeenCalled()
+      expect(f.scroll()).toEqual(discardOn ? successor : { x: 30, y: 80 })
+      expect(f.highlight()).toBe('prior')
+    }
   )
 })

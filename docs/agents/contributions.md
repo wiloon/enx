@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-27 — Tomeshelf history Locate (#2280)
+
+**Agent** — Codex
+
+**Lesson** — For reader-owned temporary navigation, gate every reveal write on the current render and revoke it at input capture. Let the reader process the input before sending cancellation so a matched cancel cannot restore over a reader-owned turn.
+
 ## 2026-12-26 — Account welcome email (#2474)
 
 **Agent** — Codex

@@ -47,6 +47,26 @@
   if (options.has('sentence-marks')) {
     article.querySelector('p').innerHTML = article.querySelector('p').innerHTML.replaceAll('<br>', '<br> ')
   }
+  if (options.has('locate-v1')) {
+    Object.assign(article.dataset, {
+      tomeshelfLocate: '1',
+      tomeshelfDocument: '1',
+      tomeshelfRender: '42',
+    })
+    article.querySelector('p').dataset.tomeshelfBlock = '1'
+    article.addEventListener('tomeshelf:locate-begin', ({ detail }) => {
+      if (detail.render !== 42 || !detail.requestId) return
+      article.dataset.locateDeparture = String(article.scrollLeft)
+      article.dataset.locateRequest = detail.requestId
+      article.dispatchEvent(new CustomEvent('tomeshelf:locate-ack', {
+        detail: { ...detail, bookId: 'pagination-fixture', document: 1, token: 9 },
+      }))
+    })
+    article.addEventListener('tomeshelf:locate-complete', ({ detail }) => {
+      article.dataset.locateCompletion = JSON.stringify(detail)
+      article.dataset.locateSettled = String(article.scrollLeft)
+    })
+  }
   let marker, head, tail
   function removeMarker() {
     if (!marker) return

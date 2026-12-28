@@ -65,6 +65,13 @@ export interface ScrollPosition {
   y: number
 }
 
+export interface LocateTransaction {
+  current(): boolean
+  begin(resolve: () => Range | null, signal: AbortSignal): Promise<boolean>
+  completion(range: Range): (() => void) | null
+  cancel(): Promise<void>
+}
+
 export interface SentenceLocateDeps {
   scope(): LocateScope
   roots(): readonly Node[]
@@ -86,7 +93,7 @@ export interface SentenceLocateDeps {
 // The operation owns its mutation authority only until completion, cancellation
 // or timeout. Adapters must route delayed writes and cleanup through mutate.
 async function boundedOperation(
-  run: (operation: LocateOperation) => Promise<void>,
+  run: (operation: LocateOperation) => Promise<void | false>,
   current: () => boolean,
   timeoutMs: number,
   cancellation?: AbortSignal
@@ -113,7 +120,10 @@ async function boundedOperation(
         mutate: write => {
           if (active()) write()
         },
-      }).then(active, () => false),
+      }).then(
+        result => result !== false && active(),
+        () => false
+      ),
     ])
   } catch {
     return false
@@ -126,7 +136,11 @@ async function boundedOperation(
 
 export function createSentenceLocate(deps: SentenceLocateDeps) {
   let tail = Promise.resolve()
-  return (source: SentenceSource, signal?: AbortSignal): Promise<boolean> => {
+  return (
+    source: SentenceSource,
+    signal?: AbortSignal,
+    transaction?: LocateTransaction
+  ): Promise<boolean> => {
     const captured = { ...deps.scope() }
     const pageKey = savedPageKey(captured.url)
     const samePage = (now: LocateScope) =>
@@ -149,7 +163,8 @@ export function createSentenceLocate(deps: SentenceLocateDeps) {
         !current(deps.scope())
       )
         return false
-      const valid = () => current(deps.scope())
+      const valid = () =>
+        current(deps.scope()) && (transaction?.current() ?? true)
       const resolve = () => {
         const range = resolveSentenceAnchor(deps.roots(), source.anchor)
         return range?.startContainer.ownerDocument === captured.document
@@ -160,6 +175,7 @@ export function createSentenceLocate(deps: SentenceLocateDeps) {
       if (!range || !valid()) return false
       const saved = new Map<Window | Element, ScrollPosition>()
       const capture = (range: Range) => {
+        if (transaction) return range
         for (const position of deps.snapshotScroll(range)) {
           if (!saved.has(position.target)) saved.set(position.target, position)
         }
@@ -169,12 +185,21 @@ export function createSentenceLocate(deps: SentenceLocateDeps) {
       try {
         if (
           (await boundedOperation(
-            operation =>
-              deps.reveal(range, operation, () => {
+            async operation => {
+              const freshRange = () => {
                 if (!valid() || operation.signal.aborted) return null
                 const fresh = resolve()
                 return fresh && capture(fresh)
-              }),
+              }
+              if (
+                transaction &&
+                !(await transaction.begin(freshRange, operation.signal))
+              )
+                return false
+              const first = transaction ? freshRange() : range
+              if (!first) return false
+              return deps.reveal(first, operation, freshRange)
+            },
             valid,
             deps.timeoutMs,
             signal
@@ -188,13 +213,20 @@ export function createSentenceLocate(deps: SentenceLocateDeps) {
             valid() &&
             isExactRange(fresh, source.anchor.sentence)
           ) {
-            deps.commitHighlight(fresh)
-            return true
+            const complete = transaction?.completion(fresh)
+            if (!transaction || complete) {
+              deps.commitHighlight(fresh)
+              complete?.()
+              return true
+            }
           }
         }
       } catch {
         // A failed adapter or live range still requires restoration.
+      } finally {
+        if (transaction) await transaction.cancel()
       }
+      if (transaction) return false
       // Reveal and restoration own viewport writes only. The current sentence
       // highlight remains with its existing owner until a successful commit.
       await boundedOperation(
