@@ -52,6 +52,9 @@ let colorSchemeAdds: number
 let documentAdds: () => string[]
 
 beforeEach(() => {
+  delete (globalThis as ActivationDocumentScope).enxActivationNavigation
+  delete (globalThis as ActivationDocumentScope).enxActivationOwner
+  grantBootstrapIntent('take')
   jest.spyOn(console, 'log').mockImplementation(() => {})
   jest.spyOn(console, 'debug').mockImplementation(() => {})
   sent = []
@@ -95,18 +98,13 @@ afterEach(() => {
   ;(chrome.runtime as { id?: string }).id = LIVE_ID
   CSS.highlights.clear()
   jest.restoreAllMocks()
-  delete (globalThis as ActivationDocumentScope).enxActivationNavigation
-  delete (globalThis as ActivationDocumentScope).enxActivationOwner
-  grantBootstrapIntent('take')
   delete (window as { navigation?: unknown }).navigation
 })
 
 it('installs one receiver and starts auto-enable once for overlapping injections', async () => {
   const inject = () =>
     jest.isolateModulesAsync(async () => {
-      await (
-        await import('../bootstrap')
-      ).contentReady
+      await (await import('../bootstrap')).contentReady
     })
 
   await inject()
@@ -218,13 +216,12 @@ it.each([
 const watchDocument = () => {
   const added: string[] = []
   const real = document.addEventListener.bind(document)
-  jest.spyOn(document, 'addEventListener').mockImplementation(((
-    type: string,
-    ...rest: unknown[]
-  ) => {
-    added.push(type)
-    return (real as (...a: unknown[]) => void)(type, ...rest)
-  }) as typeof document.addEventListener)
+  jest
+    .spyOn(document, 'addEventListener')
+    .mockImplementation(((type: string, ...rest: unknown[]) => {
+      added.push(type)
+      return (real as (...a: unknown[]) => void)(type, ...rest)
+    }) as typeof document.addEventListener)
   documentAdds = () => added.filter(t => LEARNING_DOCUMENT_EVENTS.includes(t))
 }
 
