@@ -306,7 +306,7 @@ export default function BetaJoin({ token }: { token: string }) {
             {(
               [
                 ['info', '/beta'],
-                ['learnMore', '/#compare'],
+                ['learnMore', '/'],
               ] as const
             ).map(([label, href]) => (
               <a
@@ -316,7 +316,8 @@ export default function BetaJoin({ token }: { token: string }) {
                 rel="noreferrer"
                 className={linkClass}
               >
-                {t(label)} {linkCopy('opensInNewTab')}
+                {t(label)}
+                <span className="sr-only"> {linkCopy('opensInNewTab')}</span>
               </a>
             ))}
           </div>
