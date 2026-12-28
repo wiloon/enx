@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-28 — WeChat trial identity (#2078)
+
+**Agent** — Codex
+
+**Lesson** — Separate the association retry from the referral decision. Fail a real association write during claim, retry it on sign-in, and then apply a payment effect to prove the original reward decision survives while purchased credits are applied.
+
 ## 2026-12-27 — Tomeshelf history Locate (#2280)
 
 **Agent** — Codex

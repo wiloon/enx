@@ -10,7 +10,6 @@ import (
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // Accounts is account.Users over users and every table keyed by a user id
@@ -69,25 +68,28 @@ func (Accounts) DeleteData(ctx context.Context, userID string) error {
 // TrialGrants is account.TrialGrants over trial_grants (ADR-062 Decision 3).
 // Hash is the email HMAC, for the lookups that start from a user id.
 type TrialGrants struct {
-	Hash func(email string) string
+	Hash   func(email string) string
+	WeChat bool
+	DB     *gorm.DB
 }
 
 var _ account.TrialGrants = TrialGrants{}
 
-func (TrialGrants) Record(ctx context.Context, emailHMAC, userID string, at time.Time) error {
-	return sqlitex.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).
-		Create(&sqlitex.TrialGrant{EmailHmac: emailHMAC, UserId: userID, GrantedAt: at.UnixMilli()}).Error
+func (g TrialGrants) Record(ctx context.Context, emailHMAC, userID string, at time.Time) error {
+	key := adapters.TrialIdentityKey{Kind: adapters.TrialIdentityEmail, HMAC: emailHMAC}
+	_, err := adapters.NewTrialGrantRecords(g.db()).Record(ctx, key, userID, at)
+	return err
 }
 
-func (TrialGrants) Delete(ctx context.Context, emailHMAC string) error {
-	return sqlitex.DB.WithContext(ctx).Where("email_hmac = ?", emailHMAC).Delete(&sqlitex.TrialGrant{}).Error
+func (g TrialGrants) Delete(ctx context.Context, emailHMAC string) error {
+	return adapters.NewTrialGrantRecords(g.db()).Reset(ctx, adapters.TrialIdentityKey{Kind: adapters.TrialIdentityEmail, HMAC: emailHMAC})
 }
 
 // EmailHMACOf is the HMAC of userID's email; "" when the user has none or no
 // key is configured.
 func (g TrialGrants) EmailHMACOf(ctx context.Context, userID string) (string, error) {
 	var u sqlitex.User
-	err := sqlitex.DB.WithContext(ctx).Select("email").Where("id = ?", userID).First(&u).Error
+	err := g.db().WithContext(ctx).Select("email").Where("id = ?", userID).First(&u).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", nil
 	}
@@ -97,21 +99,32 @@ func (g TrialGrants) EmailHMACOf(ctx context.Context, userID string) (string, er
 	return g.Hash(u.Email), nil
 }
 
-// TrialUsedByAnotherAccount reports whether userID's email was granted a
-// trial by a different account, one since deleted (ADR-062 Decision 3). An
-// email that cannot be hashed counts as used: the rule fails closed.
+func (g TrialGrants) KeyOf(ctx context.Context, userID string) (adapters.TrialIdentityKey, error) {
+	var hash string
+	if !g.WeChat {
+		var err error
+		hash, err = g.EmailHMACOf(ctx, userID)
+		if err != nil {
+			return adapters.TrialIdentityKey{}, err
+		}
+	}
+	return adapters.NewUsers(g.db()).TrialKey(ctx, userID, g.WeChat, hash)
+}
+
+func (g TrialGrants) db() *gorm.DB {
+	if g.DB != nil {
+		return g.DB
+	}
+	return sqlitex.DB
+}
+
+// TrialUsedByAnotherAccount also fails closed when the account has no trial identity.
 func (g TrialGrants) TrialUsedByAnotherAccount(ctx context.Context, userID string) (bool, error) {
-	h, err := g.EmailHMACOf(ctx, userID)
+	key, err := g.KeyOf(ctx, userID)
 	if err != nil {
 		return false, err
 	}
-	if h == "" {
-		return true, nil
-	}
-	var n int64
-	err = sqlitex.DB.WithContext(ctx).Model(&sqlitex.TrialGrant{}).
-		Where("email_hmac = ? AND user_id != ?", h, userID).Count(&n).Error
-	return n > 0, err
+	return adapters.NewTrialGrantRecords(g.db()).BlocksRewards(ctx, key, userID)
 }
 
 // Backfill writes a record for every user with an email (ADR-062 Decision
@@ -120,22 +133,24 @@ func (g TrialGrants) TrialUsedByAnotherAccount(ctx context.Context, userID strin
 // kept. Safe to rerun; it returns how many records it added.
 func (g TrialGrants) Backfill(ctx context.Context, at time.Time) (int, error) {
 	var users []sqlitex.User
-	if err := sqlitex.DB.WithContext(ctx).Select("id", "email").
+	if err := g.db().WithContext(ctx).Select("id", "email").
 		Where("email IS NOT NULL AND email != ''").Order("created_at, id").Find(&users).Error; err != nil {
 		return 0, err
 	}
 	added := 0
+	records := adapters.NewTrialGrantRecords(g.db())
 	for _, u := range users {
 		h := g.Hash(u.Email)
 		if h == "" {
 			continue
 		}
-		res := sqlitex.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).
-			Create(&sqlitex.TrialGrant{EmailHmac: h, UserId: u.Id, GrantedAt: at.UnixMilli()})
-		if res.Error != nil {
-			return added, res.Error
+		inserted, err := records.Record(ctx, adapters.TrialIdentityKey{Kind: adapters.TrialIdentityEmail, HMAC: h}, u.Id, at)
+		if err != nil {
+			return added, err
 		}
-		added += int(res.RowsAffected)
+		if inserted {
+			added++
+		}
 	}
 	return added, nil
 }

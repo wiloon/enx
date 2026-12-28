@@ -289,10 +289,40 @@ func (c Clerk) validate() []error {
 
 // Account configures account lifecycle and provisioning.
 type Account struct {
-	// EmailHMACKey keys the HMAC of each email in trial_grants. It must never
-	// be rotated once live: every existing record would stop matching.
+	// EmailHMACKey keys the HMAC of trial identities. Back it up and keep
+	// it stable for the lifetime of the grant records.
 	EmailHMACKey        Secret `mapstructure:"email-hmac-key"`
+	TrialIdentityMode   string `mapstructure:"trial-identity-mode"`
 	WelcomeEmailEnabled bool   `mapstructure:"welcome-email-enabled"`
+}
+
+// UsesWeChatTrialIdentity selects the trial identity namespace for this deployment.
+func (c *Config) UsesWeChatTrialIdentity() bool {
+	return c.AuthProvider == "logto" && c.Account.TrialIdentityMode != "development-email"
+}
+
+func (c *Config) validateTrialIdentityMode() error {
+	switch c.Account.TrialIdentityMode {
+	case "":
+	case "email":
+		if c.AuthProvider != "clerk" {
+			return errors.New("config: account.trial-identity-mode email requires Clerk")
+		}
+	case "wechat":
+		if c.AuthProvider != "logto" {
+			return errors.New("config: account.trial-identity-mode wechat requires Logto")
+		}
+	case "development-email":
+		if c.AuthProvider != "logto" || !c.Enx.DevMode {
+			return errors.New("config: account.trial-identity-mode development-email requires Logto and ENX_DEV_MODE")
+		}
+	default:
+		return errors.New("config: account.trial-identity-mode must be email, wechat or development-email")
+	}
+	if c.UsesWeChatTrialIdentity() && strings.TrimSpace(c.Account.EmailHMACKey.Reveal()) == "" {
+		return errors.New("config: ACCOUNT_EMAIL_HMAC_KEY is required for WeChat trial identities")
+	}
+	return nil
 }
 
 // Admin is the admin allowlist of external auth subjects (ADR-036). Load
@@ -946,6 +976,7 @@ func (c *Config) Validate() error {
 		errs = append(errs, errors.New("config: AUTH_PROVIDER must be clerk or logto"))
 	}
 	errs = append(errs, c.EffectiveOIDC().validate()...)
+	errs = append(errs, c.validateTrialIdentityMode())
 
 	return errors.Join(errs...)
 }
@@ -1156,6 +1187,7 @@ var envBindings = map[string]string{
 	"oidc.image-url-claim":            "OIDC_IMAGE_URL_CLAIM",
 	// ADR-062 Decision 3: the trial grant record's email HMAC key.
 	"account.email-hmac-key":        "ACCOUNT_EMAIL_HMAC_KEY",
+	"account.trial-identity-mode":   "ACCOUNT_TRIAL_IDENTITY_MODE",
 	"account.welcome-email-enabled": "ACCOUNT_WELCOME_EMAIL_ENABLED",
 	// Space-separated external auth subjects allowed to call POST /api/admin/*.
 	// Empty => admin endpoints are effectively off.

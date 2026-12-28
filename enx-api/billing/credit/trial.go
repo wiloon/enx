@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"time"
 
+	"enx-api/account/adapters"
 	"enx-api/utils/sqlitex"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // TypeGrantTrial marks the one-off sign-up trial grant (ADR-048).
@@ -73,12 +73,15 @@ func poolTotal(account sqlitex.CreditAccount, at time.Time) int64 {
 // grant and is meaningful only when err is nil; on an error the caller
 // rolls tx (or its savepoint) back.
 func GrantTrialTx(tx *gorm.DB, userID, emailHMAC string, amount int64, ttl time.Duration) (granted bool, err error) {
-	return grantTrial(tx, userID, emailHMAC, amount, ttl, now())
+	return GrantIdentityTrialTx(tx, userID, adapters.TrialIdentityKey{Kind: adapters.TrialIdentityEmail, HMAC: emailHMAC}, amount, ttl)
 }
 
-// grantTrial is GrantTrialTx at the time at.
-func grantTrial(tx *gorm.DB, userID, emailHMAC string, amount int64, ttl time.Duration, at time.Time) (bool, error) {
-	if amount <= 0 || emailHMAC == "" {
+func GrantIdentityTrialTx(tx *gorm.DB, userID string, identity adapters.TrialIdentityKey, amount int64, ttl time.Duration) (bool, error) {
+	return grantTrial(tx, userID, identity, amount, ttl, now())
+}
+
+func grantTrial(tx *gorm.DB, userID string, identity adapters.TrialIdentityKey, amount int64, ttl time.Duration, at time.Time) (bool, error) {
+	if amount <= 0 || identity.HMAC == "" {
 		return false, nil
 	}
 	key := "trial:" + userID
@@ -92,19 +95,18 @@ func grantTrial(tx *gorm.DB, userID, emailHMAC string, amount int64, ttl time.Du
 	}
 
 	nowMs := at.UnixMilli()
-	// The record is the guard: of two accounts with one email, only the one
+	// The record is the guard: of two accounts with one identity, only the one
 	// whose insert lands gets the trial. A record this account already owns
 	// (the migration's backfill) does not stop it.
-	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&sqlitex.TrialGrant{
-		EmailHmac: emailHMAC, UserId: userID, GrantedAt: nowMs,
-	})
-	if res.Error != nil {
-		return false, res.Error
+	records := adapters.NewTrialGrantRecords(tx)
+	ctx := tx.Statement.Context
+	inserted, err := records.Record(ctx, identity, userID, at)
+	if err != nil {
+		return false, err
 	}
-	if res.RowsAffected == 0 {
-		var owner int64
-		if err := tx.Model(&sqlitex.TrialGrant{}).
-			Where("email_hmac = ? AND user_id = ?", emailHMAC, userID).Count(&owner).Error; err != nil || owner == 0 {
+	if !inserted {
+		record, found, err := records.Lookup(ctx, identity)
+		if err != nil || !found || record.UserID != userID {
 			return false, err
 		}
 	}

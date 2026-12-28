@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"enx-api/account/adapters"
 	"enx-api/utils/sqlitex"
 
 	"github.com/google/uuid"
@@ -39,6 +40,7 @@ type ReferralBonus struct {
 	// EmailHMAC is the invitee's email HMAC, for that trial's once-per-email
 	// check (ADR-062); "" issues no trial.
 	EmailHMAC string
+	TrialKey  adapters.TrialIdentityKey
 }
 
 // GrantReferralBonus adds b.Amount to userID's trial pool and moves its
@@ -71,7 +73,11 @@ func (l *Ledger) GrantReferralBonus(ctx context.Context, userID string, b Referr
 		if err := checkGrantTarget(tx, userID); err != nil {
 			return err
 		}
-		if _, err := grantTrial(tx, userID, b.EmailHMAC, b.TrialAmount, b.TrialTTL, at); err != nil {
+		identity := b.TrialKey
+		if identity.Kind == "" {
+			identity = adapters.TrialIdentityKey{Kind: adapters.TrialIdentityEmail, HMAC: b.EmailHMAC}
+		}
+		if _, err := grantTrial(tx, userID, identity, b.TrialAmount, b.TrialTTL, at); err != nil {
 			return err
 		}
 

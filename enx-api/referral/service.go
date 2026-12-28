@@ -44,6 +44,7 @@ type Service struct {
 	now       Clock
 	policy    CreditPolicy
 	observer  Observer
+	claimTx   func(context.Context, string, func(*Service) error) error
 	// newCode draws a random invite code; tests replace it.
 	newCode func() string
 }
@@ -120,7 +121,18 @@ type ClaimResult struct {
 // Claim records that inviteeID joined through code and grants the invitee
 // bonus. A refusal is a *ClaimError and grants nothing.
 func (s *Service) Claim(ctx context.Context, inviteeID, code string) (ClaimResult, error) {
-	res, err := s.claim(ctx, inviteeID, code)
+	var res ClaimResult
+	run := func(service *Service) error {
+		var err error
+		res, err = service.claim(ctx, inviteeID, code)
+		return err
+	}
+	var err error
+	if s.claimTx == nil {
+		err = run(s)
+	} else {
+		err = s.claimTx(ctx, inviteeID, run)
+	}
 	var ce *ClaimError
 	switch {
 	case err == nil:
@@ -129,6 +141,12 @@ func (s *Service) Claim(ctx context.Context, inviteeID, code string) (ClaimResul
 		s.observeClaim(string(ce.Reason))
 	}
 	return res, err
+}
+
+// WithClaimTransaction binds a claim to a service whose stores share the caller's transaction.
+func (s *Service) WithClaimTransaction(run func(context.Context, string, func(*Service) error) error) *Service {
+	s.claimTx = run
+	return s
 }
 
 func (s *Service) claim(ctx context.Context, inviteeID, code string) (ClaimResult, error) {
@@ -167,9 +185,8 @@ func (s *Service) claim(ctx context.Context, inviteeID, code string) (ClaimResul
 		return ClaimResult{}, &ClaimError{ReasonAlreadyPaid}
 	}
 
-	// A deleted account signed up again links the referral as usual but
-	// earns nothing on either side (ADR-062 Decision 3); otherwise deleting
-	// and re-registering would farm the referrer reward.
+	// An ineligible invitee still establishes the referral relationship.
+	// The blocked decision carries through to the first payment.
 	blocked, err := s.accounts.TrialUsedByAnotherAccount(ctx, inviteeID)
 	if err != nil {
 		return ClaimResult{}, err

@@ -78,6 +78,59 @@ func deletionCount(t *testing.T, db *gorm.DB, query string, want int) {
 	}
 }
 
+func TestWeChatDeletionKeepsOrResetsTheSelectedGrant(t *testing.T) {
+	for _, reset := range []bool{false, true} {
+		t.Run(map[bool]string{false: "self deletion", true: "admin reset with retry"}[reset], func(t *testing.T) {
+			db := sqlitextest.Open(t)
+			issuer := clerktest.NewES384Issuer(t)
+			cfg := config.Default()
+			logtoConfig(cfg, issuer)
+			calls := 0
+			clerk := deletionClerk{remove: func() error {
+				calls++
+				if reset && calls == 1 {
+					return errors.New("response lost")
+				}
+				return nil
+			}}
+			ts := httptest.NewServer(setupRouterWithClients(db, cfg, metrics.New(), nil, clerk))
+			defer ts.Close()
+			const unionID = "oWeChat-Delete"
+			token := signLogtoTrialToken(t, issuer, "original", unionID)
+			status, me := doJSON(t, http.MethodGet, ts.URL+"/api/me", token)
+			if status != http.StatusOK {
+				t.Fatalf("provisioning: %d %v", status, me)
+			}
+			emailHash := account.NewEmailHMAC("test-hmac").Of("original@example.com")
+			deletionSQL(t, db, "INSERT INTO trial_grants (email_hmac, user_id, granted_at) VALUES (?, ?, 1)", emailHash, me["id"])
+			if reset {
+				admin := signLogtoTrialToken(t, issuer, adminSub, nil)
+				path := ts.URL + "/api/admin/users/" + me["id"].(string)
+				if code, body := doJSON(t, http.MethodDelete, path+"?resetTrial=true", admin); code != 500 {
+					t.Fatalf("first deletion: %d %v", code, body)
+				}
+				deletionSQL(t, db, "UPDATE account_deletion_attempts SET lease_until = 0")
+				status, me = doJSON(t, http.MethodDelete, path, admin)
+			} else {
+				status, me = doJSONBody(t, http.MethodDelete, ts.URL+"/api/me", token, map[string]string{"confirmation": "DELETE"})
+			}
+			if status != http.StatusOK {
+				t.Fatalf("complete deletion: %d %v", status, me)
+			}
+			deletionCount(t, db, "SELECT count(*) FROM trial_grants", 1)
+			fresh := signLogtoTrialToken(t, issuer, "replacement", unionID)
+			status, billing := doJSON(t, http.MethodGet, ts.URL+"/api/billing/me", fresh)
+			want := map[bool]float64{true: 100, false: 0}[reset]
+			if status != http.StatusOK || billing["credits"].(map[string]any)["trialBalance"] != want {
+				t.Fatalf("replacement trial: %d %v, want %v", status, billing, want)
+			}
+			if !reset {
+				assertWeChatClaim(t, ts.URL, fresh, wechatInviteCode(t, ts.URL, issuer), 0)
+			}
+		})
+	}
+}
+
 // The lease, takeover and fencing rules are pinned in repo, account and
 // handlers; this walks one deletion across a restart end to end.
 func TestDeletionRecoversAnUncertainClerkCallAfterRestartWithTheOriginalIntent(t *testing.T) {

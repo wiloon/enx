@@ -73,6 +73,15 @@ func (s *TrialGrantRecords) Lookup(ctx context.Context, key TrialIdentityKey) (T
 	return record, err == nil, err
 }
 
+// BlocksRewards is true when eligibility cannot be established or the grant belongs to another account.
+func (s *TrialGrantRecords) BlocksRewards(ctx context.Context, key TrialIdentityKey, userID string) (bool, error) {
+	if key.HMAC == "" {
+		return true, nil
+	}
+	record, found, err := s.Lookup(ctx, key)
+	return found && record.UserID != userID, err
+}
+
 func trialGrantStorage(key TrialIdentityKey) (table, column string, err error) {
 	if key.HMAC == "" {
 		return "", "", errors.New("trial identity HMAC is empty")

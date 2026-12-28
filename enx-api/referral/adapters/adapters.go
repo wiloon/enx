@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	acctadapters "enx-api/account/adapters"
 	"enx-api/billing/credit"
 	billingstripe "enx-api/billing/stripe"
 	"enx-api/referral"
@@ -14,18 +15,25 @@ import (
 	stripeSDK "github.com/stripe/stripe-go/v86"
 )
 
-// Ledger is referral.CreditGranter over Credit, the credit ledger. EmailHMAC
-// looks up the invitee's email HMAC (repo.TrialGrants.EmailHMACOf), which the trial
-// the bonus may issue first needs (ADR-062 Decision 3).
+// Ledger is referral.CreditGranter over the credit ledger. TrialKey resolves
+// the identity for a missed trial. EmailHMAC serves legacy email callers.
 type Ledger struct {
 	Credit    *credit.Ledger
 	EmailHMAC func(ctx context.Context, userID string) (string, error)
+	TrialKey  func(ctx context.Context, userID string) (acctadapters.TrialIdentityKey, error)
 }
 
 var _ referral.CreditGranter = Ledger{}
 
 func (l Ledger) GrantInviteeBonus(ctx context.Context, inviteeID string, b referral.Bonus) (time.Time, error) {
-	emailHMAC, err := l.EmailHMAC(ctx, inviteeID)
+	var key acctadapters.TrialIdentityKey
+	var err error
+	if l.TrialKey != nil {
+		key, err = l.TrialKey(ctx, inviteeID)
+	} else {
+		key.HMAC, err = l.EmailHMAC(ctx, inviteeID)
+		key.Kind = acctadapters.TrialIdentityEmail
+	}
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -34,7 +42,7 @@ func (l Ledger) GrantInviteeBonus(ctx context.Context, inviteeID string, b refer
 		ExpiresAt:   b.ExpiresAt,
 		TrialAmount: b.TrialAmount,
 		TrialTTL:    b.TrialTTL,
-		EmailHMAC:   emailHMAC,
+		TrialKey:    key,
 	})
 }
 

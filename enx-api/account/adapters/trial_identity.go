@@ -35,3 +35,30 @@ func (u *Users) SetWeChatTrialIdentityHMAC(ctx context.Context, userID string, h
 	}
 	return nil
 }
+
+// AssociateWeChatTrialIdentity fills a missing association while the account
+// is active. The write rechecks both conditions under SQLite's writer lock.
+func (u *Users) AssociateWeChatTrialIdentity(ctx context.Context, userID, hmac string) error {
+	existing, err := u.WeChatTrialIdentityHMAC(ctx, userID)
+	if err != nil || existing != nil {
+		return err
+	}
+	return u.db.WithContext(ctx).Model(&schema.WeChatTrialIdentity{}).
+		Where("id = ? AND wechat_trial_identity_hmac IS NULL", userID).
+		Where("NOT EXISTS (SELECT 1 FROM account_deletion_gates WHERE user_id = ?)", userID).
+		UpdateColumn("wechat_trial_identity_hmac", hmac).Error
+}
+
+// TrialKey selects the identity for this deployment, using the persisted
+// association as the only source in WeChat mode.
+func (u *Users) TrialKey(ctx context.Context, userID string, wechat bool, emailHMAC string) (TrialIdentityKey, error) {
+	if !wechat {
+		return TrialIdentityKey{Kind: TrialIdentityEmail, HMAC: emailHMAC}, nil
+	}
+	hmac, err := u.WeChatTrialIdentityHMAC(ctx, userID)
+	key := TrialIdentityKey{Kind: TrialIdentityWeChat}
+	if hmac != nil {
+		key.HMAC = *hmac
+	}
+	return key, err
+}

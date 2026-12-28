@@ -27,6 +27,7 @@ const clerkClockLeeway = 60 * time.Second
 // ClerkConfig holds Clerk session-token validation settings.
 type ClerkConfig struct {
 	RequireAuthorizedParty bool
+	UseWeChatUnionID       bool
 	// Issuer is the Clerk Frontend API origin, e.g. https://enx.clerk.accounts.dev
 	// or a custom domain like https://clerk.catseye.example. It is also the `iss`
 	// claim value Clerk stamps on every session token.
@@ -225,7 +226,11 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 		name, _ := claims[orDefault(cfg.NameClaim, "name")].(string)
 		imageURL, _ := claims[orDefault(cfg.ImageURLClaim, "image_url")].(string)
 
-		user, err := signIn(c.Request.Context(), sub, account.AuthProfile{Email: email, Name: name, ImageURL: imageURL})
+		profile := account.AuthProfile{Email: email, Name: name, ImageURL: imageURL}
+		if cfg.UseWeChatUnionID {
+			profile.WeChatUnionID, _ = claims["wechat_unionid"].(string)
+		}
+		user, err := signIn(c.Request.Context(), sub, profile)
 		if errors.Is(err, account.ErrNoEmail) {
 			// ADR-015 2026-10-20 note §3: the email claim is missing or
 			// broken. 403, not 401: both clients read 401 as an expired

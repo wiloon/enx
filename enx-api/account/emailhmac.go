@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"regexp"
 	"strings"
 )
 
@@ -22,11 +23,24 @@ func (h EmailHMAC) Configured() bool { return len(h.key) > 0 }
 // Of returns the hex HMAC of email; "" when the email is blank or no key is
 // set, which the trial grant treats as "cannot check, do not grant".
 func (h EmailHMAC) Of(email string) string {
-	email = strings.ToLower(strings.TrimSpace(email))
-	if email == "" || !h.Configured() {
+	return h.digest(strings.ToLower(strings.TrimSpace(email)))
+}
+
+var wechatUnionID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+// OfWeChatUnionID hashes the opaque identifier as issued by Logto's trusted claim producer.
+func (h EmailHMAC) OfWeChatUnionID(id string) string {
+	if !wechatUnionID.MatchString(id) {
+		return ""
+	}
+	return h.digest(id)
+}
+
+func (h EmailHMAC) digest(value string) string {
+	if value == "" || !h.Configured() {
 		return ""
 	}
 	mac := hmac.New(sha256.New, h.key)
-	mac.Write([]byte(email))
+	mac.Write([]byte(value))
 	return hex.EncodeToString(mac.Sum(nil))
 }

@@ -9,7 +9,7 @@ Not here: Stripe checkout, webhooks, refunds and the China payments (they appear
 - Every account has **AI credits**, held in four pools: **trial credits** (granted once at sign-up, they expire), **beta credits** (a beta join grant that carries its own expiry), **subscription credits** (reset each paid period) and **top-up credits** (bought, or granted by an admin, a referral reward or a beta join without an expiry; they never expire). The server balance (`Ledger.Balance`, the 402 check) is the sum of the four, an expired pool counting as 0. The totals the web app shows include beta credits; the extension popup adds up all four pools.
 - Each AI call costs credits, by the number of tokens the model used. Credits are taken from the trial first, then the beta pool, then the subscription, then the top-up.
 - AI is used by three features: translating a sentence or a word in context, rephrasing to English, and the **AI word fallback** (an AI definition when the dictionary has none).
-- A new account gets a **trial** once per email address. An invited friend who signs up gets a **referral bonus** added to the trial; the person who invited them gets a **referral reward** later.
+- A new account gets a **trial** once per trial identity. An eligible friend gets a **referral bonus** added to the trial after claiming an invite. The referrer can earn a **referral reward** after the friend's first payment.
 - A user can read the credit **history**: every grant, charge, expiry and clawback, newest first, in enx-ui.
 - When AI is refused the user sees why, by the status the server returns: not enough credit, a trial limit, too many AI lookups, or not allowed.
 - When deployment policy enables the popup stats card, it shows one line about credits when there is something to say: the trial is about to expire, a subscriber is out of credits, or the balance is low. It links to the billing page.
@@ -42,11 +42,11 @@ Not here: Stripe checkout, webhooks, refunds and the China payments (they appear
 - **The balance check** before a model call: balance (trial and beta that have not expired, plus subscription, plus top-up) below 1 is refused with 402. It runs before the trial limits, so a user with no credit never uses a trial slot.
 - **The trial limits** (`ailimit.TrialGate`): only a `TrialOnly` user is limited, per minute and per UTC day, by an in-memory counter. A refused call is not counted. A subscriber, a user with a top-up above 0, and a user whose status could not be read are not limited (fail open). A restart clears the counters. A limit of 0 means no ceiling.
 
-**Granting the trial.** At account creation `TrialGrant.NewUser` calls `GrantTrialTx` in the same transaction: once per account, once per email (the email's HMAC is stored in `trial_grants`; a blank email or no HMAC key means no trial), and an amount of 0 turns trials off. The grant adds to the trial pool, keeps the later expiry and writes a `GRANT_TRIAL` row.
+**Granting the trial.** At account creation `TrialGrant.NewUser` grants the trial once per account and once per trial identity. The grant record and ledger write commit together. The grant requires a trial identity and a positive amount. A later verified WeChat claim can fill a missing association and qualify the account for a missed trial when it claims an invite. Deletion keeps the selected grant record unless an admin explicitly resets it.
 
 **Expiring the trial and beta pools.** An expired trial or beta pool counts as 0 everywhere. The next ledger write (`LedgerWrite`) forfeits each with its own `EXPIRE` row (feature `trial` or `beta`, trial first); each row's `total_balance_after` is the previous total minus that pool's forfeit. The `ExpireTrials` sweep (started from `enx-api.go`) does the same for accounts nobody touches.
 
-**Referral credits.** `GrantReferralBonus` adds the invitee's bonus to the **trial** pool (later expiry of the two, a missing trial is issued first, once per invitee). `GrantReferralReward` adds the referrer's reward to the **top-up** pool; it never expires, carries no payment intent and is granted once per invitee. Both are called from `referral/adapters`.
+**Referral credits.** `GrantReferralBonus` adds the invitee's bonus to the **trial** pool, making up a missed trial first and keeping the later expiry. A claim with a missing trial identity or a grant record owned by another account still establishes the relationship with both rewards blocked. This decision persists through the first payment even if the association is filled later. Purchased credits follow the normal payment rules. `GrantReferralReward` adds the referrer's reward to the **top-up** pool. It never expires and is granted once per invitee.
 
 **Beta join credits.** The claim that triggers the grant is in [beta-program.md](beta-program.md). `GrantBetaTx` adds a beta member's join credits once per membership, inside the claim transaction. Without an expiry they go to the **top-up** pool and never expire; with one they go to the **beta** pool, added to an unexpired, non-empty balance whose expiry becomes the later of the two (a spent pool takes the new grant's expiry). The `GRANT_BETA` row's balance is the destination pool's. `Store.Claim` in `enx-api/beta/adapters/store.go` passes the claim time plus the program's days for a `days` program and no expiry for a `never` one. They are not clawed back.
 
@@ -74,6 +74,7 @@ Not here: Stripe checkout, webhooks, refunds and the China payments (they appear
 | `credit_accounts` | one row per user | `trial_balance`, `trial_expires_at`, `beta_balance`, `beta_expires_at`, `subscription_balance`, `topup_balance`. Created on first use. |
 | Credit ledger | `repo.CreditLedger` | One row per change: type, feature, amount, balance after, total after, note, an idempotency key. Types: `CONSUME`, `REFUND`, `SETTLE`, `EXPIRE`, `GRANT_TRIAL`, `GRANT_BETA`, `GRANT_REFERRAL_BONUS`, `GRANT_ADMIN`, `DEDUCT_ADMIN`, plus the paid types. |
 | `trial_grants` | one row per email HMAC | Keeps a trial from being granted twice to one email. |
+| `wechat_trial_grants` | one row per WeChat UnionID HMAC | Keeps a trial from being granted twice to one WeChat identity. |
 | Idempotency keys | ledger | `trial:<user>`, `referral-bonus:<user>`, `referral-reward:<invitee>`, `beta:<membership>`. A repeat grant is a no-op. |
 | Balance | `Ledger.Balance` | Subscription + top-up + effective trial + effective beta; can be negative; no row means 0. Callers refuse below 1. |
 | Trial limit counters | `ailimit.MemoryLimiter` | In memory, per user. Lost on restart. |
@@ -81,6 +82,8 @@ Not here: Stripe checkout, webhooks, refunds and the China payments (they appear
 
 Configuration (`enx-api/config.toml`, defaults as shipped):
 
+- `account.trial-identity-mode` (`ACCOUNT_TRIAL_IDENTITY_MODE`) defaults to `email` for Clerk and `wechat` for Logto. Use `development-email` only with Logto and `ENX_DEV_MODE=true` on isolated HomeLab data. Email modes hash trimmed, lower-cased email addresses and backfill legacy email records at startup. WeChat mode uses the HMAC of the opaque `wechat_unionid` from a verified Logto token and skips email backfill. The claim producer must omit the claim when WeChat only supplies an OpenID.
+- `account.email-hmac-key` (`ACCOUNT_EMAIL_HMAC_KEY`) supplies the stable HMAC-SHA256 secret for trial identities. WeChat mode requires it at startup. Back up the secret in the deployment's secret store and never rotate it. Existing trial identities would stop matching.
 - `[credits.trial]`: `amount` 100, `ttl-days` 30, `calls-per-minute` 5, `calls-per-day` 30. 0 means off (amount) or no ceiling (calls).
 - `[credits.referral]`: `invitee-bonus` 100, `invitee-ttl-days` 30, `referrer-reward-subscription` 300, `referrer-reward-topup-percent` 20, `reward-delay-days`, `claim-window-hours`.
 - `credits.low-balance-threshold`: 20; 0 turns the popup low-balance line off.
@@ -97,7 +100,7 @@ Configuration (`enx-api/config.toml`, defaults as shipped):
 | Trial write-off: trial drawn and top-up 0 or less leaves the top-up unchanged | ADR-048 (Decision 4) | `settleUpdate` |
 | The `SETTLE` row records the credits actually removed | ADR-048 (Decision 4) | `Ledger.Settle` in `enx-api/billing/credit/settle.go` |
 | An expired trial or beta pool counts as 0 and is forfeited with one `EXPIRE` row each, on the next ledger write or by the sweep | [ADR-063](../architecture/adr-063-user-credit-history.md) (Decisions 7, 9, 10), ADR-123 (Decision 4) | `LedgerWrite`, `ExpireTrials` in `enx-api/billing/credit/total.go` |
-| One trial per account and per email; amount 0 turns it off | ADR-048 (Decision 3), [ADR-062](../architecture/adr-062-account-deletion-and-disable.md) (Decision 3) | `GrantTrialTx` in `enx-api/billing/credit/trial.go`, `TrialGrant` in `enx-api/billing/trial.go` |
+| One trial per account and per trial identity | ADR-048 (Decision 3), [ADR-062](../architecture/adr-062-account-deletion-and-disable.md) (Decision 3), ADR-036 (Decision 7) | `GrantIdentityTrialTx` in `enx-api/billing/credit/trial.go` |
 | `CanUseAI`: subscriber, or top-up above 0, or effective beta above 0, or effective trial above 0 | convention, no ADR; ADR-123 (Decision 4) for beta | `Status` in `enx-api/entitlement/entitlement.go` |
 | A call is refused with 402 when the balance is below 1, before any trial limit | ADR-048 (Decision 7) | `billedCall` in `enx-api/aitranslate/handler.go`, `gateAICall` in `enx-api/dictionary/ai.go` |
 | Only a trial-only user is rate limited, per minute and per UTC day; unreadable status allows | ADR-048 (Decision 7) | `TrialGate.Check` in `enx-api/ailimit/trial.go`, `MemoryLimiter` in `enx-api/ailimit/limiter.go` |
