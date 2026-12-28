@@ -14,7 +14,6 @@
     "features": "功能",
     "howItWorks": "使用方法",
     "pricing": "价格",
-    "whyCatglish": "为什么选 Catglish",
     "help": "帮助"
   },
   "SiteMobileMenu": {
@@ -124,7 +123,7 @@
     "Hero": {
       "tagline": "Read English in English",
       "gloss": "用英文读懂英文",
-      "subtitle": "只在卡住的地方给你帮助。查过的词，下次遇到会带着下划线。",
+      "subtitle": "Catglish 是一款 Chrome 扩展，帮助你直接在原网页上阅读英文。",
       "addToChrome": "免费添加到 Chrome",
       "goToApp": "进入应用",
       "pricingLine": "免费使用 · AI 翻译套餐 {price}起 · <link>查看价格</link>",
@@ -138,24 +137,16 @@
     },
     "Features": {
       "heading": "在阅读中学英语",
-      "underlineTitle": "认出以前查过的词",
-      "underlineBody": "Catglish 会记住你查过的词。当同一个词再次出现时，即使是在另一篇文章里，彩色下划线也能帮你认出它。查得越多次，颜色越淡。你可以随时关闭下划线。",
-      "underlineAlt": "在一篇文章中查词 breeze，在另一篇文章中再次遇到带下划线的 breeze",
-      "meaningTitle": "理解单词在上下文中的含义",
-      "meaningBody": "词典可能会列出一个词的多个意思。Catglish 利用 AI 解释哪个意思适合你正在读的句子，让你不用猜测就能继续阅读。",
-      "meaningAlt": "句子中被点击的词，侧边栏显示适合这句话的那一个意思",
+      "intro": "登录并拥有 AI 访问权限后，可以跟着这个例子试一试。",
       "clickTitle": "点击单词，即刻查词",
-      "clickBody": "遇到不认识的单词，点一下就能在当前网页看到词典释义和发音，无需打开新标签页，继续阅读即可。",
-      "clickAlt": "英文文章上的查词弹窗",
+      "clickBody": "读到“A gentle breeze made the walk pleasant.”时，点击“breeze”，即可在原网页上查看词典释义和发音。",
+      "clickAlt": "英文文章上的查词弹窗显示 breeze 的词典释义",
       "translateTitle": "在侧边栏翻译整句",
-      "translateBody": "点击查词浮层里的 Translate sentence（翻译句子），或选中一整句。AI 在侧边栏给出译文，英文原文始终在眼前。",
-      "translateAlt": "左侧高亮英文句子，右侧 Catglish 侧边栏展示原句及中文译文"
-    },
-    "Comparison": {
-      "heading": "Catglish 有什么不同",
-      "walkthroughTitle": "继续读英文原文",
-      "walkthroughBody": "登录并拥有 AI 访问权限后，读到“A gentle breeze made the walk pleasant.”时，点击一次“breeze”即可查看词典释义。选择 Translate sentence（翻译句子），译文显示在文章正文之外的侧边栏。查看译文时，英文原句仍可阅读，你可以关闭侧边栏继续读。在另一篇受支持的文章中开启阅读和 Highlight looked-up words（突出显示查过的词）后，再遇到“breeze”时就会看到下划线。",
-      "walkthroughAlt": "英文文章显示“A gentle breeze made the walk pleasant.”，旁边的 Catglish 侧边栏显示这句话的中文译文。"
+      "translateBody": "选择查词弹窗中的 Translate sentence（翻译句子），即可在侧边栏查看整句译文和“breeze”在这句话中的含义，英文原文仍在眼前。",
+      "translateAlt": "左侧是包含 breeze 的英文原句，右侧 Catglish 侧边栏显示中文译文",
+      "underlineTitle": "认出以前查过的词",
+      "underlineBody": "在另一篇受支持的文章中，开启阅读和 Highlight looked-up words（突出显示查过的词）。再次遇到已保存的“breeze”时，就会看到下划线。",
+      "underlineAlt": "查过的单词 breeze 在另一篇英文文章中带有下划线"
     },
     "HowItWorks": {
       "heading": "怎么用",
@@ -163,9 +154,7 @@
       "step1Body": "在 Chrome 应用商店点一下安装，然后把 Catglish 图标固定到工具栏。",
       "step1BodyCn": "浏览器扩展即将上线。上线后添加扩展，并把 Catglish 图标固定到工具栏。",
       "step2Title": "用 Catglish 阅读",
-      "step2Body": "打开任意英文网页，点图标，再点 <chip></chip>（用 Catglish 阅读）按钮。",
-      "step3Title": "放心读",
-      "step3Body": "点一下查词，选中就翻译。查过的词会进入你的 Word List，在任何地方再出现时都带着下划线。"
+      "step2Body": "打开受支持的英文网页，点图标，再点 <chip></chip>（用 Catglish 阅读）按钮。"
     },
     "InstallCTA": {
       "heading": "开始用 Catglish 阅读",

@@ -5,7 +5,6 @@ import Hero from '@/components/site/Hero'
 import DemoVideo from '@/components/site/DemoVideo'
 import FeatureSection from '@/components/site/FeatureSection'
 import HowItWorks from '@/components/site/HowItWorks'
-import Comparison from '@/components/site/Comparison'
 import InstallCTA from '@/components/site/InstallCTA'
 import SiteFooter from '@/components/site/SiteFooter'
 import { SITE } from '@/lib/site'
@@ -47,7 +46,6 @@ export default function LandingPage() {
         <DemoVideo />
         <FeatureSection />
         <HowItWorks />
-        <Comparison />
         <InstallCTA />
       </main>
       <SiteFooter />

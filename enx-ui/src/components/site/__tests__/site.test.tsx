@@ -26,8 +26,7 @@ jest.mock('@/hooks/useExtensionStatus', () => ({
 import HeaderAuthLinks from '../HeaderAuthLinks'
 import Hero from '../Hero'
 import DemoVideo from '../DemoVideo'
-import FeatureSection from '../FeatureSection'
-import Comparison from '../Comparison'
+import LandingPage from '@/app/[locale]/page'
 import InstallCTA from '../InstallCTA'
 import HowItWorks from '../HowItWorks'
 import SiteFooter from '../SiteFooter'
@@ -168,14 +167,14 @@ describe('HeaderAuthLinks', () => {
 })
 
 describe('Hero', () => {
-  it('leads with reading English in English, and help only where stuck', () => {
+  it('identifies Catglish as a Chrome extension for reading the original page', () => {
     render(<Hero />)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
       'Read English in English'
     )
     expect(
       screen.getByText(
-        "Get help only where you're stuck. Looked-up words come back underlined."
+        'Catglish is a Chrome extension that helps you read English on the original webpage.'
       )
     ).toBeInTheDocument()
   })
@@ -231,7 +230,7 @@ describe('Hero', () => {
     // Directly under the heading, then the subtitle.
     expect(h1.nextElementSibling).toBe(gloss)
     expect(gloss.nextElementSibling).toHaveTextContent(
-      '只在卡住的地方给你帮助。查过的词，下次遇到会带着下划线。'
+      'Catglish 是一款 Chrome 扩展，帮助你直接在原网页上阅读英文。'
     )
   })
 
@@ -251,15 +250,6 @@ describe('Hero', () => {
       'href',
       '#how-it-works'
     )
-  })
-
-  it('keeps the subtitle to one short line', () => {
-    render(<Hero />)
-    expect(
-      screen.getByText(
-        "Get help only where you're stuck. Looked-up words come back underlined."
-      ).textContent!.length
-    ).toBeLessThan(80)
   })
 
   it('offers neither the store CTA nor "Go to app" while extension detection is pending', () => {
@@ -354,138 +344,137 @@ describe('DemoVideo', () => {
   })
 })
 
-describe('FeatureSection', () => {
-  it('presents reading features in the order a reader uses them', () => {
-    render(<FeatureSection />)
-    expect(
-      screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-    ).toEqual([
-      'Look up a word with one click',
-      "Recognize words you've looked up before",
-      'Translate a sentence in the side panel',
-      'Understand words in context',
-    ])
-    // Rephrase is a writing tool; it is explained in Help, not here.
-    expect(screen.queryByText(/idiomatic/i)).not.toBeInTheDocument()
-    expect(
-      screen.getAllByRole('img').map((img) => img.getAttribute('src'))
-    ).toEqual([
-      '/landing/click-word-illustration.webp',
-      '/landing/word-highlight-illustration.webp',
-      '/landing/translate-sentence-illustration.webp',
-      '/landing/in-context-meaning.svg',
-    ])
-  })
-
-  it('explains the meaning in this sentence, with its illustration', () => {
-    render(<FeatureSection />)
-    expect(
-      screen.getByText(
-        'A dictionary can give a word several meanings. Catglish uses AI to explain which meaning fits the sentence you are reading, so you can keep going without guessing.'
-      )
-    ).toBeInTheDocument()
-    const img = screen.getByRole('img', {
-      name: 'A clicked word in a sentence, and the side panel showing the one meaning that fits this sentence',
-    })
-    expect(img).toHaveAttribute('src', '/landing/in-context-meaning.svg')
-    expect(img).toHaveAttribute('width', '720')
-    expect(img).toHaveAttribute('height', '440')
-  })
-})
-
-describe('Comparison', () => {
-  it.each([
-    {
-      locale: 'en',
-      heading: 'How Catglish is different',
-      title: 'Keep reading in English',
-      steps: [
-        /signed in and have AI access.*click “breeze” once for its dictionary definition/,
-        /Translate sentence.*side panel outside the article body/,
-        /original English sentence stays available.*close the panel and keep reading/,
-        /another supported article.*reading and Highlight looked-up words enabled.*“breeze” underlined/,
+describe.each([
+  {
+    locale: 'en',
+    subtitle:
+      'Catglish is a Chrome extension that helps you read English on the original webpage.',
+    demo: 'Demo coming soon',
+    features: 'Learn English as you read',
+    setup: 'How it works',
+    install: 'Start reading with Catglish',
+    intro: /signed in.*AI access/,
+    rows: [
+      [
+        'Look up a word with one click',
+        /click “breeze”.*dictionary definition/,
       ],
-      alt: 'The English article shows “A gentle breeze made the walk pleasant.” beside a Catglish side panel with its Chinese translation.',
-    },
-    {
-      locale: 'zh',
-      heading: 'Catglish 有什么不同',
-      title: '继续读英文原文',
-      steps: [
-        /登录并拥有 AI 访问权限后.*点击一次.*breeze.*词典释义/,
-        /Translate sentence.*译文显示在文章正文之外的侧边栏/,
-        /英文原句仍可阅读.*关闭侧边栏继续读/,
+      [
+        'Translate a sentence in the side panel',
+        /Translate sentence.*translation.*meaning.*side panel.*original article stays in view/,
+      ],
+      [
+        "Recognize words you've looked up before",
+        /another supported article.*reading and Highlight looked-up words.*“breeze” underlined/,
+      ],
+    ],
+    setupSteps: ['Add the extension', 'Read with Catglish'],
+    supportedPage: /On a supported English page/,
+    installLink: 'Add to Chrome',
+  },
+  {
+    locale: 'zh',
+    subtitle: 'Catglish 是一款 Chrome 扩展，帮助你直接在原网页上阅读英文。',
+    demo: '演示视频即将上线',
+    features: '在阅读中学英语',
+    setup: '怎么用',
+    install: '开始用 Catglish 阅读',
+    intro: /登录.*AI 访问权限/,
+    rows: [
+      ['点击单词，即刻查词', /点击“breeze”.*词典释义/],
+      [
+        '在侧边栏翻译整句',
+        /Translate sentence.*侧边栏.*译文.*含义.*原文仍在眼前/,
+      ],
+      [
+        '认出以前查过的词',
         /另一篇受支持的文章.*开启阅读和 Highlight looked-up words.*breeze.*下划线/,
       ],
-      alt: '英文文章显示“A gentle breeze made the walk pleasant.”，旁边的 Catglish 侧边栏显示这句话的中文译文。',
-    },
-  ] as const)(
-    'walks through one reading example with a side-panel illustration in $locale',
-    ({ locale, heading, title, steps, alt }) => {
-      renderWithIntl(<Comparison />, locale)
-      expect(
-        screen.getByRole('heading', { level: 2, name: heading })
-      ).toBeVisible()
-      expect(
-        screen.getByRole('heading', { level: 3, name: title })
-      ).toBeVisible()
-      for (const step of steps) {
-        expect(screen.getByText(step)).toBeVisible()
-      }
-      expect(screen.getByRole('img', { name: alt })).toHaveAttribute(
-        'src',
-        '/landing/translate-sentence-illustration.webp'
-      )
-    }
-  )
-
-  it('lists no other apps and sends nobody away', () => {
-    render(<Comparison />)
-    expect(screen.queryByRole('list')).not.toBeInTheDocument()
-    expect(screen.queryByRole('link')).not.toBeInTheDocument()
-    expect(screen.queryByText(/users|ranked by/i)).not.toBeInTheDocument()
-  })
-
-  it('is the #compare target the header links to', () => {
-    const { container } = render(<Comparison />)
-    expect(container.querySelector('section')).toHaveAttribute('id', 'compare')
-  })
-})
-
-describe('landing page in Chinese', () => {
-  it('translates the section copy and the image alt text, keeping the illustrations', () => {
+    ],
+    setupSteps: ['添加扩展', '用 Catglish 阅读'],
+    supportedPage: /打开受支持的英文网页/,
+    installLink: '添加到 Chrome',
+  },
+] as const)('the homepage in $locale', (copy) => {
+  beforeEach(() => {
     mutableSite.demoVideoUrl = ''
-    mutableSite.edgeAddonUrl = ''
-    mutableSite.firefoxAddonUrl = ''
-    const { container } = renderWithIntl(
-      <>
-        <FeatureSection />
-        <Comparison />
-        <HowItWorks />
-        <InstallCTA />
-        <DemoVideo />
-      </>,
-      'zh'
+  })
+
+  it('places the demo between the localized hero and the three main sections', () => {
+    renderWithIntl(<LandingPage />, copy.locale)
+    const main = within(screen.getByRole('main'))
+    const headline = main.getByRole('heading', {
+      level: 1,
+      name: 'Read English in English',
+    })
+    const subtitle = main.getByText(copy.subtitle)
+    const demo = main.getByText(copy.demo)
+    const headings = main.getAllByRole('heading', { level: 2 })
+    expect(headings.map((heading) => heading.textContent)).toEqual([
+      copy.features,
+      copy.setup,
+      copy.install,
+    ])
+    expect(headline.compareDocumentPosition(subtitle)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+    expect(subtitle.compareDocumentPosition(demo)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+    expect(demo.compareDocumentPosition(headings[0])).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+  })
+
+  it('walks through the same word with three illustrations and one side-panel image', () => {
+    renderWithIntl(<LandingPage />, copy.locale)
+    const main = within(screen.getByRole('main'))
+    const featureHeading = main.getByRole('heading', { name: copy.features })
+    const walkthrough = within(featureHeading.closest('section')!)
+    expect(walkthrough.getByText(copy.intro)).toBeVisible()
+    expect(
+      walkthrough
+        .getAllByRole('heading', { level: 3 })
+        .map((heading) => heading.textContent)
+    ).toEqual(copy.rows.map(([title]) => title))
+    expect(
+      walkthrough.getByText('A gentle breeze made the walk pleasant.', {
+        exact: false,
+      })
+    ).toBeVisible()
+    for (const [, body] of copy.rows) {
+      expect(walkthrough.getByText(body)).toBeVisible()
+    }
+    expect(
+      main.getAllByRole('img').map((img) => img.getAttribute('src'))
+    ).toEqual([
+      '/landing/click-word-illustration.webp',
+      '/landing/translate-sentence-illustration.webp',
+      '/landing/word-highlight-illustration.webp',
+    ])
+  })
+
+  it('explains installation and enabling reading, followed by the store CTA', () => {
+    renderWithIntl(<LandingPage />, copy.locale)
+    const main = within(screen.getByRole('main'))
+    const setup = within(
+      main.getByRole('heading', { name: copy.setup }).closest('section')!
     )
     expect(
-      screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-    ).toEqual([
-      '点击单词，即刻查词',
-      '认出以前查过的词',
-      '在侧边栏翻译整句',
-      '理解单词在上下文中的含义',
-      '继续读英文原文',
-      '添加扩展',
-      '用 Catglish 阅读',
-      '放心读',
-    ])
-    expect(screen.getByText('Edge和Firefox即将推出。')).toBeInTheDocument()
-    expect(screen.getByText('演示视频即将上线')).toBeInTheDocument()
-    // The chip is the extension's own button label, so it keeps its name.
-    expect(container.querySelector('#how-it-works')).toHaveTextContent(
-      '再点 Read with Catglish（用 Catglish 阅读）按钮'
+      setup
+        .getAllByRole('heading', { level: 3 })
+        .map((heading) => heading.textContent)
+    ).toEqual(copy.setupSteps)
+    expect(setup.getByText(copy.supportedPage)).toBeVisible()
+    expect(
+      setup.getByText('Read with Catglish', { selector: 'span' })
+    ).toHaveAttribute('lang', 'en')
+    const install = within(
+      main.getByRole('heading', { name: copy.install }).closest('section')!
     )
-    expect(screen.getByText('Read with Catglish')).toHaveAttribute('lang', 'en')
+    expect(
+      install.getByRole('link', { name: copy.installLink })
+    ).toHaveAttribute('href', SITE.chromeWebStoreUrl)
   })
 })
 
@@ -613,18 +602,7 @@ describe('SiteHeader', () => {
       within(nav)
         .getAllByRole('link')
         .map((a) => a.textContent)
-    ).toEqual(['Features', 'How it works', 'Pricing', 'Why Catglish', 'Help'])
-  })
-
-  it('points "Why Catglish" at the comparison section, in the bar and the menu', () => {
-    render(<SiteHeader />)
-    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
-    for (const name of ['Main', 'Menu']) {
-      const nav = screen.getByRole('navigation', { name })
-      expect(
-        within(nav).getByRole('link', { name: 'Why Catglish' })
-      ).toHaveAttribute('href', '/#compare')
-    }
+    ).toEqual(['Features', 'How it works', 'Pricing', 'Help'])
   })
 
   describe('mobile menu', () => {
@@ -648,7 +626,6 @@ describe('SiteHeader', () => {
         'Features',
         'How it works',
         'Pricing',
-        'Why Catglish',
         'Help',
         'GitHub',
         // The bar has no room for the CTA on a phone, so the menu carries it.

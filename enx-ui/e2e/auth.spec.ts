@@ -16,16 +16,21 @@ test.describe('marketing landing', () => {
     await expect(page.locator('.cl-signIn-root')).toHaveCount(0)
   })
 
-  test('the comparison section says how Catglish is different', async ({
+  test('the feature walkthrough explains reading on the original page', async ({
     page,
   }) => {
     await page.goto('/')
     await expect(
-      page.getByRole('heading', { name: 'How Catglish is different' })
+      page.getByRole('heading', { name: 'Learn English as you read' })
     ).toBeVisible()
     await expect(
-      page.getByRole('heading', { name: 'Not a lookup extension' })
+      page.getByRole('heading', {
+        name: 'Translate a sentence in the side panel',
+      })
     ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'How Catglish is different' })
+    ).toHaveCount(0)
   })
 })
 
