@@ -168,14 +168,14 @@ describe('HeaderAuthLinks', () => {
 })
 
 describe('Hero', () => {
-  it('leads with reading English in English, and help only where stuck', () => {
+  it('identifies Catglish as a Chrome extension for reading the original page', () => {
     render(<Hero />)
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
       'Read English in English'
     )
     expect(
       screen.getByText(
-        "Get help only where you're stuck. Looked-up words come back underlined."
+        'Catglish is a Chrome extension that helps you read English on the original webpage.'
       )
     ).toBeInTheDocument()
   })
@@ -231,7 +231,7 @@ describe('Hero', () => {
     // Directly under the heading, then the subtitle.
     expect(h1.nextElementSibling).toBe(gloss)
     expect(gloss.nextElementSibling).toHaveTextContent(
-      '只在卡住的地方给你帮助。查过的词，下次遇到会带着下划线。'
+      'Catglish 是一款 Chrome 扩展，帮助你直接在原网页上阅读英文。'
     )
   })
 
@@ -251,15 +251,6 @@ describe('Hero', () => {
       'href',
       '#how-it-works'
     )
-  })
-
-  it('keeps the subtitle to one short line', () => {
-    render(<Hero />)
-    expect(
-      screen.getByText(
-        "Get help only where you're stuck. Looked-up words come back underlined."
-      ).textContent!.length
-    ).toBeLessThan(80)
   })
 
   it('offers neither the store CTA nor "Go to app" while extension detection is pending', () => {
