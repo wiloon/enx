@@ -131,7 +131,7 @@ export default function AccountActions({
           disabled={busy}
           onClick={() =>
             confirmThen(
-              `Delete ${email} for good? Their data and their Clerk user are removed; the ledger stays.`,
+              `Permanently delete the account for ${email || userId}? The account and its data will be deleted. The ledger will be preserved.`,
               () => remove.mutate()
             )
           }
