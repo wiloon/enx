@@ -2490,7 +2490,6 @@ const handleOpenSentencePanel = async (
     : validatedSentenceSource(rawSource, sentence)
   const account = captureAuthenticatedAccount()
   const subject = source?.owner ? account.subject() : Promise.resolve(null)
-  const { documentId, frameId } = sender
   const context: PendingSentenceContext = {
     word,
     sentence,
@@ -2510,12 +2509,9 @@ const handleOpenSentencePanel = async (
         source &&
         account.current() &&
         ownsSentenceSource(source, confirmed) &&
-        typeof documentId === 'string' &&
-        documentId &&
-        typeof frameId === 'number' &&
-        Number.isInteger(frameId) &&
-        frameId >= 0
+        hasCapturedSentenceDocument(sender)
       ) {
+        const { documentId, frameId } = sender
         context.source = { ...source, tabId, documentId, frameId }
       }
       await chrome.storage.session.set({ [pendingSentenceKey(tabId)]: context })
