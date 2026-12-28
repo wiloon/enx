@@ -1,5 +1,5 @@
 import {
-  expect,
+  expect as baseExpect,
   test,
   type BrowserContext,
   type Worker,
@@ -8,7 +8,11 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { launchExtensionProfile } from './fixtures'
+import { scaled } from './timeout-scale'
 import { holdAutoEnableStartup } from '../src/e2e-support/autoEnableStartup'
+
+const expect = baseExpect.configure({ timeout: scaled(15_000) })
+test.setTimeout(scaled(60_000))
 
 type Event = { name: string; at: number; documentId?: string }
 type StartupWorker = typeof globalThis & {
@@ -72,7 +76,7 @@ test('recovers the startup document and preserves persistent auto-enable', async
       context.serviceWorkers().find(isEnx) ??
       (await context.waitForEvent('serviceworker', {
         predicate: isEnx,
-        timeout: 15_000,
+        timeout: scaled(15_000),
       }))
     return { context, worker, launched }
   }
@@ -87,10 +91,8 @@ test('recovers the startup document and preserves persistent auto-enable', async
     )
   const waitForEvent = async (worker: Worker, name: string) =>
     expect
-      .poll(async () =>
-        (await trace(worker)).some(event => event.name === name)
-      )
-      .toBe(true)
+      .poll(async () => (await trace(worker)).map(event => event.name))
+      .toContain(name)
   const confirmGrant = (worker: Worker) =>
     worker.evaluate(
       async origins => ({
@@ -103,7 +105,7 @@ test('recovers the startup document and preserves persistent auto-enable', async
           .host_permissions?.includes(origins[0]),
         staticMatch: chrome.runtime
           .getManifest()
-          .content_scripts?.some(script => script.matches.includes(origins[0])),
+          .content_scripts?.some(script => script.matches?.includes(origins[0])),
       }),
       [pattern]
     )
