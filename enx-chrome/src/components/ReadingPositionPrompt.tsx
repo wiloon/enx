@@ -4,12 +4,14 @@
 interface ReadingPositionPromptProps {
   /** The start of the last sentence. */
   preview: string
+  chapter?: string
   onJump: () => void
   onDismiss: () => void
 }
 
 export default function ReadingPositionPrompt({
   preview,
+  chapter,
   onJump,
   onDismiss,
 }: ReadingPositionPromptProps) {
@@ -25,6 +27,7 @@ export default function ReadingPositionPrompt({
         className="flex-1 space-y-1 rounded-sm text-left transition hover:bg-brand-muted active:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
       >
         <span className="block font-medium text-brand">Continue reading</span>
+        {chapter && <span className="block font-medium">{chapter}</span>}
         <span className="block text-muted-foreground">
           &ldquo;{preview}&rdquo;
         </span>

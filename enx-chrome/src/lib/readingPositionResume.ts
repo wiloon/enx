@@ -8,6 +8,7 @@
 import { readArticleText } from '@/lib/articleText'
 import { findReadingAnchor } from '@/lib/readingAnchor'
 import type { ReadingAnchor } from '@/lib/readingPositions'
+import type { OpenResult } from '@/lib/readingPositionWriter'
 
 export const PREVIEW_CHARS = 80
 
@@ -21,16 +22,18 @@ export const NOT_SAVED_NOTICES = {
 
 export type NotSavedCode = keyof typeof NOT_SAVED_NOTICES
 
-export type ReadingPositionOpenMessage = {
-  type: 'openReadingPosition'
-  bookKey: string
-}
+export type ReadingPositionResumeMessage =
+  | { type: 'openReadingPosition'; bookKey: string }
+  | { type: 'resumeReadingPosition'; offer: string }
+  | { type: 'clearReadingPositionHandoff' }
+
+export type ResumeOpenResult = OpenResult & { offer?: string; reveal?: true }
 
 /** A failure is red; a missing sentence is only a warning. */
 export type NoticeTone = 'failure' | 'warning'
 
 export interface ReadingPositionView {
-  showPrompt(preview: string, actions: { jump(): void; dismiss(): void }): void
+  showPrompt(preview: string, actions: { jump(): void; dismiss(): void }, chapter?: string): void
   hidePrompt(): void
   showNotice(text: string, tone: NoticeTone): void
   /** Scrolls `range` into view; highlights it only when it is the sentence. */
@@ -38,7 +41,7 @@ export interface ReadingPositionView {
 }
 
 export interface ReadingPositionResumeDeps {
-  send: (message: ReadingPositionOpenMessage) => Promise<unknown>
+  send: (message: ReadingPositionResumeMessage) => Promise<unknown>
   view: ReadingPositionView
 }
 
@@ -48,9 +51,10 @@ export const promptPreview = (sentence: string) =>
     ? sentence
     : `${sentence.slice(0, PREVIEW_CHARS).trimEnd()}…`
 
-const positionOf = (reply: unknown): ReadingAnchor | null => {
-  const r = reply as { ok?: boolean; position?: ReadingAnchor | null } | null
-  return r?.ok === true && r.position ? r.position : null
+const chapterName = (address: string) => {
+  const slug = new URL(address).pathname.split('/').filter(Boolean).at(-1) ?? ''
+  const name = slug.replace(/-/g, ' ')
+  return name.charAt(0).toUpperCase() + name.slice(1)
 }
 
 export function createReadingPositionResume(deps: ReadingPositionResumeDeps) {
@@ -95,15 +99,21 @@ export function createReadingPositionResume(deps: ReadingPositionResumeDeps) {
       hide()
       if (!bookKey || article.length === 0) return
       const current = generation
-      const position = positionOf(
-        await deps.send({ type: 'openReadingPosition', bookKey })
-      )
-      if (!position || current !== generation) return
+      const reply = (await deps.send({ type: 'openReadingPosition', bookKey })) as
+        ResumeOpenResult | null
+      if (!reply?.ok || !reply.position || current !== generation) return
+      const { position, offer, reveal } = reply
+      if (reveal) return jump(article, position)
       if (opts.prompt === false) return
       view.showPrompt(promptPreview(position.sentence), {
-        jump: () => jump(article, position),
+        jump: () => {
+          if (current !== generation) return
+          if (!offer) return jump(article, position)
+          hide()
+          void deps.send({ type: 'resumeReadingPosition', offer })
+        },
         dismiss: hide,
-      })
+      }, offer ? chapterName(position.sourceUrl) : undefined)
     },
 
     /** A new sentence on this page is the position now. */

@@ -41,6 +41,7 @@ import {
   lookupAreaOptions,
   articleChoiceAvailable,
   resolveSiteAdapter,
+  standardEbooksChapterBook,
   tomeshelfRestoresPosition,
   type SiteOrigins,
 } from '@/lib/siteAdapters'
@@ -153,7 +154,7 @@ import {
 } from '@/lib/readingPositionRecorder'
 import {
   createReadingPositionResume,
-  type ReadingPositionOpenMessage,
+  type ReadingPositionResumeMessage,
 } from '@/lib/readingPositionResume'
 import ReadingPositionPrompt from '@/components/ReadingPositionPrompt'
 import ReadingPositionNotice from '@/components/ReadingPositionNotice'
@@ -263,7 +264,7 @@ const standDown = listenForStandDown({
 
 // Send message to background script
 const sendToBackground = (
-  message: ContentMessage | ReadingPositionMessage | ReadingPositionOpenMessage
+  message: ContentMessage | ReadingPositionMessage | ReadingPositionResumeMessage
 ): Promise<BackgroundResponse> => {
   return sendRuntimeMessage(message)
 }
@@ -509,10 +510,11 @@ const revealReadingPosition = (range: Range, highlight: boolean) => {
 const readingResume = createReadingPositionResume({
   send: message => sendToBackground(message),
   view: {
-    showPrompt: (preview, { jump, dismiss }) =>
+    showPrompt: (preview, { jump, dismiss }, chapter) =>
       showCornerOverlay(READING_POSITION_PROMPT, () => (
         <ReadingPositionPrompt
           preview={preview}
+          chapter={chapter}
           onJump={jump}
           onDismiss={dismiss}
         />
@@ -1312,9 +1314,11 @@ const processArticleContent = async (opts: {
       return ENABLE_OK
     }
     readingPositions.setArticle(articleNodes)
-    void readingResume.open(readingPositions.bookKey(), articleNodes, {
-      prompt: !tomeshelfRestoresPosition(document),
-    })
+    if (listStep.completion.ok || !standardEbooksChapterBook(new URL(location.href))) {
+      void readingResume.open(readingPositions.bookKey(), articleNodes, {
+        prompt: !tomeshelfRestoresPosition(document),
+      })
+    }
 
     // L0 reading instrumentation (ADR-028): `words.length` is the
     // denominator of the only honest progress metric we have ("lookups per
@@ -1944,7 +1948,17 @@ const runLearningMode = (
   // wordCache and the loaded review list are content-script state and
   // survive, so the re-run does not ask the backend again.
   return learningModeOwner.start(token, {
-    start: () => enableEnx(report),
+    start: async () => {
+      let outcome: EnableOutcome | undefined
+      try {
+        outcome = await enableEnx(report)
+        return outcome
+      } finally {
+        if (!outcome?.ok && learningModeOwner.isCurrent(token)) {
+          await sendToBackground({ type: 'clearReadingPositionHandoff' })
+        }
+      }
+    },
     stop: disableEnx,
   })
 }

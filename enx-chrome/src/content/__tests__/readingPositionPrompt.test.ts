@@ -20,7 +20,7 @@ import {
 
 jest.mock('@/config/env')
 
-type Message = { type?: string; action?: string; bookKey?: string }
+type Message = { type?: string; action?: string; bookKey?: string; offer?: string }
 
 const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
 const PAGE_URL = 'http://localhost/ebooks/austen/sense?utm_source=feed#ch1'
@@ -54,11 +54,13 @@ let sent: Message[]
 let stored: ReadingAnchor | null
 let recordReply: unknown
 let openReply: () => unknown
+let autoEnable: boolean
 
 const respond = (message: Message & { word?: string }): unknown =>
   backgroundAnswer(message, {
     openReadingPosition: () => openReply(),
     recordReadingPosition: () => recordReply,
+    shouldAutoEnable: () => ({ success: true, autoEnable }),
   })
 
 let sendToContent: Send
@@ -108,6 +110,7 @@ beforeEach(() => {
   sent = []
   stored = anchorOf(RESIDENCE)
   recordReply = { ok: true }
+  autoEnable = false
   openReply = () =>
     stored ? { ok: true, position: stored } : { ok: true, position: null }
   scrolled = []
@@ -138,6 +141,51 @@ afterEach(() => {
 })
 
 describe('the reading position prompt', () => {
+  it('names the chapter and asks the background to resume its offer', async () => {
+    openReply = () => ({
+      ok: true,
+      position: { ...stored, sourceUrl: BOOK + '/text/chapter-5' },
+      offer: 'chapter-offer',
+    })
+    await enable()
+    expect(prompt()?.textContent).toContain('Chapter 5')
+    button(/continue reading/i).click()
+    expect(sent).toContainEqual({ type: 'resumeReadingPosition', offer: 'chapter-offer' })
+    expect(scrolled).toEqual([])
+  })
+
+  it.each([true, false])('reveals only on article readiness (site grant: %s)', async granted => {
+    autoEnable = granted
+    openReply = () => {
+      openReply = () => ({ ok: true, position: null })
+      return { ok: true, position: stored, reveal: true }
+    }
+    await loadContentScript()
+    await settle()
+    if (!granted) {
+      expect(sent.some(m => m.type === 'openReadingPosition')).toBe(false)
+      expect(scrolled).toEqual([])
+      await sendToContent({ action: 'enxRun' })
+      await settle()
+    }
+    expect(prompt()).toBeNull()
+    expect(scrolled).toEqual([document.querySelector('#one')])
+    expect(flashed()).toHaveLength(1)
+    await sendToContent({ action: 'enxRun' })
+    await settle()
+    expect(scrolled).toHaveLength(1)
+  })
+
+  it('clears the handoff when automatic article startup fails', async () => {
+    autoEnable = true
+    document.body.innerHTML = ''
+    await loadContentScript()
+    await settle()
+    expect(sent).toContainEqual({ type: 'clearReadingPositionHandoff' })
+    expect(sent.some(m => m.type === 'openReadingPosition')).toBe(false)
+    expect(prompt()).toBeNull()
+  })
+
   it('asks for the book’s position when learning mode turns on and shows the sentence’s start', async () => {
     await enable()
 

@@ -32,9 +32,13 @@ const onMessage = (chrome.runtime.onMessage.addListener as jest.Mock).mock
   sender: unknown,
   sendResponse: (response: unknown) => void
 ) => boolean
+const [closeTab] = (chrome.tabs.onRemoved.addListener as jest.Mock).mock.calls[0]
 
 const BOOK = 'https://standardebooks.org/ebooks/a/b/text/single-page'
 const OTHER_BOOK = 'https://example.com/another-book'
+const CHAPTER_BOOK = 'https://standardebooks.org/ebooks/a/b/text'
+const CHAPTER_2 = `${CHAPTER_BOOK}/chapter-2`
+const CHAPTER_5 = `${CHAPTER_BOOK}/chapter-5`
 const KEY_A = 'readingPositions:user-a'
 const KEY_B = 'readingPositions:user-b'
 
@@ -56,9 +60,9 @@ const anchor = (sentence: string, occurredAt: number, sourceUrl = BOOK) => ({
   occurredAt,
 })
 
-const send = (request: unknown, tabId = 1) =>
+const send = (request: unknown, tabId = 1, sender: chrome.runtime.MessageSender = {}) =>
   new Promise<Record<string, unknown>>(resolve => {
-    onMessage(request, { tab: { id: tabId } }, resolve as (r: unknown) => void)
+    onMessage(request, { tab: { id: tabId }, ...sender }, resolve as (r: unknown) => void)
   })
 const record = (bookKey: string, a: ReturnType<typeof anchor>, tabId = 1) =>
   send({ type: 'recordReadingPosition', bookKey, anchor: a }, tabId)
@@ -98,6 +102,12 @@ beforeEach(() => {
   ;(chrome.storage.session.set as jest.Mock).mockImplementation(
     async (items: Record<string, unknown>) => Object.assign(session, items)
   )
+  Object.assign(chrome.storage.session, {
+    getKeys: jest.fn(async () => Object.keys(session)),
+    remove: jest.fn(async (keys: string | string[]) => {
+      for (const key of [keys].flat()) delete session[key]
+    }),
+  })
   ;(chrome.storage.local.get as jest.Mock).mockImplementation(
     async (key: string) => (key in local ? { [key]: clone(local[key]) } : {})
   )
@@ -123,6 +133,117 @@ beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})
   jest.spyOn(console, 'warn').mockImplementation(() => {})
   jest.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+describe('chapter reading position handoff', () => {
+  const position = anchor('A sentence in chapter five.', 200, CHAPTER_5)
+  const origin = { url: `${CHAPTER_2}?utm_source=feed#start`, documentId: 'origin', frameId: 0 }
+  const arrival = { url: CHAPTER_5, documentId: 'arrival', frameId: 0 }
+  const ready = (sender = origin, tab = 1, bookKey = CHAPTER_BOOK) =>
+    send({ type: 'openReadingPosition', bookKey }, tab, sender)
+  const begin = (offer: unknown, sender = origin, tab = 1) =>
+    send({ type: 'resumeReadingPosition', offer }, tab, sender)
+
+  const display = async () => {
+    await settle(record(CHAPTER_BOOK, position))
+    const shown = await ready()
+    expect(shown).toMatchObject({ position, offer: expect.any(String) })
+    return shown.offer
+  }
+
+  it('ignores legacy chapter records and consumes a new handoff only once in its tab', async () => {
+    await settle(record(CHAPTER_5, position))
+    expect(await ready()).toEqual({ ok: true, position: null })
+
+    expect(await begin(await display())).toEqual({ ok: true })
+    expect(chrome.tabs.update).toHaveBeenCalledWith(1, { url: CHAPTER_5 })
+    expect(await ready(arrival, 2)).not.toHaveProperty('reveal')
+    const first = ready(arrival)
+    const duplicate = ready(arrival)
+    expect(await first).toMatchObject({ position, reveal: true })
+    expect(await duplicate).not.toHaveProperty('reveal')
+    expect(storedBooks()?.[CHAPTER_5]?.position).toEqual(position)
+  })
+
+  it.each([
+    ['a different frame', { frameId: 1 }],
+    ['a different document', { documentId: 'stale' }],
+    ['a different chapter', { url: CHAPTER_5 }],
+    ['a different edition', { url: BOOK }],
+  ])('rejects a prompt clicked from %s', async (_label, overrides) => {
+    expect(await begin(await display(), { ...origin, ...overrides })).toEqual({ ok: false })
+    expect(chrome.tabs.update).not.toHaveBeenCalled()
+  })
+
+  it('rejects a stale prompt when a newer position has been recorded', async () => {
+    const offer = await display()
+    await settle(record(CHAPTER_BOOK, anchor('A newer sentence.', 300, CHAPTER_5)))
+    expect(await begin(offer)).toEqual({ ok: false })
+    expect(chrome.tabs.update).not.toHaveBeenCalled()
+  })
+
+  it('rejects an anchor from another edition stored under the chapter key', async () => {
+    await settle(record(CHAPTER_BOOK, anchor('From the single page.', 200)))
+    expect(await ready()).toEqual({ ok: true, position: null })
+  })
+
+  it('rejects an offer after switching accounts even when the new user has the same anchor', async () => {
+    const offer = await display()
+    signedInAs = 'user-b'
+    await settle(record(CHAPTER_BOOK, position))
+    expect(await begin(offer)).toEqual({ ok: false })
+    expect(chrome.tabs.update).not.toHaveBeenCalled()
+  })
+
+  it.each(['wrong book', 'wrong destination', 'startup failure', 'tab closed', 'sign-out'])(
+    'discards a pending handoff on %s', async reason => {
+      expect(await begin(await display())).toEqual({ ok: true })
+      if (reason === 'wrong book') await ready(arrival, 1, BOOK)
+      if (reason === 'wrong destination') {
+        await ready({ ...arrival, url: 'https://example.com/redirected' })
+      }
+      if (reason === 'startup failure') await send({ type: 'clearReadingPositionHandoff' }, 1, arrival)
+      if (reason === 'tab closed') closeTab(1)
+      if (reason === 'sign-out') {
+        signedInAs = null
+        await send({ type: 'accountSignedOut' })
+        expect(await ready(arrival)).toEqual({ ok: false, code: 'signed-out' })
+        signedInAs = 'user-a'
+        // Opening after sign-in restores the saved position, with no pending jump.
+        await open(BOOK)
+      }
+      const result = await ready(arrival)
+      expect(result).toMatchObject({ position })
+      expect(result).not.toHaveProperty('reveal')
+    }
+  )
+
+  it('drops a handoff when the navigation fails', async () => {
+    ;(chrome.tabs.update as jest.Mock).mockRejectedValueOnce(new Error('Tab gone'))
+    expect(await begin(await display())).toEqual({ ok: false })
+    const result = await ready(arrival)
+    expect(result).toMatchObject({ position })
+    expect(result).not.toHaveProperty('reveal')
+  })
+
+  it.each(['starting', 'consuming'])('fences an in-flight handoff while %s', async step => {
+    const offer = await display()
+    if (step === 'consuming') expect(await begin(offer)).toEqual({ ok: true })
+    const remove = chrome.storage.session.remove as jest.Mock
+    const removeStored = remove.getMockImplementation()!
+    let signOut: ReturnType<typeof send> | undefined
+    remove.mockImplementationOnce((key: string) => {
+      signedInAs = null
+      signOut = send({ type: 'accountSignedOut' })
+      return removeStored(key)
+    })
+
+    const result = step === 'starting' ? await begin(offer) : await ready(arrival)
+    await signOut
+    expect(result).toMatchObject({ ok: false })
+    expect(result).not.toHaveProperty('position')
+    expect(chrome.tabs.update).toHaveBeenCalledTimes(step === 'starting' ? 0 : 1)
+  })
 })
 
 afterEach(() => {
