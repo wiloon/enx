@@ -7,10 +7,6 @@ import { useWordLookupIllustration } from './WordLookupIllustration'
 
 const ADVANCE_MS = 5000
 
-// Chrome's install order (#1101). The Proceed with caution slide goes when
-// #560 closes, together with ENHANCED_PROTECTION_NOTE and its SVG.
-const SLIDE_COUNT = 4
-
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
   Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
@@ -27,17 +23,13 @@ export default function InstallWalkthrough() {
       caption: t('storeCaption'),
     },
     {
-      src: '/onboarding/install-proceed-with-caution.svg',
-      alt: t('cautionAlt'),
-      caption: t('cautionCaption'),
-    },
-    {
       src: '/onboarding/install-add-extension.svg',
       alt: t('addAlt', { site: SITE.name }),
       caption: t('addCaption'),
     },
     lookup,
   ]
+  const slideCount = slides.length
   const [current, setCurrent] = useState(0)
   const [chosen, setChosen] = useState(false)
   const [hovered, setHovered] = useState(false)
@@ -48,11 +40,11 @@ export default function InstallWalkthrough() {
   useEffect(() => {
     if (!running) return
     const timer = setInterval(
-      () => setCurrent((i) => (i + 1) % SLIDE_COUNT),
+      () => setCurrent((i) => (i + 1) % slideCount),
       ADVANCE_MS
     )
     return () => clearInterval(timer)
-  }, [running])
+  }, [running, slideCount])
 
   const leaveFocus = (e: FocusEvent<HTMLElement>) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node | null))

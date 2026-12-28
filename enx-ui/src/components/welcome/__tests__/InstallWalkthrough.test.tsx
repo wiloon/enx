@@ -46,18 +46,16 @@ it('starts on the store listing, pointing at Add to Chrome', () => {
 it('walks Chrome’s install order, then what the extension does, every 5 seconds', () => {
   render(<InstallWalkthrough />)
   advance(5000)
-  expect(slideImage()).toHaveAccessibleName(/Continue to install/)
-  advance(5000)
   expect(slideImage()).toHaveAccessibleName(/Add extension/)
   advance(5000)
   expect(slideImage()).toHaveAttribute('src', '/onboarding/word-lookup.svg')
   expect(screen.getByText(/Click any word while you read/)).toBeInTheDocument()
-  expect(slideButton(4)).toHaveAttribute('aria-current', 'true')
+  expect(slideButton(3)).toHaveAttribute('aria-current', 'true')
 })
 
 it('wraps from the last slide back to the first', () => {
   render(<InstallWalkthrough />)
-  advance(4 * 5000)
+  advance(3 * 5000)
   expect(slideImage()).toHaveAttribute(
     'src',
     '/onboarding/install-store-listing.svg'
@@ -66,9 +64,9 @@ it('wraps from the last slide back to the first', () => {
 
 it('shows a chosen slide and stops advancing after a click', () => {
   render(<InstallWalkthrough />)
-  fireEvent.click(slideButton(3))
+  fireEvent.click(slideButton(2))
   expect(slideImage()).toHaveAccessibleName(/Add extension/)
-  expect(slideButton(3)).toHaveAttribute('aria-current', 'true')
+  expect(slideButton(2)).toHaveAttribute('aria-current', 'true')
   advance(20000)
   expect(slideImage()).toHaveAccessibleName(/Add extension/)
 })
@@ -104,6 +102,6 @@ it('does not advance on its own under reduced motion', () => {
 it('groups the slide buttons without a list', () => {
   render(<InstallWalkthrough />)
   const group = screen.getByRole('group', { name: 'Slides' })
-  expect(group.querySelectorAll('button')).toHaveLength(4)
+  expect(group.querySelectorAll('button')).toHaveLength(3)
   expect(screen.queryAllByRole('listitem')).toHaveLength(0)
 })

@@ -35,7 +35,6 @@ test.describe('/welcome (signed out)', () => {
     const slide = walkthrough.getByRole('img')
     const slides = [
       ['/onboarding/install-store-listing.svg', /Add to Chrome/],
-      ['/onboarding/install-proceed-with-caution.svg', /Continue to install/],
       ['/onboarding/install-add-extension.svg', /Add extension/],
       ['/onboarding/word-lookup.svg', /click a word/],
     ] as const

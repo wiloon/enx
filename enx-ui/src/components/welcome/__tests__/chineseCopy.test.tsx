@@ -42,7 +42,6 @@ describe('Chinese welcome copy', () => {
     expect(zh.InstallWalkthrough.addCaption).toContain(
       'Add extension（添加扩展程序）'
     )
-    expect(zh.Welcome.enhancedProtectionNote).toContain('Enhanced protection')
     expect(zh.Welcome.enableHelp).toContain('用 {site} 阅读')
   })
 })
