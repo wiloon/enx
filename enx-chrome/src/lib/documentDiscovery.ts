@@ -1,3 +1,8 @@
+import type {
+  ActivationDocumentScope,
+  ActivationEvidence,
+} from './learningModeActivation'
+
 // Correlate one resolver-selected document with Chrome's document id.
 // The marker is correlation data only: it never authorizes learning mode,
 // and a later discovery must not see it.
@@ -9,6 +14,7 @@ export interface DiscoveredFrame {
   frameId: number
   url: string
   token: string | null
+  activation?: ActivationEvidence
 }
 
 export interface FrameSelection {
@@ -37,14 +43,38 @@ export interface DiscoveryBrowser {
 
 // Passed to chrome.scripting.executeScript. The attribute name is an argument
 // because Chrome serializes the function without its module bindings.
-export function readDocumentDiscoveryMarker(attribute: string): {
-  token: string | null
-  url: string
-} {
+export function readDocumentDiscoveryMarker(
+  attribute: string,
+  captureActivation?: boolean
+): Pick<DiscoveredFrame, 'token' | 'url' | 'activation'> {
   const root = document.documentElement
-  return {
-    token: root ? root.getAttribute(attribute) : null,
+  const marker = {
+    token: root?.getAttribute(attribute) ?? null,
     url: location.href,
+  }
+  if (!captureActivation || !window.navigation) return marker
+
+  const scope = globalThis as typeof globalThis & ActivationDocumentScope
+  if (!scope.enxActivationNavigation) {
+    const page = {
+      document: Array.from(crypto.getRandomValues(new Uint32Array(4))).join(
+        '-'
+      ),
+      navigation: 0,
+    }
+    const advance = () => {
+      page.navigation++
+    }
+    window.navigation.addEventListener('navigate', advance)
+    window.addEventListener('pagehide', advance)
+    scope.enxActivationNavigation = page
+  }
+  return {
+    ...marker,
+    activation: {
+      ...scope.enxActivationNavigation,
+      owner: scope.enxActivationOwner?.() ?? null,
+    },
   }
 }
 

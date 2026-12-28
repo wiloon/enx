@@ -15,8 +15,7 @@ import {
   retryContentReceiver,
 } from '@/lib/enableLearningMode'
 import { observeAutoEnableStartup } from '@/e2e-support/autoEnableStartup'
-import { chromeExactDocumentBrowser } from './documentOperations'
-import { grantBootstrapIntent } from '@/lib/grantBootstrap'
+import { chromeExactDocumentBrowser, withExplicitBootstrap } from './documentOperations'
 import { sendToTab } from '@/lib/messaging'
 import {
   mayTurnOnLearningMode,
@@ -111,24 +110,10 @@ export async function captureGrantCandidate(
       reply = await capture()
     } catch (error) {
       if (!isNoReceiverError(error)) throw error
-      const target = { tabId, documentIds: [top.documentId] }
-      await chrome.scripting.executeScript({
-        target,
-        func: grantBootstrapIntent,
-        args: ['set'],
+      reply = await withExplicitBootstrap(tabId, top.documentId, async inject => {
+        await inject()
+        return retryContentReceiver(capture, () => undefined)
       })
-      try {
-        await browser.inject(tabId, top.documentId)
-        reply = await retryContentReceiver(capture, () => undefined)
-      } finally {
-        await chrome.scripting
-          .executeScript({
-            target,
-            func: grantBootstrapIntent,
-            args: ['cancel'],
-          })
-          .catch(() => {})
-      }
     }
     const generation = reply?.generation
     if (typeof generation !== 'number') return

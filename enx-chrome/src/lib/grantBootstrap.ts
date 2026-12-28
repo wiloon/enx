@@ -1,14 +1,20 @@
-// Runs in the extension's isolated world on the exact document, before its loader.
-// A cancelled loader still suppresses startup auto-enable if it arrives late.
+// Runs in the isolated world before the exact-document loader. Cancelling
+// a launched loader keeps its intent until late startup consumes it.
 export function grantBootstrapIntent(
-  operation: 'set' | 'cancel' | 'take'
+  operation: 'set' | 'cancel' | 'take' | 'release',
+  loader = 'grant'
 ): boolean {
   const scope = globalThis as typeof globalThis & {
-    enxGrantBootstrap?: 'pending' | 'cancelled'
+    enxGrantBootstrap?: Set<string> | 'pending' | 'cancelled'
   }
-  const present = scope.enxGrantBootstrap !== undefined
-  if (operation === 'set') scope.enxGrantBootstrap = 'pending'
-  if (operation === 'cancel' && present) scope.enxGrantBootstrap = 'cancelled'
-  if (operation === 'take') delete scope.enxGrantBootstrap
+  const prior = scope.enxGrantBootstrap
+  const loaders = prior instanceof Set ? prior : new Set(prior ? ['grant'] : [])
+  const present = loaders.size > 0
+  if (operation === 'set') {
+    loaders.add(loader)
+    scope.enxGrantBootstrap = loaders
+  }
+  if (operation === 'release') loaders.delete(loader)
+  if (operation === 'take' || loaders.size === 0) delete scope.enxGrantBootstrap
   return present
 }

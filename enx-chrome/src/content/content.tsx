@@ -97,6 +97,10 @@ import {
   shouldHandleTweetNavigate,
   waitForContentReady,
 } from './spaRebuild'
+import {
+  matchesActivationEvidence,
+  type ActivationDocumentScope,
+} from '@/lib/learningModeActivation'
 import type { EnxRunMetadata } from '@/lib/enableLearningMode'
 import { createInitialRunner } from './initialRun'
 import {
@@ -171,6 +175,14 @@ let tomeshelfSticky = false
 // True after the user pressed Stop; late recognition must not re-auto-enable.
 let userTurnedLearningModeOff = false
 const learningModeOwner = createLearningModeOwner()
+const activationScope = globalThis as typeof globalThis & ActivationDocumentScope
+const newRunId = () =>
+  Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+const activationOwnerId = newRunId()
+activationScope.enxActivationOwner = () => ({
+  id: activationOwnerId,
+  generation: learningModeOwner.generation(),
+})
 let disconnectTomeshelfWatch = () => {}
 
 const pageAdapter = () => {
@@ -2016,7 +2028,7 @@ const captureRunAttempt = (token: number, accepted: boolean) => {
   const navigation = attemptNavigationGeneration
   const documentGeneration = locateNavigationGeneration
   const url = window.location.href.split('#', 1)[0]
-  const id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+  const id = newRunId()
   const isCurrent = () =>
     accepted &&
     latestAttempt?.id === id &&
@@ -2091,8 +2103,19 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       })
       break
 
+    case 'activateLearningMode':
     case 'enxRun': {
-      const conditional = 'grantGeneration' in request
+      if (
+        request.action === 'activateLearningMode' &&
+        (window.parent !== window ||
+          standDown.isStoodDown() ||
+          !request.approval ||
+          !matchesActivationEvidence(request.approval, activationScope))
+      ) {
+        sendResponse({ success: false, currentness: 'superseded' })
+        break
+      }
+      const conditional = request.action === 'enxRun' && 'grantGeneration' in request
       const captured = request.grantGeneration
       if (
         conditional &&
@@ -2312,9 +2335,9 @@ window.addEventListener('beforeunload', () => {
 // #561: stand down any orphan already on the page.
 standDown.announce()
 
-const grantBootstrapped = grantBootstrapIntent('take')
+const explicitBootstrap = grantBootstrapIntent('take')
 const startAutoEnable = () => {
-  if (window.parent !== window || grantBootstrapped) return
+  if (window.parent !== window || explicitBootstrap) return
   articleChoice.abandon()
   const token = learningModeOwner.authorize()
   return maybeAutoEnable({
