@@ -5,6 +5,7 @@ import {
   ownsSentenceSource,
   validatedSentenceSource,
 } from '@/lib/readingAnchor'
+import { noteAutoEnableStartup } from '@/e2e-support/autoEnableStartup'
 import { SENTRY_ENABLED } from '@/config/sentryBuild'
 import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import { createErrorReporter } from '@/lib/errorReporting'
@@ -115,6 +116,7 @@ import {
   enableOnSignInReturn,
   reconcileAutoEnableScripts,
   shouldAutoEnable,
+  watchAutoEnableDocuments,
 } from './autoEnable'
 import {
   autoEnableOnSignInReturnOnTab,
@@ -941,10 +943,13 @@ chrome.runtime.onInstalled.addListener(async details => {
 // adr-039: keep the per-site auto-enable scripts in line with the optional
 // host permissions the user granted. Registration happens here rather than in
 // the popup, which Chrome may close while its permission dialog is up.
+let autoEnableRegistration = Promise.resolve()
 const reconcileAutoEnable = () =>
-  reconcileAutoEnableScripts().catch(error =>
-    console.error('Failed to reconcile auto-enable scripts:', error)
-  )
+  (autoEnableRegistration = autoEnableRegistration
+    .then(reconcileAutoEnableScripts)
+    .catch(error =>
+      console.error('Failed to reconcile auto-enable scripts:', error)
+    ))
 chrome.permissions.onAdded.addListener(async added => {
   await enableOnNewlyGrantedSite(added ?? {}, {
     learningAccess: () => learningAccess.current(),
@@ -955,9 +960,10 @@ chrome.permissions.onAdded.addListener(async added => {
   )
 })
 chrome.permissions.onRemoved.addListener(reconcileAutoEnable)
-chrome.runtime.onStartup.addListener(reconcileAutoEnable)
+const startAutoEnableDiscovery = () => scanAutoEnableDocuments()
+chrome.runtime.onStartup.addListener(startAutoEnableDiscovery)
 // Covers updates too: the hashed content-script bundle is renamed.
-chrome.runtime.onInstalled.addListener(reconcileAutoEnable)
+chrome.runtime.onInstalled.addListener(startAutoEnableDiscovery)
 chrome.runtime.onStartup.addListener(reconcileThemePolicy)
 chrome.runtime.onInstalled.addListener(reconcileThemePolicy)
 reconcileThemePolicy()
@@ -968,6 +974,9 @@ reconcileThemePolicy()
 const handleShouldAutoEnable = async (
   sender: chrome.runtime.MessageSender
 ): Promise<boolean> => {
+  if (typeof __ENX_E2E__ !== 'undefined' && __ENX_E2E__) {
+    noteAutoEnableStartup('listening', sender.documentId)
+  }
   const origin = sender.origin ?? sender.tab?.url
   if (!(await shouldAutoEnable(origin))) return false
   if (mayTurnOnLearningMode(await learningAccess.current())) return true
@@ -997,6 +1006,13 @@ const handleLearningModeStatus = async (
   }
   if (!status || !LEARNING_MODE_STATUSES.has(status.status)) {
     return { success: false, error: 'Unknown learning mode status' }
+  }
+  if (
+    typeof __ENX_E2E__ !== 'undefined' &&
+    __ENX_E2E__ &&
+    status.status === 'ready'
+  ) {
+    noteAutoEnableStartup('learning-ready', sender.documentId)
   }
   bumpBadgeGeneration(tabId)
   await applyStatus(tabId, status)
@@ -1069,10 +1085,6 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     console.warn('Failed to clean up split side panel after unsplit:', error)
   )
 })
-
-// ADR-089 Decision 3: build the partner cache as soon as the worker starts
-// so gesture handlers can read it synchronously.
-void startSplitPartnerCache(() => chrome.tabs.query({}))
 
 // Trigger path② (spec §3.2): right-click the toolbar icon -> menu item ->
 // open the current tab's own Side Panel (ADR-050). Independent of the
@@ -2677,6 +2689,13 @@ self.addEventListener('unhandledrejection', event => {
   console.error('ENX Unhandled promise rejection:', event.reason)
   errorReporter.report(event.reason, 'auto.browser.unhandledrejection')
 })
+
+const scanAutoEnableDocuments = watchAutoEnableDocuments(reconcileAutoEnable)
+// ADR-089 Decision 3: build the partner cache as soon as the worker starts
+// so gesture handlers can read it synchronously.
+void startSplitPartnerCache(() => chrome.tabs.query({}))
+
+void startAutoEnableDiscovery()
 
 // Initialize background script
 const initialize = async () => {

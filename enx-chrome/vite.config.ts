@@ -71,6 +71,7 @@ export default defineConfig(async ({ mode }) => {
         : []),
     ],
     define: {
+      __ENX_E2E__: env.ENX_E2E_BUILD === '1',
       __APP_VERSION__: JSON.stringify(version),
       // The selected target, the only one the bundle sees (src/config/env.ts
       // reads these back).
