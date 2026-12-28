@@ -59,7 +59,7 @@ export function SentencePin({
       {canPin && (
         <button
           type="button"
-          className="rounded px-2 py-1 text-sm text-brand hover:bg-brand-muted focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+          className="rounded px-2 py-1 text-sm text-brand hover:bg-brand-muted active:scale-95 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
           disabled={saving || result?.ok || cannotRetry}
           onClick={() => void pin()}
         >
