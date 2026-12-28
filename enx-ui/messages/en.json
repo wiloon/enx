@@ -140,9 +140,9 @@
       "clickTitle": "Look up a word with one click",
       "clickBody": "When you read “A gentle breeze made the walk pleasant.” on the page, click “breeze” once to see its dictionary definition and pronunciation right on the page.",
       "clickAlt": "The dictionary popup shows the definition of breeze over the English article",
-      "translateTitle": "Translate a sentence in the side panel",
-      "translateBody": "Choose Translate sentence in the word popup to see the sentence translation and the meaning of “breeze” in context in the side panel. The original article stays in view.",
-      "translateAlt": "The English sentence about a gentle breeze beside its Chinese translation in the Catglish side panel",
+      "translateTitle": "Translate sentences and short passages in the side panel",
+      "translateBody": "Select a sentence or a short passage. The translation stays in the browser’s side panel, so you can keep reading the original English page.",
+      "translateAlt": "Select a full sentence or a short passage and click Translate to open the Catglish side panel with the translation",
       "underlineTitle": "Recognize words you've looked up before",
       "underlineBody": "In another supported article, enable reading and Highlight looked-up words. When the saved word comes up again, you’ll see “breeze” underlined.",
       "underlineAlt": "Breeze underlined in another English article after you look it up"

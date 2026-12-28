@@ -360,8 +360,9 @@ describe.each([
         /click “breeze”.*dictionary definition/,
       ],
       [
-        'Translate a sentence in the side panel',
-        /Translate sentence.*translation.*meaning.*side panel.*original article stays in view/,
+        'Translate sentences and short passages in the side panel',
+        'Select a sentence or a short passage. The translation stays in the browser’s side panel, so you can keep reading the original English page.',
+        'Select a full sentence or a short passage and click Translate to open the Catglish side panel with the translation',
       ],
       [
         "Recognize words you've looked up before",
@@ -383,8 +384,9 @@ describe.each([
     rows: [
       ['点击单词，即刻查词', /点击“breeze”.*词典释义/],
       [
-        '在侧边栏翻译整句',
-        /Translate sentence.*侧边栏.*译文.*含义.*原文仍在眼前/,
+        '在侧边栏翻译整句或短段落',
+        '选中一句或一小段英文，译文只显示在浏览器侧边栏，原网页里仍然是你正在读的英文。',
+        '选中完整句子或短段落后，点击 Translate 打开 Catglish 侧边栏并查看译文',
       ],
       [
         '认出以前查过的词',
@@ -426,7 +428,7 @@ describe.each([
     )
   })
 
-  it('walks through the same word with three illustrations and one side-panel image', () => {
+  it('shows the localized reading walkthrough with three illustrations', () => {
     renderWithIntl(<LandingPage />, copy.locale)
     const main = within(screen.getByRole('main'))
     const featureHeading = main.getByRole('heading', { name: copy.features })
@@ -445,6 +447,9 @@ describe.each([
     for (const [, body] of copy.rows) {
       expect(walkthrough.getByText(body)).toBeVisible()
     }
+    expect(
+      walkthrough.getByRole('img', { name: copy.rows[1][2] })
+    ).toHaveAttribute('src', '/landing/translate-sentence-illustration.webp')
     expect(
       main.getAllByRole('img').map((img) => img.getAttribute('src'))
     ).toEqual([

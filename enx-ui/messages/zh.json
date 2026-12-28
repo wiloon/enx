@@ -140,9 +140,9 @@
       "clickTitle": "点击单词，即刻查词",
       "clickBody": "读到“A gentle breeze made the walk pleasant.”时，点击“breeze”，即可在原网页上查看词典释义和发音。",
       "clickAlt": "英文文章上的查词弹窗显示 breeze 的词典释义",
-      "translateTitle": "在侧边栏翻译整句",
-      "translateBody": "选择查词弹窗中的 Translate sentence（翻译句子），即可在侧边栏查看整句译文和“breeze”在这句话中的含义，英文原文仍在眼前。",
-      "translateAlt": "左侧是包含 breeze 的英文原句，右侧 Catglish 侧边栏显示中文译文",
+      "translateTitle": "在侧边栏翻译整句或短段落",
+      "translateBody": "选中一句或一小段英文，译文只显示在浏览器侧边栏，原网页里仍然是你正在读的英文。",
+      "translateAlt": "选中完整句子或短段落后，点击 Translate 打开 Catglish 侧边栏并查看译文",
       "underlineTitle": "认出以前查过的词",
       "underlineBody": "在另一篇受支持的文章中，开启阅读和 Highlight looked-up words（突出显示查过的词）。再次遇到已保存的“breeze”时，就会看到下划线。",
       "underlineAlt": "查过的单词 breeze 在另一篇英文文章中带有下划线"
