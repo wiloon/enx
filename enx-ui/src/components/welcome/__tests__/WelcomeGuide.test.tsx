@@ -1500,7 +1500,7 @@ it('rechecks after installation and replaces the install link with the completed
   ).not.toBeInTheDocument()
 })
 
-it('offers manual installation and the caution note beside the missing-extension store button', async () => {
+it('offers manual installation without the caution note beside the missing-extension store button', async () => {
   setRuntimeEnv({
     ENX_EXTENSION_ID: 'test-ext-id',
     ENX_EXTENSION_WEB_STORE_URL: 'https://chromewebstore.google.com/detail/x',
@@ -1508,8 +1508,8 @@ it('offers manual installation and the caution note beside the missing-extension
   renderGuide()
   await screen.findByRole('link', { name: 'Add to Chrome' })
   expect(
-    screen.getByText(/With Enhanced protection enabled, Chrome may show/)
-  ).toHaveTextContent('To proceed, select “Continue to install”.')
+    screen.queryByText(/With Enhanced protection enabled, Chrome may show/)
+  ).not.toBeInTheDocument()
   expect(
     screen.getByRole('link', { name: 'Install manually from a ZIP file' })
   ).toHaveAttribute('href', '/help/install/offline')

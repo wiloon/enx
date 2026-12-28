@@ -752,21 +752,16 @@ function InstallButton() {
         {t('installIntro', { site: SITE.name })}
       </p>
       {storeUrl ? (
-        <>
-          <Button
-            asChild
-            variant="brand"
-            size="sm"
-            className="active:opacity-80"
-          >
-            <a href={storeUrl} target="_blank" rel="noopener noreferrer">
-              {t('addToChrome')}
-            </a>
-          </Button>
-          <p className="rounded-md border border-warning bg-warning-muted p-3 text-warning-foreground">
-            {t('enhancedProtectionNote', { site: SITE.name })}
-          </p>
-        </>
+        <Button
+          asChild
+          variant="brand"
+          size="sm"
+          className="active:opacity-80"
+        >
+          <a href={storeUrl} target="_blank" rel="noopener noreferrer">
+            {t('addToChrome')}
+          </a>
+        </Button>
       ) : (
         <Button variant="brand" size="sm" disabled>
           {t('comingSoon')}
