@@ -234,7 +234,7 @@ test('the invitation switches languages in place and localizes its destinations'
   await expect(main.getByText('Spring beta')).toBeVisible()
   await expect(
     main.getByText(
-      '阅读英文时，点击单词即可查词，在侧边栏查看句子译文，还能在继续阅读时认出以前查过的词。'
+      'Catglish 是一款 Chrome 扩展，帮助你直接在原网页上阅读英文。点击单词即可查词，选中句子就能在浏览器侧边栏查看译文。'
     )
   ).toBeVisible()
   await expect(

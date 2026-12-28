@@ -255,7 +255,7 @@
     "loading": "正在验证邀请…",
     "existingAccount": "已有账号？",
     "signedInAs": "已登录：{email}",
-    "intro": "阅读英文时，点击单词即可查词，在侧边栏查看句子译文，还能在继续阅读时认出以前查过的词。",
+    "intro": "Catglish 是一款 Chrome 扩展，帮助你直接在原网页上阅读英文。点击单词即可查词，选中句子就能在浏览器侧边栏查看译文。",
     "benefitsHeading": "内测成员可获得",
     "benefitCredits": "{amount, select, known {{credits, number} 积分} other {积分}}{expiry, select, never {，永不过期} days {，加入后 {days, number} 天内有效} other {}}，可用于 AI 功能",
     "benefitFeatures": "抢先体验新功能",
