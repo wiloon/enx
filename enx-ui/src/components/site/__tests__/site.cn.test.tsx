@@ -76,6 +76,28 @@ describe.each([
   })
 })
 
+it.each([
+  ['en', 'Main', 'Open menu', 'Menu', ['Features', 'How it works', 'Pricing']],
+  ['zh', '主导航', '打开菜单', '菜单', ['功能', '使用方法', '价格']],
+] as const)(
+  'keeps the China review links in the desktop nav and menu (%s)',
+  (language, mainNav, openMenu, menu, links) => {
+    renderWithIntl(<SiteHeader />, language)
+    fireEvent.click(screen.getByRole('button', { name: openMenu }))
+    for (const [name, expected] of [
+      [mainNav, links],
+      [menu, [...links, 'GitHub']],
+    ] as const) {
+      const nav = screen.getByRole('navigation', { name })
+      expect(
+        within(nav)
+          .getAllByRole('link')
+          .map((link) => link.textContent)
+      ).toEqual(expected)
+    }
+  }
+)
+
 describe('the China how-it-works steps', () => {
   it.each([
     ['en', /Chrome Web Store/],

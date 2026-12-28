@@ -7,7 +7,6 @@ export const SITE_NAV = [
   { key: 'features', href: '/#features' },
   { key: 'howItWorks', href: '/#how-it-works' },
   { key: 'pricing', href: '/pricing' },
-  { key: 'whyCatglish', href: '/#compare' },
   { key: 'help', href: '/help' },
 ] as const
 

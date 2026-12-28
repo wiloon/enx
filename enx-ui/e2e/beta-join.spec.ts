@@ -265,7 +265,6 @@ test('the desktop marketing homepage keeps its full navigation', async ({
     'Features',
     'How it works',
     'Pricing',
-    'Why Catglish',
     'Help',
     'GitHub',
     'Sign in',

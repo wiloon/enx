@@ -602,18 +602,7 @@ describe('SiteHeader', () => {
       within(nav)
         .getAllByRole('link')
         .map((a) => a.textContent)
-    ).toEqual(['Features', 'How it works', 'Pricing', 'Why Catglish', 'Help'])
-  })
-
-  it('points "Why Catglish" at the comparison section, in the bar and the menu', () => {
-    render(<SiteHeader />)
-    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
-    for (const name of ['Main', 'Menu']) {
-      const nav = screen.getByRole('navigation', { name })
-      expect(
-        within(nav).getByRole('link', { name: 'Why Catglish' })
-      ).toHaveAttribute('href', '/#compare')
-    }
+    ).toEqual(['Features', 'How it works', 'Pricing', 'Help'])
   })
 
   describe('mobile menu', () => {
@@ -637,7 +626,6 @@ describe('SiteHeader', () => {
         'Features',
         'How it works',
         'Pricing',
-        'Why Catglish',
         'Help',
         'GitHub',
         // The bar has no room for the CTA on a phone, so the menu carries it.
