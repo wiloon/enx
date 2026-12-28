@@ -266,7 +266,10 @@ export default function BetaJoin({ token }: { token: string }) {
       </div>
       {showInvite && (
         <>
-          <p className="text-muted-foreground">{t('intro')}</p>
+          <div className="space-y-2 text-muted-foreground">
+            <p>{t('intro')}</p>
+            <p className="text-sm">{t('aiLanguages')}</p>
+          </div>
           <section className="space-y-2 rounded-lg bg-brand/5 px-4 py-3 text-sm">
             <h2 className="font-semibold">{t('benefitsHeading')}</h2>
             <ul className="list-disc space-y-1 pl-5 marker:text-brand">

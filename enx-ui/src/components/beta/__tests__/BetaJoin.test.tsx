@@ -133,16 +133,18 @@ describe.each([
     [
       'en',
       en.BetaJoin,
-      'Catglish is a Chrome extension that helps you read English on the original webpage. Click a word to look it up, or select a sentence to see its translation in the browser’s side panel.',
+      'Catglish is a Chrome extension that helps you read English on the web. Click a word to look it up, or select a sentence to see its translation in the browser’s side panel.',
+      'AI explanations and translations are available in English and Simplified Chinese.',
     ],
     [
       'zh',
       zh.BetaJoin,
-      'Catglish 是一款 Chrome 扩展，帮助你直接在原网页上阅读英文。点击单词即可查词，选中句子就能在浏览器侧边栏查看译文。',
+      'Catglish 是一款帮助你在网页上阅读英文的 Chrome 扩展。点击单词即可查词，选中句子就能在浏览器侧边栏查看译文。',
+      'AI 释义和翻译支持英文和简体中文。',
     ],
   ] as const)(
-    'introduces Catglish before the beta benefits in %s',
-    async (language, copy, intro) => {
+    'introduces Catglish and its AI languages before the beta benefits in %s',
+    async (language, copy, intro, languageNote) => {
       auth.mockReturnValue({ isAuthenticated, isLoading: false })
       api.getBetaInvitePreview.mockResolvedValue(claimable)
       renderJoin(language)
@@ -150,6 +152,7 @@ describe.each([
       const program = await screen.findByText(claimable.data.programName)
       const title = screen.getByRole('heading', { level: 1, name: copy.title })
       const introduction = screen.getByText(intro)
+      const note = screen.getByText(languageNote)
       const benefits = screen.getByRole('heading', {
         name: copy.benefitsHeading,
       })
@@ -160,7 +163,10 @@ describe.each([
       expect(program.compareDocumentPosition(introduction)).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING
       )
-      expect(introduction.compareDocumentPosition(benefits)).toBe(
+      expect(introduction.compareDocumentPosition(note)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING
+      )
+      expect(note.compareDocumentPosition(benefits)).toBe(
         Node.DOCUMENT_POSITION_FOLLOWING
       )
     }
