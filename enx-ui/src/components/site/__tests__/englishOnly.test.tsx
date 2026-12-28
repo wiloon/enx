@@ -28,15 +28,10 @@ const legalPage = () =>
   )
 
 describe('with both languages offered', () => {
-  it('shows the header switch, the menu switch, the footer link and the legal-page link', () => {
+  it('shows the header switch and the switch in the open mobile menu', () => {
     setRuntimeEnv({ ENX_UI_LANGUAGES: 'en,zh' })
     legalPage()
-    // Header bar, footer and legal page title.
     expect(screen.getByRole('button', { name: /中文/ })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '中文条款' })).toBeInTheDocument()
-    expect(
-      screen.getByRole('link', { name: 'Read this page in Chinese' })
-    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
     expect(screen.getByRole('group', { name: 'Language' })).toBeInTheDocument()
   })

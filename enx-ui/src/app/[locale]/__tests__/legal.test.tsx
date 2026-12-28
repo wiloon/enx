@@ -573,7 +573,7 @@ describe('Refund Policy', () => {
 })
 
 describe('site footer', () => {
-  it('links all three legal pages, because reviewers go looking for them', () => {
+  it('links to the English legal pages on an English-default deployment', () => {
     renderWithIntl(<SiteFooter />)
 
     expect(
@@ -590,10 +590,7 @@ describe('site footer', () => {
       'href',
       '/data-sources'
     )
-    expect(screen.getByRole('link', { name: '中文条款' })).toHaveAttribute(
-      'href',
-      '/zh/terms'
-    )
+    expect(screen.queryByRole('link', { name: '中文条款' })).not.toBeInTheDocument()
   })
 
   // ADR-096: on a /zh page the footer is Chinese and its legal links stay in
@@ -617,10 +614,9 @@ describe('site footer', () => {
       'href',
       '/zh/data-sources'
     )
-    expect(screen.getByRole('link', { name: 'English terms' })).toHaveAttribute(
-      'href',
-      '/terms'
-    )
+    expect(
+      screen.queryByRole('link', { name: 'English terms' })
+    ).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '价格' })).toHaveAttribute(
       'href',
       '/zh/pricing'
@@ -634,7 +630,7 @@ describe('with a Chinese-default deployment', () => {
   beforeEach(() => setRuntimeEnv({ UI_DEFAULT_LANGUAGE: 'zh' }))
   afterEach(() => setRuntimeEnv({}))
 
-  it('links the Chinese footer to unprefixed pages and the English terms under /en', () => {
+  it('links the Chinese footer to unprefixed legal pages', () => {
     renderWithIntl(<SiteFooter />, 'zh')
 
     expect(screen.getByRole('link', { name: '隐私政策' })).toHaveAttribute(
@@ -649,22 +645,26 @@ describe('with a Chinese-default deployment', () => {
       'href',
       '/pricing'
     )
-    expect(screen.getByRole('link', { name: 'English terms' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '用户协议' })).toHaveAttribute(
       'href',
-      '/en/terms'
+      '/terms'
     )
+    expect(
+      screen.queryByRole('link', { name: 'English terms' })
+    ).not.toBeInTheDocument()
   })
 
-  it('links the English footer under /en and the Chinese terms unprefixed', () => {
+  it('links the English footer to legal pages under /en', () => {
     renderWithIntl(<SiteFooter />)
 
     expect(
       screen.getByRole('link', { name: 'Privacy Policy' })
     ).toHaveAttribute('href', '/en/privacy')
-    expect(screen.getByRole('link', { name: '中文条款' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute(
       'href',
-      '/terms'
+      '/en/terms'
     )
+    expect(screen.queryByRole('link', { name: '中文条款' })).not.toBeInTheDocument()
   })
 
   it.each([
