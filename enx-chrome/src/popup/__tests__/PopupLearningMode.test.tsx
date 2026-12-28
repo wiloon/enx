@@ -39,6 +39,7 @@ const send = () => chrome.tabs.sendMessage as jest.Mock
 let worker: ReturnType<typeof popupActivationWorker>['worker']
 let heldRun: Promise<typeof enableReply> | undefined
 let heldStatus: Promise<{ status: { status: 'ready' } }> | undefined
+let stopPage: () => Promise<{ success: boolean }>
 const enableRequests = () =>
   send()
     .mock.calls.map(([, request]) => request)
@@ -56,6 +57,7 @@ beforeEach(() => {
   worker = fixture.worker
   heldRun = undefined
   heldStatus = undefined
+  stopPage = async () => ({ success: true })
   send()
     .mockReset()
     .mockImplementation(async (_tab, request) => {
@@ -67,6 +69,8 @@ beforeEach(() => {
           return { currentness: 'current' }
         case 'getLearningModeStatus':
           return heldStatus ?? { status: { status: 'off' } }
+        case 'enxStop':
+          return stopPage()
         case 'getArticleChoice':
           return { success: true, available: true, choice: { source: 'your-choice' } }
         case 'useAutomaticArticle':
@@ -153,8 +157,9 @@ describe.each([
     expect(turnOff).toBeEnabled()
     expect(screen.queryByText(error)).toBeNull()
     expect(enableRequests()).toHaveLength(2)
-    fireEvent.click(turnOff)
-    expect(await readWithCatglish()).toBeEnabled()
+    heldStatus = Promise.resolve({ status: { status: 'ready' } })
+    await act(async () => fireEvent.click(turnOff))
+    expect(screen.getByRole('button', { name: 'Read with Catglish' })).toBeEnabled()
     expect(send()).toHaveBeenCalledWith(
       1, expect.objectContaining({ action: 'enxStop', approval: expect.any(Object) }),
       { documentId: activationTop.documentId }
@@ -186,6 +191,48 @@ describe.each([
       expect(screen.queryByRole('button', { name: 'Send report' })).toBeNull()
     }
   )
+
+  it('keeps Turn off available after a current stop fails', async () => {
+    enableReply = { success: true }
+    stopPage = async () => { throw new Error('The message port closed') }
+    render(<Popup />)
+    fireEvent.click(await readWithCatglish())
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
+
+    expect(await screen.findByText("Couldn't turn off Catglish on this page"))
+      .toBeVisible()
+    expect(screen.getByRole('button', { name: 'Turn off' })).toBeEnabled()
+  })
+
+  it('returns to Read with Catglish without an error when the stop receiver is absent', async () => {
+    enableReply = { success: true }
+    stopPage = async () => { throw new Error('Receiving end does not exist') }
+    render(<Popup />)
+    fireEvent.click(await readWithCatglish())
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
+
+    expect(await readWithCatglish()).toBeEnabled()
+    expect(screen.queryByText("Couldn't turn off Catglish on this page")).toBeNull()
+  })
+
+  it.each(['invalidated', 'rejected'])('releases Turning off after a stop is %s', async outcome => {
+    enableReply = { success: true }
+    const stop = deferred<{ success: boolean }>()
+    stopPage = () => stop.promise
+    render(<Popup />)
+    fireEvent.click(await readWithCatglish())
+    const turnOff = await screen.findByRole('button', { name: 'Turn off' })
+    await act(async () => fireEvent.click(turnOff))
+    expect(screen.getByRole('button', { name: 'Turning off…' })).toBeDisabled()
+    expect(send().mock.calls.some(([, request]) => request.action === 'enxStop')).toBe(true)
+
+    heldStatus = Promise.resolve({ status: { status: 'ready' } })
+    if (outcome === 'invalidated') worker.invalidateTab(1)
+    await act(async () => stop.resolve({ success: outcome === 'invalidated' }))
+
+    expect(screen.getByRole('button', { name: 'Turn off' })).toBeEnabled()
+    expect(screen.queryByText("Couldn't turn off Catglish on this page")).toBeNull()
+  })
 
   it.each([true, false])('shows a safe failure when discovery is denied: %s', async restricted => {
     if (restricted) {

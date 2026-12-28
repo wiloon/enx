@@ -16,6 +16,7 @@ import {
   type ActivationOutcome,
   type ActivationReply,
   type ActivationResult,
+  type LearningModeStopResult,
 } from '@/lib/learningModeActivation'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
 import { sendToTab } from '@/lib/messaging'
@@ -202,18 +203,22 @@ export function createLearningModeActivation(
   }
 
   const stop = (id: string, action: Action) =>
-    claim(id, action, async tabId => {
+    claim(id, action, async (tabId): Promise<LearningModeStopResult | undefined> => {
       try {
-        await sendToTab(
+        const response = await sendToTab(
           tabId,
           { action: 'enxStop', approval: action.approval },
           { documentId: action.documentId }
         )
-      } catch {
-        if (await matchesObservation(action)) {
-          return whenCurrent(
-            id, action, () => "Couldn't turn off Catglish on this page"
-          )
+        if (response?.success === true) {
+          return whenCurrent(id, action, () => ({ success: true }))
+        }
+      } catch (error) {
+        if (!isNoReceiverError(error) && (await matchesObservation(action))) {
+          return whenCurrent(id, action, () => ({
+            success: false,
+            error: "Couldn't turn off Catglish on this page",
+          }))
         }
       }
     })
@@ -328,8 +333,8 @@ export function createLearningModeActivation(
       return {
         getStatus: () => readStatus(id, action),
         async disable() {
-          const error = await stop(id, action)
-          if (error) throw new Error(error)
+          const result = await stop(id, action)
+          if (result?.success === false) throw new Error(result.error)
         },
         async enable() {
           outcome = await claim(id, action, () => enable(id, action, true))
@@ -394,7 +399,7 @@ export function createLearningModeActivation(
       }
       const identity = action.approval ? 'verified' : 'unknown'
       if (operation === 'status') return { status: await readStatus(id, action) }
-      if (operation === 'stop') return { error: await stop(id, action) }
+      if (operation === 'stop') return { stop: await stop(id, action) }
       if (operation === 'enable') {
         const outcome = await enable(id, action, false)
         return {

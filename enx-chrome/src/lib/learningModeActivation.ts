@@ -33,8 +33,12 @@ export interface ActivationReply {
   result?: ActivationResult
   status?: LearningModeStatus
   url?: string
-  error?: string
+  stop?: LearningModeStopResult
 }
+
+export type LearningModeStopResult =
+  | { success: true }
+  | { success: false; error: string }
 
 export type ActivationOutcome =
   | { kind: 'success'; response: EnxRunResponse }
@@ -130,7 +134,7 @@ export function captureLearningModeAction(
       (await continueWith('current'))?.identity ?? 'invalid',
     enable: async () => (await continueWith('enable'))?.response,
     status: async () => (await continueWith('status'))?.status,
-    stop: () => continueWith('stop'),
+    stop: async () => (await continueWith('stop'))?.stop,
     // Completion starts the activation once. Call publication at the point
     // where its feedback would be shown, since completion is a snapshot.
     complete: async () => whileOpen(await (completion ??= complete())),

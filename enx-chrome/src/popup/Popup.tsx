@@ -216,7 +216,11 @@ function usePopupLearningMode(options?: {
     } else {
       const stopped = await action.stop()
       if (pending.current !== action) return
-      if (stopped?.error) setError(stopped.error)
+      if (stopped) {
+        if (stopped.success) setStatus('off')
+        else setError(stopped.error)
+        refresh = false
+      }
     }
     pending.current = undefined
     void action.invalidate()
