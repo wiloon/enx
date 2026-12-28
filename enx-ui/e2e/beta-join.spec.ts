@@ -408,6 +408,7 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
     signedIn,
   }) => {
     void signedIn
+    const programName = `Autumn reading cohort ${'International'.repeat(16)}`
     let joined = false
     let attempts = 0
     await stubAccountChrome(page, () => ({
@@ -429,7 +430,7 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
             creditsGranted: 800,
             membership: {
               id: 'm1',
-              programName: 'Autumn cohort',
+              programName,
               creditsGranted: 1,
               startedAt: 0,
             },
@@ -457,23 +458,44 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
     await expectActionLayout(main, prompt, join, alert)
     await expect(join).toBeEnabled()
     await join.click()
-    await expect(main.getByText("You're in Autumn cohort")).toBeVisible()
+    const card = main.locator('[data-slot="card"]')
+    await expect(card).toHaveCount(1)
+    const heading = main.getByRole('heading', { level: 1 })
+    await expect(heading).toHaveText('You’ve joined the Catglish beta')
+    await expect(card.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(main.getByRole('separator')).toHaveCount(0)
     await expect(page).toHaveURL(RETURN_PATH)
     await expect(main.getByText('Spring beta')).toHaveCount(0)
+    const program = card.getByText(`Beta program · ${programName}`, {
+      exact: true,
+    })
+    await expect(program).toBeVisible()
+    const { lines, fits } = await program.evaluate((element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      const lines = Array.from(range.getClientRects())
+      const { left, right } = element.getBoundingClientRect()
+      return {
+        lines: new Set(lines.map((line) => line.top)).size,
+        fits: lines.every((line) => line.left >= left && line.right <= right),
+      }
+    })
+    expect(lines).toBeGreaterThan(1)
+    expect(fits).toBe(true)
     await expect(
-      main.getByText('800 credits were added to your account.')
+      card.getByText('800 credits were added to your account.', { exact: true })
     ).toBeVisible()
 
-    const setup = main.getByRole('link', { name: 'Set up Catglish' })
-    await expectActionLayout(
-      main,
-      main.getByText("You're in Autumn cohort", { exact: true }),
-      setup,
-      main.getByText('800 credits were added to your account.')
+    const setup = card.getByRole('link', { name: 'Set up Catglish' })
+    const account = card.getByRole('link', { name: 'Go to your account' })
+    await expect(card.getByRole('link')).toHaveCount(2)
+    await expect(setup).toHaveAttribute('href', '/welcome')
+    await expect(account).toHaveAttribute('href', '/account')
+    await expect(setup).toHaveCSS(
+      'background-color',
+      /^(?!rgba\(0, 0, 0, 0\)$).+/
     )
-    await expect(
-      main.getByRole('link', { name: 'Go to your account' })
-    ).toHaveAttribute('href', '/account')
+    await expect(account).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     expect(attempts).toBe(2)
     await setup.click()
     await expect(page).toHaveURL(/\/welcome$/)
