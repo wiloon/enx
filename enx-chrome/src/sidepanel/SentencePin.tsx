@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   hasCapturedSentenceDocument,
   validatedSentenceSource,
 } from '@/lib/readingAnchor'
 import type { SentenceEntry } from '@/lib/panelHistory'
 import type { PinResult } from '@/lib/readingPositionWriter'
+import { readUserBooks, storageKeyFor } from '@/lib/readingPositions'
 import { sendMessageToBackground } from '@/services/api'
 
 const unavailable = 'Pinning is unavailable for this sentence.'
@@ -25,10 +26,26 @@ export function SentencePin({
 }: Pick<SentenceEntry, 'source' | 'sentence'>) {
   const [saving, setSaving] = useState(false)
   const [result, setResult] = useState<PinResult>()
+  const removedWhileSaving = useRef<Set<string> | null>(null)
   const canPin =
     source &&
     hasCapturedSentenceDocument(source) &&
     validatedSentenceSource(source, sentence)?.owner
+  const bookKey = source?.bookKey
+  useEffect(() => {
+    if (!canPin || !bookKey) return
+    const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      const change = changes[storageKeyFor(canPin)]
+      if (area !== 'local' || !change) return
+      const before = readUserBooks(change.oldValue).books[bookKey]?.pins ?? []
+      const after = new Set(readUserBooks(change.newValue).books[bookKey]?.pins?.map(pin => pin.id))
+      const removed = before.filter(pin => !after.has(pin.id)).map(pin => pin.id)
+      removed.forEach(id => removedWhileSaving.current?.add(id))
+      setResult(previous => previous?.ok && removed.includes(previous.pinId) ? undefined : previous)
+    }
+    chrome.storage.onChanged.addListener(changed)
+    return () => chrome.storage.onChanged.removeListener(changed)
+  }, [bookKey, canPin])
   const failure = result?.ok === false ? result.code : undefined
   const feedback = !canPin ? unavailable : failure && messages[failure]
   const cannotRetry =
@@ -39,6 +56,7 @@ export function SentencePin({
     if (!canPin || saving || result?.ok) return
     setSaving(true)
     setResult(undefined)
+    removedWhileSaving.current = new Set()
     try {
       const reply = await sendMessageToBackground({
         type: 'pinSentence',
@@ -46,10 +64,13 @@ export function SentencePin({
         sentence,
         occurredAt: Date.now(),
       })
-      setResult(reply ?? { ok: false, code: 'write-failed' })
+      if (!reply?.ok || !removedWhileSaving.current.has(reply.pinId)) {
+        setResult(reply ?? { ok: false, code: 'write-failed' })
+      }
     } catch {
       setResult({ ok: false, code: 'write-failed' })
     } finally {
+      removedWhileSaving.current = null
       setSaving(false)
     }
   }

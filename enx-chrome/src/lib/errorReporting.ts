@@ -14,6 +14,7 @@ import { APP_VERSION, SENTRY_ENABLED, loadSentrySdk } from '@/config/sentryBuild
 import { TAG_PREFIX } from '@/config/version'
 import type { BrowserOptions } from '@sentry/browser'
 import { createRoot, type Root } from 'react-dom/client'
+import { ACCOUNT_SESSION_OWNER_KEY } from './accountSession'
 import {
   BUILD_ASSET_PATTERN,
   createChromeEventFilter,
@@ -53,8 +54,6 @@ const fetchTransport: TransportFactory = sentry => options =>
 
 const USER_LOOKUP_TIMEOUT_MS = 2000
 export const NO_REPORTER: ErrorReporter = { report() {} }
-/** The account-session owner the worker writes (background.ts). */
-export const ACCOUNT_SESSION_OWNER_KEY = 'enx-account-session-owner'
 
 /**
  * A reporter for one context. `userId` is read at capture time: a string

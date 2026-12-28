@@ -85,6 +85,7 @@ export function createReadingPositionResume(deps: ReadingPositionResumeDeps) {
   }
 
   return {
+    jump,
     /**
      * Learning mode turned on over `article`: asks the writer for the book's
      * position, which also makes the book the most recent, and offers it.

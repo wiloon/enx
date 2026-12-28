@@ -7,6 +7,9 @@
 // ('switched'). Only a switch leaves a session behind.
 export type Invalidation = 'expired' | 'lost' | 'signed-out' | 'switched'
 
+/** The account-session owner the worker writes (background.ts). */
+export const ACCOUNT_SESSION_OWNER_KEY = 'enx-account-session-owner'
+
 export interface AccountSessionDeps {
   readOwner: () => Promise<string | null | undefined>
   writeOwner: (owner: string | null) => Promise<void>

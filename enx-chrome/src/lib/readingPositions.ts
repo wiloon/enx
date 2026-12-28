@@ -109,6 +109,10 @@ export function readUserBooks(raw: unknown): UserBooks {
   return { books: books && typeof books === 'object' ? { ...books } : {} }
 }
 
+/** Both anchors have passed checkAnchor, which emits fields in a fixed order. */
+export const sameReadingAnchor = (a: ReadingAnchor, b: ReadingAnchor) =>
+  JSON.stringify(a) === JSON.stringify(b)
+
 /**
  * The books after an action: the newer of the stored and the new anchor wins,
  * the book becomes the most recent, and the least recent book past the cap is

@@ -20,6 +20,7 @@ import {
 import '@/index.css'
 import CurrentExplanationLanguage from './CurrentExplanationLanguage'
 import { SentencePin } from './SentencePin'
+import { ReadingList } from './ReadingList'
 import { pinnedSentencesEnabled } from '@/config/pinnedSentences'
 import { usePanelExplanationLanguage } from '@/hooks/usePanelExplanationLanguage'
 import {
@@ -2384,6 +2385,7 @@ export default function SidePanel() {
       value={{ active: activePronunciation, play: playPanelPronunciation }}
     >
       <CurrentExplanationLanguage key={tabId} language={language} />
+      {tabId !== undefined && <ReadingList tabId={tabId} />}
       <SidePanelContent
         effectiveLanguage={language.effective}
         resolveLanguage={language.resolveForLookup}
