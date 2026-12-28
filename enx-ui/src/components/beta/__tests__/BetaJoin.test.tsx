@@ -304,13 +304,13 @@ describe('claimable invite', () => {
   afterEach(() => setRuntimeEnv({}))
 
   it.each([
-    ['en', 'en', '/beta', '/#compare', 500],
-    ['zh', 'en', '/zh/beta', '/zh#compare', 250],
-    ['en', 'zh', '/en/beta', '/en#compare', 80],
-    ['zh', 'zh', '/beta', '/#compare', 1234],
+    ['en', 'en', '/beta', '/', 500],
+    ['zh', 'en', '/zh/beta', '/zh', 250],
+    ['en', 'zh', '/en/beta', '/en', 80],
+    ['zh', 'zh', '/beta', '/', 1234],
   ] as const)(
     'shows the reward and localized new-tab links in %s on a %s-default deployment',
-    async (language, defaultLanguage, info, walkthrough, credits) => {
+    async (language, defaultLanguage, info, homepage, credits) => {
       const copy = (language === 'en' ? en : zh).BetaJoin
       setRuntimeEnv({ UI_DEFAULT_LANGUAGE: defaultLanguage })
       api.getBetaInvite.mockResolvedValue({
@@ -331,10 +331,10 @@ describe('claimable invite', () => {
         language === 'en' ? '(opens in a new tab)' : '（在新标签页打开）'
       for (const [label, href] of [
         [copy.info, info],
-        [copy.learnMore, walkthrough],
+        [copy.learnMore, homepage],
       ]) {
         const link = screen.getByRole('link', { name: `${label} ${cue}` })
-        expect(link).toHaveTextContent(cue)
+        expect(within(link).getByText(cue)).toHaveClass('sr-only')
         expect(link).toHaveAttribute('href', href)
         expect(link).toHaveAttribute('target', '_blank')
       }

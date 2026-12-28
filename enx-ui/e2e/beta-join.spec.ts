@@ -161,7 +161,7 @@ test('the invitation switches languages in place and localizes its destinations'
     details,
     betaTitle,
     learnMore,
-    walkthrough,
+    newTabCue,
   } of [
     {
       language: 'en',
@@ -171,7 +171,7 @@ test('the invitation switches languages in place and localizes its destinations'
       details: 'Full beta details (opens in a new tab)',
       betaTitle: 'Catglish Beta',
       learnMore: 'Learn more about Catglish (opens in a new tab)',
-      walkthrough: 'How Catglish is different',
+      newTabCue: '(opens in a new tab)',
     },
     {
       language: 'zh',
@@ -181,7 +181,7 @@ test('the invitation switches languages in place and localizes its destinations'
       details: '查看内测详情 （在新标签页打开）',
       betaTitle: 'Catglish 内测',
       learnMore: '了解更多关于 Catglish 的信息 （在新标签页打开）',
-      walkthrough: 'Catglish 有什么不同',
+      newTabCue: '（在新标签页打开）',
     },
   ]) {
     if (language === 'zh') await switchLanguage.click()
@@ -191,11 +191,13 @@ test('the invitation switches languages in place and localizes its destinations'
 
     for (const [name, href, heading] of [
       [details, `${prefix}/beta`, betaTitle],
-      [learnMore, `${prefix || '/'}#compare`, walkthrough],
+      [learnMore, prefix || '/', 'Read English in English'],
     ]) {
+      const link = main.getByRole('link', { name, exact: true })
+      await expect(link.getByText(newTabCue)).toHaveCSS('width', '1px')
       const [tab] = await Promise.all([
         page.waitForEvent('popup'),
-        main.getByRole('link', { name, exact: true }).click(),
+        link.click(),
       ])
       await expect(tab).toHaveURL(href)
       await expect(tab.locator('html')).toHaveAttribute('lang', language)
@@ -203,7 +205,9 @@ test('the invitation switches languages in place and localizes its destinations'
         tab.getByRole('heading', { name: heading, exact: true })
       ).toBeInViewport()
       if (name === learnMore) {
+        expect(await tab.evaluate(() => window.scrollY)).toBe(0)
         const image = tab.locator('#compare').getByRole('img')
+        await image.scrollIntoViewIfNeeded()
         await expect(image).toBeInViewport()
         await expect
           .poll(() =>
@@ -353,7 +357,7 @@ test('a signed-out visitor sees the invite and Create account carries the claim 
   await expect(main.getByText(/Already have an account/)).toBeVisible()
   await expect(details).toHaveAttribute('href', '/beta')
   await expect(details).toHaveAttribute('target', '_blank')
-  await expect(learnMore).toHaveAttribute('href', '/#compare')
+  await expect(learnMore).toHaveAttribute('href', '/')
   await create.focus()
   await page.keyboard.press('Tab')
   await expect(signIn).toBeFocused()
