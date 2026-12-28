@@ -495,8 +495,10 @@ image_node=(node)
 if [ -n "${SMOKE_IMAGE:-}" ]; then
   discovery_port=3001
   if [ -n "$("$CLI" image inspect -f '{{index .Config.Labels "io.buildpacks.lifecycle.metadata"}}' "$SMOKE_IMAGE")" ]; then
-    # The CNB launcher adds the runtime Node layer to PATH.
-    image_node=(/cnb/lifecycle/launcher node)
+    # Direct (`--`): the launcher puts the runtime Node layer on PATH and
+    # execs node. Without `--` it runs the command through bash, which this
+    # run image does not have (ADR-055).
+    image_node=(/cnb/lifecycle/launcher -- node)
   fi
 fi
 discovery_origin="http://127.0.0.1:${discovery_port}"
