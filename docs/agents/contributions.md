@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-28 — Pinned sentences (#2521)
+
+**Agent** — Codex
+
+**Lesson** — Keep the captured book and anchor on the card. Date the pin at the click, then confirm the same account at the serialized storage commit.
+
 ## 2026-12-28 — Learning-mode publication (#2256)
 
 **Agent** — Codex

@@ -1,4 +1,9 @@
 import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
+import {
+  STORAGE_PREFIX,
+  type BookRecord,
+  type UserBooks,
+} from '../src/lib/readingPositions'
 import { expect, test } from './fixtures'
 import {
   activeSentenceText,
@@ -209,5 +214,41 @@ for (const { path, selector, word, paginated, spread } of cases) {
     await expect(locate).toBeEnabled()
     await expect(unavailable).toBeVisible()
     await expect.poll(mark).toBe(false)
+    if (!paginated) {
+      const [worker] = context.serviceWorkers()
+      const readBook = (key: string): Promise<BookRecord | undefined> =>
+        worker.evaluate(
+          async ({ book, prefix }) => {
+            const items = await chrome.storage.local.get(null)
+            const accountKey = Object.keys(items).find(key =>
+              key.startsWith(prefix)
+            )
+            return accountKey
+              ? (items[accountKey] as UserBooks).books[book]
+              : undefined
+          },
+          { book: key, prefix: STORAGE_PREFIX }
+        )
+      const captured = (await readBook(bookKey))!.position
+      await page.goto('/tomeshelf-paginated.html?restored&sentence-marks')
+      const otherBook = `${FIXTURE_ORIGIN}/?enx-tomeshelf-book=pagination-fixture`
+      const previous = await readBook(otherBook)
+      const pin = panel.getByRole('button', { name: 'Pin', exact: true })
+      await expect(pin).toBeEnabled()
+      await pin.click()
+      await expect(
+        panel.getByRole('button', { name: 'Pinned', exact: true })
+      ).toBeDisabled()
+      const saved = await readBook(bookKey)
+      expect(saved?.position.occurredAt).toBeGreaterThan(captured.occurredAt)
+      expect(saved?.position).toEqual({
+        ...captured,
+        occurredAt: saved?.position.occurredAt,
+      })
+      expect(saved?.pins).toEqual([
+        { id: expect.any(String), anchor: saved?.position },
+      ])
+      expect(await readBook(otherBook)).toEqual(previous)
+    }
   })
 }
