@@ -77,50 +77,42 @@ describe('sendPageActionOnTab', () => {
     )
   })
 
-  it('retries past the loader-vs-listener race instead of surfacing the raw no-receiver error', async () => {
-    // The injected file is CRXJS's loader IIFE: it kicks off an async
-    // import() of the real bundle and resolves immediately, before that
-    // import (and the addListener call inside it) has finished. The retry
-    // right after executeScript() can still hit "no receiver" once or
-    // twice before the real script is actually listening.
-    ;(chrome.tabs.sendMessage as jest.Mock)
-      .mockRejectedValueOnce(noReceiverError()) // pre-injection probe
-      .mockRejectedValueOnce(noReceiverError()) // first retry: loader still importing
-      .mockRejectedValueOnce(noReceiverError()) // second retry: still importing
-      .mockResolvedValueOnce({ success: true }) // third retry: listener is up
-    ;(chrome.scripting.executeScript as jest.Mock).mockResolvedValue(undefined)
-
-    jest.useFakeTimers()
-    try {
-      const resultPromise = sendPageActionOnTab(7, 'chooseArticle')
-      await jest.runAllTimersAsync()
-      const result = await resultPromise
-
-      expect(result).toEqual({ success: true })
-      expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(4)
-    } finally {
-      jest.useRealTimers()
-    }
-  })
-
-  it('gives up with a clean error, not the raw browser message, once retries are exhausted', async () => {
-    ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
-      routeToFrame(noTopReceiver)
-    )
-    ;(chrome.scripting.executeScript as jest.Mock).mockResolvedValue(undefined)
-
-    jest.useFakeTimers()
-    try {
-      const resultPromise = sendPageActionOnTab(7, 'chooseArticle')
-      await jest.runAllTimersAsync()
-      const result = await resultPromise
-
-      expect(result).toEqual({
+  it.each([
+    {
+      scenario: 'the receiver becomes available after two retries',
+      receiverReadyAt: 4,
+      expectedAttempts: 4,
+      expectedResult: { success: true },
+    },
+    {
+      scenario: 'the receiver stays unavailable',
+      receiverReadyAt: Infinity,
+      expectedAttempts: 5,
+      expectedResult: {
         success: false,
         reason: 'error',
         error: 'Something went wrong while processing this page.',
-      })
-      expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(5)
+      },
+    },
+  ])('handles the loader-versus-listener race when $scenario', async ({
+    receiverReadyAt, expectedAttempts, expectedResult,
+  }) => {
+    // The loader returns before the content script finishes importing and
+    // registers its listener, so even post-injection messages can fail.
+    const send = jest.mocked(chrome.tabs.sendMessage)
+    send.mockImplementation(routeToFrame(() => {
+      if (send.mock.calls.length < receiverReadyAt) throw noReceiverError()
+      return { success: true }
+    }))
+    jest.mocked(chrome.scripting.executeScript).mockResolvedValue(undefined)
+
+    jest.useFakeTimers()
+    try {
+      const result = sendPageActionOnTab(7, 'chooseArticle')
+      await jest.runAllTimersAsync()
+
+      expect(await result).toEqual(expectedResult)
+      expect(send).toHaveBeenCalledTimes(expectedAttempts)
     } finally {
       jest.useRealTimers()
     }
