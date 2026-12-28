@@ -591,7 +591,9 @@ describe('site footer', () => {
       'href',
       '/data-sources'
     )
-    expect(screen.queryByRole('link', { name: '中文条款' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: '中文条款' })
+    ).not.toBeInTheDocument()
   })
 
   // ADR-096: on a /zh page the footer is Chinese and its legal links stay in
@@ -661,11 +663,12 @@ describe('with a Chinese-default deployment', () => {
     expect(
       screen.getByRole('link', { name: 'Privacy Policy' })
     ).toHaveAttribute('href', '/en/privacy')
-    expect(screen.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute(
-      'href',
-      '/en/terms'
-    )
-    expect(screen.queryByRole('link', { name: '中文条款' })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Terms of Service' })
+    ).toHaveAttribute('href', '/en/terms')
+    expect(
+      screen.queryByRole('link', { name: '中文条款' })
+    ).not.toBeInTheDocument()
   })
 
   it.each([
@@ -673,23 +676,20 @@ describe('with a Chinese-default deployment', () => {
     ['terms', TermsPage, TermsZhPage],
     ['refund', RefundPolicyPage, RefundPolicyZhPage],
     ['data-sources', DataSourcesPage, DataSourcesZhPage],
-  ])(
-    '%s keeps its document links in the current language',
-    (_name, En, Zh) => {
-      const en = render(<En />)
-      const enHrefs = Array.from(en.container.querySelectorAll('main a'))
-        .map((a) => a.getAttribute('href') ?? '')
-        .filter((href) => href.startsWith('/'))
-      expect(enHrefs.filter((href) => !href.startsWith('/en/'))).toEqual([])
-      en.unmount()
+  ])('%s keeps its document links in the current language', (_name, En, Zh) => {
+    const en = render(<En />)
+    const enHrefs = Array.from(en.container.querySelectorAll('main a'))
+      .map((a) => a.getAttribute('href') ?? '')
+      .filter((href) => href.startsWith('/'))
+    expect(enHrefs.filter((href) => !href.startsWith('/en/'))).toEqual([])
+    en.unmount()
 
-      const zh = render(<Zh />)
-      const zhHrefs = Array.from(zh.container.querySelectorAll('main a'))
-        .map((a) => a.getAttribute('href') ?? '')
-        .filter((href) => href.startsWith('/'))
-      expect(zhHrefs.filter((href) => href.startsWith('/en/'))).toEqual([])
-    }
-  )
+    const zh = render(<Zh />)
+    const zhHrefs = Array.from(zh.container.querySelectorAll('main a'))
+      .map((a) => a.getAttribute('href') ?? '')
+      .filter((href) => href.startsWith('/'))
+    expect(zhHrefs.filter((href) => href.startsWith('/en/'))).toEqual([])
+  })
 })
 
 describe('launch blockers', () => {
