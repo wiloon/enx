@@ -125,6 +125,48 @@ beforeEach(() => {
   api.getBetaInvite.mockResolvedValue(claimable)
 })
 
+describe.each([
+  ['signed out', false],
+  ['signed in', true],
+] as const)('%s with a claimable invitation', (_session, isAuthenticated) => {
+  it.each([
+    [
+      'en',
+      en.BetaJoin,
+      'Catglish is a Chrome extension that helps you read English on the original webpage. Click a word to look it up, or select a sentence to see its translation in the browser’s side panel.',
+    ],
+    [
+      'zh',
+      zh.BetaJoin,
+      'Catglish 是一款 Chrome 扩展，帮助你直接在原网页上阅读英文。点击单词即可查词，选中句子就能在浏览器侧边栏查看译文。',
+    ],
+  ] as const)(
+    'introduces Catglish before the beta benefits in %s',
+    async (language, copy, intro) => {
+      auth.mockReturnValue({ isAuthenticated, isLoading: false })
+      api.getBetaInvitePreview.mockResolvedValue(claimable)
+      renderJoin(language)
+
+      const program = await screen.findByText(claimable.data.programName)
+      const title = screen.getByRole('heading', { level: 1, name: copy.title })
+      const introduction = screen.getByText(intro)
+      const benefits = screen.getByRole('heading', {
+        name: copy.benefitsHeading,
+      })
+
+      expect(title.compareDocumentPosition(program)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING
+      )
+      expect(program.compareDocumentPosition(introduction)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING
+      )
+      expect(introduction.compareDocumentPosition(benefits)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    }
+  )
+})
+
 describe('signed out', () => {
   beforeEach(() => {
     auth.mockReturnValue({ isAuthenticated: false, isLoading: false })
@@ -145,14 +187,6 @@ describe('signed out', () => {
     expectPendingInvite()
 
     expect(await screen.findByText('Spring beta')).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'Catglish closed beta' })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        'Click a word to look it up, see sentence translations in the side panel, and recognize words you’ve looked up before as you keep reading in English.'
-      )
-    ).toBeInTheDocument()
     expect(
       screen.getByText(
         '500 credits that never expire and pay for the AI features'
