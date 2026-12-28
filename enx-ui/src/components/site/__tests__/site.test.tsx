@@ -394,43 +394,50 @@ describe('FeatureSection', () => {
 })
 
 describe('Comparison', () => {
-  it('says how Catglish differs from two categories of tool', () => {
-    render(<Comparison />)
-    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
-      'How Catglish is different'
-    )
-    expect(
-      screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
-    ).toEqual(['Not a lookup extension', 'Not a full-page translator'])
-    expect(
-      screen.getByText(
-        'A lookup extension shows a definition and forgets the word when the popup closes. Catglish remembers every word you look up and underlines it the next time it appears, on any page.'
-      )
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        'A full-page translator hands you a Chinese page, and you stop reading English. Catglish has no full-page translation, on purpose: the page stays in English and you translate only the sentence you are stuck on.'
-      )
-    ).toBeInTheDocument()
-  })
-
-  it('illustrates each difference', () => {
-    render(<Comparison />)
-    expect(
-      screen
-        .getAllByRole('img')
-        .map((img) => [img.getAttribute('src'), img.getAttribute('alt')])
-    ).toEqual([
-      [
-        '/landing/vs-lookup-extension.svg',
-        'With a lookup extension the word looks like any other next time; with Catglish it comes back underlined',
+  it.each([
+    {
+      locale: 'en',
+      heading: 'How Catglish is different',
+      title: 'Keep reading in English',
+      steps: [
+        /signed in and have AI access.*click “breeze” once for its dictionary definition/,
+        /Translate sentence.*side panel outside the article body/,
+        /original English sentence stays available.*close the panel and keep reading/,
+        /another supported article.*reading and Highlight looked-up words enabled.*“breeze” underlined/,
       ],
-      [
-        '/landing/vs-full-page-translator.svg',
-        'A full-page translator turns the page into Chinese; Catglish keeps it in English and translates one sentence',
+      alt: 'The English article shows “A gentle breeze made the walk pleasant.” beside a Catglish side panel with its Chinese translation.',
+    },
+    {
+      locale: 'zh',
+      heading: 'Catglish 有什么不同',
+      title: '继续读英文原文',
+      steps: [
+        /登录并拥有 AI 访问权限后.*点击一次.*breeze.*词典释义/,
+        /Translate sentence.*译文显示在文章正文之外的侧边栏/,
+        /英文原句仍可阅读.*关闭侧边栏继续读/,
+        /另一篇受支持的文章.*开启阅读和 Highlight looked-up words.*breeze.*下划线/,
       ],
-    ])
-  })
+      alt: '英文文章显示“A gentle breeze made the walk pleasant.”，旁边的 Catglish 侧边栏显示这句话的中文译文。',
+    },
+  ] as const)(
+    'walks through one reading example with a side-panel illustration in $locale',
+    ({ locale, heading, title, steps, alt }) => {
+      renderWithIntl(<Comparison />, locale)
+      expect(
+        screen.getByRole('heading', { level: 2, name: heading })
+      ).toBeVisible()
+      expect(
+        screen.getByRole('heading', { level: 3, name: title })
+      ).toBeVisible()
+      for (const step of steps) {
+        expect(screen.getByText(step)).toBeVisible()
+      }
+      expect(screen.getByRole('img', { name: alt })).toHaveAttribute(
+        'src',
+        '/landing/translate-sentence-illustration.webp'
+      )
+    }
+  )
 
   it('lists no other apps and sends nobody away', () => {
     render(<Comparison />)
@@ -467,19 +474,10 @@ describe('landing page in Chinese', () => {
       '认出以前查过的词',
       '在侧边栏翻译整句',
       '理解单词在上下文中的含义',
-      '不是查词插件',
-      '不是整页翻译器',
+      '继续读英文原文',
       '添加扩展',
       '用 Catglish 阅读',
       '放心读',
-    ])
-    expect(
-      screen
-        .getAllByRole('img')
-        .map((img) => [img.getAttribute('src'), img.getAttribute('alt')])
-    ).toContainEqual([
-      '/landing/vs-full-page-translator.svg',
-      '整页翻译器把页面变成中文；Catglish 让页面保持英文，只翻译一句话',
     ])
     expect(screen.getByText('Edge和Firefox即将推出。')).toBeInTheDocument()
     expect(screen.getByText('演示视频即将上线')).toBeInTheDocument()
