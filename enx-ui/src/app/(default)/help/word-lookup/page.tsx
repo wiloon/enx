@@ -21,16 +21,18 @@ export default function WordLookupHelpPage() {
           Turn on reading
         </h2>
         <p>
-          Open an English article in Chrome. Click the {SITE.name} toolbar icon
-          and choose <strong>Read with {SITE.name}</strong>. The default
-          keyboard shortcut is Alt+C (Option+C on Mac). You can change it in
-          Chrome’s extension keyboard shortcuts.
+          Open a supported English article in Chrome. Click the {SITE.name}{' '}
+          toolbar icon and choose <strong>Read with {SITE.name}</strong>. The
+          default keyboard shortcut is Alt+C (Option+C on Mac). You can change
+          it in Chrome’s extension keyboard shortcuts.
         </p>
         <p>
           To practice, try the sample article on{' '}
           {/* /welcome follows the UI language choice in its own document. */}
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-          <a href="/welcome">Welcome</a>.
+          <a href="/welcome">Welcome</a>. For help pinning the extension or
+          signing in, see{' '}
+          <Link href="/help/get-started">Get started with {SITE.name}</Link>.
         </p>
       </section>
       <section aria-labelledby="lookup" className="space-y-4">
@@ -39,8 +41,8 @@ export default function WordLookupHelpPage() {
         </h2>
         <p>
           Click an English word in the supported article text to open its word
-          popover beside the word. Click another word to replace the open
-          popover with the new lookup.
+          popover with its dictionary definition. Click another word to replace
+          the open popover with the new lookup.
         </p>
         <p>
           To return to reading, click the <strong>Close</strong> (×) button,
@@ -72,11 +74,6 @@ export default function WordLookupHelpPage() {
             read the external dictionary entry in a new tab.
           </li>
           <li>
-            <strong>Translate sentence</strong> opens the sentence in the side
-            panel for translation or a simpler English explanation. This needs
-            sign-in and AI access.
-          </li>
-          <li>
             <strong>Report a problem</strong> (speech bubble icon) appears on
             eligible definitions. Sign in to submit a dictionary report, or use
             the support email shown when signed out.
@@ -88,16 +85,34 @@ export default function WordLookupHelpPage() {
           </li>
         </ul>
       </section>
+      <section aria-labelledby="translate" className="space-y-4">
+        <h2 id="translate" className="text-xl font-semibold">
+          Translate a sentence while reading
+        </h2>
+        <p>
+          In the word popover, choose <strong>Translate sentence</strong> to
+          send the sentence to the side panel for translation or a simpler
+          English explanation. Sign in and make sure you have AI access to use
+          this feature. You can still read the original sentence in the article.
+        </p>
+        <p>
+          To close the panel, click the {SITE.name} toolbar icon and choose{' '}
+          <strong>Close side panel</strong> in the popup. To hide the underlines
+          on words you’ve looked up, turn off{' '}
+          <strong>Highlight looked-up words</strong> in the same popup.
+        </p>
+      </section>
       <section aria-labelledby="account" className="space-y-4">
         <h2 id="account" className="text-xl font-semibold">
           Look up words with or without an account
         </h2>
         <p>
           On a browser where you have never signed in, you can try dictionary
-          lookups without an account, within the anonymous lookup limits. You
-          can switch explanation languages for the page. To save words to your
-          Word List, mark them known or save your language preference, sign in.
-          If you have signed in before, sign in again when your session ends.
+          lookups without an account, within the anonymous lookup limits. These
+          anonymous lookups are not saved. You can switch explanation languages
+          for the page. To save words to your Word List, mark them known or save
+          your language preference, sign in. If you have signed in before, sign
+          in again when your session ends.
         </p>
         <p>
           If a dictionary has no definition, an AI lookup may be offered or run
