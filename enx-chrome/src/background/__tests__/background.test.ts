@@ -4,6 +4,7 @@ import {
   THEME_PREFERENCE_KEY,
 } from '@/config/preferences'
 import { sentenceSource } from '@/test/sentenceSource'
+import { activationTop } from '@/test/activationFixture'
 import { deferred } from '@/test/deferred'
 import { createElement } from 'react'
 import { act, render, screen } from '@testing-library/react'
@@ -5316,39 +5317,118 @@ describe('background learning mode shortcut', () => {
 
   beforeEach(() => {
     jest.resetAllMocks()
+    __resetClerkClientCacheForTests()
+    setClerkSession('clerk-session-jwt')
+    ;(chrome.runtime.getManifest as jest.Mock).mockReturnValue({ action: {} })
+    jest.mocked(chrome.scripting.executeScript).mockResolvedValue([activationTop])
   })
 
   it('turns learning mode on in the top frame of the shortcut tab', async () => {
-    setClerkSession('clerk-session-jwt')
     ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
-      routeToFrame(message =>
+      async (_tab, message) =>
         message.action === 'getLearningModeStatus'
           ? { status: { status: 'off' } }
-          : { success: true })
+          : { success: true }
     )
     await onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
     expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
-      9,
-      { action: 'enxRun' },
-      { frameId: 0 }
+      9, expect.objectContaining({ action: 'activateLearningMode' }),
+      { documentId: activationTop.documentId }
     )
   })
 
   it('turns learning mode off on the shortcut tab when it is on', async () => {
     ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(
-      routeToFrame(message =>
+      async (_tab, message) =>
         message.action === 'getLearningModeStatus'
           ? { status: { status: 'ready' } }
-          : undefined)
+          : undefined
     )
 
     await onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
 
     expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
       9,
-      { action: 'enxStop' },
-      { frameId: 0 }
+      expect.objectContaining({ action: 'enxStop' }),
+      { documentId: activationTop.documentId }
     )
+  })
+
+  it.each(['status', 'access'])('ignores a press across navigation during %s', async preflight => {
+    const reached = deferred<void>()
+    const resume = deferred<void>()
+    async function hold() {
+      reached.resolve()
+      await resume.promise
+    }
+    if (preflight === 'access') {
+      jest.mocked(chrome.storage.local.get).mockResolvedValue({ 'enx-ever-signed-in': true })
+      createClient.mockImplementationOnce(async () => {
+        await hold()
+        return fakeSessionClient(() => null)
+      })
+    }
+    jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, message) => {
+      if (message.action !== 'getLearningModeStatus') return { success: false }
+      if (preflight === 'status') await hold()
+      return { status: { status: preflight === 'status' ? 'ready' : 'off' } }
+    })
+    const press = onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
+    await reached.promise
+    onActivationTabUpdated(9, { url: 'https://example.com/next' }, { id: 9 } as chrome.tabs.Tab)
+    resume.resolve()
+    await press
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1)
+    expect(chrome.action.setBadgeText).not.toHaveBeenCalled()
+  })
+
+  it('leaves a processing popup activation current', async () => {
+    const run = deferred<{ success: boolean }>()
+    const started = deferred<void>()
+    jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, message) => {
+      if (message.action === 'getLearningModeStatus') return { status: { status: 'processing' } }
+      if (message.action === 'validateEnxRun') return { currentness: 'current' }
+      started.resolve()
+      return run.promise
+    })
+    const popup = captureLearningModeAction({ tabId: 9 }, sendActivationMessage)
+    const finished = popup.complete()
+    await started.promise
+    await onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
+    run.resolve({ success: true })
+    await finished
+    expect(await popup.publication()).toMatchObject({ kind: 'success', eligibility: 'document' })
+    expect(chrome.action.setBadgeText).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('publishes transport failure only for the original document (navigated: %s)', async navigated => {
+    const restore = deferred<{ status: { status: 'ready' } }>()
+    const restoring = deferred<void>()
+    const started = deferred<void>()
+    const fail = deferred<void>()
+    let restoringRequested = false
+    jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, message) => {
+      if (message.action !== 'getLearningModeStatus') {
+        started.resolve()
+        await fail.promise
+        throw new Error('Message port closed')
+      }
+      if (restoringRequested) return { status: { status: 'off' } }
+      restoringRequested = true
+      restoring.resolve()
+      return restore.promise
+    })
+    onActivationTabUpdated(9, { status: 'loading' }, { id: 9 } as chrome.tabs.Tab)
+    await restoring.promise
+    const press = onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
+    await started.promise
+    if (navigated) onActivationTabUpdated(9, { url: 'https://example.com/next' }, { id: 9 } as chrome.tabs.Tab)
+    fail.resolve()
+    await press
+    restore.resolve({ status: { status: 'ready' } })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    if (navigated) expect(chrome.action.setBadgeText).not.toHaveBeenCalledWith({ tabId: 9, text: '!' })
+    else expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 9, text: '!' })
   })
 })
 

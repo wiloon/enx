@@ -1,11 +1,10 @@
 import { captureLearningModeAction, disableCapturedLearningMode } from '@/lib/learningModeActivation'
+import { activationTop as top, approval } from '@/test/activationFixture'
 import { deferred } from '@/test/deferred'
 import { createLearningModeActivation } from '../learningModeActivation'
 
 const execute = jest.mocked(chrome.scripting.executeScript)
 const send = jest.mocked(chrome.tabs.sendMessage)
-const approval = { document: 'world', navigation: 0, owner: null }
-const top = { frameId: 0, documentId: 'original', result: { activation: approval } }
 const origin = { tabId: 7, windowId: 2 }
 type Worker = ReturnType<typeof createLearningModeActivation>
 type Action = ReturnType<typeof captureLearningModeAction>

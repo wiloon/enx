@@ -121,8 +121,6 @@ import {
 } from './autoEnable'
 import {
   autoEnableOnSignInReturnOnTab,
-  disableLearningModeOnTab,
-  enableLearningModeOnTab,
   getLearningModeStatusOnTab,
 } from '@/lib/enableLearningMode'
 import { sendToTab } from '@/lib/messaging'
@@ -985,8 +983,7 @@ const handleShouldAutoEnable = async (
   if (mayTurnOnLearningMode(await learningAccess.current())) return true
   const tabId = topFrameTabId(sender)
   if (tabId !== undefined) {
-    bumpBadgeGeneration(tabId)
-    await applyStatus(tabId, { status: 'error', reason: 'signed-out' })
+    await publishBadgeStatus(tabId, { status: 'error', reason: 'signed-out' })
   }
   return false
 }
@@ -1029,8 +1026,7 @@ const handleLearningModeStatus = async (
   ) {
     noteAutoEnableStartup('learning-ready', sender.documentId)
   }
-  bumpBadgeGeneration(tabId)
-  await applyStatus(tabId, status)
+  await publishBadgeStatus(tabId, status)
   // Decision 6: an unpinned icon hides the badge; ask once it has news.
   const showPinHint = status.status === 'ready' && (await maybeAskToPin())
   return { success: true, showPinHint }
@@ -1045,11 +1041,6 @@ const handleLearningModeStatus = async (
 // new page reports.
 // A per-tab generation (bumped by every reset and every status report) lets a
 // delayed re-ask reply be dropped when anything newer touched the badge.
-const learningModeActivation = createLearningModeActivation()
-chrome.tabs.onActivated.addListener(({ tabId, windowId }) =>
-  learningModeActivation.tabActivated(tabId, windowId)
-)
-
 const badgeGeneration = new Map<number, number>()
 const bumpBadgeGeneration = (tabId: number): number => {
   const next = (badgeGeneration.get(tabId) ?? 0) + 1
@@ -1064,6 +1055,16 @@ const restoreBadgeAfterLoad = async (tabId: number): Promise<void> => {
   if (badgeGeneration.get(tabId) !== generation) return
   if (status.status !== 'off') await applyStatus(tabId, status)
 }
+
+const publishBadgeStatus = (tabId: number, status: LearningModeStatus) => {
+  bumpBadgeGeneration(tabId)
+  return applyStatus(tabId, status)
+}
+
+const learningModeActivation = createLearningModeActivation(publishBadgeStatus)
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) =>
+  learningModeActivation.tabActivated(tabId, windowId)
+)
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   const loading = changeInfo.status === 'loading'
@@ -1227,12 +1228,12 @@ chrome.sidePanel.onClosed?.addListener(info => {
 // the current tab. The command grants activeTab, as opening the popup does.
 // Returns the run so tests can await it; Chrome ignores the value.
 chrome.commands.onCommand.addListener((command, tab) =>
-  runLearningModeCommand(command, tab?.id, {
-    getStatus: getLearningModeStatusOnTab,
-    learningAccess: () => learningAccess.current(),
-    enable: enableLearningModeOnTab,
-    disable: disableLearningModeOnTab,
-    showOnBadge: applyStatus,
+  runLearningModeCommand(command, tab?.id, async tabId => {
+    const target = await learningModeActivation.observeShortcut({
+      tabId,
+      windowId: tab?.windowId,
+    })
+    if (target) return { ...target, learningAccess: () => learningAccess.current() }
   })
     .then(() => undefined)
     .catch(error =>

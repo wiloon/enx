@@ -98,8 +98,12 @@ async function sendPageAction(
   tabId: number,
   action: PageAction
 ): Promise<PageActionResponse> {
-  const response = await sendToTab(tabId, { action }, { frameId: 0 })
+  return normalizePageActionResponse(
+    await sendToTab(tabId, { action }, { frameId: 0 })
+  )
+}
 
+export function normalizePageActionResponse<T extends EnxRunResponse>(response: T): T {
   // A tab can still have a content script from before ADR-152.
   if (
     !response?.success &&
@@ -191,13 +195,14 @@ export async function autoEnableOnSignInReturnOnTab(
 // popup. Only the top frame owns the status, as with the badge. A tab with no
 // content script, or one the browser won't message, is simply off.
 export async function getLearningModeStatusOnTab(
-  tabId: number
+  tabId: number,
+  target: chrome.tabs.MessageSendOptions = { frameId: 0 }
 ): Promise<LearningModeStatus> {
   try {
     const response = await sendToTab(
       tabId,
       { action: 'getLearningModeStatus' },
-      { frameId: 0 }
+      target
     )
     return response?.status ?? { status: 'off' }
   } catch {

@@ -493,7 +493,7 @@ export interface ContentExchanges {
     >,
     Pick<EnxRunMetadata, 'currentness'>
   >
-  enxStop: Exchange<ByAction<'enxStop'>, Acknowledged>
+  enxStop: Exchange<ByAction<'enxStop'> & { approval?: ActivationEvidence }, Acknowledged>
   autoEnableOnSignInReturn: Exchange<
     ByAction<'autoEnableOnSignInReturn'>,
     Acknowledged
