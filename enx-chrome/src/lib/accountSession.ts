@@ -6,6 +6,7 @@
 // own sign-out ('signed-out'), or a switch to a signed-in account
 // ('switched'). Only a switch leaves a session behind.
 export type Invalidation = 'expired' | 'lost' | 'signed-out' | 'switched'
+export const ACCOUNT_SESSION_OWNER_KEY = 'enx-account-session-owner'
 
 export interface AccountSessionDeps {
   readOwner: () => Promise<string | null | undefined>

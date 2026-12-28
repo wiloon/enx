@@ -29,6 +29,7 @@ import {
   sentenceCardId,
 } from '@/lib/panelHistory'
 import SidePanel from '../SidePanel'
+import type { ReadingSnapshot } from '@/lib/messageContract'
 
 // The current-language switch has its own test and sends its own messages.
 jest.mock('../CurrentExplanationLanguage', () => () => null)
@@ -39,6 +40,11 @@ const PENDING_SENTENCE_STORAGE_KEY = pendingSentenceKey(PANEL_TAB_ID)
 const HISTORY_KEY = panelHistoryKey(PANEL_TAB_ID)
 
 const mockSendMessage = sendMessageToBackground as jest.Mock
+const readingSnapshot = (sentence: string): ReadingSnapshot => {
+  const { bookKey, anchor, owner, documentId } = sentenceSource(sentence)
+  return { bookKey, owner: owner!, documentId: documentId!, sourceUrl: anchor.sourceUrl,
+    position: anchor, pins: [{ id: 'persisted', anchor }] }
+}
 
 type StorageChangeListener = (
   changes: { [key: string]: chrome.storage.StorageChange },
@@ -308,6 +314,123 @@ describe('SidePanel shared history (ADR-090)', () => {
     mockSendMessage.mockResolvedValueOnce({ success: true })
     await clickLocate(panel.root)
     expect(within(panel.root).queryByText(locateError)).toBeNull()
+  })
+
+  it.each([true, false])('ignores the previous document and shows the current position with pin flag %s', async enabled => {
+    process.env.VITE_PINNED_SENTENCES_ENABLED = String(enabled)
+    const old = deferred<ReadingSnapshot>()
+    const current = readingSnapshot('Book B position.')
+    current.pins.push({
+      id: 'off-page',
+      anchor: { ...current.pins[0].anchor, sentence: 'A pin from the next chapter.',
+        sourceUrl: 'https://example.com/book/next' },
+    })
+    jest.mocked(chrome.runtime.sendMessage)
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce(current)
+    try {
+      const { root } = mountPanel()
+      const [updated] = jest.mocked(chrome.tabs.onUpdated.addListener).mock.calls[0]
+      act(() => updated(PANEL_TAB_ID, { url: 'https://example.com/b' }, { id: PANEL_TAB_ID }))
+      const panel = within(root)
+      expect(await panel.findByRole('heading', { name: 'Reading position' })).toBeVisible()
+      expect(panel.getAllByText('Book B position.')).toHaveLength(enabled ? 2 : 1)
+      expect(panel.queryAllByRole('button', { name: 'Unpin' })).toHaveLength(enabled ? 2 : 0)
+      expect(panel.queryAllByRole('button', { name: 'Jump to pin' })).toHaveLength(enabled ? 1 : 0)
+      expect(panel.getByRole('button', { name: 'Jump to reading position' })).toBeVisible()
+      await act(async () => old.resolve(readingSnapshot('Book A position.')))
+      expect(panel.queryByText('Book A position.')).toBeNull()
+    } finally {
+      delete process.env.VITE_PINNED_SENTENCES_ENABLED
+    }
+  })
+
+  it('can pin again only after the exact saved pin is removed from the list', async () => {
+    process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+    const saved = readingSnapshot(locateSentence)
+    const key = 'readingPositions:user-a'
+    const books = (pins: ReadingSnapshot['pins']) => ({
+      books: { [saved.bookKey]: { position: saved.position, pins } },
+    })
+    try {
+      const bookB = { ...readingSnapshot('Book B is open.'), bookKey: 'https://example.com/b', pins: [] }
+      jest.mocked(chrome.runtime.sendMessage).mockResolvedValue(bookB)
+      const { root } = await mountLoadedSentence()
+      const panel = within(root)
+      mockSendMessage.mockResolvedValueOnce({ ok: true, pinId: 'persisted' })
+      fireEvent.click(panel.getByRole('button', { name: 'Pin', exact: true }))
+      const pinned = await panel.findByRole('button', { name: 'Pinned' })
+      expect(panel.getByText('Book B is open.')).toBeVisible()
+      expect(mockSendMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+        type: 'pinSentence', source: expect.objectContaining({ bookKey: saved.bookKey }),
+      }))
+      jest.mocked(chrome.runtime.sendMessage)
+        .mockResolvedValueOnce(saved)
+        .mockResolvedValueOnce({ ok: false })
+        .mockResolvedValueOnce({ ok: true })
+        .mockResolvedValueOnce({ ...saved, pins: [] })
+      act(() => fireStorageChange({ [key]: { newValue: books(saved.pins) } }, 'local'))
+      const unpin = await panel.findByRole('button', { name: 'Unpin' })
+      fireEvent.click(unpin)
+      expect(await panel.findByText('Could not unpin the sentence. Try again.')).toBeVisible()
+      expect(pinned).toBeDisabled()
+      fireEvent.click(unpin)
+      expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith({
+        type: 'unpinSentence', owner: saved.owner, bookKey: saved.bookKey, pinId: 'persisted',
+      })
+      act(() => fireStorageChange({ [key]: { oldValue: books(saved.pins), newValue: books([]) } }, 'local'))
+      const pinAgain = await panel.findByRole('button', { name: 'Pin', exact: true })
+      mockSendMessage.mockResolvedValueOnce({ ok: true, pinId: 'new-pin' })
+      fireEvent.click(pinAgain)
+      expect(await panel.findByRole('button', { name: 'Pinned' })).toBeDisabled()
+      expect(panel.queryByRole('button', { name: 'Unpin' })).toBeNull()
+
+      fireEvent.click(panel.getByRole('button', { name: 'Clear' }))
+      await waitFor(() => expect(panel.queryByRole('button', { name: 'Pinned' })).toBeNull())
+      const newPins = saved.pins.map(pin => ({ ...pin, id: 'new-pin' }))
+      jest.mocked(chrome.runtime.sendMessage)
+        .mockResolvedValueOnce({ ...saved, pins: newPins })
+        .mockResolvedValueOnce({ ok: true })
+        .mockResolvedValueOnce({ ...saved, pins: [] })
+      act(() => fireStorageChange({ [key]: { newValue: books(newPins) } }, 'local'))
+      fireEvent.click(await panel.findByRole('button', { name: 'Unpin' }))
+      expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ pinId: 'new-pin' }))
+      act(() => fireStorageChange({ [key]: { oldValue: books(newPins), newValue: books([]) } }, 'local'))
+      await waitFor(() => expect(panel.queryByRole('button', { name: 'Unpin' })).toBeNull())
+    } finally {
+      delete process.env.VITE_PINNED_SENTENCES_ENABLED
+    }
+  })
+
+  it('refreshes on late recognition and clears the previous account until sign-in is confirmed', async () => {
+    const old = deferred<ReadingSnapshot>()
+    const restored = readingSnapshot('Restored position.')
+    jest.mocked(chrome.runtime.sendMessage)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(readingSnapshot('Recognised position.'))
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce(restored)
+    const { root } = mountPanel()
+    const panel = within(root)
+    await panel.findByTestId('sidepanel-empty-state')
+    const notify = (message: unknown, sender = {}) => act(() => {
+      for (const [listener] of jest.mocked(chrome.runtime.onMessage.addListener).mock.calls) {
+        listener(message, sender, jest.fn())
+      }
+    })
+    notify({ type: 'readingDocumentChanged' }, { tab: { id: PANEL_TAB_ID }, frameId: 0 })
+    expect(await panel.findByText('Recognised position.')).toBeVisible()
+    const confirm = (newValue: string | null) => act(() =>
+      fireStorageChange({ 'enx-account-session-owner': { newValue } }, 'session'))
+    notify({ action: 'accountInvalidated', cause: 'switched' })
+    expect(panel.queryByText('Recognised position.')).toBeNull()
+    confirm('user-b')
+    notify({ action: 'accountInvalidated', cause: 'signed-out' })
+    confirm(null)
+    await act(async () => old.resolve(readingSnapshot('Signed-out reply.')))
+    expect(panel.queryByRole('heading', { name: 'Reading position' })).toBeNull()
+    confirm('user-a')
+    expect(await panel.findByText('Restored position.')).toBeVisible()
   })
 
   it.each([

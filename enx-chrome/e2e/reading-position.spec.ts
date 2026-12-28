@@ -12,6 +12,7 @@ import {
   clickWord,
   enableLearningMode,
   mockBackendFetch,
+  openSidePanel,
   storedPosition,
 } from './helpers'
 
@@ -160,7 +161,7 @@ test.describe('Reading position on a one-page book', () => {
     await expect.poll(() => flashedText(page)).toEqual([])
   })
 
-  test('a changed page says the sentence is gone and scrolls to about where it was', async ({
+  test('the panel reveals the latest position and a distinct pin, with a ratio fallback after an edit', async ({
     context,
     page,
     extensionId,
@@ -169,22 +170,43 @@ test.describe('Reading position on a one-page book', () => {
     await page.goto(PAGE, { waitUntil: 'domcontentloaded' })
     const bookKey = new URL(page.url()).href
     await enableLearningMode(page, extensionId)
+    const panel = await openSidePanel(context, extensionId, PAGE)
+    await page.bringToFront()
+    const pinPopover = await clickWord(page, 'slowly', '#p80')
+    await pinPopover.getByTestId('word-popover-sentence-translation').click()
+    await panel.getByRole('button', { name: 'Pin', exact: true }).click()
+    await expect(panel.getByRole('button', { name: 'Pinned', exact: true })).toBeDisabled()
+    await page.bringToFront()
     await readDeepAndHide(context, page)
-    await expect.poll(() => storedPosition(context, bookKey)).not.toBeNull()
+    await expect.poll(async () => (await storedPosition(context, bookKey))?.sentence).toBe(SENTENCE)
+    await expect(panel.getByText(SENTENCE, { exact: true })).toBeVisible()
+
+    const positionJump = panel.getByRole('button', { name: 'Jump to reading position' })
+    for (const [paragraph, jump, sentence] of [
+      ['#p150', positionJump, SENTENCE],
+      ['#p80', panel.getByRole('button', { name: 'Jump to pin' }),
+        'The captain read chart number 80 slowly.'],
+    ] as const) {
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await expect(page.locator(paragraph)).not.toBeInViewport()
+      await jump.click()
+      await expect(page.locator(paragraph)).toBeInViewport()
+      await expect.poll(() => flashedText(page)).toEqual([sentence])
+      // eslint-disable-next-line no-restricted-syntax -- Fixed wait: checks that a panel jump stays highlighted.
+      await page.waitForTimeout(3000)
+      expect(await flashedText(page)).toEqual([sentence])
+    }
 
     await serveVariant(page, 'rewritten')
     await page.reload({ waitUntil: 'domcontentloaded' })
     await enableLearningMode(page, extensionId)
     await page.bringToFront()
     await page.evaluate(() => window.scrollTo(0, 0))
-    await prompt(page)
-      .getByRole('button', { name: /continue reading/i })
-      .click()
+    await positionJump.click()
 
     await expect(notice(page)).toContainText("Couldn't find your last sentence")
     await expect(page.locator('#p150')).toBeInViewport()
     expect(await flashedText(page)).toEqual([])
-    expect(await sidePanelsOpen(context)).toBe(0)
     // The old position stands: the rewritten page recorded nothing.
     expect((await storedPosition(context, bookKey))?.sentence).toBe(SENTENCE)
   })

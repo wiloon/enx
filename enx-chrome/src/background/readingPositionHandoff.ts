@@ -1,7 +1,7 @@
 // ADR-082: a chapter prompt and its navigation belong to one tab and account.
 import { savedPageKey } from '@/lib/savedPagesStore'
 import { standardEbooksChapterBook } from '@/lib/siteAdapters'
-import { checkAnchor, type ReadingAnchor } from '@/lib/readingPositions'
+import { checkAnchor, sameReadingAnchor, type ReadingAnchor } from '@/lib/readingPositions'
 import type { ResumeOpenResult } from '@/lib/readingPositionResume'
 import type { OpenResult, ReadingPositionWriter } from '@/lib/readingPositionWriter'
 
@@ -110,7 +110,7 @@ export function createReadingPositionHandoff(deps: {
       const displayed = checkAnchor(from.bookKey, offer.anchor)
       const saved = latest.ok && checkAnchor(from.bookKey, latest.position)
       if (!account.current() || !displayed.ok || !saved || !saved.ok ||
-          JSON.stringify(saved.anchor) !== JSON.stringify(displayed.anchor)) return { ok: false }
+          !sameReadingAnchor(saved.anchor, displayed.anchor)) return { ok: false }
       try {
         await put({ ...offer, navigating: true })
         if (account.current()) {

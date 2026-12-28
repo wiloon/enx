@@ -187,6 +187,13 @@ export interface BackgroundExchanges {
     ByType<'recordReadingPosition', { bookKey: string; anchor: ReadingAnchor }>,
     WriteResult
   >
+  getReadingSnapshot: Exchange<ByType<'getReadingSnapshot'>, ReadingSnapshot | null>
+  jumpToReadingAnchor: Exchange<
+    ByType<'jumpToReadingAnchor', { owner: string; bookKey: string; documentId: string } &
+      ({ pinId: string } | { position: ReadingAnchor })>,
+    Acknowledged
+  >
+  readingDocumentChanged: Exchange<ByType<'readingDocumentChanged'>, Acknowledged>
   openReadingPosition: Exchange<
     ByType<'openReadingPosition', { bookKey: string }>,
     ResumeOpenResult
@@ -480,6 +487,11 @@ export type BackgroundRequest =
 // callers keep their own guards.
 
 export interface ContentExchanges {
+  getReadingDocument: Exchange<ByAction<'getReadingDocument'>, ReadingDocument | null>
+  revealReadingAnchor: Exchange<
+    ByAction<'revealReadingAnchor', { bookKey: string; owner: string; anchor: ReadingAnchor }>,
+    Acknowledged
+  >
   locateSentence: Exchange<
     ByAction<'locateSentence', { source: SentenceSource }>,
     Acknowledged
@@ -591,6 +603,18 @@ export type SidePanelNotice =
   | CurrentExplanationLanguageChanged
   | StopPronunciationNotice
 
+export interface ReadingDocument {
+  bookKey: string
+  sourceUrl: string
+}
+
+export interface ReadingSnapshot extends ReadingDocument {
+  owner: string
+  documentId: string
+  position: ReadingAnchor | null
+  pins: import('./readingPositions').PinnedSentence[]
+}
+
 // --- A request's name and its response -------------------------------------
 
 type NameOf<Request> = Request extends { type: infer Name }
@@ -634,6 +658,9 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'getExplanationLanguage',
   'recordPageWordLookup',
   'recordReadingPosition',
+  'getReadingSnapshot',
+  'jumpToReadingAnchor',
+  'readingDocumentChanged',
   'openReadingPosition',
   'resumeReadingPosition',
   'clearReadingPositionHandoff',
@@ -668,6 +695,8 @@ export const BACKGROUND_MESSAGE_NAMES = [
 ] as const satisfies readonly BackgroundMessageName[]
 
 export const CONTENT_MESSAGE_NAMES = [
+  'getReadingDocument',
+  'revealReadingAnchor',
   'dismissPagePopover',
   'stopPronunciation',
   'locateSentence',

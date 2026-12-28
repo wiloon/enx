@@ -183,6 +183,51 @@ describe('pinned sentences', () => {
     ])
   })
 
+  it('reads the live document book without changing recency or filling in missing pins', async () => {
+    const position = anchor('Chapter edition.', 200, CHAPTER_2)
+    await settle(record(CHAPTER_BOOK, position))
+    const stored = clone(local)
+    jest.mocked(chrome.scripting.executeScript).mockResolvedValue([
+      { frameId: 0, documentId: 'current-document' },
+    ])
+    jest.mocked(chrome.tabs.sendMessage).mockResolvedValue({
+      bookKey: CHAPTER_BOOK,
+      sourceUrl: CHAPTER_5,
+    })
+    expect(await send({ type: 'getReadingSnapshot' }, 1, panelSender)).toEqual({
+      owner: 'user-a',
+      documentId: 'current-document',
+      bookKey: CHAPTER_BOOK,
+      sourceUrl: CHAPTER_5,
+      position,
+      pins: [],
+    })
+    expect(local).toEqual(stored)
+  })
+
+  it('reveals only the persisted pin in the current account and document', async () => {
+    const saved = await pin()
+    await settle(record(BOOK, anchor('Later position.', 500)))
+    jest.mocked(chrome.scripting.executeScript).mockResolvedValue([
+      { frameId: 0, documentId: 'current-document' },
+    ])
+    const relay = jest.mocked(chrome.tabs.sendMessage)
+    relay.mockImplementation(async (_tab, message) => message.action === 'getReadingDocument'
+      ? { bookKey: BOOK, sourceUrl: BOOK }
+      : { success: true })
+    const jump = { type: 'jumpToReadingAnchor', bookKey: BOOK, owner: 'user-a',
+      documentId: 'current-document', pinId: saved.pinId }
+    for (const stale of [{ owner: 'user-b' }, { documentId: 'previous' }, { pinId: 'missing' }]) {
+      expect(await send({ ...jump, ...stale }, 1, panelSender)).toEqual({ success: false })
+    }
+    expect(relay.mock.calls.some(([, message]) => message.action === 'revealReadingAnchor')).toBe(false)
+    expect(await send(jump, 1, panelSender)).toEqual({ success: true })
+    expect(relay).toHaveBeenLastCalledWith(1, {
+      action: 'revealReadingAnchor', bookKey: BOOK, owner: 'user-a',
+      anchor: { ...capturedSource().anchor, occurredAt: 300 },
+    }, { documentId: 'current-document' })
+  })
+
   it('pins the captured book from a split view after navigation and ignores a delayed lookup', async () => {
     await settle(record(BOOK, anchor('Intervening lookup.', 200)))
     await settle(record(OTHER_BOOK, anchor('Book B.', 250, OTHER_BOOK)))
@@ -352,6 +397,13 @@ describe('chapter reading position handoff', () => {
 
     expect(await begin(await display())).toEqual({ ok: true })
     expect(chrome.tabs.update).toHaveBeenCalledWith(1, { url: CHAPTER_5 })
+    jest.mocked(chrome.tabs.query).mockResolvedValueOnce([{ id: 1, windowId: 2, active: true }])
+    jest.mocked(chrome.scripting.executeScript).mockResolvedValueOnce([
+      { frameId: 0, documentId: 'arrival' },
+    ]).mockResolvedValueOnce([{ frameId: 0, documentId: 'arrival' }])
+    jest.mocked(chrome.tabs.sendMessage).mockResolvedValueOnce({ bookKey: CHAPTER_BOOK, sourceUrl: CHAPTER_5 })
+      .mockResolvedValueOnce({ bookKey: CHAPTER_BOOK, sourceUrl: CHAPTER_5 })
+    expect(await send({ type: 'getReadingSnapshot' }, 1, panelSender)).toMatchObject({ position })
     expect(await ready(arrival, 2)).not.toHaveProperty('reveal')
     const first = ready(arrival)
     const duplicate = ready(arrival)

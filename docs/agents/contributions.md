@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-28 — Side panel reading positions and pins (#2522)
+
+**Agent** — Codex
+
+**Lesson** — Resolve the book from the live content document before reading saved rows. A retained sentence card still pins to its captured book, even after the tab starts displaying a different book.
+
 ## 2026-12-28 — Pinned sentences (#2521)
 
 **Agent** — Codex

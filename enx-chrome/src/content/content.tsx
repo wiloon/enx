@@ -163,6 +163,8 @@ import {
 } from '@/lib/readingPositionResume'
 import ReadingPositionPrompt from '@/components/ReadingPositionPrompt'
 import ReadingPositionNotice from '@/components/ReadingPositionNotice'
+import { savedPageKey } from '@/lib/savedPagesStore'
+import { sendToBackgroundFromPage } from '@/lib/messaging'
 
 console.log('ENX Content script loaded')
 
@@ -376,6 +378,10 @@ const readingPositions = createReadingPositionRecorder({
   onRecorded: () => readingResume.recorded(),
   onNotSaved: code => readingResume.notSaved(code),
 })
+
+const reportReadingDocument = () => {
+  if (window.parent === window) void sendToBackgroundFromPage({ type: 'readingDocumentChanged' })
+}
 
 const recordSentenceOf = (reference: Range, queryText: string) => {
   const sentence = WordProcessor.extractSentenceContext(reference, queryText)
@@ -2060,10 +2066,30 @@ const captureRunAttempt = (
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   console.log(
     'Content script received message:',
-    request.action === 'locateSentence' ? request.action : request
+    request.action === 'locateSentence' || request.action === 'revealReadingAnchor'
+      ? request.action
+      : request
   )
 
   switch (request.action) {
+    case 'getReadingDocument': {
+      const bookKey = readingPositions.bookKey()
+      const sourceUrl = savedPageKey(window.location.href)
+      sendResponse(bookKey && sourceUrl && !standDown.isStoodDown()
+        ? { bookKey, sourceUrl }
+        : null)
+      break
+    }
+    case 'revealReadingAnchor': {
+      const { anchor, bookKey, owner } = request
+      const roots = readingPositions.articleAt(anchor.sourceUrl)
+      const success = !standDown.isStoodDown() && sourceOwner === owner &&
+        readingPositions.bookKey() === bookKey &&
+        savedPageKey(window.location.href) === anchor.sourceUrl && roots.length > 0
+      if (success) readingResume.jump(roots, anchor)
+      sendResponse({ success })
+      break
+    }
     case 'locateSentence':
       locateLocalSentence(request.source).then(
         success => sendResponse({ success }),
@@ -2380,9 +2406,26 @@ const startAutoEnable = () => {
 
 // ADR-088 Decision 1: late recognition of tomeshelf after the content script
 // started. Switch once; a superseded auto-enable must not roll back after.
+const observeTomeshelfBook = () => {
+  let bookKey = readingPositions.bookKey()
+  const observer = new MutationObserver(() => {
+    const current = readingPositions.bookKey()
+    if (current === bookKey) return
+    bookKey = current
+    reportReadingDocument()
+  })
+  observer.observe(document.head, { childList: true, subtree: true, attributes: true })
+  const disconnectRecognition = disconnectTomeshelfWatch
+  disconnectTomeshelfWatch = () => {
+    disconnectRecognition()
+    observer.disconnect()
+  }
+}
 const onTomeshelfRecognised = () => {
   if (standDown.isStoodDown()) return
   tomeshelfSticky = true
+  observeTomeshelfBook()
+  reportReadingDocument()
   if (session !== null) {
     articleChoice.abandon()
     void runLearningMode()
@@ -2397,6 +2440,8 @@ disconnectTomeshelfWatch = watchTomeshelfRecognition({
   onRecognised: onTomeshelfRecognised,
   root: document.head ?? document.documentElement,
 }).disconnect
+if (tomeshelfSticky) observeTomeshelfBook()
+reportReadingDocument()
 
 // adr-039: on a site the user chose "Always enable on this site" for, turn
 // learning mode on at load. Every failure is silent (home and list pages on

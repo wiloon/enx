@@ -63,6 +63,7 @@ let reviewListReply: unknown
 
 const respond = (message: Message & { word?: string }): unknown =>
   backgroundAnswer(message, {
+    learningAccess: () => ({ access: 'signed-in', subject: 'user-a' }),
     getReviewWords: () => reviewListReply,
     openReadingPosition: () => openReply(),
     recordReadingPosition: () => recordReply,
@@ -82,6 +83,33 @@ const enable = async () => {
   })
   await settle()
 }
+
+it.each(['wrong source', 'no roots'])('rejects a panel jump with %s', async reason => {
+  document.body.innerHTML = page()
+  if (reason === 'no roots') await loadContentScript()
+  else await enable()
+  const anchor = anchorOf(RESIDENCE)
+  if (reason === 'wrong source') anchor.sourceUrl = 'https://standardebooks.org/other'
+  expect(await sendToContent({
+    action: 'revealReadingAnchor', bookKey: BOOK, owner: 'user-a', anchor,
+  })).toEqual({ success: false })
+  expect(scrolled).toEqual([])
+  expect(notice()).toBeNull()
+})
+
+it('reports the Tomeshelf book when its ID arrives after the generator', async () => {
+  await loadContentScript()
+  document.head.innerHTML = '<meta name="generator" content="tomeshelf 1.0">'
+  await settle()
+  sent.length = 0
+  document.head.insertAdjacentHTML('beforeend', '<meta name="tomeshelf:book" content="my book">')
+  await settle()
+  expect(sent).toContainEqual({ type: 'readingDocumentChanged' })
+  expect(await sendToContent({ action: 'getReadingDocument' })).toEqual({
+    bookKey: 'https://standardebooks.org/?enx-tomeshelf-book=my+book',
+    sourceUrl: BOOK,
+  })
+})
 
 const prompt = () =>
   document
