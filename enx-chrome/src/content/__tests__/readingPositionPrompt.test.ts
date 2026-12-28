@@ -1,3 +1,7 @@
+/**
+ * @jest-environment-options {"url": "https://standardebooks.org"}
+ */
+
 // Reading positions (ADR-081 Decision 3, #897): with learning mode on, a
 // book with a position gets a corner prompt; clicking it scrolls to the
 // sentence and marks it as the active sentence until the user next clicks or
@@ -23,8 +27,8 @@ jest.mock('@/config/env')
 type Message = { type?: string; action?: string; bookKey?: string; offer?: string }
 
 const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
-const PAGE_URL = 'http://localhost/ebooks/austen/sense?utm_source=feed#ch1'
-const BOOK = 'http://localhost/ebooks/austen/sense'
+const BOOK = 'https://standardebooks.org/ebooks/austen/sense'
+const PAGE_URL = BOOK + '?utm_source=feed#ch1'
 
 const STORY = 'The reader turns another page of the long story. '.repeat(16)
 const RESIDENCE =
@@ -55,9 +59,11 @@ let stored: ReadingAnchor | null
 let recordReply: unknown
 let openReply: () => unknown
 let autoEnable: boolean
+let reviewListReply: unknown
 
 const respond = (message: Message & { word?: string }): unknown =>
   backgroundAnswer(message, {
+    getReviewWords: () => reviewListReply,
     openReadingPosition: () => openReply(),
     recordReadingPosition: () => recordReply,
     shouldAutoEnable: () => ({ success: true, autoEnable }),
@@ -111,6 +117,7 @@ beforeEach(() => {
   stored = anchorOf(RESIDENCE)
   recordReply = { ok: true }
   autoEnable = false
+  reviewListReply = { success: true, reviewWords: [] }
   openReply = () =>
     stored ? { ok: true, position: stored } : { ok: true, position: null }
   scrolled = []
@@ -121,7 +128,11 @@ beforeEach(() => {
   ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
     (message: Message, callback?: (response: unknown) => void) => {
       sent.push(message)
-      if (callback) callback(respond(message))
+      if (callback) {
+        const reply = respond(message)
+        if (reply instanceof Promise) void reply.then(callback)
+        else callback(reply)
+      }
     }
   )
   ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
@@ -174,6 +185,35 @@ describe('the reading position prompt', () => {
     await sendToContent({ action: 'enxRun' })
     await settle()
     expect(scrolled).toHaveLength(1)
+  })
+
+  it.each([
+    ['lookup-failed', { success: false, error: 'boom' }],
+    [
+      'rate-limited',
+      { success: false, status: 429, code: 'too_many_requests', retryAfterMs: 1 },
+    ],
+  ])('reveals the destination before manual enable returns with %s', async (reason, reply) => {
+    const destination = BOOK + '/text/chapter-5'
+    window.history.replaceState({}, '', destination)
+    document.querySelector('article')!.setAttribute('epub:type', 'bodymatter')
+    reviewListReply = reply
+    const position = { ...anchorOf(RESIDENCE), sourceUrl: destination }
+    openReply = () => new Promise(resolve => {
+      setTimeout(() => resolve({ ok: true, position, reveal: true }), 0)
+    })
+
+    await loadContentScript()
+    expect(await sendToContent({ action: 'enxRun' })).toMatchObject({
+      success: false,
+      reason,
+    })
+
+    expect(sent).toContainEqual({ type: 'openReadingPosition', bookKey: BOOK + '/text' })
+    expect(sent).not.toContainEqual({ type: 'clearReadingPositionHandoff' })
+    expect(prompt()).toBeNull()
+    expect(scrolled).toEqual([document.querySelector('#one')])
+    expect(flashed()).toHaveLength(1)
   })
 
   it('clears the handoff when automatic article startup fails', async () => {
