@@ -25,7 +25,7 @@ test.describe('marketing landing', () => {
     ).toBeVisible()
     await expect(
       page.getByRole('heading', {
-        name: 'Translate a sentence in the side panel',
+        name: 'Translate sentences and short passages in the side panel',
       })
     ).toBeVisible()
     await expect(
