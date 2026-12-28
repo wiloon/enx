@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 
 let mockSignedIn = false
@@ -32,12 +32,20 @@ jest.mock('@/lib/auth/selectPopupAuth', () => {
 })
 
 import Popup from '../Popup'
+import { observeLearningMode } from '@/lib/learningModeActivation'
+import { activationTop, popupActivationWorker } from '@/test/activationFixture'
+import { deferred } from '@/test/deferred'
+import { noReceiverError } from '@/test/frameMessaging'
 
 const send = () => chrome.tabs.sendMessage as jest.Mock
+let worker: ReturnType<typeof popupActivationWorker>['worker']
+let heldRun: Promise<typeof enableReply> | undefined
+let heldStatus: Promise<{ status: { status: 'ready' } }> | undefined
+let stopPage: () => Promise<{ success: boolean }>
 const enableRequests = () =>
   send()
     .mock.calls.map(([, request]) => request)
-    .filter(request => request.action === 'enxRun')
+    .filter(request => ['enxRun', 'activateLearningMode'].includes(request.action))
 
 let enableReply: {
   success: boolean
@@ -47,23 +55,38 @@ let enableReply: {
 }
 
 beforeEach(() => {
+  const fixture = popupActivationWorker()
+  worker = fixture.worker
+  heldRun = undefined
+  heldStatus = undefined
+  stopPage = async () => ({ success: true })
   send()
     .mockReset()
     .mockImplementation(async (_tab, request) => {
       switch (request.action) {
         case 'enxRun':
-          return enableReply
+        case 'activateLearningMode':
+          return heldRun ?? enableReply
+        case 'validateEnxRun':
+          return { currentness: 'current' }
         case 'getLearningModeStatus':
-          return { status: { status: 'off' } }
+          return heldStatus ?? { status: { status: 'off' } }
+        case 'enxStop':
+          return stopPage()
         case 'getArticleChoice':
-          return { success: true, available: false }
+          return { success: true, available: true, choice: { source: 'your-choice' } }
+        case 'useAutomaticArticle':
+          return { success: true }
       }
     })
   ;(chrome.runtime.sendMessage as jest.Mock)
     .mockClear()
-    .mockImplementation(async (message: { type?: string }) =>
-      message.type === 'learningAccess' ? { access: 'anonymous' } : undefined
-    )
+    .mockImplementation(async message => {
+      if (message.type === 'learningModeActivation') {
+        return fixture.handle(message)
+      }
+      if (message.type === 'learningAccess') return { access: 'anonymous' }
+    })
   const quiet: [jest.Mock, unknown][] = [
     [chrome.commands.getAll as jest.Mock, []],
     [chrome.storage.local.get as jest.Mock, {}],
@@ -118,7 +141,7 @@ describe.each([
       expect(chrome.runtime.sendMessage).not.toHaveBeenCalledWith(
         expect.objectContaining({ type: 'submitPageReport' })
       )
-      expect(enableRequests()).toEqual([{ action: 'enxRun' }])
+      expect(enableRequests()).toHaveLength(1)
     }
   )
 
@@ -132,13 +155,172 @@ describe.each([
 
     enableReply = { success: true }
     fireEvent.click(await readWithCatglish())
-    expect(
-      await screen.findByRole('button', { name: 'Turn off' })
-    ).toBeEnabled()
+    const turnOff = await screen.findByRole('button', { name: 'Turn off' })
+    expect(turnOff).toBeEnabled()
     expect(screen.queryByText(error)).toBeNull()
-    expect(enableRequests()).toEqual([
-      { action: 'enxRun' },
-      { action: 'enxRun' },
-    ])
+    expect(enableRequests()).toHaveLength(2)
+    heldStatus = Promise.resolve({ status: { status: 'ready' } })
+    await act(async () => fireEvent.click(turnOff))
+    expect(screen.getByRole('button', { name: 'Read with Catglish' })).toBeEnabled()
+    expect(send()).toHaveBeenCalledWith(
+      1, expect.objectContaining({ action: 'enxStop', approval: expect.any(Object) }),
+      { documentId: activationTop.documentId }
+    )
   })
+
+  it.each(['newer activation', 'disable', 'navigation'] as const)(
+    'releases only its busy card and suppresses a late failure after %s',
+    async interruption => {
+      const run = deferred<typeof enableReply>()
+      heldRun = run.promise.then(reply => {
+        if (interruption === 'navigation') throw new Error('Late failure')
+        return reply
+      })
+      render(<Popup />)
+      fireEvent.click(await readWithCatglish())
+      await act(async () => {})
+      expect(enableRequests()).toHaveLength(1)
+      if (interruption === 'navigation') worker.invalidateTab(1)
+      else if (interruption === 'disable') {
+        await observeLearningMode({ tabId: 1 }).stop()
+      } else {
+        await worker.handle({ type: 'learningModeActivation', id: 'new', operation: 'capture', origin: { tabId: 1 } })
+      }
+      await act(async () => run.resolve({ success: false, reason: 'error', error: 'Late failure' }))
+      expect(await readWithCatglish()).toBeEnabled()
+      expect(screen.queryByText('Late failure')).toBeNull()
+      expect(screen.queryByText('Something went wrong while processing this page.')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Send report' })).toBeNull()
+    }
+  )
+
+  it('keeps Turn off available after a current stop fails', async () => {
+    enableReply = { success: true }
+    stopPage = async () => { throw new Error('The message port closed') }
+    render(<Popup />)
+    fireEvent.click(await readWithCatglish())
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
+
+    expect(await screen.findByText("Couldn't turn off Catglish on this page"))
+      .toBeVisible()
+    expect(screen.getByRole('button', { name: 'Turn off' })).toBeEnabled()
+  })
+
+  it('returns to Read with Catglish without an error when the stop receiver is absent', async () => {
+    enableReply = { success: true }
+    stopPage = async () => { throw new Error('Receiving end does not exist') }
+    render(<Popup />)
+    fireEvent.click(await readWithCatglish())
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
+
+    expect(await readWithCatglish()).toBeEnabled()
+    expect(screen.queryByText("Couldn't turn off Catglish on this page")).toBeNull()
+  })
+
+  it.each(['invalidated', 'rejected'])('releases Turning off after a stop is %s', async outcome => {
+    enableReply = { success: true }
+    const stop = deferred<{ success: boolean }>()
+    stopPage = () => stop.promise
+    render(<Popup />)
+    fireEvent.click(await readWithCatglish())
+    const turnOff = await screen.findByRole('button', { name: 'Turn off' })
+    await act(async () => fireEvent.click(turnOff))
+    expect(screen.getByRole('button', { name: 'Turning off…' })).toBeDisabled()
+    expect(send().mock.calls.some(([, request]) => request.action === 'enxStop')).toBe(true)
+
+    heldStatus = Promise.resolve({ status: { status: 'ready' } })
+    if (outcome === 'invalidated') worker.invalidateTab(1)
+    await act(async () => stop.resolve({ success: outcome === 'invalidated' }))
+
+    expect(screen.getByRole('button', { name: 'Turn off' })).toBeEnabled()
+    expect(screen.queryByText("Couldn't turn off Catglish on this page")).toBeNull()
+  })
+
+  it.each([true, false])('shows a safe failure when discovery is denied: %s', async restricted => {
+    if (restricted) {
+      jest.mocked(chrome.scripting.executeScript).mockRejectedValue(new Error('Restricted page'))
+    } else {
+      heldRun = Promise.reject(new Error('Message port closed'))
+      void heldRun.catch(() => {})
+    }
+    render(<Popup />)
+    fireEvent.click(await readWithCatglish())
+    await screen.findByText(restricted
+      ? "Catglish can't run on this page."
+      : 'Something went wrong while processing this page.')
+    expect(Boolean(screen.queryByRole('button', { name: 'Send report' })))
+      .toBe(signedIn && !restricted)
+  })
+})
+
+it('shows the blocked-page message without offering a report after verified discovery', async () => {
+  mockSignedIn = true
+  heldRun = Promise.reject(noReceiverError())
+  void heldRun.catch(() => {})
+  jest.mocked(chrome.scripting.executeScript).mockImplementation(async request => {
+    if (request.target.documentIds) throw new Error('Cannot inject into this document')
+    return [activationTop]
+  })
+
+  render(<Popup />)
+  fireEvent.click(await readWithCatglish())
+
+  expect(await screen.findByText("Catglish can't run on this page.")).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Send report' })).toBeNull()
+  expect(await readWithCatglish()).toBeEnabled()
+})
+
+it.each([
+  ['initial', 'newer action'],
+  ['automatic', 'newer action'],
+  ['initial', 'disable'],
+  ['automatic', 'SPA navigation'],
+])('drops a late %s status after %s', async (source, interruption) => {
+  mockSignedIn = true
+  const status = deferred<Awaited<NonNullable<typeof heldStatus>>>()
+  if (source === 'initial') heldStatus = status.promise
+  render(<Popup />)
+  if (source === 'automatic') {
+    const button = await screen.findByRole('button', { name: 'Use automatic' })
+    heldStatus = status.promise
+    await act(async () => fireEvent.click(button))
+  }
+  await act(async () => {})
+  expect(send().mock.calls.filter(([, request]) => request.action === 'getLearningModeStatus'))
+    .toHaveLength(source === 'initial' ? 1 : 2)
+  if (interruption === 'newer action') {
+    enableReply = { success: false, error: 'Winning error' }
+    fireEvent.click(await readWithCatglish())
+    await screen.findByText('Winning error')
+  } else if (interruption === 'disable') {
+    await observeLearningMode({ tabId: 1 }).stop()
+  } else {
+    jest.mocked(chrome.scripting.executeScript).mockResolvedValue([{
+      ...activationTop, result: { activation: { ...activationTop.result.activation, navigation: 1 } },
+    }])
+  }
+  await act(async () => status.resolve({ status: { status: 'ready' } }))
+  expect(await readWithCatglish()).toBeEnabled()
+  if (interruption === 'newer action') expect(screen.getByText('Winning error')).toBeVisible()
+})
+
+it.each(['reopened popup', 'invalidated attempt'])('drops late success after %s', async scenario => {
+  mockSignedIn = true
+  const run = deferred<typeof enableReply>()
+  heldRun = run.promise
+  const view = render(<Popup />)
+  fireEvent.click(await readWithCatglish())
+  await act(async () => {})
+  if (scenario === 'reopened popup') {
+    view.unmount()
+    render(<Popup />)
+  } else {
+    send().mockResolvedValueOnce({ currentness: 'superseded' })
+  }
+  await act(async () => run.resolve({ success: true }))
+  expect(await readWithCatglish()).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull()
+  if (scenario === 'reopened popup') {
+    expect(send().mock.calls.some(([, request]) => request.action === 'validateEnxRun')).toBe(false)
+  }
 })

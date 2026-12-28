@@ -42,16 +42,6 @@ jest.mock('@/hooks/useAutoEnableSite', () => ({
 jest.mock('@/hooks/useSavedPage', () => ({
   useSavedPage: () => ({ tab: null, saved: null, busy: null }),
 }))
-jest.mock('@/lib/enableLearningMode', () => ({
-  disableLearningModeOnTab: jest.fn(),
-  enableLearningModeOnTab: jest.fn(async () => ({
-    success: false,
-    reason: 'no-article-node',
-    adapter: 'generic',
-    error: "Catglish couldn't find an article on this page.",
-  })),
-  getLearningModeStatusOnTab: jest.fn(async () => ({ status: 'off' })),
-}))
 jest.mock('@/lib/auth/selectPopupAuth', () => {
   /* eslint-disable @typescript-eslint/no-require-imports -- jest.mock factory */
   const { FakeAuthProvider } =
@@ -61,11 +51,22 @@ jest.mock('@/lib/auth/selectPopupAuth', () => {
 })
 
 import Popup from '../Popup'
+import { popupActivationWorker } from '@/test/activationFixture'
 
+const sendReport = jest.fn()
 const sendMessage = chrome.runtime.sendMessage as jest.Mock
 
 beforeEach(() => {
-  sendMessage.mockReset()
+  const { handle } = popupActivationWorker()
+  sendMessage.mockReset().mockImplementation(message => message.type === 'learningModeActivation'
+    ? handle(message)
+    : sendReport(message))
+  sendReport.mockReset()
+  jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, request) =>
+    request.action === 'validateEnxRun' ? { currentness: 'current' } : {
+      success: false, reason: 'no-article-node', adapter: 'generic',
+    }
+  )
   ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
   ;(chrome.storage.local.set as jest.Mock).mockResolvedValue(undefined)
   ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
@@ -97,7 +98,7 @@ it('sends nothing until the user presses Send report', async () => {
 })
 
 it('sends the page address, the failure and the adapter to the background', async () => {
-  sendMessage.mockResolvedValue({ success: true })
+  sendReport.mockResolvedValue({ success: true })
 
   fireEvent.click(await failToEnable())
 
@@ -117,7 +118,7 @@ it('sends the page address, the failure and the adapter to the background', asyn
 })
 
 it('says the report was not sent when the background cannot be reached', async () => {
-  sendMessage.mockRejectedValue(new Error('Could not establish connection.'))
+  sendReport.mockRejectedValue(new Error('Could not establish connection.'))
 
   fireEvent.click(await failToEnable())
 

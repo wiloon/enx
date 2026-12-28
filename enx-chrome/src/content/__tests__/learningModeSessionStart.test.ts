@@ -228,7 +228,7 @@ it.each([
   'replacement document',
   'disable',
   'newer activation',
-])('refuses a previously approved activation after %s', async invalidation => {
+])('refuses previously approved learning mode changes after %s', async invalidation => {
   grantBootstrapIntent('set')
   const beforeStartup =
     invalidation === 'SPA round trip'
@@ -263,6 +263,7 @@ it.each([
       currentness: 'superseded',
     })
   )
+  expect(await send({ action: 'enxStop', approval })).toEqual({ success: false })
 })
 
 const watchDocument = () => {

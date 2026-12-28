@@ -1,7 +1,7 @@
 import {
   learningModeShortcut,
   openShortcutSettings,
-  runLearningModeCommand,
+  runLearningModeCommand as runObservedCommand,
   TOGGLE_LEARNING_MODE_COMMAND,
   type LearningModeCommandDeps,
 } from '@/lib/learningModeCommand'
@@ -14,6 +14,7 @@ const makeDeps = (
   overrides: Partial<LearningModeCommandDeps> = {}
 ) => {
   const deps = {
+    dispose: jest.fn(),
     getStatus: jest.fn().mockResolvedValue(status),
     enable: jest.fn().mockResolvedValue({ success: true }),
     disable: jest.fn().mockResolvedValue(undefined),
@@ -23,6 +24,12 @@ const makeDeps = (
   }
   return deps
 }
+
+const runLearningModeCommand = (
+  command: string,
+  tabId: number | undefined,
+  deps: LearningModeCommandDeps
+) => runObservedCommand(command, tabId, async () => deps)
 
 describe('runLearningModeCommand', () => {
   afterEach(() => jest.restoreAllMocks())

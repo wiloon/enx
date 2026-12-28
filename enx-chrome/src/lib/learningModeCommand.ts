@@ -45,11 +45,12 @@ export async function openShortcutSettings(tabs: {
 }
 
 export interface LearningModeCommandDeps {
-  getStatus: (tabId: number) => Promise<LearningModeStatus>
+  getStatus: (tabId: number) => Promise<LearningModeStatus | undefined>
   learningAccess: () => Promise<LearningAccess>
-  enable: (tabId: number) => Promise<EnxRunResponse>
+  enable: (tabId: number) => Promise<EnxRunResponse | undefined>
   disable: (tabId: number) => Promise<void>
   showOnBadge: (tabId: number, status: LearningModeStatus) => Promise<void>
+  dispose: () => void
 }
 
 /** What the key did; only the tests read it. */
@@ -59,45 +60,52 @@ export type LearningModeCommandResult =
 export async function runLearningModeCommand(
   command: string,
   tabId: number | undefined,
-  deps: LearningModeCommandDeps
+  observe: (tabId: number) => Promise<LearningModeCommandDeps | undefined>
 ): Promise<LearningModeCommandResult> {
   if (command !== TOGGLE_LEARNING_MODE_COMMAND || tabId === undefined) {
     return 'ignored'
   }
 
-  // A press while the article is still being prepared does nothing: enxStop
-  // can't cancel that run, which would then paint and report ready on a page
-  // that believes it is off. A failed run ('error') is off, so the key
-  // retries, as the popup's button does.
-  const status = await deps.getStatus(tabId)
-  if (status.status === 'processing') return 'ignored'
-  if (isLearningModeOn(status)) {
-    await deps.disable(tabId)
-    return 'disabled'
-  }
-
-  // Signed out (not anonymous, ADR-095) the popup has no enable button; the
-  // badge says why, as on a granted auto-enable site (adr-046 Decision 7).
-  if (!mayTurnOnLearningMode(await deps.learningAccess())) {
-    await deps.showOnBadge(tabId, { status: 'error', reason: 'signed-out' })
-    return 'failed'
-  }
-
-  // With the popup closed there is no error line to show, so a failure goes
-  // to the badge, as statusForOutcome would put it after any run: `!` for
-  // what the user can act on, empty for a page Catglish can't read. For a
-  // failure after the article was found, the content script's runWithStatus
-  // has already written this same status; writing it again is harmless, and
-  // nothing else reports injection-blocked, a throw or unsupported-page.
-  let reason: EnableFailureReason
+  const deps = await observe(tabId)
+  if (!deps) return 'ignored'
   try {
-    const response = await deps.enable(tabId)
-    if (response?.success) return 'enabled'
-    reason = response?.reason ?? 'error'
-  } catch (error) {
-    console.warn(`[ENX] shortcut could not enable tab ${tabId}:`, error)
-    reason = 'error'
+    // A press while the article is still being prepared does nothing: enxStop
+    // can't cancel that run, which would then paint and report ready on a page
+    // that believes it is off. A failed run ('error') is off, so the key
+    // retries, as the popup's button does.
+    const status = await deps.getStatus(tabId)
+    if (!status || status.status === 'processing') return 'ignored'
+    if (isLearningModeOn(status)) {
+      await deps.disable(tabId)
+      return 'disabled'
+    }
+
+    // Signed out (not anonymous, ADR-095) the popup has no enable button; the
+    // badge says why, as on a granted auto-enable site (adr-046 Decision 7).
+    if (!mayTurnOnLearningMode(await deps.learningAccess())) {
+      await deps.showOnBadge(tabId, { status: 'error', reason: 'signed-out' })
+      return 'failed'
+    }
+
+    // With the popup closed there is no error line to show, so a failure goes
+    // to the badge, as statusForOutcome would put it after any run: `!` for
+    // what the user can act on, empty for a page Catglish can't read. For a
+    // failure after the article was found, the content script's runWithStatus
+    // has already written this same status; writing it again is harmless, and
+    // nothing else reports injection-blocked, a throw or unsupported-page.
+    let reason: EnableFailureReason
+    try {
+      const response = await deps.enable(tabId)
+      if (!response) return 'ignored'
+      if (response.success) return 'enabled'
+      reason = response.reason ?? 'error'
+    } catch (error) {
+      console.warn(`[ENX] shortcut could not enable tab ${tabId}:`, error)
+      reason = 'error'
+    }
+    await deps.showOnBadge(tabId, statusForOutcome(failed(reason)))
+    return 'failed'
+  } finally {
+    deps.dispose()
   }
-  await deps.showOnBadge(tabId, statusForOutcome(failed(reason)))
-  return 'failed'
 }

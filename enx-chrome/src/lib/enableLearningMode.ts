@@ -46,19 +46,13 @@ async function injectContentScript(tabId: number): Promise<void> {
   })
 }
 
-export function enableLearningModeOnTab(
-  tabId: number
-): Promise<EnxRunResponse> {
-  return sendPageActionOnTab(tabId, 'enxRun')
-}
-
 export interface PageActionResponse extends EnxRunResponse {
   available?: boolean
   choice?: ArticleChoiceStatus
   picking?: boolean
 }
 
-type PageAction = 'enxRun' | 'chooseArticle' | 'useAutomaticArticle'
+type PageAction = 'chooseArticle' | 'useAutomaticArticle'
 
 export async function sendPageActionOnTab(
   tabId: number,
@@ -98,8 +92,12 @@ async function sendPageAction(
   tabId: number,
   action: PageAction
 ): Promise<PageActionResponse> {
-  const response = await sendToTab(tabId, { action }, { frameId: 0 })
+  return normalizePageActionResponse(
+    await sendToTab(tabId, { action }, { frameId: 0 })
+  )
+}
 
+export function normalizePageActionResponse<T extends EnxRunResponse>(response: T): T {
   // A tab can still have a content script from before ADR-152.
   if (
     !response?.success &&
@@ -155,18 +153,6 @@ function sendPageActionWithRetry(
   )
 }
 
-// Turns learning mode off and leaves the page as it was: the highlights are
-// CSS Custom Highlights (ADR-011), so clearing them unwraps nothing. Ordinary
-// controls target the top frame (ADR-154). A tab with no content script has nothing on,
-// so it is left alone rather than injected into.
-export async function disableLearningModeOnTab(tabId: number): Promise<void> {
-  try {
-    await sendToTab(tabId, { action: 'enxStop' }, { frameId: 0 })
-  } catch (err) {
-    if (!isNoReceiverError(err)) throw err
-  }
-}
-
 // #526: page-load auto-enable again, after an ADR-020 sign-in return. Unlike
 // enxRun its failures are silent (adr-039 Decision 4), so the content script
 // answers at once and the outcome shows only on the badge. Only the top
@@ -191,13 +177,14 @@ export async function autoEnableOnSignInReturnOnTab(
 // popup. Only the top frame owns the status, as with the badge. A tab with no
 // content script, or one the browser won't message, is simply off.
 export async function getLearningModeStatusOnTab(
-  tabId: number
+  tabId: number,
+  target: chrome.tabs.MessageSendOptions = { frameId: 0 }
 ): Promise<LearningModeStatus> {
   try {
     const response = await sendToTab(
       tabId,
       { action: 'getLearningModeStatus' },
-      { frameId: 0 }
+      target
     )
     return response?.status ?? { status: 'off' }
   } catch {

@@ -49,11 +49,6 @@ jest.mock('@/hooks/useWordHighlightEnabled', () => ({
     setEnabled: jest.fn(),
   }),
 }))
-jest.mock('@/lib/enableLearningMode', () => ({
-  disableLearningModeOnTab: jest.fn(),
-  enableLearningModeOnTab: jest.fn(),
-  getLearningModeStatusOnTab: jest.fn(async () => 'off'),
-}))
 jest.mock('@/lib/learningModeCommand', () => ({
   learningModeShortcut: () => undefined,
   openShortcutSettings: jest.fn(),

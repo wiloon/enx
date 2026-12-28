@@ -1,9 +1,11 @@
 import {
-  disableLearningModeOnTab,
+  getLearningModeStatusOnTab,
   isNoReceiverError,
+  normalizePageActionResponse,
   retryContentReceiver,
 } from '@/lib/enableLearningMode'
 import {
+  activationFailureFeedback,
   matchesActivationApproval,
   sameActivationEvidence,
   sameActivationNavigation,
@@ -13,7 +15,9 @@ import {
   type ActivationOutcome,
   type ActivationReply,
   type ActivationResult,
+  type LearningModeStopResult,
 } from '@/lib/learningModeActivation'
+import type { LearningModeStatus } from '@/lib/learningModeStatus'
 import { sendToTab } from '@/lib/messaging'
 import {
   chromeExactDocumentBrowser,
@@ -27,6 +31,8 @@ interface Action {
   documentId?: string
   approval?: ActivationEvidence
   popupDocumentId?: string
+  observing: boolean
+  url?: string
   discoveryDenied?: boolean
   completion?: Promise<ActivationOutcome>
 }
@@ -43,7 +49,9 @@ const injectionBlocked: ActivationOutcome = {
 
 // All ordering mutations and the final dispatch run synchronously in the
 // worker. Browser work may overlap, but cannot replace a newer tab entry.
-export function createLearningModeActivation() {
+export function createLearningModeActivation(
+  showOnBadge?: (tabId: number, status: LearningModeStatus) => Promise<void>
+) {
   const epoch = crypto.randomUUID()
   const browser = chromeExactDocumentBrowser()
   let sequence = 0
@@ -56,6 +64,9 @@ export function createLearningModeActivation() {
   const invalidateTab = (tabId: number, id?: string, order = ++sequence) => {
     const previous = tabs.get(tabId)?.id
     if (previous !== undefined) actions.delete(previous)
+    for (const [key, action] of actions) {
+      if (action.tabId === tabId && action.order < order) actions.delete(key)
+    }
     tabs.set(tabId, { order, id })
   }
 
@@ -75,14 +86,20 @@ export function createLearningModeActivation() {
       return
     }
     action.tabId = tabId
-    invalidateTab(tabId, id, order)
+    // Status readers and shortcut preflight share ordering without taking over
+    // a running activation.
+    if (!action.observing) invalidateTab(tabId, id, order)
     return tabId
   }
+
+  const probeTop = async (tabId: number) =>
+    (await browser.probe(tabId, true, true)).find(frame => frame.frameId === 0)
 
   const capture = async (
     id: string,
     origin: ActivationOrigin,
-    popupDocumentId?: string
+    popupDocumentId?: string,
+    observing = false
   ) => {
     if (cancelled.delete(id)) return
     const action: Action = {
@@ -90,6 +107,7 @@ export function createLearningModeActivation() {
       windowId: origin.windowId,
       documentId: origin.documentId,
       popupDocumentId: origin.source === 'popup' ? popupDocumentId : undefined,
+      observing,
     }
     actions.set(id, action)
     const activeTab = async () =>
@@ -109,6 +127,7 @@ export function createLearningModeActivation() {
         })
         .then(([tab]) => {
           action.windowId = tab?.windowId ?? origin.windowId
+          action.url = tab?.url
           return bindTab(id, action, tab?.id)
         })
     if (binding) unbound.set(action, binding)
@@ -117,12 +136,10 @@ export function createLearningModeActivation() {
       : bindTab(id, action, origin.tabId)
     if (tabQueryFailed) return transportFailure
     if (tabId === undefined || actions.get(id) !== action) return
-    const top = (
-      await browser.probe(tabId, true, true).catch(() => {
-        action.discoveryDenied = true
-        return []
-      })
-    ).find(frame => frame.frameId === 0)
+    const top = await probeTop(tabId).catch(() => {
+      action.discoveryDenied = true
+      return undefined
+    })
     if (!top || actions.get(id) !== action) return
     const expected = origin.evidence
     const actual = top.activation
@@ -146,12 +163,64 @@ export function createLearningModeActivation() {
     while (actions.get(id) === action) {
       // A newer capture selecting its tab may be for this same tab.
       const newer = [...unbound].filter(
-        ([pending]) => pending.order > action.order
+        ([pending]) => !pending.observing && pending.order > action.order
       )
       if (!newer.length) return await run()
       await Promise.allSettled(newer.map(([, binding]) => binding))
     }
   }
+
+  const matchesObservation = async (action: Action) => {
+    const { tabId, documentId, approval } = action
+    if (tabId === undefined || !documentId || !approval) return false
+    const top = await probeTop(tabId).catch(() => undefined)
+    return (
+      top?.documentId === documentId &&
+      top.activation &&
+      sameActivationEvidence(approval, top.activation)
+    )
+  }
+
+  const readStatus = async (id: string, action: Action) => {
+    const { tabId, documentId, approval } = action
+    if (tabId === undefined || !documentId || !approval) return
+    const status = await getLearningModeStatusOnTab(tabId, { documentId })
+    if (await matchesObservation(action)) return whenCurrent(id, action, () => status)
+  }
+
+  const claim = async <T>(
+    id: string,
+    action: Action,
+    run: (tabId: number) => T
+  ) => {
+    const { tabId } = action
+    if (tabId === undefined || !(await matchesObservation(action))) return
+    return whenCurrent(id, action, () => {
+      invalidateTab(tabId, id, action.order)
+      return run(tabId)
+    })
+  }
+
+  const stop = (id: string, action: Action) =>
+    claim(id, action, async (tabId): Promise<LearningModeStopResult | undefined> => {
+      try {
+        const response = await sendToTab(
+          tabId,
+          { action: 'enxStop', approval: action.approval },
+          { documentId: action.documentId }
+        )
+        if (response?.success === true) {
+          return whenCurrent(id, action, () => ({ success: true }))
+        }
+      } catch (error) {
+        if (!isNoReceiverError(error) && (await matchesObservation(action))) {
+          return whenCurrent(id, action, () => ({
+            success: false,
+            error: "Couldn't turn off Catglish on this page",
+          }))
+        }
+      }
+    })
 
   const enable = async (
     id: string,
@@ -178,7 +247,11 @@ export function createLearningModeActivation() {
         if (!response) return transportFailure
         return response.success
           ? { kind: 'success', response }
-          : { kind: 'failure', failure: 'content', response }
+          : {
+              kind: 'failure',
+              failure: 'content',
+              response: normalizePageActionResponse(response),
+            }
       })
     try {
       return (await dispatch()) ?? cancelledOutcome
@@ -218,9 +291,7 @@ export function createLearningModeActivation() {
         : 'none'
     }
     if (!approval) return 'none'
-    const top = (await browser.probe(tabId, true, true).catch(() => [])).find(
-      frame => frame.frameId === 0
-    )
+    const top = await probeTop(tabId).catch(() => undefined)
     const actual = top?.activation
     if (
       top?.documentId !== documentId ||
@@ -251,6 +322,36 @@ export function createLearningModeActivation() {
   }
 
   return {
+    async observeShortcut(origin: ActivationOrigin) {
+      const id = crypto.randomUUID()
+      await capture(id, origin, undefined, true)
+      const action = actions.get(id)
+      if (action?.tabId === undefined) return
+      const { tabId } = action
+      let outcome: ActivationOutcome | undefined
+      return {
+        getStatus: () => readStatus(id, action),
+        async disable() {
+          const result = await stop(id, action)
+          if (result?.success === false) throw new Error(result.error)
+        },
+        async enable() {
+          outcome = await claim(id, action, () => enable(id, action, true))
+          if (outcome?.kind === 'success') return outcome.response
+          if (outcome?.kind === 'failure') {
+            return { success: false, ...activationFailureFeedback(outcome) }
+          }
+        },
+        async showOnBadge(_tabId: number, status: LearningModeStatus) {
+          if (!outcome) {
+            await claim(id, action, () => showOnBadge?.(tabId, status))
+          } else if ((await eligibility(id, action, outcome)) === 'document') {
+            await whenCurrent(id, action, () => showOnBadge?.(tabId, status))
+          }
+        },
+        dispose: () => actions.delete(id),
+      }
+    },
     invalidateTab(tabId: number) {
       invalidateTab(tabId)
       if (unbound.size === 0) tabs.delete(tabId)
@@ -272,24 +373,27 @@ export function createLearningModeActivation() {
       popupDocumentId?: string
     ): Promise<ActivationReply> {
       const { id, operation } = request
-      if (operation === 'disable') {
-        invalidateTab(request.tabId)
-        await disableLearningModeOnTab(request.tabId)
-        return {}
-      }
       if (operation === 'invalidate') {
         if (!actions.delete(id)) cancelled.add(id)
         return {}
       }
-      if (operation === 'capture') {
-        const failure = await capture(id, request.origin, popupDocumentId)
+      if (operation === 'capture' || operation === 'observe') {
+        const failure = await capture(
+          id, request.origin, popupDocumentId, operation === 'observe'
+        )
         if (failure) return { result: { ...failure, eligibility: 'none' } }
       }
       const action = actions.get(id)
-      if (!action || (operation !== 'capture' && request.epoch !== epoch)) {
+      if (
+        !action ||
+        (operation !== 'capture' && operation !== 'observe' &&
+          (!('epoch' in request) || request.epoch !== epoch))
+      ) {
         return { identity: 'invalid' }
       }
       const identity = action.approval ? 'verified' : 'unknown'
+      if (operation === 'status') return { status: await readStatus(id, action) }
+      if (operation === 'stop') return { stop: await stop(id, action) }
       if (operation === 'enable') {
         const outcome = await enable(id, action, false)
         return {
@@ -299,7 +403,7 @@ export function createLearningModeActivation() {
         }
       }
       if (operation !== 'complete' && operation !== 'publish')
-        return { epoch, identity }
+        return { epoch, identity, url: action.url }
       if (operation === 'complete')
         action.completion ??= enable(id, action, true)
       const outcome = (await action.completion) ?? cancelledOutcome

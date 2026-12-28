@@ -5,14 +5,6 @@ import type { ReactNode } from 'react'
 import { deferred } from '@/test/deferred'
 
 jest.mock('@/config/env')
-jest.mock('@/lib/enableLearningMode', () => ({
-  disableLearningModeOnTab: jest.fn(),
-  enableLearningModeOnTab: jest.fn(async () => ({
-    success: false,
-    error: "Couldn't turn on Catglish",
-  })),
-  getLearningModeStatusOnTab: jest.fn(async () => 'off'),
-}))
 jest.mock('@/lib/auth/selectPopupAuth', () => {
   /* eslint-disable @typescript-eslint/no-require-imports -- jest.mock factory */
   const { createElement } = require('react') as typeof import('react')
@@ -34,13 +26,22 @@ jest.mock('@/lib/auth/selectPopupAuth', () => {
 })
 
 import Popup from '../Popup'
-import { getLearningModeStatusOnTab } from '@/lib/enableLearningMode'
+import { popupActivationWorker } from '@/test/activationFixture'
+
+function routePopupMessages(access: () => Promise<unknown>) {
+  const { handle } = popupActivationWorker()
+  jest.mocked(chrome.runtime.sendMessage).mockImplementation(message =>
+    message.type === 'learningModeActivation' ? handle(message) : access()
+  )
+}
 
 beforeEach(() => {
   jest.spyOn(console, 'warn').mockImplementation(() => {})
-  ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
-    async (message: { type?: string }) =>
-      message.type === 'learningAccess' ? { access: 'anonymous' } : undefined
+  routePopupMessages(async () => ({ access: 'anonymous' }))
+  jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, request) =>
+    request.action === 'validateEnxRun' ? { currentness: 'current' } : {
+      success: false, error: "Couldn't turn on Catglish",
+    }
   )
   ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
   ;(chrome.commands.getAll as jest.Mock).mockResolvedValue([])
@@ -81,19 +82,13 @@ it.each([
   'waits for %s learning access before showing sign-in',
   async (_case, reply, heading, anonymous) => {
     const held = deferred<void>()
-    ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
-      (message: { type?: string }) =>
-        message.type === 'learningAccess'
-          ? held.promise.then(() => {
-              if (reply instanceof Error) throw reply
-              return reply
-            })
-          : Promise.resolve(undefined)
-    )
+    routePopupMessages(async () => {
+      await held.promise
+      if (reply instanceof Error) throw reply
+      return reply
+    })
     if (_case === 'anonymous on') {
-      jest.mocked(getLearningModeStatusOnTab).mockResolvedValueOnce({
-        status: 'ready',
-      })
+      jest.mocked(chrome.tabs.sendMessage).mockResolvedValueOnce({ status: { status: 'ready' } })
     }
     render(<Popup />)
 

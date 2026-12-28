@@ -25,10 +25,10 @@ import {
   type EnableFailureReason,
 } from '@/lib/enableOutcome'
 import {
-  disableLearningModeOnTab,
-  enableLearningModeOnTab,
-  getLearningModeStatusOnTab,
-} from '@/lib/enableLearningMode'
+  activationFailureFeedback,
+  captureLearningModeAction,
+  observeLearningMode,
+} from '@/lib/learningModeActivation'
 import {
   showsPopupLearningCardWhenSignedOut,
   type LearningAccess,
@@ -54,7 +54,7 @@ import {
   UnderlineIcon,
 } from '@heroicons/react/24/outline'
 import { Provider, useAtom, useSetAtom } from 'jotai'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 
 const popupAuth = selectPopupAuth(config.auth)
 
@@ -139,18 +139,18 @@ function AuthUserSync() {
 // shortcut, and turning learning mode on or off for the active tab.
 function usePopupLearningMode(options?: {
   onEnableFailure?: (
-    tab: chrome.tabs.Tab,
-    response: {
-      reason?: EnableFailureReason
-      adapter?: string
-      error?: string
-    }
+    tab: { url?: string },
+    response: ReturnType<typeof activationFailureFeedback>
   ) => void
 }) {
   const [error, setError] = useAtom(errorAtom)
-  const [learningStatus, setLearningStatus] =
-    useState<LearningModeCardStatus>('off')
+  const [status, setStatus] = useState<'on' | 'off'>('off')
+  const [busy, setBusy] = useState<LearningModeCardStatus>()
   const [shortcut, setShortcut] = useState<LearningModeShortcut>()
+  type Action = ReturnType<typeof captureLearningModeAction>
+  const pending = useRef<Action | undefined>(undefined)
+  const reading = useRef<Action | undefined>(undefined)
+  const mounted = useRef(false)
 
   useEffect(() => {
     chrome.commands
@@ -159,72 +159,82 @@ function usePopupLearningMode(options?: {
       .catch(err => console.warn('Failed to read the shortcut:', err))
   }, [])
 
-  useEffect(() => {
-    let cancelled = false
-    void (async () => {
-      const [tab] = await chrome.tabs.query({
-        active: true,
-        currentWindow: true,
-      })
-      if (!tab?.id) return
-      const status = await getLearningModeStatusOnTab(tab.id)
-      if (cancelled) return
-      if (isLearningModeOn(status)) setLearningStatus('on')
-    })()
-    return () => {
-      cancelled = true
-    }
+  const refreshStatus = useCallback(() => {
+    if (!mounted.current || pending.current) return
+    void reading.current?.invalidate()
+    const read = observeLearningMode({ source: 'popup' })
+    reading.current = read
+    void read.status().then(status => {
+      if (reading.current !== read) return
+      reading.current = undefined
+      void read.invalidate()
+      if (status) setStatus(isLearningModeOn(status) ? 'on' : 'off')
+    })
   }, [])
 
-  const handleEnableLearning = async () => {
-    setLearningStatus('enabling')
-    setError(null)
-    try {
-      const [tab] = await chrome.tabs.query({
-        active: true,
-        currentWindow: true,
-      })
-      if (!tab?.id) {
-        throw new Error('No active tab found')
-      }
-      const response = await enableLearningModeOnTab(tab.id)
-      if (!response?.success) {
-        options?.onEnableFailure?.(tab, response ?? {})
-        throw new Error(response?.error || "Couldn't turn on Catglish")
-      }
-      setLearningStatus('on')
-    } catch (e) {
-      const message = e instanceof Error ? e.message : ''
-      setError(message || "Couldn't turn on Catglish on this page")
-      setLearningStatus('off')
+  useEffect(() => {
+    mounted.current = true
+    refreshStatus()
+    return () => {
+      mounted.current = false
+      void reading.current?.invalidate()
+      void pending.current?.invalidate()
+      reading.current = pending.current = undefined
     }
-  }
+  }, [refreshStatus])
 
-  const handleTurnOffLearning = async () => {
-    setLearningStatus('turning-off')
+  const run = async (turnOn: boolean) => {
+    void reading.current?.invalidate()
+    void pending.current?.invalidate()
+    reading.current = undefined
+    const origin = { source: 'popup' } as const
+    const action = turnOn
+      ? captureLearningModeAction(origin)
+      : observeLearningMode(origin)
+    pending.current = action
+    setBusy(turnOn ? 'enabling' : 'turning-off')
     setError(null)
-    try {
-      const [tab] = await chrome.tabs.query({
-        active: true,
-        currentWindow: true,
-      })
-      if (tab?.id) await disableLearningModeOnTab(tab.id)
-      setLearningStatus('off')
-    } catch (e) {
-      const message = e instanceof Error ? e.message : ''
-      setError(message || "Couldn't turn off Catglish on this page")
-      setLearningStatus('on')
+
+    let refresh = true
+    if (turnOn) {
+      const captured = await action.discovery
+      await action.complete()
+      const result = await action.publication()
+      if (pending.current !== action) return
+      if (result.eligibility !== 'none' && result.kind === 'failure') {
+        const feedback = activationFailureFeedback(result)
+        setError(feedback.error)
+        if (result.eligibility === 'document') {
+          setStatus('off')
+          options?.onEnableFailure?.({ url: captured?.url }, feedback)
+        }
+        refresh = false
+      } else if (result.eligibility === 'document' && result.kind === 'success') {
+        setStatus('on')
+        refresh = false
+      }
+    } else {
+      const stopped = await action.stop()
+      if (pending.current !== action) return
+      if (stopped) {
+        if (stopped.success) setStatus('off')
+        else setError(stopped.error)
+        refresh = false
+      }
     }
+    pending.current = undefined
+    void action.invalidate()
+    setBusy(undefined)
+    if (refresh) refreshStatus()
   }
 
   return {
     error,
-    setError,
-    learningStatus,
-    setLearningStatus,
+    learningStatus: busy ?? status,
+    refreshStatus,
     shortcut,
-    handleEnableLearning,
-    handleTurnOffLearning,
+    handleEnableLearning: () => run(true),
+    handleTurnOffLearning: () => run(false),
   }
 }
 
@@ -296,7 +306,7 @@ function SignedInBody({
   const {
     error,
     learningStatus,
-    setLearningStatus,
+    refreshStatus,
     shortcut,
     handleEnableLearning,
     handleTurnOffLearning,
@@ -427,17 +437,7 @@ function SignedInBody({
         </button>
 
         {/* Last: choosing the article by hand is the least used setting. */}
-        <ArticleChoiceControl
-          onModeChange={() => {
-            void chrome.tabs
-              .query({ active: true, currentWindow: true })
-              .then(async ([tab]) => {
-                if (!tab?.id) return
-                const status = await getLearningModeStatusOnTab(tab.id)
-                setLearningStatus(isLearningModeOn(status) ? 'on' : 'off')
-              })
-          }}
-        />
+        <ArticleChoiceControl onModeChange={() => refreshStatus()} />
       </div>
 
       {savedPage.tab && (

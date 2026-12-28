@@ -1,4 +1,6 @@
 import type { EnxRunResponse } from './enableLearningMode'
+import { failureMessage, type EnableFailureReason } from './enableOutcome'
+import type { LearningModeStatus } from './learningModeStatus'
 import { sendToBackground } from './messaging'
 
 export interface ActivationEvidence {
@@ -16,20 +18,26 @@ export interface ActivationOrigin {
 }
 
 export type ActivationRequest =
-  | { operation: 'capture'; origin: ActivationOrigin }
+  | { operation: 'capture' | 'observe'; origin: ActivationOrigin }
   | {
-      operation: 'current' | 'enable' | 'complete' | 'invalidate'
+      operation: 'current' | 'enable' | 'complete' | 'invalidate' | 'status' | 'stop'
       epoch?: string
     }
   | { operation: 'publish'; epoch: string; transportFailed?: boolean }
-  | { operation: 'disable'; tabId: number }
 
 export interface ActivationReply {
   epoch?: string
   identity?: 'verified' | 'unknown' | 'invalid'
   response?: EnxRunResponse
   result?: ActivationResult
+  status?: LearningModeStatus
+  url?: string
+  stop?: LearningModeStopResult
 }
+
+export type LearningModeStopResult =
+  | { success: true }
+  | { success: false; error: string }
 
 export type ActivationOutcome =
   | { kind: 'success'; response: EnxRunResponse }
@@ -57,6 +65,20 @@ const transportFailure: ActivationResult = {
   eligibility: 'none',
 }
 
+export function activationFailureFeedback(
+  outcome: Extract<ActivationOutcome, { kind: 'failure' }>
+) {
+  const response = outcome.response
+  const reason: EnableFailureReason =
+    outcome.failure === 'injection-blocked' ? 'injection-blocked'
+      : outcome.failure === 'content' ? (response?.reason ?? 'error') : 'error'
+  return {
+    reason,
+    adapter: response?.adapter,
+    error: response?.error || failureMessage(reason),
+  }
+}
+
 export type ActivationMessage = {
   type: 'learningModeActivation'
   id: string
@@ -64,16 +86,17 @@ export type ActivationMessage = {
 
 export function captureLearningModeAction(
   origin: ActivationOrigin = {},
-  send = sendToBackground<ActivationMessage>
+  send = sendToBackground<ActivationMessage>,
+  operation: 'capture' | 'observe' = 'capture'
 ) {
   const id = crypto.randomUUID()
   const request = async (payload: ActivationRequest) =>
     send({ type: 'learningModeActivation', id, ...payload })
   let closed = false
-  const discovery = request({ operation: 'capture', origin }).catch(
+  const discovery = request({ operation, origin }).catch(
     () => undefined
   )
-  const continueWith = async (operation: 'current' | 'enable') => {
+  const continueWith = async (operation: 'current' | 'enable' | 'status' | 'stop') => {
     const capture = await discovery
     if (closed || !capture?.epoch) return
     return request({ operation, epoch: capture.epoch }).catch(() => undefined)
@@ -109,6 +132,8 @@ export function captureLearningModeAction(
     currentness: async () =>
       (await continueWith('current'))?.identity ?? 'invalid',
     enable: async () => (await continueWith('enable'))?.response,
+    status: async () => (await continueWith('status'))?.status,
+    stop: async () => (await continueWith('stop'))?.stop,
     // Completion starts the activation once. Call publication at the point
     // where its feedback would be shown, since completion is a snapshot.
     complete: async () => whileOpen(await (completion ??= complete())),
@@ -133,16 +158,8 @@ export function captureLearningModeAction(
   }
 }
 
-export function disableCapturedLearningMode(
-  tabId: number,
-  send = sendToBackground<ActivationMessage>
-) {
-  return send({
-    type: 'learningModeActivation',
-    id: '',
-    operation: 'disable',
-    tabId,
-  })
+export function observeLearningMode(origin: ActivationOrigin = {}) {
+  return captureLearningModeAction(origin, sendToBackground, 'observe')
 }
 
 export interface ActivationDocumentScope {

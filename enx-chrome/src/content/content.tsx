@@ -2191,6 +2191,13 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     }
 
     case 'enxStop':
+      if (
+        request.approval &&
+        !matchesActivationEvidence(request.approval, activationScope)
+      ) {
+        sendResponse({ success: false })
+        break
+      }
       articleChoice.abandon()
       userTurnedLearningModeOff = true
       learningModeOwner.authorize()

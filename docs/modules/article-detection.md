@@ -9,7 +9,8 @@ A PR that changes any rule below updates this doc in the same PR.
 | Path | Sites | Code |
 | --- | --- | --- |
 | Persistent (`content_scripts[0].matches`) | RSSX (ADR-033) and enx-ui (ADR-019 Reader) only | `enx-chrome/src/config/manifest.ts` |
-| On demand: the popup's enable button injects through `activeTab` + `chrome.scripting.executeScript`, then retries `enxRun` in frame 0 with backoff | any `http(s)` page | `enx-chrome/src/lib/enableLearningMode.ts` |
+| On-demand activation from the popup or shortcut uses `activeTab` to probe the exact top-level document. If its receiver is missing, the worker bootstrap-injects the content script into that document and retries `activateLearningMode` with backoff. | eligible HTTP(S) pages | `enx-chrome/src/background/learningModeActivation.ts`, `enx-chrome/src/background/documentOperations.ts` |
+| On-demand article choice from `ArticleChoiceControl` targets frame 0. If its receiver is missing, the control injects the content script and retries the article choice request with backoff. | pages that support article choice | `enx-chrome/src/components/ArticleChoiceControl.tsx`, `enx-chrome/src/lib/enableLearningMode.ts` |
 | "Always enable on this site": a dynamically registered content script that turns learning mode on at page load | sites the user opted into (ADR-039) | `enx-chrome/src/lib/autoEnableSite.ts` |
 
 On worker initialization, browser startup and extension installation or update, the worker reconciles registrations and checks open tabs for granted sites. It also checks completed navigations, including tabs restored after that scan. Recovery asks the exact top-level document for its learning mode status. A live receiver keeps its current state. If the receiver is missing and the exact optional grant still exists, the worker injects into that document and waits for the receiver. The content script then applies the same auto-enable policy as on a normal page load.
