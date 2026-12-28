@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-171
 related: adr-123（修订决定 2 的产品介绍）、#2492、#2491
 ---
 
