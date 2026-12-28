@@ -135,6 +135,11 @@ beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {})
 })
 
+afterEach(() => {
+  jest.clearAllTimers()
+  jest.useRealTimers()
+})
+
 describe('chapter reading position handoff', () => {
   const position = anchor('A sentence in chapter five.', 200, CHAPTER_5)
   const origin = { url: `${CHAPTER_2}?utm_source=feed#start`, documentId: 'origin', frameId: 0 }
@@ -244,11 +249,6 @@ describe('chapter reading position handoff', () => {
     expect(result).not.toHaveProperty('position')
     expect(chrome.tabs.update).toHaveBeenCalledTimes(step === 'starting' ? 0 : 1)
   })
-})
-
-afterEach(() => {
-  jest.clearAllTimers()
-  jest.useRealTimers()
 })
 
 describe('recording a reading position', () => {
