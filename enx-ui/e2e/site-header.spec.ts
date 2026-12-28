@@ -54,3 +54,18 @@ for (const { width, tag } of [
     }
   )
 }
+
+for (const [path, heading] of [
+  ['/#compare', 'Learn English as you read'],
+  ['/zh#compare', '在阅读中学英语'],
+]) {
+  test(`opens ${path} at the consolidated walkthrough`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 800 })
+    await page.goto(path)
+    const walkthrough = page.getByRole('heading', { name: heading })
+    await expect(walkthrough).toBeInViewport({ ratio: 1 })
+    const header = await page.getByRole('banner').boundingBox()
+    const title = await walkthrough.boundingBox()
+    expect(title!.y).toBeGreaterThanOrEqual(header!.y + header!.height)
+  })
+}

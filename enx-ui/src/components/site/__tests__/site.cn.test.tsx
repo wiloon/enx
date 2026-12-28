@@ -20,10 +20,8 @@ jest.mock('@/hooks/useExtensionStatus', () => ({
 }))
 
 import CnPricingView from '@/app/[locale]/pricing/CnPricingView'
-import DemoVideo from '../DemoVideo'
-import Hero from '../Hero'
+import LandingPage from '@/app/[locale]/page'
 import HowItWorks from '../HowItWorks'
-import InstallCTA from '../InstallCTA'
 import SiteHeader from '../SiteHeader'
 import SiteFooter from '../SiteFooter'
 
@@ -38,35 +36,31 @@ describe.each([
   ['zh', '浏览器扩展即将上线'],
 ] as const)('the China home page (%s)', (language, comingSoon) => {
   it('shows a non-link "extension coming soon" CTA and no store, app or sample link', () => {
-    const { container } = renderWithIntl(
-      <>
-        <Hero />
-        <InstallCTA />
-      </>,
-      language
-    )
-    expect(screen.getAllByText(comingSoon)).toHaveLength(2)
-    for (const el of screen.getAllByText(comingSoon)) {
+    renderWithIntl(<LandingPage />, language)
+    const main = screen.getByRole('main')
+    const notes = within(main).getAllByText(comingSoon)
+    expect(notes).toHaveLength(2)
+    for (const el of notes) {
       expect(el.closest('a')).toBeNull()
     }
-    expect(hrefs(container).join(' ')).not.toMatch(
+    expect(hrefs(main).join(' ')).not.toMatch(
       /chromewebstore|\/app|\/reader\/sample/
     )
-    expect(container.textContent).not.toMatch(/\$|US\$/)
+    expect(main.textContent).not.toMatch(/\$|US\$/)
   })
 
   it('shows the same-origin poster and renders no video', () => {
-    const { container } = renderWithIntl(<DemoVideo />, language)
-    expect(container.querySelector('video')).toBeNull()
+    renderWithIntl(<LandingPage />, language)
+    const main = screen.getByRole('main')
+    expect(main.querySelector('video')).toBeNull()
     const description =
       language === 'en'
         ? 'In an English article, selecting “steep” opens its Chinese definition'
         : '在英文文章中点击 steep，浮层显示中文释义“陡峭的”'
-    expect(screen.getByRole('img', { name: description })).toHaveAttribute(
-      'src',
-      '/landing/cn-reading-demo.webp'
-    )
-    expect(container.innerHTML).not.toContain('media.catglish.com')
+    expect(
+      within(main).getByRole('img', { name: description })
+    ).toHaveAttribute('src', '/landing/cn-reading-demo.webp')
+    expect(main.innerHTML).not.toContain('media.catglish.com')
   })
 
   it('has no sign-in, help or store entry points in the header', () => {

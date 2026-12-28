@@ -1,6 +1,5 @@
 import { useTranslations } from 'next-intl'
 import FeatureRows, { type Feature } from './FeatureRows'
-import { sentenceTranslationImage } from './landingImages'
 
 export default function FeatureSection() {
   const t = useTranslations('Landing.Features')
@@ -17,6 +16,16 @@ export default function FeatureSection() {
       },
     },
     {
+      title: t('translateTitle'),
+      body: t('translateBody'),
+      imageAlt: t('translateAlt'),
+      image: {
+        src: '/landing/translate-sentence-illustration.webp',
+        width: 1605,
+        height: 980,
+      },
+    },
+    {
       title: t('underlineTitle'),
       body: t('underlineBody'),
       imageAlt: t('underlineAlt'),
@@ -26,31 +35,22 @@ export default function FeatureSection() {
         height: 981,
       },
     },
-    {
-      title: t('translateTitle'),
-      body: t('translateBody'),
-      imageAlt: t('translateAlt'),
-      image: sentenceTranslationImage,
-    },
-    {
-      title: t('meaningTitle'),
-      body: t('meaningBody'),
-      imageAlt: t('meaningAlt'),
-      image: {
-        src: '/landing/in-context-meaning.svg',
-        width: 720,
-        height: 440,
-      },
-    },
   ]
   return (
     <section
       id="features"
       className="scroll-mt-16 mx-auto max-w-6xl px-4 py-16 sm:px-6"
     >
-      <h2 className="text-center text-3xl font-bold tracking-tight">
+      {/* Old #compare links now land on the walkthrough heading. */}
+      <h2
+        id="compare"
+        className="scroll-mt-20 text-center text-3xl font-bold tracking-tight"
+      >
         {t('heading')}
       </h2>
+      <p className="mx-auto mt-3 max-w-2xl text-center text-muted-foreground">
+        {t('intro')}
+      </p>
       <FeatureRows rows={features} />
     </section>
   )

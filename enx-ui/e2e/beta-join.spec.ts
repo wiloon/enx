@@ -206,7 +206,10 @@ test('the invitation switches languages in place and localizes its destinations'
       ).toBeInViewport()
       if (name === learnMore) {
         expect(await tab.evaluate(() => window.scrollY)).toBe(0)
-        const image = tab.locator('#compare').getByRole('img')
+        const image = tab.locator(
+          'main img[src="/landing/translate-sentence-illustration.webp"]'
+        )
+        await expect(image).toHaveCount(1)
         await image.scrollIntoViewIfNeeded()
         await expect(image).toBeInViewport()
         await expect
