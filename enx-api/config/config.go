@@ -152,6 +152,7 @@ type Clerk struct {
 // Logto requires its own verifier settings.
 type OIDC struct {
 	RequireAuthorizedParty bool   `mapstructure:"-"`
+	UseWeChatUnionID       bool   `mapstructure:"-"`
 	Issuer                 string `mapstructure:"issuer"`
 	JWKSURL                string `mapstructure:"jwks-url"`
 	// Audience, when set, must be present in the token's aud claim.
@@ -175,6 +176,7 @@ func (c *Config) EffectiveOIDC() OIDC {
 	o := c.OIDC
 	if c.AuthProvider == "logto" {
 		o.RequireAuthorizedParty = true
+		o.UseWeChatUnionID = c.UsesWeChatTrialIdentity()
 		return o
 	}
 	if o.Issuer == "" {

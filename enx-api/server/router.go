@@ -183,12 +183,10 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	if cfg.AuthProvider == "logto" {
 		signIn.WithOptionalEmail()
 	}
-	authConfig := middleware.ClerkConfigFrom(cfg.EffectiveOIDC())
-	authConfig.UseWeChatUnionID = wechatTrials
 	if wechatTrials {
 		signIn.WithWeChatTrialIdentity(emailHMAC, users.AssociateWeChatTrialIdentity)
 	}
-	clerkAuth := middleware.ClerkAuth(authConfig, signIn.SignIn, m)
+	clerkAuth := middleware.ClerkAuth(middleware.ClerkConfigFrom(cfg.EffectiveOIDC()), signIn.SignIn, m)
 	trialGate := ailimit.NewTrialGate(entitlements, ailimit.NewMemoryLimiter(ailimit.Limits{
 		CallsPerMinute: cfg.Credits.Trial.CallsPerMinute,
 		CallsPerDay:    cfg.Credits.Trial.CallsPerDay,

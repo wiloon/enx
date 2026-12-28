@@ -5,7 +5,6 @@ package server
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -16,23 +15,17 @@ import (
 	"enx-api/billing/invoicepaid"
 	"enx-api/billing/webhookevent"
 	"enx-api/config"
-	"enx-api/metrics"
 	"enx-api/platform/clerktest"
 	"enx-api/referral"
 	refadapters "enx-api/referral/adapters"
 	"enx-api/repo"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
 )
 
 func TestWeChatReferralClaimAndPayment(t *testing.T) {
 	cfg := config.Default()
-	issuer := clerktest.NewES384Issuer(t)
-	logtoConfig(cfg, issuer)
-	db := sqlitextest.Open(t)
-	ts := httptest.NewServer(setupRouterWithStripe(db, cfg, metrics.New(), nil))
-	defer ts.Close()
+	ts, issuer, db := newLogtoTestServer(t, "name")
 	code := wechatInviteCode(t, ts.URL, issuer)
 	for _, name := range []string{"unassociated", "late", "eligible"} {
 		t.Run(name, func(t *testing.T) {

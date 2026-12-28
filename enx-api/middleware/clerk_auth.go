@@ -59,6 +59,7 @@ type ClerkConfig struct {
 func ClerkConfigFrom(o config.OIDC) ClerkConfig {
 	return ClerkConfig{
 		RequireAuthorizedParty:   o.RequireAuthorizedParty,
+		UseWeChatUnionID:         o.UseWeChatUnionID,
 		Issuer:                   o.Issuer,
 		AuthorizedParties:        o.AuthorizedParties,
 		JWKSURL:                  o.JWKSURL,

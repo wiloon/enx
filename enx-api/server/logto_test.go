@@ -14,15 +14,11 @@ import (
 	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/golang-jwt/jwt/v5"
+	"gorm.io/gorm"
 )
 
 func TestLogtoTrialIdentityProvisioning(t *testing.T) {
-	cfg := config.Default()
-	issuer := clerktest.NewES384Issuer(t)
-	logtoConfig(cfg, issuer)
-	db := sqlitextest.Open(t)
-	ts := httptest.NewServer(setupRouterWithStripe(db, cfg, metrics.New(), nil))
-	defer ts.Close()
+	ts, issuer, db := newLogtoTestServer(t, "name")
 	const unionID = "oWeChat_Unit-Test123"
 	const digest = "5cd9801f47f1ebacff1f1aeb099068c303841832411c115a9206514a68adb533"
 	for _, tc := range []struct {
@@ -107,19 +103,20 @@ func logtoConfig(cfg *config.Config, issuer *clerktest.ES384Issuer) {
 	cfg.Admin.AuthSubjects = []string{adminSub}
 }
 
-func newLogtoTestServer(t *testing.T, nameClaim string) (*httptest.Server, *clerktest.ES384Issuer) {
+func newLogtoTestServer(t *testing.T, nameClaim string) (*httptest.Server, *clerktest.ES384Issuer, *gorm.DB) {
 	t.Helper()
 	issuer := clerktest.NewES384Issuer(t)
 	cfg := config.Default()
 	logtoConfig(cfg, issuer)
 	cfg.OIDC.NameClaim = nameClaim
-	ts := httptest.NewServer(setupRouterWithStripe(sqlitextest.Open(t), cfg, metrics.New(), nil))
+	db := sqlitextest.Open(t)
+	ts := httptest.NewServer(setupRouterWithStripe(db, cfg, metrics.New(), nil))
 	t.Cleanup(ts.Close)
-	return ts, issuer
+	return ts, issuer, db
 }
 
 func TestLogtoProvisioning(t *testing.T) {
-	ts, issuer := newLogtoTestServer(t, "nickname")
+	ts, issuer, _ := newLogtoTestServer(t, "nickname")
 	for _, tc := range []struct{ sub, nickname, name string }{
 		{"longsubject", "", "user-longsubj"},
 		{"short", "", "user-short"},
@@ -138,7 +135,7 @@ func TestLogtoProvisioning(t *testing.T) {
 }
 
 func TestLogtoRejectsInvalidTokens(t *testing.T) {
-	ts, issuer := newLogtoTestServer(t, "name")
+	ts, issuer, _ := newLogtoTestServer(t, "name")
 	for _, tc := range []struct {
 		name            string
 		audience, party any
@@ -188,6 +185,6 @@ func assertLogtoLifecycleUnavailable(t *testing.T, base string, issuer *clerktes
 }
 
 func TestLogtoLifecycleUnavailable(t *testing.T) {
-	ts, issuer := newLogtoTestServer(t, "name")
+	ts, issuer, _ := newLogtoTestServer(t, "name")
 	assertLogtoLifecycleUnavailable(t, ts.URL, issuer)
 }
