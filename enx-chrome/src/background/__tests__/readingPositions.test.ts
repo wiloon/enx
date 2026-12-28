@@ -271,6 +271,24 @@ describe('recording a reading position', () => {
     expect(storedSentence()).toBe('Read in tab one.')
   })
 
+  it('preserves pinned sentences when updating a retained book', async () => {
+    jest.setSystemTime(10_000)
+    const pins = [anchor('A pinned sentence.', 100)]
+    local[KEY_A] = {
+      books: {
+        [BOOK]: {
+          position: anchor('The previous position.', 200),
+          touchedAt: 9_000,
+          pins,
+        },
+      },
+    }
+    const position = anchor('The new position.', 300)
+
+    expect(await settle(record(BOOK, position))).toEqual({ ok: true })
+    expect(storedBooks()?.[BOOK]).toEqual({ position, touchedAt: 12_000, pins })
+  })
+
   it('keeps the stored position when a delayed action is older than it', async () => {
     await settle(record(BOOK, anchor('The latest sentence.', 300)))
 
