@@ -115,10 +115,14 @@ export function withPosition(
   anchor: ReadingAnchor,
   now: number
 ): UserBooks {
-  const stored = current.books[bookKey]?.position
+  const book = current.books[bookKey]
+  const stored = book?.position
   const position =
     stored && stored.occurredAt > anchor.occurredAt ? stored : anchor
-  const books = { ...current.books, [bookKey]: { position, touchedAt: now } }
+  const books = {
+    ...current.books,
+    [bookKey]: { ...book, position, touchedAt: now },
+  }
   const byRecency = Object.keys(books).sort(
     (a, b) => books[a].touchedAt - books[b].touchedAt
   )
