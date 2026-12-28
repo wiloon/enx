@@ -4,6 +4,7 @@ import {
   retryContentReceiver,
 } from '@/lib/enableLearningMode'
 import {
+  matchesActivationApproval,
   sameActivationEvidence,
   sameActivationNavigation,
   type ActivationEvidence,
@@ -233,7 +234,7 @@ export function createLearningModeActivation() {
       outcome.kind === 'failure' &&
       outcome.failure !== 'content' &&
       attemptId === undefined &&
-      sameActivationEvidence(approval, actual)
+      matchesActivationApproval(approval, actual)
     ) {
       return 'document'
     }

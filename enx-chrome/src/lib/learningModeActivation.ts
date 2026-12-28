@@ -177,8 +177,16 @@ export function matchesActivationEvidence(
   const page = scope.enxActivationNavigation
   const owner = scope.enxActivationOwner?.()
   if (!page || !owner) return false
-  return sameActivationEvidence(evidence, {
-    ...page,
-    owner: evidence.owner === null && owner.generation === 0 ? null : owner,
-  })
+  return matchesActivationApproval(evidence, { ...page, owner })
+}
+
+export function matchesActivationApproval(
+  approval: ActivationEvidence,
+  actual: ActivationEvidence
+) {
+  // A loader can initialize the content owner before any run is accepted.
+  if (!approval.owner && actual.owner?.generation === 0) {
+    return sameActivationNavigation(approval, actual)
+  }
+  return sameActivationEvidence(approval, actual)
 }

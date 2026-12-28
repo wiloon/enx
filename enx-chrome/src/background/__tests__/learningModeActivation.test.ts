@@ -30,6 +30,7 @@ it.each([
   ['success without a receipt', 'none'],
   ['injection-blocked', 'document'],
   ['tab transport', 'document'],
+  ['tab transport after bootstrap', 'document'],
   ['runtime transport', 'document'],
 ] as const)('keeps %s separate from feedback eligibility', async (scenario, eligibility) => {
   const worker = startWorker()
@@ -56,7 +57,13 @@ it.each([
         return [top]
       })
       break
+    case 'tab transport after bootstrap':
     case 'tab transport':
+      if (scenario === 'tab transport after bootstrap') {
+        execute.mockResolvedValueOnce([top]).mockResolvedValueOnce([{
+          ...top, result: { activation: { ...approval, owner: { id: 'fresh', generation: 0 } } },
+        }])
+      }
       failure = 'transport'
       send.mockRejectedValueOnce(new Error('The message port closed'))
       break
