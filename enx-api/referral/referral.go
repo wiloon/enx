@@ -52,8 +52,7 @@ type Referral struct {
 	Code       string
 	ClaimedAt  time.Time
 	Status     Status
-	// RewardsBlocked: the invitee's email had a trial on an earlier,
-	// deleted account (ADR-062 Decision 3), so neither side is rewarded.
+	// RewardsBlocked persists an ineligible trial identity at claim time.
 	RewardsBlocked bool
 
 	// FirstPayment is nil until the invitee pays.
@@ -121,9 +120,8 @@ type AccountRepo interface {
 	CreatedAt(ctx context.Context, userID string) (time.Time, error)
 	// HasPaid reports whether the user ever bought credits.
 	HasPaid(ctx context.Context, userID string) (bool, error)
-	// TrialUsedByAnotherAccount reports whether the user's email was granted
-	// the sign-up trial by a different account (ADR-062 Decision 3): this
-	// is a deleted account signed up again.
+	// TrialUsedByAnotherAccount reports whether the user lacks a trial
+	// identity or another account owns its sign-up trial record.
 	TrialUsedByAnotherAccount(ctx context.Context, userID string) (bool, error)
 	// Exists reports whether the user's account is still there: a disabled
 	// account exists, a deleted one (ADR-062) does not.

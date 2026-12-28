@@ -1,20 +1,98 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	accountadapters "enx-api/account/adapters"
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
+	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/golang-jwt/jwt/v5"
+	"gorm.io/gorm"
 )
+
+func TestLogtoTrialIdentityProvisioning(t *testing.T) {
+	ts, issuer, db := newLogtoTestServer(t, "name")
+	const unionID = "oWeChat_Unit-Test123"
+	const digest = "5cd9801f47f1ebacff1f1aeb099068c303841832411c115a9206514a68adb533"
+	for _, tc := range []struct {
+		name      string
+		claims    []any
+		wantTrial float64
+	}{
+		{"first", []any{unionID, unionID}, 100},
+		{"absent", []any{nil}, 0},
+		{"numeric", []any{42}, 0},
+		{"blank", []any{" "}, 0},
+		{"email", []any{"pat@example.com"}, 0},
+		{"malformed", []any{"bad value"}, 0},
+		{"late", []any{nil, unionID}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var id string
+			for _, claim := range tc.claims {
+				token := signLogtoTrialToken(t, issuer, tc.name, claim)
+				status, me := doJSON(t, http.MethodGet, ts.URL+"/api/me", token)
+				if status != http.StatusOK || me["id"] == "" || (id != "" && me["id"] != id) {
+					t.Fatalf("sign-in: %d %v", status, me)
+				}
+				id = me["id"].(string)
+				got, err := accountadapters.NewUsers(db).WeChatTrialIdentityHMAC(context.Background(), id)
+				if err != nil || (claim == unionID && (got == nil || *got != digest)) || (claim != unionID && got != nil) {
+					t.Fatalf("stored association for claim %v = %v, %v", claim, got, err)
+				}
+				status, billing := doJSON(t, http.MethodGet, ts.URL+"/api/billing/me", token)
+				if status != http.StatusOK || billing["credits"].(map[string]any)["trialBalance"] != tc.wantTrial {
+					t.Fatalf("billing: %d %v, want trial %v", status, billing, tc.wantTrial)
+				}
+			}
+			if tc.name == "absent" {
+				if err := db.Create(&sqlitex.CreditAccount{UserId: id, TopupBalance: 25}).Error; err != nil {
+					t.Fatal(err)
+				}
+				token := signLogtoTrialToken(t, issuer, tc.name, nil)
+				status, billing := doJSON(t, http.MethodGet, ts.URL+"/api/billing/me", token)
+				if status != http.StatusOK || billing["credits"].(map[string]any)["topupBalance"] != float64(25) {
+					t.Fatalf("purchased credits: %d %v", status, billing)
+				}
+			}
+		})
+	}
+}
+
+func TestLogtoDevelopmentEmailTrial(t *testing.T) {
+	cfg := config.Default()
+	issuer := clerktest.NewES384Issuer(t)
+	logtoConfig(cfg, issuer)
+	cfg.Enx.DevMode = true
+	cfg.Account.TrialIdentityMode = "development-email"
+	ts := httptest.NewServer(setupRouterWithStripe(sqlitextest.Open(t), cfg, metrics.New(), nil))
+	defer ts.Close()
+	token := signLogtoTrialToken(t, issuer, "homelab", nil)
+	status, billing := doJSON(t, http.MethodGet, ts.URL+"/api/billing/me", token)
+	if status != http.StatusOK || billing["credits"].(map[string]any)["trialBalance"] != float64(100) {
+		t.Fatalf("HomeLab email trial: %d %v", status, billing)
+	}
+}
+
+func signLogtoTrialToken(t *testing.T, issuer *clerktest.ES384Issuer, sub string, unionID any) string {
+	t.Helper()
+	claims := jwt.MapClaims{"sub": sub, "aud": "https://api.example", "client_id": "app-id", "email": sub + "@example.com"}
+	if unionID != nil {
+		claims["wechat_unionid"] = unionID
+	}
+	return issuer.Sign(t, claims)
+}
 
 func logtoConfig(cfg *config.Config, issuer *clerktest.ES384Issuer) {
 	cfg.AuthProvider = "logto"
+	cfg.Account.EmailHMACKey = "test-hmac"
 	cfg.OIDC.Issuer = clerktest.ES384IssuerURL
 	cfg.OIDC.JWKSURL = issuer.JWKSURL
 	cfg.OIDC.Audience = "https://api.example"
@@ -25,19 +103,20 @@ func logtoConfig(cfg *config.Config, issuer *clerktest.ES384Issuer) {
 	cfg.Admin.AuthSubjects = []string{adminSub}
 }
 
-func newLogtoTestServer(t *testing.T, nameClaim string) (*httptest.Server, *clerktest.ES384Issuer) {
+func newLogtoTestServer(t *testing.T, nameClaim string) (*httptest.Server, *clerktest.ES384Issuer, *gorm.DB) {
 	t.Helper()
 	issuer := clerktest.NewES384Issuer(t)
 	cfg := config.Default()
 	logtoConfig(cfg, issuer)
 	cfg.OIDC.NameClaim = nameClaim
-	ts := httptest.NewServer(setupRouterWithStripe(sqlitextest.Open(t), cfg, metrics.New(), nil))
+	db := sqlitextest.Open(t)
+	ts := httptest.NewServer(setupRouterWithStripe(db, cfg, metrics.New(), nil))
 	t.Cleanup(ts.Close)
-	return ts, issuer
+	return ts, issuer, db
 }
 
 func TestLogtoProvisioning(t *testing.T) {
-	ts, issuer := newLogtoTestServer(t, "nickname")
+	ts, issuer, _ := newLogtoTestServer(t, "nickname")
 	for _, tc := range []struct{ sub, nickname, name string }{
 		{"longsubject", "", "user-longsubj"},
 		{"short", "", "user-short"},
@@ -56,7 +135,7 @@ func TestLogtoProvisioning(t *testing.T) {
 }
 
 func TestLogtoRejectsInvalidTokens(t *testing.T) {
-	ts, issuer := newLogtoTestServer(t, "name")
+	ts, issuer, _ := newLogtoTestServer(t, "name")
 	for _, tc := range []struct {
 		name            string
 		audience, party any
@@ -106,6 +185,6 @@ func assertLogtoLifecycleUnavailable(t *testing.T, base string, issuer *clerktes
 }
 
 func TestLogtoLifecycleUnavailable(t *testing.T) {
-	ts, issuer := newLogtoTestServer(t, "name")
+	ts, issuer, _ := newLogtoTestServer(t, "name")
 	assertLogtoLifecycleUnavailable(t, ts.URL, issuer)
 }

@@ -161,13 +161,14 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	// Sign-up trial (ADR-048): every new account gets the trial credits, and
 	// users whose AI access comes from the trial alone are held to its call
 	// rate on every AI feature.
-	// The trial is once per email too (ADR-062 Decision 3), checked against
-	// the trial grant record by the email's HMAC.
+	// The trial grant record also limits each trial identity to one grant.
 	emailHMAC := account.NewEmailHMAC(cfg.Account.EmailHMACKey.Reveal())
+	wechatTrials := cfg.UsesWeChatTrialIdentity()
 	hooks := []accountadapters.NewUserHook{billing.TrialGrant{
 		Amount:    cfg.Credits.Trial.Amount,
 		TTL:       time.Duration(cfg.Credits.Trial.TTLDays) * 24 * time.Hour,
 		EmailHMAC: emailHMAC.Of,
+		WeChat:    wechatTrials,
 		Observe:   m.ObserveTrialGrant,
 	}}
 	if welcome := NewAccountWelcomeMailer(db, cfg, sender, time.Now); welcome != nil {
@@ -181,6 +182,9 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	}, time.Now)
 	if cfg.AuthProvider == "logto" {
 		signIn.WithOptionalEmail()
+	}
+	if wechatTrials {
+		signIn.WithWeChatTrialIdentity(emailHMAC, users.AssociateWeChatTrialIdentity)
 	}
 	clerkAuth := middleware.ClerkAuth(middleware.ClerkConfigFrom(cfg.EffectiveOIDC()), signIn.SignIn, m)
 	trialGate := ailimit.NewTrialGate(entitlements, ailimit.NewMemoryLimiter(ailimit.Limits{
@@ -359,7 +363,7 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 		nil, admins, emailHMAC, time.Now)
 	{
 		accountService.WithDeletionChecker(deletion.New(repo.SubscriptionOwners{}, billingstripe.NewWorkerClient(stripeClient))).
-			WithDeletionCoordinator(repo.AccountDeletions{})
+			WithDeletionCoordinator(repo.AccountDeletions{WeChat: wechatTrials})
 	}
 	accountHandler := handlers.NewAccountHandler(accountService)
 	apiGroup.DELETE("/me", accountHandler.DeleteMe)
@@ -593,9 +597,20 @@ func NewReferralService(cfg *config.Config, ledger *credit.Ledger, sc *stripeSDK
 	policy := newReferralPolicy(cfg)
 	// A deleted account signed up again gets no invite rewards (ADR-062
 	// Decision 3), judged by the trial grant record.
-	trials := repo.TrialGrants{Hash: account.NewEmailHMAC(cfg.Account.EmailHMACKey.Reveal()).Of}
-	return referral.NewService(refadapters.ReferralCodes{}, refadapters.Referrals{}, refadapters.ReferralAccounts{Trials: trials},
-		refadapters.Ledger{Credit: ledger, EmailHMAC: trials.EmailHMACOf}, payments, time.Now, policy).WithObserver(m)
+	trials := repo.TrialGrants{Hash: account.NewEmailHMAC(cfg.Account.EmailHMACKey.Reveal()).Of, WeChat: cfg.UsesWeChatTrialIdentity()}
+	service := referral.NewService(refadapters.ReferralCodes{}, refadapters.Referrals{}, refadapters.ReferralAccounts{Trials: trials},
+		refadapters.Ledger{Credit: ledger, TrialKey: trials.KeyOf}, payments, time.Now, policy).WithObserver(m)
+	if trials.WeChat {
+		service.WithClaimTransaction(func(ctx context.Context, userID string, run func(*referral.Service) error) error {
+			return refadapters.WithClaimTx(ctx, userID, func(tx *gorm.DB) error {
+				boundTrials := repo.TrialGrants{WeChat: true, DB: tx}
+				return run(referral.NewService(refadapters.ReferralCodes{DB: tx}, refadapters.ReferralsInTx(tx),
+					refadapters.ReferralAccounts{DB: tx, Trials: boundTrials},
+					refadapters.Ledger{Credit: credit.NewLedger(tx), TrialKey: boundTrials.KeyOf}, payments, time.Now, policy))
+			})
+		})
+	}
+	return service
 }
 
 func newReferralPolicy(cfg *config.Config) referral.FixedPolicy {

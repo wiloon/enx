@@ -13,22 +13,22 @@ import (
 )
 
 // ReferralCodes is referral.CodeRepo over referral_codes (ADR-051).
-type ReferralCodes struct{}
+type ReferralCodes struct{ DB *gorm.DB }
 
 var _ referral.CodeRepo = ReferralCodes{}
 
-func (ReferralCodes) CodeOf(ctx context.Context, userID string) (string, bool, error) {
+func (c ReferralCodes) CodeOf(ctx context.Context, userID string) (string, bool, error) {
 	var row sqlitex.ReferralCode
-	err := sqlitex.DB.WithContext(ctx).Where("user_id = ?", userID).First(&row).Error
+	err := referralConn(ctx, c.DB).Where("user_id = ?", userID).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", false, nil
 	}
 	return row.Code, err == nil, err
 }
 
-func (ReferralCodes) OwnerOf(ctx context.Context, code string) (string, bool, error) {
+func (c ReferralCodes) OwnerOf(ctx context.Context, code string) (string, bool, error) {
 	var row sqlitex.ReferralCode
-	err := sqlitex.DB.WithContext(ctx).Where("code = ?", code).First(&row).Error
+	err := referralConn(ctx, c.DB).Where("code = ?", code).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", false, nil
 	}
@@ -37,8 +37,8 @@ func (ReferralCodes) OwnerOf(ctx context.Context, code string) (string, bool, er
 
 // Insert does nothing, without an error, when the user already has a code or
 // the code is taken (either unique constraint).
-func (ReferralCodes) Insert(ctx context.Context, userID, code string, at time.Time) (bool, error) {
-	res := sqlitex.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).
+func (c ReferralCodes) Insert(ctx context.Context, userID, code string, at time.Time) (bool, error) {
+	res := referralConn(ctx, c.DB).Clauses(clause.OnConflict{DoNothing: true}).
 		Create(&sqlitex.ReferralCode{UserId: userID, Code: code, CreatedAt: at.UnixMilli()})
 	return res.RowsAffected == 1, res.Error
 }
@@ -57,10 +57,24 @@ var _ referral.ReferralRepo = Referrals{}
 func ReferralsInTx(tx *gorm.DB) Referrals { return Referrals{tx: tx} }
 
 func (r Referrals) conn(ctx context.Context) *gorm.DB {
-	if r.tx != nil {
-		return r.tx.WithContext(ctx)
+	return referralConn(ctx, r.tx)
+}
+
+func referralConn(ctx context.Context, db *gorm.DB) *gorm.DB {
+	if db == nil {
+		db = sqlitex.DB
 	}
-	return sqlitex.DB.WithContext(ctx)
+	return db.WithContext(ctx)
+}
+
+func WithClaimTx(ctx context.Context, userID string, run func(*gorm.DB) error) error {
+	return referralConn(ctx, nil).Transaction(func(tx *gorm.DB) error {
+		// Serialize eligibility, the bonus, and the claim with association and payment writes.
+		if err := tx.Exec("UPDATE users SET billing_version = billing_version WHERE id = ?", userID).Error; err != nil {
+			return err
+		}
+		return run(tx)
+	})
 }
 
 func (r Referrals) Get(ctx context.Context, inviteeID string) (referral.Referral, bool, error) {
@@ -76,8 +90,8 @@ func (r Referrals) Get(ctx context.Context, inviteeID string) (referral.Referral
 }
 
 // Insert does nothing, without an error, when the invitee already claimed.
-func (Referrals) Insert(ctx context.Context, r referral.Referral) (bool, error) {
-	res := sqlitex.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&sqlitex.Referral{
+func (store Referrals) Insert(ctx context.Context, r referral.Referral) (bool, error) {
+	res := store.conn(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&sqlitex.Referral{
 		InviteeUserId:  r.InviteeID,
 		ReferrerUserId: r.ReferrerID,
 		Code:           r.Code,
@@ -227,6 +241,7 @@ func nullable(s string) any {
 // ReferralAccounts is referral.AccountRepo over users, the credit ledger and
 // trial_grants.
 type ReferralAccounts struct {
+	DB *gorm.DB
 	// Trials is the trial grant lookup (ADR-062 Decision 3); the claim path
 	// supplies it.
 	Trials interface {
@@ -240,9 +255,9 @@ func (a ReferralAccounts) TrialUsedByAnotherAccount(ctx context.Context, userID 
 
 var _ referral.AccountRepo = ReferralAccounts{}
 
-func (ReferralAccounts) CreatedAt(ctx context.Context, userID string) (time.Time, error) {
+func (a ReferralAccounts) CreatedAt(ctx context.Context, userID string) (time.Time, error) {
 	var u sqlitex.User
-	if err := sqlitex.DB.WithContext(ctx).Select("created_at").Where("id = ?", userID).First(&u).Error; err != nil {
+	if err := referralConn(ctx, a.DB).Select("created_at").Where("id = ?", userID).First(&u).Error; err != nil {
 		return time.Time{}, err
 	}
 	return u.CreatedAt, nil
@@ -250,17 +265,17 @@ func (ReferralAccounts) CreatedAt(ctx context.Context, userID string) (time.Time
 
 // Exists: deletion removes the users row (Accounts.DeleteData); a disabled
 // user keeps it.
-func (ReferralAccounts) Exists(ctx context.Context, userID string) (bool, error) {
+func (a ReferralAccounts) Exists(ctx context.Context, userID string) (bool, error) {
 	var n int64
-	err := sqlitex.DB.WithContext(ctx).Model(&sqlitex.User{}).Where("id = ?", userID).Count(&n).Error
+	err := referralConn(ctx, a.DB).Model(&sqlitex.User{}).Where("id = ?", userID).Count(&n).Error
 	return n > 0, err
 }
 
 // HasPaid: a top-up or subscription grant is the ledger's record of a
 // payment. Trials, referral bonuses and admin grants are not.
-func (ReferralAccounts) HasPaid(ctx context.Context, userID string) (bool, error) {
+func (a ReferralAccounts) HasPaid(ctx context.Context, userID string) (bool, error) {
 	var n int64
-	err := sqlitex.DB.WithContext(ctx).Model(&sqlitex.CreditTransaction{}).
+	err := referralConn(ctx, a.DB).Model(&sqlitex.CreditTransaction{}).
 		Where("user_id = ? AND type IN ?", userID, []string{"GRANT_TOPUP", "GRANT_SUBSCRIPTION"}).
 		Count(&n).Error
 	return n > 0, err

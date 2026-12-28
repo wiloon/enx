@@ -127,6 +127,13 @@ func (u *Users) Create(ctx context.Context, user account.User) (account.User, bo
 			lost = true
 			return nil
 		}
+		if hmac := user.WeChatTrialIdentityHMAC; hmac != "" {
+			if err := tx.Transaction(func(sp *gorm.DB) error {
+				return NewUsers(sp).SetWeChatTrialIdentityHMAC(ctx, user.ID, &hmac)
+			}); err != nil {
+				logger.Errorf("trial identity association failed for user %s: %v", user.ID, err)
+			}
+		}
 		for _, hook := range u.hooks {
 			if hook == nil {
 				continue

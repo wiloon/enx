@@ -243,6 +243,9 @@ func runLookupEventJob(ctx context.Context, db *gorm.DB, now time.Time, retentio
 // on every start: a record already there is kept, and a key set later still
 // gets its backfill.
 func backfillTrialGrants(cfg *config.Config) {
+	if cfg.UsesWeChatTrialIdentity() {
+		return
+	}
 	h := account.NewEmailHMAC(cfg.Account.EmailHMACKey.Reveal())
 	if !h.Configured() {
 		logger.Warnf("account.email-hmac-key (ACCOUNT_EMAIL_HMAC_KEY) is not set: no sign-up trial or invitee bonus is granted until it is")

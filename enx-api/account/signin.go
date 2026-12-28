@@ -30,12 +30,12 @@ type UsersByEmail interface {
 // note §3).
 var ErrNoEmail = errors.New("account: the session token carries no email")
 
-// AuthProfile is what a session token's custom claims say about the user:
-// email, name and image URL (ADR-015, 2026-10-20 note).
+// AuthProfile carries verified profile claims and, in WeChat mode, the trial identity claim.
 type AuthProfile struct {
-	Email    string
-	Name     string
-	ImageURL string
+	Email         string
+	Name          string
+	ImageURL      string
+	WeChatUnionID string
 }
 
 // SignInStore is the users table as the sign-in path sees it.
@@ -58,11 +58,13 @@ type WriteFailureReporter func(userID string, err error)
 // SignInService finds or auto-provisions the local user of an external auth
 // subject on every authenticated request.
 type SignInService struct {
-	emailOptional bool
-	store         SignInStore
-	interval      time.Duration
-	report        WriteFailureReporter
-	now           Clock
+	emailOptional   bool
+	weChatHash      EmailHMAC
+	associateWeChat func(context.Context, string, string) error
+	store           SignInStore
+	interval        time.Duration
+	report          WriteFailureReporter
+	now             Clock
 }
 
 // NewSignIn returns a SignInService. An existing user's last login time is
@@ -81,6 +83,10 @@ func (s *SignInService) WithOptionalEmail() {
 	s.emailOptional = true
 }
 
+func (s *SignInService) WithWeChatTrialIdentity(hash EmailHMAC, associate func(context.Context, string, string) error) {
+	s.weChatHash, s.associateWeChat = hash, associate
+}
+
 // SignIn returns the user of authSubject, provisioning one on the first
 // sign-in. It keeps an existing user's email, name and avatar in step with the
 // token (ADR-015, 2026-10-20 note §2) and requires email for new users unless
@@ -89,6 +95,7 @@ func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthPr
 	if authSubject == "" {
 		return User{}, fmt.Errorf("empty auth subject")
 	}
+	hmac := s.weChatHash.OfWeChatUnionID(p.WeChatUnionID)
 	p = AuthProfile{
 		Email:    strings.TrimSpace(p.Email),
 		Name:     strings.TrimSpace(p.Name),
@@ -97,7 +104,7 @@ func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthPr
 	// A failed read is treated as a missing row: the insert below then either
 	// creates the user or hands back the winner.
 	if existing, ok, err := s.store.GetBySubject(ctx, authSubject); err == nil && ok {
-		return s.signInExisting(ctx, existing, p), nil
+		return s.signInExisting(ctx, existing, p, hmac), nil
 	}
 
 	if p.Email == "" && !s.emailOptional {
@@ -116,27 +123,33 @@ func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthPr
 	}
 	now := s.now()
 	stored, created, err := s.store.Create(ctx, User{
-		ID:            uuid.New().String(),
-		AuthSubject:   authSubject,
-		Name:          name,
-		Email:         p.Email,
-		AvatarURL:     p.ImageURL,
-		Status:        StatusActive,
-		CreatedAt:     now,
-		LastLoginTime: now,
+		ID:                      uuid.New().String(),
+		AuthSubject:             authSubject,
+		Name:                    name,
+		Email:                   p.Email,
+		AvatarURL:               p.ImageURL,
+		Status:                  StatusActive,
+		CreatedAt:               now,
+		LastLoginTime:           now,
+		WeChatTrialIdentityHMAC: hmac,
 	})
 	if err != nil {
 		return User{}, err
 	}
 	if !created {
-		return s.signInExisting(ctx, stored, p), nil
+		return s.signInExisting(ctx, stored, p, hmac), nil
 	}
 	return stored, nil
 }
 
 // signInExisting is what every request of an already provisioned user does:
 // sync the profile and, when it is stale, re-write the last login time.
-func (s *SignInService) signInExisting(ctx context.Context, u User, p AuthProfile) User {
+func (s *SignInService) signInExisting(ctx context.Context, u User, p AuthProfile, hmac string) User {
+	if hmac != "" && u.Status != StatusDisabled {
+		if err := s.associateWeChat(ctx, u.ID, hmac); err != nil {
+			s.report(u.ID, err)
+		}
+	}
 	u = s.syncProfile(ctx, u, p)
 	now := s.now()
 	if now.Sub(u.LastLoginTime) >= s.interval {

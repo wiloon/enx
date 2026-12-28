@@ -30,6 +30,8 @@ type User struct {
 	AuthSubject string
 	Email       string
 	Status      Status
+	// WeChatTrialIdentityHMAC is supplied at provisioning for the users adapter to persist.
+	WeChatTrialIdentityHMAC string `json:"-"`
 	// Name, AvatarURL, CreatedAt and LastLoginTime are the profile and
 	// timestamps the sign-in path, GET /api/me and the admin tools show.
 	Name          string

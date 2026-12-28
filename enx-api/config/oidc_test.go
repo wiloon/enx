@@ -2,6 +2,7 @@ package config
 
 import (
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -171,11 +172,32 @@ func TestLogtoConfiguration(t *testing.T) {
 		"OIDC_ALLOWED_SIGNING_ALGORITHMS": "ES384",
 		"OIDC_AUTHORIZED_PARTIES":         "app-id",
 		"OIDC_AUTHORIZED_PARTY_CLAIM":     "client_id",
+		"ACCOUNT_EMAIL_HMAC_KEY":          "test-hmac",
 	}
 	for key, value := range settings {
 		t.Setenv(key, value)
 	}
 	loadDefaults(t)
+	for _, tc := range []struct {
+		mode, key string
+		dev, ok   bool
+	}{
+		{"", "test-hmac", false, true},
+		{"wechat", "", false, false},
+		{"email", "test-hmac", false, false},
+		{"development-email", "", false, false},
+		{"development-email", "", true, true},
+		{"unknown", "test-hmac", false, false},
+	} {
+		t.Run("trial_mode/"+tc.mode, func(t *testing.T) {
+			t.Setenv("ACCOUNT_TRIAL_IDENTITY_MODE", tc.mode)
+			t.Setenv("ACCOUNT_EMAIL_HMAC_KEY", tc.key)
+			t.Setenv("ENX_DEV_MODE", strconv.FormatBool(tc.dev))
+			if _, err := Load(""); (err == nil) != tc.ok {
+				t.Fatalf("Load with trial identity mode %q: %v", tc.mode, err)
+			}
+		})
+	}
 	for key := range settings {
 		t.Run(key, func(t *testing.T) {
 			t.Setenv(key, "")

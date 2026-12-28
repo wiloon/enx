@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"enx-api/account"
+	"enx-api/account/adapters"
 	"enx-api/utils/sqlitex"
 
 	"github.com/google/uuid"
@@ -13,7 +14,7 @@ import (
 
 // AccountDeletions coordinates both deletion routes with the same SQLite
 // write serialization and billing_version used by entitlement writers.
-type AccountDeletions struct{}
+type AccountDeletions struct{ WeChat bool }
 
 func (AccountDeletions) Acquire(ctx context.Context, u account.User, opts account.DeleteOptions, now time.Time) (account.DeletionAttempt, error) {
 	a := account.DeletionAttempt{UserID: u.ID, Owner: uuid.NewString()}
@@ -64,7 +65,7 @@ func (AccountDeletions) Acquire(ctx context.Context, u account.User, opts accoun
 	return a, err
 }
 
-func (AccountDeletions) Prepare(ctx context.Context, a account.DeletionAttempt, emailHMAC string, now time.Time) error {
+func (d AccountDeletions) Prepare(ctx context.Context, a account.DeletionAttempt, emailHMAC string, now time.Time) error {
 	return sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		res := tx.Exec(`UPDATE account_deletion_attempts SET phase = 'irreversible'
    WHERE user_id = ? AND owner = ? AND lease_until > ? AND phase = 'checking'
@@ -75,17 +76,20 @@ func (AccountDeletions) Prepare(ctx context.Context, a account.DeletionAttempt, 
 		if res.RowsAffected != 1 {
 			return account.ErrDeletionInProgress
 		}
-		if emailHMAC == "" {
-			return nil
+		key, err := adapters.NewUsers(tx).TrialKey(ctx, a.UserID, d.WeChat, emailHMAC)
+		if err != nil || key.HMAC == "" {
+			return err
 		}
 		var resets []bool
 		if err := tx.Raw("SELECT reset_trial FROM account_deletion_attempts WHERE user_id = ?", a.UserID).Scan(&resets).Error; err != nil {
 			return err
 		}
+		records := adapters.NewTrialGrantRecords(tx)
 		if resets[0] {
-			return tx.Exec("DELETE FROM trial_grants WHERE email_hmac = ?", emailHMAC).Error
+			return records.Reset(ctx, key)
 		}
-		return tx.Exec("INSERT INTO trial_grants (email_hmac, user_id, granted_at) VALUES (?, ?, ?) ON CONFLICT(email_hmac) DO NOTHING", emailHMAC, a.UserID, now.UnixMilli()).Error
+		_, err = records.Record(ctx, key, a.UserID, now)
+		return err
 	})
 }
 
