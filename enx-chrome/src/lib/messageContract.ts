@@ -479,7 +479,7 @@ export interface ContentExchanges {
     { generation: number | null }
   >
   activateLearningMode: Exchange<
-    ByAction<'activateLearningMode', { approval: ActivationEvidence }>,
+    ByAction<'activateLearningMode', { approval: ActivationEvidence; activationId?: string }>,
     PageActionResponse
   >
   enxRun: Exchange<
@@ -487,7 +487,10 @@ export interface ContentExchanges {
     PageActionResponse
   >
   validateEnxRun: Exchange<
-    ByAction<'validateEnxRun', Pick<EnxRunMetadata, 'attemptId'>>,
+    ByAction<'validateEnxRun',
+      | { attemptId: string; activationId?: string }
+      | { activationId: string; attemptId?: string }
+    >,
     Pick<EnxRunMetadata, 'currentness'>
   >
   enxStop: Exchange<ByAction<'enxStop'>, Acknowledged>

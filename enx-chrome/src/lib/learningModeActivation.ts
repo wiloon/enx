@@ -12,17 +12,49 @@ export interface ActivationOrigin {
   windowId?: number
   documentId?: string
   evidence?: ActivationEvidence
+  source?: 'popup' | 'shortcut'
 }
 
 export type ActivationRequest =
   | { operation: 'capture'; origin: ActivationOrigin }
-  | { operation: 'current' | 'enable' | 'invalidate'; epoch?: string }
+  | {
+      operation: 'current' | 'enable' | 'complete' | 'invalidate'
+      epoch?: string
+    }
+  | { operation: 'publish'; epoch: string; transportFailed?: boolean }
   | { operation: 'disable'; tabId: number }
 
 export interface ActivationReply {
   epoch?: string
   identity?: 'verified' | 'unknown' | 'invalid'
   response?: EnxRunResponse
+  result?: ActivationResult
+}
+
+export type ActivationOutcome =
+  | { kind: 'success'; response: EnxRunResponse }
+  | {
+      kind: 'failure'
+      failure:
+        'content' | 'injection-blocked' | 'receiver-exhausted' | 'transport'
+      response?: EnxRunResponse
+    }
+  | { kind: 'cancelled' }
+
+export type ActivationResult = ActivationOutcome & {
+  // A popup-local failure is only for the initiating popup. Document feedback
+  // may include status, badge, completion and the existing report affordance.
+  eligibility: 'document' | 'popup-local' | 'none'
+}
+
+const cancelledResult: ActivationResult = {
+  kind: 'cancelled',
+  eligibility: 'none',
+}
+const transportFailure: ActivationResult = {
+  kind: 'failure',
+  failure: 'transport',
+  eligibility: 'none',
 }
 
 export type ActivationMessage = {
@@ -35,7 +67,7 @@ export function captureLearningModeAction(
   send = sendToBackground<ActivationMessage>
 ) {
   const id = crypto.randomUUID()
-  const request = (payload: ActivationRequest) =>
+  const request = async (payload: ActivationRequest) =>
     send({ type: 'learningModeActivation', id, ...payload })
   let closed = false
   const discovery = request({ operation: 'capture', origin }).catch(
@@ -46,11 +78,54 @@ export function captureLearningModeAction(
     if (closed || !capture?.epoch) return
     return request({ operation, epoch: capture.epoch }).catch(() => undefined)
   }
+  let completion: Promise<ActivationResult> | undefined
+  let transportFailed = false
+  const publish = async (epoch: string) => {
+    const reply = await request({
+      operation: 'publish',
+      epoch,
+      transportFailed,
+    }).catch(() => undefined)
+    return !reply ? transportFailure : (reply.result ?? cancelledResult)
+  }
+  const complete = async () => {
+    const capture = await discovery
+    if (closed) return cancelledResult
+    if (!capture) return transportFailure
+    if (!capture.epoch) return capture.result ?? cancelledResult
+    const reply = await request({
+      operation: 'complete',
+      epoch: capture.epoch,
+    }).catch(() => undefined)
+    if (reply) return reply.result ?? cancelledResult
+    transportFailed = true
+    const recovered = await publish(capture.epoch)
+    return recovered.kind === 'cancelled' ? transportFailure : recovered
+  }
+  const whileOpen = (result: ActivationResult): ActivationResult =>
+    closed ? { ...result, eligibility: 'none' } : result
   return {
     discovery,
     currentness: async () =>
       (await continueWith('current'))?.identity ?? 'invalid',
     enable: async () => (await continueWith('enable'))?.response,
+    // Completion starts the activation once. Call publication at the point
+    // where its feedback would be shown, since completion is a snapshot.
+    complete: async () => whileOpen(await (completion ??= complete())),
+    async publication() {
+      if (!completion) return cancelledResult
+      const result = await completion
+      if (closed || result.eligibility === 'none') return whileOpen(result)
+      const capture = await discovery
+      if (closed || !capture?.epoch) return whileOpen(result)
+      const fresh = await publish(capture.epoch)
+      return whileOpen({
+        ...result,
+        eligibility:
+          fresh.eligibility === result.eligibility ? fresh.eligibility : 'none',
+      })
+    },
+    // The initiating popup calls this when its lifetime ends.
     invalidate() {
       closed = true
       return request({ operation: 'invalidate' }).catch(() => undefined)
@@ -80,11 +155,19 @@ export function sameActivationEvidence(
   b: ActivationEvidence
 ) {
   return (
-    a.document === b.document &&
-    a.navigation === b.navigation &&
+    sameActivationNavigation(a, b) &&
     a.owner?.id === b.owner?.id &&
     a.owner?.generation === b.owner?.generation
   )
+}
+
+type ActivationNavigation = Pick<ActivationEvidence, 'document' | 'navigation'>
+
+export function sameActivationNavigation(
+  a: ActivationNavigation,
+  b: ActivationNavigation | undefined
+) {
+  return a.document === b?.document && a.navigation === b.navigation
 }
 
 export function matchesActivationEvidence(

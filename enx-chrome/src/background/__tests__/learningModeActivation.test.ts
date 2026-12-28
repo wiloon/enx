@@ -12,7 +12,9 @@ type Action = ReturnType<typeof captureLearningModeAction>
 
 function startWorker() {
   const worker = createLearningModeActivation()
-  jest.mocked(chrome.runtime.sendMessage).mockImplementation(worker.handle)
+  jest.mocked(chrome.runtime.sendMessage).mockImplementation(request =>
+    worker.handle(request, 'popup-document')
+  )
   return worker
 }
 
@@ -20,6 +22,82 @@ beforeEach(() => {
   jest.clearAllMocks()
   execute.mockResolvedValue([top])
   send.mockResolvedValue({ success: true })
+})
+
+it.each([
+  ['content', 'document'],
+  ['superseded content', 'none'],
+  ['success without a receipt', 'none'],
+  ['injection-blocked', 'document'],
+  ['tab transport', 'document'],
+  ['runtime transport', 'document'],
+] as const)('keeps %s separate from feedback eligibility', async (scenario, eligibility) => {
+  const worker = startWorker()
+  const contentFailure = { success: false, reason: 'unsupported-page' }
+  const attemptId = 'run'
+  let failure: string | undefined
+  switch (scenario) {
+    case 'content':
+    case 'superseded content':
+      failure = 'content'
+      send.mockResolvedValueOnce({
+        ...contentFailure, attemptId,
+        ...(scenario === 'superseded content' && { currentness: 'superseded' }),
+      }).mockResolvedValue({ currentness: 'current' })
+      break
+    case 'success without a receipt':
+      send.mockResolvedValueOnce({ success: true }).mockResolvedValue({ currentness: 'superseded' })
+      break
+    case 'injection-blocked':
+      failure = 'injection-blocked'
+      send.mockRejectedValueOnce(new Error('Receiving end does not exist'))
+      execute.mockImplementation(async request => {
+        if (request.target.documentIds) throw new Error('Cannot access page')
+        return [top]
+      })
+      break
+    case 'tab transport':
+      failure = 'transport'
+      send.mockRejectedValueOnce(new Error('The message port closed'))
+      break
+    case 'runtime transport':
+      failure = 'transport'
+      jest.mocked(chrome.runtime.sendMessage).mockImplementation(request => {
+        if (request.operation === 'complete') throw new Error('Lost worker reply')
+        return worker.handle(request)
+      })
+      break
+  }
+  const action = captureLearningModeAction(origin)
+  const outcome = failure ? { kind: 'failure', failure } : { kind: 'success' }
+  expect(await action.complete()).toMatchObject({ ...outcome, eligibility })
+  worker.invalidateTab(7)
+  expect(await action.publication()).toMatchObject({ ...outcome, eligibility: 'none' })
+})
+
+it.each([
+  ['popup', undefined, 'popup-local'],
+  ['shortcut', undefined, 'none'],
+  ['popup', 'original', 'none'],
+] as const)('limits denied discovery feedback for %s with original ID %s', async (source, documentId, eligibility) => {
+  startWorker()
+  execute.mockRejectedValueOnce(new Error('Cannot access a chrome:// URL'))
+  const action = captureLearningModeAction({ ...origin, source, documentId })
+  expect(await action.complete()).toEqual({
+    kind: 'failure', failure: 'injection-blocked', eligibility,
+  })
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('cannot downgrade the browser ID when discovery has no local evidence', async () => {
+  const worker = startWorker()
+  execute.mockResolvedValueOnce([{ ...top, result: {} }])
+  const action = captureLearningModeAction({ ...origin, source: 'popup' }, async request => {
+    if (request.operation === 'complete') throw new Error('Lost worker reply')
+    return worker.handle(request, 'popup-document')
+  })
+  expect(await action.complete()).toEqual({ kind: 'failure', failure: 'transport', eligibility: 'none' })
+  expect(send).not.toHaveBeenCalled()
 })
 
 it.each(['observed navigation', 'missing browser ID', 'missing local evidence', 'different known document'])(
@@ -54,6 +132,54 @@ const interruptions: [string, (worker: Worker, first: Action) => unknown][] = [
   }],
   ['worker restart', startWorker],
 ]
+
+it.each(interruptions)('withdraws popup-local publication after %s', async (_name, interrupt) => {
+  const worker = startWorker()
+  execute.mockRejectedValueOnce(new Error('Cannot access a chrome:// URL'))
+  const action = captureLearningModeAction({ ...origin, source: 'popup' })
+  expect(await action.complete()).toMatchObject({ eligibility: 'popup-local' })
+  await interrupt(worker, action)
+  expect(await action.publication()).toEqual({
+    kind: 'failure', failure: 'injection-blocked', eligibility: 'none',
+  })
+})
+
+it('checks ordering again after an asynchronous run receipt', async () => {
+  const worker = startWorker()
+  const checking = deferred<void>()
+  const receipt = deferred<{ currentness: 'current' }>()
+  send.mockResolvedValueOnce({ success: true }).mockImplementationOnce(() => {
+    checking.resolve()
+    return receipt.promise
+  })
+  const action = captureLearningModeAction(origin)
+  const completion = action.complete()
+  await checking.promise
+  worker.invalidateTab(7)
+  receipt.resolve({ currentness: 'current' })
+  expect(await completion).toMatchObject({ kind: 'success', eligibility: 'none' })
+})
+
+it('does not expose a popup result that arrives after its lifetime ends', async () => {
+  const worker = startWorker()
+  const checked = deferred<void>()
+  const delivery = deferred<void>()
+  execute.mockRejectedValueOnce(new Error('Cannot access a chrome:// URL'))
+  const action = captureLearningModeAction({ ...origin, source: 'popup' }, async request => {
+    const reply = await worker.handle(request, 'popup-document')
+    if (request.operation === 'publish') {
+      checked.resolve()
+      await delivery.promise
+    }
+    return reply
+  })
+  expect(await action.complete()).toMatchObject({ eligibility: 'popup-local' })
+  const publication = action.publication()
+  await checked.promise
+  await action.invalidate()
+  delivery.resolve()
+  expect(await publication).toMatchObject({ eligibility: 'none' })
+})
 
 it.each(interruptions)('refuses a request delayed in eligibility after %s', async (_name, interrupt) => {
   const worker = startWorker()
@@ -107,21 +233,30 @@ it.each([['ready', 3], ['invalidated before loading', 1], ['invalidated while lo
         })
       }
 
-      const enabled = captureLearningModeAction(origin).enable()
+      const action = captureLearningModeAction(origin)
+      const exhausted = outcome === 'exhausted'
+      const enabled = exhausted ? action.complete() : action.enable()
       await started.promise
       if (expectedSends === 1) worker.invalidateTab(7)
       loader.resolve([])
       await jest.runAllTimersAsync()
 
-      expect(await enabled).toEqual(outcome === 'ready' ? { success: true } : undefined)
+      expect(await enabled).toEqual(exhausted
+        ? { kind: 'failure', failure: 'receiver-exhausted', eligibility: 'document' }
+        : outcome === 'ready' ? { success: true } : undefined)
+      if (exhausted) {
+        worker.invalidateTab(7)
+        expect(await action.publication()).toMatchObject({ failure: 'receiver-exhausted', eligibility: 'none' })
+      }
       const launched = outcome !== 'invalidated before loading'
-      expect(execute.mock.calls.slice(1).map(([request]) => request.target))
+      const bootstrap = execute.mock.calls.slice(1, exhausted ? -1 : undefined)
+      expect(bootstrap.map(([request]) => request.target))
         .toEqual(Array(launched ? 3 : 2).fill({ tabId: 7, documentIds: ['original'] }))
       expect(send).toHaveBeenCalledTimes(expectedSends)
       expect(send).toHaveBeenLastCalledWith(
-        7, { action: 'activateLearningMode', approval }, { documentId: 'original' }
+        7, { action: 'activateLearningMode', approval, ...(exhausted && { activationId: expect.any(String) }) }, { documentId: 'original' }
       )
-      expect(execute.mock.lastCall?.[0].args?.[0]).toBe(launched ? 'cancel' : 'release')
+      expect(bootstrap.at(-1)?.[0].args?.[0]).toBe(launched ? 'cancel' : 'release')
     } finally {
       jest.useRealTimers()
     }

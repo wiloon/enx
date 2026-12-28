@@ -99,7 +99,9 @@ import {
 } from './spaRebuild'
 import {
   matchesActivationEvidence,
+  sameActivationNavigation,
   type ActivationDocumentScope,
+  type ActivationEvidence,
 } from '@/lib/learningModeActivation'
 import type { EnxRunMetadata } from '@/lib/enableLearningMode'
 import { createInitialRunner } from './initialRun'
@@ -2019,8 +2021,16 @@ let attemptNavigationGeneration = 0
 const advanceAttemptNavigation = (event: NavigateEvent) => {
   if (shouldHandleTweetNavigate(event)) attemptNavigationGeneration++
 }
-let latestAttempt: { id: string; isCurrent: () => boolean } | undefined
-const captureRunAttempt = (token: number, accepted: boolean) => {
+let latestAttempt: {
+  id: string
+  activationId?: string
+  isCurrent: () => boolean
+} | undefined
+const captureRunAttempt = (
+  token: number,
+  accepted: boolean,
+  activation?: { id: string; approval: ActivationEvidence }
+) => {
   if (accepted && !attemptNavigation && window.navigation) {
     attemptNavigation = window.navigation
     attemptNavigation.addEventListener('navigate', advanceAttemptNavigation)
@@ -2036,8 +2046,10 @@ const captureRunAttempt = (token: number, accepted: boolean) => {
     learningModeOwner.isCurrent(token) &&
     navigation === attemptNavigationGeneration &&
     documentGeneration === locateNavigationGeneration &&
-    url === window.location.href.split('#', 1)[0]
-  if (accepted) latestAttempt = { id, isCurrent }
+    url === window.location.href.split('#', 1)[0] &&
+    (!activation ||
+      sameActivationNavigation(activation.approval, activationScope.enxActivationNavigation))
+  if (accepted) latestAttempt = { id, activationId: activation?.id, isCurrent }
   return (): EnxRunMetadata => ({
     attemptId: id,
     currentness: isCurrent() ? 'current' : 'superseded',
@@ -2097,7 +2109,10 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     case 'validateEnxRun':
       sendResponse({
         currentness:
-          latestAttempt?.id === request.attemptId && latestAttempt?.isCurrent()
+          latestAttempt?.isCurrent() &&
+          (request.activationId != null || request.attemptId != null) &&
+          (request.activationId == null || latestAttempt.activationId === request.activationId) &&
+          (request.attemptId == null || latestAttempt.id === request.attemptId)
             ? 'current'
             : 'superseded',
       })
@@ -2132,7 +2147,10 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       articleChoice.abandon()
       userTurnedLearningModeOff = false
       const token = conditional ? captured : learningModeOwner.authorize()
-      const metadata = captureRunAttempt(token, window.parent === window)
+      const activation = request.action === 'activateLearningMode' && request.activationId
+        ? { id: request.activationId, approval: request.approval }
+        : undefined
+      const metadata = captureRunAttempt(token, window.parent === window, activation)
       // ADR-010 Decision 1: an adapter can match the host but declare the
       // current page out of scope (X list/timeline pages vs a tweet detail
       // page). Abort with the adapter's message rather than silently doing

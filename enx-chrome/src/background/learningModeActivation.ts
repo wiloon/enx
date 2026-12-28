@@ -5,10 +5,13 @@ import {
 } from '@/lib/enableLearningMode'
 import {
   sameActivationEvidence,
+  sameActivationNavigation,
   type ActivationEvidence,
   type ActivationMessage,
   type ActivationOrigin,
+  type ActivationOutcome,
   type ActivationReply,
+  type ActivationResult,
 } from '@/lib/learningModeActivation'
 import { sendToTab } from '@/lib/messaging'
 import {
@@ -20,7 +23,21 @@ interface Action {
   order: number
   tabId?: number
   windowId?: number
-  bound?: { documentId: string; approval: ActivationEvidence }
+  documentId?: string
+  approval?: ActivationEvidence
+  popupDocumentId?: string
+  discoveryDenied?: boolean
+  completion?: Promise<ActivationOutcome>
+}
+
+const cancelledOutcome: ActivationOutcome = { kind: 'cancelled' }
+const transportFailure: ActivationOutcome = {
+  kind: 'failure',
+  failure: 'transport',
+}
+const injectionBlocked: ActivationOutcome = {
+  kind: 'failure',
+  failure: 'injection-blocked',
 }
 
 // All ordering mutations and the final dispatch run synchronously in the
@@ -61,20 +78,34 @@ export function createLearningModeActivation() {
     return tabId
   }
 
-  const capture = async (id: string, origin: ActivationOrigin) => {
+  const capture = async (
+    id: string,
+    origin: ActivationOrigin,
+    popupDocumentId?: string
+  ) => {
     if (cancelled.delete(id)) return
-    const action: Action = { order: ++sequence, windowId: origin.windowId }
+    const action: Action = {
+      order: ++sequence,
+      windowId: origin.windowId,
+      documentId: origin.documentId,
+      popupDocumentId: origin.source === 'popup' ? popupDocumentId : undefined,
+    }
     actions.set(id, action)
+    const activeTab = async () =>
+      chrome.tabs.query({
+        active: true,
+        ...(origin.windowId === undefined
+          ? { lastFocusedWindow: true }
+          : { windowId: origin.windowId }),
+      })
+    let tabQueryFailed = false
     const binding =
       origin.tabId === undefined &&
-      chrome.tabs
-        .query({
-          active: true,
-          ...(origin.windowId === undefined
-            ? { lastFocusedWindow: true }
-            : { windowId: origin.windowId }),
+      activeTab()
+        .catch(() => {
+          tabQueryFailed = true
+          return []
         })
-        .catch(() => [])
         .then(([tab]) => {
           action.windowId = tab?.windowId ?? origin.windowId
           return bindTab(id, action, tab?.id)
@@ -83,10 +114,14 @@ export function createLearningModeActivation() {
     const tabId = binding
       ? await binding.finally(() => unbound.delete(action))
       : bindTab(id, action, origin.tabId)
+    if (tabQueryFailed) return transportFailure
     if (tabId === undefined || actions.get(id) !== action) return
-    const top = (await browser.probe(tabId, true, true).catch(() => [])).find(
-      frame => frame.frameId === 0
-    )
+    const top = (
+      await browser.probe(tabId, true, true).catch(() => {
+        action.discoveryDenied = true
+        return []
+      })
+    ).find(frame => frame.frameId === 0)
     if (!top || actions.get(id) !== action) return
     const expected = origin.evidence
     const actual = top.activation
@@ -98,45 +133,120 @@ export function createLearningModeActivation() {
       actions.delete(id)
       return
     }
-    if (actual) action.bound = { documentId: top.documentId, approval: actual }
+    action.documentId = top.documentId
+    action.approval = actual
   }
 
-  const whenCurrent = async <T>(id: string, action: Action, run: () => T) => {
+  const whenCurrent = async <T>(
+    id: string,
+    action: Action,
+    run: () => T
+  ): Promise<Awaited<T> | undefined> => {
     while (actions.get(id) === action) {
       // A newer capture selecting its tab may be for this same tab.
       const newer = [...unbound].filter(
         ([pending]) => pending.order > action.order
       )
-      if (!newer.length) return run()
+      if (!newer.length) return await run()
       await Promise.allSettled(newer.map(([, binding]) => binding))
     }
   }
 
-  const enable = async (id: string, action: Action) => {
-    const { tabId, bound } = action
-    if (tabId === undefined || !bound) return
-    const { documentId, approval } = bound
+  const enable = async (
+    id: string,
+    action: Action,
+    correlate: boolean
+  ): Promise<ActivationOutcome> => {
+    const { tabId, documentId, approval } = action
+    if (tabId === undefined || !documentId || !approval) {
+      return action.discoveryDenied ? injectionBlocked : cancelledOutcome
+    }
     // Issuing the exact-document message is the admission point. No worker
     // check after it can revoke a message already in flight.
     const dispatch = () =>
-      whenCurrent(id, action, () =>
-        sendToTab(
+      whenCurrent(id, action, async (): Promise<ActivationOutcome> => {
+        const response = await sendToTab(
           tabId,
-          { action: 'activateLearningMode', approval },
+          {
+            action: 'activateLearningMode',
+            approval,
+            ...(correlate && { activationId: id }),
+          },
           { documentId }
         )
-      )
-    try {
-      return await dispatch()
-    } catch (error) {
-      if (!isNoReceiverError(error)) throw error
-    }
-    return whenCurrent(id, action, () =>
-      withExplicitBootstrap(tabId, documentId, async inject => {
-        if (!(await whenCurrent(id, action, inject))) return
-        return retryContentReceiver(dispatch, () => undefined)
+        if (!response) return transportFailure
+        return response.success
+          ? { kind: 'success', response }
+          : { kind: 'failure', failure: 'content', response }
       })
+    try {
+      return (await dispatch()) ?? cancelledOutcome
+    } catch (error) {
+      if (!isNoReceiverError(error)) return transportFailure
+    }
+    const outcome = await whenCurrent(id, action, () =>
+      withExplicitBootstrap(tabId, documentId, async inject => {
+        if (!(await whenCurrent(id, action, inject))) return cancelledOutcome
+        return retryContentReceiver<ActivationOutcome | undefined>(
+          dispatch,
+          () => ({
+            kind: 'failure',
+            failure: 'receiver-exhausted',
+          })
+        ).catch(() => transportFailure)
+      }).catch(() => injectionBlocked)
     )
+    return outcome ?? cancelledOutcome
+  }
+
+  const eligibility = async (
+    id: string,
+    action: Action,
+    outcome: ActivationOutcome,
+    popupDocumentId?: string
+  ): Promise<ActivationResult['eligibility']> => {
+    if (outcome.kind === 'cancelled') return 'none'
+    const { tabId, documentId, approval } = action
+    if (tabId === undefined || outcome.response?.currentness === 'superseded')
+      return 'none'
+    if (!documentId) {
+      return outcome.kind === 'failure' &&
+        popupDocumentId &&
+        popupDocumentId === action.popupDocumentId
+        ? 'popup-local'
+        : 'none'
+    }
+    if (!approval) return 'none'
+    const top = (await browser.probe(tabId, true, true).catch(() => [])).find(
+      frame => frame.frameId === 0
+    )
+    const actual = top?.activation
+    if (
+      top?.documentId !== documentId ||
+      !actual ||
+      !sameActivationNavigation(approval, actual)
+    ) {
+      return 'none'
+    }
+    const attemptId = outcome.response?.attemptId
+    if (
+      outcome.kind === 'failure' &&
+      outcome.failure !== 'content' &&
+      attemptId === undefined &&
+      sameActivationEvidence(approval, actual)
+    ) {
+      return 'document'
+    }
+    try {
+      const receipt = await sendToTab(
+        tabId,
+        { action: 'validateEnxRun', activationId: id, attemptId },
+        { documentId }
+      )
+      return receipt?.currentness === 'current' ? 'document' : 'none'
+    } catch {
+      return 'none'
+    }
   }
 
   return {
@@ -156,7 +266,10 @@ export function createLearningModeActivation() {
         }
       }
     },
-    async handle(request: ActivationMessage): Promise<ActivationReply> {
+    async handle(
+      request: ActivationMessage,
+      popupDocumentId?: string
+    ): Promise<ActivationReply> {
       const { id, operation } = request
       if (operation === 'disable') {
         invalidateTab(request.tabId)
@@ -167,14 +280,47 @@ export function createLearningModeActivation() {
         if (!actions.delete(id)) cancelled.add(id)
         return {}
       }
-      if (operation === 'capture') await capture(id, request.origin)
+      if (operation === 'capture') {
+        const failure = await capture(id, request.origin, popupDocumentId)
+        if (failure) return { result: { ...failure, eligibility: 'none' } }
+      }
       const action = actions.get(id)
       if (!action || (operation !== 'capture' && request.epoch !== epoch)) {
         return { identity: 'invalid' }
       }
-      const identity = action.bound ? 'verified' : 'unknown'
-      if (operation !== 'enable') return { epoch, identity }
-      return { epoch, identity, response: await enable(id, action) }
+      const identity = action.approval ? 'verified' : 'unknown'
+      if (operation === 'enable') {
+        const outcome = await enable(id, action, false)
+        return {
+          epoch,
+          identity,
+          response: 'response' in outcome ? outcome.response : undefined,
+        }
+      }
+      if (operation !== 'complete' && operation !== 'publish')
+        return { epoch, identity }
+      if (operation === 'complete')
+        action.completion ??= enable(id, action, true)
+      const outcome = (await action.completion) ?? cancelledOutcome
+      const reported =
+        operation === 'publish' && request.transportFailed
+          ? transportFailure
+          : outcome
+      const checked = await whenCurrent(id, action, () =>
+        eligibility(
+          id,
+          action,
+          outcome.kind === 'cancelled' ? reported : outcome,
+          popupDocumentId
+        )
+      )
+      return (
+        (await whenCurrent(id, action, () => ({
+          epoch,
+          identity,
+          result: { ...reported, eligibility: checked ?? 'none' },
+        }))) ?? { result: { ...reported, eligibility: 'none' } }
+      )
     },
   }
 }

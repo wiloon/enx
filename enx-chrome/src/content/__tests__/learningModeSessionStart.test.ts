@@ -154,6 +154,58 @@ it('commits an in-flight approval with current local evidence after worker resta
   expect(await enabled).toMatchObject({ success: true, currentness: 'current' })
 })
 
+it('validates only the accepted activation by its action ID without a reply', async () => {
+  grantBootstrapIntent('set')
+  const send = await load()
+  releaseChoice()
+  const approval = readDocumentDiscoveryMarker('', true).activation
+  await send({ action: 'activateLearningMode', approval, activationId: 'accepted' })
+  const validate = (activationId: string, attemptId?: string) =>
+    send({ action: 'validateEnxRun', activationId, attemptId })
+  expect(await validate('accepted')).toEqual({ currentness: 'current' })
+  expect(await validate('accepted', 'wrong-attempt')).toEqual({ currentness: 'superseded' })
+  expect(await validate('other')).toEqual({ currentness: 'superseded' })
+  await send({ action: 'enxRun' })
+  expect(await validate('accepted')).toEqual({ currentness: 'superseded' })
+})
+
+it.each([
+  ['lost reply', 'SPA navigation'],
+  ['missing attempt ID', 'automatic owner'],
+  ['missing attempt ID', 'article-choice owner'],
+] as const)('rechecks an accepted activation with %s after %s', async (reply, change) => {
+  grantBootstrapIntent('set')
+  const send = change === 'article-choice owner' ? await loadContentScript({}) : await load()
+  releaseChoice()
+  jest.mocked(chrome.scripting.executeScript).mockImplementation(async () => [
+    { frameId: 0, documentId: 'original', result: readDocumentDiscoveryMarker('', true) },
+  ])
+  jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, request) => {
+    const response = await send(request)
+    if (request.action !== 'activateLearningMode') return response
+    if (reply === 'lost reply') throw new Error('The message port closed')
+    const { success, completed } = response
+    return { success, completed }
+  })
+  const worker = createLearningModeActivation()
+  const action = captureLearningModeAction({ tabId: 7 }, message => worker.handle(message))
+  expect(await action.complete()).toMatchObject({
+    ...(reply === 'lost reply' ? { kind: 'failure', failure: 'transport' } : { kind: 'success' }),
+    eligibility: 'document',
+  })
+  if (change === 'SPA navigation') {
+    for (const listener of navigation.listeners) {
+      listener({ destination: { url: '/other' }, hashChange: false } as NavigateEvent)
+    }
+  } else {
+    const replacement = await send({ action: change === 'automatic owner'
+      ? 'autoEnableOnSignInReturn'
+      : 'useAutomaticArticle' })
+    expect(replacement.success).toBe(true)
+  }
+  expect(await action.publication()).toMatchObject({ eligibility: 'none' })
+})
+
 it.each(['ordinary', 'cancelled explicit loader'])(
   'starts ordinary auto-enable only for an ordinary bundle startup (%s)',
   async startup => {

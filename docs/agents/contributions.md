@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-28 — Learning-mode publication (#2256)
+
+**Agent** — Codex
+
+**Lesson** — Keep the browser document ID when local evidence is unavailable. After dispatch, validate the action receipt against the current run owner and navigation, then check worker ordering again before returning publication eligibility.
+
 ## 2026-12-28 — WeChat trial identity (#2078)
 
 **Agent** — Codex
