@@ -14,7 +14,13 @@ import {
   wordLookupPosts,
 } from './helpers'
 
-const cases = [
+const cases: Array<{
+  path: string
+  selector: string
+  word: string
+  paginated: boolean
+  spread?: 'same' | 'cross'
+}> = [
   {
     path: '/sentence-pairs.html',
     selector: '#pairs',
@@ -99,6 +105,9 @@ for (const { path, selector, word, paginated, spread } of cases) {
     const lookups = await wordLookupPosts(context)
     const definitions = await dictionaryReads(context)
     const locate = panel.getByRole('button', { name: 'Locate in article' })
+    const unavailable = panel.getByRole('status').filter({
+      hasText: /^Sentence location unavailable\.$/,
+    })
     await locate.click()
     await page.bringToFront()
     expect(await activeSentenceText(page)).toBe(sentence)
@@ -187,9 +196,7 @@ for (const { path, selector, word, paginated, spread } of cases) {
       })
       await locate.click()
       await page.bringToFront()
-      await expect(panel.getByRole('status')).toHaveText(
-        'Sentence location unavailable.'
-      )
+      await expect(unavailable).toBeVisible()
       await expect
         .poll(() => article.evaluate(el => [el.scrollLeft, window.scrollY]))
         .toEqual([0, 37])
@@ -200,9 +207,7 @@ for (const { path, selector, word, paginated, spread } of cases) {
     await enableLearningMode(page, extensionId)
     await locate.click()
     await expect(locate).toBeEnabled()
-    await expect(panel.getByRole('status')).toHaveText(
-      'Sentence location unavailable.'
-    )
+    await expect(unavailable).toBeVisible()
     await expect.poll(mark).toBe(false)
   })
 }
