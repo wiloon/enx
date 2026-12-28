@@ -40,7 +40,6 @@ export default function TermsPage() {
       title="Terms of Service"
       intro={`These terms are the agreement between you and ${L.operator}, ${cn ? 'which runs' : 'the individual who runs'} ${L.siteName}. Using the service means you accept them.`}
       locale="en"
-      enHref="/terms"
       chineseGoverns
     >
       <Section heading={numbered('The service')}>

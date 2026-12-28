@@ -54,7 +54,6 @@ export default function RefundPolicyZhPage() {
   return (
     <LegalPage
       locale="zh"
-      enHref="/refund"
       title="退款政策"
       intro={
         cn

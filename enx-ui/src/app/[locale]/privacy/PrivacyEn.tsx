@@ -137,7 +137,6 @@ export default function PrivacyPolicyPage() {
       title="Privacy Policy"
       intro={`${name} is a reading tool, which means it sees what you read. This page explains exactly how much of that we keep — and how much we deliberately throw away.`}
       locale="en"
-      enHref="/privacy"
       chineseGoverns
       lastUpdated={LEGAL.privacyPolicyDate}
     >

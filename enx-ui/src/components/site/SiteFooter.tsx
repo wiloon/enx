@@ -9,12 +9,11 @@ import {
   currentEdition,
   reviewMode,
   currentUiDefaultLanguage,
-  offeredUiLanguages,
   themeSwitchEnabled,
 } from '@/lib/runtimeEnv'
 import { editionLegal } from '@/lib/legal'
 import { SITE } from '@/lib/site'
-import { hrefInUiLanguage, offersLanguageChoice } from '@/lib/uiLanguage'
+import { hrefInUiLanguage } from '@/lib/uiLanguage'
 import FeedbackEntry from './FeedbackEntry'
 import LogoMark from './LogoMark'
 import ThemeSwitch from './ThemeSwitch'
@@ -159,23 +158,6 @@ export default function SiteFooter({
                 {t('dataSources')}
               </Link>
             </li>
-            {offersLanguageChoice(offeredUiLanguages()) && (
-              <li>
-                {/* One link is enough: each legal page carries its own
-                    language switch, so this only has to get the reader to
-                    the set in the other language. */}
-                <Link
-                  href={hrefInUiLanguage(
-                    '/terms',
-                    language === 'zh' ? 'en' : 'zh',
-                    defaultLanguage
-                  )}
-                  className="hover:text-foreground"
-                >
-                  {t('otherLanguageTerms')}
-                </Link>
-              </li>
-            )}
           </ul>
         </div>
       </div>

@@ -79,7 +79,6 @@ export default function RefundPolicyPage() {
           : `If ${L.siteName} isn't working out for you, we would rather give you your money back than keep it. Here are the rules, written down in advance so you can hold us to them.`
       }
       locale="en"
-      enHref="/refund"
       chineseGoverns
     >
       {!cn && (

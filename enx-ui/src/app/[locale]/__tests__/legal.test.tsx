@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react'
 import * as privacyRoute from '../privacy/page'
 import * as termsRoute from '../terms/page'
 import * as refundRoute from '../refund/page'
+import * as dataSourcesRoute from '../data-sources/page'
 import PrivacyPolicyPage from '../privacy/PrivacyEn'
 import TermsPage from '../terms/TermsEn'
 import RefundPolicyPage from '../refund/RefundEn'
@@ -573,7 +574,7 @@ describe('Refund Policy', () => {
 })
 
 describe('site footer', () => {
-  it('links all three legal pages, because reviewers go looking for them', () => {
+  it('links to the English legal pages on an English-default deployment', () => {
     renderWithIntl(<SiteFooter />)
 
     expect(
@@ -590,10 +591,9 @@ describe('site footer', () => {
       'href',
       '/data-sources'
     )
-    expect(screen.getByRole('link', { name: '中文条款' })).toHaveAttribute(
-      'href',
-      '/zh/terms'
-    )
+    expect(
+      screen.queryByRole('link', { name: '中文条款' })
+    ).not.toBeInTheDocument()
   })
 
   // ADR-096: on a /zh page the footer is Chinese and its legal links stay in
@@ -617,10 +617,9 @@ describe('site footer', () => {
       'href',
       '/zh/data-sources'
     )
-    expect(screen.getByRole('link', { name: 'English terms' })).toHaveAttribute(
-      'href',
-      '/terms'
-    )
+    expect(
+      screen.queryByRole('link', { name: 'English terms' })
+    ).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: '价格' })).toHaveAttribute(
       'href',
       '/zh/pricing'
@@ -634,7 +633,7 @@ describe('with a Chinese-default deployment', () => {
   beforeEach(() => setRuntimeEnv({ UI_DEFAULT_LANGUAGE: 'zh' }))
   afterEach(() => setRuntimeEnv({}))
 
-  it('links the Chinese footer to unprefixed pages and the English terms under /en', () => {
+  it('links the Chinese footer to unprefixed legal pages', () => {
     renderWithIntl(<SiteFooter />, 'zh')
 
     expect(screen.getByRole('link', { name: '隐私政策' })).toHaveAttribute(
@@ -649,22 +648,27 @@ describe('with a Chinese-default deployment', () => {
       'href',
       '/pricing'
     )
-    expect(screen.getByRole('link', { name: 'English terms' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '用户协议' })).toHaveAttribute(
       'href',
-      '/en/terms'
+      '/terms'
     )
+    expect(
+      screen.queryByRole('link', { name: 'English terms' })
+    ).not.toBeInTheDocument()
   })
 
-  it('links the English footer under /en and the Chinese terms unprefixed', () => {
+  it('links the English footer to legal pages under /en', () => {
     renderWithIntl(<SiteFooter />)
 
     expect(
       screen.getByRole('link', { name: 'Privacy Policy' })
     ).toHaveAttribute('href', '/en/privacy')
-    expect(screen.getByRole('link', { name: '中文条款' })).toHaveAttribute(
-      'href',
-      '/terms'
-    )
+    expect(
+      screen.getByRole('link', { name: 'Terms of Service' })
+    ).toHaveAttribute('href', '/en/terms')
+    expect(
+      screen.queryByRole('link', { name: '中文条款' })
+    ).not.toBeInTheDocument()
   })
 
   it.each([
@@ -672,35 +676,20 @@ describe('with a Chinese-default deployment', () => {
     ['terms', TermsPage, TermsZhPage],
     ['refund', RefundPolicyPage, RefundPolicyZhPage],
     ['data-sources', DataSourcesPage, DataSourcesZhPage],
-  ])(
-    '%s links straight to the other language and keeps its own links in language',
-    (name, En, Zh) => {
-      const en = render(<En />)
-      expect(screen.getByRole('link', { name: /Chinese/ })).toHaveAttribute(
-        'href',
-        `/${name}`
-      )
-      const enHrefs = Array.from(en.container.querySelectorAll('main a'))
-        .map((a) => a.getAttribute('href') ?? '')
-        .filter((href) => href.startsWith('/'))
-      expect(enHrefs.filter((href) => !href.startsWith('/en/'))).toEqual([
-        `/${name}`,
-      ])
-      en.unmount()
+  ])('%s keeps its document links in the current language', (_name, En, Zh) => {
+    const en = render(<En />)
+    const enHrefs = Array.from(en.container.querySelectorAll('main a'))
+      .map((a) => a.getAttribute('href') ?? '')
+      .filter((href) => href.startsWith('/'))
+    expect(enHrefs.filter((href) => !href.startsWith('/en/'))).toEqual([])
+    en.unmount()
 
-      const zh = render(<Zh />)
-      expect(screen.getByRole('link', { name: /英文/ })).toHaveAttribute(
-        'href',
-        `/en/${name}`
-      )
-      const zhHrefs = Array.from(zh.container.querySelectorAll('main a'))
-        .map((a) => a.getAttribute('href') ?? '')
-        .filter((href) => href.startsWith('/'))
-      expect(zhHrefs.filter((href) => href.startsWith('/en/'))).toEqual([
-        `/en/${name}`,
-      ])
-    }
-  )
+    const zh = render(<Zh />)
+    const zhHrefs = Array.from(zh.container.querySelectorAll('main a'))
+      .map((a) => a.getAttribute('href') ?? '')
+      .filter((href) => href.startsWith('/'))
+    expect(zhHrefs.filter((href) => href.startsWith('/en/'))).toEqual([])
+  })
 })
 
 describe('launch blockers', () => {
@@ -745,14 +734,23 @@ describe('bilingual legal pages', () => {
     }
   )
 
-  it.each(pairs)('%s links to the other language', (_n, En, Zh) => {
-    const en = render(<En />)
-    expect(screen.getByRole('link', { name: /Chinese/ })).toBeInTheDocument()
-    en.unmount()
-
-    render(<Zh />)
-    expect(screen.getByRole('link', { name: /英文/ })).toBeInTheDocument()
-  })
+  describe.each(['privacy', 'terms', 'refund', 'data-sources'] as const)(
+    '%s route',
+    (name) => {
+      it.each([
+        ['en', 'Read this page in Chinese'],
+        ['zh', '用英文阅读本页'],
+      ] as const)(
+        'omits the title language switch in %s',
+        async (locale, switchLabel) => {
+          const { main } = await renderRoute(name, locale)
+          expect(
+            within(main).queryByRole('link', { name: switchLabel })
+          ).not.toBeInTheDocument()
+        }
+      )
+    }
+  )
 
   it.each([
     [
@@ -995,10 +993,11 @@ describe('bilingual legal pages', () => {
 type LegalName = 'privacy' | 'terms' | 'refund'
 type PageLocale = 'zh' | 'en'
 
-const cnRoutes = {
+const legalRoutes = {
   privacy: privacyRoute,
   terms: termsRoute,
   refund: refundRoute,
+  'data-sources': dataSourcesRoute,
 }
 
 const cnPages: [LegalName, PageLocale][] = [
@@ -1010,11 +1009,11 @@ const cnPages: [LegalName, PageLocale][] = [
   ['refund', 'en'],
 ]
 
-async function renderRoute(name: LegalName, locale: PageLocale) {
-  const element = await cnRoutes[name].default({
+async function renderRoute(name: keyof typeof legalRoutes, locale: PageLocale) {
+  const element = await legalRoutes[name].default({
     params: Promise.resolve({ locale }),
   } as never)
-  const view = render(element)
+  const view = renderWithIntl(element, locale)
   const main = view.container.querySelector('main') as HTMLElement
   return { ...view, main }
 }
@@ -1090,26 +1089,9 @@ describe('China edition legal pages', () => {
   )
 
   it.each(cnPages)(
-    '%s (%s) links straight to the other language',
-    async (name, locale) => {
-      const { main } = await renderRoute(name, locale)
-
-      if (locale === 'en') {
-        expect(
-          within(main).getByRole('link', { name: /Chinese/ })
-        ).toHaveAttribute('href', `/${name}`)
-      } else {
-        expect(
-          within(main).getByRole('link', { name: /英文/ })
-        ).toHaveAttribute('href', `/en/${name}`)
-      }
-    }
-  )
-
-  it.each(cnPages)(
     '%s (%s) puts the filed site name in the metadata with canonical and alternates',
     async (name, locale) => {
-      const metadata = await cnRoutes[name].generateMetadata({
+      const metadata = await legalRoutes[name].generateMetadata({
         params: Promise.resolve({ locale }),
       } as never)
 

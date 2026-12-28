@@ -465,8 +465,7 @@ test.describe('/welcome in Chinese (signed out)', () => {
     const offline = await popup
     await expect(offline).toHaveURL(/\/help\/install\/offline$/)
     await expect(offline.locator('html')).toHaveAttribute('lang', 'en')
-    // The header and footer stay English (their only Chinese is the language
-    // switch's "简体中文" and the footer's "中文条款" link).
+    // The fresh English document also renders the shared header and footer in English.
     await expect(offline.getByRole('banner')).toContainText('How it works')
     await expect(offline.getByRole('contentinfo')).toContainText(
       'AI-assisted English reading in your browser.'
