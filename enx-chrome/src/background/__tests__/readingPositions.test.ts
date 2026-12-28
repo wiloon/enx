@@ -186,6 +186,7 @@ describe('pinned sentences', () => {
   it('reads the live document book without changing recency or filling in missing pins', async () => {
     const position = anchor('Chapter edition.', 200, CHAPTER_2)
     await settle(record(CHAPTER_BOOK, position))
+    await jest.advanceTimersByTimeAsync(1)
     const stored = clone(local)
     jest.mocked(chrome.scripting.executeScript).mockResolvedValue([
       { frameId: 0, documentId: 'current-document' },
