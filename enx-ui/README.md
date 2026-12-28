@@ -115,7 +115,28 @@ Set `AUTH_PROVIDER=logto` and configure a Traditional Web Application in Logto. 
 | `LOGTO_COOKIE_SECRET` | Server-only session encryption secret, at least 32 characters |
 | `LOGTO_API_RESOURCE` | API resource indicator, identical to enx-api `OIDC_AUDIENCE` |
 | `LOGTO_BASE_URL` | Canonical website origin, used for callback and logout |
+| `LOGTO_WECHAT_ENABLED` | Defaults to off when unset or `false`. Accepts only the exact values `true` and `false`. Direct WeChat selection requires `true`, `EDITION=cn` and `AUTH_PROVIDER=logto`. |
+| `LOGTO_WECHAT_IDP_NAME` | Required for direct WeChat selection. Use the configured WeChat Web connector's IdP name. The connector ID is a separate value. |
 
 Register `<LOGTO_BASE_URL>/auth/logto/callback` as the redirect URI and `<LOGTO_BASE_URL>/` as the post sign-out redirect URI. The SDK stores the session in an encrypted cookie and refreshes the resource token in a local route handler. Client requests to `/api/*` continue to relay to enx-api.
 
-China edition page enablement follows in #2099. Use an isolated HomeLab Logto application and test user for email/password sign-in. Complete #2077, #2078 and verify WeChat before enabling this provider in public China production.
+Both WeChat settings are server-only. The standard website sign-in and sign-up routes pass `directSignIn: { method: 'social', target: idpName }` to `handleSignIn` in `@logto/next` 5.0.3. The SDK serializes the option as `direct_sign_in=social:<IdP name>` and owns the callback, state, PKCE and cookies. With the flag off, the same routes use the generic hosted Logto experience. Use an isolated Logto deployment and test user for email/password sign-in.
+
+#### China WeChat rollout (#1952)
+
+Ship the web image with `LOGTO_WECHAT_ENABLED=false`. Public activation waits for #2077 lifecycle support, including #2519 revocation and #2518 admin safeguards, and verified unionid eligibility in #2078 after #2513. Keep the existing payment rollout gates.
+
+Once those prerequisites pass, access production Logto through SSH forwarding. Configure WeChat Web as the sole social connector and the sole sign-in and sign-up method in the hosted Sign-in experience. Leave email and phone collection optional and serve the Catglish logo from our domain. Keep email/password on the isolated deployment. The China extension opens hosted Logto directly, so its exposure follows the hosted settings.
+
+Enable direct selection using the same web image:
+
+```dotenv
+EDITION=cn
+AUTH_PROVIDER=logto
+LOGTO_WECHAT_ENABLED=true
+LOGTO_WECHAT_IDP_NAME=wechat-web
+```
+
+Replace `wechat-web` with the production connector's actual IdP name. In #1952, verify real QR authorization, the callback to catglish.net, authenticated API access and sign-out, and unchanged global Clerk website and extension behavior. Retain the access-token mappings `wechat_unionid: context.user.identities.wechat?.userId` and `name: context.user.name`. Confirm the real connector's identity target and verify the claim contains unionid rather than the openid fallback, without logging tokens or identifiers (ADR-036 Decisions 4 and 7).
+
+To roll back, set `LOGTO_WECHAT_ENABLED=false` before restoring an older web image and remove WeChat from the hosted Sign-in experience. Verify from signed-out standard website and China extension sessions that both omit WeChat.

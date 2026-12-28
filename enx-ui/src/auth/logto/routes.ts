@@ -1,6 +1,10 @@
 import LogtoClient, { getAccessToken } from '@logto/next/server-actions'
 import { NextRequest, NextResponse } from 'next/server'
-import { resolveLogtoConfig } from '@/lib/authProvider'
+import {
+  resolveLogtoConfig,
+  resolveLogtoWeChatIdpName,
+} from '@/lib/authProvider'
+import { resolveEdition } from '@/lib/edition'
 
 const headers = { 'Cache-Control': 'no-store' }
 const json = (data: unknown, status = 200) =>
@@ -23,7 +27,8 @@ function destination(baseUrl: string, input: string | null) {
 }
 
 export async function GET(request: NextRequest, { params }: RouteContext) {
-  if (process.env.AUTH_PROVIDER !== 'logto') return unavailable()
+  const authProvider = process.env.AUTH_PROVIDER
+  if (authProvider !== 'logto') return unavailable()
   const { action } = await params
   const config = resolveLogtoConfig(process.env)
   const client = new LogtoClient(config)
@@ -32,6 +37,11 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
     switch (action) {
       case 'sign-in':
       case 'sign-up': {
+        const wechatIdpName = resolveLogtoWeChatIdpName(
+          process.env,
+          resolveEdition(process.env.EDITION),
+          authProvider
+        )
         const { url } = await client.handleSignIn({
           redirectUri: callbackUri,
           postRedirectUri: destination(
@@ -39,6 +49,9 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
             request.nextUrl.searchParams.get('redirect_url')
           ),
           interactionMode: action === 'sign-up' ? 'signUp' : 'signIn',
+          ...(wechatIdpName
+            ? { directSignIn: { method: 'social', target: wechatIdpName } }
+            : {}),
         })
         return redirect(url)
       }

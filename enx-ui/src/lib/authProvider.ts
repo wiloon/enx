@@ -34,7 +34,30 @@ export function resolveAuthProvider(
 }
 
 // Shared by the standalone launcher and the server-side Logto route handlers.
-// Never include this configuration in RuntimeEnv (which is sent to browsers).
+// Keep the WeChat settings and Logto config out of the browser's RuntimeEnv.
+export function resolveLogtoWeChatIdpName(
+  env: Record<string, string | undefined>,
+  edition: string,
+  authProvider: AuthProviderName
+): string | undefined {
+  const enabled = env.LOGTO_WECHAT_ENABLED
+  if (enabled === undefined || enabled === 'false') return
+  if (enabled !== 'true') {
+    throw new Error(
+      'LOGTO_WECHAT_ENABLED must be unset or exactly "true" or "false"'
+    )
+  }
+  if (edition !== 'cn' || authProvider !== 'logto') return
+
+  const idpName = env.LOGTO_WECHAT_IDP_NAME
+  if (!idpName || idpName.trim() !== idpName) {
+    throw new Error(
+      'LOGTO_WECHAT_IDP_NAME is required for China Logto WeChat sign-in'
+    )
+  }
+  return idpName
+}
+
 export function resolveLogtoConfig(env: Record<string, string | undefined>) {
   const required = (name: string) => {
     const value = env[name]
