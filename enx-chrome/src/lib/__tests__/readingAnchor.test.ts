@@ -4,7 +4,7 @@ import {
   readingBook,
 } from '@/lib/readingAnchor'
 import { checkAnchor } from '@/lib/readingPositions'
-import { tomeshelfBookId, tomeshelfBookKey } from '@/lib/siteAdapters'
+import { resolveSiteAdapter, tomeshelfBookId, tomeshelfBookKey } from '@/lib/siteAdapters'
 
 const ARTICLE =
   'Sense and Sensibility The family of Dashwood had long been settled in Sussex. Their estate was large, and their residence was at Norland Park. The reader turns another page of the long story.'
@@ -150,6 +150,22 @@ describe('findReadingAnchor', () => {
 })
 
 describe('readingBook', () => {
+  it.each([
+    ['a/b/text/chapter-2?utm_source=feed#start', 'a/b/text', 'a/b/text/chapter-2'],
+    ['a/b/text/chapter-5/', 'a/b/text', 'a/b/text/chapter-5/'],
+    ['a/b/translator/text/chapter-5', 'a/b/translator/text', 'a/b/translator/text/chapter-5'],
+    ['a/other/text/chapter-5', 'a/other/text', 'a/other/text/chapter-5'],
+    ['a/b/text/single-page?edition=2#start', 'a/b/text/single-page?edition=2', 'a/b/text/single-page?edition=2'],
+  ])('identifies the Standard Ebooks edition for %s', (path, key, source) => {
+    const base = 'https://standardebooks.org/ebooks/'
+    const url = new URL(base + path)
+    const adapter = resolveSiteAdapter(url, { uiOrigins: [], rssxOrigins: [] })
+    expect(readingBook(adapter, url.href)).toEqual({
+      bookKey: base + key,
+      sourceUrl: base + source,
+    })
+  })
+
   it('keys the book by the normalized page address by default', () => {
     expect(
       readingBook({}, 'https://example.com/story?utm_source=x&id=7#chapter-2')

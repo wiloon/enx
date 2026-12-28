@@ -180,8 +180,7 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
    * The book's position for the signed-in user. Opening a book with a
    * position makes it the most recent; a miss creates nothing.
    */
-  const open = async (bookKey: unknown): Promise<OpenResult> => {
-    const userId = await currentUserId()
+  const openForUser = async (bookKey: unknown, userId: string | null): Promise<OpenResult> => {
     if (!userId) return { ok: false, code: 'signed-out' }
     if (typeof bookKey !== 'string') return { ok: true, position: null }
     return serialized(async () => {
@@ -196,7 +195,7 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     })
   }
 
-  return { record, flush, open }
+  return { record, flush, openForUser }
 }
 
 export type ReadingPositionWriter = ReturnType<

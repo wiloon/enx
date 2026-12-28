@@ -4,6 +4,7 @@
 // `epub:type` is a namespaced attribute, as on the real site.
 
 import path from 'path'
+import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'url'
 import type { BrowserContext, Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
@@ -20,6 +21,8 @@ const FIXTURES = path.join(
   'test-fixtures'
 )
 const BOOK = 'https://standardebooks.org/ebooks/carolyn-wells/the-gold-bag'
+const GRANTED_ORIGIN = 'https://www.standardebooks.org'
+const CHAPTER_BOOK = BOOK.replace('https://standardebooks.org', GRANTED_ORIGIN)
 const PAGES: Record<string, string> = {
   [`${BOOK}/text/single-page`]: 'standard-ebooks-single-page.xhtml',
   [`${BOOK}/text/chapter-1`]: 'standard-ebooks-chapter.xhtml',
@@ -112,6 +115,87 @@ async function readingDeltas(context: BrowserContext) {
       }[]
   )
 }
+
+test.describe('Standard Ebooks chapter resume', () => {
+  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  test.use({ seededHostGrant: GRANTED_ORIGIN + '/*' })
+
+  test('resumes in chapter five and keeps the single-page edition separate', async ({
+    context, page, signedIn: _signedIn,
+  }) => {
+    const chapter2 = CHAPTER_BOOK + '/text/chapter-2'
+    const chapter5 = CHAPTER_BOOK + '/text/chapter-5'
+    const single = CHAPTER_BOOK + '/text/single-page'
+    const chapter = await readFile(path.join(FIXTURES, 'standard-ebooks-chapter.xhtml'), 'utf8')
+    let changed = false
+    await context.route(GRANTED_ORIGIN + '/**', route => {
+      const url = route.request().url()
+      const contentType = 'application/xhtml+xml; charset=utf-8'
+      if (url === single) {
+        return route.fulfill({ path: path.join(FIXTURES, 'standard-ebooks-single-page.xhtml'), contentType })
+      }
+      const body = chapter
+        .replace('<p>The old', '<p style="margin: 120vh 0">The old')
+        .replace('swung', url === chapter2 ? 'glows' : changed ? 'shook' : 'swung')
+      return route.fulfill({ body, contentType })
+    })
+    await mockBackendFetch(context, {
+      wordData: { Id: 'w-stub', LoadCount: 3, Known: false },
+      reviewWords: [['lantern', 3]],
+    })
+    const [worker] = context.serviceWorkers()
+    await expect.poll(() => worker.evaluate(async () =>
+      (await chrome.scripting.getRegisteredContentScripts()).flatMap(script => script.matches ?? [])
+    )).toContain(GRANTED_ORIGIN + '/*')
+    const prompt = page.getByTestId('reading-position-prompt')
+    const open = async (url: string) => {
+      await page.goto(url, { waitUntil: 'domcontentloaded' })
+      await waitForContentScript(page)
+    }
+    const highlight = () => page.evaluate(() =>
+      Array.from(CSS.highlights.get('enx-active-sentence') ?? [], range => range.toString())
+    )
+    const centerOffset = () => page.locator('#chapter-1 p').evaluate(p => {
+      const box = p.getBoundingClientRect()
+      return Math.abs(box.top + box.height / 2 - innerHeight / 2)
+    })
+
+    await open(chapter5)
+    await expectClickOpens(page, '#chapter-1 p', 'swung')
+    await open(single)
+    await expect(prompt).toHaveCount(0)
+    await expectClickOpens(page, '#chapter-2 p', 'midnight')
+    await open(single)
+    await expect(prompt).toContainText('at midnight')
+
+    for (const end of ['keypress', 'click', 'missing']) {
+      changed = end === 'missing'
+      await open(chapter2)
+      await expect(prompt).toContainText('Chapter 5')
+      await expect(prompt).toContainText('The old lantern swung')
+      await prompt.getByRole('button', { name: /continue reading/i }).click()
+      await expect(page).toHaveURL(chapter5)
+      await expect.poll(centerOffset).toBeLessThan(3)
+      await expect(prompt).toHaveCount(0)
+      if (changed) {
+        await expect(page.getByTestId('reading-position-notice')).toContainText("Couldn't find your last sentence")
+        expect(await highlight()).toEqual([])
+      } else {
+        await expect.poll(highlight).toEqual(['The old lantern swung above the door while Fleming Stone waited in the rain.'])
+        expect(await page.evaluate(() => {
+          const before = window.scrollY
+          window.scrollBy(0, 200)
+          return window.scrollY - before
+        })).toBe(200)
+        await expect.poll(highlight).toHaveLength(1)
+        if (end === 'keypress') await page.keyboard.press('Shift')
+        else await page.mouse.click(5, 5)
+        await expect.poll(highlight).toEqual([])
+      }
+      expect(await worker.evaluate(() => chrome.runtime.getContexts({ contextTypes: ['SIDE_PANEL'] }))).toEqual([])
+    }
+  })
+})
 
 test.describe('Standard Ebooks body matter', () => {
   // ADR-121: a real Clerk session; skipped (not faked) without credentials.

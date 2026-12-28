@@ -66,6 +66,7 @@ import { createRetryWaiter } from '@/lib/apiRequestWaiter'
 import { decideSessionOutcome } from '@/lib/apiSessionOutcome'
 import { createAccountSession, type Invalidation } from '@/lib/accountSession'
 import { createReadingPositionWriter } from '@/lib/readingPositionWriter'
+import { createReadingPositionHandoff } from './readingPositionHandoff'
 import {
   createSessionTokenSource,
   SessionChanged,
@@ -526,6 +527,7 @@ const makeAccountSession = () =>
       await Promise.all([
         notifyAccountChange(cause),
         pendingPreferencePublication,
+        readingPositionHandoff.clearAccount().catch(() => {}),
       ])
     },
   })
@@ -994,6 +996,18 @@ const topFrameTabId = (
   sender: chrome.runtime.MessageSender
 ): number | undefined => (sender.frameId === 0 ? sender.tab?.id : undefined)
 
+const readingPositionHandoff = createReadingPositionHandoff({
+  account: captureAuthenticatedAccount,
+  openOrdinary: async bookKey => {
+    const clerk = await getSyncedSession().catch(() => null)
+    const { current } = captureAuthenticatedAccount()
+    const result = await readingPositions.openForUser(bookKey, clerk?.subject() ?? null)
+    return current() ? result : { ok: false, code: 'signed-out' }
+  },
+  open: (bookKey, owner) => readingPositions.openForUser(bookKey, owner),
+  topFrameTabId,
+})
+
 const LEARNING_MODE_STATUSES = new Set(['off', 'processing', 'ready', 'error'])
 
 const handleLearningModeStatus = async (
@@ -1046,6 +1060,9 @@ const restoreBadgeAfterLoad = async (tabId: number): Promise<void> => {
 }
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.url) {
+    void readingPositionHandoff.changedUrl(tabId, changeInfo.url).catch(() => {})
+  }
   if (changeInfo.status !== 'loading') return
   restoreBadgeAfterLoad(tabId).catch(error =>
     console.debug('badge: reset failed (tab gone?)', error)
@@ -1156,6 +1173,7 @@ export async function clearTabSidePanelSession(
 }
 
 chrome.tabs.onRemoved.addListener(tabId => {
+  void readingPositionHandoff.clearTab(tabId).catch(() => {})
   clearTabSidePanelSession(tabId).catch(error =>
     console.warn('Failed to clear side panel state for closed tab:', error)
   )
@@ -1445,7 +1463,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return await readingPositions.record(request.bookKey, request.anchor)
 
         case 'openReadingPosition':
-          return await readingPositions.open(request.bookKey)
+          return await readingPositionHandoff.open(request.bookKey, sender)
+
+        case 'resumeReadingPosition':
+          return await readingPositionHandoff.resume(request.offer, sender)
+
+        case 'clearReadingPositionHandoff':
+          await readingPositionHandoff.clearFailed(sender)
+          return { ok: true }
 
         case 'flushReadingPositions':
           return await readingPositions.flush()

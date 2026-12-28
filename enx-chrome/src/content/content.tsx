@@ -153,7 +153,7 @@ import {
 } from '@/lib/readingPositionRecorder'
 import {
   createReadingPositionResume,
-  type ReadingPositionOpenMessage,
+  type ReadingPositionResumeMessage,
 } from '@/lib/readingPositionResume'
 import ReadingPositionPrompt from '@/components/ReadingPositionPrompt'
 import ReadingPositionNotice from '@/components/ReadingPositionNotice'
@@ -263,7 +263,7 @@ const standDown = listenForStandDown({
 
 // Send message to background script
 const sendToBackground = (
-  message: ContentMessage | ReadingPositionMessage | ReadingPositionOpenMessage
+  message: ContentMessage | ReadingPositionMessage | ReadingPositionResumeMessage
 ): Promise<BackgroundResponse> => {
   return sendRuntimeMessage(message)
 }
@@ -509,10 +509,11 @@ const revealReadingPosition = (range: Range, highlight: boolean) => {
 const readingResume = createReadingPositionResume({
   send: message => sendToBackground(message),
   view: {
-    showPrompt: (preview, { jump, dismiss }) =>
+    showPrompt: (preview, { jump, dismiss }, chapter) =>
       showCornerOverlay(READING_POSITION_PROMPT, () => (
         <ReadingPositionPrompt
           preview={preview}
+          chapter={chapter}
           onJump={jump}
           onDismiss={dismiss}
         />
@@ -1147,6 +1148,7 @@ const processArticleContent = async (opts: {
   session: LearningModeSession
   isCurrent?: () => boolean
   onArticleFound?: () => void
+  onReadingPositionOpened?: () => void
 }): Promise<EnableOutcome> => {
   const isSpaRebuild = opts.isCurrent !== undefined
   const { session: mine } = opts
@@ -1255,9 +1257,8 @@ const processArticleContent = async (opts: {
     // always runs; only the highlight paint is gated).
     await highlightPreference.load()
 
-    // Last stale check before the paint. Everything from here to the return
-    // is synchronous, so a queued navigate event can't interleave -- the
-    // paint is effectively atomic with this guard.
+    // Paint and article setup are synchronous with this guard, so a queued
+    // navigation can't interleave before the resume request starts.
     if (stale()) return ENABLE_OK
 
     // Split the article into blocks on every run, whatever the review list
@@ -1312,9 +1313,6 @@ const processArticleContent = async (opts: {
       return ENABLE_OK
     }
     readingPositions.setArticle(articleNodes)
-    void readingResume.open(readingPositions.bookKey(), articleNodes, {
-      prompt: !tomeshelfRestoresPosition(document),
-    })
 
     // L0 reading instrumentation (ADR-028): `words.length` is the
     // denominator of the only honest progress metric we have ("lookups per
@@ -1329,6 +1327,12 @@ const processArticleContent = async (opts: {
         void sendToBackground({ type: 'reportReadingProgress', delta })
       })
     }
+
+    await readingResume.open(readingPositions.bookKey(), articleNodes, {
+      prompt: !tomeshelfRestoresPosition(document),
+    })
+    opts.onReadingPositionOpened?.()
+    if (stale()) return ENABLE_OK
 
     console.log('✅ Article processing completed')
     return listStep.completion
@@ -1782,7 +1786,8 @@ const spaRebuilder = createSpaRebuilder({
 // Starts a learning-mode session. `report` gets this run's status reports;
 // later SPA rebuilds always report through reportStatus.
 const enableEnx = async (
-  report: (status: LearningModeStatus) => void = reportStatus
+  report: (status: LearningModeStatus) => void,
+  onReadingPositionOpened: () => void
 ): Promise<EnableOutcome> => {
   // Before anything paints: an orphan beside this script tears down now.
   standDown.announce()
@@ -1857,6 +1862,7 @@ const enableEnx = async (
             session: mine,
             isCurrent,
             onArticleFound,
+            onReadingPositionOpened,
           }),
         report,
         isRunCurrent
@@ -1944,7 +1950,24 @@ const runLearningMode = (
   // wordCache and the loaded review list are content-script state and
   // survive, so the re-run does not ask the backend again.
   return learningModeOwner.start(token, {
-    start: () => enableEnx(report),
+    start: async () => {
+      let outcome: EnableOutcome | undefined
+      let readingPositionOpened = false
+      try {
+        outcome = await enableEnx(report, () => {
+          readingPositionOpened = true
+        })
+        return outcome
+      } finally {
+        if (
+          !outcome?.ok &&
+          !readingPositionOpened &&
+          learningModeOwner.isCurrent(token)
+        ) {
+          await sendToBackground({ type: 'clearReadingPositionHandoff' })
+        }
+      }
+    },
     stop: disableEnx,
   })
 }

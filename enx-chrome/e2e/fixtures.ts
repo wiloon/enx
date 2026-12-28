@@ -7,6 +7,7 @@ import {
   type Page,
 } from '@playwright/test'
 import { existsSync } from 'fs'
+import { readFile, writeFile } from 'node:fs/promises'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { E2E_USER_EMAIL, UI_ORIGIN } from './auth'
@@ -50,6 +51,8 @@ export type ExtensionOptions = {
    * (ADR-120). Set only by the local config's `chromium-signed-in` project.
    */
   sharedSessionFile: string | undefined
+  /** Optional host grant seeded in Chromium before the signed-in run. */
+  seededHostGrant: string | undefined
 }
 
 type ExtensionFixtures = ExtensionOptions & {
@@ -240,6 +243,16 @@ export async function launchExtensionProfile({
   })
 }
 
+export async function seedHostGrant(profile: string, id: string, pattern: string) {
+  const file = path.join(profile, 'Default', 'Preferences')
+  const preferences = JSON.parse(await readFile(file, 'utf8'))
+  const extension = preferences.extensions.settings[id]
+  for (const key of ['active_permissions', 'granted_permissions']) {
+    extension[key].explicit_host.push(pattern)
+  }
+  await writeFile(file, JSON.stringify(preferences))
+}
+
 /**
  * Custom test fixture that loads the Chrome extension
  * Usage:
@@ -252,14 +265,28 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
   seedsVocabulary: [true, { option: true }],
   uiLanguage: [undefined, { option: true }],
   sharedSessionFile: [undefined, { option: true }],
+  seededHostGrant: [undefined, { option: true }],
 
   // `viewport` is Playwright's built-in option. Default stays 1280×720; a
   // spec that needs the real window size (Split View innerWidth, ADR-089)
   // sets `test.use({ viewport: null })`.
-  context: async ({ extensionDir, headless, viewport, uiLanguage }, use) => {
-    const context = await launchExtensionProfile({
-      extensionDir, headless, viewport, uiLanguage,
+  context: async ({ extensionDir, headless, viewport, uiLanguage, seededHostGrant }, use, info) => {
+    const profile = seededHostGrant ? info.outputPath('profile') : undefined
+    const launch = () => launchExtensionProfile({
+      extensionDir, headless, viewport, uiLanguage, profile,
     })
+    if (seededHostGrant && profile) {
+      const initial = await launch()
+      let id: string
+      try {
+        const worker = initial.serviceWorkers()[0] ?? await initial.waitForEvent('serviceworker')
+        id = new URL(worker.url()).host
+      } finally {
+        await initial.close()
+      }
+      await seedHostGrant(profile, id, seededHostGrant)
+    }
+    const context = await launch()
 
     await use(context)
     await context.close()

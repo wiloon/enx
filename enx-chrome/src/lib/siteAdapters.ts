@@ -346,6 +346,15 @@ const WIKIPEDIA_ADAPTER: SiteAdapter = {
 
 const STANDARD_EBOOKS_HOST = /(^|\.)standardebooks\.org$/
 const STANDARD_EBOOKS_TEXT_PATH = /^\/ebooks\/.+\/text(\/|$)/
+
+/** Chapter-edition identity, shared by article recording and resume validation. */
+export function standardEbooksChapterBook(url: URL): string | null {
+  if (!STANDARD_EBOOKS_HOST.test(url.hostname)) return null
+  const chapter = /^(\/ebooks\/.+\/text)\/(?!single-page(?:\/|$))[^/]+\/?$/.exec(
+    url.pathname
+  )
+  return chapter ? url.origin + chapter[1] : null
+}
 const STANDARD_EBOOKS_ARTICLE_TYPES = [
   'bodymatter',
   'introduction',
@@ -373,6 +382,7 @@ const STANDARD_EBOOKS_ADAPTER: SiteAdapter = {
   minTextLength: 1,
   contentVolatility: 'static',
   clickBinding: 'bubble',
+  bookKey: href => standardEbooksChapterBook(new URL(href)) ?? href,
 }
 
 // --- AWS docs ---------------------------------------------------------------

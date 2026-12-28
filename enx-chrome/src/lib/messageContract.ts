@@ -27,7 +27,8 @@ import type {
 } from '@/lib/panelAccountFence'
 import type { PopupSummary } from '@/lib/popupSummary'
 import type { PronunciationRecordingReply } from '@/lib/pronunciationRecording'
-import type { OpenResult, WriteResult } from '@/lib/readingPositionWriter'
+import type { WriteResult } from '@/lib/readingPositionWriter'
+import type { ResumeOpenResult } from '@/lib/readingPositionResume'
 import type { PreferenceChanges, PreferencesResult } from '@/lib/serverPreferences'
 import type { SessionLossCause } from '@/lib/signedOut'
 import type {
@@ -167,7 +168,15 @@ export interface BackgroundExchanges {
   >
   openReadingPosition: Exchange<
     ByType<'openReadingPosition', { bookKey: string }>,
-    OpenResult
+    ResumeOpenResult
+  >
+  resumeReadingPosition: Exchange<
+    ByType<'resumeReadingPosition', { offer: string }>,
+    { ok: boolean }
+  >
+  clearReadingPositionHandoff: Exchange<
+    ByType<'clearReadingPositionHandoff'>,
+    { ok: boolean }
   >
   flushReadingPositions: Exchange<ByType<'flushReadingPositions'>, WriteResult>
   reportReadingProgress: Exchange<
@@ -596,6 +605,8 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'recordPageWordLookup',
   'recordReadingPosition',
   'openReadingPosition',
+  'resumeReadingPosition',
+  'clearReadingPositionHandoff',
   'flushReadingPositions',
   'reportReadingProgress',
   'submitPageReport',

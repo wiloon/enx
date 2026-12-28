@@ -7,7 +7,7 @@ import {
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { launchExtensionProfile } from './fixtures'
+import { launchExtensionProfile, seedHostGrant } from './fixtures'
 import { scaled } from './timeout-scale'
 import { holdAutoEnableStartup } from '../src/e2e-support/autoEnableStartup'
 
@@ -157,13 +157,7 @@ test('recovers the startup document and preserves persistent auto-enable', async
 
     // Set the optional grant while Chromium is closed. Subsequent launches use
     // Chromium's own permission store, including its script-injection checks.
-    const file = join(profile, 'Default', 'Preferences')
-    const preferences = JSON.parse(await readFile(file, 'utf8'))
-    const extension = preferences.extensions.settings[extensionId]
-    for (const key of ['active_permissions', 'granted_permissions']) {
-      extension[key].explicit_host.push(pattern)
-    }
-    await writeFile(file, JSON.stringify(preferences))
+    await seedHostGrant(profile, extensionId, pattern)
 
     const prepared = await launch()
     expect(await confirmGrant(prepared.worker)).toEqual({
@@ -208,6 +202,7 @@ test('recovers the startup document and preserves persistent auto-enable', async
     // Chromium's profile-loaded unpacked location is the form written by
     // Load unpacked in Extensions. A command-line load reinitializes the
     // extension on launch, which would discard the comparison registration.
+    const file = join(profile, 'Default', 'Preferences')
     const installed = JSON.parse(await readFile(file, 'utf8'))
     const unpackedLocation = 4
     installed.extensions.settings[extensionId].location = unpackedLocation
