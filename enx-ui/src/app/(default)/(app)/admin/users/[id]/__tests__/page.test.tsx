@@ -532,7 +532,7 @@ describe('account actions (ADR-062)', () => {
     await waitFor(() => expect(mockGetUser).toHaveBeenCalledTimes(2))
   })
 
-  it('does nothing when the confirmation is declined', async () => {
+  it('does not disable the account when the confirmation is declined', async () => {
     window.confirm = jest.fn(() => false)
     renderPage()
     const account = await accountRegion()
@@ -540,12 +540,7 @@ describe('account actions (ADR-062)', () => {
     fireEvent.click(
       within(account).getByRole('button', { name: 'Disable account' })
     )
-    fireEvent.click(
-      within(account).getByRole('button', { name: 'Delete account' })
-    )
-
     expect(mockAction).not.toHaveBeenCalled()
-    expect(mockDelete).not.toHaveBeenCalled()
   })
 
   it('offers to enable a disabled account', async () => {
@@ -577,38 +572,59 @@ describe('account actions (ADR-062)', () => {
     ).toBeInTheDocument()
   })
 
-  it('deletes without resetting the trial by default, then goes back to the list', async () => {
-    renderPage()
-    const account = await accountRegion()
-    const reset = within(account).getByRole('checkbox', {
-      name: /Allow the trial again/,
-    })
-    expect(reset).not.toBeChecked()
-    expect(within(account).getByText(/test accounts only/)).toBeInTheDocument()
+  describe.each([
+    {
+      provider: 'Clerk',
+      id: 'local-clerk',
+      email: 'reader@example.com',
+      target: 'reader@example.com',
+    },
+    {
+      provider: 'WeChat',
+      id: 'local-wechat',
+      email: '',
+      target: 'local-wechat',
+    },
+  ])('deleting a $provider account', ({ id, email, target }) => {
+    it.each([false, true])(
+      'identifies the account and waits for confirmation (resetTrial=%s)',
+      async (resetTrial) => {
+        mockGetUser.mockResolvedValue(ok(detail({ id, email })))
+        const confirm = jest
+          .fn()
+          .mockReturnValueOnce(false)
+          .mockReturnValueOnce(true)
+        window.confirm = confirm
+        renderPage()
+        const account = await accountRegion()
+        const reset = within(account).getByRole('checkbox', {
+          name: /Allow the trial again/,
+        })
+        expect(reset).not.toBeChecked()
+        expect(
+          within(account).getByText(/test accounts only/)
+        ).toBeInTheDocument()
+        if (resetTrial) fireEvent.click(reset)
+        const deleteAccount = within(account).getByRole('button', {
+          name: 'Delete account',
+        })
 
-    fireEvent.click(
-      within(account).getByRole('button', { name: 'Delete account' })
-    )
+        fireEvent.click(deleteAccount)
 
-    await waitFor(() =>
-      expect(mockDelete).toHaveBeenCalledWith('u1', { resetTrial: false })
-    )
-    await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/admin/users'))
-  })
+        expect(confirm).toHaveBeenCalledWith(
+          `Permanently delete the account for ${target}? The account and its data will be deleted. The ledger will be preserved.`
+        )
+        expect(mockDelete).not.toHaveBeenCalled()
 
-  it('resets the trial when the box is ticked', async () => {
-    renderPage()
-    const account = await accountRegion()
+        fireEvent.click(deleteAccount)
 
-    fireEvent.click(
-      within(account).getByRole('checkbox', { name: /Allow the trial again/ })
-    )
-    fireEvent.click(
-      within(account).getByRole('button', { name: 'Delete account' })
-    )
-
-    await waitFor(() =>
-      expect(mockDelete).toHaveBeenCalledWith('u1', { resetTrial: true })
+        await waitFor(() =>
+          expect(mockDelete).toHaveBeenCalledWith(id, { resetTrial })
+        )
+        await waitFor(() =>
+          expect(mockPush).toHaveBeenCalledWith('/admin/users')
+        )
+      }
     )
   })
 
