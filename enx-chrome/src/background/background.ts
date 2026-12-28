@@ -1066,11 +1066,12 @@ const restoreBadgeAfterLoad = async (tabId: number): Promise<void> => {
 }
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  const loading = changeInfo.status === 'loading'
+  if (loading || changeInfo.url) learningModeActivation.invalidateTab(tabId)
   if (changeInfo.url) {
     void readingPositionHandoff.changedUrl(tabId, changeInfo.url).catch(() => {})
   }
-  if (changeInfo.status !== 'loading') return
-  learningModeActivation.invalidateTab(tabId)
+  if (!loading) return
   restoreBadgeAfterLoad(tabId).catch(error =>
     console.debug('badge: reset failed (tab gone?)', error)
   )
@@ -1597,7 +1598,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return { success: true }
 
         case 'learningModeActivation':
-          return await learningModeActivation.handle(request)
+          return await learningModeActivation.handle(
+            request,
+            !sender.tab && sender.url === chrome.runtime.getURL('popup.html')
+              ? sender.documentId
+              : undefined
+          )
 
         case 'probeDocumentDiscovery':
         case 'injectExactDocument':

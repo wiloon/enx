@@ -99,6 +99,7 @@ jest.mock('@/lib/auth/selectWorkerAuth', () => {
 })
 let mockRegisteredSessionListener = false
 
+import { captureLearningModeAction } from '@/lib/learningModeActivation'
 import {
   DOCUMENT_DISCOVERY_MARKER,
   readDocumentDiscoveryMarker,
@@ -145,6 +146,12 @@ const onMessageListener = (chrome.runtime.onMessage.addListener as jest.Mock)
   sender: unknown,
   sendResponse: (response: unknown) => void
 ) => boolean
+const onActivationTabUpdated = jest.mocked(chrome.tabs.onUpdated.addListener).mock.calls[0][0]
+
+const sendActivationMessage: NonNullable<Parameters<typeof captureLearningModeAction>[1]> =
+  request => new Promise(resolve => onMessageListener(request, {
+    url: chrome.runtime.getURL('popup.html'), documentId: 'popup',
+  }, resolve))
 
 const onCookieChanged = (chrome.cookies.onChanged.addListener as jest.Mock).mock
   .calls[0]?.[0]
@@ -5887,6 +5894,52 @@ describe('handleGetPopupSummary', () => {
 
     expect(global.fetch).toHaveBeenCalledTimes(2)
   })
+})
+
+it.each([true, false])('publishes a correlated activation with completed=%s while its document is current', async completed => {
+  const approval = { document: 'world', navigation: 0, owner: null }
+  const execute = jest.mocked(chrome.scripting.executeScript)
+  execute.mockResolvedValue([{ frameId: 0, documentId: 'original', result: { activation: approval } }])
+  const send = jest.mocked(chrome.tabs.sendMessage)
+  send.mockClear()
+  send.mockResolvedValueOnce({ success: true, completed, attemptId: 'run' })
+    .mockResolvedValueOnce({ currentness: 'current' })
+    .mockResolvedValueOnce({ currentness: 'current' })
+  const action = captureLearningModeAction({ tabId: 7 }, sendActivationMessage)
+  expect(await action.complete()).toMatchObject({
+    kind: 'success', response: { completed }, eligibility: 'document',
+  })
+  const activationId = send.mock.calls[0][1].activationId
+  expect(activationId).toEqual(expect.any(String))
+  expect(await action.publication()).toMatchObject({ kind: 'success', eligibility: 'document' })
+  expect(send).toHaveBeenLastCalledWith(
+    7, { action: 'validateEnxRun', activationId, attemptId: 'run' }, { documentId: 'original' }
+  )
+  execute.mockResolvedValue([{ frameId: 0, documentId: 'replacement', result: { activation: approval } }])
+  expect(await action.publication()).toMatchObject({ kind: 'success', eligibility: 'none' })
+})
+
+it('withdraws a popup-local discovery denial on an observed URL-only update', async () => {
+  jest.mocked(chrome.scripting.executeScript).mockRejectedValue(new Error('Cannot access a chrome:// URL'))
+  const action = captureLearningModeAction({ tabId: 7, source: 'popup' }, sendActivationMessage)
+  expect(await action.complete()).toEqual({
+    kind: 'failure', failure: 'injection-blocked', eligibility: 'popup-local',
+  })
+  onActivationTabUpdated(7, { url: 'chrome://version/' }, { id: 7 } as chrome.tabs.Tab)
+  expect(await action.publication()).toMatchObject({ eligibility: 'none' })
+})
+
+it('cannot publish an old popup action from a new popup document', async () => {
+  const url = 'chrome-extension://extension/popup.html'
+  jest.mocked(chrome.runtime.getURL).mockReturnValue(url)
+  jest.mocked(chrome.scripting.executeScript).mockRejectedValue(new Error('Cannot access a chrome:// URL'))
+  let documentId = 'first-popup'
+  const action = captureLearningModeAction({ tabId: 7, source: 'popup' }, request =>
+    new Promise(resolve => onMessageListener(request, { url, documentId }, resolve))
+  )
+  expect(await action.complete()).toMatchObject({ eligibility: 'popup-local' })
+  documentId = 'reopened-popup'
+  expect(await action.publication()).toMatchObject({ eligibility: 'none' })
 })
 
 describe('exact document operations', () => {
