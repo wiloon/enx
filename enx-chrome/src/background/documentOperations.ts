@@ -1,3 +1,4 @@
+import { grantBootstrapIntent } from '@/lib/grantBootstrap'
 import { requiredManifestContentScriptFiles } from '@/lib/enableLearningMode'
 import {
   DOCUMENT_DISCOVERY_MARKER,
@@ -27,7 +28,11 @@ export interface ExactDocumentSender {
 }
 
 export interface ExactDocumentBrowser {
-  probe(tabId: number, topOnly?: boolean): Promise<DiscoveredFrame[]>
+  probe(
+    tabId: number,
+    topOnly?: boolean,
+    captureActivation?: boolean
+  ): Promise<DiscoveredFrame[]>
   inject(tabId: number, documentId: string): Promise<void>
   relay(
     tabId: number,
@@ -95,13 +100,14 @@ function framesFromProbe(results: unknown): DiscoveredFrame[] {
     }
     const value =
       row.result && typeof row.result === 'object'
-        ? (row.result as { token?: unknown; url?: unknown })
+        ? (row.result as Partial<DiscoveredFrame>)
         : undefined
     frames.push({
       documentId: row.documentId,
       frameId: row.frameId,
       token: typeof value?.token === 'string' ? value.token : null,
       url: typeof value?.url === 'string' ? value.url : '',
+      ...(value?.activation && { activation: value.activation }),
     })
   }
   return frames
@@ -109,14 +115,16 @@ function framesFromProbe(results: unknown): DiscoveredFrame[] {
 
 export function chromeExactDocumentBrowser(): ExactDocumentBrowser {
   return {
-    async probe(tabId, topOnly) {
+    async probe(tabId, topOnly, captureActivation) {
       return framesFromProbe(
         await chrome.scripting.executeScript({
           target: topOnly
             ? { tabId, frameIds: [0] }
             : { tabId, allFrames: true },
           func: readDocumentDiscoveryMarker,
-          args: [DOCUMENT_DISCOVERY_MARKER],
+          args: captureActivation
+            ? [DOCUMENT_DISCOVERY_MARKER, true]
+            : [DOCUMENT_DISCOVERY_MARKER],
         })
       )
     },
@@ -129,6 +137,32 @@ export function chromeExactDocumentBrowser(): ExactDocumentBrowser {
     relay(tabId, documentId, message) {
       return chrome.tabs.sendMessage(tabId, message, { documentId })
     },
+  }
+}
+
+export async function withExplicitBootstrap<T>(
+  tabId: number,
+  documentId: string,
+  load: (inject: () => Promise<boolean>) => Promise<T>
+): Promise<T> {
+  const target = { tabId, documentIds: [documentId] }
+  const loader = crypto.randomUUID()
+  const intent = (operation: 'set' | 'cancel' | 'release') =>
+    chrome.scripting.executeScript({
+      target,
+      func: grantBootstrapIntent,
+      args: [operation, loader],
+    })
+  await intent('set')
+  let started = false
+  try {
+    return await load(async () => {
+      started = true
+      await chromeExactDocumentBrowser().inject(tabId, documentId)
+      return true
+    })
+  } finally {
+    await intent(started ? 'cancel' : 'release').catch(() => {})
   }
 }
 

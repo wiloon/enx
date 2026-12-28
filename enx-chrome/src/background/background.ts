@@ -126,6 +126,7 @@ import {
   getLearningModeStatusOnTab,
 } from '@/lib/enableLearningMode'
 import { sendToTab } from '@/lib/messaging'
+import { createLearningModeActivation } from './learningModeActivation'
 import { handleExactDocumentOperation } from './documentOperations'
 import {
   learningModeShortcut,
@@ -1044,6 +1045,11 @@ const handleLearningModeStatus = async (
 // new page reports.
 // A per-tab generation (bumped by every reset and every status report) lets a
 // delayed re-ask reply be dropped when anything newer touched the badge.
+const learningModeActivation = createLearningModeActivation()
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) =>
+  learningModeActivation.tabActivated(tabId, windowId)
+)
+
 const badgeGeneration = new Map<number, number>()
 const bumpBadgeGeneration = (tabId: number): number => {
   const next = (badgeGeneration.get(tabId) ?? 0) + 1
@@ -1064,6 +1070,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
     void readingPositionHandoff.changedUrl(tabId, changeInfo.url).catch(() => {})
   }
   if (changeInfo.status !== 'loading') return
+  learningModeActivation.invalidateTab(tabId)
   restoreBadgeAfterLoad(tabId).catch(error =>
     console.debug('badge: reset failed (tab gone?)', error)
   )
@@ -1173,6 +1180,7 @@ export async function clearTabSidePanelSession(
 }
 
 chrome.tabs.onRemoved.addListener(tabId => {
+  learningModeActivation.invalidateTab(tabId)
   void readingPositionHandoff.clearTab(tabId).catch(() => {})
   clearTabSidePanelSession(tabId).catch(error =>
     console.warn('Failed to clear side panel state for closed tab:', error)
@@ -1587,6 +1595,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         case 'SENTRY_ENVELOPE':
           await forwardSentryEnvelope(request.envelope)
           return { success: true }
+
+        case 'learningModeActivation':
+          return await learningModeActivation.handle(request)
 
         case 'probeDocumentDiscovery':
         case 'injectExactDocument':

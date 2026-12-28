@@ -18,6 +18,7 @@ import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import type { ArticleChoiceReport } from '@/lib/articleChoiceShare'
 import type { EnxRunMetadata, PageActionResponse } from '@/lib/enableLearningMode'
 import type { FeedbackSubmission, PageFeedbackContext } from '@/lib/feedback'
+import type { ActivationEvidence, ActivationMessage, ActivationReply } from '@/lib/learningModeActivation'
 import type { LearningAccess } from '@/lib/learningAccess'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
 import type { PageReportPayload } from '@/lib/pageReport'
@@ -68,6 +69,7 @@ type Acknowledged = { success: boolean }
 // `BackgroundResponse` bag, as the callers read it today.
 
 export interface BackgroundExchanges {
+  learningModeActivation: Exchange<ActivationMessage, ActivationReply>
   refreshPopupPolicy: Exchange<ByType<'refreshPopupPolicy'>, number>
   refreshThemePolicy: Exchange<ByType<'refreshThemePolicy'>, number>
   setThemePreference: Exchange<
@@ -476,6 +478,10 @@ export interface ContentExchanges {
     ByAction<'captureGrantActivation'>,
     { generation: number | null }
   >
+  activateLearningMode: Exchange<
+    ByAction<'activateLearningMode', { approval: ActivationEvidence }>,
+    PageActionResponse
+  >
   enxRun: Exchange<
     ByAction<'enxRun', { grantGeneration?: number }>,
     PageActionResponse
@@ -630,6 +636,7 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'learningModeStatus',
   'pinHintDismissed',
   'SENTRY_ENVELOPE',
+  'learningModeActivation',
   'probeDocumentDiscovery',
   'injectExactDocument',
   'relayExactDocument',
@@ -642,6 +649,7 @@ export const CONTENT_MESSAGE_NAMES = [
   'locateSentence',
   'panelWordLookup',
   'captureGrantActivation',
+  'activateLearningMode',
   'enxRun',
   'validateEnxRun',
   'enxStop',

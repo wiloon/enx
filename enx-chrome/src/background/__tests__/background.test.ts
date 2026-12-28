@@ -4739,11 +4739,11 @@ describe('background auto-enable wiring (adr-039)', () => {
       const loaderIndex = scriptCalls.findIndex(request => request.files)
       expect(scriptCalls[loaderIndex - 1]).toMatchObject({
         target: { tabId: 7, documentIds: ['doc-7'] },
-        args: ['set'],
+        args: ['set', expect.any(String)],
       })
       expect(scriptCalls[loaderIndex + 1]).toMatchObject({
         target: { tabId: 7, documentIds: ['doc-7'] },
-        args: ['cancel'],
+        args: ['cancel', scriptCalls[loaderIndex - 1].args[1]],
       })
       expect(
         (chrome.tabs.sendMessage as jest.Mock).mock.calls.every(
