@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 declare const __APP_VERSION__: string
+declare const __ENX_E2E__: boolean
 // true only in a build that stamped a Sentry DSN (src/config/sentryBuildConfig.ts).
 declare const __SENTRY_ENABLED__: boolean
 

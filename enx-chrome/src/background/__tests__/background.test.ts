@@ -4337,6 +4337,10 @@ describe('background auto-enable wiring (adr-039)', () => {
   const onPermissionsRemoved = firstListener(chrome.permissions.onRemoved)
   const onStartup = firstListener(chrome.runtime.onStartup)
 
+  beforeAll(async () => {
+    await onStartup()
+  })
+
   const JS = ['assets/content.tsx-loader-abc.js']
 
   function granted(...origins: string[]) {
@@ -4453,6 +4457,143 @@ describe('background auto-enable wiring (adr-039)', () => {
       expect.objectContaining({ matches: ['https://www.infoq.com/*'] }),
     ])
   })
+
+  const url = 'https://www.infoq.com/articles/foo'
+  const site = 'https://www.infoq.com/*'
+  const documents = jest.mocked(chrome.scripting.executeScript)
+  const messages = jest.mocked(chrome.tabs.sendMessage)
+  const registered = jest.mocked(chrome.scripting.getRegisteredContentScripts)
+  const registrationId = 'auto-enable:' + site
+  const onInstalled = (chrome.runtime.onInstalled.addListener as jest.Mock)
+    .mock.calls[1][0] as (details: { reason: string }) => Promise<void>
+  const onTabUpdated = (chrome.tabs.onUpdated.addListener as jest.Mock)
+    .mock.calls.at(-1)?.[0] as (
+      id: number,
+      change: chrome.tabs.OnUpdatedInfo,
+      tab: Partial<chrome.tabs.Tab>
+    ) => Promise<void> | undefined
+
+  const openDocument = (id: number, documentId: string) => {
+    const tab = { id, url }
+    granted(site)
+    jest.mocked(chrome.tabs.query).mockResolvedValue([tab as chrome.tabs.Tab])
+    documents.mockResolvedValue([{ frameId: 0, documentId, result: { url } }])
+    return tab
+  }
+
+  it.each(['missing', 'stale', 'current'])(
+    'recovers an already loaded tab with %s registrations and bounds retries',
+    async state => {
+      jest.useFakeTimers()
+      try {
+        const tab = openDocument(7, state)
+        if (state !== 'missing') {
+          registered.mockResolvedValue([
+            { id: registrationId, js: state === 'current' ? JS : ['old.js'] },
+          ])
+        }
+        const started = Date.now()
+        const times: number[] = []
+        messages.mockImplementation(async () => {
+          times.push(Date.now() - started)
+          throw noReceiverError()
+        })
+
+        const startup = onStartup()
+        await jest.advanceTimersByTimeAsync(0)
+        await onTabUpdated(tab.id, { status: 'complete' }, tab)
+        await jest.advanceTimersByTimeAsync(3_000)
+        await startup
+        await onTabUpdated(tab.id, { status: 'complete' }, tab)
+
+        expect(chrome.tabs.query).toHaveBeenCalledWith({})
+        expect(chrome.scripting.unregisterContentScripts).toHaveBeenCalledTimes(
+          state === 'stale' ? 1 : 0
+        )
+        expect(chrome.scripting.registerContentScripts).toHaveBeenCalledTimes(
+          state === 'current' ? 0 : 1
+        )
+        expect(documents).toHaveBeenCalledWith({
+          target: { tabId: tab.id, documentIds: [state] },
+          files: JS,
+        })
+        expect(times).toEqual([0, 100, 350, 850, 1850])
+        expect(messages.mock.calls).toEqual(
+          times.map(() => [
+            tab.id,
+            { action: 'getLearningModeStatus' },
+            { documentId: state },
+          ])
+        )
+      } finally {
+        jest.useRealTimers()
+      }
+    }
+  )
+
+  it.each(['during', 'after'])(
+    'discovers a navigation completing %s an empty update snapshot',
+    async when => {
+      const tab = openDocument(8, when)
+      const hold = deferred<chrome.scripting.RegisteredContentScript[]>()
+      registered.mockReturnValue(hold.promise)
+      jest.mocked(chrome.tabs.query).mockResolvedValue([])
+      messages.mockResolvedValue({ status: { status: 'ready' } })
+      const updating = onInstalled({ reason: 'update' })
+      await onTabUpdated(tab.id, { status: 'loading' }, {
+        ...tab, status: 'loading',
+      })
+      if (when === 'during') {
+        await onTabUpdated(tab.id, { status: 'complete' }, tab)
+      }
+      expect(documents).not.toHaveBeenCalled()
+      hold.resolve([{ id: registrationId, js: JS }])
+      await updating
+      if (when === 'after') {
+        expect(messages).not.toHaveBeenCalled()
+        await onTabUpdated(tab.id, { status: 'complete' }, tab)
+      }
+
+      expect(messages).toHaveBeenCalledWith(
+        tab.id,
+        { action: 'getLearningModeStatus' },
+        { documentId: when }
+      )
+      expect(documents).toHaveBeenCalledTimes(1)
+      expect(chrome.scripting.registerContentScripts).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(['ready', 'off', 'revoked', 'closed', 'replaced', 'message error'])(
+    'abandons recovery when the captured document is %s',
+    async outcome => {
+      const tab = openDocument(9, outcome)
+      messages.mockImplementation(async () => {
+        if (outcome === 'ready' || outcome === 'off') {
+          return { status: { status: outcome } }
+        }
+        if (outcome === 'revoked') granted()
+        if (outcome === 'message error') throw new Error('The message port closed')
+        throw noReceiverError()
+      })
+      if (outcome === 'closed' || outcome === 'replaced') {
+        documents.mockRejectedValue(new Error('No document with that ID'))
+        documents.mockResolvedValueOnce([
+          { frameId: 0, documentId: outcome, result: { url } },
+        ])
+      }
+      await onStartup()
+
+      expect(messages.mock.calls).toEqual([
+        [tab.id, { action: 'getLearningModeStatus' }, { documentId: outcome }],
+      ])
+      expect(documents.mock.calls.slice(1)).toEqual(
+        outcome === 'closed' || outcome === 'replaced'
+          ? [[{ target: { tabId: tab.id, documentIds: [outcome] }, files: JS }]]
+          : []
+      )
+    }
+  )
 
   // The popup closes under the permission dialog; the page it was opened on
   // is turned on without a second trip to the popup.

@@ -185,6 +185,61 @@ async function ensureSharedSession(
   }
 }
 
+export async function launchExtensionProfile({
+  extensionDir,
+  headless,
+  viewport,
+  uiLanguage,
+  profile = '',
+  extraArgs = [],
+  commandLineLoad = true,
+}: Pick<ExtensionOptions, 'extensionDir' | 'uiLanguage'> & {
+  headless: boolean
+  viewport?: { width: number; height: number } | null
+  profile?: string
+  extraArgs?: string[]
+  commandLineLoad?: boolean
+}) {
+  const pathToExtension = path.join(__dirname, '..', extensionDir)
+  if (!existsSync(path.join(pathToExtension, 'manifest.json'))) {
+    throw new Error(
+      `${extensionDir}/ is not built -- run \`pnpm build:e2e\` first (ADR-119)`
+    )
+  }
+
+  // A fresh temporary profile per test, so chrome.storage never leaks
+  // between tests. E2E_CHROMIUM_PATH reuses an already-installed Chromium
+  // when this Playwright version's own build is not downloaded. It must be
+  // Chromium: branded Chrome ignores --load-extension.
+  //
+  // `headless` comes from the config (and --headed). Headless only works
+  // with full Chromium's new headless mode: channel 'chromium' keeps
+  // Playwright off chromium-headless-shell, which cannot load extensions.
+  const args = [
+    ...(commandLineLoad
+      ? [`--disable-extensions-except=${pathToExtension}`, `--load-extension=${pathToExtension}`]
+      : []),
+    '--no-sandbox',
+    '--disable-setuid-sandbox',
+  ]
+  if (viewport === null) {
+    args.push('--window-size=1400,900')
+  }
+  return chromium.launchPersistentContext(profile, {
+    headless,
+    channel: 'chromium',
+    executablePath: process.env.E2E_CHROMIUM_PATH || undefined,
+    args: [...args, ...extraArgs],
+    ignoreDefaultArgs: commandLineLoad ? undefined : ['--disable-extensions'],
+    // Chromium on Linux takes its UI language from LANGUAGE, not --lang.
+    env: uiLanguage ? { ...process.env, LANGUAGE: uiLanguage } : undefined,
+    viewport,
+    // devices['Desktop Chrome'] injects deviceScaleFactor: 1; Playwright
+    // rejects that pairing when viewport is null (Split View width checks).
+    deviceScaleFactor: viewport === null ? undefined : 1,
+  })
+}
+
 /**
  * Custom test fixture that loads the Chrome extension
  * Usage:
@@ -202,41 +257,8 @@ export const test = base.extend<ExtensionFixtures, WorkerFixtures>({
   // spec that needs the real window size (Split View innerWidth, ADR-089)
   // sets `test.use({ viewport: null })`.
   context: async ({ extensionDir, headless, viewport, uiLanguage }, use) => {
-    const pathToExtension = path.join(__dirname, '..', extensionDir)
-    if (!existsSync(path.join(pathToExtension, 'manifest.json'))) {
-      throw new Error(
-        `${extensionDir}/ is not built -- run \`pnpm build:e2e\` first (ADR-119)`
-      )
-    }
-
-    // A fresh temporary profile per test, so chrome.storage never leaks
-    // between tests. E2E_CHROMIUM_PATH reuses an already-installed Chromium
-    // when this Playwright version's own build is not downloaded. It must be
-    // Chromium: branded Chrome ignores --load-extension.
-    //
-    // `headless` comes from the config (and --headed). Headless only works
-    // with full Chromium's new headless mode: channel 'chromium' keeps
-    // Playwright off chromium-headless-shell, which cannot load extensions.
-    const args = [
-      `--disable-extensions-except=${pathToExtension}`,
-      `--load-extension=${pathToExtension}`,
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-    ]
-    if (viewport === null) {
-      args.push('--window-size=1400,900')
-    }
-    const context = await chromium.launchPersistentContext('', {
-      headless,
-      channel: 'chromium',
-      executablePath: process.env.E2E_CHROMIUM_PATH || undefined,
-      args,
-      // Chromium on Linux takes its UI language from LANGUAGE, not --lang.
-      env: uiLanguage ? { ...process.env, LANGUAGE: uiLanguage } : undefined,
-      viewport,
-      // devices['Desktop Chrome'] injects deviceScaleFactor: 1; Playwright
-      // rejects that pairing when viewport is null (Split View width checks).
-      deviceScaleFactor: viewport === null ? undefined : 1,
+    const context = await launchExtensionProfile({
+      extensionDir, headless, viewport, uiLanguage,
     })
 
     await use(context)

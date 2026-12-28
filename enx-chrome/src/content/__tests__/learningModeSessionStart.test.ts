@@ -90,6 +90,30 @@ afterEach(() => {
   delete (window as { navigation?: unknown }).navigation
 })
 
+it('installs one receiver and starts auto-enable once for overlapping injections', async () => {
+  const inject = () =>
+    jest.isolateModulesAsync(async () => {
+      await (await import('../bootstrap')).contentReady
+    })
+
+  await inject()
+  const listeners = jest.mocked(chrome.runtime.onMessage.addListener)
+  const installed = listeners.mock.calls.length
+  const receive = listeners.mock.lastCall![0]
+  const send = (action: string) =>
+    new Promise(resolve => receive({ action }, {}, resolve))
+  expect(await send('enxStop')).toEqual({ success: true })
+  await inject()
+
+  expect(listeners).toHaveBeenCalledTimes(installed)
+  expect(await send('getLearningModeStatus')).toEqual({
+    status: { status: 'off' },
+  })
+  expect(
+    sent.filter(message => message.type === 'shouldAutoEnable')
+  ).toHaveLength(1)
+})
+
 const watchDocument = () => {
   const added: string[] = []
   const real = document.addEventListener.bind(document)

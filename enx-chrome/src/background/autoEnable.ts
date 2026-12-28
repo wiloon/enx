@@ -14,6 +14,7 @@ import {
   isNoReceiverError,
   retryContentReceiver,
 } from '@/lib/enableLearningMode'
+import { observeAutoEnableStartup } from '@/e2e-support/autoEnableStartup'
 import { chromeExactDocumentBrowser } from './documentOperations'
 import { grantBootstrapIntent } from '@/lib/grantBootstrap'
 import { sendToTab } from '@/lib/messaging'
@@ -223,4 +224,87 @@ export async function shouldAutoEnable(
   const site = sitePatternFor(origin)
   if (!site) return false
   return (await grantedAutoEnableSites()).includes(site)
+}
+
+/** Recover opted-in documents that loaded before Chrome could inject the script. */
+export function watchAutoEnableDocuments(reconcile: () => Promise<void>) {
+  const observer =
+    typeof __ENX_E2E__ !== 'undefined' && __ENX_E2E__
+      ? observeAutoEnableStartup()
+      : undefined
+  const browser = chromeExactDocumentBrowser()
+  const queued = new Map<number, chrome.tabs.Tab>()
+  const latest = new Map<number, string>()
+  const recovering = new Set<string>()
+  let startup: Promise<void> | undefined
+
+  async function recover(tab: chrome.tabs.Tab) {
+    const tabId = tab.id
+    if (tabId === undefined || tab.status === 'loading') return
+    const site = sitePatternFor(tab.url)
+    if (!site || !(await shouldAutoEnable(tab.url))) return
+
+    const [top] = await browser.probe(tabId, true)
+    if (!top || sitePatternFor(top.url) !== site) return
+    const { documentId } = top
+    if (latest.get(tabId) === documentId || recovering.has(documentId)) return
+    latest.set(tabId, documentId)
+    recovering.add(documentId)
+    observer?.record('detected', documentId)
+    const status = async () => {
+      observer?.record('probe', documentId)
+      const reply = await sendToTab(
+        tabId, { action: 'getLearningModeStatus' }, { documentId }
+      )
+      observer?.record('receiver', documentId)
+      return reply
+    }
+    try {
+      try {
+        await status()
+        return
+      } catch (error) {
+        if (!isNoReceiverError(error)) throw error
+      }
+      if (!(await shouldAutoEnable(top.url))) return
+      await browser.inject(tabId, documentId)
+      await retryContentReceiver(status, () => undefined)
+    } finally {
+      recovering.delete(documentId)
+    }
+  }
+
+  const discover = (tab: chrome.tabs.Tab) =>
+    recover(tab).catch(() => {
+      // A tab can close, navigate or lose access at any point in discovery.
+    })
+
+  chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+    if (change.status !== 'loading' && change.status !== 'complete') return
+    if (startup) queued.set(tabId, tab)
+    else return discover(tab)
+  })
+  chrome.tabs.onRemoved.addListener(tabId => {
+    queued.delete(tabId)
+    latest.delete(tabId)
+  })
+
+  return () =>
+    (startup ??= (async () => {
+      const tabs = await Promise.resolve()
+        .then(() => observer?.beforeReconcile())
+        .then(reconcile)
+        .then(() => {
+          observer?.record('reconciled')
+          return chrome.tabs.query({})
+        })
+        .catch((): chrome.tabs.Tab[] => [])
+      for (const tab of tabs ?? []) {
+        if (tab.id !== undefined && !queued.has(tab.id)) queued.set(tab.id, tab)
+      }
+      const candidates = [...queued.values()]
+      queued.clear()
+      startup = undefined
+      await Promise.all(candidates.map(discover))
+    })())
 }

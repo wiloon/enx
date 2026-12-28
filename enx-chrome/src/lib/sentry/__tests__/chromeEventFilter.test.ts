@@ -72,12 +72,12 @@ describe('sanitizeEvent', () => {
     const out = sanitizeEvent(
       eventWithFrames(
         `${OWN}/assets/Ab1_x9Zq.js?v=${SECRET}#${SECRET}`,
-        `${OWN}/assets/content.tsx-loader-Ab1_x9Zq.js?v=${SECRET}#${SECRET}`
+        `${OWN}/assets/bootstrap.ts-loader-C4KQ992-.js?v=${SECRET}#${SECRET}`
       )
     )
     expect(framesOf(out).map(frame => frame.filename)).toEqual([
       `${OWN}/assets/Ab1_x9Zq.js`,
-      `${OWN}/assets/content.tsx-loader-Ab1_x9Zq.js`,
+      `${OWN}/assets/bootstrap.ts-loader-C4KQ992-.js`,
     ])
     expect(JSON.stringify(out)).not.toContain(SECRET)
   })
