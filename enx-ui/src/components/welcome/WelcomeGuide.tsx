@@ -752,12 +752,7 @@ function InstallButton() {
         {t('installIntro', { site: SITE.name })}
       </p>
       {storeUrl ? (
-        <Button
-          asChild
-          variant="brand"
-          size="sm"
-          className="active:opacity-80"
-        >
+        <Button asChild variant="brand" size="sm" className="active:opacity-80">
           <a href={storeUrl} target="_blank" rel="noopener noreferrer">
             {t('addToChrome')}
           </a>
