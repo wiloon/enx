@@ -8,6 +8,7 @@ import (
 	"enx-api/platform/logger"
 	"errors"
 	"math"
+	"math/big"
 	"net/http"
 	"strings"
 	"time"
@@ -197,6 +198,7 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 			jwt.WithValidMethods(cfg.signingAlgorithms()),
 			jwt.WithIssuer(v.cfg.Issuer),
 			jwt.WithLeeway(clerkClockLeeway),
+			jwt.WithJSONNumber(),
 		}
 		if cfg.Audience != "" {
 			opts = append(opts, jwt.WithAudience(cfg.Audience))
@@ -317,14 +319,7 @@ func parseIssuedAtUnix(claims jwt.MapClaims) (int64, bool) {
 	case float64:
 		return floorFiniteUnix(v)
 	case json.Number:
-		if i, err := v.Int64(); err == nil {
-			return i, true
-		}
-		f, err := v.Float64()
-		if err != nil {
-			return 0, false
-		}
-		return floorFiniteUnix(f)
+		return floorJSONNumberUnix(v)
 	case int64:
 		return v, true
 	case int:
@@ -332,6 +327,21 @@ func parseIssuedAtUnix(claims jwt.MapClaims) (int64, bool) {
 	default:
 		return 0, false
 	}
+}
+
+func floorJSONNumberUnix(n json.Number) (int64, bool) {
+	if i, err := n.Int64(); err == nil {
+		return i, true
+	}
+	r, ok := new(big.Rat).SetString(string(n))
+	if !ok {
+		return 0, false
+	}
+	q := new(big.Int).Div(r.Num(), r.Denom())
+	if !q.IsInt64() {
+		return 0, false
+	}
+	return q.Int64(), true
 }
 
 func floorFiniteUnix(v float64) (int64, bool) {

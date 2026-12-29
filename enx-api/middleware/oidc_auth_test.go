@@ -181,6 +181,8 @@ func TestOIDCAuth_FloorsIssuedAtAndReturns401ForRevokedToken(t *testing.T) {
 	}{
 		{"integer", int64(1700000100), false, 1700000100},
 		{"fractional floored", 1700000100.9, false, 1700000100},
+		{"high precision fractional floored", json.Number("1700000100.999999999"), false, 1700000100},
+		{"scientific notation floored", json.Number("1.700000100999999999e9"), false, 1700000100},
 		{"absent", nil, true, 0},
 		{"string malformed", "1700000100", true, 0},
 		{"bool malformed", true, true, 0},
