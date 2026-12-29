@@ -100,7 +100,10 @@ jest.mock('@/lib/auth/selectWorkerAuth', () => {
 })
 let mockRegisteredSessionListener = false
 
-import { captureLearningModeAction } from '@/lib/learningModeActivation'
+import {
+  captureLearningModeAction,
+  createPopupLearningModeTarget,
+} from '@/lib/learningModeActivation'
 import {
   DOCUMENT_DISCOVERY_MARKER,
   readDocumentDiscoveryMarker,
@@ -5538,6 +5541,22 @@ describe('background learning mode shortcut', () => {
     }
   )
 
+  const startPausedShortcutBadge = async (branch: 'activation' | 'signed-out') => {
+    const state = createActivationState()
+    jest.mocked(chrome.scripting.executeScript).mockImplementation(async () => [
+      state.top(),
+    ])
+    const reached = deferred<void>()
+    const resume = deferred<void>()
+    configureShortcutBadgeBranch(branch, async () => {
+      reached.resolve()
+      await resume.promise
+    })
+    const press = onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
+    await reached.promise
+    return { state, resume, press }
+  }
+
   it.each([
     ['activation', 'stale'],
     ['activation', 'unchanged'],
@@ -5546,24 +5565,31 @@ describe('background learning mode shortcut', () => {
   ] as const)(
     'validates shortcut %s badge write after deferred work with %s evidence',
     async (branch, mode) => {
-      const state = createActivationState()
-      jest.mocked(chrome.scripting.executeScript).mockImplementation(async () => [
-        state.top(),
-      ])
-      const reached = deferred<void>()
-      const resume = deferred<void>()
-      configureShortcutBadgeBranch(branch, async () => {
-        reached.resolve()
-        await resume.promise
-      })
-
-      const press = onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
-      await reached.promise
+      const { state, resume, press } = await startPausedShortcutBadge(branch)
       if (mode === 'stale') state.advanceOwner()
       resume.resolve()
       await press
 
       expectShortcutBadge(mode)
+    }
+  )
+
+  it.each(['activation', 'signed-out'] as const)(
+    'publishes the shortcut %s badge before a newer pending popup bind resolves',
+    async branch => {
+      const { resume, press } = await startPausedShortcutBadge(branch)
+
+      const popupLookup = deferred<chrome.tabs.Tab[]>()
+      jest.mocked(chrome.tabs.query).mockReturnValueOnce(popupLookup.promise)
+      const popupTarget = createPopupLearningModeTarget(sendActivationMessage)
+
+      resume.resolve()
+      await press
+      expectShortcutBadge('unchanged')
+
+      popupLookup.resolve([{ id: 10, windowId: 2 } as chrome.tabs.Tab])
+      await expect(popupTarget.bound).resolves.toEqual({ tabId: 10, windowId: 2 })
+      await popupTarget.invalidate()
     }
   )
 })
