@@ -53,6 +53,15 @@ const enableRequests = () =>
     .filter(request => ['enxRun', 'activateLearningMode'].includes(request.action))
 const statusRequests = () =>
   send().mock.calls.filter(([, request]) => request.action === 'getLearningModeStatus')
+const learningModeTabQueries = () =>
+  jest
+    .mocked(chrome.tabs.query)
+    .mock.calls.filter(([query]) => query?.lastFocusedWindow === true)
+const activationMessages = () =>
+  jest
+    .mocked(chrome.runtime.sendMessage)
+    .mock.calls.map(([message]) => message)
+    .filter(message => message?.type === 'learningModeActivation')
 
 let enableReply: {
   success: boolean
@@ -100,7 +109,7 @@ beforeEach(() => {
     [chrome.storage.local.get as jest.Mock, {}],
   ]
   quiet.forEach(([fn, value]) => fn.mockResolvedValue(value))
-  ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
+  ;(chrome.tabs.query as jest.Mock).mockReset().mockResolvedValue([
     { id: 1, url: 'https://example.com/story' },
   ])
   ;(chrome.runtime.getManifest as jest.Mock).mockReturnValue({ version: '1' })
@@ -394,4 +403,219 @@ it.each(['reopened popup', 'invalidated attempt'])('drops late success after %s'
   if (scenario === 'reopened popup') {
     expect(send().mock.calls.some(([, request]) => request.action === 'validateEnxRun')).toBe(false)
   }
+})
+
+describe('popup opening target binding and publication controls', () => {
+  const deferOpeningTabLookup = () => {
+    const lookup = deferred<chrome.tabs.Tab[]>()
+    jest
+      .mocked(chrome.tabs.query)
+      .mockImplementation(async query =>
+        query?.lastFocusedWindow ? lookup.promise : [{ id: 1, windowId: 2 } as chrome.tabs.Tab]
+      )
+    return lookup
+  }
+
+  it.each([
+    ['anonymous', false],
+    ['signed-in', true],
+  ] as const)(
+    'queries the active tab once and reuses explicit tab and window across status, enable and stop (%s)',
+    async (_name, signedIn) => {
+      mockSignedIn = signedIn
+      enableReply = { success: true }
+      jest.mocked(chrome.tabs.query).mockResolvedValue([
+        { id: 1, windowId: 2, url: 'https://example.com/story' } as chrome.tabs.Tab,
+      ])
+
+      render(<Popup />)
+      fireEvent.click(await readWithCatglish())
+      fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
+      expect(await readWithCatglish()).toBeEnabled()
+
+      expect(learningModeTabQueries()).toHaveLength(1)
+      const actions = activationMessages().filter(
+        message => message.operation === 'capture' || message.operation === 'observe'
+      )
+      expect(actions.length).toBeGreaterThanOrEqual(3)
+      for (const message of actions) {
+        expect(message.origin).toMatchObject({ tabId: 1, windowId: 2, source: 'popup' })
+      }
+    }
+  )
+
+  it('keeps one bound target across an auth transition without querying again', async () => {
+    mockSignedIn = false
+    enableReply = { success: true }
+    jest.mocked(chrome.tabs.query).mockResolvedValue([
+      { id: 1, windowId: 2, url: 'https://example.com/story' } as chrome.tabs.Tab,
+    ])
+
+    const view = render(<Popup />)
+    await readWithCatglish()
+    expect(learningModeTabQueries()).toHaveLength(1)
+
+    mockSignedIn = true
+    view.rerender(<Popup />)
+    fireEvent.click(await readWithCatglish())
+    expect(await screen.findByRole('button', { name: 'Turn off' })).toBeEnabled()
+    expect(learningModeTabQueries()).toHaveLength(1)
+  })
+
+  it('awaits the single opening lookup for an early click', async () => {
+    mockSignedIn = true
+    enableReply = { success: true }
+    const lookup = deferOpeningTabLookup()
+
+    render(<Popup />)
+    fireEvent.click(await readWithCatglish())
+    expect(screen.getByRole('button', { name: 'Enabling…' })).toBeDisabled()
+    expect(enableRequests()).toHaveLength(0)
+
+    await act(async () => {
+      lookup.resolve([{ id: 1, windowId: 2 } as chrome.tabs.Tab])
+    })
+
+    expect(await screen.findByRole('button', { name: 'Turn off' })).toBeEnabled()
+    expect(learningModeTabQueries()).toHaveLength(1)
+    expect(enableRequests()).toHaveLength(1)
+  })
+
+  it.each(['failed', 'empty', 'tab switch', 'navigation'] as const)(
+    'does not dispatch or re-query when the opening lookup ends in %s',
+    async interruption => {
+      mockSignedIn = true
+      enableReply = { success: true }
+      const lookup = deferred<chrome.tabs.Tab[]>()
+      jest.mocked(chrome.tabs.query).mockImplementation(async query => {
+        if (!query?.lastFocusedWindow) return [{ id: 1, windowId: 2 } as chrome.tabs.Tab]
+        if (interruption === 'failed') {
+          await lookup.promise
+          throw new Error('tabs unavailable')
+        }
+        return lookup.promise
+      })
+
+      render(<Popup />)
+      fireEvent.click(await readWithCatglish())
+      if (interruption === 'tab switch') worker.tabActivated(8, 2)
+      else if (interruption === 'navigation') worker.invalidateTab(1)
+
+      await act(async () => {
+        lookup.resolve(
+          interruption === 'empty' || interruption === 'failed'
+            ? []
+            : [{ id: 1, windowId: 2 } as chrome.tabs.Tab]
+        )
+      })
+
+      expect(await readWithCatglish()).toBeEnabled()
+      fireEvent.click(screen.getByRole('button', { name: 'Read with Catglish' }))
+      await act(async () => {})
+
+      expect(learningModeTabQueries()).toHaveLength(1)
+      expect(enableRequests()).toHaveLength(0)
+    }
+  )
+
+  it.each(['closed', 'replaced'] as const)(
+    'prevents a waiting click from dispatching when the popup is %s before resolution',
+    async mode => {
+      mockSignedIn = true
+      enableReply = { success: true }
+      const firstLookup = deferred<chrome.tabs.Tab[]>()
+      const secondLookup = deferred<chrome.tabs.Tab[]>()
+      let calls = 0
+      jest.mocked(chrome.tabs.query).mockImplementation(async query => {
+        if (!query?.lastFocusedWindow) return [{ id: 1, windowId: 2 } as chrome.tabs.Tab]
+        calls += 1
+        return calls === 1 ? firstLookup.promise : secondLookup.promise
+      })
+
+      const view = render(<Popup />)
+      fireEvent.click(await readWithCatglish())
+      expect(enableRequests()).toHaveLength(0)
+
+      view.unmount()
+      if (mode === 'replaced') render(<Popup />)
+
+      await act(async () => {
+        firstLookup.resolve([{ id: 1, windowId: 2 } as chrome.tabs.Tab])
+      })
+      expect(enableRequests()).toHaveLength(0)
+
+      if (mode === 'replaced') {
+        await act(async () => {
+          secondLookup.resolve([{ id: 1, windowId: 2 } as chrome.tabs.Tab])
+        })
+        expect(await readWithCatglish()).toBeEnabled()
+        expect(enableRequests()).toHaveLength(0)
+      }
+    }
+  )
+
+  it.each(['stale', 'unchanged'] as const)(
+    'handles deferred initial status with %s evidence before publication',
+    async mode => {
+      mockSignedIn = true
+      const status = deferred<{ status: { status: 'ready' | 'off' } }>()
+      heldStatus = status.promise
+
+      render(<Popup />)
+      await act(async () => {})
+      if (mode === 'stale') activationState.advanceOwner()
+
+      await act(async () => {
+        status.resolve({ status: { status: 'ready' } })
+      })
+
+      if (mode === 'stale') {
+        expect(screen.getByRole('button', { name: 'Read with Catglish' })).toBeEnabled()
+        expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull()
+      } else {
+        expect(screen.getByRole('button', { name: 'Turn off' })).toBeEnabled()
+      }
+    }
+  )
+
+  it.each([
+    ['success', 'stale'],
+    ['success', 'unchanged'],
+    ['failure', 'stale'],
+    ['failure', 'unchanged'],
+  ] as const)(
+    'handles deferred %s completion with %s evidence before publication',
+    async (outcome, mode) => {
+      mockSignedIn = true
+      const run = deferred<typeof enableReply>()
+      heldRun = run.promise
+
+      render(<Popup />)
+      fireEvent.click(await readWithCatglish())
+      await act(async () => {})
+      if (mode === 'stale') {
+        activationState.advanceNavigation()
+      }
+
+      await act(async () => {
+        run.resolve(
+          outcome === 'success'
+            ? { success: true }
+            : { success: false, reason: 'no-words', error: 'No readable text was found on this page.' }
+        )
+      })
+
+      if (mode === 'stale') {
+        expect(screen.getByRole('button', { name: 'Read with Catglish' })).toBeEnabled()
+        expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull()
+        expect(screen.queryByText('No readable text was found on this page.')).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Send report' })).toBeNull()
+      } else if (outcome === 'success') {
+        expect(screen.getByRole('button', { name: 'Turn off' })).toBeEnabled()
+      } else {
+        expect(screen.getByText('No readable text was found on this page.')).toBeVisible()
+        expect(screen.getByRole('button', { name: 'Send report' })).toBeVisible()
+      }
+    }
+  )
 })
