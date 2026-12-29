@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
 
 	"enx-api/middleware"
@@ -30,11 +31,16 @@ func Register(r gin.IRouter, enabled bool, store pinnedsentence.Store) {
 			return
 		}
 		pin, err := store.Create(c.Request.Context(), middleware.GetUserIDFromContext(c), input)
-		if err != nil {
+		switch {
+		case errors.Is(err, pinnedsentence.ErrRequestConflict):
+			c.JSON(http.StatusConflict, gin.H{"code": "request-conflict"})
+		case errors.Is(err, pinnedsentence.ErrPinLimit):
+			c.JSON(http.StatusConflict, gin.H{"code": "pin-limit"})
+		case err != nil:
 			c.JSON(http.StatusInternalServerError, gin.H{"code": "internal-error"})
-			return
+		default:
+			c.JSON(http.StatusOK, pin)
 		}
-		c.JSON(http.StatusOK, pin)
 	})
 	pins.DELETE("/:id", unavailable)
 }

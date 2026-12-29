@@ -1,6 +1,16 @@
 package pinnedsentence
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+const MaxPinsPerBook = 100
+
+var (
+	ErrRequestConflict = errors.New("pinned sentence request conflicts with a saved pin")
+	ErrPinLimit        = errors.New("pinned sentence limit reached")
+)
 
 type Anchor struct {
 	Sentence      string   `json:"sentence"`

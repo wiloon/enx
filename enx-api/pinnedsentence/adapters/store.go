@@ -3,6 +3,7 @@ package adapters
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 
 	"enx-api/pinnedsentence"
 	"enx-api/platform/sqlitex"
@@ -27,7 +28,34 @@ func (s Store) Create(ctx context.Context, userID string, input pinnedsentence.C
 		ID: uuid.NewString(), UserID: userID, BookKey: input.BookKey,
 		RequestID: input.RequestID, Anchor: string(anchor),
 	}
-	err = s.db.WithContext(ctx).Create(&row).Error
+	// The application DB uses BEGIN IMMEDIATE, so replay and the book cap
+	// are checked against the same state that the insert will update.
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing schema.PinnedSentence
+		match := tx.Where("user_id = ? AND request_id = ?", userID, input.RequestID).Limit(1).Find(&existing)
+		if match.Error != nil {
+			return match.Error
+		}
+		if match.RowsAffected != 0 {
+			var previous pinnedsentence.Anchor
+			if err := json.Unmarshal([]byte(existing.Anchor), &previous); err != nil {
+				return err
+			}
+			if existing.BookKey != input.BookKey || !reflect.DeepEqual(previous, input.Anchor) {
+				return pinnedsentence.ErrRequestConflict
+			}
+			row = existing
+			return nil
+		}
+		var count int64
+		if err := tx.Model(&row).Where("user_id = ? AND book_key = ?", userID, input.BookKey).Count(&count).Error; err != nil {
+			return err
+		}
+		if count >= pinnedsentence.MaxPinsPerBook {
+			return pinnedsentence.ErrPinLimit
+		}
+		return tx.Create(&row).Error
+	})
 	return pinnedsentence.Pin{ID: row.ID, BookKey: row.BookKey, Anchor: input.Anchor}, err
 }
 

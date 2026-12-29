@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -147,4 +149,55 @@ func TestPinnedSentencesRejectInvalidAnchors(t *testing.T) {
 	payload := pinPayload("bad-book", "https://books.example/chapter", "Valid sentence.")
 	payload["bookKey"] = "https://books.example/book#chapter"
 	pinCall(t, base, f.owner, http.MethodPost, pinsPath, payload, 400, "invalid-input")
+}
+
+func TestPinnedSentencesReplayAndConcurrentBookCap(t *testing.T) {
+	f := newPinsFixture(t)
+	f.cfg.PinnedSentencesEnabled = true
+	base := f.serve(t)
+	payload := func(id int) map[string]any {
+		return pinPayload(strconv.Itoa(id), "https://books.example/chapter", "A sentence.")
+	}
+	first := pinCall(t, base, f.owner, http.MethodPost, pinsPath, payload(1), 200, "")
+	if replay := pinCall(t, base, f.owner, http.MethodPost, pinsPath, payload(1), 200, ""); !reflect.DeepEqual(first, replay) {
+		t.Fatalf("replay returned %v, want %v", replay, first)
+	}
+	for id := 2; id <= 99; id++ {
+		pinCall(t, base, f.owner, http.MethodPost, pinsPath, payload(id), 200, "")
+	}
+	type result struct {
+		id, status int
+		body       map[string]any
+		err        error
+	}
+	results := make(chan result, 2)
+	start := make(chan struct{})
+	for _, id := range []int{100, 101} {
+		go func() {
+			<-start
+			status, body, err := requestJSONBody(http.MethodPost, base+pinsPath, f.owner, payload(id))
+			results <- result{id, status, body, err}
+		}()
+	}
+	close(start)
+	a, b := <-results, <-results
+	if b.status == 200 {
+		a, b = b, a
+	}
+	if a.err != nil || b.err != nil || a.status != 200 || b.status != 409 || b.body["code"] != "pin-limit" {
+		t.Fatalf("concurrent cap: winner %+v, loser %+v", a, b)
+	}
+	if replay := pinCall(t, base, f.owner, http.MethodPost, pinsPath, payload(a.id), 200, ""); !reflect.DeepEqual(a.body, replay) {
+		t.Fatalf("replay at cap: got %v, want %v", replay, a.body)
+	}
+	changed := payload(a.id)
+	changed["anchor"].(map[string]any)["sentence"] = "A different sentence."
+	pinCall(t, base, f.owner, http.MethodPost, pinsPath, changed, 409, "request-conflict")
+	list := pinCall(t, base, f.owner, http.MethodGet, pinsPath, nil, 200, "")["pins"].([]any)
+	if len(list) != 100 || !slices.ContainsFunc(list, func(pin any) bool { return reflect.DeepEqual(pin, first) }) {
+		t.Fatalf("cap lost existing pins: got %d pins", len(list))
+	}
+	newBook := payload(b.id)
+	newBook["bookKey"] = "https://books.example/sequel"
+	pinCall(t, base, f.owner, http.MethodPost, pinsPath, newBook, 200, "")
 }
