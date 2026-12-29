@@ -33,6 +33,7 @@ jest.mock('@/lib/auth/selectPopupAuth', () => {
 
 import Popup from '../Popup'
 import {
+  captureLearningModeAction,
   observeLearningMode,
   type ActivationEvidence,
 } from '@/lib/learningModeActivation'
@@ -263,6 +264,45 @@ describe.each([
           name: refreshedStatus === 'off' ? 'Read with Catglish' : 'Turn off',
         })
       ).toBeEnabled()
+      expect(screen.queryByText("Couldn't turn off Catglish on this page")).toBeNull()
+    }
+  )
+
+  it.each(['confirmation', 'failure'] as const)(
+    'refreshes status when a newer tab lookup makes the stop %s probe stale',
+    async outcome => {
+      enableReply = { success: true }
+      const observed = deferred<ReturnType<typeof activationState.top>>()
+      const probe = deferred<chrome.scripting.InjectionResult[]>()
+      stopPage = async () => {
+        jest.mocked(chrome.scripting.executeScript).mockImplementationOnce(() => {
+          observed.resolve(activationState.top())
+          return probe.promise
+        })
+        if (outcome === 'failure') throw new Error('The message port closed')
+        return activationState.stop()
+      }
+      render(<Popup />)
+      fireEvent.click(await readWithCatglish())
+      fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
+      const snapshot = await observed.promise
+
+      const lookup = deferred<chrome.tabs.Tab[]>()
+      jest.mocked(chrome.tabs.query).mockReturnValueOnce(lookup.promise)
+      const newer = captureLearningModeAction()
+      await act(async () => probe.resolve([snapshot]))
+      expect(screen.getByRole('button', { name: 'Turning off…' })).toBeDisabled()
+
+      const statusCallsBefore = statusRequests().length
+      activationState.advanceOwner()
+      heldStatus = Promise.resolve({ status: { status: 'ready' } })
+      await act(async () => {
+        lookup.resolve([{ id: 2 } as chrome.tabs.Tab])
+        await newer.discovery
+      })
+
+      expect(statusRequests()).toHaveLength(statusCallsBefore + 1)
+      expect(screen.getByRole('button', { name: 'Turn off' })).toBeEnabled()
       expect(screen.queryByText("Couldn't turn off Catglish on this page")).toBeNull()
     }
   )
