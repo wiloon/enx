@@ -19,6 +19,7 @@ export type BuildEnvKey =
   | 'VITE_BUILD_COMMIT'
   | 'VITE_BUILD_TIME'
   | 'VITE_PINNED_SENTENCES_ENABLED'
+  | 'VITE_READING_POSITIONS_ENABLED'
 
 export const readBuildEnv = (key: BuildEnvKey): string | undefined => {
   // case 'VITE_…': labels must not reach the bundle: scripts/check-bundle-env.mjs
@@ -54,5 +55,7 @@ export const readBuildEnv = (key: BuildEnvKey): string | undefined => {
       return import.meta.env.VITE_BUILD_TIME
     case 'VITE_PINNED_SENTENCES_ENABLED':
       return import.meta.env.VITE_PINNED_SENTENCES_ENABLED
+    case 'VITE_READING_POSITIONS_ENABLED':
+      return import.meta.env.VITE_READING_POSITIONS_ENABLED
   }
 }

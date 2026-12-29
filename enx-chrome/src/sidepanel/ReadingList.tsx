@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { pinnedSentencesEnabled } from '@/config/pinnedSentences'
+import { readingPositionsEnabled } from '@/config/readingPositions'
 import { ACCOUNT_SESSION_OWNER_KEY } from '@/lib/accountSession'
 import type {
   AuthSessionUpdatedMessage,
@@ -12,7 +13,9 @@ import { STORAGE_PREFIX, type ReadingAnchor } from '@/lib/readingPositions'
 
 export function ReadingList({ tabId }: { tabId: number }) {
   const [snapshot, setSnapshot] = useState<ReadingSnapshot | null>(null)
+  const enabled = readingPositionsEnabled() || pinnedSentencesEnabled()
   useEffect(() => {
+    if (!enabled) return
     let generation = 0
     const clear = () => {
       generation++
@@ -93,9 +96,10 @@ export function ReadingList({ tabId }: { tabId: number }) {
       chrome.runtime.onMessage.removeListener(message)
       chrome.storage.onChanged.removeListener(changed)
     }
-  }, [tabId])
+  }, [enabled, tabId])
 
   return (
+    enabled &&
     snapshot && (
       <ReadingRows
         key={JSON.stringify([
@@ -120,7 +124,8 @@ type ReadingAction = Extract<
 function ReadingRows({ snapshot }: { snapshot: ReadingSnapshot }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
-  const { owner, bookKey, position } = snapshot
+  const { owner, bookKey } = snapshot
+  const position = readingPositionsEnabled() ? snapshot.position : null
   const pins = pinnedSentencesEnabled() ? snapshot.pins : []
   const actOnRow = async (request: ReadingAction, failure: string) => {
     setPending(true)

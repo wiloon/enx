@@ -8,12 +8,13 @@
 // presses a key (ADR-084), without the side panel. These tests load the real
 // content script against a jsdom page and a fake background.
 
-import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { buildReadingAnchor } from '@/lib/readingAnchor'
 import type { ReadingAnchor } from '@/lib/readingPositions'
 import {
   clickWordIn as clickWord,
   installPageStubs,
+  LIVE_ID,
+  resetReadingPositionPage,
   loadContentScript as loadDriverScript,
   settle,
   backgroundAnswer,
@@ -26,7 +27,6 @@ jest.mock('@/config/env')
 
 type Message = { type?: string; action?: string; bookKey?: string; offer?: string }
 
-const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
 const BOOK = 'https://standardebooks.org/ebooks/austen/sense'
 const PAGE_URL = BOOK + '?utm_source=feed#ch1'
 
@@ -139,6 +139,7 @@ let scrolled: Element[]
 installPageStubs()
 
 beforeEach(() => {
+  process.env.VITE_READING_POSITIONS_ENABLED = 'true'
   jest.spyOn(console, 'log').mockImplementation(() => {})
   jest.spyOn(console, 'debug').mockImplementation(() => {})
   sent = []
@@ -171,13 +172,7 @@ beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
 })
 
-afterEach(() => {
-  ;(chrome.runtime as { id?: string }).id = undefined
-  document.dispatchEvent(new Event(STAND_DOWN_EVENT))
-  ;(chrome.runtime as { id?: string }).id = LIVE_ID
-  CSS.highlights.clear()
-  jest.restoreAllMocks()
-})
+afterEach(resetReadingPositionPage)
 
 describe('the reading position prompt', () => {
   it('names the chapter and asks the background to resume its offer', async () => {
@@ -490,5 +485,21 @@ describe('a reading position that is not saved', () => {
     await clickWord('#one', 'Dashwood')
 
     expect(notice()).toBeNull()
+  })
+})
+
+describe('with automatic reading positions disabled', () => {
+  it('skips openReadingPosition and clearReadingPositionHandoff and shows no resume prompt', async () => {
+    delete process.env.VITE_READING_POSITIONS_ENABLED
+    await enable()
+    expect(prompt()).toBeNull()
+    expect(sent.filter(m => m.type === 'openReadingPosition')).toEqual([])
+
+    document.body.innerHTML = ''
+    expect(await sendToContent({ action: 'enxRun' })).toMatchObject({
+      success: false,
+      reason: 'no-words',
+    })
+    expect(sent.filter(m => m.type === 'clearReadingPositionHandoff')).toEqual([])
   })
 })

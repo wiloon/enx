@@ -24,7 +24,7 @@ export interface PinnedSentence {
 }
 
 export interface BookRecord {
-  position: ReadingAnchor
+  position?: ReadingAnchor
   pins?: PinnedSentence[]
   /** Last open or write, epoch ms; the least recent book is evicted first. */
   touchedAt: number
@@ -115,14 +115,15 @@ export const sameReadingAnchor = (a: ReadingAnchor, b: ReadingAnchor) =>
 
 /**
  * The books after an action: the newer of the stored and the new anchor wins,
- * the book becomes the most recent, and the least recent book past the cap is
- * dropped.
+ * the book becomes the most recent, and the least recent position past the cap
+ * is dropped. Keep pins from disabled builds alongside the remaining data.
  */
 export function withPosition(
   current: UserBooks,
   bookKey: string,
   anchor: ReadingAnchor,
-  now: number
+  now: number,
+  preservePins: boolean
 ): UserBooks {
   const book = current.books[bookKey]
   const stored = book?.position
@@ -132,14 +133,16 @@ export function withPosition(
     ...current.books,
     [bookKey]: { ...book, position, touchedAt: now },
   }
-  const byRecency = Object.keys(books).sort(
-    (a, b) => books[a].touchedAt - books[b].touchedAt
-  )
+  const byRecency = Object.keys(books)
+    .filter(key => books[key].position)
+    .sort((a, b) => books[a].touchedAt - books[b].touchedAt)
   for (const evicted of byRecency.slice(
     0,
     Math.max(0, byRecency.length - MAX_BOOKS_PER_USER)
   )) {
-    delete books[evicted]
+    const { pins, touchedAt } = books[evicted]
+    if (preservePins && pins?.length) books[evicted] = { pins, touchedAt }
+    else delete books[evicted]
   }
   return { books }
 }

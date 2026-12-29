@@ -26,6 +26,7 @@ export default defineConfig(async ({ mode }) => {
   // Load env file based on `mode` in the current working directory.
   // Vite automatically loads .env, .env.local, .env.[mode], .env.[mode].local files
   const env = loadEnv(mode, process.cwd(), '')
+  const isE2EBuild = env.ENX_E2E_BUILD === '1'
 
   // Which deployment this build points at: `vite build --mode production`
   // (or VITE_ENV=production) -> catglish.com, `--mode homelab` -> wiloon.lab.
@@ -71,7 +72,11 @@ export default defineConfig(async ({ mode }) => {
         : []),
     ],
     define: {
-      __ENX_E2E__: env.ENX_E2E_BUILD === '1',
+      __ENX_E2E__: isE2EBuild,
+      // The browser fixtures exercise recording and resume in the E2E bundle.
+      ...(isE2EBuild && {
+        'import.meta.env.VITE_READING_POSITIONS_ENABLED': JSON.stringify('true'),
+      }),
       __APP_VERSION__: JSON.stringify(version),
       // The selected target, the only one the bundle sees (src/config/env.ts
       // reads these back).

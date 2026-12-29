@@ -342,24 +342,29 @@ describe('a failed list that still lets the run continue', () => {
       doNotFake: ['setTimeout', 'nextTick', 'setImmediate'],
     })
     reviewList = () => reply
-    const send = await loadContentScript()
-    await send({ action: 'panelWordLookup', word: 'fox', ecp: FOX })
+    process.env.VITE_READING_POSITIONS_ENABLED = 'true'
+    try {
+      const send = await loadContentScript()
+      await send({ action: 'panelWordLookup', word: 'fox', ecp: FOX })
 
-    expect(await send({ action: 'enxRun' })).toMatchObject({
-      success: false,
-      reason,
-    })
-    showAllObserved()
-    expect(underlined()).toEqual({ 'enx-hl-1': ['Fox', 'fox’s', "FOX'S"] })
-    await clickFox()
-    expect(overlays()).toHaveLength(1)
-    expect(sent.filter(m => m.type === 'prefetchDefinitions')).toEqual([])
-    expect(sent.filter(m => m.type === 'openReadingPosition')).toHaveLength(1)
-    window.dispatchEvent(new Event('pagehide'))
-    expect(
-      sent.filter(m => m.type === 'reportReadingProgress').length
-    ).toBeGreaterThan(0)
-    jest.useRealTimers()
+      expect(await send({ action: 'enxRun' })).toMatchObject({
+        success: false,
+        reason,
+      })
+      showAllObserved()
+      expect(underlined()).toEqual({ 'enx-hl-1': ['Fox', 'fox’s', "FOX'S"] })
+      await clickFox()
+      expect(overlays()).toHaveLength(1)
+      expect(sent.filter(m => m.type === 'prefetchDefinitions')).toEqual([])
+      expect(sent.filter(m => m.type === 'openReadingPosition')).toHaveLength(1)
+      window.dispatchEvent(new Event('pagehide'))
+      expect(
+        sent.filter(m => m.type === 'reportReadingProgress').length
+      ).toBeGreaterThan(0)
+    } finally {
+      delete process.env.VITE_READING_POSITIONS_ENABLED
+      jest.useRealTimers()
+    }
   })
 })
 

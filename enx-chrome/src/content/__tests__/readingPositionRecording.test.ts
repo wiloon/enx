@@ -3,10 +3,11 @@
 // anchor to the background writer at once. These tests load the real
 // content script against a jsdom page and a fake background.
 
-import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import {
   clickWordIn as clickWord,
   installPageStubs,
+  LIVE_ID,
+  resetReadingPositionPage,
   loadContentScript,
   settle,
   textHolding,
@@ -21,7 +22,6 @@ type Message = {
   anchor?: Record<string, unknown>
 }
 
-const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
 const PAGE_URL = 'http://localhost/ebooks/austen/sense?utm_source=feed#ch1'
 const BOOK = 'http://localhost/ebooks/austen/sense'
 
@@ -39,6 +39,8 @@ let sent: Message[]
 
 const respond = (message: Message & { word?: string }): unknown => {
   switch (message.type) {
+    case 'learningAccess':
+      return { access: 'signed-in', subject: 'user-a' }
     case 'getReviewWords':
       return { success: true, reviewWords: [] }
     case 'getOneWord':
@@ -110,13 +112,7 @@ beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
 })
 
-afterEach(() => {
-  ;(chrome.runtime as { id?: string }).id = undefined
-  document.dispatchEvent(new Event(STAND_DOWN_EVENT))
-  ;(chrome.runtime as { id?: string }).id = LIVE_ID
-  CSS.highlights.clear()
-  jest.restoreAllMocks()
-})
+afterEach(resetReadingPositionPage)
 
 const enable = async () => {
   const send = await loadContentScript()
@@ -127,6 +123,9 @@ const RESIDENCE_SENTENCE =
   'Their estate was large, and their residence was at Norland Park, in the centre of their property.'
 
 describe('recording a reading position', () => {
+  beforeEach(() => {
+    process.env.VITE_READING_POSITIONS_ENABLED = 'true'
+  })
   it('sends the clicked word’s sentence, located in the article, for a click lookup', async () => {
     await enable()
 
@@ -211,5 +210,96 @@ describe('recording a reading position', () => {
     await clickWord('#one', 'Dashwood')
     window.dispatchEvent(new Event('pagehide'))
     expect(flushes()).toHaveLength(2)
+  })
+})
+
+describe('reading feature gates in content script', () => {
+  it('skips reading position and document messages with both flags off while preserving lookup, translation and Locate', async () => {
+    window.scrollTo = jest.fn()
+    jest
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockReturnValue(1000)
+    jest
+      .spyOn(HTMLElement.prototype, 'clientHeight', 'get')
+      .mockReturnValue(800)
+    const send = await loadContentScript()
+    expect(await send({ action: 'enxRun' })).toMatchObject({ success: true })
+
+    await clickWord('#one', 'residence')
+    await select(['#one', 'Their estate'], ['#one em', 'Norland Park'])
+    await clickTranslateButton()
+
+    expect(sent.some(m => m.type === 'getOneWord')).toBe(true)
+    const translation = sent.find(m => m.type === 'openSentencePanel') as
+      | (Message & { source?: Record<string, unknown> })
+      | undefined
+    expect(translation?.source).toMatchObject({
+      bookKey: BOOK,
+      owner: 'user-a',
+    })
+    const rect = {
+      left: 10,
+      top: 10,
+      right: 110,
+      bottom: 30,
+      width: 100,
+      height: 20,
+      x: 10,
+      y: 10,
+      toJSON: () => ({}),
+    } as DOMRect
+    jest.spyOn(Range.prototype, 'getBoundingClientRect').mockReturnValue(rect)
+    jest.spyOn(Range.prototype, 'getClientRects').mockReturnValue([
+      rect,
+    ] as unknown as DOMRectList)
+    expect(
+      await send({ action: 'locateSentence', source: translation!.source })
+    ).toEqual({ success: true })
+
+    jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('pagehide'))
+    expect(await send({ action: 'getReadingDocument' })).toBeNull()
+    expect(
+      await send({
+        action: 'revealReadingAnchor',
+        bookKey: BOOK,
+        owner: 'user-a',
+        anchor: (translation!.source as { anchor: unknown }).anchor,
+      })
+    ).toEqual({ success: false })
+    for (const type of [
+      'recordReadingPosition',
+      'flushReadingPositions',
+      'openReadingPosition',
+      'resumeReadingPosition',
+      'clearReadingPositionHandoff',
+      'readingDocumentChanged',
+    ]) {
+      expect(sent.filter(m => m.type === type)).toEqual([])
+    }
+  })
+
+  it('keeps document reporting and pin reveal with pins-only while sending no position messages', async () => {
+    process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+    const send = await loadContentScript()
+    expect(await send({ action: 'enxRun' })).toMatchObject({ success: true })
+    await clickWord('#one', 'residence')
+    window.dispatchEvent(new Event('pagehide'))
+
+    expect(sent.some(m => m.type === 'readingDocumentChanged')).toBe(true)
+    expect(await send({ action: 'getReadingDocument' })).toEqual({
+      bookKey: BOOK,
+      sourceUrl: BOOK,
+    })
+    for (const type of [
+      'recordReadingPosition',
+      'flushReadingPositions',
+      'openReadingPosition',
+      'resumeReadingPosition',
+      'clearReadingPositionHandoff',
+    ]) {
+      expect(sent.filter(m => m.type === type)).toEqual([])
+    }
   })
 })
