@@ -200,7 +200,7 @@ export interface BackgroundExchanges {
   >
   readingDocumentChanged: Exchange<ByType<'readingDocumentChanged'>, Acknowledged>
   openReadingPosition: Exchange<
-    ByType<'openReadingPosition', { bookKey: string }>,
+    ByType<'openReadingPosition', { bookKey: string; owner: string }>,
     ResumeOpenResult
   >
   resumeReadingPosition: Exchange<

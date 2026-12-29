@@ -82,6 +82,10 @@ export function createReadingPositionRecorder(
       return articleUrl === sourceUrl ? article.filter(root => root.isConnected) : []
     },
 
+    hasArticle(roots: readonly Element[]) {
+      return article === roots && roots.every(root => root.isConnected)
+    },
+
     /**
      * Records the text `sentence` spans as the book's position. Returns
      * false, sending nothing, when it can't be located in the article.

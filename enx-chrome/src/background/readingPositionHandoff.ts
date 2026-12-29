@@ -1,30 +1,25 @@
-// ADR-082: a chapter prompt and its navigation belong to one tab and account.
+// ADR-175: a resume offer belongs to one document and account.
 import { savedPageKey } from '@/lib/savedPagesStore'
 import { standardEbooksChapterBook } from '@/lib/siteAdapters'
 import { checkAnchor, sameReadingAnchor, type ReadingAnchor } from '@/lib/readingPositions'
 import type { ResumeOpenResult } from '@/lib/readingPositionResume'
-import type { OpenResult, ReadingPositionWriter } from '@/lib/readingPositionWriter'
+import type { createReadingPositionApi } from './readingPositionApi'
 
-type Chapter = { url: string; bookKey: string }
-type ChapterDocument = Chapter & { tabId: number; documentId: string }
+type ReadingDocument = { url: string; bookKey: string; tabId: number; documentId: string }
 type Offer = {
   token: string
   owner: string
-  from: ChapterDocument
+  from: ReadingDocument
   anchor: ReadingAnchor
   navigating: boolean
 }
 
-const chapter = (raw: string | undefined): Chapter | null => {
-  const url = savedPageKey(raw)
-  const bookKey = url && standardEbooksChapterBook(new URL(url))
-  return url && bookKey ? { url, bookKey } : null
-}
+const chapterBook = (url: string) => standardEbooksChapterBook(new URL(url))
 
 export function createReadingPositionHandoff(deps: {
   account(): { subject(): Promise<string | null>; current(): boolean }
-  openOrdinary(bookKey: unknown): Promise<OpenResult>
-  open: ReadingPositionWriter['openForUser']
+  open: ReturnType<typeof createReadingPositionApi>['resume']
+  liveDocument(tabId: number): Promise<{ bookKey: string; sourceUrl: string; documentId: string } | null>
   topFrameTabId(sender: chrome.runtime.MessageSender): number | undefined
 }) {
   const prefix = 'readingPositionHandoff:'
@@ -41,100 +36,137 @@ export function createReadingPositionHandoff(deps: {
     return result
   }
 
-  const source = (sender: chrome.runtime.MessageSender): ChapterDocument | null => {
+  const pending = new Map<number, ReadingDocument>()
+  const unavailable = { ok: false, code: 'signed-out' } as const
+  const missing = { ok: true, position: null } as const
+  const refused = { ok: false } as const
+
+  const source = (sender: chrome.runtime.MessageSender): Omit<ReadingDocument, 'bookKey'> | null => {
     const tabId = deps.topFrameTabId(sender)
-    const page = chapter(sender.url)
-    if (!page || tabId === undefined || !sender.documentId ||
+    const url = savedPageKey(sender.url)
+    if (!url || tabId === undefined || !sender.documentId ||
         (sender.documentLifecycle && sender.documentLifecycle !== 'active')) return null
-    if (sender.tab?.url && savedPageKey(sender.tab.url) !== page.url) return null
-    return { ...page, tabId, documentId: sender.documentId }
+    if (sender.tab?.url && savedPageKey(sender.tab.url) !== url) return null
+    return { url, tabId, documentId: sender.documentId }
   }
 
-  const open = async (bookKey: unknown, sender: chrome.runtime.MessageSender): Promise<ResumeOpenResult> => {
-    const from = source(sender)
-    if (!from) {
-      const tabId = deps.topFrameTabId(sender)
-      if (tabId !== undefined && sender.url && sender.documentId) {
-        await changedUrl(tabId, sender.url)
-      }
-      return deps.openOrdinary(bookKey)
-    }
+  const isLive = async (from: ReadingDocument) => {
+    const live = await deps.liveDocument(from.tabId).catch(() => null)
+    return live?.documentId === from.documentId &&
+      live.bookKey === from.bookKey && live.sourceUrl === from.url
+  }
+
+  const open = async (
+    bookKey: string,
+    expectedOwner: string,
+    sender: chrome.runtime.MessageSender
+  ): Promise<ResumeOpenResult> => {
     const account = deps.account()
     const owner = await account.subject()
-    const readPosition = async () => {
-      const result = await deps.open(bookKey, owner)
-      return account.current() ? result : { ok: false, code: 'signed-out' } as const
-    }
-    return serial(async () => {
-      const previous = await read(from.tabId)
-      if (previous?.navigating && from.documentId === previous.from.documentId) {
-        return { ok: true, position: null }
-      }
-      if (previous) await remove(from.tabId)
-      if (!owner || !account.current()) return { ok: false, code: 'signed-out' }
-      if (bookKey !== from.bookKey) return { ok: true, position: null }
-      if (previous?.navigating && previous.owner === owner &&
-          from.documentId !== previous.from.documentId &&
-          from.bookKey === previous.from.bookKey && from.url === previous.anchor.sourceUrl) {
-        return { ok: true, position: previous.anchor, reveal: true }
-      }
+    if (!owner || owner !== expectedOwner || !account.current()) return unavailable
+    const page = source(sender)
+    if (!page) return missing
+    const from = { ...page, bookKey }
+    const current = () => account.current() && pending.get(from.tabId) === from
+    try {
+      const arrival = await serial(async () => {
+        if (!account.current()) return unavailable
+        const previous = await read(from.tabId)
+        if (previous?.navigating && from.documentId === previous.from.documentId) return missing
+        if (previous) await remove(from.tabId)
+        if (!account.current()) return unavailable
+        const chapterKey = chapterBook(from.url)
+        if (chapterKey && chapterKey !== bookKey) return missing
+        if (previous?.navigating && previous.owner === owner &&
+            from.bookKey === previous.from.bookKey && from.url === previous.anchor.sourceUrl) {
+          return { ok: true, position: previous.anchor, reveal: true } as const
+        }
+        pending.set(from.tabId, from)
+      })
+      if (arrival) return account.current() ? arrival : unavailable
 
-      const result = await readPosition()
+      const result = await deps.open({ owner, current }, bookKey)
+      if (!current()) return unavailable
       if (!result.ok || !result.position) return result
-      const checked = checkAnchor(bookKey, result.position)
-      if (!checked.ok || chapter(checked.anchor.sourceUrl)?.bookKey !== from.bookKey) {
-        return { ok: true, position: null }
-      }
-      if (checked.anchor.sourceUrl === from.url) return result
-      const token = crypto.randomUUID()
-      await put({ token, owner, from, anchor: checked.anchor, navigating: false })
-      if (account.current()) return { ...result, offer: token }
-      await remove(from.tabId)
-      return { ok: false, code: 'signed-out' }
-    })
+      const anchor = result.position
+      const chapter = Boolean(chapterBook(from.url) && anchor.sourceUrl !== from.url)
+      if (chapter && chapterBook(anchor.sourceUrl) !== bookKey) return missing
+      if (!(await isLive(from))) return missing
+      return await serial(async () => {
+        if (!current()) return unavailable
+        const token = crypto.randomUUID()
+        await put({ token, owner, from, anchor, navigating: false })
+        if (current()) return { ...result, offer: token, chapter }
+        await remove(from.tabId)
+        return unavailable
+      })
+    } finally {
+      if (pending.get(from.tabId) === from) pending.delete(from.tabId)
+    }
   }
 
   const resume = async (token: unknown, sender: chrome.runtime.MessageSender) => {
-    const from = source(sender)
-    if (!from) return { ok: false }
+    const page = source(sender)
+    if (!page) return refused
     const account = deps.account()
     const owner = await account.subject()
-    return serial(async () => {
-      const offer = await read(from.tabId)
-      if (!offer || offer.navigating) return { ok: false }
-      await remove(from.tabId)
-      if (!owner || !account.current() || owner !== offer.owner ||
-          token !== offer.token || from.documentId !== offer.from.documentId ||
-          from.url !== offer.from.url || from.bookKey !== offer.from.bookKey) return { ok: false }
-      const latest = await deps.open(from.bookKey, owner)
-      const displayed = checkAnchor(from.bookKey, offer.anchor)
-      const saved = latest.ok && checkAnchor(from.bookKey, latest.position)
-      if (!account.current() || !displayed.ok || !saved || !saved.ok ||
-          !sameReadingAnchor(saved.anchor, displayed.anchor)) return { ok: false }
-      try {
-        await put({ ...offer, navigating: true })
-        if (account.current()) {
-          await chrome.tabs.update(from.tabId, { url: offer.anchor.sourceUrl })
-          if (account.current()) return { ok: true }
-        }
-      } catch {
-        // A failed navigation leaves no intent for a later visit.
+    if (!owner || !account.current()) return refused
+    const offer = await serial(async () => {
+      const saved = await read(page.tabId)
+      if (!saved || saved.navigating || token !== saved.token ||
+          saved.from.documentId !== page.documentId || saved.from.url !== page.url) return
+      await remove(page.tabId)
+      if (account.current() && owner === saved.owner) {
+        pending.set(page.tabId, saved.from)
+        return saved
       }
-      await remove(from.tabId)
-      return { ok: false }
     })
+    if (!offer) return refused
+    const { from, anchor } = offer
+    const current = () => account.current() && pending.get(from.tabId) === from
+    try {
+      const latest = await deps.open({ owner, current }, from.bookKey)
+      const displayed = checkAnchor(from.bookKey, anchor)
+      if (!current() || !latest.ok || !latest.position || !displayed.ok ||
+          !sameReadingAnchor(latest.position, displayed.anchor)) return refused
+      if (!chapterBook(from.url) || from.url === anchor.sourceUrl) return { ok: true }
+
+      return await serial(async () => {
+        if (!current()) return refused
+        try {
+          await put({ ...offer, navigating: true })
+          if (await isLive(from) && current()) {
+            await chrome.tabs.update(from.tabId, { url: anchor.sourceUrl })
+            if (account.current()) return { ok: true }
+          }
+        } catch {
+          // A failed navigation leaves no intent for a later visit.
+        }
+        await remove(from.tabId)
+        return refused
+      })
+    } finally {
+      if (pending.get(from.tabId) === from) pending.delete(from.tabId)
+    }
   }
 
-  const changedUrl = (tabId: number, url: string) => serial(async () => {
-    const offer = await read(tabId)
-    const expected = offer?.navigating ? offer.anchor.sourceUrl : offer?.from.url
-    if (offer && savedPageKey(url) !== expected) await remove(tabId)
-  })
+  const changedUrl = (tabId: number, url: string) => {
+    const next = savedPageKey(url)
+    if (pending.get(tabId)?.url !== next) pending.delete(tabId)
+    return serial(async () => {
+      const offer = await read(tabId)
+      const expected = offer?.navigating ? offer.anchor.sourceUrl : offer?.from.url
+      if (offer && next !== expected) await remove(tabId)
+    })
+  }
 
   return {
     open,
     resume,
-    clearTab: (tabId: number) => serial(() => remove(tabId)),
+    clearTab: (tabId: number) => {
+      pending.delete(tabId)
+      return serial(() => remove(tabId))
+    },
     clearFailed: (sender: chrome.runtime.MessageSender) => {
       const from = source(sender)
       if (!from) return
@@ -145,9 +177,12 @@ export function createReadingPositionHandoff(deps: {
       })
     },
     changedUrl,
-    clearAccount: () => serial(async () => {
-      const keys = (await storage().getKeys()).filter(k => k.startsWith(prefix))
-      if (keys.length) await storage().remove(keys)
-    }),
+    clearAccount: () => {
+      pending.clear()
+      return serial(async () => {
+        const keys = (await storage().getKeys()).filter(k => k.startsWith(prefix))
+        if (keys.length) await storage().remove(keys)
+      })
+    },
   }
 }

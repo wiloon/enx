@@ -1195,13 +1195,8 @@ const topFrameTabId = (
 
 const readingPositionHandoff = createReadingPositionHandoff({
   account: captureAuthenticatedAccount,
-  openOrdinary: async bookKey => {
-    const clerk = await getSyncedSession().catch(() => null)
-    const { current } = captureAuthenticatedAccount()
-    const result = await readingPositions.openForUser(bookKey, clerk?.subject() ?? null)
-    return current() ? result : { ok: false, code: 'signed-out' }
-  },
-  open: (bookKey, owner) => readingPositions.openForUser(bookKey, owner),
+  open: readingPositionApi.resume,
+  liveDocument: currentReadingDocument,
   topFrameTabId,
 })
 
@@ -1780,7 +1775,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         case 'openReadingPosition':
           if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
-          return await readingPositionHandoff.open(request.bookKey, sender)
+          return await readingPositionHandoff.open(request.bookKey, request.owner, sender)
 
         case 'resumeReadingPosition':
           if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }

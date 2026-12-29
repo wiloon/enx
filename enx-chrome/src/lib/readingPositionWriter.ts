@@ -52,10 +52,6 @@ interface RecordingAccount extends AccountFence {
   positionSession: string
 }
 
-export type OpenResult =
-  | { ok: true; position: ReadingAnchor | null }
-  | { ok: false; code: 'disabled' | 'signed-out' }
-
 interface Pending {
   account: RecordingAccount
   bookKey: string
@@ -263,33 +259,12 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     )
   }
 
-  /**
-   * The book's position for the signed-in user. Opening a book with a
-   * position makes it the most recent; a miss creates nothing.
-   */
-  const openForUser = async (bookKey: unknown, userId: string | null): Promise<OpenResult> => {
-    if (!userId) return { ok: false, code: 'signed-out' }
-    if (typeof bookKey !== 'string') return { ok: true, position: null }
-    return serialized(async () => {
-      const books = await readBooks(userId)
-      if (!books.books[bookKey]?.position) return { ok: true, position: null }
-      const opened = withOpened(books, bookKey, now())
-      if (!opened) return { ok: true, position: null }
-      try {
-        await storage.set(storageKeyFor(userId), opened)
-      } catch {
-        console.warn('Reading position recency not saved: write-failed')
-      }
-      return { ok: true, position: opened.books[bookKey].position ?? null }
-    })
-  }
-
   const readBook = async (bookKey: string, userId: string) => {
     const books = (await readBooks(userId)).books
     return Object.hasOwn(books, bookKey) ? books[bookKey] : undefined
   }
 
-  return { record, flush, openForUser, pin, unpin, readBook }
+  return { record, flush, pin, unpin, readBook }
 }
 
 export type ReadingPositionWriter = ReturnType<

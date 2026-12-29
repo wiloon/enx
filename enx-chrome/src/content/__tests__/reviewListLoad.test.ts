@@ -16,6 +16,7 @@ import {
   loadContentScript,
   loadSpaScript,
   settle,
+  signedInRecordingAccess,
   spaSettle,
   type Send,
   standDownContentScripts,
@@ -49,6 +50,8 @@ let heldList: Callback[]
 
 const respond = (message: Message): unknown => {
   switch (message.type) {
+    case 'learningAccess':
+      return signedInRecordingAccess
     case 'getReviewWords':
       return reviewList()
     case 'getOneWord':

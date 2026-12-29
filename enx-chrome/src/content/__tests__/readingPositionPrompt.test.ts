@@ -60,6 +60,7 @@ let sent: Message[]
 let stored: ReadingAnchor | null
 let recordReply: unknown
 let openReply: () => unknown
+let resumeReply: () => unknown
 let autoEnable: boolean
 let reviewListReply: unknown
 
@@ -68,6 +69,7 @@ const respond = (message: Message & { word?: string }): unknown =>
     learningAccess: () => signedInRecordingAccess,
     getReviewWords: () => reviewListReply,
     openReadingPosition: () => openReply(),
+    resumeReadingPosition: () => resumeReply(),
     recordReadingPosition: () => recordReply,
     shouldAutoEnable: () => ({ success: true, autoEnable }),
   })
@@ -150,7 +152,8 @@ beforeEach(() => {
   autoEnable = false
   reviewListReply = { success: true, reviewWords: [] }
   openReply = () =>
-    stored ? { ok: true, position: stored } : { ok: true, position: null }
+    stored ? { ok: true, position: stored, offer: 'same-page-offer' } : { ok: true, position: null }
+  resumeReply = () => ({ ok: true })
   scrolled = []
   Element.prototype.scrollIntoView = function (this: Element) {
     scrolled.push(this)
@@ -177,11 +180,25 @@ beforeEach(() => {
 afterEach(resetReadingPositionPage)
 
 describe('the reading position prompt', () => {
+  it('discards a pending click when the article is replaced', async () => {
+    const pending = deferred<{ ok: boolean }>()
+    resumeReply = () => pending.promise
+    await enable()
+    button(/continue reading/i).click()
+    expect(sent).toContainEqual({ type: 'resumeReadingPosition', offer: 'same-page-offer' })
+    document.querySelector('article')!.outerHTML = page()
+    pending.resolve({ ok: true })
+    await settle()
+    expect(scrolled).toEqual([])
+    expect(flashed()).toEqual([])
+  })
+
   it('names the chapter and asks the background to resume its offer', async () => {
     openReply = () => ({
       ok: true,
       position: { ...stored, sourceUrl: BOOK + '/text/chapter-5' },
       offer: 'chapter-offer',
+      chapter: true,
     })
     await enable()
     expect(prompt()?.textContent).toContain('Chapter 5')
@@ -234,7 +251,7 @@ describe('the reading position prompt', () => {
       reason,
     })
 
-    expect(sent).toContainEqual({ type: 'openReadingPosition', bookKey: BOOK + '/text' })
+    expect(sent).toContainEqual({ type: 'openReadingPosition', bookKey: BOOK + '/text', owner: 'user-a' })
     expect(sent).not.toContainEqual({ type: 'clearReadingPositionHandoff' })
     expect(prompt()).toBeNull()
     expect(scrolled).toEqual([document.querySelector('#one')])
@@ -254,7 +271,7 @@ describe('the reading position prompt', () => {
   it('asks for the book’s position when learning mode turns on and shows the sentence’s start', async () => {
     await enable()
 
-    expect(sent).toContainEqual({ type: 'openReadingPosition', bookKey: BOOK })
+    expect(sent).toContainEqual({ type: 'openReadingPosition', bookKey: BOOK, owner: 'user-a' })
     expect(prompt()).not.toBeNull()
     expect(prompt()!.textContent).toContain('Their estate was large')
   })
@@ -303,7 +320,7 @@ describe('the reading position prompt', () => {
     expect(flashed()).toHaveLength(1)
     expect(flashed()[0].toString().replace(/\s+/g, ' ')).toBe(RESIDENCE)
     expect(scrolled).toEqual([document.querySelector('#one')])
-    expect(sent.slice(before)).toEqual([])
+    expect(sent.slice(before)).toEqual([{ type: 'resumeReadingPosition', offer: 'same-page-offer' }])
     expect(chrome.sidePanel.open).not.toHaveBeenCalled()
   })
 
