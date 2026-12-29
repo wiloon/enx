@@ -347,3 +347,39 @@ func TestInitDatabaseGlobalDBSemanticsOnErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestInitMigratesExistingUsersTableWithNullableTokensRevokedAt(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "enx-sqlitex-tokens-revoked-at.db")
+	old, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY, auth_subject TEXT, name TEXT, email TEXT, status TEXT)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Exec(`CREATE UNIQUE INDEX idx_users_auth_subject ON users(auth_subject)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Exec(`INSERT INTO users (id, auth_subject, name, email, status) VALUES ('u1', 'logto_1', 'Pat', 'pat@example.com', 'active')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if sqlDB, err := old.DB(); err == nil {
+		_ = sqlDB.Close()
+	}
+
+	initializeRepairFixture(t, dbPath)
+
+	if !DB.Migrator().HasColumn("users", "tokens_revoked_at") {
+		t.Fatal("users.tokens_revoked_at column was not added")
+	}
+	var got struct {
+		Name            string
+		TokensRevokedAt *int64
+	}
+	if err := DB.Raw(`SELECT name, tokens_revoked_at FROM users WHERE id = 'u1'`).Scan(&got).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "Pat" || got.TokensRevokedAt != nil {
+		t.Fatalf("migrated row = %+v, want name=Pat and NULL tokens_revoked_at", got)
+	}
+}

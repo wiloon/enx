@@ -35,9 +35,10 @@ type Users struct {
 }
 
 var (
-	_ account.UserByID     = (*Users)(nil)
-	_ account.UsersByEmail = (*Users)(nil)
-	_ account.SignInStore  = (*Users)(nil)
+	_ account.UserByID             = (*Users)(nil)
+	_ account.UsersByEmail         = (*Users)(nil)
+	_ account.SignInStore          = (*Users)(nil)
+	_ account.TokenRevocationStore = (*Users)(nil)
 )
 
 // NewUsers returns Users over db. Each non-nil hook runs for every user the
@@ -48,15 +49,21 @@ func NewUsers(db *gorm.DB, hooks ...NewUserHook) *Users {
 
 // toUser is the one mapping from a users row to an account.User.
 func toUser(r sqlitex.User) account.User {
+	var tokensRevokedAt *int64
+	if r.TokensRevokedAt != nil {
+		v := *r.TokensRevokedAt
+		tokensRevokedAt = &v
+	}
 	return account.User{
-		ID:            r.Id,
-		AuthSubject:   r.AuthSubject,
-		Email:         r.Email,
-		Status:        account.Status(r.Status),
-		Name:          r.Name,
-		AvatarURL:     r.AvatarUrl,
-		CreatedAt:     r.CreatedAt,
-		LastLoginTime: r.LastLoginTime,
+		ID:              r.Id,
+		AuthSubject:     r.AuthSubject,
+		Email:           r.Email,
+		Status:          account.Status(r.Status),
+		Name:            r.Name,
+		AvatarURL:       r.AvatarUrl,
+		CreatedAt:       r.CreatedAt,
+		LastLoginTime:   r.LastLoginTime,
+		TokensRevokedAt: tokensRevokedAt,
 	}
 }
 
@@ -185,4 +192,29 @@ func (u *Users) UpdateLastLogin(ctx context.Context, userID string, at time.Time
 		"last_login_time": at,
 		"updated_at":      at,
 	}).Error
+}
+
+// AdvanceTokensRevokedAt atomically raises the account's ADR-172 access-token
+// cutoff to at least cutoffUnix (an issuer-aligned Unix-second timestamp).
+// Equal or lower values leave the stored cutoff unchanged.
+func (u *Users) AdvanceTokensRevokedAt(ctx context.Context, userID string, cutoffUnix int64) error {
+	if cutoffUnix <= 0 {
+		return fmt.Errorf("account: invalid token revocation cutoff %d", cutoffUnix)
+	}
+	res := u.db.WithContext(ctx).Exec(
+		`UPDATE users
+		 SET tokens_revoked_at = CASE
+		     WHEN tokens_revoked_at IS NULL OR tokens_revoked_at < ? THEN ?
+		     ELSE tokens_revoked_at
+		 END
+		 WHERE id = ?`,
+		cutoffUnix, cutoffUnix, userID,
+	)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return account.ErrUserNotFound
+	}
+	return nil
 }
