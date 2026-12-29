@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { loadEnv } from 'vite'
+import { loadConfigFromFile, loadEnv } from 'vite'
 
 const workflow = readFileSync(
   '../.github/workflows/enx-chrome-release.yml',
@@ -47,7 +47,6 @@ test('the tagged package:prod release path leaves both reading feature flags off
     assert.doesNotMatch(scripts['package:prod'], new RegExp(key))
     assert.doesNotMatch(scripts['build:prod'], new RegExp(key))
     assert.doesNotMatch(scripts['build:prod-cn'], new RegExp(key))
-    assert.match(scripts['build:e2e'], new RegExp(`\\b${key}=true\\b`))
   }
   const saved = Object.fromEntries(READING_FLAGS.map(k => [k, process.env[k]]))
   try {
@@ -67,5 +66,25 @@ test('the tagged package:prod release path leaves both reading feature flags off
       if (saved[key] === undefined) delete process.env[key]
       else process.env[key] = saved[key]
     }
+  }
+})
+
+test('the E2E build explicitly enables pins and reading positions', async () => {
+  const { scripts } = JSON.parse(readFileSync('package.json', 'utf8'))
+  assert.match(scripts['build:e2e'], /\bVITE_PINNED_SENTENCES_ENABLED=true\b/)
+  const previous = process.env.ENX_E2E_BUILD
+  process.env.ENX_E2E_BUILD = '1'
+  try {
+    const result = await loadConfigFromFile({
+      command: 'build',
+      mode: 'development',
+    })
+    assert.equal(
+      result?.config.define?.['import.meta.env.VITE_READING_POSITIONS_ENABLED'],
+      JSON.stringify('true')
+    )
+  } finally {
+    if (previous === undefined) delete process.env.ENX_E2E_BUILD
+    else process.env.ENX_E2E_BUILD = previous
   }
 })

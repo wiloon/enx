@@ -1,3 +1,4 @@
+import { ok } from 'node:assert/strict'
 import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import {
   STORAGE_PREFIX,
@@ -229,7 +230,8 @@ for (const { path, selector, word, paginated, spread } of cases) {
           },
           { book: key, prefix: STORAGE_PREFIX }
         )
-      const captured = (await readBook(bookKey))!.position
+      const captured = (await readBook(bookKey))?.position
+      ok(captured, 'the source book has a reading position before pinning')
       await page.goto('/tomeshelf-paginated.html?restored&sentence-marks')
       const otherBook = `${FIXTURE_ORIGIN}/?enx-tomeshelf-book=pagination-fixture`
       const previous = await readBook(otherBook)
@@ -240,13 +242,14 @@ for (const { path, selector, word, paginated, spread } of cases) {
         panel.getByRole('button', { name: 'Pinned', exact: true })
       ).toBeDisabled()
       const saved = await readBook(bookKey)
-      expect(saved?.position.occurredAt).toBeGreaterThan(captured.occurredAt)
-      expect(saved?.position).toEqual({
+      ok(saved?.position, 'pinning updates the source book reading position')
+      expect(saved.position.occurredAt).toBeGreaterThan(captured.occurredAt)
+      expect(saved.position).toEqual({
         ...captured,
-        occurredAt: saved?.position.occurredAt,
+        occurredAt: saved.position.occurredAt,
       })
-      expect(saved?.pins).toEqual([
-        { id: expect.any(String), anchor: saved?.position },
+      expect(saved.pins).toEqual([
+        { id: expect.any(String), anchor: saved.position },
       ])
       expect(await readBook(otherBook)).toEqual(previous)
     }
