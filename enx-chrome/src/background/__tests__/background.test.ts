@@ -5479,6 +5479,35 @@ describe('background learning mode shortcut', () => {
     else expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ tabId: 9, text: '!' })
   }
 
+  const configureShortcutBadgeBranch = (
+    branch: 'activation' | 'signed-out',
+    pause?: () => Promise<void>
+  ) => {
+    if (branch === 'signed-out') {
+      jest.mocked(chrome.storage.local.get).mockResolvedValue({
+        'enx-ever-signed-in': true,
+      })
+      setClerkSession(null)
+      if (pause) {
+        createClient.mockImplementationOnce(async () => {
+          await pause()
+          return fakeSessionClient(() => null)
+        })
+      }
+      jest.mocked(chrome.tabs.sendMessage).mockResolvedValue({
+        status: { status: 'off' },
+      })
+      return
+    }
+    jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, message) => {
+      if (message.action === 'getLearningModeStatus') {
+        return { status: { status: 'off' } }
+      }
+      if (pause) await pause()
+      throw new Error('Message port closed')
+    })
+  }
+
   it.each([
     ['activation', 'stale', 4],
     ['activation', 'unchanged', 4],
@@ -5489,22 +5518,7 @@ describe('background learning mode shortcut', () => {
     async (branch, mode, pauseAtCall) => {
       const state = createActivationState()
       const { observed, probe } = pauseShortcutProbe(pauseAtCall, state)
-      if (branch === 'signed-out') {
-        jest.mocked(chrome.storage.local.get).mockResolvedValue({
-          'enx-ever-signed-in': true,
-        })
-        setClerkSession(null)
-        jest.mocked(chrome.tabs.sendMessage).mockResolvedValue({
-          status: { status: 'off' },
-        })
-      } else {
-        jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, message) => {
-          if (message.action === 'getLearningModeStatus') {
-            return { status: { status: 'off' } }
-          }
-          throw new Error('Message port closed')
-        })
-      }
+      configureShortcutBadgeBranch(branch)
 
       const press = onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
       const snapshot = await observed.promise
@@ -5538,29 +5552,10 @@ describe('background learning mode shortcut', () => {
       ])
       const reached = deferred<void>()
       const resume = deferred<void>()
-      if (branch === 'signed-out') {
-        jest.mocked(chrome.storage.local.get).mockResolvedValue({
-          'enx-ever-signed-in': true,
-        })
-        setClerkSession(null)
-        createClient.mockImplementationOnce(async () => {
-          reached.resolve()
-          await resume.promise
-          return fakeSessionClient(() => null)
-        })
-        jest.mocked(chrome.tabs.sendMessage).mockResolvedValue({
-          status: { status: 'off' },
-        })
-      } else {
-        jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, message) => {
-          if (message.action === 'getLearningModeStatus') {
-            return { status: { status: 'off' } }
-          }
-          reached.resolve()
-          await resume.promise
-          throw new Error('Message port closed')
-        })
-      }
+      configureShortcutBadgeBranch(branch, async () => {
+        reached.resolve()
+        await resume.promise
+      })
 
       const press = onCommand(TOGGLE_LEARNING_MODE_COMMAND, { id: 9 })
       await reached.promise
