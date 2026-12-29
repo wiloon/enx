@@ -91,7 +91,7 @@ export default defineConfig({
       // API_BASE_URL from .env.local cannot bypass it. Browser-side specs
       // still stub /api/** with page.route(). Clerk's dev publishable key
       // (ADR-015) is non-secret.
-      env: NEXT_ENV,
+      env: { ...NEXT_ENV, ENX_READING_POSITIONS_ENABLED: 'true' },
     },
     {
       // The runtime default language (ADR-106): the same app with
@@ -105,6 +105,7 @@ export default defineConfig({
         UI_DEFAULT_LANGUAGE: 'zh',
         // Selectable theme coverage uses both root layouts on this server.
         ENX_THEME_SWITCH_ENABLED: 'true',
+        ENX_READING_POSITIONS_ENABLED: 'false',
         NEXT_DIST_DIR: '.next-zh',
       },
     },
