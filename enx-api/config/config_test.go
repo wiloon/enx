@@ -182,6 +182,7 @@ func TestLoadSearchedPathIsAbsolute(t *testing.T) {
 // Deliberately not derived from envBindings: dropping a binding there must
 // fail this test.
 var envVars = map[string]string{
+	"PINNED_SENTENCES_ENABLED":                        "pinned-sentences-enabled",
 	"AUTH_PROVIDER":                                   "auth-provider",
 	"STRIPE_COSTS_DEFAULT_WEIGHT_IN":                  "stripe.costs.default.weight-in",
 	"STRIPE_COSTS_DEFAULT_WEIGHT_OUT":                 "stripe.costs.default.weight-out",

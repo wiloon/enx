@@ -29,22 +29,23 @@ import (
 )
 
 type Config struct {
-	AuthProvider      string            `mapstructure:"auth-provider"`
-	Enx               Enx               `mapstructure:"enx"`
-	DB                DB                `mapstructure:"db"`
-	Log               Log               `mapstructure:"log"`
-	Metrics           Metrics           `mapstructure:"metrics"`
-	Ecdict            Ecdict            `mapstructure:"ecdict"`
-	Wiktionary        Wiktionary        `mapstructure:"wiktionary"`
-	Pronunciation     Pronunciation     `mapstructure:"pronunciation"`
-	Resend            Resend            `mapstructure:"resend"`
-	Beta              Beta              `mapstructure:"beta"`
-	App               App               `mapstructure:"app"`
-	Clerk             Clerk             `mapstructure:"clerk"`
-	OIDC              OIDC              `mapstructure:"oidc"`
-	Admin             Admin             `mapstructure:"admin"`
-	Account           Account           `mapstructure:"account"`
-	SentenceTranslate SentenceTranslate `mapstructure:"sentence-translate"`
+	PinnedSentencesEnabled bool              `mapstructure:"pinned-sentences-enabled"`
+	AuthProvider           string            `mapstructure:"auth-provider"`
+	Enx                    Enx               `mapstructure:"enx"`
+	DB                     DB                `mapstructure:"db"`
+	Log                    Log               `mapstructure:"log"`
+	Metrics                Metrics           `mapstructure:"metrics"`
+	Ecdict                 Ecdict            `mapstructure:"ecdict"`
+	Wiktionary             Wiktionary        `mapstructure:"wiktionary"`
+	Pronunciation          Pronunciation     `mapstructure:"pronunciation"`
+	Resend                 Resend            `mapstructure:"resend"`
+	Beta                   Beta              `mapstructure:"beta"`
+	App                    App               `mapstructure:"app"`
+	Clerk                  Clerk             `mapstructure:"clerk"`
+	OIDC                   OIDC              `mapstructure:"oidc"`
+	Admin                  Admin             `mapstructure:"admin"`
+	Account                Account           `mapstructure:"account"`
+	SentenceTranslate      SentenceTranslate `mapstructure:"sentence-translate"`
 
 	Stripe    Stripe    `mapstructure:"stripe"`
 	AIWord    AIWord    `mapstructure:"ai-word"`
@@ -1149,13 +1150,14 @@ func defaults() map[string]any {
 // config.toml. API keys and secrets are env-only, never written to
 // config.toml.
 var envBindings = map[string]string{
-	"enx.port":        "ENX_PORT",
-	"enx.dev-mode":    "ENX_DEV_MODE",
-	"db.path":         "DB_PATH",
-	"log.level":       "LOG_LEVEL",
-	"metrics.addr":    "METRICS_ADDR",
-	"ecdict.db_path":  "ECDICT_DB_PATH",
-	"ecdict.sampling": "ECDICT_SAMPLING",
+	"pinned-sentences-enabled": "PINNED_SENTENCES_ENABLED",
+	"enx.port":                 "ENX_PORT",
+	"enx.dev-mode":             "ENX_DEV_MODE",
+	"db.path":                  "DB_PATH",
+	"log.level":                "LOG_LEVEL",
+	"metrics.addr":             "METRICS_ADDR",
+	"ecdict.db_path":           "ECDICT_DB_PATH",
+	"ecdict.sampling":          "ECDICT_SAMPLING",
 
 	"wiktionary.db_path":    "WIKTIONARY_DB_PATH",
 	"pronunciation.db_path": "PRONUNCIATION_DB_PATH",
