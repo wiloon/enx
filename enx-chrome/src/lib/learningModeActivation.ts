@@ -17,8 +17,13 @@ export interface ActivationOrigin {
   source?: 'popup' | 'shortcut'
 }
 
+export interface ActivationTarget {
+  tabId: number
+  windowId?: number
+}
+
 export type ActivationRequest =
-  | { operation: 'capture' | 'observe'; origin: ActivationOrigin }
+  | { operation: 'bind' | 'capture' | 'observe'; origin: ActivationOrigin }
   | {
       operation: 'current' | 'enable' | 'complete' | 'invalidate' | 'status' | 'stop'
       epoch?: string
@@ -28,6 +33,7 @@ export type ActivationRequest =
 export interface ActivationReply {
   epoch?: string
   identity?: 'verified' | 'unknown' | 'invalid'
+  target?: ActivationTarget
   response?: EnxRunResponse
   result?: ActivationResult
   status?: LearningModeStatus
@@ -85,7 +91,7 @@ export type ActivationMessage = {
 } & ActivationRequest
 
 export function captureLearningModeAction(
-  origin: ActivationOrigin = {},
+  origin: ActivationOrigin | Promise<ActivationOrigin | undefined> = {},
   send = sendToBackground<ActivationMessage>,
   operation: 'capture' | 'observe' = 'capture'
 ) {
@@ -93,9 +99,21 @@ export function captureLearningModeAction(
   const request = async (payload: ActivationRequest) =>
     send({ type: 'learningModeActivation', id, ...payload })
   let closed = false
-  const discovery = request({ operation, origin }).catch(
-    () => undefined
-  )
+  let dispatched = false
+  const dispatchCapture = (resolved: ActivationOrigin) => {
+    dispatched = true
+    return request({ operation, origin: resolved }).catch(() => undefined)
+  }
+  const discovery: Promise<ActivationReply | undefined> =
+    origin instanceof Promise
+      ? origin
+          .then(resolved =>
+            closed || !resolved
+              ? { identity: 'invalid' as const }
+              : dispatchCapture(resolved)
+          )
+          .catch(() => ({ identity: 'invalid' as const }))
+      : dispatchCapture(origin)
   const continueWith = async (operation: 'current' | 'enable' | 'status' | 'stop') => {
     const capture = await discovery
     if (closed || !capture?.epoch) return
@@ -153,10 +171,60 @@ export function captureLearningModeAction(
     // The initiating popup calls this when its lifetime ends.
     invalidate() {
       closed = true
+      if (!dispatched) return Promise.resolve(undefined)
       return request({ operation: 'invalidate' }).catch(() => undefined)
     },
   }
 }
+
+export function createPopupLearningModeTarget(
+  send = sendToBackground<ActivationMessage>
+) {
+  const id = crypto.randomUUID()
+  let closed = false
+  const bound = send({
+    type: 'learningModeActivation',
+    id,
+    operation: 'bind',
+    origin: { source: 'popup' },
+  })
+    .then(reply => (closed ? undefined : reply?.target))
+    .catch(() => undefined)
+
+  const action = (
+    operation: 'capture' | 'observe',
+    origin: Omit<ActivationOrigin, 'tabId' | 'windowId'> = {}
+  ) =>
+    captureLearningModeAction(
+      bound.then(target =>
+        closed || !target
+          ? undefined
+          : { ...origin, ...target, source: origin.source ?? 'popup' }
+      ),
+      send,
+      operation
+    )
+
+  return {
+    bound,
+    capture: (origin?: Omit<ActivationOrigin, 'tabId' | 'windowId'>) =>
+      action('capture', origin),
+    observe: (origin?: Omit<ActivationOrigin, 'tabId' | 'windowId'>) =>
+      action('observe', origin),
+    invalidate() {
+      closed = true
+      return send({
+        type: 'learningModeActivation',
+        id,
+        operation: 'invalidate',
+      }).catch(() => undefined)
+    },
+  }
+}
+
+export type PopupLearningModeTarget = ReturnType<
+  typeof createPopupLearningModeTarget
+>
 
 export function observeLearningMode(origin: ActivationOrigin = {}) {
   return captureLearningModeAction(origin, sendToBackground, 'observe')

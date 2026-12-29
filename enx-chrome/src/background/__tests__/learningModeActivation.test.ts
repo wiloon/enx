@@ -1,5 +1,6 @@
 import {
   captureLearningModeAction,
+  createPopupLearningModeTarget,
   observeLearningMode,
   type ActivationEvidence,
 } from '@/lib/learningModeActivation'
@@ -373,5 +374,177 @@ describe('stop confirmation evidence', () => {
     await expect(failingShortcut?.disable()).rejects.toThrow(
       "Couldn't turn off Catglish on this page"
     )
+  })
+})
+
+describe('publication boundaries after waiting for a newer tab lookup', () => {
+  const flushMicrotasks = async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve()
+  }
+
+  it.each(['stale', 'unchanged'] as const)(
+    'validates status evidence again after waiting on a newer lookup (%s)',
+    async mode => {
+      const state = createActivationState()
+      const observed = deferred<ReturnType<typeof state.top>>()
+      const probe = deferred<chrome.scripting.InjectionResult[]>()
+      let probeCalls = 0
+      execute.mockImplementation(async () => {
+        probeCalls += 1
+        if (probeCalls === 2) {
+          observed.resolve(state.top())
+          return probe.promise
+        }
+        return [state.top()]
+      })
+      send.mockResolvedValue({ status: { status: 'ready' } })
+      startWorker()
+
+      const pending = observeLearningMode(origin).status()
+      const snapshot = await observed.promise
+
+      const newerTabs = deferred<chrome.tabs.Tab[]>()
+      jest.mocked(chrome.tabs.query).mockReturnValueOnce(newerTabs.promise)
+      const newer = captureLearningModeAction()
+
+      probe.resolve([snapshot])
+      await flushMicrotasks()
+      if (mode === 'stale') state.advanceOwner()
+      newerTabs.resolve([{ id: 8, windowId: 2 } as chrome.tabs.Tab])
+      await newer.discovery
+
+      expect(await pending).toEqual(
+        mode === 'stale' ? undefined : { status: 'ready' }
+      )
+    }
+  )
+
+  it.each(['stale', 'unchanged'] as const)(
+    'validates completion eligibility again after waiting on a newer lookup (%s)',
+    async mode => {
+      const state = createActivationState()
+      const observed = deferred<ReturnType<typeof state.top>>()
+      const probe = deferred<chrome.scripting.InjectionResult[]>()
+      let probeCalls = 0
+      execute.mockImplementation(async () => {
+        probeCalls += 1
+        if (probeCalls === 2) {
+          observed.resolve(state.top())
+          return probe.promise
+        }
+        return [state.top()]
+      })
+      send.mockRejectedValueOnce(new Error('The message port closed'))
+      startWorker()
+
+      const action = captureLearningModeAction({ ...origin, source: 'popup' })
+      const pending = action.complete()
+      const snapshot = await observed.promise
+
+      const newerTabs = deferred<chrome.tabs.Tab[]>()
+      jest.mocked(chrome.tabs.query).mockReturnValueOnce(newerTabs.promise)
+      const newer = captureLearningModeAction()
+
+      probe.resolve([snapshot])
+      await flushMicrotasks()
+      if (mode === 'stale') state.advanceOwner()
+      newerTabs.resolve([{ id: 8, windowId: 2 } as chrome.tabs.Tab])
+      await newer.discovery
+
+      expect(await pending).toEqual({
+        kind: 'failure',
+        failure: 'transport',
+        eligibility: mode === 'stale' ? 'none' : 'document',
+      })
+    }
+  )
+
+  it('captures the top-frame probe URL when given an explicit tab ID', async () => {
+    startWorker()
+    execute.mockResolvedValueOnce([
+      {
+        ...top,
+        result: { ...top.result, url: 'https://example.com/verified?token=1' },
+      },
+    ])
+
+    const action = captureLearningModeAction({ ...origin, source: 'popup' })
+    expect((await action.discovery)?.url).toBe(
+      'https://example.com/verified?token=1'
+    )
+  })
+})
+
+describe('popup target binding', () => {
+  it('queries the active tab once and reuses tab and window across observe and capture', async () => {
+    startWorker()
+    const query = jest
+      .mocked(chrome.tabs.query)
+      .mockResolvedValue([{ id: 7, windowId: 2 } as chrome.tabs.Tab])
+    send
+      .mockResolvedValueOnce({ status: { status: 'off' } })
+      .mockResolvedValueOnce({ success: true })
+
+    const target = createPopupLearningModeTarget()
+    expect(await target.bound).toEqual({ tabId: 7, windowId: 2 })
+    expect(await target.observe().status()).toEqual({ status: 'off' })
+    expect(await target.capture().enable()).toEqual({ success: true })
+    expect(query).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['failed', 'empty', 'tab switch', 'navigation'] as const)(
+    'invalidates the bound target on %s during lookup without querying again',
+    async interruption => {
+      const worker = startWorker()
+      const lookup = deferred<chrome.tabs.Tab[]>()
+      const query = jest
+        .mocked(chrome.tabs.query)
+        .mockReturnValueOnce(
+          interruption === 'failed'
+            ? lookup.promise.then(() => Promise.reject(new Error('tabs unavailable')))
+            : lookup.promise
+        )
+
+      const target = createPopupLearningModeTarget()
+      const waitingClick = target.capture().complete()
+
+      if (interruption === 'tab switch') worker.tabActivated(8, 2)
+      else if (interruption === 'navigation') worker.invalidateTab(7)
+
+      if (interruption === 'empty' || interruption === 'failed') lookup.resolve([])
+      else lookup.resolve([{ id: 7, windowId: 2 } as chrome.tabs.Tab])
+
+      expect(await target.bound).toBeUndefined()
+      expect(await waitingClick).toMatchObject({
+        kind: 'cancelled',
+        eligibility: 'none',
+      })
+      expect(await target.capture().complete()).toMatchObject({
+        kind: 'cancelled',
+        eligibility: 'none',
+      })
+      expect(query).toHaveBeenCalledTimes(1)
+      expect(execute).not.toHaveBeenCalled()
+      expect(send).not.toHaveBeenCalled()
+    }
+  )
+
+  it('prevents a waiting click from dispatching when invalidated before resolution', async () => {
+    startWorker()
+    const lookup = deferred<chrome.tabs.Tab[]>()
+    jest.mocked(chrome.tabs.query).mockReturnValueOnce(lookup.promise)
+
+    const target = createPopupLearningModeTarget()
+    const waitingClick = target.capture().complete()
+    await target.invalidate()
+    lookup.resolve([{ id: 7, windowId: 2 } as chrome.tabs.Tab])
+
+    expect(await target.bound).toBeUndefined()
+    expect(await waitingClick).toMatchObject({
+      kind: 'cancelled',
+      eligibility: 'none',
+    })
+    expect(execute).not.toHaveBeenCalled()
+    expect(send).not.toHaveBeenCalled()
   })
 })

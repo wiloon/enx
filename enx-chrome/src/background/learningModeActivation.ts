@@ -15,6 +15,7 @@ import {
   type ActivationOutcome,
   type ActivationReply,
   type ActivationResult,
+  type ActivationTarget,
   type LearningModeStopResult,
 } from '@/lib/learningModeActivation'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
@@ -95,6 +96,45 @@ export function createLearningModeActivation(
   const probeTop = async (tabId: number) =>
     (await browser.probe(tabId, true, true)).find(frame => frame.frameId === 0)
 
+  const queryActiveTab = (windowId?: number) =>
+    chrome.tabs.query({
+      active: true,
+      ...(windowId === undefined
+        ? { lastFocusedWindow: true }
+        : { windowId }),
+    })
+
+  const bindTarget = async (
+    id: string,
+    origin: ActivationOrigin,
+    popupDocumentId?: string
+  ): Promise<ActivationTarget | undefined> => {
+    if (cancelled.delete(id)) return
+    const action: Action = {
+      order: ++sequence,
+      windowId: origin.windowId,
+      popupDocumentId: origin.source === 'popup' ? popupDocumentId : undefined,
+      observing: true,
+    }
+    actions.set(id, action)
+    const binding = queryActiveTab(origin.windowId)
+      .catch(() => [])
+      .then(([tab]) => {
+        action.windowId = tab?.windowId ?? origin.windowId
+        return bindTab(id, action, tab?.id)
+      })
+    unbound.set(action, binding)
+    const tabId = await binding.finally(() => {
+      unbound.delete(action)
+      actions.delete(id)
+    })
+    if (tabId === undefined) return
+    return {
+      tabId,
+      ...(action.windowId !== undefined && { windowId: action.windowId }),
+    }
+  }
+
   const capture = async (
     id: string,
     origin: ActivationOrigin,
@@ -110,17 +150,10 @@ export function createLearningModeActivation(
       observing,
     }
     actions.set(id, action)
-    const activeTab = async () =>
-      chrome.tabs.query({
-        active: true,
-        ...(origin.windowId === undefined
-          ? { lastFocusedWindow: true }
-          : { windowId: origin.windowId }),
-      })
     let tabQueryFailed = false
     const binding =
       origin.tabId === undefined &&
-      activeTab()
+      queryActiveTab(origin.windowId)
         .catch(() => {
           tabQueryFailed = true
           return []
@@ -153,6 +186,7 @@ export function createLearningModeActivation(
     }
     action.documentId = top.documentId
     action.approval = actual
+    if (top.url) action.url = top.url
   }
 
   const whenCurrent = async <T>(
@@ -198,7 +232,12 @@ export function createLearningModeActivation(
     const { tabId, documentId, approval } = action
     if (tabId === undefined || !documentId || !approval) return
     const status = await getLearningModeStatusOnTab(tabId, { documentId })
-    if (await matchesObservation(action)) return whenCurrent(id, action, () => status)
+    return whenCurrent(
+      id,
+      action,
+      () => status,
+      () => matchesObservation(action)
+    )
   }
 
   const claim = async <T>(
@@ -207,11 +246,16 @@ export function createLearningModeActivation(
     run: (tabId: number) => T
   ) => {
     const { tabId } = action
-    if (tabId === undefined || !(await matchesObservation(action))) return
-    return whenCurrent(id, action, () => {
-      invalidateTab(tabId, id, action.order)
-      return run(tabId)
-    })
+    if (tabId === undefined) return
+    return whenCurrent(
+      id,
+      action,
+      () => {
+        invalidateTab(tabId, id, action.order)
+        return run(tabId)
+      },
+      () => matchesObservation(action)
+    )
   }
 
   const stop = (id: string, action: Action) =>
@@ -368,8 +412,13 @@ export function createLearningModeActivation(
         async showOnBadge(_tabId: number, status: LearningModeStatus) {
           if (!outcome) {
             await claim(id, action, () => showOnBadge?.(tabId, status))
-          } else if ((await eligibility(id, action, outcome)) === 'document') {
-            await whenCurrent(id, action, () => showOnBadge?.(tabId, status))
+          } else {
+            await whenCurrent(
+              id,
+              action,
+              () => showOnBadge?.(tabId, status),
+              async () => (await eligibility(id, action, outcome)) === 'document'
+            )
           }
         },
         dispose: () => actions.delete(id),
@@ -399,6 +448,10 @@ export function createLearningModeActivation(
       if (operation === 'invalidate') {
         if (!actions.delete(id)) cancelled.add(id)
         return {}
+      }
+      if (operation === 'bind') {
+        const target = await bindTarget(id, request.origin, popupDocumentId)
+        return target ? { epoch, target } : { identity: 'invalid' }
       }
       if (operation === 'capture' || operation === 'observe') {
         const failure = await capture(
@@ -434,21 +487,27 @@ export function createLearningModeActivation(
         operation === 'publish' && request.transportFailed
           ? transportFailure
           : outcome
-      const checked = await whenCurrent(id, action, () =>
-        eligibility(
-          id,
-          action,
-          outcome.kind === 'cancelled' ? reported : outcome,
-          popupDocumentId
-        )
-      )
-      return (
-        (await whenCurrent(id, action, () => ({
+      let checked: ActivationResult['eligibility'] = 'none'
+      const targetOutcome = outcome.kind === 'cancelled' ? reported : outcome
+      const published = await whenCurrent(
+        id,
+        action,
+        () => ({
           epoch,
           identity,
-          result: { ...reported, eligibility: checked ?? 'none' },
-        }))) ?? { result: { ...reported, eligibility: 'none' } }
+          result: { ...reported, eligibility: checked },
+        }),
+        async () => {
+          checked = await eligibility(
+            id,
+            action,
+            targetOutcome,
+            popupDocumentId
+          )
+          return true
+        }
       )
+      return published ?? { result: { ...reported, eligibility: 'none' } }
     },
   }
 }

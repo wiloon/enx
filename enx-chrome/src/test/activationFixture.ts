@@ -12,10 +12,13 @@ export const approval: ActivationEvidence = {
 export const activationTop = {
   frameId: 0,
   documentId: 'original',
-  result: { activation: approval },
+  result: { activation: approval, url: 'https://example.com/article' },
 }
 
-export function createActivationState(initial: ActivationEvidence = approval) {
+export function createActivationState(
+  initial: ActivationEvidence = approval,
+  url = activationTop.result.url
+) {
   let documentId = activationTop.documentId
   let evidence: ActivationEvidence = {
     document: initial.document,
@@ -31,7 +34,7 @@ export function createActivationState(initial: ActivationEvidence = approval) {
     top: () => ({
       frameId: 0,
       documentId,
-      result: { activation: snapshot() },
+      result: { activation: snapshot(), url },
     }),
     advanceOwner(id = evidence.owner?.id ?? 'owner-1') {
       evidence = {
