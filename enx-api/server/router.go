@@ -34,6 +34,8 @@ import (
 	"enx-api/handlers"
 	"enx-api/metrics"
 	"enx-api/middleware"
+	pinsadapters "enx-api/pinnedsentence/adapters"
+	pinshttp "enx-api/pinnedsentence/httpapi"
 	"enx-api/platform/logger"
 	"enx-api/preferences"
 	prefadapters "enx-api/preferences/adapters"
@@ -481,6 +483,8 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	apiGroup.PATCH("/saved-pages/:id", savedPages.UpdateHandler)
 	apiGroup.DELETE("/saved-pages/:id", savedPages.DeleteHandler)
 	apiGroup.DELETE("/saved-pages", savedPages.DeleteAllHandler)
+
+	pinshttp.Register(apiGroup, cfg.PinnedSentencesEnabled, pinsadapters.NewStore(db))
 
 	// Admin routes, gated by RequireAdmin (ADMIN_AUTH_SUBJECTS allowlist).
 	adminDict := apiGroup.Group("/admin")

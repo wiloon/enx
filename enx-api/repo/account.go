@@ -41,6 +41,7 @@ var personalTables = []struct{ table, column string }{
 	{"daily_stats", "user_id"},
 	{"stats_ingest_log", "user_id"},
 	{"saved_pages", "user_id"},
+	{"pinned_sentences", "user_id"},
 	{"reading_positions", "user_id"},
 	{"user_preferences", "user_id"},
 	{"reader_documents", "user_id"},

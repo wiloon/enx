@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"enx-api/platform/sqlitex"
+	"enx-api/readinganchor"
 	"enx-api/schema"
 
 	"gorm.io/gorm"
@@ -54,7 +55,7 @@ func (s store) resume(ctx context.Context, userID, key string) (json.RawMessage,
 	return json.RawMessage(row.Anchor), result.Error
 }
 
-func (s store) save(ctx context.Context, userID, key string, a anchor) (json.RawMessage, error) {
+func (s store) save(ctx context.Context, userID, key string, a readinganchor.Anchor) (json.RawMessage, error) {
 	encoded, err := json.Marshal(a)
 	if err != nil {
 		return nil, err

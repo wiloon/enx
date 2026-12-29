@@ -57,6 +57,7 @@ type Config struct {
 	User            User            `mapstructure:"user"`
 	Ops             Ops             `mapstructure:"ops"`
 
+	PinnedSentencesEnabled  bool `mapstructure:"pinned-sentences-enabled"`
 	ReadingPositionsEnabled bool `mapstructure:"reading-positions-enabled"`
 
 	// File is the config file that was read, "" when none was.
@@ -1000,6 +1001,7 @@ func defaults() map[string]any {
 
 	set("enx.port", 8091)
 	set("enx.dev-mode", false)
+	set("pinned-sentences-enabled", false)
 	set("db.path", defaultDBPath())
 	// Production ships no config.toml, so this default is what it runs at;
 	// the repo's config.toml sets debug for local development.
@@ -1159,6 +1161,8 @@ var envBindings = map[string]string{
 	"metrics.addr":    "METRICS_ADDR",
 	"ecdict.db_path":  "ECDICT_DB_PATH",
 	"ecdict.sampling": "ECDICT_SAMPLING",
+
+	"pinned-sentences-enabled": "PINNED_SENTENCES_ENABLED",
 
 	"wiktionary.db_path":    "WIKTIONARY_DB_PATH",
 	"pronunciation.db_path": "PRONUNCIATION_DB_PATH",

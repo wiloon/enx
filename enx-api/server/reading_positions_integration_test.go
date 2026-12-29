@@ -96,6 +96,24 @@ func enabledReadingServer(t *testing.T) (*httptest.Server, string) {
 	return ts, sign("reader_positions")
 }
 
+func TestReadingPositionsPreserveSurrogateContext(t *testing.T) {
+	ts, token := enabledReadingServer(t)
+	input := positionInput(readingBook, 1)
+	input["anchor"].(map[string]any)["after"] = json.RawMessage(`"\uD800"`)
+	body, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, raw := call(t, ts, http.MethodPut, readingPositionsPath, token, string(body))
+	if status != 200 || !strings.Contains(raw, `"after":"\uD800"`) {
+		t.Fatalf("save: got %d %s, want 200 with the original context", status, raw)
+	}
+	status, raw = call(t, ts, http.MethodGet, readingPositionsPath, token, "")
+	if status != 200 || !strings.Contains(raw, `"after":"\uD800"`) {
+		t.Fatalf("list: got %d %s, want 200 with the original context", status, raw)
+	}
+}
+
 func TestReadingPositionsKeepStrictlyNewestAnchor(t *testing.T) {
 	ts, token := enabledReadingServer(t)
 	endpoint := ts.URL + readingPositionsPath
