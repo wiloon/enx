@@ -16,7 +16,11 @@ import (
 type Store struct{ db *gorm.DB }
 
 func NewStore(db *gorm.DB) Store {
-	return Store{db: sqlitex.WithoutLoggedValues(db)}
+	return Store{db: db}
+}
+
+func (s Store) queries(ctx context.Context) *gorm.DB {
+	return sqlitex.WithoutLoggedValues(s.db).WithContext(ctx)
 }
 
 func (s Store) Create(ctx context.Context, userID string, input pinnedsentence.Create) (pinnedsentence.Pin, error) {
@@ -30,7 +34,7 @@ func (s Store) Create(ctx context.Context, userID string, input pinnedsentence.C
 	}
 	// The application DB uses BEGIN IMMEDIATE, so replay and the book cap
 	// are checked against the same state that the insert will update.
-	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.queries(ctx).Transaction(func(tx *gorm.DB) error {
 		// A request can authenticate before deletion acquires the writer lock.
 		var writable bool
 		if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM users WHERE id = ?)
@@ -70,7 +74,7 @@ func (s Store) Create(ctx context.Context, userID string, input pinnedsentence.C
 
 func (s Store) List(ctx context.Context, userID string) ([]pinnedsentence.Pin, error) {
 	var rows []schema.PinnedSentence
-	if err := s.db.WithContext(ctx).Where("user_id = ?", userID).Order("id").Find(&rows).Error; err != nil {
+	if err := s.queries(ctx).Where("user_id = ?", userID).Order("id").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	pins := make([]pinnedsentence.Pin, 0, len(rows))
@@ -85,5 +89,5 @@ func (s Store) List(ctx context.Context, userID string) ([]pinnedsentence.Pin, e
 }
 
 func (s Store) Delete(ctx context.Context, userID, id string) error {
-	return s.db.WithContext(ctx).Where("user_id = ? AND id = ?", userID, id).Delete(&schema.PinnedSentence{}).Error
+	return s.queries(ctx).Where("user_id = ? AND id = ?", userID, id).Delete(&schema.PinnedSentence{}).Error
 }
