@@ -57,6 +57,8 @@ type Config struct {
 	User            User            `mapstructure:"user"`
 	Ops             Ops             `mapstructure:"ops"`
 
+	ReadingPositionsEnabled bool `mapstructure:"reading-positions-enabled"`
+
 	// File is the config file that was read, "" when none was.
 	File string `mapstructure:"-"`
 }
@@ -1112,6 +1114,7 @@ func defaults() map[string]any {
 	// Reading statistics ingest guards (ADR-028 Decision 9). The word cap
 	// bounds a single session report; the TTL is how long a deduplication
 	// row is kept, which only needs to outlive the client's retry window.
+	set("reading-positions-enabled", false)
 	set("stats.ingest.max-words-per-report", 50000)
 	set("stats.ingest.log-ttl-days", 7)
 	// Lookup events are kept this many days, then only their daily rollup
@@ -1167,6 +1170,8 @@ var envBindings = map[string]string{
 	"beta.welcome-email-enabled": "BETA_WELCOME_EMAIL_ENABLED",
 	"beta.telegram-group-url":    "BETA_TELEGRAM_GROUP_URL",
 	"app.frontend-base-url":      "APP_FRONTEND_BASE_URL",
+
+	"reading-positions-enabled": "READING_POSITIONS_ENABLED",
 
 	// authorized-parties is space-separated, see splitOnWhitespace.
 	"clerk.issuer":             "CLERK_ISSUER",

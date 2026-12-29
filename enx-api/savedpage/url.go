@@ -4,8 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
+
+	"enx-api/platform/pageurl"
 )
 
 // errInvalidURL is returned for anything that is not an http(s) page with a host.
@@ -39,7 +40,7 @@ func forSave(raw string) (normalized, host string, err error) {
 	u.Fragment = ""
 	u.RawFragment = ""
 	u.Host = strings.ToLower(u.Host)
-	u.RawQuery = dropTrackingParams(u.RawQuery, isXHost(u.Hostname()))
+	u.RawQuery = pageurl.WithoutTracking(u.RawQuery, u.Hostname())
 	normalized = u.String()
 	// Measured after normalization: a short page address that arrived with a
 	// long tracking suffix is still a short page address.
@@ -47,42 +48,4 @@ func forSave(raw string) (normalized, host string, err error) {
 		return "", "", errURLTooLong
 	}
 	return normalized, u.Hostname(), nil
-}
-
-// isTrackingParam reports whether key is a campaign / click-id parameter that
-// identifies how the user arrived, not which page it is.
-func isTrackingParam(key string, onX bool) bool {
-	key = strings.ToLower(key)
-	if onX && (key == "s" || key == "t") {
-		// X's share button appends ?s=20&t=<token>. Only on X: elsewhere
-		// these are real parameters (t=90 is a video timestamp).
-		return true
-	}
-	return strings.HasPrefix(key, "utm_") ||
-		strings.HasPrefix(key, "mc_") ||
-		key == "fbclid" ||
-		key == "gclid"
-}
-
-var xHost = regexp.MustCompile(`(^|\.)(x|twitter)\.com$`)
-
-func isXHost(host string) bool {
-	return xHost.MatchString(host)
-}
-
-// dropTrackingParams filters the raw query rather than re-encoding it, so the
-// surviving parameters keep their original order and escaping.
-func dropTrackingParams(rawQuery string, onX bool) string {
-	if rawQuery == "" {
-		return ""
-	}
-	var kept []string
-	for _, pair := range strings.Split(rawQuery, "&") {
-		key, _, _ := strings.Cut(pair, "=")
-		if pair == "" || isTrackingParam(key, onX) {
-			continue
-		}
-		kept = append(kept, pair)
-	}
-	return strings.Join(kept, "&")
 }

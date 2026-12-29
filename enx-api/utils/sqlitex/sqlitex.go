@@ -111,7 +111,7 @@ func initDatabase(dbPath, level string) error {
 		&AIEnglishDefinition{},
 		&AnonymousDeviceUsage{}, &AnonymousLookupsDay{}, &ReviewState{}, &ReviewLog{},
 		&BetaProgram{}, &BetaInviteLink{}, &BetaMembership{}, &BetaClaimRecord{}, &schema.WelcomeDelivery{},
-		&schema.WeChatTrialGrant{}}
+		&schema.WeChatTrialGrant{}, &schema.ReadingPosition{}}
 	err = DB.AutoMigrate(models...)
 	if err != nil {
 		return fmt.Errorf("auto-migrate database: %w", err)
