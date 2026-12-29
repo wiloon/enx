@@ -315,27 +315,16 @@ func parseIssuedAtUnix(claims jwt.MapClaims) (int64, bool) {
 	}
 	switch v := raw.(type) {
 	case float64:
-		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return 0, false
-		}
-		floored := math.Floor(v)
-		if floored < math.MinInt64 || floored >= float64(math.MaxInt64) {
-			return 0, false
-		}
-		return int64(floored), true
+		return floorFiniteUnix(v)
 	case json.Number:
 		if i, err := v.Int64(); err == nil {
 			return i, true
 		}
 		f, err := v.Float64()
-		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		if err != nil {
 			return 0, false
 		}
-		floored := math.Floor(f)
-		if floored < math.MinInt64 || floored >= float64(math.MaxInt64) {
-			return 0, false
-		}
-		return int64(floored), true
+		return floorFiniteUnix(f)
 	case int64:
 		return v, true
 	case int:
@@ -343,4 +332,15 @@ func parseIssuedAtUnix(claims jwt.MapClaims) (int64, bool) {
 	default:
 		return 0, false
 	}
+}
+
+func floorFiniteUnix(v float64) (int64, bool) {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+	floored := math.Floor(v)
+	if floored < math.MinInt64 || floored >= float64(math.MaxInt64) {
+		return 0, false
+	}
+	return int64(floored), true
 }
