@@ -3,9 +3,11 @@ package middleware
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"enx-api/account"
 	"enx-api/platform/clerktest"
@@ -169,9 +171,27 @@ func TestOIDCAuth_PartyClaimRejectsUnlistedValueAndAllowsAbsent(t *testing.T) {
 	}
 }
 
+func TestOIDCAuth_RejectsSignedPayloadWithTrailingData(t *testing.T) {
+	newUsersDB(t)
+	iss := clerktest.NewES384Issuer(t)
+	cfg := es384Config(iss)
+	cfg.ReadTokenIssuedAt = true
+	payload := fmt.Sprintf(`{"iss":%q,"sub":"logto_1","email":"a@example.com","exp":%d}`, cfg.Issuer, time.Now().Add(time.Hour).Unix())
+	for _, suffix := range []string{"", " {}", " invalid"} {
+		want := http.StatusUnauthorized
+		if suffix == "" {
+			want = http.StatusOK
+		}
+		if code, w := protectedStatus(t, cfg, iss.SignPayload(t, payload+suffix)); code != want {
+			t.Errorf("payload suffix %q: status = %d body=%s, want %d", suffix, code, w.Body.String(), want)
+		}
+	}
+}
+
 func TestOIDCAuth_FloorsIssuedAtAndReturns401ForRevokedToken(t *testing.T) {
 	iss := clerktest.NewES384Issuer(t)
 	cfg := es384Config(iss)
+	cfg.ReadTokenIssuedAt = true
 
 	cases := []struct {
 		name    string

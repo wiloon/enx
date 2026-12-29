@@ -180,14 +180,16 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	signIn := account.NewSignIn(users, cfg.User.LastLoginUpdateInterval, func(userID string, err error) {
 		logger.Errorf("sign-in: write user=%s: %v", userID, err)
 	}, time.Now)
+	clerkCfg := middleware.ClerkConfigFrom(cfg.EffectiveOIDC())
 	if cfg.AuthProvider == "logto" {
 		signIn.WithOptionalEmail()
 		signIn.WithTokenRevocation()
+		clerkCfg.ReadTokenIssuedAt = true
 	}
 	if wechatTrials {
 		signIn.WithWeChatTrialIdentity(emailHMAC, users.AssociateWeChatTrialIdentity)
 	}
-	clerkAuth := middleware.ClerkAuth(middleware.ClerkConfigFrom(cfg.EffectiveOIDC()), signIn.SignIn, m)
+	clerkAuth := middleware.ClerkAuth(clerkCfg, signIn.SignIn, m)
 	trialGate := ailimit.NewTrialGate(entitlements, ailimit.NewMemoryLimiter(ailimit.Limits{
 		CallsPerMinute: cfg.Credits.Trial.CallsPerMinute,
 		CallsPerDay:    cfg.Credits.Trial.CallsPerDay,

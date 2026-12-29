@@ -68,3 +68,15 @@ func (i *ES384Issuer) Sign(t *testing.T, claims jwt.MapClaims) string {
 	}
 	return s
 }
+
+// SignPayload signs the exact payload bytes for tests of JWT payload validation.
+func (i *ES384Issuer) SignPayload(t *testing.T, payload string) string {
+	t.Helper()
+	enc := base64.RawURLEncoding.EncodeToString
+	input := enc([]byte(`{"alg":"ES384","kid":"es-kid"}`)) + "." + enc([]byte(payload))
+	signature, err := jwt.SigningMethodES384.Sign(input, i.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return input + "." + enc(signature)
+}

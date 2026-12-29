@@ -7,7 +7,6 @@ import (
 	"enx-api/config"
 	"enx-api/platform/logger"
 	"errors"
-	"math"
 	"math/big"
 	"net/http"
 	"strings"
@@ -55,6 +54,8 @@ type ClerkConfig struct {
 	// SubjectClaim, EmailClaim, NameClaim and ImageURLClaim name the profile
 	// claims (defaults sub, email, name, image_url).
 	SubjectClaim, EmailClaim, NameClaim, ImageURLClaim string
+	// ReadTokenIssuedAt supplies the exact issued-at second for token revocation.
+	ReadTokenIssuedAt bool
 }
 
 // ClerkConfigFrom maps the resolved oidc.* config (Config.EffectiveOIDC) onto
@@ -198,12 +199,12 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 			jwt.WithValidMethods(cfg.signingAlgorithms()),
 			jwt.WithIssuer(v.cfg.Issuer),
 			jwt.WithLeeway(clerkClockLeeway),
-			jwt.WithJSONNumber(),
 		}
 		if cfg.Audience != "" {
 			opts = append(opts, jwt.WithAudience(cfg.Audience))
 		}
-		token, err := jwt.ParseWithClaims(tokenStr, claims, v.jwks.Keyfunc, opts...)
+		parser := jwt.NewParser(opts...)
+		token, err := parser.ParseWithClaims(tokenStr, claims, v.jwks.Keyfunc)
 		if err != nil || !token.Valid {
 			if err != nil {
 				logger.Debugf("ClerkAuth: parse failed: %v", err)
@@ -236,8 +237,10 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 		if cfg.UseWeChatUnionID {
 			profile.WeChatUnionID, _ = claims["wechat_unionid"].(string)
 		}
-		if iat, ok := parseIssuedAtUnix(claims); ok {
-			profile.TokenIssuedAt = &iat
+		if _, numeric := claims["iat"].(float64); cfg.ReadTokenIssuedAt && numeric {
+			if iat, ok := verifiedIssuedAtUnix(parser, token); ok {
+				profile.TokenIssuedAt = &iat
+			}
 		}
 		user, err := signIn(c.Request.Context(), sub, profile)
 		if errors.Is(err, account.ErrTokenRevoked) {
@@ -307,26 +310,19 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// parseIssuedAtUnix extracts the JWT iat NumericDate claim floored to whole
-// Unix seconds. Absent, null, non-numeric, non-finite or out-of-range values
-// return (0, false).
-func parseIssuedAtUnix(claims jwt.MapClaims) (int64, bool) {
-	raw, exists := claims["iat"]
-	if !exists || raw == nil {
+// verifiedIssuedAtUnix reads a numeric iat from an already validated token.
+// The default parser rounds JSON numbers to float64, which can move iat
+// across the cutoff. Read its original digits before flooring it.
+func verifiedIssuedAtUnix(parser *jwt.Parser, token *jwt.Token) (int64, bool) {
+	payload, err := parser.DecodeSegment(strings.SplitN(token.Raw, ".", 3)[1])
+	if err != nil {
 		return 0, false
 	}
-	switch v := raw.(type) {
-	case float64:
-		return floorFiniteUnix(v)
-	case json.Number:
-		return floorJSONNumberUnix(v)
-	case int64:
-		return v, true
-	case int:
-		return int64(v), true
-	default:
+	var rawClaims map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &rawClaims); err != nil {
 		return 0, false
 	}
+	return floorJSONNumberUnix(json.Number(rawClaims["iat"]))
 }
 
 func floorJSONNumberUnix(n json.Number) (int64, bool) {
@@ -342,15 +338,4 @@ func floorJSONNumberUnix(n json.Number) (int64, bool) {
 		return 0, false
 	}
 	return q.Int64(), true
-}
-
-func floorFiniteUnix(v float64) (int64, bool) {
-	if math.IsNaN(v) || math.IsInf(v, 0) {
-		return 0, false
-	}
-	floored := math.Floor(v)
-	if floored < math.MinInt64 || floored >= float64(math.MaxInt64) {
-		return 0, false
-	}
-	return int64(floored), true
 }
