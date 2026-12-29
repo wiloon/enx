@@ -19,12 +19,15 @@ jest.mock('@/lib/auth/selectWorkerAuth', () =>
   jest.requireActual('@/test/fakeWorkerAuth')
 )
 
-import { createClient } from '@/test/fakeWorkerAuth'
+import { createClient, emitSessionChange, fakeSession } from '@/test/fakeWorkerAuth'
 // jscpd:ignore-end (the mocked config block ends here)
 import { deferred } from '@/test/deferred'
+import * as workerLog from '../swlog'
 import {
   __resetClerkClientCacheForTests,
   __restartReadingPositionWriterForTests,
+  captureReadingPositionContext,
+  readingPositionApi,
 } from '../background'
 
 const onMessage = (chrome.runtime.onMessage.addListener as jest.Mock).mock
@@ -61,6 +64,264 @@ const anchor = (sentence: string, occurredAt: number, sourceUrl = BOOK) => ({
   sourceUrl,
   title: 'A Book',
   occurredAt,
+})
+
+describe('worker reading-position API', () => {
+  const bookKey = 'https://example.com/read?q=a+b%26c'
+  const position = anchor('Private sentence.', 100, 'https://example.com/private-source')
+  const route = 'http://localhost:8090/api/reading-positions'
+  const context = () => captureReadingPositionContext('user-a')
+  const reply = (status: number, body: unknown) => ({
+    ok: status === 200,
+    status,
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  })
+
+  beforeEach(() => {
+    process.env.VITE_READING_POSITIONS_ENABLED = 'true'
+    global.fetch = jest.fn()
+  })
+
+  it('lists validated positions through a passive authenticated GET', async () => {
+    const positions = [{ bookKey, anchor: position }]
+    jest.mocked(fetch).mockResolvedValueOnce(reply(200, { positions }) as Response)
+
+    expect(await readingPositionApi.list(context())).toEqual({
+      ok: true,
+      positions,
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledWith(
+      route,
+      expect.objectContaining({
+        method: 'GET',
+        headers: expect.objectContaining({ Authorization: 'Bearer jwt' }),
+      })
+    )
+  })
+
+  it('resumes with exactly one encoded book key and returns the validated position', async () => {
+    jest.mocked(fetch).mockResolvedValueOnce(reply(200, { position }) as Response)
+
+    expect(await readingPositionApi.resume(context(), bookKey)).toEqual({
+      ok: true,
+      position,
+    })
+    expect(fetch).toHaveBeenCalledWith(
+      `${route}?bookKey=https%3A%2F%2Fexample.com%2Fread%3Fq%3Da%2Bb%2526c`,
+      expect.objectContaining({ method: 'GET' })
+    )
+  })
+
+  it('puts the validated anchor and returns the newer stored position', async () => {
+    const newer = { ...position, occurredAt: 200 }
+    jest.mocked(fetch).mockResolvedValueOnce(reply(200, { position: newer }) as Response)
+
+    expect(await readingPositionApi.put(context(), bookKey, position)).toEqual({
+      ok: true,
+      position: newer,
+    })
+    expect(fetch).toHaveBeenCalledWith(
+      route,
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ bookKey, anchor: position }),
+      })
+    )
+  })
+
+  it.each([
+    ['explicit absence', 200, { position: null }, { ok: true, position: null }],
+    ['missing position', 200, {}, { ok: false, code: 'malformed' }],
+    ['invalid anchor', 200, { position: { ...position, offset: -1 } }, { ok: false, code: 'malformed' }],
+    ['older API', 404, {}, { ok: false, code: 'unsupported' }],
+    ['ambiguous server response', 503, {}, { ok: false, code: 'failed' }],
+  ])('handles %s on resume without replay', async (_, status, body, expected) => {
+    jest.mocked(fetch).mockResolvedValue(reply(status, body) as Response)
+    const pending = readingPositionApi.resume(context(), bookKey)
+    await jest.advanceTimersByTimeAsync(3000)
+    expect(await pending).toEqual(expected)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports malformed JSON on a successful response', async () => {
+    const response = reply(200, undefined)
+    jest.mocked(fetch).mockResolvedValueOnce({
+      ...response,
+      json: async () => {
+        throw new SyntaxError('invalid JSON')
+      },
+    } as Response)
+    expect(await readingPositionApi.resume(context(), bookKey)).toEqual({
+      ok: false,
+      code: 'malformed',
+    })
+  })
+
+  it('reports an ambiguous network failure on resume without replay', async () => {
+    jest.mocked(fetch).mockRejectedValue(new TypeError('NetworkError when attempting to fetch resource'))
+    const pending = readingPositionApi.resume(context(), bookKey)
+    await jest.advanceTimersByTimeAsync(3000)
+    expect(await pending).toEqual({ ok: false, code: 'network' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops retries on the API feature-disabled response even for the passive list', async () => {
+    jest.mocked(fetch).mockResolvedValue(reply(503, { code: 'feature_disabled' }) as Response)
+    const pending = readingPositionApi.list(context())
+    await jest.advanceTimersByTimeAsync(3000)
+    expect(await pending).toEqual({ ok: false, code: 'feature_disabled' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('denies all operations before dispatch when the local flag is off', async () => {
+    delete process.env.VITE_READING_POSITIONS_ENABLED
+    const owned = context()
+    const disabled = { ok: false, code: 'disabled' }
+    expect(await readingPositionApi.list(owned)).toEqual(disabled)
+    expect(await readingPositionApi.resume(owned, bookKey)).toEqual(disabled)
+    expect(await readingPositionApi.put(owned, bookKey, position)).toEqual(disabled)
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('rejects A-owned work invoked after B signs in', async () => {
+    const owned = context()
+    signedInAs = 'user-b'
+    await emitSessionChange()
+    expect(await readingPositionApi.put(owned, bookKey, position)).toEqual({
+      ok: false,
+      code: 'session-changed',
+    })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('stops 401 replay when the account switches during the forced mint', async () => {
+    const mint = deferred<string>()
+    const refreshing = deferred<void>()
+    createClient.mockResolvedValueOnce(
+      fakeSession('user-a', async options => {
+        if (!options?.forceRefresh) return 'jwt'
+        refreshing.resolve()
+        return mint.promise
+      })
+    )
+    jest.mocked(fetch).mockResolvedValueOnce(reply(401, {}) as Response)
+    const pending = readingPositionApi.resume(context(), bookKey)
+    await refreshing.promise
+    signedInAs = 'user-b'
+    await emitSessionChange()
+    mint.resolve('fresh-jwt')
+    expect(await pending).toEqual({ ok: false, code: 'session-changed' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('checks the flag again before a deferred list retry', async () => {
+    jest.mocked(fetch).mockResolvedValueOnce(reply(503, {}) as Response)
+    const pending = readingPositionApi.list(context())
+    await jest.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    delete process.env.VITE_READING_POSITIONS_ENABLED
+    expect(await settle(pending)).toEqual({ ok: false, code: 'disabled' })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('never mints or fetches for a context whose claimed account differs from the authenticated account', async () => {
+    const mint = jest.fn().mockResolvedValue('user-b-jwt')
+    createClient.mockResolvedValueOnce(fakeSession('user-b', mint))
+    expect(await readingPositionApi.resume(context(), bookKey)).toEqual({
+      ok: false,
+      code: 'session-changed',
+    })
+    expect(mint).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it.each(['sign-out', 'flag-off'])('drops a late successful reply after %s', async cause => {
+    const responding = deferred<Response>()
+    const dispatched = deferred<void>()
+    jest.mocked(fetch).mockImplementationOnce(() => {
+      dispatched.resolve()
+      return responding.promise
+    })
+    const pending = readingPositionApi.resume(context(), bookKey)
+    await dispatched.promise
+    if (cause === 'sign-out') await send({ type: 'accountSignedOut' })
+    else delete process.env.VITE_READING_POSITIONS_ENABLED
+    responding.resolve(reply(200, { position }) as Response)
+    expect(await pending).toEqual({
+      ok: false,
+      code: cause === 'sign-out' ? 'session-changed' : 'disabled',
+    })
+  })
+
+  it('keeps reading and provider data out of worker and console diagnostics', async () => {
+    const log = jest.spyOn(workerLog, 'swlog')
+    const secrets = [
+      'token-A-suffix01',
+      'token-B-suffix02',
+      'unauthorized body',
+      'mint error',
+      'recheck error',
+      'network error',
+    ]
+    const [token, fresh, body, mintError, recheckError, networkError] = secrets
+    const mint = jest
+      .fn()
+      .mockResolvedValueOnce(token)
+      .mockResolvedValueOnce(fresh)
+      .mockResolvedValueOnce(token)
+      .mockResolvedValueOnce(fresh)
+      .mockResolvedValueOnce(token)
+      .mockRejectedValue(new Error(mintError))
+    createClient
+      .mockResolvedValueOnce(fakeSession('user-a', mint))
+      .mockRejectedValueOnce(new Error(recheckError))
+    jest
+      .mocked(fetch)
+      .mockResolvedValueOnce(reply(401, body) as Response)
+      .mockResolvedValueOnce(reply(200, { position }) as Response)
+      .mockResolvedValueOnce(reply(401, body) as Response)
+      .mockResolvedValueOnce(reply(401, body) as Response)
+      .mockRejectedValueOnce(new TypeError(`Failed to fetch: ${networkError}`))
+    const owned = context()
+    try {
+      expect(await readingPositionApi.resume(owned, bookKey)).toEqual({
+        ok: true,
+        position,
+      })
+      expect(await readingPositionApi.resume(owned, bookKey)).toEqual({
+        ok: false,
+        code: 'failed',
+      })
+      expect(await readingPositionApi.resume(owned, bookKey)).toEqual({
+        ok: false,
+        code: 'network',
+      })
+      expect(await settle(readingPositionApi.resume(owned, bookKey))).toMatchObject({ ok: false })
+      expect(mint).toHaveBeenNthCalledWith(2, { forceRefresh: true })
+      expect(fetch).toHaveBeenNthCalledWith(
+        2,
+        expect.any(String),
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: `Bearer ${fresh}`,
+          }),
+        })
+      )
+      expect(log).toHaveBeenCalled()
+      const entries = [log, console.log, console.warn, console.error]
+        .flatMap(spy => jest.mocked(spy).mock.calls.flat())
+      const diagnostics = JSON.stringify(entries, (_, value) =>
+        value instanceof Error ? value.message : value
+      )
+      for (const secret of [...secrets, token.slice(-8), fresh.slice(-8), 'example.com', position.sentence]) {
+        expect(diagnostics).not.toContain(secret)
+      }
+    } finally {
+      log.mockRestore()
+    }
+  })
 })
 
 const send = (request: unknown, tabId = 1, sender: chrome.runtime.MessageSender = {}) =>
