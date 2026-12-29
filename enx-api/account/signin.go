@@ -126,10 +126,7 @@ func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthPr
 		// Clerk path: a failed read is treated as a missing row so the insert
 		// below either creates the user or hands back the winner.
 	} else if ok {
-		if s.enforceRevocation && isTokenRevoked(existing.TokensRevokedAt, p.TokenIssuedAt) {
-			return User{}, ErrTokenRevoked
-		}
-		return s.signInExisting(ctx, existing, p, hmac), nil
+		return s.signInExisting(ctx, existing, p, hmac)
 	}
 
 	if p.Email == "" && !s.emailOptional {
@@ -162,10 +159,7 @@ func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthPr
 		return User{}, err
 	}
 	if !created {
-		if s.enforceRevocation && isTokenRevoked(stored.TokensRevokedAt, p.TokenIssuedAt) {
-			return User{}, ErrTokenRevoked
-		}
-		return s.signInExisting(ctx, stored, p, hmac), nil
+		return s.signInExisting(ctx, stored, p, hmac)
 	}
 	return stored, nil
 }
@@ -181,8 +175,12 @@ func isTokenRevoked(cutoffUnix, tokenIssuedAt *int64) bool {
 }
 
 // signInExisting is what every request of an already provisioned user does:
-// sync the profile and, when it is stale, re-write the last login time.
-func (s *SignInService) signInExisting(ctx context.Context, u User, p AuthProfile, hmac string) User {
+// enforce any per-account revocation cutoff before syncing the profile, WeChat
+// trial association and stale last-login time.
+func (s *SignInService) signInExisting(ctx context.Context, u User, p AuthProfile, hmac string) (User, error) {
+	if s.enforceRevocation && isTokenRevoked(u.TokensRevokedAt, p.TokenIssuedAt) {
+		return User{}, ErrTokenRevoked
+	}
 	if hmac != "" && u.Status != StatusDisabled {
 		if err := s.associateWeChat(ctx, u.ID, hmac); err != nil {
 			s.report(u.ID, err)
@@ -196,7 +194,7 @@ func (s *SignInService) signInExisting(ctx context.Context, u User, p AuthProfil
 			u.LastLoginTime = now
 		}
 	}
-	return u
+	return u, nil
 }
 
 // syncProfile writes each nonblank claim that differs from u's and returns u
