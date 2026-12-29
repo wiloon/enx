@@ -4,6 +4,7 @@ package server
 
 import (
 	"bytes"
+	"encoding/json"
 	"log"
 	"maps"
 	"net/http"
@@ -138,6 +139,35 @@ func TestPinnedSentencesRoundTripAndSQLPrivacy(t *testing.T) {
 	}
 }
 
+func TestPinnedSentencesPreserveSurrogateContext(t *testing.T) {
+	f := newPinsFixture(t)
+	f.cfg.PinnedSentencesEnabled = true
+	ts, done := e2eServer(t, f.db, f.cfg)
+	defer done()
+	payload := pinPayload("surrogate", "https://books.example/chapter", "Valid sentence.")
+	anchor := payload["anchor"].(map[string]any)
+	before := `"\uD800` + strings.Repeat("x", 31) + `"`
+	anchor["before"] = json.RawMessage(before)
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, created := call(t, ts, http.MethodPost, pinsPath, f.owner, string(raw))
+	if status != 200 || !strings.Contains(created, `"before":`+before) {
+		t.Errorf("create: got %d %s, want 200 with the original context", status, created)
+	}
+	status, listed := call(t, ts, http.MethodGet, pinsPath, f.owner, "")
+	if status != 200 || !strings.Contains(listed, `"before":`+before) {
+		t.Errorf("list: got %d %s, want 200 with the original context", status, listed)
+	}
+	status, replay := call(t, ts, http.MethodPost, pinsPath, f.owner, string(raw))
+	if status != 200 || replay != created {
+		t.Errorf("replay: got %d %s, want the original response", status, replay)
+	}
+	anchor["before"] = json.RawMessage(strings.Replace(before, `\uD800`, `\uD801`, 1))
+	pinCall(t, ts.URL, f.owner, http.MethodPost, pinsPath, payload, 409, "request-conflict")
+}
+
 func TestPinnedSentencesRejectInvalidAnchors(t *testing.T) {
 	f := newPinsFixture(t)
 	f.cfg.PinnedSentencesEnabled = true
@@ -152,6 +182,7 @@ func TestPinnedSentencesRejectInvalidAnchors(t *testing.T) {
 		"fractional offset":            {"offset": 1.5},
 		"offset past article":          {"articleLength": 11},
 		"null context":                 {"after": nil},
+		"non-string context":           {"after": false},
 		"missing title":                {"title": nil},
 		"invalid timestamp":            {"occurredAt": "yesterday"},
 		"unnormalized chapter":         {"sourceUrl": "https://books.example/chapter?utm_source=share"},

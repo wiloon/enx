@@ -1,6 +1,7 @@
 package pinnedsentence
 
 import (
+	"encoding/json"
 	"math"
 	"net/url"
 	"strings"
@@ -24,13 +25,18 @@ func readingWhitespace(r rune) bool {
 	return r == '\ufeff' || r != '\u0085' && unicode.IsSpace(r)
 }
 
-// The browser measures the surrounding context in UTF-16 code units.
-func validContext(value *string) bool {
-	if value == nil {
+func validContext(raw *json.RawMessage) bool {
+	if raw == nil {
+		return false
+	}
+	// The producer slices UTF-16 strings and can leave an unpaired surrogate
+	// at a boundary. Validate its unit count but keep the original JSON.
+	var s string
+	if json.Unmarshal(*raw, &s) != nil {
 		return false
 	}
 	units := 0
-	for _, r := range *value {
+	for _, r := range s {
 		units++
 		if r > 0xffff {
 			units++

@@ -3,7 +3,6 @@ package adapters
 import (
 	"context"
 	"encoding/json"
-	"reflect"
 
 	"enx-api/pinnedsentence"
 	"enx-api/platform/sqlitex"
@@ -50,11 +49,7 @@ func (s Store) Create(ctx context.Context, userID string, input pinnedsentence.C
 			return match.Error
 		}
 		if match.RowsAffected != 0 {
-			var previous pinnedsentence.Anchor
-			if err := json.Unmarshal([]byte(existing.Anchor), &previous); err != nil {
-				return err
-			}
-			if existing.BookKey != input.BookKey || !reflect.DeepEqual(previous, input.Anchor) {
+			if existing.BookKey != row.BookKey || existing.Anchor != row.Anchor {
 				return pinnedsentence.ErrRequestConflict
 			}
 			row = existing

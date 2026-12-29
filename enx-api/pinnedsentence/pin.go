@@ -2,6 +2,7 @@ package pinnedsentence
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 )
 
@@ -14,14 +15,14 @@ var (
 )
 
 type Anchor struct {
-	Sentence      string   `json:"sentence"`
-	Before        *string  `json:"before"`
-	After         *string  `json:"after"`
-	Offset        *float64 `json:"offset"`
-	ArticleLength *float64 `json:"articleLength"`
-	SourceURL     string   `json:"sourceUrl"`
-	Title         *string  `json:"title"`
-	OccurredAt    *float64 `json:"occurredAt"`
+	Sentence      string           `json:"sentence"`
+	Before        *json.RawMessage `json:"before"`
+	After         *json.RawMessage `json:"after"`
+	Offset        *float64         `json:"offset"`
+	ArticleLength *float64         `json:"articleLength"`
+	SourceURL     string           `json:"sourceUrl"`
+	Title         *string          `json:"title"`
+	OccurredAt    *float64         `json:"occurredAt"`
 }
 
 type Create struct {
