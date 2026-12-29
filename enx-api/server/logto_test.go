@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	accountadapters "enx-api/account/adapters"
 	"enx-api/config"
@@ -187,4 +189,194 @@ func assertLogtoLifecycleUnavailable(t *testing.T, base string, issuer *clerktes
 func TestLogtoLifecycleUnavailable(t *testing.T) {
 	ts, issuer, _ := newLogtoTestServer(t, "name")
 	assertLogtoLifecycleUnavailable(t, ts.URL, issuer)
+}
+
+func signLogtoAt(t *testing.T, issuer *clerktest.ES384Issuer, sub string, iat any, extra jwt.MapClaims) string {
+	t.Helper()
+	claims := jwt.MapClaims{
+		"sub":       sub,
+		"aud":       "https://api.example",
+		"client_id": "app-id",
+		"email":     sub + "@example.com",
+		"iat":       iat,
+	}
+	for k, v := range extra {
+		claims[k] = v
+	}
+	return issuer.Sign(t, claims)
+}
+
+func TestLogtoTokenRevocationCutoffEndToEnd(t *testing.T) {
+	issuer := clerktest.NewES384Issuer(t)
+	cfg := config.Default()
+	logtoConfig(cfg, issuer)
+	cfg.Clerk.SecretKey = "" // No lifecycle credentials required.
+	cfg.User.LastLoginUpdateInterval = 0
+
+	db := sqlitextest.Open(t)
+	ts1 := httptest.NewServer(setupRouterWithStripe(db, cfg, metrics.New(), nil))
+	t.Cleanup(ts1.Close)
+	ts2 := httptest.NewServer(setupRouterWithStripe(db, cfg, metrics.New(), nil))
+	t.Cleanup(ts2.Close)
+
+	// Deterministic timestamps with issuer clock 10 minutes ahead of ENX.
+	issuerBase := time.Now().Unix() + 600
+	beforeRevoke := issuerBase
+	duringRevoke := issuerBase + 2
+	completionCutoff := issuerBase + 3
+	afterRevoke := issuerBase + 4
+
+	// Provision victim (without WeChat unionID yet) and an unaffected second account.
+	victimToken := signLogtoAt(t, issuer, "victim", beforeRevoke, jwt.MapClaims{"name": "Original", "image_url": "https://img/orig.png"})
+	code, victimBody := doJSON(t, http.MethodGet, ts1.URL+"/api/me", victimToken)
+	if code != http.StatusOK {
+		t.Fatalf("provision victim: %d %+v", code, victimBody)
+	}
+	victimID := victimBody["id"].(string)
+
+	otherToken := signLogtoAt(t, issuer, "other", beforeRevoke, nil)
+	if code, body := doJSON(t, http.MethodGet, ts1.URL+"/api/me", otherToken); code != http.StatusOK {
+		t.Fatalf("provision other: %d %+v", code, body)
+	}
+
+	// Without a cutoff, missing and malformed iat keep existing JWT validation.
+	for name, iat := range map[string]any{"missing": nil, "string": "not-a-number", "bool": true} {
+		tok := signLogtoAt(t, issuer, "victim", iat, nil)
+		if code, body := doJSON(t, http.MethodGet, ts1.URL+"/api/me", tok); code != http.StatusOK {
+			t.Fatalf("without cutoff (%s iat): %d %+v, want 200", name, code, body)
+		}
+	}
+
+	// Backdate last_login_time so any allowed request would rewrite it.
+	oldLogin := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := db.Model(&sqlitex.User{}).Where("id = ?", victimID).Update("last_login_time", oldLogin).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Persist caller-supplied issuer-aligned completion cutoff.
+	users := accountadapters.NewUsers(db)
+	if err := users.AdvanceTokensRevokedAt(context.Background(), victimID, completionCutoff); err != nil {
+		t.Fatalf("AdvanceTokensRevokedAt: %v", err)
+	}
+
+	// Refused tokens (pre-revocation, issued during revocation, same-second,
+	// fractional in cutoff second, absent, malformed) return 401 on both routers
+	// and leave profile, last-login and WeChat trial association unchanged.
+	refused := []struct {
+		name   string
+		server string
+		iat    any
+	}{
+		{"before revocation", ts1.URL, beforeRevoke},
+		{"issued during revocation", ts1.URL, duringRevoke},
+		{"same-second re-login", ts1.URL, completionCutoff},
+		{"fractional in cutoff second", ts1.URL, float64(completionCutoff) + 0.9},
+		{"second router enforces cutoff", ts2.URL, beforeRevoke},
+		{"absent iat with cutoff", ts1.URL, nil},
+		{"string malformed iat with cutoff", ts1.URL, "not-a-number"},
+		{"bool malformed iat with cutoff", ts1.URL, true},
+	}
+	for _, tc := range refused {
+		t.Run(tc.name, func(t *testing.T) {
+			tok := signLogtoAt(t, issuer, "victim", tc.iat, jwt.MapClaims{
+				"email":          "mutated@example.com",
+				"name":           "Mutated",
+				"image_url":      "https://img/mutated.png",
+				"wechat_unionid": "oWeChat_ShouldNotAssociate",
+			})
+			if code, body := doJSON(t, http.MethodGet, tc.server+"/api/me", tok); code != http.StatusUnauthorized {
+				t.Fatalf("got %d %+v, want 401", code, body)
+			}
+		})
+	}
+
+	stored, ok, err := users.Get(context.Background(), victimID)
+	if err != nil || !ok {
+		t.Fatalf("Get victim: %v %v", ok, err)
+	}
+	if stored.Email != "victim@example.com" || stored.Name != "Original" || stored.AvatarURL != "https://img/orig.png" {
+		t.Fatalf("refused token mutated profile: %+v", stored)
+	}
+	if !stored.LastLoginTime.Equal(oldLogin) {
+		t.Fatalf("refused token mutated last_login_time: got %v, want %v", stored.LastLoginTime, oldLogin)
+	}
+	if hmac, err := users.WeChatTrialIdentityHMAC(context.Background(), victimID); err != nil || hmac != nil {
+		t.Fatalf("refused token mutated WeChat trial identity: %v %v", hmac, err)
+	}
+
+	// Second account is unaffected.
+	if code, body := doJSON(t, http.MethodGet, ts2.URL+"/api/me", otherToken); code != http.StatusOK {
+		t.Fatalf("second account: %d %+v, want 200", code, body)
+	}
+
+	// Later-issued token succeeds on both routers.
+	laterToken := signLogtoAt(t, issuer, "victim", afterRevoke, jwt.MapClaims{"name": "Fresh"})
+	for _, base := range []string{ts1.URL, ts2.URL} {
+		if code, body := doJSON(t, http.MethodGet, base+"/api/me", laterToken); code != http.StatusOK || body["name"] != "Fresh" {
+			t.Fatalf("later token on %s: %d %+v, want 200 with name Fresh", base, code, body)
+		}
+	}
+
+	// Logto lifecycle remains unavailable without lifecycle credentials.
+	assertLogtoLifecycleUnavailable(t, ts1.URL, issuer)
+}
+
+func TestLogtoCutoffReadFailureDeniesAccessWithoutWrites(t *testing.T) {
+	ts, issuer, db := newLogtoTestServer(t, "name")
+	tok := signLogtoAt(t, issuer, "read-fail", time.Now().Unix(), jwt.MapClaims{"name": "Initial"})
+	code, body := doJSON(t, http.MethodGet, ts.URL+"/api/me", tok)
+	if code != http.StatusOK {
+		t.Fatalf("provision: %d %+v", code, body)
+	}
+	userID := body["id"].(string)
+
+	readDown := errors.New("cutoff read failed")
+	failReads := true
+	if err := db.Callback().Query().Before("gorm:query").Register("test:fail_cutoff_read", func(tx *gorm.DB) {
+		if failReads && tx.Statement.Table == "users" {
+			_ = tx.AddError(readDown)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mutatingTok := signLogtoAt(t, issuer, "read-fail", time.Now().Unix()+10, jwt.MapClaims{
+		"name":           "Mutated",
+		"wechat_unionid": "oWeChat_ShouldNotWrite",
+	})
+	if code, body := doJSON(t, http.MethodGet, ts.URL+"/api/me", mutatingTok); code != http.StatusInternalServerError {
+		t.Fatalf("read failure: %d %+v, want 500", code, body)
+	}
+
+	failReads = false
+	users := accountadapters.NewUsers(db)
+	stored, ok, err := users.Get(context.Background(), userID)
+	if err != nil || !ok || stored.Name != "Initial" {
+		t.Fatalf("after read failure: stored=%+v ok=%v err=%v, want name Initial", stored, ok, err)
+	}
+	if hmac, err := users.WeChatTrialIdentityHMAC(context.Background(), userID); err != nil || hmac != nil {
+		t.Fatalf("after read failure: WeChat trial identity = %v, %v; want nil", hmac, err)
+	}
+}
+
+func TestClerkAuthPathIgnoresTokenRevocationCutoff(t *testing.T) {
+	env := clerktest.NewEnv(t)
+	cfg := config.Default()
+	cfg.Clerk = env.Config()
+	db := sqlitextest.Open(t)
+	ts := httptest.NewServer(setupRouterWithStripe(db, cfg, metrics.New(), nil))
+	t.Cleanup(ts.Close)
+
+	now := time.Now().Unix()
+	tok := env.SignSessionToken(t, jwt.MapClaims{"sub": "clerk_user", "email": "clerk@example.com", "iat": now})
+	code, body := doJSON(t, http.MethodGet, ts.URL+"/api/me", tok)
+	if code != http.StatusOK {
+		t.Fatalf("provision clerk user: %d %+v", code, body)
+	}
+	if err := accountadapters.NewUsers(db).AdvanceTokensRevokedAt(context.Background(), body["id"].(string), now+600); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := doJSON(t, http.MethodGet, ts.URL+"/api/me", tok); code != http.StatusOK {
+		t.Fatalf("clerk token with cutoff set: %d %+v, want 200", code, body)
+	}
 }

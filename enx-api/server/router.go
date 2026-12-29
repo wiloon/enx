@@ -182,6 +182,7 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	}, time.Now)
 	if cfg.AuthProvider == "logto" {
 		signIn.WithOptionalEmail()
+		signIn.WithTokenRevocation()
 	}
 	if wechatTrials {
 		signIn.WithWeChatTrialIdentity(emailHMAC, users.AssociateWeChatTrialIdentity)
