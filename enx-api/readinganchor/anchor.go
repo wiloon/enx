@@ -1,4 +1,4 @@
-package readingposition
+package readinganchor
 
 import (
 	"encoding/json"
@@ -7,7 +7,7 @@ import (
 	"unicode"
 )
 
-type anchor struct {
+type Anchor struct {
 	Sentence      string           `json:"sentence"`
 	Before        *json.RawMessage `json:"before"`
 	After         *json.RawMessage `json:"after"`
@@ -18,12 +18,13 @@ type anchor struct {
 	OccurredAt    *float64         `json:"occurredAt"`
 }
 
-func (a anchor) valid() bool {
+// Valid checks the anchor content. Callers validate the source URL with their page key rules.
+func (a Anchor) Valid() bool {
 	return a.Sentence != "" && len(a.Sentence) <= 1024 &&
 		strings.Join(strings.FieldsFunc(a.Sentence, jsWhitespace), " ") == a.Sentence &&
 		validContext(a.Before) && validContext(a.After) &&
 		isCount(a.Offset) && isCount(a.ArticleLength) && *a.Offset <= *a.ArticleLength &&
-		validPageKey(a.SourceURL) && a.Title != nil && a.OccurredAt != nil
+		a.Title != nil && a.OccurredAt != nil
 }
 
 func jsWhitespace(r rune) bool {

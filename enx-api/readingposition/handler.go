@@ -8,6 +8,7 @@ import (
 	"net/url"
 
 	"enx-api/middleware"
+	"enx-api/readinganchor"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -43,11 +44,12 @@ func Register(routes gin.IRoutes, db *gorm.DB) {
 	})
 	routes.PUT("", func(c *gin.Context) {
 		var input struct {
-			BookKey string `json:"bookKey"`
-			Anchor  anchor `json:"anchor"`
+			BookKey string               `json:"bookKey"`
+			Anchor  readinganchor.Anchor `json:"anchor"`
 		}
 		decoder := json.NewDecoder(c.Request.Body)
-		if decoder.Decode(&input) != nil || decoder.Decode(new(json.RawMessage)) != io.EOF || !validPageKey(input.BookKey) || !input.Anchor.valid() {
+		if decoder.Decode(&input) != nil || decoder.Decode(new(json.RawMessage)) != io.EOF ||
+			!validPageKey(input.BookKey) || !validPageKey(input.Anchor.SourceURL) || !input.Anchor.Valid() {
 			invalid(c)
 			return
 		}
