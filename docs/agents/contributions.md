@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-29 — Authenticated pinned sentences (#2569)
+
+**Agent** — Codex
+
+**Lesson** — Check account deletion state and the per-book cap in the same SQLite write transaction as pin creation. A request that authenticated before deletion can still reach the writer after the purge commits.
+
 ## 2026-12-28 — Side panel reading positions and pins (#2522)
 
 **Agent** — Codex

@@ -31,6 +31,15 @@ func (s Store) Create(ctx context.Context, userID string, input pinnedsentence.C
 	// The application DB uses BEGIN IMMEDIATE, so replay and the book cap
 	// are checked against the same state that the insert will update.
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// A request can authenticate before deletion acquires the writer lock.
+		var writable bool
+		if err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM users WHERE id = ?)
+			AND NOT EXISTS (SELECT 1 FROM account_deletion_gates WHERE user_id = ?)`, userID, userID).Scan(&writable).Error; err != nil {
+			return err
+		}
+		if !writable {
+			return pinnedsentence.ErrAccountUnavailable
+		}
 		var existing schema.PinnedSentence
 		match := tx.Where("user_id = ? AND request_id = ?", userID, input.RequestID).Limit(1).Find(&existing)
 		if match.Error != nil {
@@ -73,4 +82,8 @@ func (s Store) List(ctx context.Context, userID string) ([]pinnedsentence.Pin, e
 		pins = append(pins, pin)
 	}
 	return pins, nil
+}
+
+func (s Store) Delete(ctx context.Context, userID, id string) error {
+	return s.db.WithContext(ctx).Where("user_id = ? AND id = ?", userID, id).Delete(&schema.PinnedSentence{}).Error
 }

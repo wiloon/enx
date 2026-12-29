@@ -12,11 +12,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
+	"enx-api/utils/sqlitex"
 	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -50,24 +53,38 @@ func newPinsFixture(t *testing.T) pinsFixture {
 
 func (f pinsFixture) serve(t *testing.T) string {
 	t.Helper()
-	server := httptest.NewServer(setupRouterWithClients(f.db, f.cfg, metrics.New(), nil, (&fakeClerkBackend{}).client(t)))
+	cfg := *f.cfg
+	server := httptest.NewServer(setupRouterWithClients(f.db, &cfg, metrics.New(), nil, (&fakeClerkBackend{}).client(t)))
 	t.Cleanup(server.Close)
 	return server.URL
 }
 
 func TestPinnedSentencesDisabledByDefault(t *testing.T) {
-	t.Setenv("PINNED_SENTENCES_ENABLED", "")
-	t.Setenv("READING_POSITIONS_ENABLED", "true")
 	f := newPinsFixture(t)
-	base := f.serve(t)
-	for method, path := range map[string]string{
-		http.MethodGet: pinsPath, http.MethodPost: pinsPath, http.MethodDelete: pinsPath + "/existing",
-	} {
-		status, body := doJSON(t, method, base+path, f.owner)
-		if status != http.StatusForbidden || body["code"] != "disabled" {
-			t.Fatalf("%s: got %d %v, want 403 disabled", method, status, body)
-		}
+	defaultEnabled := f.cfg.PinnedSentencesEnabled
+	trace := f.traceSQL()
+	f.cfg.PinnedSentencesEnabled = true
+	enabled := f.serve(t)
+	payload := pinPayload("seed", "https://books.example/chapter", "Saved sentence.")
+	pin := pinCall(t, enabled, f.owner, http.MethodPost, pinsPath, payload, 200, "")
+	f.cfg.PinnedSentencesEnabled = defaultEnabled
+	disabled := f.serve(t)
+	trace.Reset()
+	pinCall(t, disabled, f.owner, http.MethodGet, pinsPath, nil, 403, "disabled")
+	pinCall(t, disabled, f.owner, http.MethodPost, pinsPath,
+		pinPayload("disabled", "https://books.example/chapter", "New sentence."), 403, "disabled")
+	pinCall(t, disabled, f.owner, http.MethodDelete, pinsPath+"/"+pin["id"].(string), nil, 403, "disabled")
+	if strings.Contains(trace.String(), "pinned_sentences") {
+		t.Fatal("disabled routes accessed the pins table")
 	}
+	f.cfg.PinnedSentencesEnabled = true
+	assertPinCount(t, f.serve(t), f.owner, 1)
+}
+
+func (f *pinsFixture) traceSQL() *bytes.Buffer {
+	trace := new(bytes.Buffer)
+	f.db = f.db.Session(&gorm.Session{Logger: gormlogger.New(log.New(trace, "", 0), gormlogger.Config{LogLevel: gormlogger.Info})})
+	return trace
 }
 
 func pinPayload(requestID, sourceURL, sentence string) map[string]any {
@@ -93,8 +110,7 @@ func pinCall(t *testing.T, base, token, method, path string, payload any, want i
 func TestPinnedSentencesRoundTripAndSQLPrivacy(t *testing.T) {
 	f := newPinsFixture(t)
 	f.cfg.PinnedSentencesEnabled = true
-	var trace bytes.Buffer
-	f.db = f.db.Session(&gorm.Session{Logger: gormlogger.New(log.New(&trace, "", 0), gormlogger.Config{LogLevel: gormlogger.Info})})
+	trace := f.traceSQL()
 	base := f.serve(t)
 	pins := make(map[string]any)
 	for _, chapter := range []string{"one", "two"} {
@@ -108,7 +124,7 @@ func TestPinnedSentencesRoundTripAndSQLPrivacy(t *testing.T) {
 		pins[id] = pin
 		if query := trace.String(); !strings.Contains(query, "INSERT INTO `pinned_sentences`") ||
 			strings.Contains(query, source) || strings.Contains(query, payload["bookKey"].(string)) || strings.Contains(query, "界") {
-			t.Fatalf("pin SQL was absent or contained private values: %s", query)
+			t.Fatal("pin SQL was absent or contained private values")
 		}
 	}
 	list := pinCall(t, base, f.owner, http.MethodGet, pinsPath, nil, 200, "")
@@ -200,4 +216,92 @@ func TestPinnedSentencesReplayAndConcurrentBookCap(t *testing.T) {
 	newBook := payload(b.id)
 	newBook["bookKey"] = "https://books.example/sequel"
 	pinCall(t, base, f.owner, http.MethodPost, pinsPath, newBook, 200, "")
+}
+
+func TestPinnedSentencesDeleteIsIdempotentAndAccountScoped(t *testing.T) {
+	f := newPinsFixture(t)
+	f.cfg.PinnedSentencesEnabled = true
+	base := f.serve(t)
+	payload := pinPayload("shared-request", "https://books.example/chapter", "A sentence.")
+	pin := pinCall(t, base, f.owner, http.MethodPost, pinsPath, payload, 200, "")
+	path := pinsPath + "/" + pin["id"].(string)
+	pinCall(t, base, f.other, http.MethodDelete, path, nil, 204, "")
+	assertPinCount(t, base, f.other, 0)
+	assertPinCount(t, base, f.owner, 1)
+	pinCall(t, base, f.other, http.MethodPost, pinsPath, payload, 200, "")
+	pinCall(t, base, f.owner, http.MethodDelete, path, nil, 204, "")
+	pinCall(t, base, f.owner, http.MethodDelete, path, nil, 204, "")
+	assertPinCount(t, base, f.owner, 0)
+	assertPinCount(t, base, f.other, 1)
+}
+
+func assertPinCount(t *testing.T, base, token string, want int) {
+	t.Helper()
+	body := pinCall(t, base, token, http.MethodGet, pinsPath, nil, 200, "")
+	if pins, ok := body["pins"].([]any); !ok || len(pins) != want {
+		t.Fatalf("want %d pins, got %v", want, body)
+	}
+}
+
+func TestPinnedSentencesAccountDeletion(t *testing.T) {
+	for _, route := range []string{"self", "admin"} {
+		t.Run(route, func(t *testing.T) {
+			f := newPinsFixture(t)
+			f.cfg.PinnedSentencesEnabled = true
+			f.cfg.Admin.AuthSubjects = []string{adminSub}
+			f.cfg.Account.EmailHMACKey = "test-hmac"
+			enabled := f.serve(t)
+			for _, token := range []string{f.owner, f.other} {
+				pinCall(t, enabled, token, http.MethodPost, pinsPath,
+					pinPayload("seed", "https://books.example/chapter", "A sentence."), 200, "")
+			}
+			f.cfg.PinnedSentencesEnabled = false
+			disabled := f.serve(t)
+
+			// Hold one POST just after its OIDC lookup finds the account.
+			resolved, release := make(chan struct{}), make(chan struct{})
+			defer close(release)
+			var paused atomic.Bool
+			if err := f.db.Callback().Query().After("gorm:query").Register("pause_pin_owner_lookup", func(tx *gorm.DB) {
+				if user, ok := tx.Statement.Dest.(*sqlitex.User); ok && user.Id == "pin-owner" && paused.CompareAndSwap(false, true) {
+					close(resolved)
+					<-release
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			result := make(chan int, 1)
+			go func() {
+				status, _, err := requestJSONBody(http.MethodPost, enabled+pinsPath, f.owner,
+					pinPayload("in-flight", "https://books.example/chapter", "A late sentence."))
+				if err != nil {
+					t.Error(err)
+				}
+				result <- status
+			}()
+			select {
+			case <-resolved:
+			case <-time.After(5 * time.Second):
+				t.Fatal("POST did not resolve its account")
+			}
+
+			if route == "self" {
+				pinCall(t, disabled, f.owner, http.MethodDelete, "/api/me", map[string]string{"confirmation": "DELETE"}, 200, "")
+			} else {
+				pinCall(t, disabled, f.other, http.MethodDelete, "/api/admin/users/pin-owner", nil, 200, "")
+			}
+			deletionCount(t, f.db, "SELECT count(*) FROM pinned_sentences WHERE user_id = 'pin-owner'", 0)
+			release <- struct{}{}
+			select {
+			case status := <-result:
+				if status != http.StatusForbidden {
+					t.Fatalf("in-flight POST after deletion: got %d, want 403", status)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("in-flight POST did not finish")
+			}
+			deletionCount(t, f.db, "SELECT count(*) FROM pinned_sentences WHERE user_id = 'pin-owner'", 0)
+			assertPinCount(t, enabled, f.other, 1)
+		})
+	}
 }

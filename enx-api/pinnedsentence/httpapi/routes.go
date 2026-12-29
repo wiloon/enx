@@ -34,6 +34,8 @@ func Register(r gin.IRouter, enabled bool, store pinnedsentence.Store) {
 		switch {
 		case errors.Is(err, pinnedsentence.ErrRequestConflict):
 			c.JSON(http.StatusConflict, gin.H{"code": "request-conflict"})
+		case errors.Is(err, pinnedsentence.ErrAccountUnavailable):
+			c.JSON(http.StatusForbidden, gin.H{"code": "account-unavailable"})
 		case errors.Is(err, pinnedsentence.ErrPinLimit):
 			c.JSON(http.StatusConflict, gin.H{"code": "pin-limit"})
 		case err != nil:
@@ -42,9 +44,11 @@ func Register(r gin.IRouter, enabled bool, store pinnedsentence.Store) {
 			c.JSON(http.StatusOK, pin)
 		}
 	})
-	pins.DELETE("/:id", unavailable)
-}
-
-func unavailable(c *gin.Context) {
-	c.JSON(http.StatusNotImplemented, gin.H{"code": "unavailable"})
+	pins.DELETE("/:id", func(c *gin.Context) {
+		if err := store.Delete(c.Request.Context(), middleware.GetUserIDFromContext(c), c.Param("id")); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"code": "internal-error"})
+			return
+		}
+		c.Status(http.StatusNoContent)
+	})
 }

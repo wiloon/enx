@@ -8,8 +8,9 @@ import (
 const MaxPinsPerBook = 100
 
 var (
-	ErrRequestConflict = errors.New("pinned sentence request conflicts with a saved pin")
-	ErrPinLimit        = errors.New("pinned sentence limit reached")
+	ErrRequestConflict    = errors.New("pinned sentence request conflicts with a saved pin")
+	ErrAccountUnavailable = errors.New("account is unavailable for pin creation")
+	ErrPinLimit           = errors.New("pinned sentence limit reached")
 )
 
 type Anchor struct {
@@ -38,4 +39,5 @@ type Pin struct {
 type Store interface {
 	Create(context.Context, string, Create) (Pin, error)
 	List(context.Context, string) ([]Pin, error)
+	Delete(context.Context, string, string) error
 }
