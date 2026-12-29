@@ -245,7 +245,7 @@ func TestReadingPositionsDeletionRejectsInFlightWrite(t *testing.T) {
 	defer cancel()
 	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{Got100Continue: func() { close(started) }})
 	reader, writer := io.Pipe()
-	defer writer.Close()
+	defer func() { _ = writer.Close() }()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, endpoint, reader)
 	if err != nil {
 		t.Fatal(err)
@@ -258,7 +258,7 @@ func TestReadingPositionsDeletionRejectsInFlightWrite(t *testing.T) {
 			status <- 0
 			return
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		status <- resp.StatusCode
 	}()
 	select {
