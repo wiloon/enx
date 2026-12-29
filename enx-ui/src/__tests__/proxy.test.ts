@@ -433,19 +433,44 @@ describe('proxy', () => {
   })
 })
 
-describe('reading positions disabled', () => {
-  withServerEnv({ ENX_READING_POSITIONS_ENABLED: 'false' })
+describe.each(['global', 'cn'])(
+  'reading routes in the %s edition',
+  (edition) => {
+    withServerEnv({
+      EDITION: edition,
+      AUTH_PROVIDER: edition === 'cn' ? 'logto' : 'clerk',
+    })
 
-  it('returns 404 for direct entry before auth', async () => {
-    handle.mockClear()
-    const res = await proxy(
-      new NextRequest('https://enx.example/reading-positions'),
-      event
+    beforeEach(() => {
+      delete process.env.ENX_READING_POSITIONS_ENABLED
+      delete process.env.ENX_PINNED_SENTENCES_ENABLED
+    })
+
+    it.each([
+      [undefined, undefined, 404, 404],
+      ['true', undefined, 200, 404],
+      [undefined, 'true', 404, 200],
+    ])(
+      'routes independently with positions=%s and pins=%s',
+      async (positions, pins, positionsStatus, pinsStatus) => {
+        if (positions) process.env.ENX_READING_POSITIONS_ENABLED = positions
+        if (pins) process.env.ENX_PINNED_SENTENCES_ENABLED = pins
+        for (const [path, status] of [
+          ['/reading-positions', positionsStatus],
+          ['/pinned-sentences', pinsStatus],
+        ] as const) {
+          handle.mockReset().mockResolvedValue(new Response('adapter'))
+          const response = await proxy(
+            new NextRequest(`https://enx.example${path}`),
+            event
+          )
+          expect(response?.status).toBe(status)
+          expect(handle).toHaveBeenCalledTimes(status === 200 ? 1 : 0)
+        }
+      }
     )
-    expect(res?.status).toBe(404)
-    expect(handle).not.toHaveBeenCalled()
-  })
-})
+  }
+)
 
 // #1424: the China public review deployment serves no app, sign-in, invite,
 // extension hand-off, sample reader or help routes. They redirect to `/`
@@ -455,6 +480,7 @@ describe('proxy in the cn edition', () => {
     EDITION: 'cn',
     AUTH_PROVIDER: 'none',
     ENX_READING_POSITIONS_ENABLED: 'true',
+    ENX_PINNED_SENTENCES_ENABLED: 'true',
   })
 
   beforeEach(() => {
@@ -466,6 +492,7 @@ describe('proxy in the cn edition', () => {
     '/app',
     '/billing/history',
     '/reading-positions',
+    '/pinned-sentences',
     '/welcome',
     '/sign-in',
     '/sign-in/factor-one',

@@ -13,6 +13,7 @@ import {
   CircleHelp,
   ListChecks,
   MessageSquare,
+  Pin,
   Search,
   Settings,
   Sparkles,
@@ -20,7 +21,10 @@ import {
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
-import { readingPositionsEnabled } from '@/lib/runtimeEnv'
+import {
+  pinnedSentencesEnabled,
+  readingPositionsEnabled,
+} from '@/lib/runtimeEnv'
 
 // Single source of truth for the app-shell navigation (ADR-016). Adding a
 // section is one entry here — the sidebar, the mobile drawer and the topbar
@@ -44,6 +48,12 @@ export const NAV_MAIN: NavItem[] = [
   // the extension popup (ADR-032).
   { label: 'Word List', href: '/words', icon: BookText },
   { label: 'Saved Pages', href: '/saved', icon: Bookmark },
+  {
+    label: 'Pinned Sentences',
+    href: '/pinned-sentences',
+    icon: Pin,
+    enabled: pinnedSentencesEnabled,
+  },
 ]
 
 // Reading insights — daily / weekly / monthly stats and charts live under here

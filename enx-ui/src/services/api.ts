@@ -28,6 +28,7 @@ import {
   FeedbackStatus,
   ReaderDocument,
   ReadingPosition,
+  PinnedSentence,
   ReferralClaimData,
   ReferralMeData,
   ReferralOffer,
@@ -140,12 +141,12 @@ export class ApiService {
     this.disabledListeners.forEach((listener) => listener())
   }
 
-  private async authToken(): Promise<string> {
+  private async authToken(logErrors: boolean): Promise<string> {
     if (this.tokenGetter) {
       try {
         return (await this.tokenGetter()) || ''
       } catch (error) {
-        console.error('Clerk getToken failed:', error)
+        if (logErrors) console.error('Clerk getToken failed:', error)
         return ''
       }
     }
@@ -155,8 +156,9 @@ export class ApiService {
   private async makeRequest<T>(
     endpoint: string,
     options: RequestInit = {},
-    { logErrors = true } = {}
+    { logErrors = true, requireToken = false, allowNoContent = false } = {}
   ): Promise<ApiResponse<T>> {
+    if (options.signal?.aborted) return { success: false }
     if (this.accountDisabled) {
       return { success: false, error: ACCOUNT_DISABLED_MESSAGE }
     }
@@ -178,7 +180,11 @@ export class ApiService {
         ...((options.headers as Record<string, string>) || {}),
       }
 
-      const token = await this.authToken()
+      const token = await this.authToken(logErrors)
+      // Token acquisition can outlive the account that started the request.
+      if (options.signal?.aborted || (requireToken && !token)) {
+        return { success: false }
+      }
       if (token) {
         headers['Authorization'] = `Bearer ${token}`
       }
@@ -191,9 +197,11 @@ export class ApiService {
         throw new Error(UNREACHABLE_MESSAGE)
       })
 
+      if (options.signal?.aborted) return { success: false }
       if (!response.ok) {
         status = response.status
         const errorBody = await response.json().catch(() => null)
+        if (options.signal?.aborted) return { success: false }
         if (typeof errorBody?.reason === 'string') reason = errorBody.reason
         if (typeof errorBody?.subscriptionId === 'string')
           subscriptionId = errorBody.subscriptionId
@@ -219,6 +227,7 @@ export class ApiService {
         throw new Error(message)
       }
 
+      if (allowNoContent && response.status === 204) return { success: true }
       const data = await response.json()
       return {
         success: true,
@@ -855,6 +864,23 @@ export class ApiService {
       { method: 'GET', signal, cache: 'no-store' },
       // Even a JSON parse error can contain part of a private reading anchor.
       { logErrors: false }
+    )
+  }
+
+  async listPinnedSentences(signal: AbortSignal) {
+    return this.makeRequest<{ pins: PinnedSentence[] }>(
+      '/api/pinned-sentences',
+      { signal, cache: 'no-store' },
+      // A response or JSON parse error can include private pin data.
+      { logErrors: false, requireToken: true }
+    )
+  }
+
+  async deletePinnedSentence(id: string, signal: AbortSignal) {
+    return this.makeRequest<void>(
+      `/api/pinned-sentences/${encodeURIComponent(id)}`,
+      { method: 'DELETE', signal },
+      { logErrors: false, requireToken: true, allowNoContent: true }
     )
   }
 

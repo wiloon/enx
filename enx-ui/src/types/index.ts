@@ -560,6 +560,12 @@ export interface ReadingPosition {
   anchor: { sentence: string; sourceUrl: string }
 }
 
+export interface PinnedSentence {
+  id: string
+  bookKey: string
+  anchor: ReadingPosition['anchor']
+}
+
 export interface ReaderDocumentSummary {
   id: string
   createdAt: string

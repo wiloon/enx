@@ -5,6 +5,7 @@ import { routingFor } from '@/i18n/routing'
 import { apiProxyUrl, isApiPath } from '@/lib/apiProxy'
 import { isCnDisabledPath, resolveEdition } from '@/lib/edition'
 import {
+  pinnedSentencesEnabled,
   readingPositionsEnabled,
   serverPopupStatsEnabled,
   serverReviewMode,
@@ -99,7 +100,10 @@ export default function proxy(req: NextRequest, event: NextFetchEvent) {
     home.search = ''
     return NextResponse.redirect(home)
   }
-  if (pathname === '/reading-positions' && !readingPositionsEnabled()) {
+  if (
+    (pathname === '/reading-positions' && !readingPositionsEnabled()) ||
+    (pathname === '/pinned-sentences' && !pinnedSentencesEnabled())
+  ) {
     return new NextResponse(null, { status: 404 })
   }
   // An unavailable language goes to the default-language page (ADR-108).
