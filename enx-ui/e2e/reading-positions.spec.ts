@@ -78,8 +78,8 @@ test.describe('reading positions desktop', { tag: '@signed-in' }, () => {
     const heading = page.getByRole('heading', { name: 'Reading Positions' })
     await expect(heading).toBeVisible()
     await expect(
-      page.getByRole('link', { name: 'Reading Positions', current: 'page' })
-    ).toBeVisible()
+      page.getByRole('link', { name: 'Reading Positions' })
+    ).toHaveAttribute('aria-current', 'page')
     const panel = page.getByRole('main').locator('[data-slot="card"]')
     await expect(panel.getByRole('status')).toHaveText(
       'Loading reading positions…'

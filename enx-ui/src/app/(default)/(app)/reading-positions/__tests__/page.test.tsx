@@ -27,11 +27,12 @@ const second = {
 }
 
 const fetchList = jest.mocked(global.fetch)
-const response = (body: unknown, status = 200) => ({
-  ok: status === 200,
-  status,
-  json: async () => body,
-})
+const response = (body: unknown, status = 200) =>
+  ({
+    ok: status === 200,
+    status,
+    json: async () => body,
+  }) as Response
 
 beforeEach(() => {
   mockSubject = 'A'
@@ -53,9 +54,7 @@ function renderPage() {
 }
 
 it('displays authenticated server rows in response order with their chapter URLs', async () => {
-  fetchList.mockResolvedValue(
-    response({ positions: [first, second] }) as Response
-  )
+  fetchList.mockResolvedValue(response({ positions: [first, second] }))
   renderPage()
   await screen.findByText('The lights came on.')
 
@@ -83,7 +82,7 @@ it('shows loading while the list request is pending', () => {
 })
 
 it('explains an empty list', async () => {
-  fetchList.mockResolvedValue(response({ positions: [] }) as Response)
+  fetchList.mockResolvedValue(response({ positions: [] }))
   renderPage()
   expect(
     await screen.findByText('No reading positions yet.')
@@ -98,7 +97,7 @@ it.each([
   ],
   [500, 'reading_positions_unavailable', 'Could not load reading positions.'],
 ])('handles status %i with code %s', async (status, code, message) => {
-  fetchList.mockResolvedValue(response({ code }, status) as Response)
+  fetchList.mockResolvedValue(response({ code }, status))
   renderPage()
   expect(await screen.findByText(message)).toBeInTheDocument()
   expect(screen.queryByRole('list')).not.toBeInTheDocument()
@@ -106,14 +105,15 @@ it.each([
 
 it('keeps anchor excerpts in malformed responses out of error logging', async () => {
   const log = jest.spyOn(console, 'error').mockImplementation(() => {})
-  fetchList.mockResolvedValue({
-    ...response(null),
-    json: async () => {
-      throw new SyntaxError(
+  const malformed = response(null)
+  jest
+    .spyOn(malformed, 'json')
+    .mockRejectedValue(
+      new SyntaxError(
         `Invalid JSON: ${first.anchor.sentence} ${first.anchor.sourceUrl}`
       )
-    },
-  } as Response)
+    )
+  fetchList.mockResolvedValue(malformed)
   try {
     renderPage()
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -138,7 +138,7 @@ it.each([
   ['signing out', null, 1],
 ] as const)('clears visible rows when %s', async (_change, subject, calls) => {
   fetchList
-    .mockResolvedValueOnce(response({ positions: [first] }) as Response)
+    .mockResolvedValueOnce(response({ positions: [first] }))
     .mockReturnValue(createDeferred<Response>().promise)
   const { rerender } = renderPage()
   await screen.findByText(first.anchor.sentence)
@@ -165,14 +165,12 @@ it('discards a late response for A while B loads', async () => {
     Authorization: 'Bearer token-for-B',
   })
 
-  await act(async () =>
-    pendingA.resolve(response({ positions: [first] }) as Response)
-  )
+  await act(async () => pendingA.resolve(response({ positions: [first] })))
   expect(screen.queryByText(first.anchor.sentence)).not.toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent(
     'Loading reading positions'
   )
 
-  pendingB.resolve(response({ positions: [second] }) as Response)
+  pendingB.resolve(response({ positions: [second] }))
   expect(await screen.findByText(second.anchor.sentence)).toBeInTheDocument()
 })
