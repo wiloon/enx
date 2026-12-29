@@ -12,6 +12,7 @@ export interface ActivationEvidence {
 export interface ActivationOrigin {
   tabId?: number
   windowId?: number
+  bindingId?: string
   documentId?: string
   evidence?: ActivationEvidence
   source?: 'popup' | 'shortcut'
@@ -193,13 +194,18 @@ export function createPopupLearningModeTarget(
 
   const action = (
     operation: 'capture' | 'observe',
-    origin: Omit<ActivationOrigin, 'tabId' | 'windowId'> = {}
+    origin: Omit<ActivationOrigin, 'tabId' | 'windowId' | 'bindingId'> = {}
   ) =>
     captureLearningModeAction(
       bound.then(target =>
         closed || !target
           ? undefined
-          : { ...origin, ...target, source: origin.source ?? 'popup' }
+          : {
+              ...origin,
+              ...target,
+              bindingId: id,
+              source: origin.source ?? 'popup',
+            }
       ),
       send,
       operation
@@ -207,10 +213,12 @@ export function createPopupLearningModeTarget(
 
   return {
     bound,
-    capture: (origin?: Omit<ActivationOrigin, 'tabId' | 'windowId'>) =>
-      action('capture', origin),
-    observe: (origin?: Omit<ActivationOrigin, 'tabId' | 'windowId'>) =>
-      action('observe', origin),
+    capture: (
+      origin?: Omit<ActivationOrigin, 'tabId' | 'windowId' | 'bindingId'>
+    ) => action('capture', origin),
+    observe: (
+      origin?: Omit<ActivationOrigin, 'tabId' | 'windowId' | 'bindingId'>
+    ) => action('observe', origin),
     invalidate() {
       closed = true
       return send({

@@ -38,6 +38,12 @@ interface Action {
   completion?: Promise<ActivationOutcome>
 }
 
+interface TargetBinding {
+  tabId: number
+  windowId?: number
+  invalidated: boolean
+}
+
 const cancelledOutcome: ActivationOutcome = { kind: 'cancelled' }
 const transportFailure: ActivationOutcome = {
   kind: 'failure',
@@ -57,6 +63,7 @@ export function createLearningModeActivation(
   const browser = chromeExactDocumentBrowser()
   let sequence = 0
   const actions = new Map<string, Action>()
+  const bindings = new Map<string, TargetBinding>()
   const tabs = new Map<number, { order: number; id?: string }>()
   const switches = new Map<number, number>()
   const unbound = new Map<Action, Promise<number | undefined>>()
@@ -139,6 +146,11 @@ export function createLearningModeActivation(
       actions.delete(id)
     )
     if (tabId === undefined) return
+    bindings.set(id, {
+      tabId,
+      windowId: action.windowId,
+      invalidated: false,
+    })
     return {
       tabId,
       ...(action.windowId !== undefined && { windowId: action.windowId }),
@@ -152,6 +164,16 @@ export function createLearningModeActivation(
     observing = false
   ) => {
     if (cancelled.delete(id)) return
+    if (origin.bindingId !== undefined) {
+      const binding = bindings.get(origin.bindingId)
+      if (
+        !binding ||
+        binding.tabId !== origin.tabId ||
+        (!observing && binding.invalidated)
+      ) {
+        return
+      }
+    }
     const action: Action = {
       order: ++sequence,
       windowId: origin.windowId,
@@ -388,6 +410,15 @@ export function createLearningModeActivation(
     }
   }
 
+  const matchesOtherTabInWindow = (
+    target: { tabId?: number; windowId?: number },
+    tabId: number,
+    windowId: number
+  ) =>
+    target.tabId !== undefined &&
+    target.tabId !== tabId &&
+    (target.windowId === undefined || target.windowId === windowId)
+
   return {
     async observeShortcut(origin: ActivationOrigin) {
       const id = crypto.randomUUID()
@@ -428,18 +459,18 @@ export function createLearningModeActivation(
     },
     invalidateTab(tabId: number) {
       invalidateTab(tabId)
+      for (const binding of bindings.values()) {
+        if (binding.tabId === tabId) binding.invalidated = true
+      }
       if (unbound.size === 0) tabs.delete(tabId)
     },
     tabActivated(tabId: number, windowId: number) {
       switches.set(windowId, ++sequence)
       for (const [id, action] of actions) {
-        if (
-          action.tabId !== undefined &&
-          action.tabId !== tabId &&
-          (action.windowId === undefined || action.windowId === windowId)
-        ) {
-          actions.delete(id)
-        }
+        if (matchesOtherTabInWindow(action, tabId, windowId)) actions.delete(id)
+      }
+      for (const [id, binding] of bindings) {
+        if (matchesOtherTabInWindow(binding, tabId, windowId)) bindings.delete(id)
       }
     },
     async handle(
@@ -448,7 +479,9 @@ export function createLearningModeActivation(
     ): Promise<ActivationReply> {
       const { id, operation } = request
       if (operation === 'invalidate') {
-        if (!actions.delete(id)) cancelled.add(id)
+        const removedAction = actions.delete(id)
+        const removedBinding = bindings.delete(id)
+        if (!removedAction && !removedBinding) cancelled.add(id)
         return {}
       }
       if (operation === 'bind') {

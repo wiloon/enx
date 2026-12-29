@@ -3,6 +3,7 @@ import {
   createPopupLearningModeTarget,
   observeLearningMode,
   type ActivationEvidence,
+  type ActivationMessage,
 } from '@/lib/learningModeActivation'
 import {
   activationTop as top,
@@ -525,4 +526,42 @@ describe('popup target binding', () => {
     expect(execute).not.toHaveBeenCalled()
     expect(send).not.toHaveBeenCalled()
   })
+
+  it.each(['tab switch', 'navigation'] as const)(
+    'rejects a queued click when %s happens after bind resolves before the popup receives the reply',
+    async interruption => {
+      const worker = startWorker()
+      const lookup = deferred<chrome.tabs.Tab[]>()
+      jest.mocked(chrome.tabs.query).mockReturnValueOnce(lookup.promise)
+
+      const bindReplyReady = deferred<void>()
+      const deliverBindReply = deferred<void>()
+      const delayedSend = async (message: ActivationMessage) => {
+        const reply = await worker.handle(message, 'popup-document')
+        if (message.operation === 'bind') {
+          bindReplyReady.resolve()
+          await deliverBindReply.promise
+        }
+        return reply
+      }
+
+      const target = createPopupLearningModeTarget(delayedSend)
+      const waitingClick = target.capture().complete()
+
+      lookup.resolve([{ id: 7, windowId: 2 } as chrome.tabs.Tab])
+      await bindReplyReady.promise
+
+      if (interruption === 'tab switch') worker.tabActivated(8, 2)
+      else worker.invalidateTab(7)
+
+      deliverBindReply.resolve()
+
+      expect(await waitingClick).toMatchObject({
+        kind: 'cancelled',
+        eligibility: 'none',
+      })
+      expect(execute).not.toHaveBeenCalled()
+      expect(send).not.toHaveBeenCalled()
+    }
+  )
 })
