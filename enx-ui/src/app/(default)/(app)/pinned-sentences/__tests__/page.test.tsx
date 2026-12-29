@@ -77,6 +77,34 @@ it.each([
   }
 )
 
+it.each([
+  ['returns no token', async () => null],
+  [
+    'rejects',
+    async () => {
+      throw new Error('Clerk token request failed')
+    },
+  ],
+] as const)(
+  'shows a list error without dispatching or logging when getToken %s',
+  async (_, getToken) => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+    apiService.setTokenGetter(getToken)
+    fetchApi.mockResolvedValue(response({ code: 'unauthorized' }, 401))
+
+    try {
+      renderLibrary()
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Could not load pinned sentences.'
+      )
+      expect(fetchApi).not.toHaveBeenCalled()
+      expect(log).not.toHaveBeenCalled()
+    } finally {
+      log.mockRestore()
+    }
+  }
+)
+
 it('groups chapters by book key and links each sentence to its source', async () => {
   fetchApi.mockResolvedValue(response({ pins: [first, single, second] }))
   renderLibrary()
