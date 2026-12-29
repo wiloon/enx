@@ -218,12 +218,17 @@ export function createLearningModeActivation(
           confirmed?.owner &&
           action.approval &&
           sameActivationNavigation(action.approval, confirmed) &&
-          (await matchesObservation(action, confirmed))
+          (await whenCurrent(id, action, () =>
+            matchesObservation(action, confirmed)
+          ))
         ) {
           return whenCurrent(id, action, () => ({ success: true }))
         }
       } catch (error) {
-        if (!isNoReceiverError(error) && (await matchesObservation(action))) {
+        if (
+          !isNoReceiverError(error) &&
+          (await whenCurrent(id, action, () => matchesObservation(action)))
+        ) {
           return whenCurrent(id, action, () => ({
             success: false,
             error: "Couldn't turn off Catglish on this page",

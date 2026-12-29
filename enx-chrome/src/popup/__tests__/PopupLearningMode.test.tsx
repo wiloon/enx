@@ -44,7 +44,7 @@ const send = () => chrome.tabs.sendMessage as jest.Mock
 let worker: ReturnType<typeof popupActivationWorker>['worker']
 let activationState: ReturnType<typeof popupActivationWorker>['state']
 let heldRun: Promise<typeof enableReply> | undefined
-let heldStatus: Promise<{ status: { status: 'ready' } }> | undefined
+let heldStatus: Promise<{ status: { status: 'ready' | 'off' } }> | undefined
 let stopPage: () => Promise<{ success: boolean; evidence?: ActivationEvidence }>
 const enableRequests = () =>
   send()
@@ -225,13 +225,13 @@ describe.each([
   })
 
   it.each([
-    'invalidated',
-    'rejected',
-    'content owner',
-    'same-document navigation',
+    ['invalidated', 'ready'],
+    ['rejected', 'ready'],
+    ['content owner', 'ready'],
+    ['same-document navigation', 'off'],
   ] as const)(
     'releases Turning off and refreshes status after a held stop is %s',
-    async outcome => {
+    async (outcome, refreshedStatus) => {
       enableReply = { success: true }
       const stop = deferred<{ success: boolean; evidence?: ActivationEvidence }>()
       let stopReply: { success: true; evidence: ActivationEvidence } | undefined
@@ -247,7 +247,7 @@ describe.each([
       expect(send().mock.calls.some(([, request]) => request.action === 'enxStop')).toBe(true)
 
       const statusCallsBefore = statusRequests().length
-      heldStatus = Promise.resolve({ status: { status: 'ready' } })
+      heldStatus = Promise.resolve({ status: { status: refreshedStatus } })
       if (outcome === 'invalidated') worker.invalidateTab(1)
       else if (outcome === 'content owner') activationState.advanceOwner()
       else if (outcome === 'same-document navigation') activationState.advanceNavigation()
@@ -258,7 +258,11 @@ describe.each([
 
       expect(statusRequests()).toHaveLength(statusCallsBefore + 1)
       expect(screen.queryByRole('button', { name: 'Turning off…' })).toBeNull()
-      expect(screen.getByRole('button', { name: 'Turn off' })).toBeEnabled()
+      expect(
+        screen.getByRole('button', {
+          name: refreshedStatus === 'off' ? 'Read with Catglish' : 'Turn off',
+        })
+      ).toBeEnabled()
       expect(screen.queryByText("Couldn't turn off Catglish on this page")).toBeNull()
     }
   )

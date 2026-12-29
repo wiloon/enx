@@ -278,6 +278,24 @@ it.each([['ready', 3], ['invalidated before loading', 1], ['invalidated while lo
 )
 
 describe('stop confirmation evidence', () => {
+  async function startHeldStop() {
+    const state = createActivationState()
+    execute.mockImplementation(async () => [state.top()])
+    const stopReply = deferred<{ success: true; evidence?: ActivationEvidence }>()
+    const dispatched = deferred<void>()
+    send.mockImplementation(async (_tab, request) => {
+      if (request.action !== 'enxStop') return { success: true }
+      dispatched.resolve()
+      return stopReply.promise
+    })
+    startWorker()
+
+    const action = observeLearningMode(origin)
+    const pending = action.stop()
+    await dispatched.promise
+    return { action, confirmed: state.stop(), pending, state, stopReply }
+  }
+
   it('confirms an ordinary stop after its own content owner advance', async () => {
     const state = createActivationState()
     execute.mockImplementation(async () => [state.top()])
@@ -298,21 +316,7 @@ describe('stop confirmation evidence', () => {
   ] as const)(
     'suppresses a delayed stop confirmation superseded by %s while the worker slot stays current',
     async change => {
-      const state = createActivationState()
-      execute.mockImplementation(async () => [state.top()])
-      const stopReply = deferred<{ success: true; evidence?: ActivationEvidence }>()
-      const dispatched = deferred<void>()
-      send.mockImplementation(async (_tab, request) => {
-        if (request.action !== 'enxStop') return { success: true }
-        dispatched.resolve()
-        return stopReply.promise
-      })
-      startWorker()
-
-      const action = observeLearningMode(origin)
-      const pending = action.stop()
-      await dispatched.promise
-      const confirmed = state.stop()
+      const { action, confirmed, pending, state, stopReply } = await startHeldStop()
 
       if (change === 'newer content owner') state.advanceOwner()
       else if (change === 'different content owner instance') state.advanceOwner('owner-2')
@@ -327,6 +331,24 @@ describe('stop confirmation evidence', () => {
       expect(await action.currentness()).toBe('verified')
     }
   )
+
+  it('suppresses a stop confirmation when the original owner advances while waiting on a newer tab lookup', async () => {
+    const { action, confirmed, pending, state, stopReply } = await startHeldStop()
+
+    const newerTabs = deferred<chrome.tabs.Tab[]>()
+    jest.mocked(chrome.tabs.query).mockReturnValueOnce(newerTabs.promise)
+    const newer = captureLearningModeAction()
+
+    stopReply.resolve(confirmed)
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    state.advanceOwner()
+    newerTabs.resolve([{ id: 8, windowId: 2 } as chrome.tabs.Tab])
+    await newer.discovery
+
+    expect(await pending).toBeUndefined()
+    expect(await action.currentness()).toBe('verified')
+  })
 
   it('preserves stop failure, missing receiver, and the shared shortcut disable path', async () => {
     const state = createActivationState()
