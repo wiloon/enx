@@ -477,6 +477,7 @@ const makeReadingPositionWriter = () =>
       bytesInUse: keys => chrome.storage.local.getBytesInUse(keys),
     },
     currentUserId: signedInUserId,
+    preservePinsOnEviction: () => !pinnedSentencesEnabled(),
   })
 let readingPositions = makeReadingPositionWriter()
 

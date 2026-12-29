@@ -756,6 +756,22 @@ describe('the 20-book cap', () => {
     expect(storedBooks()?.[bookUrl(99)]).toBeUndefined()
   })
 
+  it('keeps disabled pins when recording evicts the oldest reading position', async () => {
+    const oldest = storedBooks()![bookUrl(1)]
+    const pins = [{ id: 'saved-pin', anchor: oldest.position }]
+    Object.assign(oldest, { pins })
+
+    expect(await settle(record(BOOK, anchor('New position.', 21)))).toEqual({
+      ok: true,
+    })
+
+    expect(storedBooks()?.[bookUrl(1)]).toEqual({
+      pins,
+      touchedAt: oldest.touchedAt,
+    })
+    expect(Object.values(storedBooks()!).filter(book => book.position)).toHaveLength(20)
+  })
+
   it('evicts a book and its pins together when pinning a new book', async () => {
     const evicted = storedBooks()![bookUrl(1)]
     Object.assign(evicted, {

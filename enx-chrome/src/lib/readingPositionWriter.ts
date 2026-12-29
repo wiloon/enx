@@ -35,6 +35,7 @@ export interface ReadingPositionWriterDeps {
   storage: ReadingPositionStorage
   /** The signed-in Clerk user, or null when signed out. */
   currentUserId: () => Promise<string | null>
+  preservePinsOnEviction: () => boolean
   now?: () => number
 }
 
@@ -141,7 +142,7 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
         if (pins.length >= 100)
           return { result: { ok: false, code: 'pin-limit' } }
         const next = opts.updatePosition
-          ? withPosition(books, bookKey, anchor, now())
+          ? withPosition(books, bookKey, anchor, now(), false)
           : {
               books: {
                 ...books.books,
@@ -192,7 +193,13 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     pending.delete(id)
     clearTimeout(entry.timer)
     const write = mutate<WriteResult>(entry.userId, books => ({
-      next: withPosition(books, entry.bookKey, entry.anchor, now()),
+      next: withPosition(
+        books,
+        entry.bookKey,
+        entry.anchor,
+        now(),
+        deps.preservePinsOnEviction()
+      ),
       result: { ok: true },
     }))
     inFlight.add(write)
