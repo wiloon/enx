@@ -49,9 +49,17 @@ func NewES384Issuer(t *testing.T) *ES384Issuer {
 func (i *ES384Issuer) Sign(t *testing.T, claims jwt.MapClaims) string {
 	t.Helper()
 	now := time.Now()
-	claims["iss"] = ES384IssuerURL
-	claims["iat"] = now.Unix()
-	claims["exp"] = now.Add(time.Hour).Unix()
+	if _, ok := claims["iss"]; !ok {
+		claims["iss"] = ES384IssuerURL
+	}
+	if _, ok := claims["iat"]; !ok {
+		claims["iat"] = now.Unix()
+	} else if claims["iat"] == nil {
+		delete(claims, "iat")
+	}
+	if _, ok := claims["exp"]; !ok {
+		claims["exp"] = now.Add(time.Hour).Unix()
+	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodES384, claims)
 	tok.Header["kid"] = "es-kid"
 	s, err := tok.SignedString(i.key)

@@ -2,10 +2,12 @@ package middleware
 
 import (
 	"context"
+	"encoding/json"
 	"enx-api/account"
 	"enx-api/config"
 	"enx-api/platform/logger"
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -125,6 +127,7 @@ const (
 	authExpired           = "expired"
 	authInvalid           = "invalid"
 	authUnauthorizedParty = "unauthorized_party"
+	authTokenRevoked      = "token_revoked"
 	authProvisionError    = "provision_error"
 	authUnavailable       = "unavailable"
 	authDisabled          = "account_disabled"
@@ -231,7 +234,14 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 		if cfg.UseWeChatUnionID {
 			profile.WeChatUnionID, _ = claims["wechat_unionid"].(string)
 		}
+		if iat, ok := parseIssuedAtUnix(claims); ok {
+			profile.TokenIssuedAt = &iat
+		}
 		user, err := signIn(c.Request.Context(), sub, profile)
+		if errors.Is(err, account.ErrTokenRevoked) {
+			reject(authTokenRevoked, "token revoked")
+			return
+		}
 		if errors.Is(err, account.ErrNoEmail) {
 			// ADR-015 2026-10-20 note §3: the email claim is missing or
 			// broken. 403, not 401: both clients read 401 as an expired
@@ -293,4 +303,44 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// parseIssuedAtUnix extracts the JWT iat NumericDate claim floored to whole
+// Unix seconds. Absent, null, non-numeric, non-finite or out-of-range values
+// return (0, false).
+func parseIssuedAtUnix(claims jwt.MapClaims) (int64, bool) {
+	raw, exists := claims["iat"]
+	if !exists || raw == nil {
+		return 0, false
+	}
+	switch v := raw.(type) {
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return 0, false
+		}
+		floored := math.Floor(v)
+		if floored < math.MinInt64 || floored >= float64(math.MaxInt64) {
+			return 0, false
+		}
+		return int64(floored), true
+	case json.Number:
+		if i, err := v.Int64(); err == nil {
+			return i, true
+		}
+		f, err := v.Float64()
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return 0, false
+		}
+		floored := math.Floor(f)
+		if floored < math.MinInt64 || floored >= float64(math.MaxInt64) {
+			return 0, false
+		}
+		return int64(floored), true
+	case int64:
+		return v, true
+	case int:
+		return int64(v), true
+	default:
+		return 0, false
+	}
 }
