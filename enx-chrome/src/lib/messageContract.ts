@@ -93,7 +93,7 @@ export interface BackgroundExchanges {
   >
   learningAccess: Exchange<
     ByType<'learningAccess'>,
-    { access: LearningAccess; subject?: string }
+    { access: LearningAccess; subject?: string; positionSession?: string }
   >
   getAnonymousEntry: Exchange<
     ByType<
@@ -184,7 +184,12 @@ export interface BackgroundExchanges {
     BackgroundResponse
   >
   recordReadingPosition: Exchange<
-    ByType<'recordReadingPosition', { bookKey: string; anchor: ReadingAnchor }>,
+    ByType<'recordReadingPosition', {
+      bookKey: string
+      anchor: ReadingAnchor
+      owner: string
+      positionSession: string
+    }>,
     WriteResult
   >
   getReadingSnapshot: Exchange<ByType<'getReadingSnapshot'>, ReadingSnapshot | null>
@@ -206,7 +211,10 @@ export interface BackgroundExchanges {
     ByType<'clearReadingPositionHandoff'>,
     { ok: boolean; code?: 'disabled' }
   >
-  flushReadingPositions: Exchange<ByType<'flushReadingPositions'>, WriteResult>
+  flushReadingPositions: Exchange<
+    ByType<'flushReadingPositions', { positionSession: string }>,
+    WriteResult
+  >
   reportReadingProgress: Exchange<
     ByType<'reportReadingProgress', { delta: ReadingStatsDelta }>,
     BackgroundResponse

@@ -16,6 +16,7 @@ import {
   textHolding,
   paginatedArticle,
   FakeNavigation,
+  signedInRecordingAccess,
 } from '@/test/contentPageDriver'
 import {
   HOVER_SENTENCE_SHADE_KEY,
@@ -129,7 +130,7 @@ beforeEach(() => {
   jest.spyOn(console, 'debug').mockImplementation(() => {})
   jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
   sent = []
-  accessRead = () => ({ access: 'signed-in' })
+  accessRead = () => signedInRecordingAccess
   preferences = undefined
   openSentencePanel = callback =>
     callback({ success: true, panelOpened: true })
@@ -899,7 +900,7 @@ describe('hover sentence translate send and highlight', () => {
     ['selection', `${'The reader turns another page '.repeat(20)}${'翻译'.repeat(150)}today.`],
   ])('translates an oversized source from %s without source data', async (gesture, sentence) => {
     document.querySelector('#one')!.textContent = sentence
-    accessRead = () => ({ access: 'signed-in', subject: 'reader' })
+    accessRead = () => ({ ...signedInRecordingAccess, subject: 'reader' })
     await enable()
     if (gesture === 'hover') {
       await moveToWord('#one', 'reader')

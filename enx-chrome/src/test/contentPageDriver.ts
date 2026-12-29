@@ -7,6 +7,11 @@ import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import type { SiteOrigins } from '@/lib/siteAdapters'
 
 export const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
+export const signedInRecordingAccess = {
+  access: 'signed-in',
+  subject: 'user-a',
+  positionSession: 'confirmed-session',
+} as const
 
 export type Send = (request: unknown) => Promise<Record<string, unknown>>
 

@@ -235,7 +235,9 @@ const getAuthClient = (): Promise<AuthClient> => {
 // jest.resetAllMocks(), so a suite that needs a clean signed-in / signed-out
 // starting point must flush it explicitly.
 export const __resetClerkClientCacheForTests = (): void => {
-  resetAuthSession()
+  authenticationGeneration++
+  resetAuthClient()
+  confirmedPositionSession = undefined
   authAdapter.resetSessionChanges()
   pendingSessionSync = null
   accountSession = makeAccountSession()
@@ -295,11 +297,6 @@ const resetAuthClient = () => {
   authAdapter.invalidateSessionSnapshot()
 }
 
-const resetAuthSession = () => {
-  authenticationGeneration++
-  resetAuthClient()
-}
-
 // Thrown when a sync came back without a session Clerk confirmed is gone
 // (#688). The owner is left alone: only a confirmed sync is observed.
 class SessionSyncUnconfirmed extends Error {
@@ -314,8 +311,17 @@ const syncAndObserveSession = async (quiet = false): Promise<AuthClient> => {
   if (requested !== sessionGeneration) throw new SessionChanged()
   const sync = await clerk.classifySession()
   if (requested !== sessionGeneration) throw new SessionChanged()
+  if (sync !== 'present') await clearPositionSession()
+  if (requested !== sessionGeneration) throw new SessionChanged()
   if (sync === 'unconfirmed') throw new SessionSyncUnconfirmed()
-  await accountSession.observe(clerk.subject())
+  const owner = clerk.subject()
+  await accountSession.observe(owner)
+  if (requested !== sessionGeneration) throw new SessionChanged()
+  if (sync === 'present' && readingPositionsEnabled()) {
+    const providerSessionId = clerk.sessionId?.() ?? null
+    if (!owner || (clerk.sessionId && !providerSessionId)) await clearPositionSession()
+    else await confirmPositionSession(owner, providerSessionId, requested)
+  }
   if (requested !== sessionGeneration) throw new SessionChanged()
   if (clerk.hasSession()) await markSignedIn(quiet)
   return clerk
@@ -485,8 +491,13 @@ const makeReadingPositionWriter = () =>
       keys: () => chrome.storage.local.getKeys(),
       bytesInUse: keys => chrome.storage.local.getBytesInUse(keys),
     },
-    currentUserId: signedInUserId,
-    preservePinsOnEviction: () => !pinnedSentencesEnabled(),
+    put: async (account, bookKey, anchor) => {
+      const result = await readingPositionApi.put(account, bookKey, anchor)
+      if (result.ok) return { ok: true }
+      if (result.code === 'session-changed') return { ok: false, code: 'signed-out' }
+      if (result.code === 'disabled') return { ok: false, code: 'disabled' }
+      return { ok: false, code: 'write-failed' }
+    },
   })
 let readingPositions = makeReadingPositionWriter()
 
@@ -587,7 +598,7 @@ const makeAccountSession = () =>
         notifyAccountChange(cause),
         pendingPreferencePublication,
         ...(readingPositionsEnabled()
-          ? [readingPositionHandoff.clearAccount().catch(() => {})]
+          ? [clearPositionSession(), readingPositionHandoff.clearAccount().catch(() => {})]
           : []),
       ])
     },
@@ -596,6 +607,7 @@ let accountSession = makeAccountSession()
 
 const handleSessionExpiry = async () => {
   console.log('Session expired (401 from API)')
+  supersedeSessionSync()
   await accountSession.clear('expired')
 }
 
@@ -604,20 +616,26 @@ const handleSessionExpiry = async () => {
 authAdapter.registerSessionChangeListener({
   cachedClient: () => authClientPromise,
   synchronize: () => {
-    resetAuthSession()
+    resetAuthClient()
     return syncAndObserveSession()
   },
   onChange: pending => {
     authenticationGeneration++
     supersedeSessionSync()
+    // Logto reports sign-in and sign-out operations, with no provider session ID.
+    // Clerk reports cookie changes, which can refresh an existing session.
+    const cleared = config.auth.provider === 'logto' ? clearPositionSession() : undefined
     // A provider may start a new observation before its earlier one settles.
     // Even a rejected earlier observation must join the currently pending one.
     const current: Promise<AuthClient> = pending
       .then(
-        client =>
-          pendingSessionSync === current ? client : getSyncedSession(),
-        error => {
+        async client => {
+          await cleared
+          return pendingSessionSync === current ? client : getSyncedSession()
+        },
+        async error => {
           if (pendingSessionSync !== current) return getSyncedSession()
+          await clearPositionSession()
           throw error
         }
       )
@@ -702,6 +720,71 @@ export const captureReadingPositionContext = (owner: string): ReadingPositionCon
   const sameAccount = accountSession.capture()
   const generation = authenticationGeneration
   return { owner, current: () => sameAccount() && generation === authenticationGeneration }
+}
+
+const POSITION_SESSION_KEY = 'enx-reading-position-session'
+interface PositionSession {
+  owner: string
+  providerSessionId: string | null
+  binding: string
+}
+
+// Session storage outlives MV3 idle eviction. Only a confirmed provider
+// observation may restore the saved binding into this worker.
+let confirmedPositionSession: PositionSession | null | undefined
+let positionSessionTail = Promise.resolve()
+const updatePositionSession = (update: () => Promise<void>) => {
+  positionSessionTail = positionSessionTail.then(update).catch(() => {
+    console.warn('[ENX] Could not store the reading position session')
+  })
+  return positionSessionTail
+}
+
+const clearPositionSession = () => {
+  if (!readingPositionsEnabled()) return
+  confirmedPositionSession = null
+  return updatePositionSession(async () => {
+    await chrome.storage.session.set({ [POSITION_SESSION_KEY]: null })
+  })
+}
+
+const confirmPositionSession = (
+  owner: string,
+  providerSessionId: string | null,
+  requested: number
+) => updatePositionSession(async () => {
+  if (requested !== sessionGeneration) return
+  const saved = confirmedPositionSession === undefined
+    ? (await chrome.storage.session.get(POSITION_SESSION_KEY))?.[POSITION_SESSION_KEY]
+    : confirmedPositionSession
+  if (requested !== sessionGeneration) return
+  if (
+    saved && typeof saved === 'object' &&
+    'owner' in saved && saved.owner === owner &&
+    'providerSessionId' in saved && saved.providerSessionId === providerSessionId &&
+    'binding' in saved && typeof saved.binding === 'string'
+  ) {
+    confirmedPositionSession = { owner, providerSessionId, binding: saved.binding }
+    return
+  }
+  const next = { owner, providerSessionId, binding: crypto.randomUUID() }
+  confirmedPositionSession = null
+  await chrome.storage.session.set({ [POSITION_SESSION_KEY]: next })
+  if (requested === sessionGeneration) confirmedPositionSession = next
+})
+
+const capturePositionDelivery = (binding: string) => {
+  const sameAccount = accountSession.capture()
+  const generation = authenticationGeneration
+  const receivedCurrent = () => sameAccount() && generation === authenticationGeneration
+  const current = () => confirmedPositionSession?.binding === binding
+  const subject = async () => {
+    const owner = await signedInUserId()
+    return receivedCurrent() && current() && confirmedPositionSession?.owner === owner
+      ? owner
+      : null
+  }
+  return { subject, current, receivedCurrent }
 }
 
 // API request helper
@@ -1429,9 +1512,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 console.warn('[ENX] could not store the reader mark:', error)
               })
           }
+          const positionSession = confirmedPositionSession?.owner === subject
+            ? confirmedPositionSession?.binding
+            : undefined
           return {
             access,
-            ...(subject && account.current() ? { subject } : {}),
+            ...(subject && account.current()
+              ? { subject, ...(readingPositionsEnabled() && positionSession ? { positionSession } : {}) }
+              : {}),
           }
         }
 
@@ -1572,10 +1660,29 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             explanationLanguage: assumedExplanationLanguage,
           }
 
-        // ADR-081/082: tabs send each action at once; the writer debounces.
-        case 'recordReadingPosition':
+        case 'recordReadingPosition': {
           if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
-          return await readingPositions.record(request.bookKey, request.anchor)
+          const { owner, positionSession: binding } = request
+          if (!owner || !binding) return { ok: false, code: 'signed-out' }
+          const delivery = capturePositionDelivery(binding)
+          // Queue receipt immediately so a concurrent page flush can wait for it.
+          // Once admitted, the binding also survives same-session Clerk refreshes.
+          let admitted = false
+          return await readingPositions.record(
+            {
+              owner,
+              positionSession: binding,
+              subject: async () => {
+                const subject = await delivery.subject()
+                admitted = subject === owner
+                return subject
+              },
+              current: () => admitted ? delivery.current() : delivery.receivedCurrent(),
+            },
+            request.bookKey,
+            request.anchor
+          )
+        }
 
         case 'readingDocumentChanged':
           return {
@@ -1684,9 +1791,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           await readingPositionHandoff.clearFailed(sender)
           return { ok: true }
 
-        case 'flushReadingPositions':
+        case 'flushReadingPositions': {
           if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
-          return await readingPositions.flush()
+          const binding = request.positionSession
+          if (!binding) return { ok: false, code: 'signed-out' }
+          const delivery = capturePositionDelivery(binding)
+          const result = await readingPositions.flush(binding, async () => Boolean(await delivery.subject()))
+          return delivery.current() ? result : { ok: false, code: 'signed-out' }
+        }
 
         case 'reportReadingProgress':
           return await handleReportReadingProgress(request.delta)
@@ -1851,7 +1963,8 @@ const SIGNIN_RETURN_TTL_MS = 10 * 60 * 1000
 const SIGNIN_RETURN_HOLD_MS = config.environment === 'test' ? 0 : 3000
 
 const accountSignedOut = async () => {
-  resetAuthSession()
+  authenticationGeneration++
+  resetAuthClient()
   resetAssumedExplanationLanguage()
   await accountSession.clear('signed-out')
   try {

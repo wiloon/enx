@@ -10,17 +10,26 @@ import {
   validatedSentenceSource,
 } from '@/lib/readingAnchor'
 import type { NotSavedCode } from '@/lib/readingPositionResume'
-import type { ReadingAnchor } from '@/lib/readingPositions'
+import type { BackgroundRequest } from '@/lib/messageContract'
 import { savedPageKey } from '@/lib/savedPagesStore'
 import type { SiteAdapter } from '@/lib/siteAdapters'
 
-export type ReadingPositionMessage =
-  | { type: 'recordReadingPosition'; bookKey: string; anchor: ReadingAnchor }
-  | { type: 'flushReadingPositions' }
+export type ReadingPositionMessage = Extract<
+  BackgroundRequest,
+  { type: 'recordReadingPosition' | 'flushReadingPositions' }
+>
+
+interface RecordingSession {
+  owner: string
+  positionSession: string
+  current: () => boolean
+}
 
 export interface ReadingPositionRecorderDeps {
   /** Resolves with the writer's reply, once the write is done. */
   send: (message: ReadingPositionMessage) => Promise<unknown>
+  captureSession: () => RecordingSession | undefined
+  refreshSession: () => void
   now: () => number
   page: () => {
     href: string
@@ -42,7 +51,7 @@ export function createReadingPositionRecorder(
   deps: ReadingPositionRecorderDeps
 ) {
   let article: readonly Element[] = []
-  let unflushed = false
+  let unflushed: RecordingSession | undefined
 
   const capture = (sentence: Range) => {
     const occurredAt = deps.now()
@@ -78,15 +87,23 @@ export function createReadingPositionRecorder(
      * false, sending nothing, when it can't be located in the article.
      */
     record(sentence: Range): boolean {
+      const session = deps.captureSession()
+      if (!session) return false
       const source = capture(sentence)
       if (!source) return false
+      const { owner, positionSession, current } = session
       void deps
-        .send({ type: 'recordReadingPosition', ...source })
+        .send({ type: 'recordReadingPosition', ...source, owner, positionSession })
         .then(reply => {
+          if (!current()) return
+          if ((reply as { code?: unknown } | null)?.code === 'signed-out') {
+            deps.refreshSession()
+            return
+          }
           const code = notSavedCode(reply)
           if (code) deps.onNotSaved?.(code)
         })
-      unflushed = true
+      unflushed = session
       deps.onRecorded?.()
       return true
     },
@@ -103,9 +120,10 @@ export function createReadingPositionRecorder(
 
     /** Asks the writer to write what this tab sent; best effort. */
     flush() {
-      if (!unflushed) return
-      unflushed = false
-      void deps.send({ type: 'flushReadingPositions' })
+      const session = unflushed
+      unflushed = undefined
+      if (!session?.current()) return
+      void deps.send({ type: 'flushReadingPositions', positionSession: session.positionSession })
     },
   }
 }

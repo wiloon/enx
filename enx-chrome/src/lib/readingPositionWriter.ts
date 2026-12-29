@@ -1,10 +1,5 @@
-// The one writer for reading positions (ADR-082). Tabs send each action as it
-// happens; the background binds it to the Clerk user signed in on receipt,
-// holds it 2 s per user and book so a burst of lookups is one write, and runs
-// every storage mutation in order. A pending action stays bound to the user
-// who made it, so an account switch never moves it to another account. A
-// worker restart during the 2 s loses what was pending; the stored position
-// is untouched. Errors carry codes only: no sentence or address is logged.
+// Coalesces automatic reading positions per session and book (ADR-082/175).
+// Legacy reads and pin mutations still use the local book records.
 
 import {
   FEATURE_BUDGET_BYTES,
@@ -33,9 +28,7 @@ export interface ReadingPositionStorage {
 
 export interface ReadingPositionWriterDeps {
   storage: ReadingPositionStorage
-  /** The signed-in Clerk user, or null when signed out. */
-  currentUserId: () => Promise<string | null>
-  preservePinsOnEviction: () => boolean
+  put: (account: RecordingAccount, bookKey: string, anchor: ReadingAnchor) => Promise<WriteResult>
   now?: () => number
 }
 
@@ -54,12 +47,17 @@ interface AccountFence {
   current: () => boolean
 }
 
+interface RecordingAccount extends AccountFence {
+  owner: string
+  positionSession: string
+}
+
 export type OpenResult =
   | { ok: true; position: ReadingAnchor | null }
   | { ok: false; code: 'disabled' | 'signed-out' }
 
 interface Pending {
-  userId: string
+  account: RecordingAccount
   bookKey: string
   anchor: ReadingAnchor
   timer: ReturnType<typeof setTimeout>
@@ -67,12 +65,12 @@ interface Pending {
 }
 
 export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
-  const { storage, currentUserId } = deps
+  const { storage } = deps
   const now = deps.now ?? Date.now
   const pending = new Map<string, Pending>()
   // Actions still finding out their user; a flush waits for them.
-  const receiving = new Set<Promise<unknown>>()
-  const inFlight = new Set<Promise<WriteResult>>()
+  const receiving = new Map<Promise<unknown>, string>()
+  const inFlight = new Map<Promise<WriteResult>, string>()
   let queue: Promise<unknown> = Promise.resolve()
 
   const serialized = <T>(task: () => Promise<T>): Promise<T> => {
@@ -192,17 +190,14 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     if (!entry) return
     pending.delete(id)
     clearTimeout(entry.timer)
-    const write = mutate<WriteResult>(entry.userId, books => ({
-      next: withPosition(
-        books,
-        entry.bookKey,
-        entry.anchor,
-        now(),
-        deps.preservePinsOnEviction()
-      ),
-      result: { ok: true },
-    }))
-    inFlight.add(write)
+    const write = (async (): Promise<WriteResult> => {
+      if (!entry.account.current()) return { ok: false, code: 'signed-out' }
+      const result = await deps
+        .put(entry.account, entry.bookKey, entry.anchor)
+        .catch((): WriteResult => ({ ok: false, code: 'write-failed' }))
+      return entry.account.current() ? result : { ok: false, code: 'signed-out' }
+    })()
+    inFlight.set(write, entry.account.positionSession)
     void write.then(result => {
       entry.waiters.forEach(resolve => resolve(result))
       inFlight.delete(write)
@@ -210,18 +205,18 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     return write
   }
 
-  // Binds the action to the user signed in now and queues it; settles once
-  // the action is pending or refused, which is what a flush waits for.
+  // Settles once the action is pending or refused, which is what a flush waits for.
   const receive = async (
+    account: RecordingAccount,
     bookKey: unknown,
     rawAnchor: unknown,
     reply: (result: WriteResult) => void
   ) => {
-    const userId = await currentUserId()
-    if (!userId) return reply({ ok: false, code: 'signed-out' })
+    if (!account.current() || (await account.subject()) !== account.owner || !account.current())
+      return reply({ ok: false, code: 'signed-out' })
     const checked = checkAnchor(bookKey, rawAnchor)
     if (!checked.ok) return reply(checked)
-    const id = `${userId}\n${bookKey as string}`
+    const id = `${account.positionSession}\n${bookKey as string}`
     const entry = pending.get(id)
     if (entry) clearTimeout(entry.timer)
     const anchor =
@@ -229,7 +224,7 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
         ? entry.anchor
         : checked.anchor
     pending.set(id, {
-      userId,
+      account,
       bookKey: bookKey as string,
       anchor,
       waiters: [...(entry?.waiters ?? []), reply],
@@ -237,27 +232,34 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     })
   }
 
-  const record = (bookKey: unknown, rawAnchor: unknown) =>
+  const record = (account: RecordingAccount, bookKey: unknown, rawAnchor: unknown) =>
     new Promise<WriteResult>(reply => {
-      const receipt = receive(bookKey, rawAnchor, reply).catch(() =>
-        reply({ ok: false, code: 'write-failed' })
+      const receipt = receive(account, bookKey, rawAnchor, reply).catch(() =>
+        reply({ ok: false, code: account.current() ? 'write-failed' : 'signed-out' })
       )
-      receiving.add(receipt)
+      receiving.set(receipt, account.positionSession)
       void receipt.finally(() => receiving.delete(receipt))
     })
 
   /** Writes everything pending now, e.g. when a tab hides or unloads. */
-  const flush = async (): Promise<WriteResult> => {
-    const writes = new Set(inFlight)
-    await Promise.allSettled(receiving)
-    for (const write of inFlight) writes.add(write)
-    for (const id of pending.keys()) {
+  const flush = async (
+    positionSession: string,
+    confirm: () => Promise<boolean>
+  ): Promise<WriteResult> => {
+    const forSession = <T>(operations: Map<T, string>) =>
+      [...operations].flatMap(([operation, session]) => session === positionSession ? [operation] : [])
+    const writes = new Set(forSession(inFlight))
+    if (!await confirm()) return { ok: false, code: 'signed-out' }
+    await Promise.allSettled(forSession(receiving))
+    for (const write of forSession(inFlight)) writes.add(write)
+    for (const [id, entry] of pending) {
+      if (entry.account.positionSession !== positionSession) continue
       const write = flushOne(id)
       if (write) writes.add(write)
     }
     const results = await Promise.all(writes)
     return (
-      results.find(result => result && !result.ok) ?? { ok: true as const }
+      results.find(result => !result.ok) ?? { ok: true as const }
     )
   }
 

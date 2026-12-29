@@ -291,16 +291,20 @@ const sendToBackground = (
 // every rebuild, off/on and re-enable reuses a successful load.
 const accountScope = createAccountScope()
 let sourceOwner: string | undefined
+let positionSession: string | undefined
 
 const readLearningAccess = async (): Promise<LearningAccess> => {
   const current = accountScope.capture()
   const response = (await sendToBackground({ type: 'learningAccess' })) as {
     access?: LearningAccess
     subject?: string
+    positionSession?: string
   }
-  if (current())
+  if (current()) {
     sourceOwner =
       response?.access === 'signed-in' ? response.subject : undefined
+    positionSession = sourceOwner ? response.positionSession : undefined
+  }
   return response?.access ?? 'signed-in'
 }
 
@@ -351,6 +355,7 @@ const clearAccountLanguage = () => {
   localSentenceLocate.invalidate()
   accountScope.clear()
   sourceOwner = undefined
+  positionSession = undefined
   confirmedLanguagePreferences = false
   visitLanguage.clear()
   void readLearningAccess().catch(() => {})
@@ -372,6 +377,18 @@ const pagePrefetch = createPagePrefetch(words => {
 // reading position, through the background's one writer.
 const readingPositions = createReadingPositionRecorder({
   send: message => sendToBackground(message),
+  captureSession: () => {
+    const owner = sourceOwner
+    const binding = positionSession
+    if (!owner || !binding) return undefined
+    const sameAccount = accountScope.capture()
+    return {
+      owner,
+      positionSession: binding,
+      current: () => sameAccount() && positionSession === binding,
+    }
+  },
+  refreshSession: () => { void readLearningAccess().catch(() => {}) },
   now: () => Date.now(),
   page: () => ({
     href: window.location.href,

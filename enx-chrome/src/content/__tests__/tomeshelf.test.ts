@@ -12,6 +12,7 @@ import {
   installPageStubs,
   loadContentScript,
   lookupAnswer,
+  signedInRecordingAccess,
 } from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
@@ -53,6 +54,8 @@ jest.mock('../loadReadability', () => ({
 
 const respond = (message: Message): unknown => {
   switch (message.type) {
+    case 'learningAccess':
+      return signedInRecordingAccess
     case 'getReviewWords':
       return wordsSessionExpired
         ? { success: false, sessionExpired: true }

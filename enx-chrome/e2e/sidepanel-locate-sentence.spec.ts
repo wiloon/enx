@@ -1,10 +1,5 @@
 import { ok } from 'node:assert/strict'
 import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
-import {
-  STORAGE_PREFIX,
-  type BookRecord,
-  type UserBooks,
-} from '../src/lib/readingPositions'
 import { expect, test } from './fixtures'
 import {
   activeSentenceText,
@@ -14,7 +9,9 @@ import {
   enableLearningMode,
   mockBackendFetch,
   openSidePanel,
-  storedPosition,
+  readingPositionPuts,
+  readLegacyBook,
+  seedLegacyPosition,
   translatePosts,
   waitForContentScript,
   wordLookupPosts,
@@ -60,6 +57,12 @@ for (const { path, selector, word, paginated, spread } of cases) {
     await page.goto(path)
     await enableLearningMode(page, extensionId)
     await waitForContentScript(page)
+    const bookKey = paginated
+      ? `${FIXTURE_ORIGIN}/?enx-tomeshelf-book=pagination-fixture`
+      : page.url()
+    await seedLegacyPosition(page, bookKey, 'An independently saved reading position.')
+    const readBook = (key: string) => readLegacyBook(context, key)
+    const position = await readBook(bookKey)
     const panel = await openSidePanel(context, extensionId, path)
     await page.bringToFront()
     const popover = await clickWord(page, word, selector)
@@ -102,11 +105,10 @@ for (const { path, selector, word, paginated, spread } of cases) {
         )
       })
     }
-    const bookKey = paginated
-      ? `${FIXTURE_ORIGIN}/?enx-tomeshelf-book=pagination-fixture`
-      : page.url()
-    await expect.poll(() => storedPosition(context, bookKey)).not.toBeNull()
-    const position = await storedPosition(context, bookKey)
+    await expect.poll(() => readingPositionPuts(context)).toMatchObject([
+      { bookKey, anchor: { sentence, sourceUrl: page.url() } },
+    ])
+    const puts = await readingPositionPuts(context)
     const translations = await translatePosts(context)
     const lookups = await wordLookupPosts(context)
     const definitions = await dictionaryReads(context)
@@ -175,7 +177,8 @@ for (const { path, selector, word, paginated, spread } of cases) {
     expect(await translatePosts(context)).toEqual(translations)
     expect(await wordLookupPosts(context)).toEqual(lookups)
     expect(await dictionaryReads(context)).toEqual(definitions)
-    expect(await storedPosition(context, bookKey)).toEqual(position)
+    expect(await readingPositionPuts(context)).toEqual(puts)
+    expect(await readBook(bookKey)).toEqual(position)
     await expect(page).toHaveURL(`${FIXTURE_ORIGIN}${path}`)
     await page.bringToFront()
     await page.keyboard.press('Escape')
@@ -215,23 +218,15 @@ for (const { path, selector, word, paginated, spread } of cases) {
     await expect(locate).toBeEnabled()
     await expect(unavailable).toBeVisible()
     await expect.poll(mark).toBe(false)
+    // Drain any write Locate could have queued before checking for extra PUTs.
+    const flush = await panel.evaluate(async () => {
+      const { positionSession } = await chrome.runtime.sendMessage({ type: 'learningAccess' })
+      return chrome.runtime.sendMessage({ type: 'flushReadingPositions', positionSession })
+    })
+    expect(flush).toEqual({ ok: true })
+    expect(await readingPositionPuts(context)).toEqual(puts)
     if (!paginated) {
-      const [worker] = context.serviceWorkers()
-      const readBook = (key: string): Promise<BookRecord | undefined> =>
-        worker.evaluate(
-          async ({ book, prefix }) => {
-            const items = await chrome.storage.local.get(null)
-            const accountKey = Object.keys(items).find(key =>
-              key.startsWith(prefix)
-            )
-            return accountKey
-              ? (items[accountKey] as UserBooks).books[book]
-              : undefined
-          },
-          { book: key, prefix: STORAGE_PREFIX }
-        )
-      const captured = (await readBook(bookKey))?.position
-      ok(captured, 'the source book has a reading position before pinning')
+      const captured = puts[0].anchor
       await page.goto('/tomeshelf-paginated.html?restored&sentence-marks')
       const otherBook = `${FIXTURE_ORIGIN}/?enx-tomeshelf-book=pagination-fixture`
       const previous = await readBook(otherBook)

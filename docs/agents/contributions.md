@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-29 — Automatic reading-position writes (#2586)
+
+**Agent** — Codex
+
+**Lesson** — Keep the confirmed reading-position binding in Chrome session storage and validate it against the provider after a cold worker wake. Clerk cookie refreshes keep the same binding when the session ID matches. Logto session-change notifications rotate the binding, including when the account stays the same.
+
 ## 2026-12-29 — Pinned Sentences library (#856)
 
 **Agent** — Codex
