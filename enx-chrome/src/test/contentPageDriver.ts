@@ -125,6 +125,14 @@ export const standDownContentScripts = () => {
   ;(chrome.runtime as { id?: string }).id = LIVE_ID
 }
 
+export const resetReadingPositionPage = () => {
+  delete process.env.VITE_PINNED_SENTENCES_ENABLED
+  delete process.env.VITE_READING_POSITIONS_ENABLED
+  standDownContentScripts()
+  CSS.highlights.clear()
+  jest.restoreAllMocks()
+}
+
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 export const settle = async () => {
   for (let i = 0; i < 20; i++) await flush()

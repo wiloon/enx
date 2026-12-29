@@ -8,12 +8,13 @@
 // presses a key (ADR-084), without the side panel. These tests load the real
 // content script against a jsdom page and a fake background.
 
-import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import { buildReadingAnchor } from '@/lib/readingAnchor'
 import type { ReadingAnchor } from '@/lib/readingPositions'
 import {
   clickWordIn as clickWord,
   installPageStubs,
+  LIVE_ID,
+  resetReadingPositionPage,
   loadContentScript as loadDriverScript,
   settle,
   backgroundAnswer,
@@ -26,7 +27,6 @@ jest.mock('@/config/env')
 
 type Message = { type?: string; action?: string; bookKey?: string; offer?: string }
 
-const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
 const BOOK = 'https://standardebooks.org/ebooks/austen/sense'
 const PAGE_URL = BOOK + '?utm_source=feed#ch1'
 
@@ -172,15 +172,7 @@ beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
 })
 
-afterEach(() => {
-  delete process.env.VITE_PINNED_SENTENCES_ENABLED
-  delete process.env.VITE_READING_POSITIONS_ENABLED
-  ;(chrome.runtime as { id?: string }).id = undefined
-  document.dispatchEvent(new Event(STAND_DOWN_EVENT))
-  ;(chrome.runtime as { id?: string }).id = LIVE_ID
-  CSS.highlights.clear()
-  jest.restoreAllMocks()
-})
+afterEach(resetReadingPositionPage)
 
 describe('the reading position prompt', () => {
   it('names the chapter and asks the background to resume its offer', async () => {

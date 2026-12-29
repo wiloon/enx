@@ -3,10 +3,11 @@
 // anchor to the background writer at once. These tests load the real
 // content script against a jsdom page and a fake background.
 
-import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import {
   clickWordIn as clickWord,
   installPageStubs,
+  LIVE_ID,
+  resetReadingPositionPage,
   loadContentScript,
   settle,
   textHolding,
@@ -21,7 +22,6 @@ type Message = {
   anchor?: Record<string, unknown>
 }
 
-const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
 const PAGE_URL = 'http://localhost/ebooks/austen/sense?utm_source=feed#ch1'
 const BOOK = 'http://localhost/ebooks/austen/sense'
 
@@ -112,15 +112,7 @@ beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000)
 })
 
-afterEach(() => {
-  delete process.env.VITE_PINNED_SENTENCES_ENABLED
-  delete process.env.VITE_READING_POSITIONS_ENABLED
-  ;(chrome.runtime as { id?: string }).id = undefined
-  document.dispatchEvent(new Event(STAND_DOWN_EVENT))
-  ;(chrome.runtime as { id?: string }).id = LIVE_ID
-  CSS.highlights.clear()
-  jest.restoreAllMocks()
-})
+afterEach(resetReadingPositionPage)
 
 const enable = async () => {
   const send = await loadContentScript()
