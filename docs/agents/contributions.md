@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-29 — Automatic reading-position writes (#2586)
+
+**Agent** — Codex
+
+**Lesson** — Clerk can refresh its cookies repeatedly while the same session stays signed in. Bind queued writes to the confirmed session ID in the worker so routine refreshes preserve the debounce and a same-account re-login drops pending writes.
+
 ## 2026-12-29 — Pinned Sentences library (#856)
 
 **Agent** — Codex
