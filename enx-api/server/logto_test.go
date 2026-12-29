@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -83,13 +85,22 @@ func TestLogtoDevelopmentEmailTrial(t *testing.T) {
 	}
 }
 
-func signLogtoTrialToken(t *testing.T, issuer *clerktest.ES384Issuer, sub string, unionID any) string {
+func signLogtoToken(t *testing.T, issuer *clerktest.ES384Issuer, sub string, extra jwt.MapClaims) string {
 	t.Helper()
 	claims := jwt.MapClaims{"sub": sub, "aud": "https://api.example", "client_id": "app-id", "email": sub + "@example.com"}
-	if unionID != nil {
-		claims["wechat_unionid"] = unionID
+	for k, v := range extra {
+		claims[k] = v
 	}
 	return issuer.Sign(t, claims)
+}
+
+func signLogtoTrialToken(t *testing.T, issuer *clerktest.ES384Issuer, sub string, unionID any) string {
+	t.Helper()
+	var extra jwt.MapClaims
+	if unionID != nil {
+		extra = jwt.MapClaims{"wechat_unionid": unionID}
+	}
+	return signLogtoToken(t, issuer, sub, extra)
 }
 
 func logtoConfig(cfg *config.Config, issuer *clerktest.ES384Issuer) {
@@ -193,17 +204,11 @@ func TestLogtoLifecycleUnavailable(t *testing.T) {
 
 func signLogtoAt(t *testing.T, issuer *clerktest.ES384Issuer, sub string, iat any, extra jwt.MapClaims) string {
 	t.Helper()
-	claims := jwt.MapClaims{
-		"sub":       sub,
-		"aud":       "https://api.example",
-		"client_id": "app-id",
-		"email":     sub + "@example.com",
-		"iat":       iat,
-	}
+	merged := jwt.MapClaims{"iat": iat}
 	for k, v := range extra {
-		claims[k] = v
+		merged[k] = v
 	}
-	return issuer.Sign(t, claims)
+	return signLogtoToken(t, issuer, sub, merged)
 }
 
 func TestLogtoTokenRevocationCutoffEndToEnd(t *testing.T) {
@@ -271,6 +276,7 @@ func TestLogtoTokenRevocationCutoffEndToEnd(t *testing.T) {
 		{"issued during revocation", ts1.URL, duringRevoke},
 		{"same-second re-login", ts1.URL, completionCutoff},
 		{"fractional in cutoff second", ts1.URL, float64(completionCutoff) + 0.9},
+		{"high-precision fractional in cutoff second", ts1.URL, json.Number(fmt.Sprintf("%d.999999999", completionCutoff))},
 		{"second router enforces cutoff", ts2.URL, beforeRevoke},
 		{"absent iat with cutoff", ts1.URL, nil},
 		{"string malformed iat with cutoff", ts1.URL, "not-a-number"},
@@ -331,12 +337,26 @@ func TestLogtoCutoffReadFailureDeniesAccessWithoutWrites(t *testing.T) {
 	userID := body["id"].(string)
 
 	readDown := errors.New("cutoff read failed")
-	failReads := true
+	remainingReadFailures := 1
 	if err := db.Callback().Query().Before("gorm:query").Register("test:fail_cutoff_read", func(tx *gorm.DB) {
-		if failReads && tx.Statement.Table == "users" {
+		if remainingReadFailures > 0 && tx.Statement.Table == "users" {
+			remainingReadFailures--
 			_ = tx.AddError(readDown)
 		}
 	}); err != nil {
+		t.Fatal(err)
+	}
+	writeAttempts := 0
+	recordWrite := func(*gorm.DB) {
+		writeAttempts++
+	}
+	if err := db.Callback().Create().Before("gorm:create").Register("test:count_create", recordWrite); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Callback().Update().Before("gorm:update").Register("test:count_update", recordWrite); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Callback().Raw().Before("gorm:raw").Register("test:count_raw", recordWrite); err != nil {
 		t.Fatal(err)
 	}
 
@@ -347,8 +367,13 @@ func TestLogtoCutoffReadFailureDeniesAccessWithoutWrites(t *testing.T) {
 	if code, body := doJSON(t, http.MethodGet, ts.URL+"/api/me", mutatingTok); code != http.StatusInternalServerError {
 		t.Fatalf("read failure: %d %+v, want 500", code, body)
 	}
+	if remainingReadFailures != 0 {
+		t.Fatalf("expected initial users lookup to fail once, remainingReadFailures=%d", remainingReadFailures)
+	}
+	if writeAttempts != 0 {
+		t.Fatalf("read failure attempted %d account writes, want 0", writeAttempts)
+	}
 
-	failReads = false
 	users := accountadapters.NewUsers(db)
 	stored, ok, err := users.Get(context.Background(), userID)
 	if err != nil || !ok || stored.Name != "Initial" {
