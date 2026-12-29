@@ -78,10 +78,10 @@ it.each([
 )
 
 it.each([
-  ['returns no token', async () => null],
+  ['returns no token', async (): Promise<null> => null],
   [
     'rejects',
-    async () => {
+    async (): Promise<never> => {
       throw new Error('Clerk token request failed')
     },
   ],
