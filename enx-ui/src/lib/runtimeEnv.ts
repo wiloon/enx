@@ -43,8 +43,9 @@ export type RuntimeEnv = {
   SENTRY_DSN: string
   // Only an explicit opt-in exposes the website theme preference.
   ENX_THEME_SWITCH_ENABLED: 'true' | ''
-  // Reading positions ship disabled in both editions (ADR-175).
+  // Reading features ship disabled in both editions (ADR-175).
   ENX_READING_POSITIONS_ENABLED: 'true' | ''
+  ENX_PINNED_SENTENCES_ENABLED: 'true' | ''
 }
 
 export const RUNTIME_ENV_GLOBAL = '__ENX_ENV__'
@@ -111,6 +112,8 @@ export function serverRuntimeEnv(): RuntimeEnv {
       process.env.ENX_THEME_SWITCH_ENABLED === 'true' ? 'true' : '',
     ENX_READING_POSITIONS_ENABLED:
       process.env.ENX_READING_POSITIONS_ENABLED === 'true' ? 'true' : '',
+    ENX_PINNED_SENTENCES_ENABLED:
+      process.env.ENX_PINNED_SENTENCES_ENABLED === 'true' ? 'true' : '',
   }
 }
 
@@ -131,6 +134,10 @@ export function themeSwitchEnabled(): boolean {
 
 export function readingPositionsEnabled(): boolean {
   return runtimeEnv('ENX_READING_POSITIONS_ENABLED') === 'true'
+}
+
+export function pinnedSentencesEnabled(): boolean {
+  return runtimeEnv('ENX_PINNED_SENTENCES_ENABLED') === 'true'
 }
 
 export function runtimeEnv(key: keyof RuntimeEnv): string {

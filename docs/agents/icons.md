@@ -21,6 +21,7 @@ Before placing an icon, find its concept below and use that row's icon. A concep
 | Locate in article | `MapPinIcon` | `MapPin` | Side Panel sentence card |
 | Open the Side Panel | `SidePanelIcon` (custom, `Popup.tsx`) | — | popup |
 | Saved page | `BookmarkIcon` (outline = not saved, solid = saved) | `Bookmark` | popup Save card, Saved Pages |
+| Pinned sentences | — | `Pin` | Pinned Sentences nav |
 | Reading stats | `ChartBarIcon` | `BarChart3` | Reading Stats nav |
 | Reading positions | — | `BookOpenCheck` | Reading Positions nav |
 | Done, on, known | `CheckIcon` / `CheckCircleIcon` (status) | `Check`; `CircleCheck` for `/welcome` finished-view completion | "Catglish is on", Mark as known, onboarding steps; brand `CircleCheck` before "You're all set" |

@@ -72,9 +72,11 @@ For the first international production release, set `ENX_THEME_SWITCH_ENABLED=fa
 
 Compatible extensions (wiloon/enx#2209) read `GET /theme-policy` on their configured website origin. The public, unlocalized endpoint returns HTTP 200 with exactly `{ "themeSwitchEnabled": boolean }` and `Cache-Control: no-store`. It requires no authentication, exposes no account data, and reads the deployment's runtime setting. Existing extension origin permissions and theme preference messages continue to apply.
 
-## Reading positions
+## Reading positions and pinned sentences
 
 Set `ENX_READING_POSITIONS_ENABLED=true` on the running website to enable the signed-in list and its navigation entry. The default is off in both editions. China public review redirects the route to the home page. The API has its own `READING_POSITIONS_ENABLED` setting and rollout follows [ADR-175](../docs/architecture/adr-175-server-backed-reading-data.md).
+
+Set `ENX_PINNED_SENTENCES_ENABLED=true` to enable the signed-in Pinned Sentences library and its navigation entry independently. The library requires `PINNED_SENTENCES_ENABLED=true` on the API to read or remove pins. Both reading features default to off in both editions, and China public review redirects either library path to the home page.
 
 ## Extension popup statistics policy (runtime)
 

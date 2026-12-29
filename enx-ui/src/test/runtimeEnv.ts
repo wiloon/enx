@@ -15,6 +15,7 @@ export function setRuntimeEnv(values: Partial<RuntimeEnv>): void {
     SENTRY_DSN: '',
     ENX_THEME_SWITCH_ENABLED: '',
     ENX_READING_POSITIONS_ENABLED: '',
+    ENX_PINNED_SENTENCES_ENABLED: '',
     ...values,
   }
 }

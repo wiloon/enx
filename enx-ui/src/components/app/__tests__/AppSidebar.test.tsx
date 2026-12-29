@@ -25,21 +25,41 @@ beforeEach(() => {
   mockUseIsAdmin.mockReturnValue({ isAdmin: false, isLoading: false })
 })
 
-it.each(['desktop', 'drawer'])(
-  'gates Reading Positions in the %s navigation',
+describe.each(['desktop', 'drawer'])(
+  'reading links in the %s navigation',
   (surface) => {
-    mockPathname.mockReturnValue('/reading-positions')
-    const onNavigate = surface === 'drawer' ? jest.fn() : undefined
-    const { rerender } = render(<AppSidebar onNavigate={onNavigate} />)
-    expect(
-      screen.queryByRole('link', { name: 'Reading Positions' })
-    ).not.toBeInTheDocument()
+    it.each([
+      ['', '', null],
+      ['true', '', { label: 'Reading Positions', path: '/reading-positions' }],
+      ['', 'true', { label: 'Pinned Sentences', path: '/pinned-sentences' }],
+    ] as const)(
+      'gates each feature with positions=%j and pins=%j',
+      (positions, pins, active) => {
+        setRuntimeEnv({
+          ENX_READING_POSITIONS_ENABLED: positions,
+          ENX_PINNED_SENTENCES_ENABLED: pins,
+        })
+        mockPathname.mockReturnValue(active?.path ?? '/app')
+        render(
+          <AppSidebar
+            onNavigate={surface === 'drawer' ? jest.fn() : undefined}
+          />
+        )
 
-    setRuntimeEnv({ ENX_READING_POSITIONS_ENABLED: 'true' })
-    rerender(<AppSidebar onNavigate={onNavigate} />)
-    expect(
-      screen.getByRole('link', { name: 'Reading Positions', current: 'page' })
-    ).toHaveAttribute('href', '/reading-positions')
+        if (active) {
+          expect(
+            screen.getByRole('link', { name: active.label, current: 'page' })
+          ).toHaveAttribute('href', active.path)
+        }
+        for (const label of ['Reading Positions', 'Pinned Sentences']) {
+          if (label !== active?.label) {
+            expect(
+              screen.queryByRole('link', { name: label })
+            ).not.toBeInTheDocument()
+          }
+        }
+      }
+    )
   }
 )
 
