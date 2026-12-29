@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-175
 date: 2026-11-13
 related: Amends adr-081 Decision 7, adr-082（总存储预算）, issue #857, issue #897
 ---

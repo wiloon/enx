@@ -1,5 +1,5 @@
 ---
-status: accepted (amended by ADR-084)
+status: superseded by ADR-175
 date: 2026-11-13
 related: Amends adr-081 Decision 1–7, issue #857
 ---
