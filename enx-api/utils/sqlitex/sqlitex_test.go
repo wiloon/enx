@@ -350,22 +350,11 @@ func TestInitDatabaseGlobalDBSemanticsOnErrors(t *testing.T) {
 
 func TestInitMigratesExistingUsersTableWithNullableTokensRevokedAt(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "enx-sqlitex-tokens-revoked-at.db")
-	old, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := old.Exec(`CREATE TABLE users (id TEXT PRIMARY KEY, auth_subject TEXT, name TEXT, email TEXT, status TEXT)`).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := old.Exec(`CREATE UNIQUE INDEX idx_users_auth_subject ON users(auth_subject)`).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := old.Exec(`INSERT INTO users (id, auth_subject, name, email, status) VALUES ('u1', 'logto_1', 'Pat', 'pat@example.com', 'active')`).Error; err != nil {
-		t.Fatal(err)
-	}
-	if sqlDB, err := old.DB(); err == nil {
-		_ = sqlDB.Close()
-	}
+	execOnFile(t, dbPath,
+		`CREATE TABLE users (id TEXT PRIMARY KEY, auth_subject TEXT, name TEXT, email TEXT, status TEXT)`,
+		`CREATE UNIQUE INDEX idx_users_auth_subject ON users(auth_subject)`,
+		`INSERT INTO users (id, auth_subject, name, email, status) VALUES ('u1', 'logto_1', 'Pat', 'pat@example.com', 'active')`,
+	)
 
 	initializeRepairFixture(t, dbPath)
 
