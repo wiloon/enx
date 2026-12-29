@@ -30,6 +30,7 @@ export interface AuthClient {
   hasSession: () => boolean
   classifySession: () => Promise<SessionSync>
   subject: () => AuthSubject | null
+  sessionId?: () => string | null
   getToken: (options?: { forceRefresh?: boolean }) => Promise<string | null>
 }
 

@@ -10,6 +10,7 @@
 
 import { buildReadingAnchor } from '@/lib/readingAnchor'
 import type { ReadingAnchor } from '@/lib/readingPositions'
+import { deferred } from '@/test/deferred'
 import {
   clickWordIn as clickWord,
   installPageStubs,
@@ -17,6 +18,7 @@ import {
   resetReadingPositionPage,
   loadContentScript as loadDriverScript,
   settle,
+  signedInRecordingAccess,
   backgroundAnswer,
   type Send,
   textHolding,
@@ -63,7 +65,7 @@ let reviewListReply: unknown
 
 const respond = (message: Message & { word?: string }): unknown =>
   backgroundAnswer(message, {
-    learningAccess: () => ({ access: 'signed-in', subject: 'user-a' }),
+    learningAccess: () => signedInRecordingAccess,
     getReviewWords: () => reviewListReply,
     openReadingPosition: () => openReply(),
     recordReadingPosition: () => recordReply,
@@ -461,6 +463,21 @@ describe('the reading position prompt', () => {
 })
 
 describe('a reading position that is not saved', () => {
+  it('ignores a failed write reply after the page account is invalidated', async () => {
+    stored = null
+    const pending = deferred<{ ok: false; code: string }>()
+    recordReply = pending.promise
+    await enable()
+    await clickWord('#one', 'Dashwood')
+    expect(sent.some(message => message.type === 'recordReadingPosition')).toBe(true)
+
+    await sendToContent({ action: 'accountChanged' })
+    pending.resolve({ ok: false, code: 'write-failed' })
+    await settle()
+
+    expect(notice()).toBeNull()
+  })
+
   it('says so once per page session, never that it was saved', async () => {
     stored = null
     recordReply = { ok: false, code: 'storage-full' }

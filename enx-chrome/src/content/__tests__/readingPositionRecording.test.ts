@@ -10,6 +10,7 @@ import {
   resetReadingPositionPage,
   loadContentScript,
   settle,
+  signedInRecordingAccess,
   textHolding,
 } from '@/test/contentPageDriver'
 
@@ -36,11 +37,12 @@ const ECP = (word: string) => ({
 })
 
 let sent: Message[]
+let access: 'signed-in' | 'signed-out'
 
 const respond = (message: Message & { word?: string }): unknown => {
   switch (message.type) {
     case 'learningAccess':
-      return { access: 'signed-in', subject: 'user-a' }
+      return access === 'signed-in' ? signedInRecordingAccess : { access }
     case 'getReviewWords':
       return { success: true, reviewWords: [] }
     case 'getOneWord':
@@ -97,6 +99,7 @@ beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => {})
   jest.spyOn(console, 'debug').mockImplementation(() => {})
   sent = []
+  access = 'signed-in'
   ;(chrome.runtime as { id?: string }).id = LIVE_ID
   ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
     (message: Message, callback?: (response: unknown) => void) => {
@@ -136,6 +139,8 @@ describe('recording a reading position', () => {
       {
         type: 'recordReadingPosition',
         bookKey: BOOK,
+        owner: 'user-a',
+        positionSession: 'confirmed-session',
         anchor: {
           sentence: RESIDENCE_SENTENCE,
           before: 'ad long been settled in Sussex. ',
@@ -148,6 +153,18 @@ describe('recording a reading position', () => {
         },
       },
     ])
+  })
+
+  it('does not enqueue or flush after the page session is lost', async () => {
+    const send = await loadContentScript()
+    expect(await send({ action: 'enxRun' })).toMatchObject({ success: true })
+    await clickWord('#one', 'residence')
+    expect(positions()).toHaveLength(1)
+    access = 'signed-out'
+    await send({ action: 'sessionExpired', cause: 'signed-out' })
+    window.dispatchEvent(new Event('pagehide'))
+
+    expect(flushes()).toEqual([])
   })
 
   it('sends the sentence around a phrase once the phrase is looked up', async () => {

@@ -21,6 +21,7 @@ export function createClerkWorkerAuth(
         hasSession: () => Boolean(client.session),
         classifySession: () => classifyLoadedClerk(client),
         subject: () => clerkSubject(client),
+        sessionId: () => client.session?.id ?? null,
         getToken: async ({ forceRefresh } = {}) =>
           (await client.session?.getToken(
             forceRefresh ? { skipCache: true } : undefined

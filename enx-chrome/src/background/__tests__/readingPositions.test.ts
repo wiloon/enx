@@ -1,6 +1,3 @@
-// Reading positions (ADR-081, ADR-082, ADR-083; #897): the background's one
-// writer, driven through the real message handler on a fake
-// chrome.storage.local. Clerk decides whose position a message records.
 // jscpd:ignore-start (each test file mocks the config it needs; a jest.mock factory cannot be shared)
 jest.mock('@/config/env', () => ({
   config: {
@@ -48,6 +45,7 @@ const KEY_A = 'readingPositions:user-a'
 const KEY_B = 'readingPositions:user-b'
 
 let signedInAs: string | null
+let clerkSessionId: string | undefined
 let local: Record<string, unknown>
 let session: Record<string, unknown>
 let failingSets: number
@@ -66,18 +64,18 @@ const anchor = (sentence: string, occurredAt: number, sourceUrl = BOOK) => ({
   occurredAt,
 })
 
+const reply = (status: number, body: unknown) => ({
+  ok: status === 200,
+  status,
+  json: async () => body,
+  text: async () => JSON.stringify(body),
+})
+
 describe('worker reading-position API', () => {
   const bookKey = 'https://example.com/read?q=a+b%26c'
   const position = anchor('Private sentence.', 100, 'https://example.com/private-source')
   const route = 'http://localhost:8090/api/reading-positions'
   const context = () => captureReadingPositionContext('user-a')
-  const reply = (status: number, body: unknown) => ({
-    ok: status === 200,
-    status,
-    json: async () => body,
-    text: async () => JSON.stringify(body),
-  })
-
   beforeEach(() => {
     process.env.VITE_READING_POSITIONS_ENABLED = 'true'
     global.fetch = jest.fn()
@@ -329,7 +327,23 @@ const send = (request: unknown, tabId = 1, sender: chrome.runtime.MessageSender 
     onMessage(request, { tab: { id: tabId }, ...sender }, resolve as (r: unknown) => void)
   })
 const record = (bookKey: string, a: ReturnType<typeof anchor>, tabId = 1) =>
-  send({ type: 'recordReadingPosition', bookKey, anchor: a }, tabId)
+  send({ type: 'recordReadingPosition', bookKey, anchor: a, owner: 'user-a', positionSession }, tabId)
+let positionSession: unknown
+const bindRecording = async () => {
+  positionSession = (await send({ type: 'learningAccess' })).positionSession
+  expect(positionSession).toEqual(expect.any(String))
+}
+const flush = () => send({ type: 'flushReadingPositions', positionSession })
+
+const mockPositionHttp = () => {
+  const http = jest.fn(async (_url: string, request: RequestInit) =>
+    reply(200, { position: JSON.parse(String(request.body)).anchor })
+  )
+  global.fetch = http as unknown as typeof fetch
+  return http
+}
+const putBodies = () =>
+  jest.mocked(fetch).mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
 const open = (bookKey: string) => send({ type: 'openReadingPosition', bookKey })
 const panelSender = {
   url: 'chrome-extension://test/sidepanel.html?tabId=1',
@@ -377,6 +391,13 @@ const storedBooks = (key = KEY_A) =>
   (local[key] as { books: Books } | undefined)?.books
 const storedSentence = (bookKey = BOOK, key = KEY_A) =>
   storedBooks(key)?.[bookKey]?.position?.sentence
+const seedPosition = (bookKey: string, position: ReturnType<typeof anchor>, key = KEY_A) => {
+  const books = storedBooks(key)
+  local[key] = { books: { ...books, [bookKey]: {
+    ...books?.[bookKey], position, touchedAt: position.occurredAt,
+  } } }
+}
+
 
 afterEach(() => {
   delete process.env.VITE_PINNED_SENTENCES_ENABLED
@@ -389,11 +410,14 @@ beforeEach(() => {
   __resetClerkClientCacheForTests()
   __restartReadingPositionWriterForTests()
   signedInAs = 'user-a'
+  clerkSessionId = undefined
+  positionSession = undefined
   local = {}
   failingSets = 0
   createClient.mockImplementation(async () => ({
     hasSession: () => Boolean(signedInAs),
     subject: () => signedInAs,
+    sessionId: clerkSessionId === undefined ? undefined : () => clerkSessionId ?? null,
     getToken: async () => (signedInAs ? 'jwt' : null),
     classifySession: async () => (signedInAs ? 'present' : 'unconfirmed'),
   }))
@@ -454,9 +478,9 @@ describe('pinned sentences', () => {
 
   it('reads the live document book without changing recency or filling in missing pins', async () => {
     const position = anchor('Chapter edition.', 200, CHAPTER_2)
-    await settle(record(CHAPTER_BOOK, position))
+    seedPosition(CHAPTER_BOOK, position)
     await jest.advanceTimersByTimeAsync(1)
-    const stored = clone(local)
+    const stored = clone(local[KEY_A])
     jest.mocked(chrome.scripting.executeScript).mockResolvedValue([
       { frameId: 0, documentId: 'current-document' },
     ])
@@ -472,12 +496,12 @@ describe('pinned sentences', () => {
       position,
       pins: [],
     })
-    expect(local).toEqual(stored)
+    expect(local[KEY_A]).toEqual(stored)
   })
 
   it('reveals only the persisted pin in the current account and document', async () => {
     const saved = await pin()
-    await settle(record(BOOK, anchor('Later position.', 500)))
+    seedPosition(BOOK, anchor('Later position.', 500))
     jest.mocked(chrome.scripting.executeScript).mockResolvedValue([
       { frameId: 0, documentId: 'current-document' },
     ])
@@ -499,10 +523,12 @@ describe('pinned sentences', () => {
   })
 
   it('pins the captured book from a split view after navigation and ignores a delayed lookup', async () => {
-    await settle(record(BOOK, anchor('Intervening lookup.', 200)))
-    await settle(record(OTHER_BOOK, anchor('Book B.', 250, OTHER_BOOK)))
+    seedPosition(BOOK, anchor('Intervening lookup.', 200))
+    seedPosition(OTHER_BOOK, anchor('Book B.', 250, OTHER_BOOK))
     const source = capturedSource()
     const expected = { ...source.anchor, occurredAt: 300 }
+    mockPositionHttp()
+    await bindRecording()
     const delayed = record(BOOK, anchor('Delayed lookup.', 299))
     expect(await pin(source)).toEqual({ ok: true, pinId: expect.any(String) })
     expect(await settle(delayed)).toEqual({ ok: true })
@@ -658,14 +684,14 @@ describe('chapter reading position handoff', () => {
     send({ type: 'resumeReadingPosition', offer }, tab, sender)
 
   const display = async () => {
-    await settle(record(CHAPTER_BOOK, position))
+    seedPosition(CHAPTER_BOOK, position)
     const shown = await ready()
     expect(shown).toMatchObject({ position, offer: expect.any(String) })
     return shown.offer
   }
 
   it('ignores legacy chapter records and consumes a new handoff only once in its tab', async () => {
-    await settle(record(CHAPTER_5, position))
+    seedPosition(CHAPTER_5, position)
     expect(await ready()).toEqual({ ok: true, position: null })
 
     expect(await begin(await display())).toEqual({ ok: true })
@@ -697,20 +723,20 @@ describe('chapter reading position handoff', () => {
 
   it('rejects a stale prompt when a newer position has been recorded', async () => {
     const offer = await display()
-    await settle(record(CHAPTER_BOOK, anchor('A newer sentence.', 300, CHAPTER_5)))
+    seedPosition(CHAPTER_BOOK, anchor('A newer sentence.', 300, CHAPTER_5))
     expect(await begin(offer)).toEqual({ ok: false })
     expect(chrome.tabs.update).not.toHaveBeenCalled()
   })
 
   it('rejects an anchor from another edition stored under the chapter key', async () => {
-    await settle(record(CHAPTER_BOOK, anchor('From the single page.', 200)))
+    seedPosition(CHAPTER_BOOK, anchor('From the single page.', 200))
     expect(await ready()).toEqual({ ok: true, position: null })
   })
 
   it('rejects an offer after switching accounts even when the new user has the same anchor', async () => {
     const offer = await display()
     signedInAs = 'user-b'
-    await settle(record(CHAPTER_BOOK, position))
+    seedPosition(CHAPTER_BOOK, position, KEY_B)
     expect(await begin(offer)).toEqual({ ok: false })
     expect(chrome.tabs.update).not.toHaveBeenCalled()
   })
@@ -767,173 +793,78 @@ describe('chapter reading position handoff', () => {
 })
 
 describe('recording a reading position', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     process.env.VITE_READING_POSITIONS_ENABLED = 'true'
+    mockPositionHttp()
+    await bindRecording()
+    seedPosition(BOOK, anchor('The previous sentence.', 50))
   })
-  it('writes the anchor under the signed-in user and the book key once the 2 s debounce ends', async () => {
-    const pending = record(BOOK, anchor('It was a dark night.', 100))
+
+  it('sends one authenticated PUT per book with its newest action after debounce', async () => {
+    const legacy = clone(local[KEY_A])
+    const newest = anchor('Read in tab one.', 200)
+    const other = anchor('Read in a second book.', 110, OTHER_BOOK)
+    const pending = Promise.all([
+      record(BOOK, newest),
+      record(BOOK, anchor('Read earlier in tab two.', 100), 2),
+      record(OTHER_BOOK, other, 2),
+    ])
 
     await jest.advanceTimersByTimeAsync(1900)
-    expect(storedSentence()).toBeUndefined()
+    expect(fetch).not.toHaveBeenCalled()
 
-    expect(await settle(pending)).toEqual({ ok: true })
-    expect(storedSentence()).toBe('It was a dark night.')
-  })
-
-  it('keeps the newest action by occurrence time when tabs report out of order', async () => {
-    const newer = record(BOOK, anchor('Read in tab one.', 200), 1)
-    const older = record(BOOK, anchor('Read earlier in tab two.', 100), 2)
-
-    expect(await settle(newer)).toEqual({ ok: true })
-    expect(await older).toEqual({ ok: true })
-    expect(storedSentence()).toBe('Read in tab one.')
-  })
-
-  it.each(['true', 'false'])(
-    'preserves pinned sentences on a position write with the flag set to %s',
-    async flag => {
-      process.env.VITE_PINNED_SENTENCES_ENABLED = flag
-      jest.setSystemTime(10_000)
-      const pins = [
-        { id: 'existing-pin', anchor: anchor('A pinned sentence.', 100) },
-      ]
-      local[KEY_A] = {
-        books: {
-          [BOOK]: {
-            position: anchor('The previous position.', 200),
-            touchedAt: 9_000,
-            pins,
-          },
-        },
-      }
-      const position = anchor('The new position.', 300)
-
-      expect(await settle(record(BOOK, position))).toEqual({ ok: true })
-      expect(storedBooks()?.[BOOK]).toEqual({ position, touchedAt: 12_000, pins })
+    expect(await settle(pending)).toEqual(Array(3).fill({ ok: true }))
+    expect(fetch).toHaveBeenCalledTimes(2)
+    for (const [url, options] of jest.mocked(fetch).mock.calls) {
+      expect(url).toBe('http://localhost:8090/api/reading-positions')
+      expect(options).toMatchObject({ method: 'PUT', headers: { Authorization: 'Bearer jwt' } })
     }
-  )
-
-  it('keeps the stored position when a delayed action is older than it', async () => {
-    await settle(record(BOOK, anchor('The latest sentence.', 300)))
-
-    await settle(record(BOOK, anchor('A stale sentence.', 100)))
-
-    expect(storedSentence()).toBe('The latest sentence.')
-  })
-
-  it('loses no book when tabs write two books in the same window', async () => {
-    const first = record(BOOK, anchor('First book.', 100), 1)
-    const second = record(
-      OTHER_BOOK,
-      anchor('Second book.', 110, OTHER_BOOK),
-      2
-    )
-
-    await settle(Promise.all([first, second]))
-
-    expect(storedSentence(BOOK)).toBe('First book.')
-    expect(storedSentence(OTHER_BOOK)).toBe('Second book.')
+    expect(putBodies()).toEqual(expect.arrayContaining([
+      { bookKey: BOOK, anchor: newest },
+      { bookKey: OTHER_BOOK, anchor: other },
+    ]))
+    expect(local[KEY_A]).toEqual(legacy)
   })
 
   it('writes at once when a hidden or unloading tab asks for a flush', async () => {
-    const pending = record(BOOK, anchor('Before the tab hid.', 100))
+    const position = anchor('Before the tab hid.', 100)
+    const pending = record(BOOK, position)
 
-    await send({ type: 'flushReadingPositions' })
-
-    expect(storedSentence()).toBe('Before the tab hid.')
+    expect(await flush()).toEqual({ ok: true })
     expect(await pending).toEqual({ ok: true })
-  })
-})
-
-describe('rejected actions keep the previous position', () => {
-  beforeEach(async () => {
-    process.env.VITE_READING_POSITIONS_ENABLED = 'true'
-    await settle(record(BOOK, anchor('The previous sentence.', 100)))
-  })
-
-  it('skips a sentence over 1 KB of UTF-8 without truncating it', async () => {
-    // 600 characters, 1200 bytes.
-    const result = await settle(record(BOOK, anchor('é'.repeat(600), 200)))
-
-    expect(result).toEqual({ ok: false, code: 'sentence-too-large' })
+    expect(putBodies()).toEqual([{ bookKey: BOOK, anchor: position }])
     expect(storedSentence()).toBe('The previous sentence.')
   })
 
-  it('rejects an anchor whose source URL is not a normalized page address', async () => {
-    const result = await settle(
-      record(BOOK, anchor('Elsewhere.', 200, 'chrome://extensions/'))
-    )
-
-    expect(result).toEqual({ ok: false, code: 'invalid-anchor' })
+  it.each([
+    ['sentence-too-large', anchor('é'.repeat(600), 200)],
+    ['invalid-anchor', anchor('Elsewhere.', 200, 'chrome://extensions/')],
+  ])('returns %s without sending the position', async (code, position) => {
+    expect(await settle(record(BOOK, position))).toEqual({ ok: false, code })
+    expect(fetch).not.toHaveBeenCalled()
     expect(storedSentence()).toBe('The previous sentence.')
   })
 
-  it('reports a failed write, keeps the previous position and writes again next time', async () => {
-    failingSets = 1
-
-    const failed = await settle(record(BOOK, anchor('Lost write.', 200)))
-
-    expect(failed).toEqual({ ok: false, code: 'write-failed' })
-    expect(storedSentence()).toBe('The previous sentence.')
-
-    await settle(record(BOOK, anchor('Next write.', 300)))
-    expect(storedSentence()).toBe('Next write.')
-  })
-
-  it('reports a failed flush instead of success and keeps the previous position', async () => {
-    failingSets = 1
-    const pending = record(BOOK, anchor('Lost on flush.', 200))
-
-    const reply = await send({ type: 'flushReadingPositions' })
-
-    expect(reply).toEqual({ ok: false, code: 'write-failed' })
-    expect(await pending).toEqual({ ok: false, code: 'write-failed' })
-    expect(storedSentence()).toBe('The previous sentence.')
-  })
-
-  it('waits for an in-flight write and reports its failure on flush', async () => {
-    let failWrite!: () => void
-    let writeStarted!: () => void
-    const started = new Promise<void>(resolve => { writeStarted = resolve })
-    ;(chrome.storage.local.set as jest.Mock).mockImplementationOnce(
-      () => new Promise<void>((_resolve, reject) => {
-        failWrite = () => reject(new Error('write failed'))
-        writeStarted()
-      })
-    )
+  it.each([
+    [500, {}],
+    [503, { code: 'feature_disabled' }],
+  ])('reports a failed PUT with status %s to the action and its flush, then writes again next time', async (status, body) => {
+    const started = deferred<void>()
+    const response = deferred<ReturnType<typeof reply>>()
+    jest.mocked(fetch).mockImplementationOnce(async () => {
+      started.resolve()
+      return await response.promise as Response
+    })
     const pending = record(BOOK, anchor('Lost in flight.', 200))
     await jest.advanceTimersByTimeAsync(2000)
-    await started
+    await started.promise
+    const flushed = flush()
+    response.resolve(reply(status, body))
 
-    const flush = send({ type: 'flushReadingPositions' })
-    failWrite()
-
-    expect(await flush).toEqual({ ok: false, code: 'write-failed' })
+    expect(await flushed).toEqual({ ok: false, code: 'write-failed' })
     expect(await pending).toEqual({ ok: false, code: 'write-failed' })
-    expect(storedSentence()).toBe('The previous sentence.')
-  })
-
-  it('refuses a write that would take the feature past 4 MB across all accounts', async () => {
-    local[KEY_B] = {
-      books: { [OTHER_BOOK]: { filler: 'x'.repeat(4_194_000) } },
-    }
-
-    const result = await settle(
-      record(BOOK, anchor('One sentence too many.', 200))
-    )
-
-    expect(result).toEqual({ ok: false, code: 'storage-full' })
-    expect(storedSentence()).toBe('The previous sentence.')
-  })
-
-  it('refuses a write that would overrun the quota the extension shares', async () => {
-    local.enxSwLog = 'x'.repeat(10_485_600)
-
-    const result = await settle(
-      record(BOOK, anchor('There is no room left for this one.', 200))
-    )
-
-    expect(result).toEqual({ ok: false, code: 'storage-full' })
+    expect(await settle(record(BOOK, anchor('Next write.', 300)))).toEqual({ ok: true })
+    expect(fetch).toHaveBeenCalledTimes(2)
     expect(storedSentence()).toBe('The previous sentence.')
   })
 
@@ -943,11 +874,8 @@ describe('rejected actions keep the previous position', () => {
     jest.clearAllTimers()
     __restartReadingPositionWriterForTests()
 
-    expect(await open(BOOK)).toMatchObject({
-      ok: true,
-      position: { sentence: 'The previous sentence.' },
-    })
     await jest.advanceTimersByTimeAsync(5000)
+    expect(fetch).not.toHaveBeenCalled()
     expect(storedSentence()).toBe('The previous sentence.')
   })
 })
@@ -956,8 +884,64 @@ describe('accounts', () => {
   beforeEach(() => {
     process.env.VITE_READING_POSITIONS_ENABLED = 'true'
   })
+  it.each([false, true])('keeps a recorded action across a Clerk resync only if the session is the same (changed=%s)', async changed => {
+    clerkSessionId = 'clerk-session-a'
+    mockPositionHttp()
+    await bindRecording()
+    const pending = record(BOOK, anchor('Before the resync.', 100))
+    await jest.advanceTimersByTimeAsync(100)
+    if (changed) clerkSessionId = 'clerk-session-b'
+    await emitSessionChange()
+
+    const result = await settle(pending)
+    if (changed) {
+      expect(result).toEqual({ ok: false, code: 'signed-out' })
+      expect(fetch).not.toHaveBeenCalled()
+    } else {
+      expect(result).toEqual({ ok: true })
+      expect(fetch).toHaveBeenCalledTimes(1)
+    }
+  })
+  it('rejects delivery from before a same-account re-login', async () => {
+    global.fetch = jest.fn()
+    await bindRecording()
+    const action = {
+      type: 'recordReadingPosition',
+      bookKey: BOOK,
+      anchor: anchor('From the previous session.', 100),
+      owner: 'user-a',
+      positionSession,
+    }
+    await send({ type: 'accountSignedOut' })
+    await emitSessionChange()
+
+    expect(await settle(send(action))).toEqual({ ok: false, code: 'signed-out' })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(local[KEY_A]).toBeUndefined()
+  })
+
+  it.each([200, 401])('discards a PUT response with status %s after same-account re-login', async status => {
+    clerkSessionId = 'clerk-session-a'
+    const response = deferred<ReturnType<typeof reply>>()
+    const http = mockPositionHttp()
+    http.mockReturnValueOnce(response.promise)
+    await bindRecording()
+    const position = anchor('Before the re-login.', 100)
+    const pending = record(BOOK, position)
+    await jest.advanceTimersByTimeAsync(2000)
+    expect(http).toHaveBeenCalledTimes(1)
+
+    clerkSessionId = 'clerk-session-b'
+    await emitSessionChange()
+    response.resolve(reply(status, { position }))
+
+    expect(await settle(pending)).toEqual({ ok: false, code: 'signed-out' })
+    expect(http).toHaveBeenCalledTimes(1)
+    expect(local[KEY_A]).toBeUndefined()
+  })
   it('records and shows nothing while signed out', async () => {
     signedInAs = null
+    global.fetch = jest.fn()
 
     expect(await settle(record(BOOK, anchor('Nobody.', 100)))).toEqual({
       ok: false,
@@ -965,72 +949,41 @@ describe('accounts', () => {
     })
     expect(await open(BOOK)).toEqual({ ok: false, code: 'signed-out' })
     expect(Object.keys(local)).not.toContain(KEY_A)
+    expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('writes a pending action to the account that made it after a switch, and restores it on re-login', async () => {
+  it.each(['debounce', 'flush'])('drops a pending action after switching accounts before %s', async path => {
+    mockPositionHttp()
+    await bindRecording()
+    seedPosition(BOOK, anchor('User A’s legacy position.', 50))
+    const legacy = clone(local[KEY_A])
     const pending = record(BOOK, anchor('User A was reading this.', 100))
     await jest.advanceTimersByTimeAsync(100)
     signedInAs = 'user-b'
+    await emitSessionChange()
 
-    expect(await settle(pending)).toEqual({ ok: true })
-    expect(storedSentence(BOOK, KEY_A)).toBe('User A was reading this.')
+    if (path === 'flush')
+      expect(await flush()).toEqual({ ok: false, code: 'signed-out' })
+    expect(await settle(pending)).toEqual({ ok: false, code: 'signed-out' })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(local[KEY_A]).toEqual(legacy)
     expect(local[KEY_B]).toBeUndefined()
-    expect(await open(BOOK)).toEqual({ ok: true, position: null })
-
-    signedInAs = null
-    expect(await open(BOOK)).toEqual({ ok: false, code: 'signed-out' })
-
-    signedInAs = 'user-a'
-    expect(await open(BOOK)).toMatchObject({
-      ok: true,
-      position: { sentence: 'User A was reading this.' },
-    })
   })
 })
 
-describe('the 20-book cap', () => {
+describe('the legacy 20-book cap', () => {
   const bookUrl = (n: number) => `https://example.com/book-${n}`
 
-  beforeEach(async () => {
+  beforeEach(() => {
     process.env.VITE_READING_POSITIONS_ENABLED = 'true'
     for (let n = 1; n <= 20; n++) {
-      await settle(record(bookUrl(n), anchor(`Book ${n}.`, n, bookUrl(n))))
+      seedPosition(bookUrl(n), anchor(`Book ${n}.`, n, bookUrl(n)))
     }
-  })
-
-  it('evicts the book least recently opened or written', async () => {
-    await open(bookUrl(1))
-
-    await settle(record(bookUrl(21), anchor('Book 21.', 21, bookUrl(21))))
-
-    const books = Object.keys(storedBooks() ?? {})
-    expect(books).toHaveLength(20)
-    expect(books).toContain(bookUrl(1))
-    expect(books).not.toContain(bookUrl(2))
-    expect(books).toContain(bookUrl(21))
   })
 
   it('creates no record when a page with no position is opened', async () => {
     expect(await open(bookUrl(99))).toEqual({ ok: true, position: null })
-
     expect(Object.keys(storedBooks() ?? {})).toHaveLength(20)
-    expect(storedBooks()?.[bookUrl(99)]).toBeUndefined()
-  })
-
-  it('keeps disabled pins when recording evicts the oldest reading position', async () => {
-    const oldest = storedBooks()![bookUrl(1)]
-    const pins = [{ id: 'saved-pin', anchor: oldest.position }]
-    Object.assign(oldest, { pins })
-
-    expect(await settle(record(BOOK, anchor('New position.', 21)))).toEqual({
-      ok: true,
-    })
-
-    expect(storedBooks()?.[bookUrl(1)]).toEqual({
-      pins,
-      touchedAt: oldest.touchedAt,
-    })
-    expect(Object.values(storedBooks()!).filter(book => book.position)).toHaveLength(20)
   })
 
   it('evicts a book and its pins together when pinning a new book', async () => {
@@ -1047,24 +1000,6 @@ describe('the 20-book cap', () => {
     expect(storedBooks()?.[bookUrl(1)]).toBeUndefined()
     expect(storedBooks()?.[BOOK]).toMatchObject({ pins: [{ id: expect.any(String) }] })
   })
-})
-
-it('logs neither the sentence nor the page address', async () => {
-  process.env.VITE_READING_POSITIONS_ENABLED = 'true'
-  const sentence = 'A private sentence about Mr. Darcy.'
-  failingSets = 1
-
-  await settle(record(BOOK, anchor(sentence, 100)))
-  await settle(record(BOOK, anchor('é'.repeat(600), 200)))
-
-  const logged = JSON.stringify(
-    [console.log, console.warn, console.error].flatMap(
-      fn => (fn as jest.Mock).mock.calls
-    )
-  )
-  expect(logged).not.toContain('Mr. Darcy')
-  expect(logged).not.toContain('standardebooks.org')
-  expect(JSON.stringify(local.enxSwLog ?? [])).not.toContain('Mr. Darcy')
 })
 
 describe('feature flag gates', () => {

@@ -175,6 +175,13 @@ const authAdapter = selectWorkerAuth(config.auth)
 let sessionGeneration = 0
 // Refreshing the provider client after a mint failure is not an auth change.
 let authenticationGeneration = 0
+let observedPositionSessionId: string | null | undefined
+let positionSessionGeneration = 0
+const observePositionSession = (id: string | null | undefined) => {
+  if (id === observedPositionSessionId) return
+  observedPositionSessionId = id
+  positionSessionGeneration++
+}
 let authClientPromise: Promise<AuthClient> | null = null
 
 // ADR-095: chrome.storage.local as the key-value store the anonymous-mode
@@ -236,6 +243,7 @@ const getAuthClient = (): Promise<AuthClient> => {
 // starting point must flush it explicitly.
 export const __resetClerkClientCacheForTests = (): void => {
   resetAuthSession()
+  observePositionSession(undefined)
   authAdapter.resetSessionChanges()
   pendingSessionSync = null
   accountSession = makeAccountSession()
@@ -314,6 +322,8 @@ const syncAndObserveSession = async (quiet = false): Promise<AuthClient> => {
   if (requested !== sessionGeneration) throw new SessionChanged()
   const sync = await clerk.classifySession()
   if (requested !== sessionGeneration) throw new SessionChanged()
+  if (clerk.sessionId)
+    observePositionSession(sync === 'present' ? clerk.sessionId() : null)
   if (sync === 'unconfirmed') throw new SessionSyncUnconfirmed()
   await accountSession.observe(clerk.subject())
   if (requested !== sessionGeneration) throw new SessionChanged()
@@ -485,8 +495,13 @@ const makeReadingPositionWriter = () =>
       keys: () => chrome.storage.local.getKeys(),
       bytesInUse: keys => chrome.storage.local.getBytesInUse(keys),
     },
-    currentUserId: signedInUserId,
-    preservePinsOnEviction: () => !pinnedSentencesEnabled(),
+    put: async (account, bookKey, anchor) => {
+      const result = await readingPositionApi.put(account, bookKey, anchor)
+      if (result.ok) return { ok: true }
+      if (result.code === 'session-changed') return { ok: false, code: 'signed-out' }
+      if (result.code === 'disabled') return { ok: false, code: 'disabled' }
+      return { ok: false, code: 'write-failed' }
+    },
   })
 let readingPositions = makeReadingPositionWriter()
 
@@ -618,6 +633,7 @@ authAdapter.registerSessionChangeListener({
           pendingSessionSync === current ? client : getSyncedSession(),
         error => {
           if (pendingSessionSync !== current) return getSyncedSession()
+          if (observedPositionSessionId !== undefined) observePositionSession(null)
           throw error
         }
       )
@@ -702,6 +718,18 @@ export const captureReadingPositionContext = (owner: string): ReadingPositionCon
   const sameAccount = accountSession.capture()
   const generation = authenticationGeneration
   return { owner, current: () => sameAccount() && generation === authenticationGeneration }
+}
+
+// Generations start over after worker eviction. A prior worker's binding
+// must never authorize an action against a new worker's session.
+let positionWorkerId: string | undefined
+const positionSession = () => {
+  // Clerk cookie refreshes can resync the same session during debounce.
+  // Logto signals sign-in and sign-out operations directly.
+  const provider = observedPositionSessionId === undefined
+    ? `auth-${authenticationGeneration}`
+    : `session-${positionSessionGeneration}`
+  return `${positionWorkerId ??= crypto.randomUUID()}:${provider}:${accountSession.generation()}`
 }
 
 // API request helper
@@ -1431,7 +1459,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }
           return {
             access,
-            ...(subject && account.current() ? { subject } : {}),
+            ...(subject && account.current()
+              ? { subject, ...(readingPositionsEnabled() ? { positionSession: positionSession() } : {}) }
+              : {}),
           }
         }
 
@@ -1572,10 +1602,21 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             explanationLanguage: assumedExplanationLanguage,
           }
 
-        // ADR-081/082: tabs send each action at once; the writer debounces.
-        case 'recordReadingPosition':
+        case 'recordReadingPosition': {
           if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
-          return await readingPositions.record(request.bookKey, request.anchor)
+          const { owner, positionSession: binding } = request
+          if (!owner || binding !== positionSession()) return { ok: false, code: 'signed-out' }
+          return await readingPositions.record(
+            {
+              owner,
+              positionSession: binding,
+              subject: signedInUserId,
+              current: () => binding === positionSession(),
+            },
+            request.bookKey,
+            request.anchor
+          )
+        }
 
         case 'readingDocumentChanged':
           return {
@@ -1684,9 +1725,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           await readingPositionHandoff.clearFailed(sender)
           return { ok: true }
 
-        case 'flushReadingPositions':
+        case 'flushReadingPositions': {
           if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
-          return await readingPositions.flush()
+          const binding = request.positionSession
+          if (binding !== positionSession()) return { ok: false, code: 'signed-out' }
+          const result = await readingPositions.flush(binding)
+          return binding === positionSession() ? result : { ok: false, code: 'signed-out' }
+        }
 
         case 'reportReadingProgress':
           return await handleReportReadingProgress(request.delta)
