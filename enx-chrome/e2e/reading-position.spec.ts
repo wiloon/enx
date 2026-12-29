@@ -13,7 +13,9 @@ import {
   enableLearningMode,
   mockBackendFetch,
   openSidePanel,
-  storedPosition,
+  readingPositionPuts,
+  readLegacyBook,
+  seedLegacyPosition,
 } from './helpers'
 
 const PAGE = '/reading-position.html'
@@ -123,10 +125,13 @@ test.describe('Reading position on a one-page book', () => {
     await readDeepAndHide(context, page)
 
     // Written by the hidden tab's flush, before the 2 s debounce would have.
-    await expect.poll(() => storedPosition(context, bookKey)).not.toBeNull()
-    const stored = (await storedPosition(context, bookKey))!
-    expect(stored.sentence).toBe(SENTENCE)
-    expect(stored.touchedAt - stored.occurredAt).toBeLessThan(WRITE_DEBOUNCE_MS)
+    await expect.poll(() => readingPositionPuts(context)).toMatchObject([
+      { bookKey, anchor: { sentence: SENTENCE, sourceUrl: bookKey } },
+    ])
+    const [put] = await readingPositionPuts(context)
+    expect(put.receivedAt - put.anchor.occurredAt).toBeLessThan(WRITE_DEBOUNCE_MS)
+    expect(await readLegacyBook(context, bookKey)).toBeUndefined()
+    await seedLegacyPosition(page, bookKey, SENTENCE, (await page.locator('article p').allTextContents()).join(' '))
 
     await page.reload({ waitUntil: 'domcontentloaded' })
     await enableLearningMode(page, extensionId)
@@ -178,7 +183,8 @@ test.describe('Reading position on a one-page book', () => {
     await expect(panel.getByRole('button', { name: 'Pinned', exact: true })).toBeDisabled()
     await page.bringToFront()
     await readDeepAndHide(context, page)
-    await expect.poll(async () => (await storedPosition(context, bookKey))?.sentence).toBe(SENTENCE)
+    await expect.poll(async () => (await readingPositionPuts(context)).at(-1)?.anchor.sentence).toBe(SENTENCE)
+    await seedLegacyPosition(page, bookKey, SENTENCE, (await page.locator('article p').allTextContents()).join(' '))
     await expect(panel.getByText(SENTENCE, { exact: true })).toBeVisible()
 
     const positionJump = panel.getByRole('button', { name: 'Jump to reading position' })
@@ -208,6 +214,6 @@ test.describe('Reading position on a one-page book', () => {
     await expect(page.locator('#p150')).toBeInViewport()
     expect(await flashedText(page)).toEqual([])
     // The old position stands: the rewritten page recorded nothing.
-    expect((await storedPosition(context, bookKey))?.sentence).toBe(SENTENCE)
+    expect((await readLegacyBook(context, bookKey))?.position?.sentence).toBe(SENTENCE)
   })
 })

@@ -18,7 +18,9 @@ import {
   openSidePanel,
   reviewWordsRequests,
   setHighlightPref,
-  storedPosition,
+  readingPositionPuts,
+  readLegacyBook,
+  seedLegacyPosition,
   waitForContentScript,
 } from './helpers'
 
@@ -481,12 +483,12 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
           'heron',
           '#tomeshelf-content p > span:not([data-tomeshelf-page-start])'
         )
-        const saved = () =>
-          storedPosition(
-            context,
-            FIXTURE_ORIGIN + '/?enx-tomeshelf-book=pagination-fixture'
-          )
-        await expect.poll(saved).toMatchObject({ sentence: 'The heron flies.' })
+        const bookKey = FIXTURE_ORIGIN + '/?enx-tomeshelf-book=pagination-fixture'
+        const saved = () => readLegacyBook(context, bookKey)
+        await expect.poll(() => readingPositionPuts(context)).toMatchObject([
+          { bookKey, anchor: { sentence: 'The heron flies.', sourceUrl: page.url() } },
+        ])
+        await seedLegacyPosition(page, bookKey, 'The heron flies.')
         const initial = (await saved())!
         await page.reload()
         await enableLearningMode(page, extensionId)
@@ -496,6 +498,9 @@ test.describe('tomeshelf EPUB reader (ADR-088)', () => {
           .toBeGreaterThan(initial.touchedAt)
         await afterNextFrames(page)
         await expect(prompt).toHaveCount(0)
+        await resizeSpread(page, true, 'heron')
+        await clickWord(page, 'heron', '#tomeshelf-content p > span:not([data-tomeshelf-page-start])')
+        await expect.poll(() => readingPositionPuts(context)).toHaveLength(2)
         await page.goto(paginatedPath + query + '&resume')
         await enableLearningMode(page, extensionId)
         await expect(prompt).toBeVisible()

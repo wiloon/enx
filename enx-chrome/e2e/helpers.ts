@@ -3,6 +3,15 @@ import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { FIXTURE_ORIGIN } from './auth'
 import { scaled } from './timeout-scale'
+import { ACCOUNT_SESSION_OWNER_KEY } from '../src/lib/accountSession'
+import {
+  normalizeWhitespace,
+  storageKeyFor,
+  type BookRecord,
+  type ReadingAnchor,
+  type UserBooks,
+} from '../src/lib/readingPositions'
+import { buildReadingAnchor } from '../src/lib/readingAnchor'
 
 /**
  * Helper utilities for E2E tests
@@ -624,6 +633,8 @@ export async function mockBackendFetch(
       let languageSwitch: boolean | null = null
       let automaticAi = aiWordFallback
       let quotaLeft = dailyQuotaLeft ?? Number.MAX_SAFE_INTEGER
+      const positionPuts: ReadingPositionPut[] = []
+      ;(self as unknown as Record<string, unknown>).__enxPositionPuts = positionPuts
       ;(self as unknown as Record<string, unknown>).__enxTranslatePosts = []
       ;(self as unknown as Record<string, unknown>).__enxPronunciationPosts = []
       // The quota refusal enx-api sends a free user.
@@ -651,6 +662,14 @@ export async function mockBackendFetch(
           typeof input === 'string'
             ? input
             : ((input as Request).url ?? String(input))
+
+        if (/\/api\/reading-positions(?:[/?]|$)/.test(url)) {
+          if (init?.method !== 'PUT' || !init.body)
+            return new Response(null, { status: 405 })
+          const { bookKey, anchor } = JSON.parse(String(init.body))
+          positionPuts.push({ bookKey, anchor, receivedAt: Date.now() })
+          return Response.json({ position: anchor })
+        }
 
         if ((language || automaticAi !== undefined) && url.includes('/api/me/preferences')) {
           if (init?.method === 'PUT') {
@@ -1178,41 +1197,55 @@ export async function openSidePanel(
   return panel
 }
 
-interface StoredPosition {
-  sentence: string
-  occurredAt: number
-  touchedAt: number
+interface ReadingPositionPut {
+  bookKey: string
+  anchor: ReadingAnchor
+  receivedAt: number
 }
 
-/** The stored position of the fixture's book, for whoever is signed in. */
-export async function storedPosition(
-  context: BrowserContext,
-  bookKey: string
-): Promise<StoredPosition | null> {
-  const [sw] = context.serviceWorkers()
-  return sw.evaluate(async key => {
-    const items = await chrome.storage.local.get(null)
-    for (const [name, value] of Object.entries(items)) {
-      if (!name.startsWith('readingPositions:')) continue
-      const book = (
-        value as {
-          books: Record<
-            string,
-            {
-              position: { sentence: string; occurredAt: number }
-              touchedAt: number
-            }
-          >
-        }
-      ).books[key]
-      if (book) {
-        return {
-          sentence: book.position.sentence,
-          occurredAt: book.position.occurredAt,
-          touchedAt: book.touchedAt,
-        }
-      }
-    }
-    return null
-  }, bookKey)
+/** PUTs captured by the worker HTTP fixture, in request order. */
+export async function readingPositionPuts(context: BrowserContext) {
+  const [worker] = context.serviceWorkers()
+  return worker.evaluate(() =>
+    (self as unknown as { __enxPositionPuts: ReadingPositionPut[] }).__enxPositionPuts
+  )
+}
+
+async function legacyBookKey(context: BrowserContext) {
+  const [worker] = context.serviceWorkers()
+  const owner = await worker.evaluate(
+    async key => (await chrome.storage.session.get(key))[key],
+    ACCOUNT_SESSION_OWNER_KEY
+  )
+  expect(typeof owner).toBe('string')
+  return { worker, key: storageKeyFor(owner as string) }
+}
+
+/** Fixtures for the legacy readers. Seed from the page fixture, independently of PUTs. */
+export async function seedLegacyPosition(
+  page: Page,
+  bookKey: string,
+  sentence: string,
+  text = sentence
+) {
+  const { worker, key } = await legacyBookKey(page.context())
+  const article = normalizeWhitespace(text)
+  const anchor = buildReadingAnchor(article, article.indexOf(sentence), sentence,
+    { sourceUrl: page.url(), title: await page.title() }, Date.now() - 10_000)
+  if (!anchor) throw new Error('Invalid legacy position fixture')
+  await worker.evaluate(async ({ key, bookKey, anchor }) => {
+    const books = (await chrome.storage.local.get(key))[key] as UserBooks | undefined
+    await chrome.storage.local.set({
+      [key]: { books: { ...books?.books, [bookKey]: {
+        ...books?.books[bookKey], position: anchor, touchedAt: anchor.occurredAt,
+      } } },
+    })
+  }, { key, bookKey, anchor })
+}
+
+export async function readLegacyBook(context: BrowserContext, bookKey: string): Promise<BookRecord | undefined> {
+  const { worker, key } = await legacyBookKey(context)
+  return worker.evaluate(async ({ key, bookKey }) =>
+    ((await chrome.storage.local.get(key))[key] as UserBooks | undefined)?.books[bookKey],
+  { key, bookKey })
 }
