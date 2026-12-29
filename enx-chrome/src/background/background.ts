@@ -71,6 +71,7 @@ import { ACCOUNT_SESSION_OWNER_KEY, createAccountSession, type Invalidation } fr
 import { createReadingPositionWriter } from '@/lib/readingPositionWriter'
 import { checkAnchor, sameReadingAnchor } from '@/lib/readingPositions'
 import { createReadingPositionHandoff } from './readingPositionHandoff'
+import { createReadingPositionApi, type ReadingPositionContext } from './readingPositionApi'
 import {
   createSessionTokenSource,
   SessionChanged,
@@ -172,6 +173,8 @@ const sleep = (ms: number): Promise<void> =>
 // holds one client and mints a fresh, short-lived session JWT per API call.
 const authAdapter = selectWorkerAuth(config.auth)
 let sessionGeneration = 0
+// Refreshing the provider client after a mint failure is not an auth change.
+let authenticationGeneration = 0
 let authClientPromise: Promise<AuthClient> | null = null
 
 // ADR-095: chrome.storage.local as the key-value store the anonymous-mode
@@ -286,10 +289,15 @@ const supersedeSessionSync = () => {
   sessionSyncInFlight = null
 }
 
-const resetAuthSession = () => {
+const resetAuthClient = () => {
   supersedeSessionSync()
   authClientPromise = null
   authAdapter.invalidateSessionSnapshot()
+}
+
+const resetAuthSession = () => {
+  authenticationGeneration++
+  resetAuthClient()
 }
 
 // Thrown when a sync came back without a session Clerk confirmed is gone
@@ -300,16 +308,16 @@ class SessionSyncUnconfirmed extends Error {
   }
 }
 
-const syncAndObserveSession = async (): Promise<AuthClient> => {
+const syncAndObserveSession = async (quiet = false): Promise<AuthClient> => {
   const requested = sessionGeneration
-  const clerk = await syncSession()
+  const clerk = await syncSession(quiet)
   if (requested !== sessionGeneration) throw new SessionChanged()
   const sync = await clerk.classifySession()
   if (requested !== sessionGeneration) throw new SessionChanged()
   if (sync === 'unconfirmed') throw new SessionSyncUnconfirmed()
   await accountSession.observe(clerk.subject())
   if (requested !== sessionGeneration) throw new SessionChanged()
-  if (clerk.hasSession()) await markSignedIn()
+  if (clerk.hasSession()) await markSignedIn(quiet)
   return clerk
 }
 
@@ -319,7 +327,7 @@ const ANONYMOUS_READER_KEY = 'enx-anonymous-reader'
 // ADR-095: a first sign-in is not always an account change (no owner is
 // recorded while the session is unconfirmed), so tabs reading anonymously are
 // told when the flag is first set. Not awaited: they ask for this very sync.
-const markSignedIn = async () => {
+const markSignedIn = async (quiet: boolean) => {
   try {
     const first = !(await everSignedIn.isSet())
     await everSignedIn.mark()
@@ -328,11 +336,11 @@ const markSignedIn = async () => {
       : undefined
     if (read?.[ANONYMOUS_READER_KEY]) {
       void sendToAllTabs({ action: 'firstSignIn' }).catch(error => {
-        console.warn('[ENX] could not announce the sign-in:', error)
+        if (!quiet) console.warn('[ENX] could not announce the sign-in:', error)
       })
     }
   } catch (error) {
-    console.warn('[ENX] could not store the signed-in flag:', error)
+    if (!quiet) console.warn('[ENX] could not store the signed-in flag:', error)
   }
 }
 
@@ -349,17 +357,17 @@ const sendToAllTabs = async (message: { action: string; cause?: string }) => {
 // Session notifications can supersede a check without changing accounts. Join the
 // latest check; the request's account scope decides whether its eventual
 // identity is still safe for the original caller.
-const joinLatestCheck = (error: unknown): Promise<AuthClient> => {
-  if (error instanceof SessionChanged) return getSyncedSession()
+const joinLatestCheck = (error: unknown, quiet = false): Promise<AuthClient> => {
+  if (error instanceof SessionChanged) return getSyncedSession(quiet)
   throw error
 }
 
-const getSyncedSession = (): Promise<AuthClient> => {
+const getSyncedSession = (quiet = false): Promise<AuthClient> => {
   const pending = pendingSessionSync
-  if (pending) return pending.catch(joinLatestCheck)
+  if (pending) return pending.catch(error => joinLatestCheck(error, quiet))
   if (!sessionSyncInFlight) {
-    const current = syncAndObserveSession()
-      .catch(joinLatestCheck)
+    const current = syncAndObserveSession(quiet)
+      .catch(error => joinLatestCheck(error, quiet))
       .finally(() => {
         if (sessionSyncInFlight === current) sessionSyncInFlight = null
       })
@@ -370,7 +378,7 @@ const getSyncedSession = (): Promise<AuthClient> => {
 
 let pendingSessionSync: Promise<AuthClient> | null = null
 
-const syncSession = async (): Promise<AuthClient> => {
+const syncSession = async (quiet: boolean): Promise<AuthClient> => {
   const requested = sessionGeneration
   let clerk = await getAuthClient()
   if (requested !== sessionGeneration) throw new SessionChanged()
@@ -387,7 +395,7 @@ const syncSession = async (): Promise<AuthClient> => {
     clerk = await getAuthClient()
     if (requested !== sessionGeneration) throw new SessionChanged()
     if (clerk.hasSession()) {
-      swlog(
+      if (!quiet) swlog(
         `clerk session recovered on retry ${attempt} ` +
           `(+${Date.now() - WORKER_BOOTED_AT}ms since worker boot)`
       )
@@ -395,7 +403,7 @@ const syncSession = async (): Promise<AuthClient> => {
     }
   }
 
-  swlog(
+  if (!quiet) swlog(
     `clerk session still empty after ${SESSION_SYNC_RETRY_DELAYS_MS.length} ` +
       `retries (+${Date.now() - WORKER_BOOTED_AT}ms since worker boot)`,
     'warn'
@@ -411,7 +419,7 @@ const GET_TOKEN_RETRY_DELAYS_MS =
 const makeSessionTokenSource = () =>
   createSessionTokenSource({
     getSyncedClerk: getSyncedSession,
-    resetClerkSession: resetAuthSession,
+    resetClerkSession: resetAuthClient,
     capture: () => accountSession.capture(),
     sleep,
     swlog,
@@ -419,7 +427,8 @@ const makeSessionTokenSource = () =>
   })
 let sessionTokenSource = makeSessionTokenSource()
 
-const getSessionToken = (opts?: { forceRefresh?: boolean; synced?: AuthClient }) => sessionTokenSource.getSessionToken(opts)
+const getSessionToken: typeof sessionTokenSource.getSessionToken = opts =>
+  sessionTokenSource.getSessionToken(opts)
 
 const isSignedIn = async (): Promise<boolean> => {
   try {
@@ -599,6 +608,7 @@ authAdapter.registerSessionChangeListener({
     return syncAndObserveSession()
   },
   onChange: pending => {
+    authenticationGeneration++
     supersedeSessionSync()
     // A provider may start a new observation before its earlier one settles.
     // Even a rejected earlier observation must join the currently pending one.
@@ -655,6 +665,8 @@ export type ApiRequestResult = {
   retryAfterMs?: number
   // fetch itself failed, so there was no response at all.
   networkError?: boolean
+  // A scoped request lost its initiating account or session.
+  fenced?: true
 }
 
 // The session flags a message handler passes on from a failed request, so
@@ -679,16 +691,24 @@ export interface ApiRequestPolicy {
   gatewayRetry?: boolean
   // An operation admitted before entering this helper can supply its fence.
   current?: () => boolean
+  privateRequest?: { owner: string; route: 'reading-positions' }
 }
 
 const isNetworkFailure = (error: unknown): boolean =>
   error instanceof TypeError && error.message.includes('Failed to fetch')
 
+// Capture at receipt, before awaiting or queuing work for the initiating owner.
+export const captureReadingPositionContext = (owner: string): ReadingPositionContext => {
+  const sameAccount = accountSession.capture()
+  const generation = authenticationGeneration
+  return { owner, current: () => sameAccount() && generation === authenticationGeneration }
+}
+
 // API request helper
 export const makeApiRequest = async (
   endpoint: string,
   options: RequestInit = {},
-  { retry = false, gatewayRetry = true, current = () => true }: ApiRequestPolicy = {}
+  { retry = false, gatewayRetry = true, current = () => true, privateRequest }: ApiRequestPolicy = {}
 ): Promise<ApiRequestResult> => {
   // An API call proves the worker is alive; refresh the heartbeat so the next
   // cold boot can report how long this instance had been gone (swlog.ts).
@@ -696,7 +716,7 @@ export const makeApiRequest = async (
 
   // ADR-095: a browser that never signed in has no session to lose, so an
   // account request is refused quietly, with no session-expired broadcast.
-  if (await learningAccess.isAnonymous()) {
+  if (!privateRequest && await learningAccess.isAnonymous()) {
     return {
       success: false,
       error: 'Your session has expired. Please login again.',
@@ -714,29 +734,33 @@ export const makeApiRequest = async (
   // sync (#743): its token and account scope come from the account it
   // settled on, never from the stale client.
   const pending = pendingSessionSync
+  const join = (error: unknown) => joinLatestCheck(error, Boolean(privateRequest))
   const synced = pending
-    ? await pending.catch(joinLatestCheck).catch(() => undefined)
+    ? await pending.catch(join).catch(() => undefined)
     : undefined
   const requestIsCurrent = accountSession.capture()
   const requestGeneration = accountSession.generation()
   // A response that lands while a session change is being synced is applied
   // only once that sync has said whose session it is now.
-  const responseIsCurrent = async () => {
+  const waitForSessionChange = async () => {
     const pending = pendingSessionSync
-    if (pending) await pending.catch(joinLatestCheck).catch(() => {})
-    return current() && requestIsCurrent()
+    if (pending) await pending.catch(join).catch(() => {})
   }
+  const assertCurrent = () => {
+    if (!current() || !requestIsCurrent()) throw new SessionChanged()
+  }
+  const report = (outcome: string) => swlog(`${privateRequest?.route}: ${outcome}`)
   let forceRefresh = false
   const waitToRetry = createRetryWaiter({
     policy: { retry, gatewayRetry },
     endpoint,
     sleep,
-    log: swlog,
+    log: privateRequest ? () => report('retrying') : swlog,
   })
 
   try {
     for (let attempt = 1; ; attempt++) {
-      if (!current() || !requestIsCurrent()) throw new SessionChanged()
+      assertCurrent()
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         // Every call carries the user's UTC offset so the server can file
@@ -753,6 +777,7 @@ export const makeApiRequest = async (
       const session = await getSessionToken({
         forceRefresh,
         synced: attempt === 1 ? synced : undefined,
+        scope: privateRequest && { owner: privateRequest.owner, current, report },
       })
       const token = session.token
       const withoutToken = outcomeWithoutToken(session.recheck ?? session.sync)
@@ -761,7 +786,7 @@ export const makeApiRequest = async (
           ? { phase: 'before-send', token: true }
           : { phase: 'before-send', token: false, withoutToken }
       )
-      if (outcome !== 'send') {
+      if (outcome !== 'send' && !privateRequest) {
         swlog(
           `no session token for ${options.method ?? 'GET'} ${endpoint}: ` +
             `${session.failedMints} failed getToken() attempts` +
@@ -773,9 +798,14 @@ export const makeApiRequest = async (
           'warn'
         )
       }
-      if (!(await responseIsCurrent()) || !session.isCurrent())
-        throw new SessionChanged()
+      await waitForSessionChange()
+      assertCurrent()
+      if (!session.isCurrent()) throw new SessionChanged()
       if (!token) {
+        if (privateRequest) {
+          report('no session token')
+          return { success: false }
+        }
         if (outcome === 'transient') {
           return { success: false, error: SIGN_IN_SERVICE_UNREACHABLE_MESSAGE }
         }
@@ -793,18 +823,22 @@ export const makeApiRequest = async (
           headers,
         })
       } catch (error) {
+        if (privateRequest) assertCurrent()
         if (
-          isNetworkFailure(error) &&
+          (privateRequest || isNetworkFailure(error)) &&
           (await waitToRetry('network failure', 'network failure'))
         ) {
           continue
         }
-        throw error
+        if (!privateRequest) throw error
+        report('network failure')
+        return { success: false, networkError: true }
       }
 
-      if (!(await responseIsCurrent())) throw new SessionChanged()
+      await waitForSessionChange()
+      assertCurrent()
 
-      console.log(
+      if (!privateRequest) console.log(
         `API response status: ${response.status} ${response.statusText}`
       )
 
@@ -819,23 +853,28 @@ export const makeApiRequest = async (
           // problem ("invalid token"); log it plus how long the worker has
           // been up (a real logout can 401 with a token too, but not right
           // after other calls in the same worker succeeded).
-          const body = await response.text().catch(() => '')
-          if (!(await responseIsCurrent())) throw new SessionChanged()
-          swlog(
-            `401 from ${endpoint}: ` +
-              `forceRefresh=${forceRefresh}, attempt=${attempt}, ` +
-              `+${Date.now() - WORKER_BOOTED_AT}ms since worker boot; body=${body.slice(0, 200)}`,
-            'warn'
-          )
+          if (!privateRequest) {
+            const body = await response.text().catch(() => '')
+            await waitForSessionChange()
+            assertCurrent()
+            swlog(
+              `401 from ${endpoint}: ` +
+                `forceRefresh=${forceRefresh}, attempt=${attempt}, ` +
+                `+${Date.now() - WORKER_BOOTED_AT}ms since worker boot; body=${body.slice(0, 200)}`,
+              'warn'
+            )
+          }
 
           if (sessionOutcome === 'replayWithFreshToken') {
-            swlog('retrying once with a force-refreshed Clerk token', 'warn')
+            if (privateRequest) report('refreshing rejected credential')
+            else swlog('retrying once with a force-refreshed Clerk token', 'warn')
             forceRefresh = true
             continue
           }
 
           // An enx-api 401 alone never ends the session (#686, #688).
-          swlog(
+          if (privateRequest) report('refreshed credential rejected')
+          else swlog(
             `session unverified: ${endpoint} refused the freshly minted ` +
               `Clerk token …${token.slice(-8)}; keeping the account session`,
             'warn'
@@ -848,8 +887,9 @@ export const makeApiRequest = async (
           }
         }
 
-        // An opted-in server error is replayed before its body is read.
+        // A scoped client needs to classify the disabled response before retrying.
         if (
+          !privateRequest &&
           await waitToRetry(
             classifyStatus(response.status),
             `HTTP ${response.status}`
@@ -871,6 +911,14 @@ export const makeApiRequest = async (
           body,
           retryAfter: response.headers?.get('Retry-After') ?? null,
         })
+        if (privateRequest) {
+          await waitForSessionChange()
+          assertCurrent()
+          const disabled = response.status === 503 && result.code === 'feature_disabled'
+          if (!disabled && await waitToRetry(classifyStatus(response.status), 'server failure')) continue
+          report(disabled ? 'feature disabled' : 'HTTP failure')
+          return result
+        }
         if (await waitToRetry(event, 'gateway 503')) continue
 
         // Returned directly (not thrown) so response.status survives into
@@ -880,15 +928,28 @@ export const makeApiRequest = async (
         return result
       }
 
-      if (forceRefresh) {
+      if (forceRefresh && !privateRequest) {
         swlog(`${endpoint} succeeded after force-refreshing the Clerk token`)
       }
-      const data = await response.json()
-      if (!(await responseIsCurrent())) throw new SessionChanged()
-      console.log('API response data:', data)
+      const data = await response.json().catch(error => {
+        if (!privateRequest) throw error
+        return undefined
+      })
+      await waitForSessionChange()
+      assertCurrent()
+      if (privateRequest) report(data === undefined ? 'malformed JSON' : 'HTTP success')
+      else console.log('API response data:', data)
       return { success: true, data }
     }
   } catch (error) {
+    if (privateRequest) {
+      if (error instanceof SessionChanged) {
+        report('request fenced')
+        return { success: false, fenced: true }
+      }
+      report('request failed')
+      return { success: false }
+    }
     console.error('API request failed:', error)
 
     // A request the account fence stopped (#236): its session was lost
@@ -931,6 +992,8 @@ export const makeApiRequest = async (
     }
   }
 }
+
+export const readingPositionApi = createReadingPositionApi(makeApiRequest)
 
 // ADR-047 Decision 1: a fresh install lands on enx-ui's /welcome. A user who
 // came from /welcome to the store still has it open, so switch back to it.
