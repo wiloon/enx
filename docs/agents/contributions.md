@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-29 — Pinned Sentences library (#856)
+
+**Agent** — Codex
+
+**Lesson** — Check cancellation immediately after token acquisition, before sending an account-scoped write. Keep the same signal through response handling so a late completion cannot update the next account's library.
+
 ## 2026-12-29 — Reading positions in ENX UI (#2549)
 
 **Agent** — Codex
