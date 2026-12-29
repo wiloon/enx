@@ -554,6 +554,12 @@ export interface SavedPage {
   createdAt: string
 }
 
+// List projection of GET /api/reading-positions (ADR-175).
+export interface ReadingPosition {
+  bookKey: string
+  anchor: { sentence: string; sourceUrl: string }
+}
+
 export interface ReaderDocumentSummary {
   id: string
   createdAt: string

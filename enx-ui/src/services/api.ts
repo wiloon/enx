@@ -27,6 +27,7 @@ import {
   FeedbackKind,
   FeedbackStatus,
   ReaderDocument,
+  ReadingPosition,
   ReferralClaimData,
   ReferralMeData,
   ReferralOffer,
@@ -153,7 +154,8 @@ export class ApiService {
 
   private async makeRequest<T>(
     endpoint: string,
-    options: RequestInit = {}
+    options: RequestInit = {},
+    { logErrors = true } = {}
   ): Promise<ApiResponse<T>> {
     if (this.accountDisabled) {
       return { success: false, error: ACCOUNT_DISABLED_MESSAGE }
@@ -185,7 +187,7 @@ export class ApiService {
         ...options,
         headers,
       }).catch((error) => {
-        console.error('API request got no answer:', error)
+        if (logErrors) console.error('API request got no answer:', error)
         throw new Error(UNREACHABLE_MESSAGE)
       })
 
@@ -223,7 +225,7 @@ export class ApiService {
         data,
       }
     } catch (error) {
-      console.error('API request failed:', error)
+      if (logErrors) console.error('API request failed:', error)
       return {
         success: false,
         error: error instanceof Error ? error.message : 'Unknown error',
@@ -843,6 +845,17 @@ export class ApiService {
 
   async listSavedPages(): Promise<ApiResponse<{ pages: SavedPage[] }>> {
     return this.makeRequest('/api/saved-pages')
+  }
+
+  async listReadingPositions(
+    signal: AbortSignal
+  ): Promise<ApiResponse<{ positions: ReadingPosition[] }>> {
+    return this.makeRequest(
+      '/api/reading-positions',
+      { method: 'GET', signal, cache: 'no-store' },
+      // Even a JSON parse error can contain part of a private reading anchor.
+      { logErrors: false }
+    )
   }
 
   async deleteSavedPage(

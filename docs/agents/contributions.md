@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-29 — Reading positions in ENX UI (#2549)
+
+**Agent** — Codex
+
+**Lesson** — Key the reading-position query by auth subject and pass its abort signal to the API client. Use the server's row order and each anchor's chapter URL, since timestamps and grouped book keys describe different things.
+
 ## 2026-12-29 — Authenticated pinned sentences (#2569)
 
 **Agent** — Codex

@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import AppSidebar from '../AppSidebar'
 import { SITE } from '@/lib/site'
+import { setRuntimeEnv } from '@/test/runtimeEnv'
 
 const mockPathname = jest.fn()
 jest.mock('next/navigation', () => ({
@@ -20,8 +21,27 @@ jest.mock('../SidebarVersions', () => ({
 
 beforeEach(() => {
   jest.clearAllMocks()
+  setRuntimeEnv({})
   mockUseIsAdmin.mockReturnValue({ isAdmin: false, isLoading: false })
 })
+
+it.each(['desktop', 'drawer'])(
+  'gates Reading Positions in the %s navigation',
+  (surface) => {
+    mockPathname.mockReturnValue('/reading-positions')
+    const onNavigate = surface === 'drawer' ? jest.fn() : undefined
+    const { rerender } = render(<AppSidebar onNavigate={onNavigate} />)
+    expect(
+      screen.queryByRole('link', { name: 'Reading Positions' })
+    ).not.toBeInTheDocument()
+
+    setRuntimeEnv({ ENX_READING_POSITIONS_ENABLED: 'true' })
+    rerender(<AppSidebar onNavigate={onNavigate} />)
+    expect(
+      screen.getByRole('link', { name: 'Reading Positions', current: 'page' })
+    ).toHaveAttribute('href', '/reading-positions')
+  }
+)
 
 it('offers the public Help center from the app navigation', () => {
   mockPathname.mockReturnValue('/app')
