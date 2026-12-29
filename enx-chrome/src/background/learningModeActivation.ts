@@ -410,14 +410,16 @@ export function createLearningModeActivation(
           }
         },
         async showOnBadge(_tabId: number, status: LearningModeStatus) {
-          if (!outcome) {
+          const currentOutcome = outcome
+          if (!currentOutcome) {
             await claim(id, action, () => showOnBadge?.(tabId, status))
           } else {
             await whenCurrent(
               id,
               action,
               () => showOnBadge?.(tabId, status),
-              async () => (await eligibility(id, action, outcome)) === 'document'
+              async () =>
+                (await eligibility(id, action, currentOutcome)) === 'document'
             )
           }
         },
@@ -467,7 +469,9 @@ export function createLearningModeActivation(
       ) {
         return { identity: 'invalid' }
       }
-      const identity = action.approval ? 'verified' : 'unknown'
+      const identity: 'verified' | 'unknown' = action.approval
+        ? 'verified'
+        : 'unknown'
       if (operation === 'status') return { status: await readStatus(id, action) }
       if (operation === 'stop') return { stop: await stop(id, action) }
       if (operation === 'enable') {
@@ -492,7 +496,7 @@ export function createLearningModeActivation(
       const published = await whenCurrent(
         id,
         action,
-        () => ({
+        (): ActivationReply => ({
           epoch,
           identity,
           result: { ...reported, eligibility: checked },
