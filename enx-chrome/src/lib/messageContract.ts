@@ -200,11 +200,11 @@ export interface BackgroundExchanges {
   >
   resumeReadingPosition: Exchange<
     ByType<'resumeReadingPosition', { offer: string }>,
-    { ok: boolean }
+    { ok: boolean; code?: 'disabled' }
   >
   clearReadingPositionHandoff: Exchange<
     ByType<'clearReadingPositionHandoff'>,
-    { ok: boolean }
+    { ok: boolean; code?: 'disabled' }
   >
   flushReadingPositions: Exchange<ByType<'flushReadingPositions'>, WriteResult>
   reportReadingProgress: Exchange<

@@ -34,6 +34,7 @@ const onMessage = (chrome.runtime.onMessage.addListener as jest.Mock).mock
   sendResponse: (response: unknown) => void
 ) => boolean
 const [closeTab] = (chrome.tabs.onRemoved.addListener as jest.Mock).mock.calls[0]
+const [updateTab] = (chrome.tabs.onUpdated.addListener as jest.Mock).mock.calls[0]
 
 const BOOK = 'https://standardebooks.org/ebooks/a/b/text/single-page'
 const OTHER_BOOK = 'https://example.com/another-book'
@@ -45,6 +46,7 @@ const KEY_B = 'readingPositions:user-b'
 
 let signedInAs: string | null
 let local: Record<string, unknown>
+let session: Record<string, unknown>
 let failingSets: number
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const bytesOf = (key: string) =>
@@ -104,15 +106,20 @@ const settle = async <T>(pending: Promise<T>) => {
 
 type Books = Record<
   string,
-  { position: { sentence: string }; touchedAt: number }
+  {
+    position?: { sentence: string }
+    pins?: { id: string; anchor: { sentence: string } }[]
+    touchedAt: number
+  }
 >
 const storedBooks = (key = KEY_A) =>
   (local[key] as { books: Books } | undefined)?.books
 const storedSentence = (bookKey = BOOK, key = KEY_A) =>
-  storedBooks(key)?.[bookKey]?.position.sentence
+  storedBooks(key)?.[bookKey]?.position?.sentence
 
 afterEach(() => {
   delete process.env.VITE_PINNED_SENTENCES_ENABLED
+  delete process.env.VITE_READING_POSITIONS_ENABLED
 })
 
 beforeEach(() => {
@@ -129,7 +136,7 @@ beforeEach(() => {
     getToken: async () => (signedInAs ? 'jwt' : null),
     classifySession: async () => (signedInAs ? 'present' : 'unconfirmed'),
   }))
-  const session: Record<string, unknown> = {}
+  session = {}
   ;(chrome.storage.session.get as jest.Mock).mockImplementation(
     async (key: string) => ({ [key]: session[key] })
   )
@@ -177,6 +184,7 @@ afterEach(() => {
 describe('pinned sentences', () => {
   beforeEach(() => {
     process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+    process.env.VITE_READING_POSITIONS_ENABLED = 'true'
     ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
       { id: 1, windowId: 2, active: false, splitViewId: 3, url: OTHER_BOOK },
       { id: 2, windowId: 2, active: true, splitViewId: 3 },
@@ -377,6 +385,9 @@ describe('pinned sentences', () => {
 })
 
 describe('chapter reading position handoff', () => {
+  beforeEach(() => {
+    process.env.VITE_READING_POSITIONS_ENABLED = 'true'
+  })
   const position = anchor('A sentence in chapter five.', 200, CHAPTER_5)
   const origin = { url: `${CHAPTER_2}?utm_source=feed#start`, documentId: 'origin', frameId: 0 }
   const arrival = { url: CHAPTER_5, documentId: 'arrival', frameId: 0 }
@@ -495,6 +506,9 @@ describe('chapter reading position handoff', () => {
 })
 
 describe('recording a reading position', () => {
+  beforeEach(() => {
+    process.env.VITE_READING_POSITIONS_ENABLED = 'true'
+  })
   it('writes the anchor under the signed-in user and the book key once the 2 s debounce ends', async () => {
     const pending = record(BOOK, anchor('It was a dark night.', 100))
 
@@ -572,6 +586,7 @@ describe('recording a reading position', () => {
 
 describe('rejected actions keep the previous position', () => {
   beforeEach(async () => {
+    process.env.VITE_READING_POSITIONS_ENABLED = 'true'
     await settle(record(BOOK, anchor('The previous sentence.', 100)))
   })
 
@@ -677,6 +692,9 @@ describe('rejected actions keep the previous position', () => {
 })
 
 describe('accounts', () => {
+  beforeEach(() => {
+    process.env.VITE_READING_POSITIONS_ENABLED = 'true'
+  })
   it('records and shows nothing while signed out', async () => {
     signedInAs = null
 
@@ -713,6 +731,7 @@ describe('the 20-book cap', () => {
   const bookUrl = (n: number) => `https://example.com/book-${n}`
 
   beforeEach(async () => {
+    process.env.VITE_READING_POSITIONS_ENABLED = 'true'
     for (let n = 1; n <= 20; n++) {
       await settle(record(bookUrl(n), anchor(`Book ${n}.`, n, bookUrl(n))))
     }
@@ -754,6 +773,7 @@ describe('the 20-book cap', () => {
 })
 
 it('logs neither the sentence nor the page address', async () => {
+  process.env.VITE_READING_POSITIONS_ENABLED = 'true'
   const sentence = 'A private sentence about Mr. Darcy.'
   failingSets = 1
 
@@ -768,4 +788,205 @@ it('logs neither the sentence nor the page address', async () => {
   expect(logged).not.toContain('Mr. Darcy')
   expect(logged).not.toContain('standardebooks.org')
   expect(JSON.stringify(local.enxSwLog ?? [])).not.toContain('Mr. Darcy')
+})
+
+describe('feature flag gates', () => {
+  const seededPosition = anchor('Seeded position.', 200)
+  const seededPin = { id: 'seeded-pin', anchor: anchor('Seeded pin.', 150) }
+  const seededHandoff = {
+    token: 'seeded-offer',
+    owner: 'user-a',
+    from: { url: CHAPTER_2, bookKey: CHAPTER_BOOK, tabId: 1, documentId: 'doc-1' },
+    anchor: anchor('Chapter handoff.', 180, CHAPTER_5),
+    navigating: false,
+  }
+
+  const seed = () => {
+    local[KEY_A] = {
+      books: {
+        [BOOK]: { position: seededPosition, pins: [seededPin], touchedAt: 1000 },
+      },
+    }
+    session['readingPositionHandoff:1'] = clone(seededHandoff)
+    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
+      { id: 1, windowId: 2, active: true, url: BOOK },
+    ])
+    jest.mocked(chrome.scripting.executeScript).mockResolvedValue([
+      { frameId: 0, documentId: 'doc-1' },
+    ])
+    jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, msg) =>
+      msg.action === 'getReadingDocument'
+        ? { bookKey: BOOK, sourceUrl: BOOK }
+        : { success: true }
+    )
+  }
+
+  it.each([
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ])(
+    'gates snapshots and jump variants for pins=%s, positions=%s',
+    async (pinsOn, positionsOn) => {
+      process.env.VITE_PINNED_SENTENCES_ENABLED = String(pinsOn)
+      process.env.VITE_READING_POSITIONS_ENABLED = String(positionsOn)
+      seed()
+      jest.clearAllMocks()
+
+      const snapshot = await send({ type: 'getReadingSnapshot' }, 1, panelSender)
+      if (!pinsOn && !positionsOn) {
+        expect(snapshot).toBeNull()
+        expect(chrome.storage.local.get).not.toHaveBeenCalled()
+        expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+        expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
+      } else {
+        expect(snapshot).toEqual({
+          owner: 'user-a',
+          documentId: 'doc-1',
+          bookKey: BOOK,
+          sourceUrl: BOOK,
+          position: positionsOn ? seededPosition : null,
+          pins: pinsOn ? [seededPin] : [],
+        })
+      }
+
+      jest.clearAllMocks()
+      const positionJump = await send(
+        {
+          type: 'jumpToReadingAnchor',
+          owner: 'user-a',
+          bookKey: BOOK,
+          documentId: 'doc-1',
+          position: seededPosition,
+        },
+        1,
+        panelSender
+      )
+      expect(positionJump).toEqual({ success: positionsOn })
+      if (!positionsOn) {
+        expect(chrome.storage.local.get).not.toHaveBeenCalled()
+        expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+        expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
+      }
+
+      jest.clearAllMocks()
+      const pinJump = await send(
+        {
+          type: 'jumpToReadingAnchor',
+          owner: 'user-a',
+          bookKey: BOOK,
+          documentId: 'doc-1',
+          pinId: seededPin.id,
+        },
+        1,
+        panelSender
+      )
+      expect(pinJump).toEqual({ success: pinsOn })
+      if (!pinsOn) {
+        expect(chrome.storage.local.get).not.toHaveBeenCalled()
+        expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
+        expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
+      }
+    }
+  )
+
+  it.each([false, true])(
+    'rejects position messages and skips lifecycle hooks without accessing or purging data when positions are off (pins=%s)',
+    async pinsOn => {
+      process.env.VITE_PINNED_SENTENCES_ENABLED = String(pinsOn)
+      process.env.VITE_READING_POSITIONS_ENABLED = 'false'
+      seed()
+      const localBefore = clone(local)
+      const sessionBefore = clone(session)
+      jest.clearAllMocks()
+
+      expect(await record(BOOK, anchor('Ignored.', 500))).toEqual({
+        ok: false,
+        code: 'disabled',
+      })
+      expect(await send({ type: 'flushReadingPositions' })).toEqual({
+        ok: false,
+        code: 'disabled',
+      })
+      expect(
+        await send(
+          { type: 'openReadingPosition', bookKey: CHAPTER_BOOK },
+          1,
+          { url: CHAPTER_2, documentId: 'doc-1', frameId: 0 }
+        )
+      ).toEqual({ ok: false, code: 'disabled' })
+      expect(
+        await send(
+          { type: 'resumeReadingPosition', offer: 'seeded-offer' },
+          1,
+          { url: CHAPTER_2, documentId: 'doc-1', frameId: 0 }
+        )
+      ).toEqual({ ok: false, code: 'disabled' })
+      expect(
+        await send(
+          { type: 'clearReadingPositionHandoff' },
+          1,
+          { url: CHAPTER_5, documentId: 'doc-2', frameId: 0 }
+        )
+      ).toEqual({ ok: false, code: 'disabled' })
+
+      updateTab(1, { url: OTHER_BOOK })
+      closeTab(1)
+      signedInAs = null
+      await send({ type: 'accountSignedOut' })
+      await jest.advanceTimersByTimeAsync(2500)
+
+      expect(local).toEqual(localBefore)
+      expect(session['readingPositionHandoff:1']).toEqual(
+        sessionBefore['readingPositionHandoff:1']
+      )
+      expect(chrome.storage.local.get).not.toHaveBeenCalled()
+      expect(chrome.storage.local.set).not.toHaveBeenCalled()
+      expect(chrome.tabs.update).not.toHaveBeenCalled()
+    }
+  )
+
+  it('pins-only pins and unpins without writing reading positions or evicting books', async () => {
+    process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+    process.env.VITE_READING_POSITIONS_ENABLED = 'false'
+    const books: Record<string, unknown> = {
+      [BOOK]: { position: seededPosition, pins: [seededPin], touchedAt: 1000 },
+    }
+    for (let i = 1; i <= 19; i++) {
+      const url = `https://example.com/book-${i}`
+      books[url] = { position: anchor(`Book ${i}.`, i, url), touchedAt: i }
+    }
+    local[KEY_A] = { books }
+    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
+      { id: 1, windowId: 2, active: true, url: BOOK },
+    ])
+
+    const pinned = await pin()
+    expect(pinned).toMatchObject({ ok: true, pinId: expect.any(String) })
+    expect(storedBooks()?.[BOOK]).toEqual({
+      position: seededPosition,
+      touchedAt: 1000,
+      pins: [
+        seededPin,
+        { id: pinned.pinId, anchor: { ...capturedSource().anchor, occurredAt: 300 } },
+      ],
+    })
+
+    const newBookSource = {
+      ...capturedSource(anchor('Fresh book pin.', 100, OTHER_BOOK)),
+      bookKey: OTHER_BOOK,
+    }
+    const pinnedNew = await pin(newBookSource)
+    expect(pinnedNew).toMatchObject({ ok: true, pinId: expect.any(String) })
+    expect(Object.keys(storedBooks() ?? {})).toHaveLength(21)
+    expect(storedBooks()?.[OTHER_BOOK]?.position).toBeUndefined()
+
+    expect(await unpin(pinned.pinId)).toEqual({ ok: true })
+    expect(storedBooks()?.[BOOK]).toEqual({
+      position: seededPosition,
+      touchedAt: 1000,
+      pins: [seededPin],
+    })
+  })
 })

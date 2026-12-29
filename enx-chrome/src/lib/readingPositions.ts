@@ -24,7 +24,7 @@ export interface PinnedSentence {
 }
 
 export interface BookRecord {
-  position: ReadingAnchor
+  position?: ReadingAnchor
   pins?: PinnedSentence[]
   /** Last open or write, epoch ms; the least recent book is evicted first. */
   touchedAt: number

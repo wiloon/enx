@@ -39,11 +39,11 @@ export interface ReadingPositionWriterDeps {
 }
 
 export type WriteFailure =
-  AnchorRejection | 'signed-out' | 'storage-full' | 'write-failed'
+  AnchorRejection | 'disabled' | 'signed-out' | 'storage-full' | 'write-failed'
 
 type Failure<Code extends string> = { ok: false; code: Code }
 export type WriteResult = { ok: true } | Failure<WriteFailure>
-type PinFailure = WriteFailure | 'disabled' | 'unavailable'
+type PinFailure = WriteFailure | 'unavailable'
 export type UnpinResult = { ok: true } | Failure<PinFailure>
 export type PinResult =
   { ok: true; pinId: string } | Failure<PinFailure | 'pin-limit'>
@@ -55,7 +55,7 @@ interface AccountFence {
 
 export type OpenResult =
   | { ok: true; position: ReadingAnchor | null }
-  | { ok: false; code: 'signed-out' }
+  | { ok: false; code: 'disabled' | 'signed-out' }
 
 interface Pending {
   userId: string
@@ -130,15 +130,24 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     bookKey: string,
     anchor: ReadingAnchor,
     id: string,
-    account: AccountFence
+    account: AccountFence,
+    opts: { updatePosition?: boolean } = {}
   ) =>
     mutate<PinResult>(
       userId,
       books => {
-        const pins = books.books[bookKey]?.pins ?? []
+        const book = books.books[bookKey]
+        const pins = book?.pins ?? []
         if (pins.length >= 100)
           return { result: { ok: false, code: 'pin-limit' } }
-        const next = withPosition(books, bookKey, anchor, now())
+        const next = opts.updatePosition
+          ? withPosition(books, bookKey, anchor, now())
+          : {
+              books: {
+                ...books.books,
+                [bookKey]: { ...book, touchedAt: book?.touchedAt ?? now() },
+              },
+            }
         if (!next.books[bookKey])
           return { result: { ok: false, code: 'write-failed' } }
         next.books[bookKey].pins = [...pins, { id, anchor }]
@@ -151,12 +160,22 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     userId: string,
     bookKey: string,
     id: string,
-    account: AccountFence
+    account: AccountFence,
+    opts: { touchRecency?: boolean } = {}
   ) =>
     mutate<UnpinResult>(
       userId,
       current => {
-        const next = withOpened(current, bookKey, now())
+        const next = opts.touchRecency
+          ? withOpened(current, bookKey, now())
+          : current.books[bookKey]
+            ? {
+                books: {
+                  ...current.books,
+                  [bookKey]: { ...current.books[bookKey] },
+                },
+              }
+            : null
         const pins = next?.books[bookKey].pins
         if (!next || !pins?.some(pin => pin.id === id)) {
           return { result: { ok: false, code: 'unavailable' } }
@@ -243,14 +262,16 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     if (!userId) return { ok: false, code: 'signed-out' }
     if (typeof bookKey !== 'string') return { ok: true, position: null }
     return serialized(async () => {
-      const opened = withOpened(await readBooks(userId), bookKey, now())
+      const books = await readBooks(userId)
+      if (!books.books[bookKey]?.position) return { ok: true, position: null }
+      const opened = withOpened(books, bookKey, now())
       if (!opened) return { ok: true, position: null }
       try {
         await storage.set(storageKeyFor(userId), opened)
       } catch {
         console.warn('Reading position recency not saved: write-failed')
       }
-      return { ok: true, position: opened.books[bookKey].position }
+      return { ok: true, position: opened.books[bookKey].position ?? null }
     })
   }
 

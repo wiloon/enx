@@ -21,6 +21,7 @@ import { loadWorkerSdk } from './sentrySdk'
 import { createEnvelopeForwarder } from './sentryForwarder'
 import { readBuildEnv } from '@/config/buildEnv'
 import { pinnedSentencesEnabled } from '@/config/pinnedSentences'
+import { readingPositionsEnabled } from '@/config/readingPositions'
 import {
   createDictionaryCache,
   openDictionaryCache,
@@ -575,7 +576,9 @@ const makeAccountSession = () =>
       await Promise.all([
         notifyAccountChange(cause),
         pendingPreferencePublication,
-        readingPositionHandoff.clearAccount().catch(() => {}),
+        ...(readingPositionsEnabled()
+          ? [readingPositionHandoff.clearAccount().catch(() => {})]
+          : []),
       ])
     },
   })
@@ -1118,7 +1121,7 @@ chrome.tabs.onActivated.addListener(({ tabId, windowId }) =>
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   const loading = changeInfo.status === 'loading'
   if (loading || changeInfo.url) learningModeActivation.invalidateTab(tabId)
-  if (changeInfo.url) {
+  if (changeInfo.url && readingPositionsEnabled()) {
     void readingPositionHandoff.changedUrl(tabId, changeInfo.url).catch(() => {})
   }
   if (!loading) return
@@ -1232,7 +1235,9 @@ export async function clearTabSidePanelSession(
 
 chrome.tabs.onRemoved.addListener(tabId => {
   learningModeActivation.invalidateTab(tabId)
-  void readingPositionHandoff.clearTab(tabId).catch(() => {})
+  if (readingPositionsEnabled()) {
+    void readingPositionHandoff.clearTab(tabId).catch(() => {})
+  }
   clearTabSidePanelSession(tabId).catch(error =>
     console.warn('Failed to clear side panel state for closed tab:', error)
   )
@@ -1505,35 +1510,46 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         // ADR-081/082: tabs send each action at once; the writer debounces.
         case 'recordReadingPosition':
+          if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
           return await readingPositions.record(request.bookKey, request.anchor)
 
         case 'readingDocumentChanged':
-          return { success: topFrameTabId(sender) !== undefined }
+          return {
+            success:
+              (readingPositionsEnabled() || pinnedSentencesEnabled()) &&
+              topFrameTabId(sender) !== undefined,
+          }
 
         case 'getReadingSnapshot': {
+          const positionsOn = readingPositionsEnabled()
+          const pinsOn = pinnedSentencesEnabled()
+          if (!positionsOn && !pinsOn) return null
           const reading = await readPanelReading(sender)
           if (!reading?.account.current()) return null
           const { page, book, owner } = reading
           return {
             ...page,
             owner,
-            position: book?.position ?? null,
-            pins: pinnedSentencesEnabled() ? book?.pins ?? [] : [],
+            position: positionsOn ? book?.position ?? null : null,
+            pins: pinsOn ? book?.pins ?? [] : [],
           }
         }
 
         case 'jumpToReadingAnchor': {
           const failed = { success: false }
+          const isPin = request.pinId !== undefined
+          if (isPin ? !pinnedSentencesEnabled() : !readingPositionsEnabled()) {
+            return failed
+          }
           const reading = await readPanelReading(sender)
           if (!reading?.account.current()) return failed
           const { account, tabId, page, book, owner } = reading
           const { bookKey, documentId } = page
           if (request.owner !== owner || request.bookKey !== bookKey ||
               request.documentId !== documentId) return failed
-          const isPin = request.pinId !== undefined
           const anchor = !isPin
             ? book?.position
-            : pinnedSentencesEnabled() && book?.pins?.find(pin => pin.id === request.pinId)?.anchor
+            : book?.pins?.find(pin => pin.id === request.pinId)?.anchor
           const checked = checkAnchor(bookKey, anchor)
           if (!checked.ok || checked.anchor.sourceUrl !== page.sourceUrl) return failed
           if (!isPin) {
@@ -1571,12 +1587,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           if (!subject || owner !== subject || !account.current()) {
             return { ok: false, code: 'signed-out' }
           }
+          const positionsOn = readingPositionsEnabled()
           if (!source) {
             return await readingPositions.unpin(
               subject,
               request.bookKey,
               request.pinId,
-              account
+              account,
+              { touchRecency: positionsOn }
             )
           }
           return await readingPositions.pin(
@@ -1584,21 +1602,26 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             source.bookKey,
             { ...source.anchor, occurredAt: request.occurredAt },
             crypto.randomUUID(),
-            account
+            account,
+            { updatePosition: positionsOn }
           )
         }
 
         case 'openReadingPosition':
+          if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
           return await readingPositionHandoff.open(request.bookKey, sender)
 
         case 'resumeReadingPosition':
+          if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
           return await readingPositionHandoff.resume(request.offer, sender)
 
         case 'clearReadingPositionHandoff':
+          if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
           await readingPositionHandoff.clearFailed(sender)
           return { ok: true }
 
         case 'flushReadingPositions':
+          if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
           return await readingPositions.flush()
 
         case 'reportReadingProgress':
