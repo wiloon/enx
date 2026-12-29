@@ -42,6 +42,7 @@ import (
 	"enx-api/ratelimit"
 	"enx-api/reader"
 	"enx-api/reader/saving"
+	"enx-api/readingposition"
 	"enx-api/referral"
 	refadapters "enx-api/referral/adapters"
 	"enx-api/repo"
@@ -319,7 +320,10 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	if m != nil {
 		rateObserver = m
 	}
-	apiGroup.Use(middleware.RateLimit(ratelimit.NewMemoryLimiter(requestRates, nil), rateObserver))
+	rateLimit := middleware.RateLimit(ratelimit.NewMemoryLimiter(requestRates, nil), rateObserver)
+	apiGroup.Use(rateLimit)
+	positions := router.Group("/api/reading-positions", readingposition.RequireEnabled(cfg.ReadingPositionsEnabled), clerkAuth, rateLimit)
+	readingposition.Register(positions, db)
 	// Carries X-Enx-Tz-Offset down to dictionary.WordLookups, which stores
 	// it on each lookup event so the event's local day is known (ADR-059
 	// Decision 1).
