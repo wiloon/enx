@@ -300,19 +300,21 @@ describe('worker reading-position API', () => {
       })
       expect(await settle(readingPositionApi.resume(owned, bookKey))).toMatchObject({ ok: false })
       expect(mint).toHaveBeenNthCalledWith(2, { forceRefresh: true })
-      expect(fetch).toHaveBeenLastCalledWith(
+      expect(fetch).toHaveBeenNthCalledWith(
+        2,
         expect.any(String),
         expect.objectContaining({
           headers: expect.objectContaining({
-            Authorization: `Bearer ${token}`,
+            Authorization: `Bearer ${fresh}`,
           }),
         })
       )
       expect(log).toHaveBeenCalled()
-      const diagnostics = [log, console.log, console.warn, console.error]
+      const entries = [log, console.log, console.warn, console.error]
         .flatMap(spy => jest.mocked(spy).mock.calls.flat())
-        .map(String)
-        .join('\n')
+      const diagnostics = JSON.stringify(entries, (_, value) =>
+        value instanceof Error ? value.message : value
+      )
       for (const secret of [...secrets, token.slice(-8), fresh.slice(-8), 'example.com', position.sentence]) {
         expect(diagnostics).not.toContain(secret)
       }
