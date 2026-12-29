@@ -61,14 +61,16 @@ export default function AppSidebar({
   const { isAdmin } = useIsAdmin()
 
   const renderGroup = (items: NavItem[]) =>
-    items.filter((item) => item.enabled?.() ?? true).map((item) => (
-      <NavLink
-        key={item.href}
-        item={item}
-        active={isNavItemActive(pathname, item.href)}
-        onNavigate={onNavigate}
-      />
-    ))
+    items
+      .filter((item) => item.enabled?.() ?? true)
+      .map((item) => (
+        <NavLink
+          key={item.href}
+          item={item}
+          active={isNavItemActive(pathname, item.href)}
+          onNavigate={onNavigate}
+        />
+      ))
 
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">

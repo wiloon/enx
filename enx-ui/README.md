@@ -72,6 +72,10 @@ For the first international production release, set `ENX_THEME_SWITCH_ENABLED=fa
 
 Compatible extensions (wiloon/enx#2209) read `GET /theme-policy` on their configured website origin. The public, unlocalized endpoint returns HTTP 200 with exactly `{ "themeSwitchEnabled": boolean }` and `Cache-Control: no-store`. It requires no authentication, exposes no account data, and reads the deployment's runtime setting. Existing extension origin permissions and theme preference messages continue to apply.
 
+## Reading positions
+
+Set `ENX_READING_POSITIONS_ENABLED=true` on the running website to enable the signed-in list and its navigation entry. The default is off in both editions. China public review redirects the route to the home page. The API has its own `READING_POSITIONS_ENABLED` setting and rollout follows [ADR-175](../docs/architecture/adr-175-server-backed-reading-data.md).
+
 ## Extension popup statistics policy (runtime)
 
 `ENX_POPUP_STATS_ENABLED` defaults to false for HomeLab and production. Set `ENX_POPUP_STATS_ENABLED=true` in the running website deployment to explicitly enable the popup statistics card for all users of compatible extensions. Only the literal value `true` enables it; unset, empty, `false` and malformed values all disable it. The production launcher accepts these values without validation errors. Restart or redeploy the same website build with the desired environment value; no extension rebuild or per-account preference is required.

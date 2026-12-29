@@ -433,9 +433,6 @@ describe('proxy', () => {
   })
 })
 
-// #1424: the China public review deployment serves no app, sign-in, invite,
-// extension hand-off, sample reader or help routes. They redirect to `/`
-// before the auth adapter runs.
 describe('reading positions disabled', () => {
   withServerEnv({ ENX_READING_POSITIONS_ENABLED: 'false' })
 
@@ -450,6 +447,9 @@ describe('reading positions disabled', () => {
   })
 })
 
+// #1424: the China public review deployment serves no app, sign-in, invite,
+// extension hand-off, sample reader or help routes. They redirect to `/`
+// before the auth adapter runs.
 describe('proxy in the cn edition', () => {
   withServerEnv({
     EDITION: 'cn',
