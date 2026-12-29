@@ -16,9 +16,11 @@ jest.mock('@/lib/auth/selectWorkerAuth', () =>
   jest.requireActual('@/test/fakeWorkerAuth')
 )
 
-import { createClient, emitSessionChange, fakeSession } from '@/test/fakeWorkerAuth'
+import { createClient, emitSessionChange, fakeSession, selectWorkerAuth } from '@/test/fakeWorkerAuth'
 // jscpd:ignore-end (the mocked config block ends here)
+import type { AuthClient, SessionChangeListener } from '@/lib/auth/types'
 import { deferred } from '@/test/deferred'
+import { config } from '@/config/env'
 import * as workerLog from '../swlog'
 import {
   __resetClerkClientCacheForTests,
@@ -27,12 +29,13 @@ import {
   readingPositionApi,
 } from '../background'
 
-const onMessage = (chrome.runtime.onMessage.addListener as jest.Mock).mock
-  .calls[0][0] as (
+type MessageListener = (
   request: unknown,
-  sender: unknown,
+  sender: chrome.runtime.MessageSender,
   sendResponse: (response: unknown) => void
-) => boolean
+) => boolean | void
+const messageListeners = jest.mocked(chrome.runtime.onMessage.addListener)
+const onMessage: MessageListener = messageListeners.mock.calls[0][0]
 const [closeTab] = (chrome.tabs.onRemoved.addListener as jest.Mock).mock.calls[0]
 const [updateTab] = (chrome.tabs.onUpdated.addListener as jest.Mock).mock.calls[0]
 
@@ -322,13 +325,36 @@ describe('worker reading-position API', () => {
   })
 })
 
-const send = (request: unknown, tabId = 1, sender: chrome.runtime.MessageSender = {}) =>
-  new Promise<Record<string, unknown>>(resolve => {
-    onMessage(request, { tab: { id: tabId }, ...sender }, resolve as (r: unknown) => void)
+const sendTo = (listener: MessageListener) =>
+  (request: unknown, tabId = 1, sender: chrome.runtime.MessageSender = {}) =>
+    new Promise<Record<string, unknown>>(resolve => {
+      listener(request, { tab: { id: tabId }, ...sender }, resolve as (r: unknown) => void)
+    })
+const send = sendTo(onMessage)
+const wakeWorker = async () => {
+  let listener!: SessionChangeListener
+  const select = selectWorkerAuth.getMockImplementation()!
+  selectWorkerAuth.mockImplementationOnce(auth => ({
+    ...select(auth),
+    registerSessionChangeListener: registered => { listener = registered },
+  }))
+  await jest.isolateModulesAsync(async () => {
+    await import('../background')
   })
+  return {
+    deliver: sendTo(messageListeners.mock.lastCall![0]),
+    changeSession: () => listener.onChange(Promise.resolve().then(listener.synchronize)),
+  }
+}
 const record = (bookKey: string, a: ReturnType<typeof anchor>, tabId = 1) =>
-  send({ type: 'recordReadingPosition', bookKey, anchor: a, owner: 'user-a', positionSession }, tabId)
+  send(recordRequest(bookKey, a), tabId)
 let positionSession: unknown
+const recordRequest = (bookKey: string, a: ReturnType<typeof anchor>) =>
+  ({ type: 'recordReadingPosition', bookKey, anchor: a, owner: 'user-a', positionSession })
+const startClerkSession = () => {
+  Object.assign(config.auth, { provider: 'clerk' })
+  clerkSessionId = 'clerk-session-a'
+}
 const bindRecording = async () => {
   positionSession = (await send({ type: 'learningAccess' })).positionSession
   expect(positionSession).toEqual(expect.any(String))
@@ -410,6 +436,7 @@ beforeEach(() => {
   __resetClerkClientCacheForTests()
   __restartReadingPositionWriterForTests()
   signedInAs = 'user-a'
+  Object.assign(config.auth, { provider: 'logto' })
   clerkSessionId = undefined
   positionSession = undefined
   local = {}
@@ -884,8 +911,37 @@ describe('accounts', () => {
   beforeEach(() => {
     process.env.VITE_READING_POSITIONS_ENABLED = 'true'
   })
+  it.each(['Clerk', 'Logto'])('records and flushes with the same %s session after a cold worker wake', async provider => {
+    if (provider === 'Clerk') startClerkSession()
+    mockPositionHttp()
+    await bindRecording()
+    const { deliver: afterWake } = await wakeWorker()
+    const position = anchor('Read after the worker was evicted.', 100)
+    const pending = afterWake(recordRequest(BOOK, position))
+
+    expect(await afterWake({ type: 'flushReadingPositions', positionSession })).toEqual({ ok: true })
+    expect(await pending).toEqual({ ok: true })
+    expect(putBodies()).toEqual([{ bookKey: BOOK, anchor: position }])
+  })
+  it('fences a cold receipt superseded by a Clerk session notification', async () => {
+    startClerkSession()
+    mockPositionHttp()
+    await bindRecording()
+    const initialClient = deferred<AuthClient>()
+    createClient.mockReturnValueOnce(initialClient.promise)
+    const { deliver, changeSession } = await wakeWorker()
+    const action = deliver(recordRequest(BOOK, anchor('Read during a session check.', 100)))
+    const flushing = deliver({ type: 'flushReadingPositions', positionSession })
+
+    await changeSession()
+    initialClient.resolve({ ...fakeSession('user-a'), sessionId: () => 'clerk-session-a' })
+
+    expect(await settle(action)).toEqual({ ok: false, code: 'signed-out' })
+    expect(await flushing).toEqual({ ok: false, code: 'signed-out' })
+    expect(fetch).not.toHaveBeenCalled()
+  })
   it.each([false, true])('keeps a recorded action across a Clerk resync only if the session is the same (changed=%s)', async changed => {
-    clerkSessionId = 'clerk-session-a'
+    startClerkSession()
     mockPositionHttp()
     await bindRecording()
     const pending = record(BOOK, anchor('Before the resync.', 100))
@@ -902,26 +958,33 @@ describe('accounts', () => {
       expect(fetch).toHaveBeenCalledTimes(1)
     }
   })
-  it('rejects delivery from before a same-account re-login', async () => {
-    global.fetch = jest.fn()
+  it.each([
+    ['Clerk', 'warm'],
+    ['Logto', 'warm'],
+    ['Clerk', 'cold'],
+    ['Logto', 'cold'],
+  ])('rejects delivery from before a same-account %s re-login on a %s worker', async (provider, temperature) => {
+    if (provider === 'Clerk') startClerkSession()
+    mockPositionHttp()
     await bindRecording()
-    const action = {
-      type: 'recordReadingPosition',
-      bookKey: BOOK,
-      anchor: anchor('From the previous session.', 100),
-      owner: 'user-a',
-      positionSession,
+    const action = recordRequest(BOOK, anchor('From the previous session.', 100))
+    if (provider === 'Clerk') clerkSessionId = 'clerk-session-b'
+    if (temperature === 'warm' && provider === 'Logto') await send({ type: 'accountSignedOut' })
+    if (temperature === 'warm' || provider === 'Logto') {
+      await emitSessionChange()
     }
-    await send({ type: 'accountSignedOut' })
-    await emitSessionChange()
+    const deliver = temperature === 'cold' ? (await wakeWorker()).deliver : send
 
-    expect(await settle(send(action))).toEqual({ ok: false, code: 'signed-out' })
+    expect(await settle(deliver(action))).toEqual({ ok: false, code: 'signed-out' })
+    expect(await deliver({ type: 'flushReadingPositions', positionSession })).toEqual({
+      ok: false, code: 'signed-out',
+    })
     expect(fetch).not.toHaveBeenCalled()
     expect(local[KEY_A]).toBeUndefined()
   })
 
   it.each([200, 401])('discards a PUT response with status %s after same-account re-login', async status => {
-    clerkSessionId = 'clerk-session-a'
+    startClerkSession()
     const response = deferred<ReturnType<typeof reply>>()
     const http = mockPositionHttp()
     http.mockReturnValueOnce(response.promise)

@@ -4,7 +4,7 @@
 
 **Agent** — Codex
 
-**Lesson** — Clerk can refresh its cookies repeatedly while the same session stays signed in. Bind queued writes to the confirmed session ID in the worker so routine refreshes preserve the debounce and a same-account re-login drops pending writes.
+**Lesson** — Keep the confirmed reading-position binding in Chrome session storage and validate it against the provider after a cold worker wake. Clerk cookie refreshes keep the same binding when the session ID matches. Logto session-change notifications rotate the binding, including when the account stays the same.
 
 ## 2026-12-29 — Pinned Sentences library (#856)
 

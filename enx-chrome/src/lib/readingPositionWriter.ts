@@ -242,10 +242,14 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     })
 
   /** Writes everything pending now, e.g. when a tab hides or unloads. */
-  const flush = async (positionSession: string): Promise<WriteResult> => {
+  const flush = async (
+    positionSession: string,
+    confirm: () => Promise<boolean>
+  ): Promise<WriteResult> => {
     const forSession = <T>(operations: Map<T, string>) =>
       [...operations].flatMap(([operation, session]) => session === positionSession ? [operation] : [])
     const writes = new Set(forSession(inFlight))
+    if (!await confirm()) return { ok: false, code: 'signed-out' }
     await Promise.allSettled(forSession(receiving))
     for (const write of forSession(inFlight)) writes.add(write)
     for (const [id, entry] of pending) {
