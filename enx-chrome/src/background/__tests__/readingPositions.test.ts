@@ -52,6 +52,13 @@ let clerkSessionId: string | undefined
 let local: Record<string, unknown>
 let session: Record<string, unknown>
 let failingSets: number
+const workerDiagnostics = (log: jest.SpiedFunction<typeof workerLog.swlog>) => {
+  const entries = [log, console.log, console.warn, console.error]
+    .flatMap(spy => jest.mocked(spy).mock.calls.flat())
+  return JSON.stringify(entries, (_, value) =>
+    value instanceof Error ? value.message : value
+  )
+}
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 const bytesOf = (key: string) =>
   new TextEncoder().encode(key + JSON.stringify(local[key])).length
@@ -311,11 +318,7 @@ describe('worker reading-position API', () => {
         })
       )
       expect(log).toHaveBeenCalled()
-      const entries = [log, console.log, console.warn, console.error]
-        .flatMap(spy => jest.mocked(spy).mock.calls.flat())
-      const diagnostics = JSON.stringify(entries, (_, value) =>
-        value instanceof Error ? value.message : value
-      )
+      const diagnostics = workerDiagnostics(log)
       for (const secret of [...secrets, token.slice(-8), fresh.slice(-8), 'example.com', position.sentence]) {
         expect(diagnostics).not.toContain(secret)
       }
@@ -870,6 +873,22 @@ describe('recording a reading position', () => {
     expect(await settle(record(BOOK, position))).toEqual({ ok: false, code })
     expect(fetch).not.toHaveBeenCalled()
     expect(storedSentence()).toBe('The previous sentence.')
+  })
+
+  it('logs neither the sentence nor the page address when an automatic PUT fails', async () => {
+    const position = anchor('A private sentence about Mr. Darcy.', 100)
+    const log = jest.spyOn(workerLog, 'swlog')
+    jest.mocked(fetch).mockResolvedValueOnce(reply(500, { error: position }))
+    try {
+      expect(await settle(record(BOOK, position))).toEqual({ ok: false, code: 'write-failed' })
+      expect(putBodies()).toEqual([{ bookKey: BOOK, anchor: position }])
+      expect(log).toHaveBeenCalledWith('reading-positions: HTTP failure')
+      const diagnostics = workerDiagnostics(log)
+      expect(diagnostics).not.toContain('Mr. Darcy')
+      expect(diagnostics).not.toContain('standardebooks.org')
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it.each([
