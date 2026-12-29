@@ -1,5 +1,13 @@
-import { captureLearningModeAction, observeLearningMode } from '@/lib/learningModeActivation'
-import { activationTop as top, approval } from '@/test/activationFixture'
+import {
+  captureLearningModeAction,
+  observeLearningMode,
+  type ActivationEvidence,
+} from '@/lib/learningModeActivation'
+import {
+  activationTop as top,
+  approval,
+  createActivationState,
+} from '@/test/activationFixture'
 import { deferred } from '@/test/deferred'
 import { createLearningModeActivation } from '../learningModeActivation'
 
@@ -268,3 +276,102 @@ it.each([['ready', 3], ['invalidated before loading', 1], ['invalidated while lo
     }
   }
 )
+
+describe('stop confirmation evidence', () => {
+  async function startHeldStop() {
+    const state = createActivationState()
+    execute.mockImplementation(async () => [state.top()])
+    const stopReply = deferred<{ success: true; evidence?: ActivationEvidence }>()
+    const dispatched = deferred<void>()
+    send.mockImplementation(async (_tab, request) => {
+      if (request.action !== 'enxStop') return { success: true }
+      dispatched.resolve()
+      return stopReply.promise
+    })
+    startWorker()
+
+    const action = observeLearningMode(origin)
+    const pending = action.stop()
+    await dispatched.promise
+    return { action, confirmed: state.stop(), pending, state, stopReply }
+  }
+
+  it('confirms an ordinary stop after its own content owner advance', async () => {
+    const state = createActivationState()
+    execute.mockImplementation(async () => [state.top()])
+    send.mockImplementation(async (_tab, request) =>
+      request.action === 'enxStop' ? state.stop() : { success: true }
+    )
+    startWorker()
+
+    expect(await observeLearningMode(origin).stop()).toEqual({ success: true })
+  })
+
+  it.each([
+    'newer content owner',
+    'different content owner instance',
+    'same-document navigation',
+    'replacement document',
+    'missing post-stop evidence',
+  ] as const)(
+    'suppresses a delayed stop confirmation superseded by %s while the worker slot stays current',
+    async change => {
+      const { action, confirmed, pending, state, stopReply } = await startHeldStop()
+
+      if (change === 'newer content owner') state.advanceOwner()
+      else if (change === 'different content owner instance') state.advanceOwner('owner-2')
+      else if (change === 'same-document navigation') state.advanceNavigation()
+      else if (change === 'replacement document') state.replaceDocument()
+
+      stopReply.resolve(
+        change === 'missing post-stop evidence' ? { success: true } : confirmed
+      )
+
+      expect(await pending).toBeUndefined()
+      expect(await action.currentness()).toBe('verified')
+    }
+  )
+
+  it('suppresses a stop confirmation when the original owner advances while waiting on a newer tab lookup', async () => {
+    const { action, confirmed, pending, state, stopReply } = await startHeldStop()
+
+    const newerTabs = deferred<chrome.tabs.Tab[]>()
+    jest.mocked(chrome.tabs.query).mockReturnValueOnce(newerTabs.promise)
+    const newer = captureLearningModeAction()
+
+    stopReply.resolve(confirmed)
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    state.advanceOwner()
+    newerTabs.resolve([{ id: 8, windowId: 2 } as chrome.tabs.Tab])
+    await newer.discovery
+
+    expect(await pending).toBeUndefined()
+    expect(await action.currentness()).toBe('verified')
+  })
+
+  it('preserves stop failure, missing receiver, and the shared shortcut disable path', async () => {
+    const state = createActivationState()
+    execute.mockImplementation(async () => [state.top()])
+    const worker = startWorker()
+
+    send.mockRejectedValueOnce(new Error('The message port closed'))
+    expect(await observeLearningMode(origin).stop()).toEqual({
+      success: false,
+      error: "Couldn't turn off Catglish on this page",
+    })
+
+    send.mockRejectedValueOnce(new Error('Receiving end does not exist'))
+    expect(await observeLearningMode(origin).stop()).toBeUndefined()
+
+    send.mockImplementationOnce(async () => state.stop())
+    const shortcut = await worker.observeShortcut(origin)
+    await expect(shortcut?.disable()).resolves.toBeUndefined()
+
+    send.mockRejectedValueOnce(new Error('The message port closed'))
+    const failingShortcut = await worker.observeShortcut(origin)
+    await expect(failingShortcut?.disable()).rejects.toThrow(
+      "Couldn't turn off Catglish on this page"
+    )
+  })
+})

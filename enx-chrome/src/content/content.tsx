@@ -99,6 +99,7 @@ import {
 } from './spaRebuild'
 import {
   matchesActivationEvidence,
+  readActivationEvidence,
   sameActivationNavigation,
   type ActivationDocumentScope,
   type ActivationEvidence,
@@ -2216,7 +2217,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       return true // Keep message channel open for async response
     }
 
-    case 'enxStop':
+    case 'enxStop': {
       if (
         request.approval &&
         !matchesActivationEvidence(request.approval, activationScope)
@@ -2229,8 +2230,10 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       learningModeOwner.authorize()
       // A signed-out popover outlives learning mode.
       hideCurrentOverlay()
-      sendResponse({ success: true })
+      const evidence = readActivationEvidence(activationScope)
+      sendResponse(evidence ? { success: true, evidence } : { success: true })
       break
+    }
 
     // #526: back from an ADR-020 sign-in. Silent like page-load auto-enable,
     // so the outcome goes to the badge only. runWithStatus drops a

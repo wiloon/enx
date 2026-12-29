@@ -266,6 +266,29 @@ it.each([
   expect(await send({ action: 'enxStop', approval })).toEqual({ success: false })
 })
 
+it('returns post-stop activation evidence with the advanced owner from enxStop', async () => {
+  grantBootstrapIntent('set')
+  const send = await load()
+  const before = readDocumentDiscoveryMarker('', true).activation
+  expect(before?.owner).toBeTruthy()
+
+  const reply = await send({ action: 'enxStop', approval: before })
+  const after = readDocumentDiscoveryMarker('', true).activation
+
+  expect(reply).toEqual({
+    success: true,
+    evidence: {
+      document: before!.document,
+      navigation: before!.navigation,
+      owner: {
+        id: before!.owner!.id,
+        generation: before!.owner!.generation + 1,
+      },
+    },
+  })
+  expect(reply.evidence).toEqual(after)
+})
+
 const watchDocument = () => {
   const added: string[] = []
   const real = document.addEventListener.bind(document)

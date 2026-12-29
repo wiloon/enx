@@ -158,26 +158,39 @@ export function createLearningModeActivation(
   const whenCurrent = async <T>(
     id: string,
     action: Action,
-    run: () => T
+    run: () => T,
+    observe?: () => Promise<boolean>
   ): Promise<Awaited<T> | undefined> => {
+    let observed = false
     while (actions.get(id) === action) {
       // A newer capture selecting its tab may be for this same tab.
       const newer = [...unbound].filter(
         ([pending]) => !pending.observing && pending.order > action.order
       )
-      if (!newer.length) return await run()
-      await Promise.allSettled(newer.map(([, binding]) => binding))
+      if (newer.length) {
+        // Document evidence may change while the newer captures bind.
+        observed = false
+        await Promise.allSettled(newer.map(([, binding]) => binding))
+      } else if (observe && !observed) {
+        if (!(await observe())) return
+        observed = true
+      } else {
+        return await run()
+      }
     }
   }
 
-  const matchesObservation = async (action: Action) => {
-    const { tabId, documentId, approval } = action
-    if (tabId === undefined || !documentId || !approval) return false
+  const matchesObservation = async (
+    action: Action,
+    expected = action.approval
+  ) => {
+    const { tabId, documentId } = action
+    if (tabId === undefined || !documentId || !expected) return false
     const top = await probeTop(tabId).catch(() => undefined)
     return (
       top?.documentId === documentId &&
-      top.activation &&
-      sameActivationEvidence(approval, top.activation)
+      top.activation !== undefined &&
+      sameActivationEvidence(expected, top.activation)
     )
   }
 
@@ -209,15 +222,25 @@ export function createLearningModeActivation(
           { action: 'enxStop', approval: action.approval },
           { documentId: action.documentId }
         )
-        if (response?.success === true) {
-          return whenCurrent(id, action, () => ({ success: true }))
+        const confirmed =
+          response?.success === true ? response.evidence : undefined
+        if (
+          confirmed?.owner &&
+          action.approval &&
+          sameActivationNavigation(action.approval, confirmed)
+        ) {
+          return whenCurrent(id, action, () => ({ success: true }), () =>
+            matchesObservation(action, confirmed)
+          )
         }
       } catch (error) {
-        if (!isNoReceiverError(error) && (await matchesObservation(action))) {
-          return whenCurrent(id, action, () => ({
-            success: false,
-            error: "Couldn't turn off Catglish on this page",
-          }))
+        if (!isNoReceiverError(error)) {
+          return whenCurrent(
+            id,
+            action,
+            () => ({ success: false, error: "Couldn't turn off Catglish on this page" }),
+            () => matchesObservation(action)
+          )
         }
       }
     })

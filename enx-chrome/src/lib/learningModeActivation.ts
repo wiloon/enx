@@ -187,14 +187,21 @@ export function sameActivationNavigation(
   return a.document === b?.document && a.navigation === b.navigation
 }
 
+export function readActivationEvidence(
+  scope: ActivationDocumentScope
+): ActivationEvidence | undefined {
+  const page = scope.enxActivationNavigation
+  const owner = scope.enxActivationOwner?.()
+  if (!page || !owner) return undefined
+  return { ...page, owner }
+}
+
 export function matchesActivationEvidence(
   evidence: ActivationEvidence,
   scope: ActivationDocumentScope
 ) {
-  const page = scope.enxActivationNavigation
-  const owner = scope.enxActivationOwner?.()
-  if (!page || !owner) return false
-  return matchesActivationApproval(evidence, { ...page, owner })
+  const actual = readActivationEvidence(scope)
+  return actual !== undefined && matchesActivationApproval(evidence, actual)
 }
 
 export function matchesActivationApproval(

@@ -32,20 +32,27 @@ jest.mock('@/lib/auth/selectPopupAuth', () => {
 })
 
 import Popup from '../Popup'
-import { observeLearningMode } from '@/lib/learningModeActivation'
+import {
+  captureLearningModeAction,
+  observeLearningMode,
+  type ActivationEvidence,
+} from '@/lib/learningModeActivation'
 import { activationTop, popupActivationWorker } from '@/test/activationFixture'
 import { deferred } from '@/test/deferred'
 import { noReceiverError } from '@/test/frameMessaging'
 
 const send = () => chrome.tabs.sendMessage as jest.Mock
 let worker: ReturnType<typeof popupActivationWorker>['worker']
+let activationState: ReturnType<typeof popupActivationWorker>['state']
 let heldRun: Promise<typeof enableReply> | undefined
-let heldStatus: Promise<{ status: { status: 'ready' } }> | undefined
-let stopPage: () => Promise<{ success: boolean }>
+let heldStatus: Promise<{ status: { status: 'ready' | 'off' } }> | undefined
+let stopPage: () => Promise<{ success: boolean; evidence?: ActivationEvidence }>
 const enableRequests = () =>
   send()
     .mock.calls.map(([, request]) => request)
     .filter(request => ['enxRun', 'activateLearningMode'].includes(request.action))
+const statusRequests = () =>
+  send().mock.calls.filter(([, request]) => request.action === 'getLearningModeStatus')
 
 let enableReply: {
   success: boolean
@@ -57,9 +64,10 @@ let enableReply: {
 beforeEach(() => {
   const fixture = popupActivationWorker()
   worker = fixture.worker
+  activationState = fixture.state
   heldRun = undefined
   heldStatus = undefined
-  stopPage = async () => ({ success: true })
+  stopPage = async () => activationState.stop()
   send()
     .mockReset()
     .mockImplementation(async (_tab, request) => {
@@ -217,24 +225,87 @@ describe.each([
     expect(screen.queryByText("Couldn't turn off Catglish on this page")).toBeNull()
   })
 
-  it.each(['invalidated', 'rejected'])('releases Turning off after a stop is %s', async outcome => {
-    enableReply = { success: true }
-    const stop = deferred<{ success: boolean }>()
-    stopPage = () => stop.promise
-    render(<Popup />)
-    fireEvent.click(await readWithCatglish())
-    const turnOff = await screen.findByRole('button', { name: 'Turn off' })
-    await act(async () => fireEvent.click(turnOff))
-    expect(screen.getByRole('button', { name: 'Turning off…' })).toBeDisabled()
-    expect(send().mock.calls.some(([, request]) => request.action === 'enxStop')).toBe(true)
+  it.each([
+    ['invalidated', 'ready'],
+    ['rejected', 'ready'],
+    ['content owner', 'ready'],
+    ['same-document navigation', 'off'],
+  ] as const)(
+    'releases Turning off and refreshes status after a held stop is %s',
+    async (outcome, refreshedStatus) => {
+      enableReply = { success: true }
+      const stop = deferred<{ success: boolean; evidence?: ActivationEvidence }>()
+      let stopReply: { success: true; evidence: ActivationEvidence } | undefined
+      stopPage = () => {
+        stopReply = activationState.stop()
+        return stop.promise
+      }
+      render(<Popup />)
+      fireEvent.click(await readWithCatglish())
+      const turnOff = await screen.findByRole('button', { name: 'Turn off' })
+      await act(async () => fireEvent.click(turnOff))
+      expect(screen.getByRole('button', { name: 'Turning off…' })).toBeDisabled()
+      expect(send().mock.calls.some(([, request]) => request.action === 'enxStop')).toBe(true)
 
-    heldStatus = Promise.resolve({ status: { status: 'ready' } })
-    if (outcome === 'invalidated') worker.invalidateTab(1)
-    await act(async () => stop.resolve({ success: outcome === 'invalidated' }))
+      const statusCallsBefore = statusRequests().length
+      heldStatus = Promise.resolve({ status: { status: refreshedStatus } })
+      if (outcome === 'invalidated') worker.invalidateTab(1)
+      else if (outcome === 'content owner') activationState.advanceOwner()
+      else if (outcome === 'same-document navigation') activationState.advanceNavigation()
 
-    expect(screen.getByRole('button', { name: 'Turn off' })).toBeEnabled()
-    expect(screen.queryByText("Couldn't turn off Catglish on this page")).toBeNull()
-  })
+      await act(async () =>
+        stop.resolve(outcome === 'rejected' ? { success: false } : stopReply!)
+      )
+
+      expect(statusRequests()).toHaveLength(statusCallsBefore + 1)
+      expect(screen.queryByRole('button', { name: 'Turning off…' })).toBeNull()
+      expect(
+        screen.getByRole('button', {
+          name: refreshedStatus === 'off' ? 'Read with Catglish' : 'Turn off',
+        })
+      ).toBeEnabled()
+      expect(screen.queryByText("Couldn't turn off Catglish on this page")).toBeNull()
+    }
+  )
+
+  it.each(['confirmation', 'failure'] as const)(
+    'refreshes status when a newer tab lookup makes the stop %s probe stale',
+    async outcome => {
+      enableReply = { success: true }
+      const observed = deferred<ReturnType<typeof activationState.top>>()
+      const probe = deferred<chrome.scripting.InjectionResult[]>()
+      stopPage = async () => {
+        jest.mocked(chrome.scripting.executeScript).mockImplementationOnce(() => {
+          observed.resolve(activationState.top())
+          return probe.promise
+        })
+        if (outcome === 'failure') throw new Error('The message port closed')
+        return activationState.stop()
+      }
+      render(<Popup />)
+      fireEvent.click(await readWithCatglish())
+      fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
+      const snapshot = await observed.promise
+
+      const lookup = deferred<chrome.tabs.Tab[]>()
+      jest.mocked(chrome.tabs.query).mockReturnValueOnce(lookup.promise)
+      const newer = captureLearningModeAction()
+      await act(async () => probe.resolve([snapshot]))
+      expect(screen.getByRole('button', { name: 'Turning off…' })).toBeDisabled()
+
+      const statusCallsBefore = statusRequests().length
+      activationState.advanceOwner()
+      heldStatus = Promise.resolve({ status: { status: 'ready' } })
+      await act(async () => {
+        lookup.resolve([{ id: 2 } as chrome.tabs.Tab])
+        await newer.discovery
+      })
+
+      expect(statusRequests()).toHaveLength(statusCallsBefore + 1)
+      expect(screen.getByRole('button', { name: 'Turn off' })).toBeEnabled()
+      expect(screen.queryByText("Couldn't turn off Catglish on this page")).toBeNull()
+    }
+  )
 
   it.each([true, false])('shows a safe failure when discovery is denied: %s', async restricted => {
     if (restricted) {
