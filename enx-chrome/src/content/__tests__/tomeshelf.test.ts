@@ -296,6 +296,13 @@ describe('tomeshelf superseded auto-enable race (ADR-088)', () => {
 })
 
 describe('tomeshelf reading positions', () => {
+  beforeEach(() => {
+    process.env.VITE_READING_POSITIONS_ENABLED = 'true'
+  })
+
+  afterEach(() => {
+    delete process.env.VITE_READING_POSITIONS_ENABLED
+  })
   it('records with the shared book key', async () => {
     ;(window as { navigation?: unknown }).navigation = new FakeNavigation()
     insertTomeshelf({ book: 'book-9f2c' })

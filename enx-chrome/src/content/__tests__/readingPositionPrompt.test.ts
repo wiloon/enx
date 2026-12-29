@@ -139,6 +139,7 @@ let scrolled: Element[]
 installPageStubs()
 
 beforeEach(() => {
+  process.env.VITE_READING_POSITIONS_ENABLED = 'true'
   jest.spyOn(console, 'log').mockImplementation(() => {})
   jest.spyOn(console, 'debug').mockImplementation(() => {})
   sent = []
@@ -172,6 +173,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  delete process.env.VITE_PINNED_SENTENCES_ENABLED
+  delete process.env.VITE_READING_POSITIONS_ENABLED
   ;(chrome.runtime as { id?: string }).id = undefined
   document.dispatchEvent(new Event(STAND_DOWN_EVENT))
   ;(chrome.runtime as { id?: string }).id = LIVE_ID
@@ -490,5 +493,21 @@ describe('a reading position that is not saved', () => {
     await clickWord('#one', 'Dashwood')
 
     expect(notice()).toBeNull()
+  })
+})
+
+describe('with automatic reading positions disabled', () => {
+  it('skips openReadingPosition and clearReadingPositionHandoff and shows no resume prompt', async () => {
+    delete process.env.VITE_READING_POSITIONS_ENABLED
+    await enable()
+    expect(prompt()).toBeNull()
+    expect(sent.filter(m => m.type === 'openReadingPosition')).toEqual([])
+
+    document.body.innerHTML = ''
+    expect(await sendToContent({ action: 'enxRun' })).toMatchObject({
+      success: false,
+      reason: 'no-words',
+    })
+    expect(sent.filter(m => m.type === 'clearReadingPositionHandoff')).toEqual([])
   })
 })

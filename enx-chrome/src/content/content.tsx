@@ -147,6 +147,8 @@ import { handleRemoteStopPronunciation } from '@/lib/chromePronunciation'
 import PinHint from '@/components/PinHint'
 import tailwindCss from '@/index.css?inline'
 import { config } from '@/config/env'
+import { pinnedSentencesEnabled } from '@/config/pinnedSentences'
+import { readingPositionsEnabled } from '@/config/readingPositions'
 import { countingTextByBlock } from '@/lib/articleLanguage'
 import {
   decideLookupArea,
@@ -381,18 +383,30 @@ const readingPositions = createReadingPositionRecorder({
 })
 
 const reportReadingDocument = () => {
-  if (window.parent === window) void sendToBackgroundFromPage({ type: 'readingDocumentChanged' })
+  if (
+    window.parent === window &&
+    (readingPositionsEnabled() || pinnedSentencesEnabled())
+  ) {
+    void sendToBackgroundFromPage({ type: 'readingDocumentChanged' })
+  }
+}
+
+const recordReadingPosition = (range: Range) => {
+  if (readingPositionsEnabled()) readingPositions.record(range)
 }
 
 const recordSentenceOf = (reference: Range, queryText: string) => {
   const sentence = WordProcessor.extractSentenceContext(reference, queryText)
-  if (sentence?.range) readingPositions.record(sentence.range)
+  if (sentence?.range) recordReadingPosition(sentence.range)
 }
 
 const flushReadingPositionsWhenHidden = () => {
-  if (document.visibilityState === 'hidden') readingPositions.flush()
+  if (readingPositionsEnabled() && document.visibilityState === 'hidden')
+    readingPositions.flush()
 }
-const flushReadingPositions = () => readingPositions.flush()
+const flushReadingPositions = () => {
+  if (readingPositionsEnabled()) readingPositions.flush()
+}
 document.addEventListener('visibilitychange', flushReadingPositionsWhenHidden)
 window.addEventListener('pagehide', flushReadingPositions)
 
@@ -1349,10 +1363,12 @@ const processArticleContent = async (opts: {
       })
     }
 
-    await readingResume.open(readingPositions.bookKey(), articleNodes, {
-      prompt: !tomeshelfRestoresPosition(document),
-    })
-    opts.onReadingPositionOpened?.()
+    if (readingPositionsEnabled()) {
+      await readingResume.open(readingPositions.bookKey(), articleNodes, {
+        prompt: !tomeshelfRestoresPosition(document),
+      })
+      opts.onReadingPositionOpened?.()
+    }
     if (stale()) return ENABLE_OK
 
     console.log('✅ Article processing completed')
@@ -1432,7 +1448,7 @@ const hoverSession = createHoverSentenceSession({
   getLookupExclusions: () => session?.lookupExclusions ?? [],
   getArticleRoots: () => session?.articleRoots ?? [],
   getWordCache: () => wordCache,
-  recordReadingPosition: range => readingPositions.record(range),
+  recordReadingPosition,
   setActiveSentenceHighlight: range => setActiveSentenceHighlight(range),
   showSelectionHint: (hint, reference) => showSelectionHint(hint, reference),
   sendOpenSentencePanel: ({ sentence, wordStates, range }) =>
@@ -1530,7 +1546,7 @@ const triggerSelectionTranslation = async (
     showAnonymousSignInOverlay(reference)
     return
   }
-  readingPositions.record(reference)
+  recordReadingPosition(reference)
   try {
     const response = await sendToBackground(
       sentenceTranslationMessage(
@@ -1583,7 +1599,7 @@ const triggerPhraseContextLookup = async (
     )
     return
   }
-  if (sentenceContext?.range) readingPositions.record(sentenceContext.range)
+  if (sentenceContext?.range) recordReadingPosition(sentenceContext.range)
 
   try {
     const response = await sendToBackground(
@@ -1981,6 +1997,7 @@ const runLearningMode = (
         return outcome
       } finally {
         if (
+          readingPositionsEnabled() &&
           !outcome?.ok &&
           !readingPositionOpened &&
           learningModeOwner.isCurrent(token)
@@ -2074,6 +2091,10 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
 
   switch (request.action) {
     case 'getReadingDocument': {
+      if (!readingPositionsEnabled() && !pinnedSentencesEnabled()) {
+        sendResponse(null)
+        break
+      }
       const bookKey = readingPositions.bookKey()
       const sourceUrl = savedPageKey(window.location.href)
       sendResponse(bookKey && sourceUrl && !standDown.isStoodDown()
@@ -2082,6 +2103,10 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       break
     }
     case 'revealReadingAnchor': {
+      if (!readingPositionsEnabled() && !pinnedSentencesEnabled()) {
+        sendResponse({ success: false })
+        break
+      }
       const { anchor, bookKey, owner } = request
       const roots = readingPositions.articleAt(anchor.sourceUrl)
       const success = !standDown.isStoodDown() && sourceOwner === owner &&

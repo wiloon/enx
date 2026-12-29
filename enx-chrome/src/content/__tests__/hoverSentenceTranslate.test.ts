@@ -151,12 +151,14 @@ beforeEach(() => {
       ? { [HOVER_SENTENCE_TRANSLATE_KEY]: true }
       : {}
   )
+  process.env.VITE_READING_POSITIONS_ENABLED = 'true'
   document.head.innerHTML = ''
   document.body.innerHTML = PAGE
   CSS.highlights.clear()
 })
 
 afterEach(() => {
+  delete process.env.VITE_READING_POSITIONS_ENABLED
   ;(chrome.runtime as { id?: string }).id = undefined
   document.dispatchEvent(new Event(STAND_DOWN_EVENT))
   ;(chrome.runtime as { id?: string }).id = LIVE_ID
