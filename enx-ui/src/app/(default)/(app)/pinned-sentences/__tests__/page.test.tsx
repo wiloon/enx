@@ -185,6 +185,9 @@ it('discards a late list response after an account switch', async () => {
     .mockResolvedValueOnce(response({ pins: [second] }))
   const switchAccount = renderLibrary()
   await waitFor(() => expect(fetchApi).toHaveBeenCalledTimes(1))
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'Loading pinned sentences…'
+  )
   switchAccount('B')
   await screen.findByText(second.anchor.sentence)
 
