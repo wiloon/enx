@@ -22,7 +22,7 @@ func RequireEnabled(enabled bool) gin.HandlerFunc {
 }
 
 func Register(routes gin.IRoutes, db *gorm.DB) {
-	s := newStore(db)
+	s := store{db: db}
 	routes.GET("", func(c *gin.Context) {
 		query, err := url.ParseQuery(c.Request.URL.RawQuery)
 		if err != nil {
