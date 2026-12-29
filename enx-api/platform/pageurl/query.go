@@ -28,8 +28,8 @@ func isXHost(host string) bool {
 
 // WithoutTracking filters the raw query rather than re-encoding it, so the
 // surviving parameters keep their original order and escaping.
-func WithoutTracking(rawQuery, hostname string) string {
-	onX := isXHost(hostname)
+func WithoutTracking(rawQuery, host string) string {
+	onX := isXHost(host)
 	if rawQuery == "" {
 		return ""
 	}

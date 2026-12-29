@@ -42,6 +42,7 @@ var personalTables = []struct{ table, column string }{
 	{"stats_ingest_log", "user_id"},
 	{"saved_pages", "user_id"},
 	{"pinned_sentences", "user_id"},
+	{"reading_positions", "user_id"},
 	{"user_preferences", "user_id"},
 	{"reader_documents", "user_id"},
 	{"feedback", "user_id"},
@@ -57,13 +58,19 @@ var personalTables = []struct{ table, column string }{
 
 func (Accounts) DeleteData(ctx context.Context, userID string) error {
 	return sqlitex.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		for _, t := range personalTables {
-			if err := tx.Exec("DELETE FROM "+t.table+" WHERE "+t.column+" = ?", userID).Error; err != nil {
-				return err
-			}
-		}
-		return nil
+		return deletePersonalData(tx, userID)
 	})
+}
+
+// The transaction covers every table so account removal is all-or-nothing.
+func deletePersonalData(tx *gorm.DB, userID string) error {
+	tx = sqlitex.WithoutLoggedValues(tx)
+	for _, t := range personalTables {
+		if err := tx.Exec("DELETE FROM "+t.table+" WHERE "+t.column+" = ?", userID).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // TrialGrants is account.TrialGrants over trial_grants (ADR-062 Decision 3).

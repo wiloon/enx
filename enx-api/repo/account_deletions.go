@@ -115,10 +115,8 @@ func (AccountDeletions) Complete(ctx context.Context, a account.DeletionAttempt,
 		if res.RowsAffected != 1 {
 			return account.ErrDeletionInProgress
 		}
-		for _, t := range personalTables {
-			if err := tx.Exec("DELETE FROM "+t.table+" WHERE "+t.column+" = ?", a.UserID).Error; err != nil {
-				return err
-			}
+		if err := deletePersonalData(tx, a.UserID); err != nil {
+			return err
 		}
 		return tx.Exec("UPDATE account_deletion_gates SET state = 'deleted', deleted_at = ?, updated_at = ? WHERE user_id = ?", now.UnixMilli(), now.UnixMilli(), a.UserID).Error
 	})

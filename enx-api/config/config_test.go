@@ -295,6 +295,7 @@ var envVars = map[string]string{
 	"STATS_INGEST_MAX_WORDS_PER_REPORT":               "stats.ingest.max-words-per-report",
 	"STATS_INGEST_LOG_TTL_DAYS":                       "stats.ingest.log-ttl-days",
 	"STATS_LOOKUP_EVENTS_RETENTION_DAYS":              "stats.lookup-events.retention-days",
+	"READING_POSITIONS_ENABLED":                       "reading-positions-enabled",
 	"USER_LAST_LOGIN_UPDATE_INTERVAL":                 "user.last-login-update-interval",
 	"RATE_LIMIT_REQUESTS_PER_SECOND":                  "rate-limit.requests-per-second",
 	"RATE_LIMIT_BURST":                                "rate-limit.burst",
