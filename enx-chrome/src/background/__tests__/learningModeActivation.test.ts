@@ -378,80 +378,58 @@ describe('stop confirmation evidence', () => {
 })
 
 describe('publication boundaries after waiting for a newer tab lookup', () => {
-  const flushMicrotasks = async () => {
+  async function runAcrossNewerLookup<T>(
+    mode: 'stale' | 'unchanged',
+    start: () => Promise<T>
+  ) {
+    const state = createActivationState()
+    const observed = deferred<ReturnType<typeof state.top>>()
+    const probe = deferred<chrome.scripting.InjectionResult[]>()
+    let probeCalls = 0
+    execute.mockImplementation(async () => {
+      probeCalls += 1
+      if (probeCalls === 2) {
+        observed.resolve(state.top())
+        return probe.promise
+      }
+      return [state.top()]
+    })
+    startWorker()
+
+    const pending = start()
+    const snapshot = await observed.promise
+
+    const newerTabs = deferred<chrome.tabs.Tab[]>()
+    jest.mocked(chrome.tabs.query).mockReturnValueOnce(newerTabs.promise)
+    const newer = captureLearningModeAction()
+
+    probe.resolve([snapshot])
     for (let i = 0; i < 10; i += 1) await Promise.resolve()
+    if (mode === 'stale') state.advanceOwner()
+    newerTabs.resolve([{ id: 8, windowId: 2 } as chrome.tabs.Tab])
+    await newer.discovery
+    return pending
   }
 
   it.each(['stale', 'unchanged'] as const)(
     'validates status evidence again after waiting on a newer lookup (%s)',
     async mode => {
-      const state = createActivationState()
-      const observed = deferred<ReturnType<typeof state.top>>()
-      const probe = deferred<chrome.scripting.InjectionResult[]>()
-      let probeCalls = 0
-      execute.mockImplementation(async () => {
-        probeCalls += 1
-        if (probeCalls === 2) {
-          observed.resolve(state.top())
-          return probe.promise
-        }
-        return [state.top()]
-      })
       send.mockResolvedValue({ status: { status: 'ready' } })
-      startWorker()
-
-      const pending = observeLearningMode(origin).status()
-      const snapshot = await observed.promise
-
-      const newerTabs = deferred<chrome.tabs.Tab[]>()
-      jest.mocked(chrome.tabs.query).mockReturnValueOnce(newerTabs.promise)
-      const newer = captureLearningModeAction()
-
-      probe.resolve([snapshot])
-      await flushMicrotasks()
-      if (mode === 'stale') state.advanceOwner()
-      newerTabs.resolve([{ id: 8, windowId: 2 } as chrome.tabs.Tab])
-      await newer.discovery
-
-      expect(await pending).toEqual(
-        mode === 'stale' ? undefined : { status: 'ready' }
+      const result = await runAcrossNewerLookup(mode, () =>
+        observeLearningMode(origin).status()
       )
+      expect(result).toEqual(mode === 'stale' ? undefined : { status: 'ready' })
     }
   )
 
   it.each(['stale', 'unchanged'] as const)(
     'validates completion eligibility again after waiting on a newer lookup (%s)',
     async mode => {
-      const state = createActivationState()
-      const observed = deferred<ReturnType<typeof state.top>>()
-      const probe = deferred<chrome.scripting.InjectionResult[]>()
-      let probeCalls = 0
-      execute.mockImplementation(async () => {
-        probeCalls += 1
-        if (probeCalls === 2) {
-          observed.resolve(state.top())
-          return probe.promise
-        }
-        return [state.top()]
-      })
       send.mockRejectedValueOnce(new Error('The message port closed'))
-      startWorker()
-
-      const action = captureLearningModeAction({ ...origin, source: 'popup' })
-      const pending = action.complete()
-      const snapshot = await observed.promise
-
-      const newerTabs = deferred<chrome.tabs.Tab[]>()
-      jest.mocked(chrome.tabs.query).mockReturnValueOnce(newerTabs.promise)
-      const newer = captureLearningModeAction()
-
-      probe.resolve([snapshot])
-      await flushMicrotasks()
-      if (mode === 'stale') state.advanceOwner()
-      newerTabs.resolve([{ id: 8, windowId: 2 } as chrome.tabs.Tab])
-      await newer.discovery
-
-      expect(await pending).toEqual({
+      const result = await runAcrossNewerLookup(mode, () =>
+        captureLearningModeAction({ ...origin, source: 'popup' }).complete()
+      )
+      expect(result).toEqual({
         kind: 'failure',
         failure: 'transport',
         eligibility: mode === 'stale' ? 'none' : 'document',

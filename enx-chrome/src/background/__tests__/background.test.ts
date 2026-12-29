@@ -5474,6 +5474,11 @@ describe('background learning mode shortcut', () => {
     return { observed, probe }
   }
 
+  const expectShortcutBadge = (mode: 'stale' | 'unchanged') => {
+    if (mode === 'stale') expect(chrome.action.setBadgeText).not.toHaveBeenCalled()
+    else expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ tabId: 9, text: '!' })
+  }
+
   it.each([
     ['activation', 'stale', 4],
     ['activation', 'unchanged', 4],
@@ -5515,11 +5520,7 @@ describe('background learning mode shortcut', () => {
       await newer.discovery
       await press
 
-      if (mode === 'stale') {
-        expect(chrome.action.setBadgeText).not.toHaveBeenCalled()
-      } else {
-        expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ tabId: 9, text: '!' })
-      }
+      expectShortcutBadge(mode)
     }
   )
 
@@ -5567,11 +5568,7 @@ describe('background learning mode shortcut', () => {
       resume.resolve()
       await press
 
-      if (mode === 'stale') {
-        expect(chrome.action.setBadgeText).not.toHaveBeenCalled()
-      } else {
-        expect(chrome.action.setBadgeText).toHaveBeenCalledWith({ tabId: 9, text: '!' })
-      }
+      expectShortcutBadge(mode)
     }
   )
 })

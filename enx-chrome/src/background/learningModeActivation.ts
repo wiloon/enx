@@ -96,13 +96,31 @@ export function createLearningModeActivation(
   const probeTop = async (tabId: number) =>
     (await browser.probe(tabId, true, true)).find(frame => frame.frameId === 0)
 
-  const queryActiveTab = (windowId?: number) =>
-    chrome.tabs.query({
-      active: true,
-      ...(windowId === undefined
-        ? { lastFocusedWindow: true }
-        : { windowId }),
-    })
+  const bindActiveTab = (
+    id: string,
+    action: Action,
+    origin: ActivationOrigin,
+    onQueryError?: () => void
+  ) => {
+    const binding = chrome.tabs
+      .query({
+        active: true,
+        ...(origin.windowId === undefined
+          ? { lastFocusedWindow: true }
+          : { windowId: origin.windowId }),
+      })
+      .catch(() => {
+        onQueryError?.()
+        return []
+      })
+      .then(([tab]) => {
+        action.windowId = tab?.windowId ?? origin.windowId
+        action.url = tab?.url
+        return bindTab(id, action, tab?.id)
+      })
+    unbound.set(action, binding)
+    return binding.finally(() => unbound.delete(action))
+  }
 
   const bindTarget = async (
     id: string,
@@ -117,17 +135,9 @@ export function createLearningModeActivation(
       observing: true,
     }
     actions.set(id, action)
-    const binding = queryActiveTab(origin.windowId)
-      .catch(() => [])
-      .then(([tab]) => {
-        action.windowId = tab?.windowId ?? origin.windowId
-        return bindTab(id, action, tab?.id)
-      })
-    unbound.set(action, binding)
-    const tabId = await binding.finally(() => {
-      unbound.delete(action)
+    const tabId = await bindActiveTab(id, action, origin).finally(() =>
       actions.delete(id)
-    })
+    )
     if (tabId === undefined) return
     return {
       tabId,
@@ -151,22 +161,12 @@ export function createLearningModeActivation(
     }
     actions.set(id, action)
     let tabQueryFailed = false
-    const binding =
-      origin.tabId === undefined &&
-      queryActiveTab(origin.windowId)
-        .catch(() => {
-          tabQueryFailed = true
-          return []
-        })
-        .then(([tab]) => {
-          action.windowId = tab?.windowId ?? origin.windowId
-          action.url = tab?.url
-          return bindTab(id, action, tab?.id)
-        })
-    if (binding) unbound.set(action, binding)
-    const tabId = binding
-      ? await binding.finally(() => unbound.delete(action))
-      : bindTab(id, action, origin.tabId)
+    const tabId =
+      origin.tabId === undefined
+        ? await bindActiveTab(id, action, origin, () => {
+            tabQueryFailed = true
+          })
+        : bindTab(id, action, origin.tabId)
     if (tabQueryFailed) return transportFailure
     if (tabId === undefined || actions.get(id) !== action) return
     const top = await probeTop(tabId).catch(() => {
