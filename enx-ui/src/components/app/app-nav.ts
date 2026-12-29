@@ -1,5 +1,6 @@
 import {
   BarChart3,
+  BookOpenCheck,
   Bookmark,
   BookText,
   ClipboardCheck,
@@ -19,6 +20,7 @@ import {
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
+import { readingPositionsEnabled } from '@/lib/runtimeEnv'
 
 // Single source of truth for the app-shell navigation (ADR-016). Adding a
 // section is one entry here — the sidebar, the mobile drawer and the topbar
@@ -29,6 +31,7 @@ export type NavItem = {
   icon: LucideIcon
   /** A plain anchor: the destination needs a document of its own. */
   fullPage?: boolean
+  enabled?: () => boolean
 }
 
 // Primary destinations.
@@ -47,6 +50,12 @@ export const NAV_MAIN: NavItem[] = [
 // as they land.
 export const NAV_INSIGHTS: NavItem[] = [
   { label: 'Reading Stats', href: '/stats', icon: BarChart3 },
+  {
+    label: 'Reading Positions',
+    href: '/reading-positions',
+    icon: BookOpenCheck,
+    enabled: readingPositionsEnabled,
+  },
 ]
 
 // Utility items, pinned to the bottom of the sidebar so they don't compete

@@ -61,7 +61,7 @@ export default function AppSidebar({
   const { isAdmin } = useIsAdmin()
 
   const renderGroup = (items: NavItem[]) =>
-    items.map((item) => (
+    items.filter((item) => item.enabled?.() ?? true).map((item) => (
       <NavLink
         key={item.href}
         item={item}

@@ -22,6 +22,7 @@ Before placing an icon, find its concept below and use that row's icon. A concep
 | Open the Side Panel | `SidePanelIcon` (custom, `Popup.tsx`) | — | popup |
 | Saved page | `BookmarkIcon` (outline = not saved, solid = saved) | `Bookmark` | popup Save card, Saved Pages |
 | Reading stats | `ChartBarIcon` | `BarChart3` | Reading Stats nav |
+| Reading positions | — | `BookOpenCheck` | Reading Positions nav |
 | Done, on, known | `CheckIcon` / `CheckCircleIcon` (status) | `Check`; `CircleCheck` for `/welcome` finished-view completion | "Catglish is on", Mark as known, onboarding steps; brand `CircleCheck` before "You're all set" |
 | The current onboarding step | — | `CircleDot` | first step still to do on `/welcome` |
 | A step still to do | — | `Circle` | onboarding steps on `/welcome` (Home numbers its steps instead) |

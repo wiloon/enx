@@ -436,8 +436,26 @@ describe('proxy', () => {
 // #1424: the China public review deployment serves no app, sign-in, invite,
 // extension hand-off, sample reader or help routes. They redirect to `/`
 // before the auth adapter runs.
+describe('reading positions disabled', () => {
+  withServerEnv({ ENX_READING_POSITIONS_ENABLED: 'false' })
+
+  it('returns 404 for direct entry before auth', async () => {
+    handle.mockClear()
+    const res = await proxy(
+      new NextRequest('https://enx.example/reading-positions'),
+      event
+    )
+    expect(res?.status).toBe(404)
+    expect(handle).not.toHaveBeenCalled()
+  })
+})
+
 describe('proxy in the cn edition', () => {
-  withServerEnv({ EDITION: 'cn', AUTH_PROVIDER: 'none' })
+  withServerEnv({
+    EDITION: 'cn',
+    AUTH_PROVIDER: 'none',
+    ENX_READING_POSITIONS_ENABLED: 'true',
+  })
 
   beforeEach(() => {
     handle.mockReset()
@@ -447,6 +465,7 @@ describe('proxy in the cn edition', () => {
   it.each([
     '/app',
     '/billing/history',
+    '/reading-positions',
     '/welcome',
     '/sign-in',
     '/sign-in/factor-one',
@@ -468,7 +487,7 @@ describe('proxy in the cn edition', () => {
     expect(handle).not.toHaveBeenCalled()
   })
 
-  it.each(['/app', '/account', '/sign-in', '/help'])(
+  it.each(['/app', '/account', '/sign-in', '/help', '/reading-positions'])(
     'serves %s with Logto',
     async (path) => {
       process.env.AUTH_PROVIDER = 'logto'
