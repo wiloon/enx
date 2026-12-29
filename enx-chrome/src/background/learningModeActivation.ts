@@ -170,14 +170,17 @@ export function createLearningModeActivation(
     }
   }
 
-  const matchesObservation = async (action: Action) => {
-    const { tabId, documentId, approval } = action
-    if (tabId === undefined || !documentId || !approval) return false
+  const matchesObservation = async (
+    action: Action,
+    expected = action.approval
+  ) => {
+    const { tabId, documentId } = action
+    if (tabId === undefined || !documentId || !expected) return false
     const top = await probeTop(tabId).catch(() => undefined)
     return (
       top?.documentId === documentId &&
-      top.activation &&
-      sameActivationEvidence(approval, top.activation)
+      top.activation !== undefined &&
+      sameActivationEvidence(expected, top.activation)
     )
   }
 
@@ -209,7 +212,14 @@ export function createLearningModeActivation(
           { action: 'enxStop', approval: action.approval },
           { documentId: action.documentId }
         )
-        if (response?.success === true) {
+        const confirmed =
+          response?.success === true ? response.evidence : undefined
+        if (
+          confirmed?.owner &&
+          action.approval &&
+          sameActivationNavigation(action.approval, confirmed) &&
+          (await matchesObservation(action, confirmed))
+        ) {
           return whenCurrent(id, action, () => ({ success: true }))
         }
       } catch (error) {
