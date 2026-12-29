@@ -30,12 +30,21 @@ type UsersByEmail interface {
 // note §3).
 var ErrNoEmail = errors.New("account: the session token carries no email")
 
-// AuthProfile carries verified profile claims and, in WeChat mode, the trial identity claim.
+// ErrTokenRevoked refuses an access token whose issuance is at or before the
+// account's durable revocation cutoff, or whose iat claim is missing or
+// malformed while a cutoff is active (ADR-172).
+var ErrTokenRevoked = errors.New("account: session token revoked")
+
+// AuthProfile carries verified profile claims, optional token issuance time,
+// and in WeChat mode, the trial identity claim.
 type AuthProfile struct {
 	Email         string
 	Name          string
 	ImageURL      string
 	WeChatUnionID string
+	// TokenIssuedAt is the floored Unix-second JWT iat claim when present and
+	// valid, or nil when absent or malformed.
+	TokenIssuedAt *int64
 }
 
 // SignInStore is the users table as the sign-in path sees it.
@@ -58,13 +67,14 @@ type WriteFailureReporter func(userID string, err error)
 // SignInService finds or auto-provisions the local user of an external auth
 // subject on every authenticated request.
 type SignInService struct {
-	emailOptional   bool
-	weChatHash      EmailHMAC
-	associateWeChat func(context.Context, string, string) error
-	store           SignInStore
-	interval        time.Duration
-	report          WriteFailureReporter
-	now             Clock
+	emailOptional     bool
+	enforceRevocation bool
+	weChatHash        EmailHMAC
+	associateWeChat   func(context.Context, string, string) error
+	store             SignInStore
+	interval          time.Duration
+	report            WriteFailureReporter
+	now               Clock
 }
 
 // NewSignIn returns a SignInService. An existing user's last login time is
@@ -83,6 +93,12 @@ func (s *SignInService) WithOptionalEmail() {
 	s.emailOptional = true
 }
 
+// WithTokenRevocation enforces per-account access-token cutoffs (ADR-172)
+// before any sign-in writes and denies access when the account lookup fails.
+func (s *SignInService) WithTokenRevocation() {
+	s.enforceRevocation = true
+}
+
 func (s *SignInService) WithWeChatTrialIdentity(hash EmailHMAC, associate func(context.Context, string, string) error) {
 	s.weChatHash, s.associateWeChat = hash, associate
 }
@@ -97,13 +113,22 @@ func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthPr
 	}
 	hmac := s.weChatHash.OfWeChatUnionID(p.WeChatUnionID)
 	p = AuthProfile{
-		Email:    strings.TrimSpace(p.Email),
-		Name:     strings.TrimSpace(p.Name),
-		ImageURL: strings.TrimSpace(p.ImageURL),
+		Email:         strings.TrimSpace(p.Email),
+		Name:          strings.TrimSpace(p.Name),
+		ImageURL:      strings.TrimSpace(p.ImageURL),
+		TokenIssuedAt: p.TokenIssuedAt,
 	}
-	// A failed read is treated as a missing row: the insert below then either
-	// creates the user or hands back the winner.
-	if existing, ok, err := s.store.GetBySubject(ctx, authSubject); err == nil && ok {
+	existing, ok, err := s.store.GetBySubject(ctx, authSubject)
+	if err != nil {
+		if s.enforceRevocation {
+			return User{}, err
+		}
+		// Clerk path: a failed read is treated as a missing row so the insert
+		// below either creates the user or hands back the winner.
+	} else if ok {
+		if s.enforceRevocation && isTokenRevoked(existing.TokensRevokedAt, p.TokenIssuedAt) {
+			return User{}, ErrTokenRevoked
+		}
 		return s.signInExisting(ctx, existing, p, hmac), nil
 	}
 
@@ -137,9 +162,22 @@ func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthPr
 		return User{}, err
 	}
 	if !created {
+		if s.enforceRevocation && isTokenRevoked(stored.TokensRevokedAt, p.TokenIssuedAt) {
+			return User{}, ErrTokenRevoked
+		}
 		return s.signInExisting(ctx, stored, p, hmac), nil
 	}
 	return stored, nil
+}
+
+func isTokenRevoked(cutoffUnix, tokenIssuedAt *int64) bool {
+	if cutoffUnix == nil {
+		return false
+	}
+	if tokenIssuedAt == nil {
+		return true
+	}
+	return *tokenIssuedAt <= *cutoffUnix
 }
 
 // signInExisting is what every request of an already provisioned user does:

@@ -326,3 +326,151 @@ func TestSignInLostInsertAppliesTheExistingUserRules(t *testing.T) {
 		t.Fatalf("%d last-login writes, want the stale winner's refreshed", store.lastLoginWrites)
 	}
 }
+
+func int64Ptr(v int64) *int64 { return &v }
+
+func TestSignInTokenRevocationEnforcedBeforeWrites(t *testing.T) {
+	const cutoff int64 = 1700000100
+	cases := map[string]struct {
+		cutoff     *int64
+		issuedAt   *int64
+		wantRevoke bool
+	}{
+		"before cutoff":         {int64Ptr(cutoff), int64Ptr(cutoff - 1), true},
+		"equal to cutoff":       {int64Ptr(cutoff), int64Ptr(cutoff), true},
+		"missing with cutoff":   {int64Ptr(cutoff), nil, true},
+		"after cutoff":          {int64Ptr(cutoff), int64Ptr(cutoff + 1), false},
+		"missing without cutoff": {nil, nil, false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			u := storedUser()
+			u.LastLoginTime = signInNow.Add(-2 * time.Hour)
+			u.TokensRevokedAt = tc.cutoff
+			store := newFakeSignInStore(u)
+			weChatCalls := 0
+			svc := newSignIn(store, time.Hour, nil)
+			svc.WithTokenRevocation()
+			svc.WithWeChatTrialIdentity(NewEmailHMAC("test-key"), func(context.Context, string, string) error {
+				weChatCalls++
+				return nil
+			})
+
+			got, err := svc.SignIn(context.Background(), "user_s", AuthProfile{
+				Email:         "new@example.com",
+				Name:          "New",
+				ImageURL:      "https://img/new.png",
+				WeChatUnionID: "oWeChat_RevokeTest1",
+				TokenIssuedAt: tc.issuedAt,
+			})
+			if tc.wantRevoke {
+				if !errors.Is(err, ErrTokenRevoked) || got != (User{}) {
+					t.Fatalf("got %+v, %v; want zero user and ErrTokenRevoked", got, err)
+				}
+				if store.profileWrites != 0 || store.lastLoginWrites != 0 || weChatCalls != 0 {
+					t.Fatalf("writes on revoked token: profile=%d lastLogin=%d wechat=%d; want all 0",
+						store.profileWrites, store.lastLoginWrites, weChatCalls)
+				}
+				return
+			}
+			if err != nil || got.ID != "u1" {
+				t.Fatalf("got %+v, %v; want allowed user u1", got, err)
+			}
+			if store.profileWrites != 1 || store.lastLoginWrites != 1 || weChatCalls != 1 {
+				t.Fatalf("writes on valid token: profile=%d lastLogin=%d wechat=%d; want 1 each",
+					store.profileWrites, store.lastLoginWrites, weChatCalls)
+			}
+		})
+	}
+}
+
+func TestSignInTokenRevocationDeniesLookupFailureWithoutWrites(t *testing.T) {
+	store := newFakeSignInStore()
+	store.readErr = errors.New("sqlite busy")
+	weChatCalls := 0
+	svc := newSignIn(store, time.Hour, nil)
+	svc.WithOptionalEmail()
+	svc.WithTokenRevocation()
+	svc.WithWeChatTrialIdentity(NewEmailHMAC("test-key"), func(context.Context, string, string) error {
+		weChatCalls++
+		return nil
+	})
+
+	got, err := svc.SignIn(context.Background(), "user_fail", AuthProfile{
+		Email:         "a@example.com",
+		WeChatUnionID: "oWeChat_RevokeTest2",
+		TokenIssuedAt: int64Ptr(1700000200),
+	})
+	if !errors.Is(err, store.readErr) || got != (User{}) {
+		t.Fatalf("got %+v, %v; want zero user and read error", got, err)
+	}
+	if store.createCalls != 0 || store.profileWrites != 0 || store.lastLoginWrites != 0 || weChatCalls != 0 {
+		t.Fatalf("writes after lookup failure: create=%d profile=%d lastLogin=%d wechat=%d; want all 0",
+			store.createCalls, store.profileWrites, store.lastLoginWrites, weChatCalls)
+	}
+}
+
+func TestSignInTokenRevocationEnforcedOnLostInsertWinner(t *testing.T) {
+	const cutoff int64 = 1700000100
+	for _, tc := range []struct {
+		name       string
+		issuedAt   *int64
+		wantRevoke bool
+	}{
+		{"equal to cutoff", int64Ptr(cutoff), true},
+		{"missing iat", nil, true},
+		{"after cutoff", int64Ptr(cutoff + 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			winner := storedUser()
+			winner.LastLoginTime = signInNow.Add(-2 * time.Hour)
+			winner.TokensRevokedAt = int64Ptr(cutoff)
+			store := newFakeSignInStore()
+			store.winner = &winner
+			weChatCalls := 0
+			svc := newSignIn(store, time.Hour, nil)
+			svc.WithOptionalEmail()
+			svc.WithTokenRevocation()
+			svc.WithWeChatTrialIdentity(NewEmailHMAC("test-key"), func(context.Context, string, string) error {
+				weChatCalls++
+				return nil
+			})
+
+			got, err := svc.SignIn(context.Background(), "user_s", AuthProfile{
+				Email:         "updated@example.com",
+				WeChatUnionID: "oWeChat_RevokeTest3",
+				TokenIssuedAt: tc.issuedAt,
+			})
+			if tc.wantRevoke {
+				if !errors.Is(err, ErrTokenRevoked) || got != (User{}) {
+					t.Fatalf("got %+v, %v; want zero user and ErrTokenRevoked", got, err)
+				}
+				if store.profileWrites != 0 || store.lastLoginWrites != 0 || weChatCalls != 0 {
+					t.Fatalf("writes on revoked winner: profile=%d lastLogin=%d wechat=%d; want all 0",
+						store.profileWrites, store.lastLoginWrites, weChatCalls)
+				}
+				return
+			}
+			if err != nil || got.ID != "u1" || got.Email != "updated@example.com" {
+				t.Fatalf("got %+v, %v; want updated winner", got, err)
+			}
+			if store.profileWrites != 1 || store.lastLoginWrites != 1 || weChatCalls != 1 {
+				t.Fatalf("writes on allowed winner: profile=%d lastLogin=%d wechat=%d; want 1 each",
+					store.profileWrites, store.lastLoginWrites, weChatCalls)
+			}
+		})
+	}
+}
+
+func TestSignInWithoutTokenRevocationKeepsClerkPath(t *testing.T) {
+	u := storedUser()
+	u.TokensRevokedAt = int64Ptr(1700000100)
+	store := newFakeSignInStore(u)
+	got, err := newSignIn(store, time.Hour, nil).SignIn(context.Background(), "user_s", AuthProfile{
+		Email:         "clerk@example.com",
+		TokenIssuedAt: int64Ptr(1700000000),
+	})
+	if err != nil || got.ID != "u1" || got.Email != "clerk@example.com" {
+		t.Fatalf("got %+v, %v; want Clerk path unaffected by cutoff", got, err)
+	}
+}
