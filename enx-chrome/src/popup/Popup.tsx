@@ -563,7 +563,7 @@ export default function Popup() {
   const [target] = useState(() => createPopupLearningModeTarget())
   useEffect(
     () => () => {
-      void target.invalidate()
+      target.invalidate()
     },
     [target]
   )

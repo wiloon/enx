@@ -5575,21 +5575,21 @@ describe('background learning mode shortcut', () => {
   )
 
   it.each(['activation', 'signed-out'] as const)(
-    'publishes the shortcut %s badge before a newer pending popup bind resolves',
+    'publishes the shortcut %s badge before the popup opening tab lookup resolves',
     async branch => {
       const { resume, press } = await startPausedShortcutBadge(branch)
 
       const popupLookup = deferred<chrome.tabs.Tab[]>()
       jest.mocked(chrome.tabs.query).mockReturnValueOnce(popupLookup.promise)
       const popupTarget = createPopupLearningModeTarget(sendActivationMessage)
+      const status = popupTarget.observe().status()
 
       resume.resolve()
       await press
       expectShortcutBadge('unchanged')
 
       popupLookup.resolve([{ id: 10, windowId: 2 } as chrome.tabs.Tab])
-      await expect(popupTarget.bound).resolves.toEqual({ tabId: 10, windowId: 2 })
-      await popupTarget.invalidate()
+      await expect(status).resolves.toEqual({ status: 'off' })
     }
   )
 })

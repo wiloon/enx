@@ -405,7 +405,7 @@ it.each(['reopened popup', 'invalidated attempt'])('drops late success after %s'
   }
 })
 
-describe('popup opening target binding and publication controls', () => {
+describe('popup opening tab and publication controls', () => {
   const deferOpeningTabLookup = () => {
     const lookup = deferred<chrome.tabs.Tab[]>()
     jest
@@ -444,7 +444,7 @@ describe('popup opening target binding and publication controls', () => {
     }
   )
 
-  it('keeps one bound target across an auth transition without querying again', async () => {
+  it('keeps the opening tab across an auth transition without querying again', async () => {
     mockSignedIn = false
     enableReply = { success: true }
     jest.mocked(chrome.tabs.query).mockResolvedValue([
@@ -462,26 +462,33 @@ describe('popup opening target binding and publication controls', () => {
     expect(learningModeTabQueries()).toHaveLength(1)
   })
 
-  it('awaits the single opening lookup for an early click', async () => {
-    mockSignedIn = true
-    enableReply = { success: true }
-    const lookup = deferOpeningTabLookup()
+  it.each(['unchanged', 'switched'] as const)(
+    'awaits the opening tab for an early click when focus is %s',
+    async focus => {
+      mockSignedIn = true
+      enableReply = { success: true }
+      const lookup = deferOpeningTabLookup()
 
-    render(<Popup />)
-    fireEvent.click(await readWithCatglish())
-    expect(screen.getByRole('button', { name: 'Enabling…' })).toBeDisabled()
-    expect(enableRequests()).toHaveLength(0)
+      render(<Popup />)
+      fireEvent.click(await readWithCatglish())
+      expect(screen.getByRole('button', { name: 'Enabling…' })).toBeDisabled()
+      expect(enableRequests()).toHaveLength(0)
 
-    await act(async () => {
-      lookup.resolve([{ id: 1, windowId: 2 } as chrome.tabs.Tab])
-    })
+      if (focus === 'switched') worker.tabActivated(8, 2)
+      await act(async () => {
+        lookup.resolve([{ id: 1, windowId: 2 } as chrome.tabs.Tab])
+      })
 
-    expect(await screen.findByRole('button', { name: 'Turn off' })).toBeEnabled()
-    expect(learningModeTabQueries()).toHaveLength(1)
-    expect(enableRequests()).toHaveLength(1)
-  })
+      expect(await screen.findByRole('button', { name: 'Turn off' })).toBeEnabled()
+      expect(learningModeTabQueries()).toHaveLength(1)
+      expect(enableRequests()).toHaveLength(1)
+      expect(send()).toHaveBeenCalledWith(
+        1, expect.objectContaining({ action: 'activateLearningMode' }), expect.anything()
+      )
+    }
+  )
 
-  it.each(['failed', 'empty', 'tab switch', 'navigation'] as const)(
+  it.each(['failed', 'empty'] as const)(
     'does not dispatch or re-query when the opening lookup ends in %s',
     async interruption => {
       mockSignedIn = true
@@ -498,15 +505,8 @@ describe('popup opening target binding and publication controls', () => {
 
       render(<Popup />)
       fireEvent.click(await readWithCatglish())
-      if (interruption === 'tab switch') worker.tabActivated(8, 2)
-      else if (interruption === 'navigation') worker.invalidateTab(1)
-
       await act(async () => {
-        lookup.resolve(
-          interruption === 'empty' || interruption === 'failed'
-            ? []
-            : [{ id: 1, windowId: 2 } as chrome.tabs.Tab]
-        )
+        lookup.resolve([])
       })
 
       expect(await readWithCatglish()).toBeEnabled()
@@ -542,7 +542,7 @@ describe('popup opening target binding and publication controls', () => {
       await act(async () => {
         firstLookup.resolve([{ id: 1, windowId: 2 } as chrome.tabs.Tab])
       })
-      expect(enableRequests()).toHaveLength(0)
+      expect(activationMessages()).toHaveLength(0)
 
       if (mode === 'replaced') {
         await act(async () => {

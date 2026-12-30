@@ -15,7 +15,6 @@ import {
   type ActivationOutcome,
   type ActivationReply,
   type ActivationResult,
-  type ActivationTarget,
   type LearningModeStopResult,
 } from '@/lib/learningModeActivation'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
@@ -38,12 +37,6 @@ interface Action {
   completion?: Promise<ActivationOutcome>
 }
 
-interface TargetBinding {
-  tabId: number
-  windowId?: number
-  invalidated: boolean
-}
-
 const cancelledOutcome: ActivationOutcome = { kind: 'cancelled' }
 const transportFailure: ActivationOutcome = {
   kind: 'failure',
@@ -63,7 +56,6 @@ export function createLearningModeActivation(
   const browser = chromeExactDocumentBrowser()
   let sequence = 0
   const actions = new Map<string, Action>()
-  const bindings = new Map<string, TargetBinding>()
   const tabs = new Map<number, { order: number; id?: string }>()
   const switches = new Map<number, number>()
   const unbound = new Map<Action, Promise<number | undefined>>()
@@ -103,60 +95,6 @@ export function createLearningModeActivation(
   const probeTop = async (tabId: number) =>
     (await browser.probe(tabId, true, true)).find(frame => frame.frameId === 0)
 
-  const bindActiveTab = (
-    id: string,
-    action: Action,
-    origin: ActivationOrigin,
-    onQueryError?: () => void
-  ) => {
-    const binding = chrome.tabs
-      .query({
-        active: true,
-        ...(origin.windowId === undefined
-          ? { lastFocusedWindow: true }
-          : { windowId: origin.windowId }),
-      })
-      .catch(() => {
-        onQueryError?.()
-        return []
-      })
-      .then(([tab]) => {
-        action.windowId = tab?.windowId ?? origin.windowId
-        action.url = tab?.url
-        return bindTab(id, action, tab?.id)
-      })
-    unbound.set(action, binding)
-    return binding.finally(() => unbound.delete(action))
-  }
-
-  const bindTarget = async (
-    id: string,
-    origin: ActivationOrigin,
-    popupDocumentId?: string
-  ): Promise<ActivationTarget | undefined> => {
-    if (cancelled.delete(id)) return
-    const action: Action = {
-      order: ++sequence,
-      windowId: origin.windowId,
-      popupDocumentId: origin.source === 'popup' ? popupDocumentId : undefined,
-      observing: true,
-    }
-    actions.set(id, action)
-    const tabId = await bindActiveTab(id, action, origin).finally(() =>
-      actions.delete(id)
-    )
-    if (tabId === undefined) return
-    bindings.set(id, {
-      tabId,
-      windowId: action.windowId,
-      invalidated: false,
-    })
-    return {
-      tabId,
-      ...(action.windowId !== undefined && { windowId: action.windowId }),
-    }
-  }
-
   const capture = async (
     id: string,
     origin: ActivationOrigin,
@@ -164,16 +102,6 @@ export function createLearningModeActivation(
     observing = false
   ) => {
     if (cancelled.delete(id)) return
-    if (origin.bindingId !== undefined) {
-      const binding = bindings.get(origin.bindingId)
-      if (
-        !binding ||
-        binding.tabId !== origin.tabId ||
-        (!observing && binding.invalidated)
-      ) {
-        return
-      }
-    }
     const action: Action = {
       order: ++sequence,
       windowId: origin.windowId,
@@ -182,13 +110,30 @@ export function createLearningModeActivation(
       observing,
     }
     actions.set(id, action)
+    const activeTab = async () =>
+      chrome.tabs.query({
+        active: true,
+        ...(origin.windowId === undefined
+          ? { lastFocusedWindow: true }
+          : { windowId: origin.windowId }),
+      })
     let tabQueryFailed = false
-    const tabId =
-      origin.tabId === undefined
-        ? await bindActiveTab(id, action, origin, () => {
-            tabQueryFailed = true
-          })
-        : bindTab(id, action, origin.tabId)
+    const binding =
+      origin.tabId === undefined &&
+      activeTab()
+        .catch(() => {
+          tabQueryFailed = true
+          return []
+        })
+        .then(([tab]) => {
+          action.windowId = tab?.windowId ?? origin.windowId
+          action.url = tab?.url
+          return bindTab(id, action, tab?.id)
+        })
+    if (binding) unbound.set(action, binding)
+    const tabId = binding
+      ? await binding.finally(() => unbound.delete(action))
+      : bindTab(id, action, origin.tabId)
     if (tabQueryFailed) return transportFailure
     if (tabId === undefined || actions.get(id) !== action) return
     const top = await probeTop(tabId).catch(() => {
@@ -410,15 +355,6 @@ export function createLearningModeActivation(
     }
   }
 
-  const matchesOtherTabInWindow = (
-    target: { tabId?: number; windowId?: number },
-    tabId: number,
-    windowId: number
-  ) =>
-    target.tabId !== undefined &&
-    target.tabId !== tabId &&
-    (target.windowId === undefined || target.windowId === windowId)
-
   return {
     async observeShortcut(origin: ActivationOrigin) {
       const id = crypto.randomUUID()
@@ -459,18 +395,18 @@ export function createLearningModeActivation(
     },
     invalidateTab(tabId: number) {
       invalidateTab(tabId)
-      for (const binding of bindings.values()) {
-        if (binding.tabId === tabId) binding.invalidated = true
-      }
       if (unbound.size === 0) tabs.delete(tabId)
     },
     tabActivated(tabId: number, windowId: number) {
       switches.set(windowId, ++sequence)
       for (const [id, action] of actions) {
-        if (matchesOtherTabInWindow(action, tabId, windowId)) actions.delete(id)
-      }
-      for (const [id, binding] of bindings) {
-        if (matchesOtherTabInWindow(binding, tabId, windowId)) bindings.delete(id)
+        if (
+          action.tabId !== undefined &&
+          action.tabId !== tabId &&
+          (action.windowId === undefined || action.windowId === windowId)
+        ) {
+          actions.delete(id)
+        }
       }
     },
     async handle(
@@ -479,14 +415,8 @@ export function createLearningModeActivation(
     ): Promise<ActivationReply> {
       const { id, operation } = request
       if (operation === 'invalidate') {
-        const removedAction = actions.delete(id)
-        const removedBinding = bindings.delete(id)
-        if (!removedAction && !removedBinding) cancelled.add(id)
+        if (!actions.delete(id)) cancelled.add(id)
         return {}
-      }
-      if (operation === 'bind') {
-        const target = await bindTarget(id, request.origin, popupDocumentId)
-        return target ? { epoch, target } : { identity: 'invalid' }
       }
       if (operation === 'capture' || operation === 'observe') {
         const failure = await capture(

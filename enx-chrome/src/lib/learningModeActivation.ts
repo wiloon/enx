@@ -12,19 +12,13 @@ export interface ActivationEvidence {
 export interface ActivationOrigin {
   tabId?: number
   windowId?: number
-  bindingId?: string
   documentId?: string
   evidence?: ActivationEvidence
   source?: 'popup' | 'shortcut'
 }
 
-export interface ActivationTarget {
-  tabId: number
-  windowId?: number
-}
-
 export type ActivationRequest =
-  | { operation: 'bind' | 'capture' | 'observe'; origin: ActivationOrigin }
+  | { operation: 'capture' | 'observe'; origin: ActivationOrigin }
   | {
       operation: 'current' | 'enable' | 'complete' | 'invalidate' | 'status' | 'stop'
       epoch?: string
@@ -34,7 +28,6 @@ export type ActivationRequest =
 export interface ActivationReply {
   epoch?: string
   identity?: 'verified' | 'unknown' | 'invalid'
-  target?: ActivationTarget
   response?: EnxRunResponse
   result?: ActivationResult
   status?: LearningModeStatus
@@ -181,51 +174,29 @@ export function captureLearningModeAction(
 export function createPopupLearningModeTarget(
   send = sendToBackground<ActivationMessage>
 ) {
-  const id = crypto.randomUUID()
   let closed = false
-  const bound = send({
-    type: 'learningModeActivation',
-    id,
-    operation: 'bind',
-    origin: { source: 'popup' },
-  })
-    .then(reply => (closed ? undefined : reply?.target))
+  // The popup owns the opening tab ID so a new action can reach a fresh worker.
+  const openingTab = chrome.tabs
+    .query({ active: true, lastFocusedWindow: true })
+    .then(([tab]): ActivationOrigin | undefined =>
+      tab?.id === undefined
+        ? undefined
+        : { tabId: tab.id, windowId: tab.windowId, source: 'popup' }
+    )
     .catch(() => undefined)
 
-  const action = (
-    operation: 'capture' | 'observe',
-    origin: Omit<ActivationOrigin, 'tabId' | 'windowId' | 'bindingId'> = {}
-  ) =>
+  const action = (operation: 'capture' | 'observe') =>
     captureLearningModeAction(
-      bound.then(target =>
-        closed || !target
-          ? undefined
-          : {
-              ...origin,
-              ...target,
-              bindingId: id,
-              source: origin.source ?? 'popup',
-            }
-      ),
+      openingTab.then(tab => (closed ? undefined : tab)),
       send,
       operation
     )
 
   return {
-    bound,
-    capture: (
-      origin?: Omit<ActivationOrigin, 'tabId' | 'windowId' | 'bindingId'>
-    ) => action('capture', origin),
-    observe: (
-      origin?: Omit<ActivationOrigin, 'tabId' | 'windowId' | 'bindingId'>
-    ) => action('observe', origin),
+    capture: () => action('capture'),
+    observe: () => action('observe'),
     invalidate() {
       closed = true
-      return send({
-        type: 'learningModeActivation',
-        id,
-        operation: 'invalidate',
-      }).catch(() => undefined)
     },
   }
 }

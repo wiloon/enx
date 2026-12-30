@@ -3,7 +3,6 @@ import {
   createPopupLearningModeTarget,
   observeLearningMode,
   type ActivationEvidence,
-  type ActivationMessage,
 } from '@/lib/learningModeActivation'
 import {
   activationTop as top,
@@ -454,114 +453,29 @@ describe('publication boundaries after waiting for a newer tab lookup', () => {
   })
 })
 
-describe('popup target binding', () => {
-  it('queries the active tab once and reuses tab and window across observe and capture', async () => {
-    startWorker()
-    const query = jest
-      .mocked(chrome.tabs.query)
-      .mockResolvedValue([{ id: 7, windowId: 2 } as chrome.tabs.Tab])
-    send
-      .mockResolvedValueOnce({ status: { status: 'off' } })
-      .mockResolvedValueOnce({ success: true })
-
-    const target = createPopupLearningModeTarget()
-    expect(await target.bound).toEqual({ tabId: 7, windowId: 2 })
-    expect(await target.observe().status()).toEqual({ status: 'off' })
-    expect(await target.capture().enable()).toEqual({ success: true })
-    expect(query).toHaveBeenCalledTimes(1)
+it('reuses the opening tab for new actions after worker replacement', async () => {
+  startWorker()
+  const query = jest
+    .mocked(chrome.tabs.query)
+    .mockResolvedValue([{ id: 7, windowId: 2 } as chrome.tabs.Tab])
+  const state = createActivationState()
+  execute.mockImplementation(async () => [state.top()])
+  send.mockImplementation(async (_tabId, request) => {
+    if (request.action === 'getLearningModeStatus') return { status: { status: 'off' } }
+    if (request.action === 'enxStop') return state.stop()
+    return { success: true }
   })
 
-  it.each(['failed', 'empty', 'tab switch', 'navigation'] as const)(
-    'invalidates the bound target on %s during lookup without querying again',
-    async interruption => {
-      const worker = startWorker()
-      const lookup = deferred<chrome.tabs.Tab[]>()
-      const query = jest
-        .mocked(chrome.tabs.query)
-        .mockReturnValueOnce(
-          interruption === 'failed'
-            ? lookup.promise.then(() => Promise.reject(new Error('tabs unavailable')))
-            : lookup.promise
-        )
+  const target = createPopupLearningModeTarget()
+  expect(await target.observe().status()).toEqual({ status: 'off' })
 
-      const target = createPopupLearningModeTarget()
-      const waitingClick = target.capture().complete()
+  startWorker()
+  query.mockResolvedValue([{ id: 8, windowId: 2 } as chrome.tabs.Tab])
+  send.mockClear()
 
-      if (interruption === 'tab switch') worker.tabActivated(8, 2)
-      else if (interruption === 'navigation') worker.invalidateTab(7)
-
-      if (interruption === 'empty' || interruption === 'failed') lookup.resolve([])
-      else lookup.resolve([{ id: 7, windowId: 2 } as chrome.tabs.Tab])
-
-      expect(await target.bound).toBeUndefined()
-      expect(await waitingClick).toMatchObject({
-        kind: 'cancelled',
-        eligibility: 'none',
-      })
-      expect(await target.capture().complete()).toMatchObject({
-        kind: 'cancelled',
-        eligibility: 'none',
-      })
-      expect(query).toHaveBeenCalledTimes(1)
-      expect(execute).not.toHaveBeenCalled()
-      expect(send).not.toHaveBeenCalled()
-    }
-  )
-
-  it('prevents a waiting click from dispatching when invalidated before resolution', async () => {
-    startWorker()
-    const lookup = deferred<chrome.tabs.Tab[]>()
-    jest.mocked(chrome.tabs.query).mockReturnValueOnce(lookup.promise)
-
-    const target = createPopupLearningModeTarget()
-    const waitingClick = target.capture().complete()
-    await target.invalidate()
-    lookup.resolve([{ id: 7, windowId: 2 } as chrome.tabs.Tab])
-
-    expect(await target.bound).toBeUndefined()
-    expect(await waitingClick).toMatchObject({
-      kind: 'cancelled',
-      eligibility: 'none',
-    })
-    expect(execute).not.toHaveBeenCalled()
-    expect(send).not.toHaveBeenCalled()
-  })
-
-  it.each(['tab switch', 'navigation'] as const)(
-    'rejects a queued click when %s happens after bind resolves before the popup receives the reply',
-    async interruption => {
-      const worker = startWorker()
-      const lookup = deferred<chrome.tabs.Tab[]>()
-      jest.mocked(chrome.tabs.query).mockReturnValueOnce(lookup.promise)
-
-      const bindReplyReady = deferred<void>()
-      const deliverBindReply = deferred<void>()
-      const delayedSend = async (message: ActivationMessage) => {
-        const reply = await worker.handle(message, 'popup-document')
-        if (message.operation === 'bind') {
-          bindReplyReady.resolve()
-          await deliverBindReply.promise
-        }
-        return reply
-      }
-
-      const target = createPopupLearningModeTarget(delayedSend)
-      const waitingClick = target.capture().complete()
-
-      lookup.resolve([{ id: 7, windowId: 2 } as chrome.tabs.Tab])
-      await bindReplyReady.promise
-
-      if (interruption === 'tab switch') worker.tabActivated(8, 2)
-      else worker.invalidateTab(7)
-
-      deliverBindReply.resolve()
-
-      expect(await waitingClick).toMatchObject({
-        kind: 'cancelled',
-        eligibility: 'none',
-      })
-      expect(execute).not.toHaveBeenCalled()
-      expect(send).not.toHaveBeenCalled()
-    }
-  )
+  expect(await target.observe().status()).toEqual({ status: 'off' })
+  expect(await target.capture().enable()).toEqual({ success: true })
+  expect(await target.observe().stop()).toEqual({ success: true })
+  expect(send.mock.calls.map(([tabId]) => tabId)).toEqual([7, 7, 7])
+  expect(query).toHaveBeenCalledTimes(1)
 })
