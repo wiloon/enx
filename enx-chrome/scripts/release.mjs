@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * Release the extension to production: tag origin/main as chrome-v<version>
- * and push the tag (ADR-031 §6a).
+ * and push the tag (ADR-031 §6b).
  *
  *   node scripts/release.mjs 0.1.2      # or: task release -- 0.1.2
  *
  * The push starts .github/workflows/enx-chrome-release.yml, which tests,
- * builds the production zip and attaches it to a GitHub Release. Uploading
- * the zip to the Chrome Web Store is still done by hand.
+ * builds the unpacked-install and Store-upload ZIPs, and attaches them to a
+ * GitHub Release. Upload the -webstore.zip to the Chrome Web Store by hand.
  *
  * It tags origin/main, not the local HEAD, so a local branch or unpushed
  * commit can never become a release.
@@ -104,10 +104,10 @@ try {
   throw error
 }
 
-console.log(`Pushed ${tag}. GitHub Actions now builds the zip:`)
+console.log(`Pushed ${tag}. GitHub Actions now builds both ZIPs:`)
 console.log(
   '  https://github.com/wiloon/enx/actions/workflows/enx-chrome-release.yml'
 )
 console.log(
-  `Then download it from https://github.com/wiloon/enx/releases/tag/${tag}`
+  `Then download the ZIPs from https://github.com/wiloon/enx/releases/tag/${tag}`
 )

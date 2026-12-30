@@ -92,9 +92,17 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "$zip" "$webstore" "${zip}.sha256" \
             --title "Catglish extension ${version}" \
             --notes "$(cat <<EOF
-          Extract \`catglish-${version}.zip\`. In \`chrome://extensions\`, turn on Developer mode, choose **Load unpacked**, and select the extracted folder. Open https://catglish.com/welcome to connect.
+          Extract \`catglish-${version}.zip\`. In \`chrome://extensions\`, turn on Developer mode,
+          choose **Load unpacked**, and select the extracted folder. Open https://catglish.com/welcome to connect.
 
-          For an already-keyed installation, replace the files in its existing folder and click **Reload**. If you are upgrading an older keyless ZIP, record any local settings you want to keep, including the hover sentence translation setting in Options. After replacing the files and reloading, check Welcome. If it is still disconnected, remove the old installation and use **Load unpacked** on the new folder. After reconnecting, reapply any local settings that reset.
+          For an already-keyed installation, replace the files in its existing folder and click **Reload**.
+
+          If you are upgrading an older keyless ZIP, record local settings you want to keep before removal.
+          Hover sentence translation in Options returns to its default when the installation changes IDs.
+          Reloading after replacing the files can show two Catglish entries. Remove the one with the old ID
+          and keep the Store ID \`combdcldlodkikjfhjbdbogjlfmnbjkf\`. If the Store ID is missing, use
+          **Load unpacked** with the keyed files. If Welcome still cannot connect, remove the keyed entry and
+          use **Load unpacked** again. Refresh Welcome and reapply any local settings that reset.
 
           For manual Chrome Web Store upload, use \`catglish-${version}-webstore.zip\` (Package → Upload new package).
           EOF

@@ -240,15 +240,65 @@ task release -- 0.1.2
 ```
 
 The `chrome-v0.1.2` tag starts the `enx-chrome release` GitHub Actions
-workflow, which runs the tests and attaches `catglish-0.1.2.zip` to the
-`chrome-v0.1.2` GitHub Release. Download it from there and upload it to the
-Chrome Web Store.
+workflow. It runs the tests and attaches three files to the GitHub Release:
 
-To build the same zip locally, check out the tag and run `task package-prod`.
-It writes `dist-webstore/catglish-0.1.2.zip` and refuses to run unless HEAD
-is exactly on a `chrome-v*` tag. Builds between
-tags get a dev version such as `0.1.2.5` (five commits past the tag);
-`task version` shows the current one.
+- `catglish-<version>.zip` contains the Store key. Extract it, open
+  `chrome://extensions`, turn on Developer mode and select **Load unpacked**.
+  Choose the extracted folder, then open [Welcome](https://catglish.com/welcome).
+- `catglish-<version>.zip.sha256` verifies the downloaded ZIP. With both files
+  in the same folder, run `sha256sum -c catglish-<version>.zip.sha256`.
+- `catglish-<version>-webstore.zip` is the keyless archive for manual Chrome
+  Web Store upload under **Package → Upload new package**.
+
+To build both ZIPs locally, check out the tag and run `task package-prod`.
+It writes them to `dist-webstore/` and requires HEAD to be exactly on a
+`chrome-v*` tag with a matching manifest version. `task version` shows the
+current build version.
+
+#### Updating an unpacked installation
+
+For an install that already shows the Store ID
+`combdcldlodkikjfhjbdbogjlfmnbjkf`, replace the files in its existing folder,
+click **Reload** in `chrome://extensions`, and confirm Welcome still detects it.
+
+For an older keyless ZIP, record the local settings you want to keep,
+including whether hover sentence translation is enabled in Options. Settings
+stored under the old ID may need to be set again. In the browser check, hover
+sentence translation returned to its default (off) under the Store ID. If you
+replace the files in place and click **Reload**, Chrome can show both the old
+folder-derived ID and the Store ID. Remove the entry with the old ID. If the
+Store ID is missing, use **Load unpacked** with the keyed files. If Welcome still cannot connect
+with the Store ID present, remove that entry and use **Load unpacked** again.
+Refresh Welcome, then check Options and reapply any local settings that reset.
+
+#### Browser-test a preview before publication
+
+From `enx-chrome/`, build with production configuration and package a
+temporary staged copy with the same writer used by `pnpm package:prod`:
+
+```bash
+pnpm build:prod
+preview=$(mktemp -d)
+node --input-type=module - "$preview" <<'JS'
+import { cpSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { writeProductionArchives } from './scripts/package-prod.mjs'
+
+const out = process.argv[2]
+const stage = join(out, 'stage')
+cpSync('dist-production', stage, { recursive: true })
+const { version } = JSON.parse(readFileSync(join(stage, 'manifest.json'), 'utf8'))
+console.log(writeProductionArchives(stage, out, version))
+JS
+```
+
+Use the staged manifest version as the preview fixture version. Keep these
+previews local. In a fresh signed-out Chromium profile, load the extracted
+download ZIP and confirm the Store ID and Welcome detection. Turn on Catglish
+in the sample article and look up a word. Then replace the folder contents
+with a fresh extraction and reload. In a separate profile, start with an
+older keyless ZIP, enable hover sentence translation in Options, and follow
+the upgrade instructions above. Check the hover setting again after recovery.
 
 ## CI/CD
 
