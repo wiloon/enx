@@ -28,6 +28,7 @@ var _ adminuser.Store = AcceptedAdminUsers{}
 // set an embedded unexported struct.
 type acceptedAccountRow struct {
 	ID                  string
+	LoginUserID         string
 	Email               string
 	Name                string
 	UserStatus          string
@@ -45,7 +46,7 @@ type acceptedAccountRow struct {
 	BetaExpiresAt       sql.NullInt64 // Unix seconds
 }
 
-const acceptedAccountColumns = `u.id, u.email, u.name, u.status AS user_status, u.created_at, u.last_login_time,
+const acceptedAccountColumns = `u.id, u.auth_subject AS login_user_id, u.email, u.name, u.status AS user_status, u.created_at, u.last_login_time,
 	s.plan, s.status, u.accepted_subscription_id AS accepted_id, s.stripe_customer_id AS accepted_customer_id,
 	a.subscription_balance, a.topup_balance, a.trial_balance, a.trial_expires_at,
 	a.beta_balance, a.beta_expires_at`
@@ -138,7 +139,7 @@ func withSelectedCustomers(ctx context.Context, rows []acceptedAccountRow) ([]ad
 	accounts := make([]adminuser.Account, len(rows))
 	for i, r := range rows {
 		accounts[i] = accountRow{
-			ID: r.ID, Email: r.Email, Name: r.Name, UserStatus: r.UserStatus, CreatedAt: r.CreatedAt,
+			ID: r.ID, LoginUserID: r.LoginUserID, Email: r.Email, Name: r.Name, UserStatus: r.UserStatus, CreatedAt: r.CreatedAt,
 			LastLoginTime: r.LastLoginTime, Plan: r.Plan, Status: r.Status,
 			StripeCustomerID: sql.NullString{String: attribution.SelectCustomer(owned[r.ID], attribution.Accepted{
 				SubscriptionID: r.AcceptedID.String,

@@ -45,6 +45,7 @@ func (h *Handler) List(c *gin.Context) {
 	users := make([]gin.H, len(page.Users))
 	for i, u := range page.Users {
 		users[i] = summaryJSON(u)
+		users[i]["loginUserId"] = u.LoginUserID
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "users": users, "total": page.Total})
 }

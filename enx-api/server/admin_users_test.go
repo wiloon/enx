@@ -3,12 +3,15 @@ package server
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
 	"enx-api/billing/credit"
 	"enx-api/repo"
 	"enx-api/utils/sqlitex"
+
+	"github.com/golang-jwt/jwt/v5"
 )
 
 // ADR-049 Decision 11: the users page API sits behind RequireAdmin.
@@ -28,7 +31,7 @@ func TestE2E_AdminUsers_RequiresAdmin(t *testing.T) {
 // Wiring: the three admin users routes read the real store, so a user's
 // credit grant, AI spend and lookups show on the list, the detail and the
 // ledger. The totals, usage window, sorts and status mapping are covered in
-// adminuser and repo.
+// the service and store tests.
 func TestE2E_AdminUsers_ListDetailAndLedger(t *testing.T) {
 	base, adminToken, plainToken, db := adminDictEnvServed(t, noTrialConfig(), e2eServer)
 	ledger := credit.NewLedger(db)
@@ -66,5 +69,47 @@ func TestE2E_AdminUsers_ListDetailAndLedger(t *testing.T) {
 	rows, _ := body["transactions"].([]any)
 	if code != http.StatusOK || len(rows) != 2 || rows[0].(map[string]any)["source"] != "ai" || rows[1].(map[string]any)["source"] != "admin" {
 		t.Fatalf("ledger: status %d body %v, want the settle then the grant with their sources", code, body)
+	}
+}
+
+func TestE2E_AdminUsers_LoginUserID(t *testing.T) {
+	t.Run("Clerk", func(t *testing.T) {
+		base, adminToken, userToken := adminDictEnv(t)
+		assertAdminUserIdentity(t, base, adminToken, userToken, nonAdminSub, "plain@example.com", "plain")
+	})
+	t.Run("Logto", func(t *testing.T) {
+		ts, issuer, _ := newLogtoTestServer(t, "nickname")
+		const subject = "logto-subject"
+		adminToken := signLogtoToken(t, issuer, adminSub, nil)
+		userToken := signLogtoToken(t, issuer, subject, jwt.MapClaims{"email": "", "nickname": "Pat"})
+		assertAdminUserIdentity(t, ts.URL, adminToken, userToken, subject, "", "Pat")
+	})
+}
+
+func assertAdminUserIdentity(t *testing.T, base, adminToken, userToken, subject, email, name string) {
+	t.Helper()
+	userID := signedInUserID(t, base, userToken, subject)
+	if userID == subject {
+		t.Fatal("test account ID must differ from the login subject")
+	}
+
+	path := base + "/api/admin/users"
+	code, body := doJSON(t, http.MethodGet, path+"?q="+url.QueryEscape(userID), adminToken)
+	rows, _ := body["users"].([]any)
+	if code != http.StatusOK || len(rows) != 1 || body["total"] != float64(1) {
+		t.Fatalf("list by account ID: %d %v, want one matching account", code, body)
+	}
+	row := rows[0].(map[string]any)
+	if row["id"] != userID || row["loginUserId"] != subject || row["email"] != email || row["name"] != name {
+		t.Errorf("list row = %v, want account %q, login subject %q, email %q, name %q", row, userID, subject, email, name)
+	}
+
+	code, body = doJSON(t, http.MethodGet, path+"/"+url.PathEscape(userID), adminToken)
+	user, _ := body["user"].(map[string]any)
+	if code != http.StatusOK || user["id"] != userID || user["email"] != email || user["name"] != name {
+		t.Fatalf("detail: %d %v, want the same account and profile", code, body)
+	}
+	if _, ok := user["loginUserId"]; ok {
+		t.Errorf("detail user includes loginUserId: %v", user)
 	}
 }

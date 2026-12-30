@@ -106,6 +106,7 @@ func escapeLike(s string) string {
 
 type accountRow struct {
 	ID                  string
+	LoginUserID         string
 	Email               string
 	Name                string
 	UserStatus          string
@@ -125,6 +126,7 @@ type accountRow struct {
 func (r accountRow) account() adminuser.Account {
 	a := adminuser.Account{
 		UserID:              r.ID,
+		LoginUserID:         r.LoginUserID,
 		Email:               r.Email,
 		Name:                r.Name,
 		Status:              r.UserStatus,
