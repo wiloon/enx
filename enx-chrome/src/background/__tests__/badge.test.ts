@@ -21,7 +21,7 @@ beforeEach(() => {
     async (items: Record<string, unknown>) => Object.assign(store, items)
   )
   ;(chrome.runtime.getManifest as jest.Mock).mockReturnValue({
-    name: 'Catglish — Read English in English (Dev)',
+    name: 'Catglish (Dev)',
     action: { default_title: 'Catglish' },
   })
   ;(chrome.action.setBadgeText as jest.Mock).mockResolvedValue(undefined)
