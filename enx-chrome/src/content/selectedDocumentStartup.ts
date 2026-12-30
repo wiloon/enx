@@ -6,14 +6,15 @@ import {
 import type { DiscoverySelection } from '@/lib/siteAdapters'
 import { retryContentReceiver } from '@/lib/enableLearningMode'
 import { failed, type EnableOutcome } from '@/lib/enableOutcome'
-import type { SelectedStartup } from '@/lib/learningModeActivation'
+import type { SelectedStartup, TargetLossEvidence } from '@/lib/learningModeActivation'
 import { sendToBackgroundFromPage } from '@/lib/messaging'
 
 export function selectedDocumentStartup(
   startup: SelectedStartup,
   selection: DiscoverySelection['selection'],
   resolve: () => DiscoverySelection,
-  isCurrent: () => boolean
+  isCurrent: () => boolean,
+  onLoss: () => TargetLossEvidence | undefined
 ) {
   const origin = {
     originatingDocumentId: startup.topDocumentId,
@@ -41,17 +42,21 @@ export function selectedDocumentStartup(
     unwatch?.()
     if (target) void relay(target.documentId, 'cancelSelectedChild')
   }
-  const check = () => {
-    if (!current()) stop()
+  const lose = () => cancelled ? undefined : onLoss()
+  const recheck = () => {
+    const valid = current()
+    return { valid, targetLoss: valid ? undefined : lose() }
   }
+  const check = () => recheck().valid
   return {
     activationId: startup.activationId,
     stop,
+    recheck,
     allows(candidate: SelectedStartup, documentId: string, frameId: number) {
       return candidate.activationId === startup.activationId &&
         candidate.topDocumentId === startup.topDocumentId &&
         candidate.generation === startup.generation &&
-        target?.documentId === documentId && target.frameId === frameId && current()
+        target?.documentId === documentId && target.frameId === frameId && check()
     },
     async start(): Promise<EnableOutcome> {
       const missing = failed('no-article-node')
@@ -61,40 +66,38 @@ export function selectedDocumentStartup(
         subtree: true, childList: true, attributes: true,
       })
       selection.iframe.addEventListener('load', check)
-      window.addEventListener('pagehide', stop)
-      window.navigation?.addEventListener('navigate', stop)
+      window.addEventListener('resize', check)
+      window.addEventListener('pagehide', lose)
+      window.navigation?.addEventListener('navigate', check)
       unwatch = () => {
         observer.disconnect()
         selection.iframe.removeEventListener('load', check)
-        window.removeEventListener('pagehide', stop)
-        window.navigation?.removeEventListener('navigate', stop)
+        window.removeEventListener('resize', check)
+        window.removeEventListener('pagehide', lose)
+        window.navigation?.removeEventListener('navigate', check)
       }
-      try {
-        const found = await discoverSelectedDocument(selection, resolve, browser)
-        if (!current() || !found.ok || found.frameId <= 0) return missing
-        target = found
-        const { documentId } = found
-        const send = () => current() ? relay(documentId, 'startSelectedChild') : Promise.resolve(undefined)
-        const noReceiver = (reply: Awaited<ReturnType<typeof send>>) =>
-          reply !== undefined && 'ok' in reply && !reply.ok && reply.reason === 'no-receiver'
-        let reply = await send()
-        if (current() && noReceiver(reply)) {
-          const injected = await sendToBackgroundFromPage({
-            type: 'injectExactDocument', ...origin, documentId,
-          })
-          if (!current()) return missing
-          if (!('ok' in injected && injected.ok)) return failed('injection-blocked')
-          reply = await retryContentReceiver(send, () => undefined, noReceiver)
-        }
-        if (!current()) return missing
-        const outcome = reply && 'ok' in reply && reply.ok
-          ? reply.reply as EnableOutcome | undefined
-          : undefined
-        if (outcome?.ok === true) return outcome
-        return outcome?.ok === false ? outcome : failed('error')
-      } finally {
-        unwatch?.()
+      const found = await discoverSelectedDocument(selection, resolve, browser)
+      if (!check() || !found.ok || found.frameId <= 0) return missing
+      target = found
+      const { documentId } = found
+      const send = () => check() ? relay(documentId, 'startSelectedChild') : Promise.resolve(undefined)
+      const noReceiver = (reply: Awaited<ReturnType<typeof send>>) =>
+        reply !== undefined && 'ok' in reply && !reply.ok && reply.reason === 'no-receiver'
+      let reply = await send()
+      if (check() && noReceiver(reply)) {
+        const injected = await sendToBackgroundFromPage({
+          type: 'injectExactDocument', ...origin, documentId,
+        })
+        if (!check()) return missing
+        if (!('ok' in injected && injected.ok)) return failed('injection-blocked')
+        reply = await retryContentReceiver(send, () => undefined, noReceiver)
       }
+      if (!check()) return missing
+      const outcome = reply && 'ok' in reply && reply.ok
+        ? reply.reply as EnableOutcome | undefined
+        : undefined
+      if (outcome?.ok === true) return outcome
+      return outcome?.ok === false ? outcome : failed('error')
     },
   }
 }

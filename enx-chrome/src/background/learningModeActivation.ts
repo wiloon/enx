@@ -1,11 +1,12 @@
 import {
-  getLearningModeStatusOnTab,
+  getLearningModeStatusReplyOnTab,
   isNoReceiverError,
   normalizePageActionResponse,
   retryContentReceiver,
 } from '@/lib/enableLearningMode'
 import {
   activationFailureFeedback,
+  isTargetLossTransition,
   matchesActivationApproval,
   sameActivationEvidence,
   sameActivationNavigation,
@@ -189,12 +190,11 @@ export function createLearningModeActivation(
     }
   }
 
-  const matchesObservation = async (
-    action: Action,
-    expected = action.approval
+  const matchesDocumentEvidence = async (
+    tabId: number,
+    documentId: string,
+    expected: ActivationEvidence
   ) => {
-    const { tabId, documentId } = action
-    if (tabId === undefined || !documentId || !expected) return false
     const top = await probeTop(tabId).catch(() => undefined)
     return (
       top?.documentId === documentId &&
@@ -203,15 +203,30 @@ export function createLearningModeActivation(
     )
   }
 
+  const matchesObservation = ({ tabId, documentId, approval }: Action, expected = approval) =>
+    tabId !== undefined && documentId && expected
+      ? matchesDocumentEvidence(tabId, documentId, expected)
+      : Promise.resolve(false)
+
   const readStatus = async (id: string, action: Action) => {
     const { tabId, documentId, approval } = action
     if (tabId === undefined || !documentId || !approval) return
-    const status = await getLearningModeStatusOnTab(tabId, { documentId })
+    const reply = await getLearningModeStatusReplyOnTab(tabId, { documentId })
+    const targetLoss = 'targetLoss' in reply ? reply.targetLoss : undefined
+    if (targetLoss && (
+      reply.status.status !== 'off' || !isTargetLossTransition(targetLoss) ||
+      !sameActivationEvidence(approval, targetLoss.before)
+    )) return
+    const expected = targetLoss?.after ?? approval
     return whenCurrent(
       id,
       action,
-      () => status,
-      () => matchesObservation(action)
+      () => {
+        if (action.approval !== approval) return
+        action.approval = expected
+        return reply.status
+      },
+      () => matchesObservation(action, expected)
     )
   }
 
@@ -375,6 +390,7 @@ export function createLearningModeActivation(
   }
 
   return {
+    matchesDocumentEvidence,
     async observeShortcut(origin: ActivationOrigin) {
       const id = crypto.randomUUID()
       await capture(id, origin, undefined, true)

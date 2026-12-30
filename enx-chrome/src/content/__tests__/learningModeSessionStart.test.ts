@@ -136,7 +136,9 @@ it('records a current off attempt when the popup finds no eligible selected docu
 function selectFrame() {
   const iframe = document.createElement('iframe')
   iframe.src = '/mail-body'
-  document.body.append(iframe)
+  const container = document.createElement('section')
+  container.append(iframe)
+  document.body.append(container)
   const child = iframe.contentDocument!
   child.open()
   child.write('<!doctype html><html><body></body></html>')
@@ -201,9 +203,10 @@ it.each(['retry', 'terminal', 'cancel', 'deselected'])('starts only the selected
   }
   await expect(run).resolves.toMatchObject({
     success: mode === 'retry',
-    currentness: mode === 'cancel' ? 'superseded' : 'current',
+    currentness: mode === 'cancel' || mode === 'deselected' ? 'superseded' : 'current',
   })
   expect(start).toHaveBeenCalledTimes(mode === 'retry' ? 2 : 1)
+  if (mode === 'retry') await send({ action: 'enxStop' })
 })
 
 async function loadWorker() {
@@ -222,7 +225,7 @@ async function loadWorker() {
 }
 
 async function selectedStartupHarness() {
-  const { child } = selectFrame()
+  const { iframe, child } = selectFrame()
   const resolveSelection = mockResolveSelected!
   mockResolveSelected = jest.fn(resolveSelection)
   grantBootstrapIntent('set')
@@ -258,14 +261,14 @@ async function selectedStartupHarness() {
     const parent = Object.getOwnPropertyDescriptor(window, 'parent')!
     Object.defineProperty(window, 'parent', { configurable: true, value: {} })
     try {
-      const response = frame(message)
-      return message.action === 'startSelectedChild' ? await response : response
+      return frame(message)
     } finally {
       Object.defineProperty(window, 'parent', parent)
     }
   })
 
   const processing = deferred<Callback>()
+  let holdProcessing = true
   let startup: SelectedStartup | undefined
   const runtime = jest.mocked(chrome.runtime.sendMessage)
   const ordinary = runtime.getMockImplementation()!
@@ -273,7 +276,10 @@ async function selectedStartupHarness() {
     const [message, callback] = args
     switch (message.type) {
       case 'learningAccess':
-        processing.resolve(callback)
+        if (holdProcessing) {
+          holdProcessing = false
+          processing.resolve(callback)
+        } else callback({ access: 'anonymous' })
         return
       case 'authorizeSelectedChild':
         startup = message.startup
@@ -289,7 +295,7 @@ async function selectedStartupHarness() {
     }
   })
   return {
-    top, badge, childSender, request, relays, processing,
+    top, badge, iframe, childSender, request, relays, processing,
     sendActivation: (message: ActivationMessage) =>
       request(message, popupSender) as Promise<ActivationReply>,
     get startup() { return startup! },
@@ -298,9 +304,186 @@ async function selectedStartupHarness() {
   }
 }
 
-it.each(['closed', 'open', 'on another tab'])('publishes the selected run badge with the popup %s and clears it on stop', async popup => {
+const popupAction = (harness: Awaited<ReturnType<typeof selectedStartupHarness>>, operation?: 'observe') =>
+  captureLearningModeAction({ tabId: 7, source: 'popup' }, harness.sendActivation, operation)
+
+async function readySelectedSession() {
   const harness = await selectedStartupHarness()
-  const action = captureLearningModeAction({ tabId: 7, source: 'popup' }, harness.sendActivation)
+  const action = popupAction(harness)
+  releaseChoice()
+  const running = action.complete()
+  const resume = await harness.processing.promise
+  resume({ access: 'anonymous' })
+  await expect(running).resolves.toMatchObject({ kind: 'success' })
+  await action.invalidate()
+  await harness.restartWorker()
+  return harness
+}
+
+it('keeps the selected child ready across a same-document parent navigation', async () => {
+  const harness = await readySelectedSession()
+  const owner = (globalThis as ActivationDocumentScope).enxActivationOwner!
+  const generation = owner().generation
+  const destination = new URL('#next', window.location.href)
+  for (const listener of navigation.listeners) {
+    listener({ destination: { url: destination.href, sameDocument: true }, hashChange: true } as NavigateEvent)
+  }
+  await settle()
+
+  await expect(popupAction(harness, 'observe').status()).resolves.toEqual({ status: 'ready' })
+  expect(owner().generation).toBe(generation)
+  expect(harness.badge.mock.calls).toEqual([[{ tabId: 7, text: '✓' }]])
+  expect(harness.relays).not.toHaveBeenCalledWith(7, {
+    action: 'cancelSelectedChild', startup: harness.startup,
+  }, { documentId: 'child' })
+})
+
+it('returns off on the first popup read of a lost child without waiting for its stop', async () => {
+  const harness = await readySelectedSession()
+  const observer = popupAction(harness, 'observe')
+  await observer.discovery
+  const send = harness.relays.getMockImplementation()!
+  const childStop = deferred<void>()
+  harness.relays.mockImplementation((...args) => args[1].action === 'cancelSelectedChild'
+    ? childStop.promise.then(() => { throw new Error('Receiving end does not exist') })
+    : send(...args))
+  // The resolver changes between capture and read without emitting a DOM signal.
+  jest.mocked(mockResolveSelected!).mockReturnValue({ eligible: true, selection: null })
+  await expect(observer.status()).resolves.toEqual({ status: 'off' })
+  await settle()
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '' })
+  expect(harness.relays).toHaveBeenCalledWith(7, {
+    action: 'cancelSelectedChild', startup: harness.startup,
+  }, { documentId: 'child' })
+  childStop.resolve()
+})
+
+it('drops a delayed off status reply after a newer activation', async () => {
+  const harness = await readySelectedSession()
+  const observer = popupAction(harness, 'observe')
+  await observer.discovery
+  const sent = deferred<unknown>()
+  const deliver = deferred<void>()
+  const send = harness.relays.getMockImplementation()!
+  harness.relays.mockImplementation(async (...args) => {
+    const response = await send(...args)
+    if (args[1].action === 'getLearningModeStatus') {
+      sent.resolve(response)
+      await deliver.promise
+    }
+    return response
+  })
+  jest.mocked(mockResolveSelected!).mockReturnValue({ eligible: true, selection: null })
+  const status = observer.status()
+  const reply = await sent.promise
+  // Re-enable within frame 0 without a competing worker capture.
+  await expect(harness.top({ action: 'enxRun' })).resolves.toMatchObject({ success: true })
+  deliver.resolve()
+  await expect(status).resolves.toBeUndefined()
+  expect(reply).toMatchObject({ status: { status: 'off' } })
+})
+
+it('rejects a target-loss badge clear from another document or after reactivation', async () => {
+  const harness = await readySelectedSession()
+  const runtime = jest.mocked(chrome.runtime.sendMessage)
+  const dispatch = runtime.getMockImplementation()!
+  const held = deferred<unknown>()
+  runtime.mockImplementation((...args) => {
+    const [message] = args
+    if (message.type === 'learningModeStatus' && message.status.status === 'off') {
+      held.resolve(message)
+      return
+    }
+    return dispatch(...args)
+  })
+  jest.mocked(mockResolveSelected!).mockReturnValue({ eligible: true, selection: null })
+  window.dispatchEvent(new Event('resize'))
+  const report = await held.promise
+  const sender = { ...harness.childSender, frameId: 0, documentId: 'top' }
+  const wrongDocument = await harness.request(report, { ...sender, documentId: 'old-top' })
+  const probes = jest.mocked(chrome.scripting.executeScript)
+  const probe = probes.getMockImplementation()!
+  const observed = deferred<void>()
+  const deliver = deferred<void>()
+  probes.mockImplementationOnce(async (...args) => {
+    const snapshot = await probe(...args)
+    observed.resolve()
+    await deliver.promise
+    return snapshot
+  })
+  const publishing = harness.request(report, sender)
+  await observed.promise
+  await harness.top({ action: 'enxRun' })
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '✓' })
+  deliver.resolve()
+  await expect(publishing).resolves.toEqual({ success: false })
+  await harness.request(report, sender)
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '✓' })
+  expect(wrongDocument).toMatchObject({ success: false })
+})
+
+it.each([
+  ['pending', 'deselection'], ['pending', 'resize'], ['active', 'deselection'],
+  ['active', 'resize'], ['active', 'removal'], ['active', 'navigation'],
+  ['active', 'replacement'], ['active', 'hidden ancestor'],
+])(
+  'clears a selected session during the %s phase on %s without reading status', async (phase, loss) => {
+    const harness = await selectedStartupHarness()
+    const action = captureLearningModeAction({ tabId: 7, source: 'popup' }, harness.sendActivation)
+    releaseChoice()
+    const running = action.complete()
+    const resume = await harness.processing.promise
+    const pending = phase === 'pending'
+    if (!pending) {
+      resume({ access: 'anonymous' })
+      await expect(running).resolves.toMatchObject({ kind: 'success' })
+    }
+    await action.invalidate()
+    await harness.restartWorker()
+    const owner = (globalThis as ActivationDocumentScope).enxActivationOwner!
+    const before = owner().generation
+    const { iframe } = harness
+    if (loss === 'resize') {
+      // Inject the visibility observation behind Chrome's layout API.
+      Object.defineProperty(iframe, 'checkVisibility', { value: () => false })
+      window.dispatchEvent(new Event('resize'))
+    } else if (loss === 'navigation') {
+      Object.defineProperty(iframe, 'contentDocument', { value: document.implementation.createHTMLDocument() })
+      iframe.dispatchEvent(new Event('load'))
+    } else if (loss === 'replacement') {
+      const replacement = iframe.cloneNode() as HTMLIFrameElement
+      iframe.replaceWith(replacement)
+      mockResolveSelected = () => ({ eligible: true, selection: { iframe: replacement, document: replacement.contentDocument! } })
+    } else if (loss === 'removal') {
+      iframe.remove()
+    } else if (loss === 'hidden ancestor') {
+      iframe.parentElement!.hidden = true
+    } else {
+      jest.mocked(mockResolveSelected!).mockReturnValue({ eligible: true, selection: null })
+      document.body.setAttribute('data-selected-mail', 'next')
+    }
+    await settle()
+    const after = owner().generation
+    const badgeOnLoss = harness.badge.mock.lastCall
+    const messagesOnLoss = [...harness.relays.mock.calls]
+    if (pending) {
+      resume({ access: 'anonymous' })
+      await expect(running).resolves.toMatchObject({ eligibility: 'none' })
+      expect(harness.badge).not.toHaveBeenCalledWith({ tabId: 7, text: '✓' })
+    }
+    expect(after).toBeGreaterThan(before)
+    expect(badgeOnLoss).toEqual([{ tabId: 7, text: '' }])
+    expect(messagesOnLoss).toContainEqual([7, {
+      action: 'cancelSelectedChild', startup: harness.startup,
+    }, { documentId: 'child' }])
+  }
+)
+
+it.each([
+  ['closed', 'popup'], ['open', 'popup'], ['on another tab', 'shortcut'],
+])('publishes the selected run badge with the popup %s and clears it on %s stop', async (popup, stop) => {
+  const harness = await selectedStartupHarness()
+  const action = popupAction(harness)
   releaseChoice()
   const running = action.complete()
   const resume = await harness.processing.promise
@@ -310,8 +493,38 @@ it.each(['closed', 'open', 'on another tab'])('publishes the selected run badge 
   await expect(running).resolves.toMatchObject({ kind: 'success', eligibility: popup === 'open' ? 'document' : 'none' })
   expect(harness.badge.mock.calls).toEqual([[{ tabId: 7, text: '✓' }]])
 
-  await harness.top({ action: 'enxStop' })
+  if (stop === 'shortcut') {
+    await harness.restartWorker()
+    await harness.worker.command(TOGGLE_LEARNING_MODE_COMMAND, { id: 7 } as chrome.tabs.Tab)
+  } else {
+    await expect(popupAction(harness, 'observe').stop()).resolves.toEqual({ success: true })
+  }
+  expect(harness.relays).toHaveBeenCalledWith(7, expect.objectContaining({ action: 'enxStop' }), { documentId: 'top' })
+  expect(harness.relays).toHaveBeenCalledWith(7, {
+    action: 'cancelSelectedChild', startup: harness.startup,
+  }, { documentId: 'child' })
   expect(harness.badge.mock.calls).toEqual([[{ tabId: 7, text: '✓' }], [{ tabId: 7, text: '' }]])
+})
+
+it('uses the confirmed off approval to enable frame 0 when the shortcut finds a successor child', async () => {
+  const harness = await readySelectedSession()
+  const resolve = jest.mocked(mockResolveSelected!)
+  selectFrame()
+  const successor = mockResolveSelected!()
+  mockResolveSelected = resolve
+  const send = harness.relays.getMockImplementation()!
+  harness.relays.mockClear().mockImplementation((...args) => {
+    // The selection changes only once the shortcut has captured the old owner.
+    if (args[1].action === 'getLearningModeStatus') resolve.mockReturnValue(successor)
+    return send(...args)
+  })
+  await harness.worker.command(TOGGLE_LEARNING_MODE_COMMAND, { id: 7 } as chrome.tabs.Tab)
+  const actions = harness.relays.mock.calls.map(([, message]) => message)
+  const activation = actions.find(message => message.action === 'activateLearningMode')
+  expect(activation).toBeDefined()
+  expect(activation).not.toHaveProperty('selectedTopDocumentId')
+  expect(actions.some(message => message.action === 'startSelectedChild')).toBe(false)
+  await expect(popupAction(harness, 'observe').status()).resolves.toEqual({ status: 'ready' })
 })
 
 it('reauthorizes the exact child after worker replacement and disposes it when selection is lost', async () => {

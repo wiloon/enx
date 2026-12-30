@@ -9,6 +9,18 @@ export interface ActivationEvidence {
   owner: { id: string; generation: number } | null
 }
 
+export interface TargetLossEvidence {
+  before: ActivationEvidence
+  after: ActivationEvidence
+}
+
+export function isTargetLossTransition({ before, after }: TargetLossEvidence) {
+  return !!before?.owner && !!after?.owner &&
+    sameActivationNavigation(before, after) &&
+    before.owner.id === after.owner.id &&
+    before.owner.generation < after.owner.generation
+}
+
 export interface SelectedStartup {
   topDocumentId: string
   activationId: string

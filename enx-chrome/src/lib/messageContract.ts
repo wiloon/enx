@@ -18,7 +18,7 @@ import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import type { ArticleChoiceReport } from '@/lib/articleChoiceShare'
 import type { EnxRunMetadata, PageActionResponse } from '@/lib/enableLearningMode'
 import type { FeedbackSubmission, PageFeedbackContext } from '@/lib/feedback'
-import type { ActivationEvidence, ActivationMessage, ActivationReply, SelectedStartup } from '@/lib/learningModeActivation'
+import type { ActivationEvidence, ActivationMessage, ActivationReply, SelectedStartup, TargetLossEvidence } from '@/lib/learningModeActivation'
 import type { EnableOutcome } from '@/lib/enableOutcome'
 import type { LearningAccess } from '@/lib/learningAccess'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
@@ -289,7 +289,7 @@ export interface BackgroundExchanges {
   signOut: Exchange<ByAction<'signOut'>, AuthorizationOutcome>
   shouldAutoEnable: Exchange<ByType<'shouldAutoEnable'>, BackgroundResponse>
   learningModeStatus: Exchange<
-    ByType<'learningModeStatus', { status: LearningModeStatus }>,
+    ByType<'learningModeStatus', { status: LearningModeStatus; targetLoss?: TargetLossEvidence }>,
     BackgroundResponse
   >
   pinHintDismissed: Exchange<ByType<'pinHintDismissed'>, BackgroundResponse>
@@ -571,7 +571,7 @@ export interface ContentExchanges {
   >
   getLearningModeStatus: Exchange<
     ByAction<'getLearningModeStatus'>,
-    { status: LearningModeStatus }
+    { status: LearningModeStatus; targetLoss?: TargetLossEvidence }
   >
   chooseArticle: Exchange<ByAction<'chooseArticle'>, PageActionResponse>
   useAutomaticArticle: Exchange<
