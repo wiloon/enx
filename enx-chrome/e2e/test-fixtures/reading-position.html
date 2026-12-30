@@ -9,7 +9,7 @@
       by the script below. e2e/reading-position.spec.ts serves changed
       versions of it at the same address by replacing VARIANT:
         original   every paragraph as written
-        rewritten  paragraph 150's second sentence reworded
+        rewritten  paragraph 150's second sentence reworded and 200 paragraphs added
     -->
     <style>
         body {
@@ -27,7 +27,7 @@
     <script>
         const VARIANT = 'original'
         const article = document.createElement('article')
-        for (let i = 0; i < 200; i++) {
+        for (let i = 0; i < (VARIANT === 'rewritten' ? 400 : 200); i++) {
             const p = document.createElement('p')
             p.id = `p${i}`
             const second =
@@ -37,7 +37,8 @@
             p.textContent =
                 `In chapter ${i} the pilot lit a lantern near the quay. ${second} ` +
                 `Then the harbour bell rang and the sailors went home.`
-            article.append(p)
+            // Keep a space between paragraphs in the normalized article text.
+            article.append(p, '\n')
         }
         document.body.append(article)
     </script>

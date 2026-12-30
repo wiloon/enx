@@ -4,7 +4,9 @@
 // sentence and highlights it until the next click (ADR-084), leaving a
 // closed side panel closed.
 
-import type { BrowserContext, Page } from '@playwright/test'
+import type { BrowserContext, Locator, Page } from '@playwright/test'
+import { buildReadingAnchor } from '../src/lib/readingAnchor'
+import { checkAnchor, normalizeWhitespace } from '../src/lib/readingPositions'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import {
@@ -41,6 +43,10 @@ const flashedText = (page: Page) =>
   })
 
 const prompt = (page: Page) => page.getByTestId('reading-position-prompt')
+const continueReading = (page: Page) =>
+  prompt(page).getByRole('button', { name: /continue reading/i }).click()
+const fixtureText = async (element: Locator) =>
+  normalizeWhitespace((await element.textContent()) ?? '')
 
 /**
  * Tells the content script its tab went hidden. Headless Chromium reports
@@ -131,9 +137,7 @@ test.describe('Reading position on a one-page book', () => {
 
     await page.evaluate(() => window.scrollTo(0, 0))
     await expect(page.locator('#p150')).not.toBeInViewport()
-    await prompt(page)
-      .getByRole('button', { name: /continue reading/i })
-      .click()
+    await continueReading(page)
 
     await expect(page.locator('#p150')).toBeInViewport()
     await expect.poll(() => flashedText(page)).toEqual([SENTENCE])
@@ -146,5 +150,75 @@ test.describe('Reading position on a one-page book', () => {
     expect(await flashedText(page)).toEqual([SENTENCE])
     await page.mouse.click(5, 5)
     await expect.poll(() => flashedText(page)).toEqual([])
+  })
+
+  test('Continue reading scrolls proportionally when the saved sentence is missing', async ({
+    context,
+    page,
+    extensionId,
+  }) => {
+    await page.goto(PAGE, { waitUntil: 'domcontentloaded' })
+    const bookKey = page.url()
+    const article = page.locator('article')
+    const original = await fixtureText(article)
+    const originalAnchor = buildReadingAnchor(
+      original,
+      original.indexOf(SENTENCE),
+      SENTENCE,
+      { sourceUrl: bookKey, title: await page.title() },
+      Date.now()
+    )
+    const saved = checkAnchor(bookKey, originalAnchor)
+    if (!saved.ok) throw new Error(`Invalid fixture reading position: ${saved.code}`)
+    const { anchor } = saved
+
+    const [worker] = context.serviceWorkers()
+    const status = await worker.evaluate(async ({ bookKey, anchor }) => {
+      const response = await fetch(new URL('/api/reading-positions', bookKey).href, {
+        method: 'PUT',
+        body: JSON.stringify({ bookKey, anchor }),
+      })
+      return response.status
+    }, { bookKey, anchor })
+    expect(status).toBe(200)
+
+    await page.route(bookKey, async route => {
+      const response = await route.fetch()
+      const body = (await response.text()).replace("VARIANT = 'original'", "VARIANT = 'rewritten'")
+      await route.fulfill({ response, body })
+    })
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    const rewritten = await fixtureText(article)
+    expect(rewritten).not.toContain(SENTENCE)
+
+    const rawParagraph = article.locator('#p150')
+    const proportionalParagraph = article.locator('#p300')
+    const scaledOffset = Math.round((anchor.offset / anchor.articleLength) * rewritten.length)
+    // Verify the fixture's two target paragraphs in normalized article-text coordinates.
+    for (const [paragraph, offset] of [
+      [rawParagraph, anchor.offset],
+      [proportionalParagraph, scaledOffset],
+    ] as const) {
+      const text = await fixtureText(paragraph)
+      const start = rewritten.indexOf(text)
+      expect(start).toBeGreaterThanOrEqual(0)
+      expect(offset).toBeGreaterThanOrEqual(start)
+      expect(offset).toBeLessThan(start + text.length)
+    }
+
+    await enableLearningMode(page, extensionId)
+    await page.bringToFront()
+    await expect(prompt(page)).toContainText(SENTENCE)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+    await expect(proportionalParagraph).not.toBeInViewport()
+    await continueReading(page)
+
+    await expect(proportionalParagraph).toBeInViewport()
+    await expect(rawParagraph).not.toBeInViewport()
+    const notice = page.getByTestId('reading-position-notice')
+    await expect(notice).toBeVisible()
+    await expect(notice).toContainText("Couldn't find your last sentence")
+    expect(await flashedText(page)).toEqual([])
   })
 })
