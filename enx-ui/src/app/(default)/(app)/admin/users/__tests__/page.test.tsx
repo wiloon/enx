@@ -9,7 +9,8 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AdminUsersPage from '../page'
 import { apiService } from '@/services/api'
-import type { AdminUserSummary } from '@/types'
+import { adminUserSummary as summary } from '@/test-utils/adminUserSummary'
+import type { AdminUserListRow } from '@/types'
 
 jest.mock('@/services/api', () => ({
   apiService: {
@@ -19,30 +20,7 @@ jest.mock('@/services/api', () => ({
 
 const mockList = apiService.adminListUsers as jest.Mock
 
-function summary(overrides: Partial<AdminUserSummary> = {}): AdminUserSummary {
-  return {
-    id: 'u1',
-    email: 'reader@example.com',
-    name: 'Reader',
-    status: 'active',
-    createdAt: '2026-10-01T08:00:00Z',
-    lastLoginAt: '2026-10-15T09:30:00Z',
-    plan: 'pro',
-    subscriptionStatus: 'active',
-    balances: {
-      subscription: 400,
-      topup: 100,
-      trial: 0,
-      trialExpiresAt: null,
-      total: 500,
-    },
-    totals: { paid: 900, gifted: 0, trial: 100, consumed: 400, clawedBack: 0 },
-    hadClawback: false,
-    ...overrides,
-  }
-}
-
-function page(users: AdminUserSummary[], total = users.length) {
+function page(users: AdminUserListRow[], total = users.length) {
   return { success: true, data: { success: true, users, total } }
 }
 
@@ -61,14 +39,86 @@ beforeEach(() => {
   jest.clearAllMocks()
 })
 
+it.each([
+  ['Clerk', 'user_2p1DzzFfjQHgPx24zMsCo3v5YzJ'],
+  ['Logto', '4xjdtcpx7k2m'],
+])('copies the full %s Login User ID', async (_provider, loginUserId) => {
+  const writeText = jest.fn().mockResolvedValue(undefined)
+  Object.assign(navigator, { clipboard: { writeText } })
+  mockList.mockResolvedValue(page([{ ...summary(), loginUserId }]))
+  renderPage()
+
+  expect(
+    await screen.findByRole('columnheader', { name: 'Login User ID' })
+  ).toBeInTheDocument()
+  expect(screen.getByText(loginUserId)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Copy login user ID' }))
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(loginUserId))
+})
+
+it('shows the synced WeChat nickname in the Display name column', async () => {
+  mockList.mockResolvedValue(
+    page([
+      {
+        ...summary({ email: '', name: '小猫读书' }),
+        loginUserId: '4xjdtcpx7k2m',
+      },
+    ])
+  )
+  renderPage()
+
+  const columns = await screen.findAllByRole('columnheader')
+  const row = screen.getByRole('row', { name: /4xjdtcpx7k2m/ })
+  const nameColumn = columns.findIndex(
+    (column) => column.textContent === 'Display name'
+  )
+  expect(within(row).getAllByRole('cell')[nameColumn]).toHaveTextContent(
+    '小猫读书'
+  )
+})
+
+it.each([
+  ['an older API response', {}],
+  ['a blank Login User ID', { loginUserId: '' }],
+])(
+  'shows empty identity cells without a copy button for %s',
+  async (_case, rowFields) => {
+    mockList.mockResolvedValue(
+      page([{ ...summary({ email: '', name: '' }), ...rowFields }])
+    )
+    renderPage()
+
+    const table = await screen.findByRole('table')
+    const [, row] = within(table).getAllByRole('row')
+    const identityCells = within(row).getAllByRole('cell').slice(0, 3)
+    expect(identityCells.map((cell) => cell.textContent)).toEqual([
+      '—',
+      '—',
+      '—',
+    ])
+    expect(
+      within(row).queryByRole('button', { name: 'Copy login user ID' })
+    ).not.toBeInTheDocument()
+  }
+)
+
+it('links to the ENX Account ID even when all identity columns are empty', async () => {
+  mockList.mockResolvedValue(page([summary({ email: '', name: '' })]))
+  renderPage()
+
+  const link = await screen.findByRole('link', { name: 'View details for u1' })
+  expect(link).toHaveAttribute('href', '/admin/users/u1')
+})
+
 it('lists users newest first, each linking to its detail page', async () => {
   mockList.mockResolvedValue(page([summary()]))
 
   renderPage()
 
-  const link = await screen.findByRole('link', { name: 'reader@example.com' })
+  const link = await screen.findByRole('link', { name: 'View details for u1' })
   expect(link).toHaveAttribute('href', '/admin/users/u1')
   const row = link.closest('tr')!
+  expect(within(row).getByText('reader@example.com')).toBeInTheDocument()
   expect(within(row).getByText('500')).toBeInTheDocument()
   expect(within(row).getByText('pro · active')).toBeInTheDocument()
   expect(screen.getByText('1 user')).toBeInTheDocument()
@@ -96,9 +146,7 @@ it('shows where the credits came from and when the user last signed in', async (
   )
   renderPage()
 
-  const row = (
-    await screen.findByRole('link', { name: 'reader@example.com' })
-  ).closest('tr')!
+  const row = await screen.findByRole('row', { name: /reader@example\.com/ })
   expect(within(row).getByText('900')).toBeInTheDocument()
   expect(within(row).getByText('25')).toBeInTheDocument()
   expect(within(row).getByText('480')).toBeInTheDocument()
@@ -124,9 +172,7 @@ it('flags a negative balance and a past refund clawback', async () => {
   )
   renderPage()
 
-  const row = (
-    await screen.findByRole('link', { name: 'reader@example.com' })
-  ).closest('tr')!
+  const row = await screen.findByRole('row', { name: /reader@example\.com/ })
   expect(within(row).getByText('-30')).toBeInTheDocument()
   expect(within(row).getByText('Negative balance')).toBeInTheDocument()
   expect(within(row).getByText('Refunded')).toBeInTheDocument()
@@ -141,19 +187,30 @@ it('does not flag a user with a positive balance and no refund', async () => {
   expect(screen.queryByText('Refunded')).not.toBeInTheDocument()
 })
 
-it('searches by email from the first page', async () => {
-  mockList.mockResolvedValue(page([summary()]))
+it.each([
+  ['email', 'reader@example.com'],
+  ['ENX Account ID', '05afb39c-a6fd-4759-89ca-67ad51a137cc'],
+  ['Login User ID', 'user_2p1DzzFfjQHgPx24zMsCo3v5YzJ'],
+])('searches by %s from the first page', async (_kind, q) => {
+  mockList.mockResolvedValue(page([summary()], 120))
   renderPage()
-  await screen.findByText('1 user')
-
-  fireEvent.change(screen.getByLabelText('Search by email'), {
-    target: { value: 'reader@' },
-  })
+  fireEvent.click(await screen.findByRole('button', { name: 'Next' }))
+  await waitFor(() =>
+    expect(mockList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ offset: 50 })
+    )
+  )
+  fireEvent.change(
+    screen.getByRole('searchbox', { name: 'Search by email or full ID' }),
+    {
+      target: { value: q },
+    }
+  )
   fireEvent.submit(screen.getByRole('search'))
 
   await waitFor(() =>
     expect(mockList).toHaveBeenLastCalledWith({
-      q: 'reader@',
+      q,
       sort: 'created',
       limit: 50,
       offset: 0,

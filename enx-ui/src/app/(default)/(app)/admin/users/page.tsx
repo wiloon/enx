@@ -6,6 +6,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import CopyButton from '@/components/ui/CopyButton'
 import CreditBalance from '@/components/admin/CreditBalance'
 import { Input } from '@/components/ui/input'
 import PageHeader from '@/components/app/PageHeader'
@@ -15,6 +16,7 @@ import type { AdminUserSort, AdminUserSummary } from '@/types'
 import { unwrap } from '@/lib/apiResult'
 
 const PAGE_SIZE = 50
+const SEARCH_LABEL = 'Search by email or full ID'
 
 const SORTS: { value: AdminUserSort; label: string }[] = [
   { value: 'created', label: 'Newest account' },
@@ -69,8 +71,8 @@ export default function AdminUsersPage() {
         >
           <Input
             type="search"
-            aria-label="Search by email"
-            placeholder="Search by email"
+            aria-label={SEARCH_LABEL}
+            placeholder={SEARCH_LABEL}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             className="min-w-0 flex-1 sm:max-w-xs"
@@ -122,7 +124,9 @@ export default function AdminUsersPage() {
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b text-muted-foreground">
+                    <th className="py-2 pr-3 font-medium">Login User ID</th>
                     <th className="py-2 pr-3 font-medium">Email</th>
+                    <th className="py-2 pr-3 font-medium">Display name</th>
                     <th className="py-2 pr-3 font-medium">Plan</th>
                     <th className="py-2 pr-3 font-medium">Last sign-in</th>
                     <th className="py-2 pr-3 text-right font-medium">
@@ -130,25 +134,42 @@ export default function AdminUsersPage() {
                     </th>
                     <th className="py-2 pr-3 text-right font-medium">Paid</th>
                     <th className="py-2 pr-3 text-right font-medium">Gifted</th>
-                    <th className="py-2 text-right font-medium">Consumed</th>
+                    <th className="py-2 pr-3 text-right font-medium">
+                      Consumed
+                    </th>
+                    <th className="py-2 font-medium">Details</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {query.data.users.map((u: AdminUserSummary) => (
+                  {query.data.users.map((u) => (
                     <tr key={u.id} className="border-b border-border/60">
                       <td className="py-2 pr-3">
-                        <div className="flex items-center gap-2">
-                          <Link
-                            href={`/admin/users/${u.id}`}
-                            className="font-medium hover:underline"
-                          >
-                            {u.email}
-                          </Link>
+                        {u.loginUserId ? (
+                          <div className="flex items-center gap-1">
+                            <span
+                              className="max-w-52 truncate font-mono text-xs"
+                              title={u.loginUserId}
+                            >
+                              {u.loginUserId}
+                            </span>
+                            <CopyButton
+                              text={u.loginUserId}
+                              label="Copy login user ID"
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="py-2 pr-3">
+                        <div className="flex items-center gap-2 whitespace-nowrap">
+                          {u.email || '—'}
                           {u.hadClawback && (
                             <Badge variant="outline">Refunded</Badge>
                           )}
                         </div>
                       </td>
+                      <td className="py-2 pr-3">{u.name || '—'}</td>
                       <td className="py-2 pr-3 whitespace-nowrap">
                         {planLabel(u)}
                       </td>
@@ -164,8 +185,17 @@ export default function AdminUsersPage() {
                       <td className="py-2 pr-3 text-right tabular-nums">
                         {u.totals.gifted}
                       </td>
-                      <td className="py-2 text-right tabular-nums">
+                      <td className="py-2 pr-3 text-right tabular-nums">
                         {u.totals.consumed}
+                      </td>
+                      <td className="py-2 whitespace-nowrap">
+                        <Link
+                          href={`/admin/users/${u.id}`}
+                          aria-label={`View details for ${u.id}`}
+                          className="font-medium text-brand hover:underline"
+                        >
+                          View details
+                        </Link>
                       </td>
                     </tr>
                   ))}
