@@ -13,7 +13,7 @@ export const ACCOUNT_SESSION_OWNER_KEY = 'enx-account-session-owner'
 export interface AccountSessionDeps {
   readOwner: () => Promise<string | null | undefined>
   writeOwner: (owner: string | null) => Promise<void>
-  invalidate: (cause: Invalidation) => Promise<void>
+  invalidate: (cause: Invalidation, fromSignedOut?: boolean) => Promise<void>
 }
 
 export function createAccountScope() {
@@ -39,10 +39,10 @@ export function createAccountSession(deps: AccountSessionDeps) {
 
   // The cause is recorded with the fence, so a request fenced by it is
   // classified by that cause until a later transition supersedes it.
-  const fence = (cause: Invalidation) => {
+  const fence = (cause: Invalidation, fromSignedOut?: boolean) => {
     scope.clear()
     lastInvalidation = cause
-    return deps.invalidate(cause)
+    return fromSignedOut ? deps.invalidate(cause, true) : deps.invalidate(cause)
   }
 
   const observe = (next: string | null): Promise<void> => {
@@ -54,7 +54,7 @@ export function createAccountSession(deps: AccountSessionDeps) {
       if (owner === next) return
       const cause: Invalidation | undefined =
         owner === undefined ? undefined : next === null ? 'lost' : 'switched'
-      const invalidation = cause ? fence(cause) : undefined
+      const invalidation = cause ? fence(cause, owner === null) : undefined
       owner = next
       await Promise.all([deps.writeOwner(next), invalidation])
     })

@@ -31,7 +31,8 @@ export interface ExactDocumentSender {
 
 export async function authorizeSelectedChild(
   startup: SelectedStartup | undefined,
-  sender: ExactDocumentSender
+  sender: ExactDocumentSender,
+  processing?: boolean
 ) {
   const tabId = senderTabId(sender.tab?.id)
   const { frameId } = sender
@@ -44,6 +45,7 @@ export async function authorizeSelectedChild(
   // Frame 0 owns the generation even when the worker has just restarted.
   const reply = await sendToTab(tabId, {
     action: 'validateSelectedChild', startup, documentId, frameId,
+    ...(processing === true && { processing: true }),
   }, { documentId: startup.topDocumentId }).catch(() => undefined)
   return { allowed: reply?.allowed === true }
 }
