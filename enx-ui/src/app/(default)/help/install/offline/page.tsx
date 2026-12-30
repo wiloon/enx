@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import HelpScreenshot from '@/components/help/HelpScreenshot'
 import { currentEdition } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
 
@@ -10,9 +9,6 @@ export const metadata: Metadata = {
 
 export default function OfflineInstallPage() {
   if (currentEdition() === 'cn') return <p>Browser extension coming soon.</p>
-  const repositoryName = SITE.githubUrl.split('/').filter(Boolean).at(-1)
-  const packageName = `${repositoryName}-<version>.zip`
-  const legacyPackageName = `${SITE.name.toLowerCase()}-<version>.zip`
 
   return (
     <article className="space-y-8">
@@ -25,11 +21,10 @@ export default function OfflineInstallPage() {
           desktop Chrome and a downloaded extension ZIP.
         </p>
         <p>
-          This installs {SITE.name} without the store. Signing in and online
-          features still need an internet connection. If you can access the
-          store,{' '}
+          This loads {SITE.name} in Chrome without the store. For full setup and
+          automatic updates,{' '}
           <Link href="/help/install">install from the Chrome Web Store</Link>{' '}
-          instead for automatic updates.
+          when you can access it.
         </p>
       </header>
       <section aria-labelledby="download" className="space-y-4">
@@ -56,26 +51,15 @@ export default function OfflineInstallPage() {
           releases may belong to the website or server.
         </p>
         <p>
-          Expand <strong>Assets</strong> and download the extension ZIP, named{' '}
-          <code>{packageName}</code>, where <code>&lt;version&gt;</code> is the
-          release version.
+          Expand <strong>Assets</strong> and download the attached extension ZIP
+          named <code>catglish-&lt;version&gt;.zip</code>. For example, release{' '}
+          <code>chrome-v0.7.0</code> attaches <code>catglish-0.7.0.zip</code>.
         </p>
-        {packageName !== legacyPackageName && (
-          <p>
-            Earlier releases use the product name instead:{' '}
-            <code>{legacyPackageName}</code>. Choose the extension ZIP attached
-            to that release.
-          </p>
-        )}
         <p>
           Do not download <strong>Source code (zip)</strong>,{' '}
           <strong>Source code (tar.gz)</strong> or the <code>.sha256</code>{' '}
           checksum file as your installation package.
         </p>
-        <HelpScreenshot
-          file="offline/release-assets.png"
-          caption="An extension release with Assets expanded and the extension ZIP highlighted."
-        />
       </section>
       <section aria-labelledby="extract" className="space-y-4">
         <h2 id="extract" className="text-xl font-semibold">
@@ -92,10 +76,6 @@ export default function OfflineInstallPage() {
           the extension from that folder; moving or deleting it can stop the
           extension from working.
         </p>
-        <HelpScreenshot
-          file="offline/extracted-folder.png"
-          caption="The extracted extension folder with manifest.json visible directly inside it."
-        />
       </section>
       <section aria-labelledby="load" className="space-y-4">
         <h2 id="load" className="text-xl font-semibold">
@@ -118,18 +98,16 @@ export default function OfflineInstallPage() {
           on. If Chrome cannot find the manifest, check that you extracted the
           ZIP and selected the correct folder.
         </p>
-        <HelpScreenshot
-          file="offline/load-unpacked.png"
-          caption="Chrome’s Extensions page with Developer mode and Load unpacked highlighted."
-        />
       </section>
       <section aria-labelledby="setup" className="space-y-4">
         <h2 id="setup" className="text-xl font-semibold">
-          4. Finish setup
+          4. Check Welcome
         </h2>
         <p>
-          If Welcome opens automatically, continue there. Otherwise, open it
-          below to sign in, pin the icon and try the sample article.
+          Welcome may not detect this ZIP even when Chrome shows {SITE.name} as
+          enabled. Chrome assigns the unpacked extension a different ID from the
+          Store version. If Welcome is still asking you to install, use the
+          Store version to complete setup when available.
         </p>
         <p>
           {/* /welcome follows the UI language choice: a plain anchor loads

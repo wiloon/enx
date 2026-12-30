@@ -3,21 +3,16 @@ import OfflineInstallPage from '../offline/page'
 import { render, screen } from '@testing-library/react'
 import InstallPage from '../page'
 
-it('explains store search, the optional warning and permission confirmation before setup', () => {
+it('leads with the official listing and guides users through permission confirmation and setup', () => {
   render(<InstallPage />)
-  expect(screen.getByText(/Search for CATGLISH/)).toBeInTheDocument()
-  expect(
-    screen.getByRole('link', { name: 'Open the Chrome Web Store' })
-  ).toHaveAttribute('href', 'https://chromewebstore.google.com/')
   expect(
     screen.getByRole('link', { name: 'Open the Catglish listing' })
   ).toHaveAttribute(
     'href',
     'https://chromewebstore.google.com/detail/catglish-learn-english-as/combdcldlodkikjfhjbdbogjlfmnbjkf'
   )
-  expect(
-    screen.getByText(/With Enhanced protection enabled, Chrome may show/)
-  ).toHaveTextContent('To proceed, select “Continue to install”.')
+  expect(screen.queryByText(/Search for CATGLISH/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/Proceed with caution/)).not.toBeInTheDocument()
   expect(screen.getByText(/In the permissions dialog/)).toHaveTextContent(
     'Add extension'
   )
@@ -28,7 +23,7 @@ it('explains store search, the optional warning and permission confirmation befo
   expect(
     screen.getByRole('link', { name: 'Install manually from a ZIP file' })
   ).toHaveAttribute('href', '/help/install/offline')
-  expect(screen.getAllByText(/Screenshot coming soon:/)).toHaveLength(4)
+  expect(screen.queryByText(/Screenshot coming soon:/)).not.toBeInTheDocument()
   expect(screen.queryByRole('img')).not.toBeInTheDocument()
 })
 

@@ -5,12 +5,10 @@ const guides = [
   {
     path: '/help/install',
     title: 'Install from the Chrome Web Store',
-    figures: 4,
   },
   {
     path: '/help/install/offline',
     title: 'Install manually from a ZIP file',
-    figures: 3,
   },
   {
     path: '/help/get-started',
@@ -86,9 +84,7 @@ for (const theme of ['light', 'dark'] as const) {
             )
           ).toBe(true)
           const figures = page.locator('figure[data-screenshot]')
-          await expect(figures).toHaveCount(
-            guide.screenshots?.length ?? guide.figures ?? 0
-          )
+          await expect(figures).toHaveCount(guide.screenshots?.length ?? 0)
           for (const [index, figure] of (await figures.all()).entries()) {
             if (guide.screenshots) {
               await expect(figure).toHaveAttribute(
@@ -139,7 +135,18 @@ test('the public guide links connect the two install paths and setup', async ({
     })
     .click()
   await expect(page).toHaveURL(/\/help\/install$/)
-  await expect(page.getByText(/With Enhanced protection enabled/)).toBeVisible()
+  await expect(
+    page
+      .getByRole('main')
+      .getByRole('link', { name: 'Open the Catglish listing' })
+  ).toHaveAttribute(
+    'href',
+    'https://chromewebstore.google.com/detail/catglish-learn-english-as/combdcldlodkikjfhjbdbogjlfmnbjkf'
+  )
+  await page.getByRole('link', { name: 'Continue setup' }).click()
+  await expect(page).toHaveURL(/\/welcome$/)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/help\/install$/)
   await page
     .getByRole('main')
     .getByRole('link', {
@@ -147,6 +154,10 @@ test('the public guide links connect the two install paths and setup', async ({
       exact: true,
     })
     .click()
+  await expect(page).toHaveURL(/\/help\/install\/offline$/)
+  await page.getByRole('link', { name: 'Continue setup' }).click()
+  await expect(page).toHaveURL(/\/welcome$/)
+  await page.goBack()
   await expect(page).toHaveURL(/\/help\/install\/offline$/)
   await page
     .getByRole('main')
@@ -161,6 +172,9 @@ test('the public guide links connect the two install paths and setup', async ({
   await expect(page).toHaveURL(/\/welcome$/)
   const install = page.getByRole('link', { name: 'Add to Chrome', exact: true })
   await expect(install).toBeVisible()
+  await expect(
+    page.getByText(/With Enhanced protection enabled|Proceed with caution/)
+  ).toHaveCount(0)
   const offline = page.getByRole('link', {
     name: 'Install manually from a ZIP file',
   })
