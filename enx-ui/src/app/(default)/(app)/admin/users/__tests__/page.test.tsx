@@ -9,7 +9,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AdminUsersPage from '../page'
 import { apiService } from '@/services/api'
-import type { AdminUserSummary } from '@/types'
+import type { AdminUserListRow } from '@/types'
 
 jest.mock('@/services/api', () => ({
   apiService: {
@@ -19,7 +19,7 @@ jest.mock('@/services/api', () => ({
 
 const mockList = apiService.adminListUsers as jest.Mock
 
-function summary(overrides: Partial<AdminUserSummary> = {}): AdminUserSummary {
+function summary(overrides: Partial<AdminUserListRow> = {}): AdminUserListRow {
   return {
     id: 'u1',
     email: 'reader@example.com',
@@ -42,7 +42,7 @@ function summary(overrides: Partial<AdminUserSummary> = {}): AdminUserSummary {
   }
 }
 
-function page(users: AdminUserSummary[], total = users.length) {
+function page(users: AdminUserListRow[], total = users.length) {
   return { success: true, data: { success: true, users, total } }
 }
 
@@ -59,6 +59,23 @@ function renderPage() {
 
 beforeEach(() => {
   jest.clearAllMocks()
+})
+
+it.each([
+  ['Clerk', 'user_2p1DzzFfjQHgPx24zMsCo3v5YzJ'],
+  ['Logto', '4xjdtcpx7k2m'],
+])('copies the full %s Login User ID', async (_provider, loginUserId) => {
+  const writeText = jest.fn().mockResolvedValue(undefined)
+  Object.assign(navigator, { clipboard: { writeText } })
+  mockList.mockResolvedValue(page([summary({ loginUserId })]))
+  renderPage()
+
+  expect(
+    await screen.findByRole('columnheader', { name: 'Login User ID' })
+  ).toBeInTheDocument()
+  expect(screen.getByText(loginUserId)).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Copy login user ID' }))
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith(loginUserId))
 })
 
 it('lists users newest first, each linking to its detail page', async () => {

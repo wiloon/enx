@@ -6,6 +6,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import CopyButton from '@/components/ui/CopyButton'
 import CreditBalance from '@/components/admin/CreditBalance'
 import { Input } from '@/components/ui/input'
 import PageHeader from '@/components/app/PageHeader'
@@ -122,6 +123,7 @@ export default function AdminUsersPage() {
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b text-muted-foreground">
+                    <th className="py-2 pr-3 font-medium">Login User ID</th>
                     <th className="py-2 pr-3 font-medium">Email</th>
                     <th className="py-2 pr-3 font-medium">Plan</th>
                     <th className="py-2 pr-3 font-medium">Last sign-in</th>
@@ -134,8 +136,26 @@ export default function AdminUsersPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {query.data.users.map((u: AdminUserSummary) => (
+                  {query.data.users.map((u) => (
                     <tr key={u.id} className="border-b border-border/60">
+                      <td className="py-2 pr-3">
+                        {u.loginUserId ? (
+                          <div className="flex items-center gap-1">
+                            <span
+                              className="max-w-52 truncate font-mono text-xs"
+                              title={u.loginUserId}
+                            >
+                              {u.loginUserId}
+                            </span>
+                            <CopyButton
+                              text={u.loginUserId}
+                              label="Copy login user ID"
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
                       <td className="py-2 pr-3">
                         <div className="flex items-center gap-2">
                           <Link

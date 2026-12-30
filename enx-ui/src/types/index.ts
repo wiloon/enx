@@ -308,8 +308,12 @@ export interface AdminUserSummary {
   hadClawback: boolean
 }
 
+export interface AdminUserListRow extends AdminUserSummary {
+  loginUserId?: string
+}
+
 export interface AdminUsersPage {
-  users: AdminUserSummary[]
+  users: AdminUserListRow[]
   total: number
 }
 
