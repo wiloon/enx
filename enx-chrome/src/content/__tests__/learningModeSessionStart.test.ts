@@ -265,6 +265,7 @@ async function selectedStartupHarness() {
   })
 
   const processing = deferred<Callback>()
+  let holdProcessing = true
   let startup: SelectedStartup | undefined
   const runtime = jest.mocked(chrome.runtime.sendMessage)
   const ordinary = runtime.getMockImplementation()!
@@ -272,7 +273,10 @@ async function selectedStartupHarness() {
     const [message, callback] = args
     switch (message.type) {
       case 'learningAccess':
-        processing.resolve(callback)
+        if (holdProcessing) {
+          holdProcessing = false
+          processing.resolve(callback)
+        } else callback({ access: 'anonymous' })
         return
       case 'authorizeSelectedChild':
         startup = message.startup
@@ -296,6 +300,92 @@ async function selectedStartupHarness() {
     async restartWorker() { worker = await loadWorker() },
   }
 }
+
+const popupAction = (harness: Awaited<ReturnType<typeof selectedStartupHarness>>, operation?: 'observe') =>
+  captureLearningModeAction({ tabId: 7, source: 'popup' }, harness.sendActivation, operation)
+
+async function readySelectedSession() {
+  const harness = await selectedStartupHarness()
+  const action = popupAction(harness)
+  releaseChoice()
+  const running = action.complete()
+  const resume = await harness.processing.promise
+  resume({ access: 'anonymous' })
+  await expect(running).resolves.toMatchObject({ kind: 'success' })
+  await action.invalidate()
+  await harness.restartWorker()
+  return harness
+}
+
+it('returns off on the first popup read of a lost child without waiting for its stop', async () => {
+  const harness = await readySelectedSession()
+  const observer = popupAction(harness, 'observe')
+  await observer.discovery
+  const send = harness.relays.getMockImplementation()!
+  const childStop = deferred<void>()
+  harness.relays.mockImplementation((...args) => args[1].action === 'cancelSelectedChild'
+    ? childStop.promise.then(() => { throw new Error('Receiving end does not exist') })
+    : send(...args))
+  // The resolver changes between capture and read without emitting a DOM signal.
+  jest.mocked(mockResolveSelected!).mockReturnValue({ eligible: true, selection: null })
+  await expect(observer.status()).resolves.toEqual({ status: 'off' })
+  await settle()
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '' })
+  expect(harness.relays).toHaveBeenCalledWith(7, {
+    action: 'cancelSelectedChild', startup: harness.startup,
+  }, { documentId: 'child' })
+  childStop.resolve()
+})
+
+it('drops a delayed off status reply after a newer activation', async () => {
+  const harness = await readySelectedSession()
+  const observer = popupAction(harness, 'observe')
+  await observer.discovery
+  const sent = deferred<unknown>()
+  const deliver = deferred<void>()
+  const send = harness.relays.getMockImplementation()!
+  harness.relays.mockImplementation(async (...args) => {
+    const response = await send(...args)
+    if (args[1].action === 'getLearningModeStatus') {
+      sent.resolve(response)
+      await deliver.promise
+    }
+    return response
+  })
+  jest.mocked(mockResolveSelected!).mockReturnValue({ eligible: true, selection: null })
+  const status = observer.status()
+  const reply = await sent.promise
+  // Re-enable within frame 0 without a competing worker capture.
+  await expect(harness.top({ action: 'enxRun' })).resolves.toMatchObject({ success: true })
+  deliver.resolve()
+  await expect(status).resolves.toBeUndefined()
+  expect(reply).toMatchObject({ status: { status: 'off' } })
+})
+
+it('rejects a target-loss badge clear from another document or after reactivation', async () => {
+  const harness = await readySelectedSession()
+  const runtime = jest.mocked(chrome.runtime.sendMessage)
+  const dispatch = runtime.getMockImplementation()!
+  const held = deferred<unknown>()
+  runtime.mockImplementation((...args) => {
+    const [message] = args
+    if (message.type === 'learningModeStatus' && message.status.status === 'off') {
+      held.resolve(message)
+      return
+    }
+    return dispatch(...args)
+  })
+  jest.mocked(mockResolveSelected!).mockReturnValue({ eligible: true, selection: null })
+  window.dispatchEvent(new Event('resize'))
+  const report = await held.promise
+  const sender = { ...harness.childSender, frameId: 0, documentId: 'top' }
+  const wrongDocument = await harness.request(report, { ...sender, documentId: 'old-top' })
+  await harness.top({ action: 'enxRun' })
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '✓' })
+  await harness.request(report, sender)
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '✓' })
+  expect(wrongDocument).toMatchObject({ success: false })
+})
 
 it.each(['pending deselection', 'active resize', 'active removal', 'active navigation', 'active replacement'])(
   'clears a selected session on lifecycle loss without reading status (%s)', async loss => {

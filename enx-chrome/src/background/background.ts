@@ -137,6 +137,7 @@ import {
 } from '@/lib/learningModeCommand'
 import { applyStatus, dismissPinHint, maybeAskToPin, resetTab } from './badge'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
+import { isTargetLossTransition, type TargetLossEvidence } from '@/lib/learningModeActivation'
 import {
   openTabSidePanel,
   latestPageWordKey,
@@ -1204,7 +1205,8 @@ const LEARNING_MODE_STATUSES = new Set(['off', 'processing', 'ready', 'error'])
 
 const handleLearningModeStatus = async (
   status: LearningModeStatus | undefined,
-  sender: chrome.runtime.MessageSender
+  sender: chrome.runtime.MessageSender,
+  targetLoss?: TargetLossEvidence
 ): Promise<{ success: boolean; showPinHint?: boolean; error?: string }> => {
   const tabId = topFrameTabId(sender)
   if (tabId === undefined) {
@@ -1212,6 +1214,14 @@ const handleLearningModeStatus = async (
   }
   if (!status || !LEARNING_MODE_STATUSES.has(status.status)) {
     return { success: false, error: 'Unknown learning mode status' }
+  }
+  if (targetLoss) {
+    const generation = badgeGeneration.get(tabId)
+    if (status.status !== 'off' || !sender.documentId || !isTargetLossTransition(targetLoss) ||
+        !(await learningModeActivation.matchesDocumentEvidence(tabId, sender.documentId, targetLoss.after)) ||
+        badgeGeneration.get(tabId) !== generation) {
+      return { success: false }
+    }
   }
   if (
     typeof __ENX_E2E__ !== 'undefined' &&
@@ -1898,7 +1908,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }
 
         case 'learningModeStatus':
-          return await handleLearningModeStatus(request.status, sender)
+          return await handleLearningModeStatus(request.status, sender, request.targetLoss)
 
         case 'pinHintDismissed':
           await dismissPinHint()

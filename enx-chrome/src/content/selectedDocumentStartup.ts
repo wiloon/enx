@@ -6,7 +6,7 @@ import {
 import type { DiscoverySelection } from '@/lib/siteAdapters'
 import { retryContentReceiver } from '@/lib/enableLearningMode'
 import { failed, type EnableOutcome } from '@/lib/enableOutcome'
-import type { SelectedStartup } from '@/lib/learningModeActivation'
+import type { SelectedStartup, TargetLossEvidence } from '@/lib/learningModeActivation'
 import { sendToBackgroundFromPage } from '@/lib/messaging'
 
 export function selectedDocumentStartup(
@@ -14,7 +14,7 @@ export function selectedDocumentStartup(
   selection: DiscoverySelection['selection'],
   resolve: () => DiscoverySelection,
   isCurrent: () => boolean,
-  onLoss: () => void
+  onLoss: () => TargetLossEvidence | undefined
 ) {
   const origin = {
     originatingDocumentId: startup.topDocumentId,
@@ -42,18 +42,16 @@ export function selectedDocumentStartup(
     unwatch?.()
     if (target) void relay(target.documentId, 'cancelSelectedChild')
   }
-  const lose = () => {
-    if (!cancelled) onLoss()
-  }
-  const check = () => {
+  const lose = () => cancelled ? undefined : onLoss()
+  const recheck = () => {
     const valid = current()
-    if (!valid) lose()
-    return valid
+    return { valid, targetLoss: valid ? undefined : lose() }
   }
+  const check = () => recheck().valid
   return {
     activationId: startup.activationId,
     stop,
-    check,
+    recheck,
     allows(candidate: SelectedStartup, documentId: string, frameId: number) {
       return candidate.activationId === startup.activationId &&
         candidate.topDocumentId === startup.topDocumentId &&

@@ -169,7 +169,7 @@ import ReadingPositionPrompt from '@/components/ReadingPositionPrompt'
 import ReadingPositionNotice from '@/components/ReadingPositionNotice'
 import { savedPageKey } from '@/lib/savedPagesStore'
 import { sendToBackgroundFromPage } from '@/lib/messaging'
-import type { SelectedStartup } from '@/lib/learningModeActivation'
+import type { SelectedStartup, TargetLossEvidence } from '@/lib/learningModeActivation'
 import { selectedDocumentStartup } from './selectedDocumentStartup'
 
 console.log('ENX Content script loaded')
@@ -593,12 +593,12 @@ const clearReadingPositionUi = () => {
 // adr-046: learning mode's state goes to the toolbar badge, via background.
 // The last one is also kept so the popup can show it when it opens.
 let currentStatus: LearningModeStatus = { status: 'off' }
-const reportStatus = (status: LearningModeStatus) => {
+const reportStatus = (status: LearningModeStatus, targetLoss?: TargetLossEvidence) => {
   const generation = learningModeOwner.generation()
   currentStatus = status
   stampLearningMode(document, window.location, config.uiOrigins, status)
   if (window.parent !== window) return
-  void sendToBackground({ type: 'learningModeStatus', status }).then(
+  void sendToBackground({ type: 'learningModeStatus', status, ...(targetLoss && { targetLoss }) }).then(
     response => {
       if (learningModeOwner.isCurrent(generation) && response.showPinHint) {
         showPinHint()
@@ -2321,7 +2321,6 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         ? request.selectedTopDocumentId : undefined
       const resolve = adapter.resolveSelectedDocument
       const selection = topDocumentId && activation && resolve ? resolve() : undefined
-      let targetLost = false
       const selected = selection?.eligible && topDocumentId && activation && resolve
         ? {
             pending: true,
@@ -2330,8 +2329,13 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
               selection.selection, resolve, () => metadata().currentness === 'current',
               () => {
                 if (!learningModeOwner.isCurrent(token)) return
-                targetLost = true
+                const before = readActivationEvidence(activationScope)
+                selectedSession = undefined
                 learningModeOwner.authorize()
+                const after = readActivationEvidence(activationScope)
+                const targetLoss = before && after ? { before, after } : undefined
+                reportStatus({ status: 'off' }, targetLoss)
+                return targetLoss
               }
             ),
           }
@@ -2352,9 +2356,10 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         ? learningModeOwner.start(token, {
             start: selected.startup.start,
             stop: () => {
-              if (selectedSession === selected) selectedSession = undefined
               selected.startup.stop()
-              if (targetLost || currentStatus.status !== 'off') reportStatus({ status: 'off' })
+              if (selectedSession !== selected) return
+              selectedSession = undefined
+              if (currentStatus.status !== 'off') reportStatus({ status: 'off' })
             },
           }).catch(() => failed('error'))
         : runLearningMode(reportStatus, token)
@@ -2441,9 +2446,11 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       sendResponse(answerCurrentLanguageRequest(request, visitLanguage))
       break
 
-    case 'getLearningModeStatus':
-      sendResponse({ status: currentStatus })
+    case 'getLearningModeStatus': {
+      const targetLoss = selectedSession?.startup.recheck().targetLoss
+      sendResponse({ status: currentStatus, ...(targetLoss && { targetLoss }) })
       break
+    }
 
     case 'chooseArticle':
       articleChoice.start().then(sendResponse)

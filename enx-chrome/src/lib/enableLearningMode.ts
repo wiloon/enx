@@ -182,15 +182,23 @@ export async function getLearningModeStatusOnTab(
   tabId: number,
   target: chrome.tabs.MessageSendOptions = { frameId: 0 }
 ): Promise<LearningModeStatus> {
+  return (await getLearningModeStatusReplyOnTab(tabId, target)).status
+}
+
+export async function getLearningModeStatusReplyOnTab(
+  tabId: number,
+  target: chrome.tabs.MessageSendOptions
+) {
+  const off = { status: { status: 'off' } } as const
   try {
     const response = await sendToTab(
       tabId,
       { action: 'getLearningModeStatus' },
       target
     )
-    return response?.status ?? { status: 'off' }
+    return response?.status ? response : off
   } catch {
-    return { status: 'off' }
+    return off
   }
 }
 
