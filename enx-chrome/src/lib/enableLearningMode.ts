@@ -16,7 +16,6 @@ export interface EnxRunResponse extends Partial<EnxRunMetadata> {
   reason?: EnableFailureReason
   error?: string
   adapter?: string
-  selectedStatus?: LearningModeStatus
 }
 
 const NO_RECEIVER_MESSAGE = 'Receiving end does not exist'

@@ -166,7 +166,7 @@ describe.each([
       ? "Catglish couldn't find any readable text on this page. This page layout isn't supported yet."
       : 'The tab could not finish the request.'
     enableReply = selected
-      ? { success: false, reason: 'no-article-node', error, attemptId: 'missing', selectedStatus: { status: 'off' } }
+      ? { success: false, reason: 'no-article-node', error, attemptId: 'missing' }
       : { success: false, reason: 'error', error }
     render(<Popup />)
     fireEvent.click(await readWithCatglish())
@@ -174,7 +174,7 @@ describe.each([
     expect(await readWithCatglish()).toBeEnabled()
 
     enableReply = selected
-      ? { success: true, attemptId: 'selected', selectedStatus: { status: 'ready' } }
+      ? { success: true, attemptId: 'selected' }
       : { success: true }
     fireEvent.click(await readWithCatglish())
     const turnOff = await screen.findByRole('button', { name: 'Turn off' })

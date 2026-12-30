@@ -4,7 +4,12 @@
 
 import { createLearningModeActivation } from '@/background/learningModeActivation'
 import { handleExactDocumentOperation } from '@/background/documentOperations'
-import { captureLearningModeAction } from '@/lib/learningModeActivation'
+import {
+  captureLearningModeAction,
+  type ActivationMessage,
+  type ActivationReply,
+  type SelectedStartup,
+} from '@/lib/learningModeActivation'
 import { deferred } from '@/test/deferred'
 import { DOCUMENT_DISCOVERY_MARKER, readDocumentDiscoveryMarker } from '@/lib/documentDiscovery'
 import { grantBootstrapIntent } from '@/lib/grantBootstrap'
@@ -19,6 +24,7 @@ import {
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
 
 jest.mock('@/config/env')
+jest.mock('@/lib/auth/selectWorkerAuth', () => jest.requireActual('@/test/fakeWorkerAuth'))
 let mockResolveSelected: (() => DiscoverySelection) | undefined
 jest.mock('@/lib/siteAdapters', () => {
   const actual = jest.requireActual<typeof import('@/lib/siteAdapters')>('@/lib/siteAdapters')
@@ -126,8 +132,7 @@ it('records a current off attempt when the popup finds no eligible selected docu
   })).resolves.toEqual({ currentness: 'current' })
 })
 
-it.each(['retry', 'terminal', 'cancel', 'deselected'])('starts only the selected document through the exact relay (%s)', async mode => {
-  grantBootstrapIntent('set')
+function selectFrame() {
   const iframe = document.createElement('iframe')
   iframe.src = '/mail-body'
   document.body.append(iframe)
@@ -136,6 +141,12 @@ it.each(['retry', 'terminal', 'cancel', 'deselected'])('starts only the selected
   child.write('<!doctype html><html><body></body></html>')
   child.close()
   mockResolveSelected = () => ({ eligible: true, selection: { iframe, document: child } })
+  return { iframe, child }
+}
+
+it.each(['retry', 'terminal', 'cancel', 'deselected'])('starts only the selected document through the exact relay (%s)', async mode => {
+  grantBootstrapIntent('set')
+  const { iframe, child } = selectFrame()
   const injected = deferred<void>()
   const accepted = deferred<void>()
   const cancelled = deferred<void>()
@@ -192,6 +203,108 @@ it.each(['retry', 'terminal', 'cancel', 'deselected'])('starts only the selected
     currentness: mode === 'cancel' ? 'superseded' : 'current',
   })
   expect(start).toHaveBeenCalledTimes(mode === 'retry' ? 2 : 1)
+})
+
+async function loadWorker() {
+  await jest.isolateModulesAsync(async () => {
+    await import('@/background/background')
+  })
+  return {
+    receive: jest.mocked(chrome.runtime.onMessage.addListener).mock.lastCall![0],
+    tabActivated: jest.mocked(chrome.tabs.onActivated.addListener).mock.lastCall![0],
+    command: jest.mocked(chrome.commands.onCommand.addListener).mock.lastCall![0],
+  }
+}
+
+async function selectedStartupHarness() {
+  const { child } = selectFrame()
+  const resolveSelection = mockResolveSelected!
+  mockResolveSelected = jest.fn(resolveSelection)
+  grantBootstrapIntent('set')
+  const top = await load()
+  const scope = globalThis as ActivationDocumentScope
+  const topOwner = scope.enxActivationOwner
+  grantBootstrapIntent('set')
+  const frame = await load()
+  scope.enxActivationOwner = topOwner
+  const badge = jest.mocked(chrome.action.setBadgeText).mockClear()
+  const topSender = { tab: { id: 7 }, frameId: 0, documentId: 'top' }
+  const childSender = { ...topSender, frameId: 4, documentId: 'child' }
+  const popupSender = { url: chrome.runtime.getURL('popup.html'), documentId: 'popup' }
+  let worker = await loadWorker()
+  const request = (message: unknown, sender: chrome.runtime.MessageSender) =>
+    new Promise(resolve => worker.receive(message, sender, resolve))
+
+  jest.mocked(chrome.scripting.executeScript).mockImplementation(async ({ target }) => {
+    const topHit = { ...topSender, result: readDocumentDiscoveryMarker('', true) }
+    if (!target.allFrames) return [topHit]
+    return [topHit, {
+      ...childSender,
+      result: { url: child.URL, token: child.documentElement.getAttribute(DOCUMENT_DISCOVERY_MARKER) },
+    }]
+  })
+  const relays = jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, message, options) => {
+    if (options?.documentId === topSender.documentId) return top(message)
+    if (options?.documentId !== childSender.documentId) throw new Error('Receiving end does not exist')
+    await Promise.resolve() // Chrome delivers messages independently of the sender's call stack.
+    // Run the child listener in its own content module with a non-self parent.
+    // jsdom shares the article fixture between these two content modules.
+    const parent = Object.getOwnPropertyDescriptor(window, 'parent')!
+    Object.defineProperty(window, 'parent', { configurable: true, value: {} })
+    try {
+      const response = frame(message)
+      return message.action === 'startSelectedChild' ? await response : response
+    } finally {
+      Object.defineProperty(window, 'parent', parent)
+    }
+  })
+
+  const processing = deferred<Callback>()
+  let startup: SelectedStartup | undefined
+  const runtime = jest.mocked(chrome.runtime.sendMessage)
+  const ordinary = runtime.getMockImplementation()!
+  runtime.mockImplementation((...args: Parameters<typeof ordinary>) => {
+    const [message, callback] = args
+    switch (message.type) {
+      case 'learningAccess':
+        processing.resolve(callback)
+        return
+      case 'authorizeSelectedChild':
+        startup = message.startup
+        void request(message, childSender).then(callback)
+        return
+      case 'learningModeStatus':
+      case 'probeDocumentDiscovery':
+      case 'relayExactDocument':
+        void request(message, topSender).then(callback)
+        return
+      default:
+        return ordinary(...args)
+    }
+  })
+  return {
+    top, badge, childSender, popupSender, request, relays, processing,
+    sendActivation: (message: ActivationMessage) =>
+      request(message, popupSender) as Promise<ActivationReply>,
+    get startup() { return startup! },
+    get worker() { return worker },
+    async restartWorker() { worker = await loadWorker() },
+  }
+}
+
+it.each(['closed', 'open'])('publishes the selected run badge with the popup %s and clears it on stop', async popup => {
+  const harness = await selectedStartupHarness()
+  const action = captureLearningModeAction({ tabId: 7, source: 'popup' }, harness.sendActivation)
+  releaseChoice()
+  const running = action.complete()
+  const resume = await harness.processing.promise
+  if (popup === 'closed') await action.invalidate()
+  resume({ access: 'anonymous' })
+  await expect(running).resolves.toMatchObject({ kind: 'success', eligibility: popup === 'open' ? 'document' : 'none' })
+  expect(harness.badge.mock.calls).toEqual([[{ tabId: 7, text: '✓' }]])
+
+  await harness.top({ action: 'enxStop' })
+  expect(harness.badge.mock.calls).toEqual([[{ tabId: 7, text: '✓' }], [{ tabId: 7, text: '' }]])
 })
 
 it.each(['unsupported', 'shortcut', 'permission'])('keeps ordinary startup in frame 0 (%s)', async mode => {

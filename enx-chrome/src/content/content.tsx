@@ -2341,7 +2341,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
             start: selected.start,
             stop: () => {
               selected.stop()
-              currentStatus = { status: 'off' }
+              if (currentStatus.status !== 'off') reportStatus({ status: 'off' })
             },
           }).catch(() => failed('error'))
         : runLearningMode(reportStatus, token)
@@ -2350,22 +2350,20 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
           const receipt = metadata()
           if (selected && !outcome.ok) selected.stop()
           if (selected && pendingSelectedStartup === selected) pendingSelectedStartup = undefined
-          const fields = {
-            ...receipt,
-            ...(selected && receipt.currentness === 'current' &&
-              { selectedStatus: (currentStatus = statusForOutcome(outcome)) }),
+          if (selected && receipt.currentness === 'current') {
+            reportStatus(statusForOutcome(outcome))
           }
           // A failed run used to answer success:true, so the popup showed
           // "completed" over a page with nothing highlighted.
           sendResponse(
             outcome.ok
-              ? { success: true, completed: true, ...fields }
+              ? { success: true, completed: true, ...receipt }
               : {
                   success: false,
                   reason: outcome.reason,
                   adapter: adapter.name,
                   error: failureMessage(outcome.reason),
-                  ...fields,
+                  ...receipt,
                 }
           )
         })

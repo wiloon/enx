@@ -35,7 +35,6 @@ interface Action {
   url?: string
   discoveryDenied?: boolean
   completion?: Promise<ActivationOutcome>
-  publishedSelectedStatus?: boolean
 }
 
 const cancelledOutcome: ActivationOutcome = { kind: 'cancelled' }
@@ -485,19 +484,7 @@ export function createLearningModeActivation(
       const published = await whenCurrent(
         id,
         action,
-        (): ActivationReply => {
-          const response = outcome.kind === 'cancelled' ? undefined : outcome.response
-          const status = response?.selectedStatus
-          if (
-            admitSelected && checked === 'document' && action.tabId !== undefined &&
-            !action.publishedSelectedStatus && response?.attemptId && status &&
-            (status.status === 'ready') === (outcome.kind === 'success')
-          ) {
-            action.publishedSelectedStatus = true
-            void showOnBadge?.(action.tabId, status).catch(() => {})
-          }
-          return { epoch, identity, result: { ...reported, eligibility: checked } }
-        },
+        (): ActivationReply => ({ epoch, identity, result: { ...reported, eligibility: checked } }),
         async () => {
           checked = await eligibility(
             id,

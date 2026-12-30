@@ -6200,7 +6200,7 @@ it('lets only the initiating popup document complete its captured activation', a
   expect(send).not.toHaveBeenCalled()
 })
 
-it.each(['ready', 'off', 'superseded'])('publishes only the current selected popup attempt (%s)', async status => {
+it.each(['ready', 'off', 'superseded'])('returns popup feedback eligibility for the selected attempt (%s)', async status => {
   jest.mocked(chrome.scripting.executeScript).mockResolvedValue([activationTop])
   const badge = jest.mocked(chrome.action.setBadgeText).mockClear()
   const accepted = deferred<void>()
@@ -6219,19 +6219,17 @@ it.each(['ready', 'off', 'superseded'])('publishes only the current selected pop
   if (status === 'superseded') await act().discovery
   started.resolve({
     success: status !== 'off', reason: status === 'off' ? 'no-article-node' : undefined,
-    attemptId: 'selected-attempt', selectedStatus: { status: status === 'off' ? 'off' : 'ready' },
+    attemptId: 'selected-attempt',
   })
   await expect(result).resolves.toMatchObject({ eligibility: status === 'superseded' ? 'none' : 'document' })
   expect(send).toHaveBeenCalledWith(7, expect.objectContaining({
     action: 'activateLearningMode', selectedTopDocumentId: 'original',
   }), { documentId: 'original' })
+  expect(badge).not.toHaveBeenCalled()
   if (status === 'superseded') {
-    expect(badge).not.toHaveBeenCalled()
     expect(send).toHaveBeenCalledWith(7, expect.objectContaining({
       action: 'cancelSelectedStartup',
     }), { documentId: 'original' })
-  } else {
-    expect(badge).toHaveBeenCalledWith({ tabId: 7, text: status === 'ready' ? '✓' : '' })
   }
 })
 
