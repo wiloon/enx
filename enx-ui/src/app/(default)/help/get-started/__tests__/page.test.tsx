@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import GetStartedPage from '../page'
 
 it('explains pinning, sign-in and a user-initiated first lookup', () => {
@@ -13,16 +13,12 @@ it('explains pinning, sign-in and a user-initiated first lookup', () => {
     'href',
     '/welcome'
   )
-  const signIn = screen.getByRole('link', { name: 'Open Welcome' })
-    .parentElement as HTMLElement
-  expect(signIn).toHaveTextContent(/choose Create free account if you are new/)
-  expect(signIn).toHaveTextContent(/Sign in if you already have an account/)
-  expect(within(signIn).getByText('Create free account').tagName).toBe('STRONG')
-  expect(within(signIn).getByText('Sign in').tagName).toBe('STRONG')
-  expect(signIn).not.toHaveTextContent('Continue')
-  expect(screen.getByText(/Click the Catglish icon/)).toHaveTextContent(
-    'Read with Catglish'
-  )
+  expect(
+    screen.getByText('Sign in on the website').closest('p')
+  ).toHaveTextContent(/toolbar.*Sign in on the website.*new tab/i)
+  const sample = screen.getByRole('link', { name: 'open the sample article' })
+  expect(sample).toHaveAttribute('href', '/reader/sample')
+  expect(sample.closest('p')).toHaveTextContent('Read with Catglish')
   expect(screen.getByText(/Click a word you/)).toHaveTextContent(
     'dictionary definition'
   )
@@ -39,6 +35,6 @@ it('links the first lookup to the word popover guide', () => {
   })
   expect(guide).toHaveAttribute('href', '/help/word-lookup')
   expect(guide.parentElement).toHaveTextContent(
-    'translate a sentence, close the side panel'
+    'translate a sentence or selection'
   )
 })
