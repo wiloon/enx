@@ -407,6 +407,9 @@ it.each(['reopened popup', 'invalidated attempt'])('drops late success after %s'
   expect(await readWithCatglish()).toBeEnabled()
   expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull()
   if (scenario === 'reopened popup') {
+    expect(send().mock.calls.filter(([, request]) => request.action === 'activateLearningMode'))
+      .toEqual([[1, expect.objectContaining({ selectedTopDocumentId: 'original' }), { documentId: 'original' }]])
+    expect(send().mock.calls.some(([, request]) => request.action === 'cancelSelectedStartup')).toBe(false)
     expect(send().mock.calls.some(([, request]) => request.action === 'validateEnxRun')).toBe(false)
   }
 })

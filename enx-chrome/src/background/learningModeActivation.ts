@@ -35,7 +35,6 @@ interface Action {
   url?: string
   discoveryDenied?: boolean
   completion?: Promise<ActivationOutcome>
-  cancelStartup?: () => Promise<unknown>
   publishedSelectedStatus?: boolean
 }
 
@@ -59,23 +58,23 @@ export function createLearningModeActivation(
   let sequence = 0
   const actions = new Map<string, Action>()
   const tabs = new Map<number, { order: number; id?: string }>()
+  // A dispatched startup stays cancellable after its popup loses feedback eligibility.
+  const pendingStartups = new Map<number, { id: string; cancel: () => Promise<unknown> }>()
   const switches = new Map<number, number>()
   const unbound = new Map<Action, Promise<number | undefined>>()
   const cancelled = new Set<string>()
   const cancellationKey = (id: string, popupDocumentId?: string) =>
     JSON.stringify([id, popupDocumentId])
-  const dropAction = (id: string) => {
-    const action = actions.get(id)
-    actions.delete(id)
-    void action?.cancelStartup?.().catch(() => {})
-    return action !== undefined
-  }
-
   const invalidateTab = (tabId: number, id?: string, order = ++sequence) => {
+    const pending = pendingStartups.get(tabId)
+    if (pending && pending.id !== id) {
+      pendingStartups.delete(tabId)
+      void pending.cancel().catch(() => {})
+    }
     const previous = tabs.get(tabId)?.id
-    if (previous !== undefined && previous !== id) dropAction(previous)
+    if (previous !== undefined && previous !== id) actions.delete(previous)
     for (const [key, action] of actions) {
-      if (action.tabId === tabId && action.order < order) dropAction(key)
+      if (action.tabId === tabId && action.order < order) actions.delete(key)
     }
     tabs.set(tabId, { order, id })
   }
@@ -280,11 +279,13 @@ export function createLearningModeActivation(
     // check after it can revoke a message already in flight.
     const dispatch = () =>
       whenCurrent(id, action, async (): Promise<ActivationOutcome> => {
-        if (admitSelected) {
-          action.cancelStartup = async () => sendToTab(
+        const pending = admitSelected ? {
+          id,
+          cancel: async () => sendToTab(
             tabId, { action: 'cancelSelectedStartup', activationId: id }, { documentId }
-          )
-        }
+          ),
+        } : undefined
+        if (pending) pendingStartups.set(tabId, pending)
         const response = await sendToTab(
           tabId,
           {
@@ -294,7 +295,9 @@ export function createLearningModeActivation(
             ...(admitSelected && { selectedTopDocumentId: documentId }),
           },
           { documentId }
-        ).finally(() => { action.cancelStartup = undefined })
+        ).finally(() => {
+          if (pendingStartups.get(tabId) === pending) pendingStartups.delete(tabId)
+        })
         if (!response) return transportFailure
         return response.success
           ? { kind: 'success', response }
@@ -422,7 +425,7 @@ export function createLearningModeActivation(
           action.tabId !== tabId &&
           (action.windowId === undefined || action.windowId === windowId)
         ) {
-          dropAction(id)
+          actions.delete(id)
         }
       }
     },
@@ -436,7 +439,7 @@ export function createLearningModeActivation(
         return { identity: 'invalid' }
       }
       if (operation === 'invalidate') {
-        if (!dropAction(id)) cancelled.add(cancellationKey(id, popupDocumentId))
+        if (!actions.delete(id)) cancelled.add(cancellationKey(id, popupDocumentId))
         return {}
       }
       if (operation === 'capture' || operation === 'observe') {
