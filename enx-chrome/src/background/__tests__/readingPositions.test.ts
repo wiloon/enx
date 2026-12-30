@@ -576,6 +576,27 @@ describe('pinned sentences', () => {
     expect(local[KEY_A]).toEqual(before)
   })
 
+  it.each([200, 401])('replays a rejected pin once with a fresh credential (HTTP %s)', async status => {
+    const mint = jest.fn().mockResolvedValueOnce('cached-jwt').mockResolvedValueOnce('fresh-jwt')
+    createClient.mockResolvedValueOnce(fakeSession('user-a', mint))
+    const http = jest.fn()
+      .mockResolvedValueOnce(reply(401, {}))
+      .mockResolvedValueOnce(reply(status, { id: pinId }))
+    global.fetch = http
+
+    expect(await pin()).toEqual(status === 200
+      ? { ok: true, pinId }
+      : { ok: false, code: 'write-failed' })
+    expect(mint).toHaveBeenCalledTimes(2)
+    expect(mint).toHaveBeenNthCalledWith(2, { forceRefresh: true })
+    expect(http).toHaveBeenCalledTimes(2)
+    const [[url, initial], [replayUrl, replay]] = http.mock.calls
+    expect(replayUrl).toBe(url)
+    expect(initial.method).toBe('POST')
+    expect(replay.method).toBe('POST')
+    expect(replay.body).toBe(initial.body)
+  })
+
   it('refuses both mutations before local storage access when the flag is off', async () => {
     process.env.VITE_PINNED_SENTENCES_ENABLED = '1'
     expect(await pin()).toEqual({ ok: false, code: 'disabled' })

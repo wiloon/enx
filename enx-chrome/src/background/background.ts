@@ -952,11 +952,6 @@ export const makeApiRequest = async (
             )
           }
 
-          // A pin POST is replayed only by the reader's explicit retry.
-          if (privateRequest?.route === 'pinned-sentences') {
-            report('credential rejected')
-            return { success: false, status: response.status }
-          }
           if (sessionOutcome === 'replayWithFreshToken') {
             if (privateRequest) report('refreshing rejected credential')
             else swlog('retrying once with a force-refreshed Clerk token', 'warn')
