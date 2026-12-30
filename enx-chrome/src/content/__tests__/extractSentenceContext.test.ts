@@ -32,6 +32,14 @@ describe('WordProcessor.extractSentenceContext', () => {
     document.body.innerHTML = ''
   })
 
+  it('keeps a short message sentence within its article root', () => {
+    document.body.innerHTML = '<div>Unrelated mailbox text <div id="message"><div>Fox runs fast.</div></div></div>'
+    const message = document.getElementById('message')!
+    const reference = collapsedRangeInText(message.firstElementChild!.firstChild!, 4)
+    expect(WordProcessor.extractSentenceContext(reference, 'runs fast', message)?.sentence)
+      .toBe('Fox runs fast.')
+  })
+
   it.each([
     ['without href', 'id="n"', 'Third part here.'],
     ['with href', 'href="#n"', 'Second sentence. Third part here.'],
