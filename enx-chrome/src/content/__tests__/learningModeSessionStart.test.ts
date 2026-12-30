@@ -323,6 +323,9 @@ async function readySelectedSession(loadPage = load) {
 const escapeArticlePicker = () =>
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
 
+const authorityChanges = () => sent.filter(message => message.type === 'explanationLanguageAuthorityChanged')
+const readCurrentLanguage = (top: Send) => top({ action: 'getCurrentExplanationLanguage' })
+
 it.each(['complete', 'stop', 'enable'])('waits for the same child on Escape and honors the winning action (%s)', async winner => {
   const harness = await readySelectedSession(() => loadContentScript({}))
   const previous = harness.startup
@@ -337,8 +340,11 @@ it.each(['complete', 'stop', 'enable'])('waits for the same child on Escape and 
     }
     return result
   })
+  const beforePicker = authorityChanges().length
   await expect(harness.top({ action: 'chooseArticle' })).resolves.toMatchObject({ success: true })
   await settle()
+  expect(authorityChanges()).toHaveLength(beforePicker + 1)
+  await expect(readCurrentLanguage(harness.top)).resolves.toEqual({ switchEnabled: true })
   expect(harness.relays).toHaveBeenCalledWith(7, {
     action: 'cancelSelectedChild', startup: previous,
   }, { documentId: 'child' })
@@ -360,6 +366,7 @@ it.each(['complete', 'stop', 'enable'])('waits for the same child on Escape and 
     status: { status: 'off' },
   })
   expect(harness.badge).not.toHaveBeenCalled()
+  expect(authorityChanges()).toHaveLength(beforePicker + 1)
   if (winner !== 'complete') {
     await harness.top({ action: winner === 'stop' ? 'enxStop' : 'enxRun' })
     await settle()
@@ -367,6 +374,10 @@ it.each(['complete', 'stop', 'enable'])('waits for the same child on Escape and 
   }
   reply.resolve()
   await settle()
+  expect(authorityChanges()).toHaveLength(beforePicker + (winner === 'complete' ? 2 : 1))
+  if (winner === 'complete') {
+    await expect(readCurrentLanguage(harness.top)).resolves.toMatchObject({ documentId: 'child' })
+  }
   await expect(harness.top({ action: 'getLearningModeStatus' })).resolves.toMatchObject({
     status: { status: winner === 'stop' ? 'off' : 'ready' },
   })
@@ -421,10 +432,12 @@ it('keeps the selected child ready across a same-document parent navigation', as
 
 it('routes language reads, choices and preference refresh through the live selected document', async () => {
   const harness = await readySelectedSession()
+  expect(authorityChanges()).toHaveLength(1)
+  await expect(readCurrentLanguage(harness.top)).resolves.toMatchObject({ documentId: 'child' })
   const set = (explanationLanguage: string) => harness.top({
     action: 'setCurrentExplanationLanguage', explanationLanguage,
   })
-  const get = () => harness.top({ action: 'getCurrentExplanationLanguage' })
+  const get = () => readCurrentLanguage(harness.top)
   const refresh = { action: 'refreshExplanationLanguagePreferences' }
   await set('en')
   await expect(get()).resolves.toMatchObject({ explanationLanguage: 'en', documentId: 'child' })
@@ -450,8 +463,11 @@ it('returns off on the first popup read of a lost child without waiting for its 
     : send(...args))
   // The resolver changes between capture and read without emitting a DOM signal.
   jest.mocked(mockResolveSelected!).mockReturnValue({ eligible: true, selection: null })
+  const beforeLoss = authorityChanges().length
   await expect(observer.status()).resolves.toEqual({ status: 'off' })
   await settle()
+  expect(authorityChanges()).toHaveLength(beforeLoss + 1)
+  await expect(readCurrentLanguage(harness.top)).resolves.toEqual({ switchEnabled: true })
   expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '' })
   expect(harness.relays).toHaveBeenCalledWith(7, {
     action: 'cancelSelectedChild', startup: harness.startup,
