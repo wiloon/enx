@@ -360,33 +360,30 @@ describe('localised name and description (ADR-096)', () => {
     expect(base.description).toBe('__MSG_extDescription__')
   })
 
-  it('uses the English tagline and keeps the store summary unchanged', () => {
-    expect(messages('en').extName.message).toBe(
-      'Catglish — Read English in English'
-    )
+  it('keeps the English tagline in the store summary', () => {
     expect(messages('en').extDescription.message).toBe(
       "Read English in English: help with the one word or sentence you're stuck on, and looked-up words underlined when they return."
     )
   })
 
   it.each([
-    ['production', 'Catglish — Read English in English'],
-    ['development', 'Catglish — Read English in English (Dev)'],
-    ['homelab', 'Catglish — Read English in English (Lab)'],
-    ['homelab-test', 'Catglish — Read English in English (Lab Test)'],
-    ['test', 'Catglish — Read English in English (Dev)'],
-    ['logto-fixture', 'Catglish — Read English in English (Dev)'],
-    ['production-cn', 'Catglish — Read English in English (CN)'],
-    ['homelab-cn', 'Catglish — Read English in English (Lab CN)'],
-  ])('resolves the English name for %s', (targetName, expected) => {
-    const target = resolveBuildTarget(targetName, cnEnv)
-    expect(
-      stamp(target).name.replace('__MSG_extName__', messages('en').extName.message)
-    ).toBe(expected)
+    ['production', 'Catglish'],
+    ['development', 'Catglish (Dev)'],
+    ['homelab', 'Catglish (Lab)'],
+    ['homelab-test', 'Catglish (Lab Test)'],
+    ['test', 'Catglish (Dev)'],
+    ['logto-fixture', 'Catglish (Dev)'],
+    ['production-cn', 'Catglish (CN)'],
+    ['homelab-cn', 'Catglish (Lab CN)'],
+  ])('resolves the name for %s in both locales', (targetName, expected) => {
+    const { name } = stamp(resolveBuildTarget(targetName, cnEnv))
+    for (const locale of ['zh_CN', 'en']) {
+      const resolvedName = name.replace('__MSG_extName__', messages(locale).extName.message)
+      expect(resolvedName).toBe(expected)
+    }
   })
 
-  it('carries the Simplified Chinese name and store summary', () => {
-    expect(messages('zh_CN').extName.message).toBe('Catglish')
+  it('carries the Simplified Chinese store summary', () => {
     expect(messages('zh_CN').extDescription.message).toBe('用英文读懂英文')
   })
 
