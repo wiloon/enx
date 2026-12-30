@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import ExplanationLanguageHelpPage from '../page'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
 
@@ -51,11 +51,21 @@ it('distinguishes the temporary website switch from the account setting', () => 
   expect(screen.getByText(/current visit/)).toHaveTextContent(
     /中 \/ EN.*current visit.*saved setting/
   )
-  expect(screen.getByText(/New requests from the extension/)).toHaveTextContent(
-    'use the saved language'
+})
+
+it('distinguishes English word lookups from new and existing side panel explanations in the store extension', () => {
+  render(<ExplanationLanguageHelpPage />)
+  const extension = within(
+    screen.getByRole('region', { name: /Chrome Web Store extension/ })
   )
-  expect(screen.getByText(/Existing side panel cards/)).toHaveTextContent(
+  expect(extension.getByText(/sentence translation/)).toHaveTextContent(
+    /next request for a sentence translation or an in-context explanation uses your saved language.*stay signed in/
+  )
+  expect(extension.getByText(/Existing side panel cards/)).toHaveTextContent(
     'keep the text they already show'
+  )
+  expect(extension.getByText(/word popover/)).toHaveTextContent(
+    /word popover only displays Chinese definitions.*With English selected.*new word lookup may show an AI prompt.*previously looked-up word may still show its Chinese definition/
   )
 })
 

@@ -26,9 +26,8 @@ export default function ExplanationLanguageHelpPage() {
           What the explanation language is
         </h2>
         <p>
-          The explanation language is one account setting. It is saved on the
-          server and shared by the website and the extension, so it needs a
-          signed-in account.
+          The explanation language is an account setting. Sign in to save your
+          choice.
         </p>
         <p>
           The first value is set once, from your browser language the first time
@@ -44,7 +43,7 @@ export default function ExplanationLanguageHelpPage() {
           <Link href="/settings">Settings</Link>. Under{' '}
           <strong>Explanations</strong>, choose an{' '}
           <strong>Explanation language</strong>. Your choice is saved to your
-          account and is available the next time you sign in.
+          account.
         </p>
         <HelpScreenshot
           file="explanation-language/settings-dropdown.png"
@@ -72,13 +71,15 @@ export default function ExplanationLanguageHelpPage() {
           How the Chrome Web Store extension uses your choice
         </h2>
         <p>
-          Use the website’s Settings to change the language for the extension.
-          New requests from the extension, including word lookups and side panel
-          explanations, use the saved language.
+          In the side panel, your next request for a sentence translation or an
+          in-context explanation uses your saved language. You can stay signed
+          in when you change it. Existing side panel cards keep the text they
+          already show.
         </p>
         <p>
-          Existing side panel cards keep the text they already show. Open a new
-          lookup to use your updated preference.
+          The word popover only displays Chinese definitions. With English
+          selected, a new word lookup may show an AI prompt. A previously
+          looked-up word may still show its Chinese definition from the cache.
         </p>
       </section>
       <section aria-labelledby="source" className="space-y-4">
