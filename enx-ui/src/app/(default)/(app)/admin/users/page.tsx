@@ -16,6 +16,7 @@ import type { AdminUserSort, AdminUserSummary } from '@/types'
 import { unwrap } from '@/lib/apiResult'
 
 const PAGE_SIZE = 50
+const SEARCH_LABEL = 'Search by email or full ID'
 
 const SORTS: { value: AdminUserSort; label: string }[] = [
   { value: 'created', label: 'Newest account' },
@@ -70,8 +71,8 @@ export default function AdminUsersPage() {
         >
           <Input
             type="search"
-            aria-label="Search by email"
-            placeholder="Search by email"
+            aria-label={SEARCH_LABEL}
+            placeholder={SEARCH_LABEL}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             className="min-w-0 flex-1 sm:max-w-xs"
@@ -125,6 +126,7 @@ export default function AdminUsersPage() {
                   <tr className="border-b text-muted-foreground">
                     <th className="py-2 pr-3 font-medium">Login User ID</th>
                     <th className="py-2 pr-3 font-medium">Email</th>
+                    <th className="py-2 pr-3 font-medium">Display name</th>
                     <th className="py-2 pr-3 font-medium">Plan</th>
                     <th className="py-2 pr-3 font-medium">Last sign-in</th>
                     <th className="py-2 pr-3 text-right font-medium">
@@ -132,7 +134,10 @@ export default function AdminUsersPage() {
                     </th>
                     <th className="py-2 pr-3 text-right font-medium">Paid</th>
                     <th className="py-2 pr-3 text-right font-medium">Gifted</th>
-                    <th className="py-2 text-right font-medium">Consumed</th>
+                    <th className="py-2 pr-3 text-right font-medium">
+                      Consumed
+                    </th>
+                    <th className="py-2 font-medium">Details</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -157,18 +162,14 @@ export default function AdminUsersPage() {
                         )}
                       </td>
                       <td className="py-2 pr-3">
-                        <div className="flex items-center gap-2">
-                          <Link
-                            href={`/admin/users/${u.id}`}
-                            className="font-medium hover:underline"
-                          >
-                            {u.email}
-                          </Link>
+                        <div className="flex items-center gap-2 whitespace-nowrap">
+                          {u.email || '—'}
                           {u.hadClawback && (
                             <Badge variant="outline">Refunded</Badge>
                           )}
                         </div>
                       </td>
+                      <td className="py-2 pr-3">{u.name || '—'}</td>
                       <td className="py-2 pr-3 whitespace-nowrap">
                         {planLabel(u)}
                       </td>
@@ -184,8 +185,17 @@ export default function AdminUsersPage() {
                       <td className="py-2 pr-3 text-right tabular-nums">
                         {u.totals.gifted}
                       </td>
-                      <td className="py-2 text-right tabular-nums">
+                      <td className="py-2 pr-3 text-right tabular-nums">
                         {u.totals.consumed}
+                      </td>
+                      <td className="py-2 whitespace-nowrap">
+                        <Link
+                          href={`/admin/users/${u.id}`}
+                          aria-label={`View details for ${u.id}`}
+                          className="font-medium text-brand hover:underline"
+                        >
+                          View details
+                        </Link>
                       </td>
                     </tr>
                   ))}

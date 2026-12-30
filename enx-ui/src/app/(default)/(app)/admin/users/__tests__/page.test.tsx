@@ -78,14 +78,66 @@ it.each([
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(loginUserId))
 })
 
+it('shows the synced WeChat nickname in the Display name column', async () => {
+  mockList.mockResolvedValue(
+    page([
+      summary({ email: '', name: '小猫读书', loginUserId: '4xjdtcpx7k2m' }),
+    ])
+  )
+  renderPage()
+
+  const columns = await screen.findAllByRole('columnheader')
+  const row = screen.getByRole('row', { name: /4xjdtcpx7k2m/ })
+  const nameColumn = columns.findIndex(
+    (column) => column.textContent === 'Display name'
+  )
+  expect(within(row).getAllByRole('cell')[nameColumn]).toHaveTextContent(
+    '小猫读书'
+  )
+})
+
+it.each([
+  ['an older API response', {}],
+  ['a blank Login User ID', { loginUserId: '' }],
+])(
+  'shows empty identity cells without a copy button for %s',
+  async (_case, rowFields) => {
+    mockList.mockResolvedValue(
+      page([summary({ email: '', name: '', ...rowFields })])
+    )
+    renderPage()
+
+    const table = await screen.findByRole('table')
+    const [, row] = within(table).getAllByRole('row')
+    const identityCells = within(row).getAllByRole('cell').slice(0, 3)
+    expect(identityCells.map((cell) => cell.textContent)).toEqual([
+      '—',
+      '—',
+      '—',
+    ])
+    expect(
+      within(row).queryByRole('button', { name: 'Copy login user ID' })
+    ).not.toBeInTheDocument()
+  }
+)
+
+it('links to the ENX Account ID even when all identity columns are empty', async () => {
+  mockList.mockResolvedValue(page([summary({ email: '', name: '' })]))
+  renderPage()
+
+  const link = await screen.findByRole('link', { name: 'View details for u1' })
+  expect(link).toHaveAttribute('href', '/admin/users/u1')
+})
+
 it('lists users newest first, each linking to its detail page', async () => {
   mockList.mockResolvedValue(page([summary()]))
 
   renderPage()
 
-  const link = await screen.findByRole('link', { name: 'reader@example.com' })
+  const link = await screen.findByRole('link', { name: 'View details for u1' })
   expect(link).toHaveAttribute('href', '/admin/users/u1')
   const row = link.closest('tr')!
+  expect(within(row).getByText('reader@example.com')).toBeInTheDocument()
   expect(within(row).getByText('500')).toBeInTheDocument()
   expect(within(row).getByText('pro · active')).toBeInTheDocument()
   expect(screen.getByText('1 user')).toBeInTheDocument()
@@ -113,9 +165,7 @@ it('shows where the credits came from and when the user last signed in', async (
   )
   renderPage()
 
-  const row = (
-    await screen.findByRole('link', { name: 'reader@example.com' })
-  ).closest('tr')!
+  const row = await screen.findByRole('row', { name: /reader@example\.com/ })
   expect(within(row).getByText('900')).toBeInTheDocument()
   expect(within(row).getByText('25')).toBeInTheDocument()
   expect(within(row).getByText('480')).toBeInTheDocument()
@@ -141,9 +191,7 @@ it('flags a negative balance and a past refund clawback', async () => {
   )
   renderPage()
 
-  const row = (
-    await screen.findByRole('link', { name: 'reader@example.com' })
-  ).closest('tr')!
+  const row = await screen.findByRole('row', { name: /reader@example\.com/ })
   expect(within(row).getByText('-30')).toBeInTheDocument()
   expect(within(row).getByText('Negative balance')).toBeInTheDocument()
   expect(within(row).getByText('Refunded')).toBeInTheDocument()
@@ -158,19 +206,30 @@ it('does not flag a user with a positive balance and no refund', async () => {
   expect(screen.queryByText('Refunded')).not.toBeInTheDocument()
 })
 
-it('searches by email from the first page', async () => {
-  mockList.mockResolvedValue(page([summary()]))
+it.each([
+  ['email', 'reader@example.com'],
+  ['ENX Account ID', '05afb39c-a6fd-4759-89ca-67ad51a137cc'],
+  ['Login User ID', 'user_2p1DzzFfjQHgPx24zMsCo3v5YzJ'],
+])('searches by %s from the first page', async (_kind, q) => {
+  mockList.mockResolvedValue(page([summary()], 120))
   renderPage()
-  await screen.findByText('1 user')
-
-  fireEvent.change(screen.getByLabelText('Search by email'), {
-    target: { value: 'reader@' },
-  })
+  fireEvent.click(await screen.findByRole('button', { name: 'Next' }))
+  await waitFor(() =>
+    expect(mockList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ offset: 50 })
+    )
+  )
+  fireEvent.change(
+    screen.getByRole('searchbox', { name: 'Search by email or full ID' }),
+    {
+      target: { value: q },
+    }
+  )
   fireEvent.submit(screen.getByRole('search'))
 
   await waitFor(() =>
     expect(mockList).toHaveBeenLastCalledWith({
-      q: 'reader@',
+      q,
       sort: 'created',
       limit: 50,
       offset: 0,
