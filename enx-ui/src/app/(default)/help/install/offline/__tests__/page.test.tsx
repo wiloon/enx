@@ -16,7 +16,8 @@ it('takes users from GitHub release assets to loading an extracted extension', (
   expect(
     screen.getByRole('link', { name: 'Open extension releases' })
   ).toHaveAttribute('href', 'https://github.com/wiloon/enx/releases')
-  expect(screen.getByText('enx-<version>.zip')).toBeInTheDocument()
+  expect(screen.getByText('catglish-0.7.0.zip')).toBeInTheDocument()
+  expect(screen.queryByText('enx-<version>.zip')).not.toBeInTheDocument()
   expect(screen.getByText('catglish-<version>.zip')).toBeInTheDocument()
   expect(screen.getByText(/Do not download/)).toHaveTextContent('Source code')
   expect(screen.getByText(/Keep the extracted folder/)).toBeInTheDocument()
@@ -32,10 +33,16 @@ it('takes users from GitHub release assets to loading an extracted extension', (
   expect(
     screen.getByText(/Manually installed extensions do not/)
   ).toHaveTextContent('update automatically')
-  expect(screen.getAllByText(/Screenshot coming soon:/)).toHaveLength(3)
+  expect(screen.queryByText(/Screenshot coming soon:/)).not.toBeInTheDocument()
+  expect(
+    screen.getByRole('link', { name: 'Read the getting-started guide' })
+  ).toHaveAttribute('href', '/help/get-started')
+  expect(screen.getByText(/Welcome may not detect/)).toHaveTextContent(
+    'Chrome assigns the unpacked extension a different ID'
+  )
 })
 
-it('uses the configured repository and product names after a rename', () => {
+it('uses configured links and product copy while keeping the published ZIP name', () => {
   Object.assign(SITE, {
     githubUrl: 'https://github.com/wiloon/catglish',
     name: 'New Product',
@@ -47,7 +54,6 @@ it('uses the configured repository and product names after a rename', () => {
   expect(
     screen.getByRole('link', { name: 'Open extension releases' })
   ).toHaveAttribute('href', 'https://github.com/wiloon/catglish/releases')
-  expect(screen.getByText('catglish-<version>.zip')).toBeInTheDocument()
-  expect(screen.queryByText('enx-<version>.zip')).not.toBeInTheDocument()
-  expect(screen.getByText(/This installs New Product/)).toBeInTheDocument()
+  expect(screen.getByText('catglish-0.7.0.zip')).toBeInTheDocument()
+  expect(screen.getByText(/This loads New Product/)).toBeInTheDocument()
 })

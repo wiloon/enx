@@ -34,6 +34,3 @@ export const HELP_GUIDES = [
       'Choose the explanation language and see what English mode changes.',
   },
 ] as const
-
-// Keep the help-page troubleshooting note until #560 is verified.
-export const ENHANCED_PROTECTION_NOTE = `With Enhanced protection enabled, Chrome may show “Proceed with caution” because ${SITE.name} is not yet trusted by Enhanced Safe Browsing. To proceed, select “Continue to install”.`
