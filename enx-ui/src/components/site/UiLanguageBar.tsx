@@ -119,7 +119,7 @@ export default function UiLanguageBar({
   if (next !== null && next.kind !== 'navigate') return null
 
   const offerClass =
-    'font-medium text-brand underline-offset-4 hover:underline active:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
+    'font-medium text-brand-text underline-offset-4 hover:underline active:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
   const accept = () => {
     document.cookie = uiLanguageChoiceCookie(offer)
     setOffer(null)
