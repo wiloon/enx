@@ -20,6 +20,6 @@ func newBillingReaders(db *gorm.DB) billingReaders {
 	// One source for the quota tier and the entitlement, so both keep the
 	// accepted-subscription rule (ADR-067).
 	billing := entadapters.NewBilling(db, repo.AcceptedSubscriptions{})
-	admin := repo.AcceptedAdminUsers{}
+	admin := adminuser.NewSQLiteStore(db, repo.CreditLedger{})
 	return billingReaders{quotaTiers: billing, entitlements: entitlement.NewService(billing), admin: admin}
 }

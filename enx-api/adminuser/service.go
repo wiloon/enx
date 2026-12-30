@@ -14,11 +14,12 @@ import (
 )
 
 // Account is one user with their subscription and credit balances, as
-// stored. A user is a users row with a Clerk id (ADR-049 Decision 15).
+// stored. A user is a users row with a login subject (ADR-036).
 type Account struct {
-	UserID string
-	Email  string
-	Name   string
+	UserID      string
+	LoginUserID string
+	Email       string
+	Name        string
 	// Status is users.status: "active", or "disabled" (ADR-062).
 	Status             string
 	CreatedAt          time.Time
@@ -53,8 +54,8 @@ const (
 
 // ListQuery is a page of the users list as the store reads it.
 type ListQuery struct {
-	// Query matches an email substring or an exact user id; "" matches
-	// everyone.
+	// Query matches a literal email substring, an exact ENX Account ID or an
+	// exact Login User ID. An empty query matches everyone.
 	Query  string
 	Sort   Sort
 	Limit  int
