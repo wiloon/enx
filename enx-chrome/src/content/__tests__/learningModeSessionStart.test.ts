@@ -10,6 +10,7 @@ import {
   type ActivationReply,
   type SelectedStartup,
 } from '@/lib/learningModeActivation'
+import { TOGGLE_LEARNING_MODE_COMMAND } from '@/lib/learningModeCommand'
 import { deferred } from '@/test/deferred'
 import { DOCUMENT_DISCOVERY_MARKER, readDocumentDiscoveryMarker } from '@/lib/documentDiscovery'
 import { grantBootstrapIntent } from '@/lib/grantBootstrap'
@@ -231,6 +232,7 @@ async function selectedStartupHarness() {
   grantBootstrapIntent('set')
   const frame = await load()
   scope.enxActivationOwner = topOwner
+  ;(chrome.action.getUserSettings as jest.Mock).mockResolvedValue({ isOnToolbar: true })
   const badge = jest.mocked(chrome.action.setBadgeText).mockClear()
   const topSender = { tab: { id: 7 }, frameId: 0, documentId: 'top' }
   const childSender = { ...topSender, frameId: 4, documentId: 'child' }
@@ -247,7 +249,7 @@ async function selectedStartupHarness() {
       result: { url: child.URL, token: child.documentElement.getAttribute(DOCUMENT_DISCOVERY_MARKER) },
     }]
   })
-  const relays = jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, message, options) => {
+  const relays = jest.mocked(chrome.tabs.sendMessage).mockClear().mockImplementation(async (_tab, message, options) => {
     if (options?.documentId === topSender.documentId) return top(message)
     if (options?.documentId !== childSender.documentId) throw new Error('Receiving end does not exist')
     await Promise.resolve() // Chrome delivers messages independently of the sender's call stack.
@@ -371,7 +373,30 @@ it('cancels an admitted child when a competing activation starts after the popup
   expect(harness.badge).not.toHaveBeenCalled()
 })
 
-it.each(['unsupported', 'shortcut', 'permission'])('keeps ordinary startup in frame 0 (%s)', async mode => {
+it.each(['shortcut', 'non-popup sender'])('omits selected-document intent for the registered %s', async source => {
+  const harness = await selectedStartupHarness()
+  releaseChoice()
+  const ordinary = source === 'shortcut'
+    ? harness.worker.command(TOGGLE_LEARNING_MODE_COMMAND, { id: 7 } as chrome.tabs.Tab)
+    : captureLearningModeAction({ tabId: 7, source: 'popup' }, message =>
+        harness.request(message, { url: chrome.runtime.getURL('sidepanel.html') }) as Promise<ActivationReply>
+      ).complete()
+  const resume = await harness.processing.promise
+  resume({ access: 'anonymous' })
+  await ordinary
+
+  const requests = harness.relays.mock.calls
+    .map(([, message]) => message)
+    .filter(message => message.action === 'activateLearningMode')
+  expect(requests).toHaveLength(1)
+  expect(requests[0]).not.toHaveProperty('selectedTopDocumentId')
+  expect(mockResolveSelected).not.toHaveBeenCalled()
+  await expect(harness.top({ action: 'getLearningModeStatus' })).resolves.toEqual({
+    status: { status: 'ready' },
+  })
+})
+
+it.each(['unsupported', 'permission'])('keeps ordinary startup in frame 0 (%s)', async mode => {
   mockResolveSelected = jest.fn(() => ({ eligible: mode !== 'unsupported', selection: null }))
   grantBootstrapIntent('set')
   const send = await load()
