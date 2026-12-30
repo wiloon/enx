@@ -2,7 +2,7 @@
 
 How enx-chrome turns a selected or hovered sentence into a card in the side panel, and how that card's words and phrases are looked up, as the code on `main` does it today. This is a **module doc** ([what goes in one](../agents/domain.md#module-docs)): it says what the code does, not why or how it got here. The reasons and the history are in the ADRs linked in the rules table. The code is the final authority; where this doc and the code disagree, the doc is the bug. A PR that changes a rule described here updates this doc in the same PR.
 
-Out of scope: click-to-lookup itself ([word-lookup.md](word-lookup.md)), reading position and pinned sentences. Which language the AI answers in, and the side-panel language rules, are in [explanation-language.md](explanation-language.md); who may use AI and how it is billed is in [credits-and-ai-access.md](credits-and-ai-access.md). This doc links to those and does not restate them.
+This module covers saving a pin from the sentence card. Click-to-lookup ([word-lookup.md](word-lookup.md)), reading position and managing saved pins are out of scope. The answer language and side-panel language rules are in [explanation-language.md](explanation-language.md). AI access and billing are in [credits-and-ai-access.md](credits-and-ai-access.md).
 
 The code: the triggers in `enx-chrome/src/content/content.tsx` (`handleTextSelection`, `triggerSelectionTranslation`, `triggerPhraseContextLookup`) and `enx-chrome/src/content/hoverSentenceSession.tsx` (`createHoverSentenceSession`); the popover entry in `enx-chrome/src/lib/wordPopoverCallbacks.ts` (`createWordPopoverCallbacks`); the background handlers in `enx-chrome/src/background/background.ts`; the side panel `enx-chrome/src/sidepanel/SidePanel.tsx`; the card state in `enx-chrome/src/lib/panelHistoryStore.ts` and `enx-chrome/src/lib/panelHistory.ts`; the server handlers in `enx-api/aitranslate/handler.go`.
 
@@ -100,7 +100,7 @@ When the user looked up words from the sentence in the popover first, the panel 
 | Tab end | `clearTabSidePanelSession` in `enx-chrome/src/background/background.ts` | removes the pending-sentence key, the latest-page-word key and the history |
 | Preferences | `chrome.storage.local` | hover button and shade booleans; the server reads the explanation language and `sentenceSpanPairs` from the account preferences; when a sentence endpoint's request carries a valid `explanationLanguage`, it reads only `sentenceSpanPairs` (JSON `null` counts as absent and falls back to the saved language; `word-in-context` reads no preferences with a valid override) |
 
-Nothing about a sentence is stored on the server except billing usage.
+Translation stores billing usage on the server. When a reader pins a sentence, the authenticated `POST /api/pinned-sentences` stores the captured anchor, including the English sentence, against its source book in the reader's account.
 
 ## 4. Rules
 
