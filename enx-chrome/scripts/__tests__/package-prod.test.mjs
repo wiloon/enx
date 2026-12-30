@@ -95,16 +95,15 @@ test('the production writer makes an unpacked ZIP and a keyless Store ZIP', t =>
         extensionId(manifest.key),
         'combdcldlodkikjfhjbdbogjlfmnbjkf'
       )
-      assert.equal(manifest.key, key)
     }
-    const { key: _key, ...contents } = manifest
-    assert.deepEqual(contents, {
+    const contents = {
       name: 'x',
       version: '1.2.3',
       web_accessible_resources: [
         { resources: ['assets/a.js'], matches: ['<all_urls>'] },
       ],
-    })
+    }
+    assert.deepEqual(manifest, suffix ? contents : { ...contents, key })
     assert.doesNotMatch(unzip('-Z1', zip), /\.map$/m)
     assert.equal(unzip('-p', zip, 'assets/a.js'), '{}')
   }
