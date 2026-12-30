@@ -354,6 +354,7 @@ const refreshExplanationLanguagePreferences = (
 const clearAccountLanguage = () => {
   localSentenceLocate.invalidate()
   accountScope.clear()
+  readingResume.close()
   sourceOwner = undefined
   positionSession = undefined
   confirmedLanguagePreferences = false
@@ -1093,7 +1094,11 @@ const invalidateLocateDocument = () => {
   locateNavigationGeneration++
   localSentenceLocate.invalidate()
 }
-window.addEventListener('pagehide', invalidateLocateDocument)
+const onReadingPageHide = () => {
+  invalidateLocateDocument()
+  readingResume.close()
+}
+window.addEventListener('pagehide', onReadingPageHide)
 const clearSentenceHighlight = () => {
   if (!committingLocate) localSentenceLocate.invalidate()
   overlayController.clearSentenceHighlight()
@@ -1380,8 +1385,17 @@ const processArticleContent = async (opts: {
       })
     }
 
-    if (readingPositionsEnabled()) {
-      await readingResume.open(readingPositions.bookKey(), articleNodes, {
+    if (readingPositionsEnabled() && sourceOwner) {
+      const owner = sourceOwner
+      const bookKey = readingPositions.bookKey()
+      const sameAccount = accountScope.capture()
+      const url = savedPageKey(window.location.href)
+      const navigation = locateNavigationGeneration
+      await readingResume.open(bookKey, articleNodes, {
+        owner,
+        current: () => !stale() && sameAccount() && sourceOwner === owner &&
+          navigation === locateNavigationGeneration && url === savedPageKey(window.location.href) &&
+          bookKey === readingPositions.bookKey() && readingPositions.hasArticle(articleNodes),
         prompt: !tomeshelfRestoresPosition(document),
       })
       opts.onReadingPositionOpened?.()
@@ -1969,7 +1983,7 @@ const disableEnx = ({ keepPopover = false } = {}) => {
 const standDownOrphan = () => {
   invalidateLocateDocument()
   attemptNavigation?.removeEventListener('navigate', advanceAttemptNavigation)
-  window.removeEventListener('pagehide', invalidateLocateDocument)
+  window.removeEventListener('pagehide', onReadingPageHide)
   console.log('ENX: orphaned content script standing down')
   themeWatch.stop()
   stopWatchingLanguagePreferences()
@@ -2061,6 +2075,7 @@ let attemptNavigation: typeof window.navigation
 let attemptNavigationGeneration = 0
 const advanceAttemptNavigation = (event: NavigateEvent) => {
   if (shouldHandleTweetNavigate(event)) attemptNavigationGeneration++
+  if (savedPageKey(event.destination.url) !== savedPageKey(window.location.href)) readingResume.close()
 }
 let latestAttempt: {
   id: string
@@ -2457,6 +2472,7 @@ const observeTomeshelfBook = () => {
     const current = readingPositions.bookKey()
     if (current === bookKey) return
     bookKey = current
+    readingResume.close()
     reportReadingDocument()
   })
   observer.observe(document.head, { childList: true, subtree: true, attributes: true })

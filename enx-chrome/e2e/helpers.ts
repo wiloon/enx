@@ -634,7 +634,10 @@ export async function mockBackendFetch(
       let automaticAi = aiWordFallback
       let quotaLeft = dailyQuotaLeft ?? Number.MAX_SAFE_INTEGER
       const positionPuts: ReadingPositionPut[] = []
+      const positionReads: string[] = []
+      const positions = new Map<string, ReadingAnchor>()
       ;(self as unknown as Record<string, unknown>).__enxPositionPuts = positionPuts
+      ;(self as unknown as Record<string, unknown>).__enxPositionReads = positionReads
       ;(self as unknown as Record<string, unknown>).__enxTranslatePosts = []
       ;(self as unknown as Record<string, unknown>).__enxPronunciationPosts = []
       // The quota refusal enx-api sends a free user.
@@ -664,11 +667,22 @@ export async function mockBackendFetch(
             : ((input as Request).url ?? String(input))
 
         if (/\/api\/reading-positions(?:[/?]|$)/.test(url)) {
+          if (init?.method === 'GET') {
+            const bookKey = new URL(url).searchParams.get('bookKey')
+            if (bookKey === null) {
+              return Response.json({ positions: Array.from(positions, ([bookKey, anchor]) => ({ bookKey, anchor })) })
+            }
+            positionReads.push(bookKey)
+            return Response.json({ position: positions.get(bookKey) ?? null })
+          }
           if (init?.method !== 'PUT' || !init.body)
             return new Response(null, { status: 405 })
           const { bookKey, anchor } = JSON.parse(String(init.body))
           positionPuts.push({ bookKey, anchor, receivedAt: Date.now() })
-          return Response.json({ position: anchor })
+          const previous = positions.get(bookKey)
+          const position = previous && previous.occurredAt > anchor.occurredAt ? previous : anchor
+          positions.set(bookKey, position)
+          return Response.json({ position })
         }
 
         if ((language || automaticAi !== undefined) && url.includes('/api/me/preferences')) {
@@ -1208,6 +1222,13 @@ export async function readingPositionPuts(context: BrowserContext) {
   const [worker] = context.serviceWorkers()
   return worker.evaluate(() =>
     (self as unknown as { __enxPositionPuts: ReadingPositionPut[] }).__enxPositionPuts
+  )
+}
+
+export async function readingPositionReads(context: BrowserContext) {
+  const [worker] = context.serviceWorkers()
+  return worker.evaluate(() =>
+    (self as unknown as { __enxPositionReads: string[] }).__enxPositionReads
   )
 }
 

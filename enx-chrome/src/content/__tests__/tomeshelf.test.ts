@@ -143,7 +143,7 @@ beforeEach(() => {
   wordsSessionExpired = false
   stored = null
   openReply = () =>
-    stored ? { ok: true, position: stored } : { ok: true, position: null }
+    stored ? { ok: true, position: stored, offer: 'tomeshelf-offer' } : { ok: true, position: null }
   loadReadabilityDeferred = null
   ;(chrome.runtime as { id?: string }).id = LIVE_ID
   ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
@@ -342,6 +342,7 @@ describe('tomeshelf reading positions', () => {
     expect(sent).toContainEqual({
       type: 'openReadingPosition',
       bookKey,
+      owner: 'user-a',
     })
     expect(prompt()).toBeNull()
 

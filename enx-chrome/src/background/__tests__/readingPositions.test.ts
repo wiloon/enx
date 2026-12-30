@@ -373,7 +373,10 @@ const mockPositionHttp = () => {
 }
 const putBodies = () =>
   jest.mocked(fetch).mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
-const open = (bookKey: string) => send({ type: 'openReadingPosition', bookKey })
+const open = (bookKey: string) => send(
+  { type: 'openReadingPosition', bookKey, owner: 'user-a' },
+  1, { url: bookKey, documentId: 'origin', frameId: 0 }
+)
 const panelSender = {
   url: 'chrome-extension://test/sidepanel.html?tabId=1',
   tab: undefined,
@@ -704,19 +707,58 @@ describe('pinned sentences', () => {
 describe('chapter reading position handoff', () => {
   beforeEach(() => {
     process.env.VITE_READING_POSITIONS_ENABLED = 'true'
+    servePosition(null)
+    setLive(origin)
   })
   const position = anchor('A sentence in chapter five.', 200, CHAPTER_5)
   const origin = { url: `${CHAPTER_2}?utm_source=feed#start`, documentId: 'origin', frameId: 0 }
   const arrival = { url: CHAPTER_5, documentId: 'arrival', frameId: 0 }
-  const ready = (sender = origin, tab = 1, bookKey = CHAPTER_BOOK) =>
-    send({ type: 'openReadingPosition', bookKey }, tab, sender)
+  const setLive = (sender: typeof origin) => {
+    jest.mocked(chrome.scripting.executeScript).mockResolvedValue([
+      { frameId: 0, documentId: sender.documentId },
+    ])
+    jest.mocked(chrome.tabs.sendMessage).mockResolvedValue({
+      bookKey: CHAPTER_BOOK, sourceUrl: sender.url.split('?', 1)[0],
+    })
+  }
+  const servePosition = (position: ReturnType<typeof anchor> | null) => {
+    global.fetch = jest.fn().mockResolvedValue(reply(200, { position }))
+  }
+  const ready = (sender = origin, tab = 1, bookKey = CHAPTER_BOOK) => {
+    setLive(sender)
+    return send({ type: 'openReadingPosition', bookKey, owner: 'user-a' }, tab, sender)
+  }
   const begin = (offer: unknown, sender = origin, tab = 1) =>
     send({ type: 'resumeReadingPosition', offer }, tab, sender)
 
-  const display = async () => {
-    seedPosition(CHAPTER_BOOK, position)
+  it('settles an account switch while a chapter position read is held', async () => {
+    const pending = deferred<Response>()
+    const http = jest.fn().mockReturnValueOnce(pending.promise)
+      .mockResolvedValue(reply(200, { position }))
+    global.fetch = http
+    const worker = await wakeWorker()
+    const openChapter = (owner: string) => worker.deliver(
+      { type: 'openReadingPosition', bookKey: CHAPTER_BOOK, owner }, 1, origin
+    )
+    const old = openChapter('user-a')
+    await jest.advanceTimersByTimeAsync(0)
+    expect(http).toHaveBeenCalledTimes(1)
+
+    signedInAs = 'user-b'
+    const changed = jest.fn()
+    const switching = worker.changeSession().then(changed)
+    await jest.advanceTimersByTimeAsync(0)
+    expect(changed).toHaveBeenCalledTimes(1)
+    await switching
+    pending.resolve(reply(200, { position }) as Response)
+    expect(await old).toMatchObject({ ok: false })
+    expect(await openChapter('user-b')).toMatchObject({ position, offer: expect.any(String) })
+  })
+
+  const display = async (saved = position) => {
+    servePosition(saved)
     const shown = await ready()
-    expect(shown).toMatchObject({ position, offer: expect.any(String) })
+    expect(shown).toMatchObject({ position: saved, offer: expect.any(String) })
     return shown.offer
   }
 
@@ -726,6 +768,7 @@ describe('chapter reading position handoff', () => {
 
     expect(await begin(await display())).toEqual({ ok: true })
     expect(chrome.tabs.update).toHaveBeenCalledWith(1, { url: CHAPTER_5 })
+    seedPosition(CHAPTER_BOOK, position)
     jest.mocked(chrome.tabs.query).mockResolvedValueOnce([{ id: 1, windowId: 2, active: true }])
     jest.mocked(chrome.scripting.executeScript).mockResolvedValueOnce([
       { frameId: 0, documentId: 'arrival' },
@@ -751,22 +794,52 @@ describe('chapter reading position handoff', () => {
     expect(chrome.tabs.update).not.toHaveBeenCalled()
   })
 
-  it('rejects a stale prompt when a newer position has been recorded', async () => {
-    const offer = await display()
-    seedPosition(CHAPTER_BOOK, anchor('A newer sentence.', 300, CHAPTER_5))
+  it.each([
+    ['same-page', CHAPTER_2, null],
+    ['same-page', CHAPTER_2, anchor('A newer sentence.', 300, CHAPTER_2)],
+    ['cross-chapter', CHAPTER_5, null],
+    ['cross-chapter', CHAPTER_5, anchor('A newer sentence.', 300, CHAPTER_5)],
+  ])('rejects a stale %s prompt at %s with latest position %j', async (_kind, url, latest) => {
+    const offer = await display({ ...position, sourceUrl: url })
+    servePosition(latest)
     expect(await begin(offer)).toEqual({ ok: false })
     expect(chrome.tabs.update).not.toHaveBeenCalled()
   })
 
+  it.each(['replacement', 'reload'])('drops a chapter click on document %s during revalidation', async change => {
+    const offer = await display()
+    const pending = deferred<Response>()
+    global.fetch = jest.fn().mockReturnValueOnce(pending.promise)
+      .mockResolvedValue(reply(200, { position }))
+    const clicked = begin(offer)
+    await jest.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    if (change === 'reload') updateTab(1, { status: 'loading' })
+    else setLive({ ...origin, documentId: 'replacement' })
+    pending.resolve(reply(200, { position }) as Response)
+    expect(await clicked).toEqual({ ok: false })
+    expect(chrome.tabs.update).not.toHaveBeenCalled()
+    expect(await ready(arrival)).not.toHaveProperty('reveal')
+  })
+
   it('rejects an anchor from another edition stored under the chapter key', async () => {
-    seedPosition(CHAPTER_BOOK, anchor('From the single page.', 200))
+    servePosition(anchor('From the single page.', 200))
     expect(await ready()).toEqual({ ok: true, position: null })
+  })
+
+  it('accepts an unchanged position after Chrome storage reorders its fields', async () => {
+    const samePage = { ...position, sourceUrl: CHAPTER_2 }
+    const offer = await display(samePage)
+    const stored = session['readingPositionHandoff:1'] as { anchor: typeof samePage }
+    stored.anchor = Object.fromEntries(Object.entries(stored.anchor).sort()) as typeof samePage
+    expect(await begin(offer)).toEqual({ ok: true })
   })
 
   it('rejects an offer after switching accounts even when the new user has the same anchor', async () => {
     const offer = await display()
     signedInAs = 'user-b'
-    seedPosition(CHAPTER_BOOK, position, KEY_B)
+    servePosition(position)
+    await emitSessionChange()
     expect(await begin(offer)).toEqual({ ok: false })
     expect(chrome.tabs.update).not.toHaveBeenCalled()
   })
@@ -786,7 +859,7 @@ describe('chapter reading position handoff', () => {
         expect(await ready(arrival)).toEqual({ ok: false, code: 'signed-out' })
         signedInAs = 'user-a'
         // Opening after sign-in restores the saved position, with no pending jump.
-        await open(BOOK)
+        await emitSessionChange()
       }
       const result = await ready(arrival)
       expect(result).toMatchObject({ position })
@@ -1064,6 +1137,7 @@ describe('the legacy 20-book cap', () => {
   })
 
   it('creates no record when a page with no position is opened', async () => {
+    global.fetch = jest.fn().mockResolvedValue(reply(200, { position: null }))
     expect(await open(bookUrl(99))).toEqual({ ok: true, position: null })
     expect(Object.keys(storedBooks() ?? {})).toHaveLength(20)
   })

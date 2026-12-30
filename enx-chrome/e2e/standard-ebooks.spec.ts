@@ -14,7 +14,6 @@ import {
   getHighlightedWords,
   mockBackendFetch,
   readingPositionPuts,
-  seedLegacyPosition,
   waitForContentScript,
 } from './helpers'
 
@@ -168,7 +167,6 @@ test.describe('Standard Ebooks chapter resume', () => {
     await expect.poll(() => readingPositionPuts(context)).toMatchObject([
       { bookKey: CHAPTER_BOOK + '/text', anchor: { sourceUrl: chapter5, sentence: chapterSentence } },
     ])
-    await seedLegacyPosition(page, CHAPTER_BOOK + '/text', chapterSentence, await page.locator('main').innerText())
     await open(single)
     await expect(prompt).toHaveCount(0)
     await expectClickOpens(page, '#chapter-2 p', 'midnight')
@@ -176,7 +174,6 @@ test.describe('Standard Ebooks chapter resume', () => {
     await expect.poll(async () => (await readingPositionPuts(context)).at(-1)).toMatchObject({
       bookKey: single, anchor: { sourceUrl: single, sentence: singleSentence },
     })
-    await seedLegacyPosition(page, single, singleSentence)
     await open(single)
     await expect(prompt).toContainText('at midnight')
 

@@ -131,7 +131,6 @@ test.describe('Reading position on a one-page book', () => {
     const [put] = await readingPositionPuts(context)
     expect(put.receivedAt - put.anchor.occurredAt).toBeLessThan(WRITE_DEBOUNCE_MS)
     expect(await readLegacyBook(context, bookKey)).toBeUndefined()
-    await seedLegacyPosition(page, bookKey, SENTENCE, (await page.locator('article p').allTextContents()).join(' '))
 
     await page.reload({ waitUntil: 'domcontentloaded' })
     await enableLearningMode(page, extensionId)

@@ -8,7 +8,6 @@
 import { readArticleText } from '@/lib/articleText'
 import { findReadingAnchor } from '@/lib/readingAnchor'
 import type { ReadingAnchor } from '@/lib/readingPositions'
-import type { OpenResult } from '@/lib/readingPositionWriter'
 
 export const PREVIEW_CHARS = 80
 
@@ -23,11 +22,13 @@ export const NOT_SAVED_NOTICES = {
 export type NotSavedCode = keyof typeof NOT_SAVED_NOTICES
 
 export type ReadingPositionResumeMessage =
-  | { type: 'openReadingPosition'; bookKey: string }
+  | { type: 'openReadingPosition'; bookKey: string; owner: string }
   | { type: 'resumeReadingPosition'; offer: string }
   | { type: 'clearReadingPositionHandoff' }
 
-export type ResumeOpenResult = OpenResult & { offer?: string; reveal?: true }
+export type ResumeOpenResult =
+  | { ok: true; position: ReadingAnchor | null; offer?: string; chapter?: boolean; reveal?: true }
+  | { ok: false; code: string }
 
 /** A failure is red; a missing sentence is only a warning. */
 export type NoticeTone = 'failure' | 'warning'
@@ -87,34 +88,36 @@ export function createReadingPositionResume(deps: ReadingPositionResumeDeps) {
   return {
     jump,
     /**
-     * Learning mode turned on over `article`: asks the writer for the book's
-     * position, which also makes the book the most recent, and offers it.
-     * `prompt: false` still opens (touchedAt) but shows no resume hint
+     * Learning mode turned on over `article`: opens the book's server position.
+     * `prompt: false` still opens the book but suppresses the resume hint
      * (ADR-088 Decision 5: tomeshelf restores the position itself).
      */
     async open(
       bookKey: string | null,
       article: readonly Element[],
-      opts: { prompt?: boolean } = {}
+      opts: { owner: string; current(): boolean; prompt: boolean }
     ) {
       hide()
       if (!bookKey || article.length === 0) return
-      const current = generation
-      const reply = (await deps.send({ type: 'openReadingPosition', bookKey })) as
+      const opened = generation
+      const reply = (await deps.send({ type: 'openReadingPosition', bookKey, owner: opts.owner })) as
         ResumeOpenResult | null
-      if (!reply?.ok || !reply.position || current !== generation) return
-      const { position, offer, reveal } = reply
+      if (!reply?.ok || !reply.position || opened !== generation || !opts.current()) return
+      const { position, offer, chapter, reveal } = reply
       if (reveal) return jump(article, position)
-      if (opts.prompt === false) return
+      if (!opts.prompt || !offer) return
       view.showPrompt(promptPreview(position.sentence), {
-        jump: () => {
-          if (current !== generation) return
-          if (!offer) return jump(article, position)
+        jump: async () => {
+          if (opened !== generation) return
           hide()
-          void deps.send({ type: 'resumeReadingPosition', offer })
+          if (!opts.current()) return
+          const clicked = generation
+          const checked = (await deps.send({ type: 'resumeReadingPosition', offer })) as
+            { ok: boolean } | null
+          if (!chapter && checked?.ok && clicked === generation && opts.current()) jump(article, position)
         },
         dismiss: hide,
-      }, offer ? chapterName(position.sourceUrl) : undefined)
+      }, chapter ? chapterName(position.sourceUrl) : undefined)
     },
 
     /** A new sentence on this page is the position now. */
