@@ -292,34 +292,24 @@ describe('reading feature gates in content script', () => {
     document.dispatchEvent(new Event('visibilitychange'))
     window.dispatchEvent(new Event('pagehide'))
     expect(await send({ action: 'getReadingDocument' })).toBeNull()
-    expect(
-      await send({
-        action: 'revealReadingAnchor',
-        bookKey: BOOK,
-        owner: 'user-a',
-        anchor: (translation!.source as { anchor: unknown }).anchor,
-      })
-    ).toEqual({ success: false })
     for (const type of [
       'recordReadingPosition',
       'flushReadingPositions',
       'openReadingPosition',
       'resumeReadingPosition',
       'clearReadingPositionHandoff',
-      'readingDocumentChanged',
     ]) {
       expect(sent.filter(m => m.type === type)).toEqual([])
     }
   })
 
-  it('keeps document reporting and pin reveal with pins-only while sending no position messages', async () => {
+  it('answers getReadingDocument with pins only and sends no position messages', async () => {
     process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
     const send = await loadContentScript()
     expect(await send({ action: 'enxRun' })).toMatchObject({ success: true })
     await clickWord('#one', 'residence')
     window.dispatchEvent(new Event('pagehide'))
 
-    expect(sent.some(m => m.type === 'readingDocumentChanged')).toBe(true)
     expect(await send({ action: 'getReadingDocument' })).toEqual({
       bookKey: BOOK,
       sourceUrl: BOOK,

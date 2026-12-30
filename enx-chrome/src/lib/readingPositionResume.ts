@@ -86,7 +86,6 @@ export function createReadingPositionResume(deps: ReadingPositionResumeDeps) {
   }
 
   return {
-    jump,
     /**
      * Learning mode turned on over `article`: opens the book's server position.
      * `prompt: false` still opens the book but suppresses the resume hint
