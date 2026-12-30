@@ -1248,6 +1248,18 @@ describe('feature flag gates', () => {
     expect(current.binding).not.toBe(login.binding)
   })
 
+  it('returns the new binding when the pin session read observes same-account sign-in', async () => {
+    process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+    startClerkSession()
+    const message = { type: 'getSentencePinSession' }
+    const before = await send(message, 1, panelSender)
+    await send({ type: 'accountSignedOut' })
+    clerkSessionId = 'clerk-session-b'
+    const after = await send(message, 1, panelSender)
+    expect(after).toEqual({ owner: 'user-a', binding: expect.any(String) })
+    expect(after.binding).not.toBe(before.binding)
+  })
+
   it('leaves historical books intact when saving a pin with positions off', async () => {
     process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
     ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1, windowId: 2, active: true }])

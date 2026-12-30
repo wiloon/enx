@@ -1748,10 +1748,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         case 'getSentencePinSession': {
           if (!pinnedSentencesEnabled() || senderPanelTab(sender) === undefined) return null
-          const account = captureAuthenticatedAccount()
-          const owner = await account.subject()
+          // This read can be the observation that establishes the new login.
+          // The POST still requires the caller's initiating binding.
+          const owner = await signedInUserId()
           const session = confirmedPositionSession
-          return owner && account.current() && session?.owner === owner
+          return owner && session?.owner === owner
             ? { owner, binding: session.binding }
             : null
         }
