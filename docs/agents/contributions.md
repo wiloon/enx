@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-29 — Sentence pins from extension history (#2502)
+
+**Agent** — Codex
+
+**Lesson** — Commit the pin request to the card under the tab's history lock before posting. Keep its request ID and payload with the source claim and login binding so another panel can explicitly retry an uncertain save.
+
 ## 2026-12-29 — Automatic reading-position writes (#2586)
 
 **Agent** — Codex

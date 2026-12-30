@@ -19,7 +19,7 @@ import {
 } from '@/lib/phraseConfirmPosition'
 import '@/index.css'
 import CurrentExplanationLanguage from './CurrentExplanationLanguage'
-import { SentencePin } from './SentencePin'
+import { SentencePin, useSentencePinSession } from './SentencePin'
 import { pinnedSentencesEnabled } from '@/config/pinnedSentences'
 import { usePanelExplanationLanguage } from '@/hooks/usePanelExplanationLanguage'
 import {
@@ -900,6 +900,7 @@ function PanelToolbar({
 // another's, or the panel's overall entry order.
 function SentenceBlock({
   entry,
+  pinControl,
   expandedWords,
   onToggleExpand,
   onWordClick,
@@ -912,6 +913,7 @@ function SentenceBlock({
   flashKey,
 }: {
   entry: SentenceEntry
+  pinControl: React.ReactNode
   onPairPointer: PairPointer
   // panelCardKey of every expanded card.
   expandedWords: Set<string>
@@ -1058,7 +1060,7 @@ function SentenceBlock({
       data-testid={`sidepanel-sentence-entry-${entry.id}`}
       className="space-y-3 rounded-lg border border-border bg-muted p-3"
     >
-      <div className="grid grid-cols-[1fr_auto] items-start gap-x-2">
+      <div className="grid grid-cols-[1fr_auto_auto] items-start gap-x-2">
         <p
           ref={sentenceRef}
           className="text-foreground leading-relaxed select-text"
@@ -1081,8 +1083,9 @@ function SentenceBlock({
             <MapPinIcon className="size-5" aria-hidden="true" />
           </button>
         )}
+        {pinControl}
         {locateError && (
-          <p role="status" className="col-span-2 text-sm text-destructive">
+          <p role="status" className="col-span-full text-sm text-destructive">
             Sentence location unavailable.
           </p>
         )}
@@ -1098,13 +1101,6 @@ function SentenceBlock({
         )}
       </div>
 
-      {pinnedSentencesEnabled() && (
-        <SentencePin
-          key={entry.sourceClaimOrder}
-          source={entry.source}
-          sentence={entry.sentence}
-        />
-      )}
       <div className="border-t border-border pt-3">
         {entry.status === 'loading' && (
           <LoadingSkeleton
@@ -1225,6 +1221,7 @@ function SidePanelContent({
   const [store] = useState(() =>
     createPanelHistoryStore(chromePanelHistoryDeps())
   )
+  const pinSession = useSentencePinSession()
   // whenVisible / paused follow-ups only; the card list lives in storage.
   const [history] = useState(() => new PanelHistorySession())
   const [entries, setEntriesState] = useState<PanelEntry[]>([])
@@ -2292,6 +2289,9 @@ function SidePanelContent({
             <SentenceBlock
               key={entry.id}
               entry={entry}
+              pinControl={pinnedSentencesEnabled() && tabId !== undefined && (
+                <SentencePin entry={entry} tabId={tabId} store={store} session={pinSession} />
+              )}
               expandedWords={expandedWords}
               onToggleExpand={toggleExpanded}
               onWordClick={handleWordClick}

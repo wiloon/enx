@@ -157,3 +157,5 @@ export function withOpened(
   if (!book) return null
   return { books: { ...current.books, [bookKey]: { ...book, touchedAt: now } } }
 }
+
+export const READING_SESSION_KEY = 'enx-reading-position-session'

@@ -1,3 +1,4 @@
+import type { BackgroundRequest, SentencePinReply } from './messageContract'
 // The Side Panel's history list (ADR-023) and the identity of its cards
 // (ADR-023 Decision 8): no two sentence cards hold the same sentence, no two
 // phrase cards in one scope share a key, and no two word cards in one scope
@@ -130,6 +131,11 @@ export interface SentenceEntry {
   clickedWord: string
   source?: PendingSentenceContext['source']
   sourceClaimOrder?: number
+  pin?: {
+    request: Extract<BackgroundRequest, { type: 'pinSentence' }>
+    startedAt: number
+    reply?: SentencePinReply
+  }
   status: Status
   chinese: string
   // The explanation language `chinese` was written in (ADR-103); 'en' makes
@@ -622,6 +628,10 @@ export const absorbablePageCards = (
 }
 
 // -- Request timeout (ADR-090 Decision 5) ---------------------------------
+
+export const isServerPinId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) &&
+  id !== '00000000-0000-0000-0000-000000000000'
 
 export const PANEL_REQUEST_TIMEOUT_MS = 120_000
 export const PANEL_TIMEOUT_ERROR_MESSAGE =

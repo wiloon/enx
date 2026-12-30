@@ -145,6 +145,8 @@ describe('SidePanel shared history (ADR-090)', () => {
     return panel
   }
 
+  afterEach(() => { delete process.env.VITE_PINNED_SENTENCES_ENABLED })
+
   beforeEach(() => {
     jest.clearAllMocks()
     window.history.replaceState({}, '', `/sidepanel.html?tabId=${PANEL_TAB_ID}`)
@@ -382,79 +384,77 @@ describe('SidePanel shared history (ADR-090)', () => {
     }
   )
 
-  it.each([
-    [{ ok: true, pinId: 'saved' }, 'Pinned'],
-    [
-      { ok: false, code: 'pin-limit' },
-      'Unpin a sentence from this book, then try again.',
-    ],
-    [
-      { ok: false, code: 'storage-full' },
-      'Free extension storage, then try again.',
-    ],
-    [
-      { ok: false, code: 'write-failed' },
-      'Could not pin the sentence. Try again.',
-    ],
-  ])(
-    'uses the captured source and displays the pin reply %j',
-    async (reply, feedback) => {
-      process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
-      try {
-        const { root } = await mountLoadedSentence()
-        mockSendMessage.mockResolvedValueOnce(reply)
-        const actionTime = Date.now()
-        fireEvent.click(
-          within(root).getByRole('button', { name: 'Pin', exact: true })
-        )
-        expect(mockSendMessage).toHaveBeenCalledWith({
-          type: 'pinSentence',
-          source: sentenceSource(locateSentence),
-          sentence: locateSentence,
-          occurredAt: expect.any(Number),
-        })
-        const request = mockSendMessage.mock.lastCall?.[0]
-        expect(request.occurredAt).toBeGreaterThanOrEqual(actionTime)
-        expect(await within(root).findByText(feedback)).toBeVisible()
-      } finally {
-        delete process.env.VITE_PINNED_SENTENCES_ENABLED
-      }
-    }
+  const serverPinId = '5a15ac7e-8b30-4f3e-a227-e393b6091653'
+  const pinRequests = () => mockSendMessage.mock.calls.flatMap(([message]) =>
+    message.type === 'pinSentence' ? [message] : []
   )
+  const pinButton = (root: HTMLElement) =>
+    within(root).findByRole('button', { name: 'Pin', exact: true })
 
-  it.each(['signed-out', 'unavailable'])(
-    'retries pinning the captured sentence after the %s reply',
-    async code => {
+  it.each(['unusable reply', 'abandoned request', 'new source claim'])(
+    'shares one retained save and handles a %s',
+    async recovery => {
       process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
-      try {
-        const { root } = await mountLoadedSentence()
-        const card = within(root)
-        const pin = card.getByRole('button', { name: 'Pin', exact: true })
-        const message = 'Pinning is unavailable for this sentence.'
+      const held = deferred<unknown>()
+      mockSendMessage.mockImplementation(async message => {
+        if (message.type === 'getSentencePinSession') return { owner: 'user-a', binding: 'login' }
+        if (message.type === 'pinSentence') return pinRequests().length === 1
+          ? held.promise : { ok: true, pinId: serverPinId }
+        return { success: true, chinese: '译文' }
+      })
+      const first = await mountLoadedSentence()
+      const second = mountPanel()
+      const a = await pinButton(first.root)
+      const b = await pinButton(second.root)
+      await act(async () => {
+        fireEvent.click(a)
+        fireEvent.click(b)
+      })
+      expect(pinRequests()).toHaveLength(1)
+      const [original] = pinRequests()
+      expect(original).toMatchObject({ source: sentenceSource(locateSentence), requestId: expect.any(String) })
+      expect(await within(second.root).findByRole('button', { name: 'Pinning…' })).toBeDisabled()
+      first.unmount()
+      second.unmount()
 
-        mockSendMessage.mockResolvedValueOnce({ ok: false, code })
-        fireEvent.click(pin)
-        expect(await card.findByText(message)).toBeVisible()
-        expect(pin).toBeEnabled()
-
-        mockSendMessage.mockResolvedValueOnce({ ok: true, pinId: 'saved' })
-        fireEvent.click(pin)
-        expect(card.queryByText(message)).toBeNull()
-        expect(
-          mockSendMessage.mock.calls.filter(
-            ([request]) => request?.type === 'pinSentence'
-          )
-        ).toHaveLength(2)
-        expect(mockSendMessage).toHaveBeenLastCalledWith({
-          type: 'pinSentence',
-          source: sentenceSource(locateSentence),
-          sentence: locateSentence,
-          occurredAt: expect.any(Number),
-        })
-        expect(await card.findByRole('button', { name: 'Pinned' })).toBeDisabled()
-      } finally {
-        delete process.env.VITE_PINNED_SENTENCES_ENABLED
+      if (recovery === 'unusable reply') {
+        await act(async () => held.resolve({ ok: true, pinId: 'invalid' }))
+      } else if (recovery === 'abandoned request') {
+        const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + PANEL_REQUEST_TIMEOUT_MS + 1)
+        try {
+          const reopened = mountPanel()
+          expect(await pinButton(reopened.root)).toBeEnabled()
+          expect(pinRequests()).toEqual([original])
+          fireEvent.click(await pinButton(reopened.root))
+          expect(await within(reopened.root).findByRole('button', { name: 'Pinned' })).toBeDisabled()
+          expect(pinRequests()).toEqual([original, original])
+        } finally {
+          clock.mockRestore()
+        }
+        return
       }
+      const reopened = mountPanel()
+      await within(reopened.root).findByTestId('sidepanel-chinese')
+      if (recovery === 'new source claim') {
+        const capture = sentenceSource(locateSentence, 50)
+        publishSentence(locateSentence, capture)
+        await pinButton(reopened.root)
+        await act(async () => held.resolve({ ok: true, pinId: serverPinId }))
+        expect(await pinButton(reopened.root)).toBeEnabled()
+      } else {
+        expect(await within(reopened.root).findByText('Could not pin the sentence. Try again.')).toBeVisible()
+      }
+      expect(pinRequests()).toEqual([original])
+      fireEvent.click(await pinButton(reopened.root))
+      expect(await within(reopened.root).findByRole('button', { name: 'Pinned' })).toBeDisabled()
+      if (recovery === 'new source claim') {
+        expect(pinRequests()[1]).toMatchObject({ source: sentenceSource(locateSentence, 50) })
+        expect(pinRequests()[1].requestId).not.toBe(original.requestId)
+      } else {
+        expect(pinRequests()).toEqual([original, original])
+      }
+      reopened.unmount()
+      expect(await within(mountPanel().root).findByRole('button', { name: 'Pinned' })).toBeDisabled()
     }
   )
 

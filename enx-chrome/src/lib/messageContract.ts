@@ -30,7 +30,6 @@ import type {
 import type { PopupSummary } from '@/lib/popupSummary'
 import type { PronunciationRecordingReply } from '@/lib/pronunciationRecording'
 import type {
-  PinResult,
   UnpinResult,
   WriteResult,
 } from '@/lib/readingPositionWriter'
@@ -158,16 +157,18 @@ export interface BackgroundExchanges {
     >,
     BackgroundResponse
   >
+  getSentencePinSession: Exchange<ByType<'getSentencePinSession'>, SentencePinSession | null>
   pinSentence: Exchange<
     ByType<
       'pinSentence',
       {
         source: NonNullable<PendingSentenceContext['source']>
         sentence: string
-        occurredAt: number
+        requestId: string
+        binding: string
       }
     >,
-    PinResult
+    SentencePinReply
   >
   unpinSentence: Exchange<
     ByType<'unpinSentence', { owner: string; bookKey: string; pinId: string }>,
@@ -648,6 +649,11 @@ export interface ReadingDocument {
   sourceUrl: string
 }
 
+export type SentencePinSession = { owner: string; binding: string }
+export type SentencePinReply =
+  | { ok: true; pinId: string }
+  | { ok: false; code: 'pin-limit' | 'write-failed' | 'disabled' | 'unavailable' | 'signed-out' }
+
 export interface ReadingSnapshot extends ReadingDocument {
   owner: string
   documentId: string
@@ -693,6 +699,7 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'recordWordLookup',
   'openSentencePanel',
   'locateSentence',
+  'getSentencePinSession',
   'pinSentence',
   'unpinSentence',
   'getExplanationLanguage',
