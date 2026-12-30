@@ -37,6 +37,7 @@ import {
   observeLearningMode,
   type ActivationEvidence,
 } from '@/lib/learningModeActivation'
+import type { EnxRunResponse } from '@/lib/enableLearningMode'
 import { activationTop, popupActivationWorker } from '@/test/activationFixture'
 import { deferred } from '@/test/deferred'
 import { noReceiverError } from '@/test/frameMessaging'
@@ -63,10 +64,8 @@ const activationMessages = () =>
     .mock.calls.map(([message]) => message)
     .filter(message => message?.type === 'learningModeActivation')
 
-let enableReply: {
-  success: boolean
+let enableReply: Omit<EnxRunResponse, 'reason'> & {
   reason?: string
-  error?: string
   documentToken?: string
 }
 
@@ -162,20 +161,27 @@ describe.each([
     }
   )
 
-  it('shows an ordinary failure and clears it when the next enable succeeds', async () => {
-    const error = 'The tab could not finish the request.'
-    enableReply = { success: false, reason: 'error', error }
+  it.each([false, true])('clears a failed enable when the next attempt succeeds (selected=%s)', async selected => {
+    const error = selected
+      ? "Catglish couldn't find any readable text on this page. This page layout isn't supported yet."
+      : 'The tab could not finish the request.'
+    enableReply = selected
+      ? { success: false, reason: 'no-article-node', error, attemptId: 'missing' }
+      : { success: false, reason: 'error', error }
     render(<Popup />)
     fireEvent.click(await readWithCatglish())
     expect(await screen.findByText(error)).toBeInTheDocument()
     expect(await readWithCatglish()).toBeEnabled()
 
-    enableReply = { success: true }
+    enableReply = selected
+      ? { success: true, attemptId: 'selected' }
+      : { success: true }
     fireEvent.click(await readWithCatglish())
     const turnOff = await screen.findByRole('button', { name: 'Turn off' })
     expect(turnOff).toBeEnabled()
     expect(screen.queryByText(error)).toBeNull()
     expect(enableRequests()).toHaveLength(2)
+    expect(enableRequests()[1]).toMatchObject({ selectedTopDocumentId: activationTop.documentId })
     heldStatus = Promise.resolve({ status: { status: 'ready' } })
     await act(async () => fireEvent.click(turnOff))
     expect(screen.getByRole('button', { name: 'Read with Catglish' })).toBeEnabled()
@@ -401,6 +407,9 @@ it.each(['reopened popup', 'invalidated attempt'])('drops late success after %s'
   expect(await readWithCatglish()).toBeEnabled()
   expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull()
   if (scenario === 'reopened popup') {
+    expect(send().mock.calls.filter(([, request]) => request.action === 'activateLearningMode'))
+      .toEqual([[1, expect.objectContaining({ selectedTopDocumentId: 'original' }), { documentId: 'original' }]])
+    expect(send().mock.calls.some(([, request]) => request.action === 'cancelSelectedStartup')).toBe(false)
     expect(send().mock.calls.some(([, request]) => request.action === 'validateEnxRun')).toBe(false)
   }
 })

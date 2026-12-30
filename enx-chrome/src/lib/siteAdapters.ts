@@ -24,8 +24,20 @@ export interface SiteOrigins {
   rssxOrigins: string[]
 }
 
+export interface FrameSelection {
+  iframe: HTMLIFrameElement
+  document: Document
+}
+
+export interface DiscoverySelection {
+  eligible: boolean
+  selection: FrameSelection | null
+}
+
 export interface SiteAdapter {
   name: string
+  /** Used only for explicit popup enable on the top document. */
+  resolveSelectedDocument?: () => DiscoverySelection
   /** Host-level match against the page location. */
   matches: (location: PageLocation, origins: SiteOrigins) => boolean
   /**

@@ -18,7 +18,8 @@ import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import type { ArticleChoiceReport } from '@/lib/articleChoiceShare'
 import type { EnxRunMetadata, PageActionResponse } from '@/lib/enableLearningMode'
 import type { FeedbackSubmission, PageFeedbackContext } from '@/lib/feedback'
-import type { ActivationEvidence, ActivationMessage, ActivationReply } from '@/lib/learningModeActivation'
+import type { ActivationEvidence, ActivationMessage, ActivationReply, SelectedStartup } from '@/lib/learningModeActivation'
+import type { EnableOutcome } from '@/lib/enableOutcome'
 import type { LearningAccess } from '@/lib/learningAccess'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
 import type { PageReportPayload } from '@/lib/pageReport'
@@ -330,6 +331,10 @@ export interface BackgroundExchanges {
     >,
     RelayDocumentResponse
   >
+  authorizeSelectedChild: Exchange<
+    ByType<'authorizeSelectedChild', { startup: SelectedStartup }>,
+    { allowed: boolean }
+  >
 
   // No sender in src/: typed by hand in DevTools when debugging.
   validateSession: Exchange<ByType<'validateSession'>, ApiRequestResult>
@@ -427,7 +432,7 @@ export type RelayDocumentFailure =
   | (DocumentBinding & {
       ok: false
       operation: 'relay'
-      reason: 'relay-failed'
+      reason: 'relay-failed' | 'no-receiver'
       targetDocumentId: string
     })
 
@@ -518,8 +523,32 @@ export interface ContentExchanges {
     { generation: number | null }
   >
   activateLearningMode: Exchange<
-    ByAction<'activateLearningMode', { approval: ActivationEvidence; activationId?: string }>,
+    ByAction<'activateLearningMode', {
+      approval: ActivationEvidence
+      activationId?: string
+      selectedTopDocumentId?: string
+    }>,
     PageActionResponse
+  >
+  validateSelectedChild: Exchange<
+    ByAction<'validateSelectedChild', {
+      startup: SelectedStartup
+      documentId: string
+      frameId: number
+    }>,
+    { allowed: boolean }
+  >
+  startSelectedChild: Exchange<
+    ByAction<'startSelectedChild', { startup: SelectedStartup }>,
+    EnableOutcome
+  >
+  cancelSelectedChild: Exchange<
+    ByAction<'cancelSelectedChild', { startup: SelectedStartup }>,
+    Acknowledged
+  >
+  cancelSelectedStartup: Exchange<
+    ByAction<'cancelSelectedStartup', { activationId: string }>,
+    Acknowledged
   >
   enxRun: Exchange<
     ByAction<'enxRun', { grantGeneration?: number }>,
@@ -702,6 +731,7 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'probeDocumentDiscovery',
   'injectExactDocument',
   'relayExactDocument',
+  'authorizeSelectedChild',
   'hello',
 ] as const satisfies readonly BackgroundMessageName[]
 
@@ -714,6 +744,10 @@ export const CONTENT_MESSAGE_NAMES = [
   'panelWordLookup',
   'captureGrantActivation',
   'activateLearningMode',
+  'validateSelectedChild',
+  'startSelectedChild',
+  'cancelSelectedChild',
+  'cancelSelectedStartup',
   'enxRun',
   'validateEnxRun',
   'enxStop',

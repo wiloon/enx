@@ -2,6 +2,7 @@ import type {
   ActivationDocumentScope,
   ActivationEvidence,
 } from './learningModeActivation'
+import type { DiscoverySelection, FrameSelection } from './siteAdapters'
 
 // Correlate one resolver-selected document with Chrome's document id.
 // The marker is correlation data only: it never authorizes learning mode,
@@ -15,16 +16,6 @@ export interface DiscoveredFrame {
   url: string
   token: string | null
   activation?: ActivationEvidence
-}
-
-export interface FrameSelection {
-  iframe: HTMLIFrameElement
-  document: Document
-}
-
-export interface DiscoverySelection {
-  eligible: boolean
-  selection: FrameSelection | null
 }
 
 export type DiscoveryFailure =
@@ -140,7 +131,7 @@ export function domDiscoveryBrowser(
   }
 }
 
-function stillCurrent(
+export function matchesFrameSelection(
   selected: FrameSelection,
   resolve: () => DiscoverySelection,
   browser: DiscoveryBrowser
@@ -190,12 +181,17 @@ export async function discoverSelectedDocument(
     const matches = matchesToken(frames, token)
     if (matches.length === 0) return { ok: false, reason: 'no-match' }
     if (matches.length !== 1) return { ok: false, reason: 'ambiguous' }
-    if (!stillCurrent(selected, resolve, browser)) {
+    if (
+      root.getAttribute(DOCUMENT_DISCOVERY_MARKER) !== token ||
+      !matchesFrameSelection(selected, resolve, browser)
+    ) {
       return { ok: false, reason: 'invalidated' }
     }
     const match = matches[0]
     return { ok: true, documentId: match.documentId, frameId: match.frameId }
   } finally {
-    root.removeAttribute(DOCUMENT_DISCOVERY_MARKER)
+    if (root.getAttribute(DOCUMENT_DISCOVERY_MARKER) === token) {
+      root.removeAttribute(DOCUMENT_DISCOVERY_MARKER)
+    }
   }
 }

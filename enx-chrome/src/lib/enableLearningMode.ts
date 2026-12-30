@@ -121,12 +121,14 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 // the user -- back off and retry a few times before giving up.
 export async function retryContentReceiver<T>(
   send: () => Promise<T>,
-  exhausted: () => T
+  exhausted: () => T,
+  shouldRetry: (reply: T) => boolean = () => false
 ): Promise<T> {
   for (const delay of receiverRetryDelaysMs) {
     await sleep(delay)
     try {
-      return await send()
+      const reply = await send()
+      if (!shouldRetry(reply)) return reply
     } catch (err) {
       if (!isNoReceiverError(err)) throw err
     }

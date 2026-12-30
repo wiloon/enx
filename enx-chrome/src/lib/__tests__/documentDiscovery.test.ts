@@ -1,12 +1,13 @@
 import { createRequire } from 'node:module'
+import { deferred } from '@/test/deferred'
 import {
   DOCUMENT_DISCOVERY_MARKER,
   discoverSelectedDocument,
   domDiscoveryBrowser,
   readDocumentDiscoveryMarker,
   type DiscoveredFrame,
-  type FrameSelection,
 } from '@/lib/documentDiscovery'
+import type { FrameSelection } from '@/lib/siteAdapters'
 
 const load = createRequire(
   require.resolve('jest-environment-jsdom/package.json')
@@ -73,6 +74,21 @@ function hit(
 }
 
 describe('discoverSelectedDocument', () => {
+  it('leaves the newer discovery marker in place when an obsolete probe finishes', async () => {
+    const frame = mountedFrame()
+    const first = deferred<DiscoveredFrame[]>()
+    const second = deferred<DiscoveredFrame[]>()
+    const obsolete = frame.discover(() => first.promise)
+    const obsoleteHit = hit(frame.document, { documentId: 'obsolete', frameId: 7 })
+    const winner = frame.discover(() => second.promise)
+    const winnerHit = hit(frame.document, { documentId: 'winner', frameId: 7 })
+    first.resolve([obsoleteHit])
+    await expect(obsolete).resolves.toEqual({ ok: false, reason: 'invalidated' })
+    expect(frame.document.documentElement.getAttribute(DOCUMENT_DISCOVERY_MARKER)).toBe(winnerHit.token)
+    second.resolve([winnerHit])
+    await expect(winner).resolves.toMatchObject({ ok: true, documentId: 'winner' })
+  })
+
   it('returns the one frame whose fresh token matches when two frames share a URL', async () => {
     const frame = mountedFrame()
     const seen: string[] = []

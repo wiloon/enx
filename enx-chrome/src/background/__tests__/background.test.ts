@@ -6184,10 +6184,75 @@ it('cannot publish an old popup action from a new popup document', async () => {
   expect(await action.publication()).toMatchObject({ eligibility: 'none' })
 })
 
+it('lets only the initiating popup document complete its captured activation', async () => {
+  const url = 'chrome-extension://extension/popup.html'
+  jest.mocked(chrome.runtime.getURL).mockReturnValue(url)
+  jest.mocked(chrome.scripting.executeScript).mockResolvedValue([activationTop])
+  const send = jest.mocked(chrome.tabs.sendMessage)
+  send.mockClear()
+  let documentId = 'initiating-popup'
+  const action = captureLearningModeAction({ tabId: 7, source: 'popup' }, request =>
+    new Promise(resolve => onMessageListener(request, { url, documentId }, resolve))
+  )
+  await action.discovery
+  documentId = 'other-popup'
+  await expect(action.complete()).resolves.toMatchObject({ kind: 'cancelled' })
+  expect(send).not.toHaveBeenCalled()
+})
+
+it.each(['ready', 'off', 'superseded'])('returns popup feedback eligibility for the selected attempt (%s)', async status => {
+  jest.mocked(chrome.scripting.executeScript).mockResolvedValue([activationTop])
+  const badge = jest.mocked(chrome.action.setBadgeText).mockClear()
+  const accepted = deferred<void>()
+  const started = deferred<unknown>()
+  const send = jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, message) => {
+    if (message.action === 'validateEnxRun') return { currentness: 'current' }
+    if (message.action === 'activateLearningMode') {
+      accepted.resolve()
+      return started.promise
+    }
+    return { success: true }
+  })
+  const act = () => captureLearningModeAction({ tabId: 7, source: 'popup' }, sendActivationMessage)
+  const result = act().complete()
+  await accepted.promise
+  if (status === 'superseded') await act().discovery
+  started.resolve({
+    success: status !== 'off', reason: status === 'off' ? 'no-article-node' : undefined,
+    attemptId: 'selected-attempt',
+  })
+  await expect(result).resolves.toMatchObject({ eligibility: status === 'superseded' ? 'none' : 'document' })
+  expect(send).toHaveBeenCalledWith(7, expect.objectContaining({
+    action: 'activateLearningMode', selectedTopDocumentId: 'original',
+  }), { documentId: 'original' })
+  expect(badge).not.toHaveBeenCalled()
+  if (status === 'superseded') {
+    expect(send).toHaveBeenCalledWith(7, expect.objectContaining({
+      action: 'cancelSelectedStartup',
+    }), { documentId: 'original' })
+  }
+})
+
 describe('exact document operations', () => {
   const files = ['assets/content.tsx-loader-abc123.js']
   const generation = 4
   const sender = { tab: { id: 7 }, frameId: 0, documentId: 'top-doc' }
+  it('asks the exact top owner to authorize the browser-supplied child after worker startup', async () => {
+    const startup = { topDocumentId: 'top-doc', generation, activationId: 'existing-start' }
+    const relay = jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, message) => ({
+      allowed: message.documentId === 'child-doc' && message.frameId === 4,
+    }))
+    for (const documentId of ['child-doc', 'replacement']) {
+      const reply = await new Promise(resolve => onMessageListener(
+        { type: 'authorizeSelectedChild', startup, documentId: 'child-doc' },
+        { ...sender, frameId: 4, documentId }, resolve
+      ))
+      expect(reply).toEqual({ allowed: documentId === 'child-doc' })
+      expect(relay).toHaveBeenLastCalledWith(7, {
+        action: 'validateSelectedChild', startup, frameId: 4, documentId,
+      }, { documentId: 'top-doc' })
+    }
+  })
   const operations = [
     { type: 'probeDocumentDiscovery', operation: 'probe' },
     {
@@ -6487,12 +6552,12 @@ describe('exact document operations', () => {
 
   it.each([
     [
-      'rejects',
+      'rejects with no receiver',
       () => {
         ;(chrome.tabs.sendMessage as jest.Mock).mockRejectedValue(
           new Error('Receiving end does not exist')
         )
-      },
+      }, 'no-receiver',
     ],
     [
       'throws',
@@ -6500,11 +6565,11 @@ describe('exact document operations', () => {
         ;(chrome.tabs.sendMessage as jest.Mock).mockImplementation(() => {
           throw new Error('Extension context invalidated')
         })
-      },
+      }, 'relay-failed',
     ],
   ] as const)(
     'reports a relay failure when sendMessage %s',
-    async (_mode, fail) => {
+    async (_mode, fail, reason) => {
       fail()
 
       await expect(
@@ -6517,7 +6582,7 @@ describe('exact document operations', () => {
       ).resolves.toEqual({
         ok: false,
         operation: 'relay',
-        reason: 'relay-failed',
+        reason,
         originatingDocumentId: 'top-doc',
         targetDocumentId: 'child-doc',
         generation,
