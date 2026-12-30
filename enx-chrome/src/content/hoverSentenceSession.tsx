@@ -37,6 +37,7 @@ export type HoverSentenceDeps = {
   pointInRange: (range: Range, x: number, y: number) => boolean
   getLookupExclusions: () => readonly string[]
   getArticleRoots: () => readonly Element[]
+  constrainSentenceToArticle?: () => boolean
   getWordCache: () => Record<string, WordData>
   recordReadingPosition: (range: Range) => void
   setActiveSentenceHighlight: (range: Range) => void
@@ -269,7 +270,8 @@ export const createHoverSentenceSession = (
 
     const ctx = WordProcessor.extractSentenceContext(
       wordRange,
-      wordRange.toString()
+      wordRange.toString(),
+      deps.constrainSentenceToArticle?.() ? root : undefined
     )
     if (
       !ctx?.range ||

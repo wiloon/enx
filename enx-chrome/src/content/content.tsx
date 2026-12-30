@@ -412,8 +412,22 @@ const recordReadingPosition = (range: Range) => {
   if (readingPositionsEnabled()) readingPositions.record(range)
 }
 
+// Undefined allows ordinary document-wide interactions. Null means an exact
+// article is required and the range falls outside it.
+const interactionRoot = (range: Range): Element | null | undefined => {
+  if (!pageAdapter().exactArticleBounds) return undefined
+  return session?.articleRoots.find(root =>
+    root.contains(range.startContainer) && root.contains(range.endContainer)
+  ) ?? null
+}
+
+const inferSentenceContext = (reference: Range, queryText: string) => {
+  const root = interactionRoot(reference)
+  return root === null ? null : WordProcessor.extractSentenceContext(reference, queryText, root)
+}
+
 const recordSentenceOf = (reference: Range, queryText: string) => {
-  const sentence = WordProcessor.extractSentenceContext(reference, queryText)
+  const sentence = inferSentenceContext(reference, queryText)
   if (sentence?.range) recordReadingPosition(sentence.range)
 }
 
@@ -750,8 +764,7 @@ const showWordPopover = async (word: string, reference: Range) => {
     access: () => runAccess,
     hidePopover: () => overlay.hidePopover(),
     closeOverlay: hideCurrentOverlay,
-    sentenceContext: () =>
-      WordProcessor.extractSentenceContext(reference, word),
+    sentenceContext: () => inferSentenceContext(reference, word),
     sentenceSource: captureSentenceSource,
     // ADR-085: the clicked word gets its own, deeper mark inside the sentence.
     highlightSentence: range => setActiveSentenceHighlight(range, reference),
@@ -1261,7 +1274,7 @@ const processArticleContent = async (opts: {
 
     await articleChoice.ready
     if (stale()) return ENABLE_OK
-    const choice = articleChoice.current()
+    const choice = adapter.exactArticleBounds ? undefined : articleChoice.current()
     const lookupArea = choice?.node
       ? { nodes: [choice.node], source: 'article' as const }
       : await resolveLookupArea(lookupAreaOptions(adapter), {
@@ -1490,7 +1503,7 @@ const handleArticleClick = (event: Event) => {
     caret.offset,
     session?.lookupExclusions ?? []
   )
-  if (!wordRange) return
+  if (!wordRange || interactionRoot(wordRange) === null) return
   if (!pointInRange(wordRange, clientX, clientY)) return
   event.preventDefault()
   event.stopPropagation()
@@ -1508,6 +1521,7 @@ const hoverSession = createHoverSentenceSession({
   pointInRange: (range, x, y) => pointInRange(range, x, y),
   getLookupExclusions: () => session?.lookupExclusions ?? [],
   getArticleRoots: () => session?.articleRoots ?? [],
+  constrainSentenceToArticle: () => pageAdapter().exactArticleBounds === true,
   getWordCache: () => wordCache,
   recordReadingPosition,
   setActiveSentenceHighlight: range => setActiveSentenceHighlight(range),
@@ -1648,10 +1662,7 @@ const triggerPhraseContextLookup = async (
   }
   const anchor = reference.cloneRange()
   anchor.collapse(true)
-  const sentenceContext = WordProcessor.extractSentenceContext(
-    anchor,
-    selectedText
-  )
+  const sentenceContext = inferSentenceContext(anchor, selectedText)
   const sentence = sentenceContext?.sentence
   if (!sentence) {
     showSelectionHint(
@@ -1717,7 +1728,12 @@ const handleGlobalMouseDown = (e: MouseEvent) => {
 const handleSelectionChangeForButton = () => {
   if (!overlayController.selectionButtonElement()) return
   const selection = window.getSelection()
-  if (!selection || selection.isCollapsed || !selection.toString().trim()) {
+  if (
+    !selection ||
+    selection.isCollapsed ||
+    !selection.toString().trim() ||
+    interactionRoot(selection.getRangeAt(0)) === null
+  ) {
     hideSelectionTranslateButton()
   }
 }
@@ -1808,6 +1824,7 @@ const handleTextSelection = (event: MouseEvent) => {
   // Captured now: the selection can be cleared (by a later click) before an
   // async branch below gets to position its hint overlay against it.
   const selectionRange = selection.getRangeAt(0).cloneRange()
+  if (interactionRoot(selectionRange) === null) return
   const isBackward = isSelectionBackward(selection)
 
   const kind = selectionLookupKind(selectedText)

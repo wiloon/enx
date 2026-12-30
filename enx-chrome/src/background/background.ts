@@ -1846,13 +1846,20 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           await forwardSentryEnvelope(request.envelope)
           return { success: true }
 
-        case 'learningModeActivation':
-          return await learningModeActivation.handle(
-            request,
-            !sender.tab && sender.url === chrome.runtime.getURL('popup.html')
-              ? sender.documentId
-              : undefined
-          )
+        case 'learningModeActivation': {
+          let popupDocumentId: string | undefined
+          if (!sender.tab && sender.url === chrome.runtime.getURL('popup.html')) {
+            popupDocumentId = sender.documentId
+            if (!popupDocumentId) {
+              // Toolbar popups can omit documentId from MessageSender. Use
+              // Chrome's live popup identity when exactly one view matches.
+              const contexts = await chrome.runtime.getContexts?.({ documentUrls: [sender.url] })
+              const popups = contexts?.filter(context => context.contextType === 'POPUP')
+              if (popups?.length === 1) popupDocumentId = popups[0].documentId
+            }
+          }
+          return await learningModeActivation.handle(request, popupDocumentId)
+        }
 
         case 'probeDocumentDiscovery':
         case 'injectExactDocument':
