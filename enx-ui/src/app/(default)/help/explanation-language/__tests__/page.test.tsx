@@ -69,15 +69,16 @@ it('distinguishes English word lookups from new and existing side panel explanat
   )
 })
 
-it('keeps the screenshot hook for the website Settings dropdown', () => {
+it('illustrates both website explanation-language controls', () => {
   render(<ExplanationLanguageHelpPage />)
   const figures = screen.getAllByRole('figure')
-  expect(figures).toHaveLength(1)
-  expect(figures[0]).toHaveAttribute(
-    'data-screenshot',
-    'explanation-language/settings-dropdown.png'
-  )
-  expect(figures[0].querySelector('figcaption')).toHaveTextContent(
-    'Explanation language dropdown'
-  )
+  expect(figures).toHaveLength(2)
+  expect(
+    within(figures[0]).getByRole('img', { name: /Settings.*dropdown/i })
+  ).toBeVisible()
+  expect(
+    within(figures[1]).getByRole('img', {
+      name: /Word Lookup.*Always explain in English/i,
+    })
+  ).toBeVisible()
 })

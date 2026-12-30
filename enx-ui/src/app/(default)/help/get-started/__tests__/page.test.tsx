@@ -25,7 +25,15 @@ it('explains pinning, sign-in and a user-initiated first lookup', () => {
   expect(
     screen.getByText(/On another supported English article/)
   ).toHaveTextContent('Read with Catglish')
-  expect(screen.getAllByText(/Screenshot coming soon:/)).toHaveLength(3)
+  expect(screen.getAllByText(/Screenshot coming soon:/)).toHaveLength(2)
+  expect(screen.getByText(/Screenshot coming soon:.*pin/i)).toBeVisible()
+  expect(
+    screen.getByText(/Screenshot coming soon:.*Read with Catglish/i)
+  ).toBeVisible()
+  expect(screen.getByRole('img', { name: /word popover/i })).toHaveAttribute(
+    'src',
+    '/help/get-started/word-lookup.png'
+  )
 })
 
 it('links the first lookup to the word popover guide', () => {
