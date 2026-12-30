@@ -115,6 +115,7 @@ func TestMountedSecondLiveSubscriptionKeepsAcceptedCreditsAndSendsOneConflictAle
 	// pass has finished, so repeated-pass assertions need no sleeps.
 	notify := make(chan time.Time)
 	r := newRigWithDeps(t, func(d *Deps) {
+		d.FrontendBaseURL = "https://enx-test.wiloon.lab"
 		d.Mailer = mailer
 		ticker := d.Ticker
 		d.Ticker = func(interval time.Duration) (<-chan time.Time, func()) {
@@ -215,7 +216,10 @@ func TestMountedSecondLiveSubscriptionKeepsAcceptedCreditsAndSendsOneConflictAle
 		t.Fatalf("persisted conflict alert = %+v, want sent/1", sent)
 	}
 	mail := mailer.mails[0]
-	if mail.Subject != "Catglish billing: subscription conflict sub_conflict" || !strings.Contains(mail.Text, "Accepted subscription: sub_recovery") || !strings.Contains(mail.Text, "GET "+alert.AdminSubscriptionConflictsPath+"/sub_conflict") {
+	if mail.Subject != "[enx-test.wiloon.lab] Catglish billing: subscription conflict sub_conflict" ||
+		!strings.HasPrefix(mail.Text, "ENX instance: enx-test.wiloon.lab\n") ||
+		!strings.Contains(mail.Text, "Accepted subscription: sub_recovery") ||
+		!strings.Contains(mail.Text, "GET "+alert.AdminSubscriptionConflictsPath+"/sub_conflict") {
 		t.Fatalf("conflict mail = %+v", mail)
 	}
 	assertPaymentState(t, "sub_recovery", 5000, 1)
