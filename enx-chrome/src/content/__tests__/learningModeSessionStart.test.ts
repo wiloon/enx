@@ -201,7 +201,7 @@ it.each(['retry', 'terminal', 'cancel', 'deselected'])('starts only the selected
   }
   await expect(run).resolves.toMatchObject({
     success: mode === 'retry',
-    currentness: mode === 'cancel' ? 'superseded' : 'current',
+    currentness: mode === 'cancel' || mode === 'deselected' ? 'superseded' : 'current',
   })
   expect(start).toHaveBeenCalledTimes(mode === 'retry' ? 2 : 1)
 })
@@ -222,7 +222,7 @@ async function loadWorker() {
 }
 
 async function selectedStartupHarness() {
-  const { child } = selectFrame()
+  const { iframe, child } = selectFrame()
   const resolveSelection = mockResolveSelected!
   mockResolveSelected = jest.fn(resolveSelection)
   grantBootstrapIntent('set')
@@ -258,8 +258,7 @@ async function selectedStartupHarness() {
     const parent = Object.getOwnPropertyDescriptor(window, 'parent')!
     Object.defineProperty(window, 'parent', { configurable: true, value: {} })
     try {
-      const response = frame(message)
-      return message.action === 'startSelectedChild' ? await response : response
+      return frame(message)
     } finally {
       Object.defineProperty(window, 'parent', parent)
     }
@@ -289,7 +288,7 @@ async function selectedStartupHarness() {
     }
   })
   return {
-    top, badge, childSender, request, relays, processing,
+    top, badge, iframe, childSender, request, relays, processing,
     sendActivation: (message: ActivationMessage) =>
       request(message, popupSender) as Promise<ActivationReply>,
     get startup() { return startup! },
@@ -297,6 +296,57 @@ async function selectedStartupHarness() {
     async restartWorker() { worker = await loadWorker() },
   }
 }
+
+it.each(['pending deselection', 'active resize', 'active removal', 'active navigation', 'active replacement'])(
+  'clears a selected session on lifecycle loss without reading status (%s)', async loss => {
+    const harness = await selectedStartupHarness()
+    const action = captureLearningModeAction({ tabId: 7, source: 'popup' }, harness.sendActivation)
+    releaseChoice()
+    const running = action.complete()
+    const resume = await harness.processing.promise
+    const pending = loss === 'pending deselection'
+    if (!pending) {
+      resume({ access: 'anonymous' })
+      await expect(running).resolves.toMatchObject({ kind: 'success' })
+    }
+    await action.invalidate()
+    await harness.restartWorker()
+    const owner = (globalThis as ActivationDocumentScope).enxActivationOwner!
+    const before = owner().generation
+    const { iframe } = harness
+    if (loss === 'active resize') {
+      // Inject the visibility observation behind Chrome's layout API.
+      Object.defineProperty(iframe, 'checkVisibility', { value: () => false })
+      window.dispatchEvent(new Event('resize'))
+    } else if (loss === 'active navigation') {
+      Object.defineProperty(iframe, 'contentDocument', { value: document.implementation.createHTMLDocument() })
+      iframe.dispatchEvent(new Event('load'))
+    } else if (loss === 'active replacement') {
+      const replacement = iframe.cloneNode() as HTMLIFrameElement
+      iframe.replaceWith(replacement)
+      mockResolveSelected = () => ({ eligible: true, selection: { iframe: replacement, document: replacement.contentDocument! } })
+    } else if (loss === 'active removal') {
+      iframe.remove()
+    } else {
+      jest.mocked(mockResolveSelected!).mockReturnValue({ eligible: true, selection: null })
+      document.body.setAttribute('data-selected-mail', 'next')
+    }
+    await settle()
+    const after = owner().generation
+    const badgeOnLoss = harness.badge.mock.lastCall
+    const messagesOnLoss = [...harness.relays.mock.calls]
+    if (pending) {
+      resume({ access: 'anonymous' })
+      await expect(running).resolves.toMatchObject({ eligibility: 'none' })
+      expect(harness.badge).not.toHaveBeenCalledWith({ tabId: 7, text: '✓' })
+    }
+    expect(after).toBeGreaterThan(before)
+    expect(badgeOnLoss).toEqual([{ tabId: 7, text: '' }])
+    expect(messagesOnLoss).toContainEqual([7, {
+      action: 'cancelSelectedChild', startup: harness.startup,
+    }, { documentId: 'child' }])
+  }
+)
 
 it.each(['closed', 'open', 'on another tab'])('publishes the selected run badge with the popup %s and clears it on stop', async popup => {
   const harness = await selectedStartupHarness()

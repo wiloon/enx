@@ -2123,7 +2123,10 @@ const captureRunAttempt = (
   })
 }
 
-let pendingSelectedStartup: ReturnType<typeof selectedDocumentStartup> | undefined
+let selectedSession: {
+  startup: ReturnType<typeof selectedDocumentStartup>
+  pending: boolean
+} | undefined
 const childKey = ({ topDocumentId, activationId, generation }: SelectedStartup) =>
   JSON.stringify([topDocumentId, activationId, generation])
 const pendingChildren = new Set<string>()
@@ -2240,7 +2243,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       sendResponse({
         currentness:
           latestAttempt?.isCurrent() &&
-          (!pendingSelectedStartup || pendingSelectedStartup.activationId !== latestAttempt.activationId) &&
+          (!selectedSession?.pending || selectedSession.startup.activationId !== latestAttempt.activationId) &&
           (request.activationId != null || request.attemptId != null) &&
           (request.activationId == null || latestAttempt.activationId === request.activationId) &&
           (request.attemptId == null || latestAttempt.id === request.attemptId)
@@ -2251,14 +2254,14 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
 
     case 'validateSelectedChild':
       sendResponse({
-        allowed: pendingSelectedStartup?.allows(
+        allowed: selectedSession?.pending === true && selectedSession.startup.allows(
           request.startup, request.documentId, request.frameId
         ) === true,
       })
       break
     case 'cancelSelectedStartup':
-      if (pendingSelectedStartup && pendingSelectedStartup.activationId === request.activationId) {
-        pendingSelectedStartup.stop()
+      if (selectedSession?.pending && selectedSession.startup.activationId === request.activationId) {
+        selectedSession.startup.stop()
         if (latestAttempt?.activationId === request.activationId) latestAttempt = undefined
       }
       sendResponse({ success: true })
@@ -2318,11 +2321,20 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         ? request.selectedTopDocumentId : undefined
       const resolve = adapter.resolveSelectedDocument
       const selection = topDocumentId && activation && resolve ? resolve() : undefined
+      let targetLost = false
       const selected = selection?.eligible && topDocumentId && activation && resolve
-        ? selectedDocumentStartup(
-            { topDocumentId, activationId: activation.id, generation: token },
-            selection.selection, resolve, () => metadata().currentness === 'current'
-          )
+        ? {
+            pending: true,
+            startup: selectedDocumentStartup(
+              { topDocumentId, activationId: activation.id, generation: token },
+              selection.selection, resolve, () => metadata().currentness === 'current',
+              () => {
+                if (!learningModeOwner.isCurrent(token)) return
+                targetLost = true
+                learningModeOwner.authorize()
+              }
+            ),
+          }
         : undefined
       const unsupportedReason = selected ? undefined : adapter.pageSupport?.(window.location)
       if (unsupportedReason) {
@@ -2335,21 +2347,24 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         break
       }
 
-      if (selected) pendingSelectedStartup = selected
+      if (selected) selectedSession = selected
       const run = selected
         ? learningModeOwner.start(token, {
-            start: selected.start,
+            start: selected.startup.start,
             stop: () => {
-              selected.stop()
-              if (currentStatus.status !== 'off') reportStatus({ status: 'off' })
+              if (selectedSession === selected) selectedSession = undefined
+              selected.startup.stop()
+              if (targetLost || currentStatus.status !== 'off') reportStatus({ status: 'off' })
             },
           }).catch(() => failed('error'))
         : runLearningMode(reportStatus, token)
       run
         .then(outcome => {
           const receipt = metadata()
-          if (selected && !outcome.ok) selected.stop()
-          if (selected && pendingSelectedStartup === selected) pendingSelectedStartup = undefined
+          if (selected) {
+            selected.pending = false
+            if (!outcome.ok) selected.startup.stop()
+          }
           if (selected && receipt.currentness === 'current') {
             reportStatus(statusForOutcome(outcome))
           }
