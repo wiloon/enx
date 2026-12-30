@@ -138,6 +138,29 @@ func TestClaimPutsJoinCreditsInThePoolTheExpiryNames(t *testing.T) {
 	}
 }
 
+func TestClaimReturnsTheActualJoinCreditsExpiry(t *testing.T) {
+	e := newEnv(t, "k")
+	e.user(t, "reader", "reader@example.com")
+
+	for _, tc := range []struct {
+		token string
+		days  int64
+		want  any
+	}{
+		{"first", 60, float64(at.Add(60 * 24 * time.Hour).Unix())},
+		{"shorter", 30, float64(at.Add(60 * 24 * time.Hour).Unix())},
+		{"never", 0, nil},
+	} {
+		e.link(t, tc.token, func(p *sqlitex.BetaProgram, _ *sqlitex.BetaInviteLink) {
+			p.JoinCreditsExpiryDays = tc.days
+		})
+		code, body, _ := e.do(t, "POST", "/beta/invites/"+tc.token+"/claim", "reader")
+		if code != 200 || body["creditsExpireAt"] != tc.want {
+			t.Fatalf("claim %s = %d %v, want creditsExpireAt %v", tc.token, code, body, tc.want)
+		}
+	}
+}
+
 func TestInvitePreviewsReturnJoinCreditsExpiry(t *testing.T) {
 	e := newEnv(t, "k")
 	e.user(t, "u1", "u1@example.com")
