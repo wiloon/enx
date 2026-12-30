@@ -3,6 +3,7 @@ package alert
 import (
 	"context"
 	"errors"
+	"net/url"
 	"time"
 )
 
@@ -58,10 +59,12 @@ type Mailer interface {
 	SendAdminAlert(ctx context.Context, subject, text string) error
 }
 
-// NotifierSettings are the stripe.webhook notification settings. Timeout
-// must be shorter than Lease, so a claim cannot lapse while its send may
-// still succeed.
+// NotifierSettings identify the deployment and control alert delivery. Timeout
+// must be shorter than Lease, so a claim cannot lapse while its send may still
+// succeed.
 type NotifierSettings struct {
+	// FrontendBaseURL is the resolved application URL used to label mail.
+	FrontendBaseURL string
 	// Timeout bounds one send (notification-timeout).
 	Timeout time.Duration
 	// Lease is how long a claim keeps other notifiers away
@@ -87,6 +90,7 @@ type Notifier struct {
 	store    Store
 	mailer   Mailer
 	settings NotifierSettings
+	instance string
 	now      func() time.Time
 	newToken func() string
 }
@@ -94,7 +98,18 @@ type Notifier struct {
 // NewNotifier returns a notifier. newToken must return a fresh, unique
 // claim token on every call.
 func NewNotifier(store Store, mailer Mailer, settings NotifierSettings, now func() time.Time, newToken func() string) *Notifier {
-	return &Notifier{store: store, mailer: mailer, settings: settings, now: now, newToken: newToken}
+	return &Notifier{
+		store: store, mailer: mailer, settings: settings,
+		instance: instanceHostname(settings.FrontendBaseURL), now: now, newToken: newToken,
+	}
+}
+
+func instanceHostname(frontendBaseURL string) string {
+	u, err := url.Parse(frontendBaseURL)
+	if err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" {
+		return u.Hostname()
+	}
+	return "unknown"
 }
 
 // Run makes a startup pass, then an hourly pass on every tick, until ctx is
@@ -159,6 +174,8 @@ func (n *Notifier) deliver(ctx context.Context, s Stored, pass Pass) (bool, erro
 	}
 
 	mail := s.Content.Mail()
+	mail.Subject = "[" + n.instance + "] " + mail.Subject
+	mail.Text = "ENX instance: " + n.instance + "\n" + mail.Text
 	sendCtx, cancel := context.WithTimeout(ctx, n.settings.Timeout)
 	sendErr := n.mailer.SendAdminAlert(sendCtx, mail.Subject, mail.Text)
 	cancel()

@@ -40,7 +40,7 @@ func Initialize(ctx context.Context, cfg *config.Config, m *metrics.Metrics, sc 
 	// Partial Stripe configuration and Clerk deployments still require validation.
 	if cfg.AuthProvider != "logto" || sc != nil || cfg.Stripe.SecretKey != "" || cfg.Stripe.WebhookSecret != "" {
 		assembly, err = app.New(app.Deps{
-			Stripe: cfg.Stripe, PortalReturnURL: cfg.App.FrontendBaseURL + "/billing",
+			Stripe: cfg.Stripe, FrontendBaseURL: cfg.App.FrontendBaseURL, PortalReturnURL: cfg.App.FrontendBaseURL + "/billing",
 			Referral: newReferralPolicy(cfg), Client: sc, Mailer: email.NewSender(cfg.Resend), Now: time.Now, NewToken: uuid.NewString, Webhooks: m,
 		})
 		if err != nil {

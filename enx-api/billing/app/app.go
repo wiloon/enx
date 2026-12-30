@@ -44,6 +44,8 @@ type Deps struct {
 	// Stripe is the stripe.* configuration: secret key, webhook secret, Portal
 	// overrides, lookup keys, credit amounts and the webhook timings.
 	Stripe config.Stripe
+	// FrontendBaseURL identifies the ENX deployment in alert mail.
+	FrontendBaseURL string
 	// PortalReturnURL is where a Portal session sends the user back to.
 	PortalReturnURL string
 	// Referral supplies the terms of the first-payment handoff.
@@ -234,7 +236,8 @@ func (a *Assembly) Start(ctx context.Context) error {
 func (a *Assembly) runNotifier(ctx context.Context) {
 	w := a.deps.Stripe.Webhook
 	n := alert.NewNotifier(repo.Alerts{}, a.deps.Mailer, alert.NotifierSettings{
-		Timeout: w.NotificationTimeout, Lease: w.NotificationLeaseDuration, RetryAfter: w.NotificationPollInterval,
+		FrontendBaseURL: a.deps.FrontendBaseURL,
+		Timeout:         w.NotificationTimeout, Lease: w.NotificationLeaseDuration, RetryAfter: w.NotificationPollInterval,
 	}, a.deps.Now, a.deps.NewToken)
 	ticks, stop := a.deps.Ticker(w.NotificationPollInterval)
 	defer stop()
