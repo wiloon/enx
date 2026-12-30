@@ -317,7 +317,7 @@ export interface BackgroundExchanges {
     RelayDocumentResponse
   >
   authorizeSelectedChild: Exchange<
-    ByType<'authorizeSelectedChild', { startup: SelectedStartup }>,
+    ByType<'authorizeSelectedChild', { startup: SelectedStartup; processing?: boolean }>,
     { allowed: boolean }
   >
 
@@ -516,15 +516,16 @@ export interface ContentExchanges {
       startup: SelectedStartup
       documentId: string
       frameId: number
+      processing?: boolean
     }>,
     { allowed: boolean }
   >
   startSelectedChild: Exchange<
-    ByAction<'startSelectedChild', { startup: SelectedStartup }>,
-    EnableOutcome
+    ByAction<'startSelectedChild', { startup: SelectedStartup; requireSignedIn?: boolean }>,
+    EnableOutcome & { access?: LearningAccess }
   >
   cancelSelectedChild: Exchange<
-    ByAction<'cancelSelectedChild', { startup: SelectedStartup }>,
+    ByAction<'cancelSelectedChild', { startup: SelectedStartup; keepPopover?: boolean }>,
     Acknowledged
   >
   cancelSelectedStartup: Exchange<
@@ -585,8 +586,11 @@ export interface ContentExchanges {
     >,
     Acknowledged
   >
-  accountChanged: Exchange<ByAction<'accountChanged'>, Acknowledged>
-  firstSignIn: Exchange<ByAction<'firstSignIn'>, Acknowledged>
+  accountChanged: Exchange<
+    ByAction<'accountChanged', { firstSignIn?: boolean; childrenOnly?: boolean }>,
+    Acknowledged
+  >
+  firstSignIn: Exchange<ByAction<'firstSignIn', { childrenOnly?: boolean }>, Acknowledged>
   sessionExpired: Exchange<
     ByAction<'sessionExpired', { cause?: SessionLossCause }>,
     Acknowledged

@@ -9,8 +9,10 @@ import { failed, type EnableOutcome } from '@/lib/enableOutcome'
 import type { SelectedStartup, TargetLossEvidence } from '@/lib/learningModeActivation'
 import { sendToBackgroundFromPage } from '@/lib/messaging'
 import type { ContentRequest } from '@/lib/messageContract'
+import type { LearningAccess } from '@/lib/learningAccess'
 
 type DocumentTarget = { documentId: string; frameId: number }
+type ChildOutcome = EnableOutcome & { access?: LearningAccess }
 
 export function selectedDocumentStartup(
   startup: SelectedStartup,
@@ -18,7 +20,7 @@ export function selectedDocumentStartup(
   resolve: () => DiscoverySelection,
   isCurrent: () => boolean,
   onLoss: () => TargetLossEvidence | undefined,
-  retained?: DocumentTarget
+  { retained, requireSignedIn = false }: { retained?: DocumentTarget; requireSignedIn?: boolean } = {}
 ) {
   const origin = {
     originatingDocumentId: startup.topDocumentId,
@@ -41,16 +43,18 @@ export function selectedDocumentStartup(
     sendToBackgroundFromPage({
       type: 'relayExactDocument', ...origin, documentId, message,
     })
-  const pause = () => {
+  const pause = (keepPopover = false) => {
     if (paused) return
     paused = true
-    if (target) void relay(target.documentId, { action: 'cancelSelectedChild', startup })
+    if (target) void relay(target.documentId, {
+      action: 'cancelSelectedChild', startup, ...(keepPopover && { keepPopover }),
+    })
   }
-  const stop = () => {
+  const stop = (keepPopover = false) => {
     if (cancelled) return
     cancelled = true
     unwatch?.()
-    pause()
+    pause(keepPopover)
   }
   const lose = () => cancelled ? undefined : onLoss()
   const recheck = () => {
@@ -71,7 +75,7 @@ export function selectedDocumentStartup(
         candidate.generation === startup.generation &&
         target?.documentId === documentId && target.frameId === frameId && check()
     },
-    async start(): Promise<EnableOutcome> {
+    async start(): Promise<ChildOutcome> {
       const missing = failed('no-article-node')
       if (!selection || !current()) return missing
       const observer = new MutationObserver(check)
@@ -98,7 +102,9 @@ export function selectedDocumentStartup(
       target = found
       const { documentId } = found
       const send = () => check()
-        ? relay(documentId, { action: 'startSelectedChild', startup })
+        ? relay(documentId, {
+            action: 'startSelectedChild', startup, ...(requireSignedIn && { requireSignedIn }),
+          })
         : Promise.resolve(undefined)
       const noReceiver = (reply: Awaited<ReturnType<typeof send>>) =>
         reply !== undefined && 'ok' in reply && !reply.ok && reply.reason === 'no-receiver'
@@ -113,7 +119,7 @@ export function selectedDocumentStartup(
       }
       if (!check()) return missing
       const outcome = reply && 'ok' in reply && reply.ok
-        ? reply.reply as EnableOutcome | undefined
+        ? reply.reply as ChildOutcome | undefined
         : undefined
       if (outcome?.ok === true) return outcome
       return outcome?.ok === false ? outcome : failed('error')
