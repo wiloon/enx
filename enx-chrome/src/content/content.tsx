@@ -2321,12 +2321,13 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         ? request.selectedTopDocumentId : undefined
       const resolve = adapter.resolveSelectedDocument
       const selection = topDocumentId && activation && resolve ? resolve() : undefined
-      const selected = selection?.eligible && topDocumentId && activation && resolve
+      const selected: typeof selectedSession = selection?.eligible && topDocumentId && activation && resolve
         ? {
             pending: true,
             startup: selectedDocumentStartup(
               { topDocumentId, activationId: activation.id, generation: token },
-              selection.selection, resolve, () => metadata().currentness === 'current',
+              selection.selection, resolve,
+              () => selected?.pending === false || metadata().currentness === 'current',
               () => {
                 if (!learningModeOwner.isCurrent(token)) return
                 const before = readActivationEvidence(activationScope)

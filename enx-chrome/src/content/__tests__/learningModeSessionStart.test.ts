@@ -320,6 +320,24 @@ async function readySelectedSession() {
   return harness
 }
 
+it('keeps the selected child ready across a same-document parent navigation', async () => {
+  const harness = await readySelectedSession()
+  const owner = (globalThis as ActivationDocumentScope).enxActivationOwner!
+  const generation = owner().generation
+  const destination = new URL('#next', window.location.href)
+  for (const listener of navigation.listeners) {
+    listener({ destination: { url: destination.href, sameDocument: true }, hashChange: true } as NavigateEvent)
+  }
+  await settle()
+
+  await expect(popupAction(harness, 'observe').status()).resolves.toEqual({ status: 'ready' })
+  expect(owner().generation).toBe(generation)
+  expect(harness.badge.mock.calls).toEqual([[{ tabId: 7, text: '✓' }]])
+  expect(harness.relays).not.toHaveBeenCalledWith(7, {
+    action: 'cancelSelectedChild', startup: harness.startup,
+  }, { documentId: 'child' })
+})
+
 it('returns off on the first popup read of a lost child without waiting for its stop', async () => {
   const harness = await readySelectedSession()
   const observer = popupAction(harness, 'observe')

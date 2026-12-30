@@ -68,13 +68,13 @@ export function selectedDocumentStartup(
       selection.iframe.addEventListener('load', check)
       window.addEventListener('resize', check)
       window.addEventListener('pagehide', lose)
-      window.navigation?.addEventListener('navigate', lose)
+      window.navigation?.addEventListener('navigate', check)
       unwatch = () => {
         observer.disconnect()
         selection.iframe.removeEventListener('load', check)
         window.removeEventListener('resize', check)
         window.removeEventListener('pagehide', lose)
-        window.navigation?.removeEventListener('navigate', lose)
+        window.navigation?.removeEventListener('navigate', check)
       }
       const found = await discoverSelectedDocument(selection, resolve, browser)
       if (!check() || !found.ok || found.frameId <= 0) return missing
