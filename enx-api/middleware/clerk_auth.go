@@ -2,10 +2,12 @@ package middleware
 
 import (
 	"context"
+	"encoding/json"
 	"enx-api/account"
 	"enx-api/config"
 	"enx-api/platform/logger"
 	"errors"
+	"math/big"
 	"net/http"
 	"strings"
 	"time"
@@ -52,6 +54,8 @@ type ClerkConfig struct {
 	// SubjectClaim, EmailClaim, NameClaim and ImageURLClaim name the profile
 	// claims (defaults sub, email, name, image_url).
 	SubjectClaim, EmailClaim, NameClaim, ImageURLClaim string
+	// ReadTokenIssuedAt supplies the exact issued-at second for token revocation.
+	ReadTokenIssuedAt bool
 }
 
 // ClerkConfigFrom maps the resolved oidc.* config (Config.EffectiveOIDC) onto
@@ -125,6 +129,7 @@ const (
 	authExpired           = "expired"
 	authInvalid           = "invalid"
 	authUnauthorizedParty = "unauthorized_party"
+	authTokenRevoked      = "token_revoked"
 	authProvisionError    = "provision_error"
 	authUnavailable       = "unavailable"
 	authDisabled          = "account_disabled"
@@ -198,7 +203,8 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 		if cfg.Audience != "" {
 			opts = append(opts, jwt.WithAudience(cfg.Audience))
 		}
-		token, err := jwt.ParseWithClaims(tokenStr, claims, v.jwks.Keyfunc, opts...)
+		parser := jwt.NewParser(opts...)
+		token, err := parser.ParseWithClaims(tokenStr, claims, v.jwks.Keyfunc)
 		if err != nil || !token.Valid {
 			if err != nil {
 				logger.Debugf("ClerkAuth: parse failed: %v", err)
@@ -231,7 +237,16 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 		if cfg.UseWeChatUnionID {
 			profile.WeChatUnionID, _ = claims["wechat_unionid"].(string)
 		}
+		if _, numeric := claims["iat"].(float64); cfg.ReadTokenIssuedAt && numeric {
+			if iat, ok := verifiedIssuedAtUnix(parser, token); ok {
+				profile.TokenIssuedAt = &iat
+			}
+		}
 		user, err := signIn(c.Request.Context(), sub, profile)
+		if errors.Is(err, account.ErrTokenRevoked) {
+			reject(authTokenRevoked, "token revoked")
+			return
+		}
 		if errors.Is(err, account.ErrNoEmail) {
 			// ADR-015 2026-10-20 note §3: the email claim is missing or
 			// broken. 403, not 401: both clients read 401 as an expired
@@ -293,4 +308,34 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// verifiedIssuedAtUnix reads a numeric iat from an already validated token.
+// The default parser rounds JSON numbers to float64, which can move iat
+// across the cutoff. Read its original digits before flooring it.
+func verifiedIssuedAtUnix(parser *jwt.Parser, token *jwt.Token) (int64, bool) {
+	payload, err := parser.DecodeSegment(strings.SplitN(token.Raw, ".", 3)[1])
+	if err != nil {
+		return 0, false
+	}
+	var rawClaims map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &rawClaims); err != nil {
+		return 0, false
+	}
+	return floorJSONNumberUnix(json.Number(rawClaims["iat"]))
+}
+
+func floorJSONNumberUnix(n json.Number) (int64, bool) {
+	if i, err := n.Int64(); err == nil {
+		return i, true
+	}
+	r, ok := new(big.Rat).SetString(string(n))
+	if !ok {
+		return 0, false
+	}
+	q := new(big.Int).Div(r.Num(), r.Denom())
+	if !q.IsInt64() {
+		return 0, false
+	}
+	return q.Int64(), true
 }

@@ -21,6 +21,10 @@ type User struct {
 	UpdatedAt           time.Time `gorm:"column:updated_at"`
 	LastLoginTime       time.Time `gorm:"column:last_login_time"`
 	AvatarUrl           string    `gorm:"column:avatar_url"`
+	// TokensRevokedAt is the durable Unix-second access-token cutoff for Logto
+	// (ADR-172): tokens with iat <= TokensRevokedAt are rejected. NULL means no
+	// cutoff is active.
+	TokensRevokedAt *int64 `gorm:"column:tokens_revoked_at"`
 }
 
 type Word struct {

@@ -1,11 +1,15 @@
 package middleware
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"enx-api/account"
 	"enx-api/platform/clerktest"
 	"enx-api/utils/sqlitex"
 
@@ -162,6 +166,76 @@ func TestOIDCAuth_PartyClaimRejectsUnlistedValueAndAllowsAbsent(t *testing.T) {
 			if tc.want == http.StatusUnauthorized &&
 				(line["auth_rejected"] != "unauthorized_party" || line["azp"] != tc.claim) {
 				t.Errorf("line = %+v, want auth_rejected=unauthorized_party and azp=%q", line, tc.claim)
+			}
+		})
+	}
+}
+
+func TestOIDCAuth_RejectsSignedPayloadWithTrailingData(t *testing.T) {
+	newUsersDB(t)
+	iss := clerktest.NewES384Issuer(t)
+	cfg := es384Config(iss)
+	cfg.ReadTokenIssuedAt = true
+	payload := fmt.Sprintf(`{"iss":%q,"sub":"logto_1","email":"a@example.com","exp":%d}`, cfg.Issuer, time.Now().Add(time.Hour).Unix())
+	for _, suffix := range []string{"", " {}", " invalid"} {
+		want := http.StatusUnauthorized
+		if suffix == "" {
+			want = http.StatusOK
+		}
+		if code, w := protectedStatus(t, cfg, iss.SignPayload(t, payload+suffix)); code != want {
+			t.Errorf("payload suffix %q: status = %d body=%s, want %d", suffix, code, w.Body.String(), want)
+		}
+	}
+}
+
+func TestOIDCAuth_FloorsIssuedAtAndReturns401ForRevokedToken(t *testing.T) {
+	iss := clerktest.NewES384Issuer(t)
+	cfg := es384Config(iss)
+	cfg.ReadTokenIssuedAt = true
+
+	cases := []struct {
+		name    string
+		iat     any
+		wantNil bool
+		wantSec int64
+	}{
+		{"integer", int64(1700000100), false, 1700000100},
+		{"fractional floored", 1700000100.9, false, 1700000100},
+		{"high precision fractional floored", json.Number("1700000100.999999999"), false, 1700000100},
+		{"scientific notation floored", json.Number("1.700000100999999999e9"), false, 1700000100},
+		{"absent", nil, true, 0},
+		{"string malformed", "1700000100", true, 0},
+		{"bool malformed", true, true, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotProfile account.AuthProfile
+			signIn := func(_ context.Context, _ string, p account.AuthProfile) (account.User, error) {
+				gotProfile = p
+				return account.User{}, account.ErrTokenRevoked
+			}
+			gin.SetMode(gin.TestMode)
+			r := gin.New()
+			obs := &recordedAuth{}
+			r.Use(ClerkAuth(cfg, signIn, obs))
+			r.GET("/api/me", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+			token := iss.Sign(t, jwt.MapClaims{"sub": "logto_iat", "iat": tc.iat})
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, meRequest("Bearer "+token))
+
+			if w.Code != http.StatusUnauthorized {
+				t.Fatalf("status = %d body=%s, want 401", w.Code, w.Body.String())
+			}
+			if len(obs.outcomes) != 1 || obs.outcomes[0] != "token_revoked" {
+				t.Fatalf("outcomes = %v, want [token_revoked]", obs.outcomes)
+			}
+			if tc.wantNil {
+				if gotProfile.TokenIssuedAt != nil {
+					t.Fatalf("TokenIssuedAt = %d, want nil", *gotProfile.TokenIssuedAt)
+				}
+			} else if gotProfile.TokenIssuedAt == nil || *gotProfile.TokenIssuedAt != tc.wantSec {
+				t.Fatalf("TokenIssuedAt = %v, want %d", gotProfile.TokenIssuedAt, tc.wantSec)
 			}
 		})
 	}

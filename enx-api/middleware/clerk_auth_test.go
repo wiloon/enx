@@ -196,8 +196,8 @@ func TestClerkAuth_OPTIONSAllowed(t *testing.T) {
 	}
 }
 
-// ClerkConfigFrom copies each ClerkConfig field from the config.OIDC field of
-// the same name.
+// TestClerkConfigFrom copies the OIDC settings, leaving revocation opt-in to
+// the caller.
 func TestClerkConfigFrom(t *testing.T) {
 	in := config.OIDC{
 		RequireAuthorizedParty:   true,
@@ -217,6 +217,12 @@ func TestClerkConfigFrom(t *testing.T) {
 	src := reflect.ValueOf(in)
 	for i := 0; i < got.NumField(); i++ {
 		name := got.Type().Field(i).Name
+		if name == "ReadTokenIssuedAt" {
+			if got.Field(i).Bool() {
+				t.Error("ClerkConfigFrom enabled reading iat for revocation")
+			}
+			continue
+		}
 		from := src.FieldByName(name)
 		if !from.IsValid() || from.IsZero() {
 			t.Fatalf("config.OIDC input has no non-zero %s", name)

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -555,4 +556,70 @@ func TestUsersGetBySubjectReadsTheProvisionedRow(t *testing.T) {
 	if _, ok, err := users.GetBySubject(context.Background(), "user_none"); ok || err != nil {
 		t.Fatalf("missing subject = %v, %v; want false, nil", ok, err)
 	}
+}
+
+func TestUsersAdvanceTokensRevokedAtIsMonotonicAndDurableAcrossReopen(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "cutoff.db")
+	previous := sqlitex.DB
+	t.Cleanup(func() { sqlitex.DB = previous })
+
+	db, err := sqlitex.InitWithLogLevel(dbPath, "warn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	u, err := signInService(db, nil, time.Hour).SignIn(ctx, "logto_cutoff", account.AuthProfile{Email: "c@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := NewUsers(db, nil)
+
+	if err := users.AdvanceTokensRevokedAt(ctx, u.ID, 0); err == nil {
+		t.Fatal("cutoff 0: want error")
+	}
+	if err := users.AdvanceTokensRevokedAt(ctx, "missing-user", 1700000100); !errors.Is(err, account.ErrUserNotFound) {
+		t.Fatalf("missing user: err = %v, want ErrUserNotFound", err)
+	}
+
+	assertCutoff := func(store *Users, want int64) {
+		t.Helper()
+		got, ok, err := store.GetBySubject(ctx, "logto_cutoff")
+		if err != nil || !ok || got.TokensRevokedAt == nil || *got.TokensRevokedAt != want {
+			t.Fatalf("GetBySubject cutoff = %v (ok=%v err=%v), want %d", got.TokensRevokedAt, ok, err, want)
+		}
+	}
+
+	if err := users.AdvanceTokensRevokedAt(ctx, u.ID, 1700000100); err != nil {
+		t.Fatalf("initial advance: %v", err)
+	}
+	assertCutoff(users, 1700000100)
+
+	// Equal and lower cutoffs must not move the stored cutoff backwards.
+	for _, older := range []int64{1700000100, 1700000050} {
+		if err := users.AdvanceTokensRevokedAt(ctx, u.ID, older); err != nil {
+			t.Fatalf("advance(%d): %v", older, err)
+		}
+		assertCutoff(users, 1700000100)
+	}
+
+	// Higher cutoff advances monotonically.
+	if err := users.AdvanceTokensRevokedAt(ctx, u.ID, 1700000250); err != nil {
+		t.Fatalf("higher advance: %v", err)
+	}
+	assertCutoff(users, 1700000250)
+
+	if raw, err := db.DB(); err == nil {
+		_ = raw.Close()
+	}
+
+	reopened, err := sqlitex.InitWithLogLevel(dbPath, "warn")
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	t.Cleanup(func() {
+		if raw, err := reopened.DB(); err == nil {
+			_ = raw.Close()
+		}
+	})
+	assertCutoff(NewUsers(reopened, nil), 1700000250)
 }

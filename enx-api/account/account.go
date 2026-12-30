@@ -38,6 +38,9 @@ type User struct {
 	AvatarURL     string
 	CreatedAt     time.Time
 	LastLoginTime time.Time
+	// TokensRevokedAt is the durable Unix-second access-token cutoff (ADR-172);
+	// nil means no cutoff is active.
+	TokensRevokedAt *int64 `json:"-"`
 }
 
 var (
@@ -65,6 +68,18 @@ type Users interface {
 	// stored under their id, except the ledger: credit_transactions,
 	// subscriptions and referrals stay.
 	DeleteData(ctx context.Context, userID string) error
+}
+
+// TokenRevocationStore persists a per-account access-token issuance cutoff
+// (ADR-172). Callers (such as #2077's Logto session revocation) must supply an
+// issuer-aligned Unix-second cutoff covering token issuance through completion
+// of provider session and refresh-grant revocation, then await the durable
+// local commit before reporting success.
+type TokenRevocationStore interface {
+	// AdvanceTokensRevokedAt atomically raises userID's cutoff to at least
+	// cutoffUnix (Unix seconds). Equal or lower values leave the stored cutoff
+	// unchanged.
+	AdvanceTokensRevokedAt(ctx context.Context, userID string, cutoffUnix int64) error
 }
 
 // TrialGrants is the trial grant record (ADR-062 Decision 3), keyed by the
