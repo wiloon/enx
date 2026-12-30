@@ -69,7 +69,6 @@ import { createRetryWaiter } from '@/lib/apiRequestWaiter'
 import { decideSessionOutcome } from '@/lib/apiSessionOutcome'
 import { ACCOUNT_SESSION_OWNER_KEY, createAccountSession, type Invalidation } from '@/lib/accountSession'
 import { createReadingPositionWriter } from '@/lib/readingPositionWriter'
-import { checkAnchor, sameReadingAnchor } from '@/lib/readingPositions'
 import { createReadingPositionHandoff } from './readingPositionHandoff'
 import { createReadingPositionApi, type ReadingPositionContext } from './readingPositionApi'
 import {
@@ -528,25 +527,6 @@ const currentReadingDocument = async (tabId: number) => {
   const { documentId } = frame
   const page = await sendToTab(tabId, { action: 'getReadingDocument' }, { documentId })
   return page ? { ...page, documentId } : null
-}
-
-const readPanelReading = async (sender: chrome.runtime.MessageSender) => {
-  const account = captureAuthenticatedAccount()
-  const tabId = senderPanelTab(sender)
-  if (tabId === undefined || !(await canUseOwningPanel(tabId, sender))) return null
-  const owner = await account.subject()
-  if (!owner) return null
-  try {
-    const page = await currentReadingDocument(tabId)
-    if (!page) return null
-    const book = await readingPositions.readBook(page.bookKey, owner)
-    const live = await currentReadingDocument(tabId)
-    if (!account.current() || live?.documentId !== page.documentId ||
-        live.bookKey !== page.bookKey || live.sourceUrl !== page.sourceUrl) return null
-    return { account, tabId, page, book, owner }
-  } catch {
-    return null
-  }
 }
 
 // What each tab hears about an invalidation (#236). A lost session keeps an
@@ -1687,55 +1667,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             request.bookKey,
             request.anchor
           )
-        }
-
-        case 'readingDocumentChanged':
-          return {
-            success:
-              (readingPositionsEnabled() || pinnedSentencesEnabled()) &&
-              topFrameTabId(sender) !== undefined,
-          }
-
-        case 'getReadingSnapshot': {
-          const positionsOn = readingPositionsEnabled()
-          const pinsOn = pinnedSentencesEnabled()
-          if (!positionsOn && !pinsOn) return null
-          const reading = await readPanelReading(sender)
-          if (!reading?.account.current()) return null
-          const { page, book, owner } = reading
-          return {
-            ...page,
-            owner,
-            position: positionsOn ? book?.position ?? null : null,
-            pins: pinsOn ? book?.pins ?? [] : [],
-          }
-        }
-
-        case 'jumpToReadingAnchor': {
-          const failed = { success: false }
-          const isPin = request.pinId !== undefined
-          if (isPin ? !pinnedSentencesEnabled() : !readingPositionsEnabled()) {
-            return failed
-          }
-          const reading = await readPanelReading(sender)
-          if (!reading?.account.current()) return failed
-          const { account, tabId, page, book, owner } = reading
-          const { bookKey, documentId } = page
-          if (request.owner !== owner || request.bookKey !== bookKey ||
-              request.documentId !== documentId) return failed
-          const anchor = !isPin
-            ? book?.position
-            : book?.pins?.find(pin => pin.id === request.pinId)?.anchor
-          const checked = checkAnchor(bookKey, anchor)
-          if (!checked.ok || checked.anchor.sourceUrl !== page.sourceUrl) return failed
-          if (!isPin) {
-            const displayed = checkAnchor(bookKey, request.position)
-            if (!displayed.ok || !sameReadingAnchor(checked.anchor, displayed.anchor)) return failed
-          }
-          const reply = await sendToTab(tabId,
-            { action: 'revealReadingAnchor', bookKey, owner, anchor: checked.anchor },
-            { documentId }).catch(() => null)
-          return { success: account.current() && reply?.success === true }
         }
 
         case 'pinSentence':

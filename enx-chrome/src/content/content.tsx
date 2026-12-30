@@ -403,15 +403,6 @@ const readingPositions = createReadingPositionRecorder({
   onNotSaved: code => readingResume.notSaved(code),
 })
 
-const reportReadingDocument = () => {
-  if (
-    window.parent === window &&
-    (readingPositionsEnabled() || pinnedSentencesEnabled())
-  ) {
-    void sendToBackgroundFromPage({ type: 'readingDocumentChanged' })
-  }
-}
-
 const recordReadingPosition = (range: Range) => {
   if (readingPositionsEnabled()) readingPositions.record(range)
 }
@@ -2165,9 +2156,7 @@ async function startSelectedChild(startup: SelectedStartup): Promise<EnableOutco
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   console.log(
     'Content script received message:',
-    request.action === 'locateSentence' || request.action === 'revealReadingAnchor'
-      ? request.action
-      : request
+    request.action === 'locateSentence' ? request.action : request
   )
 
   switch (request.action) {
@@ -2181,20 +2170,6 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       sendResponse(bookKey && sourceUrl && !standDown.isStoodDown()
         ? { bookKey, sourceUrl }
         : null)
-      break
-    }
-    case 'revealReadingAnchor': {
-      if (!readingPositionsEnabled() && !pinnedSentencesEnabled()) {
-        sendResponse({ success: false })
-        break
-      }
-      const { anchor, bookKey, owner } = request
-      const roots = readingPositions.articleAt(anchor.sourceUrl)
-      const success = !standDown.isStoodDown() && sourceOwner === owner &&
-        readingPositions.bookKey() === bookKey &&
-        savedPageKey(window.location.href) === anchor.sourceUrl && roots.length > 0
-      if (success) readingResume.jump(roots, anchor)
-      sendResponse({ success })
       break
     }
     case 'locateSentence':
@@ -2596,7 +2571,6 @@ const observeTomeshelfBook = () => {
     if (current === bookKey) return
     bookKey = current
     readingResume.close()
-    reportReadingDocument()
   })
   observer.observe(document.head, { childList: true, subtree: true, attributes: true })
   const disconnectRecognition = disconnectTomeshelfWatch
@@ -2609,7 +2583,6 @@ const onTomeshelfRecognised = () => {
   if (standDown.isStoodDown()) return
   tomeshelfSticky = true
   observeTomeshelfBook()
-  reportReadingDocument()
   if (session !== null) {
     articleChoice.abandon()
     void runLearningMode()
@@ -2625,7 +2598,6 @@ disconnectTomeshelfWatch = watchTomeshelfRecognition({
   root: document.head ?? document.documentElement,
 }).disconnect
 if (tomeshelfSticky) observeTomeshelfBook()
-reportReadingDocument()
 
 // adr-039: on a site the user chose "Always enable on this site" for, turn
 // learning mode on at load. Every failure is silent (home and list pages on

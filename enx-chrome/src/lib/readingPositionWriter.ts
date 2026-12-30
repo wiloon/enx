@@ -259,12 +259,7 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     )
   }
 
-  const readBook = async (bookKey: string, userId: string) => {
-    const books = (await readBooks(userId)).books
-    return Object.hasOwn(books, bookKey) ? books[bookKey] : undefined
-  }
-
-  return { record, flush, pin, unpin, readBook }
+  return { record, flush, pin, unpin }
 }
 
 export type ReadingPositionWriter = ReturnType<

@@ -29,7 +29,6 @@ import {
   sentenceCardId,
 } from '@/lib/panelHistory'
 import SidePanel from '../SidePanel'
-import type { ReadingSnapshot } from '@/lib/messageContract'
 
 // The current-language switch has its own test and sends its own messages.
 jest.mock('../CurrentExplanationLanguage', () => () => null)
@@ -40,11 +39,6 @@ const PENDING_SENTENCE_STORAGE_KEY = pendingSentenceKey(PANEL_TAB_ID)
 const HISTORY_KEY = panelHistoryKey(PANEL_TAB_ID)
 
 const mockSendMessage = sendMessageToBackground as jest.Mock
-const readingSnapshot = (sentence: string): ReadingSnapshot => {
-  const { bookKey, anchor, owner, documentId } = sentenceSource(sentence)
-  return { bookKey, owner: owner!, documentId: documentId!, sourceUrl: anchor.sourceUrl,
-    position: anchor, pins: [{ id: 'persisted', anchor }] }
-}
 
 type StorageChangeListener = (
   changes: { [key: string]: chrome.storage.StorageChange },
@@ -331,22 +325,18 @@ describe('SidePanel shared history (ADR-090)', () => {
     [false, true],
     [true, true],
   ])(
-    'shows history without a standalone reading list for pins=%s, positions=%s',
+    'shows history and sends Locate for pins=%s, positions=%s',
     async (pinsOn, positionsOn) => {
       process.env.VITE_PINNED_SENTENCES_ENABLED = String(pinsOn)
       process.env.VITE_READING_POSITIONS_ENABLED = String(positionsOn)
-      const snapshot = readingSnapshot('A saved reading position and pin.')
-      const runtimeMessage = jest.mocked(chrome.runtime.sendMessage)
-      runtimeMessage.mockImplementation(async message =>
-        message?.type === 'getReadingSnapshot' ? snapshot : undefined
-      )
       const sentence = loadedSentence('The chapter ends on page', 12)
+      const source = sentenceSource(sentence.sentence)
       seedSession({
         [HISTORY_KEY]: {
           ...emptyPanelHistory(),
           entries: [
             loadedWord,
-            { ...sentence, source: sentenceSource(sentence.sentence) },
+            { ...sentence, source },
           ],
         } satisfies StoredPanelHistory,
       })
@@ -354,28 +344,15 @@ describe('SidePanel shared history (ADR-090)', () => {
         const { root } = mountPanel()
         const panel = within(root)
         expect(await panel.findByText(sentence.chinese)).toBeVisible()
-        // Flush mount effects and any snapshot reply before checking absence.
-        await act(async () => {})
         expect(panel.getByText(loadedWord.dictionaryChinese)).toBeVisible()
         expect(panel.getByText(sentence.sentence)).toBeVisible()
-        expect(
-          panel.getByRole('button', { name: 'Locate in article' })
-        ).toBeEnabled()
-        expect(runtimeMessage).not.toHaveBeenCalledWith(
-          expect.objectContaining({ type: 'getReadingSnapshot' })
-        )
-        expect(
-          panel.queryAllByRole('heading', {
-            name: /^(Reading position|Pinned sentences)$/,
-          })
-        ).toHaveLength(0)
-        expect(
-          panel.queryAllByRole('button', {
-            name: /^(Jump to pin|Jump to reading position|Unpin)$/,
-          })
-        ).toHaveLength(0)
+        await clickLocate(root)
+        expect(mockSendMessage).toHaveBeenLastCalledWith({
+          type: 'locateSentence',
+          sentence: sentence.sentence,
+          source,
+        })
       } finally {
-        runtimeMessage.mockReset()
         delete process.env.VITE_PINNED_SENTENCES_ENABLED
         delete process.env.VITE_READING_POSITIONS_ENABLED
       }
@@ -486,7 +463,7 @@ describe('SidePanel shared history (ADR-090)', () => {
     }
   )
 
-  it('hides per-card pinning and sends Locate with both flags off', async () => {
+  it('hides per-card pinning with both flags off', async () => {
     const { root } = await mountLoadedSentence()
     const panel = within(root)
     expect(panel.getByText(locateSentence)).toBeVisible()
@@ -494,13 +471,6 @@ describe('SidePanel shared history (ADR-090)', () => {
     expect(
       panel.queryByText('Pinning is unavailable for this sentence.')
     ).toBeNull()
-    mockSendMessage.mockResolvedValueOnce({ success: true })
-    await clickLocate(root)
-    expect(mockSendMessage).toHaveBeenLastCalledWith({
-      type: 'locateSentence',
-      sentence: locateSentence,
-      source: sentenceSource(locateSentence),
-    })
   })
 
   it('clears the Locate error when a resend replaces the source', async () => {

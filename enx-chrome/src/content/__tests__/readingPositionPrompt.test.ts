@@ -88,27 +88,12 @@ const enable = async () => {
   await settle()
 }
 
-it.each(['wrong source', 'no roots'])('rejects a panel jump with %s', async reason => {
-  document.body.innerHTML = page()
-  await enable()
-  if (reason === 'no roots') document.querySelector('article')!.remove()
-  const anchor = anchorOf(RESIDENCE)
-  if (reason === 'wrong source') anchor.sourceUrl = 'https://standardebooks.org/other'
-  expect(await sendToContent({
-    action: 'revealReadingAnchor', bookKey: BOOK, owner: 'user-a', anchor,
-  })).toEqual({ success: false })
-  expect(scrolled).toEqual([])
-  expect(notice()).toBeNull()
-})
-
-it('reports the Tomeshelf book when its ID arrives after the generator', async () => {
+it('returns the Tomeshelf book when its ID arrives after the generator', async () => {
   await loadContentScript()
   document.head.innerHTML = '<meta name="generator" content="tomeshelf 1.0">'
   await settle()
-  sent.length = 0
   document.head.insertAdjacentHTML('beforeend', '<meta name="tomeshelf:book" content="my book">')
   await settle()
-  expect(sent).toContainEqual({ type: 'readingDocumentChanged' })
   expect(await sendToContent({ action: 'getReadingDocument' })).toEqual({
     bookKey: 'https://standardebooks.org/?enx-tomeshelf-book=my+book',
     sourceUrl: BOOK,
