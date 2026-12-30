@@ -3,7 +3,6 @@
 import Link from 'next/link'
 import { currentEdition } from '@/lib/runtimeEnv'
 import { useQuery } from '@tanstack/react-query'
-import { Button } from '@/components/ui/button'
 import CopyButton from '@/components/ui/CopyButton'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'

@@ -9,6 +9,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AdminUsersPage from '../page'
 import { apiService } from '@/services/api'
+import { adminUserSummary as summary } from '@/test-utils/adminUserSummary'
 import type { AdminUserListRow } from '@/types'
 
 jest.mock('@/services/api', () => ({
@@ -18,29 +19,6 @@ jest.mock('@/services/api', () => ({
 }))
 
 const mockList = apiService.adminListUsers as jest.Mock
-
-function summary(overrides: Partial<AdminUserListRow> = {}): AdminUserListRow {
-  return {
-    id: 'u1',
-    email: 'reader@example.com',
-    name: 'Reader',
-    status: 'active',
-    createdAt: '2026-10-01T08:00:00Z',
-    lastLoginAt: '2026-10-15T09:30:00Z',
-    plan: 'pro',
-    subscriptionStatus: 'active',
-    balances: {
-      subscription: 400,
-      topup: 100,
-      trial: 0,
-      trialExpiresAt: null,
-      total: 500,
-    },
-    totals: { paid: 900, gifted: 0, trial: 100, consumed: 400, clawedBack: 0 },
-    hadClawback: false,
-    ...overrides,
-  }
-}
 
 function page(users: AdminUserListRow[], total = users.length) {
   return { success: true, data: { success: true, users, total } }
@@ -67,7 +45,7 @@ it.each([
 ])('copies the full %s Login User ID', async (_provider, loginUserId) => {
   const writeText = jest.fn().mockResolvedValue(undefined)
   Object.assign(navigator, { clipboard: { writeText } })
-  mockList.mockResolvedValue(page([summary({ loginUserId })]))
+  mockList.mockResolvedValue(page([{ ...summary(), loginUserId }]))
   renderPage()
 
   expect(
@@ -81,7 +59,10 @@ it.each([
 it('shows the synced WeChat nickname in the Display name column', async () => {
   mockList.mockResolvedValue(
     page([
-      summary({ email: '', name: '小猫读书', loginUserId: '4xjdtcpx7k2m' }),
+      {
+        ...summary({ email: '', name: '小猫读书' }),
+        loginUserId: '4xjdtcpx7k2m',
+      },
     ])
   )
   renderPage()
@@ -103,7 +84,7 @@ it.each([
   'shows empty identity cells without a copy button for %s',
   async (_case, rowFields) => {
     mockList.mockResolvedValue(
-      page([summary({ email: '', name: '', ...rowFields })])
+      page([{ ...summary({ email: '', name: '' }), ...rowFields }])
     )
     renderPage()
 

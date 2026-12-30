@@ -4,39 +4,16 @@ import type {
   AdminLedgerEntry,
   AdminUserDetail,
   AdminUserListRow,
-  AdminUserSummary,
 } from '@/types'
 import { expectNoPageOverflow } from './layout'
 import { me } from './admin-me'
+import { adminUserSummary as summary } from '@/test-utils/adminUserSummary'
 
 // What jsdom cannot see on the admin users pages (ADR-049): a negative
 // balance is actually red, the wide users table scrolls inside its card
 // instead of widening the page, the 30-day bars have heights, and
 // the deduct confirmation is visible. Behaviour is covered by the jsdom
 // tests next to the pages; every /api call here is stubbed.
-
-function summary(over: Partial<AdminUserSummary>): AdminUserSummary {
-  return {
-    id: 'u1',
-    email: 'reader@example.com',
-    name: 'Reader',
-    status: 'active',
-    createdAt: '2026-10-01T08:00:00Z',
-    lastLoginAt: '2026-10-15T09:30:00Z',
-    plan: 'pro',
-    subscriptionStatus: 'active',
-    balances: {
-      subscription: 400,
-      topup: 100,
-      trial: 0,
-      trialExpiresAt: null,
-      total: 500,
-    },
-    totals: { paid: 900, gifted: 25, trial: 100, consumed: 425, clawedBack: 0 },
-    hadClawback: false,
-    ...over,
-  }
-}
 
 const longLoginUserId = `user_${'9p1DzzFfjQHgPx24'.repeat(12)}`
 const emailFreeUser = summary({ email: '', name: 'WeChat Reader' })
