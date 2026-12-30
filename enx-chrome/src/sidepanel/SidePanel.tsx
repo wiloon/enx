@@ -2290,7 +2290,7 @@ function SidePanelContent({
             <SentenceBlock
               key={entry.id}
               entry={entry}
-              pinControl={pinnedSentencesEnabled() && tabId !== undefined && (
+              pinControl={pinnedSentencesEnabled() && tabId !== undefined && pinSession !== undefined && (
                 <SentencePin entry={entry} tabId={tabId} store={store} session={pinSession} />
               )}
               expandedWords={expandedWords}

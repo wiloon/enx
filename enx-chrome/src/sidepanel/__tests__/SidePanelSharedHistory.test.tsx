@@ -16,6 +16,7 @@ jest.mock('@/services/api', () => ({
 
 import { sendMessageToBackground } from '@/services/api'
 import { pendingSentenceKey } from '@/lib/sidePanel'
+import { READING_SESSION_KEY } from '@/lib/readingPositions'
 import { sentenceSource } from '@/test/sentenceSource'
 import { deferred } from '@/test/deferred'
 import {
@@ -29,7 +30,7 @@ import {
   sentenceCardId,
 } from '@/lib/panelHistory'
 import SidePanel from '../SidePanel'
-import type { ReadingSnapshot } from '@/lib/messageContract'
+import type { ReadingSnapshot, SentencePinSession } from '@/lib/messageContract'
 
 // The current-language switch has its own test and sends its own messages.
 jest.mock('../CurrentExplanationLanguage', () => () => null)
@@ -390,6 +391,45 @@ describe('SidePanel shared history (ADR-090)', () => {
   )
   const pinButton = (root: HTMLElement) =>
     within(root).findByRole('button', { name: 'Pin', exact: true })
+
+  it('waits for the current login before showing pin controls or feedback', async () => {
+    process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+    const initial = deferred<SentencePinSession>()
+    const verified = deferred<SentencePinSession>()
+    const signedOut = deferred<null>()
+    const login = { owner: 'user-a', binding: 'login' }
+    let sessionRead: Promise<SentencePinSession | null> = initial.promise
+    mockSendMessage.mockImplementation(async message => {
+      if (message.type === 'getSentencePinSession') return sessionRead
+      if (message.type === 'pinSentence') return { ok: true, pinId: serverPinId }
+      return { success: true, chinese: '译文' }
+    })
+    const { root } = await mountLoadedSentence()
+    const panel = within(root)
+    const unavailable = 'Pinning is unavailable for this sentence.'
+    expect(panel.queryByRole('button', { name: 'Pin', exact: true })).toBeNull()
+    expect(panel.queryByText(unavailable)).toBeNull()
+
+    sessionRead = verified.promise
+    await act(async () => {
+      await chrome.storage.session.set({ [READING_SESSION_KEY]: login })
+      initial.resolve(login)
+    })
+    expect(panel.queryByRole('button', { name: 'Pin', exact: true })).toBeNull()
+    expect(panel.queryByText(unavailable)).toBeNull()
+
+    await act(async () => verified.resolve(login))
+    expect(panel.queryByText(unavailable)).toBeNull()
+    fireEvent.click(await pinButton(root))
+    expect(await panel.findByRole('button', { name: 'Pinned' })).toBeDisabled()
+
+    sessionRead = signedOut.promise
+    await act(async () => chrome.storage.session.remove(READING_SESSION_KEY))
+    expect(panel.queryByRole('button', { name: 'Pinned' })).toBeNull()
+    expect(panel.queryByText(unavailable)).toBeNull()
+    await act(async () => signedOut.resolve(null))
+    expect(panel.getByText(unavailable)).toBeVisible()
+  })
 
   it.each(['unusable reply', 'abandoned request', 'new source claim'])(
     'shares one retained save and handles a %s',

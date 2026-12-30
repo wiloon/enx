@@ -8,13 +8,13 @@ export const readSentencePinSession = () =>
   sendMessageToBackground({ type: 'getSentencePinSession' }).catch(() => null)
 
 export function useSentencePinSession() {
-  const [session, setSession] = useState<SentencePinSession | null>(null)
+  const [session, setSession] = useState<SentencePinSession | null>()
   useEffect(() => {
     if (!pinnedSentencesEnabled()) return
     let generation = 0
     const refresh = () => {
       const requested = ++generation
-      setSession(null)
+      setSession(undefined)
       void readSentencePinSession().then(value => {
         if (requested === generation) setSession(value ?? null)
       })
