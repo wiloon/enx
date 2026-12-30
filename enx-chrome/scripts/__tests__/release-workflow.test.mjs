@@ -1,6 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { loadConfigFromFile, loadEnv } from 'vite'
 
 const workflow = readFileSync(
@@ -9,6 +18,29 @@ const workflow = readFileSync(
 )
 const steps = workflow.split(/^ {6}- /m).slice(1)
 const indexOf = text => steps.findIndex(step => step.includes(text))
+const runScript = (index, cwd, prefix = '') => {
+  const script = steps[index].split('run: |\n')[1].replace(/^ {10}/gm, '')
+  return spawnSync('bash', ['-e', '-c', prefix + script], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, GITHUB_REF_NAME: 'chrome-v1.2.3' },
+  })
+}
+const downloadZip = 'dist-webstore/catglish-1.2.3.zip'
+const storeZip = 'dist-webstore/catglish-1.2.3-webstore.zip'
+
+function releaseFixture(t) {
+  const cwd = mkdtempSync(join(tmpdir(), 'chrome-release-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  mkdirSync(join(cwd, 'dist-webstore'))
+  for (const name of ['manifest.json', 'bundle.js.map']) {
+    writeFileSync(join(cwd, name), '{}')
+  }
+  for (const archive of [downloadZip, storeZip]) {
+    execFileSync('zip', [archive, 'manifest.json'], { cwd })
+  }
+  return cwd
+}
 
 const READING_FLAGS = [
   'VITE_PINNED_SENTENCES_ENABLED',
@@ -31,11 +63,46 @@ test('the Sentry DSN and token are set on the package:prod step only', () => {
   )
 })
 
-test('an unzip -Z1 check for .map entries sits between package:prod and gh release create', () => {
+test('the release step rejects source maps in either archive before publication', t => {
   const check = indexOf('unzip -Z1')
   assert.ok(check > indexOf('pnpm package:prod'))
   assert.ok(check < indexOf('gh release create'))
-  assert.match(steps[check], /\.map/)
+  const cwd = releaseFixture(t)
+  const clean = runScript(check, cwd)
+  assert.equal(clean.status, 0, clean.stderr)
+  for (const archive of [downloadZip, storeZip]) {
+    execFileSync('zip', [archive, 'bundle.js.map'], { cwd })
+    const rejected = runScript(check, cwd)
+    assert.equal(rejected.status, 1, archive)
+    assert.ok(rejected.stdout.includes(archive), rejected.stdout)
+    execFileSync('zip', ['-d', archive, 'bundle.js.map'], { cwd })
+  }
+})
+
+test('the release publishes both ZIPs and a fresh checksum of the unpacked ZIP', t => {
+  const cwd = releaseFixture(t)
+  writeFileSync(join(cwd, `${downloadZip}.sha256`), 'stale checksum')
+  const published = runScript(
+    indexOf('gh release create'),
+    cwd,
+    'gh() { printf "%s\\n" "$@"; }\n'
+  )
+  assert.equal(published.status, 0, published.stderr)
+  assert.deepEqual(published.stdout.split('\n').slice(0, 6), [
+    'release',
+    'create',
+    'chrome-v1.2.3',
+    downloadZip,
+    storeZip,
+    `${downloadZip}.sha256`,
+  ])
+  assert.equal(
+    execFileSync('sha256sum', ['-c', 'catglish-1.2.3.zip.sha256'], {
+      cwd: join(cwd, 'dist-webstore'),
+      encoding: 'utf8',
+    }),
+    'catglish-1.2.3.zip: OK\n'
+  )
 })
 
 test('the tagged package:prod release path leaves both reading feature flags off', () => {
