@@ -255,7 +255,7 @@
     "existingAccount": "已有账号？",
     "signedInAs": "已登录：{email}",
     "intro": "Catglish 是一款帮助你在网页上阅读英文的 Chrome 扩展。点击单词即可查词，选中句子就能在浏览器侧边栏查看译文。",
-    "aiLanguages": "AI 释义和翻译支持英文和简体中文。",
+    "aiLanguages": "AI 释义和翻译目前支持英文和简体中文。",
     "benefitsHeading": "内测成员可获得",
     "benefitCredits": "{amount, select, known {{credits, number} 积分} other {积分}}{expiry, select, never {，永不过期} days {，加入后 {days, number} 天内有效} other {}}，可用于 AI 功能",
     "benefitFeatures": "抢先体验新功能",

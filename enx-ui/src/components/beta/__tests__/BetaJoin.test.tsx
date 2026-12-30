@@ -154,13 +154,13 @@ describe.each([
       'en',
       en.BetaJoin,
       'Catglish is a Chrome extension that helps you read English on the web. Click a word to look it up, or select a sentence to see its translation in the browser’s side panel.',
-      'AI explanations and translations are available in English and Simplified Chinese.',
+      'AI explanations and translations are currently available in English and Simplified Chinese.',
     ],
     [
       'zh',
       zh.BetaJoin,
       'Catglish 是一款帮助你在网页上阅读英文的 Chrome 扩展。点击单词即可查词，选中句子就能在浏览器侧边栏查看译文。',
-      'AI 释义和翻译支持英文和简体中文。',
+      'AI 释义和翻译目前支持英文和简体中文。',
     ],
   ] as const)(
     'introduces Catglish and its AI languages before the beta benefits in %s',

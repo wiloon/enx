@@ -255,7 +255,7 @@
     "existingAccount": "Already have an account?",
     "signedInAs": "Signed in as {email}",
     "intro": "Catglish is a Chrome extension that helps you read English on the web. Click a word to look it up, or select a sentence to see its translation in the browser’s side panel.",
-    "aiLanguages": "AI explanations and translations are available in English and Simplified Chinese.",
+    "aiLanguages": "AI explanations and translations are currently available in English and Simplified Chinese.",
     "benefitsHeading": "What beta members get",
     "benefitCredits": "{amount, select, known {{credits, number} credits} other {Credits}}{expiry, select, never { that never expire and pay for the AI features} days {, valid for {days, plural, one {# day} other {# days}} after you join, that pay for the AI features} other { that pay for the AI features}}",
     "benefitFeatures": "New features early",
