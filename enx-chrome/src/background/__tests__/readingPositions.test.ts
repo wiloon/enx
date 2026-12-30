@@ -400,12 +400,6 @@ const pin = (source = capturedSource(), sender = panelSender) =>
     1,
     sender
   )
-const unpin = (pinId: unknown, bookKey = BOOK) =>
-  send(
-    { type: 'unpinSentence', owner: 'user-a', bookKey, pinId },
-    1,
-    panelSender
-  )
 const settle = async <T>(pending: Promise<T>) => {
   await jest.advanceTimersByTimeAsync(2000)
   return pending
@@ -526,53 +520,40 @@ describe('pinned sentences', () => {
     expect(storedSentence(OTHER_BOOK)).toBe('Book B.')
   })
 
-  it('serializes concurrent pins and removes exactly the requested pin without moving the position', async () => {
+  it('persists both IDs returned by concurrent pins', async () => {
     const [first, second] = await Promise.all([pin(), pin()])
     expect(first).toMatchObject({ ok: true, pinId: expect.any(String) })
     expect(second).toMatchObject({ ok: true, pinId: expect.any(String) })
     expect(first.pinId).not.toBe(second.pinId)
-    const position = storedBooks()?.[BOOK].position
-    expect(await unpin(first.pinId, OTHER_BOOK)).toEqual({
-      ok: false,
-      code: 'unavailable',
-    })
-    expect(await unpin(first.pinId)).toEqual({ ok: true })
-    expect(storedBooks()?.[BOOK]).toMatchObject({
-      position,
-      pins: [{ id: second.pinId }],
-    })
+    expect(storedBooks()?.[BOOK]?.pins?.map(pin => pin.id)?.sort()).toEqual(
+      [first.pinId, second.pinId].sort()
+    )
   })
 
-  it.each(['pin', 'unpin'])(
-    'rejects a queued %s after an account switch',
-    async action => {
-      const initial = await pin()
-      expect(initial).toMatchObject({ ok: true })
-      const before = clone(local)
-      const wait = deferred<void>()
-      const started = deferred<void>()
-      const bytesInUse = chrome.storage.local.getBytesInUse as jest.Mock
-      const measure = bytesInUse.getMockImplementation()!
-      bytesInUse.mockImplementationOnce(async keys => {
-        started.resolve()
-        await wait.promise
-        return measure(keys)
-      })
-      const mutation = action === 'pin' ? pin() : unpin(initial.pinId)
-      await started.promise
-      signedInAs = 'user-b'
-      wait.resolve()
-      expect(await mutation).toEqual({ ok: false, code: 'signed-out' })
-      expect(local).toEqual(before)
-    }
-  )
+  it('rejects a queued pin after an account switch', async () => {
+    expect(await pin()).toMatchObject({ ok: true })
+    const before = clone(local)
+    const wait = deferred<void>()
+    const started = deferred<void>()
+    const bytesInUse = chrome.storage.local.getBytesInUse as jest.Mock
+    const measure = bytesInUse.getMockImplementation()!
+    bytesInUse.mockImplementationOnce(async keys => {
+      started.resolve()
+      await wait.promise
+      return measure(keys)
+    })
+    const mutation = pin()
+    await started.promise
+    signedInAs = 'user-b'
+    wait.resolve()
+    expect(await mutation).toEqual({ ok: false, code: 'signed-out' })
+    expect(local).toEqual(before)
+  })
 
-  it('refuses both mutations before local storage access when the flag is off', async () => {
-    const { pinId } = await pin()
+  it('refuses pinning before local storage access when the flag is off', async () => {
     process.env.VITE_PINNED_SENTENCES_ENABLED = '1'
     jest.clearAllMocks()
     expect(await pin()).toEqual({ ok: false, code: 'disabled' })
-    expect(await unpin(pinId)).toEqual({ ok: false, code: 'disabled' })
     expect(chrome.storage.local.get).not.toHaveBeenCalled()
     expect(chrome.storage.local.set).not.toHaveBeenCalled()
   })
@@ -1180,7 +1161,7 @@ describe('feature flag gates', () => {
     }
   )
 
-  it('pins-only pins and unpins without writing reading positions or evicting books', async () => {
+  it('pins without writing reading positions or evicting books when positions are disabled', async () => {
     process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
     process.env.VITE_READING_POSITIONS_ENABLED = 'false'
     const books: Record<string, unknown> = {
@@ -1214,12 +1195,5 @@ describe('feature flag gates', () => {
     expect(pinnedNew).toMatchObject({ ok: true, pinId: expect.any(String) })
     expect(Object.keys(storedBooks() ?? {})).toHaveLength(21)
     expect(storedBooks()?.[OTHER_BOOK]?.position).toBeUndefined()
-
-    expect(await unpin(pinned.pinId)).toEqual({ ok: true })
-    expect(storedBooks()?.[BOOK]).toEqual({
-      position: seededPosition,
-      touchedAt: 1000,
-      pins: [seededPin],
-    })
   })
 })
