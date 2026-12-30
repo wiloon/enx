@@ -2,8 +2,7 @@
 // deep in a long page becomes the book's position; a hidden tab writes it at
 // once; reopening the page offers a corner prompt that scrolls back to the
 // sentence and highlights it until the next click (ADR-084), leaving a
-// closed side panel closed. A changed
-// page says it could not find the sentence instead of picking another one.
+// closed side panel closed.
 
 import type { BrowserContext, Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
@@ -12,10 +11,8 @@ import {
   clickWord,
   enableLearningMode,
   mockBackendFetch,
-  openSidePanel,
   readingPositionPuts,
   readLegacyBook,
-  seedLegacyPosition,
 } from './helpers'
 
 const PAGE = '/reading-position.html'
@@ -34,19 +31,6 @@ async function sidePanelsOpen(context: BrowserContext): Promise<number> {
   )
 }
 
-/** Serves the fixture at its own address with VARIANT replaced. */
-async function serveVariant(page: Page, variant: 'original' | 'rewritten') {
-  await page.unroute(`**${PAGE}`)
-  await page.route(`**${PAGE}`, async route => {
-    const response = await route.fetch()
-    const body = (await response.text()).replace(
-      "const VARIANT = 'original'",
-      `const VARIANT = '${variant}'`
-    )
-    await route.fulfill({ response, body })
-  })
-}
-
 const flashedText = (page: Page) =>
   page.evaluate(() => {
     const registry = (
@@ -57,7 +41,6 @@ const flashedText = (page: Page) =>
   })
 
 const prompt = (page: Page) => page.getByTestId('reading-position-prompt')
-const notice = (page: Page) => page.getByTestId('reading-position-notice')
 
 /**
  * Tells the content script its tab went hidden. Headless Chromium reports
@@ -163,56 +146,5 @@ test.describe('Reading position on a one-page book', () => {
     expect(await flashedText(page)).toEqual([SENTENCE])
     await page.mouse.click(5, 5)
     await expect.poll(() => flashedText(page)).toEqual([])
-  })
-
-  test('the panel reveals the latest position and a distinct pin, with a ratio fallback after an edit', async ({
-    context,
-    page,
-    extensionId,
-  }) => {
-    await serveVariant(page, 'original')
-    await page.goto(PAGE, { waitUntil: 'domcontentloaded' })
-    const bookKey = new URL(page.url()).href
-    await enableLearningMode(page, extensionId)
-    const panel = await openSidePanel(context, extensionId, PAGE)
-    await page.bringToFront()
-    const pinPopover = await clickWord(page, 'slowly', '#p80')
-    await pinPopover.getByTestId('word-popover-sentence-translation').click()
-    await panel.getByRole('button', { name: 'Pin', exact: true }).click()
-    await expect(panel.getByRole('button', { name: 'Pinned', exact: true })).toBeDisabled()
-    await page.bringToFront()
-    await readDeepAndHide(context, page)
-    await expect.poll(async () => (await readingPositionPuts(context)).at(-1)?.anchor.sentence).toBe(SENTENCE)
-    await seedLegacyPosition(page, bookKey, SENTENCE, (await page.locator('article p').allTextContents()).join(' '))
-    await expect(panel.getByText(SENTENCE, { exact: true })).toBeVisible()
-
-    const positionJump = panel.getByRole('button', { name: 'Jump to reading position' })
-    for (const [paragraph, jump, sentence] of [
-      ['#p150', positionJump, SENTENCE],
-      ['#p80', panel.getByRole('button', { name: 'Jump to pin' }),
-        'The captain read chart number 80 slowly.'],
-    ] as const) {
-      await page.evaluate(() => window.scrollTo(0, 0))
-      await expect(page.locator(paragraph)).not.toBeInViewport()
-      await jump.click()
-      await expect(page.locator(paragraph)).toBeInViewport()
-      await expect.poll(() => flashedText(page)).toEqual([sentence])
-      // eslint-disable-next-line no-restricted-syntax -- Fixed wait: checks that a panel jump stays highlighted.
-      await page.waitForTimeout(3000)
-      expect(await flashedText(page)).toEqual([sentence])
-    }
-
-    await serveVariant(page, 'rewritten')
-    await page.reload({ waitUntil: 'domcontentloaded' })
-    await enableLearningMode(page, extensionId)
-    await page.bringToFront()
-    await page.evaluate(() => window.scrollTo(0, 0))
-    await positionJump.click()
-
-    await expect(notice(page)).toContainText("Couldn't find your last sentence")
-    await expect(page.locator('#p150')).toBeInViewport()
-    expect(await flashedText(page)).toEqual([])
-    // The old position stands: the rewritten page recorded nothing.
-    expect((await readLegacyBook(context, bookKey))?.position?.sentence).toBe(SENTENCE)
   })
 })

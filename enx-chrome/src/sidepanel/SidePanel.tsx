@@ -20,9 +20,7 @@ import {
 import '@/index.css'
 import CurrentExplanationLanguage from './CurrentExplanationLanguage'
 import { SentencePin } from './SentencePin'
-import { ReadingList } from './ReadingList'
 import { pinnedSentencesEnabled } from '@/config/pinnedSentences'
-import { readingPositionsEnabled } from '@/config/readingPositions'
 import { usePanelExplanationLanguage } from '@/hooks/usePanelExplanationLanguage'
 import {
   ArrowPathRoundedSquareIcon,
@@ -2386,10 +2384,6 @@ export default function SidePanel() {
       value={{ active: activePronunciation, play: playPanelPronunciation }}
     >
       <CurrentExplanationLanguage key={tabId} language={language} />
-      {tabId !== undefined &&
-        (readingPositionsEnabled() || pinnedSentencesEnabled()) && (
-          <ReadingList tabId={tabId} />
-        )}
       <SidePanelContent
         effectiveLanguage={language.effective}
         resolveLanguage={language.resolveForLookup}
