@@ -1669,41 +1669,26 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           )
         }
 
-        case 'pinSentence':
-        case 'unpinSentence': {
+        case 'pinSentence': {
           if (!pinnedSentencesEnabled()) return { ok: false, code: 'disabled' }
           const account = captureAuthenticatedAccount()
           const tabId = senderPanelTab(sender)
-          const unpin = messageType === 'unpinSentence'
-          const source = unpin
-            ? undefined
-            : validatedSentenceSource(request.source, request.sentence)
-          const validTarget = unpin
-            ? typeof request.bookKey === 'string' && typeof request.pinId === 'string'
-            : source && tabId === request.source?.tabId &&
-              hasCapturedSentenceDocument(request.source) &&
-              Number.isFinite(request.occurredAt)
+          const source = validatedSentenceSource(request.source, request.sentence)
           if (
-            tabId === undefined || !validTarget ||
+            tabId === undefined ||
+            !source ||
+            tabId !== request.source?.tabId ||
+            !hasCapturedSentenceDocument(request.source) ||
+            !Number.isFinite(request.occurredAt) ||
             !(await canUseOwningPanel(tabId, sender))
           ) {
             return { ok: false, code: 'unavailable' }
           }
           const subject = await account.subject()
-          const owner = unpin ? request.owner : source?.owner
-          if (!subject || owner !== subject || !account.current()) {
+          if (!subject || source.owner !== subject || !account.current()) {
             return { ok: false, code: 'signed-out' }
           }
           const positionsOn = readingPositionsEnabled()
-          if (!source) {
-            return await readingPositions.unpin(
-              subject,
-              request.bookKey,
-              request.pinId,
-              account,
-              { touchRecency: positionsOn }
-            )
-          }
           return await readingPositions.pin(
             subject,
             source.bookKey,

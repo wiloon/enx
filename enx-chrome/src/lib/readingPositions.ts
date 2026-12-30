@@ -146,14 +146,3 @@ export function withPosition(
   }
   return { books }
 }
-
-/** The books after an open: only an existing book becomes the most recent. */
-export function withOpened(
-  current: UserBooks,
-  bookKey: string,
-  now: number
-): UserBooks | null {
-  const book = current.books[bookKey]
-  if (!book) return null
-  return { books: { ...current.books, [bookKey]: { ...book, touchedAt: now } } }
-}
