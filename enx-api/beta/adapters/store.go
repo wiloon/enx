@@ -177,7 +177,8 @@ func (s *Store) Claim(ctx context.Context, token, userID string) (beta.ClaimResu
 		}).Error; err != nil {
 			return err
 		}
-		if err := credit.GrantBetaTx(tx, userID, member.Id, l.snap.JoinCredits, l.snap.ProgramName, at, l.snap.JoinExpiry.At(at)); err != nil {
+		creditsExpireAt, err := credit.GrantBetaTx(tx, userID, member.Id, l.snap.JoinCredits, l.snap.ProgramName, at, l.snap.JoinExpiry.At(at))
+		if err != nil {
 			return err
 		}
 		if s.welcome != nil {
@@ -185,7 +186,7 @@ func (s *Store) Claim(ctx context.Context, token, userID string) (beta.ClaimResu
 				return err
 			}
 		}
-		res = beta.ClaimResult{State: beta.StateClaimable, Membership: beta.Membership{
+		res = beta.ClaimResult{State: beta.StateClaimable, CreditsExpireAt: creditsExpireAt, Membership: beta.Membership{
 			ID: member.Id, ProgramName: l.snap.ProgramName, CreditsGranted: l.snap.JoinCredits, StartedAt: at, JoinExpiry: l.snap.JoinExpiry,
 		}}
 		return nil

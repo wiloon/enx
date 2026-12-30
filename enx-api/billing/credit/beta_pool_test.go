@@ -17,7 +17,8 @@ import (
 func mustGrantBeta(t *testing.T, db *gorm.DB, userID string, membershipID, amount int64, at time.Time, expiresAt *time.Time) {
 	t.Helper()
 	err := db.Transaction(func(tx *gorm.DB) error {
-		return GrantBetaTx(tx, userID, membershipID, amount, "beta", at, expiresAt)
+		_, err := GrantBetaTx(tx, userID, membershipID, amount, "beta", at, expiresAt)
+		return err
 	})
 	if err != nil {
 		t.Fatalf("setup GrantBetaTx: %v", err)

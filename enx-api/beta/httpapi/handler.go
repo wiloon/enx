@@ -126,7 +126,8 @@ func (h *Handler) Claim(c *gin.Context) {
 		"membership": gin.H{
 			"id": m.ID, "programName": m.ProgramName, "creditsGranted": m.CreditsGranted, "startedAt": m.StartedAt.UnixMilli(),
 		},
-		"creditsGranted": m.CreditsGranted,
+		"creditsGranted":  m.CreditsGranted,
+		"creditsExpireAt": res.CreditsExpireAt,
 	})
 }
 

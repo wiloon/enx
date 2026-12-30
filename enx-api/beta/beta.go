@@ -133,6 +133,9 @@ type Membership struct {
 type ClaimResult struct {
 	State      State
 	Membership Membership
+	// CreditsExpireAt is the effective pool expiry in Unix seconds, or nil
+	// when the granted credits do not expire.
+	CreditsExpireAt *int64
 	// EndReason is the account's membership end reason when the refusal was
 	// decided from a membership row. Empty on success and when no membership
 	// row exists.

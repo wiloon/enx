@@ -28,21 +28,22 @@ func effectiveBeta(account sqlitex.CreditAccount, at time.Time) int64 {
 // balance_after is the destination pool's balance. The row's idempotency key is
 // "beta:<membershipID>", so a repeated call does nothing. A user that is gone
 // or being deleted fails the grant (ErrNoUser, ErrDeletionInProgress) and the
-// caller rolls tx back.
-func GrantBetaTx(tx *gorm.DB, userID string, membershipID, amount int64, note string, at time.Time, expiresAt *time.Time) error {
+// caller rolls tx back. Returns the beta pool expiry in Unix seconds for an
+// expiring grant, and nil for a top-up or a grant already processed.
+func GrantBetaTx(tx *gorm.DB, userID string, membershipID, amount int64, note string, at time.Time, expiresAt *time.Time) (*int64, error) {
 	if amount <= 0 {
-		return fmt.Errorf("credit: GrantBetaTx amount must be positive, got %d", amount)
+		return nil, fmt.Errorf("credit: GrantBetaTx amount must be positive, got %d", amount)
 	}
 	key := fmt.Sprintf("beta:%d", membershipID)
 	if done, err := eventAlreadyProcessed(tx, key); err != nil || done {
-		return err
+		return nil, err
 	}
 	if err := checkGrantTarget(tx, userID); err != nil {
-		return err
+		return nil, err
 	}
 	nowMs := at.UnixMilli()
 	if err := ensureAccount(tx, userID, nowMs); err != nil {
-		return err
+		return nil, err
 	}
 	var account sqlitex.CreditAccount
 	total, err := LedgerWrite(tx, userID, at, func() error {
@@ -72,16 +73,18 @@ func GrantBetaTx(tx *gorm.DB, userID string, membershipID, amount int64, note st
 			}).Error
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := tx.Where("user_id = ?", userID).First(&account).Error; err != nil {
-		return err
+		return nil, err
 	}
+	var effectiveExpiry *int64
 	balanceAfter := account.TopupBalance
 	if expiresAt != nil {
 		balanceAfter = account.BetaBalance
+		effectiveExpiry = account.BetaExpiresAt
 	}
-	return insertLedgerRow(tx, sqlitex.CreditTransaction{
+	if err := insertLedgerRow(tx, sqlitex.CreditTransaction{
 		Id:                uuid.New().String(),
 		UserId:            userID,
 		Type:              TypeGrantBeta,
@@ -91,5 +94,8 @@ func GrantBetaTx(tx *gorm.DB, userID string, membershipID, amount int64, note st
 		StripeEventId:     &key,
 		Note:              note,
 		CreatedAt:         nowMs,
-	})
+	}); err != nil {
+		return nil, err
+	}
+	return effectiveExpiry, nil
 }
