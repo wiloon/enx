@@ -65,6 +65,10 @@ export default function ExplanationLanguageHelpPage() {
           <strong>Always explain in English</strong> or{' '}
           <strong>Always explain in Chinese</strong> when that button appears.
         </p>
+        <HelpScreenshot
+          file="explanation-language/lookup-switch.png"
+          caption="Word Lookup showing the English definition and the option to save English as your explanation language."
+        />
       </section>
       <section aria-labelledby="cards" className="space-y-4">
         <h2 id="cards" className="text-xl font-semibold">

@@ -1,5 +1,10 @@
 import { test, expect } from '@playwright/test'
 
+const wordPopover = {
+  file: 'get-started/word-lookup.png',
+  description: /word popover.*Chinese definition/i,
+}
+
 const guides = [
   { path: '/help', title: 'Help' },
   {
@@ -13,21 +18,30 @@ const guides = [
   {
     path: '/help/get-started',
     title: 'Get started with Catglish',
-    screenshots: [
+    placeholders: [
       'get-started/pin-extension.png',
       'get-started/enable-reading.png',
-      'get-started/word-lookup.png',
     ],
+    screenshots: [wordPopover],
   },
   {
     path: '/help/word-lookup',
     title: 'Look up words while reading',
-    screenshots: ['get-started/word-lookup.png'],
+    screenshots: [wordPopover],
   },
   {
     path: '/help/explanation-language',
     title: 'Switch explanations between Chinese and English',
-    screenshots: ['explanation-language/settings-dropdown.png'],
+    screenshots: [
+      {
+        file: 'explanation-language/settings-dropdown.png',
+        description: /Settings.*language dropdown/i,
+      },
+      {
+        file: 'explanation-language/lookup-switch.png',
+        description: /Word Lookup.*Always explain in English/i,
+      },
+    ],
   },
   { path: '/help/rephrase', title: 'Rephrase into idiomatic English' },
 ]
@@ -83,35 +97,43 @@ for (const theme of ['light', 'dark'] as const) {
               () => document.documentElement.scrollWidth <= window.innerWidth
             )
           ).toBe(true)
-          const figures = page.locator('figure[data-screenshot]')
-          await expect(figures).toHaveCount(guide.screenshots?.length ?? 0)
-          for (const [index, figure] of (await figures.all()).entries()) {
-            if (guide.screenshots) {
-              await expect(figure).toHaveAttribute(
-                'data-screenshot',
-                guide.screenshots[index]
-              )
-            }
+          const article = page.getByRole('article')
+          const figures = article.locator('figure[data-screenshot]')
+          for (const file of guide.placeholders ?? []) {
+            const figure = article.locator(`figure[data-screenshot="${file}"]`)
             await expect(figure.locator('figcaption')).toBeVisible()
-            if (!(await figure.locator('img').count())) {
-              await expect(
-                figure.getByText(/Screenshot coming soon:/)
-              ).toBeVisible()
-            }
+            await expect(
+              figure.getByText(/Screenshot coming soon:/)
+            ).toBeVisible()
           }
-          for (const image of await figures.locator('img').all()) {
+          for (const { file, description } of guide.screenshots ?? []) {
+            const figure = article.locator(`figure[data-screenshot="${file}"]`)
+            const image = figure.getByRole('img', { name: description })
+            await expect(image).toBeVisible()
             await image.scrollIntoViewIfNeeded()
+            await expect(figure.locator('figcaption')).toBeVisible()
+            await expect(
+              figure.getByText(/Screenshot coming soon:/)
+            ).toHaveCount(0)
             await expect
               .poll(() =>
-                image.evaluate(
-                  (img: HTMLImageElement) =>
+                image.evaluate((img: HTMLImageElement) => {
+                  const column = img.closest('article')!.getBoundingClientRect()
+                  const imageBox = img.getBoundingClientRect()
+                  return (
                     img.complete &&
                     img.naturalWidth > 0 &&
-                    img.naturalHeight > 0
-                )
+                    img.naturalHeight > 0 &&
+                    imageBox.left >= column.left &&
+                    imageBox.right <= column.right
+                  )
+                })
               )
               .toBe(true)
           }
+          await expect(figures).toHaveCount(
+            (guide.screenshots?.length ?? 0) + (guide.placeholders?.length ?? 0)
+          )
           await page.screenshot({
             path: `test-results/help-${guide.path.replaceAll('/', '-')}-${width}-${theme}.png`,
             animations: 'disabled',
