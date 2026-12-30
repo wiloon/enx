@@ -19,7 +19,8 @@ import {
 } from '@/lib/phraseConfirmPosition'
 import '@/index.css'
 import CurrentExplanationLanguage from './CurrentExplanationLanguage'
-import { SentencePin, useSentencePinSession } from './SentencePin'
+import { SentencePin } from './SentencePin'
+import { useSentencePinSession } from './useSentencePinSession'
 import { pinnedSentencesEnabled } from '@/config/pinnedSentences'
 import { usePanelExplanationLanguage } from '@/hooks/usePanelExplanationLanguage'
 import {
