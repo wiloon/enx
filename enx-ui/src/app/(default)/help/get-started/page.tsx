@@ -43,14 +43,11 @@ export default function GetStartedPage() {
           2. Sign in
         </h2>
         <p>
-          {/* /welcome follows the UI language choice: a plain anchor loads
-              its own document. */}
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-          <a href="/welcome">Open Welcome</a> and choose{' '}
-          <strong>Create free account</strong> if you are new, or{' '}
-          <strong>Sign in</strong> if you already have an account. After signing
-          in, you return to Welcome to continue setup. The extension uses the
-          same account.
+          Click the {SITE.name} icon in Chrome’s toolbar and choose{' '}
+          <strong>Sign in on the website</strong>. The Chrome Web Store build
+          opens catglish.com in a new tab. Finish signing in or create an
+          account there, then return to the extension. If the popup already
+          shows its reading controls, you’re signed in.
         </p>
       </section>
       <section aria-labelledby="enable" className="space-y-4">
@@ -58,9 +55,12 @@ export default function GetStartedPage() {
           3. Turn on {SITE.name} for the sample article
         </h2>
         <p>
-          Keep Welcome open with its sample article visible. Click the{' '}
-          {SITE.name} icon in Chrome’s toolbar, then choose{' '}
-          <strong>Read with {SITE.name}</strong>.
+          {/* /welcome follows the UI language choice in its own document. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a href="/welcome">Open Welcome</a> and find the sample article, or{' '}
+          <Link href="/reader/sample">open the sample article</Link> directly.
+          On the sample tab, click the {SITE.name} toolbar icon and choose{' '}
+          <strong>Read with {SITE.name}</strong> if reading is off.
         </p>
         <HelpScreenshot
           file="get-started/enable-reading.png"
@@ -87,12 +87,8 @@ export default function GetStartedPage() {
         </p>
         <p>
           <Link href="/help/word-lookup">Look up words while reading</Link> to
-          learn how to translate a sentence, close the side panel, or turn off
+          learn how to translate a sentence or selection and manage word
           underlines.
-        </p>
-        <p>
-          If you have already completed or skipped setup, Welcome may show the
-          finished page. You can still try the sample article there.
         </p>
       </section>
     </article>

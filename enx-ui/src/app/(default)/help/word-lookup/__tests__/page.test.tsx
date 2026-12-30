@@ -22,15 +22,23 @@ it('explains how to open, use and dismiss the word popover', () => {
 
 it('explains how to translate beside the article and turn off reading aids', () => {
   render(<WordLookupHelpPage />)
-  expect(screen.getByText('Translate sentence').closest('p')).toHaveTextContent(
-    /send the sentence to the side panel.*Sign in.*AI access/
+  expect(
+    screen.getByText('Sentence translation').closest('p')
+  ).toHaveTextContent(/whole sentence.*side panel/)
+  expect(
+    screen.getByText('Translate selection').closest('p')
+  ).toHaveTextContent(
+    /Select a complete sentence.*click Translate selection.*confirm.*result.*side panel/
+  )
+  expect(screen.getByText(/original article text/)).toHaveTextContent(
+    'stays in place'
   )
   expect(screen.getByText('Close side panel').closest('p')).toHaveTextContent(
     /toolbar icon.*Close side panel.*Highlight looked-up words/
   )
-  expect(
-    screen.getByText(/anonymous lookups are not saved/i)
-  ).toHaveTextContent('without an account')
+  expect(screen.getByText(/Previously looked-up words/)).toHaveTextContent(
+    'underlined'
+  )
   expect(
     screen.getByRole('link', { name: 'Get started with Catglish' })
   ).toHaveAttribute('href', '/help/get-started')

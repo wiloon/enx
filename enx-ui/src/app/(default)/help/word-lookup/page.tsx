@@ -40,9 +40,9 @@ export default function WordLookupHelpPage() {
           Open and close the word popover
         </h2>
         <p>
-          Click an English word in the supported article text to open its word
-          popover with its dictionary definition. Click another word to replace
-          the open popover with the new lookup.
+          Click an English word once in the supported article text to open its
+          word popover with a dictionary definition. Click another word to
+          replace the open popover with the new lookup.
         </p>
         <p>
           To return to reading, click the <strong>Close</strong> (×) button,
@@ -64,19 +64,8 @@ export default function WordLookupHelpPage() {
             when that control is shown.
           </li>
           <li>
-            Use <strong>中 / EN</strong> when shown to switch between Chinese
-            and English explanations. See the{' '}
-            <Link href="/help/explanation-language">Explanation language</Link>{' '}
-            guide for how the switch and saved setting work.
-          </li>
-          <li>
             Select <strong>Open in Cambridge Dictionary</strong> (book icon) to
             read the external dictionary entry in a new tab.
-          </li>
-          <li>
-            <strong>Report a problem</strong> (speech bubble icon) appears on
-            eligible definitions. Sign in to submit a dictionary report, or use
-            the support email shown when signed out.
           </li>
           <li>
             <strong>Know It</strong> appears for an eligible dictionary word
@@ -87,37 +76,42 @@ export default function WordLookupHelpPage() {
       </section>
       <section aria-labelledby="translate" className="space-y-4">
         <h2 id="translate" className="text-xl font-semibold">
-          Translate a sentence while reading
+          Translate a sentence or selection
         </h2>
         <p>
-          In the word popover, choose <strong>Translate sentence</strong> to
-          send the sentence to the side panel for translation or a simpler
-          English explanation. Sign in and make sure you have AI access to use
-          this feature. You can still read the original sentence in the article.
+          In the word popover, click <strong>Sentence translation</strong> to
+          send the whole sentence to the side panel. Catglish briefly highlights
+          the sentence in the article.
+        </p>
+        <p>
+          Select a complete sentence in the article, then click{' '}
+          <strong>Translate selection</strong> beside it to confirm. The result
+          appears in the side panel. For a short phrase within a sentence, the
+          same button can show the phrase’s meaning in context there.
+        </p>
+        <p>
+          Sign in to use AI translation. The original article text stays in
+          place while you read the result in the panel. If the panel stays
+          closed, choose <strong>Open side panel</strong> from the toolbar
+          popup.
         </p>
         <p>
           To close the panel, click the {SITE.name} toolbar icon and choose{' '}
-          <strong>Close side panel</strong> in the popup. To hide the underlines
-          on words you’ve looked up, turn off{' '}
+          <strong>Close side panel</strong> in the popup. Previously looked-up
+          words are underlined when highlighting is on. To hide them, turn off{' '}
           <strong>Highlight looked-up words</strong> in the same popup.
         </p>
       </section>
       <section aria-labelledby="account" className="space-y-4">
         <h2 id="account" className="text-xl font-semibold">
-          Look up words with or without an account
+          Look up words on the website
         </h2>
         <p>
-          On a browser where you have never signed in, you can try dictionary
-          lookups without an account, within the anonymous lookup limits. These
-          anonymous lookups are not saved. You can switch explanation languages
-          for the page. To save words to your Word List, mark them known or save
-          your language preference, sign in. If you have signed in before, sign
-          in again when your session ends.
-        </p>
-        <p>
-          If a dictionary has no definition, an AI lookup may be offered or run
-          automatically depending on your settings. AI features require a
-          signed-in account with AI access.
+          In the Chrome Web Store extension, sign in from the toolbar popup to
+          start reading. You can also use{' '}
+          <Link href="/lookup">Word Lookup</Link> on the website. See{' '}
+          <Link href="/help/explanation-language">Explanation language</Link>{' '}
+          for the website’s language controls.
         </p>
       </section>
     </article>

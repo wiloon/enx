@@ -12,17 +12,26 @@ const guides = [
     title: 'Install manually from a ZIP file',
     figures: 3,
   },
-  { path: '/help/get-started', title: 'Get started with Catglish', figures: 3 },
+  {
+    path: '/help/get-started',
+    title: 'Get started with Catglish',
+    screenshots: [
+      'get-started/pin-extension.png',
+      'get-started/enable-reading.png',
+      'get-started/word-lookup.png',
+    ],
+  },
   {
     path: '/help/word-lookup',
     title: 'Look up words while reading',
-    figures: 1,
+    screenshots: ['get-started/word-lookup.png'],
   },
   {
     path: '/help/explanation-language',
     title: 'Switch explanations between Chinese and English',
-    figures: 2,
+    screenshots: ['explanation-language/settings-dropdown.png'],
   },
+  { path: '/help/rephrase', title: 'Rephrase into idiomatic English' },
 ]
 
 for (const theme of ['light', 'dark'] as const) {
@@ -77,8 +86,16 @@ for (const theme of ['light', 'dark'] as const) {
             )
           ).toBe(true)
           const figures = page.locator('figure[data-screenshot]')
-          await expect(figures).toHaveCount(guide.figures ?? 0)
-          for (const figure of await figures.all()) {
+          await expect(figures).toHaveCount(
+            guide.screenshots?.length ?? guide.figures ?? 0
+          )
+          for (const [index, figure] of (await figures.all()).entries()) {
+            if (guide.screenshots) {
+              await expect(figure).toHaveAttribute(
+                'data-screenshot',
+                guide.screenshots[index]
+              )
+            }
             await expect(figure.locator('figcaption')).toBeVisible()
             if (!(await figure.locator('img').count())) {
               await expect(
@@ -122,6 +139,7 @@ test('the public guide links connect the two install paths and setup', async ({
     })
     .click()
   await expect(page).toHaveURL(/\/help\/install$/)
+  await expect(page.getByText(/With Enhanced protection enabled/)).toBeVisible()
   await page
     .getByRole('main')
     .getByRole('link', {
@@ -135,16 +153,33 @@ test('the public guide links connect the two install paths and setup', async ({
     .getByRole('link', { name: 'Read the getting-started guide' })
     .click()
   await expect(page).toHaveURL(/\/help\/get-started$/)
+  await page.getByRole('link', { name: 'open the sample article' }).click()
+  await expect(page).toHaveURL(/\/reader\/sample$/)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/help\/get-started$/)
   await page.getByRole('link', { name: 'Open Welcome' }).click()
   await expect(page).toHaveURL(/\/welcome$/)
   const install = page.getByRole('link', { name: 'Add to Chrome', exact: true })
   await expect(install).toBeVisible()
-  await expect(page.getByText(/With Enhanced protection enabled/)).toBeVisible()
   const offline = page.getByRole('link', {
     name: 'Install manually from a ZIP file',
   })
   await expect(offline).toBeVisible()
   await expect(offline).toHaveAttribute('target', '_blank')
+})
+
+test('the guide navigation reaches Rephrase and links to the app tool', async ({
+  page,
+}) => {
+  await page.goto('/help')
+  await page
+    .getByRole('navigation', { name: 'Help guides' })
+    .getByRole('link', { name: 'Rephrase', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/help\/rephrase$/)
+  await expect(
+    page.getByRole('link', { name: 'Open Rephrase' })
+  ).toHaveAttribute('href', '/rephrase')
 })
 
 test('word lookup is reachable from Help and Get started', async ({ page }) => {

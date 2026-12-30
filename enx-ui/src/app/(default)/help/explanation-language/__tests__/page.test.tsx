@@ -4,7 +4,7 @@ import { setRuntimeEnv } from '@/test/runtimeEnv'
 
 const text = () => document.body.textContent ?? ''
 
-it('names the h1 and the three controls that save the explanation language', () => {
+it('links the website controls that save the explanation language', () => {
   render(<ExplanationLanguageHelpPage />)
   expect(
     screen.getByRole('heading', {
@@ -14,8 +14,11 @@ it('names the h1 and the three controls that save the explanation language', () 
   ).toBeInTheDocument()
   expect(text()).toContain('Always explain in English')
   expect(text()).toContain('Always explain in Chinese')
+  expect(screen.getByRole('link', { name: 'Word Lookup' })).toHaveAttribute(
+    'href',
+    '/lookup'
+  )
   expect(text()).toContain('Explanations')
-  expect(text()).toContain('Explanation language')
   expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute(
     'href',
     '/settings'
@@ -43,32 +46,28 @@ it('says the first value comes from the browser language', () => {
   )
 })
 
-it('says English mode never falls back to Chinese', () => {
+it('distinguishes the temporary website switch from the account setting', () => {
   render(<ExplanationLanguageHelpPage />)
-  expect(text()).toContain('Chinese is never shown as a fallback')
-})
-
-it('says the popover can look a missing word up with AI', () => {
-  render(<ExplanationLanguageHelpPage />)
-  expect(text()).toContain('Look up unknown words with AI automatically')
-  expect(text()).toContain('Look up with AI')
-  expect(
-    screen.getByText(/English Wiktionary has no entry for a word/)
-  ).toHaveTextContent(
-    /word popover can look it up with AI for an account with AI access/
+  expect(screen.getByText(/current visit/)).toHaveTextContent(
+    /中 \/ EN.*current visit.*saved setting/
+  )
+  expect(screen.getByText(/New requests from the extension/)).toHaveTextContent(
+    'use the saved language'
+  )
+  expect(screen.getByText(/Existing side panel cards/)).toHaveTextContent(
+    'keep the text they already show'
   )
 })
 
-it('says the 中 / EN switch changes neither the saved setting, the Word List nor the sentence card', () => {
+it('keeps the screenshot hook for the website Settings dropdown', () => {
   render(<ExplanationLanguageHelpPage />)
-  const temporary = screen.getByText(/does not change the saved setting/)
-  expect(temporary).toHaveTextContent('中 / EN')
-  expect(temporary).toHaveTextContent(
-    /does not change side panel AI \(in-context meanings and the sentence card\) or the Word List/
+  const figures = screen.getAllByRole('figure')
+  expect(figures).toHaveLength(1)
+  expect(figures[0]).toHaveAttribute(
+    'data-screenshot',
+    'explanation-language/settings-dropdown.png'
   )
-})
-
-it('keeps one screenshot placeholder per figure', () => {
-  render(<ExplanationLanguageHelpPage />)
-  expect(document.querySelectorAll('figure').length).toBe(2)
+  expect(figures[0].querySelector('figcaption')).toHaveTextContent(
+    'Explanation language dropdown'
+  )
 })
