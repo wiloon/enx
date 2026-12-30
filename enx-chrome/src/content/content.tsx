@@ -171,6 +171,11 @@ import { savedPageKey } from '@/lib/savedPagesStore'
 import { sendToBackgroundFromPage } from '@/lib/messaging'
 import type { SelectedStartup, TargetLossEvidence } from '@/lib/learningModeActivation'
 import { selectedDocumentStartup } from './selectedDocumentStartup'
+import type {
+  ContentRequest,
+  CurrentExplanationLanguageChanged,
+  ExplanationLanguageAuthorityChanged,
+} from '@/lib/messageContract'
 
 console.log('ENX Content script loaded')
 
@@ -257,20 +262,20 @@ const wordCache: Record<string, WordData> = {}
 // with the document.
 const visitLanguage = createVisitLanguage(explanationLanguage => {
   contentScriptStore.set(explanationLanguageSwitchEnabledAtom, visitLanguage.switchEnabled())
-  // The side panel follows the tab's current language (ADR-147). No listener
-  // or a stale extension context is not an error here.
+  notifyPanelLanguage({
+    type: 'currentExplanationLanguageChanged',
+    explanationLanguage,
+    switchEnabled: visitLanguage.switchEnabled(),
+  })
+})
+
+function notifyPanelLanguage(message: CurrentExplanationLanguageChanged | ExplanationLanguageAuthorityChanged) {
   try {
-    void Promise.resolve(
-      chrome.runtime.sendMessage({
-        type: 'currentExplanationLanguageChanged',
-        explanationLanguage,
-        switchEnabled: visitLanguage.switchEnabled(),
-      })
-    ).catch(() => {})
+    void Promise.resolve(chrome.runtime.sendMessage(message)).catch(() => {})
   } catch {
     // Orphaned content script: nobody to tell.
   }
-})
+}
 // ADR-095: set by each run from the worker's answer; 'anonymous' only while
 // the browser has never signed in.
 let runAccess: LearningAccess = 'signed-in'
@@ -1164,6 +1169,11 @@ export const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) =>
 
 // Browser events enter the article-choice controller; its core rules live in lib/.
 let choiceToken = learningModeOwner.generation()
+let choiceSelected: typeof selectedSession
+const discardChoiceSelection = () => {
+  choiceSelected?.startup.stop()
+  choiceSelected = undefined
+}
 const articleChoice = createPageArticleChoice({
   document,
   storage: chrome.storage.local,
@@ -1173,15 +1183,29 @@ const articleChoice = createPageArticleChoice({
     !standDown.isStoodDown() &&
     articleChoiceAvailable(window.location, siteOrigins),
   mode: {
-    isOn: () => session !== null,
+    isOn: () => session !== null || selectedSession?.ready === true,
     stop: () => {
+      if (selectedSession?.ready) choiceSelected = selectedSession
       choiceToken = learningModeOwner.authorize()
       endReading()
     },
-    enable: async () => {
-      const outcome = await runLearningMode(reportStatus, choiceToken)
-      if (!outcome.ok) throw new EnableFailedError(outcome.reason)
+    enable: enableArticleChoice,
+    resume: async () => {
+      const retained = choiceSelected?.startup
+      if (!retained) return enableArticleChoice()
+      const valid = learningModeOwner.isCurrent(choiceToken) && retained.recheck().valid
+      discardChoiceSelection()
+      if (!valid) return
+      const { startup, selection, resolve, target } = retained.binding()
+      if (!target) return
+      const token = choiceToken
+      const metadata = captureRunAttempt(token, true)
+      await startSelectedSession(
+        token, { ...startup, generation: token }, selection, resolve,
+        () => metadata().currentness === 'current', target
+      )
     },
+    abandon: discardChoiceSelection,
   },
   share: {
     enabled: async () => (await getArticleChoiceSharing()) === true,
@@ -1190,6 +1214,12 @@ const articleChoice = createPageArticleChoice({
       sendToBackground({ type: 'submitArticleChoice', articleChoice }),
   },
 })
+
+async function enableArticleChoice() {
+  discardChoiceSelection()
+  const outcome = await runLearningMode(reportStatus, choiceToken)
+  if (!outcome.ok) throw new EnableFailedError(outcome.reason)
+}
 
 // Process article content and add word highlighting. `isCurrent` (SPA
 // auto-rebuild, ADR-011 Decision 6) is checked at every await boundary so a
@@ -2117,11 +2147,98 @@ const captureRunAttempt = (
 let selectedSession: {
   startup: ReturnType<typeof selectedDocumentStartup>
   pending: boolean
+  ready: boolean
 } | undefined
+
+async function startSelectedSession(
+  token: number,
+  binding: Parameters<typeof selectedDocumentStartup>[0],
+  selection: Parameters<typeof selectedDocumentStartup>[1],
+  resolve: Parameters<typeof selectedDocumentStartup>[2],
+  isAttemptCurrent: () => boolean,
+  retained?: Parameters<typeof selectedDocumentStartup>[5]
+) {
+  if (!learningModeOwner.canStart(token)) return failed('no-article-node')
+  const selected: NonNullable<typeof selectedSession> = {
+    pending: true,
+    ready: false,
+    startup: selectedDocumentStartup(binding, selection, resolve,
+      () => !selected.pending || isAttemptCurrent(),
+      (): TargetLossEvidence | undefined => {
+        if (choiceSelected === selected) {
+          selected.startup.stop()
+          return
+        }
+        if (!learningModeOwner.isCurrent(token)) return
+        const before = readActivationEvidence(activationScope)
+        selectedSession = undefined
+        if (selected.ready) notifyPanelLanguage({ type: 'explanationLanguageAuthorityChanged' })
+        learningModeOwner.authorize()
+        const after = readActivationEvidence(activationScope)
+        const targetLoss = before && after ? { before, after } : undefined
+        reportStatus({ status: 'off' }, targetLoss)
+        return targetLoss
+      }, retained
+    ),
+  }
+  selectedSession = selected
+  const outcome = await learningModeOwner.start(token, {
+    start: selected.startup.start,
+    stop: () => {
+      if (choiceSelected === selected) selected.startup.pause()
+      else selected.startup.stop()
+      if (selectedSession !== selected) return
+      selectedSession = undefined
+      if (selected.ready) notifyPanelLanguage({ type: 'explanationLanguageAuthorityChanged' })
+      if (currentStatus.status !== 'off') reportStatus({ status: 'off' })
+    },
+  }).catch(() => failed('error'))
+  selected.pending = false
+  if (outcome.ok && isAttemptCurrent()) {
+    selected.ready = true
+    notifyPanelLanguage({ type: 'explanationLanguageAuthorityChanged' })
+  } else {
+    selected.startup.stop()
+    if (selectedSession === selected) selectedSession = undefined
+  }
+  if (isAttemptCurrent()) {
+    reportStatus(retained && !outcome.ok ? { status: 'off' } : statusForOutcome(outcome))
+  }
+  return outcome
+}
 const childKey = ({ topDocumentId, activationId, generation }: SelectedStartup) =>
   JSON.stringify([topDocumentId, activationId, generation])
 const pendingChildren = new Set<string>()
 let activeChild: { key: string; generation: number; token: number } | undefined
+
+type LanguageRequest = Extract<ContentRequest, { action:
+  'getCurrentExplanationLanguage' | 'setCurrentExplanationLanguage' | 'refreshExplanationLanguagePreferences'
+}> & { startup?: SelectedStartup }
+
+const activeLanguageChild = () => selectedSession?.ready && selectedSession.startup.recheck().valid
+  ? selectedSession
+  : undefined
+
+async function answerLanguageRequest(request: LanguageRequest) {
+  if (request.startup && (activeChild?.key !== childKey(request.startup) ||
+      !learningModeOwner.isCurrent(activeChild.token))) return undefined
+
+  for (let child = activeLanguageChild(); child; child = activeLanguageChild()) {
+    const { target, startup } = child.startup.binding()
+    if (!target) break
+    const forwarded = { ...request, startup }
+    const result = await child.startup.relay(target.documentId, forwarded)
+    const response = 'ok' in result && result.ok ? result.reply : undefined
+    if (request.action === 'setCurrentExplanationLanguage') return response
+    if (child !== activeLanguageChild()) continue
+    return request.action === 'getCurrentExplanationLanguage'
+      ? { ...(response as object | undefined), documentId: target.documentId }
+      : response
+  }
+  return request.action === 'refreshExplanationLanguagePreferences'
+    ? refreshExplanationLanguagePreferences()
+    : answerCurrentLanguageRequest(request, visitLanguage)
+}
 
 async function startSelectedChild(startup: SelectedStartup): Promise<EnableOutcome> {
   const rejected = failed('no-article-node')
@@ -2296,27 +2413,9 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         ? request.selectedTopDocumentId : undefined
       const resolve = adapter.resolveSelectedDocument
       const selection = topDocumentId && activation && resolve ? resolve() : undefined
-      const selected: typeof selectedSession = selection?.eligible && topDocumentId && activation && resolve
-        ? {
-            pending: true,
-            startup: selectedDocumentStartup(
-              { topDocumentId, activationId: activation.id, generation: token },
-              selection.selection, resolve,
-              () => selected?.pending === false || metadata().currentness === 'current',
-              () => {
-                if (!learningModeOwner.isCurrent(token)) return
-                const before = readActivationEvidence(activationScope)
-                selectedSession = undefined
-                learningModeOwner.authorize()
-                const after = readActivationEvidence(activationScope)
-                const targetLoss = before && after ? { before, after } : undefined
-                reportStatus({ status: 'off' }, targetLoss)
-                return targetLoss
-              }
-            ),
-          }
-        : undefined
-      const unsupportedReason = selected ? undefined : adapter.pageSupport?.(window.location)
+      const binding = selection?.eligible && topDocumentId && activation
+        ? { topDocumentId, activationId: activation.id, generation: token } : undefined
+      const unsupportedReason = binding ? undefined : adapter.pageSupport?.(window.location)
       if (unsupportedReason) {
         sendResponse({
           success: false,
@@ -2327,28 +2426,13 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         break
       }
 
-      if (selected) selectedSession = selected
-      const run = selected
-        ? learningModeOwner.start(token, {
-            start: selected.startup.start,
-            stop: () => {
-              selected.startup.stop()
-              if (selectedSession !== selected) return
-              selectedSession = undefined
-              if (currentStatus.status !== 'off') reportStatus({ status: 'off' })
-            },
-          }).catch(() => failed('error'))
+      const run = binding && selection && resolve
+        ? startSelectedSession(token, binding, selection.selection, resolve,
+            () => metadata().currentness === 'current')
         : runLearningMode(reportStatus, token)
       run
         .then(outcome => {
           const receipt = metadata()
-          if (selected) {
-            selected.pending = false
-            if (!outcome.ok) selected.startup.stop()
-          }
-          if (selected && receipt.currentness === 'current') {
-            reportStatus(statusForOutcome(outcome))
-          }
           // A failed run used to answer success:true, so the popup showed
           // "completed" over a page with nothing highlighted.
           sendResponse(
@@ -2414,13 +2498,10 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     }
 
     case 'refreshExplanationLanguagePreferences':
-      void refreshExplanationLanguagePreferences().then(sendResponse)
-      return true
-
     case 'getCurrentExplanationLanguage':
     case 'setCurrentExplanationLanguage':
-      sendResponse(answerCurrentLanguageRequest(request, visitLanguage))
-      break
+      void answerLanguageRequest(request).then(sendResponse)
+      return true
 
     case 'getLearningModeStatus': {
       const targetLoss = selectedSession?.startup.recheck().targetLoss

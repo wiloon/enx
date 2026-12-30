@@ -3,6 +3,13 @@ import {
   asExplanationLanguage,
   type ExplanationLanguage,
 } from '@/lib/assumedExplanationLanguage'
+import type { CurrentExplanationLanguageChanged, ExplanationLanguageAuthorityChanged } from '@/lib/messageContract'
+import { sendToTab } from '@/lib/messaging'
+
+type Snapshot = {
+  current: ExplanationLanguage | undefined
+  switchEnabled: boolean | undefined
+}
 
 // The panel's view of its tab's current explanation language (ADR-147). The
 // content script owns the value; this holds only what it last said. Undefined
@@ -14,6 +21,9 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
   const currentRef = useRef<ExplanationLanguage | undefined>(undefined)
   const switchEnabledRef = useRef<boolean | undefined>(undefined)
   const readId = useRef(0)
+  const latestRead = useRef<Promise<Snapshot> | undefined>(undefined)
+  // Unknown until frame 0 answers. Null means frame 0 owns the language.
+  const authority = useRef<string | null | undefined>(undefined)
   // A click on a tab nobody listens on only changes the display. Until a read
   // answers, the tab may still turn out to listen.
   const reachable = useRef<'unknown' | 'yes' | 'no'>('unknown')
@@ -36,11 +46,10 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
     (language: ExplanationLanguage) => {
       if (tabId === undefined) return
       const reading = readId.current
-      chrome.tabs
-        .sendMessage(tabId, {
-          action: 'setCurrentExplanationLanguage',
-          explanationLanguage: language,
-        })
+      sendToTab(tabId, {
+        action: 'setCurrentExplanationLanguage',
+        explanationLanguage: language,
+      }, { frameId: 0 })
         .catch(() => {
           if (reading === readId.current) reachable.current = 'no'
         })
@@ -50,22 +59,21 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
 
   const invalidateReads = useCallback(() => {
     readId.current++
+    latestRead.current = undefined
+    authority.current = undefined
   }, [])
 
   // Account loss drops an in-flight tab read and the previous account's snapshot.
   const reset = useCallback(() => {
-    readId.current++
+    invalidateReads()
     unsent.current = undefined
     reachable.current = 'unknown'
     updateCurrent(undefined)
     updateSwitchEnabled(undefined)
     setInitialized(tabId === undefined)
-  }, [tabId, updateCurrent, updateSwitchEnabled])
+  }, [tabId, invalidateReads, updateCurrent, updateSwitchEnabled])
 
-  const refresh = useCallback((): Promise<{
-    current: ExplanationLanguage | undefined
-    switchEnabled: boolean | undefined
-  }> => {
+  const refresh = useCallback((): Promise<Snapshot> => {
     const snapshot = () => ({
       current: currentRef.current,
       switchEnabled: switchEnabledRef.current,
@@ -75,18 +83,18 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
     }
     const started = broadcastGeneration.current
     const reading = ++readId.current
+    const currentSnapshot = async () => {
+      await latestRead.current
+      return snapshot()
+    }
     reachable.current = 'unknown'
-    return chrome.tabs
-      .sendMessage(tabId, {
-        action: 'getCurrentExplanationLanguage',
-      })
+    const pending: Promise<Snapshot> = sendToTab(tabId, {
+      action: 'getCurrentExplanationLanguage',
+    }, { frameId: 0 })
       .then(
-        (
-          response:
-            | { explanationLanguage?: unknown; switchEnabled?: boolean }
-            | undefined
-        ) => {
-          if (reading !== readId.current) return snapshot()
+        response => {
+          if (reading !== readId.current) return currentSnapshot()
+          authority.current = response?.documentId ?? null
           // Reachability holds even when a newer value makes this read stale.
           reachable.current = 'yes'
           setInitialized(true)
@@ -103,7 +111,8 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
           return { current: nextCurrent, switchEnabled: response?.switchEnabled }
         },
         () => {
-          if (reading !== readId.current) return snapshot()
+          if (reading !== readId.current) return currentSnapshot()
+          authority.current = null
           reachable.current = 'no'
           setInitialized(true)
           if (started !== broadcastGeneration.current) return snapshot()
@@ -115,6 +124,11 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
           return { current: undefined, switchEnabled: undefined }
         }
       )
+    latestRead.current = pending
+    void pending.then(() => {
+      if (latestRead.current === pending) latestRead.current = undefined
+    })
+    return pending
   }, [tabId, sendSet, updateCurrent, updateSwitchEnabled])
 
   useEffect(() => {
@@ -134,11 +148,23 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
     }
     // Listens only: the background is the one replier to runtime messages.
     const onMessage = (
-      message: { type?: string; explanationLanguage?: unknown; switchEnabled?: boolean },
-      sender: { tab?: { id?: number } }
+      message: CurrentExplanationLanguageChanged | ExplanationLanguageAuthorityChanged,
+      sender: chrome.runtime.MessageSender
     ) => {
-      if (message?.type !== 'currentExplanationLanguageChanged') return
       if (sender?.tab?.id !== tabId) return
+      const frameId = sender.frameId ?? 0
+      if (message?.type === 'explanationLanguageAuthorityChanged' && frameId === 0) {
+        reset()
+        void refresh()
+        return
+      }
+      if (message?.type !== 'currentExplanationLanguageChanged') return
+      if (sender.frameId !== undefined && authority.current === undefined) {
+        // A language change can arrive after the in-flight authority read sampled it.
+        void refresh()
+        return
+      }
+      if (frameId === 0 ? typeof authority.current === 'string' : authority.current !== sender.documentId) return
       const language = asExplanationLanguage(message.explanationLanguage)
       if (message.switchEnabled !== undefined) updateSwitchEnabled(message.switchEnabled)
       setInitialized(true)
@@ -158,7 +184,7 @@ export const useCurrentExplanationLanguage = (tabId: number | undefined) => {
       chrome.tabs.onUpdated.removeListener(onUpdated)
       chrome.runtime.onMessage.removeListener(onMessage)
     }
-  }, [tabId, refresh, updateCurrent, updateSwitchEnabled, invalidateReads])
+  }, [tabId, refresh, reset, updateCurrent, updateSwitchEnabled, invalidateReads])
 
   const choose = useCallback(
     (language: ExplanationLanguage) => {

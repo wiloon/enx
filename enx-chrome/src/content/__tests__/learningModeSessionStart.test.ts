@@ -224,16 +224,16 @@ async function loadWorker() {
   }
 }
 
-async function selectedStartupHarness() {
+async function selectedStartupHarness(loadPage = load) {
   const { iframe, child } = selectFrame()
   const resolveSelection = mockResolveSelected!
   mockResolveSelected = jest.fn(resolveSelection)
   grantBootstrapIntent('set')
-  const top = await load()
+  const top = await loadPage()
   const scope = globalThis as ActivationDocumentScope
   const topOwner = scope.enxActivationOwner
   grantBootstrapIntent('set')
-  const frame = await load()
+  const frame = await loadPage()
   scope.enxActivationOwner = topOwner
   ;(chrome.action.getUserSettings as jest.Mock).mockResolvedValue({ isOnToolbar: true })
   const badge = jest.mocked(chrome.action.setBadgeText).mockClear()
@@ -307,8 +307,8 @@ async function selectedStartupHarness() {
 const popupAction = (harness: Awaited<ReturnType<typeof selectedStartupHarness>>, operation?: 'observe') =>
   captureLearningModeAction({ tabId: 7, source: 'popup' }, harness.sendActivation, operation)
 
-async function readySelectedSession() {
-  const harness = await selectedStartupHarness()
+async function readySelectedSession(loadPage = load) {
+  const harness = await selectedStartupHarness(loadPage)
   const action = popupAction(harness)
   releaseChoice()
   const running = action.complete()
@@ -319,6 +319,87 @@ async function readySelectedSession() {
   await harness.restartWorker()
   return harness
 }
+
+const escapeArticlePicker = () =>
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+
+it.each(['complete', 'stop', 'enable'])('waits for the same child on Escape and honors the winning action (%s)', async winner => {
+  const harness = await readySelectedSession(() => loadContentScript({}))
+  const previous = harness.startup
+  const reply = deferred<void>()
+  const started = deferred<unknown>()
+  const send = harness.relays.getMockImplementation()!
+  harness.relays.mockImplementation(async (...args) => {
+    const result = await send(...args)
+    if (args[1].action === 'startSelectedChild') {
+      started.resolve(result)
+      await reply.promise
+    }
+    return result
+  })
+  await expect(harness.top({ action: 'chooseArticle' })).resolves.toMatchObject({ success: true })
+  await settle()
+  expect(harness.relays).toHaveBeenCalledWith(7, {
+    action: 'cancelSelectedChild', startup: previous,
+  }, { documentId: 'child' })
+  harness.badge.mockClear()
+  escapeArticlePicker()
+  await settle()
+  const restarts = harness.relays.mock.calls.filter(([, message]) =>
+    message.action === 'startSelectedChild').slice(1)
+  expect(restarts).toEqual([[7, {
+    action: 'startSelectedChild', startup: {
+      generation: harness.startup.generation,
+      activationId: previous.activationId,
+      topDocumentId: previous.topDocumentId,
+    },
+  }, { documentId: 'child' }]])
+  await expect(started.promise).resolves.toMatchObject({ ok: true })
+  expect(harness.startup.generation).toBeGreaterThan(previous.generation)
+  await expect(harness.top({ action: 'getLearningModeStatus' })).resolves.toMatchObject({
+    status: { status: 'off' },
+  })
+  expect(harness.badge).not.toHaveBeenCalled()
+  if (winner !== 'complete') {
+    await harness.top({ action: winner === 'stop' ? 'enxStop' : 'enxRun' })
+    await settle()
+    harness.badge.mockClear()
+  }
+  reply.resolve()
+  await settle()
+  await expect(harness.top({ action: 'getLearningModeStatus' })).resolves.toMatchObject({
+    status: { status: winner === 'stop' ? 'off' : 'ready' },
+  })
+  expect(harness.badge.mock.calls).toEqual(winner === 'complete' ? [[{ tabId: 7, text: '✓' }]] : [])
+})
+
+it.each(['replacement', 'hidden', 'removal', 'navigation', 'deselection'])(
+  'leaves learning mode off on Escape after picker target loss (%s)', async loss => {
+    const { top, iframe, relays } = await readySelectedSession(() => loadContentScript({}))
+    await top({ action: 'chooseArticle' })
+    const resolve = jest.mocked(mockResolveSelected!)
+    if (loss === 'replacement') {
+      const replacement = iframe.cloneNode() as HTMLIFrameElement
+      iframe.replaceWith(replacement)
+      resolve.mockReturnValue({ eligible: true, selection: { iframe: replacement, document: replacement.contentDocument! } })
+    } else if (loss === 'hidden') {
+      iframe.hidden = true
+      await flush()
+      iframe.hidden = false
+    } else if (loss === 'removal') {
+      iframe.remove()
+    } else if (loss === 'navigation') {
+      Object.defineProperty(iframe, 'contentDocument', { value: document.implementation.createHTMLDocument() })
+      iframe.dispatchEvent(new Event('load'))
+    } else {
+      resolve.mockReturnValue({ eligible: true, selection: null })
+    }
+    escapeArticlePicker()
+    await settle()
+    expect(relays.mock.calls.filter(([, message]) => message.action === 'startSelectedChild')).toHaveLength(1)
+    await expect(top({ action: 'getLearningModeStatus' })).resolves.toMatchObject({ status: { status: 'off' } })
+  }
+)
 
 it('keeps the selected child ready across a same-document parent navigation', async () => {
   const harness = await readySelectedSession()
@@ -336,6 +417,26 @@ it('keeps the selected child ready across a same-document parent navigation', as
   expect(harness.relays).not.toHaveBeenCalledWith(7, {
     action: 'cancelSelectedChild', startup: harness.startup,
   }, { documentId: 'child' })
+})
+
+it('routes language reads, choices and preference refresh through the live selected document', async () => {
+  const harness = await readySelectedSession()
+  const set = (explanationLanguage: string) => harness.top({
+    action: 'setCurrentExplanationLanguage', explanationLanguage,
+  })
+  const get = () => harness.top({ action: 'getCurrentExplanationLanguage' })
+  const refresh = { action: 'refreshExplanationLanguagePreferences' }
+  await set('en')
+  await expect(get()).resolves.toMatchObject({ explanationLanguage: 'en', documentId: 'child' })
+  await harness.top(refresh)
+  expect(harness.relays).toHaveBeenCalledWith(7, expect.objectContaining(refresh), { documentId: 'child' })
+  expect(harness.relays).toHaveBeenCalledWith(7, expect.objectContaining({
+    action: 'setCurrentExplanationLanguage', explanationLanguage: 'en',
+  }), { documentId: 'child' })
+  jest.mocked(mockResolveSelected!).mockReturnValue({ eligible: true, selection: null })
+  await expect(get()).resolves.toEqual({ switchEnabled: true })
+  await set('zh-Hans')
+  await expect(get()).resolves.toMatchObject({ explanationLanguage: 'zh-Hans' })
 })
 
 it('returns off on the first popup read of a lost child without waiting for its stop', async () => {

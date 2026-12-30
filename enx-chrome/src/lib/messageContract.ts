@@ -584,7 +584,7 @@ export interface ContentExchanges {
   >
   getCurrentExplanationLanguage: Exchange<
     ByAction<'getCurrentExplanationLanguage'>,
-    { explanationLanguage?: ExplanationLanguage; switchEnabled?: boolean }
+    { explanationLanguage?: ExplanationLanguage; switchEnabled?: boolean; documentId?: string }
   >
   setCurrentExplanationLanguage: Exchange<
     ByAction<
@@ -620,6 +620,10 @@ export type CurrentExplanationLanguageChanged = {
   switchEnabled?: boolean
 }
 
+export type ExplanationLanguageAuthorityChanged = {
+  type: 'explanationLanguageAuthorityChanged'
+}
+
 export type StopPronunciationNotice = {
   type: 'stopPronunciation'
   tabId?: number
@@ -630,6 +634,7 @@ export type SidePanelNotice =
   | AccountInvalidatedMessage
   | BackgroundExchanges['markKnown']['request']
   | CurrentExplanationLanguageChanged
+  | ExplanationLanguageAuthorityChanged
   | StopPronunciationNotice
 
 export interface ReadingDocument {
