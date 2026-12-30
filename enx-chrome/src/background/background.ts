@@ -130,7 +130,7 @@ import {
 } from '@/lib/enableLearningMode'
 import { sendToTab } from '@/lib/messaging'
 import { createLearningModeActivation } from './learningModeActivation'
-import { chromeExactDocumentBrowser, handleExactDocumentOperation } from './documentOperations'
+import { authorizeSelectedChild, chromeExactDocumentBrowser, handleExactDocumentOperation } from './documentOperations'
 import {
   learningModeShortcut,
   runLearningModeCommand,
@@ -1920,6 +1920,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         case 'injectExactDocument':
         case 'relayExactDocument':
           return await handleExactDocumentOperation(request, sender)
+
+        case 'authorizeSelectedChild':
+          return await authorizeSelectedChild(request.startup, sender)
 
         case 'hello':
           return { success: true, message: 'Hello from ENX background!' }

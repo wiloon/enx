@@ -1,5 +1,7 @@
 import { grantBootstrapIntent } from '@/lib/grantBootstrap'
-import { requiredManifestContentScriptFiles } from '@/lib/enableLearningMode'
+import { sendToTab } from '@/lib/messaging'
+import type { SelectedStartup } from '@/lib/learningModeActivation'
+import { isNoReceiverError, requiredManifestContentScriptFiles } from '@/lib/enableLearningMode'
 import {
   DOCUMENT_DISCOVERY_MARKER,
   readDocumentDiscoveryMarker,
@@ -25,6 +27,25 @@ export interface ExactDocumentSender {
   tab?: { id?: number }
   frameId?: number
   documentId?: string
+}
+
+export async function authorizeSelectedChild(
+  startup: SelectedStartup | undefined,
+  sender: ExactDocumentSender
+) {
+  const tabId = senderTabId(sender.tab?.id)
+  const { frameId } = sender
+  const documentId = childId(sender.documentId)
+  if (
+    tabId === undefined ||
+    frameId === undefined || !Number.isInteger(frameId) || frameId <= 0 ||
+    !documentId || !startup || !childId(startup.topDocumentId)
+  ) return { allowed: false }
+  // Frame 0 owns the generation even when the worker has just restarted.
+  const reply = await sendToTab(tabId, {
+    action: 'validateSelectedChild', startup, documentId, frameId,
+  }, { documentId: startup.topDocumentId }).catch(() => undefined)
+  return { allowed: reply?.allowed === true }
 }
 
 export interface ExactDocumentBrowser {
@@ -348,11 +369,11 @@ async function relay(
       ...binding,
       reply,
     }
-  } catch {
+  } catch (error) {
     return {
       ok: false,
       operation: 'relay',
-      reason: 'relay-failed',
+      reason: isNoReceiverError(error) ? 'no-receiver' : 'relay-failed',
       ...binding,
     }
   }

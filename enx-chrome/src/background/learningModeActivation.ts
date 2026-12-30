@@ -35,6 +35,8 @@ interface Action {
   url?: string
   discoveryDenied?: boolean
   completion?: Promise<ActivationOutcome>
+  cancelStartup?: () => Promise<unknown>
+  publishedSelectedStatus?: boolean
 }
 
 const cancelledOutcome: ActivationOutcome = { kind: 'cancelled' }
@@ -60,12 +62,20 @@ export function createLearningModeActivation(
   const switches = new Map<number, number>()
   const unbound = new Map<Action, Promise<number | undefined>>()
   const cancelled = new Set<string>()
+  const cancellationKey = (id: string, popupDocumentId?: string) =>
+    JSON.stringify([id, popupDocumentId])
+  const dropAction = (id: string) => {
+    const action = actions.get(id)
+    actions.delete(id)
+    void action?.cancelStartup?.().catch(() => {})
+    return action !== undefined
+  }
 
   const invalidateTab = (tabId: number, id?: string, order = ++sequence) => {
     const previous = tabs.get(tabId)?.id
-    if (previous !== undefined) actions.delete(previous)
+    if (previous !== undefined && previous !== id) dropAction(previous)
     for (const [key, action] of actions) {
-      if (action.tabId === tabId && action.order < order) actions.delete(key)
+      if (action.tabId === tabId && action.order < order) dropAction(key)
     }
     tabs.set(tabId, { order, id })
   }
@@ -101,7 +111,7 @@ export function createLearningModeActivation(
     popupDocumentId?: string,
     observing = false
   ) => {
-    if (cancelled.delete(id)) return
+    if (cancelled.delete(cancellationKey(id, popupDocumentId))) return
     const action: Action = {
       order: ++sequence,
       windowId: origin.windowId,
@@ -259,7 +269,8 @@ export function createLearningModeActivation(
   const enable = async (
     id: string,
     action: Action,
-    correlate: boolean
+    correlate: boolean,
+    admitSelected = false
   ): Promise<ActivationOutcome> => {
     const { tabId, documentId, approval } = action
     if (tabId === undefined || !documentId || !approval) {
@@ -269,15 +280,21 @@ export function createLearningModeActivation(
     // check after it can revoke a message already in flight.
     const dispatch = () =>
       whenCurrent(id, action, async (): Promise<ActivationOutcome> => {
+        if (admitSelected) {
+          action.cancelStartup = async () => sendToTab(
+            tabId, { action: 'cancelSelectedStartup', activationId: id }, { documentId }
+          )
+        }
         const response = await sendToTab(
           tabId,
           {
             action: 'activateLearningMode',
             approval,
             ...(correlate && { activationId: id }),
+            ...(admitSelected && { selectedTopDocumentId: documentId }),
           },
           { documentId }
-        )
+        ).finally(() => { action.cancelStartup = undefined })
         if (!response) return transportFailure
         return response.success
           ? { kind: 'success', response }
@@ -405,7 +422,7 @@ export function createLearningModeActivation(
           action.tabId !== tabId &&
           (action.windowId === undefined || action.windowId === windowId)
         ) {
-          actions.delete(id)
+          dropAction(id)
         }
       }
     },
@@ -414,11 +431,16 @@ export function createLearningModeActivation(
       popupDocumentId?: string
     ): Promise<ActivationReply> {
       const { id, operation } = request
+      const existing = actions.get(id)
+      if (existing?.popupDocumentId && existing.popupDocumentId !== popupDocumentId) {
+        return { identity: 'invalid' }
+      }
       if (operation === 'invalidate') {
-        if (!actions.delete(id)) cancelled.add(id)
+        if (!dropAction(id)) cancelled.add(cancellationKey(id, popupDocumentId))
         return {}
       }
       if (operation === 'capture' || operation === 'observe') {
+        if (existing) return { identity: 'invalid' }
         const failure = await capture(
           id, request.origin, popupDocumentId, operation === 'observe'
         )
@@ -447,8 +469,9 @@ export function createLearningModeActivation(
       }
       if (operation !== 'complete' && operation !== 'publish')
         return { epoch, identity, url: action.url }
+      const admitSelected = !action.observing && !!action.popupDocumentId
       if (operation === 'complete')
-        action.completion ??= enable(id, action, true)
+        action.completion ??= enable(id, action, true, admitSelected)
       const outcome = (await action.completion) ?? cancelledOutcome
       const reported =
         operation === 'publish' && request.transportFailed
@@ -459,11 +482,19 @@ export function createLearningModeActivation(
       const published = await whenCurrent(
         id,
         action,
-        (): ActivationReply => ({
-          epoch,
-          identity,
-          result: { ...reported, eligibility: checked },
-        }),
+        (): ActivationReply => {
+          const response = outcome.kind === 'cancelled' ? undefined : outcome.response
+          const status = response?.selectedStatus
+          if (
+            admitSelected && checked === 'document' && action.tabId !== undefined &&
+            !action.publishedSelectedStatus && response?.attemptId && status &&
+            (status.status === 'ready') === (outcome.kind === 'success')
+          ) {
+            action.publishedSelectedStatus = true
+            void showOnBadge?.(action.tabId, status).catch(() => {})
+          }
+          return { epoch, identity, result: { ...reported, eligibility: checked } }
+        },
         async () => {
           checked = await eligibility(
             id,

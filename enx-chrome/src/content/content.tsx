@@ -77,6 +77,7 @@ import {
 } from '@/lib/extensionPresence'
 import {
   runWithStatus,
+  statusForOutcome,
   withoutErrorBadge,
   type LearningModeStatus,
 } from '@/lib/learningModeStatus'
@@ -168,6 +169,8 @@ import ReadingPositionPrompt from '@/components/ReadingPositionPrompt'
 import ReadingPositionNotice from '@/components/ReadingPositionNotice'
 import { savedPageKey } from '@/lib/savedPagesStore'
 import { sendToBackgroundFromPage } from '@/lib/messaging'
+import type { SelectedStartup } from '@/lib/learningModeActivation'
+import { selectedDocumentStartup } from './selectedDocumentStartup'
 
 console.log('ENX Content script loaded')
 
@@ -594,6 +597,7 @@ const reportStatus = (status: LearningModeStatus) => {
   const generation = learningModeOwner.generation()
   currentStatus = status
   stampLearningMode(document, window.location, config.uiOrigins, status)
+  if (window.parent !== window) return
   void sendToBackground({ type: 'learningModeStatus', status }).then(
     response => {
       if (learningModeOwner.isCurrent(generation) && response.showPinHint) {
@@ -1204,13 +1208,15 @@ const articleChoice = createPageArticleChoice({
 const processArticleContent = async (opts: {
   session: LearningModeSession
   isCurrent?: () => boolean
+  validateStartup?: () => Promise<boolean>
   onArticleFound?: () => void
   onReadingPositionOpened?: () => void
 }): Promise<EnableOutcome> => {
   const isSpaRebuild = opts.isCurrent !== undefined
   const { session: mine } = opts
   const superseded = () =>
-    standDown.isStoodDown() || (isSpaRebuild && !opts.isCurrent!())
+    standDown.isStoodDown() || (isSpaRebuild && !opts.isCurrent!()) ||
+    (opts.validateStartup !== undefined && !mine.isActive())
   const stale = () => superseded() || !mine.isActive()
 
   // A user re-triggering enxRun on an already-processing page is a no-op; a
@@ -1313,6 +1319,7 @@ const processArticleContent = async (opts: {
     // block below stays synchronous (ADR-011 Decision 3: word-data lookup
     // always runs; only the highlight paint is gated).
     await highlightPreference.load()
+    if (opts.validateStartup && !(await opts.validateStartup())) return ENABLE_OK
 
     // Paint and article setup are synchronous with this guard, so a queued
     // navigation can't interleave before the resume request starts.
@@ -1855,7 +1862,8 @@ const spaRebuilder = createSpaRebuilder({
 // later SPA rebuilds always report through reportStatus.
 const enableEnx = async (
   report: (status: LearningModeStatus) => void,
-  onReadingPositionOpened: () => void
+  onReadingPositionOpened: () => void,
+  validateStartup?: () => Promise<boolean>
 ): Promise<EnableOutcome> => {
   // Before anything paints: an orphan beside this script tears down now.
   standDown.announce()
@@ -1907,6 +1915,7 @@ const enableEnx = async (
   })
   session = mine
   await articleChoice.ready
+  if (validateStartup && !(await validateStartup())) return ENABLE_OK
   if (standDown.isStoodDown() || !mine.isActive()) return ENABLE_OK
 
   // On a 'spa' site (X, RSSX), re-run automatically when the user switches
@@ -1931,6 +1940,7 @@ const enableEnx = async (
             isCurrent,
             onArticleFound,
             onReadingPositionOpened,
+            validateStartup,
           }),
         report,
         isRunCurrent
@@ -2007,10 +2017,11 @@ const standDownOrphan = () => {
 // The enable path shared by the popup's enxRun and adr-039 auto-enable.
 const runLearningMode = (
   report: (status: LearningModeStatus) => void = reportStatus,
-  token = learningModeOwner.authorize()
+  token = learningModeOwner.authorize(),
+  validateStartup?: () => Promise<boolean>
 ): Promise<EnableOutcome> => {
   // ADR-154: ordinary activation belongs to the top document.
-  if (window.parent !== window)
+  if (window.parent !== window && !validateStartup)
     return Promise.resolve(failed('unsupported-page'))
   // ADR-010 Decision 7 (G2): "enable once" becomes "re-arm". On an
   // already-enabled page (e.g. X after an in-page navigation swapped the
@@ -2024,7 +2035,7 @@ const runLearningMode = (
       try {
         outcome = await enableEnx(report, () => {
           readingPositionOpened = true
-        })
+        }, validateStartup)
         return outcome
       } finally {
         if (
@@ -2112,6 +2123,41 @@ const captureRunAttempt = (
   })
 }
 
+let pendingSelectedStartup: ReturnType<typeof selectedDocumentStartup> | undefined
+const childKey = ({ topDocumentId, activationId, generation }: SelectedStartup) =>
+  JSON.stringify([topDocumentId, activationId, generation])
+const pendingChildren = new Set<string>()
+let activeChild: { key: string; generation: number; token: number } | undefined
+
+async function startSelectedChild(startup: SelectedStartup): Promise<EnableOutcome> {
+  const rejected = failed('no-article-node')
+  if (window.parent === window || standDown.isStoodDown()) return rejected
+  const key = childKey(startup)
+  if (pendingChildren.has(key)) return rejected
+  pendingChildren.add(key)
+  let authorized = true
+  const verify = async () => {
+    if (!authorized || !pendingChildren.has(key)) return false
+    const reply = await sendToBackgroundFromPage({ type: 'authorizeSelectedChild', startup })
+    return (authorized = pendingChildren.has(key) && 'allowed' in reply && reply.allowed)
+  }
+  try {
+    if (!(await verify()) || standDown.isStoodDown() ||
+        (activeChild && activeChild.generation >= startup.generation)) return rejected
+    const token = learningModeOwner.authorize()
+    activeChild = { key, generation: startup.generation, token }
+    articleChoice.abandon()
+    const outcome = await runLearningMode(() => {}, token, verify)
+    if (learningModeOwner.isCurrent(token) && await verify() && learningModeOwner.isCurrent(token)) {
+      return outcome
+    }
+    if (learningModeOwner.isCurrent(token)) learningModeOwner.authorize()
+    return rejected
+  } finally {
+    pendingChildren.delete(key)
+  }
+}
+
 // Listen for messages from the popup or background
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   console.log(
@@ -2194,6 +2240,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       sendResponse({
         currentness:
           latestAttempt?.isCurrent() &&
+          (!pendingSelectedStartup || pendingSelectedStartup.activationId !== latestAttempt.activationId) &&
           (request.activationId != null || request.attemptId != null) &&
           (request.activationId == null || latestAttempt.activationId === request.activationId) &&
           (request.attemptId == null || latestAttempt.id === request.attemptId)
@@ -2202,6 +2249,33 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       })
       break
 
+    case 'validateSelectedChild':
+      sendResponse({
+        allowed: pendingSelectedStartup?.allows(
+          request.startup, request.documentId, request.frameId
+        ) === true,
+      })
+      break
+    case 'cancelSelectedStartup':
+      if (pendingSelectedStartup && pendingSelectedStartup.activationId === request.activationId) {
+        pendingSelectedStartup.stop()
+        if (latestAttempt?.activationId === request.activationId) latestAttempt = undefined
+      }
+      sendResponse({ success: true })
+      break
+    case 'startSelectedChild':
+      void startSelectedChild(request.startup)
+        .then(sendResponse, () => sendResponse(failed('error')))
+      return true
+    case 'cancelSelectedChild': {
+      const key = childKey(request.startup)
+      pendingChildren.delete(key)
+      if (activeChild?.key === key && learningModeOwner.isCurrent(activeChild.token)) {
+        learningModeOwner.authorize()
+      }
+      sendResponse({ success: true })
+      break
+    }
     case 'activateLearningMode':
     case 'enxRun': {
       if (
@@ -2240,7 +2314,17 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       // page). Abort with the adapter's message rather than silently doing
       // nothing.
       const adapter = pageAdapter()
-      const unsupportedReason = adapter.pageSupport?.(window.location)
+      const topDocumentId = request.action === 'activateLearningMode'
+        ? request.selectedTopDocumentId : undefined
+      const resolve = adapter.resolveSelectedDocument
+      const selection = topDocumentId && activation && resolve ? resolve() : undefined
+      const selected = selection?.eligible && topDocumentId && activation && resolve
+        ? selectedDocumentStartup(
+            { topDocumentId, activationId: activation.id, generation: token },
+            selection.selection, resolve, () => metadata().currentness === 'current'
+          )
+        : undefined
+      const unsupportedReason = selected ? undefined : adapter.pageSupport?.(window.location)
       if (unsupportedReason) {
         sendResponse({
           success: false,
@@ -2251,19 +2335,37 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         break
       }
 
-      runLearningMode(reportStatus, token)
+      if (selected) pendingSelectedStartup = selected
+      const run = selected
+        ? learningModeOwner.start(token, {
+            start: selected.start,
+            stop: () => {
+              selected.stop()
+              currentStatus = { status: 'off' }
+            },
+          }).catch(() => failed('error'))
+        : runLearningMode(reportStatus, token)
+      run
         .then(outcome => {
+          const receipt = metadata()
+          if (selected && !outcome.ok) selected.stop()
+          if (selected && pendingSelectedStartup === selected) pendingSelectedStartup = undefined
+          const fields = {
+            ...receipt,
+            ...(selected && receipt.currentness === 'current' &&
+              { selectedStatus: (currentStatus = statusForOutcome(outcome)) }),
+          }
           // A failed run used to answer success:true, so the popup showed
           // "completed" over a page with nothing highlighted.
           sendResponse(
             outcome.ok
-              ? { success: true, completed: true, ...metadata() }
+              ? { success: true, completed: true, ...fields }
               : {
                   success: false,
                   reason: outcome.reason,
                   adapter: adapter.name,
                   error: failureMessage(outcome.reason),
-                  ...metadata(),
+                  ...fields,
                 }
           )
         })

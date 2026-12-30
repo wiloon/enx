@@ -9,6 +9,12 @@ export interface ActivationEvidence {
   owner: { id: string; generation: number } | null
 }
 
+export interface SelectedStartup {
+  topDocumentId: string
+  activationId: string
+  generation: number
+}
+
 export interface ActivationOrigin {
   tabId?: number
   windowId?: number

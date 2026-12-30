@@ -3,12 +3,14 @@
 // hold that read open and stop or restart learning mode meanwhile.
 
 import { createLearningModeActivation } from '@/background/learningModeActivation'
+import { handleExactDocumentOperation } from '@/background/documentOperations'
 import { captureLearningModeAction } from '@/lib/learningModeActivation'
 import { deferred } from '@/test/deferred'
-import { readDocumentDiscoveryMarker } from '@/lib/documentDiscovery'
+import { DOCUMENT_DISCOVERY_MARKER, readDocumentDiscoveryMarker } from '@/lib/documentDiscovery'
 import { grantBootstrapIntent } from '@/lib/grantBootstrap'
 import type { ActivationDocumentScope } from '@/lib/learningModeActivation'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
+import type { DiscoverySelection } from '@/lib/siteAdapters'
 import {
   loadContentScript,
   SPA_ORIGINS,
@@ -17,6 +19,17 @@ import {
 import { showAllObserved } from '@/test/fakeIntersectionObserver'
 
 jest.mock('@/config/env')
+let mockResolveSelected: (() => DiscoverySelection) | undefined
+jest.mock('@/lib/siteAdapters', () => {
+  const actual = jest.requireActual<typeof import('@/lib/siteAdapters')>('@/lib/siteAdapters')
+  return {
+    ...actual,
+    resolveSiteAdapter: (...args: Parameters<typeof actual.resolveSiteAdapter>) => ({
+      ...actual.resolveSiteAdapter(...args),
+      resolveSelectedDocument: mockResolveSelected,
+    }),
+  }
+})
 
 type Message = { type?: string }
 type Callback = (response: unknown) => void
@@ -52,6 +65,7 @@ let colorSchemeAdds: number
 let documentAdds: () => string[]
 
 beforeEach(() => {
+  mockResolveSelected = undefined
   delete (globalThis as ActivationDocumentScope).enxActivationNavigation
   delete (globalThis as ActivationDocumentScope).enxActivationOwner
   grantBootstrapIntent('take')
@@ -90,6 +104,110 @@ beforeEach(() => {
     },
     removeEventListener: () => {},
   })) as unknown as typeof window.matchMedia
+})
+
+it('records a current off attempt when the popup finds no eligible selected document', async () => {
+  mockResolveSelected = () => ({ eligible: true, selection: null })
+  grantBootstrapIntent('set')
+  const send = await load()
+  releaseChoice()
+  const run = await send({
+    action: 'activateLearningMode',
+    activationId: 'popup-start',
+    approval: readDocumentDiscoveryMarker('', true).activation,
+    selectedTopDocumentId: 'original',
+  })
+  expect(run).toMatchObject({ success: false, reason: 'no-article-node', currentness: 'current' })
+  await expect(send({ action: 'getLearningModeStatus' })).resolves.toEqual({
+    status: { status: 'off' },
+  })
+  await expect(send({
+    action: 'validateEnxRun', activationId: 'popup-start', attemptId: run.attemptId,
+  })).resolves.toEqual({ currentness: 'current' })
+})
+
+it.each(['retry', 'terminal', 'cancel', 'deselected'])('starts only the selected document through the exact relay (%s)', async mode => {
+  grantBootstrapIntent('set')
+  const iframe = document.createElement('iframe')
+  iframe.src = '/mail-body'
+  document.body.append(iframe)
+  const child = iframe.contentDocument!
+  child.open()
+  child.write('<!doctype html><html><body></body></html>')
+  child.close()
+  mockResolveSelected = () => ({ eligible: true, selection: { iframe, document: child } })
+  const injected = deferred<void>()
+  const accepted = deferred<void>()
+  const cancelled = deferred<void>()
+  let release = () => {}
+  const start = jest.fn().mockImplementationOnce(async () => {
+    if (mode === 'deselected') {
+      accepted.resolve()
+      await new Promise<void>(resolve => { release = resolve })
+      return { ok: true }
+    }
+    throw new Error(mode === 'terminal' ? 'Message port closed' : 'Receiving end does not exist')
+  }).mockResolvedValue({ ok: true })
+  const runtime = jest.mocked(chrome.runtime.sendMessage)
+  const ordinary = runtime.getMockImplementation()!
+  runtime.mockImplementation((...args: Parameters<typeof ordinary>) => {
+    const [request, callback] = args
+    if (!['probeDocumentDiscovery', 'injectExactDocument', 'relayExactDocument'].includes(request.type)) {
+      return ordinary(...args)
+    }
+    void handleExactDocumentOperation(request, { tab: { id: 7 }, frameId: 0, documentId: 'original' }, {
+      probe: async () => [{
+        documentId: 'selected-child', frameId: 4, url: child.URL,
+        token: child.documentElement.getAttribute(DOCUMENT_DISCOVERY_MARKER),
+      }],
+      inject: async () => { injected.resolve() },
+      relay: async (_tab, documentId, message) => {
+        expect(documentId).toBe('selected-child')
+        if (message.action === 'startSelectedChild') return start(message)
+        cancelled.resolve()
+        return { success: true }
+      },
+    }).then(callback)
+  })
+  const send = await load()
+  releaseChoice()
+  const run = send({
+    action: 'activateLearningMode', activationId: 'selected',
+    approval: readDocumentDiscoveryMarker('', true).activation,
+    selectedTopDocumentId: 'original',
+  })
+  if (mode === 'cancel') {
+    await Promise.race([injected.promise, run])
+    await settle()
+    await send({ action: 'enxStop' })
+  }
+  if (mode === 'deselected') {
+    await accepted.promise
+    iframe.hidden = true
+    await cancelled.promise
+    release()
+  }
+  await expect(run).resolves.toMatchObject({
+    success: mode === 'retry',
+    currentness: mode === 'cancel' ? 'superseded' : 'current',
+  })
+  expect(start).toHaveBeenCalledTimes(mode === 'retry' ? 2 : 1)
+})
+
+it.each(['unsupported', 'shortcut', 'permission'])('keeps ordinary startup in frame 0 (%s)', async mode => {
+  mockResolveSelected = jest.fn(() => ({ eligible: mode !== 'unsupported', selection: null }))
+  grantBootstrapIntent('set')
+  const send = await load()
+  releaseChoice()
+  const { generation } = await send({ action: 'captureGrantActivation' })
+  const run = await send(mode === 'permission' ? { action: 'enxRun', grantGeneration: generation } : {
+    action: 'activateLearningMode',
+    approval: readDocumentDiscoveryMarker('', true).activation,
+    activationId: mode,
+    ...(mode === 'unsupported' && { selectedTopDocumentId: 'original' }),
+  })
+  expect(run).toMatchObject({ success: true, currentness: 'current' })
+  expect(mockResolveSelected).toHaveBeenCalledTimes(mode === 'unsupported' ? 1 : 0)
 })
 
 afterEach(() => {
@@ -303,6 +421,55 @@ const watchDocument = () => {
 
 const processingRequests = () =>
   sent.filter(m => m.type === 'learningAccess' || m.type === 'getReviewWords')
+
+it.each(['before attach', 'during processing'])('disposes an accepted child %s and preserves the next session', async pause => {
+  const parent = Object.getOwnPropertyDescriptor(window, 'parent')!
+  Object.defineProperty(window, 'parent', { configurable: true, value: {} })
+  try {
+    const send = await load()
+    watchDocument()
+    const removed = jest.spyOn(document, 'removeEventListener')
+    const runtime = jest.mocked(chrome.runtime.sendMessage)
+    const ordinary = runtime.getMockImplementation()!
+    const checking = deferred<void>()
+    const processing = deferred<Callback>()
+    if (pause === 'during processing') releaseChoice()
+    runtime.mockImplementation((...args: Parameters<typeof ordinary>) => {
+      if (pause === 'during processing' && args[0].type === 'learningAccess' &&
+          processingRequests().length === 0) {
+        sent.push(args[0])
+        processing.resolve(args[1])
+        return
+      }
+      if (args[0].type !== 'authorizeSelectedChild') return ordinary(...args)
+      args[1]({ allowed: true })
+      checking.resolve()
+    })
+    const startup = { topDocumentId: 'top', activationId: 'old', generation: 1 }
+    const old = send({ action: 'startSelectedChild', startup })
+    await checking.promise
+    if (pause === 'during processing') await processing.promise
+    await settle()
+    await send({ action: 'cancelSelectedChild', startup })
+    releaseChoice()
+    if (pause === 'during processing') (await processing.promise)({ access: 'anonymous' })
+    await expect(old).resolves.toMatchObject({ ok: false })
+    expect(CSS.highlights.size).toBe(0)
+    const alreadyAttached = pause === 'during processing' ? 1 : 0
+    expect(documentAdds().filter(type => type === 'mouseup')).toHaveLength(alreadyAttached)
+    expect(removed.mock.calls.filter(([type]) => type === 'mouseup')).toHaveLength(alreadyAttached)
+    await expect(send({
+      action: 'startSelectedChild',
+      startup: { ...startup, activationId: 'winner', generation: 2 },
+    })).resolves.toEqual({ ok: true })
+    await send({ action: 'cancelSelectedChild', startup })
+    showAllObserved()
+    expect(documentAdds().filter(type => type === 'mouseup')).toHaveLength(alreadyAttached + 1)
+    expect(CSS.highlights.size).toBeGreaterThan(0)
+  } finally {
+    Object.defineProperty(window, 'parent', parent)
+  }
+})
 
 describe('a session whose article-choice read is still pending', () => {
   it('attaches nothing and processes nothing when stopped before the read ends', async () => {
