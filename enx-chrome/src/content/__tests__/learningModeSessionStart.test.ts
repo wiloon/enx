@@ -206,7 +206,11 @@ it.each(['retry', 'terminal', 'cancel', 'deselected'])('starts only the selected
 })
 
 async function loadWorker() {
+  ;(chrome.permissions.getAll as jest.Mock).mockResolvedValue({ origins: [] })
+  ;(chrome.scripting.getRegisteredContentScripts as jest.Mock).mockResolvedValue([])
   await jest.isolateModulesAsync(async () => {
+    const { createClient, fakeSession } = await import('@/test/fakeWorkerAuth')
+    createClient.mockResolvedValue(fakeSession('reader'))
     await import('@/background/background')
   })
   return {
@@ -283,7 +287,7 @@ async function selectedStartupHarness() {
     }
   })
   return {
-    top, badge, childSender, popupSender, request, relays, processing,
+    top, badge, childSender, request, relays, processing,
     sendActivation: (message: ActivationMessage) =>
       request(message, popupSender) as Promise<ActivationReply>,
     get startup() { return startup! },
@@ -292,19 +296,79 @@ async function selectedStartupHarness() {
   }
 }
 
-it.each(['closed', 'open'])('publishes the selected run badge with the popup %s and clears it on stop', async popup => {
+it.each(['closed', 'open', 'on another tab'])('publishes the selected run badge with the popup %s and clears it on stop', async popup => {
   const harness = await selectedStartupHarness()
   const action = captureLearningModeAction({ tabId: 7, source: 'popup' }, harness.sendActivation)
   releaseChoice()
   const running = action.complete()
   const resume = await harness.processing.promise
   if (popup === 'closed') await action.invalidate()
+  if (popup === 'on another tab') harness.worker.tabActivated({ tabId: 8, windowId: 1 })
   resume({ access: 'anonymous' })
   await expect(running).resolves.toMatchObject({ kind: 'success', eligibility: popup === 'open' ? 'document' : 'none' })
   expect(harness.badge.mock.calls).toEqual([[{ tabId: 7, text: '✓' }]])
 
   await harness.top({ action: 'enxStop' })
   expect(harness.badge.mock.calls).toEqual([[{ tabId: 7, text: '✓' }], [{ tabId: 7, text: '' }]])
+})
+
+it('reauthorizes the exact child after worker replacement and disposes it when selection is lost', async () => {
+  const harness = await selectedStartupHarness()
+  const removed = jest.spyOn(document, 'removeEventListener')
+  watchDocument()
+  const action = captureLearningModeAction({ tabId: 7, source: 'popup' }, harness.sendActivation)
+  releaseChoice()
+  const running = action.complete()
+  const resume = await harness.processing.promise
+  expect(documentAdds()).toContain('mouseup')
+
+  await harness.restartWorker()
+  const { startup, childSender } = harness
+  const authorize = (sender = childSender, candidate = startup) =>
+    harness.request({ type: 'authorizeSelectedChild', startup: candidate }, sender)
+  await expect(authorize()).resolves.toEqual({ allowed: true })
+  await expect(authorize({ ...childSender, documentId: 'replacement' })).resolves.toEqual({ allowed: false })
+  await expect(authorize({ ...childSender, frameId: 5 })).resolves.toEqual({ allowed: false })
+  await expect(authorize(childSender, { ...startup, generation: startup.generation + 1 }))
+    .resolves.toEqual({ allowed: false })
+
+  jest.mocked(mockResolveSelected!).mockReturnValue({ eligible: true, selection: null })
+  await expect(authorize()).resolves.toEqual({ allowed: false })
+  // A rejected child disposes its own attached session even if the cancel relay cannot reach it.
+  const relay = harness.relays.getMockImplementation()!
+  harness.relays.mockImplementation((...args) => {
+    if (args[1].action === 'cancelSelectedChild') return Promise.reject(new Error('Receiving end does not exist'))
+    return relay(...args)
+  })
+  resume({ access: 'anonymous' })
+  await expect(running).resolves.toMatchObject({
+    kind: 'failure', failure: 'content', response: { reason: 'no-article-node' },
+  })
+  expect(removed.mock.calls.filter(([type]) => type === 'mouseup')).toHaveLength(1)
+  showAllObserved()
+  expect(CSS.highlights.size).toBe(0)
+})
+
+it('cancels an admitted child when a competing activation starts after the popup closes', async () => {
+  const harness = await selectedStartupHarness()
+  const removed = jest.spyOn(document, 'removeEventListener')
+  const activate = () => captureLearningModeAction({ tabId: 7, source: 'popup' }, harness.sendActivation)
+  releaseChoice()
+  const action = activate()
+  const running = action.complete()
+  const resume = await harness.processing.promise
+  await action.invalidate()
+  await activate().discovery
+  expect(harness.relays).toHaveBeenCalledWith(7, expect.objectContaining({
+    action: 'cancelSelectedStartup',
+  }), { documentId: 'top' })
+  expect(harness.relays).toHaveBeenCalledWith(7, {
+    action: 'cancelSelectedChild', startup: harness.startup,
+  }, { documentId: 'child' })
+  expect(removed.mock.calls.filter(([type]) => type === 'mouseup')).toHaveLength(1)
+  resume({ access: 'anonymous' })
+  await expect(running).resolves.toMatchObject({ eligibility: 'none' })
+  expect(harness.badge).not.toHaveBeenCalled()
 })
 
 it.each(['unsupported', 'shortcut', 'permission'])('keeps ordinary startup in frame 0 (%s)', async mode => {
