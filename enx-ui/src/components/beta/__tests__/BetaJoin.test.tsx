@@ -440,6 +440,7 @@ describe('claimable invite', () => {
         success: true,
         data: {
           creditsGranted: 1200,
+          creditsExpireAt: new Date(2027, 0, 28, 12).getTime() / 1000,
           membership: {
             id: 'm1',
             programName: 'Autumn cohort',
@@ -456,10 +457,12 @@ describe('claimable invite', () => {
       '1,200'
     )
     expect(main).toHaveTextContent('1,200 credits were added to your account.')
+    expect(within(main).getByText('Expires January 28, 2027')).toBeVisible()
     expect(main).not.toHaveTextContent('Spring beta')
-    expect(
-      screen.getByRole('link', { name: 'Go to your account' })
-    ).toHaveAttribute('href', '/account')
+    expect(screen.getByRole('link', { name: 'View account' })).toHaveAttribute(
+      'href',
+      '/account'
+    )
     expect(
       screen.getByRole('link', { name: 'Set up Catglish' })
     ).toHaveAttribute('href', '/welcome')
@@ -474,6 +477,7 @@ describe('claimable invite', () => {
       success: true,
       data: {
         creditsGranted: 80,
+        creditsExpireAt: new Date(2027, 0, 28, 12).getTime() / 1000,
         membership: {
           id: 'm1',
           programName: 'Autumn cohort',
@@ -492,11 +496,12 @@ describe('claimable invite', () => {
       '80'
     )
     expect(main).toHaveTextContent('已向你的账号添加 80 点额度。')
+    expect(within(main).getByText('2027年1月28日到期')).toBeVisible()
     expect(main).not.toHaveTextContent('Spring beta')
     expect(
       screen.getByRole('link', { name: '开始设置 Catglish' })
     ).toHaveAttribute('href', '/welcome')
-    expect(screen.getByRole('link', { name: '前往我的账号' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '查看账号' })).toHaveAttribute(
       'href',
       '/account'
     )
@@ -712,6 +717,7 @@ describe('failures', () => {
       await within(main).findByText('Beta program · Autumn cohort')
     ).toBeInTheDocument()
     expect(main).toHaveTextContent('500 credits were added to your account.')
+    expect(within(main).queryByText(/^Expires /)).not.toBeInTheDocument()
     expect(main).not.toHaveTextContent('Spring beta')
     expect(api.claimBetaInvite).toHaveBeenCalledTimes(2)
   })

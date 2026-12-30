@@ -91,6 +91,7 @@ export default function BetaJoin({ token }: { token: string }) {
   const { me } = useMe()
   const [claimed, setClaimed] = useState<{
     credits: number
+    creditsExpireAt?: number | null
     programName: string
   } | null>(null)
   const [postNotice, setPostNotice] = useState<BetaNotice | null>(null)
@@ -117,6 +118,7 @@ export default function BetaJoin({ token }: { token: string }) {
       if (resp.success && resp.data) {
         setClaimed({
           credits: resp.data.creditsGranted,
+          creditsExpireAt: resp.data.creditsExpireAt,
           programName: resp.data.membership.programName,
         })
         queryClient.invalidateQueries({ queryKey: ['me'] })
@@ -146,28 +148,43 @@ export default function BetaJoin({ token }: { token: string }) {
     return (
       <main className={pageClass}>
         <Card className="gap-4 border-brand/20 bg-brand/5 px-6">
-          <Check aria-hidden="true" className="size-5 text-brand" />
-          <div className="space-y-1">
-            <h1 className="text-3xl font-semibold tracking-tight">
-              {t('joinedTitle')}
-            </h1>
-            <p className="text-sm wrap-anywhere text-muted-foreground">
-              {t('joinedProgram', { program: claimed.programName })}
-            </p>
+          <div className="flex items-start gap-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand/10 text-brand">
+              <Check aria-hidden="true" className="size-5" />
+            </span>
+            <div className="min-w-0 space-y-1">
+              <h1 className="text-3xl font-semibold tracking-tight">
+                {t('joinedTitle')}
+              </h1>
+              <p className="text-sm wrap-anywhere text-muted-foreground">
+                {t('joinedProgram', { program: claimed.programName })}
+              </p>
+            </div>
           </div>
-          <p className="text-muted-foreground">
-            {t.rich('joined', {
-              credits: claimed.credits,
-              amount: (content) => (
-                <strong className="text-foreground">{content}</strong>
-              ),
-            })}
-          </p>
+          <div className="space-y-1 text-muted-foreground">
+            <p>
+              {t.rich('joined', {
+                credits: claimed.credits,
+                amount: (content) => (
+                  <strong className="text-foreground">{content}</strong>
+                ),
+              })}
+            </p>
+            {claimed.creditsExpireAt != null && (
+              <p className="text-sm">
+                {t('joinedCreditsExpiry', {
+                  date: new Intl.DateTimeFormat(locale, {
+                    dateStyle: 'long',
+                  }).format(claimed.creditsExpireAt * 1000),
+                })}
+              </p>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <Button asChild variant="brand">
               <Link href="/welcome">{t('setUp')}</Link>
             </Button>
-            <AccountLink label={t('account')} />
+            <AccountLink label={t('viewAccount')} />
           </div>
         </Card>
       </main>

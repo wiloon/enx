@@ -428,6 +428,7 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
           jsonBody({
             success: true,
             creditsGranted: 800,
+            creditsExpireAt: 1801137600,
             membership: {
               id: 'm1',
               programName,
@@ -462,6 +463,16 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
     await expect(card).toHaveCount(1)
     const heading = main.getByRole('heading', { level: 1 })
     await expect(heading).toHaveText('You’ve joined the Catglish beta')
+    const check = card.locator('svg[aria-hidden="true"]')
+    await expect(check).toBeVisible()
+    const [checkBox, headingBox] = await Promise.all([
+      check.boundingBox(),
+      heading.boundingBox(),
+    ])
+    expect(checkBox!.x + checkBox!.width).toBeLessThan(headingBox!.x)
+    const checkCenterY = checkBox!.y + checkBox!.height / 2
+    expect(checkCenterY).toBeGreaterThan(headingBox!.y)
+    expect(checkCenterY).toBeLessThan(headingBox!.y + headingBox!.height)
     await expect(card.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(main.getByRole('separator')).toHaveCount(0)
     await expect(page).toHaveURL(RETURN_PATH)
@@ -485,9 +496,10 @@ test.describe('signed in', { tag: '@signed-in' }, () => {
     await expect(
       card.getByText('800 credits were added to your account.', { exact: true })
     ).toBeVisible()
+    await expect(card.getByText('Expires January 28, 2027')).toBeVisible()
 
     const setup = card.getByRole('link', { name: 'Set up Catglish' })
-    const account = card.getByRole('link', { name: 'Go to your account' })
+    const account = card.getByRole('link', { name: 'View account' })
     await expect(card.getByRole('link')).toHaveCount(2)
     await expect(setup).toHaveAttribute('href', '/welcome')
     await expect(account).toHaveAttribute('href', '/account')

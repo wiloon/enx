@@ -399,6 +399,8 @@ export interface BetaInvitePreview {
 // POST /api/beta/invites/:token/claim, on success.
 export interface BetaClaimData {
   creditsGranted: number
+  // Effective beta pool expiry in Unix seconds. Older servers omit it.
+  creditsExpireAt?: number | null
   membership: {
     id: string
     programName: string

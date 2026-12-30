@@ -269,6 +269,8 @@
     "joinedTitle": "You’ve joined the Catglish beta",
     "joinedProgram": "Beta program · {program}",
     "joined": "<amount>{credits, number}</amount> credits were added to your account.",
+    "joinedCreditsExpiry": "Expires {date}",
+    "viewAccount": "View account",
     "account": "Go to your account",
     "setUp": "Set up Catglish",
     "contactSupport": "Contact support",
