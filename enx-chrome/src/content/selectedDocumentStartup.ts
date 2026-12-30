@@ -8,13 +8,17 @@ import { retryContentReceiver } from '@/lib/enableLearningMode'
 import { failed, type EnableOutcome } from '@/lib/enableOutcome'
 import type { SelectedStartup, TargetLossEvidence } from '@/lib/learningModeActivation'
 import { sendToBackgroundFromPage } from '@/lib/messaging'
+import type { ContentRequest } from '@/lib/messageContract'
+
+type DocumentTarget = { documentId: string; frameId: number }
 
 export function selectedDocumentStartup(
   startup: SelectedStartup,
   selection: DiscoverySelection['selection'],
   resolve: () => DiscoverySelection,
   isCurrent: () => boolean,
-  onLoss: () => TargetLossEvidence | undefined
+  onLoss: () => TargetLossEvidence | undefined,
+  retained?: DocumentTarget
 ) {
   const origin = {
     originatingDocumentId: startup.topDocumentId,
@@ -27,20 +31,26 @@ export function selectedDocumentStartup(
     }
     return []
   })
-  let target: { documentId: string; frameId: number } | undefined
+  let target: DocumentTarget | undefined
   let cancelled = false
+  let paused = false
   let unwatch: (() => void) | undefined
   const current = () => !cancelled && isCurrent() &&
     selection !== null && matchesFrameSelection(selection, resolve, browser)
-  const relay = (documentId: string, action: 'startSelectedChild' | 'cancelSelectedChild') =>
+  const relay = (documentId: string, message: ContentRequest) =>
     sendToBackgroundFromPage({
-      type: 'relayExactDocument', ...origin, documentId, message: { action, startup },
+      type: 'relayExactDocument', ...origin, documentId, message,
     })
+  const pause = () => {
+    if (paused) return
+    paused = true
+    if (target) void relay(target.documentId, { action: 'cancelSelectedChild', startup })
+  }
   const stop = () => {
     if (cancelled) return
     cancelled = true
     unwatch?.()
-    if (target) void relay(target.documentId, 'cancelSelectedChild')
+    pause()
   }
   const lose = () => cancelled ? undefined : onLoss()
   const recheck = () => {
@@ -50,10 +60,13 @@ export function selectedDocumentStartup(
   const check = () => recheck().valid
   return {
     activationId: startup.activationId,
+    pause,
     stop,
     recheck,
+    binding: () => ({ startup, selection, resolve, target }),
+    relay,
     allows(candidate: SelectedStartup, documentId: string, frameId: number) {
-      return candidate.activationId === startup.activationId &&
+      return !paused && candidate.activationId === startup.activationId &&
         candidate.topDocumentId === startup.topDocumentId &&
         candidate.generation === startup.generation &&
         target?.documentId === documentId && target.frameId === frameId && check()
@@ -78,9 +91,15 @@ export function selectedDocumentStartup(
       }
       const found = await discoverSelectedDocument(selection, resolve, browser)
       if (!check() || !found.ok || found.frameId <= 0) return missing
+      if (retained && (found.documentId !== retained.documentId || found.frameId !== retained.frameId)) {
+        lose()
+        return missing
+      }
       target = found
       const { documentId } = found
-      const send = () => check() ? relay(documentId, 'startSelectedChild') : Promise.resolve(undefined)
+      const send = () => check()
+        ? relay(documentId, { action: 'startSelectedChild', startup })
+        : Promise.resolve(undefined)
       const noReceiver = (reply: Awaited<ReturnType<typeof send>>) =>
         reply !== undefined && 'ok' in reply && !reply.ok && reply.reason === 'no-receiver'
       let reply = await send()

@@ -29,6 +29,8 @@ On a later page, a saved selector must match exactly one eligible node. Zero mat
 
 After **Use automatic**, the popup refreshes the article source and learning-mode status, even if the run fails. For an older content script that refuses to enable based on article language, the popup asks the reader to refresh the page and try again. A run with no eligible text shows “No readable text was found on this page.” and the signed-in enable surface offers a page report. The chooser displays the same messages when reopened with either known legacy error saved on the tab.
 
+For a selected iframe (ADR-154), the picker pauses the admitted child and retains its exact document and resolver selection. Esc restarts only that child through generation-checked startup. Learning mode reports ready after the child succeeds. Replacement, navigation, removal, deselection or hiding during the pause invalidates the restart and leaves learning mode off until the reader enables it again. A competing stop or enable supersedes the picker and any restart still in progress.
+
 ## 3. Site adapter
 
 `resolveSiteAdapter()` picks one adapter per page. An adapter with a `contentSelector` (X, Reader, RSSX, Wikipedia, Standard Ebooks, AWS docs) uses only that selector: its matches longer than its `minTextLength` are the article, and matches nested inside another match are dropped. When nothing matches, the article is empty (`no-article-node`) and no fallback runs, unless the adapter sets `wholePageOnMiss`: then the page gets step 7's whole page. Platform selectors, built-in selectors and layer 6 never run for these adapters. Every other page gets the `default` adapter and steps 4–7.

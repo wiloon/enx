@@ -82,6 +82,7 @@ export function createArticlePickSession<N>(deps: {
     isOn: () => boolean
     stop: () => void
     enable: () => Promise<unknown>
+    resume?: () => Promise<unknown>
   }
   confirm: (node: N) => Promise<void>
   useAutomatic: () => Promise<void>
@@ -120,7 +121,7 @@ export function createArticlePickSession<N>(deps: {
       const resume = wasOn
       generation++
       wasOn = null
-      if (resume) await deps.mode.enable()
+      if (resume) await (deps.mode.resume ?? deps.mode.enable)()
     },
   }
 }

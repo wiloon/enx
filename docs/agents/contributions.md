@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-30 — Selected iframe picker and explanation language (#2608)
+
+**Agent** — Codex
+
+**Lesson** — Keep the resolver watch running during the picker pause. A target can become hidden and visible again before Escape. The Side Panel needs an authority notice on same-tab changes because tab activation and page load listeners cannot observe them.
+
 ## 2026-12-29 — Automatic reading-position writes (#2586)
 
 **Agent** — Codex
