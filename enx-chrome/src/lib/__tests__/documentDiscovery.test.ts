@@ -79,10 +79,13 @@ describe('discoverSelectedDocument', () => {
     const first = deferred<DiscoveredFrame[]>()
     const second = deferred<DiscoveredFrame[]>()
     const obsolete = frame.discover(() => first.promise)
+    const obsoleteHit = hit(frame.document, { documentId: 'obsolete', frameId: 7 })
     const winner = frame.discover(() => second.promise)
-    first.resolve([])
-    await obsolete
-    second.resolve([hit(frame.document, { documentId: 'winner', frameId: 7 })])
+    const winnerHit = hit(frame.document, { documentId: 'winner', frameId: 7 })
+    first.resolve([obsoleteHit])
+    await expect(obsolete).resolves.toEqual({ ok: false, reason: 'invalidated' })
+    expect(frame.document.documentElement.getAttribute(DOCUMENT_DISCOVERY_MARKER)).toBe(winnerHit.token)
+    second.resolve([winnerHit])
     await expect(winner).resolves.toMatchObject({ ok: true, documentId: 'winner' })
   })
 
