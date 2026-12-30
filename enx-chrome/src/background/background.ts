@@ -1263,8 +1263,8 @@ chrome.tabs.onActivated.addListener(({ tabId, windowId }) =>
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   const loading = changeInfo.status === 'loading'
   if (loading || changeInfo.url) learningModeActivation.invalidateTab(tabId)
-  if (changeInfo.url && readingPositionsEnabled()) {
-    void readingPositionHandoff.changedUrl(tabId, changeInfo.url).catch(() => {})
+  if ((loading || changeInfo.url) && readingPositionsEnabled()) {
+    void readingPositionHandoff.documentChanged(tabId, changeInfo.url, loading).catch(() => {})
   }
   if (!loading) return
   restoreBadgeAfterLoad(tabId).catch(error =>

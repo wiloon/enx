@@ -150,13 +150,20 @@ export function createReadingPositionHandoff(deps: {
     }
   }
 
-  const changedUrl = (tabId: number, url: string) => {
+  const documentChanged = (tabId: number, url: string | undefined, loading: boolean) => {
     const next = savedPageKey(url)
-    if (pending.get(tabId)?.url !== next) pending.delete(tabId)
+    const superseded = (expected: string | undefined) => Boolean(url && next !== expected)
+    const cancelPending = () => {
+      if (loading || superseded(pending.get(tabId)?.url)) pending.delete(tabId)
+    }
+    // Fence network replies now, then fence any request admitted by a queued mutation.
+    cancelPending()
     return serial(async () => {
+      cancelPending()
       const offer = await read(tabId)
-      const expected = offer?.navigating ? offer.anchor.sourceUrl : offer?.from.url
-      if (offer && next !== expected) await remove(tabId)
+      if (!offer) return
+      const expected = offer.navigating ? offer.anchor.sourceUrl : offer.from.url
+      if (superseded(expected) || (loading && !offer.navigating)) await remove(tabId)
     })
   }
 
@@ -176,7 +183,7 @@ export function createReadingPositionHandoff(deps: {
             offer.from.documentId !== from.documentId) await remove(from.tabId)
       })
     },
-    changedUrl,
+    documentChanged,
     clearAccount: () => {
       pending.clear()
       return serial(async () => {

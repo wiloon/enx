@@ -806,7 +806,7 @@ describe('chapter reading position handoff', () => {
     expect(chrome.tabs.update).not.toHaveBeenCalled()
   })
 
-  it('drops a chapter click when the tab changes document during revalidation', async () => {
+  it.each(['replacement', 'reload'])('drops a chapter click on document %s during revalidation', async change => {
     const offer = await display()
     const pending = deferred<Response>()
     global.fetch = jest.fn().mockReturnValueOnce(pending.promise)
@@ -814,9 +814,8 @@ describe('chapter reading position handoff', () => {
     const clicked = begin(offer)
     await jest.advanceTimersByTimeAsync(0)
     expect(fetch).toHaveBeenCalledTimes(1)
-    jest.mocked(chrome.scripting.executeScript).mockResolvedValue([
-      { frameId: 0, documentId: 'replacement' },
-    ])
+    if (change === 'reload') updateTab(1, { status: 'loading' })
+    else setLive({ ...origin, documentId: 'replacement' })
     pending.resolve(reply(200, { position }) as Response)
     expect(await clicked).toEqual({ ok: false })
     expect(chrome.tabs.update).not.toHaveBeenCalled()
