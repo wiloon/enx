@@ -61,8 +61,8 @@ func (s AcceptedAdminUsers) ListAccounts(ctx context.Context, q adminuser.ListQu
 	where := clerkUsersU
 	var args []any
 	if q.Query != "" {
-		where += ` AND (u.email LIKE ? ESCAPE '\' OR u.id = ?)`
-		args = append(args, "%"+escapeLike(q.Query)+"%", q.Query)
+		where += ` AND (u.email LIKE ? ESCAPE '\' OR u.id = ? OR u.auth_subject = ?)`
+		args = append(args, "%"+escapeLike(q.Query)+"%", q.Query, q.Query)
 	}
 
 	var total int64

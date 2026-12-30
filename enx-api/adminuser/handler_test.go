@@ -82,7 +82,7 @@ func TestListAnswersEachUserWithBalancesAndTotals(t *testing.T) {
 	trialEnds := now.Add(time.Hour)
 	store := &fakeStore{
 		accounts: []Account{{
-			UserID: "u1", Email: "a@example.com", Name: "Ann", Status: "active",
+			UserID: "u1", LoginUserID: "sub_ann", Email: "a@example.com", Name: "Ann", Status: "active",
 			CreatedAt: time.Date(2026, 10, 1, 8, 0, 0, 0, east), Plan: "pro", SubscriptionStatus: "active",
 			SubscriptionBalance: 100, TopupBalance: 20, TrialBalance: 50, TrialExpiresAt: &trialEnds,
 		}},
@@ -94,7 +94,7 @@ func TestListAnswersEachUserWithBalancesAndTotals(t *testing.T) {
 	want := `{"success":true,"total":1,"users":[{` +
 		`"balances":{"beta":0,"betaExpiresAt":null,"subscription":100,"topup":20,"total":170,"trial":50,"trialExpiresAt":"2026-10-16T13:00:00Z"},` +
 		`"createdAt":"2026-10-01T00:00:00Z","email":"a@example.com","hadClawback":true,"id":"u1","lastLoginAt":null,` +
-		`"name":"Ann","plan":"pro","status":"active","subscriptionStatus":"active",` +
+		`"loginUserId":"sub_ann","name":"Ann","plan":"pro","status":"active","subscriptionStatus":"active",` +
 		`"totals":{"clawedBack":90,"consumed":0,"gifted":0,"paid":300,"trial":0}}]}`
 	if w.Code != http.StatusOK || w.Body.String() != want {
 		t.Fatalf("got %d %s\nwant 200 %s", w.Code, w.Body.String(), want)

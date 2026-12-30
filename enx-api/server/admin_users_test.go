@@ -94,17 +94,30 @@ func assertAdminUserIdentity(t *testing.T, base, adminToken, userToken, subject,
 	}
 
 	path := base + "/api/admin/users"
-	code, body := doJSON(t, http.MethodGet, path+"?q="+url.QueryEscape(userID), adminToken)
-	rows, _ := body["users"].([]any)
-	if code != http.StatusOK || len(rows) != 1 || body["total"] != float64(1) {
-		t.Fatalf("list by account ID: %d %v, want one matching account", code, body)
-	}
-	row := rows[0].(map[string]any)
-	if row["id"] != userID || row["loginUserId"] != subject || row["email"] != email || row["name"] != name {
-		t.Errorf("list row = %v, want account %q, login subject %q, email %q, name %q", row, userID, subject, email, name)
+	for _, tc := range []struct {
+		label, query string
+		want         int
+	}{
+		{"account ID", userID, 1},
+		{"exact login subject", subject, 1},
+		{"partial login subject", subject[:len(subject)-1], 0},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			code, body := doJSON(t, http.MethodGet, path+"?q="+url.QueryEscape(tc.query), adminToken)
+			rows, ok := body["users"].([]any)
+			if code != http.StatusOK || !ok || len(rows) != tc.want || body["total"] != float64(tc.want) {
+				t.Fatalf("list: %d %v, want %d rows and matching total", code, body, tc.want)
+			}
+			if tc.want == 1 {
+				row := rows[0].(map[string]any)
+				if row["id"] != userID || row["loginUserId"] != subject || row["email"] != email || row["name"] != name {
+					t.Errorf("list row = %v, want account %q, login subject %q, email %q, name %q", row, userID, subject, email, name)
+				}
+			}
+		})
 	}
 
-	code, body = doJSON(t, http.MethodGet, path+"/"+url.PathEscape(userID), adminToken)
+	code, body := doJSON(t, http.MethodGet, path+"/"+url.PathEscape(userID), adminToken)
 	user, _ := body["user"].(map[string]any)
 	if code != http.StatusOK || user["id"] != userID || user["email"] != email || user["name"] != name {
 		t.Fatalf("detail: %d %v, want the same account and profile", code, body)

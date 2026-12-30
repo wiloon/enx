@@ -54,8 +54,8 @@ const (
 
 // ListQuery is a page of the users list as the store reads it.
 type ListQuery struct {
-	// Query matches an email substring or an exact user id; "" matches
-	// everyone.
+	// Query matches a literal email substring, an exact ENX Account ID or an
+	// exact Login User ID. An empty query matches everyone.
 	Query  string
 	Sort   Sort
 	Limit  int
