@@ -1,5 +1,6 @@
 import {
   captureLearningModeAction,
+  createPopupLearningModeTarget,
   observeLearningMode,
   type ActivationEvidence,
 } from '@/lib/learningModeActivation'
@@ -374,4 +375,107 @@ describe('stop confirmation evidence', () => {
       "Couldn't turn off Catglish on this page"
     )
   })
+})
+
+describe('publication boundaries after waiting for a newer tab lookup', () => {
+  async function runAcrossNewerLookup<T>(
+    mode: 'stale' | 'unchanged',
+    start: () => Promise<T>
+  ) {
+    const state = createActivationState()
+    const observed = deferred<ReturnType<typeof state.top>>()
+    const probe = deferred<chrome.scripting.InjectionResult[]>()
+    let probeCalls = 0
+    execute.mockImplementation(async () => {
+      probeCalls += 1
+      if (probeCalls === 2) {
+        observed.resolve(state.top())
+        return probe.promise
+      }
+      return [state.top()]
+    })
+    startWorker()
+
+    const pending = start()
+    const snapshot = await observed.promise
+
+    const newerTabs = deferred<chrome.tabs.Tab[]>()
+    jest.mocked(chrome.tabs.query).mockReturnValueOnce(newerTabs.promise)
+    const newer = captureLearningModeAction()
+
+    probe.resolve([snapshot])
+    for (let i = 0; i < 10; i += 1) await Promise.resolve()
+    if (mode === 'stale') state.advanceOwner()
+    newerTabs.resolve([{ id: 8, windowId: 2 } as chrome.tabs.Tab])
+    await newer.discovery
+    return pending
+  }
+
+  it.each(['stale', 'unchanged'] as const)(
+    'validates status evidence again after waiting on a newer lookup (%s)',
+    async mode => {
+      send.mockResolvedValue({ status: { status: 'ready' } })
+      const result = await runAcrossNewerLookup(mode, () =>
+        observeLearningMode(origin).status()
+      )
+      expect(result).toEqual(mode === 'stale' ? undefined : { status: 'ready' })
+    }
+  )
+
+  it.each(['stale', 'unchanged'] as const)(
+    'validates completion eligibility again after waiting on a newer lookup (%s)',
+    async mode => {
+      send.mockRejectedValueOnce(new Error('The message port closed'))
+      const result = await runAcrossNewerLookup(mode, () =>
+        captureLearningModeAction({ ...origin, source: 'popup' }).complete()
+      )
+      expect(result).toEqual({
+        kind: 'failure',
+        failure: 'transport',
+        eligibility: mode === 'stale' ? 'none' : 'document',
+      })
+    }
+  )
+
+  it('captures the top-frame probe URL when given an explicit tab ID', async () => {
+    startWorker()
+    execute.mockResolvedValueOnce([
+      {
+        ...top,
+        result: { ...top.result, url: 'https://example.com/verified?token=1' },
+      },
+    ])
+
+    const action = captureLearningModeAction({ ...origin, source: 'popup' })
+    expect((await action.discovery)?.url).toBe(
+      'https://example.com/verified?token=1'
+    )
+  })
+})
+
+it('reuses the opening tab for new actions after worker replacement', async () => {
+  startWorker()
+  const query = jest
+    .mocked(chrome.tabs.query)
+    .mockResolvedValue([{ id: 7, windowId: 2 } as chrome.tabs.Tab])
+  const state = createActivationState()
+  execute.mockImplementation(async () => [state.top()])
+  send.mockImplementation(async (_tabId, request) => {
+    if (request.action === 'getLearningModeStatus') return { status: { status: 'off' } }
+    if (request.action === 'enxStop') return state.stop()
+    return { success: true }
+  })
+
+  const target = createPopupLearningModeTarget()
+  expect(await target.observe().status()).toEqual({ status: 'off' })
+
+  startWorker()
+  query.mockResolvedValue([{ id: 8, windowId: 2 } as chrome.tabs.Tab])
+  send.mockClear()
+
+  expect(await target.observe().status()).toEqual({ status: 'off' })
+  expect(await target.capture().enable()).toEqual({ success: true })
+  expect(await target.observe().stop()).toEqual({ success: true })
+  expect(send.mock.calls.map(([tabId]) => tabId)).toEqual([7, 7, 7])
+  expect(query).toHaveBeenCalledTimes(1)
 })

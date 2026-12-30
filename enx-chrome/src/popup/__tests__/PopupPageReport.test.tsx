@@ -1,8 +1,9 @@
 // ADR-010 Decision 8: after a failure on a page Catglish could not read, the
 // popup offers to report the page, and sends only when the user says so.
 
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import { deferred } from '@/test/deferred'
 
 const PAGE_URL = 'https://example.com/article'
 
@@ -55,9 +56,12 @@ import { popupActivationWorker } from '@/test/activationFixture'
 
 const sendReport = jest.fn()
 const sendMessage = chrome.runtime.sendMessage as jest.Mock
+let activationState: ReturnType<typeof popupActivationWorker>['state']
 
 beforeEach(() => {
-  const { handle } = popupActivationWorker()
+  const fixture = popupActivationWorker()
+  activationState = fixture.state
+  const { handle } = fixture
   sendMessage.mockReset().mockImplementation(message => message.type === 'learningModeActivation'
     ? handle(message)
     : sendReport(message))
@@ -91,18 +95,7 @@ const reportsSent = () =>
     ([message]) => (message as { type?: string }).type === 'submitPageReport'
   )
 
-it('sends nothing until the user presses Send report', async () => {
-  await failToEnable()
-
-  expect(reportsSent()).toHaveLength(0)
-})
-
-it('sends the page address, the failure and the adapter to the background', async () => {
-  sendReport.mockResolvedValue({ success: true })
-
-  fireEvent.click(await failToEnable())
-
-  expect(await screen.findByText(/report sent/)).toBeInTheDocument()
+const expectSingleReportSent = () => {
   expect(reportsSent()).toEqual([
     [
       {
@@ -115,6 +108,21 @@ it('sends the page address, the failure and the adapter to the background', asyn
       },
     ],
   ])
+}
+
+it('sends nothing until the user presses Send report', async () => {
+  await failToEnable()
+
+  expect(reportsSent()).toHaveLength(0)
+})
+
+it('sends the page address, the failure and the adapter to the background', async () => {
+  sendReport.mockResolvedValue({ success: true })
+
+  fireEvent.click(await failToEnable())
+
+  expect(await screen.findByText(/report sent/)).toBeInTheDocument()
+  expectSingleReportSent()
 })
 
 it('says the report was not sent when the background cannot be reached', async () => {
@@ -128,4 +136,53 @@ it('says the report was not sent when the background cannot be reached', async (
   expect(
     screen.getByRole('button', { name: 'Send report' })
   ).toBeInTheDocument()
+})
+
+it('offers the sanitized top-frame probe URL even when tabs.query omits url', async () => {
+  sendReport.mockResolvedValue({ success: true })
+  ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1 }])
+  jest.mocked(chrome.scripting.executeScript).mockImplementation(async () => [
+    {
+      ...activationState.top(),
+      result: {
+        ...activationState.top().result,
+        url: `${PAGE_URL}?token=secret#section`,
+      },
+    },
+  ])
+
+  fireEvent.click(await failToEnable())
+
+  expect(await screen.findByText(/report sent/)).toBeInTheDocument()
+  expectSingleReportSent()
+})
+
+it('offers and sends no report for a stale failure', async () => {
+  const held = deferred<{ success: false; reason: string; adapter: string }>()
+  jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, request) => {
+    if (request.action === 'validateEnxRun') return { currentness: 'current' }
+    if (request.action === 'getLearningModeStatus') return { status: { status: 'off' } }
+    return held.promise
+  })
+
+  render(<Popup />)
+  fireEvent.click(
+    await screen.findByRole('button', { name: /Read with Catglish/ })
+  )
+  await act(async () => {})
+  activationState.advanceNavigation()
+
+  await act(async () => {
+    held.resolve({
+      success: false,
+      reason: 'no-article-node',
+      adapter: 'generic',
+    })
+  })
+
+  expect(
+    await screen.findByRole('button', { name: /Read with Catglish/ })
+  ).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Send report' })).toBeNull()
+  expect(reportsSent()).toHaveLength(0)
 })

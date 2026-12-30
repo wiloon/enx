@@ -26,8 +26,8 @@ import {
 } from '@/lib/enableOutcome'
 import {
   activationFailureFeedback,
-  captureLearningModeAction,
-  observeLearningMode,
+  createPopupLearningModeTarget,
+  type PopupLearningModeTarget,
 } from '@/lib/learningModeActivation'
 import {
   showsPopupLearningCardWhenSignedOut,
@@ -54,9 +54,20 @@ import {
   UnderlineIcon,
 } from '@heroicons/react/24/outline'
 import { Provider, useAtom, useSetAtom } from 'jotai'
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 
 const popupAuth = selectPopupAuth(config.auth)
+const PopupLearningModeTargetContext = createContext<
+  PopupLearningModeTarget | undefined
+>(undefined)
 
 // heroicons has no side-panel glyph: a window whose right column is filled,
 // drawn in the same 24px / 1.5 stroke style as the outline set.
@@ -143,11 +154,12 @@ function usePopupLearningMode(options?: {
     response: ReturnType<typeof activationFailureFeedback>
   ) => void
 }) {
+  const target = useContext(PopupLearningModeTargetContext)
   const [error, setError] = useAtom(errorAtom)
   const [status, setStatus] = useState<'on' | 'off'>('off')
   const [busy, setBusy] = useState<LearningModeCardStatus>()
   const [shortcut, setShortcut] = useState<LearningModeShortcut>()
-  type Action = ReturnType<typeof captureLearningModeAction>
+  type Action = ReturnType<PopupLearningModeTarget['capture']>
   const pending = useRef<Action | undefined>(undefined)
   const reading = useRef<Action | undefined>(undefined)
   const mounted = useRef(false)
@@ -160,9 +172,9 @@ function usePopupLearningMode(options?: {
   }, [])
 
   const refreshStatus = useCallback(() => {
-    if (!mounted.current || pending.current) return
+    if (!mounted.current || pending.current || !target) return
     void reading.current?.invalidate()
-    const read = observeLearningMode({ source: 'popup' })
+    const read = target.observe()
     reading.current = read
     void read.status().then(status => {
       if (reading.current !== read) return
@@ -170,7 +182,7 @@ function usePopupLearningMode(options?: {
       void read.invalidate()
       if (status) setStatus(isLearningModeOn(status) ? 'on' : 'off')
     })
-  }, [])
+  }, [target])
 
   useEffect(() => {
     mounted.current = true
@@ -184,13 +196,11 @@ function usePopupLearningMode(options?: {
   }, [refreshStatus])
 
   const run = async (turnOn: boolean) => {
+    if (!target) return
     void reading.current?.invalidate()
     void pending.current?.invalidate()
     reading.current = undefined
-    const origin = { source: 'popup' } as const
-    const action = turnOn
-      ? captureLearningModeAction(origin)
-      : observeLearningMode(origin)
+    const action = turnOn ? target.capture() : target.observe()
     pending.current = action
     setBusy(turnOn ? 'enabling' : 'turning-off')
     setError(null)
@@ -550,9 +560,18 @@ function AccountScope() {
 }
 
 export default function Popup() {
+  const [target] = useState(() => createPopupLearningModeTarget())
+  useEffect(
+    () => () => {
+      target.invalidate()
+    },
+    [target]
+  )
   return (
-    <popupAuth.Provider>
-      <AccountScope />
-    </popupAuth.Provider>
+    <PopupLearningModeTargetContext.Provider value={target}>
+      <popupAuth.Provider>
+        <AccountScope />
+      </popupAuth.Provider>
+    </PopupLearningModeTargetContext.Provider>
   )
 }

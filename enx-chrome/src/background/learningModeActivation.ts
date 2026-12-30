@@ -153,6 +153,7 @@ export function createLearningModeActivation(
     }
     action.documentId = top.documentId
     action.approval = actual
+    if (top.url) action.url = top.url
   }
 
   const whenCurrent = async <T>(
@@ -198,7 +199,12 @@ export function createLearningModeActivation(
     const { tabId, documentId, approval } = action
     if (tabId === undefined || !documentId || !approval) return
     const status = await getLearningModeStatusOnTab(tabId, { documentId })
-    if (await matchesObservation(action)) return whenCurrent(id, action, () => status)
+    return whenCurrent(
+      id,
+      action,
+      () => status,
+      () => matchesObservation(action)
+    )
   }
 
   const claim = async <T>(
@@ -207,11 +213,16 @@ export function createLearningModeActivation(
     run: (tabId: number) => T
   ) => {
     const { tabId } = action
-    if (tabId === undefined || !(await matchesObservation(action))) return
-    return whenCurrent(id, action, () => {
-      invalidateTab(tabId, id, action.order)
-      return run(tabId)
-    })
+    if (tabId === undefined) return
+    return whenCurrent(
+      id,
+      action,
+      () => {
+        invalidateTab(tabId, id, action.order)
+        return run(tabId)
+      },
+      () => matchesObservation(action)
+    )
   }
 
   const stop = (id: string, action: Action) =>
@@ -366,10 +377,17 @@ export function createLearningModeActivation(
           }
         },
         async showOnBadge(_tabId: number, status: LearningModeStatus) {
-          if (!outcome) {
+          const currentOutcome = outcome
+          if (!currentOutcome) {
             await claim(id, action, () => showOnBadge?.(tabId, status))
-          } else if ((await eligibility(id, action, outcome)) === 'document') {
-            await whenCurrent(id, action, () => showOnBadge?.(tabId, status))
+          } else {
+            await whenCurrent(
+              id,
+              action,
+              () => showOnBadge?.(tabId, status),
+              async () =>
+                (await eligibility(id, action, currentOutcome)) === 'document'
+            )
           }
         },
         dispose: () => actions.delete(id),
@@ -414,7 +432,9 @@ export function createLearningModeActivation(
       ) {
         return { identity: 'invalid' }
       }
-      const identity = action.approval ? 'verified' : 'unknown'
+      const identity: 'verified' | 'unknown' = action.approval
+        ? 'verified'
+        : 'unknown'
       if (operation === 'status') return { status: await readStatus(id, action) }
       if (operation === 'stop') return { stop: await stop(id, action) }
       if (operation === 'enable') {
@@ -434,21 +454,27 @@ export function createLearningModeActivation(
         operation === 'publish' && request.transportFailed
           ? transportFailure
           : outcome
-      const checked = await whenCurrent(id, action, () =>
-        eligibility(
-          id,
-          action,
-          outcome.kind === 'cancelled' ? reported : outcome,
-          popupDocumentId
-        )
-      )
-      return (
-        (await whenCurrent(id, action, () => ({
+      let checked: ActivationResult['eligibility'] = 'none'
+      const targetOutcome = outcome.kind === 'cancelled' ? reported : outcome
+      const published = await whenCurrent(
+        id,
+        action,
+        (): ActivationReply => ({
           epoch,
           identity,
-          result: { ...reported, eligibility: checked ?? 'none' },
-        }))) ?? { result: { ...reported, eligibility: 'none' } }
+          result: { ...reported, eligibility: checked },
+        }),
+        async () => {
+          checked = await eligibility(
+            id,
+            action,
+            targetOutcome,
+            popupDocumentId
+          )
+          return true
+        }
       )
+      return published ?? { result: { ...reported, eligibility: 'none' } }
     },
   }
 }

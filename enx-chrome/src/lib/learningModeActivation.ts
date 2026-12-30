@@ -85,7 +85,7 @@ export type ActivationMessage = {
 } & ActivationRequest
 
 export function captureLearningModeAction(
-  origin: ActivationOrigin = {},
+  origin: ActivationOrigin | Promise<ActivationOrigin | undefined> = {},
   send = sendToBackground<ActivationMessage>,
   operation: 'capture' | 'observe' = 'capture'
 ) {
@@ -93,9 +93,21 @@ export function captureLearningModeAction(
   const request = async (payload: ActivationRequest) =>
     send({ type: 'learningModeActivation', id, ...payload })
   let closed = false
-  const discovery = request({ operation, origin }).catch(
-    () => undefined
-  )
+  let dispatched = false
+  const dispatchCapture = (resolved: ActivationOrigin) => {
+    dispatched = true
+    return request({ operation, origin: resolved }).catch(() => undefined)
+  }
+  const discovery: Promise<ActivationReply | undefined> =
+    origin instanceof Promise
+      ? origin
+          .then(resolved =>
+            closed || !resolved
+              ? { identity: 'invalid' as const }
+              : dispatchCapture(resolved)
+          )
+          .catch(() => ({ identity: 'invalid' as const }))
+      : dispatchCapture(origin)
   const continueWith = async (operation: 'current' | 'enable' | 'status' | 'stop') => {
     const capture = await discovery
     if (closed || !capture?.epoch) return
@@ -153,10 +165,45 @@ export function captureLearningModeAction(
     // The initiating popup calls this when its lifetime ends.
     invalidate() {
       closed = true
+      if (!dispatched) return Promise.resolve(undefined)
       return request({ operation: 'invalidate' }).catch(() => undefined)
     },
   }
 }
+
+export function createPopupLearningModeTarget(
+  send = sendToBackground<ActivationMessage>
+) {
+  let closed = false
+  // The popup owns the opening tab ID so a new action can reach a fresh worker.
+  const openingTab = chrome.tabs
+    .query({ active: true, lastFocusedWindow: true })
+    .then(([tab]): ActivationOrigin | undefined =>
+      tab?.id === undefined
+        ? undefined
+        : { tabId: tab.id, windowId: tab.windowId, source: 'popup' }
+    )
+    .catch(() => undefined)
+
+  const action = (operation: 'capture' | 'observe') =>
+    captureLearningModeAction(
+      openingTab.then(tab => (closed ? undefined : tab)),
+      send,
+      operation
+    )
+
+  return {
+    capture: () => action('capture'),
+    observe: () => action('observe'),
+    invalidate() {
+      closed = true
+    },
+  }
+}
+
+export type PopupLearningModeTarget = ReturnType<
+  typeof createPopupLearningModeTarget
+>
 
 export function observeLearningMode(origin: ActivationOrigin = {}) {
   return captureLearningModeAction(origin, sendToBackground, 'observe')
