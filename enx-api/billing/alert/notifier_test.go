@@ -113,9 +113,15 @@ var (
 	conflictRef = Ref{Kind: ConflictAlert, ID: "sub_B"}
 	supportRef  = Ref{Kind: SupportAlert, ID: "sub_B"}
 
-	eventContent    = EventAttention{AccountID: "acct_1", EventID: "evt_1", EventType: "invoice.paid", Reason: "attribution_unresolved"}
-	conflictContent = ConflictFound{SubscriptionID: "sub_B", AcceptedSubscriptionID: "sub_A", OwnerID: "42"}
-	supportContent  = SupportRequested{SubscriptionID: "sub_B", OwnerID: "42", RequestedAt: t0}
+	eventContent = EventAttention{
+		AccountID: "acct_1", EventID: "evt_1", EventType: "invoice.paid", Reason: "attribution_unresolved",
+		SubscriptionID: "sub_B", CustomerID: "cus_1", InvoiceID: "in_1", PaymentIntentID: "pi_1", ChargeID: "ch_1",
+	}
+	conflictContent = ConflictFound{
+		AccountID: "acct_1", Livemode: true, SubscriptionID: "sub_B", AcceptedSubscriptionID: "sub_A",
+		OwnerID: "42", CustomerID: "cus_1", Reason: "competing_live_subscription", DiscoveredAt: t0,
+	}
+	supportContent = SupportRequested{SubscriptionID: "sub_B", OwnerID: "42", RequestedAt: t0}
 )
 
 func fixedClock(t time.Time) func() time.Time { return func() time.Time { return t } }
@@ -126,40 +132,68 @@ func tokens(prefix string) func() string {
 }
 
 func TestNotifierSendsEveryDueAlertAndMarksItSent(t *testing.T) {
-	store := newFakeStore(
-		Stored{Ref: eventRef, Alert: Raise(Alert{}, t0), Content: eventContent},
-		Stored{Ref: conflictRef, Alert: Raise(Alert{}, t0), Content: conflictContent},
-		Stored{Ref: supportRef, Alert: Raise(Alert{}, t0), Content: supportContent},
-	)
-	mailer := &fakeMailer{}
-	now := t0.Add(time.Minute)
-	n := NewNotifier(store, mailer, settings, fixedClock(now), tokens("tok"))
+	for _, tc := range []struct {
+		name, frontendBaseURL, hostname string
+	}{
+		{"HomeLab test", "https://enx-test.wiloon.lab", "enx-test.wiloon.lab"},
+		{"production", "https://catglish.com", "catglish.com"},
+		{"default", "https://enx.wiloon.lab", "enx.wiloon.lab"},
+		{"URL with port, path and query", "https://catglish.com:8443/billing?source=test", "catglish.com"},
+		{"blank", "", "unknown"},
+		{"malformed", "https://[broken", "unknown"},
+		{"missing host", "https:///billing", "unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := settings
+			s.FrontendBaseURL = tc.frontendBaseURL
+			store := newFakeStore(
+				Stored{Ref: eventRef, Alert: Raise(Alert{}, t0), Content: eventContent},
+				Stored{Ref: conflictRef, Alert: Raise(Alert{}, t0), Content: conflictContent},
+				Stored{Ref: supportRef, Alert: Raise(Alert{}, t0), Content: supportContent},
+			)
+			mailer := &fakeMailer{}
+			now := t0.Add(time.Minute)
+			n := NewNotifier(store, mailer, s, fixedClock(now), tokens("tok"))
 
-	report, err := n.Pass(context.Background(), HourlyPass)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if report != (Report{Sent: 3}) {
-		t.Errorf("report = %+v, want 3 sent", report)
-	}
-	for _, ref := range []Ref{eventRef, conflictRef, supportRef} {
-		if got, want := store.get(ref), (Alert{State: Sent, Attempts: 1, SentAt: now}); got != want {
-			t.Errorf("%v = %+v, want %+v", ref, got, want)
-		}
-	}
+			report, err := n.Pass(context.Background(), HourlyPass)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if report != (Report{Sent: 3}) {
+				t.Errorf("report = %+v, want 3 sent", report)
+			}
+			for _, ref := range []Ref{eventRef, conflictRef, supportRef} {
+				if got, want := store.get(ref), (Alert{State: Sent, Attempts: 1, SentAt: now}); got != want {
+					t.Errorf("%v = %+v, want %+v", ref, got, want)
+				}
+			}
 
-	wantMails := map[string]string{}
-	for _, c := range []Content{eventContent, conflictContent, supportContent} {
-		m := c.Mail()
-		wantMails[m.Subject] = m.Text
-	}
-	if len(mailer.sent) != 3 {
-		t.Fatalf("sent %d mails, want 3", len(mailer.sent))
-	}
-	for _, m := range mailer.sent {
-		if text, ok := wantMails[m.Subject]; !ok || text != m.Text {
-			t.Errorf("sent unexpected mail %q", m.Subject)
-		}
+			wantMails := map[string]string{}
+			prefix := "[" + tc.hostname + "] "
+			instanceLine := "ENX instance: " + tc.hostname + "\n"
+			for _, c := range []Content{eventContent, conflictContent, supportContent} {
+				m := c.Mail()
+				wantMails[prefix+m.Subject] = instanceLine + m.Text
+			}
+			sent := mailer.mails()
+			if len(sent) != len(wantMails) {
+				t.Fatalf("sent %d mails, want %d", len(sent), len(wantMails))
+			}
+			for _, m := range sent {
+				want, ok := wantMails[m.Subject]
+				if !ok {
+					t.Errorf("unexpected subject %q, want prefix %q and the original subject", m.Subject, prefix)
+					continue
+				}
+				if m.Text != want {
+					t.Errorf("%q body = %q, want %q", m.Subject, m.Text, want)
+				}
+				if m.Subject == prefix+eventContent.Mail().Subject {
+					assertLines(t, m.Text, []string{"Stripe account: acct_1 (test mode)"})
+				}
+				delete(wantMails, m.Subject)
+			}
+		})
 	}
 }
 
