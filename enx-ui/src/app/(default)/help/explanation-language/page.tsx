@@ -78,7 +78,7 @@ export default function ExplanationLanguageHelpPage() {
         </p>
         <p>
           The word popover only displays Chinese definitions. With English
-          selected, a new word lookup may show an AI prompt. A previously
+          selected, a new word lookup shows no definition. A previously
           looked-up word may still show its Chinese definition from the cache.
         </p>
       </section>

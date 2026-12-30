@@ -65,7 +65,7 @@ it('distinguishes English word lookups from new and existing side panel explanat
     'keep the text they already show'
   )
   expect(extension.getByText(/word popover/)).toHaveTextContent(
-    /word popover only displays Chinese definitions.*With English selected.*new word lookup may show an AI prompt.*previously looked-up word may still show its Chinese definition/
+    /word popover only displays Chinese definitions.*With English selected, a new word lookup shows no definition\. A previously looked-up word may still show its Chinese definition/
   )
 })
 
