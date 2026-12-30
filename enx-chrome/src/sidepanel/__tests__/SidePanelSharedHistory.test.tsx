@@ -435,8 +435,10 @@ describe('SidePanel shared history (ADR-090)', () => {
       }
       const reopened = mountPanel()
       await within(reopened.root).findByTestId('sidepanel-chinese')
+      const capture = sentenceSource(locateSentence, 50)
+      capture.documentId = 'document-b'
+      capture.anchor.sourceUrl = 'https://example.com/book/another-chapter'
       if (recovery === 'new source claim') {
-        const capture = sentenceSource(locateSentence, 50)
         publishSentence(locateSentence, capture)
         await pinButton(reopened.root)
         await act(async () => held.resolve({ ok: true, pinId: serverPinId }))
@@ -448,13 +450,19 @@ describe('SidePanel shared history (ADR-090)', () => {
       fireEvent.click(await pinButton(reopened.root))
       expect(await within(reopened.root).findByRole('button', { name: 'Pinned' })).toBeDisabled()
       if (recovery === 'new source claim') {
-        expect(pinRequests()[1]).toMatchObject({ source: sentenceSource(locateSentence, 50) })
+        expect(pinRequests()[1]).toMatchObject({ source: capture })
         expect(pinRequests()[1].requestId).not.toBe(original.requestId)
       } else {
         expect(pinRequests()).toEqual([original, original])
       }
       reopened.unmount()
-      expect(await within(mountPanel().root).findByRole('button', { name: 'Pinned' })).toBeDisabled()
+      const restored = mountPanel()
+      expect(await within(restored.root).findByRole('button', { name: 'Pinned' })).toBeDisabled()
+      if (recovery === 'new source claim') {
+        publishSentence(locateSentence, sentenceSource(locateSentence))
+        expect(await pinButton(restored.root)).toBeEnabled()
+        expect(pinRequests()).toHaveLength(2)
+      }
     }
   )
 
