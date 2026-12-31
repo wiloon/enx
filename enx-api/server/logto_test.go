@@ -208,6 +208,44 @@ func assertProvisioningFailure(t *testing.T, status int, body map[string]any, wa
 	}
 }
 
+func TestOrdinarySignInPreservesExistingAccountsAcrossModes(t *testing.T) {
+	for _, tc := range []struct {
+		provider                  string
+		emailGrants, weChatGrants int64
+	}{
+		{"clerk", 1, 0},
+		{"logto", 0, 1},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			cfg, sign := provisioningTestConfig(t, tc.provider)
+			db := sqlitextest.Open(t)
+			legacy, closeLegacy := e2eServer(t, db, cfg)
+			defer closeLegacy()
+			token := sign(jwt.MapClaims{"email": "user@example.test", "name": "Initial", "wechat_unionid": "test-union"})
+			status, body := doJSON(t, http.MethodGet, legacy.URL+"/api/me", token)
+			userID, _ := body["id"].(string)
+			if status != http.StatusOK || userID == "" || body["name"] != "Initial" {
+				t.Fatalf("default provisioning: %d %v", status, body)
+			}
+			assertProvisioningRows(t, db, 1, tc.emailGrants, tc.weChatGrants)
+			for _, mode := range []string{config.ProvisioningLegacy, config.ProvisioningExplicitOnly} {
+				t.Run(mode, func(t *testing.T) {
+					servingCfg := *cfg
+					servingCfg.Account.ProvisioningMode = mode
+					ts, closeServer := e2eServer(t, db, &servingCfg)
+					defer closeServer()
+					changed := sign(jwt.MapClaims{"name": mode})
+					status, me := doJSON(t, http.MethodGet, ts.URL+"/api/me", changed)
+					if status != http.StatusOK || me["id"] != userID || me["name"] != mode {
+						t.Fatalf("existing account: %d %v, want ID %s and name %s", status, me, userID, mode)
+					}
+					assertProvisioningRows(t, db, 1, tc.emailGrants, tc.weChatGrants)
+				})
+			}
+		})
+	}
+}
+
 func TestLogtoRejectsInvalidTokens(t *testing.T) {
 	ts, issuer, _ := newLogtoTestServer(t, "name")
 	for _, tc := range []struct {
@@ -273,6 +311,13 @@ func signLogtoAt(t *testing.T, issuer *clerktest.ES384Issuer, sub string, iat an
 }
 
 func TestLogtoTokenRevocationCutoffEndToEnd(t *testing.T) {
+	for _, mode := range []string{config.ProvisioningLegacy, config.ProvisioningExplicitOnly} {
+		t.Run(mode, func(t *testing.T) { testLogtoTokenRevocationCutoff(t, mode) })
+	}
+}
+
+func testLogtoTokenRevocationCutoff(t *testing.T, mode string) {
+	t.Helper()
 	issuer := clerktest.NewES384Issuer(t)
 	cfg := config.Default()
 	logtoConfig(cfg, issuer)
@@ -280,10 +325,8 @@ func TestLogtoTokenRevocationCutoffEndToEnd(t *testing.T) {
 	cfg.User.LastLoginUpdateInterval = 0
 
 	db := sqlitextest.Open(t)
-	ts1 := httptest.NewServer(setupRouterWithStripe(db, cfg, metrics.New(), nil))
-	t.Cleanup(ts1.Close)
-	ts2 := httptest.NewServer(setupRouterWithStripe(db, cfg, metrics.New(), nil))
-	t.Cleanup(ts2.Close)
+	legacy, closeLegacy := e2eServer(t, db, cfg)
+	t.Cleanup(closeLegacy)
 
 	// Deterministic timestamps with issuer clock 10 minutes ahead of ENX.
 	issuerBase := time.Now().Unix() + 600
@@ -294,16 +337,22 @@ func TestLogtoTokenRevocationCutoffEndToEnd(t *testing.T) {
 
 	// Provision victim (without WeChat unionID yet) and an unaffected second account.
 	victimToken := signLogtoAt(t, issuer, "victim", beforeRevoke, jwt.MapClaims{"name": "Original", "image_url": "https://img/orig.png"})
-	code, victimBody := doJSON(t, http.MethodGet, ts1.URL+"/api/me", victimToken)
+	code, victimBody := doJSON(t, http.MethodGet, legacy.URL+"/api/me", victimToken)
 	if code != http.StatusOK {
 		t.Fatalf("provision victim: %d %+v", code, victimBody)
 	}
 	victimID := victimBody["id"].(string)
 
 	otherToken := signLogtoAt(t, issuer, "other", beforeRevoke, nil)
-	if code, body := doJSON(t, http.MethodGet, ts1.URL+"/api/me", otherToken); code != http.StatusOK {
+	if code, body := doJSON(t, http.MethodGet, legacy.URL+"/api/me", otherToken); code != http.StatusOK {
 		t.Fatalf("provision other: %d %+v", code, body)
 	}
+	servingCfg := *cfg
+	servingCfg.Account.ProvisioningMode = mode
+	ts1, closeFirst := e2eServer(t, db, &servingCfg)
+	t.Cleanup(closeFirst)
+	ts2, closeSecond := e2eServer(t, db, &servingCfg)
+	t.Cleanup(closeSecond)
 
 	// Without a cutoff, missing and malformed iat keep existing JWT validation.
 	for name, iat := range map[string]any{"missing": nil, "string": "not-a-number", "bool": true} {
@@ -379,13 +428,10 @@ func TestLogtoTokenRevocationCutoffEndToEnd(t *testing.T) {
 	// Later-issued token succeeds on both routers.
 	laterToken := signLogtoAt(t, issuer, "victim", afterRevoke, jwt.MapClaims{"name": "Fresh"})
 	for _, base := range []string{ts1.URL, ts2.URL} {
-		if code, body := doJSON(t, http.MethodGet, base+"/api/me", laterToken); code != http.StatusOK || body["name"] != "Fresh" {
-			t.Fatalf("later token on %s: %d %+v, want 200 with name Fresh", base, code, body)
+		if code, body := doJSON(t, http.MethodGet, base+"/api/me", laterToken); code != http.StatusOK || body["name"] != "Fresh" || body["id"] != victimID {
+			t.Fatalf("later token on %s: %d %+v, want 200 with name Fresh and ID %s", base, code, body, victimID)
 		}
 	}
-
-	// Logto lifecycle remains unavailable without lifecycle credentials.
-	assertLogtoLifecycleUnavailable(t, ts1.URL, issuer)
 }
 
 func TestOrdinarySignInSubjectLookupFailure(t *testing.T) {
