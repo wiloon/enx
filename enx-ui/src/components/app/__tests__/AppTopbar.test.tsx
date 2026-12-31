@@ -1,4 +1,6 @@
+import '@/test-utils/feedbackLabels'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
+import { renderWithIntl } from '@/test-utils/intl'
 import { render, screen, fireEvent, within } from '@testing-library/react'
 import AppTopbar from '../AppTopbar'
 import type { MeData } from '@/types'
@@ -109,6 +111,19 @@ describe('account menu trigger', () => {
 })
 
 describe('account menu', () => {
+  it.each(['en', 'zh'] as const)(
+    'uses the English account-menu feedback label under the %s provider',
+    (locale) => {
+      renderWithIntl(<AppTopbar onOpenSidebar={jest.fn()} />, locale)
+
+      expect(
+        within(openMenu()).getByRole('menuitem', {
+          name: 'Write to the account team',
+        })
+      ).toBeInTheDocument()
+    }
+  )
+
   it('heads the menu with the avatar, name and email', () => {
     render(<AppTopbar onOpenSidebar={jest.fn()} />)
 
@@ -125,7 +140,12 @@ describe('account menu', () => {
     const items = within(menu)
       .getAllByRole('menuitem')
       .map((i) => i.textContent?.trim())
-    expect(items).toEqual(['Account', 'Billing', 'Send feedback', 'Sign out'])
+    expect(items).toEqual([
+      'Account',
+      'Billing',
+      'Write to the account team',
+      'Sign out',
+    ])
     expect(
       within(menu).getByRole('menuitem', { name: 'Account' })
     ).toHaveAttribute('href', '/account')
