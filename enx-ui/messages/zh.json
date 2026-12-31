@@ -4,7 +4,8 @@
     "explanationLanguageSwitchSaveError": "无法保存解释语言切换设置。"
   },
   "FeedbackControls": {
-    "accountMenu": "发送反馈"
+    "accountMenu": "发送反馈",
+    "help": "发送反馈"
   },
   "Link": {
     "opensInNewTab": "（在新标签页打开）"

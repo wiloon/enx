@@ -4,7 +4,8 @@
     "explanationLanguageSwitchSaveError": "Couldn't save the explanation language switch."
   },
   "FeedbackControls": {
-    "accountMenu": "Send feedback"
+    "accountMenu": "Send feedback",
+    "help": "Send feedback"
   },
   "Link": {
     "opensInNewTab": "(opens in a new tab)"

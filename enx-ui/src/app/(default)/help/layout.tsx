@@ -5,6 +5,7 @@ import SiteFooter from '@/components/site/SiteFooter'
 import FeedbackEntry from '@/components/site/FeedbackEntry'
 import { editionLegal } from '@/lib/legal'
 import { SITE } from '@/lib/site'
+import { FeedbackControls } from '../../../../messages/en.json'
 
 const links = [
   { href: '/help', label: 'Help home' },
@@ -43,7 +44,7 @@ export default function HelpLayout({ children }: { children: ReactNode }) {
           <span>Something unclear or broken?</span>
           <span className="[&_button]:font-medium [&_button]:text-brand [&_button]:underline-offset-4 [&_button:hover]:underline">
             <FeedbackEntry
-              label="Send feedback"
+              label={FeedbackControls.help}
               signInOffered
               contactEmail={editionLegal().contactEmail}
             />
