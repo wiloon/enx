@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { FeedbackControls } from '../../../../messages/en.json'
 import {
   LegalPage,
   List,
@@ -9,7 +10,6 @@ import {
 } from '@/components/site/LegalPage'
 import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
 import { LEGAL, editionLegal } from '@/lib/legal'
-import { FeedbackControls } from '../../../../messages/en.json'
 
 // Privacy Policy (LAUNCH-CHECKLIST §6.2). Required independently by the
 // Chrome Web Store (an extension that handles personal data must link one)
