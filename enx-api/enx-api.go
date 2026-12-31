@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"enx-api/account"
+	accountadapters "enx-api/account/adapters"
 	"enx-api/beta"
 	betaadapters "enx-api/beta/adapters"
 	"enx-api/billing/credit"
@@ -100,6 +101,14 @@ func main() {
 
 	tasks := &backgroundTasks{}
 	tasks.start("reader document cleanup", func() { runReaderDocumentCleanup(appCtx, reader.NewReaderDocuments(application.DB())) })
+	tasks.start("registration attempt cleanup", func() {
+		attempts := accountadapters.NewRegistrationStore(application.DB())
+		runPeriodic(appCtx, time.Hour, func(ctx context.Context) {
+			if err := attempts.PurgeExpired(ctx, time.Now()); err != nil {
+				logJobFailure(ctx, "registration: purge expired attempts", err)
+			}
+		})
+	})
 	tasks.start("stats and lookup cleanup", func() {
 		runStatsIngestLogCleanup(appCtx, application.DB(), cfg.Stats.Ingest.LogTTL(), cfg.Stats.LookupEvents.RetentionDays, userStats)
 	})

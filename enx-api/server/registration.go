@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/rand"
 	"time"
 
 	"enx-api/account"
@@ -15,5 +16,5 @@ func newRegistrations(db *gorm.DB, cfg *config.Config, adapters map[string]accou
 	for _, app := range cfg.Account.RegistrationApps {
 		apps = append(apps, account.RegistrationScope(app))
 	}
-	return account.NewRegistrations(accountadapters.NewRegistrationStore(db), apps, adapters, now)
+	return account.NewRegistrations(accountadapters.NewRegistrationStore(db), apps, adapters, now, rand.Text)
 }

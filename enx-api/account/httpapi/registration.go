@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -13,7 +15,7 @@ import (
 func RegisterRegistrations(router gin.IRouter, registrations *account.Registrations) {
 	router.POST("/start", func(c *gin.Context) {
 		var input struct{ Provider, App string }
-		if c.ShouldBindJSON(&input) != nil || strings.TrimSpace(input.Provider) == "" || strings.TrimSpace(input.App) == "" {
+		if !registrationJSON(c, &input) || strings.TrimSpace(input.Provider) == "" || strings.TrimSpace(input.App) == "" {
 			registrationFailure(c, http.StatusBadRequest, "invalid_request", "Provide a registration provider and app.")
 			return
 		}
@@ -24,9 +26,35 @@ func RegisterRegistrations(router gin.IRouter, registrations *account.Registrati
 		case err != nil:
 			registrationFailure(c, http.StatusInternalServerError, "internal_error", "Could not start registration. Try again.")
 		default:
+			c.Header("Cache-Control", "no-store")
 			c.JSON(http.StatusOK, gin.H{"attempt": start.Attempt, "expires_at": start.ExpiresAt, "handoff": handoff})
 		}
 	})
+	router.POST("/confirm", func(c *gin.Context) {
+		var input struct {
+			Attempt, Confirmation string
+			Confirm               bool
+		}
+		if !registrationJSON(c, &input) || !input.Confirm || strings.TrimSpace(input.Attempt) == "" || strings.TrimSpace(input.Confirmation) == "" {
+			registrationFailure(c, http.StatusBadRequest, "invalid_request", "Provide the attempt and confirmation credential, and explicitly confirm registration.")
+			return
+		}
+		result, err := registrations.Confirm(c.Request.Context(), input.Attempt, input.Confirmation)
+		switch {
+		case errors.Is(err, account.ErrRegistrationInvalid):
+			registrationFailure(c, http.StatusForbidden, "registration_confirmation_invalid", "Registration confirmation is invalid. Restart registration.")
+		case err != nil:
+			registrationFailure(c, http.StatusInternalServerError, "internal_error", "Could not confirm registration. Retry the same request.")
+		default:
+			c.Header("Cache-Control", "no-store")
+			c.JSON(http.StatusOK, gin.H{"evidence": result.Value, "expires_at": result.ExpiresAt})
+		}
+	})
+}
+
+func registrationJSON(c *gin.Context, input any) bool {
+	decoder := json.NewDecoder(c.Request.Body)
+	return decoder.Decode(input) == nil && decoder.Decode(new(json.RawMessage)) == io.EOF
 }
 
 func registrationFailure(c *gin.Context, status int, code, message string) {
