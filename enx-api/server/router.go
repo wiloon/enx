@@ -193,6 +193,9 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	signIn := account.NewSignIn(users, cfg.User.LastLoginUpdateInterval, func(userID string, err error) {
 		logger.Errorf("sign-in: write user=%s: %v", userID, err)
 	}, time.Now)
+	if cfg.Account.ProvisioningMode == config.ProvisioningExplicitOnly {
+		signIn.WithExplicitOnlyProvisioning()
+	}
 	clerkCfg := middleware.ClerkConfigFrom(cfg.EffectiveOIDC())
 	if emailOptional {
 		signIn.WithOptionalEmail()

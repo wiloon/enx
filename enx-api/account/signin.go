@@ -30,6 +30,12 @@ type UsersByEmail interface {
 // note §3).
 var ErrNoEmail = errors.New("account: the session token carries no email")
 
+// ErrAccountMissing means ordinary sign-in requires an explicitly registered account.
+var ErrAccountMissing = errors.New("account: no account for the authenticated subject")
+
+// ErrSubjectLookup marks a failed account lookup in explicit-only mode.
+var ErrSubjectLookup = errors.New("account: subject lookup failed")
+
 // ErrTokenRevoked refuses an access token whose issuance is at or before the
 // account's durable revocation cutoff, or whose iat claim is missing or
 // malformed while a cutoff is active (ADR-172).
@@ -64,9 +70,10 @@ type SignInStore interface {
 // err never carries profile values.
 type WriteFailureReporter func(userID string, err error)
 
-// SignInService finds or auto-provisions the local user of an external auth
-// subject on every authenticated request.
+// SignInService resolves the local user of an external auth subject on every
+// authenticated request, provisioning one in legacy mode.
 type SignInService struct {
+	explicitOnly      bool
 	emailOptional     bool
 	enforceRevocation bool
 	weChatHash        EmailHMAC
@@ -88,6 +95,11 @@ func NewSignIn(store SignInStore, lastLoginInterval time.Duration, report WriteF
 	return &SignInService{store: store, interval: lastLoginInterval, report: report, now: now}
 }
 
+// WithExplicitOnlyProvisioning requires ordinary sign-in to find an existing account.
+func (s *SignInService) WithExplicitOnlyProvisioning() {
+	s.explicitOnly = true
+}
+
 // WithOptionalEmail enables provisioning for identities that may lack email.
 func (s *SignInService) WithOptionalEmail() {
 	s.emailOptional = true
@@ -104,8 +116,8 @@ func (s *SignInService) WithWeChatTrialIdentity(hash EmailHMAC, associate func(c
 }
 
 // SignIn returns the user of authSubject, provisioning one on the first
-// sign-in. It keeps an existing user's email, name and avatar in step with the
-// token (ADR-015, 2026-10-20 note §2) and requires email for new users unless
+// sign-in in legacy mode. It keeps an existing user's email, name and avatar
+// in step with the token (ADR-015, 2026-10-20 note §2) and requires email for new users unless
 // optional-email provisioning is enabled. The auth subject is the identity key.
 func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthProfile) (User, error) {
 	if authSubject == "" {
@@ -115,6 +127,9 @@ func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthPr
 	p = p.normalized()
 	existing, ok, err := s.store.GetBySubject(ctx, authSubject)
 	if err != nil {
+		if s.explicitOnly {
+			return User{}, fmt.Errorf("%w: %w", ErrSubjectLookup, err)
+		}
 		if s.enforceRevocation {
 			return User{}, err
 		}
@@ -122,6 +137,8 @@ func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthPr
 		// below either creates the user or hands back the winner.
 	} else if ok {
 		return s.signInExisting(ctx, existing, p, hmac)
+	} else if s.explicitOnly {
+		return User{}, ErrAccountMissing
 	}
 
 	if p.Email == "" && !s.emailOptional {

@@ -64,14 +64,15 @@ type registrationFixture struct {
 }
 
 func newRegistrationFixture(t *testing.T) *registrationFixture {
-	return newRegistrationFixtureFor(t, "clerk")
+	return newRegistrationFixtureFor(t, "clerk", config.ProvisioningLegacy)
 }
 
-func newRegistrationFixtureFor(t *testing.T, provider string) *registrationFixture {
+func newRegistrationFixtureFor(t *testing.T, provider, mode string) *registrationFixture {
 	jwks := clerktest.NewEnv(t)
 	cfg := registrationTestConfig()
 	cfg.Clerk = jwks.Config()
 	cfg.AuthProvider = provider
+	cfg.Account.ProvisioningMode = mode
 	cfg.Account.RegistrationApps[0].Provider = provider
 	cfg.Account.EmailHMACKey = "test-hmac"
 	cfg.Admin.AuthSubjects = []string{adminSub}
@@ -315,14 +316,16 @@ func (f *registrationFixture) evidence(binding account.RegistrationBinding, cred
 
 func TestRegistrationRedemptionPersistsProfileAndTrialBeforeSignIn(t *testing.T) {
 	for _, tc := range []struct {
-		scenario, provider, email, verifiedName, wantName, grantTable string
+		scenario, provider, mode, email, verifiedName, wantName, grantTable string
 	}{
-		{"clerk fallback", "clerk", "alice@example.test", "", "alice", "trial_grants"},
-		{"clerk verified name", "clerk", "alice@example.test", " \tAlice Nguyen \n", "Alice Nguyen", "trial_grants"},
-		{"logto fallback", "logto", "", "", "user-registra", "wechat_trial_grants"},
+		{"clerk fallback", "clerk", config.ProvisioningLegacy, "alice@example.test", "", "alice", "trial_grants"},
+		{"clerk verified name", "clerk", config.ProvisioningLegacy, "alice@example.test", " \tAlice Nguyen \n", "Alice Nguyen", "trial_grants"},
+		{"logto fallback", "logto", config.ProvisioningLegacy, "", "", "user-registra", "wechat_trial_grants"},
+		{"clerk explicit-only", "clerk", config.ProvisioningExplicitOnly, "alice@example.test", "", "alice", "trial_grants"},
+		{"logto explicit-only", "logto", config.ProvisioningExplicitOnly, "", "", "user-registra", "wechat_trial_grants"},
 	} {
 		t.Run(tc.scenario, func(t *testing.T) {
-			f := newRegistrationFixtureFor(t, tc.provider)
+			f := newRegistrationFixtureFor(t, tc.provider, tc.mode)
 			binding := f.start()
 			credential := f.complete(binding, account.VerifiedRegistrationIdentity{
 				Subject: registrationSubject, Email: " " + tc.email + " ", WeChatUnionID: "test-union",
@@ -364,7 +367,7 @@ func TestRegistrationDeletionRequiresFreshAuthorization(t *testing.T) {
 	for _, provider := range []string{"clerk", "logto"} {
 		for _, reset := range []bool{false, true} {
 			t.Run(provider+"/reset="+strconv.FormatBool(reset), func(t *testing.T) {
-				f := newRegistrationFixtureFor(t, provider)
+				f := newRegistrationFixtureFor(t, provider, config.ProvisioningLegacy)
 				identity := account.VerifiedRegistrationIdentity{Subject: registrationSubject, WeChatUnionID: "test-union", Name: "Alice"}
 				if provider == "clerk" {
 					identity.Email = "alice@example.test"

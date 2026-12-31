@@ -133,6 +133,7 @@ const (
 	authProvisionError    = "provision_error"
 	authUnavailable       = "unavailable"
 	authDisabled          = "account_disabled"
+	authAccountMissing    = "account_missing"
 	authEmailRequired     = "email_required"
 )
 
@@ -247,6 +248,15 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 			reject(authTokenRevoked, "token revoked")
 			return
 		}
+		if errors.Is(err, account.ErrAccountMissing) {
+			observe(authAccountMissing, start)
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"success": false,
+				"code":    "account_missing",
+				"message": "Create an ENX account before signing in.",
+			})
+			return
+		}
 		if errors.Is(err, account.ErrNoEmail) {
 			// ADR-015 2026-10-20 note §3: the email claim is missing or
 			// broken. 403, not 401: both clients read 401 as an expired
@@ -264,8 +274,15 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 		if err != nil {
 			logger.Errorf("ClerkAuth: provision user auth_subject=%s: %v", sub, err)
 			observe(authProvisionError, start)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
-			c.Abort()
+			if errors.Is(err, account.ErrSubjectLookup) {
+				c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
+					"success": false,
+					"code":    "internal_error",
+					"message": "Could not resolve your account. Try again.",
+				})
+			} else {
+				c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+			}
 			return
 		}
 
