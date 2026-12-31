@@ -221,6 +221,7 @@ var envVars = map[string]string{
 	"ACCOUNT_EMAIL_HMAC_KEY":                          "account.email-hmac-key",
 	"ACCOUNT_TRIAL_IDENTITY_MODE":                     "account.trial-identity-mode",
 	"ACCOUNT_REGISTRATION_APPS":                       "account.registration-apps",
+	"ACCOUNT_PROVISIONING_MODE":                       "account.provisioning-mode",
 	"ACCOUNT_WELCOME_EMAIL_ENABLED":                   "account.welcome-email-enabled",
 	"ADMIN_AUTH_SUBJECTS":                             "admin.auth-subjects",
 	"SENTENCE_TRANSLATE_PROVIDER":                     "sentence-translate.provider",
@@ -329,6 +330,8 @@ func TestEnvVarsPopulateTheirFields(t *testing.T) {
 				want = []RegistrationApp{{Provider: "logto", App: "web", Issuer: "https://logto.example.test", Deployment: "test"}}
 			case "account.trial-identity-mode":
 				value, want = "email", "email"
+			case "account.provisioning-mode":
+				value, want = "explicit-only", "explicit-only"
 			case "stats.lookup-events.retention-days":
 				value, want = "42", 42
 			case "anonymous-lookup.enabled":
