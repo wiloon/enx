@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -144,6 +145,66 @@ func TestLogtoProvisioning(t *testing.T) {
 		if code != http.StatusOK || again["id"] != body["id"] {
 			t.Fatalf("repeat: %d %+v", code, again)
 		}
+	}
+}
+
+func provisioningTestConfig(t *testing.T, provider string) (*config.Config, func(jwt.MapClaims) string) {
+	t.Helper()
+	cfg := config.Default()
+	if provider == "logto" {
+		issuer := clerktest.NewES384Issuer(t)
+		logtoConfig(cfg, issuer)
+		return cfg, func(claims jwt.MapClaims) string {
+			return signLogtoToken(t, issuer, "provisioning", claims)
+		}
+	}
+	env := clerktest.NewEnv(t)
+	cfg.Clerk = env.Config()
+	cfg.Account.EmailHMACKey = "test-hmac"
+	return cfg, func(claims jwt.MapClaims) string {
+		claims["sub"] = "provisioning"
+		return env.SignSessionToken(t, claims)
+	}
+}
+
+func assertProvisioningRows(t *testing.T, db *gorm.DB, users, emailGrants, weChatGrants int64) {
+	t.Helper()
+	for table, want := range map[string]int64{
+		"users": users, "credit_accounts": emailGrants + weChatGrants,
+		"trial_grants": emailGrants, "wechat_trial_grants": weChatGrants,
+	} {
+		var got int64
+		if err := db.Table(table).Count(&got).Error; err != nil || got != want {
+			t.Fatalf("%s count = %d, err = %v, want %d", table, got, err, want)
+		}
+	}
+}
+
+func TestExplicitOnlyOrdinarySignInRequiresAnAccount(t *testing.T) {
+	for _, provider := range []string{"clerk", "logto"} {
+		t.Run(provider, func(t *testing.T) {
+			cfg, sign := provisioningTestConfig(t, provider)
+			cfg.Account.ProvisioningMode = config.ProvisioningExplicitOnly
+			db := sqlitextest.Open(t)
+			ts, closeServer := e2eServer(t, db, cfg)
+			defer closeServer()
+			for name, email := range map[string]any{"with email": "user@example.test", "without email": nil} {
+				t.Run(name, func(t *testing.T) {
+					token := sign(jwt.MapClaims{"email": email, "wechat_unionid": "test-union"})
+					status, body := doJSON(t, http.MethodGet, ts.URL+"/api/me", token)
+					assertProvisioningFailure(t, status, body, http.StatusForbidden, "account_missing")
+					assertProvisioningRows(t, db, 0, 0, 0)
+				})
+			}
+		})
+	}
+}
+
+func assertProvisioningFailure(t *testing.T, status int, body map[string]any, wantStatus int, code string) {
+	t.Helper()
+	message, _ := body["message"].(string)
+	if status != wantStatus || len(body) != 3 || body["success"] != false || body["code"] != code || message == "" {
+		t.Fatalf("response = %d %v, want %d %s", status, body, wantStatus, code)
 	}
 }
 
@@ -327,60 +388,91 @@ func TestLogtoTokenRevocationCutoffEndToEnd(t *testing.T) {
 	assertLogtoLifecycleUnavailable(t, ts1.URL, issuer)
 }
 
-func TestLogtoCutoffReadFailureDeniesAccessWithoutWrites(t *testing.T) {
-	ts, issuer, db := newLogtoTestServer(t, "name")
-	tok := signLogtoAt(t, issuer, "read-fail", time.Now().Unix(), jwt.MapClaims{"name": "Initial"})
-	code, body := doJSON(t, http.MethodGet, ts.URL+"/api/me", tok)
-	if code != http.StatusOK {
-		t.Fatalf("provision: %d %+v", code, body)
-	}
-	userID := body["id"].(string)
+func TestOrdinarySignInSubjectLookupFailure(t *testing.T) {
+	for _, tc := range []struct {
+		provider, mode string
+		recover        bool
+	}{
+		{"clerk", config.ProvisioningLegacy, true},
+		{"clerk", config.ProvisioningExplicitOnly, false},
+		{"logto", config.ProvisioningLegacy, false},
+		{"logto", config.ProvisioningExplicitOnly, false},
+	} {
+		t.Run(tc.provider+"/"+tc.mode, func(t *testing.T) {
+			cfg, sign := provisioningTestConfig(t, tc.provider)
+			db := sqlitextest.Open(t)
+			legacy, closeLegacy := e2eServer(t, db, cfg)
+			defer closeLegacy()
+			tok := sign(jwt.MapClaims{"email": "user@example.test", "name": "Initial"})
+			status, body := doJSON(t, http.MethodGet, legacy.URL+"/api/me", tok)
+			userID, _ := body["id"].(string)
+			if status != http.StatusOK || userID == "" {
+				t.Fatalf("provision: %d %v", status, body)
+			}
+			servingCfg := *cfg
+			servingCfg.Account.ProvisioningMode = tc.mode
+			ts, closeServer := e2eServer(t, db, &servingCfg)
+			defer closeServer()
 
-	readDown := errors.New("cutoff read failed")
-	remainingReadFailures := 1
-	if err := db.Callback().Query().Before("gorm:query").Register("test:fail_cutoff_read", func(tx *gorm.DB) {
-		if remainingReadFailures > 0 && tx.Statement.Table == "users" {
-			remainingReadFailures--
-			_ = tx.AddError(readDown)
-		}
-	}); err != nil {
-		t.Fatal(err)
-	}
-	writeAttempts := 0
-	recordWrite := func(*gorm.DB) {
-		writeAttempts++
-	}
-	if err := db.Callback().Create().Before("gorm:create").Register("test:count_create", recordWrite); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Callback().Update().Before("gorm:update").Register("test:count_update", recordWrite); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Callback().Raw().Before("gorm:raw").Register("test:count_raw", recordWrite); err != nil {
-		t.Fatal(err)
-	}
+			var lookupFailed atomic.Bool
+			if err := db.Callback().Query().Before("gorm:query").Register("test:fail_subject_lookup", func(tx *gorm.DB) {
+				if tx.Statement.Table == "users" && lookupFailed.CompareAndSwap(false, true) {
+					_ = tx.AddError(errors.New("subject lookup failed"))
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var writes, inserts atomic.Int64
+			recordWrite := func(*gorm.DB) { writes.Add(1) }
+			if err := db.Callback().Create().Before("gorm:create").Register("test:count_create", func(tx *gorm.DB) {
+				inserts.Add(1)
+				recordWrite(tx)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Callback().Update().Before("gorm:update").Register("test:count_update", recordWrite); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Callback().Raw().Before("gorm:raw").Register("test:count_raw", recordWrite); err != nil {
+				t.Fatal(err)
+			}
 
-	mutatingTok := signLogtoAt(t, issuer, "read-fail", time.Now().Unix()+10, jwt.MapClaims{
-		"name":           "Mutated",
-		"wechat_unionid": "oWeChat_ShouldNotWrite",
-	})
-	if code, body := doJSON(t, http.MethodGet, ts.URL+"/api/me", mutatingTok); code != http.StatusInternalServerError {
-		t.Fatalf("read failure: %d %+v, want 500", code, body)
-	}
-	if remainingReadFailures != 0 {
-		t.Fatalf("expected initial users lookup to fail once, remainingReadFailures=%d", remainingReadFailures)
-	}
-	if writeAttempts != 0 {
-		t.Fatalf("read failure attempted %d account writes, want 0", writeAttempts)
-	}
-
-	users := accountadapters.NewUsers(db)
-	stored, ok, err := users.Get(context.Background(), userID)
-	if err != nil || !ok || stored.Name != "Initial" {
-		t.Fatalf("after read failure: stored=%+v ok=%v err=%v, want name Initial", stored, ok, err)
-	}
-	if hmac, err := users.WeChatTrialIdentityHMAC(context.Background(), userID); err != nil || hmac != nil {
-		t.Fatalf("after read failure: WeChat trial identity = %v, %v; want nil", hmac, err)
+			tok = sign(jwt.MapClaims{"email": "user@example.test", "name": "Updated", "wechat_unionid": "test-union"})
+			status, body = doJSON(t, http.MethodGet, ts.URL+"/api/me", tok)
+			if !lookupFailed.Load() {
+				t.Fatal("expected first users lookup to fail")
+			}
+			wantName := "Initial"
+			switch {
+			case tc.recover:
+				wantName = "Updated"
+				if status != http.StatusOK || body["id"] != userID || body["name"] != wantName || inserts.Load() != 1 {
+					t.Fatalf("insert conflict recovery = %d %v, inserts = %d, want original ID %s and updated profile", status, body, inserts.Load(), userID)
+				}
+			case tc.mode == config.ProvisioningExplicitOnly:
+				assertProvisioningFailure(t, status, body, http.StatusInternalServerError, "internal_error")
+			default:
+				if status != http.StatusInternalServerError || len(body) != 1 || body["error"] != "internal server error" {
+					t.Fatalf("legacy lookup failure = %d %v", status, body)
+				}
+			}
+			if !tc.recover && writes.Load() != 0 {
+				t.Fatalf("read failure attempted %d writes, want 0", writes.Load())
+			}
+			users := accountadapters.NewUsers(db)
+			stored, ok, err := users.Get(context.Background(), userID)
+			if err != nil || !ok || stored.Name != wantName {
+				t.Fatalf("after read failure: stored=%+v ok=%v err=%v, want name %s", stored, ok, err, wantName)
+			}
+			if hmac, err := users.WeChatTrialIdentityHMAC(context.Background(), userID); err != nil || hmac != nil {
+				t.Fatalf("after read failure: WeChat trial identity = %v, %v; want nil", hmac, err)
+			}
+			var emailGrants int64
+			if tc.provider == "clerk" {
+				emailGrants = 1
+			}
+			assertProvisioningRows(t, db, 1, emailGrants, 0)
+		})
 	}
 }
 
