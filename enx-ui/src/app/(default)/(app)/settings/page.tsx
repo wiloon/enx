@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch'
 import { apiService } from '@/services/api'
 import { useSavePreference } from '@/hooks/useSavePreference'
 import { PREFERENCES_KEY } from '@/lib/preferences'
+import { AppDestinations } from '../../../../../messages/en.json'
 import PageHeader from '@/components/app/PageHeader'
 import DeleteAccountCard from '@/components/app/DeleteAccountCard'
 import ThemeSwitch from '@/components/site/ThemeSwitch'
@@ -53,7 +54,7 @@ export default function SettingsPage() {
 
   return (
     <div className="container mx-auto max-w-3xl space-y-6 p-6 md:p-8">
-      <PageHeader title="Settings" />
+      <PageHeader title={AppDestinations.settings} />
 
       {(language || languageSwitch) && (
         <Card>

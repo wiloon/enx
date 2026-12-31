@@ -1,4 +1,4 @@
-import '@/test-utils/feedbackLabels'
+import '@/test-utils/catalogLabels'
 import { fireEvent, screen, within } from '@testing-library/react'
 import HelpLayout from '../layout'
 import { renderWithIntl } from '@/test-utils/intl'

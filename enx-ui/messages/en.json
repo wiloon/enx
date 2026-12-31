@@ -3,6 +3,10 @@
     "explanationLanguageSwitch": "Show explanation language switches",
     "explanationLanguageSwitchSaveError": "Couldn't save the explanation language switch."
   },
+  "AppDestinations": {
+    "savedPages": "Saved Pages",
+    "settings": "Settings"
+  },
   "FeedbackControls": {
     "accountMenu": "Send feedback",
     "help": "Send feedback"
