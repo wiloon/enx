@@ -42,6 +42,7 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --color-brand: var(--brand);
+  --color-brand-text: var(--brand-text);
   --color-brand-foreground: var(--brand-foreground);
   --color-warning: var(--warning);
   --color-warning-muted: var(--warning-muted);
@@ -61,6 +62,8 @@
      OKLCH). enx-chrome uses the same value as its action colour. */
   --brand-hue: 200;
   --brand: oklch(0.55 0.13 var(--brand-hue));
+  /* Small text must stay readable even at 70% pressed opacity. */
+  --brand-text: oklch(0.32 0.08 var(--brand-hue));
   --brand-foreground: oklch(0.985 0 0);
   /* Amber for a warning (a signed-out state, a missing extension): the
      border, a background tint and the text on that tint. */
@@ -103,6 +106,7 @@
 .dark {
   color-scheme: dark;
   --brand: oklch(0.7 0.12 var(--brand-hue));
+  --brand-text: var(--brand);
   --brand-foreground: oklch(0.205 0 0);
   --warning: oklch(0.414 0.112 45.904);
   --warning-muted: oklch(0.279 0.077 45.635 / 40%);
