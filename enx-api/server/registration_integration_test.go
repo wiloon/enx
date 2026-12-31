@@ -5,6 +5,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"enx-api/account"
 	accountadapters "enx-api/account/adapters"
 	"enx-api/config"
@@ -18,6 +19,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -390,10 +392,7 @@ func TestRegistrationDeletionRequiresFreshAuthorization(t *testing.T) {
 					status, body := f.confirm(binding, credentials[i])
 					assertRegistrationFailure(t, status, body, 403, "registration_confirmation_invalid")
 				}
-				for _, value := range []string{used, unused} {
-					status, body := f.requestRedemption(f.url, provider, value)
-					assertRegistrationFailure(t, status, body, 403, "registration_evidence_invalid")
-				}
+				f.assertRedemptionReplayRejected(used, unused)
 				deletionCount(t, f.db, "SELECT count(*) FROM registration_attempts", 0)
 				deletionCount(t, f.db, "SELECT count(*) FROM registration_consumptions WHERE user_id = ''", 1)
 				deletionCount(t, f.db, "SELECT count(*) FROM users WHERE auth_subject = 'registration-subject'", 0)
@@ -408,8 +407,7 @@ func TestRegistrationDeletionRequiresFreshAuthorization(t *testing.T) {
 					wantTrial = int(f.cfg.Credits.Trial.Amount)
 				}
 				deletionCount(t, f.db, "SELECT coalesce(sum(trial_balance), 0) FROM credit_accounts JOIN users ON users.id = credit_accounts.user_id WHERE auth_subject = 'registration-subject'", wantTrial)
-				status, body = f.requestRedemption(f.url, provider, used)
-				assertRegistrationFailure(t, status, body, 403, "registration_evidence_invalid")
+				f.assertRedemptionReplayRejected(used)
 				f.now.Store(credentials[0].ExpiresAt)
 				if err := accountadapters.NewRegistrationStore(f.db).PurgeExpired(context.Background(), time.Unix(f.now.Load(), 0)); err != nil {
 					t.Fatal(err)
@@ -417,6 +415,108 @@ func TestRegistrationDeletionRequiresFreshAuthorization(t *testing.T) {
 				deletionCount(t, f.db, "SELECT count(*) FROM registration_consumptions WHERE user_id = ''", 0)
 			})
 		}
+	}
+}
+
+func TestRegistrationRedemptionSerializesWithDeletion(t *testing.T) {
+	f := newRegistrationFixture(t)
+	used, unused := f.approveEmail(), f.approveEmail()
+	f.redeem(used)
+
+	// Pause deletion after it removes the registration attempts but before it commits.
+	deletionPaused, releaseDeletion := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(releaseDeletion) })
+	defer release()
+	if err := f.db.Callback().Delete().After("gorm:delete").Register("pause_registration_invalidation", func(tx *gorm.DB) {
+		if _, ok := tx.Statement.Dest.(*schema.RegistrationAttempt); ok && tx.Error == nil {
+			close(deletionPaused)
+			<-releaseDeletion
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Observe redemption reaching the writer boundary while deletion is still open.
+	sqlDB, err := f.db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	redeemBegan := make(chan struct{})
+	signal := sync.OnceFunc(func() { close(redeemBegan) })
+	pool := &registrationBeginObserver{DB: sqlDB, beforeBegin: func() {
+		select {
+		case <-deletionPaused:
+			signal()
+		default:
+		}
+	}}
+	f.db.ConnPool, f.db.Statement.ConnPool = pool, pool
+
+	type result struct {
+		status int
+		body   map[string]any
+		err    error
+	}
+	request := func(method, path, token string, payload map[string]string) <-chan result {
+		response := make(chan result, 1)
+		go func() {
+			status, body, err := requestJSONBody(method, f.url+path, token, payload)
+			response <- result{status, body, err}
+		}()
+		return response
+	}
+	deleted := request(http.MethodDelete, "/api/me", f.token, map[string]string{"confirmation": "DELETE"})
+	select {
+	case <-deletionPaused:
+	case reply := <-deleted:
+		t.Fatalf("deletion finished before invalidation paused: %+v", reply)
+	case <-time.After(5 * time.Second):
+		t.Fatal("deletion did not reach registration invalidation")
+	}
+
+	redeemed := request(http.MethodPost, registrationPath, "", map[string]string{"provider": f.cfg.AuthProvider, "evidence": unused})
+	select {
+	case <-redeemBegan:
+		release()
+	case reply := <-redeemed:
+		t.Fatalf("redemption finished before deletion committed: %+v", reply)
+	case <-time.After(5 * time.Second):
+		t.Fatal("redemption did not attempt to start a writer transaction")
+	}
+
+	if reply := <-deleted; reply.err != nil || reply.status != http.StatusOK {
+		t.Fatalf("delete = %+v", reply)
+	}
+	reply := <-redeemed
+	if reply.err != nil {
+		t.Fatal(reply.err)
+	}
+	assertRegistrationFailure(t, reply.status, reply.body, 403, "registration_evidence_invalid")
+	f.assertRedemptionReplayRejected(used, unused)
+	deletionCount(t, f.db, "SELECT count(*) FROM users", 0)
+	deletionCount(t, f.db, "SELECT count(*) FROM credit_accounts", 0)
+	deletionCount(t, f.db, "SELECT count(*) FROM registration_attempts", 0)
+	deletionCount(t, f.db, "SELECT count(*) FROM registration_consumptions", 1)
+	deletionCount(t, f.db, "SELECT count(*) FROM registration_consumptions WHERE user_id = ''", 1)
+}
+
+type registrationBeginObserver struct {
+	*sql.DB
+	beforeBegin func()
+}
+
+func (o *registrationBeginObserver) BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error) {
+	o.beforeBegin()
+	return o.DB.BeginTx(ctx, opts)
+}
+
+func (o *registrationBeginObserver) GetDBConn() (*sql.DB, error) { return o.DB, nil }
+
+func (f *registrationFixture) assertRedemptionReplayRejected(evidence ...string) {
+	f.t.Helper()
+	for _, value := range evidence {
+		status, body := f.requestRedemption(f.url, f.cfg.AuthProvider, value)
+		assertRegistrationFailure(f.t, status, body, 403, "registration_evidence_invalid")
 	}
 }
 
