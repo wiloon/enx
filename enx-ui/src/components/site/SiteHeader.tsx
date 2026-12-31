@@ -19,6 +19,7 @@ import UiLanguageSwitch from './UiLanguageSwitch'
 // UI language switch, Sign in and the one solid CTA, the things you do. Nav text is neutral so brand
 // colour stays on the CTA (docs/agents/ui-design.md). Below lg the section
 // links, GitHub and the switch move into SiteMobileMenu, and below sm the CTA joins them.
+// Allow each group to take another row when enlarged text needs more room.
 const quietLink =
   'rounded-sm text-sm text-foreground/70 transition-colors hover:text-foreground active:text-foreground/80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring'
 
@@ -31,7 +32,7 @@ export default function SiteHeader({ compact = false }: { compact?: boolean }) {
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur">
       <div
-        className={`mx-auto flex min-h-14 items-center gap-3 px-4 py-3 sm:gap-6 sm:px-6 ${compact ? 'max-w-2xl' : 'max-w-6xl'}`}
+        className={`mx-auto flex min-h-14 flex-wrap items-center gap-3 px-4 py-3 sm:gap-6 sm:px-6 ${compact ? 'max-w-2xl' : 'max-w-6xl'}`}
       >
         <HomeLink
           className="flex shrink-0 items-center gap-2 font-semibold"
@@ -43,7 +44,7 @@ export default function SiteHeader({ compact = false }: { compact?: boolean }) {
         {!compact && (
           <nav
             aria-label={t('mainNav')}
-            className="hidden flex-1 items-center gap-6 lg:flex"
+            className="hidden flex-auto flex-wrap items-center gap-6 lg:flex"
           >
             {siteNavFor(reviewMode()).map((item) => (
               <a
@@ -61,9 +62,7 @@ export default function SiteHeader({ compact = false }: { compact?: boolean }) {
           </nav>
         )}
 
-        <div
-          className={`${compact ? 'ml-auto' : 'ml-auto lg:ml-0'} flex items-center gap-3 sm:gap-4`}
-        >
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-3 sm:gap-4">
           {!compact && (
             <a
               href={SITE.githubUrl}
