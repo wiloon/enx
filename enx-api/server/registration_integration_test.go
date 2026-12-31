@@ -29,9 +29,17 @@ import (
 
 const registrationPath = "/api/account/registrations/"
 
+func registrationTestConfig() *config.Config {
+	cfg := config.Default()
+	cfg.Account.RegistrationApps = []config.RegistrationApp{
+		{Provider: "logto", App: "web", Issuer: "https://registration.example.test", Deployment: "test"},
+	}
+	return cfg
+}
+
 func TestRegistrationStartWithoutAdapter(t *testing.T) {
 	db := sqlitextest.Open(t)
-	server := httptest.NewServer(setupRouterWithClients(db, config.Default(), metrics.New(), nil, nil))
+	server := httptest.NewServer(setupRouterWithClients(db, registrationTestConfig(), metrics.New(), nil, nil))
 	t.Cleanup(server.Close)
 	status, body := doJSONBody(t, http.MethodPost, server.URL+registrationPath+"start", "", map[string]string{"provider": "logto", "app": "web"})
 	assertRegistrationFailure(t, status, body, 403, "registration_provider_unavailable")
@@ -51,11 +59,8 @@ type registrationFixture struct {
 
 func newRegistrationFixture(t *testing.T) *registrationFixture {
 	jwks := clerktest.NewEnv(t)
-	cfg := config.Default()
+	cfg := registrationTestConfig()
 	cfg.Clerk = jwks.Config()
-	cfg.Account.RegistrationApps = []config.RegistrationApp{
-		{Provider: "logto", App: "web", Issuer: "https://registration.example.test", Deployment: "test"},
-	}
 	f := &registrationFixture{t: t, db: sqlitextest.Open(t), started: make(chan account.RegistrationStart, 1)}
 	f.now.Store(time.Now().Unix())
 	f.db.Logger = gormlog.New(log.New(&f.logs, "", 0), gormlog.Config{LogLevel: gormlog.Info})
