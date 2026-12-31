@@ -112,12 +112,7 @@ func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthPr
 		return User{}, fmt.Errorf("empty auth subject")
 	}
 	hmac := s.weChatHash.OfWeChatUnionID(p.WeChatUnionID)
-	p = AuthProfile{
-		Email:         strings.TrimSpace(p.Email),
-		Name:          strings.TrimSpace(p.Name),
-		ImageURL:      strings.TrimSpace(p.ImageURL),
-		TokenIssuedAt: p.TokenIssuedAt,
-	}
+	p = p.normalized()
 	existing, ok, err := s.store.GetBySubject(ctx, authSubject)
 	if err != nil {
 		if s.enforceRevocation {
@@ -132,29 +127,7 @@ func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthPr
 	if p.Email == "" && !s.emailOptional {
 		return User{}, ErrNoEmail
 	}
-	name := p.Name
-	if name == "" {
-		if s.emailOptional {
-			subject := []rune(authSubject)
-			name = "user-" + string(subject[:min(8, len(subject))])
-		} else if at := strings.Index(p.Email, "@"); at > 0 {
-			name = p.Email[:at]
-		} else {
-			name = p.Email
-		}
-	}
-	now := s.now()
-	stored, created, err := s.store.Create(ctx, User{
-		ID:                      uuid.New().String(),
-		AuthSubject:             authSubject,
-		Name:                    name,
-		Email:                   p.Email,
-		AvatarURL:               p.ImageURL,
-		Status:                  StatusActive,
-		CreatedAt:               now,
-		LastLoginTime:           now,
-		WeChatTrialIdentityHMAC: hmac,
-	})
+	stored, created, err := s.store.Create(ctx, newUser(authSubject, p, s.emailOptional, hmac, s.now()))
 	if err != nil {
 		return User{}, err
 	}
@@ -162,6 +135,38 @@ func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthPr
 		return s.signInExisting(ctx, stored, p, hmac)
 	}
 	return stored, nil
+}
+
+func (p AuthProfile) normalized() AuthProfile {
+	p.Email = strings.TrimSpace(p.Email)
+	p.Name = strings.TrimSpace(p.Name)
+	p.ImageURL = strings.TrimSpace(p.ImageURL)
+	return p
+}
+
+func newUser(subject string, p AuthProfile, emailOptional bool, weChatHMAC string, now time.Time) User {
+	name := p.Name
+	if name == "" {
+		if emailOptional {
+			runes := []rune(subject)
+			name = "user-" + string(runes[:min(8, len(runes))])
+		} else if at := strings.Index(p.Email, "@"); at > 0 {
+			name = p.Email[:at]
+		} else {
+			name = p.Email
+		}
+	}
+	return User{
+		ID:                      uuid.New().String(),
+		AuthSubject:             subject,
+		Name:                    name,
+		Email:                   p.Email,
+		AvatarURL:               p.ImageURL,
+		Status:                  StatusActive,
+		CreatedAt:               now,
+		LastLoginTime:           now,
+		WeChatTrialIdentityHMAC: weChatHMAC,
+	}
 }
 
 func isTokenRevoked(cutoffUnix, tokenIssuedAt *int64) bool {

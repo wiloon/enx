@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-31 — Registration evidence redemption (#2555)
+
+**Agent** — Codex
+
+**Lesson** — Check the current provider and scope before any account lookup, including retries. Share SQLite’s writer transaction across redemption, consumption and account deletion so retry cannot race past the removal of verified identity data.
+
 ## 2026-12-31 — Registration attempt persistence (#2671)
 
 **Agent** — Codex

@@ -148,11 +148,6 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	router.GET("/version", handlers.GetVersion)
 	router.GET("/api/version", handlers.GetVersionSimple)
 
-	if registrations == nil {
-		registrations = newRegistrations(db, cfg, nil, time.Now)
-	}
-	accounthttp.RegisterRegistrations(router.Group("/api/account/registrations"), registrations)
-
 	admins := middleware.NewAdminAllowlist(cfg.Admin.AuthSubjects)
 
 	// Word lookup (ADR-018): the dictionary domain service over the words
@@ -183,13 +178,23 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 		hooks = append(hooks, welcome)
 	}
 	users := accountadapters.NewUsers(db, hooks...)
+	emailOptional := cfg.AuthProvider == "logto"
+	var weChatHash account.EmailHMAC
+	if wechatTrials {
+		weChatHash = emailHMAC
+	}
+	if registrations == nil {
+		registrations = newRegistrations(db, cfg, nil, time.Now)
+	}
+	redeemRegistration := registrations.Redeemer(users, cfg.AuthProvider, emailOptional, weChatHash)
+	accounthttp.RegisterRegistrations(router.Group("/api/account/registrations"), registrations, redeemRegistration)
 	// A failed last-login or profile write never fails sign-in; it is logged
 	// with the local user id and the error only, no profile values.
 	signIn := account.NewSignIn(users, cfg.User.LastLoginUpdateInterval, func(userID string, err error) {
 		logger.Errorf("sign-in: write user=%s: %v", userID, err)
 	}, time.Now)
 	clerkCfg := middleware.ClerkConfigFrom(cfg.EffectiveOIDC())
-	if cfg.AuthProvider == "logto" {
+	if emailOptional {
 		signIn.WithOptionalEmail()
 		signIn.WithTokenRevocation()
 		clerkCfg.ReadTokenIssuedAt = true

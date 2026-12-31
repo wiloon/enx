@@ -48,6 +48,76 @@ func (s *RegistrationStore) Update(ctx context.Context, id string, change func(*
 	})
 }
 
+// InvalidateForDeletion runs before the users row is removed, under the same
+// writer lock used for completion, confirmation and redemption.
+func (s *RegistrationStore) InvalidateForDeletion(ctx context.Context, userID string) error {
+	tx := s.session(ctx)
+	if err := tx.Model(&schema.RegistrationConsumption{}).Where("user_id = ?", userID).
+		Update("user_id", "").Error; err != nil {
+		return err
+	}
+	subject := tx.Table("users").Select("auth_subject").Where("id = ?", userID)
+	return tx.Where("subject = (?) AND subject <> ''", subject).Delete(&schema.RegistrationAttempt{}).Error
+}
+
 func (s *RegistrationStore) PurgeExpired(ctx context.Context, now time.Time) error {
-	return s.session(ctx).Where("expires_at <= ?", now.Unix()).Delete(&schema.RegistrationAttempt{}).Error
+	return s.session(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("expires_at <= ?", now.Unix()).Delete(&schema.RegistrationAttempt{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("expires_at <= ?", now.Unix()).Delete(&schema.RegistrationConsumption{}).Error
+	})
+}
+
+type registrationUsers struct {
+	*Users
+	callbacks []func()
+}
+
+func (u *registrationUsers) Create(ctx context.Context, user account.User) (account.User, error) {
+	row, created, callbacks, err := u.insert(ctx, u.db, user)
+	if err != nil {
+		return account.User{}, err
+	}
+	if !created {
+		return u.insertWinner(ctx, user.AuthSubject)
+	}
+	u.callbacks = callbacks
+	return toUser(row), nil
+}
+
+func (u *Users) ConsumeRegistration(ctx context.Context, evidence string, redeem func(account.RegistrationAttempt, string, account.RegistrationUsers) (string, error)) (string, error) {
+	var id string
+	var users registrationUsers
+	err := NewRegistrationStore(u.db).session(ctx).Transaction(func(tx *gorm.DB) error {
+		var row schema.RegistrationAttempt
+		err := tx.Where("evidence = ? AND evidence <> '' AND confirmation <> '' AND subject <> ''", evidence).Take(&row).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return account.ErrRegistrationInvalid
+		}
+		if err != nil {
+			return err
+		}
+		var consumption schema.RegistrationConsumption
+		result := tx.Where("attempt_id = ?", row.ID).Find(&consumption)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 0 && consumption.UserID == "" {
+			return account.ErrRegistrationInvalid
+		}
+		users.Users = NewUsers(tx, u.hooks...)
+		id, err = redeem(account.RegistrationAttempt(row), consumption.UserID, &users)
+		if err != nil || result.RowsAffected != 0 {
+			return err
+		}
+		return tx.Create(&schema.RegistrationConsumption{AttemptID: row.ID, UserID: id, ExpiresAt: row.ExpiresAt}).Error
+	})
+	if err != nil {
+		return "", err
+	}
+	for _, callback := range users.callbacks {
+		callback()
+	}
+	return id, nil
 }
