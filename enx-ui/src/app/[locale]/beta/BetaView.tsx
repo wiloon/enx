@@ -5,6 +5,7 @@ import BetaCredits from '@/components/beta/BetaCredits'
 import { LEGAL } from '@/lib/legal'
 import { currentEdition, currentUiDefaultLanguage } from '@/lib/runtimeEnv'
 import { hrefInUiLanguage, type UiLanguage } from '@/lib/uiLanguage'
+import { FeedbackControls } from '../../../../messages/en.json'
 
 // The /beta page (#1323): what the closed beta is, what testers get and how
 // feedback is rewarded. Plain prose in both languages from the same message
@@ -12,6 +13,9 @@ import { hrefInUiLanguage, type UiLanguage } from '@/lib/uiLanguage'
 export default function BetaView({ inviteToken }: { inviteToken?: string }) {
   const t = useTranslations('Beta')
   const tFooter = useTranslations('SiteFooter')
+  const footer = tFooter('sendFeedback')
+  // The account menu and Help still show their English controls in both languages.
+  const { accountMenu, help } = FeedbackControls
   const locale = useLocale() as UiLanguage
   const defaultLanguage = currentUiDefaultLanguage()
   type BetaKey = Parameters<typeof t>[0]
@@ -89,12 +93,9 @@ export default function BetaView({ inviteToken }: { inviteToken?: string }) {
           <ol className="list-decimal space-y-2 pl-6 leading-relaxed [overflow-wrap:anywhere]">
             <li>{t('channelExtension')}</li>
             <li>
-              {t(
-                currentEdition() === 'cn'
-                  ? 'channelWebsiteCn'
-                  : 'channelWebsite',
-                { footer: tFooter('sendFeedback') }
-              )}
+              {currentEdition() === 'cn'
+                ? t('channelWebsiteCn', { footer })
+                : t('channelWebsite', { footer, accountMenu, help })}
             </li>
             <li>
               {t.rich('channelEmail', {

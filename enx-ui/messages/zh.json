@@ -248,7 +248,7 @@
     "feedbackHeading": "如何提交反馈",
     "feedbackIntro": "按以下顺序：",
     "channelExtension": "扩展工具栏弹窗中的“发送反馈”（Send feedback）。",
-    "channelWebsite": "网站账户菜单中的“发送反馈”（Send feedback）、页脚中的“{footer}”，以及每个帮助页末尾的“发送反馈”（Send feedback）。",
+    "channelWebsite": "网站账户菜单中的“发送反馈”（{accountMenu}）、页脚中的“{footer}”，以及每个帮助页末尾的“发送反馈”（{help}）。",
     "channelWebsiteCn": "网站页脚中的“{footer}”。",
     "feedbackTelegram": "加入后，你会收到一封邮件，内含测试者 Telegram 群的链接。",
     "channelEmail": "发送邮件至 <mail></mail>。",

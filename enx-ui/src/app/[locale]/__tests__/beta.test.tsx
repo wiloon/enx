@@ -25,6 +25,8 @@ const renderBeta = async (locale: 'en' | 'zh') => {
 
 const messages = { en, zh }
 
+afterEach(() => jest.restoreAllMocks())
+
 const COPY = {
   en: {
     headings: [
@@ -119,10 +121,7 @@ describe.each([
           : { EDITION: 'global' }
       )
     )
-    afterEach(() => {
-      setRuntimeEnv({})
-      jest.restoreAllMocks()
-    })
+    afterEach(() => setRuntimeEnv({}))
 
     it('uses the footer button label in the website feedback line', async () => {
       jest.replaceProperty(
@@ -151,6 +150,36 @@ describe.each([
         })
       ).toBeInTheDocument()
     })
+  }
+)
+
+it.each([
+  [
+    'en',
+    "“Contact the account team” in the website's account menu",
+    '“Contact the Help team” at the end of every help page',
+  ],
+  [
+    'zh',
+    '网站账户菜单中的“发送反馈”（Contact the account team）',
+    '每个帮助页末尾的“发送反馈”（Contact the Help team）',
+  ],
+] as const)(
+  'uses the English account-menu and Help button labels on the global beta page (%s)',
+  async (locale, accountPhrase, helpPhrase) => {
+    jest.replaceProperty(
+      en.FeedbackControls,
+      'accountMenu',
+      'Contact the account team'
+    )
+    jest.replaceProperty(en.FeedbackControls, 'help', 'Contact the Help team')
+    await renderBeta(locale)
+
+    const [, website] = within(screen.getByRole('main')).getAllByRole(
+      'listitem'
+    )
+    expect(website).toHaveTextContent(accountPhrase)
+    expect(website).toHaveTextContent(helpPhrase)
   }
 )
 

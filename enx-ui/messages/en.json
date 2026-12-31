@@ -248,7 +248,7 @@
     "feedbackHeading": "How to send feedback",
     "feedbackIntro": "In this order:",
     "channelExtension": "“Send feedback” in the extension's toolbar popup.",
-    "channelWebsite": "“Send feedback” in the website's account menu, “{footer}” in the site footer and “Send feedback” at the end of every help page.",
+    "channelWebsite": "“{accountMenu}” in the website's account menu, “{footer}” in the site footer and “{help}” at the end of every help page.",
     "channelWebsiteCn": "“{footer}” in the website's footer.",
     "feedbackTelegram": "After you join, you'll get an email with a link to the tester group on Telegram.",
     "channelEmail": "Email <mail></mail>.",
