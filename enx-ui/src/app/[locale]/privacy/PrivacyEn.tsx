@@ -266,12 +266,11 @@ export default function PrivacyPolicyPage() {
             ? ' or send it to us as feedback: '
             : ' an error report to Sentry carries the cleaned address (never the title) when something breaks, or you send it to us as feedback: '}
           &ldquo;Send report&rdquo; on a page {name} could not read, or
-          &ldquo;Send feedback&rdquo; in the extension popup or
-          &ldquo;{FeedbackControls.accountMenu}&rdquo; in the website account
-          menu, or &ldquo;Report a problem&rdquo; on a word&rsquo;s definition,
-          where you see the cleaned address and can edit or clear it before
-          sending, or share an article you chose by hand after agreeing to (see
-          below).
+          &ldquo;Send feedback&rdquo; in the extension popup or &ldquo;
+          {FeedbackControls.accountMenu}&rdquo; in the website account menu, or
+          &ldquo;Report a problem&rdquo; on a word&rsquo;s definition, where you
+          see the cleaned address and can edit or clear it before sending, or
+          share an article you chose by hand after agreeing to (see below).
         </p>
       </Section>
 
@@ -376,13 +375,13 @@ export default function PrivacyPolicyPage() {
           You can also write to us with &ldquo;Send feedback&rdquo; in the
           extension popup or &ldquo;{FeedbackControls.accountMenu}&rdquo; in the
           account menu on {L.websiteDomain}. We keep what you write and the
-          address of the page you were on, cleaned the same way; the form
-          shows that address before sending, and you can edit it
-          or clear it. With it we keep the app version and your browser&rsquo;s
-          name and major version, and, when you send from the extension, whether
-          learning mode was on, which site adapter read the page and whether the
-          article was found automatically or picked by you. We never send the
-          page&rsquo;s text, its title or a screenshot.
+          address of the page you were on, cleaned the same way; the form shows
+          that address before sending, and you can edit it or clear it. With it
+          we keep the app version and your browser&rsquo;s name and major
+          version, and, when you send from the extension, whether learning mode
+          was on, which site adapter read the page and whether the article was
+          found automatically or picked by you. We never send the page&rsquo;s
+          text, its title or a screenshot.
         </p>
         <p>
           Feedback is linked to your account, so we can follow up with you and

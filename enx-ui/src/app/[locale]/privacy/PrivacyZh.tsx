@@ -319,7 +319,7 @@ export default function PrivacyPolicyZhPage() {
         </p>
         <p>
           你也可以在扩展弹窗里用「发送反馈」（Send feedback），或在{' '}
-          {L.websiteDomain}{' '}的账号菜单里用{accountFeedbackLabel}
+          {L.websiteDomain} 的账号菜单里用{accountFeedbackLabel}
           给我们写信。我们保存你写的内容和你当时所在页面的地址，地址按同样的规则清理；发送前表单会显示这个地址，你可以修改或清空。
           随之保存的还有应用版本、浏览器名称和主版本号，以及从扩展发送时：学习模式是否开启、用哪个站点适配器读取页面、文章是自动识别还是你自己选的。
           我们从不发送页面的正文、标题或截图。
