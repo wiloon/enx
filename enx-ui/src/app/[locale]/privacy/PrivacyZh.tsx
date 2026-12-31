@@ -9,6 +9,7 @@ import {
 } from '@/components/site/LegalPage'
 import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
 import { LEGAL, editionLegal } from '@/lib/legal'
+import { FeedbackControls } from '../../../../messages/en.json'
 
 // 隐私政策（中文版）。LAUNCH-CHECKLIST §6.2b。
 //
@@ -34,6 +35,7 @@ export default function PrivacyPolicyZhPage() {
   const L = editionLegal()
   const cn = L.edition === 'cn'
   const name = L.siteName
+  const accountFeedbackLabel = `「发送反馈」（${FeedbackControls.accountMenu}）`
 
   const storedRows: string[][] = [
     cn
@@ -79,7 +81,7 @@ export default function PrivacyPolicyZhPage() {
       '最多保留 2 天，之后自动删除',
     ],
     [
-      `你发给我们的反馈：你用「发送反馈」（Send feedback）写下的内容，你在 ${name} 读不了的页面上点「发送报告」（Send report）时的页面，或者你报告释义问题时的单词、释义来源和语言，以及你看到的释义。随之保存：页面地址（经过清理，发送前显示给你，可修改或清空）、出了什么问题、应用版本、浏览器名称和主版本号，以及从扩展发送时：学习模式是否开启、用哪个站点适配器读取页面、文章是自动识别还是你自己选的。如果你开启了正文选择分享，还有你确认的每个选择：清理后的页面地址、正文的选择器、自动识别的结果和扩展版本`,
+      `你发给我们的反馈：你在扩展弹窗里用「发送反馈」（Send feedback）或在网站账号菜单里用${accountFeedbackLabel}写下的内容，你在 ${name} 读不了的页面上点「发送报告」（Send report）时的页面，或者你报告释义问题时的单词、释义来源和语言，以及你看到的释义。随之保存：页面地址（经过清理，发送前显示给你，可修改或清空）、出了什么问题、应用版本、浏览器名称和主版本号，以及从扩展发送时：学习模式是否开启、用哪个站点适配器读取页面、文章是自动识别还是你自己选的。如果你开启了正文选择分享，还有你确认的每个选择：清理后的页面地址、正文的选择器、自动识别的结果和扩展版本`,
       '以便我们发现和修复问题',
       '不会自动删除；注销账号时一并删除',
     ],
@@ -225,7 +227,8 @@ export default function PrivacyPolicyZhPage() {
             : '或者出错时发给 Sentry 的错误报告带上清理后的页面地址（不含标题），'}
           或者把它作为反馈发给我们：在
           {name} 读不了的页面上点{'「发送报告」（Send report）'}
-          ，或者在扩展弹窗或账号菜单里点{'「发送反馈」（Send feedback）'}
+          ，或者在扩展弹窗里点{'「发送反馈」（Send feedback）'}
+          ，或在网站账号菜单里点{accountFeedbackLabel}
           ，或者在单词释义上点{'「报告问题」（Report a problem）'}
           ——发送前你会看到清理后的地址，可以修改或清空；或者在你同意后分享你手动选择的正文（见下文）。
         </p>
@@ -315,9 +318,9 @@ export default function PrivacyPolicyZhPage() {
           它只用于发现和修复问题，不用于统计或用户画像。
         </p>
         <p>
-          你也可以用「发送反馈」（Send feedback）给我们写信，入口在扩展弹窗和{' '}
-          {L.websiteDomain}{' '}
-          的账号菜单里。我们保存你写的内容和你当时所在页面的地址，地址按同样的规则清理；发送前表单会显示这个地址，你可以修改或清空。
+          你也可以在扩展弹窗里用「发送反馈」（Send feedback），或在{' '}
+          {L.websiteDomain}{' '}的账号菜单里用{accountFeedbackLabel}
+          给我们写信。我们保存你写的内容和你当时所在页面的地址，地址按同样的规则清理；发送前表单会显示这个地址，你可以修改或清空。
           随之保存的还有应用版本、浏览器名称和主版本号，以及从扩展发送时：学习模式是否开启、用哪个站点适配器读取页面、文章是自动识别还是你自己选的。
           我们从不发送页面的正文、标题或截图。
         </p>

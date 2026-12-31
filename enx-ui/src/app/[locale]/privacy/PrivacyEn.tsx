@@ -9,6 +9,7 @@ import {
 } from '@/components/site/LegalPage'
 import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
 import { LEGAL, editionLegal } from '@/lib/legal'
+import { FeedbackControls } from '../../../../messages/en.json'
 
 // Privacy Policy (LAUNCH-CHECKLIST §6.2). Required independently by the
 // Chrome Web Store (an extension that handles personal data must link one)
@@ -106,7 +107,7 @@ export default function PrivacyPolicyPage() {
       'At most 2 days, then deleted automatically',
     ],
     [
-      `Feedback you send us: what you write with "Send feedback", a page ${name} could not read when you press "Send report", or, when you report a definition problem, the word, its definition source and language, and the definition you saw. With it: the page address (cleaned, and shown to you to edit or clear before sending), what went wrong, the app version, your browser's name and major version, and, from the extension, whether learning mode was on, which site adapter read the page and whether you picked the article yourself. If you turned on sharing of article choices, each choice you confirm: its cleaned page address, the article's selector, what automatic detection found and the extension version`,
+      `Feedback you send us: what you write with "Send feedback" in the extension popup or "${FeedbackControls.accountMenu}" in the website account menu, a page ${name} could not read when you press "Send report", or, when you report a definition problem, the word, its definition source and language, and the definition you saw. With it: the page address (cleaned, and shown to you to edit or clear before sending), what went wrong, the app version, your browser's name and major version, and, from the extension, whether learning mode was on, which site adapter read the page and whether you picked the article yourself. If you turned on sharing of article choices, each choice you confirm: its cleaned page address, the article's selector, what automatic detection found and the extension version`,
       'So we can find and fix problems',
       'Not deleted automatically; deleted when you delete your account',
     ],
@@ -265,7 +266,8 @@ export default function PrivacyPolicyPage() {
             ? ' or send it to us as feedback: '
             : ' an error report to Sentry carries the cleaned address (never the title) when something breaks, or you send it to us as feedback: '}
           &ldquo;Send report&rdquo; on a page {name} could not read, or
-          &ldquo;Send feedback&rdquo; in the extension popup or the account
+          &ldquo;Send feedback&rdquo; in the extension popup or
+          &ldquo;{FeedbackControls.accountMenu}&rdquo; in the website account
           menu, or &ldquo;Report a problem&rdquo; on a word&rsquo;s definition,
           where you see the cleaned address and can edit or clear it before
           sending, or share an article you chose by hand after agreeing to (see
@@ -371,10 +373,11 @@ export default function PrivacyPolicyPage() {
           only to find and fix problems — never for statistics or profiling.
         </p>
         <p>
-          You can also write to us with &ldquo;Send feedback&rdquo;, in the
-          extension popup or the account menu on {L.websiteDomain}. We keep what
-          you write and the address of the page you were on, cleaned the same
-          way; the form shows that address before sending, and you can edit it
+          You can also write to us with &ldquo;Send feedback&rdquo; in the
+          extension popup or &ldquo;{FeedbackControls.accountMenu}&rdquo; in the
+          account menu on {L.websiteDomain}. We keep what you write and the
+          address of the page you were on, cleaned the same way; the form
+          shows that address before sending, and you can edit it
           or clear it. With it we keep the app version and your browser&rsquo;s
           name and major version, and, when you send from the extension, whether
           learning mode was on, which site adapter read the page and whether the
