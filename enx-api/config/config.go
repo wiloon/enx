@@ -301,11 +301,17 @@ type Account struct {
 	TrialIdentityMode   string            `mapstructure:"trial-identity-mode"`
 	WelcomeEmailEnabled bool              `mapstructure:"welcome-email-enabled"`
 	RegistrationApps    []RegistrationApp `mapstructure:"registration-apps"`
+	ProvisioningMode    string            `mapstructure:"provisioning-mode"`
 }
 
 type RegistrationApp struct {
 	Provider, Issuer, App, Deployment string
 }
+
+const (
+	ProvisioningLegacy       = "legacy"
+	ProvisioningExplicitOnly = "explicit-only"
+)
 
 // UsesWeChatTrialIdentity selects the trial identity namespace for this deployment.
 func (c *Config) UsesWeChatTrialIdentity() bool {
@@ -999,6 +1005,11 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.EffectiveOIDC().validate()...)
 	errs = append(errs, c.validateTrialIdentityMode())
+	switch c.Account.ProvisioningMode {
+	case ProvisioningLegacy, ProvisioningExplicitOnly:
+	default:
+		errs = append(errs, errors.New("config: account.provisioning-mode must be legacy or explicit-only"))
+	}
 
 	return errors.Join(errs...)
 }
@@ -1043,6 +1054,7 @@ func defaults() map[string]any {
 	set("resend.reply-to", "support@catglish.com")
 	set("beta.welcome-email-enabled", false)
 	set("account.welcome-email-enabled", false)
+	set("account.provisioning-mode", ProvisioningLegacy)
 	set("beta.telegram-group-url", "")
 	set("app.frontend-base-url", "https://enx.wiloon.lab")
 
@@ -1218,6 +1230,7 @@ var envBindings = map[string]string{
 	"account.trial-identity-mode":   "ACCOUNT_TRIAL_IDENTITY_MODE",
 	"account.welcome-email-enabled": "ACCOUNT_WELCOME_EMAIL_ENABLED",
 	"account.registration-apps":     "ACCOUNT_REGISTRATION_APPS",
+	"account.provisioning-mode":     "ACCOUNT_PROVISIONING_MODE",
 	// Space-separated external auth subjects allowed to call POST /api/admin/*.
 	// Empty => admin endpoints are effectively off.
 	"admin.auth-subjects": "ADMIN_AUTH_SUBJECTS",

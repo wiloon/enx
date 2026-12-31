@@ -495,6 +495,45 @@ func TestLoadSearchFindsConfigInWorkingDirectory(t *testing.T) {
 	}
 }
 
+func TestLoadAccountProvisioningMode(t *testing.T) {
+	for _, tc := range []struct {
+		name, toml, env, want string
+	}{
+		{name: "unset", want: "legacy"},
+		{name: "TOML legacy", toml: "legacy", want: "legacy"},
+		{name: "TOML explicit-only", toml: "explicit-only", want: "explicit-only"},
+		{name: "environment legacy", env: "legacy", want: "legacy"},
+		{name: "environment explicit-only", env: "explicit-only", want: "explicit-only"},
+		{name: "environment overrides TOML", toml: "explicit-only", env: "legacy", want: "legacy"},
+		{name: "invalid TOML", toml: "unknown"},
+		{name: "invalid environment", env: "unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolate(t)
+			if tc.env != "" {
+				t.Setenv("ACCOUNT_PROVISIONING_MODE", tc.env)
+			}
+			var path string
+			if tc.toml != "" {
+				path = writeTOML(t, fmt.Sprintf("[account]\nprovisioning-mode = %q\n", tc.toml))
+			}
+			cfg, err := Load(path)
+			if tc.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "account.provisioning-mode must be legacy or explicit-only") {
+					t.Fatalf("Load invalid provisioning mode: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cfg.Account.ProvisioningMode; got != tc.want {
+				t.Errorf("provisioning mode = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadRejects(t *testing.T) {
 	cases := []struct {
 		name    string
