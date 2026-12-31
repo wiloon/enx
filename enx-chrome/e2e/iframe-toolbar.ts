@@ -50,7 +50,7 @@ export async function evaluateTarget<T>(cdp: CDPSession, targetId: string, expre
   }
 }
 
-type Control = 'enable' | 'turn-off'
+type Control = 'enable' | 'turn-off' | 'choose-article'
 
 export async function toolbar(
   page: Page,
@@ -84,9 +84,19 @@ export async function toolbar(
     expect(await evaluateTarget(cdp, popup,
       'chrome.tabs.query({active: true, currentWindow: true}).then(([tab]) => tab?.url)'
     )).toBe(page.url())
-    const button = (name: string) => `document.querySelector('[data-testid="learning-mode-${name}"]:enabled')`
+    const button = (name: Control) => name === 'choose-article'
+      ? "document.querySelector('section[aria-label=\"Article area\"] button:enabled')"
+      : `document.querySelector('[data-testid="learning-mode-${name}"]:enabled')`
     await expect.poll(() => evaluateTarget(cdp, popup, `Boolean(${button(before)})`)).toBe(true)
     await checkBeforeClick?.()
+    if (before === 'choose-article') {
+      await evaluateTarget(cdp, popup, `setTimeout(() => ${button(before)}.click(), 0); true`)
+      await expect.poll(async () => {
+        const { targetInfos } = await cdp.send('Target.getTargets')
+        return targetInfos.some(target => target.targetId === popup)
+      }).toBe(false)
+      return
+    }
     if (after) {
       await evaluateTarget(cdp, popup, `${button(before)}.click()`)
       await expect.poll(() => evaluateTarget(cdp, popup, `Boolean(${button(after)})`)).toBe(true)
