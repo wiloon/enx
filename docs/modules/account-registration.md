@@ -8,6 +8,8 @@
 
 Failures have `{success:false,code,message}`. Malformed requests, including confirmation without literal `true`, return 400 `invalid_request`. Unknown attempts, mismatched credentials and expired attempts return 403 `registration_confirmation_invalid`; start a new attempt. A confirmation storage failure returns 500 `internal_error`; retry the same request.
 
+Set `ACCOUNT_REGISTRATION_APPS` to a JSON array of objects with `provider`, `app`, `issuer` and `deployment` fields, or use `[[account.registration-apps]]` tables in TOML. Each provider and app pair identifies one scope.
+
 The registration routes bypass ordinary provisioning middleware. A session token has no authority over an attempt. The startup-and-hourly cleanup deletes expired attempts and their temporary data. An attempt stops accepting transitions and retries at its original expiry, even before cleanup.
 
 Provider verification and callback delivery belong to #2668 and #2669. Both adapters can install their start handoff in the server's registration composition and use the same server-only binding and completion methods. #2555 owns redemption, admission, account writes, deletion invalidation and consumption records.
