@@ -17,6 +17,8 @@ On worker initialization, browser startup and extension installation or update, 
 
 X has no persistent injection (2026-10-15 amendment). The second, wildcard `web_accessible_resources` entry in `manifest.ts` lets the on-demand loader import the real bundle on any site.
 
+On other sites, explicit popup enable starts with the top-level document, including its saved choice and adapter readiness wait. Only `no-article-node` and `no-words` allow fallback. The extension checks each visible, directly embedded same-origin HTTP(S) iframe with that document's adapter, lookup area and text exclusions, including the Readability layer. Zero or multiple readable children leave the top-level result in place. For one readable child, the top-level session ends and the same activation starts that exact child with the existing tab permissions. Click and selection behavior follow the child's lookup area. Turn off, hiding, removal or navigation ends the selected session. Starting a replacement requires a new popup enable.
+
 On `https://mail.163.com/js6/main.jsp`, explicit popup enable selects the current 163 Mail message document (ADR-154). The iframe sits directly inside a `_dvContent` element under a `.frame-main-cont-body` element with a `_ScrollDiv` ID. Those IDs and the iframe's `_frameBody` ID share a prefix, and the iframe name equals its ID. The iframe must be rendered with positive dimensions and its accessible document must be at `https://mail.163.com/js6/read/readhtml3.jsp`, regardless of query or fragment. The mailbox remains inactive if zero or multiple frames qualify. Removing, hiding or navigating the active iframe clears the tab status and badge. A replacement message requires a new popup enable.
 
 ## 2. User choice (ADR-073, #715)

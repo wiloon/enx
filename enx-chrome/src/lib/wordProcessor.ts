@@ -169,7 +169,7 @@ export class WordProcessor {
     root: Node,
     adapterExclusions: readonly string[] = []
   ): Text[] {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    const walker = (root.ownerDocument ?? document).createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode: node => {
         if (!node.parentElement) return NodeFilter.FILTER_REJECT
         if (
@@ -307,7 +307,7 @@ export class WordProcessor {
   // each one gets. An adapter with a contentSelector falls back only with
   // wholePageOnMiss; otherwise it gets 'article' with its matches, possibly
   // none.
-  static findLookupArea(options?: LookupAreaOptions): LookupArea {
+  static findLookupArea(options?: LookupAreaOptions, page = document): LookupArea {
     const minTextLength = options?.minTextLength ?? 100
     const focus = options?.focusedNodeResolver ?? ((nodes: Element[]) => nodes)
     const article = (nodes: Element[]): LookupArea => ({
@@ -332,7 +332,7 @@ export class WordProcessor {
           },
         ]
       : [
-          ...platformRulesOn(document).flatMap(rule =>
+          ...platformRulesOn(page).flatMap(rule =>
             rule.selectors.map(selector => ({
               selector,
               minLength: minTextLength,
@@ -348,7 +348,7 @@ export class WordProcessor {
         ]
 
     for (const { selector, minLength, longestOnly, platform } of selectors) {
-      const matches = Array.from(document.querySelectorAll(selector)).filter(
+      const matches = Array.from(page.querySelectorAll(selector)).filter(
         element => (element.textContent?.trim().length || 0) > minLength
       )
       // Drop matches nested inside another match, so the same text isn't processed twice.
@@ -377,9 +377,9 @@ export class WordProcessor {
       return article([])
     }
 
-    if (document.body) {
+    if (page.body) {
       console.log('✅ Whole page: no article node found, using body')
-      return { nodes: [document.body], source: 'whole-page' }
+      return { nodes: [page.body], source: 'whole-page' }
     }
     return article([])
   }

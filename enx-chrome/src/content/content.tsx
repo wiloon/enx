@@ -10,6 +10,7 @@ import { createLearningModeOwner } from '@/lib/learningModeOwner'
 import { createPageArticleChoice } from './articleChoice'
 import { loadReadability } from './loadReadability'
 import { resolveLookupArea } from '@/lib/lookupArea'
+import { selectSingleReadableFrame } from '@/lib/documentDiscovery'
 import { createAccountScope } from '@/lib/accountSession'
 
 import type { ReactNode } from 'react'
@@ -42,6 +43,7 @@ import {
   articleChoiceAvailable,
   resolveSiteAdapter,
   tomeshelfRestoresPosition,
+  type SiteAdapter,
   type SiteOrigins,
 } from '@/lib/siteAdapters'
 import { readArticleText } from '@/lib/articleText'
@@ -2174,6 +2176,43 @@ let selectedSession: {
   requireSignedIn?: boolean
   relayProcessing: boolean
 } | undefined
+let pendingPopupStartup: SelectedStartup | undefined
+
+async function startPopupSession(
+  binding: SelectedStartup,
+  isCurrent: () => boolean,
+  resolveSiteSelection?: SiteAdapter['resolveSelectedDocument']
+) {
+  pendingPopupStartup = binding
+  const token = binding.generation
+  const report = (status: LearningModeStatus) => {
+    if (isCurrent()) reportStatus(status)
+  }
+  try {
+    const siteSelection = resolveSiteSelection?.()
+    if (siteSelection?.eligible && resolveSiteSelection) {
+      return await startSelectedSession(token, binding, siteSelection.selection, resolveSiteSelection, isCurrent)
+    }
+    const outcome = await runLearningMode(report, token)
+    if (!isCurrent() || resolveSiteSelection || window.location.hostname === 'mail.163.com' ||
+        outcome.ok || (outcome.reason !== 'no-article-node' && outcome.reason !== 'no-words')) {
+      return outcome
+    }
+    const resolve = await selectSingleReadableFrame(document, async child => {
+      const location = new URL(child.URL)
+      const adapter = resolveSiteAdapter(location, siteOrigins, { page: child })
+      if (adapter.pageSupport?.(location)) return false
+      const area = await resolveLookupArea(lookupAreaOptions(adapter), { loadReadability }, child)
+      return area.nodes.some(node => WordProcessor.collectTextNodes(node, adapter.lookupExcludedSelectors).length > 0)
+    }, isCurrent)
+    const selection = resolve?.().selection
+    if (!resolve || !selection || !isCurrent()) return outcome
+    learningModeOwner.release(token)
+    return await startSelectedSession(token, binding, selection, resolve, isCurrent)
+  } finally {
+    if (pendingPopupStartup === binding) pendingPopupStartup = undefined
+  }
+}
 
 async function startSelectedSession(
   token: number,
@@ -2183,7 +2222,7 @@ async function startSelectedSession(
   isAttemptCurrent: () => boolean,
   options?: Parameters<typeof selectedDocumentStartup>[5]
 ) {
-  if (!learningModeOwner.canStart(token)) return failed('no-article-node')
+  if (!isAttemptCurrent() || !learningModeOwner.canStart(token)) return failed('no-article-node')
   const selected: NonNullable<typeof selectedSession> = {
     pending: true,
     ready: false,
@@ -2433,6 +2472,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       sendResponse({
         currentness:
           latestAttempt?.isCurrent() &&
+          (!pendingPopupStartup || pendingPopupStartup.activationId !== latestAttempt.activationId) &&
           (!selectedSession?.pending || selectedSession.startup.activationId !== latestAttempt.activationId) &&
           (request.activationId != null || request.attemptId != null) &&
           (request.activationId == null || latestAttempt.activationId === request.activationId) &&
@@ -2453,7 +2493,9 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       break
     }
     case 'cancelSelectedStartup':
-      if (selectedSession?.pending && selectedSession.startup.activationId === request.activationId) {
+      if ((pendingPopupStartup && pendingPopupStartup.activationId === request.activationId &&
+          learningModeOwner.isCurrent(pendingPopupStartup.generation)) ||
+          (selectedSession?.pending && selectedSession.startup.activationId === request.activationId)) {
         learningModeOwner.authorize()
         if (latestAttempt?.activationId === request.activationId) latestAttempt = undefined
       }
@@ -2518,10 +2560,9 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       const topDocumentId = request.action === 'activateLearningMode'
         ? request.selectedTopDocumentId : undefined
       const resolve = adapter.resolveSelectedDocument
-      const selection = topDocumentId && activation && resolve ? resolve() : undefined
-      const binding = selection?.eligible && topDocumentId && activation
+      const binding = topDocumentId && activation
         ? { topDocumentId, activationId: activation.id, generation: token } : undefined
-      const unsupportedReason = binding ? undefined : adapter.pageSupport?.(window.location)
+      const unsupportedReason = adapter.pageSupport?.(window.location)
       if (unsupportedReason) {
         sendResponse({
           success: false,
@@ -2532,9 +2573,8 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         break
       }
 
-      const run = binding && selection && resolve
-        ? startSelectedSession(token, binding, selection.selection, resolve,
-            () => metadata().currentness === 'current')
+      const run = binding
+        ? startPopupSession(binding, () => metadata().currentness === 'current', resolve)
         : runLearningMode(reportStatus, token)
       run
         .then(outcome => {

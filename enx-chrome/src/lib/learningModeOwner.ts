@@ -12,11 +12,15 @@ export function createLearningModeOwner() {
   let active: LearningModeTarget | undefined
   const isCurrent = (token: number) => token === generation
   const canStart = (token: number) => isCurrent(token) && !active
-  const authorize = (options?: { keepPopover?: boolean }) => {
-    const token = ++generation
+  const release = (token: number, options?: { keepPopover?: boolean }) => {
+    if (!isCurrent(token)) return
     const previous = active
     active = undefined
     previous?.stop(options)
+  }
+  const authorize = (options?: { keepPopover?: boolean }) => {
+    const token = ++generation
+    release(token, options)
     return token
   }
   return {
@@ -24,6 +28,7 @@ export function createLearningModeOwner() {
     isCurrent,
     generation: () => generation,
     canStart,
+    release,
     start(token: number, target: LearningModeTarget): Promise<EnableOutcome> {
       if (!canStart(token)) return Promise.resolve(ENABLE_OK)
       active = target
