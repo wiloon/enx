@@ -81,7 +81,7 @@ func newAccountWelcomeEnvWithReplyTo(t *testing.T, firstStatus int, replyTo stri
 }
 
 func (e *accountWelcomeEnv) router() http.Handler {
-	return setupRouterWithRecordingIndex(e.db, e.cfg, e.metrics, nil, nil, nil, nil, e.sender)
+	return setupRouterWithRecordingIndex(e.db, e.cfg, e.metrics, nil, nil, nil, nil, e.sender, nil)
 }
 
 func (e *accountWelcomeEnv) clerkToken(t *testing.T, subject, address string) string {

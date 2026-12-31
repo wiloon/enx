@@ -125,10 +125,10 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	if err != nil {
 		logger.Warnf("could not open PRONUNCIATION_DB_PATH: %v", err)
 	}
-	return setupRouterWithRecordingIndex(db, cfg, m, stripeClient, clerk, assembly, recordingIndex, email.NewSender(cfg.Resend))
+	return setupRouterWithRecordingIndex(db, cfg, m, stripeClient, clerk, assembly, recordingIndex, email.NewSender(cfg.Resend), nil)
 }
 
-func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.Metrics, stripeClient *stripeSDK.Client, clerk account.ExternalIdentity, assembly *billingapp.Assembly, recordingIndex pronunciationhttp.RecordingIndex, sender *email.Sender) *gin.Engine {
+func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.Metrics, stripeClient *stripeSDK.Client, clerk account.ExternalIdentity, assembly *billingapp.Assembly, recordingIndex pronunciationhttp.RecordingIndex, sender *email.Sender, registrations *account.Registrations) *gin.Engine {
 	router := gin.New()
 
 	// Metrics and the request log wrap middleware.Recovery, so a recovered
@@ -147,6 +147,11 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	// Version information API - no authentication required
 	router.GET("/version", handlers.GetVersion)
 	router.GET("/api/version", handlers.GetVersionSimple)
+
+	if registrations == nil {
+		registrations = newRegistrations(db, cfg, nil, time.Now)
+	}
+	accounthttp.RegisterRegistrations(router.Group("/api/account/registrations"), registrations)
 
 	admins := middleware.NewAdminAllowlist(cfg.Admin.AuthSubjects)
 

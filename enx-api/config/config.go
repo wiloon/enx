@@ -296,9 +296,14 @@ func (c Clerk) validate() []error {
 type Account struct {
 	// EmailHMACKey keys the HMAC of trial identities. Back it up and keep
 	// it stable for the lifetime of the grant records.
-	EmailHMACKey        Secret `mapstructure:"email-hmac-key"`
-	TrialIdentityMode   string `mapstructure:"trial-identity-mode"`
-	WelcomeEmailEnabled bool   `mapstructure:"welcome-email-enabled"`
+	EmailHMACKey        Secret            `mapstructure:"email-hmac-key"`
+	TrialIdentityMode   string            `mapstructure:"trial-identity-mode"`
+	WelcomeEmailEnabled bool              `mapstructure:"welcome-email-enabled"`
+	RegistrationApps    []RegistrationApp `mapstructure:"registration-apps"`
+}
+
+type RegistrationApp struct {
+	Provider, Issuer, App, Deployment string
 }
 
 // UsesWeChatTrialIdentity selects the trial identity namespace for this deployment.
