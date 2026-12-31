@@ -387,6 +387,39 @@ it.each(['no-article-node', 'no-words'])('starts only the child after top-level 
   expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '✓' })
 })
 
+it.each([true, false])('requires lookup text inside the child Readability area (eligible: %s)', async hasLookupText => {
+  const harness = await selectedStartupHarness(() => loadContentScript({}))
+  const article = genericFrame(harness)
+  mockTopSelector = '#missing'
+  const story = article.textContent!.repeat(12)
+  const exclusion = hasLookupText ? '' : 'data-testid="markdown-code-block"'
+  harness.child.head.innerHTML = '<script type="application/ld+json">{"@type":"NewsArticle"}</script>'
+  harness.child.body.innerHTML = `
+    <div class="story-body"><p ${exclusion}>${story}</p></div>
+    <div class="site-footer">More stories from this publisher.</div>
+  `
+  const send = harness.relays.getMockImplementation()!
+  harness.relays.mockImplementation((tab, message, options) => {
+    // The child listener shares the live top page in this harness.
+    if (message.action === 'startSelectedChild') mockTopSelector = undefined
+    return send(tab, message, options)
+  })
+  releaseChoice()
+
+  const running = popupAction(harness).complete()
+  void harness.processing.promise.then(resume => resume({ access: 'anonymous' }))
+  const outcome = await running
+
+  const starts = harness.relays.mock.calls.filter(([, message]) => message.action === 'startSelectedChild')
+  if (hasLookupText) {
+    expect(outcome).toMatchObject({ kind: 'success' })
+    expect(starts).toEqual([[7, { action: 'startSelectedChild', startup: harness.startup }, { documentId: 'child' }]])
+  } else {
+    expect(outcome).toMatchObject({ kind: 'failure', response: { reason: 'no-article-node' } })
+    expect(starts).toHaveLength(0)
+  }
+})
+
 it('cancels a superseded popup while it is still checking child eligibility', async () => {
   const harness = await selectedStartupHarness(() => loadContentScript({}))
   const article = genericFrame(harness)
