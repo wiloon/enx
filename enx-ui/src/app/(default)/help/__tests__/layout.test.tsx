@@ -1,6 +1,8 @@
+import '@/test-utils/feedbackLabels'
 import { fireEvent, screen, within } from '@testing-library/react'
 import HelpLayout from '../layout'
 import { renderWithIntl } from '@/test-utils/intl'
+import type { UiLanguage } from '@/lib/uiLanguage'
 
 jest.mock('@/auth/context', () =>
   jest.requireActual('@/test-utils/signedOutAuth')
@@ -11,13 +13,14 @@ jest.mock('next/navigation', () =>
 )
 
 // The shell's header and footer read UI messages (ADR-096).
-async function renderShell() {
+async function renderShell(locale: UiLanguage = 'en') {
   renderWithIntl(
     <HelpLayout>
       <h1>Test guide</h1>
-    </HelpLayout>
+    </HelpLayout>,
+    locale
   )
-  await screen.findByRole('link', { name: 'Add to Chrome' })
+  await screen.findByRole('link', { name: /^(Add to Chrome|添加到 Chrome)$/ })
 }
 
 it('keeps the guide content in the help shell', async () => {
@@ -55,7 +58,7 @@ it('opens only one feedback dialog when a second trigger is activated by keyboar
   await renderShell()
   const [helpTrigger] = within(screen.getByRole('main')).getAllByRole(
     'button',
-    { name: 'Send feedback' }
+    { name: 'Send Help feedback' }
   )
   // Enter on a focused button activates it as a click.
   helpTrigger.focus()
@@ -70,16 +73,19 @@ it('opens only one feedback dialog when a second trigger is activated by keyboar
   expect(screen.getAllByRole('dialog')).toHaveLength(1)
 })
 
-it('ends the page content with the feedback prompt and its entry', async () => {
-  await renderShell()
-  const main = screen.getByRole('main')
-  const prompt = within(main).getByText('Something unclear or broken?')
-  const entry = within(main).getByRole('button', { name: 'Send feedback' })
-  const heading = within(main).getByRole('heading', { name: 'Test guide' })
-  expect(
-    heading.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING
-  ).toBeTruthy()
-  expect(
-    prompt.compareDocumentPosition(entry) & Node.DOCUMENT_POSITION_FOLLOWING
-  ).toBeTruthy()
-})
+it.each(['en', 'zh'] as const)(
+  'ends the page with the English Help feedback button under the %s provider',
+  async (locale) => {
+    await renderShell(locale)
+    const main = within(screen.getByRole('main'))
+    const prompt = main.getByText('Something unclear or broken?')
+    const entry = main.getByRole('button', { name: 'Send Help feedback' })
+    const heading = main.getByRole('heading', { name: 'Test guide' })
+    expect(
+      heading.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      prompt.compareDocumentPosition(entry) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  }
+)

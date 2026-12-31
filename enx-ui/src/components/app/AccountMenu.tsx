@@ -6,6 +6,7 @@ import { currentEdition } from '@/lib/runtimeEnv'
 import { CircleUser, CreditCard, LogOut, MessageSquarePlus } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useMe } from '@/hooks/useMe'
+import { FeedbackControls } from '../../../messages/en.json'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -85,7 +86,7 @@ export default function AccountMenu() {
           )}
           <DropdownMenuItem onSelect={() => setFeedbackOpen(true)}>
             <MessageSquarePlus aria-hidden />
-            Send feedback
+            {FeedbackControls.accountMenu}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => logout()}>
