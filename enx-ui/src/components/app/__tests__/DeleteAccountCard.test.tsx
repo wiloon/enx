@@ -1,4 +1,6 @@
+import '@/test-utils/catalogLabels'
 import SettingsLayout from '@/app/(default)/(app)/settings/layout'
+import SettingsPage from '@/app/(default)/(app)/settings/page'
 import { withServerEnv } from '@/test/serverEnv'
 import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -8,7 +10,11 @@ import { IntlWrapper } from '@/test-utils/intl'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
 
 jest.mock('@/services/api', () => ({
-  apiService: { getMe: jest.fn(), deleteMyAccount: jest.fn() },
+  apiService: {
+    getMe: jest.fn(),
+    getPreferences: jest.fn(),
+    deleteMyAccount: jest.fn(),
+  },
 }))
 jest.mock('next/headers', () => ({
   cookies: async () => ({ get: () => ({ value: 'zh' }) }),
@@ -82,9 +88,21 @@ describe('China settings language', () => {
     AUTH_PROVIDER: 'logto',
     UI_LANGUAGES: 'en,zh',
   })
-  it('renders the deletion card in the chosen language inside the English app', async () => {
+  it('keeps the English Settings heading and shows the Chinese deletion card', async () => {
     setRuntimeEnv({ EDITION: 'cn' })
-    renderCard('en', await SettingsLayout({ children: <DeleteAccountCard /> }))
-    expect(screen.getByText(/同一微信/)).toBeInTheDocument()
+    ;(apiService.getPreferences as jest.Mock).mockResolvedValue({
+      success: true,
+      data: {
+        aiWordFallback: { value: null, effective: true, editable: true },
+      },
+    })
+    renderCard('en', await SettingsLayout({ children: <SettingsPage /> }))
+
+    expect(screen.getByText('注销账号')).toBeVisible()
+    expect(screen.getByText(/同一微信/)).toBeVisible()
+    expect(
+      screen.getByRole('heading', { name: 'Account Preferences' })
+    ).toBeInTheDocument()
+    expect(await screen.findByRole('switch')).toBeVisible()
   })
 })
