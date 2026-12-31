@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,7 +13,28 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func RegisterRegistrations(router gin.IRouter, registrations *account.Registrations) {
+func RegisterRegistrations(router gin.IRouter, registrations *account.Registrations, redeem func(context.Context, string, string) (string, error)) {
+	router.POST("", func(c *gin.Context) {
+		var input struct{ Provider, Evidence string }
+		if !registrationJSON(c, &input) || strings.TrimSpace(input.Provider) == "" || strings.TrimSpace(input.Evidence) == "" {
+			registrationFailure(c, http.StatusBadRequest, "invalid_request", "Provide a registration provider and evidence.")
+			return
+		}
+		id, err := redeem(c.Request.Context(), input.Provider, input.Evidence)
+		switch {
+		case errors.Is(err, account.ErrRegistrationInvalid):
+			registrationFailure(c, http.StatusForbidden, "registration_evidence_invalid", "Registration evidence is invalid. Restart registration.")
+		case errors.Is(err, account.ErrRegistrationAccountDisabled):
+			registrationFailure(c, http.StatusForbidden, "account_disabled", "This account has been disabled.")
+		case errors.Is(err, account.ErrNoEmail):
+			registrationFailure(c, http.StatusForbidden, "email_required", "Your account has no email address. Please contact support.")
+		case err != nil:
+			registrationFailure(c, http.StatusInternalServerError, "internal_error", "Could not finish registration. Retry the same request.")
+		default:
+			c.Header("Cache-Control", "no-store")
+			c.JSON(http.StatusOK, gin.H{"id": id})
+		}
+	})
 	router.POST("/start", func(c *gin.Context) {
 		var input struct{ Provider, App string }
 		if !registrationJSON(c, &input) || strings.TrimSpace(input.Provider) == "" || strings.TrimSpace(input.App) == "" {

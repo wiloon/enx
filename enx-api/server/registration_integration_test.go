@@ -27,7 +27,8 @@ import (
 	gormlog "gorm.io/gorm/logger"
 )
 
-const registrationPath = "/api/account/registrations/"
+const registrationPath = "/api/account/registrations"
+const registrationSubject = "registration-subject"
 
 func registrationTestConfig() *config.Config {
 	cfg := config.Default()
@@ -41,45 +42,63 @@ func TestRegistrationStartWithoutAdapter(t *testing.T) {
 	db := sqlitextest.Open(t)
 	server := httptest.NewServer(setupRouterWithClients(db, registrationTestConfig(), metrics.New(), nil, nil))
 	t.Cleanup(server.Close)
-	status, body := doJSONBody(t, http.MethodPost, server.URL+registrationPath+"start", "", map[string]string{"provider": "logto", "app": "web"})
+	status, body := doJSONBody(t, http.MethodPost, server.URL+registrationPath+"/start", "", map[string]string{"provider": "logto", "app": "web"})
 	assertRegistrationFailure(t, status, body, 403, "registration_provider_unavailable")
 	deletionCount(t, db, "SELECT count(*) FROM registration_attempts", 0)
 }
 
 type registrationFixture struct {
-	t       *testing.T
-	db      *gorm.DB
-	service *account.Registrations
-	url     string
-	started chan account.RegistrationStart
-	now     atomic.Int64
-	logs    bytes.Buffer
-	token   string
+	t          *testing.T
+	db         *gorm.DB
+	service    *account.Registrations
+	url        string
+	started    chan account.RegistrationStart
+	now        atomic.Int64
+	logs       bytes.Buffer
+	token      string
+	adminToken string
+	cfg        *config.Config
+	metrics    *metrics.Metrics
 }
 
 func newRegistrationFixture(t *testing.T) *registrationFixture {
+	return newRegistrationFixtureFor(t, "clerk")
+}
+
+func newRegistrationFixtureFor(t *testing.T, provider string) *registrationFixture {
 	jwks := clerktest.NewEnv(t)
 	cfg := registrationTestConfig()
 	cfg.Clerk = jwks.Config()
-	f := &registrationFixture{t: t, db: sqlitextest.Open(t), started: make(chan account.RegistrationStart, 1)}
+	cfg.AuthProvider = provider
+	cfg.Account.RegistrationApps[0].Provider = provider
+	cfg.Account.EmailHMACKey = "test-hmac"
+	cfg.Admin.AuthSubjects = []string{adminSub}
+	f := &registrationFixture{t: t, db: sqlitextest.Open(t), started: make(chan account.RegistrationStart, 1), cfg: cfg, metrics: metrics.New()}
+	f.token = jwks.SignSessionToken(t, jwt.MapClaims{"sub": registrationSubject, "email": "alice@example.test"})
+	f.adminToken = jwks.SignSessionToken(t, jwt.MapClaims{"sub": adminSub, "email": "admin@example.test"})
+	if provider == "logto" {
+		issuer := clerktest.NewES384Issuer(t)
+		logtoConfig(cfg, issuer)
+		f.token = signLogtoToken(t, issuer, registrationSubject, jwt.MapClaims{"email": "", "wechat_unionid": "test-union"})
+		f.adminToken = signLogtoTrialToken(t, issuer, adminSub, nil)
+	}
 	f.now.Store(time.Now().Unix())
 	f.db.Logger = gormlog.New(log.New(&f.logs, "", 0), gormlog.Config{LogLevel: gormlog.Info})
 	f.service = newRegistrations(f.db, cfg, map[string]account.RegistrationHandoff{
-		"logto": func(_ context.Context, s account.RegistrationStart) (string, error) {
+		provider: func(_ context.Context, s account.RegistrationStart) (string, error) {
 			f.started <- s
 			return "https://handoff.example.test", nil
 		},
 	}, func() time.Time { return time.Unix(f.now.Load(), 0) })
-	ts := httptest.NewServer(setupRouterWithRecordingIndex(f.db, cfg, metrics.New(), nil, nil, nil, nil, nil, f.service))
+	ts := httptest.NewServer(setupRouterWithRecordingIndex(f.db, cfg, f.metrics, nil, deletionClerk{remove: func() error { return nil }}, nil, nil, nil, f.service))
 	t.Cleanup(ts.Close)
 	f.url = ts.URL
-	f.token = jwks.SignSessionToken(t, jwt.MapClaims{"sub": "registration-subject", "email": "session@example.test"})
 	return f
 }
 
 func (f *registrationFixture) start() account.RegistrationBinding {
 	f.t.Helper()
-	status, body := doJSONBody(f.t, http.MethodPost, f.url+registrationPath+"start", f.token, map[string]string{"provider": "logto", "app": "web"})
+	status, body := doJSONBody(f.t, http.MethodPost, f.url+registrationPath+"/start", f.token, map[string]string{"provider": f.cfg.AuthProvider, "app": "web"})
 	if status != 200 || body["handoff"] != "https://handoff.example.test" || len(body) != 3 {
 		f.t.Fatalf("start = %d %v", status, body)
 	}
@@ -95,7 +114,7 @@ func (f *registrationFixture) start() account.RegistrationBinding {
 func TestRegistrationVerifiedCompletionBindsOneTransaction(t *testing.T) {
 	f := newRegistrationFixture(t)
 	ctx := context.Background()
-	status, body := doJSONBody(t, http.MethodPost, f.url+registrationPath+"start", "", map[string]string{"provider": "logto", "app": "unlisted"})
+	status, body := doJSONBody(t, http.MethodPost, f.url+registrationPath+"/start", "", map[string]string{"provider": f.cfg.AuthProvider, "app": "unlisted"})
 	assertRegistrationFailure(t, status, body, 403, "registration_provider_unavailable")
 	deletionCount(t, f.db, "SELECT count(*) FROM registration_attempts", 0)
 	binding := f.start()
@@ -121,7 +140,7 @@ func TestRegistrationVerifiedCompletionBindsOneTransaction(t *testing.T) {
 		"attempt":     func(b *account.RegistrationBinding) { b.Attempt += "-other" },
 		"transaction": func(b *account.RegistrationBinding) { b.Transaction += "-other" },
 		"correlation": func(b *account.RegistrationBinding) { b.Correlation += "-other" },
-		"provider":    func(b *account.RegistrationBinding) { b.Scope.Provider = "clerk" },
+		"provider":    func(b *account.RegistrationBinding) { b.Scope.Provider += "-other" },
 		"issuer":      func(b *account.RegistrationBinding) { b.Scope.Issuer += "-other" },
 		"app":         func(b *account.RegistrationBinding) { b.Scope.App += "-other" },
 		"deployment":  func(b *account.RegistrationBinding) { b.Scope.Deployment += "-other" },
@@ -175,7 +194,7 @@ func TestRegistrationConfirmationRecoversAfterLostResponse(t *testing.T) {
 	binding := f.start()
 	credential := f.verify(binding)
 	payload := map[string]any{"attempt": binding.Attempt, "confirmation": credential.Value, "confirm": false}
-	confirm := f.url + registrationPath + "confirm"
+	confirm := f.url + registrationPath + "/confirm"
 	status, body := doJSONBody(t, http.MethodPost, confirm, f.token, payload)
 	assertRegistrationFailure(t, status, body, 400, "invalid_request")
 	payload["confirm"] = true
@@ -244,11 +263,16 @@ func TestRegistrationConfirmationRecoversAfterLostResponse(t *testing.T) {
 
 func (f *registrationFixture) verify(binding account.RegistrationBinding) account.RegistrationCredential {
 	f.t.Helper()
+	return f.complete(binding, account.VerifiedRegistrationIdentity{Subject: registrationSubject})
+}
+
+func (f *registrationFixture) complete(binding account.RegistrationBinding, identity account.VerifiedRegistrationIdentity) account.RegistrationCredential {
+	f.t.Helper()
 	ctx := context.Background()
 	if err := f.service.Bind(ctx, binding); err != nil {
 		f.t.Fatal(err)
 	}
-	credential, err := f.service.Complete(ctx, binding, account.VerifiedRegistrationIdentity{Subject: "registration-subject"})
+	credential, err := f.service.Complete(ctx, binding, identity)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -263,12 +287,273 @@ func TestRegistrationCleanupRemovesOnlyExpiredAttempts(t *testing.T) {
 	live.Transaction += "-fresh"
 	f.verify(live)
 	f.now.Store(expired.ExpiresAt)
-	deletionSQL(t, f.db, "CREATE TABLE registration_consumptions (evidence TEXT)")
-	deletionSQL(t, f.db, "INSERT INTO registration_consumptions VALUES ('consumed')")
 	if err := accountadapters.NewRegistrationStore(f.db).PurgeExpired(context.Background(), time.Unix(f.now.Load(), 0)); err != nil {
 		t.Fatal(err)
 	}
 	deletionCount(t, f.db, "SELECT count(*) FROM registration_attempts", 1)
 	deletionCount(t, f.db, "SELECT count(*) FROM registration_attempts WHERE expires_at > "+strconv.FormatInt(expired.ExpiresAt, 10), 1)
-	deletionCount(t, f.db, "SELECT count(*) FROM registration_consumptions", 1)
+}
+
+func (f *registrationFixture) confirm(binding account.RegistrationBinding, credential account.RegistrationCredential) (int, map[string]any) {
+	f.t.Helper()
+	return doJSONBody(f.t, http.MethodPost, f.url+registrationPath+"/confirm", "", map[string]any{
+		"attempt": binding.Attempt, "confirmation": credential.Value, "confirm": true,
+	})
+}
+
+func (f *registrationFixture) evidence(binding account.RegistrationBinding, credential account.RegistrationCredential) string {
+	f.t.Helper()
+	status, body := f.confirm(binding, credential)
+	value, _ := body["evidence"].(string)
+	if status != 200 || value == "" {
+		f.t.Fatalf("confirm = %d %v", status, body)
+	}
+	return value
+}
+
+func TestRegistrationRedemptionPersistsProfileAndTrialBeforeSignIn(t *testing.T) {
+	for _, tc := range []struct {
+		provider, email, name, grantTable string
+	}{
+		{"clerk", "alice@example.test", "alice", "trial_grants"},
+		{"logto", "", "user-registra", "wechat_trial_grants"},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			f := newRegistrationFixtureFor(t, tc.provider)
+			binding := f.start()
+			credential := f.complete(binding, account.VerifiedRegistrationIdentity{
+				Subject: registrationSubject, Email: " " + tc.email + " ", WeChatUnionID: "test-union", AvatarURL: " https://avatar.example.test ",
+			})
+			f.evidence(binding, credential) // The first confirmation response was lost.
+			evidence := f.evidence(binding, credential)
+			payload := map[string]string{"provider": tc.provider, "evidence": evidence}
+			id := f.redeem(evidence)
+			users := accountadapters.NewUsers(f.db)
+			user, ok, err := users.Get(context.Background(), id)
+			if err != nil || !ok || user.AuthSubject != registrationSubject || user.Email != tc.email ||
+				user.Name != tc.name || user.AvatarURL != "https://avatar.example.test" {
+				t.Fatalf("persisted registration profile = %+v, found=%v, err=%v", user, ok, err)
+			}
+			deletionCount(t, f.db, "SELECT count(*) FROM "+tc.grantTable, 1)
+			deletionCount(t, f.db, "SELECT trial_balance FROM credit_accounts", int(f.cfg.Credits.Trial.Amount))
+			if retry := f.redeem(evidence); retry != id {
+				t.Fatalf("retry returned %q, want %q", retry, id)
+			}
+			f.now.Store(credential.ExpiresAt)
+			status, body := doJSONBody(t, http.MethodPost, f.url+registrationPath, "", payload)
+			assertRegistrationFailure(t, status, body, 403, "registration_evidence_invalid")
+		})
+	}
+}
+
+func (f *registrationFixture) redeem(evidence string) string {
+	f.t.Helper()
+	status, body := f.requestRedemption(f.url, f.cfg.AuthProvider, evidence)
+	id, _ := body["id"].(string)
+	if status != 200 || id == "" || len(body) != 1 {
+		f.t.Fatalf("redeem = %d %v", status, body)
+	}
+	return id
+}
+
+func TestRegistrationDeletionRequiresFreshAuthorization(t *testing.T) {
+	for _, provider := range []string{"clerk", "logto"} {
+		for _, reset := range []bool{false, true} {
+			t.Run(provider+"/reset="+strconv.FormatBool(reset), func(t *testing.T) {
+				f := newRegistrationFixtureFor(t, provider)
+				identity := account.VerifiedRegistrationIdentity{Subject: registrationSubject, WeChatUnionID: "test-union", Name: "Alice"}
+				if provider == "clerk" {
+					identity.Email = "alice@example.test"
+				}
+				bindings := []account.RegistrationBinding{f.start(), f.start(), f.start()}
+				credentials := []account.RegistrationCredential{
+					f.complete(bindings[0], identity), f.complete(bindings[1], identity), f.complete(bindings[2], identity),
+				}
+				used, unused := f.evidence(bindings[0], credentials[0]), f.evidence(bindings[1], credentials[1])
+				id := f.redeem(used)
+				var status int
+				var body map[string]any
+				if reset {
+					status, body = doJSON(t, http.MethodDelete, f.url+"/api/admin/users/"+id+"?resetTrial=true", f.adminToken)
+				} else {
+					status, body = doJSONBody(t, http.MethodDelete, f.url+"/api/me", f.token, map[string]string{"confirmation": "DELETE"})
+				}
+				if status != 200 {
+					t.Fatalf("delete = %d %v", status, body)
+				}
+				for i, binding := range bindings {
+					if result, err := f.service.Complete(context.Background(), binding, identity); !errors.Is(err, account.ErrRegistrationInvalid) || result.Value != "" {
+						t.Fatalf("completion replay %d = %v", i, err)
+					}
+					status, body := f.confirm(binding, credentials[i])
+					assertRegistrationFailure(t, status, body, 403, "registration_confirmation_invalid")
+				}
+				for _, value := range []string{used, unused} {
+					status, body := f.requestRedemption(f.url, provider, value)
+					assertRegistrationFailure(t, status, body, 403, "registration_evidence_invalid")
+				}
+				deletionCount(t, f.db, "SELECT count(*) FROM registration_attempts", 0)
+				deletionCount(t, f.db, "SELECT count(*) FROM registration_consumptions WHERE user_id = ''", 1)
+				deletionCount(t, f.db, "SELECT count(*) FROM users WHERE auth_subject = 'registration-subject'", 0)
+
+				f.now.Add(1)
+				fresh := f.start()
+				if replacement := f.redeem(f.evidence(fresh, f.complete(fresh, identity))); replacement == id {
+					t.Fatal("fresh registration returned the deleted account")
+				}
+				wantTrial := 0
+				if reset {
+					wantTrial = int(f.cfg.Credits.Trial.Amount)
+				}
+				deletionCount(t, f.db, "SELECT coalesce(sum(trial_balance), 0) FROM credit_accounts JOIN users ON users.id = credit_accounts.user_id WHERE auth_subject = 'registration-subject'", wantTrial)
+				status, body = f.requestRedemption(f.url, provider, used)
+				assertRegistrationFailure(t, status, body, 403, "registration_evidence_invalid")
+				f.now.Store(credentials[0].ExpiresAt)
+				if err := accountadapters.NewRegistrationStore(f.db).PurgeExpired(context.Background(), time.Unix(f.now.Load(), 0)); err != nil {
+					t.Fatal(err)
+				}
+				deletionCount(t, f.db, "SELECT count(*) FROM registration_consumptions WHERE user_id = ''", 0)
+			})
+		}
+	}
+}
+
+func (f *registrationFixture) requestRedemption(base, provider, evidence string) (int, map[string]any) {
+	f.t.Helper()
+	return doJSONBody(f.t, http.MethodPost, base+registrationPath, "", map[string]string{"provider": provider, "evidence": evidence})
+}
+
+func TestRegistrationRedemptionRequiresCurrentScope(t *testing.T) {
+	f := newRegistrationFixture(t)
+	start := f.start()
+	value := f.evidence(start, f.complete(start, account.VerifiedRegistrationIdentity{Subject: registrationSubject, Email: "alice@example.test"}))
+	app := f.cfg.Account.RegistrationApps[0]
+	for _, redeemed := range []bool{false, true} {
+		if redeemed {
+			f.redeem(value)
+		}
+		for name, change := range map[string]func(*config.Config, *config.RegistrationApp){
+			"provider":   func(c *config.Config, _ *config.RegistrationApp) { c.AuthProvider = "logto" },
+			"app":        func(_ *config.Config, a *config.RegistrationApp) { a.App += "-other" },
+			"issuer":     func(_ *config.Config, a *config.RegistrationApp) { a.Issuer += "-other" },
+			"deployment": func(_ *config.Config, a *config.RegistrationApp) { a.Deployment += "-other" },
+		} {
+			t.Run(name+"/redeemed="+strconv.FormatBool(redeemed), func(t *testing.T) {
+				cfg, scope := *f.cfg, app
+				change(&cfg, &scope)
+				cfg.Account.RegistrationApps = []config.RegistrationApp{scope}
+				ts := httptest.NewServer(setupRouterWithClients(f.db, &cfg, metrics.New(), nil, nil))
+				defer ts.Close()
+				f.logs.Reset()
+				status, body := f.requestRedemption(ts.URL, cfg.AuthProvider, value)
+				assertRegistrationFailure(t, status, body, 403, "registration_evidence_invalid")
+				if strings.Contains(f.logs.String(), "FROM `users`") {
+					t.Fatal("redemption looked up an account before checking scope")
+				}
+				want := 0
+				if redeemed {
+					want = 1
+				}
+				f.assertRedemptionCounts(want, want, want)
+			})
+		}
+	}
+}
+
+func TestRegistrationRedemptionRefusesInvalidEvidenceAndIneligibleWinners(t *testing.T) {
+	f := newRegistrationFixture(t)
+	binding := f.start()
+	credential := f.verify(binding)
+	for _, tc := range []struct {
+		provider, value, code string
+		status                int
+	}{
+		{"clerk", "", "invalid_request", 400},
+		{"clerk", credential.Value, "registration_evidence_invalid", 403},
+		{"clerk", f.token, "registration_evidence_invalid", 403},
+		{"logto", f.evidence(binding, credential), "registration_evidence_invalid", 403},
+		{"clerk", f.evidence(binding, credential), "email_required", 403},
+	} {
+		status, body := f.requestRedemption(f.url, tc.provider, tc.value)
+		assertRegistrationFailure(t, status, body, tc.status, tc.code)
+		f.assertRedemptionCounts(0, 0, 0)
+	}
+	deletionSQL(t, f.db, "INSERT INTO users (id, auth_subject, status) VALUES ('blocked', ?, 'disabled')", registrationSubject)
+	valid := f.approveEmail()
+	status, body := f.requestRedemption(f.url, "clerk", valid)
+	assertRegistrationFailure(t, status, body, 403, "account_disabled")
+	f.assertRedemptionCounts(1, 0, 0)
+}
+
+func TestRegistrationRedemptionConvergesOnLegacyAndConcurrentWinners(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run("legacy="+strconv.FormatBool(legacy), func(t *testing.T) {
+			f := newRegistrationFixture(t)
+			first, second := f.approveEmail(), f.approveEmail()
+			var want any
+			if legacy {
+				status, body := doJSON(t, http.MethodGet, f.url+"/api/me", f.token)
+				if status != 200 || body["id"] == nil {
+					t.Fatalf("legacy sign-in = %d %v", status, body)
+				}
+				want = body["id"]
+			}
+			type reply struct {
+				status int
+				body   map[string]any
+				err    error
+			}
+			results := make(chan reply, 3)
+			for _, evidence := range []string{first, second, first} {
+				go func() {
+					status, body, err := requestJSONBody(http.MethodPost, f.url+registrationPath, "", map[string]string{"provider": "clerk", "evidence": evidence})
+					results <- reply{status, body, err}
+				}()
+			}
+			for range cap(results) {
+				redeemed := <-results
+				if want == nil {
+					want = redeemed.body["id"]
+				}
+				if redeemed.err != nil || redeemed.status != 200 || want == nil || redeemed.body["id"] != want {
+					t.Fatalf("redemption = %+v, want winner %v", redeemed, want)
+				}
+			}
+			f.assertRedemptionCounts(1, 1, 2)
+		})
+	}
+}
+
+func TestRegistrationRedemptionRollsBackConsumptionFailureAndIsolatesGrantFailure(t *testing.T) {
+	f := newRegistrationFixture(t)
+	value := f.approveEmail()
+	deletionSQL(t, f.db, "CREATE TRIGGER reject_consumption AFTER INSERT ON registration_consumptions BEGIN SELECT RAISE(FAIL, 'consumption failed'); END")
+	status, body := f.requestRedemption(f.url, "clerk", value)
+	assertRegistrationFailure(t, status, body, 500, "internal_error")
+	f.assertRedemptionCounts(0, 0, 0)
+	env := accountWelcomeEnv{metrics: f.metrics}
+	env.assertTrialMetric(t, 0)
+
+	deletionSQL(t, f.db, "DROP TRIGGER reject_consumption")
+	deletionSQL(t, f.db, "CREATE TRIGGER reject_trial AFTER INSERT ON trial_grants BEGIN SELECT RAISE(FAIL, 'trial failed'); END")
+	id := f.redeem(value)
+	f.assertRedemptionCounts(1, 0, 1)
+	env.assertTrialMetric(t, 0)
+	if retry := f.redeem(value); retry != id {
+		t.Fatalf("retry = %q, want %q", retry, id)
+	}
+}
+
+func (f *registrationFixture) approveEmail() string {
+	f.t.Helper()
+	binding := f.start()
+	return f.evidence(binding, f.complete(binding, account.VerifiedRegistrationIdentity{Subject: registrationSubject, Email: "alice@example.test"}))
+}
+
+func (f *registrationFixture) assertRedemptionCounts(users, trial, consumption int) {
+	f.t.Helper()
+	deletionCount(f.t, f.db, "SELECT count(*) FROM users", users)
+	deletionCount(f.t, f.db, "SELECT count(*) FROM trial_grants", trial)
+	deletionCount(f.t, f.db, "SELECT count(*) FROM credit_accounts", trial)
+	deletionCount(f.t, f.db, "SELECT count(*) FROM registration_consumptions", consumption)
 }
