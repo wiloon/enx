@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { FeedbackControls } from '../../../../messages/en.json'
+import { AppDestinations, FeedbackControls } from '../../../../messages/en.json'
 import {
   LegalPage,
   List,
@@ -351,10 +351,10 @@ export default function PrivacyPolicyPage() {
           part after &ldquo;#&rdquo; and tracking parameters (such as{' '}
           <code>utm_source</code>) are removed from the address. We do not keep
           the page&rsquo;s text. Our app has no screen that lets anyone but you
-          browse your saved list. You can edit or delete any saved page on the
-          Saved Pages page of {L.websiteDomain}, and it is kept until you do.
-          Pages you only read, without pressing &ldquo;Save&rdquo;, are not
-          recorded anywhere on our side
+          browse your saved list. You can edit or delete any saved page on the{' '}
+          {AppDestinations.savedPages} page of {L.websiteDomain}, and it is kept
+          until you do. Pages you only read, without pressing
+          &ldquo;Save&rdquo;, are not recorded anywhere on our side
           {cn
             ? ''
             : ', except that an error report to Sentry can carry the cleaned address of the page where something broke'}
@@ -573,10 +573,10 @@ export default function PrivacyPolicyPage() {
               billing history are all visible in the app.
             </>,
             <>
-              <Term>Delete your data.</Term> Delete your account yourself on the
-              Settings page, or email {L.privacyEmail} and we will do it for
-              you. See &ldquo;Deleting your account&rdquo; below for what is
-              removed and what is kept.
+              <Term>Delete your data.</Term> Delete your account yourself on the{' '}
+              {AppDestinations.settings} page, or email {L.privacyEmail} and we
+              will do it for you. See &ldquo;Deleting your account&rdquo; below
+              for what is removed and what is kept.
             </>,
             <>
               <Term>Export your data.</Term> Ask at {L.privacyEmail} and we will
@@ -600,11 +600,12 @@ export default function PrivacyPolicyPage() {
         {cn ? (
           <>
             <p>
-              You can delete your account at any time on the Settings page by
-              typing DELETE to confirm. The deletion is immediate and permanent:
-              your sign-in account, your word list, reading statistics, lookup
-              events, saved pages, reader documents, feedback you sent, settings
-              and invite code are erased, not hidden.
+              You can delete your account at any time on the{' '}
+              {AppDestinations.settings} page by typing DELETE to confirm. The
+              deletion is immediate and permanent: your sign-in account, your
+              word list, reading statistics, lookup events, saved pages, reader
+              documents, feedback you sent, settings and invite code are erased,
+              not hidden.
             </p>
             <p>We keep the following records after account deletion:</p>
             <List
@@ -635,11 +636,11 @@ export default function PrivacyPolicyPage() {
         ) : (
           <>
             <p>
-              You can delete your account at any time on the Settings page. The
-              deletion is immediate and permanent: your sign-in account, your
-              word list, reading statistics, lookup events, saved pages, reader
-              documents, feedback you sent, settings and invite code are erased,
-              not hidden.
+              You can delete your account at any time on the{' '}
+              {AppDestinations.settings} page. The deletion is immediate and
+              permanent: your sign-in account, your word list, reading
+              statistics, lookup events, saved pages, reader documents, feedback
+              you sent, settings and invite code are erased, not hidden.
             </p>
             <p>We keep the following records after account deletion:</p>
             <p>

@@ -9,7 +9,7 @@ import {
 } from '@/components/site/LegalPage'
 import { CN_EDITION_PROFILE } from '@/lib/cnEdition'
 import { LEGAL, editionLegal } from '@/lib/legal'
-import { FeedbackControls } from '../../../../messages/en.json'
+import { AppDestinations, FeedbackControls } from '../../../../messages/en.json'
 
 // 隐私政策（中文版）。LAUNCH-CHECKLIST §6.2b。
 //
@@ -35,6 +35,7 @@ export default function PrivacyPolicyZhPage() {
   const L = editionLegal()
   const cn = L.edition === 'cn'
   const name = L.siteName
+  const settingsLabel = `「设置」（${AppDestinations.settings}）`
   const accountFeedbackLabel = `「发送反馈」（${FeedbackControls.accountMenu}）`
 
   const storedRows: string[][] = [
@@ -300,7 +301,7 @@ export default function PrivacyPolicyZhPage() {
           存之前，网址里的登录信息、「#」之后的部分和跟踪参数（例如{' '}
           <code>utm_source</code>）会被去掉。我们不保存页面的正文。
           我们的应用没有任何界面能让你以外的人浏览你的收藏列表。你可以在
-          {L.websiteDomain} 的{'「已保存的页面」（Saved Pages）'}
+          {L.websiteDomain} 的「已保存的页面」（{AppDestinations.savedPages}）
           页面编辑或删除任何一个收藏，删除之前它会一直保留。
           你只是读过、没有点「保存」的页面，我们这边不会留下任何记录
           {cn
@@ -485,8 +486,8 @@ export default function PrivacyPolicyZhPage() {
               生词本、统计和账单记录都能在应用里直接看到。
             </>,
             <>
-              <Term>删除你的数据。</Term>在设置页自己注销账号，或写信到{' '}
-              {L.privacyEmail}
+              <Term>删除你的数据。</Term>在{settingsLabel}
+              页自己注销账号，或写信到 {L.privacyEmail}
               ，由我们代为注销。删除和保留哪些数据，见下方「注销账号」。
             </>,
             <>
@@ -510,7 +511,7 @@ export default function PrivacyPolicyZhPage() {
         {cn ? (
           <>
             <p>
-              你可以随时在设置页输入 DELETE
+              你可以随时在{settingsLabel}页输入 DELETE
               确认，注销账号。注销立即生效且无法撤销：你的登录账号、生词本、
               阅读统计、查词记录、保存的页面、阅读器文档、你发送的反馈、设置和邀请码都会被删除，而不是隐藏。
             </p>
@@ -540,7 +541,8 @@ export default function PrivacyPolicyZhPage() {
         ) : (
           <>
             <p>
-              你可以随时在设置页注销账号。注销立即生效且无法撤销：你的登录账号、生词本、
+              你可以随时在{settingsLabel}
+              页注销账号。注销立即生效且无法撤销：你的登录账号、生词本、
               阅读统计、查词记录、保存的页面、阅读器文档、你发送的反馈、设置和邀请码都会被删除，而不是隐藏。
             </p>
             <p lang="en">
