@@ -313,16 +313,18 @@ func (f *registrationFixture) evidence(binding account.RegistrationBinding, cred
 
 func TestRegistrationRedemptionPersistsProfileAndTrialBeforeSignIn(t *testing.T) {
 	for _, tc := range []struct {
-		provider, email, name, grantTable string
+		scenario, provider, email, verifiedName, wantName, grantTable string
 	}{
-		{"clerk", "alice@example.test", "alice", "trial_grants"},
-		{"logto", "", "user-registra", "wechat_trial_grants"},
+		{"clerk fallback", "clerk", "alice@example.test", "", "alice", "trial_grants"},
+		{"clerk verified name", "clerk", "alice@example.test", " \tAlice Nguyen \n", "Alice Nguyen", "trial_grants"},
+		{"logto fallback", "logto", "", "", "user-registra", "wechat_trial_grants"},
 	} {
-		t.Run(tc.provider, func(t *testing.T) {
+		t.Run(tc.scenario, func(t *testing.T) {
 			f := newRegistrationFixtureFor(t, tc.provider)
 			binding := f.start()
 			credential := f.complete(binding, account.VerifiedRegistrationIdentity{
-				Subject: registrationSubject, Email: " " + tc.email + " ", WeChatUnionID: "test-union", AvatarURL: " https://avatar.example.test ",
+				Subject: registrationSubject, Email: " " + tc.email + " ", WeChatUnionID: "test-union",
+				Name: tc.verifiedName, AvatarURL: " https://avatar.example.test ",
 			})
 			f.evidence(binding, credential) // The first confirmation response was lost.
 			evidence := f.evidence(binding, credential)
@@ -331,7 +333,7 @@ func TestRegistrationRedemptionPersistsProfileAndTrialBeforeSignIn(t *testing.T)
 			users := accountadapters.NewUsers(f.db)
 			user, ok, err := users.Get(context.Background(), id)
 			if err != nil || !ok || user.AuthSubject != registrationSubject || user.Email != tc.email ||
-				user.Name != tc.name || user.AvatarURL != "https://avatar.example.test" {
+				user.Name != tc.wantName || user.AvatarURL != "https://avatar.example.test" {
 				t.Fatalf("persisted registration profile = %+v, found=%v, err=%v", user, ok, err)
 			}
 			deletionCount(t, f.db, "SELECT count(*) FROM "+tc.grantTable, 1)
