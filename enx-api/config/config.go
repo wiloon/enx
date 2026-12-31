@@ -10,6 +10,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -296,9 +297,14 @@ func (c Clerk) validate() []error {
 type Account struct {
 	// EmailHMACKey keys the HMAC of trial identities. Back it up and keep
 	// it stable for the lifetime of the grant records.
-	EmailHMACKey        Secret `mapstructure:"email-hmac-key"`
-	TrialIdentityMode   string `mapstructure:"trial-identity-mode"`
-	WelcomeEmailEnabled bool   `mapstructure:"welcome-email-enabled"`
+	EmailHMACKey        Secret            `mapstructure:"email-hmac-key"`
+	TrialIdentityMode   string            `mapstructure:"trial-identity-mode"`
+	WelcomeEmailEnabled bool              `mapstructure:"welcome-email-enabled"`
+	RegistrationApps    []RegistrationApp `mapstructure:"registration-apps"`
+}
+
+type RegistrationApp struct {
+	Provider, Issuer, App, Deployment string
 }
 
 // UsesWeChatTrialIdentity selects the trial identity namespace for this deployment.
@@ -816,6 +822,7 @@ func decode[T any](k *koanf.Koanf) (*T, error) {
 			DecodeHook: mapstructure.ComposeDecodeHookFunc(
 				mapstructure.StringToTimeDurationHookFunc(),
 				splitOnWhitespace,
+				decodeRegistrationApps,
 			),
 			ErrorUnused:      true,
 			WeaklyTypedInput: true,
@@ -837,6 +844,16 @@ func splitOnWhitespace(from, to reflect.Type, data any) (any, error) {
 		return data, nil
 	}
 	return strings.Fields(data.(string)), nil
+}
+
+// decodeRegistrationApps allows a JSON array of app scopes in the environment.
+func decodeRegistrationApps(from, to reflect.Type, data any) (any, error) {
+	if from.Kind() != reflect.String || to != reflect.TypeFor[[]RegistrationApp]() {
+		return data, nil
+	}
+	var apps []map[string]any
+	err := json.Unmarshal([]byte(data.(string)), &apps)
+	return apps, err
 }
 
 // Validate reports every malformed value at once. Durations must parse (the
@@ -1200,6 +1217,7 @@ var envBindings = map[string]string{
 	"account.email-hmac-key":        "ACCOUNT_EMAIL_HMAC_KEY",
 	"account.trial-identity-mode":   "ACCOUNT_TRIAL_IDENTITY_MODE",
 	"account.welcome-email-enabled": "ACCOUNT_WELCOME_EMAIL_ENABLED",
+	"account.registration-apps":     "ACCOUNT_REGISTRATION_APPS",
 	// Space-separated external auth subjects allowed to call POST /api/admin/*.
 	// Empty => admin endpoints are effectively off.
 	"admin.auth-subjects": "ADMIN_AUTH_SUBJECTS",

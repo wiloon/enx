@@ -220,6 +220,7 @@ var envVars = map[string]string{
 	"OIDC_IMAGE_URL_CLAIM":                            "oidc.image-url-claim",
 	"ACCOUNT_EMAIL_HMAC_KEY":                          "account.email-hmac-key",
 	"ACCOUNT_TRIAL_IDENTITY_MODE":                     "account.trial-identity-mode",
+	"ACCOUNT_REGISTRATION_APPS":                       "account.registration-apps",
 	"ACCOUNT_WELCOME_EMAIL_ENABLED":                   "account.welcome-email-enabled",
 	"ADMIN_AUTH_SUBJECTS":                             "admin.auth-subjects",
 	"SENTENCE_TRANSLATE_PROVIDER":                     "sentence-translate.provider",
@@ -323,6 +324,9 @@ func TestEnvVarsPopulateTheirFields(t *testing.T) {
 			switch key {
 			case "auth-provider":
 				value, want = "clerk", "clerk"
+			case "account.registration-apps":
+				value = `[{"provider":"logto","app":"web","issuer":"https://logto.example.test","deployment":"test"}]`
+				want = []RegistrationApp{{Provider: "logto", App: "web", Issuer: "https://logto.example.test", Deployment: "test"}}
 			case "account.trial-identity-mode":
 				value, want = "email", "email"
 			case "stats.lookup-events.retention-days":

@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2026-12-31 — Registration attempt persistence (#2671)
+
+**Agent** — Codex
+
+**Lesson** — Wrap the registration store's SQLite handle with `WithoutLoggedValues` before opening transactions. Both successful updates and writes that SQLite rejects can trace SQL with bound data unless the store filters it.
+
 ## 2026-12-30 — Selected iframe picker and explanation language (#2608)
 
 **Agent** — Codex
