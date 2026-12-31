@@ -106,6 +106,38 @@ func (u *Users) GetByEmail(ctx context.Context, email string) ([]account.User, e
 // A request that lost the race for the same auth subject gets the winner back
 // with created false.
 func (u *Users) Create(ctx context.Context, user account.User) (account.User, bool, error) {
+	var row sqlitex.User
+	var created bool
+	var afterCommit []func()
+	err := u.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		row, created, afterCommit, err = u.insert(ctx, tx, user)
+		return err
+	})
+	if err != nil {
+		return account.User{}, false, err
+	}
+	if !created {
+		winner, err := u.insertWinner(ctx, user.AuthSubject)
+		return winner, false, err
+	}
+	logger.Infof("provisioned user auth_subject=%s id=%s name=%s", user.AuthSubject, user.ID, user.Name)
+	for _, callback := range afterCommit {
+		callback()
+	}
+	return toUser(row), true, nil
+}
+
+func (u *Users) insertWinner(ctx context.Context, subject string) (account.User, error) {
+	var winner sqlitex.User
+	if err := u.db.WithContext(ctx).Where("auth_subject = ?", subject).First(&winner).Error; err != nil {
+		return account.User{}, fmt.Errorf("re-read winner after a lost insert: %w", err)
+	}
+	return toUser(winner), nil
+}
+
+// insert leaves commit and callback delivery to the transaction owner.
+func (u *Users) insert(ctx context.Context, tx *gorm.DB, user account.User) (sqlitex.User, bool, []func(), error) {
 	row := sqlitex.User{
 		Id:            user.ID,
 		AuthSubject:   user.AuthSubject,
@@ -117,62 +149,43 @@ func (u *Users) Create(ctx context.Context, user account.User) (account.User, bo
 		UpdatedAt:     user.CreatedAt,
 		LastLoginTime: user.LastLoginTime,
 	}
-	var lost bool
+	// A concurrent first request may have provisioned the same subject
+	// since the caller's read. Only a clash on auth_subject is skipped;
+	// any other constraint failure still surfaces.
+	created := tx.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "auth_subject"}},
+		DoNothing: true,
+	}).Create(&row)
+	if created.Error != nil {
+		return sqlitex.User{}, false, nil, created.Error
+	}
+	if created.RowsAffected == 0 {
+		return sqlitex.User{}, false, nil, nil
+	}
+	if hmac := user.WeChatTrialIdentityHMAC; hmac != "" {
+		if err := tx.Transaction(func(sp *gorm.DB) error {
+			return NewUsers(sp).SetWeChatTrialIdentityHMAC(ctx, user.ID, &hmac)
+		}); err != nil {
+			logger.Errorf("trial identity association failed for user %s: %v", user.ID, err)
+		}
+	}
 	var afterCommit []func()
-	err := u.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// A concurrent first request may have provisioned the same subject
-		// since the caller's read. Only a clash on auth_subject is skipped;
-		// any other constraint failure still surfaces.
-		created := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "auth_subject"}},
-			DoNothing: true,
-		}).Create(&row)
-		if created.Error != nil {
-			return created.Error
+	for _, hook := range u.hooks {
+		if hook == nil {
+			continue
 		}
-		if created.RowsAffected == 0 {
-			lost = true
-			return nil
+		var callback func()
+		if err := tx.Transaction(func(sp *gorm.DB) error {
+			var err error
+			callback, err = hook.NewUser(ctx, sp, user.ID, user.Email)
+			return err
+		}); err != nil {
+			logger.Errorf("new-user hook %T failed for user %s: %v", hook, user.ID, err)
+		} else if callback != nil {
+			afterCommit = append(afterCommit, callback)
 		}
-		if hmac := user.WeChatTrialIdentityHMAC; hmac != "" {
-			if err := tx.Transaction(func(sp *gorm.DB) error {
-				return NewUsers(sp).SetWeChatTrialIdentityHMAC(ctx, user.ID, &hmac)
-			}); err != nil {
-				logger.Errorf("trial identity association failed for user %s: %v", user.ID, err)
-			}
-		}
-		for _, hook := range u.hooks {
-			if hook == nil {
-				continue
-			}
-			var callback func()
-			if err := tx.Transaction(func(sp *gorm.DB) error {
-				var err error
-				callback, err = hook.NewUser(ctx, sp, user.ID, user.Email)
-				return err
-			}); err != nil {
-				logger.Errorf("new-user hook %T failed for user %s: %v", hook, user.ID, err)
-			} else if callback != nil {
-				afterCommit = append(afterCommit, callback)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return account.User{}, false, err
 	}
-	if lost {
-		var winner sqlitex.User
-		if err := u.db.WithContext(ctx).Where("auth_subject = ?", user.AuthSubject).First(&winner).Error; err != nil {
-			return account.User{}, false, fmt.Errorf("re-read auth subject %s after a lost insert: %w", user.AuthSubject, err)
-		}
-		return toUser(winner), false, nil
-	}
-	logger.Infof("provisioned user auth_subject=%s id=%s name=%s", user.AuthSubject, user.ID, user.Name)
-	for _, callback := range afterCommit {
-		callback()
-	}
-	return toUser(row), true, nil
+	return row, true, afterCommit, nil
 }
 
 // UpdateProfile writes the profile fields. The statement's values stay out of
