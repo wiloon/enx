@@ -11,6 +11,7 @@ import { hrefInUiLanguage, type UiLanguage } from '@/lib/uiLanguage'
 // keys; not a LegalPage, so no effective date or translation notice.
 export default function BetaView({ inviteToken }: { inviteToken?: string }) {
   const t = useTranslations('Beta')
+  const tFooter = useTranslations('SiteFooter')
   const locale = useLocale() as UiLanguage
   const defaultLanguage = currentUiDefaultLanguage()
   type BetaKey = Parameters<typeof t>[0]
@@ -91,7 +92,8 @@ export default function BetaView({ inviteToken }: { inviteToken?: string }) {
               {t(
                 currentEdition() === 'cn'
                   ? 'channelWebsiteCn'
-                  : 'channelWebsite'
+                  : 'channelWebsite',
+                { footer: tFooter('sendFeedback') }
               )}
             </li>
             <li>

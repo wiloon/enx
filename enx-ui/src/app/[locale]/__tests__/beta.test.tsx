@@ -1,8 +1,10 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import BetaPage from '../beta/page'
 import { renderWithIntl } from '@/test-utils/intl'
 import { LEGAL } from '@/lib/legal'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
+import en from '../../../../messages/en.json'
+import zh from '../../../../messages/zh.json'
 
 jest.mock('@/auth/context', () =>
   jest.requireActual('@/test-utils/signedOutAuth')
@@ -20,6 +22,8 @@ const renderBeta = async (locale: 'en' | 'zh') => {
   const ui = await BetaPage({ params: Promise.resolve({ locale }) } as never)
   return renderWithIntl(ui, locale)
 }
+
+const messages = { en, zh }
 
 const COPY = {
   en: {
@@ -50,7 +54,7 @@ const COPY = {
       /change or end the program at any time. You keep any credits already awarded/,
     ],
     channels: [
-      /“Send feedback” in the extension's toolbar popup/,
+      "“Send feedback” in the extension's toolbar popup.",
       /“Send feedback” in the website's account menu/,
       /Email/,
     ],
@@ -82,7 +86,7 @@ const COPY = {
       /随时调整或终止该计划。已发放的积分你仍然保留/,
     ],
     channels: [
-      /扩展工具栏弹窗中的“发送反馈”（Send feedback）。/,
+      '扩展工具栏弹窗中的“发送反馈”（Send feedback）。',
       /网站账户菜单中的“发送反馈”（Send feedback）、页脚中的“发送反馈”，以及每个帮助页末尾的“发送反馈”（Send feedback）。/,
       /发送邮件/,
     ],
@@ -92,24 +96,19 @@ const COPY = {
 // The website line depends on the edition: the China deployment redirects
 // /account and /help to /, so there it names only the footer. Its default
 // language is unprefixed (zh), so /beta is Chinese and /en/beta English.
-const LOCATIONS = {
-  en: {
-    account: /account menu/i,
-    footer: /footer/i,
-    help: /help page/i,
-  },
-  zh: {
-    account: /账户菜单/,
-    footer: /页脚/,
-    help: /帮助页/,
-  },
-} as const
-
 describe.each([
-  ['global', 'en', { account: true, footer: true, help: true }],
-  ['global', 'zh', { account: true, footer: true, help: true }],
-  ['cn', 'zh', { account: false, footer: true, help: false }],
-  ['cn', 'en', { account: false, footer: true, help: false }],
+  [
+    'global',
+    'en',
+    "“Send feedback” in the website's account menu, “Contact the footer team” in the site footer and “Send feedback” at the end of every help page.",
+  ],
+  [
+    'global',
+    'zh',
+    '网站账户菜单中的“发送反馈”（Send feedback）、页脚中的“Contact the footer team”，以及每个帮助页末尾的“发送反馈”（Send feedback）。',
+  ],
+  ['cn', 'zh', '网站页脚中的“Contact the footer team”。'],
+  ['cn', 'en', "“Contact the footer team” in the website's footer."],
 ] as const)(
   'the website feedback line (%s edition, %s)',
   (edition, locale, expected) => {
@@ -120,18 +119,37 @@ describe.each([
           : { EDITION: 'global' }
       )
     )
-    afterEach(() => setRuntimeEnv({}))
+    afterEach(() => {
+      setRuntimeEnv({})
+      jest.restoreAllMocks()
+    })
 
-    describe.each(['account', 'footer', 'help'] as const)('%s', (where) => {
-      it(expected[where] ? 'is named' : 'is not named', async () => {
-        await renderBeta(locale)
-        const item = within(screen.getByRole('main')).getAllByRole(
-          'listitem'
-        )[1]
-        expect(LOCATIONS[locale][where].test(item.textContent ?? '')).toBe(
-          expected[where]
-        )
-      })
+    it('uses the footer button label in the website feedback line', async () => {
+      jest.replaceProperty(
+        messages[locale].SiteFooter,
+        'sendFeedback',
+        'Contact the footer team'
+      )
+      await renderBeta(locale)
+
+      const [extension, website] = within(
+        screen.getByRole('main')
+      ).getAllByRole('listitem')
+      expect(website.textContent).toBe(expected)
+      expect(extension.textContent).toBe(COPY[locale].channels[0])
+
+      const button = within(screen.getByRole('contentinfo')).getByRole(
+        'button',
+        {
+          name: 'Contact the footer team',
+        }
+      )
+      fireEvent.click(button)
+      expect(
+        screen.getByRole('dialog', {
+          name: locale === 'zh' ? '发送反馈' : 'Send feedback',
+        })
+      ).toBeInTheDocument()
     })
   }
 )
