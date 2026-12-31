@@ -7,7 +7,7 @@
 // Only X, the enx-ui Reader, the RSSX Reader, Wikipedia, Standard Ebooks,
 // AWS docs, 163 Mail and tomeshelf (ADR-088) need their own adapter.
 
-import { hiddenThroughAncestor } from './elementVisibility'
+import { isRenderedFrame } from './elementVisibility'
 import { EDITABLE_REGION_SELECTOR } from './selectionLookup'
 import type { LookupAreaOptions } from './wordProcessor'
 
@@ -446,8 +446,7 @@ function selectMail163Document(page: ParentNode): DiscoverySelection {
       location?.origin !== MAIL_163_ORIGIN ||
       location.pathname !== MAIL_163_BODY_PATH
     ) continue
-    const { width, height } = iframe.getBoundingClientRect()
-    if (width <= 0 || height <= 0 || hiddenThroughAncestor(iframe, true)) continue
+    if (!isRenderedFrame(iframe)) continue
     if (selection) return { eligible: true, selection: null }
     selection = { iframe, document: child }
   }

@@ -1,4 +1,4 @@
-import { hiddenThroughAncestor } from './elementVisibility'
+import { hiddenThroughAncestor, isRenderedFrame } from './elementVisibility'
 import type {
   ActivationDocumentScope,
   ActivationEvidence,
@@ -83,19 +83,46 @@ function isSameOriginHttp(iframe: HTMLIFrameElement, child: Document): boolean {
   return page.origin === frame.origin
 }
 
+function currentDocument(iframe: HTMLIFrameElement): Document | null {
+  try {
+    return iframe.contentDocument
+  } catch {
+    return null
+  }
+}
+
+// Inspect only documents embedded in the top page. Once chosen, a frame
+// cannot be replaced within this activation, even by another eligible frame.
+export async function selectSingleReadableFrame(
+  page: Document,
+  isReadable: (child: Document) => Promise<boolean>,
+  isCurrent: () => boolean
+): Promise<(() => DiscoverySelection) | undefined> {
+  let selected: (() => DiscoverySelection) | undefined
+  for (const iframe of page.querySelectorAll('iframe')) {
+    if (!isCurrent()) return
+    const child = currentDocument(iframe)
+    if (!child || !isSameOriginHttp(iframe, child) || !isRenderedFrame(iframe)) continue
+    const resolve = (): DiscoverySelection => ({
+      eligible: true,
+      selection: iframe.isConnected && currentDocument(iframe) === child && isRenderedFrame(iframe)
+        ? { iframe, document: child }
+        : null,
+    })
+    if (!(await isReadable(child)) || !resolve().selection) continue
+    if (selected?.().selection) return
+    selected = resolve
+  }
+  if (isCurrent() && selected?.().selection) return selected
+}
+
 export function domDiscoveryBrowser(
   probeFrames: DiscoveryBrowser['probeFrames']
 ): DiscoveryBrowser {
   return {
     probeFrames,
     connected: iframe => iframe.isConnected,
-    currentDocument: iframe => {
-      try {
-        return iframe.contentDocument
-      } catch {
-        return null
-      }
-    },
+    currentDocument,
     hidden: hiddenThroughAncestor,
   }
 }

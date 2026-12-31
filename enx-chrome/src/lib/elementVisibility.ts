@@ -30,3 +30,8 @@ export function hiddenThroughAncestor(element: Element, checkOpacity = false): b
   }
   return false
 }
+
+export function isRenderedFrame(iframe: HTMLIFrameElement): boolean {
+  const { width, height } = iframe.getBoundingClientRect()
+  return width > 0 && height > 0 && !hiddenThroughAncestor(iframe, true)
+}
