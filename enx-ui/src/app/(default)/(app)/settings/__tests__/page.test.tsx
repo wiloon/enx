@@ -1,6 +1,9 @@
+import '@/test-utils/catalogLabels'
+import { withServerEnv } from '@/test/serverEnv'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import SettingsLayout from '../layout'
 import SettingsPage from '../page'
 import SaveExplanationLanguage from '../../lookup/SaveExplanationLanguage'
 import { renderWithIntl } from '@/test-utils/intl'
@@ -16,6 +19,13 @@ jest.mock('@/services/api', () => ({
     deleteMyAccount: jest.fn(),
   },
 }))
+
+jest.mock('next/headers', () => ({
+  cookies: async () => ({ get: () => ({ value: 'zh' }) }),
+}))
+jest.mock('next-intl/server', () =>
+  jest.requireActual('@/test-utils/serverIntl')
+)
 
 const mockLogout = jest.fn()
 jest.mock('@/hooks/useAuth', () => ({
@@ -46,12 +56,11 @@ function renderPage(
   client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   }),
-  locale: UiLanguage = 'en'
+  locale: UiLanguage = 'en',
+  page: React.ReactNode = <SettingsPage />
 ) {
   return renderWithIntl(
-    <QueryClientProvider client={client}>
-      <SettingsPage />
-    </QueryClientProvider>,
+    <QueryClientProvider client={client}>{page}</QueryClientProvider>,
     locale
   )
 }
@@ -77,6 +86,41 @@ beforeEach(() => {
       createdAt: '2026-01-01T00:00:00Z',
       betaPrograms: [],
     },
+  })
+})
+
+it('uses the English Settings heading under a Chinese provider', async () => {
+  api.getPreferences.mockResolvedValue({ success: true, data: subscriber })
+  renderPage(undefined, 'zh')
+
+  expect(
+    screen.getByRole('heading', { name: 'Account Preferences' })
+  ).toBeInTheDocument()
+  expect(await aiSwitch()).toBeVisible()
+})
+
+describe('China Settings', () => {
+  withServerEnv({
+    EDITION: 'cn',
+    AUTH_PROVIDER: 'logto',
+    UI_LANGUAGES: 'en,zh',
+  })
+
+  it('keeps the English Settings heading and shows the Chinese deletion card', async () => {
+    setRuntimeEnv({ EDITION: 'cn' })
+    api.getPreferences.mockResolvedValue({ success: true, data: subscriber })
+    renderPage(
+      undefined,
+      'en',
+      await SettingsLayout({ children: <SettingsPage /> })
+    )
+
+    expect(screen.getByText('注销账号')).toBeVisible()
+    expect(screen.getByText(/同一微信/)).toBeVisible()
+    expect(
+      screen.getByRole('heading', { name: 'Account Preferences' })
+    ).toBeInTheDocument()
+    expect(await aiSwitch()).toBeVisible()
   })
 })
 

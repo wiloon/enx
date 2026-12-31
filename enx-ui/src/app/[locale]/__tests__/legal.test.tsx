@@ -1,4 +1,4 @@
-import '@/test-utils/feedbackLabels'
+import '@/test-utils/catalogLabels'
 import { screen, within } from '@testing-library/react'
 import * as privacyRoute from '../privacy/page'
 import * as termsRoute from '../terms/page'

@@ -3,6 +3,10 @@
     "explanationLanguageSwitch": "显示解释语言切换按钮",
     "explanationLanguageSwitchSaveError": "无法保存解释语言切换设置。"
   },
+  "AppDestinations": {
+    "savedPages": "已保存的页面",
+    "settings": "设置"
+  },
   "FeedbackControls": {
     "accountMenu": "发送反馈",
     "help": "发送反馈"

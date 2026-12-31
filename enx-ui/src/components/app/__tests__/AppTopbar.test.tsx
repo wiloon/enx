@@ -1,4 +1,4 @@
-import '@/test-utils/feedbackLabels'
+import '@/test-utils/catalogLabels'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { renderWithIntl } from '@/test-utils/intl'
 import { render, screen, fireEvent, within } from '@testing-library/react'
