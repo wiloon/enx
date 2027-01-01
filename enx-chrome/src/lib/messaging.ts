@@ -2,7 +2,11 @@
 // send only a declared request and reads back that request's response type.
 // Nothing here changes what goes on the wire.
 
-import { sendRuntimeMessage } from '@/lib/extensionContext'
+import {
+  EXTENSION_UPDATED_MESSAGE,
+  LOOKUP_FAILED_MESSAGE,
+  isExtensionContextInvalidated,
+} from '@/lib/extensionContext'
 import type {
   BackgroundRequest,
   BackgroundResponseOf,
@@ -11,7 +15,7 @@ import type {
 } from '@/lib/messageContract'
 
 type Runtime = Pick<typeof chrome.runtime, 'sendMessage'>
-type PageRuntime = Parameters<typeof sendRuntimeMessage>[1]
+type PageRuntime = Pick<typeof chrome.runtime, 'id' | 'sendMessage' | 'lastError'>
 type Tabs = Pick<typeof chrome.tabs, 'sendMessage'>
 
 // From an extension page (popup, side panel, options). Rejects, as
@@ -34,13 +38,40 @@ export interface PageSendFailure {
 // update gets `extensionUpdated: true` (lib/extensionContext.ts).
 export const sendToBackgroundFromPage = <Request extends BackgroundRequest>(
   request: Request,
-  runtime?: PageRuntime
-): Promise<BackgroundResponseOf<Request> | PageSendFailure> =>
-  (runtime === undefined
-    ? sendRuntimeMessage(request)
-    : sendRuntimeMessage(request, runtime)) as Promise<
-    BackgroundResponseOf<Request> | PageSendFailure
-  >
+  runtime: PageRuntime | undefined = chrome.runtime
+): Promise<BackgroundResponseOf<Request> | PageSendFailure> => {
+  const extensionUpdated: PageSendFailure = {
+    success: false,
+    error: EXTENSION_UPDATED_MESSAGE,
+    extensionUpdated: true,
+  }
+  // An orphaned script's runtime has lost its id before any call throws.
+  if (!runtime?.id) return Promise.resolve(extensionUpdated)
+
+  return new Promise<BackgroundResponseOf<Request> | PageSendFailure>(resolve => {
+    try {
+      runtime.sendMessage(
+        request,
+        (response?: BackgroundResponseOf<Request>) => {
+          if (
+            !response &&
+            isExtensionContextInvalidated(runtime.lastError?.message)
+          ) {
+            resolve(extensionUpdated)
+            return
+          }
+          resolve(response || { success: false, error: 'No response' })
+        }
+      )
+    } catch (error) {
+      resolve(
+        isExtensionContextInvalidated(error)
+          ? extensionUpdated
+          : { success: false, error: LOOKUP_FAILED_MESSAGE }
+      )
+    }
+  })
+}
 
 // To a tab's content script: every frame, or one frame with `options`.
 // Rejects, as chrome.tabs.sendMessage does, when nothing in the tab listens.

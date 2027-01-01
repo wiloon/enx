@@ -37,6 +37,11 @@ import {
   showSessionUnverified,
   showSignedOut,
 } from '@/lib/signedOut'
+import type {
+  BackgroundRequest,
+  BackgroundResponseOf,
+} from '@/lib/messageContract'
+import type { PageSendFailure } from '@/lib/messaging'
 import { LOOKUP_FAILED_MESSAGE } from '@/lib/extensionContext'
 import { sentenceWordStates, wordKey } from '@/lib/wordHighlight'
 import {
@@ -51,17 +56,29 @@ import {
   sessionUnverifiedAtom,
   signedOutAtom,
 } from '@/store/atoms'
-import type {
-  BackgroundResponse,
-  ContentMessage,
-  SentenceSource,
-  WordData,
-} from '@/types'
+import type { BackgroundResponse, SentenceSource, WordData } from '@/types'
 
 type Store = ReturnType<typeof createStore>
 
 export const SENTENCE_PANEL_HINT =
   'Saved. Click or right-click the Catglish toolbar icon to view the sentence translation.'
+
+export type WordPopoverRequest = Extract<
+  BackgroundRequest,
+  {
+    type:
+      | 'getOneWord'
+      | 'recordPageWordLookup'
+      | 'markKnown'
+      | 'openSentencePanel'
+      | 'recordWordLookup'
+      | 'getAnonymousEntry'
+  }
+>
+
+export type WordPopoverSend = <Request extends WordPopoverRequest>(
+  message: Request
+) => Promise<BackgroundResponseOf<Request> | PageSendFailure>
 
 export type WordPopoverEffects = {
   store: Store
@@ -69,7 +86,7 @@ export type WordPopoverEffects = {
   isCurrentOverlay: () => boolean
   // accountScope.capture(): true until the account changes.
   captureAccount: ReturnType<typeof createAccountScope>['capture']
-  send: (message: ContentMessage) => Promise<BackgroundResponse>
+  send: WordPopoverSend
   wordCache: Record<string, WordData>
   // Called right after wordCache changed: refresh the underlines.
   wordChanged: (word: string) => void

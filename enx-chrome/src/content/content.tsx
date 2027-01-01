@@ -117,12 +117,7 @@ import {
 } from '@/config/preferences'
 import { createHoverSentenceSession } from './hoverSentenceSession'
 import { mountSentenceTranslateButton } from './sentenceTranslateButton'
-import {
-  BackgroundResponse,
-  ContentMessage,
-  PanelWordLookupMessage,
-  WordData,
-} from '../types'
+import { PanelWordLookupMessage, WordData } from '../types'
 import { fetchPreferences, watchCachedPreferences, type PreferencesResult } from '@/lib/serverPreferences'
 import { contentScriptStore } from './contentAtoms'
 import {
@@ -160,15 +155,8 @@ import {
   decideReviewListResult,
   decideReadableText,
 } from '@/lib/articleRunOutcome'
-import { sendRuntimeMessage } from '@/lib/extensionContext'
-import {
-  createReadingPositionRecorder,
-  type ReadingPositionMessage,
-} from '@/lib/readingPositionRecorder'
-import {
-  createReadingPositionResume,
-  type ReadingPositionResumeMessage,
-} from '@/lib/readingPositionResume'
+import { createReadingPositionRecorder } from '@/lib/readingPositionRecorder'
+import { createReadingPositionResume } from '@/lib/readingPositionResume'
 import ReadingPositionPrompt from '@/components/ReadingPositionPrompt'
 import ReadingPositionNotice from '@/components/ReadingPositionNotice'
 import { savedPageKey } from '@/lib/savedPagesStore'
@@ -292,13 +280,6 @@ const standDown = listenForStandDown({
   onStandDown: () => standDownOrphan(),
 })
 
-// Send message to background script
-const sendToBackground = (
-  message: ContentMessage | ReadingPositionMessage | ReadingPositionResumeMessage
-): Promise<BackgroundResponse> => {
-  return sendRuntimeMessage(message)
-}
-
 // ADR-069 Decision 1: the user's review list fills wordCache once per page;
 // every rebuild, off/on and re-enable reuses a successful load.
 const accountScope = createAccountScope()
@@ -311,17 +292,15 @@ window.addEventListener('pagehide', tomeshelfExcerpt.clear)
 
 const readLearningAccess = async (fallback: LearningAccess = 'signed-in'): Promise<LearningAccess> => {
   const current = accountScope.capture()
-  const response = (await sendToBackground({ type: 'learningAccess' })) as {
-    access?: LearningAccess
-    subject?: string
-    positionSession?: string
-  }
+  const response = await sendToBackgroundFromPage({ type: 'learningAccess' })
+  const access = 'access' in response ? response.access : undefined
   if (current()) {
     sourceOwner =
-      response?.access === 'signed-in' ? response.subject : undefined
-    positionSession = sourceOwner ? response.positionSession : undefined
+      access === 'signed-in' && 'subject' in response ? response.subject : undefined
+    positionSession =
+      sourceOwner && 'positionSession' in response ? response.positionSession : undefined
   }
-  return response?.access ?? fallback
+  return access ?? fallback
 }
 
 const captureSentenceSource = (range: Range, sentence: string) => {
@@ -354,7 +333,7 @@ const refreshExplanationLanguagePreferences = (
     if (!sameAccount() || access !== 'signed-in') return signedOutPreferences
     const result = await fetchPreferences(
       () => sameAccount() && latestLanguageRead === pending,
-      sendRuntimeMessage
+      sendToBackgroundFromPage
     )
     if (!sameAccount()) return signedOutPreferences
     if (latestLanguageRead !== pending) return latestLanguageRead
@@ -383,7 +362,7 @@ const clearAccountLanguage = () => {
   void readLearningAccess().catch(() => {})
 }
 const reviewList = createReviewList({
-  send: () => sendToBackground({ type: 'getReviewWords' }),
+  send: () => sendToBackgroundFromPage({ type: 'getReviewWords' }),
   sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
   cache: wordCache,
   isStoodDown: () => standDown.isStoodDown(),
@@ -392,13 +371,13 @@ const reviewList = createReviewList({
 // ADR-079 Decision 4: the page's highlighted words go to the worker's
 // dictionary cache ahead of a click. A re-enable keeps what this page sent.
 const pagePrefetch = createPagePrefetch(words => {
-  void sendToBackground({ type: 'prefetchDefinitions', words })
+  void sendToBackgroundFromPage({ type: 'prefetchDefinitions', words })
 })
 
 // ADR-081/082: the sentence of each lookup or translation becomes the book's
 // reading position, through the background's one writer.
 const readingPositions = createReadingPositionRecorder({
-  send: message => sendToBackground(message),
+  send: message => sendToBackgroundFromPage(message),
   captureSession: () => {
     const owner = sourceOwner
     const binding = positionSession
@@ -456,7 +435,7 @@ window.addEventListener('pagehide', flushReadingPositions)
 
 // Counts a popover lookup on the server, without waiting (lib/queryCount.ts).
 const recordLookup: RecordLookup = wordId => {
-  void sendToBackground({ type: 'recordWordLookup', wordId })
+  void sendToBackgroundFromPage({ type: 'recordWordLookup', wordId })
 }
 
 type OverlayElement = HTMLElement & {
@@ -517,7 +496,7 @@ const mountPinHint = (): (() => void) => {
     <PinHint
       onClose={close}
       onDontShowAgain={() => {
-        void sendToBackground({ type: 'pinHintDismissed' })
+        void sendToBackgroundFromPage({ type: 'pinHintDismissed' })
         close()
       }}
     />
@@ -586,7 +565,7 @@ const revealReadingPosition = (range: Range, highlight: boolean) => {
 }
 
 const readingResume = createReadingPositionResume({
-  send: message => sendToBackground(message),
+  send: message => sendToBackgroundFromPage(message),
   view: {
     showPrompt: (preview, { jump, dismiss }, chapter) =>
       showCornerOverlay(READING_POSITION_PROMPT, () => (
@@ -621,9 +600,9 @@ const reportStatus = (status: LearningModeStatus, targetLoss?: TargetLossEvidenc
   currentStatus = status
   stampLearningMode(document, window.location, config.uiOrigins, status)
   if (window.parent !== window) return
-  void sendToBackground({ type: 'learningModeStatus', status, ...(targetLoss && { targetLoss }) }).then(
+  void sendToBackgroundFromPage({ type: 'learningModeStatus', status, ...(targetLoss && { targetLoss }) }).then(
     response => {
-      if (learningModeOwner.isCurrent(generation) && response.showPinHint) {
+      if (learningModeOwner.isCurrent(generation) && 'showPinHint' in response && response.showPinHint) {
         showPinHint()
       }
     }
@@ -773,7 +752,7 @@ const showWordPopover = async (
     store: contentScriptStore,
     isCurrentOverlay: isCurrent,
     captureAccount: accountScope.capture,
-    send: sendToBackground,
+    send: sendToBackgroundFromPage,
     wordCache,
     wordChanged,
     recordLookup,
@@ -805,7 +784,7 @@ const showWordPopover = async (
         onMarkKnown={callbacks.markKnown}
         onOpenSentencePanel={callbacks.openSentencePanel}
         onAiLookup={callbacks.aiLookup}
-        onSignIn={() => void sendRuntimeMessage({ action: 'openWebSignIn' })}
+        onSignIn={() => void sendToBackgroundFromPage({ action: 'openWebSignIn' })}
         onRetryUnverified={callbacks.retryUnverified}
         onExplanationLanguageChanged={callbacks.explanationLanguageChanged}
         anonymous={!callbacks.offersSaveControl}
@@ -1241,7 +1220,7 @@ const articleChoice = createPageArticleChoice({
     enabled: async () => (await getArticleChoiceSharing()) === true,
     adapter: () => pageAdapter(),
     send: articleChoice =>
-      sendToBackground({ type: 'submitArticleChoice', articleChoice }),
+      sendToBackgroundFromPage({ type: 'submitArticleChoice', articleChoice }),
   },
 })
 
@@ -1441,7 +1420,7 @@ const processArticleContent = async (opts: {
       endReading()
     } else {
       startArticle(articleNodes, words.length, delta => {
-        void sendToBackground({ type: 'reportReadingProgress', delta })
+        void sendToBackgroundFromPage({ type: 'reportReadingProgress', delta })
       })
     }
 
@@ -1546,7 +1525,7 @@ const hoverSession = createHoverSentenceSession({
   setActiveSentenceHighlight: range => setActiveSentenceHighlight(range),
   showSelectionHint: (hint, reference) => showSelectionHint(hint, reference),
   sendOpenSentencePanel: ({ sentence, wordStates, range }) =>
-    sendToBackground(
+    sendToBackgroundFromPage(
       sentenceTranslationMessage(
         sentence,
         wordStates,
@@ -1615,7 +1594,7 @@ const showAnonymousSignInOverlay = (reference: Range) => {
         onClose={() => overlay.hidePopover()}
         onMarkKnown={() => {}}
         onOpenSentencePanel={() => {}}
-        onSignIn={() => void sendRuntimeMessage({ action: 'openWebSignIn' })}
+        onSignIn={() => void sendToBackgroundFromPage({ action: 'openWebSignIn' })}
       />
     </Provider>
   )
@@ -1642,7 +1621,7 @@ const triggerSelectionTranslation = async (
   }
   recordReadingPosition(reference)
   try {
-    const response = await sendToBackground(
+    const response = await sendToBackgroundFromPage(
       sentenceTranslationMessage(
         selectedText,
         sentenceWordStates(selectedText, wordCache),
@@ -1693,7 +1672,7 @@ const triggerPhraseContextLookup = async (
   if (sentenceContext?.range) recordReadingPosition(sentenceContext.range)
 
   try {
-    const response = await sendToBackground(
+    const response = await sendToBackgroundFromPage(
       phraseLookupMessage(selectedText, sentence, visitLanguage.get())
     )
 
@@ -2106,7 +2085,7 @@ const runLearningMode = (
           !readingPositionOpened &&
           learningModeOwner.isCurrent(token)
         ) {
-          await sendToBackground({ type: 'clearReadingPositionHandoff' })
+          await sendToBackgroundFromPage({ type: 'clearReadingPositionHandoff' })
         }
       }
     },
@@ -2822,9 +2801,10 @@ const startAutoEnable = () => {
   articleChoice.abandon()
   const token = learningModeOwner.authorize()
   return maybeAutoEnable({
-    askBackground: async () =>
-      (await sendToBackground({ type: 'shouldAutoEnable' })).autoEnable ===
-      true,
+    askBackground: async () => {
+      const response = await sendToBackgroundFromPage({ type: 'shouldAutoEnable' })
+      return 'autoEnable' in response && response.autoEnable === true
+    },
     isPageSupported,
     enable: () => runAutoLearningMode(token),
     disable: () => learningModeOwner.authorize(),
