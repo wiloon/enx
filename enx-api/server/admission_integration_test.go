@@ -146,6 +146,69 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 		}
 	})
 
+	t.Run("redemption with a stored association", func(t *testing.T) {
+		for _, claim := range []string{"", "bad value"} {
+			f := newAdmissionFixture(t)
+			const subject, unionID = "stored-redeemer", "stored-redeemer-union"
+			id, _ := assertAdmissionSignedIn(t, f, signLogtoTrialToken(t, f.issuer, subject, unionID))
+			before := admissionState(t, f.db)
+			if got := f.redeem(f.identityEvidence(subject, claim)); got != id {
+				t.Fatalf("claim %q redemption = %s, want %s", claim, got, id)
+			}
+			before.Consumptions++
+			assertAdmissionState(t, f.db, before)
+		}
+	})
+
+	t.Run("consumed evidence retried after a denial", func(t *testing.T) {
+		const subject, unionID = "retry-subject", "retry-union"
+		for name, tc := range map[string]struct {
+			deny func(*registrationFixture) error
+			code string
+		}{
+			"disabled": {func(f *registrationFixture) error {
+				return admissionGuards(f).DisableIdentity(context.Background(), unionID)
+			}, "account_disabled"},
+			"banned": {func(f *registrationFixture) error {
+				return admissionGuards(f).BanIdentity(context.Background(), unionID)
+			}, "account_disabled"},
+			"deleted subject": {func(f *registrationFixture) error {
+				return admissionGuards(f).RecordDeletedSubject(context.Background(), f.cfg.OIDC.Issuer, subject)
+			}, "registration_evidence_invalid"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				f := newAdmissionFixture(t)
+				evidence := f.identityEvidence(subject, unionID)
+				f.redeem(evidence)
+				before := admissionState(t, f.db)
+				if err := tc.deny(f); err != nil {
+					t.Fatal(err)
+				}
+				status, body := f.requestRedemption(f.url, "logto", evidence)
+				assertRegistrationFailure(t, status, body, http.StatusForbidden, tc.code)
+				assertAdmissionState(t, f.db, before)
+			})
+		}
+	})
+
+	t.Run("denied stored association", func(t *testing.T) {
+		f := newAdmissionFixture(t)
+		const subject = "stored-denied"
+		id, _ := assertAdmissionSignedIn(t, f, signLogtoToken(t, f.issuer, subject, jwt.MapClaims{"name": "Original", "wechat_unionid": "denied-stored"}))
+		evidence := f.identityEvidence(subject, "valid-other")
+		before := admissionState(t, f.db)
+		if err := admissionGuards(f).BanIdentity(context.Background(), "denied-stored"); err != nil {
+			t.Fatal(err)
+		}
+		token := signLogtoToken(t, f.issuer, subject, jwt.MapClaims{"name": "Mutated", "wechat_unionid": "valid-other"})
+		status, body := doJSON(t, http.MethodGet, f.url+"/api/me", token)
+		assertProvisioningFailure(t, status, body, http.StatusForbidden, "account_disabled")
+		status, body = f.requestRedemption(f.url, "logto", evidence)
+		assertRegistrationFailure(t, status, body, http.StatusForbidden, "account_disabled")
+		assertStoredName(t, f.db, id, "Original")
+		assertAdmissionState(t, f.db, before)
+	})
+
 	t.Run("unassociated credits", func(t *testing.T) {
 		f := newAdmissionFixture(t)
 		const subject = "unassociated-subject"
@@ -205,19 +268,29 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 		deletionCount(t, f.db, "SELECT count(*) FROM registration_consumptions", 0)
 	})
 
-	t.Run("creation race", func(t *testing.T) {
+	// Each route gets its own fixture, and the deletion lands after the route's
+	// early check, just before its writer transaction begins.
+	t.Run("sign-in creation race", func(t *testing.T) {
 		f := newAdmissionFixture(t)
-		const subject, unionID = "race-subject", "race-union"
-		evidence := f.identityEvidence(subject, unionID)
+		const subject = "race-subject"
 		armDeletedSubject(t, f.db, f.cfg.OIDC.Issuer, subject)
-		token := signLogtoTrialToken(t, f.issuer, subject, unionID)
+		token := signLogtoTrialToken(t, f.issuer, subject, "race-union")
 		status, body := doJSON(t, http.MethodGet, f.url+"/api/me", token)
 		if status != http.StatusUnauthorized || body["error"] != "token revoked" {
 			t.Fatalf("sign-in = %d %v", status, body)
 		}
+		deletionCount(t, f.db, "SELECT count(*) FROM deleted_logto_subjects", 1)
 		assertAdmissionUntouched(t, f.db, 0, 0)
-		status, body = f.requestRedemption(f.url, "logto", evidence)
+	})
+
+	t.Run("redemption creation race", func(t *testing.T) {
+		f := newAdmissionFixture(t)
+		const subject = "race-subject"
+		evidence := f.identityEvidence(subject, "race-union")
+		armDeletedSubject(t, f.db, f.cfg.OIDC.Issuer, subject)
+		status, body := f.requestRedemption(f.url, "logto", evidence)
 		assertRegistrationFailure(t, status, body, http.StatusForbidden, "registration_evidence_invalid")
+		deletionCount(t, f.db, "SELECT count(*) FROM deleted_logto_subjects", 1)
 		assertAdmissionUntouched(t, f.db, 0, 0)
 	})
 
@@ -287,6 +360,35 @@ func assertAdmissionUntouched(t *testing.T, db *gorm.DB, users, consumptions int
 	deletionCount(t, db, "SELECT count(*) FROM registration_consumptions", consumptions)
 	deletionCount(t, db, "SELECT count(*) FROM wechat_trial_grants", 0)
 	deletionCount(t, db, "SELECT count(*) FROM credit_accounts", 0)
+}
+
+// admissionRows is the account, reward and consumption state an admission
+// decision may change.
+type admissionRows struct {
+	Users, Consumptions, Grants, TrialBalance, TopupBalance int
+	Profiles                                                string
+}
+
+func admissionState(t *testing.T, db *gorm.DB) admissionRows {
+	t.Helper()
+	var got admissionRows
+	if err := db.Raw(`SELECT
+		(SELECT count(*) FROM users) AS users,
+		(SELECT count(*) FROM registration_consumptions) AS consumptions,
+		(SELECT count(*) FROM wechat_trial_grants) AS grants,
+		(SELECT coalesce(sum(trial_balance), 0) FROM credit_accounts) AS trial_balance,
+		(SELECT coalesce(sum(topup_balance), 0) FROM credit_accounts) AS topup_balance,
+		(SELECT group_concat(id || ':' || name || ':' || email) FROM users) AS profiles`).Scan(&got).Error; err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func assertAdmissionState(t *testing.T, db *gorm.DB, want admissionRows) {
+	t.Helper()
+	if got := admissionState(t, db); got != want {
+		t.Fatalf("state = %+v, want %+v", got, want)
+	}
 }
 
 func armDeletedSubject(t *testing.T, db *gorm.DB, issuer, subject string) {
