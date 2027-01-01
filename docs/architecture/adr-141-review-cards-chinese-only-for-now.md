@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-178
 date: 2026-12-11
 related: adr-098（本 ADR 取代其决策 7 中关于复习卡的一句）、adr-097（复习）、adr-129（解释语言）、adr-133（英英查词）、#1235、#1217、#1764
 ---
