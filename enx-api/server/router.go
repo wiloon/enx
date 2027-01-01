@@ -57,6 +57,7 @@ import (
 	"enx-api/userstats"
 	"enx-api/wiktionarybuild"
 	"enx-api/wordlist"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -125,10 +126,10 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	if err != nil {
 		logger.Warnf("could not open PRONUNCIATION_DB_PATH: %v", err)
 	}
-	return setupRouterWithRecordingIndex(db, cfg, m, stripeClient, clerk, assembly, recordingIndex, email.NewSender(cfg.Resend), nil)
+	return setupRouterWithRecordingIndex(db, cfg, m, stripeClient, clerk, assembly, recordingIndex, email.NewSender(cfg.Resend), nil, nil)
 }
 
-func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.Metrics, stripeClient *stripeSDK.Client, clerk account.ExternalIdentity, assembly *billingapp.Assembly, recordingIndex pronunciationhttp.RecordingIndex, sender *email.Sender, registrations *account.Registrations) *gin.Engine {
+func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.Metrics, stripeClient *stripeSDK.Client, clerk account.ExternalIdentity, assembly *billingapp.Assembly, recordingIndex pronunciationhttp.RecordingIndex, sender *email.Sender, registrations *account.Registrations, registrationHTTP *http.Client) *gin.Engine {
 	router := gin.New()
 
 	// Metrics and the request log wrap middleware.Recovery, so a recovered
@@ -183,11 +184,19 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	if wechatTrials {
 		weChatHash = emailHMAC
 	}
+	var logtoRegistration *accountadapters.LogtoRegistration
 	if registrations == nil {
-		registrations = newRegistrations(db, cfg, nil, time.Now)
+		logtoRegistration = accountadapters.NewLogtoRegistration(cfg, registrationHTTP)
+		handoffs := map[string]account.RegistrationHandoff{}
+		if logtoRegistration != nil {
+			handoffs["logto"] = func(ctx context.Context, start account.RegistrationStart) (string, error) {
+				return logtoRegistration.Start(ctx, registrations, start)
+			}
+		}
+		registrations = newRegistrations(db, cfg, handoffs, time.Now)
 	}
 	redeemRegistration := registrations.Redeemer(users, cfg.AuthProvider, emailOptional, weChatHash)
-	accounthttp.RegisterRegistrations(router.Group("/api/account/registrations"), registrations, redeemRegistration)
+	accounthttp.RegisterRegistrations(router.Group("/api/account/registrations"), registrations, redeemRegistration, logtoRegistration)
 	// A failed last-login or profile write never fails sign-in; it is logged
 	// with the local user id and the error only, no profile values.
 	signIn := account.NewSignIn(users, cfg.User.LastLoginUpdateInterval, func(userID string, err error) {
