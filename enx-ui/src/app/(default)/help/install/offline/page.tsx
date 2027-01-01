@@ -21,8 +21,8 @@ export default function OfflineInstallPage() {
           desktop Chrome and a downloaded extension ZIP.
         </p>
         <p>
-          This loads {SITE.name} in Chrome without the store. For full setup and
-          automatic updates,{' '}
+          This loads {SITE.name} in Chrome without the store. For automatic
+          updates,{' '}
           <Link href="/help/install">install from the Chrome Web Store</Link>{' '}
           when you can access it.
         </p>
@@ -53,7 +53,15 @@ export default function OfflineInstallPage() {
         <p>
           Expand <strong>Assets</strong> and download the attached extension ZIP
           named <code>catglish-&lt;version&gt;.zip</code>. For example, release{' '}
-          <code>chrome-v0.7.0</code> attaches <code>catglish-0.7.0.zip</code>.
+          <code>chrome-v0.8.0</code> attaches <code>catglish-0.8.0.zip</code>.
+        </p>
+        <p>
+          This ZIP uses a fixed extension ID so the website can recognise the
+          extension and it stays connected after updates.
+        </p>
+        <p>
+          Do not install <code>catglish-&lt;version&gt;-webstore.zip</code>. It
+          is only for uploading to the Chrome Web Store.
         </p>
         <p>
           Do not download <strong>Source code (zip)</strong>,{' '}
@@ -101,13 +109,10 @@ export default function OfflineInstallPage() {
       </section>
       <section aria-labelledby="setup" className="space-y-4">
         <h2 id="setup" className="text-xl font-semibold">
-          4. Check Welcome
+          4. Finish setup in Welcome
         </h2>
         <p>
-          Welcome may not detect this ZIP even when Chrome shows {SITE.name} as
-          enabled. Chrome assigns the unpacked extension a different ID from the
-          Store version. If Welcome is still asking you to install, use the
-          Store version to complete setup when available.
+          With the extension enabled in Chrome, open Welcome to finish setup.
         </p>
         <p>
           {/* /welcome follows the UI language choice: a plain anchor loads
@@ -123,11 +128,49 @@ export default function OfflineInstallPage() {
         </h2>
         <p>
           Manually installed extensions do not update automatically from the
-          Chrome Web Store. Download a newer extension ZIP from Releases,
-          extract it and replace the contents of the existing extension folder.
-          Then return to Chrome’s Extensions page and click the reload icon on{' '}
-          {SITE.name}. Refresh the article tabs where you use it.
+          Chrome Web Store. Download and extract the newer installation ZIP from
+          Releases using the download step above.
         </p>
+        <p>
+          Open <code>chrome://extensions</code> and check the extension ID on
+          the {SITE.name} card before updating. Compare it with{' '}
+          <code>{SITE.chromeExtensionId}</code>.
+        </p>
+        <div className="space-y-2">
+          <h3 className="font-semibold">If the ID matches</h3>
+          <p>
+            Replace the files in the same folder, then click{' '}
+            <strong>Reload</strong> on the extension card.
+          </p>
+        </div>
+        <div className="space-y-2">
+          <h3 className="font-semibold">If the ID is different</h3>
+          <p>
+            A different ID is common with version 0.7.0 or earlier. Follow these
+            steps for a one-time upgrade.
+          </p>
+          <ol className="list-decimal space-y-3 pl-5">
+            <li>
+              Before removing anything, note the local settings you want to
+              keep. Some, such as hover sentence translation, return to their
+              defaults when the ID changes.
+            </li>
+            <li>
+              Replace the files and click <strong>Reload</strong> as above. If
+              Chrome shows two entries, keep the one with the ID above and
+              remove the other. If that ID is missing, click{' '}
+              <strong>Load unpacked</strong> and select the folder with the new
+              files.
+            </li>
+            <li>
+              Refresh Welcome. If it still cannot connect and the correct ID is
+              present, remove that entry. Click <strong>Load unpacked</strong>,
+              select the new folder and refresh Welcome again.
+            </li>
+            <li>Reapply any settings that were reset.</li>
+          </ol>
+        </div>
+        <p>Refresh the article tabs where you use {SITE.name}.</p>
         <p>
           A work or school browser may prevent Developer mode or manual
           installation. If those controls are unavailable, contact your browser
