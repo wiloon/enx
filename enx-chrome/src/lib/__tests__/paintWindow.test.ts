@@ -245,6 +245,13 @@ describe('which words a block underlines', () => {
     expect(painted()).toEqual({ 'enx-hl-1': ['well-known', "isn't"] })
   })
 
+  it('underlines the original spelling of compounds with Unicode hyphens', () => {
+    words = { 'well-known': wd() }
+    pw.enter(block('A well‐known and well‑known example'))
+
+    expect(painted()).toEqual({ 'enx-hl-1': ['well‐known', 'well‑known'] })
+  })
+
   it('matches a curly-apostrophe contraction against the straight list word', () => {
     words = { "don't": wd() }
     pw.enter(block('we don’t know'))

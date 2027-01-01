@@ -11,12 +11,20 @@ import {
   wordLookupPosts,
 } from './helpers'
 
+const cacheWord = {
+  Id: 'cache-word',
+  Chinese: '缓存释义',
+  LoadCount: 3,
+  Origin: 'ecdict',
+}
+
 test.describe('Local dictionary cache (ADR-061, ADR-079)', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
   test.beforeEach(
     async ({ context, page, extensionId, signedIn: _signedIn }) => {
       await mockBackendFetch(context, {
-        wordData: { Id: 'cache-word', Chinese: '缓存释义', LoadCount: 3 },
+        wordData: cacheWord,
+        explanationLanguage: 'zh-Hans',
         lookupPostDelayMs: 1500,
       })
       await page.goto('/test-page.html', { waitUntil: 'domcontentloaded' })
@@ -72,7 +80,7 @@ test.describe('Local dictionary cache (ADR-061, ADR-079)', () => {
     await expect.poll(() => wordLookupPosts(context)).toHaveLength(1)
     await page.getByTestId('word-popover-close').click()
     await mockBackendFetch(context, {
-      wordData: { Id: 'cache-word', Chinese: '缓存释义', LoadCount: 3 },
+      wordData: cacheWord,
       lookupPostStatus: 429,
     })
     await clickHighlightedWord(page, 0)
@@ -95,7 +103,7 @@ test.describe('Local dictionary cache (ADR-061, ADR-079)', () => {
     await expect.poll(() => wordLookupPosts(context)).toHaveLength(1)
     await page.getByTestId('word-popover-close').click()
     await mockBackendFetch(context, {
-      wordData: { Id: 'cache-word', Chinese: '缓存释义', LoadCount: 3 },
+      wordData: cacheWord,
       lookupPostStatus: 429,
       quotaUpgrade: false,
     })
@@ -152,7 +160,7 @@ for (const paragraph of ['hyphen', 'nonbreaking-hyphen']) {
     test.skip(!loginAvailable, LOGIN_SKIP_REASON)
     await mockBackendFetch(context, {
       reviewWords: [['software', 1]],
-      wordData: { Id: 'compound', Chinese: '众所周知' },
+      wordData: { Id: 'compound', Chinese: '众所周知', Origin: 'ecdict' },
       explanationLanguage: 'zh-Hans',
     })
     await page.goto('/unicode-hyphens.html')
