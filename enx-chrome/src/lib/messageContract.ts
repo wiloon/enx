@@ -157,6 +157,7 @@ export interface BackgroundExchanges {
     BackgroundResponse
   >
   getSentencePinSession: Exchange<ByType<'getSentencePinSession'>, SentencePinSession | null>
+  listSentencePinIds: Exchange<ByType<'listSentencePinIds', { binding: string }>, string[] | null>
   pinSentence: Exchange<
     ByType<
       'pinSentence',
@@ -710,6 +711,7 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'openSentencePanel',
   'locateSentence',
   'getSentencePinSession',
+  'listSentencePinIds',
   'pinSentence',
   'pinnedExcerptResult',
   'pinnedExcerptInvalidated',

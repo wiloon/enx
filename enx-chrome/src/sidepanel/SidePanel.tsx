@@ -1222,7 +1222,7 @@ function SidePanelContent({
   const [store] = useState(() =>
     createPanelHistoryStore(chromePanelHistoryDeps())
   )
-  const pinSession = useSentencePinSession()
+  const pinSession = useSentencePinSession(tabId, store)
   // whenVisible / paused follow-ups only; the card list lives in storage.
   const [history] = useState(() => new PanelHistorySession())
   const [entries, setEntriesState] = useState<PanelEntry[]>([])

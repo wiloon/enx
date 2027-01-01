@@ -106,6 +106,8 @@ Translation stores billing usage on the server. When a reader pins a sentence, t
 
 With both feature flags enabled, a confirmed pin also sends an immediate `PUT /api/reading-positions` for the captured book and anchor, using the original pin action time. Retrying keeps the request ID, pin POST body and action time. The server keeps the position with the newest action time. A position write failure leaves the sentence Pinned and reports the position failure on the card.
 
+When the panel reopens with confirmed pins for the current login, the extension reads the account's pin list once through the worker. A complete response can clear a missing pin from a retained card or its Undo entry, even while another book is open. Reconciliation checks the original source claim and confirmed attempt under the history lock. The next Pin uses a fresh request ID and the original book capture.
+
 ## 4. Rules
 
 | # | Rule | Owner | Code |
