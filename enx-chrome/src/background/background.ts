@@ -508,6 +508,8 @@ const senderPanelTab = (sender: chrome.runtime.MessageSender) =>
     ? panelTabIdFromUrl(sender.url)
     : undefined
 
+const pinnedSentencesPath = '/api/pinned-sentences'
+
 const canUseOwningPanel = async (
   tabId: number,
   sender: chrome.runtime.MessageSender
@@ -1025,7 +1027,7 @@ export const makeApiRequest = async (
       assertCurrent()
       if (privateRequest) report(data === undefined ? 'malformed JSON' : 'HTTP success')
       else console.log('API response data:', data)
-      return { success: true, data }
+      return { success: true, data, ...(privateRequest && { status: response.status }) }
     }
   } catch (error) {
     if (privateRequest) {
@@ -1706,6 +1708,24 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             : null
         }
 
+        case 'listSentencePinIds': {
+          if (!pinnedSentencesEnabled() || !request.binding) return null
+          const delivery = capturePositionDelivery(request.binding)
+          const tabId = senderPanelTab(sender)
+          if (tabId === undefined || !(await canUseOwningPanel(tabId, sender))) return null
+          const owner = await delivery.subject()
+          if (!owner) return null
+
+          const current = delivery.current
+          const result = await makeApiRequest(pinnedSentencesPath, {
+            method: 'GET', cache: 'no-store',
+          }, { current, gatewayRetry: false, privateRequest: { owner, route: 'pinned-sentences' } })
+          const pins = result.data?.pins
+          if (!current() || !result.success || result.status !== 200 || !Array.isArray(pins)) return null
+          const ids = pins.map(pin => pin?.id)
+          return ids.every(isServerPinId) ? ids : null
+        }
+
         case 'pinSentence': {
           if (!pinnedSentencesEnabled()) return { ok: false, code: 'disabled' }
           const delivery = capturePositionDelivery(request.binding)
@@ -1722,7 +1742,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           // After admission the binding follows the login across a token refresh.
           // makeApiRequest waits for session sync before sending or applying a reply.
           const current = delivery.current
-          const result = await makeApiRequest('/api/pinned-sentences', {
+          const result = await makeApiRequest(pinnedSentencesPath, {
             method: 'POST',
             body: JSON.stringify({
               requestId: request.requestId,
@@ -1952,6 +1972,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }
       }
     } catch (error) {
+      if (messageType === 'listSentencePinIds') {
+        swlog('pinned-sentences: list request failed')
+        return null
+      }
       if (messageType === 'pinSentence') {
         swlog('pinned-sentences: request failed')
         return { ok: false, code: 'write-failed' }

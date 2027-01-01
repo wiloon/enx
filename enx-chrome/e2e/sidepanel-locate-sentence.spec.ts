@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test'
 import type { ReadingAnchor } from '../src/lib/readingPositions'
-import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON, UI_ORIGIN } from './auth'
+import { API_ORIGIN, FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON, UI_ORIGIN } from './auth'
 import { signInMarked, signOutSettled } from './clerk-signin'
 import { test as isolatedTest } from './new-user'
 import { scaled } from './timeout-scale'
@@ -28,22 +28,37 @@ async function pinHttp(context: BrowserContext, limitFirst = false, hold = false
   const [worker] = context.serviceWorkers()
   await worker.evaluate(({ id, limitFirst, hold }) => {
     const posts: unknown[] = []
-    Object.assign(self, { __pinPosts: posts })
+    const reads: string[] = []
+    let savedId: string | undefined
+    let authorization: string | null
+    Object.assign(self, { __pinPosts: posts, __pinReads: reads, __pinAuthorization: () => authorization })
     const confirmation = hold ? new Promise<void>(resolve => {
       Object.assign(self, { __confirmPin: resolve })
     }) : Promise.resolve()
     const fetch = self.fetch.bind(self)
     self.fetch = async (input, init) => {
-      if (!String(input).endsWith('/api/pinned-sentences')) return fetch(input, init)
-      if (init?.method !== 'POST' || !new Headers(init.headers).has('Authorization')) {
+      const path = new URL(String(input), self.location.href).pathname
+      const pinsPath = '/api/pinned-sentences'
+      if (path !== pinsPath && !path.startsWith(`${pinsPath}/`)) return fetch(input, init)
+      const token = new Headers(init?.headers).get('Authorization')
+      if (token && init?.method === 'DELETE' && path === `${pinsPath}/${savedId}`) {
+        savedId = undefined
+        return new Response(null, { status: 204 })
+      }
+      if (token && init?.method === 'GET' && path === pinsPath && init.cache === 'no-store') {
+        reads.push(String(input))
+        return Response.json({ pins: savedId ? [{ id: savedId }] : [] })
+      }
+      if (!token || init?.method !== 'POST' || path !== pinsPath) {
         return new Response(null, { status: 405 })
       }
+      authorization = token
       const body = JSON.parse(String(init.body))
       posts.push(body)
       await confirmation
-      return limitFirst && posts.length === 1
-        ? Response.json({ code: 'pin-limit' }, { status: 409 })
-        : Response.json({ ...body, id })
+      if (limitFirst && posts.length === 1) return Response.json({ code: 'pin-limit' }, { status: 409 })
+      savedId = id
+      return Response.json({ ...body, id })
     }
   }, { id: pinId, limitFirst, hold })
   return () => worker.evaluate(() => Reflect.get(self, '__pinPosts') as {
@@ -419,6 +434,36 @@ for (const { path, selector, word, paginated, spread } of cases) {
       const { occurredAt } = afterPin[puts.length].anchor
       expect(occurredAt).toBeGreaterThanOrEqual(pinStarted)
       expect(occurredAt).toBeLessThanOrEqual(rejectedAt)
+
+      await panel.close()
+      const currentPath = new URL(page.url())
+      const reopen = () => openSidePanel(context, extensionId, currentPath.pathname + currentPath.search)
+      const [worker] = context.serviceWorkers()
+      const reads = () => worker.evaluate(() => Reflect.get(self, '__pinReads') as string[])
+      const listUrl = `${API_ORIGIN}/api/pinned-sentences`
+      const present = await reopen()
+      await expect.poll(reads).toEqual([listUrl])
+      await expect(present.getByRole('button', { name: 'Pinned', exact: true })).toBeDisabled()
+      await present.close()
+
+      const removed = await worker.evaluate(async url => {
+        const response = await fetch(url, {
+          method: 'DELETE',
+          headers: { Authorization: Reflect.get(self, '__pinAuthorization')() },
+        })
+        return response.status
+      }, `${listUrl}/${pinId}`)
+      expect(removed).toBe(204)
+      const missing = await reopen()
+      const pinAgain = missing.getByRole('button', { name: 'Pin', exact: true })
+      await expect(pinAgain).toBeEnabled()
+      await expect.poll(reads).toEqual([listUrl, listUrl])
+      await pinAgain.click()
+      await expect(missing.getByRole('button', { name: 'Pinned', exact: true })).toBeDisabled()
+      const resaved = await posts()
+      expect(resaved).toHaveLength(3)
+      expect(resaved[2].requestId).not.toBe(requests[0].requestId)
+      expect(resaved[2]).toMatchObject({ bookKey, anchor: requests[0].anchor })
     }
   })
 }

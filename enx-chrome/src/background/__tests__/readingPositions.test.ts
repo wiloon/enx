@@ -516,6 +516,57 @@ describe('pinned sentences', () => {
     ])
   })
 
+  const listPins = (binding: string, sender = panelSender) =>
+    send({ type: 'listSentencePinIds', binding }, 1, sender)
+
+  it.each([
+    ['complete list', 200, { pins: [{ id: pinId, anchor: { sentence: 'Private' } }] }, [pinId]],
+    ['empty list', 200, { pins: [] }, []],
+    ['invalid ID', 200, { pins: [{ id: pinId }, { id: 'invalid' }] }, null],
+    ['missing list', 200, {}, null],
+    ['partial content', 206, { pins: [] }, null],
+    ['failed refresh', 503, { pins: [] }, null],
+  ] as const)('returns only verified IDs for %s', async (_case, status, body, expected) => {
+    const { binding } = await send({ type: 'getSentencePinSession' }, 1, panelSender)
+    const http = jest.fn().mockResolvedValue(reply(status, body))
+    global.fetch = http
+
+    expect(await listPins(binding)).toEqual(expected)
+    expect(http).toHaveBeenCalledTimes(1)
+    expect(http).toHaveBeenCalledWith(expect.stringMatching(/\/api\/pinned-sentences$/), {
+      method: 'GET', cache: 'no-store', headers: expect.objectContaining({ Authorization: 'Bearer jwt' }),
+    })
+  })
+
+  it.each(['disabled', 'signed out', 'stale binding', 'wrong sender', 'wrong tab'])(
+    'sends no pin list request when %s',
+    async scenario => {
+      const { binding } = await send({ type: 'getSentencePinSession' }, 1, panelSender)
+      const sender = { ...panelSender }
+      if (scenario === 'disabled') delete process.env.VITE_PINNED_SENTENCES_ENABLED
+      if (scenario === 'signed out') signedInAs = null
+      if (scenario === 'wrong sender') sender.url = 'chrome-extension://test/popup.html'
+      if (scenario === 'wrong tab') sender.url += '00'
+      global.fetch = jest.fn().mockResolvedValue(reply(200, { pins: [] }))
+      expect(await listPins(scenario === 'stale binding' ? 'stale' : binding, sender)).toBeNull()
+      expect(fetch).not.toHaveBeenCalled()
+    }
+  )
+
+  it('discards a late pin list after same-account re-login', async () => {
+    startClerkSession()
+    const { binding } = await send({ type: 'getSentencePinSession' }, 1, panelSender)
+    const response = deferred<ReturnType<typeof reply>>()
+    global.fetch = jest.fn().mockReturnValue(response.promise)
+    const pending = listPins(binding)
+    await jest.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    clerkSessionId = 'clerk-session-b'
+    await emitSessionChange()
+    response.resolve(reply(200, { pins: [] }))
+    expect(await pending).toBeNull()
+  })
+
   it.each([true, false])('posts the captured book from a split view with positions enabled=%s', async enabled => {
     if (!enabled) delete process.env.VITE_READING_POSITIONS_ENABLED
     seedPosition(OTHER_BOOK, anchor('Book B.', 250, OTHER_BOOK))
