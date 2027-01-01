@@ -493,12 +493,6 @@ const forwardSentryEnvelope = createEnvelopeForwarder(
 
 const makeReadingPositionWriter = () =>
   createReadingPositionWriter({
-    storage: {
-      get: async key => (await chrome.storage.local.get(key))?.[key],
-      set: (key, value) => chrome.storage.local.set({ [key]: value }),
-      keys: () => chrome.storage.local.getKeys(),
-      bytesInUse: keys => chrome.storage.local.getBytesInUse(keys),
-    },
     put: async (account, bookKey, anchor) => {
       const result = await readingPositionApi.put(account, bookKey, anchor)
       if (result.ok) return { ok: true }
