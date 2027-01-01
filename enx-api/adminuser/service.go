@@ -34,6 +34,9 @@ type Account struct {
 	TrialExpiresAt      *time.Time
 	BetaBalance         int64
 	BetaExpiresAt       *time.Time
+	// RegistrationMethod is the verified method stored when the account was
+	// created. Empty when unset. Only the users list returns it.
+	RegistrationMethod string
 }
 
 // LedgerSum is the total amount and number of one user's ledger rows of one

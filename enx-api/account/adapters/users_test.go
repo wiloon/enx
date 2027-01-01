@@ -54,8 +54,9 @@ func (h *recordingHook) NewUser(_ context.Context, _ *gorm.DB, userID, email str
 func TestUsersGetMapsEveryFieldAndDistinguishesMissingFromError(t *testing.T) {
 	db := sqlitextest.Open(t)
 	created, login := base, base.Add(time.Hour)
+	method := "wechat"
 	if err := db.Create(&sqlitex.User{Id: "u1", AuthSubject: "user_1", Name: "Ann", Email: "ann@example.com", Status: "disabled",
-		AvatarUrl: "https://img/ann.png", CreatedAt: created, LastLoginTime: login}).Error; err != nil {
+		AvatarUrl: "https://img/ann.png", CreatedAt: created, LastLoginTime: login, RegistrationMethod: &method}).Error; err != nil {
 		t.Fatal(err)
 	}
 	users := NewUsers(db, nil)
@@ -65,9 +66,10 @@ func TestUsersGetMapsEveryFieldAndDistinguishesMissingFromError(t *testing.T) {
 		t.Fatalf("Get = %+v, %v, %v", got, ok, err)
 	}
 	want := account.User{ID: "u1", AuthSubject: "user_1", Name: "Ann", Email: "ann@example.com", Status: account.StatusDisabled,
-		AvatarURL: "https://img/ann.png", CreatedAt: created, LastLoginTime: login}
+		AvatarURL: "https://img/ann.png", CreatedAt: created, LastLoginTime: login, RegistrationMethod: "wechat"}
 	if got.ID != want.ID || got.AuthSubject != want.AuthSubject || got.Name != want.Name || got.Email != want.Email ||
-		got.Status != want.Status || got.AvatarURL != want.AvatarURL || !got.CreatedAt.Equal(created) || !got.LastLoginTime.Equal(login) {
+		got.Status != want.Status || got.AvatarURL != want.AvatarURL || got.RegistrationMethod != want.RegistrationMethod ||
+		!got.CreatedAt.Equal(created) || !got.LastLoginTime.Equal(login) {
 		t.Fatalf("Get = %+v, want %+v", got, want)
 	}
 

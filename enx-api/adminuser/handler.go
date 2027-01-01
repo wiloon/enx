@@ -46,6 +46,9 @@ func (h *Handler) List(c *gin.Context) {
 	for i, u := range page.Users {
 		users[i] = summaryJSON(u)
 		users[i]["loginUserId"] = u.LoginUserID
+		if u.RegistrationMethod != "" {
+			users[i]["registrationMethod"] = u.RegistrationMethod
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "users": users, "total": page.Total})
 }

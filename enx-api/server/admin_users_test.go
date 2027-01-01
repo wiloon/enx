@@ -113,6 +113,9 @@ func assertAdminUserIdentity(t *testing.T, base, adminToken, userToken, subject,
 				if row["id"] != userID || row["loginUserId"] != subject || row["email"] != email || row["name"] != name {
 					t.Errorf("list row = %v, want account %q, login subject %q, email %q, name %q", row, userID, subject, email, name)
 				}
+				if _, ok := row["registrationMethod"]; ok {
+					t.Errorf("compatibility list row includes registrationMethod: %v", row)
+				}
 			}
 		})
 	}
@@ -124,5 +127,22 @@ func assertAdminUserIdentity(t *testing.T, base, adminToken, userToken, subject,
 	}
 	if _, ok := user["loginUserId"]; ok {
 		t.Errorf("detail user includes loginUserId: %v", user)
+	}
+	code, me := doJSON(t, http.MethodGet, base+"/api/me", userToken)
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/me = %d %v", code, me)
+	}
+	assertRegistrationMethodOmitted(t, me, user)
+}
+
+// assertRegistrationMethodOmitted checks the session and admin detail payloads.
+// Callers keep their own identity, list and authorization checks.
+func assertRegistrationMethodOmitted(t *testing.T, me, detailUser map[string]any) {
+	t.Helper()
+	if _, ok := me["registrationMethod"]; ok {
+		t.Errorf("GET /api/me includes registrationMethod: %v", me)
+	}
+	if _, ok := detailUser["registrationMethod"]; ok {
+		t.Errorf("detail user includes registrationMethod: %v", detailUser)
 	}
 }

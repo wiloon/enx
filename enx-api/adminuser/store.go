@@ -48,12 +48,13 @@ type acceptedAccountRow struct {
 	TrialExpiresAt      sql.NullInt64 // Unix seconds
 	BetaBalance         sql.NullInt64
 	BetaExpiresAt       sql.NullInt64 // Unix seconds
+	RegistrationMethod  sql.NullString
 }
 
 const acceptedAccountColumns = `u.id, u.auth_subject AS login_user_id, u.email, u.name, u.status AS user_status, u.created_at, u.last_login_time,
 	s.plan, s.status, u.accepted_subscription_id AS accepted_id, s.stripe_customer_id AS accepted_customer_id,
 	a.subscription_balance, a.topup_balance, a.trial_balance, a.trial_expires_at,
-	a.beta_balance, a.beta_expires_at`
+	a.beta_balance, a.beta_expires_at, u.registration_method`
 
 // acceptedAccountJoins joins at most one subscription per user, so the list
 // and its COUNT agree however many subscriptions the user owns.
@@ -164,6 +165,7 @@ func (s *SQLiteStore) withSelectedCustomers(ctx context.Context, rows []accepted
 			TrialExpiresAt:      unixSecondsPtr(r.TrialExpiresAt),
 			BetaBalance:         r.BetaBalance.Int64,
 			BetaExpiresAt:       unixSecondsPtr(r.BetaExpiresAt),
+			RegistrationMethod:  r.RegistrationMethod.String,
 		}
 	}
 	return accounts, nil
