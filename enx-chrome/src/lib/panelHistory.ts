@@ -11,7 +11,9 @@ import {
 } from './assumedExplanationLanguage'
 import { contextPick, requestSenses, sameSenses } from './cardSenses'
 import type { Sense } from './englishSenses'
+import type { BackgroundRequest, SentencePinReply } from './messageContract'
 import type { SpanPair } from './spanPairs'
+import { UUID_PATTERN } from './uuid'
 import { tokenizeWords } from './wordHighlight'
 import { groupWordCards } from './wordPresentation'
 import type { PendingSentenceContext, WordData } from '@/types'
@@ -130,6 +132,11 @@ export interface SentenceEntry {
   clickedWord: string
   source?: PendingSentenceContext['source']
   sourceClaimOrder?: number
+  pin?: {
+    request: Extract<BackgroundRequest, { type: 'pinSentence' }>
+    startedAt: number
+    reply?: SentencePinReply
+  }
   status: Status
   chinese: string
   // The explanation language `chinese` was written in (ADR-103); 'en' makes
@@ -622,6 +629,10 @@ export const absorbablePageCards = (
 }
 
 // -- Request timeout (ADR-090 Decision 5) ---------------------------------
+
+export const isServerPinId = (id: unknown): id is string =>
+  typeof id === 'string' && UUID_PATTERN.test(id) &&
+  id !== '00000000-0000-0000-0000-000000000000'
 
 export const PANEL_REQUEST_TIMEOUT_MS = 120_000
 export const PANEL_TIMEOUT_ERROR_MESSAGE =

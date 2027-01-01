@@ -6,9 +6,10 @@
 // raw one. enx-api re-sanitizes with the same rules (feedback.SanitizeURL)
 // and does not trust this copy; keep the two in step.
 
+import { UUID_PATTERN } from './uuid'
+
 const MAX_SANITIZED_URL_LENGTH = 1024
 const REDACTED = ':redacted'
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function safeDecode(segment: string): string {
   try {
@@ -25,7 +26,7 @@ function safeDecode(segment: string): string {
 // digits are decimal (Nd), matching enx-api's rule (ADR-076 Decision 3).
 export function isOpaqueSegment(segment: string): boolean {
   const seg = safeDecode(segment)
-  if (seg.includes('@') || UUID.test(seg)) return true
+  if (seg.includes('@') || UUID_PATTERN.test(seg)) return true
   if (/[-_.]/.test(seg)) return false
   const length = [...seg].length
   if (length >= 32) return true

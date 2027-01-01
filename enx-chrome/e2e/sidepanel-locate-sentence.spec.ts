@@ -1,9 +1,13 @@
-import { ok } from 'node:assert/strict'
-import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON } from './auth'
+import type { BrowserContext, Page } from '@playwright/test'
+import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON, UI_ORIGIN } from './auth'
+import { signInMarked, signOutSettled } from './clerk-signin'
+import { test as isolatedTest } from './new-user'
+import { scaled } from './timeout-scale'
 import { expect, test } from './fixtures'
 import {
   activeSentenceText,
   afterNextFrames,
+  awaitValidSession,
   clickWord,
   dictionaryReads,
   enableLearningMode,
@@ -16,6 +20,40 @@ import {
   waitForContentScript,
   wordLookupPosts,
 } from './helpers'
+
+const pinId = '5a15ac7e-8b30-4f3e-a227-e393b6091653'
+
+async function pinHttp(context: BrowserContext, limitFirst = false) {
+  const [worker] = context.serviceWorkers()
+  await worker.evaluate(({ id, limitFirst }) => {
+    const posts: unknown[] = []
+    Object.assign(self, { __pinPosts: posts })
+    const fetch = self.fetch.bind(self)
+    self.fetch = async (input, init) => {
+      if (!String(input).endsWith('/api/pinned-sentences')) return fetch(input, init)
+      if (init?.method !== 'POST' || !new Headers(init.headers).has('Authorization')) {
+        return new Response(null, { status: 405 })
+      }
+      const body = JSON.parse(String(init.body))
+      posts.push(body)
+      return limitFirst && posts.length === 1
+        ? Response.json({ code: 'pin-limit' }, { status: 409 })
+        : Response.json({ ...body, id })
+    }
+  }, { id: pinId, limitFirst })
+  return () => worker.evaluate(() => Reflect.get(self, '__pinPosts') as unknown[])
+}
+
+async function captureSentence(page: Page, panel: Page, word: string, selector: string) {
+  await page.bringToFront()
+  const popover = await clickWord(page, word, selector)
+  await popover.getByTestId('word-popover-sentence-translation').click()
+  const sentence = await activeSentenceText(page)
+  await expect(panel.getByTestId('sidepanel-sentence')).toBeVisible()
+  await expect(panel.getByTestId('sidepanel-chinese')).toBeVisible()
+  await page.keyboard.press('Escape')
+  return sentence
+}
 
 const cases: Array<{
   path: string
@@ -64,13 +102,7 @@ for (const { path, selector, word, paginated, spread } of cases) {
     const readBook = (key: string) => readLegacyBook(context, key)
     const position = await readBook(bookKey)
     const panel = await openSidePanel(context, extensionId, path)
-    await page.bringToFront()
-    const popover = await clickWord(page, word, selector)
-    await popover.getByTestId('word-popover-sentence-translation').click()
-    const sentence = await activeSentenceText(page)
-    await expect(panel.getByTestId('sidepanel-sentence')).toBeVisible()
-    await expect(panel.getByTestId('sidepanel-chinese')).toBeVisible()
-    await page.keyboard.press('Escape')
+    const sentence = await captureSentence(page, panel, word, selector)
     const mark = () =>
       page.evaluate(() => CSS.highlights.has('enx-active-sentence'))
     await expect.poll(mark).toBe(false)
@@ -229,24 +261,55 @@ for (const { path, selector, word, paginated, spread } of cases) {
       const captured = puts[0].anchor
       await page.goto('/tomeshelf-paginated.html?restored&sentence-marks')
       const otherBook = `${FIXTURE_ORIGIN}/?enx-tomeshelf-book=pagination-fixture`
-      const previous = await readBook(otherBook)
+      const before = await Promise.all([readBook(bookKey), readBook(otherBook)])
+      const posts = await pinHttp(context, true)
       const pin = panel.getByRole('button', { name: 'Pin', exact: true })
-      await expect(pin).toBeEnabled()
       await pin.click()
-      await expect(
-        panel.getByRole('button', { name: 'Pinned', exact: true })
-      ).toBeDisabled()
-      const saved = await readBook(bookKey)
-      ok(saved?.position, 'pinning updates the source book reading position')
-      expect(saved.position.occurredAt).toBeGreaterThan(captured.occurredAt)
-      expect(saved.position).toEqual({
-        ...captured,
-        occurredAt: saved.position.occurredAt,
+      await expect(panel.getByText('Pin limit reached for this book. Unpin a sentence and try again.')).toBeVisible()
+      await pin.click()
+      await expect(panel.getByRole('button', { name: 'Pinned', exact: true })).toBeDisabled()
+      const requests = await posts()
+      expect(requests).toHaveLength(2)
+      expect(requests[0]).toMatchObject({
+        requestId: expect.any(String),
+        bookKey,
+        anchor: { sentence: captured.sentence, sourceUrl: captured.sourceUrl },
       })
-      expect(saved.pins).toEqual([
-        { id: expect.any(String), anchor: saved.position },
-      ])
-      expect(await readBook(otherBook)).toEqual(previous)
+      expect(requests[1]).toEqual(requests[0])
+      expect(await Promise.all([readBook(bookKey), readBook(otherBook)])).toEqual(before)
+      expect(await readingPositionPuts(context)).toEqual(puts)
     }
   })
 }
+
+isolatedTest('a closed panel drops confirmed pins after same-account re-login', { tag: '@isolated' }, async ({
+  page, context, extensionId, newUser,
+}) => {
+  isolatedTest.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  isolatedTest.setTimeout(scaled(120_000))
+  const { path, selector, word } = cases[0]
+  await mockBackendFetch(context, { reviewWords: [[word, 1]] })
+  const posts = await pinHttp(context)
+  await page.goto(path)
+  await enableLearningMode(page, extensionId)
+  await waitForContentScript(page)
+  const panel = await openSidePanel(context, extensionId, path)
+  await captureSentence(page, panel, word, selector)
+  await panel.getByRole('button', { name: 'Pin', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Pinned' })).toBeDisabled()
+  await panel.close()
+
+  const website = await context.newPage()
+  await website.goto(UI_ORIGIN)
+  await signOutSettled(website)
+  await signInMarked('isolated', { page: website, emailAddress: newUser.email })
+  const reopened = await openSidePanel(context, extensionId, path)
+  expect((await awaitValidSession(reopened)).id).toBe(newUser.localUserId)
+  await expect(reopened.getByRole('button', { name: 'Pin', exact: true })).toBeEnabled()
+  expect(await posts()).toHaveLength(1)
+  await reopened.getByRole('button', { name: 'Pin', exact: true }).click()
+  await expect(reopened.getByRole('button', { name: 'Pinned' })).toBeDisabled()
+  const requests = await posts()
+  expect(requests).toHaveLength(2)
+  expect(requests[1]).not.toEqual(requests[0])
+})

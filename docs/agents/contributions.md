@@ -18,6 +18,12 @@
 
 **Lesson** — Keep the resolver watch running during the picker pause. A target can become hidden and visible again before Escape. The Side Panel needs an authority notice on same-tab changes because tab activation and page load listeners cannot observe them.
 
+## 2026-12-29 — Sentence pins from extension history (#2502)
+
+**Agent** — Codex
+
+**Lesson** — Commit the pin request to the card under the tab's history lock before posting. Keep its request ID and payload with the source claim and login binding so another panel can explicitly retry an uncertain save.
+
 ## 2026-12-29 — Automatic reading-position writes (#2586)
 
 **Agent** — Codex

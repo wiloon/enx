@@ -1,44 +1,21 @@
-// Coalesces automatic reading positions per session and book (ADR-082/175).
-// Legacy reads and pin mutations still use the local book records.
+// Coalesces automatic reading positions per session and book before writing
+// them to the server (ADR-175).
 
 import {
-  FEATURE_BUDGET_BYTES,
-  SHARED_QUOTA_BYTES,
-  STORAGE_PREFIX,
   checkAnchor,
-  readUserBooks,
-  storageKeyFor,
-  storedBytes,
-  withPosition,
   type AnchorRejection,
   type ReadingAnchor,
-  type UserBooks,
 } from '@/lib/readingPositions'
 
 export const WRITE_DEBOUNCE_MS = 2000
 
-export interface ReadingPositionStorage {
-  get: (key: string) => Promise<unknown>
-  set: (key: string, value: unknown) => Promise<void>
-  keys: () => Promise<string[]>
-  /** Bytes in use for these keys, or for everything with null. */
-  bytesInUse: (keys: string[] | null) => Promise<number>
-}
-
 export interface ReadingPositionWriterDeps {
-  storage: ReadingPositionStorage
   put: (account: RecordingAccount, bookKey: string, anchor: ReadingAnchor) => Promise<WriteResult>
-  now?: () => number
 }
 
 export type WriteFailure =
-  AnchorRejection | 'disabled' | 'signed-out' | 'storage-full' | 'write-failed'
-
-type Failure<Code extends string> = { ok: false; code: Code }
-export type WriteResult = { ok: true } | Failure<WriteFailure>
-type PinFailure = WriteFailure | 'unavailable'
-export type PinResult =
-  { ok: true; pinId: string } | Failure<PinFailure | 'pin-limit'>
+  AnchorRejection | 'disabled' | 'signed-out' | 'write-failed'
+export type WriteResult = { ok: true } | { ok: false; code: WriteFailure }
 
 interface AccountFence {
   subject: () => Promise<string | null>
@@ -59,95 +36,10 @@ interface Pending {
 }
 
 export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
-  const { storage } = deps
-  const now = deps.now ?? Date.now
   const pending = new Map<string, Pending>()
   // Actions still finding out their user; a flush waits for them.
   const receiving = new Map<Promise<unknown>, string>()
   const inFlight = new Map<Promise<WriteResult>, string>()
-  let queue: Promise<unknown> = Promise.resolve()
-
-  const serialized = <T>(task: () => Promise<T>): Promise<T> => {
-    const run = queue.then(task)
-    queue = run.catch(() => {})
-    return run
-  }
-
-  const readBooks = async (userId: string) =>
-    readUserBooks(await storage.get(storageKeyFor(userId)))
-
-  const fitsBudget = async (key: string, next: UserBooks) => {
-    const growth = storedBytes(key, next) - (await storage.bytesInUse([key]))
-    const featureKeys = (await storage.keys()).filter(k =>
-      k.startsWith(STORAGE_PREFIX)
-    )
-    return (
-      (await storage.bytesInUse(featureKeys)) + growth <=
-        FEATURE_BUDGET_BYTES &&
-      (await storage.bytesInUse(null)) + growth <= SHARED_QUOTA_BYTES
-    )
-  }
-
-  const mutate = <Result extends { ok: true } | Failure<string>>(
-    userId: string,
-    update: (books: UserBooks) => { next?: UserBooks; result: Result },
-    account?: AccountFence
-  ): Promise<
-    Result | Failure<'storage-full' | 'write-failed' | 'signed-out'>
-  > =>
-    serialized(async () => {
-      const key = storageKeyFor(userId)
-      try {
-        const { next, result } = update(await readBooks(userId))
-        if (!next) return result
-        if (!(await fitsBudget(key, next))) {
-          console.warn('Reading position not saved: storage-full')
-          return { ok: false, code: 'storage-full' }
-        }
-        if (
-          account &&
-          ((await account.subject()) !== userId || !account.current())
-        ) {
-          return { ok: false, code: 'signed-out' }
-        }
-        await storage.set(key, next)
-        return result
-      } catch {
-        console.warn('Reading position not saved: write-failed')
-        return { ok: false, code: 'write-failed' }
-      }
-    })
-
-  const pin = (
-    userId: string,
-    bookKey: string,
-    anchor: ReadingAnchor,
-    id: string,
-    account: AccountFence,
-    opts: { updatePosition?: boolean } = {}
-  ) =>
-    mutate<PinResult>(
-      userId,
-      books => {
-        const book = books.books[bookKey]
-        const pins = book?.pins ?? []
-        if (pins.length >= 100)
-          return { result: { ok: false, code: 'pin-limit' } }
-        const next = opts.updatePosition
-          ? withPosition(books, bookKey, anchor, now(), false)
-          : {
-              books: {
-                ...books.books,
-                [bookKey]: { ...book, touchedAt: book?.touchedAt ?? now() },
-              },
-            }
-        if (!next.books[bookKey])
-          return { result: { ok: false, code: 'write-failed' } }
-        next.books[bookKey].pins = [...pins, { id, anchor }]
-        return { next, result: { ok: true, pinId: id } }
-      },
-      account
-    )
 
   const flushOne = (id: string) => {
     const entry = pending.get(id)
@@ -227,7 +119,7 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     )
   }
 
-  return { record, flush, pin }
+  return { record, flush }
 }
 
 export type ReadingPositionWriter = ReturnType<

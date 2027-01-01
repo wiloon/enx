@@ -14,6 +14,7 @@ import {
   findCardByToken,
   findSentence,
   isCardLoading,
+  isServerPinId,
   moveSentenceToTop,
   patchCard,
   patchSentence,
@@ -36,6 +37,8 @@ import { contextPick, requestSenses } from './cardSenses'
 import { dictionaryDefinition } from './dictionaryDefinition'
 import type { ExplanationLanguage } from './assumedExplanationLanguage'
 import { explanationLanguageField } from './explanationLanguage'
+import type { SentencePinReply, SentencePinSession } from './messageContract'
+import { hasCapturedSentenceDocument, validatedSentenceSource } from './readingAnchor'
 import type { SpanPair } from './spanPairs'
 
 export const PANEL_HISTORY_KEY_PREFIX = 'enx-panel-history'
@@ -175,6 +178,20 @@ export type Mutator<Input = void> = (
 }
 
 type Draft = { state: StoredPanelHistory; plan: PlannedRequest[] }
+
+function patchRetainedEntries(
+  state: StoredPanelHistory,
+  update: (entries: PanelEntry[]) => PanelEntry[]
+): StoredPanelHistory {
+  const entries = update(state.entries)
+  const clearedEntries = state.cleared && update(state.cleared.entries)
+  const cleared = state.cleared && clearedEntries && clearedEntries !== state.cleared.entries
+    ? { ...state.cleared, entries: clearedEntries }
+    : state.cleared
+  return entries === state.entries && cleared === state.cleared
+    ? state
+    : { ...state, entries, cleared }
+}
 
 const expireCleared = (
   state: StoredPanelHistory,
@@ -442,7 +459,7 @@ const claimSentence = (
   } else {
     const sourceClaimOrder = (state.sourceClaimOrder ?? 0) + 1
     state = { ...state, sourceClaimOrder }
-    const sourceState = { source: event.source, sourceClaimOrder }
+    const sourceState = { source: event.source, sourceClaimOrder, pin: undefined }
     const id = claimedSentenceId(
       state.entries,
       event.sentence,
@@ -734,7 +751,7 @@ const rekeySentence = (
   const other = findSentence(entries, id)
   const sourceState =
     other && (other.sourceClaimOrder ?? 0) > (card.sourceClaimOrder ?? 0)
-      ? { source: other.source, sourceClaimOrder: other.sourceClaimOrder }
+      ? { source: other.source, sourceClaimOrder: other.sourceClaimOrder, pin: other.pin }
       : {}
   const words = [
     ...moved,
@@ -945,8 +962,8 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       const next = drafted.state
       try {
         await deps.storage.set(key, next)
-      } catch (error) {
-        console.error('panelHistoryStore: failed to write panel history', error)
+      } catch {
+        console.error('panelHistoryStore: failed to write panel history')
         return { committed: false, plan: [], state: base }
       }
       drafted.afterWrite?.()
@@ -961,6 +978,61 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
 
     /** Mount / timer sweep: persists timed-out cards as error (Decision 5). */
     sweep: (tabId: number) => transact(tabId, state => ({ state })),
+
+    saveSentencePin: async (
+      tabId: number,
+      id: string,
+      claim: number,
+      binding: string,
+      session: () => Promise<SentencePinSession | null>,
+      allocateId: () => string,
+      send: (request: NonNullable<SentenceEntry['pin']>['request']) => Promise<SentencePinReply | undefined>
+    ) => {
+      let pending: Promise<SentencePinReply | undefined> | undefined
+      let attempt: NonNullable<SentenceEntry['pin']> | undefined
+      await transact(tabId, (state, now, login) => {
+        const card = findSentence(state.entries, id)
+        const source = card?.source
+        if (login?.binding !== binding || card?.sourceClaimOrder !== claim ||
+            !source || source.tabId !== tabId || !hasCapturedSentenceDocument(source)) return { state }
+        const capture = validatedSentenceSource(source, card.sentence)
+        if (!capture || capture.owner !== login.owner) return { state }
+        const previous = card.pin?.request.binding === binding ? card.pin : undefined
+        if (previous?.reply?.ok ||
+            (previous && !previous.reply && now < previous.startedAt + timeoutMs)) return { state }
+        const request = previous?.request ?? {
+          type: 'pinSentence',
+          source: { ...source, ...capture },
+          sentence: card.sentence,
+          binding,
+          requestId: allocateId(),
+        }
+        attempt = { request, startedAt: now }
+        return {
+          state: { ...state, entries: patchSentence(state.entries, id, { pin: attempt }) },
+          afterWrite: () => { pending = Promise.resolve().then(() => send(request)) },
+        }
+      }, session)
+      if (!pending || !attempt) return
+      const result = await pending.catch(() => undefined)
+      const reply: SentencePinReply = result?.ok === false || (result?.ok && isServerPinId(result.pinId))
+        ? result : { ok: false, code: 'write-failed' }
+      const { request, startedAt } = attempt
+      await transact(tabId, (state, _now, login) => {
+        if (login?.binding !== binding) return { state }
+        return {
+          state: patchRetainedEntries(state, entries => {
+            const card = entries.find((entry): entry is SentenceEntry =>
+              entry.kind === 'sentence' && entry.sourceClaimOrder === claim
+            )
+            const pin = card?.pin
+            if (!card || pin?.request.requestId !== request.requestId ||
+                pin.startedAt !== startedAt) return entries
+            return patchSentence(entries, card.id, { pin: { ...pin, reply } })
+          }),
+        }
+      }, session)
+    },
 
     claimSentenceEvent: (
       tabId: number,
@@ -1080,13 +1152,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       update: (entries: PanelEntry[]) => PanelEntry[]
     ) =>
       transact(tabId, state => ({
-        state: {
-          ...state,
-          entries: update(state.entries),
-          cleared: state.cleared
-            ? { ...state.cleared, entries: update(state.cleared.entries) }
-            : null,
-        },
+        state: patchRetainedEntries(state, update),
       })),
 
     /**

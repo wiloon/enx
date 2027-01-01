@@ -29,7 +29,7 @@ import type {
 } from '@/lib/panelAccountFence'
 import type { PopupSummary } from '@/lib/popupSummary'
 import type { PronunciationRecordingReply } from '@/lib/pronunciationRecording'
-import type { PinResult, WriteResult } from '@/lib/readingPositionWriter'
+import type { WriteResult } from '@/lib/readingPositionWriter'
 import type { ResumeOpenResult } from '@/lib/readingPositionResume'
 import type { PreferenceChanges, PreferencesResult } from '@/lib/serverPreferences'
 import type { SessionLossCause } from '@/lib/signedOut'
@@ -154,16 +154,18 @@ export interface BackgroundExchanges {
     >,
     BackgroundResponse
   >
+  getSentencePinSession: Exchange<ByType<'getSentencePinSession'>, SentencePinSession | null>
   pinSentence: Exchange<
     ByType<
       'pinSentence',
       {
         source: NonNullable<PendingSentenceContext['source']>
         sentence: string
-        occurredAt: number
+        requestId: string
+        binding: string
       }
     >,
-    PinResult
+    SentencePinReply
   >
   recordPageWordLookup: Exchange<
     ByType<
@@ -638,6 +640,11 @@ export interface ReadingDocument {
   sourceUrl: string
 }
 
+export type SentencePinSession = { owner: string; binding: string }
+export type SentencePinReply =
+  | { ok: true; pinId: string }
+  | { ok: false; code: 'pin-limit' | 'write-failed' | 'disabled' | 'unavailable' | 'signed-out' }
+
 // --- A request's name and its response -------------------------------------
 
 type NameOf<Request> = Request extends { type: infer Name }
@@ -676,6 +683,7 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'recordWordLookup',
   'openSentencePanel',
   'locateSentence',
+  'getSentencePinSession',
   'pinSentence',
   'getExplanationLanguage',
   'recordPageWordLookup',

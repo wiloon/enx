@@ -3,6 +3,8 @@
 // keeps today's signed-out behaviour (session expired, signed out), because
 // a false session loss must not drop a real user into anonymous mode.
 
+import { UUID_PATTERN } from './uuid'
+
 export type LearningAccess = 'signed-in' | 'signed-out' | 'anonymous'
 
 // What the worker's Clerk sync found: a session, none, or the check failed.
@@ -158,9 +160,6 @@ export const createLearningAccess = (deps: LearningAccessDeps) => {
 // ADR-095 Decision 4: a random UUID made on first need, kept in
 // chrome.storage.local, sent only on anonymous lookups.
 export const ANONYMOUS_DEVICE_ID_KEY = 'enx-anonymous-device-id'
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export const createAnonymousDeviceId = (
   storage: KeyValueStorage,

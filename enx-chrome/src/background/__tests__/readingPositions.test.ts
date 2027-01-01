@@ -389,13 +389,15 @@ const capturedSource = (a = anchor('The captured sentence.', 100)) => ({
   frameId: 0,
   documentId: 'old-document',
 })
-const pin = (source = capturedSource(), sender = panelSender) =>
+const pinId = '5a15ac7e-8b30-4f3e-a227-e393b6091653'
+const pin = async (source = capturedSource(), sender = panelSender) =>
   send(
     {
       type: 'pinSentence',
       source,
       sentence: source.anchor.sentence,
-      occurredAt: 300,
+      requestId: pinId,
+      binding: (await send({ type: 'getSentencePinSession' }, 1, panelSender))?.binding,
     },
     1,
     sender
@@ -503,56 +505,48 @@ describe('pinned sentences', () => {
     ])
   })
 
-  it('pins the captured book from a split view after navigation and ignores a delayed lookup', async () => {
-    seedPosition(BOOK, anchor('Intervening lookup.', 200))
+  it('posts the captured book from a split view without writing local books', async () => {
     seedPosition(OTHER_BOOK, anchor('Book B.', 250, OTHER_BOOK))
+    const before = clone(local[KEY_A])
     const source = capturedSource()
-    const expected = { ...source.anchor, occurredAt: 300 }
-    mockPositionHttp()
-    await bindRecording()
-    const delayed = record(BOOK, anchor('Delayed lookup.', 299))
-    expect(await pin(source)).toEqual({ ok: true, pinId: expect.any(String) })
-    expect(await settle(delayed)).toEqual({ ok: true })
-    expect(storedBooks()?.[BOOK]).toMatchObject({
-      position: expected,
-      pins: [{ id: expect.any(String), anchor: expected }],
+    const http = jest.fn().mockResolvedValue(reply(200, { id: pinId }))
+    global.fetch = http
+    expect(await pin(source)).toEqual({ ok: true, pinId })
+    expect(http).toHaveBeenCalledTimes(1)
+    const [url, options] = http.mock.calls[0]
+    expect(url).toMatch(/\/api\/pinned-sentences$/)
+    expect(options.method).toBe('POST')
+    expect(JSON.parse(options.body)).toEqual({
+      requestId: expect.any(String),
+      bookKey: BOOK,
+      anchor: source.anchor,
     })
-    expect(storedSentence(OTHER_BOOK)).toBe('Book B.')
+    expect(local[KEY_A]).toEqual(before)
   })
 
-  it('persists both IDs returned by concurrent pins', async () => {
-    const [first, second] = await Promise.all([pin(), pin()])
-    expect(first).toMatchObject({ ok: true, pinId: expect.any(String) })
-    expect(second).toMatchObject({ ok: true, pinId: expect.any(String) })
-    expect(first.pinId).not.toBe(second.pinId)
-    expect(storedBooks()?.[BOOK]?.pins?.map(pin => pin.id)?.sort()).toEqual(
-      [first.pinId, second.pinId].sort()
-    )
-  })
+  it.each([200, 401])('replays a rejected pin once with a fresh credential (HTTP %s)', async status => {
+    const mint = jest.fn().mockResolvedValueOnce('cached-jwt').mockResolvedValueOnce('fresh-jwt')
+    createClient.mockResolvedValueOnce(fakeSession('user-a', mint))
+    const http = jest.fn()
+      .mockResolvedValueOnce(reply(401, {}))
+      .mockResolvedValueOnce(reply(status, { id: pinId }))
+    global.fetch = http
 
-  it('rejects a queued pin after an account switch', async () => {
-    expect(await pin()).toMatchObject({ ok: true })
-    const before = clone(local)
-    const wait = deferred<void>()
-    const started = deferred<void>()
-    const bytesInUse = chrome.storage.local.getBytesInUse as jest.Mock
-    const measure = bytesInUse.getMockImplementation()!
-    bytesInUse.mockImplementationOnce(async keys => {
-      started.resolve()
-      await wait.promise
-      return measure(keys)
-    })
-    const mutation = pin()
-    await started.promise
-    signedInAs = 'user-b'
-    wait.resolve()
-    expect(await mutation).toEqual({ ok: false, code: 'signed-out' })
-    expect(local).toEqual(before)
+    expect(await pin()).toEqual(status === 200
+      ? { ok: true, pinId }
+      : { ok: false, code: 'write-failed' })
+    expect(mint).toHaveBeenCalledTimes(2)
+    expect(mint).toHaveBeenNthCalledWith(2, { forceRefresh: true })
+    expect(http).toHaveBeenCalledTimes(2)
+    const [[url, initial], [replayUrl, replay]] = http.mock.calls
+    expect(replayUrl).toBe(url)
+    expect(initial.method).toBe('POST')
+    expect(replay.method).toBe('POST')
+    expect(replay.body).toBe(initial.body)
   })
 
   it('refuses pinning before local storage access when the flag is off', async () => {
     process.env.VITE_PINNED_SENTENCES_ENABLED = '1'
-    jest.clearAllMocks()
     expect(await pin()).toEqual({ ok: false, code: 'disabled' })
     expect(chrome.storage.local.get).not.toHaveBeenCalled()
     expect(chrome.storage.local.set).not.toHaveBeenCalled()
@@ -598,45 +592,16 @@ describe('pinned sentences', () => {
     }
   )
 
-  it('keeps the position and all 100 pins when at capacity', async () => {
-    const position = anchor('Book A position.', 200)
-    local[KEY_A] = {
-      books: {
-        [BOOK]: {
-          position,
-          touchedAt: 1,
-          pins: Array.from({ length: 99 }, (_, id) => ({
-            id: String(id),
-            anchor: position,
-          })),
-        },
-      },
-    }
-    expect(await pin()).toMatchObject({ ok: true })
+  it('reports the server pin limit without retrying or changing local records', async () => {
+    seedPosition(BOOK, capturedSource().anchor)
     const before = clone(local[KEY_A])
-    expect(await pin(capturedSource(anchor('Another sentence.', 200)))).toEqual(
-      { ok: false, code: 'pin-limit' }
-    )
+    const http = jest.fn().mockResolvedValue(reply(409, { code: 'pin-limit' }))
+    global.fetch = http
+    expect(await pin()).toEqual({ ok: false, code: 'pin-limit' })
+    expect(http).toHaveBeenCalledTimes(1)
     expect(local[KEY_A]).toEqual(before)
   })
 
-  it.each(['feature budget', 'shared quota', 'storage write'])(
-    'preserves pins and position after a pin fails on %s',
-    async failure => {
-      expect(await pin()).toMatchObject({ ok: true })
-      const before = clone(local[KEY_A])
-      if (failure === 'feature budget') local[KEY_B] = 'x'.repeat(4_193_800)
-      if (failure === 'shared quota') local.enxSwLog = 'x'.repeat(10_485_250)
-      if (failure === 'storage write') failingSets = 1
-      expect(
-        await pin(capturedSource(anchor('Another sentence.', 200)))
-      ).toEqual({
-        ok: false,
-        code: failure === 'storage write' ? 'write-failed' : 'storage-full',
-      })
-      expect(local[KEY_A]).toEqual(before)
-    }
-  )
 })
 
 describe('chapter reading position handoff', () => {
@@ -1068,21 +1033,6 @@ describe('the legacy 20-book cap', () => {
     expect(await open(bookUrl(99))).toEqual({ ok: true, position: null })
     expect(Object.keys(storedBooks() ?? {})).toHaveLength(20)
   })
-
-  it('evicts a book and its pins together when pinning a new book', async () => {
-    const evicted = storedBooks()![bookUrl(1)]
-    Object.assign(evicted, {
-      pins: [{ id: 'evicted', anchor: evicted.position }],
-    })
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
-      { id: 1, windowId: 2, active: true },
-    ])
-    process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
-    expect(await pin()).toMatchObject({ ok: true })
-    expect(Object.keys(storedBooks()!)).toHaveLength(20)
-    expect(storedBooks()?.[bookUrl(1)]).toBeUndefined()
-    expect(storedBooks()?.[BOOK]).toMatchObject({ pins: [{ id: expect.any(String) }] })
-  })
 })
 
 describe('feature flag gates', () => {
@@ -1161,39 +1111,44 @@ describe('feature flag gates', () => {
     }
   )
 
-  it('pins without writing reading positions or evicting books when positions are disabled', async () => {
+  it('restores a pin-only binding after eviction only for the original Clerk session', async () => {
     process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
-    process.env.VITE_READING_POSITIONS_ENABLED = 'false'
-    const books: Record<string, unknown> = {
-      [BOOK]: { position: seededPosition, pins: [seededPin], touchedAt: 1000 },
-    }
-    for (let i = 1; i <= 19; i++) {
-      const url = `https://example.com/book-${i}`
-      books[url] = { position: anchor(`Book ${i}.`, i, url), touchedAt: i }
-    }
-    local[KEY_A] = { books }
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
-      { id: 1, windowId: 2, active: true, url: BOOK },
-    ])
+    startClerkSession()
+    const message = { type: 'getSentencePinSession' }
+    const login = await send(message, 1, panelSender)
+    expect(login).toEqual({ owner: 'user-a', binding: expect.any(String) })
+    const { deliver } = await wakeWorker()
+    expect(await deliver(message, 1, panelSender)).toEqual(login)
 
-    const pinned = await pin()
-    expect(pinned).toMatchObject({ ok: true, pinId: expect.any(String) })
-    expect(storedBooks()?.[BOOK]).toEqual({
-      position: seededPosition,
-      touchedAt: 1000,
-      pins: [
-        seededPin,
-        { id: pinned.pinId, anchor: { ...capturedSource().anchor, occurredAt: 300 } },
-      ],
-    })
+    clerkSessionId = 'clerk-session-b'
+    const { deliver: afterLogin } = await wakeWorker()
+    const current = await afterLogin(message, 1, panelSender)
+    expect(current).toEqual({ owner: 'user-a', binding: expect.any(String) })
+    expect(current.binding).not.toBe(login.binding)
+  })
 
-    const newBookSource = {
-      ...capturedSource(anchor('Fresh book pin.', 100, OTHER_BOOK)),
-      bookKey: OTHER_BOOK,
-    }
-    const pinnedNew = await pin(newBookSource)
-    expect(pinnedNew).toMatchObject({ ok: true, pinId: expect.any(String) })
-    expect(Object.keys(storedBooks() ?? {})).toHaveLength(21)
-    expect(storedBooks()?.[OTHER_BOOK]?.position).toBeUndefined()
+  it('returns the new binding when the pin session read observes same-account sign-in', async () => {
+    process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+    startClerkSession()
+    const message = { type: 'getSentencePinSession' }
+    const before = await send(message, 1, panelSender)
+    await send({ type: 'accountSignedOut' })
+    clerkSessionId = 'clerk-session-b'
+    const after = await send(message, 1, panelSender)
+    expect(after).toEqual({ owner: 'user-a', binding: expect.any(String) })
+    expect(after.binding).not.toBe(before.binding)
+  })
+
+  it('leaves historical books intact when saving a pin with positions off', async () => {
+    process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([{ id: 1, windowId: 2, active: true }])
+    seed()
+    const before = clone(local[KEY_A])
+    const source = { ...capturedSource(anchor('Fresh pin.', 100, OTHER_BOOK)), bookKey: OTHER_BOOK }
+    const http = jest.fn().mockResolvedValue(reply(200, { id: pinId }))
+    global.fetch = http
+    expect(await pin(source)).toEqual({ ok: true, pinId })
+    expect(http).toHaveBeenCalledTimes(1)
+    expect(local[KEY_A]).toEqual(before)
   })
 })

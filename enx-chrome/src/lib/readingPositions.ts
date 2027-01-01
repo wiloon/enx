@@ -1,6 +1,4 @@
-// Reading positions (ADR-081, amended by ADR-082 and ADR-083): one per book,
-// kept only in this browser's chrome.storage.local, separately for each Clerk
-// user. This module holds the rules; readingPositionWriter.ts does the I/O.
+// Reading anchor validation and the shape of historical local book records.
 
 import type { ReadingAnchor } from '@/types'
 export type { ReadingAnchor } from '@/types'
@@ -10,13 +8,8 @@ import { savedPageKey } from '@/lib/savedPagesStore'
 export const STORAGE_PREFIX = 'readingPositions:'
 export const storageKeyFor = (userId: string) => `${STORAGE_PREFIX}${userId}`
 
-export const MAX_BOOKS_PER_USER = 20
 export const MAX_SENTENCE_BYTES = 1024
 export const ANCHOR_CONTEXT_CHARS = 32
-// Across all accounts, so the feature cannot exhaust the ~10 MB every part
-// of the extension shares.
-export const FEATURE_BUDGET_BYTES = 4 * 1024 * 1024
-export const SHARED_QUOTA_BYTES = 10 * 1024 * 1024
 
 export interface PinnedSentence {
   id: string
@@ -38,10 +31,6 @@ export type AnchorRejection = 'invalid-anchor' | 'sentence-too-large'
 
 const utf8 = new TextEncoder()
 export const utf8Bytes = (text: string) => utf8.encode(text).length
-
-/** What chrome.storage counts for one item: its key and its JSON value. */
-export const storedBytes = (key: string, value: unknown) =>
-  utf8Bytes(key) + utf8Bytes(JSON.stringify(value))
 
 export const normalizeWhitespace = (text: string) =>
   text.replace(/\s+/g, ' ').trim()
@@ -104,45 +93,8 @@ export function checkAnchor(
   }
 }
 
-export function readUserBooks(raw: unknown): UserBooks {
-  const books = (raw as Partial<UserBooks> | undefined)?.books
-  return { books: books && typeof books === 'object' ? { ...books } : {} }
-}
-
 /** Both anchors have passed checkAnchor, which emits fields in a fixed order. */
 export const sameReadingAnchor = (a: ReadingAnchor, b: ReadingAnchor) =>
   JSON.stringify(a) === JSON.stringify(b)
 
-/**
- * The books after an action: the newer of the stored and the new anchor wins,
- * the book becomes the most recent, and the least recent position past the cap
- * is dropped. Keep pins from disabled builds alongside the remaining data.
- */
-export function withPosition(
-  current: UserBooks,
-  bookKey: string,
-  anchor: ReadingAnchor,
-  now: number,
-  preservePins: boolean
-): UserBooks {
-  const book = current.books[bookKey]
-  const stored = book?.position
-  const position =
-    stored && stored.occurredAt > anchor.occurredAt ? stored : anchor
-  const books = {
-    ...current.books,
-    [bookKey]: { ...book, position, touchedAt: now },
-  }
-  const byRecency = Object.keys(books)
-    .filter(key => books[key].position)
-    .sort((a, b) => books[a].touchedAt - books[b].touchedAt)
-  for (const evicted of byRecency.slice(
-    0,
-    Math.max(0, byRecency.length - MAX_BOOKS_PER_USER)
-  )) {
-    const { pins, touchedAt } = books[evicted]
-    if (preservePins && pins?.length) books[evicted] = { pins, touchedAt }
-    else delete books[evicted]
-  }
-  return { books }
-}
+export const READING_SESSION_KEY = 'enx-reading-position-session'

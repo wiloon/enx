@@ -1,6 +1,8 @@
 // ENX Background Script - Handles API communication and message routing
 // Error reporting is src/lib/errorReporting.ts: a scoped client, never Sentry.init.
 
+import { isServerPinId } from '@/lib/panelHistory'
+import { READING_SESSION_KEY } from '@/lib/readingPositions'
 import {
   hasCapturedSentenceDocument,
   ownsSentenceSource,
@@ -317,7 +319,7 @@ const syncAndObserveSession = async (quiet = false): Promise<AuthClient> => {
   const owner = clerk.subject()
   await accountSession.observe(owner)
   if (requested !== sessionGeneration) throw new SessionChanged()
-  if (sync === 'present' && readingPositionsEnabled()) {
+  if (sync === 'present' && readingSessionEnabled()) {
     const providerSessionId = clerk.sessionId?.() ?? null
     if (!owner || (clerk.sessionId && !providerSessionId)) await clearPositionSession()
     else await confirmPositionSession(owner, providerSessionId, requested)
@@ -491,12 +493,6 @@ const forwardSentryEnvelope = createEnvelopeForwarder(
 
 const makeReadingPositionWriter = () =>
   createReadingPositionWriter({
-    storage: {
-      get: async key => (await chrome.storage.local.get(key))?.[key],
-      set: (key, value) => chrome.storage.local.set({ [key]: value }),
-      keys: () => chrome.storage.local.getKeys(),
-      bytesInUse: keys => chrome.storage.local.getBytesInUse(keys),
-    },
     put: async (account, bookKey, anchor) => {
       const result = await readingPositionApi.put(account, bookKey, anchor)
       if (result.ok) return { ok: true }
@@ -590,8 +586,9 @@ const makeAccountSession = () =>
       await Promise.all([
         notifyAccountChange(cause, fromSignedOut),
         pendingPreferencePublication,
+        clearPositionSession(),
         ...(readingPositionsEnabled()
-          ? [clearPositionSession(), readingPositionHandoff.clearAccount().catch(() => {})]
+          ? [readingPositionHandoff.clearAccount().catch(() => {})]
           : []),
       ])
     },
@@ -702,7 +699,7 @@ export interface ApiRequestPolicy {
   gatewayRetry?: boolean
   // An operation admitted before entering this helper can supply its fence.
   current?: () => boolean
-  privateRequest?: { owner: string; route: 'reading-positions' }
+  privateRequest?: { owner: string; route: 'reading-positions' | 'pinned-sentences' }
 }
 
 const isNetworkFailure = (error: unknown): boolean =>
@@ -715,7 +712,7 @@ export const captureReadingPositionContext = (owner: string): ReadingPositionCon
   return { owner, current: () => sameAccount() && generation === authenticationGeneration }
 }
 
-const POSITION_SESSION_KEY = 'enx-reading-position-session'
+const readingSessionEnabled = () => readingPositionsEnabled() || pinnedSentencesEnabled()
 interface PositionSession {
   owner: string
   providerSessionId: string | null
@@ -734,10 +731,10 @@ const updatePositionSession = (update: () => Promise<void>) => {
 }
 
 const clearPositionSession = () => {
-  if (!readingPositionsEnabled()) return
+  if (!readingSessionEnabled()) return
   confirmedPositionSession = null
   return updatePositionSession(async () => {
-    await chrome.storage.session.set({ [POSITION_SESSION_KEY]: null })
+    await chrome.storage.session.set({ [READING_SESSION_KEY]: null })
   })
 }
 
@@ -748,7 +745,7 @@ const confirmPositionSession = (
 ) => updatePositionSession(async () => {
   if (requested !== sessionGeneration) return
   const saved = confirmedPositionSession === undefined
-    ? (await chrome.storage.session.get(POSITION_SESSION_KEY))?.[POSITION_SESSION_KEY]
+    ? (await chrome.storage.session.get(READING_SESSION_KEY))?.[READING_SESSION_KEY]
     : confirmedPositionSession
   if (requested !== sessionGeneration) return
   if (
@@ -762,7 +759,7 @@ const confirmPositionSession = (
   }
   const next = { owner, providerSessionId, binding: crypto.randomUUID() }
   confirmedPositionSession = null
-  await chrome.storage.session.set({ [POSITION_SESSION_KEY]: next })
+  await chrome.storage.session.set({ [READING_SESSION_KEY]: next })
   if (requested === sessionGeneration) confirmedPositionSession = next
 })
 
@@ -1681,34 +1678,43 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           )
         }
 
+        case 'getSentencePinSession': {
+          if (!pinnedSentencesEnabled() || senderPanelTab(sender) === undefined) return null
+          // This read can be the observation that establishes the new login.
+          // The POST still requires the caller's initiating binding.
+          const owner = await signedInUserId()
+          const session = confirmedPositionSession
+          return owner && session?.owner === owner
+            ? { owner, binding: session.binding }
+            : null
+        }
+
         case 'pinSentence': {
           if (!pinnedSentencesEnabled()) return { ok: false, code: 'disabled' }
-          const account = captureAuthenticatedAccount()
+          const delivery = capturePositionDelivery(request.binding)
           const tabId = senderPanelTab(sender)
           const source = validatedSentenceSource(request.source, request.sentence)
-          if (
-            tabId === undefined ||
-            !source ||
-            tabId !== request.source?.tabId ||
-            !hasCapturedSentenceDocument(request.source) ||
-            !Number.isFinite(request.occurredAt) ||
-            !(await canUseOwningPanel(tabId, sender))
-          ) {
+          if (tabId === undefined || tabId !== request.source?.tabId ||
+              !hasCapturedSentenceDocument(request.source) ||
+              !source || !isServerPinId(request.requestId) ||
+              !(await canUseOwningPanel(tabId, sender))) {
             return { ok: false, code: 'unavailable' }
           }
-          const subject = await account.subject()
-          if (!subject || source.owner !== subject || !account.current()) {
-            return { ok: false, code: 'signed-out' }
-          }
-          const positionsOn = readingPositionsEnabled()
-          return await readingPositions.pin(
-            subject,
-            source.bookKey,
-            { ...source.anchor, occurredAt: request.occurredAt },
-            crypto.randomUUID(),
-            account,
-            { updatePosition: positionsOn }
-          )
+          const owner = await delivery.subject()
+          if (!owner || owner !== source.owner) return { ok: false, code: 'signed-out' }
+          const current = () => delivery.receivedCurrent() && delivery.current()
+          const result = await makeApiRequest('/api/pinned-sentences', {
+            method: 'POST',
+            body: JSON.stringify({
+              requestId: request.requestId,
+              bookKey: source.bookKey,
+              anchor: source.anchor,
+            }),
+          }, { current, gatewayRetry: false, privateRequest: { owner, route: 'pinned-sentences' } })
+          if (!current() || result.fenced) return { ok: false, code: 'signed-out' }
+          const id = result.data?.id
+          return result.success && isServerPinId(id) ? { ok: true, pinId: id }
+            : { ok: false, code: result.status === 409 && result.code === 'pin-limit' ? 'pin-limit' : 'write-failed' }
         }
 
         case 'openReadingPosition':
@@ -1879,6 +1885,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }
       }
     } catch (error) {
+      if (messageType === 'pinSentence') {
+        swlog('pinned-sentences: request failed')
+        return { ok: false, code: 'write-failed' }
+      }
       console.error('Error handling message:', error)
       errorReporter.report(error, 'auto.worker.onmessage')
       return { success: false, error: 'Internal error' }
