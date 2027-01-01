@@ -187,6 +187,22 @@ func TestEntriesOverQuotaResolvesNothing(t *testing.T) {
 	}
 }
 
+func TestEntriesLookUpUnicodeHyphensAsASCII(t *testing.T) {
+	f := newEntriesFixture()
+	f.resolver.results["well-known"] = Result{ID: "compound", English: "well-known", Source: SourceLocal}
+
+	got, err := f.entries.Lookup(context.Background(), "u1", []string{"well‐known", "well‑known"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(f.resolver.asked, []string{"well-known"}) {
+		t.Fatalf("resolved %q, want well-known once", f.resolver.asked)
+	}
+	if len(got) != 1 || got[0].Status != EntryFound || got[0].Result.ID != "compound" {
+		t.Fatalf("got %+v, want the compound entry", got)
+	}
+}
+
 // ADR-029 E2: a meter that fails for any reason but the quota lets the
 // batch through.
 func TestEntriesFailsOpenWhenTheMeterErrors(t *testing.T) {

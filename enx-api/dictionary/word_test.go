@@ -67,13 +67,14 @@ func TestSetEnglishDropsDigits(t *testing.T) {
 	}
 }
 
-// ADR-043: the lookup key uses straight apostrophes; Raw keeps the page's
-// spelling, because the extension keys its cache on it.
-func TestSetEnglishStraightensApostrophes(t *testing.T) {
+// ADR-043: Raw keeps the page's spelling while English is normalized.
+func TestSetEnglishNormalizesLookupSpelling(t *testing.T) {
 	for raw, want := range map[string][2]string{
-		"don’t": {"don't", "don’t"},
-		"Tom’s": {"Tom", "Tom’s"},
-		"don't": {"don't", "don't"},
+		"don’t":      {"don't", "don’t"},
+		"Tom’s":      {"Tom", "Tom’s"},
+		"don't":      {"don't", "don't"},
+		"well‐known": {"well-known", "well‐known"},
+		"well‑known": {"well-known", "well‑known"},
 	} {
 		w := Word{}
 		w.SetEnglish(raw)
