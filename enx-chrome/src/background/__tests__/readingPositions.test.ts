@@ -903,6 +903,11 @@ describe('sentence pin retry from the side panel', () => {
       await act(async () => {})
       return panel
     }
+    const closePanel = (panel: ReturnType<typeof render>) => {
+      panel.unmount()
+      // The shared fixture keeps listeners until the test discards them.
+      history.storageChangeListeners.length = 0
+    }
     const first = await mountPanel()
     fireEvent.click(await first.findByRole('button', pinButton))
     await first.findByText('Could not pin the sentence. Try again.')
@@ -913,7 +918,7 @@ describe('sentence pin retry from the side panel', () => {
     expect(original).toEqual({
       requestId: expect.any(String), bookKey: source.bookKey, anchor: source.anchor,
     })
-    first.unmount()
+    closePanel(first)
 
     if (lifecycle === 'cold') worker = await wakeWorker()
     const retry = await mountPanel()
@@ -924,7 +929,7 @@ describe('sentence pin retry from the side panel', () => {
     expect(await retry.findByRole('button', pinnedButton)).toBeDisabled()
     expect(http).toHaveBeenCalledTimes(2)
     expect(http.mock.calls[1][1].body).toBe(originalBody)
-    retry.unmount()
+    closePanel(retry)
 
     if (provider === 'Clerk') {
       clerkSessionId = 'clerk-session-b'

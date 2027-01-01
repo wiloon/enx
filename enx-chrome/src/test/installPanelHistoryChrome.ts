@@ -95,10 +95,7 @@ export function installPanelHistoryChrome(options?: {
     }
   )
   ;(chrome.storage.onChanged.removeListener as jest.Mock).mockImplementation(
-    (listener: StorageChangeListener) => {
-      const index = storageChangeListeners.indexOf(listener)
-      if (index !== -1) storageChangeListeners.splice(index, 1)
-    }
+    () => {}
   )
 
   const heldLocks = new Set<string>()
