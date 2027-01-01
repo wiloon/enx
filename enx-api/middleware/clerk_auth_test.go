@@ -152,7 +152,7 @@ func TestClerkAuth_UnauthorizedParty(t *testing.T) {
 }
 
 func TestClerkAuth_AuthorizedPartyValidatedOnlyWhenPresent(t *testing.T) {
-	v := &clerkValidator{cfg: ClerkConfig{AuthorizedParties: []string{"https://enx.wiloon.lab"}}}
+	v := &ClerkVerifier{cfg: ClerkConfig{AuthorizedParties: []string{"https://enx.wiloon.lab"}}}
 
 	if !v.authorizedPartyAllowed(jwt.MapClaims{}) {
 		t.Error("absent azp should be allowed (Clerk manual-verification pattern)")

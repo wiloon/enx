@@ -184,19 +184,6 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	if wechatTrials {
 		weChatHash = emailHMAC
 	}
-	var logtoRegistration *accountadapters.LogtoRegistration
-	if registrations == nil {
-		logtoRegistration = accountadapters.NewLogtoRegistration(cfg, registrationHTTP)
-		handoffs := map[string]account.RegistrationHandoff{}
-		if logtoRegistration != nil {
-			handoffs["logto"] = func(ctx context.Context, start account.RegistrationStart) (string, error) {
-				return logtoRegistration.Start(ctx, registrations, start)
-			}
-		}
-		registrations = newRegistrations(db, cfg, handoffs, time.Now)
-	}
-	redeemRegistration := registrations.Redeemer(users, cfg.AuthProvider, emailOptional, weChatHash)
-	accounthttp.RegisterRegistrations(router.Group("/api/account/registrations"), registrations, redeemRegistration, logtoRegistration)
 	// A failed last-login or profile write never fails sign-in; it is logged
 	// with the local user id and the error only, no profile values.
 	signIn := account.NewSignIn(users, cfg.User.LastLoginUpdateInterval, func(userID string, err error) {
@@ -214,7 +201,30 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	if wechatTrials {
 		signIn.WithWeChatTrialIdentity(emailHMAC, users.AssociateWeChatTrialIdentity)
 	}
-	clerkAuth := middleware.ClerkAuth(clerkCfg, signIn.SignIn, m)
+	verifier := middleware.NewClerkVerifier(clerkCfg)
+	clerkAuth := verifier.Auth(signIn.SignIn, m)
+	var logtoRegistration *accountadapters.LogtoRegistration
+	var clerkRegistration *accountadapters.ClerkRegistration
+	if registrations == nil {
+		logtoRegistration = accountadapters.NewLogtoRegistration(cfg, registrationHTTP)
+		handoffs := map[string]account.RegistrationHandoff{}
+		if logtoRegistration != nil {
+			handoffs["logto"] = func(ctx context.Context, start account.RegistrationStart) (string, error) {
+				return logtoRegistration.Start(ctx, registrations, start)
+			}
+		}
+		if verifier != nil {
+			clerkRegistration = accountadapters.NewClerkRegistration(cfg, registrationHTTP, verifier.RegistrationIDClaims)
+		}
+		if clerkRegistration != nil {
+			handoffs["clerk"] = func(ctx context.Context, start account.RegistrationStart) (string, error) {
+				return clerkRegistration.Start(ctx, registrations, start)
+			}
+		}
+		registrations = newRegistrations(db, cfg, handoffs, time.Now)
+	}
+	redeemRegistration := registrations.Redeemer(users, cfg.AuthProvider, emailOptional, weChatHash)
+	accounthttp.RegisterRegistrations(router.Group("/api/account/registrations"), registrations, redeemRegistration, logtoRegistration, clerkRegistration, verifier.WebsiteSubject)
 	trialGate := ailimit.NewTrialGate(entitlements, ailimit.NewMemoryLimiter(ailimit.Limits{
 		CallsPerMinute: cfg.Credits.Trial.CallsPerMinute,
 		CallsPerDay:    cfg.Credits.Trial.CallsPerDay,
