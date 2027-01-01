@@ -5,6 +5,7 @@
 // this decides only whether to fall back and what an answer means.
 
 import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
+import { isDictionaryPrefixKey } from '@/lib/dictionaryPrefixes'
 import { wordKey } from '@/lib/wordHighlight'
 import type { WordData } from '@/types'
 
@@ -93,8 +94,13 @@ export const entryToWordData = (
   const entry = item as EntryItem
   const Key = wordKey(requested.trim())
   if (entry.Status === 'found') {
+    // An older API can return the standalone entry for a prefix request.
+    // Show its definition without letting it be cached or counted.
+    const matches =
+      !isDictionaryPrefixKey(Key) ||
+      (typeof entry.Word === 'string' && entry.Word.toLowerCase() === Key)
     return {
-      ...(entry.Id ? { Id: entry.Id } : {}),
+      ...(entry.Id && matches ? { Id: entry.Id } : {}),
       Key,
       English: entry.English || requested,
       Pronunciation: entry.Pronunciation ?? '',

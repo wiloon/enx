@@ -1,4 +1,5 @@
 import { WordData } from '@/types'
+import { wordBeforeEnDash } from '@/lib/dictionaryPrefixes'
 
 // What a highlightable "word" is and which review-stage underline it gets
 // (ADR-011 Decision 1 / E1), shared by the page (WordProcessor) and the Side
@@ -267,7 +268,8 @@ export const tokenizeWords = (text: string): WordToken[] => {
       i += 2
     }
 
-    tokens.push({ word: folded.slice(seg.index, end), start: seg.index, end })
+    const word = wordBeforeEnDash(folded.slice(seg.index, end), folded, end)
+    tokens.push({ word, start: seg.index, end })
   }
   return tokens
 }

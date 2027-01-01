@@ -204,6 +204,30 @@ it('discards entries stored under the old version 2 keys', async () => {
   upgraded.close()
 })
 
+it('clears version 3 prefix keys in both languages and preserves other rows', async () => {
+  const legacy = await openDictionaryCache(factory, 3)
+  const oldCache = createDictionaryCache(Promise.resolve(legacy), () => now)
+  const languages = ['zh-Hans', 'en'] as const
+  const prefixes = ['pre-', 'post-', 'non-', 'anti-']
+  for (const language of languages) {
+    for (const prefix of prefixes)
+      await oldCache.put(prefix, definition, language)
+    await oldCache.put('pre', definition, language)
+  }
+  legacy.close()
+
+  const upgraded = await openDictionaryCache(factory)
+  const current = createDictionaryCache(Promise.resolve(upgraded), () => now)
+  for (const language of languages) {
+    for (const prefix of prefixes)
+      expect(await current.get(prefix, language)).toBeUndefined()
+    expect(await current.get('pre', language)).toMatchObject({
+      Id: definition.Id,
+    })
+  }
+  upgraded.close()
+})
+
 it('invalidates a stale word id without removing another definition', async () => {
   const store = cache()
   await store.put('ran', definition)

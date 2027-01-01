@@ -78,6 +78,20 @@ describe('requestDictionaryEntries', () => {
 })
 
 describe('definitionFromEntries', () => {
+  it.each([
+    ['pre', 'pre', undefined],
+    ['Pre-', 'pre', 'entry-id'],
+  ])(
+    'uses the echoed key %s to decide whether a prefix has an ID',
+    (Word, English, id) => {
+      const result = definitionFromEntries('pre-', [
+        { Status: 'found', Word, English, Id: 'entry-id', Chinese: '在……之前' },
+      ])
+      expect(result).toMatchObject({ Key: 'pre-', Chinese: '在……之前' })
+      expect(result?.Id).toBe(id)
+    }
+  )
+
   it('maps a found entry to the requested click, keyed by its page form', () => {
     expect(
       definitionFromEntries('Cat’s', [

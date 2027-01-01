@@ -40,10 +40,37 @@ describe('tokenizeWords', () => {
   it.each([
     ['well-known', ['well-known']],
     ['COVID-19', ['COVID']],
-    ['post–World', ['post', 'World']],
     ['post—World', ['post', 'World']],
   ])('keeps the existing boundaries for %s', (source, words) => {
     expect(tokenizeWords(source).map(token => token.word)).toEqual(words)
+  })
+
+  it.each([
+    ['pre–company', ['pre-', 'company']],
+    ['Post–World', ['Post-', 'World']],
+    ['non–English', ['non-', 'English']],
+    ['anti–money', ['anti-', 'money']],
+    ['London–Paris', ['London', 'Paris']],
+    ['pre – company', ['pre', 'company']],
+    ['pre– company', ['pre', 'company']],
+    ['pre–123', ['pre']],
+    ['pre-war', ['pre-war']],
+    ['pre‐war', ['pre-war']],
+    ['pre‑war', ['pre-war']],
+    ['well-pre–company', ['well-pre', 'company']],
+  ])('shares dictionary keys for %s', (source, words) => {
+    expect(tokenizeWords(source).map(token => token.word)).toEqual(words)
+    expect(WordProcessor.extractWords(source)).toEqual(
+      words.map(word => word.toLowerCase())
+    )
+  })
+
+  it('keeps the en dash out of the prefix token offsets', () => {
+    expect(tokenizeWords('a pre–company of one')[1]).toEqual({
+      word: 'pre-',
+      start: 2,
+      end: 5,
+    })
   })
 })
 

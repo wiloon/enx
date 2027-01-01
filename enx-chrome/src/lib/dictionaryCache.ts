@@ -4,6 +4,7 @@ import {
   type ExplanationLanguage,
 } from '@/lib/assumedExplanationLanguage'
 import { wordKey } from '@/lib/wordHighlight'
+import { DICTIONARY_PREFIX_KEYS } from '@/lib/dictionaryPrefixes'
 import type { WordData } from '@/types'
 
 export type DictionaryEntry = Pick<
@@ -56,10 +57,20 @@ const maxBytesFor = (language: ExplanationLanguage): number =>
 // The worker passes its own IndexedDB factory; content scripts never open it.
 export function openDictionaryCache(
   factory: IDBFactory,
-  version = 3
+  version = 4
 ): Promise<IDBPDatabase<CacheSchema>> {
   const request = factory.open('enx-dictionary-cache', version)
-  request.onupgradeneeded = () => {
+  request.onupgradeneeded = event => {
+    if (event.oldVersion === 3) {
+      // Older clients could cache standalone definitions under prefix keys.
+      const store = request.transaction!.objectStore('entries')
+      for (const language of [DEFAULT_EXPLANATION_LANGUAGE, 'en'] as const) {
+        for (const prefix of DICTIONARY_PREFIX_KEYS) {
+          store.delete(cacheKey(language, prefix))
+        }
+      }
+      return
+    }
     const db = request.result
     if (db.objectStoreNames.contains('entries')) db.deleteObjectStore('entries')
     const store = db.createObjectStore('entries', { keyPath: 'key' })

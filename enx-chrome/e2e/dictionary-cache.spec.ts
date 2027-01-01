@@ -147,6 +147,196 @@ test.describe('Local dictionary cache (ADR-061, ADR-079)', () => {
 
 type Read = { method: string; body: { words: string[] } }
 
+const prefixEntry = {
+  Id: 'prefix-pre',
+  Chinese: '在……之前',
+  Origin: 'ecdict',
+  Senses: [{ pos: 'prefix', gloss: 'Before in time' }],
+}
+const standaloneEntry = {
+  Id: 'standalone-pre',
+  Chinese: '炼油工程师',
+  Origin: 'ecdict',
+  Senses: [{ pos: 'abbreviation', gloss: 'Petroleum Refining Engineer' }],
+}
+
+async function openPrefixArticle(page: Page, extensionId: string) {
+  await page.goto('/unicode-hyphens.html')
+  await enableLearningMode(page, extensionId)
+  await waitForContentScript(page, { emptyReviewList: true })
+}
+
+for (const explanationLanguage of ['zh-Hans', 'en'] as const) {
+  test(`clicking an en-dash prefix uses its own definition and review state in ${explanationLanguage}`, async ({
+    context,
+    page,
+    extensionId,
+    signedIn: _signedIn,
+  }) => {
+    test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+    await mockBackendFetch(context, {
+      reviewWords: [],
+      explanationLanguage,
+      dictionaryEntries: { 'pre-': prefixEntry, pre: standaloneEntry },
+    })
+    await openPrefixArticle(page, extensionId)
+
+    const popover = await clickWord(page, 'pre', '#en-dash')
+    const gloss =
+      explanationLanguage === 'en'
+        ? prefixEntry.Senses[0].gloss
+        : prefixEntry.Chinese
+    await expect
+      .poll(() => dictionaryReads(context))
+      .toMatchObject([{ body: { words: ['pre-'] } }])
+    await expect(popover.getByText(gloss, { exact: true })).toBeVisible()
+    await expect
+      .poll(() => wordLookupPosts(context))
+      .toEqual([{ wordId: prefixEntry.Id }])
+    await expect
+      .poll(async () => (await getHighlightedWords(page)).map(w => w.text))
+      .toEqual(['pre'])
+    // The only range belongs to the prefix paragraph, even though both
+    // paragraphs contain the same visible spelling.
+    const [underlined] = await getHighlightedWords(page)
+    const standalone = await page.locator('#standalone').boundingBox()
+    expect(underlined.y).toBeLessThan(standalone!.y)
+
+    await popover.getByTestId('word-popover-close').click()
+    await clickWord(page, 'company', '#en-dash')
+    await expect
+      .poll(() => dictionaryReads(context))
+      .toMatchObject([
+        { body: { words: ['pre-'] } },
+        { body: { words: ['company'] } },
+      ])
+  })
+}
+
+test('a standalone answer for a prefix is displayed but the next click reads and records the corrected entry', async ({
+  context,
+  page,
+  extensionId,
+  signedIn: _signedIn,
+}) => {
+  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  await mockBackendFetch(context, {
+    reviewWords: [],
+    explanationLanguage: 'zh-Hans',
+    dictionaryEntries: { 'pre-': { ...standaloneEntry, Word: 'pre' } },
+  })
+  await openPrefixArticle(page, extensionId)
+  const popover = await clickWord(page, 'pre', '#en-dash')
+  await expect(
+    popover.getByText(standaloneEntry.Chinese, { exact: true })
+  ).toBeVisible()
+  expect(await wordLookupPosts(context)).toEqual([])
+  expect(await getHighlightedWords(page)).toEqual([])
+  await popover.getByTestId('word-popover-close').click()
+
+  await mockBackendFetch(context, {
+    reviewWords: [],
+    explanationLanguage: 'zh-Hans',
+    dictionaryEntries: { 'pre-': prefixEntry },
+  })
+  await clickWord(page, 'pre', '#en-dash')
+  await expect(
+    popover.getByText(prefixEntry.Chinese, { exact: true })
+  ).toBeVisible()
+  expect(await dictionaryReads(context)).toMatchObject([
+    { body: { words: ['pre-'] } },
+    { body: { words: ['pre-'] } },
+  ])
+  await expect
+    .poll(() => wordLookupPosts(context))
+    .toEqual([{ wordId: prefixEntry.Id }])
+})
+
+test('upgrading the dictionary cache discards legacy prefix definitions in both languages', async ({
+  context,
+  page,
+  extensionId,
+  signedIn: _signedIn,
+}) => {
+  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  const worker = await mockBackendFetch(context, {
+    reviewWords: [],
+    explanationLanguage: 'zh-Hans',
+    dictionaryEntries: { 'pre-': prefixEntry },
+  })
+  await worker.evaluate(
+    legacyEntry =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('enx-dictionary-cache', 3)
+        open.onupgradeneeded = () => {
+          const store = open.result.createObjectStore('entries', {
+            keyPath: 'key',
+          })
+          store.createIndex('lastUsedAt', 'lastUsedAt')
+          store.createIndex('language', 'language')
+          store.createIndex('languageLastUsed', ['language', 'lastUsedAt'])
+        }
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const db = open.result
+          const tx = db.transaction('entries', 'readwrite')
+          for (const language of ['zh-Hans', 'en']) {
+            for (const word of ['pre-', 'pre']) {
+              const timestamp = Date.now()
+              tx.objectStore('entries').put({
+                key: `${language}:${word}`,
+                language,
+                word,
+                entry: { ...legacyEntry, English: 'pre' },
+                lastUsedAt: timestamp,
+                cachedAt: timestamp,
+              })
+            }
+          }
+          tx.oncomplete = () => {
+            db.close()
+            resolve()
+          }
+          tx.onabort = () => {
+            db.close()
+            reject(tx.error)
+          }
+        }
+      }),
+    standaloneEntry
+  )
+  await openPrefixArticle(page, extensionId)
+  const popover = await clickWord(page, 'pre', '#en-dash')
+  await expect(
+    popover.getByText(prefixEntry.Chinese, { exact: true })
+  ).toBeVisible()
+  await expect
+    .poll(() => wordLookupPosts(context))
+    .toEqual([{ wordId: prefixEntry.Id }])
+  expect(await dictionaryReads(context)).toMatchObject([
+    { body: { words: ['pre-'] } },
+  ])
+  const keys = await worker.evaluate(
+    () =>
+      new Promise<IDBValidKey[]>((resolve, reject) => {
+        const open = indexedDB.open('enx-dictionary-cache')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const db = open.result
+          const read = db
+            .transaction('entries')
+            .objectStore('entries')
+            .getAllKeys()
+          db.close()
+          read.onsuccess = () => resolve(read.result)
+          read.onerror = () => reject(read.error)
+        }
+      })
+  )
+  // The click repopulates only the Chinese prefix entry.
+  expect(keys).toEqual(['en:pre', 'zh-Hans:pre', 'zh-Hans:pre-'])
+})
+
 for (const paragraph of ['hyphen', 'nonbreaking-hyphen']) {
   test(`a cold click on a Unicode ${paragraph} shares its definition with the ASCII spelling`, async ({
     context,
