@@ -344,9 +344,7 @@ func TestRegistrationRedemptionPersistsProfileAndTrialBeforeSignIn(t *testing.T)
 			}
 			deletionCount(t, f.db, "SELECT count(*) FROM "+tc.grantTable, 1)
 			deletionCount(t, f.db, "SELECT trial_balance FROM credit_accounts", int(f.cfg.Credits.Trial.Amount))
-			if got := storedRegistrationMethod(t, f.db, id); got != "" {
-				t.Fatalf("registration without a verified method stored %q", got)
-			}
+			assertStoredRegistrationMethod(t, f.db, id, "")
 			if retry := f.redeem(evidence); retry != id {
 				t.Fatalf("retry returned %q, want %q", retry, id)
 			}
@@ -630,9 +628,7 @@ func TestRegistrationRedemptionConvergesOnLegacyAndConcurrentWinners(t *testing.
 			}
 			f.assertRedemptionCounts(1, 1, 2)
 			id, _ := want.(string)
-			if id == "" || storedRegistrationMethod(t, f.db, id) != "" {
-				t.Fatalf("winner %v stored a registration method", want)
-			}
+			assertStoredRegistrationMethod(t, f.db, id, "")
 		})
 	}
 }
@@ -652,9 +648,7 @@ func TestRegistrationMethodStaysWithTheWinningAccount(t *testing.T) {
 				if method == "wechat" {
 					want = "wechat"
 				}
-				if got := storedRegistrationMethod(t, f.db, id); got != want {
-					t.Fatalf("stored registration method = %q, want %q", got, want)
-				}
+				assertStoredRegistrationMethod(t, f.db, id, want)
 			})
 		}
 	})
@@ -666,12 +660,11 @@ func TestRegistrationMethodStaysWithTheWinningAccount(t *testing.T) {
 			Subject: registrationSubject, Name: "Ada", Method: "wechat",
 		}))
 		id := f.redeem(evidence)
-		if storedRegistrationMethod(t, f.db, id) != "wechat" {
-			t.Fatal("verified wechat method was not stored with the new account")
+		assertStoredRegistrationMethod(t, f.db, id, "wechat")
+		if retry := f.redeem(evidence); retry != id {
+			t.Fatal("retry changed the account")
 		}
-		if retry := f.redeem(evidence); retry != id || storedRegistrationMethod(t, f.db, id) != "wechat" {
-			t.Fatal("retry changed the account or its registration method")
-		}
+		assertStoredRegistrationMethod(t, f.db, id, "wechat")
 		users := accountadapters.NewUsers(f.db)
 		hmac, err := users.WeChatTrialIdentityHMAC(context.Background(), id)
 		if err != nil || hmac != nil {
@@ -688,13 +681,12 @@ func TestRegistrationMethodStaysWithTheWinningAccount(t *testing.T) {
 		if err != nil || hmac == nil || *hmac == "" {
 			t.Fatalf("later sign-in did not link the WeChat trial identity: %v, %v", hmac, err)
 		}
-		if storedRegistrationMethod(t, f.db, id) != "wechat" {
-			t.Fatal("sign-in or WeChat linking changed the registration method")
-		}
+		assertStoredRegistrationMethod(t, f.db, id, "wechat")
 		plain := f.start()
-		if again := f.redeem(f.evidence(plain, f.complete(plain, account.VerifiedRegistrationIdentity{Subject: registrationSubject}))); again != id || storedRegistrationMethod(t, f.db, id) != "wechat" {
-			t.Fatal("a later registration without a method cleared the stored value")
+		if again := f.redeem(f.evidence(plain, f.complete(plain, account.VerifiedRegistrationIdentity{Subject: registrationSubject}))); again != id {
+			t.Fatal("a later registration without a method changed the account")
 		}
+		assertStoredRegistrationMethod(t, f.db, id, "wechat")
 		assertRegistrationMethodVisible(t, f.url, f.adminToken, f.token, id, "wechat")
 	})
 
@@ -707,17 +699,19 @@ func TestRegistrationMethodStaysWithTheWinningAccount(t *testing.T) {
 				if status != http.StatusOK || id == "" {
 					t.Fatalf("compatibility sign-in = %d %v", status, me)
 				}
-				if _, ok := me["registrationMethod"]; ok || storedRegistrationMethod(t, f.db, id) != "" {
+				if _, ok := me["registrationMethod"]; ok {
 					t.Fatalf("compatibility account stored a method: %v", me)
 				}
+				assertStoredRegistrationMethod(t, f.db, id, "")
 				identity := account.VerifiedRegistrationIdentity{Subject: registrationSubject, Method: "wechat", WeChatUnionID: "test-union"}
 				if provider == "clerk" {
 					identity.Email = "alice@example.test"
 				}
 				binding := f.start()
-				if linked := f.redeem(f.evidence(binding, f.complete(binding, identity))); linked != id || storedRegistrationMethod(t, f.db, id) != "" {
-					t.Fatalf("registration linked to %q and stored %q", linked, storedRegistrationMethod(t, f.db, id))
+				if linked := f.redeem(f.evidence(binding, f.complete(binding, identity))); linked != id {
+					t.Fatalf("registration linked to %q, want %q", linked, id)
 				}
+				assertStoredRegistrationMethod(t, f.db, id, "")
 				assertRegistrationMethodVisible(t, f.url, f.adminToken, f.token, id, "")
 			})
 		}
@@ -727,8 +721,14 @@ func TestRegistrationMethodStaysWithTheWinningAccount(t *testing.T) {
 		f := newRegistrationFixtureFor(t, "logto", config.ProvisioningExplicitOnly)
 		withMethod := f.start()
 		withoutMethod := f.start()
-		wechat := f.evidence(withMethod, f.complete(withMethod, account.VerifiedRegistrationIdentity{Subject: registrationSubject, Method: "wechat"}))
-		plain := f.evidence(withoutMethod, f.complete(withoutMethod, account.VerifiedRegistrationIdentity{Subject: registrationSubject}))
+		const wechatName = "Wei Chen"
+		const plainName = "Pat Lee"
+		wechat := f.evidence(withMethod, f.complete(withMethod, account.VerifiedRegistrationIdentity{
+			Subject: registrationSubject, Name: wechatName, Method: "wechat",
+		}))
+		plain := f.evidence(withoutMethod, f.complete(withoutMethod, account.VerifiedRegistrationIdentity{
+			Subject: registrationSubject, Name: plainName,
+		}))
 		type reply struct {
 			status int
 			body   map[string]any
@@ -752,34 +752,67 @@ func TestRegistrationMethodStaysWithTheWinningAccount(t *testing.T) {
 				t.Fatalf("redemption = %+v, want winner %q", redeemed, id)
 			}
 		}
-		want := storedRegistrationMethod(t, f.db, id)
-		if want != "" && want != "wechat" {
-			t.Fatalf("winner stored %q", want)
+		user, ok, err := accountadapters.NewUsers(f.db).Get(context.Background(), id)
+		if err != nil || !ok {
+			t.Fatalf("creation profile: found=%v err=%v user=%+v", ok, err, user)
 		}
+		var want string
+		switch user.Name {
+		case wechatName:
+			want = "wechat"
+		case plainName:
+			want = ""
+		default:
+			t.Fatalf("creation profile name %q matches neither attempt", user.Name)
+		}
+		assertStoredRegistrationMethod(t, f.db, id, want)
 		if f.redeem(wechat) != id || f.redeem(plain) != id {
 			t.Fatal("retry did not return the winner")
 		}
+		assertStoredRegistrationMethod(t, f.db, id, want)
 		if err := f.db.Exec("INSERT INTO users (id, auth_subject, email, status) VALUES ('admin-row', ?, 'admin@example.test', 'active')", adminSub).Error; err != nil {
 			t.Fatal(err)
 		}
 		status, me := doJSON(t, http.MethodGet, f.url+"/api/me", f.token)
-		if status != http.StatusOK || me["id"] != id || storedRegistrationMethod(t, f.db, id) != want {
-			t.Fatalf("later sign-in changed the winner or its method: %d %v", status, me)
+		if status != http.StatusOK || me["id"] != id {
+			t.Fatalf("later sign-in changed the winner: %d %v", status, me)
 		}
+		assertStoredRegistrationMethod(t, f.db, id, want)
 		assertRegistrationMethodVisible(t, f.url, f.adminToken, f.token, id, want)
 	})
 }
 
-func storedRegistrationMethod(t *testing.T, db *gorm.DB, userID string) string {
+// storedRegistrationMethod reads registration_method from the one account row.
+// A nil result is SQL NULL. An empty string stays distinct, and zero or several
+// rows fail the test.
+func storedRegistrationMethod(t *testing.T, db *gorm.DB, userID string) *string {
 	t.Helper()
-	var method *string
-	if err := db.Raw("SELECT registration_method FROM users WHERE id = ?", userID).Scan(&method).Error; err != nil {
+	var rows []struct {
+		RegistrationMethod *string
+	}
+	if err := db.Raw("SELECT registration_method FROM users WHERE id = ?", userID).Scan(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
-	if method == nil {
-		return ""
+	if len(rows) != 1 {
+		t.Fatalf("accounts for %s = %d, want 1", userID, len(rows))
 	}
-	return *method
+	return rows[0].RegistrationMethod
+}
+
+// assertStoredRegistrationMethod requires that one account row. An empty want
+// is SQL NULL, not an empty string.
+func assertStoredRegistrationMethod(t *testing.T, db *gorm.DB, userID, want string) {
+	t.Helper()
+	got := storedRegistrationMethod(t, db, userID)
+	if want == "" {
+		if got != nil {
+			t.Fatalf("registration_method = %q, want SQL NULL", *got)
+		}
+		return
+	}
+	if got == nil || *got != want {
+		t.Fatalf("registration_method = %v, want %q", got, want)
+	}
 }
 
 func assertRegistrationMethodVisible(t *testing.T, base, adminToken, userToken, userID, method string) {
@@ -787,9 +820,6 @@ func assertRegistrationMethodVisible(t *testing.T, base, adminToken, userToken, 
 	status, me := doJSON(t, http.MethodGet, base+"/api/me", userToken)
 	if status != http.StatusOK {
 		t.Fatalf("GET /api/me = %d %v", status, me)
-	}
-	if _, ok := me["registrationMethod"]; ok {
-		t.Fatalf("GET /api/me includes registrationMethod: %v", me)
 	}
 	if code, body := doJSON(t, http.MethodGet, base+"/api/admin/users", userToken); code != http.StatusForbidden {
 		t.Fatalf("non-admin list = %d %v", code, body)
@@ -815,12 +845,10 @@ func assertRegistrationMethodVisible(t *testing.T, base, adminToken, userToken, 
 	if code != http.StatusOK || user["id"] != userID {
 		t.Fatalf("detail = %d %v", code, body)
 	}
-	if _, ok := user["registrationMethod"]; ok {
-		t.Fatalf("detail includes registrationMethod: %v", user)
-	}
 	if _, ok := user["email"]; !ok {
 		t.Fatalf("detail dropped identity fields: %v", user)
 	}
+	assertRegistrationMethodOmitted(t, me, user)
 }
 
 func TestRegistrationRedemptionRollsBackConsumptionFailureAndIsolatesGrantFailure(t *testing.T) {

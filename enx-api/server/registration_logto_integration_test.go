@@ -275,9 +275,7 @@ func TestLogtoRegistrationReturnAndRedeem(t *testing.T) {
 				t.Fatal("verified registration profile did not preserve method and optional email")
 			}
 			id, _ := redeemed["id"].(string)
-			if got := storedRegistrationMethod(t, db, id); got != tc.method {
-				t.Fatalf("stored registration method = %q, want %q", got, tc.method)
-			}
+			assertStoredRegistrationMethod(t, db, id, tc.method)
 			// This issuer's JWKS is served over a test TLS certificate the session
 			// verifier's default client does not trust, so list, detail and /api/me
 			// are asserted from the Logto registration fixture instead.

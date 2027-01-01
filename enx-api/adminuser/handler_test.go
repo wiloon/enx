@@ -98,8 +98,14 @@ func TestListIncludesRegistrationMethodOnlyWhenSet(t *testing.T) {
 		t.Fatalf("unset row includes registrationMethod: %v", list.Users[1])
 	}
 	detail := get(r, "/users/u1")
-	if strings.Contains(detail.Body.String(), "registrationMethod") {
-		t.Fatalf("detail includes registrationMethod: %s", detail.Body.String())
+	var detailBody struct {
+		User map[string]any `json:"user"`
+	}
+	if err := json.Unmarshal(detail.Body.Bytes(), &detailBody); err != nil || detail.Code != http.StatusOK || detailBody.User["id"] != "u1" {
+		t.Fatalf("detail: %d %s (%v)", detail.Code, detail.Body.String(), err)
+	}
+	if _, ok := detailBody.User["registrationMethod"]; ok {
+		t.Fatalf("detail user includes registrationMethod: %v", detailBody.User)
 	}
 }
 
