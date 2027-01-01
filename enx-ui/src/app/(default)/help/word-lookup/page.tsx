@@ -27,6 +27,19 @@ export default function WordLookupHelpPage() {
           it in Chrome’s extension keyboard shortcuts.
         </p>
         <p>
+          If this browser has never signed in, you can read without an account
+          and make dictionary lookups up to a daily limit.
+        </p>
+        <p>
+          If you’ve used an account on this browser before, sign in again to
+          read. Choose <strong>Sign in</strong> in the toolbar popup. If it
+          opens the website, finish signing in there and reopen the popup.
+        </p>
+        <p>
+          In version 0.7.0, use <strong>Sign in on the website</strong> before
+          turning on reading.
+        </p>
+        <p>
           To practice, try the sample article on{' '}
           {/* /welcome follows the UI language choice in its own document. */}
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
@@ -50,7 +63,7 @@ export default function WordLookupHelpPage() {
         </p>
         <HelpScreenshot
           file="get-started/word-lookup.png"
-          caption="A word’s meaning shown beside the selected word in the sample article."
+          caption="The word popover beside the selected word in the sample article (version 0.7.0)."
         />
       </section>
       <section aria-labelledby="controls" className="space-y-4">
@@ -68,20 +81,32 @@ export default function WordLookupHelpPage() {
             read the external dictionary entry in a new tab.
           </li>
           <li>
-            <strong>Know It</strong> appears for an eligible dictionary word
-            that is not already marked known. Select it to mark the word as
-            known.
+            When you’re signed in, select <strong>Know It</strong> to mark an
+            eligible word as known.
+          </li>
+          <li>
+            Choose <strong>Report a problem</strong> on eligible definitions.
+            You need an account to send a report. In version 0.7.0, this
+            control is unavailable.
           </li>
         </ul>
+        <p>
+          When you read without signing in, your lookups aren’t saved. The Word
+          List, <strong>Know It</strong> and lookup highlighting need an account.
+        </p>
       </section>
       <section aria-labelledby="translate" className="space-y-4">
         <h2 id="translate" className="text-xl font-semibold">
           Translate a sentence or selection
         </h2>
         <p>
-          In the word popover, click <strong>Sentence translation</strong> to
+          In the word popover, click <strong>Translate sentence</strong> to
           send the whole sentence to the side panel. Catglish briefly highlights
           the sentence in the article.
+        </p>
+        <p>
+          In version 0.7.0, use the icon labeled{' '}
+          <strong>Sentence translation</strong> in the word popover.
         </p>
         <p>
           Select a complete sentence in the article, then click{' '}
@@ -90,10 +115,10 @@ export default function WordLookupHelpPage() {
           same button can show the phrase’s meaning in context there.
         </p>
         <p>
-          Sign in to use AI translation. The original article text stays in
-          place while you read the result in the panel. If the panel stays
-          closed, choose <strong>Open side panel</strong> from the toolbar
-          popup.
+          Sign in to translate sentences and phrases. The original article
+          text stays in place while you read the result in the panel. If the
+          panel stays closed, choose <strong>Open side panel</strong> from the
+          toolbar popup.
         </p>
         <p>
           To close the panel, click the {SITE.name} toolbar icon and choose{' '}
@@ -107,11 +132,10 @@ export default function WordLookupHelpPage() {
           Look up words on the website
         </h2>
         <p>
-          In the Chrome Web Store extension, sign in from the toolbar popup to
-          start reading. You can also use{' '}
+          You can also use{' '}
           <Link href="/lookup">Word Lookup</Link> on the website. See{' '}
           <Link href="/help/explanation-language">Explanation language</Link>{' '}
-          for the website’s language controls.
+          for language controls in the extension and on the website.
         </p>
       </section>
     </article>
