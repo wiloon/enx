@@ -400,7 +400,7 @@ const capturedSource = (a = anchor('The captured sentence.', 100)) => ({
   documentId: 'old-document',
 })
 const pinId = '5a15ac7e-8b30-4f3e-a227-e393b6091653'
-const pin = async (source = capturedSource(), sender = panelSender) =>
+const pin = async (source = capturedSource(), sender = panelSender, occurredAt?: number) =>
   send(
     {
       type: 'pinSentence',
@@ -408,6 +408,7 @@ const pin = async (source = capturedSource(), sender = panelSender) =>
       sentence: source.anchor.sentence,
       requestId: pinId,
       binding: (await send({ type: 'getSentencePinSession' }, 1, panelSender))?.binding,
+      occurredAt,
     },
     1,
     sender
@@ -515,14 +516,17 @@ describe('pinned sentences', () => {
     ])
   })
 
-  it('posts the captured book from a split view without writing local books', async () => {
+  it.each([true, false])('posts the captured book from a split view with positions enabled=%s', async enabled => {
+    if (!enabled) delete process.env.VITE_READING_POSITIONS_ENABLED
     seedPosition(OTHER_BOOK, anchor('Book B.', 250, OTHER_BOOK))
     const before = clone(local[KEY_A])
     const source = capturedSource()
-    const http = jest.fn().mockResolvedValue(reply(200, { id: pinId }))
+    const position = { ...source.anchor, occurredAt: 300 }
+    const http = jest.fn().mockResolvedValueOnce(reply(200, { id: pinId }))
+      .mockResolvedValueOnce(reply(200, { position }))
     global.fetch = http
-    expect(await pin(source)).toEqual({ ok: true, pinId })
-    expect(http).toHaveBeenCalledTimes(1)
+    expect(await pin(source, panelSender, 300)).toEqual({ ok: true, pinId })
+    expect(http).toHaveBeenCalledTimes(enabled ? 2 : 1)
     const [url, options] = http.mock.calls[0]
     expect(url).toMatch(/\/api\/pinned-sentences$/)
     expect(options.method).toBe('POST')
@@ -531,7 +535,63 @@ describe('pinned sentences', () => {
       bookKey: BOOK,
       anchor: source.anchor,
     })
+    if (enabled) {
+      const [positionUrl, put] = http.mock.calls[1]
+      expect(positionUrl).toMatch(/\/api\/reading-positions$/)
+      expect(put.method).toBe('PUT')
+      expect(JSON.parse(put.body)).toEqual({ bookKey: BOOK, anchor: position })
+    }
     expect(local[KEY_A]).toEqual(before)
+  })
+
+  it('sends the pin immediately and keeps its action time on a replay after a newer lookup', async () => {
+    const source = capturedSource()
+    const queued = anchor('Lookup before the pin.', 200)
+    const newer = anchor('Lookup after the pin.', 400)
+    let saved = source.anchor
+    const http = jest.fn(async (_url, init: RequestInit) => {
+      if (init.method === 'POST') return reply(200, { id: pinId })
+      const { anchor: incoming } = JSON.parse(String(init.body))
+      if (incoming.occurredAt > saved.occurredAt) saved = incoming
+      return reply(200, { position: saved })
+    })
+    global.fetch = http as unknown as typeof fetch
+    await bindRecording()
+    const lookup = record(BOOK, queued)
+    await jest.advanceTimersByTimeAsync(0)
+    expect(http).not.toHaveBeenCalled()
+    expect(await pin(source, panelSender, 300)).toEqual({ ok: true, pinId })
+    expect(saved).toEqual({ ...source.anchor, occurredAt: 300 })
+    expect(http.mock.calls.map(([, init]) => init.method)).toEqual(['POST', 'PUT'])
+    expect(await settle(lookup)).toEqual({ ok: true })
+    expect(saved.sentence).toBe(source.anchor.sentence)
+    expect(await settle(record(BOOK, newer))).toEqual({ ok: true })
+    expect(await pin(source, panelSender, 300)).toEqual({ ok: true, pinId })
+    expect(http.mock.calls[4][1].body).toBe(http.mock.calls[0][1].body)
+    expect(http.mock.calls[5][1].body).toBe(http.mock.calls[1][1].body)
+    expect(saved).toEqual(newer)
+  })
+
+  it('returns a confirmed pin with position-only feedback when the PUT fails', async () => {
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce(reply(200, { id: pinId }))
+      .mockResolvedValueOnce(reply(500, {}))
+    expect(await pin(capturedSource(), panelSender, 300)).toEqual({ ok: true, pinId, positionFailed: true })
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['logout', 'replacement login'])('fences the late pin position result after %s', async event => {
+    startClerkSession()
+    const put = deferred<ReturnType<typeof reply>>()
+    global.fetch = jest.fn().mockResolvedValueOnce(reply(200, { id: pinId })).mockReturnValueOnce(put.promise)
+    const pending = pin(capturedSource(), panelSender, 300)
+    await jest.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    if (event === 'logout') signedInAs = null
+    else clerkSessionId = 'clerk-session-b'
+    await emitSessionChange()
+    put.resolve(reply(500, {}))
+    expect(await pending).toEqual({ ok: false, code: 'signed-out' })
   })
 
   it.each([200, 401])('replays a rejected pin once with a fresh credential (HTTP %s)', async status => {
@@ -557,23 +617,25 @@ describe('pinned sentences', () => {
 
   it('refuses pinning before local storage access when the flag is off', async () => {
     process.env.VITE_PINNED_SENTENCES_ENABLED = '1'
-    expect(await pin()).toEqual({ ok: false, code: 'disabled' })
+    expect(await pin(capturedSource(), panelSender, 300)).toEqual({ ok: false, code: 'disabled' })
     expect(chrome.storage.local.get).not.toHaveBeenCalled()
     expect(chrome.storage.local.set).not.toHaveBeenCalled()
   })
 
   it.each([
-    ['refreshes', false],
-    ['changes', true],
-  ] as const)('checks the reader handoff when the ENX login %s during the pin POST', async (_event, changed) => {
+    ['refreshes', false, 200],
+    ['refreshes with a position failure', false, 500],
+    ['changes', true, 200],
+  ] as const)('checks the reader handoff when the ENX login %s during the pin POST', async (_event, changed, status) => {
     startClerkSession()
     const { binding } = await send({ type: 'getSentencePinSession' }, 1, panelSender)
     const base = capturedSource()
     const response = deferred<ReturnType<typeof reply>>()
     global.fetch = jest.fn().mockReturnValueOnce(response.promise)
+      .mockResolvedValueOnce(reply(status, { position: { ...base.anchor, occurredAt: 300 } }))
     jest.mocked(chrome.tabs.sendMessage).mockResolvedValue(true)
     const pending = send({
-      type: 'pinSentence', binding, requestId: pinId, sentence: base.anchor.sentence,
+      type: 'pinSentence', binding, requestId: pinId, sentence: base.anchor.sentence, occurredAt: 300,
       source: { ...base, readerExcerpt: {
         binding, captureId: 'capture', bookId: 'book', document: 1, render: 2,
         range: { start: { block: 1, offset: 2 }, end: { block: 1, offset: 24 } },
@@ -588,11 +650,18 @@ describe('pinned sentences', () => {
     const result = await pending
     if (changed) {
       expect(result).toEqual({ ok: false, code: 'signed-out' })
+      expect(fetch).toHaveBeenCalledTimes(1)
       expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
         1, expect.objectContaining({ action: 'beginPinnedExcerpt' }), expect.anything()
       )
     } else {
-      expect(result).toEqual({ ok: true, pinId, excerpt: true })
+      expect(result).toEqual({
+        ok: true, pinId, excerpt: true, ...(status === 500 && { positionFailed: true }),
+      })
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(fetch).toHaveBeenLastCalledWith(expect.stringMatching(/\/api\/reading-positions$/), expect.objectContaining({
+        method: 'PUT',
+      }))
       expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
         1, expect.objectContaining({ action: 'beginPinnedExcerpt', key: pinId }),
         { documentId: base.documentId, frameId: base.frameId }
@@ -714,7 +783,7 @@ describe('pinned sentences', () => {
     const before = clone(local[KEY_A])
     const http = jest.fn().mockResolvedValue(reply(409, { code: 'pin-limit' }))
     global.fetch = http
-    expect(await pin()).toEqual({ ok: false, code: 'pin-limit' })
+    expect(await pin(capturedSource(), panelSender, 300)).toEqual({ ok: false, code: 'pin-limit' })
     expect(http).toHaveBeenCalledTimes(1)
     expect(local[KEY_A]).toEqual(before)
   })

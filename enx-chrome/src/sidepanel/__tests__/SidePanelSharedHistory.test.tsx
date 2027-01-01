@@ -435,6 +435,18 @@ describe('SidePanel shared history (ADR-090)', () => {
     expect(pinRequests()).toHaveLength(1)
   })
 
+  it('keeps the card Pinned and reports a position-only failure', async () => {
+    process.env.VITE_READING_POSITIONS_ENABLED = 'true'
+    const held = holdFirstPinReply()
+    const { root } = await mountLoadedSentence()
+    fireEvent.click(await pinButton(root))
+    await act(async () => held.resolve({ ok: true, pinId: serverPinId, positionFailed: true }))
+    const panel = within(root)
+    expect(await panel.findByRole('button', { name: 'Pinned' })).toBeDisabled()
+    expect(panel.getByRole('status')).toHaveTextContent('Could not update the reading position.')
+    expect(pinRequests()).toHaveLength(1)
+  })
+
   it.each(['unusable reply', 'abandoned request', 'new source claim'])(
     'shares one retained save and handles a %s',
     async recovery => {
@@ -449,7 +461,11 @@ describe('SidePanel shared history (ADR-090)', () => {
       })
       expect(pinRequests()).toHaveLength(1)
       const [original] = pinRequests()
-      expect(original).toMatchObject({ source: sentenceSource(locateSentence), requestId: expect.any(String) })
+      expect(original).toMatchObject({
+        source: sentenceSource(locateSentence),
+        requestId: expect.any(String),
+        occurredAt: expect.any(Number),
+      })
       expect(await within(second.root).findByRole('button', { name: 'Pinning…' })).toBeDisabled()
       first.unmount()
       second.unmount()

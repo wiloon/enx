@@ -1735,16 +1735,35 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           if (!result.success || !isServerPinId(id)) {
             return { ok: false, code: result.status === 409 && result.code === 'pin-limit' ? 'pin-limit' : 'write-failed' }
           }
+          const { binding, occurredAt } = request
+          // The POST must replay the original capture. Only the position uses
+          // the time of the pin, so the server can order it against lookups.
+          const position = readingPositionsEnabled() && occurredAt !== undefined
+            ? readingPositions.record({
+                owner,
+                positionSession: binding,
+                current,
+                subject: () => settledPositionSubject(binding),
+              }, source.bookKey, { ...source.anchor, occurredAt }, 'immediate')
+            : undefined
           const reader = source.readerExcerpt
-          if (reader && reader.binding === request.binding &&
-              await settledPositionSubject(request.binding) === owner) {
+          let excerpt: true | undefined
+          if (reader && reader.binding === binding && await settledPositionSubject(binding) === owner) {
             const { documentId, frameId } = request.source
             const started = await sendToTab(tabId, {
               action: 'beginPinnedExcerpt', source: reader, key: request.requestId,
             }, { documentId, frameId }).catch(() => false)
-            if (started === true && current()) return { ok: true, pinId: id, excerpt: true }
+            if (started === true && current()) excerpt = true
           }
-          return { ok: true, pinId: id }
+          const written = await position
+          if (written && (!current() || (!written.ok && written.code === 'signed-out'))) {
+            return { ok: false, code: 'signed-out' }
+          }
+          return {
+            ok: true, pinId: id,
+            ...(excerpt && { excerpt }),
+            ...(written?.ok === false && { positionFailed: true }),
+          }
         }
 
         case 'pinnedExcerptResult': {

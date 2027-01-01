@@ -1,4 +1,5 @@
 import type { BrowserContext, Page } from '@playwright/test'
+import type { ReadingAnchor } from '../src/lib/readingPositions'
 import { FIXTURE_ORIGIN, loginAvailable, LOGIN_SKIP_REASON, UI_ORIGIN } from './auth'
 import { signInMarked, signOutSettled } from './clerk-signin'
 import { test as isolatedTest } from './new-user'
@@ -45,7 +46,11 @@ async function pinHttp(context: BrowserContext, limitFirst = false, hold = false
         : Response.json({ ...body, id })
     }
   }, { id: pinId, limitFirst, hold })
-  return () => worker.evaluate(() => Reflect.get(self, '__pinPosts') as unknown[])
+  return () => worker.evaluate(() => Reflect.get(self, '__pinPosts') as {
+    requestId: string
+    bookKey: string
+    anchor: ReadingAnchor
+  }[])
 }
 
 const confirmPin = (context: BrowserContext) =>
@@ -388,8 +393,11 @@ for (const { path, selector, word, paginated, spread } of cases) {
       const before = await Promise.all([readBook(bookKey), readBook(otherBook)])
       const posts = await pinHttp(context, true)
       const pin = panel.getByRole('button', { name: 'Pin', exact: true })
+      const pinStarted = await panel.evaluate(() => Date.now())
       await pin.click()
       await expect(panel.getByText('Pin limit reached for this book. Unpin a sentence and try again.')).toBeVisible()
+      const rejectedAt = await panel.evaluate(() => Date.now())
+      expect(await readingPositionPuts(context)).toEqual(puts)
       await pin.click()
       await expect(panel.getByRole('button', { name: 'Pinned', exact: true })).toBeDisabled()
       const requests = await posts()
@@ -401,7 +409,16 @@ for (const { path, selector, word, paginated, spread } of cases) {
       })
       expect(requests[1]).toEqual(requests[0])
       expect(await Promise.all([readBook(bookKey), readBook(otherBook)])).toEqual(before)
-      expect(await readingPositionPuts(context)).toEqual(puts)
+      const afterPin = await readingPositionPuts(context)
+      expect(afterPin).toHaveLength(puts.length + 1)
+      expect(afterPin.slice(0, puts.length)).toEqual(puts)
+      expect(afterPin[puts.length]).toMatchObject({
+        bookKey,
+        anchor: { ...requests[0].anchor, occurredAt: expect.any(Number) },
+      })
+      const { occurredAt } = afterPin[puts.length].anchor
+      expect(occurredAt).toBeGreaterThanOrEqual(pinStarted)
+      expect(occurredAt).toBeLessThanOrEqual(rejectedAt)
     }
   })
 }

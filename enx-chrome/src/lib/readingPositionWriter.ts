@@ -1,5 +1,5 @@
-// Coalesces automatic reading positions per session and book before writing
-// them to the server (ADR-175).
+// Writes reading positions to the server (ADR-175), coalescing automatic
+// actions per session and book.
 
 import {
   checkAnchor,
@@ -41,38 +41,50 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
   const receiving = new Map<Promise<unknown>, string>()
   const inFlight = new Map<Promise<WriteResult>, string>()
 
+  const writePosition = (account: RecordingAccount, bookKey: string, anchor: ReadingAnchor) => {
+    const write = (async (): Promise<WriteResult> => {
+      if (!account.current()) return { ok: false, code: 'signed-out' }
+      let result: WriteResult
+      try {
+        result = await deps.put(account, bookKey, anchor)
+      } catch {
+        result = { ok: false, code: 'write-failed' }
+      }
+      return account.current() ? result : { ok: false, code: 'signed-out' }
+    })()
+    inFlight.set(write, account.positionSession)
+    void write.then(() => inFlight.delete(write))
+    return write
+  }
+
   const flushOne = (id: string) => {
     const entry = pending.get(id)
     if (!entry) return
     pending.delete(id)
     clearTimeout(entry.timer)
-    const write = (async (): Promise<WriteResult> => {
-      if (!entry.account.current()) return { ok: false, code: 'signed-out' }
-      const result = await deps
-        .put(entry.account, entry.bookKey, entry.anchor)
-        .catch((): WriteResult => ({ ok: false, code: 'write-failed' }))
-      return entry.account.current() ? result : { ok: false, code: 'signed-out' }
-    })()
-    inFlight.set(write, entry.account.positionSession)
-    void write.then(result => {
-      entry.waiters.forEach(resolve => resolve(result))
-      inFlight.delete(write)
-    })
+    const write = writePosition(entry.account, entry.bookKey, entry.anchor)
+    void write.then(result => entry.waiters.forEach(resolve => resolve(result)))
     return write
   }
 
-  // Settles once the action is pending or refused, which is what a flush waits for.
+  // A flush waits for admission before collecting pending and in-flight writes.
   const receive = async (
     account: RecordingAccount,
     bookKey: unknown,
     rawAnchor: unknown,
-    reply: (result: WriteResult) => void
+    reply: (result: WriteResult) => void,
+    mode: 'debounced' | 'immediate'
   ) => {
     if (!account.current() || (await account.subject()) !== account.owner || !account.current())
       return reply({ ok: false, code: 'signed-out' })
     const checked = checkAnchor(bookKey, rawAnchor)
     if (!checked.ok) return reply(checked)
-    const id = `${account.positionSession}\n${bookKey as string}`
+    const book = bookKey as string
+    if (mode === 'immediate') {
+      void writePosition(account, book, checked.anchor).then(reply)
+      return
+    }
+    const id = `${account.positionSession}\n${book}`
     const entry = pending.get(id)
     if (entry) clearTimeout(entry.timer)
     const anchor =
@@ -81,16 +93,21 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
         : checked.anchor
     pending.set(id, {
       account,
-      bookKey: bookKey as string,
+      bookKey: book,
       anchor,
       waiters: [...(entry?.waiters ?? []), reply],
       timer: setTimeout(() => void flushOne(id), WRITE_DEBOUNCE_MS),
     })
   }
 
-  const record = (account: RecordingAccount, bookKey: unknown, rawAnchor: unknown) =>
+  const record = (
+    account: RecordingAccount,
+    bookKey: unknown,
+    rawAnchor: unknown,
+    mode: 'debounced' | 'immediate' = 'debounced'
+  ) =>
     new Promise<WriteResult>(reply => {
-      const receipt = receive(account, bookKey, rawAnchor, reply).catch(() =>
+      const receipt = receive(account, bookKey, rawAnchor, reply, mode).catch(() =>
         reply({ ok: false, code: account.current() ? 'write-failed' : 'signed-out' })
       )
       receiving.set(receipt, account.positionSession)

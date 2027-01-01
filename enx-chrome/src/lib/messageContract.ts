@@ -165,6 +165,7 @@ export interface BackgroundExchanges {
         sentence: string
         requestId: string
         binding: string
+        occurredAt?: number
       }
     >,
     SentencePinReply
@@ -667,7 +668,7 @@ export interface ReadingDocument {
 
 export type SentencePinSession = { owner: string; binding: string }
 export type SentencePinReply =
-  | { ok: true; pinId: string; excerpt?: true }
+  | { ok: true; pinId: string; excerpt?: true; positionFailed?: true }
   | { ok: false; code: 'pin-limit' | 'write-failed' | 'disabled' | 'unavailable' | 'signed-out' }
 
 // --- A request's name and its response -------------------------------------
