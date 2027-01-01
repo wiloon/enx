@@ -33,6 +33,7 @@ import {
 } from '@/lib/learningModeSession'
 import { createHighlightPreference } from '@/lib/highlightPreference'
 import {
+  foldCompoundHyphens,
   hostPageHighlightCss,
   pageToneFromComputedColor,
   sentenceWordStates,
@@ -742,9 +743,10 @@ const currentPageFeedbackContext = () =>
     })
   )
 
-const showWordPopover = async (word: string, reference: Range) => {
-  if (!word || word.trim() === '') return
-  recordSentenceOf(reference, word)
+const showWordPopover = async (rawWord: string, reference: Range) => {
+  if (!rawWord || rawWord.trim() === '') return
+  const word = foldCompoundHyphens(rawWord)
+  recordSentenceOf(reference, rawWord)
   console.log('Showing overlay for word:', word)
 
   // A newer word popover supersedes any pending hover-panel hint.
@@ -766,7 +768,7 @@ const showWordPopover = async (word: string, reference: Range) => {
     access: () => runAccess,
     hidePopover: () => overlay.hidePopover(),
     closeOverlay: hideCurrentOverlay,
-    sentenceContext: () => inferSentenceContext(reference, word),
+    sentenceContext: () => inferSentenceContext(reference, rawWord),
     sentenceSource: captureSentenceSource,
     // ADR-085: the clicked word gets its own, deeper mark inside the sentence.
     highlightSentence: range => setActiveSentenceHighlight(range, reference),

@@ -1,3 +1,4 @@
+import { tokenizeWords } from '@/lib/wordHighlight'
 import { WordProcessor } from '@/lib/wordProcessor'
 import { WordData } from '@/types'
 
@@ -23,6 +24,28 @@ const wd = (overrides: Partial<WordData> = {}): WordData => ({
 })
 
 const textNodesUnder = (root: Node) => WordProcessor.collectTextNodes(root)
+
+describe('tokenizeWords', () => {
+  it.each(['well‐known', 'well‑known'])(
+    'folds %s while preserving offsets into the original text',
+    compound => {
+      expect(tokenizeWords(`a ${compound} fact`)[1]).toEqual({
+        word: 'well-known',
+        start: 2,
+        end: 12,
+      })
+    }
+  )
+
+  it.each([
+    ['well-known', ['well-known']],
+    ['COVID-19', ['COVID']],
+    ['post–World', ['post', 'World']],
+    ['post—World', ['post', 'World']],
+  ])('keeps the existing boundaries for %s', (source, words) => {
+    expect(tokenizeWords(source).map(token => token.word)).toEqual(words)
+  })
+})
 
 beforeEach(() => {
   document.body.innerHTML = ''

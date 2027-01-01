@@ -44,6 +44,12 @@ describe('WordProcessor', () => {
       ])
     })
 
+    it('extracts compounds with Unicode hyphens as ASCII lookup words', () => {
+      expect(
+        WordProcessor.extractWords('A well‐known and well‑known fact')
+      ).toEqual(['a', 'well-known', 'and', 'well-known', 'fact'])
+    })
+
     it('should handle HTML tags and entities', () => {
       const text = 'Hello <strong>world</strong> &amp; test'
       expect(WordProcessor.extractWords(text)).toEqual([

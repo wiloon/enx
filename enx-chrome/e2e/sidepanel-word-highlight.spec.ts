@@ -9,15 +9,56 @@ import type { BrowserContext, Page } from '@playwright/test'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import { expect, test } from './fixtures'
 import {
+  clickWord,
   clickWordAndWaitForPopup,
   enableLearningMode,
   getHighlightedWords,
+  mockBackendFetch,
   openSidePanel,
   waitForContentScript,
 } from './helpers'
 import { forgetWord } from './seed'
 
 const TEST_PAGE_PATH = '/test-page.html'
+
+test('page and Side Panel underline both spellings of one review word', async ({
+  page,
+  context,
+  extensionId,
+  signedIn: _signedIn,
+}) => {
+  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  await mockBackendFetch(context, {
+    reviewWords: [['well-known', 1]],
+    wordData: { Id: 'compound', Chinese: '众所周知' },
+    explanationLanguage: 'zh-Hans',
+  })
+  const path = '/unicode-hyphens.html'
+  await page.goto(path)
+  await enableLearningMode(page, extensionId)
+  await waitForContentScript(page, { emptyReviewList: true })
+  await expect
+    .poll(async () => (await getHighlightedWords(page)).map(w => w.text).sort())
+    .toEqual(['well-known', 'well-known', 'well‐known', 'well‑known'])
+
+  const popover = await clickWord(page, 'known', '#nonbreaking-hyphen')
+  await popover.getByTestId('word-popover-sentence-translation').click()
+  const panel = await openSidePanel(context, extensionId, path)
+  await expect(panel.getByTestId('sidepanel-sentence')).toContainText(
+    'well‑known spelling alongside well-known'
+  )
+  await expect.poll(() => highlightTexts(panel)).toEqual({
+    anchor: ['well‑known', 'well-known'],
+    underlined: ['well‑known', 'well-known'],
+  })
+  expect(
+    await page.evaluate(() =>
+      Array.from(CSS.highlights.get('enx-clicked-word') ?? [], range =>
+        range.toString()
+      )
+    )
+  ).toEqual(['well‑known'])
+})
 
 // Text of every Range under each highlight name in `page`'s CSS.highlights.
 async function highlightTexts(

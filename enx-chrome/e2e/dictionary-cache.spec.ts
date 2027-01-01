@@ -5,6 +5,7 @@ import {
   clickWord,
   dictionaryReads,
   enableLearningMode,
+  getHighlightedWords,
   mockBackendFetch,
   waitForContentScript,
   wordLookupPosts,
@@ -140,3 +141,44 @@ test.describe('Local dictionary cache (ADR-061, ADR-079)', () => {
 })
 
 type Read = { method: string; body: { words: string[] } }
+
+for (const paragraph of ['hyphen', 'nonbreaking-hyphen']) {
+  test(`a cold click on a Unicode ${paragraph} shares its definition with the ASCII spelling`, async ({
+    context,
+    page,
+    extensionId,
+    signedIn: _signedIn,
+  }) => {
+    test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+    await mockBackendFetch(context, {
+      reviewWords: [['software', 1]],
+      wordData: { Id: 'compound', Chinese: '众所周知' },
+      explanationLanguage: 'zh-Hans',
+    })
+    await page.goto('/unicode-hyphens.html')
+    await enableLearningMode(page, extensionId)
+    await waitForContentScript(page)
+    await expect.poll(() => dictionaryReads(context)).toHaveLength(1)
+    const [prefetch] = (await dictionaryReads(context)) as Read[]
+    expect(prefetch.body.words).toEqual(['software'])
+    expect((await getHighlightedWords(page)).map(({ text }) => text)).toEqual([
+      'Software',
+      'Software',
+    ])
+
+    for (const part of ['well', 'known', 'well-known']) {
+      const popover = await clickWord(page, part, `#${paragraph}`)
+      await expect(popover.getByText('众所周知', { exact: true })).toBeVisible()
+      const reads = (await dictionaryReads(context)) as Read[]
+      expect(reads).toHaveLength(2)
+      expect(reads[1]).toMatchObject({
+        method: 'QUERY',
+        body: { words: ['well-known'] },
+      })
+      await expect(
+        popover.getByRole('heading', { name: 'well-known' })
+      ).toBeVisible()
+      await popover.getByTestId('word-popover-close').click()
+    }
+  })
+}
