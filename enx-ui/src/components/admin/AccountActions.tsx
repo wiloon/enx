@@ -64,6 +64,8 @@ export default function AccountActions({
   const busy = act.isPending || remove.isPending
   const error = act.error ?? remove.error
 
+  const accountIdentifier = email || userId
+
   const confirmThen = (question: string, run: () => void) => {
     if (window.confirm(question)) run()
   }
@@ -104,7 +106,7 @@ export default function AccountActions({
             disabled={busy}
             onClick={() =>
               confirmThen(
-                `Disable ${email}? They are signed out and cannot sign in until enabled.`,
+                `Disable ${accountIdentifier}? They are signed out and cannot sign in until enabled.`,
                 () => act.mutate('disable')
               )
             }
@@ -131,7 +133,7 @@ export default function AccountActions({
           disabled={busy}
           onClick={() =>
             confirmThen(
-              `Permanently delete the account for ${email || userId}? The account and its data will be deleted. The ledger will be preserved.`,
+              `Permanently delete the account for ${accountIdentifier}? The account and its data will be deleted. The ledger will be preserved.`,
               () => remove.mutate()
             )
           }
