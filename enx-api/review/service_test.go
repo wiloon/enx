@@ -257,28 +257,13 @@ func TestSessionOrdersDueThenFreshAndSkipsTheRest(t *testing.T) {
 		{WordID: "no-lookups", English: "mark", QueryCount: 0, UpdatedAt: start},
 	}
 
-	got, err := s.Candidates(context.Background(), "u1", SessionLimit)
+	got, err := s.Candidates(context.Background(), "u1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"due-early", "due-late", "fresh-new", "fresh-old"}
 	if fmt.Sprint(candidateIDs(got)) != fmt.Sprint(want) {
 		t.Fatalf("candidates %v, want %v", candidateIDs(got), want)
-	}
-}
-
-func TestSessionCapsAtTwenty(t *testing.T) {
-	s, store, _ := newTestService()
-	for i := 0; i < 25; i++ {
-		store.schedules = append(store.schedules, ScheduleRow{
-			WordID: fmt.Sprintf("w%d", i), English: fmt.Sprintf("e%d", i),
-			QueryCount: 1, UpdatedAt: start.Add(-time.Duration(i) * time.Hour),
-		})
-	}
-
-	got, err := s.Candidates(context.Background(), "u1", SessionLimit)
-	if err != nil || len(got) != SessionLimit || got[0].WordID != "w0" || got[19].WordID != "w19" {
-		t.Fatalf("got %d cards starting %v; want %d starting w0..w19", len(got), candidateIDs(got), SessionLimit)
 	}
 }
 

@@ -8,11 +8,8 @@ import (
 	"enx-api/dictionary"
 )
 
-// EnglishSenses reads how the English dictionary explains a word, without
-// looking it up: nil for a word it does not know.
+// EnglishSenses provides a read-only English definition reader for one request.
 type EnglishSenses interface {
-	ReadEnglish(ctx context.Context, english string) (*dictionary.EnglishDefinition, error)
-	// StoredEnglishFor reads the stored English AI definitions for one request.
 	StoredEnglishFor(userID string) *dictionary.StoredEnglish
 }
 
@@ -34,17 +31,10 @@ func explainInEnglish(ctx context.Context, userID string, entries []Entry, sense
 	for i := range entries {
 		e := &entries[i]
 		e.Chinese, e.Pronunciation = "", ""
-		definition, err := senses.ReadEnglish(ctx, e.English)
+		definition, err := stored.ReadForWord(ctx, e.English, e.wordID)
 		failed = cmp.Or(failed, err)
-		if err != nil {
+		if err != nil || definition == nil {
 			continue
-		}
-		if definition == nil {
-			definition, err = stored.Read(ctx, e.wordID)
-			failed = cmp.Or(failed, err)
-			if err != nil || definition == nil {
-				continue
-			}
 		}
 		// Wiktionary writes /.../ or [...]; words.pronunciation is bare.
 		e.Pronunciation = strings.Trim(cmp.Or(definition.PronunciationUS, definition.PronunciationUK), "/[]")

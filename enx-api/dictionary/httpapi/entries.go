@@ -103,13 +103,14 @@ type definitionJSON struct {
 // englishJSON is what a word explained in English carries besides
 // definitionJSON, whose Chinese and Pronunciation are then empty (ADR-133).
 type englishJSON struct {
-	Senses          []senseJSON
+	Senses          []SenseJSON
 	LemmaNote       string `json:",omitempty"`
 	PronunciationUS string `json:",omitempty"`
 	PronunciationUK string `json:",omitempty"`
 }
 
-type senseJSON struct {
+// SenseJSON is the wire shape of an English dictionary sense.
+type SenseJSON struct {
 	Pos     string `json:"pos"`
 	Gloss   string `json:"gloss"`
 	Example string `json:"example,omitempty"`
@@ -195,14 +196,19 @@ func toEnglishJSON(d *dictionary.EnglishDefinition) *englishJSON {
 	if d == nil {
 		return nil
 	}
-	body := &englishJSON{
-		Senses:          make([]senseJSON, len(d.Senses)),
+	return &englishJSON{
+		Senses:          ToSensesJSON(d.Senses),
 		LemmaNote:       d.LemmaNote,
 		PronunciationUS: d.PronunciationUS,
 		PronunciationUK: d.PronunciationUK,
 	}
-	for i, s := range d.Senses {
-		body.Senses[i] = senseJSON{Pos: s.POS, Gloss: s.Gloss, Example: s.Example}
+}
+
+// ToSensesJSON converts dictionary senses to the shared response shape.
+func ToSensesJSON(senses []dictionary.Sense) []SenseJSON {
+	body := make([]SenseJSON, len(senses))
+	for i, s := range senses {
+		body[i] = SenseJSON{Pos: s.POS, Gloss: s.Gloss, Example: s.Example}
 	}
 	return body
 }

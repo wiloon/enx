@@ -235,18 +235,15 @@ func (s *Service) SetKnown(ctx context.Context, userID, wordID string, known boo
 	return queryCount, isKnown, nil
 }
 
-// Candidates returns up to limit session cards for userID: due words most
+// Candidates returns eligible words for userID: due words most
 // overdue first, then review-list words with no state, most recently looked
 // up first. Known words and states that are not due are excluded.
-func (s *Service) Candidates(ctx context.Context, userID string, limit int) ([]Candidate, error) {
-	if limit <= 0 {
-		return nil, nil
-	}
+func (s *Service) Candidates(ctx context.Context, userID string) ([]Candidate, error) {
 	rows, err := s.store.Schedules(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	return selectCandidates(rows, s.now(), limit), nil
+	return selectCandidates(rows, s.now()), nil
 }
 
 // Answer records one FSRS rating for wordID. The word must be a session
@@ -314,7 +311,7 @@ func isCandidate(known bool, queryCount int, hasState bool, state State, now tim
 	return queryCount > 0
 }
 
-func selectCandidates(rows []ScheduleRow, now time.Time, limit int) []Candidate {
+func selectCandidates(rows []ScheduleRow, now time.Time) []Candidate {
 	var due, fresh []ScheduleRow
 	for _, row := range rows {
 		if row.Known {
@@ -337,18 +334,11 @@ func selectCandidates(rows []ScheduleRow, now time.Time, limit int) []Candidate 
 		return fresh[i].UpdatedAt.After(fresh[j].UpdatedAt)
 	})
 
-	out := make([]Candidate, 0, limit)
-	for _, row := range due {
-		if len(out) >= limit {
-			return out
+	out := make([]Candidate, 0, len(due)+len(fresh))
+	for _, group := range [][]ScheduleRow{due, fresh} {
+		for _, row := range group {
+			out = append(out, Candidate{WordID: row.WordID, English: row.English})
 		}
-		out = append(out, Candidate{WordID: row.WordID, English: row.English})
-	}
-	for _, row := range fresh {
-		if len(out) >= limit {
-			return out
-		}
-		out = append(out, Candidate{WordID: row.WordID, English: row.English})
 	}
 	return out
 }

@@ -1,13 +1,18 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"enx-api/dictionary"
+	dictadapters "enx-api/dictionary/adapters"
 	"enx-api/repo"
 	"enx-api/review"
 	reviewadapters "enx-api/review/adapters"
@@ -93,6 +98,123 @@ func TestSessionIncludesADueLapsedWordAndLeavesCountsAlone(t *testing.T) {
 	var quota sqlitex.DictionaryQuotaUsage
 	if err := sqlitex.DB.Where("user_id = ?", "u1").First(&quota).Error; err != nil || quota.Used != 7 {
 		t.Fatalf("quota %+v, want used 7", quota)
+	}
+}
+
+func TestChineseSessionRefillsAfterAnUnrenderableDueWord(t *testing.T) {
+	setupSessionDB(t)
+	at := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	var want []string
+	for i := 0; i < 22; i++ {
+		id, english := fmt.Sprintf("w%d", i), fmt.Sprintf("word%d", i)
+		chinese, updated := "释义", at.Add(-time.Duration(i)*time.Minute)
+		if i == 0 {
+			chinese = ""
+		}
+		if i == 1 {
+			updated = at.Add(-24 * time.Hour)
+		}
+		seedLiveWord(t, id, english, chinese)
+		if err := sqlitex.DB.Create(&repo.UserDict{
+			UserId: "u1", WordId: id, QueryCount: 1, CreatedAt: updated.UnixMilli(), UpdatedAt: updated.UnixMilli(),
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if i >= 1 && i <= 20 {
+			want = append(want, fmt.Sprintf(`{"wordId":%q,"english":%q,"chinese":"释义","pronunciation":"pron"}`, id, english))
+		}
+	}
+	for i, id := range []string{"w0", "w1"} {
+		if err := sqlitex.DB.Create(&sqlitex.ReviewState{
+			UserID: "u1", WordID: id, Due: at.Add(time.Duration(i-2) * time.Hour).UnixMilli(),
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	dict := dictionary.NewService(dictadapters.NewWords(sqlitex.DB), dictadapters.Ecdict{}, reviewAIAccess(false), nil)
+	h := productionSessionHandler(t, at, stubLanguages{lang: dictionary.LanguageZhHans}, paidTier{}, dict)
+	assertSessionJSON(t, h, `{"cards":[`+strings.Join(want, ",")+`]}`)
+}
+
+type reviewWiktionary map[string]dictionary.WiktionaryRecords
+
+func (reviewWiktionary) Available() bool { return true }
+
+func (w reviewWiktionary) Read(_ context.Context, key string) (dictionary.WiktionaryRecords, error) {
+	return w[key], nil
+}
+
+func assertSessionJSON(t *testing.T, h *Handler, want string) {
+	t.Helper()
+	w := serve(t, h, "u1", http.MethodGet, "/api/me/review/session", "")
+	var got, expected any
+	if err := json.Unmarshal([]byte(want), &expected); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusOK || !reflect.DeepEqual(got, expected) {
+		t.Fatalf("status %d body %s, want 200 and %s", w.Code, w.Body, want)
+	}
+}
+
+func TestEnglishSessionUsesWiktionaryWithTheCandidatesIdentity(t *testing.T) {
+	setupSessionDB(t)
+	seedLiveWord(t, "w-went", "went", "去")
+	dict := dictionary.NewService(dictadapters.NewWords(sqlitex.DB), dictadapters.Ecdict{}, nil, reviewWiktionary{
+		"went": {
+			Forms:   []dictionary.WiktionaryForm{{Lemma: "go", LemmaKey: "go", Tags: []string{"past"}}},
+			FormIPA: []dictionary.IPA{{US: "/wɛnt/", UK: "/wɛnt/"}},
+		},
+		"go": {Entries: []dictionary.WiktionaryEntry{{
+			POS: "verb", Senses: []dictionary.WiktionarySense{{Gloss: "to move", Example: "Go home."}},
+		}}},
+	})
+	svc := &fakeService{candidates: []review.Candidate{{WordID: "w-went", English: "went"}}}
+	h := NewHandler(svc, dict, stubLanguages{lang: dictionary.LanguageEnglish}, paidTier{})
+	assertSessionJSON(t, h, `{"cards":[{"wordId":"w-went","english":"went","chinese":"","pronunciation":"",
+		"lemmaNote":"past tense of go","pronunciationUS":"/wɛnt/","pronunciationUK":"/wɛnt/",
+		"senses":[{"pos":"verb","gloss":"to move","example":"Go home."}]}]}`)
+}
+
+type reviewAIAccess bool
+
+func (allowed reviewAIAccess) CanUseAI(context.Context, string) (bool, error) {
+	return bool(allowed), nil
+}
+
+func TestEnglishSessionOnlyUsesStoredDefinitionsWithAIAccess(t *testing.T) {
+	setupSessionDB(t)
+	seedLiveWord(t, "w1", "cat", "猫")
+	seedLiveWord(t, "w2", "dog", "狗")
+	store := dictadapters.NewAIEnglishDefinitions(sqlitex.DB)
+	row := dictionary.EnglishAIRow{
+		WordID: "w1", Senses: []dictionary.Sense{{POS: "noun", Gloss: "a small domesticated mammal"}},
+	}
+	if inserted, err := store.Insert(context.Background(), row); err != nil || !inserted {
+		t.Fatalf("seed English definition: inserted %v, error %v", inserted, err)
+	}
+	svc := &fakeService{candidates: []review.Candidate{
+		{WordID: "w1", English: "cat"},
+		{WordID: "w2", English: "dog"},
+	}}
+
+	for _, tc := range []struct {
+		name    string
+		allowed reviewAIAccess
+		want    string
+	}{
+		{"allowed", true, `{"cards":[{"wordId":"w1","english":"cat","chinese":"","pronunciation":"",
+			"senses":[{"pos":"noun","gloss":"a small domesticated mammal"}]}]}`},
+		{"denied", false, `{"cards":[]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dict := dictionary.NewService(dictadapters.NewWords(sqlitex.DB), dictadapters.Ecdict{}, tc.allowed, reviewWiktionary{})
+			dict.UseEnglishAI(store)
+			h := NewHandler(svc, dict, stubLanguages{lang: dictionary.LanguageEnglish}, paidTier{})
+			assertSessionJSON(t, h, tc.want)
+		})
 	}
 }
 
