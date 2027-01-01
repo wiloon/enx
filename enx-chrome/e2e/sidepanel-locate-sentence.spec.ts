@@ -112,18 +112,29 @@ async function excerptReader(page: Page, selector: string, supported: boolean) {
   return async () => JSON.parse(await article.getAttribute('data-excerpt-requests') ?? '[]')
 }
 
-async function openExcerptPin(page: Page, context: BrowserContext, extensionId: string, {
-  supported = true, limit = false,
-} = {}) {
-  const { path, selector, word } = cases[2]
-  await mockBackendFetch(context, { reviewWords: [[word, 1]] })
-  const posts = await pinHttp(context, limit, true)
-  await page.goto(path)
-  const requests = await excerptReader(page, selector, supported)
+async function openCapturedSentence(
+  page: Page,
+  context: BrowserContext,
+  extensionId: string,
+  { path, selector, word }: Pick<(typeof cases)[number], 'path' | 'selector' | 'word'>
+) {
   await enableLearningMode(page, extensionId)
   await waitForContentScript(page)
   const panel = await openSidePanel(context, extensionId, path)
   await captureSentence(page, panel, word, selector)
+  return panel
+}
+
+async function openExcerptPin(page: Page, context: BrowserContext, extensionId: string, {
+  supported = true, limit = false,
+} = {}) {
+  const source = cases[2]
+  const { path, selector, word } = source
+  await mockBackendFetch(context, { reviewWords: [[word, 1]] })
+  const posts = await pinHttp(context, limit, true)
+  await page.goto(path)
+  const requests = await excerptReader(page, selector, supported)
+  const panel = await openCapturedSentence(page, context, extensionId, source)
   await panel.getByRole('button', { name: 'Pin', exact: true }).click()
   await expect.poll(async () => (await posts()).length).toBe(1)
   return { panel, posts, requests, article: page.locator(selector) }
@@ -400,14 +411,12 @@ isolatedTest('a closed panel drops confirmed pins after same-account re-login', 
 }) => {
   isolatedTest.skip(!loginAvailable, LOGIN_SKIP_REASON)
   isolatedTest.setTimeout(scaled(120_000))
-  const { path, selector, word } = cases[0]
+  const source = cases[0]
+  const { path, word } = source
   await mockBackendFetch(context, { reviewWords: [[word, 1]] })
   const posts = await pinHttp(context)
   await page.goto(path)
-  await enableLearningMode(page, extensionId)
-  await waitForContentScript(page)
-  const panel = await openSidePanel(context, extensionId, path)
-  await captureSentence(page, panel, word, selector)
+  const panel = await openCapturedSentence(page, context, extensionId, source)
   await panel.getByRole('button', { name: 'Pin', exact: true }).click()
   await expect(panel.getByRole('button', { name: 'Pinned' })).toBeDisabled()
   await panel.close()
