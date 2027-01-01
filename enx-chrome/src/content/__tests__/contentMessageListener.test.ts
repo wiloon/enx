@@ -2,7 +2,7 @@ import {
   backgroundAnswer,
   installPageStubs,
   LIVE_ID,
-  loadContentScript,
+  loadContentScriptListener,
   settle,
   signedInRecordingAccess,
   silenceConsole,
@@ -10,12 +10,6 @@ import {
 } from '@/test/contentPageDriver'
 
 jest.mock('@/config/env')
-
-type Listener = (
-  request: unknown,
-  sender: unknown,
-  sendResponse: (response: unknown) => void
-) => unknown
 
 const PAGE = `
   <article>
@@ -28,15 +22,6 @@ installPageStubs()
 
 let backgroundOverrides: Record<string, () => unknown>
 let sentMessages: Array<{ type?: string; action?: string }>
-
-const loadRegisteredListener = async () => {
-  const send = await loadContentScript()
-  const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-  return {
-    send,
-    listener: calls[calls.length - 1][0] as Listener,
-  }
-}
 
 beforeEach(() => {
   silenceConsole()
@@ -62,7 +47,7 @@ afterEach(() => {
 
 describe('content script onMessage listener', () => {
   it('returns literal true and responds inline for an early activation rejection', async () => {
-    const { listener } = await loadRegisteredListener()
+    const { listener } = await loadContentScriptListener()
     const sendResponse = jest.fn()
 
     const returned = listener(
@@ -82,7 +67,7 @@ describe('content script onMessage listener', () => {
   it.each(['notAnAction', 'toString', 'constructor'])(
     'returns literal true and responds inline for unknown action %s',
     async action => {
-      const { listener } = await loadRegisteredListener()
+      const { listener } = await loadContentScriptListener()
       const sendResponse = jest.fn()
 
       const returned = listener({ action }, {}, sendResponse)
@@ -99,7 +84,7 @@ describe('content script onMessage listener', () => {
   it('responds inline for a rejected pinnedExcerptResult and later for an accepted one', async () => {
     process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
     backgroundOverrides.learningAccess = () => signedInRecordingAccess
-    const { send, listener } = await loadRegisteredListener()
+    const { send, listener } = await loadContentScriptListener()
     expect(await send({ action: 'enxRun' })).toMatchObject({ success: true })
 
     const rejected = jest.fn()
@@ -140,7 +125,7 @@ describe('content script onMessage listener', () => {
   it('returns an unavailable preference result when getPreferences fails to reach the background', async () => {
     backgroundOverrides.learningAccess = () => signedInRecordingAccess
     backgroundOverrides.getPreferences = () => undefined
-    const { send } = await loadRegisteredListener()
+    const { send } = await loadContentScriptListener()
 
     await expect(
       send({ action: 'refreshExplanationLanguagePreferences' })
@@ -153,14 +138,14 @@ describe('content script onMessage listener', () => {
 
   it('falls back to signed-in access when learningAccess fails to reach the background', async () => {
     backgroundOverrides.learningAccess = () => undefined
-    const { send } = await loadRegisteredListener()
+    const { send } = await loadContentScriptListener()
 
     expect(await send({ action: 'enxRun' })).toMatchObject({ success: true })
     expect(sentMessages.some(m => m.type === 'getReviewWords')).toBe(true)
   })
 
   it('preserves the message property when enabling rejects with a non-Error object', async () => {
-    const { send } = await loadRegisteredListener()
+    const { send } = await loadContentScriptListener()
     jest.spyOn(document, 'dispatchEvent').mockImplementationOnce(() => {
       throw { message: 'Storage unavailable' }
     })
