@@ -44,7 +44,7 @@ export default function SavedPagesPage() {
     <div className="mx-auto max-w-2xl space-y-4 p-6 md:p-8">
       <PageHeader
         title={AppDestinations.savedPages}
-        description="Articles you saved to come back to. Only the address and title are kept."
+        description="Links you saved to read later. We keep the link and title, not the article."
       />
 
       {isLoading && (

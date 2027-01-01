@@ -1,4 +1,3 @@
-import '@/test-utils/catalogLabels'
 import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SavedPagesPage from '../page'
@@ -43,14 +42,19 @@ function renderPage() {
 
 beforeEach(() => jest.clearAllMocks())
 
-it('uses the English Saved Pages heading under a Chinese provider', async () => {
+it('uses the English Saved Links heading under a Chinese provider', async () => {
   mockList.mockResolvedValue({ success: true, data: { pages: [] } })
   renderPage()
 
   expect(
-    screen.getByRole('heading', { name: 'Article Archive' })
+    screen.getByRole('heading', { name: 'Saved Links' })
   ).toBeInTheDocument()
-  expect(await screen.findByText('No saved pages yet')).toBeInTheDocument()
+  expect(
+    screen.getByText(
+      'Links you saved to read later. We keep the link and title, not the article.'
+    )
+  ).toBeInTheDocument()
+  await screen.findByText('No saved pages yet')
 })
 
 it('links each saved page to its address in a new tab, falling back to the URL without a title', async () => {
