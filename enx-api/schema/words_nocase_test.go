@@ -32,12 +32,7 @@ func TestMigrateCaseSensitiveWords(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !sqlitefixture.EnglishNoCase.MatchString(sqlitefixture.WordsDDL(t, db)) {
-		t.Fatalf("words not rebuilt with COLLATE NOCASE: %s", sqlitefixture.WordsDDL(t, db))
-	}
-	if w, u := sqlitefixture.Count(t, db, "words"), sqlitefixture.Count(t, db, "user_dicts"); w != 0 || u != 0 {
-		t.Fatalf("after migration: %d words, %d user_dicts; want both cleared", w, u)
-	}
+	sqlitefixture.AssertWordsNoCaseRebuild(t, db)
 	if n := sqlitefixture.Count(t, db, "users"); n != 1 {
 		t.Fatalf("users: %d rows, want the 1 untouched", n)
 	}

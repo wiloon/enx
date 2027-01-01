@@ -135,3 +135,13 @@ func Count(t *testing.T, db *gorm.DB, table string) int64 {
 }
 
 var EnglishNoCase = regexp.MustCompile("(?i)`?english`?[^,]*COLLATE NOCASE")
+
+func AssertWordsNoCaseRebuild(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	if ddl := WordsDDL(t, db); !EnglishNoCase.MatchString(ddl) {
+		t.Fatalf("words not rebuilt with COLLATE NOCASE: %s", ddl)
+	}
+	if w, u := Count(t, db, "words"), Count(t, db, "user_dicts"); w != 0 || u != 0 {
+		t.Fatalf("after NOCASE rebuild: %d words, %d user_dicts; want both cleared", w, u)
+	}
+}

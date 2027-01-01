@@ -169,12 +169,7 @@ func TestInitWithLogLevel_ReopensHistoricalTablesOnBillingCompatibleDB(t *testin
 		if err != nil {
 			t.Fatalf("InitWithLogLevel: %v", err)
 		}
-		if !sqlitefixture.EnglishNoCase.MatchString(sqlitefixture.WordsDDL(t, db)) {
-			t.Fatalf("words not rebuilt with COLLATE NOCASE: %s", sqlitefixture.WordsDDL(t, db))
-		}
-		if w, u := sqlitefixture.Count(t, db, "words"), sqlitefixture.Count(t, db, "user_dicts"); w != 0 || u != 0 {
-			t.Fatalf("after NOCASE rebuild: %d words, %d user_dicts; want both cleared", w, u)
-		}
+		sqlitefixture.AssertWordsNoCaseRebuild(t, db)
 		var sub string
 		if err := db.Raw(`SELECT auth_subject FROM users WHERE id = 'u1'`).Scan(&sub).Error; err != nil {
 			t.Fatal(err)
