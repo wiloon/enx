@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import {
@@ -16,6 +17,19 @@ const cacheWord = {
   Chinese: '缓存释义',
   LoadCount: 3,
   Origin: 'ecdict',
+}
+
+async function clickAgainOverQuota(page: Page, quotaUpgrade: boolean) {
+  const context = page.context()
+  await clickHighlightedWord(page, 0)
+  await expect.poll(() => wordLookupPosts(context)).toHaveLength(1)
+  await page.getByTestId('word-popover-close').click()
+  await mockBackendFetch(context, {
+    wordData: cacheWord,
+    lookupPostStatus: 429,
+    quotaUpgrade,
+  })
+  await clickHighlightedWord(page, 0)
 }
 
 test.describe('Local dictionary cache (ADR-061, ADR-079)', () => {
@@ -74,16 +88,8 @@ test.describe('Local dictionary cache (ADR-061, ADR-079)', () => {
 
   test('quota refusal leaves the cached definition above the upgrade notice', async ({
     page,
-    context,
   }) => {
-    await clickHighlightedWord(page, 0)
-    await expect.poll(() => wordLookupPosts(context)).toHaveLength(1)
-    await page.getByTestId('word-popover-close').click()
-    await mockBackendFetch(context, {
-      wordData: cacheWord,
-      lookupPostStatus: 429,
-    })
-    await clickHighlightedWord(page, 0)
+    await clickAgainOverQuota(page, true)
     const definition = page.getByText('缓存释义', { exact: true })
     const notice = page.getByTestId('word-popover-lookup-notice')
     await expect(definition).toBeVisible()
@@ -97,17 +103,8 @@ test.describe('Local dictionary cache (ADR-061, ADR-079)', () => {
 
   test("a quota refusal with no upgrade flag shows the server's message and no link", async ({
     page,
-    context,
   }) => {
-    await clickHighlightedWord(page, 0)
-    await expect.poll(() => wordLookupPosts(context)).toHaveLength(1)
-    await page.getByTestId('word-popover-close').click()
-    await mockBackendFetch(context, {
-      wordData: cacheWord,
-      lookupPostStatus: 429,
-      quotaUpgrade: false,
-    })
-    await clickHighlightedWord(page, 0)
+    await clickAgainOverQuota(page, false)
     const notice = page.getByTestId('word-popover-lookup-notice')
     await expect(notice).toHaveText(
       'Daily dictionary lookup limit reached. Upgrade to Catglish Pro for a much higher daily limit.'
