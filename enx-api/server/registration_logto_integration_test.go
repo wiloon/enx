@@ -111,10 +111,16 @@ func TestLogtoRegistrationStart(t *testing.T) {
 }
 
 func TestLogtoRegistrationReturnAndRedeem(t *testing.T) {
-	for _, unionID := range []string{"union-from-resource-token", ""} {
-		t.Run("union="+unionID, func(t *testing.T) {
+	for _, tc := range []struct {
+		unionID, method string
+	}{
+		{"union-from-resource-token", "wechat"},
+		{"", "wechat"},
+		{"union-from-resource-token", ""},
+	} {
+		t.Run("union="+tc.unionID+"/method="+tc.method, func(t *testing.T) {
 			email := ""
-			if unionID != "" {
+			if tc.unionID != "" {
 				email = "verified@example.test"
 			}
 			var cfg *config.Config
@@ -149,7 +155,10 @@ func TestLogtoRegistrationReturnAndRedeem(t *testing.T) {
 					idClaims["email"], idClaims["email_verified"] = email, true
 				}
 				resourceClaims := jwt.MapClaims{
-					"iss": cfg.OIDC.Issuer, "email": "", "wechat_unionid": unionID, "openid": "never-a-trial-key", "registration_method": "wechat",
+					"iss": cfg.OIDC.Issuer, "email": "", "wechat_unionid": tc.unionID, "openid": "never-a-trial-key",
+				}
+				if tc.method != "" {
+					resourceClaims["registration_method"] = tc.method
 				}
 				switch r.Form.Get("code") {
 				case "wrong-nonce":
@@ -257,14 +266,21 @@ func TestLogtoRegistrationReturnAndRedeem(t *testing.T) {
 				t.Fatalf("redeem status %d, body %v", status, redeemed)
 			}
 			var trial int64
-			if unionID != "" {
+			if tc.unionID != "" {
 				trial = 1
 			}
 			assertProvisioningRows(t, db, 1, 0, trial)
 			var attempt schema.RegistrationAttempt
-			if err := db.Take(&attempt).Error; err != nil || attempt.Identity.Method != "wechat" || attempt.Identity.Email != email {
+			if err := db.Take(&attempt).Error; err != nil || attempt.Identity.Method != tc.method || attempt.Identity.Email != email {
 				t.Fatal("verified registration profile did not preserve method and optional email")
 			}
+			id, _ := redeemed["id"].(string)
+			if got := storedRegistrationMethod(t, db, id); got != tc.method {
+				t.Fatalf("stored registration method = %q, want %q", got, tc.method)
+			}
+			// This issuer's JWKS is served over a test TLS certificate the session
+			// verifier's default client does not trust, so list, detail and /api/me
+			// are asserted from the Logto registration fixture instead.
 		})
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -106,6 +107,7 @@ func TestClerkRegistrationCompletesThroughWebsite(t *testing.T) {
 	t.Cleanup(idp.Close)
 	keys.Issuer, keys.AuthorizedParty = idp.URL, registrationWebsite
 	cfg := clerkRegistrationConfig(keys)
+	cfg.Admin.AuthSubjects = []string{adminSub}
 	db := sqlitextest.Open(t)
 	router := setupRouterWithRecordingIndex(db, cfg, metrics.New(), nil, nil, nil, nil, nil, nil, idp.Client())
 	post := func(path, body string) *httptest.ResponseRecorder {
@@ -206,9 +208,28 @@ func TestClerkRegistrationCompletesThroughWebsite(t *testing.T) {
 	deletionCount(t, db, "SELECT count(*) FROM users WHERE email = 'primary@example.test'", 1)
 	deletionCount(t, db, "SELECT count(*) FROM trial_grants", 1)
 	deletionCount(t, db, "SELECT count(*) FROM registration_attempts WHERE method = ''", 1)
+	deletionCount(t, db, "SELECT count(*) FROM users WHERE registration_method IS NULL", 1)
 	legacy := keys.SignSessionToken(t, jwt.MapClaims{"sub": "legacy-user", "email": "legacy@example.test"})
-	wantStatus(t, registrationRelayRequest(router, http.MethodGet, "/api/me", registrationWebsite, nil, "", legacy), http.StatusOK)
+	legacyMe := registrationRelayRequest(router, http.MethodGet, "/api/me", registrationWebsite, nil, "", legacy)
+	wantStatus(t, legacyMe, http.StatusOK)
+	if strings.Contains(legacyMe.Body.String(), "registrationMethod") {
+		t.Fatalf("compatibility sign-in returned a registration method: %s", legacyMe.Body)
+	}
 	deletionCount(t, db, "SELECT count(*) FROM users", 2)
+	deletionCount(t, db, "SELECT count(*) FROM users WHERE registration_method IS NULL", 2)
+	var accounts []struct {
+		ID, AuthSubject, Email string
+	}
+	if err := db.Raw("SELECT id, auth_subject, email FROM users").Scan(&accounts).Error; err != nil || len(accounts) != 2 {
+		t.Fatalf("accounts = %+v, %v", accounts, err)
+	}
+	api := httptest.NewServer(router)
+	t.Cleanup(api.Close)
+	adminToken := keys.SignSessionToken(t, jwt.MapClaims{"sub": adminSub, "email": "admin@example.test"})
+	for _, account := range accounts {
+		token := keys.SignSessionToken(t, jwt.MapClaims{"sub": account.AuthSubject, "email": account.Email})
+		assertRegistrationMethodVisible(t, api.URL, adminToken, token, account.ID, "")
+	}
 
 	for _, tc := range []struct{ name, body, path string }{
 		{"default return", `{"provider":"clerk","app":"web"}`, "/sign-up"},

@@ -17,6 +17,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -343,6 +344,9 @@ func TestRegistrationRedemptionPersistsProfileAndTrialBeforeSignIn(t *testing.T)
 			}
 			deletionCount(t, f.db, "SELECT count(*) FROM "+tc.grantTable, 1)
 			deletionCount(t, f.db, "SELECT trial_balance FROM credit_accounts", int(f.cfg.Credits.Trial.Amount))
+			if got := storedRegistrationMethod(t, f.db, id); got != "" {
+				t.Fatalf("registration without a verified method stored %q", got)
+			}
 			if retry := f.redeem(evidence); retry != id {
 				t.Fatalf("retry returned %q, want %q", retry, id)
 			}
@@ -625,7 +629,197 @@ func TestRegistrationRedemptionConvergesOnLegacyAndConcurrentWinners(t *testing.
 				}
 			}
 			f.assertRedemptionCounts(1, 1, 2)
+			id, _ := want.(string)
+			if id == "" || storedRegistrationMethod(t, f.db, id) != "" {
+				t.Fatalf("winner %v stored a registration method", want)
+			}
 		})
+	}
+}
+
+func TestRegistrationMethodStaysWithTheWinningAccount(t *testing.T) {
+	t.Run("only wechat is stored", func(t *testing.T) {
+		f := newRegistrationFixtureFor(t, "logto", config.ProvisioningExplicitOnly)
+		for _, method := range []string{"", "google", "github", "email", "wechat"} {
+			t.Run(method, func(t *testing.T) {
+				subject := "subject-" + method
+				if method == "" {
+					subject = "subject-absent"
+				}
+				binding := f.start()
+				id := f.redeem(f.evidence(binding, f.complete(binding, account.VerifiedRegistrationIdentity{Subject: subject, Method: method})))
+				want := ""
+				if method == "wechat" {
+					want = "wechat"
+				}
+				if got := storedRegistrationMethod(t, f.db, id); got != want {
+					t.Fatalf("stored registration method = %q, want %q", got, want)
+				}
+			})
+		}
+	})
+
+	t.Run("wechat survives retry, later sign-in and linking", func(t *testing.T) {
+		f := newRegistrationFixtureFor(t, "logto", config.ProvisioningLegacy)
+		binding := f.start()
+		evidence := f.evidence(binding, f.complete(binding, account.VerifiedRegistrationIdentity{
+			Subject: registrationSubject, Name: "Ada", Method: "wechat",
+		}))
+		id := f.redeem(evidence)
+		if storedRegistrationMethod(t, f.db, id) != "wechat" {
+			t.Fatal("verified wechat method was not stored with the new account")
+		}
+		if retry := f.redeem(evidence); retry != id || storedRegistrationMethod(t, f.db, id) != "wechat" {
+			t.Fatal("retry changed the account or its registration method")
+		}
+		users := accountadapters.NewUsers(f.db)
+		hmac, err := users.WeChatTrialIdentityHMAC(context.Background(), id)
+		if err != nil || hmac != nil {
+			t.Fatalf("before linking, WeChat trial identity = %v, %v", hmac, err)
+		}
+		status, me := doJSON(t, http.MethodGet, f.url+"/api/me", f.token)
+		if status != http.StatusOK || me["id"] != id {
+			t.Fatalf("later sign-in = %d %v", status, me)
+		}
+		if _, ok := me["registrationMethod"]; ok {
+			t.Fatalf("GET /api/me includes registrationMethod: %v", me)
+		}
+		hmac, err = users.WeChatTrialIdentityHMAC(context.Background(), id)
+		if err != nil || hmac == nil || *hmac == "" {
+			t.Fatalf("later sign-in did not link the WeChat trial identity: %v, %v", hmac, err)
+		}
+		if storedRegistrationMethod(t, f.db, id) != "wechat" {
+			t.Fatal("sign-in or WeChat linking changed the registration method")
+		}
+		plain := f.start()
+		if again := f.redeem(f.evidence(plain, f.complete(plain, account.VerifiedRegistrationIdentity{Subject: registrationSubject}))); again != id || storedRegistrationMethod(t, f.db, id) != "wechat" {
+			t.Fatal("a later registration without a method cleared the stored value")
+		}
+		assertRegistrationMethodVisible(t, f.url, f.adminToken, f.token, id, "wechat")
+	})
+
+	t.Run("compatibility provisioning stays unset", func(t *testing.T) {
+		for _, provider := range []string{"clerk", "logto"} {
+			t.Run(provider, func(t *testing.T) {
+				f := newRegistrationFixtureFor(t, provider, config.ProvisioningLegacy)
+				status, me := doJSON(t, http.MethodGet, f.url+"/api/me", f.token)
+				id, _ := me["id"].(string)
+				if status != http.StatusOK || id == "" {
+					t.Fatalf("compatibility sign-in = %d %v", status, me)
+				}
+				if _, ok := me["registrationMethod"]; ok || storedRegistrationMethod(t, f.db, id) != "" {
+					t.Fatalf("compatibility account stored a method: %v", me)
+				}
+				identity := account.VerifiedRegistrationIdentity{Subject: registrationSubject, Method: "wechat", WeChatUnionID: "test-union"}
+				if provider == "clerk" {
+					identity.Email = "alice@example.test"
+				}
+				binding := f.start()
+				if linked := f.redeem(f.evidence(binding, f.complete(binding, identity))); linked != id || storedRegistrationMethod(t, f.db, id) != "" {
+					t.Fatalf("registration linked to %q and stored %q", linked, storedRegistrationMethod(t, f.db, id))
+				}
+				assertRegistrationMethodVisible(t, f.url, f.adminToken, f.token, id, "")
+			})
+		}
+	})
+
+	t.Run("concurrent creates keep the winner", func(t *testing.T) {
+		f := newRegistrationFixtureFor(t, "logto", config.ProvisioningExplicitOnly)
+		withMethod := f.start()
+		withoutMethod := f.start()
+		wechat := f.evidence(withMethod, f.complete(withMethod, account.VerifiedRegistrationIdentity{Subject: registrationSubject, Method: "wechat"}))
+		plain := f.evidence(withoutMethod, f.complete(withoutMethod, account.VerifiedRegistrationIdentity{Subject: registrationSubject}))
+		type reply struct {
+			status int
+			body   map[string]any
+			err    error
+		}
+		results := make(chan reply, 2)
+		for _, evidence := range []string{wechat, plain} {
+			go func() {
+				status, body, err := requestJSONBody(http.MethodPost, f.url+registrationPath, "", map[string]string{"provider": "logto", "evidence": evidence})
+				results <- reply{status, body, err}
+			}()
+		}
+		var id string
+		for range cap(results) {
+			redeemed := <-results
+			got, _ := redeemed.body["id"].(string)
+			if id == "" {
+				id = got
+			}
+			if redeemed.err != nil || redeemed.status != http.StatusOK || got == "" || got != id {
+				t.Fatalf("redemption = %+v, want winner %q", redeemed, id)
+			}
+		}
+		want := storedRegistrationMethod(t, f.db, id)
+		if want != "" && want != "wechat" {
+			t.Fatalf("winner stored %q", want)
+		}
+		if f.redeem(wechat) != id || f.redeem(plain) != id {
+			t.Fatal("retry did not return the winner")
+		}
+		if err := f.db.Exec("INSERT INTO users (id, auth_subject, email, status) VALUES ('admin-row', ?, 'admin@example.test', 'active')", adminSub).Error; err != nil {
+			t.Fatal(err)
+		}
+		status, me := doJSON(t, http.MethodGet, f.url+"/api/me", f.token)
+		if status != http.StatusOK || me["id"] != id || storedRegistrationMethod(t, f.db, id) != want {
+			t.Fatalf("later sign-in changed the winner or its method: %d %v", status, me)
+		}
+		assertRegistrationMethodVisible(t, f.url, f.adminToken, f.token, id, want)
+	})
+}
+
+func storedRegistrationMethod(t *testing.T, db *gorm.DB, userID string) string {
+	t.Helper()
+	var method *string
+	if err := db.Raw("SELECT registration_method FROM users WHERE id = ?", userID).Scan(&method).Error; err != nil {
+		t.Fatal(err)
+	}
+	if method == nil {
+		return ""
+	}
+	return *method
+}
+
+func assertRegistrationMethodVisible(t *testing.T, base, adminToken, userToken, userID, method string) {
+	t.Helper()
+	status, me := doJSON(t, http.MethodGet, base+"/api/me", userToken)
+	if status != http.StatusOK {
+		t.Fatalf("GET /api/me = %d %v", status, me)
+	}
+	if _, ok := me["registrationMethod"]; ok {
+		t.Fatalf("GET /api/me includes registrationMethod: %v", me)
+	}
+	if code, body := doJSON(t, http.MethodGet, base+"/api/admin/users", userToken); code != http.StatusForbidden {
+		t.Fatalf("non-admin list = %d %v", code, body)
+	}
+	if code, body := doJSON(t, http.MethodGet, base+"/api/admin/users", ""); code != http.StatusUnauthorized {
+		t.Fatalf("anonymous list = %d %v", code, body)
+	}
+	code, body := doJSON(t, http.MethodGet, base+"/api/admin/users?q="+url.QueryEscape(userID), adminToken)
+	users, _ := body["users"].([]any)
+	if code != http.StatusOK || len(users) != 1 {
+		t.Fatalf("admin list = %d %v", code, body)
+	}
+	row := users[0].(map[string]any)
+	if _, ok := row["email"]; !ok || row["id"] != userID || row["loginUserId"] == nil {
+		t.Fatalf("list row dropped identity fields: %v", row)
+	}
+	got, present := row["registrationMethod"]
+	if (method == "" && present) || (method != "" && (!present || got != method)) {
+		t.Fatalf("list registrationMethod = %v, present=%v, want %q", got, present, method)
+	}
+	code, body = doJSON(t, http.MethodGet, base+"/api/admin/users/"+url.PathEscape(userID), adminToken)
+	user, _ := body["user"].(map[string]any)
+	if code != http.StatusOK || user["id"] != userID {
+		t.Fatalf("detail = %d %v", code, body)
+	}
+	if _, ok := user["registrationMethod"]; ok {
+		t.Fatalf("detail includes registrationMethod: %v", user)
+	}
+	if _, ok := user["email"]; !ok {
+		t.Fatalf("detail dropped identity fields: %v", user)
 	}
 }
 

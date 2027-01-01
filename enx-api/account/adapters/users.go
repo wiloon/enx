@@ -54,16 +54,21 @@ func toUser(r sqlitex.User) account.User {
 		v := *r.TokensRevokedAt
 		tokensRevokedAt = &v
 	}
+	method := ""
+	if r.RegistrationMethod != nil {
+		method = *r.RegistrationMethod
+	}
 	return account.User{
-		ID:              r.Id,
-		AuthSubject:     r.AuthSubject,
-		Email:           r.Email,
-		Status:          account.Status(r.Status),
-		Name:            r.Name,
-		AvatarURL:       r.AvatarUrl,
-		CreatedAt:       r.CreatedAt,
-		LastLoginTime:   r.LastLoginTime,
-		TokensRevokedAt: tokensRevokedAt,
+		ID:                 r.Id,
+		AuthSubject:        r.AuthSubject,
+		Email:              r.Email,
+		Status:             account.Status(r.Status),
+		Name:               r.Name,
+		AvatarURL:          r.AvatarUrl,
+		CreatedAt:          r.CreatedAt,
+		LastLoginTime:      r.LastLoginTime,
+		TokensRevokedAt:    tokensRevokedAt,
+		RegistrationMethod: method,
 	}
 }
 
@@ -148,6 +153,10 @@ func (u *Users) insert(ctx context.Context, tx *gorm.DB, user account.User) (sql
 		CreatedAt:     user.CreatedAt,
 		UpdatedAt:     user.CreatedAt,
 		LastLoginTime: user.LastLoginTime,
+	}
+	// An empty method stays NULL. OnConflict DoNothing leaves the winner's value.
+	if user.RegistrationMethod != "" {
+		row.RegistrationMethod = &user.RegistrationMethod
 	}
 	// A concurrent first request may have provisioned the same subject
 	// since the caller's read. Only a clash on auth_subject is skipped;

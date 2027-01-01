@@ -48,6 +48,10 @@ func (s *Registrations) Redeemer(store RegistrationConsumptionStore, activeProvi
 				user, found, err = users.GetBySubject(ctx, identity.Subject)
 				if err == nil && !found {
 					candidate := newUser(identity.Subject, profile, emailOptional, weChatHash.OfWeChatUnionID(identity.WeChatUnionID), now)
+					// Only wechat is stored. google, github and email stay reserved until #2647.
+					if identity.Method == "wechat" {
+						candidate.RegistrationMethod = identity.Method
+					}
 					user, err = users.Create(ctx, candidate)
 				}
 			}
