@@ -7,6 +7,11 @@
 // Each marked line must fail to compile; `@ts-expect-error` fails the build
 // when it does not.
 
+import {
+  createContentMessageListener,
+  type ContentMessageHandler,
+  type ContentMessageHandlers,
+} from '@/lib/contentMessageRouter'
 import { sendToBackground, sendToTab } from '@/lib/messaging'
 
 export const undeclaredMessagesDoNotCompile = () => {
@@ -32,3 +37,22 @@ export const aResponseBelongsToItsRequest = () =>
     void reply.success
     return reply.access
   })
+
+export const contentHandlersMustMatchTheContract = (
+  handlers: ContentMessageHandlers
+) => {
+  // @ts-expect-error -- missing ContentExchanges keys fail to compile
+  createContentMessageListener({ getPageInfo: handlers.getPageInfo })
+
+  // @ts-expect-error -- wrong request type
+  const wrongRequest: ContentMessageHandler<'getPageInfo'> = (_request: { action: 'enxStop' }) => ({
+    title: '',
+    url: '',
+    isEnxEnabled: false,
+  })
+
+  // @ts-expect-error -- wrong reply type
+  const wrongReply: ContentMessageHandler<'getPageInfo'> = () => ({ success: true })
+
+  return [wrongRequest, wrongReply]
+}

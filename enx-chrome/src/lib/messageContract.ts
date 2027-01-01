@@ -7,8 +7,9 @@
 // are keyed on `type` and some on `action`; the background reads either
 // (`request.type || request.action`), the content script reads `action` only.
 //
-// Types only: this module imports no chrome.* and has no code besides the two
-// name lists, which exist so a test can compare them with the listeners.
+// Types only: this module imports no chrome.* and has no code besides the
+// background name list, which exists so a test can compare it with the
+// background listener until #1278 replaces that switch with a registry.
 
 import type { AuthSessionView, AuthorizationOutcome } from '@/lib/auth/types'
 import type { DiscoveredFrame } from '@/lib/documentDiscovery'
@@ -765,45 +766,10 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'hello',
 ] as const satisfies readonly BackgroundMessageName[]
 
-export const CONTENT_MESSAGE_NAMES = [
-  'getReadingDocument',
-  'dismissPagePopover',
-  'stopPronunciation',
-  'locateSentence',
-  'beginPinnedExcerpt',
-  'pinnedExcerptResult',
-  'panelWordLookup',
-  'captureGrantActivation',
-  'activateLearningMode',
-  'validateSelectedChild',
-  'startSelectedChild',
-  'cancelSelectedChild',
-  'cancelSelectedStartup',
-  'enxRun',
-  'validateEnxRun',
-  'enxStop',
-  'autoEnableOnSignInReturn',
-  'getLearningModeStatus',
-  'chooseArticle',
-  'useAutomaticArticle',
-  'getArticleChoice',
-  'getFeedbackContext',
-  'getPageInfo',
-  'refreshExplanationLanguagePreferences',
-  'getCurrentExplanationLanguage',
-  'setCurrentExplanationLanguage',
-  'accountChanged',
-  'firstSignIn',
-  'sessionExpired',
-] as const satisfies readonly ContentMessageName[]
-
 type Missing<All, Listed> = Exclude<All, Listed>
 type NoneMissing<T extends never> = T
 export type BackgroundNamesAreComplete = NoneMissing<
   Missing<BackgroundMessageName, (typeof BACKGROUND_MESSAGE_NAMES)[number]>
->
-export type ContentNamesAreComplete = NoneMissing<
-  Missing<ContentMessageName, (typeof CONTENT_MESSAGE_NAMES)[number]>
 >
 
 export type AuthSessionUpdatedMessage = ByAction<

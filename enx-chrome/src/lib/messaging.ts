@@ -45,6 +45,10 @@ export const sendToBackgroundFromPage = <Request extends BackgroundRequest>(
     error: EXTENSION_UPDATED_MESSAGE,
     extensionUpdated: true,
   }
+  const noResponse: PageSendFailure = {
+    success: false,
+    error: 'No response',
+  }
   // An orphaned script's runtime has lost its id before any call throws.
   if (!runtime?.id) return Promise.resolve(extensionUpdated)
 
@@ -60,7 +64,7 @@ export const sendToBackgroundFromPage = <Request extends BackgroundRequest>(
             resolve(extensionUpdated)
             return
           }
-          resolve(response || { success: false, error: 'No response' })
+          resolve(response || noResponse)
         }
       )
     } catch (error) {
