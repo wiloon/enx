@@ -1,4 +1,3 @@
-import type { BackgroundRequest, SentencePinReply } from './messageContract'
 // The Side Panel's history list (ADR-023) and the identity of its cards
 // (ADR-023 Decision 8): no two sentence cards hold the same sentence, no two
 // phrase cards in one scope share a key, and no two word cards in one scope
@@ -12,7 +11,9 @@ import {
 } from './assumedExplanationLanguage'
 import { contextPick, requestSenses, sameSenses } from './cardSenses'
 import type { Sense } from './englishSenses'
+import type { BackgroundRequest, SentencePinReply } from './messageContract'
 import type { SpanPair } from './spanPairs'
+import { UUID_PATTERN } from './uuid'
 import { tokenizeWords } from './wordHighlight'
 import { groupWordCards } from './wordPresentation'
 import type { PendingSentenceContext, WordData } from '@/types'
@@ -630,7 +631,7 @@ export const absorbablePageCards = (
 // -- Request timeout (ADR-090 Decision 5) ---------------------------------
 
 export const isServerPinId = (id: unknown): id is string =>
-  typeof id === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) &&
+  typeof id === 'string' && UUID_PATTERN.test(id) &&
   id !== '00000000-0000-0000-0000-000000000000'
 
 export const PANEL_REQUEST_TIMEOUT_MS = 120_000

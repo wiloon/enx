@@ -1,8 +1,8 @@
-import { isServerPinId } from '@/lib/panelHistory'
-import { READING_SESSION_KEY } from '@/lib/readingPositions'
 // ENX Background Script - Handles API communication and message routing
 // Error reporting is src/lib/errorReporting.ts: a scoped client, never Sentry.init.
 
+import { isServerPinId } from '@/lib/panelHistory'
+import { READING_SESSION_KEY } from '@/lib/readingPositions'
 import {
   hasCapturedSentenceDocument,
   ownsSentenceSource,
