@@ -57,14 +57,15 @@ export const sendToBackgroundFromPage = <Request extends BackgroundRequest>(
       runtime.sendMessage(
         request,
         (response?: BackgroundResponseOf<Request>) => {
-          if (
-            !response &&
-            isExtensionContextInvalidated(runtime.lastError?.message)
-          ) {
-            resolve(extensionUpdated)
+          if (!response) {
+            resolve(
+              isExtensionContextInvalidated(runtime.lastError?.message)
+                ? extensionUpdated
+                : noResponse
+            )
             return
           }
-          resolve(response || noResponse)
+          resolve(response as BackgroundResponseOf<Request>)
         }
       )
     } catch (error) {

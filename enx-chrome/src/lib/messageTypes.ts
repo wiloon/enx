@@ -57,7 +57,7 @@ export interface EnxRunResponse extends Partial<EnxRunMetadata> {
 
 export interface PageActionResponse extends EnxRunResponse {
   available?: boolean
-  choice?: ArticleChoiceStatus
+  choice?: ArticleChoiceStatus | null
   picking?: boolean
 }
 

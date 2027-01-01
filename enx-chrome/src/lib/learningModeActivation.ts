@@ -7,7 +7,6 @@ import type {
   ActivationReply,
   ActivationRequest,
   ActivationResult,
-  EnxRunResponse,
   LearningModeStopResult,
   SelectedStartup,
   TargetLossEvidence,
