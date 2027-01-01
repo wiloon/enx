@@ -104,6 +104,8 @@ When the user looked up words from the sentence in the popover first, the panel 
 
 Translation stores billing usage on the server. When a reader pins a sentence, the authenticated `POST /api/pinned-sentences` stores the captured anchor, including the English sentence, against its source book in the reader's account.
 
+With both feature flags enabled, a confirmed pin also sends an immediate `PUT /api/reading-positions` for the captured book and anchor, using the original pin action time. Retrying keeps the request ID, pin POST body and action time. The server keeps the position with the newest action time. A position write failure leaves the sentence Pinned and reports the position failure on the card.
+
 ## 4. Rules
 
 | # | Rule | Owner | Code |

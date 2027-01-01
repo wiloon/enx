@@ -90,9 +90,11 @@ export function SentencePin({ entry, store, tabId, session }: {
   const pinLimitReached = reply?.ok === false && reply.code === 'pin-limit'
   const saveFailed = canPin && !pinLimitReached &&
     (reply?.ok === false || (expiresAt !== undefined && !saving))
+  const positionFailed = reply?.ok === true && reply.positionFailed
   const feedback = !canPin ? unavailable
     : pinLimitReached ? 'Pin limit reached for this book. Unpin a sentence and try again.'
     : saveFailed ? 'Could not pin the sentence. Try again.'
+    : positionFailed ? 'Could not update the reading position.'
     : undefined
 
   return (
@@ -111,7 +113,7 @@ export function SentencePin({ entry, store, tabId, session }: {
         </button>
       )}
       {feedback && (
-        <p role="status" className={`col-span-full mt-1 text-sm ${saveFailed ? 'text-destructive' : 'text-muted-foreground'}`}>
+        <p role="status" className={`col-span-full mt-1 text-sm ${saveFailed || positionFailed ? 'text-destructive' : 'text-muted-foreground'}`}>
           {feedback}
         </p>
       )}

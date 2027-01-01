@@ -988,6 +988,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       allocateId: () => string,
       send: (request: NonNullable<SentenceEntry['pin']>['request']) => Promise<SentencePinReply | undefined>
     ) => {
+      const occurredAt = deps.now()
       let pending: Promise<SentencePinReply | undefined> | undefined
       let attempt: NonNullable<SentenceEntry['pin']> | undefined
       await transact(tabId, (state, now, login) => {
@@ -1000,12 +1001,16 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
         const previous = card.pin?.request.binding === binding ? card.pin : undefined
         if (previous?.reply?.ok ||
             (previous && !previous.reply && now < previous.startedAt + timeoutMs)) return { state }
-        const request = previous?.request ?? {
-          type: 'pinSentence',
-          source: { ...source, ...capture },
-          sentence: card.sentence,
-          binding,
-          requestId: allocateId(),
+        const request = {
+          ...(previous?.request ?? {
+            type: 'pinSentence' as const,
+            source: { ...source, ...capture },
+            sentence: card.sentence,
+            binding,
+            requestId: allocateId(),
+          }),
+          // A retained request can predate the dedicated action timestamp.
+          occurredAt: previous?.request.occurredAt ?? previous?.startedAt ?? occurredAt,
         }
         attempt = { request, startedAt: now }
         return {
