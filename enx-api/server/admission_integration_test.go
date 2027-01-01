@@ -76,12 +76,7 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 		if err := guards.EnableIdentity(context.Background(), unionID); err != nil {
 			t.Fatal(err)
 		}
-		token := signLogtoTrialToken(t, f.issuer, subject, unionID)
-		status, me := doJSON(t, http.MethodGet, f.url+"/api/me", token)
-		id, _ := me["id"].(string)
-		if status != http.StatusOK || id == "" {
-			t.Fatalf("enabled sign-in = %d %v", status, me)
-		}
+		id, _ := assertAdmissionSignedIn(t, f, signLogtoTrialToken(t, f.issuer, subject, unionID))
 		if got := f.redeem(evidence); got != id {
 			t.Fatalf("enabled redemption = %s, want %s", got, id)
 		}
@@ -120,11 +115,7 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 		f := newAdmissionFixture(t)
 		const subject, unionID = "stored-subject", "stored-union"
 		token := signLogtoTrialToken(t, f.issuer, subject, unionID)
-		status, me := doJSON(t, http.MethodGet, f.url+"/api/me", token)
-		id, _ := me["id"].(string)
-		if status != http.StatusOK || id == "" {
-			t.Fatalf("provision = %d %v", status, me)
-		}
+		id, _ := assertAdmissionSignedIn(t, f, token)
 		status, billing := doJSON(t, http.MethodGet, f.url+"/api/billing/me", token)
 		if status != http.StatusOK || billing["credits"].(map[string]any)["trialBalance"] != float64(f.cfg.Credits.Trial.Amount) {
 			t.Fatalf("trial = %d %v", status, billing)
@@ -158,11 +149,8 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 		assertProvisioningFailure(t, status, body, http.StatusForbidden, "wechat_identity_required")
 		status, body = f.requestRedemption(f.url, "logto", evidence)
 		assertRegistrationFailure(t, status, body, http.StatusForbidden, "wechat_identity_required")
-		var name string
 		var topup int64
-		if err := f.db.Raw("SELECT name FROM users WHERE id = 'unassociated-user'").Row().Scan(&name); err != nil || name != "Kept" {
-			t.Fatalf("name = %s, %v", name, err)
-		}
+		assertStoredName(t, f.db, "unassociated-user", "Kept")
 		if err := f.db.Raw("SELECT topup_balance FROM credit_accounts WHERE user_id = 'unassociated-user'").Row().Scan(&topup); err != nil || topup != 25 {
 			t.Fatalf("topup = %d, %v", topup, err)
 		}
@@ -176,32 +164,19 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 	t.Run("denied token union", func(t *testing.T) {
 		f := newAdmissionFixture(t)
 		const subject = "either-subject"
-		token := signLogtoToken(t, f.issuer, subject, jwt.MapClaims{"name": "Original", "wechat_unionid": "either-stored"})
-		status, me := doJSON(t, http.MethodGet, f.url+"/api/me", token)
-		id, _ := me["id"].(string)
-		if status != http.StatusOK || id == "" {
-			t.Fatalf("provision = %d %v", status, me)
-		}
+		id, _ := assertAdmissionSignedIn(t, f, signLogtoToken(t, f.issuer, subject, jwt.MapClaims{"name": "Original", "wechat_unionid": "either-stored"}))
 		if err := admissionGuards(f).BanIdentity(context.Background(), "either-token"); err != nil {
 			t.Fatal(err)
 		}
 		denied := signLogtoToken(t, f.issuer, subject, jwt.MapClaims{"name": "Mutated", "wechat_unionid": "either-token"})
 		status, body := doJSON(t, http.MethodGet, f.url+"/api/me", denied)
 		assertProvisioningFailure(t, status, body, http.StatusForbidden, "account_disabled")
-		var name string
-		if err := f.db.Raw("SELECT name FROM users WHERE id = ?", id).Row().Scan(&name); err != nil || name != "Original" {
-			t.Fatalf("name = %s, %v", name, err)
-		}
+		assertStoredName(t, f.db, id, "Original")
 	})
 
 	t.Run("read failure", func(t *testing.T) {
 		f := newAdmissionFixture(t)
-		token := signLogtoToken(t, f.issuer, "read-subject", jwt.MapClaims{"name": "Original", "wechat_unionid": "read-union"})
-		status, me := doJSON(t, http.MethodGet, f.url+"/api/me", token)
-		id, _ := me["id"].(string)
-		if status != http.StatusOK || id == "" {
-			t.Fatalf("provision = %d %v", status, me)
-		}
+		id, _ := assertAdmissionSignedIn(t, f, signLogtoToken(t, f.issuer, "read-subject", jwt.MapClaims{"name": "Original", "wechat_unionid": "read-union"}))
 		if err := f.db.Migrator().DropTable("deleted_logto_subjects"); err != nil {
 			t.Fatal(err)
 		}
@@ -213,10 +188,7 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 		evidence := f.identityEvidence("read-other", "read-other-union")
 		status, body = f.requestRedemption(f.url, "logto", evidence)
 		assertRegistrationFailure(t, status, body, http.StatusInternalServerError, "internal_error")
-		var name string
-		if err := f.db.Raw("SELECT name FROM users WHERE id = ?", id).Row().Scan(&name); err != nil || name != "Original" {
-			t.Fatalf("name = %s, %v", name, err)
-		}
+		assertStoredName(t, f.db, id, "Original")
 		deletionCount(t, f.db, "SELECT count(*) FROM users", 1)
 		deletionCount(t, f.db, "SELECT count(*) FROM registration_consumptions", 0)
 	})
@@ -266,6 +238,24 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 		deletionCount(t, f.db, "SELECT count(*) FROM deleted_logto_subjects", 0)
 		deletionCount(t, f.db, "SELECT count(*) FROM wechat_trial_grants", 2)
 	})
+}
+
+func assertAdmissionSignedIn(t *testing.T, f *registrationFixture, token string) (string, map[string]any) {
+	t.Helper()
+	status, me := doJSON(t, http.MethodGet, f.url+"/api/me", token)
+	id, _ := me["id"].(string)
+	if status != http.StatusOK || id == "" {
+		t.Fatalf("sign-in = %d %v", status, me)
+	}
+	return id, me
+}
+
+func assertStoredName(t *testing.T, db *gorm.DB, id, want string) {
+	t.Helper()
+	var name string
+	if err := db.Raw("SELECT name FROM users WHERE id = ?", id).Row().Scan(&name); err != nil || name != want {
+		t.Fatalf("name = %s, %v", name, err)
+	}
 }
 
 func assertAdmissionDenied(t *testing.T, f *registrationFixture, subject, unionID, evidence, code string) {

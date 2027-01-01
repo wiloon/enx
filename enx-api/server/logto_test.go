@@ -36,14 +36,7 @@ func TestLogtoTrialIdentityProvisioning(t *testing.T) {
 				t.Fatalf("sign-in: %d %v", status, me)
 			}
 			id = me["id"].(string)
-			got, err := accountadapters.NewUsers(db).WeChatTrialIdentityHMAC(context.Background(), id)
-			if err != nil || got == nil || *got != digest {
-				t.Fatalf("stored association = %v, %v", got, err)
-			}
-			status, billing := doJSON(t, http.MethodGet, ts.URL+"/api/billing/me", token)
-			if status != http.StatusOK || billing["credits"].(map[string]any)["trialBalance"] != float64(100) {
-				t.Fatalf("billing: %d %v, want trial 100", status, billing)
-			}
+			assertWeChatTrialAssociation(t, db, ts.URL, token, id, digest, 100)
 		}
 	})
 	for _, tc := range []struct {
@@ -94,15 +87,20 @@ func TestLogtoTrialIdentityProvisioning(t *testing.T) {
 		if status != http.StatusOK || me["id"] != "late-user" {
 			t.Fatalf("sign-in: %d %v", status, me)
 		}
-		got, err := accountadapters.NewUsers(db).WeChatTrialIdentityHMAC(context.Background(), "late-user")
-		if err != nil || got == nil || *got != digest {
-			t.Fatalf("stored association = %v, %v", got, err)
-		}
-		status, billing := doJSON(t, http.MethodGet, ts.URL+"/api/billing/me", token)
-		if status != http.StatusOK || billing["credits"].(map[string]any)["trialBalance"] != float64(0) {
-			t.Fatalf("billing: %d %v, want trial 0", status, billing)
-		}
+		assertWeChatTrialAssociation(t, db, ts.URL, token, "late-user", digest, 0)
 	})
+}
+
+func assertWeChatTrialAssociation(t *testing.T, db *gorm.DB, base, token, userID, digest string, trial float64) {
+	t.Helper()
+	got, err := accountadapters.NewUsers(db).WeChatTrialIdentityHMAC(context.Background(), userID)
+	if err != nil || got == nil || *got != digest {
+		t.Fatalf("stored association = %v, %v", got, err)
+	}
+	status, billing := doJSON(t, http.MethodGet, base+"/api/billing/me", token)
+	if status != http.StatusOK || billing["credits"].(map[string]any)["trialBalance"] != trial {
+		t.Fatalf("billing: %d %v, want trial %v", status, billing, trial)
+	}
 }
 
 func TestLogtoDevelopmentEmailTrial(t *testing.T) {
