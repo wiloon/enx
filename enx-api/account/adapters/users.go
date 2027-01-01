@@ -30,8 +30,9 @@ type NewUserHook interface {
 // Users is the users table as account.UserByID, account.UsersByEmail and
 // account.SignInStore. It reads the injected handle only, never sqlitex.DB.
 type Users struct {
-	db    *gorm.DB
-	hooks []NewUserHook
+	db        *gorm.DB
+	hooks     []NewUserHook
+	openGuard func(*gorm.DB) account.GuardReader
 }
 
 var (
@@ -45,6 +46,25 @@ var (
 // sign-in creates, with its own savepoint.
 func NewUsers(db *gorm.DB, hooks ...NewUserHook) *Users {
 	return &Users{db: db, hooks: hooks}
+}
+
+// UseGuard installs the reader opened for the pool or for a writer transaction.
+func (u *Users) UseGuard(open func(*gorm.DB) account.GuardReader) {
+	u.openGuard = open
+}
+
+// GuardReader returns the guard bound to this handle, or nil when none is installed.
+func (u *Users) GuardReader() account.GuardReader {
+	if u.openGuard == nil {
+		return nil
+	}
+	return u.openGuard(u.db)
+}
+
+func (u *Users) bound(db *gorm.DB) *Users {
+	next := *u
+	next.db = db
+	return &next
 }
 
 // toUser is the one mapping from a users row to an account.User.
@@ -143,6 +163,11 @@ func (u *Users) insertWinner(ctx context.Context, subject string) (account.User,
 
 // insert leaves commit and callback delivery to the transaction owner.
 func (u *Users) insert(ctx context.Context, tx *gorm.DB, user account.User) (sqlitex.User, bool, []func(), error) {
+	if u.openGuard != nil {
+		if err := account.RecheckGuard(ctx, u.openGuard(tx)); err != nil {
+			return sqlitex.User{}, false, nil, err
+		}
+	}
 	row := sqlitex.User{
 		Id:            user.ID,
 		AuthSubject:   user.AuthSubject,

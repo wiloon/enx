@@ -201,6 +201,13 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	if wechatTrials {
 		signIn.WithWeChatTrialIdentity(emailHMAC, users.AssociateWeChatTrialIdentity)
 	}
+	var admission account.Admission
+	if cfg.AuthProvider == "logto" {
+		guards := accountadapters.NewGuards(db, emailHMAC, time.Now)
+		users.UseGuard(guards.Open)
+		signIn.WithAdmission(clerkCfg.Issuer, account.Admission{WeChat: wechatTrials, Hash: emailHMAC, Read: guards.Open(db)}, users.WeChatTrialIdentityHMAC)
+		admission = account.Admission{WeChat: wechatTrials, Hash: emailHMAC, Read: guards.Open(db)}
+	}
 	verifier := middleware.NewClerkVerifier(clerkCfg)
 	clerkAuth := verifier.Auth(signIn.SignIn, m)
 	var logtoRegistration *accountadapters.LogtoRegistration
@@ -223,7 +230,7 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 		}
 		registrations = newRegistrations(db, cfg, handoffs, time.Now)
 	}
-	redeemRegistration := registrations.Redeemer(users, cfg.AuthProvider, emailOptional, weChatHash)
+	redeemRegistration := registrations.Redeemer(users, cfg.AuthProvider, emailOptional, weChatHash, admission)
 	accounthttp.RegisterRegistrations(router.Group("/api/account/registrations"), registrations, redeemRegistration, logtoRegistration, clerkRegistration, verifier.WebsiteSubject)
 	trialGate := ailimit.NewTrialGate(entitlements, ailimit.NewMemoryLimiter(ailimit.Limits{
 		CallsPerMinute: cfg.Credits.Trial.CallsPerMinute,

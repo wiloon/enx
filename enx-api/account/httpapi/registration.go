@@ -30,6 +30,8 @@ func RegisterRegistrations(router gin.IRouter, registrations *account.Registrati
 			registrationFailure(c, http.StatusForbidden, "registration_evidence_invalid", "Registration evidence is invalid. Restart registration.")
 		case errors.Is(err, account.ErrRegistrationAccountDisabled):
 			registrationFailure(c, http.StatusForbidden, "account_disabled", "This account has been disabled.")
+		case errors.Is(err, account.ErrWeChatIdentityRequired):
+			registrationFailure(c, http.StatusForbidden, "wechat_identity_required", "A verified WeChat identity is required.")
 		case errors.Is(err, account.ErrNoEmail):
 			registrationFailure(c, http.StatusForbidden, "email_required", "Your account has no email address. Please contact support.")
 		case err != nil:

@@ -32,3 +32,29 @@ type WeChatTrialGrant struct {
 }
 
 func (WeChatTrialGrant) TableName() string { return "wechat_trial_grants" }
+
+// DeletedLogtoSubject stores the keyed digest of a verified issuer and subject.
+// The table has no issuer or subject column.
+type DeletedLogtoSubject struct {
+	Digest     string `gorm:"column:digest;primaryKey"`
+	RecordedAt int64  `gorm:"column:recorded_at;not null"`
+}
+
+func (DeletedLogtoSubject) TableName() string { return "deleted_logto_subjects" }
+
+// WeChatIdentityDisable is the temporary denial of one validated UnionID HMAC.
+type WeChatIdentityDisable struct {
+	IdentityHMAC string `gorm:"column:identity_hmac;primaryKey"`
+	RecordedAt   int64  `gorm:"column:recorded_at;not null"`
+}
+
+func (WeChatIdentityDisable) TableName() string { return "wechat_identity_disables" }
+
+// WeChatIdentityBan is the permanent denial of one validated UnionID HMAC.
+// Enabling an identity does not remove this row.
+type WeChatIdentityBan struct {
+	IdentityHMAC string `gorm:"column:identity_hmac;primaryKey"`
+	RecordedAt   int64  `gorm:"column:recorded_at;not null"`
+}
+
+func (WeChatIdentityBan) TableName() string { return "wechat_identity_bans" }

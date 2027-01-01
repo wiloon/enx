@@ -86,12 +86,32 @@ func (u *registrationUsers) Create(ctx context.Context, user account.User) (acco
 	return toUser(row), nil
 }
 
+// confirmedAttempt is the one eligibility rule for evidence, shared by the
+// preview and the consumption. The evidence is a credential by itself, so db
+// must be a session that keeps bound values out of the SQL log.
+func confirmedAttempt(db *gorm.DB, evidence string) (schema.RegistrationAttempt, error) {
+	var row schema.RegistrationAttempt
+	err := db.Where("evidence = ? AND evidence <> '' AND confirmation <> '' AND subject <> ''", evidence).Take(&row).Error
+	return row, err
+}
+
+// PreviewRegistration loads confirmed evidence with a read, not a transaction.
+func (u *Users) PreviewRegistration(ctx context.Context, evidence string) (account.RegistrationAttempt, bool, error) {
+	row, err := confirmedAttempt(NewRegistrationStore(u.db).session(ctx), evidence)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return account.RegistrationAttempt{}, false, nil
+	}
+	if err != nil {
+		return account.RegistrationAttempt{}, false, err
+	}
+	return account.RegistrationAttempt(row), true, nil
+}
+
 func (u *Users) ConsumeRegistration(ctx context.Context, evidence string, redeem func(account.RegistrationAttempt, string, account.RegistrationUsers) (string, error)) (string, error) {
 	var id string
 	var users registrationUsers
 	err := NewRegistrationStore(u.db).session(ctx).Transaction(func(tx *gorm.DB) error {
-		var row schema.RegistrationAttempt
-		err := tx.Where("evidence = ? AND evidence <> '' AND confirmation <> '' AND subject <> ''", evidence).Take(&row).Error
+		row, err := confirmedAttempt(tx, evidence)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return account.ErrRegistrationInvalid
 		}
@@ -106,7 +126,7 @@ func (u *Users) ConsumeRegistration(ctx context.Context, evidence string, redeem
 		if result.RowsAffected != 0 && consumption.UserID == "" {
 			return account.ErrRegistrationInvalid
 		}
-		users.Users = NewUsers(tx, u.hooks...)
+		users.Users = u.bound(tx)
 		id, err = redeem(account.RegistrationAttempt(row), consumption.UserID, &users)
 		if err != nil || result.RowsAffected != 0 {
 			return err

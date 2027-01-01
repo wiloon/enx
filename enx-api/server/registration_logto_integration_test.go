@@ -262,20 +262,20 @@ func TestLogtoRegistrationReturnAndRedeem(t *testing.T) {
 				t.Fatalf("confirm status %d", status)
 			}
 			status, redeemed := doJSONBody(t, http.MethodPost, ts.URL+registrationPath, "", map[string]any{"provider": "logto", "evidence": confirmed["evidence"]})
-			if status != http.StatusOK || redeemed["id"] == nil {
+			if tc.unionID == "" {
+				assertRegistrationFailure(t, status, redeemed, http.StatusForbidden, "wechat_identity_required")
+				assertProvisioningRows(t, db, 0, 0, 0)
+			} else if status != http.StatusOK || redeemed["id"] == nil {
 				t.Fatalf("redeem status %d, body %v", status, redeemed)
+			} else {
+				assertProvisioningRows(t, db, 1, 0, 1)
+				id, _ := redeemed["id"].(string)
+				assertStoredRegistrationMethod(t, db, id, tc.method)
 			}
-			var trial int64
-			if tc.unionID != "" {
-				trial = 1
-			}
-			assertProvisioningRows(t, db, 1, 0, trial)
 			var attempt schema.RegistrationAttempt
 			if err := db.Take(&attempt).Error; err != nil || attempt.Identity.Method != tc.method || attempt.Identity.Email != email {
 				t.Fatal("verified registration profile did not preserve method and optional email")
 			}
-			id, _ := redeemed["id"].(string)
-			assertStoredRegistrationMethod(t, db, id, tc.method)
 			// This issuer's JWKS is served over a test TLS certificate the session
 			// verifier's default client does not trust, so list, detail and /api/me
 			// are asserted from the Logto registration fixture instead.

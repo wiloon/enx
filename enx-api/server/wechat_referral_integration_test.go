@@ -27,64 +27,83 @@ func TestWeChatReferralClaimAndPayment(t *testing.T) {
 	cfg := config.Default()
 	ts, issuer, db := newLogtoTestServer(t, "name")
 	code := wechatInviteCode(t, ts.URL, issuer)
-	for _, name := range []string{"unassociated", "late", "eligible"} {
-		t.Run(name, func(t *testing.T) {
-			token := signLogtoTrialToken(t, issuer, name, nil)
-			status, me := doJSON(t, http.MethodGet, ts.URL+"/api/me", token)
-			if status != http.StatusOK {
-				t.Fatalf("provisioning: %d %v", status, me)
-			}
-			id := me["id"].(string)
-			verified := signLogtoTrialToken(t, issuer, name, "oUnion-"+name)
-			wantBonus, wantTrial := float64(0), float64(0)
-			if name == "eligible" {
-				token, wantBonus, wantTrial = verified, 100, 200
-				deletionSQL(t, db, `CREATE TRIGGER referral_unavailable BEFORE INSERT ON referrals
-					BEGIN SELECT RAISE(ABORT, 'referral unavailable'); END`)
-				status, claim := doJSONBody(t, http.MethodPost, ts.URL+"/api/referral/claim", token, map[string]string{"code": code})
-				if status != http.StatusInternalServerError {
-					t.Fatalf("failed referral write: %d %v", status, claim)
-				}
-				deletionSQL(t, db, "DROP TRIGGER referral_unavailable")
-				status, billing := doJSON(t, http.MethodGet, ts.URL+"/api/billing/me", token)
-				if status != http.StatusOK || billing["credits"].(map[string]any)["trialBalance"] != float64(0) {
-					t.Fatalf("failed claim must roll back credits: %d %v", status, billing)
-				}
-			}
-			if name == "late" {
-				deletionSQL(t, db, `CREATE TRIGGER association_unavailable BEFORE UPDATE OF wechat_trial_identity_hmac ON users
-					BEGIN SELECT RAISE(ABORT, 'association unavailable'); END`)
-				token = verified
-			}
-			assertWeChatClaim(t, ts.URL, token, code, wantBonus)
-			if name == "late" {
-				deletionSQL(t, db, "DROP TRIGGER association_unavailable")
-				if status, me := doJSON(t, http.MethodGet, ts.URL+"/api/me", token); status != http.StatusOK {
-					t.Fatalf("retry association: %d %v", status, me)
-				}
-				deletionCount(t, db, "SELECT count(*) FROM users WHERE auth_subject = 'late' AND wechat_trial_identity_hmac IS NOT NULL", 1)
-			}
-			effects, pool := wechatPaymentFixture(name, id)
-			applier := repo.WebhookEffects{Referral: newReferralPolicy(cfg)}
-			if err := db.Transaction(func(tx *gorm.DB) error {
-				return applier.Apply(tx, webhookevent.Scope{AccountID: "acct_test", EventID: "evt_" + name}, effects)
-			}); err != nil {
-				t.Fatal(err)
-			}
-			wantStatus, wantReward := referral.StatusNoReward, int64(0)
-			if name == "eligible" {
-				wantStatus, wantReward = referral.StatusPending, 100
-			}
-			row, found, err := (refadapters.Referrals{}).Get(context.Background(), id)
-			if err != nil || !found || row.Code != code || row.RewardsBlocked != (wantBonus == 0) || row.Status != wantStatus || row.RewardAmount != wantReward {
-				t.Fatalf("referral after payment: %+v, found %v, err %v", row, found, err)
-			}
-			status, billing := doJSON(t, http.MethodGet, ts.URL+"/api/billing/me", token)
-			if status != http.StatusOK || billing["credits"].(map[string]any)[pool] != float64(500) ||
-				billing["credits"].(map[string]any)["trialBalance"] != wantTrial {
-				t.Fatalf("billing: %d %v, want purchased 500 and trial %v", status, billing, wantTrial)
-			}
+	t.Run("unassociated", func(t *testing.T) {
+		token := signLogtoTrialToken(t, issuer, "unassociated", nil)
+		status, body := doJSON(t, http.MethodGet, ts.URL+"/api/me", token)
+		assertProvisioningFailure(t, status, body, http.StatusForbidden, "wechat_identity_required")
+		var users int64
+		if err := db.Table("users").Where("auth_subject = ?", "unassociated").Count(&users).Error; err != nil || users != 0 {
+			t.Fatalf("users = %d, %v", users, err)
+		}
+		deletionCount(t, db, "SELECT count(*) FROM referrals", 0)
+		deletionCount(t, db, "SELECT count(*) FROM credit_accounts WHERE user_id NOT IN (SELECT id FROM users WHERE auth_subject = 'referrer')", 0)
+	})
+	t.Run("late", func(t *testing.T) {
+		now := time.Now()
+		if err := db.Exec("INSERT INTO users (id, auth_subject, email, name, status, created_at, updated_at, last_login_time) VALUES ('late-user', 'late', 'late@example.com', 'Late', 'active', ?, ?, ?)", now, now, now).Error; err != nil {
+			t.Fatal(err)
+		}
+		deletionSQL(t, db, `CREATE TRIGGER association_unavailable BEFORE UPDATE OF wechat_trial_identity_hmac ON users
+			BEGIN SELECT RAISE(ABORT, 'association unavailable'); END`)
+		t.Cleanup(func() {
+			deletionSQL(t, db, "DROP TRIGGER IF EXISTS association_unavailable")
 		})
+		token := signLogtoTrialToken(t, issuer, "late", "oUnion-late")
+		status, me := doJSON(t, http.MethodGet, ts.URL+"/api/me", token)
+		if status != http.StatusOK || me["id"] != "late-user" {
+			t.Fatalf("sign-in with a blocked association: %d %v", status, me)
+		}
+		assertWeChatClaim(t, ts.URL, token, code, 0)
+		deletionSQL(t, db, "DROP TRIGGER association_unavailable")
+		if status, me := doJSON(t, http.MethodGet, ts.URL+"/api/me", token); status != http.StatusOK {
+			t.Fatalf("retry association: %d %v", status, me)
+		}
+		deletionCount(t, db, "SELECT count(*) FROM users WHERE auth_subject = 'late' AND wechat_trial_identity_hmac IS NOT NULL", 1)
+		assertWeChatReferralPayment(t, cfg, db, ts.URL, token, "late", "late-user", code, 0, 0, referral.StatusNoReward, 0)
+	})
+	t.Run("eligible", func(t *testing.T) {
+		token := signLogtoTrialToken(t, issuer, "eligible", "oUnion-eligible")
+		status, me := doJSON(t, http.MethodGet, ts.URL+"/api/me", token)
+		if status != http.StatusOK {
+			t.Fatalf("provisioning: %d %v", status, me)
+		}
+		id := me["id"].(string)
+		deletionSQL(t, db, `CREATE TRIGGER referral_unavailable BEFORE INSERT ON referrals
+			BEGIN SELECT RAISE(ABORT, 'referral unavailable'); END`)
+		t.Cleanup(func() {
+			deletionSQL(t, db, "DROP TRIGGER IF EXISTS referral_unavailable")
+		})
+		status, claim := doJSONBody(t, http.MethodPost, ts.URL+"/api/referral/claim", token, map[string]string{"code": code})
+		if status != http.StatusInternalServerError {
+			t.Fatalf("failed referral write: %d %v", status, claim)
+		}
+		deletionSQL(t, db, "DROP TRIGGER referral_unavailable")
+		status, billing := doJSON(t, http.MethodGet, ts.URL+"/api/billing/me", token)
+		if status != http.StatusOK || billing["credits"].(map[string]any)["trialBalance"] != float64(100) {
+			t.Fatalf("failed claim must keep the creation trial: %d %v", status, billing)
+		}
+		assertWeChatClaim(t, ts.URL, token, code, 100)
+		assertWeChatReferralPayment(t, cfg, db, ts.URL, token, "eligible", id, code, 100, 200, referral.StatusPending, 100)
+	})
+}
+
+func assertWeChatReferralPayment(t *testing.T, cfg *config.Config, db *gorm.DB, base, token, name, id, code string, wantBonus, wantTrial float64, wantStatus referral.Status, wantReward int64) {
+	t.Helper()
+	effects, pool := wechatPaymentFixture(name, id)
+	applier := repo.WebhookEffects{Referral: newReferralPolicy(cfg)}
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		return applier.Apply(tx, webhookevent.Scope{AccountID: "acct_test", EventID: "evt_" + id}, effects)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	row, found, err := (refadapters.Referrals{}).Get(context.Background(), id)
+	if err != nil || !found || row.Code != code || row.RewardsBlocked != (wantBonus == 0) || row.Status != wantStatus || row.RewardAmount != wantReward {
+		t.Fatalf("referral after payment: %+v, found %v, err %v", row, found, err)
+	}
+	status, billing := doJSON(t, http.MethodGet, base+"/api/billing/me", token)
+	if status != http.StatusOK || billing["credits"].(map[string]any)[pool] != float64(500) ||
+		billing["credits"].(map[string]any)["trialBalance"] != wantTrial {
+		t.Fatalf("billing: %d %v, want purchased 500 and trial %v", status, billing, wantTrial)
 	}
 }
 

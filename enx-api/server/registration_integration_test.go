@@ -60,6 +60,7 @@ type registrationFixture struct {
 	logs       bytes.Buffer
 	token      string
 	adminToken string
+	issuer     *clerktest.ES384Issuer
 	cfg        *config.Config
 	metrics    *metrics.Metrics
 }
@@ -69,6 +70,10 @@ func newRegistrationFixture(t *testing.T) *registrationFixture {
 }
 
 func newRegistrationFixtureFor(t *testing.T, provider, mode string) *registrationFixture {
+	return newRegistrationFixtureIssuer(t, provider, mode, "")
+}
+
+func newRegistrationFixtureIssuer(t *testing.T, provider, mode, registrationIssuer string) *registrationFixture {
 	jwks := clerktest.NewEnv(t)
 	cfg := registrationTestConfig()
 	cfg.Clerk = jwks.Config()
@@ -83,8 +88,12 @@ func newRegistrationFixtureFor(t *testing.T, provider, mode string) *registratio
 	if provider == "logto" {
 		issuer := clerktest.NewES384Issuer(t)
 		logtoConfig(cfg, issuer)
+		f.issuer = issuer
+		if registrationIssuer != "" {
+			cfg.Account.RegistrationApps[0].Issuer = registrationIssuer
+		}
 		f.token = signLogtoToken(t, issuer, registrationSubject, jwt.MapClaims{"email": "", "wechat_unionid": "test-union"})
-		f.adminToken = signLogtoTrialToken(t, issuer, adminSub, nil)
+		f.adminToken = signLogtoTrialToken(t, issuer, adminSub, "admin-union")
 	}
 	f.now.Store(time.Now().Unix())
 	f.db.Logger = gormlog.New(log.New(&f.logs, "", 0), gormlog.Config{LogLevel: gormlog.Info})
@@ -109,7 +118,7 @@ func (f *registrationFixture) start() account.RegistrationBinding {
 	start := <-f.started
 	if start.Attempt == "" || start.Correlation == "" || start.Attempt == start.Correlation ||
 		body["attempt"] != start.Attempt || body["expires_at"] != float64(start.ExpiresAt) ||
-		start.Scope.Issuer != "https://registration.example.test" || start.Scope.Deployment != "test" {
+		start.Scope.Issuer != f.cfg.Account.RegistrationApps[0].Issuer || start.Scope.Deployment != "test" {
 		f.t.Fatalf("start handoff scope or credentials invalid")
 	}
 	return account.RegistrationBinding{Attempt: start.Attempt, Correlation: start.Correlation, Scope: start.Scope, Transaction: "provider-transaction"}
@@ -643,7 +652,7 @@ func TestRegistrationMethodStaysWithTheWinningAccount(t *testing.T) {
 					subject = "subject-absent"
 				}
 				binding := f.start()
-				id := f.redeem(f.evidence(binding, f.complete(binding, account.VerifiedRegistrationIdentity{Subject: subject, Method: method})))
+				id := f.redeem(f.evidence(binding, f.complete(binding, account.VerifiedRegistrationIdentity{Subject: subject, Method: method, WeChatUnionID: "u-" + subject})))
 				want := ""
 				if method == "wechat" {
 					want = "wechat"
@@ -657,7 +666,7 @@ func TestRegistrationMethodStaysWithTheWinningAccount(t *testing.T) {
 		f := newRegistrationFixtureFor(t, "logto", config.ProvisioningLegacy)
 		binding := f.start()
 		evidence := f.evidence(binding, f.complete(binding, account.VerifiedRegistrationIdentity{
-			Subject: registrationSubject, Name: "Ada", Method: "wechat",
+			Subject: registrationSubject, Name: "Ada", Method: "wechat", WeChatUnionID: "test-union",
 		}))
 		id := f.redeem(evidence)
 		assertStoredRegistrationMethod(t, f.db, id, "wechat")
@@ -667,9 +676,10 @@ func TestRegistrationMethodStaysWithTheWinningAccount(t *testing.T) {
 		assertStoredRegistrationMethod(t, f.db, id, "wechat")
 		users := accountadapters.NewUsers(f.db)
 		hmac, err := users.WeChatTrialIdentityHMAC(context.Background(), id)
-		if err != nil || hmac != nil {
-			t.Fatalf("before linking, WeChat trial identity = %v, %v", hmac, err)
+		if err != nil || hmac == nil || *hmac == "" {
+			t.Fatalf("redeem stored no WeChat trial identity: %v, %v", hmac, err)
 		}
+		storedHMAC := *hmac
 		status, me := doJSON(t, http.MethodGet, f.url+"/api/me", f.token)
 		if status != http.StatusOK || me["id"] != id {
 			t.Fatalf("later sign-in = %d %v", status, me)
@@ -678,8 +688,8 @@ func TestRegistrationMethodStaysWithTheWinningAccount(t *testing.T) {
 			t.Fatalf("GET /api/me includes registrationMethod: %v", me)
 		}
 		hmac, err = users.WeChatTrialIdentityHMAC(context.Background(), id)
-		if err != nil || hmac == nil || *hmac == "" {
-			t.Fatalf("later sign-in did not link the WeChat trial identity: %v, %v", hmac, err)
+		if err != nil || hmac == nil || *hmac != storedHMAC {
+			t.Fatalf("later sign-in changed the WeChat trial identity: got %v, %v; want %s", hmac, err, storedHMAC)
 		}
 		assertStoredRegistrationMethod(t, f.db, id, "wechat")
 		plain := f.start()
@@ -724,10 +734,10 @@ func TestRegistrationMethodStaysWithTheWinningAccount(t *testing.T) {
 		const wechatName = "Wei Chen"
 		const plainName = "Pat Lee"
 		wechat := f.evidence(withMethod, f.complete(withMethod, account.VerifiedRegistrationIdentity{
-			Subject: registrationSubject, Name: wechatName, Method: "wechat",
+			Subject: registrationSubject, Name: wechatName, Method: "wechat", WeChatUnionID: "test-union",
 		}))
 		plain := f.evidence(withoutMethod, f.complete(withoutMethod, account.VerifiedRegistrationIdentity{
-			Subject: registrationSubject, Name: plainName,
+			Subject: registrationSubject, Name: plainName, WeChatUnionID: "test-union",
 		}))
 		type reply struct {
 			status int
