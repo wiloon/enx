@@ -265,7 +265,7 @@ for (const { path, selector, word, paginated, spread } of cases) {
       const posts = await pinHttp(context, true)
       const pin = panel.getByRole('button', { name: 'Pin', exact: true })
       await pin.click()
-      await expect(panel.getByText('Unpin a sentence from this book, then try again.')).toBeVisible()
+      await expect(panel.getByText('Pin limit reached for this book. Unpin a sentence and try again.')).toBeVisible()
       await pin.click()
       await expect(panel.getByRole('button', { name: 'Pinned', exact: true })).toBeDisabled()
       const requests = await posts()
