@@ -129,8 +129,7 @@ func registrationCookie(attempt string) string { return "__Host-enx-registration
 
 func registrationBrowser(website, attemptParam string, handle func(*gin.Context, string, string) bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Header("Cache-Control", "no-store")
-		c.Header("Referrer-Policy", "no-referrer")
+		registrationReturnHeaders(c)
 		origin := c.GetHeader("Origin")
 		site := c.GetHeader("Sec-Fetch-Site")
 		crossOrigin := site == "cross-site" || site == "same-site"
@@ -143,6 +142,11 @@ func registrationBrowser(website, attemptParam string, handle func(*gin.Context,
 		}
 		registrationFailure(c, http.StatusForbidden, "registration_confirmation_invalid", "Registration confirmation is invalid. Restart registration.")
 	}
+}
+
+func registrationReturnHeaders(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Referrer-Policy", "no-referrer")
 }
 
 func registerLogtoReturn(router gin.IRouter, registrations *account.Registrations, logto *adapters.LogtoRegistration) {
@@ -185,14 +189,19 @@ func registerClerkReturn(router gin.IRouter, registrations *account.Registration
 		c.Redirect(http.StatusSeeOther, website+path+"?attempt="+url.QueryEscape(id))
 		return true
 	}))
-	router.GET("/clerk/completion", registrationBrowser(website, "attempt", func(c *gin.Context, id, correlation string) bool {
+	requireWebsiteSession := func(c *gin.Context) {
 		subject := websiteSubject(c.GetHeader("Authorization"), website)
 		if subject == "" {
+			registrationReturnHeaders(c)
 			registrationFailure(c, http.StatusUnauthorized, "registration_session_required", "Sign in to continue registration.")
-			return true
+			c.Abort()
+			return
 		}
+		c.Set("auth_subject", subject)
+	}
+	router.GET("/clerk/completion", requireWebsiteSession, registrationBrowser(website, "attempt", func(c *gin.Context, id, correlation string) bool {
 		attempt, err := clerk.Return(c.Request.Context(), registrations, id, correlation)
-		if err != nil || attempt.Identity.Subject != subject || attempt.Confirmation == "" {
+		if err != nil || attempt.Identity.Subject != c.GetString("auth_subject") || attempt.Confirmation == "" {
 			return false
 		}
 		c.JSON(http.StatusOK, gin.H{"attempt": id, "confirmation": attempt.Confirmation, "expires_at": attempt.ExpiresAt})

@@ -155,6 +155,7 @@ func TestClerkRegistrationCompletesThroughWebsite(t *testing.T) {
 	}
 	wantStatus(t, completion(nil, session), http.StatusForbidden)
 	wantStatus(t, completion(cookie), http.StatusUnauthorized)
+	wantStatus(t, completion(nil), http.StatusUnauthorized)
 	wantStatus(t, completion(cookie, keys.SignSessionToken(t, jwt.MapClaims{"sub": "other-user"})), http.StatusForbidden)
 	for _, claims := range []jwt.MapClaims{
 		{"azp": "https://other.example"}, {"azp": nil}, {"iss": "https://other.example"}, {"exp": nil}, {"exp": time.Now().Add(-time.Second).Unix()},
