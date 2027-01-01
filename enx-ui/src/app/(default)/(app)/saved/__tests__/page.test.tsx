@@ -103,7 +103,11 @@ it('removes a page from the list once it is deleted', async () => {
 })
 
 it.each([
-  [500, 'could not delete the page', `Could not delete the link. ${supportHint}`],
+  [
+    500,
+    'could not delete the page',
+    `Could not delete the link. ${supportHint}`,
+  ],
   [404, 'saved page not found', 'Saved link not found'],
   [
     404,

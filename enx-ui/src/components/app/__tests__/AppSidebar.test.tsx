@@ -75,9 +75,10 @@ it.each(['desktop', 'drawer'])(
       'zh'
     )
 
-    expect(
-      screen.getByRole('link', { name: 'Saved Links' })
-    ).toHaveAttribute('href', '/saved')
+    expect(screen.getByRole('link', { name: 'Saved Links' })).toHaveAttribute(
+      'href',
+      '/saved'
+    )
     expect(
       screen.getByRole('link', { name: 'Account Preferences', current: 'page' })
     ).toHaveAttribute('href', '/settings')
