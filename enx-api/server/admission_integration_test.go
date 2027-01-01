@@ -180,7 +180,7 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 				f := newAdmissionFixture(t)
 				evidence := f.identityEvidence(subject, unionID)
 				f.redeem(evidence)
-				before := admissionState(t, f.db)
+				before := dormantAdmissionState(t, f.db)
 				if err := tc.deny(f); err != nil {
 					t.Fatal(err)
 				}
@@ -194,9 +194,9 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 	t.Run("denied stored association", func(t *testing.T) {
 		f := newAdmissionFixture(t)
 		const subject = "stored-denied"
-		id, _ := assertAdmissionSignedIn(t, f, signLogtoToken(t, f.issuer, subject, jwt.MapClaims{"name": "Original", "wechat_unionid": "denied-stored"}))
+		assertAdmissionSignedIn(t, f, signLogtoToken(t, f.issuer, subject, jwt.MapClaims{"name": "Original", "wechat_unionid": "denied-stored"}))
 		evidence := f.identityEvidence(subject, "valid-other")
-		before := admissionState(t, f.db)
+		before := dormantAdmissionState(t, f.db)
 		if err := admissionGuards(f).BanIdentity(context.Background(), "denied-stored"); err != nil {
 			t.Fatal(err)
 		}
@@ -205,7 +205,6 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 		assertProvisioningFailure(t, status, body, http.StatusForbidden, "account_disabled")
 		status, body = f.requestRedemption(f.url, "logto", evidence)
 		assertRegistrationFailure(t, status, body, http.StatusForbidden, "account_disabled")
-		assertStoredName(t, f.db, id, "Original")
 		assertAdmissionState(t, f.db, before)
 	})
 
@@ -219,39 +218,33 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 			t.Fatal(err)
 		}
 		evidence := f.identityEvidence(subject, "")
+		before := dormantAdmissionState(t, f.db)
 		token := signLogtoTrialToken(t, f.issuer, subject, nil)
 		status, body := doJSON(t, http.MethodGet, f.url+"/api/me", token)
 		assertProvisioningFailure(t, status, body, http.StatusForbidden, "wechat_identity_required")
 		status, body = f.requestRedemption(f.url, "logto", evidence)
 		assertRegistrationFailure(t, status, body, http.StatusForbidden, "wechat_identity_required")
-		var topup int64
-		assertStoredName(t, f.db, "unassociated-user", "Kept")
-		if err := f.db.Raw("SELECT topup_balance FROM credit_accounts WHERE user_id = 'unassociated-user'").Row().Scan(&topup); err != nil || topup != 25 {
-			t.Fatalf("topup = %d, %v", topup, err)
-		}
-		hmac, err := accountadapters.NewUsers(f.db).WeChatTrialIdentityHMAC(context.Background(), "unassociated-user")
-		if err != nil || hmac != nil {
-			t.Fatalf("association = %v, %v", hmac, err)
-		}
-		deletionCount(t, f.db, "SELECT count(*) FROM registration_consumptions", 0)
+		assertAdmissionState(t, f.db, before)
 	})
 
 	t.Run("denied token union", func(t *testing.T) {
 		f := newAdmissionFixture(t)
 		const subject = "either-subject"
-		id, _ := assertAdmissionSignedIn(t, f, signLogtoToken(t, f.issuer, subject, jwt.MapClaims{"name": "Original", "wechat_unionid": "either-stored"}))
+		assertAdmissionSignedIn(t, f, signLogtoToken(t, f.issuer, subject, jwt.MapClaims{"name": "Original", "wechat_unionid": "either-stored"}))
+		before := dormantAdmissionState(t, f.db)
 		if err := admissionGuards(f).BanIdentity(context.Background(), "either-token"); err != nil {
 			t.Fatal(err)
 		}
 		denied := signLogtoToken(t, f.issuer, subject, jwt.MapClaims{"name": "Mutated", "wechat_unionid": "either-token"})
 		status, body := doJSON(t, http.MethodGet, f.url+"/api/me", denied)
 		assertProvisioningFailure(t, status, body, http.StatusForbidden, "account_disabled")
-		assertStoredName(t, f.db, id, "Original")
+		assertAdmissionState(t, f.db, before)
 	})
 
 	t.Run("read failure", func(t *testing.T) {
 		f := newAdmissionFixture(t)
-		id, _ := assertAdmissionSignedIn(t, f, signLogtoToken(t, f.issuer, "read-subject", jwt.MapClaims{"name": "Original", "wechat_unionid": "read-union"}))
+		assertAdmissionSignedIn(t, f, signLogtoToken(t, f.issuer, "read-subject", jwt.MapClaims{"name": "Original", "wechat_unionid": "read-union"}))
+		before := dormantAdmissionState(t, f.db)
 		if err := f.db.Migrator().DropTable("deleted_logto_subjects"); err != nil {
 			t.Fatal(err)
 		}
@@ -263,9 +256,7 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 		evidence := f.identityEvidence("read-other", "read-other-union")
 		status, body = f.requestRedemption(f.url, "logto", evidence)
 		assertRegistrationFailure(t, status, body, http.StatusInternalServerError, "internal_error")
-		assertStoredName(t, f.db, id, "Original")
-		deletionCount(t, f.db, "SELECT count(*) FROM users", 1)
-		deletionCount(t, f.db, "SELECT count(*) FROM registration_consumptions", 0)
+		assertAdmissionState(t, f.db, before)
 	})
 
 	// Each route gets its own fixture, and the deletion lands after the route's
@@ -335,14 +326,6 @@ func assertAdmissionSignedIn(t *testing.T, f *registrationFixture, token string)
 	return id, me
 }
 
-func assertStoredName(t *testing.T, db *gorm.DB, id, want string) {
-	t.Helper()
-	var name string
-	if err := db.Raw("SELECT name FROM users WHERE id = ?", id).Row().Scan(&name); err != nil || name != want {
-		t.Fatalf("name = %s, %v", name, err)
-	}
-}
-
 func assertAdmissionDenied(t *testing.T, f *registrationFixture, subject, unionID, evidence, code string) {
 	t.Helper()
 	token := signLogtoTrialToken(t, f.issuer, subject, unionID)
@@ -378,10 +361,21 @@ func admissionState(t *testing.T, db *gorm.DB) admissionRows {
 		(SELECT count(*) FROM wechat_trial_grants) AS grants,
 		(SELECT coalesce(sum(trial_balance), 0) FROM credit_accounts) AS trial_balance,
 		(SELECT coalesce(sum(topup_balance), 0) FROM credit_accounts) AS topup_balance,
-		(SELECT group_concat(id || ':' || name || ':' || email) FROM users) AS profiles`).Scan(&got).Error; err != nil {
+		(SELECT group_concat(quote(id) || quote(name) || quote(email) || quote(last_login_time) ||
+			quote(updated_at) || quote(wechat_trial_identity_hmac)) FROM users) AS profiles`).Scan(&got).Error; err != nil {
 		t.Fatal(err)
 	}
 	return got
+}
+
+// dormantAdmissionState ages every last login first, so an admitted request
+// would rewrite it.
+func dormantAdmissionState(t *testing.T, db *gorm.DB) admissionRows {
+	t.Helper()
+	if err := db.Exec("UPDATE users SET last_login_time = ?", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)).Error; err != nil {
+		t.Fatal(err)
+	}
+	return admissionState(t, db)
 }
 
 func assertAdmissionState(t *testing.T, db *gorm.DB, want admissionRows) {
