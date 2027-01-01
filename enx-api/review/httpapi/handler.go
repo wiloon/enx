@@ -18,8 +18,8 @@ import (
 
 // Service is the slice of review.Service the handler uses.
 type Service interface {
-	Candidates(ctx context.Context, userID string) ([]review.Candidate, error)
-	Answer(ctx context.Context, userID, wordID string, rating review.Rating) (due time.Time, err error)
+	Candidates(ctx context.Context, userID string, dailyLimit int) ([]review.Candidate, *review.Allowance, error)
+	Answer(ctx context.Context, userID, wordID string, rating review.Rating, dailyLimit int) (review.AnswerResult, error)
 }
 
 // Resolver turns a candidate into a definition without metering.
@@ -30,16 +30,17 @@ type Resolver interface {
 
 // Handler serves GET /api/me/review/session and POST /api/me/review/answers.
 type Handler struct {
-	svc       Service
-	resolve   Resolver
-	languages dictionary.ExplanationLanguages
-	tiers     dictionary.QuotaTierSource
+	svc            Service
+	resolve        Resolver
+	languages      dictionary.ExplanationLanguages
+	tiers          dictionary.QuotaTierSource
+	freeDailyLimit int
 }
 
 // NewHandler wires the review HTTP API. languages and tiers may be nil only
 // in tests that replace them before serving.
-func NewHandler(svc Service, resolve Resolver, languages dictionary.ExplanationLanguages, tiers dictionary.QuotaTierSource) *Handler {
-	return &Handler{svc: svc, resolve: resolve, languages: languages, tiers: tiers}
+func NewHandler(svc Service, resolve Resolver, languages dictionary.ExplanationLanguages, tiers dictionary.QuotaTierSource, freeDailyLimit int) *Handler {
+	return &Handler{svc: svc, resolve: resolve, languages: languages, tiers: tiers, freeDailyLimit: freeDailyLimit}
 }
 
 type cardJSON struct {
@@ -54,20 +55,18 @@ type cardJSON struct {
 }
 
 // Session returns up to 20 due-or-new cards with definitions in the user's
-// explanation language. Paid tier only (ADR-143); TierUnknown is allowed.
+// explanation language, capped by the remaining daily allowance (ADR-177).
 func (h *Handler) Session(c *gin.Context) {
 	userID, ok := middleware.RequireUserID(c, "Unauthorized")
 	if !ok {
-		return
-	}
-	if !h.requirePaid(c, userID) {
 		return
 	}
 	lang, ok := h.explanationLanguage(c, userID)
 	if !ok {
 		return
 	}
-	candidates, err := h.svc.Candidates(c.Request.Context(), userID)
+	ctx := c.Request.Context()
+	candidates, allowance, err := h.svc.Candidates(ctx, userID, h.dailyLimit(ctx, userID))
 	if err != nil {
 		logger.Errorf("review session: list candidates for %s: %v", userID, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Review is temporarily unavailable."})
@@ -77,17 +76,24 @@ func (h *Handler) Session(c *gin.Context) {
 	if lang == dictionary.LanguageEnglish {
 		english = h.resolve.StoredEnglishFor(userID)
 	}
-	cards := make([]cardJSON, 0, min(len(candidates), review.SessionLimit))
+	limit := review.SessionLimit
+	if allowance != nil {
+		limit = min(limit, allowance.Remaining)
+	}
+	cards := make([]cardJSON, 0, min(len(candidates), limit))
+	ready := 0
 	for _, cand := range candidates {
-		card, ok := h.sessionCard(c.Request.Context(), cand, userID, lang, english)
+		card, ok := h.sessionCard(ctx, cand, userID, lang, english)
 		if ok {
-			cards = append(cards, card)
-			if len(cards) == review.SessionLimit {
-				break
+			ready++
+			if len(cards) < limit {
+				cards = append(cards, card)
 			}
 		}
 	}
-	c.JSON(http.StatusOK, gin.H{"cards": cards})
+	body := gin.H{"cards": cards, "ready": ready}
+	addAllowance(body, allowance)
+	c.JSON(http.StatusOK, body)
 }
 
 func (h *Handler) sessionCard(ctx context.Context, cand review.Candidate, userID string, lang dictionary.Language, english *dictionary.StoredEnglish) (cardJSON, bool) {
@@ -124,9 +130,6 @@ func (h *Handler) Answer(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if !h.requirePaid(c, userID) {
-		return
-	}
 	var body answerBody
 	if err := c.ShouldBindJSON(&body); err != nil || body.WordID == "" {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_body", "message": "Send wordId and rating."})
@@ -137,10 +140,15 @@ func (h *Handler) Answer(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "code": "invalid_rating", "message": "Rating must be again, hard, good or easy."})
 		return
 	}
-	due, err := h.svc.Answer(c.Request.Context(), userID, body.WordID, rating)
+	ctx := c.Request.Context()
+	result, err := h.svc.Answer(ctx, userID, body.WordID, rating, h.dailyLimit(ctx, userID))
 	switch {
 	case err == nil:
-		c.JSON(http.StatusOK, gin.H{"wordId": body.WordID, "due": due.UTC().Format(time.RFC3339)})
+		response := gin.H{"wordId": body.WordID, "due": result.Due.UTC().Format(time.RFC3339)}
+		addAllowance(response, result.Allowance)
+		c.JSON(http.StatusOK, response)
+	case errors.Is(err, review.ErrDailyLimitReached):
+		c.JSON(http.StatusTooManyRequests, gin.H{"success": false, "code": "review_daily_limit_reached", "message": "You've reached today's review limit."})
 	case errors.Is(err, review.ErrWordGone):
 		c.JSON(http.StatusNotFound, gin.H{"success": false, "code": "not_found", "message": "That word was not found."})
 	case errors.Is(err, review.ErrNotDue):
@@ -151,17 +159,19 @@ func (h *Handler) Answer(c *gin.Context) {
 	}
 }
 
-func (h *Handler) requirePaid(c *gin.Context, userID string) bool {
-	tier, _ := dictionary.QuotaTierOf(c.Request.Context(), h.tiers, userID)
-	if tier != dictionary.TierFree {
-		return true
+func (h *Handler) dailyLimit(ctx context.Context, userID string) int {
+	tier, _ := dictionary.QuotaTierOf(ctx, h.tiers, userID)
+	if tier == dictionary.TierFree {
+		return h.freeDailyLimit
 	}
-	c.JSON(http.StatusForbidden, gin.H{
-		"success": false,
-		"code":    "not_entitled",
-		"message": "Review is available with a subscription or a credit balance.",
-	})
-	return false
+	return 0
+}
+
+func addAllowance(body gin.H, allowance *review.Allowance) {
+	if allowance != nil {
+		body["dailyLimit"] = allowance.DailyLimit
+		body["remaining"] = allowance.Remaining
+	}
 }
 
 func (h *Handler) explanationLanguage(c *gin.Context, userID string) (dictionary.Language, bool) {

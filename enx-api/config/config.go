@@ -52,6 +52,7 @@ type Config struct {
 	Credits   Credits   `mapstructure:"credits"`
 	RateLimit RateLimit `mapstructure:"rate-limit"`
 	Feedback  Feedback  `mapstructure:"feedback"`
+	Review    Review    `mapstructure:"review"`
 	// AnonymousLookup is click-to-lookup without an account (ADR-095).
 	AnonymousLookup AnonymousLookup `mapstructure:"anonymous-lookup"`
 	Stats           Stats           `mapstructure:"stats"`
@@ -585,6 +586,11 @@ type RateLimit struct {
 	Burst             int     `mapstructure:"burst"`
 }
 
+// Review sets the free tier's daily review limit (ADR-177).
+type Review struct {
+	FreeDailyLimit int `mapstructure:"free-daily-limit"`
+}
+
 // Feedback guards user feedback (ADR-076 Decision 5): DailyLimit is how many
 // new records one user may submit per UTC day, all kinds together.
 type Feedback struct {
@@ -985,6 +991,7 @@ func (c *Config) Validate() error {
 		positive("rate-limit.burst", rl.Burst > 0)
 	}
 	positive("feedback.daily-limit", c.Feedback.DailyLimit > 0)
+	positive("review.free-daily-limit", c.Review.FreeDailyLimit > 0)
 	positive("anonymous-lookup.device-daily-limit", c.AnonymousLookup.DeviceDailyLimit > 0)
 	positive("anonymous-lookup.ip-daily-limit", c.AnonymousLookup.IPDailyLimit > 0)
 
@@ -1142,6 +1149,7 @@ func defaults() map[string]any {
 	// New user feedback records per user per UTC day, all kinds together
 	// (ADR-076 Decision 5): a guard against flooding, never hit in normal use.
 	set("feedback.daily-limit", 50)
+	set("review.free-daily-limit", 10)
 
 	// Anonymous lookup (ADR-095 Decision 5): on, with the starting daily
 	// limits per device and per IP, to be tuned from real use.
@@ -1343,7 +1351,8 @@ var envBindings = map[string]string{
 	"rate-limit.requests-per-second": "RATE_LIMIT_REQUESTS_PER_SECOND",
 	"rate-limit.burst":               "RATE_LIMIT_BURST",
 
-	"feedback.daily-limit": "FEEDBACK_DAILY_LIMIT",
+	"feedback.daily-limit":    "FEEDBACK_DAILY_LIMIT",
+	"review.free-daily-limit": "REVIEW_FREE_DAILY_LIMIT",
 
 	"anonymous-lookup.enabled":            "ANONYMOUS_LOOKUP_ENABLED",
 	"anonymous-lookup.device-daily-limit": "ANONYMOUS_LOOKUP_DEVICE_DAILY_LIMIT",

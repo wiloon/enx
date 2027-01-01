@@ -77,6 +77,8 @@ var (
 	ErrNotDue = errors.New("review: word is not due")
 	// ErrWordGone: wordID names no live words row.
 	ErrWordGone = errors.New("review: word not found")
+	// ErrDailyLimitReached means the day's free review allowance is exhausted.
+	ErrDailyLimitReached = errors.New("review: daily limit reached")
 )
 
 // State is one user's review state for one word. Phase is go-fsrs's card
@@ -110,7 +112,7 @@ type Log struct {
 	Rescheduled *bool
 }
 
-// Tx reads and writes one user's word inside a transaction.
+// Tx reads and writes review data within one transaction.
 type Tx interface {
 	// Word is the user's query count and known flag for the word; zero and
 	// false when the user has never looked it up or marked it.
@@ -123,6 +125,7 @@ type Tx interface {
 	State(userID, wordID string) (state State, found bool, err error)
 	SaveState(state State) error
 	AddLog(entry Log) error
+	CountAnswers(userID string, from, until time.Time) (int, error)
 	// LiveWord reports whether wordID is a live words row.
 	LiveWord(wordID string) (found bool, err error)
 }
@@ -151,6 +154,7 @@ type Candidate struct {
 type Store interface {
 	Transact(ctx context.Context, fn func(Tx) error) error
 	Schedules(ctx context.Context, userID string) ([]ScheduleRow, error)
+	ReadAnswerCount(ctx context.Context, userID string, from, until time.Time) (int, error)
 }
 
 // Service records memory signals.
@@ -238,20 +242,49 @@ func (s *Service) SetKnown(ctx context.Context, userID, wordID string, known boo
 // Candidates returns eligible words for userID: due words most
 // overdue first, then review-list words with no state, most recently looked
 // up first. Known words and states that are not due are excluded.
-func (s *Service) Candidates(ctx context.Context, userID string) ([]Candidate, error) {
+// When dailyLimit is positive, Candidates also reads the day's allowance.
+func (s *Service) Candidates(ctx context.Context, userID string, dailyLimit int) ([]Candidate, *Allowance, error) {
+	at := s.now()
+	var allowance *Allowance
+	if dailyLimit > 0 {
+		from, until := utcDay(at)
+		used, err := s.store.ReadAnswerCount(ctx, userID, from, until)
+		if err != nil {
+			return nil, nil, err
+		}
+		allowance = &Allowance{DailyLimit: dailyLimit, Remaining: max(0, dailyLimit-used)}
+	}
 	rows, err := s.store.Schedules(ctx, userID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return selectCandidates(rows, s.now()), nil
+	return selectCandidates(rows, at), allowance, nil
+}
+
+// Allowance is the user's daily review limit and remaining answers.
+type Allowance struct {
+	DailyLimit int
+	Remaining  int
+}
+
+func utcDay(at time.Time) (from, until time.Time) {
+	from = at.UTC().Truncate(24 * time.Hour)
+	return from, from.Add(24 * time.Hour)
+}
+
+// AnswerResult describes the schedule and any allowance left by the write.
+type AnswerResult struct {
+	Due       time.Time
+	Allowance *Allowance
 }
 
 // Answer records one FSRS rating for wordID. The word must be a session
 // candidate right now (the session's 20-card cap aside). A candidate with no
-// state is learned as a new card. Source is always review.
-func (s *Service) Answer(ctx context.Context, userID, wordID string, rating Rating) (due time.Time, err error) {
-	at := s.now()
-	err = s.store.Transact(ctx, func(tx Tx) error {
+// state is learned as a new card. A dailyLimit of zero means unlimited.
+func (s *Service) Answer(ctx context.Context, userID, wordID string, rating Rating, dailyLimit int) (AnswerResult, error) {
+	var result AnswerResult
+	err := s.store.Transact(ctx, func(tx Tx) error {
+		at := s.now()
 		live, err := tx.LiveWord(wordID)
 		if err != nil {
 			return err
@@ -270,21 +303,32 @@ func (s *Service) Answer(ctx context.Context, userID, wordID string, rating Rati
 		if !isCandidate(known, queryCount, found, state, at) {
 			return ErrNotDue
 		}
+		if dailyLimit > 0 {
+			from, until := utcDay(at)
+			used, err := tx.CountAnswers(userID, from, until)
+			if err != nil {
+				return err
+			}
+			if used >= dailyLimit {
+				return ErrDailyLimitReached
+			}
+			result.Allowance = &Allowance{DailyLimit: dailyLimit, Remaining: dailyLimit - used - 1}
+		}
 		state.UserID, state.WordID = userID, wordID
 		state = schedule(state, at, rating)
 		if err := tx.SaveState(state); err != nil {
 			return err
 		}
-		due = state.Due
+		result.Due = state.Due
 		return tx.AddLog(Log{
 			UserID: userID, WordID: wordID, At: at,
 			Type: signalOf(rating), Source: SourceReview,
 		})
 	})
 	if err != nil {
-		return time.Time{}, err
+		return AnswerResult{}, err
 	}
-	return due, nil
+	return result, nil
 }
 
 func signalOf(rating Rating) Signal {

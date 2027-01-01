@@ -1,5 +1,11 @@
 # AI Contributions History
 
+## 2027-01-01 — Daily review limit (#2707)
+
+**Agent** — Codex
+
+**Lesson** — Take the UTC-day timestamp after SQLite admits the answer transaction. Use it for both the usage window and the log so a request waiting for the writer at midnight uses the day it can actually write.
+
 ## 2026-12-31 — Registration evidence redemption (#2555)
 
 **Agent** — Codex
