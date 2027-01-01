@@ -93,7 +93,7 @@ func newRegistrationFixtureFor(t *testing.T, provider, mode string) *registratio
 			return "https://handoff.example.test", nil
 		},
 	}, func() time.Time { return time.Unix(f.now.Load(), 0) })
-	ts := httptest.NewServer(setupRouterWithRecordingIndex(f.db, cfg, f.metrics, nil, deletionClerk{remove: func() error { return nil }}, nil, nil, nil, f.service))
+	ts := httptest.NewServer(setupRouterWithRecordingIndex(f.db, cfg, f.metrics, nil, deletionClerk{remove: func() error { return nil }}, nil, nil, nil, f.service, nil))
 	t.Cleanup(ts.Close)
 	f.url = ts.URL
 	return f

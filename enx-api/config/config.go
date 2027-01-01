@@ -302,6 +302,13 @@ type Account struct {
 	WelcomeEmailEnabled bool              `mapstructure:"welcome-email-enabled"`
 	RegistrationApps    []RegistrationApp `mapstructure:"registration-apps"`
 	ProvisioningMode    string            `mapstructure:"provisioning-mode"`
+	LogtoRegistration   LogtoRegistration `mapstructure:"logto-registration"`
+}
+
+type LogtoRegistration struct {
+	WebsiteOrigin string `mapstructure:"website-origin"`
+	ClientID      string `mapstructure:"client-id"`
+	ClientSecret  Secret `mapstructure:"client-secret"`
 }
 
 type RegistrationApp struct {
@@ -1226,11 +1233,14 @@ var envBindings = map[string]string{
 	"oidc.name-claim":                 "OIDC_NAME_CLAIM",
 	"oidc.image-url-claim":            "OIDC_IMAGE_URL_CLAIM",
 	// ADR-062 Decision 3: the trial grant record's email HMAC key.
-	"account.email-hmac-key":        "ACCOUNT_EMAIL_HMAC_KEY",
-	"account.trial-identity-mode":   "ACCOUNT_TRIAL_IDENTITY_MODE",
-	"account.welcome-email-enabled": "ACCOUNT_WELCOME_EMAIL_ENABLED",
-	"account.registration-apps":     "ACCOUNT_REGISTRATION_APPS",
-	"account.provisioning-mode":     "ACCOUNT_PROVISIONING_MODE",
+	"account.email-hmac-key":                    "ACCOUNT_EMAIL_HMAC_KEY",
+	"account.trial-identity-mode":               "ACCOUNT_TRIAL_IDENTITY_MODE",
+	"account.welcome-email-enabled":             "ACCOUNT_WELCOME_EMAIL_ENABLED",
+	"account.logto-registration.website-origin": "ACCOUNT_LOGTO_REGISTRATION_WEBSITE_ORIGIN",
+	"account.logto-registration.client-id":      "ACCOUNT_LOGTO_REGISTRATION_CLIENT_ID",
+	"account.logto-registration.client-secret":  "ACCOUNT_LOGTO_REGISTRATION_CLIENT_SECRET",
+	"account.registration-apps":                 "ACCOUNT_REGISTRATION_APPS",
+	"account.provisioning-mode":                 "ACCOUNT_PROVISIONING_MODE",
 	// Space-separated external auth subjects allowed to call POST /api/admin/*.
 	// Empty => admin endpoints are effectively off.
 	"admin.auth-subjects": "ADMIN_AUTH_SUBJECTS",

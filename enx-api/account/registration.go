@@ -31,6 +31,7 @@ type RegistrationAttempt struct {
 	Scope                               RegistrationScope
 	Transaction, Confirmation, Evidence string
 	Identity                            VerifiedRegistrationIdentity
+	Logto                               LogtoRegistrationTransaction
 }
 
 type RegistrationStore interface {
@@ -87,6 +88,35 @@ type RegistrationCredential struct {
 }
 
 var ErrRegistrationInvalid = errors.New("registration attempt invalid")
+
+// LogtoRegistrationTransaction is the server-side OAuth state for one attempt.
+type LogtoRegistrationTransaction struct {
+	State, Nonce, Verifier, ClientID, Resource, RedirectURI, Scope string
+}
+
+func (s *Registrations) PrepareLogto(ctx context.Context, binding RegistrationBinding, flow LogtoRegistrationTransaction) error {
+	return s.update(ctx, binding.Attempt, func(a *RegistrationAttempt) (bool, error) {
+		if !a.matches(binding) || flow.State != binding.Transaction || a.Logto.State != "" || a.Transaction != "" {
+			return false, ErrRegistrationInvalid
+		}
+		a.Logto = flow
+		return true, nil
+	})
+}
+
+// LogtoReturn reads a bound attempt for the original browser before exchange or delivery.
+func (s *Registrations) LogtoReturn(ctx context.Context, id, correlation string, scope RegistrationScope) (RegistrationAttempt, error) {
+	var result RegistrationAttempt
+	err := s.update(ctx, id, func(a *RegistrationAttempt) (bool, error) {
+		binding := RegistrationBinding{Attempt: id, Correlation: correlation, Transaction: a.Logto.State, Scope: scope}
+		if !a.matches(binding) || a.Transaction != binding.Transaction {
+			return false, ErrRegistrationInvalid
+		}
+		result = *a
+		return false, nil
+	})
+	return result, err
+}
 
 // Bind records which provider transaction may complete the attempt.
 func (s *Registrations) Bind(ctx context.Context, binding RegistrationBinding) error {
