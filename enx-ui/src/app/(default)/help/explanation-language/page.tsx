@@ -72,18 +72,39 @@ export default function ExplanationLanguageHelpPage() {
       </section>
       <section aria-labelledby="cards" className="space-y-4">
         <h2 id="cards" className="text-xl font-semibold">
-          How the Chrome Web Store extension uses your choice
+          Switch or save the language in the extension
         </h2>
         <p>
-          In the side panel, your next request for a sentence translation or an
-          in-context explanation uses your saved language. You can stay signed
-          in when you change it. Existing side panel cards keep the text they
-          already show.
+          The word popover can show Chinese and English definitions. When the{' '}
+          <strong>中 / EN</strong> switch appears, choose a language to look up
+          the word again in that language. The choice applies to the current
+          page only. Reloading the page clears the choice without saving it.
         </p>
         <p>
-          The word popover only displays Chinese definitions. With English
-          selected, a new word lookup shows no definition. A previously
-          looked-up word may still show its Chinese definition from the cache.
+          If you’re signed in and switch back to your saved language, that
+          clears the temporary choice. The page follows your account preference
+          right away.
+        </p>
+        <p>
+          <strong>Translate sentence</strong> in the word popover uses your
+          temporary choice while it’s active and your saved language otherwise.
+          Existing side panel cards keep the text they already show.
+        </p>
+        <p>
+          Sign in to save the language shown in the popover. When the button
+          appears, choose <strong>Always explain in English</strong> or{' '}
+          <strong>Always explain in Chinese</strong>.
+        </p>
+        <p>
+          In the extension’s <strong>Options</strong>, open{' '}
+          <strong>Explanations</strong> to set your{' '}
+          <strong>Explanation language</strong> or change{' '}
+          <strong>Show explanation language switches</strong>. Both settings
+          require an account.
+        </p>
+        <p>
+          In version 0.7.0, the word popover shows only Chinese definitions.
+          For language controls, use the website’s Settings or Word Lookup.
         </p>
       </section>
       <section aria-labelledby="source" className="space-y-4">
