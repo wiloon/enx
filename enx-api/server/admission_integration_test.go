@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +50,17 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 		status, body = f.requestRedemption(f.url, "logto", evidence)
 		assertRegistrationFailure(t, status, body, http.StatusForbidden, "registration_evidence_invalid")
 		assertAdmissionUntouched(t, f.db, 0, 0)
+	})
+
+	t.Run("redemption SQL trace omits the evidence", func(t *testing.T) {
+		f := newAdmissionFixture(t)
+		evidence := f.identityEvidence("trace-subject", "trace-union")
+		f.logs.Reset()
+		f.redeem(evidence)
+		traces := f.logs.String()
+		if !strings.Contains(traces, "FROM `registration_attempts` WHERE") || strings.Contains(traces, evidence) {
+			t.Fatal("redemption SQL trace missing or contains the evidence")
+		}
 	})
 
 	t.Run("other issuer", func(t *testing.T) {
