@@ -5,14 +5,17 @@
 //
 // resolveSiteAdapter() returns DEFAULT_ADAPTER for ordinary article sites.
 // Only X, the enx-ui Reader, the RSSX Reader, Wikipedia, Standard Ebooks,
-// AWS docs and tomeshelf (ADR-088) need their own adapter.
+// AWS docs, 163 Mail and tomeshelf (ADR-088) need their own adapter.
 
+import { isRenderedFrame } from './elementVisibility'
 import { EDITABLE_REGION_SELECTOR } from './selectionLookup'
 import type { LookupAreaOptions } from './wordProcessor'
 
 // The subset of a Location the adapters read. Both `window.location` and a
 // `URL` (from a Navigation API destination) satisfy it.
-export type PageLocation = Pick<Location, 'host' | 'hostname' | 'pathname'>
+export type PageLocation = Pick<Location, 'host' | 'hostname' | 'pathname'> & {
+  origin?: string
+}
 
 /**
  * The selected build target's own sites (targets.ts `uiOrigins` /
@@ -50,6 +53,8 @@ export interface SiteAdapter {
   pageSupport?: (location: PageLocation) => string | null
   /** Overrides getArticleNodes()'s built-in selector list when set. */
   contentSelector?: string
+  /** Limit every interaction and inferred context to the detected article. */
+  exactArticleBounds?: boolean
   /**
    * With a `contentSelector`: a page it misses becomes the whole page
    * (selection lookup only) instead of failing with `no-article-node`.
@@ -415,6 +420,49 @@ const AWS_DOCS_ADAPTER: SiteAdapter = {
   clickBinding: 'bubble',
 }
 
+// --- 163 Mail (ADR-154) -----------------------------------------------------
+
+const MAIL_163_ORIGIN = 'https://mail.163.com'
+const MAIL_163_BODY_PATH = '/js6/read/readhtml3.jsp'
+const MAIL_163_SCROLL_CONTAINER = '.frame-main-cont-body[id$="_ScrollDiv"]'
+const MAIL_163_BODY_FRAME = `${MAIL_163_SCROLL_CONTAINER} [id$="_dvContent"] > iframe[id$="_frameBody"][name$="_frameBody"]`
+
+function selectMail163Document(page: ParentNode): DiscoverySelection {
+  let selection: FrameSelection | null = null
+  for (const iframe of page.querySelectorAll<HTMLIFrameElement>(MAIL_163_BODY_FRAME)) {
+    const prefix = iframe.id.slice(0, -'_frameBody'.length)
+    const content = iframe.parentElement
+    if (
+      iframe.name !== iframe.id ||
+      content?.id !== prefix + '_dvContent' ||
+      content.closest(MAIL_163_SCROLL_CONTAINER)?.id !== prefix + '_ScrollDiv'
+    ) {
+      continue
+    }
+    const child = iframe.contentDocument
+    const location = child?.location
+    if (
+      !child ||
+      location?.origin !== MAIL_163_ORIGIN ||
+      location.pathname !== MAIL_163_BODY_PATH
+    ) continue
+    if (!isRenderedFrame(iframe)) continue
+    if (selection) return { eligible: true, selection: null }
+    selection = { iframe, document: child }
+  }
+  return { eligible: true, selection }
+}
+
+const MAIL_163_BODY_ADAPTER: SiteAdapter = {
+  ...DEFAULT_ADAPTER,
+  name: 'mail-163-body',
+  matches: location =>
+    location.origin === MAIL_163_ORIGIN && location.pathname === MAIL_163_BODY_PATH,
+  contentSelector: 'div#content.netease_mail_readhtml',
+  minTextLength: 0,
+  exactArticleBounds: true,
+}
+
 // --- tomeshelf (ADR-088) ----------------------------------------------------
 // Recognised by its generator meta on any host (self-hosted instances). Host
 // adapters above still win. Matches is never used for host resolution; the
@@ -442,6 +490,7 @@ const HOST_ADAPTERS: SiteAdapter[] = [
   WIKIPEDIA_ADAPTER,
   STANDARD_EBOOKS_ADAPTER,
   AWS_DOCS_ADAPTER,
+  MAIL_163_BODY_ADAPTER,
 ]
 
 /** The adapter's overrides for WordProcessor.findLookupArea(). */
@@ -459,6 +508,14 @@ export function resolveSiteAdapter(
   origins: SiteOrigins,
   options?: ResolveSiteAdapterOptions
 ): SiteAdapter {
+  const page = options?.page
+  if (page && location.origin === MAIL_163_ORIGIN && location.pathname === '/js6/main.jsp') {
+    return {
+      ...DEFAULT_ADAPTER,
+      name: 'mail-163',
+      resolveSelectedDocument: () => selectMail163Document(page),
+    }
+  }
   if (options?.sticky === 'tomeshelf') return tomeshelfAdapter(options?.page)
   const host =
     HOST_ADAPTERS.find(adapter => adapter.matches(location, origins)) ?? null

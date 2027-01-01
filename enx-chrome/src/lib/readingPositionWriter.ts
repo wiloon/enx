@@ -9,7 +9,6 @@ import {
   readUserBooks,
   storageKeyFor,
   storedBytes,
-  withOpened,
   withPosition,
   type AnchorRejection,
   type ReadingAnchor,
@@ -38,7 +37,6 @@ export type WriteFailure =
 type Failure<Code extends string> = { ok: false; code: Code }
 export type WriteResult = { ok: true } | Failure<WriteFailure>
 type PinFailure = WriteFailure | 'unavailable'
-export type UnpinResult = { ok: true } | Failure<PinFailure>
 export type PinResult =
   { ok: true; pinId: string } | Failure<PinFailure | 'pin-limit'>
 
@@ -151,36 +149,6 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
       account
     )
 
-  const unpin = (
-    userId: string,
-    bookKey: string,
-    id: string,
-    account: AccountFence,
-    opts: { touchRecency?: boolean } = {}
-  ) =>
-    mutate<UnpinResult>(
-      userId,
-      current => {
-        const next = opts.touchRecency
-          ? withOpened(current, bookKey, now())
-          : current.books[bookKey]
-            ? {
-                books: {
-                  ...current.books,
-                  [bookKey]: { ...current.books[bookKey] },
-                },
-              }
-            : null
-        const pins = next?.books[bookKey].pins
-        if (!next || !pins?.some(pin => pin.id === id)) {
-          return { result: { ok: false, code: 'unavailable' } }
-        }
-        next.books[bookKey].pins = pins.filter(pin => pin.id !== id)
-        return { next, result: { ok: true } }
-      },
-      account
-    )
-
   const flushOne = (id: string) => {
     const entry = pending.get(id)
     if (!entry) return
@@ -259,12 +227,7 @@ export function createReadingPositionWriter(deps: ReadingPositionWriterDeps) {
     )
   }
 
-  const readBook = async (bookKey: string, userId: string) => {
-    const books = (await readBooks(userId)).books
-    return Object.hasOwn(books, bookKey) ? books[bookKey] : undefined
-  }
-
-  return { record, flush, pin, unpin, readBook }
+  return { record, flush, pin }
 }
 
 export type ReadingPositionWriter = ReturnType<

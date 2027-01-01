@@ -113,26 +113,27 @@ function qualifies(node: Element, doc: Document): boolean {
 // they end in the whole page, layer 6 (ADR-077) gets one more try.
 export async function resolveLookupArea(
   options: LookupAreaOptions,
-  deps: LookupAreaDeps
+  deps: LookupAreaDeps,
+  page = document
 ): Promise<LookupArea> {
-  const area = WordProcessor.findLookupArea(options)
+  const area = WordProcessor.findLookupArea(options, page)
   // An adapter with its own contentSelector keeps its behaviour (ADR-010,
   // ADR-071), whole-page fallback included.
   if (
     options.contentSelector ||
     area.source !== 'whole-page' ||
-    !declaresArticle(document)
+    !declaresArticle(page)
   ) {
     return area
   }
   let node: Element | null
   try {
-    node = readabilityNode(document, await deps.loadReadability())
+    node = readabilityNode(page, await deps.loadReadability())
   } catch (error) {
     // Learning mode still opens on the whole page.
     console.warn('[ENX] layer 6 failed, using the whole page', error)
     return area
   }
-  if (!node || !qualifies(node, document)) return area
+  if (!node || !qualifies(node, page)) return area
   return { nodes: [node], source: 'article', fallback: 'json-ld-readability' }
 }

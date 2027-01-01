@@ -6200,6 +6200,42 @@ it('lets only the initiating popup document complete its captured activation', a
   expect(send).not.toHaveBeenCalled()
 })
 
+it.each<{ name: string; contextTypes: chrome.runtime.ExtensionContext['contextType'][] }>([
+  { name: 'no matching popup', contextTypes: [] },
+  { name: 'multiple matching popups', contextTypes: ['POPUP', 'POPUP'] },
+  { name: 'a non-popup context at the same URL', contextTypes: ['TAB'] },
+])('withholds selected-document admission with $name', async ({ contextTypes }) => {
+  const url = 'chrome-extension://extension/popup.html'
+  jest.mocked(chrome.runtime.getURL).mockReturnValue(url)
+  jest.mocked(chrome.scripting.executeScript).mockResolvedValue([activationTop])
+  const contexts = contextTypes.map((contextType, index) => ({
+    contextType,
+    contextId: `context-${index}`,
+    documentId: `document-${index}`,
+    documentUrl: url,
+    frameId: 0,
+    tabId: contextType === 'TAB' ? 8 : -1,
+    windowId: index + 1,
+    incognito: false,
+  }))
+  const send = jest.mocked(chrome.tabs.sendMessage).mockClear()
+  send.mockResolvedValueOnce({ success: true, attemptId: 'run' })
+    .mockResolvedValueOnce({ currentness: 'current' })
+
+  await jest.mocked(chrome.runtime.getContexts).withImplementation(async () => contexts, async () => {
+    const action = captureLearningModeAction({ tabId: 7, source: 'popup' }, request =>
+      new Promise(resolve => onMessageListener(request, { url }, resolve))
+    )
+
+    await expect(action.complete()).resolves.toMatchObject({ kind: 'success' })
+    expect(send.mock.calls[0]).toEqual([
+      7,
+      { action: 'activateLearningMode', approval: activationTop.result.activation, activationId: expect.any(String) },
+      { documentId: activationTop.documentId },
+    ])
+  })
+})
+
 it.each(['ready', 'off', 'superseded'])('returns popup feedback eligibility for the selected attempt (%s)', async status => {
   jest.mocked(chrome.scripting.executeScript).mockResolvedValue([activationTop])
   const badge = jest.mocked(chrome.action.setBadgeText).mockClear()

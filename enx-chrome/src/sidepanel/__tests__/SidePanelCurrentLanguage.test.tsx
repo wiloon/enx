@@ -15,6 +15,7 @@ import { latestPageWordKey, pendingSentenceKey } from '@/lib/sidePanel'
 import { emptyPanelHistory, panelHistoryKey } from '@/lib/panelHistoryStore'
 import { PREFERENCES_CACHE_KEY } from '@/lib/serverPreferences'
 import { installPanelHistoryChrome } from '@/test/installPanelHistoryChrome'
+import { deferred } from '@/test/deferred'
 import SidePanel from '../SidePanel'
 
 const TAB = 7
@@ -91,9 +92,9 @@ beforeEach(() => {
 const group = () => screen.findByRole('group', { name: 'Explanation language' })
 const pressed = async (name: string) =>
   (await screen.findByRole('button', { name })).getAttribute('aria-pressed')
-const hear = (message: unknown, tabId: number) =>
+const hear = (message: unknown, tabId: number, source: { frameId?: number; documentId?: string } = {}) =>
   act(async () => {
-    runtimeListeners.forEach(l => l(message, { tab: { id: tabId } }))
+    runtimeListeners.forEach(l => l(message, { tab: { id: tabId }, ...source }))
   })
 const changed = (explanationLanguage: string) => ({
   type: 'currentExplanationLanguageChanged',
@@ -222,7 +223,7 @@ describe('the current explanation language switch', () => {
 
     expect(tabsSend()).toHaveBeenCalledWith(TAB, {
       action: 'refreshExplanationLanguagePreferences',
-    })
+    }, { frameId: 0 })
     expect(screen.queryByRole('group', { name: 'Explanation language' })).toBeNull()
     expect(note()).toBeNull()
   })
@@ -255,7 +256,7 @@ describe('the current explanation language switch', () => {
       expect(tabsSend()).toHaveBeenCalledWith(TAB, {
         action: 'setCurrentExplanationLanguage',
         explanationLanguage: 'en',
-      })
+      }, { frameId: 0 })
     )
     expect(await pressed('English')).toBe('true')
     expect(send).not.toHaveBeenCalledWith(
@@ -467,7 +468,7 @@ describe('the current explanation language switch', () => {
       expect(tabsSend()).toHaveBeenCalledWith(TAB, {
         action: 'setCurrentExplanationLanguage',
         explanationLanguage: 'en',
-      })
+      }, { frameId: 0 })
     )
     expect(await pressed('English')).toBe('true')
 
@@ -476,7 +477,7 @@ describe('the current explanation language switch', () => {
       expect(tabsSend()).toHaveBeenCalledWith(TAB, {
         action: 'setCurrentExplanationLanguage',
         explanationLanguage: 'zh-Hans',
-      })
+      }, { frameId: 0 })
     )
   })
 
@@ -646,6 +647,62 @@ describe('explanation language recovery', () => {
       }
     )
   }
+
+  it('follows the live language authority without remounting and fences inactive documents', async () => {
+    seedSentence()
+    mockRecoverySend({ getPreferences: () => preferences('zh-Hans') })
+    const top = { frameId: 0, documentId: 'top' }
+    const child = { frameId: 4, documentId: 'child' }
+    const receivers = { top: 'en', child: 'zh-Hans' }
+    let active: keyof typeof receivers = 'child'
+    const late = deferred<void>()
+    let holdRead = false
+    const refreshed: string[] = []
+    tabsSend().mockImplementation(async (_tab, message, options) => {
+      const receiver = options?.frameId === 0 ? active : 'top'
+      if (message.action === 'refreshExplanationLanguagePreferences') {
+        refreshed.push(receiver)
+        return { ok: true, data: preferencesData('zh-Hans') }
+      }
+      if (message.action === 'setCurrentExplanationLanguage') {
+        receivers[receiver] = message.explanationLanguage
+        return { success: true }
+      }
+      if (message.action === 'getCurrentExplanationLanguage') {
+        const result = { explanationLanguage: receivers[receiver],
+          ...(receiver === 'child' && { documentId: child.documentId }) }
+        if (holdRead) await late.promise
+        return result
+      }
+    })
+    render(<SidePanel />)
+    await waitFor(async () => expect(await pressed('Simplified Chinese')).toBe('true'))
+    expect(refreshed).toEqual(['child'])
+    fireEvent.click(screen.getByRole('button', { name: 'English' }))
+    expect(receivers.child).toBe('en')
+    receivers.child = 'zh-Hans'
+    await hear(changed('zh-Hans'), TAB, child)
+    expect(await pressed('Simplified Chinese')).toBe('true')
+    await hear(changed('en'), TAB, top)
+    expect(await pressed('Simplified Chinese')).toBe('true')
+    holdRead = true
+    await act(async () => activatedListeners.forEach(l => l({ tabId: TAB })))
+    holdRead = false
+    active = 'top'
+    await hear({ type: 'explanationLanguageAuthorityChanged' }, TAB, top)
+    await act(async () => late.resolve())
+    await hear(changed('zh-Hans'), TAB, child)
+    expect(await pressed('English')).toBe('true')
+    await act(async () => clickSentenceWord(SENTENCE, 'mice'))
+    await expectCountedLookup('mice', 'en')
+
+    send.mockClear()
+    active = 'child'
+    await hear({ type: 'explanationLanguageAuthorityChanged' }, TAB, top)
+    expect(await pressed('Simplified Chinese')).toBe('true')
+    await act(async () => clickSentenceWord(SENTENCE, 'Cats'))
+    await expectCountedLookup('cats', 'zh-Hans')
+  })
 
   const expectCountedLookup = async (word: string, language: 'zh-Hans' | 'en') => {
     await waitFor(() =>

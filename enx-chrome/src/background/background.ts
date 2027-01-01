@@ -71,7 +71,6 @@ import { createRetryWaiter } from '@/lib/apiRequestWaiter'
 import { decideSessionOutcome } from '@/lib/apiSessionOutcome'
 import { ACCOUNT_SESSION_OWNER_KEY, createAccountSession, type Invalidation } from '@/lib/accountSession'
 import { createReadingPositionWriter } from '@/lib/readingPositionWriter'
-import { checkAnchor, sameReadingAnchor } from '@/lib/readingPositions'
 import { createReadingPositionHandoff } from './readingPositionHandoff'
 import { createReadingPositionApi, type ReadingPositionContext } from './readingPositionApi'
 import {
@@ -333,9 +332,8 @@ const syncAndObserveSession = async (quiet = false): Promise<AuthClient> => {
 // Set once anyone was told to read anonymously; survives a worker restart.
 const ANONYMOUS_READER_KEY = 'enx-anonymous-reader'
 
-// ADR-095: a first sign-in is not always an account change (no owner is
-// recorded while the session is unconfirmed), so tabs reading anonymously are
-// told when the flag is first set. Not awaited: they ask for this very sync.
+// ADR-162: a first sign-in is not always an account change. Wait for the
+// notification acknowledgements, which cannot depend on this session sync.
 const markSignedIn = async (quiet: boolean) => {
   try {
     const first = !(await everSignedIn.isSet())
@@ -344,9 +342,7 @@ const markSignedIn = async (quiet: boolean) => {
       ? await chrome.storage.session.get(ANONYMOUS_READER_KEY)
       : undefined
     if (read?.[ANONYMOUS_READER_KEY]) {
-      void sendToAllTabs({ action: 'firstSignIn' }).catch(error => {
-        if (!quiet) console.warn('[ENX] could not announce the sign-in:', error)
-      })
+      await sendToAllTabs({ action: 'firstSignIn' }, true)
     }
   } catch (error) {
     if (!quiet) console.warn('[ENX] could not store the signed-in flag:', error)
@@ -354,12 +350,21 @@ const markSignedIn = async (quiet: boolean) => {
 }
 
 // Tabs without an injected content script are tolerated.
-const sendToAllTabs = async (message: { action: string; cause?: string }) => {
+const sendToAllTabs = async (
+  message: { action: string; cause?: string; firstSignIn?: true },
+  coordinateSignIn = false
+) => {
   const tabs = await chrome.tabs.query({})
   await Promise.allSettled(
     tabs
       .filter(tab => tab.id !== undefined)
-      .map(tab => chrome.tabs.sendMessage(tab.id!, message))
+      .map(async ({ id }) => {
+        if (!coordinateSignIn) return chrome.tabs.sendMessage(id!, message)
+        // A broadcast can resolve on a child's reply. Wait for the tab owner
+        // to reserve its status before the sign-in return reads it.
+        await chrome.tabs.sendMessage(id!, message, { frameId: 0 }).catch(() => {})
+        return chrome.tabs.sendMessage(id!, { ...message, childrenOnly: true })
+      })
   )
 }
 
@@ -532,25 +537,6 @@ const currentReadingDocument = async (tabId: number) => {
   return page ? { ...page, documentId } : null
 }
 
-const readPanelReading = async (sender: chrome.runtime.MessageSender) => {
-  const account = captureAuthenticatedAccount()
-  const tabId = senderPanelTab(sender)
-  if (tabId === undefined || !(await canUseOwningPanel(tabId, sender))) return null
-  const owner = await account.subject()
-  if (!owner) return null
-  try {
-    const page = await currentReadingDocument(tabId)
-    if (!page) return null
-    const book = await readingPositions.readBook(page.bookKey, owner)
-    const live = await currentReadingDocument(tabId)
-    if (!account.current() || live?.documentId !== page.documentId ||
-        live.bookKey !== page.bookKey || live.sourceUrl !== page.sourceUrl) return null
-    return { account, tabId, page, book, owner }
-  } catch {
-    return null
-  }
-}
-
 // What each tab hears about an invalidation (#236). A lost session keeps an
 // open word popover, signed out; `cause` tells a confirmed 401 (error badge)
 // from a sign-out observed elsewhere (badge off).
@@ -568,7 +554,7 @@ const invalidationMessage = (cause: Invalidation) => {
 // A page with learning mode off can still hold a successful review list.
 // Notify all tabs and tolerate pages without an injected content script.
 // Extension pages (the side panel) hear the raw cause, and none may be open.
-const notifyAccountChange = async (cause: Invalidation) => {
+const notifyAccountChange = async (cause: Invalidation, fromSignedOut?: boolean) => {
   const pages: AccountInvalidatedMessage = {
     action: 'accountInvalidated',
     cause,
@@ -576,10 +562,16 @@ const notifyAccountChange = async (cause: Invalidation) => {
   const notifyPages = Promise.resolve().then(() =>
     chrome.runtime.sendMessage(pages)
   )
-  await Promise.allSettled([
-    notifyPages,
-    sendToAllTabs(invalidationMessage(cause)),
-  ])
+  const notifyTabs = async () => {
+    const firstSignIn = cause === 'switched' && fromSignedOut &&
+      !(await everSignedIn.isSet().catch(() => true)) &&
+      (await chrome.storage.session.get(ANONYMOUS_READER_KEY).catch(() => undefined))?.[ANONYMOUS_READER_KEY] === true
+    await sendToAllTabs({
+      ...invalidationMessage(cause),
+      ...(firstSignIn && { firstSignIn: true }),
+    }, firstSignIn)
+  }
+  await Promise.allSettled([notifyPages, notifyTabs()])
 }
 
 const makeAccountSession = () =>
@@ -593,12 +585,12 @@ const makeAccountSession = () =>
     writeOwner: async owner => {
       await chrome.storage.session.set({ [ACCOUNT_SESSION_OWNER_KEY]: owner })
     },
-    invalidate: async cause => {
+    invalidate: async (cause, fromSignedOut) => {
       dictionaryCacheGeneration++
       resetAssumedExplanationLanguage()
       // Fence readers immediately while an interrupted publication is discarded.
       await Promise.all([
-        notifyAccountChange(cause),
+        notifyAccountChange(cause, fromSignedOut),
         pendingPreferencePublication,
         clearPositionSession(),
         ...(readingPositionsEnabled()
@@ -1692,55 +1684,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           )
         }
 
-        case 'readingDocumentChanged':
-          return {
-            success:
-              (readingPositionsEnabled() || pinnedSentencesEnabled()) &&
-              topFrameTabId(sender) !== undefined,
-          }
-
-        case 'getReadingSnapshot': {
-          const positionsOn = readingPositionsEnabled()
-          const pinsOn = pinnedSentencesEnabled()
-          if (!positionsOn && !pinsOn) return null
-          const reading = await readPanelReading(sender)
-          if (!reading?.account.current()) return null
-          const { page, book, owner } = reading
-          return {
-            ...page,
-            owner,
-            position: positionsOn ? book?.position ?? null : null,
-            pins: pinsOn ? book?.pins ?? [] : [],
-          }
-        }
-
-        case 'jumpToReadingAnchor': {
-          const failed = { success: false }
-          const isPin = request.pinId !== undefined
-          if (isPin ? !pinnedSentencesEnabled() : !readingPositionsEnabled()) {
-            return failed
-          }
-          const reading = await readPanelReading(sender)
-          if (!reading?.account.current()) return failed
-          const { account, tabId, page, book, owner } = reading
-          const { bookKey, documentId } = page
-          if (request.owner !== owner || request.bookKey !== bookKey ||
-              request.documentId !== documentId) return failed
-          const anchor = !isPin
-            ? book?.position
-            : book?.pins?.find(pin => pin.id === request.pinId)?.anchor
-          const checked = checkAnchor(bookKey, anchor)
-          if (!checked.ok || checked.anchor.sourceUrl !== page.sourceUrl) return failed
-          if (!isPin) {
-            const displayed = checkAnchor(bookKey, request.position)
-            if (!displayed.ok || !sameReadingAnchor(checked.anchor, displayed.anchor)) return failed
-          }
-          const reply = await sendToTab(tabId,
-            { action: 'revealReadingAnchor', bookKey, owner, anchor: checked.anchor },
-            { documentId }).catch(() => null)
-          return { success: account.current() && reply?.success === true }
-        }
-
         case 'getSentencePinSession': {
           if (!pinnedSentencesEnabled() || senderPanelTab(sender) === undefined) return null
           // This read can be the observation that establishes the new login.
@@ -1778,24 +1721,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           const id = result.data?.id
           return result.success && isServerPinId(id) ? { ok: true, pinId: id }
             : { ok: false, code: result.status === 409 && result.code === 'pin-limit' ? 'pin-limit' : 'write-failed' }
-        }
-
-        case 'unpinSentence': {
-          if (!pinnedSentencesEnabled()) return { ok: false, code: 'disabled' }
-          const account = captureAuthenticatedAccount()
-          const tabId = senderPanelTab(sender)
-          if (tabId === undefined || typeof request.bookKey !== 'string' ||
-              typeof request.pinId !== 'string' || !(await canUseOwningPanel(tabId, sender))) {
-            return { ok: false, code: 'unavailable' }
-          }
-          const subject = await account.subject()
-          if (!subject || request.owner !== subject || !account.current()) {
-            return { ok: false, code: 'signed-out' }
-          }
-          return await readingPositions.unpin(
-            subject, request.bookKey, request.pinId, account,
-            { touchRecency: readingPositionsEnabled() }
-          )
         }
 
         case 'openReadingPosition':
@@ -1933,13 +1858,20 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           await forwardSentryEnvelope(request.envelope)
           return { success: true }
 
-        case 'learningModeActivation':
-          return await learningModeActivation.handle(
-            request,
-            !sender.tab && sender.url === chrome.runtime.getURL('popup.html')
-              ? sender.documentId
-              : undefined
-          )
+        case 'learningModeActivation': {
+          let popupDocumentId: string | undefined
+          if (!sender.tab && sender.url === chrome.runtime.getURL('popup.html')) {
+            popupDocumentId = sender.documentId
+            if (!popupDocumentId) {
+              // Toolbar popups can omit documentId from MessageSender. Use
+              // Chrome's live popup identity when exactly one view matches.
+              const contexts = await chrome.runtime.getContexts?.({ documentUrls: [sender.url] })
+              const popups = contexts?.filter(context => context.contextType === 'POPUP')
+              if (popups?.length === 1) popupDocumentId = popups[0].documentId
+            }
+          }
+          return await learningModeActivation.handle(request, popupDocumentId)
+        }
 
         case 'probeDocumentDiscovery':
         case 'injectExactDocument':
@@ -1947,7 +1879,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return await handleExactDocumentOperation(request, sender)
 
         case 'authorizeSelectedChild':
-          return await authorizeSelectedChild(request.startup, sender)
+          return await authorizeSelectedChild(request.startup, sender, request.processing)
 
         case 'hello':
           return { success: true, message: 'Hello from ENX background!' }

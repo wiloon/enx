@@ -30,6 +30,12 @@ type UsersByEmail interface {
 // note §3).
 var ErrNoEmail = errors.New("account: the session token carries no email")
 
+// ErrAccountMissing means ordinary sign-in requires an explicitly registered account.
+var ErrAccountMissing = errors.New("account: no account for the authenticated subject")
+
+// ErrSubjectLookup marks a failed account lookup in explicit-only mode.
+var ErrSubjectLookup = errors.New("account: subject lookup failed")
+
 // ErrTokenRevoked refuses an access token whose issuance is at or before the
 // account's durable revocation cutoff, or whose iat claim is missing or
 // malformed while a cutoff is active (ADR-172).
@@ -64,13 +70,17 @@ type SignInStore interface {
 // err never carries profile values.
 type WriteFailureReporter func(userID string, err error)
 
-// SignInService finds or auto-provisions the local user of an external auth
-// subject on every authenticated request.
+// SignInService resolves the local user of an external auth subject on every
+// authenticated request, provisioning one in legacy mode.
 type SignInService struct {
+	explicitOnly      bool
 	emailOptional     bool
 	enforceRevocation bool
 	weChatHash        EmailHMAC
 	associateWeChat   func(context.Context, string, string) error
+	admission         Admission
+	admissionIssuer   string
+	admissionStored   func(context.Context, string) (*string, error)
 	store             SignInStore
 	interval          time.Duration
 	report            WriteFailureReporter
@@ -88,6 +98,11 @@ func NewSignIn(store SignInStore, lastLoginInterval time.Duration, report WriteF
 	return &SignInService{store: store, interval: lastLoginInterval, report: report, now: now}
 }
 
+// WithExplicitOnlyProvisioning requires ordinary sign-in to find an existing account.
+func (s *SignInService) WithExplicitOnlyProvisioning() {
+	s.explicitOnly = true
+}
+
 // WithOptionalEmail enables provisioning for identities that may lack email.
 func (s *SignInService) WithOptionalEmail() {
 	s.emailOptional = true
@@ -103,65 +118,128 @@ func (s *SignInService) WithWeChatTrialIdentity(hash EmailHMAC, associate func(c
 	s.weChatHash, s.associateWeChat = hash, associate
 }
 
+// WithAdmission checks deleted subjects, and in WeChat mode the UnionID, before
+// sign-in writes. issuer is the issuer this route verified. stored reads the
+// account's saved association; it is used only for an existing WeChat account.
+func (s *SignInService) WithAdmission(issuer string, guard Admission, stored func(context.Context, string) (*string, error)) {
+	s.admissionIssuer, s.admission, s.admissionStored = issuer, guard, stored
+}
+
 // SignIn returns the user of authSubject, provisioning one on the first
-// sign-in. It keeps an existing user's email, name and avatar in step with the
-// token (ADR-015, 2026-10-20 note §2) and requires email for new users unless
+// sign-in in legacy mode. It keeps an existing user's email, name and avatar
+// in step with the token (ADR-015, 2026-10-20 note §2) and requires email for new users unless
 // optional-email provisioning is enabled. The auth subject is the identity key.
 func (s *SignInService) SignIn(ctx context.Context, authSubject string, p AuthProfile) (User, error) {
 	if authSubject == "" {
 		return User{}, fmt.Errorf("empty auth subject")
 	}
 	hmac := s.weChatHash.OfWeChatUnionID(p.WeChatUnionID)
-	p = AuthProfile{
-		Email:         strings.TrimSpace(p.Email),
-		Name:          strings.TrimSpace(p.Name),
-		ImageURL:      strings.TrimSpace(p.ImageURL),
-		TokenIssuedAt: p.TokenIssuedAt,
-	}
+	p = p.normalized()
 	existing, ok, err := s.store.GetBySubject(ctx, authSubject)
 	if err != nil {
+		if s.explicitOnly {
+			return User{}, fmt.Errorf("%w: %w", ErrSubjectLookup, err)
+		}
 		if s.enforceRevocation {
 			return User{}, err
 		}
 		// Clerk path: a failed read is treated as a missing row so the insert
 		// below either creates the user or hands back the winner.
-	} else if ok {
-		return s.signInExisting(ctx, existing, p, hmac)
+	} else {
+		// The guard runs only after a successful lookup, and before profile,
+		// last-login, association or creation writes. A failed lookup stays a
+		// lookup failure.
+		ctx, err = s.admit(ctx, authSubject, p, existing, ok)
+		if err != nil {
+			return User{}, err
+		}
+		if ok {
+			return s.signInExisting(ctx, existing, p, hmac)
+		}
+		if s.explicitOnly {
+			return User{}, ErrAccountMissing
+		}
 	}
 
 	if p.Email == "" && !s.emailOptional {
 		return User{}, ErrNoEmail
 	}
+	stored, created, err := s.store.Create(ctx, newUser(authSubject, p, s.emailOptional, hmac, s.now()))
+	if err != nil {
+		return User{}, err
+	}
+	if !created {
+		ctx, err = s.admit(ctx, authSubject, p, stored, true)
+		if err != nil {
+			return User{}, err
+		}
+		return s.signInExisting(ctx, stored, p, hmac)
+	}
+	return stored, nil
+}
+
+func (s *SignInService) admit(ctx context.Context, subject string, p AuthProfile, existing User, ok bool) (context.Context, error) {
+	if s.admission.Read == nil {
+		return ctx, nil
+	}
+	in := AdmissionInput{Issuer: s.admissionIssuer, Subject: subject, UnionID: p.WeChatUnionID, Existing: ok}
+	if ok && s.admission.WeChat && s.admissionStored != nil {
+		stored, err := s.admissionStored(ctx, existing.ID)
+		if err != nil {
+			return ctx, fmt.Errorf("%w: %w", ErrAdmissionRead, err)
+		}
+		if stored != nil {
+			in.StoredHMAC = *stored
+		}
+	}
+	if err := Decide(ctx, s.admission.WeChat, s.admission.Hash, s.admission.Read, in); err != nil {
+		return ctx, signInDenial(err)
+	}
+	// The insert repeats the check for a new account, without a stored association.
+	createIn := AdmissionInput{Issuer: in.Issuer, Subject: in.Subject, UnionID: in.UnionID}
+	ctx = WithGuardRecheck(ctx, func(ctx context.Context, read GuardReader) error {
+		return signInDenial(Decide(ctx, s.admission.WeChat, s.admission.Hash, read, createIn))
+	})
+	return ctx, nil
+}
+
+func signInDenial(err error) error {
+	if errors.Is(err, ErrDeletedSubject) {
+		return ErrTokenRevoked
+	}
+	return err
+}
+
+func (p AuthProfile) normalized() AuthProfile {
+	p.Email = strings.TrimSpace(p.Email)
+	p.Name = strings.TrimSpace(p.Name)
+	p.ImageURL = strings.TrimSpace(p.ImageURL)
+	return p
+}
+
+func newUser(subject string, p AuthProfile, emailOptional bool, weChatHMAC string, now time.Time) User {
 	name := p.Name
 	if name == "" {
-		if s.emailOptional {
-			subject := []rune(authSubject)
-			name = "user-" + string(subject[:min(8, len(subject))])
+		if emailOptional {
+			runes := []rune(subject)
+			name = "user-" + string(runes[:min(8, len(runes))])
 		} else if at := strings.Index(p.Email, "@"); at > 0 {
 			name = p.Email[:at]
 		} else {
 			name = p.Email
 		}
 	}
-	now := s.now()
-	stored, created, err := s.store.Create(ctx, User{
+	return User{
 		ID:                      uuid.New().String(),
-		AuthSubject:             authSubject,
+		AuthSubject:             subject,
 		Name:                    name,
 		Email:                   p.Email,
 		AvatarURL:               p.ImageURL,
 		Status:                  StatusActive,
 		CreatedAt:               now,
 		LastLoginTime:           now,
-		WeChatTrialIdentityHMAC: hmac,
-	})
-	if err != nil {
-		return User{}, err
+		WeChatTrialIdentityHMAC: weChatHMAC,
 	}
-	if !created {
-		return s.signInExisting(ctx, stored, p, hmac)
-	}
-	return stored, nil
 }
 
 func isTokenRevoked(cutoffUnix, tokenIssuedAt *int64) bool {

@@ -64,6 +64,9 @@ func (Accounts) DeleteData(ctx context.Context, userID string) error {
 
 // The transaction covers every table so account removal is all-or-nothing.
 func deletePersonalData(tx *gorm.DB, userID string) error {
+	if err := adapters.NewRegistrationStore(tx).InvalidateForDeletion(tx.Statement.Context, userID); err != nil {
+		return err
+	}
 	tx = sqlitex.WithoutLoggedValues(tx)
 	for _, t := range personalTables {
 		if err := tx.Exec("DELETE FROM "+t.table+" WHERE "+t.column+" = ?", userID).Error; err != nil {

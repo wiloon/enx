@@ -10,6 +10,7 @@ import { createLearningModeOwner } from '@/lib/learningModeOwner'
 import { createPageArticleChoice } from './articleChoice'
 import { loadReadability } from './loadReadability'
 import { resolveLookupArea } from '@/lib/lookupArea'
+import { selectSingleReadableFrame } from '@/lib/documentDiscovery'
 import { createAccountScope } from '@/lib/accountSession'
 
 import type { ReactNode } from 'react'
@@ -42,6 +43,7 @@ import {
   articleChoiceAvailable,
   resolveSiteAdapter,
   tomeshelfRestoresPosition,
+  type SiteAdapter,
   type SiteOrigins,
 } from '@/lib/siteAdapters'
 import { readArticleText } from '@/lib/articleText'
@@ -171,6 +173,11 @@ import { savedPageKey } from '@/lib/savedPagesStore'
 import { sendToBackgroundFromPage } from '@/lib/messaging'
 import type { SelectedStartup, TargetLossEvidence } from '@/lib/learningModeActivation'
 import { selectedDocumentStartup } from './selectedDocumentStartup'
+import type {
+  ContentRequest,
+  CurrentExplanationLanguageChanged,
+  ExplanationLanguageAuthorityChanged,
+} from '@/lib/messageContract'
 
 console.log('ENX Content script loaded')
 
@@ -257,20 +264,20 @@ const wordCache: Record<string, WordData> = {}
 // with the document.
 const visitLanguage = createVisitLanguage(explanationLanguage => {
   contentScriptStore.set(explanationLanguageSwitchEnabledAtom, visitLanguage.switchEnabled())
-  // The side panel follows the tab's current language (ADR-147). No listener
-  // or a stale extension context is not an error here.
+  notifyPanelLanguage({
+    type: 'currentExplanationLanguageChanged',
+    explanationLanguage,
+    switchEnabled: visitLanguage.switchEnabled(),
+  })
+})
+
+function notifyPanelLanguage(message: CurrentExplanationLanguageChanged | ExplanationLanguageAuthorityChanged) {
   try {
-    void Promise.resolve(
-      chrome.runtime.sendMessage({
-        type: 'currentExplanationLanguageChanged',
-        explanationLanguage,
-        switchEnabled: visitLanguage.switchEnabled(),
-      })
-    ).catch(() => {})
+    void Promise.resolve(chrome.runtime.sendMessage(message)).catch(() => {})
   } catch {
     // Orphaned content script: nobody to tell.
   }
-})
+}
 // ADR-095: set by each run from the worker's answer; 'anonymous' only while
 // the browser has never signed in.
 let runAccess: LearningAccess = 'signed-in'
@@ -296,7 +303,7 @@ const accountScope = createAccountScope()
 let sourceOwner: string | undefined
 let positionSession: string | undefined
 
-const readLearningAccess = async (): Promise<LearningAccess> => {
+const readLearningAccess = async (fallback: LearningAccess = 'signed-in'): Promise<LearningAccess> => {
   const current = accountScope.capture()
   const response = (await sendToBackground({ type: 'learningAccess' })) as {
     access?: LearningAccess
@@ -308,7 +315,7 @@ const readLearningAccess = async (): Promise<LearningAccess> => {
       response?.access === 'signed-in' ? response.subject : undefined
     positionSession = sourceOwner ? response.positionSession : undefined
   }
-  return response?.access ?? 'signed-in'
+  return response?.access ?? fallback
 }
 
 const captureSentenceSource = (range: Range, sentence: string) => {
@@ -403,21 +410,26 @@ const readingPositions = createReadingPositionRecorder({
   onNotSaved: code => readingResume.notSaved(code),
 })
 
-const reportReadingDocument = () => {
-  if (
-    window.parent === window &&
-    (readingPositionsEnabled() || pinnedSentencesEnabled())
-  ) {
-    void sendToBackgroundFromPage({ type: 'readingDocumentChanged' })
-  }
-}
-
 const recordReadingPosition = (range: Range) => {
   if (readingPositionsEnabled()) readingPositions.record(range)
 }
 
+// Undefined allows ordinary document-wide interactions. Null means an exact
+// article is required and the range falls outside it.
+const interactionRoot = (range: Range): Element | null | undefined => {
+  if (!pageAdapter().exactArticleBounds) return undefined
+  return session?.articleRoots.find(root =>
+    root.contains(range.startContainer) && root.contains(range.endContainer)
+  ) ?? null
+}
+
+const inferSentenceContext = (reference: Range, queryText: string) => {
+  const root = interactionRoot(reference)
+  return root === null ? null : WordProcessor.extractSentenceContext(reference, queryText, root)
+}
+
 const recordSentenceOf = (reference: Range, queryText: string) => {
-  const sentence = WordProcessor.extractSentenceContext(reference, queryText)
+  const sentence = inferSentenceContext(reference, queryText)
   if (sentence?.range) recordReadingPosition(sentence.range)
 }
 
@@ -754,8 +766,7 @@ const showWordPopover = async (word: string, reference: Range) => {
     access: () => runAccess,
     hidePopover: () => overlay.hidePopover(),
     closeOverlay: hideCurrentOverlay,
-    sentenceContext: () =>
-      WordProcessor.extractSentenceContext(reference, word),
+    sentenceContext: () => inferSentenceContext(reference, word),
     sentenceSource: captureSentenceSource,
     // ADR-085: the clicked word gets its own, deeper mark inside the sentence.
     highlightSentence: range => setActiveSentenceHighlight(range, reference),
@@ -1173,6 +1184,11 @@ export const setActiveSentenceHighlight = (range: Range, clickedWord?: Range) =>
 
 // Browser events enter the article-choice controller; its core rules live in lib/.
 let choiceToken = learningModeOwner.generation()
+let choiceSelected: typeof selectedSession
+const discardChoiceSelection = () => {
+  choiceSelected?.startup.stop()
+  choiceSelected = undefined
+}
 const articleChoice = createPageArticleChoice({
   document,
   storage: chrome.storage.local,
@@ -1182,15 +1198,29 @@ const articleChoice = createPageArticleChoice({
     !standDown.isStoodDown() &&
     articleChoiceAvailable(window.location, siteOrigins),
   mode: {
-    isOn: () => session !== null,
+    isOn: () => session !== null || selectedSession?.ready === true,
     stop: () => {
+      if (selectedSession?.ready) choiceSelected = selectedSession
       choiceToken = learningModeOwner.authorize()
       endReading()
     },
-    enable: async () => {
-      const outcome = await runLearningMode(reportStatus, choiceToken)
-      if (!outcome.ok) throw new EnableFailedError(outcome.reason)
+    enable: enableArticleChoice,
+    resume: async () => {
+      const retained = choiceSelected?.startup
+      if (!retained) return enableArticleChoice()
+      const valid = learningModeOwner.isCurrent(choiceToken) && retained.recheck().valid
+      discardChoiceSelection()
+      if (!valid) return
+      const { startup, selection, resolve, target } = retained.binding()
+      if (!target) return
+      const token = choiceToken
+      const metadata = captureRunAttempt(token, true)
+      await startSelectedSession(
+        token, { ...startup, generation: token }, selection, resolve,
+        () => metadata().currentness === 'current', { retained: target }
+      )
     },
+    abandon: discardChoiceSelection,
   },
   share: {
     enabled: async () => (await getArticleChoiceSharing()) === true,
@@ -1199,6 +1229,12 @@ const articleChoice = createPageArticleChoice({
       sendToBackground({ type: 'submitArticleChoice', articleChoice }),
   },
 })
+
+async function enableArticleChoice() {
+  discardChoiceSelection()
+  const outcome = await runLearningMode(reportStatus, choiceToken)
+  if (!outcome.ok) throw new EnableFailedError(outcome.reason)
+}
 
 // Process article content and add word highlighting. `isCurrent` (SPA
 // auto-rebuild, ADR-011 Decision 6) is checked at every await boundary so a
@@ -1209,6 +1245,7 @@ const processArticleContent = async (opts: {
   session: LearningModeSession
   isCurrent?: () => boolean
   validateStartup?: () => Promise<boolean>
+  requireSignedIn?: boolean
   onArticleFound?: () => void
   onReadingPositionOpened?: () => void
 }): Promise<EnableOutcome> => {
@@ -1239,7 +1276,7 @@ const processArticleContent = async (opts: {
 
     await articleChoice.ready
     if (stale()) return ENABLE_OK
-    const choice = articleChoice.current()
+    const choice = adapter.exactArticleBounds ? undefined : articleChoice.current()
     const lookupArea = choice?.node
       ? { nodes: [choice.node], source: 'article' as const }
       : await resolveLookupArea(lookupAreaOptions(adapter), {
@@ -1298,8 +1335,9 @@ const processArticleContent = async (opts: {
     // ADR-095: a browser that never signed in reads with no review list,
     // reading position or reading session; clicks look words up anonymously.
     const sameAccount = accountScope.capture()
-    const access = await readLearningAccess()
+    const access = await readLearningAccess(opts.requireSignedIn ? 'signed-out' : undefined)
     if (superseded() || !sameAccount()) return ENABLE_OK
+    if (opts.requireSignedIn && access !== 'signed-in') return failed('session-expired')
     runAccess = access
     const readingAnonymously = access === 'anonymous'
     const loaded: ReviewListLoad = readingAnonymously
@@ -1467,7 +1505,7 @@ const handleArticleClick = (event: Event) => {
     caret.offset,
     session?.lookupExclusions ?? []
   )
-  if (!wordRange) return
+  if (!wordRange || interactionRoot(wordRange) === null) return
   if (!pointInRange(wordRange, clientX, clientY)) return
   event.preventDefault()
   event.stopPropagation()
@@ -1485,6 +1523,7 @@ const hoverSession = createHoverSentenceSession({
   pointInRange: (range, x, y) => pointInRange(range, x, y),
   getLookupExclusions: () => session?.lookupExclusions ?? [],
   getArticleRoots: () => session?.articleRoots ?? [],
+  constrainSentenceToArticle: () => pageAdapter().exactArticleBounds === true,
   getWordCache: () => wordCache,
   recordReadingPosition,
   setActiveSentenceHighlight: range => setActiveSentenceHighlight(range),
@@ -1625,10 +1664,7 @@ const triggerPhraseContextLookup = async (
   }
   const anchor = reference.cloneRange()
   anchor.collapse(true)
-  const sentenceContext = WordProcessor.extractSentenceContext(
-    anchor,
-    selectedText
-  )
+  const sentenceContext = inferSentenceContext(anchor, selectedText)
   const sentence = sentenceContext?.sentence
   if (!sentence) {
     showSelectionHint(
@@ -1694,7 +1730,12 @@ const handleGlobalMouseDown = (e: MouseEvent) => {
 const handleSelectionChangeForButton = () => {
   if (!overlayController.selectionButtonElement()) return
   const selection = window.getSelection()
-  if (!selection || selection.isCollapsed || !selection.toString().trim()) {
+  if (
+    !selection ||
+    selection.isCollapsed ||
+    !selection.toString().trim() ||
+    interactionRoot(selection.getRangeAt(0)) === null
+  ) {
     hideSelectionTranslateButton()
   }
 }
@@ -1785,6 +1826,7 @@ const handleTextSelection = (event: MouseEvent) => {
   // Captured now: the selection can be cleared (by a later click) before an
   // async branch below gets to position its hint overlay against it.
   const selectionRange = selection.getRangeAt(0).cloneRange()
+  if (interactionRoot(selectionRange) === null) return
   const isBackward = isSelectionBackward(selection)
 
   const kind = selectionLookupKind(selectedText)
@@ -1863,7 +1905,8 @@ const spaRebuilder = createSpaRebuilder({
 const enableEnx = async (
   report: (status: LearningModeStatus) => void,
   onReadingPositionOpened: () => void,
-  validateStartup?: () => Promise<boolean>
+  validateStartup?: () => Promise<boolean>,
+  requireSignedIn?: boolean
 ): Promise<EnableOutcome> => {
   // Before anything paints: an orphan beside this script tears down now.
   standDown.announce()
@@ -1941,6 +1984,7 @@ const enableEnx = async (
             onArticleFound,
             onReadingPositionOpened,
             validateStartup,
+            requireSignedIn,
           }),
         report,
         isRunCurrent
@@ -2018,7 +2062,8 @@ const standDownOrphan = () => {
 const runLearningMode = (
   report: (status: LearningModeStatus) => void = reportStatus,
   token = learningModeOwner.authorize(),
-  validateStartup?: () => Promise<boolean>
+  validateStartup?: () => Promise<boolean>,
+  requireSignedIn?: boolean
 ): Promise<EnableOutcome> => {
   // ADR-154: ordinary activation belongs to the top document.
   if (window.parent !== window && !validateStartup)
@@ -2035,7 +2080,7 @@ const runLearningMode = (
       try {
         outcome = await enableEnx(report, () => {
           readingPositionOpened = true
-        }, validateStartup)
+        }, validateStartup, requireSignedIn)
         return outcome
       } finally {
         if (
@@ -2126,33 +2171,233 @@ const captureRunAttempt = (
 let selectedSession: {
   startup: ReturnType<typeof selectedDocumentStartup>
   pending: boolean
+  ready: boolean
+  access?: LearningAccess
+  requireSignedIn?: boolean
+  relayProcessing: boolean
 } | undefined
+let pendingPopupStartup: SelectedStartup | undefined
+
+async function startPopupSession(
+  binding: SelectedStartup,
+  isCurrent: () => boolean,
+  resolveSiteSelection?: SiteAdapter['resolveSelectedDocument']
+) {
+  pendingPopupStartup = binding
+  const token = binding.generation
+  const report = (status: LearningModeStatus) => {
+    if (isCurrent()) reportStatus(status)
+  }
+  try {
+    const siteSelection = resolveSiteSelection?.()
+    if (siteSelection?.eligible && resolveSiteSelection) {
+      return await startSelectedSession(token, binding, siteSelection.selection, resolveSiteSelection, isCurrent)
+    }
+    const outcome = await runLearningMode(report, token)
+    if (!isCurrent() || resolveSiteSelection || window.location.hostname === 'mail.163.com' ||
+        outcome.ok || (outcome.reason !== 'no-article-node' && outcome.reason !== 'no-words')) {
+      return outcome
+    }
+    const resolve = await selectSingleReadableFrame(document, async child => {
+      const location = new URL(child.URL)
+      const adapter = resolveSiteAdapter(location, siteOrigins, { page: child })
+      if (adapter.pageSupport?.(location)) return false
+      const area = await resolveLookupArea(lookupAreaOptions(adapter), { loadReadability }, child)
+      return area.nodes.some(node => WordProcessor.collectTextNodes(node, adapter.lookupExcludedSelectors).length > 0)
+    }, isCurrent)
+    const selection = resolve?.().selection
+    if (!resolve || !selection || !isCurrent()) return outcome
+    learningModeOwner.release(token)
+    return await startSelectedSession(token, binding, selection, resolve, isCurrent)
+  } finally {
+    if (pendingPopupStartup === binding) pendingPopupStartup = undefined
+  }
+}
+
+async function startSelectedSession(
+  token: number,
+  binding: Parameters<typeof selectedDocumentStartup>[0],
+  selection: Parameters<typeof selectedDocumentStartup>[1],
+  resolve: Parameters<typeof selectedDocumentStartup>[2],
+  isAttemptCurrent: () => boolean,
+  options?: Parameters<typeof selectedDocumentStartup>[5]
+) {
+  if (!isAttemptCurrent() || !learningModeOwner.canStart(token)) return failed('no-article-node')
+  const selected: NonNullable<typeof selectedSession> = {
+    pending: true,
+    ready: false,
+    requireSignedIn: options?.requireSignedIn,
+    relayProcessing: !options?.retained || options.requireSignedIn === true,
+    startup: selectedDocumentStartup(binding, selection, resolve,
+      () => !selected.pending || isAttemptCurrent(),
+      (): TargetLossEvidence | undefined => {
+        if (choiceSelected === selected) {
+          selected.startup.stop()
+          return
+        }
+        if (!learningModeOwner.isCurrent(token)) return
+        const before = readActivationEvidence(activationScope)
+        selectedSession = undefined
+        if (selected.ready) notifyPanelLanguage({ type: 'explanationLanguageAuthorityChanged' })
+        learningModeOwner.authorize()
+        const after = readActivationEvidence(activationScope)
+        const targetLoss = before && after ? { before, after } : undefined
+        reportStatus({ status: 'off' }, targetLoss)
+        return targetLoss
+      }, options
+    ),
+  }
+  selectedSession = selected
+  const outcome = await learningModeOwner.start(token, {
+    start: async () => {
+      const result = await selected.startup.start()
+      selected.access = result.access
+      return result
+    },
+    stop: ({ keepPopover } = {}) => {
+      if (choiceSelected === selected) selected.startup.pause()
+      else selected.startup.stop(keepPopover)
+      if (selectedSession !== selected) return
+      selectedSession = undefined
+      if (selected.ready) notifyPanelLanguage({ type: 'explanationLanguageAuthorityChanged' })
+      if (currentStatus.status !== 'off') reportStatus({ status: 'off' })
+    },
+  }).catch(() => failed('error'))
+  selected.pending = false
+  if (outcome.ok && isAttemptCurrent()) {
+    selected.ready = true
+    notifyPanelLanguage({ type: 'explanationLanguageAuthorityChanged' })
+  } else {
+    selected.startup.stop()
+    if (selectedSession === selected) selectedSession = undefined
+  }
+  if (isAttemptCurrent()) {
+    reportStatus(options?.retained && !options.requireSignedIn && !outcome.ok
+      ? { status: 'off' }
+      : statusForOutcome(outcome))
+  }
+  return outcome
+}
 const childKey = ({ topDocumentId, activationId, generation }: SelectedStartup) =>
   JSON.stringify([topDocumentId, activationId, generation])
-const pendingChildren = new Set<string>()
-let activeChild: { key: string; generation: number; token: number } | undefined
+const pendingChildren = new Map<string, boolean>()
+let activeChild: {
+  key: string
+  generation: number
+  token: number
+  requireSignedIn: boolean
+  access?: LearningAccess
+} | undefined
 
-async function startSelectedChild(startup: SelectedStartup): Promise<EnableOutcome> {
+function clearAccountData() {
+  clearAccountLanguage()
+  reviewList.clear()
+  pagePrefetch.reset()
+}
+
+function stopForSessionLoss() {
+  runAccess = 'signed-out'
+  learningModeOwner.authorize({ keepPopover: true })
+  if (overlayController.currentElement()) showSignedOut(contentScriptStore)
+}
+
+function restartSelectedAfterSignIn() {
+  const selected = selectedSession
+  if (!selected) return false
+  if (selected.requireSignedIn || selected.access === 'signed-in') return true
+  if (!selected.ready || selected.access !== 'anonymous') {
+    learningModeOwner.authorize()
+    return true
+  }
+  if (!selected.startup.recheck().valid) return true
+  const { startup, selection, resolve, target } = selected.startup.binding()
+  if (!target) return true
+
+  // Retire the old generation without publishing off between ready and processing.
+  selectedSession = undefined
+  const token = learningModeOwner.authorize()
+  reportStatus({ status: 'processing' })
+  notifyPanelLanguage({ type: 'explanationLanguageAuthorityChanged' })
+  const metadata = captureRunAttempt(token, true)
+  void startSelectedSession(
+    token, { ...startup, activationId: crypto.randomUUID(), generation: token }, selection, resolve,
+    () => metadata().currentness === 'current', { retained: target, requireSignedIn: true }
+  )
+  return true
+}
+
+function clearChildAccount(firstSignIn: boolean, keepPopover = false) {
+  for (const [key, requireSignedIn] of pendingChildren) {
+    if (!firstSignIn || !requireSignedIn) pendingChildren.delete(key)
+  }
+  // This generation already performed its account cleanup before starting.
+  if (firstSignIn && activeChild && learningModeOwner.isCurrent(activeChild.token) &&
+      (activeChild.requireSignedIn || activeChild.access === 'signed-in')) return
+  clearAccountData()
+  if (keepPopover) stopForSessionLoss()
+  else {
+    hideCurrentOverlay()
+    learningModeOwner.authorize()
+  }
+}
+
+type LanguageRequest = Extract<ContentRequest, { action:
+  'getCurrentExplanationLanguage' | 'setCurrentExplanationLanguage' | 'refreshExplanationLanguagePreferences'
+}> & { startup?: SelectedStartup }
+
+const activeLanguageChild = () => selectedSession?.ready && selectedSession.startup.recheck().valid
+  ? selectedSession
+  : undefined
+
+async function answerLanguageRequest(request: LanguageRequest) {
+  if (request.startup && (activeChild?.key !== childKey(request.startup) ||
+      !learningModeOwner.isCurrent(activeChild.token))) return undefined
+
+  for (let child = activeLanguageChild(); child; child = activeLanguageChild()) {
+    const { target, startup } = child.startup.binding()
+    if (!target) break
+    const forwarded = { ...request, startup }
+    const result = await child.startup.relay(target.documentId, forwarded)
+    const response = 'ok' in result && result.ok ? result.reply : undefined
+    if (request.action === 'setCurrentExplanationLanguage') return response
+    if (child !== activeLanguageChild()) continue
+    return request.action === 'getCurrentExplanationLanguage'
+      ? { ...(response as object | undefined), documentId: target.documentId }
+      : response
+  }
+  return request.action === 'refreshExplanationLanguagePreferences'
+    ? refreshExplanationLanguagePreferences()
+    : answerCurrentLanguageRequest(request, visitLanguage)
+}
+
+async function startSelectedChild(startup: SelectedStartup, requireSignedIn = false) {
   const rejected = failed('no-article-node')
   if (window.parent === window || standDown.isStoodDown()) return rejected
   const key = childKey(startup)
   if (pendingChildren.has(key)) return rejected
-  pendingChildren.add(key)
+  pendingChildren.set(key, requireSignedIn)
   let authorized = true
-  const verify = async () => {
+  const verify = async (processing = false) => {
     if (!authorized || !pendingChildren.has(key)) return false
-    const reply = await sendToBackgroundFromPage({ type: 'authorizeSelectedChild', startup })
-    return (authorized = pendingChildren.has(key) && 'allowed' in reply && reply.allowed)
+    const reply = await sendToBackgroundFromPage({
+      type: 'authorizeSelectedChild', startup, ...(processing && { processing }),
+    })
+    return (authorized = authorized && pendingChildren.has(key) && 'allowed' in reply && reply.allowed)
   }
   try {
     if (!(await verify()) || standDown.isStoodDown() ||
         (activeChild && activeChild.generation >= startup.generation)) return rejected
     const token = learningModeOwner.authorize()
-    activeChild = { key, generation: startup.generation, token }
+    const admitted: NonNullable<typeof activeChild> = { key, generation: startup.generation, token, requireSignedIn }
+    activeChild = admitted
     articleChoice.abandon()
-    const outcome = await runLearningMode(() => {}, token, verify)
+    if (requireSignedIn) clearAccountData()
+    const outcome = await runLearningMode(status => {
+      if (status.status === 'processing') void verify(true)
+    }, token, verify, requireSignedIn)
     if (learningModeOwner.isCurrent(token) && await verify() && learningModeOwner.isCurrent(token)) {
-      return outcome
+      if (outcome.ok) admitted.access = runAccess
+      return { ...outcome, access: runAccess }
     }
     if (learningModeOwner.isCurrent(token)) learningModeOwner.authorize()
     return rejected
@@ -2165,9 +2410,7 @@ async function startSelectedChild(startup: SelectedStartup): Promise<EnableOutco
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   console.log(
     'Content script received message:',
-    request.action === 'locateSentence' || request.action === 'revealReadingAnchor'
-      ? request.action
-      : request
+    request.action === 'locateSentence' ? request.action : request
   )
 
   switch (request.action) {
@@ -2181,20 +2424,6 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       sendResponse(bookKey && sourceUrl && !standDown.isStoodDown()
         ? { bookKey, sourceUrl }
         : null)
-      break
-    }
-    case 'revealReadingAnchor': {
-      if (!readingPositionsEnabled() && !pinnedSentencesEnabled()) {
-        sendResponse({ success: false })
-        break
-      }
-      const { anchor, bookKey, owner } = request
-      const roots = readingPositions.articleAt(anchor.sourceUrl)
-      const success = !standDown.isStoodDown() && sourceOwner === owner &&
-        readingPositions.bookKey() === bookKey &&
-        savedPageKey(window.location.href) === anchor.sourceUrl && roots.length > 0
-      if (success) readingResume.jump(roots, anchor)
-      sendResponse({ success })
       break
     }
     case 'locateSentence':
@@ -2243,6 +2472,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       sendResponse({
         currentness:
           latestAttempt?.isCurrent() &&
+          (!pendingPopupStartup || pendingPopupStartup.activationId !== latestAttempt.activationId) &&
           (!selectedSession?.pending || selectedSession.startup.activationId !== latestAttempt.activationId) &&
           (request.activationId != null || request.attemptId != null) &&
           (request.activationId == null || latestAttempt.activationId === request.activationId) &&
@@ -2252,29 +2482,39 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       })
       break
 
-    case 'validateSelectedChild':
-      sendResponse({
-        allowed: selectedSession?.pending === true && selectedSession.startup.allows(
-          request.startup, request.documentId, request.frameId
-        ) === true,
-      })
+    case 'validateSelectedChild': {
+      const allowed = selectedSession?.pending === true && selectedSession.startup.allows(
+        request.startup, request.documentId, request.frameId
+      )
+      if (allowed && selectedSession?.relayProcessing && request.processing && currentStatus.status !== 'processing') {
+        reportStatus({ status: 'processing' })
+      }
+      sendResponse({ allowed })
       break
+    }
     case 'cancelSelectedStartup':
-      if (selectedSession?.pending && selectedSession.startup.activationId === request.activationId) {
-        selectedSession.startup.stop()
+      if ((pendingPopupStartup && pendingPopupStartup.activationId === request.activationId &&
+          learningModeOwner.isCurrent(pendingPopupStartup.generation)) ||
+          (selectedSession?.pending && selectedSession.startup.activationId === request.activationId)) {
+        learningModeOwner.authorize()
         if (latestAttempt?.activationId === request.activationId) latestAttempt = undefined
       }
       sendResponse({ success: true })
       break
     case 'startSelectedChild':
-      void startSelectedChild(request.startup)
+      void startSelectedChild(request.startup, request.requireSignedIn)
         .then(sendResponse, () => sendResponse(failed('error')))
       return true
     case 'cancelSelectedChild': {
       const key = childKey(request.startup)
       pendingChildren.delete(key)
       if (activeChild?.key === key && learningModeOwner.isCurrent(activeChild.token)) {
-        learningModeOwner.authorize()
+        if (request.keepPopover) {
+          clearAccountData()
+          stopForSessionLoss()
+        } else {
+          learningModeOwner.authorize()
+        }
       }
       sendResponse({ success: true })
       break
@@ -2320,28 +2560,9 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       const topDocumentId = request.action === 'activateLearningMode'
         ? request.selectedTopDocumentId : undefined
       const resolve = adapter.resolveSelectedDocument
-      const selection = topDocumentId && activation && resolve ? resolve() : undefined
-      const selected: typeof selectedSession = selection?.eligible && topDocumentId && activation && resolve
-        ? {
-            pending: true,
-            startup: selectedDocumentStartup(
-              { topDocumentId, activationId: activation.id, generation: token },
-              selection.selection, resolve,
-              () => selected?.pending === false || metadata().currentness === 'current',
-              () => {
-                if (!learningModeOwner.isCurrent(token)) return
-                const before = readActivationEvidence(activationScope)
-                selectedSession = undefined
-                learningModeOwner.authorize()
-                const after = readActivationEvidence(activationScope)
-                const targetLoss = before && after ? { before, after } : undefined
-                reportStatus({ status: 'off' }, targetLoss)
-                return targetLoss
-              }
-            ),
-          }
-        : undefined
-      const unsupportedReason = selected ? undefined : adapter.pageSupport?.(window.location)
+      const binding = topDocumentId && activation
+        ? { topDocumentId, activationId: activation.id, generation: token } : undefined
+      const unsupportedReason = adapter.pageSupport?.(window.location)
       if (unsupportedReason) {
         sendResponse({
           success: false,
@@ -2352,28 +2573,12 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         break
       }
 
-      if (selected) selectedSession = selected
-      const run = selected
-        ? learningModeOwner.start(token, {
-            start: selected.startup.start,
-            stop: () => {
-              selected.startup.stop()
-              if (selectedSession !== selected) return
-              selectedSession = undefined
-              if (currentStatus.status !== 'off') reportStatus({ status: 'off' })
-            },
-          }).catch(() => failed('error'))
+      const run = binding
+        ? startPopupSession(binding, () => metadata().currentness === 'current', resolve)
         : runLearningMode(reportStatus, token)
       run
         .then(outcome => {
           const receipt = metadata()
-          if (selected) {
-            selected.pending = false
-            if (!outcome.ok) selected.startup.stop()
-          }
-          if (selected && receipt.currentness === 'current') {
-            reportStatus(statusForOutcome(outcome))
-          }
           // A failed run used to answer success:true, so the popup showed
           // "completed" over a page with nothing highlighted.
           sendResponse(
@@ -2417,7 +2622,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     // so the outcome goes to the badge only. runWithStatus drops a
     // superseded run's reports, so this run never clears a newer one's.
     case 'autoEnableOnSignInReturn': {
-      if (window.parent !== window) {
+      if (window.parent !== window || selectedSession) {
         sendResponse({ success: true })
         break
       }
@@ -2439,13 +2644,10 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
     }
 
     case 'refreshExplanationLanguagePreferences':
-      void refreshExplanationLanguagePreferences().then(sendResponse)
-      return true
-
     case 'getCurrentExplanationLanguage':
     case 'setCurrentExplanationLanguage':
-      sendResponse(answerCurrentLanguageRequest(request, visitLanguage))
-      break
+      void answerLanguageRequest(request).then(sendResponse)
+      return true
 
     case 'getLearningModeStatus': {
       const targetLoss = selectedSession?.startup.recheck().targetLoss
@@ -2479,14 +2681,25 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       break
 
     case 'accountChanged': {
+      if (window.parent !== window) {
+        clearChildAccount(request.firstSignIn === true)
+        sendResponse({ success: true })
+        break
+      }
+      if (request.childrenOnly) {
+        sendResponse({ success: true })
+        break
+      }
       articleChoice.abandon()
-      clearAccountLanguage()
-      reviewList.clear()
-      pagePrefetch.reset()
-      // ADR-095: signing in while anonymous learning mode is on keeps it on
+      clearAccountData()
+      // ADR-162: signing in while anonymous learning mode is on keeps it on
       // and re-runs under the account (review list, paint, reading tracker).
       const resumeAfterAnonymous = session !== null && runAccess === 'anonymous'
       hideCurrentOverlay()
+      if (request.firstSignIn && restartSelectedAfterSignIn()) {
+        sendResponse({ success: true })
+        break
+      }
       if (resumeAfterAnonymous) {
         void runLearningMode()
       } else {
@@ -2496,10 +2709,13 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       break
     }
 
-    // ADR-095: the browser's first sign-in. Only a tab reading anonymously
+    // ADR-162: the browser's first sign-in. Only a tab reading anonymously
     // re-runs; the others are left as they are.
     case 'firstSignIn':
-      if (runAccess === 'anonymous') {
+      if (window.parent === window && !request.childrenOnly && choiceSelected) articleChoice.abandon()
+      if (window.parent !== window) {
+        clearChildAccount(true)
+      } else if (!request.childrenOnly && !restartSelectedAfterSignIn() && runAccess === 'anonymous') {
         runAccess = 'signed-in'
         articleChoice.abandon()
         clearAccountLanguage()
@@ -2519,14 +2735,14 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       articleChoice.abandon()
       const cause: SessionLossCause =
         request.cause === 'signed-out' ? 'signed-out' : 'expired'
-      clearAccountLanguage()
-      // The next account must not see this one's words (ADR-069).
-      reviewList.clear()
-      pagePrefetch.reset()
-      const wasEnabled = session !== null
-      learningModeOwner.authorize({ keepPopover: true })
-      if (overlayController.currentElement()) showSignedOut(contentScriptStore)
-      if (wasEnabled) reportStatus(statusAfterSessionLoss(cause))
+      if (window.parent !== window) {
+        clearChildAccount(false, true)
+      } else {
+        const wasEnabled = session !== null || selectedSession !== undefined
+        clearAccountData()
+        stopForSessionLoss()
+        if (wasEnabled) reportStatus(statusAfterSessionLoss(cause))
+      }
       sendResponse({ success: true })
       break
     }
@@ -2596,7 +2812,6 @@ const observeTomeshelfBook = () => {
     if (current === bookKey) return
     bookKey = current
     readingResume.close()
-    reportReadingDocument()
   })
   observer.observe(document.head, { childList: true, subtree: true, attributes: true })
   const disconnectRecognition = disconnectTomeshelfWatch
@@ -2609,7 +2824,6 @@ const onTomeshelfRecognised = () => {
   if (standDown.isStoodDown()) return
   tomeshelfSticky = true
   observeTomeshelfBook()
-  reportReadingDocument()
   if (session !== null) {
     articleChoice.abandon()
     void runLearningMode()
@@ -2625,7 +2839,6 @@ disconnectTomeshelfWatch = watchTomeshelfRecognition({
   root: document.head ?? document.documentElement,
 }).disconnect
 if (tomeshelfSticky) observeTomeshelfBook()
-reportReadingDocument()
 
 // adr-039: on a site the user chose "Always enable on this site" for, turn
 // learning mode on at load. Every failure is silent (home and list pages on

@@ -1,13 +1,12 @@
 name: enx-chrome release
 
-# Production releases of the extension are tag-driven (ADR-031 §6a):
+# Production releases of the extension are tag-driven (ADR-031 §6b):
 #
 #   task release -- 0.1.2   (in enx-chrome/)  ->  pushes tag chrome-v0.1.2
 #   chrome-v* tag push                       ->  this workflow
 #
-# It runs the checks, builds the production zip (`pnpm package:prod`) and
-# attaches it to a GitHub Release named after the tag. Uploading the zip to
-# the Chrome Web Store is done by hand from that release.
+# It runs the checks and attaches the unpacked-install and manual Store-upload
+# ZIPs from `pnpm package:prod` to the GitHub Release for the tag.
 #
 # The package step alone receives the Sentry auth token (secret, uploads the
 # source maps) and the DSN (repository variable ENX_CHROME_SENTRY_DSN; a DSN is
@@ -28,7 +27,7 @@ concurrency:
 
 jobs:
   release:
-    name: Build and publish the store zip
+    name: Build and publish production ZIPs
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     # The committed .npmrc points at the homelab Nexus, which GitHub runners
@@ -63,20 +62,22 @@ jobs:
       - name: Test
         run: pnpm test
 
-      - name: Build the production zip
+      - name: Build the production ZIPs
         env:
           VITE_SENTRY_DSN: ${{ vars.ENX_CHROME_SENTRY_DSN }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: pnpm package:prod
 
-      - name: Check the zip carries no source maps
+      - name: Check both ZIPs for source maps
         run: |
           version="${GITHUB_REF_NAME#chrome-v}"
-          zip="dist-webstore/catglish-${version}.zip"
-          if unzip -Z1 "$zip" | grep -E '\.map$'; then
-            echo "::error::$zip contains source maps"
-            exit 1
-          fi
+          for zip in "dist-webstore/catglish-${version}"{,-webstore}.zip; do
+            entries="$(unzip -Z1 "$zip")"
+            if grep -E '\.map$' <<< "$entries"; then
+              echo "::error::$zip contains source maps"
+              exit 1
+            fi
+          done
 
       - name: Publish the GitHub Release
         env:
@@ -84,11 +85,26 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#chrome-v}"
           zip="dist-webstore/catglish-${version}.zip"
-          test -f "$zip"
+          webstore="dist-webstore/catglish-${version}-webstore.zip"
           (cd dist-webstore && sha256sum "catglish-${version}.zip" > "catglish-${version}.zip.sha256")
           # --latest=false: the repo's "Latest release" badge stays with the
           # api/ui v* releases, not the extension.
-          gh release create "$GITHUB_REF_NAME" "$zip" "${zip}.sha256" \
+          gh release create "$GITHUB_REF_NAME" "$zip" "$webstore" "${zip}.sha256" \
             --title "Catglish extension ${version}" \
-            --notes "Production build of the Catglish Chrome extension ${version}. Upload \`catglish-${version}.zip\` to the Chrome Web Store (Package → Upload new package)." \
+            --notes "$(cat <<EOF
+          Extract \`catglish-${version}.zip\`. In \`chrome://extensions\`, turn on Developer mode,
+          choose **Load unpacked**, and select the extracted folder. Open https://catglish.com/welcome to connect.
+
+          For an already-keyed installation, replace the files in its existing folder and click **Reload**.
+
+          If you are upgrading an older keyless ZIP, record local settings you want to keep before removal.
+          Hover sentence translation in Options returns to its default when the installation changes IDs.
+          Reloading after replacing the files can show two Catglish entries. Remove the one with the old ID
+          and keep the Store ID \`combdcldlodkikjfhjbdbogjlfmnbjkf\`. If the Store ID is missing, use
+          **Load unpacked** with the keyed files. If Welcome still cannot connect, remove the keyed entry and
+          use **Load unpacked** again. Refresh Welcome and reapply any local settings that reset.
+
+          For manual Chrome Web Store upload, use \`catglish-${version}-webstore.zip\` (Package → Upload new package).
+          EOF
+          )" \
             --latest=false

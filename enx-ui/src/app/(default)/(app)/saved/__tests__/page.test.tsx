@@ -1,7 +1,9 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import '@/test-utils/catalogLabels'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SavedPagesPage from '../page'
 import { apiService } from '@/services/api'
+import { renderWithIntl } from '@/test-utils/intl'
 
 jest.mock('@/services/api', () => ({
   apiService: { listSavedPages: jest.fn(), deleteSavedPage: jest.fn() },
@@ -31,14 +33,25 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return render(
+  return renderWithIntl(
     <QueryClientProvider client={client}>
       <SavedPagesPage />
-    </QueryClientProvider>
+    </QueryClientProvider>,
+    'zh'
   )
 }
 
 beforeEach(() => jest.clearAllMocks())
+
+it('uses the English Saved Pages heading under a Chinese provider', async () => {
+  mockList.mockResolvedValue({ success: true, data: { pages: [] } })
+  renderPage()
+
+  expect(
+    screen.getByRole('heading', { name: 'Article Archive' })
+  ).toBeInTheDocument()
+  expect(await screen.findByText('No saved pages yet')).toBeInTheDocument()
+})
 
 it('links each saved page to its address in a new tab, falling back to the URL without a title', async () => {
   mockList.mockResolvedValue({ success: true, data: { pages } })

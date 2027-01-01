@@ -1,6 +1,5 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import HelpScreenshot from '@/components/help/HelpScreenshot'
 import { currentEdition } from '@/lib/runtimeEnv'
 import { SITE } from '@/lib/site'
 
@@ -10,9 +9,6 @@ export const metadata: Metadata = {
 
 export default function OfflineInstallPage() {
   if (currentEdition() === 'cn') return <p>Browser extension coming soon.</p>
-  const repositoryName = SITE.githubUrl.split('/').filter(Boolean).at(-1)
-  const packageName = `${repositoryName}-<version>.zip`
-  const legacyPackageName = `${SITE.name.toLowerCase()}-<version>.zip`
 
   return (
     <article className="space-y-8">
@@ -25,11 +21,10 @@ export default function OfflineInstallPage() {
           desktop Chrome and a downloaded extension ZIP.
         </p>
         <p>
-          This installs {SITE.name} without the store. Signing in and online
-          features still need an internet connection. If you can access the
-          store,{' '}
+          This loads {SITE.name} in Chrome without the store. For automatic
+          updates,{' '}
           <Link href="/help/install">install from the Chrome Web Store</Link>{' '}
-          instead for automatic updates.
+          when you can access it.
         </p>
       </header>
       <section aria-labelledby="download" className="space-y-4">
@@ -56,26 +51,23 @@ export default function OfflineInstallPage() {
           releases may belong to the website or server.
         </p>
         <p>
-          Expand <strong>Assets</strong> and download the extension ZIP, named{' '}
-          <code>{packageName}</code>, where <code>&lt;version&gt;</code> is the
-          release version.
+          Expand <strong>Assets</strong> and download the attached extension ZIP
+          named <code>catglish-&lt;version&gt;.zip</code>. For example, release{' '}
+          <code>chrome-v0.8.0</code> attaches <code>catglish-0.8.0.zip</code>.
         </p>
-        {packageName !== legacyPackageName && (
-          <p>
-            Earlier releases use the product name instead:{' '}
-            <code>{legacyPackageName}</code>. Choose the extension ZIP attached
-            to that release.
-          </p>
-        )}
+        <p>
+          This ZIP uses a fixed extension ID so the website can recognise the
+          extension and it stays connected after updates.
+        </p>
+        <p>
+          Do not install <code>catglish-&lt;version&gt;-webstore.zip</code>. It
+          is only for uploading to the Chrome Web Store.
+        </p>
         <p>
           Do not download <strong>Source code (zip)</strong>,{' '}
           <strong>Source code (tar.gz)</strong> or the <code>.sha256</code>{' '}
           checksum file as your installation package.
         </p>
-        <HelpScreenshot
-          file="offline/release-assets.png"
-          caption="An extension release with Assets expanded and the extension ZIP highlighted."
-        />
       </section>
       <section aria-labelledby="extract" className="space-y-4">
         <h2 id="extract" className="text-xl font-semibold">
@@ -92,10 +84,6 @@ export default function OfflineInstallPage() {
           the extension from that folder; moving or deleting it can stop the
           extension from working.
         </p>
-        <HelpScreenshot
-          file="offline/extracted-folder.png"
-          caption="The extracted extension folder with manifest.json visible directly inside it."
-        />
       </section>
       <section aria-labelledby="load" className="space-y-4">
         <h2 id="load" className="text-xl font-semibold">
@@ -118,18 +106,13 @@ export default function OfflineInstallPage() {
           on. If Chrome cannot find the manifest, check that you extracted the
           ZIP and selected the correct folder.
         </p>
-        <HelpScreenshot
-          file="offline/load-unpacked.png"
-          caption="Chrome’s Extensions page with Developer mode and Load unpacked highlighted."
-        />
       </section>
       <section aria-labelledby="setup" className="space-y-4">
         <h2 id="setup" className="text-xl font-semibold">
-          4. Finish setup
+          4. Finish setup in Welcome
         </h2>
         <p>
-          If Welcome opens automatically, continue there. Otherwise, open it
-          below to sign in, pin the icon and try the sample article.
+          With the extension enabled in Chrome, open Welcome to finish setup.
         </p>
         <p>
           {/* /welcome follows the UI language choice: a plain anchor loads
@@ -145,11 +128,49 @@ export default function OfflineInstallPage() {
         </h2>
         <p>
           Manually installed extensions do not update automatically from the
-          Chrome Web Store. Download a newer extension ZIP from Releases,
-          extract it and replace the contents of the existing extension folder.
-          Then return to Chrome’s Extensions page and click the reload icon on{' '}
-          {SITE.name}. Refresh the article tabs where you use it.
+          Chrome Web Store. Download and extract the newer installation ZIP from
+          Releases using the download step above.
         </p>
+        <p>
+          Open <code>chrome://extensions</code> and check the extension ID on
+          the {SITE.name} card before updating. Compare it with{' '}
+          <code>{SITE.chromeExtensionId}</code>.
+        </p>
+        <div className="space-y-2">
+          <h3 className="font-semibold">If the ID matches</h3>
+          <p>
+            Replace the files in the same folder, then click{' '}
+            <strong>Reload</strong> on the extension card.
+          </p>
+        </div>
+        <div className="space-y-2">
+          <h3 className="font-semibold">If the ID is different</h3>
+          <p>
+            A different ID is common with version 0.7.0 or earlier. Follow these
+            steps for a one-time upgrade.
+          </p>
+          <ol className="list-decimal space-y-3 pl-5">
+            <li>
+              Before removing anything, note the local settings you want to
+              keep. Some, such as hover sentence translation, return to their
+              defaults when the ID changes.
+            </li>
+            <li>
+              Replace the files and click <strong>Reload</strong> as above. If
+              Chrome shows two entries, keep the one with the ID above and
+              remove the other. If that ID is missing, click{' '}
+              <strong>Load unpacked</strong> and select the folder with the new
+              files.
+            </li>
+            <li>
+              Refresh Welcome. If it still cannot connect and the correct ID is
+              present, remove that entry. Click <strong>Load unpacked</strong>,
+              select the new folder and refresh Welcome again.
+            </li>
+            <li>Reapply any settings that were reset.</li>
+          </ol>
+        </div>
+        <p>Refresh the article tabs where you use {SITE.name}.</p>
         <p>
           A work or school browser may prevent Developer mode or manual
           installation. If those controls are unavailable, contact your browser

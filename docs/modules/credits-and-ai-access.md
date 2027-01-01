@@ -83,7 +83,7 @@ Not here: Stripe checkout, webhooks, refunds and the China payments (they appear
 Configuration (`enx-api/config.toml`, defaults as shipped):
 
 - `account.trial-identity-mode` (`ACCOUNT_TRIAL_IDENTITY_MODE`) defaults to `email` for Clerk and `wechat` for Logto. Use `development-email` only with Logto and `ENX_DEV_MODE=true` on isolated HomeLab data. Email modes hash trimmed, lower-cased email addresses and backfill legacy email records at startup. WeChat mode uses the HMAC of the opaque `wechat_unionid` from a verified Logto token and skips email backfill. The claim producer must omit the claim when WeChat only supplies an OpenID.
-- `account.email-hmac-key` (`ACCOUNT_EMAIL_HMAC_KEY`) supplies the stable HMAC-SHA256 secret for trial identities. WeChat mode requires it at startup. Back up the secret in the deployment's secret store and never rotate it. Existing trial identities would stop matching.
+- `account.email-hmac-key` (`ACCOUNT_EMAIL_HMAC_KEY`) supplies the stable HMAC-SHA256 secret for trial identities and for Logto admission records. WeChat mode requires it at startup. Back up the secret in the deployment's secret store and never rotate it. Existing trial identities and deleted-subject digests would stop matching. The admission contract is in [Account registration attempts](account-registration.md).
 - `[credits.trial]`: `amount` 100, `ttl-days` 30, `calls-per-minute` 5, `calls-per-day` 30. 0 means off (amount) or no ceiling (calls).
 - `[credits.referral]`: `invitee-bonus` 100, `invitee-ttl-days` 30, `referrer-reward-subscription` 300, `referrer-reward-topup-percent` 20, `reward-delay-days`, `claim-window-hours`.
 - `credits.low-balance-threshold`: 20; 0 turns the popup low-balance line off.

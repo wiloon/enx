@@ -104,7 +104,7 @@ func TestWeChatDeletionKeepsOrResetsTheSelectedGrant(t *testing.T) {
 			emailHash := account.NewEmailHMAC("test-hmac").Of("original@example.com")
 			deletionSQL(t, db, "INSERT INTO trial_grants (email_hmac, user_id, granted_at) VALUES (?, ?, 1)", emailHash, me["id"])
 			if reset {
-				admin := signLogtoTrialToken(t, issuer, adminSub, nil)
+				admin := signLogtoTrialToken(t, issuer, adminSub, "oWeChat-Admin")
 				path := ts.URL + "/api/admin/users/" + me["id"].(string)
 				if code, body := doJSON(t, http.MethodDelete, path+"?resetTrial=true", admin); code != 500 {
 					t.Fatalf("first deletion: %d %v", code, body)

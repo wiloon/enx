@@ -103,17 +103,63 @@ func (cfg ClerkConfig) valid() bool {
 	return cfg.Issuer != "" && len(cfg.AuthorizedParties) > 0
 }
 
-type clerkValidator struct {
+type ClerkVerifier struct {
 	cfg  ClerkConfig
 	jwks keyfunc.Keyfunc
 }
 
-func newClerkValidator(cfg ClerkConfig) (*clerkValidator, error) {
+// NewClerkVerifier initializes the shared token verifier for this deployment.
+func NewClerkVerifier(cfg ClerkConfig) *ClerkVerifier {
+	if !cfg.valid() {
+		logger.Errorf("ClerkAuth: incomplete config (issuer=%q parties=%d)", cfg.Issuer, len(cfg.AuthorizedParties))
+		return nil
+	}
 	jwks, err := keyfunc.NewDefault([]string{cfg.jwksURL()})
 	if err != nil {
-		return nil, err
+		logger.Errorf("ClerkAuth: JWKS init failed: %v", err)
+		return nil
 	}
-	return &clerkValidator{cfg: cfg, jwks: jwks}, nil
+	return &ClerkVerifier{cfg: cfg, jwks: jwks}
+}
+
+func (v *ClerkVerifier) parse(raw string, audience string, opts ...jwt.ParserOption) (jwt.MapClaims, *jwt.Token, *jwt.Parser, error) {
+	opts = append(opts, jwt.WithValidMethods(v.cfg.signingAlgorithms()), jwt.WithIssuer(v.cfg.Issuer))
+	if audience != "" {
+		opts = append(opts, jwt.WithAudience(audience))
+	}
+	claims := jwt.MapClaims{}
+	parser := jwt.NewParser(opts...)
+	token, err := parser.ParseWithClaims(raw, claims, v.jwks.Keyfunc)
+	return claims, token, parser, err
+}
+
+func bearerToken(header string) (string, bool) {
+	raw, ok := strings.CutPrefix(header, "Bearer ")
+	return strings.TrimSpace(raw), ok
+}
+
+// WebsiteSubject verifies a current session for the registration website without provisioning.
+func (v *ClerkVerifier) WebsiteSubject(header, website string) string {
+	raw, ok := bearerToken(header)
+	if !ok {
+		return ""
+	}
+	claims, _, _, err := v.parse(raw, v.cfg.Audience, jwt.WithExpirationRequired())
+	if err != nil || claims["azp"] != website || !v.authorizedPartyAllowed(claims) {
+		return ""
+	}
+	sub, _ := claims.GetSubject()
+	return sub
+}
+
+// RegistrationIDClaims verifies the ID token for the OAuth client audience.
+func (v *ClerkVerifier) RegistrationIDClaims(raw, clientID string) (jwt.MapClaims, error) {
+	claims, _, _, err := v.parse(raw, clientID, jwt.WithExpirationRequired())
+	audience, _ := claims.GetAudience()
+	if err != nil || len(audience) != 1 {
+		return nil, account.ErrRegistrationInvalid
+	}
+	return claims, nil
 }
 
 // AuthObserver records how a Clerk token check ended and how long it took:
@@ -133,7 +179,9 @@ const (
 	authProvisionError    = "provision_error"
 	authUnavailable       = "unavailable"
 	authDisabled          = "account_disabled"
+	authAccountMissing    = "account_missing"
 	authEmailRequired     = "email_required"
+	authIdentityRequired  = "wechat_identity_required"
 )
 
 // AuthRejectedKey is the gin context key ClerkAuth sets to the outcome of a
@@ -152,6 +200,10 @@ type SignInFunc func(ctx context.Context, authSubject string, p account.AuthProf
 // ClerkAuth validates Clerk session-token JWTs and provisions local users
 // through signIn. obs, when not nil, hears how every check ended.
 func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.HandlerFunc {
+	return NewClerkVerifier(cfg).Auth(signIn, obs)
+}
+
+func (v *ClerkVerifier) Auth(signIn SignInFunc, obs AuthObserver) gin.HandlerFunc {
 	observe := func(outcome string, start time.Time) {
 		if obs != nil {
 			obs.ObserveAuth(outcome, time.Since(start))
@@ -163,16 +215,10 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 		c.Abort()
 	}
 
-	if !cfg.valid() {
-		logger.Errorf("ClerkAuth: incomplete config (issuer=%q parties=%d)", cfg.Issuer, len(cfg.AuthorizedParties))
+	if v == nil {
 		return unavailable
 	}
-
-	v, err := newClerkValidator(cfg)
-	if err != nil {
-		logger.Errorf("ClerkAuth: JWKS init failed: %v", err)
-		return unavailable
-	}
+	cfg := v.cfg
 
 	return func(c *gin.Context) {
 		if c.Request.Method == http.MethodOptions {
@@ -187,24 +233,12 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 			c.Abort()
 		}
 
-		auth := c.GetHeader("Authorization")
-		if auth == "" || !strings.HasPrefix(auth, "Bearer ") {
+		raw, ok := bearerToken(c.GetHeader("Authorization"))
+		if !ok {
 			reject(authMissingToken, "missing authorization header")
 			return
 		}
-		tokenStr := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
-
-		claims := jwt.MapClaims{}
-		opts := []jwt.ParserOption{
-			jwt.WithValidMethods(cfg.signingAlgorithms()),
-			jwt.WithIssuer(v.cfg.Issuer),
-			jwt.WithLeeway(clerkClockLeeway),
-		}
-		if cfg.Audience != "" {
-			opts = append(opts, jwt.WithAudience(cfg.Audience))
-		}
-		parser := jwt.NewParser(opts...)
-		token, err := parser.ParseWithClaims(tokenStr, claims, v.jwks.Keyfunc)
+		claims, token, parser, err := v.parse(raw, cfg.Audience, jwt.WithLeeway(clerkClockLeeway))
 		if err != nil || !token.Valid {
 			if err != nil {
 				logger.Debugf("ClerkAuth: parse failed: %v", err)
@@ -247,6 +281,31 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 			reject(authTokenRevoked, "token revoked")
 			return
 		}
+		forbid := func(outcome, code, message string) {
+			observe(outcome, start)
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"success": false,
+				"code":    code,
+				"message": message,
+			})
+		}
+		if errors.Is(err, account.ErrIdentityDenied) {
+			forbid(authDisabled, "account_disabled", "This account has been disabled.")
+			return
+		}
+		if errors.Is(err, account.ErrWeChatIdentityRequired) {
+			forbid(authIdentityRequired, "wechat_identity_required", "A verified WeChat identity is required.")
+			return
+		}
+		if errors.Is(err, account.ErrAccountMissing) {
+			observe(authAccountMissing, start)
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"success": false,
+				"code":    "account_missing",
+				"message": "Create an ENX account before signing in.",
+			})
+			return
+		}
 		if errors.Is(err, account.ErrNoEmail) {
 			// ADR-015 2026-10-20 note §3: the email claim is missing or
 			// broken. 403, not 401: both clients read 401 as an expired
@@ -264,8 +323,15 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 		if err != nil {
 			logger.Errorf("ClerkAuth: provision user auth_subject=%s: %v", sub, err)
 			observe(authProvisionError, start)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
-			c.Abort()
+			if errors.Is(err, account.ErrSubjectLookup) {
+				c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
+					"success": false,
+					"code":    "internal_error",
+					"message": "Could not resolve your account. Try again.",
+				})
+			} else {
+				c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+			}
 			return
 		}
 
@@ -293,7 +359,7 @@ func ClerkAuth(cfg ClerkConfig, signIn SignInFunc, obs AuthObserver) gin.Handler
 // the `azp` claim is validated only when present. Clerk stamps it with the
 // origin the token was minted for; it can be absent for flows with no Origin
 // header. An absent azp is allowed; a present-but-unknown azp is rejected.
-func (v *clerkValidator) authorizedPartyAllowed(claims jwt.MapClaims) bool {
+func (v *ClerkVerifier) authorizedPartyAllowed(claims jwt.MapClaims) bool {
 	azp, _ := claims[orDefault(v.cfg.AuthorizedPartyClaim, "azp")].(string)
 	if azp == "" {
 		return !v.cfg.RequireAuthorizedParty

@@ -18,7 +18,10 @@ import type { ActivationDocumentScope } from '@/lib/learningModeActivation'
 import { STAND_DOWN_EVENT } from '@/lib/orphanStandDown'
 import type { DiscoverySelection } from '@/lib/siteAdapters'
 import {
+  clickWord,
+  installPageStubs,
   loadContentScript,
+  lookupAnswer,
   SPA_ORIGINS,
   type Send,
 } from '@/test/contentPageDriver'
@@ -27,6 +30,15 @@ import { showAllObserved } from '@/test/fakeIntersectionObserver'
 jest.mock('@/config/env')
 jest.mock('@/lib/auth/selectWorkerAuth', () => jest.requireActual('@/test/fakeWorkerAuth'))
 let mockResolveSelected: (() => DiscoverySelection) | undefined
+let mockTopSelector: string | undefined
+let mockTopReady: string | undefined
+let mockBeforeReadability: (() => Promise<void>) | undefined
+jest.mock('../loadReadability', () => ({
+  loadReadability: async () => {
+    await mockBeforeReadability?.()
+    return jest.requireActual<typeof import('../loadReadability')>('../loadReadability').loadReadability()
+  },
+}))
 jest.mock('@/lib/siteAdapters', () => {
   const actual = jest.requireActual<typeof import('@/lib/siteAdapters')>('@/lib/siteAdapters')
   return {
@@ -34,6 +46,10 @@ jest.mock('@/lib/siteAdapters', () => {
     resolveSiteAdapter: (...args: Parameters<typeof actual.resolveSiteAdapter>) => ({
       ...actual.resolveSiteAdapter(...args),
       resolveSelectedDocument: mockResolveSelected,
+      ...(args[2]?.page === document && mockTopSelector && {
+        contentSelector: mockTopSelector,
+        readySelector: mockTopReady,
+      }),
     }),
   }
 })
@@ -45,13 +61,14 @@ const LIVE_ID = 'abcdefghijklmnopqrstuvwxyzabcdef'
 const LEARNING_DOCUMENT_EVENTS = ['mouseup', 'mousedown', 'keydown']
 
 let sent: Message[]
-let releaseChoice: () => void
+let releaseChoice: (values?: Record<string, string>) => void
 let autoEnable: boolean
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 const settle = async () => {
   for (let i = 0; i < 10; i++) await flush()
 }
+installPageStubs()
 
 class FakeNavigation {
   listeners: ((event: NavigateEvent) => void)[] = []
@@ -72,7 +89,11 @@ let colorSchemeAdds: number
 let documentAdds: () => string[]
 
 beforeEach(() => {
+  jest.mocked(chrome.storage.session.get).mockResolvedValue({})
   mockResolveSelected = undefined
+  mockTopSelector = undefined
+  mockTopReady = undefined
+  mockBeforeReadability = undefined
   delete (globalThis as ActivationDocumentScope).enxActivationNavigation
   delete (globalThis as ActivationDocumentScope).enxActivationOwner
   grantBootstrapIntent('take')
@@ -87,6 +108,8 @@ beforeEach(() => {
       if (!callback) return
       if (message.type === 'getReviewWords') {
         callback({ success: true, reviewWords: [['fox', 1]] })
+      } else if (message.type === 'getOneWord') {
+        callback(lookupAnswer('fox'))
       } else if (message.type === 'shouldAutoEnable') {
         callback({ success: true, autoEnable })
       } else {
@@ -96,7 +119,7 @@ beforeEach(() => {
   )
   // The saved article choice is read once, when the script loads.
   const held = new Promise<Record<string, unknown>>(resolve => {
-    releaseChoice = () => resolve({})
+    releaseChoice = (values = {}) => resolve(values)
   })
   ;(chrome.storage.local.get as jest.Mock).mockReturnValue(held)
   document.head.innerHTML = ''
@@ -209,31 +232,38 @@ it.each(['retry', 'terminal', 'cancel', 'deselected'])('starts only the selected
   if (mode === 'retry') await send({ action: 'enxStop' })
 })
 
-async function loadWorker() {
+async function loadWorker(signedOut = false) {
   ;(chrome.permissions.getAll as jest.Mock).mockResolvedValue({ origins: [] })
   ;(chrome.scripting.getRegisteredContentScripts as jest.Mock).mockResolvedValue([])
+  let auth!: typeof import('@/test/fakeWorkerAuth')
   await jest.isolateModulesAsync(async () => {
-    const { createClient, fakeSession } = await import('@/test/fakeWorkerAuth')
-    createClient.mockResolvedValue(fakeSession('reader'))
+    auth = await import('@/test/fakeWorkerAuth')
+    auth.createClient.mockResolvedValue(signedOut ? {
+      ...auth.fakeSession(null),
+      hasSession: () => false,
+      classifySession: async () => 'absent',
+    } : auth.fakeSession('reader'))
     await import('@/background/background')
   })
   return {
+    auth,
     receive: jest.mocked(chrome.runtime.onMessage.addListener).mock.lastCall![0],
+    external: jest.mocked(chrome.runtime.onMessageExternal.addListener).mock.lastCall![0],
     tabActivated: jest.mocked(chrome.tabs.onActivated.addListener).mock.lastCall![0],
     command: jest.mocked(chrome.commands.onCommand.addListener).mock.lastCall![0],
   }
 }
 
-async function selectedStartupHarness() {
+async function selectedStartupHarness(loadPage = load) {
   const { iframe, child } = selectFrame()
   const resolveSelection = mockResolveSelected!
   mockResolveSelected = jest.fn(resolveSelection)
   grantBootstrapIntent('set')
-  const top = await load()
+  const top = await loadPage()
   const scope = globalThis as ActivationDocumentScope
   const topOwner = scope.enxActivationOwner
   grantBootstrapIntent('set')
-  const frame = await load()
+  const frame = await loadPage()
   scope.enxActivationOwner = topOwner
   ;(chrome.action.getUserSettings as jest.Mock).mockResolvedValue({ isOnToolbar: true })
   const badge = jest.mocked(chrome.action.setBadgeText).mockClear()
@@ -252,9 +282,7 @@ async function selectedStartupHarness() {
       result: { url: child.URL, token: child.documentElement.getAttribute(DOCUMENT_DISCOVERY_MARKER) },
     }]
   })
-  const relays = jest.mocked(chrome.tabs.sendMessage).mockClear().mockImplementation(async (_tab, message, options) => {
-    if (options?.documentId === topSender.documentId) return top(message)
-    if (options?.documentId !== childSender.documentId) throw new Error('Receiving end does not exist')
+  const sendFrame: Send = async message => {
     await Promise.resolve() // Chrome delivers messages independently of the sender's call stack.
     // Run the child listener in its own content module with a non-self parent.
     // jsdom shares the article fixture between these two content modules.
@@ -265,10 +293,23 @@ async function selectedStartupHarness() {
     } finally {
       Object.defineProperty(window, 'parent', parent)
     }
+  }
+  let childNotification = Promise.resolve()
+  jest.mocked(chrome.tabs.query).mockResolvedValue([{ id: 7 } as chrome.tabs.Tab])
+  const relays = jest.mocked(chrome.tabs.sendMessage).mockClear().mockImplementation(async (_tab, message, options) => {
+    if (!options) {
+      void childNotification.then(() => sendFrame(message))
+      return top(message)
+    }
+    if (options.frameId === 0 || options.documentId === topSender.documentId) return top(message)
+    if (options.documentId === childSender.documentId) return sendFrame(message)
+    throw new Error('Receiving end does not exist')
   })
 
   const processing = deferred<Callback>()
   let holdProcessing = true
+  let learningAccess = 'anonymous'
+  let useWorkerAccess = false
   let startup: SelectedStartup | undefined
   const runtime = jest.mocked(chrome.runtime.sendMessage)
   const ordinary = runtime.getMockImplementation()!
@@ -279,7 +320,9 @@ async function selectedStartupHarness() {
         if (holdProcessing) {
           holdProcessing = false
           processing.resolve(callback)
-        } else callback({ access: 'anonymous' })
+        } else if (useWorkerAccess) {
+          void request(message, childSender).then(callback)
+        } else callback({ access: learningAccess })
         return
       case 'authorizeSelectedChild':
         startup = message.startup
@@ -295,20 +338,159 @@ async function selectedStartupHarness() {
     }
   })
   return {
-    top, badge, iframe, childSender, request, relays, processing,
+    top, badge, iframe, child, childSender, request, relays, processing, sendFrame,
+    setAccess: (access: string) => { learningAccess = access },
+    useWorkerAccess: () => { useWorkerAccess = true },
+    delayChildNotification: (until: Promise<void>) => { childNotification = until },
     sendActivation: (message: ActivationMessage) =>
       request(message, popupSender) as Promise<ActivationReply>,
     get startup() { return startup! },
     get worker() { return worker },
-    async restartWorker() { worker = await loadWorker() },
+    async restartWorker(signedOut = false) { worker = await loadWorker(signedOut) },
   }
 }
 
 const popupAction = (harness: Awaited<ReturnType<typeof selectedStartupHarness>>, operation?: 'observe') =>
   captureLearningModeAction({ tabId: 7, source: 'popup' }, harness.sendActivation, operation)
 
-async function readySelectedSession() {
-  const harness = await selectedStartupHarness()
+function genericFrame(harness: Awaited<ReturnType<typeof selectedStartupHarness>>) {
+  mockResolveSelected = undefined
+  const article = document.querySelector('article')!
+  harness.child.body.innerHTML = article.outerHTML
+  jest.spyOn(harness.iframe, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 440, 100))
+  return article
+}
+
+it.each(['no-article-node', 'no-words'])('starts only the child after top-level %s', async reason => {
+  const harness = await selectedStartupHarness(loadContentScript.bind(null, {}))
+  const article = genericFrame(harness)
+  if (reason === 'no-article-node') mockTopSelector = '#missing'
+  else article.remove()
+  // The harness shares the live jsdom page between the two script instances.
+  const send = harness.relays.getMockImplementation()!
+  const removed = jest.spyOn(document, 'removeEventListener')
+  harness.relays.mockImplementation((tab, message, options) => {
+    if (message.action === 'startSelectedChild') {
+      expect(removed.mock.calls.filter(([type]) => type === 'mouseup')).toHaveLength(1)
+      mockTopSelector = undefined
+      document.body.append(article)
+    }
+    return send(tab, message, options)
+  })
+  releaseChoice()
+  const running = popupAction(harness).complete()
+  void harness.processing.promise.then(resume => resume({ access: 'anonymous' }))
+  await expect(running).resolves.toMatchObject({ kind: 'success' })
+  await expect(harness.top({ action: 'getLearningModeStatus' })).resolves.toEqual({ status: { status: 'ready' } })
+  expect(harness.relays.mock.calls.filter(([, message]) => message.action === 'startSelectedChild'))
+    .toEqual([[7, { action: 'startSelectedChild', startup: harness.startup }, { documentId: 'child' }]])
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '✓' })
+})
+
+it.each([true, false])('requires lookup text inside the child Readability area (eligible: %s)', async hasLookupText => {
+  const harness = await selectedStartupHarness(() => loadContentScript({}))
+  const article = genericFrame(harness)
+  mockTopSelector = '#missing'
+  const story = article.textContent!.repeat(12)
+  const exclusion = hasLookupText ? '' : 'data-testid="markdown-code-block"'
+  harness.child.head.innerHTML = '<script type="application/ld+json">{"@type":"NewsArticle"}</script>'
+  harness.child.body.innerHTML = `
+    <div class="story-body"><p ${exclusion}>${story}</p></div>
+    <div class="site-footer">More stories from this publisher.</div>
+  `
+  const send = harness.relays.getMockImplementation()!
+  harness.relays.mockImplementation((tab, message, options) => {
+    // The child listener shares the live top page in this harness.
+    if (message.action === 'startSelectedChild') mockTopSelector = undefined
+    return send(tab, message, options)
+  })
+  releaseChoice()
+
+  const running = popupAction(harness).complete()
+  void harness.processing.promise.then(resume => resume({ access: 'anonymous' }))
+  const outcome = await running
+
+  const starts = harness.relays.mock.calls.filter(([, message]) => message.action === 'startSelectedChild')
+  if (hasLookupText) {
+    expect(outcome).toMatchObject({ kind: 'success' })
+    expect(starts).toEqual([[7, { action: 'startSelectedChild', startup: harness.startup }, { documentId: 'child' }]])
+  } else {
+    expect(outcome).toMatchObject({ kind: 'failure', response: { reason: 'no-article-node' } })
+    expect(starts).toHaveLength(0)
+  }
+})
+
+it('cancels a superseded popup while it is still checking child eligibility', async () => {
+  const harness = await selectedStartupHarness(() => loadContentScript({}))
+  const article = genericFrame(harness)
+  article.remove()
+  harness.child.head.innerHTML = '<script type="application/ld+json">{"@type":"Article"}</script>'
+  harness.child.body.innerHTML = `<div><p>${article.textContent!.repeat(12)}</p></div>`
+  const eligibilityStarted = deferred<void>()
+  const releaseEligibility = deferred<void>()
+  mockBeforeReadability = () => {
+    eligibilityStarted.resolve()
+    return releaseEligibility.promise
+  }
+  releaseChoice()
+  const running = popupAction(harness).complete()
+  void harness.processing.promise.then(resume => resume({ access: 'anonymous' }))
+  await expect(Promise.race([eligibilityStarted.promise, running])).resolves.toBeUndefined()
+
+  const winner = popupAction(harness)
+  await winner.discovery
+  const badgeCalls = harness.badge.mock.calls.length
+  releaseEligibility.resolve()
+  await running
+  expect(harness.relays.mock.calls.some(([, message]) => message.action === 'startSelectedChild')).toBe(false)
+  expect(harness.badge.mock.calls).toHaveLength(badgeCalls)
+  const activation = harness.relays.mock.calls.find(([, message]) => message.action === 'activateLearningMode')![1]
+  await expect(harness.top({ action: 'validateEnxRun', activationId: activation.activationId }))
+    .resolves.toEqual({ currentness: 'superseded' })
+  document.body.append(article)
+  await expect(winner.complete()).resolves.toMatchObject({ kind: 'success' })
+})
+
+it.each(['adapter readiness', 'saved article choice'])('gives the top document precedence after %s', async wait => {
+  const harness = await selectedStartupHarness(() => loadContentScript({}))
+  const article = genericFrame(harness)
+  article.id = 'top-article'
+  mockTopSelector = wait === 'adapter readiness' ? '#top-article' : '#automatic'
+  if (wait === 'adapter readiness') {
+    mockTopReady = mockTopSelector
+    article.append(' The reading column arrived after the popup opened.')
+    article.remove()
+    releaseChoice()
+  }
+  const running = popupAction(harness).complete()
+  void harness.processing.promise.then(resume => resume({ access: 'anonymous' }))
+  await settle()
+  if (wait === 'adapter readiness') document.body.append(article)
+  else releaseChoice({ [`articleChoice:${location.hostname}`]: '#top-article' })
+  await expect(running).resolves.toMatchObject({ kind: 'success' })
+  expect(harness.relays.mock.calls.some(([, message]) => message.action === 'startSelectedChild')).toBe(false)
+  expect(harness.iframe.getBoundingClientRect).not.toHaveBeenCalled()
+})
+
+it('preserves a top-level lookup failure without checking the child', async () => {
+  const harness = await selectedStartupHarness(() => loadContentScript({}))
+  genericFrame(harness)
+  const runtime = jest.mocked(chrome.runtime.sendMessage)
+  const send = runtime.getMockImplementation()!
+  runtime.mockImplementation((...args) => args[0].type === 'getReviewWords'
+    ? args[1]({ success: false, error: 'lookup unavailable' })
+    : send(...args))
+  releaseChoice()
+  const running = popupAction(harness).complete()
+  const resume = await harness.processing.promise
+  resume({ access: 'signed-in' })
+  await expect(running).resolves.toMatchObject({ kind: 'failure', response: { reason: 'lookup-failed' } })
+  expect(harness.iframe.getBoundingClientRect).not.toHaveBeenCalled()
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '!' })
+})
+
+async function readySelectedSession(loadPage = load) {
+  const harness = await selectedStartupHarness(loadPage)
   const action = popupAction(harness)
   releaseChoice()
   const running = action.complete()
@@ -319,6 +501,275 @@ async function readySelectedSession() {
   await harness.restartWorker()
   return harness
 }
+
+const escapeArticlePicker = () =>
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+
+const authorityChanges = () => sent.filter(message => message.type === 'explanationLanguageAuthorityChanged')
+const readCurrentLanguage = (top: Send) => top({ action: 'getCurrentExplanationLanguage' })
+
+function stageFirstSignIn(harness: Awaited<ReturnType<typeof selectedStartupHarness>>, owner?: null) {
+  jest.mocked(chrome.storage.session.get).mockResolvedValue({
+    'enx-account-session-owner': owner,
+    'enx-anonymous-reader': true,
+    'enx-signin-return': { originTabId: 7, originWindowId: 1, loginTabId: 8, createdAt: Date.now() },
+  })
+  harness.setAccess('signed-in')
+}
+
+function holdChildReply(harness: Awaited<ReturnType<typeof selectedStartupHarness>>) {
+  const completed = deferred<unknown>()
+  const reply = deferred<unknown>()
+  const deliver = harness.relays.getMockImplementation()!
+  harness.relays.mockImplementation(async (...args) => {
+    const answer = await deliver(...args)
+    if (args[1].action !== 'startSelectedChild') return answer
+    completed.resolve(answer)
+    return reply.promise
+  })
+  return { completed, reply }
+}
+
+it.each([
+  ['rate-limited', { status: 'error', reason: 'rate-limited' }, '!'],
+  ['no-article-node', { status: 'off' }, ''],
+])('publishes the status of a current signed-in restart that returns %s', async (reason, status, badge) => {
+  const harness = await readySelectedSession()
+  const { completed, reply } = holdChildReply(harness)
+  stageFirstSignIn(harness)
+  await harness.worker.auth.emitSessionChange()
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '…' })
+  await expect(completed.promise).resolves.toMatchObject({ ok: true, access: 'signed-in' })
+  reply.resolve({ ok: false, reason })
+  await settle()
+  await expect(harness.top({ action: 'getLearningModeStatus' })).resolves.toEqual({ status })
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: badge })
+})
+
+it.each([null, undefined])('restarts a ready anonymous child on first sign-in from owner %p', async owner => {
+  const harness = await readySelectedSession()
+  const original = harness.startup
+  const resume = deferred<void>()
+  const restarted = deferred<unknown>()
+  const deliver = harness.relays.getMockImplementation()!
+  harness.relays.mockImplementation(async (...args) => {
+    if (args[1].action !== 'startSelectedChild') return deliver(...args)
+    await resume.promise
+    const reply = await deliver(...args)
+    restarted.resolve(reply)
+    return reply
+  })
+
+  await settle()
+  stageFirstSignIn(harness, owner)
+  await harness.restartWorker()
+  harness.useWorkerAccess()
+  const site = 'https://www.infoq.com'
+  jest.mocked(chrome.permissions.getAll).mockResolvedValue({ origins: [site + '/*'] })
+  jest.mocked(chrome.tabs.get).mockResolvedValue({ url: site + '/article' } as chrome.tabs.Tab)
+  const returned = new Promise(resolve =>
+    harness.worker.external({ type: 'enx:signed-in' }, { origin: 'http://localhost:3000' }, resolve)
+  )
+  await expect(returned).resolves.toEqual({ ok: true, returned: true })
+  const notices = harness.relays.mock.calls
+    .filter(([, message, target]) => target?.frameId === 0 &&
+      ['accountChanged', 'firstSignIn'].includes(message.action))
+    .map(([, message]) => message.action)
+  expect(notices).toEqual(owner === null ? ['accountChanged', 'firstSignIn'] : ['firstSignIn'])
+  await expect(harness.top({ action: 'getLearningModeStatus' }))
+    .resolves.toEqual({ status: { status: 'processing' } })
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '…' })
+  expect(harness.relays).toHaveBeenCalledWith(7, { action: 'getLearningModeStatus' }, { frameId: 0 })
+  expect(harness.relays.mock.calls.some(([, message]) => message.action === 'autoEnableOnSignInReturn')).toBe(false)
+  const starts = harness.relays.mock.calls.filter(([, message]) => message.action === 'startSelectedChild')
+  expect(starts).toHaveLength(2)
+  const [, { startup }, target] = starts[1]
+  expect(target).toEqual({ documentId: 'child' })
+  expect(startup.generation).toBeGreaterThan(original.generation)
+  const authorize = (sender = harness.childSender, candidate = startup) =>
+    harness.request({ type: 'authorizeSelectedChild', startup: candidate }, sender)
+  await expect(authorize(harness.childSender, original)).resolves.toEqual({ allowed: false })
+  await expect(authorize({ ...harness.childSender, documentId: 'wrong' })).resolves.toEqual({ allowed: false })
+  resume.resolve()
+  await expect(restarted.promise).resolves.toMatchObject({ ok: true, access: 'signed-in' })
+  await settle()
+  await expect(harness.top({ action: 'getLearningModeStatus' }))
+    .resolves.toEqual({ status: { status: 'ready' } })
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '✓' })
+  expect(sent.filter(({ type }) => type === 'getReviewWords')).toHaveLength(1)
+})
+
+describe.each([null, undefined])('first sign-in from owner %p', owner => {
+  it.each(['pending', 'inactive'])('leaves the %s anonymous child off', async phase => {
+    const harness = await selectedStartupHarness(() => loadContentScript({}))
+    releaseChoice()
+    const running = popupAction(harness).complete()
+    const resume = await harness.processing.promise
+    if (phase === 'inactive') {
+      resume({ access: 'anonymous' })
+      await running
+      await expect(harness.top({ action: 'chooseArticle' })).resolves.toMatchObject({ success: true })
+    }
+    stageFirstSignIn(harness, owner)
+    await harness.restartWorker()
+    await harness.worker.auth.emitSessionChange()
+    escapeArticlePicker()
+    await settle()
+    if (phase === 'pending') {
+      resume({ access: 'anonymous' })
+      await running
+    }
+    await expect(harness.top({ action: 'getLearningModeStatus' })).resolves.toEqual({ status: { status: 'off' } })
+    expect(harness.relays.mock.calls.filter(([, message]) => message.action === 'startSelectedChild')).toHaveLength(1)
+    expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '' })
+  })
+})
+
+describe.each(['pending', 'ready'])('a %s selected child', phase => {
+  it.each([
+    ['expired', { status: 'error', reason: 'session-expired' }, '!'],
+    ['lost', { status: 'off' }, ''],
+    ['signed-out', { status: 'off' }, ''],
+    ['switched', { status: 'off' }, ''],
+  ])('cleans up on worker account invalidation (%s)', async (cause, status, badge) => {
+    const harness = await selectedStartupHarness()
+    releaseChoice()
+    const running = popupAction(harness).complete()
+    const resume = await harness.processing.promise
+    if (phase === 'ready') {
+      resume({ access: 'signed-in' })
+      await expect(running).resolves.toMatchObject({ kind: 'success' })
+      showAllObserved()
+      await clickWord(document.querySelector('article p')!, 'fox')
+      expect(document.querySelector('#enx-anchored-overlay')).not.toBeNull()
+    }
+    const childNotification = deferred<void>()
+    harness.delayChildNotification(childNotification.promise)
+    const { auth } = harness.worker
+    jest.mocked(chrome.storage.session.get).mockResolvedValue({
+      'enx-account-session-owner': cause === 'expired' ? undefined : 'reader',
+    })
+    const absent = {
+      ...auth.fakeSession(null),
+      hasSession: () => false,
+      classifySession: async () => 'absent' as const,
+    }
+    harness.setAccess(cause === 'switched' ? 'signed-in' : 'signed-out')
+    if (cause === 'expired') {
+      jest.mocked(chrome.storage.local.get).mockResolvedValue({ 'enx-ever-signed-in': true })
+      await harness.restartWorker(true)
+      await expect(harness.request({ type: 'validateSession' }, {})).resolves.toMatchObject({ sessionExpired: true })
+    } else if (cause === 'signed-out') {
+      await harness.request({ type: 'accountSignedOut' }, {})
+    } else {
+      auth.createClient.mockResolvedValue(cause === 'lost' ? absent : auth.fakeSession('another-reader'))
+      await auth.emitSessionChange()
+    }
+    await settle()
+    const overlay = () => document.querySelector('#enx-anchored-overlay')
+    if (phase === 'ready' && (cause === 'expired' || cause === 'lost')) {
+      expect(overlay()?.shadowRoot?.querySelector('[data-testid="word-popover-signed-out-sign-in"]')).toBeTruthy()
+    } else {
+      expect(overlay()).toBeNull()
+    }
+    childNotification.resolve()
+    if (phase === 'pending') {
+      resume({ access: 'signed-in' })
+      await running
+    }
+    await settle()
+    await expect(harness.sendFrame({ action: 'getPageInfo' })).resolves.toMatchObject({ isEnxEnabled: false })
+    expect(CSS.highlights.size).toBe(0)
+    await expect(harness.top({ action: 'getLearningModeStatus' })).resolves.toEqual({ status })
+    expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: badge })
+  })
+})
+
+it.each(['complete', 'stop', 'enable'])('waits for the same child on Escape and honors the winning action (%s)', async winner => {
+  const harness = await readySelectedSession(() => loadContentScript({}))
+  const previous = harness.startup
+  const reply = deferred<void>()
+  const started = deferred<unknown>()
+  const send = harness.relays.getMockImplementation()!
+  harness.relays.mockImplementation(async (...args) => {
+    const result = await send(...args)
+    if (args[1].action === 'startSelectedChild') {
+      started.resolve(result)
+      await reply.promise
+    }
+    return result
+  })
+  const beforePicker = authorityChanges().length
+  await expect(harness.top({ action: 'chooseArticle' })).resolves.toMatchObject({ success: true })
+  await settle()
+  expect(authorityChanges()).toHaveLength(beforePicker + 1)
+  await expect(readCurrentLanguage(harness.top)).resolves.toEqual({ switchEnabled: true })
+  expect(harness.relays).toHaveBeenCalledWith(7, {
+    action: 'cancelSelectedChild', startup: previous,
+  }, { documentId: 'child' })
+  harness.badge.mockClear()
+  escapeArticlePicker()
+  await settle()
+  const restarts = harness.relays.mock.calls.filter(([, message]) =>
+    message.action === 'startSelectedChild').slice(1)
+  expect(restarts).toEqual([[7, {
+    action: 'startSelectedChild', startup: {
+      generation: harness.startup.generation,
+      activationId: previous.activationId,
+      topDocumentId: previous.topDocumentId,
+    },
+  }, { documentId: 'child' }]])
+  await expect(started.promise).resolves.toMatchObject({ ok: true })
+  expect(harness.startup.generation).toBeGreaterThan(previous.generation)
+  await expect(harness.top({ action: 'getLearningModeStatus' })).resolves.toMatchObject({
+    status: { status: 'off' },
+  })
+  expect(harness.badge).not.toHaveBeenCalled()
+  expect(authorityChanges()).toHaveLength(beforePicker + 1)
+  if (winner !== 'complete') {
+    await harness.top({ action: winner === 'stop' ? 'enxStop' : 'enxRun' })
+    await settle()
+    harness.badge.mockClear()
+  }
+  reply.resolve()
+  await settle()
+  expect(authorityChanges()).toHaveLength(beforePicker + (winner === 'complete' ? 2 : 1))
+  if (winner === 'complete') {
+    await expect(readCurrentLanguage(harness.top)).resolves.toMatchObject({ documentId: 'child' })
+  }
+  await expect(harness.top({ action: 'getLearningModeStatus' })).resolves.toMatchObject({
+    status: { status: winner === 'stop' ? 'off' : 'ready' },
+  })
+  expect(harness.badge.mock.calls).toEqual(winner === 'complete' ? [[{ tabId: 7, text: '✓' }]] : [])
+})
+
+it.each(['replacement', 'hidden', 'removal', 'navigation', 'deselection'])(
+  'leaves learning mode off on Escape after picker target loss (%s)', async loss => {
+    const { top, iframe, relays } = await readySelectedSession(() => loadContentScript({}))
+    await top({ action: 'chooseArticle' })
+    const resolve = jest.mocked(mockResolveSelected!)
+    if (loss === 'replacement') {
+      const replacement = iframe.cloneNode() as HTMLIFrameElement
+      iframe.replaceWith(replacement)
+      resolve.mockReturnValue({ eligible: true, selection: { iframe: replacement, document: replacement.contentDocument! } })
+    } else if (loss === 'hidden') {
+      iframe.hidden = true
+      await flush()
+      iframe.hidden = false
+    } else if (loss === 'removal') {
+      iframe.remove()
+    } else if (loss === 'navigation') {
+      Object.defineProperty(iframe, 'contentDocument', { value: document.implementation.createHTMLDocument() })
+      iframe.dispatchEvent(new Event('load'))
+    } else {
+      resolve.mockReturnValue({ eligible: true, selection: null })
+    }
+    escapeArticlePicker()
+    await settle()
+    expect(relays.mock.calls.filter(([, message]) => message.action === 'startSelectedChild')).toHaveLength(1)
+    await expect(top({ action: 'getLearningModeStatus' })).resolves.toMatchObject({ status: { status: 'off' } })
+  }
+)
 
 it('keeps the selected child ready across a same-document parent navigation', async () => {
   const harness = await readySelectedSession()
@@ -332,10 +783,32 @@ it('keeps the selected child ready across a same-document parent navigation', as
 
   await expect(popupAction(harness, 'observe').status()).resolves.toEqual({ status: 'ready' })
   expect(owner().generation).toBe(generation)
-  expect(harness.badge.mock.calls).toEqual([[{ tabId: 7, text: '✓' }]])
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '✓' })
   expect(harness.relays).not.toHaveBeenCalledWith(7, {
     action: 'cancelSelectedChild', startup: harness.startup,
   }, { documentId: 'child' })
+})
+
+it('routes language reads, choices and preference refresh through the live selected document', async () => {
+  const harness = await readySelectedSession()
+  expect(authorityChanges()).toHaveLength(1)
+  await expect(readCurrentLanguage(harness.top)).resolves.toMatchObject({ documentId: 'child' })
+  const set = (explanationLanguage: string) => harness.top({
+    action: 'setCurrentExplanationLanguage', explanationLanguage,
+  })
+  const get = () => readCurrentLanguage(harness.top)
+  const refresh = { action: 'refreshExplanationLanguagePreferences' }
+  await set('en')
+  await expect(get()).resolves.toMatchObject({ explanationLanguage: 'en', documentId: 'child' })
+  await harness.top(refresh)
+  expect(harness.relays).toHaveBeenCalledWith(7, expect.objectContaining(refresh), { documentId: 'child' })
+  expect(harness.relays).toHaveBeenCalledWith(7, expect.objectContaining({
+    action: 'setCurrentExplanationLanguage', explanationLanguage: 'en',
+  }), { documentId: 'child' })
+  jest.mocked(mockResolveSelected!).mockReturnValue({ eligible: true, selection: null })
+  await expect(get()).resolves.toEqual({ switchEnabled: true })
+  await set('zh-Hans')
+  await expect(get()).resolves.toMatchObject({ explanationLanguage: 'zh-Hans' })
 })
 
 it('returns off on the first popup read of a lost child without waiting for its stop', async () => {
@@ -349,8 +822,11 @@ it('returns off on the first popup read of a lost child without waiting for its 
     : send(...args))
   // The resolver changes between capture and read without emitting a DOM signal.
   jest.mocked(mockResolveSelected!).mockReturnValue({ eligible: true, selection: null })
+  const beforeLoss = authorityChanges().length
   await expect(observer.status()).resolves.toEqual({ status: 'off' })
   await settle()
+  expect(authorityChanges()).toHaveLength(beforeLoss + 1)
+  await expect(readCurrentLanguage(harness.top)).resolves.toEqual({ switchEnabled: true })
   expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '' })
   expect(harness.relays).toHaveBeenCalledWith(7, {
     action: 'cancelSelectedChild', startup: harness.startup,
@@ -426,6 +902,9 @@ it.each([
   ['pending', 'deselection'], ['pending', 'resize'], ['active', 'deselection'],
   ['active', 'resize'], ['active', 'removal'], ['active', 'navigation'],
   ['active', 'replacement'], ['active', 'hidden ancestor'],
+  ['restarting', 'deselection'], ['restarting', 'hidden ancestor'], ['restarting', 'removal'],
+  ['restarting', 'navigation'], ['restarting', 'replacement'], ['restarting', 'enxStop'],
+  ['restarting', 'enxRun'],
 ])(
   'clears a selected session during the %s phase on %s without reading status', async (phase, loss) => {
     const harness = await selectedStartupHarness()
@@ -440,10 +919,20 @@ it.each([
     }
     await action.invalidate()
     await harness.restartWorker()
+    const restart = phase === 'restarting' ? holdChildReply(harness) : undefined
+    if (restart) {
+      stageFirstSignIn(harness, null)
+      await harness.restartWorker()
+      await harness.worker.auth.emitSessionChange()
+      expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '…' })
+      await expect(restart.completed.promise).resolves.toMatchObject({ ok: true, access: 'signed-in' })
+    }
     const owner = (globalThis as ActivationDocumentScope).enxActivationOwner!
     const before = owner().generation
     const { iframe } = harness
-    if (loss === 'resize') {
+    if (loss === 'enxStop' || loss === 'enxRun') {
+      await harness.top({ action: loss })
+    } else if (loss === 'resize') {
       // Inject the visibility observation behind Chrome's layout API.
       Object.defineProperty(iframe, 'checkVisibility', { value: () => false })
       window.dispatchEvent(new Event('resize'))
@@ -471,8 +960,19 @@ it.each([
       await expect(running).resolves.toMatchObject({ eligibility: 'none' })
       expect(harness.badge).not.toHaveBeenCalledWith({ tabId: 7, text: '✓' })
     }
+    if (restart) {
+      await expect(harness.request({
+        type: 'authorizeSelectedChild', startup: harness.startup, processing: true,
+      }, harness.childSender)).resolves.toEqual({ allowed: false })
+      restart.reply.resolve(await restart.completed.promise)
+      await settle()
+      expect(harness.badge.mock.lastCall).toBe(badgeOnLoss)
+      const status = loss === 'enxRun' ? 'ready' : 'off'
+      await expect(harness.top({ action: 'getLearningModeStatus' })).resolves.toEqual({ status: { status } })
+      expect(harness.relays.mock.calls.filter(([, message]) => message.action === 'startSelectedChild')).toHaveLength(2)
+    }
     expect(after).toBeGreaterThan(before)
-    expect(badgeOnLoss).toEqual([{ tabId: 7, text: '' }])
+    expect(badgeOnLoss).toEqual([{ tabId: 7, text: loss === 'enxRun' ? '✓' : '' }])
     expect(messagesOnLoss).toContainEqual([7, {
       action: 'cancelSelectedChild', startup: harness.startup,
     }, { documentId: 'child' }])
@@ -487,11 +987,12 @@ it.each([
   releaseChoice()
   const running = action.complete()
   const resume = await harness.processing.promise
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '…' })
   if (popup === 'closed') await action.invalidate()
   if (popup === 'on another tab') harness.worker.tabActivated({ tabId: 8, windowId: 1 })
   resume({ access: 'anonymous' })
   await expect(running).resolves.toMatchObject({ kind: 'success', eligibility: popup === 'open' ? 'document' : 'none' })
-  expect(harness.badge.mock.calls).toEqual([[{ tabId: 7, text: '✓' }]])
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '✓' })
 
   if (stop === 'shortcut') {
     await harness.restartWorker()
@@ -503,7 +1004,7 @@ it.each([
   expect(harness.relays).toHaveBeenCalledWith(7, {
     action: 'cancelSelectedChild', startup: harness.startup,
   }, { documentId: 'child' })
-  expect(harness.badge.mock.calls).toEqual([[{ tabId: 7, text: '✓' }], [{ tabId: 7, text: '' }]])
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '' })
 })
 
 it('uses the confirmed off approval to enable frame 0 when the shortcut finds a successor child', async () => {
@@ -583,7 +1084,7 @@ it('cancels an admitted child when a competing activation starts after the popup
   expect(removed.mock.calls.filter(([type]) => type === 'mouseup')).toHaveLength(1)
   resume({ access: 'anonymous' })
   await expect(running).resolves.toMatchObject({ eligibility: 'none' })
-  expect(harness.badge).not.toHaveBeenCalled()
+  expect(harness.badge).toHaveBeenLastCalledWith({ tabId: 7, text: '' })
 })
 
 it.each(['shortcut', 'non-popup sender'])('omits selected-document intent for the registered %s', async source => {
@@ -876,7 +1377,7 @@ it.each(['before attach', 'during processing'])('disposes an accepted child %s a
     await expect(send({
       action: 'startSelectedChild',
       startup: { ...startup, activationId: 'winner', generation: 2 },
-    })).resolves.toEqual({ ok: true })
+    })).resolves.toEqual({ ok: true, access: 'signed-in' })
     await send({ action: 'cancelSelectedChild', startup })
     showAllObserved()
     expect(documentAdds().filter(type => type === 'mouseup')).toHaveLength(alreadyAttached + 1)

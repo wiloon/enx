@@ -29,10 +29,7 @@ import type {
 } from '@/lib/panelAccountFence'
 import type { PopupSummary } from '@/lib/popupSummary'
 import type { PronunciationRecordingReply } from '@/lib/pronunciationRecording'
-import type {
-  UnpinResult,
-  WriteResult,
-} from '@/lib/readingPositionWriter'
+import type { WriteResult } from '@/lib/readingPositionWriter'
 import type { ResumeOpenResult } from '@/lib/readingPositionResume'
 import type { PreferenceChanges, PreferencesResult } from '@/lib/serverPreferences'
 import type { SessionLossCause } from '@/lib/signedOut'
@@ -170,10 +167,6 @@ export interface BackgroundExchanges {
     >,
     SentencePinReply
   >
-  unpinSentence: Exchange<
-    ByType<'unpinSentence', { owner: string; bookKey: string; pinId: string }>,
-    UnpinResult
-  >
   recordPageWordLookup: Exchange<
     ByType<
       'recordPageWordLookup',
@@ -194,13 +187,6 @@ export interface BackgroundExchanges {
     }>,
     WriteResult
   >
-  getReadingSnapshot: Exchange<ByType<'getReadingSnapshot'>, ReadingSnapshot | null>
-  jumpToReadingAnchor: Exchange<
-    ByType<'jumpToReadingAnchor', { owner: string; bookKey: string; documentId: string } &
-      ({ pinId: string } | { position: ReadingAnchor })>,
-    Acknowledged
-  >
-  readingDocumentChanged: Exchange<ByType<'readingDocumentChanged'>, Acknowledged>
   openReadingPosition: Exchange<
     ByType<'openReadingPosition', { bookKey: string; owner: string }>,
     ResumeOpenResult
@@ -333,7 +319,7 @@ export interface BackgroundExchanges {
     RelayDocumentResponse
   >
   authorizeSelectedChild: Exchange<
-    ByType<'authorizeSelectedChild', { startup: SelectedStartup }>,
+    ByType<'authorizeSelectedChild', { startup: SelectedStartup; processing?: boolean }>,
     { allowed: boolean }
   >
 
@@ -502,10 +488,6 @@ export type BackgroundRequest =
 
 export interface ContentExchanges {
   getReadingDocument: Exchange<ByAction<'getReadingDocument'>, ReadingDocument | null>
-  revealReadingAnchor: Exchange<
-    ByAction<'revealReadingAnchor', { bookKey: string; owner: string; anchor: ReadingAnchor }>,
-    Acknowledged
-  >
   locateSentence: Exchange<
     ByAction<'locateSentence', { source: SentenceSource }>,
     Acknowledged
@@ -536,15 +518,16 @@ export interface ContentExchanges {
       startup: SelectedStartup
       documentId: string
       frameId: number
+      processing?: boolean
     }>,
     { allowed: boolean }
   >
   startSelectedChild: Exchange<
-    ByAction<'startSelectedChild', { startup: SelectedStartup }>,
-    EnableOutcome
+    ByAction<'startSelectedChild', { startup: SelectedStartup; requireSignedIn?: boolean }>,
+    EnableOutcome & { access?: LearningAccess }
   >
   cancelSelectedChild: Exchange<
-    ByAction<'cancelSelectedChild', { startup: SelectedStartup }>,
+    ByAction<'cancelSelectedChild', { startup: SelectedStartup; keepPopover?: boolean }>,
     Acknowledged
   >
   cancelSelectedStartup: Exchange<
@@ -596,7 +579,7 @@ export interface ContentExchanges {
   >
   getCurrentExplanationLanguage: Exchange<
     ByAction<'getCurrentExplanationLanguage'>,
-    { explanationLanguage?: ExplanationLanguage; switchEnabled?: boolean }
+    { explanationLanguage?: ExplanationLanguage; switchEnabled?: boolean; documentId?: string }
   >
   setCurrentExplanationLanguage: Exchange<
     ByAction<
@@ -605,8 +588,11 @@ export interface ContentExchanges {
     >,
     Acknowledged
   >
-  accountChanged: Exchange<ByAction<'accountChanged'>, Acknowledged>
-  firstSignIn: Exchange<ByAction<'firstSignIn'>, Acknowledged>
+  accountChanged: Exchange<
+    ByAction<'accountChanged', { firstSignIn?: boolean; childrenOnly?: boolean }>,
+    Acknowledged
+  >
+  firstSignIn: Exchange<ByAction<'firstSignIn', { childrenOnly?: boolean }>, Acknowledged>
   sessionExpired: Exchange<
     ByAction<'sessionExpired', { cause?: SessionLossCause }>,
     Acknowledged
@@ -632,6 +618,10 @@ export type CurrentExplanationLanguageChanged = {
   switchEnabled?: boolean
 }
 
+export type ExplanationLanguageAuthorityChanged = {
+  type: 'explanationLanguageAuthorityChanged'
+}
+
 export type StopPronunciationNotice = {
   type: 'stopPronunciation'
   tabId?: number
@@ -642,6 +632,7 @@ export type SidePanelNotice =
   | AccountInvalidatedMessage
   | BackgroundExchanges['markKnown']['request']
   | CurrentExplanationLanguageChanged
+  | ExplanationLanguageAuthorityChanged
   | StopPronunciationNotice
 
 export interface ReadingDocument {
@@ -653,13 +644,6 @@ export type SentencePinSession = { owner: string; binding: string }
 export type SentencePinReply =
   | { ok: true; pinId: string }
   | { ok: false; code: 'pin-limit' | 'write-failed' | 'disabled' | 'unavailable' | 'signed-out' }
-
-export interface ReadingSnapshot extends ReadingDocument {
-  owner: string
-  documentId: string
-  position: ReadingAnchor | null
-  pins: import('./readingPositions').PinnedSentence[]
-}
 
 // --- A request's name and its response -------------------------------------
 
@@ -701,13 +685,9 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'locateSentence',
   'getSentencePinSession',
   'pinSentence',
-  'unpinSentence',
   'getExplanationLanguage',
   'recordPageWordLookup',
   'recordReadingPosition',
-  'getReadingSnapshot',
-  'jumpToReadingAnchor',
-  'readingDocumentChanged',
   'openReadingPosition',
   'resumeReadingPosition',
   'clearReadingPositionHandoff',
@@ -744,7 +724,6 @@ export const BACKGROUND_MESSAGE_NAMES = [
 
 export const CONTENT_MESSAGE_NAMES = [
   'getReadingDocument',
-  'revealReadingAnchor',
   'dismissPagePopover',
   'stopPronunciation',
   'locateSentence',

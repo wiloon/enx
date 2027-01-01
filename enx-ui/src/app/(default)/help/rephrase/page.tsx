@@ -4,8 +4,6 @@ import { SITE } from '@/lib/site'
 
 export const metadata: Metadata = { title: `Rephrase — ${SITE.name}` }
 
-// Rephrase is a writing tool, so it is explained here rather than on the
-// reading-focused landing page.
 export default function RephraseHelpPage() {
   return (
     <article className="space-y-8">
@@ -22,10 +20,16 @@ export default function RephraseHelpPage() {
         <h2 id="use" className="text-xl font-semibold">
           How to use it
         </h2>
+        <p>
+          Rephrase requires a positive AI credit balance. The daily free AI
+          allowance for sentence translation and in-context explanations does
+          not unlock Rephrase.
+        </p>
         <ol className="list-decimal space-y-3 pl-5">
           <li>
-            Sign in and <Link href="/rephrase">Open Rephrase</Link> from the
-            app’s sidebar.
+            Sign in to the website and choose <strong>Rephrase</strong> in the
+            app sidebar, or <Link href="/rephrase">Open Rephrase</Link>{' '}
+            directly.
           </li>
           <li>
             Type what you want to say in Chinese, mixed Chinese and English, or
@@ -47,11 +51,6 @@ export default function RephraseHelpPage() {
           a different tone, such as more formal for email or more casual for
           chat. Short notes explain the word and tone choices. Each line has a
           Copy button.
-        </p>
-        <p className="text-muted-foreground">
-          Rephrase only re-expresses what you wrote; it does not add details.
-          Like every AI feature (sentence translation, in-context meanings,
-          ...), rephrase uses AI credits.
         </p>
       </section>
     </article>

@@ -1,5 +1,23 @@
 # AI Contributions History
 
+## 2026-12-31 — Registration evidence redemption (#2555)
+
+**Agent** — Codex
+
+**Lesson** — Check the current provider and scope before any account lookup, including retries. Share SQLite’s writer transaction across redemption, consumption and account deletion so retry cannot race past the removal of verified identity data.
+
+## 2026-12-31 — Registration attempt persistence (#2671)
+
+**Agent** — Codex
+
+**Lesson** — Wrap the registration store's SQLite handle with `WithoutLoggedValues` before opening transactions. Both successful updates and writes that SQLite rejects can trace SQL with bound data unless the store filters it.
+
+## 2026-12-30 — Selected iframe picker and explanation language (#2608)
+
+**Agent** — Codex
+
+**Lesson** — Keep the resolver watch running during the picker pause. A target can become hidden and visible again before Escape. The Side Panel needs an authority notice on same-tab changes because tab activation and page load listeners cannot observe them.
+
 ## 2026-12-29 — Sentence pins from extension history (#2502)
 
 **Agent** — Codex

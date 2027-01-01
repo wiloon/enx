@@ -10,6 +10,7 @@
 package config
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -296,10 +297,29 @@ func (c Clerk) validate() []error {
 type Account struct {
 	// EmailHMACKey keys the HMAC of trial identities. Back it up and keep
 	// it stable for the lifetime of the grant records.
-	EmailHMACKey        Secret `mapstructure:"email-hmac-key"`
-	TrialIdentityMode   string `mapstructure:"trial-identity-mode"`
-	WelcomeEmailEnabled bool   `mapstructure:"welcome-email-enabled"`
+	EmailHMACKey        Secret            `mapstructure:"email-hmac-key"`
+	TrialIdentityMode   string            `mapstructure:"trial-identity-mode"`
+	WelcomeEmailEnabled bool              `mapstructure:"welcome-email-enabled"`
+	RegistrationApps    []RegistrationApp `mapstructure:"registration-apps"`
+	ProvisioningMode    string            `mapstructure:"provisioning-mode"`
+	LogtoRegistration   OAuthRegistration `mapstructure:"logto-registration"`
+	ClerkRegistration   OAuthRegistration `mapstructure:"clerk-registration"`
 }
+
+type OAuthRegistration struct {
+	WebsiteOrigin string `mapstructure:"website-origin"`
+	ClientID      string `mapstructure:"client-id"`
+	ClientSecret  Secret `mapstructure:"client-secret"`
+}
+
+type RegistrationApp struct {
+	Provider, Issuer, App, Deployment string
+}
+
+const (
+	ProvisioningLegacy       = "legacy"
+	ProvisioningExplicitOnly = "explicit-only"
+)
 
 // UsesWeChatTrialIdentity selects the trial identity namespace for this deployment.
 func (c *Config) UsesWeChatTrialIdentity() bool {
@@ -816,6 +836,7 @@ func decode[T any](k *koanf.Koanf) (*T, error) {
 			DecodeHook: mapstructure.ComposeDecodeHookFunc(
 				mapstructure.StringToTimeDurationHookFunc(),
 				splitOnWhitespace,
+				decodeRegistrationApps,
 			),
 			ErrorUnused:      true,
 			WeaklyTypedInput: true,
@@ -837,6 +858,16 @@ func splitOnWhitespace(from, to reflect.Type, data any) (any, error) {
 		return data, nil
 	}
 	return strings.Fields(data.(string)), nil
+}
+
+// decodeRegistrationApps allows a JSON array of app scopes in the environment.
+func decodeRegistrationApps(from, to reflect.Type, data any) (any, error) {
+	if from.Kind() != reflect.String || to != reflect.TypeFor[[]RegistrationApp]() {
+		return data, nil
+	}
+	var apps []map[string]any
+	err := json.Unmarshal([]byte(data.(string)), &apps)
+	return apps, err
 }
 
 // Validate reports every malformed value at once. Durations must parse (the
@@ -982,6 +1013,11 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.EffectiveOIDC().validate()...)
 	errs = append(errs, c.validateTrialIdentityMode())
+	switch c.Account.ProvisioningMode {
+	case ProvisioningLegacy, ProvisioningExplicitOnly:
+	default:
+		errs = append(errs, errors.New("config: account.provisioning-mode must be legacy or explicit-only"))
+	}
 
 	return errors.Join(errs...)
 }
@@ -1026,6 +1062,7 @@ func defaults() map[string]any {
 	set("resend.reply-to", "support@catglish.com")
 	set("beta.welcome-email-enabled", false)
 	set("account.welcome-email-enabled", false)
+	set("account.provisioning-mode", ProvisioningLegacy)
 	set("beta.telegram-group-url", "")
 	set("app.frontend-base-url", "https://enx.wiloon.lab")
 
@@ -1197,9 +1234,17 @@ var envBindings = map[string]string{
 	"oidc.name-claim":                 "OIDC_NAME_CLAIM",
 	"oidc.image-url-claim":            "OIDC_IMAGE_URL_CLAIM",
 	// ADR-062 Decision 3: the trial grant record's email HMAC key.
-	"account.email-hmac-key":        "ACCOUNT_EMAIL_HMAC_KEY",
-	"account.trial-identity-mode":   "ACCOUNT_TRIAL_IDENTITY_MODE",
-	"account.welcome-email-enabled": "ACCOUNT_WELCOME_EMAIL_ENABLED",
+	"account.email-hmac-key":                    "ACCOUNT_EMAIL_HMAC_KEY",
+	"account.trial-identity-mode":               "ACCOUNT_TRIAL_IDENTITY_MODE",
+	"account.welcome-email-enabled":             "ACCOUNT_WELCOME_EMAIL_ENABLED",
+	"account.logto-registration.website-origin": "ACCOUNT_LOGTO_REGISTRATION_WEBSITE_ORIGIN",
+	"account.clerk-registration.website-origin": "ACCOUNT_CLERK_REGISTRATION_WEBSITE_ORIGIN",
+	"account.logto-registration.client-id":      "ACCOUNT_LOGTO_REGISTRATION_CLIENT_ID",
+	"account.clerk-registration.client-id":      "ACCOUNT_CLERK_REGISTRATION_CLIENT_ID",
+	"account.logto-registration.client-secret":  "ACCOUNT_LOGTO_REGISTRATION_CLIENT_SECRET",
+	"account.clerk-registration.client-secret":  "ACCOUNT_CLERK_REGISTRATION_CLIENT_SECRET",
+	"account.registration-apps":                 "ACCOUNT_REGISTRATION_APPS",
+	"account.provisioning-mode":                 "ACCOUNT_PROVISIONING_MODE",
 	// Space-separated external auth subjects allowed to call POST /api/admin/*.
 	// Empty => admin endpoints are effectively off.
 	"admin.auth-subjects": "ADMIN_AUTH_SUBJECTS",

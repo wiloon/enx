@@ -402,12 +402,6 @@ const pin = async (source = capturedSource(), sender = panelSender) =>
     1,
     sender
   )
-const unpin = (pinId: unknown, bookKey = BOOK) =>
-  send(
-    { type: 'unpinSentence', owner: 'user-a', bookKey, pinId },
-    1,
-    panelSender
-  )
 const settle = async <T>(pending: Promise<T>) => {
   await jest.advanceTimersByTimeAsync(2000)
   return pending
@@ -511,52 +505,6 @@ describe('pinned sentences', () => {
     ])
   })
 
-  it('reads the live document book without changing recency or filling in missing pins', async () => {
-    const position = anchor('Chapter edition.', 200, CHAPTER_2)
-    seedPosition(CHAPTER_BOOK, position)
-    await jest.advanceTimersByTimeAsync(1)
-    const stored = clone(local[KEY_A])
-    jest.mocked(chrome.scripting.executeScript).mockResolvedValue([
-      { frameId: 0, documentId: 'current-document' },
-    ])
-    jest.mocked(chrome.tabs.sendMessage).mockResolvedValue({
-      bookKey: CHAPTER_BOOK,
-      sourceUrl: CHAPTER_5,
-    })
-    expect(await send({ type: 'getReadingSnapshot' }, 1, panelSender)).toEqual({
-      owner: 'user-a',
-      documentId: 'current-document',
-      bookKey: CHAPTER_BOOK,
-      sourceUrl: CHAPTER_5,
-      position,
-      pins: [],
-    })
-    expect(local[KEY_A]).toEqual(stored)
-  })
-
-  it('reveals only the persisted pin in the current account and document', async () => {
-    seedPosition(BOOK, anchor('Later position.', 500))
-    storedBooks()![BOOK].pins = [{ id: pinId, anchor: capturedSource().anchor }]
-    jest.mocked(chrome.scripting.executeScript).mockResolvedValue([
-      { frameId: 0, documentId: 'current-document' },
-    ])
-    const relay = jest.mocked(chrome.tabs.sendMessage)
-    relay.mockImplementation(async (_tab, message) => message.action === 'getReadingDocument'
-      ? { bookKey: BOOK, sourceUrl: BOOK }
-      : { success: true })
-    const jump = { type: 'jumpToReadingAnchor', bookKey: BOOK, owner: 'user-a',
-      documentId: 'current-document', pinId }
-    for (const stale of [{ owner: 'user-b' }, { documentId: 'previous' }, { pinId: 'missing' }]) {
-      expect(await send({ ...jump, ...stale }, 1, panelSender)).toEqual({ success: false })
-    }
-    expect(relay.mock.calls.some(([, message]) => message.action === 'revealReadingAnchor')).toBe(false)
-    expect(await send(jump, 1, panelSender)).toEqual({ success: true })
-    expect(relay).toHaveBeenLastCalledWith(1, {
-      action: 'revealReadingAnchor', bookKey: BOOK, owner: 'user-a',
-      anchor: capturedSource().anchor,
-    }, { documentId: 'current-document' })
-  })
-
   it('posts the captured book from a split view without writing local books', async () => {
     seedPosition(OTHER_BOOK, anchor('Book B.', 250, OTHER_BOOK))
     const before = clone(local[KEY_A])
@@ -597,10 +545,9 @@ describe('pinned sentences', () => {
     expect(replay.body).toBe(initial.body)
   })
 
-  it('refuses both mutations before local storage access when the flag is off', async () => {
+  it('refuses pinning before local storage access when the flag is off', async () => {
     process.env.VITE_PINNED_SENTENCES_ENABLED = '1'
     expect(await pin()).toEqual({ ok: false, code: 'disabled' })
-    expect(await unpin(pinId)).toEqual({ ok: false, code: 'disabled' })
     expect(chrome.storage.local.get).not.toHaveBeenCalled()
     expect(chrome.storage.local.set).not.toHaveBeenCalled()
   })
@@ -721,14 +668,6 @@ describe('chapter reading position handoff', () => {
 
     expect(await begin(await display())).toEqual({ ok: true })
     expect(chrome.tabs.update).toHaveBeenCalledWith(1, { url: CHAPTER_5 })
-    seedPosition(CHAPTER_BOOK, position)
-    jest.mocked(chrome.tabs.query).mockResolvedValueOnce([{ id: 1, windowId: 2, active: true }])
-    jest.mocked(chrome.scripting.executeScript).mockResolvedValueOnce([
-      { frameId: 0, documentId: 'arrival' },
-    ]).mockResolvedValueOnce([{ frameId: 0, documentId: 'arrival' }])
-    jest.mocked(chrome.tabs.sendMessage).mockResolvedValueOnce({ bookKey: CHAPTER_BOOK, sourceUrl: CHAPTER_5 })
-      .mockResolvedValueOnce({ bookKey: CHAPTER_BOOK, sourceUrl: CHAPTER_5 })
-    expect(await send({ type: 'getReadingSnapshot' }, 1, panelSender)).toMatchObject({ position })
     expect(await ready(arrival, 2)).not.toHaveProperty('reveal')
     const first = ready(arrival)
     const duplicate = ready(arrival)
@@ -1114,88 +1053,7 @@ describe('feature flag gates', () => {
       },
     }
     session['readingPositionHandoff:1'] = clone(seededHandoff)
-    ;(chrome.tabs.query as jest.Mock).mockResolvedValue([
-      { id: 1, windowId: 2, active: true, url: BOOK },
-    ])
-    jest.mocked(chrome.scripting.executeScript).mockResolvedValue([
-      { frameId: 0, documentId: 'doc-1' },
-    ])
-    jest.mocked(chrome.tabs.sendMessage).mockImplementation(async (_tab, msg) =>
-      msg.action === 'getReadingDocument'
-        ? { bookKey: BOOK, sourceUrl: BOOK }
-        : { success: true }
-    )
   }
-
-  it.each([
-    [false, false],
-    [true, false],
-    [false, true],
-    [true, true],
-  ])(
-    'gates snapshots and jump variants for pins=%s, positions=%s',
-    async (pinsOn, positionsOn) => {
-      process.env.VITE_PINNED_SENTENCES_ENABLED = String(pinsOn)
-      process.env.VITE_READING_POSITIONS_ENABLED = String(positionsOn)
-      seed()
-      jest.clearAllMocks()
-
-      const snapshot = await send({ type: 'getReadingSnapshot' }, 1, panelSender)
-      if (!pinsOn && !positionsOn) {
-        expect(snapshot).toBeNull()
-        expect(chrome.storage.local.get).not.toHaveBeenCalled()
-        expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
-        expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
-      } else {
-        expect(snapshot).toEqual({
-          owner: 'user-a',
-          documentId: 'doc-1',
-          bookKey: BOOK,
-          sourceUrl: BOOK,
-          position: positionsOn ? seededPosition : null,
-          pins: pinsOn ? [seededPin] : [],
-        })
-      }
-
-      jest.clearAllMocks()
-      const positionJump = await send(
-        {
-          type: 'jumpToReadingAnchor',
-          owner: 'user-a',
-          bookKey: BOOK,
-          documentId: 'doc-1',
-          position: seededPosition,
-        },
-        1,
-        panelSender
-      )
-      expect(positionJump).toEqual({ success: positionsOn })
-      if (!positionsOn) {
-        expect(chrome.storage.local.get).not.toHaveBeenCalled()
-        expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
-        expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
-      }
-
-      jest.clearAllMocks()
-      const pinJump = await send(
-        {
-          type: 'jumpToReadingAnchor',
-          owner: 'user-a',
-          bookKey: BOOK,
-          documentId: 'doc-1',
-          pinId: seededPin.id,
-        },
-        1,
-        panelSender
-      )
-      expect(pinJump).toEqual({ success: pinsOn })
-      if (!pinsOn) {
-        expect(chrome.storage.local.get).not.toHaveBeenCalled()
-        expect(chrome.scripting.executeScript).not.toHaveBeenCalled()
-        expect(chrome.tabs.sendMessage).not.toHaveBeenCalled()
-      }
-    }
-  )
 
   it.each([false, true])(
     'rejects position messages and skips lifecycle hooks without accessing or purging data when positions are off (pins=%s)',

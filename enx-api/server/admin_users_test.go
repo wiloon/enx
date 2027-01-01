@@ -3,12 +3,15 @@ package server
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
 	"enx-api/billing/credit"
 	"enx-api/repo"
 	"enx-api/utils/sqlitex"
+
+	"github.com/golang-jwt/jwt/v5"
 )
 
 // ADR-049 Decision 11: the users page API sits behind RequireAdmin.
@@ -28,7 +31,7 @@ func TestE2E_AdminUsers_RequiresAdmin(t *testing.T) {
 // Wiring: the three admin users routes read the real store, so a user's
 // credit grant, AI spend and lookups show on the list, the detail and the
 // ledger. The totals, usage window, sorts and status mapping are covered in
-// adminuser and repo.
+// the service and store tests.
 func TestE2E_AdminUsers_ListDetailAndLedger(t *testing.T) {
 	base, adminToken, plainToken, db := adminDictEnvServed(t, noTrialConfig(), e2eServer)
 	ledger := credit.NewLedger(db)
@@ -66,5 +69,80 @@ func TestE2E_AdminUsers_ListDetailAndLedger(t *testing.T) {
 	rows, _ := body["transactions"].([]any)
 	if code != http.StatusOK || len(rows) != 2 || rows[0].(map[string]any)["source"] != "ai" || rows[1].(map[string]any)["source"] != "admin" {
 		t.Fatalf("ledger: status %d body %v, want the settle then the grant with their sources", code, body)
+	}
+}
+
+func TestE2E_AdminUsers_LoginUserID(t *testing.T) {
+	t.Run("Clerk", func(t *testing.T) {
+		base, adminToken, userToken := adminDictEnv(t)
+		assertAdminUserIdentity(t, base, adminToken, userToken, nonAdminSub, "plain@example.com", "plain")
+	})
+	t.Run("Logto", func(t *testing.T) {
+		ts, issuer, _ := newLogtoTestServer(t, "nickname")
+		const subject = "logto-subject"
+		adminToken := signLogtoToken(t, issuer, adminSub, jwt.MapClaims{"wechat_unionid": "admin-union"})
+		userToken := signLogtoToken(t, issuer, subject, jwt.MapClaims{"email": "", "nickname": "Pat", "wechat_unionid": "logto-subject"})
+		assertAdminUserIdentity(t, ts.URL, adminToken, userToken, subject, "", "Pat")
+	})
+}
+
+func assertAdminUserIdentity(t *testing.T, base, adminToken, userToken, subject, email, name string) {
+	t.Helper()
+	userID := signedInUserID(t, base, userToken, subject)
+	if userID == subject {
+		t.Fatal("test account ID must differ from the login subject")
+	}
+
+	path := base + "/api/admin/users"
+	for _, tc := range []struct {
+		label, query string
+		want         int
+	}{
+		{"account ID", userID, 1},
+		{"exact login subject", subject, 1},
+		{"partial login subject", subject[:len(subject)-1], 0},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			code, body := doJSON(t, http.MethodGet, path+"?q="+url.QueryEscape(tc.query), adminToken)
+			rows, ok := body["users"].([]any)
+			if code != http.StatusOK || !ok || len(rows) != tc.want || body["total"] != float64(tc.want) {
+				t.Fatalf("list: %d %v, want %d rows and matching total", code, body, tc.want)
+			}
+			if tc.want == 1 {
+				row := rows[0].(map[string]any)
+				if row["id"] != userID || row["loginUserId"] != subject || row["email"] != email || row["name"] != name {
+					t.Errorf("list row = %v, want account %q, login subject %q, email %q, name %q", row, userID, subject, email, name)
+				}
+				if _, ok := row["registrationMethod"]; ok {
+					t.Errorf("compatibility list row includes registrationMethod: %v", row)
+				}
+			}
+		})
+	}
+
+	code, body := doJSON(t, http.MethodGet, path+"/"+url.PathEscape(userID), adminToken)
+	user, _ := body["user"].(map[string]any)
+	if code != http.StatusOK || user["id"] != userID || user["email"] != email || user["name"] != name {
+		t.Fatalf("detail: %d %v, want the same account and profile", code, body)
+	}
+	if _, ok := user["loginUserId"]; ok {
+		t.Errorf("detail user includes loginUserId: %v", user)
+	}
+	code, me := doJSON(t, http.MethodGet, base+"/api/me", userToken)
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/me = %d %v", code, me)
+	}
+	assertRegistrationMethodOmitted(t, me, user)
+}
+
+// assertRegistrationMethodOmitted checks the session and admin detail payloads.
+// Callers keep their own identity, list and authorization checks.
+func assertRegistrationMethodOmitted(t *testing.T, me, detailUser map[string]any) {
+	t.Helper()
+	if _, ok := me["registrationMethod"]; ok {
+		t.Errorf("GET /api/me includes registrationMethod: %v", me)
+	}
+	if _, ok := detailUser["registrationMethod"]; ok {
+		t.Errorf("detail user includes registrationMethod: %v", detailUser)
 	}
 }

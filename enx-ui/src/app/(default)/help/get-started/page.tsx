@@ -13,7 +13,7 @@ export default function GetStartedPage() {
           Get started with {SITE.name}
         </h1>
         <p className="text-lg text-muted-foreground">
-          Pin the icon, sign in and try your first word lookup.
+          Pin the icon and try your first word lookup.
         </p>
         <p>
           Need the extension first?{' '}
@@ -40,17 +40,22 @@ export default function GetStartedPage() {
       </section>
       <section aria-labelledby="sign-in" className="space-y-4">
         <h2 id="sign-in" className="text-xl font-semibold">
-          2. Sign in
+          2. Sign in or try reading without an account
         </h2>
         <p>
-          {/* /welcome follows the UI language choice: a plain anchor loads
-              its own document. */}
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-          <a href="/welcome">Open Welcome</a> and choose{' '}
-          <strong>Create free account</strong> if you are new, or{' '}
-          <strong>Sign in</strong> if you already have an account. After signing
-          in, you return to Welcome to continue setup. The extension uses the
-          same account.
+          Click the {SITE.name} icon in Chrome’s toolbar and choose{' '}
+          <strong>Sign in</strong>. If it opens the website, finish signing in
+          or create an account there, then reopen the popup.
+        </p>
+        <p>
+          If this browser has never signed in, you can choose{' '}
+          <strong>Read with {SITE.name}</strong> and look up words in the
+          dictionary up to a daily limit. If you’re signed out after using an
+          account on this browser, sign in again to continue reading.
+        </p>
+        <p>
+          In version 0.7.0, choose <strong>Sign in on the website</strong> and
+          finish signing in before turning on reading.
         </p>
       </section>
       <section aria-labelledby="enable" className="space-y-4">
@@ -58,9 +63,12 @@ export default function GetStartedPage() {
           3. Turn on {SITE.name} for the sample article
         </h2>
         <p>
-          Keep Welcome open with its sample article visible. Click the{' '}
-          {SITE.name} icon in Chrome’s toolbar, then choose{' '}
-          <strong>Read with {SITE.name}</strong>.
+          {/* /welcome follows the UI language choice in its own document. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a href="/welcome">Open Welcome</a> and find the sample article, or{' '}
+          <Link href="/reader/sample">open the sample article</Link> directly.
+          On the sample tab, click the {SITE.name} toolbar icon and choose{' '}
+          <strong>Read with {SITE.name}</strong> if reading is off.
         </p>
         <HelpScreenshot
           file="get-started/enable-reading.png"
@@ -73,13 +81,23 @@ export default function GetStartedPage() {
         </h2>
         <p>
           Click a word you don’t know in the sample article to see its
-          dictionary definition. Words you look up join your Word List so you
-          can return to them later.
+          dictionary definition. When you’re signed in, words you look up join
+          your Word List so you can return to them later.
         </p>
         <HelpScreenshot
           file="get-started/word-lookup.png"
-          caption="A word’s meaning shown beside the selected word in the sample article."
+          caption="The word popover beside the selected word in the sample article (version 0.7.0)."
         />
+        <p>
+          Without an account, your lookups aren’t saved. The Word List,{' '}
+          <strong>Know It</strong>, lookup highlighting, and sentence and phrase
+          translation all need an account.
+        </p>
+        <p>
+          Once signed in, choose <strong>Translate sentence</strong> in the word
+          popover to send the whole sentence to the side panel. In version
+          0.7.0, look for the <strong>Sentence translation</strong> icon.
+        </p>
         <p>
           On another supported English article, click the toolbar icon and
           choose <strong>Read with {SITE.name}</strong> again to start reading
@@ -87,12 +105,8 @@ export default function GetStartedPage() {
         </p>
         <p>
           <Link href="/help/word-lookup">Look up words while reading</Link> to
-          learn how to translate a sentence, close the side panel, or turn off
+          learn how to translate a sentence or selection and manage word
           underlines.
-        </p>
-        <p>
-          If you have already completed or skipped setup, Welcome may show the
-          finished page. You can still try the sample article there.
         </p>
       </section>
     </article>

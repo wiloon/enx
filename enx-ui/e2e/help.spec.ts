@@ -1,28 +1,49 @@
 import { test, expect } from '@playwright/test'
 
+const wordPopover = {
+  file: 'get-started/word-lookup.png',
+  description: /word popover.*Chinese definition/i,
+}
+
 const guides = [
   { path: '/help', title: 'Help' },
   {
     path: '/help/install',
     title: 'Install from the Chrome Web Store',
-    figures: 4,
   },
   {
     path: '/help/install/offline',
     title: 'Install manually from a ZIP file',
-    figures: 3,
   },
-  { path: '/help/get-started', title: 'Get started with Catglish', figures: 3 },
+  {
+    path: '/help/get-started',
+    title: 'Get started with Catglish',
+    placeholders: [
+      'get-started/pin-extension.png',
+      'get-started/enable-reading.png',
+    ],
+    screenshots: [wordPopover],
+  },
   {
     path: '/help/word-lookup',
     title: 'Look up words while reading',
-    figures: 1,
+    screenshots: [wordPopover],
   },
   {
     path: '/help/explanation-language',
     title: 'Switch explanations between Chinese and English',
-    figures: 2,
+    screenshots: [
+      {
+        file: 'explanation-language/settings-dropdown.png',
+        description: /Settings.*language dropdown/i,
+      },
+      {
+        file: 'explanation-language/lookup-switch.png',
+        description: /Word Lookup.*Always explain in English/i,
+      },
+    ],
   },
+  { path: '/help/rephrase', title: 'Rephrase into idiomatic English' },
 ]
 
 for (const theme of ['light', 'dark'] as const) {
@@ -76,29 +97,43 @@ for (const theme of ['light', 'dark'] as const) {
               () => document.documentElement.scrollWidth <= window.innerWidth
             )
           ).toBe(true)
-          const figures = page.locator('figure[data-screenshot]')
-          await expect(figures).toHaveCount(guide.figures ?? 0)
-          for (const figure of await figures.all()) {
+          const article = page.getByRole('article')
+          const figures = article.locator('figure[data-screenshot]')
+          for (const file of guide.placeholders ?? []) {
+            const figure = article.locator(`figure[data-screenshot="${file}"]`)
             await expect(figure.locator('figcaption')).toBeVisible()
-            if (!(await figure.locator('img').count())) {
-              await expect(
-                figure.getByText(/Screenshot coming soon:/)
-              ).toBeVisible()
-            }
+            await expect(
+              figure.getByText(/Screenshot coming soon:/)
+            ).toBeVisible()
           }
-          for (const image of await figures.locator('img').all()) {
+          for (const { file, description } of guide.screenshots ?? []) {
+            const figure = article.locator(`figure[data-screenshot="${file}"]`)
+            const image = figure.getByRole('img', { name: description })
+            await expect(image).toBeVisible()
             await image.scrollIntoViewIfNeeded()
+            await expect(figure.locator('figcaption')).toBeVisible()
+            await expect(
+              figure.getByText(/Screenshot coming soon:/)
+            ).toHaveCount(0)
             await expect
               .poll(() =>
-                image.evaluate(
-                  (img: HTMLImageElement) =>
+                image.evaluate((img: HTMLImageElement) => {
+                  const column = img.closest('article')!.getBoundingClientRect()
+                  const imageBox = img.getBoundingClientRect()
+                  return (
                     img.complete &&
                     img.naturalWidth > 0 &&
-                    img.naturalHeight > 0
-                )
+                    img.naturalHeight > 0 &&
+                    imageBox.left >= column.left &&
+                    imageBox.right <= column.right
+                  )
+                })
               )
               .toBe(true)
           }
+          await expect(figures).toHaveCount(
+            (guide.screenshots?.length ?? 0) + (guide.placeholders?.length ?? 0)
+          )
           await page.screenshot({
             path: `test-results/help-${guide.path.replaceAll('/', '-')}-${width}-${theme}.png`,
             animations: 'disabled',
@@ -122,6 +157,18 @@ test('the public guide links connect the two install paths and setup', async ({
     })
     .click()
   await expect(page).toHaveURL(/\/help\/install$/)
+  await expect(
+    page
+      .getByRole('main')
+      .getByRole('link', { name: 'Open the Catglish listing' })
+  ).toHaveAttribute(
+    'href',
+    'https://chromewebstore.google.com/detail/catglish-learn-english-as/combdcldlodkikjfhjbdbogjlfmnbjkf'
+  )
+  await page.getByRole('link', { name: 'Continue setup' }).click()
+  await expect(page).toHaveURL(/\/welcome$/)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/help\/install$/)
   await page
     .getByRole('main')
     .getByRole('link', {
@@ -130,21 +177,45 @@ test('the public guide links connect the two install paths and setup', async ({
     })
     .click()
   await expect(page).toHaveURL(/\/help\/install\/offline$/)
+  await page.getByRole('link', { name: 'Continue setup' }).click()
+  await expect(page).toHaveURL(/\/welcome$/)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/help\/install\/offline$/)
   await page
     .getByRole('main')
     .getByRole('link', { name: 'Read the getting-started guide' })
     .click()
   await expect(page).toHaveURL(/\/help\/get-started$/)
+  await page.getByRole('link', { name: 'open the sample article' }).click()
+  await expect(page).toHaveURL(/\/reader\/sample$/)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/help\/get-started$/)
   await page.getByRole('link', { name: 'Open Welcome' }).click()
   await expect(page).toHaveURL(/\/welcome$/)
   const install = page.getByRole('link', { name: 'Add to Chrome', exact: true })
   await expect(install).toBeVisible()
-  await expect(page.getByText(/With Enhanced protection enabled/)).toBeVisible()
+  await expect(
+    page.getByText(/With Enhanced protection enabled|Proceed with caution/)
+  ).toHaveCount(0)
   const offline = page.getByRole('link', {
     name: 'Install manually from a ZIP file',
   })
   await expect(offline).toBeVisible()
   await expect(offline).toHaveAttribute('target', '_blank')
+})
+
+test('the guide navigation reaches Rephrase and links to the app tool', async ({
+  page,
+}) => {
+  await page.goto('/help')
+  await page
+    .getByRole('navigation', { name: 'Help guides' })
+    .getByRole('link', { name: 'Rephrase', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/help\/rephrase$/)
+  await expect(
+    page.getByRole('link', { name: 'Open Rephrase' })
+  ).toHaveAttribute('href', '/rephrase')
 })
 
 test('word lookup is reachable from Help and Get started', async ({ page }) => {

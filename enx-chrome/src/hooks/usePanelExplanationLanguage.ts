@@ -10,6 +10,7 @@ import {
   panelExplanationLanguage,
 } from '@/lib/explanationLanguage'
 import { watchPageReturn } from '@/lib/pageReturn'
+import { sendToTab } from '@/lib/messaging'
 import {
   fetchPreferences,
   type PreferencesResult,
@@ -29,11 +30,9 @@ const usePanelLanguagePreferences = (
 ) => {
   const read = useCallback(async (): Promise<PreferencesResult> => {
     if (tabId !== undefined) {
-      const result = (await chrome.tabs
-        .sendMessage(tabId, {
-          action: 'refreshExplanationLanguagePreferences',
-        })
-        .catch(() => undefined)) as PreferencesResult | undefined
+      const result = await sendToTab(tabId, {
+        action: 'refreshExplanationLanguagePreferences',
+      }, { frameId: 0 }).catch(() => undefined)
       if (typeof result?.ok === 'boolean') return result
     }
     return fetchPreferences()

@@ -9,7 +9,7 @@ export default function BrandMark() {
       <LogoMark className="h-6 w-6 shrink-0" />
       {SITE.name}
       {SITE.stage && (
-        <span className="rounded-full border border-brand/40 px-1.5 py-px text-[10px] font-medium uppercase leading-4 tracking-wide text-brand">
+        <span className="rounded-full border border-brand/40 px-1.5 py-px text-[10px] font-medium uppercase leading-4 tracking-wide text-brand-text">
           {SITE.stage}
         </span>
       )}

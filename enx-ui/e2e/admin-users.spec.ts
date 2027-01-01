@@ -3,42 +3,26 @@ import { test, expect, skipWithoutLogin } from './fixtures'
 import type {
   AdminLedgerEntry,
   AdminUserDetail,
-  AdminUserSummary,
+  AdminUserListRow,
 } from '@/types'
 import { expectNoPageOverflow } from './layout'
 import { me } from './admin-me'
+import { adminUserSummary as summary } from '@/test-utils/adminUserSummary'
 
 // What jsdom cannot see on the admin users pages (ADR-049): a negative
 // balance is actually red, the wide users table scrolls inside its card
-// instead of widening the page on a phone, the 30-day bars have heights, and
+// instead of widening the page, the 30-day bars have heights, and
 // the deduct confirmation is visible. Behaviour is covered by the jsdom
 // tests next to the pages; every /api call here is stubbed.
 
-function summary(over: Partial<AdminUserSummary>): AdminUserSummary {
-  return {
-    id: 'u1',
-    email: 'reader@example.com',
-    name: 'Reader',
-    status: 'active',
-    createdAt: '2026-10-01T08:00:00Z',
-    lastLoginAt: '2026-10-15T09:30:00Z',
-    plan: 'pro',
-    subscriptionStatus: 'active',
-    balances: {
-      subscription: 400,
-      topup: 100,
-      trial: 0,
-      trialExpiresAt: null,
-      total: 500,
-    },
-    totals: { paid: 900, gifted: 25, trial: 100, consumed: 425, clawedBack: 0 },
-    hadClawback: false,
-    ...over,
-  }
-}
-
-const users = [
-  summary({}),
+const longLoginUserId = `user_${'9p1DzzFfjQHgPx24'.repeat(12)}`
+const emailFreeUser = summary({ email: '', name: 'WeChat Reader' })
+const users: AdminUserListRow[] = [
+  {
+    ...emailFreeUser,
+    loginUserId: longLoginUserId,
+    registrationMethod: 'wechat',
+  },
   summary({
     id: 'u2',
     email: 'a-much-longer-address-for-layout@example.com',
@@ -110,6 +94,21 @@ async function stubApi(page: Page) {
   await page.route('**/api/admin/users/u2', (route) =>
     route.fulfill(json(detail))
   )
+  await page.route('**/api/admin/users/u1', (route) =>
+    route.fulfill(
+      json({
+        ...detail,
+        user: {
+          ...emailFreeUser,
+          stripeCustomerId: '',
+          stripeDashboardUrl: '',
+        },
+      } satisfies AdminUserDetail)
+    )
+  )
+  await page.route('**/api/admin/users/u1/transactions**', (route) =>
+    route.fulfill(json({ transactions: [], next: '' }))
+  )
   await page.route('**/api/admin/users/u2/transactions**', (route) =>
     route.fulfill(json({ transactions: ledger, next: '' }))
   )
@@ -136,7 +135,7 @@ test.describe('admin-users (signed in)', { tag: '@signed-in' }, () => {
     }
     const [r, g, b] = await negative.evaluate(rgb)
     const positive = await page
-      .getByRole('row', { name: /reader@example\.com/ })
+      .getByRole('row', { name: /WeChat Reader/ })
       .getByText('500', { exact: true })
       .evaluate(rgb)
     expect(r).toBeGreaterThan(g + 60)
@@ -145,12 +144,47 @@ test.describe('admin-users (signed in)', { tag: '@signed-in' }, () => {
     await page.screenshot({ path: 'test-results/admin-users-list.png' })
   })
 
+  test('keeps long login IDs inside the scrollable table at desktop width', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await page.goto('/admin/users')
+    const row = page.getByRole('row', { name: /WeChat Reader/ })
+    await expect(page.getByTitle(longLoginUserId)).toBeVisible()
+    await expect(row.getByText('WeChat', { exact: true })).toBeVisible()
+    const scroller = page.getByRole('table').locator('..')
+    expect(
+      await scroller.evaluate((element) => {
+        element.scrollLeft = element.scrollWidth
+        return element.scrollLeft
+      })
+    ).toBeGreaterThan(0)
+    await expect(
+      row.getByRole('link', { name: 'View details for u1' })
+    ).toBeInViewport()
+    await expectNoPageOverflow(page)
+  })
+
+  test('opens the ENX account detail for an email-free row', async ({
+    page,
+  }) => {
+    await page.goto('/admin/users')
+    const row = page.getByRole('row', { name: /WeChat Reader/ })
+    await row.getByRole('link', { name: 'View details for u1' }).click()
+    await expect(page).toHaveURL(/\/admin\/users\/u1$/)
+    await expect(
+      page.getByText(/^WeChat Reader · pro · active · joined/)
+    ).toBeVisible()
+  })
+
   test.describe('on a phone', { tag: '@mobile' }, () => {
     test.use({ viewport: { width: 390, height: 844 } })
 
-    test('gives the email search a usable width', async ({ page }) => {
+    test('gives the user search a usable width', async ({ page }) => {
       await page.goto('/admin/users')
-      const box = await page.getByLabel('Search by email').boundingBox()
+      const box = await page
+        .getByRole('searchbox', { name: 'Search by email or full ID' })
+        .boundingBox()
       expect(box!.width).toBeGreaterThan(200)
     })
 

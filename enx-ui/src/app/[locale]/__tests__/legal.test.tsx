@@ -1,3 +1,4 @@
+import '@/test-utils/catalogLabels'
 import { screen, within } from '@testing-library/react'
 import * as privacyRoute from '../privacy/page'
 import * as termsRoute from '../terms/page'
@@ -28,8 +29,7 @@ jest.mock('@/hooks/useExtensionStatus', () => ({
   useExtensionStatus: () => 'not-installed',
 }))
 
-// The pages carry the site header and footer, which read UI messages. The
-// page bodies are written per language and need none.
+// The pages carry the site header and footer, which read UI messages.
 const render = (ui: React.ReactElement) => renderWithIntl(ui)
 
 jest.mock('next/navigation', () =>
@@ -55,21 +55,12 @@ describe('Privacy Policy', () => {
       '「发送反馈」（Send feedback）',
       '「发送报告」（Send report）',
       '「报告问题」（Report a problem）',
-      '「已保存的页面」（Saved Pages）',
+      '「已保存的页面」（Article Archive）',
       '「分享我的正文选择」（Share my article choices）',
     ]) {
       expect(main).toHaveTextContent(escapeRegExp(label))
     }
     expect(main.textContent).not.toMatch(/「(Send|Report a|Saved Pages|Share)/)
-  })
-
-  it('uses the same send-feedback name as the site footer', () => {
-    const footer = renderWithIntl(<SiteFooter />, 'zh')
-    const text = footer.getByText(/发送反馈/).textContent ?? ''
-    footer.unmount()
-
-    renderWithIntl(<PrivacyPolicyZhPage />, 'zh')
-    expect(screen.getByRole('main')).toHaveTextContent(text)
   })
 
   it.each([
@@ -320,16 +311,17 @@ describe('Privacy Policy', () => {
   // context fields, in each of the three passages that describe feedback.
   it.each([
     [
-      'English',
-      PrivacyPolicyPage,
+      'en',
       {
         intro: /never sent or stored either/,
         row: /^Feedback you send us/,
         section: /You can also write to us/,
+        websiteLabel:
+          /[“"]Write to the account team[”"] in the (website )?account menu/,
+        extensionLabel: /[“"]Send feedback[”"] in the extension popup/,
       },
-      [/Send feedback/, /edit or clear it|edit it or clear it/],
+      /edit or clear it|edit it or clear it/,
       [
-        /Send feedback/,
         /app version/,
         /browser.s name and major version/,
         /learning mode/,
@@ -339,16 +331,17 @@ describe('Privacy Policy', () => {
       /never send the page.s text, its title or a screenshot/,
     ],
     [
-      'Chinese route',
-      PrivacyPolicyZhPage,
+      'zh',
       {
         intro: /页面的网址和标题也从不发送/,
         row: /^你发给我们的反馈/,
-        section: /你也可以用「发送反馈」（Send feedback）/,
+        section: /你也可以.*给我们写信/,
+        websiteLabel:
+          /账号菜单里(?:用|点)「发送反馈」（Write to the account team）/,
+        extensionLabel: /扩展弹窗里(?:用|点)「发送反馈」（Send feedback）/,
       },
-      [/「发送反馈」（Send feedback）/, /修改或清空/],
+      /修改或清空/,
       [
-        /「发送反馈」（Send feedback）/,
         /应用版本/,
         /浏览器名称和主版本号/,
         /学习模式/,
@@ -357,17 +350,22 @@ describe('Privacy Policy', () => {
       ],
       /从不发送页面的正文、标题或截图/,
     ],
-  ])(
+  ] as const)(
     'discloses written feedback and what it carries, on the %s page',
-    (_locale, Page, passages, introClaims, contextClaims, notSent) => {
-      render(<Page />)
+    async (locale, passages, editableAddress, contextClaims, notSent) => {
+      const { main } = await renderRoute('privacy', locale)
+      const policy = within(main)
+      const intro = policy.getByText(passages.intro)
+      const row = policy.getByText(passages.row)
+      const section = policy.getByText(passages.section)
 
-      const intro = screen.getByText(passages.intro)
-      for (const claim of introClaims) expect(intro).toHaveTextContent(claim)
-      const row = screen.getByText(passages.row)
+      for (const passage of [intro, row, section]) {
+        expect(passage).toHaveTextContent(passages.websiteLabel)
+        expect(passage).toHaveTextContent(passages.extensionLabel)
+      }
+      expect(intro).toHaveTextContent(editableAddress)
       for (const claim of contextClaims) expect(row).toHaveTextContent(claim)
-      const section = screen.getByText(passages.section)
-      for (const claim of [...introClaims, ...contextClaims, notSent]) {
+      for (const claim of [editableAddress, ...contextClaims, notSent]) {
         expect(section).toHaveTextContent(claim)
       }
     }
@@ -908,7 +906,9 @@ describe('bilingual legal pages', () => {
       screen.getByRole('heading', { name: 'Deleting your account' })
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/delete your account at any time on the Settings page/)
+      screen.getByText(
+        /delete your account at any time on the Account Preferences page/
+      )
     ).toBeInTheDocument()
     expect(
       screen.getByText(/A keyed hash \(HMAC\) of your email address/)
@@ -1025,6 +1025,48 @@ function sectionOf(main: HTMLElement, heading: RegExp): HTMLElement {
   expect(h2).toBeDefined()
   return h2!.closest('section') as HTMLElement
 }
+
+describe.each(['global', 'cn'] as const)(
+  '%s Privacy destination references',
+  (edition) => {
+    beforeEach(() => setRuntimeEnv({ EDITION: edition }))
+    afterEach(() => setRuntimeEnv({}))
+
+    it.each([
+      {
+        locale: 'en',
+        savedPages:
+          /edit or delete any saved page on the Article Archive page of .+?, and it is kept until you do/,
+        rights:
+          /Delete your account yourself on the Account Preferences page, or email/,
+        deletion: {
+          global:
+            /on the Account Preferences page\. The deletion is immediate and permanent/,
+          cn: /on the Account Preferences page by typing DELETE to confirm\. The deletion is immediate and permanent/,
+        },
+      },
+      {
+        locale: 'zh',
+        savedPages:
+          /的「已保存的页面」（Article Archive） 页面编辑或删除任何一个收藏，删除之前它会一直保留/,
+        rights: /在「设置」（Account Preferences）页自己注销账号，或写信到/,
+        deletion: {
+          global:
+            /在「设置」（Account Preferences）页注销账号。注销立即生效且无法撤销/,
+          cn: /在「设置」（Account Preferences）页输入 DELETE 确认，注销账号。注销立即生效且无法撤销/,
+        },
+      },
+    ] as const)(
+      'resolves English destination labels in each $locale passage',
+      async ({ locale, savedPages, rights, deletion }) => {
+        const { main } = await renderRoute('privacy', locale)
+        for (const passage of [savedPages, rights, deletion[edition]]) {
+          expect(within(main).getByText(passage)).toBeInTheDocument()
+        }
+      }
+    )
+  }
+)
 
 describe('China edition legal pages', () => {
   const operator = CN_EDITION_PROFILE.operator
@@ -1195,7 +1237,7 @@ describe('China edition legal pages', () => {
       const section = sectionOf(main, /Deleting your account/)
 
       expect(section).toHaveTextContent(
-        /on the Settings page by typing DELETE to confirm/
+        /on the Account Preferences page by typing DELETE to confirm/
       )
       expect(section).toHaveTextContent(
         /credits left in the account are forfeited/
@@ -1220,7 +1262,9 @@ describe('China edition legal pages', () => {
       const { main } = await renderRoute('privacy', 'zh')
       const section = sectionOf(main, /注销账号/)
 
-      expect(section).toHaveTextContent(/在设置页输入 DELETE 确认/)
+      expect(section).toHaveTextContent(
+        /在「设置」（Account Preferences）页输入 DELETE 确认/
+      )
       expect(section).toHaveTextContent(/剩余的积分全部作废/)
       expect(section).toHaveTextContent(/请在注销之前按退款政策申请/)
       expect(

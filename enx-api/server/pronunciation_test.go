@@ -193,7 +193,7 @@ func pronunciationEnvWithIndexProbe(t *testing.T, cfg *config.Config) (string, s
 	t.Helper()
 	probe := new(recordingIndexProbe)
 	base, admin, token, _ := adminDictEnvServed(t, cfg, func(_ *testing.T, db *gorm.DB, cfg *config.Config) (*httptest.Server, func()) {
-		router := setupRouterWithRecordingIndex(db, cfg, metrics.New(), nil, externalIdentityBackend(cfg), nil, probe, email.NewSender(cfg.Resend))
+		router := setupRouterWithRecordingIndex(db, cfg, metrics.New(), nil, externalIdentityBackend(cfg), nil, probe, email.NewSender(cfg.Resend), nil, nil)
 		ts := httptest.NewServer(router)
 		return ts, ts.Close
 	})

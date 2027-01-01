@@ -1,7 +1,7 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import GetStartedPage from '../page'
 
-it('explains pinning, sign-in and a user-initiated first lookup', () => {
+it('explains pinning and a user-initiated first lookup', () => {
   render(<GetStartedPage />)
   expect(
     screen.getByRole('heading', { level: 1, name: 'Get started with Catglish' })
@@ -13,23 +13,49 @@ it('explains pinning, sign-in and a user-initiated first lookup', () => {
     'href',
     '/welcome'
   )
-  const signIn = screen.getByRole('link', { name: 'Open Welcome' })
-    .parentElement as HTMLElement
-  expect(signIn).toHaveTextContent(/choose Create free account if you are new/)
-  expect(signIn).toHaveTextContent(/Sign in if you already have an account/)
-  expect(within(signIn).getByText('Create free account').tagName).toBe('STRONG')
-  expect(within(signIn).getByText('Sign in').tagName).toBe('STRONG')
-  expect(signIn).not.toHaveTextContent('Continue')
-  expect(screen.getByText(/Click the Catglish icon/)).toHaveTextContent(
-    'Read with Catglish'
-  )
+  const sample = screen.getByRole('link', { name: 'open the sample article' })
+  expect(sample).toHaveAttribute('href', '/reader/sample')
+  expect(sample.closest('p')).toHaveTextContent('Read with Catglish')
   expect(screen.getByText(/Click a word you/)).toHaveTextContent(
     'dictionary definition'
   )
   expect(
     screen.getByText(/On another supported English article/)
   ).toHaveTextContent('Read with Catglish')
-  expect(screen.getAllByText(/Screenshot coming soon:/)).toHaveLength(3)
+  expect(screen.getAllByText(/Screenshot coming soon:/)).toHaveLength(2)
+  expect(screen.getByText(/Screenshot coming soon:.*pin/i)).toBeVisible()
+  expect(
+    screen.getByText(/Screenshot coming soon:.*Read with Catglish/i)
+  ).toBeVisible()
+  expect(screen.getByRole('img', { name: /word popover/i })).toHaveAttribute(
+    'src',
+    '/help/get-started/word-lookup.png'
+  )
+})
+
+it('explains reading with or without an account in each extension version', () => {
+  render(<GetStartedPage />)
+  expect(
+    screen.getByText('Sign in', { selector: 'strong' }).closest('p')
+  ).toHaveTextContent(/toolbar.*Sign in.*website.*reopen the popup/i)
+  expect(screen.getByText(/In version 0\.7\.0, choose/)).toHaveTextContent(
+    /Sign in on the website.*before turning on reading/
+  )
+  expect(screen.getByText(/never signed in/)).toHaveTextContent(
+    /never signed in.*Read with Catglish.*dictionary.*daily limit.*sign in again/i
+  )
+  expect(screen.getByText(/lookups aren’t saved/)).toHaveTextContent(
+    /Word List.*Know It.*highlighting.*sentence and phrase translation.*account/i
+  )
+  expect(screen.getByText('Translate sentence').closest('p')).toHaveTextContent(
+    /Translate sentence.*whole sentence.*side panel/
+  )
+  expect(screen.getByText(/In version 0\.7\.0, look for/)).toHaveTextContent(
+    /Sentence translation icon/
+  )
+  expect(
+    screen.getByText(/version 0\.7\.0/i, { selector: 'figcaption' })
+  ).toBeVisible()
 })
 
 it('links the first lookup to the word popover guide', () => {
@@ -39,6 +65,6 @@ it('links the first lookup to the word popover guide', () => {
   })
   expect(guide).toHaveAttribute('href', '/help/word-lookup')
   expect(guide.parentElement).toHaveTextContent(
-    'translate a sentence, close the side panel'
+    'translate a sentence or selection'
   )
 })

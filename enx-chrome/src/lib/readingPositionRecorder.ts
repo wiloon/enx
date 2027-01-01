@@ -11,7 +11,6 @@ import {
 } from '@/lib/readingAnchor'
 import type { NotSavedCode } from '@/lib/readingPositionResume'
 import type { BackgroundRequest } from '@/lib/messageContract'
-import { savedPageKey } from '@/lib/savedPagesStore'
 import type { SiteAdapter } from '@/lib/siteAdapters'
 
 export type ReadingPositionMessage = Extract<
@@ -70,16 +69,10 @@ export function createReadingPositionRecorder(
     return anchor ? { bookKey: book.bookKey, anchor } : undefined
   }
 
-  let articleUrl: string | null = null
   return {
     /** The lookup area anchors are measured in; empty records nothing. */
     setArticle(roots: readonly Element[]) {
       article = roots
-      articleUrl = savedPageKey(deps.page().href)
-    },
-
-    articleAt(sourceUrl: string) {
-      return articleUrl === sourceUrl ? article.filter(root => root.isConnected) : []
     },
 
     hasArticle(roots: readonly Element[]) {

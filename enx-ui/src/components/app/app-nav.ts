@@ -26,6 +26,8 @@ import {
   readingPositionsEnabled,
 } from '@/lib/runtimeEnv'
 
+import { AppDestinations } from '../../../messages/en.json'
+
 // Single source of truth for the app-shell navigation (ADR-016). Adding a
 // section is one entry here — the sidebar, the mobile drawer and the topbar
 // title all read from these arrays.
@@ -47,7 +49,7 @@ export const NAV_MAIN: NavItem[] = [
   // The words looked up in articles (user_dicts), and the pages saved from
   // the extension popup (ADR-032).
   { label: 'Word List', href: '/words', icon: BookText },
-  { label: 'Saved Pages', href: '/saved', icon: Bookmark },
+  { label: AppDestinations.savedPages, href: '/saved', icon: Bookmark },
   {
     label: 'Pinned Sentences',
     href: '/pinned-sentences',
@@ -72,7 +74,7 @@ export const NAV_INSIGHTS: NavItem[] = [
 // with the primary navigation. Account and Billing live in the top bar's
 // account menu (#211).
 export const NAV_FOOTER: NavItem[] = [
-  { label: 'Settings', href: '/settings', icon: Settings },
+  { label: AppDestinations.settings, href: '/settings', icon: Settings },
   // Invite links (ADR-051 Decision 8).
   { label: 'Invite friends', href: '/invite', icon: Gift },
   { label: 'Help', href: '/help', icon: CircleHelp },

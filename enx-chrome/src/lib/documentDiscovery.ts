@@ -1,3 +1,4 @@
+import { hiddenThroughAncestor, isRenderedFrame } from './elementVisibility'
 import type {
   ActivationDocumentScope,
   ActivationEvidence,
@@ -82,36 +83,37 @@ function isSameOriginHttp(iframe: HTMLIFrameElement, child: Document): boolean {
   return page.origin === frame.origin
 }
 
-// jsdom does not implement checkVisibility, which is what Chrome uses to
-// report that an element or an ancestor is not being rendered. The walk
-// covers that gap and an ancestor whose hidden attribute or style hides it.
-function hiddenThroughAncestor(element: Element): boolean {
-  if (typeof element.checkVisibility === 'function') {
-    return !element.checkVisibility({
-      checkOpacity: false,
-      opacityProperty: false,
-      visibilityProperty: true,
-      contentVisibilityAuto: false,
+function currentDocument(iframe: HTMLIFrameElement): Document | null {
+  try {
+    return iframe.contentDocument
+  } catch {
+    return null
+  }
+}
+
+// Inspect only documents embedded in the top page. Once chosen, a frame
+// cannot be replaced within this activation, even by another eligible frame.
+export async function selectSingleReadableFrame(
+  page: Document,
+  isReadable: (child: Document) => Promise<boolean>,
+  isCurrent: () => boolean
+): Promise<(() => DiscoverySelection) | undefined> {
+  let selected: (() => DiscoverySelection) | undefined
+  for (const iframe of page.querySelectorAll('iframe')) {
+    if (!isCurrent()) return
+    const child = currentDocument(iframe)
+    if (!child || !isSameOriginHttp(iframe, child) || !isRenderedFrame(iframe)) continue
+    const resolve = (): DiscoverySelection => ({
+      eligible: true,
+      selection: iframe.isConnected && currentDocument(iframe) === child && isRenderedFrame(iframe)
+        ? { iframe, document: child }
+        : null,
     })
+    if (!(await isReadable(child)) || !resolve().selection) continue
+    if (selected?.().selection) return
+    selected = resolve
   }
-  const view = element.ownerDocument.defaultView
-  let current: Element | null = element
-  while (current) {
-    if (current instanceof HTMLElement && current.hidden) return true
-    if (view) {
-      const style = view.getComputedStyle(current)
-      if (
-        style.display === 'none' ||
-        style.visibility === 'hidden' ||
-        style.visibility === 'collapse' ||
-        style.getPropertyValue('content-visibility') === 'hidden'
-      ) {
-        return true
-      }
-    }
-    current = current.parentElement
-  }
-  return false
+  if (isCurrent() && selected?.().selection) return selected
 }
 
 export function domDiscoveryBrowser(
@@ -120,13 +122,7 @@ export function domDiscoveryBrowser(
   return {
     probeFrames,
     connected: iframe => iframe.isConnected,
-    currentDocument: iframe => {
-      try {
-        return iframe.contentDocument
-      } catch {
-        return null
-      }
-    },
+    currentDocument,
     hidden: hiddenThroughAncestor,
   }
 }

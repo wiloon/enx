@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { AppDestinations, FeedbackControls } from '../../../../messages/en.json'
 import {
   LegalPage,
   List,
@@ -106,7 +107,7 @@ export default function PrivacyPolicyPage() {
       'At most 2 days, then deleted automatically',
     ],
     [
-      `Feedback you send us: what you write with "Send feedback", a page ${name} could not read when you press "Send report", or, when you report a definition problem, the word, its definition source and language, and the definition you saw. With it: the page address (cleaned, and shown to you to edit or clear before sending), what went wrong, the app version, your browser's name and major version, and, from the extension, whether learning mode was on, which site adapter read the page and whether you picked the article yourself. If you turned on sharing of article choices, each choice you confirm: its cleaned page address, the article's selector, what automatic detection found and the extension version`,
+      `Feedback you send us: what you write with "Send feedback" in the extension popup or "${FeedbackControls.accountMenu}" in the website account menu, a page ${name} could not read when you press "Send report", or, when you report a definition problem, the word, its definition source and language, and the definition you saw. With it: the page address (cleaned, and shown to you to edit or clear before sending), what went wrong, the app version, your browser's name and major version, and, from the extension, whether learning mode was on, which site adapter read the page and whether you picked the article yourself. If you turned on sharing of article choices, each choice you confirm: its cleaned page address, the article's selector, what automatic detection found and the extension version`,
       'So we can find and fix problems',
       'Not deleted automatically; deleted when you delete your account',
     ],
@@ -265,11 +266,11 @@ export default function PrivacyPolicyPage() {
             ? ' or send it to us as feedback: '
             : ' an error report to Sentry carries the cleaned address (never the title) when something breaks, or you send it to us as feedback: '}
           &ldquo;Send report&rdquo; on a page {name} could not read, or
-          &ldquo;Send feedback&rdquo; in the extension popup or the account
-          menu, or &ldquo;Report a problem&rdquo; on a word&rsquo;s definition,
-          where you see the cleaned address and can edit or clear it before
-          sending, or share an article you chose by hand after agreeing to (see
-          below).
+          &ldquo;Send feedback&rdquo; in the extension popup or &ldquo;
+          {FeedbackControls.accountMenu}&rdquo; in the website account menu, or
+          &ldquo;Report a problem&rdquo; on a word&rsquo;s definition, where you
+          see the cleaned address and can edit or clear it before sending, or
+          share an article you chose by hand after agreeing to (see below).
         </p>
       </Section>
 
@@ -350,10 +351,10 @@ export default function PrivacyPolicyPage() {
           part after &ldquo;#&rdquo; and tracking parameters (such as{' '}
           <code>utm_source</code>) are removed from the address. We do not keep
           the page&rsquo;s text. Our app has no screen that lets anyone but you
-          browse your saved list. You can edit or delete any saved page on the
-          Saved Pages page of {L.websiteDomain}, and it is kept until you do.
-          Pages you only read, without pressing &ldquo;Save&rdquo;, are not
-          recorded anywhere on our side
+          browse your saved list. You can edit or delete any saved page on the{' '}
+          {AppDestinations.savedPages} page of {L.websiteDomain}, and it is kept
+          until you do. Pages you only read, without pressing
+          &ldquo;Save&rdquo;, are not recorded anywhere on our side
           {cn
             ? ''
             : ', except that an error report to Sentry can carry the cleaned address of the page where something broke'}
@@ -371,15 +372,16 @@ export default function PrivacyPolicyPage() {
           only to find and fix problems — never for statistics or profiling.
         </p>
         <p>
-          You can also write to us with &ldquo;Send feedback&rdquo;, in the
-          extension popup or the account menu on {L.websiteDomain}. We keep what
-          you write and the address of the page you were on, cleaned the same
-          way; the form shows that address before sending, and you can edit it
-          or clear it. With it we keep the app version and your browser&rsquo;s
-          name and major version, and, when you send from the extension, whether
-          learning mode was on, which site adapter read the page and whether the
-          article was found automatically or picked by you. We never send the
-          page&rsquo;s text, its title or a screenshot.
+          You can also write to us with &ldquo;Send feedback&rdquo; in the
+          extension popup or &ldquo;{FeedbackControls.accountMenu}&rdquo; in the
+          account menu on {L.websiteDomain}. We keep what you write and the
+          address of the page you were on, cleaned the same way; the form shows
+          that address before sending, and you can edit it or clear it. With it
+          we keep the app version and your browser&rsquo;s name and major
+          version, and, when you send from the extension, whether learning mode
+          was on, which site adapter read the page and whether the article was
+          found automatically or picked by you. We never send the page&rsquo;s
+          text, its title or a screenshot.
         </p>
         <p>
           Feedback is linked to your account, so we can follow up with you and
@@ -571,10 +573,10 @@ export default function PrivacyPolicyPage() {
               billing history are all visible in the app.
             </>,
             <>
-              <Term>Delete your data.</Term> Delete your account yourself on the
-              Settings page, or email {L.privacyEmail} and we will do it for
-              you. See &ldquo;Deleting your account&rdquo; below for what is
-              removed and what is kept.
+              <Term>Delete your data.</Term> Delete your account yourself on the{' '}
+              {AppDestinations.settings} page, or email {L.privacyEmail} and we
+              will do it for you. See &ldquo;Deleting your account&rdquo; below
+              for what is removed and what is kept.
             </>,
             <>
               <Term>Export your data.</Term> Ask at {L.privacyEmail} and we will
@@ -598,11 +600,12 @@ export default function PrivacyPolicyPage() {
         {cn ? (
           <>
             <p>
-              You can delete your account at any time on the Settings page by
-              typing DELETE to confirm. The deletion is immediate and permanent:
-              your sign-in account, your word list, reading statistics, lookup
-              events, saved pages, reader documents, feedback you sent, settings
-              and invite code are erased, not hidden.
+              You can delete your account at any time on the{' '}
+              {AppDestinations.settings} page by typing DELETE to confirm. The
+              deletion is immediate and permanent: your sign-in account, your
+              word list, reading statistics, lookup events, saved pages, reader
+              documents, feedback you sent, settings and invite code are erased,
+              not hidden.
             </p>
             <p>We keep the following records after account deletion:</p>
             <List
@@ -633,11 +636,11 @@ export default function PrivacyPolicyPage() {
         ) : (
           <>
             <p>
-              You can delete your account at any time on the Settings page. The
-              deletion is immediate and permanent: your sign-in account, your
-              word list, reading statistics, lookup events, saved pages, reader
-              documents, feedback you sent, settings and invite code are erased,
-              not hidden.
+              You can delete your account at any time on the{' '}
+              {AppDestinations.settings} page. The deletion is immediate and
+              permanent: your sign-in account, your word list, reading
+              statistics, lookup events, saved pages, reader documents, feedback
+              you sent, settings and invite code are erased, not hidden.
             </p>
             <p>We keep the following records after account deletion:</p>
             <p>

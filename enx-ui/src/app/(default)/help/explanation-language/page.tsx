@@ -9,9 +9,6 @@ export const metadata: Metadata = {
   title: `Explanation language — ${SITE.name}`,
 }
 
-// Written from ADR-129 (setting and switch) and ADR-133, 135, 137 and 139
-// (what English mode changes). Word Lookup and the Word List miss behaviour is
-// deliberately not described here.
 export default function ExplanationLanguageHelpPage() {
   return (
     <article className="space-y-8">
@@ -29,9 +26,8 @@ export default function ExplanationLanguageHelpPage() {
           What the explanation language is
         </h2>
         <p>
-          The explanation language is one account setting. It is saved on the
-          server and shared by the website and the extension, so it needs a
-          signed-in account.
+          The explanation language is an account setting. Sign in to save your
+          choice.
         </p>
         <p>
           The first value is set once, from your browser language the first time
@@ -40,29 +36,15 @@ export default function ExplanationLanguageHelpPage() {
       </section>
       <section aria-labelledby="change" className="space-y-4">
         <h2 id="change" className="text-xl font-semibold">
-          Where to change it
+          Save a language for your account
         </h2>
-        <ul className="list-disc space-y-3 pl-5">
-          <li>
-            In the word popover and on Word Lookup (<code>/lookup</code>),
-            switch with <strong>中 / EN</strong>, then choose{' '}
-            <strong>Always explain in English</strong> or{' '}
-            <strong>Always explain in Chinese</strong> to save it.
-          </li>
-          <li>
-            In the extension’s Options page, under <strong>Explanations</strong>
-            , set <strong>Explanation language</strong>.
-          </li>
-          <li>
-            On the website’s <Link href="/settings">Settings</Link> page, under{' '}
-            <strong>Explanations</strong>, set{' '}
-            <strong>Explanation language</strong>.
-          </li>
-        </ul>
-        <HelpScreenshot
-          file="explanation-language/popover-switch.png"
-          caption="A word popover after switching with 中 / EN, with Always explain in English shown."
-        />
+        <p>
+          On the website, sign in and open{' '}
+          <Link href="/settings">Settings</Link>. Under{' '}
+          <strong>Explanations</strong>, choose an{' '}
+          <strong>Explanation language</strong>. Your choice is saved to your
+          account.
+        </p>
         <HelpScreenshot
           file="explanation-language/settings-dropdown.png"
           caption="The Explanations card on the Settings page with the Explanation language dropdown."
@@ -70,48 +52,59 @@ export default function ExplanationLanguageHelpPage() {
       </section>
       <section aria-labelledby="switch" className="space-y-4">
         <h2 id="switch" className="text-xl font-semibold">
-          The 中 / EN switch is temporary
+          Try another language in Word Lookup
         </h2>
         <p>
-          The <strong>中 / EN</strong> switch does not change the saved setting.
-          In the word popover it re-reads the open word, and later popovers on
-          the same page follow it until the page is reloaded. On Word Lookup (
-          <code>/lookup</code>) it lasts for the current visit. It does not
-          change side panel AI (in-context meanings and the sentence card) or
-          the Word List: those follow the saved setting.
+          On <Link href="/lookup">Word Lookup</Link>, look up a word. When the{' '}
+          <strong>中 / EN</strong> switch is shown, it re-reads the word in the
+          selected language for your current visit. Your saved setting stays the
+          same.
         </p>
-      </section>
-      <section aria-labelledby="english" className="space-y-4">
-        <h2 id="english" className="text-xl font-semibold">
-          What English mode changes
-        </h2>
-        <ul className="list-disc space-y-3 pl-5">
-          <li>
-            Definitions come from English Wiktionary, with part of speech and
-            examples where the dictionary has them.
-          </li>
-          <li>In-context meanings are written in plain English.</li>
-          <li>
-            The sentence card restates the sentence in simpler English instead
-            of translating it.
-          </li>
-          <li>The Word List shows English definitions.</li>
-          <li>Chinese is never shown as a fallback.</li>
-        </ul>
         <p>
-          When English Wiktionary has no entry for a word, the word popover can
-          look it up with AI for an account with AI access: by itself when{' '}
-          <strong>Look up unknown words with AI automatically</strong> is on,
-          otherwise through a <strong>Look up with AI</strong> button.
+          To keep the language from the displayed definition, choose{' '}
+          <strong>Always explain in English</strong> or{' '}
+          <strong>Always explain in Chinese</strong> when that button appears.
         </p>
+        <HelpScreenshot
+          file="explanation-language/lookup-switch.png"
+          caption="Word Lookup showing the English definition and the option to save English as your explanation language."
+        />
       </section>
       <section aria-labelledby="cards" className="space-y-4">
         <h2 id="cards" className="text-xl font-semibold">
-          Older side panel cards
+          Switch or save the language in the extension
         </h2>
         <p>
-          Side panel cards keep the language they were looked up in; switching
-          does not rewrite old cards.
+          The word popover can show Chinese and English definitions. When the{' '}
+          <strong>中 / EN</strong> switch appears, choose a language to look up
+          the word again in that language. The choice applies to the current
+          page only. Reloading the page clears the choice without saving it.
+        </p>
+        <p>
+          If you’re signed in and switch back to your saved language, that
+          clears the temporary choice. The page follows your account preference
+          right away.
+        </p>
+        <p>
+          <strong>Translate sentence</strong> in the word popover uses your
+          temporary choice while it’s active and your saved language otherwise.
+          Existing side panel cards keep the text they already show.
+        </p>
+        <p>
+          Sign in to save the language shown in the popover. When the button
+          appears, choose <strong>Always explain in English</strong> or{' '}
+          <strong>Always explain in Chinese</strong>.
+        </p>
+        <p>
+          In the extension’s <strong>Options</strong>, open{' '}
+          <strong>Explanations</strong> to set your{' '}
+          <strong>Explanation language</strong> or change{' '}
+          <strong>Show explanation language switches</strong>. Both settings
+          require an account.
+        </p>
+        <p>
+          In version 0.7.0, the word popover shows only Chinese definitions. For
+          language controls, use the website’s Settings or Word Lookup.
         </p>
       </section>
       <section aria-labelledby="source" className="space-y-4">

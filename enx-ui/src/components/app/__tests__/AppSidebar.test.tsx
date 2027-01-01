@@ -1,3 +1,5 @@
+import '@/test-utils/catalogLabels'
+import { renderWithIntl } from '@/test-utils/intl'
 import { render, screen } from '@testing-library/react'
 import AppSidebar from '../AppSidebar'
 import { SITE } from '@/lib/site'
@@ -63,6 +65,25 @@ describe.each(['desktop', 'drawer'])(
   }
 )
 
+it.each(['desktop', 'drawer'])(
+  'uses the English destination labels in the China %s navigation under a Chinese provider',
+  (surface) => {
+    setRuntimeEnv({ EDITION: 'cn' })
+    mockPathname.mockReturnValue('/settings')
+    renderWithIntl(
+      <AppSidebar onNavigate={surface === 'drawer' ? jest.fn() : undefined} />,
+      'zh'
+    )
+
+    expect(
+      screen.getByRole('link', { name: 'Article Archive' })
+    ).toHaveAttribute('href', '/saved')
+    expect(
+      screen.getByRole('link', { name: 'Account Preferences', current: 'page' })
+    ).toHaveAttribute('href', '/settings')
+  }
+)
+
 it('offers the public Help center from the app navigation', () => {
   mockPathname.mockReturnValue('/app')
   render(<AppSidebar />)
@@ -90,7 +111,7 @@ it('renders every navigation destination', () => {
     'Rephrase',
     'Reader',
     'Reading Stats',
-    'Settings',
+    'Account Preferences',
     'Invite friends',
     'Back to site',
   ]) {
@@ -105,9 +126,9 @@ it('ends with Settings, Invite friends, Help, Check setup and Back to site', () 
   render(<AppSidebar />)
 
   const labels = screen.getAllByRole('link').map((l) => l.textContent?.trim())
-  const footer = labels.slice(labels.indexOf('Settings'))
+  const footer = labels.slice(labels.indexOf('Account Preferences'))
   expect(footer.slice(0, 5)).toEqual([
-    'Settings',
+    'Account Preferences',
     'Invite friends',
     'Help',
     'Check setup',

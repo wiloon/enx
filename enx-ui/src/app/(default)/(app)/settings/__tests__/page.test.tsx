@@ -1,3 +1,4 @@
+import '@/test-utils/catalogLabels'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -78,6 +79,16 @@ beforeEach(() => {
       betaPrograms: [],
     },
   })
+})
+
+it('uses the English Settings heading under a Chinese provider', async () => {
+  api.getPreferences.mockResolvedValue({ success: true, data: subscriber })
+  renderPage(undefined, 'zh')
+
+  expect(
+    screen.getByRole('heading', { name: 'Account Preferences' })
+  ).toBeInTheDocument()
+  expect(await aiSwitch()).toBeVisible()
 })
 
 it('shows locked Light appearance on the default release', async () => {

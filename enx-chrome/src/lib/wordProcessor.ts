@@ -169,7 +169,7 @@ export class WordProcessor {
     root: Node,
     adapterExclusions: readonly string[] = []
   ): Text[] {
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    const walker = (root.ownerDocument ?? document).createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode: node => {
         if (!node.parentElement) return NodeFilter.FILTER_REJECT
         if (
@@ -307,7 +307,7 @@ export class WordProcessor {
   // each one gets. An adapter with a contentSelector falls back only with
   // wholePageOnMiss; otherwise it gets 'article' with its matches, possibly
   // none.
-  static findLookupArea(options?: LookupAreaOptions): LookupArea {
+  static findLookupArea(options?: LookupAreaOptions, page = document): LookupArea {
     const minTextLength = options?.minTextLength ?? 100
     const focus = options?.focusedNodeResolver ?? ((nodes: Element[]) => nodes)
     const article = (nodes: Element[]): LookupArea => ({
@@ -332,7 +332,7 @@ export class WordProcessor {
           },
         ]
       : [
-          ...platformRulesOn(document).flatMap(rule =>
+          ...platformRulesOn(page).flatMap(rule =>
             rule.selectors.map(selector => ({
               selector,
               minLength: minTextLength,
@@ -348,7 +348,7 @@ export class WordProcessor {
         ]
 
     for (const { selector, minLength, longestOnly, platform } of selectors) {
-      const matches = Array.from(document.querySelectorAll(selector)).filter(
+      const matches = Array.from(page.querySelectorAll(selector)).filter(
         element => (element.textContent?.trim().length || 0) > minLength
       )
       // Drop matches nested inside another match, so the same text isn't processed twice.
@@ -377,9 +377,9 @@ export class WordProcessor {
       return article([])
     }
 
-    if (document.body) {
+    if (page.body) {
       console.log('✅ Whole page: no article node found, using body')
-      return { nodes: [document.body], source: 'whole-page' }
+      return { nodes: [page.body], source: 'whole-page' }
     }
     return article([])
   }
@@ -478,9 +478,10 @@ export class WordProcessor {
   // between them -- textContent has no line break there.
   private static readonly HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6'
 
-  static findSentenceContainer(startNode: Node): Element | null {
+  static findSentenceContainer(startNode: Node, boundary?: Element): Element | null {
+    if (boundary && !boundary.contains(startNode)) return null
     const heading = nearestElement(startNode)?.closest(this.HEADING_SELECTOR)
-    if (heading) return heading
+    if (heading && (!boundary || boundary.contains(heading))) return heading
 
     // The minimum length skips small wrappers (a div around one link or tag,
     // a short menu item) on the way up to the element holding the prose.
@@ -491,8 +492,9 @@ export class WordProcessor {
     let current = nearest
 
     while (current) {
+      if (boundary && !boundary.contains(current)) return boundary
       const length = current.textContent?.trim().length || 0
-      if (length > 20) {
+      if (current === boundary || length > 20) {
         return current
       }
       current = current.parentElement?.closest(blockSelector) || null
@@ -647,9 +649,11 @@ export class WordProcessor {
   // that text with every whitespace run collapsed to one space.
   static extractSentenceContext(
     reference: Range,
-    queryText: string
+    queryText: string,
+    boundary?: Element
   ): { sentence: string; sentenceIndex: number; range: Range | null } | null {
-    const container = this.findSentenceContainer(reference.startContainer)
+    if (boundary && !boundary.contains(reference.endContainer)) return null
+    const container = this.findSentenceContainer(reference.startContainer, boundary)
     if (!container) return null
 
     const fullText = container.textContent || ''

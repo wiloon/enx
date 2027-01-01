@@ -361,14 +361,18 @@ func TestInitMigratesExistingUsersTableWithNullableTokensRevokedAt(t *testing.T)
 	if !DB.Migrator().HasColumn("users", "tokens_revoked_at") {
 		t.Fatal("users.tokens_revoked_at column was not added")
 	}
-	var got struct {
-		Name            string
-		TokensRevokedAt *int64
+	if !DB.Migrator().HasColumn("users", "registration_method") {
+		t.Fatal("users.registration_method column was not added")
 	}
-	if err := DB.Raw(`SELECT name, tokens_revoked_at FROM users WHERE id = 'u1'`).Scan(&got).Error; err != nil {
+	var got struct {
+		Name               string
+		TokensRevokedAt    *int64
+		RegistrationMethod *string
+	}
+	if err := DB.Raw(`SELECT name, tokens_revoked_at, registration_method FROM users WHERE id = 'u1'`).Scan(&got).Error; err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != "Pat" || got.TokensRevokedAt != nil {
-		t.Fatalf("migrated row = %+v, want name=Pat and NULL tokens_revoked_at", got)
+	if got.Name != "Pat" || got.TokensRevokedAt != nil || got.RegistrationMethod != nil {
+		t.Fatalf("migrated row = %+v, want name=Pat and NULL tokens_revoked_at and registration_method", got)
 	}
 }

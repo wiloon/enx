@@ -25,6 +25,10 @@ type User struct {
 	// (ADR-172): tokens with iat <= TokensRevokedAt are rejected. NULL means no
 	// cutoff is active.
 	TokensRevokedAt *int64 `gorm:"column:tokens_revoked_at"`
+	// RegistrationMethod is the verified method of the registration that created
+	// this account (ADR-176). NULL when that transaction supplied none. Existing
+	// rows stay NULL: there is no default and no backfill.
+	RegistrationMethod *string `gorm:"column:registration_method"`
 }
 
 type Word struct {

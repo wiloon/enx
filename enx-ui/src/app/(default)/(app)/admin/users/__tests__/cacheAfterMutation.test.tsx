@@ -148,15 +148,13 @@ async function adjustThroughDetail(client: QueryClient) {
 
 function expectDeleted() {
   expect(
-    screen.queryByRole('link', { name: 'u1@example.com' })
+    screen.queryByRole('row', { name: /u1@example\.com/ })
   ).not.toBeInTheDocument()
   expect(screen.getByText('1 user')).toBeInTheDocument()
 }
 
 async function expectAdjusted() {
-  const row = (
-    await screen.findByRole('link', { name: 'u1@example.com' })
-  ).closest('tr')!
+  const row = await screen.findByRole('row', { name: /u1@example\.com/ })
   const table = within(screen.getByRole('table'))
   const headers = table.getAllByRole('columnheader')
   const cells = within(row).getAllByRole('cell')
@@ -194,7 +192,7 @@ it('drops a deleted user and updates the count when the list is reopened', async
   mockList.mockResolvedValue(page(rowsAfterDelete))
   renderIn(client, <AdminUsersPage />)
 
-  await screen.findByRole('link', { name: 'u2@example.com' })
+  await screen.findByRole('row', { name: /u2@example\.com/ })
   await waitFor(expectDeleted)
 })
 
@@ -228,7 +226,7 @@ it('keeps a list request started before the delete from freshening the old rows'
   mockList.mockResolvedValue(page(rowsAfterDelete))
   renderIn(client, <AdminUsersPage />)
 
-  await screen.findByRole('link', { name: 'u2@example.com' })
+  await screen.findByRole('row', { name: /u2@example\.com/ })
   await waitFor(expectDeleted)
 })
 

@@ -1,10 +1,9 @@
 'use client'
 
-import { useState } from 'react'
 import Link from 'next/link'
 import { currentEdition } from '@/lib/runtimeEnv'
 import { useQuery } from '@tanstack/react-query'
-import { Button } from '@/components/ui/button'
+import CopyButton from '@/components/ui/CopyButton'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import PageHeader from '@/components/app/PageHeader'
@@ -231,34 +230,5 @@ function InviteCard() {
         </Link>
       </CardContent>
     </Card>
-  )
-}
-
-function CopyButton({
-  text,
-  label,
-  idle,
-}: {
-  text: string
-  label: string
-  idle: string
-}) {
-  const [copied, setCopied] = useState(false)
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setCopied(true)
-    } catch (err) {
-      // No clipboard (an insecure origin, a denied permission): the text
-      // stays on screen, selectable by hand.
-      console.info('Copy failed:', err)
-    }
-  }
-
-  return (
-    <Button variant="outline" aria-label={label} onClick={copy}>
-      {copied ? 'Copied' : idle}
-    </Button>
   )
 }

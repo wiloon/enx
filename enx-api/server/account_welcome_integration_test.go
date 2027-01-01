@@ -3,6 +3,7 @@
 package server
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -45,13 +46,18 @@ type accountWelcomeEnv struct {
 
 func newAccountWelcomeEnv(t *testing.T, firstStatus int) *accountWelcomeEnv {
 	t.Helper()
+	return newAccountWelcomeEnvWithReplyTo(t, firstStatus, "support@example.com")
+}
+
+func newAccountWelcomeEnvWithReplyTo(t *testing.T, firstStatus int, replyTo string) *accountWelcomeEnv {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	e := &accountWelcomeEnv{db: sqlitextest.Open(t), cfg: config.Default(), metrics: metrics.New(), requests: make(chan welcomeRequest, 16)}
 	e.cfg.Account.WelcomeEmailEnabled = true
 	e.cfg.Account.EmailHMACKey = "test-hmac"
 	e.cfg.Credits.Trial.Amount = 100
 	e.cfg.App.FrontendBaseURL = accountWelcomeBase + "/"
-	e.cfg.Resend = config.Resend{APIKey: "test", From: "catglish@example.com", ReplyTo: "support@example.com"}
+	e.cfg.Resend = config.Resend{APIKey: "test", From: "catglish@example.com", ReplyTo: replyTo}
 	var nextStatus atomic.Int32
 	nextStatus.Store(int32(firstStatus))
 	resend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +81,7 @@ func newAccountWelcomeEnv(t *testing.T, firstStatus int) *accountWelcomeEnv {
 }
 
 func (e *accountWelcomeEnv) router() http.Handler {
-	return setupRouterWithRecordingIndex(e.db, e.cfg, e.metrics, nil, nil, nil, nil, e.sender)
+	return setupRouterWithRecordingIndex(e.db, e.cfg, e.metrics, nil, nil, nil, nil, e.sender, nil, nil)
 }
 
 func (e *accountWelcomeEnv) clerkToken(t *testing.T, subject, address string) string {
@@ -148,9 +154,61 @@ func TestConcurrentAccountSignInsSendOneWelcome(t *testing.T) {
 	if row.Kind != "account-welcome" || sent.key != "account-welcome/"+row.UserID || row.Key != sent.key || row.AcceptedAt == nil {
 		t.Fatalf("event kind=%q key=%q user=%q accepted=%v, provider key=%q", row.Kind, row.Key, row.UserID, row.AcceptedAt, sent.key)
 	}
-	for _, want := range []string{accountWelcomeEmail, "Thank you", accountWelcomeBase + "/welcome", "catglish@example.com", "support@example.com"} {
-		if !strings.Contains(sent.payload, want) {
-			t.Errorf("provider payload lacks %q: %s", want, sent.payload)
+	assertAccountWelcomeCopy(t, sent.payload, accountWelcomeBase+"/welcome", `"support@example.com"`,
+		"Catglish is still in beta, and we’d love to hear how it works for you. If you run into a problem or would like support for another language, just reply to this email. You can also send feedback from the Catglish website or browser extension.")
+}
+
+func TestAccountWelcomeWithoutReplyToUsesWebsiteAndExtensionFeedback(t *testing.T) {
+	e := newAccountWelcomeEnvWithReplyTo(t, http.StatusOK, "")
+	e.cfg.App.FrontendBaseURL = "https://preview.example/reading&writing/"
+	token := e.clerkToken(t, "welcome-without-reply-to", accountWelcomeEmail)
+	welcomeCall(t, e.router(), http.MethodGet, "/api/me", token, http.StatusOK)
+
+	e.assertWelcomeCounts(t, 1, 1)
+	assertAccountWelcomeCopy(t, (<-e.requests).payload, "https://preview.example/reading&amp;writing/welcome", "",
+		"Catglish is still in beta, and we’d love to hear how it works for you. If you run into a problem or would like support for another language, send feedback from the Catglish website or browser extension.")
+}
+
+func assertAccountWelcomeCopy(t *testing.T, payload, setupURL, replyToJSON, feedback string) {
+	t.Helper()
+	var mail struct {
+		From    string
+		To      []string
+		Subject string
+		HTML    string
+		ReplyTo json.RawMessage `json:"reply_to"`
+	}
+	if err := json.Unmarshal([]byte(payload), &mail); err != nil {
+		t.Fatal(err)
+	}
+	if mail.From != "catglish@example.com" || len(mail.To) != 1 || mail.To[0] != accountWelcomeEmail {
+		t.Errorf("provider envelope: from=%q, to=%q", mail.From, mail.To)
+	}
+	if mail.Subject != "Welcome to Catglish" {
+		t.Errorf("provider subject = %q, want Welcome to Catglish", mail.Subject)
+	}
+	if string(mail.ReplyTo) != replyToJSON {
+		t.Errorf("provider reply_to JSON = %q, want %q", mail.ReplyTo, replyToJSON)
+	}
+	if replyToJSON == "" && strings.Contains(mail.HTML, "reply to this email") {
+		t.Error("welcome email invites replies without a support Reply-To")
+	}
+	if strings.Count(mail.HTML, "<a ") != 1 {
+		t.Errorf("expected one setup link in the welcome email: %s", mail.HTML)
+	}
+	for _, want := range []string{
+		"Hi there,",
+		"Thanks for signing up for Catglish!",
+		"Catglish helps you read English articles and websites. Click a word once to look it up. If you get stuck on a sentence, get help in the side panel and keep reading on the same page.",
+		"You can currently get explanations in English or Simplified Chinese. For a sentence, you can get a simpler English version or a Simplified Chinese translation.",
+		"To get started, set up the extension and open a supported English article you’d like to read. Click the Catglish icon in your toolbar, choose <strong>Read with Catglish</strong>, and then click a word you’re curious about.",
+		`href="` + setupURL + `"`,
+		">Set up Catglish</a>",
+		"<p>" + feedback + "</p>",
+		"Happy reading,<br>The Catglish team",
+	} {
+		if !strings.Contains(mail.HTML, want) {
+			t.Errorf("provider HTML lacks %q", want)
 		}
 	}
 }
@@ -172,7 +230,7 @@ func TestAccountWelcomeSkipsBlankLogtoEmailWithoutBackfill(t *testing.T) {
 	logtoConfig(e.cfg, issuer)
 	router := e.router()
 	for _, address := range []string{"   ", accountWelcomeEmail} {
-		token := issuer.Sign(t, jwt.MapClaims{"sub": "logto-welcome", "aud": "https://api.example", "client_id": "app-id", "email": address})
+		token := issuer.Sign(t, jwt.MapClaims{"sub": "logto-welcome", "aud": "https://api.example", "client_id": "app-id", "email": address, "wechat_unionid": "welcome-union"})
 		welcomeCall(t, router, http.MethodGet, "/api/me", token, http.StatusOK)
 		e.assertWelcomeCounts(t, 0, 0)
 	}

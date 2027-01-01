@@ -77,12 +77,44 @@ func get(r *gin.Engine, path string) *httptest.ResponseRecorder {
 	return w
 }
 
+func TestListIncludesRegistrationMethodOnlyWhenSet(t *testing.T) {
+	store := &fakeStore{accounts: []Account{
+		{UserID: "u1", LoginUserID: "sub_wechat", Email: "w@example.com", RegistrationMethod: "wechat"},
+		{UserID: "u2", LoginUserID: "sub_plain", Email: "p@example.com"},
+	}}
+	r := adminUsersAPI(store)
+
+	var list struct {
+		Users []map[string]any `json:"users"`
+	}
+	w := get(r, "/users")
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil || w.Code != http.StatusOK || len(list.Users) != 2 {
+		t.Fatalf("list: %d %s (%v)", w.Code, w.Body.String(), err)
+	}
+	if list.Users[0]["registrationMethod"] != "wechat" || list.Users[0]["loginUserId"] != "sub_wechat" {
+		t.Fatalf("wechat row = %v", list.Users[0])
+	}
+	if _, ok := list.Users[1]["registrationMethod"]; ok {
+		t.Fatalf("unset row includes registrationMethod: %v", list.Users[1])
+	}
+	detail := get(r, "/users/u1")
+	var detailBody struct {
+		User map[string]any `json:"user"`
+	}
+	if err := json.Unmarshal(detail.Body.Bytes(), &detailBody); err != nil || detail.Code != http.StatusOK || detailBody.User["id"] != "u1" {
+		t.Fatalf("detail: %d %s (%v)", detail.Code, detail.Body.String(), err)
+	}
+	if _, ok := detailBody.User["registrationMethod"]; ok {
+		t.Fatalf("detail user includes registrationMethod: %v", detailBody.User)
+	}
+}
+
 func TestListAnswersEachUserWithBalancesAndTotals(t *testing.T) {
 	east := time.FixedZone("UTC+8", 8*3600)
 	trialEnds := now.Add(time.Hour)
 	store := &fakeStore{
 		accounts: []Account{{
-			UserID: "u1", Email: "a@example.com", Name: "Ann", Status: "active",
+			UserID: "u1", LoginUserID: "sub_ann", Email: "a@example.com", Name: "Ann", Status: "active",
 			CreatedAt: time.Date(2026, 10, 1, 8, 0, 0, 0, east), Plan: "pro", SubscriptionStatus: "active",
 			SubscriptionBalance: 100, TopupBalance: 20, TrialBalance: 50, TrialExpiresAt: &trialEnds,
 		}},
@@ -94,7 +126,7 @@ func TestListAnswersEachUserWithBalancesAndTotals(t *testing.T) {
 	want := `{"success":true,"total":1,"users":[{` +
 		`"balances":{"beta":0,"betaExpiresAt":null,"subscription":100,"topup":20,"total":170,"trial":50,"trialExpiresAt":"2026-10-16T13:00:00Z"},` +
 		`"createdAt":"2026-10-01T00:00:00Z","email":"a@example.com","hadClawback":true,"id":"u1","lastLoginAt":null,` +
-		`"name":"Ann","plan":"pro","status":"active","subscriptionStatus":"active",` +
+		`"loginUserId":"sub_ann","name":"Ann","plan":"pro","status":"active","subscriptionStatus":"active",` +
 		`"totals":{"clawedBack":90,"consumed":0,"gifted":0,"paid":300,"trial":0}}]}`
 	if w.Code != http.StatusOK || w.Body.String() != want {
 		t.Fatalf("got %d %s\nwant 200 %s", w.Code, w.Body.String(), want)

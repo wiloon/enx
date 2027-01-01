@@ -51,7 +51,9 @@ export function createPageArticleChoice(deps: {
   available: () => boolean
   /** Tags an element inside a shadow root with the ENX theme (ADR-087). */
   themeTrack: (element: HTMLElement) => void
-  mode: { isOn: () => boolean; stop: () => void; enable: () => Promise<void> }
+  mode: Parameters<typeof createArticlePickSession<Element>>[0]['mode'] & {
+    abandon?: () => void
+  }
   share: {
     enabled: () => Promise<boolean>
     adapter: () => SiteAdapter
@@ -104,6 +106,7 @@ export function createPageArticleChoice(deps: {
     stopPicker?.()
     stopPicker = null
     session.abandon()
+    deps.mode.abandon?.()
     clearNotice?.()
     clearNotice = null
   }

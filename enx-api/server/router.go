@@ -57,6 +57,7 @@ import (
 	"enx-api/userstats"
 	"enx-api/wiktionarybuild"
 	"enx-api/wordlist"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -125,10 +126,10 @@ func setupRouterWithBilling(db *gorm.DB, cfg *config.Config, m *metrics.Metrics,
 	if err != nil {
 		logger.Warnf("could not open PRONUNCIATION_DB_PATH: %v", err)
 	}
-	return setupRouterWithRecordingIndex(db, cfg, m, stripeClient, clerk, assembly, recordingIndex, email.NewSender(cfg.Resend))
+	return setupRouterWithRecordingIndex(db, cfg, m, stripeClient, clerk, assembly, recordingIndex, email.NewSender(cfg.Resend), nil, nil)
 }
 
-func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.Metrics, stripeClient *stripeSDK.Client, clerk account.ExternalIdentity, assembly *billingapp.Assembly, recordingIndex pronunciationhttp.RecordingIndex, sender *email.Sender) *gin.Engine {
+func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.Metrics, stripeClient *stripeSDK.Client, clerk account.ExternalIdentity, assembly *billingapp.Assembly, recordingIndex pronunciationhttp.RecordingIndex, sender *email.Sender, registrations *account.Registrations, registrationHTTP *http.Client) *gin.Engine {
 	router := gin.New()
 
 	// Metrics and the request log wrap middleware.Recovery, so a recovered
@@ -178,13 +179,21 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 		hooks = append(hooks, welcome)
 	}
 	users := accountadapters.NewUsers(db, hooks...)
+	emailOptional := cfg.AuthProvider == "logto"
+	var weChatHash account.EmailHMAC
+	if wechatTrials {
+		weChatHash = emailHMAC
+	}
 	// A failed last-login or profile write never fails sign-in; it is logged
 	// with the local user id and the error only, no profile values.
 	signIn := account.NewSignIn(users, cfg.User.LastLoginUpdateInterval, func(userID string, err error) {
 		logger.Errorf("sign-in: write user=%s: %v", userID, err)
 	}, time.Now)
+	if cfg.Account.ProvisioningMode == config.ProvisioningExplicitOnly {
+		signIn.WithExplicitOnlyProvisioning()
+	}
 	clerkCfg := middleware.ClerkConfigFrom(cfg.EffectiveOIDC())
-	if cfg.AuthProvider == "logto" {
+	if emailOptional {
 		signIn.WithOptionalEmail()
 		signIn.WithTokenRevocation()
 		clerkCfg.ReadTokenIssuedAt = true
@@ -192,7 +201,37 @@ func setupRouterWithRecordingIndex(db *gorm.DB, cfg *config.Config, m *metrics.M
 	if wechatTrials {
 		signIn.WithWeChatTrialIdentity(emailHMAC, users.AssociateWeChatTrialIdentity)
 	}
-	clerkAuth := middleware.ClerkAuth(clerkCfg, signIn.SignIn, m)
+	var admission account.Admission
+	if cfg.AuthProvider == "logto" {
+		guards := accountadapters.NewGuards(db, emailHMAC, time.Now)
+		users.UseGuard(guards.Open)
+		signIn.WithAdmission(clerkCfg.Issuer, account.Admission{WeChat: wechatTrials, Hash: emailHMAC, Read: guards.Open(db)}, users.WeChatTrialIdentityHMAC)
+		admission = account.Admission{WeChat: wechatTrials, Hash: emailHMAC, Read: guards.Open(db)}
+	}
+	verifier := middleware.NewClerkVerifier(clerkCfg)
+	clerkAuth := verifier.Auth(signIn.SignIn, m)
+	var logtoRegistration *accountadapters.LogtoRegistration
+	var clerkRegistration *accountadapters.ClerkRegistration
+	if registrations == nil {
+		logtoRegistration = accountadapters.NewLogtoRegistration(cfg, registrationHTTP)
+		handoffs := map[string]account.RegistrationHandoff{}
+		if logtoRegistration != nil {
+			handoffs["logto"] = func(ctx context.Context, start account.RegistrationStart) (string, error) {
+				return logtoRegistration.Start(ctx, registrations, start)
+			}
+		}
+		if verifier != nil {
+			clerkRegistration = accountadapters.NewClerkRegistration(cfg, registrationHTTP, verifier.RegistrationIDClaims)
+		}
+		if clerkRegistration != nil {
+			handoffs["clerk"] = func(ctx context.Context, start account.RegistrationStart) (string, error) {
+				return clerkRegistration.Start(ctx, registrations, start)
+			}
+		}
+		registrations = newRegistrations(db, cfg, handoffs, time.Now)
+	}
+	redeemRegistration := registrations.Redeemer(users, cfg.AuthProvider, emailOptional, weChatHash, admission)
+	accounthttp.RegisterRegistrations(router.Group("/api/account/registrations"), registrations, redeemRegistration, logtoRegistration, clerkRegistration, verifier.WebsiteSubject)
 	trialGate := ailimit.NewTrialGate(entitlements, ailimit.NewMemoryLimiter(ailimit.Limits{
 		CallsPerMinute: cfg.Credits.Trial.CallsPerMinute,
 		CallsPerDay:    cfg.Credits.Trial.CallsPerDay,

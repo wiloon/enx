@@ -41,6 +41,9 @@ type User struct {
 	// TokensRevokedAt is the durable Unix-second access-token cutoff (ADR-172);
 	// nil means no cutoff is active.
 	TokensRevokedAt *int64 `json:"-"`
+	// RegistrationMethod is the verified method recorded when this account was
+	// created. Empty means unset. Later sign-ins do not change it.
+	RegistrationMethod string `json:"-"`
 }
 
 var (
