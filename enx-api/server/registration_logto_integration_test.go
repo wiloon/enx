@@ -44,14 +44,17 @@ func logtoRegistrationConfig(t *testing.T, exchange http.HandlerFunc) (*config.C
 	cfg.OIDC.Issuer = idp.URL + "/oidc"
 	cfg.OIDC.JWKSURL = cfg.OIDC.Issuer + "/jwks"
 	cfg.Account.RegistrationApps[0].Issuer = cfg.OIDC.Issuer
-	cfg.Account.LogtoRegistration = config.LogtoRegistration{WebsiteOrigin: registrationWebsite, ClientID: "app-id", ClientSecret: "fixture-secret"}
+	cfg.Account.LogtoRegistration = config.OAuthRegistration{WebsiteOrigin: registrationWebsite, ClientID: "app-id", ClientSecret: "fixture-secret"}
 	return cfg, idp.Client(), issuer
 }
 
-func logtoRegistrationRequest(router http.Handler, method, path, origin string, cookie *http.Cookie, body string) *httptest.ResponseRecorder {
+func registrationRelayRequest(router http.Handler, method, path, origin string, cookie *http.Cookie, body string, bearer ...string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, registrationWebsite+path, strings.NewReader(body))
 	if origin != "" {
 		req.Header.Set("Origin", origin)
+	}
+	if len(bearer) != 0 {
+		req.Header.Set("Authorization", "Bearer "+bearer[0])
 	}
 	if cookie != nil {
 		req.AddCookie(cookie)
@@ -60,6 +63,9 @@ func logtoRegistrationRequest(router http.Handler, method, path, origin string, 
 		req.Header.Set("Sec-Fetch-Site", "cross-site")
 		req.Header.Set("Sec-Fetch-Mode", "navigate")
 		req.Header.Set("Sec-Fetch-Dest", "document")
+		if origin == registrationWebsite {
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
+		}
 		if origin != "" {
 			req.Header.Set("Sec-Fetch-Mode", "cors")
 			req.Header.Set("Sec-Fetch-Dest", "empty")
@@ -70,15 +76,15 @@ func logtoRegistrationRequest(router http.Handler, method, path, origin string, 
 	return res
 }
 
-type logtoStartResponse struct {
+type registrationStartResponse struct {
 	Attempt, Handoff string
 	ExpiresAt        int64 `json:"expires_at"`
 }
 
-func startLogtoRegistration(t *testing.T, router http.Handler) (logtoStartResponse, url.Values, *http.Cookie) {
+func startLogtoRegistration(t *testing.T, router http.Handler) (registrationStartResponse, url.Values, *http.Cookie) {
 	t.Helper()
-	res := logtoRegistrationRequest(router, http.MethodPost, registrationPath+"/start", registrationWebsite, nil, `{"provider":"logto","app":"web"}`)
-	var start logtoStartResponse
+	res := registrationRelayRequest(router, http.MethodPost, registrationPath+"/start", registrationWebsite, nil, `{"provider":"logto","app":"web"}`)
+	var start registrationStartResponse
 	cookies := res.Result().Cookies()
 	if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &start) != nil || start.Attempt == "" || start.ExpiresAt == 0 || len(cookies) != 1 {
 		t.Fatalf("Logto start status %d, body %s", res.Code, res.Body)
@@ -177,7 +183,7 @@ func TestLogtoRegistrationReturnAndRedeem(t *testing.T) {
 			query = params
 			close(ready)
 			call := func(code, state string, browser *http.Cookie) *httptest.ResponseRecorder {
-				return logtoRegistrationRequest(router, http.MethodGet,
+				return registrationRelayRequest(router, http.MethodGet,
 					logtoReturnPath+"/callback?code="+code+"&state="+url.QueryEscape(state), "", browser, "")
 			}
 			state := query.Get("state")
@@ -223,12 +229,12 @@ func TestLogtoRegistrationReturnAndRedeem(t *testing.T) {
 				origin string
 				cookie *http.Cookie
 			}{{"", nil}, {extension, cookie}} {
-				denied := logtoRegistrationRequest(router, http.MethodGet, location, request.origin, request.cookie, "")
+				denied := registrationRelayRequest(router, http.MethodGet, location, request.origin, request.cookie, "")
 				if denied.Code != http.StatusForbidden || strings.Contains(denied.Body.String(), "confirmation\":") {
 					t.Fatal("completion exposed credentials to an unrelated browser or origin")
 				}
 			}
-			completion := logtoRegistrationRequest(router, http.MethodGet, location, "", cookie, "")
+			completion := registrationRelayRequest(router, http.MethodGet, location, "", cookie, "")
 			var result struct {
 				Attempt, Subject, Confirmation string
 				ExpiresAt                      int64 `json:"expires_at"`
@@ -282,7 +288,7 @@ func TestLogtoRegistrationUnavailableBeforeAllocation(t *testing.T) {
 			cfg := *base
 			tc.change(&cfg)
 			router := setupRouterWithRecordingIndex(db, &cfg, metrics.New(), nil, nil, nil, nil, nil, nil, client)
-			res := logtoRegistrationRequest(router, http.MethodPost, registrationPath+"/start", tc.origin, nil, `{"provider":"logto","app":"`+tc.app+`"}`)
+			res := registrationRelayRequest(router, http.MethodPost, registrationPath+"/start", tc.origin, nil, `{"provider":"logto","app":"`+tc.app+`"}`)
 			var body map[string]any
 			if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)

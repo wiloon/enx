@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func RegisterRegistrations(router gin.IRouter, registrations *account.Registrations, redeem func(context.Context, string, string) (string, error), logto *adapters.LogtoRegistration) {
+func RegisterRegistrations(router gin.IRouter, registrations *account.Registrations, redeem func(context.Context, string, string) (string, error), logto *adapters.LogtoRegistration, clerk *adapters.ClerkRegistration, websiteSubject func(string, string) string) {
 	router.POST("", func(c *gin.Context) {
 		var input struct{ Provider, Evidence string }
 		if !registrationJSON(c, &input) || strings.TrimSpace(input.Provider) == "" || strings.TrimSpace(input.Evidence) == "" {
@@ -39,17 +40,37 @@ func RegisterRegistrations(router gin.IRouter, registrations *account.Registrati
 		}
 	})
 	router.POST("/start", func(c *gin.Context) {
-		var input struct{ Provider, App string }
+		var input struct {
+			Provider, App string
+			ReturnTo      string `json:"return_to"`
+		}
 		if !registrationJSON(c, &input) || strings.TrimSpace(input.Provider) == "" || strings.TrimSpace(input.App) == "" {
 			registrationFailure(c, http.StatusBadRequest, "invalid_request", "Provide a registration provider and app.")
 			return
 		}
-		isLogtoWeb := logto != nil && input.Provider == "logto"
-		if isLogtoWeb && (input.App != "web" || c.GetHeader("Origin") != logto.WebsiteOrigin()) {
+		var website string
+		switch {
+		case logto != nil && input.Provider == "logto":
+			website = logto.WebsiteOrigin()
+		case clerk != nil && input.Provider == "clerk":
+			website = clerk.WebsiteOrigin()
+		}
+		if website != "" && (input.App != "web" || c.GetHeader("Origin") != website) {
 			registrationFailure(c, http.StatusForbidden, "registration_provider_unavailable", "Registration is unavailable for this provider and app.")
 			return
 		}
-		start, handoff, err := registrations.Start(c.Request.Context(), input.Provider, input.App)
+		var returnTo string
+		if clerk != nil && input.Provider == "clerk" {
+			returnTo = input.ReturnTo
+			if returnTo == "" {
+				returnTo = "/sign-up"
+			}
+			if !clerkReturnAllowed(returnTo) {
+				registrationFailure(c, http.StatusBadRequest, "invalid_request", "Choose an allowed registration return page.")
+				return
+			}
+		}
+		start, handoff, err := registrations.Start(c.Request.Context(), input.Provider, input.App, returnTo)
 		switch {
 		case errors.Is(err, account.ErrRegistrationProviderUnavailable):
 			registrationFailure(c, http.StatusForbidden, "registration_provider_unavailable", "Registration is unavailable for this provider and app.")
@@ -57,9 +78,9 @@ func RegisterRegistrations(router gin.IRouter, registrations *account.Registrati
 			registrationFailure(c, http.StatusInternalServerError, "internal_error", "Could not start registration. Try again.")
 		default:
 			c.Header("Cache-Control", "no-store")
-			if isLogtoWeb {
+			if website != "" {
 				http.SetCookie(c.Writer, &http.Cookie{
-					Name: logtoCookie(start.Attempt), Value: start.Correlation, Path: "/",
+					Name: registrationCookie(start.Attempt), Value: start.Correlation, Path: "/",
 					Expires: time.Unix(start.ExpiresAt, 0), Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 					MaxAge: int(start.ExpiresAt - time.Now().Unix()),
 				})
@@ -69,6 +90,9 @@ func RegisterRegistrations(router gin.IRouter, registrations *account.Registrati
 	})
 	if logto != nil {
 		registerLogtoReturn(router, registrations, logto)
+	}
+	if clerk != nil {
+		registerClerkReturn(router, registrations, clerk, websiteSubject)
 	}
 	router.POST("/confirm", func(c *gin.Context) {
 		var input struct {
@@ -101,27 +125,28 @@ func registrationFailure(c *gin.Context, status int, code, message string) {
 	c.JSON(status, gin.H{"success": false, "code": code, "message": message})
 }
 
-func logtoCookie(attempt string) string { return "__Host-enx-registration-" + attempt }
+func registrationCookie(attempt string) string { return "__Host-enx-registration-" + attempt }
+
+func registrationBrowser(website, attemptParam string, handle func(*gin.Context, string, string) bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		c.Header("Referrer-Policy", "no-referrer")
+		origin := c.GetHeader("Origin")
+		site := c.GetHeader("Sec-Fetch-Site")
+		crossOrigin := site == "cross-site" || site == "same-site"
+		navigation := c.GetHeader("Sec-Fetch-Mode") == "navigate" && c.GetHeader("Sec-Fetch-Dest") == "document"
+		id, _, _ := strings.Cut(c.Query(attemptParam), ".")
+		cookie, err := c.Request.Cookie(registrationCookie(id))
+		if (origin == "" || origin == website) && (!crossOrigin || navigation) &&
+			id != "" && (attemptParam != "attempt" || id == c.Query("attempt")) && err == nil && cookie.Value != "" && handle(c, id, cookie.Value) {
+			return
+		}
+		registrationFailure(c, http.StatusForbidden, "registration_confirmation_invalid", "Registration confirmation is invalid. Restart registration.")
+	}
+}
 
 func registerLogtoReturn(router gin.IRouter, registrations *account.Registrations, logto *adapters.LogtoRegistration) {
-	browserReturn := func(attemptParam string, handle func(*gin.Context, string, string) bool) gin.HandlerFunc {
-		return func(c *gin.Context) {
-			c.Header("Cache-Control", "no-store")
-			c.Header("Referrer-Policy", "no-referrer")
-			origin := c.GetHeader("Origin")
-			site := c.GetHeader("Sec-Fetch-Site")
-			crossOrigin := site == "cross-site" || site == "same-site"
-			navigation := c.GetHeader("Sec-Fetch-Mode") == "navigate" && c.GetHeader("Sec-Fetch-Dest") == "document"
-			id, _, _ := strings.Cut(c.Query(attemptParam), ".")
-			cookie, err := c.Request.Cookie(logtoCookie(id))
-			if (origin == "" || origin == logto.WebsiteOrigin()) && (!crossOrigin || navigation) &&
-				id != "" && err == nil && cookie.Value != "" && handle(c, id, cookie.Value) {
-				return
-			}
-			registrationFailure(c, http.StatusForbidden, "registration_confirmation_invalid", "Registration confirmation is invalid. Restart registration.")
-		}
-	}
-	router.GET("/logto/callback", browserReturn("state", func(c *gin.Context, id, correlation string) bool {
+	router.GET("/logto/callback", registrationBrowser(logto.WebsiteOrigin(), "state", func(c *gin.Context, id, correlation string) bool {
 		if c.Query("error") != "" || logto.Complete(c.Request.Context(), registrations, id, correlation, c.Query("state"), c.Query("code")) != nil {
 			return false
 		}
@@ -129,14 +154,48 @@ func registerLogtoReturn(router gin.IRouter, registrations *account.Registration
 		c.Redirect(http.StatusSeeOther, location)
 		return true
 	}))
-	router.GET("/logto/completion", browserReturn("attempt", func(c *gin.Context, id, correlation string) bool {
+	router.GET("/logto/completion", registrationBrowser(logto.WebsiteOrigin(), "attempt", func(c *gin.Context, id, correlation string) bool {
 		attempt, err := logto.Return(c.Request.Context(), registrations, id, correlation)
-		if err != nil || attempt.Confirmation == "" || id != c.Query("attempt") {
+		if err != nil || attempt.Confirmation == "" {
 			return false
 		}
 		c.JSON(http.StatusOK, gin.H{
 			"attempt": id, "subject": attempt.Identity.Subject, "confirmation": attempt.Confirmation, "expires_at": attempt.ExpiresAt,
 		})
+		return true
+	}))
+}
+
+var clerkInviteReturn = regexp.MustCompile(`^/invite/[A-Za-z0-9_-]{1,128}$`)
+
+func clerkReturnAllowed(path string) bool {
+	return path == "/sign-up" || path == "/extension/connected" || clerkInviteReturn.MatchString(path)
+}
+
+func registerClerkReturn(router gin.IRouter, registrations *account.Registrations, clerk *adapters.ClerkRegistration, websiteSubject func(string, string) string) {
+	website := clerk.WebsiteOrigin()
+	router.GET("/clerk/callback", registrationBrowser(website, "state", func(c *gin.Context, id, correlation string) bool {
+		if c.Query("error") != "" {
+			return false
+		}
+		path, err := clerk.Complete(c.Request.Context(), registrations, id, correlation, c.Query("state"), c.Query("code"))
+		if err != nil || !clerkReturnAllowed(path) {
+			return false
+		}
+		c.Redirect(http.StatusSeeOther, website+path+"?attempt="+url.QueryEscape(id))
+		return true
+	}))
+	router.GET("/clerk/completion", registrationBrowser(website, "attempt", func(c *gin.Context, id, correlation string) bool {
+		subject := websiteSubject(c.GetHeader("Authorization"), website)
+		if subject == "" {
+			registrationFailure(c, http.StatusUnauthorized, "registration_session_required", "Sign in to continue registration.")
+			return true
+		}
+		attempt, err := clerk.Return(c.Request.Context(), registrations, id, correlation)
+		if err != nil || attempt.Identity.Subject != subject || attempt.Confirmation == "" {
+			return false
+		}
+		c.JSON(http.StatusOK, gin.H{"attempt": id, "confirmation": attempt.Confirmation, "expires_at": attempt.ExpiresAt})
 		return true
 	}))
 }

@@ -31,7 +31,8 @@ type RegistrationAttempt struct {
 	Scope                               RegistrationScope
 	Transaction, Confirmation, Evidence string
 	Identity                            VerifiedRegistrationIdentity
-	Logto                               LogtoRegistrationTransaction
+	ReturnTo                            string
+	OAuth                               OAuthRegistrationTransaction
 }
 
 type RegistrationStore interface {
@@ -51,14 +52,14 @@ func NewRegistrations(store RegistrationStore, apps []RegistrationScope, start m
 	return &Registrations{store: store, apps: apps, start: start, now: now, newToken: newToken}
 }
 
-func (s *Registrations) Start(ctx context.Context, provider, app string) (RegistrationStart, string, error) {
+func (s *Registrations) Start(ctx context.Context, provider, app, returnTo string) (RegistrationStart, string, error) {
 	handoff := s.start[provider]
 	for _, scope := range s.apps {
 		if handoff == nil || scope.Provider != provider || scope.App != app || scope.Issuer == "" || scope.Deployment == "" {
 			continue
 		}
 		attempt := RegistrationAttempt{
-			ID: s.newToken(), Correlation: s.newToken(), Scope: scope,
+			ID: s.newToken(), Correlation: s.newToken(), Scope: scope, ReturnTo: returnTo,
 			ExpiresAt: s.now().Add(registrationTTL).Unix(),
 		}
 		if err := s.store.Create(ctx, attempt); err != nil {
@@ -89,26 +90,26 @@ type RegistrationCredential struct {
 
 var ErrRegistrationInvalid = errors.New("registration attempt invalid")
 
-// LogtoRegistrationTransaction is the server-side OAuth state for one attempt.
-type LogtoRegistrationTransaction struct {
+// OAuthRegistrationTransaction is the server-side OAuth state for one attempt.
+type OAuthRegistrationTransaction struct {
 	State, Nonce, Verifier, ClientID, Resource, RedirectURI, Scope string
 }
 
-func (s *Registrations) PrepareLogto(ctx context.Context, binding RegistrationBinding, flow LogtoRegistrationTransaction) error {
+func (s *Registrations) PrepareOAuth(ctx context.Context, binding RegistrationBinding, flow OAuthRegistrationTransaction) error {
 	return s.update(ctx, binding.Attempt, func(a *RegistrationAttempt) (bool, error) {
-		if !a.matches(binding) || flow.State != binding.Transaction || a.Logto.State != "" || a.Transaction != "" {
+		if !a.matches(binding) || flow.State != binding.Transaction || a.OAuth.State != "" || a.Transaction != "" {
 			return false, ErrRegistrationInvalid
 		}
-		a.Logto = flow
+		a.OAuth = flow
 		return true, nil
 	})
 }
 
-// LogtoReturn reads a bound attempt for the original browser before exchange or delivery.
-func (s *Registrations) LogtoReturn(ctx context.Context, id, correlation string, scope RegistrationScope) (RegistrationAttempt, error) {
+// OAuthReturn reads a bound attempt for the original browser before exchange or delivery.
+func (s *Registrations) OAuthReturn(ctx context.Context, id, correlation string, scope RegistrationScope) (RegistrationAttempt, error) {
 	var result RegistrationAttempt
 	err := s.update(ctx, id, func(a *RegistrationAttempt) (bool, error) {
-		binding := RegistrationBinding{Attempt: id, Correlation: correlation, Transaction: a.Logto.State, Scope: scope}
+		binding := RegistrationBinding{Attempt: id, Correlation: correlation, Transaction: a.OAuth.State, Scope: scope}
 		if !a.matches(binding) || a.Transaction != binding.Transaction {
 			return false, ErrRegistrationInvalid
 		}

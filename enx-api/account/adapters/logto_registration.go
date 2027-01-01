@@ -2,11 +2,6 @@ package adapters
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -25,7 +20,7 @@ const LogtoRegistrationPath = "/api/account/registrations/logto"
 type LogtoRegistration struct {
 	scope account.RegistrationScope
 	oidc  config.OIDC
-	app   config.LogtoRegistration
+	app   config.OAuthRegistration
 	http  *http.Client
 	keys  keyfunc.Keyfunc
 }
@@ -40,32 +35,19 @@ func NewLogtoRegistration(cfg *config.Config, client *http.Client) *LogtoRegistr
 		oidc.AuthorizedPartyClaim != "client_id" || len(oidc.AllowedSigningAlgorithms) == 0 {
 		return nil
 	}
-	var scope account.RegistrationScope
-	for _, allowed := range cfg.Account.RegistrationApps {
-		if allowed.Provider == "logto" && allowed.App == "web" {
-			if scope != (account.RegistrationScope{}) || allowed.Issuer != oidc.Issuer || strings.TrimSpace(allowed.Deployment) == "" {
-				return nil
-			}
-			scope = account.RegistrationScope(allowed)
-		}
-	}
-	if scope.Provider == "" {
+	scope, ok := registrationWebScope(cfg, oidc.Issuer)
+	if !ok {
 		return nil
 	}
 
-	outbound := http.Client{}
-	if client != nil {
-		outbound.Transport = client.Transport
-	}
-	outbound.Timeout = 10 * time.Second
-	outbound.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	outbound := registrationHTTPClient(client)
 	keys, err := keyfunc.NewDefaultOverrideCtx(context.Background(), []string{oidc.JWKSURL}, keyfunc.Override{
-		Client: &outbound, NoErrorReturnFirstHTTPReq: new(bool), RateLimitWaitMax: time.Second,
+		Client: outbound, NoErrorReturnFirstHTTPReq: new(bool), RateLimitWaitMax: time.Second,
 	})
 	if err != nil {
 		return nil
 	}
-	return &LogtoRegistration{scope, oidc, app, &outbound, keys}
+	return &LogtoRegistration{scope, oidc, app, outbound, keys}
 }
 
 func httpsURL(raw string) *url.URL {
@@ -84,29 +66,12 @@ func (l *LogtoRegistration) redirectURI() string {
 }
 
 func (l *LogtoRegistration) Start(ctx context.Context, registrations *account.Registrations, start account.RegistrationStart) (string, error) {
-	flow := account.LogtoRegistrationTransaction{
-		State: start.Attempt + "." + rand.Text(), Nonce: rand.Text(), Verifier: rand.Text() + rand.Text(),
-		ClientID: l.app.ClientID, Resource: l.oidc.Audience, RedirectURI: l.redirectURI(), Scope: "openid email profile",
-	}
-	binding := account.RegistrationBinding{Attempt: start.Attempt, Correlation: start.Correlation, Transaction: flow.State, Scope: l.scope}
-	if err := registrations.PrepareLogto(ctx, binding, flow); err != nil {
-		return "", err
-	}
-	if err := registrations.Bind(ctx, binding); err != nil {
-		return "", err
-	}
-	challenge := sha256.Sum256([]byte(flow.Verifier))
-	query := url.Values{
-		"client_id": {flow.ClientID}, "redirect_uri": {flow.RedirectURI}, "response_type": {"code"},
-		"scope": {flow.Scope}, "resource": {flow.Resource}, "state": {flow.State}, "nonce": {flow.Nonce},
-		"code_challenge": {base64.RawURLEncoding.EncodeToString(challenge[:])}, "code_challenge_method": {"S256"},
-	}
-	return l.oidc.Issuer + "/auth?" + query.Encode(), nil
+	return startOAuthRegistration(ctx, registrations, start, l.app.ClientID, l.oidc.Audience, l.redirectURI(), l.oidc.Issuer+"/auth")
 }
 
 func (l *LogtoRegistration) Return(ctx context.Context, registrations *account.Registrations, id, correlation string) (account.RegistrationAttempt, error) {
-	attempt, err := registrations.LogtoReturn(ctx, id, correlation, l.scope)
-	flow := attempt.Logto
+	attempt, err := registrations.OAuthReturn(ctx, id, correlation, l.scope)
+	flow := attempt.OAuth
 	if err != nil || flow.ClientID != l.app.ClientID || flow.Resource != l.oidc.Audience || flow.RedirectURI != l.redirectURI() {
 		return account.RegistrationAttempt{}, account.ErrRegistrationInvalid
 	}
@@ -115,7 +80,7 @@ func (l *LogtoRegistration) Return(ctx context.Context, registrations *account.R
 
 func (l *LogtoRegistration) Complete(ctx context.Context, registrations *account.Registrations, id, correlation, state, code string) error {
 	attempt, err := l.Return(ctx, registrations, id, correlation)
-	flow := attempt.Logto
+	flow := attempt.OAuth
 	if err != nil || flow.State != state || code == "" {
 		return account.ErrRegistrationInvalid
 	}
@@ -129,29 +94,11 @@ func (l *LogtoRegistration) Complete(ctx context.Context, registrations *account
 	return err
 }
 
-func (l *LogtoRegistration) exchange(ctx context.Context, flow account.LogtoRegistrationTransaction, code string) (account.VerifiedRegistrationIdentity, error) {
-	form := url.Values{
-		"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {flow.RedirectURI},
-		"code_verifier": {flow.Verifier}, "resource": {flow.Resource},
-	}
+func (l *LogtoRegistration) exchange(ctx context.Context, flow account.OAuthRegistrationTransaction, code string) (account.VerifiedRegistrationIdentity, error) {
 	var identity account.VerifiedRegistrationIdentity
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.oidc.Issuer+"/token", strings.NewReader(form.Encode()))
+	tokens, err := exchangeRegistrationCode(ctx, l.http, l.oidc.Issuer+"/token", l.app.ClientSecret, flow, code)
 	if err != nil {
 		return identity, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.SetBasicAuth(url.QueryEscape(flow.ClientID), url.QueryEscape(l.app.ClientSecret.Reveal()))
-	res, err := l.http.Do(req)
-	if err != nil {
-		return identity, err
-	}
-	defer func() { _ = res.Body.Close() }()
-	var tokens struct {
-		ID     string `json:"id_token"`
-		Access string `json:"access_token"`
-	}
-	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&tokens) != nil {
-		return identity, account.ErrRegistrationInvalid
 	}
 	idClaims, err := l.verify(ctx, tokens.ID, flow.ClientID)
 	if err != nil || idClaims["nonce"] != flow.Nonce {
