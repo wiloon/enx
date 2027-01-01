@@ -310,6 +310,9 @@ export interface AdminUserSummary {
 
 export interface AdminUserListRow extends AdminUserSummary {
   loginUserId?: string
+  // First recorded registration method when the list row has one (ADR-176).
+  // Absent for Clerk, historic rows and older APIs.
+  registrationMethod?: string
 }
 
 export interface AdminUsersPage {

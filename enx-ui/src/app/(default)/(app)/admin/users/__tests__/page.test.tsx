@@ -56,6 +56,38 @@ it.each([
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(loginUserId))
 })
 
+it.each([
+  [
+    'a Logto WeChat registration',
+    { loginUserId: '4xjdtcpx7k2m', registrationMethod: 'wechat' },
+    'WeChat',
+  ],
+  [
+    'a Clerk row without the field',
+    { loginUserId: 'user_2p1DzzFfjQHgPx24zMsCo3v5YzJ' },
+    '—',
+  ],
+  ['a reserved Google method', { registrationMethod: 'google' }, 'Google'],
+  ['a reserved GitHub method', { registrationMethod: 'github' }, 'GitHub'],
+  ['a reserved Email method', { registrationMethod: 'email' }, 'Email'],
+  ['an unknown method', { registrationMethod: 'phone' }, '—'],
+] as const)(
+  'shows the registration method for %s',
+  async (_case, fields, label) => {
+    mockList.mockResolvedValue(page([{ ...summary(), ...fields }]))
+    renderPage()
+
+    const columns = await screen.findAllByRole('columnheader')
+    const methodColumn = columns.findIndex(
+      (column) => column.textContent === 'Registration method'
+    )
+    const row = screen.getByRole('row', { name: /reader@example\.com/ })
+    expect(within(row).getAllByRole('cell')[methodColumn]).toHaveTextContent(
+      new RegExp(`^${label}$`)
+    )
+  }
+)
+
 it('shows the synced WeChat nickname in the Display name column', async () => {
   mockList.mockResolvedValue(
     page([

@@ -18,7 +18,11 @@ import { adminUserSummary as summary } from '@/test-utils/adminUserSummary'
 const longLoginUserId = `user_${'9p1DzzFfjQHgPx24'.repeat(12)}`
 const emailFreeUser = summary({ email: '', name: 'WeChat Reader' })
 const users: AdminUserListRow[] = [
-  { ...emailFreeUser, loginUserId: longLoginUserId },
+  {
+    ...emailFreeUser,
+    loginUserId: longLoginUserId,
+    registrationMethod: 'wechat',
+  },
   summary({
     id: 'u2',
     email: 'a-much-longer-address-for-layout@example.com',
@@ -145,7 +149,9 @@ test.describe('admin-users (signed in)', { tag: '@signed-in' }, () => {
   }) => {
     await page.setViewportSize({ width: 1024, height: 768 })
     await page.goto('/admin/users')
+    const row = page.getByRole('row', { name: /WeChat Reader/ })
     await expect(page.getByTitle(longLoginUserId)).toBeVisible()
+    await expect(row.getByText('WeChat', { exact: true })).toBeVisible()
     const scroller = page.getByRole('table').locator('..')
     expect(
       await scroller.evaluate((element) => {
@@ -153,6 +159,9 @@ test.describe('admin-users (signed in)', { tag: '@signed-in' }, () => {
         return element.scrollLeft
       })
     ).toBeGreaterThan(0)
+    await expect(
+      row.getByRole('link', { name: 'View details for u1' })
+    ).toBeInViewport()
     await expectNoPageOverflow(page)
   })
 
