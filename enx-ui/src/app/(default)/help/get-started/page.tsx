@@ -50,8 +50,8 @@ export default function GetStartedPage() {
         <p>
           If this browser has never signed in, you can choose{' '}
           <strong>Read with {SITE.name}</strong> and look up words in the
-          dictionary up to a daily limit. If you’ve signed in on this browser
-          before, sign in again to continue reading.
+          dictionary up to a daily limit. If you’re signed out after using an
+          account on this browser, sign in again to continue reading.
         </p>
         <p>
           In version 0.7.0, choose <strong>Sign in on the website</strong> and

@@ -31,9 +31,9 @@ export default function WordLookupHelpPage() {
           and make dictionary lookups up to a daily limit.
         </p>
         <p>
-          If you’ve used an account on this browser before, sign in again to
-          read. Choose <strong>Sign in</strong> in the toolbar popup. If it
-          opens the website, finish signing in there and reopen the popup.
+          If you’re signed out after using an account on this browser, sign in
+          again to read. Choose <strong>Sign in</strong> in the toolbar popup.
+          If it opens the website, finish signing in there and reopen the popup.
         </p>
         <p>
           In version 0.7.0, use <strong>Sign in on the website</strong> before
