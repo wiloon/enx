@@ -145,7 +145,7 @@ func (l *LogtoRegistration) exchange(ctx context.Context, flow account.LogtoRegi
 	if err != nil {
 		return identity, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var tokens struct {
 		ID     string `json:"id_token"`
 		Access string `json:"access_token"`

@@ -115,7 +115,13 @@ func TestLogtoRegistrationReturnAndRedeem(t *testing.T) {
 			var issuer *clerktest.ES384Issuer
 			var query url.Values
 			var exchanges atomic.Int32
+			ready := make(chan struct{})
 			cfg, client, issuer := logtoRegistrationConfig(t, func(w http.ResponseWriter, r *http.Request) {
+				select {
+				case <-ready:
+				case <-r.Context().Done():
+					return
+				}
 				exchanges.Add(1)
 				id, secret, basic := r.BasicAuth()
 				if err := r.ParseForm(); err != nil || !basic || id != "app-id" || secret != "fixture-secret" || r.Method != http.MethodPost ||
@@ -169,6 +175,7 @@ func TestLogtoRegistrationReturnAndRedeem(t *testing.T) {
 			router := setupRouterWithRecordingIndex(db, cfg, metrics.New(), nil, nil, nil, nil, nil, nil, client)
 			start, params, cookie := startLogtoRegistration(t, router)
 			query = params
+			close(ready)
 			call := func(code, state string, browser *http.Cookie) *httptest.ResponseRecorder {
 				return logtoRegistrationRequest(router, http.MethodGet,
 					logtoReturnPath+"/callback?code="+code+"&state="+url.QueryEscape(state), "", browser, "")
