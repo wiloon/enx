@@ -53,7 +53,15 @@ export default function OfflineInstallPage() {
         <p>
           Expand <strong>Assets</strong> and download the attached extension ZIP
           named <code>catglish-&lt;version&gt;.zip</code>. For example, release{' '}
-          <code>chrome-v0.7.0</code> attaches <code>catglish-0.7.0.zip</code>.
+          <code>chrome-v0.8.0</code> attaches <code>catglish-0.8.0.zip</code>.
+        </p>
+        <p>
+          This ZIP uses a fixed extension ID so the website can recognise the
+          extension and it stays connected after updates.
+        </p>
+        <p>
+          Do not install <code>catglish-&lt;version&gt;-webstore.zip</code>. It is
+          only for uploading to the Chrome Web Store.
         </p>
         <p>
           Do not download <strong>Source code (zip)</strong>,{' '}

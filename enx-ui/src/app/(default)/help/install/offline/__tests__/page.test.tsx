@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { SITE } from '@/lib/site'
 import OfflineInstallPage from '../page'
 
@@ -8,6 +8,26 @@ jest.mock('@/lib/site', () => ({
 const original = { ...SITE }
 afterEach(() => Object.assign(SITE, original))
 
+it('recommends the ZIP with the fixed extension ID and identifies files to skip', () => {
+  render(<OfflineInstallPage />)
+  const download = within(
+    screen.getByRole('region', { name: /Download the extension ZIP/ })
+  )
+  expect(download.getByText(/Expand/)).toHaveTextContent(
+    /download .*catglish-<version>\.zip.*chrome-v0\.8\.0.*catglish-0\.8\.0\.zip/
+  )
+  expect(download.getByText(/fixed extension ID/)).toHaveTextContent(
+    /website can recognise the extension.*stays connected after updates/
+  )
+  expect(download.getByText(/Do not install/)).toHaveTextContent(
+    /catglish-<version>-webstore\.zip.*only for uploading to the Chrome Web Store/
+  )
+  expect(download.getByText(/Do not download/)).toHaveTextContent(
+    'Source code (zip), Source code (tar.gz) or the .sha256 checksum file'
+  )
+  expect(download.queryByText('enx-<version>.zip')).not.toBeInTheDocument()
+})
+
 it('takes users from GitHub release assets to loading an extracted extension', () => {
   render(<OfflineInstallPage />)
   expect(
@@ -16,10 +36,6 @@ it('takes users from GitHub release assets to loading an extracted extension', (
   expect(
     screen.getByRole('link', { name: 'Open extension releases' })
   ).toHaveAttribute('href', 'https://github.com/wiloon/enx/releases')
-  expect(screen.getByText('catglish-0.7.0.zip')).toBeInTheDocument()
-  expect(screen.queryByText('enx-<version>.zip')).not.toBeInTheDocument()
-  expect(screen.getByText('catglish-<version>.zip')).toBeInTheDocument()
-  expect(screen.getByText(/Do not download/)).toHaveTextContent('Source code')
   expect(screen.getByText(/Keep the extracted folder/)).toBeInTheDocument()
   expect(screen.getByText('chrome://extensions')).toBeInTheDocument()
   expect(screen.getByText(/Turn on/)).toHaveTextContent('Developer mode')
@@ -54,6 +70,6 @@ it('uses configured links and product copy while keeping the published ZIP name'
   expect(
     screen.getByRole('link', { name: 'Open extension releases' })
   ).toHaveAttribute('href', 'https://github.com/wiloon/catglish/releases')
-  expect(screen.getByText('catglish-0.7.0.zip')).toBeInTheDocument()
+  expect(screen.getByText('catglish-0.8.0.zip')).toBeInTheDocument()
   expect(screen.getByText(/This loads New Product/)).toBeInTheDocument()
 })
