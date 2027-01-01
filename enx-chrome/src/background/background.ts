@@ -777,6 +777,19 @@ const capturePositionDelivery = (binding: string) => {
   return { subject, current, receivedCurrent }
 }
 
+// An admitted excerpt follows its login binding across cookie refreshes.
+// If another observation starts while we wait, check the settled session again.
+const settledPositionSubject = async (binding: string): Promise<string | null> => {
+  for (;;) {
+    const generation = sessionGeneration
+    const owner = await signedInUserId()
+    if (generation === sessionGeneration) {
+      const session = confirmedPositionSession
+      return session?.binding === binding && session?.owner === owner ? owner : null
+    }
+  }
+}
+
 // API request helper
 export const makeApiRequest = async (
   endpoint: string,
@@ -1512,7 +1525,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return {
             access,
             ...(subject && account.current()
-              ? { subject, ...(readingPositionsEnabled() && positionSession ? { positionSession } : {}) }
+              ? {
+                  subject,
+                  ...((readingPositionsEnabled() || pinnedSentencesEnabled()) && positionSession
+                    ? { positionSession } : {}),
+                }
               : {}),
           }
         }
@@ -1702,7 +1719,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }
           const owner = await delivery.subject()
           if (!owner || owner !== source.owner) return { ok: false, code: 'signed-out' }
-          const current = () => delivery.receivedCurrent() && delivery.current()
+          // After admission the binding follows the login across a token refresh.
+          // makeApiRequest waits for session sync before sending or applying a reply.
+          const current = delivery.current
           const result = await makeApiRequest('/api/pinned-sentences', {
             method: 'POST',
             body: JSON.stringify({
@@ -1713,9 +1732,38 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }, { current, gatewayRetry: false, privateRequest: { owner, route: 'pinned-sentences' } })
           if (!current() || result.fenced) return { ok: false, code: 'signed-out' }
           const id = result.data?.id
-          return result.success && isServerPinId(id) ? { ok: true, pinId: id }
-            : { ok: false, code: result.status === 409 && result.code === 'pin-limit' ? 'pin-limit' : 'write-failed' }
+          if (!result.success || !isServerPinId(id)) {
+            return { ok: false, code: result.status === 409 && result.code === 'pin-limit' ? 'pin-limit' : 'write-failed' }
+          }
+          const reader = source.readerExcerpt
+          if (reader && reader.binding === request.binding &&
+              await settledPositionSubject(request.binding) === owner) {
+            const { documentId, frameId } = request.source
+            const started = await sendToTab(tabId, {
+              action: 'beginPinnedExcerpt', source: reader, key: request.requestId,
+            }, { documentId, frameId }).catch(() => false)
+            if (started === true && current()) return { ok: true, pinId: id, excerpt: true }
+          }
+          return { ok: true, pinId: id }
         }
+
+        case 'pinnedExcerptResult': {
+          if (!pinnedSentencesEnabled()) return null
+          const { tabId, documentId, frameId, binding, key, retry } = request
+          if (tabId !== senderPanelTab(sender) || !hasCapturedSentenceDocument(request) ||
+              !isServerPinId(key)) return null
+          if (!(await canUseOwningPanel(tabId, sender))) return null
+          const owner = await settledPositionSubject(binding)
+          if (!owner) return null
+          const result = await sendToTab(tabId, {
+            action: 'pinnedExcerptResult', key, binding, retry,
+          }, { documentId, frameId }).catch(() => null)
+          return result && await settledPositionSubject(binding) === owner ? result : null
+        }
+
+        case 'pinnedExcerptInvalidated':
+          // Other extension pages receive the same notice directly.
+          return { success: true }
 
         case 'openReadingPosition':
           if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }

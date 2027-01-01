@@ -23,11 +23,14 @@ import {
 
 const pinId = '5a15ac7e-8b30-4f3e-a227-e393b6091653'
 
-async function pinHttp(context: BrowserContext, limitFirst = false) {
+async function pinHttp(context: BrowserContext, limitFirst = false, hold = false) {
   const [worker] = context.serviceWorkers()
-  await worker.evaluate(({ id, limitFirst }) => {
+  await worker.evaluate(({ id, limitFirst, hold }) => {
     const posts: unknown[] = []
     Object.assign(self, { __pinPosts: posts })
+    const confirmation = hold ? new Promise<void>(resolve => {
+      Object.assign(self, { __confirmPin: resolve })
+    }) : Promise.resolve()
     const fetch = self.fetch.bind(self)
     self.fetch = async (input, init) => {
       if (!String(input).endsWith('/api/pinned-sentences')) return fetch(input, init)
@@ -36,13 +39,17 @@ async function pinHttp(context: BrowserContext, limitFirst = false) {
       }
       const body = JSON.parse(String(init.body))
       posts.push(body)
+      await confirmation
       return limitFirst && posts.length === 1
         ? Response.json({ code: 'pin-limit' }, { status: 409 })
         : Response.json({ ...body, id })
     }
-  }, { id: pinId, limitFirst })
+  }, { id: pinId, limitFirst, hold })
   return () => worker.evaluate(() => Reflect.get(self, '__pinPosts') as unknown[])
 }
+
+const confirmPin = (context: BrowserContext) =>
+  context.serviceWorkers()[0].evaluate(() => Reflect.get(self, '__confirmPin')())
 
 async function captureSentence(page: Page, panel: Page, word: string, selector: string) {
   await page.bringToFront()
@@ -82,6 +89,123 @@ const cases: Array<{
     spread,
   })),
 ]
+
+async function excerptReader(page: Page, selector: string, supported: boolean) {
+  const article = page.locator(selector)
+  await article.evaluate((el, supported) => {
+    if (supported) el.setAttribute('data-tomeshelf-excerpt-save', '1')
+    el.querySelector('p')!.prepend('🦉 ')
+    const requests: Array<Record<string, unknown>> = []
+    el.addEventListener('tomeshelf:excerpt-save', event => {
+      const { detail } = event as CustomEvent
+      requests.push(detail)
+      el.setAttribute('data-excerpt-requests', JSON.stringify(requests))
+      const ack = (requestId: string, target = el) => target.dispatchEvent(new CustomEvent(
+        'tomeshelf:excerpt-save-ack', { bubbles: true, detail: { requestId, status: 'saved', id: 17 } }
+      ))
+      // Simulate an unrelated reply and a lost acknowledgement on attempt one.
+      ack('unrelated-request')
+      ack(detail.requestId, el.querySelector('p')!)
+      if (requests.length > 1) ack(detail.requestId)
+    })
+  }, supported)
+  return async () => JSON.parse(await article.getAttribute('data-excerpt-requests') ?? '[]')
+}
+
+async function openCapturedSentence(
+  page: Page,
+  context: BrowserContext,
+  extensionId: string,
+  { path, selector, word }: Pick<(typeof cases)[number], 'path' | 'selector' | 'word'>
+) {
+  await enableLearningMode(page, extensionId)
+  await waitForContentScript(page)
+  const panel = await openSidePanel(context, extensionId, path)
+  await captureSentence(page, panel, word, selector)
+  return panel
+}
+
+async function openExcerptPin(page: Page, context: BrowserContext, extensionId: string, {
+  supported = true, limit = false,
+} = {}) {
+  const source = cases[2]
+  const { path, selector, word } = source
+  await mockBackendFetch(context, { reviewWords: [[word, 1]] })
+  const posts = await pinHttp(context, limit, true)
+  await page.goto(path)
+  const requests = await excerptReader(page, selector, supported)
+  const panel = await openCapturedSentence(page, context, extensionId, source)
+  await panel.getByRole('button', { name: 'Pin', exact: true }).click()
+  await expect.poll(async () => (await posts()).length).toBe(1)
+  return { panel, posts, requests, article: page.locator(selector) }
+}
+
+test('retries a lost Tomeshelf acknowledgement after one confirmed ENX pin', async ({
+  page, context, extensionId, signedIn: _signedIn,
+}) => {
+  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  const { panel, posts, requests } = await openExcerptPin(page, context, extensionId)
+  expect(await requests()).toEqual([])
+  await confirmPin(context)
+  await expect(panel.getByRole('button', { name: 'Pinned', exact: true })).toBeDisabled()
+  await expect.poll(async () => (await requests()).length).toBe(1)
+  const retry = panel.getByRole('button', { name: 'Retry Tomeshelf save' })
+  await expect(retry).toBeVisible()
+  const [initial] = await requests()
+  expect(initial).toEqual({
+    requestId: expect.any(String),
+    idempotencyKey: expect.any(String),
+    bookId: 'pagination-fixture',
+    document: 1,
+    render: 42,
+    range: { start: { block: 1, offset: 144 }, end: { block: 1, offset: 160 } },
+  })
+  await retry.click()
+  await expect(panel.getByText('Saved to Tomeshelf.')).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Pinned', exact: true })).toBeDisabled()
+  const next = await requests()
+  expect(next).toHaveLength(2)
+  expect(next[1]).toEqual({ ...initial, requestId: expect.any(String) })
+  expect(next[1].requestId).not.toBe(initial.requestId)
+  expect(await posts()).toHaveLength(1)
+})
+
+for (const scenario of ['unsupported reader', 'stale render', 'failed ENX pin'] as const) {
+  test(`skips Tomeshelf dispatch after ${scenario}`, async ({
+    page, context, extensionId, signedIn: _signedIn,
+  }) => {
+    test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+    const { panel, requests, article } = await openExcerptPin(page, context, extensionId, {
+      supported: scenario !== 'unsupported reader', limit: scenario === 'failed ENX pin',
+    })
+    if (scenario === 'stale render') {
+      await article.evaluate(el => el.setAttribute('data-tomeshelf-render', '43'))
+    }
+    await confirmPin(context)
+    if (scenario === 'failed ENX pin') {
+      await expect(panel.getByText('Pin limit reached for this book.', { exact: false })).toBeVisible()
+    } else {
+      await expect(panel.getByRole('button', { name: 'Pinned', exact: true })).toBeDisabled()
+    }
+    expect(await requests()).toEqual([])
+    await expect(panel.getByRole('status').filter({ hasText: 'Tomeshelf' })).toHaveCount(0)
+  })
+}
+
+test('discards the Tomeshelf retry when the reader render changes', async ({
+  page, context, extensionId, signedIn: _signedIn,
+}) => {
+  test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+  const { panel, posts, requests, article } = await openExcerptPin(page, context, extensionId)
+  await confirmPin(context)
+  const retry = panel.getByRole('button', { name: 'Retry Tomeshelf save' })
+  await expect(retry).toBeVisible()
+  await article.evaluate(el => el.setAttribute('data-tomeshelf-render', '43'))
+  await expect(retry).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: 'Pinned', exact: true })).toBeDisabled()
+  expect(await requests()).toHaveLength(1)
+  expect(await posts()).toHaveLength(1)
+})
 
 for (const { path, selector, word, paginated, spread } of cases) {
   test(`Locate from history in ${path}`, async ({
@@ -287,14 +411,12 @@ isolatedTest('a closed panel drops confirmed pins after same-account re-login', 
 }) => {
   isolatedTest.skip(!loginAvailable, LOGIN_SKIP_REASON)
   isolatedTest.setTimeout(scaled(120_000))
-  const { path, selector, word } = cases[0]
+  const source = cases[0]
+  const { path, word } = source
   await mockBackendFetch(context, { reviewWords: [[word, 1]] })
   const posts = await pinHttp(context)
   await page.goto(path)
-  await enableLearningMode(page, extensionId)
-  await waitForContentScript(page)
-  const panel = await openSidePanel(context, extensionId, path)
-  await captureSentence(page, panel, word, selector)
+  const panel = await openCapturedSentence(page, context, extensionId, source)
   await panel.getByRole('button', { name: 'Pin', exact: true }).click()
   await expect(panel.getByRole('button', { name: 'Pinned' })).toBeDisabled()
   await panel.close()

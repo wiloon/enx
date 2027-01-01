@@ -48,6 +48,12 @@
 
 **Lesson** — Check account deletion state and the per-book cap in the same SQLite write transaction as pin creation. A request that authenticated before deletion can still reach the writer after the purge commits.
 
+## 2027-01-01 — Tomeshelf excerpt acknowledgement (#2501)
+
+**Agent** — Codex
+
+**Lesson** — Keep admitted pins scoped to the verified login binding and re-verify it before dispatch and after the reader acknowledgement wait. A routine Clerk token refresh can arrive during either save without changing the login.
+
 ## 2026-12-28 — Side panel reading positions and pins (#2522)
 
 **Agent** — Codex

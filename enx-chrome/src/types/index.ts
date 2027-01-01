@@ -290,7 +290,20 @@ export interface SentenceSource {
   owner?: string
   bookKey: string
   anchor: ReadingAnchor
+  readerExcerpt?: TomeshelfExcerptSource
 }
+
+type TomeshelfPoint = { block: number; offset: number }
+export interface TomeshelfExcerptSource {
+  captureId: string
+  binding: string
+  bookId: string
+  document: number
+  render: number
+  range: { start: TomeshelfPoint; end: TomeshelfPoint }
+}
+
+export type TomeshelfExcerptResult = 'saved' | 'retry' | 'failed' | null
 
 // What a tab's Side Panel should show, stored in chrome.storage.session under
 // pendingSentenceKey(tabId) (src/lib/sidePanel.ts, ADR-050).
