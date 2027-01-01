@@ -22,7 +22,9 @@ it('explains how to open, use and dismiss the word popover', () => {
 
 it('explains version-specific reading and account requirements', () => {
   render(<WordLookupHelpPage />)
-  const reading = within(screen.getByRole('region', { name: 'Turn on reading' }))
+  const reading = within(
+    screen.getByRole('region', { name: 'Turn on reading' })
+  )
   expect(reading.getByText(/never signed in/)).toHaveTextContent(
     /never signed in.*dictionary lookups.*daily limit/
   )
@@ -45,9 +47,9 @@ it('explains version-specific reading and account requirements', () => {
 
 it('explains how to translate beside the article and turn off reading aids', () => {
   render(<WordLookupHelpPage />)
-  expect(
-    screen.getByText('Translate sentence').closest('p')
-  ).toHaveTextContent(/whole sentence.*side panel/)
+  expect(screen.getByText('Translate sentence').closest('p')).toHaveTextContent(
+    /whole sentence.*side panel/
+  )
   expect(
     screen.getByText('Sentence translation').closest('p')
   ).toHaveTextContent(/In version 0\.7\.0.*icon.*Sentence translation/)

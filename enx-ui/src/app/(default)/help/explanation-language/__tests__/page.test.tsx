@@ -55,9 +55,7 @@ it('distinguishes the temporary website switch from the account setting', () => 
 
 it('explains temporary and saved languages in the extension', () => {
   render(<ExplanationLanguageHelpPage />)
-  const extension = within(
-    screen.getByRole('region', { name: /extension/i })
-  )
+  const extension = within(screen.getByRole('region', { name: /extension/i }))
   expect(extension.getByText('中 / EN').closest('p')).toHaveTextContent(
     /Chinese and English definitions.*中 \/ EN.*current page only.*Reloading.*clears.*without saving/
   )
@@ -66,9 +64,7 @@ it('explains temporary and saved languages in the extension', () => {
   )
   expect(
     extension.getByText('Translate sentence').closest('p')
-  ).toHaveTextContent(
-    /uses your temporary choice.*saved language otherwise/
-  )
+  ).toHaveTextContent(/uses your temporary choice.*saved language otherwise/)
   expect(extension.getByText(/Existing side panel cards/)).toHaveTextContent(
     'keep the text they already show'
   )

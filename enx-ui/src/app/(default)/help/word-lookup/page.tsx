@@ -86,13 +86,14 @@ export default function WordLookupHelpPage() {
           </li>
           <li>
             Choose <strong>Report a problem</strong> on eligible definitions.
-            You need an account to send a report. In version 0.7.0, this
-            control is unavailable.
+            You need an account to send a report. In version 0.7.0, this control
+            is unavailable.
           </li>
         </ul>
         <p>
           When you read without signing in, your lookups aren’t saved. The Word
-          List, <strong>Know It</strong> and lookup highlighting need an account.
+          List, <strong>Know It</strong> and lookup highlighting need an
+          account.
         </p>
       </section>
       <section aria-labelledby="translate" className="space-y-4">
@@ -100,9 +101,9 @@ export default function WordLookupHelpPage() {
           Translate a sentence or selection
         </h2>
         <p>
-          In the word popover, click <strong>Translate sentence</strong> to
-          send the whole sentence to the side panel. Catglish briefly highlights
-          the sentence in the article.
+          In the word popover, click <strong>Translate sentence</strong> to send
+          the whole sentence to the side panel. Catglish briefly highlights the
+          sentence in the article.
         </p>
         <p>
           In version 0.7.0, use the icon labeled{' '}
@@ -115,10 +116,10 @@ export default function WordLookupHelpPage() {
           same button can show the phrase’s meaning in context there.
         </p>
         <p>
-          Sign in to translate sentences and phrases. The original article
-          text stays in place while you read the result in the panel. If the
-          panel stays closed, choose <strong>Open side panel</strong> from the
-          toolbar popup.
+          Sign in to translate sentences and phrases. The original article text
+          stays in place while you read the result in the panel. If the panel
+          stays closed, choose <strong>Open side panel</strong> from the toolbar
+          popup.
         </p>
         <p>
           To close the panel, click the {SITE.name} toolbar icon and choose{' '}
@@ -132,8 +133,8 @@ export default function WordLookupHelpPage() {
           Look up words on the website
         </h2>
         <p>
-          You can also use{' '}
-          <Link href="/lookup">Word Lookup</Link> on the website. See{' '}
+          You can also use <Link href="/lookup">Word Lookup</Link> on the
+          website. See{' '}
           <Link href="/help/explanation-language">Explanation language</Link>{' '}
           for language controls in the extension and on the website.
         </p>

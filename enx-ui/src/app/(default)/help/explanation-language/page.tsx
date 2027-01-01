@@ -103,8 +103,8 @@ export default function ExplanationLanguageHelpPage() {
           require an account.
         </p>
         <p>
-          In version 0.7.0, the word popover shows only Chinese definitions.
-          For language controls, use the website’s Settings or Word Lookup.
+          In version 0.7.0, the word popover shows only Chinese definitions. For
+          language controls, use the website’s Settings or Word Lookup.
         </p>
       </section>
       <section aria-labelledby="source" className="space-y-4">

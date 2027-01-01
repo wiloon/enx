@@ -90,12 +90,12 @@ export default function GetStartedPage() {
         />
         <p>
           Without an account, your lookups aren’t saved. The Word List,{' '}
-          <strong>Know It</strong>, lookup highlighting, and sentence and
-          phrase translation all need an account.
+          <strong>Know It</strong>, lookup highlighting, and sentence and phrase
+          translation all need an account.
         </p>
         <p>
-          Once signed in, choose <strong>Translate sentence</strong> in the
-          word popover to send the whole sentence to the side panel. In version
+          Once signed in, choose <strong>Translate sentence</strong> in the word
+          popover to send the whole sentence to the side panel. In version
           0.7.0, look for the <strong>Sentence translation</strong> icon.
         </p>
         <p>
