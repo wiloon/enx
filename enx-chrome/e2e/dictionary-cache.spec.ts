@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
 import { loginAvailable, LOGIN_SKIP_REASON } from './auth'
 import {
@@ -5,17 +6,39 @@ import {
   clickWord,
   dictionaryReads,
   enableLearningMode,
+  getHighlightedWords,
   mockBackendFetch,
   waitForContentScript,
   wordLookupPosts,
 } from './helpers'
+
+const cacheWord = {
+  Id: 'cache-word',
+  Chinese: '缓存释义',
+  LoadCount: 3,
+  Origin: 'ecdict',
+}
+
+async function clickAgainOverQuota(page: Page, quotaUpgrade: boolean) {
+  const context = page.context()
+  await clickHighlightedWord(page, 0)
+  await expect.poll(() => wordLookupPosts(context)).toHaveLength(1)
+  await page.getByTestId('word-popover-close').click()
+  await mockBackendFetch(context, {
+    wordData: cacheWord,
+    lookupPostStatus: 429,
+    quotaUpgrade,
+  })
+  await clickHighlightedWord(page, 0)
+}
 
 test.describe('Local dictionary cache (ADR-061, ADR-079)', () => {
   test.skip(!loginAvailable, LOGIN_SKIP_REASON)
   test.beforeEach(
     async ({ context, page, extensionId, signedIn: _signedIn }) => {
       await mockBackendFetch(context, {
-        wordData: { Id: 'cache-word', Chinese: '缓存释义', LoadCount: 3 },
+        wordData: cacheWord,
+        explanationLanguage: 'zh-Hans',
         lookupPostDelayMs: 1500,
       })
       await page.goto('/test-page.html', { waitUntil: 'domcontentloaded' })
@@ -65,16 +88,8 @@ test.describe('Local dictionary cache (ADR-061, ADR-079)', () => {
 
   test('quota refusal leaves the cached definition above the upgrade notice', async ({
     page,
-    context,
   }) => {
-    await clickHighlightedWord(page, 0)
-    await expect.poll(() => wordLookupPosts(context)).toHaveLength(1)
-    await page.getByTestId('word-popover-close').click()
-    await mockBackendFetch(context, {
-      wordData: { Id: 'cache-word', Chinese: '缓存释义', LoadCount: 3 },
-      lookupPostStatus: 429,
-    })
-    await clickHighlightedWord(page, 0)
+    await clickAgainOverQuota(page, true)
     const definition = page.getByText('缓存释义', { exact: true })
     const notice = page.getByTestId('word-popover-lookup-notice')
     await expect(definition).toBeVisible()
@@ -88,17 +103,8 @@ test.describe('Local dictionary cache (ADR-061, ADR-079)', () => {
 
   test("a quota refusal with no upgrade flag shows the server's message and no link", async ({
     page,
-    context,
   }) => {
-    await clickHighlightedWord(page, 0)
-    await expect.poll(() => wordLookupPosts(context)).toHaveLength(1)
-    await page.getByTestId('word-popover-close').click()
-    await mockBackendFetch(context, {
-      wordData: { Id: 'cache-word', Chinese: '缓存释义', LoadCount: 3 },
-      lookupPostStatus: 429,
-      quotaUpgrade: false,
-    })
-    await clickHighlightedWord(page, 0)
+    await clickAgainOverQuota(page, false)
     const notice = page.getByTestId('word-popover-lookup-notice')
     await expect(notice).toHaveText(
       'Daily dictionary lookup limit reached. Upgrade to Catglish Pro for a much higher daily limit.'
@@ -140,3 +146,44 @@ test.describe('Local dictionary cache (ADR-061, ADR-079)', () => {
 })
 
 type Read = { method: string; body: { words: string[] } }
+
+for (const paragraph of ['hyphen', 'nonbreaking-hyphen']) {
+  test(`a cold click on a Unicode ${paragraph} shares its definition with the ASCII spelling`, async ({
+    context,
+    page,
+    extensionId,
+    signedIn: _signedIn,
+  }) => {
+    test.skip(!loginAvailable, LOGIN_SKIP_REASON)
+    await mockBackendFetch(context, {
+      reviewWords: [['software', 1]],
+      wordData: { Id: 'compound', Chinese: '众所周知', Origin: 'ecdict' },
+      explanationLanguage: 'zh-Hans',
+    })
+    await page.goto('/unicode-hyphens.html')
+    await enableLearningMode(page, extensionId)
+    await waitForContentScript(page)
+    await expect.poll(() => dictionaryReads(context)).toHaveLength(1)
+    const [prefetch] = (await dictionaryReads(context)) as Read[]
+    expect(prefetch.body.words).toEqual(['software'])
+    expect((await getHighlightedWords(page)).map(({ text }) => text)).toEqual([
+      'Software',
+      'Software',
+    ])
+
+    for (const part of ['well', 'known', 'well-known']) {
+      const popover = await clickWord(page, part, `#${paragraph}`)
+      await expect(popover.getByText('众所周知', { exact: true })).toBeVisible()
+      const reads = (await dictionaryReads(context)) as Read[]
+      expect(reads).toHaveLength(2)
+      expect(reads[1]).toMatchObject({
+        method: 'QUERY',
+        body: { words: ['well-known'] },
+      })
+      await expect(
+        popover.getByRole('heading', { name: 'well-known' })
+      ).toBeVisible()
+      await popover.getByTestId('word-popover-close').click()
+    }
+  })
+}

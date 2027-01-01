@@ -23,6 +23,7 @@ type anonResolver struct {
 	res   Result
 	err   error
 	users []string
+	words []string
 	langs []Language
 }
 
@@ -30,6 +31,7 @@ func (f *anonResolver) Resolve(_ context.Context, english, userID string, lang L
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.users = append(f.users, userID)
+	f.words = append(f.words, english)
 	f.langs = append(f.langs, lang)
 	res := f.res
 	if res.English == "" {
@@ -175,6 +177,26 @@ func TestAnonymousLookupResolvesForNoUser(t *testing.T) {
 	}
 	if f.obs.allowed != 1 {
 		t.Fatalf("allowed observed %d times, want 1", f.obs.allowed)
+	}
+}
+
+func TestAnonymousLookupUsesASCIIHyphen(t *testing.T) {
+	for _, raw := range []string{"well‐known", "well‑known"} {
+		t.Run(raw, func(t *testing.T) {
+			f := newAnonFixture(limits(100, 1000))
+			f.resolver.res = Result{ID: "compound", English: "well-known", Source: SourceLocal}
+
+			got, err := f.lookup(deviceA, "203.0.113.7", raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(f.resolver.words) != 1 || f.resolver.words[0] != "well-known" {
+				t.Fatalf("resolved %q, want well-known once", f.resolver.words)
+			}
+			if got.Status != EntryFound || got.Word != "well-known" || got.Result.ID != "compound" {
+				t.Fatalf("got %+v, want the compound entry", got)
+			}
+		})
 	}
 }
 

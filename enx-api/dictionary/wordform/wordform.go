@@ -10,7 +10,9 @@ import (
 
 // nonEnglish matches everything Clean strips from a token. Compiled once:
 // it runs for every token of every page.
-var nonEnglish = regexp.MustCompile(`[^a-zA-Z\-'’ ]+`)
+var nonEnglish = regexp.MustCompile(`[^a-zA-Z\-‐‑'’ ]+`)
+
+var compoundHyphens = strings.NewReplacer("‐", "-", "‑", "-")
 
 // Clean drops everything but letters, hyphens, apostrophes and spaces
 // ("morning." -> "morning"). It keeps the page's spelling otherwise.
@@ -18,10 +20,10 @@ func Clean(raw string) string {
 	return nonEnglish.ReplaceAllString(raw, "")
 }
 
-// Normalize is the form raw is looked up under: Clean, then stray trailing
-// punctuation trimmed and Canonical applied. Case is kept.
+// Normalize folds compound hyphens, cleans and trims the word, and applies
+// Canonical. Case is kept.
 func Normalize(raw string) string {
-	raw = Clean(raw)
+	raw = Clean(compoundHyphens.Replace(raw))
 
 	english := raw
 	if !strings.Contains(raw, "'s") &&

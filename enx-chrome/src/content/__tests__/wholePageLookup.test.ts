@@ -560,6 +560,19 @@ describe('selection lookup exclusions (#664)', () => {
       expect(popoverWord()).toContain('fox')
     })
 
+    it('looks up a selected compound under its ASCII spelling', async () => {
+      document.body.innerHTML = `<article><p>${prose(200)}</p><p id="compound">A well‑known fact.</p></article>`
+      const send = await loadContentScript()
+      await send({ action: 'enxRun' })
+
+      await selectText('#compound', 'well‑known')
+
+      expect(sent).toContainEqual(
+        expect.objectContaining({ type: 'getOneWord', word: 'well-known' })
+      )
+      expect(window.getSelection()?.toString()).toBe('well‑known')
+    })
+
     it.each([['contenteditable'], ['role="button"'], ['role="link"']])(
       'selecting a word inside [%s] opens nothing',
       async attr => {

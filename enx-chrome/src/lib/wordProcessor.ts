@@ -8,6 +8,7 @@ import {
 import { platformRulesOn } from '@/lib/platformSelectors'
 import { nearestElement } from '@/lib/rangeUtils'
 import {
+  foldCompoundHyphens,
   HIGHLIGHT_BUCKET_COLORS,
   HIGHLIGHT_NAME_PREFIX,
   REVIEW_BUCKET_COUNT,
@@ -109,7 +110,7 @@ export class WordProcessor {
   static extractWords(text: string): string[] {
     if (!text || text.trim() === '') return []
 
-    const cleanText = text
+    const cleanText = foldCompoundHyphens(text)
       .replace(this.WORD_PATTERNS.htmlTag, ' ')
       .replace(this.WORD_PATTERNS.htmlEntity, ' ')
 

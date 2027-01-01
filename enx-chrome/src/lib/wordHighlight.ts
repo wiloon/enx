@@ -195,6 +195,11 @@ export const hostPageHighlightCss = (tone: PageTone): string => {
 export const wordKey = (word: string): string =>
   word.toLowerCase().replace(/’/g, "'").replace(/'s/g, '')
 
+// Each replacement occupies one UTF-16 code unit, so ranges can use the
+// normalized token offsets against the original page or sentence text.
+export const foldCompoundHyphens = (text: string): string =>
+  text.replace(/[\u2010\u2011]/g, '-')
+
 // Whether a word is still worth reviewing (and so worth highlighting).
 // False for words the user has marked known, words tagged as a known
 // part of speech, and words never actually looked up (LoadCount 0).
@@ -239,11 +244,12 @@ const ALPHA_SEGMENT = /^[A-Za-z]+$/
 //     rejects them too;
 //   - rejoin `-<word>` runs so "well-known" / "state-of-the-art" stay whole
 //     (ICU splits on the hyphen), but ONLY across letter-only segments, so
-//     "COVID-19" / "Catch-22" tokenize to "covid" / "catch" -- which is
-//     exactly what extractWords' letter-bounded pattern yields.
+//     "COVID-19" / "Catch-22" tokenize to "COVID" / "Catch", the letter
+//     portions matched by extractWords.
 export const tokenizeWords = (text: string): WordToken[] => {
   if (!text) return []
-  const segments = [...wordSegmenter.segment(text)]
+  const folded = foldCompoundHyphens(text)
+  const segments = [...wordSegmenter.segment(folded)]
   const tokens: WordToken[] = []
 
   for (let i = 0; i < segments.length; i++) {
@@ -261,7 +267,7 @@ export const tokenizeWords = (text: string): WordToken[] => {
       i += 2
     }
 
-    tokens.push({ word: text.slice(seg.index, end), start: seg.index, end })
+    tokens.push({ word: folded.slice(seg.index, end), start: seg.index, end })
   }
   return tokens
 }

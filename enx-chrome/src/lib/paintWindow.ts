@@ -106,7 +106,7 @@ interface Position<N, R> {
   node: N
   start: number
   end: number
-  word: string
+  original: string
   key: string
   range: R | null
 }
@@ -152,8 +152,8 @@ export const createPaintWindow = <B, N extends { readonly data: string }, R>(
   const paint = (positions: Iterable<Position<N, R>>, bucket: number) => {
     let set: RangeSet<R> | null = null
     for (const position of positions) {
-      const { node, start, end, word } = position
-      if (node.data.slice(start, end) !== word) continue
+      const { node, start, end, original } = position
+      if (node.data.slice(start, end) !== original) continue
       position.range = ports.createRange(node, start, end)
       set ??= rangeSet(bucket)
       set.add(position.range)
@@ -197,7 +197,7 @@ export const createPaintWindow = <B, N extends { readonly data: string }, R>(
           node,
           start,
           end,
-          word,
+          original: node.data.slice(start, end),
           key: wordKey(word),
           range: null,
         }
