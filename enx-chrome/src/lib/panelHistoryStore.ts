@@ -179,6 +179,20 @@ export type Mutator<Input = void> = (
 
 type Draft = { state: StoredPanelHistory; plan: PlannedRequest[] }
 
+function patchRetainedEntries(
+  state: StoredPanelHistory,
+  update: (entries: PanelEntry[]) => PanelEntry[]
+): StoredPanelHistory {
+  const entries = update(state.entries)
+  const clearedEntries = state.cleared && update(state.cleared.entries)
+  const cleared = state.cleared && clearedEntries && clearedEntries !== state.cleared.entries
+    ? { ...state.cleared, entries: clearedEntries }
+    : state.cleared
+  return entries === state.entries && cleared === state.cleared
+    ? state
+    : { ...state, entries, cleared }
+}
+
 const expireCleared = (
   state: StoredPanelHistory,
   now: number
@@ -1003,15 +1017,20 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       const result = await pending.catch(() => undefined)
       const reply: SentencePinReply = result?.ok === false || (result?.ok && isServerPinId(result.pinId))
         ? result : { ok: false, code: 'write-failed' }
+      const { request, startedAt } = attempt
       await transact(tabId, (state, _now, login) => {
-        if (login?.binding !== binding || !attempt) return { state }
-        const card = state.entries.find((entry): entry is SentenceEntry =>
-          entry.kind === 'sentence' && entry.sourceClaimOrder === claim
-        )
-        const pin = card?.pin
-        if (!card || pin?.request.requestId !== attempt.request.requestId ||
-            pin.startedAt !== attempt.startedAt) return { state }
-        return { state: { ...state, entries: patchSentence(state.entries, card.id, { pin: { ...pin, reply } }) } }
+        if (login?.binding !== binding) return { state }
+        return {
+          state: patchRetainedEntries(state, entries => {
+            const card = entries.find((entry): entry is SentenceEntry =>
+              entry.kind === 'sentence' && entry.sourceClaimOrder === claim
+            )
+            const pin = card?.pin
+            if (!card || pin?.request.requestId !== request.requestId ||
+                pin.startedAt !== startedAt) return entries
+            return patchSentence(entries, card.id, { pin: { ...pin, reply } })
+          }),
+        }
       }, session)
     },
 
@@ -1133,13 +1152,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       update: (entries: PanelEntry[]) => PanelEntry[]
     ) =>
       transact(tabId, state => ({
-        state: {
-          ...state,
-          entries: update(state.entries),
-          cleared: state.cleared
-            ? { ...state.cleared, entries: update(state.cleared.entries) }
-            : null,
-        },
+        state: patchRetainedEntries(state, update),
       })),
 
     /**

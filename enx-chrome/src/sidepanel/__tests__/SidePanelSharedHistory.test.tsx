@@ -409,6 +409,26 @@ describe('SidePanel shared history (ADR-090)', () => {
     expect(panel.getByText(unavailable)).toBeVisible()
   })
 
+  it('restores Pinned when the save reply arrives between Clear and Undo', async () => {
+    process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+    const held = deferred<unknown>()
+    mockSendMessage.mockImplementation(async message => {
+      if (message.type === 'getSentencePinSession') return { owner: 'user-a', binding: 'login' }
+      if (message.type === 'pinSentence') return held.promise
+      return { success: true, chinese: '译文' }
+    })
+    const { root } = await mountLoadedSentence()
+    const panel = within(root)
+    fireEvent.click(await pinButton(root))
+    expect(await panel.findByRole('button', { name: 'Pinning…' })).toBeDisabled()
+    fireEvent.click(panel.getByTestId('sidepanel-clear-all'))
+    const undo = await panel.findByTestId('sidepanel-undo-clear')
+    await act(async () => held.resolve({ ok: true, pinId: serverPinId }))
+    fireEvent.click(undo)
+    expect(await panel.findByRole('button', { name: 'Pinned' })).toBeDisabled()
+    expect(pinRequests()).toHaveLength(1)
+  })
+
   it.each(['unusable reply', 'abandoned request', 'new source claim'])(
     'shares one retained save and handles a %s',
     async recovery => {
