@@ -31,16 +31,16 @@ function planLabel(u: AdminUserSummary): string {
 // Labels for the list-only registrationMethod field. The API sends wechat
 // today; the other three stay reserved. Anything else, including an omitted
 // field, is shown as empty.
-const REGISTRATION_METHOD_LABELS: Record<string, string> = {
-  wechat: 'WeChat',
-  google: 'Google',
-  github: 'GitHub',
-  email: 'Email',
-}
+// A Map, so inherited object keys such as "constructor" don't match.
+const REGISTRATION_METHOD_LABELS = new Map([
+  ['wechat', 'WeChat'],
+  ['google', 'Google'],
+  ['github', 'GitHub'],
+  ['email', 'Email'],
+])
 
 function registrationMethodLabel(method: string | undefined): string | null {
-  if (!method) return null
-  return REGISTRATION_METHOD_LABELS[method] ?? null
+  return REGISTRATION_METHOD_LABELS.get(method ?? '') ?? null
 }
 
 // The users page (ADR-049 Decision 11): who signed up, what they hold and

@@ -71,6 +71,8 @@ it.each([
   ['a reserved GitHub method', { registrationMethod: 'github' }, 'GitHub'],
   ['a reserved Email method', { registrationMethod: 'email' }, 'Email'],
   ['an unknown method', { registrationMethod: 'phone' }, '—'],
+  ['an inherited object key', { registrationMethod: 'constructor' }, '—'],
+  ['the prototype key', { registrationMethod: '__proto__' }, '—'],
 ] as const)(
   'shows the registration method for %s',
   async (_case, fields, label) => {
