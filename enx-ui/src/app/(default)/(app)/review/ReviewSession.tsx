@@ -31,14 +31,15 @@ function Review() {
   const controller = useRef<AbortController>(null)
   const focusTarget = useRef<HTMLButtonElement>(null)
 
-  const load = useCallback(async (signal: AbortSignal) => {
-    const response = await apiService.getReviewSession(signal)
-    if (signal.aborted) return
-    setActive(
-      response.success && response.data
-        ? { session: response.data, index: 0, revealed: false }
-        : 'error'
-    )
+  const load = useCallback((signal: AbortSignal) => {
+    return apiService.getReviewSession(signal).then((response) => {
+      if (signal.aborted) return
+      setActive(
+        response.success && response.data
+          ? { session: response.data, index: 0, revealed: false }
+          : 'error'
+      )
+    })
   }, [])
 
   useEffect(() => {
