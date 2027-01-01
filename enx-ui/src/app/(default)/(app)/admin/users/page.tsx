@@ -28,6 +28,21 @@ function planLabel(u: AdminUserSummary): string {
   return u.plan ? `${u.plan} · ${u.subscriptionStatus}` : 'Free'
 }
 
+// Labels for the list-only registrationMethod field. The API sends wechat
+// today; the other three stay reserved. Anything else, including an omitted
+// field, is shown as empty.
+// A Map, so inherited object keys such as "constructor" don't match.
+const REGISTRATION_METHOD_LABELS = new Map([
+  ['wechat', 'WeChat'],
+  ['google', 'Google'],
+  ['github', 'GitHub'],
+  ['email', 'Email'],
+])
+
+function registrationMethodLabel(method: string | undefined): string | null {
+  return REGISTRATION_METHOD_LABELS.get(method ?? '') ?? null
+}
+
 // The users page (ADR-049 Decision 11): who signed up, what they hold and
 // where it came from. Balances are credits; money stays in Stripe.
 export default function AdminUsersPage() {
@@ -127,6 +142,9 @@ export default function AdminUsersPage() {
                     <th className="py-2 pr-3 font-medium">Login User ID</th>
                     <th className="py-2 pr-3 font-medium">Email</th>
                     <th className="py-2 pr-3 font-medium">Display name</th>
+                    <th className="py-2 pr-3 font-medium">
+                      Registration method
+                    </th>
                     <th className="py-2 pr-3 font-medium">Plan</th>
                     <th className="py-2 pr-3 font-medium">Last sign-in</th>
                     <th className="py-2 pr-3 text-right font-medium">
@@ -170,6 +188,11 @@ export default function AdminUsersPage() {
                         </div>
                       </td>
                       <td className="py-2 pr-3">{u.name || '—'}</td>
+                      <td className="py-2 pr-3 whitespace-nowrap">
+                        {registrationMethodLabel(u.registrationMethod) ?? (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
                       <td className="py-2 pr-3 whitespace-nowrap">
                         {planLabel(u)}
                       </td>
