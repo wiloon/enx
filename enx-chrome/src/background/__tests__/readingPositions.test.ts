@@ -1,3 +1,11 @@
+import { act, fireEvent, render } from '@testing-library/react'
+import { createElement } from 'react'
+import { sentenceCardId } from '@/lib/panelHistory'
+import { emptyPanelHistory, panelHistoryKey, type StoredPanelHistory } from '@/lib/panelHistoryStore'
+import SidePanel from '@/sidepanel/SidePanel'
+import { installPanelHistoryChrome } from '@/test/installPanelHistoryChrome'
+import { sentenceSource } from '@/test/sentenceSource'
+
 // jscpd:ignore-start (each test file mocks the config it needs; a jest.mock factory cannot be shared)
 jest.mock('@/config/env', () => ({
   config: {
@@ -358,6 +366,12 @@ const startClerkSession = () => {
   Object.assign(config.auth, { provider: 'clerk' })
   clerkSessionId = 'clerk-session-a'
 }
+const providerWorkerCases = [
+  ['Clerk', 'warm'],
+  ['Logto', 'warm'],
+  ['Clerk', 'cold'],
+  ['Logto', 'cold'],
+] as const
 const holdClerkObservation = async () => {
   const client = await createClient.mock.results[0].value
   const checking = deferred<void>()
@@ -387,10 +401,11 @@ const open = (bookKey: string) => send(
   { type: 'openReadingPosition', bookKey, owner: 'user-a' },
   1, { url: bookKey, documentId: 'origin', frameId: 0 }
 )
-const panelSender = {
-  url: 'chrome-extension://test/sidepanel.html?tabId=1',
+const panelSenderFor = (tabId: number) => ({
+  url: `chrome-extension://test/sidepanel.html?tabId=${tabId}`,
   tab: undefined,
-}
+})
+const panelSender = panelSenderFor(1)
 const capturedSource = (a = anchor('The captured sentence.', 100)) => ({
   bookKey: BOOK,
   anchor: a,
@@ -841,6 +856,102 @@ describe('pinned sentences', () => {
 
 })
 
+describe('sentence pin retry from the side panel', () => {
+  beforeEach(() => {
+    jest.useRealTimers()
+    process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+    process.env.VITE_READING_POSITIONS_ENABLED = 'false'
+  })
+
+  it.each(providerWorkerCases)('replays only within the initiating %s login on a %s worker', async (provider, lifecycle) => {
+    if (provider === 'Clerk') startClerkSession()
+    const sentence = 'The chapter ends on this page.'
+    const source = sentenceSource(sentence)
+    const { tabId } = source
+    const sender = panelSenderFor(tabId)
+    window.history.replaceState({}, '', `/sidepanel.html?tabId=${tabId}`)
+    const history = installPanelHistoryChrome({ tabId, preferencesLanguage: () => 'zh-Hans' })
+    session = history.sessionBag
+    history.seedSession({
+      [panelHistoryKey(tabId)]: {
+        ...emptyPanelHistory(),
+        sourceClaimOrder: 1,
+        entries: [{
+          kind: 'sentence', id: sentenceCardId(sentence), sentence, source,
+          sourceClaimOrder: 1, clickedWord: '', status: 'loaded',
+          chinese: '本章在这一页结束。', errorMessage: '', words: [],
+        }],
+      } satisfies StoredPanelHistory,
+    })
+    jest.mocked(chrome.tabs.query).mockResolvedValue([{ id: tabId, windowId: 2, active: true } as chrome.tabs.Tab])
+
+    let worker = { deliver: send, changeSession: emitSessionChange }
+    jest.mocked(chrome.runtime.sendMessage).mockImplementation((message, callback) => {
+      // Worker broadcasts have no response callback and are not panel requests.
+      if (typeof callback !== 'function') return Promise.resolve(undefined)
+      void worker.deliver(message, tabId, sender).then(callback)
+    })
+    const http = jest.fn<Promise<ReturnType<typeof reply>>, [string, RequestInit]>()
+      .mockResolvedValueOnce(reply(200, { id: 'invalid' }))
+    global.fetch = http as unknown as typeof fetch
+    const pinButton = { name: 'Pin' }
+    const pinnedButton = { name: 'Pinned' }
+
+    const mountPanel = async () => {
+      const panel = render(createElement(SidePanel))
+      // Drain the mount's history and session reads before checking for POSTs.
+      await act(async () => {})
+      return panel
+    }
+    const first = await mountPanel()
+    fireEvent.click(await first.findByRole('button', pinButton))
+    await first.findByText('Could not pin the sentence. Try again.')
+    expect(first.queryByRole('button', pinnedButton)).toBeNull()
+    expect(http).toHaveBeenCalledTimes(1)
+    const originalBody = http.mock.calls[0][1].body
+    const original = JSON.parse(String(originalBody))
+    expect(original).toEqual({
+      requestId: expect.any(String), bookKey: source.bookKey, anchor: source.anchor,
+    })
+    first.unmount()
+
+    if (lifecycle === 'cold') worker = await wakeWorker()
+    const retry = await mountPanel()
+    const retryButton = await retry.findByRole('button', pinButton)
+    expect(http).toHaveBeenCalledTimes(1)
+    http.mockResolvedValueOnce(reply(200, { id: pinId }))
+    fireEvent.click(retryButton)
+    expect(await retry.findByRole('button', pinnedButton)).toBeDisabled()
+    expect(http).toHaveBeenCalledTimes(2)
+    expect(http.mock.calls[1][1].body).toBe(originalBody)
+    retry.unmount()
+
+    if (provider === 'Clerk') {
+      clerkSessionId = 'clerk-session-b'
+      // For a cold wake, leave the old binding in storage for Clerk to check.
+      if (lifecycle === 'cold') worker = await wakeWorker()
+      else await worker.changeSession()
+    } else {
+      await worker.changeSession()
+    }
+    const relogged = await mountPanel()
+    const newPin = await relogged.findByRole('button', pinButton)
+    expect(relogged.queryByRole('button', pinnedButton)).toBeNull()
+    expect(http).toHaveBeenCalledTimes(2)
+    http.mockResolvedValueOnce(reply(200, { id: pinId }))
+    await act(async () => { fireEvent.click(newPin) })
+    expect(await relogged.findByRole('button', pinnedButton)).toBeDisabled()
+    expect(http).toHaveBeenCalledTimes(3)
+    const fresh = JSON.parse(String(http.mock.calls[2][1].body))
+    expect(fresh).toEqual({ ...original, requestId: expect.any(String) })
+    expect(fresh.requestId).not.toBe(original.requestId)
+    for (const [url, request] of http.mock.calls) {
+      expect(url).toMatch(/\/api\/pinned-sentences$/)
+      expect(request.method).toBe('POST')
+    }
+  })
+})
+
 describe('chapter reading position handoff', () => {
   beforeEach(() => {
     process.env.VITE_READING_POSITIONS_ENABLED = 'true'
@@ -1179,12 +1290,7 @@ describe('accounts', () => {
       expect(fetch).toHaveBeenCalledTimes(1)
     }
   })
-  it.each([
-    ['Clerk', 'warm'],
-    ['Logto', 'warm'],
-    ['Clerk', 'cold'],
-    ['Logto', 'cold'],
-  ])('rejects delivery from before a same-account %s re-login on a %s worker', async (provider, temperature) => {
+  it.each(providerWorkerCases)('rejects delivery from before a same-account %s re-login on a %s worker', async (provider, temperature) => {
     if (provider === 'Clerk') startClerkSession()
     mockPositionHttp()
     await bindRecording()
