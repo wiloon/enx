@@ -54,7 +54,7 @@ it('uses the English Saved Links heading under a Chinese provider', async () => 
       'Links you saved to read later. We keep the link and title, not the article.'
     )
   ).toBeInTheDocument()
-  await screen.findByText('No saved pages yet')
+  await screen.findByText('No saved links yet')
 })
 
 it('links each saved page to its address in a new tab, falling back to the URL without a title', async () => {
@@ -112,10 +112,11 @@ it('keeps the page and shows the error when deleting fails', async () => {
   ).toBeInTheDocument()
 })
 
-it('explains how to save a page when there are none', async () => {
+it('explains how to save a link when there are none', async () => {
   mockList.mockResolvedValue({ success: true, data: { pages: [] } })
   renderPage()
-  expect(await screen.findByText('No saved pages yet')).toBeInTheDocument()
+  expect(await screen.findByText('No saved links yet')).toBeInTheDocument()
   // One hint only: the page subtitle no longer repeats the instructions.
-  expect(screen.getAllByText(/Save this page/)).toHaveLength(1)
+  expect(screen.getAllByText(/Save this link/)).toHaveLength(1)
+  expect(screen.queryByText(/Save this page/i)).not.toBeInTheDocument()
 })
