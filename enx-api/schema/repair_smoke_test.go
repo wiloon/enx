@@ -1,13 +1,10 @@
-package sqlitex
+package schema
 
 import (
+	"enx-api/schema/testdata/sqlitefixture"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/glebarez/sqlite"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 )
 
 // P2P-era databases (migrations/20251230_migrate_words_to_p2p.sql) have a
@@ -15,13 +12,10 @@ import (
 // can't rewrite that SQL, and its failure aborted the whole AutoMigrate call,
 // so the billing tables listed after Word were never created. Since ADR-043
 // the NOCASE migration rebuilds such a table (it is case-sensitive too), so
-// Init must come out with a clean words table and every later table present.
-func TestInitHandlesCommentedP2PWordsTable(t *testing.T) {
+// Migrate must come out with a clean words table and every later table present.
+func TestMigrateHandlesCommentedP2PWordsTable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "test.db")
-	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := sqlitefixture.Open(t, path, "")
 	bad := `CREATE TABLE "words" (
     id TEXT PRIMARY KEY,                    -- UUID instead of auto-increment
     english TEXT NOT NULL,                   -- Original field
@@ -40,16 +34,15 @@ func TestInitHandlesCommentedP2PWordsTable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sqlDB, _ := db.DB()
-	_ = sqlDB.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
 
-	initializeRepairFixture(t, path)
-
-	if ddl := wordsDDL(t); strings.Contains(ddl, "--") || !englishNoCase.MatchString(ddl) {
+	if ddl := sqlitefixture.WordsDDL(t, db); strings.Contains(ddl, "--") || !sqlitefixture.EnglishNoCase.MatchString(ddl) {
 		t.Fatalf("words not rebuilt cleanly: %s", ddl)
 	}
 	for _, table := range []string{"subscriptions", "credit_accounts", "credit_transactions", "lookup_events"} {
-		if !DB.Migrator().HasTable(table) {
+		if !db.Migrator().HasTable(table) {
 			t.Errorf("AutoMigrate stopped before %s", table)
 		}
 	}

@@ -1,6 +1,7 @@
-package sqlitex
+package schema
 
 import (
+	"enx-api/schema/testdata/sqlitefixture"
 	"errors"
 	"fmt"
 	"os"
@@ -10,9 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
 )
 
 // Historical forms of the users table (#211). Each carries single-column
@@ -87,30 +86,6 @@ var usersFixtureDependents = []string{
 	"CREATE VIEW active_emails AS SELECT email FROM active_users",
 	"CREATE TRIGGER users_status_audit AFTER UPDATE OF status ON users BEGIN INSERT INTO lookup_events (user_id, at) VALUES (NEW.id, -1); END",
 	"CREATE TRIGGER lookup_needs_user BEFORE INSERT ON lookup_events BEGIN SELECT RAISE(ABORT, 'no such user') WHERE NOT EXISTS (SELECT 1 FROM users WHERE id = NEW.user_id); END",
-}
-
-func openFixture(t *testing.T, path string, dsnSuffix string) *gorm.DB {
-	t.Helper()
-	db, err := gorm.Open(sqlite.Open(path+dsnSuffix), &gorm.Config{Logger: gormlogger.Default.LogMode(gormlogger.Silent)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	return db
-}
-
-func execAll(t *testing.T, db *gorm.DB, stmts ...string) {
-	t.Helper()
-	for _, s := range stmts {
-		if err := db.Exec(s).Error; err != nil {
-			t.Fatalf("%s: %v", s, err)
-		}
-	}
 }
 
 // seedUsers fills every column of two users and returns their ids.
@@ -218,9 +193,9 @@ func newFixture(t *testing.T, ddl []string) (string, *gorm.DB) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "enx.db")
-	db := openFixture(t, path, "")
-	execAll(t, db, ddl...)
-	execAll(t, db, usersFixtureDependents...)
+	db := sqlitefixture.Open(t, path, "")
+	sqlitefixture.Exec(t, db, ddl...)
+	sqlitefixture.Exec(t, db, usersFixtureDependents...)
 	seedDependents(t, db, seedUsers(t, db))
 	return path, db
 }
@@ -369,7 +344,7 @@ func TestUsersRebuild_BackupHoldsTheOriginalTable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	old := openFixture(t, backup, "")
+	old := sqlitefixture.Open(t, backup, "")
 	if got := profileUniqueness(t, old); fmt.Sprint(got) != "[email name]" {
 		t.Fatalf("backup uniqueness = %v, want the original [email name]", got)
 	}
@@ -391,14 +366,14 @@ func TestUsersRebuild_KeepsTheAutoincrementHighWaterMark(t *testing.T) {
 			return db
 		}, "DELETE FROM users WHERE id = 500"},
 		{"every row deleted", func(t *testing.T) *gorm.DB {
-			db := openFixture(t, filepath.Join(t.TempDir(), "enx.db"), "")
-			execAll(t, db, "CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, email TEXT UNIQUE, password TEXT)")
+			db := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "enx.db"), "")
+			sqlitefixture.Exec(t, db, "CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, email TEXT UNIQUE, password TEXT)")
 			return db
 		}, "DELETE FROM users"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := tc.db(t)
-			execAll(t, db,
+			sqlitefixture.Exec(t, db,
 				"INSERT INTO users (id, name, email, password) VALUES (500, 'Gone', 'gone@example.com', 'x')",
 				tc.after,
 			)
@@ -407,7 +382,7 @@ func TestUsersRebuild_KeepsTheAutoincrementHighWaterMark(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			execAll(t, db, "INSERT INTO users (name, email, password) VALUES ('Next', 'next@example.com', 'x')")
+			sqlitefixture.Exec(t, db, "INSERT INTO users (name, email, password) VALUES ('Next', 'next@example.com', 'x')")
 			var next int64
 			if err := db.Raw("SELECT id FROM users WHERE name = 'Next'").Scan(&next).Error; err != nil {
 				t.Fatal(err)
@@ -477,9 +452,9 @@ func TestUsersRebuild_FailuresRollBackAndRestoreForeignKeys(t *testing.T) {
 		for _, fk := range []int{0, 1} {
 			t.Run(fmt.Sprintf("%s, foreign_keys=%d", tc.name, fk), func(t *testing.T) {
 				path := filepath.Join(t.TempDir(), "enx.db")
-				db := openFixture(t, path, fmt.Sprintf("?_pragma=foreign_keys(%d)", fk))
-				execAll(t, db, usersFixtures[2].ddl...)
-				execAll(t, db, usersFixtureDependents...)
+				db := sqlitefixture.Open(t, path, fmt.Sprintf("?_pragma=foreign_keys(%d)", fk))
+				sqlitefixture.Exec(t, db, usersFixtures[2].ddl...)
+				sqlitefixture.Exec(t, db, usersFixtureDependents...)
 				seedDependents(t, db, seedUsers(t, db))
 				ddl, data, schema := usersDDLOf(t, db), dumpData(t, db), schemaOf(t, db)
 
@@ -508,9 +483,9 @@ func TestUsersRebuild_FailuresRollBackAndRestoreForeignKeys(t *testing.T) {
 
 func TestUsersRebuild_RestoresForeignKeysAfterSuccess(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "enx.db")
-	db := openFixture(t, path, "?_pragma=foreign_keys(1)")
-	execAll(t, db, usersFixtures[0].ddl...)
-	execAll(t, db, usersFixtureDependents...)
+	db := sqlitefixture.Open(t, path, "?_pragma=foreign_keys(1)")
+	sqlitefixture.Exec(t, db, usersFixtures[0].ddl...)
+	sqlitefixture.Exec(t, db, usersFixtureDependents...)
 	seedDependents(t, db, seedUsers(t, db))
 
 	if _, err := (usersRebuild{now: rebuildClock}).run(db); err != nil {
@@ -565,8 +540,8 @@ func TestUsersRebuild_NothingToDo(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "enx.db")
-			db := openFixture(t, path, "")
-			execAll(t, db, tc.ddl...)
+			db := sqlitefixture.Open(t, path, "")
+			sqlitefixture.Exec(t, db, tc.ddl...)
 			before := fmt.Sprint(schemaOf(t, db))
 
 			backup, err := usersRebuild{now: rebuildClock}.run(db)
@@ -642,27 +617,16 @@ func normalizeSubjectColumn(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "auth_subject:", "subject:"), "clerk_user_id:", "subject:")
 }
 
-func closeDB(t *testing.T, db *gorm.DB) {
-	t.Helper()
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = sqlDB.Close()
-}
-
 // The startup sequence: the rebuild runs before AutoMigrate, which then
 // creates every later model's table without putting the uniqueness back.
 // The fixtures are the forms GORM and schema.sql produced, next to the real
 // tables that hold a user's credits, lookups and trial.
-func TestInit_RebuildsUsersThenAutoMigrates(t *testing.T) {
-	prev := DB
-	t.Cleanup(func() { DB = prev })
+func TestMigrate_RebuildsUsersThenAutoMigrates(t *testing.T) {
 	for _, fx := range usersFixtures[:4] {
 		t.Run(fx.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "enx.db")
-			db := openFixture(t, path, "")
-			execAll(t, db, fx.ddl...)
+			db := sqlitefixture.Open(t, path, "")
+			sqlitefixture.Exec(t, db, fx.ddl...)
 			if err := db.AutoMigrate(&CreditAccount{}, &CreditTransaction{}, &LookupEvent{}, &TrialGrant{}); err != nil {
 				t.Fatal(err)
 			}
@@ -684,7 +648,7 @@ func TestInit_RebuildsUsersThenAutoMigrates(t *testing.T) {
 				t.Fatal(err)
 			}
 			referencing := []string{"credit_accounts", "credit_transactions", "lookup_events", "trial_grants"}
-			// dumpUsers selects only the pre-Init columns so AutoMigrate's
+			// dumpUsers selects only the pre-migration columns so AutoMigrate's
 			// added columns (avatar_url, …) do not change the comparison.
 			// After #1027 the subject column is auth_subject; map the name
 			// when reading so values still line up with the pre-rename dump.
@@ -707,64 +671,64 @@ func TestInit_RebuildsUsersThenAutoMigrates(t *testing.T) {
 				}
 				return b.String()
 			}
+			if err := InitializeBillingSchema(db); err != nil {
+				t.Fatal(err)
+			}
 			before := dump(db)
-			closeDB(t, db)
+			sqlitefixture.Close(t, db)
 
 			for run := 1; run <= 2; run++ {
-				if err := initDatabase(path, "warn"); err != nil {
-					t.Fatalf("Init run %d: %v", run, err)
+				db := sqlitefixture.Open(t, path, "")
+				if err := Migrate(db); err != nil {
+					t.Fatalf("Migrate run %d: %v", run, err)
 				}
 				for _, table := range []string{"referral_codes", "user_preferences", "saved_pages"} {
-					if !DB.Migrator().HasTable(table) {
+					if !db.Migrator().HasTable(table) {
 						t.Fatalf("run %d: AutoMigrate did not create %s", run, table)
 					}
 				}
-				if !DB.Migrator().HasColumn("users", "avatar_url") {
+				if !db.Migrator().HasColumn("users", "avatar_url") {
 					t.Fatalf("run %d: users has no avatar_url", run)
 				}
-				if !DB.Migrator().HasColumn("users", "auth_subject") {
+				if !db.Migrator().HasColumn("users", "auth_subject") {
 					t.Fatalf("run %d: users has no auth_subject", run)
 				}
-				if DB.Migrator().HasColumn("users", "clerk_user_id") {
+				if db.Migrator().HasColumn("users", "clerk_user_id") {
 					t.Fatalf("run %d: users still has clerk_user_id", run)
 				}
-				if got := profileUniqueness(t, DB); len(got) != 0 {
-					t.Fatalf("run %d: still unique on %v: %s", run, got, usersDDLOf(t, DB))
+				if got := profileUniqueness(t, db); len(got) != 0 {
+					t.Fatalf("run %d: still unique on %v: %s", run, got, usersDDLOf(t, db))
 				}
-				if got := dump(DB); got != before {
+				if got := dump(db); got != before {
 					t.Fatalf("run %d: data changed:\n%s\nwant\n%s", run, got, before)
 				}
-				if err := copyFirstUser(t, DB, 90+run, "user_clerk1"); err == nil {
+				if err := copyFirstUser(t, db, 90+run, "user_clerk1"); err == nil {
 					t.Fatalf("run %d: a duplicate auth_subject went in", run)
 				}
 				if b := backupsOf(t, path); len(b) != 1 {
 					t.Fatalf("run %d: backups = %v, want exactly one", run, b)
 				}
-				closeDB(t, DB)
+				sqlitefixture.Close(t, db)
 			}
 		})
 	}
 }
 
-func TestInit_FailedRebuildStopsBeforeAutoMigrate(t *testing.T) {
-	prev := DB
-	t.Cleanup(func() { DB = prev })
+func TestMigrate_FailedRebuildStopsBeforeAutoMigrate(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "enx.db")
-	db := openFixture(t, path, "")
-	execAll(t, db,
+	db := sqlitefixture.Open(t, path, "")
+	sqlitefixture.Exec(t, db,
 		"CREATE TABLE users (id TEXT PRIMARY KEY, clerk_user_id TEXT, name TEXT UNIQUE, email TEXT, status TEXT)",
 		"CREATE UNIQUE INDEX idx_users_email_live ON users(email) WHERE status = 'active'",
 	)
-	closeDB(t, db)
 
-	err := initDatabase(path, "warn")
+	err := Migrate(db)
 
 	if err == nil || !strings.Contains(err.Error(), "cannot classify") {
-		t.Fatalf("Init = %v, want the rebuild's refusal", err)
+		t.Fatalf("Migrate = %v, want the rebuild's refusal", err)
 	}
-	check := openFixture(t, path, "")
 	var tables int64
-	if err := check.Raw("SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name != 'users'").Scan(&tables).Error; err != nil {
+	if err := db.Raw("SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name != 'users'").Scan(&tables).Error; err != nil {
 		t.Fatal(err)
 	}
 	if tables != 0 {
@@ -772,55 +736,26 @@ func TestInit_FailedRebuildStopsBeforeAutoMigrate(t *testing.T) {
 	}
 }
 
-func TestInit_ReturnsOpenErrors(t *testing.T) {
-	prev := DB
-	t.Cleanup(func() { DB = prev })
-	file := filepath.Join(t.TempDir(), "not-a-dir")
-	if err := os.WriteFile(file, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := InitWithLogLevel(filepath.Join(file, "enx.db"), "warn"); err == nil {
-		t.Fatal("Init under a file succeeded, want an error")
-	}
-}
-
-func TestInit_PanicsWhenInitialisationFails(t *testing.T) {
-	prev := DB
-	t.Cleanup(func() { DB = prev })
-	file := filepath.Join(t.TempDir(), "not-a-dir")
-	if err := os.WriteFile(file, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if recover() == nil {
-			t.Fatal("Init did not panic")
-		}
-	}()
-	Init(filepath.Join(file, "enx.db"))
-}
-
 // A new database has nothing to rebuild: no backup, and no uniqueness on
 // email or name from the model.
-func TestInit_NewDatabaseNeedsNoRebuild(t *testing.T) {
-	prev := DB
-	t.Cleanup(func() { DB = prev })
+func TestMigrate_NewDatabaseNeedsNoRebuild(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "enx.db")
 
-	if err := initDatabase(path, "warn"); err != nil {
+	db := sqlitefixture.Open(t, path, "")
+	if err := Migrate(db); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := profileUniqueness(t, DB); len(got) != 0 {
+	if got := profileUniqueness(t, db); len(got) != 0 {
 		t.Fatalf("new users table is unique on %v", got)
 	}
 	if b := backupsOf(t, path); len(b) != 0 {
 		t.Fatalf("backups = %v, want none", b)
 	}
-	if err := DB.Exec("INSERT INTO users (id, auth_subject, name, email) VALUES ('a', 'user_a', 'Same', 'same@example.com'), ('b', 'user_b', 'Same', 'same@example.com')").Error; err != nil {
+	if err := db.Exec("INSERT INTO users (id, auth_subject, name, email) VALUES ('a', 'user_a', 'Same', 'same@example.com'), ('b', 'user_b', 'Same', 'same@example.com')").Error; err != nil {
 		t.Fatalf("duplicate email and name: %v", err)
 	}
-	if err := DB.Exec("INSERT INTO users (id, auth_subject) VALUES ('c', 'user_a')").Error; err == nil {
+	if err := db.Exec("INSERT INTO users (id, auth_subject) VALUES ('c', 'user_a')").Error; err == nil {
 		t.Fatal("a duplicate auth_subject went in")
 	}
 }

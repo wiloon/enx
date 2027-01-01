@@ -1,4 +1,4 @@
-package sqlitex
+package schema
 
 import (
 	"fmt"
@@ -21,17 +21,9 @@ type authSubjectRename struct {
 	afterStep func(step string, tx *gorm.DB) error
 }
 
-// renameUsersClerkUserIDToAuthSubject renames the external-auth subject
+// run renames the external-auth subject
 // column before AutoMigrate. A fresh database and an already migrated schema
 // are no-ops. Both columns present, or any migration error, fails startup.
-func renameUsersClerkUserIDToAuthSubject(db *gorm.DB) error {
-	return authSubjectRename{}.run(db)
-}
-
-// migrateAuthSubject is the step initDatabase calls; tests swap it to inject
-// a failure and prove startup refuses the database.
-var migrateAuthSubject = renameUsersClerkUserIDToAuthSubject
-
 func (r authSubjectRename) run(db *gorm.DB) error {
 	if !db.Migrator().HasTable("users") {
 		return nil
