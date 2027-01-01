@@ -158,4 +158,16 @@ describe('content script onMessage listener', () => {
     expect(await send({ action: 'enxRun' })).toMatchObject({ success: true })
     expect(sentMessages.some(m => m.type === 'getReviewWords')).toBe(true)
   })
+
+  it('preserves the message property when enabling rejects with a non-Error object', async () => {
+    const { send } = await loadRegisteredListener()
+    jest.spyOn(document, 'dispatchEvent').mockImplementationOnce(() => {
+      throw { message: 'Storage unavailable' }
+    })
+
+    expect(await send({ action: 'enxRun' })).toMatchObject({
+      success: false,
+      error: 'Storage unavailable',
+    })
+  })
 })

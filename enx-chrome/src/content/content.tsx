@@ -2495,9 +2495,16 @@ const handleEnableRequest = (
     })
     .catch((error: unknown): PageActionResponse => {
       console.error('Error enabling ENX:', error)
+      const message =
+        typeof error === 'object' &&
+        error !== null &&
+        'message' in error &&
+        typeof error.message === 'string'
+          ? error.message
+          : undefined
       return {
         success: false,
-        error: error instanceof Error ? error.message : String(error),
+        error: message,
         ...metadata(),
       }
     })
