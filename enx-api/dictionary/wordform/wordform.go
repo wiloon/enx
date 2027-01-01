@@ -24,6 +24,12 @@ func Clean(raw string) string {
 // Canonical. Case is kept.
 func Normalize(raw string) string {
 	raw = Clean(compoundHyphens.Replace(raw))
+	// Keep dictionary prefix entries distinct from standalone words.
+	// Keep this list in sync with enx-chrome/src/lib/dictionaryPrefixes.ts.
+	switch strings.ToLower(raw) {
+	case "pre-", "post-", "non-", "anti-":
+		return raw
+	}
 
 	english := raw
 	if !strings.Contains(raw, "'s") &&
