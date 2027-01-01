@@ -42,10 +42,6 @@ it('takes users from GitHub release assets to loading an extracted extension', (
   expect(screen.getByText(/Click Load unpacked/)).toHaveTextContent(
     'manifest.json'
   )
-  expect(screen.getByRole('link', { name: 'Continue setup' })).toHaveAttribute(
-    'href',
-    '/welcome'
-  )
   expect(
     screen.getByText(/Manually installed extensions do not/)
   ).toHaveTextContent('update automatically')
@@ -53,8 +49,24 @@ it('takes users from GitHub release assets to loading an extracted extension', (
   expect(
     screen.getByRole('link', { name: 'Read the getting-started guide' })
   ).toHaveAttribute('href', '/help/get-started')
-  expect(screen.getByText(/Welcome may not detect/)).toHaveTextContent(
-    'Chrome assigns the unpacked extension a different ID'
+})
+
+it('sends ZIP installers to Welcome and recommends the Store for automatic updates', () => {
+  render(<OfflineInstallPage />)
+  expect(screen.queryByText(/Welcome may not detect/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/for full setup/i)).not.toBeInTheDocument()
+  const setup = within(screen.getByRole('region', { name: /Welcome/ }))
+  expect(setup.getByText(/open Welcome to finish setup/)).toBeInTheDocument()
+  expect(setup.getByRole('link', { name: 'Continue setup' })).toHaveAttribute(
+    'href',
+    '/welcome'
+  )
+  const store = screen.getByRole('link', {
+    name: 'install from the Chrome Web Store',
+  })
+  expect(store).toHaveAttribute('href', '/help/install')
+  expect(screen.getByText(/This loads Catglish/)).toHaveTextContent(
+    'For automatic updates, install from the Chrome Web Store'
   )
 })
 

@@ -21,8 +21,8 @@ export default function OfflineInstallPage() {
           desktop Chrome and a downloaded extension ZIP.
         </p>
         <p>
-          This loads {SITE.name} in Chrome without the store. For full setup and
-          automatic updates,{' '}
+          This loads {SITE.name} in Chrome without the store. For automatic
+          updates,{' '}
           <Link href="/help/install">install from the Chrome Web Store</Link>{' '}
           when you can access it.
         </p>
@@ -109,13 +109,10 @@ export default function OfflineInstallPage() {
       </section>
       <section aria-labelledby="setup" className="space-y-4">
         <h2 id="setup" className="text-xl font-semibold">
-          4. Check Welcome
+          4. Finish setup in Welcome
         </h2>
         <p>
-          Welcome may not detect this ZIP even when Chrome shows {SITE.name} as
-          enabled. Chrome assigns the unpacked extension a different ID from the
-          Store version. If Welcome is still asking you to install, use the
-          Store version to complete setup when available.
+          With the extension enabled in Chrome, open Welcome to finish setup.
         </p>
         <p>
           {/* /welcome follows the UI language choice: a plain anchor loads
