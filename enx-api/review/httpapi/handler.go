@@ -18,7 +18,7 @@ import (
 
 // Service is the slice of review.Service the handler uses.
 type Service interface {
-	Candidates(ctx context.Context, userID string, limit int) ([]review.Candidate, error)
+	Candidates(ctx context.Context, userID string) ([]review.Candidate, error)
 	Answer(ctx context.Context, userID, wordID string, rating review.Rating) (due time.Time, err error)
 }
 
@@ -67,7 +67,7 @@ func (h *Handler) Session(c *gin.Context) {
 	if !ok {
 		return
 	}
-	candidates, err := h.svc.Candidates(c.Request.Context(), userID, review.SessionLimit)
+	candidates, err := h.svc.Candidates(c.Request.Context(), userID)
 	if err != nil {
 		logger.Errorf("review session: list candidates for %s: %v", userID, err)
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Review is temporarily unavailable."})
@@ -77,11 +77,14 @@ func (h *Handler) Session(c *gin.Context) {
 	if lang == dictionary.LanguageEnglish {
 		english = h.resolve.StoredEnglishFor(userID)
 	}
-	cards := make([]cardJSON, 0, len(candidates))
+	cards := make([]cardJSON, 0, min(len(candidates), review.SessionLimit))
 	for _, cand := range candidates {
 		card, ok := h.sessionCard(c.Request.Context(), cand, userID, lang, english)
 		if ok {
 			cards = append(cards, card)
+			if len(cards) == review.SessionLimit {
+				break
+			}
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{"cards": cards})

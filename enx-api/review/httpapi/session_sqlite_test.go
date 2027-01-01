@@ -3,9 +3,11 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,6 +99,41 @@ func TestSessionIncludesADueLapsedWordAndLeavesCountsAlone(t *testing.T) {
 	if err := sqlitex.DB.Where("user_id = ?", "u1").First(&quota).Error; err != nil || quota.Used != 7 {
 		t.Fatalf("quota %+v, want used 7", quota)
 	}
+}
+
+func TestChineseSessionRefillsAfterAnUnrenderableDueWord(t *testing.T) {
+	setupSessionDB(t)
+	at := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	var want []string
+	for i := 0; i < 22; i++ {
+		id, english := fmt.Sprintf("w%d", i), fmt.Sprintf("word%d", i)
+		chinese, updated := "释义", at.Add(-time.Duration(i)*time.Minute)
+		if i == 0 {
+			chinese = ""
+		}
+		if i == 1 {
+			updated = at.Add(-24 * time.Hour)
+		}
+		seedLiveWord(t, id, english, chinese)
+		if err := sqlitex.DB.Create(&repo.UserDict{
+			UserId: "u1", WordId: id, QueryCount: 1, CreatedAt: updated.UnixMilli(), UpdatedAt: updated.UnixMilli(),
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		if i >= 1 && i <= 20 {
+			want = append(want, fmt.Sprintf(`{"wordId":%q,"english":%q,"chinese":"释义","pronunciation":"pron"}`, id, english))
+		}
+	}
+	for i, id := range []string{"w0", "w1"} {
+		if err := sqlitex.DB.Create(&sqlitex.ReviewState{
+			UserID: "u1", WordID: id, Due: at.Add(time.Duration(i-2) * time.Hour).UnixMilli(),
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	dict := dictionary.NewService(dictadapters.NewWords(sqlitex.DB), dictadapters.Ecdict{}, reviewAIAccess(false), nil)
+	h := productionSessionHandler(t, at, stubLanguages{lang: dictionary.LanguageZhHans}, paidTier{}, dict)
+	assertSessionJSON(t, h, `{"cards":[`+strings.Join(want, ",")+`]}`)
 }
 
 type reviewWiktionary map[string]dictionary.WiktionaryRecords

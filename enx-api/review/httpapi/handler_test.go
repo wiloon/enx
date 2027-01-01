@@ -23,7 +23,7 @@ type fakeService struct {
 	answered   []string
 }
 
-func (f *fakeService) Candidates(context.Context, string, int) ([]review.Candidate, error) {
+func (f *fakeService) Candidates(context.Context, string) ([]review.Candidate, error) {
 	return f.candidates, nil
 }
 
