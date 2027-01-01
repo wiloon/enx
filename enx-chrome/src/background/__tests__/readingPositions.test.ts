@@ -552,12 +552,16 @@ describe('pinned sentences', () => {
     expect(chrome.storage.local.set).not.toHaveBeenCalled()
   })
 
-  it('sends no reader request for a pin confirmed after the ENX login changes', async () => {
+  it.each([
+    ['refreshes', false],
+    ['changes', true],
+  ] as const)('checks the reader handoff when the ENX login %s during the pin POST', async (_event, changed) => {
     startClerkSession()
     const { binding } = await send({ type: 'getSentencePinSession' }, 1, panelSender)
     const base = capturedSource()
     const response = deferred<ReturnType<typeof reply>>()
     global.fetch = jest.fn().mockReturnValueOnce(response.promise)
+    jest.mocked(chrome.tabs.sendMessage).mockResolvedValue(true)
     const pending = send({
       type: 'pinSentence', binding, requestId: pinId, sentence: base.anchor.sentence,
       source: { ...base, readerExcerpt: {
@@ -567,14 +571,23 @@ describe('pinned sentences', () => {
     }, 1, panelSender)
     await jest.advanceTimersByTimeAsync(0)
     expect(fetch).toHaveBeenCalledTimes(1)
-    clerkSessionId = 'clerk-session-b'
+    if (changed) clerkSessionId = 'clerk-session-b'
     await emitSessionChange()
     response.resolve(reply(200, { id: pinId }))
 
-    expect(await pending).toEqual({ ok: false, code: 'signed-out' })
-    expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
-      1, expect.objectContaining({ action: 'beginPinnedExcerpt' }), expect.anything()
-    )
+    const result = await pending
+    if (changed) {
+      expect(result).toEqual({ ok: false, code: 'signed-out' })
+      expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
+        1, expect.objectContaining({ action: 'beginPinnedExcerpt' }), expect.anything()
+      )
+    } else {
+      expect(result).toEqual({ ok: true, pinId, excerpt: true })
+      expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(
+        1, expect.objectContaining({ action: 'beginPinnedExcerpt', key: pinId }),
+        { documentId: base.documentId, frameId: base.frameId }
+      )
+    }
   })
 
   it.each([

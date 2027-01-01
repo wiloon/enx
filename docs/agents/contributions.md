@@ -52,7 +52,7 @@
 
 **Agent** — Codex
 
-**Lesson** — Re-verify the initiating ENX login binding after a reader acknowledgement wait. A routine Clerk token refresh can occur while the same login is waiting for Tomeshelf.
+**Lesson** — Keep admitted pins scoped to the verified login binding and re-verify it before dispatch and after the reader acknowledgement wait. A routine Clerk token refresh can arrive during either save without changing the login.
 
 ## 2026-12-28 — Side panel reading positions and pins (#2522)
 

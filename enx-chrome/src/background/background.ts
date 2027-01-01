@@ -1706,7 +1706,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }
           const owner = await delivery.subject()
           if (!owner || owner !== source.owner) return { ok: false, code: 'signed-out' }
-          const current = () => delivery.receivedCurrent() && delivery.current()
+          // After admission the binding follows the login across a token refresh.
+          // makeApiRequest waits for session sync before sending or applying a reply.
+          const current = delivery.current
           const result = await makeApiRequest('/api/pinned-sentences', {
             method: 'POST',
             body: JSON.stringify({
@@ -1721,7 +1723,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             return { ok: false, code: result.status === 409 && result.code === 'pin-limit' ? 'pin-limit' : 'write-failed' }
           }
           const reader = source.readerExcerpt
-          if (reader && reader.binding === request.binding) {
+          if (reader && reader.binding === request.binding &&
+              await capturePositionDelivery(request.binding).subject() === owner) {
             const { documentId, frameId } = request.source
             const started = await sendToTab(tabId, {
               action: 'beginPinnedExcerpt', source: reader, key: request.requestId,
