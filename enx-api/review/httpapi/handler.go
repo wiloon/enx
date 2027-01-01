@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"enx-api/dictionary"
+	dictionaryhttp "enx-api/dictionary/httpapi"
 	"enx-api/middleware"
 	"enx-api/platform/logger"
 	"enx-api/review"
@@ -24,6 +25,7 @@ type Service interface {
 // Resolver turns a candidate into a definition without metering.
 type Resolver interface {
 	Resolve(ctx context.Context, english, userID string, lang dictionary.Language) (dictionary.Result, error)
+	ReadEnglish(ctx context.Context, english string) (*dictionary.EnglishDefinition, error)
 }
 
 // Handler serves GET /api/me/review/session and POST /api/me/review/answers.
@@ -41,10 +43,14 @@ func NewHandler(svc Service, resolve Resolver, languages dictionary.ExplanationL
 }
 
 type cardJSON struct {
-	WordID        string `json:"wordId"`
-	English       string `json:"english"`
-	Chinese       string `json:"chinese"`
-	Pronunciation string `json:"pronunciation"`
+	WordID          string                     `json:"wordId"`
+	English         string                     `json:"english"`
+	Chinese         string                     `json:"chinese"`
+	Pronunciation   string                     `json:"pronunciation"`
+	Senses          []dictionaryhttp.SenseJSON `json:"senses,omitempty"`
+	LemmaNote       string                     `json:"lemmaNote,omitempty"`
+	PronunciationUS string                     `json:"pronunciationUS,omitempty"`
+	PronunciationUK string                     `json:"pronunciationUK,omitempty"`
 }
 
 // Session returns up to 20 due-or-new cards with definitions in the user's
@@ -69,18 +75,35 @@ func (h *Handler) Session(c *gin.Context) {
 	}
 	cards := make([]cardJSON, 0, len(candidates))
 	for _, cand := range candidates {
-		res, err := h.resolve.Resolve(c.Request.Context(), cand.English, userID, lang)
-		if err != nil || !hasDefinition(res) {
-			continue
+		card, ok := h.sessionCard(c.Request.Context(), cand, userID, lang)
+		if ok {
+			cards = append(cards, card)
 		}
-		cards = append(cards, cardJSON{
-			WordID:        cand.WordID,
-			English:       cand.English,
-			Chinese:       res.Chinese,
-			Pronunciation: res.Pronunciation,
-		})
 	}
 	c.JSON(http.StatusOK, gin.H{"cards": cards})
+}
+
+func (h *Handler) sessionCard(ctx context.Context, cand review.Candidate, userID string, lang dictionary.Language) (cardJSON, bool) {
+	card := cardJSON{WordID: cand.WordID, English: cand.English}
+	if lang == dictionary.LanguageEnglish {
+		definition, err := h.resolve.ReadEnglish(ctx, cand.English)
+		if err != nil || definition == nil || len(definition.Senses) == 0 {
+			return cardJSON{}, false
+		}
+		card.Senses = dictionaryhttp.ToSensesJSON(definition.Senses)
+		card.LemmaNote = definition.LemmaNote
+		card.PronunciationUS = definition.PronunciationUS
+		card.PronunciationUK = definition.PronunciationUK
+		return card, true
+	}
+
+	res, err := h.resolve.Resolve(ctx, cand.English, userID, lang)
+	if err != nil || !hasChineseDefinition(res) {
+		return cardJSON{}, false
+	}
+	card.Chinese = res.Chinese
+	card.Pronunciation = res.Pronunciation
+	return card, true
 }
 
 type answerBody struct {
@@ -147,12 +170,10 @@ func (h *Handler) explanationLanguage(c *gin.Context, userID string) (dictionary
 	return lang, true
 }
 
-func hasDefinition(res dictionary.Result) bool {
+func hasChineseDefinition(res dictionary.Result) bool {
 	switch res.Source {
 	case dictionary.SourceMiss, dictionary.SourceTimeout, dictionary.SourceError, "":
 		return false
 	}
-	// Review cards only carry Chinese (+ pronunciation) until #1235 adds English
-	// definition fields; skip results that would become blank cards.
 	return res.Chinese != ""
 }

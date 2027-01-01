@@ -1,13 +1,16 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
 	"enx-api/dictionary"
+	dictadapters "enx-api/dictionary/adapters"
 	"enx-api/repo"
 	"enx-api/review"
 	reviewadapters "enx-api/review/adapters"
@@ -94,6 +97,48 @@ func TestSessionIncludesADueLapsedWordAndLeavesCountsAlone(t *testing.T) {
 	if err := sqlitex.DB.Where("user_id = ?", "u1").First(&quota).Error; err != nil || quota.Used != 7 {
 		t.Fatalf("quota %+v, want used 7", quota)
 	}
+}
+
+type reviewWiktionary map[string]dictionary.WiktionaryRecords
+
+func (reviewWiktionary) Available() bool { return true }
+
+func (w reviewWiktionary) Read(_ context.Context, key string) (dictionary.WiktionaryRecords, error) {
+	return w[key], nil
+}
+
+func assertSessionJSON(t *testing.T, h *Handler, want string) {
+	t.Helper()
+	w := serve(t, h, "u1", http.MethodGet, "/api/me/review/session", "")
+	var got, expected any
+	if err := json.Unmarshal([]byte(want), &expected); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if w.Code != http.StatusOK || !reflect.DeepEqual(got, expected) {
+		t.Fatalf("status %d body %s, want 200 and %s", w.Code, w.Body, want)
+	}
+}
+
+func TestEnglishSessionUsesWiktionaryWithTheCandidatesIdentity(t *testing.T) {
+	setupSessionDB(t)
+	seedLiveWord(t, "w-went", "went", "去")
+	dict := dictionary.NewService(dictadapters.NewWords(sqlitex.DB), dictadapters.Ecdict{}, nil, reviewWiktionary{
+		"went": {
+			Forms:   []dictionary.WiktionaryForm{{Lemma: "go", LemmaKey: "go", Tags: []string{"past"}}},
+			FormIPA: []dictionary.IPA{{US: "/wɛnt/", UK: "/wɛnt/"}},
+		},
+		"go": {Entries: []dictionary.WiktionaryEntry{{
+			POS: "verb", Senses: []dictionary.WiktionarySense{{Gloss: "to move", Example: "Go home."}},
+		}}},
+	})
+	svc := &fakeService{candidates: []review.Candidate{{WordID: "w-went", English: "went"}}}
+	h := NewHandler(svc, dict, stubLanguages{lang: dictionary.LanguageEnglish}, paidTier{})
+	assertSessionJSON(t, h, `{"cards":[{"wordId":"w-went","english":"went","chinese":"","pronunciation":"",
+		"lemmaNote":"past tense of go","pronunciationUS":"/wɛnt/","pronunciationUK":"/wɛnt/",
+		"senses":[{"pos":"verb","gloss":"to move","example":"Go home."}]}]}`)
 }
 
 func TestAnswerThroughTheStoreSchedulesEasyInSixteenDays(t *testing.T) {
