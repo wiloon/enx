@@ -3,7 +3,7 @@ package sqlitex
 import (
 	"context"
 	platformsqlitex "enx-api/platform/sqlitex"
-	"enx-api/schema/testdata/sqlitefixture"
+	"enx-api/schema/sqlitefixture"
 	"errors"
 	"os"
 	"path/filepath"

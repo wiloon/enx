@@ -1,7 +1,7 @@
 package schema
 
 import (
-	"enx-api/schema/testdata/sqlitefixture"
+	"enx-api/schema/sqlitefixture"
 	"path/filepath"
 	"testing"
 )

@@ -2,6 +2,7 @@
 package sqlitefixture
 
 import (
+	"database/sql"
 	"regexp"
 	"testing"
 
@@ -16,10 +17,7 @@ func Open(t *testing.T, path string, dsnSuffix string) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
+	sqlDB := rawDB(t, db)
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	return db
@@ -36,11 +34,16 @@ func Exec(t *testing.T, db *gorm.DB, stmts ...string) {
 
 func Close(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	sqlDB, err := db.DB()
+	_ = rawDB(t, db).Close()
+}
+
+func rawDB(t *testing.T, db *gorm.DB) *sql.DB {
+	t.Helper()
+	raw, err := db.DB()
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = sqlDB.Close()
+	return raw
 }
 
 const UncommentedAlreadyAcquaintedUserDictsDDL = `CREATE TABLE user_dicts (

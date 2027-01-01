@@ -2,7 +2,7 @@ package sqlitex
 
 import (
 	"bytes"
-	"enx-api/schema/testdata/sqlitefixture"
+	"enx-api/schema/sqlitefixture"
 	"path/filepath"
 	"reflect"
 	"strings"
