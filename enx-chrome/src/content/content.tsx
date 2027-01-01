@@ -152,6 +152,7 @@ import PinHint from '@/components/PinHint'
 import tailwindCss from '@/index.css?inline'
 import { config } from '@/config/env'
 import { pinnedSentencesEnabled } from '@/config/pinnedSentences'
+import { createTomeshelfExcerpt } from './tomeshelfExcerpt'
 import { readingPositionsEnabled } from '@/config/readingPositions'
 import { countingTextByBlock } from '@/lib/articleLanguage'
 import {
@@ -303,6 +304,10 @@ const sendToBackground = (
 const accountScope = createAccountScope()
 let sourceOwner: string | undefined
 let positionSession: string | undefined
+const tomeshelfExcerpt = createTomeshelfExcerpt(document, captureId => {
+  void sendToBackgroundFromPage({ type: 'pinnedExcerptInvalidated', captureId })
+})
+window.addEventListener('pagehide', tomeshelfExcerpt.clear)
 
 const readLearningAccess = async (fallback: LearningAccess = 'signed-in'): Promise<LearningAccess> => {
   const current = accountScope.capture()
@@ -323,7 +328,11 @@ const captureSentenceSource = (range: Range, sentence: string) => {
   const current = accountScope.capture()
   const owner = sourceOwner
   const source = owner && readingPositions.sentenceSource(range, sentence)
-  return source && current() ? { ...source, owner } : undefined
+  if (!source || !current()) return undefined
+  const readerExcerpt = pinnedSentencesEnabled() && positionSession
+    ? tomeshelfExcerpt.capture(range, positionSession)
+    : undefined
+  return { ...source, owner, ...(readerExcerpt ? { readerExcerpt } : {}) }
 }
 
 const signedOutPreferences: PreferencesResult = {
@@ -364,6 +373,7 @@ const refreshExplanationLanguagePreferences = (
 
 const clearAccountLanguage = () => {
   localSentenceLocate.invalidate()
+  tomeshelfExcerpt.clear()
   accountScope.clear()
   readingResume.close()
   sourceOwner = undefined
@@ -2412,7 +2422,8 @@ async function startSelectedChild(startup: SelectedStartup, requireSignedIn = fa
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   console.log(
     'Content script received message:',
-    request.action === 'locateSentence' ? request.action : request
+    ['locateSentence', 'beginPinnedExcerpt', 'pinnedExcerptResult'].includes(request.action)
+      ? request.action : request
   )
 
   switch (request.action) {
@@ -2433,6 +2444,19 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
         success => sendResponse({ success }),
         () => sendResponse({ success: false })
       )
+      return true
+    case 'beginPinnedExcerpt':
+      sendResponse(Boolean(pinnedSentencesEnabled() && !standDown.isStoodDown() &&
+        positionSession && positionSession === request.source?.binding &&
+        tomeshelfExcerpt.begin(request.source, request.key)))
+      break
+    case 'pinnedExcerptResult':
+      if (!pinnedSentencesEnabled() || standDown.isStoodDown() ||
+          !positionSession || positionSession !== request.binding) {
+        sendResponse(null)
+        break
+      }
+      tomeshelfExcerpt.result(request.key, request.retry).then(sendResponse, () => sendResponse(null))
       return true
     case 'dismissPagePopover':
       hideCurrentOverlay()

@@ -1,12 +1,69 @@
-import { useEffect, useState } from 'react'
-import type { SentencePinSession } from '@/lib/messageContract'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { BackgroundRequest, SentencePinSession } from '@/lib/messageContract'
 import { PANEL_REQUEST_TIMEOUT_MS, type SentenceEntry } from '@/lib/panelHistory'
 import type { PanelHistoryStore } from '@/lib/panelHistoryStore'
 import { hasCapturedSentenceDocument, validatedSentenceSource } from '@/lib/readingAnchor'
 import { sendMessageToBackground } from '@/services/api'
+import type { TomeshelfExcerptResult } from '@/types'
 import { readSentencePinSession } from './useSentencePinSession'
 
 const unavailable = 'Pinning is unavailable for this sentence.'
+const actionClass = 'rounded px-2 py-1 text-sm text-brand hover:bg-brand-muted active:scale-95 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50'
+
+function ExcerptFeedback({ request }: { request: NonNullable<SentenceEntry['pin']>['request'] }) {
+  const { binding, requestId: key, source: { tabId, frameId, documentId } } = request
+  const captureId = request.source.readerExcerpt?.captureId
+  const [status, setStatus] = useState<TomeshelfExcerptResult | 'saving'>('saving')
+  const discarded = useRef(false)
+  const loadResult = useCallback((retry: boolean) => sendMessageToBackground({
+    type: 'pinnedExcerptResult', tabId, frameId, documentId, binding, key, retry,
+  }).catch(() => null), [tabId, frameId, documentId, binding, key])
+  useEffect(() => {
+    let mounted = true
+    const discard = () => {
+      discarded.current = true
+      setStatus(previous => previous === 'saved' ? previous : null)
+    }
+    const onMessage = (message: BackgroundRequest, sender: chrome.runtime.MessageSender) => {
+      if (message && 'type' in message && message.type === 'pinnedExcerptInvalidated' && message.captureId === captureId &&
+          sender.tab?.id === tabId && sender.documentId === documentId && sender.frameId === frameId) discard()
+    }
+    const onTabUpdated = (id: number, change: chrome.tabs.OnUpdatedInfo) => {
+      if (id === tabId && change.status === 'loading') discard()
+    }
+    chrome.runtime.onMessage.addListener(onMessage)
+    chrome.tabs.onUpdated.addListener(onTabUpdated)
+    void loadResult(false).then(result => {
+      if (mounted && !discarded.current) setStatus(result ?? null)
+    })
+    return () => {
+      mounted = false
+      chrome.runtime.onMessage.removeListener(onMessage)
+      chrome.tabs.onUpdated.removeListener(onTabUpdated)
+    }
+  }, [tabId, frameId, documentId, captureId, loadResult])
+  if (!status) return null
+  const failed = status === 'failed' || status === 'retry'
+  return (
+    <div className="col-span-full mt-1 flex flex-wrap items-center gap-x-2">
+      <p role="status" className={failed ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
+        {status === 'saved' ? 'Saved to Tomeshelf.'
+          : status === 'saving' ? 'Saving to Tomeshelf…' : 'Could not confirm the Tomeshelf save.'}
+      </p>
+      {status === 'retry' && (
+        <button type="button" className={actionClass} onClick={() => {
+          setStatus('saving')
+          void loadResult(true).then(result => {
+            if (!discarded.current) setStatus(result ?? null)
+          })
+        }}>
+          Retry Tomeshelf save
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function SentencePin({ entry, store, tabId, session }: {
   entry: SentenceEntry
   store: PanelHistoryStore
@@ -43,7 +100,7 @@ export function SentencePin({ entry, store, tabId, session }: {
       {canPin && (
         <button
           type="button"
-          className="rounded px-2 py-1 text-sm text-brand hover:bg-brand-muted active:scale-95 focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50"
+          className={actionClass}
           disabled={saving || pinned}
           onClick={() => void store.saveSentencePin(
             tabId, entry.id, sourceClaimOrder, binding, readSentencePinSession,
@@ -57,6 +114,9 @@ export function SentencePin({ entry, store, tabId, session }: {
         <p role="status" className={`col-span-full mt-1 text-sm ${saveFailed ? 'text-destructive' : 'text-muted-foreground'}`}>
           {feedback}
         </p>
+      )}
+      {pin && reply?.ok && reply.excerpt && (
+        <ExcerptFeedback key={pin.request.requestId} request={pin.request} />
       )}
     </>
   )

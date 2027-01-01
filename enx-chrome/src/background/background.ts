@@ -1512,7 +1512,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           return {
             access,
             ...(subject && account.current()
-              ? { subject, ...(readingPositionsEnabled() && positionSession ? { positionSession } : {}) }
+              ? {
+                  subject,
+                  ...((readingPositionsEnabled() || pinnedSentencesEnabled()) && positionSession
+                    ? { positionSession } : {}),
+                }
               : {}),
           }
         }
@@ -1713,9 +1717,38 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }, { current, gatewayRetry: false, privateRequest: { owner, route: 'pinned-sentences' } })
           if (!current() || result.fenced) return { ok: false, code: 'signed-out' }
           const id = result.data?.id
-          return result.success && isServerPinId(id) ? { ok: true, pinId: id }
-            : { ok: false, code: result.status === 409 && result.code === 'pin-limit' ? 'pin-limit' : 'write-failed' }
+          if (!result.success || !isServerPinId(id)) {
+            return { ok: false, code: result.status === 409 && result.code === 'pin-limit' ? 'pin-limit' : 'write-failed' }
+          }
+          const reader = source.readerExcerpt
+          if (reader && reader.binding === request.binding) {
+            const { documentId, frameId } = request.source
+            const started = await sendToTab(tabId, {
+              action: 'beginPinnedExcerpt', source: reader, key: request.requestId,
+            }, { documentId, frameId }).catch(() => false)
+            if (started === true && current()) return { ok: true, pinId: id, excerpt: true }
+          }
+          return { ok: true, pinId: id }
         }
+
+        case 'pinnedExcerptResult': {
+          if (!pinnedSentencesEnabled()) return null
+          const { tabId, documentId, frameId, binding, key, retry } = request
+          if (tabId !== senderPanelTab(sender) || !hasCapturedSentenceDocument(request) ||
+              !isServerPinId(key)) return null
+          if (!(await canUseOwningPanel(tabId, sender)) ||
+              !(await capturePositionDelivery(binding).subject())) return null
+          const result = await sendToTab(tabId, {
+            action: 'pinnedExcerptResult', key, binding, retry,
+          }, { documentId, frameId }).catch(() => null)
+          // A Clerk token refresh can arrive during the acknowledgement wait.
+          // Reverify the initiating login binding against the settled session.
+          return result && await capturePositionDelivery(binding).subject() ? result : null
+        }
+
+        case 'pinnedExcerptInvalidated':
+          // Other extension pages receive the same notice directly.
+          return { success: true }
 
         case 'openReadingPosition':
           if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }

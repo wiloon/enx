@@ -146,6 +146,7 @@ export function validatedSentenceSource(
   return {
     bookKey: candidate.bookKey,
     anchor: checked.anchor,
+    ...(candidate.readerExcerpt ? { readerExcerpt: candidate.readerExcerpt } : {}),
     ...(typeof candidate.owner === 'string' && candidate.owner
       ? { owner: candidate.owner }
       : {}),

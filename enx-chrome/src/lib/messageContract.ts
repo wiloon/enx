@@ -39,6 +39,8 @@ import type {
   ReadingStatsDelta,
   PendingSentenceContext,
   SentenceSource,
+  TomeshelfExcerptSource,
+  TomeshelfExcerptResult,
   SentenceWordRequest,
   WordData,
 } from '@/types'
@@ -166,6 +168,21 @@ export interface BackgroundExchanges {
       }
     >,
     SentencePinReply
+  >
+  pinnedExcerptResult: Exchange<
+    ByType<'pinnedExcerptResult', {
+      tabId: number
+      frameId: number
+      documentId: string
+      binding: string
+      key: string
+      retry: boolean
+    }>,
+    TomeshelfExcerptResult
+  >
+  pinnedExcerptInvalidated: Exchange<
+    ByType<'pinnedExcerptInvalidated', { captureId: string }>,
+    Acknowledged
   >
   recordPageWordLookup: Exchange<
     ByType<
@@ -492,6 +509,14 @@ export interface ContentExchanges {
     ByAction<'locateSentence', { source: SentenceSource }>,
     Acknowledged
   >
+  beginPinnedExcerpt: Exchange<
+    ByAction<'beginPinnedExcerpt', { source: TomeshelfExcerptSource; key: string }>,
+    boolean
+  >
+  pinnedExcerptResult: Exchange<
+    ByAction<'pinnedExcerptResult', { key: string; binding: string; retry: boolean }>,
+    TomeshelfExcerptResult
+  >
   dismissPagePopover: Exchange<ByAction<'dismissPagePopover'>, Acknowledged>
   stopPronunciation: Exchange<
     ByAction<'stopPronunciation', { tabId?: number; requestId?: string }>,
@@ -642,7 +667,7 @@ export interface ReadingDocument {
 
 export type SentencePinSession = { owner: string; binding: string }
 export type SentencePinReply =
-  | { ok: true; pinId: string }
+  | { ok: true; pinId: string; excerpt?: true }
   | { ok: false; code: 'pin-limit' | 'write-failed' | 'disabled' | 'unavailable' | 'signed-out' }
 
 // --- A request's name and its response -------------------------------------
@@ -685,6 +710,8 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'locateSentence',
   'getSentencePinSession',
   'pinSentence',
+  'pinnedExcerptResult',
+  'pinnedExcerptInvalidated',
   'getExplanationLanguage',
   'recordPageWordLookup',
   'recordReadingPosition',
@@ -727,6 +754,8 @@ export const CONTENT_MESSAGE_NAMES = [
   'dismissPagePopover',
   'stopPronunciation',
   'locateSentence',
+  'beginPinnedExcerpt',
+  'pinnedExcerptResult',
   'panelWordLookup',
   'captureGrantActivation',
   'activateLearningMode',

@@ -552,6 +552,31 @@ describe('pinned sentences', () => {
     expect(chrome.storage.local.set).not.toHaveBeenCalled()
   })
 
+  it('sends no reader request for a pin confirmed after the ENX login changes', async () => {
+    startClerkSession()
+    const { binding } = await send({ type: 'getSentencePinSession' }, 1, panelSender)
+    const base = capturedSource()
+    const response = deferred<ReturnType<typeof reply>>()
+    global.fetch = jest.fn().mockReturnValueOnce(response.promise)
+    const pending = send({
+      type: 'pinSentence', binding, requestId: pinId, sentence: base.anchor.sentence,
+      source: { ...base, readerExcerpt: {
+        binding, captureId: 'capture', bookId: 'book', document: 1, render: 2,
+        range: { start: { block: 1, offset: 2 }, end: { block: 1, offset: 24 } },
+      } },
+    }, 1, panelSender)
+    await jest.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    clerkSessionId = 'clerk-session-b'
+    await emitSessionChange()
+    response.resolve(reply(200, { id: pinId }))
+
+    expect(await pending).toEqual({ ok: false, code: 'signed-out' })
+    expect(chrome.tabs.sendMessage).not.toHaveBeenCalledWith(
+      1, expect.objectContaining({ action: 'beginPinnedExcerpt' }), expect.anything()
+    )
+  })
+
   it.each([
     [
       'wrong panel URL',

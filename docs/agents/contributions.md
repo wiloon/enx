@@ -48,6 +48,12 @@
 
 **Lesson** — Check account deletion state and the per-book cap in the same SQLite write transaction as pin creation. A request that authenticated before deletion can still reach the writer after the purge commits.
 
+## 2027-01-01 — Tomeshelf excerpt acknowledgement (#2501)
+
+**Agent** — Codex
+
+**Lesson** — Re-verify the initiating ENX login binding after a reader acknowledgement wait. A routine Clerk token refresh can occur while the same login is waiting for Tomeshelf.
+
 ## 2026-12-28 — Side panel reading positions and pins (#2522)
 
 **Agent** — Codex

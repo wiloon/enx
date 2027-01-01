@@ -1,5 +1,6 @@
 import type { LocateTransaction } from '@/lib/sentenceLocate'
-import { isTomeshelfGenerator, tomeshelfBookId } from '@/lib/siteAdapters'
+import { tomeshelfBookId } from '@/lib/siteAdapters'
+import { tomeshelfArticle, tomeshelfPoint, tomeshelfRequestId } from './tomeshelfCoordinates'
 
 const RETRY_MS = 25
 const READER_LIFETIME_MS = 5000
@@ -17,16 +18,7 @@ function numbered(value: number) {
 }
 
 function coordinates(article: Element, range: Range) {
-  const start = range.startContainer
-  const element = start.parentElement?.closest('[data-tomeshelf-block]')
-  if (!element || element === article || !article.contains(element)) return null
-  const block = Number(element.getAttribute('data-tomeshelf-block'))
-  if (!numbered(block)) return null
-  const prefix = article.ownerDocument.createRange()
-  prefix.selectNodeContents(element)
-  prefix.setEnd(start, range.startOffset)
-  const offset = prefix.toString().length
-  return offset < (element.textContent?.length ?? 0) ? { block, offset } : null
+  return tomeshelfPoint(article, range.startContainer, range.startOffset, false)
 }
 
 function waitToRetry(signal: AbortSignal) {
@@ -67,8 +59,7 @@ export function captureTomeshelfLocate(
   doc: Document,
   abort: () => void
 ): (LocateTransaction & { interrupt(event: Event): void }) | undefined {
-  if (!isTomeshelfGenerator(doc)) return
-  const liveArticle = () => doc.getElementById('tomeshelf-content')
+  const liveArticle = () => tomeshelfArticle(doc)
   const candidate = liveArticle()
   if (
     candidate?.localName !== 'article' ||
@@ -101,7 +92,7 @@ export function captureTomeshelfLocate(
 
   function attempt() {
     if (!bookId) return
-    const requestId = crypto.getRandomValues(new Uint32Array(4)).join('-')
+    const requestId = tomeshelfRequestId()
     const started = performance.now()
     const acknowledge = (event: Event) => {
       const detail = (event as CustomEvent<Partial<Acknowledgement> | null>)
