@@ -12,8 +12,8 @@ import (
 	"enx-api/metrics"
 	"enx-api/referral"
 	"enx-api/referral/adapters"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	stripeSDK "github.com/stripe/stripe-go/v86"
 )

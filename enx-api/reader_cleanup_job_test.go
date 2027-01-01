@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"enx-api/reader"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 // ADR-022 Option A1: the cleanup job purges once as soon as it starts, so a

@@ -6,8 +6,8 @@ import (
 
 	"enx-api/config"
 	"enx-api/platform/clerktest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/golang-jwt/jwt/v5"
 )

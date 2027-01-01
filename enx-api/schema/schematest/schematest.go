@@ -1,5 +1,5 @@
-// Package sqlitextest gives tests a database handle.
-package sqlitextest
+// Package schematest gives tests a database handle.
+package schematest
 
 import (
 	"context"

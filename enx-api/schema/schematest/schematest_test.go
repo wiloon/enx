@@ -1,10 +1,10 @@
-package sqlitextest_test
+package schematest_test
 
 import (
 	"testing"
 
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
 )
@@ -23,8 +23,8 @@ func databaseFile(t *testing.T, db *gorm.DB) string {
 }
 
 func TestOpenGivesEachCallItsOwnMigratedDatabase(t *testing.T) {
-	first := sqlitextest.Open(t)
-	second := sqlitextest.Open(t)
+	first := schematest.Open(t)
+	second := schematest.Open(t)
 
 	if a, b := databaseFile(t, first), databaseFile(t, second); a == b {
 		t.Fatalf("both handles use %s", a)
@@ -38,11 +38,11 @@ func TestOpenGivesEachCallItsOwnMigratedDatabase(t *testing.T) {
 }
 
 func TestOpenRestoresThePreviousGlobalAndClosesTheHandle(t *testing.T) {
-	before := sqlitextest.Open(t)
+	before := schematest.Open(t)
 
 	var inner *gorm.DB
 	t.Run("opens another", func(t *testing.T) {
-		inner = sqlitextest.Open(t)
+		inner = schematest.Open(t)
 	})
 
 	if sqlitex.DB != before {

@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"enx-api/billing/credit"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 // The checkout handlers answer 401 for a signed-in id with no user row and

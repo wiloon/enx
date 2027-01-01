@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"enx-api/utils/sqlitex/sqlitextest"
+	sqlitextest "enx-api/schema/schematest"
 )
 
 // Balance is the pre-call affordability check for token-metered features

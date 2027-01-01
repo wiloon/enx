@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"enx-api/billing/credit"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 // startJob runs a periodic job in the background and stops it when the test

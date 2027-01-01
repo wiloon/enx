@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"enx-api/billing/credit"
-	"enx-api/utils/sqlitex/sqlitextest"
+	sqlitextest "enx-api/schema/schematest"
 
 	"gorm.io/gorm"
 )

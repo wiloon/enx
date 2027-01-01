@@ -23,8 +23,8 @@ import (
 	"enx-api/platform/logger"
 	"enx-api/repo"
 	"enx-api/schema"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"

@@ -8,8 +8,8 @@ import (
 	"enx-api/dictionary"
 	"enx-api/ecdict"
 	"enx-api/ecdict/ecdicttest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"

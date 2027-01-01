@@ -38,7 +38,7 @@ func seedSubscription(t *testing.T, db *gorm.DB, userID, customerID, subscriptio
 }
 
 // testUsers is the production user lookups over the test database in
-// sqlitex.DB (set by sqlitextest.Open).
+// sqlitex.DB (set by schematest.Open).
 func testUsers() *accountadapters.Users { return accountadapters.NewUsers(sqlitex.DB, nil) }
 
 func newTestBillingHandler(ledger *credit.Ledger, sc *stripeSDK.Client, frontend string, stripe config.Stripe) *Handler {

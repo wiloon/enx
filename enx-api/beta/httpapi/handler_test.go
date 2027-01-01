@@ -14,8 +14,8 @@ import (
 	"enx-api/beta"
 	"enx-api/beta/adapters"
 	"enx-api/beta/httpapi"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"

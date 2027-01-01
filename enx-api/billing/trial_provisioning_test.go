@@ -12,8 +12,8 @@ import (
 	"enx-api/account"
 	accountadapters "enx-api/account/adapters"
 	"enx-api/billing/credit"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
 )

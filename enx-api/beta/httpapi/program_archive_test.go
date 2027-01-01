@@ -11,8 +11,8 @@ import (
 
 	"enx-api/beta"
 	"enx-api/beta/adapters"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
 )

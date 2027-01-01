@@ -13,8 +13,8 @@ import (
 	"enx-api/account"
 	"enx-api/account/adapters"
 	"enx-api/platform/logger"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
