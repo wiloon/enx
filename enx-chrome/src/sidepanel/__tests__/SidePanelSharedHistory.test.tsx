@@ -370,6 +370,18 @@ describe('SidePanel shared history (ADR-090)', () => {
   const pinButton = (root: HTMLElement) =>
     within(root).findByRole('button', { name: 'Pin', exact: true })
 
+  const holdFirstPinReply = () => {
+    process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+    const held = deferred<unknown>()
+    mockSendMessage.mockImplementation(async message => {
+      if (message.type === 'getSentencePinSession') return { owner: 'user-a', binding: 'login' }
+      if (message.type === 'pinSentence') return pinRequests().length === 1
+        ? held.promise : { ok: true, pinId: serverPinId }
+      return { success: true, chinese: '译文' }
+    })
+    return held
+  }
+
   it('waits for the current login before showing pin controls or feedback', async () => {
     process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
     const initial = deferred<SentencePinSession>()
@@ -410,13 +422,7 @@ describe('SidePanel shared history (ADR-090)', () => {
   })
 
   it('restores Pinned when the save reply arrives between Clear and Undo', async () => {
-    process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
-    const held = deferred<unknown>()
-    mockSendMessage.mockImplementation(async message => {
-      if (message.type === 'getSentencePinSession') return { owner: 'user-a', binding: 'login' }
-      if (message.type === 'pinSentence') return held.promise
-      return { success: true, chinese: '译文' }
-    })
+    const held = holdFirstPinReply()
     const { root } = await mountLoadedSentence()
     const panel = within(root)
     fireEvent.click(await pinButton(root))
@@ -432,14 +438,7 @@ describe('SidePanel shared history (ADR-090)', () => {
   it.each(['unusable reply', 'abandoned request', 'new source claim'])(
     'shares one retained save and handles a %s',
     async recovery => {
-      process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
-      const held = deferred<unknown>()
-      mockSendMessage.mockImplementation(async message => {
-        if (message.type === 'getSentencePinSession') return { owner: 'user-a', binding: 'login' }
-        if (message.type === 'pinSentence') return pinRequests().length === 1
-          ? held.promise : { ok: true, pinId: serverPinId }
-        return { success: true, chinese: '译文' }
-      })
+      const held = holdFirstPinReply()
       const first = await mountLoadedSentence()
       const second = mountPanel()
       const a = await pinButton(first.root)
