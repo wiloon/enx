@@ -358,6 +358,16 @@ const startClerkSession = () => {
   Object.assign(config.auth, { provider: 'clerk' })
   clerkSessionId = 'clerk-session-a'
 }
+const holdClerkObservation = async () => {
+  const client = await createClient.mock.results[0].value
+  const checking = deferred<void>()
+  const observation = deferred<'present'>()
+  jest.spyOn(client, 'classifySession').mockImplementationOnce(() => {
+    checking.resolve()
+    return observation.promise
+  })
+  return { checking: checking.promise, finish: () => observation.resolve('present') }
+}
 const bindRecording = async () => {
   positionSession = (await send({ type: 'learningAccess' })).positionSession
   expect(positionSession).toEqual(expect.any(String))
@@ -588,6 +598,75 @@ describe('pinned sentences', () => {
         { documentId: base.documentId, frameId: base.frameId }
       )
     }
+  })
+
+  it.each([
+    ['refreshes', 'clerk-session-a', true],
+    ['changes', 'clerk-session-b', false],
+  ] as const)('waits before dispatch when the Clerk session %s during the handoff check', async (_event, sessionId, dispatch) => {
+    startClerkSession()
+    const { binding } = await send({ type: 'getSentencePinSession' }, 1, panelSender)
+    const source = {
+      ...capturedSource(),
+      readerExcerpt: {
+        binding, captureId: 'capture', bookId: 'book', document: 1, render: 2,
+        range: { start: { block: 1, offset: 2 }, end: { block: 1, offset: 24 } },
+      },
+    }
+    const response = deferred<ReturnType<typeof reply>>()
+    global.fetch = jest.fn().mockReturnValueOnce(response.promise)
+    jest.mocked(chrome.tabs.sendMessage).mockResolvedValue(true)
+    const pending = pin(source)
+    await jest.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    const observation = await holdClerkObservation()
+    response.resolve(reply(200, { id: pinId }))
+    await observation.checking
+    clerkSessionId = sessionId
+    await emitSessionChange()
+    observation.finish()
+
+    expect(await pending).toEqual(dispatch ? { ok: true, pinId, excerpt: true } : { ok: true, pinId })
+    const handoffs = jest.mocked(chrome.tabs.sendMessage).mock.calls.filter(
+      ([, message]) => message.action === 'beginPinnedExcerpt'
+    )
+    expect(handoffs).toHaveLength(dispatch ? 1 : 0)
+  })
+
+  it.each([
+    ['refreshes', 'clerk-session-a', 'retry'],
+    ['changes', 'clerk-session-b', null],
+  ] as const)('waits for the reader result check when the Clerk session %s', async (_event, sessionId, expected) => {
+    startClerkSession()
+    const { binding } = await send({ type: 'getSentencePinSession' }, 1, panelSender)
+    const { tabId, documentId, frameId } = capturedSource()
+    const reader = deferred<'retry'>()
+    jest.mocked(chrome.tabs.sendMessage).mockReturnValueOnce(reader.promise)
+    const pending = send({
+      type: 'pinnedExcerptResult', tabId, documentId, frameId, binding, key: pinId, retry: false,
+    }, 1, panelSender)
+    await jest.advanceTimersByTimeAsync(0)
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(tabId, {
+      action: 'pinnedExcerptResult', key: pinId, binding, retry: false,
+    }, { documentId, frameId })
+
+    const observation = await holdClerkObservation()
+    reader.resolve('retry')
+    await observation.checking
+    clerkSessionId = sessionId
+    const nextClient = deferred<AuthClient>()
+    createClient.mockReturnValueOnce(nextClient.promise)
+    const refresh = emitSessionChange()
+    observation.finish()
+    const received = jest.fn()
+    void pending.then(received)
+    await jest.advanceTimersByTimeAsync(0)
+    expect(received).not.toHaveBeenCalled()
+
+    nextClient.resolve({ ...fakeSession('user-a'), sessionId: () => sessionId })
+    await refresh
+    expect(await pending).toBe(expected)
   })
 
   it.each([

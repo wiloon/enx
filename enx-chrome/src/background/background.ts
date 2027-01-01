@@ -777,6 +777,19 @@ const capturePositionDelivery = (binding: string) => {
   return { subject, current, receivedCurrent }
 }
 
+// An admitted excerpt follows its login binding across cookie refreshes.
+// If another observation starts while we wait, check the settled session again.
+const settledPositionSubject = async (binding: string): Promise<string | null> => {
+  for (;;) {
+    const generation = sessionGeneration
+    const owner = await signedInUserId()
+    if (generation === sessionGeneration) {
+      const session = confirmedPositionSession
+      return session?.binding === binding && session?.owner === owner ? owner : null
+    }
+  }
+}
+
 // API request helper
 export const makeApiRequest = async (
   endpoint: string,
@@ -1724,7 +1737,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }
           const reader = source.readerExcerpt
           if (reader && reader.binding === request.binding &&
-              await capturePositionDelivery(request.binding).subject() === owner) {
+              await settledPositionSubject(request.binding) === owner) {
             const { documentId, frameId } = request.source
             const started = await sendToTab(tabId, {
               action: 'beginPinnedExcerpt', source: reader, key: request.requestId,
@@ -1739,14 +1752,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           const { tabId, documentId, frameId, binding, key, retry } = request
           if (tabId !== senderPanelTab(sender) || !hasCapturedSentenceDocument(request) ||
               !isServerPinId(key)) return null
-          if (!(await canUseOwningPanel(tabId, sender)) ||
-              !(await capturePositionDelivery(binding).subject())) return null
+          if (!(await canUseOwningPanel(tabId, sender))) return null
+          const owner = await settledPositionSubject(binding)
+          if (!owner) return null
           const result = await sendToTab(tabId, {
             action: 'pinnedExcerptResult', key, binding, retry,
           }, { documentId, frameId }).catch(() => null)
-          // A Clerk token refresh can arrive during the acknowledgement wait.
-          // Reverify the initiating login binding against the settled session.
-          return result && await capturePositionDelivery(binding).subject() ? result : null
+          return result && await settledPositionSubject(binding) === owner ? result : null
         }
 
         case 'pinnedExcerptInvalidated':
