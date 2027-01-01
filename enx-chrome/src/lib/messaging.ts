@@ -49,30 +49,37 @@ export const sendToBackgroundFromPage = <Request extends BackgroundRequest>(
     success: false,
     error: 'No response',
   }
+  const lookupFailed: PageSendFailure = {
+    success: false,
+    error: LOOKUP_FAILED_MESSAGE,
+  }
   // An orphaned script's runtime has lost its id before any call throws.
   if (!runtime?.id) return Promise.resolve(extensionUpdated)
 
-  return new Promise<unknown>(resolve => {
-    try {
-      runtime.sendMessage(request, (response?: unknown) => {
-        if (!response) {
-          resolve(
-            isExtensionContextInvalidated(runtime.lastError?.message)
-              ? extensionUpdated
-              : noResponse
-          )
-          return
-        }
-        resolve(response)
-      })
-    } catch (error) {
-      resolve(
-        isExtensionContextInvalidated(error)
-          ? extensionUpdated
-          : { success: false, error: LOOKUP_FAILED_MESSAGE }
-      )
+  return new Promise<BackgroundResponseOf<Request> | PageSendFailure>(
+    resolve => {
+      try {
+        runtime.sendMessage<Request, BackgroundResponseOf<Request> | undefined>(
+          request,
+          response => {
+            if (!response) {
+              resolve(
+                isExtensionContextInvalidated(runtime.lastError?.message)
+                  ? extensionUpdated
+                  : noResponse
+              )
+              return
+            }
+            resolve(response)
+          }
+        )
+      } catch (error) {
+        resolve(
+          isExtensionContextInvalidated(error) ? extensionUpdated : lookupFailed
+        )
+      }
     }
-  }) as Promise<BackgroundResponseOf<Request> | PageSendFailure>
+  )
 }
 
 // To a tab's content script: every frame, or one frame with `options`.

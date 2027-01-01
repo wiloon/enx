@@ -12,7 +12,11 @@ import {
   type ContentMessageHandler,
   type ContentMessageHandlers,
 } from '@/lib/contentMessageRouter'
-import { sendToBackground, sendToTab } from '@/lib/messaging'
+import {
+  sendToBackground,
+  sendToBackgroundFromPage,
+  sendToTab,
+} from '@/lib/messaging'
 
 export const undeclaredMessagesDoNotCompile = () => {
   // @ts-expect-error -- not a declared message
@@ -36,6 +40,16 @@ export const aResponseBelongsToItsRequest = () =>
     // @ts-expect-error -- this request's response has no `success`
     void reply.success
     return reply.access
+  })
+
+export const aPageSendReplyBelongsToItsRequest = () =>
+  sendToBackgroundFromPage({ type: 'learningAccess' }).then(reply => {
+    if ('access' in reply) {
+      // @ts-expect-error -- learningAccess reply has no `autoEnable`
+      void reply.autoEnable
+      return reply.access
+    }
+    return reply.error
   })
 
 export const contentHandlersMustMatchTheContract = (
