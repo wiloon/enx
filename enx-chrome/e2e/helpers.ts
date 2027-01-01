@@ -503,6 +503,25 @@ export async function clickWordAndWaitForPopup(page: Page, wordIndex = 0) {
   await page.locator('#enx-anchored-overlay').waitFor()
 }
 
+type MockWordData = Partial<{
+  // Set it to have the lookup counted: the client then sends
+  // POST /api/me/word-lookups, recorded for wordLookupPosts().
+  Id: string
+  Key: string
+  English: string
+  Pronunciation: string
+  Chinese: string
+  LoadCount: number
+  Known: boolean
+  WordType: number
+  Origin: string
+  ExplanationLanguage: 'zh-Hans' | 'en'
+  Senses: { pos: string; gloss: string; example?: string }[]
+  LemmaNote: string
+  PronunciationUS: string
+  PronunciationUK: string
+}>
+
 /**
  * Stub the extension's backend API calls so tests don't depend on a real
  * enx-api backend or a valid Clerk session.
@@ -517,24 +536,8 @@ export async function clickWordAndWaitForPopup(page: Page, wordIndex = 0) {
 export async function mockBackendFetch(
   context: BrowserContext,
   options: {
-    wordData?: Partial<{
-      // Set it to have the lookup counted: the client then sends
-      // POST /api/me/word-lookups, recorded for wordLookupPosts().
-      Id: string
-      Key: string
-      English: string
-      Pronunciation: string
-      Chinese: string
-      LoadCount: number
-      Known: boolean
-      WordType: number
-      Origin: string
-      ExplanationLanguage: 'zh-Hans' | 'en'
-      Senses: { pos: string; gloss: string; example?: string }[]
-      LemmaNote: string
-      PronunciationUS: string
-      PronunciationUK: string
-    }>
+    wordData?: MockWordData
+    dictionaryEntries?: Record<string, MockWordData & { Word?: string }>
     /**
      * The GET /api/me/review-words answer, as [english, queryCount] pairs
      * (ADR-069). Defaults to FIXTURE_REVIEW_WORDS, each looked up
@@ -615,6 +618,7 @@ export async function mockBackendFetch(
   await sw.evaluate(
     ({
       wordData,
+      dictionaryEntries,
       reviewWords,
       holdSentenceTranslation,
       translateFails,
@@ -798,6 +802,7 @@ export async function mockBackendFetch(
                 Status: 'found',
                 ...wordData,
                 English: word,
+                ...dictionaryEntries?.[word],
                 ...(answered ? { ExplanationLanguage: answered } : {}),
               }))
             ),
@@ -912,6 +917,7 @@ export async function mockBackendFetch(
     },
     {
       wordData,
+      dictionaryEntries: options.dictionaryEntries,
       reviewWords,
       holdSentenceTranslation,
       translateFails,

@@ -1,4 +1,5 @@
 import { WordData } from '@/types'
+import { wordBeforeEnDash } from '@/lib/dictionaryPrefixes'
 import {
   keepsLineBreak,
   NUMBERED_MARKER,
@@ -114,19 +115,11 @@ export class WordProcessor {
       .replace(this.WORD_PATTERNS.htmlTag, ' ')
       .replace(this.WORD_PATTERNS.htmlEntity, ' ')
 
-    const words = cleanText.match(this.WORD_PATTERNS.contractedWord) || []
-
-    return words
-      .map(word => word.trim())
-      .filter(word => {
-        return (
-          word.length > 0 &&
-          word.length <= 50 &&
-          !/^\d+$/.test(word) &&
-          /[a-zA-Z]/.test(word)
-        )
-      })
-      .map(word => word.toLowerCase())
+    return Array.from(cleanText.matchAll(this.WORD_PATTERNS.contractedWord))
+      .filter(([word]) => word.length <= 50)
+      .map(({ 0: word, index }) =>
+        wordBeforeEnDash(word, cleanText, index + word.length).toLowerCase()
+      )
   }
 
   static isReviewable(wordData: WordData): boolean {
@@ -216,14 +209,14 @@ export class WordProcessor {
 
   // For the click-to-lookup path (ADR-011 Decision 2): given the caret
   // position from caretPositionFromPoint (a text node + character offset),
-  // return a Range spanning the whole word the caret is inside -- or null if
+  // return the lookup word and its page range, or null if
   // the caret isn't in a word, or sits inside an excluded subtree
   // (link / button / code / ...). Never touches the DOM.
-  static expandToWordRange(
+  static expandToWord(
     node: Node,
     offset: number,
     adapterExclusions: readonly string[] = []
-  ): Range | null {
+  ): { word: string; range: Range } | null {
     if (node.nodeType !== Node.TEXT_NODE) return null
     if (this.isInExcludedSubtree(node, undefined, adapterExclusions))
       return null
@@ -231,7 +224,17 @@ export class WordProcessor {
     const token = tokenizeWords(node.textContent || '').find(
       t => offset >= t.start && offset <= t.end
     )
-    return token ? this.rangeForToken(node, token) : null
+    return token
+      ? { word: token.word, range: this.rangeForToken(node, token) }
+      : null
+  }
+
+  static expandToWordRange(
+    node: Node,
+    offset: number,
+    adapterExclusions: readonly string[] = []
+  ): Range | null {
+    return this.expandToWord(node, offset, adapterExclusions)?.range ?? null
   }
 
   // ADR-025: single-Range highlight for "the sentence a word click just

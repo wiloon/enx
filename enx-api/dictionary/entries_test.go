@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // callLog is the order charges and resolutions happened in.
@@ -200,6 +201,62 @@ func TestEntriesLookUpUnicodeHyphensAsASCII(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Status != EntryFound || got[0].Result.ID != "compound" {
 		t.Fatalf("got %+v, want the compound entry", got)
+	}
+}
+
+func TestDictionaryLookupsKeepPrefixEntriesDistinct(t *testing.T) {
+	cases := []struct{ raw, normalized, key, gloss string }{
+		{"pre-", "pre-", "pre-", "Before"},
+		{"Post-", "Post-", "post-", "After"},
+		{"non-", "non-", "non-", "Absence"},
+		{"anti-", "anti-", "anti-", "Against"},
+		{"pre", "pre", "pre", "Standalone pre"},
+		{"well-", "well", "well", "In a good way"},
+	}
+	keys := make(map[string]WiktionaryRecords)
+	var requested []string
+	for _, tc := range cases {
+		keys[tc.key] = WiktionaryRecords{Entries: []WiktionaryEntry{entry("test", tc.gloss)}}
+		requested = append(requested, tc.raw)
+	}
+	svc, words, _, _ := newEnglishService(keys)
+	for _, tc := range cases {
+		words.seed("id-"+tc.key, Entry{English: tc.key, Chinese: "zh: " + tc.gloss})
+	}
+	entries := NewEntries(svc, &fakeMeter{}, nil, &fakeLookedUpWords{}, &fakeLanguages{})
+	anonymous := NewAnonymousLookups(svc, &fakeRate{}, NewMemoryIPDailyCounter(), newFakeDevices(), limits(100, 1000), func() time.Time { return anonNow })
+
+	for _, lang := range []Language{LanguageZhHans, LanguageEnglish} {
+		t.Run(string(lang), func(t *testing.T) {
+			check := func(got EntryResult, tc int) {
+				t.Helper()
+				want := cases[tc]
+				if got.Status != EntryFound || got.Word != want.normalized || got.Result.ID != "id-"+want.key {
+					t.Errorf("%s: got %+v, want %s with ID id-%s", want.raw, got, want.normalized, want.key)
+				}
+				res := got.Result
+				if lang == LanguageZhHans && res.Chinese != "zh: "+want.gloss ||
+					lang == LanguageEnglish && (res.Definition == nil || len(res.Definition.Senses) != 1 || res.Definition.Senses[0].Gloss != want.gloss) {
+					t.Errorf("%s: wrong definition: %+v", want.raw, res)
+				}
+			}
+			ctx := context.Background()
+			got, err := entries.Lookup(ctx, "u1", requested, lang)
+			if err != nil || len(got) != len(cases) {
+				t.Errorf("batch returned %d entries, want %d (error: %v)", len(got), len(cases), err)
+			} else {
+				for i, result := range got {
+					check(result, i)
+				}
+			}
+			for i, raw := range requested {
+				got, err := anonymous.Lookup(ctx, AnonymousRequest{DeviceID: deviceA, ClientIP: "203.0.113.7", Word: raw, Language: lang})
+				if err != nil {
+					t.Fatal(err)
+				}
+				check(got, i)
+			}
+		})
 	}
 }
 

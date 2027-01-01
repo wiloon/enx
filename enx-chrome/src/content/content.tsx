@@ -753,9 +753,12 @@ const currentPageFeedbackContext = () =>
     })
   )
 
-const showWordPopover = async (rawWord: string, reference: Range) => {
-  if (!rawWord || rawWord.trim() === '') return
-  const word = foldCompoundHyphens(rawWord)
+const showWordPopover = async (
+  rawWord: string,
+  reference: Range,
+  word = foldCompoundHyphens(rawWord)
+) => {
+  if (word.trim() === '') return
   recordSentenceOf(reference, rawWord)
   console.log('Showing overlay for word:', word)
 
@@ -1512,12 +1515,14 @@ const handleArticleClick = (event: Event) => {
   const { clientX, clientY } = event as MouseEvent
   const caret = caretFromPoint(clientX, clientY)
   if (!caret) return
-  const wordRange = WordProcessor.expandToWordRange(
+  const target = WordProcessor.expandToWord(
     caret.node,
     caret.offset,
     session?.lookupExclusions ?? []
   )
-  if (!wordRange || interactionRoot(wordRange) === null) return
+  if (!target) return
+  const { word, range: wordRange } = target
+  if (interactionRoot(wordRange) === null) return
   if (!pointInRange(wordRange, clientX, clientY)) return
   event.preventDefault()
   event.stopPropagation()
@@ -1525,7 +1530,7 @@ const handleArticleClick = (event: Event) => {
   // watermark (ADR-028 Decision 2). Recorded before the popover opens, so a
   // failed lookup still counts as "the user read this far".
   noteWordInteraction(wordRange)
-  showWordPopover(wordRange.toString(), wordRange)
+  showWordPopover(wordRange.toString(), wordRange, word)
 }
 
 // Hover sentence-translate button (ADR-068). Closures reach helpers declared
