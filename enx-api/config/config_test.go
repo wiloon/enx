@@ -108,6 +108,7 @@ func TestLoadDefaults(t *testing.T) {
 		{"rate-limit.burst", cfg.RateLimit.Burst, 60},
 		// ADR-076 Decision 5: all feedback kinds together, per user per UTC day.
 		{"feedback.daily-limit", cfg.Feedback.DailyLimit, 50},
+		{"review.free-daily-limit", cfg.Review.FreeDailyLimit, 10},
 		// ADR-095 Decision 5: starting values; the switch is on; an empty
 		// header means the connection's remote address.
 		{"anonymous-lookup.enabled", cfg.AnonymousLookup.Enabled, true},
@@ -308,6 +309,7 @@ var envVars = map[string]string{
 	"RATE_LIMIT_REQUESTS_PER_SECOND":                  "rate-limit.requests-per-second",
 	"RATE_LIMIT_BURST":                                "rate-limit.burst",
 	"FEEDBACK_DAILY_LIMIT":                            "feedback.daily-limit",
+	"REVIEW_FREE_DAILY_LIMIT":                         "review.free-daily-limit",
 	"ANONYMOUS_LOOKUP_ENABLED":                        "anonymous-lookup.enabled",
 	"ANONYMOUS_LOOKUP_DEVICE_DAILY_LIMIT":             "anonymous-lookup.device-daily-limit",
 	"ANONYMOUS_LOOKUP_IP_DAILY_LIMIT":                 "anonymous-lookup.ip-daily-limit",
@@ -640,6 +642,16 @@ func TestLoadRejects(t *testing.T) {
 			name:    "negative daily feedback limit",
 			env:     map[string]string{"FEEDBACK_DAILY_LIMIT": "-5"},
 			wantErr: "feedback.daily-limit must be positive",
+		},
+		{
+			name:    "zero free review limit",
+			env:     map[string]string{"REVIEW_FREE_DAILY_LIMIT": "0"},
+			wantErr: "review.free-daily-limit must be positive",
+		},
+		{
+			name:    "negative free review limit",
+			env:     map[string]string{"REVIEW_FREE_DAILY_LIMIT": "-1"},
+			wantErr: "review.free-daily-limit must be positive",
 		},
 		{
 			name:    "zero anonymous device daily limit",

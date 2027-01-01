@@ -23,13 +23,17 @@ type fakeService struct {
 	answered   []string
 }
 
-func (f *fakeService) Candidates(context.Context, string) ([]review.Candidate, error) {
-	return f.candidates, nil
+func (f *fakeService) Candidates(_ context.Context, _ string, dailyLimit int) ([]review.Candidate, *review.Allowance, error) {
+	var allowance *review.Allowance
+	if dailyLimit > 0 {
+		allowance = &review.Allowance{DailyLimit: dailyLimit, Remaining: dailyLimit}
+	}
+	return f.candidates, allowance, nil
 }
 
-func (f *fakeService) Answer(_ context.Context, _, wordID string, _ review.Rating) (time.Time, error) {
+func (f *fakeService) Answer(_ context.Context, _, wordID string, _ review.Rating, _ int) (review.AnswerResult, error) {
 	f.answered = append(f.answered, wordID)
-	return f.due, f.answerErr
+	return review.AnswerResult{Due: f.due}, f.answerErr
 }
 
 type stubLanguages struct {
@@ -84,6 +88,10 @@ func (unknownTier) TopupBalance(context.Context, string) (int64, error) { return
 func serve(t *testing.T, h *Handler, userID, method, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
+	return reviewRequest(reviewRouter(h, userID), method, path, body)
+}
+
+func reviewRouter(h *Handler, userID string) *gin.Engine {
 	r := gin.New()
 	r.Use(func(c *gin.Context) {
 		if userID != "" {
@@ -92,6 +100,10 @@ func serve(t *testing.T, h *Handler, userID, method, path, body string) *httptes
 	})
 	r.GET("/api/me/review/session", h.Session)
 	r.POST("/api/me/review/answers", h.Answer)
+	return r
+}
+
+func reviewRequest(r http.Handler, method, path, body string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	if body != "" {
@@ -102,7 +114,7 @@ func serve(t *testing.T, h *Handler, userID, method, path, body string) *httptes
 }
 
 func sessionHandler(svc *fakeService, resolve *recordingResolver, languages stubLanguages, tiers dictionary.QuotaTierSource) *Handler {
-	return NewHandler(svc, resolve, languages, tiers)
+	return NewHandler(svc, resolve, languages, tiers, 10)
 }
 
 func TestSessionReturnsCardsForAPaidUser(t *testing.T) {
@@ -135,30 +147,9 @@ func TestSessionReturnsCardsForAPaidUser(t *testing.T) {
 	}
 }
 
-func TestSessionRefusesAFreeUser(t *testing.T) {
+func TestSessionReturnsAnEmptyQueueWithItsFreeAllowance(t *testing.T) {
 	h := sessionHandler(&fakeService{}, &recordingResolver{}, stubLanguages{lang: dictionary.LanguageZhHans}, freeTier{})
-
-	w := serve(t, h, "u1", http.MethodGet, "/api/me/review/session", "")
-
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("status %d, want 403", w.Code)
-	}
-	var body map[string]any
-	_ = json.Unmarshal(w.Body.Bytes(), &body)
-	if body["code"] != "not_entitled" {
-		t.Fatalf("body %+v", body)
-	}
-}
-
-func TestSessionAllowsAnUnknownTier(t *testing.T) {
-	svc := &fakeService{}
-	h := sessionHandler(svc, &recordingResolver{}, stubLanguages{lang: dictionary.LanguageZhHans}, unknownTier{})
-
-	w := serve(t, h, "u1", http.MethodGet, "/api/me/review/session", "")
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("status %d body %s, want 200", w.Code, w.Body)
-	}
+	assertSessionJSON(t, h, `{"cards":[],"ready":0,"dailyLimit":10,"remaining":10}`)
 }
 
 func TestSessionSkipsUnresolvedWordsAndUsesTheUsersLanguage(t *testing.T) {
@@ -213,17 +204,6 @@ func TestAnswerReturnsDueForAPaidUser(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &body)
 	if body["wordId"] != "w1" || body["due"] != "2026-12-13T09:00:00Z" {
 		t.Fatalf("body %+v", body)
-	}
-}
-
-func TestAnswerRefusesAFreeUser(t *testing.T) {
-	svc := &fakeService{}
-	h := sessionHandler(svc, &recordingResolver{}, stubLanguages{}, freeTier{})
-
-	w := serve(t, h, "u1", http.MethodPost, "/api/me/review/answers", `{"wordId":"w1","rating":"good"}`)
-
-	if w.Code != http.StatusForbidden || len(svc.answered) != 0 {
-		t.Fatalf("status %d answered %v, want 403 and none", w.Code, svc.answered)
 	}
 }
 
