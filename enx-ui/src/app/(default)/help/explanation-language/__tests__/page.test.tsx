@@ -53,19 +53,31 @@ it('distinguishes the temporary website switch from the account setting', () => 
   )
 })
 
-it('distinguishes English word lookups from new and existing side panel explanations in the store extension', () => {
+it('explains temporary and saved languages in the extension', () => {
   render(<ExplanationLanguageHelpPage />)
-  const extension = within(
-    screen.getByRole('region', { name: /Chrome Web Store extension/ })
+  const extension = within(screen.getByRole('region', { name: /extension/i }))
+  expect(extension.getByText('中 / EN').closest('p')).toHaveTextContent(
+    /Chinese and English definitions.*中 \/ EN.*current page only.*Reloading.*clears.*without saving/
   )
-  expect(extension.getByText(/sentence translation/)).toHaveTextContent(
-    /next request for a sentence translation or an in-context explanation uses your saved language.*stay signed in/
+  expect(extension.getByText(/switch back to/)).toHaveTextContent(
+    /signed in.*switch back to your saved language.*clears the temporary choice.*follows your account preference right away/
   )
+  expect(
+    extension.getByText('Translate sentence').closest('p')
+  ).toHaveTextContent(/uses your temporary choice.*saved language otherwise/)
   expect(extension.getByText(/Existing side panel cards/)).toHaveTextContent(
     'keep the text they already show'
   )
-  expect(extension.getByText(/word popover/)).toHaveTextContent(
-    /word popover only displays Chinese definitions.*With English selected, a new word lookup shows no definition\. A previously looked-up word may still show its Chinese definition/
+  expect(
+    extension.getByText('Always explain in English').closest('p')
+  ).toHaveTextContent(
+    /Sign in to save.*Always explain in English or Always explain in Chinese/
+  )
+  expect(extension.getByText('Options').closest('p')).toHaveTextContent(
+    /Options.*Explanations.*Explanation language.*Show explanation language switches.*account/
+  )
+  expect(extension.getByText(/In version 0\.7\.0/)).toHaveTextContent(
+    /In version 0\.7\.0, the word popover shows only Chinese definitions.*use the website/
   )
 })
 

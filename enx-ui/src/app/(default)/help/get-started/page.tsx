@@ -13,7 +13,7 @@ export default function GetStartedPage() {
           Get started with {SITE.name}
         </h1>
         <p className="text-lg text-muted-foreground">
-          Pin the icon, sign in and try your first word lookup.
+          Pin the icon and try your first word lookup.
         </p>
         <p>
           Need the extension first?{' '}
@@ -40,14 +40,22 @@ export default function GetStartedPage() {
       </section>
       <section aria-labelledby="sign-in" className="space-y-4">
         <h2 id="sign-in" className="text-xl font-semibold">
-          2. Sign in
+          2. Sign in or try reading without an account
         </h2>
         <p>
           Click the {SITE.name} icon in Chrome’s toolbar and choose{' '}
-          <strong>Sign in on the website</strong>. The Chrome Web Store build
-          opens catglish.com in a new tab. Finish signing in or create an
-          account there, then return to the extension. If the popup already
-          shows its reading controls, you’re signed in.
+          <strong>Sign in</strong>. If it opens the website, finish signing in
+          or create an account there, then reopen the popup.
+        </p>
+        <p>
+          If this browser has never signed in, you can choose{' '}
+          <strong>Read with {SITE.name}</strong> and look up words in the
+          dictionary up to a daily limit. If you’re signed out after using an
+          account on this browser, sign in again to continue reading.
+        </p>
+        <p>
+          In version 0.7.0, choose <strong>Sign in on the website</strong> and
+          finish signing in before turning on reading.
         </p>
       </section>
       <section aria-labelledby="enable" className="space-y-4">
@@ -73,13 +81,23 @@ export default function GetStartedPage() {
         </h2>
         <p>
           Click a word you don’t know in the sample article to see its
-          dictionary definition. Words you look up join your Word List so you
-          can return to them later.
+          dictionary definition. When you’re signed in, words you look up join
+          your Word List so you can return to them later.
         </p>
         <HelpScreenshot
           file="get-started/word-lookup.png"
-          caption="A word’s meaning shown beside the selected word in the sample article."
+          caption="The word popover beside the selected word in the sample article (version 0.7.0)."
         />
+        <p>
+          Without an account, your lookups aren’t saved. The Word List,{' '}
+          <strong>Know It</strong>, lookup highlighting, and sentence and phrase
+          translation all need an account.
+        </p>
+        <p>
+          Once signed in, choose <strong>Translate sentence</strong> in the word
+          popover to send the whole sentence to the side panel. In version
+          0.7.0, look for the <strong>Sentence translation</strong> icon.
+        </p>
         <p>
           On another supported English article, click the toolbar icon and
           choose <strong>Read with {SITE.name}</strong> again to start reading
