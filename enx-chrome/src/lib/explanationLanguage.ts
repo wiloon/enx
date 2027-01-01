@@ -213,10 +213,31 @@ export const createVisitLanguage = (
 
 // What the content script answers the side panel about the tab's current
 // language (ADR-147). Undefined: not a message about it.
-export const answerCurrentLanguageRequest = (
+export function answerCurrentLanguageRequest(
+  request: { action: 'getCurrentExplanationLanguage' },
+  visitLanguage: VisitLanguage
+): { explanationLanguage?: ExplanationLanguage; switchEnabled: boolean }
+export function answerCurrentLanguageRequest(
+  request: {
+    action: 'setCurrentExplanationLanguage'
+    explanationLanguage?: unknown
+  },
+  visitLanguage: VisitLanguage
+): { success: boolean }
+export function answerCurrentLanguageRequest(
   request: { action?: unknown; explanationLanguage?: unknown },
   visitLanguage: VisitLanguage
-): { explanationLanguage?: ExplanationLanguage; switchEnabled: boolean } | { success: boolean } | undefined => {
+):
+  | { explanationLanguage?: ExplanationLanguage; switchEnabled: boolean }
+  | { success: boolean }
+  | undefined
+export function answerCurrentLanguageRequest(
+  request: { action?: unknown; explanationLanguage?: unknown },
+  visitLanguage: VisitLanguage
+):
+  | { explanationLanguage?: ExplanationLanguage; switchEnabled: boolean }
+  | { success: boolean }
+  | undefined {
   if (request.action === 'getCurrentExplanationLanguage') {
     return {
       ...explanationLanguageField(visitLanguage.get()),

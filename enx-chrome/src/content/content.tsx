@@ -2351,34 +2351,34 @@ const activeLanguageChild = () => selectedSession?.ready && selectedSession.star
   ? selectedSession
   : undefined
 
-async function answerLanguageRequest<Request extends LanguageRequest>(
-  request: Request
-): Promise<ContentResponseOf<Request>> {
-  if (request.startup && (activeChild?.key !== childKey(request.startup) ||
-      !learningModeOwner.isCurrent(activeChild.token))) {
-    return undefined as ContentResponseOf<Request>
-  }
+const isStaleChildLanguageRequest = (startup?: SelectedStartup) =>
+  Boolean(
+    startup &&
+      (activeChild?.key !== childKey(startup) ||
+        !learningModeOwner.isCurrent(activeChild.token))
+  )
 
+async function relayLanguageRequest<Request extends LanguageRequest>(
+  request: Request,
+  retryOnAuthorityChange: boolean
+): Promise<
+  | { relayed: false }
+  | { relayed: true; reply: ContentResponseOf<Request>; documentId: string }
+> {
   for (let child = activeLanguageChild(); child; child = activeLanguageChild()) {
     const { target, startup } = child.startup.binding()
     if (!target) break
-    const forwarded = { ...request, startup }
-    const result = await child.startup.relay(target.documentId, forwarded)
-    const response = 'ok' in result && result.ok ? result.reply : undefined
-    if (request.action === 'setCurrentExplanationLanguage') {
-      return response as ContentResponseOf<Request>
-    }
-    if (child !== activeLanguageChild()) continue
-    return (
-      request.action === 'getCurrentExplanationLanguage'
-        ? { ...(response as object | undefined), documentId: target.documentId }
-        : response
+    const result = await child.startup.relay(target.documentId, {
+      ...request,
+      startup,
+    })
+    const reply = (
+      'ok' in result && result.ok ? result.reply : undefined
     ) as ContentResponseOf<Request>
+    if (retryOnAuthorityChange && child !== activeLanguageChild()) continue
+    return { relayed: true, reply, documentId: target.documentId }
   }
-  const local = request.action === 'refreshExplanationLanguagePreferences'
-    ? await refreshExplanationLanguagePreferences()
-    : answerCurrentLanguageRequest(request, visitLanguage)
-  return local as ContentResponseOf<Request>
+  return { relayed: false }
 }
 
 async function startSelectedChild(startup: SelectedStartup, requireSignedIn = false) {
@@ -2674,9 +2674,30 @@ const contentMessageHandlers: ContentMessageHandlers = {
     return { success: true }
   },
 
-  refreshExplanationLanguagePreferences: request => answerLanguageRequest(request),
-  getCurrentExplanationLanguage: request => answerLanguageRequest(request),
-  setCurrentExplanationLanguage: request => answerLanguageRequest(request),
+  refreshExplanationLanguagePreferences: async request => {
+    if (isStaleChildLanguageRequest(request.startup)) return undefined
+    const relayed = await relayLanguageRequest(request, true)
+    return relayed.relayed
+      ? relayed.reply
+      : refreshExplanationLanguagePreferences()
+  },
+
+  getCurrentExplanationLanguage: async request => {
+    if (isStaleChildLanguageRequest(request.startup)) return undefined
+    const relayed = await relayLanguageRequest(request, true)
+    if (relayed.relayed) {
+      return { ...relayed.reply, documentId: relayed.documentId }
+    }
+    return answerCurrentLanguageRequest(request, visitLanguage)
+  },
+
+  setCurrentExplanationLanguage: async request => {
+    if (isStaleChildLanguageRequest(request.startup)) return undefined
+    const relayed = await relayLanguageRequest(request, false)
+    return relayed.relayed
+      ? relayed.reply
+      : answerCurrentLanguageRequest(request, visitLanguage)
+  },
 
   getLearningModeStatus: () => {
     const targetLoss = selectedSession?.startup.recheck().targetLoss
