@@ -28,26 +28,9 @@ func execOnFile(t *testing.T, path string, statements ...string) {
 	sqlitefixture.Exec(t, db, statements...)
 }
 
-// legacyStatements reads a pre-cutover billing fixture as SQL statements.
-func legacyStatements(t *testing.T, name string) []string {
+func legacySQL(t *testing.T, name string) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "billing-legacy", name))
-	if err != nil {
-		t.Fatalf("read fixture: %v", err)
-	}
-	var lines []string
-	for _, line := range strings.Split(string(raw), "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "--") {
-			lines = append(lines, line)
-		}
-	}
-	var statements []string
-	for _, s := range strings.Split(strings.Join(lines, "\n"), ";") {
-		if s = strings.TrimSpace(s); s != "" {
-			statements = append(statements, s)
-		}
-	}
-	return statements
+	return sqlitefixture.SQLFile(t, filepath.Join("..", "..", "testdata", "billing-legacy", name))
 }
 
 // assertStartupRefusesUnchanged runs startup on path and expects it to
@@ -142,7 +125,7 @@ func TestReopeningACurrentDatabaseRestoresDroppedColumnsAndKeepsBillingState(t *
 
 func TestStartupRefusesALegacyBillingDatabaseBeforeChangingIt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
-	execOnFile(t, path, append(legacyStatements(t, "schema.sql"), legacyStatements(t, "subscribed.sql")...)...)
+	execOnFile(t, path, legacySQL(t, "schema.sql"), legacySQL(t, "subscribed.sql"))
 
 	assertStartupRefusesUnchanged(t, path)
 }

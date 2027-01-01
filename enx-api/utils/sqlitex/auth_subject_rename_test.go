@@ -185,16 +185,15 @@ func TestInitWithLogLevel_AmbiguousSubjectColumnsRefuseStartup(t *testing.T) {
 }
 
 func TestLegacyBillingFixtureStillUsesClerkUserID(t *testing.T) {
-	stmts := legacyStatements(t, "schema.sql")
-	joined := strings.Join(stmts, ";")
-	if !strings.Contains(joined, "clerk_user_id") {
+	ddl := legacySQL(t, "schema.sql")
+	if !strings.Contains(ddl, "clerk_user_id") {
 		t.Fatal("legacy billing schema lost clerk_user_id")
 	}
-	if strings.Contains(joined, "auth_subject") {
+	if strings.Contains(ddl, "auth_subject") {
 		t.Fatal("legacy billing schema must not use auth_subject")
 	}
 	path := filepath.Join(t.TempDir(), "legacy.db")
-	execOnFile(t, path, stmts...)
+	execOnFile(t, path, ddl)
 	assertStartupRefusesUnchanged(t, path)
 }
 

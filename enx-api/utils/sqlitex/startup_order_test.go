@@ -193,7 +193,7 @@ func TestInitWithLogLevel_PreCutoverRefusalPreservesHandleBytesAndLogs(t *testin
 
 	// Refusal: pre-cutover billing schema fails before opening the file for writes.
 	legacyPath := filepath.Join(t.TempDir(), "legacy.db")
-	execOnFile(t, legacyPath, append(legacyStatements(t, "schema.sql"), legacyStatements(t, "subscribed.sql")...)...)
+	execOnFile(t, legacyPath, legacySQL(t, "schema.sql"), legacySQL(t, "subscribed.sql"))
 
 	original := DB
 	sentinel := &gorm.DB{}

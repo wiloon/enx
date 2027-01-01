@@ -3,6 +3,7 @@ package sqlitefixture
 
 import (
 	"database/sql"
+	"os"
 	"regexp"
 	"testing"
 
@@ -30,6 +31,16 @@ func Exec(t *testing.T, db *gorm.DB, stmts ...string) {
 			t.Fatalf("%s: %v", s, err)
 		}
 	}
+}
+
+// SQLFile reads a fixture script for execution by SQLite.
+func SQLFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read SQL fixture %s: %v", path, err)
+	}
+	return string(data)
 }
 
 func Close(t *testing.T, db *gorm.DB) {
