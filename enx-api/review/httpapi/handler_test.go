@@ -60,7 +60,7 @@ func (r *recordingResolver) Resolve(_ context.Context, english, _ string, lang d
 	return dictionary.Result{English: english, Source: dictionary.SourceMiss}, nil
 }
 
-func (*recordingResolver) ReadEnglish(context.Context, string) (*dictionary.EnglishDefinition, error) {
+func (*recordingResolver) StoredEnglishFor(string) *dictionary.StoredEnglish {
 	panic("unexpected English dictionary read")
 }
 

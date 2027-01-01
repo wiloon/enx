@@ -25,7 +25,7 @@ type Service interface {
 // Resolver turns a candidate into a definition without metering.
 type Resolver interface {
 	Resolve(ctx context.Context, english, userID string, lang dictionary.Language) (dictionary.Result, error)
-	ReadEnglish(ctx context.Context, english string) (*dictionary.EnglishDefinition, error)
+	StoredEnglishFor(userID string) *dictionary.StoredEnglish
 }
 
 // Handler serves GET /api/me/review/session and POST /api/me/review/answers.
@@ -73,9 +73,13 @@ func (h *Handler) Session(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"success": false, "message": "Review is temporarily unavailable."})
 		return
 	}
+	var english *dictionary.StoredEnglish
+	if lang == dictionary.LanguageEnglish {
+		english = h.resolve.StoredEnglishFor(userID)
+	}
 	cards := make([]cardJSON, 0, len(candidates))
 	for _, cand := range candidates {
-		card, ok := h.sessionCard(c.Request.Context(), cand, userID, lang)
+		card, ok := h.sessionCard(c.Request.Context(), cand, userID, lang, english)
 		if ok {
 			cards = append(cards, card)
 		}
@@ -83,10 +87,10 @@ func (h *Handler) Session(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"cards": cards})
 }
 
-func (h *Handler) sessionCard(ctx context.Context, cand review.Candidate, userID string, lang dictionary.Language) (cardJSON, bool) {
+func (h *Handler) sessionCard(ctx context.Context, cand review.Candidate, userID string, lang dictionary.Language, english *dictionary.StoredEnglish) (cardJSON, bool) {
 	card := cardJSON{WordID: cand.WordID, English: cand.English}
 	if lang == dictionary.LanguageEnglish {
-		definition, err := h.resolve.ReadEnglish(ctx, cand.English)
+		definition, err := english.ReadForWord(ctx, cand.English, cand.WordID)
 		if err != nil || definition == nil || len(definition.Senses) == 0 {
 			return cardJSON{}, false
 		}

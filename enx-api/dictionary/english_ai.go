@@ -84,6 +84,16 @@ func (r *StoredEnglish) Read(ctx context.Context, wordID string) (*EnglishDefini
 	return r.s.storedEnglishAI(ctx, wordID)
 }
 
+// ReadForWord tries Wiktionary first and reads the stored English AI
+// definition by word ID only on a miss. It never creates a word or calls a model.
+func (r *StoredEnglish) ReadForWord(ctx context.Context, english, wordID string) (*EnglishDefinition, error) {
+	definition, err := r.s.ReadEnglish(ctx, english)
+	if err != nil || definition != nil {
+		return definition, err
+	}
+	return r.Read(ctx, wordID)
+}
+
 // findEnglishAI is the first-lookup read of a stored English AI row: only for
 // a user who may read them; a table read failure is SourceError. The read
 // writes nothing.

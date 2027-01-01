@@ -141,6 +141,46 @@ func TestEnglishSessionUsesWiktionaryWithTheCandidatesIdentity(t *testing.T) {
 		"senses":[{"pos":"verb","gloss":"to move","example":"Go home."}]}]}`)
 }
 
+type reviewAIAccess bool
+
+func (allowed reviewAIAccess) CanUseAI(context.Context, string) (bool, error) {
+	return bool(allowed), nil
+}
+
+func TestEnglishSessionOnlyUsesStoredDefinitionsWithAIAccess(t *testing.T) {
+	setupSessionDB(t)
+	seedLiveWord(t, "w1", "cat", "猫")
+	seedLiveWord(t, "w2", "dog", "狗")
+	store := dictadapters.NewAIEnglishDefinitions(sqlitex.DB)
+	row := dictionary.EnglishAIRow{
+		WordID: "w1", Senses: []dictionary.Sense{{POS: "noun", Gloss: "a small domesticated mammal"}},
+	}
+	if inserted, err := store.Insert(context.Background(), row); err != nil || !inserted {
+		t.Fatalf("seed English definition: inserted %v, error %v", inserted, err)
+	}
+	svc := &fakeService{candidates: []review.Candidate{
+		{WordID: "w1", English: "cat"},
+		{WordID: "w2", English: "dog"},
+	}}
+
+	for _, tc := range []struct {
+		name    string
+		allowed reviewAIAccess
+		want    string
+	}{
+		{"allowed", true, `{"cards":[{"wordId":"w1","english":"cat","chinese":"","pronunciation":"",
+			"senses":[{"pos":"noun","gloss":"a small domesticated mammal"}]}]}`},
+		{"denied", false, `{"cards":[]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dict := dictionary.NewService(dictadapters.NewWords(sqlitex.DB), dictadapters.Ecdict{}, tc.allowed, reviewWiktionary{})
+			dict.UseEnglishAI(store)
+			h := NewHandler(svc, dict, stubLanguages{lang: dictionary.LanguageEnglish}, paidTier{})
+			assertSessionJSON(t, h, tc.want)
+		})
+	}
+}
+
 func TestAnswerThroughTheStoreSchedulesEasyInSixteenDays(t *testing.T) {
 	setupSessionDB(t)
 	at := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
