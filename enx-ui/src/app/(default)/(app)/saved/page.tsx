@@ -6,9 +6,30 @@ import { Bookmark, Trash2 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { apiService } from '@/services/api'
+import { apiErrorMessage } from '@/lib/apiErrors'
 import type { SavedPage } from '@/types'
 import { AppDestinations } from '../../../../../messages/en.json'
 import PageHeader from '@/components/app/PageHeader'
+
+const loadError = 'Failed to load saved links'
+
+function savedLinkError(message: string): string {
+  if (message === 'saved page not found') return 'Saved link not found'
+
+  for (const [legacy, updated] of [
+    ['Could not load saved pages.', 'Could not load saved links.'],
+    ['Could not delete the page.', 'Could not delete the link.'],
+  ] as const) {
+    // Match the legacy sentence with or without the API client's support hint.
+    if (
+      message === legacy ||
+      message === apiErrorMessage(500, { message: legacy })
+    ) {
+      return updated + message.slice(legacy.length)
+    }
+  }
+  return message
+}
 
 // Links saved from the extension popup (ADR-032): URL and
 // title only, newest first.
@@ -22,7 +43,7 @@ export default function SavedPagesPage() {
     queryFn: async () => {
       const resp = await apiService.listSavedPages()
       if (resp.success && resp.data) return resp.data.pages
-      throw new Error(resp.error || 'Failed to load saved pages')
+      throw new Error(savedLinkError(resp.error || loadError))
     },
   })
 
@@ -32,7 +53,7 @@ export default function SavedPagesPage() {
     const resp = await apiService.deleteSavedPage(id)
     setDeletingId(null)
     if (!resp.success) {
-      setActionError(resp.error || 'Failed to delete the page')
+      setActionError(savedLinkError(resp.error || 'Failed to delete the link'))
       return
     }
     queryClient.setQueryData<SavedPage[]>(['saved-pages'], (pages) =>
@@ -55,9 +76,7 @@ export default function SavedPagesPage() {
 
       {error && (
         <div className="py-8 text-center text-sm text-destructive">
-          {error instanceof Error
-            ? error.message
-            : 'Failed to load saved pages'}
+          {error instanceof Error ? error.message : loadError}
         </div>
       )}
 
