@@ -181,6 +181,7 @@ const (
 	authDisabled          = "account_disabled"
 	authAccountMissing    = "account_missing"
 	authEmailRequired     = "email_required"
+	authIdentityRequired  = "wechat_identity_required"
 )
 
 // AuthRejectedKey is the gin context key ClerkAuth sets to the outcome of a
@@ -278,6 +279,22 @@ func (v *ClerkVerifier) Auth(signIn SignInFunc, obs AuthObserver) gin.HandlerFun
 		user, err := signIn(c.Request.Context(), sub, profile)
 		if errors.Is(err, account.ErrTokenRevoked) {
 			reject(authTokenRevoked, "token revoked")
+			return
+		}
+		forbid := func(outcome, code, message string) {
+			observe(outcome, start)
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"success": false,
+				"code":    code,
+				"message": message,
+			})
+		}
+		if errors.Is(err, account.ErrIdentityDenied) {
+			forbid(authDisabled, "account_disabled", "This account has been disabled.")
+			return
+		}
+		if errors.Is(err, account.ErrWeChatIdentityRequired) {
+			forbid(authIdentityRequired, "wechat_identity_required", "A verified WeChat identity is required.")
 			return
 		}
 		if errors.Is(err, account.ErrAccountMissing) {

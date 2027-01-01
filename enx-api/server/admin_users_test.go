@@ -80,8 +80,8 @@ func TestE2E_AdminUsers_LoginUserID(t *testing.T) {
 	t.Run("Logto", func(t *testing.T) {
 		ts, issuer, _ := newLogtoTestServer(t, "nickname")
 		const subject = "logto-subject"
-		adminToken := signLogtoToken(t, issuer, adminSub, nil)
-		userToken := signLogtoToken(t, issuer, subject, jwt.MapClaims{"email": "", "nickname": "Pat"})
+		adminToken := signLogtoToken(t, issuer, adminSub, jwt.MapClaims{"wechat_unionid": "admin-union"})
+		userToken := signLogtoToken(t, issuer, subject, jwt.MapClaims{"email": "", "nickname": "Pat", "wechat_unionid": "logto-subject"})
 		assertAdminUserIdentity(t, ts.URL, adminToken, userToken, subject, "", "Pat")
 	})
 }

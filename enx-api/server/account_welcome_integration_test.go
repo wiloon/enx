@@ -230,7 +230,7 @@ func TestAccountWelcomeSkipsBlankLogtoEmailWithoutBackfill(t *testing.T) {
 	logtoConfig(e.cfg, issuer)
 	router := e.router()
 	for _, address := range []string{"   ", accountWelcomeEmail} {
-		token := issuer.Sign(t, jwt.MapClaims{"sub": "logto-welcome", "aud": "https://api.example", "client_id": "app-id", "email": address})
+		token := issuer.Sign(t, jwt.MapClaims{"sub": "logto-welcome", "aud": "https://api.example", "client_id": "app-id", "email": address, "wechat_unionid": "welcome-union"})
 		welcomeCall(t, router, http.MethodGet, "/api/me", token, http.StatusOK)
 		e.assertWelcomeCounts(t, 0, 0)
 	}

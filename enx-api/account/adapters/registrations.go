@@ -86,6 +86,19 @@ func (u *registrationUsers) Create(ctx context.Context, user account.User) (acco
 	return toUser(row), nil
 }
 
+// PreviewRegistration loads confirmed evidence with a read, not a transaction.
+func (u *Users) PreviewRegistration(ctx context.Context, evidence string) (account.RegistrationAttempt, bool, error) {
+	var row schema.RegistrationAttempt
+	err := u.db.WithContext(ctx).Where("evidence = ? AND evidence <> '' AND confirmation <> '' AND subject <> ''", evidence).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return account.RegistrationAttempt{}, false, nil
+	}
+	if err != nil {
+		return account.RegistrationAttempt{}, false, err
+	}
+	return account.RegistrationAttempt(row), true, nil
+}
+
 func (u *Users) ConsumeRegistration(ctx context.Context, evidence string, redeem func(account.RegistrationAttempt, string, account.RegistrationUsers) (string, error)) (string, error) {
 	var id string
 	var users registrationUsers
@@ -106,7 +119,7 @@ func (u *Users) ConsumeRegistration(ctx context.Context, evidence string, redeem
 		if result.RowsAffected != 0 && consumption.UserID == "" {
 			return account.ErrRegistrationInvalid
 		}
-		users.Users = NewUsers(tx, u.hooks...)
+		users.Users = u.bound(tx)
 		id, err = redeem(account.RegistrationAttempt(row), consumption.UserID, &users)
 		if err != nil || result.RowsAffected != 0 {
 			return err
