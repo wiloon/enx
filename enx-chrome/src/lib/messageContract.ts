@@ -11,17 +11,26 @@
 // name lists, which exist so a test can compare them with the listeners.
 
 import type { AuthSessionView, AuthorizationOutcome } from '@/lib/auth/types'
-import type { ApiRequestResult } from '@/background/background'
 import type { DiscoveredFrame } from '@/lib/documentDiscovery'
 import type { AnonymousLookup } from '@/lib/anonymousLookup'
 import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
 import type { ArticleChoiceReport } from '@/lib/articleChoiceShare'
-import type { EnxRunMetadata, PageActionResponse } from '@/lib/enableLearningMode'
 import type { FeedbackSubmission, PageFeedbackContext } from '@/lib/feedback'
-import type { ActivationEvidence, ActivationMessage, ActivationReply, SelectedStartup, TargetLossEvidence } from '@/lib/learningModeActivation'
 import type { EnableOutcome } from '@/lib/enableOutcome'
 import type { LearningAccess } from '@/lib/learningAccess'
 import type { LearningModeStatus } from '@/lib/learningModeStatus'
+import type {
+  ActivationEvidence,
+  ActivationMessage,
+  ActivationReply,
+  ApiRequestResult,
+  EnxRunMetadata,
+  PageActionResponse,
+  PreferenceChanges,
+  PreferencesResult,
+  SelectedStartup,
+  TargetLossEvidence,
+} from '@/lib/messageTypes'
 import type { PageReportPayload } from '@/lib/pageReport'
 import type {
   AccountInvalidatedMessage,
@@ -31,7 +40,6 @@ import type { PopupSummary } from '@/lib/popupSummary'
 import type { PronunciationRecordingReply } from '@/lib/pronunciationRecording'
 import type { WriteResult } from '@/lib/readingPositionWriter'
 import type { ResumeOpenResult } from '@/lib/readingPositionResume'
-import type { PreferenceChanges, PreferencesResult } from '@/lib/serverPreferences'
 import type { SessionLossCause } from '@/lib/signedOut'
 import type {
   BackgroundResponse,
@@ -601,19 +609,24 @@ export interface ContentExchanges {
   // ADR-147: the side panel reads and sets the tab's current explanation
   // language, which only the content script holds.
   refreshExplanationLanguagePreferences: Exchange<
-    ByAction<'refreshExplanationLanguagePreferences'>,
-    PreferencesResult
+    ByAction<'refreshExplanationLanguagePreferences', { startup?: SelectedStartup }>,
+    PreferencesResult | undefined
   >
   getCurrentExplanationLanguage: Exchange<
-    ByAction<'getCurrentExplanationLanguage'>,
-    { explanationLanguage?: ExplanationLanguage; switchEnabled?: boolean; documentId?: string }
+    ByAction<'getCurrentExplanationLanguage', { startup?: SelectedStartup }>,
+    | {
+        explanationLanguage?: ExplanationLanguage
+        switchEnabled?: boolean
+        documentId?: string
+      }
+    | undefined
   >
   setCurrentExplanationLanguage: Exchange<
     ByAction<
       'setCurrentExplanationLanguage',
-      { explanationLanguage: ExplanationLanguage }
+      { explanationLanguage: ExplanationLanguage; startup?: SelectedStartup }
     >,
-    Acknowledged
+    Acknowledged | undefined
   >
   accountChanged: Exchange<
     ByAction<'accountChanged', { firstSignIn?: boolean; childrenOnly?: boolean }>,

@@ -1,17 +1,30 @@
-import type { EnxRunResponse } from './enableLearningMode'
 import { failureMessage, type EnableFailureReason } from './enableOutcome'
-import type { LearningModeStatus } from './learningModeStatus'
+import type {
+  ActivationEvidence,
+  ActivationMessage,
+  ActivationOrigin,
+  ActivationOutcome,
+  ActivationReply,
+  ActivationRequest,
+  ActivationResult,
+  EnxRunResponse,
+  LearningModeStopResult,
+  SelectedStartup,
+  TargetLossEvidence,
+} from './messageTypes'
 import { sendToBackground } from './messaging'
 
-export interface ActivationEvidence {
-  document: string
-  navigation: number
-  owner: { id: string; generation: number } | null
-}
-
-export interface TargetLossEvidence {
-  before: ActivationEvidence
-  after: ActivationEvidence
+export type {
+  ActivationEvidence,
+  ActivationMessage,
+  ActivationOrigin,
+  ActivationOutcome,
+  ActivationReply,
+  ActivationRequest,
+  ActivationResult,
+  LearningModeStopResult,
+  SelectedStartup,
+  TargetLossEvidence,
 }
 
 export function isTargetLossTransition({ before, after }: TargetLossEvidence) {
@@ -19,58 +32,6 @@ export function isTargetLossTransition({ before, after }: TargetLossEvidence) {
     sameActivationNavigation(before, after) &&
     before.owner.id === after.owner.id &&
     before.owner.generation < after.owner.generation
-}
-
-export interface SelectedStartup {
-  topDocumentId: string
-  activationId: string
-  generation: number
-}
-
-export interface ActivationOrigin {
-  tabId?: number
-  windowId?: number
-  documentId?: string
-  evidence?: ActivationEvidence
-  source?: 'popup' | 'shortcut'
-}
-
-export type ActivationRequest =
-  | { operation: 'capture' | 'observe'; origin: ActivationOrigin }
-  | {
-      operation: 'current' | 'enable' | 'complete' | 'invalidate' | 'status' | 'stop'
-      epoch?: string
-    }
-  | { operation: 'publish'; epoch: string; transportFailed?: boolean }
-
-export interface ActivationReply {
-  epoch?: string
-  identity?: 'verified' | 'unknown' | 'invalid'
-  response?: EnxRunResponse
-  result?: ActivationResult
-  status?: LearningModeStatus
-  url?: string
-  stop?: LearningModeStopResult
-}
-
-export type LearningModeStopResult =
-  | { success: true }
-  | { success: false; error: string }
-
-export type ActivationOutcome =
-  | { kind: 'success'; response: EnxRunResponse }
-  | {
-      kind: 'failure'
-      failure:
-        'content' | 'injection-blocked' | 'receiver-exhausted' | 'transport'
-      response?: EnxRunResponse
-    }
-  | { kind: 'cancelled' }
-
-export type ActivationResult = ActivationOutcome & {
-  // A popup-local failure is only for the initiating popup. Document feedback
-  // may include status, badge, completion and the existing report affordance.
-  eligibility: 'document' | 'popup-local' | 'none'
 }
 
 const cancelledResult: ActivationResult = {
@@ -96,11 +57,6 @@ export function activationFailureFeedback(
     error: response?.error || failureMessage(reason),
   }
 }
-
-export type ActivationMessage = {
-  type: 'learningModeActivation'
-  id: string
-} & ActivationRequest
 
 export function captureLearningModeAction(
   origin: ActivationOrigin | Promise<ActivationOrigin | undefined> = {},

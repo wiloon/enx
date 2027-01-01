@@ -9,44 +9,23 @@
 
 import { sendMessageToBackground } from '@/services/api'
 import type { BackgroundRequest } from '@/lib/messageContract'
+import type {
+  ExplanationLanguageView,
+  PreferenceChanges,
+  PreferenceKey,
+  PreferencesData,
+  PreferencesResult,
+  PreferenceView,
+} from '@/lib/messageTypes'
 
-// Mirrors GET/PUT /api/me/preferences. `value` is the user's explicit choice
-// (null = unset); `effective` is what the server acts on, with the default and
-// the user's entitlement applied -- show it, never recompute it; `editable` is
-// whether the user may change it.
-export type PreferenceView = {
-  value: boolean | null
-  effective: boolean
-  editable: boolean
+export type {
+  ExplanationLanguageView,
+  PreferenceChanges,
+  PreferenceKey,
+  PreferencesData,
+  PreferencesResult,
+  PreferenceView,
 }
-
-export type PreferenceKey = 'aiWordFallback' | 'aiWordFallbackNoticeAck'
-
-// The enum preference (ADR-129). Plain strings: the server may
-// hold a value this version doesn't know.
-export type ExplanationLanguageView = {
-  value: string | null
-  effective: string
-  editable: boolean
-}
-
-export type PreferencesData = Record<PreferenceKey, PreferenceView> & {
-  // Missing from an older server's response or an older cached copy.
-  explanationLanguage?: ExplanationLanguageView
-  sentenceSpanPairs?: PreferenceView
-  explanationLanguageSwitch?: PreferenceView
-}
-
-// null returns a key to its default.
-export type PreferenceChanges = Partial<
-  Record<PreferenceKey | 'sentenceSpanPairs' | 'explanationLanguageSwitch', boolean | null>
-> & { explanationLanguage?: string | null }
-
-export type PreferencesResult =
-  | { ok: true; data: PreferencesData }
-  // 'signed-out': there is no usable session; 'unavailable': anything else
-  // (API unreachable, an error response, an unexpected body).
-  | { ok: false; reason: 'signed-out' | 'unavailable'; error: string }
 
 export const PREFERENCES_CACHE_KEY = 'enx-server-preferences-cache'
 
