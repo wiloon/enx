@@ -78,6 +78,10 @@ Set `ENX_READING_POSITIONS_ENABLED=true` on the running website to enable the si
 
 Set `ENX_PINNED_SENTENCES_ENABLED=true` to enable the signed-in Pinned Sentences library and its navigation entry independently. The library requires `PINNED_SENTENCES_ENABLED=true` on the API to read or remove pins. Both reading features default to off in both editions, and China public review redirects either library path to the home page.
 
+## Review
+
+Set `ENX_REVIEW_ENABLED=true` on the running website to enable `/review` and its signed-in navigation entry. Only the literal value `true` enables it. The page returns 404 by default, and China public review mode redirects it to the home page. This switch controls the website only.
+
 ## Extension popup statistics policy (runtime)
 
 `ENX_POPUP_STATS_ENABLED` defaults to false for HomeLab and production. Set `ENX_POPUP_STATS_ENABLED=true` in the running website deployment to explicitly enable the popup statistics card for all users of compatible extensions. Only the literal value `true` enables it; unset, empty, `false` and malformed values all disable it. The production launcher accepts these values without validation errors. Restart or redeploy the same website build with the desired environment value; no extension rebuild or per-account preference is required.

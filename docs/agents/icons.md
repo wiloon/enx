@@ -16,6 +16,7 @@ Before placing an icon, find its concept below and use that row's icon. A concep
 | External dictionary | `BookOpenIcon` | `BookOpen` | word popover dictionary link (icon only, `Open in Cambridge Dictionary`) |
 | Reader (pasted text, a document) | `DocumentTextIcon` | `FileText` | Reader nav, Reader document rows |
 | Word List | — | `BookText` | Word List nav |
+| Review | — | `Layers` | Review nav |
 | Pronunciation | `SpeakerWaveIcon` | `Volume2` | word popover, Side Panel card, Word Lookup |
 | Translate the sentence in the Side Panel | `SidePanelTranslateIcon` (custom) | — | word popover, selection hint |
 | Locate in article | `MapPinIcon` | `MapPin` | Side Panel sentence card |

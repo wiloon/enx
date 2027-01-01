@@ -1,5 +1,6 @@
 'use client'
 
+import { usePathname } from 'next/navigation'
 import RedirectToSignIn from '@/auth/RedirectToSignIn'
 import { useAuth } from '@/hooks/useAuth'
 import { useAccountDisabled } from '@/hooks/useAccountDisabled'
@@ -13,6 +14,7 @@ import { ACCOUNT_DISABLED_MESSAGE } from '@/lib/account'
 // group and unauthenticated.
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, logout } = useAuth()
+  const pathname = usePathname()
   const accountDisabled = useAccountDisabled()
 
   if (isLoading) {
@@ -53,7 +55,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <AppShell>
-      <ServerLanguageSync language="en" />
+      {pathname !== '/review' && <ServerLanguageSync language="en" />}
       {children}
     </AppShell>
   )

@@ -62,6 +62,7 @@ import {
   type BillingSupportAnswer,
 } from '@/lib/billingSupport'
 import { requestDictionaryEntries } from '@/lib/dictionaryEntries'
+import type { ReviewAnswer, ReviewRating, ReviewSession } from '@/lib/review'
 import type { FeedbackSubmission } from '@/lib/feedback'
 
 export type SubscriptionPlan = 'pro' | 'pro-plus' | 'max'
@@ -854,6 +855,22 @@ export class ApiService {
 
   async listSavedPages(): Promise<ApiResponse<{ pages: SavedPage[] }>> {
     return this.makeRequest('/api/saved-pages')
+  }
+
+  getReviewSession(signal: AbortSignal) {
+    return this.makeRequest<ReviewSession>(
+      '/api/me/review/session',
+      { signal, cache: 'no-store' },
+      { logErrors: false, requireToken: true }
+    )
+  }
+
+  answerReview(wordId: string, rating: ReviewRating, signal: AbortSignal) {
+    return this.makeRequest<ReviewAnswer>(
+      '/api/me/review/answers',
+      { method: 'POST', body: JSON.stringify({ wordId, rating }), signal },
+      { logErrors: false, requireToken: true }
+    )
   }
 
   async listReadingPositions(

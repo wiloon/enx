@@ -11,6 +11,7 @@ import { withServerEnv } from '@/test/serverEnv'
 jest.mock('next/navigation', () => ({
   ...jest.requireActual('next/navigation'),
   useRouter: () => ({ refresh: jest.fn() }),
+  usePathname: () => '/app',
 }))
 jest.mock('@clerk/nextjs/server', () => ({ clerkMiddleware: jest.fn() }))
 jest.mock('@clerk/nextjs', () => ({ ClerkProvider: jest.fn() }))

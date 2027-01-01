@@ -46,6 +46,7 @@ export type RuntimeEnv = {
   // Reading features ship disabled in both editions (ADR-175).
   ENX_READING_POSITIONS_ENABLED: 'true' | ''
   ENX_PINNED_SENTENCES_ENABLED: 'true' | ''
+  ENX_REVIEW_ENABLED: 'true' | ''
 }
 
 export const RUNTIME_ENV_GLOBAL = '__ENX_ENV__'
@@ -114,6 +115,7 @@ export function serverRuntimeEnv(): RuntimeEnv {
       process.env.ENX_READING_POSITIONS_ENABLED === 'true' ? 'true' : '',
     ENX_PINNED_SENTENCES_ENABLED:
       process.env.ENX_PINNED_SENTENCES_ENABLED === 'true' ? 'true' : '',
+    ENX_REVIEW_ENABLED: process.env.ENX_REVIEW_ENABLED === 'true' ? 'true' : '',
   }
 }
 
@@ -138,6 +140,10 @@ export function readingPositionsEnabled(): boolean {
 
 export function pinnedSentencesEnabled(): boolean {
   return runtimeEnv('ENX_PINNED_SENTENCES_ENABLED') === 'true'
+}
+
+export function reviewEnabled(): boolean {
+  return runtimeEnv('ENX_REVIEW_ENABLED') === 'true'
 }
 
 export function runtimeEnv(key: keyof RuntimeEnv): string {

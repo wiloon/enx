@@ -16,6 +16,7 @@ export function setRuntimeEnv(values: Partial<RuntimeEnv>): void {
     ENX_THEME_SWITCH_ENABLED: '',
     ENX_READING_POSITIONS_ENABLED: '',
     ENX_PINNED_SENTENCES_ENABLED: '',
+    ENX_REVIEW_ENABLED: '',
     ...values,
   }
 }

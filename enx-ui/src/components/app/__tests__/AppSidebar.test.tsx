@@ -31,15 +31,27 @@ describe.each(['desktop', 'drawer'])(
   'reading links in the %s navigation',
   (surface) => {
     it.each([
-      ['', '', null],
-      ['true', '', { label: 'Reading Positions', path: '/reading-positions' }],
-      ['', 'true', { label: 'Pinned Sentences', path: '/pinned-sentences' }],
+      ['', '', '', null],
+      [
+        'true',
+        '',
+        '',
+        { label: 'Reading Positions', path: '/reading-positions' },
+      ],
+      [
+        '',
+        'true',
+        '',
+        { label: 'Pinned Sentences', path: '/pinned-sentences' },
+      ],
+      ['', '', 'true', { label: 'Review', path: '/review' }],
     ] as const)(
-      'gates each feature with positions=%j and pins=%j',
-      (positions, pins, active) => {
+      'gates each feature with positions=%j, pins=%j and review=%j',
+      (positions, pins, review, active) => {
         setRuntimeEnv({
           ENX_READING_POSITIONS_ENABLED: positions,
           ENX_PINNED_SENTENCES_ENABLED: pins,
+          ENX_REVIEW_ENABLED: review,
         })
         mockPathname.mockReturnValue(active?.path ?? '/app')
         render(
@@ -53,7 +65,11 @@ describe.each(['desktop', 'drawer'])(
             screen.getByRole('link', { name: active.label, current: 'page' })
           ).toHaveAttribute('href', active.path)
         }
-        for (const label of ['Reading Positions', 'Pinned Sentences']) {
+        for (const label of [
+          'Reading Positions',
+          'Pinned Sentences',
+          'Review',
+        ]) {
           if (label !== active?.label) {
             expect(
               screen.queryByRole('link', { name: label })

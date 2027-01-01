@@ -446,6 +446,21 @@ describe.each(['global', 'cn'])(
       delete process.env.ENX_PINNED_SENTENCES_ENABLED
     })
 
+    it.each([undefined, '', 'false', 'TRUE', 'true'])(
+      'gates /review with ENX_REVIEW_ENABLED=%j',
+      async (value) => {
+        if (value === undefined) delete process.env.ENX_REVIEW_ENABLED
+        else process.env.ENX_REVIEW_ENABLED = value
+        handle.mockReset().mockResolvedValue(new Response('adapter'))
+        const res = await proxy(
+          new NextRequest('https://enx.example/review'),
+          event
+        )
+        expect(res?.status).toBe(value === 'true' ? 200 : 404)
+        expect(handle).toHaveBeenCalledTimes(value === 'true' ? 1 : 0)
+      }
+    )
+
     it.each([
       [undefined, undefined, 404, 404],
       ['true', undefined, 200, 404],
@@ -481,6 +496,7 @@ describe('proxy in the cn edition', () => {
     AUTH_PROVIDER: 'none',
     ENX_READING_POSITIONS_ENABLED: 'true',
     ENX_PINNED_SENTENCES_ENABLED: 'true',
+    ENX_REVIEW_ENABLED: 'true',
   })
 
   beforeEach(() => {
@@ -493,6 +509,7 @@ describe('proxy in the cn edition', () => {
     '/billing/history',
     '/reading-positions',
     '/pinned-sentences',
+    '/review',
     '/welcome',
     '/sign-in',
     '/sign-in/factor-one',
@@ -514,14 +531,18 @@ describe('proxy in the cn edition', () => {
     expect(handle).not.toHaveBeenCalled()
   })
 
-  it.each(['/app', '/account', '/sign-in', '/help', '/reading-positions'])(
-    'serves %s with Logto',
-    async (path) => {
-      process.env.AUTH_PROVIDER = 'logto'
-      await proxy(new NextRequest(`https://catglish.net${path}`), event)
-      expect(handle).toHaveBeenCalledTimes(1)
-    }
-  )
+  it.each([
+    '/app',
+    '/account',
+    '/sign-in',
+    '/help',
+    '/reading-positions',
+    '/review',
+  ])('serves %s with Logto', async (path) => {
+    process.env.AUTH_PROVIDER = 'logto'
+    await proxy(new NextRequest(`https://catglish.net${path}`), event)
+    expect(handle).toHaveBeenCalledTimes(1)
+  })
 
   it('retains the billing restriction with Logto', async () => {
     process.env.AUTH_PROVIDER = 'logto'
