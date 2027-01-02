@@ -1,7 +1,7 @@
 // Turns the reply to a 'savePage' message (the background's ApiRequestResult)
 // into what the popup keeps (ADR-032).
 
-import type { ApiRequestResult } from '@/background/background'
+import type { ApiRequestResult } from '@/types'
 import type { SavedPageRef } from '@/lib/savedPagesStore'
 
 export type SaveOutcome =

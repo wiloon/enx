@@ -7179,9 +7179,8 @@ describe('background onMessage / dispatcher boundary', () => {
     ;(chrome.sidePanel.open as jest.Mock).mockResolvedValue(undefined)
     ;(chrome.runtime.getContexts as jest.Mock).mockResolvedValue([])
 
-    let replyPromise!: Promise<unknown>
     let keepOpen = false
-    replyPromise = new Promise(resolve => {
+    const replyPromise = new Promise(resolve => {
       keepOpen = onMessageListener(
         {
           type: 'openSentencePanel',

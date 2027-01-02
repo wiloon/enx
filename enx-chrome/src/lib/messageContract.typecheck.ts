@@ -7,6 +7,7 @@
 // Each marked line must fail to compile; `@ts-expect-error` fails the build
 // when it does not.
 
+import { createBackgroundMessageDispatcher } from '@/background/messageDispatcher'
 import { sendToBackground, sendToTab } from '@/lib/messaging'
 
 export const undeclaredMessagesDoNotCompile = () => {
@@ -32,3 +33,20 @@ export const aResponseBelongsToItsRequest = () =>
     void reply.success
     return reply.access
   })
+
+export const dispatcherEnforcesContractTypes = () => {
+  createBackgroundMessageDispatcher<'markKnown'>({
+    // @ts-expect-error -- BackgroundResponse requires `success`
+    markKnown: async request => {
+      // @ts-expect-error -- `markKnown` has no `notAField`
+      void request.notAField
+      return { ok: true }
+    },
+  })
+
+  createBackgroundMessageDispatcher<'getReviewWords'>({
+    getReviewWords: async () => ({ success: true }),
+    // @ts-expect-error -- undeclared handler key is rejected
+    notAMessage: async () => ({ success: true }),
+  })
+}

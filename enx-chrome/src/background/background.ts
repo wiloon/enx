@@ -15,6 +15,10 @@ import { createErrorReporter } from '@/lib/errorReporting'
 import { readThemePreference } from '@/config/preferences'
 import { writeThemePreference } from './themePreferenceWriter'
 import {
+  createBackgroundMessageDispatcher,
+  type RegisteredBackgroundMessageName,
+} from './messageDispatcher'
+import {
   refreshPopupPolicy,
   refreshThemePolicy,
   reconcileThemePolicy,
@@ -95,6 +99,7 @@ import type { AuthSessionUpdatedMessage } from '@/lib/messageContract'
 import { selectWorkerAuth } from '@/lib/auth/selectWorkerAuth'
 import { config } from '@/config/env'
 import {
+  ApiRequestResult,
   LatestPageWordLookup,
   PendingSentenceContext,
   SentenceWordGloss,
@@ -643,41 +648,6 @@ authAdapter.registerSessionChangeListener({
       })
   },
 })
-
-export type ApiRequestResult = {
-  success: boolean
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  data?: any
-  error?: string
-  sessionExpired?: boolean
-  // The forced replay carried a freshly minted token and still got a 401
-  // (#686): the account session is left alone.
-  sessionUnverified?: boolean
-  // With sessionUnverified: the account generation the request ran under,
-  // so the side panel can tell at delivery whether the account has changed.
-  accountGeneration?: number
-  // HTTP status of a failed response (undefined for network-level failures
-  // that never got a response at all). Lets callers distinguish billing
-  // errors -- 402 insufficient AI credit, 429 daily dictionary quota
-  // exceeded -- from a generic failure, so the UI can point the user at
-  // /billing instead of just showing "translation failed" (TASK-SPEC
-  // §4.1/§4.2, Phase 4).
-  status?: number
-  // The failed response's own `code`, when enx-api gave one. The 429s are
-  // told apart by it, not by status (ADR-060 Decision 4): too_many_requests
-  // (request rate limit), lookup_quota_exceeded, trial_limit_day/_minute,
-  // rate_limited (AI lookups).
-  code?: string
-  // The failed response said `upgrade: true`: a free user's quota refusal
-  // (lib/rateLimit.ts).
-  upgrade?: true
-  // Retry-After, in milliseconds, when the response carried one.
-  retryAfterMs?: number
-  // fetch itself failed, so there was no response at all.
-  networkError?: boolean
-  // A scoped request lost its initiating account or session.
-  fenced?: true
-}
 
 // The session flags a message handler passes on from a failed request, so
 // the surface that asked can show the sign-in prompt or fence the reply.
@@ -1475,6 +1445,41 @@ chrome.action.onClicked.addListener(async tab => {
   }
 })
 
+const backgroundMessageDispatcher =
+  createBackgroundMessageDispatcher<RegisteredBackgroundMessageName>({
+    getOneWord: request =>
+      handleGetOneWord(
+        request.word,
+        request.refresh === true,
+        asExplanationLanguage(request.explanationLanguage)
+      ),
+    prefetchDefinitions: async request => {
+      await ensureAssumedLanguage()
+      await definitionPrefetcher.prefetch(
+        Array.isArray(request.words) ? request.words : []
+      )
+      return { success: true }
+    },
+    getReviewWords: () => handleGetReviewWords(),
+    markKnown: request => handleMarkKnown(request.word, request.userId),
+    recordWordLookup: request => handleRecordWordLookup(request.wordId || ''),
+    recordPageWordLookup: (request, sender) =>
+      handleRecordPageWordLookup(
+        sender.tab?.id,
+        request.word || '',
+        request.ecp,
+        request.reread
+      ),
+    // The side panel makes its word cards in this language (ADR-138).
+    getExplanationLanguage: async () => {
+      await ensureAssumedLanguage()
+      return {
+        success: true,
+        explanationLanguage: assumedExplanationLanguage,
+      }
+    },
+  })
+
 // Handle messages from content scripts and popup. Only the type is logged:
 // the bodies carry sentence text and page addresses, which stay out of logs.
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
@@ -1487,26 +1492,29 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   // synchronously, before handleAsync()'s storage writes -- rather than inside
   // handleOpenSentencePanel. Its outcome is awaited later via this promise.
   const sentencePanelOpening =
-    (request.type || request.action) === 'openSentencePanel'
+    messageType === 'openSentencePanel'
       ? openSentencePanelForGesture(sender.tab?.id, sender.tab?.splitViewId)
       : undefined
 
   // Handle async responses
   const handleAsync = async () => {
     try {
-      switch (request.type || request.action) {
+      const dispatched = backgroundMessageDispatcher.dispatch(
+        messageType,
+        request,
+        sender
+      )
+      if (dispatched.handled) {
+        return await dispatched.response
+      }
+
+      switch (messageType) {
         case 'refreshPopupPolicy':
           return await refreshPopupPolicy()
         case 'refreshThemePolicy':
           return await refreshThemePolicy()
         case 'setThemePreference':
           return await writeThemePreference(request.record)
-        case 'getOneWord':
-          return await handleGetOneWord(
-            request.word,
-            request.refresh === true,
-            asExplanationLanguage(request.explanationLanguage)
-          )
 
         // ADR-095: the content script asks which mode it reads in.
         case 'learningAccess': {
@@ -1581,13 +1589,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           })
         }
 
-        case 'prefetchDefinitions':
-          await ensureAssumedLanguage()
-          await definitionPrefetcher.prefetch(
-            Array.isArray(request.words) ? request.words : []
-          )
-          return { success: true }
-
         case 'panelAccountFreshness':
           return {
             sessionLost: accountSession.sessionLost(),
@@ -1602,17 +1603,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           await accountSignedOut()
           return { success: true }
 
-        case 'getReviewWords':
-          return await handleGetReviewWords()
-
         case 'GET_POPUP_SUMMARY':
           return await handleGetPopupSummary()
-
-        case 'markKnown':
-          return await handleMarkKnown(request.word, request.userId)
-
-        case 'recordWordLookup':
-          return await handleRecordWordLookup(request.wordId || '')
 
         case 'locateSentence': {
           const tabId = senderPanelTab(sender)
@@ -1656,22 +1648,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             asExplanationLanguage(request.explanationLanguage),
             request.source
           )
-
-        case 'recordPageWordLookup':
-          return await handleRecordPageWordLookup(
-            sender.tab?.id,
-            request.word || '',
-            request.ecp,
-            request.reread
-          )
-
-        // The side panel makes its word cards in this language (ADR-138).
-        case 'getExplanationLanguage':
-          await ensureAssumedLanguage()
-          return {
-            success: true,
-            explanationLanguage: assumedExplanationLanguage,
-          }
 
         case 'recordReadingPosition': {
           if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
@@ -1968,7 +1944,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         default:
           return {
             success: false,
-            error: 'Unknown action: ' + (request.type || request.action),
+            error: 'Unknown action: ' + messageType,
           }
       }
     } catch (error) {
@@ -2536,7 +2512,7 @@ export const handleGetReviewWords = async () => {
 }
 
 // Handle mark word as known
-const handleMarkKnown = async (word: string, userId: number) => {
+const handleMarkKnown = async (word: string, userId?: number) => {
   if (!word) {
     console.error('handleMarkKnown: Missing word', { word })
     return { success: false, error: 'Missing word' }

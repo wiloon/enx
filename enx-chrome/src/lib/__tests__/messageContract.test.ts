@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { REGISTERED_BACKGROUND_MESSAGE_NAMES } from '@/background/messageDispatcher'
 import {
   BACKGROUND_MESSAGE_NAMES,
   CONTENT_MESSAGE_NAMES,
@@ -21,9 +22,11 @@ const handledBy = (file: string): string[] => {
 const sorted = (names: readonly string[]) => [...names].sort()
 
 it('declares every message the background listener handles, and no other', () => {
-  expect(sorted(BACKGROUND_MESSAGE_NAMES)).toEqual(
-    sorted(handledBy('background/background.ts'))
-  )
+  const fallback = handledBy('background/background.ts')
+  const registered = [...REGISTERED_BACKGROUND_MESSAGE_NAMES]
+  const combined = [...registered, ...fallback]
+  expect(new Set(combined).size).toBe(combined.length)
+  expect(sorted(BACKGROUND_MESSAGE_NAMES)).toEqual(sorted(combined))
 })
 
 it('declares every action the content script listener handles, and no other', () => {
