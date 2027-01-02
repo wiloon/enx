@@ -354,8 +354,8 @@ export default function PrivacyPolicyPage() {
           browse your saved list. You can change a saved link&rsquo;s title or
           delete it on the {AppDestinations.savedPages} page of{' '}
           {L.websiteDomain}, and it is kept until you delete it (or your account
-          is deleted). Pages you only read, without pressing
-          &ldquo;Save&rdquo;, are not recorded anywhere on our side
+          is deleted). Pages you only read, without pressing &ldquo;Save&rdquo;,
+          are not recorded anywhere on our side
           {cn
             ? ''
             : ', except that an error report to Sentry can carry the cleaned address of the page where something broke'}
