@@ -22,12 +22,16 @@ export type ContentMessageListener = (
 
 // Loads the real content script in an isolated module registry (the suite
 // must jest.mock('@/config/env')) and returns both its promise-based sender
-// and raw chrome.runtime.onMessage listener callback.
+// and raw chrome.runtime.onMessage listener callback. `prepare` runs in that
+// registry before the script loads, so a suite can replace a module the
+// script constructs at import.
 export const loadContentScriptListener = async (
   origins: Partial<SiteOrigins> = {},
-  inside?: () => Promise<void>
+  inside?: () => Promise<void>,
+  prepare?: () => Promise<void>
 ): Promise<{ send: Send; listener: ContentMessageListener }> => {
   await jest.isolateModulesAsync(async () => {
+    await prepare?.()
     const { config } = await import('@/config/env')
     Object.assign(config, { rssxOrigins: [], ...origins })
     await import('../content/content')

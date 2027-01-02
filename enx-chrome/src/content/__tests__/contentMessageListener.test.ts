@@ -1,6 +1,5 @@
 import {
   backgroundAnswer,
-  type ContentMessageListener,
   installPageStubs,
   LIVE_ID,
   loadContentScriptListener,
@@ -162,30 +161,25 @@ describe('content script onMessage listener', () => {
     Object.defineProperty(window, 'parent', { configurable: true, value: {} })
     let onAuthorize: (() => void) | undefined
     try {
-      await jest.isolateModulesAsync(async () => {
-        const owners = await import('@/lib/learningModeOwner')
-        const create = owners.createLearningModeOwner
-        jest.spyOn(owners, 'createLearningModeOwner').mockImplementation(() => {
-          const owner = create()
-          const authorize = owner.authorize.bind(owner)
-          owner.authorize = options => {
-            const deliver = onAuthorize
-            onAuthorize = undefined
-            deliver?.()
-            return authorize(options)
-          }
-          return owner
-        })
-        const { config } = await import('@/config/env')
-        Object.assign(config, { rssxOrigins: [], uiOrigins: [] })
-        await import('../content')
-      })
-      const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
-      const listener = calls[calls.length - 1][0] as ContentMessageListener
-      const send = (request: unknown) =>
-        new Promise(resolve => {
-          listener(request, {}, resolve)
-        })
+      const { send } = await loadContentScriptListener(
+        { uiOrigins: [] },
+        undefined,
+        async () => {
+          const owners = await import('@/lib/learningModeOwner')
+          const create = owners.createLearningModeOwner
+          jest.spyOn(owners, 'createLearningModeOwner').mockImplementation(() => {
+            const owner = create()
+            const authorize = owner.authorize.bind(owner)
+            owner.authorize = options => {
+              const deliver = onAuthorize
+              onAuthorize = undefined
+              deliver?.()
+              return authorize(options)
+            }
+            return owner
+          })
+        }
+      )
       ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
         (message: { type?: string }, callback?: (response: unknown) => void) => {
           sentMessages.push(message)
