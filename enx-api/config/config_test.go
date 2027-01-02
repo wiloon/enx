@@ -219,6 +219,9 @@ var envVars = map[string]string{
 	"OIDC_EMAIL_CLAIM":                                "oidc.email-claim",
 	"OIDC_NAME_CLAIM":                                 "oidc.name-claim",
 	"OIDC_IMAGE_URL_CLAIM":                            "oidc.image-url-claim",
+	"LOGTO_MANAGEMENT_CLIENT_ID":                      "logto-management.client-id",
+	"LOGTO_MANAGEMENT_CLIENT_SECRET":                  "logto-management.client-secret",
+	"LOGTO_MANAGEMENT_RESOURCE":                       "logto-management.resource",
 	"ACCOUNT_EMAIL_HMAC_KEY":                          "account.email-hmac-key",
 	"ACCOUNT_TRIAL_IDENTITY_MODE":                     "account.trial-identity-mode",
 	"ACCOUNT_LOGTO_REGISTRATION_WEBSITE_ORIGIN":       "account.logto-registration.website-origin",
@@ -358,6 +361,23 @@ func TestEnvVarsPopulateTheirFields(t *testing.T) {
 			case "clerk.secret-key":
 				value = "sk_test_from-" + env
 				want = Secret(value)
+			case "logto-management.client-id", "logto-management.client-secret", "logto-management.resource":
+				t.Setenv("AUTH_PROVIDER", "logto")
+				t.Setenv("OIDC_ISSUER", "https://logto.example/oidc")
+				t.Setenv("OIDC_JWKS_URL", "https://logto.example/oidc/jwks")
+				t.Setenv("OIDC_AUDIENCE", "https://api.example")
+				t.Setenv("OIDC_ALLOWED_SIGNING_ALGORITHMS", "ES384")
+				t.Setenv("OIDC_AUTHORIZED_PARTIES", "app-id")
+				t.Setenv("OIDC_AUTHORIZED_PARTY_CLAIM", "client_id")
+				t.Setenv("ACCOUNT_EMAIL_HMAC_KEY", "test-hmac")
+				t.Setenv("LOGTO_MANAGEMENT_CLIENT_ID", "m2m-id")
+				t.Setenv("LOGTO_MANAGEMENT_CLIENT_SECRET", "m2m-secret")
+				t.Setenv("LOGTO_MANAGEMENT_RESOURCE", "https://default.logto.app/api")
+				if key == "logto-management.resource" {
+					value, want = "https://custom.logto.app/api", "https://custom.logto.app/api"
+				} else {
+					value, want = testValue(t, key, field.Type, env)
+				}
 			case "stripe.webhook.lease-duration", "stripe.webhook.notification-lease-duration":
 				value, want = "7m", 7*time.Minute
 			default:

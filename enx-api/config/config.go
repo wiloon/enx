@@ -43,6 +43,7 @@ type Config struct {
 	App               App               `mapstructure:"app"`
 	Clerk             Clerk             `mapstructure:"clerk"`
 	OIDC              OIDC              `mapstructure:"oidc"`
+	LogtoManagement   LogtoManagement   `mapstructure:"logto-management"`
 	Admin             Admin             `mapstructure:"admin"`
 	Account           Account           `mapstructure:"account"`
 	SentenceTranslate SentenceTranslate `mapstructure:"sentence-translate"`
@@ -290,6 +291,60 @@ func (c Clerk) validate() []error {
 		errs = append(errs, errors.New("config: clerk.secret-key is an sk_test_ key but clerk.issuer is a production instance; want sk_live_"))
 	case !production && !strings.HasPrefix(key, test):
 		errs = append(errs, errors.New("config: clerk.secret-key is an sk_live_ key but clerk.issuer is a development instance; want sk_test_"))
+	}
+	return errs
+}
+
+// LogtoManagement configures server-only Logto Management API access for the
+// tenant of the configured OIDC issuer. All three fields must be set together
+// (or all left unset).
+type LogtoManagement struct {
+	ClientID     string `mapstructure:"client-id"`
+	ClientSecret Secret `mapstructure:"client-secret"`
+	Resource     string `mapstructure:"resource"`
+}
+
+// Enabled reports whether any Logto Management API setting is set.
+func (m LogtoManagement) Enabled() bool {
+	return m.ClientID != "" || m.ClientSecret != "" || m.Resource != ""
+}
+
+func (c *Config) validateLogtoManagement() []error {
+	m := c.LogtoManagement
+	if !m.Enabled() {
+		return nil
+	}
+	var errs []error
+	if c.AuthProvider != "logto" {
+		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_* requires AUTH_PROVIDER=logto"))
+	}
+	if strings.TrimSpace(m.ClientID) == "" {
+		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_CLIENT_ID is required when Logto management is configured"))
+	} else if strings.TrimSpace(m.ClientID) != m.ClientID {
+		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_CLIENT_ID must not have leading or trailing whitespace"))
+	}
+	secret := m.ClientSecret.Reveal()
+	if strings.TrimSpace(secret) == "" {
+		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_CLIENT_SECRET is required when Logto management is configured"))
+	} else if strings.TrimSpace(secret) != secret {
+		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_CLIENT_SECRET must not have leading or trailing whitespace"))
+	}
+	if strings.TrimSpace(m.Resource) == "" {
+		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_RESOURCE is required when Logto management is configured"))
+	} else if strings.TrimSpace(m.Resource) != m.Resource {
+		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_RESOURCE must not have leading or trailing whitespace"))
+	} else {
+		u, err := url.Parse(m.Resource)
+		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_RESOURCE must be an absolute HTTP(S) URL"))
+		}
+	}
+	if strings.TrimSpace(c.Account.EmailHMACKey.Reveal()) == "" {
+		errs = append(errs, errors.New("config: ACCOUNT_EMAIL_HMAC_KEY is required when Logto management is configured"))
+	}
+	if u, err := url.Parse(c.OIDC.Issuer); err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" || !strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/oidc") {
+		errs = append(errs, errors.New("config: OIDC_ISSUER must be an HTTP(S) URL ending in /oidc when Logto management is configured"))
 	}
 	return errs
 }
@@ -1020,6 +1075,7 @@ func (c *Config) Validate() error {
 	}
 	errs = append(errs, c.EffectiveOIDC().validate()...)
 	errs = append(errs, c.validateTrialIdentityMode())
+	errs = append(errs, c.validateLogtoManagement()...)
 	switch c.Account.ProvisioningMode {
 	case ProvisioningLegacy, ProvisioningExplicitOnly:
 	default:
@@ -1241,6 +1297,9 @@ var envBindings = map[string]string{
 	"oidc.email-claim":                "OIDC_EMAIL_CLAIM",
 	"oidc.name-claim":                 "OIDC_NAME_CLAIM",
 	"oidc.image-url-claim":            "OIDC_IMAGE_URL_CLAIM",
+	"logto-management.client-id":      "LOGTO_MANAGEMENT_CLIENT_ID",
+	"logto-management.client-secret":  "LOGTO_MANAGEMENT_CLIENT_SECRET",
+	"logto-management.resource":       "LOGTO_MANAGEMENT_RESOURCE",
 	// ADR-062 Decision 3: the trial grant record's email HMAC key.
 	"account.email-hmac-key":                    "ACCOUNT_EMAIL_HMAC_KEY",
 	"account.trial-identity-mode":               "ACCOUNT_TRIAL_IDENTITY_MODE",
