@@ -9,6 +9,7 @@ import { deferred } from '@/test/deferred'
 import { createElement } from 'react'
 import { act, render, screen } from '@testing-library/react'
 import Options from '@/options/Options'
+import { STATS_QUEUE_STORAGE_KEY, type QueuedReport } from '@/background/statsReporter'
 import type { PendingSentenceContext } from '@/types'
 // Avoid loading the real env.ts (uses `import.meta`, which ts-jest can't parse
 // under CommonJS).
@@ -7241,5 +7242,65 @@ describe('background onMessage / dispatcher boundary', () => {
       expect.stringContaining('pinned-sentences: request failed')
     )
     expect(errorSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('background onMessage / reportReadingProgress (ADR-028)', () => {
+  const send = (message: unknown) =>
+    new Promise(resolve => onMessageListener(message, {}, resolve))
+
+  const installStatsQueue = () => {
+    const bag: Record<string, unknown> = {}
+    ;(chrome.storage.local.get as jest.Mock).mockImplementation(async (k: string) => ({
+      [k]: bag[k],
+    }))
+    ;(chrome.storage.local.set as jest.Mock).mockImplementation(
+      async (items: Record<string, unknown>) => {
+        Object.assign(bag, items)
+      }
+    )
+    return bag
+  }
+
+  beforeEach(() => {
+    jest.resetAllMocks()
+    ;(global.fetch as jest.Mock) = jest.fn()
+  })
+
+  it('queues a signed-in delta and submits it to /api/stats/ingest', async () => {
+    setClerkSession('clerk-session-jwt')
+    const bag = installStatsQueue()
+    ;(global.fetch as jest.Mock).mockResolvedValueOnce(
+      jsonResponse(500, { success: false, message: 'retry later' })
+    )
+
+    const delta = { wordsRead: 120, articlesRead: 1 }
+    const reply = await send({ type: 'reportReadingProgress', delta })
+
+    expect(reply).toEqual({ success: true, queued: true })
+    const queued = bag[STATS_QUEUE_STORAGE_KEY] as QueuedReport[]
+    expect(queued).toHaveLength(1)
+    expect(queued[0]).toMatchObject({ delta, attempts: 1 })
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/stats/ingest'),
+      expect.objectContaining({ method: 'POST' })
+    )
+  })
+
+  it('replies queued: false and queues nothing when signed out', async () => {
+    setClerkSession(null)
+    const bag = installStatsQueue()
+
+    const reply = await send({
+      type: 'reportReadingProgress',
+      delta: { wordsRead: 120, articlesRead: 1 },
+    })
+
+    expect(reply).toEqual({ success: true, queued: false })
+    expect(bag[STATS_QUEUE_STORAGE_KEY]).toBeUndefined()
+    expect(chrome.storage.local.set).not.toHaveBeenCalledWith(
+      expect.objectContaining({ [STATS_QUEUE_STORAGE_KEY]: expect.anything() })
+    )
+    expect(global.fetch).not.toHaveBeenCalled()
   })
 })
