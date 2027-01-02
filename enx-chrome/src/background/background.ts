@@ -14,6 +14,7 @@ import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import { createErrorReporter } from '@/lib/errorReporting'
 import { readThemePreference } from '@/config/preferences'
 import { writeThemePreference } from './themePreferenceWriter'
+import { createBackgroundMessageDispatcher } from './messageDispatcher'
 import {
   refreshPopupPolicy,
   refreshThemePolicy,
@@ -95,6 +96,7 @@ import type { AuthSessionUpdatedMessage } from '@/lib/messageContract'
 import { selectWorkerAuth } from '@/lib/auth/selectWorkerAuth'
 import { config } from '@/config/env'
 import {
+  ApiRequestResult,
   LatestPageWordLookup,
   PendingSentenceContext,
   SentenceWordGloss,
@@ -129,10 +131,7 @@ import {
   autoEnableOnSignInReturnOnTab,
   getLearningModeStatusOnTab,
 } from '@/lib/enableLearningMode'
-import type { ApiRequestResult } from '@/lib/messageTypes'
 import { sendToTab } from '@/lib/messaging'
-
-export type { ApiRequestResult }
 import { createLearningModeActivation } from './learningModeActivation'
 import { authorizeSelectedChild, chromeExactDocumentBrowser, handleExactDocumentOperation } from './documentOperations'
 import {
@@ -1443,11 +1442,45 @@ chrome.action.onClicked.addListener(async tab => {
   }
 })
 
+export const backgroundMessageDispatcher = createBackgroundMessageDispatcher({
+  getOneWord: request =>
+    handleGetOneWord(
+      request.word,
+      request.refresh === true,
+      asExplanationLanguage(request.explanationLanguage)
+    ),
+  prefetchDefinitions: async request => {
+    await ensureAssumedLanguage()
+    await definitionPrefetcher.prefetch(
+      Array.isArray(request.words) ? request.words : []
+    )
+    return { success: true }
+  },
+  getReviewWords: () => handleGetReviewWords(),
+  markKnown: request => handleMarkKnown(request.word, request.userId),
+  recordWordLookup: request => handleRecordWordLookup(request.wordId || ''),
+  recordPageWordLookup: (request, sender) =>
+    handleRecordPageWordLookup(
+      sender.tab?.id,
+      request.word || '',
+      request.ecp,
+      request.reread
+    ),
+  // The side panel makes its word cards in this language (ADR-138).
+  getExplanationLanguage: async () => {
+    await ensureAssumedLanguage()
+    return {
+      success: true,
+      explanationLanguage: assumedExplanationLanguage,
+    }
+  },
+})
+
 // Handle messages from content scripts and popup. Only the type is logged:
 // the bodies carry sentence text and page addresses, which stay out of logs.
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  const messageType = request?.type || request?.action
-  console.log('Background received message:', messageType)
+  console.log('Background received message:', request?.type || request?.action)
+  const messageType = request.type || request.action
 
   // Trigger path③ (spec §3.2): chrome.sidePanel.open() only works inside the
   // user gesture that Chrome forwards with a content-script runtime.sendMessage,
@@ -1455,26 +1488,29 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   // synchronously, before handleAsync()'s storage writes -- rather than inside
   // handleOpenSentencePanel. Its outcome is awaited later via this promise.
   const sentencePanelOpening =
-    (request.type || request.action) === 'openSentencePanel'
+    messageType === 'openSentencePanel'
       ? openSentencePanelForGesture(sender.tab?.id, sender.tab?.splitViewId)
       : undefined
 
   // Handle async responses
   const handleAsync = async () => {
     try {
-      switch (request.type || request.action) {
+      const dispatched = backgroundMessageDispatcher.dispatch(
+        messageType,
+        request,
+        sender
+      )
+      if (dispatched.handled) {
+        return await dispatched.response
+      }
+
+      switch (messageType) {
         case 'refreshPopupPolicy':
           return await refreshPopupPolicy()
         case 'refreshThemePolicy':
           return await refreshThemePolicy()
         case 'setThemePreference':
           return await writeThemePreference(request.record)
-        case 'getOneWord':
-          return await handleGetOneWord(
-            request.word,
-            request.refresh === true,
-            asExplanationLanguage(request.explanationLanguage)
-          )
 
         // ADR-095: the content script asks which mode it reads in.
         case 'learningAccess': {
@@ -1549,13 +1585,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           })
         }
 
-        case 'prefetchDefinitions':
-          await ensureAssumedLanguage()
-          await definitionPrefetcher.prefetch(
-            Array.isArray(request.words) ? request.words : []
-          )
-          return { success: true }
-
         case 'panelAccountFreshness':
           return {
             sessionLost: accountSession.sessionLost(),
@@ -1570,17 +1599,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           await accountSignedOut()
           return { success: true }
 
-        case 'getReviewWords':
-          return await handleGetReviewWords()
-
         case 'GET_POPUP_SUMMARY':
           return await handleGetPopupSummary()
-
-        case 'markKnown':
-          return await handleMarkKnown(request.word, request.userId)
-
-        case 'recordWordLookup':
-          return await handleRecordWordLookup(request.wordId || '')
 
         case 'locateSentence': {
           const tabId = senderPanelTab(sender)
@@ -1624,22 +1644,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             asExplanationLanguage(request.explanationLanguage),
             request.source
           )
-
-        case 'recordPageWordLookup':
-          return await handleRecordPageWordLookup(
-            sender.tab?.id,
-            request.word || '',
-            request.ecp,
-            request.reread
-          )
-
-        // The side panel makes its word cards in this language (ADR-138).
-        case 'getExplanationLanguage':
-          await ensureAssumedLanguage()
-          return {
-            success: true,
-            explanationLanguage: assumedExplanationLanguage,
-          }
 
         case 'recordReadingPosition': {
           if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
@@ -1936,7 +1940,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         default:
           return {
             success: false,
-            error: 'Unknown action: ' + (request.type || request.action),
+            error: 'Unknown action: ' + messageType,
           }
       }
     } catch (error) {
@@ -2504,7 +2508,7 @@ export const handleGetReviewWords = async () => {
 }
 
 // Handle mark word as known
-const handleMarkKnown = async (word: string, userId: number) => {
+const handleMarkKnown = async (word: string, userId?: number) => {
   if (!word) {
     console.error('handleMarkKnown: Missing word', { word })
     return { success: false, error: 'Missing word' }

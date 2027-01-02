@@ -6,8 +6,8 @@ import (
 
 	"gorm.io/gorm"
 
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 // The legacy global is the second database, so a WordList built on the first

@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 // The legacy global is the second database, so a ReadingStats built on the

@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"enx-api/config"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 func TestWeChatStartupSkipsEmailTrialBackfill(t *testing.T) {

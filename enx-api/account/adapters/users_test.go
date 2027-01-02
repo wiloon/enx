@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"enx-api/account"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"

@@ -5,7 +5,7 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
-	"enx-api/utils/sqlitex/sqlitextest"
+	sqlitextest "enx-api/schema/schematest"
 	"io"
 	"net/http"
 	"net/http/httptest"

@@ -17,8 +17,8 @@ import (
 
 	"enx-api/feedback"
 	"enx-api/feedback/adapters"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 // 10:00 UTC on a Monday; the UTC day under test runs from 00:00 that day.

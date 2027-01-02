@@ -12,8 +12,8 @@ import (
 	"enx-api/reader"
 	"enx-api/reader/saving"
 	"enx-api/repo"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"

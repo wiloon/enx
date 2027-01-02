@@ -86,8 +86,9 @@ import {
 } from '@/lib/learningModeStatus'
 import { autoEnableOnSignInReturn, maybeAutoEnable } from './autoEnable'
 import {
-  answerCurrentLanguageRequest,
   createVisitLanguage,
+  currentLanguageReply,
+  setCurrentLanguageReply,
 } from '@/lib/explanationLanguage'
 import {
   phraseLookupMessage,
@@ -2688,7 +2689,7 @@ const contentMessageHandlers: ContentMessageHandlers = {
     if (relayed.relayed) {
       return { ...relayed.reply, documentId: relayed.documentId }
     }
-    return answerCurrentLanguageRequest(request, visitLanguage)
+    return currentLanguageReply(visitLanguage)
   },
 
   setCurrentExplanationLanguage: async request => {
@@ -2696,7 +2697,7 @@ const contentMessageHandlers: ContentMessageHandlers = {
     const relayed = await relayLanguageRequest(request, false)
     return relayed.relayed
       ? relayed.reply
-      : answerCurrentLanguageRequest(request, visitLanguage)
+      : setCurrentLanguageReply(request, visitLanguage)
   },
 
   getLearningModeStatus: () => {

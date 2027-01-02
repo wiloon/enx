@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 func newUserStatsDB(t *testing.T) {

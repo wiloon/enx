@@ -20,8 +20,8 @@ import (
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
 	"enx-api/schema"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"

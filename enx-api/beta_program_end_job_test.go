@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"enx-api/beta/adapters"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 // The beta program end job sweeps as soon as it starts, without waiting for

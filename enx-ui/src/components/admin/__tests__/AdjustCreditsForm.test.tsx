@@ -11,7 +11,7 @@ jest.mock('@/services/api', () => ({
 
 const mockAdjust = apiService.adminAdjustCredits as jest.Mock
 
-function renderForm(topupBalance = 20) {
+function renderForm(topupBalance = 20, email = 'reader@example.com') {
   const onAdjusted = jest.fn()
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -20,7 +20,7 @@ function renderForm(topupBalance = 20) {
     <QueryClientProvider client={client}>
       <AdjustCreditsForm
         userId="u_reader"
-        email="reader@example.com"
+        email={email}
         topupBalance={topupBalance}
         onAdjusted={onAdjusted}
       />
@@ -146,22 +146,33 @@ it('asks before deducting, warning that the top-up balance goes negative', async
   expect(onAdjusted).toHaveBeenCalled()
 })
 
-it('deducts nothing when the admin backs out', () => {
-  renderForm(100)
+it.each([
+  { email: 'reader@example.com', target: 'reader@example.com' },
+  { email: '', target: 'u_reader' },
+])(
+  'asks before deducting from $target and respects cancellation',
+  ({ email, target }) => {
+    renderForm(100, email)
 
-  fill('50', 'chargeback')
-  fireEvent.click(screen.getByRole('button', { name: 'Deduct credits' }))
-  expect(
-    screen.queryByText(/leaves the top-up balance/)
-  ).not.toBeInTheDocument()
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fill('50', 'chargeback')
+    fireEvent.click(screen.getByRole('button', { name: 'Deduct credits' }))
 
-  expect(
-    screen.queryByRole('button', { name: 'Confirm deduction' })
-  ).not.toBeInTheDocument()
-  expect(mockAdjust).not.toHaveBeenCalled()
-  expect(screen.getByLabelText('Credits')).toHaveValue(50)
-})
+    expect(
+      screen.getByText(`Deduct 50 credits from ${target}?`)
+    ).toBeInTheDocument()
+    expect(mockAdjust).not.toHaveBeenCalled()
+    expect(
+      screen.queryByText(/leaves the top-up balance/)
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(
+      screen.queryByRole('button', { name: 'Confirm deduction' })
+    ).not.toBeInTheDocument()
+    expect(mockAdjust).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Credits')).toHaveValue(50)
+  }
+)
 
 it('shows the API error and keeps the form filled', async () => {
   mockAdjust.mockResolvedValue({

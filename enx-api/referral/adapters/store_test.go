@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"enx-api/referral"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 func newReferralDB(t *testing.T) {

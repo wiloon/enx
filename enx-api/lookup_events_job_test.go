@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"enx-api/repo"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/userstats"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 // Active users are rolled up before the expired events are deleted: the

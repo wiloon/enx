@@ -3,8 +3,9 @@
 
 import { sentenceTranslationMessage } from '@/content/openSentencePanelMessages'
 import {
-  answerCurrentLanguageRequest,
   createVisitLanguage,
+  currentLanguageReply,
+  setCurrentLanguageReply,
   showsThisPageOnlyNote,
 } from '@/lib/explanationLanguage'
 
@@ -20,43 +21,24 @@ describe('createVisitLanguage onChange', () => {
   })
 })
 
-describe('answerCurrentLanguageRequest', () => {
+describe('current language replies', () => {
   it('answers get with the language, absent after a reload', () => {
     const visit = createVisitLanguage()
-    expect(
-      answerCurrentLanguageRequest(
-        { action: 'getCurrentExplanationLanguage' },
-        visit
-      )
-    ).toEqual({ switchEnabled: true })
+    expect(currentLanguageReply(visit)).toEqual({ switchEnabled: true })
     visit.set('zh-Hans')
-    expect(
-      answerCurrentLanguageRequest(
-        { action: 'getCurrentExplanationLanguage' },
-        visit
-      )
-    ).toEqual({ explanationLanguage: 'zh-Hans', switchEnabled: true })
+    expect(currentLanguageReply(visit)).toEqual({ explanationLanguage: 'zh-Hans', switchEnabled: true })
   })
 
   it('applies set so the next sentence message carries it', () => {
     const heard: (string | undefined)[] = []
     const visit = createVisitLanguage(language => heard.push(language))
-    const reply = answerCurrentLanguageRequest(
-      { action: 'setCurrentExplanationLanguage', explanationLanguage: 'en' },
-      visit
-    )
+    const reply = setCurrentLanguageReply({ explanationLanguage: 'en' }, visit)
     expect(reply).toEqual({ success: true })
     expect(visit.get()).toBe('en')
     expect(heard).toEqual(['en'])
     expect(sentenceTranslationMessage('Hi.', {}, visit.get())).toMatchObject({
       explanationLanguage: 'en',
     })
-  })
-
-  it('leaves other messages alone', () => {
-    expect(
-      answerCurrentLanguageRequest({ action: 'enxStop' }, createVisitLanguage())
-    ).toBeUndefined()
   })
 })
 

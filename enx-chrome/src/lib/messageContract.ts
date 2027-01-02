@@ -24,7 +24,6 @@ import type {
   ActivationEvidence,
   ActivationMessage,
   ActivationReply,
-  ApiRequestResult,
   EnxRunMetadata,
   PageActionResponse,
   PreferenceChanges,
@@ -43,6 +42,7 @@ import type { WriteResult } from '@/lib/readingPositionWriter'
 import type { ResumeOpenResult } from '@/lib/readingPositionResume'
 import type { SessionLossCause } from '@/lib/signedOut'
 import type {
+  ApiRequestResult,
   BackgroundResponse,
   ReadingAnchor,
   ReadingStatsDelta,

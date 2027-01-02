@@ -63,6 +63,41 @@ export interface ApiResponse<T = unknown> {
   message?: string
 }
 
+export type ApiRequestResult = {
+  success: boolean
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data?: any
+  error?: string
+  sessionExpired?: boolean
+  // The forced replay carried a freshly minted token and still got a 401
+  // (#686): the account session is left alone.
+  sessionUnverified?: boolean
+  // With sessionUnverified: the account generation the request ran under,
+  // so the side panel can tell at delivery whether the account has changed.
+  accountGeneration?: number
+  // HTTP status of a failed response (undefined for network-level failures
+  // that never got a response at all). Lets callers distinguish billing
+  // errors -- 402 insufficient AI credit, 429 daily dictionary quota
+  // exceeded -- from a generic failure, so the UI can point the user at
+  // /billing instead of just showing "translation failed" (TASK-SPEC
+  // §4.1/§4.2, Phase 4).
+  status?: number
+  // The failed response's own `code`, when enx-api gave one. The 429s are
+  // told apart by it, not by status (ADR-060 Decision 4): too_many_requests
+  // (request rate limit), lookup_quota_exceeded, trial_limit_day/_minute,
+  // rate_limited (AI lookups).
+  code?: string
+  // The failed response said `upgrade: true`: a free user's quota refusal
+  // (lib/rateLimit.ts).
+  upgrade?: true
+  // Retry-After, in milliseconds, when the response carried one.
+  retryAfterMs?: number
+  // fetch itself failed, so there was no response at all.
+  networkError?: boolean
+  // A scoped request lost its initiating account or session.
+  fenced?: true
+}
+
 export interface WordResponse {
   ecp: WordData
 }

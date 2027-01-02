@@ -9,8 +9,8 @@ import (
 
 	"enx-api/adminuser"
 	"enx-api/repo"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
 )

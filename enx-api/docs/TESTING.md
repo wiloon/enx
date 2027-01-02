@@ -77,7 +77,7 @@ func TestWordSuffix(t *testing.T) {
 ```
 
 ### Integration Test Example
-See `dictionary/adapters/looked_up_words_test.go`: it carries the `//go:build integration` tag and opens its own SQLite database with `sqlitextest.Open(t)`.
+See `dictionary/adapters/looked_up_words_test.go`: it carries the `//go:build integration` tag and opens its own SQLite database with `schematest.Open(t)`.
 
 ## CI/CD Pipeline
 

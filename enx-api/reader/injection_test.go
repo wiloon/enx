@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"enx-api/reader"
-	"enx-api/utils/sqlitex/sqlitextest"
+	sqlitextest "enx-api/schema/schematest"
 )
 
 func TestReaderDocumentsWriteToTheInjectedDatabase(t *testing.T) {
