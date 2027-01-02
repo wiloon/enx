@@ -1,7 +1,7 @@
 'use client'
 
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Bookmark, Trash2 } from 'lucide-react'
+import { Bookmark, ExternalLink, Trash2 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { apiService } from '@/services/api'
@@ -13,6 +13,14 @@ import UndoRemoveNotice from '@/components/app/UndoRemoveNotice'
 import { useUndoableRemove } from '@/hooks/useUndoableRemove'
 
 const loadError = 'Failed to load saved links'
+
+function formatSavedDate(createdAt: string): string {
+  return new Date(createdAt).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
 
 function savedLinkError(message: string): string {
   if (message === 'saved page not found') return 'Saved link not found'
@@ -114,38 +122,53 @@ export default function SavedPagesPage() {
       )}
 
       {visiblePages && visiblePages.length > 0 && (
-        <Card className="py-0">
+        <Card className="overflow-hidden py-0">
           <ul className="divide-y divide-border">
-            {visiblePages.map((page) => (
-              <li
-                key={page.id}
-                className="flex items-center justify-between gap-4 px-6 py-3"
-              >
-                <a
-                  href={page.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="min-w-0 flex-1 hover:underline"
+            {visiblePages.map((page) => {
+              const label = page.title || page.url
+              return (
+                <li
+                  key={page.id}
+                  className="flex items-center justify-between gap-4 px-6 py-3 transition-colors hover:bg-muted/50"
                 >
-                  <span className="block truncate text-sm">
-                    {page.title || page.url}
-                  </span>
-                  <span className="block text-xs text-muted-foreground">
-                    {page.host} ·{' '}
-                    {new Date(page.createdAt).toLocaleDateString()}
-                  </span>
-                </a>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`Delete ${page.title || page.url}`}
-                  onClick={() => remove(page.id, page.title || page.url)}
-                >
-                  <Trash2 aria-hidden="true" />
-                </Button>
-              </li>
-            ))}
+                  <a
+                    href={page.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="group min-w-0 flex-1 rounded-sm outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:opacity-70"
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-brand">
+                      <span className="truncate underline-offset-4 group-hover:underline">
+                        {label}
+                      </span>
+                      <ExternalLink
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                    </span>
+                    <span className="flex min-w-0 items-center text-xs text-muted-foreground">
+                      <span className="truncate">{page.host}</span>
+                      <span className="shrink-0 whitespace-pre">
+                        {' · Saved '}
+                        {formatSavedDate(page.createdAt)}
+                      </span>
+                    </span>
+                    <span className="sr-only"> (opens in a new tab)</span>
+                  </a>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Delete ${label}`}
+                    title={`Delete ${label}`}
+                    className="-mr-2.5 text-muted-foreground hover:text-destructive focus-visible:text-destructive"
+                    onClick={() => remove(page.id, label)}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                </li>
+              )
+            })}
           </ul>
         </Card>
       )}
