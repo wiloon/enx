@@ -150,6 +150,7 @@ export const LOCALISED_PATHS: readonly string[] = [
 // A root also covers its descendants (Clerk's catch-all steps under
 // /sign-in and /sign-up).
 export const LOCALISED_BY_CHOICE_PATHS: readonly string[] = [
+  '/review',
   '/welcome',
   '/join',
   '/sign-in',

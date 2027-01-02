@@ -7,6 +7,7 @@ import { isCnDisabledPath, resolveEdition } from '@/lib/edition'
 import {
   pinnedSentencesEnabled,
   readingPositionsEnabled,
+  reviewEnabled,
   serverPopupStatsEnabled,
   serverReviewMode,
   serverUiLanguageConfig,
@@ -102,7 +103,8 @@ export default function proxy(req: NextRequest, event: NextFetchEvent) {
   }
   if (
     (pathname === '/reading-positions' && !readingPositionsEnabled()) ||
-    (pathname === '/pinned-sentences' && !pinnedSentencesEnabled())
+    (pathname === '/pinned-sentences' && !pinnedSentencesEnabled()) ||
+    (pathname === '/review' && !reviewEnabled())
   ) {
     return new NextResponse(null, { status: 404 })
   }

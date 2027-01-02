@@ -35,6 +35,7 @@ const CN_DISABLED_ROOTS: readonly string[] = [
   '/reading-positions',
   '/pinned-sentences',
   '/rephrase',
+  '/review',
   '/saved',
   '/settings',
   '/stats',

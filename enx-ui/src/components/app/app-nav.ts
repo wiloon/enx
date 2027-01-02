@@ -11,6 +11,7 @@ import {
   Globe,
   Home,
   CircleHelp,
+  Layers,
   ListChecks,
   MessageSquare,
   Pin,
@@ -24,9 +25,10 @@ import {
 import {
   pinnedSentencesEnabled,
   readingPositionsEnabled,
+  reviewEnabled,
 } from '@/lib/runtimeEnv'
 
-import { AppDestinations } from '../../../messages/en.json'
+import { AppDestinations, Review } from '../../../messages/en.json'
 
 // Single source of truth for the app-shell navigation (ADR-016). Adding a
 // section is one entry here — the sidebar, the mobile drawer and the topbar
@@ -49,6 +51,12 @@ export const NAV_MAIN: NavItem[] = [
   // The words looked up in articles (user_dicts), and the pages saved from
   // the extension popup (ADR-032).
   { label: 'Word List', href: '/words', icon: BookText },
+  {
+    label: Review.title,
+    href: '/review',
+    icon: Layers,
+    enabled: reviewEnabled,
+  },
   { label: AppDestinations.savedPages, href: '/saved', icon: Bookmark },
   {
     label: 'Pinned Sentences',

@@ -326,5 +326,27 @@
     "pending": "正在注销…",
     "submit": "注销我的账号",
     "failed": "无法注销账号"
+  },
+  "Review": {
+    "title": "复习",
+    "description": "先回想单词的意思，再给这次回忆打分。",
+    "loading": "正在加载复习卡片…",
+    "progress": "{current} / {total}",
+    "showWord": "显示 {word} 的释义",
+    "reveal": "显示释义",
+    "again": "没想起来",
+    "hard": "很费劲",
+    "good": "想起来了",
+    "easy": "很轻松",
+    "complete": "本次复习完成",
+    "loadError": "无法加载本次复习。",
+    "retry": "重试",
+    "answerError": "无法保存答案。请重新选择一个评分。",
+    "allowance": "今日还可复习 {remaining} 张，共 {limit} 张",
+    "empty": "没有到期的复习单词",
+    "limitTitle": "今天的免费复习已完成",
+    "waiting": "还有 {ready} 个单词等待复习。",
+    "paidBenefit": "付费方案没有每日复习上限。",
+    "upgrade": "查看付费方案"
   }
 }

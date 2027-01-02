@@ -21,8 +21,10 @@ jest.mock('@/components/app/AppShell', () => ({
 }))
 
 const refresh = jest.fn()
+const mockPathname = jest.fn(() => '/app')
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ refresh }),
+  usePathname: () => mockPathname(),
 }))
 
 const mockUseAuth = jest.fn()
@@ -32,6 +34,8 @@ import AppLayout from '../layout'
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockPathname.mockReturnValue('/app')
+  mockAccountDisabled.mockReturnValue(false)
 })
 
 it('redirects to /sign-in when signed out', () => {
@@ -111,4 +115,12 @@ it('refreshes a stale Chinese layout on the disabled notice too', () => {
   renderWithIntl(<AppLayout>protected content</AppLayout>, 'zh')
 
   expect(refresh).toHaveBeenCalledTimes(1)
+})
+
+it('lets review retain its server locale under the app shell', () => {
+  mockPathname.mockReturnValue('/review')
+  mockUseAuth.mockReturnValue({ isAuthenticated: true, isLoading: false })
+  renderWithIntl(<AppLayout>review content</AppLayout>, 'zh')
+  expect(screen.getByText('review content')).toBeVisible()
+  expect(refresh).not.toHaveBeenCalled()
 })

@@ -326,5 +326,27 @@
     "pending": "Deleting...",
     "submit": "Delete my account",
     "failed": "Could not delete the account"
+  },
+  "Review": {
+    "title": "Review",
+    "description": "Recall each word, then rate how well you remembered it.",
+    "loading": "Loading review cards…",
+    "progress": "{current} / {total}",
+    "showWord": "Show definition for {word}",
+    "reveal": "Show definition",
+    "again": "Again",
+    "hard": "Hard",
+    "good": "Good",
+    "easy": "Easy",
+    "complete": "Session complete",
+    "loadError": "Could not load the review session.",
+    "retry": "Retry",
+    "answerError": "Could not save your answer. Choose a rating to try again.",
+    "allowance": "{remaining} of {limit} reviews left today",
+    "empty": "No words due for review",
+    "limitTitle": "You've finished today's free reviews",
+    "waiting": "{ready, plural, one {# word is still waiting.} other {# words are still waiting.}}",
+    "paidBenefit": "Paid plans include review without a daily limit.",
+    "upgrade": "See paid plans"
   }
 }

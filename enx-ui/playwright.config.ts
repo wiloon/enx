@@ -95,6 +95,7 @@ export default defineConfig({
         ...NEXT_ENV,
         ENX_READING_POSITIONS_ENABLED: 'true',
         ENX_PINNED_SENTENCES_ENABLED: 'true',
+        ENX_REVIEW_ENABLED: 'true',
       },
     },
     {
