@@ -3,19 +3,14 @@ import type { ReactNode } from 'react'
 import SiteHeader from '@/components/site/SiteHeader'
 import SiteFooter from '@/components/site/SiteFooter'
 import FeedbackEntry from '@/components/site/FeedbackEntry'
+import { HELP_GUIDES } from '@/lib/help'
 import { editionLegal } from '@/lib/legal'
 import { SITE } from '@/lib/site'
 import { FeedbackControls } from '../../../../messages/en.json'
 
 const links = [
   { href: '/help', label: 'Help home' },
-  { href: '/help/install', label: 'Chrome Web Store' },
-  { href: '/help/install/offline', label: 'Manual installation' },
-  { href: '/help/get-started', label: 'Get started' },
-  { href: '/help/word-lookup', label: 'Word lookup' },
-  { href: '/help/rephrase', label: 'Rephrase' },
-  { href: '/help/explanation-language', label: 'Explanation language' },
-  { href: '/help/saved-links', label: 'Saved links' },
+  ...HELP_GUIDES.map(({ href, label }) => ({ href, label })),
   { href: SITE.appPath, label: 'Go to app' },
 ]
 
