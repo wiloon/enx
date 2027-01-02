@@ -1,4 +1,4 @@
-package sqlitex
+package schema
 
 import (
 	"errors"

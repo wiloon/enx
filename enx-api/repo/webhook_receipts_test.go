@@ -10,27 +10,13 @@ import (
 	"time"
 
 	"enx-api/billing/webhookevent"
+	"enx-api/schema/sqlitefixture"
 	"enx-api/utils/sqlitex"
-
-	"github.com/glebarez/sqlite"
-	"gorm.io/gorm"
-	gormlogger "gorm.io/gorm/logger"
 )
 
 func newWebhookReceiptDB(t *testing.T) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "enx.db")), &gorm.Config{
-		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB.SetMaxOpenConns(1)
-	t.Cleanup(func() { _ = sqlDB.Close() })
+	db := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "enx.db"), "")
 	if _, err := sqlitex.MigrateWebhookReceipts(db); err != nil {
 		t.Fatal(err)
 	}

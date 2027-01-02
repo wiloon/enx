@@ -16,7 +16,7 @@
 //     not a stuck worker, not unbounded storage, and above all not a wrong
 //     number from a double-count.
 
-import type { ApiRequestResult } from './background'
+import type { ApiRequestResult } from '@/types'
 import { isRequestRateLimited } from '@/lib/rateLimit'
 
 /** Pending reports, oldest first. */

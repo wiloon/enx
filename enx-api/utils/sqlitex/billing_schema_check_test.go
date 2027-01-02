@@ -2,14 +2,11 @@ package sqlitex
 
 import (
 	"bytes"
+	"enx-api/schema/sqlitefixture"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/glebarez/sqlite"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 )
 
 // initializedDatabase creates a current-schema database at a fresh path and
@@ -17,64 +14,23 @@ import (
 func initializedDatabase(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "billing.db")
-	previous := DB
-	t.Cleanup(func() { DB = previous })
-	if _, err := InitWithLogLevel(path, "error"); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := DB.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := raw.Close(); err != nil {
-		t.Fatal(err)
-	}
+	db := mustInitWithLogLevel(t, path)
+	sqlitefixture.Close(t, db)
 	return path
 }
 
 // execOnFile runs statements on the database file at path outside DB.
 func execOnFile(t *testing.T, path string, statements ...string) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := raw.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	for _, statement := range statements {
-		if err := db.Exec(statement).Error; err != nil {
-			t.Fatalf("%s: %v", statement, err)
-		}
-	}
+	// Close before the caller reopens the file for startup.
+	db := sqlitefixture.Open(t, path, "")
+	defer sqlitefixture.Close(t, db)
+	sqlitefixture.Exec(t, db, statements...)
 }
 
-// legacyStatements reads a pre-cutover billing fixture as SQL statements.
-func legacyStatements(t *testing.T, name string) []string {
+func legacySQL(t *testing.T, name string) string {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "billing-legacy", name))
-	if err != nil {
-		t.Fatalf("read fixture: %v", err)
-	}
-	var lines []string
-	for _, line := range strings.Split(string(raw), "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "--") {
-			lines = append(lines, line)
-		}
-	}
-	var statements []string
-	for _, s := range strings.Split(strings.Join(lines, "\n"), ";") {
-		if s = strings.TrimSpace(s); s != "" {
-			statements = append(statements, s)
-		}
-	}
-	return statements
+	return sqlitefixture.SQLFile(t, filepath.Join("..", "..", "testdata", "billing-legacy", name))
 }
 
 // assertStartupRefusesUnchanged runs startup on path and expects it to
@@ -169,7 +125,7 @@ func TestReopeningACurrentDatabaseRestoresDroppedColumnsAndKeepsBillingState(t *
 
 func TestStartupRefusesALegacyBillingDatabaseBeforeChangingIt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "legacy.db")
-	execOnFile(t, path, append(legacyStatements(t, "schema.sql"), legacyStatements(t, "subscribed.sql")...)...)
+	execOnFile(t, path, legacySQL(t, "schema.sql"), legacySQL(t, "subscribed.sql"))
 
 	assertStartupRefusesUnchanged(t, path)
 }
