@@ -11,6 +11,7 @@ import (
 
 	"enx-api/account"
 	"enx-api/platform/clerktest"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -86,7 +87,7 @@ func TestOIDCAuth_RemappedClaimsReachTheRouteAndTheStoredProfile(t *testing.T) {
 	if body["sub"] != "logto_2" {
 		t.Errorf("route subject = %v, want logto_2", body["sub"])
 	}
-	var u sqlitex.User
+	var u schema.User
 	if err := sqlitex.DB.First(&u, "auth_subject = ?", "logto_2").Error; err != nil {
 		t.Fatalf("stored user: %v", err)
 	}

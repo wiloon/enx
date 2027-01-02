@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -59,7 +60,7 @@ func assertBillingMigrationOrder(t *testing.T) {
 	if !reflect.DeepEqual(versions, want) {
 		t.Fatalf("migration order = %v, want %v", versions, want)
 	}
-	if got := sqlitex.BillingMigrationVersions(); !reflect.DeepEqual(got, want) {
+	if got := schema.BillingMigrationVersions(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("BillingMigrationVersions() = %v, want %v", got, want)
 	}
 }

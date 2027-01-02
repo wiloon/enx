@@ -13,6 +13,7 @@ import (
 	"enx-api/account"
 	"enx-api/account/adapters"
 	"enx-api/platform/logger"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
@@ -24,7 +25,7 @@ import (
 
 func newUsersDB(t *testing.T) {
 	t.Helper()
-	db := sqlitextest.OpenMemory(t, &sqlitex.User{})
+	db := sqlitextest.OpenMemory(t, &schema.User{})
 	prev := sqlitex.DB
 	sqlitex.DB = db
 	t.Cleanup(func() { sqlitex.DB = prev })
@@ -65,7 +66,7 @@ func TestClerkAuth_PutsTheLocalIDAndSubjectOnTheRequest(t *testing.T) {
 
 	ClerkAuth(cfg, testSignIn(), nil)(c)
 
-	var u sqlitex.User
+	var u schema.User
 	if err := sqlitex.DB.First(&u, "auth_subject = ?", "user_ctx").Error; err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +106,7 @@ func expectRefused(t *testing.T, w *httptest.ResponseRecorder, c *gin.Context, o
 func countUsers(t *testing.T) int64 {
 	t.Helper()
 	var n int64
-	if err := sqlitex.DB.Model(&sqlitex.User{}).Count(&n).Error; err != nil {
+	if err := sqlitex.DB.Model(&schema.User{}).Count(&n).Error; err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -138,7 +139,7 @@ func TestClerkAuth_NewUserWithoutEmailIsRefused(t *testing.T) {
 func TestClerkAuth_ExistingUserWithoutEmailClaimGetsThrough(t *testing.T) {
 	newUsersDB(t)
 	env, cfg := testClerkEnv(t)
-	if err := sqlitex.DB.Create(&sqlitex.User{Id: "u1", AuthSubject: "user_known", Name: "Known", Email: "known@example.com", Status: "active"}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.User{Id: "u1", AuthSubject: "user_known", Name: "Known", Email: "known@example.com", Status: "active"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	token := env.SignSessionToken(t, jwt.MapClaims{"sub": "user_known"})
@@ -148,7 +149,7 @@ func TestClerkAuth_ExistingUserWithoutEmailClaimGetsThrough(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d body %s, want the request let through", w.Code, w.Body.String())
 	}
-	var u sqlitex.User
+	var u schema.User
 	if err := sqlitex.DB.First(&u, "id = ?", "u1").Error; err != nil || u.Email != "known@example.com" {
 		t.Fatalf("stored user %+v (%v), want the email kept", u, err)
 	}
@@ -159,7 +160,7 @@ func TestClerkAuth_ExistingUserWithoutEmailClaimGetsThrough(t *testing.T) {
 func TestClerkAuth_DisabledUserIsRefusedWithAccountDisabled(t *testing.T) {
 	newUsersDB(t)
 	env, cfg := testClerkEnv(t)
-	if err := sqlitex.DB.Create(&sqlitex.User{Id: "u1", AuthSubject: "user_off", Email: "off@example.com", Status: "disabled"}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.User{Id: "u1", AuthSubject: "user_off", Email: "off@example.com", Status: "disabled"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	token := env.SignSessionToken(t, jwt.MapClaims{"sub": "user_off", "email": "off@example.com"})
@@ -182,7 +183,7 @@ func TestClerkAuth_StoresTheImageURLClaim(t *testing.T) {
 	if w := runClerkAuth(t, cfg, "Bearer "+token); w.Code != http.StatusOK {
 		t.Fatalf("status %d body %s, want 200", w.Code, w.Body.String())
 	}
-	var u sqlitex.User
+	var u schema.User
 	if err := sqlitex.DB.First(&u, "auth_subject = ?", "user_avatar").Error; err != nil || u.AvatarUrl != "https://img.clerk.com/ava.png" {
 		t.Fatalf("stored user %+v (%v), want the avatar URL", u, err)
 	}

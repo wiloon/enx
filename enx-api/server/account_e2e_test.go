@@ -12,8 +12,8 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -94,7 +94,7 @@ func newAccountEnv(t *testing.T) *accountEnv {
 
 func (e *accountEnv) userID(t *testing.T, sub string) string {
 	t.Helper()
-	var u sqlitex.User
+	var u schema.User
 	if err := e.db.Where("auth_subject = ?", sub).First(&u).Error; err != nil {
 		t.Fatalf("load user %s: %v", sub, err)
 	}
@@ -127,8 +127,12 @@ func TestE2E_DeleteOwnAccountRemovesItAndTheEmailGetsNoSecondTrial(t *testing.T)
 		t.Fatalf("Clerk calls = %v, want the Clerk user deleted", got)
 	}
 	var users, ledger int64
-	e.db.Model(&sqlitex.User{}).Where("id = ?", userID).Count(&users)
-	e.db.Model(&sqlitex.CreditTransaction{}).Where("user_id = ?", userID).Count(&ledger)
+	if err := e.db.Model(&schema.User{}).Where("id = ?", userID).Count(&users).Error; err != nil {
+		t.Fatalf("count users after deletion: %v", err)
+	}
+	if err := e.db.Model(&schema.CreditTransaction{}).Where("user_id = ?", userID).Count(&ledger).Error; err != nil {
+		t.Fatalf("count credit transactions after deletion: %v", err)
+	}
 	if users != 0 || ledger != 1 {
 		t.Fatalf("after deletion: %d user row(s), %d ledger row(s); want 0 and the trial grant row kept", users, ledger)
 	}

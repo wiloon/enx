@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 )
 
@@ -14,7 +15,7 @@ func signedInUserID(t *testing.T, base, token, sub string) string {
 	if code, _ := doJSON(t, http.MethodGet, base+"/api/me", token); code != http.StatusOK {
 		t.Fatalf("GET /api/me as %s: status %d", sub, code)
 	}
-	var u sqlitex.User
+	var u schema.User
 	if err := sqlitex.DB.Where("auth_subject = ?", sub).First(&u).Error; err != nil {
 		t.Fatalf("load user %s: %v", sub, err)
 	}
@@ -29,7 +30,7 @@ func TestE2E_MyCreditHistory_ShowsTheSignedInUsersOwnRows(t *testing.T) {
 	plainID := signedInUserID(t, base, plainToken, nonAdminSub)
 	adminID := signedInUserID(t, base, adminToken, adminSub)
 	at := time.Now().Add(-time.Hour).UnixMilli()
-	for _, row := range []sqlitex.CreditTransaction{
+	for _, row := range []schema.CreditTransaction{
 		{Id: "p1", UserId: plainID, Type: "GRANT_ADMIN", Amount: 25, BalanceAfter: 25, Note: "support comp", CreatedAt: at},
 		{Id: "a1", UserId: adminID, Type: "GRANT_TOPUP", Amount: 700, BalanceAfter: 700, CreatedAt: at},
 	} {

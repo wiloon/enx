@@ -6,8 +6,8 @@ import (
 
 	"enx-api/config"
 	"enx-api/platform/clerktest"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -35,10 +35,10 @@ func TestE2E_ReviewRoutesUseTheLoadedDailyLimit(t *testing.T) {
 	setExplanationLanguage(t, ts.URL, token, "zh-Hans")
 	definition := "释义"
 	for _, id := range []string{"w1", "w2"} {
-		if err := db.Create(&sqlitex.Word{Id: id, English: id, Chinese: &definition}).Error; err != nil {
+		if err := db.Create(&schema.Word{Id: id, English: id, Chinese: &definition}).Error; err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Create(&sqlitex.UserDict{UserId: userID, WordId: id, QueryCount: 1}).Error; err != nil {
+		if err := db.Create(&schema.UserDict{UserId: userID, WordId: id, QueryCount: 1}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

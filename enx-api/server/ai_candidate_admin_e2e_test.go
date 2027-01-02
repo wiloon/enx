@@ -5,12 +5,13 @@ import (
 	"testing"
 
 	"enx-api/dictionary"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 )
 
-func persistedRizzler(t *testing.T) sqlitex.Word {
+func persistedRizzler(t *testing.T) schema.Word {
 	t.Helper()
-	var word sqlitex.Word
+	var word schema.Word
 	if err := sqlitex.DB.Where("english = ? AND deleted_at IS NULL", "rizzler").First(&word).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +109,7 @@ func TestE2E_AICandidateAdminReview(t *testing.T) {
 
 func TestE2E_AICandidateAdminListDefaultsToPendingAndPages(t *testing.T) {
 	base, adminToken, _ := adminDictEnv(t)
-	rows := []sqlitex.AICandidate{
+	rows := []schema.AICandidate{
 		{English: "alpha", Status: string(dictionary.CandidatePending), HitCount: 3},
 		{English: "beta", Status: string(dictionary.CandidatePending), HitCount: 2},
 		{English: "gamma", Status: string(dictionary.CandidatePending), HitCount: 1},
@@ -150,7 +151,7 @@ func TestE2E_AICandidateAdminListRejectsInvalidQueryParameters(t *testing.T) {
 
 func TestE2E_AICandidateAdminApproveReportsWriteFailure(t *testing.T) {
 	base, adminToken, _ := adminDictEnv(t)
-	row := sqlitex.AICandidate{English: "rizzler", Status: string(dictionary.CandidatePending)}
+	row := schema.AICandidate{English: "rizzler", Status: string(dictionary.CandidatePending)}
 	if err := sqlitex.DB.Create(&row).Error; err != nil {
 		t.Fatal(err)
 	}

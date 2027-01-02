@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 )
 
@@ -46,7 +47,7 @@ func requestAccepting(t *testing.T, method, url, token, acceptLanguage string, p
 // storedExplanationLanguage is the user's stored explanationLanguage ("" when unset).
 func storedExplanationLanguage(t *testing.T, userID string) string {
 	t.Helper()
-	var rows []sqlitex.UserPreference
+	var rows []schema.UserPreference
 	if err := sqlitex.DB.Where("user_id = ? AND key = ?", userID, "explanationLanguage").Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/utils/sqlitex"
+	"enx-api/schema"
 )
 
 // ADR-115 over the production router: a program's own join credits decide
@@ -43,7 +43,7 @@ func TestE2E_BetaClaimGrantsProgramJoinCreditsWithoutProCredits(t *testing.T) {
 	if code != http.StatusOK || body["creditsGranted"] != float64(321) {
 		t.Fatalf("claim = %d %v, want creditsGranted 321", code, body)
 	}
-	var m sqlitex.BetaMembership
+	var m schema.BetaMembership
 	if err := db.Where("user_id = ?", userID).First(&m).Error; err != nil || m.CreditsGranted != 321 {
 		t.Errorf("membership = %+v, %v", m, err)
 	}

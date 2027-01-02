@@ -7,11 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"enx-api/config"
 	"enx-api/metrics"
-	"enx-api/platform/clerktest"
-	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
+	"enx-api/schema"
 
 	"github.com/golang-jwt/jwt/v5"
 	stripeSDK "github.com/stripe/stripe-go/v86"
@@ -32,16 +29,7 @@ func TestDeletionRoutesCheckBillingAndHoldTheDeletionGate(t *testing.T) {
 	} {
 		for _, admin := range []bool{false, true} {
 			t.Run(tc.name+map[bool]string{false: "/own", true: "/admin"}[admin], func(t *testing.T) {
-				jwks := clerktest.NewEnv(t)
-				cfg := config.Default()
-				cfg.Clerk = jwks.Config()
-				cfg.Admin.AuthSubjects = []string{adminSub}
-				cfg.Account.EmailHMACKey = "test-key"
-
-				db := sqlitextest.Open(t)
-				if err := sqlitex.InitializeBillingSchema(db); err != nil {
-					t.Fatal(err)
-				}
+				jwks, cfg, db := openDeletionTestEnv(t)
 				if err := db.Exec("INSERT INTO users (id, auth_subject, email) VALUES (?, ?, ?)", "target", nonAdminSub, accountPlainEmail).Error; err != nil {
 					t.Fatal(err)
 				}
@@ -84,7 +72,7 @@ func TestDeletionRoutesCheckBillingAndHoldTheDeletionGate(t *testing.T) {
 					t.Fatalf("a deletion must keep a deleted gate: %v", states)
 				}
 				var users int64
-				if err := db.Model(&sqlitex.User{}).Where("id = ?", "target").Count(&users).Error; err != nil {
+				if err := db.Model(&schema.User{}).Where("id = ?", "target").Count(&users).Error; err != nil {
 					t.Fatal(err)
 				}
 				if (users == 1) != blocked {

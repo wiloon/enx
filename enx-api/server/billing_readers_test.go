@@ -12,11 +12,24 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 
 	"github.com/golang-jwt/jwt/v5"
+	"gorm.io/gorm"
 )
+
+func openCutoverReaderDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db := sqlitextest.Open(t)
+	if _, err := schema.MigrateSubscriptionOwnership(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO users (id, auth_subject, email) VALUES (?, ?, ?)", "target", "clerk_target", "target@example.com").Error; err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
 
 func TestAdminRouteUsesCutoverReader(t *testing.T) {
 	jwks := clerktest.NewEnv(t)
@@ -24,13 +37,7 @@ func TestAdminRouteUsesCutoverReader(t *testing.T) {
 	cfg.Clerk = jwks.Config()
 	cfg.Admin.AuthSubjects = []string{adminSub}
 
-	db := sqlitextest.Open(t)
-	if _, err := sqlitex.MigrateSubscriptionOwnership(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Exec("INSERT INTO users (id, auth_subject, email) VALUES (?, ?, ?)", "target", "clerk_target", "target@example.com").Error; err != nil {
-		t.Fatal(err)
-	}
+	db := openCutoverReaderDB(t)
 	for _, id := range []string{"sub_a", "sub_b"} {
 		if err := db.Exec("INSERT INTO subscriptions (stripe_subscription_id, user_id, status, stripe_customer_id, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)", id, "target", "active", "cus_1").Error; err != nil {
 			t.Fatal(err)
@@ -56,17 +63,11 @@ func TestQuotaRoutesUseCutoverReader(t *testing.T) {
 
 	cfg.Stripe.Quota.DictionaryLookupDailyFree = 1
 	cfg.Stripe.Quota.DictionaryLookupDailyPaid = 1
-	db := sqlitextest.Open(t)
-	if _, err := sqlitex.MigrateSubscriptionOwnership(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Exec("INSERT INTO users (id, auth_subject, email) VALUES (?, ?, ?)", "target", "clerk_target", "target@example.com").Error; err != nil {
-		t.Fatal(err)
-	}
+	db := openCutoverReaderDB(t)
 	if err := db.Exec("INSERT INTO subscriptions (stripe_subscription_id, user_id, status, stripe_customer_id, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)", "conflict", "target", "active", "cus_1").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&sqlitex.Word{Id: "w1", English: "example"}).Error; err != nil {
+	if err := db.Create(&schema.Word{Id: "w1", English: "example"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	setUsed := func(userID string, n int64) {
@@ -74,7 +75,7 @@ func TestQuotaRoutesUseCutoverReader(t *testing.T) {
 		if err := db.Exec("DELETE FROM dictionary_quota_usage WHERE user_id = ?", userID).Error; err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Create(&sqlitex.DictionaryQuotaUsage{UserID: userID, UTCDay: time.Now().UTC().Format("2006-01-02"), Used: n}).Error; err != nil {
+		if err := db.Create(&schema.DictionaryQuotaUsage{UserID: userID, UTCDay: time.Now().UTC().Format("2006-01-02"), Used: n}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -119,7 +120,7 @@ func TestQuotaRoutesUseCutoverReader(t *testing.T) {
 	if err := db.Exec("INSERT INTO users (id, auth_subject, email) VALUES (?, ?, ?)", "topup", "clerk_topup", "topup@example.com").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&sqlitex.CreditAccount{UserId: "topup", TopupBalance: 1, UpdatedAt: 1}).Error; err != nil {
+	if err := db.Create(&schema.CreditAccount{UserId: "topup", TopupBalance: 1, UpdatedAt: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 	topupToken := jwks.SignSessionToken(t, jwt.MapClaims{"sub": "clerk_topup", "email": "topup@example.com"})

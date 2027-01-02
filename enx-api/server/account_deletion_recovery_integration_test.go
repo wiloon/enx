@@ -14,8 +14,8 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 
 	"github.com/golang-jwt/jwt/v5"
 	"gorm.io/gorm"
@@ -28,9 +28,7 @@ type deletionClerk struct {
 
 func (c deletionClerk) DeleteUser(context.Context, string) error { return c.remove() }
 
-// The gate is established by a production deletion route. Expiring a
-// persisted lease models elapsed time without minute-long sleeps.
-func deletionRecoveryEnv(t *testing.T) (*gorm.DB, func(account.ExternalIdentity) *httptest.Server, func(bool, string) (int, map[string]any)) {
+func openDeletionTestEnv(t *testing.T) (*clerktest.Env, *config.Config, *gorm.DB) {
 	t.Helper()
 	jwks := clerktest.NewEnv(t)
 	cfg := config.Default()
@@ -39,9 +37,17 @@ func deletionRecoveryEnv(t *testing.T) (*gorm.DB, func(account.ExternalIdentity)
 	cfg.Account.EmailHMACKey = "test-key"
 
 	db := sqlitextest.Open(t)
-	if err := sqlitex.InitializeBillingSchema(db); err != nil {
+	if err := schema.InitializeBillingSchema(db); err != nil {
 		t.Fatal(err)
 	}
+	return jwks, cfg, db
+}
+
+// The gate is established by a production deletion route. Expiring a
+// persisted lease models elapsed time without minute-long sleeps.
+func deletionRecoveryEnv(t *testing.T) (*gorm.DB, func(account.ExternalIdentity) *httptest.Server, func(bool, string) (int, map[string]any)) {
+	t.Helper()
+	jwks, cfg, db := openDeletionTestEnv(t)
 	deletionSQL(t, db, "INSERT INTO users (id, auth_subject, email) VALUES ('target', ?, ?)", nonAdminSub, accountPlainEmail)
 	var server *httptest.Server
 	start := func(clerk account.ExternalIdentity) *httptest.Server {

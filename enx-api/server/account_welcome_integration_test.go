@@ -21,7 +21,6 @@ import (
 	"enx-api/platform/clerktest"
 	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -238,7 +237,7 @@ func TestAccountWelcomeSkipsBlankLogtoEmailWithoutBackfill(t *testing.T) {
 
 func (e *accountWelcomeEnv) assertTrial(t *testing.T, subject string, want int64) {
 	t.Helper()
-	var user sqlitex.User
+	var user schema.User
 	if err := e.db.Where("auth_subject = ?", subject).First(&user).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +308,7 @@ func TestAccountWelcomeAndTrialDoNotEscapeFailedCommit(t *testing.T) {
 
 	welcomeCall(t, e.router(), http.MethodGet, "/api/me", token, http.StatusInternalServerError)
 	var users int64
-	if err := e.db.Model(&sqlitex.User{}).Where("auth_subject = ?", subject).Count(&users).Error; err != nil || users != 0 || !queued {
+	if err := e.db.Model(&schema.User{}).Where("auth_subject = ?", subject).Count(&users).Error; err != nil || users != 0 || !queued {
 		t.Fatalf("welcome insert observed=%t, stored users=%d (%v)", queued, users, err)
 	}
 	e.assertWelcomeCounts(t, 0, 0)

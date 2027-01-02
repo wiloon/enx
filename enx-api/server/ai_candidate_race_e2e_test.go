@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 )
 
@@ -85,7 +86,7 @@ func raceEnvWith(t *testing.T, plan func(n int64) (string, bool)) *raceEnv {
 	model := newGatedModel(t, plan)
 	base, a, b, _ := aiWordEnvAt(t, model.URL)
 	bUserID := signedInUserID(t, base, b, adminSub)
-	if err := sqlitex.DB.Create(&sqlitex.CreditAccount{UserId: bUserID, TopupBalance: 30, UpdatedAt: 1}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.CreditAccount{UserId: bUserID, TopupBalance: 30, UpdatedAt: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -111,7 +112,7 @@ func raceEnvWith(t *testing.T, plan func(n int64) (string, bool)) *raceEnv {
 		return n
 	}
 	e.candidateHits = func() (int64, int64) {
-		var rows []sqlitex.AICandidate
+		var rows []schema.AICandidate
 		if err := sqlitex.DB.Where("english = ?", "rizzler").Find(&rows).Error; err != nil {
 			t.Fatal(err)
 		}

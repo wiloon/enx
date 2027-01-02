@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"enx-api/config"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 	"enx-api/wiktionarybuild/wiktionarytest"
 )
@@ -33,10 +34,10 @@ func TestE2E_EnglishAIWordCachesDefinition(t *testing.T) {
 	if err := sqlitex.DB.Raw("SELECT id FROM users WHERE auth_subject = ?", nonAdminSub).Scan(&userID).Error; err != nil || userID == "" {
 		t.Fatalf("user id = %q, %v", userID, err)
 	}
-	if err := sqlitex.DB.Create(&sqlitex.CreditAccount{UserId: userID, TopupBalance: 25, UpdatedAt: 1}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.CreditAccount{UserId: userID, TopupBalance: 25, UpdatedAt: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := sqlitex.DB.Create(&sqlitex.Word{Id: wordID, English: "rizzler", CreatedAt: 1, UpdatedAt: 1}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.Word{Id: wordID, English: "rizzler", CreatedAt: 1, UpdatedAt: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -52,7 +53,7 @@ func TestE2E_EnglishAIWordCachesDefinition(t *testing.T) {
 
 	ask()
 	var cached int64
-	if err := sqlitex.DB.Model(&sqlitex.AIEnglishDefinition{}).Where("word_id = ?", wordID).Count(&cached).Error; err != nil || cached != 1 {
+	if err := sqlitex.DB.Model(&schema.AIEnglishDefinition{}).Where("word_id = ?", wordID).Count(&cached).Error; err != nil || cached != 1 {
 		t.Fatalf("ai_english_definitions rows for %s = %d, %v, want 1", wordID, cached, err)
 	}
 

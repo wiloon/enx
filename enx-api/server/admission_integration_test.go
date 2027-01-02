@@ -13,7 +13,7 @@ import (
 	accountadapters "enx-api/account/adapters"
 	"enx-api/config"
 	"enx-api/platform/clerktest"
-	"enx-api/utils/sqlitex"
+	"enx-api/schema"
 
 	"github.com/golang-jwt/jwt/v5"
 	"gorm.io/gorm"
@@ -214,7 +214,7 @@ func TestAdmissionGuardsSignInAndRedemption(t *testing.T) {
 		if err := f.db.Exec("INSERT INTO users (id, auth_subject, email, name, status) VALUES ('unassociated-user', ?, 'unassociated@example.com', 'Kept', 'active')", subject).Error; err != nil {
 			t.Fatal(err)
 		}
-		if err := f.db.Create(&sqlitex.CreditAccount{UserId: "unassociated-user", TopupBalance: 25}).Error; err != nil {
+		if err := f.db.Create(&schema.CreditAccount{UserId: "unassociated-user", TopupBalance: 25}).Error; err != nil {
 			t.Fatal(err)
 		}
 		evidence := f.identityEvidence(subject, "")
