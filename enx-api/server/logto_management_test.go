@@ -2,18 +2,17 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	accountadapters "enx-api/account/adapters"
+	"enx-api/account/adapters/adapterstest"
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
@@ -24,127 +23,6 @@ import (
 	"gorm.io/gorm"
 )
 
-type fakeLogtoManagementAPI struct {
-	mu          sync.Mutex
-	calls       []string
-	sessions    []string
-	grants      []string
-	clock       time.Time
-	tokenStatus int
-	failOn      string
-	omitDate    bool
-	cacheHeader bool
-	lastDate    int64
-}
-
-func (f *fakeLogtoManagementAPI) resetCalls() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.calls = nil
-}
-
-func (f *fakeLogtoManagementAPI) snapshotCalls() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := make([]string, len(f.calls))
-	copy(out, f.calls)
-	return out
-}
-
-func (f *fakeLogtoManagementAPI) handler() http.Handler {
-	mux := http.NewServeMux()
-	record := func(r *http.Request) string {
-		entry := r.Method + " " + r.URL.EscapedPath()
-		if r.URL.RawQuery != "" {
-			entry += "?" + r.URL.RawQuery
-		}
-		f.calls = append(f.calls, entry)
-		return entry
-	}
-	mux.HandleFunc("POST /oidc/token", func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		record(r)
-		id, sec, ok := r.BasicAuth()
-		if !ok || id != "m2m-id" || sec != "m2m-secret" || r.ParseForm() != nil ||
-			r.PostForm.Get("grant_type") != "client_credentials" ||
-			r.PostForm.Get("resource") != "https://default.logto.app/api" ||
-			r.PostForm.Get("scope") != "read:users update:users" {
-			w.WriteHeader(http.StatusBadRequest)
-			return
-		}
-		if f.tokenStatus != 0 {
-			w.WriteHeader(f.tokenStatus)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"access_token":"mgmt-token","token_type":"Bearer","expires_in":3600}`))
-	})
-	apiGuard := func(w http.ResponseWriter, r *http.Request) bool {
-		entry := record(r)
-		if r.Header.Get("Authorization") != "Bearer mgmt-token" {
-			w.WriteHeader(http.StatusUnauthorized)
-			return false
-		}
-		if f.failOn == entry {
-			w.WriteHeader(http.StatusInternalServerError)
-			return false
-		}
-		f.clock = f.clock.Add(time.Second)
-		f.lastDate = f.clock.Unix()
-		if f.omitDate {
-			w.Header()["Date"] = nil
-		} else {
-			w.Header().Set("Date", f.clock.UTC().Format(http.TimeFormat))
-		}
-		if f.cacheHeader {
-			w.Header().Set("Age", "12")
-		}
-		return true
-	}
-	mux.HandleFunc("GET /api/users/{sub}/sessions", func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		if !apiGuard(w, r) {
-			return
-		}
-		list := make([]map[string]any, 0, len(f.sessions))
-		for _, sid := range f.sessions {
-			list = append(list, map[string]any{"payload": map[string]string{"uid": sid}})
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"sessions": list})
-	})
-	mux.HandleFunc("DELETE /api/users/{sub}/sessions/{sid}", func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		if apiGuard(w, r) {
-			w.WriteHeader(http.StatusNoContent)
-		}
-	})
-	mux.HandleFunc("GET /api/users/{sub}/grants", func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		if !apiGuard(w, r) {
-			return
-		}
-		list := make([]map[string]string, 0, len(f.grants))
-		for _, gid := range f.grants {
-			list = append(list, map[string]string{"id": gid})
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"grants": list})
-	})
-	mux.HandleFunc("DELETE /api/users/{sub}/grants/{gid}", func(w http.ResponseWriter, r *http.Request) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		if apiGuard(w, r) {
-			w.WriteHeader(http.StatusNoContent)
-		}
-	})
-	return mux
-}
-
 func TestLogtoManagementRevokeSessionsEndToEnd(t *testing.T) {
 	previousDB := sqlitex.DB
 	t.Cleanup(func() { sqlitex.DB = previousDB })
@@ -152,9 +30,8 @@ func TestLogtoManagementRevokeSessionsEndToEnd(t *testing.T) {
 
 	issuer := clerktest.NewES384Issuer(t)
 	issuerClock := time.Now().UTC().Add(10 * time.Minute).Truncate(time.Second)
-	mgmt := &fakeLogtoManagementAPI{clock: issuerClock}
-	mgmtSrv := httptest.NewServer(mgmt.handler())
-	t.Cleanup(mgmtSrv.Close)
+	mgmt := &adapterstest.FakeLogtoManagement{Clock: issuerClock}
+	mgmtSrv := mgmt.Start(t)
 
 	issuerURL := mgmtSrv.URL + "/oidc"
 	cfg := config.Default()
@@ -218,11 +95,11 @@ func TestLogtoManagementRevokeSessionsEndToEnd(t *testing.T) {
 	adminID := adminBody["id"].(string)
 
 	t.Run("revokes sessions then grants and enforces issuer-clock cutoff", func(t *testing.T) {
-		mgmt.resetCalls()
-		mgmt.sessions = []string{"s1", "s2"}
-		mgmt.grants = []string{"g-orphan"}
+		mgmt.ResetCalls()
+		mgmt.Sessions = []string{"s1", "s2"}
+		mgmt.Grants = []string{"g-orphan"}
 
-		duringCleanup := mgmt.clock.Add(2 * time.Second).Unix()
+		duringCleanup := mgmt.Clock.Add(2 * time.Second).Unix()
 		code, body := doJSON(t, http.MethodPost, ts.URL+"/api/admin/users/"+victimID+"/revoke-sessions", adminTok)
 		if code != http.StatusOK || body["success"] != true {
 			t.Fatalf("revoke-sessions: %d %+v", code, body)
@@ -236,11 +113,11 @@ func TestLogtoManagementRevokeSessionsEndToEnd(t *testing.T) {
 			"GET /api/users/victim-sub/grants",
 			"DELETE /api/users/victim-sub/grants/g-orphan",
 		}, ",")
-		if got := strings.Join(mgmt.snapshotCalls(), ","); got != wantCalls {
+		if got := strings.Join(mgmt.SnapshotCalls(), ","); got != wantCalls {
 			t.Fatalf("calls = %s\nwant    %s", got, wantCalls)
 		}
 
-		cutoff := mgmt.lastDate
+		cutoff := mgmt.LastDate
 		if code, _ := doJSON(t, http.MethodGet, ts.URL+"/api/me", signAt("victim-sub", "oWeChat_Victim1", duringCleanup)); code != http.StatusUnauthorized {
 			t.Fatalf("token issued during cleanup: %d, want 401", code)
 		}
@@ -254,15 +131,15 @@ func TestLogtoManagementRevokeSessionsEndToEnd(t *testing.T) {
 	})
 
 	t.Run("empty session and grant lists still store a cutoff", func(t *testing.T) {
-		mgmt.resetCalls()
-		mgmt.sessions = nil
-		mgmt.grants = nil
+		mgmt.ResetCalls()
+		mgmt.Sessions = nil
+		mgmt.Grants = nil
 
 		code, body := doJSON(t, http.MethodPost, ts.URL+"/api/admin/users/"+victimID+"/revoke-sessions", adminTok)
 		if code != http.StatusOK || body["success"] != true {
 			t.Fatalf("empty revoke-sessions: %d %+v", code, body)
 		}
-		cutoff := mgmt.lastDate
+		cutoff := mgmt.LastDate
 		if code, _ := doJSON(t, http.MethodGet, ts.URL+"/api/me", signAt("victim-sub", "oWeChat_Victim1", cutoff)); code != http.StatusUnauthorized {
 			t.Fatalf("token at empty-list cutoff: %d, want 401", code)
 		}
@@ -273,18 +150,18 @@ func TestLogtoManagementRevokeSessionsEndToEnd(t *testing.T) {
 
 	t.Run("failures report error and retry completes", func(t *testing.T) {
 		for name, setup := range map[string]func(){
-			"token refused":   func() { mgmt.tokenStatus = http.StatusUnauthorized },
-			"partial failure": func() { mgmt.sessions = []string{"s1", "s2"}; mgmt.failOn = "DELETE /api/users/victim-sub/sessions/s2" },
-			"cached response": func() { mgmt.cacheHeader = true },
-			"missing Date":    func() { mgmt.omitDate = true },
+			"token refused":   func() { mgmt.TokenStatus = http.StatusUnauthorized },
+			"partial failure": func() { mgmt.Sessions = []string{"s1", "s2"}; mgmt.FailOn = "DELETE /api/users/victim-sub/sessions/s2" },
+			"cached response": func() { mgmt.LastHeaders = http.Header{"Age": {"12"}} },
+			"missing Date":    func() { mgmt.OmitDate = true },
 		} {
 			t.Run(name, func(t *testing.T) {
-				mgmt.tokenStatus = 0
-				mgmt.failOn = ""
-				mgmt.cacheHeader = false
-				mgmt.omitDate = false
-				mgmt.sessions = nil
-				mgmt.grants = nil
+				mgmt.TokenStatus = 0
+				mgmt.FailOn = ""
+				mgmt.LastHeaders = nil
+				mgmt.OmitDate = false
+				mgmt.Sessions = nil
+				mgmt.Grants = nil
 				setup()
 				code, body := doJSON(t, http.MethodPost, ts.URL+"/api/admin/users/"+victimID+"/revoke-sessions", adminTok)
 				if code != http.StatusInternalServerError || body["success"] != false {
@@ -294,10 +171,10 @@ func TestLogtoManagementRevokeSessionsEndToEnd(t *testing.T) {
 		}
 
 		// Cutoff persistence failure also fails the route.
-		mgmt.tokenStatus = 0
-		mgmt.failOn = ""
-		mgmt.cacheHeader = false
-		mgmt.omitDate = false
+		mgmt.TokenStatus = 0
+		mgmt.FailOn = ""
+		mgmt.LastHeaders = nil
+		mgmt.OmitDate = false
 		var failOnce atomic.Bool
 		failOnce.Store(true)
 		if err := app.DB().Callback().Raw().Before("gorm:raw").Register("test:fail_cutoff_store", func(tx *gorm.DB) {
@@ -318,14 +195,14 @@ func TestLogtoManagementRevokeSessionsEndToEnd(t *testing.T) {
 			t.Fatalf("retry revoke-sessions: %d %+v, want 200", code, body)
 		}
 		stored, ok, err := accountadapters.NewUsers(app.DB()).Get(context.Background(), victimID)
-		if err != nil || !ok || stored.TokensRevokedAt == nil || *stored.TokensRevokedAt != mgmt.lastDate {
-			t.Fatalf("stored cutoff = %+v, want %d", stored.TokensRevokedAt, mgmt.lastDate)
+		if err != nil || !ok || stored.TokensRevokedAt == nil || *stored.TokensRevokedAt != mgmt.LastDate {
+			t.Fatalf("stored cutoff = %+v, want %d", stored.TokensRevokedAt, mgmt.LastDate)
 		}
 	})
 
 	t.Run("non-admin and unavailable lifecycle actions cause no Logto call or local write", func(t *testing.T) {
-		mgmt.resetCalls()
-		freshVictimTok := signAt("victim-sub", "oWeChat_Victim1", mgmt.lastDate+10)
+		mgmt.ResetCalls()
+		freshVictimTok := signAt("victim-sub", "oWeChat_Victim1", mgmt.LastDate+10)
 
 		// Non-admin caller gets 403 and causes no Logto call.
 		if code, _ := doJSON(t, http.MethodPost, ts.URL+"/api/admin/users/"+victimID+"/revoke-sessions", freshVictimTok); code != http.StatusForbidden {
@@ -351,7 +228,7 @@ func TestLogtoManagementRevokeSessionsEndToEnd(t *testing.T) {
 			}
 		}
 
-		if calls := mgmt.snapshotCalls(); len(calls) != 0 {
+		if calls := mgmt.SnapshotCalls(); len(calls) != 0 {
 			t.Fatalf("unavailable/unauthorized actions called Logto: %v", calls)
 		}
 		var userCount int64

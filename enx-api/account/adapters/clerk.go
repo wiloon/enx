@@ -101,25 +101,40 @@ func decodeSessions(body []byte) ([]session, error) {
 // do sends one request and fails on any non-2xx answer; the status is
 // returned either way.
 func (c *Clerk) do(ctx context.Context, method, path string, body io.Reader) (int, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, body)
+	status, data, _, err := doBearerRequest(ctx, c.HTTP, "clerk", c.BaseURL, c.secretKey, method, path, body, map[string]string{
+		"Content-Type": "application/json",
+	})
+	return status, data, err
+}
+
+func doBearerRequest(
+	ctx context.Context,
+	client *http.Client,
+	provider, baseURL, token, method, path string,
+	body io.Reader,
+	headers map[string]string,
+) (int, []byte, http.Header, error) {
+	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, body)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.secretKey)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTP.Do(req)
+	req.Header.Set("Authorization", "Bearer "+token)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := client.Do(req)
 	if err != nil {
-		return 0, nil, fmt.Errorf("clerk: %s %s: %w", method, routeOf(path), err)
+		return 0, nil, nil, fmt.Errorf("%s: %s %s: %w", provider, method, routeOf(path), err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return resp.StatusCode, nil, err
+		return resp.StatusCode, nil, nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return resp.StatusCode, data, fmt.Errorf("clerk: %s %s: status %d", method, routeOf(path), resp.StatusCode)
+		return resp.StatusCode, data, resp.Header.Clone(), fmt.Errorf("%s: %s %s: status %d", provider, method, routeOf(path), resp.StatusCode)
 	}
-	return resp.StatusCode, data, nil
+	return resp.StatusCode, data, resp.Header.Clone(), nil
 }
 
 // routeOf drops the query from path, for error messages.

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"enx-api/account/adapters/adapterstest"
 )
 
 // fakeClerkAPI answers the Backend API calls the client makes and records
@@ -27,11 +29,7 @@ func (f *fakeClerkAPI) serve(t *testing.T) *Clerk {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		call := r.Method + " " + r.URL.EscapedPath()
-		if r.URL.RawQuery != "" {
-			call += "?" + r.URL.RawQuery
-		}
-		f.calls = append(f.calls, call)
+		f.calls = append(f.calls, adapterstest.FormatRequestCall(r))
 		if f.status != 0 {
 			w.WriteHeader(f.status)
 			_, _ = w.Write([]byte(`{"errors":[{"code":"resource_not_found","message":"not found"}]}`))

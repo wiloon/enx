@@ -152,25 +152,13 @@ func (l *LogtoManagement) exchangeToken(ctx context.Context) (string, error) {
 }
 
 func (l *LogtoManagement) do(ctx context.Context, token, method, path string) ([]byte, http.Header, error) {
-	req, err := http.NewRequestWithContext(ctx, method, l.apiBaseURL+path, nil)
+	_, data, headers, err := doBearerRequest(ctx, l.HTTP, "logto management", l.apiBaseURL, token, method, path, nil, map[string]string{
+		"Cache-Control": "no-store",
+	})
 	if err != nil {
 		return nil, nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Cache-Control", "no-store")
-	resp, err := l.HTTP.Do(req)
-	if err != nil {
-		return nil, nil, fmt.Errorf("logto management: %s %s: %w", method, routeOf(path), err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return nil, nil, err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return nil, nil, fmt.Errorf("logto management: %s %s: status %d", method, routeOf(path), resp.StatusCode)
-	}
-	return data, resp.Header.Clone(), nil
+	return data, headers, nil
 }
 
 func decodeLogtoSessions(body []byte) ([]string, error) {
