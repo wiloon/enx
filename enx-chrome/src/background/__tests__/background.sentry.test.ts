@@ -152,6 +152,40 @@ describe('service worker error reporting', () => {
     expect(events[0].user).toEqual({ id: 'user-a' })
   })
 
+  it('reports recordPageWordLookup session write failures with the Internal error reply and log', async () => {
+    const listener = await loadWorker('user-a')
+    const writeError = new Error('enx-secret-phrase')
+    ;(chrome.storage.session.set as jest.Mock).mockRejectedValueOnce(writeError)
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+
+    let keepOpen = false
+    const reply = await new Promise(resolve => {
+      keepOpen = listener(
+        {
+          type: 'recordPageWordLookup',
+          word: 'great',
+          ecp: {
+            Key: 'great',
+            English: 'great',
+            Pronunciation: '',
+            Chinese: '好',
+            WordType: 0,
+          },
+        },
+        { tab: { id: 7 } },
+        resolve
+      )
+    })
+
+    expect(keepOpen).toBe(true)
+    expect(reply).toEqual({ success: false, error: 'Internal error' })
+    expect(errorSpy).toHaveBeenCalledWith('Error handling message:', writeError)
+    const events = await sentEvents(reporting.fetchMock, 1)
+    expect(events).toHaveLength(1)
+    expect(mechanismOf(events[0])).toBe('auto.worker.onmessage')
+    expect(JSON.stringify(events)).not.toContain('enx-secret-phrase')
+  })
+
   it('sends no user when signed out', async () => {
     const listener = await loadWorker(null)
 

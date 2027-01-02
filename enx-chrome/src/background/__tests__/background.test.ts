@@ -7082,3 +7082,162 @@ describe('pronunciation recording bridge', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('background onMessage / dispatcher boundary', () => {
+  const originalPinnedFlag = process.env.VITE_PINNED_SENTENCES_ENABLED
+
+  beforeEach(() => {
+    jest.resetAllMocks()
+    ;(chrome.storage.local.get as jest.Mock).mockResolvedValue({})
+    ;(chrome.storage.session.get as jest.Mock).mockResolvedValue({})
+    ;(chrome.storage.session.set as jest.Mock).mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+    if (originalPinnedFlag === undefined) {
+      delete process.env.VITE_PINNED_SENTENCES_ENABLED
+    } else {
+      process.env.VITE_PINNED_SENTENCES_ENABLED = originalPinnedFlag
+    }
+  })
+
+  it('keeps channel open, logs and replies Internal error when recordPageWordLookup session write fails', async () => {
+    const writeError = new Error('session write failed')
+    ;(chrome.storage.session.set as jest.Mock).mockRejectedValueOnce(writeError)
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {})
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+
+    let keepOpen = false
+    const reply = await new Promise(resolve => {
+      keepOpen = onMessageListener(
+        {
+          type: 'recordPageWordLookup',
+          word: 'great',
+          ecp: { Key: 'great', English: 'great', Pronunciation: '', Chinese: '好', WordType: 0 },
+        },
+        { tab: { id: 7 } },
+        resolve
+      )
+    })
+
+    expect(keepOpen).toBe(true)
+    expect(reply).toEqual({ success: false, error: 'Internal error' })
+    expect(logSpy).toHaveBeenCalledWith(
+      'Background received message:',
+      'recordPageWordLookup'
+    )
+    expect(errorSpy).toHaveBeenCalledWith('Error handling message:', writeError)
+  })
+
+  it('accepts a legacy action key, prefers type over action, and replies to unknown actions', async () => {
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {})
+
+    const dispatch = (message: unknown) => {
+      let keepOpen = false
+      const reply = new Promise(resolve => {
+        keepOpen = onMessageListener(message, { tab: { id: 7 } }, resolve)
+      })
+      return { keepOpen, reply }
+    }
+
+    const legacy = dispatch({ action: 'getExplanationLanguage' })
+    expect(legacy.keepOpen).toBe(true)
+    await expect(legacy.reply).resolves.toEqual({
+      success: true,
+      explanationLanguage: 'zh-Hans',
+    })
+    expect(logSpy).toHaveBeenCalledWith(
+      'Background received message:',
+      'getExplanationLanguage'
+    )
+
+    const typeWins = dispatch({
+      type: 'getExplanationLanguage',
+      action: 'hello',
+    })
+    expect(typeWins.keepOpen).toBe(true)
+    await expect(typeWins.reply).resolves.toEqual({
+      success: true,
+      explanationLanguage: 'zh-Hans',
+    })
+
+    const unknown = dispatch({ type: 'notARealAction' })
+    expect(unknown.keepOpen).toBe(true)
+    await expect(unknown.reply).resolves.toEqual({
+      success: false,
+      error: 'Unknown action: notARealAction',
+    })
+    expect(logSpy).toHaveBeenCalledWith(
+      'Background received message:',
+      'notARealAction'
+    )
+  })
+
+  it('runs sidePanel.open() synchronously before the listener returns for openSentencePanel', async () => {
+    ;(chrome.sidePanel.setOptions as jest.Mock).mockResolvedValue(undefined)
+    ;(chrome.sidePanel.open as jest.Mock).mockResolvedValue(undefined)
+    ;(chrome.runtime.getContexts as jest.Mock).mockResolvedValue([])
+
+    let replyPromise!: Promise<unknown>
+    let keepOpen = false
+    replyPromise = new Promise(resolve => {
+      keepOpen = onMessageListener(
+        {
+          type: 'openSentencePanel',
+          word: 'great',
+          sentence: 'Cats are great pets.',
+        },
+        { tab: { id: 7 } },
+        resolve
+      )
+    })
+
+    expect(keepOpen).toBe(true)
+    expect(chrome.sidePanel.open).toHaveBeenCalledWith({ tabId: 7 })
+    await expect(replyPromise).resolves.toEqual({
+      success: true,
+      panelOpened: true,
+    })
+  })
+
+  it('preserves null and write-failed catch replies for thrown listSentencePinIds and pinSentence', async () => {
+    process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {})
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    ;(chrome.runtime.getURL as jest.Mock).mockImplementation(() => {
+      throw new Error('panel url lookup failed')
+    })
+
+    let listKeepOpen = false
+    const listReply = await new Promise(resolve => {
+      listKeepOpen = onMessageListener(
+        { type: 'listSentencePinIds', binding: 'b1' },
+        { url: 'chrome-extension://ext/sidepanel.html?tabId=7' },
+        resolve
+      )
+    })
+    expect(listKeepOpen).toBe(true)
+    expect(listReply).toBeNull()
+    expect(logSpy).toHaveBeenCalledWith(
+      'Background received message:',
+      'listSentencePinIds'
+    )
+
+    let pinKeepOpen = false
+    const pinReply = await new Promise(resolve => {
+      pinKeepOpen = onMessageListener(
+        { type: 'pinSentence', binding: 'b1' },
+        { url: 'chrome-extension://ext/sidepanel.html?tabId=7' },
+        resolve
+      )
+    })
+    expect(pinKeepOpen).toBe(true)
+    expect(pinReply).toEqual({ ok: false, code: 'write-failed' })
+    expect(logSpy).toHaveBeenCalledWith(
+      'Background received message:',
+      'pinSentence'
+    )
+    expect(errorSpy).not.toHaveBeenCalled()
+  })
+})
