@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"github.com/glebarez/sqlite"
@@ -22,7 +23,7 @@ import (
 func SeedBetaAccounts(t testing.TB, db *gorm.DB, liveUser, expiredUser string, topup, beta int64) (live, past int64) {
 	t.Helper()
 	live, past = time.Now().Add(time.Hour).Unix(), time.Now().Add(-time.Second).Unix()
-	for _, a := range []sqlitex.CreditAccount{
+	for _, a := range []schema.CreditAccount{
 		{UserId: liveUser, TopupBalance: topup, BetaBalance: beta, BetaExpiresAt: &live, UpdatedAt: 1},
 		{UserId: expiredUser, TopupBalance: topup, BetaBalance: beta, BetaExpiresAt: &past, UpdatedAt: 1},
 	} {

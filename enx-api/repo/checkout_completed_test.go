@@ -14,6 +14,7 @@ import (
 	"enx-api/billing/webhookevent"
 	"enx-api/referral"
 	"enx-api/referral/adapters"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -78,7 +79,7 @@ func billingVersion(t *testing.T, userID string) int64 {
 func newCheckoutDB(t *testing.T, fixtures ...string) *gorm.DB {
 	t.Helper()
 	db := newSubscriptionConflictDB(t, fixtures...)
-	if err := db.AutoMigrate(&sqlitex.Referral{}); err != nil {
+	if err := db.AutoMigrate(&schema.Referral{}); err != nil {
 		t.Fatal(err)
 	}
 	return db

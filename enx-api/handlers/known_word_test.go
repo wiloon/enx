@@ -11,6 +11,7 @@ import (
 
 	"enx-api/review"
 	reviewadapters "enx-api/review/adapters"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -65,7 +66,7 @@ func setupKnownTest(t *testing.T) {
 func seedKnownWord(t *testing.T, english string) string {
 	t.Helper()
 	id := "w-" + t.Name() + "-" + english
-	if err := sqlitex.DB.Create(&sqlitex.Word{Id: id, English: english, CreatedAt: 1, UpdatedAt: 1}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.Word{Id: id, English: english, CreatedAt: 1, UpdatedAt: 1}).Error; err != nil {
 		t.Fatalf("seed word: %v", err)
 	}
 	return id
@@ -77,7 +78,7 @@ func TestKnownPutAndDeleteAreIdempotent(t *testing.T) {
 	setupKnownTest(t)
 	userID := "u-" + t.Name()
 	wordID := seedKnownWord(t, "zzqxknown")
-	if err := sqlitex.DB.Create(&sqlitex.UserDict{UserId: userID, WordId: wordID, QueryCount: 5, CreatedAt: 1, UpdatedAt: 1}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.UserDict{UserId: userID, WordId: wordID, QueryCount: 5, CreatedAt: 1, UpdatedAt: 1}).Error; err != nil {
 		t.Fatalf("seed user_dict: %v", err)
 	}
 
@@ -109,7 +110,7 @@ func TestKnownPutResolvesCaseAndApostrophe(t *testing.T) {
 	if code, resp := knownRequest(t, http.MethodPut, userID, "Don't"); code != http.StatusOK || !resp.Known {
 		t.Fatalf("status %d, response %+v; want known", code, resp)
 	}
-	var ud sqlitex.UserDict
+	var ud schema.UserDict
 	if err := sqlitex.DB.Where("user_id = ? AND word_id = ?", userID, wordID).First(&ud).Error; err != nil {
 		t.Fatalf("load user_dicts row: %v", err)
 	}
@@ -135,7 +136,7 @@ func TestKnownWordNotInDictionaryWritesNoUserDictRow(t *testing.T) {
 	}
 
 	var count int64
-	if err := sqlitex.DB.Model(&sqlitex.UserDict{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
+	if err := sqlitex.DB.Model(&schema.UserDict{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
 		t.Fatalf("count user_dicts: %v", err)
 	}
 	if count != 0 {

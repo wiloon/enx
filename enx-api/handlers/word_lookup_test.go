@@ -17,6 +17,7 @@ import (
 	entadapters "enx-api/entitlement/adapters"
 	"enx-api/review"
 	reviewadapters "enx-api/review/adapters"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -65,7 +66,7 @@ func postWordLookup(t *testing.T, userID, body string) (int, wordLookupResponse)
 func lookupOutcomes(t *testing.T, userID string) []string {
 	t.Helper()
 	var outcomes []string
-	if err := sqlitex.DB.Model(&sqlitex.LookupEvent{}).Where("user_id = ?", userID).Order("rowid").Pluck("outcome", &outcomes).Error; err != nil {
+	if err := sqlitex.DB.Model(&schema.LookupEvent{}).Where("user_id = ?", userID).Order("rowid").Pluck("outcome", &outcomes).Error; err != nil {
 		t.Fatal(err)
 	}
 	return outcomes
@@ -74,7 +75,7 @@ func lookupOutcomes(t *testing.T, userID string) []string {
 // useQuota uses n of userID's quota for today.
 func useQuota(t *testing.T, userID string, n int64) {
 	t.Helper()
-	if err := sqlitex.DB.Create(&sqlitex.DictionaryQuotaUsage{
+	if err := sqlitex.DB.Create(&schema.DictionaryQuotaUsage{
 		UserID: userID, UTCDay: time.Now().UTC().Format("2006-01-02"), Used: n,
 	}).Error; err != nil {
 		t.Fatalf("seed quota usage: %v", err)
@@ -82,14 +83,14 @@ func useQuota(t *testing.T, userID string, n int64) {
 }
 
 // quotaUsage is userID's quota row for today.
-func quotaUsage(t *testing.T, userID string) sqlitex.DictionaryQuotaUsage {
+func quotaUsage(t *testing.T, userID string) schema.DictionaryQuotaUsage {
 	t.Helper()
-	var rows []sqlitex.DictionaryQuotaUsage
+	var rows []schema.DictionaryQuotaUsage
 	if err := sqlitex.DB.Where("user_id = ? AND utc_day = ?", userID, time.Now().UTC().Format("2006-01-02")).Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) == 0 {
-		return sqlitex.DictionaryQuotaUsage{}
+		return schema.DictionaryQuotaUsage{}
 	}
 	return rows[0]
 }
@@ -105,7 +106,7 @@ func recordLookupOf(t *testing.T, userID, wordID string) wordLookupResponse {
 
 func seedReview(t *testing.T, userID, wordID string, queryCount int, known bool) {
 	t.Helper()
-	if err := sqlitex.DB.Create(&sqlitex.UserDict{
+	if err := sqlitex.DB.Create(&schema.UserDict{
 		UserId: userID, WordId: wordID, QueryCount: queryCount,
 		Known: known, CreatedAt: 1, UpdatedAt: 1,
 	}).Error; err != nil {
@@ -115,7 +116,7 @@ func seedReview(t *testing.T, userID, wordID string, queryCount int, known bool)
 
 func reviewOf(t *testing.T, userID, wordID string) (queryCount int, known bool, found bool) {
 	t.Helper()
-	var rows []sqlitex.UserDict
+	var rows []schema.UserDict
 	if err := sqlitex.DB.Where("user_id = ? AND word_id = ?", userID, wordID).Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}

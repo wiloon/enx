@@ -13,6 +13,7 @@ import (
 	"enx-api/billing/conflict"
 	"enx-api/billing/conflictadmin"
 	"enx-api/billing/webhookevent"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -43,16 +44,16 @@ func newSubscriptionConflictDB(t *testing.T, fixtures ...string) *gorm.DB {
 			}
 		}
 	}
-	if _, err := sqlitex.MigrateSubscriptionOwnership(db); err != nil {
+	if _, err := schema.MigrateSubscriptionOwnership(db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sqlitex.MigrateWebhookReceipts(db); err != nil {
+	if _, err := schema.MigrateWebhookReceipts(db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sqlitex.MigrateCreditProvenance(db); err != nil {
+	if _, err := schema.MigrateCreditProvenance(db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := sqlitex.MigrateDeletionGates(db); err != nil {
+	if _, err := schema.MigrateDeletionGates(db); err != nil {
 		t.Fatal(err)
 	}
 	return db

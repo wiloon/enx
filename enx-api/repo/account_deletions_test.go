@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"enx-api/account"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 )
 
@@ -23,7 +24,7 @@ func gateStates(t *testing.T, userID string) []string {
 func TestAccountDeletionsReleaseLiftsTheGateAndLeavesTheAccountAndTrialGrant(t *testing.T) {
 	newAccountDB(t)
 	seedAccount(t, "alice", "alice@example.com")
-	grant := sqlitex.TrialGrant{EmailHmac: "hmac_alice", UserId: "alice", GrantedAt: 123}
+	grant := schema.TrialGrant{EmailHmac: "hmac_alice", UserId: "alice", GrantedAt: 123}
 	if err := sqlitex.DB.Create(&grant).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func TestAccountDeletionsReleaseLiftsTheGateAndLeavesTheAccountAndTrialGrant(t *
 	if n := countRows(t, "users", "id", "alice"); n != 1 {
 		t.Errorf("users: %d row(s) of alice, want the account kept", n)
 	}
-	var after sqlitex.TrialGrant
+	var after schema.TrialGrant
 	if err := sqlitex.DB.First(&after, "email_hmac = ?", grant.EmailHmac).Error; err != nil || after != grant {
 		t.Errorf("trial grant = %+v, %v; want %+v unchanged", after, err, grant)
 	}
@@ -56,15 +57,15 @@ func TestAccountDeletionsReleaseLiftsTheGateAndLeavesTheAccountAndTrialGrant(t *
 // ADR-062 Decision 3: an email keeps its one trial across a deletion unless
 // the admin's deletion resets the trial.
 func TestAccountDeletionsPrepareRecordsTheTrialGrantUnlessTheTrialIsReset(t *testing.T) {
-	earlier := sqlitex.TrialGrant{EmailHmac: "hmac_alice", UserId: "older-alice", GrantedAt: 123}
+	earlier := schema.TrialGrant{EmailHmac: "hmac_alice", UserId: "older-alice", GrantedAt: 123}
 	for _, tc := range []struct {
 		name     string
 		reset    bool
-		existing *sqlitex.TrialGrant
-		want     []sqlitex.TrialGrant
+		existing *schema.TrialGrant
+		want     []schema.TrialGrant
 	}{
-		{"recorded", false, nil, []sqlitex.TrialGrant{{EmailHmac: "hmac_alice", UserId: "alice"}}},
-		{"earlier record kept", false, &earlier, []sqlitex.TrialGrant{earlier}},
+		{"recorded", false, nil, []schema.TrialGrant{{EmailHmac: "hmac_alice", UserId: "alice"}}},
+		{"earlier record kept", false, &earlier, []schema.TrialGrant{earlier}},
 		{"reset clears the record", true, &earlier, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -86,7 +87,7 @@ func TestAccountDeletionsPrepareRecordsTheTrialGrantUnlessTheTrialIsReset(t *tes
 				t.Fatalf("Prepare: %v", err)
 			}
 
-			var grants []sqlitex.TrialGrant
+			var grants []schema.TrialGrant
 			if err := sqlitex.DB.Find(&grants).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -289,9 +290,9 @@ func TestAccountDeletionsCompleteDeletesTheAccountAndKeepsADeletedGate(t *testin
 	seedAccount(t, "bob", "bob@example.com")
 	for _, id := range []string{"alice", "bob"} {
 		for _, row := range []any{
-			&sqlitex.BetaMembership{ProgramId: 1, UserId: id, InviteLinkId: 1, CreditsGranted: 5, StartedAt: 1},
-			&sqlitex.BetaClaimRecord{ProgramId: 1, IdentityHmac: id + "-hmac", CreatedAt: 1},
-			&sqlitex.CreditTransaction{Id: "beta:" + id, UserId: id, Type: "GRANT_BETA", Amount: 5, BalanceAfter: 5, CreatedAt: 1},
+			&schema.BetaMembership{ProgramId: 1, UserId: id, InviteLinkId: 1, CreditsGranted: 5, StartedAt: 1},
+			&schema.BetaClaimRecord{ProgramId: 1, IdentityHmac: id + "-hmac", CreatedAt: 1},
+			&schema.CreditTransaction{Id: "beta:" + id, UserId: id, Type: "GRANT_BETA", Amount: 5, BalanceAfter: 5, CreatedAt: 1},
 		} {
 			if err := sqlitex.DB.Create(row).Error; err != nil {
 				t.Fatalf("seed %T: %v", row, err)

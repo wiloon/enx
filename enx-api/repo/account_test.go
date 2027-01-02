@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"enx-api/account"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 )
 
@@ -26,7 +27,7 @@ func newAccountDB(t *testing.T) {
 
 func seedAccount(t *testing.T, id, email string) {
 	t.Helper()
-	if err := sqlitex.DB.Create(&sqlitex.User{
+	if err := sqlitex.DB.Create(&schema.User{
 		Id: id, AuthSubject: "user_" + id, Name: id, Email: email, Status: "active", CreatedAt: time.Now(),
 	}).Error; err != nil {
 		t.Fatal(err)
@@ -49,21 +50,21 @@ func TestAccountsDeleteDataRemovesPersonalRowsAndKeepsTheLedger(t *testing.T) {
 	seedAccount(t, "bob", "bob@example.com")
 	for _, id := range []string{"alice", "bob"} {
 		for _, row := range []any{
-			&sqlitex.UserDict{UserId: id, WordId: "w1", CreatedAt: 1, UpdatedAt: 1},
-			&sqlitex.ReviewState{UserID: id, WordID: "w1"},
-			&sqlitex.ReviewLog{UserID: id, WordID: "w1", Type: "lookup", Source: "unknown"},
-			&sqlitex.LookupEvent{UserID: id, At: 1, Outcome: "hit"},
-			&sqlitex.DictionaryQuotaUsage{UserID: id, UTCDay: "2026-11-10", Used: 3, Rejected: 1},
-			&sqlitex.SavedPage{ID: id + "-p", UserID: id, URL: "https://x", Host: "x", CreatedAt: 1},
-			&sqlitex.Feedback{ID: id + "-f", UserID: id, Kind: "page_report", URL: "https://x/", Host: "x", Status: "new", CreatedAt: 1},
-			&sqlitex.UserPreference{UserId: id, Key: "k", Value: "true", UpdatedAt: 1},
-			&sqlitex.ReferralCode{UserId: id, Code: id + "-code", CreatedAt: 1},
-			&sqlitex.CreditAccount{UserId: id, UpdatedAt: 1},
-			&sqlitex.CreditTransaction{Id: "beta:" + id, UserId: id, Type: "GRANT_BETA", Amount: 5, BalanceAfter: 5, CreatedAt: 1},
-			&sqlitex.BetaMembership{ProgramId: 1, UserId: id, InviteLinkId: 1, CreditsGranted: 5, StartedAt: 1},
-			&sqlitex.BetaClaimRecord{ProgramId: 1, IdentityHmac: id + "-hmac", CreatedAt: 1},
-			&sqlitex.CreditTransaction{Id: id + "-tx", UserId: id, Type: "GRANT_TOPUP", Amount: 5, BalanceAfter: 5, CreatedAt: 1},
-			&sqlitex.Subscription{UserId: id, StripeCustomerId: id + "-cus", StripeSubscriptionId: stringPointer(id + "-sub"), Status: "canceled", CreatedAt: 1, UpdatedAt: 1},
+			&schema.UserDict{UserId: id, WordId: "w1", CreatedAt: 1, UpdatedAt: 1},
+			&schema.ReviewState{UserID: id, WordID: "w1"},
+			&schema.ReviewLog{UserID: id, WordID: "w1", Type: "lookup", Source: "unknown"},
+			&schema.LookupEvent{UserID: id, At: 1, Outcome: "hit"},
+			&schema.DictionaryQuotaUsage{UserID: id, UTCDay: "2026-11-10", Used: 3, Rejected: 1},
+			&schema.SavedPage{ID: id + "-p", UserID: id, URL: "https://x", Host: "x", CreatedAt: 1},
+			&schema.Feedback{ID: id + "-f", UserID: id, Kind: "page_report", URL: "https://x/", Host: "x", Status: "new", CreatedAt: 1},
+			&schema.UserPreference{UserId: id, Key: "k", Value: "true", UpdatedAt: 1},
+			&schema.ReferralCode{UserId: id, Code: id + "-code", CreatedAt: 1},
+			&schema.CreditAccount{UserId: id, UpdatedAt: 1},
+			&schema.CreditTransaction{Id: "beta:" + id, UserId: id, Type: "GRANT_BETA", Amount: 5, BalanceAfter: 5, CreatedAt: 1},
+			&schema.BetaMembership{ProgramId: 1, UserId: id, InviteLinkId: 1, CreditsGranted: 5, StartedAt: 1},
+			&schema.BetaClaimRecord{ProgramId: 1, IdentityHmac: id + "-hmac", CreatedAt: 1},
+			&schema.CreditTransaction{Id: id + "-tx", UserId: id, Type: "GRANT_TOPUP", Amount: 5, BalanceAfter: 5, CreatedAt: 1},
+			&schema.Subscription{UserId: id, StripeCustomerId: id + "-cus", StripeSubscriptionId: stringPointer(id + "-sub"), Status: "canceled", CreatedAt: 1, UpdatedAt: 1},
 		} {
 			if err := sqlitex.DB.Create(row).Error; err != nil {
 				t.Fatalf("seed %T: %v", row, err)
@@ -124,7 +125,7 @@ func TestAccountsDeleteDataRemovesPersonalRowsAndKeepsTheLedger(t *testing.T) {
 
 func TestAccountsDeleteDataKeepsTheDeletionGate(t *testing.T) {
 	newAccountDB(t)
-	if _, err := sqlitex.MigrateDeletionGates(sqlitex.DB); err != nil {
+	if _, err := schema.MigrateDeletionGates(sqlitex.DB); err != nil {
 		t.Fatal(err)
 	}
 	seedAccount(t, "alice", "alice@example.com")
@@ -182,7 +183,7 @@ func TestTrialUsedByAnotherAccount(t *testing.T) {
 func TestTrialUsedByAnotherAccountReturnsLookupFailure(t *testing.T) {
 	newAccountDB(t)
 	seedAccount(t, "alice", "alice@example.com")
-	if err := sqlitex.DB.Migrator().DropTable(&sqlitex.TrialGrant{}); err != nil {
+	if err := sqlitex.DB.Migrator().DropTable(&schema.TrialGrant{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -208,7 +209,7 @@ func TestTrialGrantsBackfillRecordsEveryEmailOnceAndKeepsExistingRecords(t *test
 	if again, err := g.Backfill(ctx, time.Now()); err != nil || again != 0 {
 		t.Fatalf("second Backfill = %d, %v; want 0", again, err)
 	}
-	var rows []sqlitex.TrialGrant
+	var rows []schema.TrialGrant
 	sqlitex.DB.Order("user_id").Find(&rows)
 	if len(rows) != 2 || rows[0].UserId != "alice" || rows[1].UserId != "bob-before" {
 		t.Fatalf("records = %+v, want alice's added and bob's kept", rows)

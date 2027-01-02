@@ -3,6 +3,7 @@ package schematest_test
 import (
 	"testing"
 
+	"enx-api/schema"
 	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
@@ -29,7 +30,7 @@ func TestOpenGivesEachCallItsOwnMigratedDatabase(t *testing.T) {
 	if a, b := databaseFile(t, first), databaseFile(t, second); a == b {
 		t.Fatalf("both handles use %s", a)
 	}
-	if !first.Migrator().HasTable(&sqlitex.User{}) {
+	if !first.Migrator().HasTable(&schema.User{}) {
 		t.Error("the database is not migrated")
 	}
 	if sqlitex.DB != second {

@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"enx-api/billing/creditledger"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 )
 
 func seedLedgerRow(t *testing.T, id, userID, txnType string, amount int64, total *int64, at time.Time) {
 	t.Helper()
-	if err := sqlitex.DB.Create(&sqlitex.CreditTransaction{
+	if err := sqlitex.DB.Create(&schema.CreditTransaction{
 		Id: id, UserId: userID, Type: txnType, Amount: amount, TotalBalanceAfter: total, CreatedAt: at.UnixMilli(),
 	}).Error; err != nil {
 		t.Fatal(err)

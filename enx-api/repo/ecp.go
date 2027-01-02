@@ -14,7 +14,7 @@ import (
 
 type Word struct {
 	Id              string    `gorm:"column:id;primaryKey"`                                                           // UUID
-	English         string    `gorm:"column:english;type:TEXT COLLATE NOCASE;not null;uniqueIndex:idx_words_english"` // ADR-043, same as sqlitex.Word
+	English         string    `gorm:"column:english;type:TEXT COLLATE NOCASE;not null;uniqueIndex:idx_words_english"` // ADR-043, same as schema.Word
 	LoadCount       int       `gorm:"column:load_count;default:0"`
 	Chinese         string    `gorm:"column:chinese"`
 	Pronunciation   string    `gorm:"column:pronunciation"`

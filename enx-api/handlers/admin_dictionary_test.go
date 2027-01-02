@@ -12,6 +12,7 @@ import (
 
 	"enx-api/ecdict"
 	"enx-api/ecdict/ecdicttest"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -102,14 +103,14 @@ func serve(t *testing.T, r *gin.Engine, method, path string, body any) (int, map
 func seedAIWord(t *testing.T, id, english string, users map[string]int) {
 	t.Helper()
 	chinese, quality, version := "n. "+english, 8, "v1"
-	if err := sqlitex.DB.Create(&sqlitex.Word{
+	if err := sqlitex.DB.Create(&schema.Word{
 		Id: id, English: english, Chinese: &chinese, Source: "ai",
 		AIQuality: &quality, AIPromptVersion: &version, CreatedAt: 1, UpdatedAt: 1,
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	for user, lookups := range users {
-		if err := sqlitex.DB.Create(&sqlitex.UserDict{UserId: user, WordId: id, QueryCount: lookups, CreatedAt: 1, UpdatedAt: 1}).Error; err != nil {
+		if err := sqlitex.DB.Create(&schema.UserDict{UserId: user, WordId: id, QueryCount: lookups, CreatedAt: 1, UpdatedAt: 1}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -181,7 +182,7 @@ func TestAdminSyncOfAWordECDICTLacksIsAConflictAndWritesNothing(t *testing.T) {
 		t.Fatalf("sync = %d %v, want 409", code, body)
 	}
 	var rows int64
-	sqlitex.DB.Model(&sqlitex.Word{}).Where("english = ?", "serendipity").Count(&rows)
+	sqlitex.DB.Model(&schema.Word{}).Where("english = ?", "serendipity").Count(&rows)
 	if rows != 0 {
 		t.Fatalf("%d words rows written for a word ECDICT lacks", rows)
 	}

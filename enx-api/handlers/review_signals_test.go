@@ -6,17 +6,18 @@ import (
 	"sync"
 	"testing"
 
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 )
 
-func reviewStateOf(t *testing.T, userID, wordID string) (sqlitex.ReviewState, bool) {
+func reviewStateOf(t *testing.T, userID, wordID string) (schema.ReviewState, bool) {
 	t.Helper()
-	var rows []sqlitex.ReviewState
+	var rows []schema.ReviewState
 	if err := sqlitex.DB.Where("user_id = ? AND word_id = ?", userID, wordID).Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) == 0 {
-		return sqlitex.ReviewState{}, false
+		return schema.ReviewState{}, false
 	}
 	return rows[0], true
 }
@@ -25,7 +26,7 @@ func reviewStateOf(t *testing.T, userID, wordID string) (sqlitex.ReviewState, bo
 // "type/source/rescheduled".
 func reviewLogsOf(t *testing.T, userID, wordID string) []string {
 	t.Helper()
-	var rows []sqlitex.ReviewLog
+	var rows []schema.ReviewLog
 	if err := sqlitex.DB.Where("user_id = ? AND word_id = ?", userID, wordID).Order("id").Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +109,7 @@ func TestWordLookupThatCannotLogLeavesNothingBehind(t *testing.T) {
 	setupKnownTest(t)
 	id := seedKnownWord(t, "serendipity")
 	seedReview(t, "u1", id, 3, true)
-	if err := sqlitex.DB.Migrator().DropTable(&sqlitex.ReviewLog{}); err != nil {
+	if err := sqlitex.DB.Migrator().DropTable(&schema.ReviewLog{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -194,8 +195,8 @@ func TestKnownOnAWordNeverLookedUpLogsButCreatesNoState(t *testing.T) {
 
 	wantLogs(t, "u1", id, "know/word_list/-")
 	var logs, states int64
-	sqlitex.DB.Model(&sqlitex.ReviewLog{}).Count(&logs)
-	sqlitex.DB.Model(&sqlitex.ReviewState{}).Count(&states)
+	sqlitex.DB.Model(&schema.ReviewLog{}).Count(&logs)
+	sqlitex.DB.Model(&schema.ReviewState{}).Count(&states)
 	if logs != 1 || states != 0 {
 		t.Fatalf("%d logs, %d states; want 1 and 0", logs, states)
 	}

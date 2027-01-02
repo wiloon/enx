@@ -3,7 +3,7 @@ package repo
 import (
 	"testing"
 
-	"enx-api/utils/sqlitex"
+	"enx-api/schema"
 )
 
 func TestAdminDeleteWordRemovesItsReviews(t *testing.T) {
@@ -13,8 +13,8 @@ func TestAdminDeleteWordRemovesItsReviews(t *testing.T) {
 	for _, ud := range []UserDict{{UserId: "u1", WordId: "w1"}, {UserId: "u2", WordId: "w1"}, {UserId: "u1", WordId: "w2"}} {
 		ud.CreatedAt, ud.UpdatedAt = 1, 1
 		db.Create(&ud)
-		db.Create(&sqlitex.ReviewState{UserID: ud.UserId, WordID: ud.WordId})
-		db.Create(&sqlitex.ReviewLog{UserID: ud.UserId, WordID: ud.WordId, Type: "lookup", Source: "unknown"})
+		db.Create(&schema.ReviewState{UserID: ud.UserId, WordID: ud.WordId})
+		db.Create(&schema.ReviewLog{UserID: ud.UserId, WordID: ud.WordId, Type: "lookup", Source: "unknown"})
 	}
 
 	deleted, err := AdminDeleteWord("hello")
@@ -28,8 +28,8 @@ func TestAdminDeleteWordRemovesItsReviews(t *testing.T) {
 		t.Fatalf("left %d words, %d user_dicts; want only world's 1 and 1", words, reviews)
 	}
 	var states, logs int64
-	db.Model(&sqlitex.ReviewState{}).Count(&states)
-	db.Model(&sqlitex.ReviewLog{}).Count(&logs)
+	db.Model(&schema.ReviewState{}).Count(&states)
+	db.Model(&schema.ReviewLog{}).Count(&logs)
 	if states != 1 || logs != 1 {
 		t.Fatalf("left %d review states, %d review logs; want only world's 1 and 1", states, logs)
 	}

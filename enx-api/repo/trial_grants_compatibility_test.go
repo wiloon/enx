@@ -9,6 +9,7 @@ import (
 
 	"enx-api/account/adapters"
 	platformsqlitex "enx-api/platform/sqlitex"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -24,10 +25,10 @@ func TestTrialGrantStorageSurvivesUpgradeAndLegacyStartup(t *testing.T) {
 
 	if !t.Run("populate previous schema", func(t *testing.T) {
 		db := openPreviousTrialSchema(t, path)
-		if err := sqlitex.InitializeBillingSchema(db); err != nil {
+		if err := schema.InitializeBillingSchema(db); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Create(&sqlitex.User{Id: owner, AuthSubject: "original-subject", Name: "Original", Email: "owner@example.com", Status: "active"}).Error; err != nil {
+		if err := db.Create(&schema.User{Id: owner, AuthSubject: "original-subject", Name: "Original", Email: "owner@example.com", Status: "active"}).Error; err != nil {
 			t.Fatal(err)
 		}
 		legacyTrialInsert(t, db, legacyKey.HMAC, owner, 123)
@@ -68,21 +69,21 @@ func TestTrialGrantStorageSurvivesUpgradeAndLegacyStartup(t *testing.T) {
 	}
 
 	t.Run("previous startup can read and write after rollback", func(t *testing.T) {
-		if err := sqlitex.CheckBillingSchema(path); err != nil {
+		if err := schema.CheckBillingSchema(path); err != nil {
 			t.Fatal(err)
 		}
 		db := openPreviousTrialSchema(t, path)
-		if err := sqlitex.InitializeBillingSchema(db); err != nil {
+		if err := schema.InitializeBillingSchema(db); err != nil {
 			t.Fatal(err)
 		}
 		legacyTrialInsert(t, db, emailKey.HMAC, "ignored-again", 999)
 		legacyTrialInsert(t, db, "rollback-digest", "rollback-owner", 999)
-		for _, want := range []sqlitex.TrialGrant{
+		for _, want := range []schema.TrialGrant{
 			{EmailHmac: legacyKey.HMAC, UserId: owner, GrantedAt: 123},
 			{EmailHmac: emailKey.HMAC, UserId: owner, GrantedAt: 456},
 			{EmailHmac: "rollback-digest", UserId: "rollback-owner", GrantedAt: 999},
 		} {
-			var got sqlitex.TrialGrant
+			var got schema.TrialGrant
 			if err := db.Take(&got, "email_hmac = ?", want.EmailHmac).Error; err != nil || got != want {
 				t.Fatalf("legacy grant = %+v, %v; want %+v", got, err, want)
 			}
@@ -125,7 +126,7 @@ func openPreviousTrialSchema(t *testing.T, path string) *gorm.DB {
 		t.Fatal(err)
 	}
 	closeTrialTestDB(t, db)
-	if err := db.AutoMigrate(&sqlitex.User{}, &sqlitex.TrialGrant{}, &sqlitex.CreditAccount{}, &sqlitex.CreditTransaction{}); err != nil {
+	if err := db.AutoMigrate(&schema.User{}, &schema.TrialGrant{}, &schema.CreditAccount{}, &schema.CreditTransaction{}); err != nil {
 		t.Fatal(err)
 	}
 	return db

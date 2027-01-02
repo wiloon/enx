@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"enx-api/reader/saving"
-	"enx-api/utils/sqlitex"
+	"enx-api/schema"
 
 	"gorm.io/gorm"
 )
@@ -20,7 +20,7 @@ func (r ReaderDocuments) Change(ctx context.Context, id string, limit int, chang
 		if err := tx.Exec("UPDATE reader_documents SET version = version WHERE id = ?", id).Error; err != nil {
 			return err
 		}
-		var row sqlitex.ReaderDocument
+		var row schema.ReaderDocument
 		err := tx.First(&row, "id = ?", id).Error
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
@@ -38,7 +38,7 @@ func (r ReaderDocuments) Change(ctx context.Context, id string, limit int, chang
 		}
 		if current == nil {
 			var count int64
-			if err := tx.Model(&sqlitex.ReaderDocument{}).Where("user_id = ?", result.UserID).Count(&count).Error; err != nil {
+			if err := tx.Model(&schema.ReaderDocument{}).Where("user_id = ?", result.UserID).Count(&count).Error; err != nil {
 				return err
 			}
 			if count >= int64(limit) {
@@ -47,11 +47,11 @@ func (r ReaderDocuments) Change(ctx context.Context, id string, limit int, chang
 				}
 			}
 		}
-		row = sqlitex.ReaderDocument{ID: result.ID, UserID: result.UserID, Content: result.Content, Version: result.Version, CreatedAt: result.CreatedAt.UnixMilli(), LastEditedAt: result.UpdatedAt.UnixMilli(), ExpiresAt: result.ExpiresAt.UnixMilli()}
+		row = schema.ReaderDocument{ID: result.ID, UserID: result.UserID, Content: result.Content, Version: result.Version, CreatedAt: result.CreatedAt.UnixMilli(), LastEditedAt: result.UpdatedAt.UnixMilli(), ExpiresAt: result.ExpiresAt.UnixMilli()}
 		if current == nil {
 			return tx.Create(&row).Error
 		}
-		return tx.Model(&sqlitex.ReaderDocument{}).Where("id = ?", id).Updates(map[string]any{"content": row.Content, "version": row.Version, "updated_at": row.LastEditedAt, "expires_at": row.ExpiresAt}).Error
+		return tx.Model(&schema.ReaderDocument{}).Where("id = ?", id).Updates(map[string]any{"content": row.Content, "version": row.Version, "updated_at": row.LastEditedAt, "expires_at": row.ExpiresAt}).Error
 	})
 	return result, err
 }
