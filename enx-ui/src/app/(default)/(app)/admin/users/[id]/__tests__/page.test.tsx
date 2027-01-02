@@ -532,16 +532,27 @@ describe('account actions (ADR-062)', () => {
     await waitFor(() => expect(mockGetUser).toHaveBeenCalledTimes(2))
   })
 
-  it('does not disable the account when the confirmation is declined', async () => {
-    window.confirm = jest.fn(() => false)
-    renderPage()
-    const account = await accountRegion()
+  it.each([
+    { email: 'reader@example.com', target: 'reader@example.com' },
+    { email: '', target: 'u1' },
+  ])(
+    'asks before disabling $target and respects cancellation',
+    async ({ email, target }) => {
+      mockGetUser.mockResolvedValue(ok(detail({ email })))
+      window.confirm = jest.fn(() => false)
+      renderPage()
+      const account = await accountRegion()
 
-    fireEvent.click(
-      within(account).getByRole('button', { name: 'Disable account' })
-    )
-    expect(mockAction).not.toHaveBeenCalled()
-  })
+      fireEvent.click(
+        within(account).getByRole('button', { name: 'Disable account' })
+      )
+
+      expect(window.confirm).toHaveBeenCalledWith(
+        `Disable ${target}? They are signed out and cannot sign in until enabled.`
+      )
+      expect(mockAction).not.toHaveBeenCalled()
+    }
+  )
 
   it('offers to enable a disabled account', async () => {
     mockGetUser.mockResolvedValue(ok(detail({ status: 'disabled' })))

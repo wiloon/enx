@@ -17,7 +17,7 @@ import { unwrap } from '@/lib/apiResult'
 // Admin grant and deduction for one user (ADR-049 Decisions 2-3). Both go
 // through the top-up pool and keep the reason on the ledger row. A deduction
 // asks first, and says so when it would leave the pool below zero. The
-// request names the user by their enx ID; the email is only shown.
+// request names the user by their enx ID; the confirmation prefers the email when available.
 export default function AdjustCreditsForm({
   userId,
   email,
@@ -155,7 +155,7 @@ export default function AdjustCreditsForm({
       ) : (
         <div className="space-y-3 rounded-md border border-destructive/40 bg-destructive/5 p-3">
           <p className="text-sm font-medium">
-            Deduct {confirming} credits from {email}?
+            Deduct {confirming} credits from {email || userId}?
           </p>
           {warning && <p className="text-sm text-destructive">{warning}</p>}
           <div className="flex flex-wrap gap-2">
