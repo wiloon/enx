@@ -13,7 +13,7 @@ import (
 
 // WebhookReceipts is webhookevent.ReceiptStore over stripe_webhook_deliveries
 // and stripe_webhook_events (ADR-067), the tables
-// sqlitex.MigrateWebhookReceipts creates.
+// schema.MigrateWebhookReceipts creates.
 type WebhookReceipts struct{}
 
 var _ webhookevent.ReceiptStore = WebhookReceipts{}

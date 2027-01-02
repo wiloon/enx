@@ -3,16 +3,14 @@ package repo
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
 	"enx-api/billing/conflict"
 	"enx-api/billing/conflictadmin"
 	"enx-api/billing/webhookevent"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -21,41 +19,7 @@ import (
 // newSubscriptionConflictDB initializes the current schema and billing-current fixtures.
 func newSubscriptionConflictDB(t *testing.T, fixtures ...string) *gorm.DB {
 	t.Helper()
-	previous := sqlitex.DB
-	db := sqlitex.Init(filepath.Join(t.TempDir(), "enx.db"))
-	t.Cleanup(func() { raw, _ := db.DB(); _ = raw.Close(); sqlitex.DB = previous })
-	for _, name := range fixtures {
-		raw, err := os.ReadFile(filepath.Join("../testdata/billing-current", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var lines []string
-		for _, line := range strings.Split(string(raw), "\n") {
-			if !strings.HasPrefix(strings.TrimSpace(line), "--") {
-				lines = append(lines, line)
-			}
-		}
-		for _, stmt := range strings.Split(strings.Join(lines, "\n"), ";") {
-			if stmt = strings.TrimSpace(stmt); stmt != "" {
-				if err := db.Exec(stmt).Error; err != nil {
-					t.Fatalf("legacy %s: %v", name, err)
-				}
-			}
-		}
-	}
-	if _, err := sqlitex.MigrateSubscriptionOwnership(db); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sqlitex.MigrateWebhookReceipts(db); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sqlitex.MigrateCreditProvenance(db); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sqlitex.MigrateDeletionGates(db); err != nil {
-		t.Fatal(err)
-	}
-	return db
+	return schematest.OpenBillingFixtures(t, "../testdata/billing-current", fixtures...)
 }
 
 var discoveredT0 = time.Date(2026, 10, 23, 8, 0, 0, 0, time.UTC)

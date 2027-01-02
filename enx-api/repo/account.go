@@ -7,6 +7,7 @@ import (
 
 	"enx-api/account"
 	"enx-api/account/adapters"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -23,7 +24,7 @@ func (Accounts) Get(ctx context.Context, userID string) (account.User, bool, err
 }
 
 func (Accounts) SetStatus(ctx context.Context, userID string, status account.Status) error {
-	return sqlitex.DB.WithContext(ctx).Model(&sqlitex.User{}).Where("id = ?", userID).
+	return sqlitex.DB.WithContext(ctx).Model(&schema.User{}).Where("id = ?", userID).
 		Updates(map[string]any{"status": string(status), "updated_at": time.Now()}).Error
 }
 
@@ -99,7 +100,7 @@ func (g TrialGrants) Delete(ctx context.Context, emailHMAC string) error {
 // EmailHMACOf is the HMAC of userID's email; "" when the user has none or no
 // key is configured.
 func (g TrialGrants) EmailHMACOf(ctx context.Context, userID string) (string, error) {
-	var u sqlitex.User
+	var u schema.User
 	err := g.db().WithContext(ctx).Select("email").Where("id = ?", userID).First(&u).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", nil
@@ -143,7 +144,7 @@ func (g TrialGrants) TrialUsedByAnotherAccount(ctx context.Context, userID strin
 // deleted and re-registered for a second trial. A record already there is
 // kept. Safe to rerun; it returns how many records it added.
 func (g TrialGrants) Backfill(ctx context.Context, at time.Time) (int, error) {
-	var users []sqlitex.User
+	var users []schema.User
 	if err := g.db().WithContext(ctx).Select("id", "email").
 		Where("email IS NOT NULL AND email != ''").Order("created_at, id").Find(&users).Error; err != nil {
 		return 0, err

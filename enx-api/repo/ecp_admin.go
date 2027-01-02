@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"enx-api/platform/logger"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"github.com/google/uuid"
@@ -181,7 +182,7 @@ func AdminDeleteWord(english string) (deleted bool, err error) {
 		if w.Id == "" {
 			return nil
 		}
-		for _, model := range []any{&UserDict{}, &sqlitex.ReviewState{}, &sqlitex.ReviewLog{}} {
+		for _, model := range []any{&UserDict{}, &schema.ReviewState{}, &schema.ReviewLog{}} {
 			if err := tx.Where("word_id = ?", w.Id).Delete(model).Error; err != nil {
 				return err
 			}

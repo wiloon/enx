@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"enx-api/billing/creditledger"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 )
 
@@ -14,7 +15,7 @@ type CreditLedger struct{}
 var _ creditledger.Store = CreditLedger{}
 
 func (CreditLedger) Transactions(ctx context.Context, userID string, q creditledger.Query) ([]creditledger.Transaction, error) {
-	query := sqlitex.DB.WithContext(ctx).Model(&sqlitex.CreditTransaction{}).
+	query := sqlitex.DB.WithContext(ctx).Model(&schema.CreditTransaction{}).
 		Select("rowid AS seq, id, user_id, type, amount, balance_after, total_balance_after, feature, note, created_at").
 		Where("user_id = ?", userID)
 	switch q.Direction {

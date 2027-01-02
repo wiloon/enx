@@ -2,7 +2,6 @@ package adapters_test
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -10,37 +9,15 @@ import (
 	"enx-api/referral/adapters"
 	"enx-api/repo"
 	"enx-api/schema"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
-// newAccountDB opens a fresh database with the full schema, as deletion
-// touches nearly every table.
-func newAccountDB(t *testing.T) {
-	t.Helper()
-	prev := sqlitex.DB
-	if _, err := sqlitex.InitWithLogLevel(filepath.Join(t.TempDir(), "account.db"), "warn"); err != nil {
-		t.Fatal(err)
-	}
-	if sqlitex.DB == nil || sqlitex.DB == prev {
-		t.Fatal("sqlitex.DB was not opened")
-	}
-	t.Cleanup(func() { sqlitex.DB = prev })
-}
-
-func seedAccount(t *testing.T, id, email string) {
-	t.Helper()
-	if err := sqlitex.DB.Create(&schema.User{
-		Id: id, AuthSubject: "user_" + id, Name: id, Email: email, Status: "active", CreatedAt: time.Now(),
-	}).Error; err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestReferralAccountsExistsUntilTheAccountIsDeleted(t *testing.T) {
-	newAccountDB(t)
+	db := schematest.Open(t)
 	ctx := context.Background()
-	seedAccount(t, "alice", "alice@example.com")
-	seedAccount(t, "dora", "dora@example.com")
+	schematest.SeedAccount(t, db, "alice", "alice@example.com")
+	schematest.SeedAccount(t, db, "dora", "dora@example.com")
 	if err := (repo.Accounts{}).SetStatus(ctx, "dora", account.StatusDisabled); err != nil {
 		t.Fatal(err)
 	}
@@ -67,13 +44,13 @@ func TestReferralAccountsExistsUntilTheAccountIsDeleted(t *testing.T) {
 }
 
 func TestReferralAccountsTrialUsedByAnotherAccountWithRealStore(t *testing.T) {
-	newAccountDB(t)
+	db := schematest.Open(t)
 	ctx := context.Background()
 	hash := account.NewEmailHMAC("adapters-test").Of
 	trials := repo.TrialGrants{Hash: hash}
 	accounts := adapters.ReferralAccounts{Trials: trials}
-	seedAccount(t, "fresh", "fresh@example.com")
-	seedAccount(t, "again", "Again@example.com")
+	schematest.SeedAccount(t, db, "fresh", "fresh@example.com")
+	schematest.SeedAccount(t, db, "again", "Again@example.com")
 	if err := trials.Record(ctx, hash(" again@EXAMPLE.com"), "deleted-account", time.Now()); err != nil {
 		t.Fatal(err)
 	}

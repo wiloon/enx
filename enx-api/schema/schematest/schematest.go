@@ -5,10 +5,13 @@ import (
 	"context"
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"enx-api/schema"
+	"enx-api/schema/sqlitefixture"
 	"enx-api/utils/sqlitex"
 
 	"github.com/glebarez/sqlite"
@@ -22,7 +25,7 @@ import (
 func SeedBetaAccounts(t testing.TB, db *gorm.DB, liveUser, expiredUser string, topup, beta int64) (live, past int64) {
 	t.Helper()
 	live, past = time.Now().Add(time.Hour).Unix(), time.Now().Add(-time.Second).Unix()
-	for _, a := range []sqlitex.CreditAccount{
+	for _, a := range []schema.CreditAccount{
 		{UserId: liveUser, TopupBalance: topup, BetaBalance: beta, BetaExpiresAt: &live, UpdatedAt: 1},
 		{UserId: expiredUser, TopupBalance: topup, BetaBalance: beta, BetaExpiresAt: &past, UpdatedAt: 1},
 	} {
@@ -112,6 +115,76 @@ func ClockCrossingAtBegin(db *gorm.DB, before, after time.Time) (clock func() ti
 		armed.Store(true)
 	}
 	return clock, arm
+}
+
+// OpenBillingFixtures opens a migrated test database, applies the named SQL
+// fixtures from fixtureDir, and runs the billing migrations on top.
+func OpenBillingFixtures(t *testing.T, fixtureDir string, fixtures ...string) *gorm.DB {
+	t.Helper()
+	db := Open(t)
+	for _, name := range fixtures {
+		raw := sqlitefixture.SQLFile(t, filepath.Join(fixtureDir, name))
+		var lines []string
+		for _, line := range strings.Split(raw, "\n") {
+			if !strings.HasPrefix(strings.TrimSpace(line), "--") {
+				lines = append(lines, line)
+			}
+		}
+		var stmts []string
+		for _, stmt := range strings.Split(strings.Join(lines, "\n"), ";") {
+			if stmt = strings.TrimSpace(stmt); stmt != "" {
+				stmts = append(stmts, stmt)
+			}
+		}
+		sqlitefixture.Exec(t, db, stmts...)
+	}
+	if _, err := schema.MigrateSubscriptionOwnership(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := schema.MigrateWebhookReceipts(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := schema.MigrateCreditProvenance(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := schema.MigrateDeletionGates(db); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
+
+// SeedAccount inserts an active user row for tests.
+func SeedAccount(t testing.TB, db *gorm.DB, id, email string) {
+	t.Helper()
+	if err := db.Create(&schema.User{
+		Id: id, AuthSubject: "user_" + id, Name: id, Email: email, Status: "active", CreatedAt: time.Now(),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// SeedUserDict inserts a user_dicts row for tests.
+func SeedUserDict(t testing.TB, db *gorm.DB, userID, wordID string, queryCount int, known bool) {
+	t.Helper()
+	if err := db.Create(&schema.UserDict{
+		UserId: userID, WordId: wordID, QueryCount: queryCount,
+		Known: known, CreatedAt: 1, UpdatedAt: 1,
+	}).Error; err != nil {
+		t.Fatalf("seed user_dict: %v", err)
+	}
+}
+
+// UserDictRow returns the user's user_dicts row for wordID; found is false when none exists.
+func UserDictRow(t testing.TB, db *gorm.DB, userID, wordID string) (schema.UserDict, bool) {
+	t.Helper()
+	var rows []schema.UserDict
+	if err := db.Where("user_id = ? AND word_id = ?", userID, wordID).Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) == 0 {
+		return schema.UserDict{}, false
+	}
+	return rows[0], true
 }
 
 // closeOnCleanup closes db's connection when the test ends.

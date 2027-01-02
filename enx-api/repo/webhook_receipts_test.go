@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"enx-api/billing/webhookevent"
+	"enx-api/schema"
 	"enx-api/schema/sqlitefixture"
 	"enx-api/utils/sqlitex"
 )
@@ -17,7 +18,7 @@ import (
 func newWebhookReceiptDB(t *testing.T) {
 	t.Helper()
 	db := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "enx.db"), "")
-	if _, err := sqlitex.MigrateWebhookReceipts(db); err != nil {
+	if _, err := schema.MigrateWebhookReceipts(db); err != nil {
 		t.Fatal(err)
 	}
 	prev := sqlitex.DB
