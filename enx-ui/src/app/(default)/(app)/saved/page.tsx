@@ -54,7 +54,10 @@ export default function SavedPagesPage() {
             error: savedLinkError(resp.error || 'Failed to delete the link'),
           }
     },
-    onSuccess: (id) => {
+    onSuccess: async (id) => {
+      // Cancel any in-flight list fetch started before the DELETE so its late
+      // response cannot put the deleted link back into the cache.
+      await queryClient.cancelQueries({ queryKey: ['saved-pages'] })
       queryClient.setQueryData<SavedPage[]>(['saved-pages'], (pages) =>
         pages?.filter((p) => p.id !== id)
       )

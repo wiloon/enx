@@ -119,7 +119,10 @@ export default function WordListPage() {
         ? { ok: true }
         : { ok: false, error: resp.error || 'Failed to remove the word' }
     },
-    onSuccess: (english) => {
+    onSuccess: async (english) => {
+      // Cancel any in-flight list fetch started before the DELETE so its late
+      // response cannot put the deleted word back into the cache.
+      await queryClient.cancelQueries({ queryKey: ['word-list'] })
       // Drop the word from every cached filter and search, so no other view
       // of the list still shows it.
       queryClient.setQueriesData<InfiniteData<WordListData>>(

@@ -31,7 +31,7 @@ interface RemoveStore {
   startDelete: (
     id: string,
     commit: (id: string) => Promise<UndoRemoveResult>,
-    onSuccess: (id: string) => void
+    onSuccess: (id: string) => void | Promise<void>
   ) => Promise<void>
   clearError: () => void
 }
@@ -75,16 +75,18 @@ function createRemoveStore(): RemoveStore {
         }
       }
 
-      if (result.ok) {
-        onSuccess(id)
+      try {
+        if (result.ok) {
+          await onSuccess(id)
+        }
+      } finally {
+        const withoutId = new Set(snapshot.inFlight)
+        withoutId.delete(id)
+        emit({
+          inFlight: withoutId,
+          error: result.ok ? snapshot.error : result.error,
+        })
       }
-
-      const withoutId = new Set(snapshot.inFlight)
-      withoutId.delete(id)
-      emit({
-        inFlight: withoutId,
-        error: result.ok ? snapshot.error : result.error,
-      })
     },
     clearError() {
       if (snapshot.error === null) return
@@ -110,7 +112,7 @@ function getRemoveStore(queryClient: QueryClient, scope: string): RemoveStore {
 export interface UseUndoableRemoveOptions {
   scope: string
   commit: (id: string) => Promise<UndoRemoveResult>
-  onSuccess: (id: string) => void
+  onSuccess: (id: string) => void | Promise<void>
   delayMs?: number
 }
 

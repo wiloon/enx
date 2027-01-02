@@ -481,6 +481,45 @@ describe('removing a word', () => {
     await act(() => jest.advanceTimersByTimeAsync(5_000))
     expect(mockRemove).toHaveBeenCalledTimes(2)
   })
+
+  it('keeps a deleted word gone when an earlier list request resolves after DELETE succeeds', async () => {
+    const finishRemove = holdNextRemove()
+    const { client, unmount } = renderPage()
+    await clickRemove('ephemeral')
+
+    unmount()
+    expect(mockRemove).toHaveBeenCalledTimes(1)
+
+    let resolveStaleList!: (value: unknown) => void
+    mockList.mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          resolveStaleList = res
+        })
+    )
+
+    renderPage(client)
+    expect(await screen.findByText('meticulous')).toBeInTheDocument()
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2))
+
+    await finishRemove({ success: true })
+    await act(async () => {
+      resolveStaleList({
+        success: true,
+        data: {
+          total: 2,
+          words: [
+            entry({ english: 'ephemeral' }),
+            entry({ english: 'meticulous' }),
+          ],
+        },
+      })
+      await jest.advanceTimersByTimeAsync(0)
+    })
+
+    expect(listed()).toEqual(['meticulous'])
+    expect(screen.getByText('1 word')).toBeInTheDocument()
+  })
 })
 
 describe('marking a word known', () => {

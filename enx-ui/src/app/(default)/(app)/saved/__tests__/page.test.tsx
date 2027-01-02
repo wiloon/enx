@@ -295,6 +295,44 @@ describe('removing a saved link', () => {
       screen.getByRole('link', { name: /Why We Forget What We Read/ })
     ).toBeInTheDocument()
   })
+
+  it('keeps a deleted link gone when an earlier list request resolves after DELETE succeeds', async () => {
+    const pendingDelete = deferredResponse()
+    const staleList = deferredResponse()
+    respond(200, { success: true, pages })
+    mockFetch
+      .mockReturnValueOnce(pendingDelete.promise)
+      .mockReturnValueOnce(staleList.promise)
+    const { client, unmount } = renderPage()
+
+    await clickDelete('Why We Forget What We Read')
+    unmount()
+    await waitFor(() =>
+      expect(deleteCalls().map(([url]) => url)).toEqual(['/api/saved-pages/p2'])
+    )
+
+    renderPage(client)
+    expect(
+      await screen.findByRole('link', { name: /example\.com\/untitled/ })
+    ).toBeInTheDocument()
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(3))
+
+    await act(async () => {
+      pendingDelete.resolve(200, { success: true })
+      await jest.advanceTimersByTimeAsync(0)
+    })
+    await act(async () => {
+      staleList.resolve(200, { success: true, pages })
+      await jest.advanceTimersByTimeAsync(0)
+    })
+
+    expect(
+      screen.getByRole('link', { name: /example\.com\/untitled/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: /Why We Forget What We Read/ })
+    ).not.toBeInTheDocument()
+  })
 })
 
 it('explains how to save a link when there are none', async () => {
