@@ -362,14 +362,7 @@ func TestEnvVarsPopulateTheirFields(t *testing.T) {
 				value = "sk_test_from-" + env
 				want = Secret(value)
 			case "logto-management.client-id", "logto-management.client-secret", "logto-management.resource":
-				t.Setenv("AUTH_PROVIDER", "logto")
-				t.Setenv("OIDC_ISSUER", "https://logto.example/oidc")
-				t.Setenv("OIDC_JWKS_URL", "https://logto.example/oidc/jwks")
-				t.Setenv("OIDC_AUDIENCE", "https://api.example")
-				t.Setenv("OIDC_ALLOWED_SIGNING_ALGORITHMS", "ES384")
-				t.Setenv("OIDC_AUTHORIZED_PARTIES", "app-id")
-				t.Setenv("OIDC_AUTHORIZED_PARTY_CLAIM", "client_id")
-				t.Setenv("ACCOUNT_EMAIL_HMAC_KEY", "test-hmac")
+				setLogtoBaseEnv(t)
 				t.Setenv("LOGTO_MANAGEMENT_CLIENT_ID", "m2m-id")
 				t.Setenv("LOGTO_MANAGEMENT_CLIENT_SECRET", "m2m-secret")
 				t.Setenv("LOGTO_MANAGEMENT_RESOURCE", "https://default.logto.app/api")

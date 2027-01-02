@@ -218,18 +218,23 @@ func TestInvalidAuthProvider(t *testing.T) {
 	}
 }
 
+func setLogtoBaseEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("AUTH_PROVIDER", "logto")
+	t.Setenv("OIDC_ISSUER", "https://logto.example/oidc")
+	t.Setenv("OIDC_JWKS_URL", "https://logto.example/oidc/jwks")
+	t.Setenv("OIDC_AUDIENCE", "https://api.example")
+	t.Setenv("OIDC_ALLOWED_SIGNING_ALGORITHMS", "ES384")
+	t.Setenv("OIDC_AUTHORIZED_PARTIES", "app-id")
+	t.Setenv("OIDC_AUTHORIZED_PARTY_CLAIM", "client_id")
+	t.Setenv("ACCOUNT_EMAIL_HMAC_KEY", "test-hmac")
+}
+
 func TestLogtoManagementConfiguration(t *testing.T) {
 	baseEnv := func(t *testing.T) {
 		t.Helper()
 		isolate(t)
-		t.Setenv("AUTH_PROVIDER", "logto")
-		t.Setenv("OIDC_ISSUER", "https://logto.example/oidc")
-		t.Setenv("OIDC_JWKS_URL", "https://logto.example/oidc/jwks")
-		t.Setenv("OIDC_AUDIENCE", "https://api.example")
-		t.Setenv("OIDC_ALLOWED_SIGNING_ALGORITHMS", "ES384")
-		t.Setenv("OIDC_AUTHORIZED_PARTIES", "app-id")
-		t.Setenv("OIDC_AUTHORIZED_PARTY_CLAIM", "client_id")
-		t.Setenv("ACCOUNT_EMAIL_HMAC_KEY", "test-hmac")
+		setLogtoBaseEnv(t)
 	}
 
 	t.Run("all set in wechat mode", func(t *testing.T) {
