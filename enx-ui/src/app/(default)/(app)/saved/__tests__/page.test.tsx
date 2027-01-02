@@ -464,6 +464,42 @@ describe('renaming a saved link', () => {
     expectEditorClosedWithoutPatch('Why We Forget What We Read')
   })
 
+  it('cancels on Escape when focus is on the Save or Cancel button', async () => {
+    respond(200, { success: true, pages })
+    renderPage()
+
+    const input = await openEditor('Why We Forget What We Read')
+    fireEvent.change(input, { target: { value: 'Draft From Save' } })
+    const saveButton = screen.getByRole('button', { name: 'Save' })
+    saveButton.focus()
+    fireEvent.keyDown(saveButton, { key: 'Escape' })
+    expectEditorClosedWithoutPatch('Why We Forget What We Read')
+
+    const inputAgain = await openEditor('Why We Forget What We Read')
+    fireEvent.change(inputAgain, { target: { value: 'Draft From Cancel' } })
+    const cancelButton = screen.getByRole('button', { name: 'Cancel' })
+    cancelButton.focus()
+    fireEvent.keyDown(cancelButton, { key: 'Escape' })
+    expectEditorClosedWithoutPatch('Why We Forget What We Read')
+  })
+
+  it('ignores Escape during IME composition and keeps the draft', async () => {
+    respond(200, { success: true, pages })
+    renderPage()
+
+    const input = await openEditor('Why We Forget What We Read')
+    fireEvent.change(input, { target: { value: '中文标题' } })
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true })
+
+    expect(screen.getByRole('textbox', { name: 'Link title' })).toHaveValue(
+      '中文标题'
+    )
+    expect(patchCalls()).toHaveLength(0)
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expectEditorClosedWithoutPatch('Why We Forget What We Read')
+  })
+
   it('sends no request when the trimmed title is unchanged', async () => {
     respond(200, { success: true, pages })
     renderPage()

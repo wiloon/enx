@@ -120,7 +120,10 @@ function SavedLinkRow({ page, onRemove, onSaved }: SavedLinkRowProps) {
     }
   }
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLFormElement>) => {
+    // Skip Escape presses that are dismissing an IME candidate rather than
+    // cancelling the inline title editor.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === 'Escape') {
       event.preventDefault()
       cancelEditing()
@@ -140,7 +143,11 @@ function SavedLinkRow({ page, onRemove, onSaved }: SavedLinkRowProps) {
   return (
     <li className="flex items-center justify-between gap-4 px-6 py-3 transition-colors hover:bg-muted/50">
       {isEditing ? (
-        <form onSubmit={handleSubmit} className="min-w-0 flex-1 space-y-1.5">
+        <form
+          onSubmit={handleSubmit}
+          onKeyDown={handleKeyDown}
+          className="min-w-0 flex-1 space-y-1.5"
+        >
           <div className="flex items-center gap-2">
             <Input
               ref={inputRef}
@@ -151,7 +158,6 @@ function SavedLinkRow({ page, onRemove, onSaved }: SavedLinkRowProps) {
                 setDraft(event.target.value)
                 if (saveError) setSaveError(null)
               }}
-              onKeyDown={handleKeyDown}
               readOnly={isSaving}
               aria-invalid={saveError ? true : undefined}
               className="h-8 flex-1"
