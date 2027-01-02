@@ -156,6 +156,50 @@ describe('content script onMessage listener', () => {
     })
   })
 
+  it('writes a local language choice in the listener turn and answers on a later turn', async () => {
+    const { listener, send } = await loadContentScriptListener()
+    const local = jest.fn()
+
+    listener(
+      { action: 'setCurrentExplanationLanguage', explanationLanguage: 'zh-Hans' },
+      {},
+      local
+    )
+
+    expect(local).not.toHaveBeenCalled()
+    expect(sentMessages).toContainEqual({
+      type: 'currentExplanationLanguageChanged',
+      explanationLanguage: 'zh-Hans',
+      switchEnabled: true,
+    })
+
+    const stale = jest.fn()
+    const announced = sentMessages.length
+    listener(
+      {
+        action: 'setCurrentExplanationLanguage',
+        explanationLanguage: 'en',
+        startup: { topDocumentId: 'top', activationId: 'gone', generation: 1 },
+      },
+      {},
+      stale
+    )
+
+    expect(stale).not.toHaveBeenCalled()
+    expect(sentMessages).toHaveLength(announced)
+
+    await settle()
+    expect(local).toHaveBeenCalledTimes(1)
+    expect(local).toHaveBeenCalledWith({ success: true })
+    expect(stale).toHaveBeenCalledTimes(1)
+    expect(stale).toHaveBeenCalledWith(undefined)
+    expect(sentMessages).toHaveLength(announced)
+    await expect(send({ action: 'getCurrentExplanationLanguage' })).resolves.toEqual({
+      explanationLanguage: 'zh-Hans',
+      switchEnabled: true,
+    })
+  })
+
   it('does not let a language choice validated for the previous startup change the next session', async () => {
     const parent = Object.getOwnPropertyDescriptor(window, 'parent')!
     Object.defineProperty(window, 'parent', { configurable: true, value: {} })
