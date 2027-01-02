@@ -9,7 +9,7 @@ import (
 
 	"enx-api/config"
 	"enx-api/dictionary"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -27,7 +27,7 @@ var quotaNoon = time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 // concurrent charges contend for the write lock as they do in production.
 func setupQuotaUsageDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	return schematest.Open(t)
+	return sqlitextest.Open(t)
 }
 
 func newSQLiteMeter(db *gorm.DB, freeLimit int64) *dictionary.QuotaMeter {

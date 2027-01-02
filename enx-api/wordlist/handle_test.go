@@ -6,15 +6,15 @@ import (
 
 	"gorm.io/gorm"
 
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
 // The legacy global is the second database, so a WordList built on the first
 // that reads the global shows up. Must not run in parallel.
 func TestWordListRemovesFromItsOwnDatabase(t *testing.T) {
-	first := schematest.Open(t)
-	second := schematest.Open(t)
+	first := sqlitextest.Open(t)
+	second := sqlitextest.Open(t)
 	for _, db := range []*gorm.DB{first, second} {
 		if err := db.Create(&sqlitex.Word{Id: "w1", English: "alpha"}).Error; err != nil {
 			t.Fatal(err)

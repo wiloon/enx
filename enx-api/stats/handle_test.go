@@ -4,15 +4,15 @@ import (
 	"context"
 	"testing"
 
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
 // The legacy global is the second database, so a ReadingStats built on the
 // first that reads the global shows up. Must not run in parallel.
 func TestReadingStatsWritesToItsOwnDatabase(t *testing.T) {
-	first := schematest.Open(t)
-	second := schematest.Open(t)
+	first := sqlitextest.Open(t)
+	second := sqlitextest.Open(t)
 
 	applied, err := NewReadingStats(first).Ingest(context.Background(), "u1",
 		report("own-db", "2026-09-16", Delta{WordsRead: 10}), now, limits.MaxWordsPerReport)

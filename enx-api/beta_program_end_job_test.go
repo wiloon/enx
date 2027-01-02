@@ -6,14 +6,14 @@ import (
 	"time"
 
 	"enx-api/beta/adapters"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
 // The beta program end job sweeps as soon as it starts, without waiting for
 // the hourly tick.
 func TestBetaProgramEndJobEndsAnOverdueProgramInItsStartupPass(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	endsAt := now.Add(-time.Hour).UnixMilli()
 	for _, row := range []any{

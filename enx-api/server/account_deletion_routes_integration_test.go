@@ -10,7 +10,7 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -38,7 +38,7 @@ func TestDeletionRoutesCheckBillingAndHoldTheDeletionGate(t *testing.T) {
 				cfg.Admin.AuthSubjects = []string{adminSub}
 				cfg.Account.EmailHMACKey = "test-key"
 
-				db := schematest.Open(t)
+				db := sqlitextest.Open(t)
 				if err := sqlitex.InitializeBillingSchema(db); err != nil {
 					t.Fatal(err)
 				}

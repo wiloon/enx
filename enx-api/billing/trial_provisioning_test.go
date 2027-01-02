@@ -12,7 +12,7 @@ import (
 	"enx-api/account"
 	accountadapters "enx-api/account/adapters"
 	"enx-api/billing/credit"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -51,7 +51,7 @@ type provisionedTrial struct {
 // #596: every overlapping first request of a new user reads the full trial
 // as soon as its own sign-in returns.
 func TestConcurrentFirstRequestsAllSeeTheTrial(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := credit.NewLedger(db)
 	const clerkID = "user_concurrent_trial"
 	var observed atomic.Int32
@@ -104,7 +104,7 @@ func TestConcurrentFirstRequestsAllSeeTheTrial(t *testing.T) {
 // ADR-048: a failed grant is logged and never fails sign-in, and it leaves
 // none of its writes behind.
 func TestFailedTrialGrantLeavesNoPartialGrant(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := credit.NewLedger(db)
 	const clerkID = "user_failed_trial"
 	if err := db.Exec(`CREATE TRIGGER refuse_ledger BEFORE INSERT ON credit_transactions BEGIN SELECT RAISE(ABORT, 'ledger down'); END`).Error; err != nil {
@@ -156,7 +156,7 @@ func (h failingCommitHook) NewUser(ctx context.Context, tx *gorm.DB, userID, ema
 
 // enx_trial_grants_total counts committed grants only.
 func TestTrialGrantIsNotCountedWhenProvisioningFailsToCommit(t *testing.T) {
-	schematest.Open(t)
+	sqlitextest.Open(t)
 	const clerkID = "user_uncommitted_trial"
 	var observed atomic.Int32
 	signIn := testSignIn(failingCommitHook{grant: trialGrantCounting(&observed)})

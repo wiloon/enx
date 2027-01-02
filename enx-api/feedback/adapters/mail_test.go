@@ -18,7 +18,7 @@ import (
 	"enx-api/email"
 	"enx-api/feedback"
 	"enx-api/platform/logger"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 )
 
 type fakeResend struct {
@@ -294,7 +294,7 @@ func TestMailKeepsTheReplyAddressOutOfTheLogs(t *testing.T) {
 		logged := logSink(t)
 		mail := mailTo(resend)
 		mail.Email = emails(replyAddress)
-		service := feedback.NewService(NewTable(schematest.Open(t)), mail, 10, time.Now)
+		service := feedback.NewService(NewTable(sqlitextest.Open(t)), mail, 10, time.Now)
 
 		submitText(t, service)
 		if body := onlyBody(t, resend); body["reply_to"] != replyAddress {
@@ -335,7 +335,7 @@ func TestSubmitRecordsTextFeedbackWhateverTheNotificationDoes(t *testing.T) {
 			resend.status = tc.status
 			mail := mailTo(resend)
 			mail.Email = tc.lookup
-			table := NewTable(schematest.Open(t))
+			table := NewTable(sqlitextest.Open(t))
 
 			submitText(t, feedback.NewService(table, mail, 10, time.Now))
 

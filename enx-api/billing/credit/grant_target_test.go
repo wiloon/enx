@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 
 	"gorm.io/gorm"
 )
@@ -53,7 +53,7 @@ func countGrantEffects(t *testing.T, db *gorm.DB, userID string) (accounts, tran
 }
 
 func TestEveryGrantWriterHonoursTheDeletionGate(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	cases := []struct {
 		gate     string
 		userRow  bool
@@ -87,7 +87,7 @@ func TestEveryGrantWriterHonoursTheDeletionGate(t *testing.T) {
 }
 
 func TestTrialAndBonusReplayedAfterDeletionRecreateNoBalance(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	writers := grantWriters(t, db)
 	for _, c := range []struct {
 		name string

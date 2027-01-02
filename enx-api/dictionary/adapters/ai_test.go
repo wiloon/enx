@@ -12,7 +12,7 @@ import (
 	"enx-api/entitlement"
 	entitlementadapters "enx-api/entitlement/adapters"
 	"enx-api/preferences"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -72,7 +72,7 @@ func TestAIDefinerTellsAnUnusableReplyFromAFailedCall(t *testing.T) {
 
 func setupBillingDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	return schematest.Open(t)
+	return sqlitextest.Open(t)
 }
 
 func TestTokenBillingChargesTheLedgerByTokens(t *testing.T) {
@@ -185,7 +185,7 @@ func (noSubscriptions) IsActiveSubscriber(context.Context, string) (bool, error)
 // afterwards, and the beta credits do not make it trial-only.
 func TestAIPolicyFallbackOffersABetaOnlyAccountUntilItsPoolExpires(t *testing.T) {
 	db := setupBillingDB(t)
-	schematest.SeedBetaAccounts(t, db, "beta-live", "beta-expired", 0, 10)
+	sqlitextest.SeedBetaAccounts(t, db, "beta-live", "beta-expired", 0, 10)
 	entitlements := entitlement.NewService(entitlementadapters.NewBilling(db, noSubscriptions{}))
 	policy := AIPolicy{aiService(true), entitlements, stubPrefs{on: true}}
 

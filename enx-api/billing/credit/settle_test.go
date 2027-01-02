@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 )
 
 // Settle is the "post-hoc, pay for actual usage" primitive for token-metered
@@ -14,7 +14,7 @@ import (
 // top-up pool negative.
 
 func TestSettleDrawsFromSubscriptionPoolFirst(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -32,7 +32,7 @@ func TestSettleDrawsFromSubscriptionPoolFirst(t *testing.T) {
 }
 
 func TestSettleRejectsNegativeCost(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -52,7 +52,7 @@ func TestSettleRejectsNegativeCost(t *testing.T) {
 // A zero cost is a no-op: ceil() in the cost formula floors at 1, but Settle
 // shouldn't blow up if a caller ever passes 0.
 func TestSettleZeroCostIsNoOp(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -73,7 +73,7 @@ func TestSettleZeroCostIsNoOp(t *testing.T) {
 // pool negative rather than failing. The next request's Balance pre-check is
 // what stops the user.
 func TestSettleDrivesTopupPoolNegativeWhenOverBudget(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -94,7 +94,7 @@ func TestSettleDrivesTopupPoolNegativeWhenOverBudget(t *testing.T) {
 // cost), Settle drains the subscription pool to zero and takes the rest from
 // top-up.
 func TestSettleSpillsRemainderToTopupPool(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -115,7 +115,7 @@ func TestSettleSpillsRemainderToTopupPool(t *testing.T) {
 // deducted has to equal the sum of every call's cost, even as the balance
 // goes negative. Mirrors TestConsumeConcurrencyNoOverspend.
 func TestSettleConcurrentNoLostWrites(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -161,7 +161,7 @@ func TestSettleConcurrentNoLostWrites(t *testing.T) {
 // Settle is what guarantees this; the earlier read-then-write version did
 // not.
 func TestSettleConcurrentKeepsSubscriptionNonNegative(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()

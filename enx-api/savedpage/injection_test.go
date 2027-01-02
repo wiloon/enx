@@ -6,15 +6,15 @@ import (
 	"time"
 
 	"enx-api/savedpage"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
 )
 
 func TestSavedPagesWriteToTheInjectedDatabase(t *testing.T) {
-	injected := schematest.Open(t)
-	other := schematest.Open(t) // the legacy global now points here
+	injected := sqlitextest.Open(t)
+	other := sqlitextest.Open(t) // the legacy global now points here
 
 	page, created, err := savedpage.NewSavedPages(injected).Save(context.Background(), "owner",
 		savedpage.Input{URL: "https://example.com/a", Title: "a"}, time.Now())

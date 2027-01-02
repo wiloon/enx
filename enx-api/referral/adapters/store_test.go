@@ -7,13 +7,13 @@ import (
 	"time"
 
 	"enx-api/referral"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
 func newReferralDB(t *testing.T) {
 	t.Helper()
-	db := schematest.OpenMemory(t, &sqlitex.User{}, &sqlitex.CreditTransaction{}, &sqlitex.ReferralCode{}, &sqlitex.Referral{})
+	db := sqlitextest.OpenMemory(t, &sqlitex.User{}, &sqlitex.CreditTransaction{}, &sqlitex.ReferralCode{}, &sqlitex.Referral{})
 	prev := sqlitex.DB
 	sqlitex.DB = db
 	t.Cleanup(func() { sqlitex.DB = prev })

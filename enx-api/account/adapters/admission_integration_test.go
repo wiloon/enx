@@ -13,14 +13,14 @@ import (
 
 	"enx-api/account"
 	"enx-api/account/adapters"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
 )
 
 func TestAdmissionWritersRejectAMissingKeyWithoutSQL(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	var statements atomic.Int32
 	count := func(*gorm.DB) { statements.Add(1) }
 	for _, kind := range []string{"gorm:query", "gorm:create", "gorm:update", "gorm:delete", "gorm:raw"} {

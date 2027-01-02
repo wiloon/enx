@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -267,7 +267,7 @@ func TestObserveAnonymousLookups(t *testing.T) {
 // write; other errors are not.
 func TestInstrumentDBCountsBusyErrors(t *testing.T) {
 	type row struct{ ID int }
-	db := schematest.OpenMemory(t, &row{})
+	db := sqlitextest.OpenMemory(t, &row{})
 	m := New()
 	if err := m.InstrumentDB(db); err != nil {
 		t.Fatal(err)

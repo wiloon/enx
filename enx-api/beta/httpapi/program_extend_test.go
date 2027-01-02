@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -113,8 +113,8 @@ func TestExtendProgramRefusesAProgramThatEndedOrIsDue(t *testing.T) {
 	// The lock is taken at ends_at although the service sampled a clock before it.
 	t.Run("lock taken at ends_at", func(t *testing.T) {
 		ends := time.UnixMilli(endsAt)
-		db := schematest.Open(t)
-		clock, arm := schematest.ClockCrossingAtBegin(db, ends.Add(-time.Second), ends)
+		db := sqlitextest.Open(t)
+		clock, arm := sqlitextest.ClockCrossingAtBegin(db, ends.Add(-time.Second), ends)
 		e := newAdminEnvClock(t, db, 1000, clock)
 		programID, _, _ := e.newProgramAndLink(t, 5)
 		arm()

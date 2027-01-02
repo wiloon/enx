@@ -5,11 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 )
 
 func TestPoolsReturnsThreeBalancesAndTheTrialExpiry(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	userID := "u-" + t.Name()
 	seedCreditUser(t, db, userID)
@@ -31,7 +31,7 @@ func TestPoolsReturnsThreeBalancesAndTheTrialExpiry(t *testing.T) {
 }
 
 func TestPoolsOfAnAbsentAccountAreZeros(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	subscription, topup, trial, expiresAt, err := ledger.Pools(context.Background(), "u-"+t.Name())
 

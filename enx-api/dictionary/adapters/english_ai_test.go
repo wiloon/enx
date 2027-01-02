@@ -5,14 +5,14 @@ import (
 	"testing"
 
 	"enx-api/dictionary"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 
 	"gorm.io/gorm"
 )
 
 func setupEnglishAIDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	pool, err := db.DB()
 	if err != nil {
 		t.Fatal(err)

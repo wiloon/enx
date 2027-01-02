@@ -9,13 +9,13 @@ import (
 	"time"
 
 	"enx-api/billing/credit"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 
 	"gorm.io/gorm"
 )
 
 func TestTrialGrantGrantsOnceAndCountsIt(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	seedUser(t, db, "u-trial-hook")
 	ctx := context.Background()
 	grants := 0
@@ -40,7 +40,7 @@ func TestTrialGrantGrantsOnceAndCountsIt(t *testing.T) {
 }
 
 func TestTrialGrantZeroAmountGrantsNothing(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ctx := context.Background()
 	g := TrialGrant{Amount: 0, TTL: time.Hour, EmailHMAC: fakeHMAC, Observe: func() { t.Fatal("a zero-amount trial must not be counted") }}
 
@@ -59,7 +59,7 @@ func TestTrialGrantZeroAmountGrantsNothing(t *testing.T) {
 // ADR-062 Decision 3: the email decides, so a second account with the same
 // email (case and spaces aside, which the HMAC folds) gets no trial.
 func TestTrialGrantSkipsAnEmailThatAlreadyHadATrial(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	seedUser(t, db, "u-trial-email-1")
 	seedUser(t, db, "u-trial-email-2")
 	ctx := context.Background()
@@ -82,7 +82,7 @@ func TestTrialGrantSkipsAnEmailThatAlreadyHadATrial(t *testing.T) {
 }
 
 func TestTrialGrantWithoutAnEmailGrantsNothing(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ctx := context.Background()
 	g := TrialGrant{Amount: 100, TTL: time.Hour, EmailHMAC: fakeHMAC,
 		Observe: func() { t.Fatal("no email, no trial") }}
@@ -124,7 +124,7 @@ func fakeHMAC(email string) string {
 }
 
 func TestMeReportsTrial(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	userID := "u-me-trial"
 	seedUser(t, db, userID)
 	before := time.Now()
@@ -136,7 +136,7 @@ func TestMeReportsTrial(t *testing.T) {
 	}
 
 	// Opening another fixture must not change which trial the handler reads.
-	schematest.Open(t)
+	sqlitextest.Open(t)
 	h := newTestBillingHandler(credit.NewLedger(db), nil, "https://example.com", testStripe())
 	w := doRequest(t, http.MethodGet, "/billing/me", h.Me, userID, ``)
 	if w.Code != http.StatusOK {
@@ -163,8 +163,8 @@ func TestMeReportsTrial(t *testing.T) {
 // ADR-123 Decision 4: /billing/me reports the unexpired beta pool and its
 // expiry, and 0 / null once the pool is expired or when there is none.
 func TestMeReportsBetaPool(t *testing.T) {
-	db := schematest.Open(t)
-	live, _ := schematest.SeedBetaAccounts(t, db, "u-me-beta", "u-me-beta-expired", 0, 30)
+	db := sqlitextest.Open(t)
+	live, _ := sqlitextest.SeedBetaAccounts(t, db, "u-me-beta", "u-me-beta-expired", 0, 30)
 	h := newTestBillingHandler(credit.NewLedger(db), nil, "https://example.com", testStripe())
 
 	for user, want := range map[string]struct {
@@ -199,7 +199,7 @@ func meCredits(t *testing.T, h *Handler, user string) map[string]any {
 }
 
 func TestMeTrialExpiresAtIsNullWithoutTrial(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	h := newTestBillingHandler(credit.NewLedger(db), nil, "https://example.com", testStripe())
 	credits := meCredits(t, h, "u-me-no-trial")
 	if v, ok := credits["trialExpiresAt"]; !ok || v != nil {

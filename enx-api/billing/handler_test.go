@@ -22,7 +22,7 @@ import (
 	"enx-api/config"
 	"enx-api/platform/logger"
 	"enx-api/repo"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -59,7 +59,7 @@ func doRequest(t *testing.T, method, path string, handler gin.HandlerFunc, userI
 }
 
 func TestCheckoutSubscriptionNotConfigured(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	h := newTestBillingHandler(credit.NewLedger(db), nil, "https://example.com", testStripe())
 	w := doRequest(t, http.MethodPost, "/billing/checkout/subscription", h.CheckoutSubscription, "u1", `{"plan":"monthly"}`)
 	if w.Code != http.StatusServiceUnavailable {
@@ -68,7 +68,7 @@ func TestCheckoutSubscriptionNotConfigured(t *testing.T) {
 }
 
 func TestCheckoutTopupNotConfigured(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	h := newTestBillingHandler(credit.NewLedger(db), nil, "https://example.com", testStripe())
 	w := doRequest(t, http.MethodPost, "/billing/checkout/topup", h.CheckoutTopup, "u1", `{"tier":"small"}`)
 	if w.Code != http.StatusServiceUnavailable {
@@ -84,7 +84,7 @@ func fakeConfiguredClient() *stripeSDK.Client {
 }
 
 func TestCheckoutSubscriptionInvalidPlan(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	h := newTestBillingHandler(credit.NewLedger(db), fakeConfiguredClient(), "https://example.com", testStripe())
 	w := doRequest(t, http.MethodPost, "/billing/checkout/subscription", h.CheckoutSubscription, "u1", `{"plan":"lifetime"}`)
 	if w.Code != http.StatusBadRequest {
@@ -93,7 +93,7 @@ func TestCheckoutSubscriptionInvalidPlan(t *testing.T) {
 }
 
 func TestCheckoutTopupInvalidTier(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	h := newTestBillingHandler(credit.NewLedger(db), fakeConfiguredClient(), "https://example.com", testStripe())
 	w := doRequest(t, http.MethodPost, "/billing/checkout/topup", h.CheckoutTopup, "u1", `{"tier":"huge"}`)
 	if w.Code != http.StatusBadRequest {
@@ -104,7 +104,7 @@ func TestCheckoutTopupInvalidTier(t *testing.T) {
 // The pre-2026-08-26 plan values ("monthly"/"annual") must no longer
 // validate: the three-tier refactor replaced them with "pro"/"pro-plus"/"max".
 func TestCheckoutSubscriptionRejectsLegacyPlanValues(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	h := newTestBillingHandler(credit.NewLedger(db), fakeConfiguredClient(), "https://example.com", testStripe())
 	for _, plan := range []string{"monthly", "annual"} {
 		w := doRequest(t, http.MethodPost, "/billing/checkout/subscription", h.CheckoutSubscription, "u1", `{"plan":"`+plan+`"}`)
@@ -155,7 +155,7 @@ func fakeStripeClient(t *testing.T, db *gorm.DB, onSession func(form url.Values)
 // unlocks AI translate, whatever its source (2026-08-26 decision,
 // LAUNCH-CHECKLIST 2.1).
 func TestCheckoutTopupWithoutSubscriptionCreatesPaymentSession(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	userID := "u-" + t.Name()
 	seedUser(t, db, userID)
 
@@ -185,7 +185,7 @@ func TestCheckoutTopupWithoutSubscriptionCreatesPaymentSession(t *testing.T) {
 // Stripe makes no customer for a payment-mode session unless asked, and the
 // webhook needs one to record the user<->customer mapping.
 func TestCheckoutTopupFirstTimeBuyerAsksStripeToCreateACustomer(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	userID := "u-" + t.Name()
 	seedUser(t, db, userID)
 
@@ -208,7 +208,7 @@ func TestCheckoutTopupFirstTimeBuyerAsksStripeToCreateACustomer(t *testing.T) {
 func TestCheckoutSubscriptionRefusesUserWithLiveSubscription(t *testing.T) {
 	for _, status := range []string{"active", "trialing", "past_due"} {
 		t.Run(status, func(t *testing.T) {
-			db := schematest.Open(t)
+			db := sqlitextest.Open(t)
 			userID := "u-" + t.Name()
 			seedUser(t, db, userID)
 			seedSubscription(t, db, userID, "cus_"+userID, "sub_"+userID, status, 1700000000)
@@ -238,7 +238,7 @@ func TestCheckoutSubscriptionAllowsUserWithoutLiveSubscription(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			db := schematest.Open(t)
+			db := sqlitextest.Open(t)
 			userID := "u-" + t.Name()
 			seedUser(t, db, userID)
 			if tc.status != "" {
@@ -261,7 +261,7 @@ func TestCheckoutSubscriptionAllowsUserWithoutLiveSubscription(t *testing.T) {
 // Without the subscription row the handler can't tell whether one is live, so
 // it must not risk a second subscription by checking out anyway.
 func TestCheckoutSubscriptionFailsWhenSubscriptionLookupFails(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	userID := "u-subscription-lookup-fails"
 	seedUser(t, db, userID)
 	failSubscriptionQueries(t, db)
@@ -342,7 +342,7 @@ func TestCheckoutLogsWhyItIsUnavailable(t *testing.T) {
 	for _, route := range routes {
 		for _, tc := range causes {
 			t.Run(route.mode+"/"+tc.name, func(t *testing.T) {
-				db := schematest.Open(t)
+				db := sqlitextest.Open(t)
 				userID := "u-" + strings.ReplaceAll(t.Name(), "/", "-")
 				seedUser(t, db, userID)
 				logs := observeLogs(t)
@@ -401,7 +401,7 @@ func TestCheckoutRefusalsAreNotLoggedAsErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			db := schematest.Open(t)
+			db := sqlitextest.Open(t)
 			userID := "u-" + strings.ReplaceAll(t.Name(), "/", "-")
 			seedUser(t, db, userID)
 			logs := observeLogs(t)
@@ -451,7 +451,7 @@ func seedUser(t *testing.T, db *gorm.DB, userID string) {
 }
 
 func TestMeDefaultsForUnknownUser(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	h := newTestBillingHandler(credit.NewLedger(db), nil, "https://example.com", testStripe())
 	w := doRequest(t, http.MethodGet, "/billing/me", h.Me, "u-brand-new", ``)
 	if w.Code != http.StatusOK {
@@ -486,7 +486,7 @@ func TestMeReturnsConfiguredLowBalanceThreshold(t *testing.T) {
 		{name: "explicit zero", env: "0", want: 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := schematest.Open(t)
+			db := sqlitextest.Open(t)
 			t.Chdir(t.TempDir())
 			t.Setenv("HOME", t.TempDir())
 			t.Setenv("CREDITS_LOW_BALANCE_THRESHOLD", tc.env)
@@ -511,7 +511,7 @@ func TestMeReturnsConfiguredLowBalanceThreshold(t *testing.T) {
 }
 
 func TestMeAnswers503WhenCreditPoolsCannotBeRead(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	raw, err := db.DB()
 	if err != nil {
 		t.Fatal(err)
@@ -543,7 +543,7 @@ func (failingSubscriptionReader) Subscription(context.Context, string) (subscrip
 }
 
 func TestMeAnswers503WhenTheSubscriptionCannotBeRead(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	h := NewHandler(nil, "https://example.com", testStripe().Price, credit.NewLedger(db), failingSubscriptionReader{}, nil, 20, testUsers())
 	w := doRequest(t, http.MethodGet, "/billing/me", h.Me, "u-reader-down", ``)
 
@@ -553,7 +553,7 @@ func TestMeAnswers503WhenTheSubscriptionCannotBeRead(t *testing.T) {
 }
 
 func TestMeReflectsExistingRows(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	userID := "u-with-subscription"
 	seedUser(t, db, userID)
 	seedSubscription(t, db, userID, "cus_123", "sub_me", "active", 1700000000)

@@ -6,12 +6,12 @@ import (
 	"time"
 
 	"enx-api/reader"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 )
 
 func TestReaderDocumentsWriteToTheInjectedDatabase(t *testing.T) {
-	injected := schematest.Open(t)
-	other := schematest.Open(t) // the legacy global now points here
+	injected := sqlitextest.Open(t)
+	other := sqlitextest.Open(t) // the legacy global now points here
 
 	doc, err := reader.NewReaderDocuments(injected).CreateDocument(context.Background(), owner, "text", time.Now())
 	if err != nil {

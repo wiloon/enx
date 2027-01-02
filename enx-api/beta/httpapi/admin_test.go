@@ -20,7 +20,7 @@ import (
 	"enx-api/handlers"
 	"enx-api/middleware"
 	"enx-api/repo"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -42,7 +42,7 @@ func newAdminEnv(t *testing.T) adminEnv { return newAdminEnvPro(t, 1000) }
 // admin handler offers as the default join credits, as router.go wires it.
 func newAdminEnvPro(t *testing.T, proCredits int64) adminEnv {
 	t.Helper()
-	return newAdminEnvOn(t, schematest.Open(t), proCredits)
+	return newAdminEnvOn(t, sqlitextest.Open(t), proCredits)
 }
 
 // newAdminEnvOn is newAdminEnvPro over an already opened database.

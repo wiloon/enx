@@ -15,7 +15,7 @@ import (
 	"enx-api/dictionary"
 	"enx-api/entitlement"
 	entadapters "enx-api/entitlement/adapters"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -27,7 +27,7 @@ var at = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 
 func newStore(t *testing.T) (*adapters.Store, *gorm.DB) {
 	t.Helper()
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	return adapters.NewStore(db, account.NewEmailHMAC("test-key"), func() time.Time { return at }), db
 }
 
@@ -399,8 +399,8 @@ func TestLoadCarriesTheMembershipEndReason(t *testing.T) {
 // ends_at after that, so a read moved ahead of the transaction sees "before".
 func TestClaimIsRefusedWhenTheTransactionStartsAtTheScheduledEnd(t *testing.T) {
 	ends := at.Add(time.Hour)
-	db := schematest.Open(t)
-	clock, arm := schematest.ClockCrossingAtBegin(db, ends.Add(-time.Second), ends)
+	db := sqlitextest.Open(t)
+	clock, arm := sqlitextest.ClockCrossingAtBegin(db, ends.Add(-time.Second), ends)
 	store := adapters.NewStore(db, account.NewEmailHMAC("test-key"), clock)
 	seedUser(t, db, "u1", "a@example.com")
 	link := seedLink(t, db, "Alpha", "tok1", 5)

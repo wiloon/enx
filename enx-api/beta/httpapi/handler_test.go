@@ -14,7 +14,7 @@ import (
 	"enx-api/beta"
 	"enx-api/beta/adapters"
 	"enx-api/beta/httpapi"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -31,7 +31,7 @@ type env struct {
 // newEnv wires the handlers over the real store. key is the HMAC key and
 func newEnv(t *testing.T, key string) env {
 	t.Helper()
-	return newEnvOn(t, schematest.Open(t), key)
+	return newEnvOn(t, sqlitextest.Open(t), key)
 }
 
 // newEnvOn is newEnv over an already opened database.
@@ -311,7 +311,7 @@ func (m *countingMailer) SendWelcome(context.Context, int64) error {
 // signed-in preview and another claim: the refusal names the removed
 // membership, and nothing else is written.
 func TestClaimRemovalThenPreviewAndClaimRefuseWithoutSideEffects(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	mail := &countingMailer{}
 	now := func() time.Time { return at }
 	e := newEnvClocksWelcome(t, db, "k", now, now, mail)

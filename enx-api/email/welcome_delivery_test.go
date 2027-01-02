@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"enx-api/config"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -21,7 +21,7 @@ const welcomeTestUser = "welcome-user"
 
 func welcomeTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	if err := db.Create(&sqlitex.User{Id: welcomeTestUser, AuthSubject: "welcome-subject"}).Error; err != nil {
 		t.Fatal(err)
 	}

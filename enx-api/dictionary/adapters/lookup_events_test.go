@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"enx-api/dictionary"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -14,7 +14,7 @@ import (
 
 func setupLookupEventsDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	return schematest.Open(t)
+	return sqlitextest.Open(t)
 }
 
 func TestLookupEventsAddStoresTheEvent(t *testing.T) {

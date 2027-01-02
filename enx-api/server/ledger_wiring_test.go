@@ -12,7 +12,7 @@ import (
 	"enx-api/metrics"
 	"enx-api/referral"
 	"enx-api/referral/adapters"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	stripeSDK "github.com/stripe/stripe-go/v86"
@@ -96,7 +96,7 @@ func TestE2E_ReferralClaimGrantsTheInviteeBonus(t *testing.T) {
 // NewReferralService is what the reward worker is built from: a due reward
 // reaches the ledger it is given.
 func TestReferralServicePaysADueRewardIntoTheLedger(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ctx := context.Background()
 	now := time.Now()
 	for _, id := range []string{"alice", "bob"} {

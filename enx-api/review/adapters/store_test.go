@@ -8,7 +8,7 @@ import (
 
 	"enx-api/repo"
 	"enx-api/review"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -45,7 +45,7 @@ func setKnown(t *testing.T, db *gorm.DB, known bool) (got wordRow) {
 }
 
 func TestCountLookup(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 
 	for _, want := range []int{1, 2} {
 		if got := countLookup(t, db); got != (wordRow{want, false}) {
@@ -61,7 +61,7 @@ func TestCountLookup(t *testing.T) {
 }
 
 func TestSetKnown(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 
 	// No row yet: known, with no lookups. Setting it again leaves it known,
 	// so a retried request can't undo it.
@@ -86,7 +86,7 @@ func TestSetKnown(t *testing.T) {
 // state with no lookups and writes no row: a row would put a word the user
 // never looked up into their Word List and vocabulary totals.
 func TestSetKnownFalseWithoutRowWritesNothing(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 
 	if got := setKnown(t, db, false); got != (wordRow{}) {
 		t.Fatalf("got %+v, want 0/false", got)
@@ -99,7 +99,7 @@ func TestSetKnownFalseWithoutRowWritesNothing(t *testing.T) {
 }
 
 func TestStateRoundTrips(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	at := time.UnixMilli(1_800_000_000_000)
 	want := review.State{UserID: "u1", WordID: "w1", Stability: 1.5, Difficulty: 6, Phase: 2,
 		Due: at.Add(24 * time.Hour), LastReview: at, Reps: 1}
@@ -118,7 +118,7 @@ func TestStateRoundTrips(t *testing.T) {
 }
 
 func TestAFailedTransactionKeepsNothing(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	failed := errors.New("failed")
 
 	err := NewStore(db).Transact(context.Background(), func(tx review.Tx) error {
@@ -148,7 +148,7 @@ func seedWord(t *testing.T, db *gorm.DB, id, english string, deleted bool) {
 }
 
 func TestLiveWordIgnoresDeletedRows(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	seedWord(t, db, "live", "cat", false)
 	seedWord(t, db, "gone", "dog", true)
 
@@ -170,7 +170,7 @@ func TestLiveWordIgnoresDeletedRows(t *testing.T) {
 }
 
 func TestSchedulesJoinsLiveWordsAndStates(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	seedWord(t, db, "w1", "cat", false)
 	seedWord(t, db, "w2", "dog", false)
 	seedWord(t, db, "w3", "owl", true)
@@ -209,9 +209,9 @@ func TestSchedulesJoinsLiveWordsAndStates(t *testing.T) {
 }
 
 func TestStoreUsesTheHandleItWasBuiltOn(t *testing.T) {
-	first := schematest.Open(t)
+	first := sqlitextest.Open(t)
 	// Open points the global at the handle it opened last.
-	second := schematest.Open(t)
+	second := sqlitextest.Open(t)
 	store := NewStore(first)
 
 	if err := store.Transact(context.Background(), func(tx review.Tx) error {

@@ -18,7 +18,7 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -37,7 +37,7 @@ func clerkRegistrationConfig(keys *clerktest.Env) *config.Config {
 
 func TestClerkRegistrationStart(t *testing.T) {
 	cfg := clerkRegistrationConfig(clerktest.NewEnv(t))
-	router := setupRouterWithClients(schematest.Open(t), cfg, metrics.New(), nil, nil)
+	router := setupRouterWithClients(sqlitextest.Open(t), cfg, metrics.New(), nil, nil)
 	res := registrationRelayRequest(router, http.MethodPost, registrationPath+"/start", registrationWebsite, nil, `{"provider":"clerk","app":"web"}`)
 	var start registrationStartResponse
 	if res.Code != http.StatusOK || json.Unmarshal(res.Body.Bytes(), &start) != nil || start.Attempt == "" {
@@ -108,7 +108,7 @@ func TestClerkRegistrationCompletesThroughWebsite(t *testing.T) {
 	keys.Issuer, keys.AuthorizedParty = idp.URL, registrationWebsite
 	cfg := clerkRegistrationConfig(keys)
 	cfg.Admin.AuthSubjects = []string{adminSub}
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	router := setupRouterWithRecordingIndex(db, cfg, metrics.New(), nil, nil, nil, nil, nil, nil, idp.Client())
 	post := func(path, body string) *httptest.ResponseRecorder {
 		return registrationRelayRequest(router, http.MethodPost, registrationPath+path, registrationWebsite, nil, body)
@@ -280,7 +280,7 @@ func TestClerkRegistrationRejectsIncompatibleConfig(t *testing.T) {
 			case "unsupported signing algorithm":
 				cfg.OIDC.AllowedSigningAlgorithms = []string{"ES384"}
 			}
-			db := schematest.Open(t)
+			db := sqlitextest.Open(t)
 			router := setupRouterWithClients(db, cfg, metrics.New(), nil, nil)
 			res := registrationRelayRequest(router, http.MethodPost, registrationPath+"/start", registrationWebsite, nil, `{"provider":"clerk","app":"web"}`)
 			if res.Code != http.StatusForbidden || len(res.Result().Cookies()) != 0 {

@@ -21,7 +21,7 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 
 	"github.com/golang-jwt/jwt/v5"
 	"gorm.io/gorm"
@@ -44,7 +44,7 @@ func readingFixture(t *testing.T) (*gorm.DB, *config.Config, func(string) string
 	jwks := clerktest.NewEnv(t)
 	cfg := noTrialConfig()
 	cfg.Clerk = jwks.Config()
-	return schematest.Open(t), cfg, func(subject string) string {
+	return sqlitextest.Open(t), cfg, func(subject string) string {
 		return jwks.SignSessionToken(t, jwt.MapClaims{"sub": subject, "email": subject + "@example.com"})
 	}
 }

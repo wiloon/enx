@@ -16,7 +16,7 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -109,7 +109,7 @@ func TestLogtoDevelopmentEmailTrial(t *testing.T) {
 	logtoConfig(cfg, issuer)
 	cfg.Enx.DevMode = true
 	cfg.Account.TrialIdentityMode = "development-email"
-	ts := httptest.NewServer(setupRouterWithStripe(schematest.Open(t), cfg, metrics.New(), nil))
+	ts := httptest.NewServer(setupRouterWithStripe(sqlitextest.Open(t), cfg, metrics.New(), nil))
 	defer ts.Close()
 	token := signLogtoTrialToken(t, issuer, "homelab", nil)
 	status, billing := doJSON(t, http.MethodGet, ts.URL+"/api/billing/me", token)
@@ -155,7 +155,7 @@ func newLogtoTestServer(t *testing.T, nameClaim string) (*httptest.Server, *cler
 	cfg := config.Default()
 	logtoConfig(cfg, issuer)
 	cfg.OIDC.NameClaim = nameClaim
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ts := httptest.NewServer(setupRouterWithStripe(db, cfg, metrics.New(), nil))
 	t.Cleanup(ts.Close)
 	return ts, issuer, db
@@ -217,7 +217,7 @@ func TestExplicitOnlyOrdinarySignInRequiresAnAccount(t *testing.T) {
 		t.Run(provider, func(t *testing.T) {
 			cfg, sign := provisioningTestConfig(t, provider)
 			cfg.Account.ProvisioningMode = config.ProvisioningExplicitOnly
-			db := schematest.Open(t)
+			db := sqlitextest.Open(t)
 			ts, closeServer := e2eServer(t, db, cfg)
 			defer closeServer()
 			for name, email := range map[string]any{"with email": "user@example.test", "without email": nil} {
@@ -250,7 +250,7 @@ func TestOrdinarySignInPreservesExistingAccountsAcrossModes(t *testing.T) {
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			cfg, sign := provisioningTestConfig(t, tc.provider)
-			db := schematest.Open(t)
+			db := sqlitextest.Open(t)
 			legacy, closeLegacy := e2eServer(t, db, cfg)
 			defer closeLegacy()
 			token := sign(jwt.MapClaims{"email": "user@example.test", "name": "Initial", "wechat_unionid": "test-union"})
@@ -356,7 +356,7 @@ func testLogtoTokenRevocationCutoff(t *testing.T, mode string) {
 	cfg.Clerk.SecretKey = "" // No lifecycle credentials required.
 	cfg.User.LastLoginUpdateInterval = 0
 
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	legacy, closeLegacy := e2eServer(t, db, cfg)
 	t.Cleanup(closeLegacy)
 
@@ -479,7 +479,7 @@ func TestOrdinarySignInSubjectLookupFailure(t *testing.T) {
 	} {
 		t.Run(tc.provider+"/"+tc.mode, func(t *testing.T) {
 			cfg, sign := provisioningTestConfig(t, tc.provider)
-			db := schematest.Open(t)
+			db := sqlitextest.Open(t)
 			legacy, closeLegacy := e2eServer(t, db, cfg)
 			defer closeLegacy()
 			tok := sign(jwt.MapClaims{"email": "user@example.test", "name": "Initial", "wechat_unionid": "test-union"})
@@ -565,7 +565,7 @@ func TestClerkAuthPathIgnoresTokenRevocationCutoff(t *testing.T) {
 	env := clerktest.NewEnv(t)
 	cfg := config.Default()
 	cfg.Clerk = env.Config()
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ts := httptest.NewServer(setupRouterWithStripe(db, cfg, metrics.New(), nil))
 	t.Cleanup(ts.Close)
 

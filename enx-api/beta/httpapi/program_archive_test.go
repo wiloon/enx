@@ -11,7 +11,7 @@ import (
 
 	"enx-api/beta"
 	"enx-api/beta/adapters"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -208,8 +208,8 @@ func TestArchiveProgramConcurrentRetries(t *testing.T) {
 
 func TestArchiveChecksClockUnderWriterLock(t *testing.T) {
 	end := time.UnixMilli(endsAt)
-	db := schematest.Open(t)
-	clock, arm := schematest.ClockCrossingAtBegin(db, end.Add(-time.Second), end)
+	db := sqlitextest.Open(t)
+	clock, arm := sqlitextest.ClockCrossingAtBegin(db, end.Add(-time.Second), end)
 	e := newAdminEnvClock(t, db, 1000, clock)
 	id, _, _ := e.newProgramAndLink(t, 5)
 	arm()

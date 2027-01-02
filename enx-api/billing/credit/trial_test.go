@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -16,7 +16,7 @@ import (
 // Balance until it expires, and is drawn down before the paid pools.
 
 func TestGrantTrialCountsTowardBalance(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -40,7 +40,7 @@ func TestGrantTrialCountsTowardBalance(t *testing.T) {
 }
 
 func TestGrantTrialOnlyOncePerAccount(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -68,7 +68,7 @@ func TestGrantTrialOnlyOncePerAccount(t *testing.T) {
 
 // ADR-062 Decision 3: one trial per email, across deleted accounts.
 func TestGrantTrialRecordsTheEmailAndSkipsItForAnotherAccount(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	first, second := "u-"+t.Name()+"-1", "u-"+t.Name()+"-2"
@@ -100,7 +100,7 @@ func TestGrantTrialRecordsTheEmailAndSkipsItForAnotherAccount(t *testing.T) {
 // The migration backfills a record for every existing user, including one
 // whose sign-up trial failed: that account still gets its own trial.
 func TestGrantTrialGrantsWhenTheRecordIsTheAccountsOwn(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	userID := "u-" + t.Name()
 	seedCreditUser(t, db, userID)
 	email := "hmac-" + t.Name()
@@ -114,7 +114,7 @@ func TestGrantTrialGrantsWhenTheRecordIsTheAccountsOwn(t *testing.T) {
 }
 
 func TestGrantTrialWithoutAnEmailGrantsNothing(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -133,7 +133,7 @@ func TestGrantTrialWithoutAnEmailGrantsNothing(t *testing.T) {
 }
 
 func TestGrantTrialZeroAmountIsOff(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -156,7 +156,7 @@ func TestGrantTrialZeroAmountIsOff(t *testing.T) {
 // skipped (no email HMAC then); the later trial grant adds to that bonus and
 // keeps its later expiry (ADR-051 Decision 4).
 func TestGrantTrialAddsToABonusAlreadyInTheTrialPool(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -197,7 +197,7 @@ func TestGrantTrialAddsToABonusAlreadyInTheTrialPool(t *testing.T) {
 // A bonus that expired with a leftover is forfeited first, so the trial pool
 // then holds exactly the trial, on the trial's own expiry.
 func TestGrantTrialForfeitsAnExpiredBonusFirst(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -231,7 +231,7 @@ func TestGrantTrialForfeitsAnExpiredBonusFirst(t *testing.T) {
 }
 
 func TestBalanceIgnoresExpiredTrial(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -251,7 +251,7 @@ func TestBalanceIgnoresExpiredTrial(t *testing.T) {
 }
 
 func TestSettleAfterExpiryForfeitsTrialAndRecordsExpire(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -289,7 +289,7 @@ func TestSettleAfterExpiryForfeitsTrialAndRecordsExpire(t *testing.T) {
 }
 
 func TestSettleConcurrentKeepsTrialNonNegativeAndLosesNothing(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -349,7 +349,7 @@ func setClock(t *testing.T, at time.Time) {
 }
 
 func TestSettleDrawsTrialBeforeSubscriptionAndTopup(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -369,7 +369,7 @@ func TestSettleDrawsTrialBeforeSubscriptionAndTopup(t *testing.T) {
 }
 
 func TestSettleOverrunSpillsFromTrialThroughToTopup(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -392,7 +392,7 @@ func TestSettleOverrunSpillsFromTrialThroughToTopup(t *testing.T) {
 // the part of a charge the trial can't cover is written off, so top-up stays
 // at zero and the ledger records only what was actually taken.
 func TestSettleWritesOffTrialOnlyOverrun(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()

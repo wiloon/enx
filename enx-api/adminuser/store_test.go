@@ -9,7 +9,7 @@ import (
 
 	"enx-api/adminuser"
 	"enx-api/repo"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -35,7 +35,7 @@ func listAdminUsers(t *testing.T, store *adminuser.SQLiteStore, q adminuser.List
 // #211: the admin search box takes an email substring or a user's exact enx
 // id, which support gets from the user's /account page.
 func TestAdminUsersListAccounts_QueryMatchesEmailSubstringOrExactID(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	store := adminuser.NewSQLiteStore(db, repo.CreditLedger{})
 	users := []sqlitex.User{
 		{Id: "6f1c2d3e-aaaa", AuthSubject: "user_bob", Email: "bob_x@example.com"},
@@ -87,7 +87,7 @@ func seedCreditRow(t *testing.T, db *gorm.DB, id, userID, txnType, feature strin
 }
 
 func TestAdminUsersLedgerSumsTotalsEachAskedUsersRowsByType(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	store := adminuser.NewSQLiteStore(db, repo.CreditLedger{})
 	at := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
 	seedCreditRow(t, db, "t1", "u1", "GRANT_TOPUP", "", 300, at)
@@ -113,7 +113,7 @@ func TestAdminUsersLedgerSumsTotalsEachAskedUsersRowsByType(t *testing.T) {
 }
 
 func TestAdminUsersDailyLookupsCountsTheUsersLookupsByUTCDateInTheRange(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	store := adminuser.NewSQLiteStore(db, repo.CreditLedger{})
 	from := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	to := from.AddDate(0, 0, 2)
@@ -143,7 +143,7 @@ func TestAdminUsersDailyLookupsCountsTheUsersLookupsByUTCDateInTheRange(t *testi
 }
 
 func TestAdminUsersAISpendTotalsTheUsersAICreditsByFeatureInTheRange(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	store := adminuser.NewSQLiteStore(db, repo.CreditLedger{})
 	from := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	to := from.AddDate(0, 0, 30)
@@ -166,7 +166,7 @@ func TestAdminUsersAISpendTotalsTheUsersAICreditsByFeatureInTheRange(t *testing.
 }
 
 func TestAdminUsersListAccountsSortsByBalanceAndLastLogin(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	store := adminuser.NewSQLiteStore(db, repo.CreditLedger{})
 	now := time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)
 	live, expired := now.Add(time.Hour).Unix(), now.Add(-time.Hour).Unix()

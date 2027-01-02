@@ -20,7 +20,7 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -42,7 +42,7 @@ func newPinsFixture(t *testing.T) pinsFixture {
 	cfg := config.Default()
 	cfg.Clerk = jwks.Config()
 	cfg.RateLimit.Burst = 300
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	token := func(id, sub, email string) string {
 		if err := db.Exec("INSERT INTO users (id, auth_subject, email) VALUES (?, ?, ?)", id, sub, email).Error; err != nil {
 			t.Fatal(err)

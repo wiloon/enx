@@ -13,7 +13,7 @@ import (
 	"enx-api/ecdict"
 	"enx-api/ecdict/ecdicttest"
 	"enx-api/platform/clerktest"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 
 	"github.com/golang-jwt/jwt/v5"
 	"gorm.io/gorm"
@@ -56,7 +56,7 @@ func adminDictEnvServed(t *testing.T, cfg *config.Config, serve func(*testing.T,
 	cfg.Clerk = env.Config()
 	cfg.Admin.AuthSubjects = []string{adminSub}
 
-	db = schematest.Open(t)
+	db = sqlitextest.Open(t)
 	if db == nil {
 		t.Fatal("db is nil after Open")
 	}

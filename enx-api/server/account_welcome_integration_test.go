@@ -20,7 +20,7 @@ import (
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
 	"enx-api/schema"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -52,7 +52,7 @@ func newAccountWelcomeEnv(t *testing.T, firstStatus int) *accountWelcomeEnv {
 func newAccountWelcomeEnvWithReplyTo(t *testing.T, firstStatus int, replyTo string) *accountWelcomeEnv {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	e := &accountWelcomeEnv{db: schematest.Open(t), cfg: config.Default(), metrics: metrics.New(), requests: make(chan welcomeRequest, 16)}
+	e := &accountWelcomeEnv{db: sqlitextest.Open(t), cfg: config.Default(), metrics: metrics.New(), requests: make(chan welcomeRequest, 16)}
 	e.cfg.Account.WelcomeEmailEnabled = true
 	e.cfg.Account.EmailHMACKey = "test-hmac"
 	e.cfg.Credits.Trial.Amount = 100

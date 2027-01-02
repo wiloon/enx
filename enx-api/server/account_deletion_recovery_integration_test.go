@@ -14,7 +14,7 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -38,7 +38,7 @@ func deletionRecoveryEnv(t *testing.T) (*gorm.DB, func(account.ExternalIdentity)
 	cfg.Admin.AuthSubjects = []string{adminSub}
 	cfg.Account.EmailHMACKey = "test-key"
 
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	if err := sqlitex.InitializeBillingSchema(db); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func deletionCount(t *testing.T, db *gorm.DB, query string, want int) {
 func TestWeChatDeletionKeepsOrResetsTheSelectedGrant(t *testing.T) {
 	for _, reset := range []bool{false, true} {
 		t.Run(map[bool]string{false: "self deletion", true: "admin reset with retry"}[reset], func(t *testing.T) {
-			db := schematest.Open(t)
+			db := sqlitextest.Open(t)
 			issuer := clerktest.NewES384Issuer(t)
 			cfg := config.Default()
 			logtoConfig(cfg, issuer)

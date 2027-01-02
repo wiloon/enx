@@ -4,12 +4,12 @@ import (
 	"testing"
 
 	"enx-api/config"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
 func TestWeChatStartupSkipsEmailTrialBackfill(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	if err := db.Create(&sqlitex.User{Id: "existing", AuthSubject: "subject", Email: "user@example.com"}).Error; err != nil {
 		t.Fatal(err)
 	}

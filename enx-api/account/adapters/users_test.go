@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"enx-api/account"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -52,7 +52,7 @@ func (h *recordingHook) NewUser(_ context.Context, _ *gorm.DB, userID, email str
 }
 
 func TestUsersGetMapsEveryFieldAndDistinguishesMissingFromError(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	created, login := base, base.Add(time.Hour)
 	method := "wechat"
 	if err := db.Create(&sqlitex.User{Id: "u1", AuthSubject: "user_1", Name: "Ann", Email: "ann@example.com", Status: "disabled",
@@ -87,7 +87,7 @@ func TestUsersGetMapsEveryFieldAndDistinguishesMissingFromError(t *testing.T) {
 
 // ADR-015 2026-10-20 note §4: users.email is not unique.
 func TestUsersGetByEmailReturnsEveryMatchInCreatedAtThenIDOrder(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	for _, u := range []sqlitex.User{
 		{Id: "b-newer", Email: "shared@example.com", CreatedAt: base.Add(time.Hour)},
 		{Id: "c-older", Email: "shared@example.com", CreatedAt: base},
@@ -127,7 +127,7 @@ func TestUsersGetByEmailReturnsEveryMatchInCreatedAtThenIDOrder(t *testing.T) {
 }
 
 func TestSignInProvisionsOnceAndTheHookFiresOnlyOnCreate(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	hook := &recordingHook{}
 	svc := signInService(db, hook, time.Hour)
 	ctx := context.Background()
@@ -151,7 +151,7 @@ func TestSignInProvisionsOnceAndTheHookFiresOnlyOnCreate(t *testing.T) {
 }
 
 func TestSignInKeepsOneRowPerSubjectEvenWhenUsersShareAnEmail(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	svc := signInService(db, nil, time.Hour)
 	ctx := context.Background()
 	old, err := svc.SignIn(ctx, "user_old", account.AuthProfile{Email: "dup@example.com", Name: "Old"})
@@ -168,7 +168,7 @@ func TestSignInKeepsOneRowPerSubjectEvenWhenUsersShareAnEmail(t *testing.T) {
 }
 
 func TestSignInWithoutAnEmailStoresNothingAndSkipsTheHook(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	hook := &recordingHook{}
 	svc := signInService(db, hook, time.Hour)
 
@@ -181,7 +181,7 @@ func TestSignInWithoutAnEmailStoresNothingAndSkipsTheHook(t *testing.T) {
 }
 
 func TestSignInProfileSyncAndLastLoginReachTheRow(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	svc := signInService(db, nil, time.Nanosecond)
 	ctx := context.Background()
 	u, err := svc.SignIn(ctx, "user_sync", account.AuthProfile{Email: "old@example.com", Name: "Old", ImageURL: "https://img/old.png"})
@@ -206,7 +206,7 @@ func TestSignInProfileSyncAndLastLoginReachTheRow(t *testing.T) {
 // still gets in with the stored profile, and a disabled account stays
 // disabled. The SQL log shows the failed update without the claim values.
 func TestSignInSyncWriteFailureIsLoggedWithoutProfileValues(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	if err := db.Create(&sqlitex.User{Id: "u1", AuthSubject: "user_fail", Name: "Stored", Email: "stored@example.com", Status: "disabled",
 		CreatedAt: base, LastLoginTime: time.Now()}).Error; err != nil {
 		t.Fatal(err)
@@ -302,7 +302,7 @@ func afterCreate(t *testing.T, db *gorm.DB, fn func(tx *gorm.DB)) {
 // carries on as the user the winner created, with the existing-user rules
 // (profile sync) applied.
 func TestSignInLostInsertReturnsTheWinnerAndSyncsItsProfile(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	hook := &recordingHook{}
 	insertWinnerBeforeCreate(t, db, racingWinner{id: "winner-id", subject: "user_race", email: "winner@example.com", status: "disabled"})
 
@@ -325,7 +325,7 @@ func TestSignInLostInsertReturnsTheWinnerAndSyncsItsProfile(t *testing.T) {
 }
 
 func TestSignInLostInsertWithTheRowGoneWrapsNotFound(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	insertWinnerBeforeCreate(t, db, racingWinner{id: "winner-id", subject: "user_race", email: "winner@example.com", status: "active"})
 	afterCreate(t, db, func(tx *gorm.DB) {
 		if err := tx.Session(&gorm.Session{NewDB: true}).Exec(`DELETE FROM users WHERE id = ?`, "winner-id").Error; err != nil {
@@ -340,7 +340,7 @@ func TestSignInLostInsertWithTheRowGoneWrapsNotFound(t *testing.T) {
 }
 
 func TestSignInLostInsertWithAFailedReReadKeepsTheCause(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	insertWinnerBeforeCreate(t, db, racingWinner{id: "winner-id", subject: "user_race", email: "winner@example.com", status: "active"})
 	readDown := errors.New("read failed")
 	armed := false
@@ -388,7 +388,7 @@ type provisioned struct {
 // hook's writes commit with it, so it never reads a user without its sign-up
 // trial. Two first sign-ins produce one row and one hook call.
 func TestSignInConcurrentFirstRequestWaitsForTheHook(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	if err := db.Exec(`CREATE TABLE hook_writes (user_id TEXT)`).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +447,7 @@ func (writingFailingHook) NewUser(_ context.Context, tx *gorm.DB, userID, _ stri
 }
 
 func TestSignInFailingHookRollsBackItsWritesAndSignInSucceeds(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	if err := db.Exec(`CREATE TABLE hook_writes (user_id TEXT)`).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +477,7 @@ func (h *rollbackHook) NewUser(_ context.Context, tx *gorm.DB, _, _ string) (fun
 }
 
 func TestSignInFailedCommitSkipsTheAfterCommitCallback(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	hook := &rollbackHook{}
 
 	got, err := signInService(db, hook, time.Hour).SignIn(context.Background(), "user_commit_fails", account.AuthProfile{Email: "c@example.com"})
@@ -500,7 +500,7 @@ func (h *failingHook) NewUser(_ context.Context, _ *gorm.DB, _, _ string) (func(
 }
 
 func TestSignInFailedHookSkipsTheAfterCommitCallback(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	hook := &failingHook{}
 
 	got, err := signInService(db, hook, time.Hour).SignIn(context.Background(), "user_hook_fails", account.AuthProfile{Email: "h@example.com"})
@@ -532,7 +532,7 @@ func (h *committingHook) NewUser(_ context.Context, _ *gorm.DB, _, _ string) (fu
 }
 
 func TestSignInCommittedUserRunsTheAfterCommitCallback(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	hook := &committingHook{db: db, t: t}
 
 	got, err := signInService(db, hook, time.Hour).SignIn(context.Background(), "user_commits", account.AuthProfile{Email: "ok@example.com"})
@@ -545,7 +545,7 @@ func TestSignInCommittedUserRunsTheAfterCommitCallback(t *testing.T) {
 }
 
 func TestUsersGetBySubjectReadsTheProvisionedRow(t *testing.T) {
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	u, err := signInService(db, nil, time.Hour).SignIn(context.Background(), "user_sub", account.AuthProfile{Email: "s@example.com"})
 	if err != nil {
 		t.Fatal(err)

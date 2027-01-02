@@ -23,7 +23,7 @@ import (
 	"enx-api/platform/logger"
 	"enx-api/repo"
 	"enx-api/schema"
-	"enx-api/schema/schematest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -123,7 +123,7 @@ func (f *fakeResend) requests() []map[string]any {
 func welcomeEnv(t *testing.T, resend *fakeResend, cfg config.Resend, betaCfg config.Beta) env {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	db := schematest.Open(t)
+	db := sqlitextest.Open(t)
 	mailer := adapters.NewWelcomeMailer(db, email.NewSenderAt(cfg, resend.URL), betaCfg, baseURL, func() time.Time { return at })
 	svc := beta.NewService(adapters.NewStore(db, account.NewEmailHMAC("k"), func() time.Time { return at }).WithWelcome(mailer), func() time.Time { return at })
 	if mailer != nil {
