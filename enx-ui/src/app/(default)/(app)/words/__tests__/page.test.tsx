@@ -35,15 +35,19 @@ function entry(over: Partial<WordListEntry>): WordListEntry {
   }
 }
 
-function renderPage() {
-  const client = new QueryClient({
+function renderPage(
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return render(
-    <QueryClientProvider client={client}>
-      <WordListPage />
-    </QueryClientProvider>
-  )
+) {
+  return {
+    client,
+    ...render(
+      <QueryClientProvider client={client}>
+        <WordListPage />
+      </QueryClientProvider>
+    ),
+  }
 }
 
 beforeEach(() => jest.clearAllMocks())
@@ -391,6 +395,93 @@ describe('removing a word', () => {
     unmount()
 
     expect(mockRemove).toHaveBeenCalledWith('ephemeral')
+  })
+
+  it('sends each delete once and keeps a newer offer when an older delete settles', async () => {
+    let resolveFirst!: (value: { success: boolean; error?: string }) => void
+    mockRemove.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve
+        })
+    )
+    const { unmount } = renderPage()
+    await clickRemove('ephemeral')
+
+    await act(() => jest.advanceTimersByTimeAsync(5_000))
+    expect(mockRemove).toHaveBeenCalledTimes(1)
+    expect(mockRemove).toHaveBeenCalledWith('ephemeral')
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+    // Removing a second word while the first DELETE is still open must not
+    // re-send the first one.
+    await clickRemove('meticulous')
+    expect(mockRemove).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('status')).toHaveTextContent('Removed meticulous')
+
+    // A refusal on the older DELETE restores only that word and leaves the
+    // newer offer open.
+    await act(async () => {
+      resolveFirst({ success: false, error: 'could not remove the word' })
+    })
+    expect(screen.getByText('could not remove the word')).toBeInTheDocument()
+    expect(listed()).toEqual(['ephemeral'])
+    expect(screen.getByRole('status')).toHaveTextContent('Removed meticulous')
+
+    // Leaving the page sends only the second word once.
+    unmount()
+    expect(mockRemove).toHaveBeenCalledTimes(2)
+    expect(mockRemove).toHaveBeenNthCalledWith(2, 'meticulous')
+  })
+
+  it('keeps an unresolved delete hidden across remounts and restores it on refusal', async () => {
+    let resolveRemove!: (value: { success: boolean; error?: string }) => void
+    mockRemove.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRemove = resolve
+        })
+    )
+    const { client, unmount } = renderPage()
+    await clickRemove('ephemeral')
+
+    unmount()
+    expect(mockRemove).toHaveBeenCalledTimes(1)
+    expect(mockRemove).toHaveBeenCalledWith('ephemeral')
+
+    renderPage(client)
+    expect(await screen.findByText('meticulous')).toBeInTheDocument()
+    expect(listed()).toEqual(['meticulous'])
+    expect(screen.getByText('1 word')).toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(mockRemove).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      resolveRemove({ success: false, error: 'could not remove the word' })
+    })
+    expect(
+      await screen.findByText('could not remove the word')
+    ).toBeInTheDocument()
+    expect(listed()).toEqual(['ephemeral', 'meticulous'])
+    expect(screen.getByText('2 words')).toBeInTheDocument()
+  })
+
+  it('shows and lets the user remove a word again when a later fetch returns it', async () => {
+    const { client } = renderPage()
+    await clickRemove('ephemeral')
+    await act(() => jest.advanceTimersByTimeAsync(5_000))
+    await waitFor(() => expect(listed()).toEqual(['meticulous']))
+
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['word-list'] })
+    })
+    await waitFor(() => expect(listed()).toEqual(['ephemeral', 'meticulous']))
+
+    await clickRemove('ephemeral')
+    expect(listed()).toEqual(['meticulous'])
+    expect(screen.getByRole('status')).toHaveTextContent('Removed ephemeral')
+    await act(() => jest.advanceTimersByTimeAsync(5_000))
+    expect(mockRemove).toHaveBeenCalledTimes(2)
   })
 })
 
