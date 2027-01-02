@@ -34,18 +34,18 @@ export interface PageSendFailure {
   extensionUpdated?: boolean
 }
 
-// A type predicate keeps `!response` from narrowing a generic indexed response
-// type to `NonNullable<...>`, which TypeScript rejects as assignable back to
-// `BackgroundResponseOf<Request>`.
+// A type predicate keeps `!response` from narrowing a generic response type to
+// `NonNullable<T>`.
 const isPresentResponse = <T>(response: T | undefined): response is T =>
   Boolean(response)
 
-// From a content script. Never rejects: a script cut off by an extension
-// update gets `extensionUpdated: true` (lib/extensionContext.ts).
-export const sendToBackgroundFromPage = <Request extends BackgroundRequest>(
+// Parameterised over an opaque `Response` so `resolve(response)` checks
+// against the type parameter directly instead of expanding the indexed
+// `BackgroundResponseOf<Request>` union inside the Promise executor.
+const sendFromPage = <Request, Response>(
   request: Request,
-  runtime: PageRuntime | undefined = chrome.runtime
-): Promise<BackgroundResponseOf<Request> | PageSendFailure> => {
+  runtime: PageRuntime | undefined
+): Promise<Response | PageSendFailure> => {
   const extensionUpdated: PageSendFailure = {
     success: false,
     error: EXTENSION_UPDATED_MESSAGE,
@@ -62,31 +62,34 @@ export const sendToBackgroundFromPage = <Request extends BackgroundRequest>(
   // An orphaned script's runtime has lost its id before any call throws.
   if (!runtime?.id) return Promise.resolve(extensionUpdated)
 
-  return new Promise<BackgroundResponseOf<Request> | PageSendFailure>(
-    resolve => {
-      try {
-        runtime.sendMessage<Request, BackgroundResponseOf<Request> | undefined>(
-          request,
-          response => {
-            if (isPresentResponse<BackgroundResponseOf<Request>>(response)) {
-              resolve(response)
-              return
-            }
-            resolve(
-              isExtensionContextInvalidated(runtime.lastError?.message)
-                ? extensionUpdated
-                : noResponse
-            )
-          }
-        )
-      } catch (error) {
+  return new Promise<Response | PageSendFailure>(resolve => {
+    try {
+      runtime.sendMessage<Request, Response | undefined>(request, response => {
+        if (isPresentResponse<Response>(response)) {
+          resolve(response)
+          return
+        }
         resolve(
-          isExtensionContextInvalidated(error) ? extensionUpdated : lookupFailed
+          isExtensionContextInvalidated(runtime.lastError?.message)
+            ? extensionUpdated
+            : noResponse
         )
-      }
+      })
+    } catch (error) {
+      resolve(
+        isExtensionContextInvalidated(error) ? extensionUpdated : lookupFailed
+      )
     }
-  )
+  })
 }
+
+// From a content script. Never rejects: a script cut off by an extension
+// update gets `extensionUpdated: true` (lib/extensionContext.ts).
+export const sendToBackgroundFromPage = <Request extends BackgroundRequest>(
+  request: Request,
+  runtime: PageRuntime | undefined = chrome.runtime
+): Promise<BackgroundResponseOf<Request> | PageSendFailure> =>
+  sendFromPage<Request, BackgroundResponseOf<Request>>(request, runtime)
 
 // To a tab's content script: every frame, or one frame with `options`.
 // Rejects, as chrome.tabs.sendMessage does, when nothing in the tab listens.
