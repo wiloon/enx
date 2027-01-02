@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"enx-api/referral"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 )
 
@@ -20,7 +21,7 @@ func TestDueRewardsReconcilesOnlyForfeitedRowsWithTheSuppliedLedgerPrefix(t *tes
 		}
 	}
 	for _, key := range []string{"custom:granted", "referral-reward:other-prefix"} {
-		if err := sqlitex.DB.Create(&sqlitex.CreditTransaction{Id: key, Type: "GRANT_REFERRAL_REWARD", StripeEventId: &key}).Error; err != nil {
+		if err := sqlitex.DB.Create(&schema.CreditTransaction{Id: key, Type: "GRANT_REFERRAL_REWARD", StripeEventId: &key}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

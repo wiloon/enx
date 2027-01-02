@@ -6,13 +6,14 @@ import (
 	"testing"
 	"time"
 
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
 func newUserStatsDB(t *testing.T) {
 	t.Helper()
-	db := sqlitextest.OpenMemory(t, &sqlitex.User{}, &sqlitex.LookupEvent{}, &sqlitex.ActiveUsersDay{})
+	db := sqlitextest.OpenMemory(t, &schema.User{}, &schema.LookupEvent{}, &schema.ActiveUsersDay{})
 	sqlitex.DB = db
 }
 
@@ -22,7 +23,7 @@ func seedUser(t *testing.T, clerkID string, createdAt time.Time) {
 	t.Helper()
 	seq++
 	id := fmt.Sprintf("user-%d", seq)
-	if err := sqlitex.DB.Create(&sqlitex.User{
+	if err := sqlitex.DB.Create(&schema.User{
 		Id: id, AuthSubject: clerkID, Name: id, Email: id, CreatedAt: createdAt,
 	}).Error; err != nil {
 		t.Fatal(err)
@@ -31,7 +32,7 @@ func seedUser(t *testing.T, clerkID string, createdAt time.Time) {
 
 func seedLookupEvent(t *testing.T, userID string, at time.Time, outcome string) {
 	t.Helper()
-	if err := sqlitex.DB.WithContext(context.Background()).Create(&sqlitex.LookupEvent{
+	if err := sqlitex.DB.WithContext(context.Background()).Create(&schema.LookupEvent{
 		UserID: userID, At: at.UnixMilli(), Outcome: outcome,
 	}).Error; err != nil {
 		t.Fatal(err)

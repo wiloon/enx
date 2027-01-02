@@ -9,6 +9,7 @@ import (
 	"enx-api/account"
 	"enx-api/referral/adapters"
 	"enx-api/repo"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 )
 
@@ -28,7 +29,7 @@ func newAccountDB(t *testing.T) {
 
 func seedAccount(t *testing.T, id, email string) {
 	t.Helper()
-	if err := sqlitex.DB.Create(&sqlitex.User{
+	if err := sqlitex.DB.Create(&schema.User{
 		Id: id, AuthSubject: "user_" + id, Name: id, Email: email, Status: "active", CreatedAt: time.Now(),
 	}).Error; err != nil {
 		t.Fatal(err)
@@ -57,7 +58,7 @@ func TestReferralAccountsExistsUntilTheAccountIsDeleted(t *testing.T) {
 		t.Fatalf("Exists after deletion = %v, %v; want false", ok, err)
 	}
 
-	if err := sqlitex.DB.Migrator().DropTable(&sqlitex.User{}); err != nil {
+	if err := sqlitex.DB.Migrator().DropTable(&schema.User{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := accounts.Exists(ctx, "dora"); err == nil {
@@ -84,7 +85,7 @@ func TestReferralAccountsTrialUsedByAnotherAccountWithRealStore(t *testing.T) {
 		}
 	}
 
-	if err := sqlitex.DB.Migrator().DropTable(&sqlitex.TrialGrant{}); err != nil {
+	if err := sqlitex.DB.Migrator().DropTable(&schema.TrialGrant{}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := accounts.TrialUsedByAnotherAccount(ctx, "again"); err == nil || got {

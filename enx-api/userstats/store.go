@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"time"
 
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm/clause"
@@ -29,7 +30,7 @@ func sqlTime(t time.Time) string { return t.UTC().Format(sqlDateTime) }
 
 func (UserStats) UsersTotal(ctx context.Context, before time.Time) (int64, error) {
 	var n int64
-	err := sqlitex.DB.WithContext(ctx).Model(&sqlitex.User{}).
+	err := sqlitex.DB.WithContext(ctx).Model(&schema.User{}).
 		Where(clerkUsers+" AND datetime(created_at) < ?", sqlTime(before)).
 		Count(&n).Error
 	return n, err
@@ -37,7 +38,7 @@ func (UserStats) UsersTotal(ctx context.Context, before time.Time) (int64, error
 
 func (UserStats) NewUsers(ctx context.Context, from, to time.Time) (int64, error) {
 	var n int64
-	err := sqlitex.DB.WithContext(ctx).Model(&sqlitex.User{}).
+	err := sqlitex.DB.WithContext(ctx).Model(&schema.User{}).
 		Where(clerkUsers+" AND datetime(created_at) >= ? AND datetime(created_at) < ?", sqlTime(from), sqlTime(to)).
 		Count(&n).Error
 	return n, err
@@ -45,7 +46,7 @@ func (UserStats) NewUsers(ctx context.Context, from, to time.Time) (int64, error
 
 func (UserStats) ActiveUsers(ctx context.Context, from, to time.Time) (int64, error) {
 	var n int64
-	err := sqlitex.DB.WithContext(ctx).Model(&sqlitex.LookupEvent{}).
+	err := sqlitex.DB.WithContext(ctx).Model(&schema.LookupEvent{}).
 		Where("at >= ? AND at < ?", from.UnixMilli(), to.UnixMilli()).
 		Distinct("user_id").
 		Count(&n).Error
@@ -91,7 +92,7 @@ func (UserStats) FirstSignup(ctx context.Context) (time.Time, bool, error) {
 
 func (UserStats) FirstEvent(ctx context.Context) (time.Time, bool, error) {
 	var first sql.NullInt64
-	err := sqlitex.DB.WithContext(ctx).Model(&sqlitex.LookupEvent{}).
+	err := sqlitex.DB.WithContext(ctx).Model(&schema.LookupEvent{}).
 		Select("MIN(at)").Scan(&first).Error
 	if err != nil || !first.Valid {
 		return time.Time{}, false, err
@@ -100,7 +101,7 @@ func (UserStats) FirstEvent(ctx context.Context) (time.Time, bool, error) {
 }
 
 func (UserStats) ActiveDays(ctx context.Context, from, to string) ([]ActiveDay, error) {
-	var rows []sqlitex.ActiveUsersDay
+	var rows []schema.ActiveUsersDay
 	err := sqlitex.DB.WithContext(ctx).
 		Where("date >= ? AND date <= ?", from, to).
 		Order("date").
@@ -117,5 +118,5 @@ func (UserStats) ActiveDays(ctx context.Context, from, to string) ([]ActiveDay, 
 
 func (UserStats) SaveActiveDay(ctx context.Context, d ActiveDay) error {
 	return sqlitex.DB.WithContext(ctx).Clauses(clause.OnConflict{UpdateAll: true}).
-		Create(&sqlitex.ActiveUsersDay{Date: d.Date, DAU: d.DAU, WAU: d.WAU, MAU: d.MAU}).Error
+		Create(&schema.ActiveUsersDay{Date: d.Date, DAU: d.DAU, WAU: d.WAU, MAU: d.MAU}).Error
 }

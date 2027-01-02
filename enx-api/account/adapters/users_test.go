@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"enx-api/account"
+	platformsqlitex "enx-api/platform/sqlitex"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
@@ -55,7 +57,7 @@ func TestUsersGetMapsEveryFieldAndDistinguishesMissingFromError(t *testing.T) {
 	db := sqlitextest.Open(t)
 	created, login := base, base.Add(time.Hour)
 	method := "wechat"
-	if err := db.Create(&sqlitex.User{Id: "u1", AuthSubject: "user_1", Name: "Ann", Email: "ann@example.com", Status: "disabled",
+	if err := db.Create(&schema.User{Id: "u1", AuthSubject: "user_1", Name: "Ann", Email: "ann@example.com", Status: "disabled",
 		AvatarUrl: "https://img/ann.png", CreatedAt: created, LastLoginTime: login, RegistrationMethod: &method}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +90,7 @@ func TestUsersGetMapsEveryFieldAndDistinguishesMissingFromError(t *testing.T) {
 // ADR-015 2026-10-20 note §4: users.email is not unique.
 func TestUsersGetByEmailReturnsEveryMatchInCreatedAtThenIDOrder(t *testing.T) {
 	db := sqlitextest.Open(t)
-	for _, u := range []sqlitex.User{
+	for _, u := range []schema.User{
 		{Id: "b-newer", Email: "shared@example.com", CreatedAt: base.Add(time.Hour)},
 		{Id: "c-older", Email: "shared@example.com", CreatedAt: base},
 		{Id: "a-older", Email: "shared@example.com", CreatedAt: base},
@@ -207,7 +209,7 @@ func TestSignInProfileSyncAndLastLoginReachTheRow(t *testing.T) {
 // disabled. The SQL log shows the failed update without the claim values.
 func TestSignInSyncWriteFailureIsLoggedWithoutProfileValues(t *testing.T) {
 	db := sqlitextest.Open(t)
-	if err := db.Create(&sqlitex.User{Id: "u1", AuthSubject: "user_fail", Name: "Stored", Email: "stored@example.com", Status: "disabled",
+	if err := db.Create(&schema.User{Id: "u1", AuthSubject: "user_fail", Name: "Stored", Email: "stored@example.com", Status: "disabled",
 		CreatedAt: base, LastLoginTime: time.Now()}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +217,7 @@ func TestSignInSyncWriteFailureIsLoggedWithoutProfileValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	var sqlLog bytes.Buffer
-	logged := db.Session(&gorm.Session{Logger: gormlogger.New(log.New(&sqlLog, "", 0), gormlogger.Config{LogLevel: sqlitex.SQLLogLevel("warn")})})
+	logged := db.Session(&gorm.Session{Logger: gormlogger.New(log.New(&sqlLog, "", 0), gormlogger.Config{LogLevel: platformsqlitex.SQLLogLevel("warn")})})
 	var reports []error
 	svc := account.NewSignIn(NewUsers(logged, nil), time.Hour, func(userID string, err error) {
 		if userID != "u1" {

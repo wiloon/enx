@@ -9,6 +9,7 @@ import (
 
 	"enx-api/billing/credit"
 	"enx-api/referral"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -48,12 +49,12 @@ func TestLedgerGrantsTheInviteeBonusIntoTheTrialPool(t *testing.T) {
 	if !got.Equal(expires) {
 		t.Fatalf("expiry = %v, want %v", got, expires)
 	}
-	var acc sqlitex.CreditAccount
+	var acc schema.CreditAccount
 	sqlitex.DB.Where("user_id = ?", "bob").First(&acc)
 	if acc.TrialBalance != 200 {
 		t.Fatalf("trial = %d, want 200 (backfilled trial + bonus)", acc.TrialBalance)
 	}
-	var grant sqlitex.TrialGrant
+	var grant schema.TrialGrant
 	if err := sqlitex.DB.First(&grant).Error; err != nil || grant.EmailHmac != "h:bob" || grant.UserId != "bob" {
 		t.Fatalf("trial grant record = %+v, %v; want bob's email HMAC", grant, err)
 	}
@@ -61,13 +62,13 @@ func TestLedgerGrantsTheInviteeBonusIntoTheTrialPool(t *testing.T) {
 
 func TestLedgerGrantsTheReferrerRewardIntoTheTopupPool(t *testing.T) {
 	ledger := newLedgerDB(t)
-	if err := sqlitex.DB.Create(&sqlitex.User{Id: "alice", AuthSubject: "user_alice", Name: "alice"}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.User{Id: "alice", AuthSubject: "user_alice", Name: "alice"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := ledger.GrantReferrerReward(context.Background(), "alice", 300, "referral-reward:bob"); err != nil {
 		t.Fatalf("GrantReferrerReward: %v", err)
 	}
-	var acc sqlitex.CreditAccount
+	var acc schema.CreditAccount
 	sqlitex.DB.Where("user_id = ?", "alice").First(&acc)
 	if acc.TopupBalance != 300 {
 		t.Fatalf("topup = %d, want 300", acc.TopupBalance)
@@ -77,7 +78,7 @@ func TestLedgerGrantsTheReferrerRewardIntoTheTopupPool(t *testing.T) {
 func TestLedgerRemembersWhichRewardsItGranted(t *testing.T) {
 	ledger := newLedgerDB(t)
 	ctx := context.Background()
-	if err := sqlitex.DB.Create(&sqlitex.User{Id: "alice", AuthSubject: "user_alice", Name: "alice"}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.User{Id: "alice", AuthSubject: "user_alice", Name: "alice"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := ledger.GrantReferrerReward(ctx, "alice", 300, "referral-reward:bob"); err != nil {
@@ -111,7 +112,7 @@ func TestLedgerReportsADeletedReferrerAsTheReferralSentinel(t *testing.T) {
 // forfeited: the error stays ordinary and the service retries.
 func TestLedgerReportsADeletionInProgressAsAnOrdinaryError(t *testing.T) {
 	ledger := newLedgerDB(t)
-	if err := sqlitex.DB.Create(&sqlitex.User{Id: "alice", AuthSubject: "user_alice", Name: "alice"}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.User{Id: "alice", AuthSubject: "user_alice", Name: "alice"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := sqlitex.DB.Exec("INSERT INTO account_deletion_gates (user_id, state, started_at, updated_at) VALUES ('alice', 'in_progress', 1, 1)").Error; err != nil {

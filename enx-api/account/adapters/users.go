@@ -8,7 +8,8 @@ import (
 
 	"enx-api/account"
 	"enx-api/platform/logger"
-	"enx-api/utils/sqlitex"
+	"enx-api/platform/sqlitex"
+	"enx-api/schema"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -68,7 +69,7 @@ func (u *Users) bound(db *gorm.DB) *Users {
 }
 
 // toUser is the one mapping from a users row to an account.User.
-func toUser(r sqlitex.User) account.User {
+func toUser(r schema.User) account.User {
 	var tokensRevokedAt *int64
 	if r.TokensRevokedAt != nil {
 		v := *r.TokensRevokedAt
@@ -93,7 +94,7 @@ func toUser(r sqlitex.User) account.User {
 }
 
 func (u *Users) first(ctx context.Context, column, value string) (account.User, bool, error) {
-	var row sqlitex.User
+	var row schema.User
 	err := u.db.WithContext(ctx).Where(column+" = ?", value).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return account.User{}, false, nil
@@ -116,7 +117,7 @@ func (u *Users) GetBySubject(ctx context.Context, authSubject string) (account.U
 
 // GetByEmail returns every user with exactly this email, oldest first.
 func (u *Users) GetByEmail(ctx context.Context, email string) ([]account.User, error) {
-	var rows []sqlitex.User
+	var rows []schema.User
 	if err := u.db.WithContext(ctx).Where("email = ?", email).Order("created_at, id").Find(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -131,7 +132,7 @@ func (u *Users) GetByEmail(ctx context.Context, email string) ([]account.User, e
 // A request that lost the race for the same auth subject gets the winner back
 // with created false.
 func (u *Users) Create(ctx context.Context, user account.User) (account.User, bool, error) {
-	var row sqlitex.User
+	var row schema.User
 	var created bool
 	var afterCommit []func()
 	err := u.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -154,7 +155,7 @@ func (u *Users) Create(ctx context.Context, user account.User) (account.User, bo
 }
 
 func (u *Users) insertWinner(ctx context.Context, subject string) (account.User, error) {
-	var winner sqlitex.User
+	var winner schema.User
 	if err := u.db.WithContext(ctx).Where("auth_subject = ?", subject).First(&winner).Error; err != nil {
 		return account.User{}, fmt.Errorf("re-read winner after a lost insert: %w", err)
 	}
@@ -162,13 +163,13 @@ func (u *Users) insertWinner(ctx context.Context, subject string) (account.User,
 }
 
 // insert leaves commit and callback delivery to the transaction owner.
-func (u *Users) insert(ctx context.Context, tx *gorm.DB, user account.User) (sqlitex.User, bool, []func(), error) {
+func (u *Users) insert(ctx context.Context, tx *gorm.DB, user account.User) (schema.User, bool, []func(), error) {
 	if u.openGuard != nil {
 		if err := account.RecheckGuard(ctx, u.openGuard(tx)); err != nil {
-			return sqlitex.User{}, false, nil, err
+			return schema.User{}, false, nil, err
 		}
 	}
-	row := sqlitex.User{
+	row := schema.User{
 		Id:            user.ID,
 		AuthSubject:   user.AuthSubject,
 		Name:          user.Name,
@@ -191,10 +192,10 @@ func (u *Users) insert(ctx context.Context, tx *gorm.DB, user account.User) (sql
 		DoNothing: true,
 	}).Create(&row)
 	if created.Error != nil {
-		return sqlitex.User{}, false, nil, created.Error
+		return schema.User{}, false, nil, created.Error
 	}
 	if created.RowsAffected == 0 {
-		return sqlitex.User{}, false, nil, nil
+		return schema.User{}, false, nil, nil
 	}
 	if hmac := user.WeChatTrialIdentityHMAC; hmac != "" {
 		if err := tx.Transaction(func(sp *gorm.DB) error {
@@ -225,7 +226,7 @@ func (u *Users) insert(ctx context.Context, tx *gorm.DB, user account.User) (sql
 // UpdateProfile writes the profile fields. The statement's values stay out of
 // the SQL log: they are personal data.
 func (u *Users) UpdateProfile(ctx context.Context, userID, email, name, avatarURL string, at time.Time) error {
-	return sqlitex.WithoutLoggedValues(u.db).WithContext(ctx).Model(&sqlitex.User{}).Where("id = ?", userID).Updates(map[string]interface{}{
+	return sqlitex.WithoutLoggedValues(u.db).WithContext(ctx).Model(&schema.User{}).Where("id = ?", userID).Updates(map[string]interface{}{
 		"email":      email,
 		"name":       name,
 		"avatar_url": avatarURL,
@@ -235,7 +236,7 @@ func (u *Users) UpdateProfile(ctx context.Context, userID, email, name, avatarUR
 
 // UpdateLastLogin writes the last login time.
 func (u *Users) UpdateLastLogin(ctx context.Context, userID string, at time.Time) error {
-	return u.db.WithContext(ctx).Model(&sqlitex.User{}).Where("id = ?", userID).Updates(map[string]interface{}{
+	return u.db.WithContext(ctx).Model(&schema.User{}).Where("id = ?", userID).Updates(map[string]interface{}{
 		"last_login_time": at,
 		"updated_at":      at,
 	}).Error
