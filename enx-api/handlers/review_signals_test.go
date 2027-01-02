@@ -195,8 +195,12 @@ func TestKnownOnAWordNeverLookedUpLogsButCreatesNoState(t *testing.T) {
 
 	wantLogs(t, "u1", id, "know/word_list/-")
 	var logs, states int64
-	sqlitex.DB.Model(&schema.ReviewLog{}).Count(&logs)
-	sqlitex.DB.Model(&schema.ReviewState{}).Count(&states)
+	if err := sqlitex.DB.Model(&schema.ReviewLog{}).Count(&logs).Error; err != nil {
+		t.Fatalf("count review logs: %v", err)
+	}
+	if err := sqlitex.DB.Model(&schema.ReviewState{}).Count(&states).Error; err != nil {
+		t.Fatalf("count review states: %v", err)
+	}
 	if logs != 1 || states != 0 {
 		t.Fatalf("%d logs, %d states; want 1 and 0", logs, states)
 	}

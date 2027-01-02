@@ -182,7 +182,9 @@ func TestAdminSyncOfAWordECDICTLacksIsAConflictAndWritesNothing(t *testing.T) {
 		t.Fatalf("sync = %d %v, want 409", code, body)
 	}
 	var rows int64
-	sqlitex.DB.Model(&schema.Word{}).Where("english = ?", "serendipity").Count(&rows)
+	if err := sqlitex.DB.Model(&schema.Word{}).Where("english = ?", "serendipity").Count(&rows).Error; err != nil {
+		t.Fatalf("count words: %v", err)
+	}
 	if rows != 0 {
 		t.Fatalf("%d words rows written for a word ECDICT lacks", rows)
 	}
