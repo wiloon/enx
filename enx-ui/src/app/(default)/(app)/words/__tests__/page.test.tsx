@@ -520,6 +520,32 @@ describe('removing a word', () => {
     expect(listed()).toEqual(['meticulous'])
     expect(screen.getByText('1 word')).toBeInTheDocument()
   })
+
+  it('shows the mark-as-known error when it settles after an older delete fails', async () => {
+    const finishRemove = holdNextRemove()
+    let resolveMark!: (value: { success: boolean; error?: string }) => void
+    mockSetKnown.mockImplementationOnce(
+      () =>
+        new Promise((res) => {
+          resolveMark = res
+        })
+    )
+    renderPage()
+
+    await clickRemove('ephemeral')
+    await act(() => jest.advanceTimersByTimeAsync(5_000))
+    await chooseAction('meticulous', 'Mark as known')
+
+    await finishRemove({ success: false, error: 'could not remove the word' })
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'could not remove the word'
+    )
+
+    await act(async () => {
+      resolveMark({ success: false, error: 'Failed to mark word' })
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed to mark word')
+  })
 })
 
 describe('marking a word known', () => {

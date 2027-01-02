@@ -148,6 +148,7 @@ export default function WordListPage() {
     const resp = await apiService.setWordKnown(english, known)
     setMarking(null)
     if (!resp.success || !resp.data) {
+      clearRemoveError()
       setMarkError(resp.error || 'Failed to mark the word')
       return
     }
