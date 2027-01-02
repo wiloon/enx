@@ -6,14 +6,14 @@ import (
 	"time"
 
 	"enx-api/reader"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
 // ADR-022 Option A1: the cleanup job purges once as soon as it starts, so a
 // restart leaves no expired Reader document on disk for up to an hour.
 func TestReaderDocumentCleanupPurgesExpiredDocumentsOnStart(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	now := time.Now()
 	for id, expiresAt := range map[string]time.Time{"expired": now.Add(-time.Hour), "live": now.Add(time.Hour)} {
 		row := sqlitex.ReaderDocument{ID: id, UserID: "u1", Content: "text", ExpiresAt: expiresAt.UnixMilli()}
@@ -35,7 +35,7 @@ func TestReaderDocumentCleanupPurgesExpiredDocumentsOnStart(t *testing.T) {
 		defer close(done)
 		runReaderDocumentCleanup(ctx, reader.NewReaderDocuments(db))
 	}()
-	// Joined before sqlitextest closes the database, also when the test fails.
+	// Joined before schematest closes the database, also when the test fails.
 	defer func() {
 		cancel()
 		select {

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"enx-api/platform/clerktest"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -16,7 +16,7 @@ func TestE2E_SavedPageIsStored(t *testing.T) {
 	jwks := clerktest.NewEnv(t)
 	cfg := noTrialConfig()
 	cfg.Clerk = jwks.Config()
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	token := jwks.SignSessionToken(t, jwt.MapClaims{"sub": "user_e2esavedpage", "email": "saved@example.com"})
 	ts, done := e2eServer(t, db, cfg)
 	defer done()

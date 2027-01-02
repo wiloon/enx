@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -121,8 +121,8 @@ func TestAdminWritesQueuedAcrossTheScheduledEndSeeTheEnd(t *testing.T) {
 	// setup creates a program with one claimed member and one link, then arms
 	// the clock so the next transaction begins at ends_at.
 	setup := func(t *testing.T) (e adminEnv, programID, linkID int, arm func()) {
-		db := sqlitextest.Open(t)
-		clock, arm := sqlitextest.ClockCrossingAtBegin(db, ends.Add(-time.Second), ends)
+		db := schematest.Open(t)
+		clock, arm := schematest.ClockCrossingAtBegin(db, ends.Add(-time.Second), ends)
 		e = newAdminEnvClock(t, db, 1000, clock)
 		e.account(t, "u1", "u1@example.com")
 		programID, linkID, token := e.newProgramAndLink(t, 5)
@@ -184,10 +184,10 @@ func TestInviteIsEndedAtTheScheduledInstant(t *testing.T) {
 		"service before, transaction at ends_at": false,
 	} {
 		t.Run(name, func(t *testing.T) {
-			db := sqlitextest.Open(t)
+			db := schematest.Open(t)
 			// The store's clock is before ends_at until its claim transaction
 			// holds the writer lock, so a read moved outside it sees "before".
-			storeNow, arm := sqlitextest.ClockCrossingAtBegin(db, ends.Add(-time.Second), ends)
+			storeNow, arm := schematest.ClockCrossingAtBegin(db, ends.Add(-time.Second), ends)
 			serviceNow := func() time.Time { return ends.Add(-time.Second) }
 			if serviceAtEnd {
 				serviceNow = func() time.Time { return ends }

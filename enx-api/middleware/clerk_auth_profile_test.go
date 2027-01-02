@@ -13,7 +13,7 @@ import (
 	"enx-api/account"
 	"enx-api/account/adapters"
 	"enx-api/platform/logger"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -24,7 +24,7 @@ import (
 
 func newUsersDB(t *testing.T) {
 	t.Helper()
-	db := sqlitextest.OpenMemory(t, &sqlitex.User{})
+	db := schematest.OpenMemory(t, &sqlitex.User{})
 	prev := sqlitex.DB
 	sqlitex.DB = db
 	t.Cleanup(func() { sqlitex.DB = prev })

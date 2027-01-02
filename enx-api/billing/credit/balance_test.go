@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 )
 
 // Balance is the pre-call affordability check for token-metered features
@@ -12,7 +12,7 @@ import (
 // negative after a Settle overran the top-up pool.
 
 func TestBalanceSumsBothPools(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -29,7 +29,7 @@ func TestBalanceSumsBothPools(t *testing.T) {
 }
 
 func TestBalanceCanBeNegative(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -49,7 +49,7 @@ func TestBalanceCanBeNegative(t *testing.T) {
 }
 
 func TestBalanceBrandNewUserIsZero(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()

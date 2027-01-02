@@ -19,7 +19,7 @@ import (
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
 	"enx-api/schema"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -98,7 +98,7 @@ func startLogtoRegistration(t *testing.T, router http.Handler) (registrationStar
 
 func TestLogtoRegistrationStart(t *testing.T) {
 	cfg, client, _ := logtoRegistrationConfig(t, http.NotFound)
-	router := setupRouterWithRecordingIndex(sqlitextest.Open(t), cfg, metrics.New(), nil, nil, nil, nil, nil, nil, client)
+	router := setupRouterWithRecordingIndex(schematest.Open(t), cfg, metrics.New(), nil, nil, nil, nil, nil, nil, client)
 	_, query, cookie := startLogtoRegistration(t, router)
 	if query.Get("resource") != "https://api.example" || query.Get("redirect_uri") != registrationWebsite+logtoReturnPath+"/callback" ||
 		query.Get("client_id") != "app-id" || query.Get("response_type") != "code" || query.Get("state") == "" ||
@@ -186,7 +186,7 @@ func TestLogtoRegistrationReturnAndRedeem(t *testing.T) {
 			cfg.Account.ProvisioningMode = config.ProvisioningExplicitOnly
 			const extension = "chrome-extension://allowed-extension"
 			cfg.Clerk.AuthorizedParties = []string{extension}
-			db := sqlitextest.Open(t)
+			db := schematest.Open(t)
 			router := setupRouterWithRecordingIndex(db, cfg, metrics.New(), nil, nil, nil, nil, nil, nil, client)
 			start, params, cookie := startLogtoRegistration(t, router)
 			query = params
@@ -285,7 +285,7 @@ func TestLogtoRegistrationReturnAndRedeem(t *testing.T) {
 
 func TestLogtoRegistrationUnavailableBeforeAllocation(t *testing.T) {
 	base, client, _ := logtoRegistrationConfig(t, http.NotFound)
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	for _, tc := range []struct {
 		name, origin, app string
 		change            func(*config.Config)

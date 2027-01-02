@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"enx-api/funnel"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -20,7 +20,7 @@ var (
 
 func newDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db := sqlitextest.OpenMemory(t, &sqlitex.User{}, &sqlitex.DailyStat{}, &sqlitex.LookupEvent{},
+	db := schematest.OpenMemory(t, &sqlitex.User{}, &sqlitex.DailyStat{}, &sqlitex.LookupEvent{},
 		&sqlitex.CreditTransaction{}, &sqlitex.CreditAccount{})
 	conn, err := db.DB()
 	if err != nil {

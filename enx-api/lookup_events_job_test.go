@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"enx-api/repo"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/userstats"
 	"enx-api/utils/sqlitex"
 )
@@ -71,7 +71,7 @@ func TestStatsJobDeletesQuotaUsageOutsideTheLookupEventRetention(t *testing.T) {
 // ADR-028 Decision 5: the hourly job deletes the ingest-log rows older than
 // the TTL and keeps the fresh ones.
 func TestStatsJobPurgesExpiredIngestLogRows(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	now := time.Date(2026, 10, 16, 1, 30, 0, 0, time.UTC)
 	const ttl = 24 * time.Hour
 	for _, r := range []sqlitex.StatsIngestLog{

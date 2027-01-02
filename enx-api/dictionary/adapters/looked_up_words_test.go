@@ -8,12 +8,12 @@ import (
 	"sort"
 	"testing"
 
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
 func TestLookedUpWordsReturnsOnlyRequestedLookedUpWordsCaseInsensitively(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	deleted := int64(1)
 	words := []sqlitex.Word{
 		{Id: "w1", English: "Run"}, {Id: "w2", English: "hello"},

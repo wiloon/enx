@@ -10,7 +10,7 @@ import (
 
 	"enx-api/config"
 	"enx-api/platform/clerktest"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
@@ -20,7 +20,7 @@ func TestE2E_SignedInStatsOverviewAndWordList(t *testing.T) {
 	env := clerktest.NewEnv(t)
 	cfg := config.Default()
 	cfg.Clerk = env.Config()
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 
 	const sub = "user_e2estatswords"
 	token := env.SignSessionToken(t, jwt.MapClaims{

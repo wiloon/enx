@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"enx-api/billing/credit"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
@@ -26,7 +26,7 @@ func startJob(t *testing.T, job func(ctx context.Context)) {
 // The trial expiry job sweeps the ledger it is given as soon as it starts,
 // without waiting for the hourly tick.
 func TestTrialExpiryJobSweepsTheLedgerItIsGiven(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	for _, statement := range []string{
 		"INSERT INTO users (id) VALUES ('u-lapsed')",
 		"INSERT INTO credit_accounts (user_id, trial_balance, trial_expires_at, updated_at) VALUES ('u-lapsed', 30, 1, 1)",

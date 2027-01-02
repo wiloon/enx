@@ -5,14 +5,14 @@ import (
 	"errors"
 	"testing"
 
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
 )
 
 func TestGrantAdminAddsToTopupPoolWithReason(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -34,7 +34,7 @@ func TestGrantAdminAddsToTopupPoolWithReason(t *testing.T) {
 }
 
 func TestGrantAdminRejectsNonPositiveAmountOrEmptyReason(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -55,7 +55,7 @@ func TestGrantAdminRejectsNonPositiveAmountOrEmptyReason(t *testing.T) {
 }
 
 func TestGrantAdminCapsOneGrantAtMaxAdminGrantAmount(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -78,7 +78,7 @@ func TestGrantAdminCapsOneGrantAtMaxAdminGrantAmount(t *testing.T) {
 }
 
 func TestDeductAdminIsNotCappedAtMaxAdminGrantAmount(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -94,7 +94,7 @@ func TestDeductAdminIsNotCappedAtMaxAdminGrantAmount(t *testing.T) {
 }
 
 func TestDeductAdminTakesFromTopupPoolAndMayGoNegative(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -116,7 +116,7 @@ func TestDeductAdminTakesFromTopupPoolAndMayGoNegative(t *testing.T) {
 }
 
 func TestDeductAdminRejectsNonPositiveAmountOrEmptyReason(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()

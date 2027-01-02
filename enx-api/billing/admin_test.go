@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"enx-api/billing/credit"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -54,7 +54,7 @@ func seedGrantee(t *testing.T, db *gorm.DB, id, email string) *sqlitex.User {
 }
 
 func TestAdminCredits_BadRequest(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	for _, path := range []string{grantPath, deductPath} {
 		for _, body := range []string{
@@ -80,7 +80,7 @@ func TestAdminCredits_BadRequest(t *testing.T) {
 }
 
 func TestAdminCredits_UserNotFound(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	for _, path := range []string{grantPath, deductPath} {
 		w := adminRequest(t, ledger, path, `{"email":"nobody@nowhere.example","amount":100,"reason":"r"}`)
@@ -91,7 +91,7 @@ func TestAdminCredits_UserNotFound(t *testing.T) {
 }
 
 func TestGrantCredits_RecordsGrantAdminWithReason(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	u := seedGrantee(t, db, "admin-grant-target-1", "grantee@example.com")
 
@@ -123,7 +123,7 @@ func TestGrantCredits_RecordsGrantAdminWithReason(t *testing.T) {
 }
 
 func TestGrantCredits_RepeatedGrantsEachLand(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	u := seedGrantee(t, db, "admin-grant-target-2", "grantee2@example.com")
 
@@ -140,7 +140,7 @@ func TestGrantCredits_RepeatedGrantsEachLand(t *testing.T) {
 }
 
 func TestDeductCredits_RecordsDeductAdminAndMayGoNegative(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	u := seedGrantee(t, db, "admin-deduct-target-1", "deductee@example.com")
 
@@ -170,7 +170,7 @@ func TestDeductCredits_RecordsDeductAdminAndMayGoNegative(t *testing.T) {
 
 // #1098: one grant is capped at credit.MaxAdminGrantAmount (10,000).
 func TestGrantCredits_OverTheLimitIsRefusedAndWritesNothing(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	u := seedGrantee(t, db, "admin-grant-cap-1", "cap1@example.com")
 
@@ -193,7 +193,7 @@ func TestGrantCredits_OverTheLimitIsRefusedAndWritesNothing(t *testing.T) {
 }
 
 func TestGrantCredits_OverTheLimitIsBadRequestEvenForAnUnknownUser(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	w := adminRequest(t, ledger, grantPath, `{"email":"nobody@nowhere.example","amount":10001,"reason":"typo"}`)
 	if w.Code != http.StatusBadRequest {
@@ -202,7 +202,7 @@ func TestGrantCredits_OverTheLimitIsBadRequestEvenForAnUnknownUser(t *testing.T)
 }
 
 func TestGrantCredits_ExactlyTheLimitSucceeds(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	u := seedGrantee(t, db, "admin-grant-cap-2", "cap2@example.com")
 
@@ -216,7 +216,7 @@ func TestGrantCredits_ExactlyTheLimitSucceeds(t *testing.T) {
 }
 
 func TestDeductCredits_IsNotCappedAtTheGrantLimit(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	u := seedGrantee(t, db, "admin-deduct-cap-1", "cap3@example.com")
 
@@ -241,7 +241,7 @@ func ledgerRows(t *testing.T, db *gorm.DB, userID string) []sqlitex.CreditTransa
 // #211: users.email is not unique. An email shared by two users is refused
 // with the candidates, so the admin picks one by id; nothing is written.
 func TestAdminCredits_AmbiguousEmailIsRefusedWithCandidates(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	stale := seedGrantee(t, db, "admin-dup-stale", "shared@example.com")
 	login := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
@@ -288,7 +288,7 @@ func TestAdminCredits_AmbiguousEmailIsRefusedWithCandidates(t *testing.T) {
 }
 
 func TestAdminCredits_UserIDTargetsThatRowWhenEmailsCollide(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	seedGrantee(t, db, "admin-byid-other", "twin@example.com")
 	target := seedGrantee(t, db, "admin-byid-target", "twin@example.com")
@@ -317,7 +317,7 @@ func TestAdminCredits_UserIDTargetsThatRowWhenEmailsCollide(t *testing.T) {
 // progress is a retryable 503, and a target deleted after the handler found
 // its row is a 404.
 func TestAdminCredits_AnswerTheDeletionGateTheLedgerReports(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	for _, op := range []string{"grant", "deduct"} {
 		path := "/api/admin/credits/" + op
@@ -357,7 +357,7 @@ func TestAdminCredits_AnswerTheDeletionGateTheLedgerReports(t *testing.T) {
 // userId is the enx id only: a Clerk id, or an id that matches nobody, is a
 // 404, never a fallback to email.
 func TestAdminCredits_UnknownUserIDIsNotFound(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	u := seedGrantee(t, db, "admin-byid-known", "known@example.com")
 	for _, path := range []string{grantPath, deductPath} {

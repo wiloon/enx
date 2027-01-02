@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"enx-api/dictionary"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -18,7 +18,7 @@ func strPtr(s string) *string { return &s }
 
 func setupFileCandidatesDB(t *testing.T, connections int) *gorm.DB {
 	t.Helper()
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	pool, err := db.DB()
 	if err != nil {
 		t.Fatal(err)

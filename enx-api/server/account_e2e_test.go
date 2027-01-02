@@ -12,7 +12,7 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -76,7 +76,7 @@ func newAccountEnv(t *testing.T) *accountEnv {
 	cfg.Clerk = jwks.Config()
 	cfg.Admin.AuthSubjects = []string{adminSub}
 
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	if db == nil {
 		t.Fatal("db is nil after Open")
 	}

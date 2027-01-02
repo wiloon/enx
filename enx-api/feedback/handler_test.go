@@ -17,7 +17,7 @@ import (
 
 	"enx-api/feedback"
 	"enx-api/feedback/adapters"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
@@ -53,7 +53,7 @@ func newEnv(t *testing.T) *env {
 
 func newEnvWith(t *testing.T, newStore func(*gorm.DB) feedback.Store) *env {
 	t.Helper()
-	store := newStore(sqlitextest.Open(t))
+	store := newStore(schematest.Open(t))
 
 	e := &env{t: t, now: today, notifier: &recordingNotifier{}}
 	h := feedback.NewHandler(feedback.NewService(store, e.notifier, 50, func() time.Time { return e.now }))

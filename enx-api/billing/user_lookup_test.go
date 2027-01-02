@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"enx-api/billing/credit"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
@@ -20,7 +20,7 @@ func TestCheckoutAnswers401WhenTheUserCannotBeLookedUp(t *testing.T) {
 		break_ bool
 	}{{"missing row", false}, {"database error", true}} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := sqlitextest.Open(t)
+			db := schematest.Open(t)
 			if tc.break_ {
 				if err := db.Exec("DROP TABLE users").Error; err != nil {
 					t.Fatal(err)
@@ -49,7 +49,7 @@ func TestCheckoutAnswers401WhenTheUserCannotBeLookedUp(t *testing.T) {
 // By email, the admin finds nobody (404), the one match, or fails on an
 // email query error (500); by id a failed lookup is the same 404 as no row.
 func TestAdminCredits_LookupOutcomes(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	u := seedGrantee(t, db, "lookup-one", "one@example.com")
 
@@ -79,7 +79,7 @@ func TestAdminCredits_LookupOutcomes(t *testing.T) {
 
 // Candidates of an ambiguous email come in created_at, id order.
 func TestAdminCredits_AmbiguousCandidatesAreOrderedByCreationThenID(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := credit.NewLedger(db)
 	for _, id := range []string{"amb-c", "amb-a", "amb-b"} {
 		seedGrantee(t, db, id, "dup@example.com")

@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"enx-api/dictionary"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -20,8 +20,8 @@ import (
 // must not run in parallel.
 func twoDatabases(t *testing.T) (first, second *gorm.DB) {
 	t.Helper()
-	first = sqlitextest.Open(t)
-	second = sqlitextest.Open(t)
+	first = schematest.Open(t)
+	second = schematest.Open(t)
 	return first, second
 }
 

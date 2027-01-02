@@ -12,7 +12,7 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -24,7 +24,7 @@ func TestAdminRouteUsesCutoverReader(t *testing.T) {
 	cfg.Clerk = jwks.Config()
 	cfg.Admin.AuthSubjects = []string{adminSub}
 
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	if _, err := sqlitex.MigrateSubscriptionOwnership(db); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestQuotaRoutesUseCutoverReader(t *testing.T) {
 
 	cfg.Stripe.Quota.DictionaryLookupDailyFree = 1
 	cfg.Stripe.Quota.DictionaryLookupDailyPaid = 1
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	if _, err := sqlitex.MigrateSubscriptionOwnership(db); err != nil {
 		t.Fatal(err)
 	}

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"enx-api/savedpage"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -80,7 +80,7 @@ func TestHandlersReportAStoreFailure(t *testing.T) {
 		{"delete all", http.MethodDelete, "", "could not delete your saved pages", func(h handlers) gin.HandlerFunc { return h.deleteAll }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			db := sqlitextest.Open(t)
+			db := schematest.Open(t)
 			h := newHandlers(db)
 			exec(t, db, "DROP TABLE saved_pages")
 			wantFailure(t, serve(c.handler(h), c.method, "p1", c.body), c.message)
@@ -97,7 +97,7 @@ func TestAFailedWriteIsReportedAndChangesNothing(t *testing.T) {
 		{"UPDATE", http.MethodPatch, `{"title":"x"}`, "could not update the page", func(h handlers) gin.HandlerFunc { return h.update }},
 	} {
 		t.Run(c.operation, func(t *testing.T) {
-			db := sqlitextest.Open(t)
+			db := schematest.Open(t)
 			h := newHandlers(db)
 			row := seed(t, db)
 			exec(t, db, "CREATE TRIGGER fail_write BEFORE "+c.operation+

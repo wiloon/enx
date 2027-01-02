@@ -6,7 +6,7 @@ import (
 
 	"enx-api/entitlement"
 	"enx-api/preferences"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -14,7 +14,7 @@ import (
 
 func TestTableSaveLoadClear(t *testing.T) {
 	ctx := context.Background()
-	tbl := NewTable(sqlitextest.Open(t))
+	tbl := NewTable(schematest.Open(t))
 
 	if got, err := tbl.Load(ctx, "u1"); err != nil || len(got) != 0 {
 		t.Fatalf("empty Load = %v, %v", got, err)
@@ -54,7 +54,7 @@ func TestTableSaveLoadClear(t *testing.T) {
 
 func TestTableLoadKeyReturnsOnlyTheRequestedRow(t *testing.T) {
 	ctx := context.Background()
-	tbl := NewTable(sqlitextest.Open(t))
+	tbl := NewTable(schematest.Open(t))
 	for _, save := range []struct {
 		user  string
 		key   preferences.Key
@@ -85,7 +85,7 @@ func TestTableLoadKeyReturnsOnlyTheRequestedRow(t *testing.T) {
 
 func TestTableSavesAStringValue(t *testing.T) {
 	ctx := context.Background()
-	tbl := NewTable(sqlitextest.Open(t))
+	tbl := NewTable(schematest.Open(t))
 
 	if err := tbl.Save(ctx, "u1", preferences.ExplanationLanguage, "en"); err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func TestTableSavesAStringValue(t *testing.T) {
 }
 
 func TestTableLoadSkipsRowsThatAreNotJSON(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	for key, value := range map[string]string{"aiWordFallback": `yes`, "explanationLanguage": `"en"`} {
 		if err := db.Create(&sqlitex.UserPreference{
 			UserId: "u1", Key: key, Value: value, UpdatedAt: 1,
@@ -124,9 +124,9 @@ func TestTableLoadSkipsRowsThatAreNotJSON(t *testing.T) {
 }
 
 func TestTableUsesTheHandleItWasBuiltOn(t *testing.T) {
-	first := sqlitextest.Open(t)
+	first := schematest.Open(t)
 	// Open points the global at the handle it opened last.
-	second := sqlitextest.Open(t)
+	second := schematest.Open(t)
 	ctx := context.Background()
 	tbl := NewTable(first)
 	count := func(db *gorm.DB) (rows int64) {
@@ -160,7 +160,7 @@ func TestTableUsesTheHandleItWasBuiltOn(t *testing.T) {
 
 func TestTableSaveIfAbsentKeepsTheFirstValueUnderConcurrency(t *testing.T) {
 	ctx := context.Background()
-	tbl := NewTable(sqlitextest.Open(t))
+	tbl := NewTable(schematest.Open(t))
 
 	values := []string{"zh-Hans", "en", "en", "zh-Hans", "en", "zh-Hans"}
 	errs := make(chan error, len(values))
@@ -187,7 +187,7 @@ func TestTableSaveIfAbsentKeepsTheFirstValueUnderConcurrency(t *testing.T) {
 
 func TestOnboardingPreferencesAreAccountScoped(t *testing.T) {
 	ctx := context.Background()
-	svc := preferences.NewService(NewTable(sqlitextest.Open(t)), accountEntitlements{})
+	svc := preferences.NewService(NewTable(schematest.Open(t)), accountEntitlements{})
 	changes := map[string]any{"onboardingOutcome": "skipped", "homeOnboardingChecklistDismissed": true}
 	if err := svc.Update(ctx, "u1", changes); err != nil {
 		t.Fatal(err)

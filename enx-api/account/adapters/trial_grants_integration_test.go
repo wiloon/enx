@@ -12,13 +12,13 @@ import (
 
 	"enx-api/account/adapters"
 	"enx-api/schema"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 
 	"gorm.io/gorm"
 )
 
 func TestFreshUsersCanHaveNoWeChatTrialIdentity(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	if err := db.Create(&schema.User{Id: "owner", AuthSubject: "subject"}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestFreshUsersCanHaveNoWeChatTrialIdentity(t *testing.T) {
 }
 
 func TestTrialGrantRecordKeepsTheFirstOwnerWithinEachKind(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ctx := context.Background()
 	grants := adapters.NewTrialGrantRecords(db)
 	at := time.UnixMilli(1234)
@@ -65,7 +65,7 @@ func mustRecordTrialGrant(t *testing.T, grants *adapters.TrialGrantRecords, ctx 
 }
 
 func TestTrialGrantResetAffectsOnlyTheSelectedKey(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ctx := context.Background()
 	grants := adapters.NewTrialGrantRecords(db)
 	keys := []adapters.TrialIdentityKey{
@@ -93,7 +93,7 @@ func TestTrialGrantResetAffectsOnlyTheSelectedKey(t *testing.T) {
 }
 
 func TestUserWeChatTrialIdentityCanBeSetAndCleared(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ctx := t.Context()
 	const userID = "owner"
 	if err := db.Create(&schema.User{Id: userID, AuthSubject: "subject"}).Error; err != nil {
@@ -113,7 +113,7 @@ func TestUserWeChatTrialIdentityCanBeSetAndCleared(t *testing.T) {
 }
 
 func TestTrialGrantStorageUsesTheCallerTransaction(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ctx := t.Context()
 	userID := "owner"
 	if err := db.Create(&schema.User{Id: userID, AuthSubject: "subject"}).Error; err != nil {

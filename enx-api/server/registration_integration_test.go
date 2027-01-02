@@ -12,7 +12,7 @@ import (
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
 	"enx-api/schema"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"errors"
 	"log"
 	"net/http"
@@ -42,7 +42,7 @@ func registrationTestConfig() *config.Config {
 }
 
 func TestRegistrationStartWithoutAdapter(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	server := httptest.NewServer(setupRouterWithClients(db, registrationTestConfig(), metrics.New(), nil, nil))
 	t.Cleanup(server.Close)
 	status, body := doJSONBody(t, http.MethodPost, server.URL+registrationPath+"/start", "", map[string]string{"provider": "logto", "app": "web"})
@@ -82,7 +82,7 @@ func newRegistrationFixtureIssuer(t *testing.T, provider, mode, registrationIssu
 	cfg.Account.RegistrationApps[0].Provider = provider
 	cfg.Account.EmailHMACKey = "test-hmac"
 	cfg.Admin.AuthSubjects = []string{adminSub}
-	f := &registrationFixture{t: t, db: sqlitextest.Open(t), started: make(chan account.RegistrationStart, 1), cfg: cfg, metrics: metrics.New()}
+	f := &registrationFixture{t: t, db: schematest.Open(t), started: make(chan account.RegistrationStart, 1), cfg: cfg, metrics: metrics.New()}
 	f.token = jwks.SignSessionToken(t, jwt.MapClaims{"sub": registrationSubject, "email": "alice@example.test"})
 	f.adminToken = jwks.SignSessionToken(t, jwt.MapClaims{"sub": adminSub, "email": "admin@example.test"})
 	if provider == "logto" {

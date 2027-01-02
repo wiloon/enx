@@ -12,7 +12,7 @@ import (
 	"enx-api/reader"
 	"enx-api/reader/saving"
 	"enx-api/repo"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -54,7 +54,7 @@ func newSubject(db *gorm.DB) subject {
 
 func openSubject(t *testing.T) (*gorm.DB, subject) {
 	t.Helper()
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	return db, newSubject(db)
 }
 

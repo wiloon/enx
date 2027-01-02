@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -26,7 +26,7 @@ func expireSubscriptionInTx(t *testing.T, db *gorm.DB, userID, subscriptionID st
 
 func newSubscriptionExpiryTest(t *testing.T) (*gorm.DB, string, time.Time) {
 	t.Helper()
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	userID := "u-" + t.Name()
 	seedCreditUser(t, db, userID)
 	return db, userID, time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)

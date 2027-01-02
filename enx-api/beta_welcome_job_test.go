@@ -8,7 +8,7 @@ import (
 
 	"enx-api/config"
 	"enx-api/email"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
@@ -38,7 +38,7 @@ func checkWelcomeJobStartup(t *testing.T, cfg *config.Config, wantKey string) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(resend.Close)
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	if err := db.Create(&sqlitex.User{Id: "u1", AuthSubject: "sub_u1"}).Error; err != nil {
 		t.Fatal(err)
 	}

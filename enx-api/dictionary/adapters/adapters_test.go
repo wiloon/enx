@@ -8,7 +8,7 @@ import (
 	"enx-api/dictionary"
 	"enx-api/ecdict"
 	"enx-api/ecdict/ecdicttest"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/google/uuid"
@@ -17,7 +17,7 @@ import (
 
 func setupWordsDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	return sqlitextest.Open(t)
+	return schematest.Open(t)
 }
 
 func seedWord(t *testing.T, db *gorm.DB, english, chinese string) string {

@@ -5,7 +5,7 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -41,7 +41,7 @@ func TestE2E_ClerkGetMe(t *testing.T) {
 	cfg := config.Default()
 	cfg.Clerk = env.Config()
 
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	if db == nil {
 		t.Fatal("db is nil after Open")
 	}
@@ -101,7 +101,7 @@ func TestE2E_ClerkGetMe_IsAdminReflectsAllowlist(t *testing.T) {
 	sub := "user_e2egetme_admin"
 	cfg.Admin.AuthSubjects = []string{sub}
 
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	t.Cleanup(func() { db.Exec("DELETE FROM users WHERE auth_subject = ?", sub) })
 
 	token := env.SignSessionToken(t, jwt.MapClaims{"sub": sub, "email": "admin-me@example.com", "name": "admin-me"})
@@ -153,7 +153,7 @@ func TestE2E_FeedbackRoutes(t *testing.T) {
 	cfg.Feedback.DailyLimit = 1
 	adminSub := "user_e2efeedback_admin"
 	cfg.Admin.AuthSubjects = []string{adminSub}
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 
 	user := env.SignSessionToken(t, jwt.MapClaims{"sub": "user_e2efeedback", "email": "user@example.com", "name": "user"})
 	admin := env.SignSessionToken(t, jwt.MapClaims{"sub": adminSub, "email": "admin@example.com", "name": "admin"})
@@ -206,7 +206,7 @@ func TestE2E_ParagraphInitIsGone(t *testing.T) {
 	env := clerktest.NewEnv(t)
 	cfg := config.Default()
 	cfg.Clerk = env.Config()
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	token := env.SignSessionToken(t, jwt.MapClaims{"sub": "user_e2eparagraph1", "email": "e2e-paragraph@example.com", "name": "e2e-paragraph"})
 
 	ts, done := e2eServer(t, db, cfg)
@@ -226,7 +226,7 @@ func TestE2E_LookupMetrics(t *testing.T) {
 	env := clerktest.NewEnv(t)
 	cfg := config.Default()
 	cfg.Clerk = env.Config()
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	seedEcdict(t)
 	token := env.SignSessionToken(t, jwt.MapClaims{"sub": "user_e2emetrics001", "email": "e2e-metrics@example.com", "name": "e2e-metrics"})
 
@@ -273,7 +273,7 @@ func TestE2E_ReviewWordsRoute(t *testing.T) {
 	cfg := config.Default()
 	cfg.Clerk = env.Config()
 	cfg.RateLimit = config.RateLimit{RequestsPerSecond: 0.01, Burst: 1}
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	token := env.SignSessionToken(t, jwt.MapClaims{"sub": "user_e2ereviewwords", "email": "review@example.com", "name": "review"})
 
 	gin.SetMode(gin.TestMode)
@@ -318,7 +318,7 @@ func TestE2E_SignedInRequestsAreRateLimitedPerUser(t *testing.T) {
 	cfg.Clerk = env.Config()
 	cfg.RateLimit = config.RateLimit{RequestsPerSecond: 0.01, Burst: 2}
 
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	sub := "user_e2eratelimit"
 	t.Cleanup(func() { db.Exec("DELETE FROM users WHERE auth_subject = ?", sub) })
 	token := env.SignSessionToken(t, jwt.MapClaims{"sub": sub, "email": "rate@example.com", "name": "rate"})

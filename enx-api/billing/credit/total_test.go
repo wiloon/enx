@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -73,7 +73,7 @@ func sameTypes(got []totalRow, want ...string) bool {
 }
 
 func TestAdminGrantAfterTrialExpiryWritesTheExpiryFirst(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -96,7 +96,7 @@ func TestAdminGrantAfterTrialExpiryWritesTheExpiryFirst(t *testing.T) {
 }
 
 func TestAdminDeductionRecordsTheTotalAcrossPools(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -117,7 +117,7 @@ func TestAdminDeductionRecordsTheTotalAcrossPools(t *testing.T) {
 // Owner decision 2026-11-06: a bonus on an expired trial does not revive
 // what was left of it.
 func TestReferralBonusOnAnExpiredTrialForfeitsTheLeftoverFirst(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -145,7 +145,7 @@ func TestReferralBonusOnAnExpiredTrialForfeitsTheLeftoverFirst(t *testing.T) {
 }
 
 func TestReferralRewardAfterTrialExpiryForfeitsTheTrialFirst(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -171,7 +171,7 @@ func TestReferralRewardAfterTrialExpiryForfeitsTheTrialFirst(t *testing.T) {
 }
 
 func TestSettleRecordsTheTotalAfterTheCharge(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -212,7 +212,7 @@ func mustSweep(t *testing.T, ledger *Ledger) TrialSweep {
 }
 
 func TestExpireTrialsForfeitsOnlyExpiredTrialsWithCreditsLeft(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	expired, live, empty, fenced := "u-"+t.Name()+"-expired", "u-"+t.Name()+"-live", "u-"+t.Name()+"-empty", "u-"+t.Name()+"-fenced"
@@ -253,7 +253,7 @@ func TestExpireTrialsForfeitsOnlyExpiredTrialsWithCreditsLeft(t *testing.T) {
 }
 
 func TestExpireTrialsContinuesPastAFailedAccountAndRetriesIt(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	failing, other := "u-"+t.Name()+"-failing", "u-"+t.Name()+"-other"
 	for _, id := range []string{failing, other} {
@@ -293,7 +293,7 @@ func TestExpireTrialsContinuesPastAFailedAccountAndRetriesIt(t *testing.T) {
 // context.Canceled. The sweep must stop there without recording it as an
 // account failure, keeping the account it already forfeited.
 func TestExpireTrialsStopsAtShutdownWithoutRecordingTheInterruptedAccount(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ids := []string{"u-" + t.Name() + "-1", "u-" + t.Name() + "-2", "u-" + t.Name() + "-3"}
 	for _, id := range ids {
@@ -334,7 +334,7 @@ func TestExpireTrialsStopsAtShutdownWithoutRecordingTheInterruptedAccount(t *tes
 }
 
 func TestExpireTrialsRacingSettleWritesOneExpiry(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()

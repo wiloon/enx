@@ -6,7 +6,7 @@ import (
 
 	"enx-api/config"
 	"enx-api/platform/clerktest"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -23,7 +23,7 @@ func TestE2E_ReviewRoutesUseTheLoadedDailyLimit(t *testing.T) {
 	cfg.Credits.Trial = noTrialConfig().Credits.Trial
 	const subject = "user_review_limit"
 	token := env.SignSessionToken(t, jwt.MapClaims{"sub": subject, "email": "review-limit@example.com"})
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ts, done := e2eServer(t, db, cfg)
 	defer done()
 	status, profile := doJSONBody(t, http.MethodGet, ts.URL+"/api/me", token, nil)

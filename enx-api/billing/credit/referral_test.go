@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -16,7 +16,7 @@ import (
 // the referrer's reward into the top-up pool.
 
 func TestGrantReferralBonusAddsToTrialAndExtendsExpiry(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -48,7 +48,7 @@ func TestGrantReferralBonusAddsToTrialAndExtendsExpiry(t *testing.T) {
 }
 
 func TestGrantReferralBonusKeepsALaterExpiry(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -67,7 +67,7 @@ func TestGrantReferralBonusKeepsALaterExpiry(t *testing.T) {
 }
 
 func TestGrantReferralBonusIsIdempotentPerInvitee(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -93,7 +93,7 @@ func TestGrantReferralBonusIsIdempotentPerInvitee(t *testing.T) {
 }
 
 func TestGrantReferralBonusRejectsANonPositiveAmount(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	userID := "u-" + t.Name()
 	seedCreditUser(t, db, userID)
@@ -108,7 +108,7 @@ func TestGrantReferralBonusRejectsANonPositiveAmount(t *testing.T) {
 }
 
 func TestGrantReferralBonusIssuesAMissingTrialFirst(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -174,7 +174,7 @@ func countCreditAccounts(t *testing.T, db *gorm.DB, userID string) int64 {
 }
 
 func TestGrantReferralRewardToAMissingUserGrantsNothing(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	userID := "u-" + t.Name()
 
@@ -191,7 +191,7 @@ func TestGrantReferralRewardToAMissingUserGrantsNothing(t *testing.T) {
 }
 
 func TestGrantReferralRewardReplayedAfterDeletionChangesNothing(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -218,7 +218,7 @@ func TestGrantReferralRewardReplayedAfterDeletionChangesNothing(t *testing.T) {
 }
 
 func TestGrantReferralRewardAddsToTopupWithoutAPaymentIntent(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()
@@ -244,7 +244,7 @@ func TestGrantReferralRewardAddsToTopupWithoutAPaymentIntent(t *testing.T) {
 }
 
 func TestGrantReferralRewardRejectsANonPositiveAmount(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	if err := ledger.GrantReferralReward(context.Background(), "u-"+t.Name(), 0, "referral-reward:x"); err == nil {
 		t.Fatal("GrantReferralReward(0) succeeded, want an error")
@@ -253,7 +253,7 @@ func TestGrantReferralRewardRejectsANonPositiveAmount(t *testing.T) {
 
 // Without a key a replayed invitee payment could reward the referrer twice.
 func TestGrantReferralRewardRequiresAKey(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	userID := "u-" + t.Name()
 	seedUser(t, db, userID)
@@ -266,7 +266,7 @@ func TestGrantReferralRewardRequiresAKey(t *testing.T) {
 }
 
 func TestRewardGrantedReportsTheCommittedKey(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	userID := "u-" + t.Name()

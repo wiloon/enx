@@ -9,14 +9,14 @@ import (
 	"enx-api/billing/credit"
 	"enx-api/dictionary"
 	"enx-api/entitlement"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
 )
 
 func TestBillingIsActiveSubscriber(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	for _, status := range []string{"active", "canceled", "none"} {
 		if err := db.Exec("INSERT INTO users (id,accepted_subscription_id) VALUES (?,?)", status, "sub_"+status).Error; err != nil {
 			t.Fatal(err)
@@ -38,7 +38,7 @@ func TestBillingIsActiveSubscriber(t *testing.T) {
 }
 
 func TestBillingTopupBalance(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	for _, a := range []sqlitex.CreditAccount{
 		{UserId: "funded", TopupBalance: 40, UpdatedAt: 1},
 		{UserId: "overdrawn", TopupBalance: -5, UpdatedAt: 1},
@@ -59,7 +59,7 @@ func TestBillingTopupBalance(t *testing.T) {
 }
 
 func TestBillingTrialBalance(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ctx := context.Background()
 	for _, id := range []string{"trialist", "expired", "empty"} {
 		if err := db.Exec("INSERT INTO users (id) VALUES (?)", id).Error; err != nil {
@@ -84,9 +84,9 @@ func TestBillingTrialBalance(t *testing.T) {
 }
 
 func TestBillingTrialBalanceUsesTheHandleItWasBuiltOn(t *testing.T) {
-	first := sqlitextest.Open(t)
+	first := schematest.Open(t)
 	// Open points the global at the handle it opened last.
-	second := sqlitextest.Open(t)
+	second := schematest.Open(t)
 	for db, amount := range map[*gorm.DB]int64{first: 11, second: 22} {
 		if err := db.Exec("INSERT INTO users (id) VALUES ('u1')").Error; err != nil {
 			t.Fatal(err)
@@ -109,9 +109,9 @@ func TestBillingTrialBalanceUsesTheHandleItWasBuiltOn(t *testing.T) {
 }
 
 func TestBillingTopupBalanceUsesTheHandleItWasBuiltOn(t *testing.T) {
-	first := sqlitextest.Open(t)
+	first := schematest.Open(t)
 	// Open points the global at the handle it opened last.
-	second := sqlitextest.Open(t)
+	second := schematest.Open(t)
 	for db, balance := range map[*gorm.DB]int64{first: 11, second: 22} {
 		if err := db.Create(&sqlitex.CreditAccount{UserId: "u1", TopupBalance: balance, UpdatedAt: 1}).Error; err != nil {
 			t.Fatal(err)
@@ -136,9 +136,9 @@ func (noSubscriptions) IsActiveSubscriber(context.Context, string) (bool, error)
 // whatever the top-up pool holds; an expired one counts as nothing, before
 // any sweep.
 func TestBetaPoolDecidesTierAndAIAccessUntilItExpires(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ctx := context.Background()
-	sqlitextest.SeedBetaAccounts(t, db, "beta-debt", "beta-expired", -5, 10)
+	schematest.SeedBetaAccounts(t, db, "beta-debt", "beta-expired", -5, 10)
 	billing := NewBilling(db, noSubscriptions{})
 
 	for user, want := range map[string]struct {
@@ -163,9 +163,9 @@ func TestBetaPoolDecidesTierAndAIAccessUntilItExpires(t *testing.T) {
 // paid) is paid one second before its fixed expiry and free at the expiry
 // second itself, with no sweep in between.
 func TestBetaPoolStopsCountingAtItsExpiryInstant(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ctx := context.Background()
-	expiry, _ := sqlitextest.SeedBetaAccounts(t, db, "beta", "unused", -5, 10)
+	expiry, _ := schematest.SeedBetaAccounts(t, db, "beta", "unused", -5, 10)
 	billing := NewBilling(db, noSubscriptions{})
 
 	for _, c := range []struct {
@@ -185,8 +185,8 @@ func TestBetaPoolStopsCountingAtItsExpiryInstant(t *testing.T) {
 }
 
 func TestFailedBetaReadLeavesTheTierUnknown(t *testing.T) {
-	db := sqlitextest.Open(t)
-	sqlitextest.SeedBetaAccounts(t, db, "u1", "unused", 0, 10)
+	db := schematest.Open(t)
+	schematest.SeedBetaAccounts(t, db, "u1", "unused", 0, 10)
 	boom := errors.New("beta read failed")
 	reads := 0
 	// The top-up read is the first account read; the beta read is the second.

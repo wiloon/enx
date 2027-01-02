@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 
 	"gorm.io/gorm"
 )
@@ -29,7 +29,7 @@ func mustGrantBeta(t *testing.T, db *gorm.DB, userID string, membershipID, amoun
 // current time and a beta expiry an hour after it.
 func betaUser(t *testing.T) (db *gorm.DB, userID string, start, exp time.Time) {
 	t.Helper()
-	db = sqlitextest.Open(t)
+	db = schematest.Open(t)
 	userID = "u-" + t.Name()
 	seedCreditUser(t, db, userID)
 	start = time.Now()
@@ -37,7 +37,7 @@ func betaUser(t *testing.T) (db *gorm.DB, userID string, start, exp time.Time) {
 }
 
 func TestGrantBetaWithoutExpiryCreditsTopup(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	userID := "u-" + t.Name()
 	seedCreditUser(t, db, userID)
 	mustGrantBeta(t, db, userID, 1, 50, time.Now(), nil)
@@ -52,7 +52,7 @@ func TestGrantBetaWithoutExpiryCreditsTopup(t *testing.T) {
 }
 
 func TestGrantBetaWithExpiryCreditsTheBetaPoolAndKeepsTheLaterExpiry(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	userID := "u-" + t.Name()
 	seedCreditUser(t, db, userID)
 	at := time.Now()
@@ -80,7 +80,7 @@ func TestGrantBetaWithExpiryCreditsTheBetaPoolAndKeepsTheLaterExpiry(t *testing.
 }
 
 func TestGrantBetaToASpentPoolTakesTheNewExpiry(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	userID := "u-" + t.Name()
 	seedCreditUser(t, db, userID)
 	start := time.Now()
@@ -146,7 +146,7 @@ func TestSettleAfterTrialAndBetaExpiryWritesOneExpireEach(t *testing.T) {
 }
 
 func TestExpireTrialsForfeitsABetaPoolWithOneRowAndReconciles(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	both, betaOnly := "u-"+t.Name()+"-both", "u-"+t.Name()+"-beta"
 	start := time.Now()
@@ -193,7 +193,7 @@ func TestSettleDrawsTrialThenBetaThenSubscriptionThenTopup(t *testing.T) {
 		{"trial emptied, beta only partly drawn", 8, 0, 3, 10, 10},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db := sqlitextest.Open(t)
+			db := schematest.Open(t)
 			userID := "u-" + t.Name()
 			seedCreditUser(t, db, userID)
 			seedPaidPools(t, db, userID, 10, 10)
@@ -217,7 +217,7 @@ func TestSettleDrawsTrialThenBetaThenSubscriptionThenTopup(t *testing.T) {
 }
 
 func TestSettleOverrunWithBetaOverdrawsTopupOrWritesOffAfterTrial(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	ledger := NewLedger(db)
 	ctx := context.Background()
 	start := time.Now()
@@ -254,7 +254,7 @@ func TestSettleOverrunWithBetaOverdrawsTopupOrWritesOffAfterTrial(t *testing.T) 
 }
 
 func TestSettlePartialBetaSpendRecordsRemainingBalances(t *testing.T) {
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	userID := "u-" + t.Name()
 	seedCreditUser(t, db, userID)
 	seedPaidPools(t, db, userID, 5, 7)

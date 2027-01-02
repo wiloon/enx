@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"enx-api/feedback"
-	sqlitextest "enx-api/schema/schematest"
+	"enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -19,7 +19,7 @@ var base = time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)
 // open is the table under test and the handle of the database it works on.
 func open(t *testing.T) (Table, *gorm.DB) {
 	t.Helper()
-	db := sqlitextest.Open(t)
+	db := schematest.Open(t)
 	return NewTable(db), db
 }
 
@@ -379,9 +379,9 @@ func TestSetArticleChoiceGroupStatusChangesEveryRecordOfThatGroupOnly(t *testing
 }
 
 func TestTableUsesTheHandleItWasBuiltOn(t *testing.T) {
-	first := sqlitextest.Open(t)
+	first := schematest.Open(t)
 	// Open points the global at the handle it opened last.
-	second := sqlitextest.Open(t)
+	second := schematest.Open(t)
 	ctx := context.Background()
 	tbl := NewTable(first)
 
