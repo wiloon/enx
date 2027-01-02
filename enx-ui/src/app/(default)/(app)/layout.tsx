@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect } from 'react'
 import { usePathname } from 'next/navigation'
 import RedirectToSignIn from '@/auth/RedirectToSignIn'
 import { useAuth } from '@/hooks/useAuth'
@@ -8,6 +9,7 @@ import AppShell from '@/components/app/AppShell'
 import ServerLanguageSync from '@/components/site/ServerLanguageSync'
 import { Button } from '@/components/ui/button'
 import { ACCOUNT_DISABLED_MESSAGE } from '@/lib/account'
+import { clearLookupHandoff } from '@/lib/lookupHandoff'
 
 // Shared shell + auth gate for the whole app area (ADR-016): /app, /lookup,
 // /rephrase, /billing, /stats. The marketing pages at "/" stay outside this
@@ -16,6 +18,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, logout } = useAuth()
   const pathname = usePathname()
   const accountDisabled = useAccountDisabled()
+
+  useEffect(() => {
+    if (pathname !== '/lookup') {
+      clearLookupHandoff()
+    }
+  }, [pathname])
 
   if (isLoading) {
     return (

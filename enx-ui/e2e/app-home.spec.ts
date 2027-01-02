@@ -261,12 +261,19 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
     const api = await stubWordLookupApi(page, homeLookupWord)
     await openHome(page, 312, false, true)
 
+    let markNavIntercepted: (() => void) | undefined
+    const navIntercepted = new Promise<void>((resolve) => {
+      markNavIntercepted = resolve
+    })
     let releaseInterruptedNav: (() => void) | undefined
     const pendingNav = new Promise<void>((resolve) => {
       releaseInterruptedNav = resolve
     })
+    let interceptedUrl = ''
     await page.route('**/lookup?*', async (route) => {
-      if (route.request().url().includes('handoff=')) {
+      if (route.request().resourceType() !== 'document') {
+        interceptedUrl = route.request().url()
+        markNavIntercepted?.()
         await pendingNav
         await route.abort().catch(() => {})
         return
@@ -278,15 +285,15 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
       const homeInput = page.getByLabel('Look up a word')
       await homeInput.fill('scratchpad')
       await homeInput.press('Enter')
-      await expect
-        .poll(() =>
-          page.evaluate(() => sessionStorage.getItem('enx-lookup-handoff'))
-        )
-        .not.toBeNull()
+      await navIntercepted
+      expect(new URL(interceptedUrl).searchParams.get('word')).toBe(
+        'scratchpad'
+      )
+      expect(new URL(interceptedUrl).searchParams.has('handoff')).toBe(false)
       expect(api.counts()).toEqual({ lookupCalls: 0, recordCalls: 0 })
 
       // Opening the direct URL interrupts the pending Home navigation while the
-      // stashed handoff is still in sessionStorage.
+      // in-memory handoff is still stashed on Home.
       await page.goto('/lookup?word=scratchpad')
       await expectPrefilledWithoutNewLookup(page, api, 0)
     } finally {

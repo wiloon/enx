@@ -5,8 +5,7 @@ import AppHome from '../page'
 import { apiService } from '@/services/api'
 import { useExtensionStatus } from '@/hooks/useExtensionStatus'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
-import { LOOKUP_HANDOFF_KEY } from '@/lib/lookupHandoff'
-import { withBlockedSessionStorage } from '@/test-utils/blockedStorage'
+import { clearLookupHandoff, consumeLookupHandoff } from '@/lib/lookupHandoff'
 
 const push = jest.fn()
 jest.mock('next/navigation', () => ({
@@ -92,7 +91,7 @@ function renderPage() {
 
 beforeEach(() => {
   jest.clearAllMocks()
-  sessionStorage.clear()
+  clearLookupHandoff()
   Object.assign(auth, {
     isLoaded: true,
     isSignedIn: true,
@@ -608,7 +607,7 @@ it('isolates a populated cache and late dismissal write on account switch', asyn
 })
 
 describe('header word lookup', () => {
-  it('shows the lookup input on a returning user header and hands off on submit without a solid brand button', async () => {
+  it('shows the lookup input on a returning user header and hands off outside the URL without a solid brand button', async () => {
     mockOverview.mockResolvedValue(
       overview({ vocab: { total: 12, mastered: 2 } })
     )
@@ -622,29 +621,10 @@ describe('header word lookup', () => {
     fireEvent.change(input, { target: { value: '  serendipity  ' } })
     fireEvent.submit(form)
 
-    const stashed = JSON.parse(sessionStorage.getItem(LOOKUP_HANDOFF_KEY)!)
-    expect(stashed).toEqual({ word: 'serendipity', token: expect.any(String) })
     expect(push).toHaveBeenCalledTimes(1)
-    expect(push).toHaveBeenCalledWith(
-      `/lookup?word=serendipity&handoff=${encodeURIComponent(stashed.token)}`
-    )
-  })
-
-  it('still navigates to /lookup when reading sessionStorage throws', async () => {
-    mockOverview.mockResolvedValue(
-      overview({ vocab: { total: 12, mastered: 2 } })
-    )
-    renderPage()
-
-    const input = await screen.findByLabelText('Look up a word')
-    const form = input.closest('form')!
-    await withBlockedSessionStorage(() => {
-      fireEvent.change(input, { target: { value: 'serendipity' } })
-      fireEvent.submit(form)
-
-      expect(push).toHaveBeenCalledTimes(1)
-      expect(push).toHaveBeenCalledWith('/lookup?word=serendipity')
-    })
+    expect(push).toHaveBeenCalledWith('/lookup?word=serendipity')
+    expect(consumeLookupHandoff('serendipity')).toBe(true)
+    expect(consumeLookupHandoff('serendipity')).toBe(false)
   })
 
   it('ignores blank and whitespace-only submissions and stays on Home', async () => {
@@ -660,7 +640,7 @@ describe('header word lookup', () => {
     fireEvent.change(input, { target: { value: '   \t  ' } })
     fireEvent.submit(form)
 
-    expect(sessionStorage.getItem(LOOKUP_HANDOFF_KEY)).toBeNull()
+    expect(consumeLookupHandoff('')).toBe(false)
     expect(push).not.toHaveBeenCalled()
   })
 

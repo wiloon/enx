@@ -18,8 +18,8 @@ export default function HomeLookupForm() {
     e.preventDefault()
     const trimmed = word.trim()
     if (!trimmed) return
-    const token = stashLookupHandoff(trimmed)
-    router.push(lookupHref(trimmed, token ?? undefined))
+    stashLookupHandoff(trimmed)
+    router.push(lookupHref(trimmed))
   }
 
   return (

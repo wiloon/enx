@@ -1,5 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { renderWithIntl } from '@/test-utils/intl'
+import {
+  clearLookupHandoff,
+  consumeLookupHandoff,
+  stashLookupHandoff,
+} from '@/lib/lookupHandoff'
 
 // Regression guard (ADR-015 / ADR-016): a signed-out visit to any app-area
 // route must redirect to the dedicated /sign-in route.
@@ -34,6 +39,7 @@ import AppLayout from '../layout'
 
 beforeEach(() => {
   jest.clearAllMocks()
+  clearLookupHandoff()
   mockPathname.mockReturnValue('/app')
   mockAccountDisabled.mockReturnValue(false)
 })
@@ -123,4 +129,19 @@ it('lets review retain its server locale under the app shell', () => {
   renderWithIntl(<AppLayout>review content</AppLayout>, 'zh')
   expect(screen.getByText('review content')).toBeVisible()
   expect(refresh).not.toHaveBeenCalled()
+})
+
+it('clears a pending lookup handoff when navigating away from /lookup, but keeps it for /lookup', () => {
+  mockUseAuth.mockReturnValue({ isAuthenticated: true, isLoading: false })
+  const { rerender } = renderWithIntl(<AppLayout>home</AppLayout>, 'en')
+
+  stashLookupHandoff('scratchpad')
+  mockPathname.mockReturnValue('/words')
+  rerender(<AppLayout>words</AppLayout>)
+  expect(consumeLookupHandoff('scratchpad')).toBe(false)
+
+  stashLookupHandoff('scratchpad')
+  mockPathname.mockReturnValue('/lookup')
+  rerender(<AppLayout>lookup</AppLayout>)
+  expect(consumeLookupHandoff('scratchpad')).toBe(true)
 })

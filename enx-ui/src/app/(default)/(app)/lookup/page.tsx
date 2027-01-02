@@ -9,7 +9,7 @@ import { apiService } from '@/services/api'
 import { useIsAdmin } from '@/hooks/useIsAdmin'
 import { acknowledgeAiNotice, shouldShowAiNotice } from '@/lib/aiNotice'
 import { offersPlans, shownLookupSource } from '@/lib/lookupAnswer'
-import { LOOKUP_HANDOFF_PARAM, consumeLookupHandoff } from '@/lib/lookupHandoff'
+import { clearLookupHandoff, consumeLookupHandoff } from '@/lib/lookupHandoff'
 import {
   canSwitch,
   createLookupFlow,
@@ -102,7 +102,6 @@ function AiFallback({
 export default function WordLookupPage() {
   const searchParams = useSearchParams()
   const urlWord = searchParams?.get('word')?.trim() ?? ''
-  const handoffToken = searchParams?.get(LOOKUP_HANDOFF_PARAM)?.trim() ?? ''
   const [syncedUrlWord, setSyncedUrlWord] = useState(urlWord)
   const [searchWord, setSearchWord] = useState(urlWord)
   if (urlWord !== syncedUrlWord) {
@@ -138,22 +137,14 @@ export default function WordLookupPage() {
   )
 
   useEffect(() => {
-    if (!handoffToken) return
-    const consumed = consumeLookupHandoff(urlWord, handoffToken)
-    if (typeof window !== 'undefined' && window.history?.replaceState) {
-      const nextParams = new URLSearchParams(searchParams?.toString() ?? '')
-      nextParams.delete(LOOKUP_HANDOFF_PARAM)
-      const query = nextParams.toString()
-      window.history.replaceState(
-        window.history.state,
-        '',
-        query ? `/lookup?${query}` : '/lookup'
-      )
+    if (!urlWord) {
+      clearLookupHandoff()
+      return
     }
-    if (consumed) {
+    if (consumeLookupHandoff(urlWord)) {
       void flow.submit(urlWord)
     }
-  }, [urlWord, handoffToken, searchParams, flow])
+  }, [urlWord, flow])
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault()
