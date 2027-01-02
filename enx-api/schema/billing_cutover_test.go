@@ -1,6 +1,7 @@
-package sqlitex
+package schema
 
 import (
+	"enx-api/schema/sqlitefixture"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -22,23 +23,26 @@ func TestBillingMigrationVersionsReturnsIndependentStartupOrder(t *testing.T) {
 }
 
 func TestInitializeBillingSchemaAppliesMigrationsInOrderAndIsIdempotent(t *testing.T) {
-	Init(filepath.Join(t.TempDir(), "billing.db"))
-	if err := InitializeBillingSchema(DB); err != nil {
+	db := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "billing.db"), "")
+	if err := db.AutoMigrate(&User{}, &CreditAccount{}, &CreditTransaction{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := InitializeBillingSchema(db); err != nil {
 		t.Fatal(err)
 	}
 	var versions []string
-	if err := DB.Raw("SELECT version FROM schema_migrations ORDER BY rowid").Scan(&versions).Error; err != nil {
+	if err := db.Raw("SELECT version FROM schema_migrations ORDER BY rowid").Scan(&versions).Error; err != nil {
 		t.Fatal(err)
 	}
 	want := billingMigrationVersions
 	if !reflect.DeepEqual(versions, want) {
 		t.Fatalf("migration order = %v, want %v", versions, want)
 	}
-	if err := InitializeBillingSchema(DB); err != nil {
+	if err := InitializeBillingSchema(db); err != nil {
 		t.Fatal(err)
 	}
 	var after []string
-	if err := DB.Raw("SELECT version FROM schema_migrations ORDER BY rowid").Scan(&after).Error; err != nil {
+	if err := db.Raw("SELECT version FROM schema_migrations ORDER BY rowid").Scan(&after).Error; err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(after, want) {

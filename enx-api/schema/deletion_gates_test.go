@@ -1,6 +1,7 @@
-package sqlitex
+package schema
 
 import (
+	"enx-api/schema/sqlitefixture"
 	"path/filepath"
 	"testing"
 
@@ -26,7 +27,7 @@ func deletionGatesMarked(t *testing.T, db *gorm.DB) bool {
 }
 
 func TestDeletionGatesMigrationCreatesTheGateTableAndRecordsItself(t *testing.T) {
-	db := openFixture(t, filepath.Join(t.TempDir(), "enx.db"), "")
+	db := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "enx.db"), "")
 
 	applied, err := MigrateDeletionGates(db)
 	if err != nil {
@@ -44,11 +45,11 @@ func TestDeletionGatesMigrationCreatesTheGateTableAndRecordsItself(t *testing.T)
 }
 
 func TestDeletionGatesKeepOneGatePerLocalUserWithAKnownState(t *testing.T) {
-	db := openFixture(t, filepath.Join(t.TempDir(), "enx.db"), "")
+	db := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "enx.db"), "")
 	if _, err := MigrateDeletionGates(db); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	execAll(t, db, "INSERT INTO `account_deletion_gates` (`user_id`, `state`, `started_at`, `updated_at`) VALUES ('user_1', 'in_progress', 1, 1)")
+	sqlitefixture.Exec(t, db, "INSERT INTO `account_deletion_gates` (`user_id`, `state`, `started_at`, `updated_at`) VALUES ('user_1', 'in_progress', 1, 1)")
 
 	if err := db.Exec("INSERT INTO `account_deletion_gates` (`user_id`, `state`, `started_at`, `updated_at`) VALUES ('user_1', 'deleted', 2, 2)").Error; err == nil {
 		t.Error("a second gate for user_1 was stored, want one gate per local user")
@@ -59,7 +60,7 @@ func TestDeletionGatesKeepOneGatePerLocalUserWithAKnownState(t *testing.T) {
 }
 
 func TestDeletionGatesMigrationRunsOnlyOnce(t *testing.T) {
-	db := openFixture(t, filepath.Join(t.TempDir(), "enx.db"), "")
+	db := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "enx.db"), "")
 	if _, err := MigrateDeletionGates(db); err != nil {
 		t.Fatalf("first run: %v", err)
 	}
@@ -74,9 +75,9 @@ func TestDeletionGatesMigrationRunsOnlyOnce(t *testing.T) {
 }
 
 func TestAFailedDeletionGatesMigrationLeavesNothingBehind(t *testing.T) {
-	db := openFixture(t, filepath.Join(t.TempDir(), "enx.db"), "")
+	db := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "enx.db"), "")
 	// A stray table of the same name makes the CREATE fail.
-	execAll(t, db, "CREATE TABLE `account_deletion_gates` (`x` text)")
+	sqlitefixture.Exec(t, db, "CREATE TABLE `account_deletion_gates` (`x` text)")
 
 	if _, err := MigrateDeletionGates(db); err == nil {
 		t.Fatal("migrate succeeded over a stray account_deletion_gates table, want an error")

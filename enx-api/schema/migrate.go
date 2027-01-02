@@ -1,11 +1,8 @@
-package sqlitex
+package schema
 
 import (
 	"enx-api/ecdict"
 	zapLog "enx-api/platform/logger"
-	platformsqlitex "enx-api/platform/sqlitex"
-	"enx-api/schema"
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -20,67 +17,30 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-var DB *gorm.DB
-
-// Init opens the database at dbPath with full SQL logging, as tests and
-// tools expect. It panics when initialisation fails, so no caller carries on
-// with a broken database. It returns the handle, which is also stored in DB.
-func Init(dbPath string) *gorm.DB {
-	db, err := InitWithLogLevel(dbPath, "debug")
-	if err != nil {
-		panic(err)
-	}
-	return db
+// Migrate applies startup migrations to an open application database.
+// Startup callers should run CheckBillingSchema before opening the database for writes.
+func Migrate(db *gorm.DB) error {
+	return migrate(db, authSubjectRename{})
 }
 
-// InitWithLogLevel opens the database at dbPath (config db.path), deriving
-// the SQL log level from the application log level (see SQLLogLevel), and
-// migrates it. It returns the handle, which is also stored in DB. An error
-// comes with a nil handle and means the database must not be used: main exits.
-func InitWithLogLevel(dbPath, level string) (*gorm.DB, error) {
-	if err := CheckBillingSchema(dbPath); err != nil {
-		return nil, err
-	}
-	if err := initDatabase(dbPath, level); err != nil {
-		return nil, err
-	}
-	if err := InitializeBillingSchema(DB); err != nil {
-		return nil, err
-	}
-	return DB, nil
-}
-
-func initDatabase(dbPath, level string) error {
-	db, err := platformsqlitex.Open(dbPath, level)
-	if err != nil {
-		// Preserve legacy global DB semantics: mkdir failures keep the prior
-		// handle, while a failed GORM open attempt overwrites DB with the
-		// handle returned by gorm.Open.
-		var dirErr *platformsqlitex.CreateDirError
-		if !errors.As(err, &dirErr) {
-			DB = db
-		}
-		return err
-	}
-	DB = db
-
+func migrate(db *gorm.DB, rename authSubjectRename) error {
 	// ADR-015 (2026-10-20 note §4): users.email and users.name are not
 	// unique. A failure here stops startup before AutoMigrate touches users.
-	if _, err := rebuildUsersWithoutProfileUniqueness(DB); err != nil {
+	if _, err := rebuildUsersWithoutProfileUniqueness(db); err != nil {
 		return err
 	}
 
 	// ADR-036 / #1027: rename users.clerk_user_id to auth_subject before
 	// AutoMigrate, which would otherwise add an empty auth_subject column next
 	// to the old one and re-provision every existing user.
-	if err := migrateAuthSubject(DB); err != nil {
+	if err := rename.run(db); err != nil {
 		return err
 	}
 
 	// ADR-043: rebuild a case-sensitive words table (clearing words and
 	// user_dicts) before AutoMigrate, which can't change a column's
 	// collation and mangles the table when it tries.
-	if err := migrateWordsEnglishNoCase(); err != nil {
+	if err := migrateWordsEnglishNoCase(db); err != nil {
 		zapLog.Errorf("failed to migrate words.english to COLLATE NOCASE: %v", err)
 	}
 
@@ -92,13 +52,13 @@ func initDatabase(dbPath, level string) error {
 	// (Subscription, CreditAccount, ...) silently never gets created. Repair
 	// the known offenders first. (words no longer needs this: the migration
 	// above rebuilds any pre-ADR-043 words table, commented or not.)
-	if err := repairUserDictsTableDDLIfNeeded(); err != nil {
+	if err := repairUserDictsTableDDLIfNeeded(db); err != nil {
 		zapLog.Errorf("failed to repair user_dicts table DDL: %v", err)
 	}
 
 	// #135: AutoMigrate never renames a column; it would add an empty known
 	// next to already_acquainted. So the rename runs first.
-	if err := renameUserDictsKnownColumn(); err != nil {
+	if err := renameUserDictsKnownColumn(db); err != nil {
 		zapLog.Errorf("failed to rename user_dicts.already_acquainted to known: %v", err)
 	}
 
@@ -110,17 +70,16 @@ func initDatabase(dbPath, level string) error {
 		&User{}, &CreditAccount{}, &CreditTransaction{}, &DictionaryQuotaUsage{}, &AICandidate{},
 		&AIEnglishDefinition{},
 		&AnonymousDeviceUsage{}, &AnonymousLookupsDay{}, &ReviewState{}, &ReviewLog{},
-		&BetaProgram{}, &BetaInviteLink{}, &BetaMembership{}, &BetaClaimRecord{}, &schema.WelcomeDelivery{},
-		&schema.WeChatTrialGrant{}, &schema.ReadingPosition{}, &schema.PinnedSentence{}, &schema.RegistrationAttempt{}, &schema.RegistrationConsumption{},
-		&schema.DeletedLogtoSubject{}, &schema.WeChatIdentityDisable{}, &schema.WeChatIdentityBan{}}
-	err = DB.AutoMigrate(models...)
-	if err != nil {
+		&BetaProgram{}, &BetaInviteLink{}, &BetaMembership{}, &BetaClaimRecord{}, &WelcomeDelivery{},
+		&WeChatTrialGrant{}, &ReadingPosition{}, &PinnedSentence{}, &RegistrationAttempt{}, &RegistrationConsumption{},
+		&DeletedLogtoSubject{}, &WeChatIdentityDisable{}, &WeChatIdentityBan{}}
+	if err := db.AutoMigrate(models...); err != nil {
 		return fmt.Errorf("auto-migrate database: %w", err)
 	}
 	// Add the association after creating users with its legacy startup model.
-	identity := &schema.WeChatTrialIdentity{}
-	if !DB.Migrator().HasColumn(identity, "WeChatTrialIdentityHMAC") {
-		if err := DB.Migrator().AddColumn(identity, "WeChatTrialIdentityHMAC"); err != nil {
+	identity := &WeChatTrialIdentity{}
+	if !db.Migrator().HasColumn(identity, "WeChatTrialIdentityHMAC") {
+		if err := db.Migrator().AddColumn(identity, "WeChatTrialIdentityHMAC"); err != nil {
 			return fmt.Errorf("add WeChat trial identity HMAC: %w", err)
 		}
 	}
@@ -128,19 +87,19 @@ func initDatabase(dbPath, level string) error {
 
 	// ADR-059 Decision 5: lookup_events replaced the per-day quota counter.
 	// Pre-launch, so its rows are dropped, not migrated.
-	if err := DB.Migrator().DropTable("dictionary_lookup_quota"); err != nil {
+	if err := db.Migrator().DropTable("dictionary_lookup_quota"); err != nil {
 		zapLog.Errorf("failed to drop dictionary_lookup_quota: %v", err)
 	}
 
 	// ADR-076 Decision 1: feedback replaced page_reports. Pre-launch, so its
 	// rows are dropped, not migrated.
-	if err := DB.Migrator().DropTable("page_reports"); err != nil {
+	if err := db.Migrator().DropTable("page_reports"); err != nil {
 		zapLog.Errorf("failed to drop page_reports: %v", err)
 	}
 
 	// One-time data migration: existing users (created before email verification was added)
 	// should be treated as already verified, so set their status to 'active'.
-	if result := DB.Model(&User{}).Where("status = ''").Update("status", "active"); result.Error != nil {
+	if result := db.Model(&User{}).Where("status = ''").Update("status", "active"); result.Error != nil {
 		zapLog.Errorf("failed to migrate existing user status: %v", result.Error)
 	} else if result.RowsAffected > 0 {
 		zapLog.Infof("migrated %d existing users to active status", result.RowsAffected)
@@ -151,25 +110,25 @@ func initDatabase(dbPath, level string) error {
 	// -- backfill them to created_at so they sort correctly in
 	// reader.ReaderDocuments.ListDocuments (ORDER BY updated_at DESC) instead of all
 	// bunching at the bottom.
-	if result := DB.Exec("UPDATE reader_documents SET updated_at = created_at WHERE updated_at = 0"); result.Error != nil {
+	if result := db.Exec("UPDATE reader_documents SET updated_at = created_at WHERE updated_at = 0"); result.Error != nil {
 		zapLog.Errorf("failed to backfill reader_documents.updated_at: %v", result.Error)
 	} else if result.RowsAffected > 0 {
 		zapLog.Infof("backfilled updated_at for %d existing reader_documents rows", result.RowsAffected)
 	}
 
-	if err := cleanCachedEcdictPhonetics(); err != nil {
+	if err := cleanCachedEcdictPhonetics(db); err != nil {
 		zapLog.Errorf("failed to repair cached ECDICT phonetics: %v", err)
 	}
-	return nil
+	return InitializeBillingSchema(db)
 }
 
 // cleanCachedEcdictPhonetics applies ecdict.CleanPhonetic to the words rows
 // cached before that repair existed, which still carry ECDICT's corrupted
 // long schwa (`ju:ni'v\\:sәli`). Only rows containing a backslash are read,
 // so once they are repaired this is a single query that finds nothing.
-func cleanCachedEcdictPhonetics() error {
+func cleanCachedEcdictPhonetics(db *gorm.DB) error {
 	var rows []Word
-	if err := DB.Select("id", "pronunciation").
+	if err := db.Select("id", "pronunciation").
 		Where("instr(pronunciation, ?) > 0", `\`).Find(&rows).Error; err != nil {
 		return err
 	}
@@ -179,7 +138,7 @@ func cleanCachedEcdictPhonetics() error {
 		if clean == *w.Pronunciation {
 			continue
 		}
-		if err := DB.Model(&Word{}).Where("id = ?", w.Id).
+		if err := db.Model(&Word{}).Where("id = ?", w.Id).
 			UpdateColumn("pronunciation", clean).Error; err != nil {
 			return err
 		}
@@ -196,9 +155,9 @@ func cleanCachedEcdictPhonetics() error {
 // repairWordsTableDDLIfNeeded: glebarez AutoMigrate mis-parses the commented
 // DDL when it rebuilds the table ("table user_dicts__temp has no column named
 // 1"), which aborts AutoMigrate before the billing models are reached.
-func repairUserDictsTableDDLIfNeeded() error {
+func repairUserDictsTableDDLIfNeeded(db *gorm.DB) error {
 	var createSQL string
-	if err := DB.Raw(`SELECT sql FROM sqlite_master WHERE type='table' AND name='user_dicts'`).Scan(&createSQL).Error; err != nil {
+	if err := db.Raw(`SELECT sql FROM sqlite_master WHERE type='table' AND name='user_dicts'`).Scan(&createSQL).Error; err != nil {
 		return err
 	}
 	if createSQL == "" || !strings.Contains(createSQL, "--") {
@@ -206,7 +165,7 @@ func repairUserDictsTableDDLIfNeeded() error {
 	}
 
 	zapLog.Info("repairing user_dicts table DDL (strip inline SQL comments for AutoMigrate)")
-	return DB.Transaction(func(tx *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
 		steps := []string{
 			`CREATE TABLE user_dicts__clean (
 				user_id TEXT NOT NULL,
@@ -242,25 +201,12 @@ func repairUserDictsTableDDLIfNeeded() error {
 // renameUserDictsKnownColumn renames user_dicts.already_acquainted to known
 // in place (#135). The 0/1 values stay as they are: GORM reads them as a bool.
 // A fresh database, or one already renamed, is left untouched.
-func renameUserDictsKnownColumn() error {
-	if !DB.Migrator().HasColumn("user_dicts", "already_acquainted") {
+func renameUserDictsKnownColumn(db *gorm.DB) error {
+	if !db.Migrator().HasColumn("user_dicts", "already_acquainted") {
 		return nil
 	}
 	zapLog.Info("renaming user_dicts.already_acquainted to known")
-	return DB.Exec(`ALTER TABLE user_dicts RENAME COLUMN already_acquainted TO known`).Error
-}
-
-// WithoutLoggedValues returns db whose SQL log shows its statements with `?`
-// in place of every bound value, for writes of personal data such as a
-// user's email, name or avatar URL.
-func WithoutLoggedValues(db *gorm.DB) *gorm.DB {
-	return platformsqlitex.WithoutLoggedValues(db)
-}
-
-// SQLLogLevel maps the application log level to GORM's. Every statement is
-// traced only at debug; otherwise GORM reports slow queries and errors.
-func SQLLogLevel(level string) logger.LogLevel {
-	return platformsqlitex.SQLLogLevel(level)
+	return db.Exec(`ALTER TABLE user_dicts RENAME COLUMN already_acquainted TO known`).Error
 }
 
 // wordsEnglishNoCase recognises a words table whose english column already
@@ -276,9 +222,9 @@ var wordsEnglishNoCase = regexp.MustCompile("(?i)`?english`?[^,]*COLLATE NOCASE"
 // other table is left alone. This only ever touches the application
 // database: ECDICT is a separate, read-only file. A fresh database, or one
 // already migrated, is left untouched.
-func migrateWordsEnglishNoCase() error {
+func migrateWordsEnglishNoCase(db *gorm.DB) error {
 	var ddl string
-	if err := DB.Raw(`SELECT sql FROM sqlite_master WHERE type='table' AND name='words'`).Scan(&ddl).Error; err != nil {
+	if err := db.Raw(`SELECT sql FROM sqlite_master WHERE type='table' AND name='words'`).Scan(&ddl).Error; err != nil {
 		return err
 	}
 	if ddl == "" || wordsEnglishNoCase.MatchString(ddl) {
@@ -286,13 +232,13 @@ func migrateWordsEnglishNoCase() error {
 	}
 
 	var words, reviews int64
-	DB.Raw(`SELECT count(*) FROM words`).Scan(&words)
-	if DB.Migrator().HasTable("user_dicts") {
-		DB.Raw(`SELECT count(*) FROM user_dicts`).Scan(&reviews)
+	db.Raw(`SELECT count(*) FROM words`).Scan(&words)
+	if db.Migrator().HasTable("user_dicts") {
+		db.Raw(`SELECT count(*) FROM user_dicts`).Scan(&reviews)
 	}
 	zapLog.Warnf("ADR-043: rebuilding words with english COLLATE NOCASE; clearing %d words and %d user_dicts rows", words, reviews)
 
-	return DB.Transaction(func(tx *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
 		if tx.Migrator().HasTable("user_dicts") {
 			if err := tx.Exec(`DELETE FROM user_dicts`).Error; err != nil {
 				return err

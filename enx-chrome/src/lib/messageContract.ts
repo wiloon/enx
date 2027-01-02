@@ -11,7 +11,6 @@
 // name lists, which exist so a test can compare them with the listeners.
 
 import type { AuthSessionView, AuthorizationOutcome } from '@/lib/auth/types'
-import type { ApiRequestResult } from '@/background/background'
 import type { DiscoveredFrame } from '@/lib/documentDiscovery'
 import type { AnonymousLookup } from '@/lib/anonymousLookup'
 import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
@@ -34,6 +33,7 @@ import type { ResumeOpenResult } from '@/lib/readingPositionResume'
 import type { PreferenceChanges, PreferencesResult } from '@/lib/serverPreferences'
 import type { SessionLossCause } from '@/lib/signedOut'
 import type {
+  ApiRequestResult,
   BackgroundResponse,
   ReadingAnchor,
   ReadingStatsDelta,
