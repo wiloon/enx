@@ -12,12 +12,18 @@ on:
     paths:
       - 'enx-ui/**'
       - 'enx-api/config.toml'
+      # enx-ui's reviewBucket.test.ts loads these two to catch drift.
+      - 'enx-chrome/src/lib/dictionaryPrefixes.ts'
+      - 'enx-chrome/src/lib/wordHighlight.ts'
       - '.github/workflows/enx-ui-ci.yml'
   push:
     branches: [main]
     paths:
       - 'enx-ui/**'
       - 'enx-api/config.toml'
+      # enx-ui's reviewBucket.test.ts loads these two to catch drift.
+      - 'enx-chrome/src/lib/dictionaryPrefixes.ts'
+      - 'enx-chrome/src/lib/wordHighlight.ts'
       - '.github/workflows/enx-ui-ci.yml'
 
 permissions:

@@ -123,6 +123,22 @@ func (t tx) AddLog(l review.Log) error {
 	}).Error
 }
 
+func (s Store) ReadAnswerCount(ctx context.Context, userID string, from, until time.Time) (int, error) {
+	return countAnswers(s.db.WithContext(ctx), userID, from, until)
+}
+
+func (t tx) CountAnswers(userID string, from, until time.Time) (int, error) {
+	return countAnswers(t.db, userID, from, until)
+}
+
+func countAnswers(db *gorm.DB, userID string, from, until time.Time) (int, error) {
+	var count int64
+	err := db.Model(&sqlitex.ReviewLog{}).
+		Where("user_id = ? AND source = ? AND at >= ? AND at < ?", userID, review.SourceReview, from.UnixMilli(), until.UnixMilli()).
+		Count(&count).Error
+	return int(count), err
+}
+
 func (t tx) LiveWord(wordID string) (bool, error) {
 	var n int64
 	err := t.db.Raw(`SELECT COUNT(1) FROM words WHERE id = ? AND deleted_at IS NULL`, wordID).Scan(&n).Error

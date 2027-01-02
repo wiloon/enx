@@ -11,7 +11,6 @@
 // name lists, which exist so a test can compare them with the listeners.
 
 import type { AuthSessionView, AuthorizationOutcome } from '@/lib/auth/types'
-import type { ApiRequestResult } from '@/background/background'
 import type { DiscoveredFrame } from '@/lib/documentDiscovery'
 import type { AnonymousLookup } from '@/lib/anonymousLookup'
 import type { ExplanationLanguage } from '@/lib/assumedExplanationLanguage'
@@ -34,6 +33,7 @@ import type { ResumeOpenResult } from '@/lib/readingPositionResume'
 import type { PreferenceChanges, PreferencesResult } from '@/lib/serverPreferences'
 import type { SessionLossCause } from '@/lib/signedOut'
 import type {
+  ApiRequestResult,
   BackgroundResponse,
   ReadingAnchor,
   ReadingStatsDelta,
@@ -157,6 +157,7 @@ export interface BackgroundExchanges {
     BackgroundResponse
   >
   getSentencePinSession: Exchange<ByType<'getSentencePinSession'>, SentencePinSession | null>
+  listSentencePinIds: Exchange<ByType<'listSentencePinIds', { binding: string }>, string[] | null>
   pinSentence: Exchange<
     ByType<
       'pinSentence',
@@ -165,6 +166,7 @@ export interface BackgroundExchanges {
         sentence: string
         requestId: string
         binding: string
+        occurredAt?: number
       }
     >,
     SentencePinReply
@@ -667,7 +669,7 @@ export interface ReadingDocument {
 
 export type SentencePinSession = { owner: string; binding: string }
 export type SentencePinReply =
-  | { ok: true; pinId: string; excerpt?: true }
+  | { ok: true; pinId: string; excerpt?: true; positionFailed?: true }
   | { ok: false; code: 'pin-limit' | 'write-failed' | 'disabled' | 'unavailable' | 'signed-out' }
 
 // --- A request's name and its response -------------------------------------
@@ -709,6 +711,7 @@ export const BACKGROUND_MESSAGE_NAMES = [
   'openSentencePanel',
   'locateSentence',
   'getSentencePinSession',
+  'listSentencePinIds',
   'pinSentence',
   'pinnedExcerptResult',
   'pinnedExcerptInvalidated',

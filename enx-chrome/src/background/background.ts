@@ -14,6 +14,7 @@ import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import { createErrorReporter } from '@/lib/errorReporting'
 import { readThemePreference } from '@/config/preferences'
 import { writeThemePreference } from './themePreferenceWriter'
+import { createBackgroundMessageDispatcher } from './messageDispatcher'
 import {
   refreshPopupPolicy,
   refreshThemePolicy,
@@ -95,6 +96,7 @@ import type { AuthSessionUpdatedMessage } from '@/lib/messageContract'
 import { selectWorkerAuth } from '@/lib/auth/selectWorkerAuth'
 import { config } from '@/config/env'
 import {
+  ApiRequestResult,
   LatestPageWordLookup,
   PendingSentenceContext,
   SentenceWordGloss,
@@ -508,6 +510,8 @@ const senderPanelTab = (sender: chrome.runtime.MessageSender) =>
     ? panelTabIdFromUrl(sender.url)
     : undefined
 
+const pinnedSentencesPath = '/api/pinned-sentences'
+
 const canUseOwningPanel = async (
   tabId: number,
   sender: chrome.runtime.MessageSender
@@ -641,41 +645,6 @@ authAdapter.registerSessionChangeListener({
       })
   },
 })
-
-export type ApiRequestResult = {
-  success: boolean
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  data?: any
-  error?: string
-  sessionExpired?: boolean
-  // The forced replay carried a freshly minted token and still got a 401
-  // (#686): the account session is left alone.
-  sessionUnverified?: boolean
-  // With sessionUnverified: the account generation the request ran under,
-  // so the side panel can tell at delivery whether the account has changed.
-  accountGeneration?: number
-  // HTTP status of a failed response (undefined for network-level failures
-  // that never got a response at all). Lets callers distinguish billing
-  // errors -- 402 insufficient AI credit, 429 daily dictionary quota
-  // exceeded -- from a generic failure, so the UI can point the user at
-  // /billing instead of just showing "translation failed" (TASK-SPEC
-  // §4.1/§4.2, Phase 4).
-  status?: number
-  // The failed response's own `code`, when enx-api gave one. The 429s are
-  // told apart by it, not by status (ADR-060 Decision 4): too_many_requests
-  // (request rate limit), lookup_quota_exceeded, trial_limit_day/_minute,
-  // rate_limited (AI lookups).
-  code?: string
-  // The failed response said `upgrade: true`: a free user's quota refusal
-  // (lib/rateLimit.ts).
-  upgrade?: true
-  // Retry-After, in milliseconds, when the response carried one.
-  retryAfterMs?: number
-  // fetch itself failed, so there was no response at all.
-  networkError?: boolean
-  // A scoped request lost its initiating account or session.
-  fenced?: true
-}
 
 // The session flags a message handler passes on from a failed request, so
 // the surface that asked can show the sign-in prompt or fence the reply.
@@ -1025,7 +994,7 @@ export const makeApiRequest = async (
       assertCurrent()
       if (privateRequest) report(data === undefined ? 'malformed JSON' : 'HTTP success')
       else console.log('API response data:', data)
-      return { success: true, data }
+      return { success: true, data, ...(privateRequest && { status: response.status }) }
     }
   } catch (error) {
     if (privateRequest) {
@@ -1473,11 +1442,45 @@ chrome.action.onClicked.addListener(async tab => {
   }
 })
 
+export const backgroundMessageDispatcher = createBackgroundMessageDispatcher({
+  getOneWord: request =>
+    handleGetOneWord(
+      request.word,
+      request.refresh === true,
+      asExplanationLanguage(request.explanationLanguage)
+    ),
+  prefetchDefinitions: async request => {
+    await ensureAssumedLanguage()
+    await definitionPrefetcher.prefetch(
+      Array.isArray(request.words) ? request.words : []
+    )
+    return { success: true }
+  },
+  getReviewWords: () => handleGetReviewWords(),
+  markKnown: request => handleMarkKnown(request.word, request.userId),
+  recordWordLookup: request => handleRecordWordLookup(request.wordId || ''),
+  recordPageWordLookup: (request, sender) =>
+    handleRecordPageWordLookup(
+      sender.tab?.id,
+      request.word || '',
+      request.ecp,
+      request.reread
+    ),
+  // The side panel makes its word cards in this language (ADR-138).
+  getExplanationLanguage: async () => {
+    await ensureAssumedLanguage()
+    return {
+      success: true,
+      explanationLanguage: assumedExplanationLanguage,
+    }
+  },
+})
+
 // Handle messages from content scripts and popup. Only the type is logged:
 // the bodies carry sentence text and page addresses, which stay out of logs.
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  const messageType = request?.type || request?.action
-  console.log('Background received message:', messageType)
+  console.log('Background received message:', request?.type || request?.action)
+  const messageType = request.type || request.action
 
   // Trigger path③ (spec §3.2): chrome.sidePanel.open() only works inside the
   // user gesture that Chrome forwards with a content-script runtime.sendMessage,
@@ -1485,26 +1488,29 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   // synchronously, before handleAsync()'s storage writes -- rather than inside
   // handleOpenSentencePanel. Its outcome is awaited later via this promise.
   const sentencePanelOpening =
-    (request.type || request.action) === 'openSentencePanel'
+    messageType === 'openSentencePanel'
       ? openSentencePanelForGesture(sender.tab?.id, sender.tab?.splitViewId)
       : undefined
 
   // Handle async responses
   const handleAsync = async () => {
     try {
-      switch (request.type || request.action) {
+      const dispatched = backgroundMessageDispatcher.dispatch(
+        messageType,
+        request,
+        sender
+      )
+      if (dispatched.handled) {
+        return await dispatched.response
+      }
+
+      switch (messageType) {
         case 'refreshPopupPolicy':
           return await refreshPopupPolicy()
         case 'refreshThemePolicy':
           return await refreshThemePolicy()
         case 'setThemePreference':
           return await writeThemePreference(request.record)
-        case 'getOneWord':
-          return await handleGetOneWord(
-            request.word,
-            request.refresh === true,
-            asExplanationLanguage(request.explanationLanguage)
-          )
 
         // ADR-095: the content script asks which mode it reads in.
         case 'learningAccess': {
@@ -1579,13 +1585,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           })
         }
 
-        case 'prefetchDefinitions':
-          await ensureAssumedLanguage()
-          await definitionPrefetcher.prefetch(
-            Array.isArray(request.words) ? request.words : []
-          )
-          return { success: true }
-
         case 'panelAccountFreshness':
           return {
             sessionLost: accountSession.sessionLost(),
@@ -1600,17 +1599,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           await accountSignedOut()
           return { success: true }
 
-        case 'getReviewWords':
-          return await handleGetReviewWords()
-
         case 'GET_POPUP_SUMMARY':
           return await handleGetPopupSummary()
-
-        case 'markKnown':
-          return await handleMarkKnown(request.word, request.userId)
-
-        case 'recordWordLookup':
-          return await handleRecordWordLookup(request.wordId || '')
 
         case 'locateSentence': {
           const tabId = senderPanelTab(sender)
@@ -1655,22 +1645,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             request.source
           )
 
-        case 'recordPageWordLookup':
-          return await handleRecordPageWordLookup(
-            sender.tab?.id,
-            request.word || '',
-            request.ecp,
-            request.reread
-          )
-
-        // The side panel makes its word cards in this language (ADR-138).
-        case 'getExplanationLanguage':
-          await ensureAssumedLanguage()
-          return {
-            success: true,
-            explanationLanguage: assumedExplanationLanguage,
-          }
-
         case 'recordReadingPosition': {
           if (!readingPositionsEnabled()) return { ok: false, code: 'disabled' }
           const { owner, positionSession: binding } = request
@@ -1706,6 +1680,24 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             : null
         }
 
+        case 'listSentencePinIds': {
+          if (!pinnedSentencesEnabled() || !request.binding) return null
+          const delivery = capturePositionDelivery(request.binding)
+          const tabId = senderPanelTab(sender)
+          if (tabId === undefined || !(await canUseOwningPanel(tabId, sender))) return null
+          const owner = await delivery.subject()
+          if (!owner) return null
+
+          const current = delivery.current
+          const result = await makeApiRequest(pinnedSentencesPath, {
+            method: 'GET', cache: 'no-store',
+          }, { current, gatewayRetry: false, privateRequest: { owner, route: 'pinned-sentences' } })
+          const pins = result.data?.pins
+          if (!current() || !result.success || result.status !== 200 || !Array.isArray(pins)) return null
+          const ids = pins.map(pin => pin?.id)
+          return ids.every(isServerPinId) ? ids : null
+        }
+
         case 'pinSentence': {
           if (!pinnedSentencesEnabled()) return { ok: false, code: 'disabled' }
           const delivery = capturePositionDelivery(request.binding)
@@ -1722,7 +1714,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           // After admission the binding follows the login across a token refresh.
           // makeApiRequest waits for session sync before sending or applying a reply.
           const current = delivery.current
-          const result = await makeApiRequest('/api/pinned-sentences', {
+          const result = await makeApiRequest(pinnedSentencesPath, {
             method: 'POST',
             body: JSON.stringify({
               requestId: request.requestId,
@@ -1735,16 +1727,35 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           if (!result.success || !isServerPinId(id)) {
             return { ok: false, code: result.status === 409 && result.code === 'pin-limit' ? 'pin-limit' : 'write-failed' }
           }
+          const { binding, occurredAt } = request
+          // The POST must replay the original capture. Only the position uses
+          // the time of the pin, so the server can order it against lookups.
+          const position = readingPositionsEnabled() && occurredAt !== undefined
+            ? readingPositions.record({
+                owner,
+                positionSession: binding,
+                current,
+                subject: () => settledPositionSubject(binding),
+              }, source.bookKey, { ...source.anchor, occurredAt }, 'immediate')
+            : undefined
           const reader = source.readerExcerpt
-          if (reader && reader.binding === request.binding &&
-              await settledPositionSubject(request.binding) === owner) {
+          let excerpt: true | undefined
+          if (reader && reader.binding === binding && await settledPositionSubject(binding) === owner) {
             const { documentId, frameId } = request.source
             const started = await sendToTab(tabId, {
               action: 'beginPinnedExcerpt', source: reader, key: request.requestId,
             }, { documentId, frameId }).catch(() => false)
-            if (started === true && current()) return { ok: true, pinId: id, excerpt: true }
+            if (started === true && current()) excerpt = true
           }
-          return { ok: true, pinId: id }
+          const written = await position
+          if (written && (!current() || (!written.ok && written.code === 'signed-out'))) {
+            return { ok: false, code: 'signed-out' }
+          }
+          return {
+            ok: true, pinId: id,
+            ...(excerpt && { excerpt }),
+            ...(written?.ok === false && { positionFailed: true }),
+          }
         }
 
         case 'pinnedExcerptResult': {
@@ -1929,10 +1940,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         default:
           return {
             success: false,
-            error: 'Unknown action: ' + (request.type || request.action),
+            error: 'Unknown action: ' + messageType,
           }
       }
     } catch (error) {
+      if (messageType === 'listSentencePinIds') {
+        swlog('pinned-sentences: list request failed')
+        return null
+      }
       if (messageType === 'pinSentence') {
         swlog('pinned-sentences: request failed')
         return { ok: false, code: 'write-failed' }
@@ -2493,7 +2508,7 @@ export const handleGetReviewWords = async () => {
 }
 
 // Handle mark word as known
-const handleMarkKnown = async (word: string, userId: number) => {
+const handleMarkKnown = async (word: string, userId?: number) => {
   if (!word) {
     console.error('handleMarkKnown: Missing word', { word })
     return { success: false, error: 'Missing word' }

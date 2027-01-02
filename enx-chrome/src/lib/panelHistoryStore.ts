@@ -193,6 +193,19 @@ function patchRetainedEntries(
     : { ...state, entries, cleared }
 }
 
+function confirmedPin(entry: PanelEntry, tabId: number, login: SentencePinSession) {
+  if (entry.kind !== 'sentence' || entry.sourceClaimOrder === undefined ||
+      entry.source?.tabId !== tabId || entry.source.owner !== login.owner) return
+  const pin = entry.pin
+  if (pin?.request.binding !== login.binding || !pin.reply?.ok || !isServerPinId(pin.reply.pinId)) return
+  return {
+    claim: entry.sourceClaimOrder,
+    pinId: pin.reply.pinId,
+    requestId: pin.request.requestId,
+    startedAt: pin.startedAt,
+  }
+}
+
 const expireCleared = (
   state: StoredPanelHistory,
   now: number
@@ -979,6 +992,44 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
     /** Mount / timer sweep: persists timed-out cards as error (Decision 5). */
     sweep: (tabId: number) => transact(tabId, state => ({ state })),
 
+    refreshSentencePins: async (
+      tabId: number,
+      login: SentencePinSession,
+      session: () => Promise<SentencePinSession | null>,
+      list: (binding: string) => Promise<string[] | null | undefined>
+    ) => {
+      // Take the snapshot under the same lock as save, Clear and Undo.
+      const { state } = await transact(tabId, state => ({ state }))
+      const captured = new Map(
+        [...state.entries, ...(state.cleared?.entries ?? [])].flatMap(entry => {
+          const pin = confirmedPin(entry, tabId, login)
+          return pin ? [[pin.claim, pin] as const] : []
+        })
+      )
+      if (!captured.size) return
+      const ids = await list(login.binding).catch(() => null)
+      if (!Array.isArray(ids) || !ids.every(isServerPinId)) return
+      const present = new Set(ids)
+      await transact(tabId, (state, _now, current) => {
+        if (current?.binding !== login.binding || current.owner !== login.owner) return { state }
+        return {
+          state: patchRetainedEntries(state, entries => {
+            let changed = false
+            const reconciled = entries.map(entry => {
+              const pin = confirmedPin(entry, tabId, login)
+              if (!pin || present.has(pin.pinId)) return entry
+              const before = captured.get(pin.claim)
+              if (before?.requestId !== pin.requestId || before.startedAt !== pin.startedAt ||
+                  before.pinId !== pin.pinId) return entry
+              changed = true
+              return { ...entry, pin: undefined }
+            })
+            return changed ? reconciled : entries
+          }),
+        }
+      }, session)
+    },
+
     saveSentencePin: async (
       tabId: number,
       id: string,
@@ -988,6 +1039,7 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
       allocateId: () => string,
       send: (request: NonNullable<SentenceEntry['pin']>['request']) => Promise<SentencePinReply | undefined>
     ) => {
+      const occurredAt = deps.now()
       let pending: Promise<SentencePinReply | undefined> | undefined
       let attempt: NonNullable<SentenceEntry['pin']> | undefined
       await transact(tabId, (state, now, login) => {
@@ -1000,12 +1052,16 @@ export function createPanelHistoryStore(deps: PanelHistoryStoreDeps) {
         const previous = card.pin?.request.binding === binding ? card.pin : undefined
         if (previous?.reply?.ok ||
             (previous && !previous.reply && now < previous.startedAt + timeoutMs)) return { state }
-        const request = previous?.request ?? {
-          type: 'pinSentence',
-          source: { ...source, ...capture },
-          sentence: card.sentence,
-          binding,
-          requestId: allocateId(),
+        const request = {
+          ...(previous?.request ?? {
+            type: 'pinSentence' as const,
+            source: { ...source, ...capture },
+            sentence: card.sentence,
+            binding,
+            requestId: allocateId(),
+          }),
+          // A retained request can predate the dedicated action timestamp.
+          occurredAt: previous?.request.occurredAt ?? previous?.startedAt ?? occurredAt,
         }
         attempt = { request, startedAt: now }
         return {

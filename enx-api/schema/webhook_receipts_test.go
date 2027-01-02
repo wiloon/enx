@@ -1,6 +1,7 @@
-package sqlitex
+package schema
 
 import (
+	"enx-api/schema/sqlitefixture"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -27,7 +28,7 @@ func webhookReceiptsMarked(t *testing.T, db *gorm.DB) bool {
 }
 
 func TestWebhookReceiptsMigrationCreatesTheReceiptTablesAndRecordsItself(t *testing.T) {
-	db := openFixture(t, filepath.Join(t.TempDir(), "enx.db"), "")
+	db := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "enx.db"), "")
 
 	applied, err := MigrateWebhookReceipts(db)
 	if err != nil {
@@ -45,7 +46,7 @@ func TestWebhookReceiptsMigrationCreatesTheReceiptTablesAndRecordsItself(t *test
 }
 
 func TestWebhookReceiptsMigrationRunsOnlyOnce(t *testing.T) {
-	db := openFixture(t, filepath.Join(t.TempDir(), "enx.db"), "")
+	db := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "enx.db"), "")
 	if _, err := MigrateWebhookReceipts(db); err != nil {
 		t.Fatalf("first run: %v", err)
 	}
@@ -60,9 +61,9 @@ func TestWebhookReceiptsMigrationRunsOnlyOnce(t *testing.T) {
 }
 
 func TestAFailedWebhookReceiptsMigrationLeavesNothingBehind(t *testing.T) {
-	db := openFixture(t, filepath.Join(t.TempDir(), "enx.db"), "")
+	db := sqlitefixture.Open(t, filepath.Join(t.TempDir(), "enx.db"), "")
 	// A stray table of the same name makes the second CREATE fail.
-	execAll(t, db, "CREATE TABLE `stripe_webhook_events` (`x` text)")
+	sqlitefixture.Exec(t, db, "CREATE TABLE `stripe_webhook_events` (`x` text)")
 
 	if _, err := MigrateWebhookReceipts(db); err == nil {
 		t.Fatal("migrate succeeded over a stray stripe_webhook_events table, want an error")

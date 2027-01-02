@@ -2,6 +2,7 @@ package sqlitex
 
 import (
 	"bytes"
+	"enx-api/schema/sqlitefixture"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -22,9 +23,18 @@ func runInitWithLogLevel(t *testing.T, path, level string) (*gorm.DB, error) {
 	got, err := InitWithLogLevel(path, level)
 	opened := DB
 	if opened != nil && opened != previous {
-		t.Cleanup(func() { closeDB(t, opened) })
+		t.Cleanup(func() { sqlitefixture.Close(t, opened) })
 	}
 	return got, err
+}
+
+func mustInitWithLogLevel(t *testing.T, path string) *gorm.DB {
+	t.Helper()
+	db, err := runInitWithLogLevel(t, path, "error")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db
 }
 
 func captureStartupLogs(t *testing.T) *bytes.Buffer {
@@ -52,10 +62,10 @@ func TestInitWithLogLevel_ReopensHistoricalTablesOnBillingCompatibleDB(t *testin
 			`CREATE UNIQUE INDEX idx_users_email ON users(email)`,
 			`INSERT INTO users (id, clerk_user_id, name, email, status) VALUES ('u1', 'sub_alice', 'Alice', 'shared@example.com', '')`,
 			`DROP TABLE user_dicts`,
-			commentedUserDictsDDL,
+			sqlitefixture.CommentedUserDictsDDL,
 			`INSERT INTO user_dicts (user_id, word_id, query_count, already_acquainted, created_at, updated_at) VALUES ('u1', 'w1', 3, 1, 100, 200)`,
 			`DROP TABLE reader_documents`,
-			legacyReaderDocumentsDDL,
+			sqlitefixture.LegacyReaderDocumentsDDL,
 			`INSERT INTO reader_documents (id, user_id, content, created_at, expires_at) VALUES ('doc-1', 'u1', 'legacy content', 1000, 2000)`,
 			`INSERT INTO words (id, english, pronunciation, created_at, updated_at) VALUES ('w1', 'universally', 'ju:ni''v\\:sәli', 1, 1)`,
 			`CREATE TABLE dictionary_lookup_quota (user_id TEXT, date TEXT, count INTEGER)`,
@@ -105,10 +115,10 @@ func TestInitWithLogLevel_ReopensHistoricalTablesOnBillingCompatibleDB(t *testin
 		if db.Migrator().HasColumn("user_dicts", "already_acquainted") || !db.Migrator().HasColumn("user_dicts", "known") {
 			t.Fatal("user_dicts column was not migrated to known")
 		}
-		assertCommentedUserDictRowPreserved(t, db)
+		sqlitefixture.AssertCommentedUserDictRowPreserved(t, db)
 
 		// AutoMigrate adds reader_documents.updated_at (default:0) and startup backfills it to created_at.
-		assertReaderDocumentUpdatedAt(t, db, "doc-1", 1000)
+		sqlitefixture.AssertReaderDocumentUpdatedAt(t, db, "doc-1", 1000)
 
 		// Post-AutoMigrate drops and ECDICT phonetic repair.
 		for _, dropped := range []string{"dictionary_lookup_quota", "page_reports"} {
@@ -129,7 +139,7 @@ func TestInitWithLogLevel_ReopensHistoricalTablesOnBillingCompatibleDB(t *testin
 		path := initializedDatabase(t)
 		execOnFile(t, path,
 			`DROP TABLE user_dicts`,
-			uncommentedAlreadyAcquaintedUserDictsDDL,
+			sqlitefixture.UncommentedAlreadyAcquaintedUserDictsDDL,
 			`INSERT INTO user_dicts VALUES ('u1','w1',3,1,100,200), ('u1','w2',1,0,100,200)`,
 		)
 
@@ -140,7 +150,7 @@ func TestInitWithLogLevel_ReopensHistoricalTablesOnBillingCompatibleDB(t *testin
 		if !db.Migrator().HasColumn("user_dicts", "known") {
 			t.Fatal("user_dicts.known column missing after rename")
 		}
-		assertRenamedUserDictRows(t, db)
+		sqlitefixture.AssertRenamedUserDictRows(t, db)
 	})
 
 	t.Run("rebuilds case-sensitive words table", func(t *testing.T) {
@@ -159,12 +169,7 @@ func TestInitWithLogLevel_ReopensHistoricalTablesOnBillingCompatibleDB(t *testin
 		if err != nil {
 			t.Fatalf("InitWithLogLevel: %v", err)
 		}
-		if !englishNoCase.MatchString(wordsDDL(t)) {
-			t.Fatalf("words not rebuilt with COLLATE NOCASE: %s", wordsDDL(t))
-		}
-		if w, u := count(t, "words"), count(t, "user_dicts"); w != 0 || u != 0 {
-			t.Fatalf("after NOCASE rebuild: %d words, %d user_dicts; want both cleared", w, u)
-		}
+		sqlitefixture.AssertWordsNoCaseRebuild(t, db)
 		var sub string
 		if err := db.Raw(`SELECT auth_subject FROM users WHERE id = 'u1'`).Scan(&sub).Error; err != nil {
 			t.Fatal(err)
@@ -188,7 +193,7 @@ func TestInitWithLogLevel_PreCutoverRefusalPreservesHandleBytesAndLogs(t *testin
 
 	// Refusal: pre-cutover billing schema fails before opening the file for writes.
 	legacyPath := filepath.Join(t.TempDir(), "legacy.db")
-	execOnFile(t, legacyPath, append(legacyStatements(t, "schema.sql"), legacyStatements(t, "subscribed.sql")...)...)
+	execOnFile(t, legacyPath, legacySQL(t, "schema.sql"), legacySQL(t, "subscribed.sql"))
 
 	original := DB
 	sentinel := &gorm.DB{}
@@ -222,13 +227,13 @@ func TestInitWithLogLevel_FreshStartupPersistsBillingVersionsInLiteralOrderAndRe
 	}
 	gotFirst := querySchemaMigrationVersions(t, first)
 	if !reflect.DeepEqual(gotFirst, want) {
-		closeDB(t, first)
+		sqlitefixture.Close(t, first)
 		t.Fatalf("fresh schema_migrations = %v, want %v", gotFirst, want)
 	}
 	// Close before the reopen so the second startup is not a second connection
 	// on the same file. runInitWithLogLevel still closes this handle if a
 	// query fails before this line.
-	closeDB(t, first)
+	sqlitefixture.Close(t, first)
 
 	second, err := runInitWithLogLevel(t, path, "error")
 	if err != nil {
@@ -257,7 +262,7 @@ func TestInitWithLogLevel_AutoMigrateFailureAbortsBeforeSubsequentWrites(t *test
 	got, err := InitWithLogLevel(path, "error")
 	opened := DB
 	if opened != nil && opened != previous {
-		closeDB(t, opened)
+		sqlitefixture.Close(t, opened)
 	}
 	if err == nil || !strings.Contains(err.Error(), "auto-migrate database") {
 		t.Fatalf("InitWithLogLevel = %v, want auto-migrate database error", err)
@@ -266,7 +271,7 @@ func TestInitWithLogLevel_AutoMigrateFailureAbortsBeforeSubsequentWrites(t *test
 		t.Fatalf("InitWithLogLevel returned handle %p on AutoMigrate failure, want nil", got)
 	}
 
-	inspect := openFixture(t, path, "")
+	inspect := sqlitefixture.Open(t, path, "")
 
 	for _, table := range []string{"dictionary_lookup_quota", "page_reports"} {
 		if !inspect.Migrator().HasTable(table) {
@@ -280,7 +285,7 @@ func TestInitWithLogLevel_AutoMigrateFailureAbortsBeforeSubsequentWrites(t *test
 	if status != "" {
 		t.Errorf("users.status = %q, want empty (backfill must not run)", status)
 	}
-	assertReaderDocumentUpdatedAt(t, inspect, "doc-1", 0)
+	sqlitefixture.AssertReaderDocumentUpdatedAt(t, inspect, "doc-1", 0)
 	var pron string
 	if err := inspect.Raw(`SELECT pronunciation FROM words WHERE id = 'w1'`).Scan(&pron).Error; err != nil {
 		t.Fatal(err)
@@ -322,5 +327,17 @@ func TestInitWithLogLevel_PostMigrationWriteFailureLogsAndContinuesToReaderBackf
 	if status != "" {
 		t.Fatalf("users.status = %q, want empty after rejected update", status)
 	}
-	assertReaderDocumentUpdatedAt(t, db, "doc-1", 1000)
+	sqlitefixture.AssertReaderDocumentUpdatedAt(t, db, "doc-1", 1000)
+}
+
+func TestInitWithLogLevel_BillingInitializationFailureAbortsStartup(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "billing.db")
+	// Preflight admits databases without tables. The view then causes the
+	// webhook receipt migration to fail when it tries to create that table.
+	execOnFile(t, path, `CREATE VIEW stripe_webhook_events AS SELECT 1 AS id`)
+
+	db, err := runInitWithLogLevel(t, path, "error")
+	if db != nil || err == nil || !strings.Contains(err.Error(), "stripe_webhook_events") {
+		t.Fatalf("InitWithLogLevel = (%p, %v), want nil DB and billing initialization error", db, err)
+	}
 }

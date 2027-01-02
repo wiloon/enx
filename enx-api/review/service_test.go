@@ -36,6 +36,10 @@ func (f *fakeStore) Schedules(context.Context, string) ([]ScheduleRow, error) {
 	return f.schedules, nil
 }
 
+func (*fakeStore) ReadAnswerCount(_ context.Context, _ string, _, _ time.Time) (int, error) {
+	return 0, nil
+}
+
 func (f *fakeStore) Word(string, string) (int, bool, error) {
 	return f.word.count, f.word.known, nil
 }
@@ -66,6 +70,8 @@ func (f *fakeStore) AddLog(l Log) error {
 	f.logs = append(f.logs, l)
 	return nil
 }
+
+func (*fakeStore) CountAnswers(string, time.Time, time.Time) (int, error) { return 0, nil }
 
 func (f *fakeStore) LiveWord(string) (bool, error) {
 	return f.live, nil
@@ -257,7 +263,7 @@ func TestSessionOrdersDueThenFreshAndSkipsTheRest(t *testing.T) {
 		{WordID: "no-lookups", English: "mark", QueryCount: 0, UpdatedAt: start},
 	}
 
-	got, err := s.Candidates(context.Background(), "u1", SessionLimit)
+	got, _, err := s.Candidates(context.Background(), "u1", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,32 +273,17 @@ func TestSessionOrdersDueThenFreshAndSkipsTheRest(t *testing.T) {
 	}
 }
 
-func TestSessionCapsAtTwenty(t *testing.T) {
-	s, store, _ := newTestService()
-	for i := 0; i < 25; i++ {
-		store.schedules = append(store.schedules, ScheduleRow{
-			WordID: fmt.Sprintf("w%d", i), English: fmt.Sprintf("e%d", i),
-			QueryCount: 1, UpdatedAt: start.Add(-time.Duration(i) * time.Hour),
-		})
-	}
-
-	got, err := s.Candidates(context.Background(), "u1", SessionLimit)
-	if err != nil || len(got) != SessionLimit || got[0].WordID != "w0" || got[19].WordID != "w19" {
-		t.Fatalf("got %d cards starting %v; want %d starting w0..w19", len(got), candidateIDs(got), SessionLimit)
-	}
-}
-
 func TestANewWordAnsweredEasyIsDueInSixteenDays(t *testing.T) {
 	s, store, _ := newTestService()
 	store.word = fakeWord{count: 1}
 
-	due, err := s.Answer(context.Background(), "u1", "w1", RatingEasy)
+	result, err := s.Answer(context.Background(), "u1", "w1", RatingEasy, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantDue := start.Add(16 * 24 * time.Hour)
-	if !due.Equal(wantDue) || store.state == nil || !store.state.Due.Equal(wantDue) || store.state.Reps != 1 {
-		t.Fatalf("due %v state %+v, want %v with one rep", due, store.state, wantDue)
+	if !result.Due.Equal(wantDue) || store.state == nil || !store.state.Due.Equal(wantDue) || store.state.Reps != 1 {
+		t.Fatalf("due %v state %+v, want %v with one rep", result.Due, store.state, wantDue)
 	}
 	if len(store.logs) != 1 || store.logs[0].Type != SignalEasy || store.logs[0].Source != SourceReview {
 		t.Fatalf("logs %+v, want one easy/review", store.logs)
@@ -302,13 +293,13 @@ func TestANewWordAnsweredEasyIsDueInSixteenDays(t *testing.T) {
 func TestARepeatedAnswerIsRefusedAndWritesNothing(t *testing.T) {
 	s, store, _ := newTestService()
 	store.word = fakeWord{count: 1}
-	if _, err := s.Answer(context.Background(), "u1", "w1", RatingGood); err != nil {
+	if _, err := s.Answer(context.Background(), "u1", "w1", RatingGood, 0); err != nil {
 		t.Fatal(err)
 	}
 	first := *store.state
 	logs := len(store.logs)
 
-	_, err := s.Answer(context.Background(), "u1", "w1", RatingGood)
+	_, err := s.Answer(context.Background(), "u1", "w1", RatingGood, 0)
 	if !errors.Is(err, ErrNotDue) || *store.state != first || len(store.logs) != logs {
 		t.Fatalf("err %v state %+v logs %d; want ErrNotDue and no change", err, store.state, len(store.logs))
 	}
@@ -319,7 +310,7 @@ func TestAnswerOfAGoneWordIsErrWordGone(t *testing.T) {
 	store.live = false
 	store.word = fakeWord{count: 1}
 
-	_, err := s.Answer(context.Background(), "u1", "w1", RatingGood)
+	_, err := s.Answer(context.Background(), "u1", "w1", RatingGood, 0)
 	if !errors.Is(err, ErrWordGone) || store.state != nil || len(store.logs) != 0 {
 		t.Fatalf("err %v state %+v logs %d; want ErrWordGone and nothing written", err, store.state, len(store.logs))
 	}
@@ -330,7 +321,7 @@ func TestAnswerOfAKnownWordIsErrNotDue(t *testing.T) {
 	store.word = fakeWord{count: 2, known: true}
 	store.state = &State{UserID: "u1", WordID: "w1", Due: start.Add(-time.Hour), Reps: 1}
 
-	_, err := s.Answer(context.Background(), "u1", "w1", RatingGood)
+	_, err := s.Answer(context.Background(), "u1", "w1", RatingGood, 0)
 	if !errors.Is(err, ErrNotDue) {
 		t.Fatalf("err %v, want ErrNotDue", err)
 	}

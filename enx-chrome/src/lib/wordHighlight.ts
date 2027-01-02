@@ -1,5 +1,7 @@
 import { WordData } from '@/types'
-import { wordBeforeEnDash } from '@/lib/dictionaryPrefixes'
+// Relative, not '@/': enx-ui's reviewBucket.test.ts loads this file under its own
+// Jest config, where '@/' is enx-ui/src. A type-only '@/' import is erased.
+import { wordBeforeEnDash } from './dictionaryPrefixes'
 
 // What a highlightable "word" is and which review-stage underline it gets
 // (ADR-011 Decision 1 / E1), shared by the page (WordProcessor) and the Side

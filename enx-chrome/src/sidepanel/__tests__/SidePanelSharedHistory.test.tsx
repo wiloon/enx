@@ -382,6 +382,89 @@ describe('SidePanel shared history (ADR-090)', () => {
     return held
   }
 
+  const reopenForPinRefresh = async (clearBeforeEntry = false) => {
+    const saved = holdFirstPinReply()
+    const first = await mountLoadedSentence()
+    fireEvent.click(await pinButton(first.root))
+    await act(async () => saved.resolve({ ok: true, pinId: serverPinId }))
+    const panel = within(first.root)
+    expect(await panel.findByRole('button', { name: 'Pinned' })).toBeDisabled()
+    if (clearBeforeEntry) {
+      fireEvent.click(panel.getByTestId('sidepanel-clear-all'))
+      await panel.findByTestId('sidepanel-undo-clear')
+    }
+    first.unmount()
+
+    const listing = deferred<unknown>()
+    const send = mockSendMessage.getMockImplementation()!
+    mockSendMessage.mockImplementation(message => message.type === 'listSentencePinIds'
+      ? listing.promise : send(message))
+    const reopened = mountPanel()
+    await waitFor(() => expect(mockSendMessage).toHaveBeenCalledWith({
+      type: 'listSentencePinIds', binding: 'login',
+    }))
+    return { ...reopened, listing }
+  }
+
+  it('retires a removed pin and uses a fresh request ID on the next save', async () => {
+    const { root, listing } = await reopenForPinRefresh()
+    await act(async () => listing.resolve([]))
+    fireEvent.click(await pinButton(root))
+    expect(await within(root).findByRole('button', { name: 'Pinned' })).toBeDisabled()
+    const [original, savedAgain] = pinRequests()
+    expect(savedAgain.source).toEqual(original.source)
+    expect(savedAgain.requestId).not.toBe(original.requestId)
+  })
+
+  it.each([null, { pins: [] }, ['invalid']])('preserves Pinned on an unusable list reply (%j)', async reply => {
+    const { root, listing } = await reopenForPinRefresh()
+    await act(async () => listing.resolve(reply))
+    expect(await within(root).findByRole('button', { name: 'Pinned' })).toBeDisabled()
+  })
+
+  it.each([true, false])('reconciles the Undo card when Clear precedes entry=%s', async clearBeforeEntry => {
+    const { root, listing } = await reopenForPinRefresh(clearBeforeEntry)
+    const panel = within(root)
+    if (!clearBeforeEntry) {
+      fireEvent.click(await panel.findByTestId('sidepanel-clear-all'))
+    }
+    const undo = await panel.findByTestId('sidepanel-undo-clear')
+    if (clearBeforeEntry) fireEvent.click(undo)
+    await act(async () => listing.resolve([]))
+    if (!clearBeforeEntry) fireEvent.click(undo)
+    expect(await pinButton(root)).toBeEnabled()
+  })
+
+  it('keeps a newer confirmed save when an older refresh finishes', async () => {
+    const { listing } = await reopenForPinRefresh()
+    const secondListing = deferred<unknown>()
+    const send = mockSendMessage.getMockImplementation()!
+    mockSendMessage.mockImplementation(message => message.type === 'listSentencePinIds'
+      ? secondListing.promise : send(message))
+    const second = mountPanel()
+    await within(second.root).findByRole('button', { name: 'Pinned' })
+    await act(async () => secondListing.resolve([]))
+    fireEvent.click(await pinButton(second.root))
+    const pinned = await within(second.root).findByRole('button', { name: 'Pinned' })
+    await act(async () => listing.resolve([]))
+    expect(pinned).toBeInTheDocument()
+    expect(pinned).toBeDisabled()
+  })
+
+  it('keeps confirmed history when the login is invalidated before the refresh returns', async () => {
+    const { root, listing } = await reopenForPinRefresh()
+    const send = mockSendMessage.getMockImplementation()!
+    mockSendMessage.mockImplementation(async message => message.type === 'getSentencePinSession' ? null : send(message))
+    await act(async () => {
+      await chrome.storage.session.set({ [READING_SESSION_KEY]: null })
+      listing.resolve([])
+    })
+    expect(within(root).getByText('Pinning is unavailable for this sentence.')).toBeVisible()
+    expect(sessionBag[HISTORY_KEY]).toMatchObject({
+      entries: [{ pin: { reply: { ok: true, pinId: serverPinId } } }],
+    })
+  })
+
   it('waits for the current login before showing pin controls or feedback', async () => {
     process.env.VITE_PINNED_SENTENCES_ENABLED = 'true'
     const initial = deferred<SentencePinSession>()
@@ -435,6 +518,18 @@ describe('SidePanel shared history (ADR-090)', () => {
     expect(pinRequests()).toHaveLength(1)
   })
 
+  it('keeps the card Pinned and reports a position-only failure', async () => {
+    process.env.VITE_READING_POSITIONS_ENABLED = 'true'
+    const held = holdFirstPinReply()
+    const { root } = await mountLoadedSentence()
+    fireEvent.click(await pinButton(root))
+    await act(async () => held.resolve({ ok: true, pinId: serverPinId, positionFailed: true }))
+    const panel = within(root)
+    expect(await panel.findByRole('button', { name: 'Pinned' })).toBeDisabled()
+    expect(panel.getByRole('status')).toHaveTextContent('Could not update the reading position.')
+    expect(pinRequests()).toHaveLength(1)
+  })
+
   it.each(['unusable reply', 'abandoned request', 'new source claim'])(
     'shares one retained save and handles a %s',
     async recovery => {
@@ -449,7 +544,11 @@ describe('SidePanel shared history (ADR-090)', () => {
       })
       expect(pinRequests()).toHaveLength(1)
       const [original] = pinRequests()
-      expect(original).toMatchObject({ source: sentenceSource(locateSentence), requestId: expect.any(String) })
+      expect(original).toMatchObject({
+        source: sentenceSource(locateSentence),
+        requestId: expect.any(String),
+        occurredAt: expect.any(Number),
+      })
       expect(await within(second.root).findByRole('button', { name: 'Pinning…' })).toBeDisabled()
       first.unmount()
       second.unmount()
