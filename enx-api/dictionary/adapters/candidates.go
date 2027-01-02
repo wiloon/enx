@@ -7,7 +7,7 @@ import (
 
 	"enx-api/dictionary"
 	"enx-api/repo"
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"

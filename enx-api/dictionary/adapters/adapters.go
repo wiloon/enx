@@ -18,7 +18,7 @@ import (
 	"enx-api/platform/logger"
 	"enx-api/preferences"
 	"enx-api/repo"
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 
 	"gorm.io/gorm"
 )

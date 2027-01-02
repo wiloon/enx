@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 
 	"gorm.io/gorm"
 )

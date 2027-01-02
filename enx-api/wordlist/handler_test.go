@@ -11,7 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"enx-api/dictionary"
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 )
 
 func init() {
