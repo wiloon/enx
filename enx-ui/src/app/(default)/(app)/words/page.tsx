@@ -121,7 +121,19 @@ export default function WordListPage() {
     },
     onSuccess: async (english) => {
       // Cancel any in-flight list fetch started before the DELETE so its late
-      // response cannot put the deleted word back into the cache.
+      // response cannot put the deleted word back into the cache. Restart any
+      // active uncached view whose initial fetch was cancelled so it does not
+      // stay idle without data.
+      const uncachedFetchingKeys = queryClient
+        .getQueryCache()
+        .findAll({
+          queryKey: ['word-list'],
+          type: 'active',
+          fetchStatus: 'fetching',
+        })
+        .filter((query) => query.state.data === undefined)
+        .map((query) => query.queryKey)
+
       await queryClient.cancelQueries({ queryKey: ['word-list'] })
       // Drop the word from every cached filter and search, so no other view
       // of the list still shows it.
@@ -129,6 +141,13 @@ export default function WordListPage() {
         { queryKey: ['word-list'] },
         (cached) => cached && withoutWord(cached, english)
       )
+      for (const queryKey of uncachedFetchingKeys) {
+        void queryClient.refetchQueries({
+          queryKey,
+          exact: true,
+          type: 'active',
+        })
+      }
     },
   })
 

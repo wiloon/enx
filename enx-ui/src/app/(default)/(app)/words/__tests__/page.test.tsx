@@ -533,6 +533,43 @@ describe('removing a word', () => {
     await finishMark({ success: false, error: 'Failed to mark word' })
     expect(screen.getByRole('alert')).toHaveTextContent('Failed to mark word')
   })
+
+  it('loads an uncached filter view opened while a DELETE is pending after the delete succeeds', async () => {
+    const finishRemove = holdNextRemove()
+    renderPage()
+
+    await clickRemove('ephemeral')
+    await act(() => jest.advanceTimersByTimeAsync(5_000))
+    expect(mockRemove).toHaveBeenCalledTimes(1)
+
+    const finishStaleLearning = holdNext<unknown>(mockList)
+    fireEvent.click(screen.getByRole('button', { name: 'Learning' }))
+    await waitFor(() =>
+      expect(mockList).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: 'learning' })
+      )
+    )
+
+    mockList.mockResolvedValue({
+      success: true,
+      data: { total: 1, words: [entry({ english: 'meticulous' })] },
+    })
+
+    await finishRemove({ success: true })
+    await finishStaleLearning({
+      success: true,
+      data: {
+        total: 2,
+        words: [
+          entry({ english: 'ephemeral' }),
+          entry({ english: 'meticulous' }),
+        ],
+      },
+    })
+
+    await waitFor(() => expect(listed()).toEqual(['meticulous']))
+    expect(screen.getByText('1 word')).toBeInTheDocument()
+  })
 })
 
 describe('marking a word known', () => {
