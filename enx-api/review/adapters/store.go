@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"enx-api/review"
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"

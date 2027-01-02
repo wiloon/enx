@@ -16,6 +16,7 @@ import (
 	"enx-api/repo"
 	"enx-api/review"
 	reviewadapters "enx-api/review/adapters"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 	"enx-api/wordlist"
 
@@ -31,7 +32,7 @@ func setupSessionDB(t *testing.T) {
 func seedLiveWord(t *testing.T, id, english, chinese string) {
 	t.Helper()
 	ch, pr := chinese, "pron"
-	if err := sqlitex.DB.Create(&sqlitex.Word{
+	if err := sqlitex.DB.Create(&schema.Word{
 		Id: id, English: english, Chinese: &ch, Pronunciation: &pr, CreatedAt: 1, UpdatedAt: 1,
 	}).Error; err != nil {
 		t.Fatal(err)
@@ -63,14 +64,14 @@ func TestSessionIncludesADueLapsedWordAndLeavesCountsAlone(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := sqlitex.DB.Create(&sqlitex.ReviewState{
+	if err := sqlitex.DB.Create(&schema.ReviewState{
 		UserID: "u1", WordID: "w-lapse", Stability: 1, Difficulty: 5, Phase: 2,
 		Due: at.Add(-time.Hour).UnixMilli(), LastReview: at.Add(-48 * time.Hour).UnixMilli(),
 		Reps: 1, Lapses: 1, LastLapseAt: ptr(at.Add(-48 * time.Hour).UnixMilli()),
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := sqlitex.DB.Create(&sqlitex.DictionaryQuotaUsage{
+	if err := sqlitex.DB.Create(&schema.DictionaryQuotaUsage{
 		UserID: "u1", UTCDay: at.UTC().Format("2006-01-02"), Used: 7,
 	}).Error; err != nil {
 		t.Fatal(err)
@@ -96,7 +97,7 @@ func TestSessionIncludesADueLapsedWordAndLeavesCountsAlone(t *testing.T) {
 	if err := sqlitex.DB.Where("user_id = ? AND word_id = ?", "u1", "w-lapse").First(&ud).Error; err != nil || ud.QueryCount != 4 {
 		t.Fatalf("query count %+v, want 4 unchanged", ud)
 	}
-	var quota sqlitex.DictionaryQuotaUsage
+	var quota schema.DictionaryQuotaUsage
 	if err := sqlitex.DB.Where("user_id = ?", "u1").First(&quota).Error; err != nil || quota.Used != 7 {
 		t.Fatalf("quota %+v, want used 7", quota)
 	}
@@ -126,7 +127,7 @@ func TestChineseSessionRefillsAfterAnUnrenderableDueWord(t *testing.T) {
 		}
 	}
 	for i, id := range []string{"w0", "w1"} {
-		if err := sqlitex.DB.Create(&sqlitex.ReviewState{
+		if err := sqlitex.DB.Create(&schema.ReviewState{
 			UserID: "u1", WordID: id, Due: at.Add(time.Duration(i-2) * time.Hour).UnixMilli(),
 		}).Error; err != nil {
 			t.Fatal(err)
@@ -241,7 +242,7 @@ func TestAnswerThroughTheStoreSchedulesEasyInSixteenDays(t *testing.T) {
 	// A second answer while not due is refused and writes no second log.
 	w2 := serve(t, h, "u1", http.MethodPost, "/api/me/review/answers", `{"wordId":"w1","rating":"easy"}`)
 	var logs int64
-	sqlitex.DB.Model(&sqlitex.ReviewLog{}).Count(&logs)
+	sqlitex.DB.Model(&schema.ReviewLog{}).Count(&logs)
 	if w2.Code != http.StatusConflict || logs != 1 {
 		t.Fatalf("retry status %d logs %d; want 409 and one log", w2.Code, logs)
 	}
@@ -255,7 +256,7 @@ func seedReviewQueue(t *testing.T, at time.Time, size int) {
 		id := fmt.Sprintf("w%d", i)
 		seedLiveWord(t, id, id, "释义")
 		stamp := at.Add(-time.Duration(i) * time.Minute).UnixMilli()
-		if err := sqlitex.DB.Create(&sqlitex.UserDict{
+		if err := sqlitex.DB.Create(&schema.UserDict{
 			UserId: "u1", WordId: id, QueryCount: 1, CreatedAt: stamp, UpdatedAt: stamp,
 		}).Error; err != nil {
 			t.Fatal(err)
@@ -274,7 +275,7 @@ func postRating(t *testing.T, r http.Handler, wordID string) (int, map[string]an
 
 func assertReviewWrites(t *testing.T, wordID string, want int64) {
 	t.Helper()
-	for _, model := range []any{&sqlitex.ReviewState{}, &sqlitex.ReviewLog{}} {
+	for _, model := range []any{&schema.ReviewState{}, &schema.ReviewLog{}} {
 		var count int64
 		if err := sqlitex.DB.Model(model).Where("user_id = ? AND word_id = ?", "u1", wordID).Count(&count).Error; err != nil || count != want {
 			t.Fatalf("%T for %s: count %d, want %d, error %v", model, wordID, count, want, err)

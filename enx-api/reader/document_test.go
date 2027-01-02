@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -579,7 +580,7 @@ func TestPurgeExpiredDeletesOnlyExpiredAcrossUsers(t *testing.T) {
 func countDocuments(t *testing.T, userID string) int64 {
 	t.Helper()
 	var count int64
-	if err := testDB.Model(&sqlitex.ReaderDocument{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
+	if err := testDB.Model(&schema.ReaderDocument{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
 		t.Fatalf("count reader_documents: %v", err)
 	}
 	return count
@@ -588,7 +589,7 @@ func countDocuments(t *testing.T, userID string) int64 {
 func documentExists(t *testing.T, id string) bool {
 	t.Helper()
 	var count int64
-	if err := testDB.Model(&sqlitex.ReaderDocument{}).Where("id = ?", id).Count(&count).Error; err != nil {
+	if err := testDB.Model(&schema.ReaderDocument{}).Where("id = ?", id).Count(&count).Error; err != nil {
 		t.Fatalf("check reader_documents existence: %v", err)
 	}
 	return count > 0
