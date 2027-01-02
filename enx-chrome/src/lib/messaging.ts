@@ -34,6 +34,12 @@ export interface PageSendFailure {
   extensionUpdated?: boolean
 }
 
+// A type predicate keeps `!response` from narrowing a generic indexed response
+// type to `NonNullable<...>`, which TypeScript rejects as assignable back to
+// `BackgroundResponseOf<Request>`.
+const isPresentResponse = <T>(response: T | undefined): response is T =>
+  Boolean(response)
+
 // From a content script. Never rejects: a script cut off by an extension
 // update gets `extensionUpdated: true` (lib/extensionContext.ts).
 export const sendToBackgroundFromPage = <Request extends BackgroundRequest>(
@@ -62,15 +68,15 @@ export const sendToBackgroundFromPage = <Request extends BackgroundRequest>(
         runtime.sendMessage<Request, BackgroundResponseOf<Request> | undefined>(
           request,
           response => {
-            if (!response) {
-              resolve(
-                isExtensionContextInvalidated(runtime.lastError?.message)
-                  ? extensionUpdated
-                  : noResponse
-              )
+            if (isPresentResponse<BackgroundResponseOf<Request>>(response)) {
+              resolve(response)
               return
             }
-            resolve(response)
+            resolve(
+              isExtensionContextInvalidated(runtime.lastError?.message)
+                ? extensionUpdated
+                : noResponse
+            )
           }
         )
       } catch (error) {
