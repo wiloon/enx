@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   useInfiniteQuery,
   useQueryClient,
@@ -28,12 +28,11 @@ import type {
   WordListStatus,
 } from '@/types'
 import PageHeader from '@/components/app/PageHeader'
+import UndoRemoveNotice from '@/components/app/UndoRemoveNotice'
+import { useUndoableRemove } from '@/hooks/useUndoableRemove'
 import { unwrap } from '@/lib/apiResult'
 
 const PAGE_SIZE = 50
-// How long a removed word can still be brought back with Undo before the
-// removal is sent to the server.
-const UNDO_MS = 5000
 
 const FILTERS: { value: WordListStatus; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -100,69 +99,76 @@ export default function WordListPage() {
   const [sort, setSort] = useState<WordListSort>('recent')
   const [search, setSearch] = useState('')
   const q = useDebounced(search.trim(), 300)
-  // The word the user just removed: hidden from the list while the Undo
-  // offer is open.
-  const [pending, setPending] = useState<string | null>(null)
   const [marking, setMarking] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
+  const [markError, setMarkError] = useState<string | null>(null)
   const queryClient = useQueryClient()
 
-  // Sends the removal. If the server refuses, the word shows up again.
-  const commit = useCallback(
-    async (english: string) => {
-      const settle = () =>
-        setPending((current) => (current === english ? null : current))
+  const {
+    offer,
+    isHidden,
+    remove: startRemove,
+    undo,
+    error: removeError,
+    clearError: clearRemoveError,
+  } = useUndoableRemove({
+    scope: 'word-list',
+    commit: async (english) => {
       const resp = await apiService.removeMyWord(english)
-      if (!resp.success) {
-        setActionError(resp.error || 'Failed to remove the word')
-        settle()
-        return
-      }
+      return resp.success
+        ? { ok: true }
+        : { ok: false, error: resp.error || 'Failed to remove the word' }
+    },
+    onSuccess: async (english) => {
+      // Cancel any in-flight list fetch started before the DELETE so its late
+      // response cannot put the deleted word back into the cache. Restart any
+      // active uncached view whose initial fetch was cancelled so it does not
+      // stay idle without data.
+      const uncachedFetchingKeys = queryClient
+        .getQueryCache()
+        .findAll({
+          queryKey: ['word-list'],
+          type: 'active',
+          fetchStatus: 'fetching',
+        })
+        .filter((query) => query.state.data === undefined)
+        .map((query) => query.queryKey)
+
+      await queryClient.cancelQueries({ queryKey: ['word-list'] })
       // Drop the word from every cached filter and search, so no other view
       // of the list still shows it.
       queryClient.setQueriesData<InfiniteData<WordListData>>(
         { queryKey: ['word-list'] },
         (cached) => cached && withoutWord(cached, english)
       )
-      settle()
+      for (const queryKey of uncachedFetchingKeys) {
+        void queryClient.refetchQueries({
+          queryKey,
+          exact: true,
+          type: 'active',
+        })
+      }
     },
-    [queryClient]
-  )
-
-  useEffect(() => {
-    if (!pending) return
-    const timer = setTimeout(() => commit(pending), UNDO_MS)
-    return () => clearTimeout(timer)
-  }, [pending, commit])
-
-  // Leaving the page ends the undo offer, not the removal.
-  const pendingRef = useRef(pending)
-  useEffect(() => {
-    pendingRef.current = pending
-  }, [pending])
-  useEffect(
-    () => () => {
-      if (pendingRef.current) commit(pendingRef.current)
-    },
-    [commit]
-  )
+  })
 
   const remove = (english: string) => {
-    setActionError(null)
-    if (pending && pending !== english) commit(pending)
-    setPending(english)
+    setMarkError(null)
+    startRemove(english, english)
   }
+
+  const actionError = removeError ?? markError
 
   // Sets the word to the state the menu item names. The request is
   // idempotent (#133), and the answer says where the word ended up.
   const setKnown = async (english: string, known: boolean) => {
-    setActionError(null)
+    setMarkError(null)
+    clearRemoveError()
     setMarking(english)
     const resp = await apiService.setWordKnown(english, known)
     setMarking(null)
     if (!resp.success || !resp.data) {
-      setActionError(resp.error || 'Failed to mark the word')
+      clearRemoveError()
+      setMarkError(resp.error || 'Failed to mark the word')
       return
     }
     const nowKnown = resp.data.Known
@@ -209,12 +215,14 @@ export default function WordListPage() {
     },
   })
 
-  const words = (data?.pages.flatMap((p) => p.words) ?? []).filter(
-    (w) => w.english !== pending
-  )
+  const allWords = data?.pages.flatMap((p) => p.words) ?? []
+  const words = allWords.filter((w) => !isHidden(w.english))
   const loadedTotal = data?.pages[0]?.total
+  const hiddenCount = allWords.length - words.length
   const total =
-    loadedTotal === undefined ? undefined : loadedTotal - (pending ? 1 : 0)
+    loadedTotal === undefined
+      ? undefined
+      : Math.max(0, loadedTotal - hiddenCount)
   const now = new Date()
 
   return (
@@ -314,24 +322,7 @@ export default function WordListPage() {
         </div>
       )}
 
-      {pending && (
-        <div
-          role="status"
-          className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-sm items-center justify-between gap-3 rounded-md border border-border bg-background px-4 py-2 text-sm shadow-lg"
-        >
-          <span className="min-w-0 truncate">
-            Removed <span className="font-medium">{pending}</span>
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setPending(null)}
-          >
-            Undo
-          </Button>
-        </div>
-      )}
+      <UndoRemoveNotice offer={offer} onUndo={undo} />
     </div>
   )
 }
