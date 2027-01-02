@@ -22,9 +22,16 @@ test.describe('saved links desktop', { tag: '@signed-in' }, () => {
   skipWithoutLogin(test)
 
   test.beforeEach(async ({ page }) => {
-    const me = { id: 'saved-reader', name: 'Saved Reader', email: 'reader@example.com', status: 'active' }
+    const me = {
+      id: 'saved-reader',
+      name: 'Saved Reader',
+      email: 'reader@example.com',
+      status: 'active',
+    }
     await page.route('**/api/me', (route) => route.fulfill({ json: me }))
-    await page.route('**/api/version', (route) => route.fulfill({ json: { version: 'e2e' } }))
+    await page.route('**/api/version', (route) =>
+      route.fulfill({ json: { version: 'e2e' } })
+    )
   })
 
   test('renders clickable rows, quiet delete icon, local English date, truncation and alignment', async ({
