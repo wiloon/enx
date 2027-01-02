@@ -16,14 +16,11 @@ import (
 	sqlitextest "enx-api/schema/schematest"
 
 	"github.com/golang-jwt/jwt/v5"
+	"gorm.io/gorm"
 )
 
-func TestAdminRouteUsesCutoverReader(t *testing.T) {
-	jwks := clerktest.NewEnv(t)
-	cfg := config.Default()
-	cfg.Clerk = jwks.Config()
-	cfg.Admin.AuthSubjects = []string{adminSub}
-
+func openCutoverReaderDB(t *testing.T) *gorm.DB {
+	t.Helper()
 	db := sqlitextest.Open(t)
 	if _, err := schema.MigrateSubscriptionOwnership(db); err != nil {
 		t.Fatal(err)
@@ -31,6 +28,16 @@ func TestAdminRouteUsesCutoverReader(t *testing.T) {
 	if err := db.Exec("INSERT INTO users (id, auth_subject, email) VALUES (?, ?, ?)", "target", "clerk_target", "target@example.com").Error; err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+func TestAdminRouteUsesCutoverReader(t *testing.T) {
+	jwks := clerktest.NewEnv(t)
+	cfg := config.Default()
+	cfg.Clerk = jwks.Config()
+	cfg.Admin.AuthSubjects = []string{adminSub}
+
+	db := openCutoverReaderDB(t)
 	for _, id := range []string{"sub_a", "sub_b"} {
 		if err := db.Exec("INSERT INTO subscriptions (stripe_subscription_id, user_id, status, stripe_customer_id, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)", id, "target", "active", "cus_1").Error; err != nil {
 			t.Fatal(err)
@@ -56,13 +63,7 @@ func TestQuotaRoutesUseCutoverReader(t *testing.T) {
 
 	cfg.Stripe.Quota.DictionaryLookupDailyFree = 1
 	cfg.Stripe.Quota.DictionaryLookupDailyPaid = 1
-	db := sqlitextest.Open(t)
-	if _, err := schema.MigrateSubscriptionOwnership(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Exec("INSERT INTO users (id, auth_subject, email) VALUES (?, ?, ?)", "target", "clerk_target", "target@example.com").Error; err != nil {
-		t.Fatal(err)
-	}
+	db := openCutoverReaderDB(t)
 	if err := db.Exec("INSERT INTO subscriptions (stripe_subscription_id, user_id, status, stripe_customer_id, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)", "conflict", "target", "active", "cus_1").Error; err != nil {
 		t.Fatal(err)
 	}
