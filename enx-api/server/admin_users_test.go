@@ -9,7 +9,7 @@ import (
 
 	"enx-api/billing/credit"
 	"enx-api/repo"
-	"enx-api/utils/sqlitex"
+	"enx-api/schema"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -43,7 +43,7 @@ func TestE2E_AdminUsers_ListDetailAndLedger(t *testing.T) {
 	if err := ledger.Settle(ctx, userID, "translate_sentence", 40); err != nil {
 		t.Fatalf("Settle: %v", err)
 	}
-	if err := repo.AddLookupEvent(ctx, sqlitex.LookupEvent{UserID: userID, At: time.Now().UnixMilli(), Outcome: "allowed"}); err != nil {
+	if err := repo.AddLookupEvent(ctx, schema.LookupEvent{UserID: userID, At: time.Now().UnixMilli(), Outcome: "allowed"}); err != nil {
 		t.Fatalf("AddLookupEvent: %v", err)
 	}
 

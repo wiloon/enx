@@ -16,8 +16,8 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 
 	"github.com/golang-jwt/jwt/v5"
 	"gorm.io/gorm"
@@ -63,7 +63,7 @@ func TestLogtoTrialIdentityProvisioning(t *testing.T) {
 		if err := db.Exec("INSERT INTO users (id, auth_subject, email, name, status) VALUES ('absent-user', 'absent-credits', 'absent@example.com', 'Kept', 'active')").Error; err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Create(&sqlitex.CreditAccount{UserId: "absent-user", TopupBalance: 25}).Error; err != nil {
+		if err := db.Create(&schema.CreditAccount{UserId: "absent-user", TopupBalance: 25}).Error; err != nil {
 			t.Fatal(err)
 		}
 		token := signLogtoTrialToken(t, issuer, "absent-credits", nil)
@@ -396,7 +396,7 @@ func testLogtoTokenRevocationCutoff(t *testing.T, mode string) {
 
 	// Backdate last_login_time so any allowed request would rewrite it.
 	oldLogin := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
-	if err := db.Model(&sqlitex.User{}).Where("id = ?", victimID).Update("last_login_time", oldLogin).Error; err != nil {
+	if err := db.Model(&schema.User{}).Where("id = ?", victimID).Update("last_login_time", oldLogin).Error; err != nil {
 		t.Fatal(err)
 	}
 

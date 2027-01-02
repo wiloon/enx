@@ -12,6 +12,7 @@ import (
 	"enx-api/metrics"
 	"enx-api/referral"
 	"enx-api/referral/adapters"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
@@ -51,14 +52,14 @@ func TestE2E_AITextRoutesChargeTheLedger(t *testing.T) {
 				t.Fatalf("POST %s: code=%d body=%+v", c.path, code, body)
 			}
 
-			var charges []sqlitex.CreditTransaction
+			var charges []schema.CreditTransaction
 			if err := sqlitex.DB.Where("user_id = ? AND type = ?", userID, credit.TypeSettle).Find(&charges).Error; err != nil {
 				t.Fatal(err)
 			}
 			if len(charges) != 1 || charges[0].Feature != c.feature || charges[0].Amount != -c.cost {
 				t.Fatalf("charges = %+v, want one of %d for %s", charges, -c.cost, c.feature)
 			}
-			var account sqlitex.CreditAccount
+			var account schema.CreditAccount
 			if err := sqlitex.DB.Where("user_id = ?", userID).First(&account).Error; err != nil || account.TopupBalance != 25-c.cost {
 				t.Fatalf("topup balance = %d, %v; want %d", account.TopupBalance, err, 25-c.cost)
 			}
@@ -83,12 +84,12 @@ func TestE2E_ReferralClaimGrantsTheInviteeBonus(t *testing.T) {
 		t.Fatalf("referral/claim: code=%d body=%+v, want a bonus of 70", code, body)
 	}
 
-	var account sqlitex.CreditAccount
+	var account schema.CreditAccount
 	if err := sqlitex.DB.Where("user_id = ?", inviteeID).First(&account).Error; err != nil || account.TrialBalance != 70 {
 		t.Fatalf("invitee's trial balance = %d, %v; want 70", account.TrialBalance, err)
 	}
 	var rows int64
-	if err := sqlitex.DB.Model(&sqlitex.CreditTransaction{}).Where("user_id = ? AND type = ? AND amount = ?", inviteeID, credit.TypeGrantReferralBonus, 70).Count(&rows).Error; err != nil || rows != 1 {
+	if err := sqlitex.DB.Model(&schema.CreditTransaction{}).Where("user_id = ? AND type = ? AND amount = ?", inviteeID, credit.TypeGrantReferralBonus, 70).Count(&rows).Error; err != nil || rows != 1 {
 		t.Fatalf("bonus rows = %d, %v; want 1", rows, err)
 	}
 }
@@ -100,7 +101,7 @@ func TestReferralServicePaysADueRewardIntoTheLedger(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now()
 	for _, id := range []string{"alice", "bob"} {
-		if err := db.Create(&sqlitex.User{Id: id, AuthSubject: "user_" + id, Name: id, Status: "active", CreatedAt: now.Add(-60 * 24 * time.Hour)}).Error; err != nil {
+		if err := db.Create(&schema.User{Id: id, AuthSubject: "user_" + id, Name: id, Status: "active", CreatedAt: now.Add(-60 * 24 * time.Hour)}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -132,7 +133,7 @@ func TestReferralServicePaysADueRewardIntoTheLedger(t *testing.T) {
 	}
 
 	var rows int64
-	if err := db.Model(&sqlitex.CreditTransaction{}).Where("user_id = ? AND type = ? AND amount = ?", "alice", credit.TypeGrantReferralReward, 60).Count(&rows).Error; err != nil || rows != 1 {
+	if err := db.Model(&schema.CreditTransaction{}).Where("user_id = ? AND type = ? AND amount = ?", "alice", credit.TypeGrantReferralReward, 60).Count(&rows).Error; err != nil || rows != 1 {
 		t.Fatalf("referrer's reward rows = %d, %v; want 1", rows, err)
 	}
 	paid, ok, err := refs.Get(ctx, "bob")

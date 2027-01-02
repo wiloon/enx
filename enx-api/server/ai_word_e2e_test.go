@@ -10,6 +10,7 @@ import (
 
 	"enx-api/config"
 	"enx-api/metrics"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -69,7 +70,7 @@ func aiWordEnvAt(t *testing.T, modelURL string) (base, creditedToken, freeToken,
 	if err := sqlitex.DB.Raw("SELECT id FROM users WHERE auth_subject = ?", nonAdminSub).Scan(&creditedUserID).Error; err != nil || creditedUserID == "" {
 		t.Fatalf("user id = %q, %v", creditedUserID, err)
 	}
-	if err := sqlitex.DB.Create(&sqlitex.CreditAccount{UserId: creditedUserID, TopupBalance: 25, UpdatedAt: 1}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.CreditAccount{UserId: creditedUserID, TopupBalance: 25, UpdatedAt: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 	return base, plainToken, adminToken, creditedUserID
@@ -163,7 +164,7 @@ const lowQualityReply = `{"is_word": true, "quality": 5, "senses": [{"pos": "n."
 func TestE2E_AIWordCandidate(t *testing.T) {
 	base, credited, secondToken, userID, model := aiWordEnv(t, lowQualityReply)
 	secondUserID := signedInUserID(t, base, secondToken, adminSub)
-	if err := sqlitex.DB.Create(&sqlitex.CreditAccount{UserId: secondUserID, TopupBalance: 30, UpdatedAt: 1}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.CreditAccount{UserId: secondUserID, TopupBalance: 30, UpdatedAt: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -173,7 +174,7 @@ func TestE2E_AIWordCandidate(t *testing.T) {
 	})
 	balance := func(id string) int64 {
 		t.Helper()
-		var account sqlitex.CreditAccount
+		var account schema.CreditAccount
 		if err := sqlitex.DB.Where("user_id = ?", id).First(&account).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -218,7 +219,7 @@ func TestE2E_AIWordCandidate(t *testing.T) {
 	if got := model.calls.Load(); got != 1 {
 		t.Fatalf("provider calls after both requests = %d, want 1", got)
 	}
-	var candidate sqlitex.AICandidate
+	var candidate schema.AICandidate
 	if err := sqlitex.DB.Where("english = ?", "rizzler").First(&candidate).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +246,7 @@ func TestE2E_AIWordCandidate(t *testing.T) {
 // the next lookup honours it.
 func TestE2E_AIWordFallbackAutoFollowsTheSubscriptionAndThePreference(t *testing.T) {
 	base, credited, _, userID, _ := aiWordEnv(t, confidentReply)
-	if err := sqlitex.DB.Create(&sqlitex.Subscription{UserId: userID, StripeCustomerId: "cus_ai_word", StripeSubscriptionId: ptrTo("sub_ai_word"), Status: "active", CreatedAt: 1, UpdatedAt: 1}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.Subscription{UserId: userID, StripeCustomerId: "cus_ai_word", StripeSubscriptionId: ptrTo("sub_ai_word"), Status: "active", CreatedAt: 1, UpdatedAt: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := sqlitex.DB.Exec("UPDATE users SET accepted_subscription_id='sub_ai_word' WHERE id=?", userID).Error; err != nil {

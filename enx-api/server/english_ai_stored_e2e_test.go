@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"enx-api/config"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 	"enx-api/wiktionarybuild/wiktionarytest"
 )
@@ -30,16 +31,16 @@ func TestE2E_StoredEnglishAIDefinitionIsReadWithoutAProvider(t *testing.T) {
 		sqlitex.DB.Exec("DELETE FROM credit_accounts")
 	})
 	setExplanationLanguage(t, base, token, "en")
-	var user sqlitex.User
+	var user schema.User
 	if err := sqlitex.DB.Where("auth_subject = ?", nonAdminSub).First(&user).Error; err != nil {
 		t.Fatalf("user: %v", err)
 	}
 	userID := user.Id
 	for _, row := range []any{
-		&sqlitex.CreditAccount{UserId: userID, TopupBalance: 25, UpdatedAt: 1},
-		&sqlitex.Word{Id: wordID, English: "rizzler", CreatedAt: 1, UpdatedAt: 1},
-		&sqlitex.UserDict{UserId: userID, WordId: wordID, QueryCount: 1, CreatedAt: 1, UpdatedAt: 1},
-		&sqlitex.AIEnglishDefinition{WordID: wordID, Senses: `[{"pos":"noun","gloss":"A person with charm."}]`, Quality: 9, PromptVersion: "test", CreatedAt: 1, UpdatedAt: 1},
+		&schema.CreditAccount{UserId: userID, TopupBalance: 25, UpdatedAt: 1},
+		&schema.Word{Id: wordID, English: "rizzler", CreatedAt: 1, UpdatedAt: 1},
+		&schema.UserDict{UserId: userID, WordId: wordID, QueryCount: 1, CreatedAt: 1, UpdatedAt: 1},
+		&schema.AIEnglishDefinition{WordID: wordID, Senses: `[{"pos":"noun","gloss":"A person with charm."}]`, Quality: 9, PromptVersion: "test", CreatedAt: 1, UpdatedAt: 1},
 	} {
 		if err := sqlitex.DB.Create(row).Error; err != nil {
 			t.Fatal(err)

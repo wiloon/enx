@@ -20,8 +20,8 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 
 	"github.com/golang-jwt/jwt/v5"
 	"gorm.io/gorm"
@@ -294,7 +294,7 @@ func TestPinnedSentencesAccountDeletion(t *testing.T) {
 			defer close(release)
 			var paused atomic.Bool
 			if err := f.db.Callback().Query().After("gorm:query").Register("pause_pin_owner_lookup", func(tx *gorm.DB) {
-				if user, ok := tx.Statement.Dest.(*sqlitex.User); ok && user.Id == "pin-owner" && paused.CompareAndSwap(false, true) {
+				if user, ok := tx.Statement.Dest.(*schema.User); ok && user.Id == "pin-owner" && paused.CompareAndSwap(false, true) {
 					close(resolved)
 					<-release
 				}

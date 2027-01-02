@@ -10,8 +10,8 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 
 	"github.com/golang-jwt/jwt/v5"
 	stripeSDK "github.com/stripe/stripe-go/v86"
@@ -39,7 +39,7 @@ func TestDeletionRoutesCheckBillingAndHoldTheDeletionGate(t *testing.T) {
 				cfg.Account.EmailHMACKey = "test-key"
 
 				db := sqlitextest.Open(t)
-				if err := sqlitex.InitializeBillingSchema(db); err != nil {
+				if err := schema.InitializeBillingSchema(db); err != nil {
 					t.Fatal(err)
 				}
 				if err := db.Exec("INSERT INTO users (id, auth_subject, email) VALUES (?, ?, ?)", "target", nonAdminSub, accountPlainEmail).Error; err != nil {
@@ -84,7 +84,7 @@ func TestDeletionRoutesCheckBillingAndHoldTheDeletionGate(t *testing.T) {
 					t.Fatalf("a deletion must keep a deleted gate: %v", states)
 				}
 				var users int64
-				if err := db.Model(&sqlitex.User{}).Where("id = ?", "target").Count(&users).Error; err != nil {
+				if err := db.Model(&schema.User{}).Where("id = ?", "target").Count(&users).Error; err != nil {
 					t.Fatal(err)
 				}
 				if (users == 1) != blocked {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"enx-api/config"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 )
 
@@ -26,7 +27,7 @@ func creditedSentenceEnv(t *testing.T, reply string, edit ...func(*config.Config
 	}
 	base, _, token = adminDictEnvWithConfig(t, cfg)
 	userID = signedInUserID(t, base, token, nonAdminSub)
-	if err := sqlitex.DB.Create(&sqlitex.CreditAccount{UserId: userID, TopupBalance: 25, UpdatedAt: 1}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.CreditAccount{UserId: userID, TopupBalance: 25, UpdatedAt: 1}).Error; err != nil {
 		t.Fatal(err)
 	}
 	return base, token, userID

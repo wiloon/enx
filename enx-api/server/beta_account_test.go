@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/utils/sqlitex"
+	"enx-api/schema"
 
 	"gorm.io/gorm"
 )
@@ -22,14 +22,14 @@ func TestE2E_BetaMembershipsOnMeAndAdminDetail(t *testing.T) {
 	}
 
 	now := time.Now().UnixMilli()
-	alpha, spring := sqlitex.BetaProgram{Name: "Alpha", CreatedAt: now}, sqlitex.BetaProgram{Name: "Spring", CreatedAt: now}
-	for _, p := range []*sqlitex.BetaProgram{&alpha, &spring} {
+	alpha, spring := schema.BetaProgram{Name: "Alpha", CreatedAt: now}, schema.BetaProgram{Name: "Spring", CreatedAt: now}
+	for _, p := range []*schema.BetaProgram{&alpha, &spring} {
 		if err := db.Create(p).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	ended, reason := now+1000, "removed"
-	for _, m := range []sqlitex.BetaMembership{
+	for _, m := range []schema.BetaMembership{
 		{ProgramId: alpha.Id, UserId: userID, InviteLinkId: 1, CreditsGranted: 300, StartedAt: now, EndedAt: &ended, EndReason: &reason},
 		{ProgramId: spring.Id, UserId: userID, InviteLinkId: 2, CreditsGranted: 500, StartedAt: now + 1},
 	} {
@@ -60,15 +60,15 @@ func TestE2E_BetaBadgeOmitsAnOverduePrograms(t *testing.T) {
 
 	now := time.Now().UnixMilli()
 	past, future := now-1000, now+int64(time.Hour/time.Millisecond)
-	overdue := sqlitex.BetaProgram{Name: "Overdue", CreatedAt: now - 5000, EndsAt: &past}
-	running := sqlitex.BetaProgram{Name: "Running", CreatedAt: now - 5000, EndsAt: &future}
-	for _, p := range []*sqlitex.BetaProgram{&overdue, &running} {
+	overdue := schema.BetaProgram{Name: "Overdue", CreatedAt: now - 5000, EndsAt: &past}
+	running := schema.BetaProgram{Name: "Running", CreatedAt: now - 5000, EndsAt: &future}
+	for _, p := range []*schema.BetaProgram{&overdue, &running} {
 		if err := db.Create(p).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	for i, p := range []sqlitex.BetaProgram{overdue, running} {
-		createMembership(t, db, sqlitex.BetaMembership{ProgramId: p.Id, UserId: userID, InviteLinkId: int64(i + 1), CreditsGranted: 100, StartedAt: now - 4000})
+	for i, p := range []schema.BetaProgram{overdue, running} {
+		createMembership(t, db, schema.BetaMembership{ProgramId: p.Id, UserId: userID, InviteLinkId: int64(i + 1), CreditsGranted: 100, StartedAt: now - 4000})
 	}
 
 	if code, body := doJSON(t, http.MethodGet, base+"/api/me", plainToken); code != http.StatusOK || string(mustJSON(t, body["betaPrograms"])) != `["Running"]` {
@@ -90,7 +90,7 @@ func TestE2E_MeCarriesBetaMembershipHistory(t *testing.T) {
 	now := time.Now().Truncate(time.Second).UnixMilli()
 	hour := int64(time.Hour / time.Millisecond)
 	scheduledEnd, overdueEnd := now+hour, now-hour
-	programs := []*sqlitex.BetaProgram{
+	programs := []*schema.BetaProgram{
 		{Name: "Scheduled", CreatedAt: now - 9*hour, EndsAt: &scheduledEnd},
 		{Name: "Legacy", CreatedAt: now - 9*hour},
 		{Name: "Removed", CreatedAt: now - 9*hour},
@@ -103,7 +103,7 @@ func TestE2E_MeCarriesBetaMembershipHistory(t *testing.T) {
 		}
 	}
 	removedAt, reason := now-2*hour, "removed"
-	for i, m := range []sqlitex.BetaMembership{
+	for i, m := range []schema.BetaMembership{
 		{ProgramId: programs[0].Id, UserId: userID, StartedAt: now - 1*hour},
 		{ProgramId: programs[1].Id, UserId: userID, StartedAt: now - 3*hour},
 		{ProgramId: programs[2].Id, UserId: userID, StartedAt: now - 5*hour, EndedAt: &removedAt, EndReason: &reason},
@@ -148,7 +148,7 @@ func TestE2E_MeCarriesBetaMembershipHistory(t *testing.T) {
 	}
 }
 
-func createMembership(t *testing.T, db *gorm.DB, m sqlitex.BetaMembership) {
+func createMembership(t *testing.T, db *gorm.DB, m schema.BetaMembership) {
 	t.Helper()
 	if err := db.Create(&m).Error; err != nil {
 		t.Fatal(err)

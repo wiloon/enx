@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/utils/sqlitex"
+	"enx-api/schema"
 
 	"gorm.io/gorm"
 )
@@ -33,17 +33,17 @@ func sortedKeys(m map[string]any) string {
 }
 
 // seedPreviewLink creates a program and one link on it and returns the token.
-func seedPreviewLink(t *testing.T, db *gorm.DB, name string, program func(*sqlitex.BetaProgram), link func(*sqlitex.BetaInviteLink)) string {
+func seedPreviewLink(t *testing.T, db *gorm.DB, name string, program func(*schema.BetaProgram), link func(*schema.BetaInviteLink)) string {
 	t.Helper()
 	now := time.Now().UnixMilli()
-	p := sqlitex.BetaProgram{Name: name, CreatedAt: now, JoinCredits: 250}
+	p := schema.BetaProgram{Name: name, CreatedAt: now, JoinCredits: 250}
 	if program != nil {
 		program(&p)
 	}
 	if err := db.Create(&p).Error; err != nil {
 		t.Fatal(err)
 	}
-	l := sqlitex.BetaInviteLink{ProgramId: p.Id, Token: "preview-" + name, MaxClaims: 3, CreatedAt: now}
+	l := schema.BetaInviteLink{ProgramId: p.Id, Token: "preview-" + name, MaxClaims: 3, CreatedAt: now}
 	if link != nil {
 		link(&l)
 	}
@@ -60,11 +60,11 @@ func TestE2E_BetaInvitePreviewStatesWithoutSignIn(t *testing.T) {
 	past, future := time.Now().Add(-time.Hour).UnixMilli(), time.Now().Add(time.Hour).UnixMilli()
 	tokens := map[string]string{
 		"claimable":     seedPreviewLink(t, db, "claimable", nil, nil),
-		"program_ended": seedPreviewLink(t, db, "ended", func(p *sqlitex.BetaProgram) { p.EndedAt = &past }, nil),
-		"unavailable":   seedPreviewLink(t, db, "nocredits", func(p *sqlitex.BetaProgram) { p.JoinCredits = 0 }, nil),
-		"revoked":       seedPreviewLink(t, db, "revoked", nil, func(l *sqlitex.BetaInviteLink) { l.RevokedAt = &past }),
-		"expired":       seedPreviewLink(t, db, "expired", nil, func(l *sqlitex.BetaInviteLink) { l.ExpiresAt = &past }),
-		"full":          seedPreviewLink(t, db, "full", nil, func(l *sqlitex.BetaInviteLink) { l.ClaimCount = l.MaxClaims; l.ExpiresAt = &future }),
+		"program_ended": seedPreviewLink(t, db, "ended", func(p *schema.BetaProgram) { p.EndedAt = &past }, nil),
+		"unavailable":   seedPreviewLink(t, db, "nocredits", func(p *schema.BetaProgram) { p.JoinCredits = 0 }, nil),
+		"revoked":       seedPreviewLink(t, db, "revoked", nil, func(l *schema.BetaInviteLink) { l.RevokedAt = &past }),
+		"expired":       seedPreviewLink(t, db, "expired", nil, func(l *schema.BetaInviteLink) { l.ExpiresAt = &past }),
+		"full":          seedPreviewLink(t, db, "full", nil, func(l *schema.BetaInviteLink) { l.ClaimCount = l.MaxClaims; l.ExpiresAt = &future }),
 		"not_found":     "no-such-token",
 	}
 	for want, token := range tokens {
@@ -86,7 +86,7 @@ func TestE2E_BetaInvitePreviewHidesRestrictionAndIgnoresWhoAsks(t *testing.T) {
 	base, _, plainToken, db := adminDictEnvServed(t, noTrialConfig(), e2eServer)
 	userID := signedInUserID(t, base, plainToken, nonAdminSub)
 	open := seedPreviewLink(t, db, "open", nil, nil)
-	restricted := seedPreviewLink(t, db, "restricted", nil, func(l *sqlitex.BetaInviteLink) {
+	restricted := seedPreviewLink(t, db, "restricted", nil, func(l *schema.BetaInviteLink) {
 		other := "someone-else@example.com"
 		l.AllowedEmail = &other
 	})
@@ -98,11 +98,11 @@ func TestE2E_BetaInvitePreviewHidesRestrictionAndIgnoresWhoAsks(t *testing.T) {
 	}
 
 	// A member asking about their own program's link still gets the link state.
-	var program sqlitex.BetaInviteLink
+	var program schema.BetaInviteLink
 	if err := db.Where("token = ?", restricted).First(&program).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Create(&sqlitex.BetaMembership{ProgramId: program.ProgramId, UserId: userID, InviteLinkId: program.Id, CreditsGranted: 250, StartedAt: time.Now().UnixMilli()}).Error; err != nil {
+	if err := db.Create(&schema.BetaMembership{ProgramId: program.ProgramId, UserId: userID, InviteLinkId: program.Id, CreditsGranted: 250, StartedAt: time.Now().UnixMilli()}).Error; err != nil {
 		t.Fatal(err)
 	}
 	code, _, signedIn := previewGET(t, base, restricted, plainToken)
@@ -117,14 +117,14 @@ func TestE2E_BetaInvitePreviewWritesNothing(t *testing.T) {
 	token := seedPreviewLink(t, db, "readonly", nil, nil)
 
 	counts := func() (claimCount, memberships, records int64) {
-		var l sqlitex.BetaInviteLink
+		var l schema.BetaInviteLink
 		if err := db.Where("token = ?", token).First(&l).Error; err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Model(&sqlitex.BetaMembership{}).Count(&memberships).Error; err != nil {
+		if err := db.Model(&schema.BetaMembership{}).Count(&memberships).Error; err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Model(&sqlitex.BetaClaimRecord{}).Count(&records).Error; err != nil {
+		if err := db.Model(&schema.BetaClaimRecord{}).Count(&records).Error; err != nil {
 			t.Fatal(err)
 		}
 		return l.ClaimCount, memberships, records

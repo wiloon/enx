@@ -14,8 +14,8 @@ import (
 	"enx-api/config"
 	"enx-api/metrics"
 	"enx-api/platform/clerktest"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 
 	"github.com/golang-jwt/jwt/v5"
 	"gorm.io/gorm"
@@ -39,7 +39,7 @@ func deletionRecoveryEnv(t *testing.T) (*gorm.DB, func(account.ExternalIdentity)
 	cfg.Account.EmailHMACKey = "test-key"
 
 	db := sqlitextest.Open(t)
-	if err := sqlitex.InitializeBillingSchema(db); err != nil {
+	if err := schema.InitializeBillingSchema(db); err != nil {
 		t.Fatal(err)
 	}
 	deletionSQL(t, db, "INSERT INTO users (id, auth_subject, email) VALUES ('target', ?, ?)", nonAdminSub, accountPlainEmail)

@@ -10,8 +10,8 @@ import (
 
 	"enx-api/config"
 	"enx-api/platform/clerktest"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 )
 
 // The router serves the signed-in user's own reading statistics and Word List
@@ -52,7 +52,7 @@ func TestE2E_SignedInStatsOverviewAndWordList(t *testing.T) {
 	// The first signed-in request creates the user the rows belong to.
 	var me map[string]any
 	getJSON("/api/me", &me)
-	var user sqlitex.User
+	var user schema.User
 	if err := db.Where("auth_subject = ?", sub).First(&user).Error; err != nil {
 		t.Fatalf("find the signed-in user: %v", err)
 	}
@@ -62,10 +62,10 @@ func TestE2E_SignedInStatsOverviewAndWordList(t *testing.T) {
 		user.Id, today, 321).Error; err != nil {
 		t.Fatalf("seed daily_stats: %v", err)
 	}
-	if err := db.Create(&sqlitex.Word{Id: "w-wired", English: "wired"}).Error; err != nil {
+	if err := db.Create(&schema.Word{Id: "w-wired", English: "wired"}).Error; err != nil {
 		t.Fatalf("seed word: %v", err)
 	}
-	if err := db.Create(&sqlitex.UserDict{UserId: user.Id, WordId: "w-wired", QueryCount: 1}).Error; err != nil {
+	if err := db.Create(&schema.UserDict{UserId: user.Id, WordId: "w-wired", QueryCount: 1}).Error; err != nil {
 		t.Fatalf("seed user_dicts: %v", err)
 	}
 
