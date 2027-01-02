@@ -5,6 +5,12 @@ import AppHome from '../page'
 import { apiService } from '@/services/api'
 import { useExtensionStatus } from '@/hooks/useExtensionStatus'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
+import { LOOKUP_HANDOFF_KEY } from '@/lib/lookupHandoff'
+
+const push = jest.fn()
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push, replace: jest.fn(), refresh: jest.fn() }),
+}))
 
 jest.mock('@/services/api', () => ({
   apiService: {
@@ -85,6 +91,7 @@ function renderPage() {
 
 beforeEach(() => {
   jest.clearAllMocks()
+  sessionStorage.clear()
   Object.assign(auth, {
     isLoaded: true,
     isSignedIn: true,
@@ -597,4 +604,46 @@ it('isolates a populated cache and late dismissal write on account switch', asyn
   await act(async () => finish(prefs(true)))
   expect(screen.getByText(CARD_HEADING)).toBeVisible()
   expect(screen.getByRole('button', { name: closeName })).toBeEnabled()
+})
+
+describe('header word lookup', () => {
+  it('shows the lookup input on a returning user header and hands off on submit without a solid brand button', async () => {
+    mockOverview.mockResolvedValue(overview({ vocab: { total: 12, mastered: 2 } }))
+    renderPage()
+
+    const input = await screen.findByLabelText('Look up a word')
+    const form = input.closest('form')!
+    expect(within(form).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(form).queryByRole('link')).not.toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: '  serendipity  ' } })
+    fireEvent.submit(form)
+
+    expect(sessionStorage.getItem(LOOKUP_HANDOFF_KEY)).toBe('serendipity')
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(push).toHaveBeenCalledWith('/lookup?word=serendipity')
+  })
+
+  it('ignores blank and whitespace-only submissions and stays on Home', async () => {
+    mockOverview.mockResolvedValue(overview({ vocab: { total: 5, mastered: 0 } }))
+    renderPage()
+
+    const input = await screen.findByLabelText('Look up a word')
+    const form = input.closest('form')!
+
+    fireEvent.submit(form)
+    fireEvent.change(input, { target: { value: '   \t  ' } })
+    fireEvent.submit(form)
+
+    expect(sessionStorage.getItem(LOOKUP_HANDOFF_KEY)).toBeNull()
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('keeps the new-user header without a lookup input', async () => {
+    mockOverview.mockResolvedValue(overview({ vocab: { total: 0, mastered: 0 } }))
+    renderPage()
+
+    await screen.findByText(CARD_HEADING)
+    expect(screen.queryByLabelText('Look up a word')).not.toBeInTheDocument()
+  })
 })
