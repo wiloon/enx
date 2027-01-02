@@ -1,4 +1,4 @@
-import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import SavedPagesPage from '../page'
 import { LEGAL } from '@/lib/legal'
@@ -6,12 +6,28 @@ import { renderWithIntl } from '@/test-utils/intl'
 
 let mockFetch: jest.SpiedFunction<typeof fetch>
 
-function respond(status: number, body: unknown) {
-  mockFetch.mockResolvedValueOnce({
+function makeResponse(status: number, body: unknown): Response {
+  return {
     ok: status < 400,
     status,
     json: async () => body,
-  } as Response)
+  } as Response
+}
+
+function respond(status: number, body: unknown) {
+  mockFetch.mockResolvedValueOnce(makeResponse(status, body))
+}
+
+function deferredResponse() {
+  let resolve!: (resp: Response) => void
+  const promise = new Promise<Response>((res) => {
+    resolve = res
+  })
+  return {
+    promise,
+    resolve: (status: number, body: unknown) =>
+      resolve(makeResponse(status, body)),
+  }
 }
 
 const supportHint = `If this keeps happening, contact ${LEGAL.contactEmail}.`
@@ -33,16 +49,20 @@ const pages = [
   },
 ]
 
-function renderPage() {
-  const client = new QueryClient({
+function renderPage(
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return renderWithIntl(
-    <QueryClientProvider client={client}>
-      <SavedPagesPage />
-    </QueryClientProvider>,
-    'zh'
-  )
+) {
+  return {
+    client,
+    ...renderWithIntl(
+      <QueryClientProvider client={client}>
+        <SavedPagesPage />
+      </QueryClientProvider>,
+      'zh'
+    ),
+  }
 }
 
 beforeEach(() => {
@@ -80,60 +100,202 @@ it('links each saved page to its address in a new tab, falling back to the URL w
   ).toHaveAttribute('href', pages[1].url)
 })
 
-it('removes a page from the list once it is deleted', async () => {
-  respond(200, { success: true, pages })
-  respond(200, { success: true })
-  renderPage()
+describe('removing a saved link', () => {
+  beforeEach(() => {
+    jest.useFakeTimers()
+  })
 
-  fireEvent.click(
-    await screen.findByRole('button', {
-      name: 'Delete Why We Forget What We Read',
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
+  const deleteCalls = () =>
+    mockFetch.mock.calls.filter(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'DELETE'
+    )
+
+  const clickDelete = async (label: string) => {
+    fireEvent.click(
+      await screen.findByRole('button', { name: `Delete ${label}` })
+    )
+  }
+
+  const refuseDelete = (deferred: ReturnType<typeof deferredResponse>) =>
+    act(async () => {
+      deferred.resolve(500, {
+        success: false,
+        message: 'could not delete the page',
+      })
     })
-  )
 
-  await waitFor(() =>
+  const deleteRefusedMessage = `Could not delete the link. ${supportHint}`
+
+  it('hides the link at once and sends DELETE after 5 seconds', async () => {
+    respond(200, { success: true, pages })
+    respond(200, { success: true })
+    renderPage()
+
+    await clickDelete('Why We Forget What We Read')
+
     expect(
       screen.queryByRole('link', { name: /Why We Forget What We Read/ })
     ).not.toBeInTheDocument()
-  )
-  expect(mockFetch).toHaveBeenLastCalledWith(
-    '/api/saved-pages/p2',
-    expect.objectContaining({ method: 'DELETE' })
-  )
-})
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Removed Why We Forget What We Read'
+    )
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
 
-it.each([
-  [
-    500,
-    'could not delete the page',
-    `Could not delete the link. ${supportHint}`,
-  ],
-  [404, 'saved page not found', 'Saved link not found'],
-  [
-    404,
-    'saved page not found in this folder',
-    'saved page not found in this folder',
-  ],
-])(
-  'keeps the link and shows the delete error for HTTP %i with %s',
-  async (status, message, expected) => {
-    jest.spyOn(console, 'error').mockImplementation(() => {})
+    await act(() => jest.advanceTimersByTimeAsync(4_999))
+    expect(deleteCalls()).toHaveLength(0)
+
+    await act(() => jest.advanceTimersByTimeAsync(1))
+    expect(deleteCalls()).toHaveLength(1)
+    expect(mockFetch).toHaveBeenLastCalledWith(
+      '/api/saved-pages/p2',
+      expect.objectContaining({ method: 'DELETE' })
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    )
+    expect(
+      screen.queryByRole('link', { name: /Why We Forget What We Read/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it('restores the link in its old place on Undo and sends no DELETE', async () => {
     respond(200, { success: true, pages })
-    respond(status, { success: false, message })
     renderPage()
 
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: 'Delete Why We Forget What We Read',
-      })
-    )
+    await clickDelete('Why We Forget What We Read')
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await act(() => jest.advanceTimersByTimeAsync(10_000))
 
-    expect(await screen.findByText(expected)).toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(deleteCalls()).toHaveLength(0)
+    expect(
+      screen.getAllByRole('link').map((a) => a.getAttribute('href'))
+    ).toEqual([pages[0].url, pages[1].url])
+  })
+
+  it('still shows the Undo notice when removing the only saved link', async () => {
+    respond(200, { success: true, pages: [pages[0]] })
+    renderPage()
+
+    await clickDelete('Why We Forget What We Read')
+
+    expect(screen.getByText('No saved links yet')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Removed Why We Forget What We Read'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect(
       screen.getByRole('link', { name: /Why We Forget What We Read/ })
     ).toBeInTheDocument()
-  }
-)
+    expect(deleteCalls()).toHaveLength(0)
+  })
+
+  it.each([
+    [500, 'could not delete the page', deleteRefusedMessage],
+    [404, 'saved page not found', 'Saved link not found'],
+    [
+      404,
+      'saved page not found in this folder',
+      'saved page not found in this folder',
+    ],
+  ])(
+    'restores the link and shows the delete error for HTTP %i with %s',
+    async (status, message, expected) => {
+      jest.spyOn(console, 'error').mockImplementation(() => {})
+      respond(200, { success: true, pages })
+      respond(status, { success: false, message })
+      renderPage()
+
+      await clickDelete('Why We Forget What We Read')
+      await act(() => jest.advanceTimersByTimeAsync(5_000))
+
+      expect(await screen.findByText(expected)).toBeInTheDocument()
+      expect(
+        screen.getByRole('link', { name: /Why We Forget What We Read/ })
+      ).toBeInTheDocument()
+    }
+  )
+
+  it('sends each delete once and keeps a newer offer when an older delete settles', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    const firstDelete = deferredResponse()
+    respond(200, { success: true, pages })
+    mockFetch.mockReturnValueOnce(firstDelete.promise)
+    respond(200, { success: true })
+    const { unmount } = renderPage()
+
+    await clickDelete('Why We Forget What We Read')
+    await act(() => jest.advanceTimersByTimeAsync(5_000))
+    expect(deleteCalls()).toHaveLength(1)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+    // Removing the second link while the first DELETE is open does not resend
+    // the first link.
+    await clickDelete('https://example.com/untitled')
+    expect(deleteCalls()).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Removed https://example.com/untitled'
+    )
+
+    // Refusing the first DELETE restores only the first link and leaves the
+    // second offer open.
+    await refuseDelete(firstDelete)
+    expect(await screen.findByText(deleteRefusedMessage)).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /Why We Forget What We Read/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: /example\.com\/untitled/ })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Removed https://example.com/untitled'
+    )
+
+    // Unmounting sends only the second link once.
+    unmount()
+    await waitFor(() =>
+      expect(deleteCalls().map(([url]) => url)).toEqual([
+        '/api/saved-pages/p2',
+        '/api/saved-pages/p1',
+      ])
+    )
+  })
+
+  it('keeps an unresolved delete hidden across remounts and restores it on refusal', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    const pendingDelete = deferredResponse()
+    respond(200, { success: true, pages })
+    mockFetch.mockReturnValueOnce(pendingDelete.promise)
+    respond(200, { success: true, pages })
+    const { client, unmount } = renderPage()
+
+    await clickDelete('Why We Forget What We Read')
+    unmount()
+    await waitFor(() =>
+      expect(deleteCalls().map(([url]) => url)).toEqual(['/api/saved-pages/p2'])
+    )
+
+    renderPage(client)
+    expect(
+      await screen.findByRole('link', { name: /example\.com\/untitled/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: /Why We Forget What We Read/ })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(deleteCalls()).toHaveLength(1)
+
+    await refuseDelete(pendingDelete)
+    expect(await screen.findByText(deleteRefusedMessage)).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: /Why We Forget What We Read/ })
+    ).toBeInTheDocument()
+  })
+})
 
 it('explains how to save a link when there are none', async () => {
   respond(200, { success: true, pages: [] })

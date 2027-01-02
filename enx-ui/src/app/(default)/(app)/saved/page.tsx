@@ -1,6 +1,5 @@
 'use client'
 
-import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bookmark, Trash2 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
@@ -10,6 +9,8 @@ import { apiErrorMessage } from '@/lib/apiErrors'
 import type { SavedPage } from '@/types'
 import { AppDestinations } from '../../../../../messages/en.json'
 import PageHeader from '@/components/app/PageHeader'
+import UndoRemoveNotice from '@/components/app/UndoRemoveNotice'
+import { useUndoableRemove } from '@/hooks/useUndoableRemove'
 
 const loadError = 'Failed to load saved links'
 
@@ -35,8 +36,30 @@ function savedLinkError(message: string): string {
 // title only, newest first.
 export default function SavedPagesPage() {
   const queryClient = useQueryClient()
-  const [deletingId, setDeletingId] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
+
+  const {
+    offer,
+    isHidden,
+    remove,
+    undo,
+    error: actionError,
+  } = useUndoableRemove({
+    scope: 'saved-pages',
+    commit: async (id) => {
+      const resp = await apiService.deleteSavedPage(id)
+      return resp.success
+        ? { ok: true }
+        : {
+            ok: false,
+            error: savedLinkError(resp.error || 'Failed to delete the link'),
+          }
+    },
+    onSuccess: (id) => {
+      queryClient.setQueryData<SavedPage[]>(['saved-pages'], (pages) =>
+        pages?.filter((p) => p.id !== id)
+      )
+    },
+  })
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['saved-pages'],
@@ -47,19 +70,7 @@ export default function SavedPagesPage() {
     },
   })
 
-  const handleDelete = async (id: string) => {
-    setActionError(null)
-    setDeletingId(id)
-    const resp = await apiService.deleteSavedPage(id)
-    setDeletingId(null)
-    if (!resp.success) {
-      setActionError(savedLinkError(resp.error || 'Failed to delete the link'))
-      return
-    }
-    queryClient.setQueryData<SavedPage[]>(['saved-pages'], (pages) =>
-      pages?.filter((p) => p.id !== id)
-    )
-  }
+  const visiblePages = data?.filter((page) => !isHidden(page.id))
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-6 md:p-8">
@@ -81,10 +92,12 @@ export default function SavedPagesPage() {
       )}
 
       {actionError && (
-        <div className="text-sm text-destructive">{actionError}</div>
+        <div role="alert" className="text-sm text-destructive">
+          {actionError}
+        </div>
       )}
 
-      {data && data.length === 0 && (
+      {visiblePages && visiblePages.length === 0 && (
         <div className="flex flex-col items-center rounded-lg border border-dashed px-6 py-12 text-center">
           <div className="flex size-10 items-center justify-center rounded-full bg-brand/10 text-brand">
             <Bookmark className="size-5" aria-hidden="true" />
@@ -97,10 +110,10 @@ export default function SavedPagesPage() {
         </div>
       )}
 
-      {data && data.length > 0 && (
+      {visiblePages && visiblePages.length > 0 && (
         <Card className="py-0">
           <ul className="divide-y divide-border">
-            {data.map((page) => (
+            {visiblePages.map((page) => (
               <li
                 key={page.id}
                 className="flex items-center justify-between gap-4 px-6 py-3"
@@ -124,8 +137,7 @@ export default function SavedPagesPage() {
                   variant="ghost"
                   size="sm"
                   aria-label={`Delete ${page.title || page.url}`}
-                  disabled={deletingId === page.id}
-                  onClick={() => handleDelete(page.id)}
+                  onClick={() => remove(page.id, page.title || page.url)}
                 >
                   <Trash2 aria-hidden="true" />
                 </Button>
@@ -134,6 +146,8 @@ export default function SavedPagesPage() {
           </ul>
         </Card>
       )}
+
+      <UndoRemoveNotice offer={offer} onUndo={undo} />
     </div>
   )
 }
