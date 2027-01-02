@@ -108,7 +108,9 @@ func TestTranslateWordChargesOneAndAnswers429AtTheLimitWithoutEvents(t *testing.
 		t.Fatalf("quota used %d rejected %d, want 1 and 1", usage.Used, usage.Rejected)
 	}
 	var events int64
-	sqlitex.DB.Model(&schema.LookupEvent{}).Count(&events)
+	if err := sqlitex.DB.Model(&schema.LookupEvent{}).Count(&events).Error; err != nil {
+		t.Fatalf("count lookup events: %v", err)
+	}
 	if events != 0 {
 		t.Fatalf("%d lookup events, want none", events)
 	}
@@ -149,7 +151,9 @@ func TestTranslateSentenceIsNotCharged(t *testing.T) {
 	newTestHandler().translateWord(c, "hello world")
 
 	var n int64
-	sqlitex.DB.Model(&schema.DictionaryQuotaUsage{}).Where("used > 0 OR rejected > 0").Count(&n)
+	if err := sqlitex.DB.Model(&schema.DictionaryQuotaUsage{}).Where("used > 0 OR rejected > 0").Count(&n).Error; err != nil {
+		t.Fatalf("count quota usage: %v", err)
+	}
 	if w.Code != http.StatusOK || n != 0 {
 		t.Fatalf("got %d with %d charged quota rows, want 200 and none", w.Code, n)
 	}
