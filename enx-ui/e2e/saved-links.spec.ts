@@ -1,0 +1,214 @@
+import type { Locator } from '@playwright/test'
+import { expect, skipWithoutLogin, test } from './fixtures'
+import { expectNoPageOverflow, renderedLines } from './layout'
+import { tokenColour } from './theme'
+
+const path = '/saved'
+
+// Non-English browser locale + Pacific time so a timestamp just after midnight
+// UTC proves both English month formatting and local-day conversion.
+test.use({
+  locale: 'zh-CN',
+  timezoneId: 'America/Los_Angeles',
+  viewport: { width: 1280, height: 900 },
+})
+
+const expectColor = (locator: Locator, expected: string) =>
+  expect
+    .poll(() => locator.evaluate((el) => getComputedStyle(el).color))
+    .toBe(expected)
+
+test.describe('saved links desktop', { tag: '@signed-in' }, () => {
+  skipWithoutLogin(test)
+
+  test.beforeEach(async ({ page }) => {
+    const me = { id: 'saved-reader', name: 'Saved Reader', email: 'reader@example.com', status: 'active' }
+    await page.route('**/api/me', (route) => route.fulfill({ json: me }))
+    await page.route('**/api/version', (route) => route.fulfill({ json: { version: 'e2e' } }))
+  })
+
+  test('renders clickable rows, quiet delete icon, local English date, truncation and alignment', async ({
+    page,
+    context,
+    signedIn,
+  }) => {
+    void signedIn
+    const shortTitle = 'Understanding Event-Driven Systems'
+    const shortUrl = 'https://www.infoq.com/articles/saved-link-demo'
+    const longTitle =
+      'Designing Resilient Distributed Systems Across Multiple Regions With Graceful Degradation and Clear Observability Signals'
+    const longUrl = 'https://example.com/articles/resilient-distributed-systems'
+
+    await page.route('**/api/saved-pages', (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          pages: [
+            {
+              id: 'p-1',
+              url: shortUrl,
+              title: shortTitle,
+              host: 'www.infoq.com',
+              // 2026-10-15 01:30 UTC is 2026-10-14 18:30 PDT (America/Los_Angeles).
+              createdAt: '2026-10-15T01:30:00Z',
+            },
+            {
+              id: 'p-2',
+              url: longUrl,
+              title: longTitle,
+              host: 'example.com',
+              createdAt: '2026-10-14T12:00:00Z',
+            },
+          ],
+        },
+      })
+    )
+    await page.route('**/api/saved-pages/*', (route) =>
+      route.fulfill({ json: { success: true } })
+    )
+    await context.route('https://www.infoq.com/**', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: '<html><body><p>Saved target</p></body></html>',
+      })
+    )
+
+    await page.goto(path)
+    await expect(
+      page.getByRole('heading', { name: 'Saved Links' })
+    ).toBeVisible()
+
+    const rows = page.getByRole('main').getByRole('listitem')
+    await expect(rows).toHaveCount(2)
+
+    const brandColor = await tokenColour(page, '--brand')
+    const mutedColor = await tokenColour(page, '--muted-foreground')
+    const destructiveColor = await tokenColour(page, '--destructive')
+
+    // 1. Date formatting: English month in a zh-CN browser, local calendar day
+    //    (Oct 14 in America/Los_Angeles, not UTC Oct 15).
+    const firstRow = rows.nth(0)
+    const firstLink = firstRow.getByRole('link', {
+      name: new RegExp(`${shortTitle}.*opens in a new tab`, 'i'),
+    })
+    await expect(firstLink).toBeVisible()
+    await expect(firstLink).toContainText('www.infoq.com · Saved Oct 14, 2026')
+
+    // 2. Link title uses brand colour, and hover / pressed / focus-visible give
+    //    visible feedback, while clicking opens the saved URL in a new tab.
+    const firstTitleText = firstLink.getByText(shortTitle)
+    await expectColor(firstTitleText, brandColor)
+
+    const rowBgAtRest = await firstRow.evaluate(
+      (el) => getComputedStyle(el).backgroundColor
+    )
+    await firstLink.hover()
+    await expect
+      .poll(() =>
+        firstRow.evaluate((el) => getComputedStyle(el).backgroundColor)
+      )
+      .not.toBe(rowBgAtRest)
+    await expect
+      .poll(() =>
+        firstTitleText.evaluate((el) => getComputedStyle(el).textDecorationLine)
+      )
+      .toContain('underline')
+
+    const linkBox = (await firstLink.boundingBox())!
+    await page.mouse.move(
+      linkBox.x + linkBox.width / 2,
+      linkBox.y + linkBox.height / 2
+    )
+    await page.mouse.down()
+    await expect
+      .poll(() =>
+        firstLink.evaluate((el) => parseFloat(getComputedStyle(el).opacity))
+      )
+      .toBeLessThan(1)
+    await page.mouse.move(0, 0)
+    await page.mouse.up()
+
+    // Keyboard focus via Tab then Shift+Tab triggers :focus-visible on the link.
+    await firstLink.focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect(firstLink).toBeFocused()
+    await expect
+      .poll(() => firstLink.evaluate((el) => getComputedStyle(el).boxShadow))
+      .not.toBe('none')
+
+    const [popup] = await Promise.all([
+      page.waitForEvent('popup'),
+      firstLink.click(),
+    ])
+    await expect(popup).toHaveURL(shortUrl)
+    await popup.close()
+
+    // 3. Long title truncates to one line while keeping the ExternalLink icon visible.
+    const secondRow = rows.nth(1)
+    const secondLink = secondRow.getByRole('link', {
+      name: new RegExp(`${longTitle}.*opens in a new tab`, 'i'),
+    })
+    const longTitleText = secondLink.getByText(longTitle)
+    const truncation = await longTitleText.evaluate((el) => ({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    }))
+    expect(truncation.scrollWidth).toBeGreaterThan(truncation.clientWidth)
+    expect(await longTitleText.evaluate(renderedLines, false)).toBe(1)
+
+    const externalIcon = secondLink.locator('svg')
+    await expect(externalIcon).toBeVisible()
+    const externalIconBox = (await externalIcon.boundingBox())!
+    const secondDeleteButton = secondRow.getByRole('button', {
+      name: `Delete ${longTitle}`,
+    })
+    const secondDeleteBox = (await secondDeleteButton.boundingBox())!
+    expect(externalIconBox.width).toBeGreaterThan(0)
+    expect(externalIconBox.height).toBeGreaterThan(0)
+    expect(externalIconBox.x + externalIconBox.width).toBeLessThanOrEqual(
+      secondDeleteBox.x
+    )
+
+    // 4. Delete icon: aligned with row right padding, muted at rest, destructive
+    //    on hover and keyboard focus, and clicking it never opens the link.
+    const firstDeleteButton = firstRow.getByRole('button', {
+      name: `Delete ${shortTitle}`,
+    })
+    const firstRowBox = (await firstRow.boundingBox())!
+    const firstLinkBox = (await firstLink.boundingBox())!
+    const trashSvgBox = (await firstDeleteButton.locator('svg').boundingBox())!
+    const leftPadding = firstLinkBox.x - firstRowBox.x
+    const rightGap =
+      firstRowBox.x + firstRowBox.width - (trashSvgBox.x + trashSvgBox.width)
+    expect(Math.abs(rightGap - leftPadding)).toBeLessThanOrEqual(1)
+
+    await page.mouse.move(0, 0)
+    await expectColor(firstDeleteButton, mutedColor)
+    expect(mutedColor).not.toBe(destructiveColor)
+
+    await firstDeleteButton.hover()
+    await expectColor(firstDeleteButton, destructiveColor)
+
+    await page.mouse.move(0, 0)
+    await expectColor(firstDeleteButton, mutedColor)
+
+    await firstLink.focus()
+    await page.keyboard.press('Tab')
+    await expect(firstDeleteButton).toBeFocused()
+    await expectColor(firstDeleteButton, destructiveColor)
+
+    let openedPopup = false
+    page.on('popup', () => {
+      openedPopup = true
+    })
+    await firstDeleteButton.click()
+    await expect(page.getByRole('status')).toContainText(
+      `Removed ${shortTitle}`
+    )
+    expect(openedPopup).toBe(false)
+
+    await expectNoPageOverflow(page)
+  })
+})
