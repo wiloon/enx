@@ -351,9 +351,10 @@ export default function PrivacyPolicyPage() {
           part after &ldquo;#&rdquo; and tracking parameters (such as{' '}
           <code>utm_source</code>) are removed from the address. We do not keep
           the page&rsquo;s text. Our app has no screen that lets anyone but you
-          browse your saved list. You can edit or delete any saved page on the{' '}
-          {AppDestinations.savedPages} page of {L.websiteDomain}, and it is kept
-          until you do. Pages you only read, without pressing
+          browse your saved list. You can change a saved link&rsquo;s title or
+          delete it on the {AppDestinations.savedPages} page of{' '}
+          {L.websiteDomain}, and it is kept until you delete it (or your account
+          is deleted). Pages you only read, without pressing
           &ldquo;Save&rdquo;, are not recorded anywhere on our side
           {cn
             ? ''

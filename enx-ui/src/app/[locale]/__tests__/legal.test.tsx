@@ -1037,7 +1037,7 @@ describe.each(['global', 'cn'] as const)(
       {
         locale: 'en',
         savedPages:
-          /edit or delete any saved page on the Saved Links page of .+?, and it is kept until you do/,
+          /change a saved link’s title or delete it on the Saved Links page of .+?, and it is kept until you delete it \(or your account is deleted\)/,
         rights:
           /Delete your account yourself on the Account Preferences page, or email/,
         deletion: {
@@ -1049,7 +1049,7 @@ describe.each(['global', 'cn'] as const)(
       {
         locale: 'zh',
         savedPages:
-          /的「收藏的链接」（Saved Links） 页面编辑或删除任何一个收藏，删除之前它会一直保留/,
+          /的「收藏的链接」（Saved Links） 页面修改收藏链接的标题或删除它，在删除它（或注销账号）之前它会一直保留/,
         rights: /在「设置」（Account Preferences）页自己注销账号，或写信到/,
         deletion: {
           global:
@@ -1792,7 +1792,7 @@ describe('global edition privacy policy: error reports', () => {
                 /不会主动发送.*所选句子.*账号凭据/,
               ]
         for (const claim of claims) expect(disclosure).toHaveTextContent(claim)
-        expect(main).toHaveTextContent('2026-12-23')
+        expect(main).toHaveTextContent('2027-01-02')
       } finally {
         setRuntimeEnv({})
         delete process.env.EDITION

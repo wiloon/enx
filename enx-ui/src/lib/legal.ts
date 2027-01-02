@@ -58,10 +58,10 @@ export const LEGAL = {
   // "Last updated" is load-bearing: a policy with no date cannot be shown to
   // have been in force when a given user signed up.
   effectiveDate: '2026-11-26',
-  // Both editions' privacy pages show this date for the policy including
-  // direct pronunciation media requests (ADR-166). Other legal pages keep
+  // Both editions' privacy pages show this date for the policy reflecting
+  // title-only editing of saved links (ADR-179). Other legal pages keep
   // `effectiveDate`.
-  privacyPolicyDate: '2026-12-23',
+  privacyPolicyDate: '2027-01-02',
 
   // --- Commercial terms referenced by the pages ---------------------------
   /** No-questions-asked window for a first subscription charge. */
