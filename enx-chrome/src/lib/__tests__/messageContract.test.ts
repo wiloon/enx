@@ -29,3 +29,15 @@ it('declares every message the background listener handles, and no other', () =>
   expect(new Set(combined).size).toBe(combined.length)
   expect(sorted(BACKGROUND_MESSAGE_NAMES)).toEqual(sorted(combined))
 })
+
+it('registers the sentence pin actions in the typed background dispatcher', () => {
+  expect([...backgroundMessageDispatcher.names]).toEqual(
+    expect.arrayContaining([
+      'getSentencePinSession',
+      'listSentencePinIds',
+      'pinSentence',
+      'pinnedExcerptResult',
+      'pinnedExcerptInvalidated',
+    ])
+  )
+})
