@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 )
 
 func seedWord(t *testing.T, userID, id, english, chinese string, updatedAt int64) {

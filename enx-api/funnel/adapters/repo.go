@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"enx-api/funnel"
+	sqlitex "enx-api/schema"
 	"enx-api/stats"
-	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
 )

@@ -17,6 +17,7 @@ import (
 
 	"enx-api/feedback"
 	"enx-api/feedback/adapters"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
@@ -117,9 +118,9 @@ func (e *env) wantRecorded(w *httptest.ResponseRecorder, want bool) {
 	}
 }
 
-func rows(t *testing.T, user string) []sqlitex.Feedback {
+func rows(t *testing.T, user string) []schema.Feedback {
 	t.Helper()
-	var out []sqlitex.Feedback
+	var out []schema.Feedback
 	if err := sqlitex.DB.Where("user_id = ?", user).Order("created_at, id").Find(&out).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +131,7 @@ func rows(t *testing.T, user string) []sqlitex.Feedback {
 func seed(t *testing.T, user, kind string, at time.Time, n int) {
 	t.Helper()
 	for i := 0; i < n; i++ {
-		row := sqlitex.Feedback{
+		row := schema.Feedback{
 			ID: fmt.Sprintf("%s-%s-%d-%d", user, kind, at.UnixMilli(), i), UserID: user, Kind: kind,
 			URL: fmt.Sprintf("https://seed.example/%d", i), Host: "seed.example",
 			Context: "{}", Details: "{}", Status: "new", CreatedAt: at.UnixMilli(),
@@ -496,7 +497,7 @@ func TestListFiltersOnTheServerBeforePaging(t *testing.T) {
 	seed(t, "u1", "page_report", today.Add(-time.Hour), 150)
 	seed(t, "u2", "page_report", today.Add(-2*time.Hour), 100)
 	seed(t, "u1", "text", today, 30)
-	if err := sqlitex.DB.Model(&sqlitex.Feedback{}).Where("user_id = ? AND kind = ?", "u2", "page_report").
+	if err := sqlitex.DB.Model(&schema.Feedback{}).Where("user_id = ? AND kind = ?", "u2", "page_report").
 		Update("status", "resolved").Error; err != nil {
 		t.Fatal(err)
 	}
