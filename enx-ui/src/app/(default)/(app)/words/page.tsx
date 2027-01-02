@@ -197,7 +197,9 @@ export default function WordListPage() {
   const loadedTotal = data?.pages[0]?.total
   const hiddenCount = allWords.length - words.length
   const total =
-    loadedTotal === undefined ? undefined : Math.max(0, loadedTotal - hiddenCount)
+    loadedTotal === undefined
+      ? undefined
+      : Math.max(0, loadedTotal - hiddenCount)
   const now = new Date()
 
   return (
