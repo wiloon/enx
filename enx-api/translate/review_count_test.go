@@ -7,6 +7,7 @@ import (
 
 	"enx-api/ecdict"
 	"enx-api/ecdict/ecdicttest"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -40,7 +41,7 @@ func seedWord(t *testing.T, english string) string {
 	t.Helper()
 	zh := "释义"
 	id := uuid.NewString()
-	if err := sqlitex.DB.Create(&sqlitex.Word{
+	if err := sqlitex.DB.Create(&schema.Word{
 		Id: id, English: english, Chinese: &zh, CreatedAt: 1, UpdatedAt: 1,
 	}).Error; err != nil {
 		t.Fatalf("seed word %q: %v", english, err)
@@ -50,7 +51,7 @@ func seedWord(t *testing.T, english string) string {
 
 func seedUserDict(t *testing.T, userID, wordID string, queryCount int, known bool) {
 	t.Helper()
-	if err := sqlitex.DB.Create(&sqlitex.UserDict{
+	if err := sqlitex.DB.Create(&schema.UserDict{
 		UserId: userID, WordId: wordID, QueryCount: queryCount,
 		Known: known, CreatedAt: 1, UpdatedAt: 1,
 	}).Error; err != nil {
@@ -59,21 +60,21 @@ func seedUserDict(t *testing.T, userID, wordID string, queryCount int, known boo
 }
 
 // userDictRow returns the user's row for wordID; found is false when none exists.
-func userDictRow(t *testing.T, userID, wordID string) (row sqlitex.UserDict, found bool) {
+func userDictRow(t *testing.T, userID, wordID string) (row schema.UserDict, found bool) {
 	t.Helper()
-	var rows []sqlitex.UserDict
+	var rows []schema.UserDict
 	if err := sqlitex.DB.Where("user_id = ? AND word_id = ?", userID, wordID).Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) == 0 {
-		return sqlitex.UserDict{}, false
+		return schema.UserDict{}, false
 	}
 	return rows[0], true
 }
 
 func wordIDByEnglish(t *testing.T, english string) string {
 	t.Helper()
-	var w sqlitex.Word
+	var w schema.Word
 	if err := sqlitex.DB.Where("english = ?", english).First(&w).Error; err != nil {
 		t.Fatalf("words row %q: %v", english, err)
 	}
@@ -83,7 +84,7 @@ func wordIDByEnglish(t *testing.T, english string) string {
 func countUserDicts(t *testing.T, userID string) int64 {
 	t.Helper()
 	var n int64
-	if err := sqlitex.DB.Model(&sqlitex.UserDict{}).Where("user_id = ?", userID).Count(&n).Error; err != nil {
+	if err := sqlitex.DB.Model(&schema.UserDict{}).Where("user_id = ?", userID).Count(&n).Error; err != nil {
 		t.Fatal(err)
 	}
 	return n

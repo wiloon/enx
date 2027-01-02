@@ -12,8 +12,8 @@ import (
 	"enx-api/entitlement"
 	entitlementadapters "enx-api/entitlement/adapters"
 	"enx-api/preferences"
+	sqlitex "enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
 )

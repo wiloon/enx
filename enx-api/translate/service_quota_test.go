@@ -14,6 +14,7 @@ import (
 	"enx-api/dictionary/adapters"
 	entadapters "enx-api/entitlement/adapters"
 	"enx-api/repo"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
@@ -73,7 +74,7 @@ func TestTranslateWordChargesOneAndAnswers429AtTheLimitWithoutEvents(t *testing.
 	gin.SetMode(gin.TestMode)
 
 	zh := "机缘巧合"
-	if err := sqlitex.DB.Create(&sqlitex.Word{
+	if err := sqlitex.DB.Create(&schema.Word{
 		Id: uuid.NewString(), English: "serendipity", Chinese: &zh,
 		CreatedAt: 1, UpdatedAt: 1,
 	}).Error; err != nil {
@@ -99,7 +100,7 @@ func TestTranslateWordChargesOneAndAnswers429AtTheLimitWithoutEvents(t *testing.
 		t.Fatalf("code = %v, want lookup_quota_exceeded", body["code"])
 	}
 
-	var usage sqlitex.DictionaryQuotaUsage
+	var usage schema.DictionaryQuotaUsage
 	if err := sqlitex.DB.Where("user_id = ?", "u-local").First(&usage).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +108,9 @@ func TestTranslateWordChargesOneAndAnswers429AtTheLimitWithoutEvents(t *testing.
 		t.Fatalf("quota used %d rejected %d, want 1 and 1", usage.Used, usage.Rejected)
 	}
 	var events int64
-	sqlitex.DB.Model(&sqlitex.LookupEvent{}).Count(&events)
+	if err := sqlitex.DB.Model(&schema.LookupEvent{}).Count(&events).Error; err != nil {
+		t.Fatalf("count lookup events: %v", err)
+	}
 	if events != 0 {
 		t.Fatalf("%d lookup events, want none", events)
 	}
@@ -119,10 +122,10 @@ func TestTranslateQuotaRefusalForATopupOnlyUserDoesNotUpsell(t *testing.T) {
 	setupQuotaTestDB(t)
 	gin.SetMode(gin.TestMode)
 	h := newTestHandlerWithQuota(config.StripeQuota{DictionaryLookupDailyFree: 1, DictionaryLookupDailyPaid: 2})
-	if err := sqlitex.DB.Create(&sqlitex.CreditAccount{UserId: "u-topup", TopupBalance: 1, UpdatedAt: 1}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.CreditAccount{UserId: "u-topup", TopupBalance: 1, UpdatedAt: 1}).Error; err != nil {
 		t.Fatalf("seed credit account: %v", err)
 	}
-	if err := sqlitex.DB.Create(&sqlitex.DictionaryQuotaUsage{UserID: "u-topup", UTCDay: time.Now().UTC().Format("2006-01-02"), Used: 2}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.DictionaryQuotaUsage{UserID: "u-topup", UTCDay: time.Now().UTC().Format("2006-01-02"), Used: 2}).Error; err != nil {
 		t.Fatalf("seed quota usage: %v", err)
 	}
 
@@ -148,7 +151,9 @@ func TestTranslateSentenceIsNotCharged(t *testing.T) {
 	newTestHandler().translateWord(c, "hello world")
 
 	var n int64
-	sqlitex.DB.Model(&sqlitex.DictionaryQuotaUsage{}).Where("used > 0 OR rejected > 0").Count(&n)
+	if err := sqlitex.DB.Model(&schema.DictionaryQuotaUsage{}).Where("used > 0 OR rejected > 0").Count(&n).Error; err != nil {
+		t.Fatalf("count quota usage: %v", err)
+	}
 	if w.Code != http.StatusOK || n != 0 {
 		t.Fatalf("got %d with %d charged quota rows, want 200 and none", w.Code, n)
 	}

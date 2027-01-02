@@ -13,6 +13,7 @@ import (
 
 	"enx-api/review"
 	reviewadapters "enx-api/review/adapters"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 )
 
@@ -46,7 +47,7 @@ func insert(t *testing.T, userID string, s seed) {
 	// words.english is unique across the table, so tests that reuse a word
 	// get a per-test spelling.
 	chinese := s.chinese
-	word := sqlitex.Word{
+	word := schema.Word{
 		Id:        uuid.NewString(),
 		English:   s.english,
 		Chinese:   &chinese,
@@ -60,7 +61,7 @@ func insert(t *testing.T, userID string, s seed) {
 	if err := testDB.Create(&word).Error; err != nil {
 		t.Fatalf("insert word %q: %v", s.english, err)
 	}
-	dict := sqlitex.UserDict{
+	dict := schema.UserDict{
 		UserId:     userID,
 		WordId:     word.Id,
 		QueryCount: s.count,
@@ -127,7 +128,7 @@ func TestMarkingAWordKnownLeavesItsLastLookupTime(t *testing.T) {
 	user := "u-" + t.Name()
 	insert(t, user, seed{english: "wl-marked", count: 2, createdAt: day, updatedAt: day})
 	insert(t, user, seed{english: "wl-later", count: 1, createdAt: day, updatedAt: day.Add(time.Hour)})
-	var word sqlitex.Word
+	var word schema.Word
 	if err := testDB.Where("english = ?", "wl-marked").First(&word).Error; err != nil {
 		t.Fatalf("find word: %v", err)
 	}

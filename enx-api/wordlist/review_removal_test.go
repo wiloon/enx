@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 )
 
 // GLOSSARY 移出生词本: the word is back to never looked up, review rows
