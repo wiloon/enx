@@ -7,7 +7,7 @@ import (
 
 	"enx-api/billing/credit"
 	"enx-api/repo"
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 
 	"gorm.io/gorm"
 )

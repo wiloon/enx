@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"enx-api/billing/creditledger"
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 )
 
 func (s *SQLiteStore) LedgerSums(ctx context.Context, userIDs []string) (map[string]map[string]LedgerSum, error) {
