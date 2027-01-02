@@ -127,8 +127,12 @@ func TestE2E_DeleteOwnAccountRemovesItAndTheEmailGetsNoSecondTrial(t *testing.T)
 		t.Fatalf("Clerk calls = %v, want the Clerk user deleted", got)
 	}
 	var users, ledger int64
-	e.db.Model(&schema.User{}).Where("id = ?", userID).Count(&users)
-	e.db.Model(&schema.CreditTransaction{}).Where("user_id = ?", userID).Count(&ledger)
+	if err := e.db.Model(&schema.User{}).Where("id = ?", userID).Count(&users).Error; err != nil {
+		t.Fatalf("count users after deletion: %v", err)
+	}
+	if err := e.db.Model(&schema.CreditTransaction{}).Where("user_id = ?", userID).Count(&ledger).Error; err != nil {
+		t.Fatalf("count credit transactions after deletion: %v", err)
+	}
 	if users != 0 || ledger != 1 {
 		t.Fatalf("after deletion: %d user row(s), %d ledger row(s); want 0 and the trial grant row kept", users, ledger)
 	}
