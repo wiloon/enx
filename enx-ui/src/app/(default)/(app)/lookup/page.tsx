@@ -9,10 +9,7 @@ import { apiService } from '@/services/api'
 import { useIsAdmin } from '@/hooks/useIsAdmin'
 import { acknowledgeAiNotice, shouldShowAiNotice } from '@/lib/aiNotice'
 import { offersPlans, shownLookupSource } from '@/lib/lookupAnswer'
-import {
-  LOOKUP_HANDOFF_PARAM,
-  consumeLookupHandoff,
-} from '@/lib/lookupHandoff'
+import { LOOKUP_HANDOFF_PARAM, consumeLookupHandoff } from '@/lib/lookupHandoff'
 import {
   canSwitch,
   createLookupFlow,
