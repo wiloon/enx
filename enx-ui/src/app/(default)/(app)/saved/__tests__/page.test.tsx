@@ -91,13 +91,34 @@ it('links each saved page to its address in a new tab, falling back to the URL w
   renderPage()
 
   const titled = await screen.findByRole('link', {
-    name: /Why We Forget What We Read/,
+    name: /Why We Forget What We Read.*opens in a new tab/i,
   })
   expect(titled).toHaveAttribute('href', pages[0].url)
   expect(titled).toHaveAttribute('target', '_blank')
   expect(
-    screen.getByRole('link', { name: /example\.com\/untitled/ })
+    screen.getByRole('link', {
+      name: /example\.com\/untitled.*opens in a new tab/i,
+    })
   ).toHaveAttribute('href', pages[1].url)
+})
+
+it('formats the saved date in English with a Saved prefix and gives the delete button a tooltip', async () => {
+  respond(200, { success: true, pages })
+  renderPage()
+
+  const titled = await screen.findByRole('link', {
+    name: /Why We Forget What We Read/,
+  })
+  expect(titled).toHaveTextContent('wiloon.com · Saved Oct 8, 2026')
+
+  const deleteButton = screen.getByRole('button', {
+    name: 'Delete Why We Forget What We Read',
+  })
+  expect(deleteButton).toHaveAttribute(
+    'title',
+    'Delete Why We Forget What We Read'
+  )
+  expect(titled).not.toContainElement(deleteButton)
 })
 
 describe('removing a saved link', () => {
