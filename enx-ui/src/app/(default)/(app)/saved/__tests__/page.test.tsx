@@ -267,12 +267,17 @@ describe('removing a saved link', () => {
     )
   })
 
-  it('keeps an unresolved delete hidden across remounts and restores it on refusal', async () => {
-    jest.spyOn(console, 'error').mockImplementation(() => {})
+  const remountWithPendingDelete = async (
+    nextList: Promise<Response> | null = null
+  ) => {
     const pendingDelete = deferredResponse()
     respond(200, { success: true, pages })
     mockFetch.mockReturnValueOnce(pendingDelete.promise)
-    respond(200, { success: true, pages })
+    if (nextList) {
+      mockFetch.mockReturnValueOnce(nextList)
+    } else {
+      respond(200, { success: true, pages })
+    }
     const { client, unmount } = renderPage()
 
     await clickDelete('Why We Forget What We Read')
@@ -285,6 +290,12 @@ describe('removing a saved link', () => {
     expect(
       await screen.findByRole('link', { name: /example\.com\/untitled/ })
     ).toBeInTheDocument()
+    return pendingDelete
+  }
+
+  it('keeps an unresolved delete hidden across remounts and restores it on refusal', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {})
+    const pendingDelete = await remountWithPendingDelete()
     expect(
       screen.queryByRole('link', { name: /Why We Forget What We Read/ })
     ).not.toBeInTheDocument()
@@ -299,24 +310,8 @@ describe('removing a saved link', () => {
   })
 
   it('keeps a deleted link gone when an earlier list request resolves after DELETE succeeds', async () => {
-    const pendingDelete = deferredResponse()
     const staleList = deferredResponse()
-    respond(200, { success: true, pages })
-    mockFetch
-      .mockReturnValueOnce(pendingDelete.promise)
-      .mockReturnValueOnce(staleList.promise)
-    const { client, unmount } = renderPage()
-
-    await clickDelete('Why We Forget What We Read')
-    unmount()
-    await waitFor(() =>
-      expect(deleteCalls().map(([url]) => url)).toEqual(['/api/saved-pages/p2'])
-    )
-
-    renderPage(client)
-    expect(
-      await screen.findByRole('link', { name: /example\.com\/untitled/ })
-    ).toBeInTheDocument()
+    const pendingDelete = await remountWithPendingDelete(staleList.promise)
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(3))
 
     await act(async () => {

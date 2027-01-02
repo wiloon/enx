@@ -397,19 +397,23 @@ describe('removing a word', () => {
     expect(mockRemove).toHaveBeenCalledWith('ephemeral')
   })
 
-  const holdNextRemove = () => {
-    let resolve!: (value: { success: boolean; error?: string }) => void
-    mockRemove.mockImplementationOnce(
+  const holdNext = <T,>(mock: jest.Mock) => {
+    let resolve!: (value: T) => void
+    mock.mockImplementationOnce(
       () =>
-        new Promise((res) => {
+        new Promise<T>((res) => {
           resolve = res
         })
     )
-    return (value: { success: boolean; error?: string }) =>
+    return (value: T) =>
       act(async () => {
         resolve(value)
+        await jest.advanceTimersByTimeAsync(0)
       })
   }
+
+  const holdNextRemove = () =>
+    holdNext<{ success: boolean; error?: string }>(mockRemove)
 
   it('sends each delete once and keeps a newer offer when an older delete settles', async () => {
     const finishFirst = holdNextRemove()
@@ -489,31 +493,21 @@ describe('removing a word', () => {
     unmount()
     expect(mockRemove).toHaveBeenCalledTimes(1)
 
-    let resolveStaleList!: (value: unknown) => void
-    mockList.mockImplementationOnce(
-      () =>
-        new Promise((res) => {
-          resolveStaleList = res
-        })
-    )
-
+    const finishStaleList = holdNext<unknown>(mockList)
     renderPage(client)
     expect(await screen.findByText('meticulous')).toBeInTheDocument()
     await waitFor(() => expect(mockList).toHaveBeenCalledTimes(2))
 
     await finishRemove({ success: true })
-    await act(async () => {
-      resolveStaleList({
-        success: true,
-        data: {
-          total: 2,
-          words: [
-            entry({ english: 'ephemeral' }),
-            entry({ english: 'meticulous' }),
-          ],
-        },
-      })
-      await jest.advanceTimersByTimeAsync(0)
+    await finishStaleList({
+      success: true,
+      data: {
+        total: 2,
+        words: [
+          entry({ english: 'ephemeral' }),
+          entry({ english: 'meticulous' }),
+        ],
+      },
     })
 
     expect(listed()).toEqual(['meticulous'])
@@ -522,12 +516,8 @@ describe('removing a word', () => {
 
   it('shows the mark-as-known error when it settles after an older delete fails', async () => {
     const finishRemove = holdNextRemove()
-    let resolveMark!: (value: { success: boolean; error?: string }) => void
-    mockSetKnown.mockImplementationOnce(
-      () =>
-        new Promise((res) => {
-          resolveMark = res
-        })
+    const finishMark = holdNext<{ success: boolean; error?: string }>(
+      mockSetKnown
     )
     renderPage()
 
@@ -540,9 +530,7 @@ describe('removing a word', () => {
       'could not remove the word'
     )
 
-    await act(async () => {
-      resolveMark({ success: false, error: 'Failed to mark word' })
-    })
+    await finishMark({ success: false, error: 'Failed to mark word' })
     expect(screen.getByRole('alert')).toHaveTextContent('Failed to mark word')
   })
 })
