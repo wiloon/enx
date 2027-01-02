@@ -397,14 +397,22 @@ describe('removing a word', () => {
     expect(mockRemove).toHaveBeenCalledWith('ephemeral')
   })
 
-  it('sends each delete once and keeps a newer offer when an older delete settles', async () => {
-    let resolveFirst!: (value: { success: boolean; error?: string }) => void
+  const holdNextRemove = () => {
+    let resolve!: (value: { success: boolean; error?: string }) => void
     mockRemove.mockImplementationOnce(
       () =>
-        new Promise((resolve) => {
-          resolveFirst = resolve
+        new Promise((res) => {
+          resolve = res
         })
     )
+    return (value: { success: boolean; error?: string }) =>
+      act(async () => {
+        resolve(value)
+      })
+  }
+
+  it('sends each delete once and keeps a newer offer when an older delete settles', async () => {
+    const finishFirst = holdNextRemove()
     const { unmount } = renderPage()
     await clickRemove('ephemeral')
 
@@ -421,9 +429,7 @@ describe('removing a word', () => {
 
     // A refusal on the older DELETE restores only that word and leaves the
     // newer offer open.
-    await act(async () => {
-      resolveFirst({ success: false, error: 'could not remove the word' })
-    })
+    await finishFirst({ success: false, error: 'could not remove the word' })
     expect(screen.getByText('could not remove the word')).toBeInTheDocument()
     expect(listed()).toEqual(['ephemeral'])
     expect(screen.getByRole('status')).toHaveTextContent('Removed meticulous')
@@ -435,13 +441,7 @@ describe('removing a word', () => {
   })
 
   it('keeps an unresolved delete hidden across remounts and restores it on refusal', async () => {
-    let resolveRemove!: (value: { success: boolean; error?: string }) => void
-    mockRemove.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveRemove = resolve
-        })
-    )
+    const finishRemove = holdNextRemove()
     const { client, unmount } = renderPage()
     await clickRemove('ephemeral')
 
@@ -456,9 +456,7 @@ describe('removing a word', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
     expect(mockRemove).toHaveBeenCalledTimes(1)
 
-    await act(async () => {
-      resolveRemove({ success: false, error: 'could not remove the word' })
-    })
+    await finishRemove({ success: false, error: 'could not remove the word' })
     expect(
       await screen.findByText('could not remove the word')
     ).toBeInTheDocument()
