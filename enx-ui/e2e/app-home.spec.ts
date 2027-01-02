@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, skipWithoutLogin } from './fixtures'
-import type { BillingMeData, StatsOverview } from '@/types'
+import type { BillingMeData, StatsOverview, WordData } from '@/types'
 
 // What jsdom cannot see on Home (/app): on a phone neither form scrolls
 // sideways, and each form's main controls are on screen. The browser has no
@@ -33,6 +33,17 @@ const billing: BillingMeData = {
     trialBalance: 0,
     trialExpiresAt: null,
   },
+}
+
+const homeLookupWord: WordData = {
+  Id: 'w-home-scratchpad',
+  Key: 'scratchpad',
+  English: 'scratchpad',
+  Pronunciation: "'skrætʃpæd",
+  Chinese: 'n. 便签簿',
+  LoadCount: 2,
+  Known: false,
+  WordType: 0,
 }
 
 test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
@@ -161,6 +172,109 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
     await expect(page.getByRole('link', { name: /Today/ })).toBeVisible()
     await expect(close).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Check setup' })).toBeVisible()
+  })
+
+  async function stubLookupApi(page: Page, word: WordData) {
+    let readCalls = 0
+    const recorded: unknown[] = []
+    await page.route('**/api/dictionary/entries{,/query}', (route) => {
+      readCalls++
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([{ ...word, Word: word.Key, Status: 'found' }]),
+      })
+    })
+    await page.route('**/api/me/word-lookups', (route) => {
+      recorded.push(route.request().postDataJSON())
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ queryCount: word.LoadCount + 1, known: false }),
+      })
+    })
+    return {
+      readCalls: () => readCalls,
+      recorded,
+    }
+  }
+
+  test('hands off a returning-user Home lookup once and ignores reload, Back, Forward and blank submits', async ({
+    page,
+  }) => {
+    const api = await stubLookupApi(page, homeLookupWord)
+
+    // New user: header has no lookup input.
+    await openHome(page, 0, false, true)
+    await expect(page.getByText('Try Catglish in 1 minute')).toBeVisible()
+    await expect(page.getByLabel('Look up a word')).toHaveCount(0)
+
+    // Returning user: header shows the lookup input beside the greeting.
+    await page.unroute('**/api/stats/overview**')
+    await openHome(page, 312, false, true)
+    const homeInput = page.getByLabel('Look up a word')
+    await expectWithinViewport(page, homeInput)
+
+    // Blank submission stays on Home and sends no lookup request.
+    await homeInput.fill('   ')
+    await homeInput.press('Enter')
+    await expect(page).toHaveURL(/\/app$/)
+    expect(api.readCalls()).toBe(0)
+    expect(api.recorded).toHaveLength(0)
+
+    // Submitting a word hands off to /lookup and reads + records once.
+    await homeInput.fill('scratchpad')
+    await homeInput.press('Enter')
+    await page.waitForURL('**/lookup?word=scratchpad')
+    await expect(page.getByText(homeLookupWord.Chinese)).toBeVisible()
+    await expect(page.getByTitle('Looked up 3 times')).toBeVisible()
+    expect(api.readCalls()).toBe(1)
+    expect(api.recorded).toEqual([{ wordId: homeLookupWord.Id }])
+
+    // Reload prefills without reading or recording again.
+    await page.reload()
+    const lookupInput = page.getByLabel('Enter English word')
+    await expect(lookupInput).toHaveValue('scratchpad')
+    await expect(page.getByText(homeLookupWord.Chinese)).toHaveCount(0)
+    expect(api.readCalls()).toBe(1)
+    expect(api.recorded).toHaveLength(1)
+
+    // Back to Home and Forward to /lookup also send neither request.
+    await page.goBack()
+    await page.waitForURL(/\/app$/)
+    await expect(page.getByLabel('Look up a word')).toBeVisible()
+    await page.goForward()
+    await page.waitForURL('**/lookup?word=scratchpad')
+    await expect(lookupInput).toHaveValue('scratchpad')
+    await expect(page.getByText(homeLookupWord.Chinese)).toHaveCount(0)
+    expect(api.readCalls()).toBe(1)
+    expect(api.recorded).toHaveLength(1)
+  })
+
+  test('prefills a direct /lookup?word=... URL without reading or recording until submit', async ({
+    page,
+  }) => {
+    const api = await stubLookupApi(page, homeLookupWord)
+    await page.route('**/api/me/preferences', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({}),
+      })
+    )
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/lookup?word=scratchpad')
+
+    const lookupInput = page.getByLabel('Enter English word')
+    await expect(lookupInput).toHaveValue('scratchpad')
+    expect(api.readCalls()).toBe(0)
+    expect(api.recorded).toHaveLength(0)
+
+    await page.getByRole('button', { name: 'Look Up' }).click()
+    await expect(page.getByText(homeLookupWord.Chinese)).toBeVisible()
+    await expect(page.getByTitle('Looked up 3 times')).toBeVisible()
+    expect(api.readCalls()).toBe(1)
+    expect(api.recorded).toEqual([{ wordId: homeLookupWord.Id }])
   })
 
   test(
