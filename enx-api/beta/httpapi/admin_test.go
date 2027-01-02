@@ -20,8 +20,8 @@ import (
 	"enx-api/handlers"
 	"enx-api/middleware"
 	"enx-api/repo"
+	sqlitex "enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"

@@ -8,7 +8,7 @@ import (
 
 	"enx-api/beta"
 	"enx-api/beta/adapters"
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 
 	"gorm.io/gorm"
 )

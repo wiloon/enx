@@ -10,7 +10,7 @@ package credit
 import (
 	"errors"
 
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 
 	"gorm.io/gorm"
 )

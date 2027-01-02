@@ -22,8 +22,8 @@ import (
 	"enx-api/config"
 	"enx-api/platform/logger"
 	"enx-api/repo"
+	sqlitex "enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
-	"enx-api/utils/sqlitex"
 
 	"github.com/gin-gonic/gin"
 	stripeSDK "github.com/stripe/stripe-go/v86"

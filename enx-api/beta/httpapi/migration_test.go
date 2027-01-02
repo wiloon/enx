@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -15,7 +16,7 @@ import (
 // ended program still reports program_ended, an active program grants
 // nothing until the owner replaces it, and history is untouched.
 func TestPreChangeDatabaseMigratesAndKeepsHistory(t *testing.T) {
-	var ledgerBefore []sqlitex.CreditTransaction
+	var ledgerBefore []schema.CreditTransaction
 	db := openPreChange(t, "join_credits", func(db *gorm.DB) { seedOldBeta(t, db, &ledgerBefore) })
 	e := newEnvOn(t, db, "k")
 
@@ -39,7 +40,7 @@ func TestPreChangeDatabaseMigratesAndKeepsHistory(t *testing.T) {
 			t.Fatalf("%s: %v", query, err)
 		}
 	}
-	var ledger []sqlitex.CreditTransaction
+	var ledger []schema.CreditTransaction
 	if err := db.Find(&ledger).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func insertUserSQL(id, email string) string {
 }
 
 // seedOldBeta seeds the pre-change beta rows and records the ledger it wrote.
-func seedOldBeta(t *testing.T, db *gorm.DB, ledgerBefore *[]sqlitex.CreditTransaction) {
+func seedOldBeta(t *testing.T, db *gorm.DB, ledgerBefore *[]schema.CreditTransaction) {
 	t.Helper()
 	execSQL(t, db,
 		insertUserSQL("u1", "a@example.com"),
@@ -86,7 +87,7 @@ func seedOldBeta(t *testing.T, db *gorm.DB, ledgerBefore *[]sqlitex.CreditTransa
 		"INSERT INTO beta_invite_links (program_id, token, max_claims, claim_count, created_at) VALUES (2, 'live-tok', 5, 0, 1)",
 		"INSERT INTO beta_memberships (id, program_id, user_id, invite_link_id, credits_granted, started_at, ended_at, end_reason) VALUES (1, 1, 'u1', 1, 700, 1, 5, 'program_ended')",
 	)
-	if err := db.Create(&sqlitex.CreditTransaction{UserId: "u1", Type: "GRANT_BETA", Amount: 700, BalanceAfter: 700, Note: "Old", CreatedAt: at.UnixMilli()}).Error; err != nil {
+	if err := db.Create(&schema.CreditTransaction{UserId: "u1", Type: "GRANT_BETA", Amount: 700, BalanceAfter: 700, Note: "Old", CreatedAt: at.UnixMilli()}).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Find(ledgerBefore).Error; err != nil || len(*ledgerBefore) != 1 {

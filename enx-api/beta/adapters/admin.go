@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"enx-api/beta"
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 
 	"gorm.io/gorm"
 )

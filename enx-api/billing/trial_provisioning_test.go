@@ -12,6 +12,7 @@ import (
 	"enx-api/account"
 	accountadapters "enx-api/account/adapters"
 	"enx-api/billing/credit"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 
@@ -92,7 +93,7 @@ func TestConcurrentFirstRequestsAllSeeTheTrial(t *testing.T) {
 		}
 	}
 	var grants int64
-	if err := db.Model(&sqlitex.CreditTransaction{}).
+	if err := db.Model(&schema.CreditTransaction{}).
 		Where("user_id = ? AND type = ?", userID, credit.TypeGrantTrial).Count(&grants).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -121,10 +122,10 @@ func TestFailedTrialGrantLeavesNoPartialGrant(t *testing.T) {
 		t.Fatalf("stored user %q (found %v, err %v), want %q", stored.ID, ok, err, u.ID)
 	}
 	var trialGrants, ledgerRows int64
-	if err := db.Model(&sqlitex.TrialGrant{}).Where("user_id = ?", u.ID).Count(&trialGrants).Error; err != nil {
+	if err := db.Model(&schema.TrialGrant{}).Where("user_id = ?", u.ID).Count(&trialGrants).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Model(&sqlitex.CreditTransaction{}).Where("user_id = ?", u.ID).Count(&ledgerRows).Error; err != nil {
+	if err := db.Model(&schema.CreditTransaction{}).Where("user_id = ?", u.ID).Count(&ledgerRows).Error; err != nil {
 		t.Fatal(err)
 	}
 	balance, _, err := ledger.Trial(context.Background(), u.ID)
