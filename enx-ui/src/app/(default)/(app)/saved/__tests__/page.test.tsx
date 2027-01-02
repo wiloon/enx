@@ -395,6 +395,16 @@ describe('renaming a saved link', () => {
     return screen.getByRole('textbox', { name: 'Link title' })
   }
 
+  const expectEditorClosedWithoutPatch = (label: string) => {
+    expect(
+      screen.queryByRole('textbox', { name: 'Link title' })
+    ).not.toBeInTheDocument()
+    expect(patchCalls()).toHaveLength(0)
+    expect(
+      screen.getByRole('button', { name: `Rename ${label}` })
+    ).toHaveFocus()
+  }
+
   it('sends only title in PATCH, trims it, preserves URL, saved date and row order, and returns focus to the edit button', async () => {
     respond(200, { success: true, pages })
     respond(200, {
@@ -446,26 +456,12 @@ describe('renaming a saved link', () => {
     const input = await openEditor('Why We Forget What We Read')
     fireEvent.change(input, { target: { value: 'Unsaved Draft' } })
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-
-    expect(
-      screen.queryByRole('textbox', { name: 'Link title' })
-    ).not.toBeInTheDocument()
-    expect(patchCalls()).toHaveLength(0)
-    expect(
-      screen.getByRole('button', { name: 'Rename Why We Forget What We Read' })
-    ).toHaveFocus()
+    expectEditorClosedWithoutPatch('Why We Forget What We Read')
 
     const inputAgain = await openEditor('Why We Forget What We Read')
     fireEvent.change(inputAgain, { target: { value: 'Another Draft' } })
     fireEvent.keyDown(inputAgain, { key: 'Escape' })
-
-    expect(
-      screen.queryByRole('textbox', { name: 'Link title' })
-    ).not.toBeInTheDocument()
-    expect(patchCalls()).toHaveLength(0)
-    expect(
-      screen.getByRole('button', { name: 'Rename Why We Forget What We Read' })
-    ).toHaveFocus()
+    expectEditorClosedWithoutPatch('Why We Forget What We Read')
   })
 
   it('sends no request when the trimmed title is unchanged', async () => {
@@ -477,14 +473,7 @@ describe('renaming a saved link', () => {
       target: { value: '  Why We Forget What We Read  ' },
     })
     fireEvent.submit(input.closest('form')!)
-
-    expect(
-      screen.queryByRole('textbox', { name: 'Link title' })
-    ).not.toBeInTheDocument()
-    expect(patchCalls()).toHaveLength(0)
-    expect(
-      screen.getByRole('button', { name: 'Rename Why We Forget What We Read' })
-    ).toHaveFocus()
+    expectEditorClosedWithoutPatch('Why We Forget What We Read')
   })
 
   it('rejects whitespace-only input without sending a request', async () => {
