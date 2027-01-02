@@ -1453,28 +1453,7 @@ describe('URL prefill and Home handoff', () => {
     expect(mockRecord).not.toHaveBeenCalled()
   })
 
-  it('stays usable when reading sessionStorage throws on /lookup', async () => {
-    mockLookup.mockResolvedValue(found(run))
-    mockSearchParams = new URLSearchParams('word=run&handoff=blocked-tok')
-    await withBlockedSessionStorage(async () => {
-      renderPage()
-
-      expect(screen.getByLabelText('Enter English word')).toHaveValue('run')
-      expect(mockLookup).not.toHaveBeenCalled()
-      expect(mockRecord).not.toHaveBeenCalled()
-
-      fireEvent.submit(
-        screen.getByLabelText('Enter English word').closest('form')!
-      )
-      expect(await screen.findByTitle('Looked up 4 times')).toBeInTheDocument()
-      expect(mockLookup).toHaveBeenCalledTimes(1)
-    })
-  })
-
-  it('only prefills a bare /lookup?word=... until the user submits there', async () => {
-    mockLookup.mockResolvedValue(found(run))
-    mockSearchParams = new URLSearchParams('word=run')
-
+  const expectPrefilledUntilSubmit = async () => {
     renderPage()
 
     expect(screen.getByLabelText('Enter English word')).toHaveValue('run')
@@ -1487,6 +1466,19 @@ describe('URL prefill and Home handoff', () => {
 
     expect(await screen.findByTitle('Looked up 4 times')).toBeInTheDocument()
     expect(mockLookup).toHaveBeenCalledTimes(1)
+  }
+
+  it('stays usable when reading sessionStorage throws on /lookup', async () => {
+    mockLookup.mockResolvedValue(found(run))
+    mockSearchParams = new URLSearchParams('word=run&handoff=blocked-tok')
+    await withBlockedSessionStorage(expectPrefilledUntilSubmit)
+  })
+
+  it('only prefills a bare /lookup?word=... until the user submits there', async () => {
+    mockLookup.mockResolvedValue(found(run))
+    mockSearchParams = new URLSearchParams('word=run')
+
+    await expectPrefilledUntilSubmit()
     expect(mockRecord).toHaveBeenCalledTimes(1)
     expect(mockRecord).toHaveBeenCalledWith('w-run')
   })
