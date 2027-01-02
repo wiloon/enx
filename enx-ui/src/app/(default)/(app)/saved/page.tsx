@@ -1,7 +1,11 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query'
 import { Bookmark, ExternalLink, Pencil, Trash2 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -44,24 +48,103 @@ function savedLinkError(message: string): string {
   return message
 }
 
-interface SavedLinkRowProps {
-  page: SavedPage
-  onRemove: (id: string, label: string) => void
-  onSaved: (updated: SavedPage) => Promise<void>
+type RenameOutcome =
+  | { status: 'saved' }
+  | { status: 'ignored' }
+  | { status: 'error'; error: string }
+
+interface PendingRenameStore {
+  subscribe: (listener: () => void) => () => void
+  getSnapshot: () => ReadonlySet<string>
+  rename: (id: string, title: string) => Promise<RenameOutcome>
 }
 
-function SavedLinkRow({ page, onRemove, onSaved }: SavedLinkRowProps) {
+// Keep in-flight rename IDs per QueryClient so navigating away and back to
+// /saved before a PATCH settles still blocks repeat PATCH or DELETE calls on
+// that link.
+const renameStoresByClient = new WeakMap<QueryClient, PendingRenameStore>()
+
+function getPendingRenameStore(queryClient: QueryClient): PendingRenameStore {
+  const existing = renameStoresByClient.get(queryClient)
+  if (existing) return existing
+
+  let pendingIds: ReadonlySet<string> = new Set()
+  const listeners = new Set<() => void>()
+  const updatePending = (mutate: (next: Set<string>) => void) => {
+    const next = new Set(pendingIds)
+    mutate(next)
+    pendingIds = next
+    listeners.forEach((listener) => listener())
+  }
+
+  const store: PendingRenameStore = {
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+    getSnapshot: () => pendingIds,
+    rename: async (id, title) => {
+      if (pendingIds.has(id)) return { status: 'ignored' }
+      updatePending((next) => next.add(id))
+      try {
+        const resp = await apiService.updateSavedPageTitle(id, title)
+        if (!resp.success || !resp.data?.page) {
+          return {
+            status: 'error',
+            error: savedLinkError(resp.error || 'Failed to rename the link'),
+          }
+        }
+        const updated = resp.data.page
+        // Cancel any in-flight list fetch started before the PATCH so its late
+        // response cannot overwrite the confirmed title; update the existing
+        // row only so a row already removed by delete is not put back.
+        await queryClient.cancelQueries({ queryKey: ['saved-pages'] })
+        queryClient.setQueryData<SavedPage[]>(['saved-pages'], (pages) =>
+          pages?.map((p) => (p.id === updated.id ? updated : p))
+        )
+        return { status: 'saved' }
+      } finally {
+        updatePending((next) => next.delete(id))
+      }
+    },
+  }
+
+  renameStoresByClient.set(queryClient, store)
+  return store
+}
+
+interface SavedLinkRowProps {
+  page: SavedPage
+  isSaving: boolean
+  onRemove: (id: string, label: string) => void
+  onRename: (id: string, title: string) => Promise<RenameOutcome>
+}
+
+function SavedLinkRow({
+  page,
+  isSaving,
+  onRemove,
+  onRename,
+}: SavedLinkRowProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [draft, setDraft] = useState(page.title)
-  const [isSaving, setIsSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
 
-  const savingRef = useRef(false)
+  const mountedRef = useRef(true)
   const inputRef = useRef<HTMLInputElement>(null)
   const editButtonRef = useRef<HTMLButtonElement>(null)
   const shouldRestoreFocusRef = useRef(false)
 
   const label = page.title || page.url
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     if (isEditing) {
@@ -73,13 +156,14 @@ function SavedLinkRow({ page, onRemove, onSaved }: SavedLinkRowProps) {
   }, [isEditing])
 
   const startEditing = () => {
+    if (isSaving) return
     setDraft(page.title)
     setSaveError(null)
     setIsEditing(true)
   }
 
   const cancelEditing = () => {
-    if (savingRef.current) return
+    if (isSaving) return
     shouldRestoreFocusRef.current = true
     setSaveError(null)
     setIsEditing(false)
@@ -87,7 +171,7 @@ function SavedLinkRow({ page, onRemove, onSaved }: SavedLinkRowProps) {
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (savingRef.current) return
+    if (isSaving) return
 
     const result = validateSavedLinkTitle(draft, page.title)
     if (result.kind === 'invalid') {
@@ -101,22 +185,16 @@ function SavedLinkRow({ page, onRemove, onSaved }: SavedLinkRowProps) {
       return
     }
 
-    savingRef.current = true
-    setIsSaving(true)
     setSaveError(null)
-
-    try {
-      const resp = await apiService.updateSavedPageTitle(page.id, result.title)
-      if (!resp.success || !resp.data?.page) {
-        setSaveError(savedLinkError(resp.error || 'Failed to rename the link'))
-        return
-      }
-      await onSaved(resp.data.page)
+    const outcome = await onRename(page.id, result.title)
+    if (!mountedRef.current) return
+    if (outcome.status === 'error') {
+      setSaveError(outcome.error)
+      return
+    }
+    if (outcome.status === 'saved') {
       shouldRestoreFocusRef.current = true
       setIsEditing(false)
-    } finally {
-      savingRef.current = false
-      setIsSaving(false)
     }
   }
 
@@ -209,6 +287,7 @@ function SavedLinkRow({ page, onRemove, onSaved }: SavedLinkRowProps) {
             type="button"
             variant="ghost"
             size="icon"
+            disabled={isSaving}
             aria-label={`Rename ${label}`}
             title={`Rename ${label}`}
             className="text-muted-foreground hover:text-foreground focus-visible:text-foreground"
@@ -240,6 +319,12 @@ function SavedLinkRow({ page, onRemove, onSaved }: SavedLinkRowProps) {
 // title only, newest first.
 export default function SavedPagesPage() {
   const queryClient = useQueryClient()
+  const renameStore = getPendingRenameStore(queryClient)
+  const pendingRenames = useSyncExternalStore(
+    renameStore.subscribe,
+    renameStore.getSnapshot,
+    renameStore.getSnapshot
+  )
 
   const {
     offer,
@@ -268,14 +353,9 @@ export default function SavedPagesPage() {
     },
   })
 
-  const handleSaved = async (updated: SavedPage) => {
-    // Cancel any in-flight list fetch started before the PATCH so its late
-    // response cannot overwrite the confirmed title; update the existing row
-    // only so a row already removed by delete is not put back.
-    await queryClient.cancelQueries({ queryKey: ['saved-pages'] })
-    queryClient.setQueryData<SavedPage[]>(['saved-pages'], (pages) =>
-      pages?.map((p) => (p.id === updated.id ? updated : p))
-    )
+  const handleRemove = (id: string, label: string) => {
+    if (renameStore.getSnapshot().has(id)) return
+    remove(id, label)
   }
 
   const { data, isLoading, error } = useQuery({
@@ -334,8 +414,9 @@ export default function SavedPagesPage() {
               <SavedLinkRow
                 key={page.id}
                 page={page}
-                onRemove={remove}
-                onSaved={handleSaved}
+                isSaving={pendingRenames.has(page.id)}
+                onRemove={handleRemove}
+                onRename={renameStore.rename}
               />
             ))}
           </ul>

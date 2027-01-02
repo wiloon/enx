@@ -671,4 +671,68 @@ describe('renaming a saved link', () => {
       screen.getByRole('link', { name: /example\.com\/untitled/ })
     ).toBeInTheDocument()
   })
+
+  it('keeps rename and delete disabled across route remounts until a delayed PATCH settles', async () => {
+    const pendingPatch = deferredResponse()
+    respond(200, { success: true, pages })
+    mockFetch.mockReturnValueOnce(pendingPatch.promise)
+    respond(200, { success: true, pages })
+
+    const { client, unmount } = renderPage()
+
+    const input = await openEditor('Why We Forget What We Read')
+    fireEvent.change(input, { target: { value: 'Confirmed After Remount' } })
+    fireEvent.submit(input.closest('form')!)
+    await waitFor(() => expect(patchCalls()).toHaveLength(1))
+
+    // Leave /saved while PATCH is still in flight, then return before it settles.
+    unmount()
+    renderPage(client)
+
+    const renameButton = await screen.findByRole('button', {
+      name: 'Rename Why We Forget What We Read',
+    })
+    const deleteButton = screen.getByRole('button', {
+      name: 'Delete Why We Forget What We Read',
+    })
+    expect(renameButton).toBeDisabled()
+    expect(deleteButton).toBeDisabled()
+
+    fireEvent.click(renameButton)
+    expect(
+      screen.queryByRole('textbox', { name: 'Link title' })
+    ).not.toBeInTheDocument()
+    fireEvent.click(deleteButton)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+    // Other rows stay interactive while p2's rename is pending.
+    expect(
+      screen.getByRole('button', {
+        name: 'Rename https://example.com/untitled',
+      })
+    ).toBeEnabled()
+    expect(
+      screen.getByRole('button', {
+        name: 'Delete https://example.com/untitled',
+      })
+    ).toBeEnabled()
+
+    await act(async () => {
+      pendingPatch.resolve(200, {
+        success: true,
+        page: { ...pages[0], title: 'Confirmed After Remount' },
+      })
+    })
+
+    expect(
+      await screen.findByRole('link', { name: /Confirmed After Remount/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Rename Confirmed After Remount' })
+    ).toBeEnabled()
+    expect(
+      screen.getByRole('button', { name: 'Delete Confirmed After Remount' })
+    ).toBeEnabled()
+    expect(patchCalls()).toHaveLength(1)
+  })
 })
