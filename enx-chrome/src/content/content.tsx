@@ -2692,12 +2692,19 @@ const contentMessageHandlers: ContentMessageHandlers = {
     return currentLanguageReply(visitLanguage)
   },
 
-  setCurrentExplanationLanguage: async request => {
+  setCurrentExplanationLanguage: request => {
     if (isStaleChildLanguageRequest(request.startup)) return undefined
-    const relayed = await relayLanguageRequest(request, false)
-    return relayed.relayed
-      ? relayed.reply
-      : setCurrentLanguageReply(request, visitLanguage)
+    // No child to relay to: the visit-language write stays in the same turn
+    // as the startup check, so a startup admitted afterwards cannot take it.
+    const child = activeLanguageChild()
+    if (!child?.startup.binding().target) {
+      return setCurrentLanguageReply(request, visitLanguage)
+    }
+    return relayLanguageRequest(request, false).then(relayed =>
+      relayed.relayed
+        ? relayed.reply
+        : setCurrentLanguageReply(request, visitLanguage)
+    )
   },
 
   getLearningModeStatus: () => {

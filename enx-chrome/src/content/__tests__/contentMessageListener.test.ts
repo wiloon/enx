@@ -1,5 +1,6 @@
 import {
   backgroundAnswer,
+  type ContentMessageListener,
   installPageStubs,
   LIVE_ID,
   loadContentScriptListener,
@@ -154,5 +155,87 @@ describe('content script onMessage listener', () => {
       success: false,
       error: 'Storage unavailable',
     })
+  })
+
+  it('does not let a language choice validated for the previous startup change the next session', async () => {
+    const parent = Object.getOwnPropertyDescriptor(window, 'parent')!
+    Object.defineProperty(window, 'parent', { configurable: true, value: {} })
+    let onAuthorize: (() => void) | undefined
+    try {
+      await jest.isolateModulesAsync(async () => {
+        const owners = await import('@/lib/learningModeOwner')
+        const create = owners.createLearningModeOwner
+        jest.spyOn(owners, 'createLearningModeOwner').mockImplementation(() => {
+          const owner = create()
+          const authorize = owner.authorize.bind(owner)
+          owner.authorize = options => {
+            const deliver = onAuthorize
+            onAuthorize = undefined
+            deliver?.()
+            return authorize(options)
+          }
+          return owner
+        })
+        const { config } = await import('@/config/env')
+        Object.assign(config, { rssxOrigins: [], uiOrigins: [] })
+        await import('../content')
+      })
+      const calls = (chrome.runtime.onMessage.addListener as jest.Mock).mock.calls
+      const listener = calls[calls.length - 1][0] as ContentMessageListener
+      const send = (request: unknown) =>
+        new Promise(resolve => {
+          listener(request, {}, resolve)
+        })
+      ;(chrome.runtime.sendMessage as jest.Mock).mockImplementation(
+        (message: { type?: string }, callback?: (response: unknown) => void) => {
+          sentMessages.push(message)
+          if (message?.type === 'authorizeSelectedChild') {
+            callback?.({ allowed: true })
+            return
+          }
+          if (message?.type === 'learningAccess') {
+            callback?.({ access: 'anonymous' })
+            return
+          }
+          callback?.(backgroundAnswer(message, backgroundOverrides))
+        }
+      )
+      const startup = (generation: number) => ({
+        topDocumentId: 'top',
+        activationId: `activation-${generation}`,
+        generation,
+      })
+
+      await expect(
+        send({ action: 'startSelectedChild', startup: startup(1) })
+      ).resolves.toMatchObject({ ok: true })
+
+      // Admission of the next startup runs in a later turn. Deliver the
+      // previous startup's choice at that boundary, after its check would
+      // have passed and before the new session is installed.
+      let previousChoice!: Promise<unknown>
+      onAuthorize = () => {
+        previousChoice = send({
+          action: 'setCurrentExplanationLanguage',
+          explanationLanguage: 'zh-Hans',
+          startup: startup(1),
+        })
+      }
+      await send({
+        action: 'startSelectedChild',
+        startup: startup(2),
+        requireSignedIn: true,
+      })
+
+      await expect(previousChoice).resolves.toEqual({ success: true })
+      await expect(
+        send({
+          action: 'getCurrentExplanationLanguage',
+          startup: startup(2),
+        })
+      ).resolves.toEqual({ switchEnabled: true })
+    } finally {
+      Object.defineProperty(window, 'parent', parent)
+    }
   })
 })
