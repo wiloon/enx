@@ -24,7 +24,9 @@ The durable billing path is always enabled (ADR-067). A fresh database is initia
 
 The existing subject, email and image claim mappings also apply. The
 `CLERK_AUTHORIZED_PARTIES` setting continues to govern CORS. Setting the three
-Logto Management API variables (together with `ACCOUNT_EMAIL_HMAC_KEY`) enables
+Logto Management API variables (together with `ACCOUNT_EMAIL_HMAC_KEY`,
+`OIDC_SUBJECT_CLAIM=sub`, and an HTTPS `OIDC_ISSUER` ending in `/oidc`; loopback
+HTTP is allowed only with `ENX_DEV_MODE=true`) enables
 `POST /api/admin/users/:id/revoke-sessions` using `read:users` and
 `update:users`; deletion, disable and restore remain unavailable until #2789
 and #2790.

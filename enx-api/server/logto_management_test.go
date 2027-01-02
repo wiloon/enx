@@ -35,6 +35,7 @@ func TestLogtoManagementRevokeSessionsEndToEnd(t *testing.T) {
 
 	issuerURL := mgmtSrv.URL + "/oidc"
 	cfg := config.Default()
+	cfg.Enx.DevMode = true
 	cfg.DB.Path = filepath.Join(t.TempDir(), "logto-mgmt.db")
 	cfg.Log.Level = "error"
 	cfg.AuthProvider = "logto"
@@ -148,33 +149,99 @@ func TestLogtoManagementRevokeSessionsEndToEnd(t *testing.T) {
 		}
 	})
 
-	t.Run("failures report error and retry completes", func(t *testing.T) {
+	t.Run("failures report error without advancing cutoff and partial-failure retry completes", func(t *testing.T) {
+		resetFake := func() {
+			mgmt.TokenStatus = 0
+			mgmt.FailOn = ""
+			mgmt.LastHeaders = nil
+			mgmt.HeadersOn = nil
+			mgmt.StatusOn = nil
+			mgmt.BodyOn = nil
+			mgmt.OmitDate = false
+			mgmt.Sessions = nil
+			mgmt.Grants = nil
+		}
+		storedCutoff := func(t *testing.T) int64 {
+			t.Helper()
+			u, ok, err := accountadapters.NewUsers(app.DB()).Get(context.Background(), victimID)
+			if err != nil || !ok || u.TokensRevokedAt == nil {
+				t.Fatalf("load stored cutoff: ok=%v err=%v user=%+v", ok, err, u)
+			}
+			return *u.TokensRevokedAt
+		}
+
 		for name, setup := range map[string]func(){
-			"token refused":   func() { mgmt.TokenStatus = http.StatusUnauthorized },
-			"partial failure": func() { mgmt.Sessions = []string{"s1", "s2"}; mgmt.FailOn = "DELETE /api/users/victim-sub/sessions/s2" },
-			"cached response": func() { mgmt.LastHeaders = http.Header{"Age": {"12"}} },
-			"missing Date":    func() { mgmt.OmitDate = true },
+			"token refused":          func() { mgmt.TokenStatus = http.StatusUnauthorized },
+			"cached response":        func() { mgmt.LastHeaders = http.Header{"Age": {"12"}} },
+			"cached grant list":      func() { mgmt.Grants = []string{"g1"}; mgmt.HeadersOn = map[string]http.Header{"GET /api/users/victim-sub/grants": {"Age": {"5"}}} },
+			"missing Date":           func() { mgmt.OmitDate = true },
+			"malformed empty list":   func() { mgmt.BodyOn = map[string]string{"GET /api/users/victim-sub/sessions": `{}`} },
+			"unconfirmed 202 delete": func() { mgmt.Grants = []string{"g1"}; mgmt.StatusOn = map[string]int{"DELETE /api/users/victim-sub/grants/g1": http.StatusAccepted} },
 		} {
 			t.Run(name, func(t *testing.T) {
-				mgmt.TokenStatus = 0
-				mgmt.FailOn = ""
-				mgmt.LastHeaders = nil
-				mgmt.OmitDate = false
-				mgmt.Sessions = nil
-				mgmt.Grants = nil
+				resetFake()
+				before := storedCutoff(t)
 				setup()
 				code, body := doJSON(t, http.MethodPost, ts.URL+"/api/admin/users/"+victimID+"/revoke-sessions", adminTok)
 				if code != http.StatusInternalServerError || body["success"] != false {
 					t.Fatalf("%s: %d %+v, want 500 failure", name, code, body)
 				}
+				if after := storedCutoff(t); after != before {
+					t.Fatalf("%s: cutoff advanced from %d to %d on failed cleanup", name, before, after)
+				}
 			})
 		}
 
+		// Partial failure deletes the first session, fails on the second without
+		// storing a cutoff, and a direct retry cleans up the remaining session and
+		// grant and stores the new cutoff.
+		t.Run("partial failure retains first delete and retry removes remainder", func(t *testing.T) {
+			resetFake()
+			before := storedCutoff(t)
+			mgmt.Sessions = []string{"s1", "s2"}
+			mgmt.Grants = []string{"g1"}
+			mgmt.FailOn = "DELETE /api/users/victim-sub/sessions/s2"
+
+			code, body := doJSON(t, http.MethodPost, ts.URL+"/api/admin/users/"+victimID+"/revoke-sessions", adminTok)
+			if code != http.StatusInternalServerError || body["success"] != false {
+				t.Fatalf("partial failure: %d %+v, want 500 failure", code, body)
+			}
+			if got := strings.Join(mgmt.RemainingSessions(), ","); got != "s2" {
+				t.Fatalf("remaining sessions after partial failure = %q, want s2", got)
+			}
+			if got := strings.Join(mgmt.RemainingGrants(), ","); got != "g1" {
+				t.Fatalf("remaining grants after partial failure = %q, want g1", got)
+			}
+			if after := storedCutoff(t); after != before {
+				t.Fatalf("cutoff advanced from %d to %d on partial failure", before, after)
+			}
+
+			mgmt.FailOn = ""
+			mgmt.ResetCalls()
+			code, body = doJSON(t, http.MethodPost, ts.URL+"/api/admin/users/"+victimID+"/revoke-sessions", adminTok)
+			if code != http.StatusOK || body["success"] != true {
+				t.Fatalf("retry after partial failure: %d %+v, want 200", code, body)
+			}
+			wantRetryCalls := strings.Join([]string{
+				"POST /oidc/token",
+				"GET /api/users/victim-sub/sessions",
+				"DELETE /api/users/victim-sub/sessions/s2",
+				"GET /api/users/victim-sub/grants",
+				"DELETE /api/users/victim-sub/grants/g1",
+			}, ",")
+			if got := strings.Join(mgmt.SnapshotCalls(), ","); got != wantRetryCalls {
+				t.Fatalf("retry calls = %s\nwant          %s", got, wantRetryCalls)
+			}
+			if len(mgmt.RemainingSessions()) != 0 || len(mgmt.RemainingGrants()) != 0 {
+				t.Fatalf("expected all sessions and grants removed, left sessions=%v grants=%v", mgmt.RemainingSessions(), mgmt.RemainingGrants())
+			}
+			if after := storedCutoff(t); after != mgmt.LastDate || after <= before {
+				t.Fatalf("stored cutoff after retry = %d, want %d (> %d)", after, mgmt.LastDate, before)
+			}
+		})
+
 		// Cutoff persistence failure also fails the route.
-		mgmt.TokenStatus = 0
-		mgmt.FailOn = ""
-		mgmt.LastHeaders = nil
-		mgmt.OmitDate = false
+		resetFake()
 		var failOnce atomic.Bool
 		failOnce.Store(true)
 		if err := app.DB().Callback().Raw().Before("gorm:raw").Register("test:fail_cutoff_store", func(tx *gorm.DB) {
@@ -194,9 +261,8 @@ func TestLogtoManagementRevokeSessionsEndToEnd(t *testing.T) {
 		if code != http.StatusOK || body["success"] != true {
 			t.Fatalf("retry revoke-sessions: %d %+v, want 200", code, body)
 		}
-		stored, ok, err := accountadapters.NewUsers(app.DB()).Get(context.Background(), victimID)
-		if err != nil || !ok || stored.TokensRevokedAt == nil || *stored.TokensRevokedAt != mgmt.LastDate {
-			t.Fatalf("stored cutoff = %+v, want %d", stored.TokensRevokedAt, mgmt.LastDate)
+		if after := storedCutoff(t); after != mgmt.LastDate {
+			t.Fatalf("stored cutoff = %d, want %d", after, mgmt.LastDate)
 		}
 	})
 

@@ -36,19 +36,17 @@ var (
 )
 
 // NewLogtoManagement builds a Management API client bound to issuer's tenant.
-func NewLogtoManagement(issuer string, cfg config.LogtoManagement) (*LogtoManagement, error) {
-	trimmed := strings.TrimRight(strings.TrimSpace(issuer), "/")
-	u, err := url.Parse(trimmed)
-	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") ||
-		u.User != nil || u.RawQuery != "" || u.Fragment != "" || !strings.HasSuffix(u.Path, "/oidc") {
-		return nil, errors.New("logto management: issuer must be an HTTP(S) URL ending in /oidc")
+func NewLogtoManagement(issuer string, cfg config.LogtoManagement, allowLoopbackHTTP bool) (*LogtoManagement, error) {
+	tokenURL, apiBaseURL, err := config.ResolveLogtoManagementEndpoints(issuer, allowLoopbackHTTP)
+	if err != nil {
+		return nil, fmt.Errorf("logto management: %w", err)
 	}
 	if strings.TrimSpace(cfg.ClientID) == "" || strings.TrimSpace(cfg.ClientSecret.Reveal()) == "" || strings.TrimSpace(cfg.Resource) == "" {
 		return nil, errors.New("logto management: client credentials and resource are required")
 	}
 	return &LogtoManagement{
-		tokenURL:     trimmed + "/token",
-		apiBaseURL:   strings.TrimSuffix(trimmed, "/oidc") + "/api",
+		tokenURL:     tokenURL,
+		apiBaseURL:   apiBaseURL,
 		clientID:     cfg.ClientID,
 		clientSecret: cfg.ClientSecret,
 		resource:     cfg.Resource,
@@ -85,7 +83,7 @@ func (l *LogtoManagement) RevokeSessionsWithCutoff(ctx context.Context, authSubj
 	}
 	escapedUser := url.PathEscape(authSubject)
 
-	sessionsBody, _, err := l.do(ctx, token, http.MethodGet, "/users/"+escapedUser+"/sessions")
+	sessionsBody, _, err := l.do(ctx, token, http.MethodGet, "/users/"+escapedUser+"/sessions", http.StatusOK)
 	if err != nil {
 		return 0, err
 	}
@@ -94,12 +92,12 @@ func (l *LogtoManagement) RevokeSessionsWithCutoff(ctx context.Context, authSubj
 		return 0, err
 	}
 	for _, sid := range sessionIDs {
-		if _, _, err := l.do(ctx, token, http.MethodDelete, "/users/"+escapedUser+"/sessions/"+url.PathEscape(sid)); err != nil {
+		if _, _, err := l.do(ctx, token, http.MethodDelete, "/users/"+escapedUser+"/sessions/"+url.PathEscape(sid), http.StatusNoContent); err != nil {
 			return 0, err
 		}
 	}
 
-	grantsBody, lastHeaders, err := l.do(ctx, token, http.MethodGet, "/users/"+escapedUser+"/grants")
+	grantsBody, lastHeaders, err := l.do(ctx, token, http.MethodGet, "/users/"+escapedUser+"/grants", http.StatusOK)
 	if err != nil {
 		return 0, err
 	}
@@ -108,7 +106,7 @@ func (l *LogtoManagement) RevokeSessionsWithCutoff(ctx context.Context, authSubj
 		return 0, err
 	}
 	for _, gid := range grantIDs {
-		_, lastHeaders, err = l.do(ctx, token, http.MethodDelete, "/users/"+escapedUser+"/grants/"+url.PathEscape(gid))
+		_, lastHeaders, err = l.do(ctx, token, http.MethodDelete, "/users/"+escapedUser+"/grants/"+url.PathEscape(gid), http.StatusNoContent)
 		if err != nil {
 			return 0, err
 		}
@@ -127,7 +125,8 @@ func (l *LogtoManagement) exchangeToken(ctx context.Context) (string, error) {
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Cache-Control", "no-store")
+	req.Header.Set("Cache-Control", "no-cache, no-store")
+	req.Header.Set("Pragma", "no-cache")
 	req.SetBasicAuth(url.QueryEscape(l.clientID), url.QueryEscape(l.clientSecret.Reveal()))
 
 	resp, err := l.HTTP.Do(req)
@@ -151,11 +150,18 @@ func (l *LogtoManagement) exchangeToken(ctx context.Context) (string, error) {
 	return out.AccessToken, nil
 }
 
-func (l *LogtoManagement) do(ctx context.Context, token, method, path string) ([]byte, http.Header, error) {
-	_, data, headers, err := doBearerRequest(ctx, l.HTTP, "logto management", l.apiBaseURL, token, method, path, nil, map[string]string{
-		"Cache-Control": "no-store",
+func (l *LogtoManagement) do(ctx context.Context, token, method, path string, wantStatus int) ([]byte, http.Header, error) {
+	status, data, headers, err := doBearerRequest(ctx, l.HTTP, "logto management", l.apiBaseURL, token, method, path, nil, map[string]string{
+		"Cache-Control": "no-cache, no-store",
+		"Pragma":        "no-cache",
 	})
 	if err != nil {
+		return nil, nil, err
+	}
+	if status != wantStatus {
+		return nil, nil, fmt.Errorf("logto management: %s %s: unexpected status %d (want %d)", method, routeOf(path), status, wantStatus)
+	}
+	if err := checkUncachedResponse(headers); err != nil {
 		return nil, nil, err
 	}
 	return data, headers, nil
@@ -173,6 +179,9 @@ func decodeLogtoSessions(body []byte) ([]string, error) {
 	}
 	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, fmt.Errorf("logto management: decode sessions: %w", err)
+	}
+	if resp.Sessions == nil {
+		return nil, errors.New("logto management: sessions response missing sessions list")
 	}
 	ids := make([]string, 0, len(resp.Sessions))
 	for _, s := range resp.Sessions {
@@ -200,6 +209,9 @@ func decodeLogtoGrants(body []byte) ([]string, error) {
 	if err := json.Unmarshal(body, &resp); err != nil {
 		return nil, fmt.Errorf("logto management: decode grants: %w", err)
 	}
+	if resp.Grants == nil {
+		return nil, errors.New("logto management: grants response missing grants list")
+	}
 	ids := make([]string, 0, len(resp.Grants))
 	for _, g := range resp.Grants {
 		if g.ID == "" {
@@ -210,26 +222,30 @@ func decodeLogtoGrants(body []byte) ([]string, error) {
 	return ids, nil
 }
 
-func extractIssuerCutoff(h http.Header) (int64, error) {
+func checkUncachedResponse(h http.Header) error {
 	if len(h.Values("Age")) > 0 {
-		return 0, errors.New("logto management: cleanup response was served from cache (Age header present)")
+		return errors.New("logto management: cleanup response was served from cache (Age header present)")
 	}
 	if len(h.Values("Via")) > 0 {
-		return 0, errors.New("logto management: cleanup response passed through a proxy (Via header present)")
+		return errors.New("logto management: cleanup response passed through a proxy (Via header present)")
 	}
 	for _, name := range []string{"X-Cache", "X-Cache-Status", "X-Proxy-Cache", "CF-Cache-Status", "Cache-Status"} {
 		for _, v := range h.Values(name) {
 			upper := strings.ToUpper(v)
 			if strings.Contains(upper, "HIT") || strings.Contains(upper, "STALE") || strings.Contains(upper, "REVALIDATED") {
-				return 0, fmt.Errorf("logto management: cleanup response was cached (%s)", name)
+				return fmt.Errorf("logto management: cleanup response was cached (%s)", name)
 			}
 		}
 	}
 	for _, v := range h.Values("Warning") {
 		if strings.HasPrefix(strings.TrimSpace(v), "1") {
-			return 0, errors.New("logto management: cleanup response carried a cache Warning header")
+			return errors.New("logto management: cleanup response carried a cache Warning header")
 		}
 	}
+	return nil
+}
+
+func extractIssuerCutoff(h http.Header) (int64, error) {
 	dates := h.Values("Date")
 	if len(dates) != 1 || strings.TrimSpace(dates[0]) == "" {
 		return 0, errors.New("logto management: cleanup response missing usable Date header")

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -309,6 +310,51 @@ func (m LogtoManagement) Enabled() bool {
 	return m.ClientID != "" || m.ClientSecret != "" || m.Resource != ""
 }
 
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// ResolveLogtoManagementEndpoints validates a Logto OIDC issuer URL and derives
+// the token and Management API base URLs from the parsed URL. Production
+// deployments require HTTPS; HTTP is permitted only on loopback hosts when
+// allowLoopbackHTTP is true (local development).
+func ResolveLogtoManagementEndpoints(issuer string, allowLoopbackHTTP bool) (tokenURL, apiBaseURL string, err error) {
+	if strings.TrimSpace(issuer) != issuer {
+		return "", "", errors.New("issuer must not have leading or trailing whitespace")
+	}
+	if strings.ContainsAny(issuer, "?#") {
+		return "", "", errors.New("issuer must not contain a query or fragment")
+	}
+	u, err := url.Parse(issuer)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+		return "", "", errors.New("issuer must be an absolute URL without credentials, query or fragment")
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if !allowLoopbackHTTP || !isLoopbackHost(u.Hostname()) {
+			return "", "", errors.New("issuer must use https (http is allowed only on loopback hosts in dev mode)")
+		}
+	default:
+		return "", "", errors.New("issuer must use https")
+	}
+	trimmedPath := strings.TrimRight(u.Path, "/")
+	if !strings.HasSuffix(trimmedPath, "/oidc") {
+		return "", "", errors.New("issuer path must end in /oidc")
+	}
+	tokenU := *u
+	tokenU.Path = trimmedPath + "/token"
+	tokenU.RawPath = ""
+	apiU := *u
+	apiU.Path = strings.TrimSuffix(trimmedPath, "/oidc") + "/api"
+	apiU.RawPath = ""
+	return tokenU.String(), apiU.String(), nil
+}
+
 func (c *Config) validateLogtoManagement() []error {
 	m := c.LogtoManagement
 	if !m.Enabled() {
@@ -335,16 +381,19 @@ func (c *Config) validateLogtoManagement() []error {
 		errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_RESOURCE must not have leading or trailing whitespace"))
 	} else {
 		u, err := url.Parse(m.Resource)
-		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") ||
+			u.User != nil || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(m.Resource, "?#") {
 			errs = append(errs, errors.New("config: LOGTO_MANAGEMENT_RESOURCE must be an absolute HTTP(S) URL"))
 		}
 	}
 	if strings.TrimSpace(c.Account.EmailHMACKey.Reveal()) == "" {
 		errs = append(errs, errors.New("config: ACCOUNT_EMAIL_HMAC_KEY is required when Logto management is configured"))
 	}
-	if u, err := url.Parse(c.OIDC.Issuer); err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") ||
-		u.User != nil || u.RawQuery != "" || u.Fragment != "" || !strings.HasSuffix(strings.TrimRight(u.Path, "/"), "/oidc") {
-		errs = append(errs, errors.New("config: OIDC_ISSUER must be an HTTP(S) URL ending in /oidc when Logto management is configured"))
+	if c.OIDC.SubjectClaim != "sub" {
+		errs = append(errs, errors.New("config: OIDC_SUBJECT_CLAIM must be sub when Logto management is configured"))
+	}
+	if _, _, err := ResolveLogtoManagementEndpoints(c.OIDC.Issuer, c.Enx.DevMode); err != nil {
+		errs = append(errs, fmt.Errorf("config: OIDC_ISSUER is invalid for Logto management: %w", err))
 	}
 	return errs
 }

@@ -21,7 +21,7 @@ func serveLogtoManagement(t *testing.T, f *adapterstest.FakeLogtoManagement) *Lo
 		ClientID:     "m2m-id",
 		ClientSecret: "m2m-secret",
 		Resource:     "https://default.logto.app/api",
-	})
+	}, true)
 	if err != nil {
 		t.Fatalf("NewLogtoManagement: %v", err)
 	}
@@ -57,6 +57,13 @@ func TestLogtoManagementRevokeOrderAndIssuerClockCutoff(t *testing.T) {
 	// 5 management API calls after baseClock, each advancing 1s.
 	if want := baseClock.Add(5 * time.Second).Unix(); cutoff != want {
 		t.Fatalf("cutoff = %d, want %d (last answer's issuer Date)", cutoff, want)
+	}
+	for _, call := range []string{"GET /api/users/u1/sessions", "GET /api/users/u1/grants"} {
+		hdr := f.SnapshotRequestHeaders(call)
+		cc := hdr.Get("Cache-Control")
+		if !strings.Contains(cc, "no-cache") || !strings.Contains(cc, "no-store") || hdr.Get("Pragma") != "no-cache" {
+			t.Fatalf("%s request headers = Cache-Control:%q Pragma:%q, want no-cache/no-store revalidation", call, cc, hdr.Get("Pragma"))
+		}
 	}
 }
 
@@ -136,6 +143,104 @@ func TestLogtoManagementFailures(t *testing.T) {
 			f := &adapterstest.FakeLogtoManagement{LastHeaders: hdr}
 			if _, err := serveLogtoManagement(t, f).RevokeSessionsWithCutoff(context.Background(), "u1"); err == nil {
 				t.Fatalf("expected error for header %v", hdr)
+			}
+		})
+	}
+
+	t.Run("cached session list fails even when final DELETE would be fresh", func(t *testing.T) {
+		f := &adapterstest.FakeLogtoManagement{
+			Sessions:  []string{"s1"},
+			Grants:    []string{"g1"},
+			HeadersOn: map[string]http.Header{"GET /api/users/u1/sessions": {"Age": {"10"}}},
+		}
+		if _, err := serveLogtoManagement(t, f).RevokeSessionsWithCutoff(context.Background(), "u1"); err == nil {
+			t.Fatal("expected error when session list response is cached")
+		}
+		if got := strings.Join(f.SnapshotCalls(), ","); got != "POST /oidc/token,GET /api/users/u1/sessions" {
+			t.Fatalf("must stop immediately on cached session list, got calls: %s", got)
+		}
+	})
+
+	t.Run("cached grant list fails even when final DELETE would be fresh", func(t *testing.T) {
+		f := &adapterstest.FakeLogtoManagement{
+			Grants:    []string{"g1"},
+			HeadersOn: map[string]http.Header{"GET /api/users/u1/grants": {"X-Cache": {"HIT"}}},
+		}
+		if _, err := serveLogtoManagement(t, f).RevokeSessionsWithCutoff(context.Background(), "u1"); err == nil {
+			t.Fatal("expected error when grant list response is cached")
+		}
+		if got := strings.Join(f.SnapshotCalls(), ","); got != "POST /oidc/token,GET /api/users/u1/sessions,GET /api/users/u1/grants" {
+			t.Fatalf("must stop immediately on cached grant list, got calls: %s", got)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		call string
+		body string
+	}{
+		{"sessions empty object", "GET /api/users/u1/sessions", `{}`},
+		{"sessions null", "GET /api/users/u1/sessions", `null`},
+		{"sessions null array", "GET /api/users/u1/sessions", `{"sessions":null}`},
+		{"grants empty object", "GET /api/users/u1/grants", `{}`},
+		{"grants null", "GET /api/users/u1/grants", `null`},
+		{"grants null array", "GET /api/users/u1/grants", `{"grants":null}`},
+	} {
+		t.Run("malformed_list/"+tc.name, func(t *testing.T) {
+			f := &adapterstest.FakeLogtoManagement{BodyOn: map[string]string{tc.call: tc.body}}
+			if _, err := serveLogtoManagement(t, f).RevokeSessionsWithCutoff(context.Background(), "u1"); err == nil {
+				t.Fatalf("expected error for %s (%s)", tc.name, tc.body)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name   string
+		call   string
+		status int
+	}{
+		{"sessions 202", "GET /api/users/u1/sessions", http.StatusAccepted},
+		{"delete session 202", "DELETE /api/users/u1/sessions/s1", http.StatusAccepted},
+		{"delete session 200", "DELETE /api/users/u1/sessions/s1", http.StatusOK},
+		{"grants 202", "GET /api/users/u1/grants", http.StatusAccepted},
+		{"delete grant 202", "DELETE /api/users/u1/grants/g1", http.StatusAccepted},
+	} {
+		t.Run("unexpected_status/"+tc.name, func(t *testing.T) {
+			f := &adapterstest.FakeLogtoManagement{
+				Sessions: []string{"s1"},
+				Grants:   []string{"g1"},
+				StatusOn: map[string]int{tc.call: tc.status},
+			}
+			if _, err := serveLogtoManagement(t, f).RevokeSessionsWithCutoff(context.Background(), "u1"); err == nil {
+				t.Fatalf("expected error for %s (status %d)", tc.name, tc.status)
+			}
+		})
+	}
+}
+
+func TestNewLogtoManagementIssuerValidation(t *testing.T) {
+	cfg := config.LogtoManagement{
+		ClientID:     "m2m-id",
+		ClientSecret: "m2m-secret",
+		Resource:     "https://default.logto.app/api",
+	}
+	for _, tc := range []struct {
+		name     string
+		issuer   string
+		allowDev bool
+		wantErr  bool
+	}{
+		{"https ok", "https://logto.example/oidc", false, false},
+		{"trailing empty query", "https://logto.example/oidc?", false, true},
+		{"trailing empty fragment", "https://logto.example/oidc#", false, true},
+		{"non-loopback http disallowed in dev", "http://logto.example/oidc", true, true},
+		{"loopback http disallowed in prod", "http://127.0.0.1:3001/oidc", false, true},
+		{"loopback http allowed in dev", "http://127.0.0.1:3001/oidc", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewLogtoManagement(tc.issuer, cfg, tc.allowDev)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("NewLogtoManagement(%q, %v) err = %v, wantErr = %v", tc.issuer, tc.allowDev, err, tc.wantErr)
 			}
 		})
 	}

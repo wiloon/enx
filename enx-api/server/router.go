@@ -109,7 +109,12 @@ func externalIdentityBackend(cfg *config.Config) account.ExternalIdentity {
 		if !cfg.LogtoManagement.Enabled() {
 			return nil
 		}
-		client, err := accountadapters.NewLogtoManagement(cfg.EffectiveOIDC().Issuer, cfg.LogtoManagement)
+		oidc := cfg.EffectiveOIDC()
+		if oidc.SubjectClaim != "sub" {
+			logger.Warnf("Logto account management is off: OIDC_SUBJECT_CLAIM must be sub")
+			return nil
+		}
+		client, err := accountadapters.NewLogtoManagement(oidc.Issuer, cfg.LogtoManagement, cfg.Enx.DevMode)
 		if err != nil {
 			logger.Warnf("Logto account management is off: %v", err)
 			return nil
