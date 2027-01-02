@@ -62,9 +62,11 @@ export default function SavedLinksHelpPage() {
             or click <strong>Cancel</strong> to discard changes).
           </li>
           <li>
-            Remove a saved link with the trash button in its row, or open the
-            popup on that page and click the popup card’s{' '}
-            <strong>Remove</strong> button.
+            Remove a saved link on the website with the trash button in its row.
+            An <strong>Undo</strong> button appears for a few seconds to bring
+            it back; removing another link or leaving the page ends that chance.
+            You can also open the popup on that page and click the popup card’s{' '}
+            <strong>Remove</strong> button (without Undo).
           </li>
         </ul>
       </section>

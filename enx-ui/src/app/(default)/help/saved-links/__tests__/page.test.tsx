@@ -43,5 +43,8 @@ it('explains how to save, find, open and remove links', () => {
   )
 
   // Remove instructions
-  expect(screen.getByText(/trash button/i)).toHaveTextContent(/Remove/)
+  const removeItem = screen.getByText(/trash button/i)
+  expect(removeItem).toHaveTextContent(/Undo.*few seconds/i)
+  expect(removeItem).toHaveTextContent(/removing another link or leaving the page/i)
+  expect(removeItem).toHaveTextContent(/Remove.*without Undo/i)
 })
