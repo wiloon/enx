@@ -7,6 +7,7 @@ import type {
   ContentMessageName,
   ContentRequest,
 } from '@/lib/messageContract'
+import { invokeOwnHandler } from '@/lib/ownMessageHandler'
 
 export type ContentMessageHandler<Name extends ContentMessageName> = (
   request: ContentExchanges[Name]['request']
@@ -24,10 +25,7 @@ const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
   typeof (value as { then?: unknown }).then === 'function'
 
 export const createContentMessageListener =
-  (
-    handlers: ContentMessageHandlers,
-    onMessage?: (request: unknown) => void
-  ) =>
+  (handlers: ContentMessageHandlers, onMessage?: (request: unknown) => void) =>
   (
     request: unknown,
     _sender: unknown,
@@ -38,21 +36,19 @@ export const createContentMessageListener =
       request !== null && typeof request === 'object'
         ? (request as { action?: unknown }).action
         : undefined
-    if (
-      typeof action !== 'string' ||
-      !Object.prototype.hasOwnProperty.call(handlers, action)
-    ) {
+    const invoked = invokeOwnHandler<(message: ContentRequest) => unknown>(
+      handlers,
+      action,
+      handler => handler(request as ContentRequest)
+    )
+    if (!invoked.handled) {
       sendResponse({ success: false, error: 'Unknown action' })
       return true
     }
-    const handler = handlers[action as ContentMessageName] as (
-      message: ContentRequest
-    ) => unknown
-    const result = handler(request as ContentRequest)
-    if (isPromiseLike(result)) {
-      void result.then(sendResponse)
+    if (isPromiseLike(invoked.result)) {
+      void invoked.result.then(sendResponse)
     } else {
-      sendResponse(result)
+      sendResponse(invoked.result)
     }
     return true
   }
