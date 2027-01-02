@@ -7102,32 +7102,27 @@ describe('background onMessage / dispatcher boundary', () => {
     }
   })
 
-  it('keeps channel open, logs and replies Internal error when recordPageWordLookup session write fails', async () => {
-    const writeError = new Error('session write failed')
-    ;(chrome.storage.session.set as jest.Mock).mockRejectedValueOnce(writeError)
+  it('throws synchronously before opening the channel when request is null or undefined', () => {
     const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {})
-    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+    const sendResponse = jest.fn()
 
-    let keepOpen = false
-    const reply = await new Promise(resolve => {
-      keepOpen = onMessageListener(
-        {
-          type: 'recordPageWordLookup',
-          word: 'great',
-          ecp: { Key: 'great', English: 'great', Pronunciation: '', Chinese: '好', WordType: 0 },
-        },
-        { tab: { id: 7 } },
-        resolve
-      )
-    })
-
-    expect(keepOpen).toBe(true)
-    expect(reply).toEqual({ success: false, error: 'Internal error' })
-    expect(logSpy).toHaveBeenCalledWith(
+    expect(() =>
+      onMessageListener(null, { tab: { id: 7 } }, sendResponse)
+    ).toThrow(TypeError)
+    expect(() =>
+      onMessageListener(undefined, { tab: { id: 7 } }, sendResponse)
+    ).toThrow(TypeError)
+    expect(sendResponse).not.toHaveBeenCalled()
+    expect(logSpy).toHaveBeenNthCalledWith(
+      1,
       'Background received message:',
-      'recordPageWordLookup'
+      undefined
     )
-    expect(errorSpy).toHaveBeenCalledWith('Error handling message:', writeError)
+    expect(logSpy).toHaveBeenNthCalledWith(
+      2,
+      'Background received message:',
+      undefined
+    )
   })
 
   it('accepts a legacy action key, prefers type over action, and replies to unknown actions', async () => {
@@ -7218,9 +7213,13 @@ describe('background onMessage / dispatcher boundary', () => {
     })
     expect(listKeepOpen).toBe(true)
     expect(listReply).toBeNull()
+    expect(chrome.runtime.getURL).toHaveBeenCalledTimes(1)
     expect(logSpy).toHaveBeenCalledWith(
       'Background received message:',
       'listSentencePinIds'
+    )
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.stringContaining('pinned-sentences: list request failed')
     )
 
     let pinKeepOpen = false
@@ -7233,9 +7232,13 @@ describe('background onMessage / dispatcher boundary', () => {
     })
     expect(pinKeepOpen).toBe(true)
     expect(pinReply).toEqual({ ok: false, code: 'write-failed' })
+    expect(chrome.runtime.getURL).toHaveBeenCalledTimes(2)
     expect(logSpy).toHaveBeenCalledWith(
       'Background received message:',
       'pinSentence'
+    )
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.stringContaining('pinned-sentences: request failed')
     )
     expect(errorSpy).not.toHaveBeenCalled()
   })

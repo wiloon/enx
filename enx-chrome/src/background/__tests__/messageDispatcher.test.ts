@@ -1,7 +1,4 @@
-import {
-  createBackgroundMessageDispatcher,
-  REGISTERED_BACKGROUND_MESSAGE_NAMES,
-} from '@/background/messageDispatcher'
+import { createBackgroundMessageDispatcher } from '@/background/messageDispatcher'
 
 describe('background message dispatcher', () => {
   it('dispatches a registered message with request and sender', async () => {
@@ -56,17 +53,21 @@ describe('background message dispatcher', () => {
     ).toEqual({ handled: false })
   })
 
-  it('lists the seven lookup and review actions in the registry key list', () => {
-    expect([...REGISTERED_BACKGROUND_MESSAGE_NAMES].sort()).toEqual(
-      [
-        'getOneWord',
-        'prefetchDefinitions',
-        'getReviewWords',
-        'markKnown',
-        'recordWordLookup',
-        'recordPageWordLookup',
-        'getExplanationLanguage',
-      ].sort()
-    )
+  it('derives names from the live registry object including spread handlers', () => {
+    const extra = {
+      getReviewWords: async () => ({ success: true }),
+    }
+    const dispatcher = createBackgroundMessageDispatcher({
+      getExplanationLanguage: () => ({
+        success: true,
+        explanationLanguage: 'zh-Hans' as const,
+      }),
+      ...extra,
+    })
+
+    expect([...dispatcher.names].sort()).toEqual([
+      'getExplanationLanguage',
+      'getReviewWords',
+    ])
   })
 })

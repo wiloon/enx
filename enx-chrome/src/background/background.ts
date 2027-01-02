@@ -14,10 +14,7 @@ import { browserName, type BrowserIdentity } from '@/lib/browserName'
 import { createErrorReporter } from '@/lib/errorReporting'
 import { readThemePreference } from '@/config/preferences'
 import { writeThemePreference } from './themePreferenceWriter'
-import {
-  createBackgroundMessageDispatcher,
-  type RegisteredBackgroundMessageName,
-} from './messageDispatcher'
+import { createBackgroundMessageDispatcher } from './messageDispatcher'
 import {
   refreshPopupPolicy,
   refreshThemePolicy,
@@ -1445,46 +1442,45 @@ chrome.action.onClicked.addListener(async tab => {
   }
 })
 
-const backgroundMessageDispatcher =
-  createBackgroundMessageDispatcher<RegisteredBackgroundMessageName>({
-    getOneWord: request =>
-      handleGetOneWord(
-        request.word,
-        request.refresh === true,
-        asExplanationLanguage(request.explanationLanguage)
-      ),
-    prefetchDefinitions: async request => {
-      await ensureAssumedLanguage()
-      await definitionPrefetcher.prefetch(
-        Array.isArray(request.words) ? request.words : []
-      )
-      return { success: true }
-    },
-    getReviewWords: () => handleGetReviewWords(),
-    markKnown: request => handleMarkKnown(request.word, request.userId),
-    recordWordLookup: request => handleRecordWordLookup(request.wordId || ''),
-    recordPageWordLookup: (request, sender) =>
-      handleRecordPageWordLookup(
-        sender.tab?.id,
-        request.word || '',
-        request.ecp,
-        request.reread
-      ),
-    // The side panel makes its word cards in this language (ADR-138).
-    getExplanationLanguage: async () => {
-      await ensureAssumedLanguage()
-      return {
-        success: true,
-        explanationLanguage: assumedExplanationLanguage,
-      }
-    },
-  })
+export const backgroundMessageDispatcher = createBackgroundMessageDispatcher({
+  getOneWord: request =>
+    handleGetOneWord(
+      request.word,
+      request.refresh === true,
+      asExplanationLanguage(request.explanationLanguage)
+    ),
+  prefetchDefinitions: async request => {
+    await ensureAssumedLanguage()
+    await definitionPrefetcher.prefetch(
+      Array.isArray(request.words) ? request.words : []
+    )
+    return { success: true }
+  },
+  getReviewWords: () => handleGetReviewWords(),
+  markKnown: request => handleMarkKnown(request.word, request.userId),
+  recordWordLookup: request => handleRecordWordLookup(request.wordId || ''),
+  recordPageWordLookup: (request, sender) =>
+    handleRecordPageWordLookup(
+      sender.tab?.id,
+      request.word || '',
+      request.ecp,
+      request.reread
+    ),
+  // The side panel makes its word cards in this language (ADR-138).
+  getExplanationLanguage: async () => {
+    await ensureAssumedLanguage()
+    return {
+      success: true,
+      explanationLanguage: assumedExplanationLanguage,
+    }
+  },
+})
 
 // Handle messages from content scripts and popup. Only the type is logged:
 // the bodies carry sentence text and page addresses, which stay out of logs.
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  const messageType = request?.type || request?.action
-  console.log('Background received message:', messageType)
+  console.log('Background received message:', request?.type || request?.action)
+  const messageType = request.type || request.action
 
   // Trigger path③ (spec §3.2): chrome.sidePanel.open() only works inside the
   // user gesture that Chrome forwards with a content-script runtime.sendMessage,

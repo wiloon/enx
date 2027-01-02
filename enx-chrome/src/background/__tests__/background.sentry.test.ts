@@ -156,6 +156,7 @@ describe('service worker error reporting', () => {
     const listener = await loadWorker('user-a')
     const writeError = new Error('enx-secret-phrase')
     ;(chrome.storage.session.set as jest.Mock).mockRejectedValueOnce(writeError)
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {})
     const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
 
     let keepOpen = false
@@ -179,6 +180,10 @@ describe('service worker error reporting', () => {
 
     expect(keepOpen).toBe(true)
     expect(reply).toEqual({ success: false, error: 'Internal error' })
+    expect(logSpy).toHaveBeenCalledWith(
+      'Background received message:',
+      'recordPageWordLookup'
+    )
     expect(errorSpy).toHaveBeenCalledWith('Error handling message:', writeError)
     const events = await sentEvents(reporting.fetchMock, 1)
     expect(events).toHaveLength(1)

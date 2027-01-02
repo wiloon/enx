@@ -1,6 +1,10 @@
+jest.mock('@/lib/auth/selectWorkerAuth', () =>
+  jest.requireActual('@/test/fakeWorkerAuth')
+)
+
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { REGISTERED_BACKGROUND_MESSAGE_NAMES } from '@/background/messageDispatcher'
+import { backgroundMessageDispatcher } from '@/background/background'
 import {
   BACKGROUND_MESSAGE_NAMES,
   CONTENT_MESSAGE_NAMES,
@@ -23,7 +27,7 @@ const sorted = (names: readonly string[]) => [...names].sort()
 
 it('declares every message the background listener handles, and no other', () => {
   const fallback = handledBy('background/background.ts')
-  const registered = [...REGISTERED_BACKGROUND_MESSAGE_NAMES]
+  const registered = [...backgroundMessageDispatcher.names]
   const combined = [...registered, ...fallback]
   expect(new Set(combined).size).toBe(combined.length)
   expect(sorted(BACKGROUND_MESSAGE_NAMES)).toEqual(sorted(combined))

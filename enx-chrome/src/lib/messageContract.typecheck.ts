@@ -35,7 +35,7 @@ export const aResponseBelongsToItsRequest = () =>
   })
 
 export const dispatcherEnforcesContractTypes = () => {
-  createBackgroundMessageDispatcher<'markKnown'>({
+  createBackgroundMessageDispatcher({
     // @ts-expect-error -- BackgroundResponse requires `success`
     markKnown: async request => {
       // @ts-expect-error -- `markKnown` has no `notAField`
@@ -44,7 +44,7 @@ export const dispatcherEnforcesContractTypes = () => {
     },
   })
 
-  createBackgroundMessageDispatcher<'getReviewWords'>({
+  createBackgroundMessageDispatcher({
     getReviewWords: async () => ({ success: true }),
     // @ts-expect-error -- undeclared handler key is rejected
     notAMessage: async () => ({ success: true }),

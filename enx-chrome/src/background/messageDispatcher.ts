@@ -27,19 +27,6 @@ export type BackgroundMessageRegistry<
   [Name in Names]: BackgroundMessageHandler<Name, Sender>
 }
 
-export const REGISTERED_BACKGROUND_MESSAGE_NAMES = [
-  'getOneWord',
-  'prefetchDefinitions',
-  'getReviewWords',
-  'markKnown',
-  'recordWordLookup',
-  'recordPageWordLookup',
-  'getExplanationLanguage',
-] as const satisfies readonly BackgroundMessageName[]
-
-export type RegisteredBackgroundMessageName =
-  (typeof REGISTERED_BACKGROUND_MESSAGE_NAMES)[number]
-
 export type DispatchResult =
   | { handled: true; response: unknown }
   | { handled: false }
@@ -59,7 +46,7 @@ export const createBackgroundMessageDispatcher = <
     Object.prototype.hasOwnProperty.call(handlers, name)
 
   return {
-    names: Object.keys(registry) as Names[],
+    names: Object.freeze(Object.keys(registry)) as readonly Names[],
     has,
     dispatch(
       messageType: unknown,
