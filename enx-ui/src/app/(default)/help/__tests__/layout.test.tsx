@@ -48,6 +48,9 @@ it('keeps guides and the app reachable from the public help shell', async () => 
   expect(
     within(nav).getByRole('link', { name: 'Word lookup' })
   ).toHaveAttribute('href', '/help/word-lookup')
+  expect(
+    within(nav).getByRole('link', { name: 'Saved links' })
+  ).toHaveAttribute('href', '/help/saved-links')
   expect(within(nav).getByRole('link', { name: 'Go to app' })).toHaveAttribute(
     'href',
     '/app'

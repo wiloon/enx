@@ -15,6 +15,7 @@ const links = [
   { href: '/help/word-lookup', label: 'Word lookup' },
   { href: '/help/rephrase', label: 'Rephrase' },
   { href: '/help/explanation-language', label: 'Explanation language' },
+  { href: '/help/saved-links', label: 'Saved links' },
   { href: SITE.appPath, label: 'Go to app' },
 ]
 

@@ -44,6 +44,7 @@ const guides = [
     ],
   },
   { path: '/help/rephrase', title: 'Rephrase into idiomatic English' },
+  { path: '/help/saved-links', title: 'Save links and find them again' },
 ]
 
 for (const theme of ['light', 'dark'] as const) {
@@ -234,4 +235,34 @@ test('word lookup is reachable from Help and Get started', async ({ page }) => {
   await expect(page).toHaveURL(/\/help$/)
   await nav.getByRole('link', { name: 'Word lookup' }).click()
   await expect(page).toHaveURL(/\/help\/word-lookup$/)
+})
+
+test('saved links guide is reachable from Help and the Help guides bar', async ({
+  page,
+}) => {
+  await page.goto('/help')
+  const heading = page.getByRole('heading', {
+    level: 1,
+    name: 'Save links and find them again',
+    exact: true,
+  })
+  await page
+    .getByRole('main')
+    .getByRole('link', {
+      name: 'Save links and find them again',
+      exact: true,
+    })
+    .click()
+  await expect(page).toHaveURL(/\/help\/saved-links$/)
+  await expect(heading).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Open Saved Links' })
+  ).toHaveAttribute('href', '/saved')
+  await page.goto('/help')
+  await page
+    .getByRole('navigation', { name: 'Help guides' })
+    .getByRole('link', { name: 'Saved links', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/help\/saved-links$/)
+  await expect(heading).toBeVisible()
 })

@@ -26,6 +26,9 @@ it('offers installation and first-use guides without an account', () => {
       name: 'Switch explanations between Chinese and English',
     })
   ).toHaveAttribute('href', '/help/explanation-language')
+  expect(
+    screen.getByRole('link', { name: 'Save links and find them again' })
+  ).toHaveAttribute('href', '/help/saved-links')
 })
 
 it('links Check setup to /welcome before the guides (ADR-047 #873)', () => {

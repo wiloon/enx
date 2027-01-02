@@ -33,4 +33,10 @@ export const HELP_GUIDES = [
     description:
       'Choose the explanation language and see what English mode changes.',
   },
+  {
+    href: '/help/saved-links',
+    title: 'Save links and find them again',
+    description:
+      'Save a web page from the extension popup and open or remove it in Saved Links.',
+  },
 ] as const
