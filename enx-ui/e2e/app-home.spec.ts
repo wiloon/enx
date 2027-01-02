@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { test, expect, skipWithoutLogin } from './fixtures'
-import type { BillingMeData, StatsOverview } from '@/types'
+import { stubWordLookupApi } from './word-lookup-fixtures'
+import type { BillingMeData, StatsOverview, WordData } from '@/types'
 
 // What jsdom cannot see on Home (/app): on a phone neither form scrolls
 // sideways, and each form's main controls are on screen. The browser has no
@@ -33,6 +34,17 @@ const billing: BillingMeData = {
     trialBalance: 0,
     trialExpiresAt: null,
   },
+}
+
+const homeLookupWord: WordData = {
+  Id: 'w-home-scratchpad',
+  Key: 'scratchpad',
+  English: 'scratchpad',
+  Pronunciation: "'skrætʃpæd",
+  Chinese: 'n. 便签簿',
+  LoadCount: 2,
+  Known: false,
+  WordType: 0,
 }
 
 test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
@@ -161,6 +173,153 @@ test.describe('app-home (signed in)', { tag: '@signed-in' }, () => {
     await expect(page.getByRole('link', { name: /Today/ })).toBeVisible()
     await expect(close).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Check setup' })).toBeVisible()
+  })
+
+  type WordLookupApiStub = Awaited<ReturnType<typeof stubWordLookupApi>>
+
+  async function expectHomeWordLookedUpOnce(
+    page: Page,
+    api: WordLookupApiStub
+  ) {
+    await expect(page.getByText(homeLookupWord.Chinese)).toBeVisible()
+    await expect(page.getByTitle('Looked up 3 times')).toBeVisible()
+    expect(api.counts()).toEqual({ lookupCalls: 1, recordCalls: 1 })
+    expect(api.recorded).toEqual([{ wordId: homeLookupWord.Id }])
+  }
+
+  async function expectPrefilledWithoutNewLookup(
+    page: Page,
+    api: WordLookupApiStub,
+    expectedCount: number
+  ) {
+    await expect(page.getByLabel('Enter English word')).toHaveValue(
+      homeLookupWord.Key
+    )
+    await expect(page.getByText(homeLookupWord.Chinese)).toHaveCount(0)
+    expect(api.counts()).toEqual({
+      lookupCalls: expectedCount,
+      recordCalls: expectedCount,
+    })
+  }
+
+  async function submitFromHome(page: Page, word: string) {
+    const homeInput = page.getByLabel('Look up a word')
+    await homeInput.fill(word)
+    await homeInput.press('Enter')
+    await page.waitForURL(`**/lookup?word=${encodeURIComponent(word)}`)
+  }
+
+  test('hands off a returning-user Home lookup once and ignores Back, Forward and blank submits', async ({
+    page,
+  }) => {
+    const api = await stubWordLookupApi(page, homeLookupWord)
+
+    // New user: header has no lookup input.
+    await openHome(page, 0, false, true)
+    await expect(page.getByText('Try Catglish in 1 minute')).toBeVisible()
+    await expect(page.getByLabel('Look up a word')).toHaveCount(0)
+
+    // Returning user: header shows the lookup input beside the greeting.
+    await page.unroute('**/api/stats/overview**')
+    await openHome(page, 312, false, true)
+    const homeInput = page.getByLabel('Look up a word')
+    await expectWithinViewport(page, homeInput)
+
+    // Blank submission stays on Home and sends no lookup request.
+    await homeInput.fill('   ')
+    await homeInput.press('Enter')
+    await expect(page).toHaveURL(/\/app$/)
+    expect(api.counts()).toEqual({ lookupCalls: 0, recordCalls: 0 })
+
+    // Submitting a word hands off to /lookup and reads + records once.
+    await submitFromHome(page, 'scratchpad')
+    await expectHomeWordLookedUpOnce(page, api)
+
+    // Back to Home and Forward to /lookup immediately in client-side history send neither request.
+    await page.goBack()
+    await page.waitForURL(/\/app$/)
+    await expect(page.getByLabel('Look up a word')).toBeVisible()
+    await page.goForward()
+    await page.waitForURL('**/lookup?word=scratchpad')
+    await expectPrefilledWithoutNewLookup(page, api, 1)
+  })
+
+  test('does not replay a Home lookup on reload', async ({ page }) => {
+    const api = await stubWordLookupApi(page, homeLookupWord)
+    await openHome(page, 312, false, true)
+
+    await submitFromHome(page, 'scratchpad')
+    await expectHomeWordLookedUpOnce(page, api)
+
+    await page.reload()
+    await expectPrefilledWithoutNewLookup(page, api, 1)
+  })
+
+  test('ignores a leftover handoff when Home navigation is interrupted before opening /lookup?word=... directly', async ({
+    page,
+  }) => {
+    const api = await stubWordLookupApi(page, homeLookupWord)
+    await openHome(page, 312, false, true)
+
+    let markNavIntercepted: (() => void) | undefined
+    const navIntercepted = new Promise<void>((resolve) => {
+      markNavIntercepted = resolve
+    })
+    let releaseInterruptedNav: (() => void) | undefined
+    const pendingNav = new Promise<void>((resolve) => {
+      releaseInterruptedNav = resolve
+    })
+    let interceptedUrl = ''
+    await page.route('**/lookup?*', async (route) => {
+      if (route.request().resourceType() !== 'document') {
+        interceptedUrl = route.request().url()
+        markNavIntercepted?.()
+        await pendingNav
+        await route.abort().catch(() => {})
+        return
+      }
+      await route.continue()
+    })
+
+    try {
+      const homeInput = page.getByLabel('Look up a word')
+      await homeInput.fill('scratchpad')
+      await homeInput.press('Enter')
+      await navIntercepted
+      expect(new URL(interceptedUrl).searchParams.get('word')).toBe(
+        'scratchpad'
+      )
+      expect(new URL(interceptedUrl).searchParams.has('handoff')).toBe(false)
+      expect(api.counts()).toEqual({ lookupCalls: 0, recordCalls: 0 })
+
+      // Opening the direct URL interrupts the pending Home navigation while the
+      // in-memory handoff is still stashed on Home.
+      await page.goto('/lookup?word=scratchpad')
+      await expectPrefilledWithoutNewLookup(page, api, 0)
+    } finally {
+      releaseInterruptedNav?.()
+      await page.unroute('**/lookup?*')
+    }
+  })
+
+  test('prefills a direct /lookup?word=... URL without reading or recording until submit', async ({
+    page,
+  }) => {
+    const api = await stubWordLookupApi(page, homeLookupWord)
+    await page.route('**/api/me/preferences', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({}),
+      })
+    )
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/lookup?word=scratchpad')
+
+    await expectPrefilledWithoutNewLookup(page, api, 0)
+
+    await page.getByRole('button', { name: 'Look Up' }).click()
+    await expectHomeWordLookedUpOnce(page, api)
   })
 
   test(

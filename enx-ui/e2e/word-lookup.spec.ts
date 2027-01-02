@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect, skipWithoutLogin } from './fixtures'
+import { stubWordLookupApi } from './word-lookup-fixtures'
 import { renderedLines } from './layout'
 import { tokenColour } from './theme'
 import type { MeData, WordData } from '@/types'
@@ -75,43 +76,12 @@ test.describe('word-lookup (signed in)', { tag: '@signed-in' }, () => {
   // POST /api/me/word-lookups the page sent and a live request counter, so no
   // request reaches a real API.
   async function lookUp(page: Page, word: WordData, me: MeData = viewer) {
-    const recorded: unknown[] = []
-    let lookupCalls = 0
     await stubLayoutApis(page, me)
-    await page.route('**/api/dictionary/entries{,/query}', (route) => {
-      lookupCalls++
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify([
-          {
-            ...word,
-            Word: word.Key,
-            Status:
-              word.Source === 'timeout'
-                ? 'failed'
-                : word.Chinese
-                  ? 'found'
-                  : 'not_found',
-          },
-        ]),
-      })
-    })
-    await page.route('**/api/me/word-lookups', (route) => {
-      recorded.push(route.request().postDataJSON())
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ queryCount: word.LoadCount + 1, known: false }),
-      })
-    })
+    const api = await stubWordLookupApi(page, word)
     await page.goto('/lookup')
     await page.getByLabel('Enter English word').fill(word.Key || word.English)
     await page.getByRole('button', { name: 'Look Up' }).click()
-    return {
-      recorded,
-      counts: () => ({ lookupCalls, recordCalls: recorded.length }),
-    }
+    return api
   }
 
   const lineHeightOf = (el: Element) =>

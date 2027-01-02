@@ -1,13 +1,15 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { currentEdition } from '@/lib/runtimeEnv'
 import { useQueryClient } from '@tanstack/react-query'
 import { apiService } from '@/services/api'
 import { useIsAdmin } from '@/hooks/useIsAdmin'
 import { acknowledgeAiNotice, shouldShowAiNotice } from '@/lib/aiNotice'
 import { offersPlans, shownLookupSource } from '@/lib/lookupAnswer'
+import { clearLookupHandoff, consumeLookupHandoff } from '@/lib/lookupHandoff'
 import {
   canSwitch,
   createLookupFlow,
@@ -98,7 +100,14 @@ function AiFallback({
 }
 
 export default function WordLookupPage() {
-  const [searchWord, setSearchWord] = useState('')
+  const searchParams = useSearchParams()
+  const urlWord = searchParams?.get('word')?.trim() ?? ''
+  const [syncedUrlWord, setSyncedUrlWord] = useState(urlWord)
+  const [searchWord, setSearchWord] = useState(urlWord)
+  if (urlWord !== syncedUrlWord) {
+    setSyncedUrlWord(urlWord)
+    setSearchWord(urlWord)
+  }
   const queryClient = useQueryClient()
   const { isAdmin } = useIsAdmin()
 
@@ -126,6 +135,16 @@ export default function WordLookupPage() {
       setView
     )
   )
+
+  useEffect(() => {
+    if (!urlWord) {
+      clearLookupHandoff()
+      return
+    }
+    if (consumeLookupHandoff(urlWord)) {
+      void flow.submit(urlWord)
+    }
+  }, [urlWord, flow])
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault()

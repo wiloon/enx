@@ -7,7 +7,17 @@ import {
 } from '@tanstack/react-query'
 import WordLookupPage from '../page'
 import { apiService } from '@/services/api'
+import {
+  clearLookupHandoff,
+  consumeLookupHandoff,
+  stashLookupHandoff,
+} from '@/lib/lookupHandoff'
 import type { ApiResponse, WordData, WordLookupRecord } from '@/types'
+
+let mockSearchParams = new URLSearchParams()
+jest.mock('next/navigation', () => ({
+  useSearchParams: () => mockSearchParams,
+}))
 
 jest.mock('@/services/api', () => ({
   apiService: {
@@ -90,6 +100,8 @@ afterEach(() => setRuntimeEnv({}))
 
 beforeEach(() => {
   jest.clearAllMocks()
+  clearLookupHandoff()
+  mockSearchParams = new URLSearchParams()
   mockLookup.mockReset()
   mockAi.mockReset()
   mockPreferences.mockReset().mockResolvedValue({ success: true, data: {} })
@@ -1391,4 +1403,111 @@ describe('AI word fallback', () => {
       expect(mockRecord).toHaveBeenCalledTimes(1)
     }
   )
+})
+
+describe('URL prefill and Home handoff', () => {
+  it('consumes a matching Home handoff before reading, looks up once, and does not re-read on remount', async () => {
+    let handoffStillPresentDuringRead: boolean | null = null
+    mockLookup.mockImplementation(async () => {
+      handoffStillPresentDuringRead = consumeLookupHandoff('Run')
+      return found(run)
+    })
+    stashLookupHandoff('Run')
+    mockSearchParams = new URLSearchParams('word=Run')
+
+    const { unmount } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WordLookupPage />
+      </QueryClientProvider>
+    )
+
+    expect(screen.getByLabelText('Enter English word')).toHaveValue('Run')
+    expect(await screen.findByTitle('Looked up 4 times')).toBeInTheDocument()
+    expect(handoffStillPresentDuringRead).toBe(false)
+    expect(mockLookup).toHaveBeenCalledTimes(1)
+    expect(mockLookup).toHaveBeenCalledWith('run')
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+    expect(mockRecord).toHaveBeenCalledWith('w-run')
+
+    // Simulating reload or Back/Forward: handoff is gone, so no new requests.
+    unmount()
+    renderPage()
+    expect(screen.getByLabelText('Enter English word')).toHaveValue('Run')
+    await waitFor(() => expect(mockLookup).toHaveBeenCalledTimes(1))
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears any leftover handoff when /lookup opens without a word', () => {
+    stashLookupHandoff('Run')
+    mockSearchParams = new URLSearchParams()
+
+    renderPage()
+
+    expect(consumeLookupHandoff('Run')).toBe(false)
+    expect(mockLookup).not.toHaveBeenCalled()
+    expect(mockRecord).not.toHaveBeenCalled()
+  })
+
+  it('only prefills a bare /lookup?word=... until the user submits there', async () => {
+    mockLookup.mockResolvedValue(found(run))
+    mockSearchParams = new URLSearchParams('word=run')
+
+    renderPage()
+
+    expect(screen.getByLabelText('Enter English word')).toHaveValue('run')
+    expect(mockLookup).not.toHaveBeenCalled()
+    expect(mockRecord).not.toHaveBeenCalled()
+
+    fireEvent.submit(
+      screen.getByLabelText('Enter English word').closest('form')!
+    )
+
+    expect(await screen.findByTitle('Looked up 4 times')).toBeInTheDocument()
+    expect(mockLookup).toHaveBeenCalledTimes(1)
+    expect(mockRecord).toHaveBeenCalledTimes(1)
+    expect(mockRecord).toHaveBeenCalledWith('w-run')
+  })
+
+  it('matches normal miss and quota error behaviour on a Home handoff', async () => {
+    mockLookup.mockResolvedValueOnce({
+      success: true,
+      data: [{ Word: 'xyzzy', Status: 'not_found' }],
+    })
+    stashLookupHandoff('xyzzy')
+    mockSearchParams = new URLSearchParams('word=xyzzy')
+
+    const { unmount } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <WordLookupPage />
+      </QueryClientProvider>
+    )
+
+    expect(
+      await screen.findByText('No data found for "xyzzy"')
+    ).toBeInTheDocument()
+    expect(mockLookup).toHaveBeenCalledTimes(1)
+    expect(mockRecord).not.toHaveBeenCalled()
+    unmount()
+
+    mockLookup.mockResolvedValueOnce({
+      success: false,
+      error: 'Daily lookup limit reached',
+      code: 'lookup_quota_exceeded',
+      upgrade: true,
+    })
+    stashLookupHandoff('run')
+    mockSearchParams = new URLSearchParams('word=run')
+
+    renderPage()
+
+    expect(
+      await screen.findByText('Daily lookup limit reached')
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'See plans' })).toHaveAttribute(
+      'href',
+      '/billing'
+    )
+    expect(mockLookup).toHaveBeenCalledTimes(2)
+    expect(mockRecord).not.toHaveBeenCalled()
+  })
 })

@@ -11,6 +11,7 @@ import { PREFERENCES_KEY } from '@/lib/preferences'
 import { useExtensionStatus } from '@/hooks/useExtensionStatus'
 import { apiService } from '@/services/api'
 import ExtensionBanner from '@/components/app/home/ExtensionBanner'
+import HomeLookupForm from '@/components/app/home/HomeLookupForm'
 import OnboardingChecklist from '@/components/app/home/OnboardingChecklist'
 import PlanCard from '@/components/app/home/PlanCard'
 import StatStrip from '@/components/app/home/StatStrip'
@@ -119,6 +120,7 @@ function AccountHome({
             {name}!
           </>
         }
+        actions={hasData ? <HomeLookupForm /> : undefined}
       />
 
       {needsGuide && landing !== 'done' ? (
