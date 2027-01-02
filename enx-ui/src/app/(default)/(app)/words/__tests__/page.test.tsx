@@ -415,16 +415,14 @@ describe('removing a word', () => {
     const finishFirst = holdNextRemove()
     const { unmount } = renderPage()
     await clickRemove('ephemeral')
+    expect(mockRemove).not.toHaveBeenCalled()
+    expect(screen.getByRole('status')).toHaveTextContent('Removed ephemeral')
 
-    await act(() => jest.advanceTimersByTimeAsync(5_000))
-    expect(mockRemove).toHaveBeenCalledTimes(1)
-    expect(mockRemove).toHaveBeenCalledWith('ephemeral')
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
-
-    // Removing a second word while the first DELETE is still open must not
-    // re-send the first one.
+    // Removing a second word while the first Undo offer is still open sends
+    // the first DELETE once and replaces the offer with the second word.
     await clickRemove('meticulous')
     expect(mockRemove).toHaveBeenCalledTimes(1)
+    expect(mockRemove).toHaveBeenCalledWith('ephemeral')
     expect(screen.getByRole('status')).toHaveTextContent('Removed meticulous')
 
     // A refusal on the older DELETE restores only that word and leaves the
@@ -433,6 +431,7 @@ describe('removing a word', () => {
     expect(screen.getByText('could not remove the word')).toBeInTheDocument()
     expect(listed()).toEqual(['ephemeral'])
     expect(screen.getByRole('status')).toHaveTextContent('Removed meticulous')
+    expect(mockRemove).toHaveBeenCalledTimes(1)
 
     // Leaving the page sends only the second word once.
     unmount()

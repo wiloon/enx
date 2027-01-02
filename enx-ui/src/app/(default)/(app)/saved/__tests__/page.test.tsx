@@ -229,14 +229,15 @@ describe('removing a saved link', () => {
     const { unmount } = renderPage()
 
     await clickDelete('Why We Forget What We Read')
-    await act(() => jest.advanceTimersByTimeAsync(5_000))
-    expect(deleteCalls()).toHaveLength(1)
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(deleteCalls()).toHaveLength(0)
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Removed Why We Forget What We Read'
+    )
 
-    // Removing the second link while the first DELETE is open does not resend
-    // the first link.
+    // Removing the second link while the first Undo offer is still open sends
+    // the first DELETE once and replaces the offer with the second link.
     await clickDelete('https://example.com/untitled')
-    expect(deleteCalls()).toHaveLength(1)
+    expect(deleteCalls().map(([url]) => url)).toEqual(['/api/saved-pages/p2'])
     expect(screen.getByRole('status')).toHaveTextContent(
       'Removed https://example.com/untitled'
     )
@@ -254,6 +255,7 @@ describe('removing a saved link', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'Removed https://example.com/untitled'
     )
+    expect(deleteCalls()).toHaveLength(1)
 
     // Unmounting sends only the second link once.
     unmount()
