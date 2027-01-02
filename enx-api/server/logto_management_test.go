@@ -171,12 +171,26 @@ func TestLogtoManagementRevokeSessionsEndToEnd(t *testing.T) {
 		}
 
 		for name, setup := range map[string]func(){
-			"token refused":          func() { mgmt.TokenStatus = http.StatusUnauthorized },
-			"cached response":        func() { mgmt.LastHeaders = http.Header{"Age": {"12"}} },
-			"cached grant list":      func() { mgmt.Grants = []string{"g1"}; mgmt.HeadersOn = map[string]http.Header{"GET /api/users/victim-sub/grants": {"Age": {"5"}}} },
-			"missing Date":           func() { mgmt.OmitDate = true },
-			"malformed empty list":   func() { mgmt.BodyOn = map[string]string{"GET /api/users/victim-sub/sessions": `{}`} },
-			"unconfirmed 202 delete": func() { mgmt.Grants = []string{"g1"}; mgmt.StatusOn = map[string]int{"DELETE /api/users/victim-sub/grants/g1": http.StatusAccepted} },
+			"token refused": func() {
+				mgmt.TokenStatus = http.StatusUnauthorized
+			},
+			"cached response": func() {
+				mgmt.LastHeaders = http.Header{"Age": {"12"}}
+			},
+			"cached grant list": func() {
+				mgmt.Grants = []string{"g1"}
+				mgmt.HeadersOn = map[string]http.Header{"GET /api/users/victim-sub/grants": {"Age": {"5"}}}
+			},
+			"missing Date": func() {
+				mgmt.OmitDate = true
+			},
+			"malformed empty list": func() {
+				mgmt.BodyOn = map[string]string{"GET /api/users/victim-sub/sessions": `{}`}
+			},
+			"unconfirmed 202 delete": func() {
+				mgmt.Grants = []string{"g1"}
+				mgmt.StatusOn = map[string]int{"DELETE /api/users/victim-sub/grants/g1": http.StatusAccepted}
+			},
 		} {
 			t.Run(name, func(t *testing.T) {
 				resetFake()
