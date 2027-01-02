@@ -1,45 +1,87 @@
 // One-time handoff from the Home header input to /lookup: Home stashes the
-// submitted word in sessionStorage and navigates to /lookup?word=…. Word Lookup
-// consumes and drops the handoff before reading the dictionary, so reload, Back
-// and Forward, and any direct /lookup?word=… URL only prefill the input.
+// submitted word with a per-navigation token in sessionStorage and navigates
+// to /lookup?word=…&handoff=<token>. Word Lookup consumes and drops the
+// handoff before reading the dictionary and strips the token from the URL, so
+// reload, Back and Forward, and any direct /lookup?word=… URL (even after an
+// interrupted Home navigation) only prefill the input.
 export const LOOKUP_HANDOFF_KEY = 'enx-lookup-handoff'
+export const LOOKUP_HANDOFF_PARAM = 'handoff'
 
 type WriteStorage = Pick<Storage, 'setItem'>
 type ConsumeStorage = Pick<Storage, 'getItem' | 'removeItem'>
 
-function defaultStorage(): Storage | undefined {
-  return typeof sessionStorage !== 'undefined' ? sessionStorage : undefined
+type StashedHandoff = {
+  word: string
+  token: string
 }
 
-export function lookupHref(word: string): string {
-  return `/lookup?word=${encodeURIComponent(word.trim())}`
+function defaultStorage(): Storage | undefined {
+  try {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function generateHandoffToken(): string {
+  if (
+    typeof crypto !== 'undefined' &&
+    typeof crypto.randomUUID === 'function'
+  ) {
+    return crypto.randomUUID()
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+}
+
+export function lookupHref(word: string, handoffToken?: string): string {
+  const base = `/lookup?word=${encodeURIComponent(word.trim())}`
+  const token = handoffToken?.trim()
+  return token
+    ? `${base}&${LOOKUP_HANDOFF_PARAM}=${encodeURIComponent(token)}`
+    : base
 }
 
 export function stashLookupHandoff(
   word: string,
-  storage: WriteStorage | undefined = defaultStorage()
-): void {
+  storage?: WriteStorage
+): string | null {
   const trimmed = word.trim()
-  if (!trimmed || !storage) return
+  if (!trimmed) return null
+  const target = storage ?? defaultStorage()
+  if (!target) return null
+  const token = generateHandoffToken()
   try {
-    storage.setItem(LOOKUP_HANDOFF_KEY, trimmed)
+    const payload: StashedHandoff = { word: trimmed, token }
+    target.setItem(LOOKUP_HANDOFF_KEY, JSON.stringify(payload))
+    return token
   } catch {
-    // Storage unavailable (private browsing, etc.) -- /lookup still prefills.
+    // Storage unavailable (private browsing, blocked policy, etc.) -- /lookup still prefills.
+    return null
   }
 }
 
 export function consumeLookupHandoff(
   word: string,
-  storage: ConsumeStorage | undefined = defaultStorage()
+  handoffToken?: string | null,
+  storage?: ConsumeStorage
 ): boolean {
-  if (!storage) return false
-  let stashed: string | null = null
+  const trimmedWord = word.trim()
+  const trimmedToken = handoffToken?.trim() ?? ''
+  if (!trimmedWord || !trimmedToken) return false
+  const target = storage ?? defaultStorage()
+  if (!target) return false
+  let raw: string | null = null
   try {
-    stashed = storage.getItem(LOOKUP_HANDOFF_KEY)
-    if (stashed !== null) storage.removeItem(LOOKUP_HANDOFF_KEY)
+    raw = target.getItem(LOOKUP_HANDOFF_KEY)
+    if (raw !== null) target.removeItem(LOOKUP_HANDOFF_KEY)
   } catch {
     return false
   }
-  const trimmed = word.trim()
-  return trimmed !== '' && stashed === trimmed
+  if (!raw) return false
+  try {
+    const parsed = JSON.parse(raw) as Partial<StashedHandoff>
+    return parsed.word === trimmedWord && parsed.token === trimmedToken
+  } catch {
+    return false
+  }
 }

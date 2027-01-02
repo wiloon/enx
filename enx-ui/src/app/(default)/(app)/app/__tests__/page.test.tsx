@@ -6,6 +6,7 @@ import { apiService } from '@/services/api'
 import { useExtensionStatus } from '@/hooks/useExtensionStatus'
 import { setRuntimeEnv } from '@/test/runtimeEnv'
 import { LOOKUP_HANDOFF_KEY } from '@/lib/lookupHandoff'
+import { withBlockedSessionStorage } from '@/test-utils/blockedStorage'
 
 const push = jest.fn()
 jest.mock('next/navigation', () => ({
@@ -621,9 +622,29 @@ describe('header word lookup', () => {
     fireEvent.change(input, { target: { value: '  serendipity  ' } })
     fireEvent.submit(form)
 
-    expect(sessionStorage.getItem(LOOKUP_HANDOFF_KEY)).toBe('serendipity')
+    const stashed = JSON.parse(sessionStorage.getItem(LOOKUP_HANDOFF_KEY)!)
+    expect(stashed).toEqual({ word: 'serendipity', token: expect.any(String) })
     expect(push).toHaveBeenCalledTimes(1)
-    expect(push).toHaveBeenCalledWith('/lookup?word=serendipity')
+    expect(push).toHaveBeenCalledWith(
+      `/lookup?word=serendipity&handoff=${encodeURIComponent(stashed.token)}`
+    )
+  })
+
+  it('still navigates to /lookup when reading sessionStorage throws', async () => {
+    mockOverview.mockResolvedValue(
+      overview({ vocab: { total: 12, mastered: 2 } })
+    )
+    renderPage()
+
+    const input = await screen.findByLabelText('Look up a word')
+    const form = input.closest('form')!
+    await withBlockedSessionStorage(() => {
+      fireEvent.change(input, { target: { value: 'serendipity' } })
+      fireEvent.submit(form)
+
+      expect(push).toHaveBeenCalledTimes(1)
+      expect(push).toHaveBeenCalledWith('/lookup?word=serendipity')
+    })
   })
 
   it('ignores blank and whitespace-only submissions and stays on Home', async () => {

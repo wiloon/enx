@@ -8,6 +8,7 @@ import {
 import WordLookupPage from '../page'
 import { apiService } from '@/services/api'
 import { LOOKUP_HANDOFF_KEY, stashLookupHandoff } from '@/lib/lookupHandoff'
+import { withBlockedSessionStorage } from '@/test-utils/blockedStorage'
 import type { ApiResponse, WordData, WordLookupRecord } from '@/types'
 
 let mockSearchParams = new URLSearchParams()
@@ -1402,14 +1403,18 @@ describe('AI word fallback', () => {
 })
 
 describe('URL prefill and Home handoff', () => {
-  it('consumes a matching Home handoff before reading, looks up once, and does not re-read on remount', async () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('consumes a matching Home handoff before reading, strips the token, looks up once, and does not re-read on remount', async () => {
     let handoffDuringRead: string | null = 'not-checked'
     mockLookup.mockImplementation(async () => {
       handoffDuringRead = sessionStorage.getItem(LOOKUP_HANDOFF_KEY)
       return found(run)
     })
-    mockSearchParams = new URLSearchParams('word=Run')
-    stashLookupHandoff('Run')
+    const token = stashLookupHandoff('Run')
+    mockSearchParams = new URLSearchParams(`word=Run&handoff=${token}`)
 
     const { unmount } = render(
       <QueryClientProvider client={new QueryClient()}>
@@ -1420,6 +1425,9 @@ describe('URL prefill and Home handoff', () => {
     expect(screen.getByLabelText('Enter English word')).toHaveValue('Run')
     expect(await screen.findByTitle('Looked up 4 times')).toBeInTheDocument()
     expect(handoffDuringRead).toBeNull()
+    expect(window.location.pathname + window.location.search).toBe(
+      '/lookup?word=Run'
+    )
     expect(mockLookup).toHaveBeenCalledTimes(1)
     expect(mockLookup).toHaveBeenCalledWith('run')
     expect(mockRecord).toHaveBeenCalledTimes(1)
@@ -1431,6 +1439,36 @@ describe('URL prefill and Home handoff', () => {
     expect(screen.getByLabelText('Enter English word')).toHaveValue('Run')
     await waitFor(() => expect(mockLookup).toHaveBeenCalledTimes(1))
     expect(mockRecord).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not consume a leftover Home handoff when /lookup?word=... is opened directly after an interrupted navigation', () => {
+    mockLookup.mockResolvedValue(found(run))
+    stashLookupHandoff('Run')
+    mockSearchParams = new URLSearchParams('word=Run')
+
+    renderPage()
+
+    expect(screen.getByLabelText('Enter English word')).toHaveValue('Run')
+    expect(mockLookup).not.toHaveBeenCalled()
+    expect(mockRecord).not.toHaveBeenCalled()
+  })
+
+  it('stays usable when reading sessionStorage throws on /lookup', async () => {
+    mockLookup.mockResolvedValue(found(run))
+    mockSearchParams = new URLSearchParams('word=run&handoff=blocked-tok')
+    await withBlockedSessionStorage(async () => {
+      renderPage()
+
+      expect(screen.getByLabelText('Enter English word')).toHaveValue('run')
+      expect(mockLookup).not.toHaveBeenCalled()
+      expect(mockRecord).not.toHaveBeenCalled()
+
+      fireEvent.submit(
+        screen.getByLabelText('Enter English word').closest('form')!
+      )
+      expect(await screen.findByTitle('Looked up 4 times')).toBeInTheDocument()
+      expect(mockLookup).toHaveBeenCalledTimes(1)
+    })
   })
 
   it('only prefills a bare /lookup?word=... until the user submits there', async () => {
@@ -1458,8 +1496,8 @@ describe('URL prefill and Home handoff', () => {
       success: true,
       data: [{ Word: 'xyzzy', Status: 'not_found' }],
     })
-    mockSearchParams = new URLSearchParams('word=xyzzy')
-    stashLookupHandoff('xyzzy')
+    const missToken = stashLookupHandoff('xyzzy')
+    mockSearchParams = new URLSearchParams(`word=xyzzy&handoff=${missToken}`)
 
     const { unmount } = render(
       <QueryClientProvider client={new QueryClient()}>
@@ -1480,8 +1518,8 @@ describe('URL prefill and Home handoff', () => {
       code: 'lookup_quota_exceeded',
       upgrade: true,
     })
-    mockSearchParams = new URLSearchParams('word=run')
-    stashLookupHandoff('run')
+    const quotaToken = stashLookupHandoff('run')
+    mockSearchParams = new URLSearchParams(`word=run&handoff=${quotaToken}`)
 
     renderPage()
 
