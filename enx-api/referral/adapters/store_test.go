@@ -7,13 +7,14 @@ import (
 	"time"
 
 	"enx-api/referral"
+	"enx-api/schema"
 	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
 )
 
 func newReferralDB(t *testing.T) {
 	t.Helper()
-	db := sqlitextest.OpenMemory(t, &sqlitex.User{}, &sqlitex.CreditTransaction{}, &sqlitex.ReferralCode{}, &sqlitex.Referral{})
+	db := sqlitextest.OpenMemory(t, &schema.User{}, &schema.CreditTransaction{}, &schema.ReferralCode{}, &schema.Referral{})
 	prev := sqlitex.DB
 	sqlitex.DB = db
 	t.Cleanup(func() { sqlitex.DB = prev })
@@ -183,7 +184,7 @@ func TestReferralsByReferrer(t *testing.T) {
 func TestReferralAccounts(t *testing.T) {
 	newReferralDB(t)
 	ctx := context.Background()
-	if err := sqlitex.DB.Create(&sqlitex.User{Id: "bob", Name: "bob", Email: "bob@x", CreatedAt: refT0}).Error; err != nil {
+	if err := sqlitex.DB.Create(&schema.User{Id: "bob", Name: "bob", Email: "bob@x", CreatedAt: refT0}).Error; err != nil {
 		t.Fatal(err)
 	}
 	accounts := ReferralAccounts{}
@@ -253,7 +254,7 @@ func TestReferralAccountsTrialUsedByAnotherAccountDelegatesToTheLookup(t *testin
 
 func addTxn(t *testing.T, userID, typ string, n int) {
 	t.Helper()
-	if err := sqlitex.DB.Create(&sqlitex.CreditTransaction{
+	if err := sqlitex.DB.Create(&schema.CreditTransaction{
 		Id: userID + typ, UserId: userID, Type: typ, Amount: 1, CreatedAt: int64(n),
 	}).Error; err != nil {
 		t.Fatal(err)

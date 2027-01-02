@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"enx-api/referral"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -18,7 +19,7 @@ type ReferralCodes struct{ DB *gorm.DB }
 var _ referral.CodeRepo = ReferralCodes{}
 
 func (c ReferralCodes) CodeOf(ctx context.Context, userID string) (string, bool, error) {
-	var row sqlitex.ReferralCode
+	var row schema.ReferralCode
 	err := referralConn(ctx, c.DB).Where("user_id = ?", userID).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", false, nil
@@ -27,7 +28,7 @@ func (c ReferralCodes) CodeOf(ctx context.Context, userID string) (string, bool,
 }
 
 func (c ReferralCodes) OwnerOf(ctx context.Context, code string) (string, bool, error) {
-	var row sqlitex.ReferralCode
+	var row schema.ReferralCode
 	err := referralConn(ctx, c.DB).Where("code = ?", code).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return "", false, nil
@@ -39,7 +40,7 @@ func (c ReferralCodes) OwnerOf(ctx context.Context, code string) (string, bool, 
 // the code is taken (either unique constraint).
 func (c ReferralCodes) Insert(ctx context.Context, userID, code string, at time.Time) (bool, error) {
 	res := referralConn(ctx, c.DB).Clauses(clause.OnConflict{DoNothing: true}).
-		Create(&sqlitex.ReferralCode{UserId: userID, Code: code, CreatedAt: at.UnixMilli()})
+		Create(&schema.ReferralCode{UserId: userID, Code: code, CreatedAt: at.UnixMilli()})
 	return res.RowsAffected == 1, res.Error
 }
 
@@ -78,7 +79,7 @@ func WithClaimTx(ctx context.Context, userID string, run func(*gorm.DB) error) e
 }
 
 func (r Referrals) Get(ctx context.Context, inviteeID string) (referral.Referral, bool, error) {
-	var row sqlitex.Referral
+	var row schema.Referral
 	err := r.conn(ctx).Where("invitee_user_id = ?", inviteeID).First(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return referral.Referral{}, false, nil
@@ -91,7 +92,7 @@ func (r Referrals) Get(ctx context.Context, inviteeID string) (referral.Referral
 
 // Insert does nothing, without an error, when the invitee already claimed.
 func (store Referrals) Insert(ctx context.Context, r referral.Referral) (bool, error) {
-	res := store.conn(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&sqlitex.Referral{
+	res := store.conn(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&schema.Referral{
 		InviteeUserId:  r.InviteeID,
 		ReferrerUserId: r.ReferrerID,
 		Code:           r.Code,
@@ -104,7 +105,7 @@ func (store Referrals) Insert(ctx context.Context, r referral.Referral) (bool, e
 }
 
 func (Referrals) ByReferrer(ctx context.Context, referrerID string) ([]referral.Referral, error) {
-	var rows []sqlitex.Referral
+	var rows []schema.Referral
 	if err := sqlitex.DB.WithContext(ctx).Where("referrer_user_id = ?", referrerID).
 		Order("claimed_at, invitee_user_id").Find(&rows).Error; err != nil {
 		return nil, err
@@ -128,14 +129,14 @@ func (r Referrals) RecordFirstPayment(ctx context.Context, inviteeID string, p r
 	if !reward.DueAt.IsZero() {
 		updates["reward_due_at"] = reward.DueAt.UnixMilli()
 	}
-	res := r.conn(ctx).Model(&sqlitex.Referral{}).
+	res := r.conn(ctx).Model(&schema.Referral{}).
 		Where("invitee_user_id = ? AND first_payment_kind IS NULL", inviteeID).
 		Updates(updates)
 	return res.RowsAffected == 1, res.Error
 }
 
 func (Referrals) DueRewards(ctx context.Context, at time.Time, rewardKeyPrefix string) ([]referral.Referral, error) {
-	var rows []sqlitex.Referral
+	var rows []schema.Referral
 	if err := sqlitex.DB.WithContext(ctx).
 		Where("(status = ? AND reward_due_at <= ?) OR (status = ? AND EXISTS (SELECT 1 FROM credit_transactions WHERE stripe_event_id = ? || referrals.invitee_user_id))",
 			string(referral.StatusPending), at.UnixMilli(), string(referral.StatusForfeited), rewardKeyPrefix).
@@ -146,7 +147,7 @@ func (Referrals) DueRewards(ctx context.Context, at time.Time, rewardKeyPrefix s
 }
 
 func (Referrals) SetPaymentIntent(ctx context.Context, inviteeID, paymentIntentID string) error {
-	return sqlitex.DB.WithContext(ctx).Model(&sqlitex.Referral{}).
+	return sqlitex.DB.WithContext(ctx).Model(&schema.Referral{}).
 		Where("invitee_user_id = ?", inviteeID).
 		Updates(map[string]any{"first_payment_intent_id": paymentIntentID, "updated_at": time.Now().UnixMilli()}).Error
 }
@@ -178,12 +179,12 @@ func (Referrals) MarkForfeited(ctx context.Context, inviteeID, reason string, at
 // it allows the row to have before the write, so the "already settled" rule
 // sits next to the map of what to settle into.
 func settleReferral(ctx context.Context, inviteeID string, allowed []string, updates map[string]any) error {
-	return sqlitex.DB.WithContext(ctx).Model(&sqlitex.Referral{}).
+	return sqlitex.DB.WithContext(ctx).Model(&schema.Referral{}).
 		Where("invitee_user_id = ? AND status IN ?", inviteeID, allowed).
 		Updates(updates).Error
 }
 
-func toReferrals(rows []sqlitex.Referral) []referral.Referral {
+func toReferrals(rows []schema.Referral) []referral.Referral {
 	out := make([]referral.Referral, len(rows))
 	for i, row := range rows {
 		out[i] = toReferral(row)
@@ -191,7 +192,7 @@ func toReferrals(rows []sqlitex.Referral) []referral.Referral {
 	return out
 }
 
-func toReferral(row sqlitex.Referral) referral.Referral {
+func toReferral(row schema.Referral) referral.Referral {
 	r := referral.Referral{
 		InviteeID:      row.InviteeUserId,
 		ReferrerID:     row.ReferrerUserId,
@@ -256,7 +257,7 @@ func (a ReferralAccounts) TrialUsedByAnotherAccount(ctx context.Context, userID 
 var _ referral.AccountRepo = ReferralAccounts{}
 
 func (a ReferralAccounts) CreatedAt(ctx context.Context, userID string) (time.Time, error) {
-	var u sqlitex.User
+	var u schema.User
 	if err := referralConn(ctx, a.DB).Select("created_at").Where("id = ?", userID).First(&u).Error; err != nil {
 		return time.Time{}, err
 	}
@@ -267,7 +268,7 @@ func (a ReferralAccounts) CreatedAt(ctx context.Context, userID string) (time.Ti
 // user keeps it.
 func (a ReferralAccounts) Exists(ctx context.Context, userID string) (bool, error) {
 	var n int64
-	err := referralConn(ctx, a.DB).Model(&sqlitex.User{}).Where("id = ?", userID).Count(&n).Error
+	err := referralConn(ctx, a.DB).Model(&schema.User{}).Where("id = ?", userID).Count(&n).Error
 	return n > 0, err
 }
 
@@ -275,7 +276,7 @@ func (a ReferralAccounts) Exists(ctx context.Context, userID string) (bool, erro
 // payment. Trials, referral bonuses and admin grants are not.
 func (a ReferralAccounts) HasPaid(ctx context.Context, userID string) (bool, error) {
 	var n int64
-	err := referralConn(ctx, a.DB).Model(&sqlitex.CreditTransaction{}).
+	err := referralConn(ctx, a.DB).Model(&schema.CreditTransaction{}).
 		Where("user_id = ? AND type IN ?", userID, []string{"GRANT_TOPUP", "GRANT_SUBSCRIPTION"}).
 		Count(&n).Error
 	return n > 0, err

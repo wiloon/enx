@@ -13,6 +13,7 @@ import (
 	"enx-api/referral"
 	"enx-api/referral/adapters"
 	"enx-api/repo"
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 
 	"gorm.io/gorm"
@@ -63,7 +64,7 @@ func seedDueReward(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
 	for _, id := range []string{"alice", "bob"} {
-		if err := sqlitex.DB.Create(&sqlitex.User{
+		if err := sqlitex.DB.Create(&schema.User{
 			Id: id, AuthSubject: "user_" + id, Name: id, Status: "active", CreatedAt: settleAt.Add(-60 * 24 * time.Hour),
 		}).Error; err != nil {
 			t.Fatal(err)
@@ -336,7 +337,7 @@ func TestCommittedLedgerRewardSurvivesRepeatedStatusWriteFailures(t *testing.T) 
 					t.Fatalf("recreated %d balances", n)
 				}
 			} else {
-				var account sqlitex.CreditAccount
+				var account schema.CreditAccount
 				if err := sqlitex.DB.Where("user_id = ?", "alice").First(&account).Error; err != nil {
 					t.Fatal(err)
 				}
