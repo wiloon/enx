@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"enx-api/billing/credit"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"

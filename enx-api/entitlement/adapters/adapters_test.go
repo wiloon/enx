@@ -9,8 +9,8 @@ import (
 	"enx-api/billing/credit"
 	"enx-api/dictionary"
 	"enx-api/entitlement"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 
 	"gorm.io/gorm"
 )

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/utils/sqlitex/sqlitextest"
+	sqlitextest "enx-api/schema/schematest"
 
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus/testutil"

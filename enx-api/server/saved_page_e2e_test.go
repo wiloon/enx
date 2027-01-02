@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"enx-api/platform/clerktest"
-	"enx-api/utils/sqlitex/sqlitextest"
+	sqlitextest "enx-api/schema/schematest"
 
 	"github.com/golang-jwt/jwt/v5"
 )

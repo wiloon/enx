@@ -18,7 +18,7 @@ import (
 	"enx-api/email"
 	"enx-api/feedback"
 	"enx-api/platform/logger"
-	"enx-api/utils/sqlitex/sqlitextest"
+	sqlitextest "enx-api/schema/schematest"
 )
 
 type fakeResend struct {

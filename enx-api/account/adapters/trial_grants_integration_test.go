@@ -12,7 +12,7 @@ import (
 
 	"enx-api/account/adapters"
 	"enx-api/schema"
-	"enx-api/utils/sqlitex/sqlitextest"
+	sqlitextest "enx-api/schema/schematest"
 
 	"gorm.io/gorm"
 )

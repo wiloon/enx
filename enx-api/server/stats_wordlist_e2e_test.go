@@ -10,8 +10,8 @@ import (
 
 	"enx-api/config"
 	"enx-api/platform/clerktest"
+	sqlitextest "enx-api/schema/schematest"
 	"enx-api/utils/sqlitex"
-	"enx-api/utils/sqlitex/sqlitextest"
 )
 
 // The router serves the signed-in user's own reading statistics and Word List

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"enx-api/utils/sqlitex/sqlitextest"
+	sqlitextest "enx-api/schema/schematest"
 )
 
 // Settle is the "post-hoc, pay for actual usage" primitive for token-metered
