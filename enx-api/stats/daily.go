@@ -21,7 +21,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 )
 
 // DateLayout is the wire and storage format for a local date.

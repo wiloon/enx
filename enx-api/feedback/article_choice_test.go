@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"enx-api/schema"
 	"enx-api/utils/sqlitex"
 )
 
@@ -264,7 +265,7 @@ func TestResolvingAnArticleChoiceGroupResolvesEveryRecordInIt(t *testing.T) {
 		t.Fatalf("resolve group: status %d body=%s", w.Code, w.Body.String())
 	}
 
-	var all []sqlitex.Feedback
+	var all []schema.Feedback
 	if err := sqlitex.DB.Order("url").Find(&all).Error; err != nil {
 		t.Fatal(err)
 	}

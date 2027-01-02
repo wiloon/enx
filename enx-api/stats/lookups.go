@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 )
 
 // Word lookups in the statistics come from lookup_events (ADR-059 Decision

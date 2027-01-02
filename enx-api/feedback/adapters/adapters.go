@@ -12,7 +12,7 @@ import (
 	"enx-api/email"
 	"enx-api/feedback"
 	"enx-api/platform/logger"
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 )
 
 // Table is feedback.Store over the feedback table (ADR-076).

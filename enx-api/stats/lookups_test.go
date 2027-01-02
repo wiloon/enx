@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"enx-api/utils/sqlitex"
+	sqlitex "enx-api/schema"
 )
 
 // seedEvent writes one lookup event at the given UTC instant.
