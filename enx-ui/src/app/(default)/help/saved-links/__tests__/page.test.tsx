@@ -28,10 +28,9 @@ it('explains how to save, find, open and remove links', () => {
   expect(screen.getByText(/in the website.s sidebar/)).toHaveTextContent(
     /Saved Links/
   )
-  expect(screen.getByRole('link', { name: 'Open Saved Links' })).toHaveAttribute(
-    'href',
-    '/saved'
-  )
+  expect(
+    screen.getByRole('link', { name: 'Open Saved Links' })
+  ).toHaveAttribute('href', '/saved')
 
   // Open instructions
   expect(screen.getByText(/clicking its title/i)).toHaveTextContent(

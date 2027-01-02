@@ -41,9 +41,8 @@ export default function SavedLinksHelpPage() {
             <strong>View all saved links</strong>.
           </li>
           <li>
-            On the website, choose <strong>Saved Links</strong> in the
-            website’s sidebar, or <Link href="/saved">Open Saved Links</Link>{' '}
-            directly.
+            On the website, choose <strong>Saved Links</strong> in the website’s
+            sidebar, or <Link href="/saved">Open Saved Links</Link> directly.
           </li>
         </ul>
       </section>
