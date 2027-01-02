@@ -6,6 +6,7 @@ import {
 import { sentenceSource } from '@/test/sentenceSource'
 import { activationTop, createActivationState } from '@/test/activationFixture'
 import { deferred } from '@/test/deferred'
+import { installLocalStorage } from '@/test/installLocalStorage'
 import { createElement } from 'react'
 import { act, render, screen } from '@testing-library/react'
 import Options from '@/options/Options'
@@ -7249,19 +7250,6 @@ describe('background onMessage / reportReadingProgress (ADR-028)', () => {
   const send = (message: unknown) =>
     new Promise(resolve => onMessageListener(message, {}, resolve))
 
-  const installStatsQueue = () => {
-    const bag: Record<string, unknown> = {}
-    ;(chrome.storage.local.get as jest.Mock).mockImplementation(async (k: string) => ({
-      [k]: bag[k],
-    }))
-    ;(chrome.storage.local.set as jest.Mock).mockImplementation(
-      async (items: Record<string, unknown>) => {
-        Object.assign(bag, items)
-      }
-    )
-    return bag
-  }
-
   beforeEach(() => {
     jest.resetAllMocks()
     ;(global.fetch as jest.Mock) = jest.fn()
@@ -7269,7 +7257,7 @@ describe('background onMessage / reportReadingProgress (ADR-028)', () => {
 
   it('queues a signed-in delta and submits it to /api/stats/ingest', async () => {
     setClerkSession('clerk-session-jwt')
-    const bag = installStatsQueue()
+    const bag = installLocalStorage()
     ;(global.fetch as jest.Mock).mockResolvedValueOnce(
       jsonResponse(500, { success: false, message: 'retry later' })
     )
@@ -7289,7 +7277,7 @@ describe('background onMessage / reportReadingProgress (ADR-028)', () => {
 
   it('replies queued: false and queues nothing when signed out', async () => {
     setClerkSession(null)
-    const bag = installStatsQueue()
+    const bag = installLocalStorage()
 
     const reply = await send({
       type: 'reportReadingProgress',

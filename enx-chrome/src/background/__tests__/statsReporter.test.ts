@@ -1,3 +1,4 @@
+import { installLocalStorage } from '@/test/installLocalStorage'
 import {
   MAX_ATTEMPTS,
   STATS_QUEUE_STORAGE_KEY,
@@ -23,13 +24,7 @@ beforeAll(() => {
 })
 
 beforeEach(() => {
-  store = {}
-  chrome.storage.local.get = jest.fn(async (key: string) => ({
-    [key]: store[key],
-  })) as unknown as typeof chrome.storage.local.get
-  chrome.storage.local.set = jest.fn(async (items: Record<string, unknown>) => {
-    Object.assign(store, items)
-  }) as unknown as typeof chrome.storage.local.set
+  store = installLocalStorage()
 })
 
 function queue(): QueuedReport[] {
